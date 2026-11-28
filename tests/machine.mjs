@@ -1,5 +1,6 @@
 // The stock machine's parts, one at a time.      node tests/machine.mjs
 import { createMachine } from '../core/machine.js';
+import { TICKS_PER_VT, TICKS_PER_FRAME } from '../core/clock.js';
 import { PALETTE_RGBA } from '../core/scld.js';
 import { createContention, waitTicks, DEFAULT_FIRST_VT } from '../core/contention.js';
 import { homeRom, exRom, bootedMachine, screenText, checker } from './lib.mjs';
@@ -18,8 +19,10 @@ const OUT = (port, value) => [0x3E, value, 0xD3, port];            // ld a,value
 const colourAt = (m, x, y) => PALETTE_RGBA.indexOf(m.video.frame().rgba[y * 640 + x]);
 
 check('stock ROM reaches the copyright screen', screenText(bootedMachine()).some((l) => l.includes('Timex Computer')));
-check('it does with the CPU at 7.056 MHz too', screenText(bootedMachine({ clockDiv: 2 })).some((l) => l.includes('Timex Computer')));
-check('and at 14.112 MHz', screenText(bootedMachine({ clockDiv: 1 })).some((l) => l.includes('Timex Computer')));
+for (const speed of [2, 4, 8]) {
+  check(`and with the CPU at ${speed} times (${(3.528 * speed).toFixed(3)} MHz)`,
+    screenText(bootedMachine({ speed })).some((l) => l.includes('Timex Computer')));
+}
 
 {
   const m = program(OUT(0xFE, 2));
@@ -79,16 +82,32 @@ check('and at 14.112 MHz', screenText(bootedMachine({ clockDiv: 1 })).some((l) =
 }
 {
   const model = createContention('measured');
-  const first = DEFAULT_FIRST_VT * 4;
+  const V = TICKS_PER_VT, first = DEFAULT_FIRST_VT * V;
   check('delay pattern 6,5,4,3,2,1,0,0 from the first delayed T-state',
-    [0, 1, 2, 3, 4, 5, 6, 7].map((i) => waitTicks(model.table, first + i * 4, 0) / 4).join() === '6,5,4,3,2,1,0,0');
-  check('no delay outside the picture', waitTicks(model.table, 0, 0) === 0 && waitTicks(model.table, first + 128 * 4, 0) === 0);
-  check('a faster CPU waits for the same free slot (our assumption)', waitTicks(model.table, first + 1, 0) === 6 * 4 - 1);
+    [0, 1, 2, 3, 4, 5, 6, 7].map((i) => waitTicks(model.table, first + i * V, 0) / V).join() === '6,5,4,3,2,1,0,0');
+  check('no delay outside the picture', waitTicks(model.table, 0, 0) === 0 && waitTicks(model.table, first + 128 * V, 0) === 0);
+  check('a faster CPU waits for the same free slot (our assumption)', waitTicks(model.table, first + 1, 0) === 6 * V - 1);
 }
 {
-  // Changing the CPU clock must leave the frame alone: the interrupt count per simulated second is the same.
-  const frames = (clockDiv) => { const m = bootedMachine({ clockDiv }); const t0 = m.bus.ticks; for (let i = 0; i < 60; i++) m.runFrame(); return Math.round((m.bus.ticks - t0) / 234752); };
-  check('frame length does not depend on the CPU clock', frames(4) === 60 && frames(1) === 60);
+  // Changing the CPU speed must leave the frame alone: the interrupt count per simulated second is the same.
+  const frames = (speed) => { const m = bootedMachine({ speed }); const t0 = m.bus.ticks; for (let i = 0; i < 60; i++) m.runFrame(); return Math.round((m.bus.ticks - t0) / TICKS_PER_FRAME); };
+  check('frame length does not depend on the CPU speed', [1, 2, 4, 8].every((speed) => frames(speed) === 60));
+}
+{
+  const m = bootedMachine();
+  m.setSpeed(8); for (let i = 0; i < 30; i++) m.runFrame();
+  m.setContention('none'); for (let i = 0; i < 30; i++) m.runFrame();
+  check('speed and delays can change while it runs', m.bus.clockDiv === TICKS_PER_VT / 8 && m.bus.contention === null && screenText(m).some((l) => l.includes('Timex')));
+  let refused = false;
+  try { m.setSpeed(3); } catch { refused = true; }
+  check('an unsupported speed is refused and changes nothing', refused && m.bus.speed === 8);
+}
+{
+  const m = bootedMachine();
+  const kinds = () => [0, 2, 6].map((c) => m.memory.describe(c).kind).join();
+  const before = kinds();
+  m.memory.portWrite(0xF4, 0x45); m.video.portWrite(0xFF, 0x80, m.bus.ticks);
+  check('the memory map follows paging', before === 'HOME ROM,RAM,RAM' && kinds() === 'EXROM,EXROM,EXROM', `${before} -> ${kinds()}`);
 }
 {
   const hash = () => { const m = bootedMachine(); return m.memory.ram.reduce((h, v) => (h * 31 + v) >>> 0, 0); };

@@ -1,7 +1,8 @@
 # TS2068 Hardware Lab
 
 A hobby project for playing "what if" with Timex Sinclair 2068 hardware: a faster processor, more memory,
-better graphics, more sound. **Release 0.1** is the stock machine in a web page.
+better graphics, more sound. **Release 0.2** is the first usable lab: change the processor speed and video
+delays while the machine runs, watch its memory map, and time one test program on two machines.
 
 ## Run it
 ```
@@ -9,8 +10,12 @@ node tools/serve.mjs --open
 ```
 This serves the app on your computer only and opens it in your browser. No packages and no build step.
 
-- **Load…** takes a cartridge (`.dck`), a tape (`.tap`, `.tzx`) or your own ROM (`.rom`, 16K HOME or 8K EXROM).
-  You can also drop a file on the page. For a tape, the app types `LOAD ""` for you.
+- **Load…** takes a cartridge (`.dck`), a tape (`.tap`, `.tzx`), your own ROM (`.rom`, 16K HOME or 8K EXROM) or
+  a machine file (`.ts2068.json`). You can also drop a file on the page. For a tape, the app types `LOAD ""`.
+- **Machine** (left): pick a preset, or a processor speed and video delays. 8x is experimental, and no real 2068
+  runs faster than 1x, so delays at higher speeds are an assumption. **Save machine** keeps the choice as a file.
+- **Memory** and **Compare** (right): what the processor sees now; and a test run on this machine and another,
+  showing 2068 time and, separately, how fast your computer simulated it.
 - Cartridges, tapes, ROMs and settings are remembered. **Eject** goes back to a plain machine. A running
   program's memory is not saved.
 - Keys do what is printed on your PC keyboard. `Esc` is BREAK, `Tab` is extended mode. **Arrows: joystick** turns

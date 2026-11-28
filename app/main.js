@@ -1,10 +1,11 @@
-// Release 0.1: the stock TS2068 in a page.
+// The app: a TS2068 in a page, and the lab around it.
 "use strict";
 
-import { createMachine } from '../core/machine.js';
 import { FRAME_HZ } from '../core/clock.js';
+import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256 } from '../core/config.js';
 import { createPcKeyboard, STOCK_SYMBOLS, MATRIX_KEY } from './pc-keyboard.js';
 import { openStore } from './store.js';
+import { createLab } from './lab.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -22,8 +23,10 @@ const canvas = $('screen'), context = canvas.getContext('2d');
 
 let machine, keyboard, image, stockRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
+let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
+let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
-const settings = { muted: false, joystick: false };
+const settings = { muted: false, joystick: false, slots: stockConfig().slots };
 const stats = { frames: 0, samples: 0, audible: 0 };
 
 const say = (text, isError = false) => {
@@ -35,7 +38,8 @@ const customRoms = () => files.homeRom !== null || files.exRom !== null;
 // ---- the machine ------------------------------------------------------------------------------------
 
 function buildMachine() {
-  machine = createMachine({ homeRom: files.homeRom?.bytes ?? stockRoms.home, exRom: files.exRom?.bytes ?? stockRoms.ex });
+  roms = { home: files.homeRom?.bytes ?? stockRoms.home, ex: files.exRom?.bytes ?? stockRoms.ex };
+  machine = machineFor(settings.slots, roms);
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
@@ -87,7 +91,9 @@ function runFrame({ show = true, hear = true } = {}) {
   applyTyping();
   readSticks();
   machine.video.videoOn = show;
+  const started = performance.now();
   machine.runFrame();
+  if (show) workMs += (performance.now() - started - workMs) * 0.05;
   stats.frames++;
   const chunk = machine.sound.take();
   if (!chunk.n) return;
@@ -109,7 +115,7 @@ let last = performance.now(), owed = 0;
 const tapePlaying = () => machine.tape.state === 'playing';
 
 function pump() {
-  if (paused || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
+  if (paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
   let n = 0;
   while (n < MAX_CATCH_UP && soundWantsFrame(sfx)) { runFrame(); n++; }
   return n > 0;
@@ -119,7 +125,7 @@ function tick(now) {
   const elapsed = now - last;
   last = now;
   let ran = false;
-  if (!paused) {
+  if (!paused && !held) {
     if (tapePlaying()) {
       // Loading: run ahead as fast as this refresh allows, silently, then show one frame.
       const until = performance.now() + TURBO_MS;
@@ -149,7 +155,10 @@ function showStatus(now) {
   parts.push(files.cartridge ? `Cartridge: ${files.cartridge.name}` : 'No cartridge');
   if (files.tape) parts.push(`Tape: ${files.tape.name} (${machine.tape.state === 'playing' ? 'loading…' : machine.tape.state})`);
   if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);
-  parts.push(paused ? 'Paused' : `${speed}%`);
+  parts.push(paused ? 'Paused' : held ? 'Waiting while the lab runs' : `${speed}%`);
+  // How many times over this computer could run the machine on screen, drawing included.
+  if (!paused && !held && workMs > 0) parts.push(`this computer has ${(1000 / FRAME_HZ / workMs).toFixed(1)}× to spare`);
+  lab.updateMap();
   if (!sfx) parts.push('No sound available');
   else if (!settings.muted && !soundIsRunning(sfx)) parts.push('Click or press a key for sound');
   $('status').textContent = parts.join('  ·  ');
@@ -162,7 +171,9 @@ const remember = () => store.set('files', files).catch((e) => console.warn('coul
 async function loadFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer()), kind = file.name.toLowerCase().split('.').pop();
   const entry = { name: file.name, bytes };
-  if (kind === 'dck') {
+  if (kind === 'json') {
+    return openMachine(file.name, new TextDecoder().decode(bytes));
+  } else if (kind === 'dck') {
     const error = machine.insertCartridge(bytes);
     if (error) return say(`${file.name}: ${error}`, true);
     files.cartridge = entry; files.tape = null; machine.tape.eject();
@@ -185,16 +196,53 @@ async function loadFile(file) {
     buildMachine();
     say(`${file.name} replaces the ${bytes.length === HOME_BYTES ? 'HOME ROM' : 'EXROM'}.`);
   } else {
-    return say(`${file.name}: use a .dck, .tap, .tzx or .rom file.`, true);
+    return say(`${file.name}: use a .dck, .tap, .tzx, .rom or machine (.json) file.`, true);
   }
+  lab.show();
   await remember();
+}
+
+// ---- the machine's slots, and machine files --------------------------------------------------------------
+
+function setSlots(slots) {
+  settings.slots = { ...slots };
+  machine.setSpeed(slots.speed);              // both change while it runs
+  machine.setContention(slots.contention);
+  store.set('settings', settings);
+}
+
+async function saveMachine() {
+  const rom = async (file) => (file ? { name: file.name, sha256: await sha256(file.bytes) } : null);
+  const name = presetFor(settings.slots)?.name ?? 'My machine';
+  const config = makeConfig(name, settings.slots, { home: await rom(files.homeRom), exrom: await rom(files.exRom) });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([configToText(config)], { type: 'application/json' }));
+  link.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ts2068.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  say(`Saved ${link.download} to your downloads.`);
+}
+
+async function openMachine(fileName, text) {
+  const { config, error } = configFromText(text);
+  if (error) return say(`${fileName}: ${error}`, true);
+  // A machine file names its ROMs but does not contain them.
+  const missing = [];
+  for (const [wanted, loaded] of [[config.roms.home, files.homeRom], [config.roms.exrom, files.exRom]]) {
+    if (wanted && (!loaded || await sha256(loaded.bytes) !== wanted.sha256)) missing.push(wanted.name);
+  }
+  setSlots(config.slots);
+  reset();
+  lab.show();
+  say(missing.length ? `Opened ${config.name}. It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}.`, missing.length > 0);
 }
 
 async function eject() {
   files.cartridge = files.tape = files.homeRom = files.exRom = null;
   buildMachine();
   if (sfx) resetSound(sfx);
-  say('Back to a plain TS2068.');
+  say('Cartridge, tape and your own ROMs are out.');
+  lab.show();
   await remember();
 }
 
@@ -226,6 +274,7 @@ function wireControls() {
   addEventListener('pointerdown', gesture);
   addEventListener('keydown', (e) => {
     gesture();
+    if (e.target.matches?.('select, button')) return;      // the keys belong to the control that has them
     if (settings.joystick && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
     keyboard.keyDown(e);
   });
@@ -278,8 +327,22 @@ async function start() {
   store = await openStore();
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));
+  // Remembered choices must still be ones this version can fit.
+  if (configFromText(configToText(makeConfig('remembered', settings.slots))).error) settings.slots = stockConfig().slots;
   buildMachine();
   image = context.createImageData(canvas.width, canvas.height);
+  lab = createLab({
+    machine: () => machine, slots: () => settings.slots, setSlots, roms: () => roms, customRoms,
+    save: saveMachine, open: () => $('file').click(),
+    hold(on) {
+      held = on;
+      releaseKeys();
+      if (sfx) setSoundPaused(sfx, on || paused);
+      last = performance.now();
+      shownAt = last; shownFrames = stats.frames;             // the speed shown starts again from here
+    },
+  });
+  lab.show();
   wireControls();
   showSettings();
   initSound(FRAME_HZ, (error, ready) => {
@@ -296,6 +359,10 @@ async function start() {
   globalThis.lab = {
     stats, files,
     get machine() { return machine; },
+    get slots() { return settings.slots; },
+    get comparing() { return lab.comparing; },
+    get spare() { return workMs > 0 ? 1000 / FRAME_HZ / workMs : 0; },
+    openMachine,
     get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
     get typing() { return typing.length > 0; },
   };

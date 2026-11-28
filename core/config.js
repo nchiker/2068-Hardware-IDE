@@ -1,0 +1,107 @@
+// A machine as data: the choices that make one, the file it is saved in, presets, whether the stock ROM still
+// boots on it, and what its memory map is showing.
+"use strict";
+
+import { createMachine } from './machine.js';
+import { CPU_SPEEDS, cpuHz } from './clock.js';
+
+export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
+
+// Each slot lists what can be fitted. Slots with one choice are where later devices go.
+export const SLOTS = {
+  speed: CPU_SPEEDS,
+  contention: ['measured', 'fuse', 'none'],
+  memory: ['stock-48k'],
+  video: ['scld'],
+  sound: ['ay-8912'],
+};
+export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
+export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
+
+const choices = (speed, contention) => ({ speed, contention, memory: 'stock-48k', video: 'scld', sound: 'ay-8912' });
+export const PRESETS = [
+  { name: 'Stock TS2068', slots: choices(1, 'measured') },
+  { name: 'Twice as fast', slots: choices(2, 'measured') },
+  { name: 'Four times as fast', slots: choices(4, 'measured') },
+  { name: 'Eight times as fast', slots: choices(8, 'measured') },
+  { name: 'Stock, no video delays', slots: choices(1, 'none') },
+];
+
+export const stockConfig = () => makeConfig(PRESETS[0].name, PRESETS[0].slots);
+export function makeConfig(name, slots, roms = { home: null, exrom: null }) {
+  return { format: FORMAT, version: VERSION, name, slots: { ...slots }, roms: { ...roms } };
+}
+// The preset these slots are, or null.
+export const presetFor = (slots) => PRESETS.find((p) => Object.keys(SLOTS).every((k) => p.slots[k] === slots[k])) ?? null;
+
+export const configToText = (config) => JSON.stringify(config, null, 2) + '\n';
+
+// -> { config, error: null } or { config: null, error: 'why' }
+export function configFromText(text) {
+  const bad = (error) => ({ config: null, error });
+  let data;
+  try { data = JSON.parse(text); } catch { return bad('not a machine file (it is not JSON)'); }
+  if (data?.format !== FORMAT) return bad('not a TS2068 Lab machine file');
+  if (data.version !== VERSION) return bad(`machine file version ${data.version}: this app reads version ${VERSION}`);
+  if (typeof data.name !== 'string' || typeof data.slots !== 'object' || data.slots === null) return bad('the machine file is incomplete');
+  for (const [slot, allowed] of Object.entries(SLOTS)) {
+    if (!allowed.includes(data.slots[slot])) return bad(`${slot}: ${JSON.stringify(data.slots[slot])} is not something this app can fit`);
+  }
+  const rom = (r) => (r && typeof r.name === 'string' && /^[0-9a-f]{64}$/.test(r.sha256) ? { name: r.name, sha256: r.sha256 } : null);
+  const slots = Object.fromEntries(Object.keys(SLOTS).map((k) => [k, data.slots[k]]));
+  return { config: makeConfig(data.name.slice(0, 80), slots, { home: rom(data.roms?.home), exrom: rom(data.roms?.exrom) }), error: null };
+}
+
+export async function sha256(bytes) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function machineFor(slots, roms, extra = {}) {
+  return createMachine({ homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention, ...extra });
+}
+
+// Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
+// generator that stops every few frames, so a page can stay alive (and keep its sound going) while it runs.
+const BOOT_FRAMES = 250, SLICE_FRAMES = 4;
+const remembered = new WeakMap();                       // per set of ROMs: what each machine showed
+export function* bootCheck(slots, stockRoms) {
+  if (!remembered.has(stockRoms)) remembered.set(stockRoms, new Map());
+  const booted = remembered.get(stockRoms);
+  function* screenAfterBoot(s) {
+    const key = `${s.speed},${s.contention}`;
+    if (!booted.has(key)) {
+      const m = machineFor(s, stockRoms);
+      m.video.videoOn = false;                            // only memory is compared
+      for (let i = 1; i <= BOOT_FRAMES; i++) { m.runFrame(); if (i % SLICE_FRAMES === 0) yield; }
+      booted.set(key, m.memory.ram.slice(0x4000, 0x5B00));
+    }
+    return booted.get(key);
+  }
+  const want = yield* screenAfterBoot(PRESETS[0].slots);
+  const blank = !want.some((v, i) => i < 0x1800 && v !== 0);
+  const got = yield* screenAfterBoot(slots);
+  if (!blank && got.every((v, i) => v === want[i])) return { boots: true, why: '' };
+  return { boots: false, why: 'it does not reach the stock start-up screen' };
+}
+
+export function bootsStockRom(slots, stockRoms) {
+  const steps = bootCheck(slots, stockRoms);
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
+}
+
+// What the CPU sees now, one entry per 8K chunk.
+export function memoryMap(machine) {
+  const mode = machine.video.portFF & 7;
+  return Array.from({ length: 8 }, (_, c) => {
+    const { kind, writable } = machine.memory.describe(c);
+    const files = [];                               // display files the video chip is reading, if in HOME RAM
+    if (c === 2 && mode !== 1) files.push('screen');
+    if (c === 3 && mode !== 0) files.push('screen');
+    return {
+      start: c * 0x2000, end: c * 0x2000 + 0x1FFF, kind, writable,
+      delayed: machine.bus.contention !== null && machine.bus.contention.chunks[c] === 1,
+      note: files.join(' '),
+    };
+  });
+}

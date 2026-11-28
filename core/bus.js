@@ -4,10 +4,12 @@
 
 import { createZ80 } from './z80.js';
 import { waitTicks } from './contention.js';
+import { ticksPerT } from './clock.js';
 
 const CHUNKS = 8, CHUNK_SIZE = 0x2000;
 
-export function createBus(devices, { clockDiv = 4, contention = null } = {}) {
+// speed: the CPU as a multiple of stock (1, 2, 4, 8).
+export function createBus(devices, { speed = 1, contention = null } = {}) {
   const open = new Uint8Array(CHUNK_SIZE).fill(0xFF);        // nothing drives the data bus
   const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
   const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS) };
@@ -17,7 +19,10 @@ export function createBus(devices, { clockDiv = 4, contention = null } = {}) {
     devices, map, open, sink,
     ticks: 0,
     frameStart: 0,                                           // tick at which the current frame began
-    clockDiv, contention,
+    speed,                                                   // as chosen
+    clockDiv: ticksPerT(speed),                              // ticks per CPU T-state now (a tape can slow it)
+    contention,
+    setSpeed(multiple) { bus.clockDiv = ticksPerT(multiple); bus.speed = multiple; },
     signals: { exrom: false },                               // port $FF bit 7: which bank a paged chunk shows
     remap() {
       for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; }

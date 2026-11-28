@@ -1,5 +1,6 @@
 // Our machine and TSRun side by side, contention off and TSRun's interrupt rule, started in the same state.
 import { createMachine } from '../core/machine.js';
+import { TICKS_PER_VT } from '../core/clock.js';
 import { TSRUN, homeRom, exRom } from './lib.mjs';
 
 export const M = await import(new URL('machine.js', TSRUN));
@@ -23,7 +24,7 @@ export function createPair() {
   function difference() {
     for (const k of ['a', 'b', 'c', 'd', 'e', 'h', 'l', 'sp', 'pc', 'i', 'r', 'im']) if (s[k] !== c[k]) return `${k}: ours ${s[k]} TSRun ${c[k]}`;
     if (s.ix !== ((c.xh << 8) | c.xl) || s.iy !== ((c.yh << 8) | c.yl)) return 'ix/iy';
-    const t = ours.bus.ticks / 4;
+    const t = ours.bus.ticks / TICKS_PER_VT;
     if (t !== theirs.tstates) return `T-states: ours ${t} TSRun ${theirs.tstates}`;
     // TSRun has no MEMPTR or Q, so F bits 3 and 5 can differ.
     if (s.f !== c.f) { if ((s.f ^ c.f) & ~0x28) return `F: ours ${s.f} TSRun ${c.f}`; c.f = s.f; expected.bits35++; }
@@ -36,7 +37,7 @@ export function createPair() {
     M.runFrame(theirs);
     // A halted TSRun cuts the frame's last 4 T no-op short when only 1-3 T remain. A real Z80 finishes it
     // before taking the interrupt, as ours does. Give TSRun the rest of that cycle.
-    const short = ours.bus.ticks / 4 - theirs.tstates;
+    const short = ours.bus.ticks / TICKS_PER_VT - theirs.tstates;
     if (short >= 1 && short <= 3 && ((s.r - c.r) & 0x7F) === 1) { theirs.tstates += short; c.r = s.r; expected.haltTails++; }
     let why = difference();
     for (let a = 0x4000; a < 0x10000 && !why; a++) {

@@ -1,5 +1,35 @@
 # Status
 
+## Phase 5: **Release 0.2, the first usable lab. Exit criteria met** (2026-11-28)
+`node tools/serve.mjs --open`. Left: preset, processor 1x 2x 4x 8x, video delays (measured / Fuse / none),
+"Boots stock ROM", Save and Open machine file. Right: **Memory** (live map) and **Compare** (one of three
+benchmark programs on this machine and on a preset: simulated 2068 time, and separately how fast the simulator
+ran).
+
+| Check | Result |
+|---|---|
+| `node tests/lab.mjs` | 32 / 32 |
+| Stock ROM boots | every preset, and every speed with every delay choice |
+| 2x CPU on the arithmetic benchmark | half the simulated time (2.062 s to 1.031 s; also 1/4 and 1/8), within 1% |
+| Frame length and sound pitch at 2x, 4x, 8x | unchanged |
+| Machine file | round-trips; six kinds of bad file refused with a reason |
+| `node tests/page.mjs` | 46 / 46, including the lab controls, save and reopen, memory after reload, a comparison, no scrolling or clipped panels |
+| Earlier tests again | `machine` 26, `media` 22, `machine-vs-tsrun` 3, `hardware-probes` 23 (the same 18 numbers off by 1) |
+
+- **Time unit is now 28.224 MHz** (twice the crystal) so that 8x is expressible; machine files and options store
+  the speed as a multiple, never ticks. Same-conditions comparison with the Release 0.1 code: no slower.
+- **8x is experimental.** How the video chip would delay a faster CPU is our assumption at every speed above 1x
+  (the page says so).
+- **Speed.** In the headless page 8x holds 100% with about 2.9x to spare with the stock ROM waiting. Worst case
+  (screen writing flat out, `tests/bench.mjs`, other programs busy, load about 2.5): 4x ran 4.8x real time in
+  Node and 4.3x in Chrome, **8x 2.4x and 2.3x**. Against spike A's targets the worst 4x case is now under the 5x
+  Chrome target; it still keeps real time. Not optimised. The page shows "to spare" for the owner's real browser:
+  **that number is the open measurement for D1 and D10.**
+- Fixed on the way: the boot check froze the page for about a second (now in slices, longest pause 41 ms); its
+  remembered results ignored which ROM was loaded; a test that could not fail.
+- Not done: the generated block diagram (D11); "your own program" as a benchmark; save states; Debug tab
+  (phase 6). The new keyboard (see `IDEAS_SPECNEXT.md`) waits for the owner's go-ahead.
+
 ## Phase 4: **Release 0.1, the stock machine in a page. Exit criteria met** (2026-11-28)
 `node tools/serve.mjs --open`. `node tests/page.mjs` (headless Chrome): **23 / 23**. Boots; runs at 100.1% of
 real speed; typed `PRINT "Hi"` runs; sound reaches the output; Pause, Reset, Eject; a tape loads with no typing;
@@ -151,8 +181,13 @@ delay time, so interrupts came late. Spike A's "contention" row was taken with t
 other results held, but A's slowest Node row (14.112 MHz with video, a path the fix does not touch) read **9.8x**
 against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
 
+**Owner's own browser (reported 2026-11-28):** at 8x, "to spare" reads **2.6x to 2.9x**, fluctuating; a game
+played fine. Which browser, which game and whether sound was on were not recorded. So D1 (plain JavaScript) and
+D10 (main thread) hold for what was tried. This is not the worst case: software that writes the screen flat out
+at 8x had only 2.3x-2.4x *of real time* in headless tests (a different measure, without display or sound).
+
 ## Next
-The owner tries Release 0.1 (sound by ear, a game, their own files). Then phase 5, **Release 0.2, the first
-usable lab**: machine JSON and presets, slots panel, CPU clock 3.528 / 7.056 / 14.112 MHz, contention model
-choice, live memory map, two-machine benchmark. Measure spare speed in a real browser first.
+In the agreed order: the keyboard
+drawing; design the one register port pair all new hardware will share (see `IDEAS_SPECNEXT.md`); phase 7,
+paged memory expansion and save states.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.

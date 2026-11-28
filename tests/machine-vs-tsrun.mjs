@@ -4,6 +4,7 @@
 // TSRun lacks MEMPTR and Q, so F bits 3 and 5 can differ (also where AF was pushed): counted, then copied.
 //   node tests/machine-vs-tsrun.mjs
 import { createMachine } from '../core/machine.js';
+import { TICKS_PER_VT } from '../core/clock.js';
 import { PALETTE_RGBA } from '../core/scld.js';
 import { TSRUN, homeRom, exRom, checker, screenText } from './lib.mjs';
 
@@ -30,7 +31,7 @@ function difference(ours, theirs) {
   const s = ours.cpu.state, c = theirs.cpu;
   for (const k of ['a', 'b', 'c', 'd', 'e', 'h', 'l', 'sp', 'pc', 'i', 'r', 'im']) if (s[k] !== c[k]) return `${k}: ours ${s[k]} TSRun ${c[k]}`;
   if (s.ix !== ((c.xh << 8) | c.xl) || s.iy !== ((c.yh << 8) | c.yl)) return 'ix/iy';
-  const t = ours.bus.ticks / 4;
+  const t = ours.bus.ticks / TICKS_PER_VT;
   if (t !== theirs.tstates) return `T-states: ours ${t} TSRun ${theirs.tstates}`;
   if (s.f !== c.f) { if ((s.f ^ c.f) & ~0x28) return `F: ours ${s.f} TSRun ${c.f}`; c.f = s.f; bits35++; }
   return '';
@@ -87,7 +88,7 @@ function difference(ours, theirs) {
     M.runFrame(theirs);
     // A halted TSRun cuts the frame's last 4 T no-op short when only 1-3 T remain. A real Z80 finishes it
     // before taking the interrupt, as ours does. Give TSRun the rest of that cycle.
-    const short = ours.bus.ticks / 4 - theirs.tstates;
+    const short = ours.bus.ticks / TICKS_PER_VT - theirs.tstates;
     if (short >= 1 && short <= 3 && ((ours.cpu.state.r - theirs.cpu.r) & 0x7F) === 1) {
       theirs.tstates += short;
       theirs.cpu.r = ours.cpu.state.r;

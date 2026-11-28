@@ -8,7 +8,7 @@
 "use strict";
 
 import { parseTape, createTape, startTape, rearmTape, resetTape, earLevel } from './tsrun/tape.js';
-import { TICKS_PER_VT, MASTER_HZ } from './clock.js';
+import { TICKS_PER_VT, MASTER_HZ, ticksPerT } from './clock.js';
 
 const HZ = MASTER_HZ / TICKS_PER_VT;
 const POLL_READS = 8, POLL_GAP_T = 256;                    // this many closely spaced reads look like a loader
@@ -20,7 +20,6 @@ export function createTapeDeck({ sound }) {
   let bus, memory, video;
   let tape = createTape(null, '', 0);
   const poll = { pc: -1, port: -1, lastT: 0, prevT: 0, firstT: 0, count: 0 };
-  let dividerToRestore = null;
   const now = (tick) => Math.floor(tick / TICKS_PER_VT);
 
   const resetPoll = (t) => Object.assign(poll, { pc: -1, port: -1, lastT: t, prevT: t, firstT: t, count: 0 });
@@ -56,15 +55,14 @@ export function createTapeDeck({ sound }) {
   }
 
   function followClock() {
-    const playing = tape.state === 'playing';
-    if (playing && dividerToRestore === null && bus.clockDiv !== 4) { dividerToRestore = bus.clockDiv; bus.clockDiv = 4; }
-    else if (!playing && dividerToRestore !== null) { bus.clockDiv = dividerToRestore; dividerToRestore = null; }
+    bus.clockDiv = tape.state === 'playing' ? TICKS_PER_VT : ticksPerT(bus.speed);
   }
 
   const deck = {
     name: 'tape',
     get state() { return tape.state; },                    // empty, ready, playing, blocked, done
-    get slowedClock() { return dividerToRestore !== null; },
+    get slowedClock() { return tape.state === 'playing' && bus.speed > 1; },
+    followClock,
     attach(b) {
       bus = b;
       memory = bus.devices.find((d) => d.name === 'memory');

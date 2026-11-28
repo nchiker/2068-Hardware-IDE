@@ -4,9 +4,10 @@ A machine is an ordered list of **devices** on an implicit Z80 bus (`core/bus.js
 stock one). The CPU drives time; a device catches up only when something it cares about happens.
 
 ## Time
-All times are **ticks** of the 14.112 MHz master clock. A frame is 262 lines of 896 ticks (234,752). The CPU's
-T-state is `clockDiv` ticks: 4 (3.528 MHz), 2 or 1. Video keeps its own rate when the CPU changes.
-`bus.frameStart` is the tick the current frame began.
+All times are **ticks** of 28.224 MHz, twice the machine's crystal (`core/clock.js`). A frame is 262 lines of
+1,792 ticks (469,504). The CPU's T-state is `bus.clockDiv` ticks: 8 at stock speed, 4, 2 or 1 at 2x, 4x, 8x. Set
+the speed as a multiple (`machine.setSpeed`), never as ticks. Video keeps its own rate when the CPU changes.
+`bus.frameStart` is the tick the current frame began. Use the constants, not numbers.
 
 ## A device
 | Member | Needed | Meaning |
@@ -33,7 +34,9 @@ Video devices add: `isVideo`, `runTo(tick)`, `nextFrame(tick)`, `irqEnabled()`, 
   write, since one port carries border, speaker and tape output. A replacement video chip that does not wrap the
   SCLD must call it too.
 - **Sound** (`core/sound.js`) keeps time in video T-states. It has one AY; mixing a second one is not designed.
-- **The tape player** drops `bus.clockDiv` to 4 while a tape plays.
+- **The tape player** runs the CPU at stock speed while a tape plays; `bus.speed` keeps the chosen multiple.
+- **Machine files** (`core/config.js`): `slots` name what is fitted. A new device adds a choice to a slot (or a
+  slot, with a new file version).
 
 ## Rules
 1. **Mapping order is slot order; a later device wins.** Call `bus.remap()` after any paging change.

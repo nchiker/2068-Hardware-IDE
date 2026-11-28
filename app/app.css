@@ -19,7 +19,40 @@ nav { display: flex; flex-wrap: wrap; gap: 6px; }
 button { font: inherit; color: inherit; background: var(--button); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 button:hover { background: var(--button-over); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; container-type: size; }
+main { flex: 1; min-height: 0; display: flex; position: relative; }
+#stage { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; margin: 10px; container-type: size; }
+aside { width: 232px; flex: none; min-height: 0; overflow: hidden; padding: 10px 12px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+#machine-panel { border-right: 1px solid var(--line); }
+#tools-panel { width: 306px; border-left: 1px solid var(--line); }
+#lab-toggle { display: none; }
+h2 { font-size: 14px; font-weight: 600; }
+label { display: flex; flex-direction: column; gap: 3px; color: var(--quiet); font-size: 12px; }
+select { font: inherit; font-size: 14px; color: var(--text); background: var(--button); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.note { color: var(--quiet); font-size: 12px; }
+.note.bad, .note.warn { color: var(--error); }
+.note:empty { display: none; }
+.row, .tabs { display: flex; gap: 6px; }
+.row button, #run { padding: 4px 9px; font-size: 14px; }
+.tabs button { flex: 1; padding: 3px 8px; font-size: 14px; }
+.tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+section { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+section[hidden], table[hidden] { display: none; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+td, th { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line); font-weight: 400; }
+th { color: var(--quiet); }
+#map td:first-child { font-family: ui-monospace, monospace; white-space: nowrap; }
+#map td:last-child { color: var(--error); }
+#map td[data-kind="home"] { color: var(--accent); }
+#ports { font-family: ui-monospace, monospace; white-space: pre-wrap; }
+/* Narrow windows: the picture gets the width; Lab brings the panels up over it. */
+@media (max-width: 940px) {
+  #lab-toggle { display: inline-block; }
+  aside { display: none; }
+  body.lab-open aside { display: flex; position: absolute; top: 0; bottom: 0; z-index: 1; width: min(50%, 320px); }
+  body.lab-open #machine-panel { left: 0; }
+  body.lab-open #tools-panel { right: 0; }
+}
 /* A 4:3 picture, as large as fits. */
 #tv { width: min(100cqw, 133.333cqh); aspect-ratio: 4 / 3; background: #000; }
 canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }

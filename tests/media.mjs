@@ -71,8 +71,8 @@ function program(bytes, options = {}) {
   return m;
 }
 const psg = (register, value) => [0x3E, register, 0xD3, 0xF5, 0x3E, value, 0xD3, 0xF6];
-function toneHz(clockDiv) {
-  const m = program([...psg(0, 100), ...psg(1, 0), ...psg(7, 0x3E), ...psg(8, 15)], { clockDiv });
+function toneHz(speed) {
+  const m = program([...psg(0, 100), ...psg(1, 0), ...psg(7, 0x3E), ...psg(8, 15)], { speed });
   m.sound.listen(RATE);
   const samples = [];
   for (let i = 0; i < 60; i++) { m.runFrame(); const out = m.sound.take(); samples.push(...out.a.subarray(0, out.n)); }
@@ -81,8 +81,8 @@ function toneHz(clockDiv) {
   for (let i = 1; i < samples.length; i++) if (samples[i - 1] < mean && samples[i] >= mean) rising++;
   return rising / (samples.length / RATE);
 }
-for (const [clockDiv, label] of [[4, '3.528'], [1, '14.112']]) {
-  const hz = toneHz(clockDiv), want = 1764000 / (16 * 100);
+for (const [speed, label] of [[1, '3.528'], [4, '14.112'], [8, '28.224']]) {
+  const hz = toneHz(speed), want = 1764000 / (16 * 100);
   check(`sound chip pitch with the CPU at ${label} MHz`, Math.abs(hz - want) < 3, `${hz.toFixed(1)} Hz, expected ${want}`);
 }
 {
@@ -128,9 +128,9 @@ function load(file, options, frames) {
   check('the tape is no longer playing', m.tape.state !== 'playing', m.tape.state);
 }
 {
-  const { m, slowed, text } = load('labtest.tap', { clockDiv: 1 }, 900);
-  check('it loads with a 14.112 MHz CPU: slowed while the tape plays', slowed && text.some((l) => l.includes('HARDWARE LAB TAPE OK')));
-  check('and the CPU goes back to full speed', m.bus.clockDiv === 1 && !m.tape.slowedClock, `divider ${m.bus.clockDiv}, tape ${m.tape.state}`);
+  const { m, slowed, text } = load('labtest.tap', { speed: 8 }, 900);
+  check('it loads with the CPU at 8 times: slowed while the tape plays', slowed && text.some((l) => l.includes('HARDWARE LAB TAPE OK')));
+  check('and the CPU goes back to full speed', m.bus.clockDiv === 1 && m.bus.speed === 8 && !m.tape.slowedClock, `ticks per T ${m.bus.clockDiv}, tape ${m.tape.state}`);
 }
 {
   const { text } = load('paging.tap', {}, 3200);

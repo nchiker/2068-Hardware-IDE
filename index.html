@@ -9,18 +9,56 @@
 </head>
 <body>
 <header>
-  <h1>TS2068 Hardware Lab <span>0.1</span></h1>
+  <h1>TS2068 Hardware Lab <span>0.2</span></h1>
   <nav>
-    <button id="load" title="A cartridge (.dck), a tape (.tap, .tzx) or a ROM (.rom). You can also drop a file on the page.">Load…</button>
+    <button id="load" title="A cartridge (.dck), a tape (.tap, .tzx), a ROM (.rom) or a machine file (.json). You can also drop a file on the page.">Load…</button>
     <button id="eject" title="Take out the cartridge, tape and your own ROMs">Eject</button>
     <button id="reset">Reset</button>
     <button id="pause">Pause</button>
     <button id="sound">Sound: on</button>
     <button id="joystick">Arrows: cursor keys</button>
+    <button id="lab-toggle" title="Show or hide the lab panels">Lab</button>
   </nav>
-  <input type="file" id="file" accept=".dck,.tap,.tzx,.rom,.bin" multiple hidden>
+  <input type="file" id="file" accept=".dck,.tap,.tzx,.rom,.bin,.json" multiple hidden>
 </header>
-<main><div id="tv"><canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas></div></main>
+<main>
+  <aside id="machine-panel" aria-label="Machine">
+    <h2>Machine</h2>
+    <label>Preset <select id="preset"></select></label>
+    <label>Processor <select id="speed"></select></label>
+    <label>Video delays <select id="contention"></select></label>
+    <p class="note">Memory 48K · stock video · one sound chip<br>More choices arrive with new parts.</p>
+    <p id="boots" class="note"></p>
+    <p id="caveat" class="note warn"></p>
+    <div class="row"><button id="save-machine">Save machine</button><button id="open-machine">Open…</button></div>
+  </aside>
+  <div id="stage"><div id="tv"><canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas></div></div>
+  <aside id="tools-panel" aria-label="Look and compare">
+    <div class="tabs" role="tablist">
+      <button id="tab-memory" role="tab" aria-selected="true">Memory</button>
+      <button id="tab-compare" role="tab" aria-selected="false">Compare</button>
+    </div>
+    <section id="memory-panel">
+      <table><tbody id="map"></tbody></table>
+      <p id="ports" class="note"></p>
+      <p class="note">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
+    </section>
+    <section id="compare-panel" hidden>
+      <label>Test <select id="bench"></select></label>
+      <p id="about" class="note"></p>
+      <label>This machine against <select id="other"></select></label>
+      <button id="run">Run both</button>
+      <p id="verdict" role="status"></p>
+      <table id="results" hidden>
+        <thead><tr><th></th><th>2068 time</th><th title="How fast this computer simulated it">Simulator ran at</th></tr></thead>
+        <tbody>
+          <tr><th id="name-0"></th><td id="time-0"></td><td id="host-0"></td></tr>
+          <tr><th id="name-1"></th><td id="time-1"></td><td id="host-1"></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </aside>
+</main>
 <footer>
   <p id="message" role="status"></p>
   <p id="status"></p>

@@ -9,17 +9,17 @@ import { createSound } from './sound.js';
 import { createTapeDeck } from './tape-deck.js';
 import { parseDck } from './tsrun/dock.js';
 import { createContention } from './contention.js';
-import { TICKS_PER_FRAME, TICKS_PER_VT, CPU_DIVIDERS } from './clock.js';
+import { TICKS_PER_FRAME, TICKS_PER_VT } from './clock.js';
 
 // How long the interrupt request stays up, in video T-states. 32 is Fuse's figure; real hardware unknown.
 // 0 means "only at the instant the frame ends", which is what TSRun does.
 export const DEFAULT_IRQ_HOLD = 32;
 
-// options: homeRom, exRom, clockDiv (4, 2, 1), contention ('measured' | 'fuse' | 'none' or a model object),
-// irqHold, video(scld) to wrap or replace the video device, extra: more devices.
+// options: homeRom, exRom, speed (CPU, 1 2 4 or 8 times stock), contention ('measured' | 'fuse' | 'none' or a
+// model object), irqHold, video(scld) to wrap or replace the video device, extra: more devices.
 export function createMachine(options) {
-  const { homeRom, exRom, clockDiv = 4, contention = 'measured', irqHold = DEFAULT_IRQ_HOLD, video, extra = [] } = options;
-  if (!CPU_DIVIDERS.includes(clockDiv)) throw new Error('clockDiv must be one of ' + CPU_DIVIDERS);
+  const { homeRom, exRom, speed = 1, contention = 'measured', irqHold = DEFAULT_IRQ_HOLD, video, extra = [] } = options;
+  const model = (choice) => (typeof choice === 'string' ? createContention(choice) : choice);
   let memory, screen;
   const scld = createScld({ ramOf: () => memory.ram });
   screen = video ? video(scld) : scld;
@@ -31,7 +31,7 @@ export function createMachine(options) {
   // Slot order. Memory first, so a later device can map over it. Ports are first come: devices that decode a
   // whole low byte (memory $F4, sound $F5 $F6) must precede the video chip, whose border takes ANY even port.
   const bus = createBus([memory, sound, screen, keyboard, tape, ...extra], {
-    clockDiv, contention: typeof contention === 'string' ? createContention(contention) : contention,
+    speed, contention: model(contention),
   });
   const cpu = bus.cpu, state = cpu.state;
   let requestUntil = 0;                       // the interrupt request is up while ticks < this
@@ -65,6 +65,9 @@ export function createMachine(options) {
 
   return {
     bus, cpu, memory, video: screen, keyboard, sound, tape,
+    // Both can be changed while the machine runs.
+    setSpeed(multiple) { bus.setSpeed(multiple); tape.followClock(); },
+    setContention(choice) { bus.contention = model(choice); },
     // A .dck file. Returns null, or why it could not be read. The ROM looks for a cartridge at reset.
     insertCartridge(bytes) {
       const parsed = parseDck(bytes);

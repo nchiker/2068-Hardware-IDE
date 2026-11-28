@@ -1,0 +1,48 @@
+// Benchmarks: small machine-code programs timed in the SIMULATED machine's own time, so two machines can be
+// compared. Each runs with interrupts off, from the stock start-up state, until it reaches its last jr $.
+"use strict";
+
+import { machineFor } from './config.js';
+import { MASTER_HZ } from './clock.js';
+
+// ld d,3 ; outer: ld bc,0 ; inner: add hl,bc : dec bc : ld a,b : or c : jr nz,inner ; dec d : jr nz,outer
+const ARITHMETIC = [0xF3, 0x16, 0x03, 0x01, 0x00, 0x00, 0x09, 0x0B, 0x78, 0xB1, 0x20, 0xFA, 0x15, 0x20, 0xF4, 0x18, 0xFE];
+// xor a ; loop: ld hl,$4000 : ld (hl),a : ld de,$4001 : ld bc,$17FF : ldir : inc a : cp 24 : jr nz,loop
+const FILL = [0xF3, 0xAF, 0x21, 0x00, 0x40, 0x77, 0x11, 0x01, 0x40, 0x01, 0xFF, 0x17, 0xED, 0xB0, 0x3C, 0xFE, 0x18, 0x20, 0xEF, 0x18, 0xFE];
+
+export const BENCHMARKS = [
+  { id: 'arithmetic', name: 'Arithmetic', about: 'Sums in upper RAM, where the video chip never delays the CPU.', at: 0x8000, code: ARITHMETIC },
+  { id: 'arithmetic-slow-ram', name: 'Arithmetic in screen RAM', about: 'The same sums from $7000, in the RAM the video chip shares.', at: 0x7000, code: ARITHMETIC },
+  { id: 'fill', name: 'Screen fill', about: 'Fills the whole picture 24 times.', at: 0x8000, code: FILL },
+];
+
+const BOOT_FRAMES = 200, SLICE = 20000, LIMIT_SECONDS = 120;
+
+// A run that can be advanced a slice at a time, so a page stays alive. step() returns the result when finished.
+export function createRun(benchmark, slots, stockRoms) {
+  const m = machineFor(slots, stockRoms);
+  for (let i = 0; i < BOOT_FRAMES; i++) m.runFrame();
+  m.video.videoOn = false;
+  const end = benchmark.at + benchmark.code.length - 2, state = m.cpu.state;
+  m.memory.ram.set(benchmark.code, benchmark.at);
+  Object.assign(state, { pc: benchmark.at, sp: 0xFF00, halted: 0, iff1: 0, iff2: 0 });
+  const startTick = m.bus.ticks;
+  let hostMs = 0;
+  return {
+    step() {
+      const t0 = performance.now();
+      for (let i = 0; i < SLICE && state.pc !== end; i++) m.stepInstruction();
+      hostMs += performance.now() - t0;
+      const seconds = (m.bus.ticks - startTick) / MASTER_HZ;
+      if (state.pc === end) return { seconds, hostSeconds: hostMs / 1000 };
+      if (seconds > LIMIT_SECONDS) throw new Error(`${benchmark.name} did not finish in ${LIMIT_SECONDS} simulated seconds`);
+      return null;
+    },
+    machine: m,
+  };
+}
+
+export function runBenchmark(benchmark, slots, stockRoms) {
+  const run = createRun(benchmark, slots, stockRoms);
+  for (;;) { const result = run.step(); if (result) return result; }
+}

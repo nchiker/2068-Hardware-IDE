@@ -49,6 +49,14 @@ export function createMemory({ homeRom, exRom, videoWatcher }) {
       bus.remap();
     },
     get f4() { return f4; },
+    // What the CPU sees in 8K chunk c right now, for the memory map: { kind, writable }. Follows mapMemory.
+    describe(c) {
+      const exrom = bus.signals.exrom, paged = (f4 & (1 << c)) !== 0;
+      const page = paged ? (exrom ? device.exCart[c] : device.dock[c]) : c < 2 ? device.homeCart[c] : null;
+      if (page !== null) return { kind: paged ? (exrom ? 'cartridge (EXROM bank)' : 'cartridge (DOCK)') : 'cartridge (HOME)', writable: page.writable };
+      if (paged) return { kind: exrom ? 'EXROM' : 'empty DOCK', writable: false };
+      return c < 2 ? { kind: 'HOME ROM', writable: false } : { kind: 'RAM', writable: true };
+    },
     ports: [{ mask: 0xFF, value: 0xF4, read: true, write: true }],
     attach(b) { bus = b; },
     reset() { f4 = 0; },

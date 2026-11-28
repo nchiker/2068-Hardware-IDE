@@ -10,7 +10,8 @@ const CASES = [
   ['stock ROM idle', {}, false],
   ['screen hammer', { contention: 'none' }, true],
   ['screen hammer + contention', {}, true],
-  ['screen hammer + contention, 14.112 MHz', { clockDiv: 1 }, true],
+  ['screen hammer + contention, 4x CPU', { speed: 4 }, true],
+  ['screen hammer + contention, 8x CPU', { speed: 8 }, true],
 ];
 
 export function runBench(homeRom, exRom, { frames = 300 } = {}) {

@@ -1,7 +1,7 @@
 // The page, in headless Chrome: it boots, takes typing, makes sound, loads a tape, a cartridge and a ROM,
 // remembers them, and fits the window without scrolling.      node tests/page.mjs
 // Screenshots go to out/page/.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
 import { checker } from './lib.mjs';
@@ -84,6 +84,92 @@ check('arrow keys work joystick 1', await browser.waitFor('lab.machine.sound.joy
 await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft' });
 check('and let go', await browser.waitFor('lab.machine.sound.joystick[0] === 0xFF', 3000));
 await browser.click('#joystick');
+
+// ---- the lab (Release 0.2) ----------------------------------------------------------------------------
+await browser.size(1366, 768);
+const text = (id) => browser.evaluate(`document.getElementById('${id}').textContent`);
+const choose = (id, value) => browser.evaluate(`(() => { const s = document.getElementById('${id}'); s.value = '${value}'; s.dispatchEvent(new Event('change')); return s.value; })()`);
+
+await choose('speed', '4');
+check('choosing 4x changes the running machine', await browser.waitFor('lab.machine.bus.speed === 4'));
+check('the preset box names it', await browser.evaluate(`document.getElementById('preset').selectedOptions[0].textContent`) === 'Four times as fast');
+check('it says faster video delays are an assumption', (await text('caveat')).includes('assumption'));
+check('it checks that the stock ROM still boots', await browser.waitFor(`document.getElementById('boots').textContent === 'Boots stock ROM: yes'`));
+await browser.click('#reset');
+check('and the page machine does boot at 4x', await screenHas('Timex Computer'));
+await choose('contention', 'none');
+check('turning delays off shows in the memory map', await browser.waitFor(`!document.getElementById('map').textContent.includes('delayed')`, 3000));
+await choose('contention', 'measured');
+const map = await browser.waitFor(`document.getElementById('map').textContent.includes('delayed') && [...document.querySelectorAll('#map tr')].map((r) => [...r.cells].map((c) => c.textContent).join(' ')).join(' | ')`, 3000);
+check('the memory map shows ROM, screen RAM and where delays apply', /HOME ROM.*RAM · screen delayed.*C000/.test(map), map);
+check('the status says how much processor time is to spare', await browser.waitFor(`document.getElementById('status').textContent.includes('to spare')`, 5000),
+  `${(await browser.evaluate('lab.spare')).toFixed(1)}x at 4x in headless Chrome`);
+
+// The experimental 8x, with the picture drawn and sound playing.
+// Switching must not freeze the page, although the boot check runs then: watch the longest gap between ticks.
+await browser.evaluate(`(() => { globalThis.gap = 0; let last = performance.now(); globalThis.gapTimer = setInterval(() => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; }, 10); return 1; })()`);
+await choose('speed', '8');
+await browser.waitFor(`document.getElementById('boots').textContent === 'Boots stock ROM: yes'`);
+const longest = await browser.evaluate('(clearInterval(gapTimer), gap)');
+check('switching to 8x never freezes the page for long, boot check included', longest < 250, `longest pause ${longest.toFixed(0)} ms`);
+await sleep(2000);                                           // let the sound queue settle
+const a8 = await browser.evaluate('[lab.stats.frames, performance.now()]');
+await sleep(5000);
+const b8 = await browser.evaluate('[lab.stats.frames, performance.now()]');
+const at8 = (b8[0] - a8[0]) / ((b8[1] - a8[1]) / 1000) / 60.1145;
+check('at 8x the page still keeps real time (stock ROM waiting)', at8 > 0.95 && at8 < 1.05, `${(at8 * 100).toFixed(1)}%, ${(await browser.evaluate('lab.spare')).toFixed(1)}x to spare`);
+await choose('speed', '4');
+
+// Save the machine, change it, open the saved file again.
+const downloads = path('../out/page/downloads');
+rmSync(downloads, { recursive: true, force: true }); mkdirSync(downloads, { recursive: true });
+await browser.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+await browser.click('#save-machine');
+const saved = `${downloads}/four-times-as-fast.ts2068.json`;
+for (let i = 0; i < 50 && !existsSync(saved); i++) await sleep(100);
+check('Save machine writes a machine file', existsSync(saved) && JSON.parse(readFileSync(saved)).slots.speed === 4);
+await choose('preset', '0');
+check('choosing the stock preset goes back', await browser.waitFor('lab.machine.bus.speed === 1'));
+await browser.choose('#file', saved);
+check('opening the file brings the machine back', await browser.waitFor('lab.machine.bus.speed === 4') && (await text('message')).includes('Opened'));
+await browser.reload();
+check('the machine is remembered after a reload', await browser.waitFor('globalThis.lab && lab.slots.speed === 4 && lab.machine.bus.speed === 4'));
+await choose('preset', '0');
+
+// Compare two machines.
+await browser.click('#tab-compare');
+await choose('other', '1');
+await browser.click('#run');
+check('a comparison finishes', await browser.waitFor(`!lab.comparing && !document.getElementById('results').hidden`, 90000));
+const verdict = await text('verdict');
+check('twice the processor is twice as fast on arithmetic', verdict === 'Twice as fast is 2.00× as fast as this machine.', `${verdict}  ${await text('time-0')} / ${await text('time-1')}, simulator ${await text('host-0')} / ${await text('host-1')}`);
+const after = await browser.evaluate('lab.stats.frames');
+check('the machine on screen carries on afterwards', await browser.waitFor(`lab.stats.frames > ${after + 20}`, 5000));
+await choose('bench', 'fill');
+await choose('other', '4');
+await browser.click('#run');
+await browser.waitFor('!lab.comparing', 90000);
+check('video delays show up in a comparison', /Stock, no video delays is 1\.\d\d× as fast/.test(await text('verdict')), await text('verdict'));
+await browser.shot('compare');
+
+const clipped = `[...document.querySelectorAll('aside')].filter((a) => a.offsetParent !== null || getComputedStyle(a).display !== 'none').filter((a) => [...a.querySelectorAll('*')].some((e) => { const r = e.getBoundingClientRect(), box = a.getBoundingClientRect(); return r.height > 0 && (r.bottom > box.bottom + 0.5 || r.right > box.right + 0.5); })).map((a) => a.id)`;
+for (const [width, height] of [[1366, 768], [1024, 600]]) {
+  await browser.size(width, height); await sleep(300);
+  const cut = await browser.evaluate(clipped);
+  check(`nothing is cut off in the panels at ${width}x${height}, with results showing`, cut.length === 0, cut.join());
+  await browser.shot(`lab-${width}x${height}`);
+}
+await browser.click('#tab-memory');
+check('nor on the memory tab', (await browser.evaluate(clipped)).length === 0);
+await browser.size(700, 700); await sleep(300);
+check('a narrow window hides the panels behind the Lab button', await browser.evaluate(`getComputedStyle(document.getElementById('machine-panel')).display === 'none'`));
+await browser.click('#lab-toggle');
+await sleep(300);
+check('which shows them, with nothing cut off', await browser.evaluate(`getComputedStyle(document.getElementById('machine-panel')).display !== 'none'`) && (await browser.evaluate(clipped)).length === 0);
+await browser.shot('lab-narrow-open');
+await browser.click('#lab-toggle');
+await browser.size(1366, 768);
+await browser.evaluate(`document.getElementById('message').textContent = ''`);
 
 // One screen, no scrolling, nothing cut off.
 await browser.evaluate(`document.getElementById('message').textContent = ''`);
