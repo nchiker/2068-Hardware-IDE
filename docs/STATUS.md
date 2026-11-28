@@ -12,9 +12,21 @@ font (`tests/lib.mjs`, `LEAP_FONT`, tied to release v2.1.2-emu.1).
 **Not tested:** loading a Leap tape through the app; `save` under Leap; Leap at speeds above 1x beyond starting;
 the owner's own browser.
 
-## Proposal waiting for the owner: `HARDWARE_CONTROL.md`
-One register port pair for all new hardware (`$A3` / `$A7`). **Nothing of it is built.** Phase 7 (memory) waits
-for answers to its four questions.
+## Hardware control: `HARDWARE_CONTROL.md` revision 2, agreed; ports provisional (2026-11-28)
+A Fable review of revision 1 (`HARDWARE_CONTROL_REVIEW.md`) said "build with changes" (`$A3`/`$A7` clash with
+DivIDE and the printer decode). The owner said "revise and commit". Revision 2: ports **`$27` (choose, readable)
+and `$2F` (data)**; interrupt rule; safe memory slots; software speed only at or below the panel's ceiling;
+new-part timing **Successor** (default) or **Add-on**. **Nothing of it is built.**
+
+**Waiting on the owner: run `probes/ports.asm` on both real 2068s** (`tapes/ports.wav`, 24 s; `LOAD ""`, runs by
+itself; nothing plugged in). It shows reads of `$27`/`$2F` with four high bytes, whether writes read back (with a
+sound-chip control that must say 4 OF 4), and whether writes disturbed `$F4`, `$FF`, a sound register or
+`$4000-$5FFF`. Border, sound and printer are for the owner to watch. `node probes/build.mjs ports && node
+probes/test-ports.mjs`: 10 / 10 in our machine, including made-up add-ons it must report. A clean result would
+show no effect **on those two machines**, not that the ports are free of every add-on.
+
+**Before phase 7:** verify Leap's safe slot (5, reported by the review); give the bus per-mapping and per-port
+delay for the two timing modes.
 
 ## The app's PC keyboard follows the keyboard design (2026-11-28; waiting for the owner to try it)
 `app/pc-keyboard.js` rewritten to the owner's rule. `node tests/keyboard.mjs` **15 / 15**: every PC key in

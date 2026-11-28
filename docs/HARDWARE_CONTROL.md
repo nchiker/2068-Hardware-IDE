@@ -1,67 +1,114 @@
-# How software controls new hardware — PROPOSAL, not agreed, not built
+# How software controls new hardware (revision 2)
 
-Every new part (more memory, new video, more sound, the new keyboard, CPU speed) needs a way for software to find
-and control it. Choosing this once, before the first new part, means software written later keeps working. The
-idea follows the Spectrum Next's single register port pair (`IDEAS_SPECNEXT.md`); the numbers are our own.
+**Status:** the design is agreed: the owner asked for the proposal to be revised with the review's
+recommendations (2026-11-28; `HARDWARE_CONTROL_REVIEW.md`). **The two port numbers are provisional** until
+`probes/ports.asm` has run on the real machines. **Nothing is built.**
 
-## The proposal: one pair of ports, 256 registers
-| Port | Use |
-|---|---|
-| `$A3` write | choose a register (0-255) |
-| `$A7` read / write | that register |
+New parts (memory, video, sound, keyboard, speed) are found and controlled through one pair of ports and a set
+of 8-bit registers. The idea follows the Spectrum Next's (`IDEAS_SPECNEXT.md`); the numbers are our own.
 
-**Why these:** both are **odd**, so they never touch the keyboard and border (any even port, in our model). They
-avoid the stock ports (`$F4 $F5 $F6 $FF`), the printer (`$FB`), the two the manual reserves for bank switching
-(`$FC $FD`) and the TS-Pico's (`$0E $0F`). **Not checked** against other add-ons ever sold for the 2068. They
-are one constant in the code until software depends on them.
+## The two ports
+| Port | Read | Write |
+|---|---|---|
+| `$27` | the chosen register's number | choose a register (0-255) |
+| `$2F` | that register | that register |
+
+- Only the **low** address byte is decoded. The high byte is ignored, now and later.
+- Why these: all of A0-A2 are 1, so they are odd (the keyboard and border answer even ports in our model) and
+  miss DivIDE and the manual's printer decode `1XXXX0XX`. They are not the stock ports or the TS-Pico's
+  `$0E $0F`. **Not shown to be free:** the reviewer reports that Interface 1's loose decode also matches, and
+  2068 add-ons could not be surveyed.
 
 ## Rules
-1. **At reset the machine is a stock TS2068.** Every new feature is off until software turns it on.
-2. An unused register, or one whose part is not fitted, reads `0`; writing it does nothing.
-3. Old software never needs to know any of this exists.
-4. A new part only ever adds registers. A register's meaning never changes once software uses it.
+1. **At reset every new part is off:** the machine behaves as a stock TS2068. (Speed is the exception, below: it
+   is the machine's own switch.)
+2. An unused register, or one whose part is not fitted, reads `0` and ignores writes. **Memory slot registers
+   `$10-$17` are the exception: they read `$FF`** ("stock") when no memory is fitted, as `0` would mean bank 0.
+3. Software that does not know about this never needs to.
+4. A part only adds registers. A register's meaning never changes once software uses it. Each part has its own
+   version register.
+5. **Interrupts:** a handler that touches these ports must first read `$27` and write that value back to `$27`
+   before it returns. A program must not assume a handler it did not write does so.
+6. **Block transfers:** large things (palettes, tables) go through an index register and a data register that
+   steps the index, so `OTIR` and `INIR` work.
 
 ## Finding out whether it is there
-On a stock machine nothing answers `$A7`, and what such a read returns is not reliable: on our two real 2068s,
-reads of an empty memory bank gave different values, and changing ones (port reads were not tested). So software
-must not trust one read. It writes two different values to the **scratch** register and must get both back.
+On a stock machine nothing is known to answer, and what a read returns is not reliable. So:
+1. Write `0` to `$27`. This is the only write before the check.
+2. Read `$2F`: it must be `$4C` ("L"). Read `$27`: it must be `0`. Otherwise stop: not present.
+3. Choose `$02`, write a value. It must read back, and register `$03` must read the same value **inverted**.
+   Do this with two different values. Leftover bus values do not do that.
 
-| Register | Name | |
-|---|---|---|
-| `$00` | signature | reads `$4C` ("L") |
-| `$01` | interface version | `1` |
-| `$02` | scratch | reads back what was written |
-| `$03` | parts fitted | bit 0 more memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed |
-| `$04` | CPU speed | 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x. Reset: the machine file's speed |
-
-## Space set aside
+## Registers
 | Registers | For |
 |---|---|
-| `$00-$0F` | identity and the machine |
-| `$10-$17` | memory: one bank register for each 8K slot (first new part, phase 7) |
-| `$20-$23` | new keyboard: one bit for each new key, set while held |
-| `$40-$7F` | video |
+| `$00` | signature, `$4C` |
+| `$01` | interface version, `1` |
+| `$02` / `$03` | scratch / the scratch value inverted (read only) |
+| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed |
+| `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
+| `$0A-$0F` | kept for the machine |
+| `$10-$17` | memory slot registers |
+| `$18` / `$19` / `$1A` | banks fitted (read only) / write protect, one bit a slot / memory version |
+| `$1B-$1F` | kept for memory |
+| `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
+| `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
+| `$26-$2F` | kept for the keyboard |
+| `$40-$7F` | video **control** only. Video memory is reached through memory slots or index and data registers |
 | `$80-$9F` | sound |
-| the rest | free |
+| other | free |
 
-### Memory (phase 7), in outline
-Slot register `$10+n` says what appears in 8K slot `n`. `$FF` (the reset value) means "as the stock machine has
-it", so ports `$F4` and `$FF` work as ever. Any other value shows that 8K bank of the new RAM there, **whatever
-`$F4` says**. 255 banks: up to 2,040K.
+Also **kept, not assigned:** eight further ports that would set the eight memory slots with one write each, if
+bank switching through the register pair proves too slow (it takes two writes; about 36 T-states plus delays,
+the reviewer's figure).
 
-### Keyboard
-The new keys also keep pressing their old combinations, so old software works. One bit in a keyboard register
-(to be numbered with the part) turns the old presses off for software that reads `$20-$23`.
+## CPU speed
+- The speed set in the app (the machine file) is the **ceiling**, read from `$09`.
+- Software may write `$08` to go **slower, and back up to the ceiling**, never above it. A higher value is
+  treated as the ceiling. Values: 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x. At reset `$08` equals the ceiling.
+- `$08` reads the speed in effect: `0` while a tape plays. A value written then takes effect afterwards.
+- **Sound timed by the CPU changes with speed:** beeper pitch and tape SAVE. Drop to 1x for them. The sound
+  chip's pitch does not change.
+- **Interrupts above 1x:** the video chip holds its request for 32 of its own T-states (our default, from
+  Fuse), which at 8x is 256 CPU T-states, long enough to enter a short handler twice. **Above 1x the request
+  ends when the CPU accepts it.** At 1x it stays as now.
+- This part needs a successor design or a board in the CPU socket: according to the review, the expansion
+  connector gives no way to drive the CPU's clock.
 
-## Open questions, with the recommended answer
-| # | Question | Recommendation |
+## Memory (the first new part, phase 7)
+- Slot register `$10+n` says what is in 8K slot `n`. `$FF` (reset) means **as the stock machine has it**, so
+  `$F4` and `$FF` work as ever. Any other value shows that bank of the new RAM, **above** stock paging and any
+  cartridge. On a real 2068 the manual's `*BE` signal lets outside logic disable internal memory (not tried
+  electrically).
+- Banks `$00-$DF` are new RAM: up to 224 banks, **1,792K**. `$E0-$FE` are kept (for ROM, stock RAM or video RAM
+  seen as banks). `$18` says how many are fitted; a bank beyond that reads `$FF` and ignores writes.
+- **The picture always comes from stock display RAM**, whatever slots 2 and 3 show to the CPU.
+- New RAM is cleared at power-on and keeps its contents through Reset.
+- **Changing the slot that holds your code, stack, interrupt handler or system variables will crash.**
+
+| ROM | Slots a program can safely change | Why |
 |---|---|---|
-| 1 | One register pair, or separate ports for each part? | **One pair:** one thing to detect, and no hunt for free ports each time |
-| 2 | May software change the CPU speed itself? | **Yes**, so a program can slow down for timing-sensitive work. The page shows the speed in use |
-| 3 | Memory as eight 8K slots, or the 128K Spectrum's single switched window? | **8K slots:** the 2068 already pages in 8K, and any slot can be changed |
-| 4 | Should new memory sit above or below stock paging? | **Above:** a slot that is set wins; `$FF` gives the stock behaviour |
+| Classic TS2068 | 4, 5, 6 | the manual says the ROM and its RAM routines need chunks 2, 3 and 7 in HOME RAM; 0-1 hold the ROM |
+| Leap V2 | 5 only | reported by the review (it pages through chunk 6; its interrupt uses 4 and 7). **Check before phase 7** |
 
-## Not settled by this
-Video delays on the new ports (our measured model delays port access by the address's high byte, whatever the low
-byte, so these would be delayed like others); interrupts from new parts; DMA; how real hardware would decode the
-ports.
+Another slot is usable only by a program that takes over interrupts and keeps what it needs elsewhere.
+
+## Timing of new parts: a choice in the machine file
+| Mode | New RAM and ports `$27 $2F` | Meant for |
+|---|---|---|
+| **Successor** (default) | never delayed by the video chip | a new machine. This is invented: there is nothing to measure |
+| **Add-on** | delayed by address, as measured for the DOCK and EXROM banks; ports delayed as other ports are | testing a 2068 expansion |
+
+Stock RAM at `$4000-$7FFF` is delayed in both (unless video delays are set to none). **The simulator's bus
+decides delay by address only; it needs to decide per mapping and per port.**
+
+## Keyboard
+New keys keep pressing their old combinations, so old software works, until software sets bit 0 of `$24`.
+
+## Machine files and save states
+The machine file gains the memory fitted and the timing mode. A save state must include the chosen register
+number and every register.
+
+## Still open or unverified
+That `$27` and `$2F` are free; how the real video chip decodes odd and even ports; whether `*BE` also removes
+video delay or blocks writes to internal RAM; interrupts from new parts; DMA.
