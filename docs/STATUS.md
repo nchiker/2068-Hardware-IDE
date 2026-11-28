@@ -186,6 +186,70 @@ played fine. Which browser, which game and whether sound was on were not recorde
 D10 (main thread) hold for what was tried. This is not the worst case: software that writes the screen flat out
 at 8x had only 2.3x-2.4x *of real time* in headless tests (a different measure, without display or sound).
 
+## Keyboard drawing, draft 5 (`keyboard/`): committed at the owner's request (2026-11-28)
+Next for the keyboard, suggested but **not yet agreed**: make the app's PC keys follow this layout.
+**Owner's rule (2026-11-28):** "match up where people are used to on a PC keyboard with the appropriate function
+on the 2068 keyboard" (about draft 4, which they were "really liking"). Extended Mode and SYMBOL SHIFT belong at
+Ctrl / Alt.
+
+**What emulators do (checked):** **Fuse 1.9.1** (man page "KEY MAPPINGS" and `keyboard.c`): Ctrl, Alt and Meta
+are all SYMBOL SHIFT; **Tab** is Extended Mode; Esc is EDIT. **TSRun** (`keyboard.js`, README): Ctrl is SYMBOL
+SHIFT; Tab is EDIT; no Extended Mode key. ZEsarUX: not established. The Spectrum Next's PS/2 map was reported by
+a research agent as Ctrl = SYMBOL SHIFT, Alt = EXTEND MODE (not re-read). **Chosen:** Ctrl = SYMBOL SHIFT, Alt
+= EXTEND MODE (differs from Fuse for Alt and Tab).
+
+**Draft 5:** the main block is the common PC **65% layout** (68 keys, 16 u, standard widths) plus the F1-F5
+column: 73 keys, about 329 x 95 mm. Esc = BREAK, Backspace = DELETE, Tab = EDIT, Caps Lock = CAPS LOCK, Shift =
+CAPS SHIFT, Ctrl = SYMBOL SHIFT, Alt = EXTEND MODE, Windows = GRAPH, Page Up / Down = TRUE / INV VIDEO, and
+`- = [ ] \ ; " , . /` in their PC places. `[ ] \` need two steps on the stock machine (Extended Mode, then SYMBOL
+SHIFT + Y / U / D), so a keyboard controller or the simulator must send a sequence. 3 keys are **spare** (top
+right, right of the up arrow, the Fn place). `draw.mjs` checks the PC-place rule too.
+Possible benefit, **not verified**: a ready-made 65% board or plate might take the main block, leaving F1-F5 as a
+separate small pad; right-hand columns differ between 65% products.
+**The app does not follow this yet:** `app/pc-keyboard.js` ignores Ctrl and Alt and uses Tab for Extended Mode.
+When it does, note that browsers keep Ctrl+W / T / N for themselves, which would collide with SYMBOL SHIFT.
+
+**Draft 4.** The owner on draft 3: "looks good, however, to make this easier lets go with normal size keys",
+then chose **standard PC sizes** (over all-one-size). Only widths 1, 1.25, 1.5, 1.75, 2, 2.25 and 6.25 u; the
+L-shaped ENTER is now a 2.25 u bar. **63 keys** (42 + 16 + 5), same 291 x 95 mm. Keys of 2 u and more (these
+take stabilisers): BREAK, ENTER, left CAPS SHIFT, SPACE. To fit a 6.25 u space bar: the **second SYMBOL SHIFT
+was removed**, and `"` moved to the right of P.
+**Bug fixed:** drafts 2 and 3 had A to the right of Z. Rows are now offset as on a PC (from 1: Q +0.5, A +0.75,
+Z +1.25), and `draw.mjs` checks that and the widths.
+Standard widths do **not** mean an existing PC keyboard board or plate fits: this arrangement would need its own
+plate (3D printable) and wiring or circuit board [assumption, not researched]. Key cap profiles per row are also
+not researched.
+
+**Draft 3** (after the owner's comments on draft 2: "function keys are good, layout is better, arrow keys should
+be more PC standard"): draft 2 with the arrows as an inverted T at the bottom right (up above down). `,` `.` and
+the second SYMBOL SHIFT sit right of the space bar, the right CAPS SHIFT is shortened to 1.75 u, and a `/` key
+was added to fill the place right of the up arrow (our suggestion; may be changed). **64 keys**: 42 + 17 + 5,
+same 291 x 95 mm. The checks now include the arrow arrangement.
+
+The description below is of draft 2 and still applies except as above.
+Draft 1 (extra keys placed around the unchanged 2068 block) was **rejected** as illogical. The owner asked for
+function keys and to look at the Spectrum+, Spectrum 128K and Sinclair QL.
+
+Draft 2: the **Spectrum+ / 128K arrangement** (the 128K's keyboard is laid out the same) with the **QL's column
+of five function keys** on the left, carrying the 2068's keys and legends. 63 keys: the 2068's 42 (BREAK moves to
+top right, one SYMBOL SHIFT to bottom left), 16 separate keys for its combinations (one is the second SYMBOL
+SHIFT), F1-F5. Key area about 291 x 95 mm. `node keyboard/draw.mjs` checks the layout (42 stock keys, each row
+of the main block filled to 14 u with no overlap, added keys' combinations match the legends) and writes
+`layout.png`, `.svg`, `layout-kle.json`.
+
+References (Wikimedia Commons, viewed, not copied into the repo): `Sinclair-zx-spectrum-plus.jpg`,
+`ZX Spectrum128K.jpg`, `Sinclair ZX Spectrum 128 (AUIC).jpg`, `Sinclair QL Top.jpg`.
+
+**Function keys, proposal, not agreed:** they have no stock meaning. New software reads them directly; with the
+stock ROM each types a short command; SHIFT gives five more.
+
+**Not checked:** legends against a real 2068 (they follow TSRun's description); widths are rounded from photos;
+the KLE file was not opened in another tool. **Not researched:** parts, electronics, case. Open questions: caps
+with five legends are unlikely to be off the shelf [assumption]; a 5 u space bar cap and the 2.25 / 2.75 /
+L-shaped ENTER sizes need checking against what is sold [not verified]; 291 mm is wider than many printers'
+beds, so the case would be printed in parts [assumption]. The 128K's separate keypad socket was noticed, not
+pursued.
+
 ## Next
 In the agreed order: the keyboard
 drawing; design the one register port pair all new hardware will share (see `IDEAS_SPECNEXT.md`); phase 7,

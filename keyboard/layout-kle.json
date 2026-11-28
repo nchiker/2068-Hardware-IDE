@@ -1,0 +1,323 @@
+[
+ {
+  "name": "TS2068 successor, draft 5"
+ },
+ [
+  {
+   "c": "#9cc4ff"
+  },
+  "F1",
+  {
+   "c": "#f4f2ec",
+   "x": 0.25
+  },
+  "BREAK",
+  {
+   "c": "#f4f2ec"
+  },
+  "!\n1\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "@\n2\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "#\n3\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "$\n4\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "%\n5\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "&\n6\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "'\n7\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "(\n8\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  ")\n9\n\n\n",
+  {
+   "c": "#f4f2ec"
+  },
+  "_\n0\n\n\n",
+  {
+   "c": "#ffd76a"
+  },
+  "-",
+  {
+   "c": "#ffd76a"
+  },
+  "=",
+  {
+   "c": "#ffd76a",
+   "w": 2
+  },
+  "DELETE",
+  {
+   "c": "#dfe1e6"
+  },
+  "spare"
+ ],
+ [
+  {
+   "c": "#9cc4ff"
+  },
+  "F2",
+  {
+   "c": "#ffd76a",
+   "x": 0.25,
+   "w": 1.5
+  },
+  "EDIT",
+  {
+   "c": "#f4f2ec"
+  },
+  "<=\nQ\n\n\nPLOT",
+  {
+   "c": "#f4f2ec"
+  },
+  "<>\nW\n\n\nDRAW",
+  {
+   "c": "#f4f2ec"
+  },
+  ">=\nE\n\n\nREM",
+  {
+   "c": "#f4f2ec"
+  },
+  "<\nR\n\n\nRUN",
+  {
+   "c": "#f4f2ec"
+  },
+  ">\nT\n\n\nRAND",
+  {
+   "c": "#f4f2ec"
+  },
+  "AND\nY\n\n\nRETRN",
+  {
+   "c": "#f4f2ec"
+  },
+  "OR\nU\n\n\nIF",
+  {
+   "c": "#f4f2ec"
+  },
+  "AT\nI\n\n\nINPUT",
+  {
+   "c": "#f4f2ec"
+  },
+  ";\nO\n\n\nPOKE",
+  {
+   "c": "#f4f2ec"
+  },
+  "\"\nP\n\n\nPRINT",
+  {
+   "c": "#ffd76a"
+  },
+  "[",
+  {
+   "c": "#ffd76a"
+  },
+  "]",
+  {
+   "c": "#ffd76a",
+   "w": 1.5
+  },
+  "\\",
+  {
+   "c": "#ffd76a"
+  },
+  "TRUE VIDEO"
+ ],
+ [
+  {
+   "c": "#9cc4ff"
+  },
+  "F3",
+  {
+   "c": "#ffd76a",
+   "x": 0.25,
+   "w": 1.75
+  },
+  "CAPS LOCK",
+  {
+   "c": "#f4f2ec"
+  },
+  "STOP\nA\n\n\nNEW",
+  {
+   "c": "#f4f2ec"
+  },
+  "NOT\nS\n\n\nSAVE",
+  {
+   "c": "#f4f2ec"
+  },
+  "STEP\nD\n\n\nDIM",
+  {
+   "c": "#f4f2ec"
+  },
+  "TO\nF\n\n\nFOR",
+  {
+   "c": "#f4f2ec"
+  },
+  "THEN\nG\n\n\nGOTO",
+  {
+   "c": "#f4f2ec"
+  },
+  "↑\nH\n\n\nGOSUB",
+  {
+   "c": "#f4f2ec"
+  },
+  "-\nJ\n\n\nLOAD",
+  {
+   "c": "#f4f2ec"
+  },
+  "+\nK\n\n\nLIST",
+  {
+   "c": "#f4f2ec"
+  },
+  "=\nL\n\n\nLET",
+  {
+   "c": "#ffd76a"
+  },
+  ";",
+  {
+   "c": "#ffd76a"
+  },
+  "\"",
+  {
+   "c": "#f4f2ec",
+   "w": 2.25
+  },
+  "ENTER",
+  {
+   "c": "#ffd76a"
+  },
+  "INV VIDEO"
+ ],
+ [
+  {
+   "c": "#9cc4ff"
+  },
+  "F4",
+  {
+   "c": "#f4f2ec",
+   "x": 0.25,
+   "w": 2.25
+  },
+  "CAPS SHIFT",
+  {
+   "c": "#f4f2ec"
+  },
+  ":\nZ\n\n\nCOPY",
+  {
+   "c": "#f4f2ec"
+  },
+  "£\nX\n\n\nCLEAR",
+  {
+   "c": "#f4f2ec"
+  },
+  "?\nC\n\n\nCONT",
+  {
+   "c": "#f4f2ec"
+  },
+  "/\nV\n\n\nCLS",
+  {
+   "c": "#f4f2ec"
+  },
+  "*\nB\n\n\nBORDR",
+  {
+   "c": "#f4f2ec"
+  },
+  ",\nN\n\n\nNEXT",
+  {
+   "c": "#f4f2ec"
+  },
+  ".\nM\n\n\nPAUSE",
+  {
+   "c": "#ffd76a"
+  },
+  ",",
+  {
+   "c": "#ffd76a"
+  },
+  ".",
+  {
+   "c": "#ffd76a"
+  },
+  "/",
+  {
+   "c": "#f4f2ec",
+   "w": 1.75
+  },
+  "CAPS SHIFT",
+  {
+   "c": "#ffd76a"
+  },
+  "↑",
+  {
+   "c": "#dfe1e6"
+  },
+  "spare"
+ ],
+ [
+  {
+   "c": "#9cc4ff"
+  },
+  "F5",
+  {
+   "c": "#f4f2ec",
+   "x": 0.25,
+   "w": 1.25
+  },
+  "SYMBOL SHIFT",
+  {
+   "c": "#ffd76a",
+   "w": 1.25
+  },
+  "GRAPH",
+  {
+   "c": "#ffd76a",
+   "w": 1.25
+  },
+  "EXTEND MODE",
+  {
+   "c": "#f4f2ec",
+   "w": 6.25
+  },
+  "SPACE",
+  {
+   "c": "#ffd76a"
+  },
+  "EXTEND MODE",
+  {
+   "c": "#dfe1e6"
+  },
+  "spare",
+  {
+   "c": "#ffd76a"
+  },
+  "SYMBOL SHIFT",
+  {
+   "c": "#ffd76a"
+  },
+  "←",
+  {
+   "c": "#ffd76a"
+  },
+  "↓",
+  {
+   "c": "#ffd76a"
+  },
+  "→"
+ ]
+]
