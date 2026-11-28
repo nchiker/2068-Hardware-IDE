@@ -28,10 +28,19 @@ node tools/make-tape.mjs && node spike/run-tape.mjs
 ```
 Spikes need the sibling checkout `../Leap-IDE/tsrun` (CPU and stock ROMs).
 
-## Tape test on the real TS2068 (waiting on the owner)
-`tapes/labtest.wav` loads and runs on the stock ROM in the spike machine, both signal polarities. Not yet tried
-on hardware. Connect laptop headphone out to the EAR socket, type `LOAD ""`, press ENTER, play the file. It
-should print `HARDWARE LAB TAPE OK`.
+## Tape test on the real TS2068: **passed** (2026-11-28)
+`tapes/labtest.wav` loaded on the owner's TS2068 from the Pop!_OS laptop's headphone port into EAR, at **100%**
+output volume (the first play of a volume sweep, with the signal at nearly full scale). An earlier try with a
+weaker file showed border stripes but no program name; its volume was not recorded. The laptop did not switch to
+headphones by itself: the sound card profile had to be set to the Headphones one (`pactl set-card-profile`).
+
+## Timing probe on the real TS2068: **done** (2026-11-28)
+One run; results and conclusions in `ACCURACY.md` ("Measured on a real TS2068"), data in `measurements/`.
+Open: a follow-up probe that proves the EXROM was paged in while timed; first delayed T-state; interrupt during
+`DI`; `$FF` read-back. To remake the audio: clone ts2068-p4 outside this repo, then
+`node tools/tap2wav.mjs <clone>/test/basic/q10probe.tap out/q10probe.wav`.
+
+The original photo (`docs/PXL_*`) has GPS data: it is git-ignored; keep it out of the repo.
 
 ## Next
 Phase 1: the real Z80 core (`core/z80.js`), starting from the spike's per-cycle bus calls, against the full

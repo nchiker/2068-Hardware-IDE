@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 // Standard ROM tape timings, in T-states of the 3.5 MHz clock they are defined against.
 const REF_HZ = 3500000, PILOT = 2168, SYNC1 = 667, SYNC2 = 735, BIT0 = 855, BIT1 = 1710;
-const PILOT_HEADER = 8063, PILOT_DATA = 3223, RATE = 44100, LOW = 38, HIGH = 218, SILENT = 128;
+const PILOT_HEADER = 8063, PILOT_DATA = 3223, RATE = 44100, LOW = 3, HIGH = 253, SILENT = 128;
 const TOKEN_PRINT = 0xF5;
 
 export function testProgram(message = 'HARDWARE LAB TAPE OK', name = 'labtest') {

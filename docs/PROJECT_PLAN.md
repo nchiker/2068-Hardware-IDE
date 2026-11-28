@@ -89,7 +89,7 @@ hardware library; six file extensions; tablet layout; WebGL "advanced video"; "a
 |---|---|---|---|
 | R1 | Configurable bus vs speed | Every memory and port access goes through a device table | Spike A measures it. 40x headroom today makes this likely fine [A] |
 | R2 | Bus-cycle timing | Contention, wait states and a faster CPU beside unchanged video all need the time of each bus cycle, not each instruction. TSRun's Z80 counts per instruction and keeps no MEMPTR [V `tsrun/z80.js` 138-163, 1127] | A new Z80 core with a timestamp on every bus cycle (phase 1) |
-| R3 | No ground truth for TS2068 timing | Contention pattern, interrupt latching and `$FF` read-back are unknown on hardware [N]; the three emulators disagree [N contention `CONTRACT.md`] | Make contention a labelled, switchable model; record what each oracle is trusted for (spike D) |
+| R3 | No ground truth for TS2068 timing | Contention pattern, interrupt latching and `$FF` read-back are unknown on hardware [N]; the three emulators disagree [N contention `CONTRACT.md`] | Make contention a labelled, switchable model; record what each oracle is trusted for (spike D). **Largely measured 2026-11-28** |
 | R4 | ROM compatibility when hardware changes | Faster CPU: ROM tape loops and BEEP are CPU-timed, so tape breaks and pitch doubles. More RAM: the ROM never uses it. New video: the ROM knows only SCLD modes | Rules: every video device resets into SCLD mode 0; tape uses a ROM trap or a clock drop; extra RAM is for new software. A "boots stock ROM" test per preset |
 | R5 | Expressing a "redesigned ULA" | A GUI cannot define a video chip | A device is a small JS module with a fixed interface (section 2, D5). Spike C proves it with a toy 256-colour device before anything depends on it |
 | R6 | Scope | The spec is several products | A first release that is useful with four choices (section 4) |
@@ -111,7 +111,7 @@ or re-parameterise them, shows the resulting memory map, and compares how the sa
 | D6 | Three levels of change: (1) parameters (clock, RAM size, ROM image, contention model); (2) pick a built-in device per slot; (3) user-written device module, later | Levels 1-2 cover most of the spec's examples; level 3 is where real invention happens and needs the interface to be stable first | Narrows "Custom ULA" |
 | D7 | A machine is JSON: schema version, slots (CPU/clock, memory, video, sound, dock, extras), parameters, ROM hashes. One file type (`.ts2068.json`); ROM/DCK/TAP keep their usual extensions | Fewer formats, existing tools still work | Departs (six extensions) |
 | D8 | Compatibility = declared rules per device plus a real boot test, shown as one line ("Boots stock ROM: yes / no, because ...") | Honest and testable | Replaces the "compatibility engine" |
-| D9 | Contention is a switchable model on the stock video device: none, 48K pattern (as Fuse), and a manual-derived candidate. Each labelled "unverified on hardware" | R3. Benchmarks depend on it, so the choice must be visible | New |
+| D9 | Contention is a switchable model on the stock video device: **measured** (default, from the owner's machine, see `ACCURACY.md`), Fuse, or none. Updated 2026-11-28 | Benchmarks depend on it, so the choice must be visible | New |
 | D10 | Main thread first, paced by audio as TSRun does; worker only if profiling asks for it | A frame costs under 1 ms; a worker adds message plumbing for nothing | Departs |
 | D11 | UI: one screen, no scrolling. Left: slots (one row each, a drop-down and at most two settings). Centre: the TS2068 screen. Right: tabs Memory map / Debug / Benchmark. A generated block diagram replaces the motherboard picture | Owner's preferences; the diagram is driven by the config for free | Departs |
 | D12 | Nothing to set up: ROMs bundled (subject to decision O2), machines auto-saved in IndexedDB, presets in a drop-down, Load buttons for DCK/TAP/ROM | "The app manages setup itself" | Agrees |
@@ -247,6 +247,9 @@ prints the count on screen. The owner loads it, photographs the screen and sends
 | Contention cost | Same loop run from `$4000-$7FFF` and from above `$8000`; compare counts | How much the video chip slows the CPU |
 | Contention pattern | After `HALT`, delay N T-states, make a run of contended accesses, time it; sweep N | Where in each line the delays fall |
 | Port `$FF` and interrupt during `DI` | Read and print; hold `DI` across a frame, then `EI` and see if one fires | Two open facts |
+
+**Use the existing probe first:** ts2068-p4's `q10probe` (see `ACCURACY.md`) covers most of this table, apart from
+interrupt-during-`DI` and `$FF` read-back. Run it as an outside tool; its GPL code and tape stay out of this repo.
 
 Each probe is run first on Fuse, ZEsarUX and this simulator, so the real machine's numbers can be compared at
 once. Loading: the owner types programs in today and is willing to try tape audio from the laptop's headphone jack to

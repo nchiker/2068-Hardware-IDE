@@ -1,3 +1,5 @@
 out/
 *.wav.tmp
 test-data/
+# Camera originals carry GPS data: never commit them.
+PXL_*
