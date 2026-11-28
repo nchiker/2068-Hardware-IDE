@@ -1,5 +1,33 @@
 # Status
 
+## Phase 1 (Z80 core, `core/z80.js`): **exit criteria met** (2026-11-28)
+| Check | Result |
+|---|---|
+| `node tests/z80-vectors.mjs` | 1,604 files, 1,604,000 vectors, 0 failed: registers with MEMPTR and Q, memory, ports, every T-state |
+| `node tests/z80-own.mjs` | 23 / 23: what the vectors miss (block instructions' last step, IRQ, NMI, HALT, EI, prefix chains) |
+| `node tests/zex.mjs zexall` | 67 OK, 0 errors (about 7 minutes) |
+| `node tests/z80-vs-tsrun.mjs` | 10,000,000 stock-ROM instructions with 1,555 interrupts and a typed calculation (`12.333333`): same registers, T-states and bytes written. Expected differences: F bits 3/5 only (TSRun has no MEMPTR or Q); write order inside an instruction ignored |
+
+Vectors: `node tools/fetch-vectors.mjs` (about 1.4 GB, pinned commit, git-ignored). Interrupt behaviour is checked
+by our own tests only (from Z80 documentation as understood; not measured). IM 0 supports only an RST on the bus.
+The core takes no clock: the bus keeps time (see the header of `core/z80.js`).
+
+**Speed (risk R1), watch this.** `node spike/run-a2.mjs`: real core on the *spike* bus and video, Node, run back to
+back with the old TSRun-CPU test while an unrelated Java process was busy (load average about 3 to 6; an earlier
+run under more load was noisier and mostly lower). Times real speed, with video / without:
+
+| Case | TSRun CPU on spike bus | `core/z80.js` on spike bus |
+|---|---|---|
+| Stock ROM idle | 34 / 61 | 21 / 29 |
+| Screen hammer | 31 / 108 | 19 / 37 |
+| Screen hammer + contention | 28 / 67 | 16 / 24 |
+| Screen hammer at 14.112 MHz | 11 / 25 | **6.3** / 9.4 |
+
+Stock speed has ample room. The 4x-clock worst case is **below the 10x Node target** of spike A. Nothing is
+optimised yet, and the measurement includes throwaway code (a clock adapter around the spike bus, and video that
+repaints on every screen write). Phase 2 writes the real bus and video: measure again there, in Node and the
+browser, before deciding anything about D1 or D10. Browser speed with this core is not measured.
+
 ## 2026-11-28: repo set up, spikes A-D done. All four pass; no change to the plan's architecture.
 
 | Spike | Result |
@@ -57,5 +85,7 @@ other results held, but A's slowest Node row (14.112 MHz with video, a path the 
 against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
 
 ## Next
-Phase 1: the real Z80 core (`core/z80.js`), starting from the spike's per-cycle bus calls, against the full
-vector set. Nothing has been pushed to GitHub.
+Phase 2: the stock machine, headless (real bus, memory, SCLD video, keyboard), with the **measured** contention
+model including port delays. Check it against the real machines' probe counts in `measurements/`, and against
+TSRun with contention off. An empty DOCK read `B6` / `F7` on real machines, not `$FF`. Re-measure speed.
+Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.
