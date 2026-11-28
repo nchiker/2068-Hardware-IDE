@@ -1,7 +1,7 @@
 // The lab panels: choose the machine, watch its memory map, and compare two machines on a benchmark.
 "use strict";
 
-import { PRESETS, SLOTS, CONTENTION_LABELS, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
+import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 export function createLab(app) {
   fill($('preset'), [...PRESETS.map((p, i) => [String(i), p.name]), [CUSTOM, 'Your own']]);
   $('preset').options[PRESETS.length].disabled = true;
+  fill($('rom'), SLOTS.rom.map((r) => [r, ROM_LABELS[r]]));
   fill($('speed'), SLOTS.speed.map((s) => [String(s), speedLabel(s)]));
   fill($('contention'), SLOTS.contention.map((c) => [c, CONTENTION_LABELS[c]]));
   fill($('bench'), BENCHMARKS.map((b) => [b.id, b.name]));
@@ -25,14 +26,14 @@ export function createLab(app) {
   function showBoot() {
     const line = $('boots'), turn = ++checking;
     line.className = 'note';
-    if (app.customRoms()) { line.textContent = 'Boots stock ROM: not checked, your own ROM is loaded'; return; }
-    line.textContent = 'Boots stock ROM: checking…';
+    if (app.customRoms()) { line.textContent = 'ROM starts: not checked, your own ROM is loaded'; return; }
+    line.textContent = 'ROM starts: checking…';
     const steps = bootCheck(app.slots(), app.roms());
     const advance = () => {                               // a slice at a time, so the machine on screen keeps going
       if (turn !== checking) return;                      // the choice changed: this check no longer matters
       const step = steps.next();
       if (!step.done) { setTimeout(advance, 4); return; }
-      line.textContent = step.value.boots ? 'Boots stock ROM: yes' : `Boots stock ROM: no, ${step.value.why}`;
+      line.textContent = step.value.boots ? 'ROM starts: yes' : `ROM starts: no, ${step.value.why}`;
       line.classList.toggle('bad', !step.value.boots);
     };
     setTimeout(advance, 30);
@@ -41,6 +42,7 @@ export function createLab(app) {
   function show() {
     const slots = app.slots(), preset = presetFor(slots);
     $('preset').value = preset ? String(PRESETS.indexOf(preset)) : CUSTOM;
+    $('rom').value = slots.rom;
     $('speed').value = String(slots.speed);
     $('contention').value = slots.contention;
     // No real TS2068 runs faster than stock, so how the video chip would treat it is our own assumption.
@@ -52,7 +54,11 @@ export function createLab(app) {
 
   const change = (changes) => { app.setSlots({ ...app.slots(), ...changes }); show(); };
   const onChoice = (id, action) => $(id).addEventListener('change', () => { $(id).blur(); action($(id).value); });
-  onChoice('preset', (value) => { if (value !== CUSTOM) change(PRESETS[Number(value)].slots); });
+  // A preset changes the hardware and leaves the ROM as it is.
+  onChoice('preset', (value) => {
+    if (value !== CUSTOM) change(Object.fromEntries(HARDWARE_SLOTS.map((k) => [k, PRESETS[Number(value)].slots[k]])));
+  });
+  onChoice('rom', (value) => change({ rom: value }));
   onChoice('speed', (value) => change({ speed: Number(value) }));
   onChoice('contention', (value) => change({ contention: value }));
   onChoice('bench', () => showAbout());

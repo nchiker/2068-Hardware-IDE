@@ -3,7 +3,7 @@
 
 import { FRAME_HZ } from '../core/clock.js';
 import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256 } from '../core/config.js';
-import { createPcKeyboard, FUNCTION_KEYS } from './pc-keyboard.js';
+import { createPcKeyboard, PROFILES } from './pc-keyboard.js';
 import { openStore } from './store.js';
 import { createLab } from './lab.js';
 import {
@@ -21,7 +21,7 @@ const JOY = { ArrowUp: 0x01, ArrowDown: 0x02, ArrowLeft: 0x04, ArrowRight: 0x08,
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), context = canvas.getContext('2d');
 
-let machine, keyboard, image, stockRoms, store, sfx = null;
+let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
@@ -37,13 +37,17 @@ const customRoms = () => files.homeRom !== null || files.exRom !== null;
 
 // ---- the machine ------------------------------------------------------------------------------------
 
+// What the keys mean follows the ROM in use. Your own ROM files are taken to be like the classic ROM.
+const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2' ? 'leap' : 'classic'];
+
 function buildMachine() {
-  roms = { home: files.homeRom?.bytes ?? stockRoms.home, ex: files.exRom?.bytes ?? stockRoms.ex };
+  const chosen = bundledRoms[settings.slots.rom];
+  roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   machine = machineFor(settings.slots, roms);
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
-  keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys });
+  keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile() });
   typing = [];
 }
 
@@ -62,7 +66,7 @@ function reset() {
 
 // Type LOAD "" ENTER once the ROM has started, so a tape loads with no typing.
 function typeLoad() {
-  typing = [...FUNCTION_KEYS.F1];
+  typing = [...profile().loadTape];
   typingWait = BOOT_FRAMES;
 }
 
@@ -182,8 +186,11 @@ async function loadFile(file) {
     const error = machine.insertCartridge(bytes);
     if (error) return say(`${file.name}: ${error}`, true);
     files.cartridge = entry; files.tape = null; machine.tape.eject();
-    reset();
-    say(`Started ${file.name}.`);
+    // Cartridges are made for the classic ROM, which is what starts them.
+    const switched = settings.slots.rom !== 'stock' && !customRoms();
+    if (switched) setSlots({ ...settings.slots, rom: 'stock' });
+    else reset();
+    say(`Started ${file.name}.${switched ? ' Cartridges need the classic ROM, so it is back in.' : ''}`);
   } else if (kind === 'tap' || kind === 'tzx') {
     const error = machine.tape.insert(bytes);
     if (error) return say(`${file.name}: ${error}`, true);
@@ -192,13 +199,14 @@ async function loadFile(file) {
     machine.memory.ejectCartridge();
     reset();
     if (customRoms()) say(`${file.name} is in. Start loading with your ROM's own command.`);
-    else { typeLoad(); say(`Loading ${file.name}: the app types LOAD "" for you.`); }
+    else { typeLoad(); say(`Loading ${file.name}: the app types ${profile() === PROFILES.leap ? 'load ""' : 'LOAD ""'} for you.`); }
   } else if (kind === 'rom' || kind === 'bin') {
     if (bytes.length !== HOME_BYTES && bytes.length !== EXROM_BYTES) {
       return say(`${file.name}: a ROM file must be 16K (HOME) or 8K (EXROM); this one is ${bytes.length} bytes.`, true);
     }
     files[bytes.length === HOME_BYTES ? 'homeRom' : 'exRom'] = entry;
     buildMachine();
+    showSettings();
     say(`${file.name} replaces the ${bytes.length === HOME_BYTES ? 'HOME ROM' : 'EXROM'}.`);
   } else {
     return say(`${file.name}: use a .dck, .tap, .tzx, .rom or machine (.json) file.`, true);
@@ -210,9 +218,21 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
+  const romChanged = slots.rom !== settings.slots.rom;
   settings.slots = { ...slots };
-  machine.setSpeed(slots.speed);              // both change while it runs
-  machine.setContention(slots.contention);
+  if (romChanged) {
+    // A different ROM is a different machine: it starts afresh. A cartridge stays only with the classic ROM,
+    // and choosing a ROM here takes out your own ROM files.
+    files.homeRom = files.exRom = null;
+    if (slots.rom !== 'stock') files.cartridge = null;
+    buildMachine();
+    if (sfx) resetSound(sfx);
+    showSettings();
+    remember();
+  } else {
+    machine.setSpeed(slots.speed);            // both change while it runs
+    machine.setContention(slots.contention);
+  }
   store.set('settings', settings);
 }
 
@@ -246,6 +266,7 @@ async function eject() {
   files.cartridge = files.tape = files.homeRom = files.exRom = null;
   buildMachine();
   if (sfx) resetSound(sfx);
+  showSettings();
   say('Cartridge, tape and your own ROMs are out.');
   lab.show();
   await remember();
@@ -269,9 +290,10 @@ function setPaused(on) {
 function showSettings() {
   $('sound').textContent = settings.muted ? 'Sound: off' : 'Sound: on';
   $('joystick').textContent = settings.joystick ? 'Arrows: joystick' : 'Arrows: cursor keys';
-  const keys = 'Ctrl = SYMBOL SHIFT  ·  Alt = EXTEND  ·  Tab = EDIT  ·  Esc = BREAK  ·  F1 LOAD  F2 RUN  F3 LIST  F4 SAVE';
-  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1  ·  ' : '') + keys;
-  $('help').title = 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
+  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1  ·  ' : '') + profile().help;
+  $('help').title = profile() === PROFILES.leap
+    ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
+    : 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
 }
 
 // A browser keeps some shortcuts, such as Ctrl+W, for itself. In full screen, where the browser supports it,
@@ -346,11 +368,13 @@ async function rom(name) {
 }
 
 async function start() {
-  stockRoms = { home: await rom('ts2068-0.rom'), ex: await rom('ts2068-1.rom') };
+  const pair = async (name) => ({ home: await rom(`${name}-0.rom`), ex: await rom(`${name}-1.rom`) });
+  bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
   store = await openStore();
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));
   // Remembered choices must still be ones this version can fit.
+  settings.slots = { rom: 'stock', ...settings.slots };
   if (configFromText(configToText(makeConfig('remembered', settings.slots))).error) settings.slots = stockConfig().slots;
   buildMachine();
   image = context.createImageData(canvas.width, canvas.height);

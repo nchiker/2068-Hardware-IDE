@@ -18,7 +18,10 @@ This serves the app on your computer only and opens it in your browser. No packa
   showing 2068 time and, separately, how fast your computer simulated it.
 - Cartridges, tapes, ROMs and settings are remembered. **Eject** goes back to a plain machine. A running
   program's memory is not saved.
-- **Keys** are where PC habits expect them, and punctuation types itself:
+- **ROM** (left panel): *Classic TS2068*, where one key types a keyword, or *Leap V2*, where you type words in
+  full. In Leap: Esc is BREAK, Insert adds a line, **Shift+Delete** deletes a line, F1-F4 type `load ""`, `run`,
+  `list`, `save "`, and keys Leap has no use for (Tab, Alt, Caps Lock, Page Up / Down) do nothing.
+- **Classic keys** are where PC habits expect them, and punctuation types itself:
 
   | PC key | TS2068 | PC key | TS2068 |
   |---|---|---|---|

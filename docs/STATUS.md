@@ -1,5 +1,21 @@
 # Status
 
+## Keys follow the ROM; Leap V2 offered as the type-in-full machine (2026-11-28)
+Machine panel has a **ROM** choice (a `rom` slot in machine files; old files mean `stock`): Classic TS2068, or
+the owner's Leap V2 (`roms/leap-*.rom`). `app/pc-keyboard.js` has a profile for each. In **Leap**, only keys
+Leap uses do anything (Esc, Backspace, Enter, arrows, Insert = blank line, **Shift+Delete = delete line**, F1-F4
+type `load ""`, `run`, `list`, `save "`); **Tab, Caps Lock, Alt, Page Up/Down, Windows do nothing**: this fixes
+the hazard that Tab sent CAPS SHIFT + 1, Leap's delete-line. Presets change hardware only. A cartridge switches
+back to the classic ROM. The status line now says "ROM starts".
+`node tests/keyboard.mjs` 23 / 23, `lab` 32 / 32, `page` 57 / 57. Leap's screen is read in tests through its own
+font (`tests/lib.mjs`, `LEAP_FONT`, tied to release v2.1.2-emu.1).
+**Not tested:** loading a Leap tape through the app; `save` under Leap; Leap at speeds above 1x beyond starting;
+the owner's own browser.
+
+## Proposal waiting for the owner: `HARDWARE_CONTROL.md`
+One register port pair for all new hardware (`$A3` / `$A7`). **Nothing of it is built.** Phase 7 (memory) waits
+for answers to its four questions.
+
 ## The app's PC keyboard follows the keyboard design (2026-11-28; waiting for the owner to try it)
 `app/pc-keyboard.js` rewritten to the owner's rule. `node tests/keyboard.mjs` **15 / 15**: every PC key in
 `keyboard/layout.mjs` presses what the design says, and typed into the stock ROM: `[ ] \` (two steps),

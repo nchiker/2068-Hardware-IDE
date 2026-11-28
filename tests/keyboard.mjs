@@ -1,9 +1,12 @@
 // The PC keyboard in the app, two ways:   node tests/keyboard.mjs
 //  1. Every key in the design (keyboard/layout.mjs) presses what the design says.
 //  2. Typed into the stock ROM, the keys do what the owner's rule promises.
-import { createPcKeyboard, MATRIX_KEY, FUNCTION_KEYS } from '../app/pc-keyboard.js';
+//  3. In the Leap V2 ROM, words are typed in full and the keys follow that ROM.
+import { readFileSync } from 'node:fs';
+import { createMachine } from '../core/machine.js';
+import { createPcKeyboard, MATRIX_KEY, PROFILES, textChords } from '../app/pc-keyboard.js';
 import { KEYS } from '../keyboard/layout.mjs';
-import { bootedMachine, screenText, checker } from './lib.mjs';
+import { bootedMachine, screenText, leapText, checker } from './lib.mjs';
 
 const { check, done } = checker();
 const names = Object.fromEntries(Object.entries(MATRIX_KEY).map(([name, k]) => [`${k.row},${k.bit}`, name]));
@@ -117,5 +120,53 @@ function typist() {
   t.tap('Tab', 'Tab'); t.run(20);
   const copies = screenText(t.m).filter((l) => l.includes('REM hello')).length;
   check('Tab is EDIT: the current line comes down to be edited', copies === 2, t.all());
+}
+// ---- 3. the Leap V2 ROM: words in full, and keys that follow the ROM ---------------------------------
+{
+  const roms = (n) => new Uint8Array(readFileSync(new URL(`../roms/leap-${n}.rom`, import.meta.url)));
+  const m = createMachine({ homeRom: roms(0), exRom: roms(1) }), queue = [];
+  const k = createPcKeyboard(m.keyboard.matrix, { type: (c) => queue.push(...c), profile: PROFILES.leap });
+  const run = (n) => { for (let i = 0; i < n; i++) m.runFrame(); };
+  const flush = () => {
+    while (queue.length) {
+      const next = queue.shift();
+      m.keyboard.matrix.fill(0x1F); for (const { row, bit } of next) m.keyboard.matrix[row] &= ~(1 << bit);
+      run(6); m.keyboard.matrix.fill(0x1F); run(6);
+    }
+    k.sync();
+  };
+  const tap = (key, code = key, more = {}) => { k.keyDown(event(key, code, more)); run(6); k.keyUp(event(key, code, more)); run(6); flush(); };
+  const word = (text) => { for (const c of text) tap(c, /[a-z]/.test(c) ? `Key${c.toUpperCase()}` : c === ' ' ? 'Space' : /[0-9]/.test(c) ? `Digit${c}` : 'Punct'); };
+  const screen = () => leapText(m, roms(0)).filter(Boolean).join(' | ');
+  run(300);
+  check('Leap starts, showing its title', screen().includes('2068 LEAP V2'), screen());
+  word('print "full"'); tap('Enter'); run(30);
+  check('Leap: a command typed letter by letter becomes a line', screen().includes('PRINT "full"') && screen().includes('LINE 2/1'), screen());
+  tap('ArrowUp'); run(20);
+  tap('Tab'); tap('PageUp'); tap('CapsLock'); k.keyDown(event('Alt', 'AltLeft')); run(8); k.keyUp(event('Alt', 'AltLeft')); run(20);
+  // (The line the cursor is on is shown as typed, without bold capitals.)
+  check('Leap: Tab, Page Up, Caps Lock and Alt leave the line alone', screen() === 'print "full" | LINE 1/1', screen());
+  tap('Insert'); run(20);
+  check('Leap: Insert puts in a blank line', screen().includes('LINE 1/2'), screen());
+  tap('ArrowDown'); run(20);
+  k.keyDown(event('Shift', 'ShiftLeft')); run(6);
+  tap('Delete', 'Delete', { shiftKey: true }); k.keyUp(event('Shift', 'ShiftLeft')); run(30);
+  check('Leap: Shift+Delete deletes the line, on purpose', !screen().includes('PRINT'), screen());
+}
+for (const [key, shown] of [['F1', 'load ""'], ['F2', 'run'], ['F3', 'list']]) {
+  // Each command key, on a one-line program: what Leap then does shows the whole word and ENTER arrived.
+  const home = new Uint8Array(readFileSync(new URL('../roms/leap-0.rom', import.meta.url)));
+  const m = createMachine({ homeRom: home, exRom: new Uint8Array(readFileSync(new URL('../roms/leap-1.rom', import.meta.url))) }), queue = [];
+  const k = createPcKeyboard(m.keyboard.matrix, { type: (c) => queue.push(...c), profile: PROFILES.leap });
+  const run = (n) => { for (let i = 0; i < n; i++) m.runFrame(); };
+  const press = (chords) => { for (const next of chords) { m.keyboard.matrix.fill(0x1F); for (const { row, bit } of next) m.keyboard.matrix[row] &= ~(1 << bit); run(6); m.keyboard.matrix.fill(0x1F); run(6); } };
+  const screen = () => leapText(m, home).filter(Boolean).join(' | ');
+  run(300);
+  press([...textChords('print "xyz"\n', PROFILES.leap.symbols)]);
+  const before = screen();
+  k.keyDown(event(key, key)); press(queue); run(90);
+  const after = screen();
+  const worked = key === 'F1' ? after !== before && !after.includes('SYNTAX') : key === 'F2' ? after.startsWith('xyz') : after.includes('PRINT "xyz"') && !after.includes('LINE 2/1');
+  check(`Leap: ${key} types "${shown}" and Enter, and Leap acts on it`, worked, after);
 }
 done();

@@ -45,6 +45,27 @@ export function screenText(m) {
   }).join('').trimEnd());
 }
 
+// The Leap V2 ROM has its own characters (its kernel/graphics FONT_TABLE, at $08F6 of the v2.1.2-emu.1 HOME
+// ROM): space, 0-9, "A" to "`", "a" to "~", then the punctuation in the order below. It shows keywords in bold,
+// which is each row OR'd with itself shifted right.
+export const LEAP_FONT = 0x8F6;
+const run = (from, to) => Array.from({ length: to.charCodeAt(0) - from.charCodeAt(0) + 1 }, (_, i) => String.fromCharCode(from.charCodeAt(0) + i)).join('');
+export const LEAP_ORDER = ' ' + run('0', '9') + run('A', '`') + run('a', '~') + '"!@#$%&\'():.,=+-;/*<>?';
+export function leapText(m, leapHome) {
+  const glyphs = new Map();
+  for (const [index, c] of [...LEAP_ORDER].entries()) {
+    const g = Array.from(leapHome.subarray(LEAP_FONT + index * 8, LEAP_FONT + (index + 1) * 8));
+    for (const shape of [g.map((row) => row | (row >> 1)), g]) if (!glyphs.has(shape.join())) glyphs.set(shape.join(), c);
+  }
+  const ram = m.memory.ram;
+  return Array.from({ length: 24 }, (_, row) => Array.from({ length: 32 }, (_, col) => {
+    const at = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
+    const cell = Array.from({ length: 8 }, (_, y) => ram[at + y * 256]);
+    // The status line and the cursor are drawn inverted.
+    return glyphs.get(cell.join()) ?? glyphs.get(cell.map((b) => b ^ 255).join()) ?? '?';
+  }).join('').trimEnd());
+}
+
 export function checker() {
   let failed = 0, total = 0;
   return {

@@ -4,19 +4,23 @@
 import { readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
-import { checker } from './lib.mjs';
+import { checker, LEAP_FONT, LEAP_ORDER } from './lib.mjs';
 
 const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 const browser = await startBrowser({ outDir: path('../out/page') });
 
-// The screen as text, read through the ROM's font.
-const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram, font = ((ram[0x5C36] | (ram[0x5C37] << 8)) + 256) & 0xFFFF;
+// The screen as text, read through the ROM's own characters (see tests/lib.mjs for Leap's).
+const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram, leap = lab.slots.rom === 'leap-v2';
+  const font = leap ? ${LEAP_FONT} : ((ram[0x5C36] | (ram[0x5C37] << 8)) + 256) & 0xFFFF;
+  const order = leap ? ${JSON.stringify(LEAP_ORDER)} : String.fromCharCode(...Array.from({ length: 96 }, (_, i) => i + 32));
   const glyphs = new Map();
-  for (let c = 32; c < 128; c++) glyphs.set(Array.from({ length: 8 }, (_, y) => m.bus.peek(font + (c - 32) * 8 + y)).join(), String.fromCharCode(c));
+  [...order].forEach((c, i) => { const g = Array.from({ length: 8 }, (_, y) => m.bus.peek(font + i * 8 + y));
+    for (const shape of leap ? [g.map((row) => row | (row >> 1)), g] : [g]) if (!glyphs.has(shape.join())) glyphs.set(shape.join(), c); });
   return Array.from({ length: 24 }, (_, row) => Array.from({ length: 32 }, (_, col) => {
     const at = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
-    return glyphs.get(Array.from({ length: 8 }, (_, y) => ram[at + y * 256]).join()) ?? '?'; }).join('').trimEnd()).join('\\n'); })()`;
+    const cell = Array.from({ length: 8 }, (_, y) => ram[at + y * 256]);
+    return glyphs.get(cell.join()) ?? (leap ? glyphs.get(cell.map((b) => b ^ 255).join()) : undefined) ?? '?'; }).join('').trimEnd()).join('\\n'); })()`;
 const screenHas = (text, ms) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
 const drawn = `(() => { const d = document.getElementById('screen').getContext('2d').getImageData(0, 0, 640, 240).data;
   const seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return seen.size; })()`;
@@ -110,7 +114,7 @@ await choose('speed', '4');
 check('choosing 4x changes the running machine', await browser.waitFor('lab.machine.bus.speed === 4'));
 check('the preset box names it', await browser.evaluate(`document.getElementById('preset').selectedOptions[0].textContent`) === 'Four times as fast');
 check('it says faster video delays are an assumption', (await text('caveat')).includes('assumption'));
-check('it checks that the stock ROM still boots', await browser.waitFor(`document.getElementById('boots').textContent === 'Boots stock ROM: yes'`));
+check('it checks that the ROM still starts', await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`));
 await browser.click('#reset');
 check('and the page machine does boot at 4x', await screenHas('Timex Computer'));
 await choose('contention', 'none');
@@ -125,7 +129,7 @@ check('the status says how much processor time is to spare', await browser.waitF
 // Switching must not freeze the page, although the boot check runs then: watch the longest gap between ticks.
 await browser.evaluate(`(() => { globalThis.gap = 0; let last = performance.now(); globalThis.gapTimer = setInterval(() => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; }, 10); return 1; })()`);
 await choose('speed', '8');
-await browser.waitFor(`document.getElementById('boots').textContent === 'Boots stock ROM: yes'`);
+await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`);
 const longest = await browser.evaluate('(clearInterval(gapTimer), gap)');
 check('switching to 8x never freezes the page for long, boot check included', longest < 250, `longest pause ${longest.toFixed(0)} ms`);
 await sleep(2000);                                           // let the sound queue settle
@@ -186,6 +190,28 @@ await browser.shot('lab-narrow-open');
 await browser.click('#lab-toggle');
 await browser.size(1366, 768);
 await browser.evaluate(`document.getElementById('message').textContent = ''`);
+
+// ---- the Leap V2 ROM: words typed in full, and keys that follow the ROM ------------------------------------
+await browser.size(1366, 768);
+await choose('speed', '1');
+await choose('rom', 'leap-v2');
+check('choosing Leap V2 starts that ROM', await screenHas('2068 LEAP V2'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await sleep(2000);
+check('and Leap starts, says the check', await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`, 40000), await text('boots'));
+check('the help line is about Leap', (await text('help')).startsWith('Leap: type words in full'));
+for (const c of 'print "full"') await browser.key(c, c === ' ' ? 'Space' : c === '"' ? 'Quote' : 'Key' + c.toUpperCase(), { text: c, modifiers: c === '"' ? 8 : 0, holdMs: 100 });
+await browser.key('Enter', 'Enter', { text: '\r' });
+check('a command typed letter by letter is stored as a line', await screenHas('PRINT "full"') && await screenHas('LINE 2/1'));
+await browser.key('ArrowUp', 'ArrowUp'); await browser.key('Tab', 'Tab'); await browser.key('Alt', 'AltLeft'); await sleep(300);
+check('Tab does NOT delete the line in Leap', await screenHas('print "full"', 2000) && await screenHas('LINE 1/1', 2000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await browser.keyDown('Shift', 'ShiftLeft', 8); await sleep(150);
+await browser.key('Delete', 'Delete', { modifiers: 8 });
+await browser.keyUp('Shift', 'ShiftLeft');
+check('Shift+Delete deletes the line, on purpose', await browser.waitFor(`!${SCREEN}.toLowerCase().includes('print')`, 3000));
+await browser.shot('leap');
+await browser.choose('#file', path('../../Leap-IDE/arcade/build/play-breakout.dck'));
+check('a cartridge brings the classic ROM back', await browser.waitFor(`lab.slots.rom === 'stock' && lab.machine.memory.hasCartridge`) && (await text('message')).includes('classic ROM'));
+await browser.click('#eject');
 
 // One screen, no scrolling, nothing cut off.
 await browser.evaluate(`document.getElementById('message').textContent = ''`);

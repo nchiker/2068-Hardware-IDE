@@ -73,6 +73,56 @@ export const FUNCTION_KEYS = {
   F4: [chord('S'), QUOTE],                                 // SAVE "
 };
 
+// The chords that type a text letter by letter, for a ROM that takes words in full.
+export function textChords(text, symbols) {
+  return [...text].map((c) => {
+    if (/[a-z0-9]/.test(c)) return chord(c.toUpperCase());
+    if (c === ' ') return chord('SPACE');
+    if (c === '\n') return chord('ENTER');
+    if (!symbols[c]) throw new Error('no key for ' + c);
+    return chord('SS', symbols[c]);
+  });
+}
+
+// The Leap V2 ROM's SYMBOL SHIFT characters (Leap IDE's LEAP_V2_SYMBOLS).
+export const LEAP_SYMBOLS = {
+  ':': 'Z', '?': 'C', '/': 'V', '<': 'R', '>': 'T', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
+  '_': '0', ')': '9', '(': '8', "'": '7', '&': '6', '"': 'P', ';': 'O', '=': 'L', '+': 'K', '-': 'J',
+  '.': 'M', ',': 'N', '*': 'B',
+};
+
+/**
+ * What the PC keys mean depends on the ROM that reads them.
+ * named: PC key -> stock keys held (an empty list: the key does nothing, and the browser does not get it).
+ * shifted: the same, with Shift down. extend: whether Alt presses both shifts.
+ */
+export const PROFILES = {
+  classic: {
+    symbols: STOCK_SYMBOLS, named: NAMED_KEYS, shifted: {}, twoStep: TWO_STEP, functions: FUNCTION_KEYS, extend: true,
+    loadTape: FUNCTION_KEYS.F1,
+    help: 'Ctrl = SYMBOL SHIFT  ·  Alt = EXTEND  ·  Tab = EDIT  ·  Esc = BREAK  ·  F1 LOAD  F2 RUN  F3 LIST  F4 SAVE',
+  },
+  // From the Leap V2 manual's editor keys and its ROM's key decoder. Leap takes words letter by letter, and
+  // CAPS SHIFT + 1 DELETES THE LINE there, so Tab must not send it.
+  leap: {
+    symbols: LEAP_SYMBOLS,
+    named: {
+      ...Object.fromEntries(['Escape', 'Backspace', 'Delete', 'Enter', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].map((k) => [k, NAMED_KEYS[k]])),
+      Insert: chord('CS', 'ENTER'),                 // insert a blank line
+      Tab: [], CapsLock: [], PageUp: [], PageDown: [], Meta: [], OS: [],
+    },
+    shifted: { Delete: chord('CS', '1') },          // delete the whole line: asked for with two keys
+    twoStep: {},
+    functions: {
+      F1: textChords('load ""\n', LEAP_SYMBOLS), F2: textChords('run\n', LEAP_SYMBOLS),
+      F3: textChords('list\n', LEAP_SYMBOLS), F4: textChords('save "', LEAP_SYMBOLS),
+    },
+    extend: false,
+    loadTape: textChords('load ""\n', LEAP_SYMBOLS),
+    help: 'Leap: type words in full  ·  Esc = BREAK  ·  Insert = new line  ·  Shift+Delete = delete line  ·  F1 load  F2 run  F3 list  F4 save',
+  },
+};
+
 /** The physical key without any shift: what Ctrl (SYMBOL SHIFT) combines with. */
 function baseKey(e) {
   const match = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
@@ -82,9 +132,10 @@ function baseKey(e) {
 
 /**
  * @param {Uint8Array} keyMatrix  the machine's 8 active-low rows (bits 0-4)
- * @param {{type?: function(Array): void, symbols?: Object<string, string>}} options
+ * @param {{type?: function(Array): void, profile?: object}} options  profile: one of PROFILES
  */
-export function createPcKeyboard(keyMatrix, { type = () => {}, symbols = STOCK_SYMBOLS } = {}) {
+export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILES.classic } = {}) {
+  const { symbols, named, shifted, twoStep, functions, extend } = profile;
   const held = new Map();      // e.code -> { keys, isCharacter }
   // The modifiers: the physical keys down. `spent` marks a Shift or Alt press that has been combined with
   // another key, so letting that key go does not press the shift(s) again by themselves.
@@ -100,14 +151,16 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, symbols = STOCK_S
     if (down.shift.size && !characters) press(chord('CS'));
     if (down.ctrl.size) press(chord('SS'));
     // Extend Mode is a press of both shifts by themselves.
-    if (down.alt.size && !altSpent && held.size === 0) press(EXTEND);
+    if (extend && down.alt.size && !altSpent && held.size === 0) press(EXTEND);
   }
 
   const modifierOf = (e) => (e.key === 'Shift' ? 'shift' : e.key === 'Control' ? 'ctrl' : e.key === 'Alt' ? 'alt' : null);
 
   // What a key-down means, or undefined if it is not ours.
   function meaning(e) {
-    if (e.key in NAMED_KEYS) return { keys: NAMED_KEYS[e.key], isCharacter: false };
+    // A shifted combination brings its own shifts, so a held Shift must not add to it.
+    if (e.shiftKey && e.key in shifted) return { keys: shifted[e.key], isCharacter: true };
+    if (e.key in named) return { keys: named[e.key], isCharacter: false };
     if (down.ctrl.size) {
       const keys = baseKey(e);
       return keys && { keys, isCharacter: false };
@@ -135,7 +188,7 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, symbols = STOCK_S
         return;
       }
       if (down.alt.size) altSpent = true;
-      const sequence = !down.ctrl.size && (TWO_STEP[e.key] ?? FUNCTION_KEYS[e.key]);
+      const sequence = !down.ctrl.size && (twoStep[e.key] ?? functions[e.key]);
       if (sequence) {
         e.preventDefault();
         if (!e.repeat) type(sequence);

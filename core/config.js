@@ -9,16 +9,18 @@ export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
 // Each slot lists what can be fitted. Slots with one choice are where later devices go.
 export const SLOTS = {
+  rom: ['stock', 'leap-v2'],
   speed: CPU_SPEEDS,
   contention: ['measured', 'fuse', 'none'],
   memory: ['stock-48k'],
   video: ['scld'],
   sound: ['ay-8912'],
 };
+export const ROM_LABELS = { stock: 'Classic TS2068', 'leap-v2': 'Leap V2 (type in full)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
 export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
 
-const choices = (speed, contention) => ({ speed, contention, memory: 'stock-48k', video: 'scld', sound: 'ay-8912' });
+const choices = (speed, contention) => ({ rom: 'stock', speed, contention, memory: 'stock-48k', video: 'scld', sound: 'ay-8912' });
 export const PRESETS = [
   { name: 'Stock TS2068', slots: choices(1, 'measured') },
   { name: 'Twice as fast', slots: choices(2, 'measured') },
@@ -31,8 +33,10 @@ export const stockConfig = () => makeConfig(PRESETS[0].name, PRESETS[0].slots);
 export function makeConfig(name, slots, roms = { home: null, exrom: null }) {
   return { format: FORMAT, version: VERSION, name, slots: { ...slots }, roms: { ...roms } };
 }
+// A preset is about the hardware: it leaves the choice of ROM alone.
+export const HARDWARE_SLOTS = Object.keys(SLOTS).filter((k) => k !== 'rom');
 // The preset these slots are, or null.
-export const presetFor = (slots) => PRESETS.find((p) => Object.keys(SLOTS).every((k) => p.slots[k] === slots[k])) ?? null;
+export const presetFor = (slots) => PRESETS.find((p) => HARDWARE_SLOTS.every((k) => p.slots[k] === slots[k])) ?? null;
 
 export const configToText = (config) => JSON.stringify(config, null, 2) + '\n';
 
@@ -44,6 +48,7 @@ export function configFromText(text) {
   if (data?.format !== FORMAT) return bad('not a TS2068 Lab machine file');
   if (data.version !== VERSION) return bad(`machine file version ${data.version}: this app reads version ${VERSION}`);
   if (typeof data.name !== 'string' || typeof data.slots !== 'object' || data.slots === null) return bad('the machine file is incomplete');
+  data.slots.rom ??= 'stock';                    // files saved before there was a ROM choice mean the stock ROM
   for (const [slot, allowed] of Object.entries(SLOTS)) {
     if (!allowed.includes(data.slots[slot])) return bad(`${slot}: ${JSON.stringify(data.slots[slot])} is not something this app can fit`);
   }
