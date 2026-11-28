@@ -1,0 +1,10 @@
+# ROM files
+
+`ts2068-0.rom` (16K HOME) and `ts2068-1.rom` (8K EXROM) are the stock Timex/Sinclair 2068 ROMs, the same files
+TSRun and Leap IDE use. TSRun's notes say of them:
+
+> TS2060 ROMS are partially released by Amstrad free for non-commercial purposes and partially abandon-ware as
+> far as I could verify.
+
+They are **not** covered by this project's MIT licence. This project is not commercial. **Load** in the app takes
+your own ROM files instead (16K replaces HOME, 8K replaces the EXROM).

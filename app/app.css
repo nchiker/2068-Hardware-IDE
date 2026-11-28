@@ -1,0 +1,30 @@
+/* One screen, no scrolling: a bar of controls, the TV, a status strip. */
+:root {
+  --back: #15171b; --panel: #1f2228; --text: #e8e8ea; --quiet: #9a9ea8; --line: #363a43;
+  --button: #2a2e36; --button-over: #353a44; --accent: #6ea8ff; --error: #ff8a80;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --back: #eceef1; --panel: #fff; --text: #1b1d21; --quiet: #5d626c; --line: #d3d6dc;
+    --button: #f3f4f6; --button-over: #e6e9ee; --accent: #1d5fd0; --error: #b3261e;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; background: var(--back); color: var(--text); font: 15px/1.35 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { font-size: 16px; font-weight: 600; }
+h1 span { color: var(--quiet); font-weight: 400; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; }
+button { font: inherit; color: inherit; background: var(--button); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover { background: var(--button-over); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; container-type: size; }
+/* A 4:3 picture, as large as fits. */
+#tv { width: min(100cqw, 133.333cqh); aspect-ratio: 4 / 3; background: #000; }
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+footer { padding: 6px 14px 8px; background: var(--panel); border-top: 1px solid var(--line); }
+footer p { min-height: 1.35em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#message { color: var(--accent); }
+#message.error { color: var(--error); }
+#help { color: var(--quiet); font-size: 13px; }

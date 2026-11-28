@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TS2068 Hardware Lab</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app/app.css">
+</head>
+<body>
+<header>
+  <h1>TS2068 Hardware Lab <span>0.1</span></h1>
+  <nav>
+    <button id="load" title="A cartridge (.dck), a tape (.tap, .tzx) or a ROM (.rom). You can also drop a file on the page.">Load…</button>
+    <button id="eject" title="Take out the cartridge, tape and your own ROMs">Eject</button>
+    <button id="reset">Reset</button>
+    <button id="pause">Pause</button>
+    <button id="sound">Sound: on</button>
+    <button id="joystick">Arrows: cursor keys</button>
+  </nav>
+  <input type="file" id="file" accept=".dck,.tap,.tzx,.rom,.bin" multiple hidden>
+</header>
+<main><div id="tv"><canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas></div></main>
+<footer>
+  <p id="message" role="status"></p>
+  <p id="status"></p>
+  <p id="help"></p>
+</footer>
+<script type="module" src="app/main.js"></script>
+</body>
+</html>

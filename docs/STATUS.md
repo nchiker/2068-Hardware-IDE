@@ -1,5 +1,21 @@
 # Status
 
+## Phase 4: **Release 0.1, the stock machine in a page. Exit criteria met** (2026-11-28)
+`node tools/serve.mjs --open`. `node tests/page.mjs` (headless Chrome): **23 / 23**. Boots; runs at 100.1% of
+real speed; typed `PRINT "Hi"` runs; sound reaches the output; Pause, Reset, Eject; a tape loads with no typing;
+a cartridge runs and is still in after a page reload; a wrong file is refused with a reason; joystick keys; fits
+1920x1080, 1366x768, 1024x600 and 700x700 with no scrolling; no page errors or warnings. Screenshots in
+`out/page/`.
+
+- Frames are paced by the sound card when sound runs, else by the clock. While a tape plays the page runs ahead,
+  silently.
+- Saved between visits (IndexedDB): the loaded files and the sound and joystick settings. **Not** the running
+  machine (save states are phase 7).
+- **Not verified:** how it sounds (the test is headless and muted: it checks samples are produced, not hearing);
+  the installed desktop browsers (the test uses Playwright's headless Chrome); Firefox; a game pad; `.tzx`;
+  loading your own ROM files in the page; drag and drop.
+- Spare speed in a visible browser with sound playing is **not measured** (D1, D10 open until then).
+
 ## Phase 3 (sound, joystick, cartridge, tape): **exit criteria met** (2026-11-28)
 | Check | Result |
 |---|---|
@@ -136,7 +152,7 @@ other results held, but A's slowest Node row (14.112 MHz with video, a path the 
 against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
 
 ## Next
-Phase 4: **Release 0.1**, the stock machine in a page: screen, sound, keyboard, Reset, Pause, Load DCK/TAP/ROM,
-auto-save; headless Chrome smoke test. `machine.sound.listen(rate)` / `take()` give the samples;
-`machine.tape.state` and `slowedClock` drive the tape display. Measure speed with a real display and sound.
+The owner tries Release 0.1 (sound by ear, a game, their own files). Then phase 5, **Release 0.2, the first
+usable lab**: machine JSON and presets, slots panel, CPU clock 3.528 / 7.056 / 14.112 MHz, contention model
+choice, live memory map, two-machine benchmark. Measure spare speed in a real browser first.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.

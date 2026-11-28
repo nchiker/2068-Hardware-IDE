@@ -1,0 +1,304 @@
+// Release 0.1: the stock TS2068 in a page.
+"use strict";
+
+import { createMachine } from '../core/machine.js';
+import { FRAME_HZ } from '../core/clock.js';
+import { createPcKeyboard, STOCK_SYMBOLS, MATRIX_KEY } from './pc-keyboard.js';
+import { openStore } from './store.js';
+import {
+  initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
+  setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
+} from './tsrun/sound.js';
+
+const HOME_BYTES = 16384, EXROM_BYTES = 8192;
+const BOOT_FRAMES = 200;                  // long enough for the stock ROM to be waiting at its prompt
+const KEY_FRAMES = 6;                     // how long a typed key is held, and then released
+const TURBO_MS = 12;                      // time per screen refresh spent running ahead while a tape plays
+const MAX_CATCH_UP = 4;
+const JOY = { ArrowUp: 0x01, ArrowDown: 0x02, ArrowLeft: 0x04, ArrowRight: 0x08, Space: 0x80 };
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('screen'), context = canvas.getContext('2d');
+
+let machine, keyboard, image, stockRoms, store, sfx = null;
+let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
+const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
+const settings = { muted: false, joystick: false };
+const stats = { frames: 0, samples: 0, audible: 0 };
+
+const say = (text, isError = false) => {
+  $('message').textContent = text;
+  $('message').classList.toggle('error', isError);
+};
+const customRoms = () => files.homeRom !== null || files.exRom !== null;
+
+// ---- the machine ------------------------------------------------------------------------------------
+
+function buildMachine() {
+  machine = createMachine({ homeRom: files.homeRom?.bytes ?? stockRoms.home, exRom: files.exRom?.bytes ?? stockRoms.ex });
+  if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
+  if (files.tape) machine.tape.insert(files.tape.bytes);
+  if (sfx) machine.sound.listen(sfx.context.sampleRate);
+  keyboard = createPcKeyboard(machine.keyboard.matrix, STOCK_SYMBOLS);
+  typing = [];
+}
+
+function reset() {
+  typing = [];
+  releaseKeys();
+  machine.reset();
+  if (sfx) resetSound(sfx);
+}
+
+// Type LOAD "" ENTER once the ROM has started, so a tape loads with no typing.
+function typeLoad() {
+  const K = MATRIX_KEY;
+  typing = [[K.J], [K.SS, K.P], [K.SS, K.P], [K.ENTER]];
+  typingWait = BOOT_FRAMES;
+}
+
+function applyTyping() {
+  if (!typing.length) return;
+  const matrix = machine.keyboard.matrix;
+  if (typingWait > 0) { typingWait--; return; }
+  // Each key: held for KEY_FRAMES, then released for KEY_FRAMES.
+  typing.held = (typing.held ?? 0) + 1;
+  matrix.fill(0x1F);
+  if (typing.held <= KEY_FRAMES) for (const { row, bit } of typing[0]) matrix[row] &= ~(1 << bit);
+  if (typing.held >= 2 * KEY_FRAMES) { typing.held = 0; typing.shift(); if (!typing.length) keyboard.sync(); }
+}
+
+function readSticks() {
+  let bits = 0xFF;
+  for (const code of joyHeld) bits &= ~JOY[code];
+  for (const pad of navigator.getGamepads?.() ?? []) {
+    if (!pad) continue;
+    const down = (i) => pad.buttons[i]?.pressed;
+    if (pad.axes[1] <= -0.5 || down(12)) bits &= ~0x01;
+    if (pad.axes[1] >= 0.5 || down(13)) bits &= ~0x02;
+    if (pad.axes[0] <= -0.5 || down(14)) bits &= ~0x04;
+    if (pad.axes[0] >= 0.5 || down(15)) bits &= ~0x08;
+    if ([0, 1, 2, 3, 4, 5, 6, 7].some(down)) bits &= ~0x80;
+  }
+  machine.sound.joystick[0] = bits;
+}
+
+function runFrame({ show = true, hear = true } = {}) {
+  applyTyping();
+  readSticks();
+  machine.video.videoOn = show;
+  machine.runFrame();
+  stats.frames++;
+  const chunk = machine.sound.take();
+  if (!chunk.n) return;
+  stats.samples += chunk.n;
+  for (let i = 0; i < chunk.n; i += 16) if (chunk.a[i] > 0.01 || chunk.b[i] > 0.01 || chunk.c[i] > 0.01 || chunk.ula[i] > 0.01) { stats.audible++; break; }
+  if (hear && sfx && soundIsRunning(sfx)) pushSound(sfx, chunk);
+}
+
+function draw() {
+  const { rgba } = machine.video.frame();
+  new Uint32Array(image.data.buffer).set(rgba);
+  context.putImageData(image, 0, 0);
+}
+
+// ---- pacing -------------------------------------------------------------------------------------------
+// With sound running, the sound card sets the pace: a frame runs when it needs more. Otherwise the clock does.
+
+let last = performance.now(), owed = 0;
+const tapePlaying = () => machine.tape.state === 'playing';
+
+function pump() {
+  if (paused || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
+  let n = 0;
+  while (n < MAX_CATCH_UP && soundWantsFrame(sfx)) { runFrame(); n++; }
+  return n > 0;
+}
+
+function tick(now) {
+  const elapsed = now - last;
+  last = now;
+  let ran = false;
+  if (!paused) {
+    if (tapePlaying()) {
+      // Loading: run ahead as fast as this refresh allows, silently, then show one frame.
+      const until = performance.now() + TURBO_MS;
+      while (tapePlaying() && performance.now() < until) runFrame({ show: false, hear: false });
+      runFrame({ hear: false });
+      ran = true;
+      owed = 0;
+    } else if (sfx && soundIsRunning(sfx)) {
+      ran = pump();
+      owed = 0;
+    } else {
+      owed = Math.min(owed + elapsed * FRAME_HZ / 1000, MAX_CATCH_UP);
+      while (owed >= 1) { runFrame(); owed--; ran = true; }
+    }
+  }
+  if (ran) draw();
+  showStatus(now);
+  requestAnimationFrame(tick);
+}
+
+let shownAt = 0, shownFrames = 0;
+function showStatus(now) {
+  if (now - shownAt < 500) return;
+  const speed = Math.round((stats.frames - shownFrames) / ((now - shownAt) / 1000) / FRAME_HZ * 100);
+  shownAt = now; shownFrames = stats.frames;
+  const parts = [];
+  parts.push(files.cartridge ? `Cartridge: ${files.cartridge.name}` : 'No cartridge');
+  if (files.tape) parts.push(`Tape: ${files.tape.name} (${machine.tape.state === 'playing' ? 'loading…' : machine.tape.state})`);
+  if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);
+  parts.push(paused ? 'Paused' : `${speed}%`);
+  if (!sfx) parts.push('No sound available');
+  else if (!settings.muted && !soundIsRunning(sfx)) parts.push('Click or press a key for sound');
+  $('status').textContent = parts.join('  ·  ');
+}
+
+// ---- files ------------------------------------------------------------------------------------------
+
+const remember = () => store.set('files', files).catch((e) => console.warn('could not save', e));
+
+async function loadFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer()), kind = file.name.toLowerCase().split('.').pop();
+  const entry = { name: file.name, bytes };
+  if (kind === 'dck') {
+    const error = machine.insertCartridge(bytes);
+    if (error) return say(`${file.name}: ${error}`, true);
+    files.cartridge = entry; files.tape = null; machine.tape.eject();
+    reset();
+    say(`Started ${file.name}.`);
+  } else if (kind === 'tap' || kind === 'tzx') {
+    const error = machine.tape.insert(bytes);
+    if (error) return say(`${file.name}: ${error}`, true);
+    // A cartridge would start instead of BASIC, so it comes out.
+    files.cartridge = null; files.tape = entry;
+    machine.memory.ejectCartridge();
+    reset();
+    if (customRoms()) say(`${file.name} is in. Start loading with your ROM's own command.`);
+    else { typeLoad(); say(`Loading ${file.name}: the app types LOAD "" for you.`); }
+  } else if (kind === 'rom' || kind === 'bin') {
+    if (bytes.length !== HOME_BYTES && bytes.length !== EXROM_BYTES) {
+      return say(`${file.name}: a ROM file must be 16K (HOME) or 8K (EXROM); this one is ${bytes.length} bytes.`, true);
+    }
+    files[bytes.length === HOME_BYTES ? 'homeRom' : 'exRom'] = entry;
+    buildMachine();
+    say(`${file.name} replaces the ${bytes.length === HOME_BYTES ? 'HOME ROM' : 'EXROM'}.`);
+  } else {
+    return say(`${file.name}: use a .dck, .tap, .tzx or .rom file.`, true);
+  }
+  await remember();
+}
+
+async function eject() {
+  files.cartridge = files.tape = files.homeRom = files.exRom = null;
+  buildMachine();
+  if (sfx) resetSound(sfx);
+  say('Back to a plain TS2068.');
+  await remember();
+}
+
+// ---- controls -------------------------------------------------------------------------------------------
+
+function releaseKeys() {
+  joyHeld = new Set();
+  keyboard.releaseAll();
+}
+
+function setPaused(on) {
+  paused = on;
+  releaseKeys();
+  if (sfx) setSoundPaused(sfx, on);
+  $('pause').textContent = on ? 'Resume' : 'Pause';
+  last = performance.now();
+}
+
+function showSettings() {
+  $('sound').textContent = settings.muted ? 'Sound: off' : 'Sound: on';
+  $('joystick').textContent = settings.joystick ? 'Arrows: joystick' : 'Arrows: cursor keys';
+  $('help').textContent = settings.joystick
+    ? 'Arrows and Space work joystick 1  ·  Esc = BREAK  ·  Tab = extended mode'
+    : 'Type as labelled on your keyboard  ·  Esc = BREAK  ·  Tab = extended mode';
+}
+
+function wireControls() {
+  const gesture = () => { if (sfx) resumeSound(sfx); };
+  addEventListener('pointerdown', gesture);
+  addEventListener('keydown', (e) => {
+    gesture();
+    if (settings.joystick && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
+    keyboard.keyDown(e);
+  });
+  addEventListener('keyup', (e) => {
+    if (joyHeld.delete(e.code)) { e.preventDefault(); return; }
+    keyboard.keyUp(e);
+  });
+  addEventListener('blur', releaseKeys);
+  document.addEventListener('visibilitychange', () => { releaseKeys(); if (sfx) setSoundPaused(sfx, document.hidden || paused); last = performance.now(); });
+
+  // Buttons give the keyboard back, so Space and Enter go to the 2068 and not to the last button.
+  const button = (id, action) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); action(); });
+  button('load', () => $('file').click());
+  button('eject', eject);
+  button('reset', () => { reset(); if (paused) setPaused(false); say(''); });
+  button('pause', () => setPaused(!paused));
+  button('sound', () => {
+    settings.muted = !settings.muted;
+    if (sfx) setSoundMuted(sfx, settings.muted);
+    showSettings();
+    store.set('settings', settings);
+  });
+  button('joystick', () => {
+    settings.joystick = !settings.joystick;
+    releaseKeys();
+    showSettings();
+    store.set('settings', settings);
+  });
+  $('file').addEventListener('change', async () => {
+    for (const file of $('file').files) await loadFile(file);
+    $('file').value = '';
+  });
+  addEventListener('dragover', (e) => e.preventDefault());
+  addEventListener('drop', async (e) => {
+    e.preventDefault();
+    for (const file of e.dataTransfer.files) await loadFile(file);
+  });
+}
+
+// ---- start --------------------------------------------------------------------------------------------
+
+async function rom(name) {
+  const response = await fetch(new URL(`../roms/${name}`, import.meta.url));
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function start() {
+  stockRoms = { home: await rom('ts2068-0.rom'), ex: await rom('ts2068-1.rom') };
+  store = await openStore();
+  Object.assign(settings, await store.get('settings'));
+  Object.assign(files, await store.get('files'));
+  buildMachine();
+  image = context.createImageData(canvas.width, canvas.height);
+  wireControls();
+  showSettings();
+  initSound(FRAME_HZ, (error, ready) => {
+    if (error) { console.warn(error); return; }
+    sfx = ready;
+    machine.sound.listen(sfx.context.sampleRate);
+    setSoundMuted(sfx, settings.muted);
+    setSoundNeedCallback(sfx, () => { if (pump()) draw(); });
+    setSoundStateCallback(sfx, () => { last = performance.now(); });
+    resumeSound(sfx);
+  });
+  requestAnimationFrame(tick);
+  // For the page test and for looking around from the console.
+  globalThis.lab = {
+    stats, files,
+    get machine() { return machine; },
+    get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
+    get typing() { return typing.length > 0; },
+  };
+}
+
+start().catch((error) => { console.error(error); say(`Could not start: ${error.message}`, true); });

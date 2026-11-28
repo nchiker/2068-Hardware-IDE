@@ -14,6 +14,7 @@ Adapted from TSRun:
 | File | From TSRun |
 |---|---|
 | `core/tsrun/ay.js`, `tape.js`, `dock.js` | the sound chip, the TAP/TZX player and the `.dck` reader, **copied unchanged** below a header (see `core/tsrun/README.md`) |
+| `app/tsrun/sound.js`, `sound.worklet.js` | playing the samples through the browser, **copied unchanged** below a header |
 | `core/sound.js` | mixing and sample timing (its `renderAudioTo`, `ulaRunTo`, `setUlaLevel`) |
 | `core/tape-deck.js` | noticing a loader, and stopping the tape (its `noteTapeRead`, `stopTapeIfLoaderIdle`) |
 | `core/scld.js` | which memory each screen mode shows, flash and colour selection (its `paintScreenSpan`); the picture's geometry in `core/raster.js` also matches TSRun's |
@@ -22,6 +23,11 @@ The tests and `spike/` also run TSRun from a local `../Leap-IDE/tsrun` checkout 
 ROM files); those are not copied here. `core/z80.js` is this project's own.
 
 Before this repository is published, check that Josef's permission covers publishing copies of these files.
+
+## Also
+- `app/pc-keyboard.js` and the headless-browser test helper `tests/browser-lib.mjs` come from the owner's Leap
+  IDE.
+- The stock TS2068 ROMs in `roms/` have their own terms: see `roms/README.md`.
 
 ## ts2068-p4
 
