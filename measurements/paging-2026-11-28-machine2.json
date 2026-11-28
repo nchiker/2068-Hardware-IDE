@@ -1,0 +1,69 @@
+{
+ "what": "probes/paging.asm on the owner's second real TS2068 (stock, per owner), no cartridge, two runs (powered off between them), read from photos",
+ "date": "2026-11-28",
+ "bytes": {
+  "HOME": "A55AC33C96690FF0",
+  "EXROM": "F3B8F6FFFFFFFFFF",
+  "DOCK": "F7F7F6F7F7F7F7F7 (CHG: differed after timing)",
+  "EXROM at C000": "F31846FFFFFFFFFF"
+ },
+ "ports_F4_FF": {
+  "HOME": [
+   "00",
+   "00"
+  ],
+  "EXROM": [
+   "04",
+   "80"
+  ],
+  "DOCK": [
+   "04",
+   "00"
+  ]
+ },
+ "write_reached_home": {
+  "HOME": true,
+  "EXROM": false,
+  "DOCK": false
+ },
+ "counts_8_frames": {
+  "8000": [
+   10419,
+   9976,
+   9193
+  ],
+  "HOME": [
+   10196,
+   9823,
+   8975
+  ],
+  "EXROM": [
+   10196,
+   9823,
+   8975
+  ],
+  "DOCK": [
+   10196,
+   9823,
+   8975
+  ]
+ },
+ "verdicts": {
+  "EXROM": "SWITCHED, TIMES LIKE 4000",
+  "DOCK": "SWITCH NOT SHOWN (bytes unstable), TIMES LIKE 4000"
+ },
+ "run2": {
+  "bytes": {
+   "HOME": "A55AC33C96690FF0",
+   "EXROM": "F3B8F6FFFFFFFFFF",
+   "DOCK": "F7F7F7F7F7F7F7F7 (stable)",
+   "EXROM at C000": "F31846FFFFFFFFFF"
+  },
+  "ports_and_writes": "same as run 1",
+  "counts_8_frames": "identical to run 1",
+  "verdicts": {
+   "EXROM": "SWITCHED, TIMES LIKE 4000",
+   "DOCK": "SWITCHED, TIMES LIKE 4000"
+  }
+ }
+}

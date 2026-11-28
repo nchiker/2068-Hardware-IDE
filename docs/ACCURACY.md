@@ -20,7 +20,7 @@ was run for this table.
 | Contention, where | CPU use of the 16K display RAM while video needs it | none | `$4000-$7FFF` (also paged-in DOCK/EXROM there), all cycles | `$4000-$7FFF`; ordinary data reads appear **not** delayed | `$4000-$7FFF` | documented (area); detail unknown |
 | Contention, pattern | CPU clock held until video finishes; no pattern given | none | 6,5,4,3,2,1,0,0 | 48K pattern, marked "TODO" in its source | selectable (below) | **unknown** |
 | Contention on DOCK/EXROM mapped at `$4000-$7FFF` | not checked for this | none | delayed (called a bug by ts2068-p4) | delayed, by address (per ts2068-p4) | **not delayed** | one expert's statement, untested |
-| Reading `$FF` | only implied by sample code | last write | last write ("TODO: check") | last write, normally | last write | emulator consensus |
+| Reading `$FF` | only implied by sample code | last write | last write ("TODO: check") | last write, normally | last write | measured (values `$00`, `$80`) |
 | Floating bus | not found | none (`$FF`) | none | none | none | emulator consensus |
 | AY clock | 14.112 / 8 = 1.764 MHz | 1.764 | 1.764 | 1.7734 | 1.764 | documented |
 | AY ports, joystick | `$F5`, `$F6`; joysticks on register 14, A8/A9 pick the stick | same | same | joystick not found (from notes) | per manual | documented |
@@ -34,14 +34,47 @@ numbers in the `.json`; check with `python3 measurements/compare.py`). Every row
 | Frame is 58,688 T-states | reference and 50-frame counts identical to the no-contention values | measured (the rate in Hz was not) |
 | HOME RAM delay has the `6,5,4,3,2,1,0,0` amount and shape | read at `$4000`, `$7FFF`, write `$5AFF` | measured |
 | Same with code running from screen RAM (fetches and the rest) | `X5A` row | measured |
-| EXROM and **empty** DOCK paged at `$4000` are delayed **like HOME** | `EXR`, `DCK` rows equal `R40` | measured; **contradicts** the statement below; see caveat |
+| EXROM and **empty** DOCK paged at `$4000` are delayed **like HOME** | `EXR`, `DCK` rows equal `R40`; confirmed by the paging probe below | measured; **contradicts** the statement below |
 | Port reads are delayed the same for low byte `$FB`, `$FE`, `$FF`, `$F4` | all four equal the model's "ULA port" rows, for high byte `$80` and `$40` | measured; **differs from Fuse** for `$FB` |
 | No snow with I = `$40` | owner watched; saw none | measured |
 
-Caveats: the probe does not read back any byte to prove the EXROM or DOCK was really paged in, and no cartridge
-was meant to be fitted (DOCK RAM or ROM was not tested). Check that before calling the DOCK/EXROM result settled.
-The counts are averages over two frames: they do **not** pin down the first delayed T-state. Not tested: port
-writes, ports `$F5`/`$F6` and other low bytes, interrupt during `DI`, `$FF` read-back.
+### Paging probe (ours, `probes/paging.asm`; same day, no cartridge)
+`measurements/paging-2026-11-28.*`. In the same paged state that was timed:
+
+| | Bytes at `$4000` (same before and after) | `$F4`, `$FF` read back | Write reached HOME | Counts (3 loops, 8 frames) |
+|---|---|---|---|---|
+| `$8000` reference | - | - | - | 10419, 9976, 9193 |
+| HOME | marker | `00`, `00` | yes (control) | 10196, 9823, 8975 |
+| EXROM | `F3 18 46 FF...`, the stock EXROM file's start; same through chunk 6 | `04`, `80` | no | 10196, 9823, 8975 |
+| DOCK, empty | `B6` x 8 | `04`, `00` | no | 10196, 9823, 8975 |
+
+So the banks **were** switched in while timed, and both were delayed exactly as much as HOME RAM. This also shows
+that `$F4` and `$FF` read back the last value written (for the values tried), and that this EXROM appears in chunk
+2 and chunk 6. The empty DOCK read `B6`, **not** `$FF` as TSRun and our spike return; why is not known, and one
+reading does not show it is always `B6`. The HOME and bank counts equal the ones the spike gave with a
+`6,5,4,3,2,1,0,0` delay by address (its 8000 row differed by one in one loop in that setup).
+
+Limits: one machine. A DOCK with a cartridge fitted (ROM or RAM) was not tested. Counts are averages over many
+phases: they do **not** pin down the first delayed T-state. Not tested: port writes, ports `$F5`/`$F6`, interrupt
+during `DI`.
+
+### Second machine (same day; stock, per the owner)
+- **Timing probe (`q10probe`):** same values as machine 1 as far as read; screen moire blurs a few digits in the
+  last column, and no readable digit differs. No snow.
+- **Paging probe:** all twelve counts identical to machine 1; same port read-back and write results. EXROM
+  `SWITCHED`, slow. DOCK slow, but its bytes were unstable (`F7 F7 F6 F7...`, changed after timing), so the probe
+  said `SWITCH NOT SHOWN`; the write did not reach HOME and `$F4` read `04`, which indicate it was switched.
+- **Second run** (powered off in between): all counts, port read-back and write results the same. DOCK read a
+  stable `F7` x 8, so both banks said `SWITCHED`, `TIMES LIKE 4000 (SLOW)`.
+- **Open, repeatable:** on this machine the EXROM read through chunk 2 gave `F3 B8 F6 FF...` in **both** runs,
+  while the same runs read `F3 18 46 FF...` through chunk 6, which matches the ROM file and machine 1 (both
+  chunks). The wrong bytes differ only by extra 1 bits (`18`->`B8`, `46`->`F6`). Cause unknown; only the first
+  8 bytes were looked at. Do not model it.
+
+So the delay results are **reproduced on two machines**. What a bank returns when read at `$4000` is **not** the
+same on both.
+
+Limits for both: stock machines, no cartridge.
 
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068
@@ -58,8 +91,8 @@ was seen. On our spike machine with contention off, its REF and FRM counts equal
 
 ## Contention models
 **Default: "measured"** (from the section above).
-- Memory: any access or internal cycle with an address in `$4000-$7FFF`, whatever bank is mapped there (pending
-  the paging check). In each of the 192 screen lines, for 128 T, delay by position mod 8: `6,5,4,3,2,1,0,0`.
+- Memory: any access or internal cycle with an address in `$4000-$7FFF`, whatever bank is mapped there (EXROM and empty DOCK
+  checked; a fitted cartridge not). In each of the 192 screen lines, for 128 T, delay by position mod 8: `6,5,4,3,2,1,0,0`.
 - Port reads: every tested port behaves as the 48K-style "ULA port": high byte outside `$40-$7F`: 1 T free,
   then delayed, then 3 T; high byte inside: delayed, 1 T, delayed, 3 T. Untested ports and writes: assume the same.
 - First delayed T: 9,168 (Fuse's value, **not** measured).

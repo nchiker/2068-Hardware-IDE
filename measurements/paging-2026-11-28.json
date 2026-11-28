@@ -1,0 +1,10 @@
+{
+ "what": "probes/paging.asm on the owner's real TS2068, no cartridge, one run, read from a photo of the screen",
+ "date": "2026-11-28",
+ "bytes": {"HOME": "A55AC33C96690FF0", "EXROM": "F31846FFFFFFFFFF", "DOCK": "B6B6B6B6B6B6B6B6", "EXROM at C000": "F31846FFFFFFFFFF"},
+ "ports_F4_FF": {"HOME": ["00","00"], "EXROM": ["04","80"], "DOCK": ["04","00"]},
+ "write_reached_home": {"HOME": true, "EXROM": false, "DOCK": false},
+ "loop_t_states": [45, 47, 51],
+ "counts_8_frames": {"8000": [10419,9976,9193], "HOME": [10196,9823,8975], "EXROM": [10196,9823,8975], "DOCK": [10196,9823,8975]},
+ "verdicts": {"EXROM": "SWITCHED, TIMES LIKE 4000", "DOCK": "SWITCHED, TIMES LIKE 4000"}
+}

@@ -34,25 +34,22 @@ output volume (the first play of a volume sweep, with the signal at nearly full 
 weaker file showed border stripes but no program name; its volume was not recorded. The laptop did not switch to
 headphones by itself: the sound card profile had to be set to the Headphones one (`pactl set-card-profile`).
 
+## Second TS2068 (2026-11-28)
+Both probes run on it: delay timings match machine 1. Open: on it, EXROM bytes read through chunk 2 differ from
+chunk 6 (extra 1 bits); same in two runs, cause unknown. See `ACCURACY.md`. Not blocking phase 1.
+
 ## Timing probe on the real TS2068: **done** (2026-11-28)
 One run; results and conclusions in `ACCURACY.md` ("Measured on a real TS2068"), data in `measurements/`.
-Open: a follow-up probe that proves the EXROM was paged in while timed; first delayed T-state; interrupt during
+Open: first delayed T-state; interrupt during
 `DI`; `$FF` read-back. To remake the audio: clone ts2068-p4 outside this repo, then
 `node tools/tap2wav.mjs <clone>/test/basic/q10probe.tap out/q10probe.wav`.
 
 The original photo (`docs/PXL_*`) has GPS data: it is git-ignored; keep it out of the repo.
 
-## Paging probe (`probes/paging.asm`, ours, MIT): ready, **not yet run on the real machine**
-Settles the caveat on the DOCK/EXROM result. In the same paged state it is timed in, it shows the bytes read at
-`$4000` (before and after), ports `$F4`/`$FF` read back, whether a write reached HOME RAM (HOME is the control:
-YES), and counts for three loops with a verdict. Play `tapes/paging.wav` (39 s) after `LOAD ""`; it runs by
-itself and ends with `9 STOP statement`.
-`node probes/build.mjs && node probes/test-paging.mjs` checks it in the spike machine in four situations (no
-delays, delay by address, delay HOME only, paging broken). The spike's delay pattern and access times are
-approximate: this tests the verdict logic, **not** the counts the real machine should show.
-Expected if the first measurement is right: `SWITCHED`, `TIMES LIKE 4000 (SLOW)`.
-An empty DOCK's bytes on real hardware are unknown; if they are unstable it will say `CHG` and
-`SWITCH NOT SHOWN`, and the write column and `$F4` read-back then need reading by eye.
+## Paging probe (`probes/paging.asm`): **run on the real TS2068, passed** (2026-11-28)
+EXROM and empty DOCK: `SWITCHED`, `TIMES LIKE 4000 (SLOW)`. Details in `ACCURACY.md`. Contention by address is
+now the settled default. Phase 2 note: an empty DOCK read `B6` here, not `$FF`.
+`node probes/build.mjs && node probes/test-paging.mjs` re-checks the probe in the spike machine (four situations).
 
 **Spike harness bug found and fixed here:** with delays on, `spike/machine.js` let TSRun's frame budget ignore the
 delay time, so interrupts came late. Spike A's "contention" row was taken with that bug. On the rerun all

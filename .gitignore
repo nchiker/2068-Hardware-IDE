@@ -3,3 +3,6 @@ out/
 test-data/
 # Camera originals carry GPS data: never commit them.
 PXL_*
+# Photos dropped in docs/ stay out of the repo; cleaned crops go in measurements/.
+docs/*.jpg
+docs/*.jpeg
