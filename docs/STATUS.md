@@ -1,5 +1,36 @@
 # Status
 
+## Phase 2 (stock machine, headless, `core/`): **exit criteria met** (2026-11-28)
+| Check | Result |
+|---|---|
+| `node tests/hardware-probes.mjs <q10probe.tap>` | 23 / 23. The probe programs run on our machine give the **real TS2068's numbers within 1**: paging 12 (9 exact), `q10probe` 128 (110 exact). Without the path, the GPL probe part is skipped |
+| `node tests/machine-vs-tsrun.mjs` (contention off, TSRun's interrupt rule) | Boot: PC, registers, T equal at all 963,500 instructions. 700 frames with typing: registers, T, RAM equal; all pixels equal on the 664 frames where the picture held still. Expected: F bits 3/5; TSRun cuts a frame's last HALT cycle short (2 times) |
+| `node tests/machine.mjs` | 22 / 22: paging, ports, screen modes 0 1 2 6, contention table, CPU clocks boot, determinism |
+| `node tests/bench.mjs [--chrome]` | below |
+
+**Bug caught by the pixel comparison, fixed, with a test:** sound writes to `$F6` (an even port) also set the
+border. Port claims are first come, so whole-byte devices must precede the video chip.
+
+**Speed**, real core, bus and video; times real speed, median of 3, with / without video. Measured while an
+unrelated Java process used about one core (load average 1.5).
+
+| Case | Node | Headless Chrome |
+|---|---|---|
+| Stock ROM idle | 24 / 33 | 24 / 34 |
+| Screen hammer, no contention | 22 / 43 | 20 / 39 |
+| Screen hammer + contention | 19 / 30 | 17 / 28 |
+| Screen hammer + contention, 14.112 MHz | **6.3** / 8.2 | 5.4 / 7.3 |
+
+Against spike A's targets with video: Chrome (5x) met in every case, the 4x-clock worst one only narrowly. Node
+(10x) met at stock speed, **missed** by the 4x-clock worst case. Not optimised. D1 (plain JavaScript) and D10
+(main thread) stand for now; re-measure in phase 4 with a real display and sound. Likely first place to look if
+needed: video catching up on every screen write [not profiled].
+
+Empty DOCK reads `$FF` (real: `$B6`, `$F7`, not understood). The sound chip has registers only; no sound yet.
+Not yet in the stock machine: sound output, DCK loading, tape files, save states (phase 3 and later).
+Replacement video devices now share one RGBA raster (`core/raster.js`) and the `exrom` bus signal; Toy256 has
+not been ported from the spike.
+
 ## Phase 1 (Z80 core, `core/z80.js`): **exit criteria met** (2026-11-28)
 | Check | Result |
 |---|---|
@@ -85,7 +116,7 @@ other results held, but A's slowest Node row (14.112 MHz with video, a path the 
 against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
 
 ## Next
-Phase 2: the stock machine, headless (real bus, memory, SCLD video, keyboard), with the **measured** contention
-model including port delays. Check it against the real machines' probe counts in `measurements/`, and against
-TSRun with contention off. An empty DOCK read `B6` / `F7` on real machines, not `$FF`. Re-measure speed.
+Phase 3: sound output (AY and beeper), joysticks, DCK cartridges, tape (TAP by ROM trap and by real edges),
+adapting TSRun's code where useful (mark each file; see `CREDITS.md`). Update `DEVICE_INTERFACE.md` to the real
+bus first. Then phase 4: Release 0.1, the stock machine in a page.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.

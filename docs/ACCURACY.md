@@ -13,13 +13,13 @@ was run for this table.
 |---|---|---|---|---|---|---|
 | CPU clock | 14.112 / 4 = 3.528 MHz | same | same | - | 3.528 MHz | documented |
 | Frame | 896 master ticks a line (224 T), 262 lines, 60.1145 Hz | 58,688 T | 58,688 T | **69,888 T** (312 lines) | 58,688 T | documented (T per frame is derived) |
-| First screen pixel | not found | T 8,992 (fitted) | T 9,169 | not compared | 8,992, as TSRun so traces match | **unknown** |
+| First screen pixel | not found | T 8,992 (fitted) | T 9,169 | not compared | 8,992, as TSRun so pictures match | **unknown** |
 | Interrupt, when | "during vertical blanking" | frame start | frame start | its own frame end | frame start | emulator consensus |
-| Interrupt during `DI` | not found | lost | taken if enabled within 32 T | lost | held 32 T (as Fuse) once contention work starts; as TSRun for the trace comparison | **unknown** |
+| Interrupt during `DI` | not found | lost | taken if enabled within 32 T | lost | held 32 T (as Fuse); lost at once (as TSRun) in the comparison test | **unknown** |
 | `$FF` bit 6 stops the interrupt | yes | yes | yes | yes | yes | documented |
 | Contention, where | CPU use of the 16K display RAM while video needs it | none | `$4000-$7FFF` (also paged-in DOCK/EXROM there), all cycles | `$4000-$7FFF`; ordinary data reads appear **not** delayed | `$4000-$7FFF` | documented (area); detail unknown |
-| Contention, pattern | CPU clock held until video finishes; no pattern given | none | 6,5,4,3,2,1,0,0 | 48K pattern, marked "TODO" in its source | selectable (below) | **unknown** |
-| Contention on DOCK/EXROM mapped at `$4000-$7FFF` | not checked for this | none | delayed (called a bug by ts2068-p4) | delayed, by address (per ts2068-p4) | **not delayed** | one expert's statement, untested |
+| Contention, pattern | CPU clock held until video finishes; no pattern given | none | 6,5,4,3,2,1,0,0 | 48K pattern, marked "TODO" in its source | `6,5,4,3,2,1,0,0` (below) | measured (start in the frame unknown) |
+| Contention on DOCK/EXROM mapped at `$4000-$7FFF` | not checked for this | none | delayed (called a bug by ts2068-p4) | delayed, by address (per ts2068-p4) | delayed | measured (EXROM, empty DOCK) |
 | Reading `$FF` | only implied by sample code | last write | last write ("TODO: check") | last write, normally | last write | measured (values `$00`, `$80`) |
 | Floating bus | not found | none (`$FF`) | none | none | none | emulator consensus |
 | AY clock | 14.112 / 8 = 1.764 MHz | 1.764 | 1.764 | 1.7734 | 1.764 | documented |
@@ -95,7 +95,21 @@ was seen. On our spike machine with contention off, its REF and FRM counts equal
   checked; a fitted cartridge not). In each of the 192 screen lines, for 128 T, delay by position mod 8: `6,5,4,3,2,1,0,0`.
 - Port reads: every tested port behaves as the 48K-style "ULA port": high byte outside `$40-$7F`: 1 T free,
   then delayed, then 3 T; high byte inside: delayed, 1 T, delayed, 3 T. Untested ports and writes: assume the same.
-- First delayed T: 9,168 (Fuse's value, **not** measured).
+- First delayed T: **8,991**, which lines up with the picture starting at 8,992 (Fuse uses 9,168). **Not
+  measured, and these probes cannot measure it:** all 220 values from 8,967 to 9,186 gave both probes' numbers
+  within 1 of machine 1, none matched all of them, and the closest (2 of 128 `q10probe` numbers differ) are far
+  apart (9,009; 9,123-9,125; 9,157). `node tests/hardware-probes.mjs <q10probe.tap> --sweep`.
+- At a faster CPU clock the CPU waits for the same free slot of the unchanged video chip. **Our assumption:** no
+  such machine exists.
+
+**How well "measured" reproduces the real machine** (`tests/hardware-probes.mjs`, `core/machine.js`): paging
+probe 9 of 12 counts exact and the other 3 off by 1; `q10probe` 110 of 128 numbers exact and the other 18 off
+by 1.
+
+**Stock-machine choices that are not measured:** the interrupt request lasts 32 T (Fuse); the tape input reads 1
+with nothing plugged in, and any even port reads the keyboard and sets the border (as TSRun); the sound chip's
+registers are all 0 after reset (our reading of the AY datasheet; TSRun starts the mixer at `$3F`); an empty DOCK
+reads `$FF` (real machines gave `$B6` and `$F7`).
 
 Also offered: **None** (as TSRun) and **Fuse** (differs from "measured" in which ports are delayed). The earlier
 guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the machine.

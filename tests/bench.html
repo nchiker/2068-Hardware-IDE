@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Speed</title><pre>running…</pre>
+<script type="module">
+import { runBench } from './bench-run.js';
+try {
+  const rom = async (n) => new Uint8Array(await (await fetch('/Leap-IDE/tsrun/roms/' + n)).arrayBuffer());
+  const rows = runBench(await rom('ts2068-0.rom'), await rom('ts2068-1.rom'));
+  await fetch('/result', { method: 'POST', body: JSON.stringify(rows) });
+} catch (e) { await fetch('/result', { method: 'POST', body: JSON.stringify({ error: String(e.stack) }) }); }
+</script>

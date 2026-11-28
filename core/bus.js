@@ -1,0 +1,107 @@
+// The Z80 bus. Devices map memory and decode ports; the bus keeps time in master ticks and applies the
+// contention model. Interface: docs/DEVICE_INTERFACE.md.
+"use strict";
+
+import { createZ80 } from './z80.js';
+import { waitTicks } from './contention.js';
+
+const CHUNKS = 8, CHUNK_SIZE = 0x2000;
+
+export function createBus(devices, { clockDiv = 4, contention = null } = {}) {
+  const open = new Uint8Array(CHUNK_SIZE).fill(0xFF);        // nothing drives the data bus
+  const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
+  const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS) };
+  const readPort = new Array(256).fill(null), writePort = new Array(256).fill(null);
+
+  const bus = {
+    devices, map, open, sink,
+    ticks: 0,
+    frameStart: 0,                                           // tick at which the current frame began
+    clockDiv, contention,
+    signals: { exrom: false },                               // port $FF bit 7: which bank a paged chunk shows
+    remap() {
+      for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; }
+      for (const d of devices) d.mapMemory?.(map, bus);      // slot order: a later device wins
+    },
+    // The byte a read would return, taking no time (for debuggers and tests).
+    peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
+  };
+
+  const isContended = (addr) => bus.contention !== null && bus.contention.chunks[addr >>> 13] === 1;
+  const wait = () => { bus.ticks += waitTicks(bus.contention.table, bus.ticks, bus.frameStart); };
+  const pass = (t) => { bus.ticks += t * bus.clockDiv; };
+
+  // A port cycle is 4 T. The device sees the access after the first T and any delay.
+  function portCycle(port) {
+    if (bus.contention === null) { pass(1); return 3; }
+    const high = isContended(port), ula = bus.contention.ulaPort[port & 0xFF] === 1;
+    if (high) wait();
+    pass(1);
+    if (ula) { wait(); return 3; }
+    if (!high) return 3;
+    wait(); pass(1); wait(); pass(1); wait();
+    return 1;
+  }
+
+  const cpuBus = {
+    fetch(addr) {
+      if (isContended(addr)) wait();
+      const value = map.read[addr >>> 13][addr & 0x1FFF];
+      pass(4);
+      return value;
+    },
+    read(addr) {
+      if (isContended(addr)) wait();
+      const value = map.read[addr >>> 13][addr & 0x1FFF];
+      pass(3);
+      return value;
+    },
+    write(addr, value) {
+      if (isContended(addr)) wait();
+      const c = addr >>> 13, watcher = map.watch[c];
+      if (watcher !== null) watcher.beforeWrite(addr, bus.ticks);
+      map.write[c][addr & 0x1FFF] = value;
+      pass(3);
+    },
+    // Internal cycles with an address on the bus are delayed one by one, like memory accesses.
+    idle(addr, n) {
+      if (!isContended(addr)) { pass(n); return; }
+      for (let i = 0; i < n; i++) { wait(); pass(1); }
+    },
+    in(port) {
+      const rest = portCycle(port);
+      const device = readPort[port & 0xFF];
+      const value = device === null ? 0xFF : device.portRead(port, bus.ticks);
+      pass(rest);
+      return value;
+    },
+    out(port, value) {
+      const rest = portCycle(port);
+      const device = writePort[port & 0xFF];
+      if (device !== null) device.portWrite(port, value, bus.ticks);
+      pass(rest);
+    },
+    ack() { pass(7); return 0xFF; },                        // nothing drives the bus: IM 2 reads vector $FF
+  };
+
+  // Ports are decoded by the low address byte; the first device in slot order to claim one answers.
+  for (const d of devices) {
+    for (const claim of d.ports ?? []) {
+      for (let low = 0; low < 256; low++) {
+        if ((low & claim.mask) !== claim.value) continue;
+        if (claim.read && readPort[low] === null) readPort[low] = d;
+        if (claim.write && writePort[low] === null) writePort[low] = d;
+      }
+    }
+  }
+  bus.cpu = createZ80(cpuBus);
+  for (const d of devices) d.attach?.(bus);
+  bus.reset = () => {
+    bus.cpu.reset();
+    bus.signals.exrom = false;
+    for (const d of devices) d.reset?.();
+    bus.remap();
+  };
+  bus.reset();
+  return bus;
+}
