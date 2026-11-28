@@ -15,4 +15,5 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
 - Code from TSRun is marked and credited (`CREDITS.md`).
 - Ask the owner before pushing anything to GitHub.
 - UI: little typing, few words, no needless scrolling; the app does its own setup.
+- `probes/` holds our own test programs for the real TS2068.
 - `spike/` is throwaway code. Do not build the real core on top of it without rewriting.

@@ -21,7 +21,12 @@ export function createMachine(cpuLib, homeRom, exRom, { video, extra = [], clock
     runFrame() {
       const remaining = () => Math.ceil((frameEnd - bus.now()) / bus.clockDiv);
       bus.sub = 0; bus.lastT = -1;
-      cpuLib.runZ80(cpu, bus.cpuBus, remaining(), bus.clock);
+      if (bus.contention === null) cpuLib.runZ80(cpu, bus.cpuBus, remaining(), bus.clock);
+      else {
+        // TSRun's budget counts instruction T-states only, not contention delays, so a long run would
+        // overshoot the frame by all the delays in it. Step one instruction at a time and watch the clock.
+        while (bus.now() < frameEnd && !cpu.halted) cpuLib.runZ80(cpu, bus.cpuBus, 1, bus.clock);
+      }
       bus.sub = 0;
       if (bus.now() < frameEnd) bus.clock.tstates += remaining();
       screen.runTo(frameEnd);

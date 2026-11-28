@@ -42,6 +42,23 @@ Open: a follow-up probe that proves the EXROM was paged in while timed; first de
 
 The original photo (`docs/PXL_*`) has GPS data: it is git-ignored; keep it out of the repo.
 
+## Paging probe (`probes/paging.asm`, ours, MIT): ready, **not yet run on the real machine**
+Settles the caveat on the DOCK/EXROM result. In the same paged state it is timed in, it shows the bytes read at
+`$4000` (before and after), ports `$F4`/`$FF` read back, whether a write reached HOME RAM (HOME is the control:
+YES), and counts for three loops with a verdict. Play `tapes/paging.wav` (39 s) after `LOAD ""`; it runs by
+itself and ends with `9 STOP statement`.
+`node probes/build.mjs && node probes/test-paging.mjs` checks it in the spike machine in four situations (no
+delays, delay by address, delay HOME only, paging broken). The spike's delay pattern and access times are
+approximate: this tests the verdict logic, **not** the counts the real machine should show.
+Expected if the first measurement is right: `SWITCHED`, `TIMES LIKE 4000 (SLOW)`.
+An empty DOCK's bytes on real hardware are unknown; if they are unstable it will say `CHG` and
+`SWITCH NOT SHOWN`, and the write column and `$F4` read-back then need reading by eye.
+
+**Spike harness bug found and fixed here:** with delays on, `spike/machine.js` let TSRun's frame budget ignore the
+delay time, so interrupts came late. Spike A's "contention" row was taken with that bug. On the rerun all
+other results held, but A's slowest Node row (14.112 MHz with video, a path the fix does not touch) read **9.8x**
+against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
+
 ## Next
 Phase 1: the real Z80 core (`core/z80.js`), starting from the spike's per-cycle bus calls, against the full
 vector set. Nothing has been pushed to GitHub.
