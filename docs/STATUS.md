@@ -1,0 +1,38 @@
+# Status
+
+## 2026-11-28: repo set up, spikes A-D done. All four pass; no change to the plan's architecture.
+
+| Spike | Result |
+|---|---|
+| A: speed of a swappable bus | **Pass.** Slowest case with video: 10.5x real time in Node, 10.3x in headless Chrome (needed 10x and 5x). Stock-speed cases: 23x-36x |
+| B: verifying a new Z80 | **Pass.** 23 opcodes match 23,000 public vectors on registers, flags, MEMPTR, memory, ports and every T-state, plus 4 own `LDIR` last-step tests |
+| C: replacing the video chip | **Pass.** Toy256 fitted with no change to the bus or machine: stock ROM boots with RAM identical to the stock machine; demo shows 256 colours |
+| D: timing truth table | **Done.** `ACCURACY.md`. Contention pattern and interrupt-during-DI remain unknown |
+
+Limits of these results:
+- A and C use TSRun's CPU (times whole instructions; access times are estimated). The cost of a real per-cycle
+  CPU is **not measured**; A's slowest case has little spare above the Node target. Re-measure in phase 1.
+- A's Chrome run used Playwright's headless shell, not the installed Chrome, and no display or sound.
+- A's contention was a stand-in pattern, there only to price the check. Spike video draws modes 0 and 1 only.
+
+Design changes for the real core are listed in `DEVICE_INTERFACE.md` (RGBA frame, shared `$FF` signal, raster
+helper).
+
+## Run
+```
+node spike/run-a.mjs          # speed, Node (writes out/boot.png)
+node spike/run-a-chrome.mjs   # speed, headless Chrome
+node tools/fetch-vectors.mjs && node spike/run-b.mjs
+node spike/run-c.mjs          # writes out/toy-256.png (rebuild demo: sjasmplus --raw=demo256.bin demo256.asm)
+node tools/make-tape.mjs && node spike/run-tape.mjs
+```
+Spikes need the sibling checkout `../Leap-IDE/tsrun` (CPU and stock ROMs).
+
+## Tape test on the real TS2068 (waiting on the owner)
+`tapes/labtest.wav` loads and runs on the stock ROM in the spike machine, both signal polarities. Not yet tried
+on hardware. Connect laptop headphone out to the EAR socket, type `LOAD ""`, press ENTER, play the file. It
+should print `HARDWARE LAB TAPE OK`.
+
+## Next
+Phase 1: the real Z80 core (`core/z80.js`), starting from the spike's per-cycle bus calls, against the full
+vector set. Nothing has been pushed to GitHub.
