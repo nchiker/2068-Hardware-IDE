@@ -3,7 +3,7 @@
 
 import { FRAME_HZ } from '../core/clock.js';
 import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256 } from '../core/config.js';
-import { createPcKeyboard, STOCK_SYMBOLS, MATRIX_KEY } from './pc-keyboard.js';
+import { createPcKeyboard, FUNCTION_KEYS } from './pc-keyboard.js';
 import { openStore } from './store.js';
 import { createLab } from './lab.js';
 import {
@@ -43,8 +43,14 @@ function buildMachine() {
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
-  keyboard = createPcKeyboard(machine.keyboard.matrix, STOCK_SYMBOLS);
+  keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys });
   typing = [];
+}
+
+// Press chords one after another (for [ ] \ and the function keys' commands).
+function typeKeys(chords) {
+  if (!typing.length) typingWait = 0;
+  typing.push(...chords);
 }
 
 function reset() {
@@ -56,8 +62,7 @@ function reset() {
 
 // Type LOAD "" ENTER once the ROM has started, so a tape loads with no typing.
 function typeLoad() {
-  const K = MATRIX_KEY;
-  typing = [[K.J], [K.SS, K.P], [K.SS, K.P], [K.ENTER]];
+  typing = [...FUNCTION_KEYS.F1];
   typingWait = BOOT_FRAMES;
 }
 
@@ -264,9 +269,23 @@ function setPaused(on) {
 function showSettings() {
   $('sound').textContent = settings.muted ? 'Sound: off' : 'Sound: on';
   $('joystick').textContent = settings.joystick ? 'Arrows: joystick' : 'Arrows: cursor keys';
-  $('help').textContent = settings.joystick
-    ? 'Arrows and Space work joystick 1  ·  Esc = BREAK  ·  Tab = extended mode'
-    : 'Type as labelled on your keyboard  ·  Esc = BREAK  ·  Tab = extended mode';
+  const keys = 'Ctrl = SYMBOL SHIFT  ·  Alt = EXTEND  ·  Tab = EDIT  ·  Esc = BREAK  ·  F1 LOAD  F2 RUN  F3 LIST  F4 SAVE';
+  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1  ·  ' : '') + keys;
+  $('help').title = 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
+}
+
+// A browser keeps some shortcuts, such as Ctrl+W, for itself. In full screen, where the browser supports it,
+// the page can have those too.
+async function toggleFullScreen() {
+  if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+  await document.documentElement.requestFullscreen();
+  try {
+    await navigator.keyboard?.lock?.();
+    say('Full screen. To leave, hold Esc (a short press is BREAK).');
+  } catch (error) {
+    console.info('this browser does not give the page every key', error);
+    say('Full screen. Your browser still keeps some shortcuts.');
+  }
 }
 
 function wireControls() {
@@ -283,6 +302,9 @@ function wireControls() {
     keyboard.keyUp(e);
   });
   addEventListener('blur', releaseKeys);
+  // Ctrl is SYMBOL SHIFT, and Ctrl+W closes a tab: make the browser ask before closing while Ctrl is down.
+  addEventListener('beforeunload', (e) => { if (keyboard.holdingCtrl) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); releaseKeys(); });
   document.addEventListener('visibilitychange', () => { releaseKeys(); if (sfx) setSoundPaused(sfx, document.hidden || paused); last = performance.now(); });
 
   // Buttons give the keyboard back, so Space and Enter go to the 2068 and not to the last button.
@@ -291,6 +313,7 @@ function wireControls() {
   button('eject', eject);
   button('reset', () => { reset(); if (paused) setPaused(false); say(''); });
   button('pause', () => setPaused(!paused));
+  button('fullscreen', () => toggleFullScreen().catch((error) => say(`Full screen is not available: ${error.message}`, true)));
   button('sound', () => {
     settings.muted = !settings.muted;
     if (sfx) setSoundMuted(sfx, settings.muted);

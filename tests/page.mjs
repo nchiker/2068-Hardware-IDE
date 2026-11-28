@@ -32,9 +32,25 @@ const speed = await (async () => { const a = await browser.evaluate('[lab.stats.
 check('it runs at real speed', speed > 0.95 && speed < 1.05, `${(speed * 100).toFixed(1)}%`);
 
 // Real key presses: PRINT "Hi" and ENTER
-for (const [key, code, text] of [['p', 'KeyP', 'p'], ['"', 'Quote', '"'], ['H', 'KeyH', 'H'], ['i', 'KeyI', 'i'], ['"', 'Quote', '"']]) await browser.key(key, code, { text });
+for (const [key, code, text, modifiers] of [['p', 'KeyP', 'p'], ['"', 'Quote', '"', 8], ['H', 'KeyH', 'H', 8], ['i', 'KeyI', 'i'], ['"', 'Quote', '"', 8]]) await browser.key(key, code, { text, modifiers });
 await browser.key('Enter', 'Enter', { text: '\r' });
 check('typing on the PC keyboard reaches BASIC', await screenHas('Hi\n') && await screenHas('0 OK'), JSON.stringify((await browser.evaluate(SCREEN)).replace(/\n+/g, ' | ')));
+
+// The keyboard design's modifier keys, with real browser key presses.
+await browser.key('e', 'KeyE', { text: 'e' });                                   // REM
+await browser.keyDown('Control', 'ControlLeft', 2);
+await sleep(150);
+await browser.key('p', 'KeyP', { modifiers: 2 });
+await browser.keyUp('Control', 'ControlLeft');
+await sleep(150);
+check('Ctrl is SYMBOL SHIFT in the page: Ctrl+P types "', await screenHas('REM "'));
+await browser.key('Alt', 'AltLeft', {});
+await browser.key('q', 'KeyQ', { text: 'q' });
+check('Alt is EXTEND MODE in the page: then Q types SIN', await screenHas('REM "SIN'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await browser.key('[', 'BracketLeft', { text: '[' });
+check('[ is typed in its two steps', await screenHas('SIN ['), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+check('Tab and Alt leave the keyboard with the 2068', await browser.evaluate('document.activeElement === document.body'));
+for (let i = 0; i < 12; i++) await browser.key('Backspace', 'Backspace', { holdMs: 100 });
 
 // A tone: written straight to the sound chip, as BASIC's sound keywords are awkward to type from a test.
 const audibleBefore = await browser.evaluate('lab.stats.audible');

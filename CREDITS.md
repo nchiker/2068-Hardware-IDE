@@ -25,8 +25,8 @@ ROM files); those are not copied here. `core/z80.js` is this project's own.
 Before this repository is published, check that Josef's permission covers publishing copies of these files.
 
 ## Also
-- `app/pc-keyboard.js` and the headless-browser test helper `tests/browser-lib.mjs` come from the owner's Leap
-  IDE.
+- `app/pc-keyboard.js` (since rewritten) and the headless-browser test helper `tests/browser-lib.mjs` grew from
+  the owner's Leap IDE.
 - The stock TS2068 ROMs in `roms/` have their own terms: see `roms/README.md`.
 
 ## ts2068-p4

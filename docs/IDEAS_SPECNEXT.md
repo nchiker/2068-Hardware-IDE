@@ -19,6 +19,27 @@ start with a drawing the owner adjusts (the 2068's own layout and keyword labels
 Break, Edit and common punctuation; check first what the 2068 already has), then simulate its keys. Parts,
 electronics and case are not researched yet.
 
+**Owner's design direction to keep in mind (2026-11-28):** "an upgraded 2068 may do away with one key keyword
+entry - this happened on the 128K spectrum - so a standard keyboard could become the model."
+
+What that would change (our reading; nothing decided):
+- It depends on the **ROM**, not the hardware: the stock ROM enters keywords with single keys. An upgraded
+  machine needs a ROM or editor that takes words typed in full. A classic mode could keep old habits (the 128K
+  kept a 48K BASIC mode: general knowledge, not checked here).
+- Key caps could drop most of their five legends, so **ordinary key caps** become plausible: likely the largest
+  simplification for building it.
+- The old 8x5 matrix should stay underneath, so old games still work.
+- Draft 5 is already close to a standard PC layout; keys that exist only for the stock editor (EXTEND MODE,
+  GRAPH, TRUE / INVERSE VIDEO) could be reconsidered.
+
+**A ready candidate: the owner's Leap V2 ROM** (MIT; its README says emulator-qualified, not yet tried on a real
+2068). Tried in this lab 2026-11-28 with `app/pc-keyboard.js`: it boots into its full-screen editor, and
+`print "typed in full"` typed letter by letter was accepted, with `PRINT` shown in bold after ENTER. Only that
+was tried.
+- **Conflict found:** the app's Tab sends CAPS SHIFT + 1. That is EDIT on the stock ROM, but in Leap's editor it
+  **deletes the whole line** (Leap manual, "The editor"). F1-F4 type stock keywords with single keys, which also
+  will not work in Leap. What keys mean has to follow the ROM before Leap is offered in the app.
+
 **For this lab:** a swappable keyboard device. Each new key presses the matching stock combination (the stock ROM
 and old games work), and new software can read all new keys from one small read-only register, with a switch to
 stop the old-style presses. `app/pc-keyboard.js` already turns PC keys into stock combinations. A drawn or

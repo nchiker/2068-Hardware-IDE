@@ -1,21 +1,16 @@
 /**
- * app/pc-keyboard.js — type on the TS2068 the way a PC keyboard is labelled.
+ * app/pc-keyboard.js — the PC keyboard as the keyboard design in keyboard/layout.mjs has it.
  *
- * From Leap IDE (src/pc-keyboard.js). Changes here: Tab gives extended mode, and STOCK_SYMBOLS is the stock
- * TS2068 ROM's SYMBOL SHIFT table.
+ * THE OWNER'S RULE: where someone who types all day reaches on a PC keyboard, they get the TS2068 function that
+ * corresponds: Esc BREAK, Tab EDIT, Caps Lock CAPS LOCK, Shift CAPS SHIFT, Ctrl SYMBOL SHIFT, Alt EXTEND MODE,
+ * Backspace DELETE, Page Up / Down TRUE / INVERSE VIDEO, the Windows key GRAPH, and punctuation types itself.
  *
- * TSRun's keyboard.js maps physical keys (e.code) to the matrix, so a PC user
- * has to know the 2068's layout: `"` is SYMBOL SHIFT + P, and Shift + 8 would
- * press CAPS SHIFT + 8 (cursor right) instead of typing `(`. Here the
- * character the PC key produces (e.key) is translated to the 2068 key combo
- * that makes the ROM's own decoder (Leap's kernel/io/io.asm, IO_DECODE_KEY and
- * the KEY_ASCII_TABLE* tables) produce the same character. Letters, digits and
- * the CAPS SHIFT keys are the same in every Leap ROM; the SYMBOL SHIFT table
- * comes from the language profile (Leap-C and Forth added [ ] { } and more).
+ * Grew out of Leap IDE's src/pc-keyboard.js: a typed character (e.key) is translated to the keys that make the
+ * ROM produce that character, so `(` works although the 2068 has it on SYMBOL SHIFT + 8. While Ctrl is held the
+ * physical key (e.code) is used instead, with SYMBOL SHIFT, as it would be on the machine.
  *
- * Mapped: characters, ENTER, delete, the cursor keys (line editing) and BREAK.
- * Characters the ROM's decoder has no key for and Ctrl/Alt/Meta combos are
- * ignored.
+ * Some functions need more than one press in turn ([ ] \ and the function keys' commands): those are handed to
+ * `type`, which presses them one after another.
  */
 
 "use strict";
@@ -35,87 +30,145 @@ const LAYOUT = [
 const KEY = {};
 LAYOUT.forEach((row, r) => row.forEach((name, bit) => { KEY[name] = { row: r, bit }; }));
 
+export const MATRIX_KEY = KEY;
+
 // The stock ROM: the key each character is on with SYMBOL SHIFT.
 export const STOCK_SYMBOLS = {
   '!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '&': '6', "'": '7', '(': '8', ')': '9', '_': '0',
   '<': 'R', '>': 'T', ';': 'O', '"': 'P', '^': 'H', '-': 'J', '+': 'K', '=': 'L', ':': 'Z', '?': 'C',
-  '/': 'V', '*': 'B', ',': 'N', '.': 'M',
+  '/': 'V', '*': 'B', ',': 'N', '.': 'M', '£': 'X',
 };
 
-export const MATRIX_KEY = KEY;
+const chord = (...names) => names.map((n) => KEY[n]);
+const EXTEND = chord('CS', 'SS');
 
-/**
- * Matrix keys for one typed character, or undefined if the ROM has no key for it.
- * @param {Object<string, string>} symbols  character -> key it is on with SYMBOL SHIFT
- */
-function charKeys(ch, symbols) {
-  if (ch >= 'a' && ch <= 'z') return [KEY[ch.toUpperCase()]];        // Leap: plain = lowercase
-  if (ch >= 'A' && ch <= 'Z') return [KEY.CS, KEY[ch]];               // CAPS SHIFT = uppercase
-  if (ch >= '0' && ch <= '9') return [KEY[ch]];
-  if (ch === ' ') return [KEY.SPACE];
-  if (symbols[ch]) return [KEY.SS, KEY[symbols[ch]]];
-  return undefined;
-}
+// PC keys with a name, and the stock keys each one holds down.
+export const NAMED_KEYS = {
+  Escape: chord('CS', 'SPACE'),               // BREAK
+  Tab: chord('CS', '1'),                      // EDIT
+  CapsLock: chord('CS', '2'),                 // CAPS LOCK
+  Backspace: chord('CS', '0'),                // DELETE
+  Delete: chord('CS', '0'),
+  PageUp: chord('CS', '3'),                   // TRUE VIDEO
+  PageDown: chord('CS', '4'),                 // INVERSE VIDEO
+  Meta: chord('CS', '9'),                     // GRAPH (many desktops keep this key for themselves)
+  OS: chord('CS', '9'),
+  Enter: chord('ENTER'),
+  ArrowLeft: chord('CS', '5'),
+  ArrowDown: chord('CS', '6'),
+  ArrowUp: chord('CS', '7'),
+  ArrowRight: chord('CS', '8'),
+};
 
-/** Matrix keys for a named (non-character) key; Leap's CAPS SHIFT combos. */
-function namedKeys(e) {
-  switch (e.key) {
-  case 'Enter':      return [KEY.ENTER];
-  case 'Backspace':
-  case 'Delete':     return [KEY.CS, KEY['0']];
-  case 'ArrowLeft':  return [KEY.CS, KEY['5']];
-  case 'ArrowDown':  return [KEY.CS, KEY['6']];
-  case 'ArrowUp':    return [KEY.CS, KEY['7']];
-  case 'ArrowRight': return [KEY.CS, KEY['8']];
-  case 'Escape':     return [KEY.CS, KEY.SPACE];                             // BREAK
-  case 'Tab':        return [KEY.CS, KEY.SS];                                // extended mode
-  default:           return undefined;
-  }
+// Symbols the 2068 reaches only through Extended Mode: first both shifts, then SYMBOL SHIFT with a letter.
+export const TWO_STEP = { '[': [EXTEND, chord('SS', 'Y')], ']': [EXTEND, chord('SS', 'U')], '\\': [EXTEND, chord('SS', 'D')] };
+
+// What the function keys type with the stock ROM at the start of a line. (A first suggestion; F5 is left to
+// the browser, so the page can still be reloaded.)
+const QUOTE = chord('SS', 'P');
+export const FUNCTION_KEYS = {
+  F1: [chord('J'), QUOTE, QUOTE, chord('ENTER')],          // LOAD ""
+  F2: [chord('R'), chord('ENTER')],                        // RUN
+  F3: [chord('K'), chord('ENTER')],                        // LIST
+  F4: [chord('S'), QUOTE],                                 // SAVE "
+};
+
+/** The physical key without any shift: what Ctrl (SYMBOL SHIFT) combines with. */
+function baseKey(e) {
+  const match = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+  if (match) return chord(match[1] ?? match[2]);
+  return e.code === 'Space' ? chord('SPACE') : undefined;
 }
 
 /**
  * @param {Uint8Array} keyMatrix  the machine's 8 active-low rows (bits 0-4)
- * @param {Object<string, string>} symbols  the profile's SYMBOL SHIFT table (keyboard.symbols)
+ * @param {{type?: function(Array): void, symbols?: Object<string, string>}} options
  */
-export function createPcKeyboard(keyMatrix, symbols) {
-  const held = new Map();   // e.code -> matrix keys pressed for it
+export function createPcKeyboard(keyMatrix, { type = () => {}, symbols = STOCK_SYMBOLS } = {}) {
+  const held = new Map();      // e.code -> { keys, isCharacter }
+  // The modifiers: the physical keys down. `spent` marks a Shift or Alt press that has been combined with
+  // another key, so letting that key go does not press the shift(s) again by themselves.
+  const down = { shift: new Set(), ctrl: new Set(), alt: new Set() };
+  let altSpent = false;
 
   function sync() {
     keyMatrix.fill(0x1F);
-    for (const keys of held.values()) {
-      for (const k of keys) keyMatrix[k.row] &= ~(1 << k.bit);
+    const press = (keys) => { for (const k of keys) keyMatrix[k.row] &= ~(1 << k.bit); };
+    let characters = false;
+    for (const entry of held.values()) { press(entry.keys); characters ||= entry.isCharacter; }
+    // A typed character brings its own shifts: adding CAPS SHIFT to "(" would make it something else.
+    if (down.shift.size && !characters) press(chord('CS'));
+    if (down.ctrl.size) press(chord('SS'));
+    // Extend Mode is a press of both shifts by themselves.
+    if (down.alt.size && !altSpent && held.size === 0) press(EXTEND);
+  }
+
+  const modifierOf = (e) => (e.key === 'Shift' ? 'shift' : e.key === 'Control' ? 'ctrl' : e.key === 'Alt' ? 'alt' : null);
+
+  // What a key-down means, or undefined if it is not ours.
+  function meaning(e) {
+    if (e.key in NAMED_KEYS) return { keys: NAMED_KEYS[e.key], isCharacter: false };
+    if (down.ctrl.size) {
+      const keys = baseKey(e);
+      return keys && { keys, isCharacter: false };
     }
+    if (e.key === ' ') return { keys: chord('SPACE'), isCharacter: false };   // Shift + Space is BREAK
+    if (e.key.length !== 1) return undefined;
+    if (/^[a-zA-Z]$/.test(e.key)) {
+      // CAPS SHIFT follows the Shift key, not the letter's case: with Caps Lock on, the 2068 does its own.
+      const letter = e.key.toUpperCase();
+      return { keys: e.shiftKey ? chord('CS', letter) : chord(letter), isCharacter: true };
+    }
+    if (/^[0-9]$/.test(e.key)) return { keys: chord(e.key), isCharacter: true };
+    return symbols[e.key] ? { keys: chord('SS', symbols[e.key]), isCharacter: true } : undefined;
   }
 
   return {
     /** @param {KeyboardEvent} e */
     keyDown(e) {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;   // leave browser shortcuts alone
-      const keys = e.key.length === 1 ? charKeys(e.key, symbols) : namedKeys(e);
-      if (!keys) return;
+      const modifier = modifierOf(e);
+      if (modifier) {
+        e.preventDefault();
+        if (modifier === 'alt' && !down.alt.size) altSpent = false;
+        down[modifier].add(e.code);
+        sync();
+        return;
+      }
+      if (down.alt.size) altSpent = true;
+      const sequence = !down.ctrl.size && (TWO_STEP[e.key] ?? FUNCTION_KEYS[e.key]);
+      if (sequence) {
+        e.preventDefault();
+        if (!e.repeat) type(sequence);
+        return;
+      }
+      const found = meaning(e);
+      if (!found) return;
       e.preventDefault();
       if (e.repeat) return;          // the ROM repeats a held key itself
-      held.set(e.code, keys);        // keyed by physical key: its keyup releases it
+      held.set(e.code, found);       // keyed by physical key: its keyup releases it
       sync();
     },
     /** @param {KeyboardEvent} e */
     keyUp(e) {
+      const modifier = modifierOf(e);
+      if (modifier) {
+        e.preventDefault();          // also stops Alt opening the browser's menu
+        down[modifier].delete(e.code);
+        sync();
+        return;
+      }
       if (held.delete(e.code)) {
         e.preventDefault();
         sync();
       }
     },
+    get holdingCtrl() { return down.ctrl.size > 0; },
     releaseAll() {
       held.clear();
+      for (const set of Object.values(down)) set.clear();
       sync();
     },
     /** Rebuild the matrix from the keys held (after something else pressed keys). */
     sync,
-    /** Another language's SYMBOL SHIFT table. */
-    setSymbols(table) {
-      held.clear();
-      sync();
-      symbols = table;
-    },
   };
 }

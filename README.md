@@ -18,8 +18,20 @@ This serves the app on your computer only and opens it in your browser. No packa
   showing 2068 time and, separately, how fast your computer simulated it.
 - Cartridges, tapes, ROMs and settings are remembered. **Eject** goes back to a plain machine. A running
   program's memory is not saved.
-- Keys do what is printed on your PC keyboard. `Esc` is BREAK, `Tab` is extended mode. **Arrows: joystick** turns
-  the arrow keys and Space into joystick 1. A game pad works too.
+- **Keys** are where PC habits expect them, and punctuation types itself:
+
+  | PC key | TS2068 | PC key | TS2068 |
+  |---|---|---|---|
+  | Ctrl | SYMBOL SHIFT | Esc | BREAK |
+  | Alt | EXTEND MODE | Tab | EDIT |
+  | Shift | CAPS SHIFT | Caps Lock | CAPS LOCK |
+  | Backspace | DELETE | Page Up / Down | TRUE / INVERSE VIDEO |
+  | Windows key | GRAPH (if your desktop passes it on) | F1 F2 F3 F4 | type `LOAD ""`, `RUN`, `LIST`, `SAVE "` |
+
+  F1 to F4 work at the start of a line with the stock ROM. A browser keeps some shortcuts, such as Ctrl+W, for
+  itself: the page asks before closing while Ctrl is down, and **Full screen** gets more keys where the browser
+  allows it.
+- **Arrows: joystick** turns the arrow keys and Space into joystick 1. A game pad works too.
 
 ## Where things are
 `docs/STATUS.md` (where the work stands) · `docs/PROJECT_PLAN.md` · `docs/ACCURACY.md` (what is measured and what

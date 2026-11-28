@@ -78,12 +78,15 @@ export async function startBrowser({ outDir, width = 1366, height = 768 }) {
       return path;
     },
     // A real key press to the page.
-    async key(key, code, { text, holdMs = 150 } = {}) {
-      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, text });
+    // modifiers: 1 Alt, 2 Ctrl, 8 Shift (added up).
+    async key(key, code, { text, holdMs = 150, modifiers = 0 } = {}) {
+      await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, text, modifiers });
       await sleep(holdMs);
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
       await sleep(holdMs);
     },
+    keyDown: (key, code, modifiers = 0) => send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, modifiers }),
+    keyUp: (key, code, modifiers = 0) => send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers }),
     async click(selector) {
       const box = await evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...box, button: 'left', clickCount: 1 });

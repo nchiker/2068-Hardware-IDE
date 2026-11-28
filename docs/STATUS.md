@@ -1,5 +1,20 @@
 # Status
 
+## The app's PC keyboard follows the keyboard design (2026-11-28; waiting for the owner to try it)
+`app/pc-keyboard.js` rewritten to the owner's rule. `node tests/keyboard.mjs` **15 / 15**: every PC key in
+`keyboard/layout.mjs` presses what the design says, and typed into the stock ROM: `[ ] \` (two steps),
+punctuation, DELETE, CAPS LOCK, Ctrl+P, Alt then Q gives SIN, F1 and Esc, EDIT. `node tests/page.mjs` **50 / 50**
+with real browser key presses for Ctrl, Alt and `[`.
+- Typed characters still go by character, so `(` works from Shift+9. With Ctrl held, the physical key is used.
+  Capitals follow the Shift key, so PC Caps Lock and the 2068's lock do not double up.
+- Function keys: F1-F4 type the commands first suggested (changeable in `FUNCTION_KEYS`); F5 and up are left to
+  the browser. **SHIFT for five more is not done.** The design's three spare keys have no PC mapping.
+- Ctrl+W protection: the page asks before closing while Ctrl is down; a **Full screen** button also requests the
+  browser's keyboard lock.
+- **Not verified, needs the owner's real browser:** Ctrl+W / T / N behaviour; the close warning; full screen and
+  keyboard lock; whether the desktop passes the Windows key on; Alt on its own (some browsers open a menu);
+  AltGr on other layouts; Firefox.
+
 ## Phase 5: **Release 0.2, the first usable lab. Exit criteria met** (2026-11-28)
 `node tools/serve.mjs --open`. Left: preset, processor 1x 2x 4x 8x, video delays (measured / Fuse / none),
 "Boots stock ROM", Save and Open machine file. Right: **Memory** (live map) and **Compare** (one of three
@@ -206,8 +221,7 @@ SHIFT + Y / U / D), so a keyboard controller or the simulator must send a sequen
 right, right of the up arrow, the Fn place). `draw.mjs` checks the PC-place rule too.
 Possible benefit, **not verified**: a ready-made 65% board or plate might take the main block, leaving F1-F5 as a
 separate small pad; right-hand columns differ between 65% products.
-**The app does not follow this yet:** `app/pc-keyboard.js` ignores Ctrl and Alt and uses Tab for Extended Mode.
-When it does, note that browsers keep Ctrl+W / T / N for themselves, which would collide with SYMBOL SHIFT.
+The app now follows this (see the section above).
 
 **Draft 4.** The owner on draft 3: "looks good, however, to make this easier lets go with normal size keys",
 then chose **standard PC sizes** (over all-one-size). Only widths 1, 1.25, 1.5, 1.75, 2, 2.25 and 6.25 u; the
