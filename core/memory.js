@@ -11,13 +11,43 @@ export function createMemory({ homeRom, exRom, videoWatcher }) {
   const views = (buffer) => Array.from({ length: buffer.length / CHUNK }, (_, i) => buffer.subarray(i * CHUNK, (i + 1) * CHUNK));
   const homeViews = views(home), ramViews = views(ram);
   let bus, f4 = 0;
+  const noPages = () => new Array(8).fill(null);
+  let savedRam = noPages();                      // RAM that a cartridge's HOME chunks were copied over
 
   const device = {
     name: 'memory',
     ram,                                         // indexed by CPU address; $0000-$3FFF unused
     // Cartridge pages by chunk: { data: Uint8Array(8192), writable } or null. An empty DOCK reads $FF here;
     // real machines gave other values ($B6, $F7: docs/ACCURACY.md), which are not understood.
-    dock: new Array(8).fill(null),
+    dock: noPages(),
+    exCart: noPages(),                           // cartridge pages that replace the EXROM
+    homeCart: noPages(),                         // cartridge pages that replace HOME ROM (chunks 0 and 1)
+    get hasCartridge() { return [device.dock, device.exCart, device.homeCart, savedRam].some((pages) => pages.some(Boolean)); },
+    // blocks: what parseDck() returns. Bank 0 is the DOCK, 254 the EXROM, 255 HOME. Page types: 0 absent,
+    // 1 blank RAM, 2 ROM, 3 RAM with contents.
+    insertCartridge(blocks) {
+      device.ejectCartridge();
+      for (const { bank, chunks } of blocks) {
+        chunks.forEach(({ kind, data }, c) => {
+          if (kind === 0) return;
+          const page = { data, writable: kind === 1 || kind === 3 };
+          if (bank === 0) device.dock[c] = page;
+          else if (bank === 254) device.exCart[c] = page;
+          else if (c < 2) device.homeCart[c] = page;
+          else {                                  // a HOME chunk over RAM is loaded into the RAM
+            savedRam[c] ??= ramViews[c].slice();
+            ramViews[c].set(data);
+          }
+        });
+      }
+      bus.remap();
+    },
+    ejectCartridge() {
+      savedRam.forEach((saved, c) => { if (saved !== null) ramViews[c].set(saved); });
+      savedRam = noPages();
+      device.dock.fill(null); device.exCart.fill(null); device.homeCart.fill(null);
+      bus.remap();
+    },
     get f4() { return f4; },
     ports: [{ mask: 0xFF, value: 0xF4, read: true, write: true }],
     attach(b) { bus = b; },
@@ -25,15 +55,18 @@ export function createMemory({ homeRom, exRom, videoWatcher }) {
     portRead: () => f4,
     portWrite(port, value) { f4 = value; bus.remap(); },
     mapMemory(map) {
+      const show = (c, page) => {
+        map.read[c] = page.data;
+        if (page.writable) map.write[c] = page.data;
+      };
       for (let c = 0; c < 8; c++) {
         if (f4 & (1 << c)) {
-          if (bus.signals.exrom) map.read[c] = ex;      // the 8K EXROM shows in every chunk
-          else if (device.dock[c] !== null) {
-            map.read[c] = device.dock[c].data;
-            if (device.dock[c].writable) map.write[c] = device.dock[c].data;
-          }
+          const page = bus.signals.exrom ? device.exCart[c] : device.dock[c];
+          if (page !== null) show(c, page);
+          else if (bus.signals.exrom) map.read[c] = ex;  // the 8K EXROM shows in every chunk
         } else if (c < 2) {
-          map.read[c] = homeViews[c];
+          if (device.homeCart[c] !== null) show(c, device.homeCart[c]);
+          else map.read[c] = homeViews[c];
         } else {
           map.read[c] = map.write[c] = ramViews[c];
           if (c === 2 || c === 3) map.watch[c] = videoWatcher;   // display RAM: let the beam catch up first

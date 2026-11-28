@@ -11,12 +11,17 @@ TSRun has no licence file, so any code taken or adapted from it:
 
 Adapted from TSRun:
 
-| File | What follows TSRun |
+| File | From TSRun |
 |---|---|
+| `core/tsrun/ay.js`, `tape.js`, `dock.js` | the sound chip, the TAP/TZX player and the `.dck` reader, **copied unchanged** below a header (see `core/tsrun/README.md`) |
+| `core/sound.js` | mixing and sample timing (its `renderAudioTo`, `ulaRunTo`, `setUlaLevel`) |
+| `core/tape-deck.js` | noticing a loader, and stopping the tape (its `noteTapeRead`, `stopTapeIfLoaderIdle`) |
 | `core/scld.js` | which memory each screen mode shows, flash and colour selection (its `paintScreenSpan`); the picture's geometry in `core/raster.js` also matches TSRun's |
 
 The tests and `spike/` also run TSRun from a local `../Leap-IDE/tsrun` checkout (as an oracle, and for the stock
 ROM files); those are not copied here. `core/z80.js` is this project's own.
+
+Before this repository is published, check that Josef's permission covers publishing copies of these files.
 
 ## ts2068-p4
 

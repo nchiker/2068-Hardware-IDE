@@ -1,5 +1,25 @@
 # Status
 
+## Phase 3 (sound, joystick, cartridge, tape): **exit criteria met** (2026-11-28)
+| Check | Result |
+|---|---|
+| `node tests/media.mjs` | 21 / 21 |
+| Three Leap Arcade cartridges (shooter, vaults, breakout), 700 frames each with scripted keys and stick, against TSRun | registers, T-states, RAM, sound register write sequence equal; 14 display files each equal; audio samples differ by 0.001% of the signal at most |
+| Sound chip pitch | 1102.1 Hz (expected 1102.5) at both 3.528 and 14.112 MHz |
+| Tape through the stock ROM, real edges | `labtest.tap` and `paging.tap` load and run; also with a 14.112 MHz CPU |
+| Earlier tests again | `z80-own` 23, `machine` 22, `machine-vs-tsrun` 3, `hardware-probes` 23: all pass (`core/z80.js` unchanged since its full tests) |
+
+- **Departure from the plan:** no ROM trap for tape. Tapes play as real edges, and **the CPU is dropped to
+  3.528 MHz while a tape plays**, then restored. For quick loading, the page (phase 4) should run unthrottled
+  while a tape plays, as TSRun does.
+- **Not tested:** TZX files; a tape that stops and resumes in parts; DOCK RAM and EXROM-bank cartridges (the HOME
+  bank is tested); the beeper's sound apart from the comparison with the three games; anything by ear (no
+  audio device yet). The joystick is tested through the sound chip's registers; whether these three games read it
+  was not checked.
+- **Speed with sound running but not being listened to** (`tests/bench.mjs`): stock speed 18-24x with video in
+  Node and 17-24x in Chrome; the 14.112 MHz worst case **5.8x Node, 5.3x Chrome** (was 6.3 and 5.4). The Chrome
+  margin over 5x is now very small, before sample generation, a display or audio output.
+
 ## Phase 2 (stock machine, headless, `core/`): **exit criteria met** (2026-11-28)
 | Check | Result |
 |---|---|
@@ -116,7 +136,7 @@ other results held, but A's slowest Node row (14.112 MHz with video, a path the 
 against 10.5x before: it sits **at** the 10x target, not clearly above it. Re-measure with the real core.
 
 ## Next
-Phase 3: sound output (AY and beeper), joysticks, DCK cartridges, tape (TAP by ROM trap and by real edges),
-adapting TSRun's code where useful (mark each file; see `CREDITS.md`). Update `DEVICE_INTERFACE.md` to the real
-bus first. Then phase 4: Release 0.1, the stock machine in a page.
+Phase 4: **Release 0.1**, the stock machine in a page: screen, sound, keyboard, Reset, Pause, Load DCK/TAP/ROM,
+auto-save; headless Chrome smoke test. `machine.sound.listen(rate)` / `take()` give the samples;
+`machine.tape.state` and `slowedClock` drive the tape display. Measure speed with a real display and sound.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.

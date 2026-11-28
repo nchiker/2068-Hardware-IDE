@@ -5,7 +5,9 @@ import { createBus } from './bus.js';
 import { createMemory } from './memory.js';
 import { createScld } from './scld.js';
 import { createKeyboard } from './keyboard.js';
-import { createPsg } from './psg.js';
+import { createSound } from './sound.js';
+import { createTapeDeck } from './tape-deck.js';
+import { parseDck } from './tsrun/dock.js';
 import { createContention } from './contention.js';
 import { TICKS_PER_FRAME, TICKS_PER_VT, CPU_DIVIDERS } from './clock.js';
 
@@ -23,10 +25,12 @@ export function createMachine(options) {
   screen = video ? video(scld) : scld;
   memory = createMemory({ homeRom, exRom, videoWatcher: screen });
   const keyboard = createKeyboard();
-  const psg = createPsg();
+  const sound = createSound();
+  const tape = createTapeDeck({ sound });
+  keyboard.ear = tape.ear;
   // Slot order. Memory first, so a later device can map over it. Ports are first come: devices that decode a
   // whole low byte (memory $F4, sound $F5 $F6) must precede the video chip, whose border takes ANY even port.
-  const bus = createBus([memory, psg, screen, keyboard, ...extra], {
+  const bus = createBus([memory, sound, screen, keyboard, tape, ...extra], {
     clockDiv, contention: typeof contention === 'string' ? createContention(contention) : contention,
   });
   const cpu = bus.cpu, state = cpu.state;
@@ -50,6 +54,8 @@ export function createMachine(options) {
   function endFrame() {
     const end = bus.frameStart + TICKS_PER_FRAME;
     screen.runTo(end);
+    tape.runTo(end);
+    sound.runTo(end);
     bus.frameStart = end;
     screen.nextFrame(end);
     if (!screen.irqEnabled()) return;
@@ -58,7 +64,13 @@ export function createMachine(options) {
   }
 
   return {
-    bus, cpu, memory, video: screen, keyboard, psg,
+    bus, cpu, memory, video: screen, keyboard, sound, tape,
+    // A .dck file. Returns null, or why it could not be read. The ROM looks for a cartridge at reset.
+    insertCartridge(bytes) {
+      const parsed = parseDck(bytes);
+      if (parsed.err === null) memory.insertCartridge(parsed.blocks);
+      return parsed.err;
+    },
     runFrame() {
       const end = bus.frameStart + TICKS_PER_FRAME;
       while (bus.ticks < end) {

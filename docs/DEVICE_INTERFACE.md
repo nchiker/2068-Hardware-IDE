@@ -29,6 +29,12 @@ Video devices add: `isVideo`, `runTo(tick)`, `nextFrame(tick)`, `irqEnabled()`, 
   address, because the real machine delays `$4000-$7FFF` whatever is mapped there. A device cannot yet say that
   its own memory is not delayed (a new video chip with its own RAM will want to).
 
+- **`bus.signals.speaker(value, tick)`.** Set by the sound device; the video chip calls it on every ULA port
+  write, since one port carries border, speaker and tape output. A replacement video chip that does not wrap the
+  SCLD must call it too.
+- **Sound** (`core/sound.js`) keeps time in video T-states. It has one AY; mixing a second one is not designed.
+- **The tape player** drops `bus.clockDiv` to 4 while a tape plays.
+
 ## Rules
 1. **Mapping order is slot order; a later device wins.** Call `bus.remap()` after any paging change.
 2. **Port claims are first come, so order matters.** The border takes **any even port**. A device that decodes a
@@ -41,7 +47,8 @@ Video devices add: `isVideo`, `runTo(tick)`, `nextFrame(tick)`, `irqEnabled()`, 
 
 ## Not designed yet
 Per-device contention, interrupts from more than one source and NMI, an event queue, save and load of state,
-declared parameters, sound output, 16-bit port decoding, and placing an added device before the video chip.
+declared parameters, how an added device makes sound, 16-bit port decoding, and placing an added device before
+the video chip.
 `spike/toyvideo.js` (Toy256) is written for the spike bus and has not been ported.
 
 ## "How it could be built" note

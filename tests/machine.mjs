@@ -30,7 +30,7 @@ check('and at 14.112 MHz', screenText(bootedMachine({ clockDiv: 1 })).some((l) =
   // Regression: $F6 is even too, but it is the sound chip's data port, not the border.
   const m = program([...OUT(0xFE, 2), ...OUT(0xF5, 8), ...OUT(0xF6, 5), ...OUT(0xF4, 0)]);
   check('writes to $F4, $F5 and $F6 leave the border alone', m.video.border === 2, `border ${m.video.border}`);
-  check('the sound chip got its write', m.psg.regs[8] === 5);
+  check('the sound chip got its write', m.sound.regs[8] === 5);
 }
 {
   const m = createMachine({ homeRom, exRom, contention: 'none' });

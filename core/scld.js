@@ -42,7 +42,11 @@ export function createScld({ ramOf }) {
     portRead: () => ff,                                       // reads back the last write (measured)
     portWrite(port, value, tick) {
       raster.runTo(tick);
-      if ((port & 0xFF) !== 0xFF) { border = value & 7; return; }
+      if ((port & 0xFF) !== 0xFF) {                           // the ULA port: border, speaker, tape out
+        border = value & 7;
+        bus.signals.speaker?.(value, tick);
+        return;
+      }
       ff = value;
       watchDisplay();
       bus.signals.exrom = (value & EXROM_SELECT) !== 0;
