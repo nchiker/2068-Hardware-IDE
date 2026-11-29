@@ -103,7 +103,7 @@ for (const [label, line, slots] of [
   ['256', 'MOVE "PUT",256'],
   ['32768', 'MOVE "PUT",32768'],
   ['65536, which would wrap to 0', 'MOVE "PUT",65535+1'],
-  ['a very large number', 'LET n=100000: MOVE "PUT",n*n*n'],
+  ['a very large number', 'LET n=1000*100: MOVE "PUT",n*n*n'],
   ['no added memory', 'MOVE "PUT",0', stock],
 ]) {
   const p = program('bad', [[30, line], [40, 'POKE 40000,1: PRINT "REACHED": ON ERR RESET: STOP']], slots ?? with128);

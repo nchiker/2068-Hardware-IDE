@@ -1,5 +1,5 @@
-// Extension ROM, build step 1 (docs/EXTENSION_ROM.md): BASIC goes into a ROM bank and comes back, on a copy of the
-// stock ROM changed in memory only. Needs sjasmplus.      node tests/extension.mjs
+// Extension ROM, build steps 1 and 2 (docs/EXTENSION_ROM.md): BASIC goes into a ROM bank and comes back, and the
+// bank calls stock ROM routines to read a number. On a copy of the stock ROM changed in memory only. Needs sjasmplus.      node tests/extension.mjs
 import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor } from '../core/config.js';
 import { EXTENSION_BANK, STOCK } from '../core/mapper.js';
@@ -60,11 +60,15 @@ function finish(m, limit = 8000) {
   run(m, 50);
   return text(m);
 }
-// Count how often the bank goes into slot 1 and out again, and what B holds on the way in.
+// Count the bank going into slot 1: arrivals from BASIC (the ROM's end of statement is on top of the stack, and B
+// holds the token) apart from returns out of ROM routines; and count it going out.
 function watch(m) {
-  const seen = { in: 0, out: 0, tokens: new Set() }, mapper = m.added.memory, write = mapper.write;
+  const seen = { in: 0, back: 0, out: 0, tokens: new Set() }, mapper = m.added.memory, write = mapper.write;
   mapper.write = (r, value, tick) => {
-    if (r === 0x11 && value === EXTENSION_BANK) { seen.in++; seen.tokens.add(m.cpu.state.b); }
+    if (r === 0x11 && value === EXTENSION_BANK) {
+      const sp = m.cpu.state.sp;
+      if ((m.bus.peek(sp) | (m.bus.peek(sp + 1) << 8)) === 0x1AB9) { seen.in++; seen.tokens.add(m.cpu.state.b); } else seen.back++;
+    }
     if (r === 0x11 && value === STOCK) seen.out++;
     write(r, value, tick);
   };
@@ -77,14 +81,14 @@ const COMMANDS = [[10, 'CLEAR 32767'], [20, 'POKE 40000,0: POKE 40001,0: POKE 40
   [40, 'FOR i=1 TO 100: MOVE "a",i: NEXT i'],
   [50, 'IF 1 THEN MOVE "b:c",1: PRINT "THEN OK"'],
   [60, 'CAT "last on its line",1'],
-  [70, 'FORMAT "x","a:b": POKE 40002,3: PRINT "REACHED": STOP']];
+  [70, 'FORMAT "x:y",VAL "3+4": POKE 40002,3: PRINT "REACHED": STOP']];
 // The tape's LOAD "" CODE line is not needed here.
 const program = (m) => load(m, [[10, 'CLEAR 32767: LOAD ""CODE'], ...COMMANDS.slice(1)]);
 
 for (const [label, slots] of [['at 1x', stock], ['at 8x with added memory', { ...with128, speed: 8 }]]) {
   const m = program(fitted(slots)), seen = watch(m), screen = finish(m);
   check(`${label}: every command comes back, with no ON ERR`, marks(m, 3) === '1,2,3' && screen.includes('THEN OK') && screen.includes('REACHED') && screen.includes('STOP statement, 70:'), `${marks(m, 3)} ${screen}`);
-  check(`${label}: in and out of the bank 107 times each, slot 1 given back`, seen.in === 107 && seen.out === 107 && m.added.memory.slots[SLOT1] === STOCK, `${seen.in} in, ${seen.out} out`);
+  check(`${label}: 107 arrivals, two ROM calls each, every one back, slot 1 given back`, seen.in === 107 && seen.back === 214 && seen.out === 321 && m.added.memory.slots[SLOT1] === STOCK, `${seen.in} arrivals, ${seen.back} returns, ${seen.out} exits`);
   check(`${label}: B holds each command's token on the way in`, [...seen.tokens].sort((a, b) => a - b).join() === [0xCF, 0xD0, 0xD1, 0xD2].join(), [...seen.tokens].map((t) => t.toString(16)).join());
 }
 
@@ -147,8 +151,61 @@ for (const word of ['CAT', 'FORMAT', 'MOVE', 'ERASE']) {
   }
   const spots = [...places].filter((p) => p.endsWith(':1'));
   check('forced interrupts at every instruction of the way in, the bank and the way out: all comes back',
-    marks(m, 3) === '1,2,3' && screen.includes('STOP statement, 70:') && taken > 40 && spots.some((p) => p.startsWith(`bank:${ext.leaveStart}`)) && spots.some((p) => p.startsWith(`rom:${ext.leaveAt}:`)) && frames() !== startFrames,
+    marks(m, 3) === '1,2,3' && screen.includes('STOP statement, 70:') && taken > 40 && spots.some((p) => p.startsWith(`bank:${ext.leaveStart}`)) && spots.some((p) => p.startsWith(`rom:${ext.leaveAt}:`)) && spots.some((p) => p.startsWith(`rom:${ext.wayBack}:`)) && Object.values(ext.labels).filter((at) => at !== ext.labels.refuse).every((at) => spots.some((p) => p.startsWith(`bank:${at}:`))) && frames() !== startFrames,
     `${taken} interrupts at ${spots.length} places`);
+}
+
+// ---- step 2: the bank reads a number with the ROM's own routines ------------------------------------------------------------
+// Run a program and note BC and the saved token each time the bank reaches "got".
+function numbers(lines, { limit = 40000000 } = {}) {
+  const m = load(fitted(), [[10, 'CLEAR 32767: LOAD ""CODE'], ...lines]), s = m.cpu.state, values = [], tokens = [];
+  let screen = '';
+  for (let step = 0; step < limit; step++) {
+    if (s.pc === ext.labels.got && m.added.memory.slots[SLOT1] === EXTENSION_BANK) { values.push((s.b << 8) | s.c); tokens.push(m.bus.peek(s.sp + 1)); }
+    m.stepInstruction();
+    if (step % 100000 === 0 && /\d:\d+$/.test(text(m))) break;
+  }
+  run(m, 50);
+  screen = text(m);
+  return { m, values, tokens, screen };
+}
+{
+  const r = numbers([[20, 'LET a=5: LET b=300'],
+    [30, 'MOVE "x",0: MOVE "x",7: MOVE "x",a: MOVE "x",a+b: MOVE "x",(a+1)*b/2'],
+    [40, 'CAT "x",VAL "a*a": FORMAT "x",PEEK 23606+256*PEEK 23607: ERASE "x",32767'],
+    [50, 'MOVE "x",24/10: MOVE "x",26/10: FOR i=1 TO 3: MOVE "x",i*1000: NEXT i'],
+    [60, 'STOP']]);
+  const want = [0, 7, 5, 305, 900, 25, 15360, 32767, 2, 3, 1000, 2000, 3000];
+  check('numbers, variables, sums, brackets, VAL, PEEK and a loop all arrive in BC; fractions go to the nearest', r.values.join() === want.join() && r.screen.includes('STOP statement, 60:'), `${r.values.join()} | ${r.screen}`);
+  check('the token is still known after the ROM calls', r.tokens.join() === [0xD1, 0xD1, 0xD1, 0xD1, 0xD1, 0xCF, 0xD0, 0xD2, 0xD1, 0xD1, 0xD1, 0xD1, 0xD1].join(), r.tokens.map((t) => t.toString(16)).join());
+}
+{
+  const r = numbers([[20, 'LET z=1: MOVE "x",z: FOR i=1 TO 1: NEXT i: LET a=0: LET b=0: MOVE "x",z+z: LET a=PEEK 23653+256*PEEK 23654'],
+    [30, 'FOR i=1 TO 150: MOVE "x",z+z*2: NEXT i'], [40, 'LET b=PEEK 23653+256*PEEK 23654: IF a=b THEN PRINT "SAME"'], [50, 'STOP']]);
+  check("150 more readings leave the ROM's number stack where it was", r.values.length === 152 && r.screen.includes('SAME'), `${r.values.length} | ${r.screen}`);
+}
+// Refused by the bank, and refused by the ROM's own routines: both name the command's line and statement, with no
+// help from BASIC, and the stock ROM is back in slot 1.
+for (const [label, line, report] of [
+  ['a negative number', 'LET n=0: MOVE "x",n-1', 'J Invalid I/O device, 30:2'],
+  ['32768', 'MOVE "x",32768', 'J Invalid I/O device, 30:1'],
+  ['40000', 'MOVE "x",40000', 'J Invalid I/O device, 30:1'],
+  ['65535', 'MOVE "x",65535', 'J Invalid I/O device, 30:1'],
+  ['32767.6, which rounds up to 32768', 'MOVE "x",32767+6/10', 'J Invalid I/O device, 30:1'],
+  ['65535+1, which would wrap to 0', 'MOVE "x",65535+1', 'J Invalid I/O device, 30:1'],
+  ['a very large number', 'LET n=1000*100: MOVE "x",n*n*n', 'J Invalid I/O device, 30:2'],
+  ['something after the number', 'MOVE "x",1,2', 'J Invalid I/O device, 30:1'],
+  ['an unknown variable', 'PRINT : MOVE "x",q', '2 Variable not found, 30:2'],
+  ['a string where a number belongs', 'MOVE "x","y"', 'C Nonsense in BASIC, 30:1'],
+  ['dividing by zero', 'MOVE "x",1/0', '6 Number too big, 30:1'],
+]) {
+  const r = numbers([[30, `${line}: PRINT "CARRIED ON"`], [40, 'STOP']]);
+  check(`stops with the ROM's report: ${label}`, r.screen.endsWith(report) && !r.screen.includes('CARRIED ON') && r.values.length === 0 && r.m.added.memory.slots[SLOT1] === STOCK, r.screen + (r.values.length ? ' | the bank got ' + r.values : ''));
+}
+{
+  const r = numbers([[20, 'ON ERR GO TO 900'], [30, 'MOVE "x",q'], [40, 'STOP'],
+    [900, 'ON ERR RESET: PRINT "CAUGHT ";PEEK 23739;" AT ";PEEK 23736: MOVE "x",42: STOP']]);
+  check("a program's ON ERR gets the right line, and a command still works afterwards", r.screen.includes('CAUGHT 2 AT 30') && r.values.join() === '42', `${r.values} | ${r.screen}`);
 }
 
 // ---- does the interrupt routine READ anything in $2000-$3FFF? --------------------------------------------------------------

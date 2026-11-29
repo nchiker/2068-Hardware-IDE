@@ -85,3 +85,35 @@ again. With no registers fitted the stub still writes 0 to `$27` before the stoc
 **Not covered:** tape, printer and the second display file; `BREAK` inside the bank; a cartridge or `$F4` paging
 while a command runs; Leap; real hardware. Calling ROM routines from the bank is **step 2, still unproven**; the
 stub leaves 3 bytes.
+
+## Step 2: the bank calls stock ROM routines (2026-11-29; in tests only)
+**It works, and needs no more HOME ROM bytes:** the change is still the same 29. The bank now reads the expression
+in `CMD "text",expression` as a whole number 0-32767 and does nothing else with it yet. `node tests/extension.mjs`
+(40 checks).
+
+**How a ROM routine is called.** The bank pushes, last first: where to carry on; the **way back** (`$25F6`, the
+stub's last 8 bytes, which put the bank in slot 1); the routine. Then it leaves by the stock ROM's own `RET`. Each
+`RET` takes the next address, so the routine runs with the stock ROM in place and returns through the way back.
+- The first byte after the way back is shared by both ways in. They are told apart by the stack: on arrival from
+  BASIC its top is `$1AB9` (end of statement); coming back from a routine it is an address in the bank.
+- Kept across a call: the routine's flags and `BC`, `DE`, `HL`. **Lost:** `A`. A routine that needs `A` gets it
+  from another ROM routine chained first: `$0018` (current character) before `TEM6` (`$1BE5`).
+- The command's token (`B`) is kept on the stack across calls.
+- The build checks the first bytes at `$0018`, `$1AB9`, `$1BE5`, `$2567` and `$3160`.
+
+| Tested | Result |
+|---|---|
+| Constants, variables, sums, brackets, `VAL`, `PEEK`, loops, nearest-whole rounding | the right number in `BC`, up to 32767 |
+| Refused by the bank (negative, 32768 and up, something after the number) | "J Invalid I/O device" at the command's line and statement |
+| Refused by the ROM (unknown variable, string, divide by zero) | the ROM's own report at the right line and statement; **no `ON ERR` and no line fix-up needed**; stock ROM back in slot 1 |
+| A program's own `ON ERR` | gets the right line; a command works afterwards |
+| Number stack | unmoved after 150 more readings |
+| Interrupts | forced at every instruction of the stub, way back, bank (not the refusal path), way out and final `RET`: 156 at 78 places |
+
+**Bugs the tests caught.** 32768-65535 were first accepted: the ROM keeps such whole numbers in a short form that
+the early size check lets through, so the result is now checked too. Separately, the test-tape builder silently cut
+down numbers above 65535; it now refuses them.
+
+**Not covered:** forced interrupts on the refusal path; `BREAK` during a command; calls to any routine other than
+these three; a routine that needs `HL` or `A` as given by the bank; typing a command and running it directly;
+tape, printer, second display file, other paging, Leap, real hardware. The chosen register is still left at `$11`.

@@ -1,9 +1,14 @@
 # Status
 
+## Extension ROM, build step 2: ROM routines from the bank, in tests only (2026-11-29)
+The bank reads `a+b` and the like with the stock ROM's routines, with **no extra HOME ROM bytes**. Errors name the
+right line with no help from BASIC. `extension` 40 / 40. Results and limits: `EXTENSION_ROM.md`, end.
+- **Next:** step 3, `MOVE "PUT",n` / `MOVE "GET",n` in the bank. It must also read the text `"PUT"`, which is on
+  the ROM's calculator stack (not yet tried). Then step 4, the lab's ROM menu choice and demo.
+
 ## Extension ROM, build step 1: done, in tests only (2026-11-29)
 BASIC goes into ROM bank `$F0` and back through a 29-byte change at `$25E1`, applied in memory. `extension` 25 / 25.
 Results and limits: `EXTENSION_ROM.md`, end. On branch `extension-rom`.
-- **Next:** step 2, calling ROM routines from the bank (3 bytes of stub left; the least proven part).
 
 ## Extension ROM: short design written (2026-11-29)
 `EXTENSION_ROM.md`. Checked in scratch experiments (ROM copy changed in memory only): all four spare commands can

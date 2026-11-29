@@ -29,6 +29,8 @@ export function tokenize(text) {
       const digits = /^\d+/.exec(text.slice(i))?.[0];
       if (digits) {
         const n = Number(digits);
+        // A larger number needs the ROM's other number format. Refuse, rather than store a different value.
+        if (n > 65535) throw new Error(`the tape builder cannot store ${digits}: write it as a sum or product`);
         out.push(...Buffer.from(digits), 0x0E, 0, 0, n & 255, n >> 8, 0);
         i += digits.length;
         continue;
