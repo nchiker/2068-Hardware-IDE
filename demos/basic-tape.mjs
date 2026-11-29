@@ -13,7 +13,7 @@ const ORG = 32768;
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
-  ['REM', 0xEA], ['IF', 0xFA], ['TO', 0xCC]];
+  ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['IF', 0xFA], ['TO', 0xCC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -71,9 +71,9 @@ const DEMO = [START,
   [20, 'ON ERR GO TO 900'],
   [30, 'CLS: PRINT "PICTURE ONE": MOVE "PUT",0'],
   [40, 'CLS: PRINT "PICTURE TWO": MOVE "PUT",1'],
-  [50, 'FOR i=1 TO 3'],
-  [60, 'PAUSE 60: MOVE "GET",0'],
-  [70, 'PAUSE 60: MOVE "GET",1'],
+  [50, 'LET a=0: LET b=1'],
+  [60, 'FOR i=1 TO 3'],
+  [70, 'PAUSE 60: MOVE "GET",a: PAUSE 60: MOVE "GET",a+b'],
   [80, 'NEXT i'],
   [90, 'PRINT "BOTH CAME FROM ADDED MEMORY": ON ERR RESET: STOP'],
   ...HANDLER];

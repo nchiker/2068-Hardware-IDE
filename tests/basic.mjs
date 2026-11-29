@@ -52,10 +52,30 @@ const program = (name, lines, slots = with128) => {
   const text = finish(p.m, 'REACHED');
   check('after THEN, and after a string holding ":" and THEN', p.marks(3).join() === '1,0,3' && !text.includes('ERROR '), `${p.marks(3)} ${text}`);
 }
+
+// ---- the number can be any expression ---------------------------------------------------------------------------
 {
-  const p = program('loop', [[30, 'FOR i=0 TO 15: MOVE "PUT",i: NEXT i'], [40, 'PRINT "REACHED": ON ERR RESET: STOP']]);
+  const p = program('loop', [[30, 'FOR i=0 TO 15: CLS: PRINT : PRINT : PRINT "SCREEN ";i: MOVE "PUT",i: NEXT i'], [40, 'LET k=3: CLS: MOVE "GET",k*4+1: POKE 40000,i'], [50, 'PRINT "REACHED": ON ERR RESET: STOP']]);
   const text = finish(p.m, 'REACHED');
-  check('a variable as the bank number is not read: it is reported, and nothing loops', text.includes('ERROR 19 IN LINE 30'), text);
+  check('a loop variable fills 16 banks; a sum picks the right one back', text.includes('SCREEN 13') && p.marks(1)[0] === 16 && !text.includes('ERROR '), `${p.marks(1)} ${text}`);
+}
+{
+  const p = program('forms', [[30, 'CLS: PRINT : PRINT : PRINT "KEPT": LET n=7: MOVE "PUT",VAL "n+1"'], [40, 'CLS: MOVE "GET",(n+1)*2/2: POKE 40000,n+2*3'], [50, 'PRINT "REACHED": ON ERR RESET: STOP']]);
+  const text = finish(p.m, 'REACHED');
+  check('brackets, VAL and division; and BASIC reads its own numbers correctly afterwards', text.includes('KEPT') && p.marks(1)[0] === 13 && !text.includes('ERROR '), `${p.marks(1)} ${text}`);
+}
+{
+  // The ROM's own rule: the nearest whole number.
+  const p = program('round', [[30, 'CLS: PRINT : PRINT : PRINT "TWO": MOVE "PUT",2'], [40, 'CLS: MOVE "GET",24/10'], [50, 'PRINT "REACHED": ON ERR RESET: STOP']]);
+  const text = finish(p.m, 'REACHED');
+  check('a fraction goes to the nearest whole number (2.4 is bank 2)', text.includes('TWO') && !text.includes('ERROR '), text);
+}
+{
+  // Many readings must not leave anything behind on the ROM's number stack.
+  const p = program('leak', [[30, 'LET a=0: LET b=0: LET z=1: FOR i=1 TO 1: NEXT i: MOVE "PUT",z: LET a=PEEK 23653+256*PEEK 23654'], [40, 'FOR i=1 TO 200: MOVE "PUT",z+z: NEXT i'],
+    [50, 'LET b=PEEK 23653+256*PEEK 23654: PRINT a;" ";b: IF a=b THEN POKE 40000,1'], [60, 'PRINT "REACHED": ON ERR RESET: STOP']]);
+  const text = finish(p.m, 'REACHED', 20000);
+  check('200 readings leave the ROM\'s number stack where it was', p.marks(1)[0] === 1, text);
 }
 {
   const p = program('repeat', [[30, 'FOR i=1 TO 40: MOVE "PUT",3: NEXT i'], [40, 'PRINT "REACHED": ON ERR RESET: STOP']]);
@@ -78,12 +98,26 @@ const program = (name, lines, slots = with128) => {
 for (const [label, line, slots] of [
   ['a bank that is not fitted', 'MOVE "PUT",16'],
   ['a word we do not know', 'MOVE "ZAP",0'],
-  ['something after the number', 'MOVE "PUT",1+1'],
+  ['something after the number', 'MOVE "PUT",1,2'],
+  ['a negative number', 'LET n=0: MOVE "PUT",n-1'],
+  ['256', 'MOVE "PUT",256'],
+  ['32768', 'MOVE "PUT",32768'],
+  ['65536, which would wrap to 0', 'MOVE "PUT",65535+1'],
+  ['a very large number', 'LET n=100000: MOVE "PUT",n*n*n'],
   ['no added memory', 'MOVE "PUT",0', stock],
 ]) {
   const p = program('bad', [[30, line], [40, 'POKE 40000,1: PRINT "REACHED": ON ERR RESET: STOP']], slots ?? with128);
   const text = finish(p.m, 'ERROR ');
   check(`reported, not carried on: ${label}`, text.includes('ERROR 19 IN LINE 30') && p.marks(1)[0] === 0, text);
+}
+for (const [label, line, error] of [
+  ['an unknown variable', 'MOVE "PUT",q', 2],
+  ['a string where a number belongs', 'MOVE "PUT","x"', 12],
+  ['dividing by zero', 'MOVE "PUT",1/0', 6],
+]) {
+  const p = program('unread', [[30, line], [40, 'POKE 40000,1: PRINT "REACHED": ON ERR RESET: STOP']]);
+  const text = finish(p.m, 'ERROR ');
+  check(`the ROM's own error, naming the command's line: ${label}`, text.includes(`ERROR ${error} IN LINE 30`) && p.marks(1)[0] === 0, text);
 }
 {
   const p = program('other', [[30, 'PRINT 1/0'], [40, 'ON ERR RESET: STOP']]);
@@ -112,7 +146,7 @@ for (const [label, line, slots] of [
     press([6, 0]);                                           // ENTER
     return { brought, accepted: m.bus.peek(word(0x5C59)) === 0x0D };
   };
-  for (const line of ['MOVE "PUT",0', 'MOVE "GET",15: PRINT 1']) {
+  for (const line of ['MOVE "PUT",0', 'MOVE "GET",15: PRINT 1', 'MOVE "PUT",a*2+1']) {
     const r = entered(line);
     check(`the stock ROM accepts when entered: ${line}`, r.brought && r.accepted, JSON.stringify(r));
   }

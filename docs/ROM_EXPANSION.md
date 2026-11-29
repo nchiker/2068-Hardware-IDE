@@ -73,7 +73,7 @@ scheduled. Ways 1 and 2 can use either design; way 3 means Timex's.
 ## Experiment 1: new BASIC commands with no ROM change (2026-11-29, lab bank design)
 **It works on the stock ROM in the simulator.** `MOVE "PUT",n` saves the screen to added-memory bank n and
 `MOVE "GET",n` brings it back. Demo: **BASIC demo** button (`demos/basic-move.tap`); source `demos/basic-move.asm`,
-`demos/basic-tape.mjs`; test `node tests/basic.mjs` (18 checks).
+`demos/basic-tape.mjs`; test `node tests/basic.mjs` (30 checks, after step 2 below).
 
 A program needs these lines, and `ON ERR GO TO 900` at its start:
 ```
@@ -93,10 +93,23 @@ without ",n" (entered through `EDIT`).
 **What it shows a ROM extension would need to do better:**
 1. **`ON ERR` catches `STOP` as well** (error 9), so a program must say `ON ERR RESET` before it stops.
 2. **It takes over the program's own error handling**, and costs two BASIC lines in every program.
-3. **Only plain numbers are read.** Variables and sums need the ROM's expression evaluator (the listing names
-   `TEM6` and `FP2BC`; calling them from outside is untried).
+3. **Reading numbers needs the ROM's help.** Done in step 2 below.
 4. **Error 19 is shared** with real use of these keywords, so the code also checks the words after `MOVE`.
 5. **The routine must live somewhere:** here `$8000`, under `CLEAR 32767`. An extension ROM or bank would free that.
+
+### Step 2: `n` can be any numeric expression
+The code points `CH_ADD` (`$5C5D`) at the text after the comma, calls the ROM's `TEM6` (`$1BE5`, read a numeric
+expression) and `FP2BC` (`$3160`, to a whole number), then puts `CH_ADD` back and keeps `HL'` for BASIC. The bytes
+at both addresses match the listing in `roms/ts2068-0.rom`. Tested: loop variables, sums, brackets, division,
+`VAL`; 200 readings leave the ROM's number stack where it was.
+- **`FP2BC` flags:** *zero* clear means negative; *carry* means it did not fit. A first version read carry as
+  "negative" and took -1 as bank 1; a test caught it. Values of 32,768 and up are refused before the call.
+- A fraction goes to the **nearest** whole number (2.4 is bank 2).
+- An expression the ROM cannot read raises its own error **inside the handler**, which is then entered again. The
+  code notices and puts the command's line back in `ERRC`, so the report names it (tested: unknown variable 2,
+  string 12, divide by zero 6).
+- **For the extension ROM:** these addresses belong to the stock ROM. Leap and any changed ROM need their own.
+  Strings such as `"PUT"` are still read as literal text.
 
 **Not tested:** typing the command key by key; `BREAK` while trapping is on; Leap; the app's speeds above 1x; a
 real 2068 (which has no added memory, so there only the error-trapping half could be checked).

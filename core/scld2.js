@@ -86,13 +86,23 @@ export function createScld2(scld) {
 }
 export const FIRST_VIDEO_BANK = VIDEO_BANK;
 
-// A picture to look at without any 2068 program: every colour of the mode, in blocks.
+// Entry n read as RRRGGGBB: 256 different colours. (The reset palette has fewer, 249: its first 16 are the stock
+// colours, and seven of those come up again further on.)
+export const colourCube = (n) => [Math.round((n >> 5) * 255 / 7), Math.round(((n >> 2) & 7) * 255 / 7), (n & 3) * 85];
+
+// Where the 256-colour chart shows colour n at picture pixel (x, y): four blocks, one for each blue level, each
+// with red rising to the right and green rising downwards, 8 x 8 squares of 16 x 12 with a black line between.
+export function chartColour(x, y) {
+  if (x % 16 === 15 || y % 12 === 11) return 0;
+  return (((x >> 4) & 7) << 5) | (Math.floor((y % 96) / 12) << 2) | (y >= 96 ? 2 : 0) | (x >= 128 ? 1 : 0);
+}
+
+// A picture to look at without any 2068 program: every colour of the mode. It sets the palette it needs.
 export function testPicture(video, mode) {
-  const { lineBytes, height } = MODES[mode];
+  const { lineBytes, height, colours } = MODES[mode];
+  for (let n = 0; n < colours; n++) video.setColour(n, mode === 2 ? colourCube(n) : defaultColour(n));
   for (let y = 0; y < height; y++) {
-    for (let i = 0; i < lineBytes; i++) {
-      video.ram[y * lineBytes + i] = mode === 2 ? Math.floor(y / 12) * 16 + (i >> 4) : (i >> 3) * 17;
-    }
+    for (let i = 0; i < lineBytes; i++) video.ram[y * lineBytes + i] = mode === 2 ? chartColour(i, y) : (i >> 3) * 17;
   }
   video.setMode(mode);
 }

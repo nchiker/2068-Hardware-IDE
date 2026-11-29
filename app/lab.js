@@ -5,6 +5,7 @@ import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_L
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
 import { USABLE_PINS } from '../core/pi-part.js';
 import { MODES, RESOLUTIONS, COLOURS, screenCost, testPicture } from '../core/scld2.js';
+import { FRAME_W, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H } from '../core/raster.js';
 import { STOCK, VIDEO_BANK, BANK_SIZE } from '../core/mapper.js';
 import { cpuHz } from '../core/clock.js';
 
@@ -179,17 +180,32 @@ export function createLab(app) {
   });
   $('palette').append(...swatches);
   const asHex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
-  $('colour').addEventListener('input', () => {
-    const video = app.machine().added.video;
-    if (!video) return;
-    video.setColour(chosenColour, [1, 3, 5].map((at) => parseInt($('colour').value.slice(at, at + 2), 16)));
-    updateVideo(true);
-  });
+  // Sliders in the panel, not the browser's pop-up chooser, which the page cannot keep on the screen.
+  const PARTS = ['red', 'green', 'blue'];
+  for (const part of PARTS) {
+    $(part).addEventListener('input', () => {
+      const video = app.machine().added.video;
+      if (!video) return;
+      video.setColour(chosenColour, PARTS.map((name) => Number($(name).value)));
+      updateVideo(true);
+    });
+    // Let go of the slider and the keys go back to the 2068.
+    $(part).addEventListener('change', () => $(part).blur());
+  }
+  // Counted from the drawn picture itself (without the border), not from what the mode promises.
+  function coloursOnScreen() {
+    const { rgba } = app.machine().video.frame(), seen = new Set();
+    for (let y = SCREEN_Y; y < SCREEN_Y + SCREEN_H; y++) {
+      for (let x = SCREEN_X; x < SCREEN_X + SCREEN_W; x++) seen.add(rgba[y * FRAME_W + x]);
+    }
+    return seen.size;
+  }
   function updateVideo(force = false) {
     if (tab !== 'video') return;
     const cost = shape(), video = app.machine().added.video;
     const colours = video ? Array.from({ length: 256 }, (_, n) => asHex(video.colour(n))) : [];
-    const now = JSON.stringify([cost, colours, chosenColour, video?.mode]);
+    const counted = coloursOnScreen();
+    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted]);
     if (!force && now === videoDrawn) return;
     videoDrawn = now;
     const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
@@ -197,9 +213,8 @@ export function createLab(app) {
       + (cost.mode ? 'Works in the lab.' : 'Not built yet.');
     $('test-picture').disabled = $('video-demo').disabled = cost.mode === null;
     $('stock-picture').disabled = !video?.mode;
-    $('palette-title').textContent = video
-      ? `Palette, from 16.7 million colours. ${video.mode ? `On screen: ${MODES[video.mode].name}.` : 'On screen: stock picture.'}`
-      : 'The palette appears when the SCLD 2 is fitted.';
+    $('on-screen').textContent = `Different colours in the picture now: ${counted}`;
+    $('palette-title').textContent = video ? '' : 'The palette appears when the SCLD 2 is fitted.';
     $('palette').hidden = $('edit-colour').hidden = !video;
     if (!video) return;
     swatches.forEach((swatch, n) => {
@@ -207,8 +222,8 @@ export function createLab(app) {
       swatch.title = `Colour ${n}: ${colours[n]}`;
       swatch.classList.toggle('chosen', n === chosenColour);
     });
-    $('edit-name').textContent = `Change colour ${chosenColour} (Reset undoes it)`;
-    $('colour').value = colours[chosenColour];
+    $('edit-name').textContent = `Colour ${chosenColour}: ${colours[chosenColour]}. Click a square to pick another.`;
+    video.colour(chosenColour).forEach((value, i) => { $(PARTS[i]).value = value; $(`${PARTS[i]}-value`).textContent = value; });
   }
 
   // ---- the Pi's pins ------------------------------------------------------------------------------------

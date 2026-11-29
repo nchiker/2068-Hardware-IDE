@@ -2,7 +2,7 @@
 // and the speed tests.      node tests/added.mjs     (writes pictures to out/scld2-*.png)
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
 import { MEM } from '../core/mapper.js';
-import { VID, screenCost, defaultColour } from '../core/scld2.js';
+import { VID, screenCost, defaultColour, colourCube, chartColour } from '../core/scld2.js';
 import { PRESETS, makeConfig, configToText, configFromText, machineFor, presetFor, bootsStockRom, memoryMap } from '../core/config.js';
 import { BENCHMARKS, runBenchmark } from '../core/benchmarks.js';
 import { FRAME_W, FRAME_H, SCREEN_X, SCREEN_Y } from '../core/raster.js';
@@ -153,15 +153,26 @@ for (const [memory, banks] of [['plus-128k', '016'], ['plus-1792k', '224']]) {
   const p = demo('scld2-colours', { ...stock, video: 'scld2' });
   const press = (down) => { p.m.keyboard.matrix[7] = down ? 0x1E : 0x1F; };
   p.run(400);
-  const wrong = [];
-  for (let row = 0; row < 16; row++) for (let col = 0; col < 16; col++) if (!same(pixel(p.m, col * 16 + 8, row * 12 + 6), defaultColour(row * 16 + col))) wrong.push(row * 16 + col);
-  check('video demo: all 256 colours in their places', p.get(VID.mode) === 2 && wrong.length === 0, wrong.slice(0, 5).join());
+  let wrong = 0;
+  const seen = new Set();
+  for (let y = 0; y < 192; y++) {
+    for (let x = 0; x < 256; x++) {
+      const shown = pixel(p.m, x, y);
+      if (!same(shown, colourCube(chartColour(x, y)))) wrong++;
+      seen.add(shown.join());
+    }
+  }
+  check('video demo: the whole 256-colour chart is drawn right, pixel by pixel', p.get(VID.mode) === 2 && wrong === 0, `${wrong} wrong`);
+  check('video demo: 256 DIFFERENT colours are on the screen', seen.size === 256, `${seen.size}`);
+  const edge = p.m.video.frame().rgba[0];
+  check('and none of them is the border colour', !seen.has([edge & 255, (edge >>> 8) & 255, (edge >>> 16) & 255].join()));
   shot(p, 'scld2-256');
   press(true); p.run(5); press(false); p.run(300);
   const bars = Array.from({ length: 16 }, (_, c) => c).filter((c) => same(pixel(p.m, c * 16 + 8, 100), defaultColour(c)));
   check('video demo: then 16 bars in 16 colours', p.get(VID.mode) === 1 && bars.length === 16, `${bars.length} right`);
   shot(p, 'scld2-16');
   press(true); p.run(5); press(false); p.run(20);
+  check('video demo: it leaves the palette as Reset would', Array.from({ length: 256 }, (_, n) => n).every((n) => same(p.m.added.video.colour(n), defaultColour(n))));
   check('video demo: then the stock picture, slot 5 given back', p.get(VID.mode) === 0 && p.get(MEM.slot + 5) === 0xFF && text(p).includes('DEMO DONE'), text(p));
 }
 

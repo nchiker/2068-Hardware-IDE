@@ -225,10 +225,16 @@ check('a mode that is not built says so, with its cost', (await text('cost')).st
 await choose('resolution', '256x192');
 await browser.click('#test-picture');
 check('Test picture fits the SCLD 2 and shows 256 colours', await browser.waitFor(`lab.slots.video === 'scld2' && lab.machine.added.video.mode === 2`) && await browser.waitFor(`${drawn} > 200`, 8000), String(await browser.evaluate(drawn)));
-await browser.evaluate(`(() => { document.querySelectorAll('#palette i')[1].click(); const c = document.getElementById('colour'); c.value = '#123456'; c.dispatchEvent(new Event('input')); })()`);
+check('the lab counts 256 different colours on the screen', await browser.waitFor(`document.getElementById('on-screen').textContent === 'Different colours in the picture now: 256'`, 5000), await text('on-screen'));
+await browser.evaluate(`(() => { document.querySelectorAll('#palette i')[1].click();
+  for (const [id, value] of [['red', 18], ['green', 52], ['blue', 86]]) { const s = document.getElementById(id); s.value = value; s.dispatchEvent(new Event('input')); } })()`);
 check('a palette colour can be changed', await browser.evaluate(`lab.machine.added.video.colour(1).join() === '18,52,86'`));
-for (const [width, height] of [[1366, 768], [1024, 600]]) {
+// Everything on the tab must be wholly inside the window, without scrolling, down to a short laptop window.
+const offScreen = `[...document.querySelectorAll('#video-panel *')].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && (r.bottom > document.querySelector('footer').getBoundingClientRect().top + 0.5 || r.right > innerWidth + 0.5); }).map((e) => e.id || e.tagName).slice(0, 5)`;
+for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 650], [1024, 600]]) {
   await browser.size(width, height); await sleep(700);
+  const out = await browser.evaluate(offScreen);
+  check(`the whole Video tab, sliders and palette, is on screen at ${width}x${height}`, out.length === 0 && await browser.evaluate(`document.getElementById('video-panel').scrollHeight <= document.getElementById('video-panel').clientHeight + 1`), out.join());
   const cut = await browser.evaluate(clipped);
   check(`nothing is cut off on the Video tab at ${width}x${height}`, cut.length === 0, cut.join());
   await browser.shot(`video-${width}x${height}`);

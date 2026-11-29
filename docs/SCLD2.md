@@ -21,6 +21,9 @@ The part is also fitted, with 0 banks, when only the SCLD 2 is: its slots are ho
 - Lines follow one another from the top (no 2068 interleave). Mode 2: a byte a pixel, 256 bytes a line.
   Mode 1: two pixels a byte, left in the high half, 128 bytes a line (uses `$E0-$E2`).
 - Mode 1 uses palette entries 0-15. At reset those are the stock colours; entry n from 16 up is n as RRRGGGBB.
+  **So the reset palette has only 249 different colours** (seven stock ones come up again; stock white is also the
+  grey of the border). The demo and test picture load 256 different ones (all as RRRGGGBB). Open: whether reset
+  should give 256 different colours instead.
 - Border, frame timing and interrupt are the stock chip's. The stock display RAM and modes are untouched.
 - Choices made for this first step, **open to change**: 24-bit palette; video RAM separate from added memory;
   one picture (no second page, no scrolling).
@@ -48,7 +51,7 @@ numbers kept for video (`$E0-$FE` is at most 248K, and was to be shared).
 | | Demo (button in the lab) | Speed test (Compare tab) |
 |---|---|---|
 | Memory | `demos/memory-banks.tap`: marks every bank and reads all back | Bank switching |
-| SCLD 2 | `demos/scld2-colours.tap`: 256 colours, SPACE, 16 colours, SPACE, stock | SCLD 2 screen fill: 0.293 s at 1x, 0.037 s at 8x in the simulator |
+| SCLD 2 | `demos/scld2-colours.tap`: 256 different colours in four blocks, SPACE, 16 colours, SPACE, stock | SCLD 2 screen fill: 0.293 s at 1x, 0.037 s at 8x in the simulator |
 
 Both use slot 5 (`$A000`). That it is safe under Leap is reported, **not verified**.
 

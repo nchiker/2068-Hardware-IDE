@@ -1,5 +1,20 @@
 # Status
 
+## ROM work, step 2: `MOVE "PUT",n` takes any numeric expression (2026-11-29)
+Read by the stock ROM's own routines (`ROM_EXPANSION.md`). `basic` 30 / 30.
+- **Next:** design the extension ROM: where its code lives, how BASIC reaches it, and how to be free of the
+  `ON ERR` limits (`STOP` trapped, two lines in every program, code in ordinary RAM). Then Timex banks.
+
+## From the owner's first look at memory and video (2026-11-29)
+- "I can't tell the 256 color demo is 256 colors": it showed **249**. Fixed: demo and test picture show 256
+  different colours in four 8x8 blocks; the **Video** tab counts the colours in the picture.
+- The colour change control went off the screen. The browser's pop-up chooser is replaced by sliders in the panel;
+  the palette shrinks in short windows. Tested on screen at 1920x1080, 1366x768, 1280x650 and 1024x600.
+- **The owner looked again: "looking good - I'm happy with the results."** For later, noted in `PROJECT_PLAN.md`:
+  redesign the UI (getting busy) and expand the demos.
+- Open: whether the reset palette should hold 256 different colours too
+  (`SCLD2.md`).
+
 ## ROM work, experiment 1: `ON ERR` commands, no ROM change (2026-11-29)
 Works in the simulator: `MOVE "PUT",n` / `MOVE "GET",n` keep screens in added memory. Results and limits:
 `ROM_EXPANSION.md`, end. On branch `rom-work`; `main` does not yet have memory, SCLD 2 or this.

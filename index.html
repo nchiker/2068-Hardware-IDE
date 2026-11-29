@@ -71,9 +71,15 @@
         <button id="stock-picture">Stock picture</button>
         <button id="video-demo" title="Fits the SCLD 2 if needed, then loads and runs a 2068 program. SPACE moves it on.">Demo</button>
       </div>
+      <p id="on-screen" role="status"></p>
       <p id="palette-title" class="note"></p>
+      <div id="edit-colour" hidden>
+        <p id="edit-name" class="note"></p>
+        <label>Red <input type="range" id="red" min="0" max="255"><output id="red-value"></output></label>
+        <label>Green <input type="range" id="green" min="0" max="255"><output id="green-value"></output></label>
+        <label>Blue <input type="range" id="blue" min="0" max="255"><output id="blue-value"></output></label>
+      </div>
       <div id="palette"></div>
-      <label id="edit-colour" hidden><span id="edit-name"></span><input type="color" id="colour"></label>
     </section>
     <section id="pi-panel" hidden>
       <p id="pi-status" class="note" role="status"></p>

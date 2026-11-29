@@ -208,6 +208,12 @@ Later, unplanned: ROM-visible bank expansion in the style the manual sketches (t
 eleven "proposed expansion banks" [V manual 3.3.2]; how the ROM would drive them is not researched [?]);
 storage devices; a TS3068 preset; share links.
 
+**Later items from the owner (2026-11-29), after first seeing memory and video:**
+- **Redesign the UI at some point:** it is getting busy (D11's one screen with side panels now holds seven machine
+  menus and four tabs). Not now. Until then, keep the one-screen rules and avoid adding controls without need.
+- **Expand the demos** going forward. Today: memory banks, SCLD 2 colours, BASIC `MOVE`, and the Pi pins (parked).
+  Which new ones is not decided.
+
 ---
 
 ## 5. Test and accuracy strategy

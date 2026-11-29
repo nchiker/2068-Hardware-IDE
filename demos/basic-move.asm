@@ -5,7 +5,7 @@
 ; BASIC error handler then calls this code, which reads the failed statement, does the work, and moves ERRS on
 ; one so that ON ERR CONTINUE carries on AFTER the statement instead of failing on it again.
 ; USR returns 1 when done; 0 when this was not our command, so BASIC can report the error.
-; n must be written as a number: variables and sums are not read.
+; n can be any numeric expression (a number, a variable, a sum). The ROM's own routines read it.
 ; Written for TS2068 Hardware Lab (MIT).  Build: node demos/basic-tape.mjs
 
 PROG    equ $5C53
@@ -25,10 +25,29 @@ T_REM   equ $EA
 NUMBER  equ $0E                 ; marks the 5-byte binary form after a number's digits
 ENTER   equ $0D
 
+; Stock ROM routines (Technical Manual listing; the bytes at both addresses checked against roms/ts2068-0.rom).
+; They are NOT in Leap, and a changed ROM could move them.
+CHADD   equ $5C5D               ; where the ROM is reading
+STKEND  equ $5C65               ; top of the calculator's number stack
+TEM6    equ $1BE5               ; read a numeric expression from CHADD onto that stack
+FP2BC   equ $3160               ; take it off, rounded: BC = its size; NZ if negative, carry if it does not fit
+TOOBIG  equ $90                 ; first byte of a stacked number this large or more: 32,768 and up
+
         DEVICE ZXSPECTRUM48
         org $8000
 
-main:   ld a,(ERRT)
+; An expression the ROM cannot read (an unknown variable, a string) raises an ordinary BASIC error while we are
+; inside the handler, and the handler is then entered again with ITS OWN line in ERRC. "busy" says that happened:
+; ERRC is put back to the line of the command, so the report names it, with the ROM's error code.
+main:   ld a,(busy)
+        or a
+        jr z,.fresh
+        xor a
+        ld (busy),a
+        ld hl,(commandline)
+        ld (ERRC),hl
+        jp no
+.fresh: ld a,(ERRT)
         cp BADDEVICE
         jp nz,no
         call findline           ; HL = text of line ERRC
@@ -58,35 +77,10 @@ main:   ld a,(ERRT)
         jp nz,no
         inc hl
         call spaces
-.digits:                        ; step over the digits to the binary form
-        cp NUMBER
-        jr z,.number
-        sub '0'
-        cp 10
-        jp nc,no
-        inc hl
-        ld a,(hl)
-        jr .digits
-.number:
-        inc hl                  ; 00, sign 00, low, high, 00
-        ld a,(hl)
-        or a
+        call number16           ; the expression after the comma; HL = what follows it
         jp nz,no
-        inc hl
         ld a,(hl)
-        or a
-        jp nz,no
-        inc hl
-        ld a,(hl)
-        ld (bank),a
-        inc hl
-        ld a,(hl)
-        or a
-        jp nz,no
-        inc hl
-        inc hl
-        call spaces
-        cp ':'                  ; nothing may follow the number
+        cp ':'                  ; nothing may follow it in this statement
         jr z,.whole
         cp ENTER
         jp nz,no
@@ -126,6 +120,55 @@ main:   ld a,(ERRT)
         ld bc,1
         ret
 no:     ld bc,0
+        ret
+
+; HL = the expression. Z, bank = its value (0-255) and HL = the character after it.
+number16:
+        ex de,hl
+        ld a,1
+        ld (busy),a
+        ld hl,(ERRC)
+        ld (commandline),hl
+        ld hl,(CHADD)           ; the ROM is in the middle of reading line 900: put its place back afterwards
+        push hl
+        ld (CHADD),de
+        exx                     ; BASIC needs HL' back when USR returns
+        push hl
+        exx
+        rst $18                 ; A = the character at CHADD, past any spaces, as the evaluator expects
+        call TEM6
+        ld hl,(CHADD)
+        ld (after),hl
+        ld hl,(STKEND)          ; look at the result before converting it: 5 bytes below the top
+        ld de,-5
+        add hl,de
+        ld a,(hl)
+        cp TOOBIG
+        push af
+        call FP2BC              ; always taken off the stack
+        ld d,0                  ; D <> 0: negative, or it did not fit
+        jr z,.positive
+        inc d
+.positive:
+        jr nc,.fits
+        inc d
+.fits:  pop af
+        ccf                     ; carry now set if the first look said too big
+        sbc a,a                 ; $FF if so, else 0
+        or d
+        or b                    ; zero only if not too big, not negative, and below 256
+        ld a,c
+        ld (bank),a
+        exx
+        pop hl
+        exx
+        pop hl
+        ld (CHADD),hl
+        push af
+        xor a
+        ld (busy),a
+        pop af
+        ld hl,(after)
         ret
 
 ; Z and HL = the text of the program line numbered ERRC.
@@ -227,6 +270,9 @@ putword:   db "PUT"
 getword:   db "GET"
 direction: db 0
 bank:      db 0
+busy:      db 0
+commandline: dw 0
+after:     dw 0
 
         include "hw.inc"
         SAVEBIN "basic-move.bin", main, $-main

@@ -32,6 +32,7 @@ select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note { color: var(--quiet); font-size: 12px; }
 .note.bad, .note.warn { color: var(--error); }
 .note:empty { display: none; }
+#video-panel .note:empty { display: none; }
 .row, .tabs { display: flex; gap: 6px; }
 .row button, #run { padding: 4px 9px; font-size: 14px; }
 .tabs button { flex: 1; padding: 3px 8px; font-size: 14px; }
@@ -59,15 +60,20 @@ th { color: var(--quiet); }
 .banks i[data-state="picture"], .key i[data-state="picture"] { background: #d99a2b; }
 .banks i[data-state="shown"], .key i[data-state="shown"] { background: var(--accent); }
 .pair { display: grid; grid-template-columns: 3fr 2fr; gap: 6px; }
-#cost { font-size: 13px; }
+#cost, #on-screen { font-size: 13px; }
 #video-panel .row button { padding: 4px 8px; font-size: 13px; }
 #video-panel button:disabled { opacity: 0.45; cursor: default; }
-#palette { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; width: 100%; max-width: 208px; }
+/* The palette is square: it gives up size in a short window, so the panel still fits. */
+#palette { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; width: clamp(128px, calc(100vh - 465px), 224px); flex: none; align-self: center; }
+#video-panel { overflow: hidden auto; }                    /* only a very short window ever needs to scroll */
+#video-panel > * { flex: none; }
 #palette[hidden], #edit-colour[hidden], #added[hidden], #map-note[hidden] { display: none; }
 #palette i { aspect-ratio: 1; cursor: pointer; }
 #palette i.chosen { outline: 2px solid var(--text); outline-offset: -1px; }
-#edit-colour { flex-direction: row; align-items: center; gap: 8px; }
-#edit-colour input { width: 44px; height: 22px; padding: 0; border: 0; background: none; }
+#edit-colour { display: flex; flex-direction: column; gap: 2px; }
+#edit-colour label { display: grid; grid-template-columns: 38px 1fr 26px; align-items: center; gap: 6px; }
+#edit-colour input { width: 100%; min-width: 0; height: 18px; }
+#edit-colour output { text-align: right; font: 12px ui-monospace, monospace; }
 /* A short window: each name sits beside its menu, so the Machine panel still fits. */
 @media (max-height: 700px) {
   #machine-panel { gap: 6px; }
