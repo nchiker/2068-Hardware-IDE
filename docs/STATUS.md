@@ -1,11 +1,14 @@
 # Status
 
+## Extension ROM, build step 1: done, in tests only (2026-11-29)
+BASIC goes into ROM bank `$F0` and back through a 29-byte change at `$25E1`, applied in memory. `extension` 25 / 25.
+Results and limits: `EXTENSION_ROM.md`, end. On branch `extension-rom`.
+- **Next:** step 2, calling ROM routines from the bank (3 bytes of stub left; the least proven part).
+
 ## Extension ROM: short design written (2026-11-29)
 `EXTENSION_ROM.md`. Checked in scratch experiments (ROM copy changed in memory only): all four spare commands can
 return to BASIC through the jump at `$25E1` with no `ON ERR`; interrupts ran no code in slot 1. The way in, way
 out and ROM calls are **on paper only**. `basic-tape.mjs` learned `FORMAT`, `CAT`, `ERASE`.
-- **Next:** build step 1, in tests only.
-
 ## ROM work, step 2: `MOVE "PUT",n` takes any numeric expression (2026-11-29)
 Read by the stock ROM's own routines (`ROM_EXPANSION.md`). `basic` 30 / 30.
 - **Next:** design the extension ROM: where its code lives, how BASIC reaches it, and how to be free of the

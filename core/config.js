@@ -77,7 +77,7 @@ export async function sha256(bytes) {
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
 // The machine returned has added = { memory, video }: the invented parts, or null.
-export function machineFor(slots, roms, { piHost, ...options } = {}) {
+export function machineFor(slots, roms, { piHost, extensionRom = null, ...options } = {}) {
   const kb = ADDED_KB[slots.memory] ?? 0;
   let video = null, memory = null;
   const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
@@ -85,8 +85,8 @@ export function machineFor(slots, roms, { piHost, ...options } = {}) {
   const extra = [];
   const build = () => {
     const parts = [];
-    if (kb || video) {
-      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video });
+    if (kb || video || extensionRom) {                     // extensionRom: used by tests only, so far
+      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, extension: extensionRom });
       extra.push(memory);                                  // its memory slots serve video RAM too
       parts.push(memory);
     }

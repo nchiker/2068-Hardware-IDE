@@ -1,4 +1,4 @@
-# Extension ROM: short design (2026-11-29; no ROM file changed, nothing built)
+# Extension ROM: design and build (2026-11-29; no ROM file is changed)
 
 **Aim:** new BASIC commands with no setup lines, `ON ERR` left to the program, `STOP` normal, no BASIC memory used.
 Lab bank design first, Timex's later (`ROM_EXPANSION.md`).
@@ -61,3 +61,27 @@ design needs its own version of the second, and of how the extension itself is r
    articles name other blocked-off places, **not checked**.
 3. `MOVE`, with the cases in `tests/basic.mjs` and no `ON ERR`.
 4. A **ROM** menu choice, "Classic + extension", and its demo.
+
+## Step 1: built, in tests only (2026-11-29)
+**BASIC goes into the ROM bank and comes back.** The bank only steps over the statement. Source: `rom-ext/`
+(`stub.asm`, `extension.asm`, `build.mjs`); test `node tests/extension.mjs` (25 checks, needs sjasmplus). The
+stub is applied to a copy of the HOME ROM in memory; a ROM whose 32 bytes differ from stock is refused. Not in the
+app yet.
+
+| Claim | Result |
+|---|---|
+| Size of the stub | **29 of 32 bytes**; nothing else in the ROM changes |
+| Way in and way out | 107 commands each way, at 1x, and at 8x with added memory; `B` held the token (`$CF-$D2`); slot 1 given back. Way out uses the stock ROM's `RET` at `$3045` |
+| No setup in BASIC | no `ON ERR`; a program's own `ON ERR` caught only its own error; `STOP` normal |
+| Nothing fitted, or memory without the bank | all four commands report what the stock ROM reports |
+| Start-up | RAM and processor state after 300 frames equal the stock ROM's, in four set-ups |
+| Entering lines | one good and one bad `MOVE` line: accepted and refused as on the stock ROM |
+| Interrupts | forced at every instruction reached in the stub, the bank, the way out and the final `RET` (88, at 44 places): the program still finished |
+| Does the interrupt READ `$2000-$3FFF`? | 40 keys, alone and with each shift, held 60 frames with slot 1 full of other bytes: RAM the same as with the stock ROM there (control: 116 of the 120 cases differ from no key). This answers the earlier gap for **key reading** |
+
+**Side effect:** after a command, the chosen register (`$27`) is left at `$11`. A program must choose its register
+again. With no registers fitted the stub still writes 0 to `$27` before the stock error.
+
+**Not covered:** tape, printer and the second display file; `BREAK` inside the bank; a cartridge or `$F4` paging
+while a command runs; Leap; real hardware. Calling ROM routines from the bank is **step 2, still unproven**; the
+stub leaves 3 bytes.

@@ -7,19 +7,24 @@
 "use strict";
 
 export const MEMORY_PART_BIT = 0, MEMORY_VERSION = 1;
-export const MEM = { slot: 0x10, banks: 0x18, protect: 0x19, version: 0x1A };
+export const MEM = { slot: 0x10, banks: 0x18, protect: 0x19, version: 0x1A, extension: 0x1B };
 export const STOCK = 0xFF, VIDEO_BANK = 0xE0, BANK_SIZE = 0x2000, MOST_BANKS = VIDEO_BANK;
+export const EXTENSION_BANK = 0xF0, EXTENSION_VERSION = 1;
 
 // banks: how many 8K banks of new RAM (0-224). video: { ram, beforeWrite(tick) } or null.
-export function createMapper({ banks = 0, video = null } = {}) {
+// extension: the 8K extension ROM (docs/EXTENSION_ROM.md), shown read only as bank $F0, or null.
+export function createMapper({ banks = 0, video = null, extension = null } = {}) {
   if (banks < 0 || banks > MOST_BANKS) throw new Error(`new RAM must be 0 to ${MOST_BANKS} banks, got ${banks}`);
+  if (extension && extension.length !== BANK_SIZE) throw new Error(`an extension ROM must be ${BANK_SIZE} bytes, got ${extension.length}`);
+  const extensionRom = extension ? Uint8Array.from(extension) : null;
   const ram = new Uint8Array(banks * BANK_SIZE);            // cleared at power-on, kept through Reset
   const views = (buffer) => Array.from({ length: buffer.length / BANK_SIZE }, (_, i) => buffer.subarray(i * BANK_SIZE, (i + 1) * BANK_SIZE));
   const ramViews = views(ram), videoViews = video ? views(video.ram) : [];
   const watcher = video ? { beforeWrite: (addr, tick) => video.beforeWrite(tick) } : null;
   const slots = new Uint8Array(8).fill(STOCK);
   let protect = 0, bus;
-  const viewOf = (bank) => (bank < VIDEO_BANK ? ramViews[bank] : videoViews[bank - VIDEO_BANK]);
+  const isRom = (bank) => bank === EXTENSION_BANK && extensionRom !== null;
+  const viewOf = (bank) => (isRom(bank) ? extensionRom : bank < VIDEO_BANK ? ramViews[bank] : videoViews[bank - VIDEO_BANK]);
 
   return {
     name: 'added memory', bit: MEMORY_PART_BIT, registers: [0x10, 0x1F],
@@ -30,8 +35,8 @@ export function createMapper({ banks = 0, video = null } = {}) {
         if (slots[c] === STOCK) continue;
         const view = viewOf(slots[c]);                        // a bank that is not there reads $FF
         map.read[c] = view ?? bus.open;
-        map.write[c] = view && !(protect & (1 << c)) ? view : bus.sink;
-        map.watch[c] = view && slots[c] >= VIDEO_BANK ? watcher : null;
+        map.write[c] = view && !isRom(slots[c]) && !(protect & (1 << c)) ? view : bus.sink;
+        map.watch[c] = view && slots[c] >= VIDEO_BANK && !isRom(slots[c]) ? watcher : null;
         map.fast[c] = 1;
       }
     },
@@ -41,11 +46,13 @@ export function createMapper({ banks = 0, video = null } = {}) {
       if (bank === STOCK) return null;
       const hex = bank.toString(16).toUpperCase().padStart(2, '0');
       if (!viewOf(bank)) return { kind: `no memory (bank $${hex})`, writable: false };
+      if (isRom(bank)) return { kind: 'Extension ROM', writable: false };
       return { kind: bank < VIDEO_BANK ? `New RAM bank ${bank}` : `Video RAM bank $${hex}`, writable: !(protect & (1 << c)) };
     },
     reset() { slots.fill(STOCK); protect = 0; },
     read(r) {
       if (r < MEM.slot + 8) return slots[r - MEM.slot];
+      if (r === MEM.extension) return extensionRom ? EXTENSION_VERSION : 0;
       return r === MEM.banks ? banks : r === MEM.protect ? protect : r === MEM.version ? MEMORY_VERSION : 0;
     },
     write(r, value) {
