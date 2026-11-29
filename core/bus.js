@@ -12,9 +12,17 @@ const CHUNKS = 8, CHUNK_SIZE = 0x2000;
 export function createBus(devices, { speed = 1, contention = null } = {}) {
   const open = new Uint8Array(CHUNK_SIZE).fill(0xFF);        // nothing drives the data bus
   const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
-  const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS) };
+  // fast[c] = 1: invented memory is mapped there, which the video chip does not delay.
+  const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS), fast: new Uint8Array(CHUNKS) };
   const readPort = new Array(256).fill(null), writePort = new Array(256).fill(null);
   const undelayed = new Uint8Array(256);                     // ports of invented hardware the video chip leaves alone
+
+  // delayed[c] = 1: memory cycles in chunk c wait for the video chip. Worked out when the mapping or the delay
+  // model changes, so that a memory cycle only has to look it up.
+  const delayed = new Uint8Array(CHUNKS);
+  const refreshDelays = () => {
+    for (let c = 0; c < CHUNKS; c++) delayed[c] = bus.contention !== null && bus.contention.chunks[c] === 1 && map.fast[c] === 0 ? 1 : 0;
+  };
 
   const bus = {
     devices, map, open, sink,
@@ -22,18 +30,22 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     frameStart: 0,                                           // tick at which the current frame began
     speed,                                                   // as chosen
     clockDiv: ticksPerT(speed),                              // ticks per CPU T-state now (a tape can slow it)
-    contention,
+    contention,                                              // change it with setContention
+    setContention(next) { bus.contention = next; refreshDelays(); },
     setSpeed(multiple) { bus.clockDiv = ticksPerT(multiple); bus.speed = multiple; },
     signals: { exrom: false },                               // port $FF bit 7: which bank a paged chunk shows
     remap() {
-      for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; }
+      for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; map.fast[c] = 0; }
       for (const d of devices) d.mapMemory?.(map, bus);      // slot order: a later device wins
+      refreshDelays();
     },
     // The byte a read would return, taking no time (for debuggers and tests).
     peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
   };
 
   const isContended = (addr) => bus.contention !== null && bus.contention.chunks[addr >>> 13] === 1;
+  // Memory cycles are delayed by address, unless invented memory is mapped there. Ports go by address alone.
+  const isDelayed = (addr) => delayed[addr >>> 13] === 1;
   const wait = () => { bus.ticks += waitTicks(bus.contention.table, bus.ticks, bus.frameStart); };
   const pass = (t) => { bus.ticks += t * bus.clockDiv; };
 
@@ -51,19 +63,19 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
 
   const cpuBus = {
     fetch(addr) {
-      if (isContended(addr)) wait();
+      if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(4);
       return value;
     },
     read(addr) {
-      if (isContended(addr)) wait();
+      if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(3);
       return value;
     },
     write(addr, value) {
-      if (isContended(addr)) wait();
+      if (isDelayed(addr)) wait();
       const c = addr >>> 13, watcher = map.watch[c];
       if (watcher !== null) watcher.beforeWrite(addr, bus.ticks);
       map.write[c][addr & 0x1FFF] = value;
@@ -71,7 +83,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     },
     // Internal cycles with an address on the bus are delayed one by one, like memory accesses.
     idle(addr, n) {
-      if (!isContended(addr)) { pass(n); return; }
+      if (!isDelayed(addr)) { pass(n); return; }
       for (let i = 0; i < n; i++) { wait(); pass(1); }
     },
     in(port) {

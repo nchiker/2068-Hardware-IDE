@@ -216,6 +216,47 @@ await browser.choose('#file', path('../../Leap-IDE/arcade/build/play-breakout.dc
 check('a cartridge brings the classic ROM back', await browser.waitFor(`lab.slots.rom === 'stock' && lab.machine.memory.hasCartridge`) && (await text('message')).includes('classic ROM'));
 await browser.click('#eject');
 
+// ---- added memory and the SCLD 2 ----------------------------------------------------------------------------
+await browser.size(1366, 768);
+await choose('speed', '1');
+await browser.click('#tab-video');
+await choose('resolution', '640x480');
+check('a mode that is not built says so, with its cost', (await text('cost')).startsWith('300K of video RAM (38 banks)') && (await text('cost')).endsWith('Not built yet.') && await browser.evaluate(`document.getElementById('test-picture').disabled`), await text('cost'));
+await choose('resolution', '256x192');
+await browser.click('#test-picture');
+check('Test picture fits the SCLD 2 and shows 256 colours', await browser.waitFor(`lab.slots.video === 'scld2' && lab.machine.added.video.mode === 2`) && await browser.waitFor(`${drawn} > 200`, 8000), String(await browser.evaluate(drawn)));
+await browser.evaluate(`(() => { document.querySelectorAll('#palette i')[1].click(); const c = document.getElementById('colour'); c.value = '#123456'; c.dispatchEvent(new Event('input')); })()`);
+check('a palette colour can be changed', await browser.evaluate(`lab.machine.added.video.colour(1).join() === '18,52,86'`));
+for (const [width, height] of [[1366, 768], [1024, 600]]) {
+  await browser.size(width, height); await sleep(700);
+  const cut = await browser.evaluate(clipped);
+  check(`nothing is cut off on the Video tab at ${width}x${height}`, cut.length === 0, cut.join());
+  await browser.shot(`video-${width}x${height}`);
+}
+await browser.size(1366, 768);
+await browser.click('#stock-picture');
+check('and back to the stock picture', await browser.waitFor(`lab.machine.added.video.mode === 0 && ${drawn} < 20`));
+await browser.click('#video-demo');
+check('the video demo runs with one click', await browser.waitFor(`lab.machine.added.video.mode === 2 && lab.machine.added.memory.slots[5] !== 255`, 90000));
+await browser.click('#tab-memory');
+await choose('video', 'scld');
+await browser.click('#memory-demo');
+check('the memory demo fits memory and runs with one click', await browser.waitFor(`lab.slots.memory === 'plus-128k'`) && await screenHas('GOOD   016', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+check('the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
+await choose('memory', 'plus-1792k');
+await choose('video', 'scld2');
+check('1,792K and video RAM show as 224 and 6 banks', await browser.waitFor(`document.querySelectorAll('#banks i').length === 224 && document.querySelectorAll('#video-banks i').length === 6`, 5000));
+for (const [width, height] of [[1366, 768], [1024, 600]]) {
+  await browser.size(width, height); await sleep(700);
+  const cut = await browser.evaluate(clipped);
+  check(`nothing is cut off on the Memory tab with everything fitted at ${width}x${height}`, cut.length === 0, cut.join());
+  await browser.shot(`memory-${width}x${height}`);
+}
+await browser.size(1366, 768);
+await choose('memory', 'stock-48k');
+await choose('video', 'scld');
+await browser.click('#eject');
+
 // ---- the Raspberry Pi part, with pretend pins --------------------------------------------------------------
 await browser.size(1366, 768);
 await browser.evaluate(`document.getElementById('message').textContent = ''`);

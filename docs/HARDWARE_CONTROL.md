@@ -3,8 +3,8 @@
 **Status:** the design is agreed: the owner asked for the proposal to be revised with the review's
 recommendations (2026-11-28; `HARDWARE_CONTROL_REVIEW.md`). **The two port numbers are provisional** until
 `probes/ports.asm` has run on the real machines. **Built (2026-11-29):** the port pair, `$00-$07`, the empty
-memory slots, never-delayed ("Successor") port timing, and the Raspberry Pi part (`PI_HARDWARE.md`). **Not built:**
-speed, memory, video, sound, keyboard, "Add-on" timing.
+memory slots, never-delayed ("Successor") timing, added memory, the first SCLD 2 modes (`SCLD2.md`) and the
+Raspberry Pi part (`PI_HARDWARE.md`). **Not built:** speed, sound, keyboard, "Add-on" timing.
 
 New parts (memory, video, sound, keyboard, speed) are found and controlled through one pair of ports and a set
 of 8-bit registers. The idea follows the Spectrum Next's (`IDEAS_SPECNEXT.md`); the numbers are our own.
@@ -56,7 +56,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
 | `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
 | `$26-$2F` | kept for the keyboard |
-| `$40-$7F` | video **control** only. Video memory is reached through memory slots or index and data registers |
+| `$40-$7F` | video **control** only (`SCLD2.md`). Video memory is reached through memory slots (banks `$E0-$E5`) or index and data registers |
 | `$80-$9F` | sound |
 | `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |
 | other | free |

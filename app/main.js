@@ -223,9 +223,10 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
-  const romChanged = slots.rom !== settings.slots.rom, extrasChanged = slots.extras !== settings.slots.extras;
+  const romChanged = slots.rom !== settings.slots.rom;
+  const partsChanged = ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);
   settings.slots = { ...slots };
-  if (romChanged || extrasChanged) {
+  if (romChanged || partsChanged) {
     // A different ROM or new hardware is a different machine: it starts afresh. A cartridge stays only with the
     // classic ROM, and choosing a ROM here takes out your own ROM files.
     if (romChanged) {
@@ -241,6 +242,17 @@ function setSlots(slots) {
     machine.setContention(slots.contention);
   }
   store.set('settings', settings);
+}
+
+// A demo is a tape for the classic ROM. It fits what it needs, then loads and runs with no typing.
+async function runDemo(name, needs) {
+  const response = await fetch(new URL(`../demos/${name}.tap`, import.meta.url));
+  if (!response.ok) return say(`Could not load the demo ${name}.`, true);
+  const bytes = await response.arrayBuffer();
+  if (customRoms()) return say('Demos need the classic ROM: press Eject to take your own ROM out.', true);
+  setSlots({ ...settings.slots, rom: 'stock', ...needs });
+  if (paused) setPaused(false);
+  await loadFile(new File([bytes], `${name}.tap`));
 }
 
 async function saveMachine() {
@@ -404,6 +416,7 @@ async function start() {
   lab = createLab({
     machine: () => machine, slots: () => settings.slots, setSlots, roms: () => roms, customRoms,
     save: saveMachine, open: () => $('file').click(),
+    runDemo: (name, needs) => runDemo(name, needs).catch((error) => say(`Could not run the demo: ${error.message}`, true)), say,
     pi: () => ({ host: piHost, pretend: piPretend, realPins: info.real === true }),
     hold(on) {
       held = on;

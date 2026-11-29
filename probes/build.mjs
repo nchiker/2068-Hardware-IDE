@@ -12,9 +12,10 @@ const ORG = 32768;
 const CLEAR = 0xFD, LOAD = 0xEF, CODE = 0xAF, RANDOMIZE = 0xF9, USR = 0xC0, STOP = 0xE2;
 
 const name = process.argv[2] ?? 'paging';
-if (!['paging', 'ports', 'pi-pins'].includes(name)) throw new Error('which program: paging, ports or pi-pins');
+const DEMOS = ['pi-pins', 'memory-banks', 'scld2-colours'];
+if (!['paging', 'ports', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
 // Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
-const demo = name === 'pi-pins', SOURCE = demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
+const demo = DEMOS.includes(name), SOURCE = demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
 execFileSync('sjasmplus', ['--nologo', '--msg=war', `${name}.asm`], { cwd: SOURCE, stdio: 'inherit' });
 const code = readFileSync(SOURCE + `${name}.bin`);
 rmSync(SOURCE + `${name}.bin`);
@@ -38,5 +39,5 @@ const blocks = [
 ];
 writeFileSync(TAPES + `${name}.tap`, toTap(blocks));
 const wav = toWav(blocks);
-if (!demo) writeFileSync(TAPES + `${name}.wav`, wav);          // the Pi demo cannot run on a real 2068
+if (!demo) writeFileSync(TAPES + `${name}.wav`, wav);          // demos need hardware a real 2068 lacks
 console.log(demo ? `${name}: ${code.length} bytes of code; demos/${name}.tap` : `${name}: ${code.length} bytes of code; tapes/${name}.wav is ${((wav.length - 44) / wav.readUInt32LE(24)).toFixed(0)} s`);

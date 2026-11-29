@@ -39,6 +39,12 @@ Video devices add: `isVideo`, `runTo(tick)`, `nextFrame(tick)`, `irqEnabled()`, 
 - **Machine files** (`core/config.js`): `slots` name what is fitted. A new device adds a choice to a slot (or a
   slot, with a new file version).
 
+- **Invented memory:** a device sets `map.fast[c] = 1` where it maps memory the video chip must not delay. Change
+  the delay model with `bus.setContention`, never by assigning it. Measure speed after touching the bus: a
+  computed property there once halved it with every test passing.
+- **A new picture:** set the stock chip's `picture` to `paint(pixels, y, sy, from, to)`; it keeps the beam, border
+  and interrupt. Call its `runTo(tick)` before changing what is drawn (`core/scld2.js`).
+
 ## Rules
 1. **Mapping order is slot order; a later device wins.** Call `bus.remap()` after any paging change.
 2. **Port claims are first come, so order matters.** The border takes **any even port**. A device that decodes a

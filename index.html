@@ -29,8 +29,9 @@
     <label>Preset <select id="preset"></select></label>
     <label>Processor <select id="speed"></select></label>
     <label>Video delays <select id="contention"></select></label>
+    <label>Memory <select id="memory" title="Added RAM, in 8K banks reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
+    <label>Video <select id="video" title="The SCLD 2 starts as the stock chip until software turns a new mode on. Changing it restarts the machine."></select></label>
     <label>Extras <select id="extras" title="New hardware, reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
-    <p class="note">Memory 48K · stock video · one sound chip</p>
     <p id="boots" class="note"></p>
     <p id="caveat" class="note warn"></p>
     <div class="row"><button id="save-machine">Save machine</button><button id="open-machine">Open…</button></div>
@@ -39,13 +40,37 @@
   <aside id="tools-panel" aria-label="Look and compare">
     <div class="tabs" role="tablist">
       <button id="tab-memory" role="tab" aria-selected="true">Memory</button>
+      <button id="tab-video" role="tab" aria-selected="false">Video</button>
       <button id="tab-compare" role="tab" aria-selected="false">Compare</button>
       <button id="tab-pi" role="tab" aria-selected="false">Pi</button>
     </div>
     <section id="memory-panel">
       <table><tbody id="map"></tbody></table>
       <p id="ports" class="note"></p>
-      <p class="note">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
+      <p class="note" id="map-note">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
+      <div id="added" hidden>
+        <p id="added-title" class="note"></p>
+        <div id="banks" class="banks"></div>
+        <p id="video-title" class="note"></p>
+        <div id="video-banks" class="banks"></div>
+        <p class="note key"><i data-state="shown"></i> in a slot <i data-state="used"></i> has data <i data-state="picture"></i> picture</p>
+      </div>
+      <button id="memory-demo" title="Fits added memory if there is none, then loads and runs the demo.">Run memory demo</button>
+    </section>
+    <section id="video-panel" hidden>
+      <div class="pair">
+        <label>Resolution <select id="resolution"></select></label>
+        <label>Colours <select id="colours"></select></label>
+      </div>
+      <p id="cost" role="status"></p>
+      <div class="row">
+        <button id="test-picture" title="Fits the SCLD 2 if needed and draws every colour of this mode.">Test picture</button>
+        <button id="stock-picture">Stock picture</button>
+        <button id="video-demo" title="Fits the SCLD 2 if needed, then loads and runs a 2068 program. SPACE moves it on.">Demo</button>
+      </div>
+      <p id="palette-title" class="note"></p>
+      <div id="palette"></div>
+      <label id="edit-colour" hidden><span id="edit-name"></span><input type="color" id="colour"></label>
     </section>
     <section id="pi-panel" hidden>
       <p id="pi-status" class="note" role="status"></p>

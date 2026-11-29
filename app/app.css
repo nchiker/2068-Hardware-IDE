@@ -49,6 +49,32 @@ th { color: var(--quiet); }
 #pins button { padding: 1px 6px; font: 12px/1.5 ui-monospace, monospace; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pins button[data-kind="off"] { color: var(--quiet); }
 #pins button[data-kind="out"] { border-color: var(--accent); }
+/* Added memory: one small square a bank, 32 to a row. */
+#added { display: flex; flex-direction: column; gap: 4px; }
+.banks { display: grid; grid-template-columns: repeat(32, 1fr); gap: 1px; }
+.banks i, .key i { display: block; aspect-ratio: 1; background: var(--button); box-shadow: inset 0 0 0 1px var(--line); }
+.key { display: flex; align-items: center; gap: 4px; }
+.key i { display: inline-block; width: 9px; }
+.banks i[data-state="used"], .key i[data-state="used"] { background: var(--quiet); }
+.banks i[data-state="picture"], .key i[data-state="picture"] { background: #d99a2b; }
+.banks i[data-state="shown"], .key i[data-state="shown"] { background: var(--accent); }
+#memory-demo { align-self: flex-start; padding: 4px 9px; font-size: 14px; }
+.pair { display: grid; grid-template-columns: 3fr 2fr; gap: 6px; }
+#cost { font-size: 13px; }
+#video-panel .row button { padding: 4px 8px; font-size: 13px; }
+#video-panel button:disabled { opacity: 0.45; cursor: default; }
+#palette { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; width: 100%; max-width: 208px; }
+#palette[hidden], #edit-colour[hidden], #added[hidden], #map-note[hidden] { display: none; }
+#palette i { aspect-ratio: 1; cursor: pointer; }
+#palette i.chosen { outline: 2px solid var(--text); outline-offset: -1px; }
+#edit-colour { flex-direction: row; align-items: center; gap: 8px; }
+#edit-colour input { width: 44px; height: 22px; padding: 0; border: 0; background: none; }
+/* A short window: each name sits beside its menu, so the Machine panel still fits. */
+@media (max-height: 700px) {
+  #machine-panel { gap: 6px; }
+  #machine-panel label { display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 6px; }
+  #machine-panel select { font-size: 13px; padding: 3px 2px; min-width: 0; }
+}
 /* ?appliance: only the picture, and a message if something needs saying. */
 body.appliance header, body.appliance aside, body.appliance #status, body.appliance #help { display: none; }
 body.appliance #stage { margin: 0; }

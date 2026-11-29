@@ -1,9 +1,12 @@
 // The lab panels: choose the machine, watch its memory map, and compare two machines on a benchmark.
 "use strict";
 
-import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_LABELS, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
+import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_LABELS, MEMORY_LABELS, VIDEO_LABELS, ADDED_KB, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
 import { USABLE_PINS } from '../core/pi-part.js';
+import { MODES, RESOLUTIONS, COLOURS, screenCost, testPicture } from '../core/scld2.js';
+import { STOCK, VIDEO_BANK, BANK_SIZE } from '../core/mapper.js';
+import { cpuHz } from '../core/clock.js';
 
 const $ = (id) => document.getElementById(id);
 const CUSTOM = 'custom', THIS = 'this';
@@ -12,7 +15,7 @@ const fill = (select, options) => select.replaceChildren(...options.map(([value,
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// app: { machine(), slots(), setSlots(slots), roms(), customRoms(), save(), open(), hold(on), pi() }
+// app: { machine(), slots(), setSlots(slots), roms(), customRoms(), save(), open(), hold(on), pi(), runDemo(name, needs), say(text) }
 export function createLab(app) {
   fill($('preset'), [...PRESETS.map((p, i) => [String(i), p.name]), [CUSTOM, 'Your own']]);
   $('preset').options[PRESETS.length].disabled = true;
@@ -20,6 +23,11 @@ export function createLab(app) {
   fill($('speed'), SLOTS.speed.map((s) => [String(s), speedLabel(s)]));
   fill($('contention'), SLOTS.contention.map((c) => [c, CONTENTION_LABELS[c]]));
   fill($('extras'), SLOTS.extras.map((e) => [e, EXTRAS_LABELS[e]]));
+  fill($('memory'), SLOTS.memory.map((m) => [m, MEMORY_LABELS[m]]));
+  fill($('video'), SLOTS.video.map((v) => [v, VIDEO_LABELS[v]]));
+  fill($('resolution'), RESOLUTIONS.map(([w, h]) => [`${w}x${h}`, `${w}×${h}`]));
+  fill($('colours'), COLOURS.map((c) => [String(c), String(c)]));
+  $('colours').value = '256';
   fill($('bench'), BENCHMARKS.map((b) => [b.id, b.name]));
   fill($('other'), PRESETS.map((p, i) => [String(i), p.name]));
   $('other').value = '1';
@@ -48,12 +56,15 @@ export function createLab(app) {
     $('speed').value = String(slots.speed);
     $('contention').value = slots.contention;
     $('extras').value = slots.extras;
+    $('memory').value = slots.memory;
+    $('video').value = slots.video;
     // No real TS2068 runs faster than stock, so how the video chip would treat it is our own assumption.
     $('caveat').textContent = slots.speed > 1 && slots.contention !== 'none'
       ? 'No real 2068 runs this fast: how video delays treat it is our assumption.' : '';
     showBoot();
     updateMap(true);
     updatePins(true);
+    updateVideo(true);
   }
 
   const change = (changes) => { app.setSlots({ ...app.slots(), ...changes }); show(); };
@@ -66,6 +77,10 @@ export function createLab(app) {
   onChoice('speed', (value) => change({ speed: Number(value) }));
   onChoice('contention', (value) => change({ contention: value }));
   onChoice('extras', (value) => change({ extras: value }));
+  onChoice('memory', (value) => change({ memory: value }));
+  onChoice('video', (value) => change({ video: value }));
+  onChoice('resolution', () => updateVideo(true));
+  onChoice('colours', () => updateVideo(true));
   onChoice('bench', () => showAbout());
   onChoice('other', () => {});
   const onButton = (id, action) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); action(); });
@@ -74,7 +89,7 @@ export function createLab(app) {
 
   // ---- tabs ---------------------------------------------------------------------------------------------
   let tab = 'memory';
-  const TABS = ['memory', 'compare', 'pi'];
+  const TABS = ['memory', 'video', 'compare', 'pi'];
   for (const name of TABS) {
     onButton(`tab-${name}`, () => {
       tab = name;
@@ -84,6 +99,7 @@ export function createLab(app) {
       }
       updateMap(true);
       updatePins(true);
+      updateVideo(true);
     });
   }
   onButton('lab-toggle', () => document.body.classList.toggle('lab-open'));
@@ -97,7 +113,9 @@ export function createLab(app) {
   });
   let drawn = '';
   function updateMap(force = false) {
+    updateVideo(force);
     if (tab !== 'memory') return;
+    updateBanks();
     const machine = app.machine(), map = memoryMap(machine);
     const ports = `$F4 = $${hex(machine.memory.f4, 2)}   $FF = $${hex(machine.video.portFF, 2)}   screen mode ${machine.video.portFF & 7}`;
     const now = JSON.stringify(map) + ports;
@@ -111,6 +129,86 @@ export function createLab(app) {
       delay.textContent = chunk.delayed ? 'delayed' : '';
     });
     $('ports').textContent = ports;
+  }
+
+  // ---- added memory and video memory, bank by bank --------------------------------------------------------
+  const cell = () => document.createElement('i');
+  const hasData = (bytes) => new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4).some((v) => v !== 0);
+  let banksDrawn = '';
+  function drawBanks(box, count, ram, first, mapper, pictureBanks) {
+    if (box.childElementCount !== count) box.replaceChildren(...Array.from({ length: count }, cell));
+    return Array.from({ length: count }, (_, i) => {
+      const bank = first + i;
+      const slot = [...mapper.slots].findIndex((b) => b === bank && b !== STOCK);
+      const used = hasData(ram.subarray(i * BANK_SIZE, (i + 1) * BANK_SIZE));
+      const state = slot >= 0 ? 'shown' : i < pictureBanks ? 'picture' : used ? 'used' : 'free';
+      const title = `Bank $${hex(bank, 2)}${used ? ', has data' : ''}${slot >= 0 ? `, at $${hex(slot * 0x2000, 4)}` : ''}${i < pictureBanks ? ', in the picture' : ''}`;
+      return [state, title];
+    });
+  }
+  function updateBanks() {
+    const { memory, video } = app.machine().added;
+    $('added').hidden = !memory;
+    $('map-note').hidden = memory !== null;
+    if (!memory) { banksDrawn = ''; return; }
+    const picture = video?.mode ? screenCost(256, 192, MODES[video.mode].colours, 1).banks : 0;
+    const ramCells = drawBanks($('banks'), memory.bankCount, memory.ram, 0, memory, 0);
+    const videoCells = video ? drawBanks($('video-banks'), memory.videoBanks, video.ram, VIDEO_BANK, memory, picture) : [];
+    if (!video) $('video-banks').replaceChildren();
+    const now = JSON.stringify([ramCells, videoCells]);
+    if (now === banksDrawn && $('banks').firstChild?.dataset.state) return;
+    banksDrawn = now;
+    $('added-title').textContent = memory.bankCount
+      ? `Added RAM: ${ADDED_KB[app.slots().memory].toLocaleString('en-US')}K in ${memory.bankCount} banks of 8K` : 'No added RAM';
+    $('video-title').textContent = video ? `Video RAM: 48K, banks $E0–$E5` : '';
+    for (const [box, cells] of [[$('banks'), ramCells], [$('video-banks'), videoCells]]) {
+      cells.forEach(([state, title], i) => { box.children[i].dataset.state = state; box.children[i].title = title; });
+    }
+  }
+
+  // ---- video: what a screen would cost, a test picture, the palette -------------------------------------------
+  const shape = () => {
+    const [width, height] = $('resolution').value.split('x').map(Number), colours = Number($('colours').value);
+    return screenCost(width, height, colours, cpuHz(app.slots().speed));
+  };
+  let chosenColour = 0, videoDrawn = '';
+  const swatches = Array.from({ length: 256 }, (_, n) => {
+    const swatch = document.createElement('i');
+    swatch.addEventListener('click', () => { chosenColour = n; updateVideo(true); });
+    return swatch;
+  });
+  $('palette').append(...swatches);
+  const asHex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+  $('colour').addEventListener('input', () => {
+    const video = app.machine().added.video;
+    if (!video) return;
+    video.setColour(chosenColour, [1, 3, 5].map((at) => parseInt($('colour').value.slice(at, at + 2), 16)));
+    updateVideo(true);
+  });
+  function updateVideo(force = false) {
+    if (tab !== 'video') return;
+    const cost = shape(), video = app.machine().added.video;
+    const colours = video ? Array.from({ length: 256 }, (_, n) => asHex(video.colour(n))) : [];
+    const now = JSON.stringify([cost, colours, chosenColour, video?.mode]);
+    if (!force && now === videoDrawn) return;
+    videoDrawn = now;
+    const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
+    $('cost').textContent = `${cost.bytes / 1024}K of video RAM (${cost.banks} banks). Copying a screen: ${seconds} s at ${app.slots().speed}×. `
+      + (cost.mode ? 'Works in the lab.' : 'Not built yet.');
+    $('test-picture').disabled = $('video-demo').disabled = cost.mode === null;
+    $('stock-picture').disabled = !video?.mode;
+    $('palette-title').textContent = video
+      ? `Palette, from 16.7 million colours. ${video.mode ? `On screen: ${MODES[video.mode].name}.` : 'On screen: stock picture.'}`
+      : 'The palette appears when the SCLD 2 is fitted.';
+    $('palette').hidden = $('edit-colour').hidden = !video;
+    if (!video) return;
+    swatches.forEach((swatch, n) => {
+      swatch.style.background = colours[n];
+      swatch.title = `Colour ${n}: ${colours[n]}`;
+      swatch.classList.toggle('chosen', n === chosenColour);
+    });
+    $('edit-name').textContent = `Change colour ${chosenColour} (Reset undoes it)`;
+    $('colour').value = colours[chosenColour];
   }
 
   // ---- the Pi's pins ------------------------------------------------------------------------------------
@@ -190,6 +288,17 @@ export function createLab(app) {
     }
   }
   onButton('run', compare);
+  onButton('test-picture', () => {
+    const { mode } = shape();
+    if (mode === null) return;
+    if (!app.machine().added.video) change({ video: 'scld2' });
+    testPicture(app.machine().added.video, mode);
+    app.say('Test picture drawn. “Stock picture” goes back.');
+    updateVideo(true);
+  });
+  onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); });
+  onButton('video-demo', () => app.runDemo('scld2-colours', { video: 'scld2' }));
+  onButton('memory-demo', () => app.runDemo('memory-banks', app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {}));
   showAbout();
 
   return { show, updateMap, updatePins, get comparing() { return running; } };

@@ -24,8 +24,8 @@ export function createHardwarePorts(parts = []) {
     if (r === REG.scratch) return scratch;
     if (r === REG.inverted) return scratch ^ 0xFF;
     if (r >= REG.parts && r < REG.parts + 4) return (fitted >>> ((r - REG.parts) * 8)) & 0xFF;
-    if (r >= 0x10 && r <= 0x17) return 0xFF;                 // memory slots read "stock" with no memory fitted
-    return owner[r] ? owner[r].read(r) : 0;
+    if (owner[r]) return owner[r].read(r);
+    return r >= 0x10 && r <= 0x17 ? 0xFF : 0;                // memory slots read "stock" with no memory fitted
   }
 
   const claim = (value) => ({ mask: 0xFF, value, read: true, write: true, undelayed: true });
@@ -35,10 +35,10 @@ export function createHardwarePorts(parts = []) {
     ports: [claim(SELECT_PORT), claim(DATA_PORT)],
     reset() { selected = 0; scratch = 0; for (const part of parts) part.reset?.(); },
     portRead: (port) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected)),
-    portWrite(port, value) {
+    portWrite(port, value, tick) {
       if ((port & 0xFF) === SELECT_PORT) selected = value;
       else if (selected === REG.scratch) scratch = value;
-      else owner[selected]?.write(selected, value);
+      else owner[selected]?.write(selected, value, tick);
     },
   };
 }

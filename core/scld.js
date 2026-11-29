@@ -30,6 +30,8 @@ export function createScld({ ramOf }) {
 
   const device = {
     name: 'scld', isVideo: true,
+    // null, or paint(pixels, y, sy, from, to): something else supplies the picture area (core/scld2.js).
+    picture: null,
     get portFF() { return ff; },
     get border() { return border; },
     set videoOn(on) { raster.enabled = on; },
@@ -86,6 +88,7 @@ export function createScld({ ramOf }) {
     if (x1 > SCREEN_X + SCREEN_W) pixels.fill(edge, row + Math.max(SCREEN_X + SCREEN_W, x0), row + x1);
     const from = Math.max(x0, SCREEN_X), to = Math.min(x1, SCREEN_X + SCREEN_W);
     if (to <= from) return;
+    if (device.picture !== null) { device.picture(pixels, y, sy, from, to); return; }
     const line = ((sy & 0xC0) << 5) | ((sy & 7) << 8) | ((sy & 0x38) << 2), attributeRow = (sy >> 3) << 5;
     const first = (from - SCREEN_X) >> 4, last = (to - SCREEN_X + 15) >> 4;
     if (hiRes) {

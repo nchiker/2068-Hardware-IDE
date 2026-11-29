@@ -8,6 +8,10 @@ managing the Pi), this plan changes.
 **Nothing here has run on a Raspberry Pi.** Facts about the Pi below are from general knowledge, not checked
 against its documentation.
 
+**Direction (owner, 2026-11-29):** use what is **built into the 400**: network, storage, memory and the like.
+Expansion beyond that is not part of this for now. The pins are **parked**: built, but no further work on them.
+Proposed order, not yet agreed: memory, storage, network.
+
 ## How it works
 ```
 2068 program -> ports $27 $2F -> core/pi-part.js -> host -> pretend Pi (anywhere)

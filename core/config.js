@@ -7,6 +7,8 @@ import { CPU_SPEEDS, cpuHz } from './clock.js';
 import { createHardwarePorts } from './hwregs.js';
 import { createPiPart } from './pi-part.js';
 import { createPretendPi } from './pretend-pi.js';
+import { createMapper, BANK_SIZE } from './mapper.js';
+import { createScld2 } from './scld2.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -15,11 +17,14 @@ export const SLOTS = {
   rom: ['stock', 'leap-v2'],
   speed: CPU_SPEEDS,
   contention: ['measured', 'fuse', 'none'],
-  memory: ['stock-48k'],
-  video: ['scld'],
+  memory: ['stock-48k', 'plus-128k', 'plus-512k', 'plus-1792k'],
+  video: ['scld', 'scld2'],
   sound: ['ay-8912'],
   extras: ['none', 'pi'],
 };
+export const ADDED_KB = { 'stock-48k': 0, 'plus-128k': 128, 'plus-512k': 512, 'plus-1792k': 1792 };
+export const MEMORY_LABELS = { 'stock-48k': '48K (stock)', 'plus-128k': '48K + 128K', 'plus-512k': '48K + 512K', 'plus-1792k': '48K + 1,792K' };
+export const VIDEO_LABELS = { scld: 'Stock SCLD', scld2: 'SCLD 2 (invented)' };
 export const EXTRAS_LABELS = { none: 'None', pi: 'Raspberry Pi hardware' };
 export const ROM_LABELS = { stock: 'Classic TS2068', 'leap-v2': 'Leap V2 (type in full)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
@@ -38,8 +43,9 @@ export const stockConfig = () => makeConfig(PRESETS[0].name, PRESETS[0].slots);
 export function makeConfig(name, slots, roms = { home: null, exrom: null }) {
   return { format: FORMAT, version: VERSION, name, slots: { ...slots }, roms: { ...roms } };
 }
-// A preset is about speed and the stock chips: it leaves the choice of ROM and of extras alone.
-export const HARDWARE_SLOTS = Object.keys(SLOTS).filter((k) => k !== 'rom' && k !== 'extras');
+// A preset is about speed and delays: it leaves the ROM and the added parts alone.
+const KEPT_BY_PRESETS = ['rom', 'memory', 'video', 'extras'];
+export const HARDWARE_SLOTS = Object.keys(SLOTS).filter((k) => !KEPT_BY_PRESETS.includes(k));
 // The preset these slots are, or null.
 export const presetFor = (slots) => PRESETS.find((p) => HARDWARE_SLOTS.every((k) => p.slots[k] === slots[k])) ?? null;
 
@@ -70,12 +76,30 @@ export async function sha256(bytes) {
 
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
+// The machine returned has added = { memory, video }: the invented parts, or null.
 export function machineFor(slots, roms, { piHost, ...options } = {}) {
-  const registers = slots.extras === 'pi' ? createHardwarePorts([createPiPart(piHost ?? createPretendPi())]) : null;
-  return createMachine({
+  const kb = ADDED_KB[slots.memory] ?? 0;
+  let video = null, memory = null;
+  const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
+  // The video part wraps the stock chip, which createMachine builds first; the mapper needs its video RAM.
+  const extra = [];
+  const build = () => {
+    const parts = [];
+    if (kb || video) {
+      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video });
+      extra.push(memory);                                  // its memory slots serve video RAM too
+      parts.push(memory);
+    }
+    if (video) parts.push(video);
+    if (slots.extras === 'pi') parts.push(createPiPart(piHost ?? createPretendPi()));
+    if (parts.length) extra.push(createHardwarePorts(parts));
+  };
+  const machine = createMachine({
     homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention,
-    extra: registers ? [registers] : [], ...options,
+    video: (scld) => { fitVideo?.(scld); build(); return scld; }, extra, ...options,
   });
+  machine.added = { memory, video };
+  return machine;
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
@@ -86,7 +110,7 @@ export function* bootCheck(slots, stockRoms) {
   if (!remembered.has(stockRoms)) remembered.set(stockRoms, new Map());
   const booted = remembered.get(stockRoms);
   function* screenAfterBoot(s) {
-    const key = `${s.speed},${s.contention},${s.extras}`;
+    const key = `${s.speed},${s.contention},${s.memory},${s.video},${s.extras}`;
     if (!booted.has(key)) {
       const m = machineFor(s, stockRoms);
       m.video.videoOn = false;                            // only memory is compared
@@ -111,13 +135,15 @@ export function bootsStockRom(slots, stockRoms) {
 export function memoryMap(machine) {
   const mode = machine.video.portFF & 7;
   return Array.from({ length: 8 }, (_, c) => {
-    const { kind, writable } = machine.memory.describe(c);
+    const added = machine.added?.memory?.describe(c);
+    const { kind, writable } = added ?? machine.memory.describe(c);
     const files = [];                               // display files the video chip is reading, if in HOME RAM
-    if (c === 2 && mode !== 1) files.push('screen');
-    if (c === 3 && mode !== 0) files.push('screen');
+    const stockPicture = !machine.added?.video?.mode;
+    if (!added && stockPicture && c === 2 && mode !== 1) files.push('screen');
+    if (!added && stockPicture && c === 3 && mode !== 0) files.push('screen');
     return {
       start: c * 0x2000, end: c * 0x2000 + 0x1FFF, kind, writable,
-      delayed: machine.bus.contention !== null && machine.bus.contention.chunks[c] === 1,
+      delayed: !added && machine.bus.contention !== null && machine.bus.contention.chunks[c] === 1,
       note: files.join(' '),
     };
   });

@@ -1,5 +1,23 @@
 # Status
 
+## Added memory and SCLD 2, first step (2026-11-29)
+Details: `SCLD2.md`. Built: bank-switched RAM up to 1,792K; SCLD 2 with 256x192 in 16 or 256 colours and a
+24-bit palette; **Memory** and **Video** menus; bank map; **Video** tab; two one-click demos; two speed tests.
+- Checks: `added` 35, `pi` 47, `lab` 32, `page` 82, `machine` 26, `media` 22, `keyboard` 23, `z80-own` 23,
+  `machine-vs-tsrun` 3, `hardware-probes` 6 with the `q10probe` part **skipped**. None failed.
+- **Not tested:** the owner's own browser; sound while the new modes run; Leap with these parts; host speed with
+  the new picture on a slow computer (a Pi in particular).
+- **Speed:** the first version was about 6-18% slower than the last commit in worst-case runs (the new delay
+  check). Fixed with a per-chunk table; back-to-back `tests/bench.mjs` runs then matched the last commit within
+  run-to-run noise. SCLD 2 on screen, stock ROM idle, Node, times real: off 23.0, 16 colours 15.2, 256 colours
+  19.8 (measured before the fix).
+- **Next goal (owner):** a ROM that uses the memory and video modes: `ROM_EXPANSION.md`. Not started. **Decided:**
+  the ROM work uses the lab's bank design first, then Timex's expansion banks.
+
+**Direction (owner, 2026-11-29):** use the Pi 400's built-in hardware (network, storage, memory and so on), not
+expansion beyond it. Pins are parked. Proposed order, not yet agreed: memory, storage, network. This replaces the
+"Next" line in the section below.
+
 ## Raspberry Pi 400 as first target: built without a Pi (2026-11-29)
 Details and the hardware list: `PI_HARDWARE.md`. Built: the `$27`/`$2F` registers; the Pi part (GPIO, clock,
 temperature) with a pretend Pi; **Extras** choice and **Pi** tab; `tools/pi-bridge.py` (pretend unless `--gpio`);
