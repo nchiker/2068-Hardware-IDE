@@ -1,5 +1,11 @@
 # Status
 
+## Extension ROM: short design written (2026-11-29)
+`EXTENSION_ROM.md`. Checked in scratch experiments (ROM copy changed in memory only): all four spare commands can
+return to BASIC through the jump at `$25E1` with no `ON ERR`; interrupts ran no code in slot 1. The way in, way
+out and ROM calls are **on paper only**. `basic-tape.mjs` learned `FORMAT`, `CAT`, `ERASE`.
+- **Next:** build step 1, in tests only.
+
 ## ROM work, step 2: `MOVE "PUT",n` takes any numeric expression (2026-11-29)
 Read by the stock ROM's own routines (`ROM_EXPANSION.md`). `basic` 30 / 30.
 - **Next:** design the extension ROM: where its code lives, how BASIC reaches it, and how to be free of the
@@ -17,7 +23,7 @@ Read by the stock ROM's own routines (`ROM_EXPANSION.md`). `basic` 30 / 30.
 
 ## ROM work, experiment 1: `ON ERR` commands, no ROM change (2026-11-29)
 Works in the simulator: `MOVE "PUT",n` / `MOVE "GET",n` keep screens in added memory. Results and limits:
-`ROM_EXPANSION.md`, end. On branch `rom-work`; `main` does not yet have memory, SCLD 2 or this.
+`ROM_EXPANSION.md`, end. Since merged into `main`.
 - **Next:** read numbers from variables through the ROM's evaluator; then design the extension ROM. After the lab
   design: Timex's expansion banks.
 

@@ -12,7 +12,7 @@ const ORG = 32768;
 // Only the keywords these programs use. Longer names first, where one begins another.
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
-  ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
+  ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
   ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['IF', 0xFA], ['TO', 0xCC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.

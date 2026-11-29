@@ -81,7 +81,8 @@ A program needs these lines, and `ON ERR GO TO 900` at its start:
 910 ON ERR RESET: PRINT "ERROR ";PEEK 23739;" IN LINE ";PEEK 23736+256*PEEK 23737: STOP
 ```
 
-How: the ROM accepts `MOVE`, `FORMAT`, `CAT` and `ERASE` lines (listing; `MOVE` tested) and stops with error
+How: the ROM accepts `MOVE`, `FORMAT`, `CAT` and `ERASE` lines (listing; entry tested for `MOVE`, the run-time error
+for all four) and stops with error
 `ERRT` = 19 when they run. The ROM saves the line (`ERRC` `$5CB8`) and statement number (`ERRS` `$5CBA`). The code
 finds that statement in the program, does the work, **adds 1 to `ERRS`**, and BASIC's `ON ERR CONTINUE` then carries
 on after it. Without the added 1 it would retry the same statement (from the listing; that loop was not run).
@@ -114,3 +115,5 @@ at both addresses match the listing in `roms/ts2068-0.rom`. Tested: loop variabl
 **Not tested:** typing the command key by key; `BREAK` while trapping is on; Leap; the app's speeds above 1x; a
 real 2068 (which has no added memory, so there only the error-trapping half could be checked).
 
+## Next: an extension ROM
+Design and the checks behind it: `EXTENSION_ROM.md`.
