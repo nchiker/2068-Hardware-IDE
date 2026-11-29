@@ -298,7 +298,9 @@ export function createLab(app) {
   });
   onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); });
   onButton('video-demo', () => app.runDemo('scld2-colours', { video: 'scld2' }));
-  onButton('memory-demo', () => app.runDemo('memory-banks', app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {}));
+  const withMemory = () => (app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
+  onButton('memory-demo', () => app.runDemo('memory-banks', withMemory()));
+  onButton('basic-demo', () => app.runDemo('basic-move', withMemory()));
   showAbout();
 
   return { show, updateMap, updatePins, get comparing() { return running; } };

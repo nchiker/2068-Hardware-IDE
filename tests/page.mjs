@@ -243,6 +243,8 @@ await choose('video', 'scld');
 await browser.click('#memory-demo');
 check('the memory demo fits memory and runs with one click', await browser.waitFor(`lab.slots.memory === 'plus-128k'`) && await screenHas('GOOD   016', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 check('the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
+await browser.click('#basic-demo');
+check('the BASIC demo runs with one click and finishes', await screenHas('BOTH CAME FROM ADDED MEMORY', 120000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await choose('memory', 'plus-1792k');
 await choose('video', 'scld2');
 check('1,792K and video RAM show as 224 and 6 banks', await browser.waitFor(`document.querySelectorAll('#banks i').length === 224 && document.querySelectorAll('#video-banks i').length === 6`, 5000));
@@ -305,7 +307,7 @@ await browser.shot('appliance');
 await browser.evaluate('globalThis.oldPage = true');
 await browser.open();
 await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.stats.frames > 10');
-const real = browser.pageErrors.filter((e) => !/ERR_CONNECTION_REFUSED.*\/pi\/sync|Pi bridge: /.test(e));   // expected: we stopped it
+const real = browser.pageErrors.filter((e) => !/ERR_CONNECTION_(REFUSED|RESET).*\/pi\/sync|ERR_EMPTY_RESPONSE.*\/pi\/sync|Pi bridge: /.test(e));   // expected: we stopped it
 browser.pageErrors.splice(0, Infinity, ...real);
 
 // One screen, no scrolling, nothing cut off.

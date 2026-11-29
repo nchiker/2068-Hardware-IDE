@@ -1,6 +1,12 @@
 # Status
 
-## Added memory and SCLD 2, first step (2026-11-29)
+## ROM work, experiment 1: `ON ERR` commands, no ROM change (2026-11-29)
+Works in the simulator: `MOVE "PUT",n` / `MOVE "GET",n` keep screens in added memory. Results and limits:
+`ROM_EXPANSION.md`, end. On branch `rom-work`; `main` does not yet have memory, SCLD 2 or this.
+- **Next:** read numbers from variables through the ROM's evaluator; then design the extension ROM. After the lab
+  design: Timex's expansion banks.
+
+## Added memory and SCLD 2, first step (2026-11-29; committed on `rom-work`)
 Details: `SCLD2.md`. Built: bank-switched RAM up to 1,792K; SCLD 2 with 256x192 in 16 or 256 colours and a
 24-bit palette; **Memory** and **Video** menus; bank map; **Video** tab; two one-click demos; two speed tests.
 - Checks: `added` 35, `pi` 47, `lab` 32, `page` 82, `machine` 26, `media` 22, `keyboard` 23, `z80-own` 23,

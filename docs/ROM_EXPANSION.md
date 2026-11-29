@@ -69,3 +69,35 @@ alone will **not** run 128K software: the 2068's ROM, screen options and sound p
 **Decided (owner, 2026-11-29): the lab design first, then Timex's.** So the first ROM work uses the lab slots;
 Timex's expansion banks come after, as a second choice in the **Memory** menu. Spectrum 128K style is not
 scheduled. Ways 1 and 2 can use either design; way 3 means Timex's.
+
+## Experiment 1: new BASIC commands with no ROM change (2026-11-29, lab bank design)
+**It works on the stock ROM in the simulator.** `MOVE "PUT",n` saves the screen to added-memory bank n and
+`MOVE "GET",n` brings it back. Demo: **BASIC demo** button (`demos/basic-move.tap`); source `demos/basic-move.asm`,
+`demos/basic-tape.mjs`; test `node tests/basic.mjs` (18 checks).
+
+A program needs these lines, and `ON ERR GO TO 900` at its start:
+```
+900 IF USR 32768=1 THEN ON ERR CONTINUE
+910 ON ERR RESET: PRINT "ERROR ";PEEK 23739;" IN LINE ";PEEK 23736+256*PEEK 23737: STOP
+```
+
+How: the ROM accepts `MOVE`, `FORMAT`, `CAT` and `ERASE` lines (listing; `MOVE` tested) and stops with error
+`ERRT` = 19 when they run. The ROM saves the line (`ERRC` `$5CB8`) and statement number (`ERRS` `$5CBA`). The code
+finds that statement in the program, does the work, **adds 1 to `ERRS`**, and BASIC's `ON ERR CONTINUE` then carries
+on after it. Without the added 1 it would retry the same statement (from the listing; that loop was not run).
+
+Tested: mid-line, end of line, after `THEN`, after a string holding ":" and `THEN`, 40 times in a loop; four bad
+cases and an ordinary error are reported, with no retry; the ROM accepts the lines on entry and refuses one
+without ",n" (entered through `EDIT`).
+
+**What it shows a ROM extension would need to do better:**
+1. **`ON ERR` catches `STOP` as well** (error 9), so a program must say `ON ERR RESET` before it stops.
+2. **It takes over the program's own error handling**, and costs two BASIC lines in every program.
+3. **Only plain numbers are read.** Variables and sums need the ROM's expression evaluator (the listing names
+   `TEM6` and `FP2BC`; calling them from outside is untried).
+4. **Error 19 is shared** with real use of these keywords, so the code also checks the words after `MOVE`.
+5. **The routine must live somewhere:** here `$8000`, under `CLEAR 32767`. An extension ROM or bank would free that.
+
+**Not tested:** typing the command key by key; `BREAK` while trapping is on; Leap; the app's speeds above 1x; a
+real 2068 (which has no added memory, so there only the error-trapping half could be checked).
+

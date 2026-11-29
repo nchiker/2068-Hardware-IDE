@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// A BASIC program plus machine code as one tape that runs itself.   node demos/basic-tape.mjs
+// writes demos/basic-move.tap (needs sjasmplus). Tests import it to make other programs around the same code.
+"use strict";
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { toTap } from '../tools/make-tape.mjs';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const ORG = 32768;
+// Only the keywords these programs use. Longer names first, where one begins another.
+const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
+  ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
+  ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
+  ['REM', 0xEA], ['IF', 0xFA], ['TO', 0xCC]];
+
+// The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
+// Whole numbers up to 65535 only.
+export function tokenize(text) {
+  const out = [];
+  for (let i = 0, quoted = false; i < text.length;) {
+    const c = text[i];
+    if (c === '"') quoted = !quoted;
+    if (!quoted && c !== '"') {
+      if (c === ' ') { i++; continue; }
+      const token = TOKENS.find(([name]) => text.startsWith(name, i));
+      if (token) { out.push(token[1]); i += token[0].length; continue; }
+      const digits = /^\d+/.exec(text.slice(i))?.[0];
+      if (digits) {
+        const n = Number(digits);
+        out.push(...Buffer.from(digits), 0x0E, 0, 0, n & 255, n >> 8, 0);
+        i += digits.length;
+        continue;
+      }
+    }
+    out.push(text.charCodeAt(i));
+    i++;
+  }
+  return out;
+}
+
+// lines: [[number, text], ...]
+export function basicTape(name, lines, code) {
+  const basic = lines.flatMap(([no, text]) => {
+    const body = [...tokenize(text), 0x0D];
+    return [no >> 8, no & 255, body.length & 255, body.length >> 8, ...body];
+  });
+  const block = (flag, data) => { const b = [flag, ...data]; return Uint8Array.from([...b, b.reduce((a, v) => a ^ v, 0)]); };
+  const header = (type, title, length, p1, p2) =>
+    block(0x00, [type, ...Buffer.from(title.padEnd(10).slice(0, 10)), length & 255, length >> 8, p1 & 255, p1 >> 8, p2 & 255, p2 >> 8]);
+  return toTap([header(0, name, basic.length, lines[0][0], basic.length), block(0xFF, basic),
+    header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
+}
+
+export function assemble() {
+  execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
+  const code = readFileSync(HERE + 'basic-move.bin');
+  rmSync(HERE + 'basic-move.bin');
+  return code;
+}
+
+export const START = [10, 'CLEAR 32767: LOAD ""CODE'];
+// The handler every program using the command needs. It must be switched on with ON ERR GO TO 900, and the
+// program must say ON ERR RESET before it stops: the ROM treats STOP as something to trap too.
+export const HANDLER = [
+  [900, 'IF USR 32768=1 THEN ON ERR CONTINUE'],
+  [910, 'ON ERR RESET: PRINT "ERROR ";PEEK 23739;" IN LINE ";PEEK 23736+256*PEEK 23737: STOP'],
+];
+const DEMO = [START,
+  [20, 'ON ERR GO TO 900'],
+  [30, 'CLS: PRINT "PICTURE ONE": MOVE "PUT",0'],
+  [40, 'CLS: PRINT "PICTURE TWO": MOVE "PUT",1'],
+  [50, 'FOR i=1 TO 3'],
+  [60, 'PAUSE 60: MOVE "GET",0'],
+  [70, 'PAUSE 60: MOVE "GET",1'],
+  [80, 'NEXT i'],
+  [90, 'PRINT "BOTH CAME FROM ADDED MEMORY": ON ERR RESET: STOP'],
+  ...HANDLER];
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const code = assemble();
+  writeFileSync(HERE + 'basic-move.tap', basicTape('basic-move', DEMO, code));
+  console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
+}

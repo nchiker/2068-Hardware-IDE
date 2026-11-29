@@ -58,7 +58,6 @@ th { color: var(--quiet); }
 .banks i[data-state="used"], .key i[data-state="used"] { background: var(--quiet); }
 .banks i[data-state="picture"], .key i[data-state="picture"] { background: #d99a2b; }
 .banks i[data-state="shown"], .key i[data-state="shown"] { background: var(--accent); }
-#memory-demo { align-self: flex-start; padding: 4px 9px; font-size: 14px; }
 .pair { display: grid; grid-template-columns: 3fr 2fr; gap: 6px; }
 #cost { font-size: 13px; }
 #video-panel .row button { padding: 4px 8px; font-size: 13px; }
