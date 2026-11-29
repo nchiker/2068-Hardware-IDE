@@ -1,0 +1,7 @@
+{
+  "format": "ts2068-lab-machine",
+  "version": 1,
+  "name": "TS2068 with Raspberry Pi hardware",
+  "slots": { "rom": "stock", "speed": 1, "contention": "measured", "memory": "stock-48k", "video": "scld", "sound": "ay-8912", "extras": "pi" },
+  "roms": { "home": null, "exrom": null }
+}

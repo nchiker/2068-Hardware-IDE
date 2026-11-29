@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed of this computer · TS2068 Hardware Lab</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 16px; max-width: 640px; }
+  table { border-collapse: collapse; margin: 10px 0; }
+  th, td { padding: 3px 10px; border-bottom: 1px solid #8886; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  textarea { width: 100%; height: 11em; font: 12px/1.35 ui-monospace, monospace; }
+  button { font: inherit; padding: 5px 14px; }
+</style>
+</head>
+<body>
+<h1>Speed of this computer</h1>
+<p>Times real 2068 speed. <b>Below 1.0 it cannot keep up.</b> Close other tabs first.</p>
+<button id="run">Measure</button> <span id="status" role="status"></span>
+<table id="table" hidden><thead><tr><th>Case</th><th>Typical</th><th>Slowest</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="report" hidden><button id="copy">Copy results</button><textarea id="text" readonly></textarea></div>
+<p><small>Processor and picture drawing only: no display, sound or page work, so the lab itself has less to spare.</small></p>
+<script type="module" src="speed.js"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+# The Raspberry Pi's hardware, from the 2068
+
+**Target (owner, 2026-11-29, said as "I believe"):** a Raspberry Pi 400 first.
+**Goal as we understand it:** programs on the lab's 2068 can use the Pi's hardware. The wording was "the 2068 IDE
+to have access to all the various hardware on the Pi"; if it meant something else (such as the lab's own panels
+managing the Pi), this plan changes.
+
+**Nothing here has run on a Raspberry Pi.** Facts about the Pi below are from general knowledge, not checked
+against its documentation.
+
+## How it works
+```
+2068 program -> ports $27 $2F -> core/pi-part.js -> host -> pretend Pi (anywhere)
+                                                        \-> tools/pi-bridge.py -> pretend pins, or gpiozero (--gpio)
+```
+- Fit it with **Extras: Raspberry Pi hardware** (machine file slot `extras: "pi"`). Off at reset, like every part.
+- Boot checks and the Compare tab always get a pretend Pi. Only the machine on screen can reach real pins.
+
+## Registers (part bit 5 of `$04`)
+| Register | Meaning |
+|---|---|
+| `$A0` | Pi part version, `1`; `0` = not fitted |
+| `$A1` | read only. bit 0: the Pi side is answering; bit 1: real pins |
+| `$A2` | bit 0: pins on. **While 0, no pin is touched** and inputs read 0 |
+| `$A4-$A7` | direction, 1 = output. First register is GPIO 0-7 (so `$A6` is GPIO 16-23) |
+| `$A8-$AB` | output level |
+| `$AC-$AF` | read only: pin levels |
+| `$B0-$B3` / `$B4-$B7` | pull-up / pull-down on inputs (both set: up) |
+| `$B8` | write anything: take one reading of the clock |
+| `$B9` `$BA` `$BB` | read only: hours, minutes, seconds of that reading |
+| `$BC` | read only: processor temperature, whole degrees C; 0 = unknown |
+| `$BD-$BF` | kept |
+
+- Only GPIO 2-27 can be used.
+- **An input is only read if it has a pull-up or pull-down.** The bridge takes no other pin, so it does not
+  disturb pins something else is using.
+- Reset, taking the part out and leaving the page release the pins. If the bridge hears nothing for 2 seconds it
+  releases them itself. One window at a time can hold them.
+
+## Limits that matter
+- **Timing is not kept.** The 2068 never waits: a read gives what the bridge last said, at least one round trip
+  old (it is asked every 20 ms or so; **real delay not measured**). Output changes arrive in order but bunched.
+  LEDs, buttons, relays: reasonable. Servos, bit-banged serial or I2C, tone from a pin: **no**. If more than 512
+  changes wait, the oldest are dropped. Those need their own registers, with the Pi doing the timing.
+- A browser slows a hidden tab's timers, so pins react slower there (and may be released).
+- The register timing is the invented "Successor" mode: never delayed by the video chip.
+
+## What a Pi 400 has, and where each stands
+| Hardware | State | How a 2068 program would get it |
+|---|---|---|
+| GPIO pins | **built**; real pins untested | registers above |
+| Clock | **built** | `$B8-$BB` (time only, no date) |
+| Temperature | **built**; untested on a Pi | `$BC` |
+| HDMI picture, sound over HDMI | the app, through the browser; untested | nothing needed. New video modes are phase 8. (The Pi 400 has no headphone socket) |
+| Keyboard | the app's PC key mapping; untested on the Pi's own | nothing needed |
+| USB game pad | the app already reads one as joystick 1; **never tested** | stock joystick |
+| I2C, SPI, serial port, PWM | not built | block registers (write bytes, start, read back); the Pi does the timing |
+| Storage (SD card, USB drives) | not built | files in **one folder only**, never the whole disk |
+| Network (Ethernet, Wi-Fi) | not built | needs the owner's decision first: a 2068 program, perhaps a downloaded one, would reach the network |
+| Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
+| Mouse | not built | position and button registers, from the browser |
+
+## Demo and speed test
+- **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows
+  time and temperature, SPACE stops. With pretend pins, watch and click them on the **Pi** tab. On a Pi: 8 LEDs
+  **each with a resistor** on GPIO 16-23, and a button from GPIO 24 to ground. Build: `node probes/build.mjs pi-pins`.
+- **Speed test:** Compare tab, **New-hardware writes** (simulated 2068 time). It says nothing about how fast real
+  pins change.
+
+## How it could be built
+It already is a computer's own pins behind two ports: **emulation on a Pi**. On a real 2068 the same registers
+would need a board on the expansion connector that decodes `$27`/`$2F`: a small FPGA or microcontroller with 3.3 V
+pins and level shifting to the 5 V bus. Not designed; the ports are still provisional.
+
+## Trying it
+Here, with pretend pins: `node tools/serve.mjs --open`, or through the bridge,
+`python3 tools/pi-bridge.py --machine demos/pi.ts2068.json --open`.
+
+On the Pi (**untested steps**): unpack `ts2068-lab` and in it run `python3 tools/pi-bridge.py --open`.
+1. First measure: open `http://127.0.0.1:8068/app/speed.html`, press Measure, copy the results back.
+2. Then the demo with pretend pins.
+3. Only then, with the wiring checked, restart with `--gpio`. GPIO is **3.3 V only**; 5 V damages the Pi.
+
+`http://127.0.0.1:8068/?appliance` shows only the 2068.
+
+## Still to do for a boot-from-card machine
+Start at power-on in a full-screen browser; sound without a first click; a folder of games; safe power-off; the
+card image recipe. All need the Pi to try properly.

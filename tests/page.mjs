@@ -5,6 +5,7 @@ import { readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
 import { checker, LEAP_FONT, LEAP_ORDER } from './lib.mjs';
+import { startBridge } from './bridge-lib.mjs';
 
 const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -86,8 +87,9 @@ if (existsSync(cart)) {
   await sleep(2500);
   check('and the game draws its screen', first === true && !(await browser.evaluate(SCREEN)).includes('Timex'));
   await browser.shot('cartridge');
+  await browser.evaluate('globalThis.oldPage = true');     // so the checks wait for the NEW page
   await browser.reload();
-  check('after a page reload the cartridge is still in', await browser.waitFor('globalThis.lab && lab.machine.memory.hasCartridge && lab.files.cartridge.name === "play-breakout.dck"'));
+  check('after a page reload the cartridge is still in', await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.machine.memory.hasCartridge && lab.files.cartridge.name === "play-breakout.dck"'));
 } else check('cartridge file present', false, cart);
 
 await browser.click('#eject');
@@ -152,8 +154,9 @@ await choose('preset', '0');
 check('choosing the stock preset goes back', await browser.waitFor('lab.machine.bus.speed === 1'));
 await browser.choose('#file', saved);
 check('opening the file brings the machine back', await browser.waitFor('lab.machine.bus.speed === 4') && (await text('message')).includes('Opened'));
+await browser.evaluate('globalThis.oldPage = true');
 await browser.reload();
-check('the machine is remembered after a reload', await browser.waitFor('globalThis.lab && lab.slots.speed === 4 && lab.machine.bus.speed === 4'));
+check('the machine is remembered after a reload', await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.slots.speed === 4 && lab.machine.bus.speed === 4'));
 await choose('preset', '0');
 
 // Compare two machines.
@@ -212,6 +215,57 @@ await browser.shot('leap');
 await browser.choose('#file', path('../../Leap-IDE/arcade/build/play-breakout.dck'));
 check('a cartridge brings the classic ROM back', await browser.waitFor(`lab.slots.rom === 'stock' && lab.machine.memory.hasCartridge`) && (await text('message')).includes('classic ROM'));
 await browser.click('#eject');
+
+// ---- the Raspberry Pi part, with pretend pins --------------------------------------------------------------
+await browser.size(1366, 768);
+await browser.evaluate(`document.getElementById('message').textContent = ''`);
+await choose('extras', 'pi');
+check('fitting the Pi restarts a machine that still boots', await browser.waitFor(`lab.slots.extras === 'pi' && lab.machine.bus.devices.some((d) => d.name === 'hardware registers')`) && await screenHas('Timex Computer'));
+await browser.choose('#file', path('../demos/pi-pins.tap'));
+check('the demo tape loads and drives the pretend pins', await browser.waitFor('lab.pi.state.out === 0x00FF0000', 90000) && await screenHas('PRETEND PINS'));
+await browser.click('#tab-pi');
+check('the Pi tab shows them', await browser.waitFor(`document.getElementById('pin-16').dataset.kind === 'out' && document.getElementById('pin-24').dataset.kind === 'in'`));
+await browser.click('#pin-24');
+check('clicking an input wires it low', await browser.waitFor(`document.getElementById('pin-24').textContent.includes('in 0 (wired)')`));
+await sleep(600);
+const stopped = await browser.evaluate('lab.pi.state.level');
+await sleep(1500);
+check('which the demo sees as its button held', await browser.evaluate('lab.pi.state.level') === stopped);
+for (const [width, height] of [[1366, 768], [1024, 600]]) {
+  await browser.size(width, height); await sleep(300);
+  const cut = await browser.evaluate(clipped);
+  check(`nothing is cut off on the Pi tab at ${width}x${height}`, cut.length === 0, cut.join());
+  await browser.shot(`pi-${width}x${height}`);
+}
+await browser.size(1366, 768);
+await choose('extras', 'none');
+check('taking the Pi out releases the pins', await browser.waitFor(`lab.pi.state.out === 0 && lab.pi.state.up === 0`));
+await browser.click('#tab-memory');
+await browser.click('#eject');
+await browser.send('Page.navigate', { url: browser.url + '?appliance' });
+check('?appliance shows only the 2068', await browser.waitFor(`globalThis.lab && lab.stats.frames > 10 && document.body.classList.contains('appliance') && document.querySelector('header').offsetParent === null && document.querySelector('aside').offsetParent === null`));
+await browser.shot('appliance');
+
+// ---- served by the Pi bridge, with pretend pins -------------------------------------------------------------
+{
+  const bridge = await startBridge(['--machine', path('../demos/pi.ts2068.json')]);
+  await browser.send('Page.navigate', { url: bridge.url });
+  check('through the bridge, its machine file fits the Pi', await browser.waitFor(`location.href === '${bridge.url}' && globalThis.lab && lab.stats.frames > 10 && lab.slots.extras === 'pi'`, 30000));
+  await browser.choose('#file', path('../demos/pi-pins.tap'));
+  check('the demo drives the bridge\'s pins and reads them back', await browser.waitFor(`lab.pi.state.out === 0x00FF0000 && (lab.pi.levels() & (1 << 24)) !== 0`, 90000), await browser.evaluate('JSON.stringify([lab.pi.state, lab.pi.levels(), lab.pi.problem])'));
+  await browser.click('#tab-pi');
+  check('and the Pi tab says what it is talking to', await browser.waitFor(`document.getElementById('pi-status').textContent === 'Bridge connected, with pretend pins.'`));
+  bridge.stop();
+  check('if the bridge goes away, the page says so', await browser.waitFor(`document.getElementById('pi-status').textContent.startsWith('The bridge is not answering')`, 8000));
+  await choose('extras', 'none');
+  await browser.click('#tab-memory');
+  await browser.click('#eject');
+}
+await browser.evaluate('globalThis.oldPage = true');
+await browser.open();
+await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.stats.frames > 10');
+const real = browser.pageErrors.filter((e) => !/ERR_CONNECTION_REFUSED.*\/pi\/sync|Pi bridge: /.test(e));   // expected: we stopped it
+browser.pageErrors.splice(0, Infinity, ...real);
 
 // One screen, no scrolling, nothing cut off.
 await browser.evaluate(`document.getElementById('message').textContent = ''`);

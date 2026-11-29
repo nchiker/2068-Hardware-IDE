@@ -6,6 +6,8 @@ import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFro
 import { createPcKeyboard, PROFILES } from './pc-keyboard.js';
 import { openStore } from './store.js';
 import { createLab } from './lab.js';
+import { createPretendPi } from '../core/pretend-pi.js';
+import { createBridgeHost, RELEASED } from './bridge-host.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -23,6 +25,7 @@ const canvas = $('screen'), context = canvas.getContext('2d');
 
 let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
+let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
@@ -43,7 +46,8 @@ const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2'
 function buildMachine() {
   const chosen = bundledRoms[settings.slots.rom];
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
-  machine = machineFor(settings.slots, roms);
+  piHost.pins(RELEASED);                    // whatever the old machine held
+  machine = machineFor(settings.slots, roms, { piHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
@@ -151,6 +155,7 @@ function tick(now) {
     }
   }
   if (ran) draw();
+  lab.updatePins();
   showStatus(now);
   requestAnimationFrame(tick);
 }
@@ -218,13 +223,15 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
-  const romChanged = slots.rom !== settings.slots.rom;
+  const romChanged = slots.rom !== settings.slots.rom, extrasChanged = slots.extras !== settings.slots.extras;
   settings.slots = { ...slots };
-  if (romChanged) {
-    // A different ROM is a different machine: it starts afresh. A cartridge stays only with the classic ROM,
-    // and choosing a ROM here takes out your own ROM files.
-    files.homeRom = files.exRom = null;
-    if (slots.rom !== 'stock') files.cartridge = null;
+  if (romChanged || extrasChanged) {
+    // A different ROM or new hardware is a different machine: it starts afresh. A cartridge stays only with the
+    // classic ROM, and choosing a ROM here takes out your own ROM files.
+    if (romChanged) {
+      files.homeRom = files.exRom = null;
+      if (slots.rom !== 'stock') files.cartridge = null;
+    }
     buildMachine();
     if (sfx) resetSound(sfx);
     showSettings();
@@ -359,6 +366,17 @@ function wireControls() {
   });
 }
 
+// The bridge (tools/pi-bridge.py) says what it can do; any other server means a pretend Pi.
+async function bridgeInfo() {
+  try {
+    const response = await fetch(new URL('../pi/info', import.meta.url));
+    return response.ok ? await response.json() : { bridge: false };
+  } catch (error) {
+    console.info('no Pi bridge', error);
+    return { bridge: false };
+  }
+}
+
 // ---- start --------------------------------------------------------------------------------------------
 
 async function rom(name) {
@@ -374,13 +392,19 @@ async function start() {
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));
   // Remembered choices must still be ones this version can fit.
-  settings.slots = { rom: 'stock', ...settings.slots };
+  settings.slots = { rom: 'stock', extras: 'none', ...settings.slots };
   if (configFromText(configToText(makeConfig('remembered', settings.slots))).error) settings.slots = stockConfig().slots;
+  const info = await bridgeInfo();
+  piPretend = !info.bridge;
+  piHost = info.bridge ? createBridgeHost({ real: info.real }) : createPretendPi();
+  // ?appliance: just the 2068, filling the window.
+  document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();
   image = context.createImageData(canvas.width, canvas.height);
   lab = createLab({
     machine: () => machine, slots: () => settings.slots, setSlots, roms: () => roms, customRoms,
     save: saveMachine, open: () => $('file').click(),
+    pi: () => ({ host: piHost, pretend: piPretend, realPins: info.real === true }),
     hold(on) {
       held = on;
       releaseKeys();
@@ -401,6 +425,12 @@ async function start() {
     setSoundStateCallback(sfx, () => { last = performance.now(); });
     resumeSound(sfx);
   });
+  // A machine file the bridge was started with (on a Pi, the one on the card) decides the machine.
+  if (info.machine) {
+    const response = await fetch(new URL('../pi/machine', import.meta.url));
+    if (response.ok) await openMachine('the bridge\'s machine file', await response.text());
+    else say('The bridge could not read its machine file.', true);
+  }
   requestAnimationFrame(tick);
   // For the page test and for looking around from the console.
   globalThis.lab = {
@@ -410,6 +440,7 @@ async function start() {
     get comparing() { return lab.comparing; },
     get spare() { return workMs > 0 ? 1000 / FRAME_HZ / workMs : 0; },
     openMachine,
+    get pi() { return piHost; },
     get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
     get typing() { return typing.length > 0; },
   };

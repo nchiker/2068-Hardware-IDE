@@ -4,6 +4,9 @@
 
 import { createMachine } from './machine.js';
 import { CPU_SPEEDS, cpuHz } from './clock.js';
+import { createHardwarePorts } from './hwregs.js';
+import { createPiPart } from './pi-part.js';
+import { createPretendPi } from './pretend-pi.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -15,12 +18,14 @@ export const SLOTS = {
   memory: ['stock-48k'],
   video: ['scld'],
   sound: ['ay-8912'],
+  extras: ['none', 'pi'],
 };
+export const EXTRAS_LABELS = { none: 'None', pi: 'Raspberry Pi hardware' };
 export const ROM_LABELS = { stock: 'Classic TS2068', 'leap-v2': 'Leap V2 (type in full)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
 export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
 
-const choices = (speed, contention) => ({ rom: 'stock', speed, contention, memory: 'stock-48k', video: 'scld', sound: 'ay-8912' });
+const choices = (speed, contention) => ({ rom: 'stock', speed, contention, memory: 'stock-48k', video: 'scld', sound: 'ay-8912', extras: 'none' });
 export const PRESETS = [
   { name: 'Stock TS2068', slots: choices(1, 'measured') },
   { name: 'Twice as fast', slots: choices(2, 'measured') },
@@ -33,8 +38,8 @@ export const stockConfig = () => makeConfig(PRESETS[0].name, PRESETS[0].slots);
 export function makeConfig(name, slots, roms = { home: null, exrom: null }) {
   return { format: FORMAT, version: VERSION, name, slots: { ...slots }, roms: { ...roms } };
 }
-// A preset is about the hardware: it leaves the choice of ROM alone.
-export const HARDWARE_SLOTS = Object.keys(SLOTS).filter((k) => k !== 'rom');
+// A preset is about speed and the stock chips: it leaves the choice of ROM and of extras alone.
+export const HARDWARE_SLOTS = Object.keys(SLOTS).filter((k) => k !== 'rom' && k !== 'extras');
 // The preset these slots are, or null.
 export const presetFor = (slots) => PRESETS.find((p) => HARDWARE_SLOTS.every((k) => p.slots[k] === slots[k])) ?? null;
 
@@ -49,6 +54,7 @@ export function configFromText(text) {
   if (data.version !== VERSION) return bad(`machine file version ${data.version}: this app reads version ${VERSION}`);
   if (typeof data.name !== 'string' || typeof data.slots !== 'object' || data.slots === null) return bad('the machine file is incomplete');
   data.slots.rom ??= 'stock';                    // files saved before there was a ROM choice mean the stock ROM
+  data.slots.extras ??= 'none';
   for (const [slot, allowed] of Object.entries(SLOTS)) {
     if (!allowed.includes(data.slots[slot])) return bad(`${slot}: ${JSON.stringify(data.slots[slot])} is not something this app can fit`);
   }
@@ -62,8 +68,14 @@ export async function sha256(bytes) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function machineFor(slots, roms, extra = {}) {
-  return createMachine({ homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention, ...extra });
+// piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
+// the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
+export function machineFor(slots, roms, { piHost, ...options } = {}) {
+  const registers = slots.extras === 'pi' ? createHardwarePorts([createPiPart(piHost ?? createPretendPi())]) : null;
+  return createMachine({
+    homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention,
+    extra: registers ? [registers] : [], ...options,
+  });
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
@@ -74,7 +86,7 @@ export function* bootCheck(slots, stockRoms) {
   if (!remembered.has(stockRoms)) remembered.set(stockRoms, new Map());
   const booted = remembered.get(stockRoms);
   function* screenAfterBoot(s) {
-    const key = `${s.speed},${s.contention}`;
+    const key = `${s.speed},${s.contention},${s.extras}`;
     if (!booted.has(key)) {
       const m = machineFor(s, stockRoms);
       m.video.videoOn = false;                            // only memory is compared

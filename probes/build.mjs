@@ -12,10 +12,12 @@ const ORG = 32768;
 const CLEAR = 0xFD, LOAD = 0xEF, CODE = 0xAF, RANDOMIZE = 0xF9, USR = 0xC0, STOP = 0xE2;
 
 const name = process.argv[2] ?? 'paging';
-if (!['paging', 'ports'].includes(name)) throw new Error('which probe: paging or ports');
-execFileSync('sjasmplus', ['--nologo', '--msg=war', `${name}.asm`], { cwd: HERE, stdio: 'inherit' });
-const code = readFileSync(HERE + `${name}.bin`);
-rmSync(HERE + `${name}.bin`);
+if (!['paging', 'ports', 'pi-pins'].includes(name)) throw new Error('which program: paging, ports or pi-pins');
+// Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
+const demo = name === 'pi-pins', SOURCE = demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
+execFileSync('sjasmplus', ['--nologo', '--msg=war', `${name}.asm`], { cwd: SOURCE, stdio: 'inherit' });
+const code = readFileSync(SOURCE + `${name}.bin`);
+rmSync(SOURCE + `${name}.bin`);
 
 const text = (s) => [...Buffer.from(s)];
 const num = (n) => [...text(String(n)), 0x0E, 0, 0, n & 255, n >> 8, 0];     // digits + the stored binary form
@@ -31,10 +33,10 @@ const block = (flag, data) => {
 const header = (type, name, length, p1, p2) =>
   block(0x00, [type, ...text(name.padEnd(10)), length & 255, length >> 8, p1 & 255, p1 >> 8, p2 & 255, p2 >> 8]);
 const blocks = [
-  header(0, name, basic.length, 10, basic.length), block(0xFF, basic),
-  header(3, `${name}code`, code.length, ORG, 32768), block(0xFF, [...code]),
+  header(0, name.slice(0, 10), basic.length, 10, basic.length), block(0xFF, basic),
+  header(3, `${name}code`.slice(0, 10), code.length, ORG, 32768), block(0xFF, [...code]),
 ];
-writeFileSync(HERE + `../tapes/${name}.tap`, toTap(blocks));
+writeFileSync(TAPES + `${name}.tap`, toTap(blocks));
 const wav = toWav(blocks);
-writeFileSync(HERE + `../tapes/${name}.wav`, wav);
-console.log(`${name}: ${code.length} bytes of code; tapes/${name}.wav is ${((wav.length - 44) / wav.readUInt32LE(24)).toFixed(0)} s`);
+if (!demo) writeFileSync(TAPES + `${name}.wav`, wav);          // the Pi demo cannot run on a real 2068
+console.log(demo ? `${name}: ${code.length} bytes of code; demos/${name}.tap` : `${name}: ${code.length} bytes of code; tapes/${name}.wav is ${((wav.length - 44) / wav.readUInt32LE(24)).toFixed(0)} s`);

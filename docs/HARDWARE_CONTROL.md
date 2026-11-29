@@ -2,7 +2,9 @@
 
 **Status:** the design is agreed: the owner asked for the proposal to be revised with the review's
 recommendations (2026-11-28; `HARDWARE_CONTROL_REVIEW.md`). **The two port numbers are provisional** until
-`probes/ports.asm` has run on the real machines. **Nothing is built.**
+`probes/ports.asm` has run on the real machines. **Built (2026-11-29):** the port pair, `$00-$07`, the empty
+memory slots, never-delayed ("Successor") port timing, and the Raspberry Pi part (`PI_HARDWARE.md`). **Not built:**
+speed, memory, video, sound, keyboard, "Add-on" timing.
 
 New parts (memory, video, sound, keyboard, speed) are found and controlled through one pair of ports and a set
 of 8-bit registers. The idea follows the Spectrum Next's (`IDEAS_SPECNEXT.md`); the numbers are our own.
@@ -45,7 +47,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$00` | signature, `$4C` |
 | `$01` | interface version, `1` |
 | `$02` / `$03` | scratch / the scratch value inverted (read only) |
-| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed |
+| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed, 5 Raspberry Pi |
 | `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
 | `$0A-$0F` | kept for the machine |
 | `$10-$17` | memory slot registers |
@@ -56,6 +58,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$26-$2F` | kept for the keyboard |
 | `$40-$7F` | video **control** only. Video memory is reached through memory slots or index and data registers |
 | `$80-$9F` | sound |
+| `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |
 | other | free |
 
 Also **kept, not assigned:** eight further ports that would set the eight memory slots with one write each, if

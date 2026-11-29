@@ -16,6 +16,8 @@ export function serve(port = 0) {
   const server = createServer(async (req, res) => {
     try {
       let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+      // The app asks whether tools/pi-bridge.py is serving it. This server is not that.
+      if (path === '/pi/info') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"bridge":false}'); return; }
       if (path === '/') path = '/index.html';
       if (!PUBLIC.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p))) throw new Error('not part of the app');
       const body = await readFile(join(ROOT, path));

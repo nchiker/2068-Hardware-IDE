@@ -14,6 +14,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
   const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS) };
   const readPort = new Array(256).fill(null), writePort = new Array(256).fill(null);
+  const undelayed = new Uint8Array(256);                     // ports of invented hardware the video chip leaves alone
 
   const bus = {
     devices, map, open, sink,
@@ -38,7 +39,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
 
   // A port cycle is 4 T. The device sees the access after the first T and any delay.
   function portCycle(port) {
-    if (bus.contention === null) { pass(1); return 3; }
+    if (bus.contention === null || undelayed[port & 0xFF] === 1) { pass(1); return 3; }
     const high = isContended(port), ula = bus.contention.ulaPort[port & 0xFF] === 1;
     if (high) wait();
     pass(1);
@@ -94,6 +95,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     for (const claim of d.ports ?? []) {
       for (let low = 0; low < 256; low++) {
         if ((low & claim.mask) !== claim.value) continue;
+        if (claim.undelayed) undelayed[low] = 1;
         if (claim.read && readPort[low] === null) readPort[low] = d;
         if (claim.write && writePort[low] === null) writePort[low] = d;
       }

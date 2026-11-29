@@ -1,5 +1,32 @@
 # Status
 
+## Raspberry Pi 400 as first target: built without a Pi (2026-11-29)
+Details and the hardware list: `PI_HARDWARE.md`. Built: the `$27`/`$2F` registers; the Pi part (GPIO, clock,
+temperature) with a pretend Pi; **Extras** choice and **Pi** tab; `tools/pi-bridge.py` (pretend unless `--gpio`);
+demo `demos/pi-pins.tap`; speed page `app/speed.html`; `?appliance`.
+- Checks: `pi` 47 / 47, `page` 70 / 70, `lab` 32, `machine` 26, `media` 22, `keyboard` 23, `z80-own` 23,
+  `machine-vs-tsrun` 3, `hardware-probes` 6 with the `q10probe` part **skipped** (no tape path).
+- Speed page on this laptop, headless Chrome, times real: idle 24.4, 1x worst 18.4, 2x 10.3, 4x 5.9, 8x 2.9
+  (measured before the port-delay change to the bus). Pi 400 scaled by the study's guess of 0.25-0.3: 1x about
+  5, 2x about 3, 4x about 1.5-1.8, 8x below 1. **Estimates.**
+- **Not tested:** anything on a Pi; real GPIO and gpiozero (that code ran only against stand-ins); the bridge's
+  timed release running in real time (its logic is tested); `--gpio` itself.
+- Fixed on the way: the page test could run checks against the old page after a reload.
+- **Next:** on the Pi 400, measure speed, then pretend demo, then real pins. Open for the owner: is the goal as
+  written in `PI_HARDWARE.md`; which hardware next (suggested: I2C); whether 2068 programs may use the network.
+- Package for the Pi: `out/pi400-lab.tar.gz` (not in git).
+
+## Resume here (session ended 2026-11-28; the owner is moving the computer)
+- **Waiting on the owner, from Monday (no access to the real 2068s until then):** run the port check,
+  `tapes/ports.wav`, on both machines (steps in the hardware-control section below). The laptop's sound was back
+  on its speakers: switch to headphones first
+  (`pactl set-card-profile alsa_card.pci-0000_00_1f.3-platform-skl_hda_dsp_generic "HiFi (HDMI1, HDMI2, HDMI3, Headphones, Mic1, Mic2)"`,
+  then volume 100%).
+- **New direction to study:** `STUDY_SD_CARD_MACHINE.md` (configure on the web, boot it from an SD card on a
+  Raspberry Pi). Study only, not agreed or planned yet. First step it suggests: measure speed on a real Pi.
+- **The app:** `node tools/serve.mjs --open` (the server stops when the session ends).
+- Nothing has been pushed to GitHub.
+
 ## Keys follow the ROM; Leap V2 offered as the type-in-full machine (2026-11-28)
 Machine panel has a **ROM** choice (a `rom` slot in machine files; old files mean `stock`): Classic TS2068, or
 the owner's Leap V2 (`roms/leap-*.rom`). `app/pc-keyboard.js` has a profile for each. In **Leap**, only keys

@@ -29,7 +29,8 @@
     <label>Preset <select id="preset"></select></label>
     <label>Processor <select id="speed"></select></label>
     <label>Video delays <select id="contention"></select></label>
-    <p class="note">Memory 48K · stock video · one sound chip<br>More choices arrive with new parts.</p>
+    <label>Extras <select id="extras" title="New hardware, reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
+    <p class="note">Memory 48K · stock video · one sound chip</p>
     <p id="boots" class="note"></p>
     <p id="caveat" class="note warn"></p>
     <div class="row"><button id="save-machine">Save machine</button><button id="open-machine">Open…</button></div>
@@ -39,11 +40,17 @@
     <div class="tabs" role="tablist">
       <button id="tab-memory" role="tab" aria-selected="true">Memory</button>
       <button id="tab-compare" role="tab" aria-selected="false">Compare</button>
+      <button id="tab-pi" role="tab" aria-selected="false">Pi</button>
     </div>
     <section id="memory-panel">
       <table><tbody id="map"></tbody></table>
       <p id="ports" class="note"></p>
       <p class="note">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
+    </section>
+    <section id="pi-panel" hidden>
+      <p id="pi-status" class="note" role="status"></p>
+      <div id="pins"></div>
+      <p class="note">GPIO numbers, not header pin numbers. Real pins are 3.3 V only: 5 V damages the Pi.</p>
     </section>
     <section id="compare-panel" hidden>
       <label>Test <select id="bench"></select></label>

@@ -1,8 +1,9 @@
 // The lab panels: choose the machine, watch its memory map, and compare two machines on a benchmark.
 "use strict";
 
-import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
+import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_LABELS, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
+import { USABLE_PINS } from '../core/pi-part.js';
 
 const $ = (id) => document.getElementById(id);
 const CUSTOM = 'custom', THIS = 'this';
@@ -11,13 +12,14 @@ const fill = (select, options) => select.replaceChildren(...options.map(([value,
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// app: { machine(), slots(), setSlots(slots), roms(), customRoms(), save(), open(), hold(on) }
+// app: { machine(), slots(), setSlots(slots), roms(), customRoms(), save(), open(), hold(on), pi() }
 export function createLab(app) {
   fill($('preset'), [...PRESETS.map((p, i) => [String(i), p.name]), [CUSTOM, 'Your own']]);
   $('preset').options[PRESETS.length].disabled = true;
   fill($('rom'), SLOTS.rom.map((r) => [r, ROM_LABELS[r]]));
   fill($('speed'), SLOTS.speed.map((s) => [String(s), speedLabel(s)]));
   fill($('contention'), SLOTS.contention.map((c) => [c, CONTENTION_LABELS[c]]));
+  fill($('extras'), SLOTS.extras.map((e) => [e, EXTRAS_LABELS[e]]));
   fill($('bench'), BENCHMARKS.map((b) => [b.id, b.name]));
   fill($('other'), PRESETS.map((p, i) => [String(i), p.name]));
   $('other').value = '1';
@@ -45,11 +47,13 @@ export function createLab(app) {
     $('rom').value = slots.rom;
     $('speed').value = String(slots.speed);
     $('contention').value = slots.contention;
+    $('extras').value = slots.extras;
     // No real TS2068 runs faster than stock, so how the video chip would treat it is our own assumption.
     $('caveat').textContent = slots.speed > 1 && slots.contention !== 'none'
       ? 'No real 2068 runs this fast: how video delays treat it is our assumption.' : '';
     showBoot();
     updateMap(true);
+    updatePins(true);
   }
 
   const change = (changes) => { app.setSlots({ ...app.slots(), ...changes }); show(); };
@@ -61,6 +65,7 @@ export function createLab(app) {
   onChoice('rom', (value) => change({ rom: value }));
   onChoice('speed', (value) => change({ speed: Number(value) }));
   onChoice('contention', (value) => change({ contention: value }));
+  onChoice('extras', (value) => change({ extras: value }));
   onChoice('bench', () => showAbout());
   onChoice('other', () => {});
   const onButton = (id, action) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); action(); });
@@ -69,14 +74,16 @@ export function createLab(app) {
 
   // ---- tabs ---------------------------------------------------------------------------------------------
   let tab = 'memory';
-  for (const name of ['memory', 'compare']) {
+  const TABS = ['memory', 'compare', 'pi'];
+  for (const name of TABS) {
     onButton(`tab-${name}`, () => {
       tab = name;
-      for (const other of ['memory', 'compare']) {
+      for (const other of TABS) {
         $(`tab-${other}`).setAttribute('aria-selected', String(other === name));
         $(`${other}-panel`).hidden = other !== name;
       }
       updateMap(true);
+      updatePins(true);
     });
   }
   onButton('lab-toggle', () => document.body.classList.toggle('lab-open'));
@@ -104,6 +111,46 @@ export function createLab(app) {
       delay.textContent = chunk.delayed ? 'delayed' : '';
     });
     $('ports').textContent = ports;
+  }
+
+  // ---- the Pi's pins ------------------------------------------------------------------------------------
+  const numbers = Array.from({ length: 32 }, (_, pin) => pin).filter((pin) => USABLE_PINS & (1 << pin));
+  const buttons = numbers.map((pin) => {
+    const button = document.createElement('button');
+    button.id = `pin-${pin}`;
+    // With a pretend Pi, clicking wires an input: not connected, then to ground, then to 3.3 V.
+    button.addEventListener('click', () => {
+      button.blur();
+      const { host, pretend } = app.pi();
+      if (!pretend) return;
+      const now = host.driven(pin);
+      host.drive(pin, now === null ? 0 : now === 0 ? 1 : null);
+      updatePins(true);
+    });
+    return button;
+  });
+  $('pins').append(...buttons);
+  let pinsDrawn = '';
+  function updatePins(force = false) {
+    if (tab !== 'pi') return;
+    const { host, pretend, realPins } = app.pi(), fitted = app.slots().extras === 'pi';
+    const state = host.state ?? { out: 0, level: 0, up: 0, down: 0 }, levels = host.levels();
+    const status = !fitted ? 'Not fitted: choose it under Extras.'
+      : pretend ? 'Pretend pins. Click an input to wire it low or high.'
+        : !host.status().connected ? `The bridge is not answering. ${host.problem}`
+          : realPins ? 'REAL PINS, through the bridge.' : 'Bridge connected, with pretend pins.';
+    const cells = numbers.map((pin) => {
+      const bit = 1 << pin, high = levels & bit ? 1 : 0;
+      const wired = pretend && host.driven(pin) !== null ? ' (wired)' : '';
+      if (fitted && state.out & bit) return ['out', `${pin}  out ${high}`];
+      if (fitted && (state.up | state.down) & bit) return ['in', `${pin} in ${high}${wired}`];
+      return ['off', `${pin}  —${wired}`];
+    });
+    const now = JSON.stringify([status, cells]);
+    if (!force && now === pinsDrawn) return;
+    pinsDrawn = now;
+    $('pi-status').textContent = status;
+    cells.forEach(([kind, label], i) => { buttons[i].dataset.kind = kind; buttons[i].textContent = label; });
   }
 
   // ---- compare ------------------------------------------------------------------------------------------
@@ -145,5 +192,5 @@ export function createLab(app) {
   onButton('run', compare);
   showAbout();
 
-  return { show, updateMap, get comparing() { return running; } };
+  return { show, updateMap, updatePins, get comparing() { return running; } };
 }

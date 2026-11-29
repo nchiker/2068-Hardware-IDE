@@ -36,6 +36,10 @@ This serves the app on your computer only and opens it in your browser. No packa
   allows it.
 - **Arrows: joystick** turns the arrow keys and Space into joystick 1. A game pad works too.
 
+## Raspberry Pi
+Choose **Extras: Raspberry Pi hardware** to give 2068 programs a Pi's pins, clock and temperature (pretend ones
+unless run on a Pi with `tools/pi-bridge.py --gpio`, **not yet tried on a Pi**). See `docs/PI_HARDWARE.md`.
+
 ## Where things are
 `docs/STATUS.md` (where the work stands) · `docs/PROJECT_PLAN.md` · `docs/ACCURACY.md` (what is measured and what
 is not) · `docs/DEVICE_INTERFACE.md` · `CREDITS.md` and `LICENSE` (parts are not under the MIT licence).

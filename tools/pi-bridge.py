@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Serve the app on this computer only, and let it reach the Raspberry Pi's pins (docs/PI_HARDWARE.md).
+
+    python3 tools/pi-bridge.py                  pretend pins: safe anywhere
+    python3 tools/pi-bridge.py --gpio           REAL pins, through gpiozero (NOT yet tried on a Pi)
+    ... --port 8068   --machine FILE.ts2068.json   --open
+
+Needs only Python 3 (and gpiozero for --gpio). The app is the only thing meant to use it: requests must name
+this computer, and pin requests must come from the app's own page, so another web site cannot reach the pins.
+Any program already running on this computer can; it could reach them without us too.
+"""
+import argparse
+import json
+import posixpath
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLIC = ('/index.html', '/app/', '/core/', '/roms/')
+TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+         '.css': 'text/css; charset=utf-8', '.rom': 'application/octet-stream'}
+PINS = range(2, 28)                     # GPIO 2-27
+SILENCE_SECONDS = 2.0                   # hear nothing for this long: let every pin go
+MOST_BYTES = 100_000
+RELEASED = {'out': 0, 'level': 0, 'up': 0, 'down': 0}
+
+
+class PretendPins:
+    real = False
+
+    def __init__(self):
+        self.state = dict(RELEASED)
+
+    def apply(self, state):
+        self.state = dict(state)
+
+    def levels(self):
+        s = self.state
+        return (s['level'] & s['out']) | (s['up'] & ~s['out'])
+
+
+class GpioPins:
+    """Only pins that are outputs or have a pull are taken; every other pin is left alone and reads 0."""
+    real = True
+
+    def __init__(self, output, input_):
+        self.output, self.input = output, input_
+        self.taken = {}                 # pin -> (kind, device)
+
+    def apply(self, state):
+        for pin in PINS:
+            bit = 1 << pin
+            kind = ('out' if state['out'] & bit else 'up' if state['up'] & bit
+                    else 'down' if state['down'] & bit else None)
+            have = self.taken.get(pin)
+            if have and have[0] != kind:
+                have[1].close()
+                del self.taken[pin]
+                have = None
+            if kind is None:
+                continue
+            high = bool(state['level'] & bit)
+            if have is None:
+                device = (self.output(pin, initial_value=high) if kind == 'out'
+                          else self.input(pin, pull_up=kind == 'up'))
+                self.taken[pin] = (kind, device)
+            elif kind == 'out':
+                have[1].value = high
+
+    def levels(self):
+        mask = 0
+        for pin, (kind, device) in self.taken.items():
+            # gpiozero's value is "active": with a pull-up, active means the pin is low.
+            high = not device.value if kind == 'up' else bool(device.value)
+            mask |= int(high) << pin
+        return mask
+
+
+def temperature():
+    try:
+        return round(int(Path('/sys/class/thermal/thermal_zone0/temp').read_text()) / 1000)
+    except (OSError, ValueError):
+        return 0
+
+
+def checked_state(data):
+    if not isinstance(data, dict):
+        raise ValueError('a pin state must be an object')
+    state = {}
+    for key in RELEASED:
+        value = data.get(key)
+        if type(value) is not int or not 0 <= value <= 0x0FFFFFFC or value & 3:
+            raise ValueError(f'bad pin mask: {key}')
+        state[key] = value
+    return state
+
+
+class Bridge:
+    """One page at a time owns the pins."""
+
+    def __init__(self, pins):
+        self.pins = pins
+        self.lock = threading.Lock()
+        self.owner, self.heard = None, 0.0
+
+    def sync(self, client, changes, state):
+        states = [checked_state(s) for s in changes] + [checked_state(state)]     # all checked before any is used
+        with self.lock:
+            if self.owner not in (None, client):
+                return None
+            self.owner, self.heard = client, time.monotonic()
+            for s in states:
+                self.pins.apply(s)
+            levels = self.pins.levels()
+            if states[-1] == RELEASED:
+                self.owner = None       # holding nothing: another page may take over
+        return {'levels': levels, 'temperature': temperature()}
+
+    def release_if_silent(self):
+        with self.lock:
+            if self.owner is not None and time.monotonic() - self.heard > SILENCE_SECONDS:
+                self.pins.apply(RELEASED)
+                self.owner = None
+
+    def release(self):
+        with self.lock:
+            self.pins.apply(RELEASED)
+            self.owner = None
+
+    def watch(self):
+        while True:
+            time.sleep(0.25)
+            self.release_if_silent()
+
+
+def handler_for(bridge, machine):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, code, body, kind='application/json'):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def local_name(self):
+            # A web site that points its own name at 127.0.0.1 still sends that name here.
+            port = self.server.server_address[1]
+            return self.headers.get('Host') in (f'127.0.0.1:{port}', f'localhost:{port}')
+
+        def do_GET(self):
+            if not self.local_name():
+                return self.reply(403, {'error': 'not this computer'})
+            path = posixpath.normpath(unquote(urlsplit(self.path).path))
+            if path == '/pi/info':
+                return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None})
+            if path == '/pi/machine' and machine is not None:
+                try:
+                    return self.reply(200, machine.read_bytes())
+                except OSError as error:
+                    return self.reply(404, {'error': str(error)})
+            if path == '/':
+                path = '/index.html'
+            if any(path.startswith(p) if p.endswith('/') else path == p for p in PUBLIC):
+                file = (ROOT / path.lstrip('/')).resolve()
+                if file.is_relative_to(ROOT) and file.is_file():
+                    return self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
+            self.reply(404, {'error': 'not found'})
+
+        def do_POST(self):
+            host = self.headers.get('Host')
+            # Another site's page cannot send these without asking first, and it gets no permission.
+            if (not self.local_name() or self.headers.get('Origin') != f'http://{host}'
+                    or self.headers.get('X-TS2068') != '1' or self.headers.get('Content-Type') != 'application/json'):
+                return self.reply(403, {'error': 'only the app may use the pins'})
+            if urlsplit(self.path).path != '/pi/sync':
+                return self.reply(404, {'error': 'not found'})
+            try:
+                length = int(self.headers.get('Content-Length', ''))
+                if not 0 < length <= MOST_BYTES:
+                    raise ValueError('bad length')
+                data = json.loads(self.rfile.read(length))
+                client, changes, state = data['client'], data['changes'], data['state']
+                if not isinstance(client, str) or not isinstance(changes, list):
+                    raise ValueError('bad request')
+                answer = bridge.sync(client, changes, state)
+            except (ValueError, KeyError, TypeError) as error:
+                return self.reply(400, {'error': str(error)})
+            except Exception as error:          # the pin library refused, e.g. a pin another program holds
+                bridge.release()
+                return self.reply(500, {'error': f'pins: {error}'})
+            if answer is None:
+                return self.reply(409, {'error': 'another window is using the pins'})
+            self.reply(200, answer)
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--gpio', action='store_true', help='drive real pins')
+    parser.add_argument('--port', type=int, default=8068)
+    parser.add_argument('--machine', type=Path, help='a machine file the app opens when it starts')
+    parser.add_argument('--open', action='store_true', help='open the app in the browser')
+    args = parser.parse_args()
+    if args.gpio:
+        try:
+            from gpiozero import DigitalOutputDevice, InputDevice
+        except ImportError:
+            parser.error('--gpio needs the gpiozero package, which this computer does not have')
+        pins = GpioPins(DigitalOutputDevice, InputDevice)
+    else:
+        pins = PretendPins()
+    bridge = Bridge(pins)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine))
+    threading.Thread(target=bridge.watch, daemon=True).start()
+    url = f'http://127.0.0.1:{server.server_address[1]}/'
+    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   (Ctrl+C stops it)', flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        bridge.release()
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,44 @@
+// The one port pair all new hardware shares (docs/HARDWARE_CONTROL.md): $27 chooses a register, $2F is that
+// register. A "part" adds registers. The port numbers are PROVISIONAL until probes/ports.asm has run on real
+// machines. Timing is the "Successor" mode: the video chip never delays these ports. "Add-on" is not built.
+// Settable CPU speed ($08 $09) is not built either, so those read 0.
+"use strict";
+
+export const SELECT_PORT = 0x27, DATA_PORT = 0x2F;
+export const SIGNATURE = 0x4C, INTERFACE_VERSION = 1;
+export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04 };
+
+// part: { name, bit (in $04-$07), registers: [first, last], read(register), write(register, value), reset() }
+export function createHardwarePorts(parts = []) {
+  const owner = new Array(256).fill(null);
+  let fitted = 0;
+  for (const part of parts) {
+    fitted = (fitted | (1 << part.bit)) >>> 0;
+    for (let r = part.registers[0]; r <= part.registers[1]; r++) owner[r] = part;
+  }
+  let selected = 0, scratch = 0;
+
+  function readRegister(r) {
+    if (r === REG.signature) return SIGNATURE;
+    if (r === REG.version) return INTERFACE_VERSION;
+    if (r === REG.scratch) return scratch;
+    if (r === REG.inverted) return scratch ^ 0xFF;
+    if (r >= REG.parts && r < REG.parts + 4) return (fitted >>> ((r - REG.parts) * 8)) & 0xFF;
+    if (r >= 0x10 && r <= 0x17) return 0xFF;                 // memory slots read "stock" with no memory fitted
+    return owner[r] ? owner[r].read(r) : 0;
+  }
+
+  const claim = (value) => ({ mask: 0xFF, value, read: true, write: true, undelayed: true });
+  return {
+    name: 'hardware registers',
+    parts,
+    ports: [claim(SELECT_PORT), claim(DATA_PORT)],
+    reset() { selected = 0; scratch = 0; for (const part of parts) part.reset?.(); },
+    portRead: (port) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected)),
+    portWrite(port, value) {
+      if ((port & 0xFF) === SELECT_PORT) selected = value;
+      else if (selected === REG.scratch) scratch = value;
+      else owner[selected]?.write(selected, value);
+    },
+  };
+}

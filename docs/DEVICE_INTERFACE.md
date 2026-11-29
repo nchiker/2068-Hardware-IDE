@@ -27,7 +27,8 @@ Video devices add: `isVideo`, `runTo(tick)`, `nextFrame(tick)`, `irqEnabled()`, 
 - **`bus.signals.exrom`** (port `$FF` bit 7). The video chip sets it and calls `bus.remap()`; memory reads it.
 - **`createRaster(paintSpan)`** (`core/raster.js`): one RGBA frame, painted span by span up to the beam.
 - **Contention is not a device property.** It is a bus model chosen for the machine (`core/contention.js`), by
-  address, because the real machine delays `$4000-$7FFF` whatever is mapped there. A device cannot yet say that
+  address, because the real machine delays `$4000-$7FFF` whatever is mapped there. A port claim marked
+  `undelayed` (invented hardware) is never delayed. A device cannot yet say that
   its own memory is not delayed (a new video chip with its own RAM will want to).
 
 - **`bus.signals.speaker(value, tick)`.** Set by the sound device; the video chip calls it on every ULA port
