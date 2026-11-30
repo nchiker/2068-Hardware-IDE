@@ -31,11 +31,11 @@ enter:  push af
         add hl,sp
         ld a,(hl)
         cp low ENDBTT
-        jr nz,pass
+        jp nz,pass
         inc hl
         ld a,(hl)
         cp high ENDBTT
-        jr nz,pass
+        jp nz,pass
         ld a,c                  ; the statement's first character (stock keeps it in C)
         cp '*'
         jr nz,pass
@@ -85,7 +85,20 @@ letter: ld a,(hl)
         cp 26
         jr c,tail
         inc de                  ; DE = where the routine's address is. HL = what follows the name.
-        ld (CHADD),hl
+        ; While a typed line is being CHECKED, it has not been stored yet: put the name in capitals, so that it lists
+        ; that way. The length stays the same. A program that is running is never changed.
+        bit 7,(iy+1)            ; FLAGS: running, or only checking?
+        jr nz,asis
+        ld b,h
+        ld c,l                  ; BC = where the name ends
+        ld hl,(CHADD)
+capital:
+        res 5,(hl)              ; a letter: small to capital
+        inc hl
+        ld a,l
+        cp c                    ; a name is shorter than 256 letters
+        jr nz,capital
+asis:   ld (CHADD),hl
         ex de,hl
         ld e,(hl)
         inc hl

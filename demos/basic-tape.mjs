@@ -63,21 +63,21 @@ export function basicTape(name, lines, code) {
 // For the "*" commands: BASIC alone, with no setup lines at all. The last lines time 60 screen copies with the
 // ROM's frame counter (60 a second).
 export const SCREENS_DEMO = [
-  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": *put 0'],
-  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": *put 1'],
-  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: *get a: PAUSE 60: *get a+b: NEXT i'],
-  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: *get 0: NEXT i'],
+  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": *PUT 0'],
+  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": *PUT 1'],
+  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: *GET a: PAUSE 60: *GET a+b: NEXT i'],
+  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: *GET 0: NEXT i'],
   [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 // The SCLD 2 from BASIC. It ends on the stock picture, where its words can be read. The last lines time 10 fills
 // of the 256-colour picture with the ROM's frame counter.
 export const VIDEO_DEMO = [
   [10, 'CLS: PRINT : PRINT "SCLD 2 FROM BASIC": PAUSE 90'],
-  [20, '*mode 2: FOR i=1 TO 8: *erase i*31: PAUSE 30: NEXT i'],
-  [30, '*erase 16: FOR r=0 TO 255 STEP 5: *colour 16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
-  [40, '*mode 1: FOR i=2 TO 7: *erase i: PAUSE 30: NEXT i'],
-  [50, '*mode 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: *erase i*9: NEXT i'],
-  [60, 'LET u=PEEK 23672+256*PEEK 23673: *mode 0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
+  [20, '*MODE 2: FOR i=1 TO 8: *ERASE i*31: PAUSE 30: NEXT i'],
+  [30, '*ERASE 16: FOR r=0 TO 255 STEP 5: *COLOUR 16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
+  [40, '*MODE 1: FOR i=2 TO 7: *ERASE i: PAUSE 30: NEXT i'],
+  [50, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: *ERASE i*9: NEXT i'],
+  [60, 'LET u=PEEK 23672+256*PEEK 23673: *MODE 0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });

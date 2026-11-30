@@ -318,8 +318,8 @@ function setPaused(on) {
 
 function showSettings() {
   $('sound').textContent = settings.muted ? 'Sound: off' : 'Sound: on';
-  $('joystick').textContent = settings.joystick ? 'Arrows: joystick' : 'Arrows: cursor keys';
-  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1  ·  ' : '') + profile().help;
+  $('joystick').textContent = settings.joystick ? 'Arrows + Space: joystick' : 'Arrows: cursor keys';
+  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help;
   $('help').title = profile() === PROFILES.leap
     ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
     : 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';

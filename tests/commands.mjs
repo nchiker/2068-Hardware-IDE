@@ -64,7 +64,7 @@ function program(lines, frames = 200, m = machine()) {
 {
   const m = machine();
   const listed = enter(m, '10 *fill 40');
-  check('a numbered line is accepted and listed, and has not run yet', /10>? *\*fill 40/.test(listed) && !listed.includes('?') && attr(m) === WHITE, listed);
+  check('a numbered line is accepted and listed, and has not run yet', /10>? *\*FILL 40/.test(listed) && !listed.includes('?') && attr(m) === WHITE, listed);
   const screen = enter(m, '{RUN}');
   check('running the stored line does it', attr(m) === 40 && screen.includes('0 OK, 10:1') && stockSlots(m), screen);
 }
@@ -119,11 +119,24 @@ function stored(m) {
   const bytes = [];
   let swapped = 0;
   for (const [i, v] of want.entries()) {
-    if (i > line20 && v === PAUSE) { bytes.push(...Buffer.from('*fill')); swapped++; } else bytes.push(v);
+    if (i > line20 && v === PAUSE) { bytes.push(...Buffer.from('*FILL')); swapped++; } else bytes.push(v);
   }
   if (line20 >= 0) bytes[line20 + 2] += swapped * 4;
   check('a line with it, put between two others, is stored as stock would store it; the others are untouched', swapped === 2 && got.equals(Buffer.from(bytes)), `${got.toString('hex')} / ${want.toString('hex')}`);
   check('and nothing ran while it was checked', attr(ours) === WHITE);
+}
+
+// ---- names are stored in capitals ------------------------------------------------------------------------------
+{
+  const m = machine();
+  const listed = enter(m, '10 *Fill 40: {PRINT} "*fill stays": *fill 41');
+  check('a name typed in small or mixed letters is stored and listed in capitals; text in quotes is not touched',
+    stored(m).includes('*FILL 40') && stored(m).includes('"*fill stays"') && stored(m).includes('*FILL 41') && /\*FILL 40/.test(listed), listed);
+  const lower = Buffer.from(stored(m));
+  lower.set(Buffer.from('*fill'), lower.indexOf(Buffer.from('*FILL')));       // as a tape made elsewhere might hold it
+  m.memory.ram.set(lower, m.memory.ram[PROG] | (m.memory.ram[PROG + 1] << 8));
+  const screen = enter(m, '{RUN}', 150);
+  check('a stored small-letter name runs, and running does not change the program', attr(m) === 41 && screen.includes('0 OK') && stored(m).equals(lower), screen);
 }
 
 // ---- errors, ON ERR, BREAK ------------------------------------------------------------------------------------
@@ -233,7 +246,7 @@ for (const [label, first, wanted] of [
     if (hooked) {
       enter(m, '20 *fill 1', 40);
       typed = stored(m);
-      typed[typed.indexOf(Buffer.from('*fill')) + 4] = 'm'.charCodeAt(0);
+      typed[typed.indexOf(Buffer.from('*FILL')) + 4] = 'm'.charCodeAt(0);
     } else enter(m, '20 {PAUSE}     1', 40);                      // room of the same size, then our bytes over it
     const at = m.memory.ram[PROG] | (m.memory.ram[PROG + 1] << 8);
     if (!hooked && stored(m).length !== typed.length) { screens.push(`other length ${stored(m).toString('hex')} ${typed.toString('hex')}`); continue; }

@@ -278,8 +278,8 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
   const PROG = 0x5C53, VARS = 0x5C4B;
   const stored = (m) => { const w = (at) => m.memory.ram[at] | (m.memory.ram[at + 1] << 8); return Buffer.from(m.memory.ram.subarray(w(PROG), w(VARS))); };
   const typed = fitted();
-  enter(typed, '10*colour 16,5,0,250:*mode 2:*erase 7', 60);   // no spare spaces: the builder drops those
-  const made = Buffer.from(basicTape('same', [[10, '*colour 16,5,0,250:*mode 2:*erase 7']], null));
+  enter(typed, '10*colour 16,5,0,250:*Mode 2:*erase 7', 60);   // no spare spaces: the builder drops those
+  const made = Buffer.from(basicTape('same', [[10, '*COLOUR 16,5,0,250:*MODE 2:*ERASE 7']], null));
   const body = made.subarray(21 + 3, made.length - 1);              // after the 21-byte header block and the length and flag
   check('the tape builder stores a * line as typing it does', stored(typed).equals(body), `${stored(typed).toString('hex')} / ${body.toString('hex')}`);
 }

@@ -34,14 +34,14 @@ This serves the app on your computer only and opens it in your browser. No packa
   F1 to F4 work at the start of a line with the stock ROM. A browser keeps some shortcuts, such as Ctrl+W, for
   itself: the page asks before closing while Ctrl is down, and **Full screen** gets more keys where the browser
   allows it.
-- **Arrows: joystick** turns the arrow keys and Space into joystick 1. A game pad works too.
+- **Arrows + Space: joystick** (the **Arrows** button) turns the arrow keys and Space into joystick 1; Space then does not type. A game pad works too.
 
 ## Added memory and SCLD 2 (invented hardware)
 Pick **Memory** and **Video**, or press a demo button: up to 1,792K of banked RAM, and 256x192 pictures in 16 or
 256 colours. The stock ROM does not use them; programs do, through ports `$27` and `$2F`. See `docs/SCLD2.md`.
 
 **ROM → Classic + * commands** adds commands to BASIC with no setup in the program and no change to the ROM:
-`*put n` and `*get n` keep screens in added memory; `*mode`, `*colour` and `*erase` drive the new picture
+`*PUT n` and `*GET n` keep screens in added memory; `*MODE`, `*COLOUR` and `*ERASE` drive the new picture
 (`docs/COMMANDS.md`).
 
 ## Raspberry Pi

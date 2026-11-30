@@ -7,17 +7,19 @@ Pi 400 or been designed in an FPGA.**
 ## The commands (names are Claude's choice in this step; the owner may change them)
 | Command | Does | Bank |
 |---|---|---|
-| `*put n` | copy the stock screen (6,912 bytes) into added-memory bank n | `$F0` |
-| `*get n` | bring it back. A bank `*put` has not filled: "8 End of file", nothing changed | `$F0` |
-| `*fill n` | fill the screen's colour bytes with n (a small command the tests use) | `$F0` |
-| `*mode m` | picture: 0 stock, 1 = 16 colours, 2 = 256 colours | `$F1` |
-| `*colour e,r,g,b` | palette entry e := red, green, blue | `$F1` |
-| `*erase c` | fill the new picture with colour c (0-15 in mode 1). `BREAK` stops it | `$F1` |
+| `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | `$F0` |
+| `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | `$F0` |
+| `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | `$F0` |
+| `*MODE m` | picture: 0 stock, 1 = 16 colours, 2 = 256 colours | `$F1` |
+| `*COLOUR e,r,g,b` | palette entry e := red, green, blue | `$F1` |
+| `*ERASE c` | fill the new picture with colour c (0-15 in mode 1). `BREAK` stops it | `$F1` |
 
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
   (`EXTENSION_ROM.md`, now history). Those words behave as stock again.
 - **Writing them:** `*` (Symbol Shift + B; on a PC just type `*`), then the name **letter by letter**, in capitals
-  or small letters. The name ends at the first character that is not a letter. At the start of a statement only,
+  or small letters. **A name BASIC accepts is stored and listed in capitals** (`*FILL 40`; owner's wish,
+  2026-11-30): the gate changes it while the typed line is checked, before it is stored; the length is unchanged.
+  A running program is never changed, so small letters from a tape stay and still run. Unknown names stay as typed. The name ends at the first character that is not a letter. At the start of a statement only,
   also after `:` and `THEN`. Numbers may be any BASIC expressions.
 - **Reports are stock's:** a line that is wrong is refused when typed; "B Integer out of range" for a value over 255
   or a mode over 2; "J Invalid I/O device" if the machine cannot do it (bank not fitted, no SCLD 2, `*erase` in
@@ -51,7 +53,7 @@ name in small letters, 0, routine address; a 0 ends it. `lib.inc` gives the macr
 `CALLSTOCK`, `GOSTOCK`, `FARCALL`, `DONE`) and the gate gives `ends`.
 
 **Rules for a command:** it runs twice (line checked, then run) and must read its arguments the same way; nothing
-may change before `call ends`; while a slot is borrowed (`window.inc`) no stock calls and nothing that can report;
+may change before `call ends` (the gate's capitals are the one exception); while a slot is borrowed (`window.inc`) no stock calls and nothing that can report;
 report only through stock, after leaving. A long command checks `BREAK` itself, by reading the keys.
 
 Build: `node rom-ext/commands-build.mjs` (needs sjasmplus) makes `roms/commands.bin` and checks every bank's gate

@@ -281,6 +281,14 @@ await sleep(500);
 await browser.key('Enter', 'Enter', { text: '\r' });
 await sleep(500);
 await direct('10*put 3');
+// "*put3" would work too, so look at what was stored: the space bar must have typed a space.
+check('the space bar types a space, and the name is listed in capitals', await screenHas('*PUT 3', 5000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+// With the arrows set to joystick, Space is the fire button: the button has to say so.
+await browser.click('#joystick');
+check('the joystick setting says that it takes the space bar too', (await text('joystick')) === 'Arrows + Space: joystick' && (await text('help')).includes('Space does NOT type'), `${await text('joystick')} / ${await text('help')}`);
+const fits = await browser.evaluate(offScreen);
+check('and with that longer label everything is still on screen', fits.length === 0, fits.join());
+await browser.click('#joystick');
 await sleep(600);
 await browser.key('r', 'KeyR', { text: 'r' });
 await browser.key('Enter', 'Enter', { text: '\r' });
