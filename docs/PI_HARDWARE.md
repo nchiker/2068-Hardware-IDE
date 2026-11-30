@@ -1,5 +1,40 @@
 # The Raspberry Pi's hardware, from the 2068
 
+## One machine, three forms (owner, 2026-11-30). This replaces "programs use the Pi's hardware"
+The owner chose to design these as **features of the new machine**, and: "The idea is that the PI is easy to obtain
+and could allow someone to physically try before going to the trouble of FPGA. They PI gives a full board, case,
+keyboard and components. That is why it was chosen."
+
+| Form | What it is for |
+|---|---|
+| Browser simulator | design and test |
+| **Pi 400** | a physical machine to try, easy to obtain: board, case, keyboard and components. It runs the simulator and its parts stand in for the machine's |
+| FPGA | the machine built as hardware |
+
+Rules for these features (**Claude's proposal** for carrying that out; not yet agreed one by one):
+1. A 2068 program sees only the **machine's** registers, the same in all three forms. Nothing it uses is named or
+   shaped after the Pi, Linux or the browser.
+2. Each feature says what stands behind it in each form.
+3. Programs ask whether a feature is there and wait on a "ready" bit. They do not count on how fast it answers,
+   because the three forms will differ.
+4. Optional extras that one form lacks read as "not fitted".
+
+| Feature | Simulator | Pi 400 | FPGA (a first idea; **not designed or checked**) |
+|---|---|---|---|
+| Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
+| Storage | pretend files | one folder on the card or a USB drive, never the whole disk | an SD card socket and its controller |
+| Network (needs the owner's yes) | pretend | the Pi's Ethernet or Wi-Fi | an outside network chip or module; how much of the protocols it does is open |
+| Clock | the computer's | the Pi's | a clock chip with a battery |
+| Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
+| Temperature | pretend | the processor's | probably optional |
+
+**Not done:** the registers have not been redesigned. What is below describes the code as **built**, which is still
+Pi-named; step 3 of `ROM_PLAN.md` is where memory, storage and network are designed. **Open:** whether every
+feature must also keep up on a Pi 400. By earlier estimates (not measured) it may not manage the faster CPU
+settings (`STUDY_SD_CARD_MACHINE.md`).
+
+---
+
 **Target (owner, 2026-11-29, said as "I believe"):** a Raspberry Pi 400 first.
 **Goal as we understand it:** programs on the lab's 2068 can use the Pi's hardware. The wording was "the 2068 IDE
 to have access to all the various hardware on the Pi"; if it meant something else (such as the lab's own panels

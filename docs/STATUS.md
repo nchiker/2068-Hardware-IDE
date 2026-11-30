@@ -21,6 +21,10 @@ built something that could be build in FPGA." So new hardware is designed to be 
 notes about a real 2068 add-on or its connectors are not open problems. Real 2068s still serve to check how faithfully
 the stock machine is simulated. No FPGA design, board choice or study of existing FPGA cores has been done.
 
+**Pi 400 (owner, 2026-11-30):** its features become features of the new machine; the Pi 400 is the easy-to-obtain
+physical form to try before an FPGA. See the top of `PI_HARDWARE.md`. No code changed. Design memory, storage and
+network that way in step 3.
+
 **Direction (owner, in order given; later ones win)**
 - Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.
 - Concern: fixing the stock ROM one thing at a time may leave later items with no way to be done. Plan first. The
