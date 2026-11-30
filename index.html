@@ -25,7 +25,7 @@
 <main>
   <aside id="machine-panel" aria-label="Machine">
     <h2>Machine</h2>
-    <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + * commands: the same, plus *PUT n, *GET n, *MODE m, *COLOUR e,r,g,b and *ERASE c. Leap V2: you type words in full."></select></label>
+    <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + * commands: the same, plus *PUT n, *GET n, *MODE m and *PALETTE c,r,g,b. Leap V2: you type words in full."></select></label>
     <label>Preset <select id="preset"></select></label>
     <label>Processor <select id="speed"></select></label>
     <label>Video delays <select id="contention"></select></label>
@@ -70,7 +70,7 @@
         <button id="test-picture" title="Fits the SCLD 2 if needed and draws every colour of this mode.">Test picture</button>
         <button id="stock-picture">Stock picture</button>
         <button id="video-demo" title="Fits the SCLD 2 if needed, then loads and runs a 2068 program. SPACE moves it on.">Demo</button>
-        <button id="video-basic-demo" title="Chooses the * commands and runs a BASIC program that uses *MODE, *COLOUR and *ERASE.">BASIC demo</button>
+        <button id="video-basic-demo" title="Chooses the * commands and runs a BASIC program that uses *MODE and *PALETTE.">BASIC demo</button>
       </div>
       <p id="on-screen" role="status"></p>
       <p id="palette-title" class="note"></p>

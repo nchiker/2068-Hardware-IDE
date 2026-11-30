@@ -16,7 +16,7 @@ export const PALETTE = Array.from({ length: 16 }, (_, i) => {
 export const PALETTE_RGBA = Uint32Array.from(PALETTE, ([r, g, b]) => (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0);
 
 export function createScld({ ramOf }) {
-  let bus, ram, ff = 0, border = 0, frames = 0, watchStart = FILE0, watchEnd = FILE0 + FILE_SIZE;
+  let bus, ram, ff = 0, border = 0, frames = 0, watchStart = FILE0, watchEnd = FILE0 + FILE_SIZE, follower = null;
   const raster = createRaster(paintSpan);
   const pixels = raster.rgba;
 
@@ -32,6 +32,12 @@ export function createScld({ ramOf }) {
     name: 'scld', isVideo: true,
     // null, or paint(pixels, y, sy, from, to): something else supplies the picture area (core/scld2.js).
     picture: null,
+    // null, or { write(addr, value), flash() }: something else follows the stock screen (core/scld2.js). write
+    // comes before the byte is stored; flash after FLASH changes phase.
+    get follower() { return follower; },
+    set follower(next) { follower = next; },
+    get ram() { return ram; },                               // indexed by CPU address
+    get flashing() { return (frames & 0x10) !== 0; },
     get portFF() { return ff; },
     get border() { return border; },
     set videoOn(on) { raster.enabled = on; },
@@ -54,9 +60,20 @@ export function createScld({ ramOf }) {
       bus.signals.exrom = (value & EXROM_SELECT) !== 0;
       bus.remap();
     },
-    beforeWrite(addr, tick) { if (addr >= watchStart && addr < watchEnd) raster.runTo(tick); },
+    beforeWrite(addr, tick, value) {
+      if (addr >= watchStart && addr < watchEnd) raster.runTo(tick);
+      if (follower !== null && addr >= FILE0 && addr < FILE0 + FILE_SIZE) {
+        raster.runTo(tick);                                  // the follower changes what the beam shows
+        follower.write(addr, value);
+      }
+    },
     runTo: (tick) => raster.runTo(tick),
-    nextFrame(tick) { frames = (frames + 1) & 0xFF; raster.startFrame(tick); },
+    nextFrame(tick) {
+      const was = frames & 0x10;
+      frames = (frames + 1) & 0xFF;
+      raster.startFrame(tick);
+      if ((frames & 0x10) !== was) device.follower?.flash();
+    },
     irqEnabled: () => (ff & IRQ_OFF) === 0,
     frame: () => ({ width: FRAME_W, height: FRAME_H, rgba: pixels }),
   };
@@ -107,7 +124,7 @@ export function createScld({ ramOf }) {
     const base = mode & 1 ? FILE1 : FILE0, bitmap = base + line;
     // Hi-colour: one attribute byte for every pixel line, taken from the other display file.
     const attributes = mode & 2 ? (mode & 1 ? FILE0 : FILE1) + line : base + ATTRIBUTES + attributeRow;
-    const flashing = (frames & 0x10) !== 0;
+    const flashing = (frames & 0x10) !== 0;                 // also device.flashing
     for (let col = first; col < last; col++) {
       const a = ram[attributes + col], bright = (a & 0x40) >> 3;
       let ink = (a & 7) | bright, paper = ((a >> 3) & 7) | bright;

@@ -13,7 +13,7 @@ nothing above Sonnet, and no fork, without asking the owner).
 
 This was missed for much of the 2026-11-30 session, until the owner asked.
 
-## RESUME HERE: handoff (2026-11-30, after step 5)
+## RESUME HERE: handoff for step 6 (2026-11-30)
 Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
 sections below are history: their "next" and "waiting" lines are out of date.
 
@@ -33,10 +33,29 @@ checks, none failed. The other tests were not rerun; step 5 changed no emulator 
 and capitals look good". (`*mode 2` alone shows black: the new picture starts empty. The space bar fails while the
 Arrows button is on joystick, where Space is fire; the label now says so.)
 
-**Next task: step 6**, SCLD 2 on paper first, in the order the owner agreed: stock screen shown over the new picture (the
-owner hit the hidden typing), fill and copy hardware, then lines and scrolling. Decide then about a second picture
-to draw while one shows, and sprites. The owner asked whether the SCLD 2 does all it can to speed things up: not
-yet; it has no drawing hardware.
+### SCLD 2
+**Now (2026-11-30): SCLD 2 step A is built, tried by the owner (it worked) and committed. Not pushed.** The owner typed
+the suggested lines as a program: it needed a `PAUSE` before `*mode 0` for the colour change to be seen.
+- The owner rejected a first design (overlay, `*text`): full use of the SCLD 2, no surprise for stock ROM users, one
+  whole plan. **Agreed:** `SCLD2_PLAN.md` (chip decides where things go and answers; windows and more questions
+  added) and `SCLD2_REGISTERS.md` (`*box`/`*copy` from the bottom left). These replace step 6 in `ROM_PLAN.md`.
+- **Step A:** modes 1 and 2 follow the stock screen, stock ROM unchanged; `*mode`, `*palette` (`*erase` and its
+  `BREAK` test are gone); lab shows what the chip was told. **Next: step B** (tell and ask, second HOME ROM).
+- **Owner (2026-11-30):** work until their input is needed; low-cost agents for routine work and tests; don't repeat
+  tests already done; tests run as one command and an agent reviews the result; ask before any higher-cost agent.
+- **Tests:** `node tests/run.mjs NAME...` (skips what passed and is unchanged; logs in `out/tests/`). Passed on the
+  committed code: `scld2-watch` 25, `machine` 26, `machine-vs-tsrun` 3, `added` 49, `commands` 77, `commands-more` 49,
+  `lab` 32, `page` 109, `programs` 26 of 26, `rom-compare` 1140 same, 0 different. Not run: `basic`, `pi`, `media`,
+  `keyboard`, `z80-own`, `hardware-probes`.
+- **Speed:** a first version made screen writes up to 9% slower to simulate. After the change, old and new in turn,
+  three runs each: best results -3% to +8%, within the spread between runs. Not tried on a Pi 400.
+- **Step B:** the owner said to use Opus for it (2026-11-30). That covers step B only.
+- A Sonnet agent to review the logs was **blocked** by Claude Code's auto-mode check; the main session read them.
+
+**Constraints:** stock ROM bytes and addresses unchanged; new modes must not set `VIDMOD` (`ROM_BUGS.md`,
+"Collisions with planned work"). After a stock video mode change, `XFER_BYTES` resets the machine (end of
+`ROM_BUGS.md`). A built device ships with an FPGA note, a demo and a speed test. After touching the bus or video,
+run `tests/bench.mjs`. Before the owner tries it, run their exact keystrokes and check the result can be seen.
 
 **Open, no hurry:** whether the command names are right; moving joystick fire off Space (offered); before storage:
 file or block level; whether 2068 programs may reach the network; no Pi 400 yet. `~/z80-skills` has the 0.9.7

@@ -2,6 +2,7 @@
 ; another ROM build needs only another list like this (docs/ROM_PLAN.md, "Three versions"). The build checks the
 ; bytes at each routine it relies on.
 ERRORCODE equ $0053             ; the stock error handler, after the first two instructions at $0008
+CLS       equ $08A6             ; the CLS statement: both parts of the screen
 ENDBTT    equ $1AB9             ; end of a statement
 BREAKREPORT equ $1ABE           ; "BREAK into program"
 ENDTEM    equ $1B4A             ; checking a line: look for ":" or the end of the line, then carry on

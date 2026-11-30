@@ -62,7 +62,7 @@ for (const [label, line, report, slots] of [
   const { m, screen } = program([`10 ${line}`], fitted(slots));
   check(`stops with a stock report, nothing changed: ${label}`, report.test(screen) && !m.added.memory.ram.some(Boolean) && allStock(m), screen);
 }
-for (const [label, line] of [['two numbers', '*put 1,2'], ['a string', '*put "a"'], ['no number', '*get'], ['three numbers for colour', '*colour 1,2,3'], ['five', '*colour 1,2,3,4,5'], ['no commas', '*colour 1 2']]) {
+for (const [label, line] of [['two numbers', '*put 1,2'], ['a string', '*put "a"'], ['no number', '*get'], ['three numbers for palette', '*palette 1,2,3'], ['five', '*palette 1,2,3,4,5'], ['no commas', '*palette 1 2']]) {
   const m = fitted();
   const screen = enter(m, `10 ${line}`);
   check(`refused when typed: ${label}`, screen.includes('?') && allStock(m), screen);
@@ -89,48 +89,19 @@ for (const [label, line] of [['two numbers', '*put 1,2'], ['a string', '*put "a"
 // ---- the picture -------------------------------------------------------------------------------------------------
 const vram = (m) => m.added.video.ram;
 const all = (bytes, from, to, value) => bytes.subarray(from, to).every((v) => v === value);
+// (What *mode shows is tested pixel by pixel in tests/scld2-watch.mjs.)
 {
-  const { m, screen } = program(['10 *mode 2: *erase 200: {STOP}'], fitted(), 400);
-  check('*mode 2, then *erase fills all 48K of the picture', screen.includes('STOP statement, 10:') && m.added.video.mode === 2 && all(vram(m), 0, 49152, 200) && allStock(m), screen);
-}
-{
-  const { m, screen } = program(['10 *mode 2: *erase 255: *mode 1: *erase 5: *mode 0: {STOP}'], fitted(), 600);
-  check('in mode 1 *erase puts the colour in both halves of 24K and leaves the rest; *mode 0 goes back', screen.includes('STOP statement, 10:') && m.added.video.mode === 0 && all(vram(m), 0, 24576, 0x55) && all(vram(m), 24576, 49152, 255), screen);
-}
-{
-  const { m, screen } = program(['10 {LET} e=7: *colour e,10,20,30: *Colour 255,250,128,{VAL} "2+2": {STOP}']);
+  const { m, screen } = program(['10 {LET} e=7: *palette e,10,20,30: *Palette 255,250,128,{VAL} "2+2": {STOP}']);
   const c = (n) => m.added.video.colour(n).join();
-  check('*colour sets the entry asked for to red, green, blue, in that order', screen.includes('STOP statement, 10:') && c(7) === '10,20,30' && c(255) === '250,128,4', `${c(7)} ${c(255)} ${screen}`);
+  check('*palette sets the entry asked for to red, green, blue, in that order', screen.includes('STOP statement, 10:') && c(7) === '10,20,30' && c(255) === '250,128,4', `${c(7)} ${c(255)} ${screen}`);
 }
 for (const [label, line, report, slots] of [
   ['mode 3', '*mode 3', /B Integer out of range, 10:1/],
-  ['*erase in the stock picture', '*erase 1', /J Invalid I\/O device, 10:1/],
-  ['colour 16 in 16 colours', '*mode 1: *erase 16', /B Integer out of range, 10:2/],
   ['no SCLD 2: *mode', '*mode 1', /J Invalid I\/O device, 10:1/, { memory: 'plus-128k' }],
-  ['no SCLD 2: *colour', '*colour 1,2,3,4', /J Invalid I\/O device, 10:1/, { memory: 'plus-128k' }],
+  ['no SCLD 2: *palette', '*palette 1,2,3,4', /J Invalid I\/O device, 10:1/, { memory: 'plus-128k' }],
 ]) {
   const { m, screen } = program([`10 ${line}`], fitted(slots));
   check(`stops with a stock report: ${label}`, report.test(screen) && allStock(m) && (!m.added.video || !vram(m).some(Boolean)), screen);
-}
-
-// ---- BREAK during a long command ----------------------------------------------------------------------------------
-{
-  const m = fitted();
-  set(m, MEM.slot + 5, 2); set(m, MEM.protect, 0x70);
-  enter(m, '10 *mode 2: *erase 9: {PRINT} "NOT STOPPED"', 40);
-  type(m, '{RUN}');
-  hold(m, ENTER);
-  const mapper = m.added.memory;
-  for (let i = 0; i < 400000 && !(mapper.slots[1] !== 0xFF && vram(m)[40960] === 9); i++) m.stepInstruction();   // one bank of six filled
-  release(m); hold(m, ['CS', 'SPACE']);
-  // Let go as soon as the command has left: held longer, the keys reach the editor and wipe the report.
-  for (let i = 0; i < 400000 && mapper.slots[1] !== 0xFF; i++) m.stepInstruction();
-  run(m, 2); release(m); run(m, 60);
-  const screen = text(m);
-  const filled = [0, 1, 2, 3, 4, 5].filter((n) => all(vram(m), n * 8192, (n + 1) * 8192, 9)).length;
-  m.added.video.setMode(0); run(m, 2);
-  check('BREAK stops *erase between banks, with the stock report, part of the picture filled', /L BREAK into program, 10:2/.test(text(m)) && !text(m).includes('NOT STOPPED') && filled > 0 && filled < 6, `${filled} banks, ${text(m)} ${screen}`);
-  check("and the program's slot and write protection are back", mapper.slots[5] === 2 && get(m, MEM.protect) === 0x70 && mapper.slots[1] === 0xFF, `${mapper.slots}`);
 }
 
 // ---- NEW and reset turn new parts off ------------------------------------------------------------------------------
@@ -208,7 +179,7 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   const result = (interrupt) => {
     const m = fitted();
     set(m, MEM.slot + 5, 2); set(m, MEM.protect, 0x70);
-    enter(m, '10 *mode 2: *erase 77: *colour 1,2,3,4: *put 7: *get 7: *mode 0: {STOP}', 40);
+    enter(m, '10 *mode 2: *palette 1,2,3,4: *put 7: *get 7: *mode 0: {STOP}', 40);
     type(m, '{RUN}');
     hold(m, ENTER);
     const s = m.cpu.state, places = new Set();
@@ -224,8 +195,8 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
     return { places: places.size, screen: text(m), vram: Buffer.from(vram(m)), saved: bank(m, 7, 0, 8192), colour: m.added.video.colour(1).join(), slot: m.added.memory.slots[5], protect: get(m, MEM.protect), m };
   };
   const plain = result(false), cut = result(true);
-  check('an interrupt at each instruction of five commands: same picture, same bank, same slot, same report',
-    cut.places > 200 && plain.screen.includes('STOP statement, 10:7') && cut.screen === plain.screen && cut.vram.equals(plain.vram) && cut.saved.equals(plain.saved) && cut.colour === '2,3,4' && cut.slot === 2 && cut.protect === 0x70,
+  check('an interrupt at each instruction of four commands: same picture, same bank, same slot, same report',
+    cut.places > 200 && plain.screen.includes('STOP statement, 10:6') && cut.screen === plain.screen && cut.vram.equals(plain.vram) && cut.saved.equals(plain.saved) && cut.colour === '2,3,4' && cut.slot === 2 && cut.protect === 0x70,
     `${cut.places} places, ${cut.screen}`);
 }
 // ---- the stack where the window would go ---------------------------------------------------------------------------
@@ -278,14 +249,14 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
   const PROG = 0x5C53, VARS = 0x5C4B;
   const stored = (m) => { const w = (at) => m.memory.ram[at] | (m.memory.ram[at + 1] << 8); return Buffer.from(m.memory.ram.subarray(w(PROG), w(VARS))); };
   const typed = fitted();
-  enter(typed, '10*colour 16,5,0,250:*Mode 2:*erase 7', 60);   // no spare spaces: the builder drops those
-  const made = Buffer.from(basicTape('same', [[10, '*COLOUR 16,5,0,250:*MODE 2:*ERASE 7']], null));
+  enter(typed, '10*palette 16,5,0,250:*Mode 2:*put 7', 60);   // no spare spaces: the builder drops those
+  const made = Buffer.from(basicTape('same', [[10, '*PALETTE 16,5,0,250:*MODE 2:*PUT 7']], null));
   const body = made.subarray(21 + 3, made.length - 1);              // after the 21-byte header block and the length and flag
   check('the tape builder stores a * line as typing it does', stored(typed).equals(body), `${stored(typed).toString('hex')} / ${body.toString('hex')}`);
 }
 for (const [name, lines, slots, end, words, low, high] of [
   ['commands-screens', SCREENS_DEMO, { memory: 'plus-128k' }, 'STOP statement, 50:', '60 SCREENS FROM ADDED MEMORY', 1, 10],
-  ['commands-video', VIDEO_DEMO, both, 'STOP statement, 60:', '10 FILLS OF 48K', 1, 10],
+  ['commands-video', VIDEO_DEMO, both, 'STOP statement, 80:', '5 SCREENS OF TEXT', 1, 60],
 ]) {
   const shipped = readFileSync(new URL(`../demos/${name}.tap`, import.meta.url));
   check(`${name}: the shipped tape is the one the source makes`, shipped.equals(Buffer.from(basicTape(name === 'commands-video' ? 'video' : 'screens', lines, null))));

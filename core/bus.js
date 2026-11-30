@@ -89,7 +89,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     write(addr, value) {
       if (isDelayed(addr)) wait();
       const c = addr >>> 13, watcher = map.watch[c];
-      if (watcher !== null) watcher.beforeWrite(addr, bus.ticks);
+      if (watcher !== null) watcher.beforeWrite(addr, bus.ticks, value);
       map.write[c][addr & 0x1FFF] = value;
       pass(3);
     },

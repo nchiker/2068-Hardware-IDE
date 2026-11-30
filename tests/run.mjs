@@ -1,0 +1,92 @@
+// One command for the tests, so that whoever reviews them only reads the result.
+//   node tests/run.mjs NAME...     these tests        node tests/run.mjs --all      every test listed here
+//   add --force to run a test again although nothing it depends on has changed
+// Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
+// passed before is SKIPPED while the files it depends on are unchanged. Tests run one at a time. Exit 1 if any fails.
+"use strict";
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = join(ROOT, 'out/tests');
+const STATE = join(OUT, 'passed.json');
+
+const CORE = ['core', 'tests/lib.mjs'];
+const TYPED = [...CORE, 'rom-ext', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
+// The stock ROM on both sides, with the "*" command hardware fitted.
+const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
+// uses: the files and folders whose change means the test must run again. A test's own file is always included.
+const test = (uses, args = [], file = null) => ({ uses, args, file });
+const TESTS = {
+  'scld2-watch': test(TYPED),
+  'commands': test([...TYPED, 'demos']),
+  'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
+  'added': test([...CORE, 'demos', 'spike/png.mjs']),
+  'page': test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']),
+  'lab': test([...CORE, 'app', 'demos']),
+  'machine': test(CORE),
+  'machine-vs-tsrun': test([...CORE, 'tests/tsrun-pair.mjs']),
+  'basic': test([...CORE, 'demos', 'tools']),
+  'pi': test([...CORE, 'demos']),
+  'media': test(CORE),
+  'keyboard': test([...CORE, 'app', 'keyboard']),
+  'z80-own': test(['core', 'tests/z80-bus.js']),
+  'hardware-probes': test([...CORE, 'probes']),
+  'rom-compare': test([...TYPED, 'tests/rom-compare', 'tests/commands-fit.mjs'],
+    ROMS),
+  'programs': test([...TYPED, 'tests/programs', 'tests/commands-fit.mjs'], ROMS),
+  // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
+  'bench': { ...test(CORE), always: true },
+};
+
+function filesUnder(path) {
+  if (!existsSync(path)) return [];
+  if (!statSync(path).isDirectory()) return [path];
+  return readdirSync(path).sort().flatMap((name) => filesUnder(join(path, name)));
+}
+function fingerprint(name) {
+  const { uses, args } = TESTS[name], hash = createHash('sha256').update(JSON.stringify(args));
+  for (const path of [`tests/${name}.mjs`, ...uses]) {
+    for (const file of filesUnder(join(ROOT, path))) hash.update(file.slice(ROOT.length)).update(readFileSync(file));
+  }
+  return hash.digest('hex');
+}
+
+const words = process.argv.slice(2), force = words.includes('--force');
+const names = words.includes('--all') ? Object.keys(TESTS) : words.filter((w) => !w.startsWith('--'));
+const unknown = names.filter((n) => !TESTS[n]);
+if (!names.length || unknown.length) {
+  console.error(`${unknown.length ? `Unknown: ${unknown.join(', ')}. ` : ''}Tests: ${Object.keys(TESTS).join(' ')}`);
+  process.exit(2);
+}
+mkdirSync(OUT, { recursive: true });
+const passed = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
+const lines = [];
+let failures = 0;
+for (const name of names) {
+  const before = fingerprint(name);
+  if (!force && !TESTS[name].always && passed[name]?.fingerprint === before) {
+    lines.push(`SKIP  ${name}: passed ${passed[name].at}, nothing it uses has changed`);
+  } else {
+    const start = Date.now();
+    const result = spawnSync('node', [`tests/${name}.mjs`, ...TESTS[name].args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+    writeFileSync(join(OUT, `${name}.log`), output);
+    const seconds = Math.round((Date.now() - start) / 1000);
+    const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
+    if (result.status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
+    else { delete passed[name]; failures++; }
+    const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
+    if (changed) delete passed[name];
+    lines.push(`${result.status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${result.status}, ${seconds} s${changed}. Last line: ${tail}`);
+    writeFileSync(STATE, JSON.stringify(passed, null, 1));
+  }
+  console.log(lines.at(-1));
+}
+const summary = `${lines.join('\n')}\n${failures} failed\n`;
+writeFileSync(join(OUT, 'summary.txt'), summary);
+console.log(`${failures} failed. Logs: out/tests/`);
+process.exit(failures ? 1 : 0);

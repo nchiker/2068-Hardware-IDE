@@ -37,7 +37,7 @@ const same = (a, b) => a.join() === b.join();
 // ---- fitted or not -------------------------------------------------------------------------------------------
 {
   const p = rig();
-  check('parts: memory and video; 16 banks for 128K; 6 video banks', p.get(4) === 0b11 && p.get(MEM.banks) === 16 && p.get(MEM.version) === 1 && p.get(VID.version) === 1 && p.get(VID.banks) === 6);
+  check('parts: memory and video; 16 banks for 128K; 6 video banks', p.get(4) === 0b11 && p.get(MEM.banks) === 16 && p.get(MEM.version) === 1 && p.get(VID.version) === 2 && p.get(VID.banks) === 6);
   check('at reset every slot is stock and the picture is stock', [0, 1, 2, 3, 4, 5, 6, 7].every((n) => p.get(MEM.slot + n) === 0xFF) && p.get(VID.mode) === 0);
   const video = rig({ ...stock, video: 'scld2' }), memory = rig({ ...stock, memory: 'plus-1792k' });
   check('SCLD 2 alone still has the slots, with no new RAM', video.get(4) === 0b11 && video.get(MEM.banks) === 0);
@@ -215,6 +215,8 @@ for (const [memory, banks] of [['plus-128k', '016'], ['plus-1792k', '224']]) {
   const time = (id, slots) => runBenchmark(BENCHMARKS.find((b) => b.id === id), slots, roms).seconds;
   const fill = time('video-fill', both), fill8 = time('video-fill', { ...both, speed: 8 }), switches = time('bank-switches', both);
   check('speed test: filling 48K of video RAM takes about the 0.29 s calculated', Math.abs(fill - 0.293) < 0.01, `${fill.toFixed(3)} s at 1x, ${fill8.toFixed(3)} s at 8x`);
+  const follow = runBenchmark(BENCHMARKS.find((b) => b.id === 'screen-follow'), both, roms), plain = time('screen-follow', stock);
+  check('speed test: following the stock screen costs the 2068 no time', Math.abs(follow.seconds - plain) / plain < 0.02, `${follow.seconds.toFixed(3)} s followed, ${plain.toFixed(3)} s without; the simulator ran at ${(follow.seconds / follow.hostSeconds).toFixed(1)}x real time`);
   check('speed test: bank switching runs', switches > 0.1 && switches < 0.5, `${switches.toFixed(3)} s for 20,000, ${Math.round(20000 / switches)} a second`);
 }
 done();

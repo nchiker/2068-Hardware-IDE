@@ -205,7 +205,10 @@ export function createLab(app) {
     const cost = shape(), video = app.machine().added.video;
     const colours = video ? Array.from({ length: 256 }, (_, n) => asHex(video.colour(n))) : [];
     const counted = coloursOnScreen();
-    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted]);
+    // The lab's view of what the chip was told: the count in the line, the last few instructions when pointed at.
+    const followed = video ? video.seen.bitmap + video.seen.attribute : 0;
+    const told = video?.log.length ? `Last told: ${video.log.slice(-6).join('; ')}.` : '';
+    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted, followed, told]);
     if (!force && now === videoDrawn) return;
     videoDrawn = now;
     const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
@@ -213,7 +216,9 @@ export function createLab(app) {
       + (cost.mode ? 'Works in the lab.' : 'Not built yet.');
     $('test-picture').disabled = $('video-demo').disabled = cost.mode === null;
     $('stock-picture').disabled = !video?.mode;
-    $('on-screen').textContent = `Different colours in the picture now: ${counted}`;
+    $('on-screen').textContent = followed ? `Colours now: ${counted}. Writes followed: ${followed.toLocaleString('en-US')}`
+      : `Different colours in the picture now: ${counted}`;
+    $('on-screen').title = told;
     $('palette-title').textContent = video ? '' : 'The palette appears when the SCLD 2 is fitted.';
     $('palette').hidden = $('edit-colour').hidden = !video;
     if (!video) return;

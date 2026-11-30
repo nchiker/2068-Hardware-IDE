@@ -12,6 +12,7 @@ const RET = 0xC9, POP_AF = 0xF1, LEAVE_FROM = 0x3000, BANK = 0x2000, FIRST_BANK 
 export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm'];
 // The first bytes at each stock address the command banks and the hardware rely on.
 const RELIED_ON = {
+  0x08A6: [0xCD, 0xEA, 0x08],                        // the CLS statement
   0x0008: [0x2A, 0x5D, 0x5C, 0x22, 0x5F, 0x5C],      // the two instructions the gate repeats
   0x0018: [0x2A, 0x5D, 0x5C],                        // this character, past spaces
   0x0020: [0xCD, 0x74, 0x00],                        // next character

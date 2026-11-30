@@ -20,6 +20,10 @@ const BANK_SWITCHES = [0xF3, 0x3E, 0x15, ...REGISTER_WRITES.slice(3)];
 const VIDEO_FILL = [0xF3, 0x3E, 0x15, 0xD3, 0x27, 0x06, 0xE0,
   0x78, 0xD3, 0x2F, 0xC5, 0x21, 0x00, 0xA0, 0x36, 0x55, 0x11, 0x01, 0xA0, 0x01, 0xFF, 0x1F, 0xED, 0xB0, 0xC1,
   0x04, 0x78, 0xFE, 0xE6, 0x20, 0xE8, 0x18, 0xFE];
+// SCLD 2 mode 2 with watch on (ld a,n : out ($27),a / out ($2F),a), then the whole stock screen, colour bytes too,
+// filled 24 times. The 2068's own time is that of the plain fill: what to compare is how fast the simulator ran.
+const FOLLOW_FILL = [0xF3, 0x3E, 0x41, 0xD3, 0x27, 0x3E, 0x02, 0xD3, 0x2F, 0x3E, 0x45, 0xD3, 0x27, 0x3E, 0x01, 0xD3, 0x2F,
+  0xAF, 0x21, 0x00, 0x40, 0x77, 0x11, 0x01, 0x40, 0x01, 0xFF, 0x1A, 0xED, 0xB0, 0x3C, 0xFE, 0x18, 0x20, 0xEF, 0x18, 0xFE];
 
 export const BENCHMARKS = [
   { id: 'arithmetic', name: 'Arithmetic', about: 'Sums in upper RAM, where the video chip never delays the CPU.', at: 0x8000, code: ARITHMETIC },
@@ -28,6 +32,7 @@ export const BENCHMARKS = [
   { id: 'fill', name: 'Screen fill', about: 'Fills the whole picture 24 times.', at: 0x8000, code: FILL },
   { id: 'bank-switches', name: 'Bank switching', about: '20,000 changes of one memory slot. With no added memory the writes go nowhere.', at: 0x8000, code: BANK_SWITCHES },
   { id: 'video-fill', name: 'SCLD 2 screen fill', about: 'Fills 48K of video RAM, 8K at a time. Without an SCLD 2 the same work goes to ordinary RAM.', at: 0x8000, code: VIDEO_FILL },
+  { id: 'screen-follow', name: 'SCLD 2 following the stock screen', about: 'Fills the stock screen and its colours 24 times in mode 2, each write drawn by the SCLD 2. See how fast the simulator ran. Without an SCLD 2 it is a plain fill.', at: 0x8000, code: FOLLOW_FILL },
 ];
 
 const BOOT_FRAMES = 200, SLICE = 20000, LIMIT_SECONDS = 120;

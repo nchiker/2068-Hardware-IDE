@@ -76,3 +76,21 @@ designs did, and the choices, are in `ROM_EXPANSION.md`.
   switch safely, including its interrupt.
 - **Rights:** the stock ROM is not ours (`roms/README.md`). Keep changes as our own source and a patch applied to
   a ROM, and settle this before publishing. Leap V2 is the owner's, MIT, with source: an easier second target.
+
+## Step A: following the stock screen (built 2026-11-30)
+The whole plan is `SCLD2_PLAN.md`; the registers are `SCLD2_REGISTERS.md`. With watch on (`$45` bit 0), writes to the
+stock screen are drawn into the new picture. Used by `*MODE`. Demo: Video → BASIC demo (`demos/commands-video.tap`).
+Speed test: Compare tab, "SCLD 2 following the stock screen". Tests: `node tests/scld2-watch.mjs`. The Video tab
+shows what the chip was last told. Not tried on a Pi 400.
+
+### How it could be built in an FPGA (not designed or measured)
+- **In the FPGA:** video logic that sees the processor's writes to 16384-23295; for a bitmap byte it reads that
+  cell's colour byte and writes 8 pixels; for a colour byte it reads the cell's 8 bitmap bytes and writes 64 pixels
+  (256 with a view doubled both ways). When `FLASH` changes phase it redraws the flashing cells, up to 768. A change
+  of the view redraws all of it. A place for writes that arrive while it is busy (a queue, or a mark on each cell).
+- **Outside:** the picture RAM (48K here) if the FPGA cannot hold it.
+- **Memory and timing:** stock RAM must be readable by this logic without delaying the processor. In the simulator
+  all of this takes no time, which hardware cannot do. By arithmetic, one colour byte at 1x arrives at most every
+  few microseconds (a Z80 write loop), which needs some tens of millions of pixel writes a second at worst; faster
+  CPU speeds need more. **The real limit, the queue's size and what the picture shows when it falls behind are
+  unknown.**

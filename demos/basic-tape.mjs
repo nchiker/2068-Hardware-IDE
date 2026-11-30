@@ -13,6 +13,7 @@ const ORG = 32768;
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
+  ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
   ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
@@ -69,15 +70,18 @@ export const SCREENS_DEMO = [
   [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: *GET 0: NEXT i'],
   [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
-// The SCLD 2 from BASIC. It ends on the stock picture, where its words can be read. The last lines time 10 fills
-// of the 256-colour picture with the ROM's frame counter.
+// The SCLD 2 from BASIC: ordinary PRINT, colours, CIRCLE, DRAW and POKE in the new screens, then the palette
+// changing under what is already drawn, and BASIC reading the screen back. It times 5 CLS and full lines of text
+// in mode 2 with the ROM's frame counter, and ends in mode 2 so the result can be seen.
 export const VIDEO_DEMO = [
   [10, 'CLS: PRINT : PRINT "SCLD 2 FROM BASIC": PAUSE 90'],
-  [20, '*MODE 2: FOR i=1 TO 8: *ERASE i*31: PAUSE 30: NEXT i'],
-  [30, '*ERASE 16: FOR r=0 TO 255 STEP 5: *COLOUR 16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
-  [40, '*MODE 1: FOR i=2 TO 7: *ERASE i: PAUSE 30: NEXT i'],
-  [50, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: *ERASE i*9: NEXT i'],
-  [60, 'LET u=PEEK 23672+256*PEEK 23673: *MODE 0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
+  [20, '*MODE 2: PRINT "THIS IS MODE 2": FOR i=0 TO 7: PRINT PAPER i;"    ";: NEXT i'],
+  [30, 'CIRCLE 128,70,50: PLOT 20,20: DRAW 216,100: FOR i=0 TO 255: POKE 18432+i,85: NEXT i: PAUSE 60'],
+  [40, 'FOR r=0 TO 255 STEP 5: *PALETTE 0,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60: *PALETTE 0,0,0,0'],
+  [50, '*MODE 1: PRINT "THIS IS MODE 1": CIRCLE 128,80,60: PAUSE 90'],
+  [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
+  [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
+  [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });

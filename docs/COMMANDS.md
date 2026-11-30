@@ -10,10 +10,16 @@ Pi 400 or been designed in an FPGA.**
 | `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | `$F0` |
 | `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | `$F0` |
 | `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | `$F0` |
-| `*MODE m` | picture: 0 stock, 1 = 16 colours, 2 = 256 colours | `$F1` |
-| `*COLOUR e,r,g,b` | palette entry e := red, green, blue | `$F1` |
-| `*ERASE c` | fill the new picture with colour c (0-15 in mode 1). `BREAK` stops it | `$F1` |
+| `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256. Both screens are cleared | `$F1` |
+| `*PALETTE c,r,g,b` | colour c := red, green, blue | `$F1` |
 
+- `*MODE` and `*PALETTE` are SCLD 2 plan **step A** (`SCLD2_PLAN.md`, built 2026-11-30). `*ERASE` is gone (`CLS` does
+  it) and `*COLOUR` is now `*PALETTE`.
+- **In modes 1 and 2 BASIC works as it always does [T, `tests/scld2-watch.mjs`]:** the chip draws what the stock ROM
+  writes to its screen. Typing, `PRINT`, reports, colours, `FLASH`, `PLOT`, `DRAW`, `CIRCLE`, `POKE`, and reading
+  back with `PEEK`, `SCREEN$`, `ATTR`, `POINT`. It looks like stock, colour cells and all. Per-pixel colour, 64
+  columns and new drawing words are later steps. Other stock video modes are not followed.
+- Modes 3-6 are not built: "B Integer out of range".
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
   (`EXTENSION_ROM.md`, now history). Those words behave as stock again.
 - **Writing them:** `*` (Symbol Shift + B; on a PC just type `*`), then the name **letter by letter**, in capitals
@@ -22,9 +28,7 @@ Pi 400 or been designed in an FPGA.**
   A running program is never changed, so small letters from a tape stay and still run. Unknown names stay as typed. The name ends at the first character that is not a letter. At the start of a statement only,
   also after `:` and `THEN`. Numbers may be any BASIC expressions.
 - **Reports are stock's:** a line that is wrong is refused when typed; "B Integer out of range" for a value over 255
-  or a mode over 2; "J Invalid I/O device" if the machine cannot do it (bank not fitted, no SCLD 2, `*erase` in
-  the stock picture). `*get` can report "8 End of file".
-- In modes 1 and 2 the stock screen is hidden. Type `*mode 0`, use **Video → Stock picture**, or `NEW`.
+  or a mode over 2; "J Invalid I/O device" if the machine cannot do it (bank not fitted, no SCLD 2). `*get` can report "8 End of file".
 - Without the command hardware, stock refuses these lines when typed. A stored one lists, and reports "Nonsense"
   when run.
 
@@ -54,7 +58,7 @@ name in small letters, 0, routine address; a 0 ends it. `lib.inc` gives the macr
 
 **Rules for a command:** it runs twice (line checked, then run) and must read its arguments the same way; nothing
 may change before `call ends` (the gate's capitals are the one exception); while a slot is borrowed (`window.inc`) no stock calls and nothing that can report;
-report only through stock, after leaving. A long command checks `BREAK` itself, by reading the keys.
+report only through stock, after leaving. A long command must check `BREAK` itself, by reading the keys (none is that long now; `*erase`, which did, is gone).
 
 Build: `node rom-ext/commands-build.mjs` (needs sjasmplus) makes `roms/commands.bin` and checks every bank's gate
 is the same and the stock bytes it relies on are there.
@@ -69,14 +73,17 @@ is the same and the stock bytes it relies on are there.
 
 ## Tests
 `node tests/commands.mjs` (75: typing, storing, running, refusals, other errors, interrupts) and
-`node tests/commands-more.mjs` (55: each command, slots and stack, `BREAK`, `NEW`, port `$27`, the gate with four
-banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. Stock comparison and
+`node tests/commands-more.mjs` (each command, slots and stack, `NEW`, port `$27`, the gate with four
+banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. `node tests/scld2-watch.mjs` (25: the new screens). All can be run through `node tests/run.mjs`.
+Stock comparison and
 program set with the hardware fitted: `--fit tests/commands-fit.mjs`. The program set does not use `*` lines, so it
 shows only that the hardware's watching does no harm there.
 
 ## Speed
-- Demo tapes (Memory → BASIC demo, Video → BASIC demo) time themselves: 60 `*get` in 3.9 s, 10 `*erase` of 48K in
-  3.1 s, at 1x in the simulator.
+- Demo tapes (Memory → BASIC demo, Video → BASIC demo) time themselves: 60 `*get` in 3.9 s at 1x in the simulator.
+  The video demo times 5 screens of text in mode 2.
+- Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
+  the simulator: Compare tab, "SCLD 2 following the stock screen".
 - A statement starting without a keyword that no bank knows reaches stock's report about 350-2,600 T-states later.
 - Host speed with the hardware fitted showed no slowdown on this laptop (`node tests/bench.mjs --commands`).
   **Not measured on a Pi 400.**
@@ -92,6 +99,5 @@ shows only that the hardware's watching does no harm there.
 
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents.
-- A program with its own interrupt mode 2 table or code in slot 4, 5 or 6 could crash during `*put`, `*get` or
-  `*erase`. Not tested; open (`FOUNDATIONS.md`).
+- A program with its own interrupt mode 2 table or code in slot 4, 5 or 6 could crash during `*put`, or `*get`. Not tested; open (`FOUNDATIONS.md`).
 - Not covered: tape, printer or the second display file during a command; cartridges; memory nearly full.
