@@ -1,12 +1,14 @@
 // Added memory and the SCLD 2: registers, banks, the new picture, the memory map, both demos on the stock ROM,
 // and the speed tests.      node tests/added.mjs     (writes pictures to out/scld2-*.png)
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
-import { MEM } from '../core/mapper.js';
+import { MEM, createMapper, ramBank, FIRST_BANKS, BANK_SIZE } from '../core/mapper.js';
+import { createHardwarePorts } from '../core/hwregs.js';
 import { VID, screenCost, defaultColour, colourCube, chartColour } from '../core/scld2.js';
 import { PRESETS, makeConfig, configToText, configFromText, machineFor, presetFor, bootsStockRom, memoryMap } from '../core/config.js';
 import { BENCHMARKS, runBenchmark } from '../core/benchmarks.js';
 import { FRAME_W, FRAME_H, SCREEN_X, SCREEN_Y } from '../core/raster.js';
 import { cpuHz } from '../core/clock.js';
+import { createMachine } from '../core/machine.js';
 import { homeRom, exRom, tapCode, screenText, checker } from './lib.mjs';
 import { writePng } from '../spike/png.mjs';
 
@@ -64,6 +66,38 @@ const same = (a, b) => a.join() === b.join();
   check('new memory stays above stock paging', m.memory.f4 === 0x20 && m.bus.peek(0xA000) === 33, `$F4 = ${m.memory.f4}, read ${m.bus.peek(0xA000)}`);
   m.reset();
   check('Reset puts the slots back and keeps new RAM', p.get(MEM.slot + 5) === 0xFF && m.added.memory.ram[3 * 0x2000] === 33);
+}
+
+// ---- two-byte bank numbers -------------------------------------------------------------------------------------
+{
+  const banks = 600, mapper = createMapper({ banks });         // more than one byte can name
+  const m = createMachine({ homeRom, exRom, extra: [mapper, createHardwarePorts([mapper])] });
+  const dev = m.bus.devices.find((d) => d.name === 'hardware registers');
+  const set = (r, v) => { dev.portWrite(SELECT_PORT, r, m.bus.ticks); dev.portWrite(DATA_PORT, v, m.bus.ticks); };
+  const get = (r) => { dev.portWrite(SELECT_PORT, r, m.bus.ticks); return dev.portRead(DATA_PORT, m.bus.ticks); };
+  const show = (slot, bank) => { set(MEM.high + slot, bank >> 8); set(MEM.slot + slot, bank & 0xFF); };
+  check('how much is fitted is told in two bytes; the old register stops at 224', get(MEM.total) + 256 * get(MEM.totalHigh) === 600 && get(MEM.banks) === FIRST_BANKS);
+  for (let n = 0; n < banks; n++) { show(5, ramBank(n)); poke(m, 0xA000, n & 0xFF); poke(m, 0xA001, n >> 8); }
+  let right = 0;
+  for (let n = 0; n < banks; n++) { show(5, ramBank(n)); if (m.bus.peek(0xA000) === (n & 0xFF) && m.bus.peek(0xA001) === n >> 8) right++; }
+  check('600 banks each keep their own bytes', right === banks && mapper.ram.length === banks * BANK_SIZE, `${right}`);
+  show(5, ramBank(300));
+  check('the two registers read back what the slot shows', get(MEM.slot + 5) + 256 * get(MEM.high + 5) === ramBank(300) && ramBank(300) === 0x014C);
+  set(MEM.high + 5, 2);
+  check('a high byte alone changes nothing', m.bus.peek(0xA000) === (300 & 0xFF) && get(MEM.high + 5) === 1);
+  set(MEM.slot + 5, 3); const used = get(MEM.slot + 5) + 256 * get(MEM.high + 5);
+  set(MEM.slot + 5, 3);
+  check('the high byte is used once: the next write of a low byte alone means high byte 0', used === 0x0203 && get(MEM.high + 5) === 0 && m.bus.peek(0xA000) === 3);
+  set(MEM.high + 6, 1); set(MEM.slot + 5, 4);
+  check('each slot has its own: a high byte waiting for slot 6 does not move slot 5', get(MEM.high + 5) === 0 && m.bus.peek(0xA000) === 4);
+  set(MEM.high + 5, 1); set(MEM.slot + 5, 0xFF);
+  check('low byte $FF is stock whatever the high byte', mapper.slots[5] === 0xFF && m.bus.map.fast[5] === 0);
+  show(5, 0x01E0);
+  check('with a high byte, $E0 is new RAM, not video RAM', m.bus.peek(0xA000) === ((FIRST_BANKS + 0xE0) & 0xFF));
+  show(5, 0x0900);
+  check('a bank that is not there reads $FF', m.bus.peek(0xA000) === 0xFF);
+  set(MEM.high + 5, 1); m.reset(); set(MEM.slot + 5, 7);
+  check('Reset forgets a waiting high byte', get(MEM.high + 5) === 0 && m.bus.peek(0xA000) === 7);
 }
 
 // ---- delays: the video chip leaves new memory alone ---------------------------------------------------------------

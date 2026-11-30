@@ -13,8 +13,8 @@ comparison and program set with it fitted: same (bank came in 8 times and 0 time
 `core/mapper.js` change, no failures: `extension` 42, `ext-move` 84, `added` 38, `lab` 32, `machine` 26,
 `basic` 30, `page` 104. The `INK * n` notes under "Built after commit" below describe the earlier version.
 
-**Step 3: done; the owner agreed `FOUNDATIONS.md` (2026-11-30). Next: step 4** (listed there). First settle the
-one thing added afterwards and **not yet agreed:** two-byte bank numbers ("More memory than 1,792K"). No Pi 400 yet (owner). Also offered, not asked for: put `*fill` in the lab so
+**Step 3: done; the owner agreed `FOUNDATIONS.md` (2026-11-30), then two-byte bank numbers.**
+**Step 4: started** ("yes, use two-byte bank numbers and start step 4"). Done: two-byte bank numbers (`added` 48). No Pi 400 yet (owner). Also offered, not asked for: put `*fill` in the lab so
 the owner can type it.
 
 **Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is

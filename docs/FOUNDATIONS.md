@@ -1,7 +1,7 @@
 # Foundations (ROM plan step 3). AGREED by the owner, 2026-11-30
 
-The owner agreed foundations 1-5 ("I agree"), so step 3 is done. **The section "More memory than 1,792K" was added
-afterwards and is not yet agreed.** Nothing here is built unless marked **[T]**.
+The owner agreed foundations 1-5 ("I agree"), so step 3 is done, and later two-byte bank numbers. Nothing here is
+built unless marked **[T]**.
 Marks: **[T]** tested in the simulator, **[R]** read in the ROM listing, **[P]** proposed, not built or tested.
 Nothing has been tried on a Pi 400 or designed in an FPGA.
 
@@ -48,7 +48,7 @@ the address where the stock ROM happens to hold a `RET` (now `$3045`). It does t
 **To solve in step 4:** `*fill`'s stock call loses `A`, flags, `HL` and `BC` on the way in. Commands will need
 routines that take them. Calls must also nest (bank, other bank, stock, back), using only the processor stack.
 
-## More memory than 1,792K (proposed after agreement; NOT yet agreed)
+## More memory than 1,792K (agreed after the rest)
 **The 64K above is only room for command code.** Programs' added memory is up to 224 banks, **1,792K** (built
 **[T]**). That ceiling comes from a one-byte bank number.
 
@@ -64,17 +64,17 @@ From memory, **not checked:** the Spectrum 128 has a second screen chosen by a b
 step 6), keeps a copy of the port in a system variable because it cannot be read, and its BASIC uses the extra
 memory as a RAM disk; ProDOS does the same on a 128K Apple (`/RAM`).
 
-**Proposed:** make a bank number **two bytes**. Registers `$38-$3F` hold the high byte for slots 0-7, reset to 0.
-- High byte 0 means exactly today's map, so nothing built changes. With another high byte, all 256 low numbers are
-  added RAM. That is room for far more memory than any form is likely to fit.
-- A high byte per slot (not one shared switch) means changing one slot never moves another.
-- A slot changes when the **low** byte is written, so the high byte is set first.
-- A new register tells how much is fitted; `$18` keeps reporting the first 224.
-- The same two bytes go into the gate's far call and the dispatcher, so command code is not held to 64K either:
-  the header can send the search on to further banks. **Cheap to allow now, awkward after step 4.**
-- Build and test 1,792K as now; fit more when something needs it. How much a Pi 400 browser or an FPGA board can
-  really fit is **not measured**; an FPGA would need outside RAM and a controller for it.
-- Interrupt and error rules do not change.
+**AGREED ("yes, use two-byte bank numbers"). Built in step 4 [T, `tests/added.mjs`]:** a bank number is **two
+bytes**; registers `$38-$3F` hold the high byte for slots 0-7. How it works is in `HARDWARE_CONTROL.md`, "Memory".
+Two changes from the proposal, made while building, so older software cannot be caught out:
+1. **`$FF` as the low byte is always stock.** (Proposed: ordinary RAM with a high byte. Code that writes `$FF` to give
+   a slot back could then have got RAM.) Cost: 255 banks, not 256, for each high byte.
+2. **The high byte is used once,** by the next low byte written for that slot, then it is 0 again. (Proposed: it
+   stays. Code that knows one byte, `MOVE` included, would then have picked the wrong bank.)
+
+600 banks were tried. The machine choices still stop at 1,792K. How much a Pi 400 browser or an FPGA board can fit
+is **not measured**; an FPGA would need outside RAM and a controller. The gate's far call and the dispatcher must
+carry two bytes too.
 
 **The real limit today is BASIC:** stock BASIC cannot use any added memory by itself. The plan's order stays: a RAM
 disk first, then arrays, then programs (the last changes very much of the ROM).

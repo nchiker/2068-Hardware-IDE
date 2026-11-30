@@ -8,13 +8,19 @@ export const SELECT_PORT = 0x27, DATA_PORT = 0x2F;
 export const SIGNATURE = 0x4C, INTERFACE_VERSION = 1;
 export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04 };
 
-// part: { name, bit (in $04-$07), registers: [first, last], read(register), write(register, value), reset() }
+// part: { name, bit (in $04-$07), registers: [first, last], moreRegisters: [[first, last]...] if any,
+//         read(register), write(register, value), reset() }
 export function createHardwarePorts(parts = []) {
   const owner = new Array(256).fill(null);
   let fitted = 0;
   for (const part of parts) {
     fitted = (fitted | (1 << part.bit)) >>> 0;
-    for (let r = part.registers[0]; r <= part.registers[1]; r++) owner[r] = part;
+    for (const [first, last] of [part.registers, ...(part.moreRegisters ?? [])]) {
+      for (let r = first; r <= last; r++) {
+        if (owner[r]) throw new Error(`register $${r.toString(16)} is wanted by ${owner[r].name} and ${part.name}`);
+        owner[r] = part;
+      }
+    }
   }
   let selected = 0, scratch = 0;
 

@@ -54,10 +54,12 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$18` / `$19` / `$1A` | banks fitted (read only) / write protect, one bit a slot / memory version |
 | `$1B` | extension ROM (read only): `$E1` = ours, version 1; `0` = none; its code is bank `$F0` (`EXTENSION_ROM.md`) |
 | `$1C` | bit 0: "bring the bank in at the next fetch at `$0008`", used once. Only the tests' `*` hardware acts on it (`core/star-hook.js`, `ROM_PLAN.md`) |
-| `$1D-$1F` | kept for memory |
+| `$1D` / `$1E` | all new RAM banks fitted, low and high byte (read only). `$18` stops at 224 |
+| `$1F` | kept for memory |
 | `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
 | `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
 | `$26-$2F` | kept for the keyboard |
+| `$38-$3F` | high byte of each slot's bank number, slots 0-7 (below, "Memory") |
 | `$40-$7F` | video **control** only (`SCLD2.md`). Video memory is reached through memory slots (banks `$E0-$E5`) or index and data registers |
 | `$80-$9F` | sound |
 | `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |
@@ -85,7 +87,13 @@ the reviewer's figure).
   `$F4` and `$FF` work as ever. Any other value shows that bank of the new RAM, **above** stock paging and any
   cartridge. On a real 2068 the manual's `*BE` signal lets outside logic disable internal memory (not tried
   electrically).
-- Banks `$00-$DF` are new RAM: up to 224 banks, **1,792K**. `$E0-$FE` are kept (for ROM, stock RAM or video RAM
+- **A bank number is two bytes** (agreed 2026-11-30). Write the high byte to `$38+n`, then the low byte to
+  `$10+n`; the slot changes on the low byte. The high byte is **used once** and goes back to 0, so software that
+  writes one byte is safe. Reading `$38+n` gives the high byte of what the slot shows: **save both, and write both
+  to put a slot back.** An interrupt handler that switches slot n between the two writes would take the high byte.
+  Low byte `$FF` is "stock" whatever the high byte. With a high byte other than 0, `$00-$FE` are all new RAM
+  (255 banks each). The machine choices still stop at 1,792K.
+- With high byte 0: banks `$00-$DF` are new RAM: up to 224 banks, **1,792K**. `$E0-$FE` are kept (for ROM, stock RAM or video RAM
   seen as banks). `$18` says how many are fitted; a bank beyond that reads `$FF` and ignores writes.
 - **The picture always comes from stock display RAM**, whatever slots 2 and 3 show to the CPU.
 - New RAM is cleared at power-on and keeps its contents through Reset.
