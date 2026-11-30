@@ -189,7 +189,7 @@ each against the rule (the agent's list of candidates was not checked against it
 | 1 (**built**: `PROGRAM_SET.md`, 26 programs, 18 exercised while running) | **Program set:** about 20 varied 2068 programs from archive.org; run each on stock with recorded keys, then replay and compare. Source and fingerprint recorded; files kept out of git | works on stock in the simulator; one command, one log. A title screen proves start-up only |
 | 2 (**shown in the simulator** for `INK * n`) | **Prove the connection:** one made-up `*` command through H: typed, accepted, stored, run, after `:` and `THEN`, with typed numbers and variables, `ON ERR`, `BREAK`, errors, interrupts | works typed with real keys; suite and program set unchanged with it fitted |
 | 2b (**shown** for `*fill n`) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
-| 3 | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
+| 3 (**proposal written:** `FOUNDATIONS.md`) | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
 | 4 | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
 | 5 | Add missing tests: cartridges, video-mode change, bank services | they run that code |
 | 6 | **SCLD 2 first:** stock screen on top, then drawing helpers; foundation 6. Second HOME or redirects only if that is not enough | text typed and seen over a new picture, stock ROM unchanged; stock mode unchanged |

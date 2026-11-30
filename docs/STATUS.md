@@ -13,8 +13,9 @@ comparison and program set with it fitted: same (bank came in 8 times and 0 time
 `core/mapper.js` change, no failures: `extension` 42, `ext-move` 84, `added` 38, `lab` 32, `machine` 26,
 `basic` 30, `page` 104. The `INK * n` notes under "Built after commit" below describe the earlier version.
 
-**Next task: step 3** (foundations on paper), which ends when the owner agrees. Also offered, not asked for: put
-`*fill` in the lab so the owner can type it.
+**Step 3: written, waiting for the owner:** `FOUNDATIONS.md` (a proposal; its decisions are at the end). It ends
+when the owner agrees; then step 4. No Pi 400 yet (owner). Also offered, not asked for: put `*fill` in the lab so
+the owner can type it.
 
 **Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is
 built something that could be build in FPGA." So new hardware is designed to be buildable in an FPGA machine. Older
