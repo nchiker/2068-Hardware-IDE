@@ -190,9 +190,9 @@ each against the rule (the agent's list of candidates was not checked against it
 | 2 (**shown in the simulator** for `INK * n`) | **Prove the connection:** one made-up `*` command through H: typed, accepted, stored, run, after `:` and `THEN`, with typed numbers and variables, `ON ERR`, `BREAK`, errors, interrupts | works typed with real keys; suite and program set unchanged with it fitted |
 | 2b (**shown** for `*fill n`) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
 | 3 (**agreed:** `FOUNDATIONS.md`) | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
-| 4 | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
+| 4 (**built:** `COMMANDS.md`) | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
 | 5 | Add missing tests: cartridges, video-mode change, bank services | they run that code |
-| 6 | **SCLD 2 first:** stock screen on top, then drawing helpers; foundation 6. Second HOME or redirects only if that is not enough | text typed and seen over a new picture, stock ROM unchanged; stock mode unchanged |
+| 6 | **SCLD 2 first:** stock screen on top, then fill and copy hardware (likely the biggest gain), then lines and scrolling; foundation 6. **Decide on paper then** (owner agreed this order 2026-11-30): a second picture to draw while one shows, and sprites, as both change video memory. Second HOME or redirects only if that is not enough | text typed and seen over a new picture, stock ROM unchanged; stock mode unchanged |
 | 7 | Readable return after errors and `NEW`, then graphics commands | typed and seen on screen |
 | 8 | Channels, then RAM disk, storage, network | each with its own tests and demo |
 | any time after 4 | Sound, speed, keyboard | |

@@ -3,7 +3,8 @@
 ## TSRun, by Josef Jelínek
 
 [TSRun](https://github.com/josef-jelinek/TSRun) is a browser emulator for the Timex Sinclair 2068.
-Josef gave the owner of this project permission to use it (reported by the owner, 2026-11-28).
+Josef gave the owner of this project permission to use it (reported by the owner, 2026-11-28), and has given the
+go-ahead for publishing the copied files (reported by the owner, 2026-11-30).
 TSRun has no licence file, so any code taken or adapted from it:
 
 - says so in its file header,
@@ -22,12 +23,12 @@ Adapted from TSRun:
 The tests and `spike/` also run TSRun from a local `../Leap-IDE/tsrun` checkout (as an oracle, and for the stock
 ROM files); those are not copied here. `core/z80.js` is this project's own.
 
-Before this repository is published, check that Josef's permission covers publishing copies of these files.
-
 ## Also
 - `app/pc-keyboard.js` (since rewritten) and the headless-browser test helper `tests/browser-lib.mjs` grew from
   the owner's Leap IDE.
-- The stock TS2068 ROMs in `roms/` have their own terms: see `roms/README.md`.
+- The stock TS2068 ROMs in `roms/` have their own terms: see `roms/README.md`. For the Sinclair and Amstrad code in
+  them: "Amstrad have kindly given their permission for the redistribution of their copyrighted material but retain
+  that copyright" (the note Amstrad's 1999 statement asks for).
 
 ## ts2068-p4
 

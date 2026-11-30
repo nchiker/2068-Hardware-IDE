@@ -56,7 +56,7 @@ numbers kept for video (`$E0-$FE` is at most 248K, and was to be shared).
 
 Both use slot 5 (`$A000`). That it is safe under Leap is reported, **not verified**.
 
-The ROM that uses added memory and this video part from BASIC is in `EXTENSION_ROM.md`.
+The BASIC commands that use added memory and this video part are in `COMMANDS.md`.
 
 ## How it could be built
 **FPGA** is the natural route for both: video needs 48K of dual-port RAM (or time-shared RAM), a counter, a

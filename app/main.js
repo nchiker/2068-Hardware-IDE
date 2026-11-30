@@ -2,13 +2,12 @@
 "use strict";
 
 import { FRAME_HZ } from '../core/clock.js';
-import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256 } from '../core/config.js';
+import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256, currentRom } from '../core/config.js';
 import { createPcKeyboard, PROFILES } from './pc-keyboard.js';
 import { openStore } from './store.js';
 import { createLab } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
-import { withExtension } from '../core/extension-rom.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -46,7 +45,7 @@ const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2'
 
 function buildMachine() {
   const chosen = bundledRoms[settings.slots.rom];
-  // Your own ROM files never get the extension: it is made for the stock ROM.
+  // Your own ROM files never get the "*" commands: they are made for the stock ROM's own addresses.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
   machine = machineFor(settings.slots, roms, { piHost });
@@ -225,13 +224,13 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
-  // The extension's commands keep screens in added memory and drive the SCLD 2, so choosing it fits both. The app
+  // The "*" commands keep screens in added memory and drive the SCLD 2, so choosing them fits both. The app
   // does its own setup. The SCLD 2 shows the stock picture until a program changes the mode.
-  if (slots.rom === 'stock-ext' && settings.slots.rom !== 'stock-ext') {
+  if (slots.rom === 'stock-commands' && settings.slots.rom !== 'stock-commands') {
     const added = [];
     if (slots.memory === 'stock-48k') { slots = { ...slots, memory: 'plus-128k' }; added.push('128K of memory'); }
     if (slots.video === 'scld') { slots = { ...slots, video: 'scld2' }; added.push('the SCLD 2'); }
-    if (added.length) say(`Added ${added.join(' and ')} for the extension ROM's commands.`);
+    if (added.length) say(`Added ${added.join(' and ')} for the * commands.`);
   }
   const romChanged = slots.rom !== settings.slots.rom;
   const partsChanged = ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);
@@ -411,12 +410,13 @@ async function rom(name) {
 async function start() {
   const pair = async (name) => ({ home: await rom(`${name}-0.rom`), ex: await rom(`${name}-1.rom`) });
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
-  bundledRoms['stock-ext'] = await withExtension(bundledRoms.stock, await rom('extension-stub.bin'), await rom('extension.bin'));
+  bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin') };
   store = await openStore();
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));
   // Remembered choices must still be ones this version can fit.
   settings.slots = { rom: 'stock', extras: 'none', ...settings.slots };
+  settings.slots.rom = currentRom(settings.slots.rom);
   if (configFromText(configToText(makeConfig('remembered', settings.slots))).error) settings.slots = stockConfig().slots;
   const info = await bridgeInfo();
   piPretend = !info.bridge;

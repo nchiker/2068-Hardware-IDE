@@ -1,7 +1,8 @@
 # Foundations (ROM plan step 3). AGREED by the owner, 2026-11-30
 
 The owner agreed foundations 1-5 ("I agree"), so step 3 is done, and later two-byte bank numbers. Nothing here is
-built unless marked **[T]**.
+built unless marked **[T]**. **Step 4 has since built much of this, with a few changes: `COMMANDS.md` says how it is
+now** (door 2 is at `$3D00`; the hardware remembers port `$27`; registers `$30-$36`).
 Marks: **[T]** tested in the simulator, **[R]** read in the ROM listing, **[P]** proposed, not built or tested.
 Nothing has been tried on a Pi 400 or designed in an FPGA.
 

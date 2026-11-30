@@ -22,6 +22,10 @@ export function tokenize(text) {
   for (let i = 0, quoted = false; i < text.length;) {
     const c = text[i];
     if (c === '"') quoted = !quoted;
+    // A "*" command at the start of a statement: its name, and the space that ends it, are stored as typed.
+    const atStart = !out.length || out.at(-1) === 0x3A || out.at(-1) === 0xCB;
+    const command = !quoted && atStart && /^\*[A-Za-z]+ ?/.exec(text.slice(i))?.[0];
+    if (command) { out.push(...Buffer.from(command)); i += command.length; continue; }
     if (!quoted && c !== '"') {
       if (c === ' ') { i++; continue; }
       const token = TOKENS.find(([name]) => text.startsWith(name, i));
@@ -56,24 +60,24 @@ export function basicTape(name, lines, code) {
   return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
 }
 
-// For the extension ROM: BASIC alone, with no setup lines at all. The last lines time 60 screen copies with the
+// For the "*" commands: BASIC alone, with no setup lines at all. The last lines time 60 screen copies with the
 // ROM's frame counter (60 a second).
-export const EXTENSION_DEMO = [
-  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": MOVE "PUT",0'],
-  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": MOVE "PUT",1'],
-  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: MOVE "GET",a: PAUSE 60: MOVE "GET",a+b: NEXT i'],
-  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: MOVE "GET",0: NEXT i'],
+export const SCREENS_DEMO = [
+  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": *put 0'],
+  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": *put 1'],
+  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: *get a: PAUSE 60: *get a+b: NEXT i'],
+  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: *get 0: NEXT i'],
   [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 // The SCLD 2 from BASIC. It ends on the stock picture, where its words can be read. The last lines time 10 fills
 // of the 256-colour picture with the ROM's frame counter.
 export const VIDEO_DEMO = [
   [10, 'CLS: PRINT : PRINT "SCLD 2 FROM BASIC": PAUSE 90'],
-  [20, 'FORMAT "mode",2: FOR i=1 TO 8: ERASE "screen",i*31: PAUSE 30: NEXT i'],
-  [30, 'ERASE "screen",16: FOR r=0 TO 255 STEP 5: FORMAT "colour",16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
-  [40, 'FORMAT "mode",1: FOR i=2 TO 7: ERASE "screen",i: PAUSE 30: NEXT i'],
-  [50, 'FORMAT "mode",2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: ERASE "screen",i*9: NEXT i'],
-  [60, 'LET u=PEEK 23672+256*PEEK 23673: FORMAT "mode",0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
+  [20, '*mode 2: FOR i=1 TO 8: *erase i*31: PAUSE 30: NEXT i'],
+  [30, '*erase 16: FOR r=0 TO 255 STEP 5: *colour 16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
+  [40, '*mode 1: FOR i=2 TO 7: *erase i: PAUSE 30: NEXT i'],
+  [50, '*mode 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: *erase i*9: NEXT i'],
+  [60, 'LET u=PEEK 23672+256*PEEK 23673: *mode 0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
@@ -104,8 +108,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = assemble();
   writeFileSync(HERE + 'basic-move.tap', basicTape('basic-move', DEMO, code));
   console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
-  writeFileSync(HERE + 'ext-move.tap', basicTape('ext-move', EXTENSION_DEMO, null));
-  console.log(`ext-move: ${EXTENSION_DEMO.length} BASIC lines, no code; demos/ext-move.tap`);
-  writeFileSync(HERE + 'ext-video.tap', basicTape('ext-video', VIDEO_DEMO, null));
-  console.log(`ext-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/ext-video.tap`);
+  writeFileSync(HERE + 'commands-screens.tap', basicTape('screens', SCREENS_DEMO, null));
+  console.log(`commands-screens: ${SCREENS_DEMO.length} BASIC lines, no code; demos/commands-screens.tap`);
+  writeFileSync(HERE + 'commands-video.tap', basicTape('video', VIDEO_DEMO, null));
+  console.log(`commands-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/commands-video.tap`);
 }

@@ -250,67 +250,60 @@ await browser.click('#memory-demo');
 check('the memory demo fits memory and runs with one click', await browser.waitFor(`lab.slots.memory === 'plus-128k'`) && await screenHas('GOOD   016', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 check('the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
 await browser.click('#basic-demo');
-check('the BASIC demo chooses the extension ROM by itself', await browser.waitFor(`lab.slots.rom === 'stock-ext' && document.getElementById('rom').value === 'stock-ext'`, 10000));
+check('the BASIC demo chooses the * commands by itself', await browser.waitFor(`lab.slots.rom === 'stock-commands' && document.getElementById('rom').value === 'stock-commands'`, 10000));
 check('and runs with one click to its speed test', await screenHas('60 SCREENS FROM ADDED MEMORY', 120000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await choose('rom', 'stock');
 await choose('memory', 'stock-48k');
-await choose('rom', 'stock-ext');
-check('choosing the extension ROM adds the memory it needs, and says so', await browser.waitFor(`lab.slots.memory === 'plus-128k' && document.getElementById('memory').value === 'plus-128k'`, 5000) && (await text('message')).includes('Added 128K of memory') && await browser.evaluate(`lab.slots.video === 'scld2' && document.getElementById('video').value === 'scld2'`), await text('message'));
+await choose('rom', 'stock-commands');
+check('choosing the * commands adds what they need, and says so', await browser.waitFor(`lab.slots.memory === 'plus-128k' && document.getElementById('memory').value === 'plus-128k'`, 5000) && (await text('message')).includes('Added 128K of memory') && await browser.evaluate(`lab.slots.video === 'scld2' && document.getElementById('video').value === 'scld2'`), await text('message'));
 check('and it starts, says the check', await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`, 40000), await text('boots'));
 check('with the classic keys', (await text('help')).includes('Ctrl = SYMBOL SHIFT'), await text('help'));
-// MOVE typed with real key presses, as a person would: Alt (EXTEND MODE), then Ctrl+6. A number typed by hand is
-// not the same as one in a loaded tape, so this is the test that counts.
+// Typed with real key presses, as a person would. A number typed by hand is not the same as one in a loaded tape,
+// so this is the test that counts. "*" is typed as the character: the app presses SYMBOL SHIFT and B for it.
 await browser.click('#reset');
 await screenHas('Timex Computer');
 await sleep(500);
+await browser.key('Enter', 'Enter', { text: '\r' });
+await sleep(500);
+const CODES = { ' ': 'Space', ',': 'Comma', '*': 'Digit8' };
 const typeKeys = async (chars) => {
-  for (const c of chars) await browser.key(c, c === ' ' ? 'Space' : c === '"' ? 'Quote' : c === ',' ? 'Comma' : /\d/.test(c) ? 'Digit' + c : 'Key' + c.toUpperCase(), { text: c, modifiers: c === '"' ? 8 : 0, holdMs: 100 });
+  for (const c of chars) await browser.key(c, CODES[c] ?? (/\d/.test(c) ? 'Digit' + c : 'Key' + c.toUpperCase()), { text: c, modifiers: c === '*' ? 8 : 0, holdMs: 100 });
 };
-const typeMove = async () => {
-  await browser.key('Alt', 'AltLeft', { holdMs: 150 });
-  await browser.keyDown('Control', 'ControlLeft', 2);
-  await sleep(150);
-  await browser.key('6', 'Digit6', { modifiers: 2, holdMs: 150 });
-  await browser.keyUp('Control', 'ControlLeft');
-  await sleep(150);
+const direct = async (line) => {
+  await typeKeys(line);
+  await browser.key('Enter', 'Enter', { text: '\r' });
 };
-await typeMove();
-await typeKeys(' "put",0');
-await browser.key('Enter', 'Enter', { text: '\r' });
-check('MOVE "put",0 typed by hand and entered directly works', await screenHas('0 OK, 0:1', 8000) && await browser.evaluate('lab.machine.added.memory.ram.subarray(0, 6912).some(Boolean)'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await direct('*put 0');
+check('*put 0 typed by hand and entered directly works', await screenHas('0 OK, 0:1', 8000) && await browser.evaluate(`new TextDecoder().decode(lab.machine.added.memory.ram.subarray(6912, 6916)) === 'SCR1'`), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await browser.click('#reset');
 await screenHas('Timex Computer');
 await sleep(500);
-await typeKeys('10'); await typeMove(); await typeKeys(' "put",3');
 await browser.key('Enter', 'Enter', { text: '\r' });
+await sleep(500);
+await direct('10*put 3');
 await sleep(600);
 await browser.key('r', 'KeyR', { text: 'r' });
 await browser.key('Enter', 'Enter', { text: '\r' });
-check('and as a program line, then RUN', await screenHas('0 OK, 10:1', 8000) && await browser.evaluate('lab.machine.added.memory.ram.subarray(3 * 8192, 3 * 8192 + 6912).some(Boolean)'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
-// FORMAT and ERASE typed the same way: Alt, then Ctrl+0 or Ctrl+7. In modes 1 and 2 the stock screen is hidden, so
-// what happened is read from the video part until the "Stock picture" button brings BASIC back.
-const typeKeyword = async (digit) => {
-  await browser.key('Alt', 'AltLeft', { holdMs: 150 });
-  await browser.keyDown('Control', 'ControlLeft', 2);
-  await sleep(150);
-  await browser.key(digit, 'Digit' + digit, { modifiers: 2, holdMs: 150 });
-  await browser.keyUp('Control', 'ControlLeft');
-  await sleep(150);
-};
-const direct = async (digit, rest) => {
-  await typeKeyword(digit); await typeKeys(rest);
-  await browser.key('Enter', 'Enter', { text: '\r' });
-};
+check('and as a program line, then RUN', await screenHas('0 OK, 10:1', 8000) && await browser.evaluate(`new TextDecoder().decode(lab.machine.added.memory.ram.subarray(3 * 8192 + 6912, 3 * 8192 + 6916)) === 'SCR1'`), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+// The picture commands. In modes 1 and 2 the stock screen is hidden, so what happened is read from the video part
+// until the "Stock picture" button brings BASIC back.
 await browser.click('#reset');
 await screenHas('Timex Computer');
 await sleep(500);
-await direct('0', ' "colour",5,11,22,33');
-check('FORMAT "colour",5,11,22,33 typed by hand works', await screenHas('0 OK, 0:1', 8000) && await browser.evaluate(`lab.machine.added.video.colour(5).join() === '11,22,33'`), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
-await direct('0', ' "mode",2');
-check('FORMAT "mode",2 typed by hand changes the picture', await browser.waitFor('lab.machine.added.video.mode === 2', 8000));
+await browser.key('Enter', 'Enter', { text: '\r' });
+await sleep(500);
+// The first thing a person is asked to try: it must be seen.
+await direct('*fill 40');
+check('*fill 40 typed by hand turns the screen cyan, and the report is there', await screenHas('0 OK, 0:1', 8000) && await browser.evaluate('lab.machine.memory.ram.subarray(0x5800, 0x5800 + 704).every((v) => v === 40)'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await sleep(300);
+await browser.shot('fill');
+await direct('*colour 5,11,22,33');
+check('*colour 5,11,22,33 typed by hand works', await screenHas('0 OK, 0:1', 8000) && await browser.evaluate(`lab.machine.added.video.colour(5).join() === '11,22,33'`), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await direct('*mode 2');
+check('*mode 2 typed by hand changes the picture', await browser.waitFor('lab.machine.added.video.mode === 2', 8000));
 await sleep(600);
-await direct('7', ' "screen",200');
-check('ERASE "screen",200 typed with the stock screen hidden fills the picture', await browser.waitFor('lab.machine.added.video.ram[0] === 200 && lab.machine.added.video.ram[49151] === 200', 8000));
+await direct('*erase 200');
+check('*erase 200 typed with the stock screen hidden fills the picture', await browser.waitFor('lab.machine.added.video.ram[0] === 200 && lab.machine.added.video.ram[49151] === 200', 8000));
 await browser.shot('erase');
 await browser.click('#tab-video');
 await browser.click('#stock-picture');
@@ -326,7 +319,7 @@ await browser.size(1366, 768);
 await browser.click('#tab-memory');
 await browser.evaluate('globalThis.oldPage = true');
 await browser.reload();
-check('the choice is remembered after a reload', await browser.waitFor(`!globalThis.oldPage && globalThis.lab && lab.slots.rom === 'stock-ext' && lab.machine.added.memory !== null && lab.stats.frames > 10`), await browser.evaluate('JSON.stringify(globalThis.lab?.slots)'));
+check('the choice is remembered after a reload', await browser.waitFor(`!globalThis.oldPage && globalThis.lab && lab.slots.rom === 'stock-commands' && lab.machine.added.memory !== null && lab.stats.frames > 10`), await browser.evaluate('JSON.stringify(globalThis.lab?.slots)'));
 await choose('rom', 'stock');
 await choose('memory', 'plus-128k');
 await browser.click('#tab-memory');

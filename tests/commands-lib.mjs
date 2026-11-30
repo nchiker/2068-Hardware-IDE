@@ -10,6 +10,16 @@ export const hold = (m, names) => { for (const name of names) { const { row, bit
 export const release = (m) => m.keyboard.matrix.fill(0x1F);
 export function chord(m, names) { hold(m, names); run(m, 6); release(m); run(m, 6); }
 export const text = (m) => screenText(m).filter(Boolean).join(' | ');
+// A machine that has just been told LOAD "" with this tape in.
+export function loadTape(rom, bytes, slots = {}) {
+  const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom }, rom ? { commandRom: rom } : {});
+  run(m, 200);
+  const error = m.tape.insert(bytes);
+  if (error) throw new Error(error);
+  const press = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); run(m, 6); release(m); run(m, 6); };
+  press([6, 3]); press([7, 1], [5, 0]); press([7, 1], [5, 0]); press([6, 0]);       // LOAD "" ENTER
+  return m;
+}
 // rom: the command banks, or null for a stock machine.
 export function machine(rom, slots = {}) {
   const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom }, rom ? { commandRom: rom } : {});

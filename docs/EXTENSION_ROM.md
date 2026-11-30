@@ -1,5 +1,9 @@
 # Extension ROM: design and build (2026-11-29; no ROM file is changed)
 
+**HISTORY (2026-11-30):** this changed-ROM design was replaced by the `*` commands, which leave the ROM stock
+(`COMMANDS.md`). Its code and tests were removed; they are in git history (last present in commit `55ac2a7`). What
+was learned here about slot 1, interrupts and stock calls still stands.
+
 **Aim:** new BASIC commands with no setup lines, `ON ERR` left to the program, `STOP` normal, no BASIC memory used.
 Lab bank design first, Timex's later (`ROM_EXPANSION.md`).
 

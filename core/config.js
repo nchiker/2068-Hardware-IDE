@@ -15,7 +15,7 @@ export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
 // Each slot lists what can be fitted. Slots with one choice are where later devices go.
 export const SLOTS = {
-  rom: ['stock', 'stock-ext', 'leap-v2'],
+  rom: ['stock', 'stock-commands', 'leap-v2'],
   speed: CPU_SPEEDS,
   contention: ['measured', 'fuse', 'none'],
   memory: ['stock-48k', 'plus-128k', 'plus-512k', 'plus-1792k'],
@@ -27,7 +27,7 @@ export const ADDED_KB = { 'stock-48k': 0, 'plus-128k': 128, 'plus-512k': 512, 'p
 export const MEMORY_LABELS = { 'stock-48k': '48K (stock)', 'plus-128k': '48K + 128K', 'plus-512k': '48K + 512K', 'plus-1792k': '48K + 1,792K' };
 export const VIDEO_LABELS = { scld: 'Stock SCLD', scld2: 'SCLD 2 (invented)' };
 export const EXTRAS_LABELS = { none: 'None', pi: 'Raspberry Pi hardware' };
-export const ROM_LABELS = { stock: 'Classic TS2068', 'stock-ext': 'Classic + extension', 'leap-v2': 'Leap V2 (type in full)' };
+export const ROM_LABELS = { stock: 'Classic TS2068', 'stock-commands': 'Classic + * commands', 'leap-v2': 'Leap V2 (type in full)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
 export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
 
@@ -52,6 +52,9 @@ export const presetFor = (slots) => PRESETS.find((p) => HARDWARE_SLOTS.every((k)
 
 export const configToText = (config) => JSON.stringify(config, null, 2) + '\n';
 
+// "Classic + extension" (a changed ROM) became "Classic + * commands" (the stock ROM and the command hardware).
+export const currentRom = (rom) => (rom === 'stock-ext' ? 'stock-commands' : rom);
+
 // -> { config, error: null } or { config: null, error: 'why' }
 export function configFromText(text) {
   const bad = (error) => ({ config: null, error });
@@ -61,6 +64,7 @@ export function configFromText(text) {
   if (data.version !== VERSION) return bad(`machine file version ${data.version}: this app reads version ${VERSION}`);
   if (typeof data.name !== 'string' || typeof data.slots !== 'object' || data.slots === null) return bad('the machine file is incomplete');
   data.slots.rom ??= 'stock';                    // files saved before there was a ROM choice mean the stock ROM
+  data.slots.rom = currentRom(data.slots.rom);
   data.slots.extras ??= 'none';
   for (const [slot, allowed] of Object.entries(SLOTS)) {
     if (!allowed.includes(data.slots[slot])) return bad(`${slot}: ${JSON.stringify(data.slots[slot])} is not something this app can fit`);
@@ -78,9 +82,9 @@ export async function sha256(bytes) {
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
 // The machine returned has added = { memory, video }: the invented parts, or null.
-// roms: { home, ex }, with extension (the bank the patched ROM of "Classic + extension" uses) or commands (the "*"
-// command banks, which come with the command hardware and leave the ROM stock).
-export function machineFor(slots, roms, { piHost, extensionRom = roms.extension ?? null, commandRom = roms.commands ?? null, ...options } = {}) {
+// roms: { home, ex }, and commands for the "*" command banks, which come with the command hardware and leave the ROM
+// as it is.
+export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? null, ...options } = {}) {
   const kb = ADDED_KB[slots.memory] ?? 0;
   let video = null, memory = null, commands = null;
   const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
@@ -88,8 +92,8 @@ export function machineFor(slots, roms, { piHost, extensionRom = roms.extension 
   const extra = [];
   const build = () => {
     const parts = [];
-    if (kb || video || extensionRom || commandRom) {       // extension and command ROMs are banks in the mapper
-      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, extension: commandRom ?? extensionRom });
+    if (kb || video || commandRom) {                       // the command ROM is banks in the mapper
+      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, commandRom });
       extra.push(memory);                                  // its memory slots serve video RAM too
       parts.push(memory);
     }

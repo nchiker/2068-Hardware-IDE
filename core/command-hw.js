@@ -18,7 +18,7 @@
 // the data bus (door 1 only) while the ROM is kept from answering. NOT designed or measured in an FPGA. Not tried on a Pi 400.
 "use strict";
 
-import { EXTENSION_BANK, STOCK } from './mapper.js';
+import { COMMAND_BANK, STOCK } from './mapper.js';
 
 export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 1;
 export const CMD = { door: 0x30, leave: 0x31, index: 0x33, data: 0x34, banks: 0x35, version: 0x36 };
@@ -47,7 +47,7 @@ export function createCommandHardware({ mapper, others = () => [] }) {
     seen.entries[which]++;
     saved = ports?.selected ?? 0;
     open = which === DOOR.statement;                       // only that door patches the bytes at $0008
-    mapper.show(1, EXTENSION_BANK);                        // remaps: mapMemory below puts the three bytes in
+    mapper.show(1, COMMAND_BANK);                        // remaps: mapMemory below puts the three bytes in
   }
 
   function fetched(addr) {

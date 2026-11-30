@@ -47,19 +47,20 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$00` | signature, `$4C` |
 | `$01` | interface version, `1` |
 | `$02` / `$03` | scratch / the scratch value inverted (read only) |
-| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed, 5 Raspberry Pi |
+| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed, 5 Raspberry Pi, 6 `*` commands |
 | `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
 | `$0A-$0F` | kept for the machine |
 | `$10-$17` | memory slot registers |
 | `$18` / `$19` / `$1A` | banks fitted (read only) / write protect, one bit a slot / memory version |
-| `$1B` | extension ROM (read only): `$E1` = ours, version 1; `0` = none; its code is bank `$F0` (`EXTENSION_ROM.md`) |
-| `$1C` | bit 0: "bring the bank in at the next fetch at `$0008`", used once. Only the tests' `*` hardware acts on it (`core/star-hook.js`, `ROM_PLAN.md`) |
+| `$1B` | command ROM (read only): `$E1` = fitted; `0` = none; its banks are `$F0` up (`COMMANDS.md`) |
+| `$1C` | kept for memory |
 | `$1D` / `$1E` | all new RAM banks fitted, low and high byte (read only). `$18` stops at 224 |
 | `$1F` | kept for memory |
 | `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
 | `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
 | `$26-$2F` | kept for the keyboard |
 | `$38-$3F` | high byte of each slot's bank number, slots 0-7 (below, "Memory") |
+| `$30-$37` | the `*` command hardware (`COMMANDS.md`) |
 | `$40-$7F` | video **control** only (`SCLD2.md`). Video memory is reached through memory slots (banks `$E0-$E5`) or index and data registers |
 | `$80-$9F` | sound |
 | `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |

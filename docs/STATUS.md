@@ -1,21 +1,26 @@
 # Status
 
-## RESUME HERE: handoff (2026-11-30)
-Read this, then **`ROM_PLAN.md`** (agreed by the owner). Older sections below are history:
-their "next" and "waiting" lines are out of date.
+## RESUME HERE: handoff (2026-11-30, after step 4)
+Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
+sections below are history: their "next" and "waiting" lines are out of date.
 
-**Where it stands:** branch `basic-video`, work committed there; `main` unchanged; **nothing pushed** (ask first).
-The ROM plan's steps 1, 2 and 2b are done in the simulator. No real hardware design exists for the `*` switch.
+**Where it stands:** ROM plan steps 1-4 done in the simulator. Branch `basic-video`; `main` unchanged.
+**GitHub:** private repository `nchiker/2068-Hardware-IDE`, `main` and `basic-video` (set up 2026-11-30). **Ask
+before each push.** The owner has not typed the `*` commands in the lab yet.
 
-**Step 2b (2026-11-30):** `*fill n` works through the hook with the stock ROM unchanged; details and limits in
-`ROM_PLAN.md`. The hardware now watches `$1A73`, so other errors never bring it in. `node tests/star.mjs` 75;
-comparison and program set with it fitted: same (bank came in 8 times and 0 times). Also run after the
-`core/mapper.js` change, no failures: `extension` 42, `ext-move` 84, `added` 38, `lab` 32, `machine` 26,
-`basic` 30, `page` 104. The `INK * n` notes under "Built after commit" below describe the earlier version.
+**Order agreed by the owner:** finish step 4; the owner types the commands in the lab; step 5 (missing tests:
+cartridges, video-mode change, bank services); step 6, SCLD 2 on paper first.
 
-**Step 3: done; the owner agreed `FOUNDATIONS.md` (2026-11-30), then two-byte bank numbers.**
-**Step 4: started** ("yes, use two-byte bank numbers and start step 4"). Done: two-byte bank numbers (`added` 48). No Pi 400 yet (owner). Also offered, not asked for: put `*fill` in the lab so
-the owner can type it.
+**Waiting for the owner:** to try the commands (`node tools/serve.mjs --open`, **ROM → Classic + * commands**,
+Enter, `*fill 40`; then `*mode 2`, `*erase 200`, **Video → Stock picture**); whether the command names are right;
+before storage: file or block level; whether 2068 programs may reach the network.
+
+**Publishing:** Josef has given the go-ahead for the TSRun files; what is known about the ROMs is in
+`roms/README.md`.
+
+**Tests**, each `node tests/NAME.mjs`: `commands`, `commands-more`, `page`, `added`, `lab`, `machine`, `basic`, `pi`,
+`media`, `keyboard`, `z80-own`, `machine-vs-tsrun`, `hardware-probes`; `bench` (also `--commands`);
+`rom-compare` and `programs` with `--fit tests/commands-fit.mjs`. Give routine runs to a low-cost agent.
 
 **Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is
 built something that could be build in FPGA." So new hardware is designed to be buildable in an FPGA machine. Older

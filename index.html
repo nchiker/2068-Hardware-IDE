@@ -25,7 +25,7 @@
 <main>
   <aside id="machine-panel" aria-label="Machine">
     <h2>Machine</h2>
-    <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + extension: the same, with MOVE &quot;PUT&quot;,n and MOVE &quot;GET&quot;,n. Leap V2: you type words in full."></select></label>
+    <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + * commands: the same, plus *put n, *get n, *mode m, *colour e,r,g,b and *erase c. Leap V2: you type words in full."></select></label>
     <label>Preset <select id="preset"></select></label>
     <label>Processor <select id="speed"></select></label>
     <label>Video delays <select id="contention"></select></label>
@@ -57,7 +57,7 @@
       </div>
       <div class="row">
         <button id="memory-demo" title="Fits added memory if there is none, then loads and runs the demo.">Memory demo</button>
-        <button id="basic-demo" title="Chooses the extension ROM, where MOVE &quot;PUT&quot;,n and MOVE &quot;GET&quot;,n keep screens in added memory. No setup lines in BASIC.">BASIC demo</button>
+        <button id="basic-demo" title="Chooses the * commands, where *put n and *get n keep screens in added memory. No setup lines in BASIC.">BASIC demo</button>
       </div>
     </section>
     <section id="video-panel" hidden>
@@ -70,7 +70,7 @@
         <button id="test-picture" title="Fits the SCLD 2 if needed and draws every colour of this mode.">Test picture</button>
         <button id="stock-picture">Stock picture</button>
         <button id="video-demo" title="Fits the SCLD 2 if needed, then loads and runs a 2068 program. SPACE moves it on.">Demo</button>
-        <button id="video-basic-demo" title="Chooses the extension ROM and runs a BASIC program that uses FORMAT &quot;mode&quot;, FORMAT &quot;colour&quot; and ERASE &quot;screen&quot;.">BASIC demo</button>
+        <button id="video-basic-demo" title="Chooses the * commands and runs a BASIC program that uses *mode, *colour and *erase.">BASIC demo</button>
       </div>
       <p id="on-screen" role="status"></p>
       <p id="palette-title" class="note"></p>

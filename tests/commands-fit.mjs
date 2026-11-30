@@ -11,7 +11,7 @@ const rom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.m
 export const fitted = [];                     // each machine's command hardware, so a test can see it was used
 
 export default function fit() {
-  const mapper = createMapper({ extension: rom });
+  const mapper = createMapper({ commandRom: rom });
   const command = createCommandHardware({ mapper, others: () => [mapper] });
   return {
     extra: [mapper, command, createHardwarePorts([mapper, command])],

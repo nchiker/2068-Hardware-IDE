@@ -6,9 +6,12 @@ import { MEM } from '../core/mapper.js';
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
 import { CMD } from '../core/command-hw.js';
 import { buildCommands, SOURCES } from '../rom-ext/commands-build.mjs';
-import { run, hold, release, text, machine, type, enter } from './commands-lib.mjs';
+import { run, hold, release, text, machine, type, enter, loadTape } from './commands-lib.mjs';
+import { readFileSync } from 'node:fs';
+import { memoryMap, bootsStockRom, PRESETS, configFromText, configToText, makeConfig } from '../core/config.js';
+import { basicTape, SCREENS_DEMO, VIDEO_DEMO } from '../demos/basic-tape.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
-import { homeRom, checker } from './lib.mjs';
+import { homeRom, exRom, checker } from './lib.mjs';
 
 const { check, done } = checker();
 const built = buildCommands(homeRom);
@@ -224,5 +227,72 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   check('an interrupt at each instruction of five commands: same picture, same bank, same slot, same report',
     cut.places > 200 && plain.screen.includes('STOP statement, 10:7') && cut.screen === plain.screen && cut.vram.equals(plain.vram) && cut.saved.equals(plain.saved) && cut.colour === '2,3,4' && cut.slot === 2 && cut.protect === 0x70,
     `${cut.places} places, ${cut.screen}`);
+}
+// ---- the stack where the window would go ---------------------------------------------------------------------------
+// Move the processor stack into a slot the window might use, for the length of each command. The window must go
+// elsewhere, and the command must still work.
+// The slot chosen must hold nothing within 128 bytes of the stack; slots are tried in the order 5, 4, 6.
+for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040, 4]]) {
+  const m = fitted();
+  enter(m, '10 {PRINT} "MOVED": *put 3: {CLS}: *get 3: {STOP}', 40);
+  type(m, '{RUN}');
+  hold(m, ENTER);
+  const s = m.cpu.state, mapper = m.added.memory, ram = m.memory.ram;
+  const symbols = built.symbols[0];
+  let home = 0, moved = 0, window = null;
+  for (let step = 0; step < 600000; step++) {
+    const inBank = mapper.slots[1] !== 0xFF;
+    // On the way into the routine only "end of statement" is wanted from the stack: take that word along.
+    if (inBank && !home && (s.pc === symbols.put || s.pc === symbols.get)) {
+      ram.copyWithin(where, s.sp, s.sp + 2);
+      home = s.sp; s.sp = where; moved++;
+    }
+    if (inBank && home) window ??= [4, 5, 6].find((n) => mapper.slots[n] !== 0xFF) ?? null;
+    m.stepInstruction();
+    // Back in stock at "end of statement", which has just come off the stack: put the stack where it was.
+    if (home && s.pc === 0x1AB9 && mapper.slots[1] === 0xFF) { s.sp = home + 2; home = 0; }
+    if (step === 100000) release(m);
+  }
+  run(m, 20);
+  const screen = text(m);
+  check(`stack forced to $${where.toString(16)}: the window is slot ${expected}, clear of it`, moved === 2 && window === expected && screen.includes('MOVED') && screen.includes('STOP statement, 10:') && allStock(m), `moved ${moved}, window ${window} | ${screen}`);
+}
+
+// ---- the lab's choice ------------------------------------------------------------------------------------------------
+{
+  const roms = { home: homeRom, ex: exRom, commands: built.rom };
+  const slots = { ...PRESETS[0].slots, rom: 'stock-commands', memory: 'plus-128k', video: 'scld2' };
+  check("it starts, in the lab's own start-up check, at 1x and 8x", bootsStockRom(slots, roms).boots && bootsStockRom({ ...slots, speed: 8 }, roms).boots);
+  const old = configToText(makeConfig('saved before', { ...slots, rom: 'stock-ext' }));
+  check('a machine file saved with "Classic + extension" opens with the * commands', configFromText(old).config?.slots.rom === 'stock-commands');
+  const m = fitted();
+  m.added.memory.show(1, 0xF1);
+  const name = memoryMap(m)[1].kind;
+  m.added.memory.show(1, 0xFF);
+  check('the memory map names a command bank', name === 'Command ROM bank $F1', name);
+}
+
+// ---- tapes the lab ships: the demos and their speed tests ---------------------------------------------------------
+// The tape builder must store a line as the ROM stores the same line typed.
+{
+  const PROG = 0x5C53, VARS = 0x5C4B;
+  const stored = (m) => { const w = (at) => m.memory.ram[at] | (m.memory.ram[at + 1] << 8); return Buffer.from(m.memory.ram.subarray(w(PROG), w(VARS))); };
+  const typed = fitted();
+  enter(typed, '10*colour 16,5,0,250:*mode 2:*erase 7', 60);   // no spare spaces: the builder drops those
+  const made = Buffer.from(basicTape('same', [[10, '*colour 16,5,0,250:*mode 2:*erase 7']], null));
+  const body = made.subarray(21 + 3, made.length - 1);              // after the 21-byte header block and the length and flag
+  check('the tape builder stores a * line as typing it does', stored(typed).equals(body), `${stored(typed).toString('hex')} / ${body.toString('hex')}`);
+}
+for (const [name, lines, slots, end, words, low, high] of [
+  ['commands-screens', SCREENS_DEMO, { memory: 'plus-128k' }, 'STOP statement, 50:', '60 SCREENS FROM ADDED MEMORY', 1, 10],
+  ['commands-video', VIDEO_DEMO, both, 'STOP statement, 60:', '10 FILLS OF 48K', 1, 10],
+]) {
+  const shipped = readFileSync(new URL(`../demos/${name}.tap`, import.meta.url));
+  check(`${name}: the shipped tape is the one the source makes`, shipped.equals(Buffer.from(basicTape(name === 'commands-video' ? 'video' : 'screens', lines, null))));
+  const m = loadTape(built.rom, new Uint8Array(shipped), slots), modes = new Set();
+  for (let i = 0; i < 12000 && !text(m).includes(end); i++) { m.runFrame(); modes.add(m.added.video?.mode ?? 0); }
+  run(m, 20);
+  const screen = text(m), seconds = Number(/IN (\d+(\.\d+)?) SECONDS/.exec(screen.replace(/ \| /g, ' '))?.[1]);
+  check(`${name}: runs to its end and times itself`, screen.includes(words) && screen.includes(end) && seconds > low && seconds < high && allStock(m) && (name !== 'commands-video' || [0, 1, 2].every((n) => modes.has(n))), `${seconds} s at 1x, ${screen}`);
 }
 done();
