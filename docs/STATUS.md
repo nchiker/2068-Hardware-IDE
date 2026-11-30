@@ -24,6 +24,7 @@ the stock machine is simulated. No FPGA design, board choice or study of existin
 **Pi 400 (owner, 2026-11-30):** its features become features of the new machine; the Pi 400 is the easy-to-obtain
 physical form to try before an FPGA. See the top of `PI_HARDWARE.md`. No code changed. Design memory, storage and
 network that way in step 3.
+**Rule (owner):** every feature must work on a Pi 400; top speeds are optional there. Not tried on a Pi.
 
 **Direction (owner, in order given; later ones win)**
 - Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.

@@ -28,10 +28,13 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
 | Temperature | pretend | the processor's | probably optional |
 
+**Rule (owner, 2026-11-30): every feature must work on a Pi 400; top speeds are optional there** and may need an
+FPGA or a faster computer. Where "top speed" begins is not set: measure with `app/speed.html` on a real Pi 400.
+By earlier estimates (not measured) the faster CPU settings are the doubtful part
+(`STUDY_SD_CARD_MACHINE.md`).
+
 **Not done:** the registers have not been redesigned. What is below describes the code as **built**, which is still
-Pi-named; step 3 of `ROM_PLAN.md` is where memory, storage and network are designed. **Open:** whether every
-feature must also keep up on a Pi 400. By earlier estimates (not measured) it may not manage the faster CPU
-settings (`STUDY_SD_CARD_MACHINE.md`).
+Pi-named; step 3 of `ROM_PLAN.md` is where memory, storage and network are designed.
 
 ---
 

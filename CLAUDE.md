@@ -17,6 +17,8 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
 - **One machine, three forms:** browser simulator, Pi 400 (a physical machine to try, easy to obtain, before an
   FPGA), and FPGA. 2068 programs see the machine's features, never Pi-only ones; each feature says what stands
   behind it in each form (`docs/PI_HARDWARE.md`).
+- **Every feature must work on a Pi 400.** The top speeds are optional there: they may need an FPGA or a faster
+  computer. Nothing has run on a Pi yet, so say "not tried on a Pi 400" until it has.
 - Each new device ships with a "how it could be built in an FPGA" note (what is in the FPGA, what outside parts,
   memory and timing needs, what is still unknown; say what has not been designed or measured), a ready-to-run demo
   and a speed test.
