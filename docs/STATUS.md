@@ -1,5 +1,18 @@
 # Status
 
+## RULE FOR EVERY SESSION: use low-cost agents for routine tasks (owner)
+**Do not run routine work in the main session. Hand it to a low-cost agent** (name `haiku` or `sonnet` in the call;
+nothing above Sonnet, and no fork, without asking the owner).
+- **Routine:** full test runs, the ROM comparison, the program set, speed runs, searching and surveying the code,
+  web research, reading long documents, and drafting routine notes.
+- **Main session keeps:** design, code changes, debugging, talking with the owner, and checking what agents report.
+  A quick single test of a change just made, while debugging it, is fine.
+- Make tests automatic, so an agent only reads a log. Say in the brief: run in the **foreground**, one at a time,
+  change no project files. (Two agents stalled on background runs; one left monitors running.)
+- Run speed tests with nothing else running, and do not change files while an agent is testing them.
+
+This was missed for much of the 2026-11-30 session, until the owner asked.
+
 ## RESUME HERE: handoff (2026-11-30, after the owner's test of step 4)
 Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
 sections below are history: their "next" and "waiting" lines are out of date.
@@ -28,9 +41,7 @@ merge committed and **not pushed** to the owner's fork.
 
 **Tests**, each `node tests/NAME.mjs`: `commands`, `commands-more`, `page`, `added`, `lab`, `machine`, `basic`, `pi`,
 `media`, `keyboard`, `z80-own`, `machine-vs-tsrun`, `hardware-probes`; `bench` (also `--commands`);
-`rom-compare` and `programs` with `--fit tests/commands-fit.mjs`.
-**Give routine runs to a low-cost agent** (name `haiku` or `sonnet`; the owner asked after this was missed). Tell it
-to run in the foreground: two agents stalled on background runs, and one left monitors running.
+`rom-compare` and `programs` with `--fit tests/commands-fit.mjs`. These runs are routine: see the rule above.
 
 **Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is
 built something that could be build in FPGA." So new hardware is designed to be buildable in an FPGA machine. Older
