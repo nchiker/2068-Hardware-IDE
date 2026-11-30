@@ -25,7 +25,7 @@ const text = (m) => screenText(m).filter(Boolean).join(' | ');
   check('the change fits the space', ext.stub.length <= PATCHEND - PATCHFROM, `${ext.stub.length} of ${PATCHEND - PATCHFROM} bytes`);
   check('no byte outside the stub is changed, and the ROM file is untouched',
     changed.every((i) => i >= PATCHFROM && i < PATCHFROM + ext.stub.length) && readFileSync(romFile).equals(before), `${changed.length} bytes differ`);
-  check('the bank holds the same stub at the same place', ext.stub.subarray(WAYIN - PATCHFROM).every((v, i) => ext.extension[WAYIN - 0x2000 + i] === v));
+  check('the bank holds the same stub at the same place', ext.stub.subarray(WAYIN - PATCHFROM, ext.stubEnd - PATCHFROM).every((v, i) => ext.extension[WAYIN - 0x2000 + i] === v));
   check('the way out ends where the stock ROM has a RET', homeRom[ext.leaveAt] === 0xC9, `$${ext.leaveAt.toString(16)}`);
   const other = Uint8Array.from(homeRom); other[WAYIN + 5] ^= 1;
   let refused = '';
@@ -127,9 +127,11 @@ for (const word of ['CAT', 'FORMAT', 'MOVE', 'ERASE']) {
     press([6, 0]);                                                                  // ENTER
     return m.bus.peek(word(0x5C59)) === 0x0D;
   };
-  // The one difference: after the comma the changed ROM wants a number, where the stock ROM takes anything.
-  const after = ['MOVE "PUT",x$', 'MOVE "PUT",1,2'].map((line) => [entered(plain, line), entered(patched, line)]);
-  check('entering lines: what follows the comma must now be one numeric expression', JSON.stringify(after) === '[[true,false],[true,false]]', JSON.stringify(after));
+  // The one difference: after the comma the changed ROM wants numbers, where the stock ROM takes anything.
+  const after = ['MOVE "PUT",x$', 'MOVE "PUT",1,2,x$', 'MOVE "PUT",1,', 'MOVE "PUT",1;2'].map((line) => [entered(plain, line), entered(patched, line)]);
+  check('entering lines: what follows the comma must now be numbers with commas between', after.every(([a, b]) => a && !b), JSON.stringify(after));
+  const several = ['FORMAT "colour",1,2,3,4', 'FORMAT "colour",1+1,2*(3),4 : STOP'].map((line) => [entered(plain, line), entered(patched, line)]);
+  check('entering lines: several numbers are accepted, and more of the line may follow', several.every(([a, b]) => a && b), JSON.stringify(several));
   const results = ['MOVE "PUT",1', 'MOVE "PUT"'].map((line) => [entered(plain, line), entered(patched, line)]);
   check('entering lines: the same ones are accepted and refused as with the stock ROM', JSON.stringify(results) === '[[true,true],[false,false]]', JSON.stringify(results));
 }

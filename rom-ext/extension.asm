@@ -1,9 +1,14 @@
 ; The extension ROM bank. BASIC commands, with no setup in the program:
-;   MOVE "PUT",n    copy the screen into added-memory bank n
-;   MOVE "GET",n    bring it back. A bank PUT has not filled stops with "End of file" and changes nothing.
-; "PUT", "GET" and n can be any BASIC expressions; the stock ROM's own routines read them. Anything else, including
-; CAT, FORMAT and ERASE, ends at the stock "invalid I/O device".
-; Assembled with -DPROBE (tests only) it takes any of the four commands, reads n and does nothing with it.
+;   MOVE "put",n               copy the screen into added-memory bank n
+;   MOVE "get",n               bring it back. A bank "put" has not filled stops with "End of file", changing nothing.
+;   FORMAT "mode",m            the picture: 0 stock, 1 SCLD 2 in 16 colours, 2 SCLD 2 in 256 colours
+;   FORMAT "colour",e,r,g,b    palette entry e := red, green, blue
+;   ERASE "screen",c           fill the SCLD 2 picture with colour c (only in mode 1 or 2)
+; The words and numbers can be any BASIC expressions, either case; the stock ROM's own routines read them. Every
+; number is 0-255. Anything else, including CAT, ends at the stock "invalid I/O device", and so do the SCLD 2
+; commands with no SCLD 2 fitted.
+; Assembled with -DPROBE (tests only) it takes any of the four commands, reads one number 0-32767 and does nothing
+; with it.
 ; Shown in slot 1 ($2000-$3FFF) only while a command runs. While it is, the HOME ROM from $2000 up is hidden:
 ; reach it only through the CALLROM chain below.
 ; LEAVEAT comes from the build (rom-ext/build.mjs): an address where the STOCK ROM happens to hold a RET. The way
@@ -18,11 +23,20 @@ ENTER   equ $0D
 
 ; Stock ROM (Technical Manual listing; the build checks the bytes at each).
 CURCHAR equ $0018               ; A = the character at CHADD, past spaces
+NXTCHAR equ $0020               ; move CHADD on one, then the same
 ; TEM6 ($1BE5, stub.inc) reads a numeric expression from CHADD onto the calculator's stack.
 FP2BC   equ $3160               ; take it off, rounded: BC = its size; NZ if negative, carry if it does not fit
 ENDSTMT equ $1AB9               ; the ROM's end of statement: the return address on the way in
 TOOBIG  equ $90                 ; first byte of a stacked number this large or more: 32,768 and up
+T_FORMAT equ $D0
 T_MOVE  equ $D1
+T_ERASE equ $D2
+VIDEO   equ $40                 ; SCLD 2 registers (docs/SCLD2.md): version, mode, palette entry, red green blue
+VMODE   equ $41
+VENTRY  equ $42
+VRGB    equ $43
+VIDEOVERSION equ 1
+VIDEOBANK equ $E0               ; the first bank of video RAM
 BANKS   equ $18                 ; registers (docs/HARDWARE_CONTROL.md)
 PROTECT equ $19
 SLOTREG equ $10                 ; + slot number
@@ -44,6 +58,58 @@ MARGIN  equ 128                 ; room kept clear on each side of the stack poin
         ld c,a
         ld b,PROTECT
         call setreg
+        ENDM
+
+; Show bank C in a free slot: slot 5, 4 or 6, whichever the stack is not in or near. Switching the stack's own
+; slot would crash. BASIC's stack is normally fixed below $6200 (Technical Manual 3.3.3; CLEAR does not move it),
+; or high in memory with the second display file: this guards the unusual case, such as machine code that moved it.
+; Out: D = the window's high byte, H = the slot's register. C and E are kept. Leaves on the stack what RESTORE takes.
+        MACRO OPENWINDOW
+        ld d,$A0
+        call clash
+        jr nz,.chosen
+        ld d,$80
+        call clash
+        jr nz,.chosen
+        ld d,$C0                ; the stack spans at most two slots, so the third is free
+.chosen:
+        ld a,d
+        rlca
+        rlca
+        rlca
+        and 7                   ; slot number
+        ld b,a
+        ld a,1
+.shift: add a,a
+        djnz .shift
+        ld l,a                  ; L = the slot's bit in the write-protect register
+        ld a,d
+        rlca
+        rlca
+        rlca
+        and 7
+        or SLOTREG
+        ld h,a                  ; H = the slot's register
+        call getreg
+        ld b,a                  ; B = what the slot showed
+        ld a,PROTECT
+        call getreg             ; A = the protection as it was
+        push af
+        push hl
+        push bc
+        ld b,a
+        ld a,l
+        cpl
+        and b                   ; this slot writable while we use it
+        push de
+        push bc
+        ld c,a
+        ld b,PROTECT
+        call setreg
+        pop bc
+        pop de
+        ld b,h
+        call setreg             ; the slot := bank C
         ENDM
 
         org $2000
@@ -75,17 +141,16 @@ back:   pop hl
         pop af
         ret
 
+; The stack while a command is read, from the bottom: the token word (B = token; C = which command, once known),
+; then a counter (D = numbers wanted, E = numbers read), or after converting, the numbers with the first on top.
+; A refusal needs no tidying: the ROM resets the stack when it reports an error.
 command:
+        push bc
     IFDEF PROBE
-        push bc                 ; B: the command's token
+        ld d,1
     ELSE
-        ; C := 0 for "PUT", 1 for "GET". The ROM has evaluated the string already: its description is the 5 bytes
-        ; on top of the calculator's stack: a flag, the address of the text, its length.
-        ld c,0
-        push bc                 ; B: token, C: direction. Every way out below takes this off.
-        ld a,b
-        cp T_MOVE
-        jp nz,refuse
+        ; Which command? The ROM has evaluated the string already: its description is the 5 bytes on top of the
+        ; calculator's stack: a flag, the address of the text, its length.
         ld hl,(STKEND)
         ld de,-4
         add hl,de
@@ -93,38 +158,102 @@ command:
         inc hl
         ld d,(hl)               ; DE = the text
         inc hl
-        ld a,(hl)
-        cp 3
-        jp nz,refuse
+        ld b,(hl)               ; B = its length
         inc hl
         ld a,(hl)
         or a
         jp nz,refuse
-        ex de,hl                ; HL = the text
-        ld de,putword
-        call word3
-        jr z,known
-        ld de,getword
-        call word3
-        jp nz,refuse
-        pop bc
-        inc c
+        ld c,0                  ; C = which command
+        ld hl,commands
+find:   ld a,(hl)               ; the word's length; 0 ends the list
+        or a
+        jp z,refuse
+        push hl
+        cp b
+        jr nz,nomatch
+        inc hl
+        push hl
+        ld hl,5                 ; the token, under two pushes
+        add hl,sp
+        ld a,(hl)
+        pop hl
+        cp (hl)
+        jr nz,nomatch
+        inc hl
+        inc hl                  ; past the count of numbers
+        push de
         push bc
+letter: ld a,(de)
+        and $DF                 ; either case: the words here are all letters
+        cp (hl)
+        jr nz,differ
+        inc hl
+        inc de
+        djnz letter
+        pop bc
+        pop de
+        pop hl                  ; the entry that matched
+        inc hl
+        inc hl
+        ld d,(hl)               ; D = numbers wanted
+        pop hl                  ; the token word
+        ld l,c
+        push hl
+        jr known
+differ: pop bc
+        pop de
+nomatch:
+        pop hl
+        ld a,(hl)               ; the next entry is 3 + length further on
+        add a,3
+        add a,l
+        ld l,a
+        adc a,h
+        sub l
+        ld h,a
+        inc c
+        jr find
 known:
     ENDIF
-        ; CURCHAR then TEM6, with the stock ROM in place. The stack is a list of where to go: each RET takes the next.
-        ld hl,evaluated         ; 4: carry on here
-        push hl
-        ld hl,WAYBACK           ; 3: this bank again
-        push hl
-        ld hl,TEM6              ; 2
-        push hl
-        ld hl,CURCHAR           ; 1
-        push hl
+        ld e,0
+        push de
+        ld hl,CURCHAR
+        ; Read one number. HL = the routine that brings CHADD to it; then TEM6, with the stock ROM in place. The
+        ; stack is a list of where to go: each RET takes the next.
+reading:
+        ld bc,evaluated         ; 4: carry on here
+        push bc
+        ld bc,WAYBACK           ; 3: this bank again
+        push bc
+        ld bc,TEM6              ; 2
+        push bc
+        push hl                 ; 1
         jp leave
 
 evaluated:
-        ld hl,(STKEND)          ; look before converting: the result is the 5 bytes below the top
+        pop de
+        inc e
+        ld a,e
+        cp d
+        jr z,allread
+        ld hl,(CHADD)           ; another number must follow
+        ld a,(hl)
+        cp ','
+        jp nz,refuse
+        push de
+        ld hl,NXTCHAR
+        jr reading
+allread:
+        ld hl,(CHADD)           ; nothing may follow the last one in this statement
+        ld a,(hl)
+        cp ':'
+        jr z,convert
+        cp ENTER
+        jp nz,refuse
+        ; Take the numbers off the calculator's stack, last first. E = how many are left.
+convert:
+        push de
+        ld hl,(STKEND)          ; look before converting: the number is the 5 bytes below the top
         ld de,-5
         add hl,de
         ld a,(hl)
@@ -150,88 +279,54 @@ positive:
         jr nc,fits
         inc d
 fits:   ld a,b                  ; the ROM keeps whole numbers up to 65535 in a short form that the first look lets
+    IFDEF PROBE
         and $80                 ; through: so check the result too
+    ENDIF                       ; (a command's numbers must all be 0-255)
         or e
         or d
         jp nz,refuse
-        ld hl,(CHADD)           ; nothing may follow the number in this statement
-        ld a,(hl)
-        cp ':'
-        jr z,got
-        cp ENTER
-        jp nz,refuse
-got:
+        pop de                  ; the counter
+        push bc                 ; the number, under the counter that goes back on
+        dec e
+        jr nz,convert
     IFDEF PROBE
-        pop de                  ; BC = the number. D = the token.
+        pop bc
+got:    pop de                  ; BC = the number. D = the token.
         jp leave                ; to the ROM's end of statement
     ELSE
-        ld a,b                  ; a bank that is fitted?
-        or a
-        jp nz,refuse
-        ld a,BANKS
+        ld a,d                  ; the token word is under D numbers
+        add a,a
+        ld l,a
+        ld h,0
+        add hl,sp
+        ld a,(hl)               ; which command
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,handlers
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ex de,hl
+        jp (hl)                 ; each one takes its numbers off, first one first, then the token word
+
+; MOVE. Which of the two is the command's own number: 0 "put", 1 "get".
+move:   pop bc                  ; C = bank
+got:    ld a,BANKS              ; a bank that is fitted?
         call getreg
         ld b,a
         ld a,c
         cp b
         jp nc,refuse
-        pop de                  ; E = direction. C = bank.
-
-        ; A window for the bank: slot 5, 4 or 6, whichever the stack is not in or near. Switching the stack's own
-        ; slot would crash. BASIC's stack is normally fixed below $6200 (Technical Manual 3.3.3; CLEAR does not
-        ; move it), or high in memory with the second display file: this guards the unusual case, such as machine
-        ; code that moved it.
-        ld d,$A0                ; D = the window's high byte
-        call clash
-        jr nz,chosen
-        ld d,$80
-        call clash
-        jr nz,chosen
-        ld d,$C0                ; the stack spans at most two slots, so the third is free
-chosen: ld a,d
-        rlca
-        rlca
-        rlca
-        and 7                   ; slot number
-        ld b,a
-        ld a,1
-shift:  add a,a
-        djnz shift
-        ld l,a                  ; L = the slot's bit in the write-protect register
-        ld a,d
-        rlca
-        rlca
-        rlca
-        and 7
-        or SLOTREG
-        ld h,a                  ; H = the slot's register
-        ld a,h
-        call getreg
-        ld b,a                  ; B = what the slot showed
-        ld a,PROTECT
-        call getreg             ; A = the protection as it was
-        push af
-        push hl
-        push bc
-        ld b,a
-        ld a,l
-        cpl
-        and b                   ; this slot writable while we use it
-        push de
-        push bc
-        ld c,a
-        ld b,PROTECT
-        call setreg
-        pop bc
-        pop de
-        ld b,h
-        call setreg             ; the slot := bank C
-
+        pop de                  ; E = which command. C = bank.
+        OPENWINDOW
         ld a,e
         ld e,0                  ; DE = the window
         ld hl,SCREEN
         or a
-        jr z,copy               ; PUT: from the screen to the window
-        ; GET: only from a bank that PUT has filled. Look for the marker before anything is moved.
+        jr z,copy               ; "put": from the screen to the window
+        ; "get": only from a bank that "put" has filled. Look for the marker before anything is moved.
         push de
         ld a,d
         add a,high SCREENBYTES
@@ -253,10 +348,10 @@ unmarked:
 copy:   ld bc,SCREENBYTES
         ldir
 copied:
-        ld a,d                  ; where the copy ended: past the screen itself means this was GET
+        ld a,d                  ; where the copy ended: past the screen itself means this was "get"
         cp high (SCREEN+SCREENBYTES)
         jr z,finished
-        ld hl,marker            ; PUT: DE is just after the saved screen
+        ld hl,marker            ; "put": DE is just after the saved screen
         ld bc,MARKERBYTES
         ldir
 finished:
@@ -266,6 +361,88 @@ empty:  RESTORE
         ld hl,NOTHINGSAVED      ; the stock "End of file", raised with the stock ROM in place. Nothing has moved.
         push hl
         jp leave
+
+; FORMAT "mode",m
+setmode:
+        call needvideo
+        pop bc
+        ld a,c
+        cp 3
+        jp nc,refuse
+        ld b,VMODE
+        call setreg
+        pop de                  ; the token word
+        jp leave
+
+; FORMAT "colour",e,r,g,b
+setcolour:
+        call needvideo
+        pop bc
+        ld b,VENTRY
+        call setreg
+        ld e,3                  ; red, green, blue: the register steps on by itself
+part:   pop bc
+        ld b,VRGB
+        call setreg
+        dec e
+        jr nz,part
+        pop de                  ; the token word
+        jp leave
+
+; ERASE "screen",c
+erase:  call needvideo
+        pop bc                  ; C = colour
+        pop de                  ; the token word
+        ld a,VMODE
+        call getreg
+        cp 2
+        jr z,colours256
+        cp 1
+        jp nz,refuse            ; the stock picture: there is nothing of ours to erase
+        ld a,c
+        cp 16
+        jp nc,refuse
+        add a,a                 ; two pixels a byte: the colour in both halves
+        add a,a
+        add a,a
+        add a,a
+        or c
+        ld e,a                  ; E = the byte to fill with
+        ld c,VIDEOBANK+2        ; C = the last bank of the picture: 3 banks
+        jr window
+colours256:
+        ld e,c
+        ld c,VIDEOBANK+5        ; 6 banks
+window: OPENWINDOW
+nextbank:
+        ld b,h
+        call setreg             ; the slot := bank C
+        push bc
+        push de
+        push hl
+        ld h,d
+        ld l,0
+        ld (hl),e
+        ld e,1
+        ld bc,$1FFF
+fill:   ldir
+filled: pop hl
+        pop de
+        pop bc
+        dec c
+        ld a,c
+        cp VIDEOBANK-1
+        jr nz,nextbank
+        RESTORE
+        jp leave
+
+; Back if an SCLD 2 is fitted. Keeps all but A.
+needvideo:
+        ld a,VIDEO
+        call getreg
+        cp VIDEOVERSION
+        ret z
+        jp refuse
 
 ; Z if the window at D*256 holds, or is near, the stack.
 clash:  ld hl,-MARGIN
@@ -290,27 +467,19 @@ getreg: out (SELECT),a          ; A := register A
         in a,(DATA)
         ret
 
-; Z if the three letters at HL are the word at DE, in either case. HL is kept.
-word3:  push hl
-        ld b,3
-letter: ld a,(hl)
-        and $DF
-        ld c,a
-        ld a,(de)
-        cp c
-        jr nz,differ
-        inc hl
-        inc de
-        djnz letter
-differ: pop hl
-        ret
-
-putword: db "PUT"
-getword: db "GET"
+; In the order of the handlers. Each: the word's length, the token, how many numbers, the word.
+commands:
+        db 3,T_MOVE,1,"PUT"
+        db 3,T_MOVE,1,"GET"
+        db 4,T_FORMAT,1,"MODE"
+        db 6,T_FORMAT,4,"COLOUR"
+        db 6,T_ERASE,1,"SCREEN"
+        db 0
+handlers:
+        dw move,move,setmode,setcolour,erase
 marker:  db "SCR1"
     ENDIF
-refuse: pop de
-        ld hl,IOERROR           ; the stock "invalid I/O device", raised with the stock ROM in place
+refuse: ld hl,IOERROR           ; the stock "invalid I/O device", raised with the stock ROM in place
         push hl
         jp leave
 

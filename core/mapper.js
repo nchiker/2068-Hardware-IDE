@@ -9,7 +9,8 @@
 export const MEMORY_PART_BIT = 0, MEMORY_VERSION = 1;
 export const MEM = { slot: 0x10, banks: 0x18, protect: 0x19, version: 0x1A, extension: 0x1B };
 export const STOCK = 0xFF, VIDEO_BANK = 0xE0, BANK_SIZE = 0x2000, MOST_BANKS = VIDEO_BANK;
-export const EXTENSION_BANK = 0xF0, EXTENSION_VERSION = 1;
+// What register $1B reads when an extension ROM is fitted: extension ROM, version 1.
+export const EXTENSION_BANK = 0xF0, EXTENSION_ID = 0xE1;
 
 // banks: how many 8K banks of new RAM (0-224). video: { ram, beforeWrite(tick) } or null.
 // extension: the 8K extension ROM (docs/EXTENSION_ROM.md), shown read only as bank $F0, or null.
@@ -52,7 +53,7 @@ export function createMapper({ banks = 0, video = null, extension = null } = {})
     reset() { slots.fill(STOCK); protect = 0; },
     read(r) {
       if (r < MEM.slot + 8) return slots[r - MEM.slot];
-      if (r === MEM.extension) return extensionRom ? EXTENSION_VERSION : 0;
+      if (r === MEM.extension) return extensionRom ? EXTENSION_ID : 0;
       return r === MEM.banks ? banks : r === MEM.protect ? protect : r === MEM.version ? MEMORY_VERSION : 0;
     },
     write(r, value) {

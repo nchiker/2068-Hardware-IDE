@@ -218,3 +218,44 @@ SHIFT and the key.
 - Drawing (`plot`, lines, boxes) fits none of the four well. Options, none studied: a text word after `FORMAT` or
   `MOVE`; extending `PLOT` and `DRAW` themselves (other places in the ROM); or a new way in.
 
+
+## Several numbers, and the SCLD 2 from BASIC (2026-11-29; branch `basic-video`)
+The owner agreed the names. Built:
+
+| Command | Does | Keys in the lab |
+|---|---|---|
+| `MOVE "put",n` / `MOVE "get",n` | as before | Alt, Ctrl+6 |
+| `FORMAT "mode",m` | picture: 0 stock, 1 = 16 colours, 2 = 256 colours | Alt, Ctrl+0 |
+| `FORMAT "colour",e,r,g,b` | palette entry `e` := red, green, blue | Alt, Ctrl+0 |
+| `ERASE "screen",c` | fill the SCLD 2 picture with colour `c` (0-15 in mode 1, 0-255 in mode 2) | Alt, Ctrl+7 |
+
+Words and numbers can be any BASIC expressions; words in either case, spelled as above (`color` is not accepted).
+Every number is 0-255. Everything else ends at "J Invalid I/O device": `CAT`, a wrong count of numbers, `ERASE`
+in mode 0, and the video commands with no SCLD 2. A refused command changes nothing. `FORMAT` and `ERASE` need no
+added memory. `ERASE` borrows a slot as `MOVE` does and puts it back.
+
+**Seeing BASIC.** In modes 1 and 2 the stock screen is hidden: typing and reports go on but cannot be seen, until
+`FORMAT "mode",0`. In the lab, **Video → Stock picture** also brings it back. Returning by itself is **not built**.
+
+**HOME ROM change.** Still only inside `$25DB-$2600`. The line check is now a loop, "number, then comma, number",
+placed after the stub, where nothing runs into it. To make room, the two hardware checks became one: register `$1B`
+must read `$E1` (it read version 1 before, after a check that `$00` read `$4C`). This replaces "check the registers,
+then the version" above. With nothing fitted the simulator reads `$FF`. On a real 2068 with some other add-on on
+`$27`/`$2F`, one byte is a weaker check than two. The ports are still provisional.
+- When **entered**, what follows the comma must be numbers with commas between. How many is checked only when run.
+- The bank reads every number onto the ROM's calculator stack in turn, then converts them from the last one back,
+  keeping them on the machine stack. The ROM routine at `$0020` (next character) is now called too.
+
+**Checked** (simulator; `extension` 42, `ext-move` 84, `page` 104, none failed): each command's effect and 21
+refusals plus two out-of-range colours; slot, write protection and RAM under the window kept; forced interrupts
+through `FORMAT` and `ERASE`, at 16 points of the fills; 8x; lines loaded without number copies, entered through
+the ROM and run; `FORMAT` and `ERASE` typed with real key presses in the test browser.
+**Not covered:** `BREAK` during a command; `ERASE` with the stack forced elsewhere (it uses the code `MOVE` was
+tested with); an error from the ROM part-way through the numbers other than an unknown variable; the second display
+file, tape, printer, cartridges; Leap; real hardware; the owner's own browser.
+
+**Speed test:** one `ERASE` in 256 colours is 1,056,917 T-states, **300 ms at 1x** in the simulator. The demo
+(**Video → BASIC demo**) times 10 of them: 3.1 s at 1x.
+
+**How it could be built:** as for `MOVE` above, plus the video board of `SCLD2.md`. A hardware fill would remove
+most of `ERASE`'s time (not designed).

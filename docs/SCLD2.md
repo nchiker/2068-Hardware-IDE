@@ -51,11 +51,12 @@ numbers kept for video (`$E0-$FE` is at most 248K, and was to be shared).
 | | Demo (button in the lab) | Speed test (Compare tab) |
 |---|---|---|
 | Memory | `demos/memory-banks.tap`: marks every bank and reads all back | Bank switching |
+| SCLD 2 from BASIC | `demos/ext-video.tap` (**BASIC demo** on the Video tab) | in the demo: 10 fills of 48K, 3.1 s at 1x in the simulator |
 | SCLD 2 | `demos/scld2-colours.tap`: 256 different colours in four blocks, SPACE, 16 colours, SPACE, stock | SCLD 2 screen fill: 0.293 s at 1x, 0.037 s at 8x in the simulator |
 
 Both use slot 5 (`$A000`). That it is safe under Leap is reported, **not verified**.
 
-The ROM that uses added memory is in `EXTENSION_ROM.md`.
+The ROM that uses added memory and this video part from BASIC is in `EXTENSION_ROM.md`.
 
 ## How it could be built
 **FPGA** is the natural route for both: video needs 48K of dual-port RAM (or time-shared RAM), a counter, a

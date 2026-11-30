@@ -18,6 +18,7 @@ const LEAVE_FROM = 0x3000, LEAVE_BYTES = 8, RET = 0xC9;
 // What the bank relies on elsewhere in the stock ROM: the first bytes at each address it calls or returns to.
 const RELIED_ON = {
   0x0018: [0x2A, 0x5D, 0x5C],            // get the current character
+  0x0020: [0xCD, 0x74, 0x00],            // get the next character
   0x1AB9: [0xCD],                        // end of statement (starts with a CALL)
   0x11DF: [0xCF, 0x07],                  // "End of file"
   0x1B44: [0xCD],                        // entering a line: the statement must end here
@@ -28,7 +29,7 @@ const RELIED_ON = {
 };
 // Places in the bank that the tests look at.
 const LABELS = ['arrive', 'command', 'evaluated', 'converted', 'got', 'refuse', 'leave'];
-const MOVE_LABELS = ['copy', 'copied'];                       // not in the probe bank
+const COMMAND_LABELS = ['copy', 'copied', 'setmode', 'setcolour', 'erase', 'fill', 'filled'];      // not in the probe bank
 
 // probe: the bank for the tests of the way in, the ROM calls and the way out (it reads a number and does nothing).
 export function build(stockHome, { probe = false } = {}) {
@@ -41,19 +42,21 @@ export function build(stockHome, { probe = false } = {}) {
   if (leaveAt < 0 || leaveAt >= 0x4000) throw new Error('no RET found for the way out');
   mkdirSync(OUT, { recursive: true });
   const assemble = (source, ...args) => execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, ...args, HERE + source], { cwd: OUT, stdio: 'inherit' });
-  assemble('stub.asm');
+  assemble('stub.asm', '--sym=stub.sym');
   assemble('extension.asm', `-DLEAVEAT=${leaveAt}`, ...(probe ? ['-DPROBE'] : []), '--sym=extension.sym');
   const symbols = readFileSync(OUT + 'extension.sym', 'utf8');
-  const labels = Object.fromEntries([...LABELS, ...(probe ? [] : MOVE_LABELS)].map((name) => {
-    const found = new RegExp(`^${name}:\\s+EQU\\s+0x([0-9A-F]+)`, 'mi').exec(symbols);
-    if (!found) throw new Error(`the bank has no label ${name}`);
-    return [name, parseInt(found[1], 16)];
-  }));
+  const symbol = (table, name) => {
+    const found = new RegExp(`^${name}:\\s+EQU\\s+0x([0-9A-F]+)`, 'mi').exec(table);
+    if (!found) throw new Error(`there is no label ${name}`);
+    return parseInt(found[1], 16);
+  };
+  const labels = Object.fromEntries([...LABELS, ...(probe ? [] : COMMAND_LABELS)].map((name) => [name, symbol(symbols, name)]));
+  const stubEnd = symbol(readFileSync(OUT + 'stub.sym', 'utf8'), 'stubend');
   const stub = Uint8Array.from(readFileSync(OUT + 'stub.bin')), extension = Uint8Array.from(readFileSync(OUT + 'extension.bin'));
   const home = Uint8Array.from(stockHome);
   home.set(stub, PATCHFROM);
-  // The stub's last 8 bytes are the way back in from a ROM routine.
-  return { home, extension, stub, labels, wayBack: PATCHFROM + stub.length - 8, leaveAt, leaveStart: leaveAt - LEAVE_BYTES };
+  // The stub's last 8 bytes are the way back in from a ROM routine. The line check follows them.
+  return { home, extension, stub, stubEnd, labels, wayBack: stubEnd - 8, leaveAt, leaveStart: leaveAt - LEAVE_BYTES };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

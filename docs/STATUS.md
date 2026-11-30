@@ -1,38 +1,55 @@
 # Status
 
-## RESUME HERE: handoff (2026-11-29, end of a long session)
-Read this, then `EXTENSION_ROM.md` (what is built; read to the end, later sections correct earlier ones) and
-`PROJECT_PLAN.md` (the owner's direction). Older sections below are history: their "next" and "waiting" lines are
-out of date.
+## RESUME HERE: handoff (2026-11-30, early)
+Read this, then **`ROM_PLAN.md`** (agreed by the owner). Older sections below are history:
+their "next" and "waiting" lines are out of date.
 
-**Direction (owner):** "concentrate on features you can access from BASIC with extension." Raspberry Pi 400 is the
-first target, using what is built into it; GPIO pins are parked. Banking: the lab design first, then Timex's (Timex
-waits). Later: redesign the UI (getting busy), expand the demos.
+**Direction (owner, in order given; later ones win)**
+- Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.
+- Concern: fixing the stock ROM one thing at a time may leave later items with no way to be done. Plan first. The
+  switch-back-to-stock-picture patch is **not** to be added.
+- BASIC as close to stock as possible. Leap V2 is not the base; its routines may replace stock ones if BASIC responds
+  the same way.
+- Interface 1's way: commands with `*`; their code in banks outside normal memory, run there, then return to stock.
+- "I believe with this approach we could provide a high level of software compatibility if planned correctly"; "a good
+  number of programs is available in archive.org". (Earlier "old software need not run" is superseded.)
+- Work rules: "continue to work until you need my assistance"; low-cost subagents do routine tasks, research, testing,
+  and tests are automated so an agent reads only a log.
 
-**State**
-- Everything is on **`main`** (checked out): memory, SCLD 2, Pi part, extension ROM with `MOVE`, the typed-number
-  fix, the empty-bank fix (`MOVE "get"` says "8 End of file") and this handoff. **Nothing pushed.**
-- Old branches `pi400`, `rom-work`, `extension-rom`, `empty-bank` are merged and still there.
-- The owner has saved and restored a screen with `MOVE` typed by hand (before the empty-bank fix; the fix has not
-  been tried by the owner).
-- The lab: `node tools/serve.mjs --open` (it stops when the Claude session ends; reload the page after ROM changes).
+**Asked order, done:** tests, movable code, compare, ROM plan.
+- **Tests:** `node tests/rom-compare.mjs --home N0.rom --ex N1.rom` (read exit code and `out/rom-compare.log`).
+  1,093 cases and the boot screen; 97/97 words have a case. `--full-control` on stock: 9/9 controls, about 4 minutes.
+  `ROM_TESTS_DESIGN.md` (design; the code is the truth where they differ).
+- **Movable source:** `ROM_MOVABLE.md`; tool `tools/rom/`; disassembly and output in `out/rom-disasm/` (**not in git**;
+  if lost: archive.org item `timex-sinclair-2068-rom-disassembly`, David Anderson). Unmoved = stock byte for byte.
+- **Compare:** all six moved pairs exit 0. `BREG` was added to `exclude.mjs` (reviewed by the main session: it holds
+  the high byte of a command's ROM address); `node tools/rom/residual.mjs` compares it directly and found only that
+  pattern (48, 12, 12 times in three variants; 0 other differences in all six).
+- **Plan:** `ROM_PLAN.md`, with `ROM_PLAN_FEATURES.md` and `ROM_PLAN_LEAP_ROUTINES.md` (subagent studies, mostly not
+  re-checked).
+- **`*` tested (main session):** 18 commands followed by `*` are refused at line entry through `RST 8`, direct and
+  numbered; `REM *` is accepted. Accepting, storing and running such a line is **not shown**.
 
-**Tests**, each `node tests/NAME.mjs`; last full run all passed:
-`extension` 41, `ext-move` 44, `basic` 30, `added` 38, `page` 97, `pi` 47, `lab` 32, `machine` 26, `keyboard` 23,
-`media` 22, `z80-own` 23, `machine-vs-tsrun` 3, `hardware-probes` 6 (its `q10probe` part SKIPPED: no tape path).
-`extension`, `ext-move`, `basic` need sjasmplus. After changing `rom-ext/`: `node rom-ext/build.mjs`.
+**Owner decided (2026-11-30):** high compatibility is the main goal; new forms use `*`; start steps 1 and 2; commit on
+`basic-video`, leave `main`. **Three versions** of the classic ROM: stock unchanged; the plan (compatible); and a
+reworked one that may change and move code, keeping BASIC programs working. See `ROM_PLAN.md` (Version 3's
+definition of "BASIC program" there is proposed, not confirmed).
 
-**Next (proposed, not agreed)**
-1. Settle the keywords (`EXTENSION_ROM.md`, "Which keywords").
-2. Let a command take **several numbers** after its text. Today it is exactly one, checked when the line is entered
-   by the call changed at `$25DB`. `plot x,y,colour` and the rest need this.
-3. SCLD 2 from BASIC (mode, colours, clear), then drawing. Then more uses of added memory.
-The owner wants to see command names before the SCLD 2 commands are built.
+**State:** branch `basic-video`, committed, **not pushed**; `main` unchanged. It holds the `FORMAT` / `ERASE`
+prototype (`EXTENSION_ROM.md`, end; the owner has not tried it) and all of the above. Now: steps 1 and 2.
 
-**Open with the owner:** keywords; the SCLD 2 start palette (249 colours at reset,
-suggested: separate defaults per mode); the port check on both real 2068s (`tapes/ports.wav`; `$27` `$2F` are
-still provisional); rights before anything is published (stock ROM, TSRun); whether a 2068 program may ever reach
-the network.
+**Tests**, each `node tests/NAME.mjs`: passed in this session before the last edit to `rom-compare/observe.mjs` and
+`tools/rom/residual.mjs` (neither is used by them): `extension` 42, `ext-move` 84, `page` 104, `basic` 30, `added` 38,
+`pi` 47, `lab` 32, `machine` 26, `keyboard` 23, `media` 22, `z80-own` 23, `machine-vs-tsrun` 3, `hardware-probes` 6
+(`q10probe` part SKIPPED: no tape path). `rom-compare` and the moved pairs were rerun after that edit. Not run:
+`bench`, `z80-vectors`, `zex`.
+
+**Noticed, not checked by the main session, not fixed:** after a report the ROM leaves sound register 7 at `$FF`, and
+our AY then makes `STICK` read 0 (`core/tsrun/ay.js`; real chip unknown); in the lab PC Backspace sends CS+0, which
+types `DELETE` after a line number or `:`.
+
+**Open from before:** SCLD 2 start palette; port check on both real 2068s (`tapes/ports.wav`; `$27` `$2F`
+provisional); rights before anything is published; whether a 2068 program may reach the network.
 
 **Learned the hard way**
 - **Test what a person types by typing it**, with real key presses, and run it. `demos/basic-tape.mjs` adds hidden

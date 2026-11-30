@@ -225,10 +225,13 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
-  // The extension's commands keep screens in added memory, so choosing it fits some. The app does its own setup.
-  if (slots.rom === 'stock-ext' && settings.slots.rom !== 'stock-ext' && slots.memory === 'stock-48k') {
-    slots = { ...slots, memory: 'plus-128k' };
-    say('Added 128K of memory for the extension ROM\'s MOVE command.');
+  // The extension's commands keep screens in added memory and drive the SCLD 2, so choosing it fits both. The app
+  // does its own setup. The SCLD 2 shows the stock picture until a program changes the mode.
+  if (slots.rom === 'stock-ext' && settings.slots.rom !== 'stock-ext') {
+    const added = [];
+    if (slots.memory === 'stock-48k') { slots = { ...slots, memory: 'plus-128k' }; added.push('128K of memory'); }
+    if (slots.video === 'scld') { slots = { ...slots, video: 'scld2' }; added.push('the SCLD 2'); }
+    if (added.length) say(`Added ${added.join(' and ')} for the extension ROM's commands.`);
   }
   const romChanged = slots.rom !== settings.slots.rom;
   const partsChanged = ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);

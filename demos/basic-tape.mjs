@@ -13,7 +13,7 @@ const ORG = 32768;
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
-  ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC]];
+  ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -65,6 +65,16 @@ export const EXTENSION_DEMO = [
   [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: MOVE "GET",0: NEXT i'],
   [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
+// The SCLD 2 from BASIC. It ends on the stock picture, where its words can be read. The last lines time 10 fills
+// of the 256-colour picture with the ROM's frame counter.
+export const VIDEO_DEMO = [
+  [10, 'CLS: PRINT : PRINT "SCLD 2 FROM BASIC": PAUSE 90'],
+  [20, 'FORMAT "mode",2: FOR i=1 TO 8: ERASE "screen",i*31: PAUSE 30: NEXT i'],
+  [30, 'ERASE "screen",16: FOR r=0 TO 255 STEP 5: FORMAT "colour",16,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60'],
+  [40, 'FORMAT "mode",1: FOR i=2 TO 7: ERASE "screen",i: PAUSE 30: NEXT i'],
+  [50, 'FORMAT "mode",2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 10: ERASE "screen",i*9: NEXT i'],
+  [60, 'LET u=PEEK 23672+256*PEEK 23673: FORMAT "mode",0: PRINT : PRINT "10 FILLS OF 48K": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
+
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
   const code = readFileSync(HERE + 'basic-move.bin');
@@ -96,4 +106,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
   writeFileSync(HERE + 'ext-move.tap', basicTape('ext-move', EXTENSION_DEMO, null));
   console.log(`ext-move: ${EXTENSION_DEMO.length} BASIC lines, no code; demos/ext-move.tap`);
+  writeFileSync(HERE + 'ext-video.tap', basicTape('ext-video', VIDEO_DEMO, null));
+  console.log(`ext-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/ext-video.tap`);
 }

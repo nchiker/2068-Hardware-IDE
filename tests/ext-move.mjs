@@ -1,11 +1,12 @@
-// Extension ROM, step 3: MOVE "PUT",n and MOVE "GET",n done by the ROM bank, and the pieces the lab loads. The way
+// Extension ROM commands done by the ROM bank (MOVE, FORMAT "mode" and "colour", ERASE "screen"), and the pieces
+// the lab loads. The way
 // in, the ROM calls and the way out are tested by tests/extension.mjs. Needs sjasmplus.      node tests/ext-move.mjs
 import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor, bootsStockRom, memoryMap } from '../core/config.js';
 import { EXTENSION_BANK } from '../core/mapper.js';
 import { withExtension, WAYIN } from '../core/extension-rom.js';
 import { build } from '../rom-ext/build.mjs';
-import { basicTape, tokenize, EXTENSION_DEMO } from '../demos/basic-tape.mjs';
+import { basicTape, tokenize, EXTENSION_DEMO, VIDEO_DEMO } from '../demos/basic-tape.mjs';
 import { homeRom, exRom, screenText, checker } from './lib.mjs';
 
 const { check, done } = checker();
@@ -67,10 +68,111 @@ for (const [label, line, slots] of [
   ['an empty word', 'MOVE "",0'],
   ['no added memory', 'MOVE "PUT",0', { ...with128, memory: 'stock-48k' }],
   ['CAT', 'CAT "PUT",0'], ['FORMAT', 'FORMAT "PUT",0'], ['ERASE', 'ERASE "PUT",0'],
+  ['one number too many', 'MOVE "PUT",0,0'],
 ]) {
   const m = program([[10, `${line}: PRINT "CARRIED ON"`], [20, 'STOP']], slots), screen = finish(m);
   const untouched = !m.added.memory.ram.some(Boolean);
   check(`stops with the stock report, nothing moved: ${label}`, /J Invalid I\/O device, 10:\d$/.test(screen) && !screen.includes('CARRIED ON') && untouched && m.added.memory.slots.every((s) => s === 0xFF), screen);
+}
+
+// ---- FORMAT and ERASE: the SCLD 2 from BASIC ----------------------------------------------------------------------------
+const video = { ...with128, video: 'scld2' };
+const vram = (m) => m.added.video.ram;
+const palette = (v) => Array.from({ length: 256 }, (_, n) => v.colour(n).join()).join(' ');
+const resetPalette = palette(machineFor({ ...with128, video: 'scld2' }, roms).added.video);
+const all = (bytes, from, to, value) => bytes.subarray(from, to).every((v) => v === value);
+{
+  const m = program([[10, 'FORMAT "mode",2: POKE 40000,PEEK 40000'], [20, 'ERASE "screen",200: STOP']], video), screen = finish(m);
+  check('mode 2, then ERASE fills all 48K of the picture with the colour', screen.includes('STOP statement, 20:') && m.added.video.mode === 2 && all(vram(m), 0, 49152, 200) && m.added.memory.slots.every((n) => n === 0xFF), screen);
+}
+{
+  const m = program([[10, 'FORMAT "Mode",2: ERASE "Screen",255'], [20, 'FORMAT "MODE",1: ERASE "SCREEN",5: STOP']], video), screen = finish(m);
+  check('in mode 1 ERASE puts the colour in both halves of 24K, and leaves the rest', screen.includes('STOP statement, 20:') && m.added.video.mode === 1 && all(vram(m), 0, 24576, 0x55) && all(vram(m), 24576, 49152, 255), screen);
+}
+{
+  const m = program([[10, 'FORMAT "mode",1: ERASE "screen",15: ERASE "screen",0: FORMAT "mode",0: STOP']], video), screen = finish(m);
+  check('colour 0 erases, mode 0 brings the stock picture back, and BASIC can be read again', screen.includes('STOP statement, 10:') && m.added.video.mode === 0 && all(vram(m), 0, 49152, 0), screen);
+}
+{
+  const m = program([[10, 'LET e=7: LET w$="colour": FORMAT w$,e,10,20,30: FORMAT "col"+"or"+"",0,0,0,0'], [20, 'STOP']], video), screen = finish(m);
+  check('"color" is not a word: only the spelling agreed', screen.endsWith('J Invalid I/O device, 10:4') && m.added.video.colour(7).join() === '10,20,30', screen);
+}
+{
+  const m = program([[10, 'FORMAT "colour",0,1,2,3: FORMAT "colour",255,250,128,VAL "2+2": FOR i=16 TO 20: FORMAT "colour",i,i,i*2,i*3: NEXT i: STOP']], video), screen = finish(m);
+  const c = (n) => m.added.video.colour(n).join();
+  check('FORMAT "colour" sets the entry asked for to red, green, blue, in that order', screen.includes('STOP statement, 10:') && c(0) === '1,2,3' && c(255) === '250,128,4' && [16, 17, 18, 19, 20].every((i) => c(i) === `${i},${i * 2},${i * 3}`), `${c(0)} / ${c(255)} / ${c(20)} ${screen}`);
+}
+{
+  const m = program([[10, 'OUT 39,21: OUT 47,2: OUT 39,25: OUT 47,112: FORMAT "mode",2: ERASE "screen",9'], [20, 'STOP']], video), screen = finish(m);
+  check("ERASE gives back the program's own slot and write protection, and works through them", screen.includes('STOP statement, 20:') && m.added.memory.slots[5] === 2 && m.added.memory.read(0x19) === 112 && all(vram(m), 0, 49152, 9) && bank(m, 2, 0, 8192).every((v) => v === 0), `${m.added.memory.slots} ${screen}`);
+}
+{
+  const m = program([[10, 'CLEAR 32767: POKE 33000,11: POKE 41000,22: POKE 50000,33'], [20, 'FORMAT "mode",2: ERASE "screen",77: FORMAT "mode",0: PRINT PEEK 33000;" ";PEEK 41000;" ";PEEK 50000: STOP']], video), screen = finish(m);
+  check('ordinary RAM under the window is not touched by ERASE', screen.includes('11 22 33'), screen);
+}
+{
+  const m = program([[10, 'FORMAT "mode",2: ERASE "screen",33: STOP']], { ...video, memory: 'stock-48k' }), screen = finish(m);
+  check('FORMAT and ERASE need no added memory', screen.includes('STOP statement, 10:') && all(vram(m), 0, 49152, 33), screen);
+}
+for (const [label, line, slots = video] of [
+  ['mode 3', 'FORMAT "mode",3'], ['mode 256', 'FORMAT "mode",256'], ['a negative mode', 'LET n=0: FORMAT "mode",n-1'],
+  ['mode with two numbers', 'FORMAT "mode",1,1'],
+  ['colour with one number', 'FORMAT "colour",1'], ['colour with three', 'FORMAT "colour",1,2,3'], ['colour with five', 'FORMAT "colour",1,2,3,4,5'],
+  ['entry 256', 'FORMAT "colour",256,0,0,0'], ['red 256', 'FORMAT "colour",1,256,0,0'], ['blue 300', 'FORMAT "colour",1,0,0,300'],
+  ['a huge green', 'LET n=1000: FORMAT "colour",1,0,n*n*n,0'], ['a negative blue', 'LET n=0: FORMAT "colour",1,0,0,n-1'],
+  ['ERASE with the stock picture', 'ERASE "screen",0'],
+  ['FORMAT word with MOVE', 'MOVE "mode",1'], ['MOVE word with FORMAT', 'FORMAT "put",0'], ['ERASE word with FORMAT', 'FORMAT "screen",0'],
+  ['mode with CAT', 'CAT "mode",1'], ['modes', 'FORMAT "modes",1'],
+  ['mode with no SCLD 2', 'FORMAT "mode",0', with128], ['colour with no SCLD 2', 'FORMAT "colour",1,2,3,4', with128], ['ERASE with no SCLD 2', 'ERASE "screen",0', with128],
+]) {
+  const m = program([[10, `${line}: PRINT "CARRIED ON"`], [20, 'STOP']], slots), screen = finish(m);
+  const v = m.added.video;
+  const untouched = !v || (v.mode === 0 && !v.ram.some(Boolean) && palette(v) === resetPalette);
+  check(`stops with the stock report, nothing changed: ${label}`, /J Invalid I\/O device, 10:\d$/.test(screen) && !screen.includes('CARRIED ON') && untouched && m.added.memory.slots.every((s) => s === 0xFF), screen);
+}
+for (const [label, line] of [['ERASE colour 16 in mode 1', 'FORMAT "mode",1: ERASE "screen",16'], ['ERASE colour 256', 'FORMAT "mode",2: ERASE "screen",256']]) {
+  const m = program([[10, line], [20, 'STOP']], video), screen = finish(m);
+  check(`stops with the stock report, picture untouched: ${label}`, screen.endsWith('J Invalid I/O device, 10:2') && !vram(m).some(Boolean) && m.added.memory.slots.every((s) => s === 0xFF), screen);
+}
+{
+  const m = program([[10, 'FORMAT "colour",1,2'], [20, 'STOP']], video);
+  finish(m);
+  const missing = program([[10, 'FORMAT "colour",1,2,q,4']], video), screen = finish(missing);
+  check("an unknown variable among the numbers gets the ROM's own report", screen.endsWith('2 Variable not found, 10:1'), screen);
+}
+{
+  // Interrupts forced all through each command, with the fill cut every 500 bytes.
+  const m = program([[10, 'FORMAT "mode",2: FORMAT "colour",9,8,7,6: ERASE "screen",123: FORMAT "mode",1: ERASE "screen",3: STOP']], video);
+  const s = m.cpu.state, mapper = m.added.memory, places = new Map(), cut = new Set();
+  let taken = 0;
+  for (let step = 0; step < 60000000; step++) {
+    const inBank = mapper.slots[1] === EXTENSION_BANK;
+    if (s.iff1 && (inBank || (s.pc >= WAYIN && s.pc < built.stubEnd + 3) || s.pc === built.leaveAt)) {
+      const key = `${inBank}:${s.pc}`, count = places.get(key) ?? 0, left = (s.b << 8) | s.c;
+      const midFill = inBank && s.pc === built.labels.fill && left % 500 === 250 && !cut.has(left);
+      if ((count < 2 || midFill) && m.cpu.irq()) { places.set(key, count + 1); taken++; if (midFill) cut.add(left); }
+    }
+    m.stepInstruction();
+    if (step % 200000 === 0 && ENDED.test(text(m))) break;
+  }
+  run(m, 20);
+  const reached = ['setmode', 'setcolour', 'erase', 'fill', 'filled'].every((name) => places.has(`true:${built.labels[name]}`));
+  check('forced interrupts all through FORMAT and ERASE, including part-way through the fills', text(m).includes('STOP statement, 10:') && reached && taken > 150 && cut.size >= 16 && all(vram(m), 0, 24576, 0x33) && all(vram(m), 24576, 49152, 123) && m.added.video.colour(9).join() === '8,7,6', `${taken} interrupts, at ${cut.size} points of a fill | ${text(m)}`);
+}
+{
+  const m = program([[10, 'FORMAT "mode",2: PAUSE 2: ERASE "screen",1: STOP']], { ...video, speed: 8 }), screen = finish(m);
+  check('at 8x', screen.includes('STOP statement, 10:') && all(vram(m), 0, 49152, 1), screen);
+}
+{
+  const m = program([[10, 'FORMAT "mode",2: PAUSE 2: ERASE "screen",1: STOP']], video), s = m.cpu.state, mapper = m.added.memory;
+  let from = 0, spent = 0, arrivals = 0;
+  for (let step = 0; step < 20000000 && !spent; step++) {
+    const was = mapper.slots[1] === EXTENSION_BANK;
+    if (s.pc === WAYIN && step && !from && ++arrivals === 2) from = m.bus.ticks;
+    m.stepInstruction();
+    if (from && s.pc === 0x1AB9 && !was) spent = (m.bus.ticks - from) / m.bus.clockDiv;
+  }
+  check('speed: one whole ERASE in 256 colours', spent > 1000000 && spent < 1500000, `${Math.round(spent)} T-states, ${(spent / 3528000 * 1000).toFixed(0)} ms at 1x`);
 }
 
 // ---- GET from a bank with nothing saved in it (the owner got a black screen and no clue why) -----------------------------
@@ -112,12 +214,15 @@ for (const [label, lines] of [
     for (let i = 0; i < full.length; i++) { if (full[i] === 0x0E) i += 5; else bare.push(full[i]); }
     return bare;
   };
-  for (const line of ['MOVE "PUT",0', 'MOVE "PUT",7+8', 'LET b=2: MOVE "PUT",b*3+1']) {
+  const saved = (m) => m.added.memory.ram.some(Boolean);
+  for (const [line, done, slots] of [['MOVE "PUT",0', saved], ['MOVE "PUT",7+8', saved], ['LET b=2: MOVE "PUT",b*3+1', saved],
+    ['FORMAT "colour",200,11,22,33', (m) => m.added.video.colour(200).join() === '11,22,33', video],
+    ['FORMAT "mode",2: ERASE "screen",100+1', (m) => m.added.video.mode === 2 && all(vram(m), 0, 49152, 101), video]]) {
     const marked = [10, 'x'.repeat(raw(line).length)];       // a placeholder of the same length, then overwritten
     const bytes = basicTape('typed', [[5, 'STOP'], marked], null), at = bytes.findIndex((v, i) => v === 0x78 && bytes[i + 1] === 0x78);
     bytes.set(raw(line), at);
     for (let i = 0; i < bytes.length;) { const n = bytes[i] | (bytes[i + 1] << 8), start = i + 2; bytes[start + n - 1] = bytes.subarray(start, start + n - 1).reduce((a, v) => a ^ v, 0); i = start + n; }
-    const m = load(bytes);
+    const m = load(bytes, slots);
     finish(m);
     const word = (a) => m.bus.peek(a) | (m.bus.peek(a + 1) << 8);
     const stored = () => { let a = word(0x5C53); a += 4 + word(a + 2); const n = word(a + 2); return Array.from({ length: n - 1 }, (_, i) => m.bus.peek(a + 4 + i)); };
@@ -129,7 +234,7 @@ for (const [label, lines] of [
     const entered = stored().join() === tokenize(line).join();
     hold([2, 3]); hold([3, 0]); hold([4, 0]); hold([6, 0]);  // RUN 10 (line 5 only stops the load)
     const screen = finish(m, 1500);
-    check(`entered through the ROM, then run: ${line}`, wasBare && entered && screen.includes('0 OK, 10:') && m.added.memory.ram.some(Boolean), `bare ${wasBare}, ROM stored it as the builder does ${entered} | ${screen}`);
+    check(`entered through the ROM, then run: ${line}`, wasBare && entered && screen.includes('0 OK, 10:') && done(m), `bare ${wasBare}, ROM stored it as the builder does ${entered} | ${screen}`);
   }
 }
 
@@ -231,5 +336,13 @@ for (const [where, expected] of [[0x9000, 5], [0xB000, 4], [0xD000, 5], [0x9FF0,
     if (from && s.pc === 0x1AB9 && !was) spent = (m.bus.ticks - from) / m.bus.clockDiv;
   }
   check('speed: one whole command, ROM calls and copy', spent > 140000 && spent < 400000, `${Math.round(spent)} T-states, ${(spent / 3528000 * 1000).toFixed(0)} ms at 1x`);
+}
+{
+  const shipped = new Uint8Array(readFileSync(new URL('../demos/ext-video.tap', import.meta.url)));
+  check('the shipped video demo tape is the one the source makes', Buffer.from(shipped).equals(Buffer.from(basicTape('ext-video', VIDEO_DEMO, null))));
+  const m = load(shipped, video), modes = new Set();
+  for (let i = 0; i < 6000 && !text(m).includes('STOP statement, 60:'); i++) { m.runFrame(); modes.add(m.added.video.mode); }
+  const screen = text(m), seconds = Number(/IN (\d+(\.\d+)?) SECONDS/.exec(screen.replace(/ \| /g, ' '))?.[1]);
+  check('the video demo shows both modes and ends on the stock picture with its speed', modes.has(1) && modes.has(2) && m.added.video.mode === 0 && screen.includes('10 FILLS OF 48K') && screen.includes('STOP statement, 60:') && seconds > 2 && seconds < 5, `${seconds} s at 1x`);
 }
 done();

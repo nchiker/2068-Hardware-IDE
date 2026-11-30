@@ -3,8 +3,8 @@
 SELECT     equ $27
 DATA       equ $2F
 SLOT1      equ $11              ; the slot register for $2000-$3FFF
-EXTREG     equ $1B              ; extension ROM version
-EXTVERSION equ 1
+EXTREG     equ $1B              ; reads EXTID when our extension ROM is there
+EXTID      equ $E1              ; extension ROM, version 1. Nothing fitted reads $FF; no extension ROM reads 0
 EXTBANK    equ $F0
 STOCKBANK  equ $FF
 PATCHFROM  equ $25DB            ; first byte changed
@@ -15,15 +15,10 @@ ENDCHECK   equ $1B44            ; when entering a line: the statement must end h
 IOERROR    equ $2567            ; the stock "invalid I/O device"
 
         MACRO STUB
-        xor a                   ; are the registers there? register $00 must read $4C
-        out (SELECT),a
+        ld a,EXTREG             ; is an extension ROM of our version there? One check, to leave room for the line
+        out (SELECT),a          ; check in the HOME ROM
         in a,(DATA)
-        cp $4C
-        jp nz,IOERROR
-        ld a,EXTREG             ; and an extension ROM of our version?
-        out (SELECT),a
-        in a,(DATA)
-        cp EXTVERSION
+        cp EXTID
         jp nz,IOERROR
         ld a,SLOT1
         out (SELECT),a
