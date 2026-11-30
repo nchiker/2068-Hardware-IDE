@@ -115,7 +115,7 @@ give identical observations.
 **Not supported by the simulator** (so not proven): real printer handshake, paper and speed (our test device is
 invented from the manual's section 2.1.13.3); tape analogue levels; exact contention; real AY audio; microdrive or
 network (CAT, FORMAT, MOVE, ERASE can only be checked as stock refusals; check what stock says); cartridges other
-than `.dck` images (LROS/AROS cases possible, **not tried**); OPEN # beyond channels K, S, R, P.
+than `.dck` images (LROS and AROS cases are in section 8); Timex expansion banks; OPEN # beyond channels K, S, R, P.
 
 ## 5. Keywords and coverage
 Token table at `$0098` (ran): 97 words. Codes `$A5-$FF`, plus `$7B-$7F`, plus DELETE. **Coverage today: none.**
@@ -172,3 +172,48 @@ with one routine moved (calls fixed) is 0. That last one tests the exclusion lis
 2. **Timing.** Suggested: speed never fails; only BEEP and PAUSE are timed. May a candidate be slower at all?
 3. **Deliberate differences** (boot message, a fixed stock bug, a new word): suggested one reviewed allow-list file
    naming case, field and reason; the log counts allowed differences in the summary.
+
+## 8. Cartridges, bank services and video-mode change (plan step 5, 2026-11-30)
+46 cases, making 1,139 and the boot screen. All of this is the **simulator only**; none was tried on a real 2068.
+| File | Cases | What runs |
+|---|---|---|
+| `cases/cartridge.mjs` | 9 | start-up search; BASIC AROS (autostart, `RUN`, `GO TO`, error, missing line, long lines, `INPUT`); machine-code AROS; LROS; a header that is not a cartridge |
+| `cases/banks.mjs` | 16 | routines in OS RAM: status, enable, word read, block copies, calls and jumps to HOME and DOCK; some services through the dispatcher |
+| `cases/video.mjs` | 21 | `CHG_V` into modes 1, 2, 6, 62 and 128 and back, repeats, from a program, too little memory; OS RAM services at their new addresses |
+
+**How they work.** The cartridge images and the machine code are made by the tests (`code.mjs`); the code is
+loaded by a typed BASIC loader. A case may carry `cartridge` (a `.dck` file); it gets its own cold boot. Cartridge
+BASIC lines cannot be typed, so they are written in the manual's stored form (5.1.2.1). `CHG_V` moves in a moved
+ROM, so the test routine finds it from service table entry 8 (`$1FEE`, stock `$0EA3` = `CHG_V+$15`).
+
+**Two new rules, reviewed on 2026-11-30:**
+- While `VIDMOD` is not 0, the moved machine stack (`$F7C0-$F9BF`) is ignored by the "ready" check.
+- Once the reference has opened the second display file, bytes `$F7C0-$FFEF` above `RAMTOP` are not compared for
+  the rest of the case (`MOVED_OS` in `exclude.mjs`). The user graphics are still compared. Reason: that is the
+  moved stack and OS code, not compared at their usual place either. Before the rule, six moved pairs differed in
+  13 video cases, only in `userRam`, only at `$F7CB-$FFEF`, over every checkpoint (228 a variant). A stale address
+  left in the moved code would now be seen only if a case runs it; the five `video-services-*` cases run some.
+
+**How strong the new cases are.** Damaged copies of stock: 8 faults were put in, one at a time, before the
+`video-services-*` cases existed; 7 were caught. The one missed was a changed relocation list entry, which led to
+those cases. Then each of the list's 61 entries was damaged alone and the video cases run: **31 caught, 30 not.**
+Missed: `$6232 $633E $6344 $6348 $634E $6357 $6417 $641E $6428 $6465 $646D $64AC $650E $6516 $653A $6566 $6694
+$66C0 $66FD $6703 $6730 $674F $6750 $675A $6776 $677D $67A7 $67DC $67E3 $67F6`. Sorted by address in the
+disassembly, **not traced**: 14 in `XFER_BYTES` and its helpers, 5 in `PUT_WORD`, 10 in bank status and selection
+(expansion-bank branches; the simulator has no such bank), 1 in the dispatcher's RAM-service path. Scripts were
+scratch work and are not in the repository.
+
+**Left without a case**, because stock itself cannot do it here, and a reset or hang proves nothing:
+- `XFER_BYTES`, or a RAM service through the dispatcher, after a mode change (see `ROM_BUGS.md`).
+- `PUT_WORD`; a buffered `XFER_BYTES` of 1,200 bytes or a downward one.
+- An AROS header with language type 3: stock did not reach "ready", with a garbled screen. The manual says report
+  S. Guess, not checked: the error is raised before the system variables are set up.
+- The dispatcher services for `GOTO_BANK`, `CALL_BANK` and `XFER_BYTES` (their table entries are one byte low).
+
+**Coverage** with 1,139 cases: HOME 93.6% (12,163 of 12,993 instruction bytes), EXROM 79.3% (4,358 of 5,495).
+Not run: expansion-bank code (`BLDSCT`, the largest gap, and branches of the bank routines), `PASSIN`, `PUT_WORD`,
+parts of `INITSYSVAR`; in HOME `NEWDEV`, `OPCHAN`, `CLCHAN`, `RESET *`, bank `USR` return (`USRRET`) and smaller
+pieces (`out/rom-disasm/coverage.txt`). Code that ran has not had every branch or address use tried.
+
+**Result (2026-11-30):** stock against stock, and all six moved pairs against stock: 1,140 same, 0 different,
+0 invalid, 9 of 9 controls (`--full-control` for stock). `residual.mjs`: nothing but `BREG` in all six.

@@ -33,6 +33,9 @@ function watch(machine) {
   const step = cpu.step;
   cpu.step = (...args) => {
     const pc = cpu.state.pc, view = bus.map.read[pc >>> 13];
+    // A cartridge page is 8K like the EXROM: it is not ROM, so it counts for neither.
+    const cartridge = [memory.dock, memory.exCart, memory.homeCart].some((pages) => pages.some((p) => p?.data === view));
+    if (cartridge) return step(...args);
     if (view !== bus.open && view.buffer.byteLength === 0x4000) ran.home[view.byteOffset + (pc & 0x1FFF)] = 1;
     else if (view !== bus.open && view.buffer.byteLength === 0x2000) ran.ex[pc & 0x1FFF] = 1;
     else {
@@ -44,10 +47,12 @@ function watch(machine) {
   };
 }
 
-// A cold boot, then every case.
-const booting = createMachine({ homeRom: roms.home, exRom: roms.ex });
-watch(booting);
-for (let i = 0; i < BOOT_FRAMES; i++) booting.runFrame();
+function coldBoot(cartridge) {
+  const machine = createMachine({ homeRom: roms.home, exRom: roms.ex });
+  if (cartridge) machine.insertCartridge(cartridge);
+  watch(machine);
+  for (let i = 0; i < BOOT_FRAMES; i++) machine.runFrame();
+}
 
 const channels = await rig.loadChannels();
 const cases = [];
@@ -58,6 +63,9 @@ const reference = rig.createRig({ home: roms.home, ex: roms.ex, font }, { channe
 const tapeBlocks = rig.tapeSource(reference, cases);
 const fresh = reference.fresh;
 reference.fresh = (...args) => { const session = fresh(...args); watch(session.machine); return session; };
+// A cold boot, and one with each case's cartridge (the rig's own boot happens before the watching starts).
+coldBoot();
+for (const c of cases) if (c.cartridge) coldBoot(c.cartridge);
 const bad = [];
 for (const c of cases) {
   const result = rig.runCase(reference, c, { tapeBlocks });

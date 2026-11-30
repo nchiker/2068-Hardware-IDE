@@ -13,21 +13,27 @@ nothing above Sonnet, and no fork, without asking the owner).
 
 This was missed for much of the 2026-11-30 session, until the owner asked.
 
-## RESUME HERE: handoff (2026-11-30, after the owner's test of step 4)
+## RESUME HERE: handoff (2026-11-30, after step 5)
 Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
 sections below are history: their "next" and "waiting" lines are out of date.
 
-**Where it stands:** ROM plan steps 1-4 done in the simulator. Branch `basic-video`; `main` unchanged.
-**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; pushed through the handoff commits). **Ask
-before each push.**
+**Where it stands:** ROM plan steps 1-5 done in the simulator. Branch `basic-video`; `main` unchanged.
+**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; the owner asked for step 5 to be
+committed and pushed once its tests were clean). **Ask before each later push.**
+
+**Step 5:** 46 cases for cartridges, bank services and the video mode change; 1,139 cases and the boot screen. On
+stock (`--full-control`) and all six moved pairs: 1,140 same, 0 different, 0 invalid. Coverage HOME 93.6%, EXROM
+79.3%. Not covered: expansion banks, `PUT_WORD`, 30 of the 61 relocation list entries, and more
+(`ROM_TESTS_DESIGN.md`, section 8). One new exclusion, `MOVED_OS`, explained there. Stock faults found on the way:
+end of `ROM_BUGS.md`. Nothing new shows in the lab. With the `*` hardware fitted (`--fit`): also 1,140 same. The
+program set: 26 of 26 the same, stock against stock and with it fitted. `commands` 77 and `commands-more` 55
+checks, none failed. The other tests were not rerun; step 5 changed no emulator or bank code.
 
 **Owner tested in the lab:** `*fill 40` and `*mode 2: *erase 200` work ("okay, that worked"); then "space bar works
 and capitals look good". (`*mode 2` alone shows black: the new picture starts empty. The space bar fails while the
 Arrows button is on joystick, where Space is fire; the label now says so.)
 
-**Next task: step 5**, the missing tests: cartridges, video-mode change, bank services (they must run that code;
-`ROM_TESTS_DESIGN.md`). Mostly work for low-cost agents, with their findings checked.
-**Then step 6**, SCLD 2 on paper first, in the order the owner agreed: stock screen shown over the new picture (the
+**Next task: step 6**, SCLD 2 on paper first, in the order the owner agreed: stock screen shown over the new picture (the
 owner hit the hidden typing), fill and copy hardware, then lines and scrolling. Decide then about a second picture
 to draw while one shows, and sprites. The owner asked whether the SCLD 2 does all it can to speed things up: not
 yet; it has no drawing hardware.

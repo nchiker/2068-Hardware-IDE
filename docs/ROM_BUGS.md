@@ -164,6 +164,27 @@ This is only an idea, and none of it was tried.
 - **Channels:** fix or intercept 33 before adding a channel letter. Channels that call across banks meet 25 and 31.
 - **Room:** only changes marked "in place" are known to need none. `ROM_PLAN.md` says HOME space is scarce.
 
+## Seen while writing the step 5 tests (main session, 2026-11-30; simulator and ROM bytes only)
+Not added to the table or the counts. Some may share a cause with entries above. Nothing was fixed.
+- **Relocation list is short (new).** A byte scan of the stock EXROM finds four calls inside the OS RAM code that
+  the 61-entry list does not correct on a mode change: `$64A8`, `$650E`, `$6516` (to `$635C`, in `BANK_ENABLE`)
+  and `$6743` (to `$651E`, in `XFER_BYTES`). With the second display file open, **`XFER_BYTES` reset the
+  machine** (seen). The other three would run only with expansion banks, by the disassembly; not triggered.
+- **28, seen:** the dispatcher's entries for `GOTO_BANK`, `CALL_BANK` and `XFER_BYTES` are one byte low. A RAM
+  service through the dispatcher after a mode change reset the machine.
+- **26:** by the disassembly, `XFER_BYTES` also gives the source bank the destination's chunk. Not triggered; its
+  relation to 26 is not established.
+- **27, seen:** `GET_NUMBER` answered bank 0 (Dock) for memory switched to the EXROM.
+- **23:** one call to `PUT_WORD` left the machine unable to return to BASIC.
+- **`XFER_BYTES` (new, cause not established):** a buffered copy of 1,200 bytes reset the machine; a downward one
+  hung it.
+- **21:** a mode change with too little room below `RAMTOP` returned with no report and changed nothing (the manual
+  says Error 4). The overflow in 21 was not triggered.
+- **Cartridge header with language type 3 (new, cause not established):** no "ready" state, garbled screen; the
+  manual says report S.
+- **From the disassembly only, untested:** a cartridge that asks to reserve 0 bytes would make a block copy run
+  for 64K.
+
 ## Spectrum bugs not seen on this ROM
 Tried by typing the example; "not seen" covers only that example.
 1. `CHR$ 8` fails to go up a line, or goes off the top.
@@ -177,7 +198,8 @@ Tried by typing the example; "not seen" covers only that example.
 
 ## Not checked
 - Nothing on real hardware. Tape, sound, joystick, video and bank switching are the simulator's models.
-- No cartridge or expansion bank was run (30-32, 35, 36). 21-34 were not triggered.
+- For the table, no cartridge or expansion bank was run (30-32, 35, 36), and 21-34 were not triggered. Later notes:
+  "Seen while writing the step 5 tests". Expansion banks have still not run.
 - Typed lines were fed to the ROM's own editor as key codes; key bugs used the simulated key matrix.
 - Spectrum bugs not tried: the `scroll?` bug ending in `K Invalid colour`, colour items sent to the printer, the
   printer position variable, `INKEY$ #0`, the comma control in the editor, cursor movement over colour codes,

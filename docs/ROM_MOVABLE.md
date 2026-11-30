@@ -22,24 +22,25 @@ calculator's jumps), `layout.mjs` (what must not move), `reviewed.mjs`, `staticc
 - Counts: 1,764 addresses, 10 address expressions, 72 listed constants, 122 values above the ROMs.
   Each is in `movable/numbers.tsv`. (8-bit operands are counted as constants; see "Hand-read only".)
 
-Results of the six variants (1,093 cases and the boot screen; unused space filled with `RST 0`):
-| Variant | Padding (HOME; EXROM; RAM block / relocation list shift) | Moved HOME / EXROM | Suite |
+Results of the six variants (2026-11-30: 1,139 cases and the boot screen; unused space filled with `RST 0`). All
+six: 1,140 same, 0 different, 0 invalid, 9 of 9 controls.
+| Variant | Padding (HOME; EXROM; RAM block / relocation list shift) | Moved HOME / EXROM | `BREG` set aside |
 |---|---|---|---|
-| all-max | 36 at `$0074`; 87 at `$0068`; 299 / 257 | 99% / 93% | 36 differ, `BREG` only |
-| all-one | 1; 1; 1 / 1 | 99% / 93% | same |
-| spread-a | 36 places of 1; 84 of 1; 255 / 129 | 99% / 93% | 10 differ, `BREG` only |
-| spread-b | 36 of 1; 29 of 3; 257 / 3 | 94% / 92% | 10 differ, `BREG` only |
-| odd-sevens | 5 of 7; 5 of 17; 13 / 255 | 91% / 91% | same |
-| middle | 35 at `$226B`; 85 at `$0BD1`; 0 / 0 | 43% / 16% | same |
+| all-max | 36 at `$0074`; 87 at `$0068`; 299 / 257 | 99% / 93% | 52 |
+| all-one | 1; 1; 1 / 1 | 99% / 93% | 0 |
+| spread-a | 36 places of 1; 84 of 1; 255 / 129 | 99% / 93% | 16 |
+| spread-b | 36 of 1; 29 of 3; 257 / 3 | 94% / 92% | 16 |
+| odd-sevens | 5 of 7; 5 of 17; 13 / 255 | 91% / 91% | 0 |
+| middle | 35 at `$226B`; 85 at `$0BD1`; 0 / 0 | 43% / 16% | 0 |
 
 Percentages leave out fillers and the font. What stays put is the fixed list below.
 
-**`BREG` (`$5C67`): a difference that I think the suite should ignore. `tests/` is unchanged, so it still
-exits 1.** The ROM starts a command with `PUSH BC` / `RET`, so B holds the high byte of the command's address.
-When the command enters the calculator, B is saved in `BREG`. Example: GO TO's code moves from `$1Exx` to
-`$1Fxx` and `BREG` goes `$1E` to `$1F`. It differs only where padding moves a routine across a page.
-`residual.mjs` checks every checkpoint and accepts only that exact pair of bytes: all 2,417
-checkpoints of all six variants have **no other difference** (`BREG` set aside 48, 12 and 12 times).
+**`BREG` (`$5C67`) is not compared by the suite** (`exclude.mjs`, reviewed). The ROM starts a command with
+`PUSH BC` / `RET`, so B holds the high byte of the command's address. When the command enters the calculator, B is
+saved in `BREG`. Example: GO TO's code moves from `$1Exx` to `$1Fxx` and `BREG` goes `$1E` to `$1F`. It differs
+only where padding moves a routine across a page. `residual.mjs` compares it directly and accepts only that exact
+pair of bytes: all 2,810 checkpoints of all six variants have **no other difference**. The second exclusion for
+moved code, the OS code above `RAMTOP` after a video mode change, is in `ROM_TESTS_DESIGN.md`, section 8.
 
 Static check, each variant: all 138 one-byte offsets (22 are calculator jumps) reach the same place. Every
 unchanged two-byte value in data that reads as a moved address is inside a range in `reviewed.mjs` (text,
@@ -85,18 +86,18 @@ block move 299 bytes. That they are unused rests on reading and on the trap fill
 ## Hand-read only, and unexecuted code
 - Split high/low bytes and compares with part of an address: no tool can find these in general. Found by
   reading: `$1C0B`, `$251B`, `SLVM`'s `PASAVE+1`. I read both ROMs' instructions once; there may be more.
-- The suite runs **88.8%** of HOME instruction bytes (11,544 of 12,993) and **62.2%** of EXROM's (3,418 of
-  5,495). Address operands on lines that never ran: **HOME 91 of 1,275; EXROM 107 of 280.**
-- Not run by the suite, so a stale address there would be invisible to it: EXROM cartridge/bank detection
-  (`BLDSCT`, `EXTINIT`, `INITSYSVAR`), video-mode change (`CHG_V`, `OPDFIL`, `CLDFIL`, the relocation list's
-  use), the RAM bank-switch services (dispatcher, `XFER_BYTES`, bank reads and writes), `PASSIN`; HOME
-  cartridge BASIC (`AROS`, `AR_NXT`, cartridge parts of `READ`), new devices (`NEWDEV`, `OPCHAN`, `CLCHAN`),
-  `RESET *`, and `USR` bank handling. Full list in `coverage.txt`. So **moving the relocation list and much
-  of the EXROM is checked statically only.** Running ran does not mean every branch or address use was tried.
+- The suite runs **93.6%** of HOME instruction bytes (12,163 of 12,993) and **79.3%** of EXROM's (4,358 of
+  5,495). Address operands on lines that never ran: **HOME 67 of 1,275; EXROM 90 of 280.**
+- Not run by the suite, so a stale address there would be invisible to it: expansion-bank code (`BLDSCT`, and
+  branches of the bank routines), `PASSIN`, `PUT_WORD`, parts of `INITSYSVAR`; in HOME `NEWDEV`, `OPCHAN`,
+  `CLCHAN`, `RESET *`, bank `USR` return (`USRRET`) and smaller pieces. Full list in `coverage.txt`. **That code
+  is checked statically only.** Code that ran has not had every branch or address use tried.
+- **Relocation list:** damaged one entry at a time, the video cases caught 31 of its 61 entries. The other 30 are
+  checked statically only (`ROM_TESTS_DESIGN.md`, section 8).
 
 ## Risks
 - Software that calls or `PEEK`s the ROM at stock addresses breaks when code moves (font and restarts stay).
 - A new edit can push a short jump or offset out of reach. The assembler then stops; that is intended.
 - A new `label-$` table, calculator entry point or position trick must be added to the table by hand.
 - Cassette and beeper loops moved without a timing difference in this simulator. Real hardware: not tried.
-- Next proof worth adding: cartridge (`.dck`) cases, a video-mode change call, and the service table.
+- Next proof worth adding, if wanted: an expansion bank in the simulator, which the bank code needs to run.

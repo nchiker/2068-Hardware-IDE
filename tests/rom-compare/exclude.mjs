@@ -23,6 +23,22 @@ export const QUIET_IGNORE = Object.freeze([
   [0x6000, 0x61FF, 'the machine stack: the interrupt routine uses it while the ROM is idle'],
 ]);
 
+// The same while the second display file is open (VIDMOD not 0): the stack is then at the top of memory.
+export const QUIET_IGNORE_MOVED = Object.freeze([
+  [0xF7C0, 0xF9BF, 'the machine stack after a video mode change (Technical Manual 6.4.2)'],
+]);
+
+// Bytes above RAMTOP not compared once the reference has moved its OS to the top of memory (a video mode other
+// than 0, now or earlier in the case; after the return to mode 0 old copies stay behind). The UDG area, where the
+// UDG variable points, is compared even inside this range.
+// Reviewed 2026-11-30: over every checkpoint of the video cases, six moved ROM pairs differed from stock only in
+// bytes from $F7CB to $FFEF, and in no other field.
+export const MOVED_OS = Object.freeze({
+  first: 0xF7C0, last: 0xFFEF, udgBytes: 21 * 8,
+  reason: 'the machine stack ($F7C0-$F9BF) and the OS RAM code with the 12 bytes the ROM copies after it ' +
+    '($F9C0-$FFEF), moved there by the video mode change: the same things that are not compared at $6000',
+});
+
 // For the record: memory and ports that no observation reads. observe.mjs only reads what the design lists, so
 // these are exclusions by omission, written down so they can be reviewed.
 export const NOT_OBSERVED = Object.freeze([

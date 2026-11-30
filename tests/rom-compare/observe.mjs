@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { ADDR } from './api.mjs';
-import { EXCLUDED_VARS } from './exclude.mjs';
+import { EXCLUDED_VARS, MOVED_OS } from './exclude.mjs';
 
 // The BASIC system variables (Technical Manual's list; names as there). [name, address, bytes]
 // All are compared except those named in exclude.mjs.
@@ -92,6 +92,7 @@ export function observe(session) {
     program: slice(prog, v), variables: slice(v, eline),
     userRam: { base, bytes: ram.slice(Math.min(base, 0x10000)) },
     tape: null, printer: null, time: null,
+    osMoved: (session.osMoved ||= ram[ADDR.VIDMOD] !== 0),
   };
 }
 
@@ -158,7 +159,9 @@ export function compare(ref, cand, channels = {}) {
     }
   }
   const from = Math.max(ref.userRam.base, cand.userRam.base);
-  const high = (o) => o.userRam.bytes.subarray(from - o.userRam.base);
+  const udg = parseInt(ref.vars.UDG, 16);
+  const skipped = (at) => ref.osMoved && at >= MOVED_OS.first && at <= MOVED_OS.last && !(at >= udg && at < udg + MOVED_OS.udgBytes);
+  const high = (o) => o.userRam.bytes.subarray(from - o.userRam.base).map((byte, i) => (skipped(from + i) ? 0 : byte));
   const u = firstByte(high(ref), high(cand));
   if (u.count) add('userRam', bytesAt(high(ref), u.first), bytesAt(high(cand), u.first), `${u.count} bytes above RAMTOP differ, first at $${hex(from + u.first, 4)}`);
   for (const name of Object.keys(ref.vars)) if (!(name in EXCLUDED_VARS) && ref.vars[name] !== cand.vars[name]) add(`var.${name}`, ref.vars[name], cand.vars[name]);

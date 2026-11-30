@@ -6,8 +6,9 @@ import { createMachine, DEFAULT_IRQ_HOLD } from '../../core/machine.js';
 import { TICKS_PER_FRAME, TICKS_PER_VT, MASTER_HZ } from '../../core/clock.js';
 import { MATRIX_KEY } from '../../app/pc-keyboard.js';
 import { toTap } from '../../tools/make-tape.mjs';
+import { parseDck } from '../../core/tsrun/dock.js';
 import { TOKENS, KEY_ENTER, KINDS, STEP_NAMES, CORE_CHANNELS, EXTRA_CHANNELS, ADDR, PORT, LIMITS } from './api.mjs';
-import { QUIET_IGNORE } from './exclude.mjs';
+import { QUIET_IGNORE, QUIET_IGNORE_MOVED } from './exclude.mjs';
 import { observe, compare } from './observe.mjs';
 
 const CHANNELS_FILE = new URL('./channels.mjs', import.meta.url);
@@ -64,10 +65,15 @@ export function caseProblem(c) {
   for (const w of c.covers) if (!Object.hasOwn(TOKENS, w)) return `covers unknown word ${JSON.stringify(w)}`;
   if (!Array.isArray(c.kinds) || !c.kinds.length || c.kinds.some((k) => !KINDS.includes(k))) return 'kinds must list N E B S K C';
   if ('mustFail' in c) return 'mustFail is reserved: self-tests belong in controls.mjs';
-  const known = ['id', 'covers', 'kinds', 'steps', 'witness', 'observe', 'bootRam'];
+  const known = ['id', 'covers', 'kinds', 'steps', 'witness', 'observe', 'bootRam', 'cartridge'];
   const extra = Object.keys(c).find((k) => !known.includes(k));
   if (extra) return `unknown field ${extra}`;
   if (c.bootRam !== undefined && c.bootRam !== 'dirty') return 'bootRam can only be "dirty"';
+  if (c.cartridge !== undefined) {
+    if (!(c.cartridge instanceof Uint8Array)) return 'cartridge must be the bytes of a .dck file';
+    const why = parseDck(c.cartridge).err;
+    if (why !== null) return `cartridge: ${why}`;
+  }
   for (const name of c.observe ?? []) if (!CORE_CHANNELS.includes(name) && !EXTRA_CHANNELS.includes(name)) return `unknown channel ${name}`;
   const w = c.witness;
   if (!w || (w.report === undefined && w.screen === undefined)) return 'no witness';
@@ -114,7 +120,7 @@ export function stepText(step) {
 // Wraps the devices' port handlers (looked up by the bus at each access) and adds a last device that sees the
 // odd ports nobody claimed.
 function createRecorder() {
-  const log = { ports: [], portCount: 0, noBorder: [], noBorderCount: 0, ay: [], edges: [], tapeEdges: 0, printer: 0, ulaWrites: 0, aySelected: 0 };
+  const log = { ports: [], portCount: 0, noBorder: [], noBorderCount: 0, ay: [], edges: [], modeOn: false, tapeEdges: 0, printer: 0, ulaWrites: 0, aySelected: 0 };
   let machine = null, channels = [], speaker = 0, tapeBit = 0, border = 0, videoBits = 0, recording = false;
   // The list without border changes is kept and counted on its own: with tape running, the stripes must neither
   // fill the limit nor show in the total (their number follows the tape routine's timing).
@@ -144,6 +150,7 @@ function createRecorder() {
           const bits = value & 0x3F;
           if (bits !== videoBits && recording) event(`video mode ${bits}`);
           videoBits = bits;
+          if (bits) log.modeOn = true;                          // the ROM moved its OS up before writing this
           return;
         }
         log.ulaWrites++;
@@ -197,6 +204,10 @@ function createSession(roms, channelModule, options = {}) {
   const extra = [...[...channels.values()].flatMap((c) => c.devices ?? []), ...(fitted?.extra ?? []), recorder.catchAll];
   const machine = createMachine({ homeRom: roms.home, exRom: roms.ex, extra });
   fitted?.attach(machine);
+  if (options.cartridge) {                                    // before the first instruction: the ROM looks at start-up
+    const why = machine.insertCartridge(options.cartridge);
+    if (why !== null) throw new Invalid(`cartridge: ${why}`);
+  }
   machine.video.videoOn = false;                              // only memory is compared
   recorder.attach(machine, [...channels.values()]);
   if (options.dirty !== undefined) {
@@ -209,7 +220,9 @@ function createSession(roms, channelModule, options = {}) {
   const view = Buffer.from(ram.buffer, ram.byteOffset + 0x4000, 0xC000);
   const snapshotRam = (into) => {
     view.copy(into);
-    for (const [first, last] of QUIET_IGNORE) into.fill(0, first - 0x4000, last - 0x4000 + 1);
+    const blank = ([first, last]) => into.fill(0, first - 0x4000, last - 0x4000 + 1);
+    QUIET_IGNORE.forEach(blank);
+    if (ram[ADDR.VIDMOD]) QUIET_IGNORE_MOVED.forEach(blank);
   };
 
   const session = {
@@ -280,7 +293,9 @@ function createSession(roms, channelModule, options = {}) {
       }
     },
     checkpoint(step) {
-      const log = recorder.log, obs = observe(session);
+      const log = recorder.log;
+      session.osMoved ||= log.modeOn;
+      const obs = observe(session);
       obs.step = step;
       const tapeOut = log.tapeEdges >= TAPE_EDGES, tape = tapeOut || session.tapeInserted;
       const [list, count] = tape ? [log.noBorder, log.noBorderCount] : [log.ports, log.portCount];
@@ -358,8 +373,8 @@ export function createRig(roms, { channels = NO_CHANNELS, snapshot = true } = {}
     roms, channels, bootProblem: booted.problem, bootObs,
     fresh(c = {}, { delay = 0 } = {}) {
       let session;
-      if (c.bootRam === 'dirty' || !snapshot) {
-        const cold = boot(roms, channels, c.bootRam === 'dirty' ? { dirty: DIRTY_SEED } : {});
+      if (c.bootRam === 'dirty' || c.cartridge || !snapshot) {
+        const cold = boot(roms, channels, { dirty: c.bootRam === 'dirty' ? DIRTY_SEED : undefined, cartridge: c.cartridge });
         if (cold.problem) throw new Timeout(cold.problem);
         session = cold.session;
         session.frames = 0;

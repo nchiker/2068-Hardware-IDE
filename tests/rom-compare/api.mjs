@@ -57,7 +57,7 @@ export const EXTRA_CHANNELS = Object.freeze(['tape', 'printer']);
 
 export const ADDR = Object.freeze({
   LAST_K: 0x5C08, CHARS: 0x5C36, ERR_NR: 0x5C3A, FLAGS: 0x5C3B, VARS: 0x5C4B, PROG: 0x5C53, E_LINE: 0x5C59,
-  DF_SZ: 0x5C6B, FLAGX: 0x5C71, RAMTOP: 0x5CB2, SCREEN: 0x4000, ATTRS: 0x5800, FILE1: 0x6000,
+  DF_SZ: 0x5C6B, VIDMOD: 0x5CC2, FLAGX: 0x5C71, RAMTOP: 0x5CB2, SCREEN: 0x4000, ATTRS: 0x5800, FILE1: 0x6000,
 });
 export const PORT = Object.freeze({ ULA: 0xFE, PAGE: 0xF4, VIDEO: 0xFF, AY_SELECT: 0xF5, AY_DATA: 0xF6, PRINTER: 0xFB });
 
@@ -71,7 +71,9 @@ export const LIMITS = Object.freeze({
 
 /**
  * @typedef {{ id:string, covers:string[], kinds:string[], steps:Step[],
- *             witness:{report?:RegExp, screen?:RegExp}, observe?:string[], bootRam?:'dirty' }} Case
+ *             witness:{report?:RegExp, screen?:RegExp}, observe?:string[], bootRam?:'dirty', cartridge?:Uint8Array }} Case
+ * cartridge: the bytes of a .dck file. The case gets its own cold boot with it fitted; start with {check:true}
+ * to compare the start-up screen.
  * The design's mustFail is reserved: a case that sets it is invalid. Self-tests live in controls.mjs.
  *
  * @typedef {{enter:string, timed?:boolean} | {type:string} | {keys:string[][]} | {brk:true} | {frames:number}
@@ -82,7 +84,7 @@ export const LIMITS = Object.freeze({
  * @typedef {{ step:number, screen:Uint8Array, attrs:Uint8Array, screen2:?Uint8Array, videoMode:number,
  *   border:number, text:string[], report:string, marker:boolean, vars:Object<string,string>, program:Uint8Array,
  *   variables:Uint8Array, userRam:{base:number, bytes:Uint8Array}, ports:string[], ay:number[][],
- *   beeps:{edges:number, ms:number, hz:number}[], tape:*, printer:*, time:?number }} Obs
+ *   beeps:{edges:number, ms:number, hz:number}[], tape:*, printer:*, time:?number, osMoved:boolean }} Obs
  *   ports, ay, beeps, tape and printer hold what happened since the checkpoint before.
  *
  * @typedef {{field:string, step:number, ref:string, cand:string, detail:string}} Diff

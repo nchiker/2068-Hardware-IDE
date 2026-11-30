@@ -176,10 +176,11 @@ each against the rule (the agent's list of candidates was not checked against it
 (changed bytes, listed under rule 5, or the hardware) is not designed. New `*` commands must not leave through an error while a stock `CALL_BANK` is open.
 
 ## What we have to protect the work (built)
-- **Comparison suite:** `node tests/rom-compare.mjs --home N0.rom --ex N1.rom`; 1,093 cases, every keyword has at
+- **Comparison suite:** `node tests/rom-compare.mjs --home N0.rom --ex N1.rom`; 1,139 cases, every keyword has at
   least one, simulated physical keys included. It judges stock behaviour, **not new features**, which need their own
-  tests. It runs 88.8% of HOME and 62.2% of EXROM instruction bytes; cartridge, bank services and video-mode changes
-  are mostly not run. Speed alone never fails it. A third ROM bank needs a change to the test rig.
+  tests. It runs 93.6% of HOME and 79.3% of EXROM instruction bytes; expansion-bank code and parts of the bank
+  routines are not run (`ROM_TESTS_DESIGN.md`, section 8). Speed alone never fails it. A third ROM bank needs a
+  change to the test rig.
 - **Movable labelled source:** `ROM_MOVABLE.md`. Under rule 1 we do not ship moved code; the labels help us read and
   change it safely.
 
@@ -191,7 +192,7 @@ each against the rule (the agent's list of candidates was not checked against it
 | 2b (**shown** for `*fill n`) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
 | 3 (**agreed:** `FOUNDATIONS.md`) | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
 | 4 (**built:** `COMMANDS.md`) | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
-| 5 | Add missing tests: cartridges, video-mode change, bank services | they run that code |
+| 5 (**built:** `ROM_TESTS_DESIGN.md`, section 8; gaps listed there) | Add missing tests: cartridges, video-mode change, bank services | they run that code |
 | 6 | **SCLD 2 first:** stock screen on top, then fill and copy hardware (likely the biggest gain), then lines and scrolling; foundation 6. **Decide on paper then** (owner agreed this order 2026-11-30): a second picture to draw while one shows, and sprites, as both change video memory. Second HOME or redirects only if that is not enough | text typed and seen over a new picture, stock ROM unchanged; stock mode unchanged |
 | 7 | Readable return after errors and `NEW`, then graphics commands | typed and seen on screen |
 | 8 | Channels, then RAM disk, storage, network | each with its own tests and demo |
