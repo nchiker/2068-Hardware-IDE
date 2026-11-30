@@ -50,7 +50,7 @@ const TWO = 'CLS: PRINT : PRINT : PRINT "FIRST": MOVE "PUT",0: CLS: PRINT : PRIN
 {
   const m = program([[10, TWO], [20, 'MOVE "GET",0: STOP']]), screen = finish(m);
   check('PUT and GET move the screen, with no setup lines at all', screen.includes('FIRST') && !screen.includes('SECOND') && screen.includes('STOP statement, 20:'), screen);
-  check('PUT fills the bank asked for with 6,912 bytes and no more', bank(m, 0, 0, 6144).some(Boolean) && bank(m, 15, 0, 6144).some(Boolean) && !bank(m, 0).equals(bank(m, 15)) && bank(m, 0, 6912, 8192).every((v) => v === 0) && bank(m, 1, 0, 8192).every((v) => v === 0));
+  check('PUT fills the bank asked for with 6,912 bytes and no more', bank(m, 0, 0, 6144).some(Boolean) && bank(m, 15, 0, 6144).some(Boolean) && !bank(m, 0).equals(bank(m, 15)) && bank(m, 0, 6912, 6916).toString() === 'SCR1' && bank(m, 0, 6916, 8192).every((v) => v === 0) && bank(m, 1, 0, 8192).every((v) => v === 0));
 }
 {
   const m = program([[10, TWO], [20, 'LET a$="get": LET n=5: MOVE a$,n*3'], [30, 'MOVE "P"+"UT",VAL "n+2": MOVE "g"+"ET",0'], [40, 'STOP']]), screen = finish(m);
@@ -71,6 +71,35 @@ for (const [label, line, slots] of [
   const m = program([[10, `${line}: PRINT "CARRIED ON"`], [20, 'STOP']], slots), screen = finish(m);
   const untouched = !m.added.memory.ram.some(Boolean);
   check(`stops with the stock report, nothing moved: ${label}`, /J Invalid I\/O device, 10:\d$/.test(screen) && !screen.includes('CARRIED ON') && untouched && m.added.memory.slots.every((s) => s === 0xFF), screen);
+}
+
+// ---- GET from a bank with nothing saved in it (the owner got a black screen and no clue why) -----------------------------
+for (const [label, lines] of [
+  ['nothing saved anywhere', [[10, 'PRINT "STAY": MOVE "GET",0: PRINT "CARRIED ON"']]],
+  ['saved in bank 0, fetched from bank 1', [[10, 'PRINT "STAY": MOVE "PUT",0: MOVE "GET",1: PRINT "CARRIED ON"']]],
+]) {
+  const m = program([...lines, [20, 'STOP']]), screen = finish(m);
+  const attributes = m.memory.ram.subarray(0x5800, 0x5AC0);
+  check(`stops with "End of file" and leaves the screen alone: ${label}`, /8 End of file, 10:\d$/.test(screen) && screen.includes('STAY') && !screen.includes('CARRIED ON') && attributes.every((v) => v === 0x38) && m.added.memory.slots.every((n) => n === 0xFF), screen);
+}
+{
+  // A saved screen may really be all black: the marker, not the picture, says whether a bank is filled.
+  const m = program([[10, 'OUT 39,21: OUT 47,2: OUT 39,25: OUT 47,112'], [20, 'MOVE "GET",3'], [30, 'STOP']]), screen = finish(m);
+  check("a refused GET also gives back the program's own slot and write protection", screen.endsWith('8 End of file, 20:1') && m.added.memory.slots[5] === 2 && m.added.memory.read(0x19) === 112, `${m.added.memory.slots} ${screen}`);
+  const black = program([[10, 'FOR i=22528 TO 23231: POKE i,0: NEXT i: MOVE "PUT",4'], [20, 'CLS: MOVE "GET",4: POKE 40000,PEEK 22528'], [30, 'STOP']]);
+  const after = finish(black, 20000);
+  check('a screen that really is black is saved and fetched like any other', after.includes('STOP statement, 30:') && black.bus.peek(40000) === 0, after);
+}
+{
+  // A bank full of something else (here, filled by a program) is not a saved screen.
+  const m = program([[10, 'OUT 39,21: OUT 47,6: POKE 40960,1: POKE 47875,49: OUT 47,255'], [20, 'MOVE "GET",6'], [30, 'STOP']]), screen = finish(m);
+  check('other data in a bank, with a marker only partly right, is not taken for a screen', screen.endsWith('8 End of file, 20:1'), screen);
+}
+{
+  const m = program([[10, 'PRINT "KEPT": MOVE "PUT",2: STOP']]);
+  finish(m);
+  m.reset();
+  check('added memory, and so a saved screen, is kept through Reset', bank(m, 2, 6912, 6916).toString() === 'SCR1' && bank(m, 2, 0, 6144).some(Boolean));
 }
 
 // ---- lines as a person TYPES them -------------------------------------------------------------------------------------
@@ -193,11 +222,11 @@ for (const [where, expected] of [[0x9000, 5], [0xB000, 4], [0xD000, 5], [0x9FF0,
   check('the demo runs to its end and times 60 screens', screen.includes('60 SCREENS FROM ADDED MEMORY') && screen.includes('STOP statement, 50:') && seconds > 1 && seconds < 10, `${seconds} s at 1x`);
 }
 {
-  const m = program([[10, 'MOVE "GET",0: STOP']]), s = m.cpu.state, mapper = m.added.memory;
-  let from = 0, spent = 0;
+  const m = program([[10, 'MOVE "PUT",0: PAUSE 2: MOVE "GET",0: STOP']]), s = m.cpu.state, mapper = m.added.memory;
+  let from = 0, spent = 0, arrivals = 0;
   for (let step = 0; step < 20000000 && !spent; step++) {
     const was = mapper.slots[1] === EXTENSION_BANK;
-    if (s.pc === WAYIN && !from) from = m.bus.ticks;
+    if (s.pc === WAYIN && step && !from && ++arrivals === 2) from = m.bus.ticks;      // the second command: GET
     m.stepInstruction();
     if (from && s.pc === 0x1AB9 && !was) spent = (m.bus.ticks - from) / m.bus.clockDiv;
   }

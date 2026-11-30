@@ -19,6 +19,7 @@ const LEAVE_FROM = 0x3000, LEAVE_BYTES = 8, RET = 0xC9;
 const RELIED_ON = {
   0x0018: [0x2A, 0x5D, 0x5C],            // get the current character
   0x1AB9: [0xCD],                        // end of statement (starts with a CALL)
+  0x11DF: [0xCF, 0x07],                  // "End of file"
   0x1B44: [0xCD],                        // entering a line: the statement must end here
   0x2854: [0xDF],                        // read an expression: gets the current character itself
   0x1BE5: [0xCD, 0x54, 0x28],            // read a numeric expression

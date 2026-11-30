@@ -132,7 +132,8 @@ not been checked on a real 2068.
 20 CLS: PAUSE 60: MOVE "GET",0
 ```
 - `MOVE "PUT",n` copies the stock screen (6,912 bytes at `$4000`) to added-memory bank n; `"GET"` brings it back.
-  Word and number are any BASIC expressions (either case); n must be a fitted bank. Everything else, and `CAT`,
+  Word and number are any BASIC expressions (either case); n must be a fitted bank, and for `GET` a filled one
+  (see the end). Everything else, and `CAT`,
   `FORMAT`, `ERASE`, ends at "J Invalid I/O device".
 - The word is read from the ROM's calculator stack (flag, address, length), where the ROM has already put it.
 - The copy needs a second slot as a window: slot 5, or 4 or 6 if the stack is within 128 bytes of it. The slot's
@@ -178,3 +179,42 @@ This replaces the "29 bytes" and "same as stock when entering lines" statements 
 **Tests added:** three lines loaded without copies, entered through the ROM and run (the ROM stored each exactly as
 the builder does); `MOVE` typed with real key presses in the browser, directly and as a line followed by plain `RUN`.
 **Lesson:** a feature a person types must be tested by typing it; a tape made by our builder is not the same thing.
+
+## `GET` from an empty bank now says so (2026-11-29)
+The owner typed `MOVE "get",1` after saving to bank 0 and got a black picture with no clue why: an unused bank is
+all zeros, which shows as black on black. (The owner then ran the corrected program: **saving and restoring typed by
+hand works**.)
+
+Now `GET` from a bank that `PUT` has not filled stops with **"8 End of file"** (the stock ROM's own, raised at
+`$11DF`) and copies nothing. `PUT` writes a 4-byte marker, `SCR1`, just after the 6,912 bytes of the screen, in the
+1,280 the screen leaves unused. So the marker, not the picture, says a bank is filled: an all-black screen can be
+saved. The marker stays through Reset, as added memory does, and is gone at power-on. A program that writes banks
+itself keeps the marker unless it overwrites those 4 bytes, so `GET` can still show changed data. One `GET` is now
+207,527 T-states, **59 ms at 1x**. `tests/ext-move.mjs`: 44 checks.
+
+## Which keywords (study, 2026-11-29; the owner asked; nothing changed)
+Read from the Technical Manual's ROM listing; the first four are also tested in the simulator. Key places follow the
+legends in `keyboard/layout.mjs` (after TSRun, **not checked on a real 2068**): each is Extended Mode, then SYMBOL
+SHIFT and the key.
+
+| Keyword | Key | On the stock ROM | For us |
+|---|---|---|---|
+| `MOVE` | 6 | only reports an error | **ours now** (put, get) |
+| `ERASE` | 7 | only reports an error | ours to use |
+| `CAT` | 9 | only reports an error | ours to use |
+| `FORMAT` | 0 | only reports an error | ours to use |
+| `OPEN #` | 4 | **works**: ties a stream to "K", "S" or "P"; other names are an error | not for general commands. The right way in for storage and network later |
+| `CLOSE #` | 5 | **works**: closes a stream | goes with `OPEN #` |
+| `RESET` | P | by the listing: `RESET *` and `RESET #` have their expansion-bank code skipped over, so they do nothing; not run | spare in effect, but another way in, not studied, and its name suggests something else |
+
+- `OPEN #` and `CLOSE #` have their own fixed shapes (`OPEN # number,"name"`; `CLOSE # number`) and are in use, so the
+  owner's doubt is right for commands. The TS 2060 used channels and streams for its devices, which is the case for
+  keeping them for storage and network (`ROM_EXPANSION.md`).
+- **Suggestion (not agreed): keep `MOVE`, and give each of the four its natural meaning.**
+  `MOVE` copies things (`MOVE "put",n`, `MOVE "get",n`); `FORMAT` sets something up (video mode, colours); `CAT`
+  shows what is there (which banks are filled); `ERASE` clears something (a bank, the new picture).
+- Catch: Sinclair's and the 2060's storage used these same words for files. If storage comes, either the text after
+  the keyword tells a file from a screen, or storage goes through `OPEN #` streams. Decide before storage.
+- Drawing (`plot`, lines, boxes) fits none of the four well. Options, none studied: a text word after `FORMAT` or
+  `MOVE`; extending `PLOT` and `DRAW` themselves (other places in the ROM); or a new way in.
+

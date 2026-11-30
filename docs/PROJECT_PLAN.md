@@ -211,6 +211,9 @@ storage devices; a TS3068 preset; share links.
 **Later items from the owner (2026-11-29), after first seeing memory and video:**
 - **Redesign the UI at some point:** it is getting busy (D11's one screen with side panels now holds seven machine
   menus and four tabs). Not now. Until then, keep the one-screen rules and avoid adding controls without need.
+- **Direction (owner, 2026-11-29): concentrate on features you can reach from BASIC with the extension ROM.** New
+  work is judged by what a person can type. This puts Timex banking and the rest behind it until the owner says
+  otherwise.
 - **Expand the demos** going forward. Today: memory banks, SCLD 2 colours, BASIC `MOVE`, and the Pi pins (parked).
   Which new ones is not decided.
 

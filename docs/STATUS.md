@@ -1,5 +1,57 @@
 # Status
 
+## RESUME HERE: handoff (2026-11-29, end of a long session)
+Read this, then `EXTENSION_ROM.md` (what is built; read to the end, later sections correct earlier ones) and
+`PROJECT_PLAN.md` (the owner's direction). Older sections below are history: their "next" and "waiting" lines are
+out of date.
+
+**Direction (owner):** "concentrate on features you can access from BASIC with extension." Raspberry Pi 400 is the
+first target, using what is built into it; GPIO pins are parked. Banking: the lab design first, then Timex's (Timex
+waits). Later: redesign the UI (getting busy), expand the demos.
+
+**State**
+- `main` = `60ba862`: memory, SCLD 2, Pi part, extension ROM with `MOVE`, typed-number fix. **Nothing pushed.**
+- Branch **`empty-bank`** (checked out), one commit ahead of `main`: the empty-bank fix (`MOVE "get"` says
+  "8 End of file"; `rom-ext/`, `roms/extension.bin`, tests) and these notes. **Not yet merged into `main`.**
+- Old branches `pi400`, `rom-work`, `extension-rom` are merged and still there.
+- The owner has saved and restored a screen with `MOVE` typed by hand (before the empty-bank fix; the fix has not
+  been tried by the owner).
+- The lab: `node tools/serve.mjs --open` (it stops when the Claude session ends; reload the page after ROM changes).
+
+**Tests**, each `node tests/NAME.mjs`; last full run all passed:
+`extension` 41, `ext-move` 44, `basic` 30, `added` 38, `page` 97, `pi` 47, `lab` 32, `machine` 26, `keyboard` 23,
+`media` 22, `z80-own` 23, `machine-vs-tsrun` 3, `hardware-probes` 6 (its `q10probe` part SKIPPED: no tape path).
+`extension`, `ext-move`, `basic` need sjasmplus. After changing `rom-ext/`: `node rom-ext/build.mjs`.
+
+**Next (proposed, not agreed)**
+1. Settle the keywords (`EXTENSION_ROM.md`, "Which keywords").
+2. Let a command take **several numbers** after its text. Today it is exactly one, checked when the line is entered
+   by the call changed at `$25DB`. `plot x,y,colour` and the rest need this.
+3. SCLD 2 from BASIC (mode, colours, clear), then drawing. Then more uses of added memory.
+The owner wants to see command names before the SCLD 2 commands are built.
+
+**Open with the owner:** keywords; merging `empty-bank` into `main`; the SCLD 2 start palette (249 colours at reset,
+suggested: separate defaults per mode); the port check on both real 2068s (`tapes/ports.wav`; `$27` `$2F` are
+still provisional); rights before anything is published (stock ROM, TSRun); whether a 2068 program may ever reach
+the network.
+
+**Learned the hard way**
+- **Test what a person types by typing it**, with real key presses, and run it. `demos/basic-tape.mjs` adds hidden
+  number copies that typing may not. Passing tape tests once hid a bug the owner hit at once.
+- Before giving the owner steps, run exactly those steps and check the result can be SEEN (a first program saved a
+  blank screen). Give keys, not just text: `MOVE` is **Alt**, then **Ctrl+6**.
+- BASIC's machine stack does not move with `CLEAR` on the 2068.
+- After touching the bus, run `tests/bench.mjs`: a change once halved speed with every test passing.
+- Very quick key taps (no hold) do not reach the 2068 (0 of 10 in the test browser; held 100 ms: 10 of 10). This
+  may be why Claude in Chrome could not type; **not fixed**, the owner dropped it.
+- This session had no connection to the owner's browser (Claude in Chrome not set up).
+
+## Direction: features reachable from BASIC with the extension ROM; empty bank fixed (2026-11-29)
+- **Owner:** "lets concentrate on features you can access from BASIC with extension". Timex banking waits.
+- The owner has saved and restored a screen with commands typed by hand. `main` has the extension ROM.
+- `MOVE "GET"` from an unfilled bank now stops with "8 End of file" and changes nothing. `ext-move` 44 / 44.
+- **A limit to lift first:** after the comma there can be only **one number**. Most new commands need more.
+
 ## Owner's first typed `MOVE` failed; fixed (2026-11-29)
 Hand-typed numbers after the comma never worked: my tests used tapes that supplied what typing does not
 (`EXTENSION_ROM.md`, end). The ROM change is now 35 bytes from `$25DB`. Typed in the browser test: **Alt, Ctrl+6**,
@@ -81,7 +133,7 @@ demo `demos/pi-pins.tap`; speed page `app/speed.html`; `?appliance`.
   written in `PI_HARDWARE.md`; which hardware next (suggested: I2C); whether 2068 programs may use the network.
 - Package for the Pi: `out/pi400-lab.tar.gz` (not in git).
 
-## Resume here (session ended 2026-11-28; the owner is moving the computer)
+## Earlier handoff (2026-11-28, superseded)
 - **Waiting on the owner, from Monday (no access to the real 2068s until then):** run the port check,
   `tapes/ports.wav`, on both machines (steps in the hardware-control section below). The laptop's sound was back
   on its speakers: switch to headphones first

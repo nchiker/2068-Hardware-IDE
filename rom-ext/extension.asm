@@ -1,6 +1,6 @@
 ; The extension ROM bank. BASIC commands, with no setup in the program:
 ;   MOVE "PUT",n    copy the screen into added-memory bank n
-;   MOVE "GET",n    bring it back
+;   MOVE "GET",n    bring it back. A bank PUT has not filled stops with "End of file" and changes nothing.
 ; "PUT", "GET" and n can be any BASIC expressions; the stock ROM's own routines read them. Anything else, including
 ; CAT, FORMAT and ERASE, ends at the stock "invalid I/O device".
 ; Assembled with -DPROBE (tests only) it takes any of the four commands, reads n and does nothing with it.
@@ -28,7 +28,23 @@ PROTECT equ $19
 SLOTREG equ $10                 ; + slot number
 SCREEN  equ $4000
 SCREENBYTES equ 6912
+MARKERBYTES equ 4               ; after a saved screen: says PUT filled this bank
+NOTHINGSAVED equ $11DF          ; the stock "End of file"
 MARGIN  equ 128                 ; room kept clear on each side of the stack pointer
+
+; Put the slot and the write protection back. Takes off the stack: what the slot showed (high byte), the slot's
+; register (high byte), the protection as it was.
+        MACRO RESTORE
+        pop bc                  ; B = what the slot showed
+        pop hl                  ; H = its register
+        ld c,b
+        ld b,h
+        call setreg
+        pop af                  ; the protection as it was
+        ld c,a
+        ld b,PROTECT
+        call setreg
+        ENDM
 
         org $2000
         ds $2000, $FF
@@ -214,21 +230,42 @@ shift:  add a,a
         ld e,0                  ; DE = the window
         ld hl,SCREEN
         or a
-        jr z,copy
-        ex de,hl
+        jr z,copy               ; PUT: from the screen to the window
+        ; GET: only from a bank that PUT has filled. Look for the marker before anything is moved.
+        push de
+        ld a,d
+        add a,high SCREENBYTES
+        ld h,a
+        ld l,low SCREENBYTES    ; HL = just after the saved screen
+        ld de,marker
+        ld b,MARKERBYTES
+look:   ld a,(de)
+        cp (hl)
+        jr nz,unmarked
+        inc hl
+        inc de
+        djnz look
+unmarked:
+        pop de
+        jr nz,empty             ; flags: from the last compare (INC and DJNZ leave Z alone)
+        ld hl,SCREEN
+        ex de,hl                ; from the window to the screen
 copy:   ld bc,SCREENBYTES
         ldir
 copied:
-        pop bc                  ; B = what the slot showed
-        pop hl                  ; H = its register
-        ld c,b
-        ld b,h
-        call setreg
-        pop af                  ; the protection as it was
-        ld c,a
-        ld b,PROTECT
-        call setreg
+        ld a,d                  ; where the copy ended: past the screen itself means this was GET
+        cp high (SCREEN+SCREENBYTES)
+        jr z,finished
+        ld hl,marker            ; PUT: DE is just after the saved screen
+        ld bc,MARKERBYTES
+        ldir
+finished:
+        RESTORE
         jp leave                ; to the ROM's end of statement
+empty:  RESTORE
+        ld hl,NOTHINGSAVED      ; the stock "End of file", raised with the stock ROM in place. Nothing has moved.
+        push hl
+        jp leave
 
 ; Z if the window at D*256 holds, or is near, the stack.
 clash:  ld hl,-MARGIN
@@ -270,6 +307,7 @@ differ: pop hl
 
 putword: db "PUT"
 getword: db "GET"
+marker:  db "SCR1"
     ENDIF
 refuse: pop de
         ld hl,IOERROR           ; the stock "invalid I/O device", raised with the stock ROM in place
