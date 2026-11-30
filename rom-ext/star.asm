@@ -1,10 +1,13 @@
-; Step 2 of docs/ROM_PLAN.md: one made-up command, "INK * n", reached with the stock ROM UNCHANGED.
-;   INK * n      fill the screen's colour bytes with n (0-255). For the proof only: not a planned command.
-; The invented hardware (core/star-hook.js): when the processor starts the instruction at $0008, with the stock
-; HOME ROM in the first 16K, it shows this bank at $2000-$3FFF and answers $0008-$000A with "JP $2000".
-; Two things arrive here: an error (stock does RST 8), and a stock routine we called "returning" to $0008.
-; Stock refuses "INK * 5" as nonsense, both when the line is checked and when it runs. Here that one case is
-; taken over; every other error goes on to the stock handler exactly as stock's own first instructions would.
+; Step 2b of docs/ROM_PLAN.md: one made-up command, "*fill n", reached with the stock ROM UNCHANGED.
+;   *fill n      fill the screen's colour bytes with n (0-255). For the proof only: not a planned command.
+; The name is the letters after the "*", capital or small. It ends at the first byte that is not a letter, so
+; "*fill40" is "*fill 40" and "*filla" is another name. Spaces may stand after the "*", not inside the name.
+; The invented hardware (core/star-hook.js) shows this bank at $2000-$3FFF and answers $0008-$000A with
+; "JP $2000" when a statement started with something that is not a keyword, or when this bank asked for it
+; (register CATCH). So two things arrive here: such a statement, and a stock routine we called, "returning" to
+; $0008 or ending in an error. Stock refuses "*fill 5" as nonsense, both when the line is checked and when it
+; runs. A name we know is taken over; anything else goes on to the stock handler exactly as stock's own first
+; instructions would.
 ; LEAVEAT and POPAFRET come from the build: where the stock ROM happens to hold "RET" and "POP AF : RET".
 ; Written for TS2068 Hardware Lab (MIT).
         DEVICE NOSLOT64K
@@ -13,18 +16,22 @@
 SELECT    equ $27
 DATA      equ $2F
 SLOT1     equ $11               ; the slot register for $2000-$3FFF
+CATCH     equ $1C               ; 1 = bring this bank in at the next fetch at $0008
 STOCKBANK equ $FF
-T_INK     equ $D9
 BACK      equ $0002             ; marks "a routine we called has returned". RST 8 cannot leave this: no stock
                                 ; byte at $0001 is RST 8 (the build checks)
 ATTRS     equ $5800
 ATTRBYTES equ 768
 ENTER     equ $0D
 
-; Call a stock routine with the whole stock ROM in place, then carry on after the macro. HL and BC are not
-; passed in. What the routine returns in registers and flags arrives unchanged. The stack is a list of where to
+; Call a stock routine with the whole stock ROM in place, then carry on after the macro. A, flags, HL and BC
+; are not passed in. What the routine returns in registers and flags arrives unchanged. The stack is a list of where to
 ; go: each RET takes the next.
         MACRO CALLSTOCK routine
+        ld a,CATCH
+        out (SELECT),a
+        ld a,1
+        out (DATA),a
         ld hl,.after
         push hl
         ld hl,BACK
@@ -66,42 +73,48 @@ entry:  push af
         inc sp
         ret                     ; carry on in this bank
 
-; An error. DE = the address after the RST 8. Ours only if ALL of these hold.
+; An error. DE = the address after the RST 8. Ours only if ALL of these hold. (An error inside a routine we
+; called also comes here; it fails check 2, because our way back is what lies under it.)
 error:  ld hl,NONSENSE+1        ; 1. the stock "Nonsense in BASIC"
         and a
         sbc hl,de
         jp nz,pass
-        ld hl,(TADDR)           ; 2. while the INK statement itself was being checked (not INK inside PRINT)
-        ld de,PAINK+1
-        and a
-        sbc hl,de
-        jp nz,pass
-        ld hl,(CHADD)           ; 3. stopped at a "*"
-        ld a,(hl)
-        cp '*'
-        jp nz,pass
-before: dec hl                  ; 4. which directly follows INK (spaces aside)
-        ld a,(hl)
-        cp ' '
-        jr z,before
-        cp T_INK
-        jp nz,pass
-        ld hl,(ERRSP)           ; 5. the stack is shaped as expected: "end of statement" is next to last
-        dec hl
-        dec hl
+        ld hl,10                ; 2. at the start of a statement: under it lies only "end of statement"
+        add hl,sp
         ld e,(hl)
         inc hl
         ld d,(hl)
-        dec hl
-        ex de,hl
-        ld bc,ENDBTT
+        ld hl,ENDBTT
         and a
-        sbc hl,bc
+        sbc hl,de
         jp nz,pass
+        ld a,c                  ; 3. the statement's first character (stock keeps it in C)
+        cp '*'
+        jp nz,pass
+        ld hl,(CHADD)           ; 4. a name we know. CHADD is at the first character after the "*"
+        ld de,NAME
+letter: ld a,(hl)
+        or $20                  ; capital or small
         ex de,hl
-        ld sp,hl                ; drop everything stock had stacked for this statement
+        cp (hl)
+        ex de,hl
+        jp nz,pass
+        inc hl
+        inc de
+        ld a,(de)
+        and a
+        jr nz,letter
+        ld a,(hl)               ; the name must end here: no further letter
+        or $20
+        sub 'a'
+        cp 26
+        jp c,pass
+        ld (CHADD),hl           ; ours
+        ld hl,10
+        add hl,sp
+        ld sp,hl                ; drop our saved registers and the error: "end of statement" is on top
 
-        rst $20                 ; past the "*"
+        rst $18                 ; on to what follows the name, past any spaces
         CALLSTOCK TEM6
         ld hl,(CHADD)           ; the statement must end here
         ld a,(hl)
@@ -137,6 +150,8 @@ pass:   pop hl
         ld hl,ERRORCODE
         ex (sp),hl              ; stack: the stock handler; HL as stock would have it
         jp leave
+
+NAME:   db "fill",0
 
         ds LEAVEAT-14-$, $FF
 ; The way out. On top of the stack: where to go. A, the flags, BC, DE and HL arrive there unchanged.

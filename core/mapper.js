@@ -7,7 +7,7 @@
 "use strict";
 
 export const MEMORY_PART_BIT = 0, MEMORY_VERSION = 1;
-export const MEM = { slot: 0x10, banks: 0x18, protect: 0x19, version: 0x1A, extension: 0x1B };
+export const MEM = { slot: 0x10, banks: 0x18, protect: 0x19, version: 0x1A, extension: 0x1B, catch: 0x1C };
 export const STOCK = 0xFF, VIDEO_BANK = 0xE0, BANK_SIZE = 0x2000, MOST_BANKS = VIDEO_BANK;
 // What register $1B reads when an extension ROM is fitted: extension ROM, version 1.
 export const EXTENSION_BANK = 0xF0, EXTENSION_ID = 0xE1;
@@ -23,13 +23,16 @@ export function createMapper({ banks = 0, video = null, extension = null } = {})
   const ramViews = views(ram), videoViews = video ? views(video.ram) : [];
   const watcher = video ? { beforeWrite: (addr, tick) => video.beforeWrite(tick) } : null;
   const slots = new Uint8Array(8).fill(STOCK);
+  // Register $1C, for core/star-hook.js only: 1 = "bring the bank in at the next fetch at $0008". Without that
+  // hardware it only holds the bit.
   let protect = 0, bus;
+  const latch = { catchNext: 0 };
   const isRom = (bank) => bank === EXTENSION_BANK && extensionRom !== null;
   const viewOf = (bank) => (isRom(bank) ? extensionRom : bank < VIDEO_BANK ? ramViews[bank] : videoViews[bank - VIDEO_BANK]);
 
   return {
     name: 'added memory', bit: MEMORY_PART_BIT, registers: [0x10, 0x1F],
-    ram, slots, bankCount: banks, videoBanks: videoViews.length,
+    ram, slots, latch, bankCount: banks, videoBanks: videoViews.length,
     attach(b) { bus = b; },
     mapMemory(map) {
       for (let c = 0; c < 8; c++) {
@@ -50,16 +53,17 @@ export function createMapper({ banks = 0, video = null, extension = null } = {})
       if (isRom(bank)) return { kind: 'Extension ROM', writable: false };
       return { kind: bank < VIDEO_BANK ? `New RAM bank ${bank}` : `Video RAM bank $${hex}`, writable: !(protect & (1 << c)) };
     },
-    reset() { slots.fill(STOCK); protect = 0; },
+    reset() { slots.fill(STOCK); protect = 0; latch.catchNext = 0; },
     read(r) {
       if (r < MEM.slot + 8) return slots[r - MEM.slot];
       if (r === MEM.extension) return extensionRom ? EXTENSION_ID : 0;
+      if (r === MEM.catch) return latch.catchNext;
       return r === MEM.banks ? banks : r === MEM.protect ? protect : r === MEM.version ? MEMORY_VERSION : 0;
     },
     write(r, value) {
       if (r < MEM.slot + 8) slots[r - MEM.slot] = value;
       else if (r === MEM.protect) protect = value;
-      else return;
+      else { if (r === MEM.catch) latch.catchNext = value & 1; return; }
       bus.remap();
     },
   };

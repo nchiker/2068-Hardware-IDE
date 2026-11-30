@@ -53,7 +53,8 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$10-$17` | memory slot registers |
 | `$18` / `$19` / `$1A` | banks fitted (read only) / write protect, one bit a slot / memory version |
 | `$1B` | extension ROM (read only): `$E1` = ours, version 1; `0` = none; its code is bank `$F0` (`EXTENSION_ROM.md`) |
-| `$1C-$1F` | kept for memory |
+| `$1C` | bit 0: "bring the bank in at the next fetch at `$0008`", used once. Only the tests' `*` hardware acts on it (`core/star-hook.js`, `ROM_PLAN.md`) |
+| `$1D-$1F` | kept for memory |
 | `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
 | `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
 | `$26-$2F` | kept for the keyboard |

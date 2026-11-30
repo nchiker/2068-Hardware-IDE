@@ -8,9 +8,6 @@ NONSENSE  equ $1BED             ; "Nonsense in BASIC"
 TEM6      equ $1BE5             ; read a numeric expression (when checking: also stores the number's hidden copy)
 FP2A      equ $3193             ; take a number off the calculator's stack: A; carry if 256 or more, NZ if negative
 REPORTB   equ $1F29             ; "Integer out of range"
-PAINK     equ $19EC             ; INK's entry in the syntax table
 ; System variables (Technical Manual).
-ERRSP     equ $5C3D
 CHADD     equ $5C5D
 XPTR      equ $5C5F
-TADDR     equ $5C74

@@ -1,20 +1,28 @@
-// Invented hardware for step 2 of docs/ROM_PLAN.md ("H"): the stock ROM stays as it is, and the processor's
-// arrival at $0008 (stock's error entry) brings in a bank of our own.
-//
-// When the processor STARTS an instruction at $0008 (an opcode fetch, not a data read) while the stock HOME ROM
-// fills the first 16K:
+// Invented hardware for steps 2 and 2b of docs/ROM_PLAN.md ("H"): the stock ROM stays as it is, and a bank of our
+// own comes in at $0008 (stock's error entry), but ONLY in these two cases:
+//   1. A STATEMENT STARTED WITH SOMETHING THAT IS NOT A KEYWORD. Stock has one jump for that, "JP C" at $1A73.
+//      The hardware notes the fetch at $1A73, forgets it if the next instruction is the one after ($1A76: the
+//      jump was not taken), and otherwise acts at the next fetch at $0008. The note survives an interrupt
+//      between the two. No other "Nonsense in BASIC", and no other error, is touched.
+//   2. THE BANK ASKED, by writing 1 to register $1C before it calls a stock routine. That routine "returns" to
+//      $0008, or fails and reaches $0008 as an error. The request works once.
+// Both count only while the stock HOME ROM fills the first 16K: with a cartridge or added memory in either slot
+// nothing is noted and nothing happens. Then, at the fetch from $0008:
 //   - slot 1 ($2000-$3FFF) shows the extension bank, as if register $11 had been set to $F0;
 //   - the three bytes at $0008 read "JP $2000".
 // The first slot shows the stock ROM again at the fetch from $2000. The bank leaves slot 1 itself, through
-// register $11. With a cartridge or added memory in either slot, nothing happens.
+// register $11.
 //
-// How it could be built: logic that watches M1 and the address bus, drives the data bus for three reads and
-// holds the internal ROM off meanwhile. UNKNOWN: whether a real 2068's connectors let an add-on do that.
+// How it could be built: logic that watches M1 and the address bus (three addresses and a one-bit note), drives
+// the data bus for three reads and holds the internal ROM off meanwhile. UNKNOWN: whether a real 2068's
+// connectors let an add-on do that.
 "use strict";
 
 import { EXTENSION_BANK, MEM, STOCK } from './mapper.js';
 
 export const TRAP = 0x0008, ENTRY = 0x2000;
+// Stock's "statement does not start with a keyword" jump, and the instruction after it.
+export const NOT_A_WORD = 0x1A73, WAS_A_WORD = 0x1A76;
 const JP = 0xC3;
 
 // machine: from createMachine, with the added-memory part holding the extension bank (machine.added.memory).
@@ -22,29 +30,37 @@ export function fitStarHook(machine) {
   const { bus, memory: stock } = machine, mapper = machine.added?.memory;
   if (!mapper) throw new Error('the hook needs the extension bank fitted');
   const cpuBus = bus.cpuBus, fetch = cpuBus.fetch, reset = bus.reset;
-  let open = false, from = null, patched = null;
+  let open = false, noted = false, from = null, patched = null;
   const stockInFirst16K = () => (stock.f4 & 3) === 0 && !stock.homeCart[0] && !stock.homeCart[1] &&
     mapper.slots[0] === STOCK && mapper.slots[1] === STOCK;
-  const hook = { fired: 0 };
+  // fired: every time the bank came in. statements: how many of those were case 1.
+  const hook = { fired: 0, statements: 0 };
 
   cpuBus.fetch = (addr, ir) => {
-    if (addr === TRAP && stockInFirst16K()) {
-      mapper.write(MEM.slot + 1, EXTENSION_BANK);
-      const home = bus.map.read[0];
-      if (home !== from) {
-        from = home;
-        patched = Uint8Array.from(home);
-        patched.set([JP, ENTRY & 0xFF, ENTRY >> 8], TRAP);
+    if (addr === NOT_A_WORD) { if (stockInFirst16K()) noted = true; }
+    else if (addr === WAS_A_WORD) noted = false;
+    else if (addr === TRAP && stockInFirst16K()) {
+      if (noted || mapper.latch.catchNext) {
+        if (noted) hook.statements++;
+        noted = false;
+        mapper.latch.catchNext = 0;
+        mapper.write(MEM.slot + 1, EXTENSION_BANK);
+        const home = bus.map.read[0];
+        if (home !== from) {
+          from = home;
+          patched = Uint8Array.from(home);
+          patched.set([JP, ENTRY & 0xFF, ENTRY >> 8], TRAP);
+        }
+        bus.map.read[0] = patched;
+        open = true;
+        hook.fired++;
       }
-      bus.map.read[0] = patched;
-      open = true;
-      hook.fired++;
     } else if (open && addr === ENTRY) {
       open = false;
       bus.remap();
     }
     return fetch(addr, ir);
   };
-  bus.reset = () => { open = false; reset(); };
+  bus.reset = () => { open = false; noted = false; reset(); };
   return hook;
 }

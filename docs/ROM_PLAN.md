@@ -100,8 +100,29 @@ Also from `STAR_OPTIONS.md` (Sonnet study, partly tested), with the `$0008` swit
 - new **functions** as `FN x()` first, which stock already accepts; named ones later;
 - devices, files and network through `OPEN #n,"name"` and `PRINT #`;
 - one written form and one set of bank code for Versions 2 and 3 (its guess, untried).
-**Not yet shown:** accepting a `*name` command; telling its error safely from every other. Test these first, as
-thoroughly as `INK * n` (step 2b). `INK * n` was only the proof and is not a planned command.
+`INK * n` was only the proof and is not a planned command.
+
+**Step 2b, shown in the simulator (2026-11-30):** one made-up command, `*fill n` (fills the colour bytes), with the
+stock ROM **unchanged**. It replaces `INK * n`. `node tests/star.mjs`, 75 checks.
+- **Telling its error from the others:** the stack is not enough. `DEF FN *` and `ON ERR *` say "Nonsense" with the
+  same stack top as `*dir` (tested). So the hardware now watches stock's one jump for "this statement does not start
+  with a keyword", `JP C` at `$1A73`: it notes that fetch, drops the note if execution goes on to `$1A76`, and
+  otherwise acts at the next `$0008`. In the listing, that code is reached only from the statement start. An
+  interrupt between the jump and `$0008` does not lose the note (forced at each instruction on the way, 1,230
+  places).
+- **Other errors no longer touch the hardware:** same state at stock's handler at the same T-state (16 lines tried).
+  Only a statement starting without a keyword goes through the bank: names we do not know reach stock's handler
+  with stock's state, 471-826 T-states later in the lines tried.
+- **Return from stock routines:** the bank asks for it, through new register `$1C`; the request works once.
+- **Name rule (Claude's choice):** letters, capital or small, ending at the first byte that is not a letter.
+  `*fill40` means `*fill 40`; `*filla` and `*fi ll 5` are refused; spaces may follow the `*`.
+- Stock comparison with it fitted: no difference, 1,093 cases; the bank came in 8 times (counted with a scratch
+  wrapper). Program set: 26 of 26 the same, but the bank **never** came in, so that says only that watching is
+  harmless there.
+- **Not hidden from software:** for statements that do not start with a keyword, the delay, port `$27` left at
+  `$11`, and a few more bytes of stack. **Not covered:** a program's own machine code that runs `RST 8` while it is
+  called from inside a `*fill` number (`USR`), or its own interrupt handler doing so; both are guesses to go wrong.
+  Memory nearly full. No lab button; no real 2068 design.
 Where this plan says `PLOT *` or `LOAD *` as a future form, read `*name`.
 
 ## Design these once, before features that use them
@@ -124,7 +145,7 @@ Sketch large modes, banked memory and Timex banks first, far enough that records
 ## Features
 | Feature | Reached by | Stock routines to change | Main unknowns |
 |---|---|---|---|
-| New commands | `*name`, dispatcher | none with H | accept, store and run `*name` (step 2b) |
+| New commands | `*name`, dispatcher | none with H | the dispatcher and bank map (step 3) |
 | Text, editor, reports, `INPUT`, scroll in new modes | SCLD 2 overlay first; else second HOME or redirects | none with the overlay | whether stock-style text is enough |
 | Readable screen after errors and `NEW` | follows from the overlay; restore routine | none with the overlay | what to keep or reset |
 | Graphics in new modes | `*name` commands first | none for `*name` commands | 8-bit coordinates limit larger modes; `POINT`, `ATTR` meanings |
@@ -162,7 +183,7 @@ each against the rule (the agent's list of candidates was not checked against it
 |---|---|---|
 | 1 (**built**: `PROGRAM_SET.md`, 26 programs, 18 exercised while running) | **Program set:** about 20 varied 2068 programs from archive.org; run each on stock with recorded keys, then replay and compare. Source and fingerprint recorded; files kept out of git | works on stock in the simulator; one command, one log. A title screen proves start-up only |
 | 2 (**shown in the simulator** for `INK * n`) | **Prove the connection:** one made-up `*` command through H: typed, accepted, stored, run, after `:` and `THEN`, with typed numbers and variables, `ON ERR`, `BREAK`, errors, interrupts | works typed with real keys; suite and program set unchanged with it fitted |
-| 2b (**next**) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
+| 2b (**shown** for `*fill n`) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
 | 3 | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
 | 4 | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
 | 5 | Add missing tests: cartridges, video-mode change, bank services | they run that code |

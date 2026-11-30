@@ -5,16 +5,16 @@ Read this, then **`ROM_PLAN.md`** (agreed by the owner). Older sections below ar
 their "next" and "waiting" lines are out of date.
 
 **Where it stands:** branch `basic-video`, work committed there; `main` unchanged; **nothing pushed** (ask first).
-The ROM plan's steps 1 and 2 are done in the simulator. No real hardware design exists for the `*` switch.
+The ROM plan's steps 1, 2 and 2b are done in the simulator. No real hardware design exists for the `*` switch.
 
-**Next task (step 2b):** replace the proof command `INK * n` with one made-up **`*name`** command, and show its
-error can be told safely from every other. Not shown yet; `STAR_OPTIONS.md` warns that some other commands may
-fail with the same stack shape, so the hardware may need to note the fetch before `$1BED` (a guess). Same bar as
-step 2: typed with real keys, stored, listed, run; after `:` and `THEN`, typed into a program that **already has
-lines**; variables, loops, `GO SUB`, `ON ERR`, `BREAK`, reports; other errors passed through unchanged; then the
-comparison and the program set with it fitted. After `*`, letter keys give letters, in lower case unless Caps Lock
-is on, so match either case. The name's end needs a rule. Then **step 3** (foundations on paper), which ends when
-the owner agrees. Also offered, not asked for: put the command in the lab so the owner can type it.
+**Step 2b (2026-11-30):** `*fill n` works through the hook with the stock ROM unchanged; details and limits in
+`ROM_PLAN.md`. The hardware now watches `$1A73`, so other errors never bring it in. `node tests/star.mjs` 75;
+comparison and program set with it fitted: same (bank came in 8 times and 0 times). Also run after the
+`core/mapper.js` change, no failures: `extension` 42, `ext-move` 84, `added` 38, `lab` 32, `machine` 26,
+`basic` 30, `page` 104. The `INK * n` notes under "Built after commit" below describe the earlier version.
+
+**Next task: step 3** (foundations on paper), which ends when the owner agrees. Also offered, not asked for: put
+`*fill` in the lab so the owner can type it.
 
 **Direction (owner, in order given; later ones win)**
 - Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.
