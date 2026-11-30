@@ -1,6 +1,7 @@
-# Foundations (ROM plan step 3). A PROPOSAL, not yet agreed. 2026-11-30
+# Foundations (ROM plan step 3). AGREED by the owner, 2026-11-30
 
-Step 3 ends when the owner agrees. Nothing here is built unless marked **[T]**.
+The owner agreed foundations 1-5 ("I agree"), so step 3 is done. **The section "More memory than 1,792K" was added
+afterwards and is not yet agreed.** Nothing here is built unless marked **[T]**.
 Marks: **[T]** tested in the simulator, **[R]** read in the ROM listing, **[P]** proposed, not built or tested.
 Nothing has been tried on a Pi 400 or designed in an FPGA.
 
@@ -46,6 +47,37 @@ the address where the stock ROM happens to hold a `RET` (now `$3045`). It does t
 
 **To solve in step 4:** `*fill`'s stock call loses `A`, flags, `HL` and `BC` on the way in. Commands will need
 routines that take them. Calls must also nest (bank, other bank, stock, back), using only the processor stack.
+
+## More memory than 1,792K (proposed after agreement; NOT yet agreed)
+**The 64K above is only room for command code.** Programs' added memory is up to 224 banks, **1,792K** (built
+**[T]**). That ceiling comes from a one-byte bank number.
+
+| Machine | How (web search summaries 2026-11-30; primary manuals not read) | For us |
+|---|---|---|
+| Spectrum 128 | port `$7FFD`: bits 0-2 put one of 8 RAM pages at `$C000`; bit 4 picks the ROM; bit 5 locks paging until reset. Partly decoded | simple, but one window in one place and a hard ceiling. Our eight 8K slots already do more |
+| +2A / +3 | a second port, `$1FFD`, added all-RAM layouts | growing by a second port. (Layouts not checked) |
+| Apple IIe | soft switches; separate ones for **reading** and **writing** the other 64K; one swaps zero page and stack; RAM can sit under the ROM at `$D000` | any of our slots can already show RAM over ROM. Read-one, write-another would help copies; we have no such thing |
+| Apple RamWorks (add-on) | a bank register (`$C073`) chooses which bank acts as the "aux" 64K. Searches show clones answering other addresses | one more register took it far past the first design. Define the extension ourselves, early |
+| Apple slot ROMs | each card has ROM at `$Cn00`, and shares `$C800-$CFFF`, let go by touching `$CFFF` | like our command banks: add-ons bring their code. Our header and one-owner gate do the arbitration |
+
+From memory, **not checked:** the Spectrum 128 has a second screen chosen by a bit of the same port (an idea for
+step 6), keeps a copy of the port in a system variable because it cannot be read, and its BASIC uses the extra
+memory as a RAM disk; ProDOS does the same on a 128K Apple (`/RAM`).
+
+**Proposed:** make a bank number **two bytes**. Registers `$38-$3F` hold the high byte for slots 0-7, reset to 0.
+- High byte 0 means exactly today's map, so nothing built changes. With another high byte, all 256 low numbers are
+  added RAM. That is room for far more memory than any form is likely to fit.
+- A high byte per slot (not one shared switch) means changing one slot never moves another.
+- A slot changes when the **low** byte is written, so the high byte is set first.
+- A new register tells how much is fitted; `$18` keeps reporting the first 224.
+- The same two bytes go into the gate's far call and the dispatcher, so command code is not held to 64K either:
+  the header can send the search on to further banks. **Cheap to allow now, awkward after step 4.**
+- Build and test 1,792K as now; fit more when something needs it. How much a Pi 400 browser or an FPGA board can
+  really fit is **not measured**; an FPGA would need outside RAM and a controller for it.
+- Interrupt and error rules do not change.
+
+**The real limit today is BASIC:** stock BASIC cannot use any added memory by itself. The plan's order stays: a RAM
+disk first, then arrays, then programs (the last changes very much of the ROM).
 
 ## 2. Doors and dispatcher
 A **door** is one exact way into our code. The hardware notes which door it used, and the bank reads that from a
@@ -191,7 +223,7 @@ interrupts and borrowed slots; the `USR` gap; `CLOSE`; the Pi 400's speed; anyth
    a speed test and an FPGA note.
 
 ## Owner's decisions
-1. **Do you agree with foundations 1-5?** (This includes the name rule, and no new error messages.)
+1. **Foundations 1-5: AGREED** (name rule and no new error messages included).
 2. **Storage level.** Recommended: **files** (small, safe 2068 code; easy in the browser and on a Pi 400; "one
    folder only" is easy to keep; the FPGA then needs a helper processor). The other way is **raw card blocks**:
    simpler FPGA hardware, but the file system must be written in Z80 code, and the Pi 400 would use a disk image
