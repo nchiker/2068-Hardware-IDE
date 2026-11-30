@@ -1,26 +1,36 @@
 # Status
 
-## RESUME HERE: handoff (2026-11-30, after step 4)
+## RESUME HERE: handoff (2026-11-30, after the owner's test of step 4)
 Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
 sections below are history: their "next" and "waiting" lines are out of date.
 
 **Where it stands:** ROM plan steps 1-4 done in the simulator. Branch `basic-video`; `main` unchanged.
-**GitHub:** private repository `nchiker/2068-Hardware-IDE`, `main` and `basic-video` (set up 2026-11-30). **Ask
-before each push.** The owner has not typed the `*` commands in the lab yet.
+**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; pushed through `8f4990c`). **Ask
+before each push.**
 
-**Order agreed by the owner:** finish step 4; the owner types the commands in the lab; step 5 (missing tests:
-cartridges, video-mode change, bank services); step 6, SCLD 2 on paper first.
+**Owner tested in the lab:** `*fill 40` and `*mode 2: *erase 200` work ("okay, that worked"); then "space bar works
+and capitals look good". (`*mode 2` alone shows black: the new picture starts empty. The space bar fails while the
+Arrows button is on joystick, where Space is fire; the label now says so.)
 
-**Waiting for the owner:** to try the commands (`node tools/serve.mjs --open`, **ROM → Classic + * commands**,
-Enter, `*fill 40`; then `*mode 2`, `*erase 200`, **Video → Stock picture**); whether the command names are right;
-before storage: file or block level; whether 2068 programs may reach the network.
+**Next task: step 5**, the missing tests: cartridges, video-mode change, bank services (they must run that code;
+`ROM_TESTS_DESIGN.md`). Mostly work for low-cost agents, with their findings checked.
+**Then step 6**, SCLD 2 on paper first, in the order the owner agreed: stock screen shown over the new picture (the
+owner hit the hidden typing), fill and copy hardware, then lines and scrolling. Decide then about a second picture
+to draw while one shows, and sprites. The owner asked whether the SCLD 2 does all it can to speed things up: not
+yet; it has no drawing hardware.
+
+**Open, no hurry:** whether the command names are right; moving joystick fire off Space (offered); before storage:
+file or block level; whether 2068 programs may reach the network; no Pi 400 yet. `~/z80-skills` has the 0.9.7
+merge committed and **not pushed** to the owner's fork.
 
 **Publishing:** Josef has given the go-ahead for the TSRun files; what is known about the ROMs is in
-`roms/README.md`.
+`roms/README.md`. A 2011 report of Timex permission to Andrew Owen: the statement itself was not found.
 
 **Tests**, each `node tests/NAME.mjs`: `commands`, `commands-more`, `page`, `added`, `lab`, `machine`, `basic`, `pi`,
 `media`, `keyboard`, `z80-own`, `machine-vs-tsrun`, `hardware-probes`; `bench` (also `--commands`);
-`rom-compare` and `programs` with `--fit tests/commands-fit.mjs`. Give routine runs to a low-cost agent.
+`rom-compare` and `programs` with `--fit tests/commands-fit.mjs`.
+**Give routine runs to a low-cost agent** (name `haiku` or `sonnet`; the owner asked after this was missed). Tell it
+to run in the foreground: two agents stalled on background runs, and one left monitors running.
 
 **Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is
 built something that could be build in FPGA." So new hardware is designed to be buildable in an FPGA machine. Older
