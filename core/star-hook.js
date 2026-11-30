@@ -13,9 +13,9 @@
 // The first slot shows the stock ROM again at the fetch from $2000. The bank leaves slot 1 itself, through
 // register $11.
 //
-// How it could be built: logic that watches M1 and the address bus (three addresses and a one-bit note), drives
-// the data bus for three reads and holds the internal ROM off meanwhile. UNKNOWN: whether a real 2068's
-// connectors let an add-on do that.
+// How it could be built: in an FPGA machine (the target), logic that watches M1 and the address bus (three
+// addresses and a one-bit note), puts its own three bytes on the data bus and keeps the ROM from answering.
+// NOT designed or measured in an FPGA.
 "use strict";
 
 import { EXTENSION_BANK, MEM, STOCK } from './mapper.js';

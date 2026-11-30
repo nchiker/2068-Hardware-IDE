@@ -39,6 +39,11 @@ the dispatcher and the banks should not care. Design this in step 3.
 **Version 3 testing:** the same comparison suite and program set. Where moved code changes a stored address, each
 ignored value needs its reason written down. Work on Version 3 starts after step 3, so the shared parts exist.
 
+**Hardware target (owner, 2026-11-30):** the simulator is for designing something that **could be built in an
+FPGA**, not an add-on for a real 2068. Where this plan or an older note speaks of a real 2068 add-on, its connectors
+or its own hardware study, that is not a goal. For each new part, say how an FPGA would do it, and mark anything
+that would work only in software. Nothing has been designed or measured in an FPGA.
+
 ## Compatibility rules (Version 2)
 1. Every stock entry point, table and variable stays at its address. Moving stock code needs a stated reason.
 2. Commands without `*` behave as before.

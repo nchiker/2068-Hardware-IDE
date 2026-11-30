@@ -16,6 +16,11 @@ comparison and program set with it fitted: same (bank came in 8 times and 0 time
 **Next task: step 3** (foundations on paper), which ends when the owner agrees. Also offered, not asked for: put
 `*fill` in the lab so the owner can type it.
 
+**Goal (owner, 2026-11-30):** "The goal isn't to add these changes to a real 2068 - the point of the simulator is
+built something that could be build in FPGA." So new hardware is designed to be buildable in an FPGA machine. Older
+notes about a real 2068 add-on or its connectors are not open problems. Real 2068s still serve to check how faithfully
+the stock machine is simulated. No FPGA design, board choice or study of existing FPGA cores has been done.
+
 **Direction (owner, in order given; later ones win)**
 - Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.
 - Concern: fixing the stock ROM one thing at a time may leave later items with no way to be done. Plan first. The
