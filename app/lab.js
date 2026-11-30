@@ -315,7 +315,7 @@ export function createLab(app) {
   onButton('video-demo', () => app.runDemo('scld2-colours', { video: 'scld2' }));
   const withMemory = () => (app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
   onButton('memory-demo', () => app.runDemo('memory-banks', withMemory()));
-  onButton('basic-demo', () => app.runDemo('basic-move', withMemory()));
+  onButton('basic-demo', () => app.runDemo('ext-move', { rom: 'stock-ext', ...withMemory() }));
   showAbout();
 
   return { show, updateMap, updatePins, get comparing() { return running; } };

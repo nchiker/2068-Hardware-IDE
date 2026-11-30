@@ -1,51 +1,64 @@
 // Assemble the stub and the extension bank (needs sjasmplus) and apply the stub to a copy of the HOME ROM held in
-// memory. The ROM files are never changed, and a patched ROM is never written to disk. The two assembled pieces,
+// memory.   node rom-ext/build.mjs   also saves the two pieces the lab uses, as roms/extension*.bin.
+// The ROM files are never changed, and a patched ROM is never written to disk. The two assembled pieces,
 // which hold none of the stock ROM, are left in out/rom-ext/ (not in git) and overwritten by the next build.
 "use strict";
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const OUT = fileURLToPath(new URL('../out/rom-ext/', import.meta.url));
-export const WAYIN = 0x25E1, PATCHEND = 0x2601;
+export const PATCHFROM = 0x25DB, WAYIN = 0x25E1, PATCHEND = 0x2601;
 // SHA-256 of the stock bytes that may be replaced: any other ROM is refused.
-const EXPECTED_STOCK = '506ca87a6e543f05ad96f91389292b84e874d7d49f4fa888267535e18d421326';
+const EXPECTED_STOCK = '7f6371658e2a376e0a87b5667d9e083702f933f025ec845cbe839278c9313bb0';
 // The way out needs a RET in the stock ROM, in slot 1, well clear of the bank's other code.
 const LEAVE_FROM = 0x3000, LEAVE_BYTES = 8, RET = 0xC9;
 // What the bank relies on elsewhere in the stock ROM: the first bytes at each address it calls or returns to.
 const RELIED_ON = {
   0x0018: [0x2A, 0x5D, 0x5C],            // get the current character
   0x1AB9: [0xCD],                        // end of statement (starts with a CALL)
+  0x1B44: [0xCD],                        // entering a line: the statement must end here
+  0x2854: [0xDF],                        // read an expression: gets the current character itself
   0x1BE5: [0xCD, 0x54, 0x28],            // read a numeric expression
   0x2567: [0xCF, 0x12],                  // "invalid I/O device"
   0x3160: [0xEF, 0x38, 0x7E, 0xA7],      // number to BC
 };
 // Places in the bank that the tests look at.
 const LABELS = ['arrive', 'command', 'evaluated', 'converted', 'got', 'refuse', 'leave'];
+const MOVE_LABELS = ['copy', 'copied'];                       // not in the probe bank
 
-export function build(stockHome) {
+// probe: the bank for the tests of the way in, the ROM calls and the way out (it reads a number and does nothing).
+export function build(stockHome, { probe = false } = {}) {
   for (const [at, bytes] of Object.entries(RELIED_ON)) {
     if (!bytes.every((v, i) => stockHome[Number(at) + i] === v)) throw new Error(`this HOME ROM is not the stock one: other bytes at $${Number(at).toString(16)}`);
   }
-  const found = createHash('sha256').update(stockHome.subarray(WAYIN, PATCHEND)).digest('hex');
+  const found = createHash('sha256').update(stockHome.subarray(PATCHFROM, PATCHEND)).digest('hex');
   if (found !== EXPECTED_STOCK) throw new Error('this HOME ROM is not the stock one the stub was made for');
   const leaveAt = stockHome.indexOf(RET, LEAVE_FROM);
   if (leaveAt < 0 || leaveAt >= 0x4000) throw new Error('no RET found for the way out');
   mkdirSync(OUT, { recursive: true });
   const assemble = (source, ...args) => execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, ...args, HERE + source], { cwd: OUT, stdio: 'inherit' });
   assemble('stub.asm');
-  assemble('extension.asm', `-DLEAVEAT=${leaveAt}`, '--sym=extension.sym');
+  assemble('extension.asm', `-DLEAVEAT=${leaveAt}`, ...(probe ? ['-DPROBE'] : []), '--sym=extension.sym');
   const symbols = readFileSync(OUT + 'extension.sym', 'utf8');
-  const labels = Object.fromEntries(LABELS.map((name) => {
+  const labels = Object.fromEntries([...LABELS, ...(probe ? [] : MOVE_LABELS)].map((name) => {
     const found = new RegExp(`^${name}:\\s+EQU\\s+0x([0-9A-F]+)`, 'mi').exec(symbols);
     if (!found) throw new Error(`the bank has no label ${name}`);
     return [name, parseInt(found[1], 16)];
   }));
   const stub = Uint8Array.from(readFileSync(OUT + 'stub.bin')), extension = Uint8Array.from(readFileSync(OUT + 'extension.bin'));
   const home = Uint8Array.from(stockHome);
-  home.set(stub, WAYIN);
+  home.set(stub, PATCHFROM);
   // The stub's last 8 bytes are the way back in from a ROM routine.
-  return { home, extension, stub, labels, wayBack: WAYIN + stub.length - 8, leaveAt, leaveStart: leaveAt - LEAVE_BYTES };
+  return { home, extension, stub, labels, wayBack: PATCHFROM + stub.length - 8, leaveAt, leaveStart: leaveAt - LEAVE_BYTES };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const roms = fileURLToPath(new URL('../roms/', import.meta.url));
+  const { stub, extension } = build(Uint8Array.from(readFileSync(roms + 'ts2068-0.rom')));
+  writeFileSync(roms + 'extension-stub.bin', stub);
+  writeFileSync(roms + 'extension.bin', extension);
+  console.log(`roms/extension-stub.bin (${stub.length} bytes) and roms/extension.bin (${extension.length} bytes)`);
 }

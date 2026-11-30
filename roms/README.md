@@ -13,3 +13,8 @@ emulator-qualified, not yet tried on a real 2068.
 
 The stock Timex ROMs (`ts2068-*`) are **not** covered by this project's MIT licence. This project is not commercial. **Load** in the app takes
 your own ROM files instead (16K replaces HOME, 8K replaces the EXROM).
+
+`extension-stub.bin` (35 bytes) and `extension.bin` (8K) are **this project's own** (MIT), assembled from
+`rom-ext/` and holding no Timex code. For **Classic + extension** the app writes the stub over 35 bytes of the stock
+HOME ROM **in memory** and shows the 8K piece as a bank (`docs/EXTENSION_ROM.md`). The stock files are never
+changed. Whether a changed stock ROM may be passed on is **not settled**.

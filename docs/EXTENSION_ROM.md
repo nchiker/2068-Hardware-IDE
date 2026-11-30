@@ -117,3 +117,64 @@ down numbers above 65535; it now refuses them.
 **Not covered:** forced interrupts on the refusal path; `BREAK` during a command; calls to any routine other than
 these three; a routine that needs `HL` or `A` as given by the bank; typing a command and running it directly;
 tape, printer, second display file, other paging, Leap, real hardware. The chosen register is still left at `$11`.
+
+## Steps 3 and 4: `MOVE` in the ROM, and in the lab (2026-11-29)
+**Typing it** (classic keys; no setup, plain `RUN` is enough):
+| Wanted | Real 2068 keys | In the lab on a PC |
+|---|---|---|
+| `MOVE` (one keyword, not four letters) | Extended Mode, then SYMBOL SHIFT + 6 | **Alt**, then **Ctrl+6** |
+Then type `"put",0` as written. A space after `MOVE` or the comma does no harm. The key legend follows TSRun and has
+not been checked on a real 2068.
+
+**In the lab:** **ROM → Classic + extension**, or **Memory → BASIC demo**. No setup lines in BASIC:
+```
+10 PRINT "HELLO": MOVE "PUT",0
+20 CLS: PAUSE 60: MOVE "GET",0
+```
+- `MOVE "PUT",n` copies the stock screen (6,912 bytes at `$4000`) to added-memory bank n; `"GET"` brings it back.
+  Word and number are any BASIC expressions (either case); n must be a fitted bank. Everything else, and `CAT`,
+  `FORMAT`, `ERASE`, ends at "J Invalid I/O device".
+- The word is read from the ROM's calculator stack (flag, address, length), where the ROM has already put it.
+- The copy needs a second slot as a window: slot 5, or 4 or 6 if the stack is within 128 bytes of it. The slot's
+  bank and write protection are put back. **BASIC's stack does not move with `CLEAR`** on the 2068 (it stayed in
+  slot 3, as the manual says), so this guards only unusual cases.
+- The lab makes the changed ROM when it loads, from `roms/ts2068-0.rom` and two pieces of our own,
+  `roms/extension-stub.bin` and `roms/extension.bin` (`node rom-ext/build.mjs` remakes them; a test checks they
+  match the source). Only that exact HOME ROM is changed. Your own ROM files are never changed.
+- Choosing this ROM with 48K adds 128K, and says so.
+
+`node tests/ext-move.mjs` (35 checks): screens move exactly; twelve refusals leave memory alone; the program's own
+slot and write protection come back; RAM under the window is untouched; the stack forced into seven risky places;
+forced interrupts all through the command, 14 of them part-way through a copy, with both banks as without them;
+8x with the SCLD 2. `tests/page.mjs` covers the menu, the demo and a reload.
+
+**Speed test** (in the demo, and in the tests): one `MOVE "GET",0` is 200,964 T-states, **57 ms at 1x** in the
+simulator; the demo's 60 screens take 3.93 s there, loop included (by the ROM's frame counter, taken as 60 a
+second).
+
+**How it could be built** (nothing here has been tried): the registers and bank need the add-on board of
+`SCLD2.md` (bank logic and RAM, FPGA the natural route). The 32 changed bytes need a replaced HOME ROM (an EPROM in
+its place, if its package allows) or a board that overrides those addresses. **Not worked out.** The ports are
+still provisional.
+
+**Not covered:** typing a command and running it directly (not from a program); `BREAK` during a command; the
+second display file or an SCLD 2 picture (`MOVE` copies the stock screen only); tape, printer, cartridges or other
+paging during a command; Leap; real hardware. A command leaves the chosen register at `$11`.
+
+## Fixed: a number typed by hand did not work (found by the owner, 2026-11-29)
+The owner typed `MOVE "put",0` and got "invalid I/O device". **No number typed after the comma could work.** When a
+line is entered, the ROM stores a hidden binary copy after each number it checks; for these four commands it skipped
+everything after the comma, so there was no copy. All the tests passed because `demos/basic-tape.mjs` writes the
+copies itself, and the "accepted when entered" tests never ran the line. (Variables did not need a copy.)
+
+**Fix:** one more change, at `$25DB`: the call to the skip routine (`$2569`) becomes a call to check a numeric
+expression (`TEM6`, `$1BE5`). The whole change is now **35 bytes from `$25DB`** (38 available; 31 differ from stock).
+This replaces the "29 bytes" and "same as stock when entering lines" statements above:
+- When **entered**, what follows the comma must now be one numeric expression, on this ROM only, **whether or not the
+  new hardware is fitted**. The stock ROM accepts anything there (and then cannot run it).
+- A line entered on the stock ROM has no copies, so its typed numbers fail here until the line is entered again.
+- A later command that needs other things after the comma will need its own way of checking them.
+
+**Tests added:** three lines loaded without copies, entered through the ROM and run (the ROM stored each exactly as
+the builder does); `MOVE` typed with real key presses in the browser, directly and as a line followed by plain `RUN`.
+**Lesson:** a feature a person types must be tested by typing it; a tape made by our builder is not the same thing.

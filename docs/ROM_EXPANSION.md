@@ -98,6 +98,11 @@ without ",n" (entered through `EDIT`).
 4. **Error 19 is shared** with real use of these keywords, so the code also checks the words after `MOVE`.
 5. **The routine must live somewhere:** here `$8000`, under `CLEAR 32767`. An extension ROM or bank would free that.
 
+**Correction (2026-11-29):** on the stock ROM a number **typed by hand** after the comma gets no hidden binary copy,
+so `MOVE "PUT",0` as typed would not work with this method; it was only tested from tapes made by our builder, which
+adds the copies. (Seen in the bytes a typed line stores; this experiment was not rerun by typing.) Numbers held in
+variables need no copy. The extension ROM fixes this (`EXTENSION_ROM.md`, end).
+
 ### Step 2: `n` can be any numeric expression
 The code points `CH_ADD` (`$5C5D`) at the text after the comma, calls the ROM's `TEM6` (`$1BE5`, read a numeric
 expression) and `FP2BC` (`$3160`, to a whole number), then puts `CH_ADD` back and keeps `HL'` for BASIC. The bytes
@@ -116,4 +121,5 @@ at both addresses match the listing in `roms/ts2068-0.rom`. Tested: loop variabl
 real 2068 (which has no added memory, so there only the error-trapping half could be checked).
 
 ## Next: an extension ROM
-Design and the checks behind it: `EXTENSION_ROM.md`.
+Design, the checks behind it and what is built: `EXTENSION_ROM.md`. `MOVE` now works with no `ON ERR`; the
+experiment above is kept, with its tape (`demos/basic-move.tap`), but the lab's button runs the new demo.

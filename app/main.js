@@ -8,6 +8,7 @@ import { openStore } from './store.js';
 import { createLab } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
+import { withExtension } from '../core/extension-rom.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -45,6 +46,7 @@ const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2'
 
 function buildMachine() {
   const chosen = bundledRoms[settings.slots.rom];
+  // Your own ROM files never get the extension: it is made for the stock ROM.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
   machine = machineFor(settings.slots, roms, { piHost });
@@ -223,6 +225,11 @@ async function loadFile(file) {
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
 function setSlots(slots) {
+  // The extension's commands keep screens in added memory, so choosing it fits some. The app does its own setup.
+  if (slots.rom === 'stock-ext' && settings.slots.rom !== 'stock-ext' && slots.memory === 'stock-48k') {
+    slots = { ...slots, memory: 'plus-128k' };
+    say('Added 128K of memory for the extension ROM\'s MOVE command.');
+  }
   const romChanged = slots.rom !== settings.slots.rom;
   const partsChanged = ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);
   settings.slots = { ...slots };
@@ -251,6 +258,7 @@ async function runDemo(name, needs) {
   const bytes = await response.arrayBuffer();
   if (customRoms()) return say('Demos need the classic ROM: press Eject to take your own ROM out.', true);
   setSlots({ ...settings.slots, rom: 'stock', ...needs });
+  lab.show();
   if (paused) setPaused(false);
   await loadFile(new File([bytes], `${name}.tap`));
 }
@@ -400,6 +408,7 @@ async function rom(name) {
 async function start() {
   const pair = async (name) => ({ home: await rom(`${name}-0.rom`), ex: await rom(`${name}-1.rom`) });
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
+  bundledRoms['stock-ext'] = await withExtension(bundledRoms.stock, await rom('extension-stub.bin'), await rom('extension.bin'));
   store = await openStore();
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));

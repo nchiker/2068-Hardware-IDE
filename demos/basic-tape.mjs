@@ -13,7 +13,7 @@ const ORG = 32768;
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
-  ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['IF', 0xFA], ['TO', 0xCC]];
+  ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -51,9 +51,19 @@ export function basicTape(name, lines, code) {
   const block = (flag, data) => { const b = [flag, ...data]; return Uint8Array.from([...b, b.reduce((a, v) => a ^ v, 0)]); };
   const header = (type, title, length, p1, p2) =>
     block(0x00, [type, ...Buffer.from(title.padEnd(10).slice(0, 10)), length & 255, length >> 8, p1 & 255, p1 >> 8, p2 & 255, p2 >> 8]);
-  return toTap([header(0, name, basic.length, lines[0][0], basic.length), block(0xFF, basic),
-    header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
+  const program = [header(0, name, basic.length, lines[0][0], basic.length), block(0xFF, basic)];
+  if (code === null) return toTap(program);                  // BASIC alone
+  return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
 }
+
+// For the extension ROM: BASIC alone, with no setup lines at all. The last lines time 60 screen copies with the
+// ROM's frame counter (60 a second).
+export const EXTENSION_DEMO = [
+  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": MOVE "PUT",0'],
+  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": MOVE "PUT",1'],
+  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: MOVE "GET",a: PAUSE 60: MOVE "GET",a+b: NEXT i'],
+  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: MOVE "GET",0: NEXT i'],
+  [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
@@ -84,4 +94,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = assemble();
   writeFileSync(HERE + 'basic-move.tap', basicTape('basic-move', DEMO, code));
   console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
+  writeFileSync(HERE + 'ext-move.tap', basicTape('ext-move', EXTENSION_DEMO, null));
+  console.log(`ext-move: ${EXTENSION_DEMO.length} BASIC lines, no code; demos/ext-move.tap`);
 }

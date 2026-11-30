@@ -40,6 +40,9 @@ This serves the app on your computer only and opens it in your browser. No packa
 Pick **Memory** and **Video**, or press a demo button: up to 1,792K of banked RAM, and 256x192 pictures in 16 or
 256 colours. The stock ROM does not use them; programs do, through ports `$27` and `$2F`. See `docs/SCLD2.md`.
 
+**ROM → Classic + extension** adds `MOVE "PUT",n` and `MOVE "GET",n` to BASIC, which keep screens in added
+memory, with no setup in the program (`docs/EXTENSION_ROM.md`).
+
 ## Raspberry Pi
 Choose **Extras: Raspberry Pi hardware** to give 2068 programs a Pi's pins, clock and temperature (pretend ones
 unless run on a Pi with `tools/pi-bridge.py --gpio`, **not yet tried on a Pi**). See `docs/PI_HARDWARE.md`.

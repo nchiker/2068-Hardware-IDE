@@ -14,7 +14,7 @@ export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
 // Each slot lists what can be fitted. Slots with one choice are where later devices go.
 export const SLOTS = {
-  rom: ['stock', 'leap-v2'],
+  rom: ['stock', 'stock-ext', 'leap-v2'],
   speed: CPU_SPEEDS,
   contention: ['measured', 'fuse', 'none'],
   memory: ['stock-48k', 'plus-128k', 'plus-512k', 'plus-1792k'],
@@ -26,7 +26,7 @@ export const ADDED_KB = { 'stock-48k': 0, 'plus-128k': 128, 'plus-512k': 512, 'p
 export const MEMORY_LABELS = { 'stock-48k': '48K (stock)', 'plus-128k': '48K + 128K', 'plus-512k': '48K + 512K', 'plus-1792k': '48K + 1,792K' };
 export const VIDEO_LABELS = { scld: 'Stock SCLD', scld2: 'SCLD 2 (invented)' };
 export const EXTRAS_LABELS = { none: 'None', pi: 'Raspberry Pi hardware' };
-export const ROM_LABELS = { stock: 'Classic TS2068', 'leap-v2': 'Leap V2 (type in full)' };
+export const ROM_LABELS = { stock: 'Classic TS2068', 'stock-ext': 'Classic + extension', 'leap-v2': 'Leap V2 (type in full)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
 export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
 
@@ -77,7 +77,7 @@ export async function sha256(bytes) {
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
 // The machine returned has added = { memory, video }: the invented parts, or null.
-export function machineFor(slots, roms, { piHost, extensionRom = null, ...options } = {}) {
+export function machineFor(slots, roms, { piHost, extensionRom = roms.extension ?? null, ...options } = {}) {
   const kb = ADDED_KB[slots.memory] ?? 0;
   let video = null, memory = null;
   const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
@@ -85,7 +85,7 @@ export function machineFor(slots, roms, { piHost, extensionRom = null, ...option
   const extra = [];
   const build = () => {
     const parts = [];
-    if (kb || video || extensionRom) {                     // extensionRom: used by tests only, so far
+    if (kb || video || extensionRom) {                     // the extension ROM is a bank in the mapper
       memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, extension: extensionRom });
       extra.push(memory);                                  // its memory slots serve video RAM too
       parts.push(memory);

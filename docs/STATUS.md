@@ -1,10 +1,22 @@
 # Status
 
+## Owner's first typed `MOVE` failed; fixed (2026-11-29)
+Hand-typed numbers after the comma never worked: my tests used tapes that supplied what typing does not
+(`EXTENSION_ROM.md`, end). The ROM change is now 35 bytes from `$25DB`. Typed in the browser test: **Alt, Ctrl+6**,
+then `"put",0`; plain `RUN`.
+- **Waiting for the owner:** to try typing it again.
+
+## Extension ROM, steps 3 and 4: `MOVE` works, and is in the lab (2026-11-29)
+**ROM → Classic + extension**, or **Memory → BASIC demo**. No setup lines. Details and limits: `EXTENSION_ROM.md`,
+end. `ext-move` 35 / 35. On branch `extension-rom`; `main` does not have the extension ROM.
+- **The lab design is now usable.** Next in the agreed order: **Timex's expansion banks**.
+- **Waiting for the owner:** to try it; whether to commit and merge; which commands come next (storage and
+  network were to follow the 2060's channels and streams, not studied); the start palette (`SCLD2.md`); the port
+  check on the real 2068s (`$27` `$2F` are still provisional); rights, before anything is published.
+
 ## Extension ROM, build step 2: ROM routines from the bank, in tests only (2026-11-29)
 The bank reads `a+b` and the like with the stock ROM's routines, with **no extra HOME ROM bytes**. Errors name the
 right line with no help from BASIC. `extension` 40 / 40. Results and limits: `EXTENSION_ROM.md`, end.
-- **Next:** step 3, `MOVE "PUT",n` / `MOVE "GET",n` in the bank. It must also read the text `"PUT"`, which is on
-  the ROM's calculator stack (not yet tried). Then step 4, the lab's ROM menu choice and demo.
 
 ## Extension ROM, build step 1: done, in tests only (2026-11-29)
 BASIC goes into ROM bank `$F0` and back through a 29-byte change at `$25E1`, applied in memory. `extension` 25 / 25.

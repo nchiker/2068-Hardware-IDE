@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor } from '../core/config.js';
 import { EXTENSION_BANK, STOCK } from '../core/mapper.js';
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
-import { build, WAYIN, PATCHEND } from '../rom-ext/build.mjs';
+import { build, PATCHFROM, WAYIN, PATCHEND } from '../rom-ext/build.mjs';
 import { basicTape } from '../demos/basic-tape.mjs';
 import { homeRom, exRom, screenText, checker } from './lib.mjs';
 
@@ -12,7 +12,7 @@ const { check, done } = checker();
 const stock = PRESETS[0].slots, with128 = { ...stock, memory: 'plus-128k' };
 const romFile = new URL('../roms/ts2068-0.rom', import.meta.url);
 const before = readFileSync(romFile);
-const ext = build(homeRom);
+const ext = build(homeRom, { probe: true });          // the way in, ROM calls and way out; MOVE itself: ext-move.mjs
 const patched = { home: ext.home, ex: exRom }, plain = { home: homeRom, ex: exRom };
 const fitted = (slots = stock) => machineFor(slots, patched, { extensionRom: ext.extension });
 const MARK = 40000, SLOT1 = 1;
@@ -22,10 +22,10 @@ const text = (m) => screenText(m).filter(Boolean).join(' | ');
 // ---- what is changed ---------------------------------------------------------------------------------------------
 {
   const changed = [...ext.home.keys()].filter((i) => ext.home[i] !== homeRom[i]);
-  check('the stub fits what the jump skips', ext.stub.length <= PATCHEND - WAYIN, `${ext.stub.length} of ${PATCHEND - WAYIN} bytes`);
+  check('the change fits the space', ext.stub.length <= PATCHEND - PATCHFROM, `${ext.stub.length} of ${PATCHEND - PATCHFROM} bytes`);
   check('no byte outside the stub is changed, and the ROM file is untouched',
-    changed.every((i) => i >= WAYIN && i < WAYIN + ext.stub.length) && readFileSync(romFile).equals(before), `${changed.length} bytes differ`);
-  check('the bank holds the same stub at the same place', ext.stub.every((v, i) => ext.extension[WAYIN - 0x2000 + i] === v));
+    changed.every((i) => i >= PATCHFROM && i < PATCHFROM + ext.stub.length) && readFileSync(romFile).equals(before), `${changed.length} bytes differ`);
+  check('the bank holds the same stub at the same place', ext.stub.subarray(WAYIN - PATCHFROM).every((v, i) => ext.extension[WAYIN - 0x2000 + i] === v));
   check('the way out ends where the stock ROM has a RET', homeRom[ext.leaveAt] === 0xC9, `$${ext.leaveAt.toString(16)}`);
   const other = Uint8Array.from(homeRom); other[WAYIN + 5] ^= 1;
   let refused = '';
@@ -127,6 +127,9 @@ for (const word of ['CAT', 'FORMAT', 'MOVE', 'ERASE']) {
     press([6, 0]);                                                                  // ENTER
     return m.bus.peek(word(0x5C59)) === 0x0D;
   };
+  // The one difference: after the comma the changed ROM wants a number, where the stock ROM takes anything.
+  const after = ['MOVE "PUT",x$', 'MOVE "PUT",1,2'].map((line) => [entered(plain, line), entered(patched, line)]);
+  check('entering lines: what follows the comma must now be one numeric expression', JSON.stringify(after) === '[[true,false],[true,false]]', JSON.stringify(after));
   const results = ['MOVE "PUT",1', 'MOVE "PUT"'].map((line) => [entered(plain, line), entered(patched, line)]);
   check('entering lines: the same ones are accepted and refused as with the stock ROM', JSON.stringify(results) === '[[true,true],[false,false]]', JSON.stringify(results));
 }
@@ -134,7 +137,7 @@ for (const word of ['CAT', 'FORMAT', 'MOVE', 'ERASE']) {
 // ---- interrupts at every step of the way in, in the bank and on the way out ----------------------------------------------------
 {
   const m = program(fitted()), s = m.cpu.state;
-  const inStub = () => s.pc >= WAYIN && s.pc < WAYIN + ext.stub.length + 3;
+  const inStub = () => s.pc >= WAYIN && s.pc < PATCHFROM + ext.stub.length + 3;
   const inBank = () => m.added.memory.slots[SLOT1] === EXTENSION_BANK;
   const places = new Set();
   let taken = 0, screen = '';

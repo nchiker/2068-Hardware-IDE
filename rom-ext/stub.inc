@@ -7,8 +7,11 @@ EXTREG     equ $1B              ; extension ROM version
 EXTVERSION equ 1
 EXTBANK    equ $F0
 STOCKBANK  equ $FF
+PATCHFROM  equ $25DB            ; first byte changed
 WAYIN      equ $25E1
 PATCHEND   equ $2601            ; first byte that must stay as it is
+TEM6       equ $1BE5            ; read, or when entering a line check, a numeric expression
+ENDCHECK   equ $1B44            ; when entering a line: the statement must end here
 IOERROR    equ $2567            ; the stock "invalid I/O device"
 
         MACRO STUB

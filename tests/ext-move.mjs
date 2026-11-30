@@ -1,0 +1,206 @@
+// Extension ROM, step 3: MOVE "PUT",n and MOVE "GET",n done by the ROM bank, and the pieces the lab loads. The way
+// in, the ROM calls and the way out are tested by tests/extension.mjs. Needs sjasmplus.      node tests/ext-move.mjs
+import { readFileSync } from 'node:fs';
+import { PRESETS, machineFor, bootsStockRom, memoryMap } from '../core/config.js';
+import { EXTENSION_BANK } from '../core/mapper.js';
+import { withExtension, WAYIN } from '../core/extension-rom.js';
+import { build } from '../rom-ext/build.mjs';
+import { basicTape, tokenize, EXTENSION_DEMO } from '../demos/basic-tape.mjs';
+import { homeRom, exRom, screenText, checker } from './lib.mjs';
+
+const { check, done } = checker();
+const stock = PRESETS[0].slots, with128 = { ...stock, rom: 'stock-ext', memory: 'plus-128k' };
+const file = (name) => new Uint8Array(readFileSync(new URL(`../roms/${name}`, import.meta.url)));
+const built = build(homeRom);
+const roms = await withExtension({ home: homeRom, ex: exRom }, file('extension-stub.bin'), file('extension.bin'));
+
+// ---- the pieces the lab loads ---------------------------------------------------------------------------------------
+check('the saved pieces are the ones the source builds today',
+  Buffer.from(file('extension-stub.bin')).equals(Buffer.from(built.stub)) && Buffer.from(file('extension.bin')).equals(Buffer.from(built.extension)));
+check('the lab makes the same changed ROM, and leaves the stock one alone', Buffer.from(roms.home).equals(Buffer.from(built.home)) && roms.home[WAYIN] !== homeRom[WAYIN] && homeRom[WAYIN] === 0xC3);
+{
+  const other = Uint8Array.from(homeRom); other[0x100] ^= 1;
+  const refused = await withExtension({ home: other, ex: exRom }, built.stub, built.extension).then(() => '', (error) => error.message);
+  check('a HOME ROM that differs anywhere is refused', refused.includes('stock HOME ROM only'), refused);
+}
+check('it starts, in the lab\'s own start-up check, at 1x and 8x', bootsStockRom(with128, roms).boots && bootsStockRom({ ...with128, speed: 8 }, roms).boots);
+
+// ---- BASIC programs, loaded by the ROM from tape ----------------------------------------------------------------------
+const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
+const text = (m) => screenText(m).filter(Boolean).join(' | ');
+function load(bytes, slots = with128) {
+  const m = machineFor(slots, roms);
+  run(m, 200);
+  const error = m.tape.insert(bytes);
+  if (error) throw new Error(error);
+  const press = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); run(m, 6); m.keyboard.matrix.fill(0x1F); run(m, 6); };
+  press([6, 3]); press([7, 1], [5, 0]); press([7, 1], [5, 0]); press([6, 0]);       // LOAD "" ENTER
+  return m;
+}
+const ENDED = /, \d+:\d+$/;
+function finish(m, limit = 8000) {
+  for (let i = 0; i < limit; i++) { m.runFrame(); if (i % 50 === 0 && ENDED.test(text(m))) break; }
+  run(m, 50);
+  return text(m);
+}
+const program = (lines, slots) => load(basicTape('move', lines, null), slots);
+const bank = (m, n, from = 0, to = 6912) => Buffer.from(m.added.memory.ram.subarray(n * 8192 + from, n * 8192 + to));
+const TWO = 'CLS: PRINT : PRINT : PRINT "FIRST": MOVE "PUT",0: CLS: PRINT : PRINT : PRINT "SECOND": MOVE "PUT",15';
+
+{
+  const m = program([[10, TWO], [20, 'MOVE "GET",0: STOP']]), screen = finish(m);
+  check('PUT and GET move the screen, with no setup lines at all', screen.includes('FIRST') && !screen.includes('SECOND') && screen.includes('STOP statement, 20:'), screen);
+  check('PUT fills the bank asked for with 6,912 bytes and no more', bank(m, 0, 0, 6144).some(Boolean) && bank(m, 15, 0, 6144).some(Boolean) && !bank(m, 0).equals(bank(m, 15)) && bank(m, 0, 6912, 8192).every((v) => v === 0) && bank(m, 1, 0, 8192).every((v) => v === 0));
+}
+{
+  const m = program([[10, TWO], [20, 'LET a$="get": LET n=5: MOVE a$,n*3'], [30, 'MOVE "P"+"UT",VAL "n+2": MOVE "g"+"ET",0'], [40, 'STOP']]), screen = finish(m);
+  check('the word can be a string variable or a sum, in either case; the number any expression', screen.includes('FIRST') && screen.includes('STOP statement, 40:') && bank(m, 7).subarray(0, 6144).equals(bank(m, 15).subarray(0, 6144)), screen);
+}
+for (const [label, line, slots] of [
+  ['a bank that is not fitted', 'MOVE "PUT",16'],
+  ['bank 300', 'MOVE "PUT",300'],
+  ['bank 256, whose low byte is 0', 'MOVE "PUT",256'],
+  ['a negative bank', 'LET n=0: MOVE "PUT",n-1'],
+  ['a word we do not know', 'MOVE "ZAP",0'],
+  ['two letters', 'MOVE "PU",0'],
+  ['four letters', 'MOVE "PUTS",0'],
+  ['an empty word', 'MOVE "",0'],
+  ['no added memory', 'MOVE "PUT",0', { ...with128, memory: 'stock-48k' }],
+  ['CAT', 'CAT "PUT",0'], ['FORMAT', 'FORMAT "PUT",0'], ['ERASE', 'ERASE "PUT",0'],
+]) {
+  const m = program([[10, `${line}: PRINT "CARRIED ON"`], [20, 'STOP']], slots), screen = finish(m);
+  const untouched = !m.added.memory.ram.some(Boolean);
+  check(`stops with the stock report, nothing moved: ${label}`, /J Invalid I\/O device, 10:\d$/.test(screen) && !screen.includes('CARRIED ON') && untouched && m.added.memory.slots.every((s) => s === 0xFF), screen);
+}
+
+// ---- lines as a person TYPES them -------------------------------------------------------------------------------------
+// A typed line has no hidden number copies until the ROM's syntax check adds them. The tape builder adds them itself,
+// so it cannot stand in for typing (a first version passed every test and failed the owner's first typed command).
+// Here each line is loaded WITHOUT the copies, brought down with EDIT and entered, so the ROM does the work.
+{
+  const raw = (line) => {                                    // the line's text with keywords as tokens, numbers bare
+    const full = tokenize(line), bare = [];
+    for (let i = 0; i < full.length; i++) { if (full[i] === 0x0E) i += 5; else bare.push(full[i]); }
+    return bare;
+  };
+  for (const line of ['MOVE "PUT",0', 'MOVE "PUT",7+8', 'LET b=2: MOVE "PUT",b*3+1']) {
+    const marked = [10, 'x'.repeat(raw(line).length)];       // a placeholder of the same length, then overwritten
+    const bytes = basicTape('typed', [[5, 'STOP'], marked], null), at = bytes.findIndex((v, i) => v === 0x78 && bytes[i + 1] === 0x78);
+    bytes.set(raw(line), at);
+    for (let i = 0; i < bytes.length;) { const n = bytes[i] | (bytes[i + 1] << 8), start = i + 2; bytes[start + n - 1] = bytes.subarray(start, start + n - 1).reduce((a, v) => a ^ v, 0); i = start + n; }
+    const m = load(bytes);
+    finish(m);
+    const word = (a) => m.bus.peek(a) | (m.bus.peek(a + 1) << 8);
+    const stored = () => { let a = word(0x5C53); a += 4 + word(a + 2); const n = word(a + 2); return Array.from({ length: n - 1 }, (_, i) => m.bus.peek(a + 4 + i)); };
+    const hold = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); run(m, 8); m.keyboard.matrix.fill(0x1F); run(m, 40); };
+    const wasBare = stored().join() === raw(line).join();
+    m.memory.ram[0x5C49] = 10; m.memory.ram[0x5C4A] = 0;
+    hold([0, 0], [3, 0]);                                    // EDIT
+    hold([6, 0]);                                            // ENTER
+    const entered = stored().join() === tokenize(line).join();
+    hold([2, 3]); hold([3, 0]); hold([4, 0]); hold([6, 0]);  // RUN 10 (line 5 only stops the load)
+    const screen = finish(m, 1500);
+    check(`entered through the ROM, then run: ${line}`, wasBare && entered && screen.includes('0 OK, 10:') && m.added.memory.ram.some(Boolean), `bare ${wasBare}, ROM stored it as the builder does ${entered} | ${screen}`);
+  }
+}
+
+// ---- what the command must leave as it found it ------------------------------------------------------------------------
+{
+  // The program shows its own bank 2 in slot 5, and write-protects slots 4, 5 and 6.
+  const m = program([[10, 'OUT 39,21: OUT 47,2: OUT 39,25: OUT 47,112'], [20, 'PRINT : PRINT "KEPT": MOVE "PUT",9'], [30, 'STOP']]), screen = finish(m);
+  check("a program's own slot and write protection come back, and PUT works through them", m.added.memory.slots[5] === 2 && m.added.memory.read(0x19) === 112 && bank(m, 9, 0, 6144).some(Boolean) && bank(m, 2, 0, 8192).every((v) => v === 0), `${m.added.memory.slots} protect ${m.added.memory.read(0x19)} ${screen}`);
+}
+{
+  const m = program([[10, 'CLEAR 32767: POKE 33000,11: POKE 41000,22: POKE 50000,33'], [20, `${TWO}: MOVE "GET",0`], [30, 'PRINT PEEK 33000;" ";PEEK 41000;" ";PEEK 50000: STOP']]), screen = finish(m);
+  check('ordinary RAM under the windows is not touched', screen.includes('11 22 33'), screen);
+}
+
+// ---- the stack wherever CLEAR puts it ------------------------------------------------------------------------------------
+// Watch each copy: the window's slot must not hold the stack, and what lands must be what was there.
+function watched(m, forceInterrupts = false) {
+  const s = m.cpu.state, mapper = m.added.memory, seen = { copies: 0, windows: new Set(), stacks: new Set(), taken: 0, places: new Map(), cut: new Set(), midCopy: 0 };
+  let slotsBefore = null;
+  for (let step = 0; step < 60000000; step++) {
+    const inBank = mapper.slots[1] === EXTENSION_BANK;
+    if (inBank && s.pc === built.labels.copy) slotsBefore = true;
+    if (inBank && s.pc === built.labels.copied && slotsBefore) {
+      slotsBefore = null;
+      seen.copies++;
+      const window = [4, 5, 6].find((n) => mapper.slots[n] !== 0xFF);
+      seen.windows.add(window);
+      seen.stacks.add(s.sp >>> 13);
+    }
+    if (forceInterrupts && s.iff1 && (inBank || (s.pc >= WAYIN && s.pc < 0x25DB + built.stub.length + 3) || s.pc === built.leaveAt)) {
+      // every address twice; and the long copy again every 500 bytes, once at each point (the handler comes back
+      // to the same one)
+      const key = `${inBank}:${s.pc}`, count = seen.places.get(key) ?? 0;
+      const left = (s.b << 8) | s.c, midCopy = s.pc === built.labels.copied - 2 && left % 500 === 250 && !seen.cut.has(left);
+      if ((count < 2 || midCopy) && m.cpu.irq()) { seen.places.set(key, count + 1); seen.taken++; if (midCopy) { seen.cut.add(left); seen.midCopy++; } }
+    }
+    m.stepInstruction();
+    if (step % 200000 === 0 && ENDED.test(text(m))) break;
+  }
+  run(m, 20);
+  return { ...seen, screen: text(m) };
+}
+const THERE_AND_BACK = [[20, TWO], [30, 'FOR i=1 TO 3: MOVE "GET",0: MOVE "GET",15: NEXT i: MOVE "GET",0'], [40, 'STOP']];
+{
+  const m = program([[10, 'CLEAR 47999'], ...THERE_AND_BACK]), r = watched(m);
+  check("BASIC's stack stays in slot 3 even after CLEAR 47999, and the window is slot 5", r.copies === 9 && [...r.stacks].join() === '3' && [...r.windows].join() === '5' && r.screen.includes('FIRST'), `stack in slot ${[...r.stacks]}, window ${[...r.windows]}`);
+}
+// So put the stack in harm's way by force. Once the ROM calls are done, the command needs only two words of it:
+// move them (as machine code with a stack of its own might have), run the command, and put the stack back.
+for (const [where, expected] of [[0x9000, 5], [0xB000, 4], [0xD000, 5], [0x9FF0, 6], [0xA030, 6],          // within the margin of the slot 4 / 5 edge: both are ruled out
+  [0xBFF0, 4], [0xC040, 4]]) {
+  const m = program([[10, 'PRINT : PRINT "MOVED": MOVE "PUT",3: CLS: MOVE "GET",3'], [20, 'STOP']]), s = m.cpu.state, mapper = m.added.memory;
+  let home = 0, window = null, moved = 0;
+  for (let step = 0; step < 40000000; step++) {
+    const inBank = mapper.slots[1] === EXTENSION_BANK;
+    if (inBank && s.pc === built.labels.got) {
+      home = s.sp;
+      for (let i = 0; i < 4; i++) m.memory.ram[where + i] = m.bus.peek(home + i);
+      s.sp = where; moved++;
+    }
+    if (inBank && s.pc === built.labels.copied) window = [4, 5, 6].find((n) => mapper.slots[n] !== 0xFF);
+    m.stepInstruction();
+    if (home && s.pc === 0x1AB9 && mapper.slots[1] !== EXTENSION_BANK) { s.sp = home + 4; home = 0; }
+    if (step % 200000 === 0 && ENDED.test(text(m))) break;
+  }
+  run(m, 20);
+  const screen = text(m);
+  check(`stack forced to $${where.toString(16)}: the window is slot ${expected}, clear of it`, moved === 2 && window === expected && screen.includes('MOVED') && screen.includes('STOP statement, 20:') && mapper.slots.every((n) => n === 0xFF), `window ${window} | ${screen}`);
+}
+{
+  const m = program(THERE_AND_BACK), r = watched(m, true);
+  const clean = program(THERE_AND_BACK);
+  finish(clean);
+  check('forced interrupts all through the command, including part-way through the copies',
+    r.screen.includes('STOP statement, 40:') && r.screen.includes('FIRST') && r.taken > 150 && r.midCopy >= 13 && bank(m, 0).equals(bank(clean, 0)) && bank(m, 15).equals(bank(clean, 15)),
+    `${r.taken} interrupts, ${r.midCopy} part-way through a copy; both banks as without them`);
+}
+{
+  const m = program([...THERE_AND_BACK], { ...with128, speed: 8, video: 'scld2' }), screen = finish(m);
+  check('at 8x with the SCLD 2 fitted', screen.includes('FIRST') && screen.includes('STOP statement, 40:'), screen);
+  check('the memory map calls the bank by its name', (() => { m.added.memory.write(0x11, EXTENSION_BANK); const name = memoryMap(m)[1].kind; m.added.memory.write(0x11, 0xFF); return name === 'Extension ROM'; })());
+}
+
+// ---- the demo, and the speed test in it ---------------------------------------------------------------------------------
+{
+  const shipped = new Uint8Array(readFileSync(new URL('../demos/ext-move.tap', import.meta.url)));
+  check('the shipped demo tape is the one the source makes', Buffer.from(shipped).equals(Buffer.from(basicTape('ext-move', EXTENSION_DEMO, null))));
+  const screen = finish(load(shipped), 12000);
+  const seconds = Number(/IN (\d+(\.\d+)?) SECONDS/.exec(screen.replace(/ \| /g, ' '))?.[1]);
+  check('the demo runs to its end and times 60 screens', screen.includes('60 SCREENS FROM ADDED MEMORY') && screen.includes('STOP statement, 50:') && seconds > 1 && seconds < 10, `${seconds} s at 1x`);
+}
+{
+  const m = program([[10, 'MOVE "GET",0: STOP']]), s = m.cpu.state, mapper = m.added.memory;
+  let from = 0, spent = 0;
+  for (let step = 0; step < 20000000 && !spent; step++) {
+    const was = mapper.slots[1] === EXTENSION_BANK;
+    if (s.pc === WAYIN && !from) from = m.bus.ticks;
+    m.stepInstruction();
+    if (from && s.pc === 0x1AB9 && !was) spent = (m.bus.ticks - from) / m.bus.clockDiv;
+  }
+  check('speed: one whole command, ROM calls and copy', spent > 140000 && spent < 400000, `${Math.round(spent)} T-states, ${(spent / 3528000 * 1000).toFixed(0)} ms at 1x`);
+}
+done();
