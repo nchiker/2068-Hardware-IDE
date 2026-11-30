@@ -2,6 +2,7 @@
 // Is a candidate ROM pair the same as the stock ROM to a BASIC user?   docs/ROM_TESTS_DESIGN.md
 //   node tests/rom-compare.mjs --home C0.rom --ex C1.rom [--ref-home R0 --ref-ex R1] [--only TEXT]
 //        [--log out/rom-compare.log] [--verbose] [--jobs N] [--full-control] [--extra-mutant home:OFFSET:BYTE]
+//        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine) })
 // Exit: 0 same; 1 differences; 2 run not valid.
 "use strict";
 
@@ -9,7 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 // Node exits with 1 on an uncaught error, which here would mean "differences". So every such path says 2.
@@ -24,7 +25,7 @@ if (isMainThread) {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CASES = new URL('./rom-compare/cases/', import.meta.url);
 const MOST_JOBS = 4, IDENTITY_SAMPLE = 8, EXTRA_MUTANT_CASE = 'control-mixed';
-const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'extra-mutant'];
+const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'extra-mutant', 'fit'];
 const FLAG_OPTIONS = ['verbose', 'full-control'];
 const USAGE = 'usage: node tests/rom-compare.mjs --home C0.rom --ex C1.rom [--ref-home R0 --ref-ex R1] [--only TEXT] [--log FILE] [--verbose] [--jobs N] [--full-control]';
 
@@ -77,6 +78,7 @@ async function createRunner(paths) {
   const allow = (await import('./rom-compare/allow.mjs')).default;
   const channels = await rig.loadChannels();
   const roms = loadRoms(paths), cases = await loadCases();
+  if (paths.fit) roms.cand.fit = (await import(pathToFileURL(paths.fit).href)).default;
   const refRig = rig.createRig(roms.ref, { channels });
   if (refRig.bootProblem) throw new Error(`the REFERENCE does not boot: ${refRig.bootProblem}`);
   let candRig = null, twinRig = null;
@@ -152,6 +154,7 @@ async function main() {
     const paths = {
       home: resolve(args.home), ex: resolve(args.ex),
       refHome: resolve(args['ref-home'] ?? `${ROOT}roms/ts2068-0.rom`), refEx: resolve(args['ref-ex'] ?? `${ROOT}roms/ts2068-1.rom`),
+      fit: args.fit === undefined ? null : resolve(args.fit),
     };
     const jobs = args.jobs === undefined ? Math.min(MOST_JOBS, availableParallelism()) : Number(args.jobs);
     if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs must be 1 or more');
@@ -163,7 +166,8 @@ async function main() {
     results.candidate = side([paths.home, paths.ex], roms.cand);
     const quote = (s) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
     const refArgs = args['ref-home'] || args['ref-ex'] ? ` --ref-home ${quote(paths.refHome)} --ref-ex ${quote(paths.refEx)}` : '';
-    results.repro = (id) => `node tests/rom-compare.mjs --home ${quote(args.home)} --ex ${quote(args.ex)}${refArgs} --only ${id === 'boot' ? 'boot' : quote(id)}`;
+    const fitArgs = args.fit === undefined ? '' : ` --fit ${quote(args.fit)}`;
+    results.repro = (id) => `node tests/rom-compare.mjs --home ${quote(args.home)} --ex ${quote(args.ex)}${refArgs}${fitArgs} --only ${id === 'boot' ? 'boot' : quote(id)}`;
 
     const runner = await createRunner(paths);
     results.channels = runner.channels.supported;

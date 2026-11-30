@@ -1,0 +1,128 @@
+{
+ "hangman": {
+  "start": "1a898186099a8eb2",
+  "guess-e": "c125e31b144f0a6b",
+  "guess-a": "48c4c3263d7ee170"
+ },
+ "mastermind": {
+  "prompt": "16636aa37030ea0a",
+  "guess-1": "03421fcc09cce91b",
+  "guess-2": "060b08f66636f696"
+ },
+ "startrek": {
+  "title": "97a5b6f721e49bf9",
+  "orders": "c17e109422bad53c",
+  "status": "31eb0782b8fa0d00"
+ },
+ "checkers": {
+  "early": "1fe561c0f48f2a28",
+  "board": "cef4096cdf7fe4c9"
+ },
+ "frogger": {
+  "game": "947bb08b1b814ac9",
+  "after-7": "4aa1536a5bb9adb2",
+  "after-5": "74cd41d0bf03d489"
+ },
+ "plot3d": {
+  "partly": "d7e86bc4098c2a3a",
+  "drawn": "55fc3ccf93d242eb"
+ },
+ "androids": {
+  "title": "d4db3709cb9a4d7c",
+  "maze": "429ae19a277f519e",
+  "right": "fa62ed4841252431",
+  "down": "3aa7db6cb43392f6",
+  "fire": "be75f9b8bcd46e3d"
+ },
+ "crazybugs": {
+  "title": "2f07457b3ae67722",
+  "maze": "b4e845909b7bd115",
+  "after-p": "38b45417fce9fb8a",
+  "after-keys": "4373eb440a3a2712"
+ },
+ "pinball": {
+  "title": "2eb881ebf35edca8",
+  "menu": "107a89ef6a9ed554",
+  "table": "2219841226680622",
+  "ball": "8f582cfa8cf55c9a"
+ },
+ "cyberzone": {
+  "demo": "e4009a788e6c5f72",
+  "new-game": "2165af81cd991fa5",
+  "later": "cbbe405e1403b6f5"
+ },
+ "minesweeper": {
+  "menu": "2fb09ec9136cfb14",
+  "board": "6d21042688718327",
+  "pointer": "85b61d1efe65ea29"
+ },
+ "dragmaster": {
+  "ready": "18621b8863fcfeb9",
+  "revs": "2cd232c2cdd9611b",
+  "gear-1": "f0e44a3e6e5ad5d2",
+  "gear-2": "68da5309a1e5a766"
+ },
+ "gulpman": {
+  "menu": "237e4a7ba99c5d78",
+  "start": "c0e669e56ead6bac",
+  "play": "176c8aeb1bf20af9"
+ },
+ "timegate": {
+  "scores": "bc0bc6dc907cdc2e",
+  "select": "0d32d1ad8e26bdc4",
+  "cockpit": "8b7547b3282fe6db"
+ },
+ "disassembler": {
+  "menu": "8120848d5ef5ba4c",
+  "range": "9ee8029a8ef9239b",
+  "listing": "08dab860f5d0d153"
+ },
+ "zeus": {
+  "ready": "ed3772674d36223f",
+  "listing": "47709c8e656be24b"
+ },
+ "renumber": {
+  "done": "8f7c0287077467e4",
+  "listed": "d434163413f5ce6d"
+ },
+ "hotz": {
+  "printer": "c6b7c116197b02a3",
+  "listing": "36015352b9956ed5"
+ },
+ "pascal": {
+  "compiled": "b415956e765b83d4",
+  "ran": "1d96445ceb9d8990"
+ },
+ "figforth": {
+  "prompt": "9f8dc60115bf1e16",
+  "sum": "8706dbf613e9e438"
+ },
+ "musicola": {
+  "menu": "576023c6a53d96b0",
+  "practice": "128df35659a3263d",
+  "notes": "128df35659a3263d"
+ },
+ "cart-flight": {
+  "cockpit": "98a42a34b87c0ab2",
+  "power": "ce4ed79e7518018a",
+  "later": "ee7d34624a1b2f8a"
+ },
+ "cart-chess": {
+  "level": "53b6efa926f092fc",
+  "reply": "bddb815fc361c09c"
+ },
+ "cart-toolkit": {
+  "menu": "b4766ecacf6d8951",
+  "first": "039a998c9510c35f",
+  "second": "6a85f43fd385df2b"
+ },
+ "cart-budgeter": {
+  "title": "359021297f2d202d",
+  "menu": "714acd7a4fd888ce",
+  "entered": "c51d8eb302589adb"
+ },
+ "cart-mterm": {
+  "menu": "2f851e08bb16a324",
+  "ink": "1ede96b17f7d7964"
+ }
+}

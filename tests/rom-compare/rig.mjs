@@ -193,8 +193,10 @@ function createSession(roms, channelModule, options = {}) {
   const recorder = createRecorder();
   const channels = new Map();
   for (const name of channelModule.supported) channels.set(name, channelModule.createChannel(name));
-  const extra = [...[...channels.values()].flatMap((c) => c.devices ?? []), recorder.catchAll];
+  const fitted = roms.fit?.() ?? null;                        // extra hardware for this side (--fit)
+  const extra = [...[...channels.values()].flatMap((c) => c.devices ?? []), ...(fitted?.extra ?? []), recorder.catchAll];
   const machine = createMachine({ homeRom: roms.home, exRom: roms.ex, extra });
+  fitted?.attach(machine);
   machine.video.videoOn = false;                              // only memory is compared
   recorder.attach(machine, [...channels.values()]);
   if (options.dirty !== undefined) {

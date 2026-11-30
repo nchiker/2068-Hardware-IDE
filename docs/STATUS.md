@@ -1,8 +1,20 @@
 # Status
 
-## RESUME HERE: handoff (2026-11-30, early)
+## RESUME HERE: handoff (2026-11-30)
 Read this, then **`ROM_PLAN.md`** (agreed by the owner). Older sections below are history:
 their "next" and "waiting" lines are out of date.
+
+**Where it stands:** branch `basic-video`, work committed there; `main` unchanged; **nothing pushed** (ask first).
+The ROM plan's steps 1 and 2 are done in the simulator. No real hardware design exists for the `*` switch.
+
+**Next task (step 2b):** replace the proof command `INK * n` with one made-up **`*name`** command, and show its
+error can be told safely from every other. Not shown yet; `STAR_OPTIONS.md` warns that some other commands may
+fail with the same stack shape, so the hardware may need to note the fetch before `$1BED` (a guess). Same bar as
+step 2: typed with real keys, stored, listed, run; after `:` and `THEN`, typed into a program that **already has
+lines**; variables, loops, `GO SUB`, `ON ERR`, `BREAK`, reports; other errors passed through unchanged; then the
+comparison and the program set with it fitted. After `*`, letter keys give letters, in lower case unless Caps Lock
+is on, so match either case. The name's end needs a rule. Then **step 3** (foundations on paper), which ends when
+the owner agrees. Also offered, not asked for: put the command in the lab so the owner can type it.
 
 **Direction (owner, in order given; later ones win)**
 - Features should be reachable from BASIC. Raspberry Pi 400 first; GPIO pins parked.
@@ -30,19 +42,32 @@ their "next" and "waiting" lines are out of date.
 - **`*` tested (main session):** 18 commands followed by `*` are refused at line entry through `RST 8`, direct and
   numbered; `REM *` is accepted. Accepting, storing and running such a line is **not shown**.
 
-**Owner decided (2026-11-30):** high compatibility is the main goal; new forms use `*`; start steps 1 and 2; commit on
-`basic-video`, leave `main`. **Three versions** of the classic ROM: stock unchanged; the plan (compatible); and a
-reworked one that may change and move code, keeping BASIC programs working. See `ROM_PLAN.md` (Version 3's
-definition of "BASIC program" there is proposed, not confirmed).
+**Owner decided (2026-11-30):**
+- High compatibility is the main goal; new forms use `*`; commit on `basic-video`, leave `main`.
+- **Three versions** of the classic ROM: 1 stock unchanged; 2 the plan (compatible); 3 reworked, may change and
+  move code, keeping 100% of BASIC programs as closely as possible.
+- **Command form: `*name`.** (Owner leaned to "name *", said either was fine, asked which reads cleaner; Claude's
+  pick, with reasons, is in `ROM_PLAN.md`.)
+- **Bug fixes:** Version 1 none; Version 2 only freezes, resets and corruption, when a fix is unlikely to break
+  working software; Version 3 most, unless BASIC programs rely on them. Changed arithmetic needs its own yes.
+- **Version 3 "BASIC program":** keeps what BASIC programs normally use (list in `ROM_PLAN.md`), including common
+  `PEEK` / `POKE` places; not promised: machine code, `USR` into the ROM, `PEEK` of ROM code, exact speed.
 
-**State:** branch `basic-video`, committed, **not pushed**; `main` unchanged. It holds the `FORMAT` / `ERASE`
-prototype (`EXTENSION_ROM.md`, end; the owner has not tried it) and all of the above. Now: steps 1 and 2.
-
-**Tests**, each `node tests/NAME.mjs`: passed in this session before the last edit to `rom-compare/observe.mjs` and
-`tools/rom/residual.mjs` (neither is used by them): `extension` 42, `ext-move` 84, `page` 104, `basic` 30, `added` 38,
-`pi` 47, `lab` 32, `machine` 26, `keyboard` 23, `media` 22, `z80-own` 23, `machine-vs-tsrun` 3, `hardware-probes` 6
-(`q10probe` part SKIPPED: no tape path). `rom-compare` and the moved pairs were rerun after that edit. Not run:
-`bench`, `z80-vectors`, `zex`.
+**Built after commit `54e4dc5`:**
+- **Step 1 built:** `PROGRAM_SET.md`; `node tests/programs/fetch.mjs`, then
+  `node tests/programs.mjs --home N0.rom --ex N1.rom` (log `out/programs.log`). 26 programs; files in `out/programs/`.
+- **Step 2 shown in the simulator:** `INK * n`, stock ROM unchanged (`core/star-hook.js`, `rom-ext/star.asm`,
+  `names-stock.inc`, `node tests/star.mjs` 39 checks). Comparison with it fitted: same, 1,093 cases, hardware
+  triggered 506 times in 495 of them (counted once with a scratch script). Program set with it: same, but triggered
+  only once. Not in the lab. Details and limits: `ROM_PLAN.md`.
+- **Owner added:** study cleaner ways than Interface 1 (`STAR_OPTIONS.md`: suggests `*name`, `FN x()`, `OPEN #`);
+  "SCLD2 to do more work for us" (plan: stock screen laid over the new picture, first thing to try for step 6);
+  known bugs, fix where possible? (`ROM_BUGS.md`, 40 entries).
+**Tests**, each `node tests/NAME.mjs`. Run after the `core/bus.js` change, no failures: `star` 39, `page` 104,
+`machine` 26, `z80-own` 23, `extension` 42, `ext-move` 84, `lab` 32, `basic` 30, `media` 22, `keyboard` 23; `bench`
+slowest tracked case 5.9x (earlier 5.8-6.3); program set 26/26 same, stock against stock and with the `*` hardware
+fitted. Not rerun since that change: `added` 38, `pi` 47, `machine-vs-tsrun` 3, `hardware-probes` 6 (`q10probe`
+part SKIPPED: no tape path), `z80-vectors`, `zex`. The moved-ROM pairs were last compared before it.
 
 **Noticed, not checked by the main session, not fixed:** after a report the ROM leaves sound register 7 at `$FF`, and
 our AY then makes `STICK` read 0 (`core/tsrun/ay.js`; real chip unknown); in the lab PC Backspace sends CS+0, which

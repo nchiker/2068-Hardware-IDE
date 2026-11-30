@@ -23,7 +23,7 @@ before the compatibility direction: where it says to move code or that old softw
 
 This plan's rules, connection and steps are **Version 2's**. Version 3 has its own rules below.
 
-**Version 3, what counts as a BASIC program** (proposed by Claude, not yet confirmed). BASIC programs also use
+**Version 3, what counts as a BASIC program** (agreed by the owner, 2026-11-30). BASIC programs also use
 `PEEK`, `POKE`, `USR`, `IN` and `OUT`, so the line needs stating:
 - Kept: keywords, results (`RND` order and number printing included), reports, saved programs and data on tape, and
   what BASIC programs commonly reach by number: screen memory, system variables, user graphics, the character set at
@@ -50,11 +50,20 @@ Compatibility can be shown for what is tested, not promised.
 
 ## The connection: how a `*` command reaches its bank
 **Checked (simulator, typed into stock):** `LOAD SAVE PLOT DRAW CIRCLE INK BORDER BEEP PRINT LPRINT CLS NEW LET CAT
-FORMAT MOVE ERASE OPEN #`, each followed by `*`, are refused while the line is being checked, through `RST 8`, both
-direct and numbered. `REM *` is accepted. Not every command was tried. This comes before the part where stock skips
-the rest of a `CAT`/`FORMAT`/`MOVE`/`ERASE` line, so an extension can check the whole line itself.
-**Not shown:** that an extension can then accept the line, have it stored with its numbers prepared, run it, and
-return, including after `:` and `THEN`.
+FORMAT MOVE ERASE OPEN #`, each followed by **only** `*`, are refused while the line is being checked, through
+`RST 8`. `REM *` is accepted. **Correction:** this does not hold for every ending. `SAVE *"x",1` (and, per
+`STAR_OPTIONS.md`, `LOAD`, `VERIFY`, `MERGE` likewise) and `RESET *` are **accepted** by stock: leave those alone.
+
+**Step 2, proved in the simulator (2026-11-30):** one made-up command, `INK * n`, with the stock ROM **unchanged**.
+Typed with real keys it is accepted, stored as stock would store it, listed and run: after `:` and `THEN`, with
+variables and sums, in `GO SUB`, 201 times in a loop, with `ON ERR`, `BREAK` and stock error reports. For seven other
+errors, registers, stack top and `XPTR` reach stock's handler as stock would have them, 370-505 T-states later. The
+stock comparison with the hardware fitted: no difference (`node tests/star.mjs`; `rom-ext/star.asm`,
+`core/star-hook.js`; comparison command in `tests/star-fit.mjs`). **With the hardware fitted all 26 programs of the set match stock, but it was
+triggered only once in those runs, so that says little about it.**
+Not hidden from software: that delay; the register-select port is left at `$11` after any error; a few more bytes of
+stack are used on every error (untested with memory nearly full). Not built: a lab button; a real 2068 design.
+A first version passed with an empty program and broke programs that already had lines; the test now covers that.
 
 | Way | Stock ROM bytes | Good | Bad |
 |---|---|---|---|
@@ -65,13 +74,35 @@ return, including after `:` and `THEN`.
 other error through unchanged. Code that is not a `*` command must not be able to tell it is there (ports and
 timing included; software that already uses `RST 8` for its own purposes needs a test).
 
-**H and R do not solve printing.** Text in new video modes needs changes inside stock output (`SENDTV` `$0500`,
+**H and R do not solve printing.** For the ROM itself to draw text in new modes needs changes inside stock output (`SENDTV` `$0500`,
 `CLS` `$08EA`, scroll `$0939`, drawing at `$063B`). A replacement driver in the channel record is not enough: `CLS`
-and colour items write the stock one back (checked: the source reloads `SENDTV`). Choices for later, none tried:
+and colour items write the stock one back (checked: the source reloads `SENDTV`).
+
+**First to try: let the SCLD 2 do the work** (owner: "SCLD2 to do more work for us"; none of this is built):
+- **(0) Stock screen on top.** The ROM goes on writing its own screen; the SCLD 2 lays it over the new picture as it
+  displays it, with a chosen paper colour see-through. By design this needs **no ROM change** for `PRINT`, `INPUT`,
+  the editor, scrolling, `CLS` or reports, so errors stay readable, and it serves all three versions. Limits: text
+  keeps stock size, 8x8 colour cells and stock colour numbers; a program's coloured paper hides the picture behind.
+- Drawing helpers in the video hardware (fill, copy, line), so a `*` command only sends it instructions.
+- Later, if wanted: the hardware redraws stock text with other colours or columns. Not designed.
+
+Choices if text must be drawn by the ROM in the new modes, none tried:
 - (i) short redirects at the stock entry addresses into a bank;
 - (ii) **a second HOME ROM** that the hardware shows only while a new mode is on: stock stays untouched in stock
   mode, and the new one keeps stock's addresses. Programs that use the new modes are new programs anyway.
-(ii) looks best for compatibility and is the one to study first. It still needs all of rule 1.
+Of these two, (ii) looks better for compatibility. It still needs all of rule 1. Study them only for what (0) cannot do.
+
+**How a command is written (decided 2026-11-30):** `*name ...` at the start of a statement, for example `*dir`.
+The owner leaned to "name *", said either was fine and asked which reads cleaner; Claude chose `*name`: the star
+shows at once that the command is new, `INK * 40` looks like a sum, a new word before the star cannot be typed
+(at the start of a statement letter keys give keywords), and stock gives up at a much simpler point.
+Also from `STAR_OPTIONS.md` (Sonnet study, partly tested), with the `$0008` switch kept:
+- new **functions** as `FN x()` first, which stock already accepts; named ones later;
+- devices, files and network through `OPEN #n,"name"` and `PRINT #`;
+- one written form and one set of bank code for Versions 2 and 3 (its guess, untried).
+**Not yet shown:** accepting a `*name` command; telling its error safely from every other. Test these first, as
+thoroughly as `INK * n` (step 2b). `INK * n` was only the proof and is not a planned command.
+Where this plan says `PLOT *` or `LOAD *` as a future form, read `*name`.
 
 ## Design these once, before features that use them
 1. **Bank map and far call:** nesting, calls back into stock, errors, `BREAK`, interrupts, restoring paging with
@@ -80,8 +111,10 @@ and colour items write the stock one back (checked: the source reloads `SENDTV`)
 2. **`*` dispatcher:** finds the statement, asks each bank in turn, works while checking and while running. Later
    add-ons register here; this is the planned connection point.
 3. **One owner of ports `$27`/`$2F` and borrowed slots,** safe during interrupts and errors.
-4. **New variables:** the manual says space up to `$5EE9` is reserved and unused by stock (about 542 bytes from
-   `$5CCC`, per the study). Programs may still use it: check with the program set. Give it a version byte.
+4. **New variables: the planned place is NOT free.** The manual calls space up to `$5EE9` reserved and unused by
+   stock (from `$5CCC`), but in the program set three programs write there with their own code (Androids, a chess
+   cartridge, Hot Z), the first two across most or all of it. So do not put our variables there: keep them in
+   memory of our own, out of programs' reach. Where, and how stock routines reach them, is open.
 5. **One restore routine** for `NEW`, errors and `BREAK`: video, slots, speed, sound.
 6. **Screen back-end and colour rules,** with the video hardware's scroll and fill. By calculation, copying a
    256-colour screen takes 0.29 s at 1x, so software scrolling alone is too slow.
@@ -91,13 +124,13 @@ Sketch large modes, banked memory and Timex banks first, far enough that records
 ## Features
 | Feature | Reached by | Stock routines to change | Main unknowns |
 |---|---|---|---|
-| New commands | `*`, dispatcher | none with H | accept, store and run (step 2) |
-| Text, editor, reports, `INPUT`, scroll in new modes | second HOME or redirects | yes, many | video hardware helpers; colour rules |
-| Readable screen after errors and `NEW` | follows from text in new modes; restore routine | yes | what to keep or reset |
-| Graphics in new modes | `*` forms first (`PLOT *`) | none for `*` forms | 8-bit coordinates limit larger modes; `POINT`, `ATTR` meanings |
+| New commands | `*name`, dispatcher | none with H | accept, store and run `*name` (step 2b) |
+| Text, editor, reports, `INPUT`, scroll in new modes | SCLD 2 overlay first; else second HOME or redirects | none with the overlay | whether stock-style text is enough |
+| Readable screen after errors and `NEW` | follows from the overlay; restore routine | none with the overlay | what to keep or reset |
+| Graphics in new modes | `*name` commands first | none for `*name` commands | 8-bit coordinates limit larger modes; `POINT`, `ATTR` meanings |
 | More memory | RAM disk first, then arrays, then programs | none / many / very many | programs over 64K touch the whole interpreter |
 | Channels | `OPEN *` or hooked `OPEN` | decide | 5-byte records; `CLOSE` does not check unknown letters |
-| Storage, network | channel drivers, `LOAD *` | none if `*` only | host file service; whether programs may use the network |
+| Storage, network | channel drivers, `*name` commands | none if new forms only | host file service; whether programs may use the network |
 | Second sound chip | `*` form | none | register numbering |
 | Faster CPU | hardware or a helper | maybe | tape, `BEEP` and other CPU-timed loops |
 | 31-key keyboard | old key combinations work today | only for native use | interrupt must save the chosen register |
@@ -106,6 +139,15 @@ Sketch large modes, banked memory and Timex banks first, far enough that records
 **Leap V2 routines:** none drops in unchanged. Worth a later look: the scroll copy method (agent's measurement of the
 copy step alone: 19% fewer T-states), and line drawing (faster in 7 cases, one pixel different in each, stock colour
 modes missing). Its add/subtract differ from stock. Both candidates need room and neither is needed for the plan.
+
+## Known ROM bugs
+Owner asked whether to fix them. **Agreed (2026-11-30):** Version 1 none; Version 2 only freezes, resets and
+corruption, where the fix is unlikely to break working software, each listed with its reason and test; Version 3
+most, unless BASIC programs rely on the old behaviour. Deliberate differences go in `tests/rom-compare/allow.mjs`. Fixes need ROM room: plan them
+with the features. The list is in `ROM_BUGS.md` (40 entries; 20 reproduced by a Sonnet agent, 3 of them rechecked). Nothing is fixed.
+This is the exception to rule 2. Changed arithmetic needs its own yes. No single fix has been chosen yet: check
+each against the rule (the agent's list of candidates was not checked against it). How Version 2 applies a fix
+(changed bytes, listed under rule 5, or the hardware) is not designed. New `*` commands must not leave through an error while a stock `CALL_BANK` is open.
 
 ## What we have to protect the work (built)
 - **Comparison suite:** `node tests/rom-compare.mjs --home N0.rom --ex N1.rom`; 1,093 cases, every keyword has at
@@ -118,13 +160,14 @@ modes missing). Its add/subtract differ from stock. Both candidates need room an
 ## Order of work
 | Step | Work | Done when |
 |---|---|---|
-| 1 | **Program set:** about 20 varied 2068 programs from archive.org; run each on stock with recorded keys, then replay and compare. Source and fingerprint recorded; files kept out of git | works on stock in the simulator; one command, one log. A title screen proves start-up only |
-| 2 | **Prove the connection:** one made-up `*` command through H: typed, accepted, stored, run, after `:` and `THEN`, with typed numbers and variables, `ON ERR`, `BREAK`, errors, interrupts | works typed with real keys; suite and program set unchanged with it fitted |
+| 1 (**built**: `PROGRAM_SET.md`, 26 programs, 18 exercised while running) | **Program set:** about 20 varied 2068 programs from archive.org; run each on stock with recorded keys, then replay and compare. Source and fingerprint recorded; files kept out of git | works on stock in the simulator; one command, one log. A title screen proves start-up only |
+| 2 (**shown in the simulator** for `INK * n`) | **Prove the connection:** one made-up `*` command through H: typed, accepted, stored, run, after `:` and `THEN`, with typed numbers and variables, `ON ERR`, `BREAK`, errors, interrupts | works typed with real keys; suite and program set unchanged with it fitted |
+| 2b (**next**) | **Prove the chosen form:** one made-up `*name` command in place of `INK * n`, and show its error can be told safely from every other | the same bar as step 2 |
 | 3 | Design foundations 1-5 on paper, with the sketches of the later items | owner agrees |
 | 4 | Move the prototype's commands to the dispatcher | its tests pass; no stub in the stock ROM |
 | 5 | Add missing tests: cartridges, video-mode change, bank services | they run that code |
-| 6 | Study and choose: second HOME or redirects; video hardware helpers; foundation 6 | a proof that stock mode is unchanged |
-| 7 | Text in a new mode, then readable return, then graphics | typed and seen on screen |
+| 6 | **SCLD 2 first:** stock screen on top, then drawing helpers; foundation 6. Second HOME or redirects only if that is not enough | text typed and seen over a new picture, stock ROM unchanged; stock mode unchanged |
+| 7 | Readable return after errors and `NEW`, then graphics commands | typed and seen on screen |
 | 8 | Channels, then RAM disk, storage, network | each with its own tests and demo |
 | any time after 4 | Sound, speed, keyboard | |
 | last | Larger modes, banked arrays or programs, Timex banks | |
@@ -137,7 +180,9 @@ its own hardware study; the simulator proves none of that.
 - New command forms use `*`, so stock commands keep stock meaning. The `MOVE`, `FORMAT "mode"` and `ERASE "screen"`
   prototype moves to `*` forms in step 4; exact words are chosen then.
 - Start steps 1 and 2.
-- Three versions, as above.
+- Three versions, as above, with Version 3's meaning of "BASIC program" as written there.
+- New commands are written `*name`.
+- The bug-fix rule under "Known ROM bugs".
 
 Later: what colours and `INK`, `BRIGHT`, `ATTR`, `POINT` mean at 256 colours; keep or reset the video mode after an
 error; which kind of added memory first; network access.

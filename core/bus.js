@@ -113,6 +113,8 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
       }
     }
   }
+  // The CPU looks each of these up as it calls them, so an invented device may wrap one (core/star-hook.js).
+  bus.cpuBus = cpuBus;
   bus.cpu = createZ80(cpuBus);
   for (const d of devices) d.attach?.(bus);
   bus.reset = () => {
