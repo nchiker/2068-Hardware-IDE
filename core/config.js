@@ -9,6 +9,7 @@ import { createPiPart } from './pi-part.js';
 import { createPretendPi } from './pretend-pi.js';
 import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
+import { createCommandHardware } from './command-hw.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -77,28 +78,37 @@ export async function sha256(bytes) {
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
 // The machine returned has added = { memory, video }: the invented parts, or null.
-export function machineFor(slots, roms, { piHost, extensionRom = roms.extension ?? null, ...options } = {}) {
+// roms: { home, ex }, with extension (the bank the patched ROM of "Classic + extension" uses) or commands (the "*"
+// command banks, which come with the command hardware and leave the ROM stock).
+export function machineFor(slots, roms, { piHost, extensionRom = roms.extension ?? null, commandRom = roms.commands ?? null, ...options } = {}) {
   const kb = ADDED_KB[slots.memory] ?? 0;
-  let video = null, memory = null;
+  let video = null, memory = null, commands = null;
   const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
   // The video part wraps the stock chip, which createMachine builds first; the mapper needs its video RAM.
   const extra = [];
   const build = () => {
     const parts = [];
-    if (kb || video || extensionRom) {                     // the extension ROM is a bank in the mapper
-      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, extension: extensionRom });
+    if (kb || video || extensionRom || commandRom) {       // extension and command ROMs are banks in the mapper
+      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, extension: commandRom ?? extensionRom });
       extra.push(memory);                                  // its memory slots serve video RAM too
       parts.push(memory);
     }
     if (video) parts.push(video);
     if (slots.extras === 'pi') parts.push(createPiPart(piHost ?? createPretendPi()));
+    if (commandRom) {
+      const fitted = [...parts];                           // what stock's start-up turns off
+      const command = createCommandHardware({ mapper: memory, others: () => fitted });
+      parts.push(command);
+      extra.push(command);                                 // after the mapper: it maps over slot 0
+      commands = command;
+    }
     if (parts.length) extra.push(createHardwarePorts(parts));
   };
   const machine = createMachine({
     homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention,
     video: (scld) => { fitVideo?.(scld); build(); return scld; }, extra, ...options,
   });
-  machine.added = { memory, video };
+  machine.added = { memory, video, commands };
   return machine;
 }
 

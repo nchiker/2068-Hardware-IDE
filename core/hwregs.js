@@ -34,6 +34,10 @@ export function createHardwarePorts(parts = []) {
     return r >= 0x10 && r <= 0x17 ? 0xFF : 0;                // memory slots read "stock" with no memory fitted
   }
 
+  // A part may need the chosen register number itself (the command hardware puts it back for its caller).
+  const pair = { get selected() { return selected; }, set selected(v) { selected = v; } };
+  for (const part of parts) part.connect?.(pair);
+
   const claim = (value) => ({ mask: 0xFF, value, read: true, write: true, undelayed: true });
   return {
     name: 'hardware registers',

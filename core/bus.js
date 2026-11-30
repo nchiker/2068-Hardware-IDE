@@ -39,6 +39,13 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
       for (const d of devices) d.mapMemory?.(map, bus);      // slot order: a later device wins
       refreshDelays();
     },
+    // One watcher: fn(addr) before each instruction fetch from one of these addresses.
+    watchFetches(addresses, fn) {
+      if (watched !== null) throw new Error('only one part can watch fetches');
+      watched = new Uint8Array(0x10000);
+      for (const a of addresses) watched[a] = 1;
+      watcherOf = fn;
+    },
     // The byte a read would return, taking no time (for debuggers and tests).
     peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
   };
@@ -61,8 +68,13 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     return 1;
   }
 
+  // Invented hardware may watch the addresses of instruction fetches. watched is null on a machine with none, so
+  // such a machine pays one test a fetch. The call comes before the byte is read: it may change what is mapped.
+  let watched = null, watcherOf = null;
+
   const cpuBus = {
     fetch(addr) {
+      if (watched !== null && watched[addr] === 1) watcherOf(addr);
       if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(4);
@@ -113,7 +125,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
       }
     }
   }
-  // The CPU looks each of these up as it calls them, so an invented device may wrap one (core/star-hook.js).
+  // The CPU looks each of these up as it calls them, so a test may wrap one.
   bus.cpuBus = cpuBus;
   bus.cpu = createZ80(cpuBus);
   for (const d of devices) d.attach?.(bus);

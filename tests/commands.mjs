@@ -1,26 +1,30 @@
-// Steps 2 and 2b of docs/ROM_PLAN.md: the made-up command "*fill n" through the hook at $0008, with the stock ROM
-// unchanged. Every line is typed with real key presses. Needs sjasmplus.      node tests/star.mjs
-// The rest of the proof is the stock comparison with the same hardware fitted (tests/star-fit.mjs).
+// The "*" commands: the command hardware, the gate, the dispatcher and the banks (docs/COMMANDS.md), with the stock
+// ROM unchanged. Every line is typed with real key presses; "*fill n" is the command most of this file uses. The
+// screen, memory and picture commands are tested in tests/commands-more.mjs. Needs sjasmplus.
+//   node tests/commands.mjs
+// The rest of the proof is the stock comparison with the same hardware fitted (tests/commands-fit.mjs).
 "use strict";
 import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor } from '../core/config.js';
-import { fitStarHook, NOT_A_WORD } from '../core/star-hook.js';
+import { NOT_A_WORD } from '../core/command-hw.js';
 import { MEM } from '../core/mapper.js';
-import { buildStar } from '../rom-ext/star-build.mjs';
+import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
 import { keysFor, BREAK, ENTER } from './rom-compare/keymap.mjs';
 import { homeRom, exRom, screenText, checker } from './lib.mjs';
 
 const { check, done } = checker();
-const built = buildStar(homeRom);
-check('the saved bank is the one the source builds today', Buffer.from(readFileSync(new URL('../roms/star.bin', import.meta.url))).equals(Buffer.from(built.bank)));
+const built = buildCommands(homeRom);
+check('the saved banks are the ones the source builds today', Buffer.from(readFileSync(new URL('../roms/commands.bin', import.meta.url))).equals(Buffer.from(built.rom)));
 
 const ATTR = 0x5800 + 100;                 // a colour byte that the short texts here do not reach
 const WHITE = 56, XPTR = 0x5C5F, FRAMES = 0x5C78;
 const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
 function machine({ hooked = true } = {}) {
-  const m = machineFor(PRESETS[0].slots, { home: homeRom, ex: exRom }, hooked ? { extensionRom: built.bank } : {});
-  m.hook = hooked ? fitStarHook(m) : null;
+  const m = machineFor(PRESETS[0].slots, { home: homeRom, ex: exRom }, hooked ? { commandRom: built.rom } : {});
+  const seen = m.added.commands?.seen;
+  // fired: every time command code came in. statements: how many of those were a statement (door 1).
+  m.hook = seen ? { get fired() { return seen.entries[1] + seen.entries[2]; }, get statements() { return seen.entries[1]; } } : null;
   run(m, 200);
   chord(m, ENTER);                          // past the start-up screen
   run(m, 20);
@@ -260,6 +264,7 @@ for (const [label, first, wanted] of [
     if (step === 100000) m.keyboard.matrix.fill(0x1F);
     if (step % 20000 === 0 && attr(m) === 42 && screenText(m).join('|').includes('STOP statement')) break;
   }
+  run(m, 20);                                                // let the report finish printing
   const screen = screenText(m).filter(Boolean).join(' | ');
   check('an interrupt at each instruction on the way through: both commands still run',
     attr(m) === 42 && screen.includes('STOP statement, 10:3') && stockSlots(m) && places.has(`rom:${NOT_A_WORD}`) && places.has('rom:7149') && places.has('rom:8') && [...places].filter((p) => p.startsWith('bank:')).length > 40,

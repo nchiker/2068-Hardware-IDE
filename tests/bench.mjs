@@ -1,5 +1,6 @@
 // Speed of the stock machine.   node tests/bench.mjs           in Node
 //                               node tests/bench.mjs --chrome  in headless Chrome (CHROME=/path overrides)
+//                               node tests/bench.mjs --commands  in Node, with the "*" command hardware fitted
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -13,7 +14,8 @@ console.log(`load average before: ${load()}`);
 if (!process.argv.includes('--chrome')) {
   const { runBench } = await import('./bench-run.js');
   const { homeRom, exRom } = await import('./lib.mjs');
-  console.table(runBench(homeRom, exRom));
+  const fit = process.argv.includes('--commands') ? (await import('./commands-fit.mjs')).default : null;
+  console.table(runBench(homeRom, exRom, { fit }));
   console.log(`load average after: ${load()}`);
 } else {
   const PROJECTS = new URL('../../', import.meta.url).pathname;
