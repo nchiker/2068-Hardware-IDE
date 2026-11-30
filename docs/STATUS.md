@@ -18,7 +18,7 @@ Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed desi
 sections below are history: their "next" and "waiting" lines are out of date.
 
 **Where it stands:** ROM plan steps 1-4 done in the simulator. Branch `basic-video`; `main` unchanged.
-**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; pushed through `8f4990c`). **Ask
+**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; pushed through the handoff commits). **Ask
 before each push.**
 
 **Owner tested in the lab:** `*fill 40` and `*mode 2: *erase 200` work ("okay, that worked"); then "space bar works
