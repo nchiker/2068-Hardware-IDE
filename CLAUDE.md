@@ -1,6 +1,7 @@
 # TS2068 Hardware Lab
 
-A browser lab for playing "what if" with TS2068 hardware. For fun; it may lead to a successor machine.
+A browser lab for playing "what if" with TS2068 hardware. For fun. The point of the simulator is to design something
+that could be built in an FPGA; adding the changes to a real 2068 is not a goal.
 
 Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (decisions D1-D14, phases).
 
@@ -10,8 +11,12 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
 - The core has no DOM and runs in Node unchanged. Every phase has tests that run with one `node` command.
 - Hardware facts come from the Technical Manual (`~/Projects/LeapG/docs/TS2068_Technical_Manual.txt`).
   Mark each fact documented, emulator consensus, or unknown (`docs/ACCURACY.md`).
-- Any new hardware is allowed. Each new device ships with a "how it could be built" note (real chips,
-  FPGA, or emulation only), a ready-to-run demo and a speed test.
+- **FPGA feasibility is required.** Any new hardware is allowed only if it could be built in an FPGA machine
+  (outside parts such as RAM chips or connectors are fine). No device that works only in software. If feasibility is
+  unclear, ask the owner before building it.
+- Each new device ships with a "how it could be built in an FPGA" note (what is in the FPGA, what outside parts,
+  memory and timing needs, what is still unknown; say what has not been designed or measured), a ready-to-run demo
+  and a speed test.
 - Code from TSRun is marked and credited (`CREDITS.md`).
 - Ask the owner before pushing anything to GitHub.
 - UI: little typing, few words, no needless scrolling; the app does its own setup.

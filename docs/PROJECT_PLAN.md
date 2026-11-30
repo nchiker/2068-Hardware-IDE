@@ -198,8 +198,8 @@ phase 6 forward if writing test programs for the new devices gets painful.
 caster at 7 MHz; how much does contention cost") with four choices on screen. Everything after it is additive.
 
 **Agreed rules for new hardware.**
-- Anything is allowed. Each new device carries a short "how it could be built" note: real chips, FPGA, or
-  emulation only.
+- **FPGA feasibility is required** (owner, 2026-11-30; replaces "real chips, FPGA, or emulation only"). The wording
+  of the rule is in `CLAUDE.md`. Devices built earlier have not been rechecked against it.
 - Each new device ships with a ready-to-run demo and a speed test, written by the agent: the owner picks it and
   runs it. Owner-written assembly can be loaded too. Teaching Leap or Arcade to use new hardware is a separate,
   later project.
