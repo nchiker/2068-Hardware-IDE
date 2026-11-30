@@ -10,10 +10,9 @@ first target, using what is built into it; GPIO pins are parked. Banking: the la
 waits). Later: redesign the UI (getting busy), expand the demos.
 
 **State**
-- `main` = `60ba862`: memory, SCLD 2, Pi part, extension ROM with `MOVE`, typed-number fix. **Nothing pushed.**
-- Branch **`empty-bank`** (checked out), one commit ahead of `main`: the empty-bank fix (`MOVE "get"` says
-  "8 End of file"; `rom-ext/`, `roms/extension.bin`, tests) and these notes. **Not yet merged into `main`.**
-- Old branches `pi400`, `rom-work`, `extension-rom` are merged and still there.
+- Everything is on **`main`** (checked out): memory, SCLD 2, Pi part, extension ROM with `MOVE`, the typed-number
+  fix, the empty-bank fix (`MOVE "get"` says "8 End of file") and this handoff. **Nothing pushed.**
+- Old branches `pi400`, `rom-work`, `extension-rom`, `empty-bank` are merged and still there.
 - The owner has saved and restored a screen with `MOVE` typed by hand (before the empty-bank fix; the fix has not
   been tried by the owner).
 - The lab: `node tools/serve.mjs --open` (it stops when the Claude session ends; reload the page after ROM changes).
@@ -30,7 +29,7 @@ waits). Later: redesign the UI (getting busy), expand the demos.
 3. SCLD 2 from BASIC (mode, colours, clear), then drawing. Then more uses of added memory.
 The owner wants to see command names before the SCLD 2 commands are built.
 
-**Open with the owner:** keywords; merging `empty-bank` into `main`; the SCLD 2 start palette (249 colours at reset,
+**Open with the owner:** keywords; the SCLD 2 start palette (249 colours at reset,
 suggested: separate defaults per mode); the port check on both real 2068s (`tapes/ports.wav`; `$27` `$2F` are
 still provisional); rights before anything is published (stock ROM, TSRun); whether a 2068 program may ever reach
 the network.
