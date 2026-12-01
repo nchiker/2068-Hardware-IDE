@@ -1,6 +1,10 @@
 // Speed of the stock machine.   node tests/bench.mjs           in Node
 //                               node tests/bench.mjs --chrome  in headless Chrome (CHROME=/path overrides)
 //                               node tests/bench.mjs --commands  in Node, with the "*" command hardware fitted
+//                               node tests/bench.mjs --scld2     the SCLD 2's mode 6 (frame, full scroll) in Node
+//                               node tests/bench.mjs --scld2 --chrome   the speed page (app/speed.html) in headless
+//                                                                Chrome, which prints what its Copy button gives
+// The --scld2 runs use only files in this project.
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -11,7 +15,27 @@ import { join, extname, normalize } from 'node:path';
 const load = () => loadavg()[0].toFixed(1);
 console.log(`load average before: ${load()}`);
 
-if (!process.argv.includes('--chrome')) {
+if (process.argv.includes('--scld2') && !process.argv.includes('--chrome')) {
+  const { mode6Steps, FRAME_MS } = await import('../core/speed.js');
+  // The ROMs in this project, so that it runs on a computer with the project alone (a Pi).
+  const [homeRom, exRom] = ['ts2068-0.rom', 'ts2068-1.rom'].map((n) => new Uint8Array(readFileSync(new URL(`../roms/${n}`, import.meta.url))));
+  console.log(`Node ${process.version}. One frame is ${FRAME_MS.toFixed(1)} ms. Milliseconds on this computer (median and slowest of 3 runs):`);
+  console.table(Array.from(mode6Steps(homeRom, exRom)).filter((s) => s.row).map((s) => s.row));
+  console.log(`load average after: ${load()}`);
+} else if (process.argv.includes('--scld2')) {
+  const { startBrowser } = await import('./browser-lib.mjs');
+  const browser = await startBrowser({ outDir: new URL('../out/speed', import.meta.url).pathname });
+  await browser.send('Page.navigate', { url: `${browser.url}app/speed.html` });
+  const ready = await browser.waitFor(`document.getElementById('run') !== null && document.readyState === 'complete'`);
+  if (ready) await browser.evaluate(`document.getElementById('run').click()`);
+  const report = await browser.waitFor(`document.getElementById('status').textContent.startsWith('Could not') ? document.getElementById('status').textContent : !document.getElementById('report').hidden && document.getElementById('text').value`, 240000);
+  console.log(report || 'timed out');
+  for (const e of browser.pageErrors) console.error(e);
+  await browser.shot('speed');
+  console.log(`load average after: ${load()}`);
+  browser.close();
+  setTimeout(() => process.exit(report && !String(report).startsWith('Could not') && !browser.pageErrors.length ? 0 : 1), 500);
+} else if (!process.argv.includes('--chrome')) {
   const { runBench } = await import('./bench-run.js');
   const { homeRom, exRom } = await import('./lib.mjs');
   const fit = process.argv.includes('--commands') ? (await import('./commands-fit.mjs')).default : null;

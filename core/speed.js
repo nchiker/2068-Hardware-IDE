@@ -2,6 +2,8 @@
 // Each case is run several times; the median is reported as a multiple of real time (below 1 cannot keep up).
 "use strict";
 import { createMachine } from './machine.js';
+import { machineFor, PRESETS } from './config.js';
+import { VID, COMMAND, testPicture } from './scld2.js';
 import { FRAME_HZ } from './clock.js';
 
 // $8000: ld hl,$4000 / ld (hl),a / ld de,$4001 / ld bc,$17FF / ldir / inc a / out ($FE),a / jr $8000
@@ -39,5 +41,62 @@ export function* speedSteps(homeRom, exRom, { frames = 300, runs = 3, videos = [
       rates.sort((a, b) => a - b);
       yield { row: { name, video, xReal: +rates[runs >> 1].toFixed(1), slowest: +rates[0].toFixed(1) } };
     }
+  }
+}
+
+// The SCLD 2's biggest screen, mode 6 (512 x 384 in 256 colours; docs/STEP_D_RUNBOOK.md, D1): what this computer
+// takes, in milliseconds, against the 16.6 ms of one frame. The work is the simulator's, done in JavaScript; the
+// 2068's own time for a command is the chip's invented rate, and is not measured here.
+export const FRAME_MS = 1000 / FRAME_HZ;
+export const MODE6_CASES = [
+  ['frame', 'mode 6: one frame of the whole machine, picture drawn'],
+  ['display', 'mode 6: of that, drawing the picture'],
+  ['scroll', 'mode 6: one full scroll (command 5, 512 x 376 up 8 lines)'],
+  ['scroll-window', 'mode 6: the same scroll with one window open'],
+];
+
+// A generator, as speedSteps: progress, then a row { id, name, ms, slowestMs } (the median and slowest of the runs).
+export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs = 3 } = {}) {
+  const times = Object.fromEntries(MODE6_CASES.map(([id]) => [id, []]));
+  for (let run = 0; run < runs; run++) {
+    yield { progress: `mode 6, run ${run + 1} of ${runs}` };
+    const m = machineFor({ ...PRESETS[0].slots, video: 'scld2' }, { home: homeRom, ex: exRom });
+    for (let i = 0; i < 200; i++) m.runFrame();               // past start-up, which turns new parts off
+    const video = m.added.video;
+    testPicture(video, 6);
+    // Drawn: the beam paints, and the frame is asked for, as the lab does (that puts its 480 rows together).
+    const perFrame = (drawn) => {
+      m.video.videoOn = drawn;
+      const one = () => { m.runFrame(); if (drawn) m.video.frame(); };
+      for (let i = 0; i < 30; i++) one();
+      const t0 = performance.now();
+      for (let i = 0; i < frames; i++) one();
+      return (performance.now() - t0) / frames;
+    };
+    const whole = perFrame(true), without = perFrame(false);
+    times.frame.push(whole);
+    times.display.push(Math.max(0, whole - without));
+    // Command 5 in window 0: from 0, 8, 512 x 376, to 0, 0. Written to the registers as a program's OUTs are.
+    const write = (r, v) => video.write(r, v, m.bus.ticks);
+    const command5 = () => {
+      write(VID.window, 0);
+      write(VID.pindex, 0);
+      for (const v of [0, 0, 8, 0, 0, 2, 120, 1, 0, 0, 0, 0]) write(VID.pdata, v);
+      write(VID.command, COMMAND.copy);
+    };
+    const perScroll = () => {
+      for (let i = 0; i < 10; i++) command5();
+      const t0 = performance.now();
+      for (let i = 0; i < scrolls; i++) command5();
+      return (performance.now() - t0) / scrolls;
+    };
+    times.scroll.push(perScroll());
+    write(VID.window, 2);                                     // a 16 x 8 window in the middle
+    for (const [i, v] of [24, 20, 16, 8].entries()) { write(VID.rindex, i); write(VID.rdata, v); }
+    times['scroll-window'].push(perScroll());
+  }
+  for (const [id, name] of MODE6_CASES) {
+    const t = times[id].sort((a, b) => a - b);
+    yield { row: { id, name, ms: +t[runs >> 1].toFixed(3), slowestMs: +t[runs - 1].toFixed(3) } };
   }
 }
