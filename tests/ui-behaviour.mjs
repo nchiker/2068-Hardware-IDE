@@ -81,11 +81,16 @@ await browser.click('#ask-yes'); await sleep(300);
 
 // ---- the demos --------------------------------------------------------------------------------------------------------------
 const demos = await evaluate(`[...document.querySelectorAll('#demo-list button')].map((b) => [b.querySelector('b').textContent, b.querySelector('span').textContent])`);
-check('six demos, each with its own name and a line on what it fits', demos.length === 6 && new Set(demos.map((d) => d[0])).size === 6 && demos.every((d) => d[1].length > 15), demos.map((d) => d[0]).join(', '));
+check('seven demos, each with its own name and a line on what it fits', demos.length === 7 && new Set(demos.map((d) => d[0])).size === 7 && demos.every((d) => d[1].length > 15), demos.map((d) => d[0]).join(', '));
 check('the demo list says that a demo restarts the machine', (await evaluate(`document.getElementById('demos-panel').textContent`)).includes('restarts the machine'));
 await browser.click('#tab-demos');
 await browser.click('#demo-colours');
 check('the colour demo says "Press SPACE" when loaded, and what it fitted', await browser.waitFor(`document.getElementById('message').textContent.includes('Loaded New colours.') && document.getElementById('message').textContent.includes('Press SPACE')`, 90000) && (await text('message')).includes('Fitted: SCLD 2'), await text('message'));
+
+// The BASIC MOVE demo (classic ROM, added memory): it loads, runs, and MOVE "PUT" leaves a screen in added memory.
+await browser.click('#tab-demos');
+await browser.click('#demo-move');
+check('the MOVE demo loads with added memory fitted, and its MOVE "PUT" fills a bank', await browser.waitFor(`document.getElementById('message').textContent.includes('Loaded MOVE in classic BASIC.')`, 90000) && (await text('message')).includes('Fitted: ') && await browser.waitFor(`lab.machine.added.memory.ram.some((v) => v !== 0)`, 90000), await text('message'));
 
 // ---- a tape that does not start, and one that Leap reads ------------------------------------------------------------------
 await browser.click('#tab-machine');

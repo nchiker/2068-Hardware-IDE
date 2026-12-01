@@ -5,6 +5,7 @@
 - **Accepted:** the picture's slight softness at in-between window sizes (sharp up to a whole multiple, then smoothed).
 - **DRAW off the screen: match stock** (decision recorded in `STEP_D_RUNBOOK.md`, D3). `$5D` at the top and bottom is
   still for D3 to settle and test.
+- **Interface build report saved:** `LAB_UI_BUILD_REPORT.md`. The `demos/basic-move` button is added (seventh demo).
 - All 29 test sets passed in a forced full run at `4114c23` (low-cost agent). Pi 400 speed test: the owner has the Pi
   from 2026-12-02; **D2 waits for it.**
 

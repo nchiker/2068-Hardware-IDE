@@ -54,6 +54,7 @@ const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-12
 export const DEMOS = [
   { id: 'memory', name: 'Added memory', file: 'memory-banks', about: 'Fits added memory if there is none. Machine code.', needs: withMemory, after: '' },
   { id: 'screens', name: 'Screens in memory', file: 'commands-screens', about: 'Fits the * commands ROM and added memory. BASIC: *PUT and *GET.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
+  { id: 'move', name: 'MOVE in classic BASIC', file: 'basic-move', about: 'Fits added memory. Classic ROM, BASIC: MOVE "PUT",n and MOVE "GET",n.', needs: withMemory, after: '' },
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE and *PALETTE.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
