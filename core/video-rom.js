@@ -1,0 +1,53 @@
+// The video ROM and its screen bank (INVENTED; docs/MACHINE_PLAN.md, section 2.2). The video ROM is stock HOME
+// with the screen and printer code moved into an 8K screen bank (rom-video/build.mjs). While it is ON, it is seen
+// where stock HOME would be, in both chunks or neither: only when no $F4 paging, cartridge or memory slot covers
+// chunks 0-1. The screen bank is seen over slot 1 only while its own code runs: a fetch at an "in" door shows it,
+// at an "out" door hides it, and an error hides it at $0055, after the error's number has been read from it. No
+// count is kept: every way out of the bank goes through a door.
+// Who turns it on: SCLD 2's *mode (step B). Turned off by reset and NEW (the start-up door).
+//
+// How it could be built in an FPGA: a second 16K ROM image and an 8K bank image (block RAM or the outside RAM chip),
+// one bit "video ROM on", one bit "bank shown", and the door addresses as comparators or tag bits (core/doors.js).
+// NOT designed or measured in an FPGA. Not tried on a Pi 400.
+"use strict";
+
+import { STARTUP } from './doors.js';
+
+const CHUNK = 0x2000, BOTH = 0b11, SLOT1 = 1;
+
+// image: the 16K video ROM; bank: the 8K screen bank; table: { in: [...], out: [...], error: [...] } (doors.json).
+// doors: the door part. mapper: the added-memory part, or null. keepOn: stays on through reset and NEW (tests
+// that prove the video ROM behaves as stock use it).
+export function createVideoRom({ image, bank, table, doors, mapper = null, keepOn = false }) {
+  if (image.length !== 2 * CHUNK || bank.length !== CHUNK) throw new Error('a video ROM is 16K and its screen bank 8K');
+  const views = [Uint8Array.from(image.subarray(0, CHUNK)), Uint8Array.from(image.subarray(CHUNK))];
+  const bankView = Uint8Array.from(bank);
+  let bus = null, on = keepOn, shown = false, mapped = false;
+  const seen = { shows: 0, errors: 0 };                       // for tests
+
+  const set = (next) => { if (shown !== next) { shown = next; bus.remap(); } };
+  const part = {
+    name: 'video ROM',
+    seen,
+    get on() { return on; },
+    set on(value) { on = Boolean(value) || keepOn; if (!on) shown = false; bus?.remap(); },
+    get shown() { return shown; },
+    get mapped() { return mapped; },
+    attach(b) {
+      bus = b;
+      doors.add({ at: table.in, home: 0, fn: () => { if (mapped) { seen.shows++; set(true); } } });
+      doors.add({ at: table.out, home: 0, fn: () => { if (mapped) set(false); } });
+      doors.add({ at: table.error, home: 0, fn: () => { if (shown) { seen.errors++; set(false); } } });
+      doors.add({ at: [STARTUP], home: 0b01, fn: () => { part.on = false; } });
+    },
+    reset() { on = keepOn; shown = false; },
+    mapMemory(map) {
+      mapped = on && doors.homeIn(BOTH, false);
+      if (!mapped) { shown = false; return; }
+      map.read[0] = views[0];
+      if (shown) map.read[SLOT1] = bankView;
+      else if (mapper === null || mapper.command === null) map.read[SLOT1] = views[1];
+    },
+  };
+  return part;
+}

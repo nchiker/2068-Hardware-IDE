@@ -25,12 +25,13 @@ export function createDoors({ startup = () => {}, mapper = null } = {}) {
   const pending = [];                                         // doors added before the bus was attached
   const seen = { startups: 0, vectors: 0 };                   // for tests
 
-  // Is a HOME ROM what the processor sees in every chunk named in mask (bit n: chunk n)?
-  function homeIn(mask) {
+  // Is a HOME ROM what the processor sees in every chunk named in mask (bit n: chunk n)? withCommand: a command bank
+  // over slot 1 counts as "not HOME" (the command doors want that); the video ROM asks without it.
+  function homeIn(mask, withCommand = true) {
     for (let c = 0; c < 2; c++) {
       if (!(mask & (1 << c))) continue;
       if ((stock.f4 & (1 << c)) !== 0 || stock.homeCart[c]) return false;
-      if (mapper !== null && (mapper.slots[c] !== STOCK || (c === SLOT1 && mapper.command !== null))) return false;
+      if (mapper !== null && (mapper.slots[c] !== STOCK || (withCommand && c === SLOT1 && mapper.command !== null))) return false;
     }
     return true;
   }

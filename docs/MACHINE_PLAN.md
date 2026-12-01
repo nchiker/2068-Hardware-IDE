@@ -293,8 +293,24 @@ review before each section starts (owner's rule).
 ## 8. Checks
 - **Done:** static survey of S0 and the graphics code (`screencheck`); Opus review of draft 1. Section 2.2 rests on
   them. Not traced at run time.
-- **Before step B:** which chunks EXROM pages while it prints (4.5).
-- **Proved by build step 2:** everything in 2.2 and 2.3, before any new drawing.
+- **Done, measured:** EXROM's tape messages ("Start tape, then press any key.") go through `PUTMES` with no `$F4`
+  paging and the video ROM in place, so in new screens they reach the chip like other text (4.5).
+- **Build steps 1 and 2 (2026-11-30): done in the simulator.** `rom-video/build.mjs` moves S0 into the screen bank
+  (20 entries, call-outs to `SELECT`, `RDCH`, `BREAK` and `RST $10`, jump-outs to `TV_COL` and `ERRB`, 1,412 bytes
+  of bank code, 1,251 bytes of chunk 0 left free) and checks it; `core/video-rom.js` shows it. With the video ROM
+  kept on in mode 0:
+  - `tests/video-rom.mjs` 19 of 19: colour codes, `LIST` and `scroll?`, `BREAK` at `scroll?` (an error inside the
+    bank, through the error door), `INPUT`, `EDIT`, `SAVE`'s message, `LPRINT` and `COPY`, each as stock; and while
+    the bank was in, nothing read `$2000-$3FFF` outside its code and its copies.
+  - The comparison suite with the stubs' time given back: **1,140 same, 0 different.**
+  - The program set with the stubs' time given back: 24 of 26 same at the last check (androids after the R register
+    was also given back). gulpman differs only in when a frame cuts a letter half drawn (its memory differs in 124
+    of 5,265 frames and is the same at the end); pascal only in old return addresses below its own stack pointer,
+    which nothing reads.
+  - **The cost:** the stubs make text about 2-3% slower (one frame in 42 for 640 letters); drawing is unchanged.
+    With real timing, the comparison differs in 2 timed cases and 15 programs (random seeds, beeps, game screens a
+    step apart). Mode 0 uses the stock ROM, so this cost is only ever paid in the new screens.
+  Not tried on a Pi 400.
 - **Before step D:** whether the coordinate helpers and the bank budget hold.
 
 ## 9. What this changes in earlier agreements

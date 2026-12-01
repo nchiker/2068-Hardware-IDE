@@ -1,5 +1,30 @@
 # Status
 
+## Roadmap (kept up to date; the plan: `MACHINE_PLAN.md`, section 7)
+Done means built and tested in the simulator. Nothing has run on a Pi 400 or been designed in an FPGA.
+
+| # | Step | State |
+|---|---|---|
+| - | Stock machine, lab app, ROM tests, `*` commands, added memory, SCLD 2 step A | done |
+| - | Whole-machine plan | agreed 2026-11-30 |
+| 1 | Shared fixes: door part, bank numbers, register map, `NEW` resets every part | done, pushed |
+| 2 | Video ROM and screen bank, drawing exactly as stock | done, committed |
+| 3a | SCLD 2 B: `*mode` turns the video ROM on; letters, clear, scroll, cursor in mode 2; the owner's `O`/`/` test | **next** |
+| 3b | B2: windows, the stock view's place | |
+| 3c | C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
+| 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
+| 3e | E: two pictures, view offset, sprites | |
+| 4a | Channels (`OPEN #`, `CLOSE`) | |
+| 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
+| 4c | Network, fetching files only (`*fetch`) | |
+| 5 | Speed (`*speed`), second sound chip (`*sound`), keyboard registers | |
+| 6 | Version 3 ROM, Timex banks | when the owner asks |
+| - | Pi 400: buy one, measure, try every feature | not started |
+| - | FPGA: choose a board, design | not started |
+
+Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, sound,
+storage and network.
+
 ## RULE FOR EVERY SESSION: use low-cost agents for routine tasks (owner)
 **Do not run routine work in the main session. Hand it to a low-cost agent** (name `haiku` or `sonnet` in the call;
 nothing above Sonnet, and no fork, without asking the owner).
@@ -36,9 +61,13 @@ over older documents where they differ (its section 9). The Opus review of draft
 - **Decided:** storage at file level; network allowed for fetching files only; `*mode`/`NEW` reset the screen
   variables; `SAVE SCREEN$` keeps stock meaning (tape loading screens), new-picture loading screens get `*` words;
   four limits accepted; word names later.
-- **Next: build order step 1** (shared fixes): one door part; bank numbers, system RAM, `isVideo`, removing the
-  `$F0-$FE` view; register map; start-up reset for every part. Then step 2: video ROM and screen bank drawing exactly
-  as stock, proved by the comparison suite and program set. Before step B: which chunks EXROM pages while it prints.
+- **Done: build steps 1 and 2** (results: `MACHINE_PLAN.md` section 8). Step 1: one door part (`core/doors.js`),
+  bank numbers (system RAM `$FF00-$FF0F`, corrected from the plan's `$01`), register map, one fitting function
+  (`fitNewParts`). Step 2: `rom-video/build.mjs` (writes `out/rom-video/`, not in git) and `core/video-rom.js`;
+  with it kept on in mode 0 the comparison suite is 1,140 same when the stubs' time is given back; text is about 2-3%
+  slower with real timing. Tests: `doors` 14, `video-rom` 19, `rom-compare-video` (in `tests/run.mjs`).
+- **Next: step B.** Opus reviewed its old design and the whole plan (which holds its new design), so no further review is planned before it. Build: `*mode` turns the video ROM on (`$45`
+  bit 2), the bank tells the chip each letter (command 10), clear, scroll, cursor; then the owner's test.
 - The old step B spike (`spike/scld2-b/`) no longer builds; throwaway. Step B's earlier notes below are history.
 
 ## Before: build SCLD 2 step B, `PRINT` first (2026-11-30; paused, see above)

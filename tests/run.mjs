@@ -18,6 +18,7 @@ const CORE = ['core', 'tests/lib.mjs'];
 const TYPED = [...CORE, 'rom-ext', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
 // The stock ROM on both sides, with the "*" command hardware fitted.
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
+const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
 // uses: the files and folders whose change means the test must run again. A test's own file is always included.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const TESTS = {
@@ -39,6 +40,13 @@ const TESTS = {
   'rom-compare': test([...TYPED, 'tests/rom-compare', 'tests/commands-fit.mjs'],
     ROMS),
   'programs': test([...TYPED, 'tests/programs', 'tests/commands-fit.mjs'], ROMS),
+  // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
+  // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
+  // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
+  // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
+  'video-rom': test([...TYPED, 'rom-video', 'out/rom-video', 'tests/video-rom-fit.mjs', 'tests/commands-fit.mjs']),
+  'rom-compare-video': { ...test([...TYPED, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video', 'out/rom-video'],
+    [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } },
   // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
   'bench': { ...test(CORE), always: true },
 };
@@ -49,8 +57,8 @@ function filesUnder(path) {
   return readdirSync(path).sort().flatMap((name) => filesUnder(join(path, name)));
 }
 function fingerprint(name) {
-  const { uses, args } = TESTS[name], hash = createHash('sha256').update(JSON.stringify(args));
-  for (const path of [`tests/${name}.mjs`, ...uses]) {
+  const { uses, args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
+  for (const path of [`tests/${TESTS[name].file ?? name}.mjs`, ...uses]) {
     for (const file of filesUnder(join(ROOT, path))) hash.update(file.slice(ROOT.length)).update(readFileSync(file));
   }
   return hash.digest('hex');
@@ -73,7 +81,7 @@ for (const name of names) {
     lines.push(`SKIP  ${name}: passed ${passed[name].at}, nothing it uses has changed`);
   } else {
     const start = Date.now();
-    const result = spawnSync('node', [`tests/${name}.mjs`, ...TESTS[name].args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const result = spawnSync('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...TESTS[name].env } });
     const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
     writeFileSync(join(OUT, `${name}.log`), output);
     const seconds = Math.round((Date.now() - start) / 1000);

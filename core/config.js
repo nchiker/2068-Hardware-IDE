@@ -11,6 +11,7 @@ import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createCommandHardware } from './command-hw.js';
 import { createDoors } from './doors.js';
+import { createVideoRom } from './video-rom.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -109,19 +110,22 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
 // scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
 // memory), and added = { memory, video, commands, doors }, each null when not fitted. Every part fitted is a
 // register part, so the door part's start-up reset (NEW) resets all of them.
-export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null }) {
+// videoRom: { image, bank, table, keepOn } (rom-video/build.mjs), or null.
+export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null }) {
   const video = scld2 ? createScld2(scld) : null;
   const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom }) : null;   // command banks live in it
   const parts = [memory, video, pi].filter(Boolean);
-  if (!parts.length && !commandRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null } };
+  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, videoRom: null } };
   let ports = null;
   const doors = createDoors({ mapper: memory, startup: () => ports.reset() });
+  const home2 = videoRom ? createVideoRom({ ...videoRom, doors, mapper: memory }) : null;
   const commands = commandRom ? createCommandHardware({ mapper: memory, doors }) : null;
   if (commands) parts.push(commands);
   ports = createHardwarePorts(parts);
-  // The mapper before the command hardware (which maps over chunk 0); the door part last (it wraps the bus).
-  const devices = [memory, commands, ports, doors].filter(Boolean);
-  return { devices, added: { memory, video, commands, doors, startup: doors } };
+  // Memory: the mapper, then the video ROM over chunks 0-1, then the command hardware (its door patch goes over
+  // whichever HOME is there). The door part last (it wraps the bus).
+  const devices = [memory, home2, commands, ports, doors].filter(Boolean);
+  return { devices, added: { memory, video, commands, doors, startup: doors, videoRom: home2 } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
