@@ -568,9 +568,12 @@ function runRoutine(image, org, start, registers, mode, stops) {
   check('roms/screen-bank.bin is what rom-video/tell.asm builds', Buffer.from(video.bank).equals(readFileSync(new URL('../roms/screen-bank.bin', import.meta.url))));
   const commands = buildCommands(homeRom);
   const f2 = commands.symbols[2];
-  const results = [1, 2, 3, 4, 5, 6].map((mode) => runRoutine(commands.banks[2], 0x2000, f2.colourok, { e: 200 }, mode, { refused: f2.colourerror }));
-  check('colourok (windows): INK 200 is refused in modes 1, 3 and 5 and taken in modes 2, 4 and 6',
-    results.join() === 'refused,returned,refused,returned,refused,returned', results.join());
+  const asked = (ink) => [0, 1, 2, 3, 4, 5, 6].map((mode) => runRoutine(commands.banks[2], 0x2000, f2.colourok, { e: ink }, mode, { refused: f2.colourerror }));
+  const results = asked(200);
+  check('colourok (windows): INK 200 is refused in modes 0, 1, 3 and 5 and taken in modes 2, 4 and 6',
+    results.join() === 'refused,refused,returned,refused,returned,refused,returned', results.join());
+  const edge = [asked(15)[0], asked(16)[0]];
+  check('colourok in mode 0: 0-15, as before step D1', edge.join() === 'returned,refused', edge.join());
   check('roms/commands.bin is what rom-ext/commands builds', Buffer.from(commands.rom).equals(readFileSync(new URL('../roms/commands.bin', import.meta.url))));
 }
 
