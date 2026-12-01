@@ -3,7 +3,7 @@
 // permission; see CREDITS.md). Not covered by this project's MIT licence.
 "use strict";
 
-import { createRaster, FRAME_W, FRAME_H, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H } from './raster.js';
+import { createRaster, FRAME_W, FRAME_H, TALL_FRAME_H, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H } from './raster.js';
 
 const FILE0 = 0x4000, FILE1 = 0x6000, ATTRIBUTES = 0x1800, FILE_SIZE = 0x1B00;
 const IRQ_OFF = 0x40, EXROM_SELECT = 0x80;
@@ -19,6 +19,21 @@ export function createScld({ ramOf }) {
   let bus, ram, ff = 0, border = 0, frames = 0, watchStart = FILE0, watchEnd = FILE0 + FILE_SIZE, follower = null;
   const raster = createRaster(paintSpan);
   const pixels = raster.rgba;
+  let tall = null;                                           // the frame of two rows a line, made when first needed
+
+  // The frame of a picture with two lines for each 2068 line: each line's row, then its second row, which is the same
+  // but for the picture area, taken from `second`. Made when the frame is asked for, so other pictures cost nothing.
+  function tallFrame(second) {
+    tall ??= new Uint32Array(FRAME_W * TALL_FRAME_H);
+    for (let y = 0; y < FRAME_H; y++) {
+      const from = y * FRAME_W, to = 2 * from, row = pixels.subarray(from, from + FRAME_W);
+      tall.set(row, to);
+      tall.set(row, to + FRAME_W);
+      const sy = y - SCREEN_Y;
+      if (sy >= 0 && sy < SCREEN_H) tall.set(second.subarray(from + SCREEN_X, from + SCREEN_X + SCREEN_W), to + FRAME_W + SCREEN_X);
+    }
+    return tall;
+  }
 
   // Only writes to memory the current mode shows need the beam to catch up. (In mode 0 the ROM keeps
   // working variables at $6000 and writes there constantly.)
@@ -32,6 +47,8 @@ export function createScld({ ramOf }) {
     name: 'scld', isVideo: true,
     // null, or paint(pixels, y, sy, from, to): something else supplies the picture area (core/scld2.js).
     picture: null,
+    // null, or a buffer laid out as the frame, where a picture of two lines for each 2068 line paints the second one.
+    secondLines: null,
     // null, or { write(addr, value), frame() }: something else follows the stock screen (core/scld2.js). write
     // comes before the byte is stored; frame at the start of each frame, before the beam draws it.
     get follower() { return follower; },
@@ -75,7 +92,9 @@ export function createScld({ ramOf }) {
       raster.startFrame(tick);
     },
     irqEnabled: () => (ff & IRQ_OFF) === 0,
-    frame: () => ({ width: FRAME_W, height: FRAME_H, rgba: pixels }),
+    // 640 x 240, or 640 x 480 while a picture has two lines for each 2068 line. Ask each time: both can change.
+    frame: () => (device.secondLines === null ? { width: FRAME_W, height: FRAME_H, rgba: pixels }
+      : { width: FRAME_W, height: TALL_FRAME_H, rgba: tallFrame(device.secondLines) }),
   };
 
   // Paint 8 source pixels, each `wide` columns, clipped to [from, to).

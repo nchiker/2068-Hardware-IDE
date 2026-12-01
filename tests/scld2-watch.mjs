@@ -113,7 +113,7 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
 {
   const m = fitted();
   enter(m, '10 *mode 3', 40);
-  check('*mode 3 is not built: "B Integer out of range"', /B Integer out of range, 10:1/.test(enter(m, '{RUN}', 80)) && m.added.video.mode === 0, text(m));
+  check('*mode 3 is not built in BASIC yet: "B Integer out of range"', /B Integer out of range, 10:1/.test(enter(m, '{RUN}', 80)) && m.added.video.mode === 0, text(m));
 }
 
 // ---- the registers ----------------------------------------------------------------------------------------------
@@ -148,6 +148,6 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
   set(m, VID.mode, 1);
   check('a mode write puts the view back at the top left', get(m, VID.viewScale) === 0 && wrong(picture(m), expected(m)) === 0);
   check("the lab's log says what the chip was told", ['mode 2', 'watch on', 'mode 1'].every((w) => m.added.video.log.includes(w)) && m.added.video.seen.redraws > 0, m.added.video.log.join('; '));
-  check('modes built so far are 1 and 2', MODES.length === 3);
+  check('the chip has modes 1 to 6 (step D1); BASIC reaches 1 and 2 until step D2', MODES.length === 7);
 }
 done();

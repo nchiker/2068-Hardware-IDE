@@ -4,7 +4,9 @@
 
 import { TICKS_PER_VT, VT_PER_LINE, TICKS_PER_FRAME, TICKS_PER_PIXEL } from './clock.js';
 
-export const FRAME_W = 640, FRAME_H = 240;
+// FRAME_H counts the 2068's lines shown, one row each. A picture 384 lines high (SCLD 2 modes 5 and 6) needs two
+// output lines for each of them (docs/FEASIBILITY_REVIEW.md 4): the frame is then TALL_FRAME_H rows (core/scld.js).
+export const FRAME_W = 640, FRAME_H = 240, TALL_FRAME_H = 2 * FRAME_H;
 export const SCREEN_X = 64, SCREEN_Y = 24, SCREEN_W = 512, SCREEN_H = 192;
 const TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
 const FIRST_SCREEN_LINE = 40, SCREEN_START_PIXEL = 32 * (TICKS_PER_VT / TICKS_PER_PIXEL);   // geometry as TSRun

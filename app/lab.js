@@ -5,7 +5,7 @@ import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_L
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
 import { USABLE_PINS } from '../core/pi-part.js';
 import { MODES, RESOLUTIONS, COLOURS, screenCost, testPicture } from '../core/scld2.js';
-import { FRAME_W, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H } from '../core/raster.js';
+import { FRAME_W, FRAME_H, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H } from '../core/raster.js';
 import { STOCK, VIDEO_BANK, BANK_SIZE } from '../core/mapper.js';
 import { cpuHz } from '../core/clock.js';
 
@@ -137,14 +137,15 @@ export function createLab(app) {
   const cell = () => document.createElement('i');
   const hasData = (bytes) => new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4).some((v) => v !== 0);
   let banksDrawn = '';
-  function drawBanks(box, count, ram, first, mapper, pictureBanks) {
+  // base: for video memory, which of its banks the first square shows now ($48).
+  function drawBanks(box, count, ram, first, mapper, pictureBanks, base = null) {
     if (box.childElementCount !== count) box.replaceChildren(...Array.from({ length: count }, cell));
     return Array.from({ length: count }, (_, i) => {
       const bank = first + i;
       const slot = [...mapper.slots].findIndex((b) => b === bank && b !== STOCK);
       const used = hasData(ram.subarray(i * BANK_SIZE, (i + 1) * BANK_SIZE));
       const state = slot >= 0 ? 'shown' : i < pictureBanks ? 'picture' : used ? 'used' : 'free';
-      const title = `Bank $${hex(bank, 2)}${used ? ', has data' : ''}${slot >= 0 ? `, at $${hex(slot * 0x2000, 4)}` : ''}${i < pictureBanks ? ', in the picture' : ''}`;
+      const title = `Bank $${hex(bank, 2)}${base === null ? '' : ` (video memory bank ${base + i})`}${used ? ', has data' : ''}${slot >= 0 ? `, at $${hex(slot * 0x2000, 4)}` : ''}${i < pictureBanks ? ', in the picture' : ''}`;
       return [state, title];
     });
   }
@@ -153,16 +154,17 @@ export function createLab(app) {
     $('added').hidden = !memory;
     $('map-note').hidden = memory !== null;
     if (!memory) { banksDrawn = ''; return; }
-    const picture = video?.mode ? screenCost(256, 192, MODES[video.mode].colours, 1).banks : 0;
+    const shown = video?.mode ? MODES[video.mode] : null, base = video?.windowBase ?? 0;
+    const picture = shown ? screenCost(shown.width, shown.height, shown.colours, 1).banks : 0;
     const ramCells = drawBanks($('banks'), memory.bankCount, memory.ram, 0, memory, 0);
-    const videoCells = video ? drawBanks($('video-banks'), memory.videoBanks, video.ram, VIDEO_BANK, memory, picture) : [];
+    const videoCells = video ? drawBanks($('video-banks'), memory.videoBanks, video.ram.subarray(base * BANK_SIZE), VIDEO_BANK, memory, picture - base, base) : [];
     if (!video) $('video-banks').replaceChildren();
     const now = JSON.stringify([ramCells, videoCells]);
     if (now === banksDrawn && $('banks').firstChild?.dataset.state) return;
     banksDrawn = now;
     $('added-title').textContent = memory.bankCount
       ? `Added RAM: ${ADDED_KB[app.slots().memory].toLocaleString('en-US')}K in ${memory.bankCount} banks of 8K` : 'No added RAM';
-    $('video-title').textContent = video ? `Video RAM: 48K, banks $E0–$E5` : '';
+    $('video-title').textContent = video ? `Video RAM: 512K. $E0–$E5 show banks ${base}–${base + memory.videoBanks - 1}` : '';
     for (const [box, cells] of [[$('banks'), ramCells], [$('video-banks'), videoCells]]) {
       cells.forEach(([state, title], i) => { box.children[i].dataset.state = state; box.children[i].title = title; });
     }
@@ -195,8 +197,8 @@ export function createLab(app) {
   }
   // Counted from the drawn picture itself (without the border), not from what the mode promises.
   function coloursOnScreen() {
-    const { rgba } = app.machine().video.frame(), seen = new Set();
-    for (let y = SCREEN_Y; y < SCREEN_Y + SCREEN_H; y++) {
+    const { rgba, height } = app.machine().video.frame(), seen = new Set(), rows = height / FRAME_H;
+    for (let y = SCREEN_Y * rows; y < (SCREEN_Y + SCREEN_H) * rows; y++) {
       for (let x = SCREEN_X; x < SCREEN_X + SCREEN_W; x++) seen.add(rgba[y * FRAME_W + x]);
     }
     return seen.size;
@@ -214,7 +216,7 @@ export function createLab(app) {
     videoDrawn = now;
     const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
     $('cost').textContent = `${cost.bytes / 1024}K of video RAM (${cost.banks} banks). Copying a screen: ${seconds} s at ${app.slots().speed}×. `
-      + (cost.mode ? 'Works in the lab.' : 'Not built yet.');
+      + (!cost.mode ? 'Not built yet.' : cost.mode < 3 ? 'Works in the lab.' : 'Works in the lab, not from BASIC yet.');
     $('test-picture').disabled = $('video-demo').disabled = cost.mode === null;
     $('stock-picture').disabled = !video?.mode;
     $('on-screen').textContent = followed ? `Colours now: ${counted}. Writes followed: ${followed.toLocaleString('en-US')}`
@@ -321,7 +323,8 @@ export function createLab(app) {
     updateVideo(true);
   });
   onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); });
-  onButton('video-demo', () => app.runDemo('scld2-colours', { video: 'scld2' }));
+  // The demo for the size chosen above: 256 across, or the bigger screens (modes 3-6).
+  onButton('video-demo', () => app.runDemo((shape().mode ?? 0) >= 3 ? 'scld2-modes' : 'scld2-colours', { video: 'scld2' }));
   const withMemory = () => (app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
   onButton('memory-demo', () => app.runDemo('memory-banks', withMemory()));
   onButton('basic-demo', () => app.runDemo('commands-screens', { rom: 'stock-commands', ...withMemory() }));

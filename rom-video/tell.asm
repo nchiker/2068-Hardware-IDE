@@ -219,8 +219,8 @@ tv_col: cp $12
         push af
         call vmode
         jr z,.stock
-        dec a
-        jr nz,.any              ; 256 colours: 0-255
+        rrca                    ; by the mode's colour count: modes 2, 4 and 6 have 256 colours, 1, 3 and 5 have 16
+        jr nc,.any              ; 256 colours: 0-255 (modes 3-6 are not reached from BASIC until step D2)
         ld a,d
         cp 16
         jr c,.any

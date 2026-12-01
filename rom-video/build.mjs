@@ -80,7 +80,8 @@ const REGISTERS = new Set(['A', 'B', 'C', 'D', 'E', 'H', 'L', 'I', 'R', 'AF', 'B
   'NZ', 'Z', 'NC', 'PO', 'PE', 'P', 'M', "AF'"]);
 const identifiers = (operands) => [...operands.replace(/\$[0-9A-F]+/gi, '').matchAll(/\b[A-Za-z_]\w*\b/g)].map((m) => m[0]).filter((w) => !REGISTERS.has(w.toUpperCase()));
 
-export function build() {
+// save: false leaves roms/ alone, for a test that compares what is there with what the sources build.
+export function build({ save = true } = {}) {
   mkdirSync(OUT, { recursive: true });
   const lines = readFileSync(MOVABLE + 'home.inc', 'utf8').split('\n');
   // S0's lines: from just after the last instruction before $0500 to the instruction at $0A81.
@@ -288,9 +289,11 @@ export function build() {
     entries: entryList.map((e) => `${e.name} ${hex(e.at)}`), dataRefs: [...dataRefs], callOuts: [...callOuts.keys()], jumpOuts: [...jumpOuts],
     rsts: [...rsts].map((n) => hex(n, 2)), bankBytes: bankSym.BANKEND - BANK_ORG, s0Room: PLOT_DOOR - bankSym['b.S0END'], s0Free: gaps.reduce((n, [a, b]) => n + b - a, 0) - stubs.reduce((n, s) => n + s.size, 0),
   };
-  writeFileSync(ROMS + 'ts2068-0-video.rom', video);
-  writeFileSync(ROMS + 'screen-bank.bin', bank);
-  writeFileSync(ROMS + 'video-doors.json', JSON.stringify(doors));
+  if (save) {
+    writeFileSync(ROMS + 'ts2068-0-video.rom', video);
+    writeFileSync(ROMS + 'screen-bank.bin', bank);
+    writeFileSync(ROMS + 'video-doors.json', JSON.stringify(doors));
+  }
   return { video, bank, doors, report };
 }
 

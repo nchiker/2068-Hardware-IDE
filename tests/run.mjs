@@ -28,6 +28,8 @@ const TESTS = {
   'scld2-colours': test(TYPED),
   'scld2-box': test(TYPED),
   'scld2-tape': test([...TYPED, 'tools/make-tape.mjs', 'demos/scld2-picture.tap']),
+  // Step D1: modes 3-6 in the chip. Needs the movable stock source (node tools/rom/movable.mjs), as video-rom does.
+  'scld2-modes': test([...TYPED, 'rom-video', 'demos/scld2-modes.tap', 'tests/rom-compare/keymap.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'windows': test(TYPED),
   'commands': test([...TYPED, 'demos']),

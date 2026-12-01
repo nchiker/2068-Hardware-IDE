@@ -1257,8 +1257,8 @@ rangeerror:
 colourok:
         ld a,VMODE
         call getreg
-        cp 2
-        ret nc
+        and 1                   ; by the mode's colour count: 2, 4 and 6 have 256 colours, 1, 3 and 5 have 16
+        ret z                   ; (modes 3-6 are not reached from BASIC until step D2)
         ld a,e
         cp 16
         ret c

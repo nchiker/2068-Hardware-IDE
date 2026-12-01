@@ -116,8 +116,13 @@ function runFrame({ show = true, hear = true } = {}) {
   if (hear && sfx && soundIsRunning(sfx)) pushSound(sfx, chunk);
 }
 
+// The canvas follows the frame: 240 rows, or 480 while the picture is 384 lines high (the shape on screen stays 4:3).
 function draw() {
-  const { rgba } = machine.video.frame();
+  const { width, height, rgba } = machine.video.frame();
+  if (image.height !== height) {
+    canvas.height = height;
+    image = context.createImageData(width, height);
+  }
   new Uint32Array(image.data.buffer).set(rgba);
   context.putImageData(image, 0, 0);
 }
