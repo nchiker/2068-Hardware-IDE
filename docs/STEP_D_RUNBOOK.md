@@ -148,6 +148,17 @@ stubs: `F_PNT` `$2624`, `PLOT` `$2635`, `CIRCLE` `$26CA`/`$26CF`, the six `STK_A
 stock `DRAWLN` returns at once), `F_SCRN` `$288E`, `F_ATTR` `$28D7` (questions `$80`/`$81`; y turned around from the
 bottom). Ranges: x 0-511, y 0-175 (modes 3/4) or 0-367 (5/6), report B outside. `PLOT` by command 8. `*box`/`*copy`
 16-bit in modes 3-6 (`FP2BC`), no stock-memory copy there.
+**A `DRAW` that runs off the screen must match stock `DRAWLN`** (`STEP_D1_CODE_REVIEW.md`, finding 6; owner,
+2026-12-01). Command 7 clips silently, so the `$2810` patch does the rest: **draw the part that is on the screen, leave
+`COORDS` and `$5D` at the last point drawn, then report B.** Not "report B and draw nothing".
+**Check one detail with the main session before building it** (V: stock's `$2813` run in the real ROM, and `home.inc`
+`$263E-$2852`): the sentence above is exactly stock when the line leaves by the **left or right** edge (`DRAWLN` tests
+x before it calls `PLOTBC`). When it leaves by the **top or bottom**, `PLOTBC` writes `COORDS` (`$263E`) before it
+tests y, so stock leaves `COORDS` at the **first point off the screen**: from 10,170 up 20 it draws to 10,175, leaves
+10,176 and reports B; from 10,5 down 20 it draws to 10,0, leaves y = 255 and reports B. So "last point drawn" and
+"as stock" differ there. This is a runbook disagreement (rule 6): the owner decides which. If as stock, D3 must also
+say what `$5D` holds for a point one below the bottom.
+Test both cases at all four edges, slanting lines too, against stock in mode 0.
 **Tests:** `DRAW`/`CIRCLE`/`PLOT` in mode 5 against the same figures drawn by stock in mode 0 where they overlap (8-bit
 coordinates: identical pixels); `POINT`, `ATTR`, `SCREEN$` answers; coordinates above 255; the limits (machine code
 through EXROM's table stays 8-bit). **Speed:** `DRAW` and `CIRCLE` in modes 0, 2, 5.
