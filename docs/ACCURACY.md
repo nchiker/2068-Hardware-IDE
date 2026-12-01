@@ -87,6 +87,11 @@ run was machine 1 and which machine 2 was not recorded: "A" and "B" here.
   unknown; the machines already differed on EXROM reads, above). **Not modelled:** our stock machine reads `$FF`, as
   machine B.
 
+### Port check 2: spare candidates `$37` and `$6F` (2026-12-01)
+Same probe, other ports (`node probes/build.mjs ports2`; data `measurements/ports2-2026-12-01.json`). Kept in reserve,
+for example for a message port of its own (speed). **Machine B (presumably):** control 4 of 4; both read `$FF` x 4,
+store nothing, disturb nothing; no border or sound change. **Machine A: not run yet.**
+
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068
 on an ESP32-P4; GPL-2.0-or-later, so **no code is copied here**). Its `PLAN.md` reports, as statements by David

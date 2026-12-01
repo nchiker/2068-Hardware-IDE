@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Build probes/<name>.asm into tapes/<name>.tap and .wav: a BASIC loader that runs itself, then the code.
-//   node probes/build.mjs [paging|ports]        (needs sjasmplus; default paging)
+//   node probes/build.mjs [paging|ports|ports2]  (needs sjasmplus; default paging). ports2: ports.asm for $37 and $6F
 "use strict";
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -13,12 +13,13 @@ const CLEAR = 0xFD, LOAD = 0xEF, CODE = 0xAF, RANDOMIZE = 0xF9, USR = 0xC0, STOP
 
 const name = process.argv[2] ?? 'paging';
 const DEMOS = ['pi-pins', 'memory-banks', 'scld2-colours'];
-if (!['paging', 'ports', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
+if (!['paging', 'ports', 'ports2', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
 // Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
 const demo = DEMOS.includes(name), SOURCE = demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
-execFileSync('sjasmplus', ['--nologo', '--msg=war', `${name}.asm`], { cwd: SOURCE, stdio: 'inherit' });
-const code = readFileSync(SOURCE + `${name}.bin`);
-rmSync(SOURCE + `${name}.bin`);
+const asm = name === 'ports2' ? 'ports' : name;
+execFileSync('sjasmplus', ['--nologo', '--msg=war', ...(name === 'ports2' ? ['-DSECOND'] : []), `${asm}.asm`], { cwd: SOURCE, stdio: 'inherit' });
+const code = readFileSync(SOURCE + `${asm}.bin`);
+rmSync(SOURCE + `${asm}.bin`);
 
 const text = (s) => [...Buffer.from(s)];
 const num = (n) => [...text(String(n)), 0x0E, 0, 0, n & 255, n >> 8, 0];     // digits + the stored binary form

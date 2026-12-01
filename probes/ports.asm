@@ -11,8 +11,13 @@
 CHARS   equ $5C36
 AYSEL   equ $F5
 AYDAT   equ $F6
+        IFDEF SECOND            ; node probes/build.mjs ports2: two spare candidates (2026-12-01)
+SELECT  equ $37
+DATA    equ $6F
+        ELSE
 SELECT  equ $27
 DATA    equ $2F
+        ENDIF
 SUMFROM equ $4000               ; screen and system area summed before and after (nothing is printed between)
 SUMLEN  equ $2000
 AYREG   equ 0                   ; tone period: changing it is silent with the channel's volume at 0
@@ -308,13 +313,22 @@ nb1:    call pchar
 highs:  db $00,$40,$80,$FF
 values: db $55,$AA,$33,$CC
 aymark: db AYMARK
+        IFDEF SECOND
+s_title:   db "HW LAB PORT CHECK 2",0
+        ELSE
 s_title:   db "HW LAB PORT CHECK 1",0
+        ENDIF
 s_control: db "CONTROL, SOUND CHIP  ",0
 s_of4:     db " OF 4",0
 s_canTell: db "THE TEST CAN SEE A STORE",0
 s_cannot:  db "CONTROL FAILED - DO NOT TRUST",0
+        IFDEF SECOND
+s_port27:  db "PORT $37",0
+s_port2f:  db "PORT $6F",0
+        ELSE
 s_port27:  db "PORT $27",0
 s_port2f:  db "PORT $2F",0
+        ENDIF
 s_reads:   db " READS     ",0
 s_echo:    db " READBACK  ",0
 s_f4:      db " PORT F4   ",0

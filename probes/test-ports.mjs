@@ -7,7 +7,8 @@ import { MASTER_HZ, FRAME_HZ } from '../core/clock.js';
 import { homeRom, exRom, screenText, checker } from '../tests/lib.mjs';
 
 const { check, done } = checker();
-const wav = readFileSync(new URL('../tapes/ports.wav', import.meta.url));
+const SECOND = process.argv.includes('--second');            // tapes/ports2.wav: $37 and $6F
+const wav = readFileSync(new URL(`../tapes/${SECOND ? 'ports2' : 'ports'}.wav`, import.meta.url));
 const samples = wav.subarray(44), rate = wav.readUInt32LE(24);
 
 // A made-up add-on decoding one low byte.
@@ -45,13 +46,14 @@ console.log('== a plain TS2068');
 let text = run([]);
 console.log(text.map((l) => '  | ' + l).join('\n'));
 check('the control: the sound chip stores all four values, so the test can see a store', text[2].endsWith('4 OF 4') && text[3] === 'THE TEST CAN SEE A STORE', text[2]);
-for (const [row, port] of [[5, '27'], [13, '2F']]) {
+for (const [row, port] of SECOND ? [[5, '37'], [13, '6F']] : [[5, '27'], [13, '2F']]) {
   check(`port $${port}: reads FF, stores nothing, disturbs nothing`,
     text[row] === `PORT $${port}` && /READS +FF FF FF FF/.test(text[row + 1]) && text[row + 2].endsWith('0 OF 4')
     && [3, 4, 5, 6].every((i) => text[row + i].endsWith('UNCHANGED')), block(text, row));
 }
 check('it returned to BASIC', text.some((l) => l.includes('STOP statement')));
 
+if (SECOND) { done(); process.exit(); }                    // the add-on checks below are for $27 and $2F
 console.log('\n== add-ons: one that stores on $27, one that answers reads on $2F');
 text = run([addOn(0x27, { stores: true }), addOn(0x2F, { reads: 0x42 })]);
 check('a port that stores is reported', text[7].endsWith('4 OF 4'), block(text, 5));
