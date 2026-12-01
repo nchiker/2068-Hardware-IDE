@@ -35,6 +35,13 @@ const RELIED_ON = {
   0x1F29: [0xCF, 0x0A],
   0x2567: [0xCF, 0x12],
   0x3193: [0xCD, 0x60, 0x31],
+  // Channels: bank 0's open and close, and the close door ($13CD, LD HL,CSTRTA) the hardware watches.
+  0x12BB: [0xE5, 0xCD, 0xBB, 0x1F],                  // INSERT
+  0x1750: [0xC5, 0x78, 0x2F, 0x47],                  // DELREC
+  0x140D: [0xE1, 0xC9],                              // CLOSTR
+  0x1407: [0x4B, 0x05, 0x53, 0x03, 0x50, 0x01],      // CSTRTA: K, S, P
+  0x13CD: [0x21, 0x07, 0x14],                        // the close door: LD HL,CSTRTA
+  0x13D0: [0xCD, 0x6B, 0x13],                        // CLOSEGOON: CALL SEARCH
 };
 
 // Does this HOME ROM hold what the banks and the hardware rely on? For the stock ROM, and for every other HOME

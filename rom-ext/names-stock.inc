@@ -12,6 +12,16 @@ FP2A      equ $3193             ; take a number off the calculator's stack: A; c
 REPORTB   equ $1F29             ; "Integer out of range"
 ENDOFFILE equ $11DF             ; "End of file"
 IOERROR   equ $2567             ; "Invalid I/O device"
+; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
+INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
+DELREC    equ $1750             ; delete BC bytes at HL, moving what follows down and the pointers with it
+CLOSTR    equ $140D             ; CLOSE's tail for K, S and P: POP HL : RET (back to RSTSTR, which resets the stream)
+CSTRTA    equ $1407             ; CLOSE's table of letters
+CLOSEGOON equ $13D0             ; CLOSE after LD HL,CSTRTA (the close door is at $13CD): look the letter up
 ; System variables (Technical Manual).
 CHADD     equ $5C5D
 XPTR      equ $5C5F
+STRMS     equ $5C10             ; streams -3 to 15: offsets into CHANS, plus 1; 0 = closed
+CHANS     equ $5C4F             ; where the channel records start
+CURCHL    equ $5C51             ; the record in use
+PROG      equ $5C53             ; the program; the byte before it ends CHANS ($80)

@@ -72,7 +72,7 @@ Status: **R** reproduced, **C** confirmed in code, **S** source only, **?** coul
 | 30 | BASIC cartridge: `USR` tests the wrong bits to pick the bank | C | H, a few bytes | 3 |
 | 31 | BASIC cartridge cannot run with the second display file open | C | H, many places | 3 |
 | 32 | Machine-code cartridge must ask for 21 bytes more than it uses | C | H, small | - |
-| 33 | `CLOSE #` letter table has no end marker (harmless on stock) | C | H, 2-10 bytes | 2 with channels |
+| 33 | `CLOSE #` letter table has no end marker (harmless on stock) | C | H, 2-10 bytes | 2 with channels. **Fixed by the close door (2026-12-01, `channels.inc`): every non-K/S/P close goes to bank 0; one not ours is just closed** |
 | 34 | Bank save/restore puts back all of port `$FF`, undoing video changes | C | X, 5-20 bytes | - |
 | 35 | BASIC cartridge: a `FOR` loop that runs zero times loses its place | S | H, unknown | 3 |
 | 36 | Cartridge start-up traps: key mode, calculator memory, chunk 3, no AROS entry under LROS | S | unknown | - |

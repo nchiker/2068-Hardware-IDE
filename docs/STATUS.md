@@ -1,11 +1,11 @@
 # Status
 
-## For the owner: 9 decisions from the Opus review of channels and windows (2026-11-30)
+## DECIDED: 9 decisions from the Opus review of channels and windows (owner, 2026-12-01: "take your recommendations")
 The review (`CHANNELS_REVIEW.md`) found the plan buildable, with fixes the main session will make without asking:
 channel doors move to `$3D03`/`$3D06` (`$3D01-$3D02` are inside bank 0's jump), the driver's bank gets a font copy,
 the register rule is corrected, records of 6 bytes say which window a stream is, a `CLOSE` door at `$13CD` (also
 fixes `ROM_BUGS.md` 33), the driver makes stock's range checks and reports itself, chip window commands are added.
-**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+**The owner took every recommendation below:**
 1. **Windows over the main screen in modes 1 and 2** (both are 256x192, so every window lies on the stock view;
    `RUN`, `CLEAR`, reports and scrolling would wipe or move windows): **clip the stock view around open windows**
    (a few rectangle comparisons in an FPGA). Others: accept the damage; or move windows after step D.
@@ -54,8 +54,8 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 1 | Shared fixes: door part, bank numbers, register map, `NEW` resets every part | done, pushed |
 | 2 | Video ROM and screen bank, drawing exactly as stock | done, committed |
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
-| 4a | Channels (`OPEN #`, `CLOSE`), built small, before windows (owner, 2026-11-30) | **next**: waits for the owner's 9 decisions (top of this file) |
-| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`), the stock view's place | after 4a |
+| 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
+| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`), the stock view's place | **next** |
 | 3c | C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |

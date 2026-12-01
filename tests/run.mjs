@@ -25,6 +25,7 @@ const TESTS = {
   'scld2-watch': test(TYPED),
   'doors': test(TYPED),
   'scld2-tell': test(TYPED),
+  'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'commands': test([...TYPED, 'demos']),
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
   'added': test([...CORE, 'demos', 'spike/png.mjs']),

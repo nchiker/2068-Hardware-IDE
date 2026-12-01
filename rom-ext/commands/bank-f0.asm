@@ -14,6 +14,10 @@ ATTRS       equ $5800
 ATTRBYTES   equ 768
 
         BANKHEADER names, 1
+        ASSERT $ == CLOSEENTRY
+        jp chanclose            ; the close door (channels.inc)
+        ASSERT $ == CHANOPEN
+        jp chanopen             ; for other banks
 names:  db "put",0
         dw put
         db "get",0
@@ -89,6 +93,7 @@ fill:   NUMBER
         DONE
 
 marker: db "SCR1"
+        include "channels.inc"
         WINDOWCODE
         FAILURES
         ASSERT $ <= GATE
@@ -96,5 +101,9 @@ marker: db "SCR1"
         include "gate.inc"
         ds RETURNDOOR-$, $FF
         jp tobank               ; door 2 (only bank $F0 is ever entered)
+        ASSERT $ == CHOUT
+        jp chanout              ; a channel of ours: a character out (channels.inc)
+        ASSERT $ == CHIN
+        jp chanin               ; and in
         ds $4000-$, $FF
         SAVEBIN "bank-f0.bin", $2000, $2000

@@ -248,8 +248,14 @@ Built: `*put`, `*get`, `*fill`, `*mode`, `*palette`. Each part adds its words in
 numbers before storage (agreed). Names open.
 
 ### 4.7 Channels
-Build: open, close and channel doors, a driver table, one test channel. Test first (`CHANNELS_STUDY.md`): `CLOSE`,
-`NEW`, `CLEAR`, errors.
+**Built 2026-12-01 (simulator), after the Opus review (`CHANNELS_REVIEW.md`) and the owner's decisions:** channel
+doors at `$3D03` (out) and `$3D06` (in), a close door at `$13CD` (and the fix for `ROM_BUGS.md` 33: a channel some
+machine code made is just closed), the error door's insurance (`$0055` puts slot 1 and `$27` back), 10-byte records
+before CHANS' `$80` (out, in, letter, driver bank, driver, two bytes), streams kept as offsets, records found from
+`CURCHL`; `CHANOPEN` at `$200C` in bank 0 for other banks (`rom-ext/commands/channels.inc`). `tests/channels.mjs` 16
+with a test channel: `PRINT #4` with colour codes, `INPUT #4`, `CLOSE #4`, two channels, reopening, the screen's
+stream refused, a stock `CLOSE`, `NEW`, in a program, an error inside a bank. The `OPEN #` door waits for storage
+(owner). Speed: measured with windows (B2), the first user.
 
 ### 4.8 Storage
 **File level (owner, 2026-11-30).**

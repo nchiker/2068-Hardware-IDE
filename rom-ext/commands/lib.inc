@@ -9,6 +9,20 @@ BANKSREG  equ $35
 FIRSTBANK equ 0
 RETURNDOOR equ $3D00            ; where a stock routine we call returns to: door 2
 ENTER     equ $0D
+; Channels (channels.inc, in bank 0). Fixed addresses in bank 0, for the hardware and for other banks.
+CLOSEENTRY equ $2009            ; the close door's JP comes here (core/command-hw.js CLOSE_ENTRY)
+CHANOPEN  equ $200C             ; FARCALL 0,CHANOPEN: put a stream onto a channel of ours
+CHOUT     equ $3D03             ; a channel record's output and input addresses: the doors (core/command-hw.js)
+CHIN      equ $3D06
+RECLEN    equ 10                ; a channel record of ours: out, in, letter, driver bank, driver, two bytes
+RECLETTER equ 4
+RECBANK   equ 5
+RECDRIVER equ 6
+RECDATA   equ 8
+OPOUT     equ 0                 ; what a driver is asked: B on entry
+OPIN      equ 1
+OPCLOSE   equ 2
+STREAMS   equ 19                ; streams -3 to 15 in STRMS
 
 ; Push a constant, keeping HL and the flags.
         MACRO PUSHC value
