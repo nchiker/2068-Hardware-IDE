@@ -76,6 +76,16 @@ same on both.
 
 Limits for both: stock machines, no cartridge.
 
+### Port check (ours, `probes/ports.asm`; 2026-12-01, one machine, nothing plugged in)
+Data: `measurements/ports-2026-12-01.json` (from the owner's photo of the screen). Control (the sound chip stores
+what is written): 4 of 4, so the test can see a store.
+- **`$2F`:** reads `$FF` with high bytes `$00`, `$40`, `$80`, `$FF`; nothing written read back (0 of 4); `$F4`, `$FF`,
+  a sound register and memory unchanged. Nothing answers or reacts. **Measured.**
+- **`$27`:** reads **`$7F`** with high bytes `$00`, `$40`, `$80` and `$FF` with `$FF`: something drives bit 7 low on
+  a read; nothing stored (0 of 4); writes disturbed nothing checked. **Measured; cause unknown.** Our stock machine
+  reads `$FF` there: not modelled.
+- Not yet: the second machine; whether the border or sound changed (not reported).
+
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068
 on an ESP32-P4; GPL-2.0-or-later, so **no code is copied here**). Its `PLAN.md` reports, as statements by David
