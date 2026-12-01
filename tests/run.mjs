@@ -38,6 +38,8 @@ const TESTS = {
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
   'added': test([...CORE, 'demos', 'spike/png.mjs']),
   'page': test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']),
+  'ui-layout': test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']),
+  'ui-behaviour': test(['core', 'app', 'index.html', 'demos', 'roms', 'tapes', 'tests/browser-lib.mjs']),
   'lab': test([...CORE, 'app', 'demos']),
   'machine': test(CORE),
   'machine-vs-tsrun': test([...CORE, 'tests/tsrun-pair.mjs']),

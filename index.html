@@ -4,110 +4,157 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TS2068 Hardware Lab</title>
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app/app.css">
 </head>
 <body>
-<header>
-  <h1>TS2068 Hardware Lab <span>0.2</span></h1>
-  <nav>
-    <button id="load" title="A cartridge (.dck), a tape (.tap, .tzx), a ROM (.rom) or a machine file (.json). You can also drop a file on the page.">Load…</button>
-    <button id="eject" title="Take out the cartridge, tape and your own ROMs">Eject</button>
-    <button id="reset">Reset</button>
-    <button id="pause">Pause</button>
-    <button id="sound">Sound: on</button>
-    <button id="joystick">Arrows: cursor keys</button>
-    <button id="fullscreen" title="Full screen. Where the browser allows it, shortcuts such as Ctrl+W then go to the 2068.">Full screen</button>
-    <button id="lab-toggle" title="Show or hide the lab panels">Lab</button>
-  </nav>
-  <input type="file" id="file" accept=".dck,.tap,.tzx,.rom,.bin,.json" multiple hidden>
-</header>
-<main>
-  <aside id="machine-panel" aria-label="Machine">
-    <h2>Machine</h2>
-    <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + * commands: the same, plus *PUT n, *GET n, *MODE m and *PALETTE c,r,g,b. Leap V2: you type words in full."></select></label>
-    <label>Preset <select id="preset"></select></label>
-    <label>Processor <select id="speed"></select></label>
-    <label>Video delays <select id="contention"></select></label>
-    <label>Memory <select id="memory" title="Added RAM, in 8K banks reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
-    <label>Video <select id="video" title="The SCLD 2 starts as the stock chip until software turns a new mode on. Changing it restarts the machine."></select></label>
-    <label>Extras <select id="extras" title="New hardware, reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
-    <p id="boots" class="note"></p>
-    <p id="caveat" class="note warn"></p>
-    <div class="row"><button id="save-machine">Save machine</button><button id="open-machine">Open…</button></div>
-  </aside>
-  <div id="stage"><div id="tv"><canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas></div></div>
-  <aside id="tools-panel" aria-label="Look and compare">
-    <div class="tabs" role="tablist">
-      <button id="tab-memory" role="tab" aria-selected="true">Memory</button>
-      <button id="tab-video" role="tab" aria-selected="false">Video</button>
-      <button id="tab-compare" role="tab" aria-selected="false">Compare</button>
-      <button id="tab-pi" role="tab" aria-selected="false">Pi</button>
+<h1 class="sr">TS2068 Hardware Lab</h1>
+<div id="left">
+  <header>
+    <div class="group" role="group" aria-label="Files">
+      <button id="load" title="A cartridge (.dck), a tape (.tap, .tzx), a ROM (.rom) or a machine file (.json). You can also drop a file on the page.">Load…</button>
+      <button id="eject" title="Take out the cartridge, the tape and your own ROMs">Eject</button>
     </div>
-    <section id="memory-panel">
-      <table><tbody id="map"></tbody></table>
-      <p id="ports" class="note"></p>
-      <p class="note" id="map-note">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
-      <div id="added" hidden>
-        <p id="added-title" class="note"></p>
-        <div id="banks" class="banks"></div>
-        <p id="video-title" class="note"></p>
-        <div id="video-banks" class="banks"></div>
-        <p class="note key"><i data-state="shown"></i> in a slot <i data-state="used"></i> has data <i data-state="picture"></i> picture</p>
+    <div class="group" role="group" aria-label="Run">
+      <button id="reset" title="Start the machine again. A tape goes back to its start.">Reset</button>
+      <button id="pause" aria-pressed="false">Pause</button>
+    </div>
+    <div class="group" id="view" role="group" aria-label="Sound, input and view">
+      <button id="sound" aria-pressed="true">Sound on</button>
+      <button id="joystick" aria-pressed="false" title="Make the arrow keys and Space joystick 1">Joystick off</button>
+      <button id="keys-button" aria-pressed="false" aria-controls="keys" title="Show what the PC keys do">Keys</button>
+      <button id="fullscreen" title="Full screen. Where the browser allows it, shortcuts such as Ctrl+W then go to the 2068.">Full screen</button>
+    </div>
+    <div class="group"><button id="more" aria-pressed="false" aria-controls="view">More</button></div>
+    <div class="group"><button id="lab-toggle" aria-pressed="false" aria-controls="panel">Lab</button></div>
+  </header>
+  <div id="stage">
+    <div id="tv">
+      <canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas>
+      <div id="notice" role="status" hidden></div>
+      <div id="keys" hidden>
+        <p id="help"></p>
+        <p id="help-focus">F9 moves to the buttons and menus (Tab goes on from there). Esc comes back to the 2068.</p>
       </div>
-      <div class="row">
-        <button id="memory-demo" title="Fits added memory if there is none, then loads and runs the demo.">Memory demo</button>
-        <button id="basic-demo" title="Chooses the * commands, where *PUT n and *GET n keep screens in added memory. No setup lines in BASIC.">BASIC demo</button>
+      <div id="ask" role="alertdialog" aria-labelledby="ask-text" hidden>
+        <p id="ask-text"></p>
+        <div class="row"><button id="ask-yes">Restart</button><button id="ask-no">Keep it</button></div>
       </div>
+    </div>
+  </div>
+  <footer>
+    <p id="message" role="status" tabindex="0" title=""></p>
+    <p id="status"></p>
+  </footer>
+</div>
+<input type="file" id="file" accept=".dck,.tap,.tzx,.rom,.bin,.json" multiple hidden>
+<aside id="panel" aria-label="Lab panel">
+  <div role="tablist" class="tabs" id="tabs" aria-label="Lab panel">
+    <button role="tab" id="tab-machine" aria-controls="machine-panel" aria-selected="true">Machine</button>
+    <button role="tab" id="tab-demos" aria-controls="demos-panel" aria-selected="false">Demos</button>
+    <button role="tab" id="tab-look" aria-controls="look-panel" aria-selected="false">Look</button>
+    <button role="tab" id="tab-compare" aria-controls="compare-panel" aria-selected="false">Compare</button>
+  </div>
+  <div class="body">
+    <section id="machine-panel" role="tabpanel" aria-labelledby="tab-machine">
+      <h2>Software</h2>
+      <label>ROM <select id="rom" title="Classic: one key types a keyword. Classic + * commands: the same, plus *PUT n, *GET n, *MODE m and *PALETTE c,r,g,b. Leap V2: you type words in full."></select></label>
+      <h2>Speed</h2>
+      <label>Processor <select id="speed"></select></label>
+      <p id="cpuhint" class="hint one"></p>
+      <label>Video delays <select id="contention"></select></label>
+      <p id="caveat" class="hint two"></p>
+      <h2>Added hardware</h2>
+      <label>Memory <select id="memory" title="Added RAM, in 8K banks reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
+      <label>Video <select id="video" title="The SCLD 2 starts as the stock chip until software turns a new mode on. Changing it restarts the machine."></select></label>
+      <label>Extras <select id="extras" title="New hardware, reached through ports $27 and $2F. Changing it restarts the machine."></select></label>
+      <p class="hint one">Changing these four restarts the machine.</p>
+      <div id="fitted" role="status"></div>
+      <p id="boots" class="hint one"></p>
+      <div class="row"><button id="stock-machine" class="wide" title="A true stock TS2068: classic ROM, 1×, measured delays, 48K, stock SCLD, nothing else. Cartridge, tape and your own ROMs come out.">Stock machine</button><button id="save-machine">Save…</button><button id="open-machine">Open…</button></div>
     </section>
-    <section id="video-panel" hidden>
-      <div class="pair">
+
+    <section id="demos-panel" role="tabpanel" aria-labelledby="tab-demos" hidden>
+      <div id="demo-list"></div>
+      <p class="hint two">A demo restarts the machine and may fit more hardware. It is a tape the app loads for you.</p>
+    </section>
+
+    <section id="look-panel" role="tabpanel" aria-labelledby="tab-look" hidden>
+      <div role="tablist" class="tabs" id="subtabs" aria-label="Look at">
+        <button role="tab" id="tab-memory" aria-controls="memory-panel" aria-selected="true">Memory</button>
+        <button role="tab" id="tab-video" aria-controls="video-panel" aria-selected="false">Video</button>
+        <button role="tab" id="tab-pi" aria-controls="pi-panel" aria-selected="false">Pi</button>
+      </div>
+
+      <div id="memory-panel" role="tabpanel" aria-labelledby="tab-memory" class="sub">
+        <label>Memory <select id="memory-look" title="Changing it restarts the machine."></select></label>
+        <table><tbody id="map"></tbody></table>
+        <p id="ports" class="hint one mono"></p>
+        <p class="hint two">What the processor sees now. “Delayed” means the video chip can hold the processor up there.</p>
+        <p id="added-title" class="hint one"></p>
+        <div id="banks" class="banks"></div>
+        <p id="video-title" class="hint one"></p>
+        <div id="video-banks" class="banks"></div>
+        <p class="hint key"><i data-state="shown"></i> in a slot <i data-state="used"></i> has data <i data-state="picture"></i> picture</p>
+      </div>
+
+      <div id="video-panel" role="tabpanel" aria-labelledby="tab-video" class="sub" hidden>
         <label>Resolution <select id="resolution"></select></label>
         <label>Colours <select id="colours"></select></label>
+        <p id="cost" class="hint three" role="status"></p>
+        <div class="row"><button id="test-picture" title="Fits the SCLD 2 if needed and draws every colour of the size chosen above.">Test picture</button><button id="stock-picture">Stock picture</button></div>
+        <p id="on-screen" class="hint one" role="status"></p>
+        <div id="palette-box">
+          <p id="edit-name" class="hint one"></p>
+          <label class="slider">Red <input type="range" id="red" min="0" max="255"><output id="red-value"></output></label>
+          <label class="slider">Green <input type="range" id="green" min="0" max="255"><output id="green-value"></output></label>
+          <label class="slider">Blue <input type="range" id="blue" min="0" max="255"><output id="blue-value"></output></label>
+          <div id="palette-fit"><div id="palette" role="listbox" tabindex="0" aria-label="Palette: arrow keys choose a colour"></div></div>
+        </div>
+        <p id="palette-title" class="hint two" hidden></p>
       </div>
-      <p id="cost" role="status"></p>
-      <div class="row">
-        <button id="test-picture" title="Fits the SCLD 2 if needed and draws every colour of this mode.">Test picture</button>
-        <button id="stock-picture">Stock picture</button>
-        <button id="video-demo" title="Fits the SCLD 2 if needed, then loads and runs a 2068 program for the size chosen above. SPACE moves it on.">Demo</button>
-        <button id="video-basic-demo" title="Chooses the * commands and runs a BASIC program that uses *MODE and *PALETTE.">BASIC demo</button>
+
+      <div id="pi-panel" role="tabpanel" aria-labelledby="tab-pi" class="sub" hidden>
+        <p id="pi-status" class="hint two" role="status"></p>
+        <div id="pins"></div>
+        <p class="hint two">GPIO numbers, not header pin numbers. Real pins are 3.3 V only: 5 V damages the Pi.</p>
       </div>
-      <p id="on-screen" role="status"></p>
-      <p id="palette-title" class="note"></p>
-      <div id="edit-colour" hidden>
-        <p id="edit-name" class="note"></p>
-        <label>Red <input type="range" id="red" min="0" max="255"><output id="red-value"></output></label>
-        <label>Green <input type="range" id="green" min="0" max="255"><output id="green-value"></output></label>
-        <label>Blue <input type="range" id="blue" min="0" max="255"><output id="blue-value"></output></label>
-      </div>
-      <div id="palette"></div>
     </section>
-    <section id="pi-panel" hidden>
-      <p id="pi-status" class="note" role="status"></p>
-      <div id="pins"></div>
-      <p class="note">GPIO numbers, not header pin numbers. Real pins are 3.3 V only: 5 V damages the Pi.</p>
-    </section>
-    <section id="compare-panel" hidden>
-      <label>Test <select id="bench"></select></label>
-      <p id="about" class="note"></p>
-      <label>This machine against <select id="other"></select></label>
+
+    <section id="compare-panel" role="tabpanel" aria-labelledby="tab-compare" hidden>
+      <p>Which machine is faster? This runs the same small program on two machines and times each one.</p>
+      <label>Program <select id="bench"></select></label>
+      <p id="about" class="hint three"></p>
+      <h2>Machine A: yours</h2>
+      <p id="mine" class="hint two"></p>
+      <h2>Machine B</h2>
+      <label>B is <select id="other"></select></label>
+      <p class="hint two">Always a 48K stock machine. Only the speed or the video delays differ from stock.</p>
       <button id="run">Run both</button>
-      <p id="verdict" role="status"></p>
-      <table id="results" hidden>
-        <thead><tr><th></th><th>2068 time</th><th title="How fast this computer simulated it">Simulator ran at</th></tr></thead>
-        <tbody>
-          <tr><th id="name-0"></th><td id="time-0"></td><td id="host-0"></td></tr>
-          <tr><th id="name-1"></th><td id="time-1"></td><td id="host-1"></td></tr>
-        </tbody>
-      </table>
+      <div id="result">
+        <div id="results" hidden>
+          <b id="verdict" role="status"></b>
+          <p class="hint">Time on the 2068. Shorter is faster.</p>
+          <div class="bar"><span id="name-0"></span><div id="bar-0"></div></div>
+          <div class="bar"><span id="name-1"></span><div id="bar-1"></div></div>
+          <p class="hint two">Your computer simulated A at <span id="host-0"></span> and B at <span id="host-1"></span>. That measures this computer, not the 2068.</p>
+        </div>
+        <p id="verdict-wait" class="hint" role="status"></p>
+      </div>
+      <p class="hint"><a href="app/speed.html">How fast is this computer?</a> (leaves the lab)</p>
+      <span id="time-0" hidden></span><span id="time-1" hidden></span>
     </section>
-  </aside>
-</main>
-<footer>
-  <p id="message" role="status"></p>
-  <p id="status"></p>
-  <p id="help"></p>
-</footer>
+  </div>
+</aside>
+<noscript><p style="padding:16px">The lab needs JavaScript.</p></noscript>
+<script>
+  // A page of ES modules cannot start from a file: say so, as the module script never runs.
+  if (location.protocol === 'file:') {
+    document.getElementById('message').textContent = 'The lab cannot start from a file. Run "node tools/serve.mjs" in the project folder and open the address it prints.';
+    document.getElementById('message').className = 'error';
+  }
+</script>
 <script type="module" src="app/main.js"></script>
 </body>
 </html>

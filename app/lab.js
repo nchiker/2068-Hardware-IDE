@@ -1,7 +1,7 @@
-// The lab panels: choose the machine, watch its memory map, and compare two machines on a benchmark.
+// The lab panel: choose the machine, run demos, look at memory, video and pins, and compare two machines.
 "use strict";
 
-import { PRESETS, SLOTS, HARDWARE_SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_LABELS, MEMORY_LABELS, VIDEO_LABELS, ADDED_KB, speedLabel, presetFor, bootCheck, memoryMap } from '../core/config.js';
+import { PRESETS, SLOTS, ROM_LABELS, CONTENTION_LABELS, EXTRAS_LABELS, MEMORY_LABELS, VIDEO_LABELS, ADDED_KB, bootCheck, memoryMap } from '../core/config.js';
 import { BENCHMARKS, createRun } from '../core/benchmarks.js';
 import { USABLE_PINS } from '../core/pi-part.js';
 import { MODES, RESOLUTIONS, COLOURS, screenCost, testPicture } from '../core/scld2.js';
@@ -10,22 +10,64 @@ import { STOCK, VIDEO_BANK, BANK_SIZE } from '../core/mapper.js';
 import { cpuHz } from '../core/clock.js';
 
 const $ = (id) => document.getElementById(id);
-const CUSTOM = 'custom', THIS = 'this';
 const START_FRAMES = 100;                  // more than enough for stock's start-up to reach $0D31
+const STOCK_SLOTS = { rom: 'stock', speed: 1, contention: 'measured', memory: 'stock-48k', video: 'scld', extras: 'none' };
 
 const fill = (select, options) => select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// app: { machine(), slots(), setSlots(slots), roms(), customRoms(), save(), open(), hold(on), pi(), runDemo(name, needs), say(text) }
+// Short names, so a menu is never clipped: "experimental" is said in the note under the menu.
+const SPEED_LABEL = (s) => `${s}× · ${(cpuHz(s) / 1e6).toFixed(3)} MHz`;
+const SHORT = {
+  rom: { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM' },
+  video: { scld: 'Stock SCLD', scld2: 'SCLD 2' },
+  extras: { none: 'None', pi: 'Pi hardware' },
+};
+
+// What differs from a stock TS2068: [[name, value]...], empty for a stock machine.
+export function differences(slots, ownRom) {
+  const list = [];
+  if (slots.rom !== STOCK_SLOTS.rom) list.push(['ROM', ROM_LABELS[slots.rom]]);
+  if (ownRom) list.push(['ROM', 'your own file']);
+  if (slots.speed !== 1) list.push(['Processor', `${slots.speed}×`]);
+  if (slots.contention !== 'measured') list.push(['Video delays', CONTENTION_LABELS[slots.contention]]);
+  if (slots.memory !== 'stock-48k') list.push(['Memory', MEMORY_LABELS[slots.memory]]);
+  if (slots.video !== 'scld') list.push(['Video', SHORT.video[slots.video]]);
+  if (slots.extras !== 'none') list.push(['Extras', SHORT.extras[slots.extras]]);
+  return list;
+}
+// A name for the machine, for its file and for the Compare tab: "Stock TS2068", or what is different from it.
+export function machineName(slots, ownRom = false) {
+  const names = { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM' };
+  const parts = [ownRom ? 'Your own ROM' : names[slots.rom]];
+  if (slots.speed !== 1) parts.push(`${slots.speed}×`);
+  if (slots.contention !== 'measured') parts.push(slots.contention === 'none' ? 'no video delays' : "Fuse's delays");
+  if (slots.memory !== 'stock-48k') parts.push(MEMORY_LABELS[slots.memory]);
+  if (slots.video !== 'scld') parts.push(SHORT.video[slots.video]);
+  if (slots.extras !== 'none') parts.push(SHORT.extras[slots.extras]);
+  return parts.length === 1 && slots.rom === 'stock' && !ownRom ? 'Stock TS2068' : parts.join(', ');
+}
+
+// The demos: one list. needs(slots) says what the demo fits; after is shown when it has loaded.
+const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
+export const DEMOS = [
+  { id: 'memory', name: 'Added memory', file: 'memory-banks', about: 'Fits added memory if there is none. Machine code.', needs: withMemory, after: '' },
+  { id: 'screens', name: 'Screens in memory', file: 'commands-screens', about: 'Fits the * commands ROM and added memory. BASIC: *PUT and *GET.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
+  { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
+  { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
+  { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE and *PALETTE.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits the Pi hardware. Machine code. Wire a pin on Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
+];
+
+// app: { machine(), slots(), setSlots(slots, then), roms(), customRoms(), save(), open(), stockMachine(), hold(on), pi(),
+//        runDemo(demo), say(text), refresh(), files }
 export function createLab(app) {
-  fill($('preset'), [...PRESETS.map((p, i) => [String(i), p.name]), [CUSTOM, 'Your own']]);
-  $('preset').options[PRESETS.length].disabled = true;
   fill($('rom'), SLOTS.rom.map((r) => [r, ROM_LABELS[r]]));
-  fill($('speed'), SLOTS.speed.map((s) => [String(s), speedLabel(s)]));
+  fill($('speed'), SLOTS.speed.map((s) => [String(s), SPEED_LABEL(s)]));
   fill($('contention'), SLOTS.contention.map((c) => [c, CONTENTION_LABELS[c]]));
   fill($('extras'), SLOTS.extras.map((e) => [e, EXTRAS_LABELS[e]]));
-  fill($('memory'), SLOTS.memory.map((m) => [m, MEMORY_LABELS[m]]));
+  for (const id of ['memory', 'memory-look']) fill($(id), SLOTS.memory.map((m) => [m, MEMORY_LABELS[m]]));
   fill($('video'), SLOTS.video.map((v) => [v, VIDEO_LABELS[v]]));
   fill($('resolution'), RESOLUTIONS.map(([w, h]) => [`${w}x${h}`, `${w}×${h}`]));
   fill($('colours'), COLOURS.map((c) => [String(c), String(c)]));
@@ -34,10 +76,16 @@ export function createLab(app) {
   fill($('other'), PRESETS.map((p, i) => [String(i), p.name]));
   $('other').value = '1';
 
+  // A choice made with the mouse hands the keyboard back to the 2068; one made with the keys keeps it.
+  let byPointer = false;
+  addEventListener('pointerdown', () => { byPointer = true; }, true);
+  addEventListener('keydown', () => { byPointer = false; }, true);
+  const letGo = (element) => { if (byPointer) element.blur(); };
+
   let checking = 0;
   function showBoot() {
     const line = $('boots'), turn = ++checking;
-    line.className = 'note';
+    line.className = 'hint one';
     if (app.customRoms()) { line.textContent = 'ROM starts: not checked, your own ROM is loaded'; return; }
     line.textContent = 'ROM starts: checking…';
     const steps = bootCheck(app.slots(), app.roms());
@@ -46,67 +94,98 @@ export function createLab(app) {
       const step = steps.next();
       if (!step.done) { setTimeout(advance, 4); return; }
       line.textContent = step.value.boots ? 'ROM starts: yes' : `ROM starts: no, ${step.value.why}`;
-      line.classList.toggle('bad', !step.value.boots);
+      line.classList.toggle('warn', !step.value.boots);
     };
     setTimeout(advance, 30);
   }
 
+  let resultFor = '';
+  const signature = () => JSON.stringify([app.slots(), app.customRoms()]);
+  function clearResults() {
+    $('results').hidden = true;
+    $('verdict-wait').textContent = '';
+    resultFor = '';
+  }
+
   function show() {
-    const slots = app.slots(), preset = presetFor(slots);
-    $('preset').value = preset ? String(PRESETS.indexOf(preset)) : CUSTOM;
+    const slots = app.slots();
     $('rom').value = slots.rom;
     $('speed').value = String(slots.speed);
     $('contention').value = slots.contention;
     $('extras').value = slots.extras;
-    $('memory').value = slots.memory;
+    $('memory').value = $('memory-look').value = slots.memory;
     $('video').value = slots.video;
-    // No real TS2068 runs faster than stock, so how the video chip would treat it is our own assumption.
-    $('caveat').textContent = slots.speed > 1 && slots.contention !== 'none'
-      ? 'No real 2068 runs this fast: how video delays treat it is our assumption.' : '';
+    $('cpuhint').textContent = slots.speed === 1 ? '1× is a real 2068.' : slots.speed === 8 ? '8× is experimental: no real 2068 does this.' : 'Faster than any real 2068.';
+    $('cpuhint').classList.toggle('warn', slots.speed === 8);
+    const assumed = slots.speed > 1 && slots.contention !== 'none';
+    $('caveat').textContent = assumed ? 'No real 2068 runs this fast: how video delays treat it is our assumption.'
+      : 'Time the processor waits for the video chip. “Measured” is like a real 2068.';
+    $('caveat').classList.toggle('warn', assumed);
+    const own = app.customRoms(), list = differences(slots, own);
+    const box = $('fitted');
+    box.replaceChildren();
+    const title = document.createElement('b');
+    title.textContent = list.length ? 'Differs from stock:' : 'Stock TS2068';
+    box.append(title, list.length ? list.map(([name, value]) => `${name}: ${value}`).join(' · ') : 'Nothing added or changed.');
+    $('mine').textContent = `${machineName(slots, own)}. This is the machine as it is now, with what is fitted.`;
+    if (signature() !== resultFor) clearResults();
     showBoot();
     updateMap(true);
     updatePins(true);
     updateVideo(true);
   }
 
-  const change = (changes) => { app.setSlots({ ...app.slots(), ...changes }); show(); };
-  const onChoice = (id, action) => $(id).addEventListener('change', () => { $(id).blur(); action($(id).value); });
-  // A preset changes the hardware and leaves the ROM as it is.
-  onChoice('preset', (value) => {
-    if (value !== CUSTOM) change(Object.fromEntries(HARDWARE_SLOTS.map((k) => [k, PRESETS[Number(value)].slots[k]])));
-  });
+  const change = (changes, then) => app.setSlots({ ...app.slots(), ...changes }, then);
+  const onChoice = (id, action) => $(id).addEventListener('change', () => { app.say(''); letGo($(id)); action($(id).value); });
+  const onButton = (id, action) => $(id).addEventListener('click', (e) => { app.say(''); if (e.detail > 0) e.currentTarget.blur(); action(); });
   onChoice('rom', (value) => change({ rom: value }));
   onChoice('speed', (value) => change({ speed: Number(value) }));
   onChoice('contention', (value) => change({ contention: value }));
   onChoice('extras', (value) => change({ extras: value }));
   onChoice('memory', (value) => change({ memory: value }));
+  onChoice('memory-look', (value) => change({ memory: value }));
   onChoice('video', (value) => change({ video: value }));
   onChoice('resolution', () => updateVideo(true));
-  onChoice('colours', () => updateVideo(true));
-  onChoice('bench', () => showAbout());
-  onChoice('other', () => {});
-  const onButton = (id, action) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); action(); });
+  onChoice('colours', () => { updateVideo(true); });
+  onChoice('bench', () => { showAbout(); clearResults(); });
+  onChoice('other', () => clearResults());
+  onButton('stock-machine', () => app.stockMachine());
   onButton('save-machine', () => app.save());
   onButton('open-machine', () => app.open());
 
-  // ---- tabs ---------------------------------------------------------------------------------------------
-  let tab = 'memory';
-  const TABS = ['memory', 'video', 'compare', 'pi'];
-  for (const name of TABS) {
-    onButton(`tab-${name}`, () => {
-      tab = name;
-      for (const other of TABS) {
+  // ---- tabs (with the arrow keys) -----------------------------------------------------------------------
+  let tab = 'machine', sub = 'memory';
+  const group = (names, current, setCurrent) => {
+    const select = (name, focus = false) => {
+      setCurrent(name);
+      for (const other of names) {
         $(`tab-${other}`).setAttribute('aria-selected', String(other === name));
+        $(`tab-${other}`).tabIndex = other === name ? 0 : -1;
         $(`${other}-panel`).hidden = other !== name;
       }
+      if (focus) $(`tab-${name}`).focus();
       updateMap(true);
       updatePins(true);
       updateVideo(true);
-    });
-  }
-  onButton('lab-toggle', () => document.body.classList.toggle('lab-open'));
+    };
+    for (const name of names) {
+      onButton(`tab-${name}`, () => select(name));
+      $(`tab-${name}`).addEventListener('keydown', (e) => {
+        const at = names.indexOf(name), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); select(names[(at + step + names.length) % names.length], true); }
+      });
+    }
+    select(current);
+    return select;
+  };
+  const looking = (name) => tab === 'look' && sub === name;
+  onButton('lab-toggle', () => {
+    const open = document.body.classList.toggle('open');
+    $('lab-toggle').setAttribute('aria-pressed', String(open));
+  });
+  const closeDrawer = () => { document.body.classList.remove('open'); $('lab-toggle').setAttribute('aria-pressed', 'false'); };
 
-  // ---- memory map ---------------------------------------------------------------------------------------
+  // ---- the machine's memory map -------------------------------------------------------------------------
   const rows = Array.from({ length: 8 }, () => {
     const row = document.createElement('tr');
     row.append(...Array.from({ length: 3 }, () => document.createElement('td')));
@@ -116,7 +195,7 @@ export function createLab(app) {
   let drawn = '';
   function updateMap(force = false) {
     updateVideo(force);
-    if (tab !== 'memory') return;
+    if (!looking('memory')) return;
     updateBanks();
     const machine = app.machine(), map = memoryMap(machine);
     const ports = `$F4 = $${hex(machine.memory.f4, 2)}   $FF = $${hex(machine.video.portFF, 2)}   screen mode ${machine.video.portFF & 7}`;
@@ -127,7 +206,6 @@ export function createLab(app) {
       const [address, what, delay] = rows[i];
       address.textContent = `${hex(chunk.start, 4)}–${hex(chunk.end, 4)}`;
       what.textContent = chunk.kind + (chunk.note ? ` · ${chunk.note}` : '');
-      what.dataset.kind = chunk.kind.split(' ')[0].toLowerCase();
       delay.textContent = chunk.delayed ? 'delayed' : '';
     });
     $('ports').textContent = ports;
@@ -151,9 +229,10 @@ export function createLab(app) {
   }
   function updateBanks() {
     const { memory, video } = app.machine().added;
-    $('added').hidden = !memory;
-    $('map-note').hidden = memory !== null;
-    if (!memory) { banksDrawn = ''; return; }
+    if (!memory) {
+      if (banksDrawn !== 'none') { banksDrawn = 'none'; $('banks').replaceChildren(); $('video-banks').replaceChildren(); $('added-title').textContent = 'No added memory'; $('video-title').textContent = ''; }
+      return;
+    }
     const shown = video?.mode ? MODES[video.mode] : null, base = video?.windowBase ?? 0;
     const picture = shown ? screenCost(shown.width, shown.height, shown.colours, 1).banks : 0;
     const ramCells = drawBanks($('banks'), memory.bankCount, memory.ram, 0, memory, 0);
@@ -163,7 +242,7 @@ export function createLab(app) {
     if (now === banksDrawn && $('banks').firstChild?.dataset.state) return;
     banksDrawn = now;
     $('added-title').textContent = memory.bankCount
-      ? `Added RAM: ${ADDED_KB[app.slots().memory].toLocaleString('en-US')}K in ${memory.bankCount} banks of 8K` : 'No added RAM';
+      ? `Added memory: ${ADDED_KB[app.slots().memory].toLocaleString('en-US')}K in ${memory.bankCount} banks of 8K` : 'No added memory';
     $('video-title').textContent = video ? `Video RAM: 512K. $E0–$E5 show banks ${base}–${base + memory.videoBanks - 1}` : '';
     for (const [box, cells] of [[$('banks'), ramCells], [$('video-banks'), videoCells]]) {
       cells.forEach(([state, title], i) => { box.children[i].dataset.state = state; box.children[i].title = title; });
@@ -178,11 +257,25 @@ export function createLab(app) {
   let chosenColour = 0, videoDrawn = '';
   const swatches = Array.from({ length: 256 }, (_, n) => {
     const swatch = document.createElement('i');
-    swatch.addEventListener('click', () => { chosenColour = n; updateVideo(true); });
+    swatch.id = `colour-${n}`;
+    swatch.setAttribute('role', 'option');
+    swatch.addEventListener('click', () => { chosenColour = n; $('palette').focus({ preventScroll: true }); updateVideo(true); });
     return swatch;
   });
   $('palette').append(...swatches);
   const asHex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+  const shownColours = () => Number($('colours').value);
+  const across = () => (shownColours() === 16 ? 4 : 16);
+  // The palette is a listbox with one tab stop: the arrow keys move through it.
+  $('palette').addEventListener('keydown', (e) => {
+    const n = shownColours(), step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across(), ArrowDown: across() }[e.key];
+    let next = chosenColour + (step ?? 0);
+    if (e.key === 'Home') next = 0; else if (e.key === 'End') next = n - 1; else if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    chosenColour = Math.max(0, Math.min(n - 1, next));
+    updateVideo(true);
+  });
   // Sliders in the panel, not the browser's pop-up chooser, which the page cannot keep on the screen.
   const PARTS = ['red', 'green', 'blue'];
   for (const part of PARTS) {
@@ -191,9 +284,10 @@ export function createLab(app) {
       if (!video) return;
       video.setColour(chosenColour, PARTS.map((name) => Number($(name).value)));
       updateVideo(true);
+      app.refresh();
     });
-    // Let go of the slider and the keys go back to the 2068.
-    $(part).addEventListener('change', () => $(part).blur());
+    // Let go of the slider with the mouse and the keys go back to the 2068.
+    $(part).addEventListener('change', () => letGo($(part)));
   }
   // Counted from the drawn picture itself (without the border), not from what the mode promises.
   function coloursOnScreen() {
@@ -204,33 +298,41 @@ export function createLab(app) {
     return seen.size;
   }
   function updateVideo(force = false) {
-    if (tab !== 'video') return;
-    const cost = shape(), video = app.machine().added.video;
-    const colours = video ? Array.from({ length: 256 }, (_, n) => asHex(video.colour(n))) : [];
+    if (!looking('video')) return;
+    const cost = shape(), video = app.machine().added.video, count = shownColours();
+    if (chosenColour >= count) chosenColour = 0;
+    const colours = video ? Array.from({ length: count }, (_, n) => asHex(video.colour(n))) : [];
     const counted = coloursOnScreen();
     // The lab's view of what the chip was told: the count in the line, the last few instructions when pointed at.
     const followed = video ? video.seen.bitmap + video.seen.attribute : 0;
     const told = video?.log.length ? `Last told: ${video.log.slice(-6).join('; ')}.` : '';
-    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted, followed, told]);
+    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted, followed, told, count]);
     if (!force && now === videoDrawn) return;
     videoDrawn = now;
     const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
     $('cost').textContent = `${cost.bytes / 1024}K of video RAM (${cost.banks} banks). Copying a screen: ${seconds} s at ${app.slots().speed}×. `
       + (!cost.mode ? 'Not built yet.' : cost.mode < 3 ? 'Works in the lab.' : 'Works in the lab, not from BASIC yet.');
-    $('test-picture').disabled = $('video-demo').disabled = cost.mode === null;
+    $('test-picture').disabled = cost.mode === null;
     $('stock-picture').disabled = !video?.mode;
     $('on-screen').textContent = followed ? `Colours now: ${counted}. Writes followed: ${followed.toLocaleString('en-US')}`
       : `Different colours in the picture now: ${counted}`;
     $('on-screen').title = told;
-    $('palette-title').textContent = video ? '' : 'The palette appears when the SCLD 2 is fitted.';
-    $('palette').hidden = $('edit-colour').hidden = !video;
+    $('palette-box').hidden = !video;
+    $('palette-title').hidden = !!video;
+    $('palette-title').textContent = 'The palette and its sliders appear when the SCLD 2 is fitted. Test picture fits it.';
     if (!video) return;
+    const side = across();
+    $('palette').style.gridTemplateColumns = `repeat(${side}, 1fr)`;
     swatches.forEach((swatch, n) => {
+      swatch.hidden = n >= count;
+      if (n >= count) return;
       swatch.style.background = colours[n];
       swatch.title = `Colour ${n}: ${colours[n]}`;
+      swatch.setAttribute('aria-selected', String(n === chosenColour));
       swatch.classList.toggle('chosen', n === chosenColour);
     });
-    $('edit-name').textContent = `Colour ${chosenColour}: ${colours[chosenColour]}. Click a square to pick another.`;
+    $('palette').setAttribute('aria-activedescendant', `colour-${chosenColour}`);
+    $('edit-name').textContent = `Colour ${chosenColour}: ${colours[chosenColour]}. Click, or use the arrows.`;
     video.colour(chosenColour).forEach((value, i) => { $(PARTS[i]).value = value; $(`${PARTS[i]}-value`).textContent = value; });
   }
 
@@ -240,8 +342,9 @@ export function createLab(app) {
     const button = document.createElement('button');
     button.id = `pin-${pin}`;
     // With a pretend Pi, clicking wires an input: not connected, then to ground, then to 3.3 V.
-    button.addEventListener('click', () => {
-      button.blur();
+    button.addEventListener('click', (e) => {
+      app.say('');
+      if (e.detail > 0) button.blur();
       const { host, pretend } = app.pi();
       if (!pretend) return;
       const now = host.driven(pin);
@@ -253,25 +356,40 @@ export function createLab(app) {
   $('pins').append(...buttons);
   let pinsDrawn = '';
   function updatePins(force = false) {
-    if (tab !== 'pi') return;
+    if (!looking('pi')) return;
     const { host, pretend, realPins } = app.pi(), fitted = app.slots().extras === 'pi';
     const state = host.state ?? { out: 0, level: 0, up: 0, down: 0 }, levels = host.levels();
-    const status = !fitted ? 'Not fitted: choose it under Extras.'
-      : pretend ? 'Pretend pins. Click an input to wire it low or high.'
+    const status = !fitted ? 'Not fitted. Choose Pi hardware under Extras on the Machine tab.'
+      : pretend ? 'Pretend pins. Click an input to wire it to 0 or 1.'
         : !host.status().connected ? `The bridge is not answering. ${host.problem}`
           : realPins ? 'REAL PINS, through the bridge.' : 'Bridge connected, with pretend pins.';
     const cells = numbers.map((pin) => {
       const bit = 1 << pin, high = levels & bit ? 1 : 0;
-      const wired = pretend && host.driven(pin) !== null ? ' (wired)' : '';
-      if (fitted && state.out & bit) return ['out', `${pin}  out ${high}`];
+      const wiredTo = pretend && fitted ? host.driven(pin) : null;
+      const wired = wiredTo === null ? '' : ` wired ${wiredTo}`;
+      if (fitted && state.out & bit) return ['out', `${pin} out ${high}`];
       if (fitted && (state.up | state.down) & bit) return ['in', `${pin} in ${high}${wired}`];
-      return ['off', `${pin}  —${wired}`];
+      return ['off', `${pin} —${wired}`];
     });
-    const now = JSON.stringify([status, cells]);
+    const now = JSON.stringify([status, cells, fitted, pretend]);
     if (!force && now === pinsDrawn) return;
     pinsDrawn = now;
     $('pi-status').textContent = status;
-    cells.forEach(([kind, label], i) => { buttons[i].dataset.kind = kind; buttons[i].textContent = label; });
+    cells.forEach(([kind, label], i) => { buttons[i].dataset.kind = kind; buttons[i].textContent = label; buttons[i].disabled = !fitted || !pretend; });
+  }
+
+  // ---- demos --------------------------------------------------------------------------------------------
+  for (const demo of DEMOS) {
+    const button = document.createElement('button');
+    button.id = `demo-${demo.id}`;
+    button.className = 'demo';
+    const name = document.createElement('b');
+    name.textContent = demo.name;
+    const about = document.createElement('span');
+    about.textContent = demo.about + (demo.after ? ' ' + demo.after.replace(/^Press SPACE.*/, 'SPACE moves on.') : '');
+    button.append(name, about);
+    button.addEventListener('click', (e) => { app.say(''); if (e.detail > 0) button.blur(); app.runDemo(demo); });
+    $('demo-list').append(button);
   }
 
   // ---- compare ------------------------------------------------------------------------------------------
@@ -283,27 +401,33 @@ export function createLab(app) {
     if (running) return;
     running = true;
     $('run').disabled = true;
+    $('results').hidden = true;
     app.hold(true);                                        // the machine on screen waits, so the timing is fair
     const benchmark = BENCHMARKS.find((b) => b.id === $('bench').value), other = PRESETS[Number($('other').value)];
-    const sides = [{ name: 'This machine', slots: app.slots() }, { name: other.name, slots: other.slots }];
+    const sides = [{ name: 'A: yours', slots: app.slots() }, { name: `B: ${other.name}`, slots: other.slots }];
+    const started = signature();
     try {
       for (const [i, side] of sides.entries()) {
-        $('verdict').textContent = `Running on ${side.name}…`;
+        $('verdict-wait').textContent = `Running on machine ${i === 0 ? 'A' : 'B'}…`;
         await pause();
         const run = createRun(benchmark, side.slots, app.roms());
         for (;;) { side.result = run.step(); if (side.result) break; await pause(); }
-        $(`name-${i}`).textContent = side.name;
         $(`time-${i}`).textContent = `${side.result.seconds.toFixed(3)} s`;
+        $(`name-${i}`).textContent = `${side.name}, ${side.result.seconds.toFixed(3)} s`;
         $(`host-${i}`).textContent = `${(side.result.seconds / side.result.hostSeconds).toFixed(1)}× real time`;
       }
-      const [a, b] = sides.map((s) => s.result.seconds), ratio = a / b;
-      $('verdict').textContent = Math.abs(ratio - 1) < 0.005 ? 'The two take the same time.'
-        : ratio > 1 ? `${sides[1].name} is ${ratio.toFixed(2)}× as fast as this machine.`
-          : `This machine is ${(1 / ratio).toFixed(2)}× as fast as ${sides[1].name}.`;
-      $('results').hidden = false;
+      const [a, b] = sides.map((s) => s.result.seconds), ratio = a / b, longest = Math.max(a, b);
+      $('verdict').textContent = Math.abs(ratio - 1) < 0.005 ? 'A and B take the same time.'
+        : ratio > 1 ? `B (${other.name}) is ${ratio.toFixed(2)}× as fast as A (yours).`
+          : `A (yours) is ${(1 / ratio).toFixed(2)}× as fast as B (${other.name}).`;
+      $('bar-0').style.width = `${(a / longest) * 100}%`;
+      $('bar-1').style.width = `${(b / longest) * 100}%`;
+      $('verdict-wait').textContent = '';
+      resultFor = started;
+      $('results').hidden = signature() !== started;       // the machine changed meanwhile: no result
     } catch (error) {
       console.error(error);
-      $('verdict').textContent = `Could not run: ${error.message}`;
+      $('verdict-wait').textContent = `Could not run: ${error.message}`;
     } finally {
       app.hold(false);
       $('run').disabled = false;
@@ -314,22 +438,22 @@ export function createLab(app) {
   onButton('test-picture', () => {
     const { mode } = shape();
     if (mode === null) return;
-    if (!app.machine().added.video) change({ video: 'scld2' });
-    // A machine just rebuilt has not started yet, and stock's start-up turns new parts off: let it get past that.
-    const machine = app.machine();
-    for (let i = 0; i < START_FRAMES && machine.added.startup.seen.startups === 0; i++) machine.runFrame();
-    testPicture(machine.added.video, mode);
-    app.say('Test picture drawn. “Stock picture” goes back.');
-    updateVideo(true);
+    const draw = (fitted) => {
+      // A machine just rebuilt has not started yet, and stock's start-up turns new parts off: let it get past that.
+      const machine = app.machine();
+      for (let i = 0; i < START_FRAMES && machine.added.startup.seen.startups === 0; i++) machine.runFrame();
+      testPicture(machine.added.video, mode);
+      app.say(`${fitted ? 'Fitted the SCLD 2. Machine restarted. ' : ''}Test picture drawn. “Stock picture” goes back.`);
+      updateVideo(true);
+      app.refresh();
+    };
+    if (!app.machine().added.video) change({ video: 'scld2' }, () => draw(true)); else draw(false);
   });
-  onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); });
-  // The demo for the size chosen above: 256 across, or the bigger screens (modes 3-6).
-  onButton('video-demo', () => app.runDemo((shape().mode ?? 0) >= 3 ? 'scld2-modes' : 'scld2-colours', { video: 'scld2' }));
-  const withMemory = () => (app.slots().memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
-  onButton('memory-demo', () => app.runDemo('memory-banks', withMemory()));
-  onButton('basic-demo', () => app.runDemo('commands-screens', { rom: 'stock-commands', ...withMemory() }));
-  onButton('video-basic-demo', () => app.runDemo('commands-video', { rom: 'stock-commands', video: 'scld2', ...withMemory() }));
+  onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); app.refresh(); });
   showAbout();
+  group(['machine', 'demos', 'look', 'compare'], tab, (name) => { tab = name; });
+  group(['memory', 'video', 'pi'], sub, (name) => { sub = name; });
+  show();
 
-  return { show, updateMap, updatePins, get comparing() { return running; } };
+  return { show, updateMap, updatePins, closeDrawer, get comparing() { return running; } };
 }

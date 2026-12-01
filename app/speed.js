@@ -5,6 +5,11 @@ import { speedSteps, SPEED_CASES, mode6Steps, FRAME_MS } from '../core/speed.js'
 import { FRAME_W, FRAME_H, TALL_FRAME_H } from '../core/raster.js';
 
 const $ = (id) => document.getElementById(id);
+// Plain names for the cases (core/speed.js names them for the people who wrote it).
+const plain = (name) => name.replace('stock ROM idle', 'Waiting at the BASIC prompt').replace('screen hammer + contention', 'Writing the screen flat out, with video delays')
+    .replace('screen hammer', 'Writing the screen flat out, no video delays')
+    .replace(/, (\d)x CPU/, ' at $1× processor speed')
+    .replace('(command 5, ', '(').replace('mode 6: ', '');
 // Letting the page repaint between runs also keeps the browser from calling it unresponsive.
 const breathe = () => new Promise((resolve) => setTimeout(resolve, 50));
 const rom = async (name) => {
@@ -27,7 +32,7 @@ function canvasCost(height, runs = 3, times = 100) {
     results.push((performance.now() - t0) / times);
   }
   results.sort((a, b) => a - b);
-  return { name: `lab page: copying one ${FRAME_W} x ${height} frame to a canvas`, ms: +results[runs >> 1].toFixed(3), slowestMs: +results[runs - 1].toFixed(3) };
+  return { name: `The page copying one ${FRAME_W} × ${height} picture to the screen`, ms: +results[runs >> 1].toFixed(3), slowestMs: +results[runs - 1].toFixed(3) };
 }
 
 async function measure() {
@@ -41,11 +46,11 @@ async function measure() {
     let done = 0;
     for (const step of speedSteps(...roms, { videos: [true] })) {
       if (step.progress) {
-        $('status').textContent = `${done + 1} of ${SPEED_CASES.length}: ${step.progress}`;
+        $('status').textContent = `${done + 1} of ${SPEED_CASES.length}: ${plain(step.progress)}`;
         await breathe();
         continue;
       }
-      const { name, xReal, slowest } = step.row;
+      const { name: caseName, xReal, slowest } = step.row, name = plain(caseName);
       const tr = $('rows').insertRow();
       for (const value of [name, `${xReal}×`, `${slowest}×`]) tr.insertCell().textContent = value;
       $('table').hidden = false;
@@ -55,9 +60,10 @@ async function measure() {
     const six = [];
     const add6 = ({ name, ms, slowestMs }) => {
       const tr = $('rows6').insertRow();
-      for (const value of [name, `${ms} ms`, `${slowestMs} ms`]) tr.insertCell().textContent = value;
+      const shown = plain(name);
+      for (const value of [shown, `${ms} ms`, `${slowestMs} ms`]) tr.insertCell().textContent = value;
       $('table6').hidden = false;
-      six.push(`${name}: ${ms} ms (slowest ${slowestMs} ms)`);
+      six.push(`${shown}: ${ms} ms (slowest ${slowestMs} ms)`);
     };
     for (const step of mode6Steps(...roms)) {
       if (step.progress) { $('status').textContent = step.progress; await breathe(); continue; }

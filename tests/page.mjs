@@ -23,8 +23,14 @@ const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram, leap = lab.s
     const cell = Array.from({ length: 8 }, (_, y) => ram[at + y * 256]);
     return glyphs.get(cell.join()) ?? (leap ? glyphs.get(cell.map((b) => b ^ 255).join()) : undefined) ?? '?'; }).join('').trimEnd()).join('\\n'); })()`;
 const screenHas = (text, ms) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
-const drawn = `(() => { const d = document.getElementById('screen').getContext('2d').getImageData(0, 0, 640, 240).data;
+// The frame as the machine drew it (lab.frame), before the page scales it to the box.
+const drawn = `(() => { const d = lab.frame.getContext('2d').getImageData(0, 0, 640, 240).data;
   const seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return seen.size; })()`;
+
+// A change that restarts the machine asks first when something was typed: these answer yes, as a person would.
+const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) { await browser.click('#ask-yes'); return true; } return false; };
+const press = async (selector) => { await browser.click(selector); await answerYes(); };
+const lookAt = async (name) => { await browser.click('#tab-look'); await browser.click(`#tab-${name}`); };
 
 await browser.open();
 check('the page starts', await browser.waitFor('globalThis.lab && lab.stats.frames > 10'));
@@ -92,7 +98,7 @@ if (existsSync(cart)) {
   check('after a page reload the cartridge is still in', await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.machine.memory.hasCartridge && lab.files.cartridge.name === "play-breakout.dck"'));
 } else check('cartridge file present', false, cart);
 
-await browser.click('#eject');
+await press('#eject');
 check('Eject gives a plain machine', await screenHas('Timex Computer') && !(await browser.evaluate('lab.machine.memory.hasCartridge')));
 
 // A bad file says why.
@@ -110,15 +116,20 @@ await browser.click('#joystick');
 // ---- the lab (Release 0.2) ----------------------------------------------------------------------------
 await browser.size(1366, 768);
 const text = (id) => browser.evaluate(`document.getElementById('${id}').textContent`);
-const choose = (id, value) => browser.evaluate(`(() => { const s = document.getElementById('${id}'); s.value = '${value}'; s.dispatchEvent(new Event('change')); return s.value; })()`);
+const choose = async (id, value) => {
+  const got = await browser.evaluate(`(() => { const s = document.getElementById('${id}'); s.value = '${value}'; s.dispatchEvent(new Event('change')); return s.value; })()`);
+  await answerYes();
+  return got;
+};
 
 await choose('speed', '4');
 check('choosing 4x changes the running machine', await browser.waitFor('lab.machine.bus.speed === 4'));
-check('the preset box names it', await browser.evaluate(`document.getElementById('preset').selectedOptions[0].textContent`) === 'Four times as fast');
+check('the box says what differs from stock', (await text('fitted')).includes('Processor: 4×'), await text('fitted'));
 check('it says faster video delays are an assumption', (await text('caveat')).includes('assumption'));
 check('it checks that the ROM still starts', await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`));
 await browser.click('#reset');
 check('and the page machine does boot at 4x', await screenHas('Timex Computer'));
+await lookAt('memory');
 await choose('contention', 'none');
 check('turning delays off shows in the memory map', await browser.waitFor(`!document.getElementById('map').textContent.includes('delayed')`, 3000));
 await choose('contention', 'measured');
@@ -146,18 +157,19 @@ await choose('speed', '4');
 const downloads = path('../out/page/downloads');
 rmSync(downloads, { recursive: true, force: true }); mkdirSync(downloads, { recursive: true });
 await browser.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+await browser.click('#tab-machine');
 await browser.click('#save-machine');
-const saved = `${downloads}/four-times-as-fast.ts2068.json`;
+const saved = `${downloads}/classic-rom-4x.ts2068.json`;
 for (let i = 0; i < 50 && !existsSync(saved); i++) await sleep(100);
-check('Save machine writes a machine file', existsSync(saved) && JSON.parse(readFileSync(saved)).slots.speed === 4);
-await choose('preset', '0');
-check('choosing the stock preset goes back', await browser.waitFor('lab.machine.bus.speed === 1'));
+check('Save writes a machine file named after the machine', existsSync(saved) && JSON.parse(readFileSync(saved)).slots.speed === 4, saved);
+await press('#stock-machine');
+check('Stock machine goes back to a stock one', await browser.waitFor('lab.machine.bus.speed === 1'));
 await browser.choose('#file', saved);
 check('opening the file brings the machine back', await browser.waitFor('lab.machine.bus.speed === 4') && (await text('message')).includes('Opened'));
 await browser.evaluate('globalThis.oldPage = true');
 await browser.reload();
 check('the machine is remembered after a reload', await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.slots.speed === 4 && lab.machine.bus.speed === 4'));
-await choose('preset', '0');
+await press('#stock-machine');
 
 // Compare two machines.
 await browser.click('#tab-compare');
@@ -165,30 +177,34 @@ await choose('other', '1');
 await browser.click('#run');
 check('a comparison finishes', await browser.waitFor(`!lab.comparing && !document.getElementById('results').hidden`, 90000));
 const verdict = await text('verdict');
-check('twice the processor is twice as fast on arithmetic', verdict === 'Twice as fast is 2.00× as fast as this machine.', `${verdict}  ${await text('time-0')} / ${await text('time-1')}, simulator ${await text('host-0')} / ${await text('host-1')}`);
+check('twice the processor is twice as fast on arithmetic', verdict === 'B (Twice as fast) is 2.00× as fast as A (yours).', `${verdict}  ${await text('time-0')} / ${await text('time-1')}, simulator ${await text('host-0')} / ${await text('host-1')}`);
 const after = await browser.evaluate('lab.stats.frames');
 check('the machine on screen carries on afterwards', await browser.waitFor(`lab.stats.frames > ${after + 20}`, 5000));
 await choose('bench', 'fill');
 await choose('other', '4');
 await browser.click('#run');
 await browser.waitFor('!lab.comparing', 90000);
-check('video delays show up in a comparison', /Stock, no video delays is 1\.\d\d× as fast/.test(await text('verdict')), await text('verdict'));
+check('video delays show up in a comparison', /^B \(Stock, no video delays\) is 1\.\d\d× as fast as A \(yours\)\.$/.test(await text('verdict')), await text('verdict'));
 await browser.shot('compare');
 
-const clipped = `[...document.querySelectorAll('aside')].filter((a) => a.offsetParent !== null || getComputedStyle(a).display !== 'none').filter((a) => [...a.querySelectorAll('*')].some((e) => { const r = e.getBoundingClientRect(), box = a.getBoundingClientRect(); return r.height > 0 && (r.bottom > box.bottom + 0.5 || r.right > box.right + 0.5); })).map((a) => a.id)`;
+// The panel must not scroll or run past its edge, and the page must not scroll.
+const clipped = `(() => { const body = document.querySelector('.body'), box = document.getElementById('panel').getBoundingClientRect(), out = [];
+  if (body.scrollHeight > body.clientHeight + 1) out.push('panel scrolls ' + body.scrollHeight + ' in ' + body.clientHeight);
+  if ([...document.getElementById('panel').querySelectorAll('*')].some((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.right > box.right + 0.5; })) out.push('past the right edge');
+  if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) out.push('page scrolls');
+  return out; })()`;
+await lookAt('memory');
 for (const [width, height] of [[1366, 768], [1024, 600]]) {
   await browser.size(width, height); await sleep(300);
   const cut = await browser.evaluate(clipped);
-  check(`nothing is cut off in the panels at ${width}x${height}, with results showing`, cut.length === 0, cut.join());
+  check(`nothing is cut off in the panel at ${width}x${height}, with results showing`, cut.length === 0, cut.join());
   await browser.shot(`lab-${width}x${height}`);
 }
-await browser.click('#tab-memory');
-check('nor on the memory tab', (await browser.evaluate(clipped)).length === 0);
-await browser.size(700, 700); await sleep(300);
-check('a narrow window hides the panels behind the Lab button', await browser.evaluate(`getComputedStyle(document.getElementById('machine-panel')).display === 'none'`));
+await browser.size(500, 700); await sleep(300);
+check('a narrow window hides the panel behind the Lab button', await browser.evaluate(`getComputedStyle(document.getElementById('panel')).display === 'none'`));
 await browser.click('#lab-toggle');
 await sleep(300);
-check('which shows them, with nothing cut off', await browser.evaluate(`getComputedStyle(document.getElementById('machine-panel')).display !== 'none'`) && (await browser.evaluate(clipped)).length === 0);
+check('which shows it below the picture, with nothing cut off', await browser.evaluate(`getComputedStyle(document.getElementById('panel')).display !== 'none'`) && !(await browser.evaluate(clipped)).includes('past the right edge'));
 await browser.shot('lab-narrow-open');
 await browser.click('#lab-toggle');
 await browser.size(1366, 768);
@@ -214,12 +230,12 @@ check('Shift+Delete deletes the line, on purpose', await browser.waitFor(`!${SCR
 await browser.shot('leap');
 await browser.choose('#file', path('../../Leap-IDE/arcade/build/play-breakout.dck'));
 check('a cartridge brings the classic ROM back', await browser.waitFor(`lab.slots.rom === 'stock' && lab.machine.memory.hasCartridge`) && (await text('message')).includes('classic ROM'));
-await browser.click('#eject');
+await press('#eject');
 
 // ---- added memory and the SCLD 2 ----------------------------------------------------------------------------
 await browser.size(1366, 768);
 await choose('speed', '1');
-await browser.click('#tab-video');
+await lookAt('video');
 await choose('resolution', '640x480');
 check('a mode that is not built says so, with its cost', (await text('cost')).startsWith('300K of video RAM (38 banks)') && (await text('cost')).endsWith('Not built yet.') && await browser.evaluate(`document.getElementById('test-picture').disabled`), await text('cost'));
 await choose('resolution', '256x192');
@@ -230,11 +246,11 @@ await browser.evaluate(`(() => { document.querySelectorAll('#palette i')[1].clic
   for (const [id, value] of [['red', 18], ['green', 52], ['blue', 86]]) { const s = document.getElementById(id); s.value = value; s.dispatchEvent(new Event('input')); } })()`);
 check('a palette colour can be changed', await browser.evaluate(`lab.machine.added.video.colour(1).join() === '18,52,86'`));
 // Everything on the tab must be wholly inside the window, without scrolling, down to a short laptop window.
-const offScreen = `[...document.querySelectorAll('#video-panel *')].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && (r.bottom > document.querySelector('footer').getBoundingClientRect().top + 0.5 || r.right > innerWidth + 0.5); }).map((e) => e.id || e.tagName).slice(0, 5)`;
+const offScreen = `[...document.querySelectorAll('#panel .body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && (r.bottom > document.querySelector('.body').getBoundingClientRect().bottom + 0.5 || r.right > innerWidth + 0.5); }).map((e) => e.id || e.tagName).slice(0, 5)`;
 for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 650], [1024, 600]]) {
   await browser.size(width, height); await sleep(700);
   const out = await browser.evaluate(offScreen);
-  check(`the whole Video tab, sliders and palette, is on screen at ${width}x${height}`, out.length === 0 && await browser.evaluate(`document.getElementById('video-panel').scrollHeight <= document.getElementById('video-panel').clientHeight + 1`), out.join());
+  check(`the whole Video tab, sliders and palette, is on screen at ${width}x${height}`, out.length === 0 && await browser.evaluate(`document.querySelector('.body').scrollHeight <= document.querySelector('.body').clientHeight + 1`), out.join());
   const cut = await browser.evaluate(clipped);
   check(`nothing is cut off on the Video tab at ${width}x${height}`, cut.length === 0, cut.join());
   await browser.shot(`video-${width}x${height}`);
@@ -242,14 +258,16 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 650], [1024, 60
 await browser.size(1366, 768);
 await browser.click('#stock-picture');
 check('and back to the stock picture', await browser.waitFor(`lab.machine.added.video.mode === 0 && ${drawn} < 20`));
-await browser.click('#video-demo');
-check('the video demo runs with one click', await browser.waitFor(`lab.machine.added.video.mode === 2 && lab.machine.added.memory.slots[5] !== 255`, 90000));
-await browser.click('#tab-memory');
+await browser.click('#tab-demos');
+await press('#demo-colours');
+check('the colour demo runs with one click', await browser.waitFor(`lab.machine.added.video.mode === 2 && lab.machine.added.memory.slots[5] !== 255`, 90000));
 await choose('video', 'scld');
-await browser.click('#memory-demo');
+await press('#demo-memory');
 check('the memory demo fits memory and runs with one click', await browser.waitFor(`lab.slots.memory === 'plus-128k'`) && await screenHas('GOOD   016', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await lookAt('memory');
 check('the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
-await browser.click('#basic-demo');
+await browser.click('#tab-demos');
+await press('#demo-screens');
 check('the BASIC demo chooses the * commands by itself', await browser.waitFor(`lab.slots.rom === 'stock-commands' && document.getElementById('rom').value === 'stock-commands'`, 10000));
 check('and runs with one click to its speed test', await screenHas('60 SCREENS FROM ADDED MEMORY', 120000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await choose('rom', 'stock');
@@ -285,7 +303,7 @@ await direct('10*put 3');
 check('the space bar types a space, and the name is listed in capitals', await screenHas('*PUT 3', 5000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 // With the arrows set to joystick, Space is the fire button: the button has to say so.
 await browser.click('#joystick');
-check('the joystick setting says that it takes the space bar too', (await text('joystick')) === 'Arrows + Space: joystick' && (await text('help')).includes('Space does NOT type'), `${await text('joystick')} / ${await text('help')}`);
+check('the joystick setting says that it takes the space bar too', (await text('joystick')) === 'Joystick on' && (await text('help')).includes('Space does NOT type'), `${await text('joystick')} / ${await text('help')}`);
 const fits = await browser.evaluate(offScreen);
 check('and with that longer label everything is still on screen', fits.length === 0, fits.join());
 await browser.click('#joystick');
@@ -315,11 +333,12 @@ await sleep(600);
 await browser.shot('mode2-report');
 await direct('*fill 40');
 check('and what is typed next works and shows there', await browser.waitFor('lab.machine.added.video.mode === 2 && lab.machine.added.video.ram[0] === 5', 8000), String(await browser.evaluate('lab.machine.added.video.ram[0]')));
-await browser.click('#tab-video');
+await lookAt('video');
 check('the Video tab says what the chip was told and how much it followed', await browser.waitFor(`document.getElementById('on-screen').title.includes('watch on') && /Writes followed: [1-9]/.test(document.getElementById('on-screen').textContent)`, 8000), String(await browser.evaluate(`document.getElementById('on-screen').textContent + ' / ' + document.getElementById('on-screen').title`)));
 await browser.click('#stock-picture');
 check('"Stock picture" shows the stock screen', await browser.waitFor('lab.machine.added.video.mode === 0') && await screenHas('0 OK, 0:1', 5000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
-await browser.click('#video-basic-demo');
+await browser.click('#tab-demos');
+await press('#demo-video-basic');
 check('the SCLD 2 BASIC demo runs with one click to its end, in mode 2', await screenHas('5 SCREENS OF TEXT', 180000) && await browser.waitFor('lab.machine.added.video.mode === 2', 8000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await sleep(600);
 await browser.shot('mode2-demo');
@@ -329,13 +348,12 @@ for (const [width, height] of [[1366, 768], [1024, 600]]) {
   check(`the Video tab with its new button is all on screen at ${width}x${height}`, out.length === 0 && cut.length === 0, [...out, ...cut].join());
 }
 await browser.size(1366, 768);
-await browser.click('#tab-memory');
 await browser.evaluate('globalThis.oldPage = true');
 await browser.reload();
 check('the choice is remembered after a reload', await browser.waitFor(`!globalThis.oldPage && globalThis.lab && lab.slots.rom === 'stock-commands' && lab.machine.added.memory !== null && lab.stats.frames > 10`), await browser.evaluate('JSON.stringify(globalThis.lab?.slots)'));
 await choose('rom', 'stock');
 await choose('memory', 'plus-128k');
-await browser.click('#tab-memory');
+await lookAt('memory');
 await choose('memory', 'plus-1792k');
 await choose('video', 'scld2');
 check('1,792K and video RAM show as 224 and 6 banks', await browser.waitFor(`document.querySelectorAll('#banks i').length === 224 && document.querySelectorAll('#video-banks i').length === 6`, 5000));
@@ -348,7 +366,7 @@ for (const [width, height] of [[1366, 768], [1024, 600]]) {
 await browser.size(1366, 768);
 await choose('memory', 'stock-48k');
 await choose('video', 'scld');
-await browser.click('#eject');
+await press('#eject');
 
 // ---- the Raspberry Pi part, with pretend pins --------------------------------------------------------------
 await browser.size(1366, 768);
@@ -357,10 +375,10 @@ await choose('extras', 'pi');
 check('fitting the Pi restarts a machine that still boots', await browser.waitFor(`lab.slots.extras === 'pi' && lab.machine.bus.devices.some((d) => d.name === 'hardware registers')`) && await screenHas('Timex Computer'));
 await browser.choose('#file', path('../demos/pi-pins.tap'));
 check('the demo tape loads and drives the pretend pins', await browser.waitFor('lab.pi.state.out === 0x00FF0000', 90000) && await screenHas('PRETEND PINS'));
-await browser.click('#tab-pi');
+await lookAt('pi');
 check('the Pi tab shows them', await browser.waitFor(`document.getElementById('pin-16').dataset.kind === 'out' && document.getElementById('pin-24').dataset.kind === 'in'`));
 await browser.click('#pin-24');
-check('clicking an input wires it low', await browser.waitFor(`document.getElementById('pin-24').textContent.includes('in 0 (wired)')`));
+check('clicking an input wires it low, and says so', await browser.waitFor(`document.getElementById('pin-24').textContent.includes('in 0 wired 0')`), await text('pin-24'));
 await sleep(600);
 const stopped = await browser.evaluate('lab.pi.state.level');
 await sleep(1500);
@@ -374,31 +392,36 @@ for (const [width, height] of [[1366, 768], [1024, 600]]) {
 await browser.size(1366, 768);
 await choose('extras', 'none');
 check('taking the Pi out releases the pins', await browser.waitFor(`lab.pi.state.out === 0 && lab.pi.state.up === 0`));
-await browser.click('#tab-memory');
-await browser.click('#eject');
+check('and the pins grey out, as no Pi is fitted', await browser.evaluate(`[...document.querySelectorAll('#pins button')].every((b) => b.disabled)`));
+await press('#eject');
 await browser.send('Page.navigate', { url: browser.url + '?appliance' });
 check('?appliance shows only the 2068', await browser.waitFor(`globalThis.lab && lab.stats.frames > 10 && document.body.classList.contains('appliance') && document.querySelector('header').offsetParent === null && document.querySelector('aside').offsetParent === null`));
 await browser.shot('appliance');
 
 // ---- served by the Pi bridge, with pretend pins -------------------------------------------------------------
+let stoppedAt = Infinity;
 {
   const bridge = await startBridge(['--machine', path('../demos/pi.ts2068.json')]);
   await browser.send('Page.navigate', { url: bridge.url });
   check('through the bridge, its machine file fits the Pi', await browser.waitFor(`location.href === '${bridge.url}' && globalThis.lab && lab.stats.frames > 10 && lab.slots.extras === 'pi'`, 30000));
   await browser.choose('#file', path('../demos/pi-pins.tap'));
   check('the demo drives the bridge\'s pins and reads them back', await browser.waitFor(`lab.pi.state.out === 0x00FF0000 && (lab.pi.levels() & (1 << 24)) !== 0`, 90000), await browser.evaluate('JSON.stringify([lab.pi.state, lab.pi.levels(), lab.pi.problem])'));
-  await browser.click('#tab-pi');
+  await lookAt('pi');
   check('and the Pi tab says what it is talking to', await browser.waitFor(`document.getElementById('pi-status').textContent === 'Bridge connected, with pretend pins.'`));
+  stoppedAt = browser.pageErrors.length;
   bridge.stop();
   check('if the bridge goes away, the page says so', await browser.waitFor(`document.getElementById('pi-status').textContent.startsWith('The bridge is not answering')`, 8000));
   await choose('extras', 'none');
-  await browser.click('#tab-memory');
-  await browser.click('#eject');
+  await press('#eject');
 }
 await browser.evaluate('globalThis.oldPage = true');
 await browser.open();
 await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.stats.frames > 10');
-const real = browser.pageErrors.filter((e) => !/ERR_CONNECTION_(REFUSED|RESET).*\/pi\/sync|ERR_EMPTY_RESPONSE.*\/pi\/sync|Pi bridge: /.test(e));   // expected: we stopped it
+// Stopping the bridge, and leaving the page while it is stopped, makes the browser log failed requests to /pi/sync,
+// with a different network error each time (refused, reset, empty, not connected). Those, and only those, from the
+// moment the bridge was stopped, are expected. Any other error, from any time, still fails the test.
+const EXPECTED_AFTER_STOP = /net::ERR_(CONNECTION_\w+|SOCKET_NOT_CONNECTED|EMPTY_RESPONSE)\b.*\/pi\/sync|Pi bridge: /;
+const real = browser.pageErrors.filter((e, i) => i < stoppedAt || !EXPECTED_AFTER_STOP.test(e));
 browser.pageErrors.splice(0, Infinity, ...real);
 
 // One screen, no scrolling, nothing cut off.

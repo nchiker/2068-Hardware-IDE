@@ -3,13 +3,13 @@
 // round trip old). Changes arrive in order, but their TIMING is not kept: no bit-banged protocols this way.
 "use strict";
 
-const POLL_MS = 20, STALE_MS = 1000, MOST_CHANGES = 512;
+const POLL_MS = 20, STALE_MS = 1000, MOST_CHANGES = 512, SLOWEST_POLL_MS = 1000;
 export const RELEASED = { out: 0, level: 0, up: 0, down: 0 };
 const HEADERS = { 'Content-Type': 'application/json', 'X-TS2068': '1' };
 
 export function createBridgeHost({ real }) {
   const client = crypto.randomUUID();
-  let state = RELEASED, changes = [], levels = 0, temperature = 0, heard = 0, problem = '';
+  let state = RELEASED, changes = [], levels = 0, temperature = 0, heard = 0, problem = '', failures = 0;
   const body = () => JSON.stringify({ client, changes: changes.splice(0), state });
 
   async function poll() {
@@ -20,11 +20,15 @@ export function createBridgeHost({ real }) {
       ({ levels, temperature } = reply);
       heard = performance.now();
       problem = '';
+      failures = 0;
     } catch (error) {
       if (problem !== error.message) console.warn('Pi bridge:', error.message);
       problem = error.message;
+      failures++;
     }
-    setTimeout(poll, POLL_MS);
+    // A bridge that is not answering is asked less and less often, so the browser's own log of each failed request
+    // (which no page code can hide) does not fill up; one answer brings the quick rate back.
+    setTimeout(poll, Math.min(POLL_MS * 2 ** Math.min(failures, 6), SLOWEST_POLL_MS));
   }
   poll();
   const connected = () => problem === '' && performance.now() - heard < STALE_MS;

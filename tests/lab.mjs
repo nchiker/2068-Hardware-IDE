@@ -4,6 +4,8 @@ import { PRESETS, SLOTS, makeConfig, stockConfig, configToText, configFromText, 
 import { BENCHMARKS, runBenchmark } from '../core/benchmarks.js';
 import { TICKS_PER_FRAME } from '../core/clock.js';
 import { homeRom, exRom, checker } from './lib.mjs';
+import { existsSync } from 'node:fs';
+import { machineName, differences, DEMOS } from '../app/lab.js';
 
 const { check, done } = checker();
 const roms = { home: homeRom, ex: exRom };
@@ -89,5 +91,18 @@ for (const speed of [2, 4, 8]) {
   m.setContention('none'); m.video.portWrite(0xFF, 6, m.bus.ticks);
   const wide = memoryMap(m);
   check('memory map: follows the screen mode and the delay choice', wide[3].note === 'screen' && wide.every((c) => !c.delayed));
+}
+
+// ---- what the new panel says about a machine (app/lab.js, no page needed) ---------------------------------------
+{
+  const stock = PRESETS[0].slots;
+  check('a stock machine differs from stock in nothing, and is named so', differences(stock, false).length === 0 && machineName(stock) === 'Stock TS2068');
+  check('a preset is named by what it changes, not by a preset name', machineName(PRESETS[2].slots) === 'Classic ROM, 4×' && machineName(PRESETS[4].slots) === 'Classic ROM, no video delays');
+  const all = { ...stock, rom: 'stock-commands', speed: 8, contention: 'fuse', memory: 'plus-1792k', video: 'scld2', extras: 'pi' };
+  check('every difference is listed: ROM, processor, delays, memory, video, extras', differences(all, false).map(([n]) => n).join() === 'ROM,Processor,Video delays,Memory,Video,Extras', machineName(all));
+  check('your own ROM file counts as a difference', differences(stock, true).some(([, v]) => v === 'your own file') && machineName(stock, true).startsWith('Your own ROM'));
+  const names = DEMOS.map((d) => d.name);
+  check('the demos have distinct names and every demo tape exists', new Set(names).size === names.length && DEMOS.every((d) => existsSync(new URL(`../demos/${d.file}.tap`, import.meta.url))), names.join(', '));
+  check('each demo says what it fits, and a demo asks for only what is missing', DEMOS.every((d) => d.about.length > 15) && Object.keys(DEMOS[0].needs({ ...stock, memory: 'plus-512k' })).length === 0 && DEMOS[0].needs(stock).memory === 'plus-128k');
 }
 done();

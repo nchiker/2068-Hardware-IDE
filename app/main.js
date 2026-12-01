@@ -2,10 +2,10 @@
 "use strict";
 
 import { FRAME_HZ } from '../core/clock.js';
-import { machineFor, stockConfig, makeConfig, presetFor, configToText, configFromText, sha256, currentRom } from '../core/config.js';
-import { createPcKeyboard, PROFILES } from './pc-keyboard.js';
+import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
+import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
 import { openStore } from './store.js';
-import { createLab } from './lab.js';
+import { createLab, machineName } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
 import {
@@ -22,6 +22,9 @@ const JOY = { ArrowUp: 0x01, ArrowDown: 0x02, ArrowLeft: 0x04, ArrowRight: 0x08,
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('screen'), context = canvas.getContext('2d');
+// The frame as the machine draws it (640 wide, 240 or 480 high). The canvas on the page shows it, scaled to the box.
+const frameCanvas = document.createElement('canvas'), frameContext = frameCanvas.getContext('2d');
+frameCanvas.width = canvas.width; frameCanvas.height = canvas.height;
 
 let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
@@ -32,10 +35,21 @@ const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // 
 const settings = { muted: false, joystick: false, slots: stockConfig().slots };
 const stats = { frames: 0, samples: 0, audible: 0 };
 
+// One line at the bottom. A long one can be opened (click it) to grow upward over the picture; an error opens itself.
 const say = (text, isError = false) => {
-  $('message').textContent = text;
-  $('message').classList.toggle('error', isError);
+  const line = $('message');
+  line.textContent = text;
+  line.title = text;
+  line.classList.remove('open', 'long');
+  line.classList.toggle('error', isError);
+  requestAnimationFrame(() => {
+    const long = line.scrollWidth > line.clientWidth + 1;
+    line.classList.toggle('long', long);
+    line.classList.toggle('open', long && isError);
+  });
 };
+let typedSince = false;                   // the user has typed on the 2068 since it last started
+let watching = null;                      // a tape load whose end (or failure to start) is to be reported
 const customRoms = () => files.homeRom !== null || files.exRom !== null;
 
 // ---- the machine ------------------------------------------------------------------------------------
@@ -54,6 +68,8 @@ function buildMachine() {
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
   keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile() });
   typing = [];
+  typedSince = false;
+  if (lab) refresh();
 }
 
 // Press chords one after another (for [ ] \ and the function keys' commands).
@@ -62,11 +78,15 @@ function typeKeys(chords) {
   typing.push(...chords);
 }
 
+// A tape goes back to its start: after a load it would otherwise stay at its end.
 function reset() {
   typing = [];
+  typedSince = false;
   releaseKeys();
   machine.reset();
+  if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) resetSound(sfx);
+  refresh();
 }
 
 // Type LOAD "" ENTER once the ROM has started, so a tape loads with no typing.
@@ -74,6 +94,12 @@ function typeLoad() {
   typing = [...profile().loadTape];
   typingWait = BOOT_FRAMES;
 }
+// A tape that holds only a screen (made by *SAVE "name" SCREEN) is read with *LOAD "" SCREEN.
+function typeScreenLoad() {
+  typing = textChords('*load "" screen\n', STOCK_SYMBOLS);
+  typingWait = BOOT_FRAMES;
+}
+const isScreenTape = (bytes) => bytes.length > 21 && (bytes[0] | (bytes[1] << 8)) === 19 && bytes[2] === 0 && bytes[3] === 4;
 
 function applyTyping() {
   if (!typing.length) return;
@@ -120,11 +146,40 @@ function runFrame({ show = true, hear = true } = {}) {
 function draw() {
   const { width, height, rgba } = machine.video.frame();
   if (image.height !== height) {
-    canvas.height = height;
-    image = context.createImageData(width, height);
+    frameCanvas.height = height;
+    image = frameContext.createImageData(width, height);
   }
   new Uint32Array(image.data.buffer).set(rgba);
-  context.putImageData(image, 0, 0);
+  frameContext.putImageData(image, 0, 0);
+  present();
+}
+
+// The picture is sharp up to a whole multiple, then smoothed down to the box: the frame is first drawn without
+// smoothing at the next multiple of 320 across that is not smaller than the box, then smoothed to the box itself.
+// (The box is measured in screen pixels, so a high-density screen gets its own pixels.)
+const bigCanvas = document.createElement('canvas'), bigContext = bigCanvas.getContext('2d');
+function present() {
+  const box = $('tv').getBoundingClientRect(), density = devicePixelRatio || 1;
+  const w = Math.round(box.width * density), h = Math.round(box.height * density);
+  if (!w || !h) return;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const n = Math.max(2, Math.ceil(w / 320));
+  if (w === 320 * n && h === 240 * n) {            // an exact multiple: no smoothing at all
+    context.imageSmoothingEnabled = false;
+    context.drawImage(frameCanvas, 0, 0, w, h);
+    return;
+  }
+  if (bigCanvas.width !== 320 * n || bigCanvas.height !== 240 * n) { bigCanvas.width = 320 * n; bigCanvas.height = 240 * n; }
+  bigContext.imageSmoothingEnabled = false;
+  bigContext.drawImage(frameCanvas, 0, 0, bigCanvas.width, bigCanvas.height);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bigCanvas, 0, 0, w, h);
+}
+// Draw again now. While paused, one frame runs first, so a change made in the lab (a test picture, a colour) shows.
+function refresh() {
+  if (paused && !held) runFrame({ hear: false });
+  draw();
 }
 
 // ---- pacing -------------------------------------------------------------------------------------------
@@ -162,35 +217,84 @@ function tick(now) {
   }
   if (ran) draw();
   lab.updatePins();
+  checkWatch(now);
   showStatus(now);
   requestAnimationFrame(tick);
 }
 
 let shownAt = 0, shownFrames = 0;
+const TAPE_WORDS = { ready: 'waiting', playing: 'loading…', blocked: 'loading…', done: 'finished', empty: 'empty' };
 function showStatus(now) {
   if (now - shownAt < 500) return;
   const speed = Math.round((stats.frames - shownFrames) / ((now - shownAt) / 1000) / FRAME_HZ * 100);
   shownAt = now; shownFrames = stats.frames;
   const parts = [];
-  parts.push(files.cartridge ? `Cartridge: ${files.cartridge.name}` : 'No cartridge');
-  if (files.tape) parts.push(`Tape: ${files.tape.name} (${machine.tape.state === 'playing' ? 'loading…' : machine.tape.state})`);
+  parts.push(paused ? 'Paused' : held ? 'Waiting while Compare runs' : tapePlaying() ? 'Loading…' : `${speed}%`);
+  if (files.cartridge) parts.push(`Cartridge: ${files.cartridge.name}`);
+  if (files.tape) parts.push(`Tape: ${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})`);
   if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);
-  parts.push(paused ? 'Paused' : held ? 'Waiting while the lab runs' : `${speed}%`);
   // How many times over this computer could run the machine on screen, drawing included.
-  if (!paused && !held && workMs > 0) parts.push(`this computer has ${(1000 / FRAME_HZ / workMs).toFixed(1)}× to spare`);
+  if (!paused && !held && workMs > 0) parts.push(`${(1000 / FRAME_HZ / workMs).toFixed(1)}× to spare`);
   lab.updateMap();
   if (!sfx) parts.push('No sound available');
   else if (!settings.muted && !soundIsRunning(sfx)) parts.push('Click or press a key for sound');
   $('status').textContent = parts.join('  ·  ');
+  $('status').title = 'To spare: how many times over this computer could run the machine on screen, drawing it included.';
 }
+
+// ---- say what a load did -------------------------------------------------------------------------------------
+const NOT_STARTED_MS = 8000, REST_MS = 3000;
+function watchTape(name, { quiet = false, after = '', fitted = '' } = {}) {
+  watching = { name, quiet, after, fitted, sawPlay: false, since: performance.now(), rest: performance.now() };
+}
+function checkWatch(now) {
+  if (!watching) return;
+  const state = machine.tape.state;
+  if (paused || held || document.hidden || typing.length) { watching.since = now; watching.rest = now; return; }
+  if (state === 'playing' || state === 'blocked') { watching.sawPlay = true; watching.rest = now; return; }
+  const { name, after, fitted } = watching;
+  if (watching.sawPlay && (state === 'done' || now - watching.rest > REST_MS)) {
+    watching = null;
+    say(`Loaded ${name}.${settings.slots.rom === 'leap-v2' && !customRoms() ? ' Leap V2 may not take a classic tape: look at the screen.' : ''}${after ? ' ' + after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
+  } else if (!watching.sawPlay && !watching.quiet && state === 'ready' && now - watching.since > NOT_STARTED_MS) {
+    watching = null;
+    say(`Nothing has started: ${name} is waiting. Press F1 (LOAD "") on the 2068, or Reset to try again.${settings.slots.rom === 'leap-v2' ? ' Leap V2 may not take a classic tape.' : ''}`, true);
+  }
+}
+
+// ---- asking first -------------------------------------------------------------------------------------------
+// A change that restarts the machine throws away what was typed since it started, so it asks first, in the page.
+let asked = null;
+function ask(text, yes, no = () => {}) {
+  asked = { yes, no };
+  $('ask-text').textContent = text;
+  $('ask').hidden = false;
+  $('ask-yes').focus();
+}
+function answer(yes) {
+  const { yes: go, no } = asked;
+  asked = null;
+  $('ask').hidden = true;
+  returnKeyboard();
+  if (yes) { typedSince = false; go(); } else { no(); lab.show(); }
+}
+// Guard: run the action now, or after the user agrees to lose what was typed.
+function guard(why, action) {
+  if (typedSince) ask(`${why} This restarts the machine and loses what you typed.`, action);
+  else action();
+}
+function returnKeyboard() { document.activeElement?.blur?.(); }
 
 // ---- files ------------------------------------------------------------------------------------------
 
 const remember = () => store.set('files', files).catch((e) => console.warn('could not save', e));
+const RESTARTED = 'Machine restarted.';
 
-async function loadFile(file) {
+async function loadFile(file, { title = file.name, after = '', fitted = '' } = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer()), kind = file.name.toLowerCase().split('.').pop();
   const entry = { name: file.name, bytes };
+  if (paused) setPaused(false);                                   // something loaded while paused would never move
+  watching = null;
   if (kind === 'json') {
     return openMachine(file.name, new TextDecoder().decode(bytes));
   } else if (kind === 'dck') {
@@ -199,18 +303,31 @@ async function loadFile(file) {
     files.cartridge = entry; files.tape = null; machine.tape.eject();
     // Cartridges are made for the classic ROM, which is what starts them.
     const switched = settings.slots.rom !== 'stock' && !customRoms();
-    if (switched) setSlots({ ...settings.slots, rom: 'stock' });
-    else reset();
-    say(`Started ${file.name}.${switched ? ' Cartridges need the classic ROM, so it is back in.' : ''}`);
+    if (switched) applySlots({ ...settings.slots, rom: 'stock' }, []); else reset();
+    say(`Loaded ${file.name}. ${RESTARTED}${switched ? ' Cartridges need the classic ROM, so it is back in.' : ''}`);
   } else if (kind === 'tap' || kind === 'tzx') {
     const error = machine.tape.insert(bytes);
     if (error) return say(`${file.name}: ${error}`, true);
     // A cartridge would start instead of BASIC, so it comes out.
     files.cartridge = null; files.tape = entry;
     machine.memory.ejectCartridge();
-    reset();
-    if (customRoms()) say(`${file.name} is in. Start loading with your ROM's own command.`);
-    else { typeLoad(); say(`Loading ${file.name}: the app types ${profile() === PROFILES.leap ? 'load ""' : 'LOAD ""'} for you.`); }
+    if (customRoms()) {
+      reset();
+      say(`${file.name} is in. ${RESTARTED} Start loading with your ROM's own command.`);
+    } else if (kind === 'tap' && isScreenTape(bytes)) {
+      // A picture tape: *LOAD "" SCREEN reads it, with the * commands and the SCLD 2 (and the memory they use).
+      const s = settings.slots, needs = { rom: 'stock-commands', video: 'scld2', memory: s.memory === 'stock-48k' ? 'plus-128k' : s.memory };
+      const changed = Object.keys(needs).some((k) => needs[k] !== s[k]);
+      if (changed) applySlots({ ...s, ...needs }, []); else reset();
+      typeScreenLoad();
+      watchTape(title, { after, fitted: fittedNote(s, settings.slots) });
+      say(`${file.name} holds a picture. The app types *load "" screen for you (about 5 minutes at stock speed). ${RESTARTED}${changed ? ` ${fittedNote(s, settings.slots)}` : ''}`);
+    } else {
+      reset();
+      typeLoad();
+      watchTape(title, { after, fitted });
+      say(`Loading ${title}: the app types ${profile() === PROFILES.leap ? 'load ""' : 'LOAD ""'} for you. ${RESTARTED}`);
+    }
   } else if (kind === 'rom' || kind === 'bin') {
     if (bytes.length !== HOME_BYTES && bytes.length !== EXROM_BYTES) {
       return say(`${file.name}: a ROM file must be 16K (HOME) or 8K (EXROM); this one is ${bytes.length} bytes.`, true);
@@ -218,7 +335,7 @@ async function loadFile(file) {
     files[bytes.length === HOME_BYTES ? 'homeRom' : 'exRom'] = entry;
     buildMachine();
     showSettings();
-    say(`${file.name} replaces the ${bytes.length === HOME_BYTES ? 'HOME ROM' : 'EXROM'}.`);
+    say(`Loaded ${file.name}. It replaces the ${bytes.length === HOME_BYTES ? 'HOME ROM' : 'EXROM'}. ${RESTARTED}`);
   } else {
     return say(`${file.name}: use a .dck, .tap, .tzx, .rom or machine (.json) file.`, true);
   }
@@ -226,21 +343,46 @@ async function loadFile(file) {
   await remember();
 }
 
+// "Fitted: the * commands ROM, 128K memory." for what a change added.
+function fittedNote(before, after) {
+  const added = [];
+  if (after.rom !== before.rom) added.push(ROM_LABELS[after.rom]);
+  if (after.memory !== before.memory) added.push(`${MEMORY_LABELS[after.memory]} memory`);
+  if (after.video !== before.video) added.push(VIDEO_LABELS[after.video]);
+  if (after.extras !== before.extras) added.push(EXTRAS_LABELS[after.extras]);
+  return added.length ? `Fitted: ${added.join(', ')}.` : '';
+}
+
 // ---- the machine's slots, and machine files --------------------------------------------------------------
 
-function setSlots(slots) {
-  // The "*" commands keep screens in added memory and drive the SCLD 2, so choosing them fits both. The app
-  // does its own setup. The SCLD 2 shows the stock picture until a program changes the mode.
+// The "*" commands keep screens in added memory and drive the SCLD 2, so choosing them fits both. The app does its
+// own setup. The SCLD 2 shows the stock picture until a program changes the mode.
+function withCommandNeeds(slots, notes) {
   if (slots.rom === 'stock-commands' && settings.slots.rom !== 'stock-commands') {
     const added = [];
     if (slots.memory === 'stock-48k') { slots = { ...slots, memory: 'plus-128k' }; added.push('128K of memory'); }
     if (slots.video === 'scld') { slots = { ...slots, video: 'scld2' }; added.push('the SCLD 2'); }
-    if (added.length) say(`Added ${added.join(' and ')} for the * commands.`);
+    if (added.length) notes.push(`Added ${added.join(' and ')} for the * commands.`);
   }
-  const romChanged = slots.rom !== settings.slots.rom;
-  const partsChanged = ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);
+  return slots;
+}
+const restarts = (slots) => slots.rom !== settings.slots.rom || ['memory', 'video', 'extras'].some((k) => slots[k] !== settings.slots[k]);
+
+// From the lab: ask first if that would lose what was typed. then() runs once the change is made.
+function setSlots(slots, then) {
+  const notes = [], wanted = withCommandNeeds(slots, notes);
+  if (restarts(wanted)) {
+    guard('This change', () => { applySlots(wanted, notes); then?.(); });
+  } else {
+    applySlots(wanted, notes);
+    then?.();
+  }
+}
+
+function applySlots(slots, notes = []) {
+  const romChanged = slots.rom !== settings.slots.rom, rebuild = restarts(slots);
   settings.slots = { ...slots };
-  if (romChanged || partsChanged) {
+  if (rebuild) {
     // A different ROM or new hardware is a different machine: it starts afresh. A cartridge stays only with the
     // classic ROM, and choosing a ROM here takes out your own ROM files.
     if (romChanged) {
@@ -251,59 +393,83 @@ function setSlots(slots) {
     if (sfx) resetSound(sfx);
     showSettings();
     remember();
+    say([...notes, RESTARTED].join(' '));
   } else {
     machine.setSpeed(slots.speed);            // both change while it runs
     machine.setContention(slots.contention);
   }
   store.set('settings', settings);
+  lab?.show();
 }
 
 // A demo is a tape for the classic ROM. It fits what it needs, then loads and runs with no typing.
-async function runDemo(name, needs) {
-  const response = await fetch(new URL(`../demos/${name}.tap`, import.meta.url));
-  if (!response.ok) return say(`Could not load the demo ${name}.`, true);
+async function runDemo(demo) {
+  const response = await fetch(new URL(`../demos/${demo.file}.tap`, import.meta.url));
+  if (!response.ok) return say(`Could not load the demo ${demo.name} (demos/${demo.file}.tap: HTTP ${response.status}).`, true);
   const bytes = await response.arrayBuffer();
   if (customRoms()) return say('Demos need the classic ROM: press Eject to take your own ROM out.', true);
-  setSlots({ ...settings.slots, rom: 'stock', ...needs });
-  lab.show();
-  if (paused) setPaused(false);
-  await loadFile(new File([bytes], `${name}.tap`));
+  guard(`${demo.name} is a demo.`, async () => {
+    const before = settings.slots;
+    applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
+    lab.closeDrawer();
+    await loadFile(new File([bytes], `${demo.file}.tap`), { title: demo.name, after: demo.after, fitted: fittedNote(before, settings.slots) });
+  });
 }
 
+// The real machine's name, not the name of a speed preset.
 async function saveMachine() {
   const rom = async (file) => (file ? { name: file.name, sha256: await sha256(file.bytes) } : null);
-  const name = presetFor(settings.slots)?.name ?? 'My machine';
+  const name = machineName(settings.slots, customRoms());
   const config = makeConfig(name, settings.slots, { home: await rom(files.homeRom), exrom: await rom(files.exRom) });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([configToText(config)], { type: 'application/json' }));
-  link.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ts2068.json`;
+  link.download = `${name.toLowerCase().replace(/×/g, 'x').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.ts2068.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   say(`Saved ${link.download} to your downloads.`);
 }
 
-async function openMachine(fileName, text) {
+function openMachine(fileName, text) {
   const { config, error } = configFromText(text);
   if (error) return say(`${fileName}: ${error}`, true);
-  // A machine file names its ROMs but does not contain them.
-  const missing = [];
-  for (const [wanted, loaded] of [[config.roms.home, files.homeRom], [config.roms.exrom, files.exRom]]) {
-    if (wanted && (!loaded || await sha256(loaded.bytes) !== wanted.sha256)) missing.push(wanted.name);
-  }
-  setSlots(config.slots);
-  reset();
-  lab.show();
-  say(missing.length ? `Opened ${config.name}. It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}.`, missing.length > 0);
+  guard(`Opening ${config.name}.`, async () => {
+    // A machine file names its ROMs but does not contain them.
+    const missing = [];
+    for (const [wanted, loaded] of [[config.roms.home, files.homeRom], [config.roms.exrom, files.exRom]]) {
+      if (wanted && (!loaded || await sha256(loaded.bytes) !== wanted.sha256)) missing.push(wanted.name);
+    }
+    applySlots(config.slots, []);
+    reset();
+    say(missing.length ? `Opened ${config.name}. ${RESTARTED} It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}. ${RESTARTED}`, missing.length > 0);
+  });
 }
 
-async function eject() {
-  files.cartridge = files.tape = files.homeRom = files.exRom = null;
-  buildMachine();
-  if (sfx) resetSound(sfx);
-  showSettings();
-  say('Cartridge, tape and your own ROMs are out.');
-  lab.show();
-  await remember();
+// A true stock machine: the stock ROM, 1x, measured delays, 48K, the stock SCLD, nothing else, and nothing in it.
+function stockMachine() {
+  guard('The stock machine.', async () => {
+    files.cartridge = files.tape = files.homeRom = files.exRom = null;
+    settings.slots = { ...stockConfig().slots };
+    if (paused) setPaused(false);
+    buildMachine();
+    if (sfx) resetSound(sfx);
+    showSettings();
+    store.set('settings', settings);
+    lab.show();
+    say(`Stock TS2068: classic ROM, 1×, measured video delays, 48K, stock SCLD, nothing else fitted. ${RESTARTED}`);
+    await remember();
+  });
+}
+
+function eject() {
+  guard('Eject.', async () => {
+    files.cartridge = files.tape = files.homeRom = files.exRom = null;
+    buildMachine();
+    if (sfx) resetSound(sfx);
+    showSettings();
+    say(`Cartridge, tape and your own ROMs are out. ${RESTARTED}`);
+    lab.show();
+    await remember();
+  });
 }
 
 // ---- controls -------------------------------------------------------------------------------------------
@@ -317,13 +483,18 @@ function setPaused(on) {
   paused = on;
   releaseKeys();
   if (sfx) setSoundPaused(sfx, on);
-  $('pause').textContent = on ? 'Resume' : 'Pause';
+  $('pause').setAttribute('aria-pressed', String(on));
+  $('notice').hidden = !on;
+  $('notice').className = '';
+  $('notice').textContent = 'Paused';
   last = performance.now();
 }
 
 function showSettings() {
-  $('sound').textContent = settings.muted ? 'Sound: off' : 'Sound: on';
-  $('joystick').textContent = settings.joystick ? 'Arrows + Space: joystick' : 'Arrows: cursor keys';
+  $('sound').textContent = settings.muted ? 'Sound off' : 'Sound on';
+  $('sound').setAttribute('aria-pressed', String(!settings.muted));
+  $('joystick').textContent = settings.joystick ? 'Joystick on' : 'Joystick off';
+  $('joystick').setAttribute('aria-pressed', String(settings.joystick));
   $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help;
   $('help').title = profile() === PROFILES.leap
     ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
@@ -344,13 +515,28 @@ async function toggleFullScreen() {
   }
 }
 
+const CONTROLS = 'header, aside, #ask, #message';       // where the keys belong to the page, not to the 2068
+const TYPING_ONLY = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'OS']);
+
 function wireControls() {
   const gesture = () => { if (sfx) resumeSound(sfx); };
   addEventListener('pointerdown', gesture);
   addEventListener('keydown', (e) => {
     gesture();
-    if (e.target.matches?.('select, button')) return;      // the keys belong to the control that has them
+    const inControls = e.target.closest?.(CONTROLS);
+    // F9 goes from the 2068 to the buttons and menus, and back; Esc comes back too.
+    if (e.key === 'F9') {
+      e.preventDefault();
+      if (inControls) returnKeyboard(); else $('load').focus();
+      return;
+    }
+    if (inControls) {                                       // the keys belong to the control that has them
+      if (e.key === 'Escape' && !$('ask').hidden && e.target.closest('#ask')) { e.preventDefault(); answer(false); }
+      else if (e.key === 'Escape') { e.preventDefault(); document.body.classList.remove('more'); $('more').setAttribute('aria-pressed', 'false'); returnKeyboard(); }
+      return;
+    }
     if (settings.joystick && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
+    if (!TYPING_ONLY.has(e.key)) typedSince = true;
     keyboard.keyDown(e);
   });
   addEventListener('keyup', (e) => {
@@ -362,12 +548,25 @@ function wireControls() {
   addEventListener('beforeunload', (e) => { if (keyboard.holdingCtrl) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); releaseKeys(); });
   document.addEventListener('visibilitychange', () => { releaseKeys(); if (sfx) setSoundPaused(sfx, document.hidden || paused); last = performance.now(); });
+  new ResizeObserver(() => present()).observe($('tv'));
+  // Clicking the picture gives the keyboard to the 2068.
+  $('stage').addEventListener('pointerdown', returnKeyboard);
+  $('message').addEventListener('click', () => $('message').classList.toggle('open'));
+  $('message').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('message').classList.toggle('open'); } });
+  $('ask-yes').addEventListener('click', () => answer(true));
+  $('ask-no').addEventListener('click', () => answer(false));
 
-  // Buttons give the keyboard back, so Space and Enter go to the 2068 and not to the last button.
-  const button = (id, action) => $(id).addEventListener('click', (e) => { e.currentTarget.blur(); action(); });
+  // A click on a button hands the keyboard back, so Space and Enter go to the 2068 and not to the last button;
+  // a press of Enter or Space on a focused button keeps the focus there.
+  const button = (id, action) => $(id).addEventListener('click', (e) => { if (e.detail > 0) e.currentTarget.blur(); say(''); action(); });
+  const toggle = (id, on) => { $(id).setAttribute('aria-pressed', String(on)); };
   button('load', () => $('file').click());
   button('eject', eject);
-  button('reset', () => { reset(); if (paused) setPaused(false); say(''); });
+  button('reset', () => {
+    if (paused) setPaused(false);
+    reset();
+    say(files.tape ? `${RESTARTED} The tape is back at its start.` : RESTARTED);
+  });
   button('pause', () => setPaused(!paused));
   button('fullscreen', () => toggleFullScreen().catch((error) => say(`Full screen is not available: ${error.message}`, true)));
   button('sound', () => {
@@ -382,6 +581,9 @@ function wireControls() {
     showSettings();
     store.set('settings', settings);
   });
+  button('keys-button', () => { const on = $('keys').hidden; $('keys').hidden = !on; toggle('keys-button', on); });
+  button('more', () => { const on = !document.body.classList.contains('more'); document.body.classList.toggle('more', on); toggle('more', on); });
+  $('view').addEventListener('click', (e) => { if (e.target.closest('button') && e.target.id !== 'keys-button') { document.body.classList.remove('more'); toggle('more', false); } });
   $('file').addEventListener('change', async () => {
     for (const file of $('file').files) await loadFile(file);
     $('file').value = '';
@@ -407,8 +609,14 @@ async function bridgeInfo() {
 // ---- start --------------------------------------------------------------------------------------------
 
 async function rom(name) {
-  const response = await fetch(new URL(`../roms/${name}`, import.meta.url));
-  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+  const where = `roms/${name}`;
+  let response;
+  try {
+    response = await fetch(new URL(`../${where}`, import.meta.url));
+  } catch (error) {
+    throw new Error(`${where} could not be fetched (${error.message})`);
+  }
+  if (!response.ok) throw new Error(`${where} is missing (the server said ${response.status})`);
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -416,6 +624,17 @@ async function rom(name) {
 async function videoRom() {
   const table = JSON.parse(new TextDecoder().decode(await rom('video-doors.json')));
   return { image: await rom('ts2068-0-video.rom'), bank: await rom('screen-bank.bin'), table };
+}
+
+// The lab could not start: say which file, and what to do. The controls look dead, as they are.
+function failedToStart(error) {
+  console.error(error);
+  document.body.classList.add('failed');
+  const text = `Could not start: ${error.message}. Start the lab with "node tools/serve.mjs" in the project folder, open the address it prints, then reload this page.`;
+  $('notice').className = 'failure';
+  $('notice').textContent = text;
+  $('notice').hidden = false;
+  say(text, true);
 }
 
 async function start() {
@@ -435,11 +654,11 @@ async function start() {
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();
-  image = context.createImageData(canvas.width, canvas.height);
+  image = frameContext.createImageData(frameCanvas.width, frameCanvas.height);
   lab = createLab({
     machine: () => machine, slots: () => settings.slots, setSlots, roms: () => roms, customRoms,
-    save: saveMachine, open: () => $('file').click(),
-    runDemo: (name, needs) => runDemo(name, needs).catch((error) => say(`Could not run the demo: ${error.message}`, true)), say,
+    save: saveMachine, open: () => $('file').click(), stockMachine, refresh,
+    runDemo: (demo) => runDemo(demo).catch((error) => say(`Could not run the demo: ${error.message}`, true)), say,
     pi: () => ({ host: piHost, pretend: piPretend, realPins: info.real === true }),
     hold(on) {
       held = on;
@@ -449,9 +668,9 @@ async function start() {
       shownAt = last; shownFrames = stats.frames;             // the speed shown starts again from here
     },
   });
-  lab.show();
   wireControls();
   showSettings();
+  draw();
   initSound(FRAME_HZ, (error, ready) => {
     if (error) { console.warn(error); return; }
     sfx = ready;
@@ -479,7 +698,11 @@ async function start() {
     get pi() { return piHost; },
     get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
     get typing() { return typing.length > 0; },
+    get typedSince() { return typedSince; },
+    get paused() { return paused; },
+    get frame() { return frameCanvas; },
+    get watching() { return watching !== null; },
   };
 }
 
-start().catch((error) => { console.error(error); say(`Could not start: ${error.message}`, true); });
+start().catch(failedToStart);
