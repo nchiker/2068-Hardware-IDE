@@ -84,7 +84,8 @@ what is written): 4 of 4, so the test can see a store.
 - **`$27`:** reads **`$7F`** with high bytes `$00`, `$40`, `$80` and `$FF` with `$FF`: something drives bit 7 low on
   a read; nothing stored (0 of 4); writes disturbed nothing checked. **Measured; cause unknown.** Our stock machine
   reads `$FF` there: not modelled.
-- Not yet: the second machine; whether the border or sound changed (not reported).
+- Border and sound: no change seen or heard (owner). Not yet: the second machine (the owner is not sure which of
+  the two this was).
 
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068

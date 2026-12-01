@@ -14,7 +14,7 @@
   pass, commit and push" (for C1 and C2).
 - **Port check, first run (2026-12-01, one machine):** valid (control 4 of 4). `$2F` clean; `$27` stores nothing and
   writes are harmless, but reads give `$7F` unless the high byte is `$FF` (cause unknown). `ACCURACY.md`. Still to
-  do: the second machine; border or sound changes not reported.
+  do: the second machine (which one this was is not known). No border or sound change.
 - **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
   (lines 55 to 59). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
 
