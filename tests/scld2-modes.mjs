@@ -11,6 +11,7 @@ import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
 import { MEM, BANK_SIZE } from '../core/mapper.js';
 import { createZ80 } from '../core/z80.js';
 import { FRAME_W, FRAME_H, TALL_FRAME_H, SCREEN_X, SCREEN_Y } from '../core/raster.js';
+import { TICKS_PER_FRAME } from '../core/clock.js';
 import { build } from '../rom-video/build.mjs';
 import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { homeRom, exRom, tapCode, screenText, checker } from './lib.mjs';
@@ -535,6 +536,51 @@ check(`the frame's two shapes: ${FRAME_W} x ${FRAME_H}, and ${FRAME_W} x ${TALL_
   c.setMode(0); p.run(20);
   const back = m.video.frame();
   check('back in mode 0 the frame is 640 x 240 again, with the stock picture', back.height === FRAME_H && back.rgba.length === FRAME_W * FRAME_H && back.rgba.every((v, i) => v === stockFrame[i]));
+}
+
+// ---- the frame in which mode 5 or 6 is entered, the beam part way down it ------------------------------------------
+// The second row of each line above the beam was never painted by the new mode: it must be the line's own first row
+// (the old picture, doubled), not see-through and not left over from an earlier frame of two rows a line.
+{
+  const p = rig(), m = p.m, video = m.added.video;
+  const enterAtHalf = (mode) => {
+    p.run(2);
+    while (m.bus.ticks - m.bus.frameStart < TICKS_PER_FRAME / 2) m.stepInstruction();
+    p.set(VID.mode, mode);
+    m.runFrame();                                              // the rest of this frame
+    const { rgba, height } = m.video.frame();
+    let clear = 0, unlike = 0;
+    for (const v of rgba) if (v >>> 24 !== 0xFF) clear++;
+    // The picture's lines above the beam (the top 60 of 192): both rows of each alike.
+    if (height === TALL_FRAME_H) {
+      for (let y = SCREEN_Y; y < SCREEN_Y + 60; y++) for (let x = 0; x < FRAME_W; x++) if (rgba[2 * y * FRAME_W + x] !== rgba[(2 * y + 1) * FRAME_W + x]) unlike++;
+    }
+    return { height, clear, unlike };
+  };
+  const good = (r) => r.height === TALL_FRAME_H && r.clear === 0 && r.unlike === 0;
+  for (const mode of [5, 6]) {
+    const fresh = rig(), first = (() => {
+      fresh.run(2);
+      while (fresh.m.bus.ticks - fresh.m.bus.frameStart < TICKS_PER_FRAME / 2) fresh.m.stepInstruction();
+      fresh.set(VID.mode, mode);
+      fresh.m.runFrame();
+      const { rgba, height } = fresh.m.video.frame();
+      return { height, clear: rgba.reduce((n, v) => n + (v >>> 24 !== 0xFF ? 1 : 0), 0) };
+    })();
+    check(`mode ${mode} entered half way down the first frame of two rows a line: no see-through pixel`, first.height === TALL_FRAME_H && first.clear === 0, `${first.clear} see-through`);
+  }
+  // An earlier tall frame with a picture in it, then the stock picture, video memory blanked, and mode 6 again.
+  testPicture(video, 6);
+  p.run(3);
+  m.video.frame();
+  p.set(VID.mode, 0);
+  p.run(3);
+  video.ram.fill(0);
+  const again = enterAtHalf(6);
+  check('mode 6 entered again part way down: no rows left from the earlier mode 6 frame', good(again), JSON.stringify(again));
+  p.set(VID.mode, 0); p.run(2);
+  const five = enterAtHalf(5);
+  check('... and mode 5 the same', good(five), JSON.stringify(five));
 }
 
 // ---- BASIC still refuses modes 3-6 (step D2), and the 16-or-256-colour tests read the mode's colour count ----------

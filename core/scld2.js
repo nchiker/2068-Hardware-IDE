@@ -703,7 +703,12 @@ export function createScld2(scld) {
       mode = MODES[value] ? value : 0;
       shapeNow = MODES[mode || 1];
       scld.picture = mode ? paint : null;
-      if (shapeNow.height === 2 * SCREEN_H) second ??= new Uint32Array(FRAME_W * FRAME_H);
+      if (shapeNow.height === 2 * SCREEN_H) {
+        second ??= new Uint32Array(FRAME_W * FRAME_H);
+        // Coming from a picture of one row a line, perhaps part way down a frame: the lines already shown get their own
+        // row twice, so the second rows are never see-through, nor left from an earlier frame of two rows a line.
+        if (!scld.secondLines && scld.frame) second.set(scld.frame().rgba);
+      }
       scld.secondLines = mode && shapeNow.height === 2 * SCREEN_H ? second : null;
       viewLeft = viewTop = 0;
       viewScale = shapeNow.view;
