@@ -1,5 +1,23 @@
 # Status
 
+## Handoff: start here (2026-12-01)
+- **Where it stands:** roadmap steps 1, 2, 3a, 4a and 3b are built, tested (all 24 test sets passed at the last full
+  run) and committed on branch `basic-video`. **The last 6 commits are not pushed:** ask the owner before pushing.
+- **Waiting on the owner:** the 7 step C decisions just below. Nothing else is blocked.
+- **Next, once they answer:**
+  1. Record the answers here and in `MACHINE_PLAN.md` (2.4 changes if decision 1 is taken).
+  2. Build C1 (colours and drawing) with the review's fixes (`STEP_C_REVIEW.md`):
+     - current colours kept in the ROM register set;
+     - a changed copy of stock's colour code in the screen bank;
+     - clears told to the chip;
+     - a "pixel coming" message for `PLOT`;
+     - the window driver's colours following the mode.
+  3. Test it with a haiku or sonnet agent (foreground, no file changes), commit it, then ask before pushing.
+- **Measured so far:** in mode 2, letters cost 5% more and printing to a window about 30% more. Nothing has been
+  tried on a Pi 400.
+- **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
+  (lines 55 and 57).
+
 ## For the owner: 7 decisions for step C (colours and drawing), from its Opus review (2026-12-01)
 The review (`STEP_C_REVIEW.md`): step C can be built on what exists, but the plan has **no way for a colour above 7
 to reach the chip** (letters take their colours from the stock colour byte, which holds 0-7), names some wrong places
