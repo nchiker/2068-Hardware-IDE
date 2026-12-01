@@ -88,7 +88,7 @@ program set: `--fit tests/commands-fit.mjs` fits what the lab's "Classic + * com
 shows only that the hardware's watching does no harm there.
 
 ## Speed
-- Demo tapes (Memory → BASIC demo, Video → BASIC demo) time themselves: 60 `*get` in 3.9 s at 1x in the simulator.
+- Demo tapes (Demos tab: Screens in memory, Video from BASIC) time themselves: 60 `*get` in 3.9 s at 1x in the simulator.
   The video demo times 5 screens of text in mode 2.
 - Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
   the simulator: Compare tab, "SCLD 2 following the stock screen".

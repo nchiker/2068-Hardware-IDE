@@ -1,5 +1,16 @@
 # Status
 
+## New lab interface built (2026-12-01)
+- **Built on `basic-video`, not pushed:** the approved layout of `LAB_UI_REVIEW.md`. One tabbed panel on the left
+  (Machine, Demos, Look with Memory/Video/Pi, Compare), grouped buttons, one status line. The panel goes below the
+  picture, behind **Lab**, at 600 pixels wide or less. The old Preset menu is gone (the data stays for Compare).
+- **Behaviour fixed:** "Loaded" and "Nothing has started" are said; a restart is always said and asked first if you
+  typed; Stock machine; picture tapes load with `*load "" screen`; Reset rewinds the tape; Paused shows over the
+  picture; F9 / Esc move between the 2068 and the controls; the palette works by keyboard; startup failures name the file.
+- **Tests:** new `ui-layout` and `ui-behaviour`; `page` and `lab` updated. `--all` was not run (another agent does it).
+- **Not tried on a Pi 400.** The picture is smoothed when its box is not a whole multiple of 320 across: the owner
+  should look at it at 1024x600 and 1366x768.
+
 ## D1 review fixes (2026-12-01)
 - **Done and committed on `basic-video`, not pushed:** findings 2-7 of `STEP_D1_CODE_REVIEW.md`. **Nothing for D2, D3
   or D4 is built.** `*mode 3-6` is still refused. Not tried on a Pi 400.

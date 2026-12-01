@@ -1,7 +1,7 @@
 # Lab interface reviews and the approved layout (2026-12-01)
 
 ## The approved layout (owner, 2026-12-01: "that panel position works for me, I like all the changes")
-Mock-up: `docs/lab-ui-mockup.html` (open it in a browser; nothing is emulated). **Not built in the real lab yet.**
+Mock-up: `docs/lab-ui-mockup.html` (open it in a browser; nothing is emulated). **Built in the real lab on 2026-12-01** (see `STATUS.md`); this file keeps the reviews.
 - One tabbed panel, full height, **on the left**: Machine, Demos, Look (Memory, Video, Pi), Compare. At 600 pixels
   wide or less it goes below the picture, behind **Lab**.
 - Top buttons over the picture, one height, in joined groups: Load/Eject, Reset/Pause, sound/joystick/keys/full
