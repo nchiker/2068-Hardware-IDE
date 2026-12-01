@@ -285,6 +285,48 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   `DRAWLN`'s pixels widened to 16 bits; the coordinates' high bits in one new chip register; `COPY` prints stock memory
   only (said plainly); `*save`/`*load` screen in modes 3-6 in D4; D1 may start before a Pi 400 arrives, but D1's
   speed test runs on one before D2. How it is built: `STEP_D_RUNBOOK.md`.
+  **D1 built 2026-12-01 (simulator): the chip and memory, from machine code only.** Modes 3-6 (`core/scld2.js`); 512K
+  of video memory, `$48`/`$49`, the mapper following `$48`; records and the covered map sized to the mode; fills and
+  copies by whole bytes; window 0 the whole screen and the stock view watched and doubled; commands 7 (stock `DRAWLN`'s
+  pixels) and 8; `BRIGHT` in command 10; clears in the permanent colours; `$5D` for the coordinates' high bits; the
+  "16 or 256 colours" tests in `tell.asm` and `bank-f2.asm` fixed (2 and 3 bytes of the two ROMs changed, nothing
+  moved). Details: `SCLD2_REGISTERS.md`, "Built differently, step D1". **BASIC still refuses `*mode 3-6`.**
+  Tests: `tests/scld2-modes.mjs` (91). Demo: `demos/scld2-modes.tap` (Video tab, a 512-wide size chosen, **Demo**).
+  - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
+    first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row
+    copied once a line (the better of two tries), the best of 6 runs was 7 to 23% below the old code's, the medians
+    from 1% above to 16% below. So that was dropped. With the frame made by the mode, the best of 6 runs of old and new
+    code are 0 to 2% apart in all six video-on cases, the new medians 0 to 6% below [measured in Node, this laptop,
+    other jobs running; single runs of unchanged code differ by up to 11%].
+  - **Speed** [measured 2026-12-01, this laptop (i7-10610U, "powersave"), other jobs running, median of 3 runs; a frame
+    is 16.6 ms]. `node tests/bench.mjs --scld2` (Node 24) and `--scld2 --chrome` (headless Chrome 145, the speed page
+    `app/speed.html`; not a window on a screen). **Not tried on a Pi 400.**
+    | ms | Node, two runs | headless Chrome |
+    |---|---|---|
+    | mode 6: a whole simulator frame, picture drawn | 2.23, 1.69 | 2.30 |
+    | of that, drawing the picture | 1.61, 1.27 | 1.72 |
+    | mode 6 full scroll, command 5 (512 x 376 up 8 lines) | 0.16, 0.12 | 0.16 |
+    | the same with one window open | 0.79, 0.81 | 0.82 |
+    | copying a 640 x 240 / 640 x 480 frame to a canvas (the call only) | - | 0.085 / 0.157 |
+    These are the computer's time for the simulator's work. The 2068's wait for that scroll at the chip's **invented**
+    14 million pixels a second is 13.75 ms (192,512 pixels), under a frame; a full clear or a one-row command-2 scroll
+    is 196,608 pixels, 14.0 ms.
+  - **Limits:** BASIC cannot use the modes. C3's `*save`/`*load` screen reach video memory through `$E0` and take `$48`
+    to be 0: a program that left `$48` elsewhere would save or load the wrong banks (D4 steps `$48` and puts it back).
+    A change of the stock view's place (`$58-$5A`) still clears all the records, BASIC's in modes 3-6 included (D4).
+    The engine charges every command at the copy rate, and a copy or box far larger than the screen is charged for its
+    whole size (as before D1). With a window open, fills and copies go a cell's width at a time.
+  - **How D1 could be built in an FPGA (not designed or measured).** In the FPGA: the mode's size and stride; a 6-bit
+    base added to the window's bank number (`$48`); block RAM for the cell records (3 bytes x 3,072 cells; twice that
+    with two pictures) and the covered map (3,072 bits); the engine's block copy and fill by memory words, with
+    read-modify-write for an odd pixel in 16 colours; a line state machine (17-bit error sum, long and short sides, a
+    step counter, two 16-bit positions with a clip test); a point (read the pixel and the cell's paper, write the pixel
+    and the record); two more copies of 2 bits (`$5D`). Outside: video memory in a RAM chip (192K a picture, 512K in
+    all; the review suggests a 16-bit 10 ns one), because block RAM is too small. Video output: two lines for each 2068
+    line (896 x 524, 60.11 Hz is the review's proposal); about 28 MB/s of reads while a mode 6 line is shown
+    (calculated, `STEP_D_REVIEW.md` 8). **Not designed:** how the display, the engine and the processor share that
+    chip, the video output and its clock, the FPGA's size. **Not measured:** the real engine speed. Not tried on a Pi
+    400.
 - **E:** two pictures, view offset, sprites.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.
 

@@ -1,7 +1,8 @@
 # SCLD 2 register list (version 2)
 
 **AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built
-(`core/scld2.js`; steps A and B, in the simulator):** `$40-$44` with modes 0-2; `$45` bits 0 (watch), 2 (video ROM),
+(`core/scld2.js`; steps A, B, C and D1, in the simulator):** modes 3-6, `$48`, `$49`, `$5D` and commands 7 and 8
+(step D1, from machine code only; see "Built differently, step D1"); `$40-$44` with modes 0-6; `$45` bits 0 (watch), 2 (video ROM),
 3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$4C-$4F` (colours, step C1); `$50-$53`; `$56`/`$57` (answers, step C2); `$58-$5A`; commands 0, 5 (copy) and 10
 (letter); cell records; `FLASH` done by the display; batched watch; waits. Unbuilt registers, bits and commands read
 0 or are refused. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan: `SCLD2_PLAN.md` and
@@ -40,6 +41,44 @@
 - **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
 - **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
   while the bank's code runs the chip uses the ROM's set.
+**Built differently, or settled, in step D1 (2026-12-01; V = checked by `tests/scld2-modes.mjs`):**
+- **`$48`** takes 0-58; a larger value is ignored (V). A mode write leaves it; reset and `NEW` set it to 0.
+  `$E0-$E5` follow it at once (V). `$44` reads 6, `$49` reads 64 (V).
+- **A mode write sets the stock view's scale `$5A`** to what fills the screen: 0 in modes 0-2, 1 in 3 and 4, 3 in 5
+  and 6 (V). Its place is 0, 0.
+- **Window 0** is the stock view in modes 1 and 2 and the whole screen in modes 3-6 (V). In every mode neither it nor
+  the stock view draws in the cells of open windows 2-7 (V).
+- **Modes 3-6 never hold a watched write back,** the screen bank shown or not: it is drawn at the next frame or before
+  the next command, so the latest drawing wins (V). `$4B`, `$4C` and colour operation 6 act only in modes 1 and 2 (V);
+  `$4D`, `$4E` and operations 1-5 act in every mode.
+- **Colours for BASIC's clears: parameters 29, 30** (permanent ink, paper), not 26, 27. When the ROM's register set is
+  in use, window 0, **modes 3-6**: commands 1, 2 and 4 take ink from 29 and paper from 30 (command 4: parameter 15
+  bit 0 picks the paper), `BRIGHT` and `FLASH` from parameter 28 bits 2 and 3, and give those to the records (V).
+  Everywhere else they use the window's record, as before, so modes 1 and 2 and `*box` there are unchanged (V).
+  Why 29, 30: stock's `CLS` and scroll use `ATTR_P`.
+  **For D2:** the lower lines clear in `BORDCR`'s colours, so the ROM must put those in 29, 30 for that clear and put
+  the permanent ones back (no operation saves them); parameter 28 is also each letter's flags, so set it before a
+  clear. **For D3:** `*box` writes window 0's record, which these modes ignore in the ROM's set: it must set 28.
+- **Commands 7 and 8 take colours** from the window's record (ink, flags). In the ROM's set, window 0, modes 3-6:
+  **temporary ink, parameter 26,** and flags, parameter 28 (V).
+- **Command 7** draws stock `DRAWLN`'s pixels: no first point, the last one drawn, one point for each step of the long
+  side (V: all 261,121 lines with dx and dy from -255 to 255, against a copy of the routine that was itself checked
+  against the real ROM on 700 lines). Positions are signed 16 bits, the sums 17. It clips each point; the engine is
+  busy for every step, drawn or not. `INVERSE` and `OVER` act on each point.
+- **Command 8 and each point of a line:** as stock `PLOT` chooses. Without `OVER`: set unless `INVERSE`. With `OVER`:
+  "set now" means not the cell's recorded paper; `OVER` turns it over, `OVER` with `INVERSE` leaves it. A set point
+  takes the ink and makes it the cell's ink; a cleared one takes the recorded paper. `BRIGHT`/`FLASH` go to the
+  record (V). It differs from stock only where ink and paper are the same colour (accepted, step C decision 1).
+- **Command 10 applies `BRIGHT`** (flags bit 2: colours 0-7 become 8-15), in every mode (V).
+- **`$5D`, the coordinates' high bits** (new, owner's step D decision 5): bit 0 = x bit 8, bit 1 = y bit 8; other bits
+  read 0. **One copy in each register set,** like the parameters; `$4A` and the screen bank pick (V). A mode write and
+  reset clear both. The chip does not use it: it is storage for the ROM (from D3), stock `COORDS` keeping the low bytes.
+  `$5E-$5F` are free.
+- **Cell records** go by the mode: columns x rows, row by row, at most 3,072. `$5C` goes round after 2,304, 4,608 or
+  9,216 bytes (V). A mode write also sends `$5B` back to the first.
+- **Fills and copies move whole bytes** (in 16 colours, odd edges a pixel at a time, and a copy that is not on whole
+  bytes at both places is done a pixel at a time). The same picture and records as pixel by pixel (V: 400 random boxes
+  in each mode).
 Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bit 1 of `$04`.
 
 ## Also agreed (2026-11-30, after the base and feasibility reviews; not built)
@@ -243,7 +282,9 @@ Where the old 256 x 192 screen appears, and how big. It is not one of the eight 
 |---|---|---|---|
 | `$58`, `$59` | R/W | left column, top row of the view | 0, 0 |
 | `$5A` | R/W | bit 0: double across; bit 1: double down | 0 |
-| `$5B-$5F` | | free | |
+| `$5B`, `$5C` | | cell records, read and written (step C3) | |
+| `$5D` | R/W | coordinates' high bits: bit 0 x bit 8, bit 1 y bit 8 (step D1) | 0 |
+| `$5E-$5F` | | free | |
 
 - With watch on, a stock bitmap write redraws its 8 pixels and an attribute write its cell, in the drawn picture,
   clipped to the screen, using the fixed stock colours' palette entries 0-15, `BRIGHT` and `FLASH` as stock.

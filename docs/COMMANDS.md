@@ -24,7 +24,8 @@ Pi 400 or been designed in an FPGA.**
   in mode 2 (8 and 9 are plain colours; above the range: "K Invalid colour"); `BRIGHT 1` turns 0-7 into 8-15. A colour
   statement on its own after `PRINT #n;` goes to the main screen. `POINT`, `ATTR`, `SCREEN$` and `PEEK` read stock
   memory, which holds the low three bits of each colour.
-- Modes 3-6 are not built: "B Integer out of range".
+- **Modes 3-6 are not reached from BASIC yet:** "B Integer out of range". The chip and the lab's display have had
+  them since step D1, from machine code only (demo `demos/scld2-modes.tap`); `*MODE 3`-`6` come with step D2.
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
   (`EXTENSION_ROM.md`, now history). Those words behave as stock again.
 - **Writing them:** `*` (Symbol Shift + B; on a PC just type `*`), then the name **letter by letter**, in capitals
