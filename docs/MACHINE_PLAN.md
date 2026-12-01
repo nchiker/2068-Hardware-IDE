@@ -144,7 +144,8 @@ ink if it is not the cell's paper.
 ### 2.7 Drawing
 `PLOT`, `DRAW`, `CIRCLE` keep their arithmetic in the ROM; the pixel step goes to the bank. `COORDS` keeps the low
 bytes; the chip keeps the full position. **Lines:** the chip's line command uses stock `DRAW`'s own choice of pixels,
-extended to 16 bits, so pictures and `POINT` come out as on stock (FPGA: a small adder state machine). `GET_XY`'s
+extended to 16 bits, so pictures and `POINT` come out as on stock (FPGA: a small adder state machine). Modes 1-2 draw
+through stock's own code with a "pixel coming" message (C1); modes 3-6 use the line command (decided 2026-12-01). `GET_XY`'s
 limit of 255 becomes the mode's size.
 
 ### 2.8 Letters
@@ -277,7 +278,13 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   loads the demo tape `demos/scld2-picture.tap`, and checks `BREAK`. **Speed:** stock tape speed: mode 1 203 s, mode 2 332 s
   (measured on what `*save` writes). **FPGA (not designed or measured):** a second port on the cell-record RAM; 8K of system RAM (the outside RAM
   chip); tape as stock. Not tried on a Pi 400. Storage (4b) is to take the same words with an `"f:name"`.
-- **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
+- **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K. **Reviewed** (`STEP_D_REVIEW.md`); the owner took
+  all 8 recommendations (2026-12-01; `STATUS.md`): split into D1 chip and memory, D2 text, D3 graphics, D4 windows and
+  pictures; one screen bank image per text size (32x24, 64x24, 64x48) picked by the hardware from the mode; the stock
+  view watched and doubled in modes 3-6, `CLS` also clearing stock memory; lines by the chip's command 7 with stock
+  `DRAWLN`'s pixels widened to 16 bits; the coordinates' high bits in one new chip register; `COPY` prints stock memory
+  only (said plainly); `*save`/`*load` screen in modes 3-6 in D4; D1 may start before a Pi 400 arrives, but D1's
+  speed test runs on one before D2. How it is built: `STEP_D_RUNBOOK.md`.
 - **E:** two pictures, view offset, sprites.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.
 

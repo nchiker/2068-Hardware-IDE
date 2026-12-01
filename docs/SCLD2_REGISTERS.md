@@ -178,7 +178,7 @@ cells for text. Colours and `INVERSE`/`OVER` come from the window.
 | 4 | filled box x, y, width, height |
 | 5 | copy that box to to-x, to-y; overlaps come out right |
 | 6 | the same, skipping pixels of the see-through colour |
-| 7 | line from x, y to to-x, to-y (which pixels: fixed at build, need not match stock `DRAW`) |
+| 7 | line from x, y to to-x, to-y: **the pixels stock `DRAW` (`DRAWLN`) would choose, widened to 16 bits** (owner, 2026-12-01; step D decision 4) |
 | 8 | one point at x, y |
 | 9 | redraw the whole stock view from stock memory (ignores the window) |
 | 10 | **letter, complete:** parameters 16-28 (index 16, then one `OTIR` of 13 bytes). Drawn at that column and row of the window, in that ink, paper and flags. The window's cursor and colours are neither used nor changed; nothing wraps or scrolls; outside the window nothing is drawn |

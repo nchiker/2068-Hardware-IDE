@@ -3,7 +3,7 @@
 ## Handoff: start here (2026-12-01, end of session)
 - **Where it stands:** roadmap steps 1, 2, 3a, 4a, 3b and **all of step C (C1, C2, C3)** are built, tested (all 26
   test sets passed at the last full run) and pushed on branch `basic-video`. This handoff and `STEP_D_REVIEW.md` are
-  committed but **not pushed**: ask first.
+  pushed (owner's yes, 2026-12-01).
 - **Step C, built 2026-12-01** (details, limits, FPGA notes: `MACHINE_PLAN.md` 4.4 C):
   - **C1:** `INK`/`PAPER` 0-15 (mode 1) or 0-255 (mode 2); letters, clears, `PLOT`, `DRAW`, `CIRCLE` with no colour
     clash, pixel for pixel as stock. `scld2-colours` 19. Speed: `DRAW` 19% slower than mode 0, `CIRCLE` 1%, coloured
@@ -16,10 +16,10 @@
     with the command banks; chip record registers `$5B`/`$5C`.
 - **Port check done on both real 2068s (2026-12-01):** ports `$27`/`$2F` stand; spare `$6F`. One machine pulls data
   bit 7 low on reads of ports with address bit 3 = 0 (that machine's own). `ACCURACY.md`, `measurements/`.
-- **Waiting on the owner: the 8 step D decisions just below** (from `STEP_D_REVIEW.md`). Nothing else is blocked.
-- **Next, once they answer:**
-  1. Record the answers here and in `MACHINE_PLAN.md` (4.4 D; 2.7 and `SCLD2_REGISTERS.md` command 7 if decision 4 is
-     taken).
+- **The 8 step D decisions are taken** (owner, 2026-12-01: "take your recommendations"; just below).
+- **Next: follow `STEP_D_RUNBOOK.md`** (written so a Sonnet agent can do the work, stopping at its gates for the main
+  session and Opus reviews). In short:
+  1. (Done: answers recorded here, in `MACHINE_PLAN.md` 4.4 D and 2.7, and `SCLD2_REGISTERS.md` command 7.)
   2. Build **D1** (the chip and memory only; tested from machine code): modes 3-6 in the chip, 512K with `$48`/`$49`
      and the mapper following `$48`, records and the covered map sized to the mode, block copies (not per pixel),
      the two-line display (`core/raster.js`), window 0 = the whole screen in modes 3-6, commands 7 (stock `DRAWLN`'s
@@ -38,13 +38,13 @@
 - **To see it in the lab:** ROM "Classic + * commands", Video "SCLD 2", then the BASIC video demo (lines 55-59). Or
   `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`. Or insert `demos/scld2-picture.tap`, `*load "" screen`.
 
-## For the owner: 8 decisions for step D (bigger screens), from its Opus review (2026-12-01)
+## DECIDED: 8 decisions for step D (bigger screens), from its Opus review (owner, 2026-12-01: "take your recommendations")
 The review (`STEP_D_REVIEW.md`): D can be built on what exists, but it is bigger than the plan says. The chip, the
 lab's display and the memory window are all 256x192 today; text in 64 columns needs its own text path (letters told
 to the chip in full, about stock speed), not 50 patches; coordinates above 255 touch 13 places in chunk 1. It found
 one place the plan missed (`$0E72`, the scroll count) and a small bug (modes 3 and 5 would be taken as 256 colours).
 Fixes I will make without asking: those two; block copies in the chip; `BRIGHT` in command 10.
-**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+**The owner took every recommendation below.** How D is built: `STEP_D_RUNBOOK.md`.
 1. **Split D** into D1 chip and memory, D2 text, D3 graphics, D4 windows and pictures. *Recommended.*
 2. **64-column text code:** one screen bank image per text size (32x24, 64x24, 64x48), picked by the hardware from
    the mode. *Recommended* (no mode checks inside the text code; 16K more ROM in an FPGA). Other: one bank that checks
@@ -144,7 +144,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
 | 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | **next: waits for the owner's 8 decisions (top of this file)** - D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
+| 3d | **next: D1 (decisions taken; `STEP_D_RUNBOOK.md`)** - D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
