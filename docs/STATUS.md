@@ -1,25 +1,68 @@
 # Status
 
-## Handoff: start here (2026-12-01)
-- **Where it stands:** roadmap steps 1, 2, 3a, 4a, 3b and **C1** are built and tested in the simulator, on branch
-  `basic-video`. Everything up to the step C decisions is pushed (owner's yes, 2026-12-01); **C1's commits are not
-  pushed**: ask first.
-- **C1 (colours and drawing), built 2026-12-01:** `INK`/`PAPER` 0-15 (mode 1) or 0-255 (mode 2), letters, clears,
-  `PLOT`, `DRAW`, `CIRCLE` in them with no colour clash, pixel for pixel as stock. Details, limits and FPGA note:
-  `MACHINE_PLAN.md` 4.4 C. Tests: `scld2-colours` 19, all 24 test sets passed (2026-12-01); speed: `tests/scld2-colours-speed.mjs` (`DRAW` 19% slower in
-  mode 2 than mode 0, `CIRCLE` 1%, coloured `PRINT` 2%). Demo: BASIC video demo line 58. Not tried on a Pi 400.
-- **C2 (`*box`, `*copy`, the chip's questions), built 2026-12-01:** details in `MACHINE_PLAN.md` 4.4 C. Tests:
-  `scld2-box` 16; all 25 test sets passed. Demo: line 59.
-- **C3 (`*save "name" screen` / `*load "name" screen` on tape), built 2026-12-01:** `MACHINE_PLAN.md` 4.4 C. Tests:
-  `scld2-tape` 18; all 26 test sets passed. Tape: mode 1 203 s, mode 2 332 s. Demo tape: `demos/scld2-picture.tap` (in the lab: insert it, type `*load "" screen`).
-- **Next:** step D (modes 3-6, 64 columns, 48 rows, 512K video memory). It needs an Opus review first (standing
-  rule), and the plan says buy a Pi 400 before it.
-- **Port check, both machines (2026-12-01):** valid (control 4 of 4), no border or sound change. `$2F` empty on
-  both. `$27` empty on one; on the other it reads `$7F` unless the high byte is `$FF` (that machine's own, cause
-  unknown). Ports `$27`/`$2F` stand. Port check 2: spare `$6F` clean on both; `$37` reads bit 7 low on that same
-  machine (it pulls bit 7 on ports with address bit 3 = 0). `ACCURACY.md`.
-- **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
-  (lines 55 to 59). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
+## Handoff: start here (2026-12-01, end of session)
+- **Where it stands:** roadmap steps 1, 2, 3a, 4a, 3b and **all of step C (C1, C2, C3)** are built, tested (all 26
+  test sets passed at the last full run) and pushed on branch `basic-video`. This handoff and `STEP_D_REVIEW.md` are
+  committed but **not pushed**: ask first.
+- **Step C, built 2026-12-01** (details, limits, FPGA notes: `MACHINE_PLAN.md` 4.4 C):
+  - **C1:** `INK`/`PAPER` 0-15 (mode 1) or 0-255 (mode 2); letters, clears, `PLOT`, `DRAW`, `CIRCLE` with no colour
+    clash, pixel for pixel as stock. `scld2-colours` 19. Speed: `DRAW` 19% slower than mode 0, `CIRCLE` 1%, coloured
+    `PRINT` 2% (`tests/scld2-colours-speed.mjs`). Demo line 58.
+  - **C2:** `*box`, `*copy` (also written to stock memory, so `POINT` sees them); the chip's questions `$80-$82`.
+    `scld2-box` 16. `*box` of the whole screen 0.22 s, `*copy` 0.12 s (whole bytes) to 1.6 s (pixel by pixel). Demo
+    line 59.
+  - **C3:** `*save "name" screen` / `*load "name" screen` on tape (owner's words, plain bytes). `scld2-tape` 18. Tape
+    time: mode 1 203 s, mode 2 332 s. Demo tape `demos/scld2-picture.tap`. One 8K bank of system RAM is now fitted
+    with the command banks; chip record registers `$5B`/`$5C`.
+- **Port check done on both real 2068s (2026-12-01):** ports `$27`/`$2F` stand; spare `$6F`. One machine pulls data
+  bit 7 low on reads of ports with address bit 3 = 0 (that machine's own). `ACCURACY.md`, `measurements/`.
+- **Waiting on the owner: the 8 step D decisions just below** (from `STEP_D_REVIEW.md`). Nothing else is blocked.
+- **Next, once they answer:**
+  1. Record the answers here and in `MACHINE_PLAN.md` (4.4 D; 2.7 and `SCLD2_REGISTERS.md` command 7 if decision 4 is
+     taken).
+  2. Build **D1** (the chip and memory only; tested from machine code): modes 3-6 in the chip, 512K with `$48`/`$49`
+     and the mapper following `$48`, records and the covered map sized to the mode, block copies (not per pixel),
+     the two-line display (`core/raster.js`), window 0 = the whole screen in modes 3-6, commands 7 (stock `DRAWLN`'s
+     pixels, tested against a JavaScript copy for every 8-bit line) and 8, command 10 applying `BRIGHT`, clears in the
+     permanent colours. `*mode 3-6` stays refused from BASIC until D2.
+  3. Fix on the way (review finding 3): the "16 or 256 colours" test in `tell.asm` `tv_col` and `bank-f2.asm`
+     `colourok` reads "mode 2 or above"; `$4B`/`$4C`/fill must act only in modes 1 and 2.
+  4. D1's speed test: a mode 6 frame and a mode 6 scroll, timed in Node and the browser, ready for a Pi 400.
+  5. Full test run by a low-cost agent (foreground, no file changes); commit; push only with the owner's yes.
+- **Other open items:** an Opus review of the finished step B code is still due (ask first); `~/z80-skills` 0.9.7 merge
+  not pushed; whether to send `REPORT_FOR_DAVID.md`; command names; joystick fire off Space. No Pi 400 yet.
+- **Speed notes from this session (owner asked why modes 1-2 are slower):** the cost is the Z80 telling the chip
+  (`IN`/`OUT` through the register port). Agreed plan: leave it; one small fix (remember the mode in the screen bank
+  instead of reading it) when convenient; window letters to be made cheaper when windows are next changed (D4); a
+  message port of its own (`$6F`) only after the owner's yes.
+- **To see it in the lab:** ROM "Classic + * commands", Video "SCLD 2", then the BASIC video demo (lines 55-59). Or
+  `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`. Or insert `demos/scld2-picture.tap`, `*load "" screen`.
+
+## For the owner: 8 decisions for step D (bigger screens), from its Opus review (2026-12-01)
+The review (`STEP_D_REVIEW.md`): D can be built on what exists, but it is bigger than the plan says. The chip, the
+lab's display and the memory window are all 256x192 today; text in 64 columns needs its own text path (letters told
+to the chip in full, about stock speed), not 50 patches; coordinates above 255 touch 13 places in chunk 1. It found
+one place the plan missed (`$0E72`, the scroll count) and a small bug (modes 3 and 5 would be taken as 256 colours).
+Fixes I will make without asking: those two; block copies in the chip; `BRIGHT` in command 10.
+**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+1. **Split D** into D1 chip and memory, D2 text, D3 graphics, D4 windows and pictures. *Recommended.*
+2. **64-column text code:** one screen bank image per text size (32x24, 64x24, 64x48), picked by the hardware from
+   the mode. *Recommended* (no mode checks inside the text code; 16K more ROM in an FPGA). Other: one bank that checks
+   the mode at each place.
+3. **The stock view in modes 3-6:** watched, doubled to fill the screen; `CLS` also clears stock memory; latest
+   drawing wins, so old loading screens and `POKE`s still show. *Recommended.* Others: watch off unless a program asks;
+   or a normal-size view at a chosen place (`*stockscreen`).
+4. **Lines in modes 3-6:** the chip's line command, using stock `DRAW`'s own choice of pixels widened to 16 bits,
+   tested against stock for every 8-bit line. *Recommended* (fast, pictures as stock). Other: the ROM draws a point
+   at a time (about stock speed, no new chip logic).
+5. **Where coordinates above 255 are kept:** one new chip register for the two high bits; stock's `COORDS` keeps the
+   low bytes. *Recommended.* Other: the full position in 4 chip registers.
+6. **`COPY` in modes 3-6** prints stock memory only (BASIC's text is not in it): keep the agreed plan and say so.
+   *Recommended.* Other: a later `*copy` of the picture to the printer.
+7. **`*save`/`*load` screen in modes 3-6:** in D4; tape times up to about 17.5 minutes for mode 6 (mode 3 about 4.5,
+   modes 4/5 about 9). *Recommended.* Others: modes 1-2 only until storage; or pack the picture smaller.
+8. **Pi 400:** D1 may start now; buy the Pi and run D1's speed test on it before D2. *Recommended.* Other: wait for the
+   Pi before any of D (the plan's wording).
 
 ## DECIDED: 7 decisions for step C (colours and drawing), from its Opus review (owner, 2026-12-01: "take all")
 The review (`STEP_C_REVIEW.md`): step C can be built on what exists, but the plan has **no way for a colour above 7
@@ -101,7 +144,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
 | 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | **next** D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
+| 3d | **next: waits for the owner's 8 decisions (top of this file)** - D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
