@@ -1,5 +1,28 @@
 # Status
 
+## For the owner: 7 decisions for step C (colours and drawing), from its Opus review (2026-12-01)
+The review (`STEP_C_REVIEW.md`): step C can be built on what exists, but the plan has **no way for a colour above 7
+to reach the chip** (letters take their colours from the stock colour byte, which holds 0-7), names some wrong places
+to change, and two of its choices are more work and less compatible than simpler ones. It also found that `PLOT`
+still clashes in mode 2 (letters do not). Fixes I will make without asking: the chip keeps the current colours in the
+ROM's register set and the screen bank tells it wherever stock changes them; clears are told; a changed copy of
+stock's colour code goes into the screen bank (the ranges become the mode's: 0-15 or 0-255); the window driver's
+colours follow the mode.
+**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+1. **Where `POINT`, `SCREEN$` and `ATTR` get their answers in modes 1 and 2:** from **stock memory, as stock does**
+   (the review: asking the chip gives different answers, e.g. `INK 2` on `PAPER 2`); the chip answers in modes 3-6
+   (step D), and its questions are built for machine code. *This changes plan 2.4, which said the chip answers.*
+2. **`*box` and `*copy` in modes 1 and 2** are also written to stock memory, so `POINT` and `SCREEN$` see them.
+3. **Drawing:** stock's own `PLOT`/`DRAW`/`CIRCLE` code, with one "pixel coming" message before each pixel (as the
+   letters), so pictures match stock pixel for pixel; the chip's line command waits for step D.
+4. **A pixel cleared by `PLOT INVERSE 1` or `OVER 1`** takes the paper of its cell.
+5. **Colour statements after `PRINT #4;...;`** (`INK 2` alone, as a statement) go to the main screen, not the window
+   (today they follow the last stream used; in modes 1 and 2 only).
+6. **`*box x,y,w,h` / `*copy x,y,w,h,tx,ty`:** bottom-left like `PLOT`; clipped at the screen's edges (no error); in
+   the current `INK`, `OVER` and `INVERSE` ignored; in mode 0: "J Invalid I/O device".
+7. **Split step C** into C1 (colours and drawing), C2 (`*box`, `*copy`, the chip's questions), C3 (new-picture
+   loading screens on tape, with a register to save the cell records; their word names decided with storage's).
+
 ## DECIDED: 9 decisions from the Opus review of channels and windows (owner, 2026-12-01: "take your recommendations")
 The review (`CHANNELS_REVIEW.md`) found the plan buildable, with fixes the main session will make without asking:
 channel doors move to `$3D03`/`$3D06` (`$3D01-$3D02` are inside bank 0's jump), the driver's bank gets a font copy,
@@ -56,7 +79,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
-| 3c | **next** (Opus review first) - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
+| 3c | **next: waits for the owner's 7 decisions (top of this file)** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
