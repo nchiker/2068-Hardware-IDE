@@ -1,0 +1,334 @@
+# The whole machine: one plan
+
+**AGREED by the owner, 2026-11-30 ("agree all": the plan and every recommendation in section 10).** Written at the owner's request: "We need a complete plan for every part and how
+those parts fit together." Draft 1 had an Opus review (`MACHINE_PLAN_REVIEW.md`); draft 2 takes its findings in
+(section 11). Nothing here is built unless it says so. Built means built and tested in the simulator; nothing has
+run on a Pi 400 and nothing is designed in an FPGA.
+
+Once agreed, this plan holds where an earlier document differs (section 9 lists every change). Detail stays in
+`SCLD2_REGISTERS.md`, `COMMANDS.md`, `HARDWARE_CONTROL.md`, `PI_HARDWARE.md`, `ROM_BUGS.md`. **A better way found
+later is judged against this whole plan, not one step.**
+
+Facts are marked V (read in the ROM source or code; checked by the main session or the review) or E (estimate).
+
+## 1. The machine
+A TS2068 that can be built in an FPGA, tried first on a Pi 400, designed in the simulator. At power-on it is a stock
+TS2068. New features are reached from BASIC with `*` words; new screens change how stock BASIC words draw.
+
+| Part | What it gives | From BASIC | Status |
+|---|---|---|---|
+| Register ports | one port pair for all new hardware | (machine code) | built |
+| Doors | lets new code run without changing stock ROM bytes | (none) | built in parts; to unify |
+| Added memory | up to 1,792K in 8K banks | `*put`, `*get`; later RAM disk | built |
+| `*` commands | new words, code in command banks | `*name` | built (5 words) |
+| ROMs | stock ROM in mode 0; a video ROM in new screens | (automatic) | stock built; video ROM planned |
+| SCLD 2 | new screens, colours, drawing, windows, sprites | stock words, `*mode`, `*box`... | step A built |
+| Printer, tape in new screens | `LPRINT`, `COPY`, `SAVE SCREEN$` | stock words | planned (4.5) |
+| Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
+| Storage | files | `*save`, `*load`, `*cat`... | planned |
+| Network | files from the web | `*fetch` | allowed (fetch only); planned |
+| Sound | a second sound chip | `*sound` | planned |
+| Speed | 1x to 8x, set by software | `*speed` | panel built |
+| Keyboard, joystick | PC-style keyboard; new keys readable; joystick as stock | (automatic) | layout drawn |
+| Pins, clock, temperature, later I2C, SPI, serial, mouse | | `*` words | pretend Pi built |
+| Lab only | save states, debugger, comparisons, ROM choice (stock, Leap) | (lab) | partly built |
+
+## 2. The big decisions
+
+### 2.1 Three ROMs, chosen by hardware
+- **Mode 0: stock HOME and EXROM, unchanged** (Version 2). New words come in through doors. Every stock program runs
+  as today; the comparison suite proves it.
+- **Modes 1-6: the video ROM**, a copy of stock HOME whose screen half is replaced (2.2). It shows only while
+  `*mode` has turned it on **and both HOME chunks would show** (no `$F4` paging, cartridge or memory slot over
+  chunks 0-1); otherwise stock HOME shows, all or nothing. EXROM is always stock.
+- **Version 3** (later, own yes): one reworked ROM for all modes, with bug fixes. Built with the same tools.
+
+### 2.2 The new screen code lives in a screen bank
+**Why (V):** stock HOME has 36 free bytes at `$3CDC` and 22 fill bytes near `$0000`. The new screens need colours
+0-255, 64 columns and 48 rows (about 50 places assume 32 x 24), coordinates above 255, and in modes 1 and 2 stock
+screen memory written as stock does (agreed). **Rewriting the screen code in place was weighed** (the review's
+suggestion): making scroll, clear and the letter's pixels chip commands frees about 200 bytes, plus 85 free and
+dead bytes (E), against about 300 needed for step B and C's tell code, colours and 64 columns (E). No room for D.
+So the bank, which the agreed plan allowed if HOME had no room.
+
+**How (V unless marked):**
+- **Text and printer code moves to the bank.** In the video ROM, chunk 0's screen and printer code (`$0500-$0A81`,
+  1,410 bytes, "S0") becomes **20 stubs**: 18 routine starts (11 used by HOME code, 7 only by EXROM's table) and the
+  two addresses the channel record holds (`$0584`, `$059E`). Nothing else jumps into its middle; it changes none of
+  its own bytes. `$08A6`/`$08A9` are 3 bytes apart, so stubs are exactly one `JP`. `$0A00-$0A01` (the gate's way
+  out) stays. About 1.3K of chunk 0 is then free in about 20 pieces (E).
+- **Graphics and colour code stays in chunk 1** (`$23A6-$2453`, `$2603-$2853`): the calculator reads 22 inline
+  sequences from it, so it cannot sit under a bank. Only the pixel steps (`SCRMBL`, `PLOTBC`, `DRAW_L`, `DRAWLN`)
+  go to the bank. Its 16-bit coordinate changes (at least 8 places) become calls to helpers in chunk 0's freed space.
+- **Everything else stays byte for byte stock** (the build proves it), so return addresses on the stack are good in
+  either ROM. Return addresses are not the only state crossing a switch: section 2.6 resets the screen variables at
+  every `*mode`.
+- **The screen bank** (8K): S0's code, moved; the code that tells the chip; the pixel steps; and **same-address
+  copies of everything S0 reads in `$2000-$3FFF`**: the font `$3D00-$3FFF`, the tape messages (`SEPRMT`,
+  `$3C89-$3CDB`, read by `PUTMES`). Budget (E): S0 1.4K, font and messages 0.9K, tell code 0.6K, pixel steps 0.3K,
+  64 columns and colours 0.8K: about 4K of 8K. If it grows past 8K, a door can name a second bank.
+- **The bank is shown only while its own code runs.** A stub shows it; every way out hides it:
+  - the out door (a `RET` in chunk 0) for returns;
+  - **call-outs** for every call from bank code to code outside it: a small chunk-0 stub `CALL routine` (hidden at its
+    first byte) then `RET` (shown at that byte). This covers the chunk-1 routines (`BREAK` `$2009`, the key wait of
+    `scroll?` that reaches `$30D9`, `GET_XY` from `DRAW_L`) and the chunk-0 ones (`RST $10` at `$0778` for the
+    letters of keywords, `RDCH`, `SELECT`);
+  - jump-outs (the same, with `JP`), such as `JP C,TV_COL` at `$05AB` into the colour code;
+  - the error door: an error inside the bank reads its number from the bank, so the bank is hidden at `$0055`, after
+    that read; this door also puts back `$27` and the register set;
+  - `LIST`'s early stop (`LD SP,(LISTSP)` at `$07B8`), rewritten to leave through the out door.
+  **No count is kept:** a stub is always entered with the bank hidden. (Draft 1's count broke on `LIST`: a keyword
+  prints its letters through the stub again.)
+- **The chunk-1 stubs are door addresses with the bank's code at the same address** (`$2603`, `$263E`, `$2810`,
+  `$2813`): the door acts before the instruction is read (`core/bus.js`), as door 2 does at `$3D00`.
+- When the bank writes a channel record (S0 puts its output address there), it writes the stub addresses `$0584` or
+  `$059E`, never its own.
+- `*` commands call the ROM through the gate, which puts slot 1 back first, so their printing reaches the bank.
+- The IM 1 interrupt reaches only chunk 0, so it runs safely while the bank is in. IM 2: section 2.3.
+
+### 2.3 One door part
+All fetch watching becomes **one part with one table**. The doors' conditions accept the video ROM as HOME.
+
+| Door | Fetch at | Does |
+|---|---|---|
+| statement | `$1A73` then `$0008` | `*name` statement: command bank 0 (built) |
+| return | `$3D00` | back into the calling command bank (built) |
+| start-up | `$0D31` | every new part off, video ROM off (built, to extend) |
+| open, close | `$146E`; stock `CLOSE`'s unknown-channel path | channel open and close (storage needs both) |
+| channel out, in | `$3D01`, `$3D02` | into a channel driver in a command bank |
+| screen in | the video ROM's 20 + 4 stub addresses; the second byte of a call-out | screen bank shown |
+| screen out | the out door; the first byte of a call-out or jump-out | screen bank hidden |
+| screen error | `$0055` | screen bank hidden; `$27` and register set put back |
+| slow | stock timing loops (`BEEP`, tape, printer), with which ROM is in that chunk | CPU at 1x while fetching there |
+| function | `$2BD0` | `FN` words (later) |
+
+`$3D01-$3D07` are font bytes of the space; no instruction was fetched in `$3D00-$3FFF` in 1,093 cases and 26
+programs (V). **Slot 1 shows, lowest to highest:** stock or video ROM; `$F4` and cartridges; the memory slot; a
+command bank (`$32`); the screen bank. The screen bank is only in while its own code runs, so it never meets a
+command bank's code. The mapper's old view of command banks as bank numbers `$F0-$FE` goes (2.11).
+**IM 2:** a vector read during an interrupt acknowledge is taken from what slot 1 shows without a command or screen
+bank (the feasibility review's cheap fix), so a program's vector table works. **Interrupt code may not print** in
+modes 1-6 (it could meet the bank half way through); stated as a limit.
+**NMI:** stock (with `USRNMI` 0 it resets); doors ignore it.
+FPGA: either comparators on M1 + MREQ, or **a tag bit beside each ROM byte** marking door addresses (block RAM is 9
+bits wide), simpler than about 35 comparators; little state.
+
+### 2.4 The chip gives the answers
+In modes 1-6, `POINT`, `ATTR` and `SCREEN$` ask the chip (the owner's rule). `*box` and `*copy` are then seen by
+`POINT`. In modes 1 and 2 the ROM still writes stock screen memory as stock does, so `PEEK` and machine code that
+read or scroll it keep working, and the watch draws what programs write. `SCREEN$` in 256 colours: a pixel counts as
+ink if it is not the cell's paper.
+
+### 2.5 Colours
+- **The current colours live in the chip** (the ROM's register set): permanent and temporary ink and paper 0-255 and
+  flags. The ROM tells it wherever stock changes `ATTR_P` or `ATTR_T`: `COLOUR`/`HIFLSH` (range checks `$23EA`,
+  `$2428`, `$23D3`), the `INK` statement's copy to permanent (`$1C18`), `TEM9` (`$1C35-$1C3C`), the cursor
+  (`FLASHA` `$160E-$1628`), and the lower screen's colours. `NEW` (`$0DB1`) runs in stock, so it needs nothing.
+- `ATTR_P`, `ATTR_T`, `MASK_P`, `MASK_T` still hold stock bytes: for a colour above 7, its low three bits.
+- `INK 8`/`9` are plain colours in new screens; `BRIGHT` in 256 colours picks 8-15 (agreed).
+
+### 2.6 Text sizes, and changing mode
+- The print position stays in stock's variables (`S_POSN`, `DF_SZ`, `SCR_CT`, `ECHO_E`); 64 and 48 fit their bytes.
+  `DFCC` is used only in modes 1 and 2.
+- The places that assume 32 x 24 are in S0 (moved) except `INPUT` `$2254`/`$225B` and `LIST` `$150F`: patched.
+- **Every `*mode` change, in or out:** clears the screen, puts the print position, `DF_SZ` and `SCR_CT` to stock's
+  start values for the new mode, `COORDS` to 0,0, and keeps the colours (to stock bytes going to mode 0). So no
+  variable from one mode is read by the other's code. Programs and variables are kept.
+- Stock's own video modes (`$FF`: second screen, 64 columns, high colour) are for mode 0. In modes 1-6 they are not
+  promised; `*mode` and `NEW` put `$FF` back to stock.
+
+### 2.7 Drawing
+`PLOT`, `DRAW`, `CIRCLE` keep their arithmetic in the ROM; the pixel step goes to the bank. `COORDS` keeps the low
+bytes; the chip keeps the full position. **Lines:** the chip's line command uses stock `DRAW`'s own choice of pixels,
+extended to 16 bits, so pictures and `POINT` come out as on stock (FPGA: a small adder state machine). `GET_XY`'s
+limit of 255 becomes the mode's size.
+
+### 2.8 Letters
+One complete letter command (command 10, agreed) in all modes; in modes 1 and 2 the bank also writes stock memory.
+Set aside: one "letter coming" message with the chip taking the stock writes (faster in modes 1 and 2, but modes 3-6
+need command 10 anyway, and it adds chip logic). Kept as a speed-up if letters measure too slow.
+
+### 2.9 Channels
+For storage, network and program windows. A channel record points at `$3D01`/`$3D02`; the door opens command bank 0,
+which finds the driver by letter. Drivers are entered with the alternate registers in use (stock calls channels
+inside `EXX`) and must keep them. Handles live in the driver's system RAM. `OPEN` and `CLOSE` doors come first (stock
+`CLOSE` on an unknown letter jumps anywhere, `ROM_BUGS.md` 33). Works in mode 0 with the stock ROM. Timex's banked
+channels (`CRCBN`) belong to the Timex bank design (4.2).
+
+### 2.10 Speed
+`*speed n` sets register `$08` (at or below the panel's ceiling, agreed). Stock timing loops run at 1x by the slow
+door. A program's own timing loops run fast: stated as a limit. Interrupts and frames stay stock.
+
+### 2.11 Memory numbers and size
+| Bank numbers | Use |
+|---|---|
+| `$00-$DF` | programs' RAM (up to 1,792K) |
+| `$E0-$E5` | window into video memory; `$48` picks which 48K of the chip's 512K |
+| `$E6-$FE` | kept (the mapper's `$F0-$FE` command bank view is removed) |
+| `$FF` | stock |
+| high byte `$01`, `$00-$0F` | **system RAM** for drivers, 128K at most |
+
+`isVideo` (`core/mapper.js`) treats only `$E0-$E5` as video. The command hardware's 256 bytes are the gate's.
+**RAM in the FPGA:** 1,792K + 512K video + 128K system = 2,432K: a 4 MB chip (draft 1 said 2 MB: wrong).
+
+## 3. How the parts fit: the shared things
+| Thing | Users | Rule |
+|---|---|---|
+| Ports | stock: `$F4`, `$F5`, `$F6`, `$FF`, even ports; new: `$27`, `$2F` only | no new ports. `$27`/`$2F` provisional until the port check runs on the real 2068s |
+| Registers | `$00-$0F` machine, speed; `$10-$1F` memory; `$20-$2F` keyboard; `$30-$37` commands, doors; `$38-$3F` memory; `$40-$7F` video; `$80-$9F` sound; `$A0-$BF` pins, clock, temperature; `$C0-$CF` storage; `$D0-$DF` network; `$E0-$EF` I2C, SPI, serial, mouse; `$F0-$FF` kept | a register claimed twice is refused (built) |
+| Select port `$27` | ROM, programs, interrupt code | interrupt code puts it back; doors put it back for the ROM, commands and errors |
+| Chunks 0-1 | stock or video ROM, `$F4`, cartridges, memory slots | video ROM all or nothing (2.1) |
+| Slot 1 | memory slot, command banks, screen bank | order in 2.3 |
+| Interrupt | stock frame interrupt | chip waits hold the processor, not the interrupt's length (agreed); interrupt code may not use commands, windows, or print in modes 1-6 |
+| `NEW` (`$0D31`) | every new part | each part is reset by the start-up door; storage closes files; sound silenced; `$FF` and video ROM back to stock |
+| Save states (lab) | every part | include every register, `$27`, and the door part's state |
+| ROM room | video ROM 1.3K freed (E) + 36 bytes; screen bank 8K; command banks 3,840 bytes each today (V), more with a build change | |
+| Stock RAM | BASIC | new parts never use it; drivers use system RAM |
+
+## 4. The parts
+"Ships" means the FPGA note, a demo and a speed test the project rules ask for.
+
+### 4.1 Doors (shared)
+Build: one part from today's command-hardware watchers and start-up reset, with the table in 2.3 and the IM 2 rule.
+Tests: each door with and without its conditions (cartridge, `$F4`, memory slot, command bank), nesting through
+`LIST` of keywords, errors inside the bank, `BREAK` at `scroll?`.
+
+### 4.2 Added memory
+Built. Left: system RAM, `isVideo`, removing the `$F0-$FE` view. Later: RAM disk (through storage); arrays in banks
+and programs over 64K belong to Version 3. Timex's bank design and banked channels: a later Memory-menu choice, after
+its ROM faults are understood (`ROM_BUGS.md` 22-28).
+
+### 4.3 ROMs
+- **Stock:** unchanged. Version 2 fixes only where a door can apply them without changing bytes.
+- **Video ROM:** a new `rom-video/` build from the movable source writes `roms/ts2068-0-video.rom` and the screen
+  bank. It proves: unchanged outside S0, the graphics pixel steps and the listed patch sites; every stub at its
+  address; `$3045`, `$0A00-$0A01` and all of `RELIED_ON` unchanged; the bank's same-address copies equal the ROM.
+- **Version 3:** after the video ROM.
+
+### 4.4 SCLD 2
+The register list stands, with: hold automatic while the bank is in (bit 3 of `$45` stays for machine code); answers
+from the chip in all new modes; current colours in the ROM's register set. Steps keep their order:
+- **B:** door part, video ROM and bank, letters, clear, scroll, cursor; owner's test (`O` red, `/` green).
+- **B2:** windows and the stock view's place.
+- **C:** colours 0-255, drawing through the chip, answers, `*palette`, `*box`, `*copy`.
+- **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
+- **E:** two pictures, view offset, sprites.
+FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.
+
+### 4.5 Printer and tape in new screens
+- `LPRINT`: works as stock (the bank keeps the printer path).
+- `COPY` (the 2040 prints 256 dots): modes 1 and 2 print stock memory, as stock. Modes 3-6 print the stock view's
+  memory only (what programs wrote there); a full-picture `*copy` to the printer later if wanted.
+- `SAVE SCREEN$`/`LOAD SCREEN$` (EXROM, stock), used mostly for tape loading screens: stock memory, 6,912 bytes, in
+  every mode, so old loading screens load as before (in modes 1 and 2 the watch draws them as they arrive; in modes
+  3-6 they appear in the stock view).
+- **Loading screens for the new picture:** `*save "name" screen` and `*load "name" screen` on tape (and later
+  storage) put the picture, palette and mode straight into video memory, so it builds up while it loads, as a stock
+  loading screen does. Tape time at stock speed (E): mode 1, 24K, about 2 minutes; mode 2, 48K, about 4 minutes;
+  stock 6,912 bytes, about 40 seconds. Packing the picture smaller is a later choice.
+- **To check before step B:** which HOME chunks EXROM leaves in place while tape prints its messages; if HOME is
+  paged out then, stock HOME prints them into stock memory, which the stock view shows.
+
+### 4.6 `*` commands
+Built: `*put`, `*get`, `*fill`, `*mode`, `*palette`. Each part adds its words in its own bank. Two-byte bank
+numbers before storage (agreed). Names open.
+
+### 4.7 Channels
+Build: open, close and channel doors, a driver table, one test channel. Test first (`CHANNELS_STUDY.md`): `CLOSE`,
+`NEW`, `CLEAR`, errors.
+
+### 4.8 Storage
+**File level (owner, 2026-11-30).**
+- File level: registers `$C0-$CF`. Simulator: files kept by the browser; Pi 400: one folder; FPGA: SD card read by a
+  small helper processor in the FPGA, not designed.
+- Blocks: simpler FPGA, but the file system runs on the Z80 and the Pi shares a disk image, not a folder.
+Words: `*save`, `*load`, `*cat`, `*erase`; `OPEN #n,"f:name"`. RAM disk: the same words on added memory.
+
+### 4.9 Network
+**Allowed for fetching files (owner, 2026-11-30):** `*fetch "url"` into storage. More only with a new yes. Simulator: the
+browser fetches (sites must allow it); Pi: the bridge; FPGA: an outside Wi-Fi module.
+
+### 4.10 Sound
+A second AY at `$80-$9F`, **each of its registers a hardware register of its own** (no shared chip select an
+interrupt music player could disturb). Stock AY and its joystick port unchanged. `*sound chip,register,value`.
+`NEW` silences both. FPGA: AY cores exist.
+
+### 4.11 Speed
+`*speed n`, `$08`/`$09`, the slow door. Test: the comparison suite at 2x, 4x, 8x.
+
+### 4.12 Keyboard and joystick
+The drawn keyboard sends the stock matrix (two-step keys by sequence). New keys readable at `$20-$23`. Joystick stays
+on the stock AY port. One-key entry dropped only in Version 3.
+
+### 4.13 Pins, clock, temperature, I2C, SPI, serial, mouse
+Machine features, named by what they do. Pi: the bridge; FPGA: pins on the board; simulator: pretend. Pins parked.
+
+### 4.14 Lab only
+Save states, debugger, comparisons, ROM choice (Leap is a lab choice; new parts are not promised with it). The
+machine powers on with the stock ROM.
+
+## 5. The FPGA machine (not designed)
+Inside: Z80 core (M1, MREQ, IORQ visible to the doors), stock SCLD and SCLD 2, door part, register ports, memory
+controller, two AYs, keyboard scanner, small helper processor for storage. Outside: a 4 MB RAM chip (16-bit, 10 ns
+class), SD card, video connector, keyboard, audio, Wi-Fi module if network. **Not chosen:** board, Z80 core, video
+output (two lines per 2068 line), memory timing.
+
+## 6. The Pi 400 form
+The simulator in the Pi's browser, started from the SD card, with the bridge for pins, storage folder and network.
+Every feature must work; top speeds and mode 6 with sprites may need an FPGA. **Not tried on a Pi 400.** Buy one
+before step D.
+
+## 7. Build order
+1. Shared fixes: door part (2.3), bank numbers and `isVideo`, register map, start-up resets for every part.
+2. Video ROM and screen bank, **drawing exactly as stock** (no new drawing yet), on in mode 0 for the test: the
+   comparison suite and program set must match stock, and `LIST` of keyword-heavy programs, errors in `scroll?`,
+   `BREAK`, tape messages must work. This proves doors, stubs, call-outs and copies before any new drawing.
+3. SCLD 2 B, B2, C, D, E.
+4. Channels, then storage (after the owner's choice), then network (if allowed).
+5. Speed, sound, keyboard registers.
+6. Version 3, Timex banks: when the owner asks.
+Each step: its tests, the comparison suite and program set, the speed test, the owner's typed keys run first. Opus
+review before each section starts (owner's rule).
+
+## 8. Checks
+- **Done:** static survey of S0 and the graphics code (`screencheck`); Opus review of draft 1. Section 2.2 rests on
+  them. Not traced at run time.
+- **Before step B:** which chunks EXROM pages while it prints (4.5).
+- **Proved by build step 2:** everything in 2.2 and 2.3, before any new drawing.
+- **Before step D:** whether the coordinate helpers and the bank budget hold.
+
+## 9. What this changes in earlier agreements
+1. The screen bank is the design for modes 1-6 (was the fallback): HOME has no room. It is only in while its own code
+   runs; doors with call-outs and an error door, no count.
+2. Modes 1 and 2: `POINT`, `ATTR`, `SCREEN$` ask the chip (were stock memory); stock memory is still written.
+3. Hold and register set are automatic while the bank is in.
+4. All fetch watching becomes one door part; channel doors at `$3D01`/`$3D02`; open and close doors before storage.
+5. Current colours are kept in the chip; stock colour bytes keep the low three bits.
+6. Bank numbers as in 2.11; system RAM high byte `$01`, 128K at most; the `$F0-$FE` view goes.
+7. A slow door keeps stock timing loops at 1x.
+8. "One message a letter" set aside (2.8).
+9. Every `*mode` resets the screen variables (2.6).
+10. IM 2 vector reads come from slot 1 without banks; interrupt code may not print in modes 1-6.
+11. Second AY: each register its own.
+
+## 10. Decided by the owner (2026-11-30, "agree all")
+1. The plan is agreed.
+2. Storage: **file level.**
+3. Network: **yes, fetching files only at first** (`*fetch "url"` into storage); anything more comes back to the owner.
+4. `NEW` and `*mode` as in 2.6.
+5. `COPY`, `SAVE SCREEN$`, `LOAD SCREEN$` and new-picture loading screens as in 4.5 (the owner pointed out that
+   `SAVE SCREEN$` is for tape loading screens).
+6. The limits are accepted: interrupt code may not print in modes 1-6; programs' own timing loops run fast at 2x-8x;
+   machine code that calls the middle of stock screen routines fails in modes 1-6; stock `$FF` video modes only in
+   mode 0.
+7. `*` word names: decided together once the storage words exist.
+
+## 11. Review of draft 1 (Opus, 2026-11-30): what changed
+Taken: absolute doors, no count (finding 1); channel and screen bank no longer meet (2); `TV_COL` jump-out (3);
+same-address copies of what S0 reads in chunk 1 (4); colour writers outside the bank listed (5); video ROM all or
+nothing (6); screen variables reset at `*mode`, stub addresses in channel records, doors accept the video ROM (7);
+EXROM stays stock, `SAVE SCREEN$` handled in 4.5 (8); RAM size corrected (9); IM 2 rule in the door part (10);
+chunk-1 stubs as door-2-style addresses (11); coordinate helpers decided (12); bank budget and second bank (13);
+the smaller points (slow door names its ROM, command bank free bytes, `$F0-$FE` view, error door restores, open door
+needed by storage, `EXX`, save states, printer, tape, `$FF` modes, NMI, power-on ROM, joystick, AY registers).
+Weighed and not taken: no bank at all (2.2, the numbers).

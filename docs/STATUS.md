@@ -26,7 +26,22 @@ This was missed for much of the 2026-11-30 session, until the owner asked.
   whether the comparison suite and programs run the screen paths B changes), before B is called done. A movable ROM
   review is not due: the spike moved no code.
 
-## RESUME HERE: build SCLD 2 step B, `PRINT` first (2026-11-30)
+## RESUME HERE: build order step 1 of `docs/MACHINE_PLAN.md` (2026-11-30)
+**The whole-machine plan is AGREED** (`MACHINE_PLAN.md`; owner: "agree all", section 10). Read it first; it holds
+over older documents where they differ (its section 9). The Opus review of draft 1: `MACHINE_PLAN_REVIEW.md`.
+- **Owner's direction (2026-11-30):** "We need a complete plan for every part and how those parts fit together"; "if a
+  better way is found we should look at it" - judge it against the whole plan.
+- **Models (owner):** main session on Opus for the plan and building; low-cost agents for routine tasks and research;
+  ask the owner before a Fable agent.
+- **Decided:** storage at file level; network allowed for fetching files only; `*mode`/`NEW` reset the screen
+  variables; `SAVE SCREEN$` keeps stock meaning (tape loading screens), new-picture loading screens get `*` words;
+  four limits accepted; word names later.
+- **Next: build order step 1** (shared fixes): one door part; bank numbers, system RAM, `isVideo`, removing the
+  `$F0-$FE` view; register map; start-up reset for every part. Then step 2: video ROM and screen bank drawing exactly
+  as stock, proved by the comparison suite and program set. Before step B: which chunks EXROM pages while it prints.
+- The old step B spike (`spike/scld2-b/`) no longer builds; throwaway. Step B's earlier notes below are history.
+
+## Before: build SCLD 2 step B, `PRINT` first (2026-11-30; paused, see above)
 Read this section, then `SCLD2_PLAN.md` (section 10 wins), `SCLD2_REGISTERS.md` ("Also agreed" first) and
 `SCLD2_STEP_B_REVIEW.md` (build plan). Older sections below are history.
 
