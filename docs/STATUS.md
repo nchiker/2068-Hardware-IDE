@@ -14,7 +14,8 @@
   pass, commit and push" (for C1 and C2).
 - **Port check, both machines (2026-12-01):** valid (control 4 of 4), no border or sound change. `$2F` empty on
   both. `$27` empty on one; on the other it reads `$7F` unless the high byte is `$FF` (that machine's own, cause
-  unknown). Ports `$27`/`$2F` stand. `ACCURACY.md`.
+  unknown). Ports `$27`/`$2F` stand. Port check 2: spare `$6F` clean on both; `$37` reads bit 7 low on that same
+  machine (it pulls bit 7 on ports with address bit 3 = 0). `ACCURACY.md`.
 - **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
   (lines 55 to 59). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
 

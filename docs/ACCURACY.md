@@ -90,7 +90,11 @@ run was machine 1 and which machine 2 was not recorded: "A" and "B" here.
 ### Port check 2: spare candidates `$37` and `$6F` (2026-12-01)
 Same probe, other ports (`node probes/build.mjs ports2`; data `measurements/ports2-2026-12-01.json`). Kept in reserve,
 for example for a message port of its own (speed). **Machine B (presumably):** control 4 of 4; both read `$FF` x 4,
-store nothing, disturb nothing; no border or sound change. **Machine A: not run yet.**
+store nothing, disturb nothing; no border or sound change. **Machine A:** `$37` reads `$7F $7F $7F $FF` (as its
+`$27`), `$6F` reads `$FF` x 4; nothing stored or disturbed; no border or sound change.
+**Pattern (machine A only):** reads of `$27` and `$37` (address bit 3 = 0) get data bit 7 low unless the high byte is
+`$FF`; `$2F` and `$6F` (bit 3 = 1) are clean. The high-byte dependence is like keyboard row selection. A fault or
+modification in that machine is a guess, not shown. **`$2F` and `$6F` are clean on both machines.**
 
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068
