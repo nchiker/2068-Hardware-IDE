@@ -156,8 +156,9 @@ bottom). Ranges: x 0-511, y 0-175 (modes 3/4) or 0-367 (5/6), report B outside. 
 x before it calls `PLOTBC`). When it leaves by the **top or bottom**, `PLOTBC` writes `COORDS` (`$263E`) before it
 tests y, so stock leaves `COORDS` at the **first point off the screen**: from 10,170 up 20 it draws to 10,175, leaves
 10,176 and reports B; from 10,5 down 20 it draws to 10,0, leaves y = 255 and reports B. So "last point drawn" and
-"as stock" differ there. This is a runbook disagreement (rule 6): the owner decides which. If as stock, D3 must also
-say what `$5D` holds for a point one below the bottom.
+"as stock" differ there. **Decided (owner, 2026-12-01): match stock.** Left and right: `COORDS` at the last point drawn. Top and bottom: `COORDS`
+at the first point off the screen, as stock leaves it. D3 must also decide, write down and test what `$5D` holds for a
+point one below the bottom (stock's y is then 255) and above the top.
 Test both cases at all four edges, slanting lines too, against stock in mode 0.
 **Tests:** `DRAW`/`CIRCLE`/`PLOT` in mode 5 against the same figures drawn by stock in mode 0 where they overlap (8-bit
 coordinates: identical pixels); `POINT`, `ATTR`, `SCREEN$` answers; coordinates above 255; the limits (machine code

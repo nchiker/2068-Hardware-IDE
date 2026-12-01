@@ -1,5 +1,13 @@
 # Status
 
+## Owner's answers (2026-12-01, after the interface build)
+- **Pushed** `basic-video` (D1, its review fixes, the new interface, the reviews).
+- **Accepted:** the picture's slight softness at in-between window sizes (sharp up to a whole multiple, then smoothed).
+- **DRAW off the screen: match stock** (decision recorded in `STEP_D_RUNBOOK.md`, D3). `$5D` at the top and bottom is
+  still for D3 to settle and test.
+- All 29 test sets passed in a forced full run at `4114c23` (low-cost agent). Pi 400 speed test: the owner has the Pi
+  from 2026-12-02; **D2 waits for it.**
+
 ## New lab interface built (2026-12-01)
 - **Built on `basic-video`, not pushed:** the approved layout of `LAB_UI_REVIEW.md`. One tabbed panel on the left
   (Machine, Demos, Look with Memory/Video/Pi, Compare), grouped buttons, one status line. The panel goes below the
