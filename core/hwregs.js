@@ -8,6 +8,20 @@ export const SELECT_PORT = 0x27, DATA_PORT = 0x2F;
 export const SIGNATURE = 0x4C, INTERFACE_VERSION = 1;
 export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04 };
 
+// The register map of the whole machine (docs/MACHINE_PLAN.md, section 3), by part bit: where each kind of part
+// may put its registers. $00-$0F belong to this part (identity, scratch, parts, and later speed).
+export const REGISTER_MAP = {
+  0: { name: 'memory', ranges: [[0x10, 0x1F], [0x38, 0x3F]] },
+  1: { name: 'video', ranges: [[0x40, 0x7F]] },
+  2: { name: 'sound', ranges: [[0x80, 0x9F]] },
+  3: { name: 'keyboard', ranges: [[0x20, 0x2F]] },
+  5: { name: 'pins, clock, temperature', ranges: [[0xA0, 0xBF]] },
+  6: { name: 'commands and doors', ranges: [[0x30, 0x37]] },
+  7: { name: 'storage', ranges: [[0xC0, 0xCF]] },
+  8: { name: 'network', ranges: [[0xD0, 0xDF]] },
+  9: { name: 'I2C, SPI, serial, mouse', ranges: [[0xE0, 0xEF]] },
+};
+
 // part: { name, bit (in $04-$07), registers: [first, last], moreRegisters: [[first, last]...] if any,
 //         read(register), write(register, value), reset() }
 export function createHardwarePorts(parts = []) {
@@ -15,7 +29,11 @@ export function createHardwarePorts(parts = []) {
   let fitted = 0;
   for (const part of parts) {
     fitted = (fitted | (1 << part.bit)) >>> 0;
+    const allowed = REGISTER_MAP[part.bit]?.ranges ?? [];
     for (const [first, last] of [part.registers, ...(part.moreRegisters ?? [])]) {
+      if (!allowed.some(([a, b]) => first >= a && last <= b)) {
+        throw new Error(`${part.name}: registers $${first.toString(16)}-$${last.toString(16)} are outside its place in the register map`);
+      }
       for (let r = first; r <= last; r++) {
         if (owner[r]) throw new Error(`register $${r.toString(16)} is wanted by ${owner[r].name} and ${part.name}`);
         owner[r] = part;

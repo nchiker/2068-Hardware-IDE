@@ -10,7 +10,7 @@ import { createPretendPi } from './pretend-pi.js';
 import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createCommandHardware } from './command-hw.js';
-import { createStartupReset } from './startup-reset.js';
+import { createDoors } from './doors.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -86,37 +86,42 @@ export async function sha256(bytes) {
 // roms: { home, ex }, and commands for the "*" command banks, which come with the command hardware and leave the ROM
 // as it is.
 export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? null, ...options } = {}) {
-  const kb = ADDED_KB[slots.memory] ?? 0;
-  let video = null, memory = null, commands = null;
-  const fitVideo = slots.video === 'scld2' ? (scld) => { video = createScld2(scld); return scld; } : undefined;
-  // The video part wraps the stock chip, which createMachine builds first; the mapper needs its video RAM.
   const extra = [];
-  const build = () => {
-    const parts = [];
-    if (kb || video || commandRom) {                       // the command ROM is banks in the mapper
-      memory = createMapper({ banks: kb * 1024 / BANK_SIZE, video, commandRom });
-      extra.push(memory);                                  // its memory slots serve video RAM too
-      parts.push(memory);
-    }
-    if (video) parts.push(video);
-    if (slots.extras === 'pi') parts.push(createPiPart(piHost ?? createPretendPi()));
-    if (commandRom) {
-      const command = createCommandHardware({ mapper: memory });
-      parts.push(command);
-      extra.push(command);                                 // after the mapper: it maps over slot 0
-      commands = command;
-    }
-    if (parts.length) {
-      extra.push(createHardwarePorts(parts));
-      extra.push(createStartupReset({ parts: () => parts, mapper: memory }));   // NEW turns every new part off
-    }
-  };
+  let added = null;
   const machine = createMachine({
     homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention,
-    video: (scld) => { fitVideo?.(scld); build(); return scld; }, extra, ...options,
+    video: (scld) => {
+      const fitted = fitNewParts({
+        scld, banks: (ADDED_KB[slots.memory] ?? 0) * 1024 / BANK_SIZE, scld2: slots.video === 'scld2', commandRom,
+        pi: slots.extras === 'pi' ? createPiPart(piHost ?? createPretendPi()) : null,
+      });
+      extra.push(...fitted.devices);
+      added = fitted.added;
+      return scld;
+    },
+    extra, ...options,
   });
-  machine.added = { memory, video, commands, startup: machine.bus.devices.find((d) => d.name === 'start-up reset') ?? null };
+  machine.added = added;
   return machine;
+}
+
+// The new parts of a machine, fitted one way for the lab and the tests alike (docs/MACHINE_PLAN.md, section 3).
+// scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
+// memory), and added = { memory, video, commands, doors }, each null when not fitted. Every part fitted is a
+// register part, so the door part's start-up reset (NEW) resets all of them.
+export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null }) {
+  const video = scld2 ? createScld2(scld) : null;
+  const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom }) : null;   // command banks live in it
+  const parts = [memory, video, pi].filter(Boolean);
+  if (!parts.length && !commandRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null } };
+  let ports = null;
+  const doors = createDoors({ mapper: memory, startup: () => ports.reset() });
+  const commands = commandRom ? createCommandHardware({ mapper: memory, doors }) : null;
+  if (commands) parts.push(commands);
+  ports = createHardwarePorts(parts);
+  // The mapper before the command hardware (which maps over chunk 0); the door part last (it wraps the bus).
+  const devices = [memory, commands, ports, doors].filter(Boolean);
+  return { devices, added: { memory, video, commands, doors, startup: doors } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a

@@ -166,7 +166,7 @@ door. A program's own timing loops run fast: stated as a limit. Interrupts and f
 | `$E0-$E5` | window into video memory; `$48` picks which 48K of the chip's 512K |
 | `$E6-$FE` | kept (the mapper's `$F0-$FE` command bank view is removed) |
 | `$FF` | stock |
-| high byte `$01`, `$00-$0F` | **system RAM** for drivers, 128K at most |
+| `$FF00-$FF0F` (high byte `$FF`) | **system RAM** for drivers, 128K at most. (Draft 2 said high byte `$01`, which the built two-byte numbers already give to programs' RAM; corrected while building step 1.) |
 
 `isVideo` (`core/mapper.js`) treats only `$E0-$E5` as video. The command hardware's 256 bytes are the gate's.
 **RAM in the FPGA:** 1,792K + 512K video + 128K system = 2,432K: a 4 MB chip (draft 1 said 2 MB: wrong).
@@ -194,7 +194,7 @@ Tests: each door with and without its conditions (cartridge, `$F4`, memory slot,
 `LIST` of keywords, errors inside the bank, `BREAK` at `scroll?`.
 
 ### 4.2 Added memory
-Built. Left: system RAM, `isVideo`, removing the `$F0-$FE` view. Later: RAM disk (through storage); arrays in banks
+Built; system RAM, `isVideo` and removing the `$F0-$FE` view done in build step 1. Later: RAM disk (through storage); arrays in banks
 and programs over 64K belong to Version 3. Timex's bank design and banked channels: a later Memory-menu choice, after
 its ROM faults are understood (`ROM_BUGS.md` 22-28).
 
@@ -304,7 +304,7 @@ review before each section starts (owner's rule).
 3. Hold and register set are automatic while the bank is in.
 4. All fetch watching becomes one door part; channel doors at `$3D01`/`$3D02`; open and close doors before storage.
 5. Current colours are kept in the chip; stock colour bytes keep the low three bits.
-6. Bank numbers as in 2.11; system RAM high byte `$01`, 128K at most; the `$F0-$FE` view goes.
+6. Bank numbers as in 2.11; system RAM `$FF00-$FF0F`, 128K at most; the `$F0-$FE` view goes.
 7. A slow door keeps stock timing loops at 1x.
 8. "One message a letter" set aside (2.8).
 9. Every `*mode` resets the screen variables (2.6).

@@ -101,7 +101,7 @@ shows only that the hardware's watching does no harm there.
 
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
-  part of its own (`core/startup-reset.js`), fitted with any new part. **Every memory slot goes back to stock,** a
+  part of the door part (`core/doors.js`), fitted with any new part. **Every memory slot goes back to stock,** a
   program's own banks holding code above `RAMTOP` included (owner's choice).
 - **Interrupt mode 2 with `I` from `$20` to `$3F`:** during a `*` command the vector is read from the command bank.
   Hardware protection (two reads after the interrupt acknowledge see stock) is left for the FPGA design.

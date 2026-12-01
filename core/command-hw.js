@@ -14,7 +14,7 @@
 // Leaving (register $31): the switch is off AND the chosen register is as it was, in one write. Written outside a
 // command it only turns the switch off.
 // An opcode fetch means M1 with MREQ: an interrupt acknowledge (M1 with IORQ) or a refresh must not open a door.
-// "NEW turns new parts off" is a part of its own: core/startup-reset.js.
+// "NEW turns new parts off" and the fetch watching itself are the door part's: core/doors.js.
 //
 // How it could be built in an FPGA: comparisons on the address during instruction fetches, a few bits of state,
 // a byte to remember the register number, 256 bytes of on-chip RAM, and logic that puts three bytes of its own on
@@ -31,16 +31,17 @@ export const TRAP = 0x0008, ENTRY = 0x2000, RETURN_DOOR = 0x3D00;
 export const NOT_A_WORD = 0x1A73, WAS_A_WORD = 0x1A76;
 const JP = 0xC3;
 
-// mapper: the added-memory part holding the command banks.
-export function createCommandHardware({ mapper }) {
+// mapper: the added-memory part holding the command banks. doors: the door part (core/doors.js), which watches the
+// fetches and says whether HOME fills the first 16K.
+export function createCommandHardware({ mapper, doors }) {
   const scratch = new Uint8Array(256);
-  let bus, stock, ports = null;
+  let bus, ports = null;
   let open = false, noted = false, inside = false, door = 0, saved = 0, index = 0;
   let from = null, patched = null;
   const seen = { entries: [0, 0, 0] };                    // by door, for tests
 
-  const stockInFirst16K = () => (stock.f4 & 3) === 0 && !stock.homeCart[0] && !stock.homeCart[1] &&
-    mapper.slots[0] === STOCK && mapper.slots[1] === STOCK && mapper.command === null;
+  const HOME_16K = 0b11;
+  const stockInFirst16K = () => doors.homeIn(HOME_16K);
   const forget = () => { open = false; noted = false; inside = false; door = 0; };
 
   function enter(which) {
@@ -71,8 +72,7 @@ export function createCommandHardware({ mapper }) {
     // Bus device.
     attach(b) {
       bus = b;
-      stock = b.devices.find((d) => d.name === 'memory');
-      b.watchFetches([TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD], fetched);
+      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD], home: 0, fn: fetched });
     },
     mapMemory(map) {
       if (!open) return;
