@@ -128,6 +128,11 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 ## Also agreed (2026-11-30, after the base and feasibility reviews; not built)
 - **Interrupts and waits:** the chip makes the interrupt, and stops counting its length while it holds the processor,
   so a wait cannot lose it. One command must take less than a frame. The simulator lengthens the request by the wait.
+  **That rule is about commands only. Redrawing the watched stock view is not charged any engine time in the
+  simulator** (owner, 2026-12-01, after the D1 code review: say it and measure it). A program that rewrites the whole
+  stock screen every frame in mode 6 makes the chip write 196,608 picture pixels a frame: **an estimate** (the D1
+  reviewer's) of about 14 ms at the **invented** copy rate, nearly a whole frame of engine and video-memory time
+  (`MACHINE_PLAN.md` 4.4 D).
 - **Watch is batched:** a stock write only marks its cell (768 marks); marked cells are redrawn at a set rate, and
   before any command or question reads the picture. The picture may lag about a frame. Turning watch on, a view
   change, command 9 and a mode write while watching report busy. **Needed before step B is done.**

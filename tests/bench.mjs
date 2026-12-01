@@ -1,7 +1,7 @@
 // Speed of the stock machine.   node tests/bench.mjs           in Node
 //                               node tests/bench.mjs --chrome  in headless Chrome (CHROME=/path overrides)
 //                               node tests/bench.mjs --commands  in Node, with the "*" command hardware fitted
-//                               node tests/bench.mjs --scld2     the SCLD 2's mode 6 (frame, full scroll) in Node
+//                               node tests/bench.mjs --scld2     the SCLD 2's mode 6 (frame, full scroll, watched screen) in Node
 //                               node tests/bench.mjs --scld2 --chrome   the speed page (app/speed.html) in headless
 //                                                                Chrome, which prints what its Copy button gives
 // The --scld2 runs use only files in this project.

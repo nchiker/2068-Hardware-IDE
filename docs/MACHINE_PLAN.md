@@ -311,7 +311,13 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     | copying a 640 x 240 / 640 x 480 frame to a canvas (the call only) | - | 0.085 / 0.157 |
     These are the computer's time for the simulator's work. The 2068's wait for that scroll at the chip's **invented**
     14 million pixels a second is 13.75 ms (192,512 pixels), under a frame; a full clear or a one-row command-2 scroll
-    is 196,608 pixels, 14.0 ms.
+    is 196,608 pixels, 14.0 ms. That "under a frame" covers commands only: **redrawing the watched stock view is not
+    charged any engine time** (below).
+  - **The watched stock view, mode 6** (speed row added after the code review; it measures **the simulator only**):
+    watch on, the whole stock screen (6,912 bytes) written before every frame, one whole frame, picture drawn:
+    2.69 and 2.64 ms in Node (two runs), 2.93 ms in headless Chrome, against 1.67, 1.69 and 1.74 ms for the plain mode
+    6 frame in the same runs [measured 2026-12-01, this laptop, load about 1]. The difference, about 1 ms, includes the
+    test's own 6,912 writes. No 2068 program writes that fast at stock speed. **Not tried on a Pi 400.**
   - **Limits:** BASIC cannot use the modes. C3's `*save`/`*load` screen reach video memory through `$E0` and take `$48`
     to be 0: a program that left `$48` elsewhere would save or load the wrong banks (D4 steps `$48` and puts it back).
     A change of the stock view's place (`$58-$5A`) still clears all the records, BASIC's in modes 3-6 included (D4).
@@ -326,7 +332,12 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     flip-flops, and 3 bytes and two operations to save the clearing colours. Outside: video memory in a RAM chip (192K a picture, 512K in
     all; the review suggests a 16-bit 10 ns one), because block RAM is too small. Video output: two lines for each 2068
     line (896 x 524, 60.11 Hz is the review's proposal); about 28 MB/s of reads while a mode 6 line is shown
-    (calculated, `STEP_D_REVIEW.md` 8). **Not designed:** how the display, the engine and the processor share that
+    (calculated, `STEP_D_REVIEW.md` 8). **The watched stock view is engine work too, and the simulator charges no time
+    for it** (owner's choice: said and measured, not charged): in modes 5 and 6 one marked stock cell is 256 picture
+    pixels (4 times modes 1 and 2), so a stock screen rewritten whole each frame is 196,608 pixel writes a frame, **an
+    estimate** (the D1 reviewer's) of about 14 ms at the **invented** copy rate. A real chip would share that time and
+    that video memory with commands and the display; whether it keeps up, or the view lags more, is not designed or
+    measured. D2 turns watch on in modes 3-6, so BASIC will meet this. **Not designed:** how the display, the engine and the processor share that
     chip, the video output and its clock, the FPGA's size. **Not measured:** the real engine speed. Not tried on a Pi
     400.
 - **E:** two pictures, view offset, sprites.

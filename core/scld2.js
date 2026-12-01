@@ -26,7 +26,8 @@
 // Each 8x8 cell of the picture has a RECORD: ink, paper, flags (BRIGHT, FLASH). FLASH is done by the display: in a
 // flashing cell, in the second phase, pixels of the record's paper show its ink and all others its paper.
 // The engine (commands) is busy for the time its pixels take at the invented rates below; a register write while it
-// is busy makes the processor wait. Of version 2's registers, those not listed under VID read 0.
+// is busy makes the processor wait. Redrawing the watched stock view is NOT charged any engine time (one command under
+// a frame is a rule about commands). Of version 2's registers, those not listed under VID read 0.
 //
 // WINDOWS (step B2): eight window records (window 0 is the stock view; 2-7 programs' windows, opened by *window in the
 // QL's style through a channel driver); commands 1 clear, 2 scroll up, 3 a letter at the window's cursor (a new line
@@ -48,7 +49,10 @@
 // with a clip test; block copies by memory words, with read-modify-write for the odd pixel in 16 colours. How the
 // three share that RAM, the video output's clock and the real engine speed are unknown. The clearing colours: on a
 // $4D write, two data bits copied into 2 flip-flops (parameter 31's); three more bytes and two operations to save and
-// restore the clearing colours. Not tried on a Pi 400.
+// restore the clearing colours. NOT counted: the watched stock view, which the simulator draws for free. In modes 5
+// and 6 a marked stock cell is 256 picture pixels; a stock screen rewritten whole every frame is 196,608 pixel writes
+// a frame, an ESTIMATE (the D1 code review's) of about 14 ms at the invented copy rate: nearly the whole frame of
+// engine and video memory time. Whether a real chip keeps up is unknown. Not tried on a Pi 400.
 //
 // In an FPGA (steps A and B): the video logic sees the processor's writes to 16384-23295 and marks a cell (768 bits, twice: marked
 // and held); for a letter coming it also needs the byte each write replaces (stock RAM inside the FPGA, read first,

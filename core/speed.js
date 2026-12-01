@@ -3,7 +3,7 @@
 "use strict";
 import { createMachine } from './machine.js';
 import { machineFor, PRESETS } from './config.js';
-import { VID, COMMAND, testPicture } from './scld2.js';
+import { VID, COMMAND, LINK, testPicture } from './scld2.js';
 import { FRAME_HZ } from './clock.js';
 
 // $8000: ld hl,$4000 / ld (hl),a / ld de,$4001 / ld bc,$17FF / ldir / inc a / out ($FE),a / jr $8000
@@ -53,7 +53,11 @@ export const MODE6_CASES = [
   ['display', 'mode 6: of that, drawing the picture'],
   ['scroll', 'mode 6: one full scroll (command 5, 512 x 376 up 8 lines)'],
   ['scroll-window', 'mode 6: the same scroll with one window open'],
+  // The chip charges no engine time for redrawing the watched stock view, so this times the simulator alone.
+  ['watch', 'mode 6: watch on, whole stock screen rewritten, one frame, picture drawn (simulator only)'],
 ];
+// The stock screen, pixels and colour bytes.
+const STOCK_SCREEN = 0x4000, STOCK_SCREEN_END = 0x5B00;
 
 // A generator, as speedSteps: progress, then a row { id, name, ms, slowestMs } (the median and slowest of the runs).
 export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs = 3 } = {}) {
@@ -65,9 +69,9 @@ export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs 
     const video = m.added.video;
     testPicture(video, 6);
     // Drawn: the beam paints, and the frame is asked for, as the lab does (that puts its 480 rows together).
-    const perFrame = (drawn) => {
+    const perFrame = (drawn, before = () => {}) => {
       m.video.videoOn = drawn;
-      const one = () => { m.runFrame(); if (drawn) m.video.frame(); };
+      const one = () => { before(); m.runFrame(); if (drawn) m.video.frame(); };
       for (let i = 0; i < 30; i++) one();
       const t0 = performance.now();
       for (let i = 0; i < frames; i++) one();
@@ -94,6 +98,20 @@ export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs 
     write(VID.window, 2);                                     // a 16 x 8 window in the middle
     for (const [i, v] of [24, 20, 16, 8].entries()) { write(VID.rindex, i); write(VID.rdata, v); }
     times['scroll-window'].push(perScroll());
+    // Watch on, and every byte of the stock screen written before each frame, with a new value, as the processor's
+    // writes reach the video chip (no 2068 program is that quick at stock speed). The chip then redraws all 768 stock
+    // cells, doubled both ways: 196,608 picture pixels.
+    write(VID.rindex, 2); write(VID.rdata, 0);                // the window closed again
+    write(VID.link, LINK.watch);
+    let value = 0;
+    times.watch.push(perFrame(true, () => {
+      value = (value + 1) & 0xFF;
+      for (let addr = STOCK_SCREEN; addr < STOCK_SCREEN_END; addr++) {
+        const chunk = addr >>> 13;
+        m.bus.map.watch[chunk]?.beforeWrite(addr, m.bus.ticks, value);
+        m.bus.map.write[chunk][addr & 0x1FFF] = value;
+      }
+    }));
   }
   for (const [id, name] of MODE6_CASES) {
     const t = times[id].sort((a, b) => a - b);
