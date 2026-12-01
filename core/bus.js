@@ -39,12 +39,14 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
       for (const d of devices) d.mapMemory?.(map, bus);      // slot order: a later device wins
       refreshDelays();
     },
-    // One watcher: fn(addr) before each instruction fetch from one of these addresses.
+    // fn(addr) before each instruction fetch from one of these addresses. Several parts may watch; at one address
+    // they are called in the order they asked.
     watchFetches(addresses, fn) {
-      if (watched !== null) throw new Error('only one part can watch fetches');
-      watched = new Uint8Array(0x10000);
-      for (const a of addresses) watched[a] = 1;
-      watcherOf = fn;
+      watched ??= new Uint8Array(0x10000);
+      for (const a of addresses) {
+        watched[a] = 1;
+        watchers.set(a, [...(watchers.get(a) ?? []), fn]);
+      }
     },
     // The byte a read would return, taking no time (for debuggers and tests).
     peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
@@ -70,11 +72,13 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
 
   // Invented hardware may watch the addresses of instruction fetches. watched is null on a machine with none, so
   // such a machine pays one test a fetch. The call comes before the byte is read: it may change what is mapped.
-  let watched = null, watcherOf = null;
+  let watched = null;
+  const watchers = new Map();                                // address -> the functions watching it
+  const tell = (addr) => { for (const fn of watchers.get(addr)) fn(addr); };   // kept out of fetch(), for speed
 
   const cpuBus = {
     fetch(addr) {
-      if (watched !== null && watched[addr] === 1) watcherOf(addr);
+      if (watched !== null && watched[addr] === 1) tell(addr);
       if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(4);

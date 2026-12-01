@@ -17,7 +17,7 @@ const { check, done } = checker();
 const built = buildCommands(homeRom);
 const both = { memory: 'plus-128k', video: 'scld2' };
 const fitted = (slots = both, rom = built.rom) => machine(rom, slots);
-const allStock = (m) => m.added.memory.slots.every((s) => s === 0xFF);
+const allStock = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.added.memory.command === null;
 const screenBytes = (m) => Buffer.from(m.memory.ram.slice(0x4000, 0x5B00));
 const bank = (m, n, from = 0, to = 6912) => Buffer.from(m.added.memory.ram.subarray(n * 8192 + from, n * 8192 + to));
 // A direct command starts from a cleared screen, so put something recognisable in a saved screen's pixels.
@@ -86,6 +86,24 @@ for (const [label, line] of [['two numbers', '*put 1,2'], ['a string', '*put "a"
   check('a high byte a program left waiting does not send *put to another bank', screen.includes('STOP statement, 10:') && bank(m, 4, 0, 6144).some(Boolean) && allStock(m), screen);
 }
 
+// A high byte waiting for slot 1 used to join the gate's write and reset the machine. The gate now has its own switch.
+{
+  const m = fitted();
+  enter(m, '10 {REM} KEEP', 40);
+  set(m, MEM.high + 1, 1);                                 // a high byte for slot 1, written and never used
+  const screen = enter(m, '*fill 40', 100);
+  const listed = enter(m, '{LIST}', 80);
+  check('a high byte a program left waiting for slot 1 does not touch the command banks', m.memory.ram[0x5800 + 100] === 40 && listed.includes('KEEP') && allStock(m), `${screen} | ${listed}`);
+}
+// Register $31 written by a program, outside any command, must not put back a number saved by an earlier command.
+{
+  const m = fitted();
+  enter(m, '*fill 56', 80);
+  registers(m).portWrite(SELECT_PORT, CMD.leave, m.bus.ticks);
+  registers(m).portWrite(DATA_PORT, 0, m.bus.ticks);
+  check('outside a command, register $31 leaves the chosen register alone', chosen(m) === CMD.leave && allStock(m), `$${chosen(m).toString(16)}`);
+}
+
 // ---- the picture -------------------------------------------------------------------------------------------------
 const vram = (m) => m.added.video.ram;
 const all = (bytes, from, to, value) => bytes.subarray(from, to).every((v) => v === value);
@@ -114,10 +132,10 @@ for (const [label, line, report, slots] of [
   const shownBefore = showsPattern(m);
   set(m, MEM.slot + 5, 3); set(m, CMD.index, 7); set(m, CMD.data, 99);
   check('the control: before NEW the picture and a slot are changed', m.added.video.mode === 2 && m.added.memory.slots[5] === 3 && m.added.commands.scratch[7] === 99);
-  const before = m.added.commands.seen.startups;
+  const before = m.added.startup.seen.startups;
   enter(m, '{NEW}', 200);
   check('NEW: stock picture, every slot stock, the small store cleared; added RAM keeps its contents',
-    m.added.commands.seen.startups === before + 1 && m.added.video.mode === 0 && allStock(m) && m.added.commands.scratch[7] === 0 && bank(m, 6).equals(saved) && saved.subarray(0, 2048).equals(PATTERN),
+    m.added.startup.seen.startups === before + 1 && m.added.video.mode === 0 && allStock(m) && m.added.commands.scratch[7] === 0 && bank(m, 6).equals(saved) && saved.subarray(0, 2048).equals(PATTERN),
     `mode ${m.added.video.mode}, slots ${m.added.memory.slots}`);
   chordEnter(m);                                           // past the start-up screen
   const screen = enter(m, '*get 6', 100);
@@ -174,6 +192,24 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   check('a name in the second bank is found past the first, with four banks fitted', m.added.video.mode === 1, mode);
 }
 
+// ---- more than eight command banks -----------------------------------------------------------------------------------
+{
+  const f3 = fileURLToPath(new URL('commands-probe-f3.asm', import.meta.url));
+  const many = buildCommands(homeRom, [...SOURCES, f3, f3, ...Array(8).fill(f3), fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url))]);
+  const m = fitted(both, many.rom);
+  const screen = enter(m, '*probe', 100);
+  check('thirteen command banks: a name in the last one is found and calls another bank', m.added.memory.romBanks === 13 && screen.includes('0 OK') && Buffer.from(m.memory.ram.subarray(0xF000, 0xF008)).toString('hex') === 'c35a34127856bc9a' && allStock(m), `${m.added.memory.romBanks} ${screen}`);
+}
+
+// ---- NEW turns new parts off without the * commands too ---------------------------------------------------------------
+{
+  const m = machine(null, both);
+  set(m, MEM.slot + 5, 3); set(m, 0x41, 2);
+  const control = m.added.video.mode === 2 && m.added.memory.slots[5] === 3 && m.added.commands === null;
+  enter(m, '{NEW}', 200);
+  check('NEW with added memory and the SCLD 2 but the classic ROM: both go back to stock', control && m.added.video.mode === 0 && allStock(m), `${m.added.video.mode} ${m.added.memory.slots}`);
+}
+
 // ---- interrupts through the commands that borrow a slot ---------------------------------------------------------------
 {
   const result = (interrupt) => {
@@ -184,8 +220,8 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
     hold(m, ENTER);
     const s = m.cpu.state, places = new Set();
     for (let step = 0; step < 900000; step++) {
-      if (interrupt && s.iff1 && s.pc >= 0x2000 && s.pc < 0x4000 && m.added.memory.slots[1] !== 0xFF) {
-        const key = `${m.added.memory.slots[1]}:${s.pc}`;
+      if (interrupt && s.iff1 && s.pc >= 0x2000 && s.pc < 0x4000 && m.added.memory.command !== null) {
+        const key = `${m.added.memory.command}:${s.pc}`;
         if (!places.has(key) && m.cpu.irq()) places.add(key);
       }
       m.stepInstruction();
@@ -212,7 +248,7 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
   const symbols = built.symbols[0];
   let home = 0, moved = 0, window = null;
   for (let step = 0; step < 600000; step++) {
-    const inBank = mapper.slots[1] !== 0xFF;
+    const inBank = mapper.command !== null;
     // On the way into the routine only "end of statement" is wanted from the stack: take that word along.
     if (inBank && !home && (s.pc === symbols.put || s.pc === symbols.get)) {
       ram.copyWithin(where, s.sp, s.sp + 2);
@@ -221,7 +257,7 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
     if (inBank && home) window ??= [4, 5, 6].find((n) => mapper.slots[n] !== 0xFF) ?? null;
     m.stepInstruction();
     // Back in stock at "end of statement", which has just come off the stack: put the stack where it was.
-    if (home && s.pc === 0x1AB9 && mapper.slots[1] === 0xFF) { s.sp = home + 2; home = 0; }
+    if (home && s.pc === 0x1AB9 && mapper.command === null) { s.sp = home + 2; home = 0; }
     if (step === 100000) release(m);
   }
   run(m, 20);
@@ -237,10 +273,10 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
   const old = configToText(makeConfig('saved before', { ...slots, rom: 'stock-ext' }));
   check('a machine file saved with "Classic + extension" opens with the * commands', configFromText(old).config?.slots.rom === 'stock-commands');
   const m = fitted();
-  m.added.memory.show(1, 0xF1);
+  m.added.memory.showCommand(1);
   const name = memoryMap(m)[1].kind;
-  m.added.memory.show(1, 0xFF);
-  check('the memory map names a command bank', name === 'Command ROM bank $F1', name);
+  m.added.memory.showCommand(null);
+  check('the memory map names a command bank', name === 'Command ROM bank 1', name);
 }
 
 // ---- tapes the lab ships: the demos and their speed tests ---------------------------------------------------------

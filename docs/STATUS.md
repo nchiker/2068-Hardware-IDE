@@ -13,44 +13,47 @@ nothing above Sonnet, and no fork, without asking the owner).
 
 This was missed for much of the 2026-11-30 session, until the owner asked.
 
-## RESUME HERE: handoff for step 6 (2026-11-30)
-Read this, then **`COMMANDS.md`** (what is built), `FOUNDATIONS.md` (agreed design) and `ROM_PLAN.md`. Older
-sections below are history: their "next" and "waiting" lines are out of date.
+## RULE: Opus reviews (owner, 2026-11-30)
+- **Before each new section Opus has not reviewed,** have an Opus agent review it (read-only), then take its
+  decisions to the owner. This is the owner's standing yes for those reviews; other Opus use needs asking, apart
+  from step B's own work. Reviewed so far: **step B, the shared base, FPGA / Pi 400 feasibility.** B2, C, D, E,
+  sound, storage and networking each need one before they start.
+- **Work already done: the main session decides when a review is due, says so and asks before running it.** Due when:
+  new work builds on or rewrites it and it had no Opus review; a fault appears that its tests should have caught; a
+  known gap in its tests falls on something new work relies on; or before it is published or an FPGA design rests on
+  it.
+- **Still due:** one review of the finished step B code and what it rests on (step A's chip code, the base fixes,
+  whether the comparison suite and programs run the screen paths B changes), before B is called done. A movable ROM
+  review is not due: the spike moved no code.
 
-**Where it stands:** ROM plan steps 1-5 done in the simulator. Branch `basic-video`; `main` unchanged.
-**GitHub:** private repository `nchiker/2068-Hardware-IDE` (`main`, `basic-video`; the owner asked for step 5 to be
-committed and pushed once its tests were clean). **Ask before each later push.**
+## RESUME HERE: build SCLD 2 step B, `PRINT` first (2026-11-30)
+Read this section, then `SCLD2_PLAN.md` (section 10 wins), `SCLD2_REGISTERS.md` ("Also agreed" first) and
+`SCLD2_STEP_B_REVIEW.md` (build plan). Older sections below are history.
 
-**Step 5:** 46 cases for cartridges, bank services and the video mode change; 1,139 cases and the boot screen. On
-stock (`--full-control`) and all six moved pairs: 1,140 same, 0 different, 0 invalid. Coverage HOME 93.6%, EXROM
-79.3%. Not covered: expansion banks, `PUT_WORD`, 30 of the 61 relocation list entries, and more
-(`ROM_TESTS_DESIGN.md`, section 8). One new exclusion, `MOVED_OS`, explained there. Stock faults found on the way:
-end of `ROM_BUGS.md`. Nothing new shows in the lab. With the `*` hardware fitted (`--fit`): also 1,140 same. The
-program set: 26 of 26 the same, stock against stock and with it fitted. `commands` 77 and `commands-more` 55
-checks, none failed. The other tests were not rerun; step 5 changed no emulator or bank code.
+**Done:** ROM plan steps 1-5; SCLD 2 **step A** (commit `6674880`, tried by the owner, not pushed); Opus reviews of
+the step B design, the shared base (`SHARED_BASE_REVIEW.md`) and feasibility (`FEASIBILITY_REVIEW.md`); spikes in
+`spike/scld2-b/`; **shared base fixes** (command banks have their own switch `$32`, numbers from 0, up to 255; the
+`NEW` reset is `core/startup-reset.js`; the bus takes several fetch watchers; way-out addresses pinned and checked;
+comparisons fit the lab's hardware). The owner accepted all decisions put to them.
+**GitHub:** private `nchiker/2068-Hardware-IDE`. **Ask before each push.**
 
-**Owner tested in the lab:** `*fill 40` and `*mode 2: *erase 200` work ("okay, that worked"); then "space bar works
-and capitals look good". (`*mode 2` alone shows black: the new picture starts empty. The space bar fails while the
-Arrows button is on joystick, where Space is fire; the label now says so.)
+**Tests on the base fixes:** `scld2-watch` 25, `commands` 77, `commands-more` 53, `added` 49, `page` 109, `lab` 32,
+`machine` 26, `machine-vs-tsrun` 3, `basic` 30, `pi` 47, `media` 22, `keyboard` 23, `z80-own` 23,
+`hardware-probes` 6, `programs` 26 of 26, `rom-compare` 1140 same, 0 different. Speed, stock machine, old and new in
+turn three times: -5% to +3% (within the spread; a first version was 5-17% slower in single runs).
+`node tests/run.mjs NAME...` skips what passed and is unchanged. Not tried on a Pi 400.
 
-### SCLD 2
-**Now (2026-11-30): SCLD 2 step A is built, tried by the owner (it worked) and committed. Not pushed.** The owner typed
-the suggested lines as a program: it needed a `PAUSE` before `*mode 0` for the colour change to be seen.
-- The owner rejected a first design (overlay, `*text`): full use of the SCLD 2, no surprise for stock ROM users, one
-  whole plan. **Agreed:** `SCLD2_PLAN.md` (chip decides where things go and answers; windows and more questions
-  added) and `SCLD2_REGISTERS.md` (`*box`/`*copy` from the bottom left). These replace step 6 in `ROM_PLAN.md`.
-- **Step A:** modes 1 and 2 follow the stock screen, stock ROM unchanged; `*mode`, `*palette` (`*erase` and its
-  `BREAK` test are gone); lab shows what the chip was told. **Next: step B** (tell and ask, second HOME ROM).
-- **Owner (2026-11-30):** work until their input is needed; low-cost agents for routine work and tests; don't repeat
-  tests already done; tests run as one command and an agent reviews the result; ask before any higher-cost agent.
-- **Tests:** `node tests/run.mjs NAME...` (skips what passed and is unchanged; logs in `out/tests/`). Passed on the
-  committed code: `scld2-watch` 25, `machine` 26, `machine-vs-tsrun` 3, `added` 49, `commands` 77, `commands-more` 49,
-  `lab` 32, `page` 109, `programs` 26 of 26, `rom-compare` 1140 same, 0 different. Not run: `basic`, `pi`, `media`,
-  `keyboard`, `z80-own`, `hardware-probes`.
-- **Speed:** a first version made screen writes up to 9% slower to simulate. After the change, old and new in turn,
-  three runs each: best results -3% to +8%, within the spread between runs. Not tried on a Pi 400.
-- **Step B:** the owner said to use Opus for it (2026-11-30). That covers step B only.
-- A Sonnet agent to review the logs was **blocked** by Claude Code's auto-mode check; the main session read them.
+**Next: step B** (owner: use Opus for it; that covers step B only).
+- **Break the study-test cycle (owner raised it):** no more reviews or spikes before building. The only one left for
+  step B is the review of the finished code. Test whatever needs testing. Keep notes short. Ask the owner only what
+  blocks the build or changes what they agreed.
+- **First thing to hand the owner:** `PRINT` in mode 2 without colour clash:
+  `*mode 2`, then `PRINT AT 5,5; INK 2;"O"; AT 5,5; OVER 1; INK 4;"/"` (O stays red, / green). Try these keys in the
+  simulator first. Then editor, `LIST`, `INPUT`, reports, scroll, `CLS`, `NEW`.
+- **Must be in step B:** the screen bank by hardware door with stock fallback; interrupts surviving waits; batched
+  watch redraws (before B is done); `FLASH` by the display (`scld2-watch`'s FLASH check must then compare the shown
+  frame); fewer messages per letter (the spike: 1.89 x stock's T-states a letter); `checkHome` on the second HOME;
+  block copies, not per-pixel loops. The spike's `GOBANK` writes `$11`: use the new switch.
 
 **Constraints:** stock ROM bytes and addresses unchanged; new modes must not set `VIDMOD` (`ROM_BUGS.md`,
 "Collisions with planned work"). After a stock video mode change, `XFER_BYTES` resets the machine (end of

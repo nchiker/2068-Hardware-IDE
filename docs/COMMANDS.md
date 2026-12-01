@@ -7,11 +7,11 @@ Pi 400 or been designed in an FPGA.**
 ## The commands (names are Claude's choice in this step; the owner may change them)
 | Command | Does | Bank |
 |---|---|---|
-| `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | `$F0` |
-| `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | `$F0` |
-| `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | `$F0` |
-| `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256. Both screens are cleared | `$F1` |
-| `*PALETTE c,r,g,b` | colour c := red, green, blue | `$F1` |
+| `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | 0 |
+| `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | 0 |
+| `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | 0 |
+| `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256. Both screens are cleared | 1 |
+| `*PALETTE c,r,g,b` | colour c := red, green, blue | 1 |
 
 - `*MODE` and `*PALETTE` are SCLD 2 plan **step A** (`SCLD2_PLAN.md`, built 2026-11-30). `*ERASE` is gone (`CLS` does
   it) and `*COLOUR` is now `*PALETTE`.
@@ -40,14 +40,16 @@ Pi 400 or been designed in an FPGA.**
   `$3D00-$3FFF` in the comparison suite or program set before this was built (measured). A program that ran code
   there would meet the command bank.
 - **The gate** (`rom-ext/commands/gate.inc`): the same bytes in every bank; the only code that changes which bank
-  is in slot 1. Stock calls and calls to another bank keep A, flags, BC, DE and HL both ways **[T]**.
-- **Dispatcher:** searches banks `$F0` up, as many as register `$35` says; **the first bank with the name wins [T]**.
+  is in slot 1, through the command hardware's own switch (`$32`), never the slot registers: whatever a program left
+  in those, a waiting high byte included, cannot reach it **[T]**. Stock calls and calls to another bank keep A, flags, BC, DE and HL both ways **[T]**.
+- **Dispatcher:** searches banks 0 up, as many as register `$35` says; **the first bank with the name wins [T]**.
 
 ### Registers (part bit 6 of `$04`)
 | Register | Meaning |
 |---|---|
 | `$30` | read: the door used at the last entry (1 or 2) |
-| `$31` | **leave:** any write puts slot 1 back to stock and the chosen register (`$27`) back to what it was |
+| `$31` | **leave:** any write turns the bank switch off and puts the chosen register (`$27`) back to what it was. Outside a command it leaves `$27` alone **[T]** |
+| `$32` | **bank switch:** the command bank (0 up) shown over slot 1; `$FF` stock. What slot 1 is set to stays underneath. Up to 255 banks (13 tried **[T]**) |
 | `$33` / `$34` | index / data for 256 bytes inside the hardware (index steps itself). **No command uses them yet** |
 | `$35` / `$36` | command banks fitted / version |
 
@@ -56,7 +58,7 @@ Pi 400 or been designed in an FPGA.**
 name in small letters, 0, routine address; a 0 ends it. `lib.inc` gives the macros (`NUMBER`, `COMMA`, `TAKEBYTE`,
 `CALLSTOCK`, `GOSTOCK`, `FARCALL`, `DONE`) and the gate gives `ends`.
 
-**Rules for a command:** it runs twice (line checked, then run) and must read its arguments the same way; nothing
+**Rules for a command:** call `ends` only from the command's top level (it drops two words from the stack). It runs twice (line checked, then run) and must read its arguments the same way; nothing
 may change before `call ends` (the gate's capitals are the one exception); while a slot is borrowed (`window.inc`) no stock calls and nothing that can report;
 report only through stock, after leaving. A long command must check `BREAK` itself, by reading the keys (none is that long now; `*erase`, which did, is gone).
 
@@ -72,11 +74,11 @@ is the same and the stock bytes it relies on are there.
 - Not built yet: system RAM banks `$E6-$EF`; function, `OPEN #` and channel doors.
 
 ## Tests
-`node tests/commands.mjs` (75: typing, storing, running, refusals, other errors, interrupts) and
-`node tests/commands-more.mjs` (each command, slots and stack, `NEW`, port `$27`, the gate with four
-banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. `node tests/scld2-watch.mjs` (25: the new screens). All can be run through `node tests/run.mjs`.
+`node tests/commands.mjs` (77: typing, storing, running, refusals, other errors, interrupts) and
+`node tests/commands-more.mjs` (53: each command, slots and stack, `NEW` with and without the commands, port
+`$27`, the gate with four and thirteen banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. `node tests/scld2-watch.mjs` (25: the new screens). All can be run through `node tests/run.mjs`.
 Stock comparison and
-program set with the hardware fitted: `--fit tests/commands-fit.mjs`. The program set does not use `*` lines, so it
+program set: `--fit tests/commands-fit.mjs` fits what the lab's "Classic + * commands" does (commands, 128K, SCLD 2). The program set does not use `*` lines, so it
 shows only that the hardware's watching does no harm there.
 
 ## Speed
@@ -89,8 +91,8 @@ shows only that the hardware's watching does no harm there.
   **Not measured on a Pi 400.**
 
 ## How it could be built in an FPGA (not designed or measured)
-- **In the FPGA:** a comparison on the address during instruction fetches for `$0008 $0D31 $1A73 $1A76 $2000
-  $3D00`; a few bits of state; one byte to remember the chosen register; 256 bytes of on-chip RAM; logic that drives
+- **In the FPGA:** a comparison on the address during opcode fetches (M1 **and** MREQ: an interrupt acknowledge or
+  a refresh must not match) for `$0008 $0D31 $1A73 $1A76 $2000 $3D00`; door 2 must switch within that fetch; a few bits of state; one byte to remember the chosen register; 256 bytes of on-chip RAM; logic that drives
   three bytes onto the data bus at `$0008-$000A` while the ROM is held off; the bank registers.
 - **Memory:** command ROM, 16K now and 64K or more allowed: on-chip, or copied from a flash chip into RAM at start.
 - **Timing:** the compare and the ROM override must be done within the fetch. Depends on the Z80 core and its clock.
@@ -98,6 +100,10 @@ shows only that the hardware's watching does no harm there.
   real FPGA.
 
 ## Known limits
-- `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents.
+- `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
+  part of its own (`core/startup-reset.js`), fitted with any new part. **Every memory slot goes back to stock,** a
+  program's own banks holding code above `RAMTOP` included (owner's choice).
+- **Interrupt mode 2 with `I` from `$20` to `$3F`:** during a `*` command the vector is read from the command bank.
+  Hardware protection (two reads after the interrupt acknowledge see stock) is left for the FPGA design.
 - A program with its own interrupt mode 2 table or code in slot 4, 5 or 6 could crash during `*put`, or `*get`. Not tested; open (`FOUNDATIONS.md`).
 - Not covered: tape, printer or the second display file during a command; cartridges; memory nearly full.

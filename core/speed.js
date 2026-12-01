@@ -16,7 +16,7 @@ export const SPEED_CASES = [
 ];
 
 // A generator, so a page can stay alive: it yields progress before each timed run, and a row after each case.
-// fit: () => ({ extra, attach(machine) }) for invented hardware to be fitted, as tests/commands-fit.mjs gives.
+// fit: () => ({ extra, attach(machine), video?(scld) }) for invented hardware to be fitted, as tests/commands-fit.mjs gives.
 export function* speedSteps(homeRom, exRom, { frames = 300, runs = 3, videos = [true, false], fit = null } = {}) {
   for (const [name, options, hammer] of SPEED_CASES) {
     for (const video of videos) {
@@ -24,7 +24,9 @@ export function* speedSteps(homeRom, exRom, { frames = 300, runs = 3, videos = [
       for (let run = 0; run < runs; run++) {
         yield { progress: `${name}, run ${run + 1} of ${runs}` };
         const added = fit?.();
-        const m = createMachine({ homeRom, exRom, ...options, extra: added?.extra ?? [] });
+        const extra = [...(added?.extra ?? [])];
+        const fitVideo = added?.video && ((scld) => { extra.push(...added.video(scld)); return scld; });
+        const m = createMachine({ homeRom, exRom, ...options, extra, ...(fitVideo ? { video: fitVideo } : {}) });
         added?.attach(m);
         m.video.videoOn = video;
         for (let i = 0; i < 180; i++) m.runFrame();

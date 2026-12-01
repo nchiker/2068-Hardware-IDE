@@ -34,7 +34,7 @@ probe:  call ends
         CALLSTOCK LEAVEAT       ; a stock RET: it changes nothing
         NOTE SEEN
         PATTERN
-        FARCALL $F3, FARENTRY
+        FARCALL 3, FARENTRY      ; bank 3: the next probe
         NOTE SEEN+8
         DONE
 

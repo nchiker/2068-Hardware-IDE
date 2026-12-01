@@ -2,7 +2,23 @@
 
 **AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built (`core/scld2.js`, step A):** `$40-$44` with modes 0-2, `$45` bit 0 (watch), `$58-$5A`; unbuilt registers and bits
 read 0, though `$40` already reads 2. The rest is not built. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan is
-`SCLD2_PLAN.md`. Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bit 1 of `$04`.
+`SCLD2_PLAN.md`. **Changed after the Opus review of step B (`SCLD2_STEP_B_REVIEW.md`), agreed by the owner:** `$45`
+bits 2-3, `$4A`, command 10, waiting instead of ignored writes, `FLASH` done by the display, window 0. None of these
+changes is built. Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bit 1 of `$04`.
+
+## Also agreed (2026-11-30, after the base and feasibility reviews; not built)
+- **Interrupts and waits:** the chip makes the interrupt, and stops counting its length while it holds the processor,
+  so a wait cannot lose it. One command must take less than a frame. The simulator lengthens the request by the wait.
+- **Watch is batched:** a stock write only marks its cell (768 marks); marked cells are redrawn at a set rate, and
+  before any command or question reads the picture. The picture may lag about a frame. Turning watch on, a view
+  change, command 9 and a mode write while watching report busy. **Needed before step B is done.**
+- **No write back:** `$45` bit 1 is dropped. How `POINT` sees `*box` and `*copy` is settled before step C.
+- **`BRIGHT` in 256 colours:** inks and papers 0-7 become 8-15.
+- **The screen bank** (step B) is entered by hardware at a fetch in chunk 0, only when chunk 1 is HOME and slot 1 is
+  stock; otherwise the stock path runs. The second ROM shows only when both HOME chunks do. The build checks that no
+  routine in the bank can reach a hook.
+- **Fewer messages per letter** (to design in step B: for example hold implied by the ROM's register set, and a
+  letter command that takes the stock attribute).
 
 ## General rules
 - Reset (and the `$0D31` watch for `NEW`) gives the values in the "Reset" columns. Picture memory is kept.
@@ -20,7 +36,7 @@ read 0, though `$40` already reads 2. The rest is not built. Nothing is designed
 | Registers | For |
 |---|---|
 | `$40-$44` | identity, mode, palette (built) |
-| `$45-$4F` | stock link, pictures, video memory |
+| `$45-$4F` | stock link, pictures, video memory, register set |
 | `$50-$57` | tell and ask: parameters, commands, answers |
 | `$58-$5F` | windows and the stock view |
 | `$60-$64` | sprites |
@@ -49,12 +65,26 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 ## Stock link, pictures, video memory
 | Reg | R/W | Meaning | Reset |
 |---|---|---|---|
-| `$45` | R/W | bit 0: **watch** (stock screen writes are drawn in the stock view). bit 1: **write back** (see "Stock view") | 0 |
+| `$45` | R/W | bit 0: **watch** (stock screen writes are drawn in the stock view). bit 1: unused (was write back). bit 2: **second ROM** (it is seen wherever stock HOME ROM would be). bit 3: **hold** (see below) | 0 |
 | `$46` | R/W | picture shown, 0 or 1. Takes effect at the next frame; reads the value asked for | 0 |
 | `$47` | R/W | picture drawn on, by commands and the stock view, 0 or 1 | 0 |
 | `$48` | R/W | which video memory bank appears at `$E0` (0-58); `$E1-$E5` show the next five | 0 |
 | `$49` | R | video memory in 8K banks, `64` (512K) | |
-| `$4A-$4F` | | free | |
+| `$4A` | R/W | bit 0: **register set**, 0 = programs', 1 = the ROM's | 0 |
+| `$4B-$4F` | | free | |
+
+- **Second ROM:** a switch of its own, not tied to the mode. Only `*mode` sets it; programs must not (nothing in the chip
+  stops them). The chip's reset, `NEW`'s
+  `$0D31` included, clears it. A program that writes only `$41` keeps stock ROM. **Never switched from interrupt
+  code.**
+- **Hold:** while set, stock writes are not drawn, and setting or clearing it redraws nothing. The second ROM
+  sets it while it writes stock memory as stock does and tells the chip the same thing itself. It must put `$45` back
+  as it found it on every way out, errors and `BREAK` included. A write by interrupt code during a hold is not drawn.
+- **Register set:** two copies of the parameter index and 32 parameter bytes (`$50`, `$51`), the selected window
+  (`$53`) and the answer index (`$56`). `$4A` says which copy those registers reach, and which a command or
+  question uses. Window records, answers, the engine and everything else are shared. The ROM puts back `$4A` and
+  the select port (`$27`) as it found them, so a program's settings survive a ROM call. Interrupt code still may
+  not use commands. About 40 bytes more in the chip (the review's estimate; not designed).
 
 | Video memory banks | Use |
 |---|---|
@@ -78,8 +108,10 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 
 **How to use:** wait until not busy; set parameters; write the command; for a question, wait until not busy, then
 read the answer (its index is set to 0). Parameters keep their values, so send only what changed.
-While busy, writes to parameters, `$47`, `$53`, window records and `$52` are ignored, except command 0. (A write to
-`$41` is not ignored: it stops the engine.) A command refused (unknown, or in mode 0) draws nothing and sets bit 0.
+**Nothing is lost while busy:** a write to parameters, `$47`, `$53`, window records or `$52`, and a read of answers,
+**makes the processor wait** until the engine is free. Command 0 is taken at once. (A write to `$41` also is: it
+stops the engine.) A long wait delays interrupts by as long as the drawing takes. The simulator must charge this
+time; its engine speed is invented, and the wait is not designed in an FPGA. A command refused (unknown, or in mode 0) draws nothing and sets bit 0.
 
 ### Parameters
 | Bytes | Name |
@@ -92,7 +124,10 @@ While busy, writes to parameters, `$47`, `$53`, window records and `$52` are ign
 | 14 | copy from: bit 0 picture number, bit 7 "use it" (0 = from the drawn picture) |
 | 15 | spare |
 | 16-23 | the 8 pattern bytes of a letter |
-| 24-31 | spare |
+| 24, 25 | command 10: column, row |
+| 26, 27 | command 10: ink, paper |
+| 28 | command 10: flags, as window record byte 8 (bit 4 unused) |
+| 29-31 | spare |
 
 **Positions are inside the selected window,** from its top left, and drawing is clipped to it. Pixels for drawing,
 cells for text. Colours and `INVERSE`/`OVER` come from the window.
@@ -110,6 +145,16 @@ cells for text. Colours and `INVERSE`/`OVER` come from the window.
 | 7 | line from x, y to to-x, to-y (which pixels: fixed at build, need not match stock `DRAW`) |
 | 8 | one point at x, y |
 | 9 | redraw the whole stock view from stock memory (ignores the window) |
+| 10 | **letter, complete:** parameters 16-28 (index 16, then one `OTIR` of 13 bytes). Drawn at that column and row of the window, in that ink, paper and flags. The window's cursor and colours are neither used nor changed; nothing wraps or scrolls; outside the window nothing is drawn |
+
+Command 3 is for text whose place the chip keeps (program windows, step B2). The ROM keeps the print position for
+ordinary BASIC text in its own stock variables, and uses command 10. With `OVER`, where the letter's bit is set
+(after `INVERSE`): a pixel in the cell's recorded paper colour becomes the ink, any other becomes paper; where it is
+clear, the pixel is left. (Proposed; confirm when built.)
+
+A copy of whole cells to whole cells takes their cell records with it (scrolling needs this). The second ROM scrolls
+with copy: stock scrolls part of the screen, and commands 1 and 2 clear to the window's paper, which the ROM does
+not set.
 
 Copy reads only inside the window; what would come from outside is not drawn. With "copy from", the same window
 area of that picture is the source.
@@ -126,8 +171,11 @@ area of that picture is the source.
 - With `$81`, BASIC finds the character for `SCREEN$` by matching the 8 bytes against its letters, user graphics
   rules included, as stock does. `ATTR` is made from ink, paper and flags.
 - **Cell records:** for every 8x8 cell of both pictures: ink, paper, flags (`BRIGHT`, `FLASH`). Drawing in a cell
-  sets them to the colours used; clear sets them all. At most 6,144 records, 3 bytes each: 18K. Whether they sit
-  in chip memory or video memory is not decided. **Direct writes to video memory do not update them.**
+  sets them to the colours used; clear sets them all. At most 6,144 records, 3 bytes each: 18K, **in chip memory**,
+  because the display reads them. FPGA cost not measured. **Direct writes to video memory do not update them.**
+- **`FLASH` is done by the display:** in a cell whose record has it set, in the other flash phase, paper-coloured
+  pixels are shown in the ink and all others in the paper. The picture's bytes do not change. In a stock view,
+  watched attribute writes set the record. (Step A redraws picture bytes instead; step B changes that.)
 
 ## Windows
 A window is an **area of the picture** with its own cursor, colours, scrolling and clipping. Nothing is saved
@@ -147,8 +195,10 @@ underneath: where windows overlap, the latest drawing stays. Windows are placed 
 | 8 | flags: 0 `INVERSE`, 1 `OVER`, 2 `BRIGHT` (record only), 3 `FLASH` (record only), 4 scrolls by itself | 0 |
 | 9-15 | spare: kept for letter width, height and font | 0 |
 
-The chip gives no window a special job. **A BASIC convention:** window 0 is the main screen, window 1 the lower
-lines; `*window` offers 2-7 to programs.
+**While the second ROM is selected (bit 2 of `$45`), window 0 has the stock view's place and size:** moving one
+moves the other, so an old program's `PRINT`s and `POKE`s stay together. The ROM draws all its text, the lower lines
+included, in window 0, in stock's 32 x 24 cells. `*window` offers 2-7 to programs. **To work out before B2:**
+letters in a doubled view must be doubled; modes 3-6 have more than 32 columns; window 1's use.
 
 ## Stock view
 Where the old 256 x 192 screen appears, and how big. It is not one of the eight windows.
@@ -163,11 +213,7 @@ Where the old 256 x 192 screen appears, and how big. It is not one of the eight 
   clipped to the screen, using the fixed stock colours' palette entries 0-15, `BRIGHT` and `FLASH` as stock.
 - **A change of the view's place or size,** turning watch on, or a mode written while watching, redraws it. Old
   pixels elsewhere stay.
-- A change of `FLASH` phase redraws the flashing cells in the picture.
-- **Write back:** when a command draws inside the view, the chip updates stock memory (bit set = not paper;
-  attribute = nearest stock colours). These writes are not drawn again. **Only at normal size:** a doubled view
-  cannot hold finer drawing, so there write back does nothing.
-- Writing video memory through `$E0-$E5` is never written back.
+- `FLASH` is done by the display, as above. (Step A, as built, redraws the flashing cells instead.)
 - Watch uses the stock screen at 16384 in its ordinary layout. Other stock video modes are not followed.
 
 Because the view uses palette entries 0-15, `*palette` on those changes the old screen too. Its own palette is a

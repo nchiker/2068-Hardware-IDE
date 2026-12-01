@@ -10,6 +10,7 @@ import { createPretendPi } from './pretend-pi.js';
 import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createCommandHardware } from './command-hw.js';
+import { createStartupReset } from './startup-reset.js';
 
 export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
@@ -100,19 +101,21 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
     if (video) parts.push(video);
     if (slots.extras === 'pi') parts.push(createPiPart(piHost ?? createPretendPi()));
     if (commandRom) {
-      const fitted = [...parts];                           // what stock's start-up turns off
-      const command = createCommandHardware({ mapper: memory, others: () => fitted });
+      const command = createCommandHardware({ mapper: memory });
       parts.push(command);
       extra.push(command);                                 // after the mapper: it maps over slot 0
       commands = command;
     }
-    if (parts.length) extra.push(createHardwarePorts(parts));
+    if (parts.length) {
+      extra.push(createHardwarePorts(parts));
+      extra.push(createStartupReset({ parts: () => parts, mapper: memory }));   // NEW turns every new part off
+    }
   };
   const machine = createMachine({
     homeRom: roms.home, exRom: roms.ex, speed: slots.speed, contention: slots.contention,
     video: (scld) => { fitVideo?.(scld); build(); return scld; }, extra, ...options,
   });
-  machine.added = { memory, video, commands };
+  machine.added = { memory, video, commands, startup: machine.bus.devices.find((d) => d.name === 'start-up reset') ?? null };
   return machine;
 }
 

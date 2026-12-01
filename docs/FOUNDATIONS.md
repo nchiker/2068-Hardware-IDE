@@ -3,6 +3,10 @@
 The owner agreed foundations 1-5 ("I agree"), so step 3 is done, and later two-byte bank numbers. Nothing here is
 built unless marked **[T]**. **Step 4 has since built much of this, with a few changes: `COMMANDS.md` says how it is
 now** (door 2 is at `$3D00`; the hardware remembers port `$27`; registers `$30-$36`).
+**Changed after the shared base review (2026-11-30):** command banks have their own switch (`$32`, bank 0 up to 254)
+instead of slot 1 and two-byte numbers; "off after `NEW`" is its own part. So the register table and "door 2" text
+in section 3, the two-byte far call in section 2, and doors 5 and 6 "at `$3D00`" (now door 2: other addresses will
+be needed) are history.
 Marks: **[T]** tested in the simulator, **[R]** read in the ROM listing, **[P]** proposed, not built or tested.
 Nothing has been tried on a Pi 400 or designed in an FPGA.
 

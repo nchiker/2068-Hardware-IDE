@@ -8,12 +8,19 @@ import { fileURLToPath } from 'node:url';
 const HERE = fileURLToPath(new URL('commands/', import.meta.url));
 const NAMES = fileURLToPath(new URL('.', import.meta.url));
 const OUT = fileURLToPath(new URL('../out/rom-ext/', import.meta.url));
-const RET = 0xC9, POP_AF = 0xF1, LEAVE_FROM = 0x3000, BANK = 0x2000, FIRST_BANK = 0xF0;
+const BANK = 0x2000, HOME_BYTES = 0x4000;
+// The way out of the gate uses two places in HOME, chosen on purpose: any HOME ROM the banks run with must have
+// them. A "RET" in slot 1, and a "POP AF : RET" in slot 0.
+export const LEAVE_AT = 0x3045, POP_AF_RET = 0x0A00;
 export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm'];
 // The first bytes at each stock address the command banks and the hardware rely on.
 const RELIED_ON = {
   0x08A6: [0xCD, 0xEA, 0x08],                        // the CLS statement
   0x0008: [0x2A, 0x5D, 0x5C, 0x22, 0x5F, 0x5C],      // the two instructions the gate repeats
+  0x000E: [0x18, 0x43],                              // and where stock goes after them
+  0x0053: [0xE1, 0x6E, 0xFD, 0x75, 0x00],            // the error handler, where the gate passes an error on
+  [POP_AF_RET]: [0xF1, 0xC9],                        // the way out
+  [LEAVE_AT]: [0xC9],
   0x0018: [0x2A, 0x5D, 0x5C],                        // this character, past spaces
   0x0020: [0xCD, 0x74, 0x00],                        // next character
   0x0D31: [0x47, 0x3E, 0x07],                        // start-up: the hardware turns new parts off here
@@ -30,21 +37,29 @@ const RELIED_ON = {
   0x3193: [0xCD, 0x60, 0x31],
 };
 
-// sources: one .asm file for each bank, from $F0 up. -> { rom, banks, leaveAt, popAfRet, symbols: [per bank] }
-export function buildCommands(stockHome, sources = SOURCES) {
+// Does this HOME ROM hold what the banks and the hardware rely on? For the stock ROM, and for every other HOME
+// the banks are to run with. Throws, saying where, if not.
+export function checkHome(home) {
   for (const [at, bytes] of Object.entries(RELIED_ON)) {
-    if (!bytes.every((v, i) => stockHome[Number(at) + i] === v)) throw new Error(`this HOME ROM is not the stock one: other bytes at $${Number(at).toString(16)}`);
+    if (!bytes.every((v, i) => home[Number(at) + i] === v)) throw new Error(`this HOME ROM will not do: other bytes at $${Number(at).toString(16)}`);
   }
-  const leaveAt = stockHome.indexOf(RET, LEAVE_FROM);
-  if (leaveAt < 0 || leaveAt >= 0x4000) throw new Error('no RET found for the way out');
-  const popAfRet = stockHome.findIndex((v, i) => v === POP_AF && stockHome[i + 1] === RET);
-  if (popAfRet < 0) throw new Error('no "POP AF : RET" found for the way out');
+  // Every stock address a bank can name must be checked above.
+  for (const [, name, hex] of readFileSync(NAMES + 'names-stock.inc', 'utf8').matchAll(/^(\w+)\s+equ\s+\$([0-9A-F]+)/gmi)) {
+    const at = parseInt(hex, 16);
+    if (at < HOME_BYTES && !RELIED_ON[at]) throw new Error(`${name} ($${hex}) in names-stock.inc is not checked`);
+  }
+}
+
+// sources: one .asm file for each bank, from 0 up. -> { rom, banks, leaveAt, popAfRet, symbols: [per bank] }
+export function buildCommands(stockHome, sources = SOURCES) {
+  checkHome(stockHome);
+  const leaveAt = LEAVE_AT, popAfRet = POP_AF_RET;
   mkdirSync(OUT, { recursive: true });
   const banks = [], symbols = [];
   for (const [n, source] of sources.entries()) {
     const name = source.split('/').at(-1).replace(/\.asm$/, '');
     execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, `--inc=${NAMES}`, `-DLEAVEAT=${leaveAt}`, `-DPOPAFRET=${popAfRet}`,
-      `-DBANK=${FIRST_BANK + n}`, `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
+      `-DBANK=${n}`, `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
     banks.push(Uint8Array.from(readFileSync(`${OUT}${name}.bin`)));
     const table = {};
     for (const [, label, value] of readFileSync(`${OUT}${name}.sym`, 'utf8').matchAll(/^([\w.]+):\s+EQU\s+0x([0-9A-F]+)/gmi)) table[label] = parseInt(value, 16);

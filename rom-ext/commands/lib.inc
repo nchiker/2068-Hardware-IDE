@@ -3,10 +3,10 @@
 
 SELECT    equ $27
 DATA      equ $2F
-SLOT1     equ $11
+ROMBANK   equ $32               ; the command hardware's switch: the command bank over slot 1, 0 up
 LEAVEREG  equ $31
 BANKSREG  equ $35
-FIRSTBANK equ $F0
+FIRSTBANK equ 0
 RETURNDOOR equ $3D00            ; where a stock routine we call returns to: door 2
 ENTER     equ $0D
 

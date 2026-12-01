@@ -3,6 +3,8 @@
 **AGREED by the owner, 2026-11-30, with the recommended choice for each decision in section 9.** **Step A
 (section 8) is built and tested in the simulator** (`SCLD2.md`); the rest is not. Nothing is designed in an FPGA. Not tried on a Pi 400. All the video hardware is invented. ROM facts come from `ROM_PLAN_FEATURES.md` (read from the
 disassembly by a research agent; not run). If agreed, this replaces step 6 and step 7's graphics in `ROM_PLAN.md`.
+**Changed after the Opus review of step B** (section 10, agreed by the owner). Where it differs from what follows,
+section 10 holds.
 
 ## 1. The aim
 **Choose a screen once; after that BASIC is BASIC.** `PRINT`, `INPUT`, `LIST`, the editor, reports, `CLS`,
@@ -40,7 +42,7 @@ Text uses the stock 8x8 letters, `CHARS` and user graphics included.
 |---|---|
 | `PRINT`, `LIST`, `INPUT`, `AT`, `TAB`, editor, reports, `scroll?` | same, wrapping at the mode's width |
 | `INK`, `PAPER` | any colour of the mode, 0-15 or 0-255, **a colour for each pixel**, so no colour clash. 0-7 look as in stock |
-| `BRIGHT`, `FLASH` | 16 colours: `BRIGHT 1` picks colours 8-15. 256 colours: no effect. `FLASH`: only the cursor flashes at first |
+| `BRIGHT`, `FLASH` | 16 colours: `BRIGHT 1` picks colours 8-15. 256 colours: no effect. `FLASH`: the chip's display flashes the cell |
 | `INK 8`, `INK 9` | **change of meaning:** here they are colours 8 and 9, not "transparent" and "contrast" |
 | `INVERSE`, `OVER`, `CLS`, `BORDER` | same (`BORDER` keeps the eight stock colours) |
 | `PLOT`, `DRAW`, `CIRCLE` | same words, same bottom-left start; they reach the whole width and height above the two lower lines |
@@ -197,7 +199,7 @@ assigned before step A.
 |---|---|---|
 | 0 | this plan agreed; full register list written | owner agrees |
 | A. **The chip takes over the screen** | modes 1 and 2, way 2, `*mode`; **stock ROM**; the lab's log | type, run, draw and read back in mode 2 as on stock; stock suite unchanged |
-| B. **Tell and ask** | way 1, second ROM: first `PRINT`, then editor, `LIST`, `INPUT`, reports, scroll, `CLS`, `NEW` | write, run and fix a program in mode 2 with a colour for each pixel. If redirecting `PRINT` fails, we rethink; A still stands |
+| B. **Tell and ask** | way 1, second ROM: first `PRINT`, then editor, `LIST`, `INPUT`, reports, scroll, `CLS`, `NEW` | in mode 2 write, run and fix a program; two inks drawn in one character space with `OVER 1` do not clash, using only stock colour words. If redirecting `PRINT` fails, we rethink; A still stands |
 | B2. **Windows** | windows, placing the stock view, `*window`, `*stockscreen` | an old program in one part of the screen, text scrolling in another |
 | C. **Colour and drawing** | colour words, `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR`, `SCREEN$`, `*palette`, `*box`, `*copy` | a set of ordinary BASIC graphics programs draws and reads back correctly |
 | D. **Big screens** | modes 3-6, 64 columns, two-byte coordinates, 512K | the same programs and the editor in every mode |
@@ -218,3 +220,33 @@ the stock comparison and program set.
 5. **512-wide drawing:** real pixels (recommended: sharp), or stock coordinates doubled (old programs fill the
    screen, but the extra detail is lost to `PLOT`).
 6. **Sprites:** in, as above (recommended). Anything from "left out" wanted now?
+
+## 10. Changes after the Opus review of step B (owner agreed all, 2026-11-30)
+The review: `SCLD2_STEP_B_REVIEW.md`. The register details: `SCLD2_REGISTERS.md`. **None of this is built.**
+
+1. **Modes 1 and 2: the second ROM keeps stock screen memory exactly as stock does,** holds the chip's watch
+   meanwhile, and tells the chip what to draw. So `PEEK`, `SCREEN$`, `ATTR`, `POINT` and `COPY` read as on stock,
+   and the chip need not write the processor's memory for BASIC. The chip still decides what is seen. **Modes 3-6**
+   cannot be held in stock memory: there BASIC must ask the chip.
+2. **The second ROM has a switch of its own,** set only by `*mode`.
+3. **The ROM keeps the print position** for ordinary BASIC text, as stock does. The chip keeps it for program
+   windows.
+4. **A busy chip makes the processor wait;** nothing is dropped.
+5. **Step B is done** when the test in section 8 passes (stock colour words only).
+6. **If the HOME ROM has no room,** the second ROM may use a screen bank in slot 1, as a fallback only.
+
+Improvements also agreed: the ROM has **its own register set**; a letter is **one command** with everything;
+**`FLASH` is done by the chip's display;** **window 0 stays with the stock view** (built in B2). Left for step C: the
+chip recognizing characters for `SCREEN$`.
+
+**Open, to settle at the review before step C:** with change 1, stock memory knows only what the ROM or a program
+wrote there. `*box` and `*copy` would not be seen by `POINT` in modes 1 and 2 unless the chip writes back (not
+built) or those commands update stock memory. Also to test in B: anything that redraws from stock memory (moving
+the view, say) brings back colour clash in what it redraws.
+
+**Also agreed after the shared base and feasibility reviews** (`SCLD2_REGISTERS.md`, "Also agreed"): interrupts
+survive chip waits; watch redraws are batched (up to about a frame behind); no write back; `BRIGHT` at 256 colours
+picks 8-15; the screen bank is entered by hardware with a stock fallback; fewer messages per letter.
+**To confirm at the review before step D** (the main session's suggestions, not decided): allow a wait on added
+memory at 4x and 8x; video output as two lines per 2068 line; get a Pi 400 and measure; then choose an FPGA board.
+

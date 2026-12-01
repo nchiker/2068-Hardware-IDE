@@ -11,6 +11,7 @@ import { cpuHz } from '../core/clock.js';
 
 const $ = (id) => document.getElementById(id);
 const CUSTOM = 'custom', THIS = 'this';
+const START_FRAMES = 100;                  // more than enough for stock's start-up to reach $0D31
 
 const fill = (select, options) => select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
 const hex = (value, digits) => value.toString(16).toUpperCase().padStart(digits, '0');
@@ -312,7 +313,10 @@ export function createLab(app) {
     const { mode } = shape();
     if (mode === null) return;
     if (!app.machine().added.video) change({ video: 'scld2' });
-    testPicture(app.machine().added.video, mode);
+    // A machine just rebuilt has not started yet, and stock's start-up turns new parts off: let it get past that.
+    const machine = app.machine();
+    for (let i = 0; i < START_FRAMES && machine.added.startup.seen.startups === 0; i++) machine.runFrame();
+    testPicture(machine.added.video, mode);
     app.say('Test picture drawn. “Stock picture” goes back.');
     updateVideo(true);
   });

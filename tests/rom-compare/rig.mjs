@@ -202,7 +202,9 @@ function createSession(roms, channelModule, options = {}) {
   for (const name of channelModule.supported) channels.set(name, channelModule.createChannel(name));
   const fitted = roms.fit?.() ?? null;                        // extra hardware for this side (--fit)
   const extra = [...[...channels.values()].flatMap((c) => c.devices ?? []), ...(fitted?.extra ?? []), recorder.catchAll];
-  const machine = createMachine({ homeRom: roms.home, exRom: roms.ex, extra });
+  // A fit may change the video chip: video(scld) is called as it is built, and returns more devices.
+  const video = fitted?.video && ((scld) => { extra.splice(extra.indexOf(recorder.catchAll), 0, ...fitted.video(scld)); return scld; });
+  const machine = createMachine({ homeRom: roms.home, exRom: roms.ex, extra, ...(video ? { video } : {}) });
   fitted?.attach(machine);
   if (options.cartridge) {                                    // before the first instruction: the ROM looks at start-up
     const why = machine.insertCartridge(options.cartridge);

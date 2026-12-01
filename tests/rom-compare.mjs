@@ -2,7 +2,8 @@
 // Is a candidate ROM pair the same as the stock ROM to a BASIC user?   docs/ROM_TESTS_DESIGN.md
 //   node tests/rom-compare.mjs --home C0.rom --ex C1.rom [--ref-home R0 --ref-ex R1] [--only TEXT]
 //        [--log out/rom-compare.log] [--verbose] [--jobs N] [--full-control] [--extra-mutant home:OFFSET:BYTE]
-//        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine) })
+//        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine),
+//        video?: (scld) => more devices })
 // Exit: 0 same; 1 differences; 2 run not valid.
 "use strict";
 

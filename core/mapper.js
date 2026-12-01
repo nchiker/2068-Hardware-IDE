@@ -21,10 +21,13 @@ export const FIRST_BANKS = VIDEO_BANK, BANKS_PER_HIGH = 255, MOST_BANKS = FIRST_
 // The bank number (high * 256 + low) of new RAM bank n, counting from 0.
 export const ramBank = (n) => (n < FIRST_BANKS ? n : ((1 + Math.floor((n - FIRST_BANKS) / BANKS_PER_HIGH)) << 8) | ((n - FIRST_BANKS) % BANKS_PER_HIGH));
 // What register $1B reads when a command ROM is fitted.
-export const COMMAND_BANK = 0xF0, COMMAND_ROM_ID = 0xE1, MOST_ROM_BANKS = 8;
+// COMMAND_BANK: where the first command ROM banks are also seen through the slot registers. The command hardware
+// does not use that: it has its own switch (showCommand), which reaches every bank, 0 up.
+export const COMMAND_BANK = 0xF0, COMMAND_ROM_ID = 0xE1, MOST_ROM_BANKS = 255;
 
 // banks: how many 8K banks of new RAM. video: { ram, beforeWrite(tick) } or null.
-// commandRom: read-only ROM of 1 to 8 banks of 8K, shown as banks $F0 up (docs/COMMANDS.md), or null.
+// commandRom: read-only ROM of 1 to 255 banks of 8K (docs/COMMANDS.md), or null. The first 15 can also be shown
+// by a slot, as banks $F0-$FE.
 export function createMapper({ banks = 0, video = null, commandRom = null } = {}) {
   if (banks < 0 || banks > MOST_BANKS) throw new Error(`new RAM must be 0 to ${MOST_BANKS} banks, got ${banks}`);
   if (commandRom && (!commandRom.length || commandRom.length % BANK_SIZE || commandRom.length > MOST_ROM_BANKS * BANK_SIZE)) {
@@ -39,7 +42,10 @@ export function createMapper({ banks = 0, video = null, commandRom = null } = {}
   const slots = new Uint16Array(8).fill(STOCK);              // what each slot shows: a two-byte bank number
   const high = new Uint8Array(8);                             // the high bytes waiting for the next low byte
   let protect = 0, bus;
-  const isRom = (bank) => bank >= COMMAND_BANK && bank < COMMAND_BANK + romViews.length;
+  const isRom = (bank) => bank >= COMMAND_BANK && bank < STOCK && bank - COMMAND_BANK < romViews.length;
+  // The command hardware's switch: the command bank over slot 1, or null. What slot 1 itself is set to stays
+  // underneath, and no slot register, waiting high byte included, reaches this.
+  let command = null;
   // Which new RAM bank a bank number is, counting from 0, or -1.
   const ramIndex = (bank) => (bank < FIRST_BANKS ? bank : bank > 0xFF && (bank & 0xFF) !== STOCK ? FIRST_BANKS + ((bank >> 8) - 1) * BANKS_PER_HIGH + (bank & 0xFF) : -1);
   const isVideo = (bank) => bank >= VIDEO_BANK && bank <= 0xFF && !isRom(bank);
@@ -51,6 +57,9 @@ export function createMapper({ banks = 0, video = null, commandRom = null } = {}
     attach(b) { bus = b; },
     // For other invented hardware: show a bank in a slot, leaving any waiting high byte alone.
     show(slot, bank) { slots[slot] = bank; bus.remap(); },
+    // For the command hardware: show command ROM bank n over slot 1, or null to take it away.
+    showCommand(n) { command = n; bus.remap(); },
+    get command() { return command; },
     mapMemory(map) {
       for (let c = 0; c < 8; c++) {
         if (slots[c] === STOCK) continue;
@@ -60,9 +69,16 @@ export function createMapper({ banks = 0, video = null, commandRom = null } = {}
         map.watch[c] = view && isVideo(slots[c]) ? watcher : null;
         map.fast[c] = 1;
       }
+      if (command !== null) {
+        map.read[1] = romViews[command] ?? bus.open;
+        map.write[1] = bus.sink;
+        map.watch[1] = null;
+        map.fast[1] = 1;
+      }
     },
     // What a slot shows, for the memory map; null when it is the stock machine's.
     describe(c) {
+      if (c === 1 && command !== null) return { kind: `Command ROM bank ${command}`, writable: false };
       const bank = slots[c];
       if (bank === STOCK) return null;
       const hex = bank.toString(16).toUpperCase().padStart(bank > 0xFF ? 4 : 2, '0');
@@ -70,7 +86,7 @@ export function createMapper({ banks = 0, video = null, commandRom = null } = {}
       if (isRom(bank)) return { kind: `Command ROM bank $${hex}`, writable: false };
       return { kind: isVideo(bank) ? `Video RAM bank $${hex}` : `New RAM bank ${ramIndex(bank)}`, writable: !(protect & (1 << c)) };
     },
-    reset() { slots.fill(STOCK); high.fill(0); protect = 0; },
+    reset() { slots.fill(STOCK); high.fill(0); protect = 0; command = null; },
     read(r) {
       if (r >= MEM.high) return slots[r - MEM.high] >> 8;
       if (r < MEM.slot + 8) return slots[r - MEM.slot] & 0xFF;

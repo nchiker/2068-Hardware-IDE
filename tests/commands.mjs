@@ -43,7 +43,7 @@ function enter(m, line, frames = 80) {
   return screenText(m).filter(Boolean).join(' | ');
 }
 const attr = (m) => m.memory.ram[ATTR];
-const stockSlots = (m) => m.added.memory.slots.every((s) => s === 0xFF);
+const stockSlots = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.added.memory.command === null;
 // The lines of a program, then RUN. Says what the screen shows.
 function program(lines, frames = 200, m = machine()) {
   for (const line of lines) enter(m, line, 40);
@@ -197,7 +197,7 @@ function atHandler(m, line) {
     if (addr === 0x0053 && entered !== null) {
       const s = m.cpu.state, word = (at) => m.bus.peek(at) | (m.bus.peek(at + 1) << 8);
       const { a, f, b, c, d, e, h, l, ix, iy, sp } = s;
-      seen.push({ state: JSON.stringify({ a, f, b, c, d, e, h, l, ix, iy, sp, top: word(sp), xptr: word(XPTR), slots: m.added.memory?.slots[1] ?? 0xFF }),
+      seen.push({ state: JSON.stringify({ a, f, b, c, d, e, h, l, ix, iy, sp, top: word(sp), xptr: word(XPTR), slots: m.added.memory?.command ?? 0xFF }),
         t: (m.bus.ticks - entered) / m.bus.clockDiv });
       entered = null;
     }
@@ -264,7 +264,7 @@ for (const [label, first, wanted] of [
   enter(m, '10 *fill 40+1: *fill 42: {STOP}', 40);
   for (const keys of keysFor('{RUN}')) chord(m, keys);
   for (const name of ENTER) { const { row, bit } = MATRIX_KEY[name]; m.keyboard.matrix[row] &= ~(1 << bit); }
-  const s = m.cpu.state, places = new Set(), inBank = () => s.pc >= 0x2000 && s.pc < 0x4000 && m.added.memory.slots[1] !== 0xFF;
+  const s = m.cpu.state, places = new Set(), inBank = () => s.pc >= 0x2000 && s.pc < 0x4000 && m.added.memory.command !== null;
   let watching = false;
   for (let step = 0; step < 600000; step++) {
     if (s.pc === NOT_A_WORD) watching = true;
