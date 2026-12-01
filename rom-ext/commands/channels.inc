@@ -7,14 +7,22 @@
 ; A stream holds the record's offset in CHANS plus 1, as stock's do. Records are found from CURCHL, never kept as
 ; addresses (CHANS moves).
 ; A DRIVER is called in its own bank with B = OPOUT (A = the character), OPIN or OPCLOSE, and HL = its record. It
-; may change AF, BC, DE, HL; it must keep IX, IY, the alternate registers (the caller's BASIC state is there), and
+; may change AF, BC, DE, HL (for OPOUT bank 0 puts A back and clears carry afterwards, as PRINT needs); it must
+; keep IX, IY, the alternate registers (the caller's BASIC state is there), and
 ; must not use RST $10 or report an error while its bank is in (leave first). OPIN: carry and A = a character; no
 ; carry and Z = none yet; no carry and NZ = end of file. It returns with RET.
 
 ; At $3D03 and $3D06 (the doors): a character for, or from, the current channel.
+; After a character out, A is as it came and carry is clear, whatever the driver did: PRINT tests carry after a colour
+; item's last byte (CALL $239C : RET NC at $21C3; found with the window driver).
 chanout:
+        push af
         ld b,OPOUT
-        jr chanuse
+        ld hl,(CURCHL)
+        call chandriver
+        pop af
+        and a
+        jp leave
 chanin: ld b,OPIN
 chanuse:
         ld hl,(CURCHL)
@@ -191,4 +199,54 @@ chanopen:
         ld (hl),e
         inc hl
         ld (hl),d               ; its two bytes
+        ret
+
+; At CHANSHUT (a far call from any bank): every stream on a channel of ours whose letter is C is closed: its driver is
+; told, its record deleted, the stream closed (*mode closes windows this way).
+chanshut:
+        ld b,0                  ; B = the stream's place in STRMS, 0 up
+.next:  push bc
+        ld a,b
+        add a,a
+        ld e,a
+        ld d,0
+        ld hl,STRMS
+        add hl,de               ; HL = its entry
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        dec hl
+        ld a,d
+        or e
+        jr z,.on
+        bit 7,d
+        jr nz,.on
+        push hl
+        ld hl,(CHANS)
+        add hl,de
+        dec hl                  ; HL = the record
+        ld a,(hl)
+        cp low CHOUT
+        jr nz,.notours
+        push hl
+        ld de,RECLETTER
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp c
+        jr nz,.notours
+        call chanfree
+        pop hl
+        xor a
+        ld (hl),a
+        inc hl
+        ld (hl),a               ; the stream is closed
+        jr .on
+.notours:
+        pop hl
+.on:    pop bc
+        inc b
+        ld a,b
+        cp STREAMS
+        jr c,.next
         ret

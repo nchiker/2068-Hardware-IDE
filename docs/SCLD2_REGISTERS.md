@@ -17,6 +17,10 @@
   byte, or the old byte XOR the new one with `OVER` (so `INVERSE` needs nothing); drawn in the colour byte's ink and
   paper (8-15 with `BRIGHT`), with the `OVER` rule of command 10. A write to another cell, or the bank closing, ends
   it. The bank sends this instead of command 10 in modes 1 and 2.
+- **Windows (step B2):** records `$53-$55` and commands 1-4 built. Windows 2-7 start closed (width 0), not whole
+  screen; while one is open the stock view draws nothing in its cells. Command 3 does not scroll as soon as the
+  cursor passes the bottom: the next letter scrolls first (bit 4) or is refused ("window full"), as the QL. Command 4
+  fills in the window's ink, or its paper with parameter 15 bit 0. Record bytes 9-15 are left to the driver.
 - **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
 - **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
   while the bank's code runs the chip uses the ROM's set.

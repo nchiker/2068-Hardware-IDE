@@ -12,6 +12,7 @@ ENTER     equ $0D
 ; Channels (channels.inc, in bank 0). Fixed addresses in bank 0, for the hardware and for other banks.
 CLOSEENTRY equ $2009            ; the close door's JP comes here (core/command-hw.js CLOSE_ENTRY)
 CHANOPEN  equ $200C             ; FARCALL 0,CHANOPEN: put a stream onto a channel of ours
+CHANSHUT  equ $200F             ; FARCALL 0,CHANSHUT: close every stream on a channel of ours with letter C
 CHOUT     equ $3D03             ; a channel record's output and input addresses: the doors (core/command-hw.js)
 CHIN      equ $3D06
 RECLEN    equ 10                ; a channel record of ours: out, in, letter, driver bank, driver, two bytes

@@ -179,7 +179,9 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
 
 // ---- the gate: registers through stock and other banks; which bank wins a name ------------------------------------------
 {
-  const probe = buildCommands(homeRom, [...SOURCES, fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url)), fileURLToPath(new URL('commands-probe-f3.asm', import.meta.url))]);
+  // The probe that is called (commands-probe-f3) must be bank 3, just after the three standard banks: the other
+  // probe calls bank 3.
+  const probe = buildCommands(homeRom, [...SOURCES, fileURLToPath(new URL('commands-probe-f3.asm', import.meta.url)), fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url))]);
   const m = fitted(both, probe.rom);
   const screen = enter(m, '*probe', 100);
   const noted = (at) => Buffer.from(m.memory.ram.subarray(at, at + 8)).toString('hex');
@@ -198,7 +200,7 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   const many = buildCommands(homeRom, [...SOURCES, f3, f3, ...Array(8).fill(f3), fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url))]);
   const m = fitted(both, many.rom);
   const screen = enter(m, '*probe', 100);
-  check('thirteen command banks: a name in the last one is found and calls another bank', m.added.memory.romBanks === 13 && screen.includes('0 OK') && Buffer.from(m.memory.ram.subarray(0xF000, 0xF008)).toString('hex') === 'c35a34127856bc9a' && allStock(m), `${m.added.memory.romBanks} ${screen}`);
+  check('fourteen command banks: a name in the last one is found and calls another bank', m.added.memory.romBanks === 14 && screen.includes('0 OK') && Buffer.from(m.memory.ram.subarray(0xF000, 0xF008)).toString('hex') === 'c35a34127856bc9a' && allStock(m), `${m.added.memory.romBanks} ${screen}`);
 }
 
 // ---- NEW turns new parts off without the * commands too ---------------------------------------------------------------

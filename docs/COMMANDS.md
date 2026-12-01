@@ -102,6 +102,8 @@ shows only that the hardware's watching does no harm there.
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
   part of the door part (`core/doors.js`), fitted with any new part.
+- **Windows (2026-12-01, bank 2):** `*window #n,left,top,width,height`, `*cls #n[,part]`, `*scroll #n,rows`,
+  `*pan #n,columns`; `PRINT #n` to a window. Details: `MACHINE_PLAN.md` 4.4 (B2) and the top of `bank-f2.asm`.
 - **Channels (2026-12-01):** bank 0 runs channels of ours (`channels.inc`): output and input doors at `$3D03` and
   `$3D06`, a close door at `$13CD`, `CHANOPEN` (`$200C`) for other banks. Drivers live in any bank; their rules are
   at the top of `channels.inc`. Details: `MACHINE_PLAN.md` 4.7. **Every memory slot goes back to stock,** a

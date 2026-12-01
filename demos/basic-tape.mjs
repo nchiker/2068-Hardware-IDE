@@ -15,7 +15,7 @@ const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RES
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
   ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
   ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
-  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC]];
+  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -82,6 +82,8 @@ export const VIDEO_DEMO = [
   [50, '*MODE 1: PRINT "THIS IS MODE 1": CIRCLE 128,80,60: PAUSE 90'],
   // Step B: two inks in one character cell, OVER 1, no colour clash.
   [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
+  // B2: a window in the QL's style, scrolling on its own beside the main screen.
+  [57, '*MODE 2: *WINDOW #4,18,1,13,8: FOR i=1 TO 24: POKE 23692,255: PRINT #4; INK i-6*(i>6)-6*(i>12)-6*(i>18);"WINDOW LINE ";i: PRINT "MAIN ";i: NEXT i: PAUSE 150: CLOSE #4'],
   [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
   [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
   [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];

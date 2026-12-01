@@ -224,6 +224,16 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   in block RAM read by the display for `FLASH`; the bank's open/close signal from the door part. Engine speed is
   invented (14 million pixels a second for letters and copies). Not tried on a Pi 400.
 - **B2:** windows **as streams, in the QL's style** (owner, 2026-11-30): `*window #n,left,top,width,height` opens stream n (4-15) on a chip window; `PRINT #n` carries colours and `AT`; a window keeps its colours; `*cls #n[,part]` (QL parts 0-4), `*scroll #n`, `*pan #n`; full windows scroll silently; `NEW` and `*mode` close them. The stock view's place. Details: `STATUS.md`, B2 section.
+  **Built 2026-12-01 (simulator):** `*window #n,left,top,width,height` (streams 4-15, modes 1 and 2), `*cls #n[,part]`,
+  `*scroll #n,rows`, `*pan #n,columns` in command bank 2 (`rom-ext/commands/bank-f2.asm`), with the window driver
+  (letters, keywords, block graphics, user graphics; `INK`/`PAPER` 0-7, `FLASH`/`BRIGHT`/`INVERSE`/`OVER` 0-1,
+  `AT`, `TAB`, `,`, ENTER, with stock's reports) and a copy of the font; the chip's window records and commands
+  1-4; the stock view clipped around open windows; `*mode` closes windows. `tests/windows.mjs` 21. The lab's BASIC
+  video demo shows a window beside the main screen (line 57). **Speed:** a print-heavy loop is about 30% slower to a
+  window than to the main screen (105 frames against 81). **Not built:** `INPUT #n` (report J), placing the stock
+  view (`*stockscreen`: matters with the bigger screens of step D), `INK`/`PAPER` 8 and 9 and `FLASH`/`BRIGHT` 8
+  (report K, until step C). **FPGA (not designed):** 8 x 16 bytes of window records, a 768-bit "covered" map
+  recomputed when a window moves, the engine's clear, scroll, box and cursor letter. Not tried on a Pi 400.
 - **C:** colours 0-255, drawing through the chip, answers, `*palette`, `*box`, `*copy`.
 - **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
 - **E:** two pictures, view offset, sprites.

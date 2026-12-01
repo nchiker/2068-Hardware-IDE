@@ -18,6 +18,8 @@ ATTRBYTES   equ 768
         jp chanclose            ; the close door (channels.inc)
         ASSERT $ == CHANOPEN
         jp chanopen             ; for other banks
+        ASSERT $ == CHANSHUT
+        jp chanshut
 names:  db "put",0
         dw put
         db "get",0

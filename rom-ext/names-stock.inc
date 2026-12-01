@@ -12,6 +12,8 @@ FP2A      equ $3193             ; take a number off the calculator's stack: A; c
 REPORTB   equ $1F29             ; "Integer out of range"
 ENDOFFILE equ $11DF             ; "End of file"
 IOERROR   equ $2567             ; "Invalid I/O device"
+REPORTK   equ $23EE             ; "K Invalid colour"
+STKA      equ $30E6             ; put A on the calculator's stack
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
 DELREC    equ $1750             ; delete BC bytes at HL, moving what follows down and the pointers with it

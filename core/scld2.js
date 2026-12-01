@@ -18,6 +18,10 @@
 // The engine (commands) is busy for the time its pixels take at the invented rates below; a register write while it
 // is busy makes the processor wait. Of version 2's registers, those not listed under VID read 0.
 //
+// WINDOWS (step B2): eight window records (window 0 is the stock view; 2-7 programs' windows, opened by *window in the
+// QL's style through a channel driver); commands 1 clear, 2 scroll up, 3 a letter at the window's cursor (a new line
+// at the bottom waits for the next letter, then the window scrolls if its bit 4 says so), 4 a box in ink or paper.
+// While a window 2-7 is open, the stock view draws nothing in its cells.
 // In an FPGA: the video logic sees the processor's writes to 16384-23295 and marks a cell (768 bits, twice: marked
 // and held); for a letter coming it also needs the byte each write replaces (stock RAM inside the FPGA, read first,
 // or a copy of the 6K of pixels); a small engine draws marked cells, letters and copies into video RAM; the cell records (768 x 3 bytes)
@@ -33,11 +37,11 @@ import { MASTER_HZ } from './clock.js';
 export const VIDEO_PART_BIT = 1, VIDEO_VERSION = 2;
 export const VID = {
   version: 0x40, mode: 0x41, entry: 0x42, colour: 0x43, banks: 0x44, link: 0x45, regset: 0x4A, coming: 0x4B,
-  pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, aindex: 0x56, adata: 0x57,
+  pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, rindex: 0x54, rdata: 0x55, aindex: 0x56, adata: 0x57,
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, copy: 5, letter: 10 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, letter: 10 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 const SCREEN = 0x4000, ATTRS = 0x5800, SCREEN_END = 0x5B00, LOG_LENGTH = 40, CELLS = 768;
 export const VIDEO_BANKS = 6, VRAM_SIZE = VIDEO_BANKS * BANK_SIZE;
@@ -64,7 +68,7 @@ export function createScld2(scld) {
   let mode = 0, entry = 0, part = 0, link = 0, regset = 0, viewLeft = 0, viewTop = 0, viewScale = 0;
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
   const sets = [0, 1].map(() => ({ index: 0, params: new Uint8Array(32), window: 0 }));
-  let bankIn = false, status = 0, busyUntil = 0;
+  let bankIn = false, status = 0, busyUntil = 0, rindex = 0;
   // A letter coming ($4B): null, or { over, cell, rows } until its colour byte is written.
   let coming = null;
   const told = new Uint8Array(32);                          // a letter's parameters, as command 10 takes them
@@ -110,7 +114,9 @@ export function createScld2(scld) {
     const left = viewLeft * 8 + col * 8 * wide, top = viewTop * 8 + y * tall;
     for (let dy = 0; dy < tall && top + dy < height; dy++) {
       const line = (top + dy) * lineBytes;
+      const rowCells = ((top + dy) >> 3) * 32;
       for (let i = 0, x = left; i < 8 * wide && x < width; i++, x++) {
+        if (covered[rowCells + (x >> 3)]) continue;          // an open window lies here
         const colour = bits & (0x80 >> (i >> (wide - 1))) ? ink : paper;
         if (colours === 256) ram[line + x] = colour;
         else { const at = line + (x >> 1); ram[at] = x & 1 ? (ram[at] & 0xF0) | colour : (ram[at] & 0x0F) | (colour << 4); }
@@ -135,7 +141,8 @@ export function createScld2(scld) {
     const wide = viewScale & 1 ? 2 : 1, tall = viewScale & 2 ? 2 : 1, at = pictureCell(col, row);
     if (at < 0) return;
     for (let dr = 0; dr < tall; dr++) for (let dc = 0; dc < wide; dc++) {
-      if ((at & 31) + dc < 32 && (at >> 5) + dr < 24) setRecord(at + dr * 32 + dc, (attribute & 7) | bright, ((attribute >> 3) & 7) | bright, flags);
+      const cell = at + dr * 32 + dc;
+      if ((at & 31) + dc < 32 && (at >> 5) + dr < 24 && !covered[cell]) setRecord(cell, (attribute & 7) | bright, ((attribute >> 3) & 7) | bright, flags);
     }
   }
   const watching = () => mode !== 0 && (link & LINK.watch) !== 0;
@@ -185,7 +192,7 @@ export function createScld2(scld) {
     told[28] = (coming.over ? 2 : 0) | (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0);
     coming = null;
     flush();                                                 // the picture up to date before OVER reads it
-    letter(told);
+    letter(told, STOCK_VIEW);
     if (marks[cell] === 2) marks[cell] = 0;
     if (scld.bus) busyUntil = scld.bus.ticks + ticksFor(64, COPY_RATE);
     return true;
@@ -234,19 +241,43 @@ export function createScld2(scld) {
     }
   }
 
+  // ---- windows (step B2) -------------------------------------------------------------------------------------------
+  // Eight records of 16 bytes (docs/SCLD2_REGISTERS.md, "Windows"): 0 left column, 1 top row, 2 width, 3 height (cells),
+  // 4 cursor column, 5 cursor row, 6 ink, 7 paper, 8 flags (0 INVERSE, 1 OVER, 2 BRIGHT, 3 FLASH, 4 scrolls by
+  // itself), 9-15 kept for the driver. Window 0 is the stock view; 1 is kept; 2-7 are programs' windows, closed (width
+  // 0) at reset. While a window 2-7 is open, the stock view does not draw in its cells (the owner's choice for modes
+  // 1 and 2, where every window lies on the stock view).
+  const windows = Array.from({ length: 8 }, () => new Uint8Array(16));
+  const covered = new Uint8Array(CELLS);                    // picture cells inside an open window 2-7
+  function resetWindows() {
+    windows.forEach((w, n) => { w.fill(0); w[2] = n < 2 ? 32 : 0; w[3] = n < 2 ? 24 : 0; w[7] = 7; });
+    covered.fill(0);
+  }
+  function cover() {
+    covered.fill(0);
+    for (let n = 2; n < 8; n++) {
+      const w = windows[n];
+      for (let r = w[1]; r < Math.min(24, w[1] + w[3]); r++) for (let c = w[0]; c < Math.min(32, w[0] + w[2]); c++) covered[r * 32 + c] = 1;
+    }
+  }
+  // The selected window's box on the picture, in pixels, cut to the picture.
+  function windowBox(n = current().window) {
+    if (n === 0) return { left: viewLeft * 8, top: viewTop * 8, width: 256 - viewLeft * 8, height: 192 - viewTop * 8, stock: true };
+    const w = windows[n];
+    return { left: w[0] * 8, top: w[1] * 8, width: Math.max(0, Math.min(w[2], 32 - w[0])) * 8, height: Math.max(0, Math.min(w[3], 24 - w[1])) * 8, stock: false };
+  }
+  const STOCK_VIEW = 0;
+
   // ---- the engine -------------------------------------------------------------------------------------------------
-  // Window 0 is the stock view at normal size (B2 adds the others and doubled views).
-  const windowBox = () => ({ left: viewLeft * 8, top: viewTop * 8, width: 256, height: 192 });
-  function letter(p) {
-    const { left, top } = windowBox(), col = p[24], row = p[25];
-    const mask = MODES[mode].colours === 256 ? 0xFF : 0x0F;
-    const ink = p[26] & mask, paper = p[27] & mask, flags = p[28];
-    if (col >= 32 || row >= 24) return;
-    const x0 = left + col * 8, y0 = top + row * 8, cell = (y0 >> 3) * 32 + (x0 >> 3);
-    if (x0 >= 256 || y0 >= 192) return;
+  // A letter at column, row of window `n`, in ink, paper and flags (0 INVERSE, 1 OVER, 2 BRIGHT, 3 FLASH).
+  function drawLetter(n, col, row, pattern, ink, paper, flags) {
+    const box = windowBox(n);
+    if (col * 8 >= box.width || row * 8 >= box.height) return 0;
+    const x0 = box.left + col * 8, y0 = box.top + row * 8, cell = (y0 >> 3) * 32 + (x0 >> 3);
+    if (box.stock && covered[cell]) return 0;
     const oldPaper = recPaper[cell], inverse = flags & 1 ? 0xFF : 0, over = flags & 2;
     for (let dy = 0; dy < 8; dy++) {
-      const bits = p[16 + dy] ^ inverse;
+      const bits = pattern[dy] ^ inverse;
       for (let dx = 0; dx < 8; dx++) {
         const on = bits & (0x80 >> dx);
         if (over) { if (on) setPixel(x0 + dx, y0 + dy, getPixel(x0 + dx, y0 + dy) === oldPaper ? ink : paper); }
@@ -254,22 +285,45 @@ export function createScld2(scld) {
       }
     }
     setRecord(cell, ink, paper, flags & 0x0C);
-    const stockCell = row * 32 + col;                        // its held stock writes are drawn now
-    if (marks[stockCell] === 2) marks[stockCell] = 0;
     seen.letters++;
     return 64;
   }
-  // Copy a box of the window to another place in it; whole cells take their records. Overlaps come out right.
-  function copy(p) {
-    const { left, top, width, height } = windowBox();
-    const x = s16(p[0], p[1]), y = s16(p[2], p[3]), w = s16(p[4], p[5]), h = s16(p[6], p[7]);
-    const tx = s16(p[8], p[9]), ty = s16(p[10], p[11]);
+  const colourMask = () => (MODES[mode].colours === 256 ? 0xFF : 0x0F);
+  // Command 10 (and a letter coming, $4B, always in the stock view): everything in the parameters.
+  function letter(p, n = current().window) {
+    const mask = colourMask(), col = p[24], row = p[25];
+    const done = drawLetter(n, col, row, p.subarray(16, 24), p[26] & mask, p[27] & mask, p[28]);
+    if (n === STOCK_VIEW && col < 32 && row < 24 && marks[row * 32 + col] === 2) marks[row * 32 + col] = 0;   // its held writes are drawn now
+    return done;
+  }
+  // Fill a box of window n (pixels, from its top left) in colour; whole cells get the window's colours as records.
+  function fillBox(n, x, y, w, h, colour) {
+    const box = windowBox(n), rec = windows[n];
+    let pixels = 0;
+    for (let dy = Math.max(0, y); dy < Math.min(box.height, y + h); dy++) for (let dx = Math.max(0, x); dx < Math.min(box.width, x + w); dx++) {
+      const px = box.left + dx, py = box.top + dy;
+      if (box.stock && covered[(py >> 3) * 32 + (px >> 3)]) continue;
+      setPixel(px, py, colour); pixels++;
+    }
+    if (!((x | y | w | h) & 7)) {
+      for (let r = Math.max(0, y >> 3); r < Math.min(box.height >> 3, (y + h) >> 3); r++) for (let c = Math.max(0, x >> 3); c < Math.min(box.width >> 3, (x + w) >> 3); c++) {
+        const cell = ((box.top >> 3) + r) * 32 + (box.left >> 3) + c;
+        if (!(box.stock && covered[cell])) setRecord(cell, rec[6] & colourMask(), rec[7] & colourMask(), rec[8] & 0x0C);
+      }
+    }
+    return pixels;
+  }
+  // Copy a box of window n to another place in it; whole cells take their records. Overlaps come out right. What
+  // would come from outside the window, or land outside it, is left out.
+  function copyBox(n, x, y, w, h, tx, ty) {
+    const { left, top, width, height, stock } = windowBox(n);
     const inside = (px, py) => px >= 0 && py >= 0 && px < width && py < height;
+    const free = (px, py) => !stock || !covered[((top + py) >> 3) * 32 + ((left + px) >> 3)];
     const rows = [...Array(Math.max(h, 0)).keys()], cols = [...Array(Math.max(w, 0)).keys()];
     if (ty > y) rows.reverse();
     if (tx > x) cols.reverse();
     for (const dy of rows) for (const dx of cols) {
-      if (!inside(x + dx, y + dy) || !inside(tx + dx, ty + dy)) continue;
+      if (!inside(x + dx, y + dy) || !inside(tx + dx, ty + dy) || !free(x + dx, y + dy) || !free(tx + dx, ty + dy)) continue;
       setPixel(left + tx + dx, top + ty + dy, getPixel(left + x + dx, top + y + dy));
     }
     if (!((x | y | w | h | tx | ty) & 7)) {                  // whole cells: their records go with them
@@ -277,26 +331,60 @@ export function createScld2(scld) {
       if (ty > y) cr.reverse();
       if (tx > x) cc.reverse();
       for (const r of cr) for (const c of cc) {
+        if (!inside(x + c * 8, y + r * 8) || !inside(tx + c * 8, ty + r * 8) || !free(x + c * 8, y + r * 8) || !free(tx + c * 8, ty + r * 8)) continue;
         const from = ((top + y) / 8 + r) * 32 + (left + x) / 8 + c, to = ((top + ty) / 8 + r) * 32 + (left + tx) / 8 + c;
-        if (!inside(x + c * 8, y + r * 8) || !inside(tx + c * 8, ty + r * 8)) continue;
         setRecord(to, recInk[from], recPaper[from], recFlags[from]);
-        // A copy made while the bank is in settles its destination: stock's own moves there are not drawn.
+        // In the stock view, a copy made while the bank is in settles its destination: stock's own moves there are
+        // not drawn.
         const stockCell = (ty / 8 + r) * 32 + tx / 8 + c;
-        if (bankIn && stockCell >= 0 && stockCell < CELLS) { if (marks[stockCell] !== 2) held.push(stockCell); marks[stockCell] = 3; }
+        if (stock && bankIn && stockCell >= 0 && stockCell < CELLS) { if (marks[stockCell] !== 2) held.push(stockCell); marks[stockCell] = 3; }
       }
     }
-    seen.copies++;
     return Math.max(w, 0) * Math.max(h, 0);
+  }
+  function copy(p, n = current().window) {
+    seen.copies++;
+    return copyBox(n, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), s16(p[8], p[9]), s16(p[10], p[11]));
+  }
+  // Scroll window n up by `rows` cells; the bottom is cleared to its paper.
+  function scrollUp(n, rows) {
+    const { width, height } = windowBox(n), by = Math.min(rows, height >> 3) * 8;
+    return copyBox(n, 0, by, width, height - by, 0, 0) + fillBox(n, 0, height - by, width, by, windows[n][7] & colourMask());
+  }
+  // Command 3: a letter at window n's cursor, which then moves on. A cursor past the right edge goes to the next row;
+  // past the bottom, the window scrolls first if it scrolls by itself (bit 4), else "window full" and nothing is
+  // drawn. So a new line at the bottom waits for the next letter, as on the QL.
+  function cursorLetter(p, n) {
+    const w = windows[n], cols = Math.min(w[2], 32 - w[0]), rows = Math.min(w[3], 24 - w[1]);
+    if (n < 2 || !cols || !rows) { status |= STATUS.refused; return 0; }
+    let pixels = 0;
+    if (w[4] >= cols) { w[4] = 0; w[5]++; }
+    if (w[5] >= rows) {
+      if (!(w[8] & 0x10)) { status |= STATUS.full | STATUS.refused; return 0; }
+      pixels += scrollUp(n, w[5] - rows + 1);
+      w[5] = rows - 1;
+    }
+    const mask = colourMask(), bright = MODES[mode].colours === 16 && w[8] & 4 ? 8 : 0;
+    pixels += drawLetter(n, w[4], w[5], p.subarray(16, 24), (w[6] | bright) & mask, (w[7] | bright) & mask, w[8]);
+    w[4]++;
+    return pixels;
   }
   function command(n, tick) {
     status = 0;
     if (n === COMMAND.stop) { busyUntil = 0; return; }
     if (!mode) { status = STATUS.refused; return; }
     flush();                                                 // the picture must be up to date before it is drawn on
-    const p = current().params;
-    let pixels;
-    if (n === COMMAND.letter) pixels = letter(p) ?? 0;
-    else if (n === COMMAND.copy) pixels = copy(p);
+    const set = current(), p = set.params, w = set.window, rec = windows[w];
+    let pixels = 0;
+    if (n === COMMAND.clear) {
+      const { width, height } = windowBox(w);
+      pixels = fillBox(w, 0, 0, width, height, rec[7] & colourMask());
+      rec[4] = rec[5] = 0;
+    } else if (n === COMMAND.scroll) { pixels = scrollUp(w, p[13]); if (rec[5] >= p[13]) rec[5] -= p[13]; status &= ~STATUS.full; }
+    else if (n === COMMAND.cursorLetter) pixels = cursorLetter(p, w);
+    else if (n === COMMAND.box) pixels = fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), (p[15] & 1 ? rec[7] : rec[6]) & colourMask());
+    else if (n === COMMAND.letter) pixels = letter(p, w);
+    else if (n === COMMAND.copy) pixels = copy(p, w);
     else { status = STATUS.refused; return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
     if (n === COMMAND.copy) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
@@ -315,6 +403,7 @@ export function createScld2(scld) {
     get link() { return link; },
     get regset() { return regset; },
     record: (cell) => ({ ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell] }),
+    windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
     // Told by the video ROM part (core/fit): the second ROM switch, and when the screen bank opens and closes.
     onRom: null,
     bankShown(shown) {
@@ -334,6 +423,7 @@ export function createScld2(scld) {
       scld.picture = mode ? paint : null;
       viewLeft = viewTop = viewScale = 0;
       busyUntil = 0;
+      resetWindows();                                        // a mode write resets all windows
       clearRecords();
       follow();
       redrawView();
@@ -368,6 +458,8 @@ export function createScld2(scld) {
       if (r === VID.pdata) { const s = current(), v = s.params[s.index]; s.index = (s.index + 1) & 31; return v; }
       if (r === VID.command) return status | (tick < busyUntil ? STATUS.busy : 0);
       if (r === VID.window) return current().window;
+      if (r === VID.rindex) return rindex;
+      if (r === VID.rdata) { waitFree(tick); const v = windows[current().window][rindex]; rindex = (rindex + 1) & 15; return v; }
       if (r === VID.adata) { waitFree(tick); return 0; }        // answers: step C
       if (r === VID.viewLeft) return viewLeft;
       if (r === VID.viewTop) return viewTop;
@@ -394,6 +486,14 @@ export function createScld2(scld) {
         scld.runTo(tick);
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
+      else if (r === VID.rindex) rindex = value & 15;
+      else if (r === VID.rdata) {
+        waitFree(tick);
+        const n = current().window;
+        windows[n][rindex] = value;
+        if (n >= 2 && rindex < 4) cover();                   // a window 2-7 moved or changed size
+        rindex = (rindex + 1) & 15;
+      }
       else if (r === VID.viewLeft || r === VID.viewTop || r === VID.viewScale) {
         scld.runTo(tick);
         const next = r === VID.viewScale ? value & 3 : value;

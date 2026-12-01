@@ -42,6 +42,10 @@ setmode:
         ld a,c
         cp MODES
         jp nc,outofrange
+        push bc
+        ld c,'w'                ; windows close: their streams too (docs/STATUS.md, B2 decisions)
+        FARCALL 0,CHANSHUT
+        pop bc
         ld b,VMODE              ; the mode first: writing it puts the stock view back at the top left
         call setreg
         ld a,c
