@@ -109,7 +109,11 @@
   "set now" means not the cell's recorded paper; `OVER` turns it over, `OVER` with `INVERSE` leaves it. A set point
   takes the ink and makes it the cell's ink; a cleared one takes the recorded paper. `BRIGHT`/`FLASH` go to the
   record (V). It differs from stock only where ink and paper are the same colour (accepted, step C decision 1).
-- **Command 10 applies `BRIGHT`** (flags bit 2: colours 0-7 become 8-15), in every mode (V).
+- **Command 10 applies `BRIGHT`** (flags bit 2: colours 0-7 become 8-15), in every mode (V). "0-7" is the colour as
+  given, before a 16-colour mode cuts it to 4 bits, as in the other commands. D1 first shaded after the cut, which
+  made a "letter coming" in mode 1 `BRIGHT` twice for a current colour such as 150 (only machine code can set one there);
+  fixed after the code review, found by `tests/scld2-old.mjs`.
+- **A mode write also ends a letter or pixel coming and colour fill** (V: `tests/scld2-old.mjs` allows for it).
 - **`$5D`, the coordinates' high bits** (new, owner's step D decision 5): bit 0 = x bit 8, bit 1 = y bit 8; other bits
   read 0. **One copy in each register set,** like the parameters; `$4A` and the screen bank pick (V). A mode write and
   reset clear both. The chip does not use it: it is storage for the ROM (from D3), stock `COORDS` keeping the low bytes.

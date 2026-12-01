@@ -145,7 +145,7 @@ export function createScld2(scld) {
   const marks = new Uint8Array(STOCK_CELLS);
   const marked = [], held = [];
   // For the lab, not part of the machine: what the chip was told, and how much of the stock screen it followed.
-  const log = [], seen = { bitmap: 0, attribute: 0, redraws: 0, letters: 0, copies: 0, held: 0, waits: 0, waitTicks: 0, pixels: 0, filled: 0, repainted: 0, points: 0 };
+  const log = [], seen = { bitmap: 0, attribute: 0, redraws: 0, letters: 0, copies: 0, held: 0, waits: 0, waitTicks: 0, pixels: 0, filled: 0, repainted: 0, points: 0, blockLines: 0 };
   const note = (words) => { log.push(words); if (log.length > LOG_LENGTH) log.shift(); };
   const current = () => sets[regset & 1 || bankIn ? 1 : 0];
   const rom = sets[1].params;                               // the current colours (COLOURS_AT)
@@ -267,7 +267,7 @@ export function createScld2(scld) {
     const cell = coming.cell, bright = value & 0x40;
     told.set(coming.rows, 16);
     told[24] = cell & 31; told[25] = cell >> 5;
-    told[26] = shade(rom[COLOURS_AT.tempInk], bright); told[27] = shade(rom[COLOURS_AT.tempPaper], bright);
+    told[26] = rom[COLOURS_AT.tempInk]; told[27] = rom[COLOURS_AT.tempPaper];     // command 10 applies BRIGHT
     told[28] = (coming.over ? 2 : 0) | (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0);
     coming = null;
     flush();                                                 // the picture up to date before OVER reads it
@@ -435,8 +435,9 @@ export function createScld2(scld) {
   // Command 10 (and a letter coming, $4B, always in the stock view): everything in the parameters. BRIGHT (flags bit
   // 2) picks 8-15 for colours 0-7.
   function letter(p, n = current().window) {
-    const mask = colourMask(), col = p[24], row = p[25], bright = p[FLAGS_AT] & 4;
-    const done = drawLetter(n, col, row, p.subarray(16, 24), shade(p[26] & mask, bright), shade(p[27] & mask, bright), p[FLAGS_AT]);
+    const col = p[24], row = p[25], bright = p[FLAGS_AT] & 4;
+    // Shaded once, from the colour as given, as everywhere else: shade() cuts it to the mode's colours afterwards.
+    const done = drawLetter(n, col, row, p.subarray(16, 24), shade(p[26], bright), shade(p[27], bright), p[FLAGS_AT]);
     // Its held writes are drawn now.
     if (stockSized() && n === STOCK_VIEW && col < 32 && row < 24 && marks[row * 32 + col] === 2) marks[row * 32 + col] = 0;
     return done;
@@ -487,6 +488,7 @@ export function createScld2(scld) {
   // Fill picture line py, pixels from a up to b.
   function fillRun(py, a, b, colour) {
     if (device.perPixel) { for (let px = a; px < b; px++) setPixel(px, py, colour); return; }
+    seen.blockLines++;
     const at = py * shapeNow.lineBytes;
     if (shapeNow.colours === 256) { ram.fill(colour, at + a, at + b); return; }
     if (a & 1) setPixel(a++, py, colour);                    // 16 colours: an odd pixel at either end shares its byte
@@ -565,6 +567,7 @@ export function createScld2(scld) {
   // reads each piece before it is written over.
   const pieces = [];
   function copyLine(box, x, sy, tx, dyLine, x0, x1, perByte, free, back) {
+    seen.blockLines++;
     const source = (box.top + sy) * shapeNow.lineBytes, target = (box.top + dyLine) * shapeNow.lineBytes;
     const move = (a, b) => ram.copyWithin(target + (box.left + tx + a) / perByte, source + (box.left + x + a) / perByte, source + (box.left + x + b) / perByte);
     if (!box.clipped || !anyCovered) { move(x0, x1); return; }

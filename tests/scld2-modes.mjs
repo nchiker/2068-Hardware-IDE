@@ -378,12 +378,70 @@ for (const mode of NEW_MODES) {
     [at(80, 0), at(96, 0), at(98, 0), at(112, 0)].join());
 }
 
-// ---- block copies give the same picture as the pixel-by-pixel path ---------------------------------------------------
+// ---- block copies give the same picture as the pixel-by-pixel path, and both what a plain reference gives -----------
+// The reference knows nothing of the chip's clipping sums or its order of copying: it takes a copy of the picture as it
+// was, and then goes through EVERY pixel (and cell) asked for, testing each on its own: inside the window where it is
+// read and where it lands, and, for window 0, in no open window at either place. So a wrong clip in the chip, which
+// both of its paths share, shows here.
+function referenceOf(mode) {
+  const { width, height, colours, cols, rows } = MODES[mode];
+  const read = (chip) => {
+    const pixels = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) pixels[y * width + x] = pixelOf(chip, mode, x, y);
+    return { pixels, records: Array.from({ length: cols * rows }, (_, n) => chip.record(n)), beyond: Buffer.from(chip.ram.slice(MODES[mode].lineBytes * height)) };
+  };
+  // windows: the records of 2 and 3 as [left, top, width, height] in cells. n: the window drawn in, 0 or 3.
+  function apply(state, { op, n, box: [x, y, w, h], to: [tx, ty], scroll, windows, inks }) {
+    const areas = [windows[2], windows[3]].map(([l, t, wide, high]) => ({ l: l * 8, t: t * 8, r: Math.min(width, (l + wide) * 8), b: Math.min(height, (t + high) * 8) }));
+    const area = n === 0 ? { l: 0, t: 0, r: width, b: height } : areas[1];
+    const wide = area.r - area.l, high = area.b - area.t;
+    const open = (px, py) => n === 0 && areas.some((a) => a.r > a.l && a.b > a.t && px >= a.l && px < a.r && py >= a.t && py < a.b);
+    // (px, py) counted from the window's corner: may it be read or written?
+    const usable = (px, py) => px >= 0 && py >= 0 && px < wide && py < high && !open(area.l + px, area.t + py);
+    const cellIndex = (px, py) => ((area.t + py) >> 3) * cols + ((area.l + px) >> 3);
+    const shaded = (c, flags) => (flags & 4 && c < 8 ? c | 8 : c) & (colours - 1);
+    const move = (x, y, w, h, tx, ty) => {
+      const old = state.pixels.slice(), records = state.records.slice();
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
+        if (usable(x + dx, y + dy) && usable(tx + dx, ty + dy)) state.pixels[(area.t + ty + dy) * width + area.l + tx + dx] = old[(area.t + y + dy) * width + area.l + x + dx];
+      }
+      if ([x, y, w, h, tx, ty].some((v) => v % 8)) return;
+      for (let dy = 0; dy < h; dy += 8) for (let dx = 0; dx < w; dx += 8) {
+        if (usable(x + dx, y + dy) && usable(tx + dx, ty + dy)) state.records[cellIndex(tx + dx, ty + dy)] = records[cellIndex(x + dx, y + dy)];
+      }
+    };
+    const fill = (x, y, w, h, colour) => {
+      for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (usable(x + dx, y + dy)) state.pixels[(area.t + y + dy) * width + area.l + x + dx] = shaded(colour, inks.flags);
+      if ([x, y, w, h].some((v) => v % 8)) return;
+      for (let dy = 0; dy < h; dy += 8) for (let dx = 0; dx < w; dx += 8) {
+        if (usable(x + dx, y + dy)) state.records[cellIndex(x + dx, y + dy)] = { ink: shaded(inks.ink, inks.flags), paper: shaded(inks.paper, inks.flags), flags: inks.flags & 0x0C };
+      }
+    };
+    if (op === COMMAND.copy) move(x, y, w, h, tx, ty);
+    else if (op === COMMAND.box) fill(x, y, w, h, inks.ink);
+    else {
+      const by = Math.min(scroll, high >> 3) * 8;
+      move(0, by, wide, high - by, 0, 0);
+      fill(0, high - by, wide, by, inks.paper);
+    }
+  }
+  // null, or what of the chip differs from the reference's state.
+  function differs(chip, state) {
+    const now = read(chip);
+    const at = now.pixels.findIndex((v, i) => v !== state.pixels[i]);
+    if (at >= 0) return `pixel ${at % width},${(at / width) | 0}: ${now.pixels[at]} for ${state.pixels[at]}`;
+    const cell = now.records.findIndex((a, i) => { const b = state.records[i]; return a.ink !== b.ink || a.paper !== b.paper || a.flags !== b.flags; });
+    if (cell >= 0) return `record of cell ${cell % cols},${(cell / cols) | 0}`;
+    return now.beyond.equals(state.beyond) ? null : 'video memory beyond the picture';
+  }
+  return { read, apply, differs };
+}
 for (const mode of [1, 2, 3, 4, 5, 6]) {
   const fast = bare(), slow = bare();
   slow.chip.perPixel = true;
   const { width, height, cols, rows } = MODES[mode];
-  let seed = mode * 99, wrong = 0, pixelsDiffer = 0, boxes = 0, example = '';
+  const reference = referenceOf(mode);
+  let seed = mode * 99, wrong = 0, copyCountsDiffer = 0, boxes = 0, example = '';
   const random = (n) => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return (seed >> 16) % n; };
   for (const c of [fast, slow]) c.set(VID.mode, mode);
   for (let i = 0; i < fast.chip.ram.length; i++) fast.chip.ram[i] = slow.chip.ram[i] = (i * 31 + (i >> 8) * 7 + mode) & 255;
@@ -392,6 +450,7 @@ for (const mode of [1, 2, 3, 4, 5, 6]) {
     for (let n = 0; n < cols * rows; n++) { const a = fast.chip.record(n), b = slow.chip.record(n); if (a.ink !== b.ink || a.paper !== b.paper || a.flags !== b.flags) return false; }
     return true;
   };
+  const state = reference.read(fast.chip);
   for (let i = 0; i < 400; i++) {
     // Alignments in turn: any pixel, even pixels (whole bytes in 16 colours), whole cells. Windows open in half.
     const unit = [1, 2, 8][i % 3], round = (v) => Math.floor(v / unit) * unit;
@@ -401,9 +460,11 @@ for (const mode of [1, 2, 3, 4, 5, 6]) {
     const open = i % 4 >= 2;
     const covering = [random(cols - 4), random(rows - 4), 1 + random(12), 1 + random(8)];
     const set = random(2), window = i % 11 === 0 ? 3 : 0, op = i % 6 === 5 ? COMMAND.box : i % 13 === 12 ? COMMAND.scroll : COMMAND.copy;
+    const windows = { 2: open ? covering : [0, 0, 0, 0], 3: [3, 2, cols - 6, rows - 4] };
+    const inks = window ? { ink: i % 16, paper: 9, flags: set ? 4 : 0 } : { ink: i % 16, paper: 9, flags: 8 };
     const results = [fast, slow].map((c) => {
-      c.set(VID.window, 2); c.record(0, open ? covering : [0, 0, 0, 0]);
-      c.set(VID.window, 3); c.record(0, [3, 2, cols - 6, rows - 4, 0, 0, i % 16, 9, set ? 4 : 0]);
+      c.set(VID.window, 2); c.record(0, windows[2]);
+      c.set(VID.window, 3); c.record(0, [...windows[3], 0, 0, i % 16, 9, set ? 4 : 0]);
       c.set(VID.window, window);
       if (!window) c.record(6, [i % 16, 9, 8]);
       c.box(x, y, w, h); c.to(tx, ty); c.params(13, [1 + (i % 5)]);
@@ -412,19 +473,22 @@ for (const mode of [1, 2, 3, 4, 5, 6]) {
       return c.chip.seen.copies - before;
     });
     boxes++;
-    if (results[0] !== results[1]) pixelsDiffer++;
-    if (!same()) { wrong++; example ||= `#${i}: ${op} ${x},${y} ${w}x${h} to ${tx},${ty} window ${window} open ${open}`; break; }
+    reference.apply(state, { op, n: window, box: [x, y, w, h], to: [tx, ty], scroll: 1 + (i % 5), windows, inks });
+    if (results[0] !== results[1]) copyCountsDiffer++;                 // both took the command as a copy, or neither
+    const against = reference.differs(fast.chip, state);
+    if (!same() || against) { wrong++; example ||= `#${i}: ${op} ${x},${y} ${w}x${h} to ${tx},${ty} window ${window} open ${open}: ${against ?? 'the two paths differ'}`; break; }
   }
-  check(`mode ${mode}: block copies, fills and scrolls give the same picture and records as the pixel-by-pixel path (${boxes} random boxes, overlaps both ways, with windows)`,
-    wrong === 0 && pixelsDiffer === 0 && boxes === 400, example);
+  check(`mode ${mode}: block copies, fills and scrolls give the same picture and records as the pixel-by-pixel path and as the plain reference (${boxes} random boxes, overlaps both ways, with windows)`,
+    wrong === 0 && copyCountsDiffer === 0 && boxes === 400, example);
 }
 {
-  // The two paths are really two: the block path is much the quicker on a mode 6 scroll.
+  // The two paths are really two: told by which one ran (the chip counts the lines it moves and fills by blocks),
+  // not by timing it, which a slow or busy computer would upset.
   const c = bare();
   c.set(VID.mode, 6); c.set(VID.window, 0);
-  const time = () => { const t = performance.now(); for (let i = 0; i < 10; i++) { c.box(0, 8, 512, 376); c.to(0, 0); c.run(COMMAND.copy); } return performance.now() - t; };
-  const block = time(); c.chip.perPixel = true; const pixels = time();
-  check('and the block path is the one in use (a mode 6 scroll is at least 5 times quicker than pixel by pixel)', pixels > 5 * block, `${(block / 10).toFixed(3)} ms against ${(pixels / 10).toFixed(2)} ms`);
+  const blocks = () => { const before = c.chip.seen.blockLines; c.box(0, 8, 512, 376); c.to(0, 0); c.run(COMMAND.copy); const copied = c.chip.seen.blockLines - before; c.run(COMMAND.box); return [copied, c.chip.seen.blockLines - before - copied].join(); };
+  const block = blocks(); c.chip.perPixel = true; const pixels = blocks();
+  check('and the block path is the one in use: a mode 6 copy of 376 lines moves them as 376 blocks, a box fills by blocks; pixel by pixel uses none', block === '376,376' && pixels === '0,0', `${block} / ${pixels}`);
 }
 
 // ---- cell records by the mode: $5B, $5C ------------------------------------------------------------------------------
