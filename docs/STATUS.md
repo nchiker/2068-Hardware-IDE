@@ -2,11 +2,10 @@
 
 ## Handoff: start here (2026-12-01)
 - **Where it stands:** roadmap steps 1, 2, 3a, 4a and 3b are built, tested (all 24 test sets passed at the last full
-  run) and committed on branch `basic-video`. **The last 6 commits are not pushed:** ask the owner before pushing.
-- **Waiting on the owner:** the 7 step C decisions just below. Nothing else is blocked.
-- **Next, once they answer:**
-  1. Record the answers here and in `MACHINE_PLAN.md` (2.4 changes if decision 1 is taken).
-  2. Build C1 (colours and drawing) with the review's fixes (`STEP_C_REVIEW.md`):
+  run), committed on branch `basic-video` and pushed (owner's yes, 2026-12-01).
+- **The 7 step C decisions are taken** (owner, 2026-12-01: "take all"; just below).
+- **Next:**
+  1. Build C1 (colours and drawing) with the review's fixes (`STEP_C_REVIEW.md`):
      - current colours kept in the ROM register set;
      - a changed copy of stock's colour code in the screen bank;
      - clears told to the chip;
@@ -18,7 +17,7 @@
 - **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
   (lines 55 and 57).
 
-## For the owner: 7 decisions for step C (colours and drawing), from its Opus review (2026-12-01)
+## DECIDED: 7 decisions for step C (colours and drawing), from its Opus review (owner, 2026-12-01: "take all")
 The review (`STEP_C_REVIEW.md`): step C can be built on what exists, but the plan has **no way for a colour above 7
 to reach the chip** (letters take their colours from the stock colour byte, which holds 0-7), names some wrong places
 to change, and two of its choices are more work and less compatible than simpler ones. It also found that `PLOT`
@@ -26,7 +25,7 @@ still clashes in mode 2 (letters do not). Fixes I will make without asking: the 
 ROM's register set and the screen bank tells it wherever stock changes them; clears are told; a changed copy of
 stock's colour code goes into the screen bank (the ranges become the mode's: 0-15 or 0-255); the window driver's
 colours follow the mode.
-**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+**The owner took every recommendation below:**
 1. **Where `POINT`, `SCREEN$` and `ATTR` get their answers in modes 1 and 2:** from **stock memory, as stock does**
    (the review: asking the chip gives different answers, e.g. `INK 2` on `PAPER 2`); the chip answers in modes 3-6
    (step D), and its questions are built for machine code. *This changes plan 2.4, which said the chip answers.*
@@ -97,7 +96,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
-| 3c | **next: waits for the owner's 7 decisions (top of this file)** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
+| 3c | **next: C1 (decisions taken, top of this file)** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |

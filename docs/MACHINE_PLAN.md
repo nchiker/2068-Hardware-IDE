@@ -115,6 +115,9 @@ FPGA: either comparators on M1 + MREQ, or **a tag bit beside each ROM byte** mar
 bits wide), simpler than about 35 comparators; little state.
 
 ### 2.4 The chip gives the answers
+**Changed (owner, 2026-12-01, step C decision 1):** in modes 1 and 2, `POINT`, `ATTR` and `SCREEN$` answer from stock
+memory, as stock does, with no ROM change; `*box` and `*copy` also write stock memory there, so `POINT` sees them. The
+chip answers in modes 3-6 (step D); its questions are built for machine code. The text below is the earlier rule.
 In modes 1-6, `POINT`, `ATTR` and `SCREEN$` ask the chip (the owner's rule). `*box` and `*copy` are then seen by
 `POINT`. In modes 1 and 2 the ROM still writes stock screen memory as stock does, so `PEEK` and machine code that
 read or scroll it keep working, and the watch draws what programs write. `SCREEN$` in 256 colours: a pixel counts as
