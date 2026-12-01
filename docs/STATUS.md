@@ -1,5 +1,14 @@
 # Status
 
+## Gate G1: owner's answers (2026-12-01)
+- Full suite (low-cost agent, `--all`): 0 failures; 11 sets run, 16 skipped on the builder's earlier passes.
+  The main session ran `tests/scld2-modes.mjs` directly: 91 checks, 0 failed.
+- **Accepted:** the 640 x 480 frame only in modes 5 and 6.
+- **Yes:** an Opus review of D1's code (started 2026-12-01).
+- **Pi 400:** the owner will have one on 2026-12-02; D1's speed test runs on it before D2. **D2 has not started.**
+- D1 is not pushed.
+- **Lab interface:** reviewed, and a new layout approved: `LAB_UI_REVIEW.md`, `lab-ui-mockup.html`. Not built yet.
+
 ## Step D1 built (2026-12-01): the chip and memory. Stopped at gate G1
 - **Built and committed on `basic-video`, not pushed:** modes 3-6 in the chip and the lab, 512K with `$48`/`$49`,
   commands 7 and 8, `BRIGHT` in command 10, BASIC's clearing colours, `$5D`, block copies. **From machine code only:

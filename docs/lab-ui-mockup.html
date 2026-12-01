@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<title>Hardware Lab one-panel mock-up</title>
+<style>
+/* Layout: picture column (toolbar, picture, status) on the left; one full-height tabbed panel on the left. Nothing above a control changes height. */
+@media (min-width:601px){aside{order:-1;border-left:0!important;border-right:1px solid var(--line)}}
+:root{--back:#e4e7eb;--panel:#fff;--text:#1b1d21;--quiet:#5d626c;--line:#d3d6dc;--edge:#858b96;--button:#f3f4f6;--accent:#1d5fd0;--warn:#855300}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--back:#15171b;--panel:#1f2228;--text:#e8e8ea;--quiet:#a4a8b2;--line:#363a43;--edge:#6f7684;--button:#2a2e36;--accent:#6ea8ff;--warn:#e8b04a;color-scheme:dark}}
+:root[data-theme="dark"]{--back:#15171b;--panel:#1f2228;--text:#e8e8ea;--quiet:#a4a8b2;--line:#363a43;--edge:#6f7684;--button:#2a2e36;--accent:#6ea8ff;--warn:#e8b04a;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{display:flex;background:var(--back);color:var(--text);font:13px/1.3 system-ui,sans-serif}
+#left{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+header{flex:none;height:48px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));position:relative}
+.group{display:flex;flex:0 1 auto;min-width:0}
+.group button{width:88px;min-width:0;flex:0 1 auto;height:32px;border-radius:0;margin-left:-1px}
+.group button:first-child{border-radius:6px 0 0 6px;margin-left:0}
+.group button:last-child{border-radius:0 6px 6px 0}
+button,select{font:inherit;color:inherit;background:var(--button);border:1px solid var(--edge);border-radius:6px;padding:0 6px;height:30px;min-width:0}
+button{cursor:pointer;white-space:nowrap}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px;position:relative;z-index:1}
+button[aria-pressed="true"],[role=tab][aria-selected="true"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);position:relative}
+#stage{flex:1;min-width:0;min-height:0;container-type:size;display:flex;align-items:center;justify-content:center;margin:8px}
+#tv{width:min(100cqw,133.333cqh);aspect-ratio:4/3;max-width:100%;position:relative;box-shadow:0 0 0 1px var(--edge)}
+#screen{display:block;width:100%;height:100%}
+#paused{position:absolute;top:8px;left:50%;translate:-50%;background:#000c;color:#fff;padding:4px 14px;border-radius:6px;font-weight:600}
+#keys{position:absolute;left:8px;bottom:8px;right:8px;max-width:420px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;padding:8px 10px}
+footer{flex:none;height:32px;background:var(--panel);border-top:1px solid var(--line);display:flex;align-items:center;padding:0 16px}
+#message{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+aside{width:300px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#tabs{height:48px;align-items:center;padding:0 12px;border-bottom:1px solid var(--line);flex:none}
+[role=tablist]{display:flex;gap:4px}
+[role=tablist] button{flex:1;padding:0 2px}
+.body{flex:1;overflow-y:auto;scrollbar-gutter:stable;padding:8px 6px 8px 12px;min-height:0}
+section,[data-subpanel]{display:flex;flex-direction:column;gap:6px}
+h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--quiet);margin-top:6px}
+h2:first-child{margin-top:0}
+label{display:grid;grid-template-columns:82px 1fr;align-items:center;gap:8px}
+.row{display:flex;gap:6px}.row button{flex:1}
+.hint{color:var(--quiet);font-size:12px;line-height:16px}
+.one{height:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.two{height:32px;overflow:hidden}
+.three{height:48px;overflow:hidden}
+.warn{color:var(--warn)}
+#fitted{border:1px solid var(--line);border-radius:6px;padding:5px 8px;height:62px;overflow:hidden;margin-top:6px}
+#fitted b{display:block}
+.demo{display:grid;gap:1px;text-align:left;white-space:normal;padding:6px 10px;height:auto}
+.demo span{color:var(--quiet);font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:12px}
+td{padding:2px 4px;border-bottom:1px solid var(--line)}td:first-child{font-family:ui-monospace,monospace}td:last-child{color:var(--warn)}
+#banks{display:grid;grid-template-columns:repeat(32,1fr);gap:1px;min-height:48px;align-content:start}
+#banks i{display:block;aspect-ratio:1;border:1px solid var(--edge)}
+.slider{display:grid;grid-template-columns:42px 1fr 30px;gap:6px;height:20px}
+.slider input{width:100%;min-width:0}
+.slider output{text-align:right;font-family:ui-monospace,monospace}
+#pal{display:block;align-self:center;flex:none;width:clamp(128px,calc(100vh - 390px),256px);max-width:100%;aspect-ratio:1;image-rendering:pixelated;cursor:pointer}
+.bar{display:grid;gap:2px}
+.bar div{height:12px;background:var(--accent);border-radius:2px}
+#result{border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:6px}
+#lab,#more{display:none}
+@media (max-width:1040px){.group button{width:auto;padding:0 8px}}
+@media (max-width:900px){
+ #more{display:block}
+ #view{display:none;position:absolute;right:16px;top:44px;z-index:5;flex-direction:column;background:var(--panel);box-shadow:0 4px 14px #0005}
+ body.more #view{display:flex}
+ #view button{width:130px;flex:none;border-radius:0;margin:0}
+ header{padding-inline:8px}.group button{padding:0 5px}#stage{margin:6px}
+}
+/* Only a phone-width window moves the panel below the picture. */
+@media (max-width:600px){
+ body{flex-direction:column}
+ #left{flex:1}
+ #lab{display:block}
+ aside{display:none;width:100%;border-left:0;border-top:1px solid var(--line)}
+ body.open aside{display:flex;flex:1}
+ body.open #left{flex:none}
+ body.open #stage{flex:none;width:calc(100% - 12px);aspect-ratio:4/3;container-type:inline-size}
+ body.open #tv{width:100cqw}
+ body.open footer{order:0}
+}
+</style>
+<div id="left">
+ <header>
+  <div class="group" role="group" aria-label="Files"><button data-say="The real lab opens its file picker here.">Load…</button><button data-say="Cartridge and tape taken out.">Eject</button></div>
+  <div class="group" role="group" aria-label="Run"><button id="reset">Reset</button><button id="pause" aria-pressed="false">Pause</button></div>
+  <div class="group" id="view" role="group" aria-label="Sound, input and view"><button id="sound">Sound on</button><button id="arrows">Joystick off</button><button id="keysb" aria-pressed="false">Keys</button><button data-say="The real lab goes full screen here.">Full screen</button></div>
+  <div class="group"><button id="more" aria-pressed="false">More</button></div>
+  <div class="group"><button id="lab" aria-pressed="false">Lab</button></div>
+ </header>
+ <div id="stage"><div id="tv"><canvas id="screen" aria-label="Sample 2068 screen"></canvas><div id="paused" hidden>Paused</div>
+  <div id="keys" hidden>Ctrl = SYMBOL SHIFT · Alt = EXTEND · Tab = EDIT · Esc = BREAK · F1 LOAD · F2 RUN · F3 LIST · F4 SAVE</div></div></div>
+ <footer><p id="message" role="status">Mock-up: nothing is emulated.</p></footer>
+</div>
+<aside aria-label="Lab panel">
+ <div role="tablist" id="tabs"><button role="tab" data-tab="machine">Machine</button><button role="tab" data-tab="demos">Demos</button><button role="tab" data-tab="look">Look</button><button role="tab" data-tab="compare">Compare</button></div>
+ <div class="body">
+  <section data-panel="machine">
+   <h2>Software</h2>
+   <label>ROM<select id="rom"><option>Classic TS2068</option><option>Classic + * commands</option><option>Leap V2</option></select></label>
+   <h2>Speed</h2>
+   <label>Processor<select id="cpu"><option>1× · 3.528 MHz</option><option>2× · 7.056 MHz</option><option>4× · 14.112 MHz</option><option>8× · 28.224 MHz</option></select></label>
+   <p class="hint one" id="cpuhint">1× is a real 2068.</p>
+   <label>Video delays<select id="delays"><option>Measured on 2068s</option><option>Fuse's rule</option><option>None</option></select></label>
+   <p class="hint two">Time the processor waits for the video chip. “Measured” is like a real 2068.</p>
+   <h2>Added hardware</h2>
+   <label>Memory<select id="memory" data-memory></select></label>
+   <label>Video<select id="video"><option>Stock SCLD</option><option>SCLD 2 (invented)</option></select></label>
+   <label>Extras<select id="extras"><option>None</option><option>Pi hardware</option></select></label>
+   <div id="fitted" role="status"></div>
+   <div class="row"><button id="stock" style="flex:1.6">Stock machine</button><button data-say="Saved. The real file name would list what is fitted.">Save…</button><button data-say="The real lab opens a machine file here.">Open…</button></div>
+  </section>
+
+  <section data-panel="demos">
+   <button class="demo" data-demo="Added memory" data-fit="memory">Added memory<span>Fits more memory. Machine code.</span></button>
+   <button class="demo" data-demo="Screens in memory" data-fit="memory,rom">Screens in memory<span>Fits more memory and * commands. BASIC.</span></button>
+   <button class="demo" data-demo="New colours" data-fit="video" data-after="Press SPACE for the next screen.">New colours<span>Fits the SCLD 2. Machine code.</span></button>
+   <button class="demo" data-demo="Video from BASIC" data-fit="video,rom">Video from BASIC<span>Fits the SCLD 2 and * commands.</span></button>
+   <p class="hint">A demo restarts the machine and may add hardware.</p>
+  </section>
+
+  <section data-panel="look">
+   <div role="tablist" id="subtabs"><button role="tab" data-sub="mem">Memory</button><button role="tab" data-sub="vid">Video</button><button role="tab" data-sub="pi">Pi</button></div>
+   <div data-subpanel="mem">
+    <label>Memory<select data-memory></select></label>
+    <p class="hint one">Changing it restarts the machine.</p>
+    <table id="map"></table>
+    <p class="hint two">What the processor sees. “Delayed” means video can hold it up there.</p>
+    <p class="hint one" id="banktitle"></p>
+    <div id="banks"></div>
+   </div>
+   <div data-subpanel="vid" hidden>
+    <label>Resolution<select id="res"><option>256×192</option><option>512×192</option><option>512×384</option><option>640×480</option></select></label>
+    <label>Colours<select id="cols"><option>16</option><option selected>256</option></select></label>
+    <p class="hint two" id="cost"></p>
+    <div class="row"><button id="test">Test picture</button><button id="plain">Stock picture</button></div>
+    <p class="hint one" id="colname"></p>
+    <label class="slider">Red<input type="range" id="r" min="0" max="255"><output id="ro"></output></label>
+    <label class="slider">Green<input type="range" id="g" min="0" max="255"><output id="go"></output></label>
+    <label class="slider">Blue<input type="range" id="b" min="0" max="255"><output id="bo"></output></label>
+    <canvas id="pal" width="256" height="256" aria-label="Sample palette: click a colour to change it"></canvas>
+   </div>
+   <div data-subpanel="pi" hidden><p class="hint">The 26 Pi pins go here. They are not part of this mock-up.</p></div>
+  </section>
+
+  <section data-panel="compare">
+   <p>Which machine is faster? This runs the same small program on two machines and times each one.</p>
+   <label>Program<select id="bench"></select></label>
+   <p class="hint three" id="about"></p>
+   <h2>Machine A: yours</h2>
+   <p class="hint two" id="mine"></p>
+   <h2>Machine B</h2>
+   <label>Compare with<select id="other"><option>Stock TS2068</option><option>Twice as fast</option><option>Four times as fast</option><option>Eight times as fast</option><option>Stock, no video delays</option></select></label>
+   <p class="hint two">Always a 48K machine with no added hardware. Only speed or video delays differ.</p>
+   <button id="run">Run both</button>
+   <div id="result" hidden>
+    <p class="hint warn">Example numbers to show the layout. Nothing was run.</p>
+    <b id="verdict"></b>
+    <p class="hint">Time on the 2068. Shorter is faster.</p>
+    <div class="bar"><span>A: yours, 1.000 s</span><div style="width:50%"></div></div>
+    <div class="bar"><span id="bname"></span><div style="width:100%"></div></div>
+    <p class="hint">The real lab also shows how fast your computer simulated each run. That measures your computer, not the 2068.</p>
+   </div>
+  </section>
+ </div>
+</aside>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const MEMORY=[["48K (stock)",0],["48K + 128K",128],["48K + 512K",512],["48K + 1,792K",1792]];
+const BENCH=[["Arithmetic","Sums in upper RAM, where the video chip never delays the processor."],["Arithmetic in screen RAM","The same sums in the RAM the video chip shares."],["New-hardware writes","20,000 writes to a new-hardware port."],["Screen fill","Fills the whole picture 24 times."],["Bank switching","20,000 changes of one memory slot."],["SCLD 2 screen fill","Fills 48K of video RAM, 8K at a time. Without an SCLD 2 it uses ordinary RAM."],["SCLD 2 following the stock screen","Fills the stock screen 24 times while the SCLD 2 copies it."]];
+const say=t=>{const m=$("#message");m.textContent=t;m.title=t};
+
+/* sample picture: text, or colour bars drawn from the palette */
+const GLYPHS={A:"0E11111F111111",C:"0E11101010110E",E:"1F10101E10101F",K:"11121418141211",L:"1010101010101F",M:"111B1515111111",N:"11191513111111",O:"0E11111111110E",P:"1E11111E101010",R:"1E11111E141211",S:"0F10100E01011E",U:"1111111111110E","1":"040C040404040E","2":"0E11010204081F","3":"1F02040201110E","8":"0E11110E11110E","9":"0E11110F01020C","-":"0000001F000000"};
+const pal=[];for(let i=0;i<256;i++)pal.push([(i>>5)*36,((i>>2)&7)*36,(i&3)*85]);
+let chosen=0,bars=false;
+const src=document.createElement("canvas");src.width=640;src.height=240;
+const count=()=>+$("#cols").value;
+function picture(){
+ const g=src.getContext("2d");g.fillStyle="#cdcdcd";g.fillRect(0,0,640,240);
+ if(bars){const n=count();for(let i=0;i<n;i++){g.fillStyle="rgb("+pal[i]+")";
+   if(n===16)g.fillRect(64+i*32,24,32,192);else g.fillRect(64+i%16*32,24+(i>>4)*12,32,12)}}
+ else{g.fillStyle="#000";const text=(s,col,row)=>[...s].forEach((c,i)=>{const h=GLYPHS[c];if(!h)return;for(let y=0;y<7;y++){const v=parseInt(h.substr(y*2,2),16);for(let x=0;x<5;x++)if(v>>(4-x)&1)g.fillRect(64+(col+i)*16+(x+1)*2,24+row*8+y,2,1)}});
+   text("SAMPLE SCREEN - MOCK-UP",1,19);text("1982 1983 1983 1982",1,21)}
+ draw();
+}
+function draw(){
+ const cv=$("#screen"),box=$("#tv").getBoundingClientRect(),d=devicePixelRatio||1,w=Math.round(box.width*d),h=Math.round(box.height*d);
+ if(!w||!h)return;
+ /* sharp up to a whole multiple, then smooth down to the box */
+ const n=Math.max(2,Math.ceil(w/320)),big=document.createElement("canvas");big.width=320*n;big.height=240*n;
+ const b=big.getContext("2d");b.imageSmoothingEnabled=false;b.drawImage(src,0,0,big.width,big.height);
+ cv.width=w;cv.height=h;const g=cv.getContext("2d");g.imageSmoothingEnabled=true;g.imageSmoothingQuality="high";g.drawImage(big,0,0,w,h);
+}
+new ResizeObserver(draw).observe($("#tv"));
+
+/* palette and sliders */
+function palette(){
+ const g=$("#pal").getContext("2d"),n=count(),side=n===16?64:16,across=256/side;
+ g.clearRect(0,0,256,256);
+ for(let i=0;i<n;i++){g.fillStyle="rgb("+pal[i]+")";g.fillRect(i%across*side,Math.floor(i/across)*side,side-1,side-1)}
+ g.strokeStyle="#fff";g.lineWidth=2;g.strokeRect(chosen%across*side+1,Math.floor(chosen/across)*side+1,side-3,side-3);
+ $("#colname").textContent="Colour "+chosen+". Click a square to pick another.";
+ ["r","g","b"].forEach((k,j)=>{$("#"+k).value=pal[chosen][j];$("#"+k+"o").textContent=pal[chosen][j]});
+}
+$("#pal").onclick=e=>{const box=e.target.getBoundingClientRect(),across=count()===16?4:16,at=v=>Math.min(across-1,Math.max(0,Math.floor(v/box.width*across)));chosen=at(e.clientY-box.top)*across+at(e.clientX-box.left);palette()};
+["r","g","b"].forEach((k,j)=>$("#"+k).oninput=e=>{pal[chosen][j]=+e.target.value;palette();if(bars)picture()});
+function cost(){
+ const [w,h]=$("#res").value.split("×").map(Number),k=w*h*Math.log2(count())/8/1024;
+ $("#cost").textContent=k+"K of video RAM. "+(w===640?"Not built yet.":w===512?"Works in the lab, not from BASIC yet.":"Works in the lab.");
+ if(chosen>=count())chosen=0;palette();if(bars)picture();
+}
+$("#res").onchange=$("#cols").onchange=cost;
+$("#test").onclick=()=>{bars=true;if(!$("#video").selectedIndex){$("#video").selectedIndex=1;summary();say("Test picture drawn. Added: SCLD 2.")}else say("Test picture drawn.");picture()};
+$("#plain").onclick=()=>{bars=false;picture();say("Stock picture.")};
+
+/* machine summary */
+const IDS=["rom","cpu","delays","memory","video","extras"],NAMES=["ROM","processor","video delays","memory","video","extras"];
+$$("[data-memory]").forEach(s=>MEMORY.forEach(([t])=>s.add(new Option(t))));
+function summary(){
+ const changed=NAMES.filter((_,i)=>$("#"+IDS[i]).selectedIndex);
+ const f=$("#fitted");f.textContent="";const b=document.createElement("b");b.textContent=changed.length?"Changed from stock:":"Stock TS2068";
+ f.append(b,changed.length?changed.join(", "):"Nothing added or changed.");
+ const eight=$("#cpu").selectedIndex===3;$("#cpuhint").textContent=eight?"8× is experimental.":"1× is a real 2068.";$("#cpuhint").classList.toggle("warn",eight);
+ $$("[data-memory]").forEach(s=>s.selectedIndex=$("#memory").selectedIndex);
+ const kb=MEMORY[$("#memory").selectedIndex][1],banks=$("#banks");
+ $("#banktitle").textContent=kb?"Added memory: "+kb/8+" banks of 8K":"No added memory";
+ banks.replaceChildren(...Array.from({length:kb/8},()=>document.createElement("i")));
+ $("#mine").textContent=["rom","cpu","memory","video"].map(i=>$("#"+i).value).join(" · ");
+ $("#result").hidden=true;
+}
+IDS.forEach(i=>$("#"+i).onchange=()=>{summary();say($("#"+i).selectedOptions[0].text+" chosen. The machine restarted.")});
+$$("[data-memory]:not(#memory)").forEach(s=>s.onchange=()=>{$("#memory").selectedIndex=s.selectedIndex;$("#memory").onchange()});
+$("#stock").onclick=()=>{IDS.forEach(i=>$("#"+i).selectedIndex=0);bars=false;picture();summary();say("Back to a stock TS2068. The machine restarted.")};
+$$(".demo").forEach(b=>b.onclick=()=>{const added=[];b.dataset.fit.split(",").forEach(i=>{const s=$("#"+i);if(!s.selectedIndex){s.selectedIndex=1;added.push(s.value)}});summary();say(b.dataset.demo+" loaded. "+(b.dataset.after||"")+(added.length?" Changed: "+added.join(", ")+".":""))});
+
+/* compare */
+BENCH.forEach(([t])=>$("#bench").add(new Option(t)));
+$("#bench").onchange=()=>{$("#about").textContent=BENCH[$("#bench").selectedIndex][1];$("#result").hidden=true};
+$("#other").onchange=()=>$("#result").hidden=true;
+$("#run").onclick=()=>{const n=$("#other").value;$("#verdict").textContent="In this example, A is 2.0× as fast as B.";$("#bname").textContent="B: "+n+", 2.000 s";$("#result").hidden=false;$("#result").scrollIntoView({block:"nearest"});say("Mock-up: no test was run.")};
+
+function pick(list,attr,panel,v){$$(list+" button").forEach(b=>b.setAttribute("aria-selected",b.dataset[attr]===v));$$("[data-"+panel+"]").forEach(p=>p.hidden=p.getAttribute("data-"+panel)!==v);$(".body").scrollTop=0}
+$$("#tabs button").forEach(b=>b.onclick=()=>pick("#tabs","tab","panel",b.dataset.tab));
+$$("#subtabs button").forEach(b=>b.onclick=()=>pick("#subtabs","sub","subpanel",b.dataset.sub));
+pick("#tabs","tab","panel","machine");pick("#subtabs","sub","subpanel","mem");
+$$("[data-say]").forEach(b=>b.onclick=()=>say(b.dataset.say));
+const toggle=(id,fn)=>$(id).onclick=()=>{const on=$(id).getAttribute("aria-pressed")!=="true";$(id).setAttribute("aria-pressed",on);fn(on)};
+toggle("#pause",on=>{$("#paused").hidden=!on;say(on?"Paused.":"Running.")});
+toggle("#keysb",on=>$("#keys").hidden=!on);
+toggle("#more",on=>document.body.classList.toggle("more",on));
+toggle("#lab",on=>document.body.classList.toggle("open",on));
+$("#reset").onclick=()=>say("The machine restarted.");
+$("#sound").onclick=e=>e.target.textContent=e.target.textContent==="Sound on"?"Sound off":"Sound on";
+$("#arrows").onclick=e=>e.target.textContent=e.target.textContent==="Joystick off"?"Joystick on":"Joystick off";
+["0000–1FFF|HOME ROM|","2000–3FFF|HOME ROM|","4000–5FFF|RAM · screen|delayed","6000–7FFF|RAM|delayed","8000–9FFF|RAM|","A000–BFFF|RAM|","C000–DFFF|RAM|","E000–FFFF|RAM|"].forEach(r=>{const tr=$("#map").insertRow();r.split("|").forEach(t=>tr.insertCell().textContent=t)});
+{const m=$(".group #more");m.parentElement.style.display=""}
+summary();$("#bench").onchange();cost();picture();
+</script>
+</body></html>
