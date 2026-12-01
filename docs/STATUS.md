@@ -1,5 +1,49 @@
 # Status
 
+## For the owner: 9 decisions from the Opus review of channels and windows (2026-11-30)
+The review (`CHANNELS_REVIEW.md`) found the plan buildable, with fixes the main session will make without asking:
+channel doors move to `$3D03`/`$3D06` (`$3D01-$3D02` are inside bank 0's jump), the driver's bank gets a font copy,
+the register rule is corrected, records of 6 bytes say which window a stream is, a `CLOSE` door at `$13CD` (also
+fixes `ROM_BUGS.md` 33), the driver makes stock's range checks and reports itself, chip window commands are added.
+**Your decisions, with my recommendation for each** (say "take your recommendations", or change any):
+1. **Windows over the main screen in modes 1 and 2** (both are 256x192, so every window lies on the stock view;
+   `RUN`, `CLEAR`, reports and scrolling would wipe or move windows): **clip the stock view around open windows**
+   (a few rectangle comparisons in an FPGA). Others: accept the damage; or move windows after step D.
+2. **`OPEN #` door** waits for storage (windows do not need it): **yes**.
+3. **`INK`/`PAPER` 8 and 9, `FLASH 8` in a window:** follow the main screen of the same mode: **report K now,
+   plain colours after step C**.
+4. **A new line at the bottom of a full window:** **wait for the next letter, as the QL** (no empty last row).
+5. **`*window #n` on a stream already a window: redefine it; on a stream open to K, S or P: report J.**
+6. **`INPUT #n` / `INKEY$ #n` on a window:** **report J until window input is built**, as stock S and P do.
+7. **`RUN`, `CLEAR`, `LOAD`:** **keep windows open**, as the QL (with 1, they are not wiped). `NEW`, `*mode` close them.
+8. **A program that pages slot 1 away and prints to a window crashes:** **accept as a stated limit** (like the
+   screen bank's).
+9. **The error door also puts back the command bank and `$27`:** **yes** (cheap insurance).
+
+## B2 (windows) in the QL's style - DECIDED by the owner (2026-11-30): "take the QL style, move channels before B2"
+Research (Sonnet, from the QL User Guide; scratch notes, not in git): on the QL every window is a **channel**:
+`OPEN #4,scr_200x100a50x50` or `WINDOW #4,w,h,x,y`; every screen command takes `#n` (`PRINT #4`, `CLS #4,part`,
+`INK #4`, `PAPER #4`, `AT #4`, `SCROLL #4`, `PAN #4`, `BORDER #4`, `CSIZE #4`); graphics are per window and clipped;
+a full window scrolls silently; overlapping windows save nothing underneath; `NEW` closes all but `#0-#2`.
+Not confirmed there: which default channel `LIST` and `INPUT` use, and what `CLOSE` leaves on screen.
+
+**Proposal (recommended over the plan's `*window n`, which switched all output at once):**
+1. **A window is a stream.** `*window #4,left,top,width,height` (character cells) opens stream 4 on a chip window.
+   Streams 0-3 stay stock (keyboard and lower lines, screen, printer); windows use streams 4-15, up to 6 at once
+   (the chip's windows 2-7).
+2. **Printing needs no new words:** stock `PRINT #4;` already carries `INK`, `PAPER`, `AT`, `TAB`, `OVER`,
+   `INVERSE` inside it. Unlike the main screen, **a window keeps its colours** until changed (as the QL does).
+3. **Window commands:** `*cls #4[,part]` (QL's parts: 0 all, 1 above the cursor line, 2 below it, 3 the cursor line,
+   4 right of the cursor), `*scroll #4,lines`, `*pan #4,columns`. Stock `CLS` clears only the main screen.
+   `INPUT #4` from a window, borders and drawing in a window come later (step C and channels).
+4. A full window **scrolls silently**; overlapping windows save nothing; `CLOSE #4` frees the window and leaves its
+   pixels; `NEW` and `*mode` close every window.
+5. **Order change:** a window stream needs the channel door (roadmap 4a). So **4a (channels) moves before B2**,
+   built small (`OPEN`/`CLOSE` doors, channel doors at `$3D01`/`$3D02`, a driver table); storage and network then
+   reuse it.
+**Not checked:** whether stock `PRINT #4` passes every colour code through to a channel driver unchanged (to test
+first in 4a). Next after 3a: one Opus review of channels and QL-style B2 together (standing rule), then build.
+
 ## Roadmap (kept up to date; the plan: `MACHINE_PLAN.md`, section 7)
 Done means built and tested in the simulator. Nothing has run on a Pi 400 or been designed in an FPGA.
 
@@ -9,12 +53,13 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | - | Whole-machine plan | agreed 2026-11-30 |
 | 1 | Shared fixes: door part, bank numbers, register map, `NEW` resets every part | done, pushed |
 | 2 | Video ROM and screen bank, drawing exactly as stock | done, committed |
-| 3a | SCLD 2 B: `*mode` turns the video ROM on; letters, clear, scroll, cursor in mode 2; the owner's `O`/`/` test | **next** |
-| 3b | B2: windows, the stock view's place | |
+| 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
+| 4a | Channels (`OPEN #`, `CLOSE`), built small, before windows (owner, 2026-11-30) | **next**: waits for the owner's 9 decisions (top of this file) |
+| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`), the stock view's place | after 4a |
 | 3c | C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
-| 4a | Channels (`OPEN #`, `CLOSE`) | |
+| 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
 | 4c | Network, fetching files only (`*fetch`) | |
 | 5 | Speed (`*speed`), second sound chip (`*sound`), keyboard registers | |
@@ -22,7 +67,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | - | Pi 400: buy one, measure, try every feature | not started |
 | - | FPGA: choose a board, design | not started |
 
-Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, sound,
+Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, DMA, sound,
 storage and network.
 
 ## RULE FOR EVERY SESSION: use low-cost agents for routine tasks (owner)

@@ -24,6 +24,7 @@ const test = (uses, args = [], file = null) => ({ uses, args, file });
 const TESTS = {
   'scld2-watch': test(TYPED),
   'doors': test(TYPED),
+  'scld2-tell': test(TYPED),
   'commands': test([...TYPED, 'demos']),
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
   'added': test([...CORE, 'demos', 'spike/png.mjs']),
@@ -44,8 +45,8 @@ const TESTS = {
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
-  'video-rom': test([...TYPED, 'rom-video', 'out/rom-video', 'tests/video-rom-fit.mjs', 'tests/commands-fit.mjs']),
-  'rom-compare-video': { ...test([...TYPED, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video', 'out/rom-video'],
+  'video-rom': test([...TYPED, 'rom-video', 'tests/video-rom-fit.mjs', 'tests/commands-fit.mjs']),
+  'rom-compare-video': { ...test([...TYPED, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video'],
     [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } },
   // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
   'bench': { ...test(CORE), always: true },

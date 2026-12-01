@@ -94,6 +94,7 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
     video: (scld) => {
       const fitted = fitNewParts({
         scld, banks: (ADDED_KB[slots.memory] ?? 0) * 1024 / BANK_SIZE, scld2: slots.video === 'scld2', commandRom,
+        videoRom: slots.video === 'scld2' && commandRom && roms.video ? roms.video : null,   // *mode turns it on
         pi: slots.extras === 'pi' ? createPiPart(piHost ?? createPretendPi()) : null,
       });
       extra.push(...fitted.devices);
@@ -119,6 +120,10 @@ export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null,
   let ports = null;
   const doors = createDoors({ mapper: memory, startup: () => ports.reset() });
   const home2 = videoRom ? createVideoRom({ ...videoRom, doors, mapper: memory }) : null;
+  if (home2 && video) {                                    // SCLD 2's $45 bit 2 is the video ROM's switch
+    video.onRom = (on) => { home2.on = on; };
+    home2.onShown = (shown) => video.bankShown(shown);
+  }
   const commands = commandRom ? createCommandHardware({ mapper: memory, doors }) : null;
   if (commands) parts.push(commands);
   ports = createHardwarePorts(parts);

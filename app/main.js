@@ -407,10 +407,16 @@ async function rom(name) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+// The video ROM, its screen bank and doors (rom-video/build.mjs): *mode 1 and 2 turn it on.
+async function videoRom() {
+  const table = JSON.parse(new TextDecoder().decode(await rom('video-doors.json')));
+  return { image: await rom('ts2068-0-video.rom'), bank: await rom('screen-bank.bin'), table };
+}
+
 async function start() {
   const pair = async (name) => ({ home: await rom(`${name}-0.rom`), ex: await rom(`${name}-1.rom`) });
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
-  bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin') };
+  bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin'), video: await videoRom() };
   store = await openStore();
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));

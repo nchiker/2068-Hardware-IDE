@@ -14,7 +14,8 @@ const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RES
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
   ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
-  ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC]];
+  ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
+  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -79,6 +80,8 @@ export const VIDEO_DEMO = [
   [30, 'CIRCLE 128,70,50: PLOT 20,20: DRAW 216,100: FOR i=0 TO 255: POKE 18432+i,85: NEXT i: PAUSE 60'],
   [40, 'FOR r=0 TO 255 STEP 5: *PALETTE 0,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60: *PALETTE 0,0,0,0'],
   [50, '*MODE 1: PRINT "THIS IS MODE 1": CIRCLE 128,80,60: PAUSE 90'],
+  // Step B: two inks in one character cell, OVER 1, no colour clash.
+  [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
   [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
   [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
   [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];

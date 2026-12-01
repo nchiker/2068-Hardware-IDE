@@ -48,6 +48,13 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
         watchers.set(a, [...(watchers.get(a) ?? []), fn]);
       }
     },
+    // Invented hardware makes the processor wait until tick `until` (SCLD 2's busy engine). The machine lengthens a
+    // frame interrupt request by any part of the wait after the frame's end, so a wait cannot lose it (agreed).
+    stallFrom: 0, stallTo: 0,
+    stall(until) {
+      if (until <= bus.ticks) return;
+      bus.stallFrom = bus.ticks; bus.stallTo = until; bus.ticks = until;
+    },
     // The byte a read would return, taking no time (for debuggers and tests).
     peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
   };

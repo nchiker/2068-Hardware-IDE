@@ -1,6 +1,6 @@
 // Build step 2 of docs/MACHINE_PLAN.md: the lab's "Classic + * commands" machine with the video ROM and its screen
 // bank turned on and kept on, even through reset and NEW. The video ROM only MOVES the screen code, so every case
-// must come out as on stock. Build first with node rom-video/build.mjs (workers must not all assemble at once).
+// must come out as on stock. Built by node rom-video/build.mjs (roms/).
 //   node tests/rom-compare.mjs --home roms/ts2068-0.rom --ex roms/ts2068-1.rom --fit tests/video-rom-fit.mjs
 //   node tests/programs.mjs --home roms/ts2068-0.rom --ex roms/ts2068-1.rom --fit tests/video-rom-fit.mjs
 "use strict";
@@ -8,11 +8,11 @@ import { readFileSync } from 'node:fs';
 import { BANK_SIZE } from '../core/mapper.js';
 import { fitNewParts } from '../core/config.js';
 
-const file = (name) => new URL(`../out/rom-video/${name}`, import.meta.url);
+const file = (name) => new URL(`../roms/${name}`, import.meta.url);
 export const videoRom = {
   image: new Uint8Array(readFileSync(file('ts2068-0-video.rom'))),
   bank: new Uint8Array(readFileSync(file('screen-bank.bin'))),
-  table: JSON.parse(readFileSync(file('doors.json'), 'utf8')),
+  table: JSON.parse(readFileSync(file('video-doors.json'), 'utf8')),
 };
 const commandRom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
 export const fitted = [];
@@ -28,7 +28,7 @@ export default function fit() {
     },
     attach(machine) {
       machine.added = added; fitted.push(added);
-      if (process.env.VIDEO_ROM_FREE) giveStubTimeBack(machine, added.videoRom);
+      if (process.env.VIDEO_ROM_FREE) giveStubTimeBack(machine, added.videoRom, videoRom.table);
     },
   };
 }
@@ -38,11 +38,13 @@ export default function fit() {
 // bytes kept there. The bank turns
 // each RST $10 into CALL co_rst10 (17 T, not 11): that RST's stub gives back 6 T more.
 const S0 = [0x0500, 0x0A81], KEPT = [[0x0A00, 0x0A01], [0x08A6, 0x08A8]];
-function giveStubTimeBack(machine, videoRom) {
+function giveStubTimeBack(machine, videoRom, table) {
   const { bus } = machine, cpu = bus.cpu, step = cpu.step.bind(cpu);
+  const free = table.free ?? { bank: [1, 0], calls: [] };              // the bank's telling code (step B)
   cpu.step = () => {
     const pc = cpu.state.pc;
-    const stub = videoRom.mapped && pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b);
+    const told = videoRom.shown && ((pc >= free.bank[0] && pc <= free.bank[1]) || free.calls.includes(pc));
+    const stub = told || (videoRom.mapped && pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b));
     if (!stub) return step();
     const before = bus.ticks, r = cpu.state.r, rst = (bus.peek(pc) & 0xC7) === 0xC7;
     const result = step();

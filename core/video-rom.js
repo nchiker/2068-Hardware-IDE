@@ -25,13 +25,14 @@ export function createVideoRom({ image, bank, table, doors, mapper = null, keepO
   let bus = null, on = keepOn, shown = false, mapped = false;
   const seen = { shows: 0, errors: 0 };                       // for tests
 
-  const set = (next) => { if (shown !== next) { shown = next; bus.remap(); } };
+  const set = (next) => { if (shown !== next) { shown = next; part.onShown?.(next); bus.remap(); } };
   const part = {
     name: 'video ROM',
     seen,
     get on() { return on; },
-    set on(value) { on = Boolean(value) || keepOn; if (!on) shown = false; bus?.remap(); },
+    set on(value) { on = Boolean(value) || keepOn; if (!on && shown) { shown = false; part.onShown?.(false); } bus?.remap(); },
     get shown() { return shown; },
+    onShown: null,                                            // told when the bank opens and closes (SCLD 2)
     get mapped() { return mapped; },
     attach(b) {
       bus = b;
@@ -40,10 +41,10 @@ export function createVideoRom({ image, bank, table, doors, mapper = null, keepO
       doors.add({ at: table.error, home: 0, fn: () => { if (shown) { seen.errors++; set(false); } } });
       doors.add({ at: [STARTUP], home: 0b01, fn: () => { part.on = false; } });
     },
-    reset() { on = keepOn; shown = false; },
+    reset() { on = keepOn; if (shown) part.onShown?.(false); shown = false; },
     mapMemory(map) {
       mapped = on && doors.homeIn(BOTH, false);
-      if (!mapped) { shown = false; return; }
+      if (!mapped) { if (shown) { shown = false; part.onShown?.(false); } return; }
       map.read[0] = views[0];
       if (shown) map.read[SLOT1] = bankView;
       else if (mapper === null || mapper.command === null) map.read[SLOT1] = views[1];

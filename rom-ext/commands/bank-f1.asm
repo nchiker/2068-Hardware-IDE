@@ -1,6 +1,7 @@
 ; Command bank $F1: the SCLD 2 picture. Words and commands: docs/COMMANDS.md.
 ;   *mode m            the screen: 0 stock, 1 = SCLD 2 256x192 in 16 colours, 2 = in 256. The screen is cleared.
-;                      In modes 1 and 2 the chip follows the stock screen, so BASIC works as it always does.
+;                      In modes 1 and 2 the chip follows the stock screen, and the video ROM tells it each letter in
+;                      its own colours (no colour clash); BASIC works as it always does.
 ;   *palette c,r,g,b   colour c := red, green, blue
 ; Written for TS2068 Hardware Lab (MIT).
         DEVICE NOSLOT64K
@@ -12,7 +13,9 @@ VMODE     equ $41
 VENTRY    equ $42
 VRGB      equ $43
 VIDEOVERSION equ 2
-VLINK     equ $45               ; bit 0: watch the stock screen
+VLINK     equ $45               ; bit 0: watch the stock screen; bit 2: the video ROM in place of stock HOME
+VWATCH    equ 1
+VROM      equ 4
 MODES     equ 3                 ; modes 0 to 2 are built
 
         BANKHEADER names, 1
@@ -44,7 +47,7 @@ setmode:
         ld a,c
         or a
         jr z,.link              ; 0: watch off
-        ld c,1                  ; watch on
+        ld c,VWATCH+VROM        ; watch on, and the video ROM (docs/MACHINE_PLAN.md, 2.2)
 .link:  ld b,VLINK
         call setreg
         CALLSTOCK CLS           ; stock clears its screen, and the view follows

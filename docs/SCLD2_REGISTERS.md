@@ -1,10 +1,26 @@
 # SCLD 2 register list (version 2)
 
-**AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built (`core/scld2.js`, step A):** `$40-$44` with modes 0-2, `$45` bit 0 (watch), `$58-$5A`; unbuilt registers and bits
-read 0, though `$40` already reads 2. The rest is not built. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan is
-`SCLD2_PLAN.md`. **Changed after the Opus review of step B (`SCLD2_STEP_B_REVIEW.md`), agreed by the owner:** `$45`
-bits 2-3, `$4A`, command 10, waiting instead of ignored writes, `FLASH` done by the display, window 0. None of these
-changes is built. Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bit 1 of `$04`.
+**AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built
+(`core/scld2.js`; steps A and B, in the simulator):** `$40-$44` with modes 0-2; `$45` bits 0 (watch), 2 (video ROM),
+3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$50-$53`; `$56`/`$57` (answers read 0 until step C); `$58-$5A`; commands 0, 5 (copy) and 10
+(letter); cell records; `FLASH` done by the display; batched watch; waits. Unbuilt registers, bits and commands read
+0 or are refused. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan: `SCLD2_PLAN.md` and
+`MACHINE_PLAN.md`.
+**Built differently from the text below, in step B (the main session's design, within the agreed plan):**
+- **The automatic hold (while the screen bank is in) DEFERS instead of dropping:** a held stock write is drawn from
+  stock memory when the bank closes, unless a letter (command 10) or a copy (command 5) has drawn its cell
+  meanwhile; a copy made while the bank is in "settles" its destination, so stock's own line moves there are not
+  drawn. So clears, `PLOT`'s colour byte and an interrupt's writes still appear; the bank tells only letters and
+  scrolls. Bit 3 of `$45`, set by machine code, still drops writes as the text below says.
+- **`$4B`, a letter is coming** (new, the owner's choice for modes 1 and 2): write bit 0 = `OVER`; while the bank
+  is in, the next 8 pixel rows written to one cell and then that cell's colour byte are the letter: shape = the new
+  byte, or the old byte XOR the new one with `OVER` (so `INVERSE` needs nothing); drawn in the colour byte's ink and
+  paper (8-15 with `BRIGHT`), with the `OVER` rule of command 10. A write to another cell, or the bank closing, ends
+  it. The bank sends this instead of command 10 in modes 1 and 2.
+- **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
+- **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
+  while the bank's code runs the chip uses the ROM's set.
+Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bit 1 of `$04`.
 
 ## Also agreed (2026-11-30, after the base and feasibility reviews; not built)
 - **Interrupts and waits:** the chip makes the interrupt, and stops counting its length while it holds the processor,

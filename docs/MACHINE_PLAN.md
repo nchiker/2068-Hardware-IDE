@@ -25,6 +25,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | SCLD 2 | new screens, colours, drawing, windows, sprites | stock words, `*mode`, `*box`... | step A built |
 | Printer, tape in new screens | `LPRINT`, `COPY`, `SAVE SCREEN$` | stock words | planned (4.5) |
 | Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
+| DMA | block copies between memory, banks, video memory and devices, without the processor | (used by other parts; machine code) | planned, before storage |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
 | Network | files from the web | `*fetch` | allowed (fetch only); planned |
 | Sound | a second sound chip | `*sound` | planned |
@@ -144,9 +145,11 @@ extended to 16 bits, so pictures and `POINT` come out as on stock (FPGA: a small
 limit of 255 becomes the mode's size.
 
 ### 2.8 Letters
-One complete letter command (command 10, agreed) in all modes; in modes 1 and 2 the bank also writes stock memory.
-Set aside: one "letter coming" message with the chip taking the stock writes (faster in modes 1 and 2, but modes 3-6
-need command 10 anyway, and it adds chip logic). Kept as a speed-up if letters measure too slow.
+**Modes 1 and 2 (built, owner's choice 2026-11-30):** one message a letter, "a letter is coming" (`$4B`, with
+`OVER`); the chip takes the 8 pixel rows and the colour byte stock writes as the letter (shape = new byte, or old XOR
+new with `OVER`) and draws it in its own colours. Measured 26% slower than mode 0 with command 10 for every letter,
+5% with this. The chip needs each written byte's old value (FPGA: read first, or a 6K copy). **Modes 3-6:** command
+10, the letter told in full (no stock memory to take it from).
 
 ### 2.9 Channels
 For storage, network and program windows. A channel record points at `$3D01`/`$3D02`; the door opens command bank 0,
@@ -209,7 +212,18 @@ its ROM faults are understood (`ROM_BUGS.md` 22-28).
 The register list stands, with: hold automatic while the bank is in (bit 3 of `$45` stays for machine code); answers
 from the chip in all new modes; current colours in the ROM's register set. Steps keep their order:
 - **B:** door part, video ROM and bank, letters, clear, scroll, cursor; owner's test (`O` red, `/` green).
-- **B2:** windows and the stock view's place.
+  **Built 2026-11-30 (simulator):** `*mode 1`/`2` turn the video ROM on; before each letter the bank says "a
+  letter is coming" (`$4B`, with `OVER`; `rom-video/tell.asm`) and the chip takes the letter from stock's own writes
+  (the owner chose this over command 10 for modes 1 and 2, 2026-11-30); each scroll is told (command 5); clears and everything else are drawn from stock memory when
+  the bank closes (`SCLD2_REGISTERS.md`, "Built differently"). `tests/scld2-tell.mjs`: the owner's test in modes 1
+  and 2, including what is shown; `*mode 0` clashes as stock; `FLASH` by the display; a scroll keeps both inks;
+  `CLS`; the editor. The lab's BASIC video demo shows it (line 55). **Cost:** a print-heavy BASIC loop takes 5%
+  longer in mode 2 than in mode 0 (80 frames against 76; with command 10 for every letter it was 26%).
+  **FPGA (not designed or measured):** the chip's engine draws a letter of 64 pixels and copies whole cells with
+  their records; two 768-bit mark sets (marked, held) and a settled flag per cell; the cell records (768 x 3 bytes)
+  in block RAM read by the display for `FLASH`; the bank's open/close signal from the door part. Engine speed is
+  invented (14 million pixels a second for letters and copies). Not tried on a Pi 400.
+- **B2:** windows **as streams, in the QL's style** (owner, 2026-11-30): `*window #n,left,top,width,height` opens stream n (4-15) on a chip window; `PRINT #n` carries colours and `AT`; a window keeps its colours; `*cls #n[,part]` (QL parts 0-4), `*scroll #n`, `*pan #n`; full windows scroll silently; `NEW` and `*mode` close them. The stock view's place. Details: `STATUS.md`, B2 section.
 - **C:** colours 0-255, drawing through the chip, answers, `*palette`, `*box`, `*copy`.
 - **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
 - **E:** two pictures, view offset, sprites.
@@ -283,8 +297,10 @@ before step D.
 2. Video ROM and screen bank, **drawing exactly as stock** (no new drawing yet), on in mode 0 for the test: the
    comparison suite and program set must match stock, and `LIST` of keyword-heavy programs, errors in `scroll?`,
    `BREAK`, tape messages must work. This proves doors, stubs, call-outs and copies before any new drawing.
-3. SCLD 2 B, B2, C, D, E.
-4. Channels, then storage (after the owner's choice), then network (if allowed).
+3. SCLD 2 B; then channels (built small: `OPEN` and `CLOSE` doors, channel doors, a driver table), moved before windows by the owner (2026-11-30); then B2 (windows as streams), C, D, E.
+4. DMA (owner, 2026-11-30): one block-copy part shared by storage, sound, network and picture loading, designed
+   before storage (register range, which memories it reaches, how it waits for the processor and the video chip); then
+   storage, then network (fetching files), both on the channels built in step 3.
 5. Speed, sound, keyboard registers.
 6. Version 3, Timex banks: when the owner asks.
 Each step: its tests, the comparison suite and program set, the speed test, the owner's typed keys run first. Opus

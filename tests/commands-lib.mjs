@@ -4,6 +4,11 @@ import { PRESETS, machineFor } from '../core/config.js';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
 import { keysFor, ENTER } from './rom-compare/keymap.mjs';
 import { homeRom, exRom, screenText } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+
+// The video ROM the lab fits with the "*" commands and an SCLD 2 (rom-video/build.mjs): *mode 1 and 2 turn it on.
+const romFile = (name) => readFileSync(new URL(`../roms/${name}`, import.meta.url));
+export const videoRom = { image: new Uint8Array(romFile('ts2068-0-video.rom')), bank: new Uint8Array(romFile('screen-bank.bin')), table: JSON.parse(romFile('video-doors.json')) };
 
 export const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
 export const hold = (m, names) => { for (const name of names) { const { row, bit } = MATRIX_KEY[name]; m.keyboard.matrix[row] &= ~(1 << bit); } };
@@ -12,7 +17,7 @@ export function chord(m, names) { hold(m, names); run(m, 6); release(m); run(m, 
 export const text = (m) => screenText(m).filter(Boolean).join(' | ');
 // A machine that has just been told LOAD "" with this tape in.
 export function loadTape(rom, bytes, slots = {}) {
-  const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom }, rom ? { commandRom: rom } : {});
+  const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom, video: videoRom }, rom ? { commandRom: rom } : {});
   run(m, 200);
   const error = m.tape.insert(bytes);
   if (error) throw new Error(error);
@@ -22,7 +27,7 @@ export function loadTape(rom, bytes, slots = {}) {
 }
 // rom: the command banks, or null for a stock machine.
 export function machine(rom, slots = {}) {
-  const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom }, rom ? { commandRom: rom } : {});
+  const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom, video: videoRom }, rom ? { commandRom: rom } : {});
   run(m, 200);
   chord(m, ENTER);                          // past the start-up screen
   run(m, 20);

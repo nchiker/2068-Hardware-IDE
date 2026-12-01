@@ -42,13 +42,13 @@ export function createHardwarePorts(parts = []) {
   }
   let selected = 0, scratch = 0;
 
-  function readRegister(r) {
+  function readRegister(r, tick) {
     if (r === REG.signature) return SIGNATURE;
     if (r === REG.version) return INTERFACE_VERSION;
     if (r === REG.scratch) return scratch;
     if (r === REG.inverted) return scratch ^ 0xFF;
     if (r >= REG.parts && r < REG.parts + 4) return (fitted >>> ((r - REG.parts) * 8)) & 0xFF;
-    if (owner[r]) return owner[r].read(r);
+    if (owner[r]) return owner[r].read(r, tick);
     return r >= 0x10 && r <= 0x17 ? 0xFF : 0;                // memory slots read "stock" with no memory fitted
   }
 
@@ -62,7 +62,7 @@ export function createHardwarePorts(parts = []) {
     parts,
     ports: [claim(SELECT_PORT), claim(DATA_PORT)],
     reset() { selected = 0; scratch = 0; for (const part of parts) part.reset?.(); },
-    portRead: (port) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected)),
+    portRead: (port, tick) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected, tick)),
     portWrite(port, value, tick) {
       if ((port & 0xFF) === SELECT_PORT) selected = value;
       else if (selected === REG.scratch) scratch = value;

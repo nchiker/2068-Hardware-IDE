@@ -1,6 +1,7 @@
 // The video ROM and its screen bank (docs/MACHINE_PLAN.md, section 2.2). Needs sjasmplus and the movable stock
 // source (out/rom-disasm/movable/, made by node tools/rom/movable.mjs). Writes out/rom-video/ (not in git: Timex
-// code). Build step 2: the screen code is MOVED, not changed, so the machine must behave exactly as stock.
+// code) and roms/ts2068-0-video.rom, roms/screen-bank.bin, roms/video-doors.json (as roms/commands.bin).
+// Build step 2 moved the screen code; step B adds rom-video/tell.asm, which tells the SCLD 2 what was drawn.
 //   node rom-video/build.mjs
 //
 // The video ROM is stock HOME with the screen and printer code ("S0", $0500-$0A81) replaced by:
@@ -19,7 +20,8 @@ import { checkHome } from '../rom-ext/commands-build.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const MOVABLE = ROOT + 'out/rom-disasm/movable/';
-const OUT = ROOT + 'out/rom-video/';
+const OUT = ROOT + 'out/rom-video/';                            // the build's own files
+const ROMS = ROOT + 'roms/';                                    // what the lab and the tests load
 const S0_FIRST = 0x0500, S0_LAST = 0x0A81, BANK_ORG = 0x2000, BANK_SIZE = 0x2000;
 export const ERROR_DOOR = 0x0055;
 // What S0 reads in $2000-$3FFF (docs/MACHINE_PLAN_REVIEW.md, finding 4): the tape messages and the font.
@@ -27,6 +29,12 @@ const COPIES = [[0x3C89, 0x3CDB], [0x3D00, 0x3FFF]];
 // Kept as stock bytes inside S0: the gate's way out (rom-ext/commands-build.mjs), and K_CLS's CALL CLS.
 const PINNED = [[0x0A00, 2], [0x08A6, 3]];
 const LISTSP_STOP = 0x07B8;                                    // LD SP,(LISTSP), then RET: leaves through od
+// Where the bank tells the chip (rom-video/tell.asm; SCLD 2 step B). replace: the stock instruction is done inside the
+// routine called, so it costs what stock's did; insert: a call stock does not make.
+const HOOKS = {
+  0x06D0: { kind: 'insert', expect: /LD A,\(PFLAG\)/, text: 'hook_06d0: CALL tell_coming ; a letter is coming (tell.asm)' },
+  0x0973: { kind: 'insert', expect: /CALL A_09C3/, text: 'hook_0973: CALL tell_scroll ; the lines have moved (tell.asm)' },
+};
 // S0 addresses S0 stores where outside code finds them: the channel record's output address (written at $059A-$059C
 // by A_0597, with these three). They must be the stubs' addresses. Every other S0 address S0 uses as a value stays a
 // bank address: tables it reads (CONTRO, SCROLLMSG) and a return address it pushes (TVFUL's STTVC).
@@ -118,6 +126,11 @@ export function build() {
       for (const n of names.filter((x) => s0Labels.has(x))) dataRefs.add(`${n} (kept in the bank)`);
     }
     // Data reads of other external labels (TOKENS and the like) are fine: chunk 0 stays in view.
+    const hook = HOOKS[at];
+    if (hook) {
+      if (!hook.expect.test(line)) throw new Error(`hook at ${hex(at)}: the source line is not as expected: ${line}`);
+      if (hook.kind === 'replace') out = hook.text; else bankLines.push(hook.text);
+    }
     bankLines.push(out);
   }
   const entryList = [...entries].map((name) => ({ name, at: s0Labels.get(name) })).sort((a, b) => a.at - b.at);
@@ -153,6 +166,7 @@ export function build() {
   const dir = OUT + 'build/';
   mkdirSync(dir, { recursive: true });
   for (const f of ['defs.inc', 'ex.inc', 'rom.asm']) copyFileSync(MOVABLE + f, dir + f);
+  copyFileSync(fileURLToPath(new URL('tell.asm', import.meta.url)), dir + 'tell.asm');
   const known = [
     ...Object.entries(homeSym).filter(([k]) => !s0Labels.has(k) && /^[A-Za-z_]\w*$/.test(k)).map(([k, v]) => `${k} EQU ${hex(v)}`),
     ...[...placed].map(([k, v]) => `${k} EQU ${hex(v)}`),
@@ -167,6 +181,7 @@ export function build() {
     `        ORG ${hex(BANK_ORG)}`,
     '        MODULE b',
     ...bankLines.map((l) => l.replace(/@h_/g, 'h_')),
+    '        INCLUDE "tell.asm"',
     '        ENDMODULE',
     'BANKEND:',
     `        ASSERT $ <= ${hex(COPIES[0][0])}`,
@@ -217,13 +232,20 @@ export function build() {
     else doors.out.push(at);
   }
   doors.in.sort((a, b) => a - b); doors.out.sort((a, b) => a - b);
+  // For tests that give the video ROM's own time back (tests/video-rom-fit.mjs): the telling code, and the calls
+  // stock does not make.
+  doors.free = {
+    bank: [bankSym['b.TELL_START'], bankSym['b.TELL_END'] - 1],
+    calls: Object.entries(HOOKS).filter(([, h]) => h.kind === 'insert').map(([a]) => bankSym[`b.hook_${Number(a).toString(16).padStart(4, '0')}`]),
+  };
+  if (doors.free.calls.some((a) => a === undefined)) throw new Error('a hook label is missing');
   const report = {
     entries: entryList.map((e) => `${e.name} ${hex(e.at)}`), dataRefs: [...dataRefs], callOuts: [...callOuts.keys()], jumpOuts: [...jumpOuts],
     rsts: [...rsts].map((n) => hex(n, 2)), bankBytes: bankSym.BANKEND - BANK_ORG, s0Free: gaps.reduce((n, [a, b]) => n + b - a, 0) - stubs.reduce((n, s) => n + s.size, 0),
   };
-  writeFileSync(OUT + 'ts2068-0-video.rom', video);
-  writeFileSync(OUT + 'screen-bank.bin', bank);
-  writeFileSync(OUT + 'doors.json', JSON.stringify(doors));
+  writeFileSync(ROMS + 'ts2068-0-video.rom', video);
+  writeFileSync(ROMS + 'screen-bank.bin', bank);
+  writeFileSync(ROMS + 'video-doors.json', JSON.stringify(doors));
   return { video, bank, doors, report };
 }
 
@@ -231,5 +253,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { report, doors } = build();
   console.log(JSON.stringify(report, null, 1));
   console.log(`doors: ${doors.in.length} in, ${doors.out.length} out, error ${hex(doors.error[0])}`);
-  console.log(`written: ${OUT}ts2068-0-video.rom, screen-bank.bin, doors.json`);
+  console.log(`written: ${ROMS}ts2068-0-video.rom, screen-bank.bin, video-doors.json`);
 }

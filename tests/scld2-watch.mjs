@@ -14,7 +14,8 @@ const registers = (m) => m.bus.devices.find((d) => d.name === 'hardware register
 const set = (m, r, v) => { registers(m).portWrite(SELECT_PORT, r, m.bus.ticks); registers(m).portWrite(DATA_PORT, v, m.bus.ticks); };
 const get = (m, r) => { registers(m).portWrite(SELECT_PORT, r, m.bus.ticks); return registers(m).portRead(DATA_PORT, m.bus.ticks); };
 
-// This test's own drawing of the stock screen, as 256 x 192 colour numbers: not the chip's code.
+// This test's own drawing of the stock screen, as 256 x 192 colour numbers: not the chip's code. FLASH is left
+// out: the chip's display does it (step B); the shown frame is compared, FLASH included, further down.
 function expected(m) {
   const ram = m.memory.ram, out = new Uint8Array(256 * 192);
   for (let y = 0; y < 192; y++) {
@@ -22,7 +23,6 @@ function expected(m) {
       const third = y >> 6, line = y & 7, row = (y >> 3) & 7;
       const byte = ram[16384 + third * 2048 + line * 256 + row * 32 + (x >> 3)], a = ram[22528 + (y >> 3) * 32 + (x >> 3)];
       let on = (byte >> (7 - (x & 7))) & 1;
-      if (a & 128 && m.video.flashing) on ^= 1;
       out[y * 256 + x] = (on ? a & 7 : (a >> 3) & 7) + (a & 64 ? 8 : 0);
     }
   }
@@ -63,7 +63,12 @@ for (const mode of [0, 1, 2]) {
   const looked = () => {
     frames++;
     if (m.video.flashing !== phase) { phase = m.video.flashing; flashSeen++; }
-    if (mode && m.added.video.mode === mode) { inMode++; const n = wrong(picture(m), expected(m)); if (n) bad++; }
+    // Frames that end while the screen bank is half way through a letter or a colour byte are skipped: the chip is
+    // told when the bank has finished (the picture may lag about a frame, as agreed).
+    if (mode && m.added.video.mode === mode && !m.added.videoRom?.shown) {
+      inMode++; const pic = picture(m), exp = expected(m), n = wrong(pic, exp);
+      if (n) { bad++; if (process.env.DEBUG_WATCH && bad <= 3) { const cells = new Set(); pic.forEach((v, i) => { if (v !== exp[i]) cells.add(`${(i >> 8) >> 3},${(i & 255) >> 3}`); }); console.log('frame', frames, 'cells', [...cells].slice(0, 12).join(' '), '|', text(m).slice(-60)); } }
+    }
   };
   enter(m, '{RUN}', 0);
   for (let i = 0; i < 1500 && !text(m).includes('STOP statement, 70:'); i++) { m.runFrame(); looked(); }
@@ -72,7 +77,7 @@ for (const mode of [0, 1, 2]) {
   answers[mode] = READ_BACK.exec(screen)?.[1];
   check(`mode ${mode}: the program runs to its end and reads the screen`, screen.includes('STOP statement, 70:') && /^\d+ Q \d+ 1 0$/.test(answers[mode] ?? ''), `${answers[mode]} ${screen}`);
   if (!mode) continue;
-  check(`mode ${mode}: after every frame the picture is the stock screen, FLASH included`, bad === 0 && inMode > 100 && flashSeen >= 2, `${bad} of ${inMode} frames wrong, ${flashSeen} flash changes`);
+  check(`mode ${mode}: after every frame the picture is the stock screen`, bad === 0 && inMode > 100 && flashSeen >= 2, `${bad} of ${inMode} frames wrong, ${flashSeen} flash changes`);
   // The whole shown frame, border and all, against the stock picture of the same memory in the same FLASH phase.
   run(m, 2);
   const shown = frame(m);
@@ -120,7 +125,9 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
   enter(m, '{PRINT} "NOT COPIED"', 60);
   check('a mode written to the register does not watch: version 1 software sees no change', !vram.some(Boolean));
   set(m, VID.link, 255);
-  check('turning watch on draws the whole view at once; bits not built read 0', get(m, VID.link) === 1 && wrong(picture(m), expected(m)) === 0 && vram.some(Boolean));
+  const allBits = get(m, VID.link);
+  set(m, VID.link, 1);
+  check('turning watch on draws the whole view at once; bits not built read 0 (built: 0 watch, 2 video ROM, 3 hold)', allBits === 13 && wrong(picture(m), expected(m)) === 0 && vram.some(Boolean), `$45 read ${allBits}`);
   const at = (x, y) => vram[y * 256 + x], same = expected(m);
   vram.fill(99);
   set(m, VID.viewLeft, 2);
@@ -135,7 +142,8 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
   check('doubled: each stock pixel is 2 x 2, cut at the edges', bad === 0, `${bad} wrong`);
   vram.fill(99);
   m.bus.cpuBus.write(16384, 0xFF);
-  check('and a stock write draws doubled too', at(0, 0) === at(15, 1) && at(0, 0) !== 99 && at(16, 0) === 99 && at(0, 2) === 99);
+  m.video.follower.frame();                                // a write marks its cell; marked cells are drawn each frame
+  check('and a stock write redraws its cell, doubled too', at(0, 0) === at(15, 1) && at(0, 0) !== 99 && at(15, 15) !== 99 && at(16, 0) === 99 && at(0, 16) === 99);
   set(m, VID.viewScale, 0);
   set(m, VID.mode, 1);
   check('a mode write puts the view back at the top left', get(m, VID.viewScale) === 0 && wrong(picture(m), expected(m)) === 0);

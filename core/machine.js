@@ -59,8 +59,10 @@ export function createMachine(options) {
     bus.frameStart = end;
     screen.nextFrame(end);
     if (!screen.irqEnabled()) return;
+    // A wait for invented hardware that ran past the frame's end does not use up the request (bus.stall).
+    const waited = bus.stallTo > end ? bus.stallTo - Math.max(end, bus.stallFrom) : 0;
     if (irqHold === 0) cpu.irq();
-    else requestUntil = end + irqHold * TICKS_PER_VT;
+    else requestUntil = end + irqHold * TICKS_PER_VT + waited;
   }
 
   return {

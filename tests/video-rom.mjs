@@ -11,6 +11,9 @@ import { homeRom, exRom } from './lib.mjs';
 import { run, chord, text, hold, release } from './commands-lib.mjs';
 import { ENTER, BREAK, EDIT, keysFor } from './rom-compare/keymap.mjs';
 
+// The video ROM's own time (stubs, telling the chip) is given back, so the two machines keep step at fixed frame
+// counts; that it costs time is measured elsewhere (docs/MACHINE_PLAN.md, section 8).
+process.env.VIDEO_ROM_FREE = '1';
 let failed = 0, total = 0;
 const check = (name, ok, detail = '') => { total++; if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail && !ok ? '  ' + detail : ''}`); };
 

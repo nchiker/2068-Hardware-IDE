@@ -32,11 +32,12 @@ export function createScld({ ramOf }) {
     name: 'scld', isVideo: true,
     // null, or paint(pixels, y, sy, from, to): something else supplies the picture area (core/scld2.js).
     picture: null,
-    // null, or { write(addr, value), flash() }: something else follows the stock screen (core/scld2.js). write
-    // comes before the byte is stored; flash after FLASH changes phase.
+    // null, or { write(addr, value), frame() }: something else follows the stock screen (core/scld2.js). write
+    // comes before the byte is stored; frame at the start of each frame, before the beam draws it.
     get follower() { return follower; },
     set follower(next) { follower = next; },
     get ram() { return ram; },                               // indexed by CPU address
+    get bus() { return bus; },
     get flashing() { return (frames & 0x10) !== 0; },
     get portFF() { return ff; },
     get border() { return border; },
@@ -69,10 +70,9 @@ export function createScld({ ramOf }) {
     },
     runTo: (tick) => raster.runTo(tick),
     nextFrame(tick) {
-      const was = frames & 0x10;
       frames = (frames + 1) & 0xFF;
+      device.follower?.frame();
       raster.startFrame(tick);
-      if ((frames & 0x10) !== was) device.follower?.flash();
     },
     irqEnabled: () => (ff & IRQ_OFF) === 0,
     frame: () => ({ width: FRAME_W, height: FRAME_H, rgba: pixels }),
