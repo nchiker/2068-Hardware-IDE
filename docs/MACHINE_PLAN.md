@@ -288,7 +288,8 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   **D1 built 2026-12-01 (simulator): the chip and memory, from machine code only.** Modes 3-6 (`core/scld2.js`); 512K
   of video memory, `$48`/`$49`, the mapper following `$48`; records and the covered map sized to the mode; fills and
   copies by whole bytes; window 0 the whole screen and the stock view watched and doubled; commands 7 (stock `DRAWLN`'s
-  pixels) and 8; `BRIGHT` in command 10; clears in the permanent colours; `$5D` for the coordinates' high bits; the
+  pixels) and 8; `BRIGHT` in command 10; clears in the permanent colours (parameters 29-31; the chip takes the permanent
+  `BRIGHT`/`FLASH` from every `$4D` write, and `$4F` 7/8 save and restore the three; changed after the code review); `$5D` for the coordinates' high bits; the
   "16 or 256 colours" tests in `tell.asm` and `bank-f2.asm` fixed (2 and 3 bytes of the two ROMs changed, nothing
   moved). Details: `SCLD2_REGISTERS.md`, "Built differently, step D1". **BASIC still refuses `*mode 3-6`.**
   Tests: `tests/scld2-modes.mjs` (91). Demo: `demos/scld2-modes.tap` (Video tab, a 512-wide size chosen, **Demo**).
@@ -321,7 +322,8 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     with two pictures) and the covered map (3,072 bits); the engine's block copy and fill by memory words, with
     read-modify-write for an odd pixel in 16 colours; a line state machine (17-bit error sum, long and short sides, a
     step counter, two 16-bit positions with a clip test); a point (read the pixel and the cell's paper, write the pixel
-    and the record); two more copies of 2 bits (`$5D`). Outside: video memory in a RAM chip (192K a picture, 512K in
+    and the record); two more copies of 2 bits (`$5D`); for the permanent `BRIGHT`/`FLASH`, two data bits of a `$4D` write into 2
+    flip-flops, and 3 bytes and two operations to save the clearing colours. Outside: video memory in a RAM chip (192K a picture, 512K in
     all; the review suggests a 16-bit 10 ns one), because block RAM is too small. Video output: two lines for each 2068
     line (896 x 524, 60.11 Hz is the review's proposal); about 28 MB/s of reads while a mode 6 line is shown
     (calculated, `STEP_D_REVIEW.md` 8). **Not designed:** how the display, the engine and the processor share that

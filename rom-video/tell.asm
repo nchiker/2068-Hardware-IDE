@@ -193,12 +193,17 @@ tell_fill:
 .lower: pop af
         ret
 
-; From the INK statement ($1C18, through a call-in): stock's LD HL,(ATTRT), and permanent := temporary.
+; From the INK statement ($1C18, through a call-in): stock's LD HL,(ATTRT), and permanent := temporary. Then L, the
+; byte stock stores in ATTR_P next, so the chip has the new permanent BRIGHT and FLASH at once, not only at the next
+; DO_ATTS.
 set_perm:
 paid_perm:
         ld hl,(ATTRT)
         push bc
         ld bc,COLOP*256+PERMFROMTEMP
+        call tell_bc
+        ld b,TFROMP
+        ld c,l
         call tell_bc
         pop bc
         ret

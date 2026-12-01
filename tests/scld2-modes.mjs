@@ -5,7 +5,7 @@
 //   node tests/scld2-modes.mjs
 "use strict";
 import { readFileSync } from 'node:fs';
-import { createScld2, MODES, VID, COMMAND, QUESTION, LINK, STATUS, defaultColour, testPicture } from '../core/scld2.js';
+import { createScld2, MODES, VID, COMMAND, QUESTION, LINK, STATUS, COLOUR_OP, defaultColour, testPicture } from '../core/scld2.js';
 import { PRESETS, machineFor } from '../core/config.js';
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
 import { MEM, BANK_SIZE } from '../core/mapper.js';
@@ -296,11 +296,43 @@ for (const mode of NEW_MODES) {
   c.params(15, [1]); c.run(COMMAND.box); const boxPaper = at(8, 8) === paper; c.params(15, [0]);
   c.params(30, [5]); c.params(13, [1]); c.run(COMMAND.scroll);
   const scrolled = at(0, height - 1) === 5 && at(0, 0) === paper && cellRecord(chip, mode, 0, rows - 1).paper === 5;
-  c.params(28, [4 | 8]); c.params(29, [1, 2]); c.run(COMMAND.clear);
+  c.params(29, [1, 2, 4 | 8]); c.params(28, [0]); c.run(COMMAND.clear);
   const bright = at(0, 0) === 10 && cellRecord(chip, mode, 0, 0).ink === 9 && cellRecord(chip, mode, 0, 0).flags === 12;
   c.set(VID.regset, 0); c.set(VID.window, 0); c.run(COMMAND.clear);
-  check(`mode ${mode}, the ROM's set: clear, scroll and box take the permanent colours (parameters 29, 30; BRIGHT, FLASH from 28); the programs' set takes the window's`,
+  check(`mode ${mode}, the ROM's set: clear, scroll and box take the permanent colours (parameters 29, 30; BRIGHT, FLASH from 31); the programs' set takes the window's`,
     cleared && boxInk && boxPaper && scrolled && bright && at(0, 0) === 2, [cleared, boxInk, boxPaper, scrolled, bright, at(0, 0)].join());
+}
+// The permanent BRIGHT and FLASH are the chip's own (parameter 31, from every $4D write): letters and points write
+// parameter 28, which clears do not read. $4F 7 and 8 save and restore parameters 29-31 around a clear in other colours.
+for (const mode of NEW_MODES) {
+  const c = bare(), chip = c.chip, { height, rows } = MODES[mode];
+  c.set(VID.mode, mode); c.set(VID.regset, 1); c.set(VID.window, 0);
+  const flagsAt = (row) => cellRecord(chip, mode, 0, row).flags;
+  c.params(29, [0, 7, 0]); c.set(VID.tempFromPerm, 0x38);                 // ATTR_P: ink 0, paper 7, no flags
+  c.params(16, [0xFF, 0, 0, 0, 0, 0, 0, 0, 3, 3, 1, 2, 4 | 8]); c.run(COMMAND.letter);   // a BRIGHT FLASH letter leaves 28 so
+  c.run(COMMAND.clear); const afterLetter = [chip.colours().permFlags, flagsAt(0), pixelOf(chip, mode, 0, 0)].join();
+  c.params(16, [0xFF, 0, 0, 0, 0, 0, 0, 0, 3, 3, 1, 2, 4 | 8]); c.run(COMMAND.letter);
+  c.params(13, [1]); c.run(COMMAND.scroll); const scrolled = flagsAt(rows - 1);
+  c.box(0, 0, 8, 8); c.run(COMMAND.box); const boxed = flagsAt(0);
+  check(`mode ${mode}: after a BRIGHT FLASH letter, BASIC's clear, scroll and box are still plain (the permanent flags, not parameter 28)`,
+    afterLetter === '0,0,7' && scrolled === 0 && boxed === 0, `${afterLetter} ${scrolled} ${boxed}`);
+  const bytes = [[0x38, 0], [0x78, 4], [0xB8, 8], [0xF8, 12]].map(([byte, want]) => {
+    c.params(28, [12 - want]); c.set(VID.tempFromPerm, byte); c.run(COMMAND.clear);
+    return chip.colours().permFlags === want && flagsAt(0) === want && pixelOf(chip, mode, 0, height - 1) === (want & 4 ? 15 : 7);
+  });
+  check(`mode ${mode}: each $4D write keeps bits 6 and 7 of its byte, and clears take BRIGHT and FLASH from them`, bytes.every(Boolean), bytes.join());
+  // The lower lines' clear in BORDCR's colours (D2): save, set, clear, restore. The temporary colours are not touched.
+  const wide = MODES[mode].colours === 256, ink = wide ? 200 : 9, paper = wide ? 100 : 12;
+  c.params(26, [5, 6]); c.params(29, [ink, paper, 8]);
+  c.set(VID.colourOp, COLOUR_OP.saveClear); c.params(29, [0, 1, 4]); c.run(COMMAND.clear);
+  const border = [pixelOf(chip, mode, 0, 0), flagsAt(0)].join();
+  c.set(VID.colourOp, COLOUR_OP.restoreClear); c.run(COMMAND.clear);
+  const back = chip.colours();
+  check(`mode ${mode}: $4F 7 and 8 save and restore the clearing colours and flags around a clear in others`,
+    border === '9,4' && [back.tempInk, back.tempPaper, back.permInk, back.permPaper, back.permFlags].join() === [5, 6, ink, paper, 8].join()
+      && pixelOf(chip, mode, 0, 0) === paper && flagsAt(0) === 8, `${border} ${Object.values(back).join()}`);
+  c.chip.reset(); c.set(VID.regset, 1); c.set(VID.colourOp, COLOUR_OP.restoreClear);
+  check(`mode ${mode}: reset: clearing colours 0 on 7, no flags, in the save too`, [chip.colours().permInk, chip.colours().permPaper, chip.colours().permFlags].join() === '0,7,0');
 }
 {
   const c = bare(), chip = c.chip;

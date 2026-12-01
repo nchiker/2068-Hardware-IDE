@@ -3,7 +3,8 @@
 // stock writes. Typed with real key presses; the chip's picture is checked.      node tests/scld2-colours.mjs
 "use strict";
 import { readFileSync } from 'node:fs';
-import { machine, enter, run, text } from './commands-lib.mjs';
+import { machine, enter, run, text, chord } from './commands-lib.mjs';
+import { ENTER } from './rom-compare/keymap.mjs';
 import { checker } from './lib.mjs';
 
 const { check, done } = checker();
@@ -79,6 +80,26 @@ function sameShape(m, ink, paper) {
   enter(m, '*mode 1');
   enter(m, '{PRINT} "a"');
   check('INK 200 in mode 2, then *mode 1: stock\'s ink 0 and paper 4, nothing left of 200 or 100', colours(cell(m, 0, 0)) === '0,4', colours(cell(m, 0, 0)));
+}
+
+// The chip's permanent BRIGHT and FLASH (parameter 31, for the 64-column clears of step D2): when ATTR_P reaches it.
+// PAUSE 0 holds the program, so that nothing else has told the chip anything since.
+{
+  const m = fitted(2);
+  const flags = () => m.added.video.colours().permFlags, attrP = () => m.memory.ram[0x5C8D];
+  enter(m, '10 {BRIGHT} 1: {FLASH} 1: {PAUSE} 0');
+  enter(m, '{RUN}');
+  check('BRIGHT 1: FLASH 1: the chip has both as soon as the statement has run', flags() === 12 && (attrP() & 0xC0) === 0xC0, `chip ${flags()}, ATTR_P ${attrP()}`);
+  chord(m, ENTER); run(m, 80);
+  enter(m, '10 {BRIGHT} 0: {FLASH} 0: {PAUSE} 0');
+  enter(m, '{RUN}');
+  check('... and loses both the same way', flags() === 0 && (attrP() & 0xC0) === 0, `chip ${flags()}, ATTR_P ${attrP()}`);
+  chord(m, ENTER); run(m, 80);
+  enter(m, '10 {POKE} 23693,120: {PAUSE} 0: {PRINT} ;: {PAUSE} 0');
+  enter(m, '{RUN}');
+  const poked = [flags(), attrP()].join();
+  chord(m, ENTER); run(m, 40);
+  check('POKE 23693,120 (BRIGHT) does not reach the chip by itself; the next PRINT sends it (DO_ATTS)', poked === '0,120' && flags() === 4, `${poked}, then ${flags()}`);
 }
 
 // Colours across a scroll.

@@ -27,10 +27,11 @@
   `$4C` **a pixel is coming** (write the mask: the next stock bitmap write's bit under it is the pixel; when its cell's
   colour byte is written the pixel is drawn in the temporary ink if set, else in the cell's recorded paper; the record
   takes that ink and the byte's `BRIGHT`/`FLASH`); `$4D` **temporary := permanent**, written with stock's `ATTR_P` byte
-  (a permanent colour whose low three bits no longer match the byte, as after a `POKE 23693`, is taken from the byte);
+  (a permanent colour whose low three bits no longer match the byte, as after a `POKE 23693`, is taken from the byte;
+  since the D1 fixes, bits 6 and 7 of the byte also set the permanent `BRIGHT` and `FLASH`, parameter 31);
   `$4E` **temporary := this stock byte's colours** (the lower lines, `BORDCR`); `$4F` **colour operations**: 1
-  permanent := temporary, 2/3 save/restore temporary, 4/5 a second save/restore, 6 colour bytes drawn in the
-  permanent colours (clears: the cell redrawn from stock memory in them) until 0 or the bank closes. A letter coming
+  permanent := temporary, 2/3 save/restore temporary, 4/5 a second save/restore, 7/8 save/restore the clearing
+  colours (since the D1 fixes), 6 colour bytes drawn in the permanent colours (clears: the cell redrawn from stock memory in them) until 0 or the bank closes. A letter coming
   (`$4B`) takes ink and paper from the temporary colours and `BRIGHT`/`FLASH` from stock's byte. **`BRIGHT` picks 8-15
   for colours 0-7 only**, in 16 and 256 colours (window letters, clears and boxes too). All of these act only while
   watching (modes 1 and 2).
@@ -51,14 +52,53 @@
 - **Modes 3-6 never hold a watched write back,** the screen bank shown or not: it is drawn at the next frame or before
   the next command, so the latest drawing wins (V). `$4B`, `$4C` and colour operation 6 act only in modes 1 and 2 (V);
   `$4D`, `$4E` and operations 1-5 act in every mode.
-- **Colours for BASIC's clears: parameters 29, 30** (permanent ink, paper), not 26, 27. When the ROM's register set is
-  in use, window 0, **modes 3-6**: commands 1, 2 and 4 take ink from 29 and paper from 30 (command 4: parameter 15
-  bit 0 picks the paper), `BRIGHT` and `FLASH` from parameter 28 bits 2 and 3, and give those to the records (V).
-  Everywhere else they use the window's record, as before, so modes 1 and 2 and `*box` there are unchanged (V).
-  Why 29, 30: stock's `CLS` and scroll use `ATTR_P`.
-  **For D2:** the lower lines clear in `BORDCR`'s colours, so the ROM must put those in 29, 30 for that clear and put
-  the permanent ones back (no operation saves them); parameter 28 is also each letter's flags, so set it before a
-  clear. **For D3:** `*box` writes window 0's record, which these modes ignore in the ROM's set: it must set 28.
+- **Colours for BASIC's clears: parameters 29, 30, 31** (permanent ink, paper, flags), not 26, 27. When the ROM's
+  register set is in use, window 0, **modes 3-6**: commands 1, 2 and 4 take ink from 29, paper from 30 (command 4:
+  parameter 15 bit 0 picks the paper), and `BRIGHT` and `FLASH` from 31 bits 2 and 3, and give those to the records
+  (V). Everywhere else they use the window's record, as before, so modes 1 and 2 and `*box` there are unchanged (V).
+  Why the permanent ones: stock's `CLS` and scroll use `ATTR_P`.
+  **Changed after the D1 code review (finding 2; owner's yes):** the flags first came from parameter 28, which every
+  letter and point also writes. Now the chip keeps them itself, in **parameter 31** (was spare):
+  - **Every write of `$4D`** (the `ATTR_P` byte) sets 31 from the byte: bit 6 to bit 2 (`BRIGHT`), bit 7 to bit 3
+    (`FLASH`), the rest 0 (V). Parameter 28 does not touch clears (V).
+  - **`$4F` operation 7 saves parameters 29-31, operation 8 puts them back** (new; one slot; reset: ink 0, paper 7,
+    no flags, in the save too) (V). Operations 0-6 were in use; 7 and 8 were free (an unknown one does nothing).
+  - A program's own register set keeps 31 as an ordinary spare byte. Modes 1 and 2 never read it.
+  - **In an FPGA (not designed or measured):** on a `$4D` write, two data bits go into 2 flip-flops (the two used
+    bits of parameter 31), beside the colour bytes it already sets; 3 more bytes and two operations for the save.
+    Nothing outside the FPGA. Not tried on a Pi 400.
+- **When `$4D` is written** (V: ROM source `home.inc`, `rom-video/tell.asm`; `plot.asm` writes only `$4C`). Two places,
+  both only while the video ROM is on: stock's `DO_ATTS` for the **main screen** (for the lower lines it writes `$4E`
+  with `BORDCR` instead), and, since this fix, the colour statement's hook at `$1C18`, with the byte stock stores in
+  `ATTR_P` at `$1C1B`.
+  - **Reaches the chip at once:** `INK`, `PAPER`, `FLASH`, `BRIGHT` as statements (V: typed, `tests/scld2-colours.mjs`).
+    Before this fix `FLASH` and `BRIGHT` waited for the next main-screen `DO_ATTS`. `INVERSE` and `OVER` do not change
+    `ATTR_P`.
+  - **Does not reach it at once:** any other change of `ATTR_P` (23693): `POKE`, machine code, `LOAD CODE` over the
+    system variables. It arrives at the next main-screen `DO_ATTS`: `PRINT`, `LIST`, `CLS`, and the end of `PLOT`,
+    `DRAW`, `CIRCLE` (V for `PRINT`, typed). Until then 29-31 are stale. The lower lines (`INPUT`, reports, the editor)
+    do not bring it. Machine code that prints by `RST $10` without selecting a stream does not bring it either (I).
+  - **While the video ROM is off** (mode 0, or machine code that turns on watch alone) nothing is told. `*mode` writes
+    29 and 30 itself, not 31; the `CLS` it ends with runs `DO_ATTS` for the main screen, which sets 31 (I).
+  - **`NEW` and reset:** the chip's reset gives 0 on 7 with no flags, which is `NEW`'s `$38`.
+  - **`CLS` is safe in every case:** stock's `CLS` runs `DO_ATTS` for the main screen just before it clears
+    (`$08F9-$0901`) (V).
+  **For D2:**
+  - At `CLS`, and at a scroll made while `PRINT` or `LIST` is writing, send nothing: 29-31 are already right, because
+    those select the main screen first (I for the scroll).
+  - **Do not write `$4D` at a clear site to bring the colours up to date:** it also sets the temporary colours.
+  - **The one gap:** after a `POKE 23693` with no main-screen `DO_ATTS` since, a clear or scroll reached only through
+    the lower lines (`CLLHS` gives the old lower lines `ATTR_P`, `$08BC`) would use the chip's old 29-31, where stock
+    uses the new byte. D2 must test this case. If it shows, write parameter 31 (flags) there from `ATTR_P`; the inks
+    then need the rule `$4D` has (keep a 0-255 colour whose low three bits match), and a message that does that without
+    touching 26 and 27 is not built.
+  - **The lower lines clear in `BORDCR`'s colours:** `$4F` 7; write 29 = `BORDCR` bits 0-2, 30 = bits 3-5, 31 =
+    `BORDCR` bits 6-7 moved to bits 2-3; clear; `$4F` 8. The temporary colours are not touched.
+  - Parameter 28 no longer matters to clears.
+  **For D3:** `*box` writes window 0's record, which these modes ignore in the ROM's set; there commands 1, 2 and 4
+  use 29-31, so `*box` needs to set nothing for the usual case. To follow a `POKE`d `ATTR_P` as it does in modes 1
+  and 2, it must write 31 from `ATTR_P` (`boxcolours` already makes that value). Lines and points (commands 7, 8)
+  still take their flags from parameter 28, which every letter writes: set 28 before drawing.
 - **Commands 7 and 8 take colours** from the window's record (ink, flags). In the ROM's set, window 0, modes 3-6:
   **temporary ink, parameter 26,** and flags, parameter 28 (V).
 - **Command 7** draws stock `DRAWLN`'s pixels: no first point, the last one drawn, one point for each step of the long
@@ -202,7 +242,7 @@ time; its engine speed is invented, and the wait is not designed in an FPGA. A c
 | 24, 25 | command 10: column, row |
 | 26, 27 | command 10: ink, paper |
 | 28 | command 10: flags, as window record byte 8 (bit 4 unused) |
-| 29-31 | spare |
+| 29-31 | spare in a program's set. In the ROM's set: permanent ink, permanent paper (step C1), permanent flags (31: bit 2 `BRIGHT`, bit 3 `FLASH`; "Built differently, step D1") |
 
 **Positions are inside the selected window,** from its top left, and drawing is clipped to it. Pixels for drawing,
 cells for text. Colours and `INVERSE`/`OVER` come from the window.

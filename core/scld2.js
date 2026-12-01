@@ -18,7 +18,8 @@
 // changes them: $4D "temporary := permanent" with the stock ATTR_P byte (a permanent colour whose low bits no longer
 // match it, as after a POKE, is taken from the byte), $4E "temporary := this stock byte" (the lower lines), $4F small
 // operations (permanent := temporary; save and restore temporary, twice; colour bytes drawn in the permanent colours,
-// for clears). A letter coming takes its ink and paper from the temporary colours and BRIGHT and FLASH from the stock
+// for clears; save and restore the three clearing bytes). The permanent BRIGHT and FLASH are parameter 31 of that
+// set: every $4D write sets it from bits 6 and 7 of its byte. A letter coming takes its ink and paper from the temporary colours and BRIGHT and FLASH from the stock
 // byte. $4C "a pixel is coming" (PLOT, DRAW, CIRCLE): the next stock write's bit under the mask is the pixel, drawn
 // in the temporary ink if set or the cell's recorded paper if clear, when its colour byte is written. BRIGHT picks
 // 8-15 for colours 0-7 only, in 16 and 256 colours.
@@ -37,7 +38,7 @@
 // whole screen; the stock view is a separate thing there, drawn by the watch, doubled to fill the screen. A watched
 // write is never held there, so the latest drawing wins; "letter coming", "pixel coming" and colour fill act in modes
 // 1 and 2 only. Command 7 is a line with stock DRAWLN's own pixels, command 8 one point. In the ROM's register set,
-// window 0, commands 1, 2 and 4 clear in the permanent colours. $5D keeps the coordinates' high bits for the ROM.
+// window 0, commands 1, 2 and 4 clear in the permanent colours (parameters 29, 30, 31). $5D keeps the coordinates' high bits for the ROM.
 // BASIC cannot reach these modes yet (step D2).
 // In an FPGA (D1; NOT designed or measured): the pictures in a RAM chip outside the FPGA (192K a picture; a 16-bit
 // 10 ns chip is the review's suggestion), shared by the display (two output lines per 2068 line in modes 5 and 6),
@@ -45,7 +46,9 @@
 // records (3 bytes x 3,072 cells, twice that with two pictures) and the covered map (3,072 bits); a line state
 // machine with 17-bit adders (error term, long side, short side, a step counter) and two 16-bit position counters
 // with a clip test; block copies by memory words, with read-modify-write for the odd pixel in 16 colours. How the
-// three share that RAM, the video output's clock and the real engine speed are unknown. Not tried on a Pi 400.
+// three share that RAM, the video output's clock and the real engine speed are unknown. The clearing colours: on a
+// $4D write, two data bits copied into 2 flip-flops (parameter 31's); three more bytes and two operations to save and
+// restore the clearing colours. Not tried on a Pi 400.
 //
 // In an FPGA (steps A and B): the video logic sees the processor's writes to 16384-23295 and marks a cell (768 bits, twice: marked
 // and held); for a letter coming it also needs the byte each write replaces (stock RAM inside the FPGA, read first,
@@ -75,10 +78,13 @@ export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, 
 export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
-// (clears) on, off. The ROM's register set parameters that hold the current colours.
-export const COLOUR_OP = { fillOff: 0, permFromTemp: 1, save1: 2, restore1: 3, save2: 4, restore2: 5, fillOn: 6 };
-export const COLOURS_AT = { tempInk: 26, tempPaper: 27, permInk: 29, permPaper: 30 };
+// (clears) on, off; save, restore the clearing colours (parameters 29-31, one slot). The ROM's register set parameters
+// that hold the current colours. permFlags: the permanent BRIGHT (bit 2) and FLASH (bit 3), as a record's flags.
+export const COLOUR_OP = { fillOff: 0, permFromTemp: 1, save1: 2, restore1: 3, save2: 4, restore2: 5, fillOn: 6, saveClear: 7, restoreClear: 8 };
+export const COLOURS_AT = { tempInk: 26, tempPaper: 27, permInk: 29, permPaper: 30, permFlags: 31 };
 const FLAGS_AT = 28;                                         // parameter 28: flags, as a window record's byte 8
+// Stock's attribute bits 6 (BRIGHT) and 7 (FLASH) as a record's flags bits 2 and 3.
+const flagsOfByte = (byte) => (byte >> 4) & 0x0C;
 const DEFAULT_INK = 0, DEFAULT_PAPER = 7;
 const SCREEN = 0x4000, ATTRS = 0x5800, SCREEN_END = 0x5B00, LOG_LENGTH = 40;
 // STOCK_CELLS: the stock screen's 32 x 24. MOST_CELLS: the picture's, 64 x 48 in modes 5 and 6.
@@ -128,6 +134,7 @@ export function createScld2(scld) {
   // A pixel coming ($4C): null, or { mask, cell, on } until its colour byte is written.
   let pixel = null, permFill = false;
   const saved = [new Uint8Array(2), new Uint8Array(2)];      // $4F saves of the temporary colours
+  const savedClear = new Uint8Array(3);                      // $4F save of the clearing colours (29-31)
   const told = new Uint8Array(32);                          // a letter's parameters, as command 10 takes them
   // Cell records of the picture's cells, row by row (cols x rows of the mode): ink, paper, flags (bit 2 BRIGHT, bit 3
   // FLASH).
@@ -395,10 +402,11 @@ export function createScld2(scld) {
   }
   // The colours commands use are the window record's, except BASIC's: in modes 3-6, with the ROM's register set and
   // window 0, they come from the parameters (docs/STEP_D_REVIEW.md, finding 7). Clears (commands 1, 2, 4) take the
-  // permanent colours, as stock's CLS and scroll take ATTR_P; lines and points (7, 8) the temporary ink; flags from
-  // parameter 28. Colours not yet shaded by BRIGHT.
+  // permanent colours and flags (parameters 29, 30, 31), as stock's CLS and scroll take ATTR_P; lines and points
+  // (7, 8) the temporary ink, with flags from parameter 28, which every letter writes too. Colours not yet shaded by
+  // BRIGHT.
   const basicInks = (n) => n === 0 && !stockSized() && current() === sets[1];
-  const clearInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.permInk], paper: rom[COLOURS_AT.permPaper], flags: rom[FLAGS_AT] & 0x0C }
+  const clearInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.permInk], paper: rom[COLOURS_AT.permPaper], flags: rom[COLOURS_AT.permFlags] & 0x0C }
     : { ink: windows[n][6], paper: windows[n][7], flags: windows[n][8] });
   const drawInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.tempInk], flags: rom[FLAGS_AT] } : { ink: windows[n][6], flags: windows[n][8] });
   const STOCK_VIEW = 0;
@@ -632,6 +640,8 @@ export function createScld2(scld) {
     else if (op === COLOUR_OP.restore1 || op === COLOUR_OP.restore2) rom.set(saved[op === COLOUR_OP.restore1 ? 0 : 1], T);
     else if (op === COLOUR_OP.fillOn) permFill = watching() && stockSized();
     else if (op === COLOUR_OP.fillOff) permFill = false;
+    else if (op === COLOUR_OP.saveClear) savedClear.set(rom.subarray(COLOURS_AT.permInk, COLOURS_AT.permFlags + 1));
+    else if (op === COLOUR_OP.restoreClear) rom.set(savedClear, COLOURS_AT.permInk);
   }
   function question(n, p, w) {
     const { width, height, colours, cols, rows } = shapeNow;
@@ -673,7 +683,7 @@ export function createScld2(scld) {
     get link() { return link; },
     get regset() { return regset; },
     record: (cell) => ({ ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell] }),
-    colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30] }),   // for tests
+    colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30], permFlags: rom[31] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
     // Told by the video ROM part (core/fit): the second ROM switch, and when the screen bank opens and closes.
     onRom: null,
@@ -720,6 +730,7 @@ export function createScld2(scld) {
       setWindowBase(0);
       defaultColours();
       for (const s of saved) s.set([DEFAULT_INK, DEFAULT_PAPER]);
+      savedClear.set([DEFAULT_INK, DEFAULT_PAPER, 0]);
       log.length = 0;
       marks.fill(0); marked.length = 0; held.length = 0;
       device.setLink(0);
@@ -776,6 +787,8 @@ export function createScld2(scld) {
         if ((rom[COLOURS_AT.permInk] & 7) !== (value & 7)) rom[COLOURS_AT.permInk] = value & 7;
         if ((rom[COLOURS_AT.permPaper] & 7) !== ((value >> 3) & 7)) rom[COLOURS_AT.permPaper] = (value >> 3) & 7;
         rom[COLOURS_AT.tempInk] = rom[COLOURS_AT.permInk]; rom[COLOURS_AT.tempPaper] = rom[COLOURS_AT.permPaper];
+        // The permanent BRIGHT and FLASH, which only clears use.
+        rom[COLOURS_AT.permFlags] = flagsOfByte(value);
       } else if (r === VID.tempFromByte) { rom[COLOURS_AT.tempInk] = value & 7; rom[COLOURS_AT.tempPaper] = (value >> 3) & 7; }
       else if (r === VID.colourOp) colourOp(value);
       else if (r === VID.pindex) { waitFree(tick); current().index = value & 31; }
