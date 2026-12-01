@@ -257,6 +257,16 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   **FPGA (not designed or measured):** four colour bytes and two saved pairs in the ROM's register set; a pixel-coming
   latch (mask, cell, bit) and a fill flag; the engine draws one pixel or one cell in the given colours. Nothing new
   outside the FPGA. Not tried on a Pi 400.
+  **C2 built 2026-12-01 (simulator):** `*box x,y,w,h`, `*copy x,y,w,h,tx,ty` in command bank 2 (`COMMANDS.md`); the
+  chip draws (commands 4 and 5 in window 0, the stock view, clipped around open windows), then the bank writes the
+  same pixels to stock memory with the watch held (bit 3 of `$45`), so `POINT`/`SCREEN$` see them (decision 2).
+  Questions `$80` point, `$81` cell, `$82` screen for machine code (`SCLD2_REGISTERS.md`). `tests/scld2-box.mjs` 16.
+  Demo: line 59. **Speed** (mode 2): `*box` of the whole 255 x 176 0.22 s (0.86 s before it filled whole bytes);
+  `*copy` 128 x 176 on whole bytes 0.12 s, pixel by pixel 1.6 s (the Z80's stock-memory copy; the chip's own is
+  quick at its invented rate). **Limits:** sizes 0-255, so a box cannot be 256 wide; colour bytes move only with
+  whole cells; the answer index is shared by both register sets. **FPGA (not designed or measured):** nothing new in
+  the chip beyond C1 and the engine's box and copy; questions read the picture and the cell records. Not tried on a
+  Pi 400.
 - **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
 - **E:** two pictures, view offset, sprites.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.

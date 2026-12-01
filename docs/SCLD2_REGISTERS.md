@@ -2,7 +2,7 @@
 
 **AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built
 (`core/scld2.js`; steps A and B, in the simulator):** `$40-$44` with modes 0-2; `$45` bits 0 (watch), 2 (video ROM),
-3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$4C-$4F` (colours, step C1); `$50-$53`; `$56`/`$57` (answers read 0 until step C); `$58-$5A`; commands 0, 5 (copy) and 10
+3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$4C-$4F` (colours, step C1); `$50-$53`; `$56`/`$57` (answers, step C2); `$58-$5A`; commands 0, 5 (copy) and 10
 (letter); cell records; `FLASH` done by the display; batched watch; waits. Unbuilt registers, bits and commands read
 0 or are refused. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan: `SCLD2_PLAN.md` and
 `MACHINE_PLAN.md`.
@@ -33,6 +33,8 @@
   (`$4B`) takes ink and paper from the temporary colours and `BRIGHT`/`FLASH` from stock's byte. **`BRIGHT` picks 8-15
   for colours 0-7 only**, in 16 and 256 colours (window letters, clears and boxes too). All of these act only while
   watching (modes 1 and 2).
+- **Questions (step C2):** `$80`-`$82` built as the table says; `$83`/`$84` (sprites) wait for step E. The answer
+  index (`$56`) is one, shared by both register sets. BASIC does not use them in modes 1 and 2 (it reads stock memory).
 - **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
 - **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
   while the bank's code runs the chip uses the ROM's set.

@@ -8,10 +8,12 @@
   `PLOT`, `DRAW`, `CIRCLE` in them with no colour clash, pixel for pixel as stock. Details, limits and FPGA note:
   `MACHINE_PLAN.md` 4.4 C. Tests: `scld2-colours` 19, all 24 test sets passed (2026-12-01); speed: `tests/scld2-colours-speed.mjs` (`DRAW` 19% slower in
   mode 2 than mode 0, `CIRCLE` 1%, coloured `PRINT` 2%). Demo: BASIC video demo line 58. Not tried on a Pi 400.
-- **Next:** C2 (`*box`, `*copy`, the chip's questions), after the owner says go; its review was the step C one, so
-  no new Opus review is due for C2. Then C3 (new-picture loading screens; word names with storage's).
+- **C2 (`*box`, `*copy`, the chip's questions), built 2026-12-01:** details in `MACHINE_PLAN.md` 4.4 C. Tests:
+  `scld2-box` 16; all 25 test sets passed. Demo: line 59.
+- **Next:** C3 (new-picture loading screens; word names with storage's), then D. Owner, 2026-12-01: "when tests
+  pass, commit and push" (for C1 and C2).
 - **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
-  (lines 55, 57 and 58). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
+  (lines 55 to 59). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
 
 ## DECIDED: 7 decisions for step C (colours and drawing), from its Opus review (owner, 2026-12-01: "take all")
 The review (`STEP_C_REVIEW.md`): step C can be built on what exists, but the plan has **no way for a colour above 7
@@ -92,7 +94,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
-| 3c | **C1 done, committed; next C2** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
+| 3c | **C1, C2 done; next C3** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |

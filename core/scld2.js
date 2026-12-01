@@ -52,6 +52,11 @@ export const VID = {
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
 export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, letter: 10 };
+// Questions (step C2, for machine code; BASIC's POINT, ATTR and SCREEN$ read stock memory in modes 1 and 2): the
+// answer is read from $57, from index 0. point x, y: set (not the cell's paper), colour, inside the window; cell
+// column, row: 8 bytes (a bit a pixel, set = not paper), ink, paper, flags; screen: width, height (two bytes each),
+// columns, rows, colours (two bytes), pictures.
+export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
 // (clears) on, off. The ROM's register set parameters that hold the current colours.
@@ -83,7 +88,7 @@ export function createScld2(scld) {
   let mode = 0, entry = 0, part = 0, link = 0, regset = 0, viewLeft = 0, viewTop = 0, viewScale = 0;
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
   const sets = [0, 1].map(() => ({ index: 0, params: new Uint8Array(32), window: 0 }));
-  let bankIn = false, status = 0, busyUntil = 0, rindex = 0;
+  let bankIn = false, status = 0, busyUntil = 0, rindex = 0, answers = new Uint8Array(0), aindex = 0;
   // A letter coming ($4B): null, or { over, cell, rows } until its colour byte is written.
   let coming = null;
   // A pixel coming ($4C): null, or { mask, cell, on } until its colour byte is written.
@@ -443,6 +448,7 @@ export function createScld2(scld) {
     else if (n === COMMAND.box) pixels = fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), shade(p[15] & 1 ? rec[7] : rec[6], rec[8] & 4));
     else if (n === COMMAND.letter) pixels = letter(p, w);
     else if (n === COMMAND.copy) pixels = copy(p, w);
+    else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; pixels = 64; }
     else { status = STATUS.refused; return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
     if (n === COMMAND.copy) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
@@ -454,6 +460,23 @@ export function createScld2(scld) {
     else if (op === COLOUR_OP.restore1 || op === COLOUR_OP.restore2) rom.set(saved[op === COLOUR_OP.restore1 ? 0 : 1], T);
     else if (op === COLOUR_OP.fillOn) permFill = watching();
     else if (op === COLOUR_OP.fillOff) permFill = false;
+  }
+  function question(n, p, w) {
+    const { width, height, colours } = MODES[mode];
+    if (n === QUESTION.screen) return Uint8Array.of(width & 255, width >> 8, height & 255, height >> 8, width >> 3, height >> 3, colours & 255, colours >> 8, 1);
+    const box = windowBox(w);
+    if (n === QUESTION.point) {
+      const x = s16(p[0], p[1]), y = s16(p[2], p[3]);
+      if (x < 0 || y < 0 || x >= box.width || y >= box.height) return Uint8Array.of(0, 0, 0);
+      const px = box.left + x, py = box.top + y, colour = getPixel(px, py);
+      return Uint8Array.of(colour !== recPaper[(py >> 3) * 32 + (px >> 3)] ? 1 : 0, colour, 1);
+    }
+    const col = s16(p[0], p[1]), row = s16(p[2], p[3]), out = new Uint8Array(11);
+    if (col < 0 || row < 0 || col * 8 >= box.width || row * 8 >= box.height) return out;
+    const x0 = box.left + col * 8, y0 = box.top + row * 8, cell = (y0 >> 3) * 32 + (x0 >> 3);
+    for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) if (getPixel(x0 + dx, y0 + dy) !== recPaper[cell]) out[dy] |= 0x80 >> dx;
+    out[8] = recInk[cell]; out[9] = recPaper[cell]; out[10] = recFlags[cell];
+    return out;
   }
   // A register the engine uses: the processor waits until the engine is free.
   function waitFree(tick) {
@@ -529,7 +552,8 @@ export function createScld2(scld) {
       if (r === VID.window) return current().window;
       if (r === VID.rindex) return rindex;
       if (r === VID.rdata) { waitFree(tick); const v = windows[current().window][rindex]; rindex = (rindex + 1) & 15; return v; }
-      if (r === VID.adata) { waitFree(tick); return 0; }        // answers: step C
+      if (r === VID.aindex) return aindex;
+      if (r === VID.adata) { waitFree(tick); const v = answers[aindex] ?? 0; aindex = (aindex + 1) & 0xFF; return v; }
       if (r === VID.viewLeft) return viewLeft;
       if (r === VID.viewTop) return viewTop;
       if (r === VID.viewScale) return viewScale;
@@ -564,6 +588,7 @@ export function createScld2(scld) {
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
       else if (r === VID.rindex) rindex = value & 15;
+      else if (r === VID.aindex) aindex = value;
       else if (r === VID.rdata) {
         waitFree(tick);
         const n = current().window;

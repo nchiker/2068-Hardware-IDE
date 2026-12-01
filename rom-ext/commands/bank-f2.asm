@@ -56,6 +56,10 @@ names:  db "window",0
         dw scroll
         db "pan",0
         dw pan
+        db "box",0
+        dw boxcmd
+        db "copy",0
+        dw copycmd
         db 0
 
 ; ---- reading the statement ---------------------------------------------------------------------------------------
@@ -133,8 +137,14 @@ command:
         call setreg
         pop bc
         ret
-; A box in the selected window, in pixels, in its paper: x E, y D, width C (0 = 256), height B. Keeps all but A.
+; A box in the selected window, in pixels, in its paper (box) or ink (inkbox): x E, y D, width C (0 = 256), height
+; B. Keeps all but A.
+inkbox: push hl
+        ld h,0
+        jr boxwith
 box:    push hl
+        ld h,1
+boxwith:
         push bc
         ld a,VPINDEX
         out (SELECT),a
@@ -167,7 +177,7 @@ box:    push hl
         out (DATA),a
         ld a,VPDATA
         out (SELECT),a
-        ld a,1
+        ld a,h
         out (DATA),a            ; 15: bit 0, in the paper
         ld a,BOXCMD
         call command
@@ -631,6 +641,576 @@ movesize:
         add a,a
         ld e,a
         pop af                  ; carry as read
+        ret
+
+; ---- *box x,y,w,h and *copy x,y,w,h,tx,ty (step C2) -----------------------------------------------------------------
+; Pixels, from the bottom left as PLOT (owner, 2026-12-01: step C decision 6), on PLOT's 176 lines; clipped at the
+; edges, with no report. *box fills in the permanent INK (OVER and INVERSE ignored); *copy moves pixels (and, on whole
+; cells, their colours). In modes 1 and 2 both also write stock memory, as stock's PLOT would (decision 2), so POINT
+; and SCREEN$ see them; the chip draws first, then the stock writes are made with the watch held, so they are not
+; drawn again in stock's colours. Mode 0: "J Invalid I/O device".
+PLOTLINES equ 176
+VLINK     equ $45
+VHOLD     equ 8
+VPARAM_PERMINK equ 29           ; the ROM's register set: permanent ink, paper (core/scld2.js, COLOURS_AT)
+
+; Clip a box: x E, y D (from the bottom), width C, height B, to the screen. Z if nothing is left. Then D = the box's
+; top line from the top of the screen (176 - y - height).
+clip:   ld a,d
+        cp PLOTLINES
+        jr nc,.none
+        ld a,c
+        or a
+        ret z
+        ld a,b
+        or a
+        ret z
+        ld a,e                  ; width: at most 256 - x
+        add a,c
+        jr nc,.wok
+        jr z,.wok               ; exactly 256
+        xor a
+        sub e
+        ld c,a
+.wok:   ld a,PLOTLINES          ; height: at most 176 - y
+        sub d
+        cp b
+        jr nc,.hok
+        ld b,a
+.hok:   ld a,PLOTLINES
+        sub d
+        sub b
+        ld d,a                  ; the top line
+        or 1                    ; NZ
+        ret
+.none:  xor a                   ; Z
+        ret
+
+; HL := the stock screen address of line A (0-191, from the top), column 0. Keeps BC, DE.
+lineat: push af
+        and $C0
+        rrca
+        rrca
+        rrca
+        or $40
+        ld h,a
+        pop af
+        push af
+        and 7
+        or h
+        ld h,a
+        pop af
+        push af
+        and $38
+        rlca
+        rlca
+        ld l,a
+        pop af
+        ret
+; HL := the address of pixel x E on line A; C := its bit. Keeps B, D, E.
+pixelat:
+        call lineat
+        ld a,e
+        rrca
+        rrca
+        rrca
+        and $1F
+        or l
+        ld l,a
+        ld a,e
+        and 7
+        ld c,$80
+        ret z
+.shift: srl c
+        dec a
+        jr nz,.shift
+        ret
+
+; Hold the watch while stock memory is written: $45 as it was is left on the stack for UNHOLD. Keeps BC, DE, HL.
+        MACRO HOLD
+        ld a,VLINK
+        call getreg
+        push af
+        push bc
+        or VHOLD
+        ld c,a
+        ld b,VLINK
+        call setreg
+        pop bc
+        ENDM
+        MACRO UNHOLD
+        pop af
+        ld c,a
+        ld b,VLINK
+        call setreg
+        ENDM
+
+; Window 0's record takes the permanent colours (the ROM's register set must be in use): ink, paper, and BRIGHT and
+; FLASH from ATTR_P. Keeps BC, DE, HL.
+boxcolours:
+        push bc
+        ld bc,VPINDEX*256+VPARAM_PERMINK
+        call setreg
+        ld a,VPDATA
+        call getreg
+        ld c,a
+        ld a,R_INK
+        call recput
+        ld a,VPDATA
+        call getreg
+        ld c,a
+        ld a,R_PAPER
+        call recput
+        ld a,(ATTRP)
+        rrca
+        rrca
+        rrca
+        rrca
+        and $0C                 ; FLASH to bit 3, BRIGHT to bit 2
+        ld c,a
+        ld a,R_FLAGS
+        call recput
+        pop bc
+        ret
+
+boxcmd: NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        TAKEBYTE
+        push af                 ; height
+        TAKEBYTE
+        push af                 ; width
+        TAKEBYTE
+        push af                 ; y
+        TAKEBYTE
+        ld e,a                  ; x
+        pop af
+        ld d,a
+        pop af
+        ld c,a
+        pop af
+        ld b,a
+        push bc
+        push de
+        call needmode
+        pop de
+        pop bc
+        call clip
+        jr z,.done
+        push bc
+        push de
+        xor a
+        call chipon             ; window 0, the stock view; D = the program's register set
+        ld a,d
+        pop de
+        pop bc
+        push af
+        call boxcolours
+        call inkbox             ; the chip first: it draws what is marked before it draws the box
+        pop af
+        push de
+        ld d,a
+        call chipoff
+        pop de
+        HOLD
+        call setpixels
+        UNHOLD
+.done:  DONE
+
+; Set stock pixels on lines D .. D+B-1 (from the top), x E .. E+C-1 (C at least 1).
+setpixels:
+.line:  push bc
+        push de
+        ld a,c
+        push af                 ; the width
+        ld a,d
+        call pixelat            ; HL, C = the first pixel
+        pop af
+        ld b,a
+.pixel: ld a,c                  ; at a byte's first pixel with 8 or more to go: the whole byte
+        cp $80
+        jr nz,.one
+        ld a,b
+        cp 8
+        jr c,.one
+        ld (hl),$FF
+        inc l
+        sub 8
+        ld b,a
+        jr nz,.pixel
+        jr .lined
+.one:   ld a,(hl)
+        or c
+        ld (hl),a
+        rrc c
+        jr nc,.same
+        inc l
+.same:  djnz .pixel
+.lined:
+        pop de
+        pop bc
+        inc d
+        djnz .line
+        ret
+
+copycmd:
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        TAKEBYTE
+        push af                 ; ty
+        TAKEBYTE
+        push af                 ; tx
+        TAKEBYTE
+        push af                 ; height
+        TAKEBYTE
+        push af                 ; width
+        TAKEBYTE
+        push af                 ; y
+        TAKEBYTE
+        ld e,a                  ; x
+        pop af
+        ld d,a
+        pop af
+        ld c,a
+        pop af
+        ld b,a
+        pop af
+        ld l,a
+        pop af
+        ld h,a
+        push hl
+        push bc
+        push de
+        call needmode
+        pop de
+        pop bc
+        pop hl
+        ld a,h                  ; the destination's limits first
+        cp PLOTLINES
+        jp nc,.done
+        ld a,l                  ; width: at most 256 - tx
+        add a,c
+        jr nc,.wok
+        jr z,.wok
+        xor a
+        sub l
+        ld c,a
+.wok:   ld a,PLOTLINES          ; height: at most 176 - ty
+        sub h
+        cp b
+        jr nc,.hok
+        ld b,a
+.hok:   call clip               ; then the source's; D = the source's top line
+        jp z,.done
+        ld a,PLOTLINES
+        sub h
+        sub b
+        ld h,a                  ; the destination's top line
+        push hl
+        push bc
+        push de
+        xor a
+        call chipon             ; window 0; D = the program's register set
+        ld a,d
+        pop de
+        pop bc
+        pop hl
+        push af
+        call copybox            ; the chip first
+        pop af
+        push de
+        ld d,a
+        call chipoff
+        pop de
+        HOLD
+        call stockcopy
+        UNHOLD
+.done:  DONE
+
+; Copy stock pixels: from x E, line D (from the top), width C, height B, to x L, line H. Overlaps come out right. When
+; x, to-x and the width are whole bytes, a byte at a time; when the lines are whole cells too, the colour bytes go
+; with them. Frame (IX): +0 the pixel count, +1 whole bytes (1/0), +2 width, +3 height, +4 x, +5 line, +6 to-x,
+; +7 to-line.
+stockcopy:
+        push ix
+        push hl
+        push de
+        push bc
+        ld a,e
+        or l
+        or c
+        and 7
+        ld a,0
+        jr nz,.bits
+        inc a
+.bits:  push af                 ; +1: whole bytes
+        ld ix,0
+        add ix,sp
+        ld c,1                  ; lines in order from the top, unless the destination is lower
+        ld a,(ix+5)
+        ld d,a
+        ld a,(ix+7)
+        ld e,a
+        cp d
+        jr c,.order
+        jr z,.order
+        ld c,-1                 ; from the bottom
+        ld a,(ix+3)
+        dec a
+        ld b,a
+        add a,d
+        ld d,a
+        ld a,b
+        add a,e
+        ld e,a
+.order: ld b,(ix+3)
+.row:   push bc
+        push de
+        call copyrow
+        pop de
+        pop bc
+        ld a,d
+        add a,c
+        ld d,a
+        ld a,e
+        add a,c
+        ld e,a
+        djnz .row
+        ld a,(ix+1)             ; the colour bytes, when the copy is of whole cells
+        or a
+        jr z,.end
+        ld a,(ix+3)
+        or (ix+5)
+        or (ix+7)
+        and 7
+        jr nz,.end
+        call copycells
+.end:   pop af
+        pop bc
+        pop de
+        pop hl
+        pop ix
+        ret
+
+; One line: from line D to line E. B, C, D, E, H, L are lost.
+copyrow:
+        ld a,(ix+1)
+        or a
+        jr z,.bits
+        ld a,d                  ; whole bytes
+        push af
+        ld a,e
+        ld e,(ix+6)
+        call pixelat
+        ex de,hl                ; DE = the destination
+        pop af
+        push de
+        ld e,(ix+4)
+        call pixelat            ; HL = the source
+        pop de
+        ld a,(ix+2)
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld c,a
+        ld b,0
+        ld a,(ix+4)
+        cp (ix+6)
+        jr nc,.ldir             ; to the left (or the same place): from the left
+        dec c
+        add hl,bc
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        inc c
+        lddr
+        ret
+.ldir:  ldir
+        ret
+.bits:  ld a,(ix+2)
+        ld (ix+0),a             ; the pixel count
+        ld a,(ix+4)
+        cp (ix+6)
+        jr c,.right
+        ld l,(ix+4)             ; to the left: pixel by pixel from the left
+        ld h,(ix+6)
+        call twopixels
+.r:     ld a,(hl)
+        and c
+        ld a,(de)
+        jr z,.r0
+        or b
+        jr .r1
+.r0:    call clearbit
+.r1:    ld (de),a
+        rrc c
+        jr nc,.r2
+        inc l
+.r2:    rrc b
+        jr nc,.r3
+        inc e
+.r3:    dec (ix+0)
+        jr nz,.r
+        ret
+.right: ld a,(ix+2)             ; to the right: pixel by pixel from the right
+        dec a
+        ld b,a
+        add a,(ix+4)
+        ld l,a
+        ld a,b
+        add a,(ix+6)
+        ld h,a
+        call twopixels
+.l:     ld a,(hl)
+        and c
+        ld a,(de)
+        jr z,.l0
+        or b
+        jr .l1
+.l0:    call clearbit
+.l1:    ld (de),a
+        rlc c
+        jr nc,.l2
+        dec l
+.l2:    rlc b
+        jr nc,.l3
+        dec e
+.l3:    dec (ix+0)
+        jr nz,.l
+        ret
+; A := A with the bit B clear. Keeps the rest.
+clearbit:
+        push bc
+        ld c,a
+        ld a,b
+        cpl
+        and c
+        pop bc
+        ret
+; From source x L on line D to destination x H on line E: HL = the source byte, C its bit; DE = the destination
+; byte, B its bit.
+twopixels:
+        push hl                 ; the two x
+        push de                 ; the two lines
+        ld a,e
+        ld e,h
+        call pixelat            ; the destination: HL, C
+        ld b,c
+        pop de                  ; D = the source line
+        ex (sp),hl              ; the destination's byte kept; L = the source x
+        ld e,l
+        ld a,d
+        call pixelat            ; the source: HL, C (B kept)
+        pop de
+        ret
+
+; The colour bytes of whole cells: (ix+3)/8 rows, from row (ix+5)/8 to (ix+7)/8, columns (ix+4)/8 to (ix+6)/8.
+copycells:
+        ld a,(ix+3)
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld b,a                  ; rows
+        ld a,(ix+5)
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld d,a                  ; source row
+        ld a,(ix+7)
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld e,a                  ; destination row
+        ld c,1
+        cp d
+        jr c,.go
+        jr z,.go
+        ld c,-1                 ; destination lower: from the bottom row
+        ld a,b
+        dec a
+        push af
+        add a,d
+        ld d,a
+        pop af
+        add a,e
+        ld e,a
+.go:    push bc
+        push de
+        ld a,d
+        ld h,(ix+4)
+        call cellat
+        push hl
+        ld a,e
+        ld h,(ix+6)
+        call cellat
+        ex de,hl                ; DE = destination
+        pop hl
+        ld a,(ix+2)
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld c,a
+        ld b,0
+        ld a,(ix+4)
+        cp (ix+6)
+        jr nc,.ldir
+        dec c
+        add hl,bc
+        ex de,hl
+        add hl,bc
+        ex de,hl
+        inc c
+        lddr
+        jr .next
+.ldir:  ldir
+.next:  pop de
+        pop bc
+        ld a,d
+        add a,c
+        ld d,a
+        ld a,e
+        add a,c
+        ld e,a
+        djnz .go
+        ret
+; HL := the colour byte of cell row A, pixel column H (a multiple of 8). Keeps BC, DE.
+cellat: push de
+        ld l,a
+        ld a,h
+        rrca
+        rrca
+        rrca
+        and $1F
+        ld e,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; row * 32
+        ld d,$58
+        add hl,de
+        pop de
         ret
 
 ; ---- the driver ----------------------------------------------------------------------------------------------------

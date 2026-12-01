@@ -107,6 +107,11 @@ shows only that the hardware's watching does no harm there.
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
   part of the door part (`core/doors.js`), fitted with any new part.
+- **`*box x,y,w,h` and `*copy x,y,w,h,tx,ty` (step C2, 2026-12-01, bank 2), modes 1 and 2:** pixels from the bottom left
+  as `PLOT`, on `PLOT`'s 176 lines, clipped at the edges with no report. `*box` fills in the permanent `INK` (`OVER`
+  and `INVERSE` ignored); `*copy` moves pixels, and their colours when the copy is of whole cells (overlaps come out
+  right). Both are drawn by the chip and also written to stock memory, so `POINT` and `SCREEN$` see them. Mode 0: "J
+  Invalid I/O device". [T, `tests/scld2-box.mjs`]
 - **Windows (2026-12-01, bank 2):** `*window #n,left,top,width,height`, `*cls #n[,part]`, `*scroll #n,rows`,
   `*pan #n,columns`; `PRINT #n` to a window. Details: `MACHINE_PLAN.md` 4.4 (B2) and the top of `bank-f2.asm`.
 - **Channels (2026-12-01):** bank 0 runs channels of ours (`channels.inc`): output and input doors at `$3D03` and

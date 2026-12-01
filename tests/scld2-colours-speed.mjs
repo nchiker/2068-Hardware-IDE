@@ -29,6 +29,21 @@ for (const [name, line] of CASES) {
   }
   results.push(row);
 }
+// Step C2: *box and *copy, mode 2 only (mode 0 refuses them). The chip draws at once; the time is stock memory's.
+const C2 = [['*box 0,0,255,176', '*box 0,0,255,176'], ['*copy whole bytes, 128 x 176', '*copy 0,0,128,176,128,0'],
+  ['*copy pixel by pixel, 127 x 176', '*copy 1,0,127,176,129,0']];
+const c2 = [];
+for (const [name, line] of C2) {
+  const m = machine(rom, { memory: 'plus-128k', video: 'scld2' });
+  enter(m, '*mode 2');
+  enter(m, `10 {LET} t={PEEK} 23672+256*{PEEK} 23673: ${line}: {LET} u={PEEK} 23672+256*{PEEK} 23673: {PRINT} {AT} 21,0;"DONE ";u-t`);
+  enter(m, '{RUN}', 50);
+  for (let i = 0; i < 400 && !/DONE \d+/.test(text(m)); i++) run(m, 25);
+  const found = /DONE (\d+)/.exec(text(m));
+  check(`${name}: finished`, found !== null, text(m));
+  c2.push([name, found ? Number(found[1]) : NaN]);
+}
 console.log('\nFrames counted by the program (the ROM\'s frame counter):');
 for (const [name, f0, f2] of results) console.log(`  ${name}: mode 0 ${f0}, mode 2 ${f2} (${((f2 / f0 - 1) * 100).toFixed(0)}% more)`);
+for (const [name, f] of c2) console.log(`  ${name}, mode 2: ${f} frames (${(f / 50).toFixed(2)} s)`);
 done();
