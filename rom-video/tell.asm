@@ -1,5 +1,6 @@
-; The screen bank tells the SCLD 2 what stock's screen code has just done (docs/MACHINE_PLAN.md, 2.8; SCLD 2 step
-; B). Assembled into the bank, in module b, after the moved S0 code. Written for TS2068 Hardware Lab (MIT).
+; The screen bank tells the SCLD 2 what stock's screen code has just done (docs/MACHINE_PLAN.md, 2.8; SCLD 2 steps
+; B and C1). Assembled into the bank, in module b, after PLOTBC's copy (plot.asm). Written for TS2068 Hardware Lab
+; (MIT). Labels paid_*: stock's own instructions, which tests charge when they give the telling code's time back.
 ; While the bank is in, the chip uses the ROM's register set and holds stock screen writes (they are drawn from
 ; stock memory when the bank closes), so only what stock memory cannot say is told: each letter in its own colours,
 ; and each scroll, so that lines keep their colours as they move. Every routine keeps every register and flag, and
@@ -12,6 +13,20 @@ PDATA   equ $51
 COMMAND equ $52
 COMING  equ $4B                 ; "a letter is coming": the chip takes it from stock's own writes
 COPY    equ 5                   ; command 5: copy x, y, width, height to to-x, to-y
+VMODE   equ $41
+PIXEL   equ $4C                 ; "a pixel is coming", with its mask
+TFROMP  equ $4D                 ; temporary colours := permanent, checked against stock's ATTR_P byte
+TFROMB  equ $4E                 ; temporary colours := this stock byte's (the lower lines)
+COLOP   equ $4F                 ; colour operations (core/scld2.js, COLOUR_OP)
+FILLOFF equ 0
+PERMFROMTEMP equ 1
+SAVE1   equ 2
+RESTORE1 equ 3
+SAVE2   equ 4
+RESTORE2 equ 5
+FILLON  equ 6
+ERR_K   equ $13                 ; K Invalid colour
+INKPARAM equ 26                 ; the ROM's register set: 26, 27 temporary ink and paper
 PFLAG_INVERSE equ 2             ; PFLAG bit 2: INVERSE 1 now; bit 0: OVER 1 now
 
 TELL_START:
@@ -91,5 +106,165 @@ tell_scroll:
         pop bc
         pop af
         ret
+
+; ---- step C1: colours 0-255 ------------------------------------------------------------------------------------
+; Register B := C. Keeps every register and flag, and the program's chosen register.
+tell_bc:
+        push af
+        in a,(SELECT)
+        push af
+        ld a,b
+        out (SELECT),a
+        ld a,c
+        out (DATA),a
+        pop af
+        out (SELECT),a
+        pop af
+        ret
+
+; A := the chip's mode, Z if 0. Keeps all but A and the flags.
+vmode:  push bc
+        in a,(SELECT)
+        ld b,a
+        ld a,VMODE
+        out (SELECT),a
+        in a,(DATA)
+        ld c,a
+        ld a,b
+        out (SELECT),a
+        ld a,c
+        or a
+        pop bc
+        ret
+
+; At DO_ATTS ($0888): the temporary colours become the permanent ones (main screen), or BORDCR's (lower lines).
+tell_atts:
+        push af
+        push bc
+        ld a,(TVFLAG)
+        rrca
+        jr c,.lower
+        ld a,(ATTRP)
+        ld b,TFROMP
+        jr .tell
+.lower: ld a,(BORDCR)
+        ld b,TFROMB
+.tell:  ld c,a
+        call tell_bc
+        pop bc
+        pop af
+        ret
+
+; A colour operation, C, keeping everything.
+        MACRO COLOUROP op
+        push bc
+        ld bc,COLOP*256+op
+        call tell_bc
+        pop bc
+        ret
+        ENDM
+; $07CE/$080A: the scroll prompt saves and restores ATTR_T; $084B/$0874: the lower lines grow. Each replaces stock's
+; LD, done here.
+tell_save1:
+paid_save1:     ld hl,(ATTRT)
+                COLOUROP SAVE1
+tell_restore1:
+paid_restore1:  ld (ATTRT),hl
+                COLOUROP RESTORE1
+tell_save2:
+paid_save2:     ld hl,(ATTRT)
+                COLOUROP SAVE2
+tell_restore2:
+paid_restore2:  ld (ATTRT),hl
+                COLOUROP RESTORE2
+tell_fill_on:   COLOUROP FILLON         ; $08BC: CLLHS gives the old lower lines ATTR_P
+tell_fill_off:  COLOUROP FILLOFF
+
+; At CLS_B's colour bytes ($09BB): on the main screen they are ATTR_P, so drawn in the permanent colours.
+tell_fill:
+        push af
+        ld a,(TVFLAG)
+        rrca
+        jr c,.lower
+        push bc
+        ld bc,COLOP*256+FILLON
+        call tell_bc
+        pop bc
+.lower: pop af
+        ret
+
+; From the INK statement ($1C18, through a call-in): stock's LD HL,(ATTRT), and permanent := temporary.
+set_perm:
+paid_perm:
+        ld hl,(ATTRT)
+        push bc
+        ld bc,COLOP*256+PERMFROMTEMP
+        call tell_bc
+        pop bc
+        ret
+
+; From TEM7 and TEM9 ($1C01, $1C32, through a call-in; stock: CALL DO_ATTS). In modes 1 and 2 a colour statement
+; goes to the main screen even after PRINT #n (step C decision 5): select it (SELECT ends in DO_ATTS for S).
+tem_select:
+        call vmode
+        jp z,DO_ATTS
+        ld a,$FE                ; stream -2, the main screen
+        jp co_SELECT
+
+; Colour codes for the TV (from $05AB: A = the code, 16-21; D = its value), in place of stock's TV_COL. In modes 1
+; and 2 INK and PAPER take 0-15 or 0-255: ATTR_T keeps the low three bits, the mask and print flags never say "8" or
+; "9", and the chip is told the full colour. Everything else, and mode 0, is stock's own code.
+tv_col: cp $12
+        jp nc,jo_TV_COL
+        push af
+        call vmode
+        jr z,.stock
+        dec a
+        jr nz,.any              ; 256 colours: 0-255
+        ld a,d
+        cp 16
+        jr c,.any
+        pop af
+        rst $08
+        db ERR_K
+.stock: pop af
+        jp jo_TV_COL
+.any:   pop af
+        cp $10
+        ld a,d
+        ld b,$07                ; INK: ATTR_T and MASK_T bits 0-2, PFLAG bit 4
+        ld c,$10
+        jr z,.store
+        rlca
+        rlca
+        rlca
+        ld b,$38                ; PAPER: bits 3-5, PFLAG bit 6
+        ld c,$40
+.store: ld hl,ATTRT
+        xor (hl)
+        and b
+        xor (hl)
+        ld (hl),a
+        inc hl                  ; MASK_T
+        ld a,b
+        cpl
+        and (hl)
+        ld (hl),a
+        inc hl                  ; PFLAG
+        ld a,c
+        cpl
+        and (hl)
+        ld (hl),a
+        ld a,b
+        cp $07
+        ld a,INKPARAM
+        jr z,.tell
+        inc a
+.tell:  ld b,PINDEX
+        ld c,a
+        call tell_bc
+        ld b,PDATA
+        ld c,d
+        jp tell_bc
 
 TELL_END:

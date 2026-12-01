@@ -36,7 +36,11 @@ export function createVideoRom({ image, bank, table, doors, mapper = null, keepO
     get mapped() { return mapped; },
     attach(b) {
       bus = b;
-      doors.add({ at: table.in, home: 0, fn: () => { if (mapped) { seen.shows++; set(true); } } });
+      // A door in chunk 1 ($263E, PLOTBC's copy) acts only when slot 1 shows the ROM: a command bank there has its own
+      // code at that address.
+      const low = table.in.filter((a) => a < CHUNK), high = table.in.filter((a) => a >= CHUNK);
+      doors.add({ at: low, home: 0, fn: () => { if (mapped) { seen.shows++; set(true); } } });
+      if (high.length) doors.add({ at: high, home: 0, fn: () => { if (mapped && (mapper === null || mapper.command === null)) { seen.shows++; set(true); } } });
       doors.add({ at: table.out, home: 0, fn: () => { if (mapped) set(false); } });
       doors.add({ at: table.error, home: 0, fn: () => { if (shown) { seen.errors++; set(false); } } });
       doors.add({ at: [STARTUP], home: 0b01, fn: () => { part.on = false; } });

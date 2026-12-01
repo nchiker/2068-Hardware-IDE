@@ -31,10 +31,32 @@ const PINNED = [[0x0A00, 2], [0x08A6, 3]];
 const LISTSP_STOP = 0x07B8;                                    // LD SP,(LISTSP), then RET: leaves through od
 // Where the bank tells the chip (rom-video/tell.asm; SCLD 2 step B). replace: the stock instruction is done inside the
 // routine called, so it costs what stock's did; insert: a call stock does not make.
-const HOOKS = {
-  0x06D0: { kind: 'insert', expect: /LD A,\(PFLAG\)/, text: 'hook_06d0: CALL tell_coming ; a letter is coming (tell.asm)' },
-  0x0973: { kind: 'insert', expect: /CALL A_09C3/, text: 'hook_0973: CALL tell_scroll ; the lines have moved (tell.asm)' },
+const hookAt = (at, expect, routine, words, kind = 'insert') => [at, { kind, expect, text: `hook_${at.toString(16).padStart(4, '0')}: CALL ${routine} ; ${words} (tell.asm)` }];
+const HOOKS = Object.fromEntries([
+  hookAt(0x06D0, /LD A,\(PFLAG\)/, 'tell_coming', 'a letter is coming'),
+  hookAt(0x0973, /CALL A_09C3/, 'tell_scroll', 'the lines have moved'),
+  // Step C1: wherever stock changes ATTR_T, the chip's temporary colours follow; clears are drawn in the permanent ones.
+  hookAt(0x0888, /XOR A/, 'tell_atts', 'DO_ATTS: temporary := permanent or BORDCR'),
+  // These four replace stock's own LD (done in the routine), so S0's short jumps keep their reach.
+  hookAt(0x07CE, /LD HL,\(ATTRT\)/, 'tell_save1', 'the scroll prompt saves ATTR_T', 'replace'),
+  hookAt(0x080A, /LD \(ATTRT\),HL/, 'tell_restore1', '... and restores it', 'replace'),
+  hookAt(0x084B, /LD HL,\(ATTRT\)/, 'tell_save2', 'the lower lines grow: ATTR_T saved', 'replace'),
+  hookAt(0x0874, /LD \(ATTRT\),HL/, 'tell_restore2', '... and restored', 'replace'),
+  hookAt(0x08BC, /LD A,\(ATTRP\)/, 'tell_fill_on', 'CLLHS: old lower lines get ATTR_P'),
+  hookAt(0x08CB, /LD \(IY\+ODFSZ\)/, 'tell_fill_off', '... done'),
+  hookAt(0x09BB, /LD \(HL\),A/, 'tell_fill', 'CLS_B: colour bytes in the permanent colours'),
+  hookAt(0x09BF, /POP BC/, 'tell_fill_off', '... done'),
+]);
+// Step C1: S0's jump to stock's colour code goes to the bank's own copy (tell.asm, tv_col), which uses the jump-out for
+// mode 0 and for FLASH, BRIGHT, INVERSE, OVER.
+const REDIRECT = { TV_COL: 'tv_col' };
+// Step C1: chunk-0 places outside S0 changed in the video ROM: CALL a call-in to bank code instead.
+const PATCHES = {
+  0x1C01: { expect: /CALL NZ ?,DO_ATTS/, text: 'CALL NZ,ci_tem_select', bank: 'tem_select' },   // TEM7: colour statements to the main screen
+  0x1C18: { expect: /LD HL,\(ATTRT\)/, text: 'CALL ci_set_perm', bank: 'set_perm' },          // INK statement: permanent := temporary
+  0x1C32: { expect: /CALL DO_ATTS/, text: 'CALL ci_tem_select', bank: 'tem_select' },          // TEM9
 };
+const PLOT_DOOR = 0x263E;                                       // PLOTBC: the bank's copy at the same address (plot.asm)
 // S0 addresses S0 stores where outside code finds them: the channel record's output address (written at $059A-$059C
 // by A_0597, with these three). They must be the stubs' addresses. Every other S0 address S0 uses as a value stays a
 // bank address: tables it reads (CONTRO, SCROLLMSG) and a return address it pushes (TVFUL's STTVC).
@@ -109,6 +131,10 @@ export function build() {
     if (mnemonic === 'RST') {
       const n = parseInt(operands.replace('$', ''), 16);
       if (n !== 0x08) { rsts.add(n); out = `${lead}CALL co_rst${n.toString(16)} ${comment}`; }
+    } else if (mnemonic === 'JP' && REDIRECT[target]) {
+      const cond = operands.includes(',') ? operands.slice(0, operands.indexOf(',')).trim() + ',' : '';
+      jumpOuts.add(target);
+      out = `${lead}JP ${cond}${REDIRECT[target]} ${comment}`;
     } else if (['CALL', 'JP'].includes(mnemonic) && external(target)) {
       const cond = operands.includes(',') ? operands.slice(0, operands.indexOf(',')).trim() + ',' : '';
       if (mnemonic === 'CALL') { callOuts.set(target, homeSym[target]); out = `${lead}CALL ${cond}co_${target} ${comment}`; }
@@ -129,7 +155,7 @@ export function build() {
     const hook = HOOKS[at];
     if (hook) {
       if (!hook.expect.test(line)) throw new Error(`hook at ${hex(at)}: the source line is not as expected: ${line}`);
-      if (hook.kind === 'replace') out = hook.text; else bankLines.push(hook.text);
+      if (hook.kind === 'replace') out = hook.text.replace(/^(hook_\w+:) /, '$1\n        '); else bankLines.push(hook.text);
     }
     bankLines.push(out);
   }
@@ -143,6 +169,7 @@ export function build() {
   for (const f of fixed) if (f.name && PINNED.some(([a]) => a === f.at)) f.text = `${f.name}:\n${f.text}`;
   const stubs = [
     ...entryList.filter((e) => e.at !== 0x08A6).map((e) => ({ label: `ci_${e.name}`, size: 4, text: `ci_${e.name}: CALL ${hex(0)} ; bank\n        RET`, kind: 'ci', name: e.name })),
+    ...[...new Set(Object.values(PATCHES).map((p) => p.bank))].map((name) => ({ label: `ci_${name}`, size: 4, text: '', kind: 'ci', name })),
     ...[...callOuts.keys()].map((n) => ({ label: `co_${n}`, size: 4, text: `co_${n}: CALL ${n}\n        RET`, kind: 'co' })),
     ...[...rsts].map((n) => ({ label: `co_rst${n.toString(16)}`, size: 2, text: `co_rst${n.toString(16)}: RST ${hex(n, 2)}\n        RET`, kind: 'cr' })),
     ...[...jumpOuts].map((n) => ({ label: `jo_${n}`, size: 3, text: `jo_${n}: JP ${n}`, kind: 'jo' })),
@@ -166,7 +193,7 @@ export function build() {
   const dir = OUT + 'build/';
   mkdirSync(dir, { recursive: true });
   for (const f of ['defs.inc', 'ex.inc', 'rom.asm']) copyFileSync(MOVABLE + f, dir + f);
-  copyFileSync(fileURLToPath(new URL('tell.asm', import.meta.url)), dir + 'tell.asm');
+  for (const f of ['tell.asm', 'plot.asm']) copyFileSync(fileURLToPath(new URL(f, import.meta.url)), dir + f);
   const known = [
     ...Object.entries(homeSym).filter(([k]) => !s0Labels.has(k) && /^[A-Za-z_]\w*$/.test(k)).map(([k, v]) => `${k} EQU ${hex(v)}`),
     ...[...placed].map(([k, v]) => `${k} EQU ${hex(v)}`),
@@ -181,6 +208,10 @@ export function build() {
     `        ORG ${hex(BANK_ORG)}`,
     '        MODULE b',
     ...bankLines.map((l) => l.replace(/@h_/g, 'h_')),
+    'S0END:',
+    `        ASSERT $ <= ${hex(PLOT_DOOR)}`,
+    `        DS ${hex(PLOT_DOOR)}-$,$FF`,
+    '        INCLUDE "plot.asm"',
     '        INCLUDE "tell.asm"',
     '        ENDMODULE',
     'BANKEND:',
@@ -206,7 +237,13 @@ export function build() {
     regionText.push(f.text);
     pc = f.at + f.size;
   }
-  const videoLines = [...lines.slice(0, start), '; ---- S0 moved to the screen bank (rom-video/build.mjs) ----', ...regionText, ...lines.slice(end + 1)];
+  const patched = (list) => list.map((line) => {
+    const p = PATCHES[markerOf(line)];
+    if (!p) return line;
+    if (!p.expect.test(line)) throw new Error(`patch at ${hex(markerOf(line))}: the source line is not as expected: ${line}`);
+    return line.replace(/^(\s*(?:[A-Za-z_]\w*:)?\s*)[^;]*/, `$1${p.text} `);
+  });
+  const videoLines = [...patched(lines.slice(0, start)), '; ---- S0 moved to the screen bank (rom-video/build.mjs) ----', ...regionText, ...patched(lines.slice(end + 1))];
   writeFileSync(dir + 'home.inc', videoLines.join('\n'));
   const videoSym = assemble(dir, 'rom.asm');
   const video = Uint8Array.from(readFileSync(dir + 'home.rom'));
@@ -216,7 +253,10 @@ export function build() {
   // ---- checks -------------------------------------------------------------------------------------------------
   const problems = [];
   if (!Buffer.from(ex).equals(Buffer.from(stockEx))) problems.push('EXROM is not stock');
-  for (let a = 0; a < 0x4000; a++) if ((a < S0_FIRST || a > S0_LAST) && video[a] !== stockHome[a]) { problems.push(`video ROM differs from stock at ${hex(a)}, outside S0`); break; }
+  const patchedAt = (a) => Object.keys(PATCHES).some((p) => a >= Number(p) && a < Number(p) + 3);
+  for (const p of Object.keys(PATCHES)) if ([0, 1, 2].every((i) => video[Number(p) + i] === stockHome[Number(p) + i])) problems.push(`no patch at ${hex(Number(p))}`);
+  for (let a = 0; a < 0x4000; a++) if ((a < S0_FIRST || a > S0_LAST) && !patchedAt(a) && video[a] !== stockHome[a]) { problems.push(`video ROM differs from stock at ${hex(a)}, outside S0`); break; }
+  if (bankSym['b.PLOTBC_COPY'] !== PLOT_DOOR) problems.push('PLOTBC\'s copy is not at its own address');
   for (const e of entryList) if (videoSym[`h.${e.name}`] !== e.at) problems.push(`${e.name} is not at ${hex(e.at)}`);
   for (const [a, z] of COPIES) for (let x = a; x <= z; x++) if (bank[x - BANK_ORG] !== stockHome[x]) { problems.push(`bank copy differs at ${hex(x)}`); break; }
   try { checkHome(video); } catch (e) { problems.push(e.message); }
@@ -231,17 +271,22 @@ export function build() {
     else if (s.kind === 'cr') { doors.out.push(at); doors.in.push(at + 1); }
     else doors.out.push(at);
   }
+  doors.in.push(PLOT_DOOR);
   doors.in.sort((a, b) => a - b); doors.out.sort((a, b) => a - b);
   // For tests that give the video ROM's own time back (tests/video-rom-fit.mjs): the telling code, and the calls
   // stock does not make.
+  // bank: free ranges, except paid (stock's own instructions there); calls: inserted calls; patches: chunk-0 calls that
+  // replace a stock instruction whose work the bank does (paid there).
   doors.free = {
-    bank: [bankSym['b.TELL_START'], bankSym['b.TELL_END'] - 1],
-    calls: Object.entries(HOOKS).filter(([, h]) => h.kind === 'insert').map(([a]) => bankSym[`b.hook_${Number(a).toString(16).padStart(4, '0')}`]),
+    bank: [[bankSym['b.TELL_START'], bankSym['b.TELL_END'] - 1], [bankSym['b.PLOT_FREE_START'], bankSym['b.PLOT_FREE_END'] - 1]],
+    paid: Object.entries(bankSym).filter(([k]) => k.startsWith('b.paid_')).map(([, v]) => v),
+    calls: Object.entries(HOOKS).map(([a]) => bankSym[`b.hook_${Number(a).toString(16).padStart(4, '0')}`]),
+    patches: [0x1C18],
   };
   if (doors.free.calls.some((a) => a === undefined)) throw new Error('a hook label is missing');
   const report = {
     entries: entryList.map((e) => `${e.name} ${hex(e.at)}`), dataRefs: [...dataRefs], callOuts: [...callOuts.keys()], jumpOuts: [...jumpOuts],
-    rsts: [...rsts].map((n) => hex(n, 2)), bankBytes: bankSym.BANKEND - BANK_ORG, s0Free: gaps.reduce((n, [a, b]) => n + b - a, 0) - stubs.reduce((n, s) => n + s.size, 0),
+    rsts: [...rsts].map((n) => hex(n, 2)), bankBytes: bankSym.BANKEND - BANK_ORG, s0Room: PLOT_DOOR - bankSym['b.S0END'], s0Free: gaps.reduce((n, [a, b]) => n + b - a, 0) - stubs.reduce((n, s) => n + s.size, 0),
   };
   writeFileSync(ROMS + 'ts2068-0-video.rom', video);
   writeFileSync(ROMS + 'screen-bank.bin', bank);

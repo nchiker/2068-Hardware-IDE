@@ -2,7 +2,7 @@
 
 **AGREED by the owner, 2026-11-30.** `*box` and `*copy` count from the bottom left, like `PLOT`. **Built
 (`core/scld2.js`; steps A and B, in the simulator):** `$40-$44` with modes 0-2; `$45` bits 0 (watch), 2 (video ROM),
-3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$50-$53`; `$56`/`$57` (answers read 0 until step C); `$58-$5A`; commands 0, 5 (copy) and 10
+3 (hold); `$4A`; `$4B` (a letter is coming, bit 0 `OVER`: see "Built differently"); `$4C-$4F` (colours, step C1); `$50-$53`; `$56`/`$57` (answers read 0 until step C); `$58-$5A`; commands 0, 5 (copy) and 10
 (letter); cell records; `FLASH` done by the display; batched watch; waits. Unbuilt registers, bits and commands read
 0 or are refused. Nothing is designed in an FPGA. Not tried on a Pi 400. The plan: `SCLD2_PLAN.md` and
 `MACHINE_PLAN.md`.
@@ -21,6 +21,18 @@
   screen; while one is open the stock view draws nothing in its cells. Command 3 does not scroll as soon as the
   cursor passes the bottom: the next letter scrolls first (bit 4) or is refused ("window full"), as the QL. Command 4
   fills in the window's ink, or its paper with parameter 15 bit 0. Record bytes 9-15 are left to the driver.
+- **Colours (step C1, 2026-12-01; `docs/STEP_C_REVIEW.md`):** the current colours 0-255 live in the ROM's register
+  set: parameters 26/27 temporary ink and paper, 29/30 permanent. New registers, written by the screen bank:
+  `$4C` **a pixel is coming** (write the mask: the next stock bitmap write's bit under it is the pixel; when its cell's
+  colour byte is written the pixel is drawn in the temporary ink if set, else in the cell's recorded paper; the record
+  takes that ink and the byte's `BRIGHT`/`FLASH`); `$4D` **temporary := permanent**, written with stock's `ATTR_P` byte
+  (a permanent colour whose low three bits no longer match the byte, as after a `POKE 23693`, is taken from the byte);
+  `$4E` **temporary := this stock byte's colours** (the lower lines, `BORDCR`); `$4F` **colour operations**: 1
+  permanent := temporary, 2/3 save/restore temporary, 4/5 a second save/restore, 6 colour bytes drawn in the
+  permanent colours (clears: the cell redrawn from stock memory in them) until 0 or the bank closes. A letter coming
+  (`$4B`) takes ink and paper from the temporary colours and `BRIGHT`/`FLASH` from stock's byte. **`BRIGHT` picks 8-15
+  for colours 0-7 only**, in 16 and 256 colours (window letters, clears and boxes too). All of these act only while
+  watching (modes 1 and 2).
 - **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
 - **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
   while the bank's code runs the chip uses the ROM's set.

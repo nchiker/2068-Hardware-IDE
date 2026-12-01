@@ -84,6 +84,8 @@ export const VIDEO_DEMO = [
   [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
   // B2: a window in the QL's style, scrolling on its own beside the main screen.
   [57, '*MODE 2: *WINDOW #4,18,1,13,8: FOR i=1 TO 24: POKE 23692,255: PRINT #4; INK i-6*(i>6)-6*(i>12)-6*(i>18);"WINDOW LINE ";i: PRINT "MAIN ";i: NEXT i: PAUSE 150: CLOSE #4'],
+  // Step C1: INK and PAPER 0-255, and CIRCLE through letters with no colour clash.
+  [58, '*MODE 2: FOR i=0 TO 255: PRINT INK i; PAPER 255-i;"#";: NEXT i: FOR r=8 TO 80 STEP 6: CIRCLE INK 16+r*2;128,88,r: NEXT r: PAUSE 150'],
   [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
   [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
   [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];

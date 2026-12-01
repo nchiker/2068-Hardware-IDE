@@ -17,8 +17,13 @@ Pi 400 or been designed in an FPGA.**
   it) and `*COLOUR` is now `*PALETTE`.
 - **In modes 1 and 2 BASIC works as it always does [T, `tests/scld2-watch.mjs`]:** the chip draws what the stock ROM
   writes to its screen. Typing, `PRINT`, reports, colours, `FLASH`, `PLOT`, `DRAW`, `CIRCLE`, `POKE`, and reading
-  back with `PEEK`, `SCREEN$`, `ATTR`, `POINT`. It looks like stock, colour cells and all. Per-pixel colour, 64
-  columns and new drawing words are later steps. Other stock video modes are not followed.
+  back with `PEEK`, `SCREEN$`, `ATTR`, `POINT`. 64 columns and new drawing words are later steps. Other stock video
+  modes are not followed.
+- **No colour clash in modes 1 and 2 [T, `tests/scld2-tell.mjs`, `tests/scld2-colours.mjs`]:** each letter and each
+  `PLOT`/`DRAW`/`CIRCLE` pixel keeps its own colours (steps B and C1). `INK` and `PAPER` take 0-15 in mode 1 and 0-255
+  in mode 2 (8 and 9 are plain colours; above the range: "K Invalid colour"); `BRIGHT 1` turns 0-7 into 8-15. A colour
+  statement on its own after `PRINT #n;` goes to the main screen. `POINT`, `ATTR`, `SCREEN$` and `PEEK` read stock
+  memory, which holds the low three bits of each colour.
 - Modes 3-6 are not built: "B Integer out of range".
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
   (`EXTENSION_ROM.md`, now history). Those words behave as stock again.

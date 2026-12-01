@@ -237,7 +237,26 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   view (`*stockscreen`: matters with the bigger screens of step D), `INK`/`PAPER` 8 and 9 and `FLASH`/`BRIGHT` 8
   (report K, until step C). **FPGA (not designed):** 8 x 16 bytes of window records, a 768-bit "covered" map
   recomputed when a window moves, the engine's clear, scroll, box and cursor letter. Not tried on a Pi 400.
-- **C:** colours 0-255, drawing through the chip, answers, `*palette`, `*box`, `*copy`.
+- **C:** colours 0-255, drawing through the chip, answers, `*palette`, `*box`, `*copy`. Split (owner, 2026-12-01) into
+  C1 colours and drawing, C2 `*box`, `*copy` and the chip's questions, C3 new-picture loading screens.
+  **C1 built 2026-12-01 (simulator),** with the review's fixes (`STEP_C_REVIEW.md`) and the owner's 7 decisions
+  (`STATUS.md`): in modes 1 and 2 `INK`/`PAPER` take 0-15 or 0-255 (8 and 9 are plain colours; `*mode` drops their
+  stock meaning from the masks and print flags); the current colours live in the chip's ROM register set and the
+  screen bank tells it wherever stock changes `ATTR_T` (`DO_ATTS`, the two save/restore pairs, the `INK` statement at
+  `$1C18`); a changed copy of stock's colour code (`TV_COL`) in the bank; clears drawn in the permanent colours; `PLOT`,
+  `DRAW`, `CIRCLE` through a copy of `PLOTBC` in the bank at `$263E` (a door), with "a pixel is coming" before each
+  pixel, so pictures are stock's pixel for pixel with no colour clash; a colour statement after `PRINT #n` goes to the
+  main screen (`$1C01`, `$1C32`); `POINT`, `ATTR`, `SCREEN$` unchanged (stock memory); window `INK`/`PAPER` follow the
+  mode, `FLASH`/`BRIGHT 8` leave the window's flag. The video ROM differs from stock outside S0 only at `$1C01`, `$1C18`,
+  `$1C32` (the build checks). Registers: `SCLD2_REGISTERS.md`, "Built differently". `tests/scld2-colours.mjs` 19.
+  Demo: line 58 of the lab's BASIC video demo. **Speed** (`tests/scld2-colours-speed.mjs`, frames, mode 0 against mode
+  2): `DRAW` 36 full lines 139 against 165 (19% more), `CIRCLE` 1% more, `PRINT INK i` letters 2% more.
+  **Limits:** machine code calling `COLOUR` through EXROM's table gets colours 0-7; a `POKE` to `ATTR_P` that keeps
+  the low three bits keeps the chip's colour; a `POKE` to a colour byte, and the editor's flashing cursor, redraw that
+  cell from stock memory (colours 0-7, as in step B); `PLOT PAPER n` leaves the cell's recorded paper.
+  **FPGA (not designed or measured):** four colour bytes and two saved pairs in the ROM's register set; a pixel-coming
+  latch (mask, cell, bit) and a fill flag; the engine draws one pixel or one cell in the given colours. Nothing new
+  outside the FPGA. Not tried on a Pi 400.
 - **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
 - **E:** two pictures, view offset, sprites.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.

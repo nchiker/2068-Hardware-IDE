@@ -39,8 +39,8 @@ const row = (m, r, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (lit(m, 
   check('AT 3,3 in the window: row 5, column 5 of the picture', lit(m, 5, 5) > 0);
   const atError = enter(m, '{PRINT} #4; {AT} 4,0;"x"');
   check('AT outside the window: "B Integer out of range"', /B Integer out of range/.test(atError), atError);
-  const inkError = enter(m, '{PRINT} #4; {INK} 8;"x"');
-  check('INK 8 in a window: "K Invalid colour" (as decided)', /K Invalid colou?r/.test(inkError), inkError);
+  const inkError = enter(m, '{PRINT} #4; {INK} 8;"x"'), ink16 = enter(m, '{PRINT} #4; {INK} 256;"x"');
+  check('INK 8 in a window is a plain colour in mode 2 (step C); INK 256 is report B', !/Invalid colou?r/.test(inkError) && /B Integer out of range/.test(ink16), `${inkError} / ${ink16}`);
   const input = enter(m, '{INPUT} #4;a$');
   check('INPUT #4: "J Invalid I/O device" (window input not built)', /J Invalid I\/O device/.test(input), input);
   enter(m, '*cls #4,3');

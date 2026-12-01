@@ -16,6 +16,13 @@ VIDEOVERSION equ 2
 VLINK     equ $45               ; bit 0: watch the stock screen; bit 2: the video ROM in place of stock HOME
 VWATCH    equ 1
 VROM      equ 4
+VREGSET   equ $4A               ; 1: the ROM's register set, which holds the current colours (parameters 26-30)
+VPINDEX   equ $50
+VPDATA    equ $51
+ATTRP     equ $5C8D             ; system variables: permanent colours and mask, temporary mask, print flags
+MASKP     equ $5C8E
+MASKT     equ $5C90
+PFLAG     equ $5C91
 MODES     equ 3                 ; modes 0 to 2 are built
 
         BANKHEADER names, 1
@@ -51,11 +58,55 @@ setmode:
         ld a,c
         or a
         jr z,.link              ; 0: watch off
+        call colours
         ld c,VWATCH+VROM        ; watch on, and the video ROM (docs/MACHINE_PLAN.md, 2.2)
 .link:  ld b,VLINK
         call setreg
         CALLSTOCK CLS           ; stock clears its screen, and the view follows
         DONE
+
+; Into mode 1 or 2: INK and PAPER 8 and 9 become plain colours, so their stock meaning ("as it was", contrast) is
+; dropped from the masks and print flags; the chip's current colours start as stock's (step C).
+colours:
+        ld hl,MASKP
+        ld a,(hl)
+        and $C0
+        ld (hl),a
+        ld hl,MASKT
+        ld a,(hl)
+        and $C0
+        ld (hl),a
+        ld hl,PFLAG
+        ld a,(hl)
+        and $0F
+        ld (hl),a
+        ld bc,VREGSET*256+1
+        call setreg
+        ld bc,VPINDEX*256+26
+        call setreg
+        ld a,(ATTRP)
+        and 7
+        ld d,a                  ; D = ink
+        ld a,(ATTRP)
+        rrca
+        rrca
+        rrca
+        and 7
+        ld e,a                  ; E = paper
+        ld a,VPDATA
+        out (SELECT),a
+        ld a,d
+        out (DATA),a            ; 26, 27: temporary ink and paper
+        ld a,e
+        out (DATA),a
+        xor a
+        out (DATA),a            ; 28: spare
+        ld a,d
+        out (DATA),a            ; 29, 30: permanent ink and paper
+        ld a,e
+        out (DATA),a
+        ld bc,VREGSET*256+0
+        jp setreg
 
 setpalette:
         NUMBER

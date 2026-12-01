@@ -13,6 +13,15 @@
 // each scroll (command 5). Command 10 draws a letter told in full (for modes 3-6, which have no stock memory). While the bank is in, the chip uses the ROM's
 // register set, and stock screen writes are HELD: drawn from stock memory when the bank closes, unless a letter or
 // a copy has drawn their cell meanwhile. Bit 3 of $45 holds writes for machine code: those are not drawn at all.
+// COLOURS (step C1): the current colours 0-255 live in the ROM's register set (parameters 26, 27: temporary ink and
+// paper; 29, 30: permanent), because stock's colour bytes hold only 0-7. The screen bank tells the chip wherever stock
+// changes them: $4D "temporary := permanent" with the stock ATTR_P byte (a permanent colour whose low bits no longer
+// match it, as after a POKE, is taken from the byte), $4E "temporary := this stock byte" (the lower lines), $4F small
+// operations (permanent := temporary; save and restore temporary, twice; colour bytes drawn in the permanent colours,
+// for clears). A letter coming takes its ink and paper from the temporary colours and BRIGHT and FLASH from the stock
+// byte. $4C "a pixel is coming" (PLOT, DRAW, CIRCLE): the next stock write's bit under the mask is the pixel, drawn
+// in the temporary ink if set or the cell's recorded paper if clear, when its colour byte is written. BRIGHT picks
+// 8-15 for colours 0-7 only, in 16 and 256 colours.
 // Each 8x8 cell of the picture has a RECORD: ink, paper, flags (BRIGHT, FLASH). FLASH is done by the display: in a
 // flashing cell, in the second phase, pixels of the record's paper show its ink and all others its paper.
 // The engine (commands) is busy for the time its pixels take at the invented rates below; a register write while it
@@ -37,12 +46,18 @@ import { MASTER_HZ } from './clock.js';
 export const VIDEO_PART_BIT = 1, VIDEO_VERSION = 2;
 export const VID = {
   version: 0x40, mode: 0x41, entry: 0x42, colour: 0x43, banks: 0x44, link: 0x45, regset: 0x4A, coming: 0x4B,
+  pixel: 0x4C, tempFromPerm: 0x4D, tempFromByte: 0x4E, colourOp: 0x4F,
   pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, rindex: 0x54, rdata: 0x55, aindex: 0x56, adata: 0x57,
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
 export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, letter: 10 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
+// $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
+// (clears) on, off. The ROM's register set parameters that hold the current colours.
+export const COLOUR_OP = { fillOff: 0, permFromTemp: 1, save1: 2, restore1: 3, save2: 4, restore2: 5, fillOn: 6 };
+export const COLOURS_AT = { tempInk: 26, tempPaper: 27, permInk: 29, permPaper: 30 };
+const DEFAULT_INK = 0, DEFAULT_PAPER = 7;
 const SCREEN = 0x4000, ATTRS = 0x5800, SCREEN_END = 0x5B00, LOG_LENGTH = 40, CELLS = 768;
 export const VIDEO_BANKS = 6, VRAM_SIZE = VIDEO_BANKS * BANK_SIZE;
 // Engine speed (INVENTED, SCLD2_PLAN.md section 6): pixels a second. A letter with OVER reads the picture, so letters
@@ -71,6 +86,9 @@ export function createScld2(scld) {
   let bankIn = false, status = 0, busyUntil = 0, rindex = 0;
   // A letter coming ($4B): null, or { over, cell, rows } until its colour byte is written.
   let coming = null;
+  // A pixel coming ($4C): null, or { mask, cell, on } until its colour byte is written.
+  let pixel = null, permFill = false;
+  const saved = [new Uint8Array(2), new Uint8Array(2)];      // $4F saves of the temporary colours
   const told = new Uint8Array(32);                          // a letter's parameters, as command 10 takes them
   // Cell records of the picture's 32 x 24 cells: ink, paper, flags (bit 2 BRIGHT, bit 3 FLASH).
   const recInk = new Uint8Array(CELLS), recPaper = new Uint8Array(CELLS).fill(7), recFlags = new Uint8Array(CELLS);
@@ -80,9 +98,13 @@ export function createScld2(scld) {
   const marks = new Uint8Array(CELLS);
   const marked = [], held = [];
   // For the lab, not part of the machine: what the chip was told, and how much of the stock screen it followed.
-  const log = [], seen = { bitmap: 0, attribute: 0, redraws: 0, letters: 0, copies: 0, held: 0, waits: 0, waitTicks: 0 };
+  const log = [], seen = { bitmap: 0, attribute: 0, redraws: 0, letters: 0, copies: 0, held: 0, waits: 0, waitTicks: 0, pixels: 0, filled: 0, repainted: 0 };
   const note = (words) => { log.push(words); if (log.length > LOG_LENGTH) log.shift(); };
   const current = () => sets[regset & 1 || bankIn ? 1 : 0];
+  const rom = sets[1].params;                               // the current colours (COLOURS_AT)
+  function defaultColours() { rom[26] = rom[29] = DEFAULT_INK; rom[27] = rom[30] = DEFAULT_PAPER; }
+  // BRIGHT picks 8-15 for colours 0-7 only (agreed), in both 16 and 256 colours.
+  const shade = (c, bright) => (bright && c < 8 ? c | 8 : c) & colourMask();
 
   // ---- pixels and records ------------------------------------------------------------------------------------------
   function setPixel(x, y, colour) {
@@ -106,10 +128,8 @@ export function createScld2(scld) {
   // ---- the stock view ------------------------------------------------------------------------------------------
   // Draw one byte of the stock screen: 8 pixels, from bitmap byte `bits` in colours `attribute`, at stock column
   // col, pixel line y. Fixed stock colour numbers 0-15, so they use palette entries 0-15. FLASH is the display's.
-  function viewByte(col, y, bits, attribute) {
+  function viewByte(col, y, bits, attribute, ink = (attribute & 7) | ((attribute & 0x40) >> 3), paper = ((attribute >> 3) & 7) | ((attribute & 0x40) >> 3)) {
     const { width, height, lineBytes, colours } = MODES[mode];
-    const bright = (attribute & 0x40) >> 3;
-    const ink = (attribute & 7) | bright, paper = ((attribute >> 3) & 7) | bright;
     const wide = viewScale & 1 ? 2 : 1, tall = viewScale & 2 ? 2 : 1;
     const left = viewLeft * 8 + col * 8 * wide, top = viewTop * 8 + y * tall;
     for (let dy = 0; dy < tall && top + dy < height; dy++) {
@@ -133,16 +153,18 @@ export function createScld2(scld) {
     const c = viewLeft + col * wide, r = viewTop + row * tall;
     return c < 32 && r < 24 ? r * 32 + c : -1;
   }
-  // One stock cell from stock memory, and the records of the picture cells it covers.
-  function viewCell(cell) {
-    const col = cell & 31, row = cell >> 5, first = row * 8, stock = scld.ram, attribute = stock[ATTRS + cell];
-    for (let y = first; y < first + 8; y++) viewByte(col, y, stock[lineAddress(y) + col], attribute);
+  // One stock cell from stock memory, and the records of the picture cells it covers. colours: [ink, paper] to draw in
+  // instead of the colour byte's (a clear in the permanent colours).
+  function viewCell(cell, attribute = scld.ram[ATTRS + cell], colours = null) {
+    const col = cell & 31, row = cell >> 5, first = row * 8, stock = scld.ram;
     const bright = (attribute & 0x40) >> 3, flags = (attribute & 0x40 ? 4 : 0) | (attribute & 0x80 ? 8 : 0);
+    const ink = colours ? colours[0] : (attribute & 7) | bright, paper = colours ? colours[1] : ((attribute >> 3) & 7) | bright;
+    for (let y = first; y < first + 8; y++) viewByte(col, y, stock[lineAddress(y) + col], attribute, ink, paper);
     const wide = viewScale & 1 ? 2 : 1, tall = viewScale & 2 ? 2 : 1, at = pictureCell(col, row);
     if (at < 0) return;
     for (let dr = 0; dr < tall; dr++) for (let dc = 0; dc < wide; dc++) {
       const cell = at + dr * 32 + dc;
-      if ((at & 31) + dc < 32 && (at >> 5) + dr < 24 && !covered[cell]) setRecord(cell, (attribute & 7) | bright, ((attribute >> 3) & 7) | bright, flags);
+      if ((at & 31) + dc < 32 && (at >> 5) + dr < 24 && !covered[cell]) setRecord(cell, ink, paper, flags);
     }
   }
   const watching = () => mode !== 0 && (link & LINK.watch) !== 0;
@@ -167,9 +189,9 @@ export function createScld2(scld) {
   }
   // The bank has closed: held cells are drawn from stock memory, settled ones are left.
   function release() {
-    coming = null;
+    coming = null; pixel = null; permFill = false;
     for (const cell of held) {
-      if (marks[cell] === 2 && watching()) viewCell(cell);
+      if (marks[cell] === 2 && watching()) { viewCell(cell); seen.repainted++; }
       marks[cell] = 0;
     }
     held.length = 0;
@@ -185,10 +207,10 @@ export function createScld2(scld) {
       return true;
     }
     if (addr - ATTRS !== coming.cell) { coming = null; return false; }
-    const cell = coming.cell, bright = (value & 0x40) >> 3;
+    const cell = coming.cell, bright = value & 0x40;
     told.set(coming.rows, 16);
     told[24] = cell & 31; told[25] = cell >> 5;
-    told[26] = (value & 7) | bright; told[27] = ((value >> 3) & 7) | bright;
+    told[26] = shade(rom[COLOURS_AT.tempInk], bright); told[27] = shade(rom[COLOURS_AT.tempPaper], bright);
     told[28] = (coming.over ? 2 : 0) | (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0);
     coming = null;
     flush();                                                 // the picture up to date before OVER reads it
@@ -197,11 +219,47 @@ export function createScld2(scld) {
     if (scld.bus) busyUntil = scld.bus.ticks + ticksFor(64, COPY_RATE);
     return true;
   }
+  // A write while a pixel is coming: true if it was part of it. The pixel byte is held; the colour byte draws the pixel.
+  function takePixel(addr, value) {
+    if (addr < ATTRS) {
+      const cell = cellOf(addr);
+      if (pixel.cell !== -1) { pixel = null; return false; }
+      const a = addr - SCREEN;
+      pixel.cell = cell; pixel.on = (value & pixel.mask) !== 0;
+      pixel.x = (a & 31) * 8 + Math.clz32(pixel.mask & 0xFF) - 24;   // the mask's bit, from the left
+      pixel.y = ((a >> 5) & 0xC0) | ((a >> 8) & 7) | ((a >> 2) & 0x38);
+      return true;
+    }
+    const cell = addr - ATTRS;
+    if (cell !== pixel.cell) { pixel = null; return false; }
+    const { on, x, y } = pixel, bright = value & 0x40;
+    pixel = null;
+    flush();
+    const box = windowBox(STOCK_VIEW), px = box.left + x, py = box.top + y, at = (py >> 3) * 32 + (px >> 3);
+    if (px < 256 && py < 192 && !covered[at]) {
+      const ink = shade(rom[COLOURS_AT.tempInk], bright);
+      setPixel(px, py, on ? ink : recPaper[at]);
+      setRecord(at, on ? ink : recInk[at], recPaper[at], (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0));
+    }
+    if (marks[cell] === 2) marks[cell] = 0;                  // its held write is drawn now
+    seen.pixels++;
+    return true;
+  }
+  // A colour byte written while clears are told ($4F fill on): the cell drawn from stock memory in the permanent colours.
+  function fillCell(cell, value) {
+    flush();
+    const bright = value & 0x40;
+    viewCell(cell, value, [shade(rom[COLOURS_AT.permInk], bright), shade(rom[COLOURS_AT.permPaper], bright)]);
+    if (marks[cell] === 2) marks[cell] = 0;
+    seen.filled++;
+  }
   const follower = {
     write(addr, value) {
       if (link & LINK.hold) return;                          // machine code's hold: not drawn at all
       // Part of a letter coming: its pixel rows are held like any write; its colour byte draws it (nothing to hold).
       if (coming && bankIn && takeLetter(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
+      if (pixel && bankIn && takePixel(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
+      if (permFill && bankIn && addr >= ATTRS) { fillCell(addr - ATTRS, value); return; }
       if (addr < ATTRS) {
         const a = addr - SCREEN, col = a & 31, y = ((a >> 5) & 0xC0) | ((a >> 8) & 7) | ((a >> 2) & 0x38);
         mark((y >> 3) * 32 + col);
@@ -308,7 +366,7 @@ export function createScld2(scld) {
     if (!((x | y | w | h) & 7)) {
       for (let r = Math.max(0, y >> 3); r < Math.min(box.height >> 3, (y + h) >> 3); r++) for (let c = Math.max(0, x >> 3); c < Math.min(box.width >> 3, (x + w) >> 3); c++) {
         const cell = ((box.top >> 3) + r) * 32 + (box.left >> 3) + c;
-        if (!(box.stock && covered[cell])) setRecord(cell, rec[6] & colourMask(), rec[7] & colourMask(), rec[8] & 0x0C);
+        if (!(box.stock && covered[cell])) setRecord(cell, shade(rec[6], rec[8] & 4), shade(rec[7], rec[8] & 4), rec[8] & 0x0C);
       }
     }
     return pixels;
@@ -349,7 +407,7 @@ export function createScld2(scld) {
   // Scroll window n up by `rows` cells; the bottom is cleared to its paper.
   function scrollUp(n, rows) {
     const { width, height } = windowBox(n), by = Math.min(rows, height >> 3) * 8;
-    return copyBox(n, 0, by, width, height - by, 0, 0) + fillBox(n, 0, height - by, width, by, windows[n][7] & colourMask());
+    return copyBox(n, 0, by, width, height - by, 0, 0) + fillBox(n, 0, height - by, width, by, shade(windows[n][7], windows[n][8] & 4));
   }
   // Command 3: a letter at window n's cursor, which then moves on. A cursor past the right edge goes to the next row;
   // past the bottom, the window scrolls first if it scrolls by itself (bit 4), else "window full" and nothing is
@@ -364,8 +422,8 @@ export function createScld2(scld) {
       pixels += scrollUp(n, w[5] - rows + 1);
       w[5] = rows - 1;
     }
-    const mask = colourMask(), bright = MODES[mode].colours === 16 && w[8] & 4 ? 8 : 0;
-    pixels += drawLetter(n, w[4], w[5], p.subarray(16, 24), (w[6] | bright) & mask, (w[7] | bright) & mask, w[8]);
+    const bright = w[8] & 4;
+    pixels += drawLetter(n, w[4], w[5], p.subarray(16, 24), shade(w[6], bright), shade(w[7], bright), w[8]);
     w[4]++;
     return pixels;
   }
@@ -378,16 +436,24 @@ export function createScld2(scld) {
     let pixels = 0;
     if (n === COMMAND.clear) {
       const { width, height } = windowBox(w);
-      pixels = fillBox(w, 0, 0, width, height, rec[7] & colourMask());
+      pixels = fillBox(w, 0, 0, width, height, shade(rec[7], rec[8] & 4));
       rec[4] = rec[5] = 0;
     } else if (n === COMMAND.scroll) { pixels = scrollUp(w, p[13]); if (rec[5] >= p[13]) rec[5] -= p[13]; status &= ~STATUS.full; }
     else if (n === COMMAND.cursorLetter) pixels = cursorLetter(p, w);
-    else if (n === COMMAND.box) pixels = fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), (p[15] & 1 ? rec[7] : rec[6]) & colourMask());
+    else if (n === COMMAND.box) pixels = fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), shade(p[15] & 1 ? rec[7] : rec[6], rec[8] & 4));
     else if (n === COMMAND.letter) pixels = letter(p, w);
     else if (n === COMMAND.copy) pixels = copy(p, w);
     else { status = STATUS.refused; return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
     if (n === COMMAND.copy) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
+  }
+  function colourOp(op) {
+    const T = COLOURS_AT.tempInk;
+    if (op === COLOUR_OP.permFromTemp) { rom[COLOURS_AT.permInk] = rom[T]; rom[COLOURS_AT.permPaper] = rom[T + 1]; }
+    else if (op === COLOUR_OP.save1 || op === COLOUR_OP.save2) saved[op === COLOUR_OP.save1 ? 0 : 1].set(rom.subarray(T, T + 2));
+    else if (op === COLOUR_OP.restore1 || op === COLOUR_OP.restore2) rom.set(saved[op === COLOUR_OP.restore1 ? 0 : 1], T);
+    else if (op === COLOUR_OP.fillOn) permFill = watching();
+    else if (op === COLOUR_OP.fillOff) permFill = false;
   }
   // A register the engine uses: the processor waits until the engine is free.
   function waitFree(tick) {
@@ -403,6 +469,7 @@ export function createScld2(scld) {
     get link() { return link; },
     get regset() { return regset; },
     record: (cell) => ({ ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell] }),
+    colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
     // Told by the video ROM part (core/fit): the second ROM switch, and when the screen bank opens and closes.
     onRom: null,
@@ -439,8 +506,10 @@ export function createScld2(scld) {
     },
     beforeWrite: (tick) => scld.runTo(tick),
     reset() {
-      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; bankIn = false; coming = null;
+      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; bankIn = false; coming = null; pixel = null; permFill = false;
       for (const s of sets) { s.index = 0; s.params.fill(0); s.window = 0; }
+      defaultColours();
+      for (const s of saved) s.set([DEFAULT_INK, DEFAULT_PAPER]);
       log.length = 0;
       marks.fill(0); marked.length = 0; held.length = 0;
       device.setLink(0);
@@ -478,7 +547,15 @@ export function createScld2(scld) {
         device.setLink(value, tick);
         note(`watch ${link & LINK.watch ? 'on' : 'off'}${link & LINK.rom ? ', video ROM' : ''}${link & LINK.hold ? ', hold' : ''}`);
       } else if (r === VID.regset) regset = value & 1;
-      else if (r === VID.coming) coming = watching() ? { over: (value & 1) !== 0, cell: -1, rows: new Uint8Array(8) } : null;
+      else if (r === VID.coming) { coming = watching() ? { over: (value & 1) !== 0, cell: -1, rows: new Uint8Array(8) } : null; pixel = null; }
+      else if (r === VID.pixel) { pixel = watching() && value ? { mask: value, cell: -1, on: false } : null; coming = null; }
+      else if (r === VID.tempFromPerm) {
+        // A permanent colour whose low three bits no longer match stock's byte was changed by stock (a POKE): take the byte's.
+        if ((rom[COLOURS_AT.permInk] & 7) !== (value & 7)) rom[COLOURS_AT.permInk] = value & 7;
+        if ((rom[COLOURS_AT.permPaper] & 7) !== ((value >> 3) & 7)) rom[COLOURS_AT.permPaper] = (value >> 3) & 7;
+        rom[COLOURS_AT.tempInk] = rom[COLOURS_AT.permInk]; rom[COLOURS_AT.tempPaper] = rom[COLOURS_AT.permPaper];
+      } else if (r === VID.tempFromByte) { rom[COLOURS_AT.tempInk] = value & 7; rom[COLOURS_AT.tempPaper] = (value >> 3) & 7; }
+      else if (r === VID.colourOp) colourOp(value);
       else if (r === VID.pindex) { waitFree(tick); current().index = value & 31; }
       else if (r === VID.pdata) { waitFree(tick); const s = current(); s.params[s.index] = value; s.index = (s.index + 1) & 31; }
       else if (r === VID.command) {

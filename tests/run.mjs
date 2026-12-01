@@ -25,6 +25,7 @@ const TESTS = {
   'scld2-watch': test(TYPED),
   'doors': test(TYPED),
   'scld2-tell': test(TYPED),
+  'scld2-colours': test(TYPED),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'windows': test(TYPED),
   'commands': test([...TYPED, 'demos']),

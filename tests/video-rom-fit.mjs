@@ -40,11 +40,12 @@ export default function fit() {
 const S0 = [0x0500, 0x0A81], KEPT = [[0x0A00, 0x0A01], [0x08A6, 0x08A8]];
 function giveStubTimeBack(machine, videoRom, table) {
   const { bus } = machine, cpu = bus.cpu, step = cpu.step.bind(cpu);
-  const free = table.free ?? { bank: [1, 0], calls: [] };              // the bank's telling code (step B)
+  const free = table.free ?? { bank: [], calls: [] };                 // the bank's telling code (steps B, C1)
+  const ranges = typeof free.bank[0] === 'number' ? [free.bank] : free.bank, paid = free.paid ?? [], patches = free.patches ?? [];
   cpu.step = () => {
     const pc = cpu.state.pc;
-    const told = videoRom.shown && ((pc >= free.bank[0] && pc <= free.bank[1]) || free.calls.includes(pc));
-    const stub = told || (videoRom.mapped && pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b));
+    const told = videoRom.shown && ((ranges.some(([a, b]) => pc >= a && pc <= b) && !paid.includes(pc)) || free.calls.includes(pc));
+    const stub = told || (videoRom.mapped && ((pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b)) || patches.includes(pc)));
     if (!stub) return step();
     const before = bus.ticks, r = cpu.state.r, rst = (bus.peek(pc) & 0xC7) === 0xC7;
     const result = step();

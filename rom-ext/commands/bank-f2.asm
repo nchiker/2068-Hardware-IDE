@@ -673,6 +673,17 @@ colourerror:
 rangeerror:
         DRIVERERROR REPORTB
 
+; Colour E as INK or PAPER: 0-15 in 16 colours, 0-255 in 256 (8 and 9 are plain colours here); else report K.
+colourok:
+        ld a,VMODE
+        call getreg
+        cp 2
+        ret nc
+        ld a,e
+        cp 16
+        ret c
+        jp colourerror
+
 ; A character for the selected window.
 wchar:  ld e,a                  ; E = the character
         ld a,R_WAITING
@@ -716,7 +727,14 @@ value:  cp 22
         ld b,a                  ; 18 FLASH, 19 BRIGHT, 20 INVERSE, 21 OVER: 0 or 1
         ld a,e
         cp 2
-        jp nc,colourerror       ; (FLASH and BRIGHT 8, "as it was": refused for now, as decided)
+        jr c,.flagok
+        cp 8                    ; FLASH and BRIGHT 8: "as it was", so the window's flag stays (step C decision)
+        jp nz,colourerror
+        ld a,b
+        cp 20
+        jp nc,colourerror
+        ret
+.flagok:
         ld a,b
         ld c,1
         cp 20
@@ -740,18 +758,15 @@ value:  cp 22
 .store: ld c,a
         ld a,R_FLAGS
         jp recput
-.ink:   ld a,e
-        cp 8
-        jp nc,colourerror
-        ld c,a
+.ink:   call colourok
+        ld c,e
         ld a,R_INK
         jp recput
-.paper: ld a,e
-        cp 8
-        jp nc,colourerror
-        ld c,a
+.paper: call colourok
+        ld c,e
         ld a,R_PAPER
         jp recput
+
 .two:   bit 7,a                 ; 22 AT, 23 TAB: bit 7 set once the first value has come
         jr nz,.second
         or $80
