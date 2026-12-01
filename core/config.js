@@ -114,7 +114,9 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
 // videoRom: { image, bank, table, keepOn } (rom-video/build.mjs), or null.
 export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null }) {
   const video = scld2 ? createScld2(scld) : null;
-  const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom }) : null;   // command banks live in it
+  // Command banks live in the mapper; with them comes one 8K bank of system RAM for their drivers (MACHINE_PLAN 2.11;
+  // *save/*load "name" screen keep a tape header and a picture's colours there).
+  const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom, systemBanks: commandRom ? 1 : 0 }) : null;
   const parts = [memory, video, pi].filter(Boolean);
   if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, videoRom: null } };
   let ports = null;

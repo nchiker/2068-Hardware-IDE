@@ -11,6 +11,11 @@ MARGIN    equ 128               ; room kept clear on each side of the stack poin
 ; memory with the second display file: this guards the unusual case. Out: D = the window's high address byte.
 ; C and E are kept. Leaves on the stack what CLOSEWINDOW takes.
         MACRO OPENWINDOW
+        ld b,0
+        OPENBANK
+        ENDM
+; The same for bank B*256 + C (B: the high byte, e.g. $FF for system RAM). Keeps C and E.
+        MACRO OPENBANK
         ld d,$A0
         call clash
         jr nz,.chosen
@@ -42,7 +47,7 @@ MARGIN    equ 128               ; room kept clear on each side of the stack poin
         ld a,l
         call unprotect
         ld a,l
-        ld h,0
+        ld h,b
         call setslot            ; slot A := bank H*256 + C
         ENDM
 

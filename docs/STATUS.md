@@ -10,8 +10,10 @@
   mode 2 than mode 0, `CIRCLE` 1%, coloured `PRINT` 2%). Demo: BASIC video demo line 58. Not tried on a Pi 400.
 - **C2 (`*box`, `*copy`, the chip's questions), built 2026-12-01:** details in `MACHINE_PLAN.md` 4.4 C. Tests:
   `scld2-box` 16; all 25 test sets passed. Demo: line 59.
-- **Next:** C3 (new-picture loading screens; word names with storage's), then D. Owner, 2026-12-01: "when tests
-  pass, commit and push" (for C1 and C2).
+- **C3 (`*save "name" screen` / `*load "name" screen` on tape), built 2026-12-01:** `MACHINE_PLAN.md` 4.4 C. Tests:
+  `scld2-tape` 18; all 26 test sets passed. Tape: mode 1 203 s, mode 2 332 s. Demo tape: `demos/scld2-picture.tap` (in the lab: insert it, type `*load "" screen`).
+- **Next:** step D (modes 3-6, 64 columns, 48 rows, 512K video memory). It needs an Opus review first (standing
+  rule), and the plan says buy a Pi 400 before it.
 - **Port check, both machines (2026-12-01):** valid (control 4 of 4), no border or sound change. `$2F` empty on
   both. `$27` empty on one; on the other it reads `$7F` unless the high byte is `$FF` (that machine's own, cause
   unknown). Ports `$27`/`$2F` stand. Port check 2: spare `$6F` clean on both; `$37` reads bit 7 low on that same
@@ -98,8 +100,8 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
-| 3c | **C1, C2 done; next C3** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
+| 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
+| 3d | **next** D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |

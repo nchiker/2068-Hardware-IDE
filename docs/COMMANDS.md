@@ -107,6 +107,14 @@ shows only that the hardware's watching does no harm there.
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
   part of the door part (`core/doors.js`), fitted with any new part.
+- **`*save "name" screen` and `*load "name" screen` (step C3, 2026-12-01, bank 1), modes 1 and 2:** the new picture
+  on tape, as a stock loading screen: the mode, palette and cell colours, then the picture in 8K blocks straight from
+  and into video memory, so it builds up while loading. `*save` asks "Start tape, then press any key." as stock
+  `SAVE` does; `*load ""` takes the first picture and passes stock blocks by; `*load` sets the mode itself. About
+  3.4 min for mode 1, 5.5 min for mode 2 at stock speed (203 s, 332 s measured) (plain bytes, owner's choice). `BREAK`: "D BREAK - CONT
+  repeats", with everything put back. Mode 0, or no SCLD 2: "J Invalid I/O device". Stock screen memory is not on
+  the tape: after a load `POINT` and `SCREEN$` see a clear screen. Demo tape: `demos/scld2-picture.tap`
+  (`*load "" screen`). [T, `tests/scld2-tape.mjs`]
 - **`*box x,y,w,h` and `*copy x,y,w,h,tx,ty` (step C2, 2026-12-01, bank 2), modes 1 and 2:** pixels from the bottom left
   as `PLOT`, on `PLOT`'s 176 lines, clipped at the edges with no report. `*box` fills in the permanent `INK` (`OVER`
   and `INVERSE` ignored); `*copy` moves pixels, and their colours when the copy is of whole cells (overlaps come out

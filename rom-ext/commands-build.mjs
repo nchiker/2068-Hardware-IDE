@@ -37,6 +37,11 @@ const RELIED_ON = {
   0x3193: [0xCD, 0x60, 0x31],
   0x23EE: [0xCF, 0x13],                              // "K Invalid colour" (window colours)
   0x30E6: [0x4F, 0x06, 0x00],                        // STKA (*cls's part when it is left out)
+  // Step C3 (*save/*load "name" screen): a string expression, a message, and raising a report.
+  0x2854: [0xDF, 0x06, 0x00, 0xC5],                  // EXPRN
+  0x1230: [0x87, 0xC6, 0x16, 0x6F],                  // SELECT
+  0x0010: [0xC3, 0xED, 0x11],                        // RST $10: print A
+  0x0055: [0xFD, 0x75, 0x00],                        // the error handler from LD (IY+ERRNR),L: report L
   // Channels: bank 0's open and close, and the close door ($13CD, LD HL,CSTRTA) the hardware watches.
   0x12BB: [0xE5, 0xCD, 0xBB, 0x1F],                  // INSERT
   0x1750: [0xC5, 0x78, 0x2F, 0x47],                  // DELREC

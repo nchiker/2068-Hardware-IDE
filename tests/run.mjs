@@ -27,6 +27,7 @@ const TESTS = {
   'scld2-tell': test(TYPED),
   'scld2-colours': test(TYPED),
   'scld2-box': test(TYPED),
+  'scld2-tape': test([...TYPED, 'tools/make-tape.mjs', 'demos/scld2-picture.tap']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'windows': test(TYPED),
   'commands': test([...TYPED, 'demos']),

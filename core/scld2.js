@@ -48,7 +48,7 @@ export const VID = {
   version: 0x40, mode: 0x41, entry: 0x42, colour: 0x43, banks: 0x44, link: 0x45, regset: 0x4A, coming: 0x4B,
   pixel: 0x4C, tempFromPerm: 0x4D, tempFromByte: 0x4E, colourOp: 0x4F,
   pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, rindex: 0x54, rdata: 0x55, aindex: 0x56, adata: 0x57,
-  viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A,
+  viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
 export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, letter: 10 };
@@ -89,6 +89,9 @@ export function createScld2(scld) {
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
   const sets = [0, 1].map(() => ({ index: 0, params: new Uint8Array(32), window: 0 }));
   let bankIn = false, status = 0, busyUntil = 0, rindex = 0, answers = new Uint8Array(0), aindex = 0;
+  // Step C3: the cell records read and written in turn ($5B: a write goes back to the first; $5C: ink, paper, flags of
+  // cell 0, then cell 1 ...), so a picture's colours can be saved and loaded. FPGA: a second port on the record RAM.
+  let recordAt = 0;
   // A letter coming ($4B): null, or { over, cell, rows } until its colour byte is written.
   let coming = null;
   // A pixel coming ($4C): null, or { mask, cell, on } until its colour byte is written.
@@ -529,7 +532,7 @@ export function createScld2(scld) {
     },
     beforeWrite: (tick) => scld.runTo(tick),
     reset() {
-      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; bankIn = false; coming = null; pixel = null; permFill = false;
+      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; recordAt = 0; bankIn = false; coming = null; pixel = null; permFill = false;
       for (const s of sets) { s.index = 0; s.params.fill(0); s.window = 0; }
       defaultColours();
       for (const s of saved) s.set([DEFAULT_INK, DEFAULT_PAPER]);
@@ -557,6 +560,12 @@ export function createScld2(scld) {
       if (r === VID.viewLeft) return viewLeft;
       if (r === VID.viewTop) return viewTop;
       if (r === VID.viewScale) return viewScale;
+      if (r === VID.recordIndex) return 0;
+      if (r === VID.recordData) {
+        const cell = Math.floor(recordAt / 3), v = [recInk, recPaper, recFlags][recordAt % 3][cell];
+        recordAt = (recordAt + 1) % (CELLS * 3);
+        return v;
+      }
       return r === VID.banks ? VIDEO_BANKS : 0;
     },
     write(r, value, tick = 0) {
@@ -589,6 +598,13 @@ export function createScld2(scld) {
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
       else if (r === VID.rindex) rindex = value & 15;
       else if (r === VID.aindex) aindex = value;
+      else if (r === VID.recordIndex) recordAt = 0;
+      else if (r === VID.recordData) {
+        scld.runTo(tick);
+        const cell = Math.floor(recordAt / 3), part = recordAt % 3;
+        setRecord(cell, part === 0 ? value : recInk[cell], part === 1 ? value : recPaper[cell], part === 2 ? value & 0x0C : recFlags[cell]);
+        recordAt = (recordAt + 1) % (CELLS * 3);
+      }
       else if (r === VID.rdata) {
         waitFree(tick);
         const n = current().window;

@@ -35,6 +35,8 @@
   watching (modes 1 and 2).
 - **Questions (step C2):** `$80`-`$82` built as the table says; `$83`/`$84` (sprites) wait for step E. The answer
   index (`$56`) is one, shared by both register sets. BASIC does not use them in modes 1 and 2 (it reads stock memory).
+- **Cell records, read and written (step C3):** `$5B` (a write goes back to the first), `$5C` (ink, paper, flags
+  of cell 0, then cell 1 ..., 2,304 bytes; a write sets the record at once). For saving and loading pictures.
 - **Watch marks cells and redraws whole cells** (once a frame and before any command), not single bytes.
 - **The video ROM's switch (`$45` bit 2) and the register set follow the screen bank** (`core/video-rom.js`):
   while the bank's code runs the chip uses the ROM's set.

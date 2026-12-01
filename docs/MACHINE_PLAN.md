@@ -267,6 +267,16 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   whole cells; the answer index is shared by both register sets. **FPGA (not designed or measured):** nothing new in
   the chip beyond C1 and the engine's box and copy; questions read the picture and the cell records. Not tried on a
   Pi 400.
+  **C3 built 2026-12-01 (simulator):** `*save "name" screen` / `*load "name" screen` on tape (owner: these words,
+  plain bytes), command bank 1. Tape: header type 4 (stock `LOAD` passes it by; name, length, mode, block count), a
+  block with mode, palette (768) and cell records (2,304), then 3 or 6 blocks of 8K from or into video memory through a
+  borrowed slot. The Extension ROM's own `W_TAPE`/`R_TAPE` (Technical Manual 3.2.2.4, 4.2); an error inside them
+  (`BREAK`) lands in the command's own error frame (ERR_SP), which puts the slot back before stock reports it. The
+  header and colours wait in **one 8K bank of system RAM** (`$FF00`), now fitted with the command banks (2.11). Chip:
+  record registers `$5B`/`$5C`. `tests/scld2-tape.mjs` decodes what `*save` writes and loads it back (modes 1 and 2),
+  loads the demo tape `demos/scld2-picture.tap`, and checks `BREAK`. **Speed:** stock tape speed: mode 1 203 s, mode 2 332 s
+  (measured on what `*save` writes). **FPGA (not designed or measured):** a second port on the cell-record RAM; 8K of system RAM (the outside RAM
+  chip); tape as stock. Not tried on a Pi 400. Storage (4b) is to take the same words with an `"f:name"`.
 - **D:** modes 3-6, 64 columns, 48 rows, coordinates over 255, 512K.
 - **E:** two pictures, view offset, sprites.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.

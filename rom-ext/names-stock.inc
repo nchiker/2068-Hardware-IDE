@@ -14,6 +14,10 @@ ENDOFFILE equ $11DF             ; "End of file"
 IOERROR   equ $2567             ; "Invalid I/O device"
 REPORTK   equ $23EE             ; "K Invalid colour"
 STKA      equ $30E6             ; put A on the calculator's stack
+EXPRN     equ $2854             ; read any expression onto the calculator's stack (FLAGS bit 6: numeric)
+CHOOSESTREAM equ $1230          ; make stream A the current one ($FD: the lower lines)
+PRINTA    equ $0010             ; print A on the current stream
+RAISE     equ $0055             ; report L (stock's error handler, after it has read the number)
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
 DELREC    equ $1750             ; delete BC bytes at HL, moving what follows down and the pointers with it
