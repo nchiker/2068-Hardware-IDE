@@ -4,7 +4,8 @@
 - Full suite (low-cost agent, `--all`): 0 failures; 11 sets run, 16 skipped on the builder's earlier passes.
   The main session ran `tests/scld2-modes.mjs` directly: 91 checks, 0 failed.
 - **Accepted:** the 640 x 480 frame only in modes 5 and 6.
-- **Yes:** an Opus review of D1's code (started 2026-12-01).
+- **Opus review of D1's code done:** `STEP_D1_CODE_REVIEW.md`. Chip sound; modes 1-2 as before. Runbook corrected
+  (finding 1). Waiting for the owner: findings 2-5.
 - **Pi 400:** the owner will have one on 2026-12-02; D1's speed test runs on it before D2. **D2 has not started.**
 - D1 is not pushed.
 - **Lab interface:** reviewed, and a new layout approved: `LAB_UI_REVIEW.md`, `lab-ui-mockup.html`. Not built yet.

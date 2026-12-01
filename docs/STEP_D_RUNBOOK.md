@@ -126,7 +126,9 @@ Goal: `*mode 3`-`6` from BASIC; `PRINT`, `LIST`, `INPUT`, the editor, reports an
    constant the review lists, and any others found (list them all in the build, as a table with addresses).
 3. Patches outside S0, through call-in stubs (rule 3): `$0E72` (`SCR_CT`), `$2254` (input column), `$225B` (`SCR_CT`),
    `$150F` (`LIST`'s 704). `tell_scroll` takes the width and rows from the mode.
-4. `CLS` in modes 3-6 also clears stock memory, with the hold on (decision 3). `*mode` accepts 3-6 (`MODES equ 7`).
+4. `CLS` in modes 3-6 also clears stock memory, with the hold on (decision 3). `*mode` accepts 3-6. **Do not just set `MODES equ 7`** (`STEP_D1_CODE_REVIEW.md`, finding 1): `bank-f1.asm` also uses
+   `MODES` in `needpicture` and the `*load` header check. Give `*mode` its own limit (7) and keep those two at 3 (for
+   example `PICTUREMODES equ 3`) until D4, with a test that `*save`/`*load` screen are still refused in modes 3-6.
 5. `COPY` prints stock memory only (decision 6): say so in `COMMANDS.md`.
 
 **Tests** (new `tests/scld2-text64.mjs`): **the owner's typed test first**: `*mode 5`, `PRINT AT 40,60;"X"`, `LIST`,
