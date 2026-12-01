@@ -76,16 +76,16 @@ same on both.
 
 Limits for both: stock machines, no cartridge.
 
-### Port check (ours, `probes/ports.asm`; 2026-12-01, one machine, nothing plugged in)
-Data: `measurements/ports-2026-12-01.json` (from the owner's photo of the screen). Control (the sound chip stores
-what is written): 4 of 4, so the test can see a store.
-- **`$2F`:** reads `$FF` with high bytes `$00`, `$40`, `$80`, `$FF`; nothing written read back (0 of 4); `$F4`, `$FF`,
-  a sound register and memory unchanged. Nothing answers or reacts. **Measured.**
-- **`$27`:** reads **`$7F`** with high bytes `$00`, `$40`, `$80` and `$FF` with `$FF`: something drives bit 7 low on
-  a read; nothing stored (0 of 4); writes disturbed nothing checked. **Measured; cause unknown.** Our stock machine
-  reads `$FF` there: not modelled.
-- Border and sound: no change seen or heard (owner). Not yet: the second machine (the owner is not sure which of
-  the two this was).
+### Port check (ours, `probes/ports.asm`; 2026-12-01, both machines, nothing plugged in)
+Data: `measurements/ports-2026-12-01.json` (from the owner's photos of the screen). Control (the sound chip stores
+what is written): 4 of 4 on both, so the test can see a store. No border or sound change on either (owner). Which
+run was machine 1 and which machine 2 was not recorded: "A" and "B" here.
+- **`$2F`, both:** reads `$FF` with high bytes `$00`, `$40`, `$80`, `$FF`; nothing written read back (0 of 4); `$F4`,
+  `$FF`, a sound register and memory unchanged. Nothing answers or reacts. **Measured.**
+- **`$27`:** nothing stored and writes harmless on both. Reads: **machine A `$7F $7F $7F $FF`** (bit 7 low unless
+  the high byte is `$FF`), **machine B `$FF` x 4**. So the bit-7 pull is that one machine's, not the design's (cause
+  unknown; the machines already differed on EXROM reads, above). **Not modelled:** our stock machine reads `$FF`, as
+  machine B.
 
 ## Outside source: ts2068-p4
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4) (read 2026-11-28; a TS2068

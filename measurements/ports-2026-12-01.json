@@ -1,10 +1,69 @@
 {
-  "probe": "probes/ports.asm (tapes/ports.wav), HW LAB PORT CHECK 1",
-  "date": "2026-12-01",
-  "machine": "one of the owner's TS2068s (which one not recorded), stock, nothing plugged in",
-  "source": "owner's photo of the TV screen (not in git), read by the main session; matches what the owner typed",
-  "control_sound_chip": "4 OF 4, THE TEST CAN SEE A STORE",
-  "port_27": { "reads_high_00_40_80_FF": ["7F", "7F", "7F", "FF"], "readback": "0 OF 4", "port_F4": "UNCHANGED", "port_FF": "UNCHANGED", "sound_reg": "UNCHANGED", "memory": "UNCHANGED" },
-  "port_2F": { "reads_high_00_40_80_FF": ["FF", "FF", "FF", "FF"], "readback": "0 OF 4", "port_F4": "UNCHANGED", "port_FF": "UNCHANGED", "sound_reg": "UNCHANGED", "memory": "UNCHANGED" },
-  "border_or_sound_change": "none seen or heard (owner)"
+ "probe": "probes/ports.asm (tapes/ports.wav), HW LAB PORT CHECK 1",
+ "date": "2026-12-01",
+ "source": "the owner's photos of the TV screen (not in git), read by the main session",
+ "runs": [
+  {
+   "machine": "machine A (one of the owner's two; which is not recorded)",
+   "control_sound_chip": "4 OF 4, THE TEST CAN SEE A STORE",
+   "port_27": {
+    "reads_high_00_40_80_FF": [
+     "7F",
+     "7F",
+     "7F",
+     "FF"
+    ],
+    "readback": "0 OF 4",
+    "port_F4": "UNCHANGED",
+    "port_FF": "UNCHANGED",
+    "sound_reg": "UNCHANGED",
+    "memory": "UNCHANGED"
+   },
+   "port_2F": {
+    "reads_high_00_40_80_FF": [
+     "FF",
+     "FF",
+     "FF",
+     "FF"
+    ],
+    "readback": "0 OF 4",
+    "port_F4": "UNCHANGED",
+    "port_FF": "UNCHANGED",
+    "sound_reg": "UNCHANGED",
+    "memory": "UNCHANGED"
+   },
+   "border_or_sound_change": "none seen or heard (owner)"
+  },
+  {
+   "machine": "machine B (the other one)",
+   "control_sound_chip": "4 OF 4, THE TEST CAN SEE A STORE",
+   "port_27": {
+    "reads_high_00_40_80_FF": [
+     "FF",
+     "FF",
+     "FF",
+     "FF"
+    ],
+    "readback": "0 OF 4",
+    "port_F4": "UNCHANGED",
+    "port_FF": "UNCHANGED",
+    "sound_reg": "UNCHANGED",
+    "memory": "UNCHANGED"
+   },
+   "port_2F": {
+    "reads_high_00_40_80_FF": [
+     "FF",
+     "FF",
+     "FF",
+     "FF"
+    ],
+    "readback": "0 OF 4",
+    "port_F4": "UNCHANGED",
+    "port_FF": "UNCHANGED",
+    "sound_reg": "UNCHANGED",
+    "memory": "UNCHANGED"
+   },
+   "border_or_sound_change": "none seen or heard (owner)"
+  }
+ ]
 }

@@ -12,9 +12,9 @@
   `scld2-box` 16; all 25 test sets passed. Demo: line 59.
 - **Next:** C3 (new-picture loading screens; word names with storage's), then D. Owner, 2026-12-01: "when tests
   pass, commit and push" (for C1 and C2).
-- **Port check, first run (2026-12-01, one machine):** valid (control 4 of 4). `$2F` clean; `$27` stores nothing and
-  writes are harmless, but reads give `$7F` unless the high byte is `$FF` (cause unknown). `ACCURACY.md`. Still to
-  do: the second machine (which one this was is not known). No border or sound change.
+- **Port check, both machines (2026-12-01):** valid (control 4 of 4), no border or sound change. `$2F` empty on
+  both. `$27` empty on one; on the other it reads `$7F` unless the high byte is `$FF` (that machine's own, cause
+  unknown). Ports `$27`/`$2F` stand. `ACCURACY.md`.
 - **To see it in the lab:** choose ROM "Classic + * commands" and Video "SCLD 2", then run the BASIC video demo
   (lines 55 to 59). Or type `*mode 2`, then `INK 200: PAPER 100: CLS: CIRCLE 128,88,60`.
 
@@ -268,8 +268,7 @@ part SKIPPED: no tape path), `z80-vectors`, `zex`. The moved-ROM pairs were last
 our AY then makes `STICK` read 0 (`core/tsrun/ay.js`; real chip unknown); in the lab PC Backspace sends CS+0, which
 types `DELETE` after a line number or `:`.
 
-**Open from before:** SCLD 2 start palette; port check on both real 2068s (`tapes/ports.wav`; `$27` `$2F`
-provisional); rights before anything is published; whether a 2068 program may reach the network.
+**Open from before:** SCLD 2 start palette; (port check done 2026-12-01); rights before anything is published; whether a 2068 program may reach the network.
 
 **Learned the hard way**
 - **Test what a person types by typing it**, with real key presses, and run it. `demos/basic-tape.mjs` adds hidden

@@ -2,10 +2,9 @@
 
 **Status:** the design is agreed: the owner asked for the proposal to be revised with the review's
 recommendations (2026-11-28; `HARDWARE_CONTROL_REVIEW.md`). **The two port numbers are provisional** until
-`probes/ports.asm` has run on the real machines. **First run (2026-12-01, one machine, `ACCURACY.md`):** `$2F`
-nothing; `$27` nothing stored and writes harmless, but a read gives `$7F` unless the high byte is `$FF` (bit 7
-driven low by something in the 2068, cause unknown). For the FPGA machine this changes nothing (it decodes its own
-ports); a plug-in for a real 2068 would clash on `$27` reads. **Built (2026-11-29):** the port pair, `$00-$07`, the empty
+`probes/ports.asm` has run on the real machines. **Port check run on both machines (2026-12-01, `ACCURACY.md`):** `$2F` empty on both; `$27` empty on one, and on
+the other stores nothing but reads bit 7 low unless the high byte is `$FF` (that machine's own; cause unknown). The
+ports stand. For the FPGA machine nothing changes (it decodes its own ports). **Built (2026-11-29):** the port pair, `$00-$07`, the empty
 memory slots, never-delayed ("Successor") timing, added memory, the first SCLD 2 modes (`SCLD2.md`) and the
 Raspberry Pi part (`PI_HARDWARE.md`). **Not built:** speed, sound, keyboard, "Add-on" timing.
 
