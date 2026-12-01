@@ -1,5 +1,22 @@
 # Status
 
+## D1 review fixes (2026-12-01)
+- **Done and committed on `basic-video`, not pushed:** findings 2-7 of `STEP_D1_CODE_REVIEW.md`. **Nothing for D2, D3
+  or D4 is built.** `*mode 3-6` is still refused. Not tried on a Pi 400.
+- **2:** the chip now keeps the permanent `BRIGHT`/`FLASH` itself (parameter 31, from every `$4D` write). `$4F` 7 and 8
+  save and restore the clearing colours. Colour statements reach the chip at once. A `POKE` to `ATTR_P` waits for the
+  next `PRINT`, `LIST`, `CLS` or `PLOT`. Notes for D2 and D3: `SCLD2_REGISTERS.md`, "Built differently, step D1".
+- **3:** in mode 0, windows take colours 0-15 again.
+- **4:** redrawing the watched stock view is still free in the simulator. The docs now say so. New speed row
+  (simulator only).
+- **5:** entering mode 5 or 6 no longer shows see-through or old rows.
+- **6:** written into the runbook's D3 section. **For the owner:** at the top and bottom edges, stock leaves `COORDS`
+  at the first point off the screen, not the last point drawn. Choose before D3.
+- **7:** new test `scld2-old` (needs git history). It found a D1 fault: a letter in mode 1 could get `BRIGHT` twice
+  (only after machine code set a colour above 15). Fixed. The block-copy test now has its own reference.
+- **Tests:** the single tests were run, not `--all`; another agent does that next. The bench shows no slowdown.
+
+
 ## Gate G1: owner's answers (2026-12-01)
 - Full suite (low-cost agent, `--all`): 0 failures; 11 sets run, 16 skipped on the builder's earlier passes.
   The main session ran `tests/scld2-modes.mjs` directly: 91 checks, 0 failed.

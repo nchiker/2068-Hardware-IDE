@@ -292,7 +292,8 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   `BRIGHT`/`FLASH` from every `$4D` write, and `$4F` 7/8 save and restore the three; changed after the code review); `$5D` for the coordinates' high bits; the
   "16 or 256 colours" tests in `tell.asm` and `bank-f2.asm` fixed (2 and 3 bytes of the two ROMs changed, nothing
   moved). Details: `SCLD2_REGISTERS.md`, "Built differently, step D1". **BASIC still refuses `*mode 3-6`.**
-  Tests: `tests/scld2-modes.mjs` (91). Demo: `demos/scld2-modes.tap` (Video tab, a 512-wide size chosen, **Demo**).
+  Tests: `tests/scld2-modes.mjs` (112 after the code review's fixes) and `tests/scld2-old.mjs` (3: modes 1 and 2
+  against the chip before D1). Demo: `demos/scld2-modes.tap` (Video tab, a 512-wide size chosen, **Demo**).
   - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
     first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row
     copied once a line (the better of two tries), the best of 6 runs was 7 to 23% below the old code's, the medians
