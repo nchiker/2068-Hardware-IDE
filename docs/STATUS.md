@@ -22,6 +22,35 @@
 - All 29 test sets passed in a forced full run at `4114c23` (low-cost agent). Pi 400 speed test: the owner has the Pi
   from 2026-12-02; **D2 waits for it.**
 
+## HANDOFF: start D2 (2026-12-02, end of session)
+- **Where it stands:** D1 (chip and memory, modes 3-6) is built, tested, reviewed and **pushed** on `basic-video`
+  (`e470f00`). Its Pi 400 speed test passed (section above). The owner has said D2 may start; **start it when the owner
+  says "go"** (the plan's rule), after the points below.
+- **Do first:** read `STEP_D_RUNBOOK.md` ("Read first", "The owner's decisions for D", then **D2**), then
+  `STEP_D_REVIEW.md` finding 2 and `STEP_D1_CODE_REVIEW.md` findings 1-5. Findings 2-5 of the D1 code review still
+  wait for the owner's answers (see "Gate G1" above); ask before building on them.
+- **D2 in one line:** `*mode 3-6` from BASIC; `PRINT`, `LIST`, `INPUT`, the editor, reports and "scroll?" in 64x24 and
+  64x48; three screen-bank images from the same source; `*mode` gets its own limit (7) while `*save`/`*load` screen stay
+  at mode 3 until D4 (`PICTUREMODES`). **Do not just set `MODES equ 7`.**
+- **How to work:** the builder is a Sonnet agent (or the main session) doing one part at a time and stopping at gate G2;
+  routine full test runs go to a low-cost agent, foreground; the first test is the owner's typed keystrokes
+  (`*mode 5`, `PRINT AT 40,60;"X"`, `LIST`, `INPUT a$`...). An Opus review of D2's code is recommended at G2: **ask the
+  owner first.**
+- **Pi 400 numbers to design against** (`measurements/pi400-speed-2026-12-02.txt`): whole-machine frame in mode 6
+  4.8 ms of 16.6 ms; 4.7x real time at stock speed; 0.8x at 8x processor speed. D2's text speed test should be run on
+  the Pi too, using the receive path below.
+- **Getting results back from the Pi (works today):** on the computer, `python3 tools/receive.py` (30 minutes, one
+  folder `inbox/`, not committed); on the Pi's browser open `http://<computer IP>:8099/`, paste, **Send**. The IP was
+  `192.168.8.219` on 2026-12-02 and may change. Or save a file and carry the USB drive back.
+- **The Pi 400 and its USB drive:** the drive holds Raspberry Pi OS 64-bit and the project in
+  `/boot/firmware/2068-Hardware-IDE` (6.5 MB: no `.git`, `out`, `spike`, `test-data`, photos). It is a copy: **a code
+  change needs re-copying to the drive** (`rsync -rt --no-perms` with the same excludes; the card's `bootfs` is FAT).
+- **Pi quick start:** the owner wants it far more automated. Plan for review, not built: `PI_QUICKSTART_PLAN.md`
+  (three actions; a card-preparing tool, a first-boot setup script, a Send button; five questions for the owner).
+- **Open items carried over:** Opus review of the finished step B code (ask first); `~/z80-skills` 0.9.7 merge not
+  pushed; whether to send `REPORT_FOR_DAVID.md`; command names; joystick fire off Space; Node timings and the GPIO,
+  sound, joystick and storage features are still **not tried on a Pi 400**.
+
 ## New lab interface built (2026-12-01)
 - **Built on `basic-video`, not pushed:** the approved layout of `LAB_UI_REVIEW.md`. One tabbed panel on the left
   (Machine, Demos, Look with Memory/Video/Pi, Compare), grouped buttons, one status line. The panel goes below the
