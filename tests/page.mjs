@@ -394,7 +394,12 @@ await choose('extras', 'none');
 check('taking the Pi out releases the pins', await browser.waitFor(`lab.pi.state.out === 0 && lab.pi.state.up === 0`));
 check('and the pins grey out, as no Pi is fitted', await browser.evaluate(`[...document.querySelectorAll('#pins button')].every((b) => b.disabled)`));
 await press('#eject');
+// The 2068-only look must be there from the first moment, not once the ROMs have loaded (the Pi 400 showed the whole lab
+// for a second first). DOMContentLoaded comes before main.js has got past its first await.
+await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: "document.addEventListener('DOMContentLoaded', () => { globalThis.__earlyAppliance = document.body.classList.contains('appliance') && !globalThis.lab; });" });
 await browser.send('Page.navigate', { url: browser.url + '?appliance' });
+await browser.waitFor('globalThis.__earlyAppliance !== undefined');
+check('?appliance is applied before the lab has started', await browser.evaluate('globalThis.__earlyAppliance === true'));
 check('?appliance shows only the 2068', await browser.waitFor(`globalThis.lab && lab.stats.frames > 10 && document.body.classList.contains('appliance') && document.querySelector('header').offsetParent === null && document.querySelector('aside').offsetParent === null`));
 await browser.shot('appliance');
 
