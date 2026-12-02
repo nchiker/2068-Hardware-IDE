@@ -151,5 +151,6 @@ body.appliance header, body.appliance aside, body.appliance #status, body.applia
 body.appliance #stage { margin: 0; }
 body.appliance { background: #000; }
 body.appliance footer:not(:has(#message.error)) { display: none; }
+body.appliance, body.appliance * { cursor: none; }   /* no pointer on the prototype machine */
 /* The lab could not start: the controls do nothing, so they look it. */
 body.failed button, body.failed select, body.failed input { opacity: .45; pointer-events: none; }
