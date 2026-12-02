@@ -1,0 +1,17 @@
+Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36
+processor threads: 4
+times real speed, with video:
+Waiting at the BASIC prompt: 6.9x (slowest 6.7x)
+Writing the screen flat out, no video delays: 5.8x (slowest 5.7x)
+Writing the screen flat out, with video delays: 4.7x (slowest 4.5x)
+Writing the screen flat out, with video delays at 2× processor speed: 2.5x (slowest 2.5x)
+Writing the screen flat out, with video delays at 4× processor speed: 1.5x (slowest 1.5x)
+Writing the screen flat out, with video delays at 8× processor speed: 0.8x (slowest 0.8x)
+SCLD 2 mode 6, milliseconds each (one frame is 16.6 ms):
+one frame of the whole machine, picture drawn: 4.814 ms (slowest 4.975 ms)
+of that, drawing the picture: 2.961 ms (slowest 2.976 ms)
+one full scroll (512 x 376 up 8 lines): 0.406 ms (slowest 0.503 ms)
+the same scroll with one window open: 1.691 ms (slowest 1.702 ms)
+watch on, whole stock screen rewritten, one frame, picture drawn (simulator only): 8.35 ms (slowest 8.433 ms)
+The page copying one 640 × 240 picture to the screen: 1.415 ms (slowest 1.42 ms)
+The page copying one 640 × 480 picture to the screen: 2.748 ms (slowest 2.914 ms)

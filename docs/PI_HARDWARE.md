@@ -106,6 +106,9 @@ Proposed order, not yet agreed: memory, storage, network.
 - **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows
   time and temperature, SPACE stops. With pretend pins, watch and click them on the **Pi** tab. On a Pi: 8 LEDs
   **each with a resistor** on GPIO 16-23, and a button from GPIO 24 to ground. Build: `node probes/build.mjs pi-pins`.
+- **Pi 400 speed test (tried 2026-12-02, Chromium on Raspberry Pi OS 64-bit):** the whole machine runs 4.7x real
+  time with video delays (BASIC prompt 6.9x); at 8x processor speed 0.8x, at 4x 1.5x. An SCLD 2 mode 6 frame takes
+  4.8 ms of 16.6 ms. Figures: `measurements/pi400-speed-2026-12-02.txt`. Nothing else here has been tried on a Pi 400.
 - **Speed test:** Compare tab, **New-hardware writes** (simulated 2068 time). It says nothing about how fast real
   pins change.
 

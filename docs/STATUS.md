@@ -1,5 +1,18 @@
 # Status
 
+## First run on a Pi 400 (2026-12-02): D1's speed test passed
+- **Tried on a Pi 400** (`aarch64`, Raspberry Pi OS 64-bit, Chromium, 4 threads, started from a USB drive). Full numbers:
+  `measurements/pi400-speed-2026-12-02.txt`. Times real speed (1.0x = real time), with video delays: BASIC prompt 6.9x,
+  screen written flat out 4.7x, at 2x / 4x / 8x processor speed 2.5x / 1.5x / **0.8x**.
+- **SCLD 2 mode 6:** a whole-machine frame 4.8 ms (budget 16.6 ms), a full scroll 0.4 ms (1.7 ms with a window open),
+  a 640 x 480 picture copy 2.7 ms. D1 fits a Pi 400 with about 3x to spare.
+- **Top speed:** 8x does not run in real time on a Pi 400 (0.8x); 4x does. This is the "top speeds are optional" rule.
+- **Not measured:** the Node timings (`node tests/bench.mjs --scld2`; Node not installed on the Pi), the GPIO pins,
+  sound, joystick, storage. Those stay "not tried on a Pi 400".
+- **D2 may start when the owner says so.** The speed-test condition is met.
+- **How the results came back:** `tools/receive.py` on the computer serves a paste page on the local network; the Pi's
+  browser opens it and sends the text to `inbox/` (not committed). It stops by itself after 30 minutes.
+
 ## Owner's answers (2026-12-01, after the interface build)
 - **Pushed** `basic-video` (D1, its review fixes, the new interface, the reviews).
 - **Accepted:** the picture's slight softness at in-between window sizes (sharp up to a whole multiple, then smoothed).
@@ -214,7 +227,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 4c | Network, fetching files only (`*fetch`) | |
 | 5 | Speed (`*speed`), second sound chip (`*sound`), keyboard registers | |
 | 6 | Version 3 ROM, Timex banks | when the owner asks |
-| - | Pi 400: buy one, measure, try every feature | not started |
+| - | Pi 400: buy one, measure, try every feature | speed test run 2026-12-02 (passed); other features not tried |
 | - | FPGA: choose a board, design | not started |
 
 Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, DMA, sound,
