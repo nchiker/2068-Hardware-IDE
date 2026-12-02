@@ -22,6 +22,25 @@
 - All 29 test sets passed in a forced full run at `4114c23` (low-cost agent). Pi 400 speed test: the owner has the Pi
   from 2026-12-02; **D2 waits for it.**
 
+## Pi 400 sound thumps found and fixed (2026-12-02)
+- **What the owner heard:** muffled thumps in groups at the BASIC prompt on the Pi 400 (silent at the copyright screen).
+- **Cause (measured on the Pi, read from the page through Chromium's debug port):** the Pi's HDMI audio is rendered in
+  bursts of 2,048 samples (42.7 ms); the lab kept a 2-frame margin (1,596 samples). The queue ran dry and overfilled:
+  58 ms of audio thrown away every second, the machine at 63 frames a second. At the copyright screen the same loss
+  happened but it was silence. Not a stuck key, not HDMI start/stop, not CPU load; a fast computer's Chrome had zero loss.
+- **Fix:** `app/sound-margin.js` sets the margin from the device's burst (burst in frames + 2, at most 8; the stock 2
+  where bursts are no bigger than a frame) and sends it to the sound code, which is **not changed** (TSRun's file stays
+  as copied). Pi 400: 5 frames, cap 9. `tests/sound-margin.mjs` 10 checks; page, lab, keyboard, ui-behaviour and ui-layout
+  still pass. **Measured on the Pi after a clean reload: 0 ms thrown away, 0 ms silence over 60 s, 60.1 frames a
+  second; the owner heard it go quiet and stay quiet while typing and playing beeps.** About 50 ms more delay from
+  key to click on the Pi (the margin).
+- **Found on the way:** 3 frames gave silence gaps (pops); 5 was clean. `lab.sound` on the debug object now shows
+  `cut`/`gap` in ms (`globalThis.lab.sound`). Not tried on any other small computer.
+- **The Pi is set up as the kiosk now:** Pi OS Lite (Debian 13), `labwc` + Chromium `--kiosk` on `?appliance`, lab
+  server on boot, auto-login, Super+T opens a terminal, pointer hidden (`app.css`). **Still to do:** quiet boot, read-only
+  system, one setup script. A temporary passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is on the Pi: remove it
+  when setup is done. The card's `/boot/firmware/2068-Hardware-IDE` copy is older than the one in the home folder.
+
 ## HANDOFF: start D2 (2026-12-02, end of session)
 - **Where it stands:** D1 (chip and memory, modes 3-6) is built, tested, reviewed and **pushed** on `basic-video`
   (`e470f00`). Its Pi 400 speed test passed (section above). The owner has said D2 may start; **start it when the owner

@@ -1,6 +1,7 @@
 // The app: a TS2068 in a page, and the lab around it.
 "use strict";
 
+import { applyQueueMarks } from './sound-margin.js';
 import { FRAME_HZ } from '../core/clock.js';
 import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
 import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
@@ -674,6 +675,7 @@ async function start() {
   initSound(FRAME_HZ, (error, ready) => {
     if (error) { console.warn(error); return; }
     sfx = ready;
+    applyQueueMarks(sfx, MAX_CATCH_UP);       // a margin that covers the device's bursts (see sound-margin.js)
     machine.sound.listen(sfx.context.sampleRate);
     setSoundMuted(sfx, settings.muted);
     setSoundNeedCallback(sfx, () => { if (pump()) draw(); });
