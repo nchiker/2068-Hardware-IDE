@@ -37,9 +37,25 @@
 - **Found on the way:** 3 frames gave silence gaps (pops); 5 was clean. `lab.sound` on the debug object now shows
   `cut`/`gap` in ms (`globalThis.lab.sound`). Not tried on any other small computer.
 - **The Pi is set up as the kiosk now:** Pi OS Lite (Debian 13), `labwc` + Chromium `--kiosk` on `?appliance`, lab
-  server on boot, auto-login, Super+T opens a terminal, pointer hidden (`app.css`). **Still to do:** quiet boot, read-only
-  system, one setup script. A temporary passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is on the Pi: remove it
-  when setup is done. The card's `/boot/firmware/2068-Hardware-IDE` copy is older than the one in the home folder.
+  server on boot, Super+T opens a terminal, pointer hidden (`app.css`).
+- **Quiet boot and read-only system done on the Pi (2026-12-02, owner watched: no text, no flash of the lab, then the
+  copyright screen).** Changes on the Pi, all still to go into `tools/pi-kiosk-setup.sh` (not written):
+  - `cmdline.txt`: `console=tty1` -> `console=tty3`, plus `quiet loglevel=3 logo.nologo vt.global_cursor_default=0
+    systemd.show_status=false consoleblank=0`; `config.txt`: `disable_splash=1` (backups `*.bak` on the card).
+  - The kiosk starts from `/etc/systemd/system/ts2068-kiosk.service` (runs `labwc` as the user, `PAMName=login` on
+    tty1; `getty@tty1` disabled), not from an auto-login: that hides the "(automatic login)" line. `~/.hushlogin`.
+  - `~/.config/labwc/rc.xml` (Super+T = `foot`), `~/.config/labwc/autostart` (server and `chromium --kiosk
+    ?appliance`, **from `/boot/firmware/2068-Hardware-IDE`, the FAT partition**). `index.html` applies `?appliance`
+    at once (`1da5f0f`).
+  - **Read-only system:** `sudo raspi-config nonint enable_overlayfs` (installs `overlayroot`, puts `overlayroot=tmpfs`
+    first in `cmdline.txt`). Checked: a file written after it is gone after a reboot. **To undo:** remove that word
+    from the card's `cmdline.txt` (or `sudo raspi-config nonint disable_overlayfs`) and reboot.
+  - **Consequences:** the lab's saved choices (machine, ROM, settings; Chromium's profile) are forgotten at every
+    power-off. **To update the machine, replace the folder `2068-Hardware-IDE` on the card's FAT partition** (any
+    computer, or `sudo` on the Pi); the home-folder copy is no longer used.
+  - **Not yet tried:** pulling the plug while it runs, then booting again (the owner's test); the temporary
+    passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is still on this Pi's card, and under the overlay it can only be
+    removed after `disable_overlayfs`; a fresh card made by the script will not have it.
 
 ## HANDOFF: start D2 (2026-12-02, end of session)
 - **Where it stands:** D1 (chip and memory, modes 3-6) is built, tested, reviewed and **pushed** on `basic-video`
