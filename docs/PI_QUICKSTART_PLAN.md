@@ -19,30 +19,33 @@ image, then in Imager choose Use custom": three clicks instead of two.
 
 ## How the machine is made (what produces that card)
 - **Base:** Raspberry Pi OS **Lite**, 64-bit. No desktop, panel or icons.
-- **Display:** `cage` (a one-program Wayland kiosk compositor) started by a systemd service on boot, running Chromium
-  `--kiosk` on the lab's `?appliance` page, with the autoplay flag so sound needs no click, pointer hidden, no blanking,
+- **Display:** `labwc` (the compositor Pi OS already uses; changed from `cage`, which has no key bindings and so
+  cannot offer an escape terminal) started on boot with one full-screen Chromium
+  `--kiosk` on the lab's `?appliance` page and no panel or desktop, with the autoplay flag so sound needs no click, pointer hidden, no blanking,
   quiet boot. The browser stays: the same code runs in the simulator and on the Pi, and the Pi test stays the same test.
 - **Storage:** the system partition is **read-only** (Pi OS overlay file system), so pulling the plug is safe. The lab,
   ROMs and games live on the card's **FAT partition**, readable and writable from any computer. This replaces my earlier
   "safe shutdown" idea, which I could not design (the Pi 400 has no power button).
-- **Escape hatch:** a chord that stops the kiosk and opens a terminal, so a bad build cannot lock the prototype.
-  *Not designed* (which keys; the lab must not pass them to the 2068).
+- **Escape hatch (owner's idea):** **Super + T** opens a terminal, so a bad build cannot lock the prototype. It is bound
+  in `labwc`'s config, so the page never sees it. The Raspberry key on its own is still **GRAPH** (`app/pc-keyboard.js`,
+  `Meta`/`OS`). *Unknown:* that a bare Super press still reaches Chromium as GRAPH with that binding; that Super+T does
+  not also send GRAPH first; which terminal program is installed on Lite. Test in step 1.
 - **FPGA form:** the card or flash holds ROMs and programs; the kiosk is the case around them.
 - **Rejected for now:** a desktop with auto-login (slower, more things to pop up); a native program instead of the
   browser (a second code base); a Buildroot minimal Linux (fastest boot and most like a machine, but a big job and awkward
   for Chromium; maybe later as polish).
 
 ## Unknowns, all needing the real Pi
-- **Speed in the kiosk:** the Pi 400 test (`measurements/pi400-speed-2026-12-02.txt`) used desktop Chromium; `cage` +
+- **Speed in the kiosk:** the Pi 400 test (`measurements/pi400-speed-2026-12-02.txt`) used desktop Chromium; `labwc` +
   Chromium on Lite is *not tried*. Re-run the speed test there.
-- **Sound** on Lite (audio stack may be missing); **keyboard** passing through `cage`; hiding the Pi's boot text and logo
+- **Sound** on Lite (audio stack may be missing); **keyboard** passing through `labwc` (the Raspberry key as GRAPH; Super+T); hiding the Pi's boot text and logo
   (plain Pi OS hides most, *unknown* how much).
 - **Read-only system with a writable FAT partition:** how the lab saves anything (tapes, settings) there.
 - **Building the image:** by customising a flashed card on a Linux computer, or `pi-gen` (the Pi's own image builder).
   *Not designed.* Hosting for a 1-3 GB file.
 
 ## Order of work (engine first, then the one-click card)
-1. **By hand on the real Pi:** flash Lite, install `cage` and Chromium, start the lab, check speed, sound, keyboard, and
+1. **By hand on the real Pi:** flash Lite, install `labwc` and Chromium, start the lab, check speed, sound, keyboard, and
    the boot look. Write down every command that worked. *(Needs the Pi's drive reflashed with Lite.)*
 2. **One setup script** (`tools/pi-kiosk-setup.sh`) that does exactly those commands on a Lite card, plus read-only root.
 3. **The image:** build the ready-made card from that script; test on the Pi from a blank card with two actions.
@@ -59,7 +62,7 @@ image, then in Imager choose Use custom": three clicks instead of two.
 - No push without the owner's yes; `inbox/` stays out of git.
 
 ## Questions for the owner
-1. **Escape chord:** which keys stop the kiosk and open a terminal?
+1. **Escape chord:** Super + T opens a terminal (your idea). Is `sudo poweroff` in that terminal enough to shut down, or do you want a key for it?
 2. **Boot look:** how much of the Pi's own boot text and logo must be hidden?
 3. **Updates:** is "copy the build onto the card" enough, or also a network update from the computer?
 4. **Start:** reflash the Pi's drive with Lite and do step 1 next session?
