@@ -61,9 +61,13 @@ image, then in Imager choose Use custom": three clicks instead of two.
 - Every feature works on a Pi 400; top speeds may need faster hardware (8x ran at 0.8x on the Pi 400).
 - No push without the owner's yes; `inbox/` stays out of git.
 
-## Questions for the owner
-1. **Escape chord:** Super + T opens a terminal (your idea). Is `sudo poweroff` in that terminal enough to shut down, or do you want a key for it?
-2. **Boot look:** how much of the Pi's own boot text and logo must be hidden?
-3. **Updates:** is "copy the build onto the card" enough, or also a network update from the computer?
-4. **Start:** reflash the Pi's drive with Lite and do step 1 next session?
-5. **Pi models:** the Pi 400 only, or say "Pi 4/5 should work, not tried"?
+## Owner's answers (2026-12-02)
+- **Boot text: hide it** (quiet boot and a plain splash or black screen). *Unknown:* the firmware's first rainbow
+  screen and the bootloader cannot be hidden by software settings, so "all of it" may not be possible; to be checked on
+  the Pi and reported honestly.
+- **Pi 4/5: yes, if it adds no work.** Raspberry Pi OS Lite 64-bit is one image for the Pi 4, Pi 400 and Pi 5, so the
+  plan stays the same and the docs say "Pi 4/5 should work, not tried". If a Pi 5 needs its own steps, drop it.
+  The Pi 400 is the only one with measured numbers.
+- **Reflash the Pi's drive with Pi OS Lite (64-bit)** and start step 1.
+- **Still open:** is a terminal with `sudo poweroff` enough for shutting down (recommended), and is copying a build onto
+  the card enough for updates, or also a network update from the computer?
