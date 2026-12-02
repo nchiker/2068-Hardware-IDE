@@ -690,6 +690,8 @@ async function start() {
   // For the page test and for looking around from the console.
   globalThis.lab = {
     stats, files,
+    // Sound the output queue lost, in ms: cut = thrown away (ran ahead), gap = silence filled in (fell behind).
+    get sound() { return sfx ? { cut: sfx.stats.cut, gap: sfx.stats.gap, running: soundIsRunning(sfx) } : null; },
     get machine() { return machine; },
     get slots() { return settings.slots; },
     get comparing() { return lab.comparing; },

@@ -27,6 +27,7 @@ const typeP = () => key('p', 'KeyP', 'p');
 
 await browser.open();
 await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
+check('the sound counters are on the debug object', await evaluate(`(() => { const s = lab.sound; return s === null || (typeof s.cut === 'number' && typeof s.gap === 'number'); })()`));
 check('the stock ROM boots', await browser.waitFor(`lab.stats.frames > 200`) && await SCREEN_HAS('Timex Computer'));
 
 // ---- load results ------------------------------------------------------------------------------------------
