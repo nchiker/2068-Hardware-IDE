@@ -45,8 +45,8 @@
 - **The Pi 400 and its USB drive:** the drive holds Raspberry Pi OS 64-bit and the project in
   `/boot/firmware/2068-Hardware-IDE` (6.5 MB: no `.git`, `out`, `spike`, `test-data`, photos). It is a copy: **a code
   change needs re-copying to the drive** (`rsync -rt --no-perms` with the same excludes; the card's `bootfs` is FAT).
-- **Pi quick start:** the owner wants it far more automated. Plan for review, not built: `PI_QUICKSTART_PLAN.md`
-  (three actions; a card-preparing tool, a first-boot setup script, a Send button; five questions for the owner).
+- **Pi 400 = kiosk prototype (owner, 2026-12-02):** it must boot straight into the emulator full screen, no desktop. Plan for review, not built: `PI_QUICKSTART_PLAN.md`
+  (kiosk setup script, how builds get downloaded into the Pi, results back, a ready-made image; five questions).
 - **Open items carried over:** Opus review of the finished step B code (ask first); `~/z80-skills` 0.9.7 merge not
   pushed; whether to send `REPORT_FOR_DAVID.md`; command names; joystick fire off Space; Node timings and the GPIO,
   sound, joystick and storage features are still **not tried on a Pi 400**.

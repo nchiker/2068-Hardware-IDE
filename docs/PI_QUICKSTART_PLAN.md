@@ -1,57 +1,64 @@
-# Pi quick start: plan for review (2026-12-02, not built)
+# Pi 400 as the prototype machine: plan for review (2026-12-02, rewritten; not built)
 
-**Owner's aim:** setting up a Pi should be far more automated than the first run was. Nothing here is built or tried;
-every claim about a Pi's behaviour that I have not seen is marked *unknown*.
+**The point (owner, 2026-12-02):** what we build is downloaded into a prototype machine: a Pi 400 that **boots straight
+into the emulator, full screen, in kiosk mode**. No desktop, no icons, nothing to start or change. It should give the
+look and feel of the machine running natively. Setting up the Pi is a one-time job; after that the Pi is a 2068.
+(My first plan treated the Pi as a computer to launch the lab on. That was wrong.)
 
-## What the first run needed (2026-12-02), and what hurt
-| # | What the owner had to do | What went wrong |
-|---|---|---|
-| 1 | Flash Raspberry Pi OS with Pi Imager, choosing OS, drive, user, Wi-Fi | Imager's own download reset twice ("connection reset by peer"); the failure looked like a bad drive and cost an hour (the drive was fine: `f3probe`) |
-| 2 | Download the image by hand, flash from file | the workaround |
-| 3 | Copy the project onto the drive (done by Claude on the computer) | needed to know what to leave out (`test-data` is 1.3 GB) |
-| 4 | Boot the Pi, find a browser | the Pi's first-boot browser install stopped with `dpkg was interrupted`; the fix command was typed wrongly (`dpkg--continue-a`) |
-| 5 | `cp -r`, `cd`, `python3 tools/pi-bridge.py --open`, open the speed page, Measure, Copy results | typing, a long path |
-| 6 | Get the numbers back to the computer | nothing existed; built `tools/receive.py` (paste page) on the day |
+Nothing here is built or tried. What I have not seen on a Pi is marked *unknown*.
 
-## The goal: three actions
-1. **Flash** the stock Pi OS (Imager; or from a file if the download fails).
-2. **Run one command on the computer** that prepares the card: `node tools/make-pi-card.mjs` (finds the card, copies the
-   needed 6.5 MB, adds the first-boot setup, says what it did).
-3. **Put the card in the Pi and power on.** The Pi sets itself up, opens the lab full-screen, and (if asked) runs the
-   speed test and sends the result to the computer.
+## What exists
+- `?appliance` shows only the 2068 (`PI_HARDWARE.md`); `app/` runs from `tools/pi-bridge.py` (serves the lab and, with
+  `--gpio`, the pins). The first run (2026-12-02) worked by hand: flash, copy, terminal, browser. Numbers:
+  `measurements/pi400-speed-2026-12-02.txt`.
+- `PI_HARDWARE.md` lists, as never designed: start at power-on in a full-screen browser; sound without a first click; a
+  folder of games; safe power-off; the card image recipe. This plan is that list.
+
+## The target: power on, and it is a 2068
+1. Power on. Pi logo and boot text are hidden or brief (*unknown* how far a plain Pi OS can hide them).
+2. The lab starts by itself, full screen, `?appliance`, mouse pointer hidden, no browser bars, no desktop visible.
+3. The 2068 starts as the chosen machine (ROM and video set in the app's saved choice for this card).
+4. Keyboard: the Pi 400's own keyboard is the 2068's keyboard (already the app's behaviour). Sound plays without a click.
+5. Power off safely without a terminal (a key chord handled by the lab, then the Pi shuts down: *not designed*; the Pi 400
+   has no power button, only unplugging).
+6. A hidden way out for the owner (a chord that opens a terminal or stops the kiosk) so a bad build cannot lock the
+   prototype: *not designed*.
 
 ## Parts
-- **A. `tools/make-pi-card.mjs` (on the computer).** Finds the `bootfs` partition (refuses anything that is not a small
-  removable disk with `bootfs`), copies the project minus `.git`, `out`, `spike`, `test-data`, photos; writes the
-  first-boot hook; ejects. No `sudo` if only `bootfs` (FAT) is touched.
-- **B. First-boot setup (on the Pi), `tools/pi-setup.sh`.** Copies the project to the home folder, checks Python 3 and
-  Chromium (installs Chromium only if absent, and runs `dpkg --configure -a` first if dpkg is interrupted), adds a
-  desktop icon "TS2068 Lab", optionally starts the lab at login, full screen, and prints one line saying it is ready.
-  - **Unknown:** how to run a script once at first boot from `bootfs` alone on the current Pi OS (Imager's own
-    customisation uses `firstrun.sh` on older images and *cloud-init* on newer ones; which one the owner's image used
-    is not checked). **To find out first:** look at `cmdline.txt` and the files on the owner's `bootfs`.
-  - **Fallback if no hook works:** on the Pi, one short command that A prints on its last line; or an icon file placed
-    where the desktop looks (needs the card's second partition, so `sudo` on the computer).
-- **C. Results back (on the Pi and the computer).** The speed page gets a **Send** button. `receive.py` prints its web
-  address and a short code; the card's setup file stores that address, so on the Pi it is one press. If no receiver is
-  reachable the page shows **Save** (a file in Downloads) and says to copy it to the USB drive. *Unknown:* whether
-  `<computer name>.local` works on the owner's network; the IP changes, so the card should carry the name, not the number.
-- **D. A written quick start (`docs/PI_QUICKSTART.md`).** One page, the three actions, the Imager download-failure
-  workaround, the `f3probe` check, and "not tried on a Pi 400" for everything not seen on a Pi.
-- **E. Later, optional: a ready-made image** (the lab pre-installed, starting on boot) so step 2 disappears: flash and
-  boot. It needs an image build and a place to host a 1-3 GB file; *not designed*.
+- **A. Kiosk setup on the Pi (`tools/pi-kiosk-setup.sh`, run once).** Auto-login to the desktop session; start the
+  server (`pi-bridge.py`) as a service; start Chromium with `--kiosk` on `http://127.0.0.1:8068/?appliance`, with the
+  autoplay flag for sound; hide the pointer; turn off screen blanking; quiet boot. *Unknown:* which display stack the
+  owner's Pi OS image uses (Wayland with labwc, or X11) and so exactly which files hold the kiosk start-up and the
+  pointer hiding; **look at the Pi first.** The script may need `sudo` on the Pi.
+- **B. Getting a new build into the Pi (the "download" the owner described).** Two ways, owner to choose:
+  1. **Card:** `tools/make-pi-card.mjs` on the computer copies a build (6.5 MB) to the Pi's card, as done by hand today.
+     Needs the card out of the Pi.
+  2. **Network (recommended to try):** the Pi, at start or on a key, fetches the build from the computer
+     (`rsync`/`git pull` or a small pull from the computer's lab server) when it can reach it; otherwise runs what it has.
+     No card swapping while iterating. *Unknown:* network name or address stability (`<computer>.local`?).
+- **C. First setup with as little typing as possible.** Flash Raspberry Pi OS (Imager; from a file if its download
+  fails), put the card in the computer, run one command that prepares the card (A's script and the build on `bootfs`),
+  boot the Pi once, type **one** line (or none if a first-boot hook works: *unknown*; check `cmdline.txt` and the
+  files on the owner's `bootfs`), and the Pi reboots into the kiosk.
+- **D. Results and logs back (speed tests, probes).** Press a key in the kiosk (or a test mode) to send a results file to
+  the computer's `receive.py` (or save it on the card); the paste page stays as the fallback. Tests must not need a
+  desktop.
+- **E. A ready-made card image** (everything installed, boots into the kiosk): flash and power on, nothing else.
+  *Not designed;* needs hosting for a 1-3 GB file. Likely the end state for other people.
+- **F. Written quick start** (`PI_QUICKSTART.md`), written after A-C have run on the real Pi, marked "not tried on a
+  Pi 400" for whatever has not.
 
-## Rules this plan keeps
-- 2068 programs see the machine's features, never Pi-only ones (CLAUDE.md). Nothing here adds a Pi-only feature; it is
-  setup only.
-- "Little typing, few words, the app does its own setup": the Pi side needs at most **one** typed line, ideally none.
-- No push, no commit of `inbox/`; the receiver keeps its limits (one folder, 200 KB, 30 minutes).
+## Rules this keeps
+- 2068 programs see the machine's features, never Pi-only ones. Kiosk, setup and updates are the machine's furniture,
+  not features a 2068 program can reach.
+- Every feature works on a Pi 400; top speeds may need faster hardware (8x ran at 0.8x on the Pi 400).
+- No push without the owner's yes; `inbox/` stays out of git.
 
 ## Questions for the owner
-1. **Order:** build A + B + C first (recommended: the first-boot hook is the unknown, so try it on the real Pi before
-   writing D), or write D first from what we know?
-2. **Auto-start:** should the Pi open the lab full-screen at every login, or only put an icon on the desktop?
-3. **Results:** is "the computer runs `receive.py` while testing" acceptable, or do you want results saved on the card
-   as the default and the network path optional?
-4. **Ready-made image (E):** worth planning now, or only after A-D work?
-5. **Pi models:** support only the Pi 400 (what exists), or say "Pi 4/5 should work, not tried"?
+1. **Updates:** card copy (B1), network pull (B2), or both?
+2. **Escape hatch:** which chord should stop the kiosk and open a terminal? And which one shuts the Pi down safely?
+3. **Boot look:** how much of the Pi's own boot text and logo must be hidden (plain Pi OS can hide most, not
+   necessarily all)?
+4. **Order:** try A on the real Pi first (recommended: the display stack and first-boot hook are unknown), then B, C, D,
+   then write F?
+5. **Pi models:** the Pi 400 only, or say "Pi 4/5 should work, not tried"?
