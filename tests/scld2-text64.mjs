@@ -124,7 +124,7 @@ for (const mode of [3, 4, 5, 6].filter((x) => !ONLY || ONLY.includes(x))) {
   check(`mode ${mode}: at the end the report "0 OK, 10:3" is on the bottom line and ${count} is the last number above it`, rows[bottom] === '0 OK, 10:3' && rows[upper - 1] === String(count) && rows[0] === String(count - upper + 1), rowsOf(m));
   enter(m, '{RUN}', 30); untilScroll(m);
   chord(m, ['N']); untilScroll(m, 'D BREAK - CONT repeats, 10:2');
-  check(`mode ${mode}: scroll? answered N: "D BREAK - CONT repeats, 10:2" on the bottom line`, rows.length > 0 && screen(m)[bottom] === 'D BREAK - CONT repeats, 10:2', rowsOf(m));
+  check(`mode ${mode}: scroll? answered N: "D BREAK - CONT repeats, 10:2" on the bottom line`, screen(m)[bottom] === 'D BREAK - CONT repeats, 10:2', rowsOf(m));
 }
 
 // ---- the editor, LPRINT, tape messages, CLS, colours, on one big and one small mode ------------------------------------
@@ -223,6 +223,30 @@ for (const mode of [3, 5].filter((x) => !ONLY || ONLY.includes(x))) {
     const ok = mode <= 2 ? text(m).includes('Q') : screen(m)[3][5] === 'Q';
     check(`*mode ${mode} after mode 0: PRINT AT 3,5;"Q" shows the Q`, ok, mode <= 2 ? text(m) : rowsOf(m));
   }
+}
+
+// ---- Opus review of D2, finding 1: a program that grows the lower screen past 24 lines in mode 5/6, then *mode -------
+// *mode puts DF_SZ back to 2; before the fix the next 24-line clear ran below line 0 and the machine hung in CLS_B.
+for (const [from, to] of [[5, 0], [5, 1], [6, 2], [6, 3]]) {
+  const m = fitted(from);
+  enter(m, `10 {FOR} i=1 {TO} 30: {PRINT} #1;i: {NEXT} i: *mode ${to}`);
+  enter(m, '{RUN}', 200);
+  const dfsz = peek(m, 0x5C6B);
+  enter(m, '{PRINT} "Z"');
+  const shown = to <= 2 ? text(m) : screen(m).join('\n'), printed = to <= 2 ? shown.includes('Z') : screen(m)[0][0] === 'Z';
+  check(`mode ${from}: a program prints 30 lines to #1, then *mode ${to}: the mode is ${to}, DF_SZ is 2, and PRINT "Z" then works`,
+    m.added.video.mode === to && dfsz === 2 && printed, `mode ${m.added.video.mode} DF_SZ ${dfsz}\n${shown}`);
+}
+
+// ---- Opus review of D2, finding 2: auto-list with a border other than 7 is in the permanent colours, not BORDCR's ------
+for (const mode of [3, 5].filter((x) => !ONLY || ONLY.includes(x))) {
+  const m = fitted(mode);
+  enter(m, '{BORDER} 1');
+  enter(m, '10 {REM} hello');
+  const rows = screen(m), row = rows.findIndex((r) => r.includes('hello')), col = row < 0 ? 0 : rows[row].indexOf('R');
+  const rec = row < 0 ? {} : cell(m, row, col);
+  check(`mode ${mode}: BORDER 1, then 10 REM hello: the auto-listed line is ink 0 on paper 7, in its cell record and on the screen`,
+    row >= 0 && rec.ink === 0 && rec.paper === 7 && shownAt(m, col * 8, row * 8) === rgbaOf(m.added.video, 7), `${JSON.stringify(rec)}\n${rowsOf(m)}`);
 }
 
 // ---- the banks: three images, one jump table, the patch sites -------------------------------------------------------------

@@ -3,6 +3,7 @@
 
 SELECT    equ $27
 DATA      equ $2F
+IYDFSZ    equ $31               ; DF_SZ (23659), the lower screen's lines, from IY = 23610
 ROMBANK   equ $32               ; the command hardware's switch: the command bank over slot 1, 0 up
 LEAVEREG  equ $31
 BANKSREG  equ $35

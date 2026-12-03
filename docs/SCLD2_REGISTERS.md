@@ -387,7 +387,9 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
 - **No new registers.** The 64-column text uses command 10 (letter: parameters 16-23 the pattern, 24 column, 25 row, 28
   flags), commands 1, 2, 4, 5 and the colour operations `$4F` 7, 8, 1 and `$4E` as in D1 (V).
 - **Screen-bank image by mode:** modes 0-2 show the 32x24 image, 3-4 the 64x24 one, 5-6 the 64x48 one. In an FPGA this is
-  a 2-bit image select from `$44`'s mode, in front of the ROM address lines.
+  a 2-bit image select from `$44`'s mode, in front of the ROM address lines. Only `*mode` writes the mode, never while
+  the screen bank is shown; a program's own `OUT` to `$44` would change the image under the 64-column position counters
+  (I, not guarded).
 - **Print position in 64-column images:** the position counters are as in stock (`C = COLS+1-column`, `B = ROWS-row`, with COLS 64 and ROWS 24 or 48); `DFCC` and
   `DFCCL` hold a cell index (row x 64 + column), so a program must not read them as addresses (V).
 - **The printer stays 32 columns wide** (the `PR` flag path is unchanged) (V).

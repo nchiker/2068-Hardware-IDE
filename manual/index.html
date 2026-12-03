@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TS2068 Hardware Lab - BASIC Keywords</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46em;margin:0 auto;padding:1em;color:#111;background:#fff}
+h1{font-size:1.6em;margin:.3em 0}
+h2{font-size:1.3em;border-bottom:2px solid #333;margin-top:2em;padding-top:.3em}
+h3{font-size:1.1em;margin:1.8em 0 .3em;border-bottom:1px solid #999}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95em}
+pre{background:#f1f1f1;padding:.6em .8em;overflow-x:auto;border-left:4px solid #888;margin:.4em 0}
+.syn{background:#e8eef8;border-left-color:#36a}
+table{border-collapse:collapse;margin:.5em 0}
+td,th{border:1px solid #999;padding:.25em .6em;text-align:left;vertical-align:top}
+nav.toc{background:#f6f6f6;border:1px solid #bbb;padding:.5em 1em}
+nav.toc a{white-space:nowrap;margin-right:.6em}
+.note{background:#fff7d6;border-left:4px solid #c90;padding:.3em .8em}
+.not-yet{color:#a00;font-weight:bold}
+.back{display:inline-block;margin:.3em 0;font-weight:bold}
+@media(max-width:30em){body{font-size:15px;padding:.6em}}
+</style>
+</head>
+<body>
+<a class="back" href="../index.html" onclick="if (history.length === 1) { window.close(); return false; }">&larr; Back to the lab</a>
+<h1>TS2068 Hardware Lab: BASIC Keywords</h1>
+<p>The new commands, and the stock words that change. For the stock words see the Timex manual.</p>
+
+<nav class="toc" id="top">
+<b>Contents</b><br>
+<a href="#how">How to read</a>
+<a href="#start">Getting started</a><br>
+<b>Commands:</b>
+<a href="#mode">*MODE</a>
+<a href="#palette">*PALETTE</a>
+<a href="#put">*PUT</a>
+<a href="#get">*GET</a>
+<a href="#fill">*FILL</a>
+<a href="#box">*BOX</a>
+<a href="#copy">*COPY</a>
+<a href="#window">*WINDOW</a>
+<a href="#cls">*CLS</a>
+<a href="#scroll">*SCROLL</a>
+<a href="#pan">*PAN</a>
+<a href="#save">*SAVE</a>
+<a href="#load">*LOAD</a><br>
+<b>Stock words:</b>
+<a href="#w-print">PRINT</a>
+<a href="#w-list">LIST</a>
+<a href="#w-inputs">INPUT</a>
+<a href="#w-cls">CLS</a>
+<a href="#w-colour">INK PAPER BRIGHT FLASH</a>
+<a href="#w-at">AT</a>
+<a href="#w-plot">PLOT DRAW CIRCLE</a>
+<a href="#w-read">POINT ATTR SCREEN$ PEEK</a>
+<a href="#w-copy">COPY</a>
+<a href="#w-lprint">LPRINT</a>
+<a href="#w-move">MOVE FORMAT ERASE</a>
+<a href="#w-onerr">ON ERR</a>
+<a href="#w-new">NEW</a><br>
+<a href="#errors">Reports</a>
+<a href="#notyet">Not yet</a>
+<a href="#limits">Limits</a>
+</nav>
+
+<h2 id="how">How to read an entry</h2>
+<p>Each entry gives the <b>syntax</b>, what it does, the limits and reports, and an example to type.</p>
+<table>
+<tr><th>Notation</th><th>Meaning</th></tr>
+<tr><td><code>*NAME</code></td><td>type it as shown. Capitals or small letters both work.</td></tr>
+<tr><td><i>italics</i></td><td>you supply it. Any BASIC expression will do.</td></tr>
+<tr><td><code>[ ]</code></td><td>may be left out.</td></tr>
+</table>
+<p>Examples are lines to type. Type a line without a number to run it at once. Type a line with a number to keep it.</p>
+<p><span class="not-yet">Not yet</span> marks what is planned and not built. <b>Not tried on a Pi 400</b> is said where it is true.
+Every example and every report here was run in the simulator for this page. The speed numbers, the "byte for byte" claim and the tape times come from the project's test files, not from this page: they say so. Nothing was run on a Pi 400.</p>
+
+<h2 id="start">Getting started</h2>
+<ul>
+<li>In the lab choose <b>ROM &rarr; Classic + * commands</b>. It adds the memory and the SCLD 2 chip by itself.</li>
+<li>The stock ROM is unchanged. Mode 0 is stock (the project's comparison tests say byte for byte; not re-run for this page).</li>
+<li>To type <code>*</code>: Symbol Shift + B. On a PC just type <code>*</code>.</li>
+<li>Type the name letter by letter. Do not use the keyword keys. Capitals or small letters: BASIC stores and lists the name in capitals.</li>
+<li>A <code>*</code> command goes at the start of a statement only: at the start of a line, after <code>:</code>, or after <code>THEN</code>.</li>
+<li>The name ends at the first character that is not a letter. <code>*FILL 40</code> and <code>*FILL40</code> are the same.</li>
+<li>Numbers may be any BASIC expressions: <code>*MODE 1+1</code>.</li>
+<li>A line that is wrong is refused when you type it, as stock does. Without the command hardware stock refuses the line; a stored one lists and reports <b>Nonsense</b> when run.</li>
+</ul>
+<pre>*MODE 2
+PRINT "HELLO"
+*MODE 0</pre>
+
+<h2 id="commands">Commands</h2>
+
+<h3 id="mode">*MODE</h3>
+<pre class="syn">*MODE m</pre>
+<p>Chooses the screen. Both screens are cleared.</p>
+<table>
+<tr><th>m</th><th>Screen</th><th>Text</th></tr>
+<tr><td>0</td><td>stock</td><td>32 x 24</td></tr>
+<tr><td>1</td><td>256 x 192, 16 colours</td><td>32 x 24</td></tr>
+<tr><td>2</td><td>256 x 192, 256 colours</td><td>32 x 24</td></tr>
+<tr><td>3</td><td>512 x 192, 16 colours</td><td>64 x 24</td></tr>
+<tr><td>4</td><td>512 x 192, 256 colours</td><td>64 x 24</td></tr>
+<tr><td>5</td><td>512 x 384, 16 colours</td><td>64 x 48</td></tr>
+<tr><td>6</td><td>512 x 384, 256 colours</td><td>64 x 48</td></tr>
+</table>
+<p>Modes 1 and 2: BASIC works as it always does. The chip draws what the stock ROM writes. Each letter and each plotted pixel keeps its own colours, so there is no colour clash.</p>
+<p>Modes 3 to 6 (step D2): text only. <code>PRINT</code>, <code>LIST</code>, <code>INPUT</code>, the editor, reports and <i>scroll?</i> work in 64 columns. See <a href="#w-print">PRINT</a>.</p>
+<p><b>Limits.</b> m must be 0 to 6. Above that: <b>B Integer out of range</b>. No SCLD 2: <b>J Invalid I/O device</b>. <code>*MODE</code> closes any open windows. The other stock video modes are not followed.</p>
+<pre>*MODE 3
+PRINT "SIXTY-FOUR COLUMNS ACROSS THE SCREEN, ALL OF THEM USED"
+*MODE 0</pre>
+<p>Speed (simulator, from <code>docs/STATUS.md</code>, not re-run for this page; 300 lines of 30 letters from BASIC, frames counted): mode 0 1487, mode 2 1531, mode 3 592, mode 5 694. The 64-column modes are faster. <b>Not tried on a Pi 400</b> for this test.</p>
+
+<h3 id="palette">*PALETTE</h3>
+<pre class="syn">*PALETTE c,r,g,b</pre>
+<p>Sets colour <i>c</i> to the red, green and blue values <i>r</i>, <i>g</i>, <i>b</i>. All four are 0 to 255.</p>
+<p><b>Limits.</b> A value over 255 or below 0 (in any of the four): <b>B Integer out of range</b>, and nothing changes. No SCLD 2: <b>J Invalid I/O device</b>. It works in mode 0 too, but nothing there shows it.
+Colours 0 to 15 are the colours the old screen uses too, so changing them changes the old screen.</p>
+<pre>*MODE 2
+*PALETTE 2,255,128,0
+INK 2: PRINT "ORANGE"</pre>
+<p class="note">The simulated chip keeps all 8 bits of each of r, g, b (it reads back exactly what was set, and the screen shows it). The register notes (<code>docs/SCLD2_REGISTERS.md</code>) give no narrower width. How many bits a real FPGA build would keep is not decided.</p>
+
+<h3 id="put">*PUT</h3>
+<pre class="syn">*PUT n</pre>
+<p>Copies the stock screen (6,912 bytes) into added-memory bank <i>n</i>.</p>
+<p><b>Limits.</b> n is 0 up to the last bank fitted: 0 to 15 with the 128K memory, 0 to 63 with 512K. A bank that is not fitted, or no added memory: <b>J Invalid I/O device</b>. n below 0 or over 255: <b>B Integer out of range</b>. It works in every mode and needs no SCLD 2. It copies the stock screen only, not an SCLD 2 picture.</p>
+<pre>PRINT "HELLO"
+*PUT 0
+CLS
+*GET 0</pre>
+
+<h3 id="get">*GET</h3>
+<pre class="syn">*GET n</pre>
+<p>Brings the screen back from bank <i>n</i>.</p>
+<p><b>Limits.</b> A bank that <code>*PUT</code> has not filled: <b>8 End of file</b>. The screen is not changed. Same limits as <code>*PUT</code>: <b>J</b> for a bank not fitted (15 is the last with 128K), <b>B</b> for 256 or more.</p>
+<p>60 <code>*GET</code> take 3.9 s at 1x in the simulator (Demos tab, Screens in memory; from <code>docs/COMMANDS.md</code>, not re-run for this page).</p>
+<pre>*GET 7</pre>
+<p>On a fresh machine this reports <b>8 End of file</b>.</p>
+
+<h3 id="fill">*FILL</h3>
+<pre class="syn">*FILL n</pre>
+<p>Fills the colour bytes of the stock screen with <i>n</i>. A small command the tests use.</p>
+<p><b>Limits.</b> n is 0 to 255. Over 255 or below 0: <b>B Integer out of range</b>. It needs no SCLD 2 and works in every mode.</p>
+<pre>*FILL 40</pre>
+
+<h3 id="box">*BOX</h3>
+<pre class="syn">*BOX x,y,w,h</pre>
+<p>Fills a box of pixels with the permanent <code>INK</code>. <i>x</i>,<i>y</i> is the bottom left corner, counted as <code>PLOT</code> counts. Modes 1 and 2 only.</p>
+<p><b>Limits.</b> Each of x, y, w, h is 0 to 255, else <b>B Integer out of range</b> (checked before the mode). A width or height of 0 draws nothing. Lines are <code>PLOT</code>'s 176: from y 176 up nothing is drawn. The box is clipped at the screen edges, with no report. <code>OVER</code> and <code>INVERSE</code> are ignored. Mode 0, no SCLD 2, or modes 3 to 6: <b>J Invalid I/O device</b>. The chip draws it and it is also written to stock memory, so <code>POINT</code> and <code>SCREEN$</code> see it.</p>
+<pre>*MODE 2
+INK 200
+*BOX 20,20,100,60</pre>
+
+<h3 id="copy">*COPY</h3>
+<pre class="syn">*COPY x,y,w,h,tx,ty</pre>
+<p>Copies a box of pixels to <i>tx</i>,<i>ty</i>. Pixels count from the bottom left, as <code>PLOT</code>. Modes 1 and 2 only.</p>
+<p>When the box is whole character cells, the colours go with it (checked with one cell, 8 by 8, copied to a cell). Boxes that overlap come out right. It is clipped at the edges with no report. All six numbers are 0 to 255, else <b>B Integer out of range</b>. Mode 0, no SCLD 2, or modes 3 to 6: <b>J Invalid I/O device</b>.</p>
+<p>Do not mix this up with the stock <a href="#w-copy"><code>COPY</code></a> keyword, which prints the screen.</p>
+<pre>*MODE 2
+INK 200
+*BOX 20,20,40,40
+*COPY 20,20,40,40,100,80</pre>
+
+<h3 id="window">*WINDOW</h3>
+<pre class="syn">*WINDOW #n,left,top,width,height</pre>
+<p>Opens stream <i>n</i> on a window of the SCLD 2, in character cells. <code>PRINT #n</code> then writes to it. Modes 1 and 2 only.</p>
+<p><b>Limits.</b> n is 4 to 15. Streams 0 to 3 are stock's: <b>J Invalid I/O device</b>. Over 15 or below 0: <b>B Integer out of range</b>. The window must be at least 1 cell and lie inside the 32 x 24 screen, else <b>B</b>. The <code>#</code> must be there.</p>
+<p>Six windows can be open at once. A seventh stream: <b>J Invalid I/O device</b>. Asking again for a stream that is already a window gives it the new place (no extra window). Mode 0 and modes 3 to 6: <b>J Invalid I/O device</b> (the numbers are checked first, so a stream over 15 still gives <b>B</b>). <code>PRINT #n</code> to a stream that is not open, or after <code>*MODE</code> or <code>NEW</code> closed it: <b>O Invalid stream</b>.</p>
+<p>A window keeps its own colours and cursor. <code>PRINT #n</code> takes <code>INK</code>, <code>PAPER</code>, <code>FLASH</code>, <code>BRIGHT</code>, <code>INVERSE</code>, <code>OVER</code>, <code>AT</code>, <code>TAB</code>, comma and ENTER. <code>AT</code> outside the window: <b>B Integer out of range</b>.
+A full window scrolls on its own, with no "scroll?" (as on the QL).
+<code>INPUT #n</code> is not built: <b>J Invalid I/O device</b>.
+<code>NEW</code> and <code>*MODE</code> close windows. <code>RUN</code> and <code>CLEAR</code> keep them open (<code>LOAD</code> not run here).
+Printing to a window is about 30% slower than to the main screen (from <code>docs/MACHINE_PLAN.md</code>, not re-run).</p>
+<pre>*MODE 2
+*WINDOW #4,2,2,16,6
+PRINT #4;"IN THE WINDOW"</pre>
+<p><b>Windows in modes 3 to 6:</b> <span class="not-yet">not yet</span> (D4).</p>
+
+<h3 id="cls">*CLS</h3>
+<pre class="syn">*CLS #n
+*CLS #n,part</pre>
+<p>Clears a window. This is a different thing from the stock <a href="#w-cls"><code>CLS</code></a>.</p>
+<table>
+<tr><th>part</th><th>Clears</th></tr>
+<tr><td>0</td><td>all (the default)</td></tr>
+<tr><td>1</td><td>above the cursor line</td></tr>
+<tr><td>2</td><td>below the cursor line</td></tr>
+<tr><td>3</td><td>the cursor line</td></tr>
+<tr><td>4</td><td>from the cursor to the end of the line</td></tr>
+</table>
+<p>The cursor line is the line the next <code>PRINT #n</code> writes to. A <code>PRINT #n;"A"</code> without a final <code>;</code> ends with a new line, so the cursor is one line down.</p>
+<p><b>Limits.</b> part over 4 or below 0, or n over 15: <b>B Integer out of range</b> (part is checked first). n from 0 to 15 that is not an open window of ours (streams 0 to 3 too), in any mode, or any window in mode 0 or modes 3 to 6: <b>J Invalid I/O device</b>.</p>
+<pre>*MODE 2
+*WINDOW #4,2,2,16,6
+PRINT #4;"ONE";AT 1,0;"TWO";
+*CLS #4,3</pre>
+
+<h3 id="scroll">*SCROLL</h3>
+<pre class="syn">*SCROLL #n,rows</pre>
+<p>Moves the contents of a window down by <i>rows</i> lines. A negative number moves them up. The paper fills the gap. <i>rows</i> is -255 to 255, else <b>B Integer out of range</b>. n over 15: <b>B</b>. A stream that is not an open window, or mode 0: <b>J Invalid I/O device</b>.</p>
+<pre>*MODE 2
+*WINDOW #4,2,2,16,6
+PRINT #4;"ONE"
+*SCROLL #4,1</pre>
+
+<h3 id="pan">*PAN</h3>
+<pre class="syn">*PAN #n,columns</pre>
+<p>Moves the contents of a window right by <i>columns</i>. A negative number moves them left. <i>columns</i> is -255 to 255, else <b>B Integer out of range</b>. The other reports are those of <code>*SCROLL</code>.</p>
+<pre>*MODE 2
+*WINDOW #4,2,2,16,6
+PRINT #4;"ONE"
+*PAN #4,-2</pre>
+
+<h3 id="save">*SAVE ... SCREEN</h3>
+<pre class="syn">*SAVE "name" SCREEN</pre>
+<p>Saves the SCLD 2 picture to tape as a stock loading screen: the mode, the palette and the cell colours, then the picture in 8K blocks. It asks <i>Start tape, then press any key.</i> as stock <code>SAVE</code> does.</p>
+<p><b>Limits.</b> Modes 1 and 2 only. About 3.4 minutes in mode 1, 5.5 minutes in mode 2 at stock speed (measured by <code>tests/scld2-tape.mjs</code>, not re-run for this page; here only the prompt and the refusals were run). Stock screen memory is not on the tape. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>, with everything put back. Mode 0 or no SCLD 2: <b>J Invalid I/O device</b>. Modes 3 to 6 are refused: <span class="not-yet">not yet</span> (D4).</p>
+<pre>*MODE 2
+*SAVE "pic" SCREEN</pre>
+
+<h3 id="load">*LOAD ... SCREEN</h3>
+<pre class="syn">*LOAD "name" SCREEN
+*LOAD "" SCREEN</pre>
+<p>Loads a picture saved by <code>*SAVE</code>. <code>""</code> takes the first picture on the tape and passes stock blocks by. It sets the mode itself, and works from any mode (from mode 0 or mode 3 the demo tape gave mode 2). No SCLD 2: <b>J Invalid I/O device</b>.</p>
+<p><b>Limits.</b> After a load, <code>POINT</code> and <code>SCREEN$</code> see a clear screen. A picture of modes 3 to 6 cannot be saved, so none can be loaded: <span class="not-yet">not yet</span> (D4). The demo tape <code>demos/scld2-picture.tap</code> loads a picture this way.</p>
+<pre>*LOAD "" SCREEN</pre>
+
+<h2 id="stock">Stock words that change</h2>
+<p>Only in the SCLD 2 modes. In mode 0 every stock word is stock.</p>
+
+<h3 id="w-print">PRINT</h3>
+<p>Works in every mode. In modes 3 and 4 a line holds 64 characters and the screen 24 rows. In modes 5 and 6 it is 64 by 48. The video ROM shows a screen bank for that size. Reports and <i>scroll?</i> work as usual.</p>
+<pre>*MODE 5
+FOR i=1 TO 60: PRINT i;" ";: NEXT i</pre>
+<p>Machine code that calls the ROM's screen routines (<code>SCRL1</code>, <code>SET_AT</code> and the like) gets the current mode's size. A routine that gives back a screen address (<code>DF_CC</code>) gives a cell number (row &times; 64 + column) in modes 3-6, not an address.</p>
+<p>In modes 3-6 the lower screen stays at the bottom when the upper screen scrolls. In mode 0, text from <code>PRINT #1</code> moves up with it, as on a stock 2068.</p>
+
+<h3 id="w-list">LIST</h3>
+<p>Fills 64 columns in modes 3 to 6, and 48 rows in modes 5 and 6.</p>
+<pre>10 PRINT "A"
+20 PRINT "B"
+*MODE 3
+LIST</pre>
+
+<h3 id="w-inputs">INPUT and the editor</h3>
+<p>Work in 64 columns. The lower screen is 2 lines in every mode.</p>
+
+<h3 id="w-cls">CLS</h3>
+<p>Clears the screen of the current mode. It is the way to clear (the old <code>*ERASE</code> is gone). To clear a window use <a href="#cls"><code>*CLS #n</code></a>.</p>
+
+<h3 id="w-colour">INK, PAPER, BRIGHT, FLASH</h3>
+<p><code>INK</code> and <code>PAPER</code> take 0 to 15 in mode 1 and 0 to 255 in mode 2. 8 and 9 are plain colours. Above the range: <b>K Invalid color</b> (the ROM spells it so). <code>BRIGHT 1</code> turns 0 to 7 into 8 to 15.</p>
+<p>In modes 3 to 6, <code>BRIGHT 8</code> and <code>FLASH 8</code> draw as 0. A colour statement on its own after <code>PRINT #n;</code> goes to the main screen, not the window.</p>
+<pre>*MODE 2
+INK 200: PAPER 20
+PRINT "TWO COLOURS PER LETTER"</pre>
+
+<h3 id="w-at">AT</h3>
+<p>Counts 64 columns and 24 or 48 rows in modes 3 to 6. Outside the screen: <b>B Integer out of range</b>.</p>
+<pre>*MODE 3
+PRINT AT 5,60;"EDGE"</pre>
+
+<h3 id="w-plot">PLOT, DRAW, CIRCLE</h3>
+<p>Modes 1 and 2: as stock, with each pixel keeping its own colours. Modes 3 to 6: <span class="not-yet">not yet</span> (D3).</p>
+
+<h3 id="w-read">POINT, ATTR, SCREEN$, PEEK</h3>
+<p>Read stock memory, which holds the low three bits of each colour. In modes 3 to 6, stock memory holds none of the 64-column text, so <code>SCREEN$</code> gives an empty string there (in mode 2 it reads the letter). <code>ATTR</code> and <code>POINT</code> read stock memory too, which the 64-column text does not change.</p>
+
+<h3 id="w-copy">COPY</h3>
+<p>Sends the screen to the printer. It prints stock memory, which holds none of the 64-column text. The printer stays 32 columns wide. In modes 3 to 6 it ends with no report; what it prints was not checked (no printer in the test). Not to be confused with <a href="#copy"><code>*COPY</code></a>.</p>
+
+<h3 id="w-lprint">LPRINT</h3>
+<p>As stock. The printer is 32 columns wide in every mode.</p>
+
+<h3 id="w-move">MOVE, FORMAT, ERASE</h3>
+<p>As stock. <code>MOVE "put"</code>, <code>MOVE "get"</code>, <code>FORMAT "mode",2</code> and <code>FORMAT "colour",1</code> were used in an earlier changed ROM. Now they give <b>J Invalid I/O device</b>, in every mode, exactly as on the stock ROM (both were run). <code>ERASE "screen"</code> is refused when typed, also as on stock. They are replaced by <code>*PUT</code>, <code>*GET</code>, <code>*MODE</code>, <code>*PALETTE</code> and <code>CLS</code>. Real <code>MOVE</code>, <code>FORMAT</code> and <code>ERASE</code> with a drive were not run.</p>
+
+<h3 id="w-onerr">ON ERR</h3>
+<p>No setup is needed. The commands need no <code>ON ERR</code>. Without it a command's report shows as for any word (<b>J Invalid I/O device, 10:1</b> from line 10). With <code>ON ERR GO TO</code> the program's handler catches a command's error as it catches stock's, and the line after the failed command does not run. <code>STOP</code> is caught too, as on stock: put <code>ON ERR RESET</code> before it. Not checked: the value of the error number the handler reads.</p>
+
+<h3 id="w-new">NEW</h3>
+<p>Turns the new parts off (mode 0) and closes the windows. RAM keeps its contents. The commands work again afterwards: press a key past the start-up screen, then type <code>*MODE 2</code> and <code>*WINDOW</code> as before.</p>
+
+<h2 id="errors">Reports</h2>
+<p>The reports are stock's.</p>
+<table>
+<tr><th>Report</th><th>When</th></tr>
+<tr><td>B Integer out of range</td><td>a value over 255 or below 0, a mode over 6, a stream over 15, a window outside the screen, a part over 4, <code>AT</code> outside a window</td></tr>
+<tr><td>J Invalid I/O device</td><td>no SCLD 2, a bank not fitted or no added memory, a command used in mode 0, streams 0 to 3 for <code>*WINDOW</code>, a seventh window, a stream that is not an open window of ours, <code>INPUT #n</code> on a window, <code>*SAVE</code> screen in mode 0 or in modes 3 to 6</td></tr>
+<tr><td>O Invalid stream</td><td><code>PRINT #n</code> to a stream that is not open</td></tr>
+<tr><td>K Invalid color</td><td><code>INK</code> or <code>PAPER</code> above the mode's range</td></tr>
+<tr><td>8 End of file</td><td><code>*GET</code> from a bank <code>*PUT</code> has not filled</td></tr>
+<tr><td>D BREAK - CONT repeats</td><td><code>BREAK</code> during <code>*SAVE</code> or <code>*LOAD</code> screen</td></tr>
+<tr><td>Nonsense</td><td>a stored <code>*</code> line run without the command hardware</td></tr>
+</table>
+
+<h2 id="notyet">Not yet</h2>
+<ul>
+<li class="not-yet"><span>D3</span>: <code>PLOT</code>, <code>DRAW</code> and new drawing in modes 3 to 6.</li>
+<li class="not-yet"><span>D4</span>: <code>*SAVE</code> and <code>*LOAD</code> screen in modes 3 to 6; windows in modes 3 to 6.</li>
+<li><code>INPUT #n</code> on a window.</li>
+<li>Opening storage and network devices with <code>OPEN #</code>.</li>
+</ul>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>The command names are Claude's choice for now. The owner may change them.</li>
+<li>A program that runs code in <code>$3D00</code> to <code>$3FFF</code> would meet the command bank.</li>
+<li>A program with its own interrupt mode 2 table, or code in slot 4, 5 or 6, could crash during <code>*PUT</code> or <code>*GET</code>. Not tested.</li>
+<li>Not covered: tape, printer or the second display file during a command; cartridges; memory nearly full.</li>
+<li>A command that runs long must watch <code>BREAK</code> itself. None is that long now.</li>
+<li><b>Nothing here has been tried on a Pi 400</b> except the speed test of step D1. Top speeds are optional there.</li>
+<li>Nothing has been designed in an FPGA. Each device has a "how it could be built" note in <code>docs/COMMANDS.md</code>.</li>
+</ul>
+
+<p><a class="back" href="#top">&uarr; Contents</a> &nbsp; <a class="back" href="../index.html" onclick="if (history.length === 1) { window.close(); return false; }">&larr; Back to the lab</a></p>
+</body>
+</html>

@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
-PUBLIC = ('/index.html', '/app/', '/core/', '/roms/', '/demos/')
+PUBLIC = ('/index.html', '/app/', '/core/', '/roms/', '/demos/', '/manual/')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
          '.css': 'text/css; charset=utf-8', '.rom': 'application/octet-stream'}
 PINS = range(2, 28)                     # GPIO 2-27

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.rom': 'application/octet-stream' };
-const PUBLIC = ['/index.html', '/app/', '/core/', '/roms/', '/demos/'];
+const PUBLIC = ['/index.html', '/app/', '/core/', '/roms/', '/demos/', '/manual/'];
 
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {

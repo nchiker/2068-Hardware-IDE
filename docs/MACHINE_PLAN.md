@@ -300,7 +300,8 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   picks the image from the mode. Text in 64 columns is chip messages (letter = command 10; scroll = copy; clears = box).
   Every geometry constant is listed in `rom-video/geometry.mjs` (build prints `out/rom-video/geometry.txt`); four
   patches outside S0 (`$0E72`, `$2254`, `$225B`, `$150F`). `CLS` also clears stock memory. Limits: `BRIGHT 8`/`FLASH 8`
-  draw as 0; machine code through the ROM table gets 32x24 behaviour; `COPY` prints stock memory; `PLOT`/`DRAW` are D3.
+  draw as 0; ROM routines that return a screen address give a cell index; the lower screen does not climb with a scroll;
+  `COPY` prints stock memory; `PLOT`/`DRAW` are D3.
   Test: `tests/scld2-text64.mjs`. Details: `SCLD2_REGISTERS.md`, "Built differently, step D2"; `COMMANDS.md`.
   - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
     first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row

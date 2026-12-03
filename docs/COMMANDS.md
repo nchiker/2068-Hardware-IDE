@@ -28,7 +28,10 @@ Pi 400 or been designed in an FPGA.**
   limited to modes 1-2, `PICTUREMODES`, and are refused in 3-6 until D4). `PRINT`, `LIST`, `INPUT`, the editor, reports
   and "scroll?" work in 64x24 (modes 3, 4) and 64x48 (modes 5, 6): the video ROM shows a screen bank for that size.
   `AT` counts 64 columns and 24 or 48 rows (the lower screen is 2 lines). `BRIGHT 8`/`FLASH 8` draw as 0. Machine code
-  that calls the ROM's table (`SCRL1`, `SET_AT` and the like) gets 32x24 behaviour. `PLOT`/`DRAW` in these modes are D3.
+  that calls the ROM's routines (`SCRL1`, `SET_AT` and the like) gets the current mode's size, but a routine that returns
+  a screen address (`DF_CC`, `CL_SET`'s result) gives a cell index (row x 64 + column) in modes 3-6, not an address.
+  **The lower screen stays at the bottom when the upper screen scrolls**; in stock (mode 0) text printed with `PRINT #1`
+  climbs into the upper screen with it. `PLOT`/`DRAW` in these modes are D3.
   **COPY** (screen to printer) prints stock memory, which holds none of the 64-column text; the printer stays 32
   columns wide (`LPRINT` is as stock).
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM

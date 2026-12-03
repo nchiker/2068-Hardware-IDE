@@ -9,11 +9,23 @@
 - **Speed:** 300 lines of 30 letters in BASIC, frames counted by the program: mode 0 1487, mode 2 1531, mode 3 592,
   mode 5 694. The 64-column modes are faster, not slower: the chip scrolls in one message. Test:
   `tests/scld2-text64-speed.mjs`. **Not tried on a Pi 400.**
-- **Limits:** `BRIGHT 8`/`FLASH 8` draw as 0; machine code that calls the ROM's table gets 32x24 behaviour; `COPY`
+- **Limits:** `BRIGHT 8`/`FLASH 8` draw as 0; ROM routines that return a screen address give a cell index in modes
+  3-6; the lower screen does not climb with a scroll (stock's does); `COPY`
   prints stock memory only; `PLOT`/`DRAW` in modes 3-6 are D3. Built for the simulator only; **not tried on a Pi 400.**
 - **FPGA note:** a 2-bit image select from the mode in front of the ROM address lines, and no new chip registers.
   Not designed or measured. The image select needs three 8K images, so 24K instead of 8K of ROM for the bank.
-- **Tests:** `tests/scld2-text64.mjs` (slow: about 8 min), the speed test above.
+- **Tests:** `tests/scld2-text64.mjs` (about 1 min, all modes; it read the 640 x 480 picture once per pixel and took
+  25 min, fixed), the speed test above.
+- **Opus review of D2 done** (owner's yes): `STEP_D2_CODE_REVIEW.md`. Fixed: a program that grew the lower screen past
+  24 lines in mode 5/6, then `*mode`, hung the machine (`*mode` now sets `DF_SZ` to 2); auto-list was drawn in the
+  border's colours (the lower-screen clear no longer touches the temporary colours). Both have tests, which fail on the
+  old ROMs. Docs corrected.
+- **DECIDED (owner, 2026-12-03: "take your recommendations"):** (1) `BRIGHT 8`/`FLASH 8` in 64 columns get fixed
+  **before D3**: a 2-bit "keep the cell's own flag" choice in parameter 28, with a test and an FPGA note (next step, after
+  the D2 push). (2) The lower screen **stays at the bottom** when the upper screen scrolls in modes 3-6 (no old program
+  depends on modes 3-6; mode 0 is still stock).
+- **Keyword manual:** `manual/index.html`, linked from the lab's Machine tab ("Keyword manual", opens in its own tab;
+  "Back to the lab" closes it). Every example was typed in the simulator. Not tried on the Pi kiosk.
 
 ## Simulator is public on GitHub Pages (2026-12-02)
 - **Live:** https://nchiker.github.io/2068-Hardware-IDE/ , served from branch `basic-video`, root. The repo was made public

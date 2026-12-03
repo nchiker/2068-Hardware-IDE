@@ -60,7 +60,9 @@ setmode:
         DONE
 
 ; The screen to mode C (0-2): windows closed, the mode, the watch and video ROM, the colours, the screen cleared.
-modeto: push bc
+modeto: ld (iy+IYDFSZ),2         ; the lower screen back to 2 lines, as stock's main loop does: in modes 5/6 a program's
+                                ; PRINT #1 may have grown it past 24 lines, and the next 24-line clear would run wild
+        push bc
         ld c,'w'                ; windows close: their streams too (docs/STATUS.md, B2 decisions)
         FARCALL 0,CHANSHUT
         pop bc

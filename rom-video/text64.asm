@@ -132,19 +132,32 @@ clr_perm:
         ret
 
 ; CLS_B's work: D = the first line, E = how many; the clearing colours are the permanent ones on the main screen and
-; BORDCR's on the lower screen (they are saved, set from BORDCR with no flags, and put back).
+; BORDCR's on the lower screen (they are saved, set from BORDCR with no flags, and put back). Parameters 29 and 30 are
+; written directly: the temporary colours (26, 27) are left alone, because stock's auto-list clears the lower screen
+; with no DO_ATTS after it and prints with them (Opus review of D2, finding 2).
 clr_rows:
         bit LHS,(iy+OTVFLAG)
         jr z,clr_perm
         push bc
         ld bc,COLOP*256+SAVECLEAR
         call tell_bc
+        ld bc,PINDEX*256+29
+        call tell_bc
         ld a,(BORDCR)
-        ld b,TFROMB
+        and 7
         ld c,a
-        call tell_bc            ; the temporary colours := BORDCR's
-        ld bc,COLOP*256+PERMFROMTEMP
-        call tell_bc            ; the clearing colours := the temporary ones
+        ld b,PDATA
+        call tell_bc            ; 29: the clearing ink := BORDCR's
+        ld bc,PINDEX*256+30
+        call tell_bc
+        ld a,(BORDCR)
+        rrca
+        rrca
+        rrca
+        and 7
+        ld c,a
+        ld b,PDATA
+        call tell_bc            ; 30: the clearing paper := BORDCR's
         ld bc,PINDEX*256+31
         call tell_bc
         ld bc,PDATA*256
