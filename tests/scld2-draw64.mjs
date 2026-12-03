@@ -172,4 +172,35 @@ for (const mode of [3, 5]) {
   enter(m, '{DRAW} 100,50', 30);
   check('mode 5: DRAW 100,50 after CLS goes from 0,0 to 100,50', shown(m).get(100, 367 - 50) === 1 && peek(m, XCOORD) === 100);
 }
+
+// ---- *box and *copy with 16-bit numbers in modes 3-6 ---------------------------------------------------------------------
+// Pixels from the bottom left on BASIC's lines, as PLOT; inside the picture's area only; what is outside is left out, no report.
+{
+  const colourAt = (m, x, y) => { const f = m.video.frame(), lineRows = f.height > 240 ? 2 : 1; return f.rgba[(SCREEN_Y * lineRows + y) * FRAME_W + SCREEN_X + x]; };
+  // How many pixels of the lower 16 lines (the lower screen's, below BASIC's graphics) are in the box's colour.
+  const redBelow = (m, ymax) => { const f = m.video.frame(), lineRows = f.height > 240 ? 2 : 1, red = rgbaOf(m.added.video, 2); let n = 0; for (let y = ymax + 1; y < ymax + 17; y++) for (let x = 0; x < 512; x++) n += f.rgba[(SCREEN_Y * lineRows + y) * FRAME_W + SCREEN_X + x] === red ? 1 : 0; return n; };
+  for (const mode of [3, 5, 6]) {
+    const m = fitted(mode), v = m.added.video, ymax = YMAX[mode];
+    enter(m, '{INK} 2: {PAPER} 5: {CLS} : *box 100,50,300,60');
+    let pic = shown(m, 5);
+    let inside = 0, edge = 0;
+    for (let y = 0; y <= ymax; y++) for (let x = 0; x < 512; x++) { const into = x >= 100 && x < 400 && y >= 50 && y < 110; inside += pic.get(x, ymax - y) === (into ? 1 : 0) ? 0 : 1; }
+    check(`mode ${mode}: *box 100,50,300,60 fills pixels x 100-399, y 50-109 from the bottom in the ink, and nothing else in the area`, inside === 0 && colourAt(m, 399, ymax - 50) === rgbaOf(v, 2) && peek(m, ERRNR) === 255, `${inside} wrong`);
+    enter(m, '*copy 100,50,300,60,150,200');
+    pic = shown(m, 5);
+    let wrong = 0;
+    for (let y = 0; y <= ymax; y++) for (let x = 0; x < 512; x++) { const a = x >= 100 && x < 400 && y >= 50 && y < 110, b = x >= 150 && x < 450 && y >= 200 && y < 260; wrong += pic.get(x, ymax - y) === ((a || b) ? 1 : 0) ? 0 : 1; }
+    check(`mode ${mode}: *copy 100,50,300,60,150,200 copies the box to x 150-449, y 200-259 (a place over 255, overlapping nothing)`, wrong === 0 && peek(m, ERRNR) === 255, `${wrong} wrong`);
+    enter(m, '{CLS} : *box 400,' + (ymax - 20) + ',500,500');
+    pic = shown(m, 5);
+    check(`mode ${mode}: *box 400,${ymax - 20},500,500 is clipped at the right and the top (112 x 21 pixels), the lower 16 lines untouched`, count(pic, 512, ymax + 1) === 112 * 21 && redBelow(m, ymax) === 0 && peek(m, ERRNR) === 255, `${count(pic, 512, ymax + 1)}`);
+    enter(m, '*box 600,10,5,5: *box 10,600,5,5: *box 10,10,0,5');
+    check(`mode ${mode}: a box wholly outside, or of no size, does nothing and says nothing`, count(shown(m, 5), 512, ymax + 1) === 112 * 21 && peek(m, ERRNR) === 255);
+    enter(m, '*box -1,0,5,5');
+    check(`mode ${mode}: *box -1,0,5,5 is "B Integer out of range"`, peek(m, ERRNR) === 10);
+    enter(m, '{CLS} : *box 0,0,512,' + (ymax + 1) + ': *copy 0,0,100,100,100,100');
+    pic = shown(m, 5);
+    check(`mode ${mode}: *box over the whole area fills it (${512 * (ymax + 1)} pixels) and not the lower 16 lines; a copy over itself leaves it`, count(pic, 512, ymax + 1) === 512 * (ymax + 1) && redBelow(m, ymax) === 0);
+  }
+}
 done();

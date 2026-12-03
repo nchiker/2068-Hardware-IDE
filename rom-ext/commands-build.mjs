@@ -35,6 +35,7 @@ const RELIED_ON = {
   0x1F29: [0xCF, 0x0A],
   0x2567: [0xCF, 0x12],
   0x3193: [0xCD, 0x60, 0x31],
+  0x3160: [0xEF, 0x38, 0x7E],                        // FP2BC (step D3: *box and *copy in modes 3-6)
   0x23EE: [0xCF, 0x13],                              // "K Invalid colour" (window colours)
   0x30E6: [0x4F, 0x06, 0x00],                        // STKA (*cls's part when it is left out)
   // Step C3 (*save/*load "name" screen): a string expression, a message, and raising a report.

@@ -773,6 +773,18 @@ boxcolours:
         pop bc
         ret
 
+; Modes 3-6 (step D3): carry clear. The 16-bit *box and *copy are in bank F0.
+bigmode:
+        ld a,VMODE
+        call getreg
+        cp 3
+        ret
+boxbig: FARCALL 0,BOX16
+        DONE
+copybig:
+        FARCALL 0,COPY16
+        DONE
+
 boxcmd: NUMBER
         COMMA
         NUMBER
@@ -781,6 +793,8 @@ boxcmd: NUMBER
         COMMA
         NUMBER
         call ends
+        call bigmode
+        jp nc,boxbig            ; modes 3-6: bank F0, with 16-bit numbers (step D3)
         TAKEBYTE
         push af                 ; height
         TAKEBYTE
@@ -871,6 +885,8 @@ copycmd:
         COMMA
         NUMBER
         call ends
+        call bigmode
+        jp nc,copybig
         TAKEBYTE
         push af                 ; ty
         TAKEBYTE
