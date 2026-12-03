@@ -330,7 +330,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
 | 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | **D1 built (gate G1; D2 waits for the owner and a Pi 400 speed run)**, D2-D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory (buy a Pi 400 before this) | |
+| 3d | **D1, D2 done** (D2 pushed 2026-12-03, with its Opus review fixes; `BRIGHT 8`/`FLASH 8` in 64 columns after it); **D3 building**, D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
