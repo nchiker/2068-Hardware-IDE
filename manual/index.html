@@ -254,7 +254,7 @@ LIST</pre>
 
 <h3 id="w-colour">INK, PAPER, BRIGHT, FLASH</h3>
 <p><code>INK</code> and <code>PAPER</code> take 0 to 15 in mode 1 and 0 to 255 in mode 2. 8 and 9 are plain colours. Above the range: <b>K Invalid color</b> (the ROM spells it so). <code>BRIGHT 1</code> turns 0 to 7 into 8 to 15.</p>
-<p>In modes 3 to 6, <code>BRIGHT 8</code> and <code>FLASH 8</code> draw as 0. A colour statement on its own after <code>PRINT #n;</code> goes to the main screen, not the window.</p>
+<p>A colour statement on its own after <code>PRINT #n;</code> goes to the main screen, not the window.</p>
 <pre>*MODE 2
 INK 200: PAPER 20
 PRINT "TWO COLOURS PER LETTER"</pre>

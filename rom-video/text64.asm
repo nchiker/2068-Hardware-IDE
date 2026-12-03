@@ -75,6 +75,12 @@ tvletter64:
         rrca
         rrca
         or c
+        ld c,a
+        ld a,(MASKT)            ; bit 6: BRIGHT 8, bit 7: FLASH 8 (keep what the cell has): the chip's flags 4 and 5
+        and $C0
+        rrca
+        rrca
+        or c
         out (DATA),a            ; 28: the flags
         ld a,COMMAND
         out (SELECT),a

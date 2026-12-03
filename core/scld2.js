@@ -87,6 +87,9 @@ export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 export const COLOUR_OP = { fillOff: 0, permFromTemp: 1, save1: 2, restore1: 3, save2: 4, restore2: 5, fillOn: 6, saveClear: 7, restoreClear: 8 };
 export const COLOURS_AT = { tempInk: 26, tempPaper: 27, permInk: 29, permPaper: 30, permFlags: 31 };
 const FLAGS_AT = 28;                                         // parameter 28: flags, as a window record's byte 8
+// Parameter 28 bits 4 and 5 (command 10 only): take BRIGHT / FLASH from the cell's own record, not from bits 2 / 3
+// (BRIGHT 8 and FLASH 8, "as it was"). In an FPGA: a 2-bit mux on the flag source.
+const KEEP_BRIGHT = 0x10, KEEP_FLASH = 0x20;
 // Stock's attribute bits 6 (BRIGHT) and 7 (FLASH) as a record's flags bits 2 and 3.
 const flagsOfByte = (byte) => (byte >> 4) & 0x0C;
 const DEFAULT_INK = 0, DEFAULT_PAPER = 7;
@@ -439,9 +442,16 @@ export function createScld2(scld) {
   // Command 10 (and a letter coming, $4B, always in the stock view): everything in the parameters. BRIGHT (flags bit
   // 2) picks 8-15 for colours 0-7.
   function letter(p, n = current().window) {
-    const col = p[24], row = p[25], bright = p[FLAGS_AT] & 4;
+    const col = p[24], row = p[25];
+    let flags = p[FLAGS_AT] & 0x0F;
+    if (p[FLAGS_AT] & (KEEP_BRIGHT | KEEP_FLASH)) {
+      const box = windowBox(n), cell = cellAt(box.left + col * 8, box.top + row * 8), own = recFlags[cell] ?? 0;
+      if (p[FLAGS_AT] & KEEP_BRIGHT) flags = (flags & ~4) | (own & 4);
+      if (p[FLAGS_AT] & KEEP_FLASH) flags = (flags & ~8) | (own & 8);
+    }
+    const bright = flags & 4;
     // Shaded once, from the colour as given, as everywhere else: shade() cuts it to the mode's colours afterwards.
-    const done = drawLetter(n, col, row, p.subarray(16, 24), shade(p[26], bright), shade(p[27], bright), p[FLAGS_AT]);
+    const done = drawLetter(n, col, row, p.subarray(16, 24), shade(p[26], bright), shade(p[27], bright), flags);
     // Its held writes are drawn now.
     if (stockSized() && n === STOCK_VIEW && col < 32 && row < 24 && marks[row * 32 + col] === 2) marks[row * 32 + col] = 0;
     return done;

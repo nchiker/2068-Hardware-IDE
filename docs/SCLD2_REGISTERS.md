@@ -250,7 +250,7 @@ time; its engine speed is invented, and the wait is not designed in an FPGA. A c
 | 16-23 | the 8 pattern bytes of a letter |
 | 24, 25 | command 10: column, row |
 | 26, 27 | command 10: ink, paper |
-| 28 | command 10: flags, as window record byte 8 (bit 4 unused) |
+| 28 | command 10: flags, as window record byte 8, but bit 4 = keep BRIGHT, bit 5 = keep FLASH (D2 fix: the cell's own flag is used, and bits 2 and 3 are ignored for that flag). Bits 6-7 unused. Lines and points read bits 0-3 only |
 | 29-31 | spare in a program's set. In the ROM's set: permanent ink, permanent paper (step C1), permanent flags (31: bit 2 `BRIGHT`, bit 3 `FLASH`; "Built differently, step D1") |
 
 **Positions are inside the selected window,** from its top left, and drawing is clipped to it. Pixels for drawing,
@@ -393,4 +393,10 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
 - **Print position in 64-column images:** the position counters are as in stock (`C = COLS+1-column`, `B = ROWS-row`, with COLS 64 and ROWS 24 or 48); `DFCC` and
   `DFCCL` hold a cell index (row x 64 + column), so a program must not read them as addresses (V).
 - **The printer stays 32 columns wide** (the `PR` flag path is unchanged) (V).
-- **Not drawn in 64 columns:** `BRIGHT 8` and `FLASH 8` come out as 0 (V).
+- **`BRIGHT 8` and `FLASH 8` work in 64 columns (fixed after the D2 review; owner's choice 2026-12-03).** Command 10 reads
+  two more bits of parameter 28: bit 4 keeps BRIGHT, bit 5 keeps FLASH. A kept flag comes from the target cell's record,
+  not from bit 2 or 3. The ROM sets them from stock's `MASK_T` bits 6 and 7, which stock sets for 8 (V, from the
+  disassembly and `tests/scld2-text64.mjs`; chip test in `tests/scld2-modes.mjs`). Bits 4 and 5 were free: nothing reads
+  parameter 28 above bit 3 (V). Clears, lines and points ignore them.
+  **FPGA:** a 2-bit mux on the flag source (the record's two flag bits or parameter 28's). No new memory. Timing not
+  measured; not designed. Not tried on a Pi 400.

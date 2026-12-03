@@ -246,6 +246,21 @@ for (const mode of [5, 6, 2, 1]) {
   letter(3, 3, 0, big ? 64 : 32, 0); letter(3, 3, 0, 0, big ? 48 : 24);
   check(`mode ${mode}: a letter outside the screen draws nothing`, countLit(chip) === lit);
 }
+// Command 10, parameter 28 bits 4 and 5: BRIGHT and FLASH "as it was" take the flag from the cell's own record.
+for (const mode of [5, 6, 2, 1]) {
+  const c = bare(), chip = c.chip;
+  c.set(VID.mode, mode); c.set(VID.window, 0);
+  const letter = (flags, x = 3, y = 4) => { c.params(16, [0x80, 0, 0, 0, 0, 0, 0, 1, x, y, 2, 5, flags]); c.run(COMMAND.letter); return cellRecord(chip, mode, x, y); };
+  letter(4 | 8);                                                // the cell: BRIGHT and FLASH on
+  const keep = letter(0x30), keepBright = letter(0x10 | 8), keepFlash = letter(0x20 | 4);
+  check(`mode ${mode}: command 10 with bits 4, 5 keeps the cell's BRIGHT and FLASH (bits 2, 3 ignored)`, keep.flags === 12 && keepBright.flags === 12 && keepFlash.flags === 12,
+    `${keep.flags} ${keepBright.flags} ${keepFlash.flags}`);
+  letter(0);                                                    // the cell: plain
+  const plainKept = letter(0x30 | 4 | 8), onlyBright = letter(0x10 | 8), onlyFlash = letter(0x20 | 4);
+  check(`mode ${mode}: command 10 with bits 4, 5 keeps a plain cell plain; one keep bit leaves the other flag as told`,
+    plainKept.flags === 0 && onlyBright.flags === 8 && onlyFlash.flags === 12, `${plainKept.flags} ${onlyBright.flags} ${onlyFlash.flags}`);
+  check(`mode ${mode}: a kept BRIGHT shades the colours as BRIGHT does (ink 2 -> 10, paper 5 -> 13)`, (letter(4), letter(0x10), cellRecord(chip, mode, 3, 4).ink) === 10 && cellRecord(chip, mode, 3, 4).paper === 13);
+}
 {
   const c = bare(), chip = c.chip, at = (x, y) => pixelOf(chip, 5, x, y);
   c.set(VID.mode, 5); c.set(VID.window, 0);

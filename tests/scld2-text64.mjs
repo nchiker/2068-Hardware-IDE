@@ -170,6 +170,29 @@ for (const mode of [3, 5].filter((x) => !ONLY || ONLY.includes(x))) {
     a.ink === 2 && a.paper === 6 && c.flags & 8 && d.ink === 10 && d.paper === 14 && pixel(k, 20, 20) === 6 && /^A\?C\?/.test(screen(k, 6)[0]), rowsOf(k, 6));
   const bPix = []; for (let y = 0; y < 8; y++) for (let x = 8; x < 16; x++) bPix.push(pixel(k, x, y));
   check(`mode ${mode}: ... INVERSE 1 B is paper-coloured letter on an ink-coloured cell`, bPix.filter((v) => v === 6).length > 0 && bPix.filter((v) => v === 2).length > 20 && bPix.filter((v) => v === 2).length < 60, bPix.join());
+  // BRIGHT 8 and FLASH 8 ("as it was") keep the flag the cell already has (chip parameter 28 bits 4, 5).
+  {
+    const seenColours = (row, col) => { const f = k.video.frame(), set = new Set(); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) set.add(shownAt(k, col * 8 + x, row * 8 + y, f)); return set; };
+    const red = rgbaOf(k.added.video, 2), redBright = rgbaOf(k.added.video, 10);
+    enter(k, '{INK} 2: {PAPER} 6: {CLS} : {BRIGHT} 1: {PRINT} {AT} 2,2;"AB"');
+    enter(k, '{BRIGHT} 8: {PRINT} {AT} 2,2;"C"');
+    let r = cell(k, 2, 2);
+    check(`mode ${mode}: BRIGHT 1, then BRIGHT 8: PRINT AT 2,2;"C": the cell keeps BRIGHT (flags ${r.flags}), ink 10; the screen shows the bright red`, r.flags & 4 && r.ink === 10 && seenColours(2, 2).has(redBright) && !seenColours(2, 2).has(red), `${r.ink} ${[...seenColours(2, 2)]}`);
+    enter(k, '{BRIGHT} 0: {PRINT} {AT} 2,3;"D"');
+    enter(k, '{BRIGHT} 8: {PRINT} {AT} 2,3;"E"');
+    r = cell(k, 2, 3);
+    check(`mode ${mode}: BRIGHT 0 cell, then BRIGHT 8: the cell stays not bright (flags ${r.flags}), ink 2; the screen shows the plain red`, !(r.flags & 4) && r.ink === 2 && seenColours(2, 3).has(red) && !seenColours(2, 3).has(redBright), `${r.ink} ${[...seenColours(2, 3)]}`);
+    enter(k, '{BRIGHT} 8: {PRINT} {AT} 2,4;"F"');
+    check(`mode ${mode}: BRIGHT 8 on a fresh cell (paper only, never bright) stays not bright`, !(cell(k, 2, 4).flags & 4) && cell(k, 2, 4).ink === 2);
+    enter(k, '{FLASH} 1: {PRINT} {AT} 4,2;"AB"');
+    enter(k, '{FLASH} 8: {PRINT} {AT} 4,2;"C"');
+    check(`mode ${mode}: FLASH 1, then FLASH 8: the cell keeps FLASH (flags ${cell(k, 4, 2).flags}); its neighbour B (printed FLASH 1) is flashing too`, (cell(k, 4, 2).flags & 8) !== 0 && (cell(k, 4, 3).flags & 8) !== 0);
+    enter(k, '{FLASH} 0: {PRINT} {AT} 4,5;"D"');
+    enter(k, '{FLASH} 8: {PRINT} {AT} 4,5;"E"');
+    check(`mode ${mode}: FLASH 0 cell, then FLASH 8: the cell stays plain (flags ${cell(k, 4, 5).flags})`, (cell(k, 4, 5).flags & 8) === 0);
+    enter(k, '{PRINT} {AT} 6,2;"G"');                              // a normal print after: BRIGHT and FLASH 0 again (the line's flags end with it)
+    check(`mode ${mode}: after those lines a plain PRINT is not bright or flashing`, (cell(k, 6, 2).flags & 12) === 0);
+  }
   // CLS also clears stock memory.
   enter(k, '{POKE} 16384,255'); run(k, 2);
   check(`mode ${mode}: a POKE to stock memory is shown (the stock view, doubled to fill the screen): it draws in the first cell (ink 2)`, pixel(k, 0, 0) === 2 && pixel(k, 15, 0) === 2 && pixel(k, 16, 0) === 6, `${pixel(k, 0, 0)}`);
