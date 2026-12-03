@@ -53,8 +53,20 @@
   - **Consequences:** the lab's saved choices (machine, ROM, settings; Chromium's profile) are forgotten at every
     power-off. **To update the machine, replace the folder `2068-Hardware-IDE` on the card's FAT partition** (any
     computer, or `sudo` on the Pi); the home-folder copy is no longer used.
-  - **Not yet tried:** pulling the plug while it runs, then booting again (the owner's test); the temporary
-    passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is still on this Pi's card, and under the overlay it can only be
+  - **Boot logo (owner, 2026-12-02: "that worked", "looks good"):** Plymouth with the theme `ts2068`
+    (`pi/plymouth/ts2068/`; installed in `/usr/share/plymouth/themes/` and in the boot image, `splash` on the boot line),
+    then `swaybg` shows the same picture as the screen background until Chromium paints (the black gap went from
+    about 3 s to much shorter). The picture, made by `node tools/make-boot-logo.mjs` in the 2068's own letters:
+    "TS2068", "HARDWARE LAB", three bars (bright red, yellow, green: **my choice, the owner asked for "the three colour
+    bars" and gave no colours; change the three values in the tool**). **A new logo needs the read-only mode off**
+    (`disable_overlayfs`, reboot, copy the theme, `update-initramfs -u -k all`, `enable_overlayfs`, reboot).
+  - **Pointer:** a transparent cursor theme (`tools/make-blank-cursor.mjs` -> `pi/cursors/blank/`), set in
+    `pi/labwc/environment`; the owner sees no pointer. The kiosk reads its settings from the card:
+    `labwc -C /boot/firmware/2068-Hardware-IDE/pi/labwc` (so they change by copying the folder, with the system read-only).
+  - **Power cut (owner):** cut and restored while running (before the logo work): came up fine. **To repeat now that
+    read-only is back on after the logo change.**
+  - Spare files on the card: `cmdline.txt.bak`, `cmdline.txt.bak2`, `config.txt.bak`. **Not yet tried:** the
+    temporary passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is still on this Pi's card, and under the overlay it can only be
     removed after `disable_overlayfs`; a fresh card made by the script will not have it.
 
 ## HANDOFF: start D2 (2026-12-02, end of session)

@@ -9,7 +9,7 @@ const OUT = new URL('../pi/plymouth/ts2068/logo.png', import.meta.url);
 const FONT_AT = 0x3D00;        // character 32 (space); 8 bytes a character, top row first
 const rom = readFileSync(ROM);
 // 960 x 300: half the width of a 1920 x 1080 screen, so the boot logo and the background that follows it match exactly there
-const WIDTH = 960, HEIGHT = 300;
+const WIDTH = 960, HEIGHT = 330;
 const pixels = new Uint8Array(WIDTH * HEIGHT * 3);   // black
 
 function text(str, scale, y, [r, g, b]) {
@@ -27,8 +27,16 @@ function text(str, scale, y, [r, g, b]) {
     }
   });
 }
-text('TS2068', 20, 30, [255, 255, 255]);
-text('HARDWARE LAB', 7, 215, [170, 170, 170]);
+text('TS2068', 20, 20, [255, 255, 255]);
+text('HARDWARE LAB', 7, 196, [170, 170, 170]);
+
+// Three bars across the full width, in the 2068's own bright colours (red, yellow, green): change them here.
+const BARS = [[255, 0, 0], [255, 255, 0], [0, 255, 0]], BAR_TOP = 276, BAR_HEIGHT = 10, BAR_GAP = 4;
+BARS.forEach(([r, g, b], i) => {
+  for (let y = BAR_TOP + i * (BAR_HEIGHT + BAR_GAP); y < BAR_TOP + i * (BAR_HEIGHT + BAR_GAP) + BAR_HEIGHT; y++) {
+    for (let x = 0; x < WIDTH; x++) { const at = (y * WIDTH + x) * 3; pixels[at] = r; pixels[at + 1] = g; pixels[at + 2] = b; }
+  }
+});
 
 const chunk = (type, data) => {
   const body = Buffer.concat([Buffer.from(type), data]);
