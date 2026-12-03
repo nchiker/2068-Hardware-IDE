@@ -12,6 +12,7 @@ const file = (name) => new URL(`../roms/${name}`, import.meta.url);
 export const videoRom = {
   image: new Uint8Array(readFileSync(file('ts2068-0-video.rom'))),
   bank: new Uint8Array(readFileSync(file('screen-bank.bin'))),
+  bigBanks: [new Uint8Array(readFileSync(file('screen-bank-64x24.bin'))), new Uint8Array(readFileSync(file('screen-bank-64x48.bin')))],
   table: JSON.parse(readFileSync(file('video-doors.json'), 'utf8')),
 };
 const commandRom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
@@ -45,7 +46,7 @@ function giveStubTimeBack(machine, videoRom, table) {
   cpu.step = () => {
     const pc = cpu.state.pc;
     const told = videoRom.shown && ((ranges.some(([a, b]) => pc >= a && pc <= b) && !paid.includes(pc)) || free.calls.includes(pc));
-    const stub = told || (videoRom.mapped && ((pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b)) || patches.includes(pc)));
+    const stub = told || (videoRom.mapped && ((pc >= S0[0] && pc <= S0[1] && !KEPT.some(([a, b]) => pc >= a && pc <= b)) || (patches.includes(pc) && !videoRom.shown)));   // a patch site is HOME code; $2254 and $225B are bank addresses too
     if (!stub) return step();
     const before = bus.ticks, r = cpu.state.r, rst = (bus.peek(pc) & 0xC7) === 0xC7;
     const result = step();

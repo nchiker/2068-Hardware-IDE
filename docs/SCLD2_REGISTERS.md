@@ -382,3 +382,13 @@ both bytes of a value are written (high byte last). It moves the whole picture, 
 ## Not settled by this list
 Engine speed (the plan proposes 28 million pixels a second filling, 14 million copying), the order of engine,
 watch and processor writes that meet (not promised), memory sharing, video output, FPGA size and Pi 400 speed.
+
+**Built differently, or settled, in step D2 (2026-12-03; V = checked by `tests/scld2-text64.mjs`):**
+- **No new registers.** The 64-column text uses command 10 (letter: parameters 16-23 the pattern, 24 column, 25 row, 28
+  flags), commands 1, 2, 4, 5 and the colour operations `$4F` 7, 8, 1 and `$4E` as in D1 (V).
+- **Screen-bank image by mode:** modes 0-2 show the 32x24 image, 3-4 the 64x24 one, 5-6 the 64x48 one. In an FPGA this is
+  a 2-bit image select from `$44`'s mode, in front of the ROM address lines.
+- **Print position in 64-column images:** the position counters are as in stock (`C = COLS+1-column`, `B = ROWS-row`, with COLS 64 and ROWS 24 or 48); `DFCC` and
+  `DFCCL` hold a cell index (row x 64 + column), so a program must not read them as addresses (V).
+- **The printer stays 32 columns wide** (the `PR` flag path is unchanged) (V).
+- **Not drawn in 64 columns:** `BRIGHT 8` and `FLASH 8` come out as 0 (V).

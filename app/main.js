@@ -624,7 +624,8 @@ async function rom(name) {
 // The video ROM, its screen bank and doors (rom-video/build.mjs): *mode 1 and 2 turn it on.
 async function videoRom() {
   const table = JSON.parse(new TextDecoder().decode(await rom('video-doors.json')));
-  return { image: await rom('ts2068-0-video.rom'), bank: await rom('screen-bank.bin'), table };
+  const bigBanks = [await rom('screen-bank-64x24.bin'), await rom('screen-bank-64x48.bin')];   // step D2: 64 columns
+  return { image: await rom('ts2068-0-video.rom'), bank: await rom('screen-bank.bin'), bigBanks, table };
 }
 
 // The lab could not start: say which file, and what to do. The controls look dead, as they are.

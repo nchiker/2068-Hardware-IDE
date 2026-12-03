@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 
 // The video ROM the lab fits with the "*" commands and an SCLD 2 (rom-video/build.mjs): *mode 1 and 2 turn it on.
 const romFile = (name) => readFileSync(new URL(`../roms/${name}`, import.meta.url));
-export const videoRom = { image: new Uint8Array(romFile('ts2068-0-video.rom')), bank: new Uint8Array(romFile('screen-bank.bin')), table: JSON.parse(romFile('video-doors.json')) };
+export const videoRom = { image: new Uint8Array(romFile('ts2068-0-video.rom')), bank: new Uint8Array(romFile('screen-bank.bin')),
+  bigBanks: [new Uint8Array(romFile('screen-bank-64x24.bin')), new Uint8Array(romFile('screen-bank-64x48.bin'))], table: JSON.parse(romFile('video-doors.json')) };
 
 export const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
 export const hold = (m, names) => { for (const name of names) { const { row, bit } = MATRIX_KEY[name]; m.keyboard.matrix[row] &= ~(1 << bit); } };

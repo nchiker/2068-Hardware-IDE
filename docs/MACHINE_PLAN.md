@@ -291,9 +291,17 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   pixels) and 8; `BRIGHT` in command 10; clears in the permanent colours (parameters 29-31; the chip takes the permanent
   `BRIGHT`/`FLASH` from every `$4D` write, and `$4F` 7/8 save and restore the three; changed after the code review); `$5D` for the coordinates' high bits; the
   "16 or 256 colours" tests in `tell.asm` and `bank-f2.asm` fixed (2 and 3 bytes of the two ROMs changed, nothing
-  moved). Details: `SCLD2_REGISTERS.md`, "Built differently, step D1". **BASIC still refuses `*mode 3-6`.**
+  moved). Details: `SCLD2_REGISTERS.md`, "Built differently, step D1". **BASIC still refused `*mode 3-6` until D2 (next note).**
   Tests: `tests/scld2-modes.mjs` (112 after the code review's fixes) and `tests/scld2-old.mjs` (3: modes 1 and 2
   against the chip before D1). Demo: `demos/scld2-modes.tap` (Video tab, a 512-wide size chosen, **Demo**).
+  **Built 2026-12-03 (simulator), step D2:** `*mode 3`-`6` from BASIC (`*mode` limit 7; `*save`/`*load` screen stay at
+  3, `PICTUREMODES`). Three screen-bank images from one source (`roms/screen-bank.bin`, `-64x24.bin`, `-64x48.bin`),
+  each starting with the same jump table (`JP` at `$2000+3n`); the video ROM calls the table, and `core/video-rom.js`
+  picks the image from the mode. Text in 64 columns is chip messages (letter = command 10; scroll = copy; clears = box).
+  Every geometry constant is listed in `rom-video/geometry.mjs` (build prints `out/rom-video/geometry.txt`); four
+  patches outside S0 (`$0E72`, `$2254`, `$225B`, `$150F`). `CLS` also clears stock memory. Limits: `BRIGHT 8`/`FLASH 8`
+  draw as 0; machine code through the ROM table gets 32x24 behaviour; `COPY` prints stock memory; `PLOT`/`DRAW` are D3.
+  Test: `tests/scld2-text64.mjs`. Details: `SCLD2_REGISTERS.md`, "Built differently, step D2"; `COMMANDS.md`.
   - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
     first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row
     copied once a line (the better of two tries), the best of 6 runs was 7 to 23% below the old code's, the medians

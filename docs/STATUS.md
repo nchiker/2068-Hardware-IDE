@@ -1,5 +1,20 @@
 # Status
 
+## D2 built: text in 64 columns and 48 rows (2026-12-03, gate G2)
+- **What works:** `*mode 3`-`6` from BASIC. `PRINT`, `LIST`, `INPUT`, the editor, reports, "scroll?", `LPRINT`, tape
+  messages and `CLS` in 64x24 (modes 3, 4) and 64x48 (modes 5, 6). `*mode` takes 0-6; `*save`/`*load` screen are still
+  refused in modes 3-6 (`PICTUREMODES`, until D4). Mode 0 is still stock byte for byte (`rom-compare-video`: same).
+- **How:** three screen-bank images from one source, with one jump table at `$2000+3n`; the mode picks the image. The
+  64-column text is chip messages. Every size constant is in `rom-video/geometry.mjs`; four patches outside S0.
+- **Speed:** 300 lines of 30 letters in BASIC, frames counted by the program: mode 0 1487, mode 2 1531, mode 3 592,
+  mode 5 694. The 64-column modes are faster, not slower: the chip scrolls in one message. Test:
+  `tests/scld2-text64-speed.mjs`. **Not tried on a Pi 400.**
+- **Limits:** `BRIGHT 8`/`FLASH 8` draw as 0; machine code that calls the ROM's table gets 32x24 behaviour; `COPY`
+  prints stock memory only; `PLOT`/`DRAW` in modes 3-6 are D3. Built for the simulator only; **not tried on a Pi 400.**
+- **FPGA note:** a 2-bit image select from the mode in front of the ROM address lines, and no new chip registers.
+  Not designed or measured. The image select needs three 8K images, so 24K instead of 8K of ROM for the bank.
+- **Tests:** `tests/scld2-text64.mjs` (slow: about 8 min), the speed test above.
+
 ## Simulator is public on GitHub Pages (2026-12-02)
 - **Live:** https://nchiker.github.io/2068-Hardware-IDE/ , served from branch `basic-video`, root. The repo was made public
   by the owner (stock Timex ROMs included: owner's choice, Timex permission still unconfirmed, see `roms/README.md`).
@@ -82,8 +97,8 @@
   (`e470f00`). Its Pi 400 speed test passed (section above). The owner has said D2 may start; **start it when the owner
   says "go"** (the plan's rule), after the points below.
 - **Do first:** read `STEP_D_RUNBOOK.md` ("Read first", "The owner's decisions for D", then **D2**), then
-  `STEP_D_REVIEW.md` finding 2 and `STEP_D1_CODE_REVIEW.md` findings 1-5. Findings 2-5 of the D1 code review still
-  wait for the owner's answers (see "Gate G1" above); ask before building on them.
+  `STEP_D_REVIEW.md` finding 2 and `STEP_D1_CODE_REVIEW.md` findings 1-5. Those findings were answered and fixed on
+  2026-12-01 (see "Owner's answers" above); nothing waits for the owner.
 - **D2 in one line:** `*mode 3-6` from BASIC; `PRINT`, `LIST`, `INPUT`, the editor, reports and "scroll?" in 64x24 and
   64x48; three screen-bank images from the same source; `*mode` gets its own limit (7) while `*save`/`*load` screen stay
   at mode 3 until D4 (`PICTUREMODES`). **Do not just set `MODES equ 7`.**
@@ -139,7 +154,7 @@
   The main session ran `tests/scld2-modes.mjs` directly: 91 checks, 0 failed.
 - **Accepted:** the 640 x 480 frame only in modes 5 and 6.
 - **Opus review of D1's code done:** `STEP_D1_CODE_REVIEW.md`. Chip sound; modes 1-2 as before. Runbook corrected
-  (finding 1). Waiting for the owner: findings 2-5.
+  (finding 1). Findings 2-5 were answered and fixed on 2026-12-01.
 - **Pi 400:** the owner will have one on 2026-12-02; D1's speed test runs on it before D2. **D2 has not started.**
 - D1 is not pushed.
 - **Lab interface:** reviewed, and a new layout approved: `LAB_UI_REVIEW.md`, `lab-ui-mockup.html`. Not built yet.

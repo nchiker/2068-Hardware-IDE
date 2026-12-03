@@ -10,7 +10,7 @@ Pi 400 or been designed in an FPGA.**
 | `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | 0 |
 | `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | 0 |
 | `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | 0 |
-| `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256. Both screens are cleared | 1 |
+| `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256, 3-4 = text in 64x24, 5-6 = text in 64x48 (step D2). Both screens are cleared | 1 |
 | `*PALETTE c,r,g,b` | colour c := red, green, blue | 1 |
 
 - `*MODE` and `*PALETTE` are SCLD 2 plan **step A** (`SCLD2_PLAN.md`, built 2026-11-30). `*ERASE` is gone (`CLS` does
@@ -24,8 +24,13 @@ Pi 400 or been designed in an FPGA.**
   in mode 2 (8 and 9 are plain colours; above the range: "K Invalid colour"); `BRIGHT 1` turns 0-7 into 8-15. A colour
   statement on its own after `PRINT #n;` goes to the main screen. `POINT`, `ATTR`, `SCREEN$` and `PEEK` read stock
   memory, which holds the low three bits of each colour.
-- **Modes 3-6 are not reached from BASIC yet:** "B Integer out of range". The chip and the lab's display have had
-  them since step D1, from machine code only (demo `demos/scld2-modes.tap`); `*MODE 3`-`6` come with step D2.
+- **Modes 3-6 from BASIC (step D2) [T, `tests/scld2-text64.mjs`]:** `*MODE 3`-`6` (limit 7; `*save`/`*load` screen stay
+  limited to modes 1-2, `PICTUREMODES`, and are refused in 3-6 until D4). `PRINT`, `LIST`, `INPUT`, the editor, reports
+  and "scroll?" work in 64x24 (modes 3, 4) and 64x48 (modes 5, 6): the video ROM shows a screen bank for that size.
+  `AT` counts 64 columns and 24 or 48 rows (the lower screen is 2 lines). `BRIGHT 8`/`FLASH 8` draw as 0. Machine code
+  that calls the ROM's table (`SCRL1`, `SET_AT` and the like) gets 32x24 behaviour. `PLOT`/`DRAW` in these modes are D3.
+  **COPY** (screen to printer) prints stock memory, which holds none of the 64-column text; the printer stays 32
+  columns wide (`LPRINT` is as stock).
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
   (`EXTENSION_ROM.md`, now history). Those words behave as stock again.
 - **Writing them:** `*` (Symbol Shift + B; on a PC just type `*`), then the name **letter by letter**, in capitals

@@ -111,7 +111,7 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
 // scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
 // memory), and added = { memory, video, commands, doors }, each null when not fitted. Every part fitted is a
 // register part, so the door part's start-up reset (NEW) resets all of them.
-// videoRom: { image, bank, table, keepOn } (rom-video/build.mjs), or null.
+// videoRom: { image, bank, bigBanks, table, keepOn } (rom-video/build.mjs), or null.
 export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null }) {
   const video = scld2 ? createScld2(scld) : null;
   // Command banks live in the mapper; with them comes one 8K bank of system RAM for their drivers (MACHINE_PLAN 2.11;
@@ -125,6 +125,7 @@ export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null,
   if (home2 && video) {                                    // SCLD 2's $45 bit 2 is the video ROM's switch
     video.onRom = (on) => { home2.on = on; };
     home2.onShown = (shown) => video.bankShown(shown);
+    home2.modeOf = () => video.mode;
   }
   const commands = commandRom ? createCommandHardware({ mapper: memory, doors }) : null;
   if (commands) parts.push(commands);

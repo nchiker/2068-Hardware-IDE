@@ -52,6 +52,7 @@ tell_coming:
 
 ; Before stock moves the colour bytes in SCRLB ($0973): the bottom B character lines have moved up one line in stock
 ; memory. Tell the chip to move its picture of them (pixels and cell records) the same way. B: the line count.
+        IF BIG == 0
 tell_scroll:
         push af
         push bc
@@ -106,6 +107,66 @@ tell_scroll:
         pop bc
         pop af
         ret
+
+        ELSE
+; Step D2, 64 columns: the same message with 16-bit lines (a screen of 48 text lines is 384 pixel lines) and the
+; mode's width (512). B lines from the bottom move up one line; the line above them is dropped.
+tell_scroll:
+        push af
+        push bc
+        push de
+        push hl
+        in a,(SELECT)
+        push af
+        ld a,ROWS
+        sub b
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ex de,hl                ; DE = y, the first line moved
+        ld l,b
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; HL = the height, B lines
+        ld a,PINDEX
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,PDATA
+        out (SELECT),a
+        ld c,DATA
+        xor a
+        out (c),a
+        out (c),a               ; 0-1: x 0
+        out (c),e
+        out (c),d               ; 2-3: y
+        out (c),a
+        ld a,COLS*8/256
+        out (c),a               ; 4-5: the width
+        out (c),l
+        out (c),h               ; 6-7: the height
+        xor a
+        out (c),a
+        out (c),a               ; 8-9: to-x 0
+        ld hl,-8
+        add hl,de
+        out (c),l
+        out (c),h               ; 10-11: to-y, one line up (below 0 when B = ROWS: the top line is dropped)
+        ld a,COMMAND
+        out (SELECT),a
+        ld a,COPY
+        out (DATA),a
+        pop af
+        out (SELECT),a
+        pop hl
+        pop de
+        pop bc
+        pop af
+        ret
+        ENDIF
 
 ; ---- step C1: colours 0-255 ------------------------------------------------------------------------------------
 ; Register B := C. Keeps every register and flag, and the program's chosen register.
@@ -225,7 +286,7 @@ tv_col: cp $12
         call vmode
         jr z,.stock
         rrca                    ; by the mode's colour count: modes 2, 4 and 6 have 256 colours, 1, 3 and 5 have 16
-        jr nc,.any              ; 256 colours: 0-255 (modes 3-6 are not reached from BASIC until step D2)
+        jr nc,.any              ; 256 colours: 0-255
         ld a,d
         cp 16
         jr c,.any
@@ -272,4 +333,8 @@ tv_col: cp $12
         ld c,d
         jp tell_bc
 
+        INCLUDE "geometry.asm"
+        IF BIG
+        INCLUDE "text64.asm"
+        ENDIF
 TELL_END:

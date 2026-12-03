@@ -30,6 +30,8 @@ const TESTS = {
   'scld2-tape': test([...TYPED, 'tools/make-tape.mjs', 'demos/scld2-picture.tap']),
   // Step D1: modes 3-6 in the chip. Needs the movable stock source (node tools/rom/movable.mjs), as video-rom does.
   'scld2-modes': test([...TYPED, 'rom-video', 'demos/scld2-modes.tap', 'tests/rom-compare/keymap.mjs']),
+  // Step D2: text in 64 columns (modes 3-6) from BASIC. Slow (about 8 min); MODES=3,5 runs some modes only.
+  'scld2-text64': test([...TYPED, 'rom-video', 'demos/scld2-picture.tap', 'tools/make-tape.mjs']),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
   'scld2-old': test(['core', 'tests/lib.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),

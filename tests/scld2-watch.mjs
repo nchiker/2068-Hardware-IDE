@@ -113,7 +113,10 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
 {
   const m = fitted();
   enter(m, '10 *mode 3', 40);
-  check('*mode 3 is not built in BASIC yet: "B Integer out of range"', /B Integer out of range, 10:1/.test(enter(m, '{RUN}', 80)) && m.added.video.mode === 0, text(m));
+  enter(m, '{RUN}', 80);
+  check('*mode 3 is taken from BASIC since step D2 (the mode is 3)', m.added.video.mode === 3);
+  const n = fitted();
+  check('*mode 7 is still "B Integer out of range"', /B Integer out of range/.test(enter(n, '*mode 7', 80)) && n.added.video.mode === 0, text(n));
 }
 
 // ---- the registers ----------------------------------------------------------------------------------------------

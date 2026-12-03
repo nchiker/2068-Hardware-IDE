@@ -24,7 +24,9 @@ ATTRP     equ $5C8D             ; system variables: permanent colours and mask, 
 MASKP     equ $5C8E
 MASKT     equ $5C90
 PFLAG     equ $5C91
-MODES     equ 3                 ; modes 0 to 2 are built
+MODECOUNT equ 7              ; *mode takes 0 to 6 (step D2)
+PICTUREMODES equ 3              ; *save and *load screen take modes 1 and 2 only, until step D4 (modes 3-6 need more
+                                ; tape blocks and records than the one system bank holds: docs/STEP_D_REVIEW.md, finding 6)
 
         BANKHEADER names, 1
 names:  db "mode",0
@@ -52,7 +54,7 @@ setmode:
         ld c,a
         NEEDVIDEO
         ld a,c
-        cp MODES
+        cp MODECOUNT
         jp nc,outofrange
         call modeto
         DONE
@@ -323,7 +325,7 @@ needpicture:
         call getreg
         or a
         jp z,refused
-        cp MODES
+        cp PICTUREMODES
         jp nc,refused
         cp 1
         ret
@@ -570,7 +572,7 @@ loadcmd:
         ld a,(hl)               ; the picture's mode
         or a
         jp z,.bad
-        cp MODES
+        cp PICTUREMODES
         jp nc,.bad
         pop de
         ld ixl,a                ; (CLOSEWINDOW takes its own from the stack)
