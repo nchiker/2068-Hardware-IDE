@@ -34,6 +34,8 @@ const TESTS = {
   'scld2-text64': test([...TYPED, 'rom-video', 'demos/scld2-picture.tap', 'tools/make-tape.mjs']),
   // Step D3: PLOT, DRAW, CIRCLE, POINT, ATTR, SCREEN$ in modes 3-6, against stock's in mode 0 (about 1 min).
   'scld2-draw64': test([...TYPED, 'rom-video']),
+  // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
+  'scld2-draw64-speed': test([...TYPED, 'rom-video']),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
   'scld2-old': test(['core', 'tests/lib.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
