@@ -68,6 +68,19 @@ const PATCHES = {
 // into the bank (rom-video/geometry.asm), a call-in stub calls them. The first 3 bytes become the CALL, the rest NOPs.
 const SIZE_EXPECT = { 0x0E72: /LD A,\$19/, 0x2254: /LD C,\$21/, 0x225B: /LD A,\$19/, 0x150F: /LD DE,\$02C0/ };
 for (const p of SIZE_PATCHES) PATCHES[p.at] = { expect: SIZE_EXPECT[p.at], text: `CALL ci_${p.bank}`, bank: p.bank, size: p.size };
+// Step D3: graphics in modes 3-6 (rom-video/graphics.asm). Thirteen CALLs in chunk 1 (each 3 bytes) go to a call-in stub:
+// in the 32x24 image the routine does stock's own call (a call-out), in the 64-column images the 9-bit work.
+const GFX_SITES = [
+  [0x2624, /CALL GET_XY/, 'gfx_point'], [0x2635, /CALL GET_XY/, 'gfx_plot'],       // POINT, PLOT
+  [0x26CA, /CALL INS_U1/, 'gfx_circ_x'], [0x26CF, /CALL INS_U1/, 'gfx_circ_y'],    // CIRCLE's centre
+  [0x2764, /CALL STK_A/, 'gfx_stk_x'], [0x276F, /CALL STK_A/, 'gfx_stk_y'], [0x279D, /CALL STK_A/, 'gfx_stk_x'],
+  [0x27AC, /CALL STK_A/, 'gfx_stk_y'], [0x27C0, /CALL STK_A/, 'gfx_stk_x'], [0x27CA, /CALL STK_A/, 'gfx_stk_y'],   // COORDS on the stack
+  [0x2810, /CALL GET_XY/, 'gfx_draw'], [0x288E, /CALL GET_XY/, 'gfx_scrn'], [0x28D7, /CALL GET_XY/, 'gfx_attr'],
+];
+for (const [at, expect, bank] of GFX_SITES) PATCHES[at] = { expect, text: `CALL ci_${bank}`, bank };
+// Stock routines the new bank code calls out to (as S0's own calls out, each through a stub of chunk 0).
+const EXTRA_CALLOUTS = ['GET_XY', 'INS_U1', 'STK_A', 'STK_BC', 'FP2BC'];
+const EXTRA_RSTS = [0x30];
 const PLOT_DOOR = 0x263E;                                       // PLOTBC: the bank's copy at the same address (plot.asm)
 // S0 addresses S0 stores where outside code finds them: the channel record's output address (written at $059A-$059C
 // by A_0597, with these three). They must be the stubs' addresses. Every other S0 address S0 uses as a value stays a
@@ -233,6 +246,8 @@ export function build({ save = true } = {}) {
     return bankLines;
   }
   const bankLinesOf = Object.fromEntries(VARIANTS.map((v) => [v.id, makeBankLines(v)]));
+  for (const n of EXTRA_CALLOUTS) callOuts.set(n, homeSym[n]);
+  for (const n of EXTRA_RSTS) rsts.add(n);
   const entryList = [...entries].map((name) => ({ name, at: s0Labels.get(name) })).sort((a, b) => a.at - b.at);
 
   // ---- place the stubs in the video ROM's S0 region -------------------------------------------------------------
@@ -267,7 +282,7 @@ export function build({ save = true } = {}) {
   const dir = OUT + 'build/';
   mkdirSync(dir, { recursive: true });
   for (const f of ['defs.inc', 'ex.inc', 'rom.asm']) copyFileSync(MOVABLE + f, dir + f);
-  for (const f of ['tell.asm', 'plot.asm', 'geometry.asm', 'text64.asm']) copyFileSync(fileURLToPath(new URL(f, import.meta.url)), dir + f);
+  for (const f of ['tell.asm', 'plot.asm', 'geometry.asm', 'text64.asm', 'graphics.asm']) copyFileSync(fileURLToPath(new URL(f, import.meta.url)), dir + f);
   const known = [
     ...Object.entries(homeSym).filter(([k]) => !s0Labels.has(k) && /^[A-Za-z_]\w*$/.test(k)).map(([k, v]) => `${k} EQU ${hex(v)}`),
     ...[...placed].map(([k, v]) => `${k} EQU ${hex(v)}`),
@@ -388,7 +403,7 @@ export function build({ save = true } = {}) {
   // bank: free ranges, except paid (stock's own instructions there); calls: inserted calls; patches: chunk-0 calls that
   // replace a stock instruction whose work the bank does (paid there).
   doors.free = {
-    bank: [[bankSym['b.JUMPTABLE'], bankSym['b.JUMPTABLE_END'] - 1], [bankSym['b.TELL_START'], bankSym['b.TELL_END'] - 1], [bankSym['b.PLOT_FREE_START'], bankSym['b.PLOT_FREE_END'] - 1]],
+    bank: [[bankSym['b.JUMPTABLE'], bankSym['b.JUMPTABLE_END'] - 1], [bankSym['b.TELL_START'], bankSym['b.TELL_END'] - 1], [bankSym['b.PLOT_FREE_START'], bankSym['b.PLOT_FREE_END'] - 1], [bankSym['b.GFX_START'], bankSym['b.GFX_END'] - 1]],
     paid: Object.entries(bankSym).filter(([k]) => k.startsWith('b.paid_')).map(([, v]) => v),
     calls: Object.entries(HOOKS).map(([a]) => bankSym[`b.hook_${Number(a).toString(16).padStart(4, '0')}`]),
     // The patched CALLs (their stock instructions are paid in the bank) and the NOPs that fill the rest of a patch.

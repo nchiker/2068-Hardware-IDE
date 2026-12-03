@@ -337,4 +337,5 @@ tv_col: cp $12
         IF BIG
         INCLUDE "text64.asm"
         ENDIF
+        INCLUDE "graphics.asm"
 TELL_END:

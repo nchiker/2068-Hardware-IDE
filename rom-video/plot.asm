@@ -7,6 +7,9 @@
         ASSERT $ == $263E
 PLOTBC_COPY:
         ld (XCOORD),bc
+        IF BIG
+        jp gfx_plotbc           ; step D3: in 64 columns the point is the chip's (graphics.asm)
+        ENDIF
         call scrmbl
         ld b,a
         inc b

@@ -104,6 +104,9 @@ geo_05b2:`);
   line(0x0866, /LD B,\$18/, 'the lower screen grows: all the lines move up ($18)', `LD B,${g.rows}`);
   range(0x08B9, 0x08C9, 'CLLHS: the old lower lines above the last two get ATTR_P ($5AC0, 32 bytes a line)', 'CALL cllhs_upper64');
   line(0x08E5, /LD BC,\$1721/, 'the lower screen\'s first line: line 23 ($17), start of line ($21)', `LD BC,${(g.rows - 1) * 256 + W1}`);
+  line(0x08ED, /LD \(XCOORD\),HL/, 'CLS puts COORDS at 0,0: the high bits of its x and y ($5D, step D3) too', `LD (XCOORD),HL
+        XOR A
+        CALL gfx_setx`)
   line(0x08FF, /LD B,\$18/, 'CLS: 24 lines ($18); stock memory is cleared too', `CALL cls_stock
         LD B,${g.rows}`);
   line(0x0911, /LD BC,\$1821/, 'CLS: the top left corner: line 24 ($18), start of line ($21)', `LD BC,${g.rows * 256 + W1}`);

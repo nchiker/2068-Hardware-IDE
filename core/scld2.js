@@ -415,7 +415,7 @@ export function createScld2(scld) {
   const basicInks = (n) => n === 0 && !stockSized() && current() === sets[1];
   const clearInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.permInk], paper: rom[COLOURS_AT.permPaper], flags: rom[COLOURS_AT.permFlags] & 0x0C }
     : { ink: windows[n][6], paper: windows[n][7], flags: windows[n][8] });
-  const drawInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.tempInk], flags: rom[FLAGS_AT] } : { ink: windows[n][6], flags: windows[n][8] });
+  const drawInks = (n) => (basicInks(n) ? { ink: rom[COLOURS_AT.tempInk], flags: rom[FLAGS_AT] } : { ink: windows[n][6], flags: windows[n][8] & 0x0F });
   const STOCK_VIEW = 0;
 
   // ---- the engine -------------------------------------------------------------------------------------------------
@@ -465,36 +465,60 @@ export function createScld2(scld) {
     if (x < 0 || y < 0 || x >= box.width || y >= box.height) return;
     const px = box.left + x, py = box.top + y, cell = cellAt(px, py);
     if (box.clipped && covered[cell]) return;
+    // BRIGHT 8 and FLASH 8 (parameter 28 bits 4, 5): the cell keeps its own flag, as a letter does.
+    if (flags & (KEEP_BRIGHT | KEEP_FLASH)) {
+      const own = recFlags[cell] ?? 0;
+      if (flags & KEEP_BRIGHT) flags = (flags & ~4) | (own & 4);
+      if (flags & KEEP_FLASH) flags = (flags & ~8) | (own & 8);
+    }
+    const colour = shade(ink, flags & 4);
     const paper = recPaper[cell], inverse = (flags & 1) !== 0;
     const on = flags & 2 ? (getPixel(px, py) !== paper) === inverse : !inverse;
-    setPixel(px, py, on ? ink : paper);
-    setRecord(cell, on ? ink : recInk[cell], paper, flags & 0x0C);
+    setPixel(px, py, on ? colour : paper);
+    setRecord(cell, on ? colour : recInk[cell], paper, flags & 0x0C);
     seen.points++;
   }
+  // Commands 7 and 8 draw in an area as tall as parameters 12-13 say (0: the window's height): BASIC's graphics area is
+  // 176 lines in the 64-column modes (the lower screen is below it), as stock's is. In an FPGA: one comparator, one
+  // 16-bit register.
+  const areaOf = (box, p) => { const lines = (p[12] | (p[13] << 8)); return lines && lines < box.height ? { ...box, height: lines } : box; };
   // Command 7: a line from x, y to to-x, to-y, the pixels stock DRAWLN ($2813) chooses, with wider numbers. The error
   // term starts at half the long side; each step along the long side adds the short side, and when that reaches the
   // long side takes the long side off and steps along both. The first point is not drawn; the last is. Positions are
-  // signed 16 bits, so the sides need 16 bits and the sum 17 (FPGA: 17-bit adders). Returns the steps taken.
+  // signed 16 bits, so the sides need 16 bits and the sum 17 (FPGA: 17-bit adders).
+  // Parameter 14 bit 0 ("stock's rule", step D3): the line stops at the first point outside the area, as stock DRAW
+  // does, and the answers say where it ended: byte 0 is 1 if it stopped early; 1-2 x and 3-4 y (16 bits, from the top)
+  // of the last point as stock leaves COORDS: when x is outside, the point before; when y is outside, that point.
+  // FPGA: the line state machine stops on the clip test, and holds two 16-bit positions and a flag to read.
+  // Returns the steps taken.
   function line(p, n) {
-    const box = windowBox(n), { ink, flags } = drawInks(n), colour = shade(ink, flags & 4);
+    const box = areaOf(windowBox(n), p), { ink, flags } = drawInks(n), stock = (p[14] & 1) !== 0;
     let x = s16(p[0], p[1]), y = s16(p[2], p[3]);
     const dx = s16(p[8], p[9]) - x, dy = s16(p[10], p[11]) - y, across = Math.abs(dx), down = Math.abs(dy);
     const sx = Math.sign(dx), sy = Math.sign(dy), flat = across >= down;
     const long = flat ? across : down, short = flat ? down : across;
-    let sum = long >> 1;
+    let sum = long >> 1, steps = 0, stopped = 0;
     for (let i = 0; i < long; i++) {
       sum += short;
-      if (sum >= long) { sum -= long; x += sx; y += sy; }
-      else if (flat) x += sx;
-      else y += sy;
-      drawPoint(box, x, y, colour, flags);
+      let nx = x, ny = y;
+      if (sum >= long) { sum -= long; nx += sx; ny += sy; }
+      else if (flat) nx += sx;
+      else ny += sy;
+      steps++;
+      if (stock) {
+        if (nx < 0 || nx >= box.width) { stopped = 1; break; }
+        if (ny < 0 || ny >= box.height) { x = nx; y = ny; stopped = 1; break; }
+      }
+      x = nx; y = ny;
+      drawPoint(box, x, y, ink, flags);
     }
-    return long;
+    if (stock) { answers = Uint8Array.of(stopped, x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255); aindex = 0; }
+    return steps;
   }
   // Command 8: one point at x, y.
   function point(p, n) {
     const { ink, flags } = drawInks(n);
-    drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), shade(ink, flags & 4), flags);
+    drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), ink, flags);
     return 1;
   }
   // Fills and copies move whole bytes where they can (FEASIBILITY_REVIEW.md finding 7); device.perPixel, for the
@@ -702,6 +726,7 @@ export function createScld2(scld) {
     record: (cell) => ({ ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell] }),
     colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30], permFlags: rom[31] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
+    coordHigh: (set = 1) => sets[set].high,                 // $5D of a register set (the ROM's is 1), for tests
     // Told by the video ROM part (core/fit): the second ROM switch, and when the screen bank opens and closes.
     onRom: null,
     bankShown(shown) {
