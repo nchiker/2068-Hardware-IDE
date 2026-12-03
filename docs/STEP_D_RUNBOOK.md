@@ -159,6 +159,11 @@ tests y, so stock leaves `COORDS` at the **first point off the screen**: from 10
 "as stock" differ there. **Decided (owner, 2026-12-01): match stock.** Left and right: `COORDS` at the last point drawn. Top and bottom: `COORDS`
 at the first point off the screen, as stock leaves it. D3 must also decide, write down and test what `$5D` holds for a
 point one below the bottom (stock's y is then 255) and above the top.
+**Decided (main session, 2026-12-03, from the owner's "match stock"):** in modes 3-6 the coordinates are 9 bits (low
+byte in `COORDS`, bit 8 in `$5D`) and wrap as stock's 8 bits do, at 512 instead of 256. One below the bottom: y = 511
+(`COORDS` y 255, `$5D` y bit 8 set). One above the top: y = 176 in modes 3/4 (`$5D` y bit 8 clear, as stock), y = 368
+in modes 5/6 (`COORDS` y $70, `$5D` y bit 8 set). Left and right edges leave the last point drawn, so x never wraps.
+Test all four, and that a following `DRAW` from the wrapped point behaves as stock does from its wrapped point.
 Test both cases at all four edges, slanting lines too, against stock in mode 0.
 **Tests:** `DRAW`/`CIRCLE`/`PLOT` in mode 5 against the same figures drawn by stock in mode 0 where they overlap (8-bit
 coordinates: identical pixels); `POINT`, `ATTR`, `SCREEN$` answers; coordinates above 255; the limits (machine code
