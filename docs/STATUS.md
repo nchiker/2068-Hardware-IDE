@@ -1,5 +1,13 @@
 # Status
 
+## Simulator is public on GitHub Pages (2026-12-02)
+- **Live:** https://nchiker.github.io/2068-Hardware-IDE/ , served from branch `basic-video`, root. The repo was made public
+  by the owner (stock Timex ROMs included: owner's choice, Timex permission still unconfirmed, see `roms/README.md`).
+  Each push to `basic-video` redeploys in a minute or two. `.nojekyll` is in the root.
+- **Checked:** the page boots to the copyright screen in headless Chrome (9.7x real time); the only console error is the
+  expected 404 for `pi/info` (no bridge on a static host, so the pretend Pi). **Not tried:** typing or demos on the live
+  site, a Pi 400 on it.
+
 ## First run on a Pi 400 (2026-12-02): D1's speed test passed
 - **Tried on a Pi 400** (`aarch64`, Raspberry Pi OS 64-bit, Chromium, 4 threads, started from a USB drive). Full numbers:
   `measurements/pi400-speed-2026-12-02.txt`. Times real speed (1.0x = real time), with video delays: BASIC prompt 6.9x,
