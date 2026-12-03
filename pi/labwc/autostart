@@ -1,0 +1,8 @@
+# TS2068 kiosk: the boot logo as the background until the browser covers it, the lab's own server, then one full-screen
+# browser on the 2068 only
+swaybg -c 000000 -m center -i /boot/firmware/2068-Hardware-IDE/pi/plymouth/ts2068/logo.png > $HOME/background.log 2>&1 &
+python3 /boot/firmware/2068-Hardware-IDE/tools/pi-bridge.py > $HOME/lab-server.log 2>&1 &
+sleep 2
+chromium --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
+  --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk \
+  "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &

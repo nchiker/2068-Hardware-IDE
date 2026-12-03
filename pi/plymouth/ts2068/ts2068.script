@@ -1,0 +1,10 @@
+# Black screen, the logo in the middle at half the screen's width.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+logo.image = Image("logo.png");
+width = Window.GetWidth() * 0.5;
+scale = width / logo.image.GetWidth();
+logo.image = logo.image.Scale(width, logo.image.GetHeight() * scale);
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(Window.GetX() + (Window.GetWidth() - logo.image.GetWidth()) / 2);
+logo.sprite.SetY(Window.GetY() + (Window.GetHeight() - logo.image.GetHeight()) / 2);

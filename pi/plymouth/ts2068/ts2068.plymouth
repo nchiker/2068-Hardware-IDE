@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=TS2068
+Description=The lab's boot logo: TS2068 Hardware Lab, white on black
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ts2068
+ScriptFile=/usr/share/plymouth/themes/ts2068/ts2068.script

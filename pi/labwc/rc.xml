@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!-- The Pi 400 kiosk: nothing but the lab. Super+T opens a terminal, to get out of a build that went wrong. -->
+<labwc_config>
+  <keyboard>
+    <default />
+    <keybind key="W-t"><action name="Execute" command="foot" /></keybind>
+  </keyboard>
+</labwc_config>
