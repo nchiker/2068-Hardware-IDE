@@ -22,19 +22,20 @@ const fitted = (mode) => { const m = machine(rom, { memory: 'plus-128k', video: 
 const glyphs = new Map();
 for (let c = 32; c < 128; c++) glyphs.set(homeRom.subarray(0x3C00 + c * 8, 0x3C00 + c * 8 + 8).join(), String.fromCharCode(c));
 const rgbaOf = (video, n) => { const [r, g, b] = video.colour(n); return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0; };
-// The frame's pixel for picture pixel (x, y) of the mode.
-function shownAt(m, x, y) {
-  const { rgba, height } = m.video.frame(), lineRows = height > 240 ? 2 : 1, across = MODES[m.added.video.mode].width === 512 ? 1 : 2;
+// The frame's pixel for picture pixel (x, y) of the mode. Pass the frame when reading many pixels: in modes 5 and 6
+// each m.video.frame() builds a new 640 x 480 picture.
+function shownAt(m, x, y, frame = m.video.frame()) {
+  const { rgba, height } = frame, lineRows = height > 240 ? 2 : 1, across = MODES[m.added.video.mode].width === 512 ? 1 : 2;
   return rgba[(SCREEN_Y * lineRows + y) * FRAME_W + SCREEN_X + x * across];
 }
 // The screen as text: each 8 x 8 cell read as a letter, "set" being any pixel that is not the paper colour `paper`.
 function screen(m, paper = 7) {
-  const video = m.added.video, mode = MODES[video.mode], want = rgbaOf(video, paper), out = [];
+  const video = m.added.video, mode = MODES[video.mode], want = rgbaOf(video, paper), frame = m.video.frame(), out = [];
   for (let row = 0; row < mode.rows; row++) {
     let line = '';
     for (let col = 0; col < mode.cols; col++) {
       const bytes = [];
-      for (let y = 0; y < 8; y++) { let bits = 0; for (let x = 0; x < 8; x++) bits = bits * 2 + (shownAt(m, col * 8 + x, row * 8 + y) !== want ? 1 : 0); bytes.push(bits); }
+      for (let y = 0; y < 8; y++) { let bits = 0; for (let x = 0; x < 8; x++) bits = bits * 2 + (shownAt(m, col * 8 + x, row * 8 + y, frame) !== want ? 1 : 0); bytes.push(bits); }
       line += bytes.every((b) => b === 0) ? ' ' : glyphs.get(bytes.join()) ?? '?';
     }
     out.push(line.trimEnd());

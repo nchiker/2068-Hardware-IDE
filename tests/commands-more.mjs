@@ -114,7 +114,7 @@ const all = (bytes, from, to, value) => bytes.subarray(from, to).every((v) => v 
   check('*palette sets the entry asked for to red, green, blue, in that order', screen.includes('STOP statement, 10:') && c(7) === '10,20,30' && c(255) === '250,128,4', `${c(7)} ${c(255)} ${screen}`);
 }
 for (const [label, line, report, slots] of [
-  ['mode 3', '*mode 3', /B Integer out of range, 10:1/],
+  ['mode 7 (modes run 0-6)', '*mode 7', /B Integer out of range, 10:1/],
   ['no SCLD 2: *mode', '*mode 1', /J Invalid I\/O device, 10:1/, { memory: 'plus-128k' }],
   ['no SCLD 2: *palette', '*palette 1,2,3,4', /J Invalid I\/O device, 10:1/, { memory: 'plus-128k' }],
 ]) {
