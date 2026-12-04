@@ -55,7 +55,7 @@ const DRIVER = `globalThis.st = (() => {
   return s; })()`;
 
 // Count the page's own calls to persist(): persisted() answers a boolean whether or not it was asked.
-await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__persistCalls = 0; const p = navigator.storage.persist.bind(navigator.storage); navigator.storage.persist = () => { window.__persistCalls++; return p(); };` });
+await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__persistCalls = 0; if (navigator.storage) { const p = navigator.storage.persist.bind(navigator.storage); navigator.storage.persist = () => { window.__persistCalls++; return p(); }; }` });
 await browser.open();
 await ready();
 check('the lab starts with the Media tab, Media on, and the card in', await browser.evaluate(`document.getElementById('tab-media') !== null && document.getElementById('media-on').getAttribute('aria-pressed') === 'true' && lab.disk.media === true`));
@@ -213,12 +213,15 @@ await browser.shot('files-after-cap');
   check('the demo saves SCREEN.SCR into the Pi folder and reads it back the same', await screenHas('THE PICTURE IS THE SAME') && existsSync(join(folder, 'SCREEN.SCR')) && readFileSync(join(folder, 'SCREEN.SCR')).length === 6912);
   const bare = await startBridge([]);
   await browser.send('Page.navigate', { url: bare.url });
-  bridge.stop();
+  // Stop the first bridge only once the page served by it is gone: it looks at the folder every second, and a busy machine
+  // can still be running it when the navigation is asked for (seen under --jobs: "Pi bridge: Failed to fetch").
   await browser.waitFor(`location.href === '${bare.url}' && globalThis.lab && lab.disk && lab.stats.frames > 10`, 30000);
+  bridge.stop();
   await browser.click('#tab-media');
   check('served by the bridge with no folder, the panel says the files are NOT kept (they go at power-off)', await browser.waitFor(`document.getElementById('files-free').textContent.startsWith('Not kept')`, 5000) && !(await browser.evaluate(`document.getElementById('files-free').textContent`)).includes('Kept by this browser'), await browser.evaluate(`document.getElementById('files-free').textContent`));
   await browser.shot('files-pi-no-folder');
   await browser.send('Page.navigate', { url: 'about:blank' });
+  await browser.waitFor(`location.href === 'about:blank'`, 30000);   // the same race as above: the page polls its bridge every 20 ms
   bare.stop();
 }
 

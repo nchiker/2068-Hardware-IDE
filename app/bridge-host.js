@@ -9,7 +9,7 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-TS2068': '1' };
 
 export function createBridgeHost({ real }) {
   const client = crypto.randomUUID();
-  let state = RELEASED, changes = [], levels = 0, temperature = 0, heard = 0, problem = '', failures = 0;
+  let state = RELEASED, changes = [], levels = 0, temperature = 0, heard = 0, problem = '', failures = 0, leaving = false;
   const body = () => JSON.stringify({ client, changes: changes.splice(0), state });
 
   async function poll() {
@@ -22,23 +22,27 @@ export function createBridgeHost({ real }) {
       problem = '';
       failures = 0;
     } catch (error) {
-      if (problem !== error.message) console.warn('Pi bridge:', error.message);
+      // A page being left (or kept frozen by the browser) loses its requests: that is not a problem to report.
+      if (!leaving && problem !== error.message) console.warn('Pi bridge:', error.message);
       problem = error.message;
       failures++;
     }
     // A bridge that is not answering is asked less and less often, so the browser's own log of each failed request
     // (which no page code can hide) does not fill up; one answer brings the quick rate back.
-    setTimeout(poll, Math.min(POLL_MS * 2 ** Math.min(failures, 6), SLOWEST_POLL_MS));
+    if (!leaving) setTimeout(poll, Math.min(POLL_MS * 2 ** Math.min(failures, 6), SLOWEST_POLL_MS));
   }
   poll();
   const connected = () => problem === '' && performance.now() - heard < STALE_MS;
 
   // Leaving the page lets the pins go at once; if this is lost, the bridge's own time limit does it.
   addEventListener('pagehide', () => {
+    leaving = true;
     state = RELEASED;
     changes = [RELEASED];
-    fetch(new URL('../pi/sync', import.meta.url), { method: 'POST', headers: HEADERS, body: body(), keepalive: true });
+    fetch(new URL('../pi/sync', import.meta.url), { method: 'POST', headers: HEADERS, body: body(), keepalive: true }).catch(() => {});
   });
+  // Back from the browser's page cache: ask again.
+  addEventListener('pageshow', (event) => { if (event.persisted && leaving) { leaving = false; poll(); } });
 
   return {
     status: () => ({ connected: connected(), real: real && connected() }),
