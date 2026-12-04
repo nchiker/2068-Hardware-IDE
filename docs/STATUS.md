@@ -4,10 +4,16 @@
 - **Works:** `*window` (modes 1-6), `*cls`, `*scroll`, `*pan` (modes 3-6) with the limits from the mode; `*save`/`*load` screen in modes 3-6.
   BASIC text and drawing in 3-6 already avoided open windows (chip `covered[]`); now tested. Demo "Video from BASIC" line 54: a window in mode 5.
 - **Where:** bank F0 holds `*window` and the window driver (`bigwindow.inc`, `bigdrv.inc`); bank F1 holds `*cls`/`*scroll`/`*pan` (`bigmove.inc`)
-  and the tape code; they are asked before bank F2 and hand modes 0-2 over to it. F2 got one label (`windowgo`), no bytes. Free now: F0 ~1,375,
+  and the tape code; they are asked before bank F2 and hand modes 0-2 over to it. F2 is unchanged (no new label, same bytes). Free now: F0 ~1,340 (the font copy at $3D10-$3FFF is not counted),
   F1 ~370, F2 17 (the runbook's 759/4,000 were not right).
-- **Speed:** 300 lines of 30 letters into a window: 674 frames before, 529 (mode 2) and 528 (mode 5) now. **Not tried on a Pi 400.**
+- **Speed:** 300 lines of 30 letters into a window: 674 frames before, 539 (mode 2) and 538 (mode 5) now (the first 529/528 came from a driver that read the font from the wrong place; fixed in the review fixes: window letters are now compared with plain PRINT's in `windows.mjs`). **Not tried on a Pi 400.**
 - **Tape:** mode 3 397 s, mode 5 763 s, mode 6 1,189 s (not 17.5 min). Node: mode 6 save 104 s, load 123 s; `scld2-tape.mjs` 6.5 min.
+- **Review fixes (D4):** window letters were solid blocks in modes 1-6 (the fast path read the font in slot 1, where bank F0 sits): F0 now holds
+  the stock font from $3D10, and a letter pattern in $2000-$3D0F goes to F2's driver (a space at $3D00 is 8 zero bytes). `*pan` pushed the
+  window's height as its width; `*pan` by 64 or more left a column (the clamp to 63 is gone). Tests now compare window letters with plain
+  PRINT's, pan in a 64 x 2 window, the whole cell map after `*load`, and BREAK in the 7th block of a mode-4 save. `*scroll #n` needs its row count
+  (`*scroll #4,1`), in every mode 1-6.
+- **Tidy-up item:** bank F2's `*window` body is now unreachable (bank F0's `*window` answers in modes 1-6): about 250 bytes to remove later.
 - **Not done:** `*stockscreen`. **Owner's "go" needed for:** Opus review of D4, push.
 
 ## HANDOFF: start D4 (2026-12-03, end of session)
@@ -382,7 +388,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 2 | Video ROM and screen bank, drawing exactly as stock | done, committed |
 | 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
-| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
+| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n,rows`, `*pan #n,columns`); placing the stock view moved to D | done, committed |
 | 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
 | 3d | **D1, D2 done** (D2 pushed 2026-12-03, with its Opus review fixes; `BRIGHT 8`/`FLASH 8` in 64 columns after it); **D3 built 2026-12-03** (gate G3, not pushed; waits for the main session's check), D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory | |
 | 3e | E: two pictures, view offset, sprites | |

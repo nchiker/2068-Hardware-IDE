@@ -227,7 +227,7 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   their records; two 768-bit mark sets (marked, held) and a settled flag per cell; the cell records (768 x 3 bytes)
   in block RAM read by the display for `FLASH`; the bank's open/close signal from the door part. Engine speed is
   invented (14 million pixels a second for letters and copies). Not tried on a Pi 400.
-- **B2:** windows **as streams, in the QL's style** (owner, 2026-11-30): `*window #n,left,top,width,height` opens stream n (4-15) on a chip window; `PRINT #n` carries colours and `AT`; a window keeps its colours; `*cls #n[,part]` (QL parts 0-4), `*scroll #n`, `*pan #n`; full windows scroll silently; `NEW` and `*mode` close them. The stock view's place. Details: `STATUS.md`, B2 section.
+- **B2:** windows **as streams, in the QL's style** (owner, 2026-11-30): `*window #n,left,top,width,height` opens stream n (4-15) on a chip window; `PRINT #n` carries colours and `AT`; a window keeps its colours; `*cls #n[,part]` (QL parts 0-4), `*scroll #n,rows`, `*pan #n,columns`; full windows scroll silently; `NEW` and `*mode` close them. The stock view's place. Details: `STATUS.md`, B2 section.
   **Built 2026-12-01 (simulator):** `*window #n,left,top,width,height` (streams 4-15, modes 1 and 2), `*cls #n[,part]`,
   `*scroll #n,rows`, `*pan #n,columns` in command bank 2 (`rom-ext/commands/bank-f2.asm`), with the window driver
   (letters, keywords, block graphics, user graphics; `INK`/`PAPER` 0-7, `FLASH`/`BRIGHT`/`INVERSE`/`OVER` 0-1,
@@ -313,10 +313,10 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   bank F0 (`BOX16`, `COPY16`), far-called from F2. **FPGA:** the stop flag and two 16-bit positions of the line engine, an area
   register; not designed or measured. **Not tried on a Pi 400.** Tests: `tests/scld2-draw64.mjs` (73), speed `tests/scld2-draw64-speed.mjs`.
   Details: `SCLD2_REGISTERS.md`, "Built differently, step D3"; `COMMANDS.md`.
-  **Built 2026-12-03 (simulator), step D4 (end of D):** `*window` in modes 1-6 (bank F0), `*cls #n[,part]`, `*scroll`, `*pan` in modes 3-6
+  **Built 2026-12-03 (simulator), step D4 (end of D):** `*window` in modes 1-6 (bank F0), `*cls #n[,part]`, `*scroll #n,rows`, `*pan #n,columns` in modes 3-6
   (bank F1; modes 0-2 handed to bank F2, which is full), limits 64 x 24 / 64 x 48 from the mode; BASIC text and drawing in 3-6 already
   stayed out of open windows (chip `covered[]`; tested). The window letter driver is in bank F0 (one run of `OUT`s): 300 lines of 30
-  letters 674 -> 529 frames (modes 2 and 5). `*save`/`*load` screen in modes 3-6: 6/12/12/24 blocks, `$48` stepped and put back, cell
+  letters 674 -> 539 / 538 frames (modes 2 and 5; F0 holds the stock font from $3D10, a space is 8 zero bytes). `*save`/`*load` screen in modes 3-6: 6/12/12/24 blocks, `$48` stepped and put back, cell
   records in own blocks, block size in the header; mode 6 = 1,189 s of tape, Node: save 104 s, load 123 s. `*stockscreen` not built.
   Tests: `windows.mjs` (85), `windows-picture.mjs`, `scld2-tape.mjs` (40), `scld2-window-speed.mjs`. **FPGA:** see `SCLD2_REGISTERS.md`
   "step D4"; not designed or measured. **Not tried on a Pi 400.** Opus review of D4 due at G4.

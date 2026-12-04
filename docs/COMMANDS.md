@@ -140,12 +140,15 @@ shows only that the hardware's watching does no harm there.
   right). Both are drawn by the chip and also written to stock memory, so `POINT` and `SCREEN$` see them. Mode 0: "J
   Invalid I/O device". [T, `tests/scld2-box.mjs`]
 - **Windows and pictures in modes 3-6 (step D4, 2026-12-03) [T, `tests/windows.mjs`, `tests/windows-picture.mjs`, `tests/scld2-tape.mjs`]:**
-  `*window` (modes 1-6), `*cls #n[,part]`, `*scroll`, `*pan` (modes 3-6) in banks F0 and F1: these banks' names are asked before bank F2's
+  `*window` (modes 1-6), `*cls #n[,part]`, `*scroll #n,rows`, `*pan #n,columns` (modes 3-6) in banks F0 and F1: these banks' names are asked before bank F2's
   (first bank with the name wins), and hand modes 0-2 to F2's own commands. A window is up to 32 x 24, 64 x 24 or 64 x 48 cells
   (the mode); sizes in pixels are 16 bits. BASIC's text and drawing in 3-6 already kept out of open windows (the chip draws
   nothing in the cells of windows 2-7, as `covered[]` did since B2): checked, no new code. Window letters: bank F0's driver sends a
-  plain letter (32-127) in one run of `OUT`s (bank F2's driver does the rest): 300 lines of 30 letters, 674 frames before, 529 now
-  (`tests/scld2-window-speed.mjs`). `*save`/`*load` screen in 3-6: 6, 12, 12, 24 picture blocks of 8K; the video window ($48)
+  plain letter (32-127) in one run of `OUT`s (bank F2's driver does the rest): 300 lines of 30 letters, 674 frames before, 539 (mode 2)
+  and 538 (mode 5) now (`tests/scld2-window-speed.mjs`; 529 was measured with the letters read from the wrong place). F0 keeps
+  the stock font at its own address from $3D10, so the driver reads the same bytes as the home ROM; a letter whose pattern is at
+  $2000-$3D0F goes to F2's driver (a space with the default CHARS is sent as 8 zero bytes: 563 frames without that shortcut).
+  `*pan` by 64 or more in a window clears it all (the old limit of 63 left a column). `*save`/`*load` screen in 3-6: 6, 12, 12, 24 picture blocks of 8K; the video window ($48)
   is stepped 6 banks at a time and put back (errors too); the cell records have their own blocks of 4,608 bytes (1 in modes 3, 4,
   2 in 5, 6); the header holds the block size (8192) and block count; mode 6 is 1,189 s of tape. `*load` of a mode-5 picture
   in mode 0 switches to mode 5 (as for modes 1, 2), windows closed. Limits: the stock screen memory is not saved; `*stockscreen`
