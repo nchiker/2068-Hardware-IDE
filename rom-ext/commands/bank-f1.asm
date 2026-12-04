@@ -25,8 +25,7 @@ MASKP     equ $5C8E
 MASKT     equ $5C90
 PFLAG     equ $5C91
 MODECOUNT equ 7              ; *mode takes 0 to 6 (step D2)
-PICTUREMODES equ 3              ; *save and *load screen take modes 1 and 2 only, until step D4 (modes 3-6 need more
-                                ; tape blocks and records than the one system bank holds: docs/STEP_D_REVIEW.md, finding 6)
+PICTUREMODES equ 7              ; *save and *load screen take modes 1 to 6 (step D4; modes 3-6 have their own tape blocks, below)
 
         BANKHEADER names, 1
 names:  db "mode",0
@@ -159,11 +158,14 @@ setpalette:
 ; ---- *save "name" screen and *load "name" screen (step C3) -------------------------------------------------------
 ; The new picture on tape, as a stock loading screen (owner, 2026-12-01: these words; plain bytes). On tape: a header
 ; of type 4 (stock LOAD passes it by), one block with the mode, the palette and the cell records, then the picture in
-; 8K blocks (3 in mode 1, 6 in mode 2), each straight from or into video memory, so a loading picture builds up as it
-; comes. Header: 0 type, 1-10 name, 11-12 length of all the data, 13-14 the mode, 15-16 how many picture blocks.
+; 8K blocks (3 in mode 1, 6 in mode 2, then 6, 12, 12, 24 in modes 3-6), each straight from or into video memory, so a loading
+; picture builds up as it comes. Header: 0 type, 1-10 name, 11-12 length of all the data (modes 1, 2) or the size of a picture
+; block, 8192 (modes 3-6, where the whole is too long for 16 bits), 13-14 the mode, 15-16 how many picture blocks. Modes 3-6:
+; the second block holds the mode and the palette only, then 1 (modes 3, 4) or 2 (modes 5, 6) blocks of 4,608 bytes of cell
+; records, then the picture. A picture of more than 6 blocks steps the video window ($48) by 6 banks, and puts it back.
 ; The tape routines are the Extension ROM's own (W_TAPE, R_TAPE; Technical Manual 3.2.2.4 and 4.2). An error inside
 ; them (BREAK) is caught, the borrowed slot is put back, and then stock reports it. *load "" takes the first picture.
-; Limits: modes 1 and 2; stock screen memory is not on the tape, so after a load POINT and SCREEN$ see a clear screen.
+; Limits: stock screen memory is not on the tape, so after a load POINT and SCREEN$ see a clear screen.
 TAPEPICTURE equ 4
 R_TAPE    equ $00FC             ; Extension ROM (Technical Manual, figure 3.2.2-2)
 W_TAPE    equ $0068
@@ -186,6 +188,10 @@ TOKSCREEN equ $AA               ; SCREEN$
 REPORTD   equ $0C               ; "D BREAK - CONT repeats"
 REPORTR   equ $1A               ; "R Tape loading error"
 BLOCK     equ $2000
+INFOPAL   equ 1+PALBYTES        ; modes 3-6: the mode and the palette; the cell records follow in blocks of their own
+RECBLK    equ 4608              ; 1,536 cells of 3 bytes: one block in modes 3, 4, two in modes 5, 6
+WBASEAT   equ 30                ; in the system RAM window: video window base ($48) as the command found it, put back at the end
+VWBASE    equ $48               ; the video window's first video memory bank: 6 banks of 8K are in view; a big picture steps it
 
 ; "name" then SCREEN (letters) or SCREEN$, then the end of the statement. Running: DE = the name, BC = its length.
 nameread:
@@ -326,7 +332,71 @@ windowbank:
         pop af
         ret
 
-; The picture's mode must be 1 or 2: A = it, and Z if 1.
+; Picture blocks of 8K for mode A (1-6): A. Clobbers BC, HL.
+blocksof:
+        ld c,a
+        ld b,0
+        ld hl,.table
+        add hl,bc
+        ld a,(hl)
+        ret
+.table: db 0,3,6,6,12,12,24
+; The length of the colours block for the picture's mode: DE. Keeps all but A and the flags.
+infolen:
+        ld de,INFOLEN
+        ld a,VMODE
+        call getreg
+        cp 3
+        ret c
+        ld de,INFOPAL
+        ret
+; BC bytes from the chip's cell records (their index set before) to (HL); and the other way. Lose A, BC, HL.
+recsin: ld a,VRECDATA
+        out (SELECT),a
+.in:    in a,(DATA)
+        ld (hl),a
+        inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,.in
+        ret
+recsout:
+        ld a,VRECDATA
+        out (SELECT),a
+.out:   ld a,(hl)
+        out (DATA),a
+        inc hl
+        dec bc
+        ld a,b
+        or c
+        jr nz,.out
+        ret
+; The video window's base: remember it (window at D) when the command starts, in E (and in the system RAM window, for the
+; load, which closes the window once); put it back (from E) at the end or on an error; step it on by 6 banks.
+keepbase:
+        ld a,VWBASE
+        call getreg
+        ld e,WBASEAT
+        ld (de),a
+        ld e,a                  ; E = the base: it stays in the DE the command keeps on the stack (the window is
+        ret                     ; pointed at video memory while the picture goes, so the system RAM byte is out of view)
+putbase:
+        ld c,e
+        ld b,VWBASE
+        jp setreg
+nextbase:
+        push bc
+        ld a,VWBASE
+        call getreg
+        add a,6
+        ld c,a
+        ld b,VWBASE
+        call setreg
+        pop bc
+        ret
+
+; The picture's mode must be 1 to 6: A = it, and Z if 1.
 needpicture:
         NEEDVIDEO
         ld a,VMODE
@@ -386,7 +456,8 @@ savecmd:
         OPENBANK
         ld hl,8                 ; the name: under the 8 bytes OPENBANK left for CLOSEWINDOW
         add hl,sp
-        push de                 ; D = the window
+        call keepbase
+        push de                 ; D = the window, E = the video window's base
         ; the header
         ld e,0
         ld a,TAPEPICTURE
@@ -395,13 +466,12 @@ savecmd:
         ld bc,NAMELEN
         ldir
         call needpicture        ; A = the mode
-        ld l,a
-        add a,a
-        add a,l
-        ld c,a                  ; blocks: 3 or 6
+        push de                 ; the header's place
+        call blocksof           ; A = the picture's blocks
+        ld c,a
         ld b,0
         push bc
-        ld h,c
+        ld h,a
         ld l,0
         add hl,hl
         add hl,hl
@@ -410,6 +480,12 @@ savecmd:
         add hl,hl               ; blocks * 8192
         ld bc,INFOLEN
         add hl,bc
+        call needpicture
+        cp 3
+        jr c,.len
+        ld hl,8192              ; modes 3-6: the size of a picture block (the whole would not fit in 16 bits)
+.len:   pop bc
+        pop de
         ex de,hl                ; HL = the header, at 11
         ld (hl),e
         inc l
@@ -420,7 +496,6 @@ savecmd:
         inc l
         ld (hl),0
         inc l
-        pop bc
         ld (hl),c
         inc l
         ld (hl),0
@@ -441,18 +516,15 @@ savecmd:
         ld a,b
         or c
         jr nz,.pal
+        call infolen
+        ld a,d
+        cp high INFOLEN
+        jr nz,.bigmode          ; modes 3-6: the cell records follow in blocks of their own
         ld bc,VRECINDEX*256+0
         call setreg
-        ld a,VRECDATA
-        out (SELECT),a
         ld bc,RECBYTES
-.rec:   in a,(DATA)
-        ld (hl),a
-        inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,.rec
+        call recsin
+.bigmode:
         pop de
         push de
         ld ixh,d                ; the header
@@ -467,15 +539,52 @@ savecmd:
         push de
         ld ixh,d
         ld ixl,INFO
-        ld de,INFOLEN
+        call infolen
         ld a,$FF
         ld bc,W_TAPE
         call tapecall
         jp nc,.fail
         call needpicture
-        ld b,a
-        add a,a
-        add a,b
+        cp 3
+        jr c,.pictures
+        ld b,1                  ; modes 3-6: the cell records, 4,608 bytes to a block: 1 (modes 3, 4) or 2 (5, 6)
+        cp 5
+        jr c,.recs
+        inc b
+.recs:  push bc
+        ld bc,VRECINDEX*256+0
+        call setreg
+        pop bc
+.rec1:  push bc
+        pop hl
+        pop de
+        push de
+        push hl
+        ld h,d
+        ld l,INFO
+        ld bc,RECBLK
+        call recsin
+        call second
+        pop bc
+        pop de
+        push de
+        push bc
+        ld ixh,d
+        ld ixl,INFO
+        ld de,RECBLK
+        ld a,$FF
+        ld bc,W_TAPE
+        call tapecall
+        pop bc
+        jp nc,.fail
+        djnz .rec1
+.pictures:
+        pop de
+        push de
+        ld bc,VWBASE*256+0
+        call setreg             ; the picture from its first bank
+        call needpicture
+        call blocksof
         ld b,a                  ; blocks
         ld c,VIDEOBANK
 .block: push bc
@@ -495,8 +604,14 @@ savecmd:
         pop bc
         jp nc,.fail
         inc c
-        djnz .block
+        ld a,c
+        cp VIDEOBANK+6
+        jr nz,.more
+        ld c,VIDEOBANK          ; 6 banks are in view: on to the next 6
+        call nextbase
+.more:  djnz .block
         pop de
+        call putbase
         CLOSEWINDOW
         ld hl,NAMELEN
         add hl,sp
@@ -504,6 +619,7 @@ savecmd:
         DONE
 .fail:  pop de
         ld ixl,a
+        call putbase
         CLOSEWINDOW
         ld a,ixl
         jp tapefail
@@ -526,6 +642,7 @@ loadcmd:
         OPENBANK
         ld hl,8
         add hl,sp
+        call keepbase
         push de
         ld e,NAMEAT             ; the name asked for, into the window
         ld bc,NAMELEN
@@ -565,9 +682,16 @@ loadcmd:
         djnz .same
 .found: pop de
         push de
+        ld h,d
+        ld l,13
+        ld a,(hl)               ; the mode, from the header: modes 3-6 have a shorter colours block
         ld ixh,d
         ld ixl,INFO
         ld de,INFOLEN
+        cp 3
+        jr c,.shortinfo
+        ld de,INFOPAL
+.shortinfo:
         ld a,$FF
         scf
         ld bc,R_TAPE
@@ -590,6 +714,9 @@ loadcmd:
         ld b,SYSHIGH
         ld c,0
         OPENBANK
+        ld e,WBASEAT
+        ld a,(de)
+        ld e,a
         push de
         ld h,d
         ld l,INFO+1
@@ -605,22 +732,51 @@ loadcmd:
         ld a,b
         or c
         jr nz,.pal
+        call needpicture
+        cp 3
+        jr nc,.bigrecs
         ld bc,VRECINDEX*256+0
         call setreg
-        ld a,VRECDATA
-        out (SELECT),a
         ld bc,RECBYTES
-.rec:   ld a,(hl)
-        out (DATA),a
-        inc hl
-        dec bc
-        ld a,b
-        or c
-        jr nz,.rec
+        call recsout
+        jr .pictures
+.bigrecs:
+        ld b,1                  ; modes 3-6: the cell records come in 4,608-byte blocks: 1 (modes 3, 4) or 2 (5, 6)
+        cp 5
+        jr c,.recs
+        inc b
+.recs:  push bc
+        ld bc,VRECINDEX*256+0
+        call setreg
+        pop bc
+.rec1:  pop de
+        push de
+        push bc
+        ld ixh,d
+        ld ixl,INFO
+        ld de,RECBLK
+        ld a,$FF
+        scf
+        ld bc,R_TAPE
+        call tapecall
+        pop bc
+        jp nc,.fail
+        pop de
+        push de
+        push bc
+        ld h,d
+        ld l,INFO
+        ld bc,RECBLK
+        call recsout
+        pop bc
+        djnz .rec1
+.pictures:
+        pop de
+        push de
+        ld bc,VWBASE*256+0
+        call setreg             ; the picture from its first bank
         call needpicture
-        ld b,a
-        add a,a
-        add a,b
+        call blocksof
         ld b,a
         ld c,VIDEOBANK
 .block: pop de
@@ -638,8 +794,14 @@ loadcmd:
         pop bc
         jp nc,.fail
         inc c
-        djnz .block
+        ld a,c
+        cp VIDEOBANK+6
+        jr nz,.more
+        ld c,VIDEOBANK          ; 6 banks are in view: on to the next 6
+        call nextbase
+.more:  djnz .block
         pop de
+        call putbase
         CLOSEWINDOW
         ld hl,NAMELEN
         add hl,sp
@@ -648,6 +810,7 @@ loadcmd:
 .bad:   xor a
 .fail:  pop de
         ld ixl,a
+        call putbase
         CLOSEWINDOW
         ld a,ixl
         jp tapefail

@@ -135,6 +135,68 @@ console.log(`  mode 1 on tape: ${seconds.toFixed(0)} s from the first edge to th
     `${got.slice(-30)} mode ${n.added.video.mode} first difference ${firstDiff(n.added.video.ram.subarray(0, 176 * 256), top)}`);
 }
 
+// ---- modes 3-6 (step D4): the picture is 6, 12, 12 or 24 blocks of 8K; the cell records have blocks of their own (4,608
+// bytes: 1 block in modes 3, 4 and 2 in modes 5, 6); the header holds the block size (8192) and the block count. The
+// program that saves or loads ends by POKEing 60000 (a 64-column screen has no stock text to read the report from).
+// Mode 3 and mode 6 are each saved and loaded once (mode 6 is about 17.5 minutes of simulated tape each way).
+const GEOMETRY = { 3: { blocks: 6, cells: 1536, lines: 176, lineBytes: 256, recBlocks: 1 }, 6: { blocks: 24, cells: 3072, lines: 368, lineBytes: 512, recBlocks: 2 } };
+const RESULT = 60000, ERRNR = 0x5C3A, VWBASE = 0x48;
+const bigRecords = (m, cells) => Uint8Array.from({ length: cells * 3 }, (_, i) => { const r = m.added.video.record(Math.floor(i / 3)); return [r.ink, r.paper, r.flags][i % 3]; });
+function finished(m, frames) {
+  for (let n = 0; n < frames && m.memory.ram[RESULT] !== 1; n += 50) run(m, 50);
+  return m.memory.ram[RESULT] === 1 && m.memory.ram[ERRNR] === 255;
+}
+for (const mode of (process.env.BIG_MODES ?? '3,6').split(',').map(Number)) {
+  const g = GEOMETRY[mode], started = Date.now();
+  const m = fitted();
+  enter(m, `*mode ${mode}`);
+  enter(m, mode === 3 ? '{INK} 9: {PAPER} 14: {CLS} : {CIRCLE} {INK} 3;256,88,70: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"'
+    : '{INK} 200: {PAPER} 100: {CLS} : {CIRCLE} {INK} 3;256,180,150: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"');
+  m.added.video.write(VWBASE, 3);                           // the video window's base as the command finds it: it must be put back
+  const edges = recorder(m);
+  enter(m, `10 *save "big" screen: {POKE} ${RESULT},1`);
+  m.memory.ram[RESULT] = 0;
+  enter(m, '{GO TO} 10', 60);                                // (the editor lists the program at the top: the picture is taken after)
+  const cut = g.lines * g.lineBytes, bytes = g.blocks * 8192, cutCells = g.cells - 2 * 64;
+  const want = { picture: Uint8Array.from(m.added.video.ram.subarray(0, bytes)), palette: palette(m), records: bigRecords(m, g.cells) };
+  chord(m, ['A']);
+  const ok = finished(m, g.blocks * 3400 + 10000);
+  const b = decode(edges);
+  const expectBlocks = 2 + g.recBlocks + g.blocks;
+  check(`mode ${mode}: *save "big" screen finishes, the video window base is back at 3`, ok && m.added.video.windowBase === 3 && m.added.memory.slots.every((x) => x === 0xFF), `${ok} base ${m.added.video.windowBase}`);
+  check(`mode ${mode}: the tape holds ${expectBlocks} blocks: header, colours, ${g.recBlocks} of cell records, ${g.blocks} of picture; checksums good`,
+    b.length === expectBlocks && b.every((x) => xor(x) === 0), b.map((x) => x.length).join(','));
+  const [header, info, ...rest] = b;
+  check(`mode ${mode}: header: type 4, "big", block size 8192, mode ${mode}, ${g.blocks} blocks`,
+    header?.[0] === 0 && header[1] === 4 && String.fromCharCode(...header.subarray(2, 12)) === 'big       ' && (header[12] | header[13] << 8) === 8192 && header[14] === mode && header[16] === g.blocks,
+    header && [...header].join(','));
+  check(`mode ${mode}: colours block holds the mode and the palette only`, info?.length === 771 && info[1] === mode && same(info.subarray(2, 770), want.palette), `${info?.length}`);
+  const recBytes = Uint8Array.from(rest.slice(0, g.recBlocks).flatMap((x) => [...x.subarray(1, x.length - 1)]));
+  check(`mode ${mode}: the cell records are in ${g.recBlocks} block(s) of 4,608 bytes`, rest.slice(0, g.recBlocks).every((x) => x.length === 4610) && same(recBytes, want.records), `${firstDiff(recBytes, want.records)}`);
+  const pic = rest.slice(g.recBlocks), onTape = Uint8Array.from(pic.flatMap((x) => [...x.subarray(1, 8193)]));
+  check(`mode ${mode}: picture blocks: video memory as shown (top ${g.lines} lines)`, pic.length === g.blocks && same(onTape.subarray(0, cut), want.picture.subarray(0, cut)), `${firstDiff(onTape, want.picture)}`);
+  console.log(`  mode ${mode}: save took ${((Date.now() - started) / 1000).toFixed(0)} s in Node; ${((edges.at(-1) - edges[0]) / 3528000).toFixed(0)} s of tape`);
+  // back, on another machine that starts in mode 0
+  const t1 = Date.now();
+  const n = fitted();
+  n.added.video.write(VWBASE, 5);
+  const stockBlocks = [blk(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blk(0xFF, [1, 2, 3, 4])];
+  const error = n.tape.insert(toTap([...stockBlocks, ...b]));
+  check(`mode ${mode}: the decoded tape (after a stock CODE block) can be inserted`, !error, error);
+  enter(n, `10 *load "" screen: {POKE} ${RESULT},1`);
+  n.memory.ram[RESULT] = 0;
+  enter(n, '{GO TO} 10', 60);
+  const loaded = finished(n, g.blocks * 3400 + 10000);
+  const v = n.added.video, got = Uint8Array.from(v.ram.subarray(0, bytes));
+  check(`mode ${mode}: *load "" screen in mode 0: report 0 OK, mode ${mode}, window base back at 5, borrowed slot back`, loaded && v.mode === mode && v.windowBase === 5 && n.added.memory.slots.every((x) => x === 0xFF), `${loaded} mode ${v.mode} base ${v.windowBase}`);
+  check(`mode ${mode}: ... the picture is the saved one (top ${g.lines} lines), byte for byte`, same(got.subarray(0, cut), want.picture.subarray(0, cut)), `first difference at ${firstDiff(got, want.picture)}`);
+  check(`mode ${mode}: ... and its palette and cell records (FLASH included)`, same(palette(n), want.palette) && same(bigRecords(n, g.cells).subarray(0, cutCells * 3), want.records.subarray(0, cutCells * 3)), `${firstDiff(bigRecords(n, g.cells), want.records)}`);
+  n.memory.ram[RESULT] = 0;
+  enter(n, `{POKE} ${RESULT},{PEEK} ${RESULT}+6*7-42+1`);
+  check(`mode ${mode}: BASIC carries on after the load`, n.memory.ram[RESULT] === 1);
+  console.log(`  mode ${mode}: load took ${((Date.now() - t1) / 1000).toFixed(0)} s in Node`);
+}
+
 // ---- the demo tape (demos/scld2-picture.tap), as the owner would load it ----------------------------------------
 {
   const m = fitted();
