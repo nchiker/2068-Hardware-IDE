@@ -4,9 +4,11 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { EXROM_TAPE } from '../core/command-hw.js';
 
 const HERE = fileURLToPath(new URL('commands/', import.meta.url));
 const NAMES = fileURLToPath(new URL('.', import.meta.url));
+const DEMOS = fileURLToPath(new URL('../demos/', import.meta.url));      // storage.inc: the storage part's registers, shared with the demo
 const OUT = fileURLToPath(new URL('../out/rom-ext/', import.meta.url));
 const BANK = 0x2000, HOME_BYTES = 0x4000;
 // The way out of the gate uses two places in HOME, chosen on purpose: any HOME ROM the banks run with must have
@@ -52,6 +54,39 @@ const RELIED_ON = {
   0x13D0: [0xCD, 0x6B, 0x13],                        // CLOSEGOON: CALL SEARCH
 };
 
+// The first bytes at each Extension ROM address the tape door relies on (step E3; the hardware checks the same ones, core/command-hw.js).
+export const RELIED_ON_EXROM = {
+  ...EXROM_TAPE,                                     // W_TAPE $0068: LD HL,W_BORD : PUSH HL; R_TAPE $00FC: INC D : EX AF,AF' : DEC D : DI
+  0x00E5: [0xF5, 0x3A, 0x48, 0x5C],                  // W_BORD: where a handled call returns to (border, interrupts on, BREAK)
+  0x0077: [0x13, 0xDD, 0x2B],                        // W_TAPE after its first instructions: INC DE : DEC IX
+  0x00FF: [0xF3, 0x3E, 0x0F],                        // R_TAPE after its first instructions: DI : LD A,$0F
+};
+export function checkExrom(ex) {
+  for (const [at, bytes] of Object.entries(RELIED_ON_EXROM)) {
+    if (!bytes.every((v, i) => ex[Number(at) + i] === v)) throw new Error(`this Extension ROM will not do: other bytes at $${Number(at).toString(16)}`);
+  }
+}
+
+// The space above the gate (step E0, decision 14): a bank's code may run from the gate's end to $3C88 (the owner's limit; stock's own tape messages
+// are at $3C89-$3CDB). From $3D00 up, stock reads the letter shapes: banks that print themselves keep a copy there (F0 from $3D10 after its
+// door bytes, F2 from $3D00); in the others the bytes are $FF. A byte test cannot tell code from filler, so this checks what must be
+// filler or font; the banks' own ASSERTs check that code ends at the limit and does not overlap the gate. Out: free bytes above the gate.
+export const UPPER_START = LEAVE_AT + 1, UPPER_LIMIT = 0x3C88, FONT_AT = 0x3D00;
+export function checkUpper(banks, symbols, stockHome, fontBanks) {
+  const free = [];
+  banks.forEach((bank, n) => {
+    const at = (a) => a - BANK, filler = (from, to) => bank.subarray(at(from), at(to + 1)).every((v) => v === 0xFF);
+    if (!filler(UPPER_LIMIT + 1, FONT_AT - 1)) throw new Error(`bank ${n}: code or data between $${(UPPER_LIMIT + 1).toString(16)} and $3CFF`);
+    const font = fontBanks[n];                                 // where the font copy starts in this bank, or undefined
+    if (font === undefined) { if (!filler(FONT_AT, 0x3FFF)) throw new Error(`bank ${n}: bytes in $3D00-$3FFF, where only a font copy belongs`); }
+    else if (!Buffer.from(bank.subarray(at(font), at(0x4000))).equals(Buffer.from(stockHome.subarray(font, 0x4000)))) throw new Error(`bank ${n}: the font copy from $${font.toString(16)} is not stock's`);
+    let top = UPPER_LIMIT;
+    while (top >= UPPER_START && bank[at(top)] === 0xFF) top--;
+    free.push(UPPER_LIMIT - Math.max(top, UPPER_START - 1));
+  });
+  return free;
+}
+
 // Does this HOME ROM hold what the banks and the hardware rely on? For the stock ROM, and for every other HOME
 // the banks are to run with. Throws, saying where, if not.
 export function checkHome(home) {
@@ -66,8 +101,9 @@ export function checkHome(home) {
 }
 
 // sources: one .asm file for each bank, from 0 up. -> { rom, banks, leaveAt, popAfRet, symbols: [per bank] }
-export function buildCommands(stockHome, sources = SOURCES) {
+export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   checkHome(stockHome);
+  if (stockEx) checkExrom(stockEx);
   const leaveAt = LEAVE_AT, popAfRet = POP_AF_RET;
   mkdirSync(OUT, { recursive: true });
   const banks = [], symbols = [];
@@ -83,7 +119,7 @@ export function buildCommands(stockHome, sources = SOURCES) {
       if (symbols[f2n][label] === undefined) throw new Error(`bank-f2.asm has no label "${label}" (for -D${def})`);
       return `-D${def}=${symbols[f2n][label]}`;
     }) : [];
-    execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, `--inc=${NAMES}`, `-DLEAVEAT=${leaveAt}`, `-DPOPAFRET=${popAfRet}`,
+    execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, `--inc=${NAMES}`, `--inc=${DEMOS}`, `-DLEAVEAT=${leaveAt}`, `-DPOPAFRET=${popAfRet}`,
       `-DBANK=${n}`, ...(n === f2n ? [] : f2), `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
     banks[n] = Uint8Array.from(readFileSync(`${OUT}${name}.bin`));
     const table = {};
@@ -95,14 +131,19 @@ export function buildCommands(stockHome, sources = SOURCES) {
   for (const [n, bank] of banks.entries()) {
     if (symbols[n].gateend !== leaveAt || !gateBytes(bank).equals(gateBytes(banks[0]))) throw new Error(`bank ${n}: its gate is not the same as bank 0's`);
   }
+  // Only the four banks of the lab are checked above the gate; a test's extra bank follows the same rule except that it has no font copy.
+  const fontBanks = { 0: 0x3D10, [f2n]: 0x3D00 };
+  const freeAbove = checkUpper(banks, symbols, stockHome, fontBanks);
   const rom = new Uint8Array(banks.length * BANK);
   banks.forEach((b, n) => rom.set(b, n * BANK));
-  return { rom, banks, leaveAt, popAfRet, gate, symbols };
+  return { rom, banks, leaveAt, popAfRet, gate, symbols, freeAbove };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { rom, banks, symbols } = buildCommands(Uint8Array.from(readFileSync(new URL('../roms/ts2068-0.rom', import.meta.url))));
+  const { rom, banks, symbols, freeAbove } = buildCommands(Uint8Array.from(readFileSync(new URL('../roms/ts2068-0.rom', import.meta.url))), SOURCES,
+    Uint8Array.from(readFileSync(new URL('../roms/ts2068-1.rom', import.meta.url))));
   writeFileSync(new URL('../roms/commands.bin', import.meta.url), rom);
   console.log(`roms/commands.bin: ${banks.length} banks, ${rom.length} bytes`);
+  console.log('free bytes above the gate ($3046-$3C88): ' + freeAbove.map((v, n) => `F${n} ${v}`).join(', '));
   console.log('free bytes before the gate: ' + symbols.map((t, n) => `F${n} ${t.GATE - t.codeend}`).join(', '));
 }

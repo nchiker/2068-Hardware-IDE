@@ -36,6 +36,12 @@ export function createDoors({ startup = () => {}, mapper = null } = {}) {
     return true;
   }
 
+  // Does the processor see the EXROM (not HOME, a memory slot or a cartridge) in chunk 0, and nothing else paged there? The
+  // tape door's condition (core/command-hw.js): $F4 exactly 1 (chunk 0 only; stock's tape code writes 1) and the EXROM signal.
+  function exromInChunk0() {
+    return stock.f4 === 1 && bus.signals.exrom && !stock.exCart[0] && (mapper === null || mapper.slots[0] === STOCK);
+  }
+
   // A door: fn(addr) before the fetch at any of these addresses. home: the chunks that must show HOME for it to act
   // (0: always; the part then decides).
   const install = ({ at, home, fn }) => bus.watchFetches(at, home ? (addr) => { if (homeIn(home)) fn(addr); } : fn);
@@ -65,6 +71,7 @@ export function createDoors({ startup = () => {}, mapper = null } = {}) {
     name: 'doors',
     seen,
     homeIn,
+    exromInChunk0,
     add(door) { if (bus) install(door); else pending.push(door); },
     attach(b) {
       bus = b;

@@ -185,8 +185,6 @@ ERRSP     equ $5C3D
 ERRNR     equ $5C3A
 TVFLAG    equ $5C3C
 TOKSCREEN equ $AA               ; SCREEN$
-REPORTD   equ $0C               ; "D BREAK - CONT repeats"
-REPORTR   equ $1A               ; "R Tape loading error"
 BLOCK     equ $2000
 INFOPAL   equ 1+PALBYTES        ; modes 3-6: the mode and the palette; the cell records follow in blocks of their own
 RECBLK    equ 4608              ; 1,536 cells of 3 bytes: one block in modes 3, 4, two in modes 5, 6

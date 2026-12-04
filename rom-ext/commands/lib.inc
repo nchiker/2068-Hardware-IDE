@@ -26,6 +26,17 @@ RECDATA   equ 8
 OPOUT     equ 0                 ; what a driver is asked: B on entry
 OPIN      equ 1
 OPCLOSE   equ 2
+; The tape door's entries in bank 3 (core/command-hw.js TAPE_W_ENTRY, TAPE_R_ENTRY), and the way out of the gate that does not go through
+; stock's POP AF : RET in chunk 0 (the Extension ROM may be there): the gate's "ld a,LEAVEREG" inside leave. The next fetch is stock's RET at $3045.
+TAPEW     equ $2009
+TAPER     equ $200C
+LEAVENOW  equ LEAVEAT-6
+; The reports a bank raises itself (the byte after RST 8)
+REPORTD   equ $0C               ; "D BREAK - CONT repeats"
+REPORTF   equ $0E               ; "F Invalid file name"
+REPORTJ   equ $12               ; "J Invalid I/O device"
+REPORT4   equ $03               ; "4 Out of memory"
+REPORTR   equ $1A               ; "R Tape loading error"
 STREAMS   equ 19                ; streams -3 to 15 in STRMS
 PROTECT   equ $19               ; the window registers (window.inc): protection of the slots
 SLOTREG   equ $10               ; + slot number: the low byte

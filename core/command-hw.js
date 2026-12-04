@@ -18,6 +18,14 @@
 // space letter): a fetch there brings bank 0 in, which has a JP at each; CLOSE passes $13CD, where three bytes of
 // ours ("JP $2009") show until bank 0 is reached; an error read at $0055 while a bank is in puts slot 1 and the
 // chosen register back. In an FPGA these are more address comparisons on M1 fetches and one more patch address.
+// The tape door (step E3; docs/STORAGE.md, docs/STEP_E_PLAN.md section 4): the Extension ROM's own tape routines W_TAPE ($0068) and
+// R_TAPE ($00FC) are called by stock SAVE, LOAD, VERIFY and MERGE. A fetch at either, with $F4 exactly 1 (the EXROM in chunk 0,
+// nothing else paged), the EXROM signal on, no cartridge there, no memory slot over chunk 0, NO COMMAND BANK SHOWN (F1's tapecall calls
+// W_TAPE with a bank in; E0 review finding 1) and the EXROM bytes as expected, shows "JP $2009" / "JP $200C" over those bytes IN THE EXROM
+// IMAGE (whatever chunk 0 shows) and brings in bank 3 (the storage bank). It enters through enter(), so the chosen register is kept
+// (E0 review finding 2). Bank 3 decides: a name that starts "c:" goes to the storage part, anything else is passed on to the EXROM.
+// In an FPGA: two more address comparators on M1 fetches, gated by $F4 = 1, the EXROM signal and "no bank shown", and two more
+// three-byte patches (the same logic as the close door).
 // "NEW turns new parts off" and the fetch watching itself are the door part's: core/doors.js.
 //
 // How it could be built in an FPGA: comparisons on the address during instruction fetches, a few bits of state,
@@ -29,13 +37,17 @@ import { STOCK } from './mapper.js';
 
 export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 2;
 export const CMD = { door: 0x30, leave: 0x31, bank: 0x32, index: 0x33, data: 0x34, banks: 0x35, version: 0x36 };
-export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4 };
+export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5 };
 export const TRAP = 0x0008, ENTRY = 0x2000, RETURN_DOOR = 0x3D00;
 // Channels (docs/MACHINE_PLAN.md 2.9, docs/CHANNELS_REVIEW.md): a channel record's output and input addresses are
 // these two font bytes of the space letter (stock never fetches there); bank 0 has a JP at each. CLOSE on any
 // stream passes $13CD, where stock looks up the letter: there the three bytes read "JP $2009" (bank 0's close)
 // until the fetch from $2009, as door 1 does at $0008.
 export const CHANNEL_OUT = 0x3D03, CHANNEL_IN = 0x3D06, CLOSE_DOOR = 0x13CD, CLOSE_ENTRY = 0x2009;
+// The tape door: the Extension ROM's W_TAPE and R_TAPE, and where bank 3 (storage, bank-f3.asm) has its entries. EXROM_TAPE: the bytes
+// the door relies on at those addresses (checked when it acts; the build checks the same, commands-build.mjs).
+export const W_TAPE = 0x0068, R_TAPE = 0x00FC, TAPE_BANK = 3, TAPE_W_ENTRY = 0x2009, TAPE_R_ENTRY = 0x200C;
+export const EXROM_TAPE = { [W_TAPE]: [0x21, 0xE5, 0x00, 0xE5], [R_TAPE]: [0x14, 0x08, 0x15, 0xF3] };
 // Stock's error handler after it has read the error number: an error raised inside a command bank (a plain RST 8)
 // leaves through here with the bank still in. Slot 1 and the chosen register are put back (the review's insurance).
 export const ERROR_READ = 0x0055;
@@ -50,21 +62,28 @@ export function createCommandHardware({ mapper, doors }) {
   let bus, ports = null;
   let noted = false, inside = false, door = 0, saved = 0, index = 0;
   // The three bytes put over a HOME address until the fetch from their target: { at, target }, or null.
-  let patch = null, from = null, patched = null;
-  const seen = { entries: [0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
+  let patch = null, from = null, patched = null, chunk0 = null;
+  const seen = { entries: [0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
 
   const HOME_16K = 0b11;
   const stockInFirst16K = () => doors.homeIn(HOME_16K);
   const forget = () => { patch = null; noted = false; inside = false; door = 0; };
 
-  function enter(which) {
+  // The tape door acts only in the state above, and only with the Extension ROM the door was made for.
+  function tapeDoor(addr) {
+    return doors.exromInChunk0() && mapper.command === null && mapper.romBanks > TAPE_BANK && chunk0 !== null
+      && EXROM_TAPE[addr].every((v, i) => chunk0[addr + i] === v);
+  }
+
+  function enter(which, at = 0, target = 0, bank = 0) {
     door = which;
     noted = false;
     seen.entries[which]++;
     saved = ports?.selected ?? 0;
     inside = true;
-    patch = which === DOOR.statement ? { at: TRAP, target: ENTRY } : which === DOOR.close ? { at: CLOSE_DOOR, target: CLOSE_ENTRY } : null;
-    mapper.showCommand(0);                                 // remaps: mapMemory below puts the three bytes in
+    patch = which === DOOR.statement ? { at: TRAP, target: ENTRY } : which === DOOR.close ? { at: CLOSE_DOOR, target: CLOSE_ENTRY }
+      : which === DOOR.tape ? { at, target } : null;
+    mapper.showCommand(bank);                                 // remaps: mapMemory below puts the three bytes in
   }
 
   function fetched(addr) {
@@ -78,6 +97,8 @@ export function createCommandHardware({ mapper, doors }) {
       if (stockInFirst16K()) enter(DOOR.channel);
     } else if (addr === CLOSE_DOOR) {
       if (stockInFirst16K()) enter(DOOR.close);
+    } else if (addr === W_TAPE || addr === R_TAPE) {
+      if (tapeDoor(addr)) enter(DOOR.tape, addr, addr === W_TAPE ? TAPE_W_ENTRY : TAPE_R_ENTRY, TAPE_BANK);
     } else if (addr === ERROR_READ) {
       if (inside) {
         seen.errors++;
@@ -95,9 +116,10 @@ export function createCommandHardware({ mapper, doors }) {
     // Bus device.
     attach(b) {
       bus = b;
-      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ], home: 0, fn: fetched });
+      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY], home: 0, fn: fetched });
     },
     mapMemory(map) {
+      chunk0 = map.read[0];
       if (patch === null) return;
       const home = map.read[0];
       if (home !== from || patched.at !== patch.at) {
