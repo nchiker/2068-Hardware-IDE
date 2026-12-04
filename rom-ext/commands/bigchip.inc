@@ -1,6 +1,6 @@
 ; Windows in modes 3-6 (step D4): what bank F0's *window and bank F1's *cls, *scroll and *pan share: the chip's names and
 ; its register set, window and window records, as in bank F2 (which is full). The names of F0 and F1 come before F2's (the first
-; bank with a name wins); modes 0-2 are handed over to bank F2's own commands, untouched (a jump through the gate; F2_WINDOW
+; bank with a name wins); modes 0-2 are handed over to bank F2's own commands, untouched (a jump through the gate; F2_CLS
 ; and so on come from the build). The including bank defines VMODE, VREGSET, VPINDEX, VPDATA and ATTRP. In modes 3-6 a window is up to 64 x 24 or 64 x 48 cells, so sizes in pixels need 16 bits.
 VCOMMAND  equ $52
 VWINDOW   equ $53

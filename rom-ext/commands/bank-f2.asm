@@ -1,5 +1,5 @@
 ; Command bank $F2: windows, in the QL's style (docs/MACHINE_PLAN.md 4.4 B2; decisions in docs/STATUS.md).
-;   *window #n,left,top,width,height   stream n (4-15) onto a window of the SCLD 2 (modes 1 and 2; modes 3-6 are bank F0's, bigwindow.inc)
+;   (*window is bank F0's, bigwindow.inc, in every mode)
 ;   *cls #n[,part]                     clear the window: 0 all, 1 above the cursor line, 2 below it, 3 the line,
 ;                                      4 from the cursor to the end of the line
 ;   *scroll #n,rows                    move the window's contents down (up if negative); the paper fills in
@@ -48,9 +48,7 @@ FLAGS     equ $5C3B
 TOKENS    equ $0098             ; stock's keyword table, in chunk 0 (in view while this bank is in)
 
         BANKHEADER names, 1
-names:  db "window",0
-        dw window
-        db "cls",0
+names:  db "cls",0
         dw cls
         db "scroll",0
         dw scroll
@@ -260,134 +258,6 @@ needmode:
         cp 3
         jp nc,refused
         ret
-
-; ---- *window #n,left,top,width,height -------------------------------------------------------------------------------
-window: HASH
-        NUMBER
-        COMMA
-        NUMBER
-        COMMA
-        NUMBER
-        COMMA
-        NUMBER
-        COMMA
-        NUMBER
-        call ends
-        TAKEBYTE
-        push af                 ; height
-        TAKEBYTE
-        push af                 ; width
-        TAKEBYTE
-        push af                 ; top
-        TAKEBYTE
-        push af                 ; left
-        TAKEBYTE                ; the stream
-        cp 4
-        jp c,refused            ; 0-3 are stock's
-        cp 16
-        jp nc,outofrange
-        ld c,a
-        call needmode
-        ; The place: 1 cell at least, inside the 32 x 24 picture.
-        pop af
-        ld l,a                  ; L = left
-        pop af
-        ld h,a                  ; H = top
-        pop af
-        ld e,a                  ; E = width
-        pop af
-        ld d,a                  ; D = height
-        ld a,e
-        or a
-        jp z,outofrange
-        add a,l
-        jp c,outofrange
-        cp 33
-        jp nc,outofrange
-        ld a,d
-        or a
-        jp z,outofrange
-        add a,h
-        jp c,outofrange
-        cp 25
-        jp nc,outofrange
-        push hl                 ; left, top
-        push de                 ; width, height
-        ; Which window: the stream's own if it is one already, else the first closed one.
-        ld a,c
-        push bc
-        call streamrec
-        pop bc
-        jr z,.have
-        ld b,FIRSTWIN
-.find:  ld a,b
-        push de
-        call chipon
-        ld a,R_WIDTH
-        call recget
-        push af
-        call chipoff            ; (it does not keep A)
-        pop af
-        pop de
-        or a
-        jr z,.found
-        inc b
-        ld a,b
-        cp LASTWIN+1
-        jr c,.find
-        jp refused              ; all six in use
-.found: ld a,b
-.have:  ; A = the window, C = the stream. Put the stream on a channel "w" of this bank, the window in its record.
-        push af
-        ld l,a
-        ld h,0
-        ld a,c
-        ld c,LETTER_W
-        ld b,BANK
-        ld de,driver
-        FARCALL 0,CHANOPEN      ; a stream already a window: its old channel closed first (its window freed)
-        pop af
-        call chipon             ; D = the program's register set
-        pop hl                  ; L = width, H = height
-        pop bc                  ; C = left, B = top
-        push de
-        ld a,R_LEFT
-        call recput
-        ld c,b
-        ld a,R_TOP
-        call recput
-        ld c,l
-        ld a,R_WIDTH
-        call recput
-        ld c,h
-        ld a,R_HEIGHT
-        call recput
-        ld a,(ATTRP)            ; its colours to start with: the permanent ones
-        and 7
-        ld c,a
-        ld a,R_INK
-        call recput
-        ld a,(ATTRP)
-        rrca
-        rrca
-        rrca
-        and 7
-        ld c,a
-        ld a,R_PAPER
-        call recput
-        ld c,SCROLLS
-        ld a,R_FLAGS
-        call recput
-        ld c,0
-        ld a,R_WAITING
-        call recput
-        ld a,R_SPACE
-        call recput
-        ld a,CLEARCMD
-        call command            ; cleared to its paper, cursor at the top left
-        pop de
-        call chipoff
-        DONE
 
 ; ---- *cls #n[,part] ------------------------------------------------------------------------------------------------
 cls:    HASH

@@ -88,6 +88,14 @@ const row = (m, r, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (lit(m, 
   check('*mode closes every window and its stream', stream(m, 5) === 0 && m.added.video.windowRecord(3)[2] === 0);
   const mode0 = enter(m, '*window #4,0,0,4,4');
   check('*window in mode 0: "J Invalid I/O device"', /J Invalid I\/O device/.test(mode0), mode0);
+  // F0 reads the statement in every mode and refuses mode 0 itself: a program line is accepted, and runs in mode 5.
+  const line0 = enter(m, '10 *window #4,0,0,10,5');
+  const prog = word(m, 0x5C53);
+  check('a line "10 *window #4,0,0,10,5" typed in mode 0 is accepted: stored as line 10, no syntax error', m.memory.ram[prog] === 0 && m.memory.ram[prog + 1] === 10 && !/Nonsense/.test(line0), line0);
+  enter(m, '*mode 5');
+  enter(m, '{RUN}');
+  const w5 = m.added.video.windowRecord(2);
+  check('RUN after *mode 5 opens the window: chip window 2 at 0,0, 10 x 5; stream 4 open', w5[0] === 0 && w5[1] === 0 && w5[2] === 10 && w5[3] === 5 && stream(m, 4) !== 0, [...w5.slice(0, 4)].join());
 }
 
 // ---- a window's letters are the font's letters (modes 1 and 2: the cell's 8 lines; modes 3-6 below, from the frame).

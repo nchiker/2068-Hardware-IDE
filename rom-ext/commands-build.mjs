@@ -75,7 +75,7 @@ export function buildCommands(stockHome, sources = SOURCES) {
   const f2n = sources.findIndex((s) => /bank-f2\.asm$/.test(s));
   if (f2n < 0) throw new Error('no bank-f2.asm among the sources');
   const order = sources.map((_, n) => n).sort((a, b) => (b === f2n) - (a === f2n) || a - b);
-  const F2_ENTRIES = { window: 'F2_WINDOW', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN', streamrec: 'F2_STREAMREC', driver: 'F2_DRIVER' };
+  const F2_ENTRIES = { cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN', streamrec: 'F2_STREAMREC', driver: 'F2_DRIVER' };
   for (const n of order) {
     const source = sources[n];
     const name = source.split('/').at(-1).replace(/\.asm$/, '');

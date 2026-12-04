@@ -1,6 +1,6 @@
 ; *window in modes 1-6 (step D4), in bank F0. Needs bigchip.inc.
 ; ---- *window #n,left,top,width,height ----------------------------------------------------------------------------
-; Modes 1 to 6 here (mode 0 goes to bank F2, which reports "J Invalid I/O device" after reading the statement). The
+; Every mode reads the statement here; mode 0 then reports "J Invalid I/O device" (bank F2 no longer has *window). The
 ; window's channel has this bank's driver (bigdrv.inc), which is cheaper for a plain letter than bank F2's.
 R_INK     equ 6
 R_PAPER   equ 7
@@ -12,14 +12,7 @@ FIRSTWIN  equ 2
 LASTWIN   equ 7
 LETTER_W  equ 'w'
 bigwindow:
-        ld a,VMODE
-        call getreg
-        or a
-        jr nz,.go
-        PUSHC F2_WINDOW
-        PUSHC 2
-        jp tobank
-.go:    HASH
+        HASH
         NUMBER
         COMMA
         NUMBER
@@ -44,6 +37,10 @@ bigwindow:
         cp 16
         jp nc,outofrange
         ld c,a
+        ld a,VMODE
+        call getreg
+        or a
+        jp z,refused            ; mode 0 has no windows: "J Invalid I/O device", after the statement was read
         pop af
         ld l,a                  ; L = left
         pop af

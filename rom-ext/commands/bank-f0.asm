@@ -30,7 +30,7 @@ names:  db "put",0
         dw get
         db "fill",0
         dw fill
-        db "window",0           ; *window in modes 1-6 (bigwindow.inc): this bank is asked before bank F2, which has it for modes 0-2
+        db "window",0           ; *window in every mode (bigwindow.inc; mode 0 refuses it at run time)
         dw bigwindow
         db 0
 
