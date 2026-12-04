@@ -1,0 +1,396 @@
+# Step E plan: storage (DRAFT for the owner, 2026-12-04)
+
+**Reviewed by Opus 2026-12-04 (STEP_E_REVIEW.md); all findings applied.**
+Drafted by a Sonnet agent for the main session. **Nothing here is built or agreed.** Facts: V = read in code or docs
+(file:line given), I = inferred or estimated. Read-only draft: no test, no ROM build was run.
+Order after this: tidy-up (done), **E storage**, then motion (two pictures, view offset, sprites) as one run.
+The Pi 400 check waits until the machine is feature complete. Everything below is **not tried on a Pi 400**.
+
+## 0. What the owner has already decided
+- Storage is **file level** (owner, 2026-11-30; `MACHINE_PLAN.md` 4.8, V): registers `$C0-$CF`; simulator = files kept by
+  the browser; Pi 400 = one folder; FPGA = SD card read by a small helper processor, not designed.
+- Words `*save` `*load` `*cat` `*erase`; `OPEN #n,"f:name"`; RAM disk = the same words on added memory (4.8, V).
+- The `OPEN #` door waits for storage (`MACHINE_PLAN.md` 4.7, V). `*fetch` (4.9) later writes into storage.
+- Most people will save pictures through storage; mode 6 tape is about 20 minutes (owner; 1,189 s, `STATUS.md` top, V).
+- Rules (`CLAUDE.md`, `STEP_D_RUNBOOK.md` "Rules"): FPGA feasibility; one machine, three forms; each device ships an FPGA
+  note, a demo and a speed test; stock ROM never changed; video ROM only at listed patch sites; no build step.
+
+## 1. Big problems, settled
+1. **The Z80 never waits for the host (V).** `core/pi-part.js` header: "None of these may wait". `PI_HARDWARE.md` rule 3:
+   programs wait on a ready bit. IndexedDB and the Pi bridge are asynchronous, an SD card is slow. So the interface has
+   a **BUSY bit** and the part works on a **host that may answer "pending"**. Tests use a host that answers at once and
+   a slow one.
+2. **Pictures are up to 192K plus records (V, `bank-f1.asm:158-163`).** A register must not hold a 16-bit size. Sizes are
+   32-bit; data goes in **256-byte pieces through one data register** (`INIR`/`OTIR`); files are **sequences of tape
+   blocks** (each block under 64K, as the built picture code already makes them). No file is read whole by the Z80.
+3. **Bank space.** F0 ~1,700, F1 ~900, F2 ~1,350 free (I; code must end at `$2F00`, `gate.inc:5`, V). E needs about
+   3,800-5,000 bytes (I, section 5). It does not fit. **A new bank F3 (F4 if F3 fills)**: add the file to `SOURCES`
+   (`commands-build.mjs:15`, V); banks are numbered by place in `SOURCES`; names are searched 0 up, first wins (V).
+   **Only `tests/commands-more.mjs` assumes a number (V):** the probe order (`:184`), `FARCALL 3` in
+   `commands-probe-f2.asm:37`, and "fourteen banks" / `romBanks === 14` (`:200-203`, becomes 15). `channels.mjs:11` is
+   fine (`channels-probe.asm:30` uses `BANK`, passed by the build). **Space above the gate** (code from `$3046`) may
+   hold F3's code: E0 probes it (section 6) and F3/F4 is **engineering, decided from that probe**, not the owner's.
+   Banks that print through stock keep a font copy at `$3D00-$3FFF` (banks 0 and 2 have it, bank 1 is `$FF`; V, HEAD
+   `commands.bin`), so F3, which prints for `*cat`, loses that space if code goes above the gate.
+4. **DMA (roadmap 4b0) is deferred, not dropped** (decision 1). The owner decided 2026-11-30 that DMA is designed before
+   storage and shared by storage, sound, network and pictures (`MACHINE_PLAN.md:448`, `STATUS.md:395`, V). Storage does
+   not need it: `INIR` moves a byte in 21 T (I): 256 bytes in 5,376 T, 192K in 4.13 M T = 1.17 s at 3.528 MHz (~168 KB/s;
+   V by review). With the invented 1,500 T per piece the simulator shows **about 1.5 s**. The `$C7` stream register is a
+   fixed port a later DMA can use as source or target. E7 does not touch 4b0 without the owner's yes.
+5. **File format** (decision 2): a stored file is **a tape on disk** (the bytes of a `.TAP`). Header block (type, name,
+   length, two parameters), data block, as stock `SAVE` writes. Then (a) the picture code already built for tape is
+   reused by changing only where a block goes; (b) a stock program in a `.TAP` file loads with `*load "f:name"`; (c) our
+   files open in other emulators (the type-4 picture header is passed by stock `LOAD`, `bank-f1.asm:158`, V). Text
+   files made by `OPEN #` are plain bytes, no blocks. The header name inside an `f:` file is the name **without** the
+   prefix, so stock `LOAD "x"` from the `.TAP` works. **Limit:** a multi-block `.TAP` (a game) loads only its first
+   program with `*load`, unless the EXROM door (decision 7) is taken.
+6. **FPGA feasibility is a flag for the owner** (section 3, decision 6). A file system on an FPGA needs a helper with
+   firmware. Two forms, same registers: a soft core inside the FPGA, or an outside microcontroller (MiST's helper is an
+   ARM outside the FPGA; I, from memory, not checked). Nothing here is designed. The interface is fixed in E1 so that it does not change when the helper is designed.
+
+## 2. The register interface `$C0-$CF` (part bit 7)
+`REGISTER_MAP` already lists `7: storage $C0-$CF` (`core/hwregs.js:20`, V). A register claimed twice is refused (V).
+A new part `core/storage-part.js`, written like `core/pi-part.js` (V pattern): `{name, bit, registers, read, write, reset}`
+and a **host** object behind it. Absent part reads `$C0` = 0 (not fitted); programs ask first.
+
+| Reg | Read | Write |
+|---|---|---|
+| `$C0` | version (1); 0 = not fitted | - |
+| `$C1` | status: b0 BUSY, b1 ERROR, b2 EOF (selected handle), b3 MEDIA present, b4 READ-ONLY, b5 handle OPEN | - |
+| `$C2` | last command | **command** (ignored with an ERROR if BUSY) |
+| `$C3` | error code (valid while ERROR) | - |
+| `$C4` | selected handle 0-3 | select handle (each has two 256-byte buffers, so a refill overlaps the drain) |
+| `$C5-$C6` | AVAIL: bytes the program may read, or room it may write, now without waiting (0-256) | - |
+| `$C7` | next byte of the selected handle's buffer | next byte into it (**this is the stream register**) |
+| `$C8-$CB` | result (32-bit, low first): file size after OPEN, free bytes after INFO | argument (DIR: first entry number) |
+| `$CC` | XOR of every byte through `$C7` of the handle (a tape block's checksum) | any write clears it |
+| `$CD-$CF` | kept (0) | - |
+
+Commands (`$C2`), each sets BUSY until done, ERROR on failure:
+| # | Command | Does |
+|---|---|---|
+| 1 | OPEN_READ | file name was written through `$C7` (zero end); open it; size in `$C8-$CB`; buffer filled |
+| 2 | OPEN_WRITE | create or empty the file |
+| 3 | OPEN_APPEND | open at the end |
+| 4 | CLOSE | flush and close the handle |
+| 5 | FLUSH | write the buffer now (a full buffer flushes by itself) |
+| 6 | ERASE | name through `$C7`; delete |
+| 7 | DIR | up to 16 entries into the buffer (16 bytes each: 12 name, 4 size), from entry `$C8-$CB`; AVAIL says how many bytes |
+| 8 | INFO | free bytes into `$C8-$CB`, MEDIA, READ-ONLY |
+| 9 | ABORT | stop what is running (BREAK); handles stay as they were |
+| 10-15 | kept | rename, seek and the like come later without changing the rest |
+
+Rules of the stream (I, designed here):
+- **Read:** after OPEN the part fills the buffer (BUSY). AVAIL = bytes left in it. Reading `$C7` with AVAIL = 0 is an
+  error ("underrun", ERROR set, reads 0). When the last byte is read the part refills at once (BUSY again). EOF is set
+  when the file has no more bytes after the buffer; AVAIL 0 and EOF = end of file.
+- **Write:** AVAIL = room. A full buffer flushes by itself (BUSY). CLOSE flushes the rest.
+- **A bulk copy** is: `n = min(AVAIL, left)`; `INIR`/`OTIR` n bytes with interrupts off; if AVAIL = 0 wait for BUSY = 0
+  (checking BREAK, as `STEP_D` rule says long commands must, `COMMANDS.md`, V). 256 bytes never need a wait inside.
+- **Errors** (`$C3`): 1 no media/not fitted, 2 not found, 3 bad name, 4 full, 5 read-only, 6 read/write failed, 7 too many
+  open (4 handles), 8 underrun, 9 aborted.
+- **Names:** exactly **FAT 8.3** (1-8 characters, optional dot and 1-3, `A-Z 0-9 _ -`), case folded to capitals, no
+  folders (decision 4). Same in all three forms. `*save` adds `.TAP` only if the base name has 8 or fewer characters
+  (else bad name). `DIR` skips host files that do not fit (long names, Mac `._x`). The Files panel import converts a name
+  (and says so) or refuses it (decision 10).
+- **Reset and `NEW`** (the start-up door resets every part: `core/doors.js:19`, V): close all handles, drop BUSY, clear ERROR.
+  Written files are kept; a half-written file is kept **as far as the host flushed it** (per form, section 3).
+- **Busy time in the simulator is invented:** open 4,000 T, one 256-byte fill or flush 1,500 T, DIR 4,000 T (named
+  constants, marked invented; tests also run with 0 and with a 100x slower host). Not measured on any real card.
+- **Interrupts during a transfer:** `DI` across 768 pieces drops most frame interrupts (FRAMES falls behind, as with stock
+  tape); keeping them on relies on the rule that interrupt code puts `$27` back. E1 measures both.
+- **No card:** the simulator has a Media control (and a test hook) that makes MEDIA 0, so error 1 can be tested.
+
+**Host interface** (no DOM, no network; like `pi-part.js`, V): every call returns a result or `PENDING`; the part asks
+again on its next register access or timer tick and shows BUSY meanwhile.
+`host.status()`, `host.open(name, mode)`, `host.read(file, n)`, `host.write(file, bytes)`, `host.close(file)`,
+`host.erase(name)`, `host.dir(from, n)`, `host.info()`. `createMemoryDisk(files)` is the first host (instant);
+`createSlowDisk(...)` and `createFailingDisk(...)` are for tests.
+
+## 3. What stands behind it in each form
+| | Simulator (browser) | Pi 400 | FPGA (not designed) |
+|---|---|---|---|
+| Host | `createMemoryDisk`: a Map name to bytes, all in memory | the same, with the files read and written through the bridge | SD card (SPI) and a helper processor running FAT |
+| Persistence | IndexedDB, **one key per file** (`file:NAME`; `app/store.js:4, 14-25`, V: any key); the host keeps the file in memory and writes its key at CLOSE, FLUSH and ERASE; ask `navigator.storage.persist()`. A `pagehide` write may not finish: a file open then is kept only as far as its last CLOSE or FLUSH | one folder on a **separate small FAT partition** (or a USB drive), mounted writable for the kiosk user with `flush` (decision 8); a PC can copy files in; `--files DIR` overrides | the SD card's root folder (FAT32, 8.3, no sub-folders) |
+| Import, export | Files panel: drop files in, a Download and a Delete button each. No zip (no build step) | copy files to the folder with any computer | take the card to any computer |
+| Wiring | `app/` builds the part with the memory host, or with the bridge host if `/pi/info` says files are on (as `bridgeInfo()` does for pins, `app/main.js:599`, V) | `tools/pi-bridge.py` gets `GET /pi/files`, `GET/PUT/DELETE /pi/file/NAME` (same `X-TS2068` header rule as `/pi/sync`, V `bridge-host.js:8`); bridge host in `app/` | register block in the main logic, mailbox to the helper |
+| Fitted | with the command hardware, no setting (rule: the app does its own setup) | same | optional: `$C0` reads 0 with no card socket |
+
+**Pi bridge rules (I):** names checked by the same rule as the machine's (no `/`, no `..`, no leading dot, 12 characters);
+the folder is never left (resolve and compare, as the static server does, V `pi-bridge.py:173`); size limit 16 MB a file;
+write to a temporary name, `fsync`, rename (a power cut leaves the old file); the browser reads a file whole at OPEN. A
+host flush goes into the host's **memory copy**; the bridge PUT happens only at CLOSE and at an explicit FLUSH command
+(a full buffer flushing by itself would PUT a mode-6 picture's growing file about 768 times, each `fsync`ed).
+**Why not `/boot/firmware` (review):** it holds the lab, `cmdline.txt` and the kernel (`STATUS.md:142-149`, V), so a power
+cut mid-write can damage the FAT that boots the Pi, which breaks "pulling the plug is safe" (`PI_QUICKSTART_PLAN.md:26`);
+and the bridge runs as the kiosk user (`pi/labwc/autostart:4`) while the boot partition is probably root-owned (umask 022,
+I; `STATUS.md:148`: install needs `sudo`). A damaged files partition cannot stop booting. The card script makes the
+partition. Not tried on a Pi 400.
+
+**FPGA note (to ship with E1; nothing designed or measured).**
+- *In the FPGA:* the register block above (about 12 registers, a status byte, a XOR byte); **four handles x 2 x 256-byte
+  buffers** (2K, one block RAM); a mailbox of command, handle, argument, result between the register block and the
+  helper; a reset line.
+- *The helper, two options behind the same registers (decision 6):* **(a)** a soft core inside the FPGA (PicoBlaze/6502/Z80
+  class, not chosen) with about 8-16K of code and data RAM for firmware doing SD over SPI, FAT32 root folder, 8.3 names,
+  read, write, create, delete, directory; **(b)** an outside microcontroller (ESP32 class) doing SD/FAT **and** the Wi-Fi
+  that `MACHINE_PLAN.md` 4.9 already plans outside the FPGA, with ready FAT firmware (FatFs-class, permissive licence;
+  from memory, not checked). Nothing here is software-only, so feasibility holds either way (I).
+- *Outside:* an SD card socket (3.3 V, so no level shifting on the card side), and four to six wires (plus the
+  microcontroller in option b).
+- *Memory and timing:* the firmware needs a 512-byte sector buffer and a FAT cache (I); SD in SPI mode at 12-25 MHz reads
+  a sector in under 1 ms (I, from memory); a 256-byte piece in about 1 ms means 100-250 KB/s, near what `INIR` moves (167 KB/s, I). With one buffer the Z80
+  drains 256 bytes in about 1.5 ms, then waits about 1 ms for the refill; two buffers let the refill overlap. The Z80
+  may still wait on BUSY, which the design allows.
+- *Not designed or unknown:* which helper option; the helper core; the FAT firmware and its licence (a ready one or our own); SDHC and
+  SDXC cards, formatting, card removal while open, power cut during a write (the flush at CLOSE is the only safety),
+  the helper's access to the RAM chip (none planned: it only sees its own buffers).
+- *Alternative, weighed:* a bare SPI register and FAT on the Z80 (DivMMC style). The owner chose file level (4.8). A FAT
+  driver would not fit one 3,840-byte bank (I) and the Pi would share a disk image, not a folder (4.8, V).
+- **FPGA feasibility is likely but not settled: this goes to the owner as decision 6 before E1 is built.**
+
+## 4. The BASIC side
+**Names:** `f:NAME` storage, `d:NAME` RAM disk, no prefix = tape (as built, `*save "name" screen` stays tape).
+A name without a dot gets `.TAP` from `*save`/`*load`/`*erase`/`*cat`. `OPEN #` takes the name as typed (8.3).
+
+| Typed | Does |
+|---|---|
+| `*save "f:x"` | the BASIC program and variables (header type 0, as stock `SAVE`) |
+| `*save "f:x" LINE n` | the same, autostart at line n |
+| `*save "f:x" CODE a,n` | type 3 |
+| `*save "f:x" SCREEN$` | type 3, from 16384, 6,912 bytes in every screen mode (`ex.inc:740-742`, V) |
+| `*save "f:x" DATA a()` / `a$()` | an array (types 1, 2) |
+| `*save "f:x" screen` | the new picture, modes 1-6, the type-4 blocks that `*save "x" screen` writes to tape now (V) |
+| `*load "f:x"`, `... CODE [a[,n]]`, `... SCREEN$`, `... DATA a()`, `... screen` | the same ones back |
+| `*cat` / `*cat "f:"` / `"d:"` | list: name and size, the lower screen, "scroll?" as stock; then "free" bytes |
+| `*erase "f:x"` | delete |
+
+Syntax is read as stock `SAVE`/`LOAD` read it: a string, then a keyword token (`CODE` `$AF`, `SCREEN$` `$AA`, `LINE`,
+`DATA`), then numbers with `TEM6`; the `screen` word as `nameread` does (`bank-f1.asm:197`, V). Every command runs twice
+(check, then run) and must read its arguments the same way (`COMMANDS.md` rules, V).
+No `VERIFY`, `MERGE`, rename, seek in E (decision 9).
+
+**How it reuses the tape code** (I): the picture code in F1 sends every block through `tapecall` (`bank-f1.asm:273`, V:
+A = flag, DE = length, IX = address, carry = done). E adds one switch byte (tape or device). With a device selected,
+`tapecall` far-calls F3's `blockout`/`blockin`, which keep the same registers and carry. So the picture code,
+the borrowed video slot, the `$48` stepping, BREAK and error clean-up are **unchanged**; only 30-40 bytes go into F1. A block
+in a file is `[length+2 (2 bytes)] [flag] [data] [XOR]`, the XOR coming from `$CC` (no Z80 loop). F1's `savecmd` and
+`loadcmd` keep their names; for a `f:`/`d:` name with any form other than `screen` they far-call F3 (as D4 handed modes
+to F2, V `STATUS.md`). A name with no prefix and any form but `screen` reports "C Nonsense in BASIC" (stock `SAVE` is the
+tape word).
+**Programs, code, arrays** are new Z80 code in F3 that uses stock's own routines through `CALLSTOCK` (room for a new
+program with `INSERT` `$12BB` and `DELREC` `$1750`, `names-stock.inc`, V; variable lookup for arrays), about 1,700 bytes
+(I). **Unless the EXROM door below is taken**: then most of it is not needed.
+**The EXROM door (decision 7; required E0 study).** Stock `LOAD` calls `R_TAPE` and `SAVE` calls `W_TAPE` by absolute calls
+inside the EXROM (`ex.inc:1056, 1229, 1482` and `1807`; labels `:139, 284`; names at `bank-f1.asm:173-174`, `$00FC`,
+`$0068`; V). A door there sends `f:` names to the storage part and gives stock `SAVE`, `LOAD`, `VERIFY` and `MERGE` in
+every form, F1's `*save ... screen` too (so no `tapecall` switch), and "a file as the tape" (`*tape "f:game"`: a game's
+own `LOAD "" CODE` works; esxDOS `.TAP` support is the precedent, I). Stock names hold 10 characters: `f:` plus an 8-character
+name fits; storage adds `.TAP` itself. So stock forms give 8-character names, `*save` full 8.3 (I). Cost: FPGA: one more fetch comparator, gated on the
+`$F4`/`$FF` state (I); simulator: a door condition `homeIn` lacks (`doors.js:8-9, 32-39`, V), an overlay on the **EXROM
+image** (not HOME; `command-hw.js:104-114` patches `map.read[0]` as HOME, V), and the bank must page HOME back into chunk 0
+before it uses the gate (the gate has never run with EXROM in chunk 0). E0 builds a probe and reports bytes saved and
+risk; the owner decides at G0. It settles open questions 5 and 6 either way.
+
+**Errors, as stock reports only** (the ROM is not changed): not fitted, no media, unknown prefix, 4 open files, wrong
+direction = **J Invalid I/O device** (`$12`, `home.inc:3705`, V); bad name or **file not found** = **F Invalid file name**
+(`$0E`, `home.inc:2871, 3708`, V; stock has no "not found", I; decision 11: F or R); read error, wrong block type, bad XOR = **R Tape loading error**
+(`$1A`, `bank-f1.asm:189`, V); full = **4 Out of memory** (`RST 8` byte `$03`, `home.inc:2854-2858`, V); end of a file under `INPUT #` =
+**8 End of file** (byte `$07`, `home.inc:3016`; `ENDOFFILE $11DF`, V); BREAK = **D** (`$0C`, V). Every path leaves first (slot put back, handle closed,
+the `tapecall` `.caught` frame, V `bank-f1.asm:273`), then reports.
+
+**`OPEN #n,"f:name"`:** the door at **`$146E`** (stock `RST 8` "invalid I/O device" at the end of `OPCHAN`).
+- **Who falls through (V, `home.inc:3699-3703`):** `OPCHAN` does `DEC BC / LD A,B / OR C / JR Z`, so lengths **0 and 2 or
+  more** reach `$146E` (`"f:"` and `""` do; `""` has BC = `$FFFF`). The stream pointer then the return address are on the
+  stack, DE = the string (`home.inc:3697-3708`; `CHANNELS_REVIEW.md` finding 9).
+- **The second way in:** a single unknown letter reaches the same `$146E` through `$1486` (`home.inc:3727`) with an extra
+  word on the stack. Two ways to tell them apart. **(a) Recommended:** the hardware notes a fetch at `$146C` and acts at
+  `$146E` only if `$146E` is the very next fetch, as `$1A73`/`$1A76` already work (`command-hw.js:69-70`, V): no stack
+  guessing and no Z80 bytes. **(b)** bank 0 looks at the top stack word (length 1 against a STRMS pointer >= `$5C10`):
+  costs bytes in F0 and trusts a value range.
+- **Overlay:** `$146E` is in chunk 0, so a 3-byte `JP $20xx` is shown over `$146E-$1470`, as the close door does
+  (`command-hw.js:17-20, 62, 104-114`). The door belongs in `command-hw.js` (parts call `doors.add`; there is no table).
+  `RELIED_ON` (`commands-build.mjs:19`) gets `$146E: CF 12 CF 0E`. Bank F0 gets a new fixed entry after `COPY16`
+  (`bank-f0.asm` header) and a far call to F3. The command hardware's FPGA note gains one patch address.
+- **Exit:** stock continues at `$1461` with HL = the stream pointer and DE = the offset (`home.inc:3687-3690`). The door pops
+  the stream pointer and returns with DE set; it must not take `CHANOPEN`'s statement path.
+- The door looks at the first two characters: `f:` or `d:` (any case), else it goes on to stock's `RST 8`. It then calls
+  `CHANOPEN` (`channels.inc:130`, V) with letter `F` or `D`, driver in F3, and the record's two spare bytes = handle and
+  direction.
+- Direction: a file that exists opens for **input**; one that does not opens **new for output**. `"f:+name"` appends.
+  To rewrite, `*erase` first (decision 5). `PRINT #n`/`LIST #n` to an input file, or `INPUT #n`/`INKEY$ #n` on an output
+  file: report J.
+- **Driver rules** (`channels.inc` header, V): entered with the alternate registers in use and must keep IX, IY and them;
+  no `RST $10`; leave before reporting. OPOUT: `out ($C7)` of the character (the part buffers, flushes when full; a full
+  buffer waits on BUSY, checking BREAK).
+- **Driver error path (new, F0):** drivers cannot report while their bank is in (`channels.inc:9-13`) and `chanout` only
+  restores A and clears carry. Extend `chanout`/`chanuse` in F0 so a driver returns "error, code n"; bank 0 leaves, then
+  does `RST 8`. This serves `PRINT #` to an input file (J), disk full during the automatic flush, write failed. The F0
+  bytes are counted in section 5.
+  OPIN: carry and A = a byte; no carry and Z = none yet (BUSY); no carry and NZ = end of file. OPCLOSE: CLOSE command.
+- Text is raw bytes: ENTER is 13, no translation. `INPUT #n` reads to ENTER.
+- At most **3** such streams plus the one handle for `*save`/`*load` = 4 handles.
+- `NEW` closes streams of ours by letter (`CHANSHUT`, V) and resets the part. `*mode 0` with files open: they **stay
+  open** (`CHANSHUT` closes one letter; `channels.inc:204-205`, V). `OPEN` on an open stream: **O Invalid stream**
+  (`CHANNELS_REVIEW.md` 9).
+
+**RAM disk `d:`** (E6): **no new hardware** (no FPGA risk), except the optional reserve register below. A Z80 driver in a
+command bank works the same `blockout`/`blockin`/`dir`/`erase`/stream entry points on added memory. `*ramdisk n` claims the
+top n banks of added memory (8K each; 0 = none; needs memory fitted, else J). Layout (I): bank 1 holds a 64-entry directory
+(32 bytes each) and a page table (2 bytes per 256-byte page); files are chains of pages. A page is read or written by
+borrowing a slot (`window.inc` pattern, V) and `LDIR`.
+- **Two windows at once:** a picture saved to `d:` needs the video window and a disk page open together. `OPENBANK` always
+  picks `$A0`/`$80`/`$C0` by the stack (`window.inc:19-27`, V), so a second window would pick the same slot: add a slot
+  chooser, "a slot other than D".
+- **Reservation (decision 9):** `*ramdisk n` alone reserves nothing; `$18` still reports every bank, so `*put n` or a
+  program silently overwrites the disk. Either a new "reserved banks" register (hardware, FPGA-trivial) or accept and state
+  the limit.
+- Handle buffers (3 x 256) live in **bank `$FF00`** of system RAM (a bank number, not an address; `bank-f1.asm:179`,
+  `mapper.js:13`, V) at offsets from about 3,200 up; C3 uses up to 32 + 3,073 = 3,105 (V).
+- Contents survive `NEW` and reset (V `COMMANDS.md`), are lost at power-off, and are never written to the browser store.
+  If F3 would overflow, the RAM disk goes to **F4**.
+
+## 5. Where the code goes
+| What | Where | Size (I) |
+|---|---|---|
+| Register driver, handle and block code (`blockout`, `blockin`, name write, wait with BREAK) | **F3** | ~500 |
+| `*save`/`*load` forms: program, LINE, CODE, SCREEN$ (less if the EXROM door is taken) | F3 | ~900 |
+| `DATA` arrays (same) | F3 (or F4) | ~400 |
+| `*cat`, `*erase`, size and free printing | F3 | ~450 |
+| Open door routine and file channel driver | F3 | ~500 |
+| RAM disk, `*ramdisk`, slot chooser | F3 if it fits, else F4 | ~1,000 |
+| New fixed entry for the `$146E` door, far call to F3 | **F0** | ~30 |
+| Driver error path in `chanout`/`chanuse` | **F0** | ~40 |
+| Switch in `tapecall`, hand-off from `savecmd`/`loadcmd` (not needed if the door is taken) | F1 | ~50 (F1 has ~900) |
+| Door in `command-hw.js`, reset and close of the part | `core/` | JS |
+Total ~3,800-5,000 against 3,840 per bank. Check at the end of every part with the build's "free bytes" line and stop at
+G-gates if a bank is over. **Patch sites in stock ROM: none** (one new **door** at `$146E` in `command-hw.js`, bytes in
+`RELIED_ON`; the EXROM door, if taken, adds the `R_TAPE`/`W_TAPE` sites). The video ROM is not touched.
+
+## 6. Parts and gates
+Each part: tests in `tests/run.mjs`, one `node` command, the owner's typed keys first (`tests/commands-lib.mjs`: `enter`,
+`type`, `chord`) with what the **screen shows** checked (`m.video.frame()` once per reading, a mode-5/6 frame costs a lot,
+`STEP_D_RUNBOOK.md`, V); commit when green; never push; the full suite, `rom-compare-video`, `programs` and `bench`
+(within 10%) go to a low-cost agent, foreground, one test per call. Builder = Sonnet, main session = Opus checks.
+Docs at each part: `MACHINE_PLAN.md` 4.8 "Built ..." note, a new `docs/STORAGE.md` (registers, host interface, formats,
+FPGA note), `COMMANDS.md`, `PI_HARDWARE.md` (Storage row), `ACCURACY.md` (all of it **invented hardware**, none documented
+or emulator consensus), top of `STATUS.md`, `manual/index.html` (every example typed).
+
+**E0: study and bank (no feature).** (1) Build F3 as an empty bank (header, gate, names `db 0`); fix the three places in
+`commands-more.mjs` (section 1.3); the lab's bundled `commands.bin` is 4 banks; measure the dispatcher cost of one more bank
+(statement that no bank knows: was 350-2,600 T, `COMMANDS.md` V). (2) **Required study of the EXROM `R_TAPE`/`W_TAPE` door**
+(section 4): a probe with the EXROM in chunk 0, the overlay on the EXROM image, HOME paged back before the gate; report bytes
+saved against bytes and risk added; go/no-go at G0. (3) Probe the **space above the gate**: code at `$3046` and up, a stock
+call from there, an IM 2 vector, PRINT; decide F3/F4 from it. (4) Prove the `$146E` door (option a) with a probe.
+(5) Write the decisions taken. **Gate G0:** the owner's answers to section 7; report; Opus review before E1 (ask first).
+
+**E1: the part and the machine-code interface (no BASIC).** `core/storage-part.js`, `createMemoryDisk`, slow and failing
+hosts, `REGISTER_MAP` untouched (V), fitted by `fitNewParts` with the command ROM (`core/config.js:115`, V), reset by
+the start-up door (`doors.js:4-5, 18, 76`, V). Docs: `STORAGE.md`, FPGA note. **Test** `tests/storage-hw.mjs`: every command and
+error; BUSY with slow host; underrun; 4 handles and the 5th; names (bad, case, long); DIR over 40 entries; a 300K file in
+256-byte pieces both ways; XOR register; ABORT; `NEW`/reset with open handles; part absent reads 0. No typed BASIC test: **machine-code
+exception** (or `RANDOMIZE USR` of the demo). Demo `demos/storage-hw.asm` saves 6,912 bytes and reads them back, and a
+no-card case (Media control off, error 1). Both transfer variants (`DI` and interrupts on) are measured. **Speed test** `tests/storage-speed.mjs` (first row): `INIR`
+of 192K, in frames, ready to run on a Pi (about 1.5 s expected in the simulator, I). **Gate G1:** report; Opus code review recommended (the interface is the base).
+
+**E2: the browser and the Pi.** Persistence in `app/` (IndexedDB, key per file), Files panel (list, Download, Delete, drop to import, name converted or refused (decision 10); one
+place: Media, beside tape; `docs/lab-ui-mockup.html` first), `storage.persist()`, the Pi bridge folder and routes
+(`tools/pi-bridge.py`), `app` bridge host, `tests/bridge-lib.mjs` reused. **Tests:** `tests/storage-lab.mjs` (page test:
+file kept after a reload, import and export bytes equal, a 64 MB cap reports "full", layout tests still pass),
+`tests/storage-pi.mjs` (starts the bridge with a temp folder: round trip, `..` and `/` refused, symlink out refused, a
+name that is not 8.3 refused, a half-sent PUT leaves the old file, a PUT only at CLOSE/FLUSH). **Gate G2.**
+
+**E3: words for programs, code, screen, cat, erase.** Section 4. **Owner's typed test first:**
+`10 PRINT "HI"`, `*save "f:hi"`, `NEW`, `*load "f:hi"`, `RUN` (shows HI), `*cat` (shows `HI.TAP`), `*erase "f:hi"`, `*cat`
+(empty); then `POKE 40000,201`, `*save "f:c" CODE 40000,1`, `POKE 40000,0`, `*load "f:c" CODE`, `PRINT PEEK 40000` (201);
+`*save "f:x" LINE 10`; a wrong name (F); `*load "f:none"` (F); no card (J). **Also:** a file `*save` wrote loads with the **stock
+`LOAD` from tape** (feed it to `core/tape-deck.js` as a TAP: the proof of decision 2); a stock `.TAP` program loads with
+`*load`. Arrays in E3b if bank room is short. **Demo:** extend "Video from BASIC" or add "Files" in `demos/basic-tape.mjs`
+(`VIDEO_DEMO` pattern, V; keep `commands-more`'s timing test passing). **Speed test:** `*save`/`*load` 48K CODE and the
+stock screen, in frames, against tape (stock tape is about 1.5 minutes for 48K, I). **Gate G3.**
+
+**E4: pictures to storage.** `*save "f:pic" screen` / `*load` in modes 1-6 through the `tapecall` switch. **Typed test first:**
+`*mode 5`, `CIRCLE 256,180,150`, `*save "f:pic" screen`, `*mode 0`, `*load "f:pic" screen` (mode 5 and the circle shown,
+checked on `m.video.frame()` once), `*cat`. One mode-6 round trip only (Node tape time was 104 s save, 123 s load,
+`STATUS.md`, V; expected a few seconds here, I). BREAK during a save; a half-read file; a picture saved in mode 3 loaded
+while in mode 5; the file's blocks are the same as the tape blocks (compare with `scld2-tape.mjs`'s decoder, V). **Speed:**
+mode 3, 5, 6 save and load, in seconds of simulated time, against tape's 397 / 763 / 1,189 s (V). **Gate G4.**
+
+**E5: `OPEN #n,"f:name"`.** The door and the driver. **Typed test first:** `OPEN #4,"f:log"`, `PRINT #4;"HELLO"`, `CLOSE #4`,
+`OPEN #4,"f:log"`, `INPUT #4;a$`, `PRINT a$` (HELLO), `CLOSE #4`; then `LIST #4` of a program into a file and back;
+`INPUT #4` at the end (8 End of file); `"f:"`, `""`, `"f"`, `"x"` and `"xy"` all give stock's J or F and `"f:x"` opens;
+`OPEN #4,"f:log"` on an open stream gives O Invalid stream; `PRINT #` to an input file gives J (the error path); disk
+full during `PRINT #` gives 4; a program that opens 4 files; `NEW` with files open (closed); `*mode 0` with files open
+(they stay open); a 100K text file. **Demo:** a "Files" demo that logs lines with `OPEN #` and reads them back.
+`tests/channels.mjs` (16, V) must still pass. **Speed:** 2,000 characters `PRINT #4` against `PRINT` to the screen, frames.
+**Gate G5.**
+
+**E6: RAM disk.** `*ramdisk n`, `d:` for every word and `OPEN #`. Tests: the E3-E5 typed tests with `d:`; two files, erase,
+fragmentation (write, erase the middle, write bigger); full (4); survives `NEW`; programs' own banks are not touched
+(a program using bank 0 while the disk uses the top ones); `*ramdisk` without memory (J). **Demo:** copy a picture `f:`
+to `d:` and show it back. **Speed:** the same as E4 on `d:`. **Gate G6.**
+
+**E7: finish.** `*fetch` is not here (4c, own plan). Update the roadmap (4b0 DMA **deferred**, not touched without the owner's yes; 4b done), the manual,
+`PI_HARDWARE.md`, the FPGA note final check. Whole suite and program set by the low-cost agent. **Gate G7 (end of E):**
+Opus review of the E code (owner's yes first), then the owner decides on motion.
+
+## 7. Decisions for the owner (recommendation first)
+1. **Defer DMA (your 2026-11-30 decision said "designed before storage").** Storage does not need it; `$C7` is a fixed port a
+   later DMA can use. Alternative: design DMA now (memory sharing with the display, undesigned).
+2. **File format: a file is a tape on disk (`.TAP` blocks).** Alternative: own header and raw body (no stock-tape tests).
+3. **Device names: `f:` storage, `d:` RAM disk, no prefix = tape (as built).** Alternative: storage default, tape `t:`.
+4. **Names: exactly FAT 8.3, capitals, no folders, same in all forms.** Alternative: long names and folders (much more firmware).
+5. **`OPEN #n,"f:name"`: exists = read, new = write, `"f:+name"` appends; at most 3 at once.** Alternative: `"f:name;w"`.
+6. **FPGA helper: yes, behind the fixed registers; two options, soft core in the FPGA or an outside microcontroller shared
+   with the Wi-Fi of 4.9 (recommended: ready FAT firmware).** Your yes needed before E1.
+7. **EXROM `R_TAPE`/`W_TAPE` door (stock `SAVE`/`LOAD`/`VERIFY`/`MERGE` on `f:`, and a file as the tape): E0 studies it; you
+   decide at G0 with bytes and risk.** Taking it shrinks E3 and E4 and gives multi-block `.TAP` games.
+8. **Pi files: a separate small FAT partition (or a USB drive), writable by the kiosk user, `flush`.** Alternative:
+   `/boot/firmware/2068-files` (can damage the boot FAT; probably not writable). Not tried on a Pi 400.
+9. **RAM disk: top banks by `*ramdisk n`, kept over `NEW`, lost at power-off; reserve them with a new "reserved banks"
+   register (hardware, FPGA-trivial).** Alternative: no register, state that `*put` can overwrite it.
+10. **PC files that do not fit 8.3: `DIR` skips them; import converts the name (and says so).** Alternative: import refuses.
+11. **"File not found" shows as F Invalid file name (stock has no "not found").** Alternative: R Tape loading error.
+12. **Left out of E: `VERIFY`, `MERGE` (free if decision 7 is taken), rename, seek, folders, `*copy`.**
+13. **Storage fitted by default with the `*` commands, no setting.**
+
+**Engineering, not the owner's** (decided in the plan or by E0): new bank F3/F4 (from the above-gate probe); the way in to
+`$146E` (option a); per-file IndexedDB keys; the host flush pattern; the driver error path in F0; two buffers per handle;
+the slot chooser.
+
+## 8. Open questions
+1. Which FPGA helper (decision 6) and which FAT firmware (licence).
+2. Browser limits: IndexedDB quota on the Pi's Chromium; whether `storage.persist()` is granted; private windows.
+3. The files partition on the Pi: size, mount options, and whether a power cut still hurts it (not tried on a Pi 400).
+4. Does a PC copying files into the Pi folder while the lab runs need a rescan? (Plan: DIR reads the folder every time.)
+5. How stock `LOAD` of a program from a running BASIC program continues (NXTLIN, autostart): settled by the E0 door study.
+6. A `.TAP` with several programs: settled by the E0 door study (limit in section 1.5 if the door is not taken).
+(Arrays or programs over 64K are a **stock limit**, not a question: `MACHINE_PLAN.md` 4.2.)
+
+## 9. Risks and what an Opus review should check
+- **Register protocol races:** BUSY set before the command is seen; AVAIL stale after a refill; underrun reads; `$27`
+  selection kept across `INIR` while an IM 2 handler changes it (`DI` around pieces; the rule that interrupt code puts `$27`
+  back, `MACHINE_PLAN.md` section 3, V).
+- **Stuck BUSY:** a host that never answers; BREAK during the wait; `NEW` mid-command; the ABORT path.
+- **Clean-up on every error path:** borrowed slot, `$48` stepped, handle open, `ERRSP` frame, the open door's extra stack word.
+- **The `$146E` door:** both ways in; lengths 0, 1, 2; a first letter other than `f`/`d`; the exit at `$1461`;
+  an open on a stream already in use; `OPEN` run while the video ROM or a cartridge shows (door conditions).
+- **Loading a program while a program runs:** room, `VARS`, `E_LINE`, the running line pointer.
+- **Names:** path escape in the bridge (`..`, `/`, symlinks, `%2e`), case clashes, the 12-character limit equal in browser,
+  bridge and any FPGA; FAT-illegal characters; 8.3 exactly.
+- **The file format claim:** a stock `LOAD` really loads what `*save` wrote; our type-4 header does not upset a stock
+  tape loader; a mode-6 file is not truncated by 16-bit lengths (32-bit sizes everywhere in the part, 16-bit only in blocks).
+- **Bank room:** each part's build line; F3 near `$2F00`; the three `commands-more` places; F0's new bytes.
+- **Honesty of speed numbers:** all invented busy times; nothing measured on a Pi 400 or an SD card; the first 192K
+  figure is `INIR` arithmetic (I), to be confirmed by the E1 speed test.
+- **FPGA claims:** helper (both options), firmware, 8 buffers, SD timing are stated as not designed.
+
+## 10. Before building (for the builder, after the owner's answers)
+- Read: `STEP_D_RUNBOOK.md` "Rules" and "Gate report", `CHANNELS_REVIEW.md` findings 8-9 and 13, `core/pi-part.js`,
+  `core/hwregs.js`, `core/doors.js`, `core/command-hw.js`, `rom-ext/commands/channels.inc`, `bank-f1.asm` 150-330 and 419-827, `lib.inc`, `window.inc`,
+  `app/store.js`, `app/bridge-host.js`, `tools/pi-bridge.py`, `tests/commands-lib.mjs`, `tests/channels.mjs`, `tests/bridge-lib.mjs`.
+- Rule: new code that replaces old code removes the old copy in the same step (`STEP_D_RUNBOOK.md` tidy-up, V).
+- Stop and report (runbook rule 6) when a decision would change, FPGA feasibility is unclear, a stock ROM fact is not in the
+  Technical Manual or the disassembly, `rom-compare-video` or `programs` stop matching stock, `bench` slows over 10%,
+  a test fails after two tries, or this plan disagrees with the code.
+- Gate report as the runbook: what was built, test results, speed numbers and how measured, differences, commit hashes (not pushed).
