@@ -247,17 +247,19 @@ the `tapecall` `.caught` frame, V `bank-f1.asm:273`), then reports.
   open** (`CHANSHUT` closes one letter; `channels.inc:204-205`, V). `OPEN` on an open stream: **O Invalid stream**
   (`CHANNELS_REVIEW.md` 9).
 
-**RAM disk `m:`** (E6): **no new hardware** (no FPGA risk), except the optional reserve register below. A Z80 driver in a
-command bank works the same `blockout`/`blockin`/`dir`/`erase`/stream entry points on added memory. `*ramdisk n` claims the
-top n banks of added memory (8K each; 0 = none; needs memory fitted, else J). Layout (I): bank 1 holds a 64-entry directory
-(32 bytes each) and a page table (2 bytes per 256-byte page); files are chains of pages. A page is read or written by
-borrowing a slot (`window.inc` pattern, V) and `LDIR`.
-- **Two windows at once:** a picture saved to `m:` needs the video window and a disk page open together. `OPENBANK` always
-  picks `$A0`/`$80`/`$C0` by the stack (`window.inc:19-27`, V), so a second window would pick the same slot: add a slot
-  chooser, "a slot other than D".
-- **Reservation (decision 9):** `*ramdisk n` alone reserves nothing; `$18` still reports every bank, so `*put n` or a
-  program silently overwrites the disk. Either a new "reserved banks" register (hardware, FPGA-trivial) or accept and state
-  the limit.
+**RAM disk `m:`** (E6, DECIDED by the owner 2026-12-04, "your recommendations"): **a second volume inside the storage part, not a Z80 driver on added memory.**
+- **Volume register `$CD`** (new, in the part's block; it was kept, reading 0): write bit 0 = the volume (0 `c:`, 1 `m:`) for the **next** OPEN, DIR, ERASE, INFO or FORMAT; after
+  that command the register goes back to 0, so a program that never touches it sees `c:` as before. Read: bit 0 the volume now chosen, bit 1 `m:` exists (formatted). Each
+  open handle remembers the volume it was opened on, so reads, writes, FLUSH and CLOSE need no register. Reset and the start-up door (`NEW`) put it back to 0.
+- **Command 10, FORMAT_VOLUME:** size in KB in `$C8-$CB`; `m:` is made empty at that size (0 removes it). Over **1,024 KB (1 MB)**: error 4 (BASIC: **4 Out of memory**). Any `m:` handle open: error 10.
+- **The volume is RAM in the helper** (an ESP32-class microcontroller with a few MB, or the bridge/host on the Pi): lost at power-off; **kept over `NEW`**; not in IndexedDB, not in the Pi folder.
+  Not formatted (or removed): `m:` has no media, error 1, BASIC **J Invalid I/O device**. Without the storage part `m:` is J too.
+- **BASIC:** `FORMAT "m:";n` (n in KB; `FORMAT "m:";0` removes it), `SAVE`/`LOAD`/`VERIFY`/`MERGE` `"m:x"` through the tape door, `OPEN #n,"m:x"`, `CAT "m:"`, `ERASE "m:x"`,
+  `MOVE` between `c:` and `m:` both ways and within `m:`, pictures to `m:`. `FORMAT "c:"` stays J (F2). **No `*ramdisk`, and decision 9's "reserved banks" register is NOT needed**: `m:` takes no
+  added-memory banks, so a program cannot overwrite it and `$18` is unchanged.
+- **Z80 side:** bank 3 sets the volume from the name's prefix (`prefix` notes it, `sendname`, `CAT`'s DIR and INFO write the register): a few sites, no new routing of handle calls.
+- **FPGA:** the FPGA side is one register bit and a bit in each handle; the helper holds `m:` in its RAM. Pi 400: the bridge/host keeps it in RAM. Not tried on a Pi 400.
+- The earlier plan (a Z80 driver on top banks of added memory, a window chooser, a reserved-banks register, `*ramdisk n`) is withdrawn.
 - Handle buffers (3 x 256) live in **bank `$FF00`** of system RAM (a bank number, not an address; `bank-f1.asm:179`,
   `mapper.js:13`, V) at offsets from about 3,200 up; C3 uses up to 32 + 3,073 = 3,105 (V).
 - Contents survive `NEW` and reset (V `COMMANDS.md`), are lost at power-off, and are never written to the browser store.
@@ -338,9 +340,8 @@ full during `PRINT #` gives 4; a program that opens 4 files; `NEW` with files op
 `tests/channels.mjs` (16, V) must still pass. **Speed:** 2,000 characters `PRINT #4` against `PRINT` to the screen, frames.
 **Gate G5.**
 
-**E6: RAM disk.** `*ramdisk n`, `m:` for every word and `OPEN #`. Tests: the E3-E5 typed tests with `m:`; two files, erase,
-fragmentation (write, erase the middle, write bigger); full (4); survives `NEW`; programs' own banks are not touched
-(a program using bank 0 while the disk uses the top ones); `*ramdisk` without memory (J). **Demo:** copy a picture `c:`
+**E6: RAM disk (as decided, a second volume in the storage part).** `FORMAT "m:";n`, `m:` for every word and `OPEN #`. Tests: the E3-E5 typed tests with `m:`; two files, erase,
+full (4); survives `NEW`; `FORMAT "m:";0` then `SAVE "m:y"` (J); no storage fitted (J). **Demo:** copy a picture `c:`
 to `m:` and show it back. **Speed:** the same as E4 on `m:`. **Gate G6.**
 
 **E7: finish.** `*fetch` is not here (4c, own plan). Update the roadmap (4b0 DMA **deferred**, not touched without the owner's yes; 4b done), the manual,
@@ -360,7 +361,7 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
 7. **EXROM `R_TAPE`/`W_TAPE` door: GO** (owner, 2026-12-04, given before E0's numbers). E0 still reports bytes and risk; if the
    probe shows a risk the plan did not foresee, the main session stops and asks again.
 8. **Pi files: a separate small FAT partition (or a USB drive), writable by the kiosk user, `flush`.**
-9. **RAM disk: top banks by `*ramdisk n`, kept over `NEW`, lost at power-off; a new "reserved banks" register.**
+9. **RAM disk: `m:` is a second volume inside the storage part (volume register `$CD`), made by `FORMAT "m:";n` (KB, 1 MB cap), kept over `NEW`, lost at power-off. No `*ramdisk`, no reserved-banks register (owner, 2026-12-04, "E6 - your recommendations").**
 10. **PC files that do not fit 8.3: `DIR` skips them; import converts the name and says so.**
 11. **"File not found" = F Invalid file name.**
 12. **Left out of E: rename, seek, folders, `*copy`; `VERIFY`, `MERGE` unless decision 7 is taken.**

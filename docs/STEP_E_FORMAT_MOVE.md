@@ -14,8 +14,8 @@ V = read in the ROM disassembly or the Technical Manual; I = inferred.
 ## Proposed use (Interface 1 in spirit, our names)
 | Typed | Does | Interface 1 had |
 |---|---|---|
-| `FORMAT "m:";n` | make the RAM disk n banks of added memory (8K each); replaces `*ramdisk n` (removed) | `FORMAT "m";1;"name"` (prepare a cartridge) |
-| `FORMAT "m:";0` | remove the RAM disk, give the banks back | - |
+| `FORMAT "m:";n` | make the RAM disk `m:`, a second volume inside the storage part, n KB (1 MB at most; 4 Out of memory past it); replaces `*ramdisk n` (removed) | `FORMAT "m";1;"name"` (prepare a cartridge) |
+| `FORMAT "m:";0` | remove the RAM disk (nothing to give back: it uses no added-memory banks) | - |
 | `FORMAT "c:"` | **not offered** (J): emptying the card is done in the Files panel or on a PC (recommended; see decision F2) | - |
 | `MOVE "c:a" TO "m:b"` | copy a file between devices, or within one (`c:` to `c:`, `m:` to `c:` ...) | `MOVE "m";1;"a" TO "m";2;"b"` |
 | `MOVE "c:log" TO #2` | type a file on a stream (the screen) | `MOVE "m";1;"x" TO #2` |
@@ -30,8 +30,7 @@ V = read in the ROM disassembly or the Technical Manual; I = inferred.
   `$FF00` (offsets above C3's 3,105): select A, `INIR`; select B, `OTIR`; BREAK checked between pieces. No new storage command.
   A copy inside the helper firmware (one command, no Z80 bytes) is a later speed-up, not needed.
 - **MOVE with streams:** the channel input and output routines, one byte at a time, until end of file (report 8 ends it quietly).
-- **FORMAT "m:";n:** what `*ramdisk n` was to do in E6, under this name: needs added memory (else J), n too big (4 Out of memory), the
-  reserved-banks register of decision 9.
+- **FORMAT "m:";n (decided 2026-12-04):** a command of the storage part (command 10, size in KB) that makes `m:`, a second volume in the helper's RAM; needs the storage part (else J), n over 1,024 (4 Out of memory). No added memory, no reserved-banks register.
 
 ## Where in E
 - `MOVE` between `c:` files and to streams: with E5 (it needs `OPEN #` streams). `m:` forms and `FORMAT "m:"`: E6, which then builds no
