@@ -56,6 +56,25 @@ Pi 400 or been designed in an FPGA.**
 - Without the command hardware, stock refuses these lines when typed. A stored one lists, and reports "Nonsense"
   when run.
 
+## Files on `c:` (step E3, built 2026-12-04)
+Stock `SAVE`, `LOAD`, `VERIFY` and `MERGE` work on a name that starts `c:` (a file on the storage part, `STORAGE.md`), with every form stock has
+(`CODE`, `SCREEN$`, `LINE`, `DATA`). `c:hi` is `HI.TAP`; a name with a dot (`c:game.tap`) is taken as typed; up to 8 letters after `c:`. A file is a tape on
+disk (`.TAP` blocks), so a file stock `SAVE` wrote loads with stock `LOAD` from a tape deck and a stock .TAP loads with `LOAD "c:name"`. A file of several
+blocks is read as a tape (`LOAD "c:game"` then the game's own `LOAD ""` takes the next blocks); `*tape` lets go of it. `t:` is the tape (the prefix comes off the name);
+no prefix is the tape and cannot be changed; `m:` (RAM disk, step E6) is **J** for now. **[T]** `tests/tape-door.mjs` (62 checks).
+| Word | Does |
+|---|---|
+| `*cat` | the files: name and size, "scroll?" as stock, then the free bytes |
+| `*erase "c:name"` | delete a file (**F** if there is none) |
+| `*tape` | let go of a file that is acting as the tape |
+- **Reports:** F no such file or a bad name; J no card or `m:`; R end of the file under `LOAD`; D `BREAK` (a file saved so far is kept, closed, as written: a header and part of a data block; stated, not a whole tape); 4 full.
+- **How:** the Extension ROM's own tape routines (W_TAPE `$0068`, R_TAPE `$00FC`) are the door; bank 3 does the file work. The door acts **only for a `c:`, `t:` or `m:` name** (armed, below) or while
+  it is serving a file as the tape; any other name runs stock's code with no change at all (0 T-states, no stack writes: all 26 programs of `tests/programs.mjs` match).
+- **No "Start tape" and no wait for `c:`:** two more doors skip stock's prompt and key wait (`$086B`) and its 1 s wait between header and data (`$0898`), for an armed `c:` save only. A `t:` or no-prefix `SAVE` still asks.
+- **Known limits:** a name that begins `c:` but fails before the tape routine (a bad `CODE` argument) leaves the flag set until the next `SAVE`/`LOAD`/`VERIFY`/`MERGE` or `NEW`; a program that calls W_TAPE or R_TAPE itself in that window is taken for `c:`. A file left as the tape after a partly read game stays until `*tape`, `NEW`, or the next header.
+- **Speed (`tests/tape-door-speed.mjs`):** `SAVE "c:big48" CODE 16384,49152` 28.4 frames (0.5 s); 6,912-byte screen 8 frames; `LOAD` of 35K 24.2 frames, the screen 9.8; the tape takes about 17,700 frames (294 s) for 48K. Busy times are invented.
+- **Arming, in an FPGA:** stock's `SLVM` (`$01AB`) clears a flag; the name copy `LDIR` at `$0236` (EXROM, `$F4 = 1`) makes the hardware latch the data of its first two memory reads (a data-bus latch and a 2-bit counter), and a comparator sets the flag to c, t or m when they are a letter and `:`; the fetch at `$0238` ends the watch. The tape door's two addresses and the two skip addresses fire only when the flag is set or the door's mode byte is not 0, with `$F4 = 1`, the EXROM signal on, no bank shown and the expected EXROM bytes. About 7 more address comparators, a latch, a counter, a 2-bit flag, two more 3-byte patches. Not designed or measured. Not tried on a Pi 400.
+
 ## How it works
 - **Door 1 (a command):** the hardware watches stock's jump for "this statement does not start with a keyword"
   (`$1A73`), then the next `$0008`. **Other errors never bring it in [T].**

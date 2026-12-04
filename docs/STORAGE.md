@@ -165,3 +165,13 @@ FAT partition through the bridge (E2, built and tested against a temporary folde
 - **Two browser tabs: a limit, not fixed.** Each tab reads every file once at start. A file saved in tab A is not in tab B until B is reloaded, and B saving the same name overwrites it. A fix (read and list through the store at each OPEN and DIR) would also need the 64 MB total counted from the store; it is not simple, so it is stated here and left.
 - **Bridge:** names are matched whole (a trailing newline is refused), a path other than `/pi/file/` is 404, each capital name is listed once on a case-sensitive disk, non-ASCII names are never shown as 8.3 ones. The "full" message says "over 16 MB" or "the Pi's folder is full" on the Pi and "c: is full (64 MB)" in the browser.
 - **Tests:** `storage-pi` 73, `storage-lab` 42 (the page asked for `persist()`, name clashes, open files, the page with a real bridge and a folder, the no-folder message).
+
+## E3 as built: stock SAVE, LOAD, VERIFY, MERGE on `c:` (2026-12-04)
+- **The door** (`core/command-hw.js`, `rom-ext/commands/bank-f3.asm`): the Extension ROM's W_TAPE (`$0068`) and R_TAPE (`$00FC`), called by stock, show bank 3 when armed (a name began `c:`, `t:` or `m:`) or when the door's mode says a file is the tape; `$F4` must be 1, the EXROM on in chunk 0, no bank shown, the EXROM bytes as expected (the build checks them: `RELIED_ON_EXROM`). Names without a prefix see no change (0 T-states).
+- **Arming:** stock's name copy (`LDIR` at EXROM `$0236`) is watched; its first two data bytes `c` `:` (either case) arm. `SLVM` (`$01AB`), reset and `NEW` clear it; the door's entry clears it.
+- **Skips for `c:` SAVE:** `$086B` ("Start tape", key wait) goes on to `$088D`; `$0898` (1 s) to `$089D`, only with mode 1 (the header written).
+- **State** (the command hardware's 256 bytes): mode 0 idle, 1 SAVE data pending, 2 LOAD file is the tape between statements, 3 in the middle of one; the program's chosen register. Handle 3 is the door's; `*cat`/`*erase` take the first closed handle.
+- **Errors** are raised after `$F4` is restored and interrupts are on (stock's RAISE): part errors map to J, F, F, 4, J, R, J, R, D, J. The pending state is cleared on every header, error, reset and NEW.
+- **Bank room:** below the gate F0 1756, F1 896, F2 1348, F3 1891 bytes free; above the gate 3139 each (`rom-ext/commands-build.mjs` checks the area above).
+- **Tests:** `tape-door` 62 checks (typed test with real keys, screen checked), `tape-door-speed`. Demo: "Files on c:" (`demos/commands-files.tap`). Not tried on a Pi 400.
+- **FPGA note:** see `COMMANDS.md`, "Arming, in an FPGA". The helper behind the registers is as above; nothing in the door is software-only.

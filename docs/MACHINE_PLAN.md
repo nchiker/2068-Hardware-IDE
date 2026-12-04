@@ -408,6 +408,8 @@ Words: `*save`, `*load`, `*cat`, `*erase`; `OPEN #n,"f:name"`. RAM disk: the sam
 BUSY, four handles with two 256-byte buffers each, 8.3 names, a host that answers or says PENDING; `createMemoryDisk`, a slow and a failing host
 for tests; fitted with the command hardware; reset by the start-up door. Interface, FPGA note, demo and speed numbers: `STORAGE.md`. Seven differences
 from the plan's interface are listed in `STORAGE.md` (error 10, error 7 for a bad handle, BUSY for "waiting", per-handle ERROR, DIR uses a handle, `now` in host calls, more invented times); the owner has not seen them yet. The Media control in the page, persistence and the Pi folder are E2. **Not tried on a Pi 400.**
+**Built, step E3 (2026-12-04): stock SAVE, LOAD, VERIFY, MERGE on `c:` names** through the Extension ROM's tape routines (W_TAPE, R_TAPE) with an arming flag
+set from stock's own name copy, so other names are untouched; `*cat`, `*erase`, `*tape`; a file is a tape (.TAP). `*save`/`*load` were not needed. Details: `STORAGE.md` "E3 as built", `COMMANDS.md`. **Not tried on a Pi 400.**
 
 ### 4.9 Network
 **Allowed for fetching files (owner, 2026-11-30):** `*fetch "url"` into storage. More only with a new yes. Simulator: the

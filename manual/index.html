@@ -240,6 +240,38 @@ PRINT #4;"ONE"
 <p><b>Limits.</b> After a load, <code>POINT</code> and <code>SCREEN$</code> see a clear screen. Pictures of modes 3 to 6 load too (tested: modes 3, 5 and 6). The demo tape <code>demos/scld2-picture.tap</code> loads a picture this way.</p>
 <pre>*LOAD "" SCREEN</pre>
 
+<h3 id="files">SAVE, LOAD, VERIFY, MERGE on c:</h3>
+<pre class="syn">SAVE "c:name" [LINE n | CODE a,n | SCREEN$ | DATA v()]
+LOAD "c:name" [CODE [a] | SCREEN$ | DATA v()]
+VERIFY "c:name" ...   MERGE "c:name"</pre>
+<p>The stock words, with a name that starts <code>c:</code>, use a file on the storage card (the Media tab has the files). <code>c:hi</code> is <code>HI.TAP</code>; a name with a dot is taken as typed; 8 letters at most. The file is a tape on disk, so stock <code>LOAD</code> from a tape deck reads a file <code>SAVE</code> wrote, and <code>LOAD "c:game"</code> reads a stock .TAP. A <code>c:</code> SAVE does not ask <i>Start tape</i> and does not wait. <code>t:</code> is the tape and a name with no prefix is the tape. <code>m:</code> (RAM disk) gives <b>J</b> for now.</p>
+<p><b>Limits.</b> No such file: <b>F Invalid file name</b>. No card: <b>J Invalid I/O device</b>. End of the file under <code>LOAD</code>: <b>R Tape loading error</b>. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>; a file being saved keeps the part flushed. A file of several blocks is read as a tape by the program's own <code>LOAD ""</code>. Not tried on a Pi 400.</p>
+<pre>10 PRINT "HI"
+SAVE "c:hi"
+NEW
+LOAD "c:hi"
+RUN</pre>
+<pre>POKE 40000,201
+SAVE "c:c" CODE 40000,1
+POKE 40000,0
+LOAD "c:c" CODE
+PRINT PEEK 40000</pre>
+
+<h3 id="cat">*CAT</h3>
+<pre class="syn">*CAT</pre>
+<p>Lists the files: name and size, <i>scroll?</i> as stock when the screen is full, then the free bytes.</p>
+<pre>*CAT</pre>
+
+<h3 id="erase">*ERASE</h3>
+<pre class="syn">*ERASE "c:name"</pre>
+<p>Deletes a file. No such file: <b>F Invalid file name</b>.</p>
+<pre>*ERASE "c:hi"</pre>
+
+<h3 id="tape">*TAPE</h3>
+<pre class="syn">*TAPE</pre>
+<p>Lets go of a file that is acting as the tape (after <code>LOAD "c:game"</code> of a file of several blocks, if the game did not read it all).</p>
+<pre>*TAPE</pre>
+
 <h2 id="stock">Stock words that change</h2>
 <p>Only in the SCLD 2 modes. In mode 0 every stock word is stock.</p>
 

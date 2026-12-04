@@ -139,6 +139,7 @@ guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the 
   design; no real TS2068 or other emulator has it. The busy times (open 4,000 T, a 256-byte piece 1,500 T, DIR 4,000 T, and the other guesses of
   the same size) are invented, not measured on any card. The speed test's 1.25 s for 192K is `INIR` arithmetic plus the simulator's model, not a
   measurement of a card or of a Pi 400. The same holds for the other parts (command hardware, doors, SCLD 2, Pi part): see their files.
+- **Tape door and arming (E3, `core/command-hw.js`, `COMMANDS.md`).** Invented. The addresses it watches (`$0068`, `$00FC`, `$01AB`, `$0236`, `$0238`, `$086B`, `$0898`) and their bytes are read from our disassembly of the stock Extension ROM (documented/emulator consensus for the ROM itself); the door and the busy times are not measured on any machine. Stock tape behaviour with no `c:` name is compared with stock (`programs`, `rom-compare`: same).
 
 ## What each oracle is trusted for
 | Oracle | Use | Do not use for |
