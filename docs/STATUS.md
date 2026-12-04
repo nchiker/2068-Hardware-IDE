@@ -1,5 +1,26 @@
 # Status
 
+## HANDOFF: start step E, storage (2026-12-04, end of session)
+- **Where it stands:** step D is finished and **pushed** on `basic-video` (`4b78824`): D4 (windows and pictures in modes 3-6), its
+  Opus review fixes, and the tidy-up between D and E. Full suite after the tidy-up: 0 failed (13 run, 23 unchanged since passing);
+  `rom-compare`, `programs`, `rom-compare-video` match stock; bench not slower. Owner's typed D4 test run with real keys and looked at
+  (mode 5 window, circle kept out, `*pan`, `*save`/`*mode 0`/`*load` screen); demo window screens checked by eye. **Not tried on a Pi 400.**
+- **Owner's decisions this session:** `*scroll #n` keeps its required row count; mode 6 tape time (~20 min) is fine, storage is the way
+  to save pictures; **step E is storage**, then **motion as one complete run**; the Pi 400 check waits until the machine is feature
+  complete; the tidy-up was done this session; new code that replaces old code removes the old copy in the same step.
+- **Next: step E.** The plan is `docs/STEP_E_PLAN.md`, Opus-reviewed (`STEP_E_REVIEW.md`, all findings applied). **Start by asking the
+  owner the decisions in its section 7** (13 items, recommendation first). Two need the owner's yes before building: the FPGA helper
+  for the SD card (decision 6: a soft core in the FPGA, or an outside microcontroller shared with Wi-Fi) and deferring DMA (decision 1:
+  the owner said on 2026-11-30 that DMA is designed before storage). Then the builder starts at E0 (studies: the EXROM tape door, the space
+  above the $2F00 gate, the `$146E` door), with a go/no-go at G0.
+- **Also for the owner:** may bank code go above the $2F00 gate (about 3-4 KB a bank of `$FF` filler; E0 probes it); the tidy-up items left
+  (list below: Leap scroll copy and line drawing change stock timing; small speed items; box/copy merge).
+- **How to work (owner's rule):** builder = a Sonnet agent with the plan as its brief, one part at a time, committing each, never pushing;
+  full suite = a Haiku agent, foreground, one test at a time; main session checks, runs the owner's typed test with real keys and looks at
+  the screens; Opus review at each gate's end of section; ask before each push. Builder briefs say: run every test the change could touch
+  (D4's builder skipped `scld2-text64`), and look at demos by eye (window letters were solid blocks and nobody looked).
+- **Bank space now:** F0 1,756, F1 896, F2 1,348 bytes free before the gate (the build prints them).
+
 ## Tidy-up done between D and E (2026-12-04; builder's report to the main session)
 - **Items:** A4 bank F2's `*window` deleted (F0's `*window` reads the statement in every mode and refuses mode 0 itself: J; new checks in `windows.mjs`).
   A1 `NUMBER`, `COMMA`, `TAKEBYTE` call one copy in each bank (`STOCKSUBS`, `lib.inc`). A2 the slot helpers (`setslot`, `unprotect`, `clash`,
@@ -28,9 +49,9 @@
   PRINT's, pan in a 64 x 2 window, the whole cell map after `*load`, and BREAK in the 7th block of a mode-4 save. `*scroll #n` needs its row count
   (`*scroll #4,1`), in every mode 1-6.
 - **Tidy-up item:** bank F2's `*window` body was unreachable; removed in the tidy-up (about 540 bytes).
-- **Not done:** `*stockscreen`. **Owner's "go" needed for:** Opus review of D4, push.
+- **Not done:** `*stockscreen`. Opus review done, its fixes in; pushed (`83904f4`).
 
-## HANDOFF: start D4 (2026-12-03, end of session)
+## Old handoff: start D4 (2026-12-03; done)
 - **Where it stands:** D1, D2 and D3 built, tested and **pushed** on `basic-video` (`65d27e6`; live on GitHub Pages).
   D2 had an Opus review; its two bugs are fixed. `BRIGHT 8`/`FLASH 8` work in 64 columns. The "Video from BASIC" demo
   shows modes 5 and 3. Full suite at D3: 31 sets, 0 failed; bench unchanged. Nothing tried on a Pi 400 since D1.
