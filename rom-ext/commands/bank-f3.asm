@@ -903,6 +903,39 @@ wordserase:
         ld c,TOKERASE
 wordsgo:
         push bc                 ; the kind in C
+        ld a,c
+        or a
+        jr z,.scan              ; the error entry: stock refused the statement
+        ; A class 5 entry: stock accepted it (a comma and a second argument). Ours only at run time and when the first argument, now on the
+        ; calculator's stack, is a string that starts with a device prefix (c:, m:, t:); anything else is stock's, exactly.
+        bit 7,(iy+1)            ; FLAGS: running, or only checking?
+        jp z,class5pass
+        bit 6,(iy+1)            ; the last expression was a number
+        jp nz,class5pass
+        ld hl,(STKEND)
+        ld de,-5
+        add hl,de
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)               ; DE = the text, BC = its length
+        ld a,b
+        or a
+        jr nz,.long
+        ld a,c
+        cp 2
+        jp c,class5pass
+.long:  ex de,hl
+        call prefix
+        or a
+        jp z,class5pass
+        pop bc
+        push bc                 ; the kind back in C
+.scan:
         ld hl,10                ; past the kind and our four registers: stock's return address
         add hl,sp
         ld b,24
@@ -943,7 +976,18 @@ wordsgo:
         or a
         jp z,pass
         jp nonsense
-.ours:  ld sp,hl                ; drop the error and our registers: "end of statement" is on top
+.ours:  ld b,a
+        ld a,c
+        or a
+        jr nz,.go
+        push hl                 ; the error entry: stock refused the statement. Ours when the statement is bare, or its first argument is
+        push de                 ; a literal with a device prefix, or anything not a number or a literal without one (a variable...)
+        call argok
+        pop de
+        pop hl
+        jp c,pass               ; stock's own refusal (CAT 1,2; CAT "a")
+.go:    ld a,b
+        ld sp,hl                ; drop the error and our registers: "end of statement" is on top
         ld (CHADD),de
         ld c,a
         CALLSTOCK X_CALC
@@ -952,6 +996,15 @@ wordsgo:
         cp TOKCAT
         jp z,cat
         jp erase
+; The stack: the kind, our four registers, stock's class 5 return. Go on in stock's routine with B = the word's token, as if we were not here.
+class5pass:
+        pop bc
+        ld b,c
+        pop hl
+        pop hl
+        pop hl
+        pop af
+        GOSTOCK CLASS5GO
 wordslost:
         pop hl
 wordsfail:
@@ -960,6 +1013,34 @@ wordsfail:
         or a
         jp z,pass               ; the error as stock would have it: the four registers on the stack
         jp nonsense
+; DE = just after the word. Out: carry if the statement is not ours (a number, or a text with no device prefix, comes first). Loses A, HL.
+argok:  ex de,hl
+.sp:    ld a,(hl)
+        cp ' '
+        jr nz,.c
+        inc hl
+        jr .sp
+.c:     cp ENTER
+        ret z
+        cp ':'
+        ret z
+        cp '"'
+        jr z,.q
+        cp '.'
+        jr z,.bad
+        cp '0'
+        jr c,.ok
+        cp '9'+1
+        jr nc,.ok
+.bad:   scf
+        ret
+.ok:    or a
+        ret
+.q:     inc hl
+        call prefix
+        or a
+        jr z,.bad
+        ret
 ; DE = where stock was. Out: HL = the first character of the line's statements; carry if CH_ADD is in no line.
 lineof: ld hl,(ELINE)
         or a

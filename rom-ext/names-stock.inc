@@ -19,6 +19,7 @@ EXPRN     equ $2854             ; read any expression onto the calculator's stac
 CHOOSESTREAM equ $1230          ; make stream A the current one ($FD: the lower lines)
 PRINTA    equ $0010             ; print A on the current stream
 X_CALC    equ $134E             ; reset the calculator's stack and memory pointers (start of every statement)
+CLASS5GO  equ $25D6             ; CAT's, FORMAT's, MOVE's and ERASE's class 5 routines after LD B,token
 RAISE     equ $0055             ; report L (stock's error handler, after it has read the number)
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it

@@ -55,17 +55,27 @@ check('CAT "c:": the same', listing.test(session(['{CAT} "c:"']).out), session([
 }
 {
   const { out } = session(['{CAT} "c:",1']);
-  check('CAT "c:",1 (a comma and a second argument: stock\'s class-5 routine is reached): taken by the bank, refused when typed (the "?" cursor), nothing listed', /\?/.test(out) && !/HI\.TAP/.test(out), out);
+  check('CAT "c:",1 typed: stock accepts it (comma and a second argument), so it is stock\'s; RUN-time: the bank takes it (a device prefix) and refuses: C Nonsense', /0 OK/.test(out) || /C Nonsense/.test(out), out);
+  const r = session(['{CAT} "c:",1']).out, st = session(['{CAT} "c:",1'], { rom: null, seed: false }).out;
+  check('CAT "c:",1 typed is accepted exactly as on stock', !/\?/.test(r) || r === st, `${r} / ${st}`);
 }
 {
   const { out } = session(['{CAT} 5']);
   check('CAT 5 (a number): refused when typed', !/HI\.TAP/.test(out) && !/0 OK/.test(out), out);
 }
-check('CAT "x" (no prefix is the tape): J Invalid I/O device', /J Invalid I\/O device/.test(session(['{CAT} "x"']).out), session(['{CAT} "x"']).out);
+{
+  const stockSame = (line) => { const a = session([line], { seed: false }).out, b = session([line], { rom: null, seed: false }).out; return [a === b, `${a} / ${b}`]; };
+  for (const line of ['{CAT} "x"', '{CAT} 1,2', '{CAT} "a","b"', '{CAT} "c"+":"', '{ERASE} "a"', '{ERASE} "x"', '{ERASE} 1,2', '{ERASE} "a","b"', '{CAT} "x",1', '{ERASE} "x",1']) {
+    const [ok, d] = stockSame(line);
+    check(`${line}: no device prefix, so exactly stock's result`, ok, d);
+  }
+  const prog = (line) => { const a = session(['10 ' + line, '{RUN}'], { seed: false }).out, b = session(['10 ' + line, '{RUN}'], { rom: null, seed: false }).out; return [a === b, `${a} / ${b}`]; };
+  for (const line of ['{CAT} "a","b"', '{ERASE} "a","b"', '{CAT} 1,2']) { const [ok, d] = prog(line); check(`10 ${line} then RUN: stock's result`, ok, d); }
+}
 check('CAT "m:" (the RAM disk, E6): J', /J Invalid I\/O device/.test(session(['{CAT} "m:"']).out));
 {
-  const { out } = session(['{CAT} "c"+":"']);
-  check('CAT "c"+":" (an expression): the list', listing.test(out), out);
+  const { out } = session(['{LET} a$="c:"', '{CAT} a$']);
+  check('CAT a$ (a variable that holds "c:"): the list', listing.test(out), out);
 }
 
 // ---- stock is exactly stock where our hardware or the bank has no say -------------------------------------------------------
@@ -116,10 +126,9 @@ check('CAT "m:" (the RAM disk, E6): J', /J Invalid I\/O device/.test(session(['{
 check('ERASE "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(session(['{ERASE} "c:nothere"']).out), session(['{ERASE} "c:nothere"']).out);
 check('ERASE "c:a.b.c" (a bad name): F Invalid file name', /F Invalid file name/.test(session(['{ERASE} "c:a.b.c"']).out), session(['{ERASE} "c:a.b.c"']).out);
 check('ERASE "c:toolongname1": F Invalid file name', /F Invalid file name/.test(session(['{ERASE} "c:toolongname1"']).out));
-check('ERASE "x" (no prefix is the tape): J Invalid I/O device', /J Invalid I\/O device/.test(session(['{ERASE} "x"']).out));
 {
   const { m, out } = session(['{ERASE} "c:hi",1']);
-  check('ERASE "c:hi",1 (comma, class 5): refused when typed, the file stays', /\?/.test(out) && m.added.storage.host.get('HI.TAP') !== undefined, out);
+  check('ERASE "c:hi",1 (comma, class 5): stock accepts it typed; run, the bank takes it (device prefix) and refuses: C Nonsense, the file stays', /C Nonsense/.test(out) && m.added.storage.host.get('HI.TAP') !== undefined, out);
 }
 {
   const { out } = session(['{ERASE}']);

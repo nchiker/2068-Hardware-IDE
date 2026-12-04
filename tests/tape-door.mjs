@@ -347,8 +347,6 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   chord(m, ['N']); run(m, 40);
   const cm = enter(m, '{CAT} "m:"', 100);
   check('CAT "m:" (the RAM disk, E6) and CAT "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
-  const ce2 = enter(m, '{ERASE} "x"', 100);
-  check('ERASE "x" (no prefix is the tape): J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), ce2);
   const ce3 = enter(m, '{ERASE} "c:nothere"', 100);
   check('ERASE "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(last(m)), ce3);
 }
