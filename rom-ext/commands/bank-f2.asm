@@ -1,5 +1,5 @@
 ; Command bank $F2: windows, in the QL's style (docs/MACHINE_PLAN.md 4.4 B2; decisions in docs/STATUS.md).
-;   *window #n,left,top,width,height   stream n (4-15) onto a window of the SCLD 2 (cells; modes 1 and 2)
+;   *window #n,left,top,width,height   stream n (4-15) onto a window of the SCLD 2 (modes 1 and 2; modes 3-6 are bank F0's, bigwindow.inc)
 ;   *cls #n[,part]                     clear the window: 0 all, 1 above the cursor line, 2 below it, 3 the line,
 ;                                      4 from the cursor to the end of the line
 ;   *scroll #n,rows                    move the window's contents down (up if negative); the paper fills in
@@ -311,7 +311,6 @@ window: HASH
         jp c,outofrange
         cp 25
         jp nc,outofrange
-windowgo:                       ; bank F1's *window for modes 3-6 comes in here (its own place check done)
         push hl                 ; left, top
         push de                 ; width, height
         ; Which window: the stream's own if it is one already, else the first closed one.

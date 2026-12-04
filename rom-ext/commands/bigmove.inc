@@ -208,11 +208,7 @@ bigcls: BIGONLY F2_CLS
         pop bc                  ; B = |d|, C = the flags (carry as the low bit of F is in the pushed F: C)
         push de                 ; (+8)
         push bc                 ; (+6): C = F of the pushed AF
-        ld a,b
-        cp 64
-        jr c,.dok
-        ld a,63                 ; more than any window: all of it
-.dok:   ld l,a
+        ld l,b                  ; |d| up to 255: 8 times it fits in 16 bits; "width - d <= 0" makes it all
         ld h,0
         add hl,hl
         add hl,hl
@@ -323,7 +319,11 @@ bigpan:
         ld bc,0
         push bc                 ; to y
         push de                 ; to x
-        PUSHIX 2                ; height
+        PUSHIX 2                ; height (this loads HL: width - d again)
+        ld l,(ix+0)
+        ld h,(ix+1)
+        or a
+        sbc hl,de
         push hl                 ; width moved
         push bc                 ; y
         push bc                 ; x
@@ -339,7 +339,11 @@ bigpan:
 .left:  ld bc,0                 ; left: copy d,0 to 0,0, then the right d columns from x = width - d
         push bc                 ; to y
         push bc                 ; to x
-        PUSHIX 2
+        PUSHIX 2                ; height (this loads HL: width - d again)
+        ld l,(ix+0)
+        ld h,(ix+1)
+        or a
+        sbc hl,de
         push hl                 ; width moved
         push bc                 ; y
         push de                 ; from x = d

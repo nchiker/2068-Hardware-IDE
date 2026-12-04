@@ -63,6 +63,28 @@ bigdriver:
         add hl,hl
         ld bc,(BD_CHARS)
         add hl,bc               ; the letter's 8 bytes in the font
+        ; Slot 1 holds this bank: $3D10-$3FFF is the stock font (bank-f0.asm), $2000-$3D0F is not the font. Those
+        ; glyphs (and $1F00-$1FFF, which may run into slot 1) go to bank F2's driver. A space at $3D00 (the default
+        ; CHARS) is eight zero bytes: no need to go there.
+        ld a,h
+        cp $3D
+        jr c,.below
+        jr nz,.fine
+        ld a,l
+        cp $10
+        jr nc,.fine
+        ld a,e
+        or a
+        jr z,.back
+        ld a,l
+        or a
+        jr nz,.back
+        ld hl,bd_zeros
+        jr .fine
+.below: cp $1F
+        jr c,.fine
+        jr .back
+.fine:
         ld a,BD_VPINDEX
         out (SELECT),a
         ld a,16
@@ -109,3 +131,4 @@ bigdriver:
 .slow:  PUSHC F2_DRIVER
         PUSHC 2
         jp tobank
+bd_zeros: ds 8,0                ; a space's pattern

@@ -350,5 +350,8 @@ ATTRP     equ $5C8D
         jp chanout              ; a channel of ours: a character out (channels.inc)
         ASSERT $ == CHIN
         jp chanin               ; and in
-        ds $4000-$, $FF
+        ASSERT $ <= $3D10
+        ds $3D10-$, $FF
+        INCBIN "../../roms/ts2068-0.rom", $3D10, $2F0   ; the stock font from $3D10, where the home ROM has it: slot 1 reads
+        ASSERT $ == $4000                               ; of the font (bigdrv.inc) give the stock bytes; $3D00-$3D0F are the doors
         SAVEBIN "bank-f0.bin", $2000, $2000

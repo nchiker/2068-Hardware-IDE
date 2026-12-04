@@ -72,14 +72,19 @@ export function buildCommands(stockHome, sources = SOURCES) {
   mkdirSync(OUT, { recursive: true });
   const banks = [], symbols = [];
   // Bank F2 first: bank F1 hands modes 1 and 2 over to its window commands (step D4), and needs their addresses.
-  const order = sources.map((_, n) => n).sort((a, b) => (b === 2) - (a === 2) || a - b);
-  const F2_ENTRIES = { window: 'F2_WINDOW', windowgo: 'F2_WINDOWGO', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN', streamrec: 'F2_STREAMREC', driver: 'F2_DRIVER' };
+  const f2n = sources.findIndex((s) => /bank-f2\.asm$/.test(s));
+  if (f2n < 0) throw new Error('no bank-f2.asm among the sources');
+  const order = sources.map((_, n) => n).sort((a, b) => (b === f2n) - (a === f2n) || a - b);
+  const F2_ENTRIES = { window: 'F2_WINDOW', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN', streamrec: 'F2_STREAMREC', driver: 'F2_DRIVER' };
   for (const n of order) {
     const source = sources[n];
     const name = source.split('/').at(-1).replace(/\.asm$/, '');
-    const f2 = symbols[2] ? Object.entries(F2_ENTRIES).map(([label, def]) => `-D${def}=${symbols[2][label]}`) : [];
+    const f2 = symbols[f2n] ? Object.entries(F2_ENTRIES).map(([label, def]) => {
+      if (symbols[f2n][label] === undefined) throw new Error(`bank-f2.asm has no label "${label}" (for -D${def})`);
+      return `-D${def}=${symbols[f2n][label]}`;
+    }) : [];
     execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, `--inc=${NAMES}`, `-DLEAVEAT=${leaveAt}`, `-DPOPAFRET=${popAfRet}`,
-      `-DBANK=${n}`, ...(n === 2 ? [] : f2), `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
+      `-DBANK=${n}`, ...(n === f2n ? [] : f2), `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
     banks[n] = Uint8Array.from(readFileSync(`${OUT}${name}.bin`));
     const table = {};
     for (const [, label, value] of readFileSync(`${OUT}${name}.sym`, 'utf8').matchAll(/^([\w.]+):\s+EQU\s+0x([0-9A-F]+)/gmi)) table[label] = parseInt(value, 16);
