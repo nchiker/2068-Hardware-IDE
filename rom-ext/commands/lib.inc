@@ -35,6 +35,15 @@ TAPEP     equ $2012
 WORDSE    equ $2015             ; the plain words CAT and ERASE (core/command-hw.js WORDS_ENTRY, WORDS_CAT, WORDS_ERASE): the error entry, CAT's class 5, ERASE's class 5
 WORDSC    equ $2018
 WORDSR    equ $201B
+PICOPEN   equ $201E             ; bank 3: a picture (*save/*load ... screen) to or from a file on c: (bank F1 far-calls these; step E4)
+PICOUT    equ $2021
+PICIN     equ $2024
+PICCLOSE  equ $2027
+PICDROP   equ $202A
+CMDINDEX  equ $33               ; the command hardware's 256 bytes: index (steps itself) and data. Byte 2: 1 while a picture goes to or from a file
+CMDDATA   equ $34
+OPENENTRY equ $202D             ; bank 3: the OPEN door's entry (core/command-hw.js OPEN_ENTRY) and the driver of a file stream (step E5)
+STRDRV    equ $2030
 TOKCAT    equ $CF               ; the keyword tokens
 TOKERASE  equ $D2
 TOKTHEN   equ $CB

@@ -37,7 +37,7 @@ import { STOCK } from './mapper.js';
 
 export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 2;
 export const CMD = { door: 0x30, leave: 0x31, bank: 0x32, index: 0x33, data: 0x34, banks: 0x35, version: 0x36 };
-export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5, words: 6 };
+export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5, words: 6, open: 7 };
 export const TRAP = 0x0008, ENTRY = 0x2000, RETURN_DOOR = 0x3D00;
 // Channels (docs/MACHINE_PLAN.md 2.9, docs/CHANNELS_REVIEW.md): a channel record's output and input addresses are
 // these two font bytes of the space letter (stock never fetches there); bank 0 has a JP at each. CLOSE on any
@@ -68,6 +68,11 @@ export const EXROM_ARM = { [SLVM]: [0x3A, 0x74, 0x5C, 0x01], [NAME_COPY]: [0xED,
 // (FORMAT and MOVE for now) goes on to stock's error exactly as stock would have; without this hardware: stock exactly.
 export const WORD_OFFSETS = [0x1946, 0x1947, 0x1948, 0x1949], STATEMENT_START = 0x1A45;
 export const CAT_WORD = 0x25C8, ERASE_WORD = 0x25D4, WORDS_ENTRY = 0x2015, WORDS_CAT = 0x2018, WORDS_ERASE = 0x201B;
+// The OPEN door (step E5; docs/STEP_E_PLAN.md section 4): OPCHAN's "RST 8 Invalid I/O device" at $146E, reached by a name of 0 or 2 or more letters: the fetch at $146C
+// (the JR Z of a one-letter name) is noted, forgotten by the fetch at $1472 (the JR taken), and the fetch at $146E that follows it shows "JP $202D" over $146E-$1470 and
+// brings in bank 3 (the stream's place on top of the stack, DE the text, BC the length less one). Any other way to $146E (a single unknown letter, through $1486) is not
+// noted and goes to stock. The bank decides: a name that starts "c:" is a file; anything else goes on to stock's error.
+export const OPEN_NOTE = 0x146C, OPEN_DOOR = 0x146E, OPEN_SKIP = 0x1472, OPEN_ENTRY = 0x202D;
 // Stock's error handler after it has read the error number: an error raised inside a command bank (a plain RST 8)
 // leaves through here with the bank still in. Slot 1 and the chosen register are put back (the review's insurance).
 export const ERROR_READ = 0x0055;
@@ -82,14 +87,14 @@ export function createCommandHardware({ mapper, doors }) {
   let bus, ports = null;
   let noted = false, inside = false, door = 0, saved = 0, index = 0;
   // The three bytes put over a HOME address until the fetch from their target: { at, target }, or null.
-  let patch = null, from = null, patched = null, chunk0 = null, word = false;
+  let patch = null, from = null, patched = null, chunk0 = null, word = false, openNote = false;
   // Armed: 0, or the letter of the device the name began with ("c", "t", "m"). names: the first two bytes of the name copy; taking: the read hook is in.
   let armed = 0, count = 0, first = 0, taking = false, cpuRead = null;
-  const seen = { entries: [0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
+  const seen = { entries: [0, 0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
 
   const HOME_16K = 0b11;
   const stockInFirst16K = () => doors.homeIn(HOME_16K);
-  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; stopTaking(); };
+  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; openNote = false; stopTaking(); };
   const LETTERS = { 0x63: 0x63, 0x43: 0x63, 0x74: 0x74, 0x54: 0x74, 0x6D: 0x6D, 0x4D: 0x6D };   // c, t, m in either case
   function stopTaking() { if (taking) { bus.cpuBus.read = cpuRead; taking = false; } }
   // The data of a read is what the data bus carries: the first two reads of the name copy.
@@ -119,7 +124,7 @@ export function createCommandHardware({ mapper, doors }) {
     saved = ports?.selected ?? 0;
     inside = true;
     patch = which === DOOR.statement ? { at: TRAP, target: ENTRY } : which === DOOR.close ? { at: CLOSE_DOOR, target: CLOSE_ENTRY }
-      : which === DOOR.tape || which === DOOR.words ? { at, target } : null;
+      : which === DOOR.tape || which === DOOR.words || which === DOOR.open ? { at, target } : null;
     mapper.showCommand(bank);                                 // remaps: mapMemory below puts the three bytes in
   }
 
@@ -129,6 +134,14 @@ export function createCommandHardware({ mapper, doors }) {
     else if (addr === TRAP) {
       if (noted && stockInFirst16K()) enter(DOOR.statement);
       else if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, TRAP, WORDS_ENTRY, TAPE_BANK);
+    } else if (addr === OPEN_NOTE) {
+      openNote = stockInFirst16K();
+    } else if (addr === OPEN_SKIP) {
+      openNote = false;
+    } else if (addr === OPEN_DOOR) {
+      const act = openNote && stockInFirst16K() && mapper.romBanks > TAPE_BANK;
+      openNote = false;
+      if (act) enter(DOOR.open, OPEN_DOOR, OPEN_ENTRY, TAPE_BANK);
     } else if (addr === STATEMENT_START) {
       word = false;
     } else if (addr === CAT_WORD || addr === ERASE_WORD) {
@@ -168,7 +181,7 @@ export function createCommandHardware({ mapper, doors }) {
     attach(b) {
       bus = b;
       bus.watchReads(WORD_OFFSETS, () => { if (doors.homeIn(0b01)) word = true; });
-      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, WORDS_ENTRY, WORDS_CAT, WORDS_ERASE, STATEMENT_START, CAT_WORD, ERASE_WORD, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE], home: 0, fn: fetched });
+      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, WORDS_ENTRY, WORDS_CAT, WORDS_ERASE, OPEN_NOTE, OPEN_DOOR, OPEN_SKIP, OPEN_ENTRY, STATEMENT_START, CAT_WORD, ERASE_WORD, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE], home: 0, fn: fetched });
     },
     mapMemory(map) {
       chunk0 = map.read[0];

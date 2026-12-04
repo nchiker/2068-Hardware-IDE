@@ -20,8 +20,6 @@
         include "storage.inc"
 
 HANDLE    equ 3                 ; the door's handle
-CMDINDEX  equ $33               ; the command hardware's 256 bytes: index (steps itself) and data
-CMDDATA   equ $34
 MODE      equ 0
 SAVEDH    equ 1
 HEADLEN   equ 17
@@ -55,6 +53,20 @@ RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
         jp wordscat
         ASSERT $ == WORDSR
         jp wordserase
+        ASSERT $ == PICOPEN
+        jp picopen
+        ASSERT $ == PICOUT
+        jp picout
+        ASSERT $ == PICIN
+        jp picin
+        ASSERT $ == PICCLOSE
+        jp picclose
+        ASSERT $ == PICDROP
+        jp picdrop
+        ASSERT $ == OPENENTRY
+        jp opendoor
+        ASSERT $ == STRDRV
+        jp strdrv
 names:  db "tape",0
         dw tape
         db 0
@@ -1361,6 +1373,442 @@ tape:   call ends
         call dropfile
         call restorehandle
         DONE
+
+; ---- pictures to and from a file (step E4) -----------------------------------------------------------------------------------
+; Bank F1's *save and *load "c:name" screen send every block through its tapecall; with the device byte (the command hardware's byte 2) set, tapecall far-calls
+; these instead of the Extension ROM's routines. The file is the same blocks as the tape ([length+2][flag][data][XOR]), written and read through a closed
+; handle chosen by picopen; the program's chosen handle is kept and put back. picopen and picclose: carry and A = the report on failure (F1 raises it).
+; picout and picin answer as tapecall does: carry = done; no carry and A = a report (BREAK, end of file, full ...), or A = 0 (not the block asked for, or a bad one).
+; picopen: A = 0 write, 1 read; HL = the name (10 bytes, the "c:" already off).
+picopen:
+        push af
+        call fitted
+        jr z,.fit
+        pop af
+        ld a,REPORTJ
+        scf
+        ret
+.fit:   call savehandle
+        call freehandle
+        jr nc,.free
+        pop af
+        call restorehandle
+        ld a,REPORTJ
+        scf
+        ret
+.free:  call cutname
+        call sendname
+        pop af
+        or a
+        ld a,C_OPENW
+        jr z,.cmd
+        ld a,C_OPENR
+.cmd:   call stcmd
+        ret nc
+        jp picfail
+picfail:
+        push af
+        ld a,C_CLOSE
+        call stcmdq
+        call restorehandle
+        call devoff
+        pop af
+        scf
+        ret
+devoff: ld b,2
+        ld c,0
+        jp putvar
+picclose:
+        ld a,C_CLOSE
+        call stcmd
+        jr c,picfail
+        call restorehandle
+        call devoff
+        or a
+        ret
+picdrop:
+        push af
+        ld a,C_CLOSE
+        call stcmdq
+        call restorehandle
+        call devoff
+        pop af
+        ret
+; A = the flag, DE = how many, IX = where from.
+picout: ld c,a
+        ld hl,2
+        add hl,de
+        jr c,.big
+        ld a,ST_DATA
+        out (SELECT),a
+        ld a,l
+        out (DATA),a
+        ld a,h
+        out (DATA),a
+        call clearxor
+        ld a,c
+        out (DATA),a
+        push ix
+        pop hl
+        call writepieces
+        jr c,perr
+        ld a,ST_XOR
+        call getreg
+        push af
+        call waitdata           ; room for the check byte
+        jr c,.lost
+        ld a,ST_DATA
+        out (SELECT),a
+        pop af
+        out (DATA),a
+        scf
+        ret
+.lost:  pop bc
+        jr perr
+.big:   ld a,REPORT4
+perr:   or a                    ; (A is never 0 here: no carry, the report in A)
+        ret
+; A = the flag asked for, DE = how many, IX = where to (carry set: LOAD).
+picin:  ld b,a
+        call rdword
+        jr c,perr
+        ld a,h
+        or l
+        jr z,.bad
+        call clearxor
+        call rdbyte
+        jr c,perr
+        cp b
+        jr nz,.skip
+        push hl
+        dec hl
+        dec hl
+        or a
+        sbc hl,de
+        pop hl
+        jr nz,.skip
+        push ix
+        pop hl
+        call loadpieces
+        jr c,perr
+        call rdbyte
+        jr c,perr
+        ld a,ST_XOR
+        call getreg
+        or a
+        jr nz,.bad
+        scf
+        ret
+.skip:  dec hl
+        call skippieces
+        jr c,perr
+.bad:   xor a
+        ret
+
+; ---- OPEN #n,"c:name" (step E5) -------------------------------------------------------------------------------------------------
+; Stock's OPCHAN ends a name of 0 or 2 or more characters with RST 8 "J" at $146E. The command hardware (core/command-hw.js, door 7) shows bank 3 there when $146E
+; follows the JR at $146C (a longer name, not a single unknown letter), with BC = the length less one, DE = the text, the stream's place in STRMS on top of the stack
+; (then OPCHAN's return, $1461). A name that starts "c:" (and is free: its stream is closed) is a file: one that exists opens for reading, a new one for writing,
+; "c:+name" appends; the name is as typed (8.3, no .TAP added). Anything else goes on to stock's J. The stream gets a channel of ours (bank 0's CHANOPEN), letter F; its
+; driver is strdrv below; the record's two spare bytes hold the handle and the direction (0 read, 1 write). At most 3 files at once (handles 0-2; handle 3 is the tape
+; door's): the fourth is J. The program's chosen handle is kept in the command hardware's byte 3 and put back. Reports (F, J, 4, D) are raised after that.
+STREAMLETTER equ 'F'
+SAVEDSTR  equ 3                 ; the program's chosen handle, kept while a stream's work goes on
+CURHANDLE equ 4                 ; the handle being opened
+CURDIR    equ 5                 ; and its direction
+FRAME     equ 14                ; opendoor's three words and the four saved registers: the stream's place is on top of them
+opendoor:
+        push af
+        push bc
+        push de
+        push hl
+        inc bc
+        ld a,b
+        or a
+        jp nz,.pass
+        ld a,c
+        cp 3
+        jp c,.pass              ; "c:" and shorter: stock's J
+        ex de,hl
+        call prefix
+        cp 'c'
+        jp nz,.pass             ; t: and m: (E6) and everything else: stock's J
+        inc hl
+        inc hl
+        ld a,c
+        sub 2
+        ld c,a
+        ld d,0
+        ld a,(hl)
+        cp '+'
+        jr nz,.noplus
+        inc hl
+        dec c
+        ld d,1                  ; append
+.noplus:
+        ld a,c
+        or a
+        jp z,.badname
+        cp 13
+        jp nc,.badname
+        ld b,c
+        call fitted
+        jp nz,.nodev
+        push hl                 ; the frame: the name, its length, the append flag
+        push bc
+        push de
+        ld hl,FRAME
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)               ; DE = the stream's place in STRMS
+        ex de,hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld a,d
+        or e
+        jp nz,.busy             ; the stream is in use (K, S or P: stock allows it, ours does not): stock's own J
+        ld a,ST_HANDLE
+        call getreg
+        ld c,a
+        ld b,SAVEDSTR
+        call putvar
+        ld e,0
+.h:     ld b,ST_HANDLE
+        ld c,e
+        call setreg
+        ld a,ST_STAT
+        call getreg
+        bit B_OPEN,a
+        jr z,.got
+        inc e
+        ld a,e
+        cp 3
+        jr nz,.h
+        ld a,REPORTJ            ; no free handle
+        jp .fail
+.got:   ld c,e
+        ld b,CURHANDLE
+        call putvar
+        call peekname
+        ld a,d
+        or a
+        ld a,C_OPENA
+        jr nz,.go
+        ld a,C_OPENR
+        call opencmd
+        jr nc,.read
+        cp 2
+        jr nz,.rawfail
+        ld a,C_OPENW
+.go:    call opencmd
+        jr nc,.wr
+.rawfail:
+        cp 11
+        jr nc,.fail             ; already a report (BREAK)
+        call maperr
+        jr .fail
+.wr:    ld d,1
+        jr .opened
+.read:  ld d,0
+.opened:
+        ld c,d
+        ld b,CURDIR
+        call putvar
+        ld hl,FRAME
+        add hl,sp
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ex de,hl
+        ld de,STRMS
+        or a
+        sbc hl,de               ; 2 * (stream + 3)
+        ld a,l
+        srl a
+        sub 3                   ; the stream, 0-15
+        push af
+        ld b,CURHANDLE
+        call getvar
+        ld l,a
+        ld b,CURDIR
+        call getvar
+        ld h,a                  ; HL = the driver's two bytes: handle, direction
+        pop af
+        ld bc,3*256+STREAMLETTER ; B = the driver's bank, C = the letter
+        ld de,STRDRV
+        FARCALL 0,CHANOPEN
+        call putback
+        ld hl,FRAME
+        add hl,sp
+        ld sp,hl                ; the frame and the saved registers off
+        pop hl                  ; the stream's place
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        dec hl                  ; as OPCHAN leaves it for its caller at $1461
+        DONE
+.fail:  push af
+        call putback
+        pop af
+        ld l,a
+        GOSTOCK RAISE
+.busy:  pop de                  ; (the frame)
+        pop bc
+        pop hl
+.pass:  pop hl
+        pop de
+        pop bc
+        pop af
+        GOSTOCK IOERRAT
+.badname:
+        ld l,REPORTF
+        GOSTOCK RAISE
+.nodev: ld l,REPORTJ
+        GOSTOCK RAISE
+; The program's chosen handle back.
+putback:
+        ld b,SAVEDSTR
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        jp setreg
+; HL = the name, B = its length, D = the append flag, from opendoor's frame (above this call's return address).
+peeknamex:                      ; opencmd's own return address and push af are above the frame
+        ld hl,7
+        jr peekgo
+peekname:
+        ld hl,3
+peekgo: add hl,sp
+        ld d,(hl)
+        inc hl
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
+        ret
+; The name as typed (no .TAP), then the command A on the chosen handle, and wait. Out: no carry if done; else carry and A = the part's error code (1-10), or a report (BREAK, 12).
+opencmd:
+        push af
+        call peeknamex
+        ld a,ST_DATA
+        out (SELECT),a
+        ld c,DATA
+.n:     ld a,(hl)
+        out (DATA),a
+        inc hl
+        djnz .n
+        xor a
+        out (DATA),a
+        pop af
+        call sendcmd
+        call waitbusy
+        ret c
+        ld a,ST_STAT
+        call getreg
+        and S_ERROR
+        ret z
+        ld a,ST_ERR
+        call getreg
+        scf
+        ret
+
+; The driver of a file stream: B = OPOUT (A = the character), OPIN or OPCLOSE, HL = the record. It keeps IX, IY and the alternate registers. A failure is raised from here
+; after the program's handle is put back (the gate leaves first): J for the wrong direction, F, 4 and D from the part. A close that fails is not reported (the stream goes).
+strdrv: ld c,a
+        ld de,RECDATA
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)               ; E = the handle, D = the direction
+        ld a,b
+        cp OPCLOSE
+        jr z,.close
+        ld a,b
+        cp OPIN
+        jr z,.in
+.out:   ld a,d
+        or a
+        jr nz,.write
+        ld l,REPORTJ            ; PRINT # to a file open for reading
+        GOSTOCK RAISE
+.write: push bc                 ; C = the character
+        call selecth
+        call waitdata           ; room, or the end: BREAK, a failed handle (4, J...)
+        jr c,.err1
+        pop bc
+        ld a,ST_DATA
+        out (SELECT),a
+        ld a,c
+        out (DATA),a
+        jp unselect
+.err1:  pop bc
+        jr strfail
+.in:    ld a,d
+        or a
+        jr z,.rd
+        ld l,REPORTJ            ; INPUT # from a file open for writing
+        GOSTOCK RAISE
+.rd:    call selecth
+        call waitbusy
+        jr c,strfail
+        ld a,ST_STAT
+        call getreg
+        bit B_ERROR,a
+        jr z,.noerr
+        ld a,ST_ERR
+        call getreg
+        call maperr
+        jr strfail
+.noerr: ld a,ST_AVL
+        call getreg
+        ld c,a
+        ld a,ST_AVH
+        call getreg
+        or c
+        jr z,.eof
+        ld a,ST_DATA
+        out (SELECT),a
+        in a,(DATA)
+        push af
+        call unselect
+        pop af
+        scf
+        ret
+.eof:   call unselect
+        ld a,1
+        or a                    ; no carry, not zero: the end of the file
+        ret
+.close: call selecth
+        ld a,C_CLOSE
+        call stcmdq
+        jp unselect
+strfail:
+        push af
+        call unselect
+        pop af
+        ld l,a
+        GOSTOCK RAISE
+; The program's chosen handle kept, then E chosen; and put back. Loses A, B, C.
+selecth:
+        ld a,ST_HANDLE
+        call getreg
+        ld c,a
+        ld b,SAVEDSTR
+        call putvar
+        ld c,e
+        ld b,ST_HANDLE
+        jp setreg
+unselect:
+        ld b,SAVEDSTR
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        jp setreg
 
         STOCKSUBS
 codeend:

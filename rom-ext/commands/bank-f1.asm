@@ -269,6 +269,12 @@ namecopy:
 ; ROM in chunk 0 (as the Technical Manual's figure 3.2.2-2). Out: carry if it was done; otherwise A = the report of an
 ; error raised inside it (BREAK), or 0 if it only failed (a bad block). Other registers are lost.
 tapecall:
+        push af
+        push bc
+        call isfile
+        pop bc
+        jr nz,.file             ; (the flags are those of isfile; POP AF below does not look at them)
+        pop af
         ex af,af'               ; its A and carry kept aside
         ld hl,(ERRSP)
         push hl
@@ -301,6 +307,17 @@ tapecall:
         ex af,af'
         ld a,0
         ret
+.file:  pop af                  ; a picture to or from a file on c: (step E4): bank 3 does what the tape routine does
+        push af
+        ld a,c
+        cp low W_TAPE
+        jr z,.out
+        pop af
+        FARCALL 3,PICIN
+        ret
+.out:   pop af
+        FARCALL 3,PICOUT
+        ret
 .go:    jp (hl)
 .caught:                        ; stock's error path put HOME back and the stack here; ERR_NR holds the report
         pop hl
@@ -312,8 +329,71 @@ tapecall:
         ccf
         ret
 
+; Is a picture going to or from a file on c:? NZ if so. Loses A, B, C.
+isfile: ld b,CMDINDEX
+        ld c,2
+        call setreg
+        ld a,CMDDATA
+        call getreg
+        or a
+        ret
+; The device of the name (DE = text, BC = its length): "c:" (a file; the prefix comes off) sets the command hardware's byte 2 to 1, "t:" (the tape; it comes off) and no
+; prefix set it to 0, "m:" (the RAM disk, E6) is J for now. Out: DE, BC after any prefix. Keeps HL.
+devprefix:
+        push hl
+        ld a,b
+        or a
+        jr nz,.some
+        ld a,c
+        cp 2
+        jr c,.none
+.some:  ld a,(de)
+        or $20
+        ld h,a
+        inc de
+        ld a,(de)
+        dec de
+        cp ':'
+        jr nz,.none
+        ld a,h
+        cp 'c'
+        jr z,.c
+        cp 't'
+        jr z,.t
+        cp 'm'
+        jp z,refused
+.none:  xor a
+        jr .set
+.c:     inc de
+        inc de
+        dec bc
+        dec bc
+        ld a,1
+        jr .set
+.t:     inc de
+        inc de
+        dec bc
+        dec bc
+        xor a
+.set:   push de
+        push bc
+        push af
+        ld b,CMDINDEX
+        ld c,2
+        call setreg
+        pop af
+        ld c,a
+        ld b,CMDDATA
+        call setreg
+        pop bc
+        pop de
+        pop hl
+        ret
+
 ; Wait about 1 s (as stock SAVE between header and data). Interrupts are on.
-second: ld b,50
+second: call isfile             ; a file needs no wait
+        ret nz
+        ld b,50
 .halt:  halt
         djnz .halt
         ret
@@ -421,11 +501,20 @@ savecmd:
         call needpicture
         pop bc
         pop de
+        call devprefix
         ld hl,-NAMELEN
         add hl,sp
         ld sp,hl
         call namecopy           ; the name on the stack
-        ld a,$FD                ; "Start tape, then press any key." on the lower lines, as stock SAVE
+        call isfile
+        jr z,.tape
+        ld hl,0
+        add hl,sp
+        xor a                   ; a file on c: (step E4): opened for writing; no prompt, no key
+        FARCALL 3,PICOPEN
+        jp c,tapefail
+        jr .go
+.tape:  ld a,$FD                ; "Start tape, then press any key." on the lower lines, as stock SAVE
         CALLSTOCK CHOOSESTREAM
         ld hl,starttape
 .say:   ld a,(hl)
@@ -449,7 +538,7 @@ savecmd:
         cpl
         and $1F
         jr z,.keydown
-        ld b,SYSHIGH
+.go:    ld b,SYSHIGH
         ld c,0
         OPENBANK
         ld hl,8                 ; the name: under the 8 bytes OPENBANK left for CLOSEWINDOW
@@ -611,6 +700,11 @@ savecmd:
         pop de
         call putbase
         CLOSEWINDOW
+        call isfile
+        jr z,.nofile
+        FARCALL 3,PICCLOSE      ; the file closed (a full disk shows here)
+        jp c,tapefail
+.nofile:
         ld hl,NAMELEN
         add hl,sp
         ld sp,hl
@@ -619,6 +713,10 @@ savecmd:
         ld ixl,a
         call putbase
         CLOSEWINDOW
+        call isfile
+        jr z,.notfile
+        FARCALL 3,PICDROP       ; the file closed, the program's handle back
+.notfile:
         ld a,ixl
         jp tapefail
 starttape:
@@ -631,11 +729,19 @@ loadcmd:
         NEEDVIDEO
         pop bc
         pop de
+        call devprefix
         ld hl,-NAMELEN
         add hl,sp
         ld sp,hl
         call namecopy
-        ld b,SYSHIGH
+        call isfile
+        jr z,.tape
+        ld hl,0
+        add hl,sp
+        ld a,1                  ; a file on c: (step E4): opened for reading
+        FARCALL 3,PICOPEN
+        jp c,tapefail
+.tape:  ld b,SYSHIGH
         ld c,0
         OPENBANK
         ld hl,8
@@ -801,6 +907,11 @@ loadcmd:
         pop de
         call putbase
         CLOSEWINDOW
+        call isfile
+        jr z,.nofile
+        FARCALL 3,PICCLOSE      ; the file closed (a full disk shows here)
+        jp c,tapefail
+.nofile:
         ld hl,NAMELEN
         add hl,sp
         ld sp,hl
@@ -810,6 +921,10 @@ loadcmd:
         ld ixl,a
         call putbase
         CLOSEWINDOW
+        call isfile
+        jr z,.notfile
+        FARCALL 3,PICDROP       ; the file closed, the program's handle back
+.notfile:
         ld a,ixl
         jp tapefail
 

@@ -46,13 +46,16 @@ const TESTS = {
   'storage-pi': test([...CORE, 'app/disk-host.js', 'tools/pi-bridge.py', 'tests/bridge-lib.mjs']),
   'storage-lab': test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']),
   'windows': test(TYPED),
-  // Step E0 studies: code above the gate; the EXROM tape door and the $146E OPEN door (docs/STEP_E_PLAN.md "E0 results").
+  // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
   'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
-  'e0-doors': test([...TYPED, 'tests/commands-probe-doors.asm']),
   // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; CAT, ERASE, *tape (docs/STORAGE.md "E3 as built").
   'tape-door': test([...TYPED, 'demos']),
   // Step E3, last part: plain CAT and ERASE through the syntax-error door (docs/STEP_E_PLAN.md decision 17).
   'plain-words': test([...TYPED, 'demos']),
+  // Step E4: pictures to storage (*save/*load "c:name" screen).
+  'picture-files': test([...TYPED, 'spike/png.mjs']),
+  // Step E5: OPEN #n,"c:name" (the $146E door).
+  'open-files': test([...TYPED]),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),
