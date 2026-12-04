@@ -37,6 +37,19 @@ const LISTSP_STOP = 0x07B8;                                    // LD SP,(LISTSP)
 // Where the bank tells the chip (rom-video/tell.asm; SCLD 2 step B). replace: the stock instruction is done inside the
 // routine called, so it costs what stock's did; insert: a call stock does not make.
 const hookAt = (at, expect, routine, words, kind = 'insert') => [at, { kind, expect, text: `hook_${at.toString(16).padStart(4, '0')}: CALL ${routine} ; ${words} (tell.asm)` }];
+// Modes 1-2 only (the 32x24 bank): stock's three LDIRs in the scroll (SCRL, $0939-$097D) become a call to an unrolled copy
+// (tidy-up item A9 in docs/STATUS.md; the method is Leap's GFX_SCROLL_OUTPUT_UP, CREDITS.md). Mode 0's stock ROM is not touched.
+// Every LDIR there moves a nonzero multiple of 32 bytes upward (HL above DE), keeps A, and leaves BC = 0.
+const SCROLL_COPY = new Map([[0x0952, /LDIR/], [0x0964, /LDIR/], [0x097B, /LDIR/]]);
+const SCROLL_COPY_LINES = `
+; Leap's scroll copy method (Leap GFX_SCROLL_OUTPUT_UP: LDI in runs of 16, 16 T a byte against LDIR's 21), used
+; for stock's three scroll LDIRs. BC = a nonzero multiple of 16; HL -> DE going up; A kept; BC = 0 on return.
+scroll_copy:
+.again: REPT 16
+        ldi
+        ENDR
+        jp pe,.again
+        ret`.split('\n');
 const HOOKS = Object.fromEntries([
   hookAt(0x06D0, /LD A,\(PFLAG\)/, 'tell_coming', 'a letter is coming'),
   hookAt(0x0973, /CALL A_09C3/, 'tell_scroll', 'the lines have moved'),
@@ -219,6 +232,10 @@ export function build({ save = true } = {}) {
         for (const n of names.filter((x) => s0Labels.has(x))) dataRefsHere.add(`${n} (kept in the bank)`);
       }
       // Data reads of other external labels (TOKENS and the like) are fine: chunk 0 stays in view.
+      if (!variant.big && SCROLL_COPY.has(at)) {
+        if (!SCROLL_COPY.get(at).test(code)) throw new Error(`scroll copy at ${hex(at)}: the source line is not as expected: ${line}`);
+        out = `${lead}CALL scroll_copy               ; was LDIR: Leap's unrolled copy (CREDITS.md)`;
+      }
       const hook = hooks[at];
       if (hook) {
         if (!hook.expect.test(line)) throw new Error(`hook at ${hex(at)}: the source line is not as expected: ${line}`);
@@ -226,6 +243,7 @@ export function build({ save = true } = {}) {
       }
       bankLines.push(out);
     }
+    if (!variant.big) bankLines.push(...SCROLL_COPY_LINES);
     if (variant.big) {
       // The table is complete: every stock instruction with a screen size in it is overridden or named as not geometry.
       const SIZES = new Set([0x16, 0x17, 0x18, 0x19, 0x1F, 0x20, 0x21, 0x22, 0x1721, 0x1821, 0x5AC0, 0x5AE0]);

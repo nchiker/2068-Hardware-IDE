@@ -1,5 +1,14 @@
 # Status
 
+## Two small items before E1 (2026-12-04; builder's report to the main session)
+- **A9 done: Leap's scroll copy in the 32 x 24 bank (modes 1-2).** Stock's three scroll `LDIR`s (`$0952`, `$0964`, `$097B`) call
+  `scroll_copy` (16 `LDI` then `JP PE`, 36 bytes; 3 bytes more in S0; bank room before `$263E` 63 -> 24). Each moves a nonzero multiple of
+  32 bytes upward, so BC ends 0 and A is kept (V: read in `home.inc`). Mode 0 uses stock's ROM, untouched. The bank is built from
+  `rom-video/build.mjs` (`SCROLL_COPY`); 64-column banks do not scroll this way. Credit in `CREDITS.md`.
+  **Speed (V, `tests/scld2-text64-speed.mjs`, 300 lines of 30 letters): mode 2 1,531 -> 1,310 frames; mode 0 1,487 (unchanged).**
+  Mode 2 is now 11.9% faster than mode 0 here. Looked at: 40 coloured lines scrolled in mode 2 are pixel for pixel the same as before the change.
+  No hardware-visible change: only the bank's code; FPGA note unchanged. **Not tried on a Pi 400.**
+
 ## E0 built, gate G0 reached (2026-12-04; builder's report in the main session; full results: `STEP_E_PLAN.md` section 11)
 - **Bank F3** exists (empty): `roms/commands.bin` is 4 banks. Free before the gate: F0 1,756, F1 896, F2 1,348, **F3 3,765**. One more bank costs an
   unknown `*` statement **about 196 T for an empty bank, more per name** (5,531 -> 5,724 for the unknown `*zzq`; V); statements without `*` stay at 350 T.

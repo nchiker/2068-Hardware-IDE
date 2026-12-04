@@ -23,6 +23,12 @@ Adapted from TSRun:
 The tests and `spike/` also run TSRun from a local `../Leap-IDE/tsrun` checkout (as an oracle, and for the stock
 ROM files); those are not copied here. `core/z80.js` is this project's own.
 
+## Leap (the owner's own project)
+
+- `rom-video/build.mjs` (`SCROLL_COPY`): the scroll copy in the 32 x 24 screen bank (modes 1-2) copies with `LDI` in runs of 16
+  instead of `LDIR`, the method of Leap's `GFX_SCROLL_OUTPUT_UP` (`~/Projects/Leap-Cartridge/leap/kernel/graphics/graphics.asm`,
+  MIT). Only the idea and the 16-`LDI` loop are Leap's; the surrounding code is stock's (`SCRL`, `$0939`). Mode 0 uses stock's ROM unchanged.
+
 ## Also
 - `app/pc-keyboard.js` (since rewritten) and the headless-browser test helper `tests/browser-lib.mjs` grew from
   the owner's Leap IDE.
