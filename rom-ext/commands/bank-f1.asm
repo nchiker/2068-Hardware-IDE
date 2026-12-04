@@ -817,6 +817,7 @@ loadcmd:
 
         include "bigchip.inc"
         include "bigmove.inc"
+        STOCKSUBS
         WINDOWCODE
         FAILURES
 codeend:

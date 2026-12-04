@@ -1447,6 +1447,7 @@ keyword:
         ld e,' '
         jp printable
 
+        STOCKSUBS
         WINDOWCODE
         FAILURES
 codeend:

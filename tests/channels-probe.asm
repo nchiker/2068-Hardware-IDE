@@ -64,6 +64,7 @@ driver: ld c,a
         ret
 reply:  db "HI",ENTER
 
+        STOCKSUBS
         FAILURES
         ASSERT $ <= GATE
         include "gate.inc"

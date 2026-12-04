@@ -67,23 +67,33 @@ STREAMS   equ 19                ; streams -3 to 15 in STRMS
         dw table
         ENDM
 ; Read a numeric expression onto the calculator's stack, with stock's reader. When checking a line it also stores
-; the hidden copies of typed numbers. Loses all registers.
+; the hidden copies of typed numbers. Loses all registers. A call to the one copy in the bank (STOCKSUBS): a
+; command reads its numbers at parse time only, and the caller's return address stays under the call.
         MACRO NUMBER
-        CALLSTOCK TEM6
+        call number_sub
         ENDM
 ; A "," must come next; step past it.
         MACRO COMMA
-        ld hl,(CHADD)
+        call comma_sub
+        ENDM
+; Take the top number off the calculator's stack into A. Reports "B Integer out of range" unless 0-255.
+        MACRO TAKEBYTE
+        call takebyte_sub
+        ENDM
+; The one copy of NUMBER, COMMA and TAKEBYTE. Put once in each bank (the stock calls need this bank's number).
+        MACRO STOCKSUBS
+number_sub:   CALLSTOCK TEM6
+        ret
+takebyte_sub: CALLSTOCK FP2A            ; carry: 256 or more. NZ: negative
+        jp c,outofrange
+        jp nz,outofrange
+        ret
+comma_sub: ld hl,(CHADD)
         ld a,(hl)
         cp ','
         jp nz,nonsense
         rst $20
-        ENDM
-; Take the top number off the calculator's stack into A. Reports "B Integer out of range" unless 0-255.
-        MACRO TAKEBYTE
-        CALLSTOCK FP2A          ; carry: 256 or more. NZ: negative
-        jp c,outofrange
-        jp nz,outofrange
+        ret
         ENDM
 ; The ways to fail. Each leaves first, so stock reports with itself in place. Put once in each bank.
         MACRO FAILURES

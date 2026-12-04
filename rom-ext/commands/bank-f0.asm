@@ -331,6 +331,7 @@ c16end: ld hl,12
         ld sp,hl
         ret
         include "channels.inc"
+        STOCKSUBS
         WINDOWCODE
         FAILURES
 VMODE     equ $41
