@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { EXROM_TAPE } from '../core/command-hw.js';
+import { EXROM_TAPE, EXROM_ARM } from '../core/command-hw.js';
 
 const HERE = fileURLToPath(new URL('commands/', import.meta.url));
 const NAMES = fileURLToPath(new URL('.', import.meta.url));
@@ -56,7 +56,7 @@ const RELIED_ON = {
 
 // The first bytes at each Extension ROM address the tape door relies on (step E3; the hardware checks the same ones, core/command-hw.js).
 export const RELIED_ON_EXROM = {
-  ...EXROM_TAPE,                                     // W_TAPE $0068: LD HL,W_BORD : PUSH HL; R_TAPE $00FC: INC D : EX AF,AF' : DEC D : DI
+  ...EXROM_TAPE, ...EXROM_ARM,                                     // W_TAPE $0068: LD HL,W_BORD : PUSH HL; R_TAPE $00FC: INC D : EX AF,AF' : DEC D : DI
   0x00E5: [0xF5, 0x3A, 0x48, 0x5C],                  // W_BORD: where a handled call returns to (border, interrupts on, BREAK)
   0x0077: [0x13, 0xDD, 0x2B],                        // W_TAPE after its first instructions: INC DE : DEC IX
   0x00FF: [0xF3, 0x3E, 0x0F],                        // R_TAPE after its first instructions: DI : LD A,$0F

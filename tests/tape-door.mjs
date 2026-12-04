@@ -3,7 +3,7 @@
 // and what the SCREEN shows. docs/STEP_E_PLAN.md section 6 (E3), docs/STORAGE.md.      node tests/tape-door.mjs
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
-import { machine, enter, run, chord, hold, release, text, loadTape } from './commands-lib.mjs';
+import { machine, enter, run, chord, hold, release, text, loadTape, type } from './commands-lib.mjs';
 import { readFileSync } from 'node:fs';
 import { FRAME_W, FRAME_H } from '../core/raster.js';
 import { writePng } from '../spike/png.mjs';
@@ -29,9 +29,20 @@ const tapOf = (list) => Uint8Array.from(list.flatMap((b) => [b.length & 255, b.l
 function save(m, line, frames = 150) {
   enter(m, line, 30);
   const shown = text(m);
-  chord(m, ['A']);                                        // any key (a key used by nothing else)
+  anyKey(m);                                              // any key (a key used by nothing else)
   run(m, frames);
   return { shown, after: text(m) };
+}
+// stock's prompt is there only when the door has not skipped it (a name that is not "c:"): press the key then
+const anyKey = (m) => { if (/Start tape/.test(text(m))) chord(m, ['A']); };
+// Start a line by holding ENTER and step instructions until cond() holds (a "c:" SAVE now takes only a few frames): the way to stop in the middle.
+function startAndStep(m, line, cond, limit = 6000000) {
+  type(m, line);
+  hold(m, ['ENTER']);
+  let steps = 0;
+  while (!cond() && steps++ < limit) { m.stepInstruction(); if (steps === 300000) release(m); }
+  release(m);
+  return steps < limit;
 }
 const last = (m) => text(m).split(' | ').at(-1);
 // Record the tape output bit as edge times and decode ROM-style blocks (tests/scld2-tape.mjs does the same).
@@ -76,7 +87,7 @@ function tapeLoad(tap, line, limit = 6000) {
   const { m, host } = fresh();
   enter(m, '10 {PRINT} "HI"', 20);
   const prompt = save(m, '{SAVE} "c:hi"');
-  check('SAVE "c:hi": stock asks "Start tape, then press any key." (the ROM is not changed), a key, then 0 OK', /Start tape/.test(prompt.shown) && /0 OK/.test(prompt.after), prompt.shown + ' / ' + prompt.after);
+  check('SAVE "c:hi": no "Start tape" prompt and no key (the door goes on past it), then 0 OK', !/Start tape/.test(prompt.shown) && /0 OK/.test(prompt.after), prompt.shown + ' / ' + prompt.after);
   const file = host.get('HI.TAP');
   check('the file HI.TAP is on the disk: header block (19 bytes: type 0, name "hi" without "c:") and data block (the program line 10)', file !== undefined && blocks(file).length === 2 && blocks(file)[0].length === 19 && blocks(file)[0][1] === 0 && Buffer.from(blocks(file)[0].subarray(2, 12)).toString() === 'hi        ' && xor(blocks(file)[0]) === 0 && xor(blocks(file)[1]) === 0 && blocks(file)[1][0] === 0xFF, file && hex(file.subarray(0, 24)));
   enter(m, '{NEW}', 200);
@@ -193,10 +204,7 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
 {
   const { m, host } = fresh();
   for (let i = 0; i < 30000; i++) m.memory.ram[30000 + i] = i & 255;
-  enter(m, '{SAVE} "c:big" {CODE} 30000,30000', 30);
-  chord(m, ['A']);
-  let n = 0;
-  while ((host.get('BIG.TAP')?.length ?? 0) < 3000 && n++ < 400) run(m, 1);           // the header, stock's 1 s wait, the data begins
+  const n = startAndStep(m, '{SAVE} "c:big" {CODE} 30000,30000', () => (host.get('BIG.TAP')?.length ?? 0) >= 3000);   // the header, then the data begins
   hold(m, ['SPACE']); run(m, 6); release(m); run(m, 30);
   check('BREAK (SPACE) during the data of a SAVE to c: gives D BREAK - CONT repeats, and the machine is stock again', /D BREAK/.test(last(m)) && stockAgain(m), `${n} ${text(m)}`);
   const partial = host.get('BIG.TAP');
@@ -206,7 +214,7 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   const edges = recorder(m);
   for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
   enter(m, '{SAVE} "zz" {CODE} 40000,10', 30);
-  chord(m, ['A']);
+  anyKey(m);
   for (let f = 0; f < 2500 && !/0 OK/.test(last(m)); f += 50) run(m, 50);
   check('then a SAVE to the tape (no prefix) writes its 2 blocks to the tape and nothing to the file', /0 OK/.test(last(m)) && decode(edges).length === 2 && host.get('BIG.TAP').length === before && host.names().join() === 'BIG.TAP', `${decode(edges).length} ${host.names()} ${last(m)}`);
 }
@@ -214,18 +222,14 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   // BREAK between the header and the data: SPACE is down when the header's call comes back (stock's W_BORD raises it).
   const { m, host } = fresh();
   for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
-  enter(m, '{SAVE} "c:half" {CODE} 40000,10', 30);
-  hold(m, ['A']);
-  let steps = 0;
-  while (!(m.cpu.state.pc === 0x00E5 && m.added.commands.scratch[0] === 1) && steps++ < 3000000) m.stepInstruction();
-  const atBord = steps < 3000000;
+  const atBord = startAndStep(m, '{SAVE} "c:half" {CODE} 40000,10', () => m.cpu.state.pc === 0x00E5 && m.added.commands.scratch[0] === 1);
   hold(m, ['SPACE']); release(m); hold(m, ['SPACE']);
   run(m, 10); release(m); run(m, 20);
   check('BREAK as the header\'s call returns (SPACE down): D BREAK, the machine is stock again', atBord && /D BREAK/.test(last(m)), `${atBord} ${last(m)}`);
   check('the "block pending" state stayed (mode 1) and the file is open: the door cannot know of the BREAK', m.added.commands.scratch[0] === 1 && !idle(m), `${m.added.commands.scratch[0]}`);
   const edges = recorder(m);
   enter(m, '{SAVE} "zz" {CODE} 40000,10', 30);
-  chord(m, ['A']);
+  anyKey(m);
   for (let f = 0; f < 2500 && !/0 OK/.test(last(m)); f += 50) run(m, 50);
   check('the next SAVE (a tape header) clears the state: the file is closed holding the header only, and the tape gets the two blocks', decode(edges).length === 2 && blocks(host.get('HALF.TAP')).length === 1 && idle(m) && m.added.commands.scratch[0] === 0, `${decode(edges).length} ${host.get('HALF.TAP') && blocks(host.get('HALF.TAP')).length} ${m.added.commands.scratch[0]}`);
   // the end of a file under LOAD: a header and no data block
@@ -274,7 +278,7 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
   const edges = recorder(m);
   enter(m, '{SAVE} "t:zz" {CODE} 40000,10', 30);
-  chord(m, ['A']);
+  anyKey(m);
   for (let f = 0; f < 2500 && !/0 OK/.test(last(m)); f += 50) run(m, 50);
   const tb = decode(edges);
   check('SAVE "t:zz" goes to the tape under the name "zz" (the prefix comes off): header "zz", 2 blocks, no file', /0 OK/.test(last(m)) && tb.length === 2 && Buffer.from(tb[0].subarray(2, 12)).toString() === 'zz        ' && host.names().length === 0, `${tb.length} ${host.names()} ${last(m)}`);
@@ -304,10 +308,7 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   const { m, host } = fresh();
   for (let i = 0; i < 6144; i++) m.memory.ram[16384 + i] = (i * 7 + (i >> 8)) & 255;      // the pictures's pixels (the attributes are left)
   for (let i = 32768; i < 64000; i++) m.memory.ram[i] = (i * 7 + (i >> 8)) & 255;
-  enter(m, '{SAVE} "c:big48" {CODE} 16384,49152', 30);
-  chord(m, ['A']);
-  let n = 0;
-  while (m.added.commands.scratch[0] !== 1 && n++ < 400) run(m, 1);                  // the header is written: stock's 1 s wait
+  startAndStep(m, '{SAVE} "c:big48" {CODE} 16384,49152', () => m.added.commands.scratch[0] === 1);      // the header is written
   const snap = Uint8Array.from(m.memory.ram.subarray(16384, 65536));
   for (let f = 0; f < 600 && !/0 OK/.test(last(m)); f += 10) run(m, 10);
   const file = host.get('BIG48.TAP');
@@ -376,7 +377,7 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   run(m, 20);
   shot('files-demo-end');
   const screen = text(m);
-  check('the demo runs to its end with a key at each of its two prompts, and says the files were erased', keys === 2 && /ERASED/.test(screen) && /FILES ARE KEPT AS TAPES/.test(screen) && /STOP statement/.test(screen), `${keys} ${screen}`);
+  check('the demo runs to its end with no key to press (c: skips the prompt), and says the files were erased', keys === 0 && /ERASED/.test(screen) && /FILES ARE KEPT AS TAPES/.test(screen) && /STOP statement/.test(screen), `${keys} ${screen}`);
   check('the demo left no file and the part is idle and stock is back', host.names().length === 0 && idle(m) && m.added.memory.command === null, `${host.names()}`);
   check('the listing in the middle showed both files (DEMO.TAP and RET.TAP)', shots === 3, `${shots}`);
 }

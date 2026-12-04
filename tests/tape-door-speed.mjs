@@ -1,6 +1,6 @@
 // Step E3 speed test: stock SAVE and LOAD of 48K of CODE and of the screen (SCREEN$) to c:, in frames, against tape.
-// A frame is 1/60.1145 s of the 2068 (docs/STORAGE.md). Stock SAVE asks for a key and waits 50 frames (its own wait between header and data), which the
-// door cannot take away: the table gives the whole SAVE and the door's own part (the data block; the header and the open come before the wait).
+// A frame is 1/60.1145 s of the 2068 (docs/STORAGE.md). A SAVE to c: skips stock's "Start tape" prompt, its key wait and its 50-frame wait between
+// header and data (the two extra doors of core/command-hw.js); a tape SAVE still has all three.
 // The tape row is stock's own tape SAVE of 2,000 bytes by this machine, scaled to the size (marked). All busy times are INVENTED (docs/STORAGE.md).
 //   node tests/tape-door-speed.mjs
 "use strict";
@@ -16,20 +16,20 @@ const last = (m) => text(m).split(' | ').at(-1);
 const fresh = () => machine(built.rom, SLOTS);
 const secs = (frames) => (frames / FRAME_HZ).toFixed(1);
 
-// SAVE a line, a key (held 6 frames); count frames from the key press: [header written (mode 1), the data door entered, the end (mode 0 again)].
-function saveTimes(m, line) {
-  enter(m, line, 30);
-  const entries = m.added.commands.seen.entries, at = entries[5];
-  hold(m, ['A']);
-  let header = null, data = null, end = null;
-  for (let f = 0; f < 3000; f++) {
-    if (f === 6) release(m);
-    run(m, 1);
-    if (header === null && m.added.commands.scratch[0] === 1) header = f;
-    if (data === null && entries[5] >= at + 2) data = f;
-    if (header !== null && m.added.commands.scratch[0] === 0) { end = f; break; }
+// SAVE a line (no key: the door skips stock's prompt and its 1 s wait): the frames (to a tenth) from the Enter key to the end of the data block.
+function saveFrames(m, line) {
+  type(m, line);
+  hold(m, ['ENTER']);
+  const start = m.bus.ticks, scratch = m.added.commands.scratch;
+  let pending = false, count = 0;
+  while (count++ < 40000000) {
+    m.stepInstruction();
+    if (count === 300000) release(m);
+    if (scratch[0] === 1) pending = true;
+    if (pending && scratch[0] === 0) break;
   }
-  return { header, data, end };
+  release(m);
+  return Math.round((m.bus.ticks - start) / TICKS_PER_FRAME * 10) / 10;
 }
 // LOAD a line: the frames (to a tenth) from the Enter key to the file closing, by the machine's own clock.
 function loadTimes(m, line) {
@@ -52,11 +52,10 @@ const rows = [];
 {
   const m = fresh();
   for (let i = 0; i < 49152; i++) if (i < 6144 || i >= 16384) m.memory.ram[16384 + i] = (i * 7 + (i >> 8)) & 255;
-  const t = saveTimes(m, '{SAVE} "c:big48" {CODE} 16384,49152');
-  rows.push(['SAVE 48K CODE to c:', t.end, t.end - t.data, 'whole SAVE', 'the data block alone']);
-  check('48K SAVE finished and the file is on the disk', /0 OK/.test(last(m)) || t.end !== null, JSON.stringify(t));
-  const dataFrames = t.end - t.data;
-  check('the data block of 48K goes in less than 3 seconds (180 frames)', dataFrames > 0 && dataFrames < 180, `${dataFrames}`);
+  const t = saveFrames(m, '{SAVE} "c:big48" {CODE} 16384,49152');
+  rows.push(['SAVE 48K CODE to c:', t, '', 'Enter to the end of the data', '']);
+  check('48K SAVE finished and the file is on the disk', m.added.storage.host.get('BIG48.TAP')?.length === 21 + 2 + 49154, `${t}`);
+  check('it takes less than 3 seconds (180 frames)', t > 0 && t < 180, `${t}`);
   const q = fresh();
   q.added.storage.host.put('BIG48.TAP', m.added.storage.host.get('BIG48.TAP'));
   enter(q, '{CLEAR} 29999', 30);
@@ -67,8 +66,8 @@ const rows = [];
 {
   const m = fresh();
   for (let i = 0; i < 6144; i++) m.memory.ram[16384 + i] = (i * 7 + (i >> 8)) & 255;
-  const t = saveTimes(m, '{SAVE} "c:scr" {SCREEN$}');
-  rows.push(['SAVE the screen (SCREEN$, 6,912 bytes) to c:', t.end, t.end - t.data, 'whole SAVE', 'the data block alone']);
+  const t = saveFrames(m, '{SAVE} "c:scr" {SCREEN$}');
+  rows.push(['SAVE the screen (SCREEN$, 6,912 bytes) to c:', t, '', 'Enter to the end of the data', '']);
   const q = fresh();
   q.added.storage.host.put('SCR.TAP', m.added.storage.host.get('SCR.TAP'));
   const f = loadTimes(q, '{LOAD} "c:scr" {SCREEN$}');

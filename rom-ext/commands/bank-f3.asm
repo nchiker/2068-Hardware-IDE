@@ -30,6 +30,8 @@ STKEND    equ $5C65             ; the calculator's stack end (a string comes off
 ; The Extension ROM (the build checks these bytes: commands-build.mjs RELIED_ON_EXROM)
 WBORD     equ $00E5             ; W_TAPE's return: the border, interrupts on, BREAK
 WGOON     equ $0077             ; W_TAPE after its first instructions (INC DE)
+SAVEGO    equ $088D             ; SAVE after its message and key wait
+SAVEGO2   equ $089D             ; SAVE after its 1 s wait
 RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
 
         MACRO GOTO where
@@ -43,6 +45,10 @@ RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
         jp wdoor
         ASSERT $ == TAPER
         jp rdoor
+        ASSERT $ == TAPES
+        jp skipmsg
+        ASSERT $ == TAPEP
+        jp skippause
 names:  db "cat",0
         dw cat
         db "erase",0
@@ -50,6 +56,14 @@ names:  db "cat",0
         db "tape",0
         dw tape
         db 0
+
+; Two more doors, for an armed "c:" SAVE (the command hardware: core/command-hw.js). Stock's SAVE asks "Start tape, then press any key" and waits
+; for a key (EXROM $086B-$088C), and waits 50 frames between the header and the data ($0898). Neither means anything for a file: the first goes on at $088D,
+; the second (the header is written: mode 1) on at $089D. Interrupts stay off until stock's W_TAPE ends (its own EI at W_BORD); no HALT comes before.
+skipmsg:  di
+          GOTO SAVEGO
+skippause: di
+          GOTO SAVEGO2
 
 ; ---- small things ----------------------------------------------------------------------------------------------------
 ; The command hardware's bytes. getvar: B = index, out A. putvar: B = index, C = value.

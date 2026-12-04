@@ -30,6 +30,8 @@ OPCLOSE   equ 2
 ; stock's POP AF : RET in chunk 0 (the Extension ROM may be there): the gate's "ld a,LEAVEREG" inside leave. The next fetch is stock's RET at $3045.
 TAPEW     equ $2009
 TAPER     equ $200C
+TAPES     equ $200F
+TAPEP     equ $2012
 LEAVENOW  equ LEAVEAT-6
 ; The reports a bank raises itself (the byte after RST 8)
 REPORTD   equ $0C               ; "D BREAK - CONT repeats"
