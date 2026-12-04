@@ -107,11 +107,11 @@ The 2068's `c:` files live in one folder on a **separate small FAT partition** (
 1. **Make the partition** on the card, once (a PC can do it, or `parted`/`fdisk` on the Pi before the read-only overlay is on): FAT32, a few hundred MB, label `TS2068FILES`. Writing the card image with the Imager
    does not make it; the card script that would is not written.
 2. **Mount it** where the kiosk user can write it: an `/etc/fstab` line such as `LABEL=TS2068FILES /mnt/ts2068-files vfat uid=1000,gid=1000,umask=022,flush,nofail 0 0` (user id and options are
-   a guess: check with `id`), and `sudo mkdir /mnt/ts2068-files`. `flush` writes at once, so pulling the plug costs at most the file being written (a half-written PUT leaves the old file). With the read-only overlay, `/etc/fstab` must be changed with the overlay off (`disable_overlayfs`).
-3. **Start the bridge with the folder:** in `~/.config/labwc/autostart` add `--files /mnt/ts2068-files` to the `pi-bridge.py` line (`pi/labwc/autostart` in the project is **not** changed). With a folder that is not there the bridge says so in its banner
-   and the page keeps the files in the browser's own store (which, in the kiosk's `--user-data-dir` under a read-only overlay, goes at power-off).
+   a guess: check with `id`), and `sudo mkdir /mnt/ts2068-files`. `flush` writes at once. With the read-only overlay, `/etc/fstab` must be changed with the overlay off (`disable_overlayfs`).
+3. **Start the bridge with the folder:** the project's `pi/labwc/autostart` now starts `pi-bridge.py --files /mnt/ts2068-files`, so the mount point **is `/mnt/ts2068-files`**. It is harmless while the folder is missing: the bridge says so in its banner, and the Media tab says the files are
+   **not kept** (they would sit in the kiosk browser's store, which goes at power-off). Copy the new `autostart` to `~/.config/labwc/autostart` on the Pi (the overlay must be off to edit `~/.config`).
 4. **Copy files in or out** with any computer: plug the card's partition in; names are FAT 8.3 (capitals shown whatever the case on disk; anything else is skipped by DIR). Check: open the **Media** tab, the files show; `curl -H 'X-TS2068: 1' http://127.0.0.1:8068/pi/files` on the Pi.
-Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; **not measured**).
+Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; FAT has no journal and a rename there is not known to be crash-safe; **not measured, not tried on FAT or a Pi 400**). The step-E2 tests ran on the build computer's own file system.
 
 ## Demo and speed test
 - **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows

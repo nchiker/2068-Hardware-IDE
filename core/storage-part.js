@@ -63,6 +63,18 @@ export function convertName(original) {
   return { name, changed: name !== String(original).split(/[\\/]/).pop().trim().toUpperCase() };
 }
 
+// A name for a file that must not replace another: VERYLONG.TAP is taken, so VERYLON1.TAP, VERYLON2.TAP ... (as FAT short names do).
+// taken: a Set of names in use. null if every one of the first 99 is taken too.
+export function freeName(name, taken) {
+  if (!taken.has(name)) return name;
+  const dot = name.lastIndexOf('.'), base = dot >= 0 ? name.slice(0, dot) : name, extension = dot >= 0 ? name.slice(dot) : '';
+  for (let n = 1; n < 100; n++) {
+    const candidate = base.slice(0, 8 - String(n).length) + n + extension;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return null;
+}
+
 const isError = (r) => r !== null && typeof r === 'object' && !(r instanceof Uint8Array) && typeof r.error === 'number';
 
 function newHandle() {

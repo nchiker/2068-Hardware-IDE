@@ -4,12 +4,13 @@
 // "full" (error 4). Screenshots go to out/storage-lab/.      node tests/storage-lab.mjs
 // The layout tests (ui-layout, ui-behaviour) cover the Media tab's room; this one looks at what it holds.
 "use strict";
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
-import { checker, LEAP_FONT, LEAP_ORDER } from './lib.mjs';
+import { checker } from './lib.mjs';
+import { startBridge } from './bridge-lib.mjs';
 
 const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -53,10 +54,12 @@ const DRIVER = `globalThis.st = (() => {
   s.put = async (h, n) => { s.set(0xC4, h); for (let at = 0; at < n;) { await s.wait(); const room = s.get(0xC5) | (s.get(0xC6) << 8), k = Math.min(room, n - at); for (let i = 0; i < k; i++) s.set(0xC7, (at + i) & 255); at += k; if (!k) now += 400; } };
   return s; })()`;
 
+// Count the page's own calls to persist(): persisted() answers a boolean whether or not it was asked.
+await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__persistCalls = 0; const p = navigator.storage.persist.bind(navigator.storage); navigator.storage.persist = () => { window.__persistCalls++; return p(); };` });
 await browser.open();
 await ready();
 check('the lab starts with the Media tab, Media on, and the card in', await browser.evaluate(`document.getElementById('tab-media') !== null && document.getElementById('media-on').getAttribute('aria-pressed') === 'true' && lab.disk.media === true`));
-check('the page has asked for storage to be kept (a boolean answer, no error)', typeof (await browser.evaluate(`navigator.storage.persisted()`)) === 'boolean');
+check('the page asked the browser to keep its storage (persist() called once)', await browser.evaluate(`window.__persistCalls`) === 1);
 await browser.click('#tab-media');
 check('the Media tab shows the tape line and an empty list', (await browser.evaluate(`document.getElementById('tape-line').textContent`)).startsWith('No tape') && (await rows()).length === 0
   && (await browser.evaluate(`document.getElementById('files').textContent`)).includes('No files yet'));
@@ -140,25 +143,84 @@ await browser.shot('files-media-off');
 await browser.click('#media-on');
 check('Media on again: the files are back', await browser.evaluate(`lab.disk.media === true`) && await listed('SCREEN.SCR'));
 
+// ---- a name that is already there is never replaced; a file the 2068 has open is not touched --------------------------------------------------
+writeFileSync(join(temp, 'verylongname1.tap'), bytesOf(100, 1)); writeFileSync(join(temp, 'verylongname2.tap'), bytesOf(200, 2));
+await browser.choose('#files-input', join(temp, 'verylongname1.tap'));
+await browser.choose('#files-input', join(temp, 'verylongname2.tap'));
+check('two long names that clash: VERYLONG.TAP and VERYLON1.TAP, each with its own bytes', await listed('VERYLON1.TAP') && same(await diskBytes('VERYLONG.TAP'), bytesOf(100, 1)) && same(await diskBytes('VERYLON1.TAP'), bytesOf(200, 2)));
+check('and the message line says so', (await message()).includes('Added as VERYLON1.TAP') && (await message()).includes('already there'), await message());
+writeFileSync(join(temp, 'SCREEN.SCR'), bytesOf(50, 3));
+await browser.choose('#files-input', join(temp, 'SCREEN.SCR'));
+check('importing SCREEN.SCR over the demo\'s file does not replace it: it comes in as SCREEN1.SCR', await listed('SCREEN1.SCR') && same(await diskBytes('SCREEN.SCR'), saved));
+await browser.evaluate(DRIVER);
+await browser.evaluate(`st.do(2, 2, 'OPEN.TAP')`);
+writeFileSync(join(temp, 'open.tap'), bytesOf(10, 4));
+await browser.choose('#files-input', join(temp, 'open.tap'));
+check('a file the 2068 has open: an import of that name goes to a free name (OPEN1.TAP), the open one is not replaced', await listed('OPEN1.TAP'));
+for (const n of ['VERYLONG.TAP', 'VERYLON1.TAP', 'SCREEN1.SCR', 'OPEN1.TAP']) { await browser.click(`button[data-act=delete][data-name="${n}"]`); await gone(n); }
+await browser.evaluate(`lab.filesPanel.refresh(true)`);
+await browser.click('button[data-act=delete][data-name="OPEN.TAP"]');
+check('Delete of a file the 2068 has open is refused and says why', await browser.waitFor(`document.getElementById('message').textContent.includes('is open on the 2068')`, 3000) && await listed('OPEN.TAP'), await message());
+await browser.evaluate(`(async () => { await st.do(2, 4); })()`);
+await browser.click('button[data-act=delete][data-name="OPEN.TAP"]'); await gone('OPEN.TAP');
+
 // ---- the 64 MB cap says "full" ----------------------------------------------------------------------------------------------------------
 // A file is written in 1 MB pieces until the host says no; it is never closed, so the 64 MB do not go to the store.
 await browser.evaluate(DRIVER);
 const fill = await browser.evaluate(`(async () => {
-  const d = lab.disk, f = d.open('FILL.BIN', 'write').file, chunk = new Uint8Array(1024 * 1024);
-  let wrote = 0, error = 0;
-  for (;;) { const r = d.write(f, chunk); if (r !== true) { error = r.error; break; } wrote++; }
-  const room = await d.free();                                       // under 1 MB is left: leave 300 bytes
-  const top = d.write(f, new Uint8Array(room - 300));
-  return { wrote, error, room, top: top === true, left: await d.free() };
+  const d = lab.disk, chunk = new Uint8Array(1024 * 1024);
+  const first = d.open('FILL0.BIN', 'write').file;
+  let perFile = 0, error = 0;
+  for (;;) { const r = d.write(first, chunk); if (r !== true) { error = r.error; break; } perFile++; }
+  let total = perFile, i = 1;
+  for (;; i++) {                                                  // more files of 16 MB until the 64 MB are used
+    const f = d.open('FILL' + i + '.BIN', 'write').file; let n = 0;
+    for (;;) { const r = d.write(f, chunk); if (r !== true) break; n++; }
+    total += n; if (n === 0 || i > 6) break;
+  }
+  const room = await d.free();                                    // under 1 MB is left: leave 300 bytes
+  const top = d.write(d.open('TOP.BIN', 'write').file, new Uint8Array(room - 300));
+  return { perFile, error, total, room, top: top === true, left: await d.free() };
 })()`);
-check('the host takes 1 MB pieces to the cap and then says error 4 (full)', fill.error === 4 && fill.wrote >= 62 && fill.wrote <= 63 && fill.top && fill.left === 300, JSON.stringify(fill));
+check('one file stops at 16 MB (error 4); all together at 64 MB less what is there; 300 bytes left', fill.perFile === 16 && fill.error === 4 && fill.total >= 62 && fill.total <= 63 && fill.top && fill.left === 300, JSON.stringify(fill));
 writeFileSync(join(temp, 'big.dat'), bytesOf(5000, 2));
 await browser.choose('#files-input', join(temp, 'big.dat'));
 check('importing 5,000 bytes then says it is full, in red', await browser.waitFor(`document.getElementById('message').textContent.includes('Not added: big.dat') && document.getElementById('message').textContent.includes('full')`, 5000) && await browser.evaluate(`document.getElementById('message').classList.contains('error')`), await message());
 check('and it is not in the list', !(await rows()).some((r) => r.startsWith('BIG.DAT')));
 check('a program writing 600 bytes (300 fit) gets error 4 at CLOSE', await browser.evaluate(`(async () => { const open = await st.do(1, 2, 'PAD.BIN'); await st.put(1, 600); const closed = await st.do(1, 4); return [open, closed]; })()`).then((r) => r.join() === '0,4'));
-await browser.evaluate(`(() => { lab.disk.reset(); lab.disk.inner.erase('FILL.BIN'); })()`);
+await browser.evaluate(`(() => { lab.disk.reset(); for (const n of lab.disk.inner.names()) if (/^(FILL|TOP)/.test(n)) lab.disk.inner.erase(n); })()`);
 await browser.shot('files-after-cap');
+
+
+// ---- the page served by the bridge with a folder: the files are the Pi's (Chromium's own Origin on PUT and DELETE) -------------------------
+{
+  const folder = join(temp, 'card'); mkdirSync(folder);
+  const bridge = await startBridge(['--files', folder]);
+  await browser.send('Page.navigate', { url: bridge.url });
+  check('served by the bridge with --files, the page keeps files in the folder', await browser.waitFor(`location.href === '${bridge.url}' && globalThis.lab && lab.disk && lab.disk.backing.kind === 'pi' && lab.stats.frames > 10`, 30000));
+  await browser.click('#tab-media');
+  check('the panel says where they are kept', (await browser.evaluate(`document.getElementById('files-free').textContent`)).includes("Pi's folder"));
+  writeFileSync(join(folder, 'FROM_PC.TXT'), 'hello');
+  check('a file a PC put in the folder shows in the list (looked at every second)', await listed('FROM_PC.TXT'));
+  writeFileSync(join(temp, 'to pi.bin'), bytesOf(3000, 6));
+  await browser.choose('#files-input', join(temp, 'to pi.bin'));
+  check('an import is a PUT with the page\'s own Origin: the folder has the file, the same bytes', await listed('TO_PI.BIN') && same(new Uint8Array(readFileSync(join(folder, 'TO_PI.BIN'))), bytesOf(3000, 6)));
+  await browser.click('button[data-act=delete][data-name="TO_PI.BIN"]');
+  check('Delete is a DELETE: gone from the folder', await gone('TO_PI.BIN') && !existsSync(join(folder, 'TO_PI.BIN')));
+  await choose('rom', 'stock-commands');
+  await browser.waitFor(`lab.slots.rom === 'stock-commands' && lab.machine.added.storage`);
+  await browser.choose('#file', path('../demos/storage-hw.tap'));
+  check('the demo saves SCREEN.SCR into the Pi folder and reads it back the same', await screenHas('THE PICTURE IS THE SAME') && existsSync(join(folder, 'SCREEN.SCR')) && readFileSync(join(folder, 'SCREEN.SCR')).length === 6912);
+  const bare = await startBridge([]);
+  await browser.send('Page.navigate', { url: bare.url });
+  bridge.stop();
+  await browser.waitFor(`location.href === '${bare.url}' && globalThis.lab && lab.disk && lab.stats.frames > 10`, 30000);
+  await browser.click('#tab-media');
+  check('served by the bridge with no folder, the panel says the files are NOT kept (they go at power-off)', await browser.waitFor(`document.getElementById('files-free').textContent.startsWith('Not kept')`, 5000) && !(await browser.evaluate(`document.getElementById('files-free').textContent`)).includes('Kept by this browser'), await browser.evaluate(`document.getElementById('files-free').textContent`));
+  await browser.shot('files-pi-no-folder');
+  await browser.send('Page.navigate', { url: 'about:blank' });
+  bare.stop();
+}
 
 check('no errors or warnings in the page', browser.pageErrors.length === 0, browser.pageErrors.slice(0, 3).join(' | '));
 browser.close();

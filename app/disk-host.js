@@ -12,30 +12,35 @@
 import { createMemoryDisk, storageName, ERROR, PENDING } from '../core/storage-part.js';
 
 export const CAP_BYTES = 64 * 1024 * 1024;          // what the browser keeps: one machine's card (decision 1 of E2: 64 MB)
+export const FILE_MAX = 16 * 1024 * 1024;           // one file, the same in the browser and on the Pi (the bridge's limit)
 
 // A backing's promise that rejects with { code } says which error the 2068 sees (full = 4); anything else is a failure (6).
-const fail = (e) => ({ error: typeof e?.code === 'number' ? e.code : ERROR.failed });
+const fail = (e) => ({ error: typeof e?.code === 'number' ? e.code : e?.name === 'QuotaExceededError' ? ERROR.full : ERROR.failed });
 
 export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
   const inner = createMemoryDisk({}, { capacity });
   for (const [name, bytes] of (await backing.load?.()) ?? []) inner.put(name, bytes);
   const opened = new Map();                          // the inner file -> { name, dirty }
-  let inflight = null;                               // the one thing being waited for: { key, done, result }
+  let inflight = null, gen = 0;                      // the one thing being waited for: { key, gen, done, result }
+  const unsaved = new Set();                         // files whose last keeping failed: the page shows the new bytes, the store has the old
 
   // Start `start(live)` the first time a call with this key comes; PENDING until it is over; then its result, once.
-  // `live()` is false once abort() or reset() has dropped the call: what it was going to do inside the host must not happen
-  // (a request already on its way cannot be recalled; the file is whole on the other side either way).
-  function once(key, start) {
-    if (inflight && inflight.key === key) {
+  // `live()` is false once the call has been dropped (abort(), reset(), the Media control, or a call with another key): nothing
+  // it did may reach the host. A call with another key drops whatever was waiting, finished or not, so an old answer never
+  // reaches a later call. `finish(result)` runs when the part takes the answer, not when the answer arrives, so an ABORT in
+  // between finds nothing done (an OPEN opens its file only then).
+  function once(key, start, finish = (r) => r) {
+    if (inflight && inflight.key === key && inflight.gen === gen) {
       if (!inflight.done) return PENDING;
       const { result } = inflight;
       inflight = null;
-      return result;
+      return finish(result);
     }
-    const mine = inflight = { key, done: false, result: undefined };
+    const mine = inflight = { key, gen, done: false, result: undefined };
     start(() => inflight === mine).then((result) => result, fail).then((result) => { if (inflight === mine) { mine.done = true; mine.result = result; } });
     return PENDING;
   }
+  const drop = () => { inflight = null; gen++; };
   const names = () => new Set([...opened.values()].map((o) => o.name));
   const media = () => inner.status().media;
   const bytesOf = (name) => inner.get(name)?.slice();
@@ -46,6 +51,7 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
     if (!entry?.dirty) return true;
     await backing.write(entry.name, bytesOf(entry.name));
     entry.dirty = false;
+    unsaved.delete(entry.name);
     return true;
   }
   // With a backing that fetches, a closed file need not stay in memory.
@@ -60,17 +66,18 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
       for (const o of opened.values()) if (inner.get(o.name)) open.set(o.name, { name: o.name, size: inner.get(o.name).length });   // being written: not in the folder yet
       entries = [...open.values()];
     } else entries = inner.names().map((name) => ({ name, size: inner.get(name).length }));
-    return { entries: entries.filter((e) => storageName(e.name) === e.name).sort((a, b) => (a.name < b.name ? -1 : 1)), free };
+    entries = entries.filter((e) => storageName(e.name) === e.name).map((e) => (unsaved.has(e.name) ? { ...e, unsaved: true } : e));
+    return { entries: entries.sort((a, b) => (a.name < b.name ? -1 : 1)), free };
   }
 
   const host = {
     backing, inner,
     status: () => inner.status(),
-    setMedia: (on) => inner.setMedia(on), setReadOnly: (on) => inner.setReadOnly(on),
+    setMedia: (on) => { drop(); inner.setMedia(on); }, setReadOnly: (on) => inner.setReadOnly(on),
     get media() { return inner.media; },
     get openFiles() { return opened.size; },
-    reset() { inflight = null; opened.clear(); inner.reset(); },
-    abort() { inflight = null; },
+    reset() { drop(); opened.clear(); inner.reset(); },
+    abort() { drop(); },
 
     open(name, mode) {
       if (!media()) return { error: ERROR.noMedia };
@@ -81,15 +88,19 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
         return r;
       };
       if (!backing.read || mode === 'write' || names().has(name)) return take();
-      return once(`open:${name}:${mode}`, async (live) => {                   // fetch what is in the folder now
+      return once(`open:${name}:${mode}`, async () => {                   // fetch what is in the folder now; the file opens when the part takes the answer
         const bytes = await backing.read(name);
-        if (!live()) return { error: ERROR.aborted };
-        if (bytes === null) { if (mode === 'read') return { error: ERROR.notFound }; } else inner.put(name, bytes);
-        return take(bytes === null);
+        return bytes === null && mode === 'read' ? { error: ERROR.notFound } : { bytes };
+      }, (r) => {
+        if (r.error) return r;
+        if (r.bytes !== null) inner.put(name, r.bytes);
+        return take(r.bytes === null);
       });
     },
     read: (file, n) => inner.read(file, n),
     write(file, bytes) {
+      const name = opened.get(file)?.name;
+      if ((inner.get(name)?.length ?? 0) + bytes.length > FILE_MAX) return { error: ERROR.full };      // one limit in every form
       const r = inner.write(file, bytes);
       if (r === true) opened.get(file).dirty = true;
       return r;
@@ -108,7 +119,9 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
       if (result === PENDING) return PENDING;
       opened.delete(file);                                                // closed, kept or not (a failure says the data is lost)
       inner.close(file);
-      forget(entry.name);
+      if (result !== true && backing.read) inner.erase(entry.name);       // the folder has the old file: show that
+      else if (result !== true) unsaved.add(entry.name);                  // the store has the old file: the row says "not kept"
+      else forget(entry.name);
       return result;
     },
     erase(name) {
@@ -122,7 +135,7 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
     },
     dir(from, n) {
       if (!media()) return { error: ERROR.noMedia };
-      return once('dir', async () => {
+      return once(`dir:${from}:${n}`, async () => {
         const { entries } = await list();
         return { entries: entries.slice(from, from + n), more: from + n < entries.length };
       });
@@ -139,15 +152,18 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
     async fileBytes(name) { return backing.read ? backing.read(name) : bytesOf(name) ?? null; },
     async importFile(name, bytes) {
       if (names().has(name)) throw Object.assign(new Error('in use'), { code: ERROR.state });
-      const had = inner.get(name)?.length ?? 0, used = (await list()).entries.reduce((t, e) => t + e.size, 0);
+      if (bytes.length > FILE_MAX) throw Object.assign(new Error('too big'), { code: ERROR.full, big: true });
+      const { entries } = await list(), had = entries.find((e) => e.name === name)?.size ?? 0, used = entries.reduce((t, e) => t + e.size, 0);
       if (!backing.list && used - had + bytes.length > capacity) throw Object.assign(new Error('full'), { code: ERROR.full });
       await backing.write(name, bytes);
+      unsaved.delete(name);
       if (!backing.read) inner.put(name, bytes);
     },
     async deleteFile(name) {
       if (names().has(name)) throw Object.assign(new Error('in use'), { code: ERROR.state });
       const had = await backing.remove(name);
       inner.erase(name);
+      unsaved.delete(name);
       return had;
     },
   };

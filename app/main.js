@@ -681,8 +681,8 @@ async function start() {
   });
   wireControls();
   filesPanel = createFilesPanel({
-    host: diskHost, say, tapeLine, persisted, cap: '64 MB',
-    kept: onPi ? 'pi' : store.available ? 'browser' : 'none',
+    host: diskHost, say, tapeLine, persisted, cap: '64 MB', limit: '16 MB',
+    kept: onPi ? 'pi' : info.bridge ? 'lost' : store.available ? 'browser' : 'none',
     setMediaOn(on) { diskHost.setMedia(on); settings.media = on; store.set('settings', settings); },
   });
   showSettings();

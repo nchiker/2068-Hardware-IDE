@@ -10,8 +10,8 @@ import { request } from 'node:http';
 import { startBridge } from './bridge-lib.mjs';
 import { checker } from './lib.mjs';
 import { createHardwarePorts, SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
-import { createStoragePart, ST, COMMAND, ERROR, STATUS } from '../core/storage-part.js';
-import { createDiskHost, bridgeBacking } from '../app/disk-host.js';
+import { createStoragePart, PENDING, freeName, ST, COMMAND, ERROR, STATUS } from '../core/storage-part.js';
+import { createDiskHost, bridgeBacking, FILE_MAX } from '../app/disk-host.js';
 
 const { check, done } = checker();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -79,7 +79,7 @@ const files = () => readdirSync(folder).sort();
 {
   const before = JSON.stringify([readdirSync(root).sort(), files(), readdirSync(outside).sort()]);
   const bad = ['..', '%2e%2e', '%2E%2E%2Fsecret.txt', '..%2foutside%2fX', '..%2f..%2fetc%2fpasswd', 'A%2fB', 'A%5cB', '.HIDDEN', 'a.b.c', 'ABCDEFGHI.TAP', 'TOOLONG.TAPE', 'lower.tap',
-    'SP%20ACE.TAP', 'A%00B', '%2e', 'CAF%C3%89.TAP', '', 'A.', '.TAP'];
+    'SP%20ACE.TAP', 'A%00B', 'A.BAS%0A', 'A.BAS%0a%0a', '%2e', 'CAF%C3%89.TAP', '', 'A.', '.TAP'];
   const results = [];
   for (const name of bad) {
     for (const [method, body] of [['PUT', Buffer.from('x')], ['GET', null], ['DELETE', null]]) {
@@ -271,6 +271,105 @@ async function rig({ backing = bridgeBacking(`${bridge.url}pi/`, { fetcher }) } 
   await sleep(200);
   const code = await Promise.race([r.do(0, COMMAND.openRead, 'GONE.TAP'), sleep(5000).then(() => 'hang')]);
   check('the bridge gone: OPEN_READ ends with error 6, not a hang', code === ERROR.failed, String(code));
+}
+
+// ---- more from the review: prefix, folders, look-alikes, case ---------------------------------------------------------------------
+{
+  const odd = await put('A.BAS%0A', 'x');
+  check('a trailing newline in a name is refused and nothing is made', odd.status === 400 && !files().some((n) => n.startsWith('A.BAS')), files().join());
+  check('a PUT whose path is not /pi/file/ is 404, nothing is made', (await call('PUT', '/xx/file/C.BAS', { body: Buffer.from('x'), headers: { 'Content-Type': 'application/octet-stream' } })).status === 404 && !existsSync(join(folder, 'C.BAS')));
+  mkdirSync(join(folder, 'SUBDIR'));
+  const folderDelete = await call('DELETE', '/pi/file/SUBDIR'), folderPut = await put('SUBDIR', 'x');
+  check('DELETE and PUT of a real folder are refused (403) and it stays', folderDelete.status === 403 && folderPut.status === 403 && existsSync(join(folder, 'SUBDIR')), `${folderDelete.status} ${folderPut.status}`);
+  rmSync(join(folder, 'SUBDIR'), { recursive: true });
+  writeFileSync(join(folder, 'b.bas'), 'lower'); writeFileSync(join(folder, 'B.BAS'), 'UPPER');
+  writeFileSync(join(folder, '\u017f.TXT'), 'long s'); writeFileSync(join(folder, '\u0131.TXT'), 'dotless i');
+  const names = JSON.parse((await call('GET', '/pi/files')).body).files.map((f) => f.name);
+  check('on a case-sensitive disk each capital name is listed once; non-ASCII names are not shown as 8.3 ones', names.filter((n) => n === 'B.BAS').length === 1 && !names.includes('S.TXT') && !names.includes('I.TXT'), names.join());
+  check('and a non-ASCII file is not reached by the name it looks like', (await call('GET', '/pi/file/S.TXT')).status === 404);
+  for (const n of ['b.bas', 'B.BAS', '\u017f.TXT', '\u0131.TXT']) rmSync(join(folder, n), { force: true });
+}
+
+// ---- the disk host on its own, with a backing that answers when told to (the review's cases) --------------------------------------------
+function fakeBacking({ fetches = true } = {}) {
+  const store = new Map(), gates = [];
+  const wait = () => new Promise((resolve) => gates.push(resolve));
+  const b = { store, gates, hold: false, failWrite: null, release() { for (const g of gates.splice(0)) g(); },
+    async write(name, bytes) { if (b.hold) await wait(); if (b.failWrite) throw b.failWrite; store.set(name, bytes.slice()); },
+    async remove(name) { if (b.hold) await wait(); return store.delete(name); } };
+  if (fetches) {
+    b.read = async (name) => { if (b.hold) await wait(); return store.has(name) ? store.get(name).slice() : null; };
+    b.list = async () => ({ entries: [...store].map(([name, bytes]) => ({ name, size: bytes.length })), free: 1e9 });
+  } else b.load = async () => [...store];
+  return b;
+}
+const settle = async (host, n = 5) => { for (let i = 0; i < n; i++) await sleep(5); return host; };
+{
+  // finding 2: ABORT after the fetch came back but before the part asked again
+  const back = fakeBacking(); back.store.set('A.TAP', Uint8Array.of(1, 2, 3));
+  const host = await createDiskHost(back);
+  check('OPEN of a fetched file answers PENDING', host.open('A.TAP', 'read', 0) === PENDING);
+  await settle(host);
+  host.abort();
+  await settle(host);
+  check('ABORT after the fetch returned: the host opened nothing (nothing to close later)', host.openFiles === 0);
+  check('and the next OPEN works and gives the file', await (async () => { let r; for (let i = 0; i < 50 && (r = host.open('A.TAP', 'read', 0)) === PENDING; i++) await sleep(5); return r.size === 3 && host.openFiles === 1; })());
+  host.reset();
+
+  // finding 3: an answer nobody took is not given to a later call
+  const b2 = fakeBacking(); b2.store.set('B.TAP', Uint8Array.of(9));
+  const h2 = await createDiskHost(b2);
+  b2.hold = true;
+  h2.erase('B.TAP', 0);                                                    // waits at the backing
+  h2.setMedia(false); b2.release(); await settle(h2);                       // it finishes with nobody to take it
+  check('Media off while an ERASE waits: the next call gets error 1', h2.erase('B.TAP', 0).error === ERROR.noMedia);
+  h2.setMedia(true); b2.hold = false; b2.store.set('B.TAP', Uint8Array.of(7, 7));
+  let r2 = PENDING; for (let i = 0; i < 50 && r2 === PENDING; i++) { r2 = h2.erase('B.TAP', 0); await sleep(5); }
+  check('and a later ERASE of a new file of that name erases it (it does not get the old answer)', r2 === true && !b2.store.has('B.TAP'), String(r2?.error ?? r2));
+
+  // FLUSH the same
+  const b3 = fakeBacking(); const h3 = await createDiskHost(b3);
+  const f1 = h3.open('F.TAP', 'write', 0).file; h3.write(f1, Uint8Array.of(1, 2));
+  h3.flush(f1, 0); await settle(h3);                                        // a flush nobody took
+  h3.abort();
+  h3.write(f1, Uint8Array.of(3));
+  let rf = PENDING; for (let i = 0; i < 50 && rf === PENDING; i++) { rf = h3.flush(f1, 0); await sleep(5); }
+  check('FLUSH twice with an ABORT between: the second keeps the new bytes too', rf === true && b3.store.get('F.TAP').join() === '1,2,3', [...(b3.store.get('F.TAP') ?? [])].join());
+  check('FLUSH with nothing new written does not write again', (() => { const before = b3.store.get('F.TAP'); return h3.flush(f1, 0) === true && b3.store.get('F.TAP') === before; })());
+  // DIR keys carry from and n
+  const b4 = fakeBacking(); for (const n of ['A.A', 'B.B', 'C.C']) b4.store.set(n, Uint8Array.of(1));
+  const h4 = await createDiskHost(b4);
+  const dir = async (from, n) => { let r = PENDING; for (let i = 0; i < 50 && r === PENDING; i++) { r = h4.dir(from, n, 0); await sleep(5); } return r; };
+  await dir(0, 1);
+  check('DIR of another page of entries does not get the last answer', (await dir(1, 1)).entries[0].name === 'B.B');
+}
+{
+  // finding 14, 13, 12, 5 and the open file
+  const back = fakeBacking({ fetches: false });
+  const host = await createDiskHost(back);
+  const f = host.open('Q.TAP', 'write', 0).file; host.write(f, Uint8Array.of(1));
+  back.failWrite = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+  let r = PENDING; for (let i = 0; i < 50 && r === PENDING; i++) { r = host.close(f, 0); await sleep(5); }
+  check('a store that is out of room gives error 4 (full), not 6', r.error === ERROR.full, JSON.stringify(r));
+  check('after a failed CLOSE the browser list says the file is not kept', (await host.files()).find((e) => e.name === 'Q.TAP')?.unsaved === true);
+  back.failWrite = null;
+  await host.importFile('Q.TAP', Uint8Array.of(5, 5));
+  check('a later import of it clears that', (await host.files()).find((e) => e.name === 'Q.TAP')?.unsaved !== true);
+  const g = host.open('BIG.TAP', 'write', 0).file;
+  check('a write that takes a file past 16 MB gives error 4', host.write(g, new Uint8Array(FILE_MAX)) === true && host.write(g, new Uint8Array(1)).error === ERROR.full);
+  host.reset();
+  let importError = null;
+  await host.importFile('HUGE.BIN', new Uint8Array(FILE_MAX + 1)).catch((e) => { importError = e; });
+  check('an import over 16 MB is refused as too big', importError?.big === true && importError.code === ERROR.full);
+  const h = host.open('OPEN.TAP', 'write', 0).file;
+  let a = null, d = null;
+  await host.importFile('OPEN.TAP', Uint8Array.of(1)).catch((e) => { a = e; });
+  await host.deleteFile('OPEN.TAP').catch((e) => { d = e; });
+  check('import over and Delete of a file the 2068 has open are refused (in use)', a?.code === ERROR.state && d?.code === ERROR.state);
+  host.close(h, 0);
+  const taken = new Set(['VERYLONG.TAP', 'VERYLON1.TAP']);
+  check('freeName: VERYLONG.TAP taken gives VERYLON2.TAP; a short name gets a digit; a free one is kept', freeName('VERYLONG.TAP', taken) === 'VERYLON2.TAP' && freeName('A', new Set(['A'])) === 'A1' && freeName('B.TAP', taken) === 'B.TAP'
+    && freeName('ABCDEFGH', new Set(['ABCDEFGH'])) === 'ABCDEFG1');
 }
 
 bridge.stop();

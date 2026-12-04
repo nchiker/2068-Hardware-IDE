@@ -31,7 +31,7 @@ PINS = range(2, 28)                     # GPIO 2-27
 SILENCE_SECONDS = 2.0                   # hear nothing for this long: let every pin go
 MOST_BYTES = 100_000
 RELEASED = {'out': 0, 'level': 0, 'up': 0, 'down': 0}
-FILE_NAME = re.compile(r'^[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?$')    # FAT 8.3 as the machine's storage part has it (core/storage-part.js)
+FILE_NAME = re.compile(r'[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?')    # FAT 8.3 as the machine's storage part has it (core/storage-part.js)
 MOST_FILE_BYTES = 16 * 1024 * 1024                                   # one file; a bigger one is not listed and not taken
 
 
@@ -146,8 +146,9 @@ class Bridge:
 class Files:
     """The folder the 2068's c: files live in (decision 8: a separate small FAT partition on the Pi). Names are 8.3 capitals
     only; the folder is never left (a name with a slash or a dot-dot cannot match, and a symlink that leads out is refused);
-    a file is written under a temporary name, synced, and renamed over the old one, so a power cut or a half-sent PUT leaves
-    the old file."""
+    a file is written under a temporary name, synced, and renamed over the old one, so a half-sent PUT leaves the old file
+    (tested on the build computer's file system). A power cut is meant to leave the old file too; a rename on FAT is not
+    known to be crash-safe, so that is not claimed: not tried on FAT or a Pi 400."""
 
     def __init__(self, folder):
         self.folder = Path(folder).resolve()
@@ -159,7 +160,7 @@ class Files:
         wanted = name.upper()
         with os.scandir(self.folder) as entries:
             for entry in entries:
-                if entry.name.upper() == wanted:
+                if entry.name.isascii() and entry.name.upper() == wanted:
                     path = Path(entry.path)
                     here = path.resolve()
                     if here.parent != self.folder or not here.is_file():
@@ -168,11 +169,13 @@ class Files:
         return None
 
     def listing(self):
-        files = []
+        files, seen = [], set()
         with os.scandir(self.folder) as entries:
             for entry in entries:
+                if not entry.name.isascii():
+                    continue                            # upper() would turn some look-alike letters into 8.3 ones
                 name = entry.name.upper()
-                if not FILE_NAME.match(name):
+                if name in seen or not FILE_NAME.fullmatch(name):
                     continue                            # DIR skips what does not fit (decision 10)
                 try:
                     path = self.real(name)
@@ -182,6 +185,7 @@ class Files:
                     continue
                 size = path.stat().st_size
                 if size <= MOST_FILE_BYTES:
+                    seen.add(name)
                     files.append({'name': name, 'size': size})
         files.sort(key=lambda f: f['name'])
         usage = os.statvfs(self.folder)
@@ -277,13 +281,15 @@ def handler_for(bridge, machine, files=None):
             if files is None:
                 return self.reply(404, {'error': 'no files folder'})
             raw = urlsplit(self.path).path
+            if raw != '/pi/files' and not raw.startswith('/pi/file/'):
+                return self.reply(404, {'error': 'not found'})
             try:
                 if raw == '/pi/files':
                     if method != 'GET':
                         return self.reply(405, {'error': 'not allowed'})
                     return self.reply(200, files.listing())
                 name = unquote(raw[len('/pi/file/'):])
-                if not FILE_NAME.match(name):           # no slash, no dot-dot, no %2e: nothing but 8.3 capitals gets past this
+                if not FILE_NAME.fullmatch(name):           # no slash, no dot-dot, no %2e, no newline: nothing but 8.3 capitals gets past this
                     return self.reply(400, {'error': 'not an 8.3 name in capitals'})
                 if method == 'GET':
                     data = files.read(name)

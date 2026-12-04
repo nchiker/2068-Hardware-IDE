@@ -4,14 +4,14 @@
 // while the tab is showing. Names the 2068 cannot use are converted, and the message line says so (decision 10).
 "use strict";
 
-import { convertName, ERROR } from '../core/storage-part.js';
+import { convertName, freeName, ERROR } from '../core/storage-part.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 1000;
 const size = (n) => n.toLocaleString('en-US');
 const megabytes = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 
-export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMediaOn, cap }) {
+export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMediaOn, cap, limit }) {
   let drawn = '';
   const on = () => host.media;
 
@@ -22,7 +22,8 @@ export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMedi
     const name = document.createElement('b');
     name.textContent = file.name;
     const bytes = document.createElement('i');
-    bytes.textContent = size(file.size);
+    bytes.textContent = file.unsaved ? 'not kept' : size(file.size);
+    if (file.unsaved) { bytes.style.color = 'var(--error)'; bytes.title = 'The last save failed: this is what the page holds, the store has the older file.'; }
     const download = document.createElement('button'), remove = document.createElement('button');
     download.textContent = 'Download'; download.dataset.act = 'download';
     remove.textContent = 'Delete'; remove.dataset.act = 'delete';
@@ -57,22 +58,29 @@ export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMedi
     await refresh(true);
   }
 
-  // One file in: the name made 8.3, said so, kept.
+  // One file in: the name made 8.3, said so, kept. A name that is already there is never replaced: the next free one is used
+  // (VERYLON1.TAP, as FAT short names do) and said.
   async function importOne(file) {
     const converted = convertName(file.name);
     if (converted === null) return say(`Not added: ${file.name} has no name a 2068 can use.`, true);
+    const taken = new Set((await host.files()).map((f) => f.name)), name = freeName(converted.name, taken);
+    if (name === null) return say(`Not added: ${file.name}: too many files with that name.`, true);
     try {
-      await host.importFile(converted.name, new Uint8Array(await file.arrayBuffer()));
+      await host.importFile(name, new Uint8Array(await file.arrayBuffer()));
     } catch (error) {
-      const why = error.code === ERROR.full ? `c: is full (${cap}).` : error.code === ERROR.state ? `${converted.name} is open on the 2068.` : error.message;
+      const why = error.big ? `it is over ${limit}, the most a file can be.` : error.code === ERROR.full ? (kept === 'pi' ? "the Pi's folder is full." : `c: is full (${cap}).`)
+        : error.code === ERROR.state ? `${name} is open on the 2068.` : error.message;
       return say(`Not added: ${file.name}: ${why}`, true);
     }
-    say(converted.changed ? `Added as ${converted.name}: the 2068 only has 8.3 names (${file.name} became ${converted.name}).` : `Added ${converted.name}.`);
+    if (name !== converted.name) say(`Added as ${name}: ${converted.name} was already there (${file.name}). Nothing was replaced.`);
+    else say(converted.changed ? `Added as ${name}: the 2068 only has 8.3 names (${file.name} became ${name}).` : `Added ${name}.`);
   }
-  async function importAll(list) {
+  // One import at a time, so two drops never choose the same free name.
+  let queue = Promise.resolve();
+  const importAll = (list) => (queue = queue.then(async () => {
     for (const file of list) await importOne(file);
     await refresh(true);
-  }
+  }));
 
   async function refresh(force = false) {
     const files = await host.files().catch((error) => { console.warn('files', error); return null; });
@@ -95,8 +103,9 @@ export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMedi
       box.replaceChildren(none);
     } else box.replaceChildren(...files.map(row));
     $('files-free').textContent = !on() ? 'Media is off: programs see no card (error 1).'
-      : free === null ? ''
-        : `Free ${megabytes(free)}${kept === 'pi' ? " on the Pi's folder." : `. ${kept === 'browser' ? 'Kept by this browser' : 'Not kept: this browser cannot store files, they go when the page closes'}.${kept === 'browser' && !persisted ? ' It may clear them if the disk fills.' : ''}`}`;
+      : kept === 'lost' ? 'Not kept: no files folder on the Pi, so they go at power-off. See Files on the Pi.'
+        : free === null ? ''
+          : `Free ${megabytes(free)}${kept === 'pi' ? " on the Pi's folder." : `. ${kept === 'browser' ? 'Kept by this browser' : 'Not kept: this browser cannot store files, they go when the page closes'}.${kept === 'browser' && !persisted ? ' It may clear them if the disk fills.' : ''}`}`;
   }
 
   function showMedia() {

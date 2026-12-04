@@ -5,6 +5,7 @@
 - **Kept** in IndexedDB, one key per file (`file:NAME`), written at CLOSE, FLUSH and ERASE; `navigator.storage.persist()` asked; 64 MB cap says error 4 / "full". **Pi:** `tools/pi-bridge.py --files DIR` with `GET /pi/files`, `GET/PUT/DELETE /pi/file/NAME` (8.3 capitals only, folder never left, symlinks out refused, 16 MB, temp + fsync + rename, PUT only at CLOSE/FLUSH). `app/disk-host.js` is the host for both; both answer PENDING and drop what waits on ABORT or reset (E1 review 4 and 10).
 - **One change to the E1 part:** an optional `host.flush` call, made by the FLUSH command only. Other differences are in `STORAGE.md` "E2 as built".
 - **Tests (V):** `tests/storage-pi.mjs` 53 checks; `tests/storage-lab.mjs` 30 checks; `storage-hw` 141; `ui-layout` (Media tab added to its list) 173; `ui-behaviour` 55.
+- **Review fixes done** (`STEP_E2_REVIEW.md`; list in `STORAGE.md`): not-kept message, autostart `--files /mnt/ts2068-files`, abort/stale-answer fixes, strict IndexedDB, import never replaces, bridge details. Two browser tabs: stated limit. `storage-pi` 73, `storage-lab` 42.
 - **Not tried on a Pi 400.** No card script exists: the partition steps are written in `PI_HARDWARE.md`, "Files on the Pi". The kiosk's autostart is unchanged. Whether a real Chrome grants `persist()` is not known.
 
 ## E1 built: the storage part, gate G1 (2026-12-04; builder's report in the main session)
