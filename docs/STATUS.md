@@ -1,5 +1,19 @@
 # Status
 
+## Tidy-up done between D and E (2026-12-04; builder's report to the main session)
+- **Items:** A4 bank F2's `*window` deleted (F0's `*window` reads the statement in every mode and refuses mode 0 itself: J; new checks in `windows.mjs`).
+  A1 `NUMBER`, `COMMA`, `TAKEBYTE` call one copy in each bank (`STOCKSUBS`, `lib.inc`). A2 the slot helpers (`setslot`, `unprotect`, `clash`,
+  `setreg`, `getreg`) and the ways to fail (`nonsense`, `outofrange`, `refused`) live once in the shared gate. A3 bank 0 calls its own channel driver
+  direct; the video driver's slow path far-calls F2 (not a tail jump).
+- **Bytes free before the gate** (the build now prints them): start F0 1,336, F1 373, F2 17. After A4 1,348 / 373 / 560.
+  After A1 1,679 / 797 / 1,249. After A2 1,778 / 896 / 1,348. After A3 1,756 / 896 / 1,348 (A3 costs F0 22).
+- **Speed:** 300 lines of 30 letters into a window: 539 (mode 2) and 538 (mode 5) before, 475 and 475 now. **Not tried on a Pi 400.**
+- **Left for the owner (not built):** A5 driver fast path push/pop (~1%); A6 `outi` for `otir` (~1-2%); A7 ENTER in F0's driver (~2%);
+  A9 Leap's scroll copy in the 32 x 24 screen bank (-19% per scroll, but it changes stock timing); A10 Leap's line drawing for modes 0-2;
+  box/copy 8-bit and 16-bit merge (~300 bytes, high risk); tape loop merge (~100 bytes).
+- **Question for the owner:** bank code must end at $2F00 (the gate), but no doc says why. The bank's $3046-$3CFF is `$FF` filler: about
+  3.2-4 KB per bank may be usable (not tested).
+
 ## D4 built: windows and pictures in modes 3-6 (2026-12-03, gate G4 reached; builder's report to the main session)
 - **Works:** `*window` (modes 1-6), `*cls`, `*scroll`, `*pan` (modes 3-6) with the limits from the mode; `*save`/`*load` screen in modes 3-6.
   BASIC text and drawing in 3-6 already avoided open windows (chip `covered[]`); now tested. Demo "Video from BASIC" line 54: a window in mode 5.
@@ -13,7 +27,7 @@
   window's height as its width; `*pan` by 64 or more left a column (the clamp to 63 is gone). Tests now compare window letters with plain
   PRINT's, pan in a 64 x 2 window, the whole cell map after `*load`, and BREAK in the 7th block of a mode-4 save. `*scroll #n` needs its row count
   (`*scroll #4,1`), in every mode 1-6.
-- **Tidy-up item:** bank F2's `*window` body is now unreachable (bank F0's `*window` answers in modes 1-6): about 250 bytes to remove later.
+- **Tidy-up item:** bank F2's `*window` body was unreachable; removed in the tidy-up (about 540 bytes).
 - **Not done:** `*stockscreen`. **Owner's "go" needed for:** Opus review of D4, push.
 
 ## HANDOFF: start D4 (2026-12-03, end of session)

@@ -140,12 +140,12 @@ shows only that the hardware's watching does no harm there.
   right). Both are drawn by the chip and also written to stock memory, so `POINT` and `SCREEN$` see them. Mode 0: "J
   Invalid I/O device". [T, `tests/scld2-box.mjs`]
 - **Windows and pictures in modes 3-6 (step D4, 2026-12-03) [T, `tests/windows.mjs`, `tests/windows-picture.mjs`, `tests/scld2-tape.mjs`]:**
-  `*window` (modes 1-6), `*cls #n[,part]`, `*scroll #n,rows`, `*pan #n,columns` (modes 3-6) in banks F0 and F1: these banks' names are asked before bank F2's
-  (first bank with the name wins), and hand modes 0-2 to F2's own commands. A window is up to 32 x 24, 64 x 24 or 64 x 48 cells
+  `*window` (every mode; mode 0 refuses it at run time with J; bank F2 no longer has it), `*cls #n[,part]`, `*scroll #n,rows`, `*pan #n,columns` (modes 3-6) in banks F0 and F1: these banks' names are asked before bank F2's
+  (first bank with the name wins), and hand modes 0-2 to F2's own commands. Free bytes before the gate after the tidy-up: F0 1,756, F1 896, F2 1,348 (the build prints them). A window is up to 32 x 24, 64 x 24 or 64 x 48 cells
   (the mode); sizes in pixels are 16 bits. BASIC's text and drawing in 3-6 already kept out of open windows (the chip draws
   nothing in the cells of windows 2-7, as `covered[]` did since B2): checked, no new code. Window letters: bank F0's driver sends a
   plain letter (32-127) in one run of `OUT`s (bank F2's driver does the rest): 300 lines of 30 letters, 674 frames before, 539 (mode 2)
-  and 538 (mode 5) now (`tests/scld2-window-speed.mjs`; 529 was measured with the letters read from the wrong place). F0 keeps
+  and 538 (mode 5) at D4, 475 and 475 after the tidy-up (bank 0 calls its driver direct; `tests/scld2-window-speed.mjs`). F0 keeps
   the stock font at its own address from $3D10, so the driver reads the same bytes as the home ROM; a letter whose pattern is at
   $2000-$3D0F goes to F2's driver (a space with the default CHARS is sent as 8 zero bytes: 563 frames without that shortcut).
   `*pan` by 64 or more in a window clears it all (the old limit of 63 left a column). `*save`/`*load` screen in 3-6: 6, 12, 12, 24 picture blocks of 8K; the video window ($48)

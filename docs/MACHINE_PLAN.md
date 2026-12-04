@@ -314,9 +314,9 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   register; not designed or measured. **Not tried on a Pi 400.** Tests: `tests/scld2-draw64.mjs` (73), speed `tests/scld2-draw64-speed.mjs`.
   Details: `SCLD2_REGISTERS.md`, "Built differently, step D3"; `COMMANDS.md`.
   **Built 2026-12-03 (simulator), step D4 (end of D):** `*window` in modes 1-6 (bank F0), `*cls #n[,part]`, `*scroll #n,rows`, `*pan #n,columns` in modes 3-6
-  (bank F1; modes 0-2 handed to bank F2, which is full), limits 64 x 24 / 64 x 48 from the mode; BASIC text and drawing in 3-6 already
+  (bank F1; modes 0-2 handed to bank F2; F2 had 17 bytes free, 1,348 after the tidy-up), limits 64 x 24 / 64 x 48 from the mode; BASIC text and drawing in 3-6 already
   stayed out of open windows (chip `covered[]`; tested). The window letter driver is in bank F0 (one run of `OUT`s): 300 lines of 30
-  letters 674 -> 539 / 538 frames (modes 2 and 5; F0 holds the stock font from $3D10, a space is 8 zero bytes). `*save`/`*load` screen in modes 3-6: 6/12/12/24 blocks, `$48` stepped and put back, cell
+  letters 674 -> 539 / 538 frames (modes 2 and 5; 475 / 475 after the tidy-up, bank 0 calls its driver direct; F0 holds the stock font from $3D10, a space is 8 zero bytes). `*save`/`*load` screen in modes 3-6: 6/12/12/24 blocks, `$48` stepped and put back, cell
   records in own blocks, block size in the header; mode 6 = 1,189 s of tape, Node: save 104 s, load 123 s. `*stockscreen` not built.
   Tests: `windows.mjs` (85), `windows-picture.mjs`, `scld2-tape.mjs` (40), `scld2-window-speed.mjs`. **FPGA:** see `SCLD2_REGISTERS.md`
   "step D4"; not designed or measured. **Not tried on a Pi 400.** Opus review of D4 due at G4.
