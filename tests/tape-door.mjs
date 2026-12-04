@@ -1,5 +1,5 @@
 // Step E3: stock SAVE, LOAD, VERIFY and MERGE with a name "c:name" use files on the storage part, through the EXROM tape door
-// (core/command-hw.js, rom-ext/commands/bank-f3.asm), and *cat, *erase, *tape. The owner's typed test first, with the real keys,
+// (core/command-hw.js, rom-ext/commands/bank-f3.asm), and CAT, ERASE, *tape. The owner's typed test first, with the real keys,
 // and what the SCREEN shows. docs/STEP_E_PLAN.md section 6 (E3), docs/STORAGE.md.      node tests/tape-door.mjs
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
@@ -95,12 +95,12 @@ function tapeLoad(tap, line, limit = 6000) {
   check('NEW, LOAD "c:hi": "Program: c:hi" and 0 OK (the file survives NEW)', /Program: c:hi/.test(loaded) && /0 OK/.test(loaded), loaded);
   const ran = enter(m, '{RUN}', 60);
   check('RUN shows HI', /^HI \|/.test(ran) || /HI/.test(ran.split(' | ')[0]) && /0 OK/.test(ran), ran);
-  const cat = enter(m, '*cat', 150);
-  check('*cat shows HI.TAP and its size, then the free bytes', /HI\.TAP +37 \| 6710\d+ bytes free/.test(cat), cat);
-  const erased = enter(m, '*erase "c:hi"', 60);
-  check('*erase "c:hi": 0 OK, the file is gone', /0 OK/.test(last(m)) && host.get('HI.TAP') === undefined, erased);
-  const empty = enter(m, '*cat', 150);
-  check('*cat now shows no file, only the free bytes', !/HI\.TAP/.test(empty.split(' | ').slice(-3).join(' ')) && /67108864 bytes free/.test(empty), empty);
+  const cat = enter(m, '{CAT}', 150);
+  check('CAT shows HI.TAP and its size, then the free bytes', /HI\.TAP +37 \| 6710\d+ bytes free/.test(cat), cat);
+  const erased = enter(m, '{ERASE} "c:hi"', 60);
+  check('ERASE "c:hi": 0 OK, the file is gone', /0 OK/.test(last(m)) && host.get('HI.TAP') === undefined, erased);
+  const empty = enter(m, '{CAT}', 150);
+  check('CAT now shows no file, only the free bytes', !/HI\.TAP/.test(empty.split(' | ').slice(-3).join(' ')) && /67108864 bytes free/.test(empty), empty);
   // CODE
   enter(m, '{POKE} 40000,201', 20);
   const c = save(m, '{SAVE} "c:c" {CODE} 40000,1');
@@ -302,7 +302,7 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   check('a running program: line 10 LOAD "c:code" CODE, line 20 PRINT USR 40000 gives 1234, line 30 goes on', /\b1234\b/.test(r) && /DONE/.test(r), r);
 }
 
-// ---- 7. a long file (48K) and *cat with many files -----------------------------------------------------------------------------
+// ---- 7. a long file (48K) and CAT with many files -----------------------------------------------------------------------------
 const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the system variables and the editor's workspace change as stock runs; the stack lives at the top
 {
   const { m, host } = fresh();
@@ -334,23 +334,23 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
 {
   const { m, host } = fresh();
   for (let i = 0; i < 30; i++) host.put(`F${String(i).padStart(2, '0')}.TAP`, new Uint8Array(100 + i));
-  const cat = enter(m, '*cat', 200);
-  check('*cat with 30 files in mode 0: the lower screen says "scroll?" (stock\'s own)', /scroll\?/.test(cat), cat.slice(-120));
+  const cat = enter(m, '{CAT}', 200);
+  check('CAT with 30 files in mode 0: the lower screen says "scroll?" (stock\'s own)', /scroll\?/.test(cat), cat.slice(-120));
   chord(m, ['Y']); run(m, 200);
   check('"scroll?" answered: the list goes on, the last file and the free bytes are shown, 0 OK', /F29\.TAP +129/.test(text(m)) && /bytes free/.test(text(m)), text(m).slice(-160));
   enter(m, '*mode 2', 100);
-  const cat2 = enter(m, '*cat', 200);
+  const cat2 = enter(m, '{CAT}', 200);
   chord(m, ['Y']); run(m, 200);
   check('the same in mode 2 (256 colours): the list and "scroll?" through the video ROM\'s printing', /F29\.TAP +129/.test(text(m)) && /bytes free/.test(text(m)), text(m).slice(-160));
-  const ce = enter(m, '*cat "c:"', 200);
-  check('*cat "c:" is the same as *cat', /F00\.TAP +100/.test(ce) || /scroll\?/.test(ce), ce.slice(-100));
+  const ce = enter(m, '{CAT} "c:"', 200);
+  check('CAT "c:" is the same as CAT', /F00\.TAP +100/.test(ce) || /scroll\?/.test(ce), ce.slice(-100));
   chord(m, ['N']); run(m, 40);
-  const cm = enter(m, '*cat "m:"', 100);
-  check('*cat "m:" (the RAM disk, E6) and *cat "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
-  const ce2 = enter(m, '*erase "x"', 100);
-  check('*erase "x" (no prefix is the tape): J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), ce2);
-  const ce3 = enter(m, '*erase "c:nothere"', 100);
-  check('*erase "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(last(m)), ce3);
+  const cm = enter(m, '{CAT} "m:"', 100);
+  check('CAT "m:" (the RAM disk, E6) and CAT "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
+  const ce2 = enter(m, '{ERASE} "x"', 100);
+  check('ERASE "x" (no prefix is the tape): J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), ce2);
+  const ce3 = enter(m, '{ERASE} "c:nothere"', 100);
+  check('ERASE "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(last(m)), ce3);
 }
 
 // ---- 8. the demo "Files on c:" (demos/commands-files.tap) ---------------------------------------------------------------------
@@ -372,7 +372,7 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
     const t = text(m);
     if (shots === 0 && /SCREEN CLEARED/.test(t)) { shot('files-demo-cleared'); shots = 1; }
     else if (shots === 1 && /PEEK 40000 IS/.test(t)) { shot('files-demo-loaded'); shots = 2; }
-    else if (shots === 2 && /DEMO\.TAP/.test(t)) { shot('files-demo-cat'); shots = 3; }
+    else if (shots === 2 && /DEMO\.TAP.*RET\.TAP.*bytes free/.test(t)) { shot('files-demo-cat'); shots = 3; }
   }
   run(m, 20);
   shot('files-demo-end');

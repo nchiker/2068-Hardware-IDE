@@ -103,13 +103,13 @@ export const VIDEO_DEMO = [
 // does not wait a second (the door goes on past stock's message and wait). Draws, saves one byte of code and the screen, clears it, loads the code back (a 201 in memory), then the screen, lists the files, erases them and lists again.
 export const FILES_DEMO = [
   [10, 'CLS: PRINT "FILES ON C:": PRINT : PRINT "SAVE AND LOAD WITH A NAME ON C:": PAUSE 150'],
-  [20, 'CLS: FOR i=0 TO 15: PRINT AT i,i;INK 1+i-7*(i>6);"FILE DEMO ";i: NEXT i: CIRCLE 160,100,50: PAUSE 60'],
+  [20, 'CLS: FOR i=0 TO 15: PRINT AT i,i;INK 1+i-6*(i>5)-6*(i>11);"FILE DEMO ";i: NEXT i: CIRCLE 160,100,50: PAUSE 60'],
   [30, 'POKE 40000,201: SAVE "c:ret" CODE 40000,1: SAVE "c:demo" SCREEN$'],
   [40, 'CLS: PRINT AT 10,8;"SCREEN CLEARED": POKE 40000,0: PAUSE 90'],
   [50, 'LOAD "c:ret" CODE: LET p=PEEK 40000'],
   [60, 'LOAD "c:demo" SCREEN$: PRINT AT 21,0;"PEEK 40000 IS ";p: PAUSE 150'],
-  [80, 'CLS: PRINT "FILES ON C:": *CAT: PAUSE 150'],
-  [90, '*ERASE "c:demo": *ERASE "c:ret": CLS: PRINT "FILES ON C: (ERASED)": *CAT'],
+  [80, 'CLS: PRINT "FILES ON C:": CAT: PAUSE 150'],
+  [90, 'ERASE "c:demo": ERASE "c:ret": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
   [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 
 export function assemble() {
