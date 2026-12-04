@@ -1,6 +1,6 @@
-# Plan: plain FORMAT and MOVE (draft for the owner, 2026-12-04)
+# Plan: plain FORMAT and MOVE (DECIDED by the owner, 2026-12-04: "take your recommendations on F1-F4")
 
-Asked by the owner after "plain CAT and ERASE, drop the star versions". Nothing here is built or agreed.
+Asked by the owner after "plain CAT and ERASE, drop the star versions". Agreed; nothing is built yet. E5 builds MOVE (files, streams), E6 builds FORMAT "m:" and the m: forms.
 V = read in the ROM disassembly or the Technical Manual; I = inferred.
 
 ## What the stock ROM does (V)
@@ -39,8 +39,8 @@ V = read in the ROM disassembly or the Technical Manual; I = inferred.
   `SAVE "m:x"`, `MOVE "m:x" TO "c:x"`, `FORMAT "m:";0`.
 - Speed test: MOVE of a 48K file `c:` to `c:` and `c:` to `m:`, in frames. Not tried on a Pi 400.
 
-## Decisions for the owner (recommendation first)
-- **F1.** `FORMAT "m:";n` replaces `*ramdisk n` (star word dropped). Alternative: keep `*ramdisk`.
-- **F2.** `FORMAT "c:"` not offered (J). Alternative: `FORMAT "c:"` empties the card after a `y`/`n` question.
-- **F3.** `MOVE` onto an existing file replaces it. Alternative: refuse it (F, as Interface 1 did), `ERASE` first.
-- **F4.** `MOVE` covers files and streams (`TO #n`, `#n TO #m`), not tape. Alternative: files only.
+## Decisions (DECIDED, owner 2026-12-04: the recommendations)
+- **F1.** `FORMAT "m:";n` replaces `*ramdisk n` (no `*ramdisk` is built).
+- **F2.** `FORMAT "c:"` not offered (J).
+- **F3.** `MOVE` onto an existing file replaces it.
+- **F4.** `MOVE` covers files and streams (`TO #n`, `#n TO #m`), not tape.
