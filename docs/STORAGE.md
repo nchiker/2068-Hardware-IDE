@@ -176,3 +176,6 @@ FAT partition through the bridge (E2, built and tested against a temporary folde
 - **Plain `CAT` and `ERASE` (last part of E3, owner's decision 17):** stock's own words, typed with no comma; `*cat` and `*erase` are gone. The hardware notes a read of the word's offset in stock's keyword table (`$1946-$1949`) and, at stock's error entry `$0008` (or CAT's or ERASE's class-5 routine, `$25C8`, `$25D4`), brings bank 3 in to read and run the whole statement; it finds the statement's start by walking the line. Details and the FPGA note: `COMMANDS.md`, "The plain words". `tests/plain-words.mjs` 35 checks. `FORMAT`, `MOVE`: stock's (J) until E5, E6.
 - **Tests:** `tape-door` 62 checks (typed test with real keys, screen checked), `tape-door-speed`, `plain-words` 35. Demo: "Files on c:" (`demos/commands-files.tap`). Not tried on a Pi 400.
 - **FPGA note:** see `COMMANDS.md`, "Arming, in an FPGA". The helper behind the registers is as above; nothing in the door is software-only.
+
+## E4 speed, pictures to `c:` (measured in the simulator by `tests/picture-files.mjs`, frames of 1/60.1145 s)
+Mode 3: save 18, load 21; mode 5: save 46, load 48; mode 6: save 89, load 90 frames (about 1.5 s for the biggest). The tape takes 397, 763 and 1,189 s for the same pictures. Busy times are invented. Not tried on a Pi 400.

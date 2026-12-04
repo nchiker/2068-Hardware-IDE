@@ -50,7 +50,7 @@ export const W_TAPE = 0x0068, R_TAPE = 0x00FC, TAPE_BANK = 3, TAPE_W_ENTRY = 0x2
 export const EXROM_TAPE = { [W_TAPE]: [0x21, 0xE5, 0x00, 0xE5], [R_TAPE]: [0x14, 0x08, 0x15, 0xF3] };
 // ARMING (the tape door fires only when armed or when its own mode says so, so a name without "c:" / "t:" / "m:" sees stock unchanged: 0 T-states, no
 // stack writes). Stock's SLVM ($01AB, the start of SAVE/LOAD/VERIFY/MERGE) disarms. Stock then copies the name into the header with LDIR at $0236
-// (skipped when the name is empty); the hardware takes the data of the first two reads of that LDIR and arms on "c:" / "t:" / "m:" (either case).
+// (skipped when the name is empty); the hardware takes the data of the read of each of its first two steps (one read after each fetch of $0236) and arms on "c:" / "t:" / "m:" (either case).
 // A fetch at $0238 ends the copy. The door's entry (W_TAPE or R_TAPE) disarms. Reset and NEW disarm.
 // Two more doors, for an armed "c:" SAVE only: $086B (stock's "Start tape, then press any key" and the key wait) goes on to $088D, and $0898
 // (the 1 s wait between header and data; only when the door's mode is 1, the header written) goes on to $089D. Their bytes are checked as the others.
@@ -104,8 +104,11 @@ export function createCommandHardware({ mapper, doors }) {
     taking = true;
     bus.cpuBus.read = (addr) => {
       const value = cpuRead(addr);
+      // One read for each fetch of the LDIR at $0236 (it is fetched again for every byte it copies): an interrupt between two of its steps runs other
+      // code, whose reads are not taken (review E3-E5, finding 5). The hook is put in again at the next fetch of $0236.
       if (count === 0) { first = value; count = 1; }
-      else { count = 2; armed = value === 0x3A ? (LETTERS[first] ?? 0) : 0; stopTaking(); }
+      else { count = 2; armed = value === 0x3A ? (LETTERS[first] ?? 0) : 0; }
+      stopTaking();
       return value;
     };
   }
@@ -128,6 +131,10 @@ export function createCommandHardware({ mapper, doors }) {
     mapper.showCommand(bank);                                 // remaps: mapMemory below puts the three bytes in
   }
 
+  // Modes 1 and 3 (a tape header was served and its data block is to come) belong to one statement. A new statement or an error in between makes the state
+  // STALE (mode 4): the next door entry closes the file first and goes on as a new call (review E3-E5, finding 2).
+  const stale = () => { if (scratch[0] === 1 || scratch[0] === 3) scratch[0] = 4; };
+
   function fetched(addr) {
     if (addr === NOT_A_WORD) { if (stockInFirst16K()) noted = true; }
     else if (addr === WAS_A_WORD) noted = false;
@@ -144,8 +151,10 @@ export function createCommandHardware({ mapper, doors }) {
       if (act) enter(DOOR.open, OPEN_DOOR, OPEN_ENTRY, TAPE_BANK);
     } else if (addr === STATEMENT_START) {
       word = false;
+      stale();
     } else if (addr === CAT_WORD || addr === ERASE_WORD) {
-      if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, addr, addr === CAT_WORD ? WORDS_CAT : WORDS_ERASE, TAPE_BANK);    } else if (addr === RETURN_DOOR) {
+      if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, addr, addr === CAT_WORD ? WORDS_CAT : WORDS_ERASE, TAPE_BANK);
+    } else if (addr === RETURN_DOOR) {
       if (stockInFirst16K()) enter(DOOR.stock);
     } else if (addr === CHANNEL_OUT || addr === CHANNEL_IN) {
       if (stockInFirst16K()) enter(DOOR.channel);
@@ -164,6 +173,7 @@ export function createCommandHardware({ mapper, doors }) {
     } else if (addr === SAVE_PAUSE) {
       if (scratch[0] === 1 && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_P_ENTRY, TAPE_BANK);
     } else if (addr === ERROR_READ) {
+      stale();
       if (inside) {
         seen.errors++;
         mapper.showCommand(null);

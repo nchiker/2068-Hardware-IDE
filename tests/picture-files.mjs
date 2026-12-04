@@ -174,6 +174,6 @@ const frames = (m, f) => { const t = m.bus.frames ?? 0; void t; f(); };
     speed.push(`mode ${mode}: save ${save} frames, load ${f} frames`);
     check(`mode ${mode}: the picture comes back after a save and a load of a file, every pixel`, v.mode === mode && look(m).map === before.map, `mode ${v.mode}`);
   }
-  console.log('  speed (frames; 50 a second): ' + speed.join('; '));
+  console.log('  speed (frames; the 2068 runs 60.1145 a second): ' + speed.join('; '));
 }
 done();

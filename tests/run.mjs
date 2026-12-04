@@ -40,9 +40,9 @@ const TESTS = {
   'scld2-box': test(TYPED),
   'scld2-tape': test([...TYPED, 'tools/make-tape.mjs', 'demos/scld2-picture.tap']),
   // Step D1: modes 3-6 in the chip. Needs the movable stock source (node tools/rom/movable.mjs), as video-rom does.
-  'scld2-modes': test([...TYPED, 'rom-video', 'demos/scld2-modes.tap', 'tests/rom-compare/keymap.mjs']),
+  'scld2-modes': { ...test([...TYPED, 'rom-video', 'demos/scld2-modes.tap', 'tests/rom-compare/keymap.mjs']), group: 'video-build' },
   // Step D2: text in 64 columns (modes 3-6) from BASIC. Slow (about 8 min); MODES=3,5 runs some modes only.
-  'scld2-text64': test([...TYPED, 'rom-video', 'demos/scld2-picture.tap', 'tools/make-tape.mjs']),
+  'scld2-text64': { ...test([...TYPED, 'rom-video', 'demos/scld2-picture.tap', 'tools/make-tape.mjs']), group: 'video-build' },   // both build the video ROM into out/rom-video/build: never together (review 9)
   // Step D3: PLOT, DRAW, CIRCLE, POINT, ATTR, SCREEN$ in modes 3-6, against stock's in mode 0 (about 1 min).
   'scld2-draw64': test([...TYPED, 'rom-video']),
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
@@ -68,6 +68,9 @@ const TESTS = {
   // Step E5: OPEN #n,"c:name" (the $146E door).
   'open-files': test([...TYPED]),
   'open-speed': alone(test([...TYPED])),
+  'tape-door-speed': alone(test([...TYPED, 'demos'])),
+  // The shipped roms/commands.bin is the build of the sources.
+  'commands-bin': test(['rom-ext', 'roms/commands.bin']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),

@@ -38,10 +38,10 @@ const RELIED_ON = {
   0x1A45: [0xCD, 0x4E, 0x13],                        // the start of a statement: the hardware forgets the note
   0x11E1: [0xD9, 0xE5],                              // INCH: EXX, PUSH HL
   0x25C8: [0x06, 0xCF],                              // CAT's routine (class 5): LD B,$CF
-  0x25D4: [0x06, 0xD2],
+  0x25D4: [0x06, 0xD2],                              // ERASE's routine (class 5): LD B,$D2
   0x146C: [0x28, 0x04, 0xCF, 0x12, 0xCF, 0x0E],      // OPCHAN: JR Z (a one-letter name), then RST 8 "J" (the OPEN door, $146E) and RST 8 "F"
   0x146E: [0xCF, 0x12],                              // the OPEN door: RST 8 "J Invalid I/O device"
-  0x25D6: [0xCD],                                    // after them: CALL INTPTQ (a class 5 word we hand back goes on here with B = its token)                              // ERASE's: LD B,$D2
+  0x25D6: [0xCD],                                    // after them: CALL INTPTQ (a class 5 word we hand back goes on here with B = its token)
   0x3D00: [0, 0, 0, 0, 0, 0, 0, 0],                  // door 2: the shape of the space character
   0x1F29: [0xCF, 0x0A],
   0x2567: [0xCF, 0x12],
@@ -118,6 +118,7 @@ export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   mkdirSync(OUT_ROOT, { recursive: true });
   const OUT = mkdtempSync(OUT_ROOT) + '/';
   const banks = [], symbols = [];
+  try {
   // Bank F2 first: bank F1 hands modes 1 and 2 over to its window commands (step D4), and needs their addresses.
   const f2n = sources.findIndex((s) => /bank-f2\.asm$/.test(s));
   if (f2n < 0) throw new Error('no bank-f2.asm among the sources');
@@ -145,10 +146,10 @@ export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   // Only the four banks of the lab are checked above the gate; a test's extra bank follows the same rule except that it has no font copy.
   const fontBanks = { 0: 0x3D10, [f2n]: 0x3D00 };
   const freeAbove = checkUpper(banks, symbols, stockHome, fontBanks);
-  rmSync(OUT, { recursive: true, force: true });
   const rom = new Uint8Array(banks.length * BANK);
   banks.forEach((b, n) => rom.set(b, n * BANK));
   return { rom, banks, leaveAt, popAfRet, gate, symbols, freeAbove };
+  } finally { rmSync(OUT, { recursive: true, force: true }); }   // also when a bank does not assemble or a check throws
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

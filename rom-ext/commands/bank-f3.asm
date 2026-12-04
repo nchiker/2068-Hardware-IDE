@@ -133,17 +133,59 @@ waitbusy:
         call getreg
         rra
         ret nc
-        ld a,$7F
-        in a,($FE)
-        rra
-        jr c,.w
-abort:  push bc
+        call isbreak
+        jr nc,.w
+; BREAK: stop waiting, nothing is aborted (ABORT drops every handle's queued work: review E3-E5, finding 6). The caller closes its own handle, which waits for the
+; part to finish what it was doing (stcmdq). Carry and A = the report D.
+abort:  ld a,REPORTD
+        scf
+        ret
+; The part is told to give up everything: only when it has not answered for about a second (stcmdq).
+abortall:
+        push bc
         ld b,ST_CMD
         ld c,C_ABORT
         call setreg
         pop bc
         ld a,REPORTD
         scf
+        ret
+; Carry if BREAK is being pressed. The tape door's rule is SPACE alone (as stock's tape routines test it, BRKMODE 0); streams, CAT and MOVE use stock's BREAK,
+; CAPS SHIFT and SPACE (BRKMODE 1). Keeps BC, DE, HL.
+BRKMODE   equ 21
+isbreak:
+        push bc
+        ld b,BRKMODE
+        call getvar
+        ld c,a
+        ld a,$7F
+        in a,($FE)
+        rra
+        jr c,.no                ; SPACE is up
+        ld a,c
+        or a
+        jr z,.yes               ; SPACE alone is BREAK for the tape
+        ld a,$FE
+        in a,($FE)
+        rra
+        jr c,.no                ; CAPS SHIFT is up
+.yes:   pop bc
+        scf
+        ret
+.no:    pop bc
+        or a
+        ret
+brk0:   push af
+        push bc
+        ld c,0
+        jr brkgo
+brk1:   push af
+        push bc
+        ld c,1
+brkgo:  ld b,BRKMODE
+        call putvar
+        pop bc
+        pop af
         ret
 ; Part error A (1-10) to a report, carry set. 1 no media J, 2 not found F, 3 bad name F, 4 full "4", 5 read-only J, 6 failed R, 7 J, 8 R, 9 D, 10 J.
 maperr: dec a
@@ -175,7 +217,20 @@ sendcmd:
         jp setreg
 ; The same, for a clean-up (a CLOSE after an error or a BREAK): SPACE does not stop it (it would drop the CLOSE), but it gives up when
 ; the part has not answered in 65,536 looks (about a second), with ABORT.
-stcmdq: call sendcmd
+stcmdq: push af                 ; a command written while another runs is ignored, so wait for the part first (a BREAK leaves one running)
+        ld bc,0
+.w0:    ld a,ST_STAT
+        call getreg
+        rra
+        jr nc,.go
+        dec bc
+        ld a,b
+        or c
+        jr nz,.w0
+        pop af
+        jp abortall
+.go:    pop af
+        call sendcmd
         ld bc,0
 .w:     ld a,ST_STAT
         call getreg
@@ -185,15 +240,12 @@ stcmdq: call sendcmd
         ld a,b
         or c
         jr nz,.w
-        call abort
-        ret
+        jp abortall
 ; Wait until the chosen handle has bytes to read or room to write. Out: BC = how many (1-256); or carry and A = the report: the end of the
 ; file (R), a failed handle, BREAK. Keeps DE, HL.
 waitdata:
-        ld a,$7F                ; SPACE is BREAK, even when nothing has to be waited for (a long transfer must be stoppable)
-        in a,($FE)
-        rra
-        jp nc,abort
+        call isbreak            ; BREAK, even when nothing has to be waited for (a long transfer must be stoppable)
+        jp c,abort
 .again: call waitbusy
         ret c
         ld a,ST_AVL
@@ -213,10 +265,8 @@ waitdata:
         call getreg
         bit B_EOF,a
         jr nz,.eof
-        ld a,$7F
-        in a,($FE)
-        rra
-        jr c,.again
+        call isbreak
+        jr nc,.again
         jp abort
 .eof:   ld a,REPORTR
         scf
@@ -247,6 +297,11 @@ clearxor:
         ld a,ST_DATA
         out (SELECT),a
         ret
+; The same, keeping the program's chosen handle.
+dropsafe:
+        call savehandle
+        call dropfile
+        jp restorehandle
 ; Close handle 3 and forget the mode.
 dropfile:
         call usehandle
@@ -464,6 +519,7 @@ skippieces:
 ; Entry from the patched fetch at W_TAPE: A = the flag (0 a header, $FF data), DE = how many bytes, IX = where from; the return address of the
 ; caller is on the stack. Interrupts were on or off; off now.
 wdoor:  di
+        call brk0
         push af
         push bc
         push de
@@ -526,7 +582,11 @@ wdoor:  di
         jp c,fail
         jr ok
 .data:  call getmode
-        cp 1
+        cp 4
+        jr nz,.w2
+        call dropsafe           ; stale
+        jr .pass
+.w2:    cp 1
         jr nz,.pass
         call savehandle
         pop hl
@@ -618,6 +678,7 @@ wrdata: ld c,a
 ; ---- LOAD, VERIFY, MERGE: R_TAPE ---------------------------------------------------------------------------------------
 ; Entry from the patched fetch at R_TAPE: A = the flag wanted, carry = LOAD (clear: VERIFY), DE = how many, IX = where to.
 rdoor:  di
+        call brk0
         push af
         push bc
         push de
@@ -627,7 +688,7 @@ rdoor:  di
         call getmode            ; a header: which one, and from where?
         ld c,a
         cp 3
-        jp z,.take              ; in the middle of a statement: the next block of the file
+        jp z,.take              ; in the middle of a statement (stale ones are mode 4): the next block of the file
         push ix
         pop hl
         ld de,-HEADLEN+1
@@ -647,6 +708,9 @@ rdoor:  di
 .old:   ld a,c
         cp 1
         call z,dropfile
+        ld a,c
+        cp 4
+        call z,dropsafe         ; stale: a header or an error came between a header and its data block (the hardware says so: mode 4)
 .pass:  pop hl
         pop de
         pop bc
@@ -674,7 +738,11 @@ rdoor:  di
         call setmode
         jr .go
 .data:  call getmode
-        cp 2
+        cp 4
+        jr nz,.d2
+        call dropsafe           ; stale: a data block with no header of ours before it is not the file's
+        jr .pass
+.d2:    cp 2
         jr c,.pass              ; no file is the tape
 .take:  call savehandle
 .go:    pop hl
@@ -778,6 +846,9 @@ fail:   push af
         ld l,a
         xor a
         out (EXHSR),a
+        in a,($FF)              ; and the Extension ROM's select (bit 7 of $FF) off, as stock's own switch to HOME does: the video bits stay
+        res 7,a
+        out ($FF),a
         ei
         GOSTOCK RAISE
 nodev:  ld a,REPORTJ
@@ -962,15 +1033,15 @@ wordsgo:
         cp high ENDBTT
         jr z,.found
 .no:    djnz .up
-        jr wordsfail
+        jp wordsfail
 .found: dec hl
         dec hl                  ; HL = where ENDBTT is on the stack
         push hl
         ld de,(CHADD)           ; DE = where stock was
         call lineof
-        jr c,wordslost
+        jp c,wordslost
         call stmt
-        jr c,wordslost
+        jp c,wordslost
 .sp:    ld a,(hl)               ; past spaces to the word
         cp ' '
         jr nz,.w
@@ -1000,8 +1071,21 @@ wordsgo:
         pop de
         pop hl
         jp c,pass               ; stock's own refusal (CAT 1,2; CAT "a")
+        ld a,b
+        cp TOKMOVE
+        jr nz,.go
+        push hl                 ; MOVE needs a TO with something after it in the statement; else stock's own error (cursor and all)
+        push de
+        push bc
+        call hasto
+        pop bc
+        pop de
+        pop hl
+        jp c,pass
 .go:    ld a,b
         ld sp,hl                ; drop the error and our registers: "end of statement" is on top
+        bit 7,(iy+1)
+        call z,strip0e          ; a line being checked: stock has already put each number's hidden copy into it; reading again would put a second one
         ld (CHADD),de
         ld c,a
         CALLSTOCK X_CALC
@@ -1189,15 +1273,21 @@ cat:    ld hl,(CHADD)
         jp nz,refused
         jr .run
 .none:  call ends
-.run:   call fitted
+
+.run:   call brk1
+        call fitted
         jp nz,refused
-        call savehandle
-        call freehandle
-        jp c,nohandle
         ld a,2
         CALLSTOCK CHOOSESTREAM  ; the upper screen
         ld de,0                 ; DE = the first entry of this page
-.page:  push de
+; A page is read into a buffer on the stack and its handle closed BEFORE anything is printed: printing can raise (scroll? answered N, BREAK) and
+; then no handle of ours is open and the program's chosen handle is back (review E3-E5, finding 3).
+.page:  push de                 ; this page's first entry
+        call savehandle
+        call freehandle
+        jp c,nohandle
+        pop de
+        push de
         ld b,ST_RES
         ld c,e
         call setreg
@@ -1219,42 +1309,73 @@ cat:    ld hl,(CHADD)
         call getreg
         ld b,a
         or c
-        jr z,.last
-        srl b
-        rr c
-        srl b
-        rr c
-        srl b
-        rr c
-        srl b
-        rr c                    ; the number of entries on this page
-        ld b,c
-.entry: push bc
-        call entryline
-        pop bc
-        djnz .entry
+        jr z,.empty
+        ld d,b
+        ld e,c
+        ld hl,-256
+        add hl,sp
+        ld sp,hl
+        ld a,ST_DATA
+        out (SELECT),a
+        ld b,e                  ; (256 is 0 here)
+        ld c,DATA
+        inir
         ld a,ST_STAT
         call getreg
-        bit B_EOF,a
-        jr nz,.last
-        pop de
-        ld hl,16
-        add hl,de
-        ex de,hl
-        jr .page
-.last:  pop de
+        and 1 << B_EOF
+        ld c,a
+        srl d
+        rr e
+        srl d
+        rr e
+        srl d
+        rr e
+        srl d
+        rr e                    ; E = the entries on this page
+        ld d,c                  ; D = the end-of-list bit
+        push de
         ld a,C_CLOSE
         call stcmd
         jp c,cfail
+        call restorehandle
+        pop de
+        push de
+        ld b,e
+        ld hl,2
+        add hl,sp
+.entry: push bc
+        call printentry
+        pop bc
+        djnz .entry
+        pop de
+        ld hl,256
+        add hl,sp
+        ld sp,hl
+        pop hl
+        ld a,d
+        or a
+        jr nz,.info
+        ld de,16
+        add hl,de
+        ex de,hl
+        jp .page
+.empty: ld a,C_CLOSE
+        call stcmd
+        jp c,cfail
+        call restorehandle
+        pop de
+.info:  call savehandle
+        call freehandle
+        jp c,nohandle
         ld a,C_INFO
         call stcmd
         jp c,cfail
         ld b,ST_RES
         call .res               ; DE:HL = the free bytes
+        call restorehandle
         call print32
         ld hl,freetext
         call pstr
-        call restorehandle
         DONE
 .res:   ld a,b
         call getreg
@@ -1288,18 +1409,9 @@ prefixed:
         ex de,hl
         cp 'c'
         ret
-; One entry from the chosen handle's listing: 12 bytes of name (zero filled) and 4 of size, printed as a line.
-entryline:
-        ld hl,-16
-        add hl,sp
-        ld sp,hl
-        ld a,ST_DATA
-        out (SELECT),a
-        ld c,DATA
-        ld b,16
-        inir
-        ld hl,0
-        add hl,sp
+; One entry of a listing: HL = its 16 bytes (12 of name, zero filled, and 4 of size), printed as a line. Out: HL = the next entry.
+printentry:
+        push hl
         ld b,12
         ld c,0
 .n:     ld a,(hl)
@@ -1316,8 +1428,10 @@ entryline:
         call pchar
         inc c
         jr .pad
-.size:  ld hl,12
-        add hl,sp
+.size:  pop hl
+        push hl
+        ld de,12
+        add hl,de
         ld c,(hl)
         inc hl
         ld b,(hl)
@@ -1330,9 +1444,9 @@ entryline:
         call print32
         ld a,ENTER
         call pchar
-        ld hl,16
-        add hl,sp
-        ld sp,hl
+        pop hl
+        ld de,16
+        add hl,de
         ret
 
 erase:  CALLSTOCK EXPRN
@@ -1385,6 +1499,7 @@ tape:   call ends
 ; picout and picin answer as tapecall does: carry = done; no carry and A = a report (BREAK, end of file, full ...), or A = 0 (not the block asked for, or a bad one).
 ; picopen: A = 0 write, 1 read; HL = the name (10 bytes, the "c:" already off).
 picopen:
+        call brk0
         push af
         call fitted
         jr z,.fit
@@ -1439,7 +1554,8 @@ picdrop:
         pop af
         ret
 ; A = the flag, DE = how many, IX = where from.
-picout: ld c,a
+picout: call brk0
+        ld c,a
         ld hl,2
         add hl,de
         jr c,.big
@@ -1473,7 +1589,8 @@ picout: ld c,a
 perr:   or a                    ; (A is never 0 here: no carry, the report in A)
         ret
 ; A = the flag asked for, DE = how many, IX = where to (carry set: LOAD).
-picin:  ld b,a
+picin:  call brk0
+        ld b,a
         call rdword
         jr c,perr
         ld a,h
@@ -1522,6 +1639,7 @@ CURHANDLE equ 4                 ; the handle being opened
 CURDIR    equ 5                 ; and its direction
 FRAME     equ 14                ; opendoor's three words and the four saved registers: the stream's place is on top of them
 opendoor:
+        call brk1
         push af
         push bc
         push de
@@ -1715,7 +1833,8 @@ opencmd:
 
 ; The driver of a file stream: B = OPOUT (A = the character), OPIN or OPCLOSE, HL = the record. It keeps IX, IY and the alternate registers. A failure is raised from here
 ; after the program's handle is put back (the gate leaves first): J for the wrong direction, F, 4 and D from the part. A close that fails is not reported (the stream goes).
-strdrv: ld c,a
+strdrv: call brk1
+        ld c,a
         ld de,RECDATA
         add hl,de
         ld e,(hl)
@@ -1826,7 +1945,8 @@ MVS       equ 8                 ; source: stream, text (2), length (2)
 MVD       equ 13
 MVSH      equ 18
 MVDH      equ 19
-move:   rst $18
+move:   call brk1
+        rst $18
         call mvarg
         ld c,a
         ld b,MVSK
@@ -1898,11 +2018,9 @@ move:   rst $18
         call copyfiles          ; file to file: a piece of up to 256 bytes at a time
         jp c,mvfail
         jr .end
-.loop:  ld a,$7F
-        in a,($FE)
-        rra
+.loop:  call isbreak
         ld a,REPORTD
-        jp nc,mvfail
+        jp c,mvfail
         call getb
         jr c,.have
         jr z,.end
@@ -2063,6 +2181,91 @@ mvfail: push af
         pop af
         ld l,a
         GOSTOCK RAISE
+; DE = just after the word: is there a TO (outside quotes) in this statement with something after it? Out: carry if not. Loses A, BC, HL.
+hasto:  ex de,hl
+        ld b,0                  ; B = inside quotes
+.l:     ld a,(hl)
+        cp ENTER
+        jr z,.no
+        cp '"'
+        jr nz,.q
+        ld a,b
+        xor 1
+        ld b,a
+        jr .nx
+.q:     ld a,b
+        or a
+        jr nz,.nx
+        ld a,(hl)
+        cp ':'
+        jr z,.no
+        cp $0E
+        jr nz,.t
+        ld de,5
+        add hl,de
+        jr .nx
+.t:     cp TOKTO
+        jr z,.found
+.nx:    inc hl
+        jr .l
+.found: inc hl
+.s:     ld a,(hl)
+        cp ' '
+        jr nz,.c
+        inc hl
+        jr .s
+.c:     cp ENTER
+        jr z,.no
+        cp ':'
+        jr z,.no
+        or a
+        ret
+.no:    scf
+        ret
+; DE = just after the word, (CH_ADD) = where stock stopped. Takes out each number's hidden copy ($0E and five bytes, outside quotes) from DE up to there, so that
+; our own reading of the argument puts them back once. Keeps DE (what is taken out is above it), AF, BC, HL.
+QUOTE     equ 20
+strip0e: push af
+        push bc
+        push hl
+        push de
+        ld b,QUOTE
+        ld c,0
+        call putvar
+.l:     ld hl,(CHADD)
+        or a
+        sbc hl,de
+        jr z,.done
+        jr c,.done
+        ld a,(de)
+        cp '"'
+        jr nz,.q
+        ld b,QUOTE
+        call getvar
+        xor 1
+        ld c,a
+        call putvar
+        jr .next
+.q:     cp $0E
+        jr nz,.next
+        ld b,QUOTE
+        call getvar
+        or a
+        jr nz,.next
+        push de
+        ld h,d
+        ld l,e
+        ld bc,6
+        CALLSTOCK DELREC
+        pop de
+        jr .l
+.next:  inc de
+        jr .l
+.done:  pop de
+        pop hl
+        pop bc
+        pop af
+        ret
 ; File to file in pieces: up to 256 bytes (the part's buffer) read to the stack, then written, until the end of the source. Out: carry and A = the report if it failed.
 copyfiles:
 .next:  ld b,MVSH
@@ -2175,10 +2378,8 @@ getb:   ld b,MVSK
         call getreg
         bit B_EOF,a
         jr nz,.end
-        ld a,$7F
-        in a,($FE)
-        rra
-        jr c,.again
+        call isbreak
+        jr nc,.again
         call abort
 .err:   or a
         ret
@@ -2192,10 +2393,8 @@ getb:   ld b,MVSK
         jr z,.wait
         xor a
         ret
-.wait:  ld a,$7F
-        in a,($FE)
-        rra
-        jr c,.try
+.wait:  call isbreak
+        jr nc,.try
         ld a,REPORTD
         or a
         ret

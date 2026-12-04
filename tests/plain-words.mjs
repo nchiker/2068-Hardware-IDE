@@ -19,6 +19,7 @@ function session(lines, { rom = built.rom, seed = true } = {}) {
   for (const l of lines) out = enter(m, l, 150);
   return { m, out };
 }
+const word = (m, a) => m.memory.ram[a] | (m.memory.ram[a + 1] << 8);
 const last = (s) => s.split(' | ').at(-1);
 const listing = /HI\.TAP +37 \| 6710\d+ bytes free/;
 
@@ -144,4 +145,23 @@ check('ERASE "c:toolongname1": F Invalid file name', /F Invalid file name/.test(
   const out = enter(m, '{CAT}', 100);
   check('no storage part fitted: CAT is J Invalid I/O device', /J Invalid I\/O device/.test(out), out);
 }
+// ---- review 1: a number in the argument is stored once (stock has already put its hidden copy into the line when it refuses the statement) -----------
+{
+  const { m, out } = session(['10 {ERASE} "c:h"+{CHR$} 105']);
+  const bytes = []; for (let a = word(m, 0x5C53); a < word(m, 0x5C4B); a++) bytes.push(m.memory.ram[a]);
+  const hidden = bytes.filter((b) => b === 0x0E).length;
+  check('10 ERASE "c:h"+CHR$ 105 typed: the line holds ONE hidden number (not two)', hidden === 1, `${hidden} ${bytes.join(',')}`);
+  const lst = enter(m, '{LIST}', 150);
+  check('... LIST shows it plainly', /ERASE +"c:h"\+CHR\$ +105/.test(lst) && !/\?/.test(lst), lst);
+  enter(m, '{RUN}', 300);
+  const after = (enter(m, '{CAT}', 150), text(m));
+  check('... RUN erases HI.TAP ("c:h" + CHR$ 105): CAT shows no file', !/HI\.TAP/.test(after) && /bytes free/.test(after), after);
+  void out;
+}
+{
+  const { m } = session([]);
+  const r = enter(m, '{ERASE} "c:h"+{CHR$} 105', 200);
+  check('typed directly: ERASE "c:h"+CHR$ 105 erases HI.TAP (0 OK)', /0 OK/.test(r) && !/HI\.TAP/.test(enter(m, '{CAT}', 150)), r);
+}
+
 done();

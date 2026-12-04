@@ -19,6 +19,10 @@ import { checker } from './lib.mjs';
 const { check, done } = checker();
 const TAPE = new Set((process.env.TAPE_MODES ?? '').split(',').filter(Boolean).map(Number));   // modes done on real tape instead of c:
 const via = (mode) => (TAPE.has(mode) ? '' : 'c:');
+// A file with a foreign stock CODE block first, as the tape loads have (picin must skip a block that is not asked for).
+const FOREIGN = [blkOf(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blkOf(0xFF, [1, 2, 3, 4])];
+function blkOf(flag, data) { const b = [flag, ...data]; return Uint8Array.from([...b, b.reduce((a, v) => a ^ v, 0)]); }
+const withForeign = (file) => Uint8Array.from([...FOREIGN.flatMap((b) => [b.length & 255, b.length >> 8, ...b]), ...file]);
 function fileBlocks(file) {
   const list = [];
   for (let i = 0; i + 2 <= file.length;) { const n = file[i] | (file[i + 1] << 8); list.push(file.subarray(i + 2, i + 2 + n)); i += 2 + n; }
@@ -136,7 +140,7 @@ console.log(`  mode 1 on tape: ${seconds.toFixed(0)} s from the first edge to th
     /0 OK/.test(end) && b2.length === 8 && (b2[0][12] | b2[0][13] << 8) === 3073 + 6 * 8192 && b2[0][14] === 2 && b2[0][16] === 6, `${b2.map((b) => b.length)} ${end.slice(-30)}`);
   if (tape) console.log(`  mode 2 on tape: ${((tape.at(-1) - tape[0]) / 3528000).toFixed(0)} s`);
   const n = fitted();
-  if (tape) n.tape.insert(toTap(b2)); else n.added.storage.host.put('TWO.TAP', m.added.storage.host.get('TWO.TAP'));
+  if (tape) n.tape.insert(toTap(b2)); else n.added.storage.host.put('TWO.TAP', withForeign(m.added.storage.host.get('TWO.TAP')));
   type(n, `*load "${via(2) ? 'c:two' : ''}" screen`);
   chord(n, ENTER);
   const got = until(n, 30000);
@@ -191,8 +195,8 @@ for (const mode of (process.env.BIG_MODES ?? '3,6').split(',').map(Number)) {
   const n = fitted();
   n.added.video.write(VWBASE, 5);
   const stockBlocks = [blk(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blk(0xFF, [1, 2, 3, 4])];
-  const error = edges ? n.tape.insert(toTap([...stockBlocks, ...b])) : (n.added.storage.host.put('BIG.TAP', m.added.storage.host.get('BIG.TAP')), '');
-  check(`mode ${mode}: the ${edges ? 'decoded tape (after a stock CODE block)' : 'file on c:'} can be ${edges ? 'inserted' : 'copied'}`, !error, error);
+  const error = edges ? n.tape.insert(toTap([...stockBlocks, ...b])) : (n.added.storage.host.put('BIG.TAP', withForeign(m.added.storage.host.get('BIG.TAP'))), '');
+  check(`mode ${mode}: the ${edges ? 'decoded tape' : 'file on c:'} (after a stock CODE block) can be ${edges ? 'inserted' : 'copied'}`, !error, error);
   enter(n, `10 *load "${edges ? '' : 'c:big'}" screen: {POKE} ${RESULT},1`);
   n.memory.ram[RESULT] = 0;
   enter(n, '{GO TO} 10', 60);

@@ -195,12 +195,12 @@ function tapeLoad(tap, line, limit = 6000) {
   save(m, '{SAVE} "c:zz" {CODE} 40000,10');
   enter(m, '{LOAD} "c:zz" {CODE} 40000', 150);
   const reg = enter(m, '{PRINT} {IN} 39', 40);
-  check('OUT 39,5, SAVE "c:zz", LOAD "c:zz", IN 39 reads 5 (the door puts the chosen register back)', /\b5\b/.test(last(m).replace(/0 OK.*/, '')) || /\| 5 \|/.test(reg), reg);
+  check('OUT 39,5, SAVE "c:zz", LOAD "c:zz", IN 39 reads 5 (the door puts the chosen register back)', /^5 \| 0 OK|(^|\| )5 \| 0 OK/.test(reg) || /\| 5 \|/.test(reg), reg);
 }
 
 // ---- 4. BREAK, the end of a file, and the block pending state ------------------------------------------------------------------
 const idle = (m) => m.added.storage.handles.every((h) => h.state === 'closed' || h.state === undefined || h.state === 'free');
-const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null && m.added.commands.scratch[0] === 0;
+const stockAgain = (m) => m.memory.f4 === 0 && m.bus.signals.exrom === false && m.added.memory.command === null && m.added.commands.scratch[0] === 0;   // review 4: and the EXROM select is off
 {
   const { m, host } = fresh();
   for (let i = 0; i < 30000; i++) m.memory.ram[30000 + i] = i & 255;
@@ -226,7 +226,9 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   hold(m, ['SPACE']); release(m); hold(m, ['SPACE']);
   run(m, 10); release(m); run(m, 20);
   check('BREAK as the header\'s call returns (SPACE down): D BREAK, the machine is stock again', atBord && /D BREAK/.test(last(m)), `${atBord} ${last(m)}`);
-  check('the "block pending" state stayed (mode 1) and the file is open: the door cannot know of the BREAK', m.added.commands.scratch[0] === 1 && !idle(m), `${m.added.commands.scratch[0]}`);
+  check('the "block pending" state is still mode 1 and the file open when the BREAK is reported (the door cannot know of it yet)', m.added.commands.scratch[0] === 1 && !idle(m), `${m.added.commands.scratch[0]}`);
+  enter(m, '{PRINT} 1', 20);
+  check('the next statement makes it STALE (mode 4): review 2', m.added.commands.scratch[0] === 4, `${m.added.commands.scratch[0]}`);
   const edges = recorder(m);
   enter(m, '{SAVE} "zz" {CODE} 40000,10', 30);
   anyKey(m);
@@ -240,6 +242,54 @@ const stockAgain = (m) => m.memory.f4 === 0 && m.added.memory.command === null &
   host.put('EMPTY.TAP', new Uint8Array(0));
   enter(m, '{LOAD} "c:empty"', 150);
   check('LOAD of an empty file: R Tape loading error', /R Tape loading error/.test(last(m)) && stockAgain(m) && idle(m), last(m));
+}
+
+// review 10: a name with no prefix costs the door nothing (it is never entered) and stock asks for the tape as usual
+{
+  const { m } = fresh();
+  for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
+  let ok = true, shown = '';
+  for (const name of ['cat', 'c', 'zz', 'mx', 't']) {
+    const before = m.added.commands.seen.entries[5];
+    enter(m, `{SAVE} "${name}" {CODE} 40000,4`, 30);
+    shown = text(m);
+    const prompt = /Start tape/.test(shown);
+    anyKey(m);
+    for (let f = 0; f < 3000 && !/0 OK/.test(last(m)); f += 50) run(m, 50);
+    if (!(name === 't' ? true : (m.added.commands.seen.entries[5] === before && prompt))) { ok = false; shown = `${name}: ${m.added.commands.seen.entries[5] - before} entries, prompt ${prompt}`; }
+  }
+  check('SAVE "cat", "c", "zz", "mx": the door is never entered and the tape prompt shows ("t" is stripped, so it enters)', ok, shown);
+}
+
+// review 5: an interrupt between the steps of the name copy (the LDIR at $0236) must not spoil the arming (the hardware takes one read for each fetch of it)
+{
+  const { m, host } = fresh();
+  for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
+  let fetches = 0, forced = false;
+  const ok = startAndStep(m, '{SAVE} "c:x" {CODE} 40000,10', () => {
+    if (m.cpu.state.pc === 0x0236 && m.memory.f4 === 1) { fetches++; if (fetches === 2 && !forced) forced = m.cpu.irq(); }
+    return forced && fetches > 2;
+  });
+  run(m, 300);
+  check('an interrupt forced after the first step of the name copy of SAVE "c:x": the file is still made, no "Start tape" prompt', ok && forced && host.get('X.TAP') !== undefined && !/Start tape/.test(text(m)), `${ok} ${forced} ${host.names()} ${text(m).slice(-60)}`);
+}
+
+// review 2: an error between a header and its data (stock's "4 Out of memory" after a program header) must not leave the next LOAD reading the old file
+{
+  const { m, host } = fresh();
+  const blk = (flag, data) => { const b = [flag, ...data]; return Uint8Array.from([...b, xor(b)]); };
+  const name = (t) => [...t.padEnd(10)].map((c) => c.charCodeAt(0));
+  host.put('A.TAP', tapOf([blk(0, [0, ...name('bigprog'), 0x50, 0xC3, 10, 0, 0x50, 0xC3]), blk(0xFF, [65, 66, 67, 68, 69, 70, 71, 72, 73, 74])]));
+  for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x30 + i;
+  enter(m, '{SAVE} "c:b" {CODE} 40000,10', 150);
+  const e1 = enter(m, '{LOAD} "c:a"', 200);
+  check('LOAD "c:a" (a program header that asks for 50,000 bytes): stock reports 4 Out of memory after the header', /Out of memory/.test(e1), e1);
+  enter(m, '{PRINT} 1', 20);
+  check('... and the next statement makes the state stale (mode 4)', m.added.commands.scratch[0] === 4, `${m.added.commands.scratch[0]}`);
+  const e2 = enter(m, '{LOAD} "c:b" {CODE} 50000', 200);
+  const got = Array.from(m.memory.ram.subarray(50000, 50010)).map((v) => String.fromCharCode(v)).join('');
+  check('LOAD "c:b" CODE 50000 now loads B\'s bytes (0123456789), not the pending block of A', /0 OK/.test(e2) && got === '0123456789', `${got} ${e2}`);
+  check('... and the machine is stock again, nothing left open', stockAgain(m) && idle(m));
 }
 
 // ---- 5. a file as the tape: a game of several blocks; *tape ejects ---------------------------------------------------------------
@@ -343,8 +393,15 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   chord(m, ['Y']); run(m, 200);
   check('the same in mode 2 (256 colours): the list and "scroll?" through the video ROM\'s printing', /F29\.TAP +129/.test(text(m)) && /bytes free/.test(text(m)), text(m).slice(-160));
   const ce = enter(m, '{CAT} "c:"', 200);
-  check('CAT "c:" is the same as CAT', /F00\.TAP +100/.test(ce) || /scroll\?/.test(ce), ce.slice(-100));
+  check('CAT "c:" is the same as CAT (lists from F00, then asks "scroll?")', /F00\.TAP +100/.test(ce) && /scroll\?/.test(ce), ce.slice(-100));
   chord(m, ['N']); run(m, 40);
+  // review 3: N at "scroll?" must leave no handle open and the program's chosen handle where it was; five times, then SAVE to c: works
+  for (let k = 0; k < 5; k++) { enter(m, '{CAT}', 200); chord(m, ['N']); run(m, 40); }
+  const openAfter = m.added.storage.handles.filter((h) => h.state && h.state !== 'closed' && h.state !== 'free').length;
+  check('CAT answered N five times: no handle left open', openAfter === 0, m.added.storage.handles.map((h) => h.state).join());
+  m.memory.ram[40000] = 7;
+  const sv = enter(m, '{SAVE} "c:after" {CODE} 40000,1', 150);
+  check('... and SAVE "c:after" CODE gives 0 OK (not J)', /0 OK/.test(sv) && host.get('AFTER.TAP') !== undefined, sv);
   const cm = enter(m, '{CAT} "m:"', 100);
   check('CAT "m:" (the RAM disk, E6) and CAT "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
   const ce3 = enter(m, '{ERASE} "c:nothere"', 100);
