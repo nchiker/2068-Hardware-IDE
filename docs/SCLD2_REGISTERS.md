@@ -243,9 +243,9 @@ time; its engine speed is invented, and the wait is not designed in an FPGA. A c
 | 0-1, 2-3 | x, y |
 | 4-5, 6-7 | width, height |
 | 8-9, 10-11 | to-x, to-y |
-| 12 | see-through colour for copy |
+| 12 | see-through colour for copy. **Command 7 (step D3): with 13, the area's height in lines (0 = the window's)** |
 | 13 | rows to scroll |
-| 14 | copy from: bit 0 picture number, bit 7 "use it" (0 = from the drawn picture) |
+| 14 | copy from: bit 0 picture number, bit 7 "use it" (0 = from the drawn picture). **Command 7 (step D3): bit 0 = stock's rule (see "Built differently, step D3")** |
 | 15 | spare |
 | 16-23 | the 8 pattern bytes of a letter |
 | 24, 25 | command 10: column, row |
@@ -400,3 +400,29 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
   parameter 28 above bit 3 (V). Clears, lines and points ignore them.
   **FPGA:** a 2-bit mux on the flag source (the record's two flag bits or parameter 28's). No new memory. Timing not
   measured; not designed. Not tried on a Pi 400.
+
+**Built differently, or settled, in step D3 (2026-12-03; V = checked by `tests/scld2-draw64.mjs`):**
+- **`$5D` (built in D1) is the high bits of BASIC's `COORDS`:** bit 0 = bit 8 of x, bit 1 = bit 8 of y, in the ROM's set. The low
+  bytes stay in stock's `COORDS`. `CLS` (and `*mode`) clear them. A program that `POKE`s `COORDS` leaves them as they were (limit).
+- **Command 7 grew a "stock's rule" (parameter 14 bit 0) and an area (parameters 12-13).** Without them it is as in D1 (V:
+  `tests/scld2-modes.mjs`). The area: lines and points are clipped to that many lines from the top (BASIC's 176 or 368; 0
+  = the window's), so the lower screen (the bottom 16 lines) is never drawn on. With the rule on, the line stops at the first
+  point outside (x outside, or line outside the area) as stock `DRAWLN` stops, and the answers (read from `$56`/`$57`, index 0
+  after the command) say: byte 0 = 1 if it stopped early; bytes 1-2 x and 3-4 y (16 bits, from the top, signed) of where stock
+  leaves `COORDS`: when x is outside, the point before it (nothing past the edge is stored); when the line is outside, that
+  point itself. Without the rule the answers are not changed. Parameter 14 bit 0 is free in command 7 (command 5's "copy from" is another command).
+  **FPGA:** the line state machine already clips each point; it stops on the clip test and holds a flag and two 16-bit
+  positions to read: 5 bytes of answer registers, one 16-bit compare for the area. Not designed or measured. Not tried on a Pi 400.
+- **Points and lines now keep the cell's own flag for `BRIGHT 8` and `FLASH 8`** (parameter 28 bits 4, 5), as a letter does (V).
+- **What BASIC does with them (`rom-video/graphics.asm`):** in the 64-column images `PLOT` is command 8, `DRAW` command 7 with
+  the rule, `POINT` question `$80`, `ATTR` and `SCREEN$` question `$81` (y turned round: picture line = 175 or 367 - y).
+  Numbers are 9 bits: x 0-511, y 0-175 (modes 3, 4) or 0-367 (5, 6); anything else is report B. A `DRAW` that leaves the
+  picture draws the part inside and leaves `COORDS` as stock does, then reports B: left and right, the last point drawn;
+  top and bottom, the first point outside, with y = 176 (modes 3, 4) or 368 (5, 6) above and 511 below, wrapping at 512 as
+  stock's 8 bits wrap at 256 (V: tests at all four edges against stock in mode 0). `PLOT`'s and `POINT`'s sign is not looked at, as stock.
+  `ATTR` and `SCREEN$` take cells 0-63 and 0-23 or 0-47, else report B. `ATTR` gives stock's byte from the low 3 bits
+  of ink and paper (colours above 7 are lost). `SCREEN$` matches the cell's pixels (a pixel is set where it is not the cell's paper) against the character set.
+- **Machine code through the ROM's `PLOTBC`/`DRAWLN` entries stays 8-bit** and uses the high bits as `$5D` has them.
+- **FPGA note for the graphics (not designed or measured; not tried on a Pi 400):** the chip needs the two small
+  additions above (a stop flag and two position registers for the line engine, an area register); the ROM side is 13 patch sites in
+  the video ROM (3-byte calls, in a 32x24 image they are stock's own call) and one more bank routine (about 810 bytes of each 64-column 8K screen bank; 9 bytes in the 32x24 one).

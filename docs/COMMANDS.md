@@ -31,7 +31,18 @@ Pi 400 or been designed in an FPGA.**
   that calls the ROM's routines (`SCRL1`, `SET_AT` and the like) gets the current mode's size, but a routine that returns
   a screen address (`DF_CC`, `CL_SET`'s result) gives a cell index (row x 64 + column) in modes 3-6, not an address.
   **The lower screen stays at the bottom when the upper screen scrolls**; in stock (mode 0) text printed with `PRINT #1`
-  climbs into the upper screen with it. `PLOT`/`DRAW` in these modes are D3.
+  climbs into the upper screen with it.
+- **Graphics in modes 3-6 (step D3) [T, `tests/scld2-draw64.mjs`]:** `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR` and `SCREEN$` work on the
+  whole picture: x 0-511, y (from the bottom) 0-175 in modes 3 and 4, 0-367 in modes 5 and 6; outside that is report B. The
+  numbers are 9 bits: the low byte is stock's `COORDS`, bit 8 of x and y is in chip register `$5D`. A `DRAW` that runs off the
+  picture draws the part on it, leaves `COORDS` as stock does (left, right: the last point drawn; top, bottom: the first point
+  outside, y = 176 or 368 above, 511 below, wrapping at 512 as stock's wraps at 256) and reports B. The same figures drawn by
+  stock in mode 0 and by modes 3-6 are pixel for pixel the same. `POINT`, `ATTR` and `SCREEN$` ask the chip; `ATTR` keeps the low 3
+  bits of ink and paper; cells are 0-63 by 0-23 or 0-47 (else B). `*box` and `*copy` take 16-bit numbers in modes 3-6 (0-65535,
+  clipped to the picture, the lower screen's 16 lines never drawn on, no stock memory written). **Limits:** machine code that
+  calls `PLOTBC`/`DRAWLN` through the Extension ROM's table stays 8-bit; a program that `POKE`s `COORDS` leaves `$5D` as it was; `INK`/`PAPER`
+  8 and 9 are plain colours (as in modes 1 and 2). Not tried on a Pi 400. Speed: `tests/scld2-draw64-speed.mjs`
+  (a `DRAW` loop takes 62 frames in mode 5 against 164 in mode 0; `CIRCLE`, which is mostly floating-point sums, 1252 against 1287).
   **COPY** (screen to printer) prints stock memory, which holds none of the 64-column text; the printer stays 32
   columns wide (`LPRINT` is as stock).
 - They replace `MOVE "put"/"get"`, `FORMAT "mode"/"colour"` and `ERASE "screen"` of the changed ROM
@@ -124,7 +135,7 @@ shows only that the hardware's watching does no harm there.
   repeats", with everything put back. Mode 0, or no SCLD 2: "J Invalid I/O device". Stock screen memory is not on
   the tape: after a load `POINT` and `SCREEN$` see a clear screen. Demo tape: `demos/scld2-picture.tap`
   (`*load "" screen`). [T, `tests/scld2-tape.mjs`]
-- **`*box x,y,w,h` and `*copy x,y,w,h,tx,ty` (step C2, 2026-12-01, bank 2), modes 1 and 2:** pixels from the bottom left
+- **`*box x,y,w,h` and `*copy x,y,w,h,tx,ty` (step C2, 2026-12-01, bank 2), modes 1 and 2; modes 3-6 in step D3 (bank F0, 16-bit numbers, 176 or 368 lines, no stock memory written):** pixels from the bottom left
   as `PLOT`, on `PLOT`'s 176 lines, clipped at the edges with no report. `*box` fills in the permanent `INK` (`OVER`
   and `INVERSE` ignored); `*copy` moves pixels, and their colours when the copy is of whole cells (overlaps come out
   right). Both are drawn by the chip and also written to stock memory, so `POINT` and `SCREEN$` see them. Mode 0: "J

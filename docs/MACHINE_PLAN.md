@@ -303,6 +303,16 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   parameter 28 bits 4, 5 keep the cell's flag; a 2-bit mux in an FPGA, not designed or measured). Limits: ROM routines that return a screen address give a cell index; the lower screen does not climb with a scroll;
   `COPY` prints stock memory; `PLOT`/`DRAW` are D3.
   Test: `tests/scld2-text64.mjs`. Details: `SCLD2_REGISTERS.md`, "Built differently, step D2"; `COMMANDS.md`.
+  **Built 2026-12-03 (simulator), step D3:** `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR`, `SCREEN$` in modes 3-6 on the whole picture
+  (x 0-511, y 0-175 / 0-367, B outside); `*box` and `*copy` with 16-bit numbers. 13 three-byte `CALL` patches in chunk 1 through
+  call-in stubs (`$2624 $2635 $26CA $26CF $2764 $276F $279D $27AC $27C0 $27CA $2810 $288E $28D7`), 12 more jump-table entries in
+  all three images (in the 32x24 image each does stock's own call), `rom-video/graphics.asm`. Chip: `$5D` is bits 8 of COORDS' x and y;
+  command 7 takes an area (parameters 12-13) and "stock's rule" (parameter 14 bit 0: stop at the first point outside, answers say
+  where stock leaves `COORDS`); points and lines keep the cell's flag for `BRIGHT 8`/`FLASH 8`. Coordinates wrap at 512 (stock's
+  at 256) so a `DRAW` off the top or bottom leaves `COORDS` as stock does, tested at all four edges against stock. `*box`/`*copy`:
+  bank F0 (`BOX16`, `COPY16`), far-called from F2. **FPGA:** the stop flag and two 16-bit positions of the line engine, an area
+  register; not designed or measured. **Not tried on a Pi 400.** Tests: `tests/scld2-draw64.mjs` (73), speed `tests/scld2-draw64-speed.mjs`.
+  Details: `SCLD2_REGISTERS.md`, "Built differently, step D3"; `COMMANDS.md`.
   - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
     first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row
     copied once a line (the better of two tries), the best of 6 runs was 7 to 23% below the old code's, the medians

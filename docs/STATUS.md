@@ -1,5 +1,23 @@
 # Status
 
+## D3 built: graphics in modes 3-6 (2026-12-03, gate G3)
+- **What works:** `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR`, `SCREEN$` on the whole picture in modes 3-6. x 0-511; y 0-175 in
+  modes 3 and 4, 0-367 in modes 5 and 6; outside is report B. `*box` and `*copy` take 16-bit numbers. Modes 0-2 are unchanged
+  (`rom-compare-video`: same as stock; `programs`: same).
+- **Off the edge, as stock:** a `DRAW` that leaves the picture draws the part on it and reports B. Left and right, `COORDS` stays at the
+  last point drawn. Top and bottom, it is at the first point outside: y = 176 (modes 3, 4) or 368 (5, 6) above, 511 below (9 bits,
+  wrapping at 512). Tested at all four edges, straight and slanting, against stock in mode 0, and a `DRAW` after it.
+- **How:** 13 three-byte patches in chunk 1 call stubs; the 64-column screen banks do the work (`rom-video/graphics.asm`). Chip: `$5D`
+  holds bit 8 of x and y; command 7 got an area (parameters 12-13) and "stock's rule" (parameter 14 bit 0); points and lines keep the
+  cell's flag for `BRIGHT 8`/`FLASH 8`. `*box`/`*copy` 16-bit are in bank F0, called from F2 (F2 had 98 bytes left).
+- **Speed (frames counted by the program, `tests/scld2-draw64-speed.mjs`):** 60 `DRAW`s: mode 0 164, mode 2 192 (as before D3),
+  mode 5 62. 30 `CIRCLE`s: mode 0 1287, mode 2 1304 (1301 before), mode 5 1252. The bench is unchanged. **Not tried on a Pi 400.**
+- **Limits:** machine code through the Extension ROM's `PLOTBC`/`DRAWLN` entries stays 8-bit; `POKE`ing `COORDS` leaves `$5D` as it was;
+  `PLOT`/`POINT` ignore the sign, as stock does; `ATTR` keeps the low 3 bits of ink and paper; `ATTR`/`SCREEN$` take cells 0-63 by 0-23/0-47.
+- **FPGA note:** the line engine stops on the clip test and holds a flag and two 16-bit positions; one area register; the ROM side is
+  13 patches and about 810 bytes of each 64-column bank. Not designed or measured.
+- **Tests:** `tests/scld2-draw64.mjs` (73 checks, about 75 s) and the speed test. The owner's typed test is first in it.
+
 ## D2 built: text in 64 columns and 48 rows (2026-12-03, gate G2)
 - **What works:** `*mode 3`-`6` from BASIC. `PRINT`, `LIST`, `INPUT`, the editor, reports, "scroll?", `LPRINT`, tape
   messages and `CLS` in 64x24 (modes 3, 4) and 64x48 (modes 5, 6). `*mode` takes 0-6; `*save`/`*load` screen are still
@@ -330,7 +348,7 @@ Done means built and tested in the simulator. Nothing has run on a Pi 400 or bee
 | 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
 | 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n`, `*pan #n`); placing the stock view moved to D | done, committed |
 | 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | **D1, D2 done** (D2 pushed 2026-12-03, with its Opus review fixes; `BRIGHT 8`/`FLASH 8` in 64 columns after it); **D3 building**, D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory | |
+| 3d | **D1, D2 done** (D2 pushed 2026-12-03, with its Opus review fixes; `BRIGHT 8`/`FLASH 8` in 64 columns after it); **D3 built 2026-12-03** (gate G3, not pushed; waits for the main session's check), D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory | |
 | 3e | E: two pictures, view offset, sprites | |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
 | 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |

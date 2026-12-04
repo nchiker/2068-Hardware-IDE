@@ -149,21 +149,24 @@ CLS
 
 <h3 id="box">*BOX</h3>
 <pre class="syn">*BOX x,y,w,h</pre>
-<p>Fills a box of pixels with the permanent <code>INK</code>. <i>x</i>,<i>y</i> is the bottom left corner, counted as <code>PLOT</code> counts. Modes 1 and 2 only.</p>
-<p><b>Limits.</b> Each of x, y, w, h is 0 to 255, else <b>B Integer out of range</b> (checked before the mode). A width or height of 0 draws nothing. Lines are <code>PLOT</code>'s 176: from y 176 up nothing is drawn. The box is clipped at the screen edges, with no report. <code>OVER</code> and <code>INVERSE</code> are ignored. Mode 0, no SCLD 2, or modes 3 to 6: <b>J Invalid I/O device</b>. The chip draws it and it is also written to stock memory, so <code>POINT</code> and <code>SCREEN$</code> see it.</p>
+<p>Fills a box of pixels with the permanent <code>INK</code>. <i>x</i>,<i>y</i> is the bottom left corner, counted as <code>PLOT</code> counts. Modes 1 to 6.</p>
+<p><b>Limits.</b> Modes 1 and 2: each of x, y, w, h is 0 to 255, else <b>B Integer out of range</b> (checked before the mode). Modes 3 to 6: any number from 0 to 65535 (x up to 511, y up to 175 in modes 3 and 4, up to 367 in modes 5 and 6; a negative number or one over 65535 is <b>B</b>). A width or height of 0 draws nothing. Lines are <code>PLOT</code>'s: 176 in modes 1 to 4, 368 in modes 5 and 6; above that nothing is drawn, and the lower screen's 16 lines are never touched. The box is clipped at the screen edges, with no report. <code>OVER</code> and <code>INVERSE</code> are ignored. Mode 0 or no SCLD 2: <b>J Invalid I/O device</b>. In modes 1 and 2 the chip draws it and it is also written to stock memory, so <code>POINT</code> and <code>SCREEN$</code> see it; in modes 3 to 6 there is no stock picture and <code>POINT</code> asks the chip.</p>
 <pre>*MODE 2
 INK 200
 *BOX 20,20,100,60</pre>
 
 <h3 id="copy">*COPY</h3>
 <pre class="syn">*COPY x,y,w,h,tx,ty</pre>
-<p>Copies a box of pixels to <i>tx</i>,<i>ty</i>. Pixels count from the bottom left, as <code>PLOT</code>. Modes 1 and 2 only.</p>
-<p>When the box is whole character cells, the colours go with it (checked with one cell, 8 by 8, copied to a cell). Boxes that overlap come out right. It is clipped at the edges with no report. All six numbers are 0 to 255, else <b>B Integer out of range</b>. Mode 0, no SCLD 2, or modes 3 to 6: <b>J Invalid I/O device</b>.</p>
+<p>Copies a box of pixels to <i>tx</i>,<i>ty</i>. Pixels count from the bottom left, as <code>PLOT</code>. Modes 1 to 6.</p>
+<p>When the box is whole character cells, the colours go with it (checked with one cell, 8 by 8, copied to a cell). Boxes that overlap come out right. It is clipped at the edges with no report. All six numbers are 0 to 255 in modes 1 and 2, 0 to 65535 in modes 3 to 6, else <b>B Integer out of range</b>. Mode 0 or no SCLD 2: <b>J Invalid I/O device</b>.</p>
 <p>Do not mix this up with the stock <a href="#w-copy"><code>COPY</code></a> keyword, which prints the screen.</p>
 <pre>*MODE 2
 INK 200
 *BOX 20,20,40,40
 *COPY 20,20,40,40,100,80</pre>
+<pre>*MODE 5
+*BOX 300,100,200,150
+*COPY 300,100,200,150,10,200</pre>
 
 <h3 id="window">*WINDOW</h3>
 <pre class="syn">*WINDOW #n,left,top,width,height</pre>
@@ -265,10 +268,20 @@ PRINT "TWO COLOURS PER LETTER"</pre>
 PRINT AT 5,60;"EDGE"</pre>
 
 <h3 id="w-plot">PLOT, DRAW, CIRCLE</h3>
-<p>Modes 1 and 2: as stock, with each pixel keeping its own colours. Modes 3 to 6: <span class="not-yet">not yet</span> (D3).</p>
+<p>Modes 1 and 2: as stock, with each pixel keeping its own colours. Modes 3 to 6: the whole picture. x is 0 to 511; y, from the bottom, is 0 to 175 (modes 3 and 4) or 0 to 367 (modes 5 and 6); anything else is <b>B Integer out of range</b>. <code>DRAW</code>'s two numbers can each be up to 511, either sign (more is <b>B</b>). <code>CIRCLE</code>'s centre is 0 to 511 in each; a circle that goes off the picture draws the part that is on and then reports <b>B</b>, as stock does.</p>
+<p>A <code>DRAW</code> that leaves the picture draws the part that is on it, leaves the last position where stock does and reports <b>B</b>: at the left or right edge, at the last point drawn; at the top or bottom, at the first point outside (y 176 or 368 above the picture, 511 below, wrapping at 512 as stock wraps at 256). A <code>DRAW</code> straight after, from that position, goes on from the wrapped place as stock does. The same figure drawn by stock in mode 0 and by modes 3 to 6 is pixel for pixel the same (tested). <code>CLS</code> puts the position back at 0,0. Machine code that calls <code>PLOTBC</code> or <code>DRAWLN</code> through the Extension ROM's table stays 8-bit. <code>PLOT -5,10</code> plots at 5,10, as stock does (the sign is not looked at).</p>
+<pre>*MODE 5
+PLOT 500,360
+DRAW -400,-300
+CIRCLE 256,180,150</pre>
 
 <h3 id="w-read">POINT, ATTR, SCREEN$, PEEK</h3>
-<p>Read stock memory, which holds the low three bits of each colour. In modes 3 to 6, stock memory holds none of the 64-column text, so <code>SCREEN$</code> gives an empty string there (in mode 2 it reads the letter). <code>ATTR</code> and <code>POINT</code> read stock memory too, which the 64-column text does not change.</p>
+<p>Modes 1 and 2: read stock memory, which holds the low three bits of each colour. Modes 3 to 6: the chip answers. <code>POINT (x,y)</code> is 1 where the pixel is not its cell's paper, with the same ranges as <code>PLOT</code> (else <b>B</b>). <code>ATTR (line,column)</code> and <code>SCREEN$ (line,column)</code> take cells: column 0 to 63, line 0 to 23 (modes 3, 4) or 0 to 47 (modes 5, 6), else <b>B</b>. <code>ATTR</code> is stock's number from the cell's colours: the low three bits of ink and of paper (a colour above 7 is cut), 64 for <code>BRIGHT</code>, 128 for <code>FLASH</code>. <code>SCREEN$</code> looks at the 8 by 8 pixels of the cell (a pixel is set where it is not the paper) and finds the letter in the character set, or its opposite, or gives "". <code>PEEK</code> of stock memory sees stock memory only.</p>
+<pre>*MODE 5
+PLOT 20,100
+PRINT POINT (20,100);POINT (21,100)
+PRINT AT 5,10;"A"
+PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 
 <h3 id="w-copy">COPY</h3>
 <p>Sends the screen to the printer. It prints stock memory, which holds none of the 64-column text. The printer stays 32 columns wide. In modes 3 to 6 it ends with no report; what it prints was not checked (no printer in the test). Not to be confused with <a href="#copy"><code>*COPY</code></a>.</p>
@@ -300,7 +313,6 @@ PRINT AT 5,60;"EDGE"</pre>
 
 <h2 id="notyet">Not yet</h2>
 <ul>
-<li class="not-yet"><span>D3</span>: <code>PLOT</code>, <code>DRAW</code> and new drawing in modes 3 to 6.</li>
 <li class="not-yet"><span>D4</span>: <code>*SAVE</code> and <code>*LOAD</code> screen in modes 3 to 6; windows in modes 3 to 6.</li>
 <li><code>INPUT #n</code> on a window.</li>
 <li>Opening storage and network devices with <code>OPEN #</code>.</li>
