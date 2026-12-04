@@ -216,8 +216,8 @@ of room in F1: then stop and ask the owner.
 cheaper than squeezing during E.
 1. **Survey, no changes** (a Sonnet agent). Use the owner's Z80 skills: `optimize-z80` (size and speed together,
    ranked; read-only by design), with `organize-z80` for what lives in which bank and `audit-z80`'s craft review
-   for repeated or dead code. Skills are in `~/z80-skills/skills/`; `optimize-z80` is owner-started (`/optimize-z80`)
-   or read from its `SKILL.md`. Report: free bytes per bank (F0, F1, F2, screen banks, S0); code repeated across
+   for repeated or dead code. Skills are in `~/z80-skills/skills/`; the owner said the main session may run
+   `optimize-z80` (2026-12-03); a Sonnet agent follows its `SKILL.md`. Report: free bytes per bank (F0, F1, F2, screen banks, S0); code repeated across
    banks (32/64-column paths, window checks); far calls on busy paths (window letters, text, `PLOT`); dead code
    from D1-D3. Each item: bytes or cycles saved, risk.
 2. **The owner picks** from the list. Rewrite working code only where the gain is clear.
