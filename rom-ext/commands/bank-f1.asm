@@ -37,6 +37,14 @@ names:  db "mode",0
         dw savecmd
         db "load",0
         dw loadcmd
+        db "window",0           ; modes 3-6 (bigwin.inc); in modes 0-2 these hand over to bank F2's
+        dw bigwindow
+        db "cls",0
+        dw bigcls
+        db "scroll",0
+        dw bigscroll
+        db "pan",0
+        dw bigpan
         db 0
 
 ; Carry on only if an SCLD 2 is fitted. Keeps all but A and the flags.
@@ -646,6 +654,7 @@ loadcmd:
         ld a,ixl
         jp tapefail
 
+        include "bigwin.inc"
         WINDOWCODE
         FAILURES
         ASSERT $ <= GATE

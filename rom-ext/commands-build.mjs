@@ -71,14 +71,19 @@ export function buildCommands(stockHome, sources = SOURCES) {
   const leaveAt = LEAVE_AT, popAfRet = POP_AF_RET;
   mkdirSync(OUT, { recursive: true });
   const banks = [], symbols = [];
-  for (const [n, source] of sources.entries()) {
+  // Bank F2 first: bank F1 hands modes 1 and 2 over to its window commands (step D4), and needs their addresses.
+  const order = sources.map((_, n) => n).sort((a, b) => (b === 2) - (a === 2) || a - b);
+  const F2_ENTRIES = { window: 'F2_WINDOW', windowgo: 'F2_WINDOWGO', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN' };
+  for (const n of order) {
+    const source = sources[n];
     const name = source.split('/').at(-1).replace(/\.asm$/, '');
+    const f2 = symbols[2] ? Object.entries(F2_ENTRIES).map(([label, def]) => `-D${def}=${symbols[2][label]}`) : [];
     execFileSync('sjasmplus', ['--nologo', '--msg=err', `--inc=${HERE}`, `--inc=${NAMES}`, `-DLEAVEAT=${leaveAt}`, `-DPOPAFRET=${popAfRet}`,
-      `-DBANK=${n}`, `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
-    banks.push(Uint8Array.from(readFileSync(`${OUT}${name}.bin`)));
+      `-DBANK=${n}`, ...(n === 2 ? [] : f2), `--sym=${name}.sym`, source], { cwd: OUT, stdio: 'inherit' });
+    banks[n] = Uint8Array.from(readFileSync(`${OUT}${name}.bin`));
     const table = {};
     for (const [, label, value] of readFileSync(`${OUT}${name}.sym`, 'utf8').matchAll(/^([\w.]+):\s+EQU\s+0x([0-9A-F]+)/gmi)) table[label] = parseInt(value, 16);
-    symbols.push(table);
+    symbols[n] = table;
   }
   const { GATE: gate, gateend } = symbols[0];
   const gateBytes = (b) => Buffer.from(b.subarray(gate - BANK, gateend - BANK));

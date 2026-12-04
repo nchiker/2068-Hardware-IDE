@@ -63,24 +63,6 @@ names:  db "window",0
         db 0
 
 ; ---- reading the statement ---------------------------------------------------------------------------------------
-; "#" must come next; step past it.
-        MACRO HASH
-        ld hl,(CHADD)
-        ld a,(hl)
-        cp '#'
-        jp nz,nonsense
-        rst $20
-        ENDM
-; Take a whole number -255..255 off the calculator's stack: A = its size, carry if it was negative.
-        MACRO TAKESIGNED
-        CALLSTOCK FP2A          ; carry: 256 or more. NZ: negative
-        jp c,outofrange
-        scf
-        jr nz,.neg
-        ccf
-.neg:
-        ENDM
-
 ; ---- the chip ----------------------------------------------------------------------------------------------------
 ; Use the ROM's register set, window A. Out: D = the program's register set, for chipoff. Keeps E, H, L.
 chipon: push bc
@@ -329,6 +311,7 @@ window: HASH
         jp c,outofrange
         cp 25
         jp nc,outofrange
+windowgo:                       ; bank F1's *window for modes 3-6 comes in here (its own place check done)
         push hl                 ; left, top
         push de                 ; width, height
         ; Which window: the stream's own if it is one already, else the first closed one.

@@ -95,3 +95,21 @@ refused:    GOSTOCK IOERROR     ; "J Invalid I/O device": the command cannot be 
         MACRO DONE
         jp leave
         ENDM
+
+; "#" must come next; step past it.
+        MACRO HASH
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp '#'
+        jp nz,nonsense
+        rst $20
+        ENDM
+; Take a whole number -255..255 off the calculator's stack: A = its size, carry if it was negative.
+        MACRO TAKESIGNED
+        CALLSTOCK FP2A          ; carry: 256 or more. NZ: negative
+        jp c,outofrange
+        scf
+        jr nz,.neg
+        ccf
+.neg:
+        ENDM

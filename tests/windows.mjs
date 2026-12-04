@@ -5,6 +5,8 @@
 import { readFileSync } from 'node:fs';
 import { machine, enter, text } from './commands-lib.mjs';
 import { checker } from './lib.mjs';
+import { SCREEN_X, SCREEN_Y, FRAME_W } from '../core/raster.js';
+import { MODES } from '../core/scld2.js';
 
 const { check, done } = checker();
 const rom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
@@ -86,6 +88,80 @@ const row = (m, r, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (lit(m, 
   check('*mode closes every window and its stream', stream(m, 5) === 0 && m.added.video.windowRecord(3)[2] === 0);
   const mode0 = enter(m, '*window #4,0,0,4,4');
   check('*window in mode 0: "J Invalid I/O device"', /J Invalid I\/O device/.test(mode0), mode0);
+}
+
+// ---- modes 3-6 (step D4): 64 columns, 24 or 48 rows. The frame is read ONCE for each look (m.video.frame() is slow in
+// modes 5 and 6); `look(m)` gives, for every cell, how many of its pixels are not the paper's.
+const ERRNR = 0x5C3A;
+const YMAX = { 3: 175, 4: 175, 5: 367, 6: 367 };
+function look(m, paper = 7) {
+  const video = m.added.video, mode = MODES[video.mode], frame = m.video.frame(), lineRows = frame.height > 240 ? 2 : 1, { rgba } = frame;
+  const [r, g, b] = video.colour(paper), want = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0, cols = mode.width >> 3;
+  const cells = new Uint16Array(cols * (mode.height >> 3));
+  for (let y = 0; y < mode.height; y++) {
+    const at = (SCREEN_Y * lineRows + y) * FRAME_W + SCREEN_X, rowBase = (y >> 3) * cols;
+    for (let x = 0; x < mode.width; x++) if (rgba[at + x] !== want) cells[rowBase + (x >> 3)]++;
+  }
+  return { at: (r0, c) => cells[r0 * cols + c], row: (r0, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (cells[r0 * cols + c0 + i] ? '#' : '.')).join('') };
+}
+for (const mode of [3, 4, 5, 6]) {
+  const ymax = YMAX[mode], rows = mode >= 5 ? 48 : 24, m = fitted(mode), say = (t) => `mode ${mode}: ${t}`;
+  const open = enter(m, '*window #4,44,2,16,6');
+  const w = m.added.video.windowRecord(2);
+  check(say('*window #4,44,2,16,6 opens window 2 at column 44, row 2'), w[0] === 44 && w[1] === 2 && w[2] === 16 && w[3] === 6 && stream(m, 4) !== 0 && !/Invalid|Integer/.test(open), `${[...w.slice(0, 4)]} ${open}`);
+  enter(m, '{PRINT} #4;"HELLO";');
+  enter(m, '{PRINT} {AT} 3,46;"XXXX";{AT} 3,30;"ok"');
+  const y = ymax - 40;                                    // picture line 40 (cell row 5, inside the window's rows)
+  enter(m, `{PLOT} 300,${y}: {DRAW} 200,0`);
+  let l = look(m);
+  check(say('PRINT #4 draws in the window, from its top left'), l.row(2, 43, 51) === '.#####..', l.row(2, 40, 56));
+  check(say('BASIC text over the window is not drawn; text beside it is'), l.row(3, 44, 60) === '................' && l.row(3, 30, 32) === '##', `${l.row(3, 28, 62)}`);
+  check(say('a DRAW across the window stays out of it: lit at columns 37-43 and 60-62, not 44-59'), l.row(5, 36, 64) === '.#######................###.', l.row(5, 36, 64));
+  enter(m, '*scroll #4,1');
+  l = look(m);
+  check(say('*scroll #4,1 moves HELLO down a row'), l.row(2, 44, 50) === '......' && l.row(3, 44, 50) === '#####.', `${l.row(2, 44, 50)} ${l.row(3, 44, 50)}`);
+  enter(m, '*scroll #4,-1');
+  enter(m, '*pan #4,2');
+  l = look(m);
+  check(say('*scroll #4,-1 moves it back up; *pan #4,2 moves it right 2 columns'), l.row(2, 44, 52) === '..#####.', l.row(2, 44, 52));
+  enter(m, '*pan #4,-2');
+  enter(m, '{PRINT} #4;{AT} 1,0;"BBBB";{AT} 2,0;"CCCC";{AT} 3,0;"DDDD";{AT} 2,2;');
+  // The window's rows 0-5 are picture rows 2-7: HELLO 2, BBBB 3, CCCC 4, DDDD 5; the cursor at row 4, column 2.
+  enter(m, '*cls #4,4');
+  l = look(m);
+  check(say('*cls #4,4 clears from the cursor to the end of its line (CC is left of CCCC)'), [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' ') === '#####. ####.. ##.... ####..', [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' '));
+  enter(m, '*cls #4,3');
+  l = look(m);
+  check(say('*cls #4,3 clears the cursor line only'), [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' ') === '#####. ####.. ...... ####..', [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' '));
+  enter(m, '*cls #4,1');
+  l = look(m);
+  check(say('*cls #4,1 clears the lines above the cursor line'), [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' ') === '...... ...... ...... ####..', [2, 3, 4, 5].map((r) => l.row(r, 44, 50)).join(' '));
+  enter(m, '{PRINT} #4;{AT} 5,0;"EEEE";{AT} 0,0;"FFFF";{AT} 3,0;');
+  enter(m, '*cls #4,2');
+  l = look(m);
+  check(say('*cls #4,2 clears the lines below the cursor line (picture row 5)'), [2, 5, 6, 7].map((r) => l.row(r, 44, 48)).join(' ') === '#### #### .... ....', [2, 5, 6, 7].map((r) => l.row(r, 44, 48)).join(' '));
+  enter(m, '*cls #4');
+  l = look(m);
+  check(say('*cls #4 clears the window'), [2, 3, 4, 5, 6, 7].every((r) => l.row(r, 44, 60) === '................'));
+  // A window as wide as the picture, 16-bit pixel sizes: 60 columns is 480 pixels.
+  const wide = enter(m, `*window #5,2,10,60,${rows >= 48 ? 30 : 12}`);
+  enter(m, '{PRINT} #5;"Z";');
+  enter(m, '*pan #5,59');
+  l = look(m);
+  check(say('a 60-column window: *pan #5,59 takes Z to its last column'), l.at(10, 2) === 0 && l.at(10, 61) > 0 && !/Integer|Invalid/.test(wide), `${l.at(10, 2)} ${l.at(10, 61)} ${wide}`);
+  enter(m, '*pan #5,-58');
+  enter(m, '*scroll #5,2');
+  l = look(m);
+  check(say('*pan #5,-58, *scroll #5,2: Z is at column 3 of the window, row 2'), l.at(12, 3) > 0 && l.at(10, 61) === 0 && l.at(10, 3) === 0, `${l.at(12, 3)} ${l.at(10, 61)}`);
+  enter(m, '*pan #5,70');
+  l = look(m);
+  check(say('*pan #5,70 (more than its width) clears all of it'), l.row(12, 2, 62) === '.'.repeat(60));
+  // The limits of a window: 64 columns, 24 or 48 rows.
+  const errOf = (line) => { m.memory.ram[ERRNR] = 255; enter(m, line); return m.memory.ram[ERRNR]; };   // 255: no report; 10: B
+  const got = [`*window #6,50,${rows - 2},14,2`, '*window #7,50,0,15,2', `*window #7,0,${rows - 1},2,2`, '*window #7,0,0,0,2'].map(errOf);
+  check(say(`*window #6,50,${rows - 2},14,2 fits; 15 wide at 50, 2 high at row ${rows - 1}, and 0 wide are report B`), got.join() === '255,10,10,10', got.join());
+  enter(m, '*mode 0');
+  check(say('*mode 0 closes every window'), stream(m, 4) === 0 && stream(m, 5) === 0 && m.added.video.windowRecord(2)[2] === 0);
 }
 
 done();
