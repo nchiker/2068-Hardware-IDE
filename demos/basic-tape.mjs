@@ -85,6 +85,8 @@ export const VIDEO_DEMO = [
   // Step D3: PLOT, DRAW and CIRCLE on the whole 512 x 384 picture; POINT reads it.
   [52, '*MODE 5: PLOT 0,0: DRAW 511,367: PLOT 511,0: DRAW -511,367: FOR r=20 TO 140 STEP 20: CIRCLE INK 8+r/20;256,184,r: NEXT r: PRINT AT 0,0;"PLOT, DRAW, CIRCLE ON 512 X 384": PRINT "POINT (0,0) IS ";POINT (0,0): PAUSE 150'],
   [53, '*MODE 3: FOR i=1 TO 6: PRINT INK i;"MODE 3: 64 COLUMNS, 24 LINES. ";: NEXT i: CIRCLE 256,80,70: PLOT 56,80: DRAW 400,0: PAUSE 120'],
+  // Step D4: a window in mode 5; the circle and the main text stay out of it, and it scrolls by itself.
+  [54, '*MODE 5: *WINDOW #4,40,10,20,12: FOR i=1 TO 16: PRINT #4;"WINDOW LINE ";i: NEXT i: CIRCLE 256,180,150: PRINT AT 15,45;"MAIN TEXT STAYS OUT": PAUSE 150: CLOSE #4'],
   // Step B: two inks in one character cell, OVER 1, no colour clash.
   [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
   // B2: a window in the QL's style, scrolling on its own beside the main screen.
