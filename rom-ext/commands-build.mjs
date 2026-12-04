@@ -33,6 +33,11 @@ const RELIED_ON = {
   0x1B4A: [0xDF, 0xFE, 0x0D],
   0x1BE5: [0xCD, 0x54, 0x28],
   0x1BED: [0xCF, 0x0B],
+  0x134E: [0x2A, 0x61, 0x5C],                        // X_CALC
+  0x1946: [0xD0, 0xC0, 0xC4, 0xC8],                  // the keyword table's offsets for CAT, FORMAT, MOVE, ERASE: the hardware notes a read of each
+  0x1A45: [0xCD, 0x4E, 0x13],                        // the start of a statement: the hardware forgets the note
+  0x25C8: [0x06, 0xCF],                              // CAT's routine (class 5): LD B,$CF
+  0x25D4: [0x06, 0xD2],                              // ERASE's: LD B,$D2
   0x3D00: [0, 0, 0, 0, 0, 0, 0, 0],                  // door 2: the shape of the space character
   0x1F29: [0xCF, 0x0A],
   0x2567: [0xCF, 0x12],

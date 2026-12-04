@@ -21,7 +21,7 @@ check('and the command ended normally, interrupts back on IM 1', note(3) === 0xD
 const rom = probe.rom, bankAt = SOURCES.length * 0x2000;
 check('the bank bytes at $3050 are the code (not filler)', rom[bankAt + 0x1050] !== 0xFF);
 // The same in modes 2 and 5: PRINT goes stock -> channel door -> bank F0 -> F2's driver and back by door 2. This bank has no
-// font copy ($3D00-$3FFF are $FF), so it also shows that a bank that only prints through stock needs none (F3's *cat).
+// font copy ($3D00-$3FFF are $FF), so it also shows that a bank that only prints through stock needs none (F3's CAT).
 // Mode 5 (512 x 384, 256 colours; 512 bytes a line): the first two letter cells hold more than one colour, the next cell one.
 const lettersDrawn = (m) => {
   const { ram } = m.added.video, colours = (from, to) => { const seen = new Set(); for (let y = 0; y < 8; y++) for (let x = from; x < to; x++) seen.add(ram[y * 512 + x]); return seen.size; };

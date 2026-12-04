@@ -48,6 +48,15 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
         watchers.set(a, [...(watchers.get(a) ?? []), fn]);
       }
     },
+    // fn(addr) before each memory READ (not a fetch) from one of these addresses: the data read is the stock ROM's, the
+    // call comes before the byte is read. Several parts may watch. watchedReads is null on a machine with none.
+    watchReads(addresses, fn) {
+      watchedReads ??= new Uint8Array(0x10000);
+      for (const a of addresses) {
+        watchedReads[a] = 1;
+        readWatchers.set(a, [...(readWatchers.get(a) ?? []), fn]);
+      }
+    },
     // Invented hardware makes the processor wait until tick `until` (SCLD 2's busy engine). The machine lengthens a
     // frame interrupt request by any part of the wait after the frame's end, so a wait cannot lose it (agreed).
     stallFrom: 0, stallTo: 0,
@@ -83,6 +92,9 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   const watchers = new Map();                                // address -> the functions watching it
   const tell = (addr) => { for (const fn of watchers.get(addr)) fn(addr); };   // kept out of fetch(), for speed
 
+  let watchedReads = null;
+  const readWatchers = new Map();
+  const tellRead = (addr) => { for (const fn of readWatchers.get(addr)) fn(addr); };
   const cpuBus = {
     fetch(addr) {
       if (watched !== null && watched[addr] === 1) tell(addr);
@@ -92,6 +104,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
       return value;
     },
     read(addr) {
+      if (watchedReads !== null && watchedReads[addr] === 1) tellRead(addr);
       if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(3);

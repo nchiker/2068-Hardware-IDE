@@ -32,6 +32,13 @@ TAPEW     equ $2009
 TAPER     equ $200C
 TAPES     equ $200F
 TAPEP     equ $2012
+WORDSE    equ $2015             ; the plain words CAT and ERASE (core/command-hw.js WORDS_ENTRY, WORDS_CAT, WORDS_ERASE): the error entry, CAT's class 5, ERASE's class 5
+WORDSC    equ $2018
+WORDSR    equ $201B
+TOKCAT    equ $CF               ; the keyword tokens
+TOKERASE  equ $D2
+TOKTHEN   equ $CB
+TOKREM    equ $EA
 LEAVENOW  equ LEAVEAT-6
 ; The reports a bank raises itself (the byte after RST 8)
 REPORTD   equ $0C               ; "D BREAK - CONT repeats"

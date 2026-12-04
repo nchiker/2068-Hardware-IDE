@@ -37,7 +37,7 @@ import { STOCK } from './mapper.js';
 
 export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 2;
 export const CMD = { door: 0x30, leave: 0x31, bank: 0x32, index: 0x33, data: 0x34, banks: 0x35, version: 0x36 };
-export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5 };
+export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5, words: 6 };
 export const TRAP = 0x0008, ENTRY = 0x2000, RETURN_DOOR = 0x3D00;
 // Channels (docs/MACHINE_PLAN.md 2.9, docs/CHANNELS_REVIEW.md): a channel record's output and input addresses are
 // these two font bytes of the space letter (stock never fetches there); bank 0 has a JP at each. CLOSE on any
@@ -58,6 +58,16 @@ export const SLVM = 0x01AB, NAME_COPY = 0x0236, NAME_DONE = 0x0238, SAVE_MESSAGE
 export const TAPE_S_ENTRY = 0x200F, TAPE_P_ENTRY = 0x2012;
 export const EXROM_ARM = { [SLVM]: [0x3A, 0x74, 0x5C, 0x01], [NAME_COPY]: [0xED, 0xB0, 0xDD, 0xE5], [NAME_DONE]: [0xDD, 0xE5, 0xD9, 0x21],
   [SAVE_MESSAGE]: [0xAF, 0x11, 0x89, 0x3C], [SAVE_PAUSE]: [0x06, 0x32, 0x76, 0x10] };
+// The plain words CAT and ERASE (step E3, last part; owner's decision 17, 2026-12-04; docs/STEP_E_PLAN.md section 7). Stock's syntax table needs a comma after a
+// word's first argument (class A or 10, ',', class 5), so plain `CAT` and `ERASE "c:x"` are syntax errors on stock. Interface 1's way: catch the error.
+// The hardware NOTES a memory READ (not a fetch) of a word's offset in the keyword table: $1946 CAT, $1947 FORMAT, $1948 MOVE, $1949 ERASE (stock reads it once a
+// statement, to find the word's syntax). The note is forgotten at the start of the next statement (a fetch at $1A45), at reset and NEW, and when a door acts. If stock
+// then reaches its error entry $0008 before the statement ends, or the class-5 routine of CAT ($25C8) or ERASE ($25D4) (reached with a comma and a second argument),
+// bank 3 comes in (the tape door's bank) and reads and runs the whole statement itself, as door 1 does for "*": the three bytes at $0008 (or at the word's address in
+// chunk 1: over the bank shown there) read "JP $2015", "JP $2018" or "JP $201B" until the fetch from there. The bank decides: a statement that is not CAT or ERASE
+// (FORMAT and MOVE for now) goes on to stock's error exactly as stock would have; without this hardware: stock exactly.
+export const WORD_OFFSETS = [0x1946, 0x1947, 0x1948, 0x1949], STATEMENT_START = 0x1A45;
+export const CAT_WORD = 0x25C8, ERASE_WORD = 0x25D4, WORDS_ENTRY = 0x2015, WORDS_CAT = 0x2018, WORDS_ERASE = 0x201B;
 // Stock's error handler after it has read the error number: an error raised inside a command bank (a plain RST 8)
 // leaves through here with the bank still in. Slot 1 and the chosen register are put back (the review's insurance).
 export const ERROR_READ = 0x0055;
@@ -72,14 +82,14 @@ export function createCommandHardware({ mapper, doors }) {
   let bus, ports = null;
   let noted = false, inside = false, door = 0, saved = 0, index = 0;
   // The three bytes put over a HOME address until the fetch from their target: { at, target }, or null.
-  let patch = null, from = null, patched = null, chunk0 = null;
+  let patch = null, from = null, patched = null, chunk0 = null, word = false;
   // Armed: 0, or the letter of the device the name began with ("c", "t", "m"). names: the first two bytes of the name copy; taking: the read hook is in.
   let armed = 0, count = 0, first = 0, taking = false, cpuRead = null;
-  const seen = { entries: [0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
+  const seen = { entries: [0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
 
   const HOME_16K = 0b11;
   const stockInFirst16K = () => doors.homeIn(HOME_16K);
-  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; stopTaking(); };
+  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; stopTaking(); };
   const LETTERS = { 0x63: 0x63, 0x43: 0x63, 0x74: 0x74, 0x54: 0x74, 0x6D: 0x6D, 0x4D: 0x6D };   // c, t, m in either case
   function stopTaking() { if (taking) { bus.cpuBus.read = cpuRead; taking = false; } }
   // The data of a read is what the data bus carries: the first two reads of the name copy.
@@ -104,11 +114,12 @@ export function createCommandHardware({ mapper, doors }) {
   function enter(which, at = 0, target = 0, bank = 0) {
     door = which;
     noted = false;
+    word = false;
     seen.entries[which]++;
     saved = ports?.selected ?? 0;
     inside = true;
     patch = which === DOOR.statement ? { at: TRAP, target: ENTRY } : which === DOOR.close ? { at: CLOSE_DOOR, target: CLOSE_ENTRY }
-      : which === DOOR.tape ? { at, target } : null;
+      : which === DOOR.tape || which === DOOR.words ? { at, target } : null;
     mapper.showCommand(bank);                                 // remaps: mapMemory below puts the three bytes in
   }
 
@@ -117,7 +128,11 @@ export function createCommandHardware({ mapper, doors }) {
     else if (addr === WAS_A_WORD) noted = false;
     else if (addr === TRAP) {
       if (noted && stockInFirst16K()) enter(DOOR.statement);
-    } else if (addr === RETURN_DOOR) {
+      else if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, TRAP, WORDS_ENTRY, TAPE_BANK);
+    } else if (addr === STATEMENT_START) {
+      word = false;
+    } else if (addr === CAT_WORD || addr === ERASE_WORD) {
+      if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, addr, addr === CAT_WORD ? WORDS_CAT : WORDS_ERASE, TAPE_BANK);    } else if (addr === RETURN_DOOR) {
       if (stockInFirst16K()) enter(DOOR.stock);
     } else if (addr === CHANNEL_OUT || addr === CHANNEL_IN) {
       if (stockInFirst16K()) enter(DOOR.channel);
@@ -152,19 +167,21 @@ export function createCommandHardware({ mapper, doors }) {
     // Bus device.
     attach(b) {
       bus = b;
-      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE], home: 0, fn: fetched });
+      bus.watchReads(WORD_OFFSETS, () => { if (doors.homeIn(0b01)) word = true; });
+      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, WORDS_ENTRY, WORDS_CAT, WORDS_ERASE, STATEMENT_START, CAT_WORD, ERASE_WORD, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE], home: 0, fn: fetched });
     },
     mapMemory(map) {
       chunk0 = map.read[0];
       if (patch === null) return;
-      const home = map.read[0];
-      if (home !== from || patched.at !== patch.at) {
+      const c = patch.at >>> 13, home = map.read[c];
+      if (home !== from || patched.at !== patch.at || patched.target !== patch.target) {
         from = home;
         patched = Uint8Array.from(home);
         patched.at = patch.at;
-        patched.set([JP, patch.target & 0xFF, patch.target >> 8], patch.at);
+        patched.target = patch.target;
+        patched.set([JP, patch.target & 0xFF, patch.target >> 8], patch.at & 0x1FFF);
       }
-      map.read[0] = patched;
+      map.read[c] = patched;
     },
     // Register part. connect: the port pair lets this part remember and put back the chosen register number.
     connect(pair) { ports = pair; },

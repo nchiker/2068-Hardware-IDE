@@ -18,6 +18,7 @@ STKA      equ $30E6             ; put A on the calculator's stack
 EXPRN     equ $2854             ; read any expression onto the calculator's stack (FLAGS bit 6: numeric)
 CHOOSESTREAM equ $1230          ; make stream A the current one ($FD: the lower lines)
 PRINTA    equ $0010             ; print A on the current stream
+X_CALC    equ $134E             ; reset the calculator's stack and memory pointers (start of every statement)
 RAISE     equ $0055             ; report L (stock's error handler, after it has read the number)
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
@@ -31,4 +32,7 @@ XPTR      equ $5C5F
 STRMS     equ $5C10             ; streams -3 to 15: offsets into CHANS, plus 1; 0 = closed
 CHANS     equ $5C4F             ; where the channel records start
 CURCHL    equ $5C51             ; the record in use
+VARS      equ $5C4B             ; the variables (the program ends before it)
+ELINE     equ $5C59             ; the line being typed (E_LINE)
+WORKSP    equ $5C61             ; the workspace (the typed line ends before it)
 PROG      equ $5C53             ; the program; the byte before it ends CHANS ($80)

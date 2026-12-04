@@ -14,7 +14,7 @@
 ;   mode 0 nothing   1 SAVE: the header is written, the data block comes next   2 LOAD: a file is the tape, between statements
 ;   3 LOAD: a file is the tape, in the middle of a statement (a header was served; the next block is asked for)
 ; Handle 3 is the door's. A header with any name closes what a mode left open; a "c:" LOAD opens the file anew.
-; Words: *cat, *erase "c:name", *tape (eject the file that is the tape).
+; Words: *tape (eject the file that is the tape). The plain words CAT and ERASE "c:name" (owner's decision 17; below, "plain words").
         DEVICE NOSLOT64K
         include "lib.inc"
         include "storage.inc"
@@ -49,11 +49,13 @@ RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
         jp skipmsg
         ASSERT $ == TAPEP
         jp skippause
-names:  db "cat",0
-        dw cat
-        db "erase",0
-        dw erase
-        db "tape",0
+        ASSERT $ == WORDSE
+        jp wordserr
+        ASSERT $ == WORDSC
+        jp wordscat
+        ASSERT $ == WORDSR
+        jp wordserase
+names:  db "tape",0
         dw tape
         db 0
 
@@ -864,6 +866,209 @@ print32:
         call pchar
         dec c
         jr nz,.p
+        ret
+
+; ---- plain words: CAT and ERASE (the command hardware: core/command-hw.js, "The plain words") --------------------------------------
+; Stock's syntax table wants a comma after the first argument of CAT, FORMAT, MOVE and ERASE, so plain `CAT` and `ERASE "c:x"` are syntax errors on stock.
+; The hardware noted the read of the word's table offset, and brought this bank in at stock's error entry $0008 (entry wordserr: the registers are those of the
+; error, the stack holds the RST 8's return) or at CAT's or ERASE's own routine (wordscat, wordserase: the statement had a comma and a second argument).
+; Then the bank reads and runs the whole statement as door 1 does for "*": it finds
+;   1. the statement's end-of-statement word ENDBTT on the stack (stock pushes it at the start of every statement; the first one above the stack pointer
+;      is this statement's. Searched upward word by word, 24 words at most);
+;   2. the statement's start: the line is the typed line (E_LINE to WORKSP; a typed program line starts with its number, skipped) or the program line that
+;      holds CH_ADD (the error's place); from the line's start the statements are walked ("lineof", "stmt": ":" and THEN end one, quotes are skipped,
+;      the 6 bytes after $0E, REM to the end of the line) until the one that holds CH_ADD. It works while a line is checked and while it runs, in a typed
+;      command and inside a program line, and in a line of several statements.
+; If the statement's word is not CAT or ERASE (FORMAT, MOVE: E5, E6; anything else, such as PEEK 6470 read in a statement that failed) the error goes on to stock
+; exactly (the gate's "pass"). Then: the stack is cut back to ENDBTT, CH_ADD is put after the word, the calculator's stack is reset, and cat or erase runs as a "*" command does.
+wordserr:
+        push af
+        push bc
+        push de
+        push hl
+        ld c,0                  ; the kind: 0 the error entry, else the token of the word whose routine came
+        jr wordsgo
+wordscat:
+        push af
+        push bc
+        push de
+        push hl
+        ld c,TOKCAT
+        jr wordsgo
+wordserase:
+        push af
+        push bc
+        push de
+        push hl
+        ld c,TOKERASE
+wordsgo:
+        push bc                 ; the kind in C
+        ld hl,10                ; past the kind and our four registers: stock's return address
+        add hl,sp
+        ld b,24
+.up:    ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld a,e
+        cp low ENDBTT
+        jr nz,.no
+        ld a,d
+        cp high ENDBTT
+        jr z,.found
+.no:    djnz .up
+        jr wordsfail
+.found: dec hl
+        dec hl                  ; HL = where ENDBTT is on the stack
+        push hl
+        ld de,(CHADD)           ; DE = where stock was
+        call lineof
+        jr c,wordslost
+        call stmt
+        jr c,wordslost
+.sp:    ld a,(hl)               ; past spaces to the word
+        cp ' '
+        jr nz,.w
+        inc hl
+        jr .sp
+.w:     inc hl
+        ex de,hl                ; DE = after the word (CH_ADD stays as stock left it until the word is ours)
+        pop hl                  ; ENDBTT's place
+        pop bc                  ; the kind
+        cp TOKCAT
+        jr z,.ours
+        cp TOKERASE
+        jr z,.ours
+        ld a,c                  ; not ours: the error entry goes on as stock's (its four registers are on the stack); a class 5 entry cannot be here
+        or a
+        jp z,pass
+        jp nonsense
+.ours:  ld sp,hl                ; drop the error and our registers: "end of statement" is on top
+        ld (CHADD),de
+        ld c,a
+        CALLSTOCK X_CALC
+        rst $18                 ; the first character after the word, past spaces
+        ld a,c
+        cp TOKCAT
+        jp z,cat
+        jp erase
+wordslost:
+        pop hl
+wordsfail:
+        pop bc
+        ld a,c
+        or a
+        jp z,pass               ; the error as stock would have it: the four registers on the stack
+        jp nonsense
+; DE = where stock was. Out: HL = the first character of the line's statements; carry if CH_ADD is in no line.
+lineof: ld hl,(ELINE)
+        or a
+        sbc hl,de
+        jr z,.edit
+        jr nc,.prog             ; E_LINE is above: not the typed line
+        ld hl,(WORKSP)
+        or a
+        sbc hl,de
+        jr z,.prog
+        jr c,.prog
+.edit:  ld hl,(ELINE)           ; a typed program line starts with its number: digits, spaces, perhaps a hidden $0E number
+.num:   ld a,(hl)
+        cp ' '
+        jr z,.skip
+        cp '0'
+        jr c,.done
+        cp '9'+1
+        jr nc,.done
+.skip:  inc hl
+        jr .num
+.done:  or a
+        ret
+.prog:  ld hl,(PROG)
+.line:  push hl
+        ld bc,(VARS)
+        or a
+        sbc hl,bc
+        pop hl
+        jr nc,.fail             ; at the variables: the program is over
+        inc hl
+        inc hl                  ; past the line number
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl                  ; HL = the first character, BC = the length
+        push hl
+        add hl,bc
+        ld b,h
+        ld c,l                  ; BC = the next line
+        ld h,d
+        ld l,e
+        or a
+        sbc hl,bc               ; where stock was, less the next line
+        pop hl
+        jr c,.ok
+        ld h,b
+        ld l,c
+        jr .line
+.ok:    or a
+        ret
+.fail:  scf
+        ret
+; HL = the first character of a statement, DE = where stock was. Out: HL = the first character of the statement that holds DE (a statement ends at its ":",
+; THEN or end of line); carry if there is none.
+stmt:   push hl
+        call stmtend
+        push hl
+        or a
+        sbc hl,de
+        pop hl                  ; flags kept
+        jr nc,.here             ; the end is at or past stock's place: this is the statement
+        ld a,(hl)
+        cp ENTER
+        jr z,.none
+        inc hl
+        pop af                  ; drop the old start
+        jr stmt
+.here:  pop hl
+        or a
+        ret
+.none:  pop hl
+        scf
+        ret
+; HL = the first character of a statement. Out: HL = the ":", THEN or ENTER that ends it. Quotes skip text, REM goes to the end of the line, $0E marks a number's hidden copy (5 bytes).
+stmtend:
+        ld b,0
+.l:     ld a,(hl)
+        cp ENTER
+        ret z
+        bit 0,b
+        jr nz,.in
+        cp '"'
+        jr z,.q
+        cp ':'
+        ret z
+        cp TOKTHEN
+        ret z
+        cp TOKREM
+        jr z,.rem
+        cp $0E
+        jr nz,.n
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+        inc hl
+.n:     inc hl
+        jr .l
+.in:    cp '"'
+        jr nz,.n
+        ld b,0
+        jr .n
+.q:     ld b,1
+        jr .n
+.rem:   inc hl
+        ld a,(hl)
+        cp ENTER
+        jr nz,.rem
         ret
 
 cat:    ld hl,(CHADD)

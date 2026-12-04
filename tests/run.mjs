@@ -49,8 +49,10 @@ const TESTS = {
   // Step E0 studies: code above the gate; the EXROM tape door and the $146E OPEN door (docs/STEP_E_PLAN.md "E0 results").
   'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
   'e0-doors': test([...TYPED, 'tests/commands-probe-doors.asm']),
-  // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; *cat, *erase, *tape (docs/STORAGE.md "E3 as built").
+  // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; CAT, ERASE, *tape (docs/STORAGE.md "E3 as built").
   'tape-door': test([...TYPED, 'demos']),
+  // Step E3, last part: plain CAT and ERASE through the syntax-error door (docs/STEP_E_PLAN.md decision 17).
+  'plain-words': test([...TYPED, 'demos']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),
