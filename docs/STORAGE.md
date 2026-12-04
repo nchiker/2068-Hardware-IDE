@@ -23,7 +23,8 @@ machine without it, so programs ask first (find the registers as `demos/hw.inc` 
 | `$C7` | next byte of the chosen handle | next byte into it. On a **closed** handle: the name (zero ends it) |
 | `$C8-$CB` | result, low byte first: size after OPEN, free bytes after INFO | argument (DIR: first entry number) |
 | `$CC` | XOR of every byte that went through `$C7` of the chosen handle since the last clear | any write clears it |
-| `$CD-$CF` | 0 | - |
+| `$CD` | **volume (E6):** bit 0 = the volume chosen (0 `c:`, 1 `m:`), bit 1 = `m:` exists | bit 0: the volume of the **next** OPEN, DIR, ERASE or INFO; it goes back to 0 after that command; reset and `NEW` clear it |
+| `$CE-$CF` | 0 | - |
 
 **BUSY** means a command is running, or the chosen handle has no data (reading) or no room (writing) and the part is working
 on it. A program waits for BUSY = 0 before it looks at AVAIL. A refill that is going on while AVAIL is above 0 does not show.
@@ -44,7 +45,8 @@ loops for ever.
 | 7 | DIR | on a closed handle (or one already listing): up to 16 entries into the buffer (16 bytes each: 12 name, zero-filled, then 4 size), starting at the entry in `$C8-$CB`. The handle stays open as a listing until CLOSE. AVAIL = bytes; EOF = no more entries after these |
 | 8 | INFO | free bytes in `$C8-$CB`; MEDIA and READ-ONLY are in the status |
 | 9 | ABORT | drops whatever is waiting; handles stay as they were; error 9 |
-| 0, 10-15 | kept | error 10 |
+| 10 | FORMAT_VOLUME (E6) | `m:` made empty, size in KB in `$C8-$CB`; 0 removes it; over 1,024: error 4; an `m:` handle open: error 10 |
+| 0, 11-15 | kept | error 10 |
 
 Errors: 1 no media, 2 not found, 3 bad name, 4 full, 5 read-only, 6 read/write failed, 7 too many open (or no such handle),
 8 underrun (a read at AVAIL 0, or a write with no room), 9 aborted, **10 wrong state** (busy, handle already open or not open, wrong
@@ -172,7 +174,7 @@ FAT partition through the bridge (E2, built and tested against a temporary folde
 - **Skips for `c:` SAVE:** `$086B` ("Start tape", key wait) goes on to `$088D`; `$0898` (1 s) to `$089D`, only with mode 1 (the header written).
 - **State** (the command hardware's 256 bytes): mode 0 idle, 1 SAVE data pending, 2 LOAD file is the tape between statements, 3 in the middle of one; the program's chosen register. Handle 3 is the door's; `CAT`/`ERASE` take the first closed handle.
 - **Errors** are raised after `$F4` is restored and interrupts are on (stock's RAISE): part errors map to J, F, F, 4, J, R, J, R, D, J. The pending state is cleared on every header, error, reset and NEW.
-- **Bank room:** below the gate F0 1756, F1 896, F2 1348, F3 1891 bytes free; above the gate 3139 each (`rom-ext/commands-build.mjs` checks the area above).
+- **Bank room (after E6):** below the gate F0 1756, F1 498, F2 1348, F3 237 bytes free; above the gate 3139, 3139, 3139, 2037 (`rom-ext/commands-build.mjs` checks the area above).
 - **Plain `CAT` and `ERASE` (last part of E3, owner's decision 17):** stock's own words, typed with no comma; `*cat` and `*erase` are gone. The hardware notes a read of the word's offset in stock's keyword table (`$1946-$1949`) and, at stock's error entry `$0008` (or CAT's or ERASE's class-5 routine, `$25C8`, `$25D4`), brings bank 3 in to read and run the whole statement; it finds the statement's start by walking the line. Details and the FPGA note: `COMMANDS.md`, "The plain words". `tests/plain-words.mjs` 35 checks. `FORMAT`, `MOVE`: stock's (J) until E5, E6.
 - **Tests:** `tape-door` 62 checks (typed test with real keys, screen checked), `tape-door-speed`, `plain-words` 35. Demo: "Files on c:" (`demos/commands-files.tap`). Not tried on a Pi 400.
 - **FPGA note:** see `COMMANDS.md`, "Arming, in an FPGA". The helper behind the registers is as above; nothing in the door is software-only.
@@ -186,4 +188,4 @@ Mode 3: save 18, load 21; mode 5: save 46, load 48; mode 6: save 89, load 90 fra
 - **Names:** `OPEN #` and `MOVE` add `.TAP` when there is no dot, as `SAVE` does (the plan's "as typed" was changed so `ERASE "c:log"` finds the file).
 - **Differences from the plan:** the driver raises its own reports (no F0 error path); `OPEN` on a K/S/P stream is J; `NEW` loses unflushed bytes; BREAK sends no ABORT and the caller closes its own handle (one more wait for the part, up to about a second, then ABORT); `MOVE` copies bytes through the data register, with a 256-byte piece path for file to file.
 - **Speed:** `PRINT #4` 2,000 characters 112 frames, 16K `MOVE` 8 frames, pictures as in "E4 speed". Busy times are invented. Not tried on a Pi 400.
-- **RAM disk `m:` (E6): waiting for the owner**, see `COMMANDS.md`.
+- **RAM disk `m:` (E6): built as a second volume inside the part** (owner's decision 2026-12-04). Register `$CD`, command 10, a volume in each handle (`hv`), `m:` = a memory disk inside the part (`ramInfo()`, `ramFiles()` for the page), up to 1 MB (`MAX_RAM_KB`); not formatted = no media (error 1); kept over `NEW`; busy times a quarter of `c:`'s (invented). BASIC side and tests: `COMMANDS.md`. FPGA: one register bit and a volume bit per handle; `m:` is RAM in the helper (an outside microcontroller such as an RP2350 (as the TS-Pico uses) or an ESP32; an RP2350 has 520 KB of SRAM (I: not checked against a datasheet), so more than about 256 KB needs QSPI PSRAM; the 1 MB cap is the limit set here). Not designed, nothing measured, not tried on a Pi 400.

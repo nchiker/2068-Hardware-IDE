@@ -403,7 +403,7 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   const sv = enter(m, '{SAVE} "c:after" {CODE} 40000,1', 150);
   check('... and SAVE "c:after" CODE gives 0 OK (not J)', /0 OK/.test(sv) && host.get('AFTER.TAP') !== undefined, sv);
   const cm = enter(m, '{CAT} "m:"', 100);
-  check('CAT "m:" (the RAM disk, E6) and CAT "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
+  check('CAT "m:" with no m: made (E6) and CAT "x": J Invalid I/O device', /J Invalid I\/O device/.test(last(m)), cm);
   const ce3 = enter(m, '{ERASE} "c:nothere"', 100);
   check('ERASE "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(last(m)), ce3);
 }
@@ -430,13 +430,14 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
     else if (shots === 2 && /DEMO\.TAP.*RET\.TAP.*bytes free/.test(t)) { shot('files-demo-cat'); shots = 3; }
     else if (shots === 3 && /READ BACK: LOG LINE 3/.test(t)) { shot('files-demo-log'); shots = 4; }
     else if (shots === 4 && /MOVE MADE LOG2.TAP.*LOG LINE 3/.test(t)) { shot('files-demo-move'); shots = 5; }
+    else if (shots === 5 && /THE RAM DISK M:.*LOG\.TAP.*LOG2\.TAP.*bytes free/.test(t)) { shot('files-demo-ram'); shots = 6; }
   }
   run(m, 20);
   shot('files-demo-end');
   const screen = text(m);
   check('the demo runs to its end with no key to press (c: skips the prompt), and says the files were erased', keys === 0 && /ERASED/.test(screen) && /FILES ARE KEPT AS TAPES/.test(screen) && /STOP statement/.test(screen), `${keys} ${screen}`);
   check('the demo left no file and the part is idle and stock is back', host.names().length === 0 && idle(m) && m.added.memory.command === null, `${host.names()}`);
-  check('the listing, the log read back and the MOVE all showed on the screen', shots === 5, `${shots}`);
+  check('the listing, the log read back, the MOVE and the m: listing all showed on the screen', shots === 6, `${shots}`);
 }
 
 done();

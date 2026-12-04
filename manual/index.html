@@ -286,7 +286,16 @@ CLOSE #4</pre>
 <pre>MOVE "c:log" TO "c:copy"
 CAT
 MOVE "c:copy" TO #2</pre>
-<p class="hint">The RAM disk <code>m:</code> and <code>FORMAT "m:";n</code> are <b>not built yet</b> (waiting for the owner's choice of design); <code>m:</code> gives <b>J</b>.</p>
+<h3 id="ramdisk">FORMAT "m:";n and the RAM disk m:</h3>
+<pre class="syn">FORMAT "m:";n</pre>
+<p>Makes the RAM disk <code>m:</code>, empty, <i>n</i> kilobytes big (1,024 at most; more is <b>4 Out of memory</b>). <code>FORMAT "m:";0</code> removes it. Every word that takes <code>c:</code> takes <code>m:</code>: <code>SAVE</code>, <code>LOAD</code>, <code>OPEN #</code>, <code>CAT "m:"</code>, <code>ERASE "m:x"</code>, <code>MOVE</code> between <code>c:</code> and <code>m:</code> both ways, and pictures. <code>m:</code> is empty when the machine is switched off and is not kept. Before it is made, or after <code>FORMAT "m:";0</code>, it gives <b>J Invalid I/O device</b>, as does a machine with no storage part.</p>
+<pre>FORMAT "m:";64
+SAVE "m:x" CODE 16384,6912
+CAT "m:"
+MOVE "m:x" TO "c:x"
+LOAD "m:x" CODE
+ERASE "m:x"
+FORMAT "m:";0</pre>
 
 <h3 id="tape">*TAPE</h3>
 <pre class="syn">*TAPE</pre>

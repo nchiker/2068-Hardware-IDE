@@ -114,6 +114,8 @@ export const FILES_DEMO = [
   [82, 'CLS: PRINT "A LOG WITH OPEN #": OPEN #4,"c:log": FOR i=1 TO 3: PRINT #4;"LOG LINE ";i: NEXT i: CLOSE #4'],
   [84, 'OPEN #4,"c:log": FOR i=1 TO 3: INPUT #4;a$: PRINT "READ BACK: ";a$: NEXT i: CLOSE #4: PAUSE 120'],
   [86, 'MOVE "c:log" TO "c:log2": PRINT "MOVE MADE LOG2.TAP": MOVE "c:log2" TO #2: PAUSE 150'],
+  [87, 'CLS: PRINT "THE RAM DISK M:": FORMAT "m:";64: MOVE "c:log" TO "m:log": MOVE "c:log2" TO "m:log2": CAT "m:": PAUSE 150'],
+  [88, 'ERASE "m:log2": PRINT "M: AFTER ERASE": CAT "m:": MOVE "m:log" TO #2: FORMAT "m:";0: PAUSE 150'],
   [90, 'ERASE "c:demo": ERASE "c:ret": ERASE "c:log": ERASE "c:log2": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
   [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 

@@ -9,9 +9,10 @@ import { convertName, freeName, ERROR } from '../core/storage-part.js';
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 1000;
 const size = (n) => n.toLocaleString('en-US');
+const kb = (n) => (n / 1024).toFixed(n % 1024 === 0 ? 0 : 1);
 const megabytes = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 
-export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMediaOn, cap, limit }) {
+export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMediaOn, cap, limit, ramInfo = () => null }) {
   let drawn = '';
   const on = () => host.media;
 
@@ -85,10 +86,13 @@ export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMedi
   async function refresh(force = false) {
     const files = await host.files().catch((error) => { console.warn('files', error); return null; });
     const free = files === null ? null : await host.free().catch(() => null);
-    const state = JSON.stringify([files, free, on(), tapeLine()]);
+    const ram = ramInfo();
+    const state = JSON.stringify([files, free, on(), tapeLine(), ram]);
     if (!force && state === drawn) return;
     drawn = state;
     $('tape-line').textContent = tapeLine();
+    // m:, the RAM disk (E6): one short line. It lives in the machine's storage part, is empty at power-off and is not kept.
+    $('ram-line').textContent = ram ? `m: ${kb(ram.size)} KB, ${kb(ram.used)} KB used. Not kept.` : 'm: not made. FORMAT "m:";64 makes it.';
     const box = $('files');
     box.classList.toggle('off', !on());
     if (files === null) {
