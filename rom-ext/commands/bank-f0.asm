@@ -332,8 +332,6 @@ c16end: ld hl,12
         ret
         include "channels.inc"
         STOCKSUBS
-        WINDOWCODE
-        FAILURES
 VMODE     equ $41
 VREGSET   equ $4A
 VPINDEX   equ $50

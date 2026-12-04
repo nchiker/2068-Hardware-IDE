@@ -1,10 +1,7 @@
 ; Borrowing a slot as a window onto another bank, and the registers. Rules (docs/COMMANDS.md): while a window is
 ; open, no stock calls and nothing that can report an error.
 BANKS     equ $18
-PROTECT   equ $19
-SLOTREG   equ $10               ; + slot number: the low byte
-HIGHREG   equ $38               ; + slot number: the high byte, written first
-MARGIN    equ 128               ; room kept clear on each side of the stack pointer
+; (PROTECT, SLOTREG, HIGHREG, MARGIN and the code setslot, unprotect, clash, setreg, getreg are in lib.inc and the gate.)
 
 ; Show bank C (high byte 0) in a free slot: slot 5, 4 or 6, whichever the stack is not in or near. Switching the
 ; stack's own slot would crash. BASIC's stack is normally fixed below $6200 (Technical Manual 3.3.3), or high in
@@ -66,61 +63,4 @@ MARGIN    equ 128               ; room kept clear on each side of the stack poin
         ld c,a
         ld b,PROTECT
         call setreg
-        ENDM
-
-        MACRO WINDOWCODE
-; Slot A := bank H*256 + C. The high byte goes first. Keeps C, D, E, H, L.
-setslot:    push de
-            ld e,a
-            or HIGHREG
-            out (SELECT),a
-            ld a,h
-            out (DATA),a
-            ld a,e
-            or SLOTREG
-            out (SELECT),a
-            ld a,c
-            out (DATA),a
-            pop de
-            ret
-; Make slot A writable while we use it. Keeps all but A.
-unprotect:  push bc
-            push de
-            ld b,a
-            inc b
-            ld a,$80
-.bit:       rlca
-            djnz .bit               ; A = the slot's bit
-            cpl
-            ld e,a
-            ld a,PROTECT
-            call getreg
-            and e
-            ld c,a
-            ld b,PROTECT
-            call setreg
-            pop de
-            pop bc
-            ret
-; Z if the window at D*256 holds, or is near, the stack.
-clash:      ld hl,-MARGIN
-            add hl,sp
-            ld a,h
-            and $E0
-            cp d
-            ret z
-            ld hl,MARGIN
-            add hl,sp
-            ld a,h
-            and $E0
-            cp d
-            ret
-setreg:     ld a,b                  ; register B := C
-            out (SELECT),a
-            ld a,c
-            out (DATA),a
-            ret
-getreg:     out (SELECT),a          ; A := register A
-            in a,(DATA)
-            ret
         ENDM

@@ -1448,8 +1448,6 @@ keyword:
         jp printable
 
         STOCKSUBS
-        WINDOWCODE
-        FAILURES
 codeend:
         ASSERT $ <= GATE
 

@@ -27,6 +27,10 @@ OPOUT     equ 0                 ; what a driver is asked: B on entry
 OPIN      equ 1
 OPCLOSE   equ 2
 STREAMS   equ 19                ; streams -3 to 15 in STRMS
+PROTECT   equ $19               ; the window registers (window.inc): protection of the slots
+SLOTREG   equ $10               ; + slot number: the low byte
+HIGHREG   equ $38               ; + slot number: the high byte, written first
+MARGIN    equ 128               ; room kept clear on each side of the stack pointer
 
 ; Push a constant, keeping HL and the flags.
         MACRO PUSHC value
@@ -94,12 +98,6 @@ comma_sub: ld hl,(CHADD)
         jp nz,nonsense
         rst $20
         ret
-        ENDM
-; The ways to fail. Each leaves first, so stock reports with itself in place. Put once in each bank.
-        MACRO FAILURES
-nonsense:   GOSTOCK NONSENSE
-outofrange: GOSTOCK REPORTB
-refused:    GOSTOCK IOERROR     ; "J Invalid I/O device": the command cannot be done on this machine
         ENDM
 ; The command is done: on to stock's end of statement, which is on top of the stack.
         MACRO DONE

@@ -65,7 +65,6 @@ driver: ld c,a
 reply:  db "HI",ENTER
 
         STOCKSUBS
-        FAILURES
         ASSERT $ <= GATE
         include "gate.inc"
         ds $4000-$, $FF

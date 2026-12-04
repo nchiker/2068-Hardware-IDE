@@ -153,6 +153,66 @@ ends:   ld hl,(CHADD)
 go:     push hl
         jp leave
 
+; The shared code every bank uses (no bank-specific value in it): the slot and chip register helpers, and the ways to fail.
+; Slot A := bank H*256 + C. The high byte goes first. Keeps C, D, E, H, L.
+setslot:    push de
+            ld e,a
+            or HIGHREG
+            out (SELECT),a
+            ld a,h
+            out (DATA),a
+            ld a,e
+            or SLOTREG
+            out (SELECT),a
+            ld a,c
+            out (DATA),a
+            pop de
+            ret
+; Make slot A writable while we use it. Keeps all but A.
+unprotect:  push bc
+            push de
+            ld b,a
+            inc b
+            ld a,$80
+.bit:       rlca
+            djnz .bit               ; A = the slot's bit
+            cpl
+            ld e,a
+            ld a,PROTECT
+            call getreg
+            and e
+            ld c,a
+            ld b,PROTECT
+            call setreg
+            pop de
+            pop bc
+            ret
+; Z if the window at D*256 holds, or is near, the stack.
+clash:      ld hl,-MARGIN
+            add hl,sp
+            ld a,h
+            and $E0
+            cp d
+            ret z
+            ld hl,MARGIN
+            add hl,sp
+            ld a,h
+            and $E0
+            cp d
+            ret
+setreg:     ld a,b                  ; register B := C
+            out (SELECT),a
+            ld a,c
+            out (DATA),a
+            ret
+getreg:     out (SELECT),a          ; A := register A
+            in a,(DATA)
+            ret
+; The ways to fail. Each leaves first, so stock reports with itself in place.
+nonsense:   GOSTOCK NONSENSE
+outofrange: GOSTOCK REPORTB
+refused:    GOSTOCK IOERROR     ; "J Invalid I/O device": the command cannot be done on this machine
+
         ASSERT $ <= LEAVEAT-LEAVEBYTES
         ds LEAVEAT-LEAVEBYTES-$, $FF
 ; The way out. On top of the stack: where to go in stock. A, the flags, BC, DE and HL arrive there unchanged.
