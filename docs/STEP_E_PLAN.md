@@ -354,8 +354,11 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
 11. **"File not found" = F Invalid file name.**
 12. **Left out of E: rename, seek, folders, `*copy`; `VERIFY`, `MERGE` unless decision 7 is taken.**
 13. **Storage fitted by default with the `*` commands, no setting.**
-14. **Bank code above the `$2F00` gate:** waiting for a study of how the TS-Pico handles it (owner asked 2026-12-04);
-    E0's above-gate probe still runs.
+14. **Bank code above the gate: yes, in `$3046-$3C88`, if E0's probe passes** (owner, 2026-12-04). The gate is `$2F00-$3045`
+    and must end on stock's `RET` at `$3045` (`commands-build.mjs:14`, `gate.inc:5`, V); the real rule is "no code over the
+    gate". `$3C89-$3CDB` holds stock messages and `$3D00-$3FFF` the font copy in banks that print (V). The build must check
+    each bank's upper area against `$3C89`. TS-Pico precedent studied: not the same case (it never pages out chunk 1; it
+    pages extra code in chunk 5), so it does not settle this.
 15. **Leap's scroll copy in modes 1-2: yes** (mode 0 stays stock byte for byte). A small item before E1, with
     `rom-compare-video` and `programs` still matching stock in mode 0 and a speed number.
 16. **Study why mode 2 `DRAW` is 17% slower than stock** (192 against 164 frames, 60 `DRAW`s): yes, read-only, report the
