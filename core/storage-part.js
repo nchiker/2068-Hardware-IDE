@@ -50,7 +50,7 @@ export function storageName(text) {
 const isError = (r) => r !== null && typeof r === 'object' && !(r instanceof Uint8Array) && typeof r.error === 'number';
 
 function newHandle() {
-  return { state: 'closed', closing: false, failed: false, file: null, size: 0, hostPos: 0, bufs: [new Uint8Array(PIECE), new Uint8Array(PIECE)],
+  return { state: 'closed', closing: false, err: 0, file: null, size: 0, hostPos: 0, bufs: [new Uint8Array(PIECE), new Uint8Array(PIECE)],
     cur: 0, curLen: 0, curIdx: 0, nextLen: 0, nextReady: false, fillQueued: false, flushQueued: false, more: false,
     xor: 0, name: [], nameDone: false, nameBad: false, nameText: '', opening: false };
 }
@@ -76,7 +76,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
   function isBusy() {
     if (commandPending) return true;
     const h = chosen();
-    if (queue.length === 0 || h === null || h.failed || h.closing) return false;
+    if (queue.length === 0 || h === null || h.err || h.closing) return false;
     if (isStream(h)) return avail(h) === 0 && !atEnd(h);
     return h.state === 'write' && avail(h) === 0;
   }
@@ -110,8 +110,8 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
       queue.shift(); clockAt = finish;
       if (isError(job.reply)) {
         setError(job.reply.error);
+        if (job.handle && job.stream) job.handle.err = job.reply.error;      // the failure stays with the handle
         job.failed?.(job.reply.error);
-        if (job.handle) job.handle.failed = job.handle.failed || job.stream === true;
         if (job.command) { queue = queue.filter((j) => j.command !== job.command); if (commandPending === job.command) commandPending = 0; }
         continue;
       }
@@ -127,8 +127,9 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
     enqueue({ handle: h, stream: true, command, final, cost: 0,
       begin() { want = Math.min(PIECE, h.size - h.hostPos); this.cost = want ? cost(BUSY_VT.piece) : 0; },
       run(at) { return want === 0 ? new Uint8Array(0) : host.read(h.file, want, at); },
+      failed() { h.fillQueued = false; if (toCur) { host.close(h.file, lastNow); Object.assign(h, newHandle()); } },   // a first fill that fails leaves nothing open
       done(bytes) {
-        if (bytes.length !== want) { setError(ERROR.failed); h.failed = true; h.fillQueued = false; return; }
+        if (bytes.length !== want) { setError(ERROR.failed); h.err = ERROR.failed; h.fillQueued = false; return; }
         h.hostPos += want;
         if (toCur) { h.bufs[h.cur].set(bytes); h.curLen = want; h.curIdx = 0; }
         else { h.bufs[1 - h.cur].set(bytes); h.nextLen = want; h.nextReady = true; h.fillQueued = false; }
@@ -137,7 +138,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
   }
   // A drained buffer gives way to the other one; an empty other one is filled behind the program's back.
   function advance(h, now) {
-    if (h.state !== 'read' || h.closing || h.failed) return;
+    if (h.state !== 'read' || h.closing || h.err) return;
     if (h.curIdx >= h.curLen && h.nextReady) {
       h.cur = 1 - h.cur; h.curLen = h.nextLen; h.curIdx = 0; h.nextReady = false; h.nextLen = 0;
     }
@@ -151,9 +152,10 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
     let sent = 0;
     enqueue({ handle: h, stream: true, command, final, cost: 0,
       begin() {
-        if (h.curLen === 0 || h.failed) { this.skip = true; return; }
         h.flushQueued = false;
-        sent = h.curLen; this.out = h.bufs[h.cur].slice(0, sent); h.curLen = 0;
+        if (h.curLen === 0 || h.err) { this.skip = true; return; }
+        // The two buffers swap: the host gets this one, the program writes into the other from now on (the other is free: one job at a time).
+        sent = h.curLen; this.out = h.bufs[h.cur].subarray(0, sent); h.cur = 1 - h.cur; h.curLen = 0;
         this.cost = cost(BUSY_VT.piece);
       },
       run(at) { return this.skip ? true : host.write(h.file, this.out, at); },
@@ -169,16 +171,18 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
       return;
     }
     if (h.state !== 'write' || h.closing) { setError(ERROR.state); return; }
+    if (h.err) { setError(h.err); return; }                    // a failed handle takes nothing: the byte would be lost
     if (h.curLen >= PIECE) { setError(ERROR.underrun); return; }
     h.bufs[h.cur][h.curLen++] = value; h.xor ^= value;
-    if (h.curLen === PIECE && !h.flushQueued) queueFlush(h, now);
+    if (h.curLen === PIECE && !h.flushQueued) { queueFlush(h, now); settle(now); }
   }
   function getByte(h, now) {
     if (h === null || !isStream(h) || h.closing) { setError(h === null ? ERROR.tooMany : ERROR.state); return 0; }
+    if (h.err) { setError(h.err); return 0; }
     if (h.curIdx >= h.curLen) { setError(ERROR.underrun); return 0; }
     const value = h.bufs[h.cur][h.curIdx++];
     h.xor ^= value;
-    if (h.curIdx >= h.curLen) advance(h, now);
+    if (h.curIdx >= h.curLen) { advance(h, now); settle(now); }
     return value;
   }
 
@@ -212,7 +216,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
           failed() { h.opening = false; h.nameText = ''; },
           done(r) {
             Object.assign(h, { opening: false, state: mode === 'read' ? 'read' : 'write', file: r.file, size: r.size, hostPos: mode === 'write' ? 0 : r.size,
-              cur: 0, curLen: 0, curIdx: 0, nextLen: 0, nextReady: false, fillQueued: false, flushQueued: false, failed: false, xor: 0 });
+              cur: 0, curLen: 0, curIdx: 0, nextLen: 0, nextReady: false, fillQueued: false, flushQueued: false, err: 0 });      // (a closed handle is always a fresh one, so xor is already 0)
             result = r.size >>> 0;
             if (mode === 'read') { h.hostPos = 0; queueFill(h, true, lastNow, id, true); }
           } }, now);
@@ -226,7 +230,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
         enqueue({ handle: h, command: id, final: true, cost: h.state === 'dir' ? 0 : cost(BUSY_VT.close),
           run: (at) => (h.state === 'dir' || h.file === null ? true : host.close(h.file, at)),
           failed() { Object.assign(h, newHandle()); },
-          done() { Object.assign(h, newHandle()); } }, now);
+          done() { const e = h.err; Object.assign(h, newHandle()); if (e) setError(e); } }, now);       // closes, but says the data was lost
         return undefined;
       }
       case COMMAND.flush: {
@@ -280,9 +284,9 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
     if (queue.length === 0 && !commandPending) return;
     for (const job of queue) {
       if (job.reply?.file !== undefined) host.close(job.reply.file, lastNow);        // opened but not yet taken
-      if (job.handle) { job.handle.opening = false; job.handle.fillQueued = false; job.handle.flushQueued = false; if (job.stream) job.handle.failed = true; }
+      if (job.handle) { job.handle.opening = false; job.handle.fillQueued = false; job.handle.flushQueued = false; if (job.stream) job.handle.err = ERROR.aborted; }
     }
-    for (const h of handles) if (h.closing) { h.closing = false; h.failed = true; }
+    for (const h of handles) if (h.closing) { h.closing = false; h.err = ERROR.aborted; }
     queue = []; commandPending = 0;
     host.abort?.();
     setError(ERROR.aborted);
@@ -291,21 +295,24 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
   function command(c, now) {
     settle(now);
     if (c === COMMAND.abort) { lastCommand = c; abort(); return; }
-    if (commandPending) { setError(ERROR.state); return; }       // ignored
+    if (commandPending) return;                                  // ignored while a command is running; no error is set
     errorFlag = false; errorCode = 0; lastCommand = c;
     begin(c, now);
+    const h = chosen();                                          // a name waits for the one command that takes it
+    if (h) { h.name = []; h.nameDone = false; h.nameBad = false; }
     settle(now);
   }
 
   const status = (now) => {
     settle(now);
     const h = chosen(), m = host.status();
-    return (isBusy() ? STATUS.busy : 0) | (errorFlag ? STATUS.error : 0) | (h && atEnd(h) ? STATUS.eof : 0) |
+    return (isBusy() ? STATUS.busy : 0) | (errorFlag || h?.err ? STATUS.error : 0) | (h && atEnd(h) ? STATUS.eof : 0) |
       (m.media ? STATUS.media : 0) | (m.readOnly ? STATUS.readOnly : 0) | (h && h.state !== 'closed' && !h.closing ? STATUS.open : 0);
   };
 
   return {
     name: 'storage', bit: STORAGE_PART_BIT, registers: [0xC0, 0xCF], host, handles,
+    tick(now) { settle(now); },                                  // the machine calls this every frame: a host that answered PENDING is asked again without the program touching a register
     reset() {
       queue = []; commandPending = 0; errorFlag = false; errorCode = 0; lastCommand = 0; argument = 0; result = 0; selected = 0;
       for (let i = 0; i < HANDLES; i++) handles[i] = newHandle();
@@ -316,7 +323,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
       if (r === ST.status) return status(now);
       settle(now);
       if (r === ST.command) return lastCommand;
-      if (r === ST.error) return errorFlag ? errorCode : 0;
+      if (r === ST.error) return errorFlag ? errorCode : (chosen()?.err ?? 0);
       if (r === ST.handle) return selected;
       if (r === ST.availLow) return avail(chosen()) & 0xFF;
       if (r === ST.availHigh) return avail(chosen()) >> 8;

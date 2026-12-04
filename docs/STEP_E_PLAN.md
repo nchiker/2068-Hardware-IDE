@@ -36,7 +36,7 @@ The Pi 400 check waits until the machine is feature complete. Everything below i
 4. **DMA (roadmap 4b0) is deferred, not dropped** (decision 1). The owner decided 2026-11-30 that DMA is designed before
    storage and shared by storage, sound, network and pictures (`MACHINE_PLAN.md:448`, `STATUS.md:395`, V). Storage does
    not need it: `INIR` moves a byte in 21 T (I): 256 bytes in 5,376 T, 192K in 4.13 M T = 1.17 s at 3.528 MHz (~168 KB/s;
-   V by review). With the invented 1,500 T per piece the simulator shows **about 1.5 s**. The `$C7` stream register is a
+   V by review). With the invented 1,500 T per piece the simulator was expected to show **about 1.5 s** (E1 measured 1.25 s: with two buffers the refill hides behind the `INIR`). The `$C7` stream register is a
    fixed port a later DMA can use as source or target. E7 does not touch 4b0 without the owner's yes.
 5. **File format** (decision 2): a stored file is **a tape on disk** (the bytes of a `.TAP`). Header block (type, name,
    length, two parameters), data block, as stock `SAVE` writes. Then (a) the picture code already built for tape is
@@ -107,6 +107,15 @@ again on its next register access or timer tick and shows BUSY meanwhile.
 `host.status()`, `host.open(name, mode)`, `host.read(file, n)`, `host.write(file, bytes)`, `host.close(file)`,
 `host.erase(name)`, `host.dir(from, n)`, `host.info()`. `createMemoryDisk(files)` is the first host (instant);
 `createSlowDisk(...)` and `createFailingDisk(...)` are for tests.
+
+**E1 as built: seven differences from this section (the Opus review of E1; the owner to see; details in `STORAGE.md`).**
+1. Error **10 "wrong state"** is added (busy, handle already open or not open, wrong direction, file open for writing, DIR on a file handle).
+2. **Error 7 is also given for a handle above 3** (a fifth handle is refused by choosing handle 4).
+3. **BUSY also means** "the chosen handle has no data or room and the part is working on it"; a command is still taken then. A command written while a command runs is **ignored with no error** (this section said "with an ERROR").
+4. **ERROR is per handle for stream failures** (a failed refill or flush, or ABORT): it shows whenever that handle is chosen, writes to it are refused, CLOSE closes it and reports the error. For commands it stays until the next command is taken.
+5. **DIR uses one of the four handles** and keeps it as a listing until CLOSE (a program with four files open cannot list).
+6. **Host calls take `now`; `reset()` and `abort()` are optional** in the simulator (required for E2's real hosts); a PENDING call is asked again on a register access and once a frame.
+7. **Invented busy times** for close (1,500 T), erase (4,000 T) and info (1,000 T), as the plan gave only open, a piece and DIR.
 
 ## 3. What stands behind it in each form
 | | Simulator (browser) | Pi 400 | FPGA (not designed) |
@@ -295,7 +304,7 @@ error; BUSY with slow host; underrun; 4 handles and the 5th; names (bad, case, l
 256-byte pieces both ways; XOR register; ABORT; `NEW`/reset with open handles; part absent reads 0. No typed BASIC test: **machine-code
 exception** (or `RANDOMIZE USR` of the demo). Demo `demos/storage-hw.asm` saves 6,912 bytes and reads them back, and a
 no-card case (Media control off, error 1). Both transfer variants (`DI` and interrupts on) are measured. **Speed test** `tests/storage-speed.mjs` (first row): `INIR`
-of 192K, in frames, ready to run on a Pi (about 1.5 s expected in the simulator, I). **Gate G1:** report; Opus code review recommended (the interface is the base).
+of 192K, in frames, ready to run on a Pi (about 1.5 s expected in the simulator, I; **built: 1.25 s**, the refill hides behind the `INIR`, `STORAGE.md`). **Gate G1:** report; Opus code review recommended (the interface is the base).
 
 **E2: the browser and the Pi.** Persistence in `app/` (IndexedDB, key per file), Files panel (list, Download, Delete, drop to import, name converted or refused (decision 10); one
 place: Media, beside tape; `docs/lab-ui-mockup.html` first), `storage.persist()`, the Pi bridge folder and routes

@@ -62,6 +62,7 @@ export function createHardwarePorts(parts = []) {
     parts,
     ports: [claim(SELECT_PORT), claim(DATA_PORT)],
     reset() { selected = 0; scratch = 0; for (const part of parts) part.reset?.(); },
+    onFrame(now) { for (const part of parts) part.tick?.(now); },          // once a frame: a part with work for a slow host asks again
     portRead: (port, tick) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected, tick)),
     portWrite(port, value, tick) {
       if ((port & 0xFF) === SELECT_PORT) selected = value;

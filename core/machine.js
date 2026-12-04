@@ -58,6 +58,7 @@ export function createMachine(options) {
     sound.runTo(end);
     bus.frameStart = end;
     screen.nextFrame(end);
+    for (const d of bus.devices) d.onFrame?.(end);
     if (!screen.irqEnabled()) return;
     // A wait for invented hardware that ran past the frame's end does not use up the request (bus.stall).
     const waited = bus.stallTo > end ? bus.stallTo - Math.max(end, bus.stallFrom) : 0;

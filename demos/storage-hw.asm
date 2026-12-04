@@ -6,19 +6,7 @@
 ; Build: node probes/build.mjs storage-hw        Run: LOAD "" then ENTER (the tape starts it), or RANDOMIZE USR 32768 once loaded.
 
 ST_PART  equ $80                ; part bit 7 (mask for findpart)
-ST_VER   equ $C0
-ST_STAT  equ $C1
-ST_CMD   equ $C2
-ST_ERR   equ $C3
-ST_HANDLE equ $C4
-ST_AVL   equ $C5
-ST_AVH   equ $C6
-ST_DATA  equ $C7
-ST_RES   equ $C8
-C_OPENR  equ 1
-C_OPENW  equ 2
-C_CLOSE  equ 4
-C_ABORT  equ 9
+        include "storage.inc"
 SCREEN   equ $4000
 SIZE     equ 6912
 COPY     equ $A000              ; the picture as it was, to compare with what comes back
@@ -42,7 +30,7 @@ main:   push iy
         call printline
         ld a,ST_STAT
         call getreg
-        bit 3,a                 ; MEDIA
+        bit B_MEDIA,a
         jp z,nocard
 
         ; ---- save the screen ---------------------------------------------------------------------------
@@ -104,16 +92,16 @@ main:   push iy
 .diff:  ld hl,diffmsg
 .say:   push hl
         ld hl,savedmsg
-        ld de,$5000
+        ld de,$5040
         call printline
         ld hl,(filesize)
-        ld de,$500F
+        ld de,$504F
         call number16
         ld hl,readmsg
-        ld de,$5020
+        ld de,$5060
         call printline
         pop hl
-        ld de,$5040
+        ld de,$5080
         call printline
         jp quit
 
@@ -135,15 +123,15 @@ nocard: ld hl,nocardmsg
 
 wrongsize:
         ld hl,sizemsg
-        ld de,$5000
+        ld de,$5040
         call printline
         jp quit
 fail:   push af
         ld hl,errmsg
-        ld de,$5000
+        ld de,$5040
         call printline
         pop af
-        ld de,$5007
+        ld de,$5047
         call number
         jp quit
 absent: ld hl,nomsg
@@ -165,12 +153,20 @@ waitbusy:
         in a,($FE)
         rra
         jr c,.w
-        ld a,ST_CMD
+        jr giveup
+
+; SPACE gives up: ABORT, then end. (Called when the part has nothing to give and is not busy: no wait for BUSY would end it.)
+spacecheck:
+        ld a,$7F
+        in a,($FE)
+        rra
+        ret c
+giveup: ld a,ST_CMD
         out (SELECT),a
         ld a,C_ABORT
         out (DATA),a
         ld hl,abortmsg
-        ld de,$5000
+        ld de,$5040
         call printline
         jp quit
 
@@ -185,7 +181,7 @@ command:
         ld a,ST_STAT
         out (SELECT),a
         in a,(DATA)
-        and 2                   ; ERROR
+        and S_ERROR
         ret z                   ; carry is clear
         ld a,ST_ERR
         out (SELECT),a
@@ -225,10 +221,22 @@ sendblock:
         or e
         ret z
         call waitbusy
-        call avail
+        ld a,ST_STAT            ; ERROR (a card pulled, a full disk): stop, do not wait for what will not come
+        out (SELECT),a
+        in a,(DATA)
+        and S_ERROR
+        jr z,.fine
+        ld a,ST_ERR
+        out (SELECT),a
+        in a,(DATA)
+        jp fail
+.fine:  call avail
         ld a,b
         or c
-        jr z,.next
+        jr nz,.have
+        call spacecheck
+        jr .next
+.have:
         ld a,c                  ; BC = the smaller of AVAIL and what is left
         sub e
         ld a,b
@@ -257,10 +265,22 @@ recvblock:
         or e
         ret z
         call waitbusy
-        call avail
+        ld a,ST_STAT            ; ERROR (a card pulled, a full disk): stop, do not wait for what will not come
+        out (SELECT),a
+        in a,(DATA)
+        and S_ERROR
+        jr z,.fine
+        ld a,ST_ERR
+        out (SELECT),a
+        in a,(DATA)
+        jp fail
+.fine:  call avail
         ld a,b
         or c
-        jr z,.next
+        jr nz,.have
+        call spacecheck
+        jr .next
+.have:
         ld a,c
         sub e
         ld a,b
@@ -285,8 +305,20 @@ recvblock:
 
 ; ---- the picture: diagonal stripes in the pixels, bands of colour in the attributes ---------------------------
 picture:
-        ld hl,SCREEN
+        ld hl,SCREEN            ; stripes in character rows 4-15 only; the rest stays blank so the text is easy to read
 .p:     ld a,l
+        rlca
+        rlca
+        rlca
+        and 7
+        ld b,a                  ; row in the third
+        ld a,h
+        and $18                 ; third * 8
+        add a,b
+        sub 4
+        cp 12
+        jr nc,.skip
+        ld a,l
         add a,h
         and $0F
         cp 8
@@ -294,19 +326,24 @@ picture:
         xor l
         and $F0
         ld (hl),a
-        inc hl
+.skip:  inc hl
         ld a,h
         cp $58
         jr nz,.p
-        ld hl,$5800             ; paper by row (black, blue, red, magenta), ink white, bright
+        ld hl,$5800             ; attributes: plain ($38) outside rows 4-15; inside, paper by row (black, blue, red, magenta), ink white, bright
         ld c,0                  ; row
 .r:     ld a,c
+        sub 4
+        cp 12
+        ld a,$38
+        jr nc,.set
+        ld a,c
         and 3
         add a,a
         add a,a
         add a,a
         or $47
-        ld b,32
+.set:   ld b,32
 .c:     ld (hl),a
         inc hl
         djnz .c

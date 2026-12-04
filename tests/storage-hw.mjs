@@ -158,7 +158,7 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   check('disk full during a stream: error 4 in the status, set by the host', s.err() === ERROR.full, String(s.err()));
   s.put(0, bytesOf(10));
   s.do(0, COMMAND.close);
-  check('a failed handle can still be closed and the part goes on', s.get(ST.handle) === 0 && s.do(0, COMMAND.info) === 0);
+  check('after the failed handle is closed the part goes on: a new file opens and works', s.do(0, COMMAND.close) !== ERROR.tooMany && s.do(0, COMMAND.openWrite, 'ok.dat') === 0 && (s.put(0, Uint8Array.from([1, 2, 3])), s.do(0, COMMAND.close) === 0) && same(s.host.get('OK.DAT'), Uint8Array.from([1, 2, 3])));
 }
 {
   const s = rig();
@@ -172,8 +172,10 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   s.put(0, bytesOf(PIECE));
   s.now += 4 * BUSY_VT.piece * TICKS_PER_VT;
   check('card pulled while a file is open: the piece being flushed fails with error 1', s.err() === ERROR.noMedia, String(s.err()));
-  check('and CLOSE still lets the handle go', s.do(0, COMMAND.close) === 0 || s.err() === ERROR.noMedia, String(s.err()));
-  check('... the handle is closed', (s.status() & STATUS.open) === 0);
+  s.set(ST.handle, 1); s.set(ST.handle, 0);
+  check('a failed write handle shows ERROR whenever it is chosen, and refuses further bytes', (s.status() & STATUS.error) !== 0 && (s.bytesIn([1, 2, 3]), s.err() === ERROR.noMedia));
+  s.host.setMedia(true);
+  check('CLOSE closes it but ends with the error (the data was lost), the file is short', s.do(0, COMMAND.close) === ERROR.noMedia && (s.status() & STATUS.open) === 0 && s.host.get('A').length === 0);
 }
 {
   const failing = createFailingDisk(createMemoryDisk({ 'A.DAT': bytesOf(1000) }), { method: 'read', after: 2 });
@@ -181,7 +183,9 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   s.do(0, COMMAND.openRead, 'a.dat');
   const got = s.take(0);
   check('read failure: the first piece is fine, the refill fails with error 6', got.length === 256 && s.err() === ERROR.failed, `${got.length} bytes, error ${s.err()}`);
-  check('after a failed refill the handle gives nothing more (no hang) and can be closed', s.take(0).length === 0 && s.do(0, COMMAND.close) === 0);
+  check('after a failed refill the handle shows ERROR, not just AVAIL 0 (a copy loop can stop), and reads give 0', (s.status() & STATUS.error) !== 0 && s.avail() === 0 && (s.status() & STATUS.eof) === 0);
+  check('another handle\'s command does not wipe the failure', s.do(1, COMMAND.info) === 0 && (s.set(ST.handle, 0), s.err()) === ERROR.failed);
+  check('CLOSE of the failed handle closes it and reports the failure', s.do(0, COMMAND.close) === ERROR.failed && (s.status() & STATUS.open) === 0 && s.host.inner.openFiles === 0);
   const failW = rig({ host: createFailingDisk(createMemoryDisk(), { method: 'write', after: 1 }) });
   failW.do(0, COMMAND.openWrite, 'w.dat'); failW.put(0, bytesOf(30));
   check('write failure at FLUSH: error 6', failW.do(0, COMMAND.flush) === ERROR.failed);
@@ -196,10 +200,10 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   const s = rig({ host: createSlowDisk(disk, delay) });
   s.set(ST.handle, 0); s.bytesIn([...ascii('s.dat'), 0]); s.set(ST.command, COMMAND.openRead);
   check('slow host: BUSY right after the command', (s.status() & STATUS.busy) !== 0);
-  check('slow host: a command written while BUSY is ignored with error 10', (s.set(ST.command, COMMAND.info), s.err() === ERROR.state) && s.get(ST.command) === COMMAND.openRead);
+  check('slow host: a command written while a command runs is ignored, and sets no error', (s.set(ST.command, COMMAND.info), s.err() === 0) && s.get(ST.command) === COMMAND.openRead);
   const polls = s.wait();
   check('slow host: BUSY ends after polling, and the open worked', polls > 10 && s.size() === 600 && s.avail() === 256, `${polls} polls`);
-  check('slow host: ERROR from the ignored write stays until the next command', (s.status() & STATUS.error) !== 0);
+  check('slow host: the OPEN that worked shows no error (the ignored write did not touch it)', (s.status() & STATUS.error) === 0);
   const bytes = s.take(0);
   check('slow host: 600 bytes arrive complete and in order', same(bytes, disk.get('S.DAT')), String(bytes.length));
   s.do(0, COMMAND.close);
@@ -235,7 +239,7 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
 {
   const s = rig();
   for (let h = 0; h < HANDLES; h++) { s.do(h, COMMAND.openWrite, `f${h}.dat`); s.put(h, bytesOf(300, h)); }
-  check('4 handles open at once, each with its own buffers', [0, 1, 2, 3].every((h) => (s.set(ST.handle, h), s.status() & STATUS.open) !== 0));
+  check('4 handles open at once, each with its own buffers (44 bytes in each still unflushed)', [0, 1, 2, 3].every((h) => (s.set(ST.handle, h), s.status() & STATUS.open) !== 0 && s.avail() === PIECE - 44 && s.get(ST.xor) === bytesOf(300, h).reduce((x, v) => x ^ v, 0)));
   const e5 = s.do(4, COMMAND.openWrite, 'f4.dat');
   check('the 5th (handle 4): error 7, nothing opened', e5 === ERROR.tooMany && s.host.openFiles === 4, String(e5));
   check('the 5th: AVAIL is 0 and OPEN bit clear', s.avail() === 0 && (s.status() & STATUS.open) === 0);
@@ -325,7 +329,8 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   check('a refill is pending behind the program: AVAIL 0 and BUSY', s.avail() === 0 && (s.status() & STATUS.busy) !== 0);
   s.set(ST.command, COMMAND.abort);
   check('ABORT drops the refill; handles stay as they were (open)', (s.status() & STATUS.busy) === 0 && (s.status() & STATUS.open) !== 0 && s.err() === ERROR.aborted);
-  check('CLOSE still works after ABORT', s.do(0, COMMAND.close) === 0 && s.host.inner.openFiles === 0);
+  check('the aborted handle shows ERROR 9 whenever it is chosen; reads give nothing', (s.status() & STATUS.error) !== 0 && (s.bytesOut(1)[0] === 0) && s.err() === ERROR.aborted);
+  check('CLOSE works after ABORT, reports 9, and no host file is left', s.do(0, COMMAND.close) === ERROR.aborted && s.host.inner.openFiles === 0);
 }
 
 // ---- reset ----------------------------------------------------------------------------------------------------------------------------
@@ -347,16 +352,121 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
 }
 
 // ---- the chosen register is kept ($27) ----------------------------------------------------------------------------------------------
+// The part never sees $27 (the register ports part owns it), so this proves the hooks around it (the frame tick, completions, ABORT) leave it alone.
+// The door-level test (OUT 39,5, SAVE "c:zz", LOAD "c:zz", IN 39 reads 5) comes with the tape door in E3.
 {
   const disk = createMemoryDisk({ 'R.DAT': bytesOf(700) }), s = rig({ host: createSlowDisk(disk, 40000) });
+  s.do(0, COMMAND.openRead, 'r.dat');
   s.sel(0x05);
-  // The part completes its work while the program has chosen something else, and never touches the choice.
-  s.part.write(ST.handle, 0, s.now); s.part.write(ST.data, 0x52, s.now); s.part.write(ST.data, 0, s.now); s.part.write(ST.command, COMMAND.openRead, s.now);
-  for (let i = 0; i < 50; i++) { s.now += 2000; s.part.read(ST.status, s.now); }
-  check('storage never changes the chosen register ($27): chosen 5 before, 5 after an open and its refills', s.ports.portRead(SELECT_PORT, s.now) === 5);
-  s.part.read(ST.data, s.now); s.part.write(ST.command, COMMAND.close, s.now);
-  for (let i = 0; i < 50; i++) { s.now += 2000; s.part.read(ST.status, s.now); }
-  check('... nor after a close, a directory or an abort', (s.part.write(ST.command, COMMAND.dir, s.now), s.part.write(ST.command, COMMAND.abort, s.now), s.ports.portRead(SELECT_PORT, s.now) === 5));
+  for (let i = 0; i < 50; i++) { s.now += 2000; s.ports.onFrame(s.now); }
+  s.sel(0x05);
+  s.part.write(ST.command, COMMAND.abort, s.now);
+  s.ports.onFrame(s.now + 1e6);
+  check('the frame tick, background refills and ABORT leave the chosen register ($27) alone', s.ports.portRead(SELECT_PORT, s.now) === 5);
+}
+
+// ---- the review's fixes (STEP_E1_REVIEW.md) -------------------------------------------------------------------------------------------
+{
+  // 1. FLUSH on an empty buffer must not stop later writes.
+  for (const busy of [1, 0]) {
+    const s = rig({ busy }), data = bytesOf(PIECE + 600, 3);
+    s.do(0, COMMAND.openWrite, 'f.dat');
+    s.do(0, COMMAND.flush);
+    s.put(0, data.subarray(0, PIECE));                       // the automatic flush takes the full buffer
+    s.do(0, COMMAND.flush);                                  // nothing is left to write
+    s.put(0, data.subarray(PIECE));
+    check(`FLUSH on an empty buffer, then 600 more bytes (busy ${busy}): nothing hangs, nothing is lost`, s.do(0, COMMAND.close) === 0 && same(s.host.get('F.DAT'), data));
+  }
+  // 2. A failed write handle refuses bytes: a full disk found while writing stops the copy.
+  {
+    const s = rig({ host: createMemoryDisk({}, { capacity: 300 }) });
+    s.do(0, COMMAND.openWrite, 'x.dat');
+    s.put(0, bytesOf(600));
+    s.now += 8 * BUSY_VT.piece * TICKS_PER_VT;
+    check('a handle that failed shows ERROR whenever chosen (error 4)', (s.status() & STATUS.error) !== 0 && s.err() === ERROR.full);
+    s.do(1, COMMAND.info); s.set(ST.handle, 0);
+    check('... and an INFO on another handle does not clear it', (s.status() & STATUS.error) !== 0 && s.get(ST.error) === ERROR.full);
+    check('... CLOSE reports 4', s.do(0, COMMAND.close) === ERROR.full);
+  }
+  // 3a. Read-ahead: the refill hides behind the program's use of the other buffer (two buffers).
+  {
+    const s = rig({ host: createMemoryDisk({ 'R.DAT': bytesOf(PIECE * 9) }) }), drain = 5376 * TICKS_PER_VT;
+    s.do(0, COMMAND.openRead, 'r.dat');
+    let waited = 0;
+    for (let i = 0; i < 8; i++) {
+      const t0 = s.now; s.wait(); waited += s.now - t0;        // asks for the next piece at once, as a tight copy loop does
+      s.set(ST.handle, 0); s.bytesOut(PIECE - 1);
+      s.now += drain;                                          // the INIR takes this long; the refill of the next piece runs meanwhile
+      s.bytesOut(1);
+    }
+    check('two buffers: 8 pieces read with the refills hidden, the program waits for none of them', waited === 0, `${waited / TICKS_PER_VT} T waited`);
+  }
+  // 3b. EOF is for the end of the file, not the end of one buffer.
+  for (const size of [0, 1, 255, 256, 257, 511, 512, 513, 768]) {
+    const s = rig({ host: createMemoryDisk({ 'E.DAT': bytesOf(size) }) });
+    s.do(0, COMMAND.openRead, 'e.dat'); s.now += 20 * BUSY_VT.piece * TICKS_PER_VT;
+    const seen = [], got = [];
+    for (let guard = 0; guard < 10; guard++) {
+      s.wait();
+      const n = s.avail(), eof = (s.status() & STATUS.eof) !== 0;
+      seen.push([n, eof]);
+      if (n === 0) break;
+      got.push(...s.bytesOut(n)); s.now += 20 * BUSY_VT.piece * TICKS_PER_VT;
+    }
+    // EOF may be set only when the buffer being read is the last one: the count of bytes still to come after it is 0
+    let readSoFar = 0, bad = false;
+    for (const [n, eof] of seen) { if (eof && readSoFar + n !== size) bad = true; if (!eof && readSoFar + n === size && n > 0) bad = true; readSoFar += n; }
+    check(`EOF at size ${size}: set exactly while the last buffer is being read`, !bad && got.length === size, JSON.stringify(seen));
+  }
+  // 3c. ABORT drops the queue: an open that was waiting never completes later.
+  {
+    const slow = createSlowDisk(createMemoryDisk({ 'A.DAT': bytesOf(10) }), 3e6), s = rig({ host: slow });
+    s.set(ST.handle, 0); s.bytesIn([...ascii('a.dat'), 0]); s.set(ST.command, COMMAND.openRead);
+    s.now += 1e6; s.set(ST.command, COMMAND.abort);
+    for (let t = 0; t < 40; t++) { s.now += 1e6; s.part.tick(s.now); }
+    check('ABORT: the dropped open never completes later (handle closed, no host file open)', (s.status() & STATUS.open) === 0 && slow.inner.openFiles === 0 && (s.status() & STATUS.busy) === 0);
+  }
+  // 3d. The XOR register starts at 0 after OPEN and after DIR, without the program clearing it.
+  {
+    const s = rig({ host: createMemoryDisk({ 'X.DAT': [1, 2, 4, 8] }) });
+    s.do(0, COMMAND.openRead, 'x.dat');
+    check('XOR is 0 right after OPEN_READ', s.get(ST.xor) === 0);
+    s.bytesOut(3);
+    check('XOR of the 3 bytes read', s.get(ST.xor) === (1 ^ 2 ^ 4));
+    s.do(1, COMMAND.openWrite, 'y.dat');
+    check('XOR is 0 right after OPEN_WRITE on another handle', s.get(ST.xor) === 0);
+    s.set(ST.handle, 2); s.do(2, COMMAND.dir); s.bytesOut(5); s.do(2, COMMAND.dir);
+    check('XOR is 0 after a second DIR on a handle that was read', s.get(ST.xor) === 0);
+  }
+  // 4. A slow host is asked again on the frame tick, with no register access by the program.
+  {
+    const disk = createMemoryDisk(), slow = createSlowDisk(disk, 100000), s = rig({ host: slow });
+    s.do(0, COMMAND.openWrite, 't.dat');
+    s.set(ST.handle, 0); s.bytesIn(bytesOf(PIECE));            // the last byte queues a flush; the program now never touches the part
+    for (let t = 0; t < 40; t++) { s.now += 50000; s.ports.onFrame(s.now); }
+    check('the program does not poll: the frame tick still gets the flush to the slow host', disk.get('T.DAT').length === PIECE);
+  }
+  // 6. An ignored command must not hurt the one that is running.
+  {
+    const s = rig({ host: createSlowDisk(createMemoryDisk(), 100000) });
+    s.set(ST.handle, 0); s.bytesIn([...ascii('n.dat'), 0]); s.set(ST.command, COMMAND.openWrite);
+    s.set(ST.command, COMMAND.erase); s.set(ST.command, COMMAND.close);
+    const e = s.wait() >= 0 && s.err();
+    check('commands written while OPEN runs are ignored; OPEN ends with no error and the handle is open', e === 0 && (s.status() & STATUS.open) !== 0 && s.get(ST.command) === COMMAND.openWrite);
+  }
+  // 9. A name that was never used by a command is dropped by the next command.
+  {
+    const s = rig({ host: createMemoryDisk({ 'A': [1], 'B': [2, 2] }) });
+    s.set(ST.handle, 0); s.bytesIn([...ascii('a'), 0]); s.set(ST.command, COMMAND.info); s.wait();
+    s.bytesIn([...ascii('b'), 0]);
+    check('a second name replaces an unused first one', s.do(0, COMMAND.openRead, null) === 0 && s.size() === 2);
+  }
+  // 8. A first fill that fails leaves nothing open.
+  {
+    const s = rig({ host: createFailingDisk(createMemoryDisk({ 'F.DAT': bytesOf(10) }), { method: 'read', after: 1 }) });
+    const e = s.do(0, COMMAND.openRead, 'f.dat');
+    check('OPEN_READ whose first read fails: error 6, handle closed, host file closed, can try again', e === ERROR.failed && (s.status() & STATUS.open) === 0 && s.host.inner.openFiles === 0 && s.do(0, COMMAND.openRead, 'f.dat') !== ERROR.state);
+  }
 }
 
 // ---- fitted to a machine ------------------------------------------------------------------------------------------------------------
