@@ -1,6 +1,6 @@
 // SCLD 2 step D2 (docs/STEP_D_RUNBOOK.md): text in 64 columns and 48 rows from BASIC. *mode 3-6; PRINT, LIST, INPUT,
 // the editor, reports, "scroll?", LPRINT and tape messages in 64x24 (modes 3, 4) and 64x48 (modes 5, 6); CLS also
-// clears stock memory; *save and *load screen are still refused (step D4); 64 columns -> *mode 0 -> INPUT.
+// clears stock memory; *load screen of another mode's picture (D4: switches to it); 64 columns -> *mode 0 -> INPUT.
 // The owner's typed test comes first, with real key presses. What is checked is what the beam shows (m.video.frame()),
 // read back as letters, not only video memory.      node tests/scld2-text64.mjs
 // Needs sjasmplus and the movable stock source (node tools/rom/movable.mjs), for the build checks.
@@ -201,25 +201,20 @@ for (const mode of [3, 5].filter((x) => !ONLY || ONLY.includes(x))) {
   check(`mode ${mode}: ... and the picture is cleared in the permanent colours (paper 6 everywhere)`, pixel(k, 0, 0) === 6 && pixel(k, 100, 100) === 6 && cell(k, 5, 5).paper === 6 && cell(k, 5, 5).ink === 2);
 }
 
-// ---- *save and *load screen are still refused in modes 3-6 (until step D4) ------------------------------------------
-// *save is refused at once. *load reads the picture's header from the tape first, and refuses one that says mode 3 or
-// more (no tape can hold one yet; this one is the demo tape, with its mode patched).
+// ---- *load screen in modes 3-6 (step D4 made it work; *save is tested in scld2-tape.mjs) ----------------------------
+// The demo tape holds a mode-2 picture: *load "" screen in mode 3 or 6 switches to mode 2 with every window closed
+// (as *mode does) and shows it. Two modes keep this cheap.
 {
   const demo = new Uint8Array(readFileSync(new URL('../demos/scld2-picture.tap', import.meta.url)));
-  const patched = Uint8Array.from(demo), first = patched[0] | (patched[1] << 8), info = 2 + first;     // block 1: length, flag, the mode
-  const infoLength = patched[info] | (patched[info + 1] << 8);
-  const oldMode = patched[info + 3];
-  patched[info + 3] = 5; patched[info + 1 + infoLength] ^= oldMode ^ 5;                                    // and its checksum
-  for (const mode of [3, 4, 5, 6]) {
-    const m = fitted(mode), stock = fitted(0);
-    enter(m, '*save "x" screen'); const saved = lastRow(m);
-    const baseline = enter(stock, '*save "x" screen').split(' | ').at(-1);
-    check(`mode ${mode}: *save "x" screen is refused, with the report mode 0 gives ("${baseline}")`, saved === baseline, `${saved} / ${baseline}`);
-    m.tape.insert(patched);
+  for (const mode of [3, 6]) {
+    const m = fitted(mode);
+    enter(m, '*window #4,2,2,10,4');
+    m.tape.insert(demo);
     type(m, '*load "" screen'); chord(m, ENTER);
-    let report = '';
-    for (let i = 0; i < 100 && !/^R /.test(report); i++) { run(m, 30); report = lastRow(m); }
-    check(`mode ${mode}: *load "" screen of a picture whose header says mode 5 is refused ("R Tape loading error"), the mode stays ${mode}`, /^R Tape loading error/.test(report) && m.added.video.mode === mode, `${report} mode ${m.added.video.mode}`);
+    for (let i = 0; i < 2000 && !(m.added.video.mode === 2 && m.tape.state !== 'playing'); i++) run(m, 30);
+    run(m, 100);
+    check(`mode ${mode}: *load "" screen of the demo's mode-2 picture switches to mode 2, every window closed`, m.added.video.mode === 2 && m.added.video.windowRecord(2)[2] === 0,
+      `mode ${m.added.video.mode} window width ${m.added.video.windowRecord(2)[2]}`);
   }
 }
 
