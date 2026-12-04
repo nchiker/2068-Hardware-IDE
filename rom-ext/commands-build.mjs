@@ -73,7 +73,7 @@ export function buildCommands(stockHome, sources = SOURCES) {
   const banks = [], symbols = [];
   // Bank F2 first: bank F1 hands modes 1 and 2 over to its window commands (step D4), and needs their addresses.
   const order = sources.map((_, n) => n).sort((a, b) => (b === 2) - (a === 2) || a - b);
-  const F2_ENTRIES = { window: 'F2_WINDOW', windowgo: 'F2_WINDOWGO', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN' };
+  const F2_ENTRIES = { window: 'F2_WINDOW', windowgo: 'F2_WINDOWGO', cls: 'F2_CLS', scroll: 'F2_SCROLL', pan: 'F2_PAN', needwin: 'F2_NEEDWIN', streamrec: 'F2_STREAMREC', driver: 'F2_DRIVER' };
   for (const n of order) {
     const source = sources[n];
     const name = source.split('/').at(-1).replace(/\.asm$/, '');

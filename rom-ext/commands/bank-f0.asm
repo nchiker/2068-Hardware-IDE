@@ -30,6 +30,8 @@ names:  db "put",0
         dw get
         db "fill",0
         dw fill
+        db "window",0           ; *window in modes 1-6 (bigwindow.inc): this bank is asked before bank F2, which has it for modes 0-2
+        dw bigwindow
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -331,6 +333,14 @@ c16end: ld hl,12
         include "channels.inc"
         WINDOWCODE
         FAILURES
+VMODE     equ $41
+VREGSET   equ $4A
+VPINDEX   equ $50
+VPDATA    equ $51
+ATTRP     equ $5C8D
+        include "bigchip.inc"
+        include "bigwindow.inc"
+        include "bigdrv.inc"
         ASSERT $ <= GATE
 
         include "gate.inc"

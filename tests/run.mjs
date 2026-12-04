@@ -40,6 +40,8 @@ const TESTS = {
   'scld2-old': test(['core', 'tests/lib.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'windows': test(TYPED),
+  // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
+  'scld2-window-speed': test(TYPED),
   'commands': test([...TYPED, 'demos']),
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
   'added': test([...CORE, 'demos', 'spike/png.mjs']),

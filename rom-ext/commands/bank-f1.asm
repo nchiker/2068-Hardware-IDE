@@ -37,9 +37,7 @@ names:  db "mode",0
         dw savecmd
         db "load",0
         dw loadcmd
-        db "window",0           ; modes 3-6 (bigwin.inc); in modes 0-2 these hand over to bank F2's
-        dw bigwindow
-        db "cls",0
+        db "cls",0              ; modes 3-6 (bigmove.inc); in modes 0-2 these hand over to bank F2's
         dw bigcls
         db "scroll",0
         dw bigscroll
@@ -654,7 +652,8 @@ loadcmd:
         ld a,ixl
         jp tapefail
 
-        include "bigwin.inc"
+        include "bigchip.inc"
+        include "bigmove.inc"
         WINDOWCODE
         FAILURES
         ASSERT $ <= GATE
