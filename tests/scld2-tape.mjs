@@ -4,7 +4,7 @@
 // picture. Typed with real key presses.      node tests/scld2-tape.mjs
 "use strict";
 import { readFileSync } from 'node:fs';
-import { machine, enter, run, type, chord, text } from './commands-lib.mjs';
+import { machine, enter, run, type, chord, text, hold, release } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
 import { toTap } from '../tools/make-tape.mjs';
 import { TICKS_PER_VT } from '../core/clock.js';
@@ -229,6 +229,35 @@ for (const mode of (process.env.BIG_MODES ?? '3,6').split(',').map(Number)) {
   const broken = until(m, 200);
   check('BREAK while *load waits for a tape: report D, the borrowed slot back, BASIC carries on',
     /D BREAK/.test(broken) && m.added.memory.slots.every((s) => s === 0xFF) && /42/.test(enter(m, '{PRINT} 6*7')), `${broken.slice(-50)} slots ${m.added.memory.slots.join(',')}`);
+}
+
+// BREAK part way through a save of a picture of 12 blocks (mode 4), after the video window base has been stepped on
+// to 6 (the 7th block): the base goes back to what it was (1 here), the window and the borrowed slot are put back,
+// BASIC carries on. (Mode 3 has 6 blocks: the base is never stepped.)
+{
+  const m = fitted(), v = m.added.video;
+  enter(m, '*mode 4');
+  enter(m, '{OUT} 39,72: {OUT} 47,1');
+  const before = v.windowBase;
+  type(m, '*save "x" screen');
+  chord(m, ENTER);
+  run(m, 60);
+  chord(m, ['A']);
+  let stepped = -1;
+  for (let n = 0; n < 40000 && v.windowBase !== 6; n += 20) run(m, 20);
+  stepped = v.windowBase;
+  run(m, 100);                                              // a little way into the 7th block
+  m.memory.ram[0x5C3A] = 255;                                // ERR_NR: no report yet (mode 4: the screen text is not readable)
+  hold(m, ['CS', 'SPACE']);
+  let report = 255, n = 0;                                   // held until the report shows (the tape routine looks now and then)
+  for (; n < 3000 && report === 255; n++) { run(m, 1); report = m.memory.ram[0x5C3A]; }
+  release(m);
+  console.log('  BREAK taken after', n, 'frames');
+  run(m, 100);
+  enter(m, '{POKE} 60000,42');
+  check('BREAK in the 7th block of a mode-4 save (base stepped to 6): report D, base put back to 1, window and slots as they were, BASIC carries on',
+    before === 1 && stepped === 6 && report === 12 && v.windowBase === 1 && m.added.memory.slots.every((x) => x === 0xFF) && v.windowRecord(2)[2] === 0
+      && m.memory.ram[60000] === 42, `before ${before} stepped ${stepped} report ${report} now ${v.windowBase} slots ${m.added.memory.slots.join(',')}`);
 }
 
 {

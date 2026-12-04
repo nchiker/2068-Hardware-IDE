@@ -90,26 +90,52 @@ const row = (m, r, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (lit(m, 
   check('*window in mode 0: "J Invalid I/O device"', /J Invalid I\/O device/.test(mode0), mode0);
 }
 
+// ---- a window's letters are the font's letters (modes 1 and 2: the cell's 8 lines; modes 3-6 below, from the frame).
+// "A!zq Q": a capital, "!" (the font's second letter), "z" and "q" (high in the font), a space, a letter after a space.
+// ("~" has no key; CHR$ 126 on the main screen printed a blank next to a window's tilde: not looked into.)
+// The same string printed by plain PRINT is the reference, and the window's letters must not all be one block.
+const LETTERS = 'A!zq Q', LETTERS_EXPR = '"A!zq Q"', BLANK = '0000000000000000';
+function glyphChecks(say, again, c0, r0, plainRow, plainCol, m) {      // again(): the picture read afresh, as pat(row, col)
+  let pat = again();
+  const win = [...LETTERS].map((_, i) => pat(r0, c0 + i)), plain = [...LETTERS].map((_, i) => pat(plainRow, plainCol + i));
+  check(say('window letters are the plain PRINT letters (A ! z q space Q), pixel for pixel'), win.join() === plain.join(), `${win.join(' ')} | ${plain.join(' ')}`);
+  check(say('... and are real letters: A, !, z, q lit, not full blocks; the space is blank'), [0, 1, 2, 3].every((i) => win[i] !== BLANK && win[i] !== 'ffffffffffffffff') && win[4] === BLANK, win.join(' '));
+  enter(m, '{PRINT} #4;{AT} 0,0;" ";');
+  pat = again();
+  check(say('a space over a letter blanks the cell'), pat(r0, c0) === BLANK, pat(r0, c0));
+}
+for (const mode of [1, 2]) {
+  const m = fitted(mode), say = (t) => `mode ${mode}: ${t}`;
+  enter(m, '*window #4,10,2,12,4');
+  enter(m, `{PRINT} #4;${LETTERS_EXPR};`);
+  enter(m, `{PRINT} {AT} 10,0;${LETTERS_EXPR}`);
+  glyphChecks(say, () => look(m).pat, 10, 2, 10, 0, m);
+}
+
 // ---- modes 3-6 (step D4): 64 columns, 24 or 48 rows. The frame is read ONCE for each look (m.video.frame() is slow in
 // modes 5 and 6); `look(m)` gives, for every cell, how many of its pixels are not the paper's.
 const ERRNR = 0x5C3A;
 const YMAX = { 3: 175, 4: 175, 5: 367, 6: 367 };
 function look(m, paper = 7) {
   const video = m.added.video, mode = MODES[video.mode], frame = m.video.frame(), lineRows = frame.height > 240 ? 2 : 1, { rgba } = frame;
-  const [r, g, b] = video.colour(paper), want = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0, cols = mode.width >> 3;
-  const cells = new Uint16Array(cols * (mode.height >> 3));
+  const [r, g, b] = video.colour(paper), want = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0, cols = mode.width >> 3, sx = mode.width === 256 ? 2 : 1;   // modes 1-2: each picture pixel is 2 wide in the frame
+  const cells = new Uint16Array(cols * (mode.height >> 3)), bytes = new Uint8Array(cols * mode.height);   // bytes: a cell's 8 lines
   for (let y = 0; y < mode.height; y++) {
     const at = (SCREEN_Y * lineRows + y) * FRAME_W + SCREEN_X, rowBase = (y >> 3) * cols;
-    for (let x = 0; x < mode.width; x++) if (rgba[at + x] !== want) cells[rowBase + (x >> 3)]++;
+    for (let x = 0; x < mode.width; x++) if (rgba[at + x * sx] !== want) { cells[rowBase + (x >> 3)]++; bytes[(rowBase + (x >> 3)) * 8 + (y & 7)] |= 0x80 >> (x & 7); }
   }
-  return { at: (r0, c) => cells[r0 * cols + c], row: (r0, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (cells[r0 * cols + c0 + i] ? '#' : '.')).join('') };
+  return { pat: (r0, c) => Array.from(bytes.subarray((r0 * cols + c) * 8, (r0 * cols + c) * 8 + 8), (v) => v.toString(16).padStart(2, '0')).join(''), at: (r0, c) => cells[r0 * cols + c], row: (r0, c0, c1) => Array.from({ length: c1 - c0 }, (_, i) => (cells[r0 * cols + c0 + i] ? '#' : '.')).join('') };
 }
 for (const mode of [3, 4, 5, 6]) {
   const ymax = YMAX[mode], rows = mode >= 5 ? 48 : 24, m = fitted(mode), say = (t) => `mode ${mode}: ${t}`;
   const open = enter(m, '*window #4,44,2,16,6');
   const w = m.added.video.windowRecord(2);
   check(say('*window #4,44,2,16,6 opens window 2 at column 44, row 2'), w[0] === 44 && w[1] === 2 && w[2] === 16 && w[3] === 6 && stream(m, 4) !== 0 && !/Invalid|Integer/.test(open), `${[...w.slice(0, 4)]} ${open}`);
-  enter(m, '{PRINT} #4;"HELLO";');
+  enter(m, `{PRINT} #4;${LETTERS_EXPR};`);
+  enter(m, `{PRINT} {AT} 20,30;${LETTERS_EXPR}`);
+  glyphChecks(say, () => look(m).pat, 44, 2, 20, 30, m);
+  enter(m, '*cls #4');
+  enter(m, '{PRINT} #4;{AT} 0,0;"HELLO";');
   enter(m, '{PRINT} {AT} 3,46;"XXXX";{AT} 3,30;"ok"');
   const y = ymax - 40;                                    // picture line 40 (cell row 5, inside the window's rows)
   enter(m, `{PLOT} 300,${y}: {DRAW} 200,0`);
@@ -156,6 +182,27 @@ for (const mode of [3, 4, 5, 6]) {
   enter(m, '*pan #5,70');
   l = look(m);
   check(say('*pan #5,70 (more than its width) clears all of it'), l.row(12, 2, 62) === '.'.repeat(60));
+  if (mode === 3) {
+    // A window as wide as the picture and 2 high: *pan moves every column by d, and 64 or more clears it all.
+    enter(m, '{CLOSE #}5');
+    enter(m, '*window #8,0,17,64,2');
+    enter(m, '{PRINT} #8;"A";{AT} 0,30;"B";');
+    enter(m, '*pan #8,1');
+    let t = look(m);
+    check(say('64 x 2 window: *pan #8,1 moves the text at column 0 and at column 30 one column right'), t.row(17, 0, 64) === '.#' + '.'.repeat(28) + '.#' + '.'.repeat(32), t.row(17, 0, 64));
+    enter(m, '{PRINT} #8;{AT} 0,63;"Z";');                  // one in the last column too
+    enter(m, '*pan #8,64');
+    t = look(m);
+    check(say('*pan #8,64 on a 64-wide window clears all of it'), t.row(17, 0, 64) === '.'.repeat(64) && t.row(18, 0, 64) === '.'.repeat(64), t.row(17, 0, 64));
+    enter(m, '{PRINT} #8;{AT} 0,5;"A";{AT} 0,30;"B";');
+    enter(m, '*pan #8,-1');
+    t = look(m);
+    check(say('*pan #8,-1 moves the text at columns 5 and 30 one column left'), t.row(17, 0, 64) === '....#' + '.'.repeat(24) + '#' + '.'.repeat(34), t.row(17, 0, 64));
+    enter(m, '*pan #8,-64');
+    t = look(m);
+    check(say('*pan #8,-64 clears all of it'), t.row(17, 0, 64) === '.'.repeat(64), t.row(17, 0, 64));
+    enter(m, '{CLOSE #}8');
+  }
   // The limits of a window: 64 columns, 24 or 48 rows.
   const errOf = (line) => { m.memory.ram[ERRNR] = 255; enter(m, line); return m.memory.ram[ERRNR]; };   // 255: no report; 10: B
   const got = [`*window #6,50,${rows - 2},14,2`, '*window #7,50,0,15,2', `*window #7,0,${rows - 1},2,2`, '*window #7,0,0,0,2'].map(errOf);
