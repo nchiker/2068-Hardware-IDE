@@ -1,5 +1,11 @@
 # Status
 
+## Step E started (2026-12-04)
+- **Owner's answers written into `STEP_E_PLAN.md` section 7:** names `c:` storage, `m:` RAM disk, `t:` tape, no prefix = tape
+  (Next/+3 letters, tape default); every other item as recommended (DMA deferred; FPGA helper yes, outside microcontroller
+  recommended). Leap scroll copy for modes 1-2: yes. Study of mode 2 `DRAW` (17% slower than stock): yes. Bank code above
+  `$2F00`: waiting for a study of how the TS-Pico handles it.
+
 ## HANDOFF: start step E, storage (2026-12-04, end of session)
 - **Where it stands:** step D is finished and **pushed** on `basic-video` (`4b78824`): D4 (windows and pictures in modes 3-6), its
   Opus review fixes, and the tidy-up between D and E. Full suite after the tidy-up: 0 failed (13 run, 23 unchanged since passing);

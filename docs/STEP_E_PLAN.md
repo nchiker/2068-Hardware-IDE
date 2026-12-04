@@ -1,7 +1,7 @@
-# Step E plan: storage (DRAFT for the owner, 2026-12-04)
+# Step E plan: storage (owner's decisions taken 2026-12-04)
 
 **Reviewed by Opus 2026-12-04 (STEP_E_REVIEW.md); all findings applied.**
-Drafted by a Sonnet agent for the main session. **Nothing here is built or agreed.** Facts: V = read in code or docs
+Drafted by a Sonnet agent for the main session. **Owner's answers are in section 7 (DECIDED); nothing is built yet.** Facts: V = read in code or docs
 (file:line given), I = inferred or estimated. Read-only draft: no test, no ROM build was run.
 Order after this: tidy-up (done), **E storage**, then motion (two pictures, view offset, sprites) as one run.
 The Pi 400 check waits until the machine is feature complete. Everything below is **not tried on a Pi 400**.
@@ -9,7 +9,7 @@ The Pi 400 check waits until the machine is feature complete. Everything below i
 ## 0. What the owner has already decided
 - Storage is **file level** (owner, 2026-11-30; `MACHINE_PLAN.md` 4.8, V): registers `$C0-$CF`; simulator = files kept by
   the browser; Pi 400 = one folder; FPGA = SD card read by a small helper processor, not designed.
-- Words `*save` `*load` `*cat` `*erase`; `OPEN #n,"f:name"`; RAM disk = the same words on added memory (4.8, V).
+- Words `*save` `*load` `*cat` `*erase`; `OPEN #n,"c:name"`; RAM disk = the same words on added memory (4.8, V).
 - The `OPEN #` door waits for storage (`MACHINE_PLAN.md` 4.7, V). `*fetch` (4.9) later writes into storage.
 - Most people will save pictures through storage; mode 6 tape is about 20 minutes (owner; 1,189 s, `STATUS.md` top, V).
 - Rules (`CLAUDE.md`, `STEP_D_RUNBOOK.md` "Rules"): FPGA feasibility; one machine, three forms; each device ships an FPGA
@@ -39,9 +39,9 @@ The Pi 400 check waits until the machine is feature complete. Everything below i
    fixed port a later DMA can use as source or target. E7 does not touch 4b0 without the owner's yes.
 5. **File format** (decision 2): a stored file is **a tape on disk** (the bytes of a `.TAP`). Header block (type, name,
    length, two parameters), data block, as stock `SAVE` writes. Then (a) the picture code already built for tape is
-   reused by changing only where a block goes; (b) a stock program in a `.TAP` file loads with `*load "f:name"`; (c) our
+   reused by changing only where a block goes; (b) a stock program in a `.TAP` file loads with `*load "c:name"`; (c) our
    files open in other emulators (the type-4 picture header is passed by stock `LOAD`, `bank-f1.asm:158`, V). Text
-   files made by `OPEN #` are plain bytes, no blocks. The header name inside an `f:` file is the name **without** the
+   files made by `OPEN #` are plain bytes, no blocks. The header name inside an `c:` file is the name **without** the
    prefix, so stock `LOAD "x"` from the `.TAP` works. **Limit:** a multi-block `.TAP` (a game) loads only its first
    program with `*load`, unless the EXROM door (decision 7) is taken.
 6. **FPGA feasibility is a flag for the owner** (section 3, decision 6). A file system on an FPGA needs a helper with
@@ -150,20 +150,22 @@ partition. Not tried on a Pi 400.
 - **FPGA feasibility is likely but not settled: this goes to the owner as decision 6 before E1 is built.**
 
 ## 4. The BASIC side
-**Names:** `f:NAME` storage, `d:NAME` RAM disk, no prefix = tape (as built, `*save "name" screen` stays tape).
+**Names (owner, 2026-12-04, Next/+3 letters):** `c:NAME` storage, `m:NAME` RAM disk, `t:NAME` tape; no prefix = tape, always
+(tape is the default; there is no command to change the default, so old programs behave as before; `*save "name" screen`
+stays tape). `t:` is the same as no prefix (the prefix is removed before the tape header is written).
 A name without a dot gets `.TAP` from `*save`/`*load`/`*erase`/`*cat`. `OPEN #` takes the name as typed (8.3).
 
 | Typed | Does |
 |---|---|
-| `*save "f:x"` | the BASIC program and variables (header type 0, as stock `SAVE`) |
-| `*save "f:x" LINE n` | the same, autostart at line n |
-| `*save "f:x" CODE a,n` | type 3 |
-| `*save "f:x" SCREEN$` | type 3, from 16384, 6,912 bytes in every screen mode (`ex.inc:740-742`, V) |
-| `*save "f:x" DATA a()` / `a$()` | an array (types 1, 2) |
-| `*save "f:x" screen` | the new picture, modes 1-6, the type-4 blocks that `*save "x" screen` writes to tape now (V) |
-| `*load "f:x"`, `... CODE [a[,n]]`, `... SCREEN$`, `... DATA a()`, `... screen` | the same ones back |
-| `*cat` / `*cat "f:"` / `"d:"` | list: name and size, the lower screen, "scroll?" as stock; then "free" bytes |
-| `*erase "f:x"` | delete |
+| `*save "c:x"` | the BASIC program and variables (header type 0, as stock `SAVE`) |
+| `*save "c:x" LINE n` | the same, autostart at line n |
+| `*save "c:x" CODE a,n` | type 3 |
+| `*save "c:x" SCREEN$` | type 3, from 16384, 6,912 bytes in every screen mode (`ex.inc:740-742`, V) |
+| `*save "c:x" DATA a()` / `a$()` | an array (types 1, 2) |
+| `*save "c:x" screen` | the new picture, modes 1-6, the type-4 blocks that `*save "x" screen` writes to tape now (V) |
+| `*load "c:x"`, `... CODE [a[,n]]`, `... SCREEN$`, `... DATA a()`, `... screen` | the same ones back |
+| `*cat` / `*cat "c:"` / `"m:"` | list: name and size, the lower screen, "scroll?" as stock; then "free" bytes |
+| `*erase "c:x"` | delete |
 
 Syntax is read as stock `SAVE`/`LOAD` read it: a string, then a keyword token (`CODE` `$AF`, `SCREEN$` `$AA`, `LINE`,
 `DATA`), then numbers with `TEM6`; the `screen` word as `nameread` does (`bank-f1.asm:197`, V). Every command runs twice
@@ -175,7 +177,7 @@ A = flag, DE = length, IX = address, carry = done). E adds one switch byte (tape
 `tapecall` far-calls F3's `blockout`/`blockin`, which keep the same registers and carry. So the picture code,
 the borrowed video slot, the `$48` stepping, BREAK and error clean-up are **unchanged**; only 30-40 bytes go into F1. A block
 in a file is `[length+2 (2 bytes)] [flag] [data] [XOR]`, the XOR coming from `$CC` (no Z80 loop). F1's `savecmd` and
-`loadcmd` keep their names; for a `f:`/`d:` name with any form other than `screen` they far-call F3 (as D4 handed modes
+`loadcmd` keep their names; for a `c:`/`m:` name with any form other than `screen` they far-call F3 (as D4 handed modes
 to F2, V `STATUS.md`). A name with no prefix and any form but `screen` reports "C Nonsense in BASIC" (stock `SAVE` is the
 tape word).
 **Programs, code, arrays** are new Z80 code in F3 that uses stock's own routines through `CALLSTOCK` (room for a new
@@ -183,9 +185,9 @@ program with `INSERT` `$12BB` and `DELREC` `$1750`, `names-stock.inc`, V; variab
 (I). **Unless the EXROM door below is taken**: then most of it is not needed.
 **The EXROM door (decision 7; required E0 study).** Stock `LOAD` calls `R_TAPE` and `SAVE` calls `W_TAPE` by absolute calls
 inside the EXROM (`ex.inc:1056, 1229, 1482` and `1807`; labels `:139, 284`; names at `bank-f1.asm:173-174`, `$00FC`,
-`$0068`; V). A door there sends `f:` names to the storage part and gives stock `SAVE`, `LOAD`, `VERIFY` and `MERGE` in
-every form, F1's `*save ... screen` too (so no `tapecall` switch), and "a file as the tape" (`*tape "f:game"`: a game's
-own `LOAD "" CODE` works; esxDOS `.TAP` support is the precedent, I). Stock names hold 10 characters: `f:` plus an 8-character
+`$0068`; V). A door there sends `c:` names to the storage part and gives stock `SAVE`, `LOAD`, `VERIFY` and `MERGE` in
+every form, F1's `*save ... screen` too (so no `tapecall` switch), and "a file as the tape" (`*tape "c:game"`: a game's
+own `LOAD "" CODE` works; esxDOS `.TAP` support is the precedent, I). Stock names hold 10 characters: `c:` plus an 8-character
 name fits; storage adds `.TAP` itself. So stock forms give 8-character names, `*save` full 8.3 (I). Cost: FPGA: one more fetch comparator, gated on the
 `$F4`/`$FF` state (I); simulator: a door condition `homeIn` lacks (`doors.js:8-9, 32-39`, V), an overlay on the **EXROM
 image** (not HOME; `command-hw.js:104-114` patches `map.read[0]` as HOME, V), and the bank must page HOME back into chunk 0
@@ -199,9 +201,9 @@ direction = **J Invalid I/O device** (`$12`, `home.inc:3705`, V); bad name or **
 **8 End of file** (byte `$07`, `home.inc:3016`; `ENDOFFILE $11DF`, V); BREAK = **D** (`$0C`, V). Every path leaves first (slot put back, handle closed,
 the `tapecall` `.caught` frame, V `bank-f1.asm:273`), then reports.
 
-**`OPEN #n,"f:name"`:** the door at **`$146E`** (stock `RST 8` "invalid I/O device" at the end of `OPCHAN`).
+**`OPEN #n,"c:name"`:** the door at **`$146E`** (stock `RST 8` "invalid I/O device" at the end of `OPCHAN`).
 - **Who falls through (V, `home.inc:3699-3703`):** `OPCHAN` does `DEC BC / LD A,B / OR C / JR Z`, so lengths **0 and 2 or
-  more** reach `$146E` (`"f:"` and `""` do; `""` has BC = `$FFFF`). The stream pointer then the return address are on the
+  more** reach `$146E` (`"c:"` and `""` do; `""` has BC = `$FFFF`). The stream pointer then the return address are on the
   stack, DE = the string (`home.inc:3697-3708`; `CHANNELS_REVIEW.md` finding 9).
 - **The second way in:** a single unknown letter reaches the same `$146E` through `$1486` (`home.inc:3727`) with an extra
   word on the stack. Two ways to tell them apart. **(a) Recommended:** the hardware notes a fetch at `$146C` and acts at
@@ -214,10 +216,11 @@ the `tapecall` `.caught` frame, V `bank-f1.asm:273`), then reports.
   (`bank-f0.asm` header) and a far call to F3. The command hardware's FPGA note gains one patch address.
 - **Exit:** stock continues at `$1461` with HL = the stream pointer and DE = the offset (`home.inc:3687-3690`). The door pops
   the stream pointer and returns with DE set; it must not take `CHANOPEN`'s statement path.
-- The door looks at the first two characters: `f:` or `d:` (any case), else it goes on to stock's `RST 8`. It then calls
-  `CHANOPEN` (`channels.inc:130`, V) with letter `F` or `D`, driver in F3, and the record's two spare bytes = handle and
+- The door looks at the first two characters: `c:` or `m:` (any case), else it goes on to stock's `RST 8`. It then calls
+  `CHANOPEN` (`channels.inc:130`, V) with a channel letter for storage and one for the RAM disk (the builder picks two letters
+  not used by stock or by our channels, and records them in `COMMANDS.md`), driver in F3, and the record's two spare bytes = handle and
   direction.
-- Direction: a file that exists opens for **input**; one that does not opens **new for output**. `"f:+name"` appends.
+- Direction: a file that exists opens for **input**; one that does not opens **new for output**. `"c:+name"` appends.
   To rewrite, `*erase` first (decision 5). `PRINT #n`/`LIST #n` to an input file, or `INPUT #n`/`INKEY$ #n` on an output
   file: report J.
 - **Driver rules** (`channels.inc` header, V): entered with the alternate registers in use and must keep IX, IY and them;
@@ -234,12 +237,12 @@ the `tapecall` `.caught` frame, V `bank-f1.asm:273`), then reports.
   open** (`CHANSHUT` closes one letter; `channels.inc:204-205`, V). `OPEN` on an open stream: **O Invalid stream**
   (`CHANNELS_REVIEW.md` 9).
 
-**RAM disk `d:`** (E6): **no new hardware** (no FPGA risk), except the optional reserve register below. A Z80 driver in a
+**RAM disk `m:`** (E6): **no new hardware** (no FPGA risk), except the optional reserve register below. A Z80 driver in a
 command bank works the same `blockout`/`blockin`/`dir`/`erase`/stream entry points on added memory. `*ramdisk n` claims the
 top n banks of added memory (8K each; 0 = none; needs memory fitted, else J). Layout (I): bank 1 holds a 64-entry directory
 (32 bytes each) and a page table (2 bytes per 256-byte page); files are chains of pages. A page is read or written by
 borrowing a slot (`window.inc` pattern, V) and `LDIR`.
-- **Two windows at once:** a picture saved to `d:` needs the video window and a disk page open together. `OPENBANK` always
+- **Two windows at once:** a picture saved to `m:` needs the video window and a disk page open together. `OPENBANK` always
   picks `$A0`/`$80`/`$C0` by the stack (`window.inc:19-27`, V), so a second window would pick the same slot: add a slot
   chooser, "a slot other than D".
 - **Reservation (decision 9):** `*ramdisk n` alone reserves nothing; `$18` still reports every bank, so `*put n` or a
@@ -301,58 +304,62 @@ file kept after a reload, import and export bytes equal, a 64 MB cap reports "fu
 name that is not 8.3 refused, a half-sent PUT leaves the old file, a PUT only at CLOSE/FLUSH). **Gate G2.**
 
 **E3: words for programs, code, screen, cat, erase.** Section 4. **Owner's typed test first:**
-`10 PRINT "HI"`, `*save "f:hi"`, `NEW`, `*load "f:hi"`, `RUN` (shows HI), `*cat` (shows `HI.TAP`), `*erase "f:hi"`, `*cat`
-(empty); then `POKE 40000,201`, `*save "f:c" CODE 40000,1`, `POKE 40000,0`, `*load "f:c" CODE`, `PRINT PEEK 40000` (201);
-`*save "f:x" LINE 10`; a wrong name (F); `*load "f:none"` (F); no card (J). **Also:** a file `*save` wrote loads with the **stock
+`10 PRINT "HI"`, `*save "c:hi"`, `NEW`, `*load "c:hi"`, `RUN` (shows HI), `*cat` (shows `HI.TAP`), `*erase "c:hi"`, `*cat`
+(empty); then `POKE 40000,201`, `*save "c:c" CODE 40000,1`, `POKE 40000,0`, `*load "c:c" CODE`, `PRINT PEEK 40000` (201);
+`*save "c:x" LINE 10`; a wrong name (F); `*load "c:none"` (F); no card (J). **Also:** a file `*save` wrote loads with the **stock
 `LOAD` from tape** (feed it to `core/tape-deck.js` as a TAP: the proof of decision 2); a stock `.TAP` program loads with
 `*load`. Arrays in E3b if bank room is short. **Demo:** extend "Video from BASIC" or add "Files" in `demos/basic-tape.mjs`
 (`VIDEO_DEMO` pattern, V; keep `commands-more`'s timing test passing). **Speed test:** `*save`/`*load` 48K CODE and the
 stock screen, in frames, against tape (stock tape is about 1.5 minutes for 48K, I). **Gate G3.**
 
-**E4: pictures to storage.** `*save "f:pic" screen` / `*load` in modes 1-6 through the `tapecall` switch. **Typed test first:**
-`*mode 5`, `CIRCLE 256,180,150`, `*save "f:pic" screen`, `*mode 0`, `*load "f:pic" screen` (mode 5 and the circle shown,
+**E4: pictures to storage.** `*save "c:pic" screen` / `*load` in modes 1-6 through the `tapecall` switch. **Typed test first:**
+`*mode 5`, `CIRCLE 256,180,150`, `*save "c:pic" screen`, `*mode 0`, `*load "c:pic" screen` (mode 5 and the circle shown,
 checked on `m.video.frame()` once), `*cat`. One mode-6 round trip only (Node tape time was 104 s save, 123 s load,
 `STATUS.md`, V; expected a few seconds here, I). BREAK during a save; a half-read file; a picture saved in mode 3 loaded
 while in mode 5; the file's blocks are the same as the tape blocks (compare with `scld2-tape.mjs`'s decoder, V). **Speed:**
 mode 3, 5, 6 save and load, in seconds of simulated time, against tape's 397 / 763 / 1,189 s (V). **Gate G4.**
 
-**E5: `OPEN #n,"f:name"`.** The door and the driver. **Typed test first:** `OPEN #4,"f:log"`, `PRINT #4;"HELLO"`, `CLOSE #4`,
-`OPEN #4,"f:log"`, `INPUT #4;a$`, `PRINT a$` (HELLO), `CLOSE #4`; then `LIST #4` of a program into a file and back;
-`INPUT #4` at the end (8 End of file); `"f:"`, `""`, `"f"`, `"x"` and `"xy"` all give stock's J or F and `"f:x"` opens;
-`OPEN #4,"f:log"` on an open stream gives O Invalid stream; `PRINT #` to an input file gives J (the error path); disk
+**E5: `OPEN #n,"c:name"`.** The door and the driver. **Typed test first:** `OPEN #4,"c:log"`, `PRINT #4;"HELLO"`, `CLOSE #4`,
+`OPEN #4,"c:log"`, `INPUT #4;a$`, `PRINT a$` (HELLO), `CLOSE #4`; then `LIST #4` of a program into a file and back;
+`INPUT #4` at the end (8 End of file); `"c:"`, `""`, `"f"`, `"x"` and `"xy"` all give stock's J or F and `"c:x"` opens;
+`OPEN #4,"c:log"` on an open stream gives O Invalid stream; `PRINT #` to an input file gives J (the error path); disk
 full during `PRINT #` gives 4; a program that opens 4 files; `NEW` with files open (closed); `*mode 0` with files open
 (they stay open); a 100K text file. **Demo:** a "Files" demo that logs lines with `OPEN #` and reads them back.
 `tests/channels.mjs` (16, V) must still pass. **Speed:** 2,000 characters `PRINT #4` against `PRINT` to the screen, frames.
 **Gate G5.**
 
-**E6: RAM disk.** `*ramdisk n`, `d:` for every word and `OPEN #`. Tests: the E3-E5 typed tests with `d:`; two files, erase,
+**E6: RAM disk.** `*ramdisk n`, `m:` for every word and `OPEN #`. Tests: the E3-E5 typed tests with `m:`; two files, erase,
 fragmentation (write, erase the middle, write bigger); full (4); survives `NEW`; programs' own banks are not touched
-(a program using bank 0 while the disk uses the top ones); `*ramdisk` without memory (J). **Demo:** copy a picture `f:`
-to `d:` and show it back. **Speed:** the same as E4 on `d:`. **Gate G6.**
+(a program using bank 0 while the disk uses the top ones); `*ramdisk` without memory (J). **Demo:** copy a picture `c:`
+to `m:` and show it back. **Speed:** the same as E4 on `m:`. **Gate G6.**
 
 **E7: finish.** `*fetch` is not here (4c, own plan). Update the roadmap (4b0 DMA **deferred**, not touched without the owner's yes; 4b done), the manual,
 `PI_HARDWARE.md`, the FPGA note final check. Whole suite and program set by the low-cost agent. **Gate G7 (end of E):**
 Opus review of the E code (owner's yes first), then the owner decides on motion.
 
-## 7. Decisions for the owner (recommendation first)
-1. **Defer DMA (your 2026-11-30 decision said "designed before storage").** Storage does not need it; `$C7` is a fixed port a
-   later DMA can use. Alternative: design DMA now (memory sharing with the display, undesigned).
-2. **File format: a file is a tape on disk (`.TAP` blocks).** Alternative: own header and raw body (no stock-tape tests).
-3. **Device names: `f:` storage, `d:` RAM disk, no prefix = tape (as built).** Alternative: storage default, tape `t:`.
-4. **Names: exactly FAT 8.3, capitals, no folders, same in all forms.** Alternative: long names and folders (much more firmware).
-5. **`OPEN #n,"f:name"`: exists = read, new = write, `"f:+name"` appends; at most 3 at once.** Alternative: `"f:name;w"`.
-6. **FPGA helper: yes, behind the fixed registers; two options, soft core in the FPGA or an outside microcontroller shared
-   with the Wi-Fi of 4.9 (recommended: ready FAT firmware).** Your yes needed before E1.
-7. **EXROM `R_TAPE`/`W_TAPE` door (stock `SAVE`/`LOAD`/`VERIFY`/`MERGE` on `f:`, and a file as the tape): E0 studies it; you
-   decide at G0 with bytes and risk.** Taking it shrinks E3 and E4 and gives multi-block `.TAP` games.
-8. **Pi files: a separate small FAT partition (or a USB drive), writable by the kiosk user, `flush`.** Alternative:
-   `/boot/firmware/2068-files` (can damage the boot FAT; probably not writable). Not tried on a Pi 400.
-9. **RAM disk: top banks by `*ramdisk n`, kept over `NEW`, lost at power-off; reserve them with a new "reserved banks"
-   register (hardware, FPGA-trivial).** Alternative: no register, state that `*put` can overwrite it.
-10. **PC files that do not fit 8.3: `DIR` skips them; import converts the name (and says so).** Alternative: import refuses.
-11. **"File not found" shows as F Invalid file name (stock has no "not found").** Alternative: R Tape loading error.
-12. **Left out of E: `VERIFY`, `MERGE` (free if decision 7 is taken), rename, seek, folders, `*copy`.**
+## 7. Decisions (DECIDED by the owner, 2026-12-04: "use the mix: c: m: t:, tape default; rest recommended")
+1. **DMA deferred, not dropped** (changes the 2026-11-30 order, owner's yes). Storage does not need it; `$C7` is a fixed port a
+   later DMA can use. 4b0 is not touched without the owner's yes.
+2. **File format: a file is a tape on disk (`.TAP` blocks).**
+3. **Device names: `c:` storage, `m:` RAM disk, `t:` tape; no prefix = tape (the default, not changeable).** As the
+   Spectrum Next / +3 letters (from memory, not checked against NextZXOS docs); no default-drive command.
+4. **Names: exactly FAT 8.3, capitals, no folders, same in all forms.**
+5. **`OPEN #n,"c:name"`: exists = read, new = write, `"c:+name"` appends; at most 3 at once.**
+6. **FPGA helper: yes, behind the fixed registers; recommended an outside microcontroller shared with the Wi-Fi of 4.9
+   (ready FAT firmware); a soft core in the FPGA stays the other option.** Owner's yes; E1 may be built.
+7. **EXROM `R_TAPE`/`W_TAPE` door: E0 studies it; the owner decides at G0 with bytes and risk.**
+8. **Pi files: a separate small FAT partition (or a USB drive), writable by the kiosk user, `flush`.**
+9. **RAM disk: top banks by `*ramdisk n`, kept over `NEW`, lost at power-off; a new "reserved banks" register.**
+10. **PC files that do not fit 8.3: `DIR` skips them; import converts the name and says so.**
+11. **"File not found" = F Invalid file name.**
+12. **Left out of E: rename, seek, folders, `*copy`; `VERIFY`, `MERGE` unless decision 7 is taken.**
 13. **Storage fitted by default with the `*` commands, no setting.**
+14. **Bank code above the `$2F00` gate:** waiting for a study of how the TS-Pico handles it (owner asked 2026-12-04);
+    E0's above-gate probe still runs.
+15. **Leap's scroll copy in modes 1-2: yes** (mode 0 stays stock byte for byte). A small item before E1, with
+    `rom-compare-video` and `programs` still matching stock in mode 0 and a speed number.
+16. **Study why mode 2 `DRAW` is 17% slower than stock** (192 against 164 frames, 60 `DRAW`s): yes, read-only, report the
+    cause and a fix; nothing built without the owner's yes.
 
 **Engineering, not the owner's** (decided in the plan or by E0): new bank F3/F4 (from the above-gate probe); the way in to
 `$146E` (option a); per-file IndexedDB keys; the host flush pattern; the driver error path in F0; two buffers per handle;
