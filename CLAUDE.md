@@ -5,6 +5,13 @@ that could be built in an FPGA; adding the changes to a real 2068 is not a goal.
 
 Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (decisions D1-D14, phases).
 
+## How we build (owner, 2026-12-04)
+- One Sonnet builder runs a step's parts straight through, committing each part when its tests pass, never pushing; it stops
+  only for an owner decision, a test failing twice, or `programs`/`rom-compare` no longer matching stock.
+- Two Opus reviews per step (mid-step and end); the builder fixes the findings. Docs: one STATUS line per part, the rest at
+  the step's end. Full suite by a low-cost agent with `node tests/run.mjs --all --jobs N`. Kept: the owner's typed test with
+  real keys, screens looked at, the full suite before a push, ask before pushing.
+
 ## Rules
 - Plain ES modules, no build step, no npm. `"use strict"`, functions over classes, named constants for
   ports and addresses.
