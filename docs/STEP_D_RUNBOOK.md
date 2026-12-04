@@ -209,6 +209,21 @@ keep one mode-6 round trip only). **Speed:** window printing in modes 2 and 5.
 - **Gate G4 includes an Opus review of D4's code** (end of D; the main session asks the owner first). Then the owner
   decides on step E.
 
+## Tidy-up between D and E: size and speed of the ROM banks (owner, 2026-12-03)
+**When:** after G4 (D4's Opus review fixes in, full suite passing), before step E starts. Sooner only if D4 runs out
+of room in F1: then stop and ask the owner.
+**Why:** E (two pictures, sprites) needs bank space; F2 is full and F0 has about 759 bytes. Freeing space first is
+cheaper than squeezing during E.
+1. **Survey, no changes** (a Sonnet agent). Use the owner's Z80 skills: `optimize-z80` (size and speed together,
+   ranked; read-only by design), with `organize-z80` for what lives in which bank and `audit-z80`'s craft review
+   for repeated or dead code. Skills are in `~/z80-skills/skills/`; `optimize-z80` is owner-started (`/optimize-z80`)
+   or read from its `SKILL.md`. Report: free bytes per bank (F0, F1, F2, screen banks, S0); code repeated across
+   banks (32/64-column paths, window checks); far calls on busy paths (window letters, text, `PLOT`); dead code
+   from D1-D3. Each item: bytes or cycles saved, risk.
+2. **The owner picks** from the list. Rewrite working code only where the gain is clear.
+3. **The builder changes one item at a time**, committing each. After each: `rom-compare-video` and `programs` still
+   match stock, `bench` within 10% (runs by a low-cost agent, rule 5).
+
 ---
 
 ## Gate report (what the builder hands back each time)
