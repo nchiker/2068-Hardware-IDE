@@ -5,7 +5,7 @@
 //   node tests/storage-hw.mjs
 "use strict";
 import { createHardwarePorts, SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
-import { createStoragePart, createMemoryDisk, createSlowDisk, createFailingDisk, storageName, ST, COMMAND, ERROR, STATUS,
+import { PENDING, createStoragePart, createMemoryDisk, createSlowDisk, createFailingDisk, storageName, ST, COMMAND, ERROR, STATUS,
   HANDLES, PIECE, BUSY_VT } from '../core/storage-part.js';
 import { TICKS_PER_VT } from '../core/clock.js';
 import { PRESETS, machineFor } from '../core/config.js';
@@ -467,6 +467,24 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
     const e = s.do(0, COMMAND.openRead, 'f.dat');
     check('OPEN_READ whose first read fails: error 6, handle closed, host file closed, can try again', e === ERROR.failed && (s.status() & STATUS.open) === 0 && s.host.inner.openFiles === 0 && s.do(0, COMMAND.openRead, 'f.dat') !== ERROR.state);
   }
+}
+
+// ---- a host's flush hook (step E2): called by the FLUSH command, never for a full buffer going out -------------------------------------
+{
+  const inner = createMemoryDisk(), calls = [];
+  const host = { ...inner, status: () => inner.status(), open: (...a) => inner.open(...a), write: (...a) => { calls.push('write'); return inner.write(...a); },
+    close: (...a) => inner.close(...a), flush: () => { calls.push('flush'); return true; } };
+  const r = rig({ host });
+  r.do(0, COMMAND.openWrite, 'F.TAP');
+  r.put(0, bytesOf(600));
+  r.wait();
+  check('a full buffer goes to the host by write, with no flush call', calls.filter((c) => c === 'flush').length === 0 && calls.filter((c) => c === 'write').length >= 2, calls.join());
+  check('the FLUSH command writes the rest and then calls the host\'s flush, once', r.do(0, COMMAND.flush) === 0 && calls.filter((c) => c === 'flush').length === 1 && calls.at(-1) === 'flush', calls.join());
+  const slow = { ...host, flush: (() => { let n = 0; return () => (++n < 3 ? PENDING : { error: ERROR.failed }); })() };
+  const q = rig({ host: slow });
+  q.do(0, COMMAND.openWrite, 'G.TAP'); q.put(0, bytesOf(10));
+  q.set(ST.command, COMMAND.flush);
+  check('a flush that answers PENDING keeps BUSY; one that fails sets error 6 on the handle', q.wait() > 0 && q.err() === ERROR.failed);
 }
 
 // ---- fitted to a machine ------------------------------------------------------------------------------------------------------------

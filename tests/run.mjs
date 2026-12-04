@@ -42,6 +42,9 @@ const TESTS = {
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
   'storage-speed': test([...TYPED]),
+  // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
+  'storage-pi': test([...CORE, 'app/disk-host.js', 'tools/pi-bridge.py', 'tests/bridge-lib.mjs']),
+  'storage-lab': test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']),
   'windows': test(TYPED),
   // Step E0 studies: code above the gate; the EXROM tape door and the $146E OPEN door (docs/STEP_E_PLAN.md "E0 results").
   'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),

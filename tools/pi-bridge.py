@@ -4,14 +4,18 @@
     python3 tools/pi-bridge.py                  pretend pins: safe anywhere
     python3 tools/pi-bridge.py --gpio           REAL pins, through gpiozero (NOT yet tried on a Pi)
     ... --port 8068   --machine FILE.ts2068.json   --open
+    ... --files DIR                             the folder the 2068's c: files live in (docs/STORAGE.md)
 
 Needs only Python 3 (and gpiozero for --gpio). The app is the only thing meant to use it: requests must name
 this computer, and pin requests must come from the app's own page, so another web site cannot reach the pins.
 Any program already running on this computer can; it could reach them without us too.
 """
 import argparse
+import errno
 import json
+import os
 import posixpath
+import re
 import threading
 import time
 import webbrowser
@@ -27,6 +31,8 @@ PINS = range(2, 28)                     # GPIO 2-27
 SILENCE_SECONDS = 2.0                   # hear nothing for this long: let every pin go
 MOST_BYTES = 100_000
 RELEASED = {'out': 0, 'level': 0, 'up': 0, 'down': 0}
+FILE_NAME = re.compile(r'^[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?$')    # FAT 8.3 as the machine's storage part has it (core/storage-part.js)
+MOST_FILE_BYTES = 16 * 1024 * 1024                                   # one file; a bigger one is not listed and not taken
 
 
 class PretendPins:
@@ -137,8 +143,89 @@ class Bridge:
             self.release_if_silent()
 
 
-def handler_for(bridge, machine):
+class Files:
+    """The folder the 2068's c: files live in (decision 8: a separate small FAT partition on the Pi). Names are 8.3 capitals
+    only; the folder is never left (a name with a slash or a dot-dot cannot match, and a symlink that leads out is refused);
+    a file is written under a temporary name, synced, and renamed over the old one, so a power cut or a half-sent PUT leaves
+    the old file."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder).resolve()
+        self.lock = threading.Lock()
+
+    def real(self, name):
+        """The path of the file called `name` (found whatever its case on disk), or None if there is none. A name that
+        is a symlink out of the folder, or a folder, raises PermissionError: it is never read, written or deleted."""
+        wanted = name.upper()
+        with os.scandir(self.folder) as entries:
+            for entry in entries:
+                if entry.name.upper() == wanted:
+                    path = Path(entry.path)
+                    here = path.resolve()
+                    if here.parent != self.folder or not here.is_file():
+                        raise PermissionError('not a file in the folder')
+                    return path
+        return None
+
+    def listing(self):
+        files = []
+        with os.scandir(self.folder) as entries:
+            for entry in entries:
+                name = entry.name.upper()
+                if not FILE_NAME.match(name):
+                    continue                            # DIR skips what does not fit (decision 10)
+                try:
+                    path = self.real(name)
+                except PermissionError:
+                    continue
+                if path is None:
+                    continue
+                size = path.stat().st_size
+                if size <= MOST_FILE_BYTES:
+                    files.append({'name': name, 'size': size})
+        files.sort(key=lambda f: f['name'])
+        usage = os.statvfs(self.folder)
+        return {'files': files, 'free': usage.f_bavail * usage.f_frsize, 'limit': MOST_FILE_BYTES}
+
+    def read(self, name):
+        with self.lock:
+            path = self.real(name)
+            if path is None or path.stat().st_size > MOST_FILE_BYTES:
+                return None
+            return path.read_bytes()
+
+    def write(self, name, data):
+        with self.lock:
+            path = self.real(name) or (self.folder / name)
+            temporary = self.folder / f'.{name}.tmp'    # a leading dot: never listed
+            try:
+                with open(temporary, 'wb') as out:
+                    out.write(data)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(temporary, path)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+            fd = os.open(self.folder, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def delete(self, name):
+        with self.lock:
+            path = self.real(name)
+            if path is None:
+                return False
+            path.unlink()
+            return True
+
+
+def handler_for(bridge, machine, files=None):
     class Handler(BaseHTTPRequestHandler):
+        timeout = 30                    # a sender that stops half way does not hold a thread for ever
+
         def log_message(self, *args):
             pass
 
@@ -162,12 +249,15 @@ def handler_for(bridge, machine):
                 return self.reply(403, {'error': 'not this computer'})
             path = posixpath.normpath(unquote(urlsplit(self.path).path))
             if path == '/pi/info':
-                return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None})
+                return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None,
+                                        'files': files is not None})
             if path == '/pi/machine' and machine is not None:
                 try:
                     return self.reply(200, machine.read_bytes())
                 except OSError as error:
                     return self.reply(404, {'error': str(error)})
+            if path == '/pi/files' or path.startswith('/pi/file/'):
+                return self.files_request('GET')
             if path == '/':
                 path = '/index.html'
             if any(path.startswith(p) if p.endswith('/') else path == p for p in PUBLIC):
@@ -175,6 +265,53 @@ def handler_for(bridge, machine):
                 if file.is_relative_to(ROOT) and file.is_file():
                     return self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
             self.reply(404, {'error': 'not found'})
+
+        def files_request(self, method):
+            host = self.headers.get('Host')
+            # The same rule as the pins: this computer's own name, and a header another site's page cannot send without
+            # asking first. Changing a file also needs the page's own origin.
+            if not self.local_name() or self.headers.get('X-TS2068') != '1':
+                return self.reply(403, {'error': 'only the app may use the files'})
+            if method != 'GET' and self.headers.get('Origin') != f'http://{host}':
+                return self.reply(403, {'error': 'only the app may use the files'})
+            if files is None:
+                return self.reply(404, {'error': 'no files folder'})
+            raw = urlsplit(self.path).path
+            try:
+                if raw == '/pi/files':
+                    if method != 'GET':
+                        return self.reply(405, {'error': 'not allowed'})
+                    return self.reply(200, files.listing())
+                name = unquote(raw[len('/pi/file/'):])
+                if not FILE_NAME.match(name):           # no slash, no dot-dot, no %2e: nothing but 8.3 capitals gets past this
+                    return self.reply(400, {'error': 'not an 8.3 name in capitals'})
+                if method == 'GET':
+                    data = files.read(name)
+                    return self.reply(404, {'error': 'not found'}) if data is None else self.reply(200, data, 'application/octet-stream')
+                if method == 'DELETE':
+                    return self.reply(200, {'deleted': True}) if files.delete(name) else self.reply(404, {'error': 'not found'})
+                if self.headers.get('Content-Type') != 'application/octet-stream':
+                    return self.reply(400, {'error': 'send the bytes as application/octet-stream'})
+                length = int(self.headers.get('Content-Length', ''))
+                if not 0 <= length <= MOST_FILE_BYTES:
+                    return self.reply(413, {'error': 'a file may be at most 16 MB'})
+                data = self.rfile.read(length)
+                if len(data) != length:                 # the connection broke: the old file stays
+                    return self.reply(400, {'error': 'the file was not all sent'})
+                files.write(name, data)
+                return self.reply(200, {'size': length})
+            except ValueError:
+                return self.reply(400, {'error': 'bad request'})
+            except PermissionError as error:
+                return self.reply(403, {'error': str(error)})
+            except OSError as error:
+                return self.reply(507 if error.errno in (errno.ENOSPC, errno.EDQUOT) else 500, {'error': f'{errno.errorcode.get(error.errno, "error")}'})
+
+        def do_PUT(self):
+            self.files_request('PUT')
+
+        def do_DELETE(self):
+            self.files_request('DELETE')
 
         def do_POST(self):
             host = self.headers.get('Host')
@@ -211,6 +348,7 @@ def main():
     parser.add_argument('--port', type=int, default=8068)
     parser.add_argument('--machine', type=Path, help='a machine file the app opens when it starts')
     parser.add_argument('--open', action='store_true', help='open the app in the browser')
+    parser.add_argument('--files', type=Path, help="the folder for the 2068's c: files (on the Pi: the small FAT partition)")
     args = parser.parse_args()
     if args.gpio:
         try:
@@ -221,10 +359,16 @@ def main():
     else:
         pins = PretendPins()
     bridge = Bridge(pins)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine))
+    files = None
+    if args.files is not None:
+        if args.files.is_dir() and os.access(args.files, os.R_OK | os.W_OK | os.X_OK):
+            files = Files(args.files)
+        else:
+            print(f'files: {args.files} is not a folder this program can write to; the 2068 has no c: card (the page keeps files itself)', flush=True)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files))
     threading.Thread(target=bridge.watch, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_address[1]}/'
-    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   (Ctrl+C stops it)', flush=True)
+    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   (Ctrl+C stops it)', flush=True)
     if args.open:
         webbrowser.open(url)
     try:

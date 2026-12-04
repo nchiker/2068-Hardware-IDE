@@ -17,6 +17,7 @@
 //   host.open(name, mode, now)    -> { file, size }     mode 'read' | 'write' | 'append'
 //   host.read(file, n, now)       -> Uint8Array of up to n bytes, in order
 //   host.write(file, bytes, now)  -> true
+//   host.flush(file, now)         (optional) the program's FLUSH command: keep the file now; not called for a full buffer
 //   host.close(file, now) / host.erase(name, now) -> true
 //   host.dir(from, n, now)        -> { entries: [{ name, size }], more }
 //   host.info(now)                -> { free }
@@ -236,7 +237,10 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
       case COMMAND.flush: {
         if (h === null) return refuse(ERROR.tooMany);
         if (h.state !== 'write' || h.closing) return refuse(ERROR.state);
-        commandPending = id; queueFlush(h, now, id, true);
+        commandPending = id; queueFlush(h, now, id, false);
+        // FLUSH is the program saying "keep it now": a host that keeps files elsewhere (the browser's store, the Pi's folder) does it here
+        // and not at each full buffer.
+        enqueue({ handle: h, stream: true, command: id, final: true, cost: 0, run: (at) => (host.flush ? host.flush(h.file, at) : true) }, now);
         return undefined;
       }
       case COMMAND.erase: {
