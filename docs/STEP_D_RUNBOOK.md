@@ -236,6 +236,10 @@ cheaper than squeezing during E.
    2068-Leap-C 1.2.0's display code (`~/2068-Leap-C/CHANGELOG.md` 1.2.0, `docs/milestones/M14-display.md`;
    from 2068-Forth 2.0: unrolled `LDI` scroll, faster `draw()`) and Leap V2's scroll copy and line drawing
    (`ROM_PLAN_LEAP_ROUTINES.md` A, B). Anything taken is marked and credited (`CREDITS.md`).
+   **Already chosen (owner, 2026-12-03):** delete F2's `*window` (name and body, about 250 bytes; unreachable since
+   F0's `*window` answers first); F0 reads the statement in every mode and refuses mode 0 itself at run time (J).
+   Check: `*window` in mode 0 typed and in a program gives J; a line typed in mode 0 runs in mode 5.
+   Rule from now on: new code that replaces old code removes the old copy in the same step.
 2. **The owner picks** from the list. Rewrite working code only where the gain is clear.
 3. **The builder changes one item at a time**, committing each. After each: `rom-compare-video` and `programs` still
    match stock, `bench` within 10% (runs by a low-cost agent, rule 5).
