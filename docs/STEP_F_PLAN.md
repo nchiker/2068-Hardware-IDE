@@ -1,6 +1,6 @@
 # Step F plan: motion (two pictures, view offset, sprites)
 
-Drafted by a Sonnet agent; reviewed by Opus 2026-12-04 (STEP_F_REVIEW.md), all findings applied. Nothing is built. The owner has not answered section 7.
+Drafted by a Sonnet agent; reviewed by Opus 2026-12-04 (STEP_F_REVIEW.md), all findings applied. Nothing is built. **The owner answered section 7 on 2026-12-04 (section 7a): the recommendations, plus four words from Leap Arcade and the name `*camera`.**
 Read-only draft: no test, no ROM build, no run was made. Marks: **V** = read in a file (file:line given),
 **I** = inferred or estimated. Everything below is **not tried on a Pi 400** (the speed page was run on one on 2026-12-02;
 no motion feature has been).
@@ -178,7 +178,7 @@ a full scroll 0.406 ms; the page copy of a 640 x 480 picture 2.748 ms. **No moti
 
 ### 1.7 Bank room for the new `*` words (no bank F4)
 Free bytes now (V, `STATUS.md:5-6, 12`): below the gate F0 1,756, F1 896, F2 1,348, **F3 670**; above the gate **3,139 in every bank**, `$3046-$3C88` (V, `commands-build.mjs:79-83, 159`; proven by E0, no code over `$3C89`; no bank uses it yet).
-Estimated need (I), **recommended set** (section 4): `*draw` 70, `*show` 120 (with the wait), `*offset` 160 (two 16-bit numbers, the PLOT conversion), `*sprite` 300 (two forms, signed 16-bit
+Estimated need (I), **recommended set** (section 4): `*draw` 70, `*show` 120 (with the wait), `*camera` 160 (two 16-bit numbers, the PLOT conversion), `*sprite` 300 (two forms, signed 16-bit
 x and y, conversion, 8 bytes to the chip, go), `*shape` 160, `*touch` 290 (64 bytes, the optional b), a signed reader 15, a mode check 1-6 about 30, a small shared parser 100 = **about 1,250**.
 The bigger set (with `*spritecolour`, `*shapeto`/`*shapefrom` 420, `*overlap`) is about 1,800.
 - **Recommended: the motion words go in F0, above the gate.** Above the gate F0 has 3,139 free (plus 1,756 below). The dispatcher searches bank 0 first (V, `gate.inc:40-60`; `COMMANDS.md:113`), so `*sprite`, called many times a frame, is found first. A fifth bank would make every motion word pay four misses.
@@ -255,7 +255,7 @@ Feasible by this reading, **no owner question needed** (nothing here is software
 ## 4. The BASIC side
 All words are `*` commands in **bank F0, above the gate** (1.7). They run twice (check, then run) and must read their arguments the same way each time; **nothing
 may change before `call ends`** (V, `COMMANDS.md` "A command bank"). Numbers are read with stock's `NUMBER`/`TAKEBYTE`.
-**Negative numbers need a new signed reader beside `take16`** (about 15 bytes): `take16` jumps to `outofrange` on NZ (V, `bank-f0.asm:122-125`), and FP2BC sets NZ for a negative number and returns its size in BC (V, `names-stock.inc:11`), so `*sprite 0,-5,50,0` would give B today. The reader: FP2BC, carry to B, NZ negates BC, then checks -32768..32767. `*sprite` and `*offset` use it. No "offset of 32768" fallback.
+**Negative numbers need a new signed reader beside `take16`** (about 15 bytes): `take16` jumps to `outofrange` on NZ (V, `bank-f0.asm:122-125`), and FP2BC sets NZ for a negative number and returns its size in BC (V, `names-stock.inc:11`), so `*sprite 0,-5,50,0` would give B today. The reader: FP2BC, carry to B, NZ negates BC, then checks -32768..32767. `*sprite` and `*camera` use it. No "offset of 32768" fallback.
 **Errors are stock's** (V, `COMMANDS.md`): a number out of range is **B Integer out of range**; mode 0 or no SCLD 2 is **J Invalid I/O device**; a bad syntax is **C Nonsense in BASIC**, refused when typed.
 **Why star words** (V, decision 17): no stock keyword fits. `DRAW` means a line, and a door reading `DRAW 1` as "draw on picture 1" would confuse; no 2068 keyword means show, offset, sprite or shape.
 
@@ -264,17 +264,19 @@ may change before `call ends`** (V, `COMMANDS.md` "A command bank"). Numbers are
 |---|---|---|---|
 | `*draw p` | BASIC and the stock view draw on picture p (0 or 1) from now on. Marked cells go to the old picture first (1.3). | 1-6 | p not 0/1: B. Mode 0: J |
 | `*show p` | picture p is displayed from the next latch; **returns after the flip, or at once if p is already shown**. | 1-6 | same |
-| `*offset x,y` | the view moves. **Counted like `PLOT` (decision 10):** the bottom-left corner of the drawing area shows picture point x,y, wrapping (x at W, y at **A = 176 or 368**, the band stays, 1.4). `*offset 0,0` is plain. Chip: x_chip = x mod W, y_chip = (A - y) mod A (I). Applies at the next latch. | 1-6 | numbers beyond -32768..32767: B |
-| `*sprite n,x,y,p` | sprite n shows shape p, its **bottom-left pixel at screen point x,y** (decision 9; PLOT-style, but a **screen** point: with an offset or a moved stock view it is not the picture point). Turns the sprites on. Chip y_top = (A - 16 - y), A = 176 (modes 1-4) or 368 (modes 5-6) (I; from `SCLD2_REGISTERS.md:419`: "picture line = 175 or 367 - y"). x, y may be negative or off screen: the part on screen shows; nothing shows in the band. | 1-6 | n not 0-63, p not 0-255: B |
+| `*camera x,y` | the view moves (owner 2026-12-04: Leap Arcade's word; it wraps, Arcade's clamps). **Counted like `PLOT` (decision 10):** the bottom-left corner of the drawing area shows picture point x,y, wrapping (x at W, y at **A = 176 or 368**, the band stays, 1.4). `*camera 0,0` is plain. Chip: x_chip = x mod W, y_chip = (A - y) mod A (I). Applies at the next latch. | 1-6 | numbers beyond -32768..32767: B |
+| `*sprite n,x,y[,p]` | sprite n shows shape p (**p left out: the shape and mirror stay**, as Arcade's `SHOW` without `FRAME`; p given: mirror 0), its **bottom-left pixel at screen point x,y** (decision 9; PLOT-style, but a **screen** point: with an offset or a moved stock view it is not the picture point). Turns the sprites on. Chip y_top = (A - 16 - y), A = 176 (modes 1-4) or 368 (modes 5-6) (I; from `SCLD2_REGISTERS.md:419`: "picture line = 175 or 367 - y"). x, y may be negative or off screen: the part on screen shows; nothing shows in the band. | 1-6 | n not 0-63, p not 0-255: B |
 | `*sprite n,x,y,p,f` | also f: 0 none, 1 mirrored, 2 upside down, 3 both | | f over 3: B |
-| `*sprite n` | hide sprite n (position kept) | | n over 63: B |
+| `*hide n` | hide sprite n (position, shape and mirror kept), as Arcade's `HIDE` (replaces the one-number `*sprite n`) | | n over 63: B |
+| `*flip` | show the drawn picture, draw on the other one from now on, and **wait for the flip** (as Arcade's end of tick). A game loop: draw, `*sprite`..., `*flip`. The newly drawn picture holds the frame before last: redraw what moves. If drawn = shown it only switches drawing. | 1-6 | Mode 0: J |
+| `*hit a,n,m` | write 1 at address a if sprites n and m (both shown) overlap now, else 0 (question `$84`, the shadow records, their 16 x 16 boxes), as Arcade's `HIT(a,b)`. Address rule as `*touch` | 1-6 | n, m over 63, address bad: B |
 | `*shape p,x,y` | take shape p from the 16 x 16 pixels of the **drawn** picture whose bottom-left pixel is PLOT point x,y (chip command 11). Colours are the picture's palette numbers; pixels equal to `$62` (default 0) become see-through when shown | 1-6 | p over 255: B |
 | `*touch a[,b]` | write 64 bytes at a..a+63, **one for each sprite**: bit 0 set = it touched a sprite, bit 1 = it touched the background, since the last `*touch`; then clear (question `$83`, expanded from 16 bytes). **With b: b is the background colour** (`$63`, 0-255) for the passes that follow. **Address rule like POKE's:** the 64 bytes must fit below 65536, and not in the system variables (I: "above the system variables"; builder picks the one `POKE` uses) | 1-6 | address bad, b over 255: B |
 | `*copy x,y,w,h,tx,ty,p` | the existing `*copy`, with an optional seventh number p: copy from picture p to the drawn one | 1-6 | p not 0/1: B |
-- **Dropped from the recommended set:** `*shapeto`, `*shapefrom` (420 bytes), `*overlap`, `*spritecolour`. **`$84` and `$62` stay for machine code.** The see-through colour stays 0 unless machine code sets `$62`.
+- **Dropped from the recommended set:** `*shapeto`, `*shapefrom` (420 bytes), `*spritecolour`; `*overlap` came back as `*hit` (owner 2026-12-04). **`$84` and `$62` stay for machine code.** The see-through colour stays 0 unless machine code sets `$62`.
 - **Shapes to files:** save the picture the shapes were drawn on (`*save "c:ships" screen`) and `*shape` again after loading it. No shape code on tape.
 - **Alternative: the bigger set (decision 5), kept ready:** `*shapeto p,a` (copy shape p's 256 bytes to address a; `SAVE "c:ship" CODE a,256` then reuses E3's file words), `*shapefrom p,a`, `*overlap a,n,m` (1 or 0 at address a: do sprites n and m overlap now, question `$84`, reads the shadow records), `*spritecolour t,b` (see-through t and background b, 0-255, reset 0). Address rule as `*touch`. About +550 bytes (1.7). Shorter names are possible.
-- **Name of the offset word (owner's choice):** `*offset x,y`, or `*scroll x,y` (no `#`; the word exists for windows as `*scroll #n,rows`, V `bank-f2.asm:53`).
+- **Name of the offset word: `*camera x,y`** (owner 2026-12-04; `*camera` and `*scroll` were the other names). Elsewhere in this plan "offset" is the chip's view offset that `*camera` sets.
 - **Mode check:** every motion word needs mode 1-6, else J (2.1).
 - **Why `*touch a` into memory, not a function:** a BASIC function needs a new syntax-table entry in stock's ROM, and the stock ROM is never changed (V, `STEP_D_RUNBOOK.md` rule 3); the video ROM changes only at listed
   patch sites. A statement that stores bytes needs no patch. A program reads them with `PEEK`: `IF PEEK (a+3)>=2 THEN ...` (touched the background), `IF PEEK (a+3)=1 OR PEEK (a+3)=3 THEN ...` (touched a sprite) (I).
@@ -283,11 +285,11 @@ may change before `call ends`** (V, `COMMANDS.md` "A command bank"). Numbers are
 - **What each does in each mode:** pictures and offset work the same in 1-6; the pixel is a pixel of the mode. In modes 1-2 a sprite pixel is two screen columns wide (V,
   `paintLine` doubles in 256-wide modes, `scld2.js:353`); in modes 3-6 one column; in modes 5-6 one picture line is one of the two output lines. So a sprite is 16 pixels of the **picture**, small in 5-6. Doubling is not offered
   (question 3).
-- **Windows:** `*window` and `PRINT #n` draw in the drawn picture (1.4). `*draw`, `*show`, `*offset` and sprites **do not touch windows**; the covered map and records stay. A window shows in the shown picture only if
+- **Windows:** `*window` and `PRINT #n` draw in the drawn picture (1.4). `*draw`, `*show`, `*camera` and sprites **do not touch windows**; the covered map and records stay. A window shows in the shown picture only if
   the program drew there. `*mode` closes windows (V, `bank-f1.asm:70`).
 - **`*save "name" screen`, `*load "name" screen`:** the drawn picture (1.3 item 9).
 - **The two-pass rule:** each word reads all its numbers in the check pass with `NUMBER`, calls `ends`, then in the run pass takes them off the calculator stack last-first (V, `boxcmd`, `bank-f2.asm:640`). The
-  optional last number (`*sprite ...,f`, `*touch a,b`, `*copy ...,p`) is found by looking for a `,` at that place in both passes (V, `cls` in `bank-f2.asm:263-277` does this for `#n[,part]`). Both are right.
+  optional last number (`*sprite ...,p,f`, `*touch a,b`, `*copy ...,p`) is found by looking for a `,` at that place in both passes (V, `cls` in `bank-f2.asm:263-277` does this for `#n[,part]`). Both are right.
 - **BREAK:** none of these runs long enough to need a check. `*show` waits at most one frame (16.6 ms) (I). What BREAK shows is in 1.3 item 10.
 - **Interaction with `INK`/`PAPER`:** `*shape` and `*sprite` use palette numbers, not the current colours.
 - **Manual:** every example in `manual/index.html` is typed (rule from E). A `docs/COMMANDS.md` section "Motion" with the table above, the stated limits (1.3 items 2 and 8, 1.5) and "after BREAK".
@@ -298,7 +300,7 @@ may change before `call ends`** (V, `COMMANDS.md` "A command bank"). Numbers are
 | Chip: pictures, base, records x 2, command 6 and copy-from, `$46/$47`, `$82`, `$65`, `tick` | `core/scld2.js` | JS |
 | Chip: `$66-$67`, view offset, display wrap, fixed band, line-39 latch | `core/scld2.js` | JS |
 | Chip: sprites, shadow and live records, go bit, per-line compose, touches, `$83/$84`, command 11 | `core/scld2.js` (or a new `core/sprites.js` it calls; builder's choice, the file is already 912 lines) | JS |
-| Words: `*draw *show *offset *sprite *shape *touch` and the signed reader | **bank F0, above the gate** (signed reader beside `take16` below); no new bank | ~1,250 of 3,139 above the gate (+ 15 below) |
+| Words: `*draw *show *flip *camera *sprite *hide *shape *touch *hit` and the signed reader | **bank F0, above the gate** (signed reader beside `take16` below); no new bank | ~1,450 of 3,139 above the gate (+ 15 below) |
 | `*copy` seventh number, parameter 14 reset | F0 `COPY16` (+60 of 1,756), F2 `copycmd` (`bank-f2.asm:727`, +90 of 1,348) | small |
 | `*mode` clears picture 1; `*save/*load screen` base by picture; `*load` restores `$47` | F1 (`modeto` `bank-f1.asm:68`, picture code) | +110 of 896 free |
 | Report path: drawn := shown, sprites off | **video ROM, one patch site** in the report path (builder finds it; named in the build's patch list); mode 0 stays stock | small (I) |
@@ -326,12 +328,12 @@ Then `*mode 6`, `*draw 1: CIRCLE 256,180,100: *draw 0`, `*show 1` (circle shown;
 **`*copy ...,1` then a scroll, in modes 3-6** (parameter 14 is 0 after `*copy`); **`*show` of the shown picture returns at once**. **Speed:** `*show` flip cost (frames per 100 flips); copy picture to picture, mode 6, in simulated ms (expected 14 ms charged, V `scld2.js:96`) and in real ms (Node and headless Chrome, `bench --scld2`).
 **Gate G1:** report. No Opus review here.
 
-**F2: the view offset, frame line and fixed band.** Chip: `$66-$67`, `$68-$6B` (each value commits on its own high byte), display with the offset (two runs per line; 16-colour odd x), the fixed lower band. Bank F0: `*offset` with the signed reader.
+**F2: the view offset, frame line and fixed band.** Chip: `$66-$67`, `$68-$6B` (each value commits on its own high byte), display with the offset (two runs per line; 16-colour odd x), the fixed lower band. Bank F0: `*camera` with the signed reader.
 **Typed test first (mode 2, drawing area 176 lines; every expectation is a SCREEN x,y and a colour):** `*mode 2`, `PAPER 0: CLS`, `INK 2: *box 0,0,8,100` (a red bar: picture x 0-7, picture lines 76-175).
-Before: screen x 0-7, lines 76-175 red. `*offset 8,0`: **picture x 0-7 shows at screen x 248-255**, lines 76-175 red; screen x 0-7 not red; checked on the frame. `*offset 0,0` (back).
-`*offset 0,8`: the bar moves down 8 lines with a wrap at 176: screen x 0-7 red at lines 0-7 (picture lines 168-175 wrapped to the top) and 84-175; lines 8-83 not red. **The lower screen (lines 176-191, paper 0) is unchanged**; `*offset 0,0`. In mode 1 an odd offset `*offset 1,0`: the same bar at screen x 255 and the next pixel. A negative offset `*offset -8,0` equals `*offset 248,0`.
-In mode 5: `*offset 100,50` (corner pixels as screen x,y and colour; wrap at 368). Typing `PRINT "X"` with an offset set shows it in the unmoved band, if the editor is there (the fixed band).
-**Chip tests** `tests/scld2-offset.mjs`: the offset commits at line 39; **each pair commits on its own high byte, and a latch between the x pair and the y pair moves only x for one frame**; wrap at W and at A (176/368), not H; the band lines never move; 16 colours with odd offsets; `FLASH` cell with offset (cell index follows the wrapped x); `$65` counts frames; `$66/$67` read at known ticks (1,792 per line); `$41` sets offset 0. **Speed:** a mode 6 frame with offset on against off (ms, Node and Chrome); BASIC loop `FOR i=0 TO 511: *offset i,0: NEXT i` in frames (the `*` statement cost).
+Before: screen x 0-7, lines 76-175 red. `*camera 8,0`: **picture x 0-7 shows at screen x 248-255**, lines 76-175 red; screen x 0-7 not red; checked on the frame. `*camera 0,0` (back).
+`*camera 0,8`: the bar moves down 8 lines with a wrap at 176: screen x 0-7 red at lines 0-7 (picture lines 168-175 wrapped to the top) and 84-175; lines 8-83 not red. **The lower screen (lines 176-191, paper 0) is unchanged**; `*camera 0,0`. In mode 1 an odd offset `*camera 1,0`: the same bar at screen x 255 and the next pixel. A negative offset `*camera -8,0` equals `*camera 248,0`.
+In mode 5: `*camera 100,50` (corner pixels as screen x,y and colour; wrap at 368). Typing `PRINT "X"` with an offset set shows it in the unmoved band, if the editor is there (the fixed band).
+**Chip tests** `tests/scld2-offset.mjs`: the offset commits at line 39; **each pair commits on its own high byte, and a latch between the x pair and the y pair moves only x for one frame**; wrap at W and at A (176/368), not H; the band lines never move; 16 colours with odd offsets; `FLASH` cell with offset (cell index follows the wrapped x); `$65` counts frames; `$66/$67` read at known ticks (1,792 per line); `$41` sets offset 0. **Speed:** a mode 6 frame with offset on against off (ms, Node and Chrome); BASIC loop `FOR i=0 TO 511: *camera i,0: NEXT i` in frames (the `*` statement cost).
 **Gate G2:** report.
 
 **F3: sprites (chip + words).** Chip: records with shadow and live copies, the go bit, `$60-$64`, per-line compose (16 a line, priority, mirror, flip, see-through, none in the band), touches, `$83`, `$84`, command 11. Bank F0: `*sprite` (both forms and f), `*shape`, `*touch a[,b]`. Video ROM report path: sprites off.
@@ -351,7 +353,7 @@ sprites (ms real, Node and Chrome) and the touch pass; BASIC: 8 `*sprite` calls 
 - **Picture:** the sky is the background colour (paper; `*touch 60000,sky` once). The ground is a block wall along the bottom of the drawing area. Both are drawn once on picture 0 and copied to picture 1 (`*draw 1: *copy ...,0: *draw 0`). **Only the wall and the mines count as touches**: nothing else in the game area but the sky colour and a gauge panel the ship and mines never enter (kept in a corner they are bounded away from).
 - **The score** is printed in the fixed lower band with `PRINT #1` (it does not scroll with the ground).
 - **The gauge/radar panel needs the two pictures:** each frame, on the hidden picture, `*draw d`, clear the panel (`*box`), `DRAW` the needle for the score or the nearest mine, `PRINT` the score, then `*show d` and `d = 1 - d`. No background store is needed.
-- **Loop:** the player's ship (sprite 0) moves with Q A O P; three mines (sprites 1-3) bounce; the ground scrolls by `*offset` (x, steady). `*touch 60000` after each flip: a touch with a mine adds to the score and the border changes; a touch with the wall ends it with a message. SPACE leaves.
+- **Loop:** the player's ship (sprite 0) moves with Q A O P; three mines (sprites 1-3) bounce; the ground scrolls by `*camera` (x, steady). `*touch 60000` after each flip: a touch with a mine adds to the score and the border changes; a touch with the wall ends it with a message. SPACE leaves.
 - **Looked at** (frames saved to `out/`): a 100-frame run with no frame showing a half-drawn panel (pixel check on every flip: the needle and the cleared panel agree with the score; this check now proves something, because the panel is redrawn every frame); the score line never moves; BREAK in the loop leaves a visible report. It must run in mode 2 on a Pi: **16 sprites and one scroll are within the 5.5 ms estimate** (I).
 **Typed test of the demo** in `tests/motion.mjs`: load the demo tape with the owner's keys (`LOAD ""` ENTER), press the game keys, check the frames, check touches (mine, wall, sky does not count).
 **Docs at the end:** `MACHINE_PLAN.md` 4.4 "E" built note; `SCLD2_REGISTERS.md` "Built differently, step F" (latch at line 39, go bit, band, report rule); `COMMANDS.md` "Motion"; `PI_HARDWARE.md` (not tried on a Pi 400); `ACCURACY.md` (all invented, none documented or emulator consensus); `SCLD2_PLAN.md` step table E "built";
@@ -373,6 +375,19 @@ sprites (ms real, Node and Chrome) and the touch pass; BASIC: 8 `*sprite` calls 
 12. **Sprite size stays 16 x 16 pixels in every mode** (small in modes 5-6). A doubling flag in the record's spare bits can come later; room is kept.
 13. **Left out stay left out** (tile maps, copper, line interrupts, layers). The question stands unanswered since the plan was agreed; the plan keeps the registers free.
 14. **New chip command 11 (grab a 16 x 16 shape from the drawn picture)** is not in the agreed register list; a small addition. Recommended: yes (otherwise a program reads 256 pixels with 256 questions).
+## 7a. DECIDED (owner, 2026-12-04)
+"E6 - your recommendations - for words and behavior look at the Leap-Arcade syntax and words in F and then lets review those"; after the comparison with
+Leap Arcade (`~/Projects/Leap-IDE/docs/ARCADE_LANGUAGE.md`, `ARCADE_LANGUAGE_BATCH2.md`): "1-4 yes, 6 camera, rest your recommendations".
+- **From Leap Arcade (added to the word set of decision 5):** `*flip` (show the drawn picture, draw the other, wait: Arcade's end of tick); `*hide n` (Arcade's
+  `HIDE`, replaces the one-number `*sprite n`); `*sprite n,x,y` with the shape optional (Arcade's `SHOW` without `FRAME` keeps the frame); `*hit a,n,m` (Arcade's
+  `HIT`, 1 or 0 at a). The view word is **`*camera x,y`** (Arcade's `CAMERA`; ours moves both ways and wraps).
+- **Kept as recommended, after the comparison:** x,y counted like `PLOT` (decisions 9, 10; Arcade counts from the top); sprites in screen coordinates (Arcade's are
+  world coordinates; a program subtracts the camera itself); 16 x 16 sprites (Arcade's 16 x 24 player is two sprites here); mirror f 0-3 (Arcade's `FLIP` is f = 1).
+  Arcade's score sits at the top; ours goes in the fixed lower band (decision 2).
+- **Decisions 1-14: the recommendations** ("rest your recommendations"), with 5 changed as above.
+- **Word set as decided:** `*draw p`, `*show p`, `*flip`, `*camera x,y`, `*sprite n,x,y[,p[,f]]`, `*hide n`, `*shape p,x,y`, `*touch a[,b]`, `*hit a,n,m`, `*copy ...,p`.
+  About 1,450 bytes of F0's 3,139 above the gate (I; 1,250 + `*flip` 60 + `*hit` 130 + `*hide` 30 - the one-number form).
+
 **Not the owner's (engineering, decided here):** the motion words go in bank F0 above the gate (no bank F4); the touch pass runs at each frame end, so a byte drawn on the shown picture mid-frame counts one frame later (2.1); the signed reader; `$65` and the hook in F1.
 **Pi 400 check:** unchanged: waits until the machine is feature complete (owner, 2026-12-03).
 
@@ -405,7 +420,7 @@ Open:
 - **Interrupt rule:** an IM 2 handler writing `$46`, `$68-$6B`, sprite records while main code does commands; `$47` never touched from interrupts.
 - **Offset and 16-colour odd offsets**, FLASH with offset, `PLOT` coordinates (picture, not screen), the covered map with offset (picture, V 1.4).
 - **Sprite order and clip:** 16 a line, lowest first (the 17th and 18th not drawn); off-screen; signed positions through the signed reader; mirrored and flipped; 16-colour modes; sprites in the second output line of modes 5-6.
-- **The words:** two-pass reading; every error; mode 0 gives J and mode 1-6 passes (not `needmode`'s 1-2); `*touch` address rule like POKE's; `*sprite` conversion in modes 1-4 against 5-6; the PLOT-style y flip; `*offset` y wrap at A (176/368), not H.
+- **The words:** two-pass reading; every error; mode 0 gives J and mode 1-6 passes (not `needmode`'s 1-2); `*touch` address rule like POKE's; `*sprite` conversion in modes 1-4 against 5-6; the PLOT-style y flip; `*camera` y wrap at A (176/368), not H.
 - **Bank room:** each part's free-bytes line (F0 above the gate; E6 may take room); the build's check that no routine above the gate reaches a hook; `commands-more.mjs` unchanged (15 banks).
 - **Honesty:** the Pi numbers are guesses (I); nothing here ran on a Pi 400; the busy times are invented; the FPGA text says "not designed".
 - **Demo:** the "no flicker" claim is checked by pixels on every flip, not by looking only; the panel redraw is what needs two pictures.
