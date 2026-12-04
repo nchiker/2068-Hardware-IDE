@@ -80,6 +80,11 @@ export const VIDEO_DEMO = [
   [30, 'CIRCLE 128,70,50: PLOT 20,20: DRAW 216,100: FOR i=0 TO 255: POKE 18432+i,85: NEXT i: PAUSE 60'],
   [40, 'FOR r=0 TO 255 STEP 5: *PALETTE 0,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60: *PALETTE 0,0,0,0'],
   [50, '*MODE 1: PRINT "THIS IS MODE 1": CIRCLE 128,80,60: PAUSE 90'],
+  // Step D2: 64 columns and 48 lines of text from BASIC.
+  [51, '*MODE 5: PRINT "MODE 5: 64 COLUMNS, 48 LINES": FOR i=1 TO 300: PRINT i;" ";: NEXT i: PRINT AT 44,40;"PRINT AT 44,40": PAUSE 120'],
+  // Step D3: PLOT, DRAW and CIRCLE on the whole 512 x 384 picture; POINT reads it.
+  [52, '*MODE 5: PLOT 0,0: DRAW 511,367: PLOT 511,0: DRAW -511,367: FOR r=20 TO 140 STEP 20: CIRCLE INK 8+r/20;256,184,r: NEXT r: PRINT AT 0,0;"PLOT, DRAW, CIRCLE ON 512 X 384": PRINT "POINT (0,0) IS ";POINT (0,0): PAUSE 150'],
+  [53, '*MODE 3: FOR i=1 TO 6: PRINT INK i;"MODE 3: 64 COLUMNS, 24 LINES. ";: NEXT i: CIRCLE 256,80,70: PLOT 56,80: DRAW 400,0: PAUSE 120'],
   // Step B: two inks in one character cell, OVER 1, no colour clash.
   [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
   // B2: a window in the QL's style, scrolling on its own beside the main screen.

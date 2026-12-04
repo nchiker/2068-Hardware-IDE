@@ -57,7 +57,7 @@ export const DEMOS = [
   { id: 'move', name: 'MOVE in classic BASIC', file: 'basic-move', about: 'Fits added memory. Classic ROM, BASIC: MOVE "PUT",n and MOVE "GET",n.', needs: withMemory, after: '' },
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
-  { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE and *PALETTE.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE 1-5, *PALETTE, 64 columns, drawing.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits the Pi hardware. Machine code. Wire a pin on Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
 ];
 

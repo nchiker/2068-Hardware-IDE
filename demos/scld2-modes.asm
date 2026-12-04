@@ -1,7 +1,7 @@
 ; scld2-modes: the demo for the SCLD 2's bigger screens (step D1). Modes 3, 4, 5 and 6, one after the other, SPACE for
 ; the next: 64 columns of text (command 10), a fan of lines (command 7, stock DRAW's pixels), every colour as boxes
 ; (command 4), a band at the bottom written straight into video memory through slot 5, reaching its last bank with
-; register $48, and a point in each corner (command 8). Then the stock picture again. BASIC cannot use these modes yet.
+; register $48, and a point in each corner (command 8). Then the stock picture again. From BASIC: "Video from BASIC".
 ; Written for TS2068 Hardware Lab (MIT).  Build: node probes/build.mjs scld2-modes
 
 SLOT5   equ $15

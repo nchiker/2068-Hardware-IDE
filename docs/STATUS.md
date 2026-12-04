@@ -1,5 +1,10 @@
 # Status
 
+## Demo for D2 and D3 (2026-12-03)
+- **Video from BASIC** (Demos tab) now also shows mode 5 text (300 numbers, `PRINT AT 44,40`), `PLOT`/`DRAW`/`CIRCLE`
+  on 512 x 384 with `POINT`, and mode 3 colour text with a circle (tall, as 512 x 192 pixels are). Checked by eye in
+  headless Chrome; `commands-more`, `page`, `ui-behaviour` pass. Not tried on a Pi 400.
+
 ## D3 built: graphics in modes 3-6 (2026-12-03, gate G3)
 - **What works:** `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR`, `SCREEN$` on the whole picture in modes 3-6. x 0-511; y 0-175 in
   modes 3 and 4, 0-367 in modes 5 and 6; outside is report B. `*box` and `*copy` take 16-bit numbers. Modes 0-2 are unchanged
