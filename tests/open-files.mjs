@@ -26,7 +26,7 @@ const files = (m) => text(m);
   check('OPEN, INPUT #4;a$, PRINT a$ shows HELLO', /HELLO \| 0 OK/.test(s), s);
   enter(m, '{CLOSE #}4');
   s = enter(m, '{CAT}');
-  check('CAT lists LOG 6', /LOG +6 \|/.test(s), s);
+  check('CAT lists LOG.TAP 6', /LOG.TAP +6 \|/.test(s), s);
   s = enter(m, '{PRINT} #4;"X"');
   check('PRINT #4 after CLOSE: Invalid stream', /Invalid stream/.test(s), s);
 }
@@ -34,7 +34,7 @@ const files = (m) => text(m);
   const m = fresh();
   enter(m, '{OPEN #}4,"c:+log"'); enter(m, '{PRINT} #4;"AB"'); enter(m, '{CLOSE #}4');
   enter(m, '{OPEN #}4,"c:+log"'); enter(m, '{PRINT} #4;"CD"'); enter(m, '{CLOSE #}4');
-  check('c:+name appends: 6 bytes after two appends', /LOG +6 \|/.test(enter(m, '{CAT}')));
+  check('c:+name appends: 6 bytes after two appends', /LOG.TAP +6 \|/.test(enter(m, '{CAT}')));
   enter(m, '{OPEN #}5,"c:log"');
   check('PRINT # to a file open for reading: J', /Invalid I\/O device/.test(enter(m, '{PRINT} #5;"X"')));
   enter(m, '{CLOSE #}5');
@@ -57,6 +57,51 @@ const files = (m) => text(m);
   const m = machineFor({ ...PRESETS[0].slots, memory: 'plus-128k' }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: null });
   const r = enter(m, '{OPEN #}4,"c:x"');
   check('no storage: OPEN # "c:x" is an error, not OK', !/^0 OK|\| 0 OK/.test(r) || /Invalid/.test(r), r);
+}
+{ // MOVE (docs/STEP_E_FORMAT_MOVE.md): files, streams, replace, errors. The typed test first.
+  const m = fresh();
+  enter(m, '{OPEN #}4,"c:log"'); enter(m, '{PRINT} #4;"HELLO"'); enter(m, '{CLOSE #}4');
+  let s = enter(m, '{MOVE} "c:log" {TO} "c:copy"');
+  check('MOVE "c:log" TO "c:copy": 0 OK', last(s) === '0 OK, 0:1', s);
+  s = enter(m, '{CAT}');
+  check('CAT lists COPY.TAP and LOG.TAP, 6 bytes each', /COPY.TAP +6 \| LOG.TAP +6/.test(s), s);
+  s = enter(m, '{MOVE} "c:copy" {TO} #2');
+  check('MOVE "c:copy" TO #2 shows HELLO on the screen', /HELLO \| 0 OK/.test(s.slice(s.indexOf('bytes free'))), s);
+  enter(m, '{OPEN #}5,"c:copy"'); enter(m, '{OPEN #}6,"c:two"');
+  s = enter(m, '{MOVE} #5 {TO} #6');
+  enter(m, '{CLOSE #}5'); enter(m, '{CLOSE #}6');
+  check('MOVE #5 TO #6 (stream to stream, files): 0 OK and TWO.TAP is 6 bytes', last(s) === '0 OK, 0:1' && /TWO.TAP +6/.test(enter(m, '{CAT}')), s);
+  enter(m, '{OPEN #}4,"c:big"'); enter(m, '{PRINT} #4;"A LONGER TEXT THAN BEFORE"'); enter(m, '{CLOSE #}4');
+  enter(m, '{MOVE} "c:big" {TO} "c:copy"');
+  check('MOVE onto a file that exists replaces it (COPY.TAP is now 26 bytes)', /COPY.TAP +26/.test(enter(m, '{CAT}')));
+  s = enter(m, '{MOVE} "c:nothere" {TO} "c:x"');
+  check('a missing source: F, and no destination made', /Invalid file name/.test(s) && !/X.TAP/.test(enter(m, '{CAT}')), s);
+  check('a closed stream: O Invalid stream', /Invalid stream/.test(enter(m, '{MOVE} "c:copy" {TO} #9')));
+  check('stream 99: B Integer out of range', /Integer out of range/.test(enter(m, '{MOVE} "c:copy" {TO} #99')));
+  check('tape is not a source: J', /Invalid I\/O device/.test(enter(m, '{MOVE} "t:x" {TO} "c:y"')));
+  enter(m, '{OPEN #}4,"c:log"'); enter(m, '{PRINT} #4;"HELLO"'); enter(m, '{CLOSE #}4');
+  const open0 = m.added.storage.handles.filter((h) => h.state && h.state !== 'closed' && h.state !== 'free').length;
+  void open0;
+  enter(m, '10 {MOVE} "c:log" {TO} "c:fromprog"');
+  check('in a program line: RUN copies', /0 OK/.test(enter(m, '{RUN}')) && /FROMPROG.TAP +6/.test(enter(m, '{CAT}')));
+  const open = m.added.storage.handles.filter((h) => h.state && h.state !== 'closed' && h.state !== 'free').length;
+  check('no handle left open', open === 0, String(open));
+}
+{ // A file of many pieces, copied byte for byte (the file-to-file path moves 256 bytes at a time); and to a stream of the screen's text.
+  const m = fresh();
+  enter(m, '{SAVE} "c:src" {CODE} 16384,5000');
+  const src = host(m).get('SRC.TAP');
+  check('SAVE ... CODE 16384,5000 made a file of more than 5,000 bytes', src && src.length > 5000, String(src?.length));
+  const s = enter(m, '{MOVE} "c:src" {TO} "c:dst"');
+  const dst = host(m).get('DST.TAP');
+  check('MOVE of a 5K file: 0 OK and every byte the same', last(s) === '0 OK, 0:1' && dst && dst.length === src.length && dst.every((v, i) => v === src[i]), s);
+  enter(m, '{MOVE} "c:src" {TO} "c:src"');
+  const again = host(m).get('SRC.TAP');
+  check('MOVE of a file onto itself leaves it the same', again && again.length === src.length && again.every((v, i) => v === src[i]));
+}
+{ // A number where a name or # belongs is stock's own syntax error (the ? marker), as for every statement we do not take.
+  const m = fresh();
+  check('MOVE 1 TO "c:y": stock marks the error', /MOVE +1 \?/.test(enter(m, '{MOVE} 1 {TO} "c:y"')));
 }
 void host; void files;
 done();

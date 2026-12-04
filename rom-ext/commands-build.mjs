@@ -36,6 +36,7 @@ const RELIED_ON = {
   0x134E: [0x2A, 0x61, 0x5C],                        // X_CALC
   0x1946: [0xD0, 0xC0, 0xC4, 0xC8],                  // the keyword table's offsets for CAT, FORMAT, MOVE, ERASE: the hardware notes a read of each
   0x1A45: [0xCD, 0x4E, 0x13],                        // the start of a statement: the hardware forgets the note
+  0x11E1: [0xD9, 0xE5],                              // INCH: EXX, PUSH HL
   0x25C8: [0x06, 0xCF],                              // CAT's routine (class 5): LD B,$CF
   0x25D4: [0x06, 0xD2],
   0x146C: [0x28, 0x04, 0xCF, 0x12, 0xCF, 0x0E],      // OPCHAN: JR Z (a one-letter name), then RST 8 "J" (the OPEN door, $146E) and RST 8 "F"

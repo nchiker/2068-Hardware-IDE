@@ -46,11 +46,15 @@ OPENENTRY equ $202D             ; bank 3: the OPEN door's entry (core/command-hw
 STRDRV    equ $2030
 TOKCAT    equ $CF               ; the keyword tokens
 TOKERASE  equ $D2
+TOKMOVE   equ $D1
+TOKFORMAT equ $D0
+TOKTO     equ $CC
 TOKTHEN   equ $CB
 TOKREM    equ $EA
 LEAVENOW  equ LEAVEAT-6
 ; The reports a bank raises itself (the byte after RST 8)
 REPORTD   equ $0C               ; "D BREAK - CONT repeats"
+REPORTO   equ $17               ; "O Invalid stream"
 REPORTF   equ $0E               ; "F Invalid file name"
 REPORTJ   equ $12               ; "J Invalid I/O device"
 REPORT4   equ $03               ; "4 Out of memory"

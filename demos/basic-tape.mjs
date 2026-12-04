@@ -17,7 +17,7 @@ const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RES
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
   ['SCREEN$', 0xAA], ['SAVE', 0xF8], ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
   ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
-  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4]];
+  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4], ['OPEN #', 0xD3], ['INPUT', 0xEE]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -111,7 +111,10 @@ export const FILES_DEMO = [
   [50, 'LOAD "c:ret" CODE: LET p=PEEK 40000'],
   [60, 'LOAD "c:demo" SCREEN$: PRINT AT 21,0;"PEEK 40000 IS ";p: PAUSE 150'],
   [80, 'CLS: PRINT "FILES ON C:": CAT: PAUSE 150'],
-  [90, 'ERASE "c:demo": ERASE "c:ret": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
+  [82, 'CLS: PRINT "A LOG WITH OPEN #": OPEN #4,"c:log": FOR i=1 TO 3: PRINT #4;"LOG LINE ";i: NEXT i: CLOSE #4'],
+  [84, 'OPEN #4,"c:log": FOR i=1 TO 3: INPUT #4;a$: PRINT "READ BACK: ";a$: NEXT i: CLOSE #4: PAUSE 120'],
+  [86, 'MOVE "c:log" TO "c:log2": PRINT "MOVE MADE LOG2.TAP": MOVE "c:log2" TO #2: PAUSE 150'],
+  [90, 'ERASE "c:demo": ERASE "c:ret": ERASE "c:log": ERASE "c:log2": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
   [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 
 export function assemble() {

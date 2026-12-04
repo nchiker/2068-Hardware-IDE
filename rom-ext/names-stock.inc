@@ -17,6 +17,7 @@ REPORTK   equ $23EE             ; "K Invalid colour"
 STKA      equ $30E6             ; put A on the calculator's stack
 EXPRN     equ $2854             ; read any expression onto the calculator's stack (FLAGS bit 6: numeric)
 CHOOSESTREAM equ $1230          ; make stream A the current one ($FD: the lower lines)
+INCH      equ $11E1             ; one character from the current channel: carry and A = it; NC Z = none yet; NC NZ = the end
 PRINTA    equ $0010             ; print A on the current stream
 X_CALC    equ $134E             ; reset the calculator's stack and memory pointers (start of every statement)
 CLASS5GO  equ $25D6             ; CAT's, FORMAT's, MOVE's and ERASE's class 5 routines after LD B,token

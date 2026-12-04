@@ -1,5 +1,6 @@
 # Status
 
+- **E5 finished: MOVE, demo, speed.** `MOVE "c:a" TO "c:b"`, `MOVE "c:a" TO #n`, `MOVE #n TO "c:b"`, `MOVE #n TO #m` (door: stock's syntax error at `$0008`, as plain CAT; code above the gate in F3; file to file 256 bytes at a time, replaces an existing file, tape/`t:` is J, closed stream O, stream over 15 B); `OPEN #` names now get `.TAP` like every other word (`c:log` is LOG.TAP, so `ERASE "c:log"` finds it). `open-files` 31 checks. Speed (`open-speed`): 2,000 characters `PRINT #4` to a file 112 frames, to the screen 386 frames; MOVE of 16K c: to c: 8 frames. The "Files on c:" demo now logs three lines with `OPEN #`, reads them back, `MOVE`s the file (looked at). F3 free: below the gate 673, above 2196. Not tried on a Pi 400.
 - **Owner's decision (E4):** `tests/scld2-tape.mjs` keeps real tape for mode 1 only; modes 2, 3 and 6 make the same checks through `c:` (41 checks); full tape for others with `TAPE_MODES=2,3,6`. Demos list made compact (3 px rows) so the Demos panel fits at 1024x600 (`page` 110, `ui-layout` 173 pass; `storage-lab` 42 passes in the main checkout).
 ## E4 and E5 built (2026-12-04, builder; parts of E4-E6)
 - **E4 pictures:** `*save "c:name" screen` / `*load "c:name" screen` in modes 1-6, through F1's `tapecall` switch (command hardware byte 2) and bank 3's PICOPEN/PICOUT/PICIN; `picture-files` 26 checks. Not tried on a Pi 400.

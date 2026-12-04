@@ -371,13 +371,15 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
     if (shots === 0 && /SCREEN CLEARED/.test(t)) { shot('files-demo-cleared'); shots = 1; }
     else if (shots === 1 && /PEEK 40000 IS/.test(t)) { shot('files-demo-loaded'); shots = 2; }
     else if (shots === 2 && /DEMO\.TAP.*RET\.TAP.*bytes free/.test(t)) { shot('files-demo-cat'); shots = 3; }
+    else if (shots === 3 && /READ BACK: LOG LINE 3/.test(t)) { shot('files-demo-log'); shots = 4; }
+    else if (shots === 4 && /MOVE MADE LOG2.TAP.*LOG LINE 3/.test(t)) { shot('files-demo-move'); shots = 5; }
   }
   run(m, 20);
   shot('files-demo-end');
   const screen = text(m);
   check('the demo runs to its end with no key to press (c: skips the prompt), and says the files were erased', keys === 0 && /ERASED/.test(screen) && /FILES ARE KEPT AS TAPES/.test(screen) && /STOP statement/.test(screen), `${keys} ${screen}`);
   check('the demo left no file and the part is idle and stock is back', host.names().length === 0 && idle(m) && m.added.memory.command === null, `${host.names()}`);
-  check('the listing in the middle showed both files (DEMO.TAP and RET.TAP)', shots === 3, `${shots}`);
+  check('the listing, the log read back and the MOVE all showed on the screen', shots === 5, `${shots}`);
 }
 
 done();

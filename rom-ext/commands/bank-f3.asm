@@ -984,6 +984,8 @@ wordsgo:
         jr z,.ours
         cp TOKERASE
         jr z,.ours
+        cp TOKMOVE
+        jr z,.ours
         ld a,c                  ; not ours: the error entry goes on as stock's (its four registers are on the stack); a class 5 entry cannot be here
         or a
         jp z,pass
@@ -1007,6 +1009,8 @@ wordsgo:
         ld a,c
         cp TOKCAT
         jp z,cat
+        cp TOKMOVE
+        jp z,move
         jp erase
 ; The stack: the kind, our four registers, stock's class 5 return. Go on in stock's routine with B = the word's token, as if we were not here.
 class5pass:
@@ -1509,7 +1513,7 @@ picin:  ld b,a
 ; Stock's OPCHAN ends a name of 0 or 2 or more characters with RST 8 "J" at $146E. The command hardware (core/command-hw.js, door 7) shows bank 3 there when $146E
 ; follows the JR at $146C (a longer name, not a single unknown letter), with BC = the length less one, DE = the text, the stream's place in STRMS on top of the stack
 ; (then OPCHAN's return, $1461). A name that starts "c:" (and is free: its stream is closed) is a file: one that exists opens for reading, a new one for writing,
-; "c:+name" appends; the name is as typed (8.3, no .TAP added). Anything else goes on to stock's J. The stream gets a channel of ours (bank 0's CHANOPEN), letter F; its
+; "c:+name" appends; the name is as everywhere in E (8.3, .TAP added when it has no dot). Anything else goes on to stock's J. The stream gets a channel of ours (bank 0's CHANOPEN), letter F; its
 ; driver is strdrv below; the record's two spare bytes hold the handle and the direction (0 read, 1 write). At most 3 files at once (handles 0-2; handle 3 is the tape
 ; door's): the fourth is J. The program's chosen handle is kept in the command hardware's byte 3 and put back. Reports (F, J, 4, D) are raised after that.
 STREAMLETTER equ 'F'
@@ -1695,15 +1699,7 @@ peekgo: add hl,sp
 opencmd:
         push af
         call peeknamex
-        ld a,ST_DATA
-        out (SELECT),a
-        ld c,DATA
-.n:     ld a,(hl)
-        out (DATA),a
-        inc hl
-        djnz .n
-        xor a
-        out (DATA),a
+        call sendname
         pop af
         call sendcmd
         call waitbusy
@@ -1815,5 +1811,424 @@ codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"
+
+; ---- MOVE (step E5; docs/STEP_E_FORMAT_MOVE.md) ---------------------------------------------------------------------------------
+; Above the gate. MOVE "c:a" TO "c:b" | MOVE "c:a" TO #n | MOVE #n TO "c:b" | MOVE #n TO #m: copy until the end of the source. Stock refuses these (its syntax
+; wants a comma), so they come by the plain words' error door (wordsgo). The statement is read here: each side is #number or a string; TO between; then
+; ends (a line being checked is handed back to stock). At run time the two are taken off the calculator's stack (the destination first), the source file is
+; opened first (so a missing source leaves the destination alone) and then the destination (OPEN_WRITE: a file that exists is replaced when it is closed).
+; Bytes go one at a time: a file by the part's data register, a stream by stock's INCH and RST $10 (the stream is chosen each time). The end of a file
+; ends the copy; a stream's end (INCH: NC NZ) too. SPACE is BREAK. A failure closes what was opened and reports as the part's errors do. Tape is not an end.
+; State (the command hardware's 256 bytes): per side a kind (0 file, 1 stream) and five bytes: stream number, the name's place, its length.
+MVSK      equ 6                 ; the source's kind, the destination's, then the two sides' five bytes, then the two handles opened (FF = none)
+MVDK      equ 7
+MVS       equ 8                 ; source: stream, text (2), length (2)
+MVD       equ 13
+MVSH      equ 18
+MVDH      equ 19
+move:   rst $18
+        call mvarg
+        ld c,a
+        ld b,MVSK
+        call putvar
+        rst $18
+        cp TOKTO
+        jp nz,nonsense
+        rst $20
+        call mvarg
+        ld c,a
+        ld b,MVDK
+        call putvar
+        call ends
+        ld b,MVDK
+        call getvar
+        ld b,MVD
+        call mvpop
+        ld b,MVSK
+        call getvar
+        ld b,MVS
+        call mvpop
+        call savehandle
+        ld c,$FF
+        ld b,MVSH
+        call putvar
+        ld c,$FF
+        ld b,MVDH
+        call putvar
+        ld b,MVSK
+        call getvar
+        or a
+        jr nz,.sdone
+        ld b,MVS+1
+        call get16
+        push hl
+        ld b,MVS+3
+        call get16
+        ld b,h
+        ld c,l
+        pop hl
+        ld a,C_OPENR
+        call mvopen
+        jp c,mvfail
+        ld c,a
+        ld b,MVSH
+        call putvar
+.sdone: ld b,MVDK
+        call getvar
+        or a
+        jr nz,.loop
+        ld b,MVD+1
+        call get16
+        push hl
+        ld b,MVD+3
+        call get16
+        ld b,h
+        ld c,l
+        pop hl
+        ld a,C_OPENW
+        call mvopen
+        jp c,mvfail
+        ld c,a
+        ld b,MVDH
+        call putvar
+        ld b,MVSK
+        call getvar
+        or a
+        jr nz,.loop
+        call copyfiles          ; file to file: a piece of up to 256 bytes at a time
+        jp c,mvfail
+        jr .end
+.loop:  ld a,$7F
+        in a,($FE)
+        rra
+        ld a,REPORTD
+        jp nc,mvfail
+        call getb
+        jr c,.have
+        jr z,.end
+        jp mvfail
+.have:  call putb
+        jp c,mvfail
+        jr .loop
+.end:   ld b,MVDH
+        call getvar
+        cp $FF
+        jr z,.nodst
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+        ld a,C_CLOSE
+        call stcmd
+        jp c,mvfail
+        ld c,$FF
+        ld b,MVDH
+        call putvar
+.nodst: call mvcloseall
+        call restorehandle
+        ld a,2
+        CALLSTOCK CHOOSESTREAM
+        DONE
+; Read one side's argument: A = its first character. Out: A = 0 a string, 1 a stream number (after the #). Not what it says: Nonsense.
+mvarg:  cp '#'
+        jr z,.s
+        CALLSTOCK EXPRN
+        bit 6,(iy+1)
+        jp nz,nonsense
+        xor a
+        ret
+.s:     rst $20
+        CALLSTOCK EXPRN
+        bit 6,(iy+1)
+        jp z,nonsense
+        ld a,1
+        ret
+; Take one side off the calculator's stack: A = its kind, B = where its five bytes are. A stream must be 0-15 and open (B, O); a name starts "c:" (J else,
+; for now) and is 1-12 characters after it (F). Raised before anything is opened.
+mvpop:  push bc
+        or a
+        jr z,.str
+        CALLSTOCK FP2A
+        jr c,.range
+        jr nz,.range
+        cp 16
+        jr nc,.range
+        push af
+        add a,3
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,STRMS
+        add hl,de
+        ld a,(hl)
+        inc hl
+        or (hl)
+        jr z,.closed
+        pop af
+        pop bc
+        ld c,a
+        jp putvar
+.range: GOSTOCK REPORTB
+.closed: ld l,REPORTO
+        GOSTOCK RAISE
+.str:   call getstring
+        call prefixed
+        jp nz,refused
+        ld a,b
+        or a
+        jr nz,.bad
+        ld a,c
+        cp 15
+        jr nc,.bad
+        cp 3
+        jr c,.bad
+        pop hl                  ; H = where the five bytes are
+        ld a,h
+        ex de,hl                ; HL = the text
+        push bc                 ; the length
+        ld b,a
+        inc b
+        call put16              ; the text's place, then (B is two on) the length
+        pop hl
+        inc b
+        jp put16
+.bad:   ld l,REPORTF
+        GOSTOCK RAISE
+; HL stored at the vars B and B+1 (B moves on by one). Loses A, C.
+put16:  ld c,l
+        call putvar
+        inc b
+        ld c,h
+        jp putvar
+; HL = the vars B and B+1. Loses A.
+get16:  call getvar
+        ld l,a
+        inc b
+        call getvar
+        ld h,a
+        ret
+; A file named by HL (the "c:" included), BC long, opened with the command A on a closed handle. Out: NC and A = the handle; or carry and A = the report.
+mvopen: push af
+        push hl
+        push bc
+        call freehandle
+        pop bc
+        pop hl
+        jr nc,.have
+        pop af
+        ld a,REPORTJ
+        scf
+        ret
+.have:  inc hl
+        inc hl
+        ld a,c
+        sub 2
+        ld b,a
+        call sendname
+        pop af
+        call stcmd
+        jr c,.fail
+        ld a,ST_HANDLE
+        call getreg
+        or a
+        ret
+.fail:  push af
+        ld a,C_CLOSE
+        call stcmdq
+        pop af
+        scf
+        ret
+; Close the handles MOVE has open (a clean-up: SPACE does not stop it).
+mvcloseall:
+        ld b,MVSH
+        call .one
+        ld b,MVDH
+.one:   call getvar
+        cp $FF
+        ret z
+        push bc
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+        ld a,C_CLOSE
+        call stcmdq
+        pop bc
+        ld c,$FF
+        jp putvar
+; The report A: what was opened is closed, the program's handle is back.
+mvfail: push af
+        call mvcloseall
+        call restorehandle
+        ld a,2
+        CALLSTOCK CHOOSESTREAM
+        pop af
+        ld l,a
+        GOSTOCK RAISE
+; File to file in pieces: up to 256 bytes (the part's buffer) read to the stack, then written, until the end of the source. Out: carry and A = the report if it failed.
+copyfiles:
+.next:  ld b,MVSH
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+        call waitdata
+        jr nc,.got
+        push af
+        ld a,ST_STAT
+        call getreg
+        and (1 << B_ERROR) | (1 << B_EOF)
+        cp 1 << B_EOF
+        jr z,.eof               ; the end, no failure
+        pop af
+        scf
+        ret
+.eof:   pop af
+        or a
+        ret
+.got:   ld d,b
+        ld e,c                  ; DE = the bytes to copy (1-256)
+        ld hl,-256
+        add hl,sp
+        ld sp,hl
+        ld a,ST_DATA
+        out (SELECT),a
+        ld b,e                  ; (256 is 0 here)
+        ld c,DATA
+        inir
+        ld hl,0
+        add hl,sp
+.w:     push hl
+        ld b,MVDH
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+        pop hl
+        call waitdata           ; BC = the room
+        jr c,.werr
+        push hl
+        ld h,b
+        ld l,c
+        or a
+        sbc hl,de
+        pop hl
+        jr nc,.all              ; room for all that is left
+        ld a,ST_DATA
+        out (SELECT),a
+        ld b,c
+        ld c,DATA
+        push bc
+        otir
+        pop bc
+        ld a,e
+        sub b
+        ld e,a
+        jr nc,.w
+        dec d
+        jr .w
+.all:   ld a,ST_DATA
+        out (SELECT),a
+        ld b,e
+        ld c,DATA
+        otir
+        ld hl,256
+        add hl,sp
+        ld sp,hl
+        jr .next
+.werr:  ld hl,256
+        add hl,sp
+        ld sp,hl
+        scf
+        ret
+; The next byte from the source. Out: carry and A = the byte; NC and Z = the end; NC and NZ = a failure, A = the report.
+getb:   ld b,MVSK
+        call getvar
+        or a
+        jr nz,.stream
+        ld b,MVSH
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+.again: call waitbusy
+        jr c,.err
+        ld a,ST_STAT
+        call getreg
+        bit B_ERROR,a
+        jr z,.ne
+        ld a,ST_ERR
+        call getreg
+        call maperr
+        jr .err
+.ne:    ld a,ST_AVL
+        call getreg
+        ld c,a
+        ld a,ST_AVH
+        call getreg
+        or c
+        jr z,.eof
+        ld a,ST_DATA
+        out (SELECT),a
+        in a,(DATA)
+        scf
+        ret
+.eof:   ld a,ST_STAT
+        call getreg
+        bit B_EOF,a
+        jr nz,.end
+        ld a,$7F
+        in a,($FE)
+        rra
+        jr c,.again
+        call abort
+.err:   or a
+        ret
+.end:   xor a
+        ret
+.stream: ld b,MVS
+        call getvar
+        CALLSTOCK CHOOSESTREAM
+.try:   CALLSTOCK INCH
+        ret c
+        jr z,.wait
+        xor a
+        ret
+.wait:  ld a,$7F
+        in a,($FE)
+        rra
+        jr c,.try
+        ld a,REPORTD
+        or a
+        ret
+; The byte A to the destination. Out: carry and A = the report if it failed.
+putb:   push af
+        ld b,MVDK
+        call getvar
+        or a
+        jr nz,.stream
+        ld b,MVDH
+        call getvar
+        ld c,a
+        ld b,ST_HANDLE
+        call setreg
+        call waitdata
+        jr c,.err
+        ld a,ST_DATA
+        out (SELECT),a
+        pop af
+        out (DATA),a
+        or a
+        ret
+.err:   pop bc
+        scf
+        ret
+.stream: ld b,MVD
+        call getvar
+        CALLSTOCK CHOOSESTREAM
+        pop af
+        CALLSTOCK PRINTA
+        or a
+        ret
+mvend:
+        ASSERT $ <= $3C89
         ds $4000-$, $FF
         SAVEBIN "bank-f3.bin", $2000, $2000
