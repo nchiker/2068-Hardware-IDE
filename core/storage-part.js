@@ -48,6 +48,21 @@ export function storageName(text) {
   return /^[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?$/.test(name) ? name : null;
 }
 
+// A name a PC file brings, made into one the 2068 can use (decision 10: the Files panel converts it and says so, or refuses it).
+// Capitals; a character that is not A-Z 0-9 _ - becomes _ in the name and is dropped from the extension; 8 and 3 characters
+// at most; the last dot starts the extension. null: nothing is left to call it (".profile", or no letter at all).
+// { name, changed }: changed is false when only the case differed (the machine folds case silently).
+export function convertName(original) {
+  const text = String(original).split(/[\\/]/).pop().trim().toUpperCase();
+  const dot = text.lastIndexOf('.');
+  if (dot === 0 || text === '') return null;
+  const base = (dot > 0 ? text.slice(0, dot) : text).replace(/[^A-Z0-9_-]/g, '_').slice(0, 8);
+  const extension = dot > 0 ? text.slice(dot + 1).replace(/[^A-Z0-9_-]/g, '').slice(0, 3) : '';
+  if (base.replace(/_/g, '') === '') return null;                                   // nothing but filler: no name at all
+  const name = extension ? `${base}.${extension}` : base;
+  return { name, changed: name !== String(original).split(/[\\/]/).pop().trim().toUpperCase() };
+}
+
 const isError = (r) => r !== null && typeof r === 'object' && !(r instanceof Uint8Array) && typeof r.error === 'number';
 
 function newHandle() {

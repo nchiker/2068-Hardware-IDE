@@ -452,7 +452,7 @@ export function createLab(app) {
   });
   onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); app.refresh(); });
   showAbout();
-  group(['machine', 'demos', 'look', 'compare'], tab, (name) => { tab = name; });
+  group(['machine', 'demos', 'media', 'look', 'compare'], tab, (name) => { tab = name; });
   group(['memory', 'video', 'pi'], sub, (name) => { sub = name; });
   show();
 

@@ -9,6 +9,8 @@ import { openStore } from './store.js';
 import { createLab, machineName } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
+import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk-host.js';
+import { createFilesPanel } from './files-panel.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -30,10 +32,11 @@ frameCanvas.width = canvas.width; frameCanvas.height = canvas.height;
 let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
+let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
-const settings = { muted: false, joystick: false, slots: stockConfig().slots };
+const settings = { muted: false, joystick: false, media: true, slots: stockConfig().slots };
 const stats = { frames: 0, samples: 0, audible: 0 };
 
 // One line at the bottom. A long one can be opened (click it) to grow upward over the picture; an error opens itself.
@@ -63,7 +66,7 @@ function buildMachine() {
   // Your own ROM files never get the "*" commands: they are made for the stock ROM's own addresses.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
-  machine = machineFor(settings.slots, roms, { piHost });
+  machine = machineFor(settings.slots, roms, { piHost, storageHost: diskHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
@@ -188,6 +191,7 @@ function refresh() {
 
 let last = performance.now(), owed = 0;
 const tapePlaying = () => machine.tape.state === 'playing';
+const tapeLine = () => (files.tape ? `${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})` : 'No tape. Load… takes one.');
 
 function pump() {
   if (paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
@@ -232,7 +236,7 @@ function showStatus(now) {
   const parts = [];
   parts.push(paused ? 'Paused' : held ? 'Waiting while Compare runs' : tapePlaying() ? 'Loading…' : `${speed}%`);
   if (files.cartridge) parts.push(`Cartridge: ${files.cartridge.name}`);
-  if (files.tape) parts.push(`Tape: ${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})`);
+  if (files.tape) parts.push(`Tape: ${tapeLine()}`);
   if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);
   // How many times over this computer could run the machine on screen, drawing included.
   if (!paused && !held && workMs > 0) parts.push(`${(1000 / FRAME_HZ / workMs).toFixed(1)}× to spare`);
@@ -653,6 +657,11 @@ async function start() {
   const info = await bridgeInfo();
   piPretend = !info.bridge;
   piHost = info.bridge ? createBridgeHost({ real: info.real }) : createPretendPi();
+  // The files on c: are the Pi's folder when the bridge has one, else this browser's own store (one key per file).
+  const onPi = info.bridge && info.files === true;
+  diskHost = await createDiskHost(onPi ? bridgeBacking(new URL('../pi/', import.meta.url).href) : await indexedBacking(store), { capacity: CAP_BYTES });
+  diskHost.setMedia(settings.media !== false);
+  const persisted = onPi ? true : store.available && await store.persist();
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();
@@ -671,6 +680,11 @@ async function start() {
     },
   });
   wireControls();
+  filesPanel = createFilesPanel({
+    host: diskHost, say, tapeLine, persisted, cap: '64 MB',
+    kept: onPi ? 'pi' : store.available ? 'browser' : 'none',
+    setMediaOn(on) { diskHost.setMedia(on); settings.media = on; store.set('settings', settings); },
+  });
   showSettings();
   draw();
   initSound(FRAME_HZ, (error, ready) => {
@@ -701,6 +715,8 @@ async function start() {
     get spare() { return workMs > 0 ? 1000 / FRAME_HZ / workMs : 0; },
     openMachine,
     get pi() { return piHost; },
+    get disk() { return diskHost; },
+    get filesPanel() { return filesPanel; },
     get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
     get typing() { return typing.length > 0; },
     get typedSince() { return typedSince; },

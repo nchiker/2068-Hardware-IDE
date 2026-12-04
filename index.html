@@ -54,6 +54,7 @@
   <div role="tablist" class="tabs" id="tabs" aria-label="Lab panel">
     <button role="tab" id="tab-machine" aria-controls="machine-panel" aria-selected="true">Machine</button>
     <button role="tab" id="tab-demos" aria-controls="demos-panel" aria-selected="false">Demos</button>
+    <button role="tab" id="tab-media" aria-controls="media-panel" aria-selected="false">Media</button>
     <button role="tab" id="tab-look" aria-controls="look-panel" aria-selected="false">Look</button>
     <button role="tab" id="tab-compare" aria-controls="compare-panel" aria-selected="false">Compare</button>
   </div>
@@ -80,6 +81,17 @@
     <section id="demos-panel" role="tabpanel" aria-labelledby="tab-demos" hidden>
       <div id="demo-list"></div>
       <p class="hint two">A demo restarts the machine and may fit more hardware. It is a tape the app loads for you.</p>
+    </section>
+
+    <section id="media-panel" role="tabpanel" aria-labelledby="tab-media" hidden>
+      <h2>Tape</h2>
+      <p id="tape-line" class="hint one"></p>
+      <h2>Files on c:</h2>
+      <div class="row"><button id="media-on" aria-pressed="true" title="Off is like pulling the card out: programs get error 1.">Media on</button><button id="add-files">Add…</button></div>
+      <div id="files" class="drop" role="list" aria-label="Files on c:. Drop files here."></div>
+      <p class="hint two">Drop files here, or Add…. A name that is not 8.3 is changed, and the message line says so.</p>
+      <p id="files-free" class="hint two"></p>
+      <input type="file" id="files-input" multiple hidden>
     </section>
 
     <section id="look-panel" role="tabpanel" aria-labelledby="tab-look" hidden>

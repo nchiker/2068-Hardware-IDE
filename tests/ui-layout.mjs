@@ -18,7 +18,7 @@ const choose = async (id, value) => {
 };
 const tab = (name) => browser.click(`#tab-${name}`);
 const look = async (name) => { await tab('look'); await tab(name); };
-const TABS = [['machine'], ['demos'], ['look', 'memory'], ['look', 'video'], ['look', 'pi'], ['compare']];
+const TABS = [['machine'], ['demos'], ['media'], ['look', 'memory'], ['look', 'video'], ['look', 'pi'], ['compare']];
 const tabName = ([a, b]) => (b ? `${a}-${b}` : a);
 const openTab = async ([a, b]) => { await tab(a); if (b) await tab(b); };
 

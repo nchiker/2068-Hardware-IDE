@@ -499,3 +499,7 @@ cartridge in chunk 0 (door conditions, `homeIn`).
   on reset/`NEW`**, or a BREAK between header and data sends the next tape block to the file. Tests: end of file under `LOAD`, BREAK during the wait, then a tape `SAVE`.
 - **5, 6, 7, 9, 10:** build check, dispatcher cost, interrupt count, numbers (19 bytes, `$3C88` `RET`, `$5C20` stream pointer, I marks) and the mode 2 and 5 print: done above and in the tests.
 
+
+## 12. E2 results (built 2026-12-04 by a Sonnet builder; V = run in a test)
+Details and the six differences are in `STORAGE.md`, "E2 as built". In short: the Media place is a **new fifth tab** (the page had no tape place); the part got an optional **`host.flush`** call
+(E1 core change, 3 checks) so only the FLUSH command keeps a file; the bridge folder is **off unless `--files DIR`** and the kiosk autostart is **not changed**; no card script exists, the partition steps are in `PI_HARDWARE.md`. Tests: `storage-pi` 53, `storage-lab` 30 (V). **Not tried on a Pi 400.**

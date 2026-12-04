@@ -1,8 +1,8 @@
-# Storage: the part, registers `$C0-$CF` (step E1, built 2026-12-04)
+# Storage: the part, registers `$C0-$CF` (step E1 built 2026-12-04; the browser and the Pi, step E2, built 2026-12-04)
 
 **Invented hardware.** Nothing here exists on a real TS2068; no part of it is documented, measured or taken from another
 emulator (`ACCURACY.md`). Plan: `STEP_E_PLAN.md` (sections 2, 3, 6, 7). Code: `core/storage-part.js`. **Not tried on a Pi 400.**
-This is E1: the part and its machine-code interface. No BASIC word uses it yet (E3 on).
+This is E1 (the part and its machine-code interface) and E2 (the page's Files panel, the browser's store, the Pi bridge's folder). No BASIC word uses it yet (E3 on).
 
 ## What it is
 Files by name, 8.3 only (`A-Z 0-9 _ -`, capitals, no folders). Four handles; each has **two 256-byte buffers**, so a refill
@@ -71,11 +71,11 @@ and choose handle 0; **files already written to the host stay, what was still in
 Every call returns a result, `{ error: code }`, or `PENDING`. A PENDING call is asked again at the next register access **and once a frame** (`part.tick`, called by the register ports part's `onFrame`, which the machine calls at every frame end), so a program that never touches the part still gets its flushes and refills done. `now` is the time in master
 ticks. `status()` -> `{ media, readOnly }`; `open(name, 'read'|'write'|'append', now)` -> `{ file, size }`; `read(file, n, now)`;
 `write(file, bytes, now)`; `close(file, now)`; `erase(name, now)`; `dir(from, n, now)` -> `{ entries, more }`; `info(now)` -> `{ free }`;
-`reset()` and `abort()` optional in the simulator; **E2's real hosts (IndexedDB, bridge) must have both**: ABORT or reset while a call is still PENDING must cancel it, or it may finish inside the host later (the memory host cannot). Hosts built: `createMemoryDisk(files, { capacity })` (answers at once, 64 MB; `setMedia(false)` is the
+`flush(file, now)` is optional (E2): the **FLUSH command** calls it after it has written the buffer, never a full buffer going out by itself; `reset()` and `abort()` optional for the memory host; **E2's real hosts (IndexedDB, bridge) have both (`app/disk-host.js`)**: ABORT or reset while a call is still PENDING must cancel it, or it may finish inside the host later (the memory host cannot). Hosts built: `createMemoryDisk(files, { capacity })` (answers at once, 64 MB; `setMedia(false)` is the
 "no card" control and test hook, `setReadOnly`), `createSlowDisk(inner, delay)`, `createFailingDisk(inner, { method, after, code })` (tests).
 The part's own busy times are **invented**: open 4,000 T, one 256-byte fill or flush 1,500 T, DIR 4,000 T, erase 4,000 T,
 close 1,500 T, info 1,000 T (`BUSY_VT`; `busy: 0` makes them 0). Not measured on any card.
-The Media control in the lab's page (Media, beside tape) is E2; E1 has the hook only.
+The Media control is in the lab's page (E2, below).
 
 ## How it could be built in an FPGA (not designed, nothing measured)
 Decision 6 (owner, 2026-12-04): a helper behind these fixed registers; an outside microcontroller recommended, a soft core the other option.
@@ -100,8 +100,8 @@ Decision 6 (owner, 2026-12-04): a helper behind these fixed registers; an outsid
 - *Alternative weighed:* a bare SPI register with FAT on the Z80 (DivMMC style). The owner chose file level (4.8).
 
 ## What stands behind it in each form
-Simulator (built, E1): `createMemoryDisk`, files in memory only (persistence in the browser is E2). Pi 400: one folder on a separate small
-FAT partition through the bridge (E2; not built, not tried on a Pi 400). FPGA: above (not designed).
+Simulator: `createMemoryDisk` (E1, tests), and in the page `app/disk-host.js` over IndexedDB (E2, built). Pi 400: one folder on a separate small
+FAT partition through the bridge (E2, built and tested against a temporary folder; **not tried on a Pi 400**). FPGA: above (not designed).
 
 ## Demo and speed test
 - `demos/storage-hw.asm` (tape `demos/storage-hw.tap`): draws a test picture, saves the 6,912 bytes of the screen to `SCREEN.SCR`, clears
@@ -122,3 +122,36 @@ FAT partition through the bridge (E2; not built, not tried on a Pi 400). FPGA: a
   `INIR` alone is 21 T a byte: 70.4 frames for 192K; the program's loop adds about 5. **Why 1.25 s and not the plan's 1.5 s:** the plan assumed the 1,500 T refill was not hidden; with two buffers it runs behind the 5,376 T `INIR` of the other buffer, so only the `INIR` and the loop count (tested: 8 pieces with no wait). Keeping interrupts on costs nothing here; `DI` makes the
   frame counter fall behind (stock tape loading does the same). With interrupts on, an interrupt routine must leave the register chosen at `$27` as
   it found it (the stock ROM's does not touch it). Nothing was measured on a Pi 400 or a card.
+
+## E2 as built: the page and the Pi (2026-12-04)
+**Looked at in headless Chrome; the Pi parts ran only against a temporary folder on this computer. Not tried on a Pi 400.**
+- **Media tab** (a fifth tab, after Demos; `docs/lab-ui-mockup.html` first): the tape line, then **Files on c:**: a **Media on / off** button, **Add…**, the
+  list (name, size, **Download**, **Delete**), drop files on the list to import them, free space and where they are kept. The list has a fixed
+  height and scrolls inside itself only when it is long. Media off is like pulling the card: the part gives error 1, the
+  buttons are off, and the choice is kept over a reload (`settings.media`).
+- **Names on import** (decision 10, `convertName` in `core/storage-part.js`): capitals; a character that is not `A-Z 0-9 _ -` becomes `_` in the name and
+  is dropped from the extension; 8 and 3 characters at most; the last dot starts the extension. `my holiday picture.scr` becomes `MY_HOLID.SCR` and the message line
+  says so. A name with nothing left (`.bashrc`) is refused, in red. Only case differing is not said (the machine folds case). A file that is open on the 2068 is not
+  replaced or deleted ("open on the 2068").
+- **In the browser:** the files live in a memory disk and are kept in IndexedDB, **one key per file (`file:NAME`, `app/store.js`)**, written at CLOSE, at the program's FLUSH
+  and at ERASE (and by import and Delete), all read into memory at start. The page asks `navigator.storage.persist()`; the panel says when it was not granted ("It may clear
+  them if the disk fills"; whether a real Chrome grants it is **not known**, headless Chrome answered yes or no without error). A store the browser refuses (a private window)
+  leaves the files in memory only, and the panel says so. **64 MB** in all: a write past it gives error 4 (full), an import says "c: is full".
+  One host serves every machine the page builds, so Stock machine or a ROM change keeps the files.
+- **On the Pi:** `python3 tools/pi-bridge.py --files DIR` turns on `GET /pi/files` (names, sizes, free space, the 16 MB limit) and `GET`, `PUT`, `DELETE /pi/file/NAME`. `/pi/info` says
+  `files: true` and the page then uses the folder instead of IndexedDB. **Rules (all tested):** the same `X-TS2068: 1` header and this computer's own `Host` as `/pi/sync`; PUT and DELETE also
+  need the page's own `Origin`, and a PUT `Content-Type: application/octet-stream`; a name is 8.3 capitals only, so `..`, `/`, `\`, `%2e`, `%2f`, a leading dot, lower case or a long name are 400; the
+  folder is never left: a symlink (to a file or a folder) that leads out is refused (403) in GET, PUT, DELETE and not listed; a file over 16 MB is 413 and is not listed; a PUT is
+  written to `.NAME.tmp`, `fsync`ed, renamed over the old file, the folder `fsync`ed; a PUT that stops half way leaves the old file; the browser reads a file whole at OPEN and the
+  folder is read at every DIR and INFO (a PC may copy files in while the lab runs); a file whose name is lower case on disk (what a PC leaves on a FAT card) shows and opens as the capitals. **A PUT happens only at CLOSE and
+  at FLUSH**, never for a full buffer, and OPEN_WRITE leaves the old file as it was until then; an empty write that is closed gives an empty file. A folder that is not there or not writable turns
+  files off (the banner says so) and the page keeps the files itself.
+- **The Z80 never waits for either host:** both answer PENDING while a request is out; the part asks again at the next register access and once a frame. **ABORT or reset while a request is out**
+  drops it: an OPEN that was still fetching does not open later (tested with both). A request already on its way cannot be recalled: a PUT may land after the ABORT (the file is whole either way).
+- **Differences from the plan (owner to see):** (1) the part gained an optional **`host.flush`** call so the FLUSH command, and only it, keeps the file (the plan's rule "PUT only at CLOSE/FLUSH" needs it; the host cannot tell a FLUSH from a full buffer otherwise).
+  (2) **There was no "tape" place in the page, so Media is a new fifth tab** with the tape line in it. (3) The bridge's folder is **off unless `--files` is given** (no default path, because the partition's mount point is not chosen); the kiosk's `pi/labwc/autostart` is **not changed**.
+  (4) The 64 MB cap is for the browser; on the Pi it is the partition's free space and 16 MB a file. (5) The bridge host is chosen when `/pi/info` says `files: true` (as the plan said). (6) A file made or emptied is kept at CLOSE even if nothing was written.
+- **What the Pi 400 needs, by hand (no card script exists to put it in; steps, not tried on a Pi 400):** see `PI_HARDWARE.md`, "Files on the Pi".
+- **Tests (V):** `tests/storage-pi.mjs` 53 checks (a temporary folder: round trip, 19 bad names with three methods each, symlinks out, who may ask, half-sent PUT, 16 MB, the page's bridge host with the part on top, PUT only at CLOSE/FLUSH, DIR/INFO/ERASE,
+  lower case on disk, PENDING finished by the frame tick alone, ABORT and reset while an OPEN is out, the bridge gone gives error 6); `tests/storage-lab.mjs` 30 checks (headless Chrome: the demo's file in the panel, kept after a reload and in one IndexedDB key, import and Download with the same bytes, drop, refused name, Delete, Media off error 1 and the demo's NO CARD, the 64 MB cap, error 4 at CLOSE);
+  `storage-hw` 141 (three new checks for `host.flush`).

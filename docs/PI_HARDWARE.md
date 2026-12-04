@@ -22,7 +22,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 | Feature | Simulator | Pi 400 | FPGA (a first idea; **not designed or checked**) |
 |---|---|---|---|
 | Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
-| Storage | **built (E1): files in memory** (`createMemoryDisk`); browser persistence is E2; untested on a Pi | one folder on a separate small FAT partition or a USB drive, never the whole disk (E2, not built, not tried on a Pi 400) | an SD card socket and a helper processor (not designed); `STORAGE.md` |
+| Storage | **built (E1, E2): files kept by the browser** (IndexedDB, one key per file, 64 MB) | one folder on a separate small FAT partition or a USB drive, never the whole disk: bridge routes built and tested against a temporary folder (E2); **not tried on a Pi 400** | an SD card socket and a helper processor (not designed); `STORAGE.md` |
 | Network (needs the owner's yes) | pretend | the Pi's Ethernet or Wi-Fi | an outside network chip or module; how much of the protocols it does is open |
 | Clock | the computer's | the Pi's | a clock chip with a battery |
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
@@ -97,10 +97,21 @@ Proposed order, not yet agreed: memory, storage, network.
 | Keyboard | the app's PC key mapping; untested on the Pi's own | nothing needed |
 | USB game pad | the app already reads one as joystick 1; **never tested** | stock joystick |
 | I2C, SPI, serial port, PWM | not built | block registers (write bytes, start, read back); the Pi does the timing |
-| Storage (SD card, USB drives) | **registers `$C0-$CF` built (E1, `STORAGE.md`), host = files in memory**; no folder host yet | files in **one folder only**, never the whole disk (E2; not tried on a Pi 400) |
+| Storage (SD card, USB drives) | **registers `$C0-$CF` built (E1, `STORAGE.md`); the bridge's folder built (E2, `--files DIR`), run only against a temporary folder** | files in **one folder only**, never the whole disk; not tried on a Pi 400 |
 | Network (Ethernet, Wi-Fi) | not built | needs the owner's decision first: a 2068 program, perhaps a downloaded one, would reach the network |
 | Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
 | Mouse | not built | position and button registers, from the browser |
+
+## Files on the Pi (step E2; steps only, **not tried on a Pi 400**; no card script exists, so nothing here is automatic)
+The 2068's `c:` files live in one folder on a **separate small FAT partition** (decision 8), never on `/boot/firmware` (a power cut there could damage the FAT that boots the Pi).
+1. **Make the partition** on the card, once (a PC can do it, or `parted`/`fdisk` on the Pi before the read-only overlay is on): FAT32, a few hundred MB, label `TS2068FILES`. Writing the card image with the Imager
+   does not make it; the card script that would is not written.
+2. **Mount it** where the kiosk user can write it: an `/etc/fstab` line such as `LABEL=TS2068FILES /mnt/ts2068-files vfat uid=1000,gid=1000,umask=022,flush,nofail 0 0` (user id and options are
+   a guess: check with `id`), and `sudo mkdir /mnt/ts2068-files`. `flush` writes at once, so pulling the plug costs at most the file being written (a half-written PUT leaves the old file). With the read-only overlay, `/etc/fstab` must be changed with the overlay off (`disable_overlayfs`).
+3. **Start the bridge with the folder:** in `~/.config/labwc/autostart` add `--files /mnt/ts2068-files` to the `pi-bridge.py` line (`pi/labwc/autostart` in the project is **not** changed). With a folder that is not there the bridge says so in its banner
+   and the page keeps the files in the browser's own store (which, in the kiosk's `--user-data-dir` under a read-only overlay, goes at power-off).
+4. **Copy files in or out** with any computer: plug the card's partition in; names are FAT 8.3 (capitals shown whatever the case on disk; anything else is skipped by DIR). Check: open the **Media** tab, the files show; `curl -H 'X-TS2068: 1' http://127.0.0.1:8068/pi/files` on the Pi.
+Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; **not measured**).
 
 ## Demo and speed test
 - **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows
