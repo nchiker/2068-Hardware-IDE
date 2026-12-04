@@ -514,3 +514,11 @@ cartridge in chunk 0 (door conditions, `homeIn`).
 ## 12. E2 results (built 2026-12-04 by a Sonnet builder; V = run in a test)
 Details and the six differences are in `STORAGE.md`, "E2 as built". In short: the Media place is a **new fifth tab** (the page had no tape place); the part got an optional **`host.flush`** call
 (E1 core change, 3 checks) so only the FLUSH command keeps a file; the bridge folder is **off unless `--files DIR`** and the kiosk autostart is **not changed**; no card script exists, the partition steps are in `PI_HARDWARE.md`. Tests: `storage-pi` 53, `storage-lab` 30 (V). **Not tried on a Pi 400.**
+
+## 13. E3-E5 as built (2026-12-04, Sonnet builder; reviewed by Opus, `STEP_E3_E5_REVIEW.md`, all findings fixed)
+- **E3:** tape door (W_TAPE/R_TAPE with arming), plain `CAT`/`ERASE` through the syntax-error door (decision 17 as built: the bank takes a statement only when stock refused it, or at run time through the class 5 routines), `*tape`. `io-cat-syntax-bare` is the one allowed rom-compare difference (owner approved).
+- **E4:** pictures to `c:` through F1's `tapecall` switch; real tape kept only for mode 1 in `scld2-tape` (owner's decision).
+- **E5:** `OPEN #` door at `$146E` (door 7), the F3 driver `strdrv` (reports raised from bank 3, so the planned F0 error path was not built), `MOVE` (door 6, above the gate; `FORMAT` waits for E6). Names get `.TAP`. Differences from the plan and the numbers are in `COMMANDS.md` and `STORAGE.md`.
+- **Section 7 decisions:** 1-17 held; decision 14 (code above the gate) is used (F3 above-gate code: `MOVE`, hidden-number strip). The planned section-5 sizes were not exceeded: F3 free below the gate 472, above about 1,900.
+- **E6 (RAM disk `m:`, `FORMAT "m:";n`): not built; waiting for the owner.** The plan says no new hardware and a Z80 driver; building it means routing every storage use in bank 3. Alternative: a volume-select register and a RAM-backed volume in the storage part. Needs the owner's choice.
+- **E7:** documents done (this file, `COMMANDS.md`, `STORAGE.md`, `MACHINE_PLAN.md` 4.8, `ACCURACY.md`, `PI_HARDWARE.md`, the manual); roadmap: 4b0 DMA deferred and not touched, 4b built apart from E6.

@@ -56,7 +56,9 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#w-read">POINT ATTR SCREEN$ PEEK</a>
 <a href="#w-copy">COPY</a>
 <a href="#w-lprint">LPRINT</a>
-<a href="#w-move">MOVE FORMAT ERASE</a>
+<a href="#open">OPEN # CLOSE #</a>
+<a href="#move">MOVE</a>
+<a href="#w-move">FORMAT</a>
 <a href="#w-onerr">ON ERR</a>
 <a href="#w-new">NEW</a><br>
 <a href="#errors">Reports</a>
@@ -267,6 +269,25 @@ PRINT PEEK 40000</pre>
 <p>Stock's own word, typed with no comma. Deletes a file; the name may be an expression (<code>ERASE "c:"+a$</code>). No such file or a bad name: <b>F Invalid file name</b>. No prefix (the tape) or <code>m:</code>: <b>J Invalid I/O device</b>. <code>FORMAT</code> and <code>MOVE</code> are stock's for now.</p>
 <pre>ERASE "c:hi"</pre>
 
+<h3 id="open">OPEN # and CLOSE #</h3>
+<pre class="syn">OPEN #n,"c:name"      OPEN #n,"c:+name"      CLOSE #n</pre>
+<p>Stock's own words. A name that starts <code>c:</code> is a file: it is read if it exists, otherwise made; <code>c:+name</code> adds to the end. <code>.TAP</code> is added when the name has no dot, so <code>c:log</code> is <code>LOG.TAP</code> (<code>ERASE "c:log"</code> finds it). Then <code>PRINT #n</code>, <code>INPUT #n</code> and <code>LIST #n</code> use the file. A file open for reading gives <b>J</b> to <code>PRINT #</code>, one open for writing gives <b>J</b> to <code>INPUT #</code>; the end of a file gives <b>8 End of file</b>; a full disk gives <b>4</b>; a stream that is open gives <b>O</b>. Three files at most. BREAK is CAPS SHIFT and SPACE. <code>NEW</code> closes a file and loses what it had not yet written; <code>CLOSE #n</code> saves it. Not tried on a Pi 400.</p>
+<pre>OPEN #4,"c:log"
+PRINT #4;"HELLO"
+CLOSE #4
+OPEN #4,"c:log"
+INPUT #4;a$
+PRINT a$
+CLOSE #4</pre>
+
+<h3 id="move">MOVE</h3>
+<pre class="syn">MOVE "c:a" TO "c:b"     MOVE "c:a" TO #n     MOVE #n TO "c:b"     MOVE #n TO #m</pre>
+<p>Copies until the end of the source. A file that exists is replaced. The tape (<code>t:</code>, or no prefix) is <b>J</b>; a closed stream is <b>O</b>. <code>MOVE "c:log" TO #2</code> shows a file on the screen.</p>
+<pre>MOVE "c:log" TO "c:copy"
+CAT
+MOVE "c:copy" TO #2</pre>
+<p class="hint">The RAM disk <code>m:</code> and <code>FORMAT "m:";n</code> are <b>not built yet</b> (waiting for the owner's choice of design); <code>m:</code> gives <b>J</b>.</p>
+
 <h3 id="tape">*TAPE</h3>
 <pre class="syn">*TAPE</pre>
 <p>Lets go of a file that is acting as the tape (after <code>LOAD "c:game"</code> of a file of several blocks, if the game did not read it all).</p>
@@ -329,8 +350,8 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <h3 id="w-lprint">LPRINT</h3>
 <p>As stock. The printer is 32 columns wide in every mode.</p>
 
-<h3 id="w-move">MOVE, FORMAT, ERASE</h3>
-<p>As stock. <code>MOVE "put"</code>, <code>MOVE "get"</code>, <code>FORMAT "mode",2</code> and <code>FORMAT "colour",1</code> were used in an earlier changed ROM. Now they give <b>J Invalid I/O device</b>, in every mode, exactly as on the stock ROM (both were run). <code>ERASE "screen"</code> is refused when typed, also as on stock. They are replaced by <code>*PUT</code>, <code>*GET</code>, <code>*MODE</code>, <code>*PALETTE</code> and <code>CLS</code>. Real <code>MOVE</code>, <code>FORMAT</code> and <code>ERASE</code> with a drive were not run.</p>
+<h3 id="w-move">FORMAT</h3>
+<p>As stock. <code>MOVE "put"</code>, <code>MOVE "get"</code>, <code>FORMAT "mode",2</code> and <code>FORMAT "colour",1</code> were used in an earlier changed ROM. Now they give <b>J Invalid I/O device</b>, in every mode, exactly as on the stock ROM (both were run). <code>ERASE "screen"</code> is refused when typed, also as on stock. They are replaced by <code>*PUT</code>, <code>*GET</code>, <code>*MODE</code>, <code>*PALETTE</code> and <code>CLS</code>. <code>ERASE</code> and <code>MOVE</code> are described above; <code>FORMAT</code> with a drive was not run.</p>
 
 <h3 id="w-onerr">ON ERR</h3>
 <p>No setup is needed. The commands need no <code>ON ERR</code>. Without it a command's report shows as for any word (<b>J Invalid I/O device, 10:1</b> from line 10). With <code>ON ERR GO TO</code> the program's handler catches a command's error as it catches stock's, and the line after the failed command does not run. <code>STOP</code> is caught too, as on stock: put <code>ON ERR RESET</code> before it. Not checked: the value of the error number the handler reads.</p>

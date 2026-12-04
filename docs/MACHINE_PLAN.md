@@ -399,6 +399,7 @@ stream refused, a stock `CLOSE`, `NEW`, in a program, an error inside a bank. Th
 (owner). Speed: measured with windows (B2), the first user.
 
 ### 4.8 Storage
+**Built, steps E4 and E5 (2026-12-04):** pictures to `c:` (`*save`/`*load "c:name" screen`), `OPEN #n,"c:name"` with `PRINT #`, `INPUT #`, `LIST #`, `CLOSE #`, and `MOVE` between files and streams (`COMMANDS.md`, `STORAGE.md`). The tape door, the plain words, the `OPEN` door and `MOVE` are doors in the command hardware (fetch comparators and 3-byte patches); no stock ROM byte is changed. Not built: the RAM disk `m:` (E6, waiting for the owner's choice between a Z80 driver on every storage call and a volume in the storage part). DMA (4b0) stays deferred and untouched. **Not tried on a Pi 400.**
 **File level (owner, 2026-11-30).**
 - File level: registers `$C0-$CF`. Simulator: files kept by the browser; Pi 400: one folder; FPGA: SD card read by a
   small helper processor in the FPGA, not designed.

@@ -22,7 +22,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 | Feature | Simulator | Pi 400 | FPGA (a first idea; **not designed or checked**) |
 |---|---|---|---|
 | Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
-| Storage | **built (E1, E2): files kept by the browser** (IndexedDB, one key per file, 64 MB) | one folder on a separate small FAT partition or a USB drive, never the whole disk: bridge routes built and tested against a temporary folder (E2); **not tried on a Pi 400** | an SD card socket and a helper processor (not designed); `STORAGE.md` |
+| Storage | **built (E1, E2): files kept by the browser** (IndexedDB, one key per file, 64 MB) | one folder on a separate small FAT partition or a USB drive, never the whole disk: bridge routes built and tested against a temporary folder (E2); **not tried on a Pi 400**; E4-E5 add pictures, `OPEN #` streams and `MOVE` on the same folder (nothing new on the Pi side) | an SD card socket and a helper processor (not designed); `STORAGE.md` |
 | Network (needs the owner's yes) | pretend | the Pi's Ethernet or Wi-Fi | an outside network chip or module; how much of the protocols it does is open |
 | Clock | the computer's | the Pi's | a clock chip with a battery |
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |

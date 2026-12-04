@@ -75,6 +75,26 @@ no prefix is the tape and cannot be changed; `m:` (RAM disk, step E6) is **J** f
 - **Speed (`tests/tape-door-speed.mjs`):** `SAVE "c:big48" CODE 16384,49152` 28.4 frames (0.5 s); 6,912-byte screen 8 frames; `LOAD` of 35K 24.2 frames, the screen 9.8; the tape takes about 17,700 frames (294 s) for 48K. Busy times are invented.
 - **Arming, in an FPGA:** stock's `SLVM` (`$01AB`) clears a flag; the name copy `LDIR` at `$0236` (EXROM, `$F4 = 1`) makes the hardware latch the data of the first memory read after each of its first two fetches (the `LDIR` is fetched again for every byte; an interrupt between two steps runs other code whose reads are not latched, because the latch re-arms only at the next fetch of `$0236`; a data-bus latch and a 2-bit counter), and a comparator sets the flag to c, t or m when they are a letter and `:`; the fetch at `$0238` ends the watch. The tape door's two addresses and the two skip addresses fire only when the flag is set or the door's mode byte is not 0, with `$F4 = 1`, the EXROM signal on, no bank shown and the expected EXROM bytes. About 7 more address comparators, a latch, a counter, a 2-bit flag, two more 3-byte patches. The door's mode byte (byte 0 of the 256-byte scratch RAM in the simulator) would be a register of its own or a shadow copy in an FPGA, because comparators need it at once; modes 1 and 3 become 4 (stale) at a fetch of `$1A45` or `$0055`. The check of the expected Extension ROM bytes is a simulator safety (an FPGA's Extension ROM is fixed). Not designed or measured. Not tried on a Pi 400.
 
+## E4 and E5 as built: pictures, `OPEN #`, `MOVE` (2026-12-04) **[T `tests/picture-files.mjs` 26, `tests/open-files.mjs` 53]**
+- **Pictures to `c:` (E4).** `*save "c:name" screen` and `*load "c:name" screen` (modes 1-6) write and read the same blocks as the tape (a `.TAP` file) through F1's `tapecall` switch
+  (the command hardware's byte 2 says a file is the target) and bank 3's `picopen`/`picout`/`picin`. A file with a foreign block first loads (the block is skipped). Mode 3, 5, 6 save 18/46/89 frames, load 21/48/90
+  (tape: 397, 763, 1,189 s). Real tape is kept for mode 1 in `tests/scld2-tape.mjs`; `TAPE_MODES=2,3,6` runs the others on tape.
+- **`OPEN #n,"c:name"` (E5).** Reads the file if it exists, else makes it; `"c:+name"` appends. Names are as everywhere in E (8.3, `.TAP` added when there is no dot: `c:log` is `LOG.TAP`).
+  `PRINT #n`, `INPUT #n`, `LIST #n`, `CLOSE #n` work; `INPUT #` at the end gives stock's **8 End of file**; the wrong direction is **J**; `OPEN` on an open stream is stock's **O**; a full disk is **4**;
+  a fourth file is **J** (handles 0-2 for streams, 3 is the tape door's); `OPEN` on a stream open to K, S or P is **J** (stock would reopen it). Channel letter `F`; the driver is bank 3's `strdrv` (it raises its own
+  reports after the gate leaves: the plan's F0 "error, code n" path was not built). `NEW` closes the handle and loses what was not yet flushed; `*mode` with files open leaves them open; `LIST #n` stores keyword tokens, not text.
+  Names of length 0 or 2 and over go through the door, one-letter names do not (stock's J). No `c:` name: stock's J.
+- **`MOVE` (E5).** `MOVE "c:a" TO "c:b"`, `MOVE "c:a" TO #n`, `MOVE #n TO "c:b"`, `MOVE #n TO #m` copy until the end of the source; onto a file that exists replaces it; tape and `t:` are **J**; a closed stream is **O**;
+  a stream over 15 is **B**; an incomplete `MOVE` (no `TO`) is stock's own error, cursor and all. Stock refuses these (its syntax wants a comma), so they come by the plain words' error door. File to file goes 256
+  bytes at a time; the rest one byte at a time. 16K `c:` to `c:` takes 8 frames; 2,000 characters by `PRINT #4` take 112 frames (the screen 386).
+- **BREAK** for streams, `CAT` and `MOVE` is stock's (CAPS SHIFT + SPACE); the tape door keeps SPACE alone (as stock's tape routines). A BREAK does not send ABORT (that drops every handle's work): the failing call closes its own handle after the part finishes.
+- **Door 7 (the `OPEN` door), in an FPGA (not designed or measured):** a fetch comparator at `$146C` sets a one-bit note, one at `$1472` clears it, and a fetch at `$146E` with the note set shows three bytes of ours (`JP` into bank 3) and switches the bank in; the bytes at
+  `$146C-$1471` are checked by the build (`RELIED_ON`). Three comparators, one bit, one more 3-byte patch. Outside parts: none. `MOVE` adds nothing (the plain words' door).
+- **Door 6 and the plain words** are described above; **door table** (`core/command-hw.js`): 1 statement (a `*` word), 2 stock (return), 3 channel (`chanout`/`chanin`), 4 close, 5 tape, 6 words (`CAT`, `ERASE`, `MOVE`), 7 `OPEN`.
+- **Review fixes (`STEP_E3_E5_REVIEW.md`):** plain words strip stock's hidden number copies before reading again; a header followed by a new statement or an error makes the pending-block state stale (mode 4); `CAT` reads a page into a stack buffer and closes before printing
+  (so "scroll?" answered N leaves nothing open); a tape-door failure clears the Extension ROM select; arming takes one read for each fetch of the name-copy `LDIR`; BREAK as above.
+- **`m:` and `FORMAT "m:";n` (E6): NOT BUILT. WAITING FOR THE OWNER.** The plan's Z80 driver needs every storage-register use in bank 3 routed for a second volume (about 60 places); the alternative is a volume-select register and a RAM-backed volume in the storage part (new register hardware). Until the owner chooses, `m:` is **J** everywhere and `FORMAT` is stock's (J). No `*ramdisk` exists.
+
 ## The plain words CAT and ERASE (step E3, last part; owner's decision 17, 2026-12-04) **[T `tests/plain-words.mjs`, 35 checks]**
 `CAT`, `CAT "c:"`, `ERASE "c:name"` or `ERASE "c:"+a$` typed as they are (no `*`, no comma), alone, in a program line, in a line of several statements, after
 `THEN`. The `*cat` and `*erase` words are gone. `FORMAT` and `MOVE` stay stock's for now (J when run; E5 and E6 build them on this door).
@@ -139,7 +159,7 @@ is the same and the stock bytes it relies on are there.
 - The hardware, not the bank, remembers the chosen register. A register tells how many banks are fitted, as showing
   a missing bank would remove the gate.
 - Two-byte bank numbers: `$FF` is always stock, and the high byte is used once (`FOUNDATIONS.md`).
-- Not built yet: system RAM banks `$E6-$EF`; function, `OPEN #` and channel doors.
+- Not built yet: system RAM banks `$E6-$EF`; function doors. (Channel doors and the `OPEN #` door are built: E5, below.)
 
 ## Tests
 `node tests/commands.mjs` (77: typing, storing, running, refusals, other errors, interrupts) and

@@ -179,3 +179,11 @@ FAT partition through the bridge (E2, built and tested against a temporary folde
 
 ## E4 speed, pictures to `c:` (measured in the simulator by `tests/picture-files.mjs`, frames of 1/60.1145 s)
 Mode 3: save 18, load 21; mode 5: save 46, load 48; mode 6: save 89, load 90 frames (about 1.5 s for the biggest). The tape takes 397, 763 and 1,189 s for the same pictures. Busy times are invented. Not tried on a Pi 400.
+
+## E4 and E5 as built, and the differences from the plan (2026-12-04)
+- **No new registers.** Pictures, `OPEN #` streams and `MOVE` use the same commands as E3; the command hardware's scratch bytes hold the door mode (0), the saved handle (1), the picture flag (2), saved stream handle (3), opened handle and direction (4, 5), `MOVE`'s state (6-19) and the break mode (21).
+- **Handles:** 0-2 for streams and `MOVE` (two at once), 3 for the tape door; `CAT` and `ERASE` take the highest closed one.
+- **Names:** `OPEN #` and `MOVE` add `.TAP` when there is no dot, as `SAVE` does (the plan's "as typed" was changed so `ERASE "c:log"` finds the file).
+- **Differences from the plan:** the driver raises its own reports (no F0 error path); `OPEN` on a K/S/P stream is J; `NEW` loses unflushed bytes; BREAK sends no ABORT and the caller closes its own handle (one more wait for the part, up to about a second, then ABORT); `MOVE` copies bytes through the data register, with a 256-byte piece path for file to file.
+- **Speed:** `PRINT #4` 2,000 characters 112 frames, 16K `MOVE` 8 frames, pictures as in "E4 speed". Busy times are invented. Not tried on a Pi 400.
+- **RAM disk `m:` (E6): waiting for the owner**, see `COMMANDS.md`.
