@@ -426,3 +426,16 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
 - **FPGA note for the graphics (not designed or measured; not tried on a Pi 400):** the chip needs the two small
   additions above (a stop flag and two position registers for the line engine, an area register); the ROM side is 13 patch sites in
   the video ROM (3-byte calls, in a 32x24 image they are stock's own call) and one more bank routine (about 810 bytes of each 64-column 8K screen bank; 9 bytes in the 32x24 one).
+
+**Built differently, or settled, in step D4 (2026-12-03; V = checked by `tests/windows.mjs`, `tests/windows-picture.mjs`, `tests/scld2-tape.mjs`):**
+- **No new chip register or command.** BASIC's text and drawing in modes 3-6 already kept out of open windows (V): the chip's
+  clipped window 0 draws nothing in the cells of windows 2-7 (`covered[]`), for letters, boxes, copies, points and lines.
+  The window records hold cells (8 bits), so a window is up to 64 x 48; the commands' boxes and copies use the 16-bit parameters of D1.
+- **FPGA note, windows:** the clip map (3,072 bits) and eight 16-byte records are in the chip already; nothing more. The window
+  letter driver is Z80 code (one run of `OUT`s: select the ROM's set, the window, read the waiting byte, 8 pattern bytes, command 3,
+  the space flag, put the chip back: about 30 port writes). A message port (`$6F`, owner's yes needed) would make it one block. Not designed or measured.
+- **FPGA note, pictures on tape:** nothing in the chip but `$48` (video window base, 0-58): a picture of more than 6 banks is read
+  or written 6 banks at a time, stepping `$48` by 6 and putting it back. The tape format: header (type 4, name, byte 11-12 = block
+  size 8192 in modes 3-6, mode, block count 6/12/12/24), a block with the mode and palette (769 bytes), then 1 (modes 3, 4) or 2
+  (modes 5, 6) blocks of 4,608 bytes of cell records (read through `$5B`/`$5C`), then 8K picture blocks. The tape machinery is
+  the Extension ROM's, as on a real 2068; mode 6 is 1,189 s of tape. Memory: one 8K buffer (system RAM). Not designed or measured. Not tried on a Pi 400.

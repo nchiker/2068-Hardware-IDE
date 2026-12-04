@@ -1,5 +1,15 @@
 # Status
 
+## D4 built: windows and pictures in modes 3-6 (2026-12-03, gate G4 reached; builder's report to the main session)
+- **Works:** `*window` (modes 1-6), `*cls`, `*scroll`, `*pan` (modes 3-6) with the limits from the mode; `*save`/`*load` screen in modes 3-6.
+  BASIC text and drawing in 3-6 already avoided open windows (chip `covered[]`); now tested. Demo "Video from BASIC" line 54: a window in mode 5.
+- **Where:** bank F0 holds `*window` and the window driver (`bigwindow.inc`, `bigdrv.inc`); bank F1 holds `*cls`/`*scroll`/`*pan` (`bigmove.inc`)
+  and the tape code; they are asked before bank F2 and hand modes 0-2 over to it. F2 got one label (`windowgo`), no bytes. Free now: F0 ~1,375,
+  F1 ~370, F2 17 (the runbook's 759/4,000 were not right).
+- **Speed:** 300 lines of 30 letters into a window: 674 frames before, 529 (mode 2) and 528 (mode 5) now. **Not tried on a Pi 400.**
+- **Tape:** mode 3 397 s, mode 5 763 s, mode 6 1,189 s (not 17.5 min). Node: mode 6 save 104 s, load 123 s; `scld2-tape.mjs` 6.5 min.
+- **Not done:** `*stockscreen`. **Owner's "go" needed for:** Opus review of D4, push.
+
 ## HANDOFF: start D4 (2026-12-03, end of session)
 - **Where it stands:** D1, D2 and D3 built, tested and **pushed** on `basic-video` (`65d27e6`; live on GitHub Pages).
   D2 had an Opus review; its two bugs are fixed. `BRIGHT 8`/`FLASH 8` work in 64 columns. The "Video from BASIC" demo

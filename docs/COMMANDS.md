@@ -24,8 +24,7 @@ Pi 400 or been designed in an FPGA.**
   in mode 2 (8 and 9 are plain colours; above the range: "K Invalid colour"); `BRIGHT 1` turns 0-7 into 8-15. A colour
   statement on its own after `PRINT #n;` goes to the main screen. `POINT`, `ATTR`, `SCREEN$` and `PEEK` read stock
   memory, which holds the low three bits of each colour.
-- **Modes 3-6 from BASIC (step D2) [T, `tests/scld2-text64.mjs`]:** `*MODE 3`-`6` (limit 7; `*save`/`*load` screen stay
-  limited to modes 1-2, `PICTUREMODES`, and are refused in 3-6 until D4). `PRINT`, `LIST`, `INPUT`, the editor, reports
+- **Modes 3-6 from BASIC (step D2) [T, `tests/scld2-text64.mjs`]:** `*MODE 3`-`6` (limit 7; `*save`/`*load` screen work in 3-6 since step D4). `PRINT`, `LIST`, `INPUT`, the editor, reports
   and "scroll?" work in 64x24 (modes 3, 4) and 64x48 (modes 5, 6): the video ROM shows a screen bank for that size.
   `AT` counts 64 columns and 24 or 48 rows (the lower screen is 2 lines). `BRIGHT 8`/`FLASH 8` keep the cell's own flag. Machine code
   that calls the ROM's routines (`SCRL1`, `SET_AT` and the like) gets the current mode's size, but a routine that returns
@@ -140,6 +139,17 @@ shows only that the hardware's watching does no harm there.
   and `INVERSE` ignored); `*copy` moves pixels, and their colours when the copy is of whole cells (overlaps come out
   right). Both are drawn by the chip and also written to stock memory, so `POINT` and `SCREEN$` see them. Mode 0: "J
   Invalid I/O device". [T, `tests/scld2-box.mjs`]
+- **Windows and pictures in modes 3-6 (step D4, 2026-12-03) [T, `tests/windows.mjs`, `tests/windows-picture.mjs`, `tests/scld2-tape.mjs`]:**
+  `*window` (modes 1-6), `*cls #n[,part]`, `*scroll`, `*pan` (modes 3-6) in banks F0 and F1: these banks' names are asked before bank F2's
+  (first bank with the name wins), and hand modes 0-2 to F2's own commands. A window is up to 32 x 24, 64 x 24 or 64 x 48 cells
+  (the mode); sizes in pixels are 16 bits. BASIC's text and drawing in 3-6 already kept out of open windows (the chip draws
+  nothing in the cells of windows 2-7, as `covered[]` did since B2): checked, no new code. Window letters: bank F0's driver sends a
+  plain letter (32-127) in one run of `OUT`s (bank F2's driver does the rest): 300 lines of 30 letters, 674 frames before, 529 now
+  (`tests/scld2-window-speed.mjs`). `*save`/`*load` screen in 3-6: 6, 12, 12, 24 picture blocks of 8K; the video window ($48)
+  is stepped 6 banks at a time and put back (errors too); the cell records have their own blocks of 4,608 bytes (1 in modes 3, 4,
+  2 in 5, 6); the header holds the block size (8192) and block count; mode 6 is 1,189 s of tape. `*load` of a mode-5 picture
+  in mode 0 switches to mode 5 (as for modes 1, 2), windows closed. Limits: the stock screen memory is not saved; `*stockscreen`
+  not built. Not tried on a Pi 400.
 - **Windows (2026-12-01, bank 2):** `*window #n,left,top,width,height`, `*cls #n[,part]`, `*scroll #n,rows`,
   `*pan #n,columns`; `PRINT #n` to a window. Details: `MACHINE_PLAN.md` 4.4 (B2) and the top of `bank-f2.asm`.
 - **Channels (2026-12-01):** bank 0 runs channels of ours (`channels.inc`): output and input doors at `$3D03` and

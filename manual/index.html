@@ -170,18 +170,24 @@ INK 200
 
 <h3 id="window">*WINDOW</h3>
 <pre class="syn">*WINDOW #n,left,top,width,height</pre>
-<p>Opens stream <i>n</i> on a window of the SCLD 2, in character cells. <code>PRINT #n</code> then writes to it. Modes 1 and 2 only.</p>
-<p><b>Limits.</b> n is 4 to 15. Streams 0 to 3 are stock's: <b>J Invalid I/O device</b>. Over 15 or below 0: <b>B Integer out of range</b>. The window must be at least 1 cell and lie inside the 32 x 24 screen, else <b>B</b>. The <code>#</code> must be there.</p>
-<p>Six windows can be open at once. A seventh stream: <b>J Invalid I/O device</b>. Asking again for a stream that is already a window gives it the new place (no extra window). Mode 0 and modes 3 to 6: <b>J Invalid I/O device</b> (the numbers are checked first, so a stream over 15 still gives <b>B</b>). <code>PRINT #n</code> to a stream that is not open, or after <code>*MODE</code> or <code>NEW</code> closed it: <b>O Invalid stream</b>.</p>
+<p>Opens stream <i>n</i> on a window of the SCLD 2, in character cells. <code>PRINT #n</code> then writes to it. Modes 1 to 6.</p>
+<p><b>Limits.</b> n is 4 to 15. Streams 0 to 3 are stock's: <b>J Invalid I/O device</b>. Over 15 or below 0: <b>B Integer out of range</b>. The window must be at least 1 cell and lie inside the screen, else <b>B</b>: 32 x 24 cells in modes 1 and 2, 64 x 24 in modes 3 and 4, 64 x 48 in modes 5 and 6. The <code>#</code> must be there.</p>
+<p>Six windows can be open at once. A seventh stream: <b>J Invalid I/O device</b>. Asking again for a stream that is already a window gives it the new place (no extra window). Mode 0: <b>J Invalid I/O device</b> (the numbers are checked first, so a stream over 15 still gives <b>B</b>). <code>PRINT #n</code> to a stream that is not open, or after <code>*MODE</code> or <code>NEW</code> closed it: <b>O Invalid stream</b>.</p>
 <p>A window keeps its own colours and cursor. <code>PRINT #n</code> takes <code>INK</code>, <code>PAPER</code>, <code>FLASH</code>, <code>BRIGHT</code>, <code>INVERSE</code>, <code>OVER</code>, <code>AT</code>, <code>TAB</code>, comma and ENTER. <code>AT</code> outside the window: <b>B Integer out of range</b>.
 A full window scrolls on its own, with no "scroll?" (as on the QL).
 <code>INPUT #n</code> is not built: <b>J Invalid I/O device</b>.
 <code>NEW</code> and <code>*MODE</code> close windows. <code>RUN</code> and <code>CLEAR</code> keep them open (<code>LOAD</code> not run here).
-Printing to a window is about 30% slower than to the main screen (from <code>docs/MACHINE_PLAN.md</code>, not re-run).</p>
+Printing to a window: 300 lines of 30 letters took 529 frames in mode 2 and 528 in mode 5 (<code>tests/scld2-window-speed.mjs</code>); it took 674 before step D4. Not tried on a Pi 400.
+In modes 3 to 6 the main screen's text and drawing (<code>PRINT</code>, <code>PLOT</code>, <code>DRAW</code>, <code>CIRCLE</code>, <code>CLS</code>) keep out of every open window: the chip draws nothing in its cells (tested).</p>
 <pre>*MODE 2
 *WINDOW #4,2,2,16,6
 PRINT #4;"IN THE WINDOW"</pre>
-<p><b>Windows in modes 3 to 6:</b> <span class="not-yet">not yet</span> (D4).</p>
+<pre>*MODE 5
+*WINDOW #4,40,10,20,20
+PRINT #4;"HELLO"
+*SCROLL #4,1
+CIRCLE 256,180,150</pre>
+<p>The last example is the owner's test: the circle goes round the window. It stays out of it, and so does text printed there from BASIC.</p>
 
 <h3 id="cls">*CLS</h3>
 <pre class="syn">*CLS #n
@@ -196,7 +202,7 @@ PRINT #4;"IN THE WINDOW"</pre>
 <tr><td>4</td><td>from the cursor to the end of the line</td></tr>
 </table>
 <p>The cursor line is the line the next <code>PRINT #n</code> writes to. A <code>PRINT #n;"A"</code> without a final <code>;</code> ends with a new line, so the cursor is one line down.</p>
-<p><b>Limits.</b> part over 4 or below 0, or n over 15: <b>B Integer out of range</b> (part is checked first). n from 0 to 15 that is not an open window of ours (streams 0 to 3 too), in any mode, or any window in mode 0 or modes 3 to 6: <b>J Invalid I/O device</b>.</p>
+<p><b>Limits.</b> part over 4 or below 0, or n over 15: <b>B Integer out of range</b> (part is checked first). n from 0 to 15 that is not an open window of ours (streams 0 to 3 too), in any mode, or any window in mode 0: <b>J Invalid I/O device</b>. In modes 3 to 6 a window is up to 64 x 24 or 64 x 48 cells; <i>part</i> 0 to 4 work as in modes 1 and 2.</p>
 <pre>*MODE 2
 *WINDOW #4,2,2,16,6
 PRINT #4;"ONE";AT 1,0;"TWO";
@@ -221,15 +227,17 @@ PRINT #4;"ONE"
 <h3 id="save">*SAVE ... SCREEN</h3>
 <pre class="syn">*SAVE "name" SCREEN</pre>
 <p>Saves the SCLD 2 picture to tape as a stock loading screen: the mode, the palette and the cell colours, then the picture in 8K blocks. It asks <i>Start tape, then press any key.</i> as stock <code>SAVE</code> does.</p>
-<p><b>Limits.</b> Modes 1 and 2 only. About 3.4 minutes in mode 1, 5.5 minutes in mode 2 at stock speed (measured by <code>tests/scld2-tape.mjs</code>, not re-run for this page; here only the prompt and the refusals were run). Stock screen memory is not on the tape. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>, with everything put back. Mode 0 or no SCLD 2: <b>J Invalid I/O device</b>. Modes 3 to 6 are refused: <span class="not-yet">not yet</span> (D4).</p>
+<p><b>Limits.</b> Modes 1 to 6. The picture is 3, 6, 6, 12, 12 or 24 blocks of 8K (modes 1 to 6). At stock speed, measured by <code>tests/scld2-tape.mjs</code> and <code>tests/windows-picture.mjs</code>: mode 1 203 s, mode 2 332 s, mode 3 397 s, mode 5 763 s, mode 6 1,189 s (about 20 minutes). Stock screen memory is not on the tape. In modes 3 to 6 the cell colours have blocks of their own, and the header holds the block size. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>, with everything put back (the video window too). Mode 0 or no SCLD 2: <b>J Invalid I/O device</b>. Not tried on a Pi 400.</p>
 <pre>*MODE 2
 *SAVE "pic" SCREEN</pre>
+<pre>*MODE 5
+*SAVE "big" SCREEN</pre>
 
 <h3 id="load">*LOAD ... SCREEN</h3>
 <pre class="syn">*LOAD "name" SCREEN
 *LOAD "" SCREEN</pre>
-<p>Loads a picture saved by <code>*SAVE</code>. <code>""</code> takes the first picture on the tape and passes stock blocks by. It sets the mode itself, and works from any mode (from mode 0 or mode 3 the demo tape gave mode 2). No SCLD 2: <b>J Invalid I/O device</b>.</p>
-<p><b>Limits.</b> After a load, <code>POINT</code> and <code>SCREEN$</code> see a clear screen. A picture of modes 3 to 6 cannot be saved, so none can be loaded: <span class="not-yet">not yet</span> (D4). The demo tape <code>demos/scld2-picture.tap</code> loads a picture this way.</p>
+<p>Loads a picture saved by <code>*SAVE</code>. <code>""</code> takes the first picture on the tape and passes stock blocks by. It sets the mode itself, and works from any mode (from mode 0 or mode 3 the demo tape gave mode 2; a picture of mode 5 from mode 0 gives mode 5, with windows closed, as <code>*MODE</code> does). No SCLD 2: <b>J Invalid I/O device</b>.</p>
+<p><b>Limits.</b> After a load, <code>POINT</code> and <code>SCREEN$</code> see a clear screen. Pictures of modes 3 to 6 load too (tested: modes 3, 5 and 6). The demo tape <code>demos/scld2-picture.tap</code> loads a picture this way.</p>
 <pre>*LOAD "" SCREEN</pre>
 
 <h2 id="stock">Stock words that change</h2>
@@ -313,7 +321,6 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 
 <h2 id="notyet">Not yet</h2>
 <ul>
-<li class="not-yet"><span>D4</span>: <code>*SAVE</code> and <code>*LOAD</code> screen in modes 3 to 6; windows in modes 3 to 6.</li>
 <li><code>INPUT #n</code> on a window.</li>
 <li>Opening storage and network devices with <code>OPEN #</code>.</li>
 </ul>

@@ -313,6 +313,13 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   bank F0 (`BOX16`, `COPY16`), far-called from F2. **FPGA:** the stop flag and two 16-bit positions of the line engine, an area
   register; not designed or measured. **Not tried on a Pi 400.** Tests: `tests/scld2-draw64.mjs` (73), speed `tests/scld2-draw64-speed.mjs`.
   Details: `SCLD2_REGISTERS.md`, "Built differently, step D3"; `COMMANDS.md`.
+  **Built 2026-12-03 (simulator), step D4 (end of D):** `*window` in modes 1-6 (bank F0), `*cls #n[,part]`, `*scroll`, `*pan` in modes 3-6
+  (bank F1; modes 0-2 handed to bank F2, which is full), limits 64 x 24 / 64 x 48 from the mode; BASIC text and drawing in 3-6 already
+  stayed out of open windows (chip `covered[]`; tested). The window letter driver is in bank F0 (one run of `OUT`s): 300 lines of 30
+  letters 674 -> 529 frames (modes 2 and 5). `*save`/`*load` screen in modes 3-6: 6/12/12/24 blocks, `$48` stepped and put back, cell
+  records in own blocks, block size in the header; mode 6 = 1,189 s of tape, Node: save 104 s, load 123 s. `*stockscreen` not built.
+  Tests: `windows.mjs` (85), `windows-picture.mjs`, `scld2-tape.mjs` (40), `scld2-window-speed.mjs`. **FPGA:** see `SCLD2_REGISTERS.md`
+  "step D4"; not designed or measured. **Not tried on a Pi 400.** Opus review of D4 due at G4.
   - **The display:** the frame is 640 x 240, and **640 x 480 only in modes 5 and 6**; the lab's canvas follows. Built
     first with 480 rows always, the bench with video on was slower, over the runbook's 10% limit: with the second row
     copied once a line (the better of two tries), the best of 6 runs was 7 to 23% below the old code's, the medians
