@@ -40,7 +40,12 @@ chandriver:
         inc hl
         ld d,(hl)               ; DE = the driver
         pop hl
-        PUSHC .back             ; a far call: back here, in this bank, by way of tobank
+        inc c
+        dec c
+        jr nz,.far              ; the driver is in this bank (0): jump to it, its RET returns to our caller
+        push de
+        ret
+.far:   PUSHC .back             ; a far call: back here, in this bank, by way of tobank
         PUSHC BANK
         PUSHC tobank
         push de

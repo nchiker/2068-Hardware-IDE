@@ -128,7 +128,6 @@ bigdriver:
         pop hl
         pop af
         ld b,OPOUT
-.slow:  PUSHC F2_DRIVER
-        PUSHC 2
-        jp tobank
+.slow:  FARCALL 2,F2_DRIVER     ; a far call, not a tail jump: chandriver calls this driver direct, so bank 0 must come back
+        ret
 bd_zeros: ds 8,0                ; a space's pattern
