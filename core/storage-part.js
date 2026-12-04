@@ -36,6 +36,7 @@ export const ST = { version: 0xC0, status: 0xC1, command: 0xC2, error: 0xC3, han
   data: 0xC7, result: 0xC8, xor: 0xCC, volume: 0xCD };
 export const STATUS = { busy: 1, error: 2, eof: 4, media: 8, readOnly: 0x10, open: 0x20 };
 export const COMMAND = { openRead: 1, openWrite: 2, openAppend: 3, close: 4, flush: 5, erase: 6, dir: 7, info: 8, abort: 9, format: 10 };
+export const TAKES_VOLUME = [1, 2, 3, 6, 7, 8];           // OPEN_READ, OPEN_WRITE, OPEN_APPEND, ERASE, DIR, INFO
 export const MAX_RAM_KB = 1024;                         // m: is at most 1 MB (E6)
 export const ERROR = { noMedia: 1, notFound: 2, badName: 3, full: 4, readOnly: 5, failed: 6, tooMany: 7, underrun: 8, aborted: 9,
   state: 10 };                                         // 10 is new: busy, or not allowed for this handle now (the plan had 1-9)
@@ -235,7 +236,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
     const h = chosen(), id = ++serial;
     const refuse = (code) => { setError(code); };
     const hv = volume ? mHost : host;                           // the volume of this command; the register goes back to c: after it
-    volume = 0;
+    if (TAKES_VOLUME.includes(command)) volume = 0;            // only these four use the register; CLOSE, FLUSH, ABORT, FORMAT leave it
     const media = hv.status();
     switch (command) {
       case COMMAND.openRead: case COMMAND.openWrite: case COMMAND.openAppend: {

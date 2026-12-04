@@ -96,6 +96,7 @@ const host = (m) => m.added.storage.host;
   check('FORMAT "c:";5: J', /Invalid I\/O device/.test(s), s);
   s = enter(m, '{FORMAT} "t:";5');
   check('FORMAT "t:";5: J', /Invalid I\/O device/.test(s), s);
+  check('FORMAT "m:",4 (the comma form) is stock\'s J, as on a stock machine', /Invalid I\/O device/.test(enter(fresh(), '{FORMAT} "m:",4')) && /Invalid I\/O device/.test(enter(fresh(), '{FORMAT} "c:",4')));
   s = enter(m, '{FORMAT} "m:";-1');
   check('FORMAT "m:";-1: B Integer out of range', /Integer out of range/.test(s), s);
   s = enter(m, '{FORMAT} "m:";70000');

@@ -74,6 +74,16 @@ check('the tape line shows the tape', (await browser.evaluate(`document.getEleme
 const saved = await diskBytes('SCREEN.SCR');
 check('the saved file is the screen: 6,912 bytes, the title in it', saved?.length === 6912 && saved.some((v) => v !== 0));
 await browser.shot('files-after-demo');
+// m: (E6): not made, then made by FORMAT_VOLUME through the registers (as bank 3 does), then removed.
+await browser.click('#tab-media');
+const ramLine = () => browser.evaluate(`document.getElementById('ram-line').textContent`);
+check('the Media tab says m: is not made', await browser.waitFor(`document.getElementById('ram-line').textContent.startsWith('m: not made')`, 5000), await ramLine());
+const formatM = (kb) => browser.evaluate(`(() => { const p = lab.machine.added.storage, t = lab.machine.bus.ticks; p.write(0xC8, ${kb} & 255, t); p.write(0xC9, ${kb} >> 8, t); p.write(0xCA, 0, t); p.write(0xCB, 0, t); p.write(0xC4, 0, t); p.write(0xC2, 10, t); return p.ramInfo() !== null; })()`);
+check('FORMAT_VOLUME 64 through the registers makes m:', await formatM(64) === true);
+check('the line reads "m: 64 KB, 0 KB used. Not kept."', await browser.waitFor(`document.getElementById('ram-line').textContent === 'm: 64 KB, 0 KB used. Not kept.'`, 5000), await ramLine());
+await browser.shot('files-ram-line');
+await formatM(0);
+check('FORMAT_VOLUME 0 and the line says not made again', await browser.waitFor(`document.getElementById('ram-line').textContent.startsWith('m: not made')`, 5000), await ramLine());
 
 // ---- kept after a reload (IndexedDB, one key per file) ---------------------------------------------------------------------------
 await browser.open();                                                    // a new page in the same profile: what was kept stays

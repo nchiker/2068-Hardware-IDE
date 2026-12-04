@@ -383,6 +383,7 @@ cutname:
         ret
 ; HL = characters, B = how many: write them as a name through the stream register of the chosen (closed) handle, add ".TAP" if there is no dot,
 ; and the zero. The part folds capitals. Loses A, BC, D, HL.
+; VOLV must have been set before this: by prefix/volnote (SAVE, LOAD, ERASE, OPEN #, MOVE's mvopen), by picopen, or by CAT. No path sends a name with no prefix (checked 2026-12-04).
 sendname:
         call setvolreg          ; (E6) c: or m:, for the command that takes this name
         ld a,ST_DATA
@@ -1150,6 +1151,8 @@ format: CALLSTOCK EXPRN
         jp nz,nonsense
         ld hl,(CHADD)
         ld a,(hl)
+        cp ','                  ; the comma form is stock's: it ran into J at run time (the door sees that J), so J again
+        jp z,refused
         cp ';'
         jp nz,nonsense
         rst $20

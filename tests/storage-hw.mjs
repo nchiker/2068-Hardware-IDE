@@ -556,6 +556,9 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   check('full: a write past 64 KB gives error 4 on the flush', (onM(0, 2, 'BIG') === 0) && (() => { s.put(0, new Uint8Array(65536 + 512)); s.wait(); return s.err() === ERROR.full || s.do(0, 4) === ERROR.full; })());
   s.do(0, 4);
   check('FORMAT with an m: handle open is error 10; closed, it works and empties m:', onM(0, 2, 'KEEP') === 0 && fmt(32) === ERROR.state && s.do(0, 4) === 0 && fmt(32) === 0 && s.part.ramFiles().length === 0 && s.part.ramInfo().size === 32768);
+  fmt(32);
+  check('$CD=1 survives a CLOSE of another handle: the next OPEN goes to m:', s.do(2, 2, 'ZC') === 0 && (s.set(VOL, 1), s.do(2, 4)) === 0 && (s.get(VOL) & 1) === 1 && s.do(1, 2, 'ONM') === 0 && s.do(1, 4) === 0 && s.part.ramFiles().includes('ONM') && !s.host.names().includes('ONM') && (s.get(VOL) & 1) === 0, String(s.part.ramFiles()));
+  fmt(32);
   check('reset and NEW keep m: (and its files); $CD goes back to c:', (onM(0, 2, 'KEEP') === 0 && s.do(0, 4) === 0) && (s.set(VOL, 1), s.part.reset(), s.get(VOL)) === 2 && s.part.ramFiles().join() === 'KEEP');
   check('FORMAT_VOLUME 0 removes m:; an OPEN on it is error 1 again', fmt(0) === 0 && s.get(VOL) === 0 && onM(0, 2, 'Y') === ERROR.noMedia && s.part.ramInfo() === null);
   const slow = rig({ busy: 1 }); slow.set(VOL, 0);
