@@ -101,7 +101,8 @@ export function buildCommands(stockHome, sources = SOURCES) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { rom, banks } = buildCommands(Uint8Array.from(readFileSync(new URL('../roms/ts2068-0.rom', import.meta.url))));
+  const { rom, banks, symbols } = buildCommands(Uint8Array.from(readFileSync(new URL('../roms/ts2068-0.rom', import.meta.url))));
   writeFileSync(new URL('../roms/commands.bin', import.meta.url), rom);
   console.log(`roms/commands.bin: ${banks.length} banks, ${rom.length} bytes`);
+  console.log('free bytes before the gate: ' + symbols.map((t, n) => `F${n} ${t.GATE - t.codeend}`).join(', '));
 }

@@ -341,6 +341,7 @@ ATTRP     equ $5C8D
         include "bigchip.inc"
         include "bigwindow.inc"
         include "bigdrv.inc"
+codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"

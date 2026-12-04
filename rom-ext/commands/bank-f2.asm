@@ -1579,6 +1579,7 @@ keyword:
 
         WINDOWCODE
         FAILURES
+codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"
