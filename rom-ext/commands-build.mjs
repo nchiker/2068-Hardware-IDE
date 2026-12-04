@@ -12,7 +12,7 @@ const BANK = 0x2000, HOME_BYTES = 0x4000;
 // The way out of the gate uses two places in HOME, chosen on purpose: any HOME ROM the banks run with must have
 // them. A "RET" in slot 1, and a "POP AF : RET" in slot 0.
 export const LEAVE_AT = 0x3045, POP_AF_RET = 0x0A00;
-export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm', HERE + 'bank-f2.asm'];
+export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm', HERE + 'bank-f2.asm', HERE + 'bank-f3.asm'];
 // The first bytes at each stock address the command banks and the hardware rely on.
 const RELIED_ON = {
   0x08A6: [0xCD, 0xEA, 0x08],                        // the CLS statement

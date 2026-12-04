@@ -347,13 +347,15 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
 5. **`OPEN #n,"c:name"`: exists = read, new = write, `"c:+name"` appends; at most 3 at once.**
 6. **FPGA helper: yes, behind the fixed registers; recommended an outside microcontroller shared with the Wi-Fi of 4.9
    (ready FAT firmware); a soft core in the FPGA stays the other option.** Owner's yes; E1 may be built.
-7. **EXROM `R_TAPE`/`W_TAPE` door: E0 studies it; the owner decides at G0 with bytes and risk.**
+7. **EXROM `R_TAPE`/`W_TAPE` door: GO** (owner, 2026-12-04, given before E0's numbers). E0 still reports bytes and risk; if the
+   probe shows a risk the plan did not foresee, the main session stops and asks again.
 8. **Pi files: a separate small FAT partition (or a USB drive), writable by the kiosk user, `flush`.**
 9. **RAM disk: top banks by `*ramdisk n`, kept over `NEW`, lost at power-off; a new "reserved banks" register.**
 10. **PC files that do not fit 8.3: `DIR` skips them; import converts the name and says so.**
 11. **"File not found" = F Invalid file name.**
 12. **Left out of E: rename, seek, folders, `*copy`; `VERIFY`, `MERGE` unless decision 7 is taken.**
 13. **Storage fitted by default with the `*` commands, no setting.**
+    **Push:** the owner said yes to pushing once the full suite passes (2026-12-04).
 14. **Bank code above the gate: yes, in `$3046-$3C88`, if E0's probe passes** (owner, 2026-12-04). The gate is `$2F00-$3045`
     and must end on stock's `RET` at `$3045` (`commands-build.mjs:14`, `gate.inc:5`, V); the real rule is "no code over the
     gate". `$3C89-$3CDB` holds stock messages and `$3D00-$3FFF` the font copy in banks that print (V). The build must check
@@ -362,7 +364,7 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
 15. **Leap's scroll copy in modes 1-2: yes** (mode 0 stays stock byte for byte). A small item before E1, with
     `rom-compare-video` and `programs` still matching stock in mode 0 and a speed number.
 16. **Study why mode 2 `DRAW` is 17% slower than stock** (192 against 164 frames, 60 `DRAW`s): yes, read-only, report the
-    cause and a fix; nothing built without the owner's yes.
+    cause and a fix. **Owner's yes on the fix** (2026-12-04), mode 0 staying stock byte for byte.
 
 **Engineering, not the owner's** (decided in the plan or by E0): new bank F3/F4 (from the above-gate probe); the way in to
 `$146E` (option a); per-file IndexedDB keys; the host flush pattern; the driver error path in F0; two buffers per handle;
