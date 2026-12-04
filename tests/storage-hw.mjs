@@ -132,7 +132,7 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   s.do(0, COMMAND.close);
   check('CLOSE of a closed handle: error 10', s.do(0, COMMAND.close) === ERROR.state);
   check('FLUSH of a closed handle: error 10', s.do(0, COMMAND.flush) === ERROR.state);
-  check('commands 0 and 10-15 are kept: error 10', [0, 10, 11, 15, 99].every((c) => s.do(0, c) === ERROR.state));
+  check('commands 0 and 11-15 are kept: error 10 (10 is FORMAT_VOLUME since E6)', [0, 11, 15, 99].every((c) => s.do(0, c) === ERROR.state));
   s.do(0, COMMAND.openRead, 'a.dat'); s.do(1, COMMAND.openRead, 'a.dat');
   check('two readers of one file are fine', s.err() === 0 && (s.status() & STATUS.open) !== 0 && s.host.openFiles === 2);
   s.do(0, COMMAND.close); s.do(1, COMMAND.close);
@@ -532,5 +532,37 @@ function rig({ host = createMemoryDisk(), busy = 1 } = {}) {
   const bare = loadTape(null, tap);
   until(bare, /NO STORAGE FITTED/, 3000);
   check('demo: on a machine without the part it says so and stops', /NO STORAGE FITTED/.test(text(bare)), text(bare).slice(0, 80));
+}
+// ---- m: a second volume inside the part (E6): $CD, command 10 ---------------------------------------------------------------------------
+{
+  const s = rig();
+  const FORMAT = 10, VOL = 0xCD;
+  const fmt = (kb) => { s.set(ST.result, kb & 255); s.set(ST.result + 1, kb >> 8); s.set(ST.result + 2, 0); s.set(ST.result + 3, 0); return s.do(0, FORMAT); };
+  const onM = (h, command, name) => { s.set(VOL, 1); return s.do(h, command, name); };
+  check('m: not formatted: $CD reads 0, an OPEN on it is error 1 (no media), and $CD is back to c: afterwards', s.get(VOL) === 0 && (s.set(VOL, 1), s.get(VOL)) === 1 && onM(0, 2, 'x') === ERROR.noMedia && s.get(VOL) === 0);
+  check('FORMAT_VOLUME 64: m: exists ($CD bit 1), its free space is 65,536', fmt(64) === 0 && s.get(VOL) === 2 && (s.set(VOL, 1), s.do(1, 8) === 0) && s.size() === 65536);
+  check('over 1,024 KB: error 4 (full); 1,024 itself is allowed', fmt(1025) === ERROR.full && fmt(1024) === 0 && (s.set(VOL, 1), s.do(1, 8) === 0) && s.size() === 1048576 && fmt(64) === 0);
+  const data = Uint8Array.from({ length: 700 }, (_, i) => (i * 7 + 3) & 255);
+  check('write m:A.TAP and close; c: does not have it', onM(0, 2, 'A.TAP') === 0 && (s.put(0, data), s.do(0, 4)) === 0 && s.host.names().length === 0 && s.part.ramFiles().join() === 'A.TAP');
+  const e5 = onM(0, 1, 'A.TAP'), z5 = s.size(), v5 = s.get(VOL), back = s.take(0, 700), c5 = s.do(0, 4);
+  check('the handle remembers its volume: read m:A.TAP back, byte for byte, with $CD at c:', e5 === 0 && z5 === 700 && (v5 & 1) === 0 && same(back, data) && c5 === 0, `${e5} ${z5} ${v5} ${back.length} ${c5}`);
+  check('the same name on c: is another file (not found); a c: file of that name does not touch m:', s.do(0, 1, 'A.TAP') === ERROR.notFound && (s.do(0, 2, 'A.TAP') === 0) && (s.put(0, Uint8Array.from([1, 2, 3])), s.do(0, 4)) === 0 && s.host.get('A.TAP').length === 3 && s.part.ramFiles().join() === 'A.TAP');
+  check('both volumes open at once on handles 0 (c:) and 1 (m:)', s.do(0, 1, 'A.TAP') === 0 && onM(1, 1, 'A.TAP') === 0 && s.size() === 700 && same(s.take(0, 3), Uint8Array.from([1, 2, 3])) && same(s.take(1, 700), data) && s.do(0, 4) === 0 && s.do(1, 4) === 0);
+  s.set(VOL, 1); s.set(ST.handle, 0);
+  s.set(ST.result, 0); s.set(ST.result + 1, 0);
+  const e8 = s.do(0, 7), n8 = s.get(ST.availLow), l8 = s.bytesOut(16), c8 = s.do(0, 4), i8 = (s.set(VOL, 1), s.do(0, 8)), f8 = s.size();
+  check('DIR on m: lists A.TAP with 700; INFO on m: gives 65,536 - 700', e8 === 0 && n8 === 16 && same(l8.slice(0, 5), ascii('A.TAP')) && c8 === 0 && i8 === 0 && f8 === 65536 - 700, `${e8} ${n8} ${[...l8]} ${c8} ${i8} ${f8}`);
+  check('ERASE on m: removes it; the c: one stays', (s.set(VOL, 1), s.do(0, 6, 'A.TAP')) === 0 && s.part.ramFiles().length === 0 && s.host.names().join() === 'A.TAP');
+  check('full: a write past 64 KB gives error 4 on the flush', (onM(0, 2, 'BIG') === 0) && (() => { s.put(0, new Uint8Array(65536 + 512)); s.wait(); return s.err() === ERROR.full || s.do(0, 4) === ERROR.full; })());
+  s.do(0, 4);
+  check('FORMAT with an m: handle open is error 10; closed, it works and empties m:', onM(0, 2, 'KEEP') === 0 && fmt(32) === ERROR.state && s.do(0, 4) === 0 && fmt(32) === 0 && s.part.ramFiles().length === 0 && s.part.ramInfo().size === 32768);
+  check('reset and NEW keep m: (and its files); $CD goes back to c:', (onM(0, 2, 'KEEP') === 0 && s.do(0, 4) === 0) && (s.set(VOL, 1), s.part.reset(), s.get(VOL)) === 2 && s.part.ramFiles().join() === 'KEEP');
+  check('FORMAT_VOLUME 0 removes m:; an OPEN on it is error 1 again', fmt(0) === 0 && s.get(VOL) === 0 && onM(0, 2, 'Y') === ERROR.noMedia && s.part.ramInfo() === null);
+  const slow = rig({ busy: 1 }); slow.set(VOL, 0);
+  const t = (r) => { const t0 = r.now; r.set(ST.handle, 0); r.bytesIn([...ascii('Q'), 0]); r.set(ST.command, 2); r.wait(); return r.now - t0; };
+  const slowF = (kb) => { slow.set(ST.result, kb); slow.do(0, FORMAT); };
+  slowF(8);
+  const tc = t(slow); slow.do(0, 4); slow.set(VOL, 1); const tm = t(slow);
+  check('m: is RAM: its OPEN takes less of the invented busy time than c:', tm < tc, `${tc} against ${tm}`);
 }
 done();
