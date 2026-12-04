@@ -2,14 +2,14 @@
 //   node rom-ext/commands-build.mjs      saves roms/commands.bin
 "use strict";
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { EXROM_TAPE, EXROM_ARM } from '../core/command-hw.js';
 
 const HERE = fileURLToPath(new URL('commands/', import.meta.url));
 const NAMES = fileURLToPath(new URL('.', import.meta.url));
 const DEMOS = fileURLToPath(new URL('../demos/', import.meta.url));      // storage.inc: the storage part's registers, shared with the demo
-const OUT = fileURLToPath(new URL('../out/rom-ext/', import.meta.url));
+const OUT_ROOT = fileURLToPath(new URL('../out/rom-ext/', import.meta.url));
 const BANK = 0x2000, HOME_BYTES = 0x4000;
 // The way out of the gate uses two places in HOME, chosen on purpose: any HOME ROM the banks run with must have
 // them. A "RET" in slot 1, and a "POP AF : RET" in slot 0.
@@ -113,7 +113,9 @@ export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   checkHome(stockHome);
   if (stockEx) checkExrom(stockEx);
   const leaveAt = LEAVE_AT, popAfRet = POP_AF_RET;
-  mkdirSync(OUT, { recursive: true });
+  // A folder of its own for each call: tests that run at the same time must not overwrite each other's .bin and .sym files.
+  mkdirSync(OUT_ROOT, { recursive: true });
+  const OUT = mkdtempSync(OUT_ROOT) + '/';
   const banks = [], symbols = [];
   // Bank F2 first: bank F1 hands modes 1 and 2 over to its window commands (step D4), and needs their addresses.
   const f2n = sources.findIndex((s) => /bank-f2\.asm$/.test(s));
@@ -142,6 +144,7 @@ export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   // Only the four banks of the lab are checked above the gate; a test's extra bank follows the same rule except that it has no font copy.
   const fontBanks = { 0: 0x3D10, [f2n]: 0x3D00 };
   const freeAbove = checkUpper(banks, symbols, stockHome, fontBanks);
+  rmSync(OUT, { recursive: true, force: true });
   const rom = new Uint8Array(banks.length * BANK);
   banks.forEach((b, n) => rom.set(b, n * BANK));
   return { rom, banks, leaveAt, popAfRet, gate, symbols, freeAbove };

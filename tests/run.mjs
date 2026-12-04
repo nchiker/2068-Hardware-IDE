@@ -1,10 +1,16 @@
 // One command for the tests, so that whoever reviews them only reads the result.
 //   node tests/run.mjs NAME...     these tests        node tests/run.mjs --all      every test listed here
 //   add --force to run a test again although nothing it depends on has changed
+//   add --jobs N to run up to N tests at once (default 1: one at a time, in the order listed). --jobs alone, with no
+//   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (speed tests and anything that
+//   measures the wall clock) run by themselves, after all the others. Tests with the same `group` never run together
+//   (the browser tests: they share out/ui, and each starts a Chrome and a server). The console shows each test's
+//   result as one line when it finishes.
 // Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
-// passed before is SKIPPED while the files it depends on are unchanged. Tests run one at a time. Exit 1 if any fails.
+// passed before is SKIPPED while the files it depends on are unchanged. Exit 1 if any fails.
 "use strict";
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +19,7 @@ import { join } from 'node:path';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'out/tests');
 const STATE = join(OUT, 'passed.json');
+const TIMES = join(OUT, 'times.json');          // seconds each test took last time: longest first when tests run at once
 
 const CORE = ['core', 'tests/lib.mjs'];
 const TYPED = [...CORE, 'rom-ext', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
@@ -20,7 +27,11 @@ const TYPED = [...CORE, 'rom-ext', 'roms', 'tests/commands-lib.mjs', 'tests/rom-
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
 const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
 // uses: the files and folders whose change means the test must run again. A test's own file is always included.
+// alone: true -> runs with nothing else running (speed tests; anything timed by the wall clock). group: 'x' -> never together
+// with another test of group x.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
+const alone = (t) => ({ ...t, alone: true });
+const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), but ui-layout and ui-behaviour share out/ui
 const TESTS = {
   'scld2-watch': test(TYPED),
   'doors': test(TYPED),
@@ -35,16 +46,16 @@ const TESTS = {
   // Step D3: PLOT, DRAW, CIRCLE, POINT, ATTR, SCREEN$ in modes 3-6, against stock's in mode 0 (about 1 min).
   'scld2-draw64': test([...TYPED, 'rom-video']),
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
-  'scld2-draw64-speed': test([...TYPED, 'rom-video']),
+  'scld2-draw64-speed': alone(test([...TYPED, 'rom-video'])),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
   'scld2-old': test(['core', 'tests/lib.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
-  'storage-speed': test([...TYPED]),
+  'storage-speed': alone(test([...TYPED])),
   // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
   'storage-pi': test([...CORE, 'app/disk-host.js', 'tools/pi-bridge.py', 'tests/bridge-lib.mjs']),
-  'storage-lab': test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']),
+  'storage-lab': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
   'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
@@ -59,14 +70,14 @@ const TESTS = {
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),
-  'scld2-window-speed': test(TYPED),
+  'scld2-window-speed': alone(test(TYPED)),
   'commands': test([...TYPED, 'demos']),
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
   'added': test([...CORE, 'demos', 'spike/png.mjs']),
-  'page': test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']),
-  'sound-margin': test(['app/sound-margin.js']),
-  'ui-layout': test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']),
-  'ui-behaviour': test(['core', 'app', 'index.html', 'demos', 'roms', 'tapes', 'tests/browser-lib.mjs']),
+  'page': alone({ ...test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']), group: BROWSER }),
+  'sound-margin': alone(test(['app/sound-margin.js'])),
+  'ui-layout': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
+  'ui-behaviour': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tapes', 'tests/browser-lib.mjs']), group: BROWSER },
   'lab': test([...CORE, 'app', 'demos']),
   'machine': test(CORE),
   'machine-vs-tsrun': test([...CORE, 'tests/tsrun-pair.mjs']),
@@ -87,7 +98,7 @@ const TESTS = {
   'rom-compare-video': { ...test([...TYPED, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video'],
     [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } },
   // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
-  'bench': { ...test(CORE), always: true },
+  'bench': { ...test(CORE), always: true, alone: true, group: BROWSER },  // times a page in Chrome too
 };
 
 function filesUnder(path) {
@@ -104,7 +115,10 @@ function fingerprint(name) {
 }
 
 const words = process.argv.slice(2), force = words.includes('--force');
-const names = words.includes('--all') ? Object.keys(TESTS) : words.filter((w) => !w.startsWith('--'));
+const jobsAt = words.indexOf('--jobs');
+const jobsWord = jobsAt >= 0 && /^\d+$/.test(words[jobsAt + 1] ?? '') ? words[jobsAt + 1] : null;
+const jobs = jobsAt < 0 ? 1 : jobsWord ? Math.max(1, Number(jobsWord)) : Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2)));
+const names = words.includes('--all') ? Object.keys(TESTS) : words.filter((w, i) => !w.startsWith('--') && !(jobsWord && i === jobsAt + 1));
 const unknown = names.filter((n) => !TESTS[n]);
 if (!names.length || unknown.length) {
   console.error(`${unknown.length ? `Unknown: ${unknown.join(', ')}. ` : ''}Tests: ${Object.keys(TESTS).join(' ')}`);
@@ -112,29 +126,65 @@ if (!names.length || unknown.length) {
 }
 mkdirSync(OUT, { recursive: true });
 const passed = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
-const lines = [];
+const times = existsSync(TIMES) ? JSON.parse(readFileSync(TIMES, 'utf8')) : {};
+const lines = {};
 let failures = 0;
-for (const name of names) {
+const save = (file, value) => writeFileSync(file, JSON.stringify(value, null, 1));
+
+// Runs one test; resolves when it has finished and its result is recorded. Only this process writes the state files, and
+// only here, one finish at a time (the callbacks of one thread), so concurrent tests cannot corrupt them.
+function runOne(name) {
   const before = fingerprint(name);
   if (!force && !TESTS[name].always && passed[name]?.fingerprint === before) {
-    lines.push(`SKIP  ${name}: passed ${passed[name].at}, nothing it uses has changed`);
-  } else {
-    const start = Date.now();
-    const result = spawnSync('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...TESTS[name].env } });
-    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
-    writeFileSync(join(OUT, `${name}.log`), output);
-    const seconds = Math.round((Date.now() - start) / 1000);
-    const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
-    if (result.status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
-    else { delete passed[name]; failures++; }
-    const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
-    if (changed) delete passed[name];
-    lines.push(`${result.status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${result.status}, ${seconds} s${changed}. Last line: ${tail}`);
-    writeFileSync(STATE, JSON.stringify(passed, null, 1));
+    lines[name] = `SKIP  ${name}: passed ${passed[name].at}, nothing it uses has changed`;
+    console.log(lines[name]);
+    return Promise.resolve();
   }
-  console.log(lines.at(-1));
+  const start = Date.now();
+  return new Promise((done) => {
+    const child = spawn('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args], { cwd: ROOT, env: { ...process.env, ...TESTS[name].env } });
+    const chunks = [];
+    child.stdout.on('data', (d) => chunks.push(d));
+    child.stderr.on('data', (d) => chunks.push(d));
+    let status = null;
+    child.on('error', (e) => { chunks.push(Buffer.from(String(e))); status = 127; });
+    child.on('close', (code) => {
+      status = status ?? code ?? 1;
+      const output = Buffer.concat(chunks).toString('utf8');
+      writeFileSync(join(OUT, `${name}.log`), output);
+      const seconds = Math.round((Date.now() - start) / 1000);
+      const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
+      if (status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
+      else { delete passed[name]; failures++; }
+      const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
+      if (changed) delete passed[name];
+      lines[name] = `${status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${status}, ${seconds} s${changed}. Last line: ${tail}`;
+      times[name] = seconds;
+      save(STATE, passed); save(TIMES, times);
+      console.log(lines[name]);
+      done();
+    });
+  });
 }
-const summary = `${lines.join('\n')}\n${failures} failed\n`;
+
+// The order: as listed when one at a time. With --jobs, the slowest known first, and tests marked alone last, one by one.
+const together = jobs > 1 ? names.filter((n) => !TESTS[n].alone).sort((a, b) => (times[b] ?? 0) - (times[a] ?? 0)) : names;
+const aloneLast = jobs > 1 ? names.filter((n) => TESTS[n].alone) : [];
+async function pool(queue, limit) {
+  const running = new Map();                                  // name -> promise
+  const busyGroups = () => new Set([...running.keys()].map((n) => TESTS[n].group).filter(Boolean));
+  while (queue.length || running.size) {
+    const groups = busyGroups();
+    const at = running.size < limit ? queue.findIndex((n) => !TESTS[n].group || !groups.has(TESTS[n].group)) : -1;
+    if (at >= 0) {
+      const [name] = queue.splice(at, 1);
+      running.set(name, runOne(name).then(() => running.delete(name)));
+    } else await Promise.race(running.values());
+  }
+}
+await pool([...together], jobs);
+await pool([...aloneLast], 1);
+const summary = `${names.map((n) => lines[n]).join('\n')}\n${failures} failed\n`;
 writeFileSync(join(OUT, 'summary.txt'), summary);
 console.log(`${failures} failed. Logs: out/tests/`);
 process.exit(failures ? 1 : 0);

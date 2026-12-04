@@ -3,7 +3,9 @@
 // writes demos/basic-move.tap (needs sjasmplus). Tests import it to make other programs around the same code.
 "use strict";
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toTap } from '../tools/make-tape.mjs';
 
@@ -113,10 +115,12 @@ export const FILES_DEMO = [
   [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 
 export function assemble() {
-  execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
-  const code = readFileSync(HERE + 'basic-move.bin');
-  rmSync(HERE + 'basic-move.bin');
-  return code;
+  // Built in a folder of its own, so that two tests doing this at the same time do not share the .bin file.
+  const work = mkdtempSync(join(tmpdir(), 'hwlab-move-'));
+  try {
+    execFileSync('sjasmplus', ['--nologo', '--msg=war', `--inc=${HERE}`, HERE + 'basic-move.asm'], { cwd: work, stdio: 'inherit' });
+    return readFileSync(join(work, 'basic-move.bin'));
+  } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 export const START = [10, 'CLEAR 32767: LOAD ""CODE'];
