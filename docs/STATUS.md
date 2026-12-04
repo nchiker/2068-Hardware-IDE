@@ -1,5 +1,6 @@
 # Status
 
+- **Owner's decision (E4):** `tests/scld2-tape.mjs` keeps real tape for mode 1 only; modes 2, 3 and 6 make the same checks through `c:` (41 checks); full tape for others with `TAPE_MODES=2,3,6`. Demos list made compact (3 px rows) so the Demos panel fits at 1024x600 (`page` 110, `ui-layout` 173 pass; `storage-lab` 42 passes in the main checkout).
 ## E4 and E5 built (2026-12-04, builder; parts of E4-E6)
 - **E4 pictures:** `*save "c:name" screen` / `*load "c:name" screen` in modes 1-6, through F1's `tapecall` switch (command hardware byte 2) and bank 3's PICOPEN/PICOUT/PICIN; `picture-files` 26 checks. Not tried on a Pi 400.
 - **E5 OPEN #:** `OPEN #n,"c:name"` (read if it exists, else create; `"c:+name"` appends; names as typed, 8.3) through a door at `$146E` (door 7, fires only after the `$146C` note; one-letter names and anything not `c:` go to stock's J). Bank 3 opens the stream with CHANOPEN (letter F, driver `strdrv`), at most 3 files (handles 0-2); PRINT # / INPUT # / CLOSE # work; the wrong direction is J, EOF is stock's `8`. `open-files` 16 checks. The E0 study test `e0-doors` and its probe were replaced by it (deleted). F3 free below the gate 670. Not tried on a Pi 400.

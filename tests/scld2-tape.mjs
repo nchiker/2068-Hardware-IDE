@@ -2,6 +2,10 @@
 // the mode with palette and cell records, then the picture in 8K blocks) through the Extension ROM's own W_TAPE; the
 // test decodes the tape signal the program makes, plays it back, and *load "name" screen must rebuild the same
 // picture. Typed with real key presses.      node tests/scld2-tape.mjs
+// Owner's decision (E4): real tape is used for MODE 1 only (it shows the tape path works). Modes 2, 3 and 6 make the same checks
+// through files on c: (*save "c:name" screen, bank 3's PICOPEN/PICOUT/PICIN); the file is a .TAP, so its blocks are the tape's blocks.
+// The full tape round trips for the other modes stay available: TAPE_MODES=2,3,6 node tests/scld2-tape.mjs (mode 6 is about 17 minutes of
+// simulated tape each way). Modes 3, 5 and 6 tape-time speed figures are those already measured (not re-run).
 "use strict";
 import { readFileSync } from 'node:fs';
 import { machine, enter, run, type, chord, text, hold, release } from './commands-lib.mjs';
@@ -13,6 +17,13 @@ import { FRAME_W, SCREEN_X, SCREEN_Y } from '../core/raster.js';
 import { checker } from './lib.mjs';
 
 const { check, done } = checker();
+const TAPE = new Set((process.env.TAPE_MODES ?? '').split(',').filter(Boolean).map(Number));   // modes done on real tape instead of c:
+const via = (mode) => (TAPE.has(mode) ? '' : 'c:');
+function fileBlocks(file) {
+  const list = [];
+  for (let i = 0; i + 2 <= file.length;) { const n = file[i] | (file[i + 1] << 8); list.push(file.subarray(i + 2, i + 2 + n)); i += 2 + n; }
+  return list;
+}
 const rom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
 const fitted = () => machine(rom, { memory: 'plus-128k', video: 'scld2' });
 // The picture's top 176 lines (the bottom two carry the "Start tape" message and the report, as on stock).
@@ -115,19 +126,18 @@ console.log(`  mode 1 on tape: ${seconds.toFixed(0)} s from the first edge to th
   enter(m, '*mode 2');
   enter(m, '{FOR} i=0 {TO} 21: {PRINT} {INK} i*11; {PAPER} 255-i*11;"MODE 2 PICTURE ON TAPE, LINE ";i: {NEXT} i');
   const top = Uint8Array.from(m.added.video.ram.subarray(0, 176 * 256)), recs = records(m);
-  const tape = recorder(m);
-  type(m, '*save "two" screen');
+  const tape = TAPE.has(2) ? recorder(m) : null;
+  type(m, `*save "${via(2)}two" screen`);
   chord(m, ENTER);
-  run(m, 60);
-  chord(m, ['A']);
-  const end = until(m, 25000);
-  const b2 = decode(tape);
+  if (tape) { run(m, 60); chord(m, ['A']); }
+  const end = until(m, tape ? 25000 : 3000);
+  const b2 = tape ? decode(tape) : fileBlocks(m.added.storage.host.get('TWO.TAP') ?? new Uint8Array(0));
   check('mode 2: *save gives 8 blocks (header, colours, 6 of picture), length 3073 + 6 x 8192',
     /0 OK/.test(end) && b2.length === 8 && (b2[0][12] | b2[0][13] << 8) === 3073 + 6 * 8192 && b2[0][14] === 2 && b2[0][16] === 6, `${b2.map((b) => b.length)} ${end.slice(-30)}`);
-  console.log(`  mode 2 on tape: ${((tape.at(-1) - tape[0]) / 3528000).toFixed(0)} s`);
+  if (tape) console.log(`  mode 2 on tape: ${((tape.at(-1) - tape[0]) / 3528000).toFixed(0)} s`);
   const n = fitted();
-  n.tape.insert(toTap(b2));
-  type(n, '*load "" screen');
+  if (tape) n.tape.insert(toTap(b2)); else n.added.storage.host.put('TWO.TAP', m.added.storage.host.get('TWO.TAP'));
+  type(n, `*load "${via(2) ? 'c:two' : ''}" screen`);
   chord(n, ENTER);
   const got = until(n, 30000);
   check('mode 2: *load "" screen takes it back: mode 2, picture and cell records as saved',
@@ -153,15 +163,15 @@ for (const mode of (process.env.BIG_MODES ?? '3,6').split(',').map(Number)) {
   enter(m, mode === 3 ? '{INK} 9: {PAPER} 14: {CLS} : {CIRCLE} {INK} 3;256,88,70: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"'
     : '{INK} 200: {PAPER} 100: {CLS} : {CIRCLE} {INK} 3;256,180,150: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"');
   m.added.video.write(VWBASE, 3);                           // the video window's base as the command finds it: it must be put back
-  const edges = recorder(m);
-  enter(m, `10 *save "big" screen: {POKE} ${RESULT},1`);
+  const edges = TAPE.has(mode) ? recorder(m) : null;
+  enter(m, `10 *save "${via(mode)}big" screen: {POKE} ${RESULT},1`);
   m.memory.ram[RESULT] = 0;
   enter(m, '{GO TO} 10', 60);                                // (the editor lists the program at the top: the picture is taken after)
   const cut = g.lines * g.lineBytes, bytes = g.blocks * 8192, cutCells = g.cells - 2 * 64;
   const want = { picture: Uint8Array.from(m.added.video.ram.subarray(0, bytes)), palette: palette(m), records: bigRecords(m, g.cells) };
-  chord(m, ['A']);
-  const ok = finished(m, g.blocks * 3400 + 10000);
-  const b = decode(edges);
+  if (edges) chord(m, ['A']);
+  const ok = finished(m, edges ? g.blocks * 3400 + 10000 : 3000);
+  const b = edges ? decode(edges) : fileBlocks(m.added.storage.host.get('BIG.TAP') ?? new Uint8Array(0));
   const expectBlocks = 2 + g.recBlocks + g.blocks;
   check(`mode ${mode}: *save "big" screen finishes, the video window base is back at 3`, ok && m.added.video.windowBase === 3 && m.added.memory.slots.every((x) => x === 0xFF), `${ok} base ${m.added.video.windowBase}`);
   check(`mode ${mode}: the tape holds ${expectBlocks} blocks: header, colours, ${g.recBlocks} of cell records, ${g.blocks} of picture; checksums good`,
@@ -175,18 +185,18 @@ for (const mode of (process.env.BIG_MODES ?? '3,6').split(',').map(Number)) {
   check(`mode ${mode}: the cell records are in ${g.recBlocks} block(s) of 4,608 bytes`, rest.slice(0, g.recBlocks).every((x) => x.length === 4610) && same(recBytes, want.records), `${firstDiff(recBytes, want.records)}`);
   const pic = rest.slice(g.recBlocks), onTape = Uint8Array.from(pic.flatMap((x) => [...x.subarray(1, 8193)]));
   check(`mode ${mode}: picture blocks: video memory as shown (top ${g.lines} lines)`, pic.length === g.blocks && same(onTape.subarray(0, cut), want.picture.subarray(0, cut)), `${firstDiff(onTape, want.picture)}`);
-  console.log(`  mode ${mode}: save took ${((Date.now() - started) / 1000).toFixed(0)} s in Node; ${((edges.at(-1) - edges[0]) / 3528000).toFixed(0)} s of tape`);
+  console.log(`  mode ${mode}: save took ${((Date.now() - started) / 1000).toFixed(0)} s in Node; ${edges ? ((edges.at(-1) - edges[0]) / 3528000).toFixed(0) + ' s of tape' : 'through c:'}`);
   // back, on another machine that starts in mode 0
   const t1 = Date.now();
   const n = fitted();
   n.added.video.write(VWBASE, 5);
   const stockBlocks = [blk(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blk(0xFF, [1, 2, 3, 4])];
-  const error = n.tape.insert(toTap([...stockBlocks, ...b]));
-  check(`mode ${mode}: the decoded tape (after a stock CODE block) can be inserted`, !error, error);
-  enter(n, `10 *load "" screen: {POKE} ${RESULT},1`);
+  const error = edges ? n.tape.insert(toTap([...stockBlocks, ...b])) : (n.added.storage.host.put('BIG.TAP', m.added.storage.host.get('BIG.TAP')), '');
+  check(`mode ${mode}: the ${edges ? 'decoded tape (after a stock CODE block)' : 'file on c:'} can be ${edges ? 'inserted' : 'copied'}`, !error, error);
+  enter(n, `10 *load "${edges ? '' : 'c:big'}" screen: {POKE} ${RESULT},1`);
   n.memory.ram[RESULT] = 0;
   enter(n, '{GO TO} 10', 60);
-  const loaded = finished(n, g.blocks * 3400 + 10000);
+  const loaded = finished(n, edges ? g.blocks * 3400 + 10000 : 3000);
   const v = n.added.video, got = Uint8Array.from(v.ram.subarray(0, bytes));
   check(`mode ${mode}: *load "" screen in mode 0: report 0 OK, mode ${mode}, window base back at 5, borrowed slot back`, loaded && v.mode === mode && v.windowBase === 5 && n.added.memory.slots.every((x) => x === 0xFF), `${loaded} mode ${v.mode} base ${v.windowBase}`);
   check(`mode ${mode}: ... the picture is the saved one (top ${g.lines} lines), byte for byte`, same(got.subarray(0, cut), want.picture.subarray(0, cut)), `first difference at ${firstDiff(got, want.picture)}`);
