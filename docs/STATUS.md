@@ -8,6 +8,15 @@
   **Speed (V, `tests/scld2-text64-speed.mjs`, 300 lines of 30 letters): mode 2 1,531 -> 1,310 frames; mode 0 1,487 (unchanged).**
   Mode 2 is now 11.9% faster than mode 0 here. Looked at: 40 coloured lines scrolled in mode 2 are pixel for pixel the same as before the change.
   No hardware-visible change: only the bank's code; FPGA note unchanged. **Not tried on a Pi 400.**
+- **Mode 2 `DRAW` fix 1 done (`DRAW_MODE2_STUDY.md`): PLOT in the bank has its own copy of ATTBYT** ending in `JP od` (about 41 bytes in each bank; the
+  `push hl / ld hl,od / ex (sp),hl` trick and its `JP ATTBYT` are gone). Stock's ATTBYT has one exit, its `RET` at `$073E` (V); the bank's own ATTBYT stays for its
+  other callers (the letter code `$0700`, EXROM's table entry through the stub). Mode 0 untouched. **Speed (V, `tests/scld2-draw64-speed.mjs`, 60 `DRAW`s):
+  mode 2 192 -> 182 frames (mode 0 164, so +11% not +17%); `CIRCLE` 1,304 -> 1,299.** Pictures and stock memory after lines, circles, OVER and INVERSE
+  in mode 2 are identical to before the change (looked at). **Fix 2 (not saving SELECT) not built:** `plot.asm` keeps the program's chosen register on purpose.
+  **The missing ~58 T a pixel (I, partly found):** measured extra per pixel (mode 2 against mode 0) is 205 T at 250 pixels, 210 at 150, 256 at 50, so a fixed
+  part of about 3,000 T per `DRAW` plus about 190 T a pixel; the study's stepped figure was 159. With contention off the slope drops about 25 T
+  (contention waits on the port instructions and the screen writes, which a stepped count of instruction times misses); the rest, about 10-30 T, is not found. The chip never made the
+  processor wait (waits 0). **Not tried on a Pi 400.**
 
 ## E0 built, gate G0 reached (2026-12-04; builder's report in the main session; full results: `STEP_E_PLAN.md` section 11)
 - **Bank F3** exists (empty): `roms/commands.bin` is 4 banks. Free before the gate: F0 1,756, F1 896, F2 1,348, **F3 3,765**. One more bank costs an

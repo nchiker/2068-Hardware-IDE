@@ -28,3 +28,6 @@ a pixel is not yet found (I).
    Not approved; for the owner.
 
 Not tried on a Pi 400.
+
+**Built (2026-12-04):** fix 1 only (`rom-video/plot.asm`: own ATTBYT copy ending in `JP od`). 60 `DRAW`s: mode 2 192 -> 182 frames (V). Fix 2 not built
+(it would change what a program sees in port `$27`). The unexplained ~58 T a pixel: about 25 T is contention waits; see `STATUS.md`.

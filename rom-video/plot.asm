@@ -41,11 +41,36 @@ PLOT_FREE_START:
         pop af
 paid_plot:
         ld (hl),a
-        push hl                 ; ATTBYT returns through the out door, which hides the bank
-        ld hl,od
-        ex (sp),hl
 PLOT_FREE_END:
-        jp ATTBYT
+; ATTBYT ($0710), stock's, copied here so that PLOT's way out is one JP to the out door (od hides the bank): no return
+; address pushed and swapped (about 40 T a pixel; docs/DRAW_MODE2_STUDY.md, fix 1). Stock's ATTBYT has one exit (its RET at $073E)
+; and stays for its other callers: the letter code ($0700) and EXROM's table entry. Chunk 0 and the stubs are unchanged.
+        ld a,h
+        rrca
+        rrca
+        rrca
+        and $03
+        or $58
+        ld h,a
+        ld de,(ATTRT)
+        ld a,(hl)
+        xor e
+        and d
+        xor e
+        bit B_CF,(IY+OPFLAG)
+        jr z,.cf
+        and $C7
+        bit 2,a
+        jr nz,.cf
+        xor $38
+.cf:    bit F_CB,(IY+OPFLAG)
+        jr z,.store
+        and $F8
+        bit 5,a
+        jr nz,.store
+        xor $07
+.store: ld (hl),a
+        jp od                   ; stock's RET
 
 ; SCRMBL ($2603), stock's: B = y, C = x; HL = the byte's address, A = the bit (0 = left). y above 175 is report B.
 scrmbl: ld a,$AF
