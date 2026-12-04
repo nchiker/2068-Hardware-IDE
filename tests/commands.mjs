@@ -171,7 +171,7 @@ for (const [label, line] of [
   ['no number', '*fill'], ['a second "*" before the number', '*fill *5'], ['a comma and another number', '*fill 5,6'],
   ['a word instead of the end', '*fill 5 {TO} 6'], ['a string', '*fill "a"'], ['a string variable', '*fill a$'],
   ['a shorter name', '*fil 5'], ['a longer name', '*filla 5'], ['a space inside the name', '*fi ll 5'],
-  ['another name', '*dir'], ['"*" alone', '*'], ['two stars', '**fill 5'], ['another mark', '@fill 5'],
+  ['another name', '*zzq'], ['"*" alone', '*'], ['two stars', '**fill 5'], ['another mark', '@fill 5'],
   ['inside PRINT', '{PRINT} *fill 5'], ['inside LET', '{LET} a=*fill 5'], ['after CLS', '{CLS} *fill 5'],
   ['after INK', '{INK} *5'], ['a name after a number', '{LET} a=1: 5 *fill 5'],
 ]) {
@@ -228,7 +228,7 @@ for (const line of ['{DEF FN} *', '{DEF FN} a*', '{ON ERR} *']) {
   const r = compareAtHandler(line);
   check(`the same stack as a "*" command, and the hardware still stays out: ${line}`, tops.length === 1 && tops[0] === 0x1AB9 && r.same && r.fired === 0 && r.extra.every((t) => t === 0), `top ${tops.map((t) => t.toString(16))}, fired ${r.fired}`);
 }
-for (const line of ['*dir', '*', '@fill 1', '*filla 1', '5 {CLS}: *dir 3', '{IF} 1 {THEN} *fi', '= 1']) {
+for (const line of ['*zzq', '*', '@fill 1', '*filla 1', '5 {CLS}: *zzq 3', '{IF} 1 {THEN} *fi', '= 1']) {
   const r = compareAtHandler(line);
   check(`not ours, passed on with stock's state: ${line}`, r.same && r.fired > 0, r.same ? `${r.extra.join(' ')} T-states later` : r.detail);
 }

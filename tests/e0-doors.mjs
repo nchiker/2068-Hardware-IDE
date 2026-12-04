@@ -8,6 +8,7 @@ import { buildCommands, SOURCES } from '../rom-ext/commands-build.mjs';
 import { machine, enter, run, chord, text } from './commands-lib.mjs';
 import { homeRom, checker } from './lib.mjs';
 import { SELECT_PORT } from '../core/hwregs.js';
+import { TICKS_PER_VT } from '../core/clock.js';
 
 const { check, done } = checker();
 const PROBE = SOURCES.length;
@@ -23,7 +24,8 @@ function addDoors(m) {
   const regs = bus.devices.find((d) => d.name === 'hardware registers');
   let patch = null, noted = false, from = null, patched = null;
   const seen = { exrom: 0, home: 0, open: 0, passes: 0 };
-  const exromInChunk0 = () => (stock.f4 & 1) !== 0 && bus.signals.exrom && !stock.exCart[0];
+  // $F4 must be exactly 1 (chunk 0 only), and no command bank may be shown: F1's tapecall calls W_TAPE with F1 in slot 1.
+  const exromInChunk0 = () => stock.f4 === 1 && bus.signals.exrom && !stock.exCart[0] && mapper.command === null;
   const enter0 = (at, target) => { patch = { at, target }; mapper.showCommand(PROBE); };
   const device = {
     name: 'e0 doors',
@@ -50,6 +52,35 @@ function addDoors(m) {
   return { seen };
 }
 const door = (m) => addDoors(m);
+// Record the tape output bit (port $FE bit 3) as edge times, and decode ROM-style blocks (as tests/scld2-tape.mjs does).
+function recorder(m) {
+  const edges = [], signals = m.bus.signals, speaker = signals.speaker;
+  let level = -1;
+  signals.speaker = (value, tick) => {
+    const bit = (value >> 3) & 1;
+    if (bit !== level) { edges.push(tick / TICKS_PER_VT); level = bit; }
+    speaker(value, tick);
+  };
+  return edges;
+}
+function decode(edges) {
+  const d = edges.slice(1).map((t, i) => t - edges[i]), blocks = [];
+  let i = 0;
+  while (i < d.length) {
+    let pilot = 0;
+    while (i < d.length && d[i] > 1900 && d[i] < 2600) { pilot++; i++; }
+    if (pilot < 200) { i++; continue; }
+    if (!(d[i] < 1000 && d[i + 1] < 1000)) continue;
+    i += 2;
+    const bits = [];
+    while (i + 1 < d.length && d[i] < 2000 && d[i + 1] < 2000) { bits.push(d[i] > 1280 ? 1 : 0); i += 2; }
+    const bytes = [];
+    for (let b = 0; b + 8 <= bits.length; b += 8) bytes.push(bits.slice(b, b + 8).reduce((v, x) => (v << 1) | x, 0));
+    blocks.push(Uint8Array.from(bytes));
+  }
+  return blocks;
+}
+const tap = (blocks) => Uint8Array.from(blocks.flatMap((b) => [b.length & 255, b.length >> 8, ...b]));
 const ram = (m, at, n = 1) => Array.from(m.memory.ram.subarray(at, at + n));
 const hex = (a) => a.map((v) => v.toString(16).padStart(2, '0')).join(' ');
 const LOG = 0xF040, HDR = 0xF100, DATA1 = 0xF120, OPENED = 0xF130;
@@ -80,11 +111,37 @@ const stockHome = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.adde
 {
   const { m, d } = fresh();
   m.memory.ram[0xF030] = 0;                                          // pass on: the EXROM's own tape code runs
+  for (let i = 0; i < 16; i++) m.memory.ram[40000 + i] = 0x41 + i;
+  const edges = recorder(m);
   enter(m, '{SAVE} "zz" {CODE} 40000,10', 40);
   chord(m, ['A']);
   run(m, 1500);
   const after = text(m);
-  check('not taken (MODE 0): stock\'s SAVE ran its own tape code through the door (header and data written to the tape, "0 OK")', d.seen.exrom >= 2 && /0 OK/.test(after) && stockHome(m), `${d.seen.exrom} ${after}`);
+  check('not taken (MODE 0): stock\'s SAVE ran its own tape code through the door ("0 OK", W_TAPE met twice)', d.seen.exrom >= 2 && /0 OK/.test(after) && stockHome(m), `${d.seen.exrom} ${after}`);
+  const blocks = decode(edges);
+  const xor = (b) => b.reduce((x, v) => x ^ v, 0);
+  check('the tape it wrote decodes: a 19-byte header (type 3, "zz", 10 bytes at 40000) and a 12-byte data block with the right check bytes',
+    blocks.length === 2 && blocks[0].length === 19 && blocks[0][0] === 0 && blocks[0][1] === 3 && Buffer.from(blocks[0].subarray(2, 12)).toString() === 'zz        ' && xor(blocks[0]) === 0
+    && blocks[1].length === 12 && blocks[1][0] === 0xFF && xor(blocks[1]) === 0 && hex(Array.from(blocks[1].subarray(1, 11))) === hex(Array.from({ length: 10 }, (_, i) => 0x41 + i)), blocks.map((b) => b.length).join());
+  // and back: stock's LOAD through R_TAPE's pass-on
+  const { m: n, d: dn } = fresh();
+  n.memory.ram[0xF030] = 0;
+  n.memory.ram.fill(0, 40000, 40016);
+  const error = n.tape.insert(tap(blocks));
+  enter(n, '{LOAD} "zz" {CODE} 40000', 30);
+  for (let f = 0; f < 3000 && !/0 OK/.test(text(n)); f += 50) run(n, 50);
+  check('LOAD "zz" CODE 40000 of that tape through R_TAPE\'s pass-on gives "0 OK" and the 10 bytes', !error && dn.seen.exrom >= 2 && /0 OK/.test(text(n)) && hex(ram(n, 40000, 10)) === hex(Array.from({ length: 10 }, (_, i) => 0x41 + i)), `${error} ${dn.seen.exrom} ${text(n)} ${hex(ram(n, 40000, 10))}`);
+}
+// A command bank that calls the tape code (F1's *save ... screen, tapecall) must not meet the door.
+{
+  const { m, d } = fresh();
+  m.memory.ram[0xF030] = 0;
+  enter(m, '*mode 1', 100);
+  enter(m, '*save "one" screen', 60);
+  chord(m, ['A']);
+  for (let f = 0; f < 15000 && !/0 OK|[0-9A-Z] [A-Za-z ]+, \d+:\d+/.test(text(m).split(' | ').at(-1)); f += 50) run(m, 50);
+  const last = text(m);
+  check('with the door fitted, *save "one" screen (tape, a command bank in slot 1) ends "0 OK", the door was not met, the machine was not reset', /0 OK/.test(last) && d.seen.exrom === 0 && !/Copyright|Timex|1983/i.test(last), `${d.seen.exrom} ${last}`);
 }
 
 // ---- 2. the OPEN # door at $146E ------------------------------------------------------------------------------------
@@ -103,7 +160,7 @@ const stockHome = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.adde
     }
     const lens = { '"c:x"': 3, '"c:"': 2, '""': 0, '"c"': 1, '"x"': 1, '"xy"': 2, '"C:HELLO"': 7 }[name];
     const doorEntry = lens === 0 || lens >= 2;
-    check(`OPEN #5,${name}: length ${lens}: the door ${doorEntry ? 'is' : 'is NOT'} entered (way in $146C then $146E next)`, d.seen.home - before === 0 ? !doorEntry || false : doorEntry, `${entered}`);
+    check(`OPEN #5,${name}: length ${lens}: the door ${doorEntry ? 'is' : 'is NOT'} entered (way in $146C then $146E next)`, (d.seen.home - before > 0) === doorEntry, `${entered}`);
     // the door says "entered" for length 0 and 2 or more, and only through $146C (not for the way in from $1486)
   }
   m.added.commands.scratch.fill(0);
@@ -113,7 +170,7 @@ const stockHome = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.adde
   check('PRINT #5 after OPEN #5,"c:abc" reaches the file driver (it saw Q R ENTER)', hex(Array.from(sc.subarray(0, 8))).includes('51 52 0d') && /0 OK/.test(printed), `${hex(Array.from(sc.subarray(0, 8)))} ${printed}`);
   const closed = enter(m, '{CLOSE #} 5', 60);
   check('CLOSE #5 tells the driver (it writes C)', hex(Array.from(sc.subarray(0, 8))).includes('51 52 0d 43') && /0 OK/.test(closed), `${hex(Array.from(sc.subarray(0, 8)))} ${closed}`);
-  check('the stream pointer seen at the door was in STRMS (>= $5C10)', (ram(m, OPENED + 4, 2)[0] | (ram(m, OPENED + 5)[0] << 8)) >= 0x5C10);
+  check('the stream pointer seen at the door was = STRMS + 2 * (5 + 3) = $5C20', (ram(m, OPENED + 4)[0] | (ram(m, OPENED + 5)[0] << 8)) === 0x5C20);
   check('and the machine is stock again', stockHome(m) && m.added.memory.command === null);
 }
 done();

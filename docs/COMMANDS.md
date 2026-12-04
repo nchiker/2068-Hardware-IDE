@@ -111,8 +111,8 @@ shows only that the hardware's watching does no harm there.
 - Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
   the simulator: Compare tab, "SCLD 2 following the stock screen".
 - A statement that no bank knows reaches stock's report later: one that does not start with `*` about 350 T-states (the door is not
-  taken); one that starts with `*` about 5,500-5,850 T-states with four banks, and **each bank adds about 170-200 T-states** (measured
-  in step E0 by `tests/commands.mjs`: 3 banks `*dir` 5,531, 4 banks 5,724; the empty bank F3 is the fourth; V). The old figure "350-2,600" was out of date.
+  taken); one that starts with `*` about 5,500-5,850 T-states with four banks, and **an empty bank adds about 196 T-states, a bank with names more** (measured
+  in step E0 by `tests/commands.mjs`: 3 banks `*zzq` 5,531, 4 banks 5,724; the empty bank F3 is the fourth; V). The old figure "350-2,600" was out of date.
 - Host speed with the hardware fitted showed no slowdown on this laptop (`node tests/bench.mjs --commands`).
   **Not measured on a Pi 400.**
 

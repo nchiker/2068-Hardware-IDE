@@ -30,8 +30,9 @@ The Pi 400 check waits until the machine is feature complete. Everything below i
    `commands-probe-f2.asm:37`, and "fourteen banks" / `romBanks === 14` (`:200-203`, becomes 15). `channels.mjs:11` is
    fine (`channels-probe.asm:30` uses `BANK`, passed by the build). **Space above the gate** (code from `$3046`) may
    hold F3's code: E0 probes it (section 6) and F3/F4 is **engineering, decided from that probe**, not the owner's.
-   Banks that print through stock keep a font copy at `$3D00-$3FFF` (banks 0 and 2 have it, bank 1 is `$FF`; V, HEAD
-   `commands.bin`), so F3, which prints for `*cat`, loses that space if code goes above the gate.
+   Banks that **read the font themselves** keep a copy at `$3D00-$3FFF` (F0: door bytes `$3D00-$3D0F`, font from `$3D10`; F2: from
+   `$3D00`; F1 has none; V). F3 only prints through stock, so it needs none: `tests/above-gate.mjs` prints from a bank with `$FF` there in
+   modes 0, 2 and 5 and the letters appear (V; mode 5 by pixels). The real limit above the gate is `$3D00`; the owner's limit is `$3C88`.
 4. **DMA (roadmap 4b0) is deferred, not dropped** (decision 1). The owner decided 2026-11-30 that DMA is designed before
    storage and shared by storage, sound, network and pictures (`MACHINE_PLAN.md:448`, `STATUS.md:395`, V). Storage does
    not need it: `INIR` moves a byte in 21 T (I): 256 bytes in 5,376 T, 192K in 4.13 M T = 1.17 s at 3.528 MHz (~168 KB/s;
@@ -174,7 +175,7 @@ No `VERIFY`, `MERGE`, rename, seek in E (decision 9).
 
 **How it reuses the tape code** (I): the picture code in F1 sends every block through `tapecall` (`bank-f1.asm:273`, V:
 A = flag, DE = length, IX = address, carry = done). E adds one switch byte (tape or device). With a device selected,
-`tapecall` far-calls F3's `blockout`/`blockin`, which keep the same registers and carry. So the picture code,
+`tapecall` far-calls F3's `blockout`/`blockin` (this switch stays even with the EXROM door: the door does not act while a bank is shown), which keep the same registers and carry. So the picture code,
 the borrowed video slot, the `$48` stepping, BREAK and error clean-up are **unchanged**; only 30-40 bytes go into F1. A block
 in a file is `[length+2 (2 bytes)] [flag] [data] [XOR]`, the XOR coming from `$CC` (no Z80 loop). F1's `savecmd` and
 `loadcmd` keep their names; for a `c:`/`m:` name with any form other than `screen` they far-call F3 (as D4 handed modes
@@ -186,7 +187,7 @@ program with `INSERT` `$12BB` and `DELREC` `$1750`, `names-stock.inc`, V; variab
 **The EXROM door (decision 7; required E0 study).** Stock `LOAD` calls `R_TAPE` and `SAVE` calls `W_TAPE` by absolute calls
 inside the EXROM (`ex.inc:1056, 1229, 1482` and `1807`; labels `:139, 284`; names at `bank-f1.asm:173-174`, `$00FC`,
 `$0068`; V). A door there sends `c:` names to the storage part and gives stock `SAVE`, `LOAD`, `VERIFY` and `MERGE` in
-every form, F1's `*save ... screen` too (so no `tapecall` switch), and "a file as the tape" (`*tape "c:game"`: a game's
+every form, and "a file as the tape" (`*tape "c:game"`: a game's
 own `LOAD "" CODE` works; esxDOS `.TAP` support is the precedent, I). Stock names hold 10 characters: `c:` plus an 8-character
 name fits; storage adds `.TAP` itself. So stock forms give 8-character names, `*save` full 8.3 (I). Cost: FPGA: one more fetch comparator, gated on the
 `$F4`/`$FF` state (I); simulator: a door condition `homeIn` lacks (`doors.js:8-9, 32-39`, V), an overlay on the **EXROM
@@ -264,7 +265,7 @@ borrowing a slot (`window.inc` pattern, V) and `LDIR`.
 | RAM disk, `*ramdisk`, slot chooser | F3 if it fits, else F4 | ~1,000 |
 | New fixed entry for the `$146E` door, far call to F3 | **F0** | ~30 |
 | Driver error path in `chanout`/`chanuse` | **F0** | ~40 |
-| Switch in `tapecall`, hand-off from `savecmd`/`loadcmd` (not needed if the door is taken) | F1 | ~50 (F1 has ~900) |
+| Switch in `tapecall`, hand-off from `savecmd`/`loadcmd` (**needed even if the EXROM door is taken**: the door is off while a command bank is shown; E0 review 1) | F1 | ~50 (F1 has ~900) |
 | Door in `command-hw.js`, reset and close of the part | `core/` | JS |
 Total ~3,800-5,000 against 3,840 per bank. Check at the end of every part with the build's "free bytes" line and stop at
 G-gates if a bank is over. **Patch sites in stock ROM: none** (one new **door** at `$146E` in `command-hw.js`, bytes in
@@ -414,7 +415,7 @@ Not tried on a Pi 400. Nothing here is a feature: the probes are test assets (`t
 `roms/commands.bin` is **4 banks** (32,768 bytes). The three places in `commands-more.mjs` and `commands-probe-f2.asm` are fixed (the
 probe banks are now 4 and 5; `FARCALL 4`; "fifteen banks", `romBanks === 15`). Build line: **free bytes before the gate F0 1,756,
 F1 896, F2 1,348, F3 3,765** (V). **Dispatcher cost of one more bank:** unknown `*` statements 5,531 -> 5,724 (`*dir`), 5,543 -> 5,714
-(`*`), 5,656 -> 5,845, 5,604 -> 5,796, 5,646 -> 5,844 T: **+170 to +200 T per bank** (about 50 us at 3.5 MHz); a statement that does not
+(`*`), 5,656 -> 5,845, 5,604 -> 5,796, 5,646 -> 5,844 T: **about 196 T for an empty bank** (the measured spread 171-198 is noise around it; counting the gate's loop gives 196, I; about 55 us at 3.5 MHz). A bank with names adds more: the name scan, about 30-40 T per letter compared (I); measure again after E. `tests/commands.mjs` now uses the unknown name `*zzq` (it was `*dir`, which storage may use); a statement that does not
 start with `*` stays at 350 T (V, `tests/commands.mjs`). The "350-2,600" figure in `COMMANDS.md` was out of date (corrected).
 
 **E0.2 The EXROM `R_TAPE`/`W_TAPE` door: it works (V).** `tests/e0-doors.mjs` + `tests/commands-probe-doors.asm`. The test's own device
@@ -436,18 +437,18 @@ the gate (a `CALLSTOCK`) and works; puts `$F4` back; leaves.
      `INC D : EX AF,AF' : DEC D`, go on at `$00FF`.
   3. Handled calls return to **`W_BORD` (`$00E5`)** with carry set (as stock does: border, `EI`, key check). **W_BORD gives "D BREAK" if
      SPACE is down** (stock's own rule; seen when a test key was still held): a real door takes time, so this is rare, I.
-  4. Interrupts: the door `DI`s as its first instruction, before stock's own `DI` (stock has 4 instructions before it).
+  4. Interrupts: the door `DI`s as its first instruction. Stock has **9 instructions** before its `DI` in W_TAPE (`$0068-$007A`, data path) and 3 in R_TAPE. Whether interrupts are on at `$0068` was not checked (I): if they are, one can be taken at the patched `JP`, but stock's own window is longer, so the door adds no new exposure. A hardware option is to hold back INT until the target fetch.
   5. `$F4` reads back what was written (Technical Manual 2.1.13.5 R/W, ACCURACY.md; V). The FPGA needs it readable too (it is).
-- **Cost (bytes):** the probe's door code is 131 (write) + 134 (read) bytes, most of it logging and fake data. Measured pieces: pass-on 31 / 17,
+- **Cost (bytes):** the probe's door code is 131 (write) + 134 (read) bytes, most of it logging and fake data. Measured pieces: pass-on 31 / 19,
   page HOME back + restore 14, exit 7. **Estimate (I): the real door glue is 120-160 bytes in F0 or F3** (entry, name test `c:`/`m:`,
   page back, far-call to F3's `blockout`/`blockin`, exit) plus three `JP` entries in F0 (9 bytes), the hardware (JS) and `RELIED_ON` bytes for
   `$0068` and `$00FC` (in the EXROM image, not HOME: the check needs the EXROM). **Saved (I): about 1,700 bytes of Z80 for program, LINE, CODE,
-  SCREEN$ and DATA, and the F1 `tapecall` switch (~50)**; stock's own `SAVE`, `LOAD`, `VERIFY`, `MERGE` then work for `c:` and `m:` names,
-  and a file as the tape (`*tape`) is possible. **Net about 1,500 bytes less Z80; two more watched addresses in the FPGA** (compare on M1 at
+  SCREEN$ and DATA. The F1 `tapecall` switch (~50) is NOT saved (review 1)**; stock's own `SAVE`, `LOAD`, `VERIFY`, `MERGE` then work for `c:` and `m:` names,
+  and a file as the tape (`*tape`) is possible. **Net about 1,550 bytes less Z80 (I); two more watched addresses in the FPGA** (compare on M1 at
   `$0068` and `$00FC`, gated on `$F4` bit 0 and the EXROM signal; I, not designed).
 - **Risks:** (a) not run: types 0 (program), 1-2 (arrays), `VERIFY`, `MERGE`, a name of `c:` plus 8 characters, `LOAD ""` with a file as the tape
   (all the same call; I); (b) BREAK key rule above; (c) the door must keep the chosen register as `command-hw.js` does (`inside`/`saved`; the test
-  device did not); (d) F1's own `tapecall` into R_TAPE/W_TAPE also meets the door: a tape name (no `c:`) must pass on, as probed (V); (e) the end of
+  device did not); (d) **found by the Opus review (V):** F1's own `tapecall` calls W_TAPE with F1 shown; a door that fires then shows its own bank over F1 and the machine resets. **The door acts only when `$F4` is exactly 1 and no command bank is shown** (`mapper.command === null`; one more input to the FPGA comparator); `tests/e0-doors.mjs` now types `*save "one" screen` with the door fitted and it ends "0 OK" (V; it resets without the guard, V). F1 keeps its own `c:`/`m:` switch; (e) the end of
   a file under `LOAD` has no tape equivalent: the door has to raise a report (R), I. **Nothing found that changes decision 7 (GO).**
 - **Open question 5 (V by code, I by test):** `LOAD` of a program from a running program continues exactly as with tape: the door only supplies
   blocks to stock's own code (`NXTLIN`, autostart, `VARS` are stock's). Nothing of ours to build. Not run with a program.
@@ -458,14 +459,15 @@ the gate (a `CALLSTOCK`) and works; puts `$F4` back; leaves.
 
 **E0.3 The space above the gate: it works (V).** `tests/above-gate.mjs` + `tests/commands-probe-above.asm` (a 5th bank). Code at `$3050` runs; a
 stock call (`CALLSTOCK`) from there returns to the right place; `PRINT` through stock from there shows its letters (after stock's stream select,
-`CHOOSESTREAM` with A = 2: the upper screen); a routine that ends at `$3C88` runs and returns; **IM 2** with the vector table in RAM and the
+`CHOOSESTREAM` with A = 2: the upper screen); a routine whose last byte (a `RET`) is at `$3C88` runs and returns; the same in modes 2 and 5 (V); **IM 2** with the vector table in RAM and the
 handler at `$3131` in the bank ran for every interrupt (3 of 3 `HALT`s) and the command ended with "0 OK". So **the probe passes**; nothing was
 moved. **Why `$2F00`:** nothing in the code or git history says. `55ac2a7` (the commit that made the gate, 2026-11-30) has no message about it; the
 gate has "the same bytes at the same addresses in every bank, checked by the build", and the build's check compares only the gate's bytes. I think
-it was a safe round address with room (I). **Limits to build into the check (proposed):** each bank's code above the gate must end before
-**`$3C89`**; must not overlap the gate (`$2F00-$3045`, which `gateend` marks); nor the font copy at `$3D10-$3FFF` in banks that print through
-stock (F0 and F2 have one, F1 does not): `ASSERT` in each bank's source `ds`/`org` after the gate (`ASSERT $ <= $3C89`) and a build check that
-a bank's bytes between `gateend` and `$3C89` are the code, none beyond (`$3CDB` stock messages and `$3D00` are stock addresses). An IM 2 handler in a
+it was a safe round address with room (I). **Build check (proposed, review 5):** `ASSERT $ <= $3C89` after each bank's upper code (the owner's limit; it
+leaves stock's messages at `$3C89-$3CDB` alone); code must not overlap the
+gate (`$2F00-$3045`, `gateend`). A byte test cannot tell code from filler (sjasmplus fills gaps with 0 and code may hold `$FF`), so the build checks
+instead: bytes `$3C89-$3CFF` are `$FF` in every bank; `$3D10-$3FFF` in F0 and `$3D00-$3FFF` in F2 equal the stock font (and F0's `$3D00-$3D0F` are its
+door bytes); in the other banks `$3D00-$3FFF` are `$FF`. Print the free bytes above the gate beside the existing line. An IM 2 handler in a
 bank runs only while that bank is shown (a handler reached during a stock call runs stock bytes): the same rule as any bank code (I).
 
 **E0.4 The `$146E` door, option (a): it works (V).** Same test. The device notes a fetch at `$146C`, forgets it at `$1472` (the `JR Z` taken) and
@@ -476,3 +478,15 @@ the driver as Q R ENTER, `CLOSE #5` tells it); lengths **0, 2, 3+** reach the do
 device" (the bank passes on with `GOSTOCK $146E`). The stream pointer on the stack at the door is >= `$5C10`. No stack guessing, no bytes of Z80 for
 the way in. FPGA: three watched addresses, one 3-byte patch (as the close door). **Not run:** an open on a stream already in use, the video ROM or a
 cartridge in chunk 0 (door conditions, `homeIn`).
+
+**E0 review fixes (`STEP_E0_REVIEW.md`, all ten taken; 2026-12-04).**
+- **1 (V):** the door acts only with `$F4 == 1` and no command bank shown; F1 keeps its `tapecall` switch (sections 4, 5 and 11 corrected); new check in `e0-doors`.
+- **2 (design, E1/E3 test):** the real door enters through `command-hw.js`'s `enter()` (a new `DOOR.tape`), so `saved` keeps the program's chosen register and the
+  bank's leave restores it. The test device does not (V: `OUT 39,5`, door `SAVE`, `IN 39` gave 49). **E1/E3 test:** `OUT 39,5`, `SAVE "c:zz"`, `LOAD "c:zz"`, `IN 39` reads 5.
+- **3:** the pass-on check now decodes the tape W_TAPE's pass-on wrote (19-byte header, 12-byte data block, XORs right) and `LOAD`s it back through R_TAPE's pass-on (V). E1/E3 keep both.
+- **4 (design for E3):** inside the door HOME is in chunk 0 and interrupts are off. A report (`RST 8`: end of file, storage error, BREAK in the BUSY wait) must be raised only
+  after `$F4` (and `$FF`) are put back and with interrupts on (the state `W_BORD` is in when it raises BREAK), or the door returns carry-reset and stock says "R Tape loading
+  error". The door keeps "the last header was `c:`" for the data block that follows: **clear that "block pending" state on every header, on any error (the `$0055` door) and
+  on reset/`NEW`**, or a BREAK between header and data sends the next tape block to the file. Tests: end of file under `LOAD`, BREAK during the wait, then a tape `SAVE`.
+- **5, 6, 7, 9, 10:** build check, dispatcher cost, interrupt count, numbers (19 bytes, `$3C88` `RET`, `$5C20` stream pointer, I marks) and the mode 2 and 5 print: done above and in the tests.
+

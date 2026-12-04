@@ -2,13 +2,13 @@
 
 ## E0 built, gate G0 reached (2026-12-04; builder's report in the main session; full results: `STEP_E_PLAN.md` section 11)
 - **Bank F3** exists (empty): `roms/commands.bin` is 4 banks. Free before the gate: F0 1,756, F1 896, F2 1,348, **F3 3,765**. One more bank costs an
-  unknown `*` statement **+170 to +200 T** (5,531 -> 5,724 for `*dir`; V); statements without `*` stay at 350 T.
+  unknown `*` statement **about 196 T for an empty bank, more per name** (5,531 -> 5,724 for the unknown `*zzq`; V); statements without `*` stay at 350 T.
 - **EXROM `R_TAPE`/`W_TAPE` door: works (V)**, with a test-side device and a probe bank: typed `SAVE "c:zz" CODE` and `LOAD "c:zz" CODE` complete, the
-  door sees header and data, HOME is paged back before the gate, `$F4` put back. Net about 1,500 bytes less Z80 in F3; two more watched addresses
+  door sees header and data, HOME is paged back before the gate, `$F4` put back. Net about 1,550 bytes less Z80 in F3 (I; F1's `tapecall` switch stays: the door acts only with `$F4` = 1 and no bank shown, review 1); two more watched addresses
   in the FPGA. Needs a gate exit that does not use `$0A00` (jump to `LEAVEAT-6`). Open questions 5 and 6: nothing of ours to build (stock's `LOAD`
   loop does both; I). **Owner's go/no-go was GO (decision 7); nothing found that changes it.**
-- **Space above the gate: the probe passes (V):** code at `$3050`, a stock call, `PRINT`, a routine ending at `$3C88`, IM 2 with the handler at
-  `$3131`. No reason for `$2F00` is written anywhere. Proposed build check: each bank's upper code ends before `$3C89`, not over the gate or the font copy.
+- **Space above the gate: the probe passes (V):** code at `$3050`, a stock call, `PRINT`, a routine whose `RET` is at `$3C88` (also in modes 2 and 5), IM 2 with the handler at
+  `$3131`. No reason for `$2F00` is written anywhere. Proposed build check: `ASSERT $ <= $3C89` per bank, plus font and filler byte checks (plan section 11). The Opus review `STEP_E0_REVIEW.md` is fixed (plan section 11).
 - **`$146E` OPEN door, option (a): works (V):** lengths 0, 2, 3+ reach it, length 1 never; "c:" and "xy" go on to stock's J; "c:x" opens and `PRINT #`/`CLOSE #` reach the driver.
 - **Tests:** new `above-gate`, `e0-doors` (in `tests/run.mjs`). **Not tried on a Pi 400.** Nothing pushed.
 

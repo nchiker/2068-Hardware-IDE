@@ -66,7 +66,10 @@ handler:push af
         org $3C80
 top:    ld a,$C7
         ld (NOTES+2),a
-        ret
+        nop
+        nop
+        nop
+        ret                     ; this RET is at $3C88, the last byte allowed
 topend:
         ASSERT topend <= $3C89
         ds $4000-$, $FF
