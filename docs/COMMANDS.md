@@ -64,8 +64,8 @@ blocks is read as a tape (`LOAD "c:game"` then the game's own `LOAD ""` takes th
 no prefix is the tape and cannot be changed; `m:` (RAM disk, step E6) is **J** for now. **[T]** `tests/tape-door.mjs` (62 checks).
 | Word | Does |
 |---|---|
-| `*cat` | the files: name and size, "scroll?" as stock, then the free bytes |
-| `*erase "c:name"` | delete a file (**F** if there is none) |
+| `CAT` or `CAT "c:"` | the files: name and size, "scroll?" as stock, then the free bytes (stock's own word, see "The plain words") |
+| `ERASE "c:name"` | delete a file (**F** if there is none) (stock's own word) |
 | `*tape` | let go of a file that is acting as the tape |
 - **Reports:** F no such file or a bad name; J no card or `m:`; R end of the file under `LOAD`; D `BREAK` (a file saved so far is kept, closed, as written: a header and part of a data block; stated, not a whole tape); 4 full.
 - **How:** the Extension ROM's own tape routines (W_TAPE `$0068`, R_TAPE `$00FC`) are the door; bank 3 does the file work. The door acts **only for a `c:`, `t:` or `m:` name** (armed, below) or while
@@ -74,6 +74,31 @@ no prefix is the tape and cannot be changed; `m:` (RAM disk, step E6) is **J** f
 - **Known limits:** a name that begins `c:` but fails before the tape routine (a bad `CODE` argument) leaves the flag set until the next `SAVE`/`LOAD`/`VERIFY`/`MERGE` or `NEW`; a program that calls W_TAPE or R_TAPE itself in that window is taken for `c:`. A file left as the tape after a partly read game stays until `*tape`, `NEW`, or the next header.
 - **Speed (`tests/tape-door-speed.mjs`):** `SAVE "c:big48" CODE 16384,49152` 28.4 frames (0.5 s); 6,912-byte screen 8 frames; `LOAD` of 35K 24.2 frames, the screen 9.8; the tape takes about 17,700 frames (294 s) for 48K. Busy times are invented.
 - **Arming, in an FPGA:** stock's `SLVM` (`$01AB`) clears a flag; the name copy `LDIR` at `$0236` (EXROM, `$F4 = 1`) makes the hardware latch the data of its first two memory reads (a data-bus latch and a 2-bit counter), and a comparator sets the flag to c, t or m when they are a letter and `:`; the fetch at `$0238` ends the watch. The tape door's two addresses and the two skip addresses fire only when the flag is set or the door's mode byte is not 0, with `$F4 = 1`, the EXROM signal on, no bank shown and the expected EXROM bytes. About 7 more address comparators, a latch, a counter, a 2-bit flag, two more 3-byte patches. Not designed or measured. Not tried on a Pi 400.
+
+## The plain words CAT and ERASE (step E3, last part; owner's decision 17, 2026-12-04) **[T `tests/plain-words.mjs`, 35 checks]**
+`CAT`, `CAT "c:"`, `ERASE "c:name"` or `ERASE "c:"+a$` typed as they are (no `*`, no comma), alone, in a program line, in a line of several statements, after
+`THEN`. The `*cat` and `*erase` words are gone. `FORMAT` and `MOVE` stay stock's for now (J when run; E5 and E6 build them on this door).
+- **Why a door:** stock's syntax table needs a comma after the first argument (`PACAT $1A16`, `PAERA $1A11`, `PAFORM $1A07`, `PAMOVE $1A0C`: class A or 10, `,`, class 5;
+  `home.inc:4912-4930`): plain `CAT` and `ERASE "c:hi"` are refused on stock when typed (V). Interface 1's way is used: catch the syntax error.
+- **The hardware** notes a memory **read** (not a fetch) of a word's offset in the keyword table, `$1946` CAT, `$1947` FORMAT, `$1948` MOVE, `$1949` ERASE (stock reads
+  one once a statement, `LD C,(HL)` at `$1A7B`). The note is forgotten at the next statement (a fetch at `$1A45`), at reset and `NEW`, and when a door acts. If stock reaches
+  its error entry `$0008` with the note set, or CAT's or ERASE's own class-5 routine (`$25C8`, `$25D4`: a statement that had the comma and a second argument), **bank 3** comes in (door 6, `DOOR.words`):
+  the three bytes at `$0008` read `JP $2015`, or over the bank at `$25C8` / `$25D4` read `JP $2018` / `JP $201B`, until the fetch from there (the close and tape doors work the same way). Doors count only with
+  HOME in both 16K halves. Without our hardware: stock exactly.
+- **The bank reads and runs the whole statement** (as door 1 does for `*`; checking a line and running it both): it finds (1) stock's `ENDBTT` word on the stack, the first one above the
+  error (stock pushes it at the start of every statement; 24 words searched; the stack is cut back to it), (2) the statement's start: the line is E_LINE to WORKSP (a typed program line begins with its number, skipped) or
+  the program line that holds CH_ADD (found by walking PROG with the line lengths); the statements of the line are walked with a small scanner (`:` and `THEN` end one; quotes are skipped;
+  the five bytes after `$0E` are a hidden number; `REM` runs to the end of the line) until the one that holds CH_ADD, the place stock was at. If its word is not CAT or ERASE
+  (FORMAT, MOVE, or a statement that only read `$1946` as data, such as `PRINT PEEK 6470` that then failed) the bank hands the error back to stock exactly as the gate's `pass` does (the same screen as stock
+  [T]). If it is ours, CH_ADD is put after the word, the calculator's stack is reset (`X_CALC`), and `cat` / `erase` run as a `*` command does (`ends`: syntax mode returns to stock's `ENDTEM`).
+- **Forms:** `CAT` and `CAT "c:"` list; `ERASE "c:name"` deletes. A number, a second argument (`CAT "c:",1`), nothing after `ERASE`: refused when typed (C Nonsense in BASIC, the `?` cursor), or at run time. `"m:"` and no prefix: J. No storage fitted: J. Not found, bad name: F.
+  An error inside the expression (`ERASE "c:"+b$`, b$ not defined) is stock's own.
+- **Known limits:** a program that reads `$1946-$1949` and then fails with an error in the same statement goes through the bank's check and on to stock (same report; the extra time was not measured).
+  The bank cannot see the statement if its line is in neither E_LINE nor the program (a line run by `VAL$` is not a statement), then C Nonsense. Not tried on a Pi 400.
+- **In an FPGA (command hardware; not designed or measured):** four address comparators on **reads** (`$1946-$1949`: one 14-bit match with the low two bits ignored) setting a one-bit flag, cleared by a fetch comparator at `$1A45`, by reset, and by the door;
+  at `$0008` (an address the part already patches for door 1) and at the two class-5 addresses a fetch with the flag set shows three bytes of ours (`JP` into bank 3) and switches the bank in. That is
+  two more fetch comparators, one read comparator, one flag, two more 3-byte patches; the byte patterns are checked by the build (`RELIED_ON`: `$1946` the four offsets, `$1A45`, `$25C8`, `$25D4`, `$134E`). The read comparator is new (every earlier door watched fetches only).
+  Outside parts: none. Memory: bank 3's 300 bytes of code. Timing: the note is set a few instructions before it is used.
 
 ## How it works
 - **Door 1 (a command):** the hardware watches stock's jump for "this statement does not start with a keyword"
@@ -103,7 +128,7 @@ name in small letters, 0, routine address; a 0 ends it. `lib.inc` gives the macr
 
 **Rules for a command:** call `ends` only from the command's top level (it drops two words from the stack). It runs twice (line checked, then run) and must read its arguments the same way; nothing
 may change before `call ends` (the gate's capitals are the one exception); while a slot is borrowed (`window.inc`) no stock calls and nothing that can report;
-report only through stock, after leaving. A long command must check `BREAK` itself, by reading the keys (none is that long now; `*erase`, which did, is gone).
+report only through stock, after leaving. A long command must check `BREAK` itself, by reading the keys (none is that long now; the old `*erase`, which did, is gone).
 
 Build: `node rom-ext/commands-build.mjs` (needs sjasmplus) makes `roms/commands.bin` and checks every bank's gate
 is the same and the stock bytes it relies on are there.

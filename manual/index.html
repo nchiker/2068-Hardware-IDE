@@ -257,15 +257,15 @@ POKE 40000,0
 LOAD "c:c" CODE
 PRINT PEEK 40000</pre>
 
-<h3 id="cat">*CAT</h3>
-<pre class="syn">*CAT</pre>
-<p>Lists the files: name and size, <i>scroll?</i> as stock when the screen is full, then the free bytes.</p>
-<pre>*CAT</pre>
+<h3 id="cat">CAT</h3>
+<pre class="syn">CAT [ "c:" ]</pre>
+<p>Stock's own word, typed with no comma (the machine accepts it: a stock 2068 refuses it). Lists the files: name and size, <i>scroll?</i> as stock when the screen is full, then the free bytes. Works alone, in a program line, and with other statements (<code>CAT : PRINT "X"</code>). <code>CAT "m:"</code> and <code>CAT "x"</code> give <b>J Invalid I/O device</b>. Any other argument is refused when typed.</p>
+<pre>CAT</pre>
 
-<h3 id="erase">*ERASE</h3>
-<pre class="syn">*ERASE "c:name"</pre>
-<p>Deletes a file. No such file: <b>F Invalid file name</b>.</p>
-<pre>*ERASE "c:hi"</pre>
+<h3 id="erase">ERASE</h3>
+<pre class="syn">ERASE "c:name"</pre>
+<p>Stock's own word, typed with no comma. Deletes a file; the name may be an expression (<code>ERASE "c:"+a$</code>). No such file or a bad name: <b>F Invalid file name</b>. No prefix (the tape) or <code>m:</code>: <b>J Invalid I/O device</b>. <code>FORMAT</code> and <code>MOVE</code> are stock's for now.</p>
+<pre>ERASE "c:hi"</pre>
 
 <h3 id="tape">*TAPE</h3>
 <pre class="syn">*TAPE</pre>

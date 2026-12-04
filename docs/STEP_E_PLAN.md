@@ -174,8 +174,8 @@ A name without a dot gets `.TAP` from `*save`/`*load`/`*erase`/`*cat`. `OPEN #` 
 | `*save "c:x" DATA a()` / `a$()` | an array (types 1, 2) |
 | `*save "c:x" screen` | the new picture, modes 1-6, the type-4 blocks that `*save "x" screen` writes to tape now (V) |
 | `*load "c:x"`, `... CODE [a[,n]]`, `... SCREEN$`, `... DATA a()`, `... screen` | the same ones back |
-| `*cat` / `*cat "c:"` / `"m:"` | list: name and size, the lower screen, "scroll?" as stock; then "free" bytes |
-| `*erase "c:x"` | delete |
+| `CAT` / `CAT "c:"` / `"m:"` (plain words, decision 17) | list: name and size, the lower screen, "scroll?" as stock; then "free" bytes |
+| `ERASE "c:x"` (plain word) | delete |
 
 Syntax is read as stock `SAVE`/`LOAD` read it: a string, then a keyword token (`CODE` `$AF`, `SCREEN$` `$AA`, `LINE`,
 `DATA`), then numbers with `TEM6`; the `screen` word as `nameread` does (`bank-f1.asm:197`, V). Every command runs twice
@@ -314,7 +314,7 @@ file kept after a reload, import and export bytes equal, a 64 MB cap reports "fu
 name that is not 8.3 refused, a half-sent PUT leaves the old file, a PUT only at CLOSE/FLUSH). **Gate G2.**
 
 **E3: words for programs, code, screen, cat, erase.** Section 4. **Owner's typed test first:**
-`10 PRINT "HI"`, `*save "c:hi"`, `NEW`, `*load "c:hi"`, `RUN` (shows HI), `*cat` (shows `HI.TAP`), `*erase "c:hi"`, `*cat`
+`10 PRINT "HI"`, `*save "c:hi"`, `NEW`, `*load "c:hi"`, `RUN` (shows HI), `CAT` (shows `HI.TAP`), `ERASE "c:hi"`, `CAT`
 (empty); then `POKE 40000,201`, `*save "c:c" CODE 40000,1`, `POKE 40000,0`, `*load "c:c" CODE`, `PRINT PEEK 40000` (201);
 `*save "c:x" LINE 10`; a wrong name (F); `*load "c:none"` (F); no card (J). **Also:** a file `*save` wrote loads with the **stock
 `LOAD` from tape** (feed it to `core/tape-deck.js` as a TAP: the proof of decision 2); a stock `.TAP` program loads with
@@ -382,6 +382,10 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
     catch the syntax error as Interface 1 did:** the hardware notes the read of the word's syntax-table offset (`$1946-$1949`) and, at
     stock's error entry `$0008`, brings the bank in to read and run the whole statement, as door 1 does for `*`. Proven on `CAT` first.
     FPGA: address comparators on reads plus a flag. FORMAT and MOVE: `docs/STEP_E_FORMAT_MOVE.md`.
+    **As built (CAT and ERASE, 2026-12-04, `docs/COMMANDS.md` "The plain words"):** the hardware notes a read of `$1946-$1949` (all four words), forgets the note at the next statement (`$1A45`), at reset/NEW
+    and when the door acts; at `$0008` with the note set, or at CAT's or ERASE's class-5 routine (`$25C8`, `$25D4`), bank 3 comes in (door 6). The bank finds stock's `ENDBTT` on the stack, finds the
+    statement's start by walking the line (E_LINE, or the program line that holds CH_ADD; `:` and `THEN` end a statement, quotes, `$0E` numbers and `REM` are skipped), and runs `cat` or `erase`
+    like a `*` command; FORMAT, MOVE and other statements are handed back to stock exactly. `*cat` and `*erase` are removed. Proven: direct, in a program line, with other statements, after `THEN`. Not tried on a Pi 400.
 
 **Engineering, not the owner's** (decided in the plan or by E0): new bank F3/F4 (from the above-gate probe); the way in to
 `$146E` (option a); per-file IndexedDB keys; the host flush pattern; the driver error path in F0; two buffers per handle;
