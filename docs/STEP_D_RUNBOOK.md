@@ -195,6 +195,10 @@ keep one mode-6 round trip only). **Speed:** window printing in modes 2 and 5.
   before adding code; write down what is new and what was already there.
 - **Mode changes and windows:** `*mode` closes windows (`modeto`, `CHANSHUT`) and now sets `DF_SZ` to 2 first (D2
   review finding 1). Keep both.
+- **Leap V2's tape code as a reference** (owner, 2026-12-03): `~/2068-Leap/rom/v2_saveall.asm` sends a second
+  data block after a silent gap long enough for `LOAD`'s checks of the first (`SA_GAP`), checks a CRC, and puts
+  memory back on a failure (format: `docs/V2_SAVE_ALL_FORMAT.md` there). Read for ideas; code taken is marked and
+  credited (`CREDITS.md`).
 - **Tests stay fast:** read the frame **once** per screen reading (`m.video.frame()` builds a 640 x 480 picture each call
   in modes 5/6: the D2 test once took 25 minutes because of it). One mode-6 tape round trip only (about 17.5 minutes of
   simulated tape: measure how long it takes in Node and say so). Every new test goes in `tests/run.mjs`.
@@ -220,6 +224,10 @@ cheaper than squeezing during E.
    `optimize-z80` (2026-12-03); a Sonnet agent follows its `SKILL.md`. Report: free bytes per bank (F0, F1, F2, screen banks, S0); code repeated across
    banks (32/64-column paths, window checks); far calls on busy paths (window letters, text, `PLOT`); dead code
    from D1-D3. Each item: bytes or cycles saved, risk.
+   **Compare with Leap (owner, 2026-12-03):** where our banks still do Z80 work on busy paths, compare
+   2068-Leap-C 1.2.0's display code (`~/2068-Leap-C/CHANGELOG.md` 1.2.0, `docs/milestones/M14-display.md`;
+   from 2068-Forth 2.0: unrolled `LDI` scroll, faster `draw()`) and Leap V2's scroll copy and line drawing
+   (`ROM_PLAN_LEAP_ROUTINES.md` A, B). Anything taken is marked and credited (`CREDITS.md`).
 2. **The owner picks** from the list. Rewrite working code only where the gain is clear.
 3. **The builder changes one item at a time**, committing each. After each: `rom-compare-video` and `programs` still
    match stock, `bench` within 10% (runs by a low-cost agent, rule 5).
