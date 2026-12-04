@@ -100,7 +100,7 @@ is the same and the stock bytes it relies on are there.
 ## Tests
 `node tests/commands.mjs` (77: typing, storing, running, refusals, other errors, interrupts) and
 `node tests/commands-more.mjs` (53: each command, slots and stack, `NEW` with and without the commands, port
-`$27`, the gate with four and thirteen banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. `node tests/scld2-watch.mjs` (25: the new screens). All can be run through `node tests/run.mjs`.
+`$27`, the gate with six and fifteen banks, demo tapes). `tests/page.mjs` types commands with real key presses in a test browser. `node tests/scld2-watch.mjs` (25: the new screens). All can be run through `node tests/run.mjs`.
 Stock comparison and
 program set: `--fit tests/commands-fit.mjs` fits what the lab's "Classic + * commands" does (commands, 128K, SCLD 2). The program set does not use `*` lines, so it
 shows only that the hardware's watching does no harm there.
@@ -110,7 +110,9 @@ shows only that the hardware's watching does no harm there.
   The video demo times 5 screens of text in mode 2.
 - Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
   the simulator: Compare tab, "SCLD 2 following the stock screen".
-- A statement starting without a keyword that no bank knows reaches stock's report about 350-2,600 T-states later.
+- A statement that no bank knows reaches stock's report later: one that does not start with `*` about 350 T-states (the door is not
+  taken); one that starts with `*` about 5,500-5,850 T-states with four banks, and **each bank adds about 170-200 T-states** (measured
+  in step E0 by `tests/commands.mjs`: 3 banks `*dir` 5,531, 4 banks 5,724; the empty bank F3 is the fourth; V). The old figure "350-2,600" was out of date.
 - Host speed with the hardware fitted showed no slowdown on this laptop (`node tests/bench.mjs --commands`).
   **Not measured on a Pi 400.**
 
