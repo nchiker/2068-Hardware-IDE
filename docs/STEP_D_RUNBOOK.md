@@ -213,6 +213,14 @@ keep one mode-6 round trip only). **Speed:** window printing in modes 2 and 5.
 - **Gate G4 includes an Opus review of D4's code** (end of D; the main session asks the owner first). Then the owner
   decides on step E.
 
+## After D (owner, 2026-12-03)
+- **Tidy-up** (below): this session, after D4's fixes are pushed.
+- **Step E is storage** (`MACHINE_PLAN.md` 4.8: file level, `$C0-$CF`, `*save`/`*load`/`*cat`/`*erase`,
+  `OPEN #n,"f:name"`). Its plan is prepared in the handoff for the next session: one complete plan, Opus-reviewed,
+  before building. The FPGA side (SD card, helper processor) must be settled in it or asked.
+- **Then motion** (two pictures, view offset, sprites) as one complete run.
+- **Pi 400 check waits** until the machine is feature complete. Still say "not tried on a Pi 400".
+
 ## Tidy-up between D and E: size and speed of the ROM banks (owner, 2026-12-03)
 **When:** after G4 (D4's Opus review fixes in, full suite passing), before step E starts. Sooner only if D4 runs out
 of room in F1: then stop and ask the owner.
