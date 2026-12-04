@@ -404,6 +404,10 @@ stream refused, a stock `CLOSE`, `NEW`, in a program, an error inside a bank. Th
   small helper processor in the FPGA, not designed.
 - Blocks: simpler FPGA, but the file system runs on the Z80 and the Pi shares a disk image, not a folder.
 Words: `*save`, `*load`, `*cat`, `*erase`; `OPEN #n,"f:name"`. RAM disk: the same words on added memory.
+**Built, step E1 (2026-12-04): the part and its machine-code interface, no BASIC word yet.** `core/storage-part.js`: registers `$C0-$CF`,
+BUSY, four handles with two 256-byte buffers each, 8.3 names, a host that answers or says PENDING; `createMemoryDisk`, a slow and a failing host
+for tests; fitted with the command hardware; reset by the start-up door. Interface, FPGA note, demo and speed numbers: `STORAGE.md`. One change
+from the plan: error code 10 "wrong state". The Media control in the page, persistence and the Pi folder are E2. **Not tried on a Pi 400.**
 
 ### 4.9 Network
 **Allowed for fetching files (owner, 2026-11-30):** `*fetch "url"` into storage. More only with a new yes. Simulator: the

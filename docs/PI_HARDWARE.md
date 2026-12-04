@@ -22,7 +22,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 | Feature | Simulator | Pi 400 | FPGA (a first idea; **not designed or checked**) |
 |---|---|---|---|
 | Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
-| Storage | pretend files | one folder on the card or a USB drive, never the whole disk | an SD card socket and its controller |
+| Storage | **built (E1): files in memory** (`createMemoryDisk`); browser persistence is E2; untested on a Pi | one folder on a separate small FAT partition or a USB drive, never the whole disk (E2, not built, not tried on a Pi 400) | an SD card socket and a helper processor (not designed); `STORAGE.md` |
 | Network (needs the owner's yes) | pretend | the Pi's Ethernet or Wi-Fi | an outside network chip or module; how much of the protocols it does is open |
 | Clock | the computer's | the Pi's | a clock chip with a battery |
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
@@ -97,7 +97,7 @@ Proposed order, not yet agreed: memory, storage, network.
 | Keyboard | the app's PC key mapping; untested on the Pi's own | nothing needed |
 | USB game pad | the app already reads one as joystick 1; **never tested** | stock joystick |
 | I2C, SPI, serial port, PWM | not built | block registers (write bytes, start, read back); the Pi does the timing |
-| Storage (SD card, USB drives) | not built | files in **one folder only**, never the whole disk |
+| Storage (SD card, USB drives) | **registers `$C0-$CF` built (E1, `STORAGE.md`), host = files in memory**; no folder host yet | files in **one folder only**, never the whole disk (E2; not tried on a Pi 400) |
 | Network (Ethernet, Wi-Fi) | not built | needs the owner's decision first: a 2068 program, perhaps a downloaded one, would reach the network |
 | Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
 | Mouse | not built | position and button registers, from the browser |

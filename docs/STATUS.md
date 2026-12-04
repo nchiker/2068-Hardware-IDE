@@ -1,5 +1,11 @@
 # Status
 
+## E1 built: the storage part, gate G1 (2026-12-04; builder's report in the main session)
+- **`core/storage-part.js`** (registers `$C0-$CF`, `STORAGE.md`): BUSY, four handles x two 256-byte buffers, 8.3 names, commands OPEN_READ/WRITE/APPEND, CLOSE, FLUSH, ERASE, DIR, INFO, ABORT, 32-bit sizes, XOR register `$CC`, a host that may answer PENDING. `createMemoryDisk`, `createSlowDisk`, `createFailingDisk`; fitted with the command ROM by `fitNewParts` (`storage:` null leaves it out), reset by the start-up door. **One change from the plan: error 10 "wrong state".** No BASIC word yet. FPGA note in `STORAGE.md` (decision 6; nothing designed or measured).
+- **Tests (V):** `tests/storage-hw.mjs` 112 checks (every command and error, BUSY with a slow host, underrun, 4 handles and the 5th, names, DIR over 46 entries, 300K both ways, XOR, ABORT, reset and `NEW`, the chosen register `$27` kept, part absent reads 0, the demo typed as `LOAD ""` ENTER with and without a card). `tests/storage-speed.mjs`: **192K by `INIR` in 75 frames (1.25 s)** with interrupts on, 74 with `DI` (the ROM's frame counter then advances 4 or 1 of 74); a host 100 times slower 1,969 frames. Busy times are invented. **Not tried on a Pi 400.**
+- **Demo** `demos/storage-hw.tap`: `LOAD ""` ENTER; saves the 6,912 screen bytes, clears, reads back, "THE PICTURE IS THE SAME"; with Media off "NO CARD" and error 001 (looked at). The Media control in the page is E2.
+
+
 ## Two small items before E1 (2026-12-04; builder's report to the main session)
 - **A9 done: Leap's scroll copy in the 32 x 24 bank (modes 1-2).** Stock's three scroll `LDIR`s (`$0952`, `$0964`, `$097B`) call
   `scroll_copy` (16 `LDI` then `JP PE`, 36 bytes; 3 bytes more in S0; bank room before `$263E` 63 -> 24). Each moves a nonzero multiple of

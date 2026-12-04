@@ -7,6 +7,7 @@ import { CPU_SPEEDS, cpuHz } from './clock.js';
 import { createHardwarePorts } from './hwregs.js';
 import { createPiPart } from './pi-part.js';
 import { createPretendPi } from './pretend-pi.js';
+import { createStoragePart, createMemoryDisk } from './storage-part.js';
 import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createCommandHardware } from './command-hw.js';
@@ -86,7 +87,7 @@ export async function sha256(bytes) {
 // The machine returned has added = { memory, video }: the invented parts, or null.
 // roms: { home, ex }, and commands for the "*" command banks, which come with the command hardware and leave the ROM
 // as it is.
-export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? null, ...options } = {}) {
+export function machineFor(slots, roms, { piHost, storageHost, commandRom = roms.commands ?? null, ...options } = {}) {
   const extra = [];
   let added = null;
   const machine = createMachine({
@@ -96,6 +97,7 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
         scld, banks: (ADDED_KB[slots.memory] ?? 0) * 1024 / BANK_SIZE, scld2: slots.video === 'scld2', commandRom,
         videoRom: slots.video === 'scld2' && commandRom && roms.video ? roms.video : null,   // *mode turns it on
         pi: slots.extras === 'pi' ? createPiPart(piHost ?? createPretendPi()) : null,
+        storage: storageHost,
       });
       extra.push(...fitted.devices);
       added = fitted.added;
@@ -109,16 +111,16 @@ export function machineFor(slots, roms, { piHost, commandRom = roms.commands ?? 
 
 // The new parts of a machine, fitted one way for the lab and the tests alike (docs/MACHINE_PLAN.md, section 3).
 // scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
-// memory), and added = { memory, video, commands, doors }, each null when not fitted. Every part fitted is a
+// memory), and added = { memory, video, commands, doors, storage }, each null when not fitted. Every part fitted is a
 // register part, so the door part's start-up reset (NEW) resets all of them.
 // videoRom: { image, bank, bigBanks, table, keepOn } (rom-video/build.mjs), or null.
-export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null }) {
+export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null, storage }) {
   const video = scld2 ? createScld2(scld) : null;
   // Command banks live in the mapper; with them comes one 8K bank of system RAM for their drivers (MACHINE_PLAN 2.11;
   // *save/*load "name" screen keep a tape header and a picture's colours there).
   const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom, systemBanks: commandRom ? 1 : 0 }) : null;
   const parts = [memory, video, pi].filter(Boolean);
-  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, videoRom: null } };
+  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, storage: null, videoRom: null } };
   let ports = null;
   const doors = createDoors({ mapper: memory, startup: () => ports.reset() });
   const home2 = videoRom ? createVideoRom({ ...videoRom, doors, mapper: memory }) : null;
@@ -129,11 +131,14 @@ export function fitNewParts({ scld, banks = 0, scld2 = false, commandRom = null,
   }
   const commands = commandRom ? createCommandHardware({ mapper: memory, doors }) : null;
   if (commands) parts.push(commands);
+  // Storage comes with the command hardware (decision 13); storage: null leaves it out, a host replaces the memory disk.
+  const files = commandRom && storage !== null ? createStoragePart(storage ?? createMemoryDisk()) : null;
+  if (files) parts.push(files);
   ports = createHardwarePorts(parts);
   // Memory: the mapper, then the video ROM over chunks 0-1, then the command hardware (its door patch goes over
   // whichever HOME is there). The door part last (it wraps the bus).
   const devices = [memory, home2, commands, ports, doors].filter(Boolean);
-  return { devices, added: { memory, video, commands, doors, startup: doors, videoRom: home2 } };
+  return { devices, added: { memory, video, commands, doors, storage: files, startup: doors, videoRom: home2 } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a

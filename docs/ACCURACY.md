@@ -134,6 +134,12 @@ reads `$FF` (real machines gave `$B6` and `$F7`).
 Also offered: **None** (as TSRun) and **Fuse** (differs from "measured" in which ports are delayed). The earlier
 guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the machine.
 
+## Invented hardware: none of this is documented, measured or consensus
+- **Storage, registers `$C0-$CF` (E1, `core/storage-part.js`, `STORAGE.md`).** Every register, command, error code and the file format is our
+  design; no real TS2068 or other emulator has it. The busy times (open 4,000 T, a 256-byte piece 1,500 T, DIR 4,000 T, and the other guesses of
+  the same size) are invented, not measured on any card. The speed test's 1.25 s for 192K is `INIR` arithmetic plus the simulator's model, not a
+  measurement of a card or of a Pi 400. The same holds for the other parts (command hardware, doors, SCLD 2, Pi part): see their files.
+
 ## What each oracle is trusted for
 | Oracle | Use | Do not use for |
 |---|---|---|
