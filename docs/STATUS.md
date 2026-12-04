@@ -1,5 +1,26 @@
 # Status
 
+## HANDOFF: start D4 (2026-12-03, end of session)
+- **Where it stands:** D1, D2 and D3 built, tested and **pushed** on `basic-video` (`65d27e6`; live on GitHub Pages).
+  D2 had an Opus review; its two bugs are fixed. `BRIGHT 8`/`FLASH 8` work in 64 columns. The "Video from BASIC" demo
+  shows modes 5 and 3. Full suite at D3: 31 sets, 0 failed; bench unchanged. Nothing tried on a Pi 400 since D1.
+- **Next: D4** (windows and pictures in modes 3-6; the end of step D). **Start when the owner says "go".**
+- **Do first:** read `STEP_D_RUNBOOK.md` "Rules", "The owner's decisions for D", **D4**, and **"Before building D4"**
+  (bank F2 is full; what to change; fast tests; typed test; demo; docs; Opus review at G4). Then `STEP_D_REVIEW.md`
+  findings 6 and 7.
+- **How to work (owner's rule):** the builder is a Sonnet agent with the runbook as its brief, one part at a time,
+  committing each, never pushing, stopping at G4. Full test runs go to a Haiku agent, foreground, one test per call,
+  10-minute timeout each. The main session checks the work, runs the owner's typed test, asks before the Opus review
+  and before each push. Session permissions: auto mode refused agent calls; the default mode works.
+- **Owner's decisions this session:** `BRIGHT 8`/`FLASH 8` fixed before D3 (done); the lower screen stays at the
+  bottom on a scroll in modes 3-6 (stock in mode 0); D3's DRAW off the top/bottom wraps the 9-bit coordinates at 512.
+  The builder added "area" and "stop at the first point off" options to chip command 7: an addition to decision 4,
+  explained to the owner, FPGA note written, not designed.
+- **Open, not D4:** copy the new build to the Pi's card and try D2/D3, the manual link and the D2 text speed test there;
+  `tools/pi-kiosk-setup.sh` (not written); repeat the power cut with read-only on; remove the temporary passwordless
+  `sudo` from the Pi's card; Opus review of the finished step B code (ask first).
+- **Test speed idea (not built):** `tests/run.mjs --jobs N` to run tests side by side (speed tests alone).
+
 ## Demo for D2 and D3 (2026-12-03)
 - **Video from BASIC** (Demos tab) now also shows mode 5 text (300 numbers, `PRINT AT 44,40`), `PLOT`/`DRAW`/`CIRCLE`
   on 512 x 384 with `POINT`, and mode 3 colour text with a circle (tall, as 512 x 192 pixels are). Checked by eye in
@@ -126,7 +147,7 @@
     temporary passwordless `sudo` (`/etc/sudoers.d/ts2068-setup`) is still on this Pi's card, and under the overlay it can only be
     removed after `disable_overlayfs`; a fresh card made by the script will not have it.
 
-## HANDOFF: start D2 (2026-12-02, end of session)
+## HANDOFF: start D2 (2026-12-02; done, superseded by the D4 handoff above)
 - **Where it stands:** D1 (chip and memory, modes 3-6) is built, tested, reviewed and **pushed** on `basic-video`
   (`e470f00`). Its Pi 400 speed test passed (section above). The owner has said D2 may start; **start it when the owner
   says "go"** (the plan's rule), after the points below.

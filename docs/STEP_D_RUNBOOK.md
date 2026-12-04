@@ -181,6 +181,34 @@ speed notes), placing the stock view (`*stockscreen`, decision 3's "other" left 
 keep one mode-6 round trip only). **Speed:** window printing in modes 2 and 5.
 **Gate G4 (end of D):** report; the main session updates the roadmap, and the owner decides on step E.
 
+### Before building D4: what D1-D3 left (main session, 2026-12-03)
+- **Bank F2 is full** (0 bytes free; `*box`/`*copy` 16-bit already had to go to F0). Free: F0 about 759 bytes, F1 about
+  4,000. The window commands (`*window`, `*cls`, `*scroll`, `*pan`, `needmode`) are in F2. Move what D4 grows into F1
+  (fixed far-call entries in `lib.inc`, as D3 did with `BOX16`/`COPY16` at `$2012`/`$2015`). Do not squeeze F2 by
+  rewriting working code.
+- **What to change** (from the code at `65d27e6`): `needmode` (`bank-f2.asm` ~273) refuses modes 0 and 3-6; the place
+  check takes `cp 33` / `cp 25` (32 x 24 cells). In modes 3-6 the limits are 64 x 24 or 64 x 48 cells: take them from
+  the mode, not new constants scattered about. `PICTUREMODES equ 3` (`bank-f1.asm` 28; used at ~330 and ~577) gates
+  `*save`/`*load` screen: raise it only when the 3-6 picture format works.
+- **The chip already clips to open windows** (`core/scld2.js`, `covered[]`, the "clipped" box). D2's 64-column text and
+  D3's graphics go through the chip, so check whether BASIC text and drawing in modes 3-6 already avoid open windows
+  before adding code; write down what is new and what was already there.
+- **Mode changes and windows:** `*mode` closes windows (`modeto`, `CHANSHUT`) and now sets `DF_SZ` to 2 first (D2
+  review finding 1). Keep both.
+- **Tests stay fast:** read the frame **once** per screen reading (`m.video.frame()` builds a 640 x 480 picture each call
+  in modes 5/6: the D2 test once took 25 minutes because of it). One mode-6 tape round trip only (about 17.5 minutes of
+  simulated tape: measure how long it takes in Node and say so). Every new test goes in `tests/run.mjs`.
+- **The owner's typed test first**, for example: `*mode 5`, `*window #4,40,10,20,20`, `PRINT #4;"HELLO"`,
+  `*scroll #4`, `CIRCLE 256,180,150` (stays out of the window), `*save "big" screen`, `*mode 0`, `*load "" screen`.
+- **A demo is required** (CLAUDE.md): extend "Video from BASIC" (`demos/basic-tape.mjs`, `VIDEO_DEMO`, rebuild with
+  `node demos/basic-tape.mjs`) with a window in mode 5. Keep its test in `tests/commands-more.mjs` passing (it ends in
+  mode 2 and times lines 60-70). Run the demo in the lab and look at it. No new demo button.
+- **Docs at the end:** `COMMANDS.md`, `manual/index.html` (`*WINDOW`, `*CLS`, `*SCROLL`, `*PAN`, `*SAVE`/`*LOAD ...
+  SCREEN`: remove their "not yet" for modes 3-6, and type every example), `SCLD2_REGISTERS.md` "Built differently",
+  `MACHINE_PLAN.md` 4.4 D, the FPGA note (tape format, block count, the bank step), top of `STATUS.md`.
+- **Gate G4 includes an Opus review of D4's code** (end of D; the main session asks the owner first). Then the owner
+  decides on step E.
+
 ---
 
 ## Gate report (what the builder hands back each time)
