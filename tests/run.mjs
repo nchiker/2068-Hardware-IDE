@@ -67,6 +67,9 @@ const TESTS = {
   'picture-files': test([...TYPED, 'spike/png.mjs']),
   // Step E5: OPEN #n,"c:name" (the $146E door).
   'open-files': test([...TYPED]),
+  // Step E6: m:, the RAM disk, a second volume in the storage part (register $CD, command 10); FORMAT "m:";n.
+  'ram-disk': test([...TYPED]),
+  'ram-disk-speed': alone(test([...TYPED])),
   'open-speed': alone(test([...TYPED])),
   'tape-door-speed': alone(test([...TYPED, 'demos'])),
   // The shipped roms/commands.bin is the build of the sources.

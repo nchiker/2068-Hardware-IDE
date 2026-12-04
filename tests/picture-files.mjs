@@ -64,6 +64,34 @@ const frames = (m, f) => { const t = m.bus.frames ?? 0; void t; f(); };
   check('the handle is free after the load', idle(m));
 }
 
+// ---- 1b. pictures to m: (E6): the same file on the second volume ------------------------------------------------------------------------------
+{
+  const m = fresh(), v = m.added.video, part = m.added.storage;
+  enter(m, '{FORMAT} "m:";200');
+  enter(m, '*mode 5');
+  enter(m, '{CIRCLE} 256,180,150');
+  const before = look(m);
+  type(m, '*save "m:pic" screen');
+  chord(m, ENTER);
+  run(m, 120);
+  check('*save "m:pic" screen: PIC.TAP is on m: (16 blocks), nothing on c:, handle free', part.ramFiles().join() === 'PIC.TAP' && host(m).names().length === 0 && idle(m), String(part.ramFiles()));
+  const used = part.ramInfo().used;
+  enter(m, '*mode 0');
+  enter(m, '*load "m:pic" screen', 200);
+  run(m, 60);
+  const after = look(m);
+  check('*load "m:pic" screen: mode 5 and the circle as it was, every pixel', v.mode === 5 && before.lit > 500 && before.map === after.map, `mode ${v.mode} lit ${before.lit}/${after.lit}`);
+  enter(m, '*mode 0');
+  enter(m, '{MOVE} "m:pic" {TO} "c:pic"', 200);
+  const f = host(m).get("PIC.TAP");
+  check('MOVE "m:pic" TO "c:pic": c: has the same bytes (' + used + ')', f && f.length === used);
+  enter(m, '*load "c:pic" screen', 200); run(m, 60);
+  const l2 = look(m); check('the copy on c: loads the same picture', l2.map === before.map, `mode ${v.mode} lit ${before.lit}/${l2.lit} ${text(m)}`);
+  enter(m, '*mode 0');
+  const none = enter(m, '*load "m:none" screen', 100);
+  check('*load "m:none" screen: F', /F Invalid file name/.test(none) && idle(m), none);
+}
+
 // ---- 2. errors ------------------------------------------------------------------------------------------------------------------------------
 {
   const m = fresh();

@@ -52,7 +52,7 @@ export const EXROM_TAPE = { [W_TAPE]: [0x21, 0xE5, 0x00, 0xE5], [R_TAPE]: [0x14,
 // stack writes). Stock's SLVM ($01AB, the start of SAVE/LOAD/VERIFY/MERGE) disarms. Stock then copies the name into the header with LDIR at $0236
 // (skipped when the name is empty); the hardware takes the data of the read of each of its first two steps (one read after each fetch of $0236) and arms on "c:" / "t:" / "m:" (either case).
 // A fetch at $0238 ends the copy. The door's entry (W_TAPE or R_TAPE) disarms. Reset and NEW disarm.
-// Two more doors, for an armed "c:" SAVE only: $086B (stock's "Start tape, then press any key" and the key wait) goes on to $088D, and $0898
+// Two more doors, for an armed "c:" or "m:" SAVE only: $086B (stock's "Start tape, then press any key" and the key wait) goes on to $088D, and $0898
 // (the 1 s wait between header and data; only when the door's mode is 1, the header written) goes on to $089D. Their bytes are checked as the others.
 export const SLVM = 0x01AB, NAME_COPY = 0x0236, NAME_DONE = 0x0238, SAVE_MESSAGE = 0x086B, SAVE_PAUSE = 0x0898;
 export const TAPE_S_ENTRY = 0x200F, TAPE_P_ENTRY = 0x2012;
@@ -169,7 +169,7 @@ export function createCommandHardware({ mapper, doors }) {
     } else if (addr === NAME_DONE) {
       stopTaking();
     } else if (addr === SAVE_MESSAGE) {
-      if (armed === 0x63 && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_S_ENTRY, TAPE_BANK);
+      if ((armed === 0x63 || armed === 0x6D) && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_S_ENTRY, TAPE_BANK);
     } else if (addr === SAVE_PAUSE) {
       if (scratch[0] === 1 && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_P_ENTRY, TAPE_BANK);
     } else if (addr === ERROR_READ) {

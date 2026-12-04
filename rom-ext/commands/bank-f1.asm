@@ -338,7 +338,7 @@ isfile: ld b,CMDINDEX
         or a
         ret
 ; The device of the name (DE = text, BC = its length): "c:" (a file; the prefix comes off) sets the command hardware's byte 2 to 1, "t:" (the tape; it comes off) and no
-; prefix set it to 0, "m:" (the RAM disk, E6) is J for now. Out: DE, BC after any prefix. Keeps HL.
+; prefix set it to 0, "m:" (the RAM disk, E6) sets it to 2. Out: DE, BC after any prefix. Keeps HL.
 devprefix:
         push hl
         ld a,b
@@ -361,14 +361,16 @@ devprefix:
         cp 't'
         jr z,.t
         cp 'm'
-        jp z,refused
+        jr nz,.none
+        ld a,2                  ; m: (E6): a file on the second volume
+        jr .st
 .none:  xor a
         jr .set
-.c:     inc de
+.c:     ld a,1
+.st:    inc de
         inc de
         dec bc
         dec bc
-        ld a,1
         jr .set
 .t:     inc de
         inc de

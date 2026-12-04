@@ -9,6 +9,7 @@ ST_AVH   equ $C6
 ST_DATA  equ $C7
 ST_RES   equ $C8
 ST_XOR   equ $CC
+ST_VOL   equ $CD                ; E6: bit 0 = the volume (0 c:, 1 m:) of the next OPEN, DIR, ERASE, INFO; then back to 0
 B_BUSY   equ 0                  ; status bits (bit numbers)
 B_ERROR  equ 1
 B_EOF    equ 2
@@ -25,3 +26,4 @@ C_ERASE  equ 6
 C_DIR    equ 7
 C_INFO   equ 8
 C_ABORT  equ 9
+C_FORMAT equ 10                 ; E6: m: made empty, $C8-$CB = KB (0 removes it)

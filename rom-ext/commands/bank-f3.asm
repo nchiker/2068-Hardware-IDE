@@ -6,7 +6,8 @@
 ;   a name that starts "c:" (8 characters after it at most, as stock names hold 10) is a file on the storage part: "c:hi" is HI.TAP;
 ;   a name with a dot ("c:game.tap") is taken as it is. A file is a tape on disk: blocks of [length, 2 bytes][flag][bytes][check byte].
 ;   "t:" is the tape: the two letters come off the name and the call goes on to the Extension ROM; so does a name with no prefix;
-;   "m:" (the RAM disk, step E6) is refused for now: J.
+;   "m:" is the RAM disk (step E6): a second volume inside the storage part. The volume register ($CD) is written from the name's prefix (volnote notes it, sendname and CAT
+;   write it); everything else is as for "c:". An unformatted m: has no media: J.
 ; The bank works with the Extension ROM in chunk 0 ($F4 stays 1; the gate is not used, as HOME is not there). It leaves by the gate's
 ; LEAVENOW with the target on the stack; the next fetch is stock's RET at $3045. Reports are raised after $F4 is put back to 0 (HOME in
 ; chunk 0) and with interrupts on, by stock's own RAISE.
@@ -23,6 +24,7 @@ HANDLE    equ 3                 ; the door's handle
 MODE      equ 0
 SAVEDH    equ 1
 HEADLEN   equ 17
+VOLV      equ 22                ; the volume of the name last read (prefix): 0 c:, 1 m:
 EXHSR     equ $F4
 STKEND    equ $5C65             ; the calculator's stack end (a string comes off it)
 ; The Extension ROM (the build checks these bytes: commands-build.mjs RELIED_ON_EXROM)
@@ -327,8 +329,31 @@ prefix: ld a,(hl)
         jr nz,.no
         ld a,(hl)
         or $20
-        ret
+        jr volnote
 .no:    xor a
+        ret
+; The volume of the name: VOLV = 1 for "m", else 0. Keeps A, BC, DE, HL.
+volnote:
+        push bc
+        push af
+        ld c,0
+        cp 'm'
+        jr nz,.k
+        inc c
+.k:     ld b,VOLV
+        call putvar
+        pop af
+        pop bc
+        ret
+; The volume register from VOLV, for the next command that takes a name (OPEN, ERASE, DIR, INFO). Loses A. Keeps BC, DE, HL.
+setvolreg:
+        push bc
+        ld b,VOLV
+        call getvar
+        ld c,a
+        ld b,ST_VOL
+        call setreg
+        pop bc
         ret
 ; HL = a stock name that starts "t:": the two letters come off, the rest moves left, spaces fill. Loses BC, DE, HL.
 strip:  ld d,h
@@ -359,6 +384,7 @@ cutname:
 ; HL = characters, B = how many: write them as a name through the stream register of the chosen (closed) handle, add ".TAP" if there is no dot,
 ; and the zero. The part folds capitals. Loses A, BC, D, HL.
 sendname:
+        call setvolreg          ; (E6) c: or m:, for the command that takes this name
         ld a,ST_DATA
         out (SELECT),a
         ld d,0
@@ -534,12 +560,11 @@ wdoor:  di
         call prefix
         cp 'c'
         jr z,.open
+        cp 'm'
+        jr z,.open
         cp 't'
-        jr nz,.nt
+        jr nz,.old
         call strip
-        jr .old
-.nt:    cp 'm'
-        jp z,nodev
 .old:   ld a,c
         or a
         call nz,dropfile        ; a file left over from an earlier call (a BREAK between header and data, or a file that is the tape)
@@ -696,13 +721,13 @@ rdoor:  di
         call prefix
         cp 'c'
         jr z,.open
+        cp 'm'
+        jr z,.open
         cp 't'
         jr nz,.nt
         call strip
         jr .old
-.nt:    cp 'm'
-        jp z,nodev
-        ld a,c
+.nt:    ld a,c
         cp 2
         jr z,.take              ; a file is the tape
 .old:   ld a,c
@@ -820,8 +845,10 @@ serve:  push bc                 ; [F]
         add hl,bc
         call prefix
         cp 'c'
+        jr z,.cp
+        cp 'm'
         jr nz,.done
-        inc de
+.cp:    inc de
         ld bc,10
         ldir
 .done:  pop hl
@@ -1057,6 +1084,8 @@ wordsgo:
         jr z,.ours
         cp TOKMOVE
         jr z,.ours
+        cp TOKFORMAT
+        jr z,.ours
         ld a,c                  ; not ours: the error entry goes on as stock's (its four registers are on the stack); a class 5 entry cannot be here
         or a
         jp z,pass
@@ -1095,6 +1124,8 @@ wordsgo:
         jp z,cat
         cp TOKMOVE
         jp z,move
+        cp TOKFORMAT
+        jp z,format
         jp erase
 ; The stack: the kind, our four registers, stock's class 5 return. Go on in stock's routine with B = the word's token, as if we were not here.
 class5pass:
@@ -1113,6 +1144,59 @@ wordsfail:
         or a
         jp z,pass               ; the error as stock would have it: the four registers on the stack
         jp nonsense
+; FORMAT "m:";n  (E6): the RAM disk m: made empty, n KB (0 removes it, at most 1,024: 4 Out of memory past that). Nothing else is ours: FORMAT "c:" and the rest are J.
+format: CALLSTOCK EXPRN
+        bit 6,(iy+1)            ; a number first: nonsense
+        jp nz,nonsense
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp ';'
+        jp nz,nonsense
+        rst $20
+        NUMBER
+        call ends
+        call brk1
+        CALLSTOCK FP2BC         ; BC = n; carry if over 65535, NZ if negative
+        jp c,outofrange
+        jp nz,outofrange
+        push bc
+        call getstring
+        ld a,b
+        or a
+        jr nz,.no
+        ld a,c
+        cp 2
+        jr nz,.no
+        ld a,(de)
+        or $20
+        cp 'm'
+        jr nz,.no
+        inc de
+        ld a,(de)
+        cp ':'
+        jr nz,.no
+        call fitted
+        jr nz,.no
+        pop de                  ; n KB
+        ld b,ST_RES
+        ld c,e
+        call setreg
+        inc b
+        ld c,d
+        call setreg
+        inc b
+        ld c,0
+        call setreg
+        inc b
+        call setreg
+        ld a,C_FORMAT
+        call stcmd
+        jr c,.fail
+        DONE
+.fail:  ld l,a
+        GOSTOCK RAISE
+.no:    pop bc
+        jp refused
 ; DE = just after the word. Out: carry if the statement is not ours (a number, or a text with no device prefix, comes first). Loses A, HL.
 argok:  ex de,hl
 .sp:    ld a,(hl)
@@ -1273,6 +1357,9 @@ cat:    ld hl,(CHADD)
         jp nz,refused
         jr .run
 .none:  call ends
+        ld b,VOLV               ; a bare CAT lists c:
+        ld c,0
+        call putvar
 
 .run:   call brk1
         call fitted
@@ -1299,6 +1386,7 @@ cat:    ld hl,(CHADD)
         call setreg
         inc b
         call setreg
+        call setvolreg
         ld a,C_DIR
         call stcmd
         jp c,cfail
@@ -1367,6 +1455,7 @@ cat:    ld hl,(CHADD)
 .info:  call savehandle
         call freehandle
         jp c,nohandle
+        call setvolreg
         ld a,C_INFO
         call stcmd
         jp c,cfail
@@ -1407,6 +1496,8 @@ prefixed:
 .ok:    ex de,hl
         call prefix
         ex de,hl
+        cp 'm'
+        ret z
         cp 'c'
         ret
 ; One entry of a listing: HL = its 16 bytes (12 of name, zero filled, and 4 of size), printed as a line. Out: HL = the next entry.
@@ -1515,7 +1606,15 @@ picopen:
         ld a,REPORTJ
         scf
         ret
-.free:  call cutname
+.free:  ld b,2                 ; the device byte: 1 c:, 2 m:
+        call getvar
+        ld c,0
+        cp 2
+        jr nz,.nv
+        inc c
+.nv:    ld b,VOLV
+        call putvar
+        call cutname
         call sendname
         pop af
         or a
@@ -1653,8 +1752,11 @@ opendoor:
         jp c,.pass              ; "c:" and shorter: stock's J
         ex de,hl
         call prefix
+        cp 'm'
+        jr z,.vol
         cp 'c'
-        jp nz,.pass             ; t: and m: (E6) and everything else: stock's J
+        jp nz,.pass             ; t: and everything else: stock's J
+.vol:
         inc hl
         inc hl
         ld a,c
@@ -2136,7 +2238,10 @@ mvopen: push af
         ld a,REPORTJ
         scf
         ret
-.have:  inc hl
+.have:  ld a,(hl)
+        or $20
+        call volnote            ; this side's volume
+        inc hl
         inc hl
         ld a,c
         sub 2
