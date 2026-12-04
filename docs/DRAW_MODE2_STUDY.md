@@ -17,7 +17,9 @@ a pixel is not yet found (I).
 1. **Own ATTBYT copy ending in `JP od`** (about -40 T a pixel, about 35 bytes, low risk; check ATTBYT's exits and callers):
    192 to about 187 frames (I).
 2. **Do not save SELECT** if the door guarantees the ROM register set is selected while the bank is in (`tell.asm:4`
-   suggests so): about -30 T, medium risk (every exit, error and interrupt path).
+   suggests so): about -30 T, medium risk (every exit, error and interrupt path). **Main session check: doubtful.** The
+   comment at `plot.asm:32-33` says SELECT holds *the program's* chosen register, which a BASIC program may have set with
+   `OUT`; dropping the restore would change what the program sees. Build only if the builder proves no program-visible change.
 3. 1 + 2: about 192 to 180 frames (I); still slower than mode 0.
 4. **The chip's line command 7 in modes 1-2** (as modes 3-6, stock's rule): mode 2 faster than mode 0 (I). High risk: the
    chip must write stock memory for `POINT`/`SCREEN$` and match stock pixels in every INVERSE/OVER/colour case. FPGA-feasible.
