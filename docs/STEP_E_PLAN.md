@@ -376,6 +376,13 @@ Opus review of the E code (owner's yes first), then the owner decides on motion.
 16. **Study why mode 2 `DRAW` is 17% slower than stock** (192 against 164 frames, 60 `DRAW`s): yes, read-only, report the
     cause and a fix. **Owner's yes on the fix** (2026-12-04), mode 0 staying stock byte for byte.
 
+17. **Plain `CAT`, `ERASE`, `FORMAT`, `MOVE`; the star words `*cat`/`*erase` are removed** (owner, 2026-12-04). Stock's syntax table
+    needs a comma after the first argument (`PACAT $1A16`, `PAERA $1A11`, `PAFORM $1A07`, `PAMOVE $1A0C`: class A or 10, `,`, class 5;
+    `home.inc:4912-4930`, V; typed on stock, V: `CAT` and `ERASE "c:hi"` are rejected). **Way chosen (owner, "do your recommendation"):
+    catch the syntax error as Interface 1 did:** the hardware notes the read of the word's syntax-table offset (`$1946-$1949`) and, at
+    stock's error entry `$0008`, brings the bank in to read and run the whole statement, as door 1 does for `*`. Proven on `CAT` first.
+    FPGA: address comparators on reads plus a flag. FORMAT and MOVE: `docs/STEP_E_FORMAT_MOVE.md`.
+
 **Engineering, not the owner's** (decided in the plan or by E0): new bank F3/F4 (from the above-gate probe); the way in to
 `$146E` (option a); per-file IndexedDB keys; the host flush pattern; the driver error path in F0; two buffers per handle;
 the slot chooser.
