@@ -58,6 +58,7 @@ export const DEMOS = [
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE 1-5, *PALETTE, 64 columns, drawing.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'files', name: 'Files on c:', file: 'commands-files', about: 'Fits the * commands ROM. BASIC: SAVE and LOAD "c:name", *CAT, *ERASE.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: 'Press a key at each "Start tape" prompt.' },
   { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits the Pi hardware. Machine code. Wire a pin on Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
 ];
 

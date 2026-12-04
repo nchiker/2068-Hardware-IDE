@@ -13,7 +13,7 @@ const ORG = 32768;
 const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
-  ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
+  ['SCREEN$', 0xAA], ['SAVE', 0xF8], ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
   ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
   ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4]];
 
@@ -99,6 +99,21 @@ export const VIDEO_DEMO = [
   [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
   [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
 
+// Files on c: (step E3): stock SAVE and LOAD with a name that starts "c:", then *CAT and *ERASE. Stock SAVE asks "Start tape, then press any key"
+// (its own message, the ROM is not changed): press a key at each. Draws, saves the screen, clears it, loads it back, saves one byte of code,
+// zeroes it and loads it back, lists the files, erases them and lists again.
+export const FILES_DEMO = [
+  [10, 'CLS: PRINT "FILES ON C:": PRINT : PRINT "PRESS A KEY AT EACH ""START TAPE""": PAUSE 150'],
+  [20, 'CLS: FOR i=0 TO 15: PRINT AT i,i;INK 1+i-7*(i>6);"FILE DEMO ";i: NEXT i: CIRCLE 160,100,50: PAUSE 60'],
+  [30, 'SAVE "c:demo" SCREEN$'],
+  [40, 'CLS: PRINT AT 10,8;"SCREEN CLEARED": PAUSE 90'],
+  [50, 'LOAD "c:demo" SCREEN$: PAUSE 120'],
+  [60, 'POKE 40000,201: SAVE "c:ret" CODE 40000,1'],
+  [70, 'POKE 40000,0: LOAD "c:ret" CODE: PRINT AT 21,0;"PEEK 40000 IS ";PEEK 40000: PAUSE 120'],
+  [80, 'CLS: PRINT "FILES ON C:": *CAT: PAUSE 150'],
+  [90, '*ERASE "c:demo": *ERASE "c:ret": CLS: PRINT "FILES ON C: (ERASED)": *CAT'],
+  [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
+
 export function assemble() {
   execFileSync('sjasmplus', ['--nologo', '--msg=war', 'basic-move.asm'], { cwd: HERE, stdio: 'inherit' });
   const code = readFileSync(HERE + 'basic-move.bin');
@@ -132,4 +147,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`commands-screens: ${SCREENS_DEMO.length} BASIC lines, no code; demos/commands-screens.tap`);
   writeFileSync(HERE + 'commands-video.tap', basicTape('video', VIDEO_DEMO, null));
   console.log(`commands-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/commands-video.tap`);
+  writeFileSync(HERE + 'commands-files.tap', basicTape('files', FILES_DEMO, null));
+  console.log(`commands-files: ${FILES_DEMO.length} BASIC lines, no code; demos/commands-files.tap`);
 }
