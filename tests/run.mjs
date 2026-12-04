@@ -40,6 +40,9 @@ const TESTS = {
   'scld2-old': test(['core', 'tests/lib.mjs']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   'windows': test(TYPED),
+  // Step E0 studies: code above the gate; the EXROM tape door and the $146E OPEN door (docs/STEP_E_PLAN.md "E0 results").
+  'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
+  'e0-doors': test([...TYPED, 'tests/commands-probe-doors.asm']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),
