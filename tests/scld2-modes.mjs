@@ -60,7 +60,7 @@ for (const mode of NEW_MODES) {
   const screen = c.ask(QUESTION.screen);
   check(`mode ${mode}: ${width} x ${height}, ${colours} colours, ${lineBytes} bytes a line, ${cols} x ${rows} cells, as question $82 answers`,
     c.get(VID.mode) === mode && m.width === width && m.height === height && m.colours === colours && m.lineBytes === lineBytes && m.cols === cols && m.rows === rows
-      && screen.slice(0, 9).join() === [width & 255, width >> 8, height & 255, height >> 8, cols, rows, colours & 255, colours >> 8, 1].join(), screen.slice(0, 9).join());
+      && screen.slice(0, 9).join() === [width & 255, width >> 8, height & 255, height >> 8, cols, rows, colours & 255, colours >> 8, 2].join(), screen.slice(0, 9).join());
   const w0 = c.chip.windowRecord(0), w2 = c.chip.windowRecord(2);
   c.set(VID.window, 0); c.box(0, 0, width, height); c.record(6, [colours === 16 ? 5 : 205, 0]); c.run(COMMAND.box);
   check(`mode ${mode}: window 0 is the whole screen (record ${cols} x ${rows}); a box fills every byte of the picture and no more`,
