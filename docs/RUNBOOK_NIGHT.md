@@ -98,3 +98,6 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   alone. Engine timing in (7101c9f, e85898b, 3b73979); my review: the three answers (`$84` charged by shape reads, redraw busy kept and
   documented, a told pixel charged) are in, with tests. Builder's full suite runs on clean 3b73979; push that head if it passes
   (demos-page rerun alone when nothing else runs).
+- **Pushed 3b73979** (slot counter, proposals, engine in slots, watch redraw charged): builder's full suite on clean 3b73979, 64 pass,
+  0 fail (programs SAME, rom-compare, rom-compare-video, demos-page, engine-time 37, bench); Motion still 12 passes a second.
+  **All runbook items done.**
