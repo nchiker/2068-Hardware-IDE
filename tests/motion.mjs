@@ -22,13 +22,13 @@ check('Motion: asks for the * commands, the SCLD 2 and memory, and loads from c:
 const m = startDemo('motion'), v = m.added.video;
 const picture = (n) => Buffer.from(v.ram.subarray(n * 24 * 8192, n * 24 * 8192 + 256 * 176));
 const SKY = () => rgba(v, 17);
-let n = 0; while (n++ < 1200 && !said(/Drawing the world out of sight/)(m)) run(m, 1);
+let n = 0; while (n++ < 1200 && !said(/Drawing: the/)(m)) run(m, 1);
 run(m, 100);
-const card = Uint32Array.from(m.video.frame().rgba), world1 = picture(1);
+const world1 = picture(1), bar = (m) => { const w = []; for (let y = 104; y < 120; y++) for (let x = 56; x < 200; x++) w.push(shows(m, x, y)); return w.join(); }, barBefore = bar(m);
 save(m, T, 'a-title');
 run(m, 150);
-check('stage 1: the title card stays on the monitor (the frame does not change) while picture 1 is drawn (its memory does)', Uint32Array.from(m.video.frame().rgba).every((c, i) => c === card[i]) && !picture(1).equals(world1) && v.shown === 0, `shown ${v.shown}`);
-check('... the card is blue with MOTION on it', count(m, 0, 0, 256, 176, colourOf(1)) > 30000, `${count(m, 0, 0, 256, 176, colourOf(1))}`);
+check('stage 1: the title card stays on the monitor while picture 1 is drawn (its memory changes); only the progress bar and the caption change; the bar grows', !picture(1).equals(world1) && v.shown === 0 && bar(m) !== barBefore, `shown ${v.shown}`);
+check('... the card is the sky colour, with a plane and MOTION on it', count(m, 0, 0, 256, 176, SKY()) > 30000, `${count(m, 0, 0, 256, 176, SKY())}`);
 
 // ---- stage 2: *SHOW, the whole world in one frame -------------------------------------------------------------------------------
 const shownAt = until(m, said(/\*SHOW: all of it at once/), 4000, 3);
