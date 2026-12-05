@@ -51,6 +51,7 @@ const TESTS = {
   'scld2-old': test(['core', 'tests/lib.mjs']),
   // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
   'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
+  'scld2-offset': test(['core/scld2.js', 'tests/lib.mjs']),
   'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.

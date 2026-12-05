@@ -81,7 +81,7 @@ export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, 
 // columns, rows, colours (two bytes), pictures.
 // Registers of step F ($46 shown, $47 drawn, $65 frame counter). Latched values take effect at the start of the line
 // before the first picture line (line 39 of the 262), so interrupt code's writes show in the same frame.
-export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65 };
+export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65, lineLow: 0x66, lineHigh: 0x67, xLow: 0x68, xHigh: 0x69, yLow: 0x6A, yHigh: 0x6B };
 export const LATCH_LINE = 39, TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
 export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
@@ -160,9 +160,18 @@ export function createScld2(scld) {
   let cur = recSets[0], shownRec = recSets[0], recInk = cur.ink, recPaper = cur.paper, recFlags = cur.flags;
   // $46 and the frame counter. The shown picture is latched at line 39 (latchTo); `latched` says this frame's has happened.
   let shownAsked = 0, pendingShown = 0, shownDirty = false, frames = 0, latched = false;
-  function showNow(p) { shown = p; shownAsked = pendingShown = p; shownDirty = false; shownPic = pictures[p]; shownRec = recSets[p]; }
+  // The view offset (step F2): $68-$69 x, $6A-$6B y, 16 bits each, signed; a value commits to the pending copy when its high byte is
+  // written, and goes live at the latch with $46. y is counted as the chip's top line (BASIC's *camera writes the negative of PLOT's y).
+  // The display shows picture pixel (x + xOffset, line + yOffset) at screen (x, line): x wraps at the width, y at BASIC's lines (the
+  // 176 or 368 above the lower screen, which is not moved: docs/STEP_F_PLAN.md 1.4).
+  let xAsked = 0, yAsked = 0, xLow = 0, yLow = 0, xPending = 0, yPending = 0, offsetDirty = false, xOffset = 0, yOffset = 0, heldLine = 0;
+  function showNow(p) {
+    shown = p; shownAsked = pendingShown = p; shownDirty = false; shownPic = pictures[p]; shownRec = recSets[p];
+    xAsked = yAsked = xLow = yLow = xPending = yPending = xOffset = yOffset = 0; offsetDirty = false;
+  }
   function applyLatch() {
     if (shownDirty) { shown = pendingShown; shownPic = pictures[shown]; shownRec = recSets[shown]; shownDirty = false; }
+    if (offsetDirty) { xOffset = xPending; yOffset = yPending; offsetDirty = false; }
   }
   // Apply what is waiting if this frame's latch time has come by `tick` (Infinity: the frame is over).
   function latchTo(tick) {
@@ -380,11 +389,16 @@ export function createScld2(scld) {
 
   // One frame row, raster columns from..to, from picture line py. A picture pixel is two columns wide, or one in the
   // modes 512 across.
+  // Screen line py shows picture line (py + yOffset) mod A above the lower screen, and the lower screen's own; picture pixel
+  // (x + xOffset) mod width at screen x (not in the lower screen). The offset is 0 almost always: the fast path is the old one.
   function paintLine(pixels, row, py, from, to) {
-    const { width, lineBytes, colours, cols } = shapeNow, line = py * lineBytes, narrow = width === 256 ? 1 : 0;
-    const flashing = shownRec.flash > 0 && scld.flashing, rowCells = (py >> 3) * cols, flags = shownRec.flags;
+    const { width, lineBytes, colours, cols } = shapeNow, narrow = width === 256 ? 1 : 0, area = areaLines();
+    const moved = py < area, source = moved && yOffset !== 0 ? (py + modulo(yOffset, area)) % area : py;
+    const xo = moved ? xOffset & (width - 1) : 0;
+    const line = source * lineBytes;
+    const flashing = shownRec.flash > 0 && scld.flashing, rowCells = (source >> 3) * cols, flags = shownRec.flags;
     for (let at = from; at < to; at++) {
-      const x = (at - SCREEN_X) >> narrow;
+      const x = ((at - SCREEN_X) >> narrow) + xo & (width - 1);
       let colour = colours === 256 ? shownPic[line + x] : (shownPic[line + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
       if (flashing) {
         const cell = rowCells + (x >> 3);
@@ -469,6 +483,9 @@ export function createScld2(scld) {
     seen.letters++;
     return 64;
   }
+  // BASIC's lines: 176 in modes 1-4, 368 in modes 5 and 6; below them the lower screen, which the offset and the sprites leave alone.
+  const areaLines = () => (shapeNow.height === 2 * SCREEN_H ? 368 : 176);
+  const modulo = (a, n) => ((a % n) + n) % n;
   const colourMask = () => (shapeNow.colours === 256 ? 0xFF : 0x0F);
   // Command 10 (and a letter coming, $4B, always in the stock view): everything in the parameters. BRIGHT (flags bit
   // 2) picks 8-15 for colours 0-7.
@@ -772,6 +789,7 @@ export function createScld2(scld) {
     get shown() { return shown; },
     get drawn() { return drawn; },
     get frames() { return frames; },
+    get offset() { return { x: xOffset, y: yOffset }; },
     colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30], permFlags: rom[31] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
     coordHigh: (set = 1) => sets[set].high,                 // $5D of a register set (the ROM's is 1), for tests
@@ -863,6 +881,12 @@ export function createScld2(scld) {
       if (r === MOTION.shown) return shownAsked;
       if (r === MOTION.drawn) return drawn;
       if (r === MOTION.frame) return frames;
+      if (r === MOTION.lineLow) { heldLine = Math.floor((tick - (scld.bus ? scld.bus.frameStart : 0)) / TICKS_PER_LINE); return heldLine & 255; }
+      if (r === MOTION.lineHigh) return (heldLine >> 8) & 1;
+      if (r === MOTION.xLow) return xAsked & 255;
+      if (r === MOTION.xHigh) return (xAsked >> 8) & 255;
+      if (r === MOTION.yLow) return yAsked & 255;
+      if (r === MOTION.yHigh) return (yAsked >> 8) & 255;
       if (r === VID.recordData) {
         const cell = Math.floor(recordAt / 3), v = [recInk, recPaper, recFlags][recordAt % 3][cell];
         recordAt = (recordAt + 1) % (cellCount() * 3);
@@ -906,6 +930,10 @@ export function createScld2(scld) {
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
       else if (r === MOTION.shown) { latchTo(tick); shownAsked = pendingShown = value & 1; shownDirty = true; }
+      else if (r === MOTION.xLow) xLow = value;
+      else if (r === MOTION.yLow) yLow = value;
+      else if (r === MOTION.xHigh) { latchTo(tick); xAsked = xPending = s16(xLow, value); offsetDirty = true; }
+      else if (r === MOTION.yHigh) { latchTo(tick); yAsked = yPending = s16(yLow, value); offsetDirty = true; }
       else if (r === MOTION.drawn) { waitFree(tick); scld.runTo(tick); drawOn(value & 1); }
       else if (r === VID.rindex) rindex = value & 15;
       else if (r === VID.aindex) aindex = value;
