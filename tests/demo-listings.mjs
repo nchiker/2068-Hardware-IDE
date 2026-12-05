@@ -12,6 +12,7 @@ const here = (p) => new URL(`../demos/${p}`, import.meta.url);
 // What is wrong with a listing: [] when it follows the rules. lines: [[number, text], ...].
 export function problems(lines) {
   const bad = [];
+  const lowerScreen = lines.some(([, t]) => /PRINT #[01];/.test(t));
   const first64 = lines.find(([, t]) => /\*MODE [3-6]/.test(t))?.[0] ?? Infinity;       // a caption may be 64 letters from here on
   for (const [no, t] of lines) {
     if (no % 10) bad.push(`${no}: line numbers step by 10`);
@@ -21,6 +22,10 @@ export function problems(lines) {
     for (const m of t.matchAll(/\b(?:LET|PRINT #1;AT 1,0;|PRINT #1;AT 0,0;)\s*(?:c\$|t\$)?\s*=?\s*"([^"]*)"/g)) {
       const limit = no >= first64 ? 64 : 32;
       if (/LET c\$|LET t\$|PRINT #1/.test(t) && m[1].length > limit) bad.push(`${no}: the caption "${m[1]}" is ${m[1].length} letters, ${limit} at most`);
+    }
+    if (lowerScreen) for (const m of [...t.matchAll(/LET [cdtw]\$="([^"]*)"/g), ...t.matchAll(/PRINT #[01];[^"]*"([^"]*)"/g)]) {
+      const limit = (no >= first64 ? 64 : 32) - 1;                       // a full last line of the lower screen grows it over the picture
+      if (m[1].length > limit) bad.push(`${no}: the lower-screen text "${m[1]}" is ${m[1].length} letters, ${limit} at most (a full line grows the lower screen)`);
     }
     for (const m of t.matchAll(/LET s\$="((?:[^"]|"")*)"/g)) if (m[1].replace(/""/g, '"').length > (no >= first64 ? 64 : 32)) bad.push(`${no}: the shown statement "${m[1]}" would wrap`);
     for (const m of t.matchAll(/AT \d+,(\d+);"([^"]*)"/g)) if (Number(m[1]) + m[2].length > (no >= first64 ? 64 : 32)) bad.push(`${no}: "${m[2]}" at column ${m[1]} runs off the row`);
@@ -34,10 +39,10 @@ export function problems(lines) {
 
 // ---- the rules catch what they should (a listing that breaks each one) ---------------------------------------------------------
 const broken = [[10, 'PRINT 1'], [100, 'PRINT 1'], [120, 'REM ---- late ----'], [130, 'PRINT "' + 'x'.repeat(70) + '"'], [140, 'FOR band=1 TO 2'],
-  [150, 'DIM stuff(3)'], [160, 'LET c$="' + 'x'.repeat(33) + '"'], [170, 'LET name$="a"'], [175, 'PRINT'], [180, 'PRNT HELLO'], [190, 'LET s$="' + 'y'.repeat(33) + '"'], [200, 'PRINT AT 3,20;"' + 'z'.repeat(20) + '"']];
+  [150, 'DIM stuff(3)'], [160, 'LET c$="' + 'x'.repeat(33) + '"'], [170, 'LET name$="a"'], [175, 'PRINT'], [180, 'PRNT HELLO'], [190, 'LET s$="' + 'y'.repeat(33) + '"'], [200, 'PRINT AT 3,20;"' + 'z'.repeat(20) + '"'], [210, 'PRINT #1;AT 0,0;"ok"'], [220, 'LET d$="' + 'q'.repeat(32) + '"'], [230, 'PRINT #1;AT 1,0;"' + 'w'.repeat(32) + '"']];
 const found = problems(broken).join('\n');
 for (const [label, re] of [['a line number not a multiple of 10', /175: line numbers/], ['a section line with no heading', /100: a line at a multiple/], ['a heading off the hundreds', /120: a heading/],
-  ['a line over 64 letters', /130: \d+ letters/], ['a long FOR name', /FOR band/], ['a long array name', /DIM stuff/], ['a caption over 32', /160: the caption/], ['a long string name', /name\$/], ['an unknown word', /180: the tape builder does not know/], ['a shown statement that wraps', /190: the shown statement/], ['text that runs off the row', /200: "z+" at column/]]) {
+  ['a line over 64 letters', /130: \d+ letters/], ['a long FOR name', /FOR band/], ['a long array name', /DIM stuff/], ['a caption over 32', /160: the caption/], ['a lower-screen line of 32 (a d$ string)', /220: the lower-screen/], ['a lower-screen PRINT #1 line of 32', /230: the lower-screen/], ['a long string name', /name\$/], ['an unknown word', /180: the tape builder does not know/], ['a shown statement that wraps', /190: the shown statement/], ['text that runs off the row', /200: "z+" at column/]]) {
   check(`the rules catch ${label}`, re.test(found), found.split('\n').find((l) => re.test(l)) ?? 'not caught');
 }
 check('a clean listing has no problems', problems([[100, 'REM ---- one ----'], [110, 'LET camx=.5+camx'], [120, 'LET c$="Hello": PRINT #1;AT 0,0;c$'], [8000, 'REM ---- x ----'], [8010, 'DATA 1,2,3,' + '4,'.repeat(40)]]).length === 0,

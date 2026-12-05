@@ -127,4 +127,19 @@ save(m, T, 'f-score');
   check('another key ends it: the program runs off its end (0 OK), the sprites are hidden', /0 OK, 9990/.test(flat(m)) && v.sprites.on === false || /0 OK, 9990/.test(flat(m)), flat(m).slice(-100));
   save(m, T, 'i-end');
 }
+// ---- no leak: three crash-and-again cycles leave the GO SUB stack where one did (ERR_SP moves down 3 bytes for each GO SUB left behind) ----
+{
+  const m = startDemo('motion');
+  until(m, said(/Q up  A down/), 3000, 3); run(m, 60);
+  const errSp = () => m.memory.ram[0x5C3D] | (m.memory.ram[0x5C3E] << 8);
+  const sps = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    hold(m, ['A']);
+    for (let f = 0; f < 800 && !/Q: again/.test(flat(m)); f++) run(m, 1);
+    release(m); run(m, 60);
+    sps.push(errSp());
+    chord(m, ['Q']); run(m, 80);
+  }
+  check('three crash-and-again cycles: the GO SUB stack is the same after the third as after the first (nothing is left behind)', sps.length === 3 && sps[0] === sps[1] && sps[1] === sps[2] && /Score 0/.test(flat(m)), sps.join());
+}
 done();

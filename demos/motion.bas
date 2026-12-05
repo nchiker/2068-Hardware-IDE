@@ -105,8 +105,8 @@
 9170 INK 24: *BOX ax,ay+6,14,6: *BOX ax+5,ay+2,6,4: *BOX ax,ay+12,4,4
 9180 INK 25: *BOX ax+8,ay+12,5,3
 9190 RETURN
-9200 REM ---- touched: the picture is the end, a star scores ----
-9210 IF PEEK 60000>1 THEN GO TO 1200
+9200 REM ---- touched: the picture ends the loop, a star scores ----
+9210 IF PEEK 60000>1 THEN LET c=32000: RETURN
 9220 LET score=score+1: GO SUB 9040
 9230 *SPRITE 1,starx,stary: *TOUCH 60000
 9240 IF INT (score/5)*5=score THEN GO SUB 9900
