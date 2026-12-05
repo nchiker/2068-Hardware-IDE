@@ -51,6 +51,9 @@ main:   push iy
         ld hl,title
         ld de,$4000
         call print
+        ld hl,captionmsg        ; the one line of explanation, under the title
+        ld de,$4020
+        call print
         ld a,PISTAT
         call getreg
         ld hl,realmsg
@@ -222,6 +225,7 @@ putc:   push hl
 
 count:    db 0
 title:    db "RASPBERRY PI PINS",0
+captionmsg: db "Pins 16-23 count. SPACE stops.",0
 realmsg:  db "REAL PINS",0
 pretmsg:  db "PRETEND PINS",0
 nomsg:    db "NO PI HARDWARE FITTED",0

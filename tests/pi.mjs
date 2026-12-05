@@ -111,7 +111,7 @@ check('a preset leaves the extras alone', presetFor(withPi) === PRESETS[0]);
   const first = count(p);
   run(p, 120);
   check('demo: counts on GPIO 16-23', first > 3 && count(p) > first && p.host.state.out === (0xFF << 16) >>> 0, `${first} then ${count(p)}`);
-  check('demo: shows pretend pins, the clock and the temperature', ['PRETEND PINS', '13:05:59', '047'].every((t) => text(p).includes(t)), text(p));
+  check('demo: shows pretend pins, the clock and the temperature, and the one caption line', ['Pins 16-23 count. SPACE stops.', 'PRETEND PINS', '13:05:59', '047'].every((t) => text(p).includes(t)), text(p));
   p.host.drive(24, 0);
   run(p, 30);
   const held = count(p);
