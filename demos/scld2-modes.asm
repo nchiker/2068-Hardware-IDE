@@ -65,14 +65,23 @@ absent: ld hl,nomsg
 
 ; What differs between the modes: mode, scale (picture lines for each of 192: 1 or 2), 1 if 256 colours, the last
 ; video memory bank of the picture, the last text row, the title.
+; then three zero-ended texts: row 0, row 1 (64 letters wide: it is itself the proof of 64 columns), the last row.
 mode3:  db 3,1,0,5,23
-        db "MODE 3: 512 X 192, 16 COLOURS. SPACE: MODE 4",0
+        db "MODE 3: 512 X 192, 16 COLOURS",0
+        db "This line is 64 letters long: twice as many as a stock 2068 has.",0
+        db "SPACE: next mode",0
 mode4:  db 4,1,1,11,23
-        db "MODE 4: 512 X 192, 256 COLOURS. SPACE: MODE 5",0
+        db "MODE 4: 512 X 192, 256 COLOURS",0
+        db "The same 64 letters a line, now with 256 colours at once.",0
+        db "SPACE: next mode",0
 mode5:  db 5,2,0,11,47
-        db "MODE 5: 512 X 384, 16 COLOURS. SPACE: MODE 6",0
+        db "MODE 5: 512 X 384, 16 COLOURS",0
+        db "48 lines of 64 letters. The fan below is drawn 512 x 384.",0
+        db "SPACE: next mode",0
 mode6:  db 6,2,1,23,47
-        db "MODE 6: 512 X 384, 256 COLOURS. SPACE: END",0
+        db "MODE 6: 512 X 384, 256 COLOURS",0
+        db "48 lines of 64 letters, 256 colours. The fan is 512 x 384.",0
+        db "SPACE: back to the stock screen",0
 
 ; Draw the picture of the mode described at HL, then wait for SPACE.
 show:   ld de,this
@@ -108,16 +117,16 @@ show:   ld de,this
         call fan
         call corners
 
-        pop hl                  ; the title, on row 0
+        pop hl                  ; the three texts: row 0, row 1, the last row (text leaves HL on each one's end)
         ld de,$0000             ; D = row, E = column
         call text
-        ld hl,ruler             ; row 1: 64 columns, counted
+        inc hl
         ld de,$0100
         call text
+        inc hl
         ld a,(this.rows)
         ld d,a
         ld e,0
-        ld hl,lastrow
         call text
         jp space
 
@@ -443,8 +452,6 @@ high0:  dw 0
 x1:     dw 0
 y1:     dw 0
 
-ruler:   db "0123456789012345678901234567890123456789012345678901234567890123",0
-lastrow: db "THE LAST ROW",0
 donemsg: db "SCLD 2 DEMO DONE",0
 nomsg:   db "NO SCLD 2 FITTED",0
 

@@ -721,8 +721,8 @@ function runRoutine(image, org, start, registers, mode, stops) {
     frames(m, mode === 3 ? 150 : 150);
     const colours = new Set(m.video.frame().rgba).size, wrong = shownWrong(m, mode);
     shownModes.push(video.mode);
-    check(`demo, mode ${mode}: its picture is on the screen, as drawn (${colours} colours shown), with its letters and lines`,
-      video.mode === mode && wrong === 0 && colours >= Math.min(MODES[mode].colours, 200) - 7 && video.seen.letters > 20 && video.seen.points > 1000,
+    check(`demo, mode ${mode}: its picture is on the screen, as drawn (${colours} colours shown), with its three lines of words (row 0, the 64-letter sentence, the last row) and the fan`,
+      video.mode === mode && wrong === 0 && colours >= Math.min(MODES[mode].colours, 200) - 7 && video.seen.letters > 100 && video.seen.points > 1000,
       `mode ${video.mode}, ${wrong} wrong, ${video.seen.letters} letters, ${video.seen.points} points`);
     press(m);
   }
