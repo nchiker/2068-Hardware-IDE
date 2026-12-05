@@ -74,16 +74,18 @@ export const VID = {
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11 };
 // Questions (step C2, for machine code; BASIC's POINT, ATTR and SCREEN$ read stock memory in modes 1 and 2): the
 // answer is read from $57, from index 0. point x, y: set (not the cell's paper), colour, inside the window; cell
 // column, row: 8 bytes (a bit a pixel, set = not paper), ink, paper, flags; screen: width, height (two bytes each),
 // columns, rows, colours (two bytes), pictures.
 // Registers of step F ($46 shown, $47 drawn, $65 frame counter). Latched values take effect at the start of the line
 // before the first picture line (line 39 of the 262), so interrupt code's writes show in the same frame.
+export const SPRITE = { select: 0x60, data: 0x61, see: 0x62, background: 0x63, control: 0x64 };
+export const SPRITES = 64, SPRITE_SIZE = 16, SPRITES_PER_LINE = 16, SHAPE_BANK = 48;
 export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65, lineLow: 0x66, lineHigh: 0x67, xLow: 0x68, xHigh: 0x69, yLow: 0x6A, yHigh: 0x6B };
 export const LATCH_LINE = 39, TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
-export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82 };
+export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82, touches: 0x83, overlap: 0x84 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
 // (clears) on, off; save, restore the clearing colours (parameters 29-31, one slot). The ROM's register set parameters
@@ -165,6 +167,21 @@ export function createScld2(scld) {
   // The display shows picture pixel (x + xOffset, line + yOffset) at screen (x, line): x wraps at the width, y at BASIC's lines (the
   // 176 or 368 above the lower screen, which is not moved: docs/STEP_F_PLAN.md 1.4).
   let xAsked = 0, yAsked = 0, xLow = 0, yLow = 0, xPending = 0, yPending = 0, offsetDirty = false, xOffset = 0, yOffset = 0, heldLine = 0;
+  // Sprites (step F3; docs/STEP_F_PLAN.md 2.1): 64 records of 8 bytes, a shadow copy the processor writes through $60/$61 and a live copy the
+  // display uses, copied at the latch when $64 bit 1 (go) is set. Bytes: 0-1 x, 2-3 y (signed, the line of its top from the top), 4 shape,
+  // 5 flags (0 visible, 1 mirrored, 2 upside down). Shapes: 256 bytes each, 16 x 16, one byte a pixel, in video banks 48-55.
+  // FPGA: two 512-byte RAMs, a per-line list of 16 built in the line before it is drawn; none of it designed or measured.
+  const shadow = new Uint8Array(SPRITES * 8), live = new Uint8Array(SPRITES * 8);
+  let spriteAt = 0, seeAsked = 0, bgAsked = 0, ctlAsked = 0, seeLive = 0, bgLive = 0, onLive = false, liveList = [];
+  const touchedSprite = new Uint8Array(8), touchedBack = new Uint8Array(8);       // $83: a bit for each sprite, since last asked
+  function listLive() {
+    liveList = [];
+    for (let n = 0; n < SPRITES; n++) if (live[n * 8 + 5] & 1) liveList.push(n);
+  }
+  function clearSprites() {
+    shadow.fill(0); live.fill(0); spriteAt = 0; ctlAsked = 0; onLive = false; liveList = [];
+    touchedSprite.fill(0); touchedBack.fill(0);
+  }
   function showNow(p) {
     shown = p; shownAsked = pendingShown = p; shownDirty = false; shownPic = pictures[p]; shownRec = recSets[p];
     xAsked = yAsked = xLow = yLow = xPending = yPending = xOffset = yOffset = 0; offsetDirty = false;
@@ -172,6 +189,9 @@ export function createScld2(scld) {
   function applyLatch() {
     if (shownDirty) { shown = pendingShown; shownPic = pictures[shown]; shownRec = recSets[shown]; shownDirty = false; }
     if (offsetDirty) { xOffset = xPending; yOffset = yPending; offsetDirty = false; }
+    // Sprites (F3): $62, $63 and $64 bit 0 go live; the records too, if "go" ($64 bit 1) was set, and the copy clears it.
+    seeLive = seeAsked; bgLive = bgAsked; onLive = (ctlAsked & 1) !== 0;
+    if (ctlAsked & 2) { live.set(shadow); ctlAsked &= 1; listLive(); }
   }
   // Apply what is waiting if this frame's latch time has come by `tick` (Infinity: the frame is over).
   function latchTo(tick) {
@@ -410,6 +430,92 @@ export function createScld2(scld) {
       }
       pixels[row + at] = rgba[colour];
     }
+    if (onLive && liveList.length) overlay(pixels, row, py, from, to, narrow, width);
+  }
+  // ---- sprites on the picture --------------------------------------------------------------------------------------
+  const s16at = (rec, n, at) => { const v = rec[n * 8 + at] | (rec[n * 8 + at + 1] << 8); return v & 0x8000 ? v - 0x10000 : v; };
+  // The shape pixel of a sprite in `rec` at picture line py, screen column lx (null: outside its 16 x 16, or see-through).
+  function shapeColour(rec, n, py, lx, see) {
+    const r0 = py - s16at(rec, n, 2), c0 = lx - s16at(rec, n, 0);
+    if (r0 < 0 || r0 > 15 || c0 < 0 || c0 > 15) return -1;
+    const flags = rec[n * 8 + 5], r = flags & 4 ? 15 - r0 : r0, c = flags & 2 ? 15 - c0 : c0;
+    const colour = ram[SHAPE_BANK * BANK_SIZE + rec[n * 8 + 4] * 256 + r * 16 + c];
+    return colour === see ? -1 : colour;
+  }
+  // The sprites on a picture line: at most 16, lowest numbers first (those are on top); none in the lower screen.
+  function lineSprites(py, list = []) {
+    list.length = 0;
+    if (!onLive || py >= areaLines()) return list;
+    for (const n of liveList) {
+      const y = s16at(live, n, 2);
+      if (py >= y && py < y + SPRITE_SIZE) { list.push(n); if (list.length === SPRITES_PER_LINE) break; }
+    }
+    return list;
+  }
+  const lineList = [];
+  // Draw the sprites on a line of the picture the display has just made (lowest numbers last, so they end on top).
+  function overlay(pixels, row, py, from, to, narrow, width) {
+    const list = lineSprites(py, lineList);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const n = list[i], x0 = s16at(live, n, 0);
+      for (let lx = Math.max(x0, 0); lx < Math.min(x0 + SPRITE_SIZE, width); lx++) {
+        const colour = shapeColour(live, n, py, lx, seeLive);
+        if (colour < 0) continue;
+        const at = SCREEN_X + (lx << narrow);
+        for (let k = 0; k <= narrow; k++) if (at + k >= from && at + k < to) pixels[row + at + k] = rgba[colour];
+      }
+    }
+  }
+  // The colour of the shown picture under screen column lx of line py (the offset applied, flash not).
+  function underColour(py, lx) {
+    const { width, lineBytes, colours } = shapeNow, area = areaLines();
+    const source = yOffset !== 0 ? (py + modulo(yOffset, area)) % area : py, x = (lx + xOffset) & (width - 1);
+    return colours === 256 ? shownPic[source * lineBytes + x] : (shownPic[source * lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
+  }
+  // The touch pass, once at the end of each frame, from the live records and the picture that were shown: two drawn sprite pixels in one
+  // place touch each other; a sprite pixel over a picture pixel that is not $63 touches the background. It does not depend on painting.
+  const occupied = new Int16Array(512);
+  function touchPass() {
+    if (!mode || !onLive || !liveList.length) return;
+    const { width } = shapeNow, area = areaLines(), list = [];
+    for (let py = 0; py < area; py++) {
+      lineSprites(py, list);
+      if (!list.length) continue;
+      for (const n of list) {
+        const x0 = s16at(live, n, 0);
+        for (let lx = Math.max(x0, 0); lx < Math.min(x0 + SPRITE_SIZE, width); lx++) {
+          if (shapeColour(live, n, py, lx, seeLive) < 0) continue;
+          const other = occupied[lx] - 1;
+          if (other >= 0 && other !== n) { touchedSprite[n >> 3] |= 1 << (n & 7); touchedSprite[other >> 3] |= 1 << (other & 7); }
+          else occupied[lx] = n + 1;
+          if (underColour(py, lx) !== bgLive) touchedBack[n >> 3] |= 1 << (n & 7);
+        }
+      }
+      for (const n of list) { const x0 = s16at(live, n, 0); occupied.fill(0, Math.max(x0, 0), Math.max(Math.min(x0 + SPRITE_SIZE, width), 0)); }
+    }
+  }
+  // $84: do sprites n and m, as the processor last wrote them (shadow), overlap now? Answer: overlap, then bit 0 n shown, bit 1 m shown.
+  function overlapOf(n, m) {
+    n &= 63; m &= 63;
+    const nx = s16at(shadow, n, 0), ny = s16at(shadow, n, 2), mx = s16at(shadow, m, 0), my = s16at(shadow, m, 2);
+    let hit = 0;
+    if (Math.abs(nx - mx) < SPRITE_SIZE && Math.abs(ny - my) < SPRITE_SIZE) {
+      for (let y = Math.max(ny, my); y < Math.min(ny, my) + SPRITE_SIZE && !hit; y++) {
+        for (let x = Math.max(nx, mx); x < Math.min(nx, mx) + SPRITE_SIZE; x++) {
+          if (shapeColour(shadow, n, y, x, seeAsked) >= 0 && shapeColour(shadow, m, y, x, seeAsked) >= 0) { hit = 1; break; }
+        }
+      }
+    }
+    return Uint8Array.of(hit, (shadow[n * 8 + 5] & 1) | ((shadow[m * 8 + 5] & 1) << 1));
+  }
+  // Command 11: the 16 x 16 pixels at x, y (picture, from the top left) of the drawn picture become shape p.
+  function grab(p) {
+    const x = s16(p[0], p[1]), y = s16(p[2], p[3]), base = SHAPE_BANK * BANK_SIZE + p[8] * 256, { width, height } = shapeNow;
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
+      const px = x + c, py = y + r;
+      ram[base + r * 16 + c] = px < 0 || py < 0 || px >= width || py >= height ? 0 : getPixel(px, py);
+    }
+    return 256;
   }
   // The stock chip calls this for the picture area, x0..x1 in raster columns, of 2068 line sy. A picture 384 lines
   // high has two lines for it: the second goes to a buffer of its own, which the stock chip puts in the frame's
@@ -735,6 +841,12 @@ export function createScld2(scld) {
     else if (n === COMMAND.letter) pixels = letter(p, w);
     else if (n === COMMAND.copy) pixels = copy(p, w);
     else if (n === COMMAND.copyKeyed) pixels = copy(p, w, true);
+    else if (n === COMMAND.grab) pixels = grab(p);
+    else if (n === QUESTION.touches) {
+      answers = Uint8Array.of(...touchedSprite, ...touchedBack); aindex = 0; pixels = 64;
+      touchedSprite.fill(0); touchedBack.fill(0);                // cleared when asked
+    }
+    else if (n === QUESTION.overlap) { answers = overlapOf(p[0], p[1]); aindex = 0; pixels = 256; }
     else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; pixels = 64; }
     else { status = STATUS.refused; return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
@@ -793,6 +905,8 @@ export function createScld2(scld) {
     get shown() { return shown; },
     get drawn() { return drawn; },
     get frames() { return frames; },
+    sprite: (n, liveCopy = false) => Uint8Array.from((liveCopy ? live : shadow).subarray(n * 8, n * 8 + 8)),
+    get sprites() { return { on: onLive, see: seeLive, background: bgLive, list: liveList.slice() }; },
     get offset() { return { x: xOffset, y: yOffset }; },
     colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30], permFlags: rom[31] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
@@ -826,6 +940,7 @@ export function createScld2(scld) {
       viewScale = shapeNow.view;
       drawOn(0, false); showNow(0);                          // both pictures' records cleared; the pixels are cleared by *mode (CLS on each)
       clearSet(recSets[1]);
+      clearSprites();                                        // sprites hidden, records cleared (shapes stay: they are picture memory)
       busyUntil = 0; recordAt = 0; coming = null; pixel = null; permFill = false;
       for (const s of sets) s.high = 0;
       resetWindows();                                        // a mode write resets all windows
@@ -846,11 +961,12 @@ export function createScld2(scld) {
     // Once a frame, after the frame's end (core/hwregs.js onFrame; the machine calls it after the beam has finished).
     tick() {
       latchTo(Infinity);
+      touchPass();                                           // from what this frame showed; values written after line 39 are still waiting
       latched = false;
       frames = (frames + 1) & 0xFF;
     },
     reset() {
-      frames = 0; latched = false;
+      frames = 0; latched = false; seeAsked = bgAsked = seeLive = bgLive = 0;
       entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; recordAt = 0; bankIn = false; coming = null; pixel = null; permFill = false;
       for (const s of sets) { s.index = 0; s.params.fill(0); s.window = 0; }
       setWindowBase(0);
@@ -887,6 +1003,11 @@ export function createScld2(scld) {
       if (r === MOTION.frame) return frames;
       if (r === MOTION.lineLow) { heldLine = Math.floor((tick - (scld.bus ? scld.bus.frameStart : 0)) / TICKS_PER_LINE); return heldLine & 255; }
       if (r === MOTION.lineHigh) return (heldLine >> 8) & 1;
+      if (r === SPRITE.select) return spriteAt >> 3;
+      if (r === SPRITE.data) { const v = shadow[spriteAt]; spriteAt = (spriteAt + 1) & 511; return v; }
+      if (r === SPRITE.see) return seeAsked;
+      if (r === SPRITE.background) return bgAsked;
+      if (r === SPRITE.control) return ctlAsked;
       if (r === MOTION.xLow) return xAsked & 255;
       if (r === MOTION.xHigh) return (xAsked >> 8) & 255;
       if (r === MOTION.yLow) return yAsked & 255;
@@ -934,6 +1055,11 @@ export function createScld2(scld) {
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
       else if (r === MOTION.shown) { latchTo(tick); shownAsked = pendingShown = value & 1; shownDirty = true; }
+      else if (r === SPRITE.select) spriteAt = (value & 63) * 8;
+      else if (r === SPRITE.data) { latchTo(tick); shadow[spriteAt] = value; spriteAt = (spriteAt + 1) & 511; }
+      else if (r === SPRITE.see) { latchTo(tick); seeAsked = value; }
+      else if (r === SPRITE.background) { latchTo(tick); bgAsked = value; }
+      else if (r === SPRITE.control) { latchTo(tick); ctlAsked = value & 3; }
       else if (r === MOTION.xLow) xLow = value;
       else if (r === MOTION.yLow) yLow = value;
       else if (r === MOTION.xHigh) { latchTo(tick); xAsked = xPending = s16(xLow, value); offsetDirty = true; }
