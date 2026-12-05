@@ -50,7 +50,7 @@ on real hardware or on a Pi 400.
   - Pixel-exact touch flags, computed each frame.
   - BASIC words: `*flip`, `*camera`, `*sprite`, `*hide`, `*shape`, `*touch`, `*hit`.
 - **Output (not designed).** One 2068 line becomes two output lines: 896 x 524 at 28.224 MHz, 60.11 Hz. That keeps the stock
-  frame timing exactly, so stock programs and interrupts behave as on a real machine. **Open risk:** some TVs may refuse
+  frame timing exactly, so stock programs and interrupts behave as on a real machine. **Open risk:** some monitors may refuse
   60.11 Hz. The fallback is a frame buffer at 59.94 or 60 Hz that repeats a frame now and then.
 
 ## 4. Memory and bandwidth
@@ -111,7 +111,7 @@ on real hardware or on a Pi 400.
   - DVI through HSTX, up to 720p60 and 1080p30. 640 x 480 at 25.2 MHz is also listed.
   - Needs a 372 MHz overclock for the big modes.
   - Keeps no frame in memory: each line is built from cached shapes, six lines ahead. The chip has 520K.
-  - Says of an odd timing: "most TVs and monitors lock to it, some refuse".
+  - Says of an odd timing: "most monitors lock to it, some refuse".
 - **Pico_Arcade_HSTX.**
   - 640 x 480 at exactly 60.000 Hz from a 320 x 240, 256-colour, double-buffered frame buffer (75K each), scaled 2x in
     software on one core.
@@ -127,7 +127,7 @@ on real hardware or on a Pi 400.
     sprites and the drawing engine are well beyond that.
 
 ## 8. Open questions
-1. HDMI from the FPGA or an RP2350, and whether TVs accept 60.11 Hz. Trying the 896 x 524 timing on a few TVs would settle it.
+1. HDMI from the FPGA or an RP2350, and whether monitors accept 60.11 Hz. Trying the 896 x 524 timing on a few monitors would settle it.
 2. SRAM, with no waits at any speed, or SDRAM, with waits at 4x and 8x.
 3. Which FPGA and board holds the Z80, both video chips and the memory controller. Our review named the GW5AT-60 and the
    Cyclone V 5CSEBA6 as big enough, and the GW2AR-18 as too small.

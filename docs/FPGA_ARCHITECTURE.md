@@ -26,7 +26,7 @@ Section 6 holds suggestions for the owner. None of them is a decision.
 - **"The CPU is never delayed" can hold at 1x to 8x with the 16-bit SRAM** (C, section 2.5). At 8x the engine then
   runs at about half its invented rate in the worst case, unless the RAM can be cycled twice per clock tick.
   With SDRAM it holds at 1x and 2x only (I).
-- **Top three risks:** RAM timing at 8x on a real board; whether TVs accept 60.11 Hz; the accuracy and speed of an open
+- **Top three risks:** RAM timing at 8x on a real board; whether monitors accept 60.11 Hz; the accuracy and speed of an open
   Z80 core (section 5).
 
 ## 1. Block diagram
@@ -366,9 +366,9 @@ data, one access too late to show another bank's byte in the same fetch (I). Com
 | Output | Clocks | For | Against | Mark |
 |---|---|---|---|---|
 | **DVI on an HDMI socket, 640 x 480 in 896 x 524** | 28.224 MHz pixel, 141.12 MHz serialiser | no frame buffer; stock timing kept exactly | not a standard mode: some sinks may refuse | I |
-| The same, declared as 720 x 480 (40 more border columns each side) | the same | close to 480p: line rate 31.5 against 31.47 kHz, frame 60.11 against 59.94 Hz; only the line length (896 against 858) and pixel clock (28.224 against 27) differ | still not standard | C for the numbers; I that TVs prefer it |
+| The same, declared as 720 x 480 (40 more border columns each side) | the same | close to 480p: line rate 31.5 against 31.47 kHz, frame 60.11 against 59.94 Hz; only the line length (896 against 858) and pixel clock (28.224 against 27) differ | still not standard | C for the numbers; I that monitors prefer it |
 | VGA, resistor DAC | 28.224 MHz | analogue monitors lock to a range of rates; picture 22.7 us wide against VGA's 25.4, so a little narrow | 14 or more pins; fewer new screens have VGA | C, I |
-| Frame buffer at a standard 59.94 or 60 Hz | a second clock | any TV | a 640 x 480 x 8 buffer is 307K more RAM and about 18 MB/s written and read (C); a frame repeats every 5.7 s at 59.94 (C: 1 / (60.1145 - 59.94)); more logic | I |
+| Frame buffer at a standard 59.94 or 60 Hz | a second clock | any monitor | a 640 x 480 x 8 buffer is 307K more RAM and about 18 MB/s written and read (C); a frame repeats every 5.7 s at 59.94 (C: 1 / (60.1145 - 59.94)); more logic | I |
 | 15.75 kHz RGB, as a real 2068 | 14.112 MHz | CRT monitors | 384 lines would need interlace; modes 5-6 not shown properly | I |
 | HDMI from an RP2350 fed finished lines | | `GROUP_SPEC_SUMMARY.md:99-100` (V) | a second fast link and the same odd timing; nothing saved | I |
 
@@ -433,7 +433,7 @@ about 85. VGA adds 14. A cartridge socket would add 40 or more. Whether cartridg
 (`GROUP_SPEC_SUMMARY.md` section 8, V).
 
 ### 4.3 A two-stage path (I)
-1. **A bought board with SDRAM and HDMI** (Tang Nano 20K class). Proves the output timing on real TVs, the Z80 core,
+1. **A bought board with SDRAM and HDMI** (Tang Nano 20K class). Proves the output timing on real monitors, the Z80 core,
    stock timing, doors, SCLD 2. Runs 1x and 2x without waits. 4x and 8x either wait or are left off.
 2. **A board with the 16-bit SRAM.** Proves no waits at 4x and 8x.
 
@@ -460,7 +460,7 @@ BUSY covers it (V `STORAGE.md:29-30`). The simulator's 28 frames for a 48K `SAVE
 | # | Risk or unknown | Why it ranks here | What would settle it |
 |---|---|---|---|
 | 1 | **RAM timing at 8x, and two slots a tick.** The 23 ns fetch path and the 17.7 ns slot are estimates | the whole "never delayed" promise and the engine's speed rest on it | first, in the simulator: a slot counter per line using the section 2.5 costs, run over the demos and the program set, to see real demand, not the bound. Then on hardware: a RAM tester at 28.224 and 56.448 MHz with the Z80 core fetching at 8x beside a display fetch |
-| 2 | **Do TVs and monitors accept 896 x 524 at 60.11 Hz?** | if many refuse, a frame buffer is needed, which adds RAM traffic and logic | a test-pattern design on any cheap HDMI FPGA board, tried on as many screens as can be found, as 640 x 480 and as 720 x 480. Needs nothing else from this study. The cheapest hardware experiment there is |
+| 2 | **Do monitors accept 896 x 524 at 60.11 Hz?** | if many refuse, a frame buffer is needed, which adds RAM traffic and logic | a test-pattern design on any cheap HDMI FPGA board, tried on as many screens as can be found, as 640 x 480 and as 720 x 480. Needs nothing else from this study. The cheapest hardware experiment there is |
 | 3 | **The open Z80 core: accuracy and speed.** Undocumented flags, interrupt timing, WAIT and the M1 signals the doors need; 28.224 MHz on the chosen FPGA | a wrong core breaks "stock at power-on" silently | software only: run the core in an HDL simulator against the project's own Z80 test vectors and the ROM comparison cases. Then synthesise the core alone with free tools for a speed figure |
 | 4 | **The engine and watch as hardware.** Their behaviour is defined by 1,139 lines of JavaScript (`core/scld2.js`), with rules that assume instant work | largest invented block; most likely to differ from the simulator in corner cases | write it in HDL and run it in an HDL simulator against `core/scld2.js`, command by command, using the existing chip tests as inputs |
 | 5 | **No ready board with the right SRAM** | decides whether stage 2 is a custom board | a board survey with datasheets open. This study did not do one |

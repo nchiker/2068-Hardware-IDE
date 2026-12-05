@@ -64,4 +64,4 @@ the video chip.
 ## "How it could be built" note
 Every new device carries one. For Toy256: **FPGA** is the natural route (48K of dual-port video RAM plus a
 256-entry fixed palette is small); with real chips it needs a separate video RAM, counters, a latch and a
-resistor DAC; its bus timing and colour output to a TV are **not** worked out.
+resistor DAC; its bus timing and colour output to a monitor are **not** worked out.

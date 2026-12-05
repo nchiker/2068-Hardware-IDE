@@ -156,6 +156,12 @@ for (const painting of [true, false]) {
   frame(); frame();
   a = k.asked();
   check(`a sprite over a picture pixel that is not $63 touches the background (${name})`, backBit(a, 0) === 1 && backBit(a, 1) === 0 && spriteBit(a, 0) === 0, a.join());
+  // Only the pixel that shows touches the picture: sprite 1 wholly under sprite 0 (lower numbers are on top) touches sprite 0, not the picture.
+  k.sprite(1, 100, 80, 1); frame(); frame(); k.asked(); frame();
+  a = k.asked();
+  check(`a sprite hidden under a lower-numbered one does not touch the picture; the one on top does; both touch a sprite (${name})`,
+    backBit(a, 0) === 1 && backBit(a, 1) === 0 && spriteBit(a, 0) === 1 && spriteBit(a, 1) === 1, a.join());
+  k.sprite(1, 200, 20, 1); frame(); frame(); k.asked();
   k.c.ram.fill(3, 0, 49152); k.w(SPRITE.background, 3); frame(); k.asked(); frame();
   a = k.asked();
   check(`... with the whole picture 3 and $63 = 3: the background, no touch (${name})`, backBit(a, 0) === 0, a.join());

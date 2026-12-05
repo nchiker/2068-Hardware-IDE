@@ -393,7 +393,7 @@ INK 6: *BOX 20,20,16,16
 
 <h3 id="m-touch">*TOUCH</h3>
 <pre class="syn">*TOUCH a[,b]</pre>
-<p>Writes 64 bytes at address <i>a</i>, one for each sprite: bit 0 set if it touched another sprite, bit 1 set if it touched the picture, since the last <code>*TOUCH</code>; then they are cleared. A sprite touches the picture where one of its pixels is over a picture pixel that is not the background colour; with <i>b</i> that colour (0 to 255) is <i>b</i> from now on (it starts at 0). Read the bytes with <code>PEEK</code>.</p>
+<p>Writes 64 bytes at address <i>a</i>, one for each sprite: bit 0 set if it touched another sprite, bit 1 set if it touched the picture, since the last <code>*TOUCH</code>; then they are cleared. A sprite touches the picture where one of its pixels that shows (not one hidden under a lower-numbered sprite) is over a picture pixel that is not the background colour; with <i>b</i> that colour (0 to 255) is <i>b</i> from now on (it starts at 0). Read the bytes with <code>PEEK</code>.</p>
 <p><b>The touches are a frame or two late:</b> a sprite is counted at the end of the frame that showed it, and it shows from the frame after the <code>*SPRITE</code>. Put <code>PAUSE 3</code> before a <code>*TOUCH</code> that follows a <code>*SPRITE</code>. <i>a</i> must be 23756 or more (above the 2068's system variables) and leave 64 bytes below 65536, else <b>B</b> (use <code>CLEAR</code> to keep the bytes safe).</p>
 <pre>*MODE 2
 INK 6: *BOX 20,20,16,16

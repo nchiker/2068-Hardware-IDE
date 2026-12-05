@@ -174,6 +174,21 @@ const box = (k, x, y, w, h, paper = 0) => { k.params(0, [...k.signed(x), ...k.si
   k.w(DRAWN, 1, 0);
   check('a write to $47 while a command runs makes the processor wait for it', k.bus.stalledTo > 0, `${k.bus.stalledTo}`);
 }
+// ---- $46 waits for the engine too, and a flip never shows a picture the engine is still drawing ------------------------------------------------
+{
+  const k = chip();
+  k.mode(2);
+  k.w(VID.window, 0);
+  k.params(0, [...k.signed(0), ...k.signed(0), ...k.signed(256), ...k.signed(192)]); k.params(15, [0]);
+  k.command(COMMAND.box);                                                // busy past line 39 of this frame
+  k.bus.stalledTo = 0;
+  k.w(SHOWN, 1, 0);
+  check('a write to $46 while a command runs makes the processor wait for it', k.bus.stalledTo > LATCH_LINE * TICKS_PER_LINE, `${k.bus.stalledTo}`);
+  k.nextFrame();
+  check('... and the picture is not shown in a frame whose line 39 came before the engine was free', k.c.shown === 0, `${k.c.shown}`);
+  k.nextFrame();
+  check('... it is shown in the next frame', k.c.shown === 1, `${k.c.shown}`);
+}
 // ---- the frame hook and reset ----------------------------------------------------------------------------------------------------------
 {
   const k = chip();

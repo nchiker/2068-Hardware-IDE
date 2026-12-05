@@ -64,7 +64,7 @@
 import { PALETTE } from './scld.js';
 import { FRAME_W, FRAME_H, SCREEN_X, SCREEN_H } from './raster.js';
 import { VIDEO_BANK, BANK_SIZE } from './mapper.js';
-import { MASTER_HZ, TICKS_PER_VT, VT_PER_LINE } from './clock.js';
+import { MASTER_HZ, TICKS_PER_VT, VT_PER_LINE, LINES } from './clock.js';
 
 export const VIDEO_PART_BIT = 1, VIDEO_VERSION = 2;
 export const VID = {
@@ -493,8 +493,10 @@ export function createScld2(scld) {
         for (let lx = Math.max(x0, 0); lx < Math.min(x0 + SPRITE_SIZE, width); lx++) {
           if (shapeColour(live, n, py, lx, seeLive) < 0) continue;
           const other = occupied[lx] - 1;
-          if (other >= 0 && other !== n) { touchedSprite[n >> 3] |= 1 << (n & 7); touchedSprite[other >> 3] |= 1 << (other & 7); }
-          else occupied[lx] = n + 1;
+          if (other >= 0 && other !== n) { touchedSprite[n >> 3] |= 1 << (n & 7); touchedSprite[other >> 3] |= 1 << (other & 7); continue; }
+          occupied[lx] = n + 1;
+          // Only the pixel that shows (the lowest sprite number) touches the picture: a pixel hidden under another sprite does not. The
+          // display keeps one sprite number a pixel, so this is what an FPGA's line buffer can tell (docs/FPGA_ARCHITECTURE.md).
           if (underColour(py, lx) !== (shapeNow.colours === 256 ? bgLive : bgLive & 15)) touchedBack[n >> 3] |= 1 << (n & 7);   // 16 colours: the low 4 bits of $63
         }
       }
@@ -1008,7 +1010,7 @@ export function createScld2(scld) {
       if (r === MOTION.shown) return shownAsked;
       if (r === MOTION.drawn) return drawn;
       if (r === MOTION.frame) return frames;
-      if (r === MOTION.lineLow) { heldLine = Math.floor((tick - (scld.bus ? scld.bus.frameStart : 0)) / TICKS_PER_LINE); return heldLine & 255; }
+      if (r === MOTION.lineLow) { heldLine = Math.floor((tick - (scld.bus ? scld.bus.frameStart : 0)) / TICKS_PER_LINE) % LINES; return heldLine & 255; }   // past the frame's end (an instruction that straddles it): the next frame's line
       if (r === MOTION.lineHigh) return (heldLine >> 8) & 1;
       if (r === SPRITE.select) return spriteAt >> 3;
       if (r === SPRITE.data) { const v = shadow[spriteAt]; spriteAt = (spriteAt + 1) & 511; return v; }
@@ -1061,7 +1063,12 @@ export function createScld2(scld) {
         scld.runTo(tick);
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
-      else if (r === MOTION.shown) { latchTo(tick); shownAsked = pendingShown = value & 1; shownDirty = true; }
+      else if (r === MOTION.shown) {
+        // Waits for the engine, as $47 does: a picture is never shown while a command still draws in it (an FPGA would show it half drawn).
+        // The latch then counts from when the engine is free: past line 39, the picture is shown from the next frame.
+        const at = Math.max(tick, busyUntil);
+        waitFree(tick); latchTo(at); shownAsked = pendingShown = value & 1; shownDirty = true;
+      }
       else if (r === SPRITE.select) spriteAt = (value & 63) * 8;
       else if (r === SPRITE.data) { latchTo(tick); shadow[spriteAt] = value; spriteAt = (spriteAt + 1) & 511; }
       else if (r === SPRITE.see) { latchTo(tick); seeAsked = value; }
