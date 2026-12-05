@@ -51,7 +51,7 @@ numbers kept for video (`$E0-$FE` is at most 248K, and was to be shared).
 | | Demo (button in the lab) | Speed test (Compare tab) |
 |---|---|---|
 | Memory | `tests/memory-banks.tap` (the lab's Added memory demo is BASIC, `demos/memory.bas`): marks every bank and reads all back | Bank switching |
-| SCLD 2 from BASIC | `demos/ext-video.tap` (Demos tab: **Video from BASIC**) | in the demo: 10 fills of 48K, 3.1 s at 1x in the simulator |
+| SCLD 2 from BASIC | `demos/video.bas` (Demos tab: **Video from BASIC**: rings, a town at dusk by palette alone, a 64-column page with windows) | the 10 fills of 48K, 3.1 s at 1x, are in the speed tests |
 | SCLD 2 | `demos/scld2-colours.tap`: 256 different colours in four blocks, SPACE, 16 colours, SPACE, stock | SCLD 2 screen fill: 0.293 s at 1x, 0.037 s at 8x in the simulator |
 
 Both use slot 5 (`$A000`). That it is safe under Leap is reported, **not verified**.
@@ -79,7 +79,7 @@ designs did, and the choices, are in `ROM_EXPANSION.md`.
 
 ## Step A: following the stock screen (built 2026-11-30)
 The whole plan is `SCLD2_PLAN.md`; the registers are `SCLD2_REGISTERS.md`. With watch on (`$45` bit 0), writes to the
-stock screen are drawn into the new picture. Used by `*MODE`. Demo: Demos tab → Video from BASIC (`demos/commands-video.tap`).
+stock screen are drawn into the new picture. Used by `*MODE`. Demo: Demos tab → Video from BASIC (`demos/video.bas`).
 Speed test: Compare tab, "SCLD 2 following the stock screen". Tests: `node tests/scld2-watch.mjs`. The Video tab
 shows what the chip was last told. Not tried on a Pi 400.
 

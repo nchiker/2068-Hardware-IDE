@@ -55,7 +55,7 @@ const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-12
 export const DEMOS = [
   { id: 'memory', name: 'Added memory', file: 'memory', onC: 'memory', about: 'Fits memory. BASIC: 16 banks behind one slot.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'flipbook', name: 'Flip book', file: 'flipbook', onC: 'flipbook', about: 'Fits * commands, memory. BASIC: 6 pages drawn, then played.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
-  { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
+  { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours. SPACE moves on.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'video', onC: 'video', about: 'Fits * commands, SCLD 2. BASIC: no clash, a town at dusk, 64 columns.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'files', name: 'Files on c:', file: 'files', onC: 'files', about: 'Fits * commands. BASIC: save, load, notes. Run it twice.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },

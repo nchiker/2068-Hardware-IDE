@@ -130,7 +130,7 @@ tape, printer, second display file, other paging, Leap, real hardware. The chose
 Then type `"put",0` as written. A space after `MOVE` or the comma does no harm. The key legend follows TSRun and has
 not been checked on a real 2068.
 
-**In the lab:** **ROM → Classic + extension**, or Demos tab → **Screens in memory**. No setup lines in BASIC:
+**In the lab:** **ROM → Classic + extension**, or Demos tab → **Flip book**. No setup lines in BASIC:
 ```
 10 PRINT "HELLO": MOVE "PUT",0
 20 CLS: PAUSE 60: MOVE "GET",0
@@ -259,7 +259,7 @@ tested with); an error from the ROM part-way through the numbers other than an u
 file, tape, printer, cartridges; Leap; real hardware; the owner's own browser.
 
 **Speed test:** one `ERASE` in 256 colours is 1,056,917 T-states, **300 ms at 1x** in the simulator. The demo
-(Demos tab → **Video from BASIC**) times 10 of them: 3.1 s at 1x.
+(the old timing demo is gone; `tests/scld2-colours-speed.mjs` and the speed tests keep the figure: 10 fills of 48K, about 3.1 s at 1x).
 
 **How it could be built:** as for `MOVE` above, plus the video board of `SCLD2.md`. A hardware fill would remove
 most of `ERASE`'s time (not designed).
