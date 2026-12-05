@@ -64,3 +64,7 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   with G3, G3b, F0 items. Fable Z80 review (xhigh) running on a copy of 913de5f -> docs/STEP_G_Z80_REVIEW.md. **Demo remake note:** the
   Motion demo runs 2.7 -> 2.9 passes a second (builder, V); most of a pass is not `*` statements. Part 0 of the remake must profile a
   pass before promising ~12 a second; if 12 is out of reach, tell the owner the real figure.
+- G3, G3b committed (2b8196c): `*sprite 0,i,50,0` 13,690 T (3.9 ms, the plan's target); `*touch` 10,264. Found by the builder: `*CAMERA`
+  and `*FLIP` are two writes, so about 1 frame in 100 shows the new camera over the old picture when line 39 falls between them.
+  **Question for the owner (not blocking):** close it in the chip (the offset latched with `$46`, so a flip carries its camera) or only in
+  programs (do both just after a frame starts)? The demo remake closes it in its program either way.
