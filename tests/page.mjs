@@ -267,7 +267,7 @@ check('the memory demo fits memory and the * commands (for c:) and runs with one
 await browser.click('#tab-demos');
 await press('#demo-flipbook');
 check('the BASIC demo chooses the * commands by itself and its file is put on c:', await browser.waitFor(`lab.slots.rom === 'stock-commands' && document.getElementById('rom').value === 'stock-commands'`, 10000));
-check('and starts by itself (the whole run, untouched, is in tests/demos-page.mjs)', await screenHas('Drawing page 1 of 8', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+check('and starts by itself (the whole run, untouched, is in tests/demos-page.mjs)', await screenHas('Drawing page 1 of 6', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 check('... FLIPBOOK.TAP is on c: (the Media tab lists it)', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'FLIPBOOK.TAP'))`));
 await choose('rom', 'stock');
 await choose('memory', 'stock-48k');

@@ -22,6 +22,8 @@ export function problems(lines) {
       const limit = no >= first64 ? 64 : 32;
       if (/LET c\$|LET t\$|PRINT #1/.test(t) && m[1].length > limit) bad.push(`${no}: the caption "${m[1]}" is ${m[1].length} letters, ${limit} at most`);
     }
+    for (const m of t.matchAll(/LET s\$="((?:[^"]|"")*)"/g)) if (m[1].replace(/""/g, '"').length > (no >= first64 ? 64 : 32)) bad.push(`${no}: the shown statement "${m[1]}" would wrap`);
+    for (const m of t.matchAll(/AT \d+,(\d+);"([^"]*)"/g)) if (Number(m[1]) + m[2].length > (no >= first64 ? 64 : 32)) bad.push(`${no}: "${m[2]}" at column ${m[1]} runs off the row`);
     for (const m of t.matchAll(/\bFOR ([a-z][a-z0-9]*)=/g)) if (m[1].length > 1) bad.push(`${no}: FOR ${m[1]}: BASIC wants a one-letter name for a FOR counter`);
     for (const m of t.matchAll(/\bDIM ([a-z][a-z0-9]*\$?)\(/g)) if (m[1].replace('$', '').length > 1) bad.push(`${no}: DIM ${m[1]}: an array has a one-letter name`);
     for (const m of t.matchAll(/\b([a-z][a-z0-9]+)\$/g)) bad.push(`${no}: ${m[0]}: a string has a one-letter name`);
@@ -32,10 +34,10 @@ export function problems(lines) {
 
 // ---- the rules catch what they should (a listing that breaks each one) ---------------------------------------------------------
 const broken = [[10, 'PRINT 1'], [100, 'PRINT 1'], [120, 'REM ---- late ----'], [130, 'PRINT "' + 'x'.repeat(70) + '"'], [140, 'FOR band=1 TO 2'],
-  [150, 'DIM stuff(3)'], [160, 'LET c$="' + 'x'.repeat(33) + '"'], [170, 'LET name$="a"'], [175, 'PRINT'], [180, 'PRNT HELLO']];
+  [150, 'DIM stuff(3)'], [160, 'LET c$="' + 'x'.repeat(33) + '"'], [170, 'LET name$="a"'], [175, 'PRINT'], [180, 'PRNT HELLO'], [190, 'LET s$="' + 'y'.repeat(33) + '"'], [200, 'PRINT AT 3,20;"' + 'z'.repeat(20) + '"']];
 const found = problems(broken).join('\n');
 for (const [label, re] of [['a line number not a multiple of 10', /175: line numbers/], ['a section line with no heading', /100: a line at a multiple/], ['a heading off the hundreds', /120: a heading/],
-  ['a line over 64 letters', /130: \d+ letters/], ['a long FOR name', /FOR band/], ['a long array name', /DIM stuff/], ['a caption over 32', /160: the caption/], ['a long string name', /name\$/], ['an unknown word', /180: the tape builder does not know/]]) {
+  ['a line over 64 letters', /130: \d+ letters/], ['a long FOR name', /FOR band/], ['a long array name', /DIM stuff/], ['a caption over 32', /160: the caption/], ['a long string name', /name\$/], ['an unknown word', /180: the tape builder does not know/], ['a shown statement that wraps', /190: the shown statement/], ['text that runs off the row', /200: "z+" at column/]]) {
   check(`the rules catch ${label}`, re.test(found), found.split('\n').find((l) => re.test(l)) ?? 'not caught');
 }
 check('a clean listing has no problems', problems([[100, 'REM ---- one ----'], [110, 'LET camx=.5+camx'], [120, 'LET c$="Hello": PRINT #1;AT 0,0;c$'], [8000, 'REM ---- x ----'], [8010, 'DATA 1,2,3,' + '4,'.repeat(40)]]).length === 0,

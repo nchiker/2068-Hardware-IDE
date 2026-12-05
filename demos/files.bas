@@ -12,7 +12,7 @@
 210 IF visits>6 THEN LET visits=1: ERASE "c:notes"
 220 ERASE "c:visits": OPEN #4,"c:visits": PRINT #4;visits
 230 CLOSE #4: PRINT AT 5,1;"This is run ";visits;" of 6."
-240 PRINT AT 13,1;"VISITS.TAP on c: keeps the count."
+240 PRINT AT 13,1;"VISITS.TAP keeps the count."
 250 FOR i=1 TO visits: FOR r=8 TO 10
 260 PRINT AT r,3*i-2;PAPER i+1;"  "
 270 NEXT r: NEXT i
@@ -24,7 +24,7 @@
 340 LET c$="Drawing a picture to keep...": GO SUB 9200
 350 INK 5: CIRCLE 90,100,32: INK 6: CIRCLE 128,100,32
 360 INK 2: CIRCLE 166,100,32: INK 7
-370 FOR i=2 TO 7: PRINT AT 16,5*i-8;PAPER i;"     ": NEXT i
+370 FOR i=2 TO 7: PRINT AT 16,5*i-8;PAPER i;BRIGHT 1;"     ": NEXT i
 400 REM ---- 2: save it ----
 420 SAVE "c:rings" SCREEN$
 430 LET c$="Saved. No tape, no wait.": GO SUB 9200
@@ -43,7 +43,7 @@
 630 INK 5: PRINT AT 4,0;: CAT: INK 7
 640 PAUSE 250
 700 REM ---- 5: add a note to a file ----
-710 GO SUB 9300: LET s$="PRINT #4;""Run "";visits;"" was here"""
+710 GO SUB 9300: LET s$="PRINT #4;""Run "+STR$ visits+" was here"""
 720 LET c$="PRINT #4 adds a note to a file"
 730 GO SUB 9100: GO SUB 9200
 740 OPEN #4,"c:+notes": PRINT #4;"Run ";visits;" was here"
@@ -72,7 +72,7 @@
 1040 PRINT AT 5,1;"VISITS.TAP and NOTES.TAP stay."
 1050 PAUSE 150
 1060 LET c$="Run it again: it remembers.": GO SUB 9200
-1070 STOP
+1070 GO TO 9990
 9000 REM ---- the title bar ----
 9010 PRINT AT 0,0;INVERSE 1;" FILES ON C: KEPT FOR NEXT TIME ";
 9020 RETURN
@@ -89,4 +89,5 @@
 9800 REM ---- no card: ON ERR comes here from the first OPEN ----
 9810 ON ERR RESET
 9820 LET c$="No card: turn Media on, RUN.": GO SUB 9200
-9830 STOP
+9830 GO TO 9990
+9990 REM the end: the program runs off its last line

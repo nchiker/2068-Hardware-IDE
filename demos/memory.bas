@@ -58,7 +58,7 @@
 860 PRINT AT 17,0;INK 6;"OUT 47,255            "
 870 PRINT AT 18,0;"slot 5 is stock RAM again  ": PAUSE 150
 880 LET c$=STR$ banks+" banks of 8K behind one slot"
-890 GO SUB 9000: STOP
+890 GO SUB 9000: GO TO 9990
 8000 REM ---- what each slot holds ----
 8010 DATA "ROM","ROM","RAM","RAM","RAM","RAM","RAM","RAM"
 9000 REM ---- the caption c$ on row 21 ----
@@ -89,3 +89,4 @@
 9530 PRINT AT 17,0;INK 6;"OUT 47,";bank;"                "
 9540 PRINT AT 18,0;"PEEK 40960 reads ";colour;"        "
 9550 RETURN
+9990 REM the end: the program runs off its last line

@@ -27,7 +27,7 @@ if (only('flipbook')) {
     run(m, 1);
     if (frames % 4) continue;
     const t = flat(m), at = line(), phase = at >= 650 && at <= 670 ? 'get' : at >= 770 && at <= 790 ? 'move' : '';
-    if (at < 580) { watch(/Drawing page 1 of 8/, 'drawing 1'); watch(/Drawing page 8 of 8/, 'drawing 8'); }
+    if (at < 580) { watch(/Drawing page 1 of 6/, 'drawing 1'); watch(/Drawing page 6 of 6/, 'drawing 6'); }
     if (phase) {
       watch(phase === 'get' ? /\*GET: pages from memory/ : /Classic BASIC: MOVE "GET",n/, phase);
       const page = /PAGE (\d)/.exec(t)?.[1];
@@ -35,22 +35,22 @@ if (only('flipbook')) {
       if (!shots[phase]) { shots[phase] = true; save(m, 'demos', `flipbook-${phase}`); }
     }
     watch(/Drawn once\. Played from memory\./, 'end');
-    ended = /STOP statement/.test(t);
+    ended = /0 OK, 9990/.test(t);
   }
   run(m, 30);
   const screen = flat(m);
   save(m, 'demos', 'flipbook-end');
-  check('Flip book: runs to its end by itself (9 STOP statement), no error shown', ended && !/ERROR|Invalid|Nonsense/.test(screen), `${frames} frames: ${screen.slice(-120)}`);
-  check('... the captions came in order: drawing 1, drawing 8, *GET, MOVE, the end', seen.join() === 'drawing 1,drawing 8,get,move,end', seen.join());
-  const banks0 = new Set([...Array(8).keys()].map((n) => bank(m, n).toString('hex'))), banks8 = new Set([...Array(8).keys()].map((n) => bank(m, 8 + n).toString('hex')));
-  check('... 8 banks hold 8 different pages, and banks 8-15 hold the same 8 again', banks0.size === 8 && banks8.size === 8);
+  check('Flip book: runs to its end by itself (0 OK, not a STOP report), no error shown', ended && !/ERROR|Invalid|Nonsense/.test(screen), `${frames} frames: ${screen.slice(-120)}`);
+  check('... the captions came in order: drawing 1, drawing 6, *GET, MOVE, the end', seen.join() === 'drawing 1,drawing 6,get,move,end', seen.join());
+  const banks0 = new Set([...Array(6).keys()].map((n) => bank(m, n).toString('hex'))), banks8 = new Set([...Array(6).keys()].map((n) => bank(m, 8 + n).toString('hex')));
+  check('... 6 banks hold 6 different pages, and banks 8-13 hold the same 6 again', banks0.size === 6 && banks8.size === 6);
   // page n and its copy differ only in the caption row (row 21: pixel lines 168-175 of the picture: bytes at 168*32...), so the rest is the same
   // row 21 is the third 2, character row 5: 32 bytes in each of the 8 pixel lines, and its 32 colour bytes
   const noCaption = (n) => { const b = bank(m, n); for (let y = 0; y < 8; y++) b.fill(0, 4096 + 160 + y * 256, 4096 + 192 + y * 256); b.fill(0, 6144 + 21 * 32, 6144 + 22 * 32); return b; };
   let sameBody = 0;
-  for (let n = 0; n < 8; n++) if (noCaption(n).equals(noCaption(8 + n))) sameBody++;
-  check('... a page and its copy have the same drawing (only the caption row differs)', sameBody === 8 && !bank(m, 0).equals(bank(m, 8)), `${sameBody} of 8`);
-  check('... the page marks seen while *GET played: at least 6 of the 8; while MOVE played: at least 6', marks.get.size >= 6 && marks.move.size >= 6, `${[...marks.get]} / ${[...marks.move]}`);
+  for (let n = 0; n < 6; n++) if (noCaption(n).equals(noCaption(8 + n))) sameBody++;
+  check('... a page and its copy have the same drawing (only the caption row differs)', sameBody === 6 && !bank(m, 0).equals(bank(m, 8)), `${sameBody} of 6`);
+  check('... the page marks seen while *GET played: at least 5 of the 6; while MOVE played: at least 5', marks.get.size >= 5 && marks.move.size >= 5, `${[...marks.get]} / ${[...marks.move]}`);
   const rates = [...screen.matchAll(/(\d+) pages a second/g)].map((r) => Number(r[1]));
   check('... both rates are on the screen: *GET 10-20 a second, MOVE 5-12', rates.length === 2 && rates[0] >= 10 && rates[0] <= 20 && rates[1] >= 5 && rates[1] <= 12, rates.join());
   check('... slot 5 is stock at the end', allStock(m));
@@ -82,7 +82,7 @@ if (only('memory')) {
         const n = /from bank (\d+)/.exec(t)?.[1];
         if (n !== undefined) { sampled++; if (paper(m, 8, 1) === colourOfBank(Number(n))) consistent++; }
       }
-      ended = /STOP statement/.test(t);
+      ended = /0 OK, 9990/.test(t);
     }
     run(m, 30);
     save(m, 'demos', `memory-${banks}`);
@@ -123,7 +123,7 @@ if (only('files')) {
         if (hit) { seen.add(key); if (key === 'count') seen.add(`run ${hit[1]}`); }
       }
       if (at >= 810 && at < 880) seen.add('rows:' + [...t.matchAll(/Run (\d) was here/g)].map((r) => r[1]).join(''));
-      ended = /STOP statement/.test(t);
+      ended = /0 OK, 9990/.test(t);
     }
     run(m, 20);
     return { seen, frames, snap, ended, f, screen: flat(m) };
@@ -132,7 +132,7 @@ if (only('files')) {
   const m1 = startDemo('files', { host: disk });
   const r1 = play(m1, 'run 1');
   save(m1, 'demos', 'files-run1');
-  check('Files on c:, run 1: First run says so, and it runs to its end by itself (9 STOP statement), no error', r1.ended && r1.seen.has('first') && !/ERROR|Invalid|Nonsense|Variable not found/.test(r1.screen), `${r1.f} frames: ${r1.screen.slice(-100)}`);
+  check('Files on c:, run 1: First run says so, and it runs to its end by itself (0 OK), no error', r1.ended && r1.seen.has('first') && !/ERROR|Invalid|Nonsense|Variable not found/.test(r1.screen), `${r1.f} frames: ${r1.screen.slice(-100)}`);
   check('... the captions come in order: first run, saved, loaded, CAT, note, read, m:, tidy, end', ['first', 'saved', 'loaded', 'cat', 'note', 'read', 'm', 'tidy', 'end'].every((k) => r1.seen.has(k)), [...r1.seen].join());
   check('... SAVE of the picture takes under a second of the 2068\'s time (frames in the statement), LOAD too, and no "Start tape" and no key', r1.frames.save < 60 && r1.frames.load < 60 && !/Start tape/.test(r1.screen), `${r1.frames.save} and ${r1.frames.load} frames`);
   check('... the picture that is loaded equals the picture that was saved (rows 3-19, pixels and colours)', r1.snap.before && r1.snap.after && r1.snap.before.equals(r1.snap.after));

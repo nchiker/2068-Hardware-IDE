@@ -33,9 +33,10 @@ export function count(m, x, y, w, h, want) {
 }
 // The whole frame as a PNG at out/<test>/<name>.png
 export function save(m, test, name) {
-  const f = m.video.frame(), raw = Buffer.alloc((f.width * 3 + 1) * f.height);
-  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
-    const v = f.rgba[y * f.width + x], at = y * (f.width * 3 + 1) + 1 + x * 3;
+  // A frame of 240 lines is 512 wide in dots (modes 0-2 double the dots): each line is written twice, so the PNG's dots are square as on the monitor.
+  const f = m.video.frame(), twice = f.height <= 240 ? 2 : 1, height = f.height * twice, raw = Buffer.alloc((f.width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < f.width; x++) {
+    const v = f.rgba[Math.floor(y / twice) * f.width + x], at = y * (f.width * 3 + 1) + 1 + x * 3;
     raw[at] = v & 255; raw[at + 1] = (v >> 8) & 255; raw[at + 2] = (v >> 16) & 255;
   }
   const chunk = (type, data) => {
@@ -44,7 +45,7 @@ export function save(m, test, name) {
     return out;
   };
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(f.width, 0); head.writeUInt32BE(f.height, 4); head.set([8, 2, 0, 0, 0], 8);
+  head.writeUInt32BE(f.width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
   const path = new URL(`../out/${test}/${name}.png`, import.meta.url).pathname;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
