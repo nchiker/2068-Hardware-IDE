@@ -26,7 +26,6 @@ SAVEDH    equ 1
 HEADLEN   equ 17
 VOLV      equ 22                ; the volume of the name last read (prefix): 0 c:, 1 m:
 EXHSR     equ $F4
-STKEND    equ $5C65             ; the calculator's stack end (a string comes off it)
 ; The Extension ROM (the build checks these bytes: commands-build.mjs RELIED_ON_EXROM)
 WBORD     equ $00E5             ; W_TAPE's return: the border, interrupts on, BREAK
 WGOON     equ $0077             ; W_TAPE after its first instructions (INC DE)

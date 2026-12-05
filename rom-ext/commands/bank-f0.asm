@@ -137,7 +137,7 @@ B16_COPYCMD equ 5
 B16_WIDTH  equ 512
 
 ; HL := the number on top of the calculator's stack.
-take16: CALLSTOCK FP2BC
+take16: call fp2bc_sub
         jp c,outofrange
         jp nz,outofrange
         ld h,b
@@ -147,7 +147,7 @@ take16: CALLSTOCK FP2BC
 ; HL := the number on top of the calculator's stack, signed: -32768 to 32767, else "B Integer out of range" (step F: *camera, *sprite).
 ; FP2BC gives NZ for a negative number and its size in BC.
 signed16:
-        CALLSTOCK FP2BC
+        call fp2bc_sub
         jp c,outofrange
         jr z,.pos
         ld a,b                  ; negative: the size must be 32768 or less
@@ -408,7 +408,7 @@ c16end: ld hl,14
         ld sp,hl
         ret
         include "channels.inc"
-        STOCKSUBS
+        STOCKSUBS_FAST
 VMODE     equ $41
 VREGSET   equ $4A
 VPINDEX   equ $50
@@ -569,7 +569,7 @@ optnum: ld hl,(CHADD)
         bit 7,(iy+1)
         jr z,.no
         xor a
-        CALLSTOCK STKA
+        call stka_sub
 .no:    xor a
         ret
 .some:  rst $20
@@ -639,11 +639,11 @@ spritecmd:
 .nop:   bit 7,(iy+1)
         jr z,.nof
         xor a
-        CALLSTOCK STKA          ; f = 0
+        call stka_sub           ; f = 0
 .nof:   xor a
 .k:     bit 7,(iy+1)
         jr z,.end
-        CALLSTOCK STKA          ; 1 if p was given
+        call stka_sub           ; 1 if p was given
 .end:   call ends
         ld ix,-14
         add ix,sp
@@ -798,7 +798,7 @@ touchcmd:
         ld a,1
 .k:     bit 7,(iy+1)
         jr z,.e
-        CALLSTOCK STKA
+        call stka_sub
 .e:     call ends
         ld ix,-4
         add ix,sp

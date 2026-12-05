@@ -273,7 +273,7 @@ cls:    HASH
         bit 7,(iy+1)            ; running: put the part, 0, on the calculator's stack (checking: nothing)
         jr z,.read
         xor a
-        CALLSTOCK STKA
+        call stka_sub
 .read:  call ends
         TAKEBYTE
         cp 5
@@ -367,7 +367,7 @@ cls:    HASH
         COMMA
         NUMBER
         call ends
-        TAKESIGNED
+        TAKESIGNED_FAST
         push af                 ; |d|, carry: negative
         TAKEBYTE
         cp 16
@@ -734,7 +734,7 @@ copyfrom:
         bit 7,(iy+1)
         ret z
         ld a,255
-        CALLSTOCK STKA
+        call stka_sub
         ret
 .some:  rst $20
         NUMBER
@@ -743,7 +743,7 @@ copyfrom:
         TAKEBYTE
         cp 2
         jp nc,outofrange
-        CALLSTOCK STKA
+        call stka_sub
         ret
 ; The chip's parameter 14 (the ROM's register set is chosen): A.
 parm14: push bc
@@ -1510,7 +1510,7 @@ keyword:
         ld e,' '
         jp printable
 
-        STOCKSUBS
+        STOCKSUBS_FAST
 codeend:
         ASSERT $ <= GATE
 

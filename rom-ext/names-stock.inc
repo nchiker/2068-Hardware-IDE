@@ -31,6 +31,7 @@ CSTRTA    equ $1407             ; CLOSE's table of letters
 CLOSEGOON equ $13D0             ; CLOSE after LD HL,CSTRTA (the close door is at $13CD): look the letter up
 ; System variables (Technical Manual).
 CHADD     equ $5C5D
+STKEND    equ $5C65             ; the end of the calculator's stack: the next number goes here
 XPTR      equ $5C5F
 STRMS     equ $5C10             ; streams -3 to 15: offsets into CHANS, plus 1; 0 = closed
 CHANS     equ $5C4F             ; where the channel records start
