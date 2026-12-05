@@ -52,18 +52,20 @@
 920 PRINT AT 0,0;PAPER 6;INK 0;b$;b$
 930 PRINT AT 0,1;PAPER 6;INK 0;"VIDEO FROM BASIC: 512 x 384 dots"
 940 GO SUB 9500
-950 *WINDOW #4,38,4,24,16: *WINDOW #5,38,24,24,16
-960 PAPER 1: INK 7: GO SUB 9600
-970 LET c$="*MODE 5: 512 x 384 dots, 64 letters a line"
-980 GO SUB 9000: PAUSE 200
+950 PRINT AT 23,2;"Window one: counting"
+960 PRINT AT 23,33;"Window two: what is new"
+970 *WINDOW #4,2,25,28,18: *WINDOW #5,33,25,28,18
+980 GO SUB 9600
+990 LET c$="*MODE 5: 512 x 384 dots, 64 letters a line": GO SUB 9000
 1000 REM ---- stage 7: each window scrolls on its own ----
-1010 LET c$="*WINDOW: each window scrolls on its own"
-1020 GO SUB 9000
+1010 PAUSE 150: LET c$="*WINDOW: each window scrolls on its own"
+1020 GO SUB 9000: RESTORE 8210
 1030 FOR i=1 TO 24
-1040 PRINT #4;PAPER 7;INK 0;"line ";i;" of window one"
-1050 PRINT #5;PAPER 2;INK 7;"line ";i;" of window two"
-1060 PAUSE 6
-1070 NEXT i
+1040 LET w$=STR$ i+" squared is "+STR$ (i*i)
+1050 PRINT #4;PAPER 7;INK 0;(w$+b$)( TO 28)
+1060 READ w$: PRINT #5;PAPER 2;INK 7;(w$+b$)( TO 28)
+1070 PAUSE 8: IF i=8 OR i=16 THEN RESTORE 8210
+1080 NEXT i
 1100 REM ---- the end: the last caption ----
 1110 CLOSE #4: CLOSE #5
 1120 LET c$="Type LIST: this program, 64 columns wide"
@@ -73,6 +75,9 @@
 8010 DATA 4,22,26, 30,18,40, 52,26,22, 82,16,48, 102,24,30
 8020 DATA 130,20,36, 154,26,24, 184,18,44, 206,28,32
 8030 DATA 5,7,2,6,4
+8200 REM ---- what is new, for window two ----
+8210 DATA "*MODE 2: 256 colours","*PALETTE: change a colour","*BOX: fill a rectangle","*WINDOW: its own text"
+8220 DATA "64 columns, 48 lines","PLOT, DRAW, CIRCLE: 512 dots","Code and BASIC: as ever","Type LIST to read this"
 9000 REM ---- the caption c$ on the bottom row ----
 9010 IF sixty4 THEN GO TO 9050
 9020 PRINT AT 21,0;INK 7;b$;AT 21,0;c$;
@@ -91,17 +96,21 @@
 9440 NEXT r
 9450 RETURN
 9500 REM ---- the graph: a frame and two sine curves ----
-9510 PLOT 10,200: DRAW 250,0: DRAW 0,160: DRAW -250,0: DRAW 0,-160
-9520 LET lastone=0: LET lasttwo=0
-9530 FOR x=4 TO 240 STEP 4
-9540 LET nextone=INT (60*SIN (x/20)): LET nexttwo=INT (40*SIN (x/12))
-9550 PLOT INK 6;6+x,280+lastone: DRAW INK 6;4,nextone-lastone
-9560 PLOT INK 5;6+x,280+lasttwo: DRAW INK 5;4,nexttwo-lasttwo
+9510 PLOT 8,200: DRAW 495,0: DRAW 0,160: DRAW -495,0: DRAW 0,-160
+9520 PRINT AT 3,2;"two curves: PLOT and DRAW"
+9530 LET lastone=0: LET lasttwo=0: FOR x=8 TO 488 STEP 8
+9540 LET nextone=INT (60*SIN (x/40)): LET nexttwo=INT (40*SIN (x/24))
+9550 PLOT INK 6;x,280+lastone: DRAW INK 6;8,nextone-lastone
+9560 PLOT INK 5;x,280+lasttwo: DRAW INK 5;8,nexttwo-lasttwo
 9570 LET lastone=nextone: LET lasttwo=nexttwo
 9580 NEXT x
 9590 RETURN
-9600 REM ---- the two windows, white and red ----
-9610 PRINT #4;PAPER 7;INK 0;"window one"
-9620 PRINT #5;PAPER 2;INK 7;"window two"
-9630 RETURN
+9600 REM ---- each window gets its paper first: a clean box ----
+9610 FOR r=0 TO 17
+9620 PRINT #4;AT r,0;PAPER 7;INK 0;b$( TO 28);
+9630 PRINT #5;AT r,0;PAPER 2;INK 7;b$( TO 28);
+9640 NEXT r
+9650 PLOT 14,22: DRAW 228,0: DRAW 0,148: DRAW -228,0: DRAW 0,-148
+9660 PLOT 262,22: DRAW 228,0: DRAW 0,148: DRAW -228,0: DRAW 0,-148
+9670 RETURN
 9990 REM the end: the program runs off its last line

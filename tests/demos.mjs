@@ -133,8 +133,8 @@ if (only('video')) {
   check('... the town: 12 sky colours down one column, a sun of over 300 dots, walls over 1,500 dots', sky.size >= 12 && sun > 300 && walls > 1500, `${sky.size} colours, ${sun} sun, ${walls} wall`);
   check('... dusk: the pixels in video RAM do not change, the picture the monitor gets does, and it takes 3 to 10 seconds', before && after && before.ram.equals(after.ram) && before.frame.some((c, i) => c !== after.frame[i]) && (dusk - dawn) > 150 && (dusk - dawn) < 600, `${dusk - dawn} frames`);
   const cellOf = (r, c) => v.record(r * 64 + c);
-  const w1 = cellOf(8, 40), w2 = cellOf(30, 40);
-  check('... mode 5: window one is white, window two is red, both hold text (their paper, and ink pixels)', w1.paper === 7 && w2.paper === 2, `${w1.paper} ${w2.paper}`);
+  const w1 = cellOf(30, 10), w2 = cellOf(30, 40);
+  check('... mode 5: window one is white, window two is red, each a clean box (all cells of the box have the paper)', w1.paper === 7 && w2.paper === 2 && [...Array(18).keys()].every((r) => [...Array(28).keys()].every((c) => cellOf(25 + r, 2 + c).paper === 7 && cellOf(25 + r, 33 + c).paper === 2)), `${w1.paper} ${w2.paper}`);
   const dots = {}; for (let y = 0; y < 384; y++) for (let x = 0; x < 512; x++) { const k = (v.ram[y * 256 + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15; dots[k] = (dots[k] || 0) + 1; }
   check('... the graph is drawn (yellow and cyan curves, over 100 dots each) and the title bar is yellow', dots[6] > 100 && dots[5] > 100 && cellOf(0, 3).paper === 6, JSON.stringify(dots));
   check('... allStock: nothing left fitted on the slots', allStock(m));
