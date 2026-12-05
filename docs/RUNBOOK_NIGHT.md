@@ -87,3 +87,7 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   Then: suite on the exact commit in the worktree, push, then item 4 (FPGA slot counter).
 - Demo fixes in (b82da4e: Motion no GO SUB leak, tested over 3 crashes; 31-letter lower-screen rule). Suite on b82da4e running in the
   worktree (Haiku). **Item 4 started:** slot-counter builder (Sonnet): counter + test + numbers, then the two proposals (write only).
+- Item 4 built: slot counter (7b68eb0; off by default, a with/without test proves no change; 44 checks), proposals 8.1/8.2 (1293d2a,
+  owner questions at the top of STATUS). Review (main): hooks are one null test each; no findings. Mode 6 at 8x: the engine gets 53% of
+  its demand on the worst line at one slot a tick (study: 48%), 100% at two slots a tick. Next: push b82da4e after its suite, then
+  the suite on the head and push it.
