@@ -11,16 +11,34 @@ import { toTap } from '../tools/make-tape.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ORG = 32768;
-// Only the keywords these programs use. Longer names first, where one begins another.
-const TOKENS = [['INKEY$', 0xA6], ['BORDER', 0xE7], ['DIM', 0xE9], ['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
-  ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
-  ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
-  ['SCREEN$', 0xAA], ['SAVE', 0xF8], ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
-  ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
-  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4], ['OPEN #', 0xD3], ['INPUT', 0xEE], ['OR', 0xC5]];
+// Every keyword of the 2068's BASIC, from the ROM's own table ($0095...: tokens $A5 up, then $7A-$7F). Longest names first.
+const WORDS_A5 = ['RND', 'INKEY$', 'PI', 'FN', 'POINT', 'SCREEN$', 'ATTR', 'AT', 'TAB', 'VAL$', 'CODE', 'VAL', 'LEN', 'SIN', 'COS', 'TAN', 'ASN', 'ACS', 'ATN',
+  'LN', 'EXP', 'INT', 'SQR', 'SGN', 'ABS', 'PEEK', 'IN', 'USR', 'STR$', 'CHR$', 'NOT', 'BIN', 'OR', 'AND', '<=', '>=', '<>', 'LINE', 'THEN', 'TO', 'STEP',
+  'DEF FN', 'CAT', 'FORMAT', 'MOVE', 'ERASE', 'OPEN #', 'CLOSE #', 'MERGE', 'VERIFY', 'BEEP', 'CIRCLE', 'INK', 'PAPER', 'FLASH', 'BRIGHT', 'INVERSE', 'OVER',
+  'OUT', 'LPRINT', 'LLIST', 'STOP', 'READ', 'DATA', 'RESTORE', 'NEW', 'BORDER', 'CONTINUE', 'DIM', 'REM', 'FOR', 'GO TO', 'GO SUB', 'INPUT', 'LOAD', 'LIST',
+  'LET', 'PAUSE', 'NEXT', 'POKE', 'PRINT', 'PLOT', 'RUN', 'SAVE', 'RANDOMIZE', 'IF', 'CLS', 'DRAW', 'CLEAR', 'RETURN', 'COPY'];
+const WORDS_7A = ['DELETE', 'ON ERR', 'STICK', 'SOUND', 'FREE', 'RESET'];
+const TOKENS = [...WORDS_A5.map((w, i) => [w, 0xA5 + i]), ...WORDS_7A.map((w, i) => [w, 0x7A + i])].sort((x, y) => y[0].length - x[0].length);
+const REM = 0xEA;
 
-// The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
-// Whole numbers up to 65535 only.
+// The five bytes of a number as the ROM stores it after the digits: a whole number 0-65535 as 00 00 lo hi 00, any other as
+// exponent and a 32-bit mantissa whose top bit is the sign (positive here: a minus is a separate character).
+export function fiveBytes(x) {
+  if (!Number.isFinite(x) || x < 0) throw new Error(`the tape builder cannot store ${x}`);
+  if (Number.isInteger(x) && x <= 65535) return [0, 0, x & 255, x >> 8, 0];
+  let e = Math.floor(Math.log2(x)) + 1, m = x / 2 ** e;
+  if (m >= 1) { m /= 2; e++; } else if (m < 0.5) { m *= 2; e--; }
+  let mant = Math.round(m * 2 ** 32);
+  if (mant >= 2 ** 32) { mant = 2 ** 31; e++; }
+  if (e + 128 < 1 || e + 128 > 255) throw new Error(`the tape builder cannot store ${x}: out of range`);
+  mant -= 2 ** 31;                                         // the leading 1 is not stored; its place holds the sign
+  return [128 + e, (mant / 2 ** 24) & 255, (mant >> 16) & 255, (mant >> 8) & 255, mant & 255];
+}
+const NUMBER = /^(\d+\.?\d*|\.\d+)(E[+-]?\d+)?/;
+
+// The stored form of one line's text: keywords become tokens, each number is followed by its binary form. Text in quotes and after
+// REM is kept as typed. A name of a variable is lower case (a letter, then letters or digits, and $ for a string); an upper case
+// word must be a keyword, or this throws, so a misspelt word never reaches a tape.
 export function tokenize(text) {
   const out = [];
   for (let i = 0, quoted = false; i < text.length;) {
@@ -33,21 +51,40 @@ export function tokenize(text) {
     if (!quoted && c !== '"') {
       if (c === ' ') { i++; continue; }
       const token = TOKENS.find(([name]) => text.startsWith(name, i));
-      if (token) { out.push(token[1]); i += token[0].length; continue; }
-      const digits = /^\d+/.exec(text.slice(i))?.[0];
-      if (digits) {
-        const n = Number(digits);
-        // A larger number needs the ROM's other number format. Refuse, rather than store a different value.
-        if (n > 65535) throw new Error(`the tape builder cannot store ${digits}: write it as a sum or product`);
-        out.push(...Buffer.from(digits), 0x0E, 0, 0, n & 255, n >> 8, 0);
-        i += digits.length;
+      if (token) {
+        out.push(token[1]); i += token[0].length;
+        if (token[1] === REM) { out.push(...Buffer.from(text.slice(i).replace(/^ /, ''), 'latin1')); break; }     // a remark: all of it as typed
         continue;
       }
+      const name = /^[a-z][a-z0-9]*\$?/.exec(text.slice(i))?.[0];
+      if (name) { out.push(...Buffer.from(name)); i += name.length; continue; }
+      const number = NUMBER.exec(text.slice(i))?.[0];
+      if (number) {
+        out.push(...Buffer.from(number), 0x0E, ...fiveBytes(Number(number)));
+        i += number.length;
+        continue;
+      }
+      if (/[A-Z]/.test(c)) throw new Error(`the tape builder does not know the word at "${text.slice(i, i + 12)}" in: ${text}`);
     }
-    out.push(text.charCodeAt(i));
+    out.push(c === '\u00a3' ? 0x60 : text.charCodeAt(i));
     i++;
   }
   return out;
+}
+
+// A .bas file: one BASIC line a line, "100 REM ---- heading ----". Blank lines are ignored. Returns [[number, text], ...].
+export function readBas(path) {
+  const lines = [];
+  for (const [n, raw] of readFileSync(path, 'utf8').split('\n').entries()) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim()) continue;
+    const m = /^(\d{1,4}) (.*)$/.exec(line);
+    if (!m) throw new Error(`${path} line ${n + 1}: no line number: ${line}`);
+    const no = Number(m[1]);
+    if (lines.length && no <= lines.at(-1)[0]) throw new Error(`${path} line ${n + 1}: line ${no} is not above ${lines.at(-1)[0]}`);
+    lines.push([no, m[2]]);
+  }
+  return lines;
 }
 
 // lines: [[number, text], ...]
@@ -159,6 +196,13 @@ export const MOTION_DEMO = [
   [800, 'PRINT #1;AT 0,0;"CRASHED INTO THE WALL. SCORE ";s: PAUSE 100'],
   [900, 'BORDER 0: *CAMERA 0,0: STOP ']];
 
+// The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
+// code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
+export const PROGRAMS = [];
+export function programTape(program, code = null) {
+  return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
+}
+
 export function assemble() {
   // Built in a folder of its own, so that two tests doing this at the same time do not share the .bin file.
   const work = mkdtempSync(join(tmpdir(), 'hwlab-move-'));
@@ -188,6 +232,11 @@ const DEMO = [START,
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = assemble();
+  for (const program of PROGRAMS) {
+    const tape = programTape(program, code);
+    writeFileSync(HERE + program.file + '.tap', tape);
+    console.log(`${program.file}: ${tape.length} bytes; demos/${program.file}.tap`);
+  }
   writeFileSync(HERE + 'basic-move.tap', basicTape('basic-move', DEMO, code));
   console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
   writeFileSync(HERE + 'commands-screens.tap', basicTape('screens', SCREENS_DEMO, null));
