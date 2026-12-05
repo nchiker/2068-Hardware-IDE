@@ -25,13 +25,26 @@ const span = (m, body, reg, count = 50) => {
   return { frames: last - first, writes };
 };
 
+// Milliseconds of 2068 time for one pass of a one-line loop 10 POKE 60001,1: FOR i=1 TO n: body: NEXT i: POKE 60000,1, by whole frames from the
+// first POKE to the last (n = 200, so a frame is 0.08 ms a pass). Every statement is measured against a LET in the same loop (review of step F).
+const loopMs = (body, mode = 2, n = 200) => {
+  const m = fitted(mode), ram = m.memory.ram;
+  enter(m, `10 {POKE} 60001,1: {FOR} i=1 {TO} ${n}: ${body}: {NEXT} i: {POKE} 60000,1`);
+  ram[60000] = 0; ram[60001] = 0;
+  type(m, '{RUN}'); hold(m, ['ENTER']);
+  let begun = -1, k = 0;
+  for (; k < 8000 && ram[60000] !== 1; k++) { run(m, 1); if (begun < 0 && ram[60001] === 1) begun = k; if (k === 6) release(m); }
+  release(m);
+  return (k - begun) * 16.63 / n;
+};
+
 // ---- F1: flips ------------------------------------------------------------------------------------------------------------------------
 {
   // A new machine for each: a second program typed after a run does not replace the first (the typed ENTER of the run is still held).
   const a = span(fitted(2), '*flip', 0x46), b = span(fitted(2), '*show 1: *show 0', 0x46), c = span(fitted(2), '*draw 1: *draw 0', 0x47);
   row('50 *flip (draw nothing)', a.frames, 'frames', `first to last $46 write, ${a.writes} writes`);
   row('50 pairs *show 1, *show 0', b.frames, 'frames', `${b.writes} flips: one frame each`);
-  row('50 pairs *draw 1, *draw 0 (no flip)', c.frames, 'frames', `${c.writes} writes of $47: a BASIC statement costs about ${(c.frames * 16.63 / c.writes).toFixed(2)} ms here, the star word included`);
+  row('50 pairs *draw 1, *draw 0 (no flip)', c.frames, 'frames', `${c.writes} writes of $47: loop and statement together, see the statement rows below`);
 }
 // ---- F1: copy picture to picture, mode 6 ---------------------------------------------------------------------------------------------
 {
@@ -54,7 +67,7 @@ const span = (m, body, reg, count = 50) => {
 // ---- F2: the view offset -----------------------------------------------------------------------------------------------------------------
 {
   const w = span(fitted(6), '*camera i,0', 0x68, 512);
-  row('FOR i=0 TO 511: *camera i,0 (mode 6)', w.frames, 'frames', `first to last $68 write, ${w.writes} writes: a BASIC statement is about ${(w.frames * 16.63 / w.writes).toFixed(1)} ms`);
+  row('FOR i=0 TO 511: *camera i,0 (mode 6)', w.frames, 'frames', `first to last $68 write, ${w.writes} writes: loop and statement together, see the statement rows`);
   const m = fitted(6), v = m.added.video, px = new Uint32Array(1 << 20), time = () => { const t = performance.now(); for (let r = 0; r < 20; r++) for (let sy = 0; sy < 184; sy++) { m.video.picture(px, 0, sy, 40, 552); } return (performance.now() - t) / 20; };
   const plain = time();
   v.write(0x68, 77, m.bus.ticks); v.write(0x69, 0, m.bus.ticks); v.write(0x6A, 33, m.bus.ticks); v.write(0x6B, 0, m.bus.ticks);
@@ -63,16 +76,18 @@ const span = (m, body, reg, count = 50) => {
   row('mode 6, drawing the picture, no offset', plain.toFixed(2), 'ms in Node', 'performance.now, mean of 20 frames of 184 lines');
   row('... with offset 77,33', moved.toFixed(2), 'ms in Node', 'the same; the offset costs a modulo per line and an AND per pixel');
 }
+// ---- statement costs, each against a LET in the same loop ---------------------------------------------------------------------------------------
+{
+  const let1 = loopMs('{LET} a=1'), let2 = loopMs('{LET} a=1: {LET} a=1');
+  row('one pass of FOR i: LET a=1', let1.toFixed(1), 'ms', 'the loop with one LET (mode 2, 200 passes, whole frames)');
+  row('... a LET more', (let2 - let1).toFixed(1), 'ms', 'a plain statement');
+  for (const [body, name] of [['*hide 0', '*hide 0'], ['*show 0', '*show 0 (already shown)'], ['*draw 0', '*draw 0'], ['*camera 0,0', '*camera 0,0'], ['*sprite 0,i,50,0', '*sprite 0,i,50,0'], ['*sprite 0,i,50', '*sprite 0,i,50'], ['*touch 60000', '*touch 60000'], ['*hit 60000,0,1', '*hit 60000,0,1']]) {
+    const one = loopMs(`{LET} a=1: ${body}`);
+    row(`${name} instead of a second LET`, (one - let1).toFixed(1), 'ms', 'its pass minus the loop with one LET: what the statement adds (LET a=1 adds %s)'.replace('%s', (let2 - let1).toFixed(1)));
+  }
+}
 // ---- F3: sprites ---------------------------------------------------------------------------------------------------------------------------
 {
-  const w = span(fitted(2), '*sprite 0,i,50,0', 0x64, 50);
-  row('50 x *sprite 0,i,50,0', w.frames, 'frames', `${w.writes} writes of $64; a statement is about ${(w.frames * 16.63 / w.writes).toFixed(1)} ms`);
-  const t = span(fitted(2), '*touch 60000', 0x52, 50);
-  row('50 x *touch 60000', t.frames, 'frames', `${t.writes} commands; a statement is about ${(t.frames * 16.63 / t.writes).toFixed(1)} ms`);
-  const h = span(fitted(2), '*hide 3', 0x64, 50);
-  row('50 x *hide 3', h.frames, 'frames', `${h.writes} writes of $64`);
-  const base = span(fitted(2), '{LET} a=1: *hide 3', 0x64, 50);
-  row('50 x LET a=1: *hide 3 (the same loop with one plain statement more)', base.frames, 'frames', `so a plain statement is about ${((base.frames - h.frames) * 16.63 / 50).toFixed(1)} ms here, and the loop alone about ${(h.frames * 16.63 / 50).toFixed(1)} ms an iteration`);
   for (const mode of [2, 6]) {
     for (const count of [0, 16, 64]) {
       const m = fitted(mode), v = m.added.video, px = new Uint32Array(1 << 20);

@@ -54,9 +54,10 @@ chord(m, BREAK); run(m, 12);
 check('BREAK in the loop leaves a visible report and the sprites are off', /BREAK/.test(text(m)) && v.sprites.on === false && count(m, 0, 30, 256, 140, YELLOW) === 0, text(m));
 save(m, T, 'd-break');
 const s0 = scoreOf();
-enter(m, '{LET} s=0: {LET} a(1)=x: {LET} b(1)=y: {LET} a(2)=0: {LET} a(3)=0: {GO TO} 110', 60);
+for (const line of ['{LET} s=0: {LET} a(1)=x', '{LET} b(1)=y: {LET} a(2)=0', '{LET} a(3)=0: {GO TO} 110']) enter(m, line, 60);   // short lines: a long one grows the lower screen over the wall (stock)
 run(m, 60);
 check('a mine put on the ship scores: the number on the lower screen goes up', scoreOf() >= 1, `${s0} -> ${scoreOf()} ${text(m)}`);
+check('the wall is still there in the picture shown (short typed lines do not blank it)', count(m, 0, 168, 256, 8, colourOf(4)) + count(m, 0, 168, 256, 8, colourOf(5)) > 1500, `${count(m, 0, 168, 256, 8, colourOf(4))}`);
 save(m, T, 'e-score');
 
 // The wall

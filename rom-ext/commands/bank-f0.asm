@@ -559,7 +559,7 @@ M_ADATA   equ $57
 M_GRAB    equ 11
 M_TOUCHES equ $83
 M_OVERLAP equ $84
-LOWADDR   equ 23734             ; *touch and *hit store above the system variables
+LOWADDR   equ 23756             ; *touch and *hit store above the 2068's system variables (they end at STRMN, $5CCB)
 
 ; An optional ",number": when running its value goes on the calculator's stack, or 0 if it is left out. Z = left out.
 optnum: ld hl,(CHADD)

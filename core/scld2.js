@@ -495,7 +495,7 @@ export function createScld2(scld) {
           const other = occupied[lx] - 1;
           if (other >= 0 && other !== n) { touchedSprite[n >> 3] |= 1 << (n & 7); touchedSprite[other >> 3] |= 1 << (other & 7); }
           else occupied[lx] = n + 1;
-          if (underColour(py, lx) !== bgLive) touchedBack[n >> 3] |= 1 << (n & 7);
+          if (underColour(py, lx) !== (shapeNow.colours === 256 ? bgLive : bgLive & 15)) touchedBack[n >> 3] |= 1 << (n & 7);   // 16 colours: the low 4 bits of $63
         }
       }
       for (const n of list) { const x0 = s16at(live, n, 0); occupied.fill(0, Math.max(x0, 0), Math.max(Math.min(x0 + SPRITE_SIZE, width), 0)); }

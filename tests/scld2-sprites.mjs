@@ -180,6 +180,19 @@ for (const painting of [true, false]) {
   q.nextFrame(); q.nextFrame();
   check('two sprites wholly in the lower screen (lines 176-191) touch nothing', q.asked().every((b) => b === 0));
 }
+// 16 colours: $63 is compared by its low 4 bits
+{
+  const k = chip();
+  k.w(VID.mode, 1);
+  k.shape(0, solid(5));
+  k.c.ram.fill(0x33, 0, 192 * 128);                                       // the picture is colour 3 everywhere
+  k.sprite(0, 100, 80, 0);
+  k.w(SPRITE.background, 0xF3);                                           // low 4 bits 3
+  k.nextFrame(); k.nextFrame(); k.asked(); k.nextFrame();
+  check('mode 1 (16 colours): $63 = 0xF3 is colour 3 for the touches: a sprite over a colour 3 picture does not touch the background', backBit(k.asked(), 0) === 0);
+  k.w(SPRITE.background, 0xF4); k.nextFrame(); k.asked(); k.nextFrame();
+  check('... $63 = 0xF4 is colour 4: it does', backBit(k.asked(), 0) === 1);
+}
 // A value written after line 39 is still waiting at the frame end and does not count
 {
   const k = chip();

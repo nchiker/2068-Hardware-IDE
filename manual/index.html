@@ -314,7 +314,7 @@ FORMAT "m:";0</pre>
 <pre>*TAPE</pre>
 
 <h2 id="motion">Motion: two pictures, the camera, sprites</h2>
-<p>Step F. All of these need the SCLD 2 in modes 1 to 6; in mode 0 or without it they report <b>J Invalid I/O device</b>. They are the project's own design and none of it is a real chip's. Each is a <code>*</code> statement, and a <code>*</code> statement costs about 5 ms of 2068 time in a BASIC loop (a plain <code>LET</code> about 2 ms), so a game loop of a dozen statements runs at about ten frames a second. Measured in the simulator, <code>tests/motion-speed.mjs</code>. <b>Not tried on a Pi 400.</b></p>
+<p>Step F. All of these need the SCLD 2 in modes 1 to 6; in mode 0 or without it they report <b>J Invalid I/O device</b>. They are the project's own design and none of it is a real chip's. Each is a <code>*</code> statement. Against a plain <code>LET</code> (2.2 ms) in the same loop: <code>*DRAW</code> and <code>*SHOW</code> 2.7 ms, <code>*HIDE</code> 3.2, <code>*CAMERA</code> 4.4, <code>*TOUCH</code> 7.0, <code>*HIT</code> 6.6, <code>*SPRITE</code> about 10 ms (each number it reads costs about 2 ms), so a game loop of a dozen statements runs at about ten frames a second. Measured in the simulator, <code>tests/motion-speed.mjs</code>. <b>Not tried on a Pi 400.</b></p>
 <p>The examples in this part are typed, line by line, by <code>tests/manual-motion.mjs</code>, and each line must report <b>0 OK</b>. What they show on the screen is checked in <code>tests/motion-words.mjs</code>.</p>
 
 <h3 id="m-draw">*DRAW</h3>
@@ -394,7 +394,7 @@ INK 6: *BOX 20,20,16,16
 <h3 id="m-touch">*TOUCH</h3>
 <pre class="syn">*TOUCH a[,b]</pre>
 <p>Writes 64 bytes at address <i>a</i>, one for each sprite: bit 0 set if it touched another sprite, bit 1 set if it touched the picture, since the last <code>*TOUCH</code>; then they are cleared. A sprite touches the picture where one of its pixels is over a picture pixel that is not the background colour; with <i>b</i> that colour (0 to 255) is <i>b</i> from now on (it starts at 0). Read the bytes with <code>PEEK</code>.</p>
-<p><b>The touches are a frame or two late:</b> a sprite is counted at the end of the frame that showed it, and it shows from the frame after the <code>*SPRITE</code>. Put <code>PAUSE 3</code> before a <code>*TOUCH</code> that follows a <code>*SPRITE</code>. <i>a</i> must be 23734 or more and leave 64 bytes below 65536, else <b>B</b> (use <code>CLEAR</code> to keep the bytes safe).</p>
+<p><b>The touches are a frame or two late:</b> a sprite is counted at the end of the frame that showed it, and it shows from the frame after the <code>*SPRITE</code>. Put <code>PAUSE 3</code> before a <code>*TOUCH</code> that follows a <code>*SPRITE</code>. <i>a</i> must be 23756 or more (above the 2068's system variables) and leave 64 bytes below 65536, else <b>B</b> (use <code>CLEAR</code> to keep the bytes safe).</p>
 <pre>*MODE 2
 INK 6: *BOX 20,20,16,16
 *SHAPE 0,20,20

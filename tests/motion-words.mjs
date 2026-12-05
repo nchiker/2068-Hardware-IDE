@@ -253,6 +253,7 @@ const YELLOW = colourOf(6), GREEN = colourOf(4);
   check('*hit 60000,0,1: sprite 1 is far away: 0', (() => { enter(m, '*hit 60000,0,1'); return ram[60000] === 0; })());
   enter(m, '*sprite 1,108,88');
   check('*hit 60000,0,1 with sprite 1 moved over sprite 0: 1', (() => { enter(m, '*hit 60000,0,1'); return ram[60000] === 1; })());
+  check('*touch 23755: B (inside the system variables); *touch 23756 works', /B Integer out of range/.test(enter(m, '*touch 23755')) && /0 OK/.test(enter(m, '*touch 23756')));
   check('*hit with a number over 63: B', /B Integer out of range/.test(enter(m, '*hit 60000,64,1')));
   check('*sprite 64,0,0: B; *sprite 0,0,0,0,4: B; *hide 64: B; *shape 256,0,0: B; *touch 100: B (system variables); *touch 60000,256: B',
     [enter(m, '*sprite 64,0,0'), enter(m, '*sprite 0,0,0,0,4'), enter(m, '*hide 64'), enter(m, '*shape 256,0,0'), enter(m, '*touch 100'), enter(m, '*touch 60000,256')].every((t) => /B Integer out of range/.test(t)));
