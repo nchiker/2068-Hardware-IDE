@@ -6,12 +6,15 @@
 "use strict";
 import { readFileSync, writeFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
-import { enter, type, chord, run, text } from './commands-lib.mjs';
+import { machine, enter, type, chord, run, text } from './commands-lib.mjs';
 import { BREAK, ENTER } from './rom-compare/keymap.mjs';
 import { checker } from './lib.mjs';
-import { fitted } from './motion-lib.mjs';
+import { rom as shippedRom } from './motion-lib.mjs';
 
 const FILE = new URL('./fast-numbers.expected.json', import.meta.url);
+// FAST_ROM=file: a commands.bin to run on instead of roms/commands.bin (the recording was made with the ROM of af9e464: git show af9e464:roms/commands.bin).
+const rom = process.env.FAST_ROM ? new Uint8Array(readFileSync(process.env.FAST_ROM)) : shippedRom;
+const fitted = (mode) => { const m = machine(rom, { memory: 'plus-128k', video: 'scld2' }); if (mode) enter(m, `*mode ${mode}`); return m; };
 const RECORD = process.argv.includes('--record');
 // Not compared: BREG (stock's calculator entry changes it, the fast path does not) and FRAMES.
 const SKIP = new Set([0x5C67, 0x5C78, 0x5C79, 0x5C7A]);
@@ -50,10 +53,6 @@ const LINES = [
 
 // A line that needs more than typing (keys held, the machine's memory changed).
 const SPECIAL = [
-  ['BREAK in a loop of *sprite', (m) => {
-    enter(m, '10 *sprite 0,5,50,0: *camera 3,4: {GO TO} 10'); type(m, '{RUN}'); chord(m, ENTER); run(m, 30);
-    chord(m, BREAK); run(m, 40); return text(m);
-  }],
   ['a literal with no hidden number (the 5 bytes overwritten)', (m) => {
     enter(m, '10 *sprite 0,5,50,0: {PRINT} 1');
     const ram = m.memory.ram; let at = ram[0x5C53] | ram[0x5C54] << 8;     // PROG
@@ -61,6 +60,10 @@ const SPECIAL = [
     for (; at < end; at++) if (ram[at] === 0x0E) { ram[at] = 0x20; break; }
     type(m, '{RUN}'); chord(m, ENTER); run(m, 60); return text(m);
   }],
+  ['BREAK in a loop of *sprite', (m) => {
+    enter(m, '10 *sprite 0,5,50,0: *camera 3,4: {GO TO} 10'); type(m, '{RUN}'); chord(m, ENTER); run(m, 30);
+    chord(m, BREAK); run(m, 40); return text(m);
+  }, false, true],
   ['the calculator stack nearly full (RAMTOP so the gap above STKEND is small: the fast paths need 512)', (m) => {
     const ram = m.memory.ram, stkend = () => ram[0x5C65] | ram[0x5C66] << 8, seen = [];
     for (const room of [700, 520, 300, 200, 190]) {
@@ -88,18 +91,19 @@ function clearEditor(m) {
 // Every line's outcome on a fresh machine.
 function results() {
   const out = [];
-  const one = (m, name, shown) => {
+  const one = (m, name, shown, loose = false) => {   // loose: where BREAK stops depends on the speed, so only the report is kept
     const ram = m.memory.ram;
     const vars = []; for (let a = 0x5C00; a <= 0x5CCB; a++) vars.push(SKIP.has(a) ? 0 : ram[a]);
     const bot = ram[0x5C63] | ram[0x5C64] << 8, end = ram[0x5C65] | ram[0x5C66] << 8;
+    if (loose) { out.push({ name, text: shown.replace(/:\d+$/, ''), vars: '', stack: '', picture: 0 }); clearEditor(m); return; }
     out.push({ name, text: shown, vars: hex(vars), stack: hex(ram.subarray(bot, end)), picture: crc32(Buffer.from(m.video.frame().rgba.buffer)) });
     clearEditor(m);
   };
   const m = fitted(0);
   for (const l of LINES) { try { one(m, l, enter(m, l, 60)); } catch (e) { one(m, l, 'THROW ' + e.message); } }
-  for (const [name, f, fresh] of SPECIAL) {
+  for (const [name, f, fresh, loose] of SPECIAL) {
     const x = fresh ? fitted(2) : m;
-    try { one(x, name, f(x)); } catch (e) { one(x, name, 'THROW ' + e.message); }
+    try { one(x, name, f(x), loose); } catch (e) { one(x, name, 'THROW ' + e.message, loose); }
   }
   return out;
 }

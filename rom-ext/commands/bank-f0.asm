@@ -24,7 +24,25 @@ ATTRBYTES   equ 768
         jp box16                ; *box in modes 3-6 (step D3)
         ASSERT $ == COPY16
         jp copy16               ; *copy in modes 3-6
-names:  db "put",0
+names:  db "sprite",0           ; step G: the words a game calls every frame come first (the search costs about 250 T for each name passed)
+        dw spritecmd
+        db "hide",0
+        dw hidecmd
+        db "touch",0
+        dw touchcmd
+        db "hit",0
+        dw hitcmd
+        db "camera",0
+        dw cameracmd
+        db "draw",0             ; step F, motion: the words are above the gate (docs/STEP_F_PLAN.md section 4)
+        dw drawcmd
+        db "show",0
+        dw showcmd
+        db "flip",0
+        dw flipcmd
+        db "shape",0
+        dw shapecmd
+        db "put",0
         dw put
         db "get",0
         dw get
@@ -32,24 +50,6 @@ names:  db "put",0
         dw fill
         db "window",0           ; *window in every mode (bigwindow.inc; mode 0 refuses it at run time)
         dw bigwindow
-        db "draw",0             ; step F, motion: the words are above the gate (docs/STEP_F_PLAN.md section 4)
-        dw drawcmd
-        db "show",0
-        dw showcmd
-        db "flip",0
-        dw flipcmd
-        db "camera",0
-        dw cameracmd
-        db "sprite",0
-        dw spritecmd
-        db "hide",0
-        dw hidecmd
-        db "shape",0
-        dw shapecmd
-        db "touch",0
-        dw touchcmd
-        db "hit",0
-        dw hitcmd
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -800,7 +800,7 @@ touchcmd:
         jr z,.e
         call stka_sub
 .e:     call ends
-        ld ix,-4
+        ld ix,-20               ; +0 a, +2 b, +3 asked, +4 the chip's 16 answers
         add ix,sp
         ld sp,ix
         TAKEBYTE
@@ -819,41 +819,39 @@ touchcmd:
         call setreg
 .ask:   SELECTCHIP
         CHIPDONE M_TOUCHES
-        ld l,(ix+0)
+        ld a,M_AINDEX           ; the answers in one pass: 8 bytes "touched a sprite", then 8 "touched the picture" (a read of the data steps the index)
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,M_ADATA
+        out (SELECT),a
+        ld de,4
+        push ix
+        pop hl
+        add hl,de               ; HL = the answers' place in the frame
+        ld b,16
+        ld c,DATA
+        inir
+        ld l,(ix+0)             ; the destination (the frame is dropped through SP below); IX walks along the answers
         ld h,(ix+1)
-        ld c,0
-.grp:   ld a,M_AINDEX
-        out (SELECT),a
-        ld a,c
-        out (DATA),a
-        ld a,M_ADATA
-        out (SELECT),a
-        in a,(DATA)
-        ld d,a                  ; bits: touched a sprite
-        ld a,M_AINDEX
-        out (SELECT),a
-        ld a,c
-        add a,8
-        out (DATA),a
-        ld a,M_ADATA
-        out (SELECT),a
-        in a,(DATA)
-        ld e,a                  ; bits: touched the background
-        ld b,8
-.bit:   srl d
+        ld de,4
+        add ix,de
+        ld d,8
+.grp:   ld c,(ix+0)             ; eight sprites' bits, and the eight picture bits of the same sprites
+        ld b,(ix+8)
+        DUP 8
+        srl b
         ld a,0
         adc a,a
-        srl e
-        jr nc,.n
-        or 2
-.n:     ld (hl),a
+        srl c
+        adc a,a                 ; bit 1 the picture, bit 0 a sprite
+        ld (hl),a
         inc hl
-        djnz .bit
-        inc c
-        ld a,c
-        cp 8
+        EDUP
+        inc ix
+        dec d
         jr nz,.grp
-        ld hl,4
+        ld hl,20
         add hl,sp
         ld sp,hl
         DONE
