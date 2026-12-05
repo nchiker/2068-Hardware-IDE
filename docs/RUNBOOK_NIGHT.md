@@ -94,3 +94,7 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - Demo remake pushed (b82da4e; suite 60 pass, ui-layout/ui-behaviour passed alone). Suite on e293b2f (slot counter) running.
   **Owner, 2026-12-05: "yes to both" (8.1 A engine in slots, 8.2 A watch redraw charged).** Builder started (item 5): record the
   decision, build 8.1 then 8.2, update every moved figure, full suite. Then end review (main), push.
+- Slot-counter suite (e293b2f): 62 of 63; demos-page failed under load twice (a second suite ran beside it), so e293b2f is not pushed
+  alone. Engine timing in (7101c9f, e85898b, 3b73979); my review: the three answers (`$84` charged by shape reads, redraw busy kept and
+  documented, a told pixel charged) are in, with tests. Builder's full suite runs on clean 3b73979; push that head if it passes
+  (demos-page rerun alone when nothing else runs).
