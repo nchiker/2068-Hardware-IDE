@@ -777,6 +777,15 @@ copycmd:
         jp nc,copybig
         TAKEBYTE
         ld ixh,a                ; the picture to copy from, or 255 (IX is kept by the stock routines and the chip's calls)
+        cp 255
+        jr z,.nopic
+        ld a,$47                ; the drawn picture: the plain copy (stock memory holds it, so POINT sees the copy too)
+        call getreg
+        cp ixh
+        jr nz,.nopic
+        ld a,255
+        ld ixh,a
+.nopic:
         TAKEBYTE
         push af                 ; ty
         TAKEBYTE

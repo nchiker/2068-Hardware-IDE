@@ -127,6 +127,20 @@ const lineOf = (m) => text(m);
   check('... *show 1 then shows it: cyan paper', shows(m, 400, 100) === colourOf(5), `${shows(m, 400, 100)}`);
   save(m, T, 'f1-9-mode3-file');
 }
+// Review findings 3 and 4: *load in the same mode closes windows; *copy ...,p with p = drawn is the plain copy (POINT sees it)
+{
+  const m = fitted(2), v = m.added.video, ram = m.memory.ram;
+  const stream = (n) => ram[0x5C10 + (n + 3) * 2] | (ram[0x5C11 + (n + 3) * 2] << 8);
+  enter(m, '{PRINT} "A": *save "c:y" screen');
+  enter(m, '*window #4,2,2,10,4');
+  const open = stream(4) !== 0;
+  enter(m, '*load "c:y" screen');
+  check('*load in the same mode closes the windows (stream 4 was open, now closed) and the mode stays 2', open && stream(4) === 0 && v.mode === 2, `${open} ${stream(4)}`);
+  enter(m, '{CLS}: {PLOT} 10,100');
+  enter(m, '*copy 0,92,32,16,64,92,0');
+  const point = enter(m, '{PRINT} {POINT} (74,100); {POINT} (10,100); {POINT} (30,100)');
+  check('*copy ...,0 with picture 0 drawn is the plain copy: POINT (74,100) is 1 as well as POINT (10,100); (30,100) is 0', /1\s*1\s*0/.test(point.replace(/\s+/g, ' ').replace(/ /g, ' ')) , point);
+}
 // Reports: BREAK in a loop with drawn not equal to shown; an error; INPUT
 {
   const m = fitted(2), v = m.added.video;
@@ -177,6 +191,7 @@ const lineOf = (m) => text(m);
   check('PRINT "X" with an offset set: the editor and the report sit in the unmoved lower screen', (() => { enter(m, '*camera 5,5'); return /0 OK/.test(text(m)) && lower().length > 0 && count(m, 0, 176, 256, 16, BLACK) > 20; })());
   check('*camera 40000,0: B Integer out of range', /B Integer out of range/.test(enter(m, '*camera 40000,0')));
   check('*camera 0,-32769: B Integer out of range', /B Integer out of range/.test(enter(m, '*camera 0,-32769')));
+  check('*camera 0,-32768: B Integer out of range (its negative does not fit); -32767 is accepted', /B Integer out of range/.test(enter(m, '*camera 0,-32768')) && /0 OK/.test(enter(m, '*camera 0,-32767')));
   check('*camera -32768,32767: accepted', /0 OK/.test(enter(m, '*camera -32768,32767')));
   enter(m, '*camera 0,0');
   const k = enter(m, '*mode 2');

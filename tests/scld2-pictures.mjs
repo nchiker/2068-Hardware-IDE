@@ -106,6 +106,20 @@ const box = (k, x, y, w, h, paper = 0) => { k.params(0, [...k.signed(x), ...k.si
   const cell0 = k.c.record(0, 0), cell1 = k.c.record(1, 1);
   check('... and the records follow: cell 0 of picture 0 has paper 7, cell 1 of picture 1 has paper 6', cell0.paper === 7 && cell1.paper === 6, JSON.stringify([cell0, cell1]));
 }
+// A write held while the screen bank is in (machine code writing $47 then): drawn into the old picture, not at release into the new one
+{
+  const k = chip();
+  k.mode(1);
+  k.w(0x45, 1);
+  k.stock.fill(0, 0x4000, 0x5B00);
+  k.c.bankShown(true);
+  k.stub.follower.write(0x5800, 0x38 | 2); k.stock[0x5800] = 0x38 | 2;   // held
+  k.w(DRAWN, 1);
+  k.c.bankShown(false);                                                  // release
+  k.stub.follower.frame();
+  const ram = k.c.ram;
+  check('a held write before $47 := 1 is drawn into picture 0 (byte 0 = 7,7), and picture 1 stays empty', ram[0] === 0x77 && ram[PICTURE_BYTES] === 0, `${ram[0]} ${ram[PICTURE_BYTES]}`);
+}
 // ---- window clip with covered cells on both pictures ----------------------------------------------------------------------------------------
 {
   const k = chip();

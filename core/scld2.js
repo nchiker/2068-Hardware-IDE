@@ -181,7 +181,11 @@ export function createScld2(scld) {
   }
   // $47. Marked cells are drawn into the old picture first, as every command does.
   function drawOn(p, flushFirst = true) {
-    if (flushFirst) flush();
+    if (flushFirst) {
+      flush();
+      // Held cells (a stock write while the bank is in, drawn at release) go into the old picture too, not the new one.
+      for (const cell of held) if (marks[cell] === 2) { marks[cell] = 0; if (watching()) viewCell(cell); }
+    }
     drawn = p; pic = pictures[p]; cur = recSets[p]; recInk = cur.ink; recPaper = cur.paper; recFlags = cur.flags;
   }
   // Marks, by stock cell: 1 marked (redraw from stock memory soon); 2 held (redraw when the bank closes); 3 settled

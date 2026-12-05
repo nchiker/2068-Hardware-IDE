@@ -838,7 +838,7 @@ loadcmd:
         ld a,VMODE
         call getreg
         cp c
-        jr z,.nochange          ; step F: the picture's own mode: nothing is cleared, so the other picture and the shown one stay
+        jr z,.nochange          ; step F: the picture's own mode: the pictures are not cleared (the other one and the shown one stay); windows close
         ld a,VDRAWN
         call getreg
         push af                 ; the picture drawn on
@@ -848,6 +848,11 @@ loadcmd:
         ld b,VDRAWN
         call setreg             ; the file lands in the picture that was asked for
 .nochange:
+        ld (iy+IYDFSZ),2        ; what modeto does for the screen's own state: the lower screen's size and the windows (streams) closed
+        push de
+        ld c,'w'
+        FARCALL 0,CHANSHUT
+        pop de
         ld b,SYSHIGH
         ld c,0
         OPENBANK

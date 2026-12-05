@@ -508,6 +508,10 @@ cameracmd:
         NUMBER
         call ends
         call signed16           ; y
+        ld a,h                  ; -32768 has no negative in 16 bits (it would land 64 lines off): y is -32767 to 32767
+        xor $80
+        or l
+        jp z,outofrange
         ld a,l
         cpl
         ld l,a
