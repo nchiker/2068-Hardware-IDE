@@ -1,5 +1,7 @@
 ; scld2-colours: the demo for the SCLD 2. First 256 different colours, in four 8 x 8 blocks (red rises to the
-; right, green downwards, each block has its own blue); SPACE shows 16 colours in bars; SPACE again goes back to the stock picture. Video RAM is drawn through slot 5 ($A000).
+; right, green downwards, each block has its own blue); SPACE: the same picture with the palette turning (the picture memory is not
+; written again: only the 256 palette entries); SPACE shows 16 colours in bars; SPACE again goes back to the stock picture. A line of words
+; at the top and the bottom of each, in black bands (letters by chip command 10, as scld2-modes does). Video RAM is drawn through slot 5 ($A000).
 ; Written for TS2068 Hardware Lab (MIT).  Build: node probes/build.mjs scld2-colours
 
 SLOT5   equ $15
@@ -8,6 +10,11 @@ ENTRY   equ $42
 COLOUR  equ $43
 WINDOW  equ $A000
 FIRSTBANK equ $E0
+PINDEX  equ $50
+PDATA   equ $51
+CMD     equ $52
+WSEL    equ $53
+LETTERCMD equ 10
 
         DEVICE ZXSPECTRUM48
         org $8000
@@ -77,7 +84,40 @@ main:   push iy
         ld (bank),a
         cp FIRSTBANK+6
         jp nz,.bank
+        ld bc,WSEL*256+0        ; window 0: the whole screen, for the letters
+        call setreg
+        ld a,255                ; white in the cube
+        ld (ink),a
+        ld hl,title1
+        ld de,$0000             ; D = row, E = column
+        call text
+        ld hl,words1
+        ld de,$1700
+        call text
         call space
+
+        ld hl,title2            ; the same picture, new words; then only the palette is written
+        ld de,$0000
+        call text
+        ld hl,words2
+        ld de,$1700
+        call text
+.up:    ld a,$7F                ; wait for SPACE to be let go
+        in a,($FE)
+        rra
+        jr nc,.up
+        xor a
+        ld (rot),a
+.spin:  halt
+        call rotate
+        ld a,(rot)
+        add a,3
+        ld (rot),a
+        ld a,$7F
+        in a,($FE)
+        rra
+        jr c,.spin
+        call cube               ; the 256 entries as they were
 
         call stock16            ; entries 0-15 back to the stock colours
         ld bc,MODE*256+1        ; 16 colours: two pixels a byte, 128 bytes a line, 3 banks
@@ -108,6 +148,14 @@ main:   push iy
         ld (bank),a
         cp FIRSTBANK+3
         jr nz,.bars
+        ld a,15                 ; white in the 16
+        ld (ink),a
+        ld hl,title3
+        ld de,$0000
+        call text
+        ld hl,words3
+        ld de,$1700
+        call text
         call space
 
         ld bc,MODE*256          ; the stock picture, and slot 5 back to the stock machine
@@ -132,7 +180,27 @@ cube:   ld bc,ENTRY*256
         ld a,COLOUR
         out (SELECT),a
         ld e,0
-.entry: ld a,e                  ; red: bits 5-7
+.entry: call onecolour
+        inc e
+        jr nz,.entry
+        ret
+; Entries 1-254 take the colours of the entries (rot+1)... : the palette turns, entries 0 and 255 (the black bands and the letters) stay.
+rotate: ld bc,ENTRY*256+1
+        call setreg
+        ld a,COLOUR
+        out (SELECT),a
+        ld a,(rot)
+        inc a
+        ld e,a
+        ld d,254
+.entry: call onecolour
+        inc e
+        dec d
+        jr nz,.entry
+        ret
+; The next entry := colour E read as RRRGGGBB (DATA is selected).
+onecolour:
+        ld a,e                  ; red: bits 5-7
         rlca
         rlca
         rlca
@@ -156,8 +224,6 @@ cube:   ld bc,ENTRY*256
         add a,a
         or b                    ; x * 85
         out (DATA),a
-        inc e
-        jr nz,.entry
         ret
 eighth: ld hl,levels            ; write level A (0-7) of red or green
         add a,l
@@ -204,7 +270,62 @@ space:  ld a,$7F                ; wait for SPACE to be let go, then pressed
         jr c,.down
         ret
 
+; The zero-ended text at HL from column E of row D, each letter told in full (command 10), ink (ink), paper 0.
+text:   ld a,(hl)
+        or a
+        ret z
+        push hl
+        push de
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld bc,(CHARS)
+        add hl,bc
+        ld a,16
+        call setparam
+        ld b,8
+        ld c,DATA
+        otir
+        pop de
+        ld a,e
+        out (DATA),a            ; 24: column
+        ld a,d
+        out (DATA),a            ; 25: row
+        ld a,(ink)
+        out (DATA),a            ; 26: ink
+        xor a
+        out (DATA),a            ; 27: paper
+        out (DATA),a            ; 28: flags
+        ld a,LETTERCMD
+        ld c,a
+        ld b,CMD
+        call setreg
+        inc e
+        pop hl
+        inc hl
+        jr text
+; The parameter index := A, then DATA is left selected.
+setparam:
+        push bc
+        ld c,a
+        ld b,PINDEX
+        call setreg
+        pop bc
+        ld a,PDATA
+        out (SELECT),a
+        ret
+
 bank:    db 0
+ink:     db 0
+rot:     db 0
+title1:  db "256 COLOURS AT ONCE: SCLD 2     ",0
+words1:  db "Mode 2: one byte a dot. SPACE   ",0
+title2:  db "NOTHING IS DRAWN AGAIN          ",0
+words2:  db "Only the palette turns. SPACE   ",0
+title3:  db "MODE 1: 24K OF MEMORY, NOT 48K  ",0
+words3:  db "Half the memory. SPACE: end    ",0
 donemsg: db "SCLD 2 DEMO DONE",0
 nomsg:   db "NO SCLD 2 FITTED",0
 
