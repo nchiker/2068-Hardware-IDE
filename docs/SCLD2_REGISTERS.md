@@ -129,7 +129,7 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 - **Interrupts and waits:** the chip makes the interrupt, and stops counting its length while it holds the processor,
   so a wait cannot lose it. One command must take less than a frame. The simulator lengthens the request by the wait.
   **That rule is about commands only. Redrawing the watched stock view is not charged any engine time in the
-  simulator** (owner, 2026-12-01, after the D1 code review: say it and measure it). A program that rewrites the whole
+  simulator** (owner, 2026-12-01, after the D1 code review: say it and measure it). **Decided 2026-12-05 (owner, `FPGA_ARCHITECTURE.md` 8.1 and 8.2, A and A): the engine's time is the RAM slots a command takes at 14 million slots a second (2.016 ticks a slot), and the watch redraw is charged at the same rate by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). Time model: V in the simulator; C and I for hardware. Being built; the paragraph above is the old model until then.** A program that rewrites the whole
   stock screen every frame in mode 6 makes the chip write 196,608 picture pixels a frame: **an estimate** (the D1
   reviewer's) of about 14 ms at the **invented** copy rate, nearly a whole frame of engine and video-memory time
   (`MACHINE_PLAN.md` 4.4 D).

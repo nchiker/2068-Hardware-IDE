@@ -661,14 +661,14 @@ In order of cost:
 The review's own list (`FEASIBILITY_REVIEW.md:38-39`, V) has the same items; this adds the order and the split between
 no-hardware and hardware steps.
 
-## 8. Proposals that need the owner's yes
-Two changes to how the simulator charges the engine's time, written from the slot counter's numbers (2.8). **Nothing here is built.**
+## 8. Decisions on the engine's time (owner, 2026-12-05: A and A)
+Two changes to how the simulator charges the engine's time, written from the slot counter's numbers (2.8). **The owner chose A for both (2026-12-05); built in the commits that follow this note.**
 Both are about the simulator's TIME model, which programs see through the engine's busy bit and the waits on its registers.
 Each is a decision for the owner (it changes numbers that docs, demos and speed tests quote). The marks are as in 2.8: slots are
 V in the simulator; what a real RAM would give is C and I.
 
 ### 8.1 Charge the drawing engine in RAM slots, not pixels a second
-**Proposal: needs the owner's yes.**
+**Decided (owner, 2026-12-05): A.** Time model: V in the simulator; C and I for hardware.
 
 **Recommendation: charge each command by the slots it takes (the counter's rules), at one fixed rate of 14 million slots a
 second (2.016 ticks a slot, 889 a 2068 line), the same for every mode and CPU speed.** The 14 million is today's copy rate,
@@ -703,7 +703,7 @@ The choices:
   16-colour modes and fills stay slower than hardware, and the simulator cannot be used to size the RAM.
 
 ### 8.2 Charge the watch redraw
-**Proposal: needs the owner's yes.**
+**Decided (owner, 2026-12-05): A.** Time model: V in the simulator; C and I for hardware.
 
 **Recommendation: charge it as engine work in the same slots (8.1 A), counted by marked cell: a cell takes 16, 32, 32, 64, 64
 or 128 slots in modes 1 to 6, and the time is added to the engine's busy time when the cells are drawn (before a command, or at
