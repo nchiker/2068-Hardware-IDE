@@ -194,8 +194,10 @@ The plan's 11.8 average is confirmed. Its "about 14 million" while a line is dra
 512 x 15,750 = 8.06 MB/s. The review's 8.1 is confirmed as a **peak**. Sprites are drawn only above the lower band
 (`core/scld2.js:455`, V), so the frame average is 256 x 368 x 60.11 = 5.66 MB/s. Modes 1-4: peak 4.03, average 2.71.
 
-**Engine (C).** Invented rates: fill 28 million pixels a second, copy 14 million (`core/scld2.js:111`, V). In 256
-colours a copy reads 14 MB/s and writes 14 MB/s: 28 MB/s. A fill writes 28 MB/s. In 16 colours both are half.
+**Engine (C).** The study's rates: fill 28 million pixels a second, copy 14 million. In 256 colours a copy reads 14 MB/s and
+writes 14 MB/s: 28 MB/s. A fill writes 28 MB/s. In 16 colours both are half. (The simulator now charges one rate, 14 million
+RAM slots a second, `core/scld2.js` `SLOT_RATE`, 8.1; a 256-colour copy is the same, a fill takes half the time the old
+model gave it, so the engine's slots a line are 889 for both.)
 
 **CPU (C).** The old table's "up to 28 MB/s at 8x" (`GROUP_SPEC_SUMMARY.md:66`, V) counts one access every T-state.
 A Z80 memory cycle is 3 T, a fetch 4 T, so the bound is one access per 3 T: 1.18, 2.35, 4.70 and 9.41 million
@@ -296,12 +298,12 @@ from `node tools/slot-numbers.mjs` (11 s). Not tried on a Pi 400. Not designed o
   written; a half-covered word at an end of a 256-colour run is written with the byte lanes (no read); in 16 colours an
   odd end reads its word first (and a lone pixel is a read and a write). A letter is 8 rows of whole words (4 in 256
   colours, 2 in 16), read as well with OVER. Nothing is cached between pixels. The slots of a command are spread evenly
-  over the ticks the simulator keeps the engine busy (so the counter shows the engine's DEMAND at the invented rate, not what
+  over the ticks the engine is busy with it (so the counter shows the engine's DEMAND at the invented rate, not what
   the RAM would let it have).
 - **Processor:** one slot for each instruction fetch, memory read and memory write, on the line where it starts. Not
   counted: internal cycles, ports, a chunk that is unmapped or write-protected, and the stock display RAM `$4000-$7FFF`,
   which the study keeps in block RAM (2.1). `CPU_ALL` counts those too, for comparison.
-- **Watch:** the stock cells redrawn into the picture, counted apart and charged no time (the simulator charges none), so it
+- **Watch:** the stock cells redrawn into the picture, counted apart from the engine's commands (the chip charges it engine time, 8.2), so it
   has a frame total and no line.
 
 **Known counts** (all in the test, worked out by hand): a mode's display is 64, 128, 128, 256, 256, 512 slots on each of the
@@ -358,9 +360,9 @@ two. "Engine gets" is the share of its demand left at the worst line after the o
    there can be 16 on a line for at most 64 picture lines (64 of the 192 lines in modes 1-4, 32 of them in modes 5-6). The worst
    LINE is as the study says; the frame average is lower. Over a whole frame at 8x in mode 6 the engine gets 83% of its rate
    (C, 2.5: 71%), and at 4x 98%; in every other mode 99% or more (`tools/slot-numbers.mjs`, second table).
-4. **The engine's fill is half the study's.** The simulator charges fills at the copy rate (14 million pixels a second;
-   `FILL_RATE` in `core/scld2.js` is exported and never used), so a 256-colour fill asks 444 slots a line, not the 889 that the
-   study's "fill 28 million" gives. Copy agrees (889). In 16 colours both ask 444 (the study: "both are half").
+4. **The engine's fill was half the study's (found here; fixed 2026-12-05 by 8.1).** The simulator charged fills at the copy rate, so a
+   256-colour fill asked 444 slots a line, not 889. Now every command is charged by its slots at 14 million a second: fills,
+   copies and letters ask 889 slots a line while they run, in every mode (the numbers above were taken before the change).
 5. **In modes 1 and 2, BASIC's drawing is mostly the watch's, not the engine's.** A typed `*box 0,0,256,192` in mode 2 left
    the engine almost idle (5,728 slots in 304 frames, the report's letters): the ROM also writes stock memory and the chip follows it, so the work shows as watch slots. Only in
    modes 3-6, where there is no stock memory to follow, is the box the engine's (typed `*box 0,0,512,384` in mode 6: at
@@ -597,20 +599,20 @@ so a hidden sprite's touch would be lost.
 - Also already noted: the chip checks pixels as shown, the simulator at the frame's end (V `COMMANDS.md:141`).
 
 ### 6.2 The engine's speed is fixed in pixels; hardware works in RAM slots
-The simulator charges 28 million pixels a second for fills and 14 million for copies, in every mode and at every CPU
-speed (V `core/scld2.js:111`). In hardware:
+**Built (2026-12-05, 8.1 A).** The simulator charges the RAM slots each command takes at 14 million a second, in every mode and at every CPU
+speed (V `core/scld2.js` `SLOT_RATE`; it charged 28 and 14 million pixels a second before). In hardware:
 - 16-colour modes move twice the pixels per slot.
 - The engine slows when the display, sprites and CPU are busy (2.5).
 - **Suggestion:** state the engine's rate as "about one RAM word per two ticks when the RAM is free", and have the
   simulator charge by words. Or leave it, and say plainly that engine time differs between the three forms.
-  **Worked out with the slot counter's numbers in 8.1 (proposal, needs the owner's yes).**
+  **Decided and built: 8.1 A (the simulator charges words, at one rate).**
 
-### 6.3 The watch redraw costs nothing in the simulator
-V `core/scld2.js:29-30`; `SCLD2_REGISTERS.md:129-135`. In hardware a marked cell in modes 5-6 is 128 word writes, and
+### 6.3 The watch redraw is charged in the simulator (built 2026-12-05, 8.2 A)
+V `core/scld2.js` `viewCell`/`settleWatch`; `SCLD2_REGISTERS.md` (engine time). In hardware a marked cell in modes 5-6 is 128 word writes, and
 a whole stock screen 98,304: 96 lines of free slots, about 6 ms, at best (C: 768 x 128 / 1,024 a line). Marked cells
 are redrawn "before any command" (V `SCLD2_REGISTERS.md:136`), so **a command can wait several milliseconds for the
-watch first**. The simulator shows none of that.
-- **Suggestion A:** charge the watch in the simulator at the engine's write rate. **Worked out in 8.2 (proposal, needs the owner's yes).**
+watch first**. The simulator now shows that (8.2 A).
+- **Suggestion A:** charge the watch in the simulator at the engine's write rate. **Decided and built: 8.2 A.**
 - **Suggestion B:** redraw only the marked cells that the command is about to touch, and leave the rest for the
   once-a-frame pass. The engine already looks up each cell in the covered map; the mark is one more bit (I).
 
@@ -669,6 +671,7 @@ V in the simulator; what a real RAM would give is C and I.
 
 ### 8.1 Charge the drawing engine in RAM slots, not pixels a second
 **Decided (owner, 2026-12-05): A.** Time model: V in the simulator; C and I for hardware.
+**Built (2026-12-05, V):** the chip keeps its own always-on tally of the counter's rules and charges `ceil(slots x 2.016)` ticks (`core/scld2.js` `SLOT_RATE`; `tests/engine-time.mjs`); the slot counter stays a separate, off-by-default measurement that agrees with it. Not built or measured on hardware: whether real RAM gives the engine 14 million slots a second in the worst corner stays C and I (2.8); nothing is designed in an FPGA. Not tried on a Pi 400. The text below is the proposal as written; the table's times are what the simulator now does.
 
 **Recommendation: charge each command by the slots it takes (the counter's rules), at one fixed rate of 14 million slots a
 second (2.016 ticks a slot, 889 a 2068 line), the same for every mode and CPU speed.** The 14 million is today's copy rate,
@@ -704,6 +707,7 @@ The choices:
 
 ### 8.2 Charge the watch redraw
 **Decided (owner, 2026-12-05): A.** Time model: V in the simulator; C and I for hardware.
+**Built (2026-12-05, V):** each cell the watch draws adds 16/32/32/64/64/128 slots, charged once per batch as engine busy time (`settleWatch`); a mode write, view change or watch-on leaves the engine busy for the whole stock-view redraw (the owner kept this). Not measured on hardware: the real arbitration between the watch's writes, the display and the CPU (C and I). Not tried on a Pi 400.
 
 **Recommendation: charge it as engine work in the same slots (8.1 A), counted by marked cell: a cell takes 16, 32, 32, 64, 64
 or 128 slots in modes 1 to 6, and the time is added to the engine's busy time when the cells are drawn (before a command, or at

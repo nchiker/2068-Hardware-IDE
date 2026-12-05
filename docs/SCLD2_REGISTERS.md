@@ -128,10 +128,22 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 ## Also agreed (2026-11-30, after the base and feasibility reviews; not built)
 - **Interrupts and waits:** the chip makes the interrupt, and stops counting its length while it holds the processor,
   so a wait cannot lose it. One command must take less than a frame. The simulator lengthens the request by the wait.
-  **That rule is about commands only. Redrawing the watched stock view is not charged any engine time in the
-  simulator** (owner, 2026-12-01, after the D1 code review: say it and measure it). **Decided 2026-12-05 (owner, `FPGA_ARCHITECTURE.md` 8.1 and 8.2, A and A): the engine's time is the RAM slots a command takes at 14 million slots a second (2.016 ticks a slot), and the watch redraw is charged at the same rate by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). Time model: V in the simulator; C and I for hardware. Being built; the paragraph above is the old model until then.** A program that rewrites the whole
-  stock screen every frame in mode 6 makes the chip write 196,608 picture pixels a frame: **an estimate** (the D1
-  reviewer's) of about 14 ms at the **invented** copy rate, nearly a whole frame of engine and video-memory time
+  **Engine time (owner, 2026-12-05, `FPGA_ARCHITECTURE.md` 8.1 and 8.2, A and A; built).** A command keeps the engine busy
+  for the RAM slots it takes (one slot = one access to one 16-bit word of the picture's RAM; the counting rules are
+  `core/slot-count.js`'s and `FPGA_ARCHITECTURE.md` 2.8's) at one **invented** rate of 14 million slots a second (2.016
+  ticks a slot, 889 slots a 2068 line), the same in every mode and at every CPU speed. A whole-picture fill takes 7.0 ms
+  in mode 6, 1.8 ms in mode 2, 3.5 ms in mode 5; a whole-picture copy 14.0 ms in mode 6 and 7.0 ms in mode 5; a letter
+  2.3 us in mode 2 (4.6 us with OVER). Questions `$83` (touches) and the screen question read no video RAM: no time;
+  `$84` (overlap) is charged the shape words it reads. **Redrawing the watched stock view is engine work at the same
+  rate**, by cell: 16, 32, 32, 64, 64, 128 slots a cell in modes 1-6 (a whole stock screen 24,576 slots in mode 2,
+  1.8 ms; 98,304 in mode 6, 7.0 ms; 20 changed cells 0.04 and 0.18 ms). It is added to the engine's busy time when the
+  cells are drawn: before a command or question, at the frame's flush, when a held cell is released, a clear's colour
+  bytes (charged together when the bank closes or the engine is next asked), and a pixel told (1 slot in 256 colours, 2 in 16).
+  So a `*MODE`, a view change or turning the watch on (each redraws the whole stock view) leaves the engine busy
+  for that time, and a command after it waits up to 7 ms in mode 6 (`$47`, `$46` and the parameter registers wait too).
+  Time model: V in the simulator; what real RAM would give is C and I, not measured. Not tried on a Pi 400.
+  The earlier model (pixels a second; the watch free; owner 2026-12-01) is gone. A program that rewrites the whole
+  stock screen every frame in mode 6 makes the chip write 98,304 slots a frame (7.0 ms of the engine's time)
   (`MACHINE_PLAN.md` 4.4 D).
 - **Watch is batched:** a stock write only marks its cell (768 marks); marked cells are redrawn at a set rate, and
   before any command or question reads the picture. The picture may lag about a frame. Turning watch on, a view
@@ -382,7 +394,7 @@ The view offset says which picture pixel is at the top left, wrapping; it takes 
 both bytes of a value are written (high byte last). It moves the whole picture, windows and stock view included.
 
 ## Not settled by this list
-Engine speed (the plan proposes 28 million pixels a second filling, 14 million copying), the order of engine,
+Engine speed beyond the simulator's 14 million slots a second (`FPGA_ARCHITECTURE.md` 8.1; real RAM not measured), the order of engine,
 watch and processor writes that meet (not promised), memory sharing, video output, FPGA size and Pi 400 speed.
 
 **Built differently, or settled, in step D2 (2026-12-03; V = checked by `tests/scld2-text64.mjs`):**

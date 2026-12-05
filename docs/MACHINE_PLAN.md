@@ -226,7 +226,7 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
   **FPGA (not designed or measured):** the chip's engine draws a letter of 64 pixels and copies whole cells with
   their records; two 768-bit mark sets (marked, held) and a settled flag per cell; the cell records (768 x 3 bytes)
   in block RAM read by the display for `FLASH`; the bank's open/close signal from the door part. Engine speed is
-  invented (14 million pixels a second for letters and copies). Not tried on a Pi 400.
+  invented (14 million RAM slots a second, `FPGA_ARCHITECTURE.md` 8.1). Not tried on a Pi 400.
 - **B2:** windows **as streams, in the QL's style** (owner, 2026-11-30): `*window #n,left,top,width,height` opens stream n (4-15) on a chip window; `PRINT #n` carries colours and `AT`; a window keeps its colours; `*cls #n[,part]` (QL parts 0-4), `*scroll #n,rows`, `*pan #n,columns`; full windows scroll silently; `NEW` and `*mode` close them. The stock view's place. Details: `STATUS.md`, B2 section.
   **Built 2026-12-01 (simulator):** `*window #n,left,top,width,height` (streams 4-15, modes 1 and 2), `*cls #n[,part]`,
   `*scroll #n,rows`, `*pan #n,columns` in command bank 2 (`rom-ext/commands/bank-f2.asm`), with the window driver
@@ -337,9 +337,9 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     | the same with one window open | 0.79, 0.81 | 0.82 |
     | copying a 640 x 240 / 640 x 480 frame to a canvas (the call only) | - | 0.085 / 0.157 |
     These are the computer's time for the simulator's work. The 2068's wait for that scroll at the chip's **invented**
-    14 million pixels a second is 13.75 ms (192,512 pixels), under a frame; a full clear or a one-row command-2 scroll
-    is 196,608 pixels, 14.0 ms. That "under a frame" covers commands only: **redrawing the watched stock view is not
-    charged any engine time** (below).
+    14 million RAM slots a second (since 2026-12-05) is 13.75 ms for the copy (192,512 pixels = 192,512 slots read and written as
+    words); a full clear is 98,304 slots, 7.0 ms; a whole-picture copy 196,608 slots, 14.0 ms. Redrawing the watched stock view
+    is charged at the same rate (below).
   - **The watched stock view, mode 6** (speed row added after the code review; it measures **the simulator only**):
     watch on, the whole stock screen (6,912 bytes) written before every frame, one whole frame, picture drawn:
     2.69 and 2.64 ms in Node (two runs), 2.93 ms in headless Chrome, against 1.67, 1.69 and 1.74 ms for the plain mode
@@ -359,10 +359,9 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     flip-flops, and 3 bytes and two operations to save the clearing colours. Outside: video memory in a RAM chip (192K a picture, 512K in
     all; the review suggests a 16-bit 10 ns one), because block RAM is too small. Video output: two lines for each 2068
     line (896 x 524, 60.11 Hz is the review's proposal); about 28 MB/s of reads while a mode 6 line is shown
-    (calculated, `STEP_D_REVIEW.md` 8). **The watched stock view is engine work too, and the simulator charges no time
-    for it** (owner's choice: said and measured, not charged): in modes 5 and 6 one marked stock cell is 256 picture
-    pixels (4 times modes 1 and 2), so a stock screen rewritten whole each frame is 196,608 pixel writes a frame, **an
-    estimate** (the D1 reviewer's) of about 14 ms at the **invented** copy rate. A real chip would share that time and
+    (calculated, `STEP_D_REVIEW.md` 8). **The watched stock view is engine work too, and since 2026-12-05 the simulator charges it** (owner, 8.2 A): in modes 5 and 6 a
+    marked stock cell is 64 and 128 slots (modes 1-6: 16, 32, 32, 64, 64, 128), so a stock screen rewritten whole each frame is 98,304
+    slots in mode 6, 7.0 ms at the **invented** 14 million slots a second (it was the D1 reviewer's 14 ms estimate in pixels). A real chip would share that time and
     that video memory with commands and the display; whether it keeps up, or the view lags more, is not designed or
     measured. D2 turns watch on in modes 3-6, so BASIC will meet this. **Not designed:** how the display, the engine and the processor share that
     chip, the video output and its clock, the FPGA's size. **Not measured:** the real engine speed. Not tried on a Pi
