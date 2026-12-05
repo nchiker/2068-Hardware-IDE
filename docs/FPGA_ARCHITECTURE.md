@@ -603,13 +603,14 @@ speed (V `core/scld2.js:111`). In hardware:
 - The engine slows when the display, sprites and CPU are busy (2.5).
 - **Suggestion:** state the engine's rate as "about one RAM word per two ticks when the RAM is free", and have the
   simulator charge by words. Or leave it, and say plainly that engine time differs between the three forms.
+  **Worked out with the slot counter's numbers in 8.1 (proposal, needs the owner's yes).**
 
 ### 6.3 The watch redraw costs nothing in the simulator
 V `core/scld2.js:29-30`; `SCLD2_REGISTERS.md:129-135`. In hardware a marked cell in modes 5-6 is 128 word writes, and
 a whole stock screen 98,304: 96 lines of free slots, about 6 ms, at best (C: 768 x 128 / 1,024 a line). Marked cells
 are redrawn "before any command" (V `SCLD2_REGISTERS.md:136`), so **a command can wait several milliseconds for the
 watch first**. The simulator shows none of that.
-- **Suggestion A:** charge the watch in the simulator at the engine's write rate.
+- **Suggestion A:** charge the watch in the simulator at the engine's write rate. **Worked out in 8.2 (proposal, needs the owner's yes).**
 - **Suggestion B:** redraw only the marked cells that the command is about to touch, and leave the rest for the
   once-a-frame pass. The engine already looks up each cell in the covered map; the mark is one more bit (I).
 
@@ -659,3 +660,72 @@ In order of cost:
 
 The review's own list (`FEASIBILITY_REVIEW.md:38-39`, V) has the same items; this adds the order and the split between
 no-hardware and hardware steps.
+
+## 8. Proposals that need the owner's yes
+Two changes to how the simulator charges the engine's time, written from the slot counter's numbers (2.8). **Nothing here is built.**
+Both are about the simulator's TIME model, which programs see through the engine's busy bit and the waits on its registers.
+Each is a decision for the owner (it changes numbers that docs, demos and speed tests quote). The marks are as in 2.8: slots are
+V in the simulator; what a real RAM would give is C and I.
+
+### 8.1 Charge the drawing engine in RAM slots, not pixels a second
+**Proposal: needs the owner's yes.**
+
+**Recommendation: charge each command by the slots it takes (the counter's rules), at one fixed rate of 14 million slots a
+second (2.016 ticks a slot, 889 a 2068 line), the same for every mode and CPU speed.** The 14 million is today's copy rate,
+moved from pixels to slots, so a 256-colour copy takes exactly the time it takes now; fills and the 16-colour modes become faster,
+as the hardware would be, and the number does not move with the display, the sprites or the CPU. It is also a rate the
+FPGA can always meet at two slots a tick, and at one slot a tick in every case but the worst corner (mode 6, 16 sprites, a loop
+of memory accesses at 4x or 8x: 84% and 53% of it on that line, 83% over a frame at 8x; 2.8). Say so in the docs, as 6.2 suggests.
+
+What changes (V, from the counter; the times are slots x 2.016 ticks):
+
+| Command | Today (pixels at 14 M a second) | Proposed |
+|---|---|---|
+| Full-screen fill, mode 6 (196,608 pixels) | 14.0 ms | 98,304 slots: 7.0 ms |
+| Full-screen fill, mode 2 (49,152 pixels) | 3.5 ms | 24,576 slots: 1.8 ms |
+| Full-screen fill, mode 5 (16 colours) | 14.0 ms | 49,152 slots: 3.5 ms |
+| Full-screen copy, mode 6 | 14.0 ms | 196,608 slots: 14.0 ms (unchanged) |
+| Full-screen copy, mode 5 | 14.0 ms | 98,304 slots: 7.0 ms |
+| A letter, mode 2 / mode 5 / with OVER in mode 2 | 4.6 us | 32 / 16 / 64 slots: 2.3 / 1.1 / 4.6 us |
+
+The choices:
+- **A (recommended): slots at a fixed rate.** Cost: the counting rules (the hooks already in `core/scld2.js` for the counter; about 25 lines, I) become the simulator's own and always run; the cost is one addition a fill or copy line and a few for a
+  pixel, no wrapped bus. Programs' timing stays the same in every mode and at every CPU speed, so demos and tests stay
+  repeatable. Unknown: how many speed numbers in `STATUS.md`, `COMMANDS.md` and the speed tests move (every fill, every 16-colour
+  command, every letter): it is found by running the suite after the change, and has not been counted. Not tried on a Pi 400.
+- **B: slots at the rate the RAM would give, line by line** (display, sprites and the processor taken off 1,792 first).
+  It is the hardware's own behaviour and shows the corner above. Cost: the counter always on, the bus wrapped always (a test and an
+  addition on every memory access, which slows the core), the engine's time then depends on mode, sprites and CPU speed, so the
+  same program takes different times on the same machine in different modes, and speed tests need a mode and a speed in
+  their names. It models arbitration the study has only designed on paper (2.6, I). Not recommended before the FPGA design is
+  measured.
+- **C: leave pixels a second**, and say plainly (6.2) that the engine's time differs between the three forms. Cost: nothing now;
+  16-colour modes and fills stay slower than hardware, and the simulator cannot be used to size the RAM.
+
+### 8.2 Charge the watch redraw
+**Proposal: needs the owner's yes.**
+
+**Recommendation: charge it as engine work in the same slots (8.1 A), counted by marked cell: a cell takes 16, 32, 32, 64, 64
+or 128 slots in modes 1 to 6, and the time is added to the engine's busy time when the cells are drawn (before a command, or at
+the frame's flush).** The simulator draws the watched cells for nothing today (`core/scld2.js:29-30`, `SCLD2_REGISTERS.md:129-135`),
+while the register document says marked cells are redrawn "before any command".
+
+What it costs, measured (V): redrawing the whole stock screen is 24,576 slots in mode 2 and 98,304 in mode 6 (a machine-code loop that
+rewrites all of `$4000-$5AFF` every frame: 24,576 and 98,304 slots a frame at 8x; 18,842 and 75,366 at 1x, where one `LDIR` of the
+screen takes 2.5 frames). At 889 slots a line that is 27.6 lines (1.8 ms) in mode 2 and 110.6 lines (7.0 ms, 42% of a frame)
+in mode 6. A program that changes 20 cells a frame costs 640 slots in mode 2 and 2,560 in mode 6: 0.04 and 0.18 ms. So only
+programs that rewrite most of the screen are touched, and they would now find the engine busy for up to 7 ms after the rewrite.
+A `CLS` in mode 2 redraws all 768 cells too (the chip fills each cell): 24,576 slots, 1.8 ms.
+
+The choices:
+- **A (recommended): charge marked cells at the same rate.** Cost: the cell count is known (the marked and held lists); one
+  addition when cells are drawn. A command that follows a big rewrite waits (up to 7 ms in mode 6), as the hardware's engine
+  would. Visible effects: programs using the watch in modes 3-6 with commands will run slower after whole-screen rewrites;
+  `waits` in the chip's statistics rise. Unknown: which demos or tests rewrite the whole stock screen and then use `*` commands
+  (not searched). If 8.1 is not accepted, charge each marked cell by its pixels at today's 14 million a second instead
+  (mode 6: 256 pixels a cell x 768 cells = 196,608 pixels, 14 ms for the whole screen).
+- **B: redraw only the cells the command is about to touch** (6.3 B) and leave the rest for the frame's pass. Charges less and
+  waits less, but a program can see a picture that is not up to date inside a command's window, which is a behaviour change, and the
+  engine needs a bit a cell for "touched by this command" (I, not designed).
+- **C: leave it free**, and write in `SCLD2_REGISTERS.md` that the watch costs no time in the simulator and up to 7 ms on an
+  FPGA. Cost: nothing now; a program tuned to the simulator may stall on hardware.
