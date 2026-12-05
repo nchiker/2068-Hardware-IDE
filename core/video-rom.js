@@ -17,6 +17,7 @@
 "use strict";
 
 import { STARTUP } from './doors.js';
+import { tagsFor, chunkTags, bankTags, VIDEO_RANGES } from './slow-door.js';
 
 const CHUNK = 0x2000, BOTH = 0b11, SLOT1 = 1;
 
@@ -30,6 +31,8 @@ export function createVideoRom({ image, bank, bigBanks = null, table, doors, map
   if (bigBanks && (bigBanks.length !== 2 || bigBanks.some((b) => b.length !== CHUNK))) throw new Error('two more screen banks of 8K, for 64 columns');
   const views = [Uint8Array.from(image.subarray(0, CHUNK)), Uint8Array.from(image.subarray(CHUNK))];
   const bankViews = [bank, ...(bigBanks ?? [])].map((b) => Uint8Array.from(b));
+  // The slow door's tags (core/slow-door.js): the same bytes as stock in chunk 0, and each bank's copy of the pause loop.
+  const slowViews = chunkTags(tagsFor(2 * CHUNK, VIDEO_RANGES)), bankSlow = bankViews.map((b) => bankTags(b).tags);
   let bus = null, on = keepOn, shown = false, mapped = false;
   const seen = { shows: 0, errors: 0 };                       // for tests
 
@@ -59,9 +62,9 @@ export function createVideoRom({ image, bank, bigBanks = null, table, doors, map
     mapMemory(map) {
       mapped = on && doors.homeIn(BOTH, false);
       if (!mapped) { if (shown) { shown = false; part.onShown?.(false); } return; }
-      map.read[0] = views[0];
-      if (shown) map.read[SLOT1] = bankViews[part.image];
-      else if (mapper === null || mapper.command === null) map.read[SLOT1] = views[1];
+      map.read[0] = views[0]; map.slow[0] = slowViews[0];
+      if (shown) { map.read[SLOT1] = bankViews[part.image]; map.slow[SLOT1] = bankSlow[part.image]; }
+      else if (mapper === null || mapper.command === null) { map.read[SLOT1] = views[1]; map.slow[SLOT1] = slowViews[1]; }
     },
   };
   return part;

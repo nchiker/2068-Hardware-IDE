@@ -2,6 +2,8 @@
 // Port $F4 bit n moves chunk n out of HOME; port $FF bit 7 (the "exrom" signal) picks EXROM or DOCK.
 "use strict";
 
+import { tagsFor, chunkTags, HOME_RANGES, EX_RANGES } from './slow-door.js';
+
 const HOME_SIZE = 0x4000, EXROM_SIZE = 0x2000, CHUNK = 0x2000;
 
 export function createMemory({ homeRom, exRom, videoWatcher }) {
@@ -10,6 +12,8 @@ export function createMemory({ homeRom, exRom, videoWatcher }) {
   const home = Uint8Array.from(homeRom), ex = Uint8Array.from(exRom), ram = new Uint8Array(0x10000);
   const views = (buffer) => Array.from({ length: buffer.length / CHUNK }, (_, i) => buffer.subarray(i * CHUNK, (i + 1) * CHUNK));
   const homeViews = views(home), ramViews = views(ram);
+  // The slow door's tags for the stock images (docs/STEP_H_PLAN.md, section 2).
+  const homeSlow = chunkTags(tagsFor(HOME_SIZE, HOME_RANGES)), [exSlow] = chunkTags(tagsFor(EXROM_SIZE, EX_RANGES));
   let bus, f4 = 0;
   const noPages = () => new Array(8).fill(null);
   let savedRam = noPages();                      // RAM that a cartridge's HOME chunks were copied over
@@ -71,10 +75,10 @@ export function createMemory({ homeRom, exRom, videoWatcher }) {
         if (f4 & (1 << c)) {
           const page = bus.signals.exrom ? device.exCart[c] : device.dock[c];
           if (page !== null) show(c, page);
-          else if (bus.signals.exrom) map.read[c] = ex;  // the 8K EXROM shows in every chunk
+          else if (bus.signals.exrom) { map.read[c] = ex; map.slow[c] = exSlow; }  // the 8K EXROM shows in every chunk
         } else if (c < 2) {
           if (device.homeCart[c] !== null) show(c, device.homeCart[c]);
-          else map.read[c] = homeViews[c];
+          else { map.read[c] = homeViews[c]; map.slow[c] = homeSlow[c]; }
         } else {
           map.read[c] = map.write[c] = ramViews[c];
           if (c === 2 || c === 3) map.watch[c] = videoWatcher;   // display RAM: let the beam catch up first

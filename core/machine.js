@@ -69,7 +69,7 @@ export function createMachine(options) {
   return {
     bus, cpu, memory, video: screen, keyboard, sound, tape,
     // Both can be changed while the machine runs.
-    setSpeed(multiple) { bus.setSpeed(multiple); tape.followClock(); },
+    setSpeed(multiple) { bus.setSpeed(multiple); },
     setContention(choice) { bus.setContention(model(choice)); },
     // A .dck file. Returns null, or why it could not be read. The ROM looks for a cartridge at reset.
     insertCartridge(bytes) {

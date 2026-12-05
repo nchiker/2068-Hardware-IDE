@@ -4,7 +4,7 @@
 
 import { createZ80 } from './z80.js';
 import { waitTicks } from './contention.js';
-import { ticksPerT } from './clock.js';
+import { ticksPerT, TICKS_PER_VT } from './clock.js';
 
 const CHUNKS = 8, CHUNK_SIZE = 0x2000;
 
@@ -13,7 +13,8 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   const open = new Uint8Array(CHUNK_SIZE).fill(0xFF);        // nothing drives the data bus
   const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
   // fast[c] = 1: invented memory is mapped there, which the video chip does not delay.
-  const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS), fast: new Uint8Array(CHUNKS) };
+  // slow[c]: the slow door's tags beside read[c] (a Uint8Array of 8K, 1 = run at 1x), or null when nothing there is tagged.
+  const map = { read: new Array(CHUNKS), write: new Array(CHUNKS), watch: new Array(CHUNKS), fast: new Uint8Array(CHUNKS), slow: new Array(CHUNKS).fill(null) };
   const readPort = new Array(256).fill(null), writePort = new Array(256).fill(null);
   const undelayed = new Uint8Array(256);                     // ports of invented hardware the video chip leaves alone
 
@@ -28,14 +29,24 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     devices, map, open, sink,
     ticks: 0,
     frameStart: 0,                                           // tick at which the current frame began
-    speed,                                                   // as chosen
-    clockDiv: ticksPerT(speed),                              // ticks per CPU T-state now (a tape can slow it)
+    speed,                                                   // the ceiling: as chosen in the app
+    setting: speed,                                          // the speed register's value as a multiple ($08), at most the ceiling
+    tapePlaying: false,                                      // a tape plays: 1x (set by the tape deck)
+    base: speed,                                             // the speed in effect outside the slow door
+    clockDiv: ticksPerT(speed),                              // ticks per CPU T-state now
     contention,                                              // change it with setContention
     setContention(next) { bus.contention = next; refreshDelays(); },
-    setSpeed(multiple) { bus.clockDiv = ticksPerT(multiple); bus.speed = multiple; },
+    // The ceiling, from the app's panel; the register's value goes with it.
+    setSpeed(multiple) { ticksPerT(multiple); bus.speed = multiple; bus.setting = multiple; applyClock(); },
+    // The speed register: a multiple, at most the ceiling.
+    setSetting(multiple) { bus.setting = Math.min(multiple, bus.speed); applyClock(); },
+    setTapePlaying(playing) { if (bus.tapePlaying !== playing) { bus.tapePlaying = playing; applyClock(); } },
+    // The one place that works out the speed in effect: 1x while a tape plays or an instruction from a tagged byte
+    // runs, else the register's value up to the ceiling.
+    effective() { return slowNow ? 1 : bus.base; },
     signals: { exrom: false },                               // port $FF bit 7: which bank a paged chunk shows
     remap() {
-      for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; map.fast[c] = 0; }
+      for (let c = 0; c < CHUNKS; c++) { map.read[c] = open; map.write[c] = sink; map.watch[c] = null; map.fast[c] = 0; map.slow[c] = null; }
       for (const d of devices) d.mapMemory?.(map, bus);      // slot order: a later device wins
       refreshDelays();
     },
@@ -68,6 +79,22 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
     peek: (addr) => map.read[addr >>> 13][addr & 0x1FFF],
   };
 
+  // The clock. slowNow: the instruction running comes from a tagged byte. A change down to 1x waits for the next video
+  // T-state edge (ticks rounded up to a multiple of 8), so stock code meets the video chip on the same grid as on a
+  // real 2068; a change up waits for nothing. gate: the CPU could run above 1x, so a fetch must look at the tag.
+  let slowNow = false, gate = speed > 1;
+  const setDiv = (div) => {
+    if (div === TICKS_PER_VT && bus.clockDiv !== div) bus.ticks = Math.ceil(bus.ticks / TICKS_PER_VT) * TICKS_PER_VT;
+    bus.clockDiv = div;
+  };
+  function applyClock() {
+    bus.base = bus.tapePlaying ? 1 : Math.min(bus.setting, bus.speed);
+    gate = bus.base > 1;
+    if (!gate) slowNow = false;
+    setDiv(ticksPerT(slowNow ? 1 : bus.base));
+  }
+  const tagChange = (slow) => { slowNow = slow; setDiv(ticksPerT(slow ? 1 : bus.base)); };
+
   const isContended = (addr) => bus.contention !== null && bus.contention.chunks[addr >>> 13] === 1;
   // Memory cycles are delayed by address, unless invented memory is mapped there. Ports go by address alone.
   const isDelayed = (addr) => delayed[addr >>> 13] === 1;
@@ -98,6 +125,10 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   const cpuBus = {
     fetch(addr) {
       if (watched !== null && watched[addr] === 1) tell(addr);
+      if (gate) {                                              // the slow door: this opcode's tag sets the speed
+        const tags = map.slow[addr >>> 13], slow = tags !== null && tags[addr & 0x1FFF] === 1;
+        if (slow !== slowNow) tagChange(slow);
+      }
       if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(4);
@@ -156,6 +187,8 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   bus.reset = () => {
     bus.cpu.reset();
     bus.signals.exrom = false;
+    bus.setting = bus.speed;                                 // reset puts the speed register back to the ceiling
+    applyClock();
     for (const d of devices) d.reset?.();
     bus.remap();
   };

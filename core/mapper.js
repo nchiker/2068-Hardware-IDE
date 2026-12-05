@@ -78,12 +78,14 @@ export function createMapper({ banks = 0, systemBanks = 0, video = null, command
         map.write[c] = view && !(protect & (1 << c)) ? view : bus.sink;
         map.watch[c] = view && isVideo(slots[c]) ? watcher : null;
         map.fast[c] = 1;
+        map.slow[c] = null;
       }
       if (command !== null && !hidden) {
         map.read[1] = romViews[command] ?? bus.open;
         map.write[1] = bus.sink;
         map.watch[1] = null;
         map.fast[1] = 1;
+        map.slow[1] = null;
       }
     },
     // What a slot shows, for the memory map; null when it is the stock machine's.

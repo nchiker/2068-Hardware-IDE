@@ -8,7 +8,7 @@
 "use strict";
 
 import { parseTape, createTape, startTape, rearmTape, resetTape, earLevel } from './tsrun/tape.js';
-import { TICKS_PER_VT, MASTER_HZ, ticksPerT } from './clock.js';
+import { TICKS_PER_VT, MASTER_HZ } from './clock.js';
 
 const HZ = MASTER_HZ / TICKS_PER_VT;
 const POLL_READS = 8, POLL_GAP_T = 256;                    // this many closely spaced reads look like a loader
@@ -54,21 +54,19 @@ export function createTapeDeck({ sound }) {
     if (poll.count >= POLL_READS) { const first = poll.firstT; poll.count = 0; startTape(tape, first); }
   }
 
-  function followClock() {
-    bus.clockDiv = tape.state === 'playing' ? TICKS_PER_VT : ticksPerT(bus.speed);
-  }
+  // While a tape plays the CPU is at 1x: the bus works out the speed in effect (core/bus.js).
+  const followClock = () => bus.setTapePlaying(tape.state === 'playing');
 
   const deck = {
     name: 'tape',
     get state() { return tape.state; },                    // empty, ready, playing, blocked, done
     get slowedClock() { return tape.state === 'playing' && bus.speed > 1; },
-    followClock,
     attach(b) {
       bus = b;
       memory = bus.devices.find((d) => d.name === 'memory');
       video = bus.devices.find((d) => d.isVideo);
     },
-    reset() { resetTape(tape); resetPoll(now(bus.ticks)); },
+    reset() { resetTape(tape); resetPoll(now(bus.ticks)); followClock(); },
     // Returns null, or why the file could not be read.
     insert(bytes) {
       const parsed = parseTape(bytes);
