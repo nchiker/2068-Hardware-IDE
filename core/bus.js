@@ -9,7 +9,8 @@ import { ticksPerT, TICKS_PER_VT } from './clock.js';
 const CHUNKS = 8, CHUNK_SIZE = 0x2000;
 
 // speed: the CPU as a multiple of stock (1, 2, 4, 8).
-export function createBus(devices, { speed = 1, contention = null } = {}) {
+// slowDoor: false turns the slow door off (for the comparison suite, to show that it sees the door's work: tests only).
+export function createBus(devices, { speed = 1, contention = null, slowDoor = true } = {}) {
   const open = new Uint8Array(CHUNK_SIZE).fill(0xFF);        // nothing drives the data bus
   const sink = new Uint8Array(CHUNK_SIZE);                   // writes that go nowhere
   // fast[c] = 1: invented memory is mapped there, which the video chip does not delay.
@@ -21,7 +22,9 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   // delayed[c] = 1: memory cycles in chunk c wait for the video chip. Worked out when the mapping or the delay
   // model changes, so that a memory cycle only has to look it up.
   const delayed = new Uint8Array(CHUNKS);
+  const tagged = new Uint8Array(CHUNKS);                     // tagged[c] = 1: chunk c has slow tags
   const refreshDelays = () => {
+    for (let c = 0; c < CHUNKS; c++) tagged[c] = map.slow[c] !== null ? 1 : 0;
     for (let c = 0; c < CHUNKS; c++) delayed[c] = bus.contention !== null && bus.contention.chunks[c] === 1 && map.fast[c] === 0 ? 1 : 0;
   };
 
@@ -82,18 +85,22 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   // The clock. slowNow: the instruction running comes from a tagged byte. A change down to 1x waits for the next video
   // T-state edge (ticks rounded up to a multiple of 8), so stock code meets the video chip on the same grid as on a
   // real 2068; a change up waits for nothing. gate: the CPU could run above 1x, so a fetch must look at the tag.
-  let slowNow = false, gate = speed > 1;
+  let slowNow = false, gate = slowDoor && speed > 1;
   const setDiv = (div) => {
     if (div === TICKS_PER_VT && bus.clockDiv !== div) bus.ticks = Math.ceil(bus.ticks / TICKS_PER_VT) * TICKS_PER_VT;
     bus.clockDiv = div;
   };
   function applyClock() {
     bus.base = bus.tapePlaying ? 1 : Math.min(bus.setting, bus.speed);
-    gate = bus.base > 1;
+    gate = slowDoor && bus.base > 1;
     if (!gate) slowNow = false;
     setDiv(ticksPerT(slowNow ? 1 : bus.base));
   }
-  const tagChange = (slow) => { slowNow = slow; setDiv(ticksPerT(slow ? 1 : bus.base)); };
+  // The tag of the opcode at addr, when the last one was tagged or this chunk has tags (kept out of fetch(), for speed).
+  function retag(addr) {
+    const tags = map.slow[addr >>> 13], slow = tags !== null && tags[addr & 0x1FFF] === 1;
+    if (slow !== slowNow) { slowNow = slow; setDiv(ticksPerT(slow ? 1 : bus.base)); }
+  }
 
   const isContended = (addr) => bus.contention !== null && bus.contention.chunks[addr >>> 13] === 1;
   // Memory cycles are delayed by address, unless invented memory is mapped there. Ports go by address alone.
@@ -125,10 +132,7 @@ export function createBus(devices, { speed = 1, contention = null } = {}) {
   const cpuBus = {
     fetch(addr) {
       if (watched !== null && watched[addr] === 1) tell(addr);
-      if (gate) {                                              // the slow door: this opcode's tag sets the speed
-        const tags = map.slow[addr >>> 13], slow = tags !== null && tags[addr & 0x1FFF] === 1;
-        if (slow !== slowNow) tagChange(slow);
-      }
+      if (gate && (slowNow || tagged[addr >>> 13] === 1)) retag(addr);   // the slow door: this opcode's tag sets the speed
       if (isDelayed(addr)) wait();
       const value = map.read[addr >>> 13][addr & 0x1FFF];
       pass(4);

@@ -70,6 +70,8 @@ RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
         jp strdrv
 names:  db "tape",0
         dw tape
+        db "speed",0            ; step H: after the hot words, which are in F0 (the search stops at the first bank with the name)
+        dw speedcmd
         db 0
 
 ; Two more doors, for an armed "c:" SAVE (the command hardware: core/command-hw.js). Stock's SAVE asks "Start tape, then press any key" and waits
@@ -1577,6 +1579,43 @@ erase:  CALLSTOCK EXPRN
         DONE
 .bad:   ld l,REPORTF            ; a name that is too long
         GOSTOCK RAISE
+; *speed 1|2|4|8: the CPU at that many times stock, up to the speed chosen in the app; a larger number is the app's speed (silently).
+; *speed alone: back to the app's speed. Registers $08 (written) and $09 (the app's speed); 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x. Any other number: B.
+SPEEDREG   equ $08
+CEILINGREG equ $09
+speedcmd:
+        ld hl,(CHADD)
+.skip:  ld a,(hl)
+        cp ' '
+        jr nz,.look
+        inc hl
+        jr .skip
+.look:  cp ':'
+        jr z,.alone
+        cp ENTER
+        jr z,.alone
+        NUMBER
+        call ends
+        TAKEBYTE
+        ld c,a
+        ld b,3                  ; B = the register value for the number A: 8 -> 3, 4 -> 2, 2 -> 1, 1 -> 0
+        ld a,8
+.find:  cp c
+        jr z,.set
+        srl a
+        dec b
+        jp m,outofrange
+        jr .find
+.set:   ld c,b
+.put:   ld b,SPEEDREG
+        call setreg
+        DONE
+.alone: call ends
+        ld a,CEILINGREG
+        call getreg
+        ld c,a
+        jr .put
+
 tape:   call ends
         call fitted
         jp nz,refused

@@ -16,9 +16,9 @@ import { TICKS_PER_FRAME, TICKS_PER_VT } from './clock.js';
 export const DEFAULT_IRQ_HOLD = 32;
 
 // options: homeRom, exRom, speed (CPU, 1 2 4 or 8 times stock), contention ('measured' | 'fuse' | 'none' or a
-// model object), irqHold, video(scld) to wrap or replace the video device, extra: more devices.
+// model object), slowDoor (false: the slow door off, tests only), irqHold, video(scld) to wrap or replace the video device, extra: more devices.
 export function createMachine(options) {
-  const { homeRom, exRom, speed = 1, contention = 'measured', irqHold = DEFAULT_IRQ_HOLD, video, extra = [] } = options;
+  const { homeRom, exRom, speed = 1, contention = 'measured', irqHold = DEFAULT_IRQ_HOLD, video, extra = [], slowDoor = true } = options;
   const model = (choice) => (typeof choice === 'string' ? createContention(choice) : choice);
   let memory, screen;
   const scld = createScld({ ramOf: () => memory.ram });
@@ -31,7 +31,7 @@ export function createMachine(options) {
   // Slot order. Memory first, so a later device can map over it. Ports are first come: devices that decode a
   // whole low byte (memory $F4, sound $F5 $F6) must precede the video chip, whose border takes ANY even port.
   const bus = createBus([memory, sound, screen, keyboard, tape, ...extra], {
-    speed, contention: model(contention),
+    speed, contention: model(contention), slowDoor,
   });
   const cpu = bus.cpu, state = cpu.state;
   let requestUntil = 0;                       // the interrupt request is up while ticks < this

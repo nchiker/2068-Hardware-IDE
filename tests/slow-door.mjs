@@ -4,6 +4,7 @@ import { createMachine } from '../core/machine.js';
 import { machineFor, PRESETS } from '../core/config.js';
 import { TICKS_PER_VT } from '../core/clock.js';
 import { HOME_RANGES, EX_RANGES, VIDEO_RANGES, bankTags } from '../core/slow-door.js';
+import { TRAP, CLOSE_DOOR, OPEN_DOOR, CAT_WORD, ERASE_WORD, W_TAPE, R_TAPE, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE } from '../core/command-hw.js';
 import { homeRom, exRom, checker } from './lib.mjs';
 import { machine, type, chord, run, text, videoRom } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
@@ -27,6 +28,16 @@ const room = (name) => new Uint8Array(readFileSync(new URL(`../roms/${name}`, im
   const found = banks.map((b) => bankTags(b));
   check('each screen bank holds the pause loop once, tagged', found.every((f, i) => loop.every((v, k) => banks[i][f.at + k] === v) && f.tags.reduce((a, t) => a + t, 0) === 5));
   check('and before it LD BC,$9C40', found.every((f, i) => banks[i][f.at - 3] === 0x01 && banks[i][f.at - 2] === 0x40 && banks[i][f.at - 1] === 0x9C));
+}
+
+// ---- the command hardware's JP patches copy a ROM chunk and keep its tags (core/command-hw.js mapMemory) ---------------
+{
+  const hits = (at, ranges) => ranges.some(([a, b]) => at <= b && at + 2 >= a);          // a patch is 3 bytes
+  const home = [TRAP, CLOSE_DOOR, OPEN_DOOR, CAT_WORD, ERASE_WORD], ex = [SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE];
+  check('no HOME patch touches a tagged HOME or video ROM range', !home.some((at) => hits(at, HOME_RANGES) || hits(at, VIDEO_RANGES)));
+  check('no EXROM patch (the SAVE arming points) touches a tagged EXROM range', !ex.some((at) => hits(at, EX_RANGES)));
+  check('the tape doors patch W_TAPE and R_TAPE, inside the range by design: their JP runs at 1x, then the bank runs fast',
+    [W_TAPE, R_TAPE].every((at) => hits(at, EX_RANGES)));
 }
 
 // ---- tagged and untagged loops: the time of a DEC BC loop ----------------------------------------------------------
