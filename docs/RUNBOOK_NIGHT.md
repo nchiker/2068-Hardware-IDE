@@ -7,6 +7,12 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - **Push without asking** when the full suite passes on exactly the commit being pushed (see "Pushing" below). Report after.
 - Agents: Sonnet builders; Haiku for the full suite; **Fable allowed** for the step G Z80 review and the reviews below (owner approved
   Fable tonight). The two Opus reviews per step are done by the main session itself (no Opus subagent).
+- **Effort (owner: "set the effort where needed"):** reviews get more, mechanical work does not.
+  - Fable review of step G's Z80 fast paths: `effort: "xhigh"`. Any Fable review of the demos or the slot counter: `effort: "high"`.
+  - Sonnet builders (step G, demos, slot counter): default effort; `effort: "high"` only for a builder sent back after a test failed
+    twice or a review found a HIGH.
+  - Haiku full-suite runs: default (`low` is fine).
+  - The main session's own reviews: the owner may raise the session's effort; nothing to set here.
 - **Stop and wait for the owner** for: a decision that is the owner's, a test failing twice, `programs`/`rom-compare`/
   `rom-compare-video` no longer matching stock, FPGA feasibility unclear, anything that changes what a 2068 program sees beyond the
   plans. Write the question at the top of STATUS.md and in the log below, then go on with work that does not depend on it.
@@ -51,3 +57,5 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 ## Log (newest last; one line each)
 - 2026-12-04 night: runbook written. Step G builder on G1 (fast-numbers test committed 2c8f632). Plans committed: FPGA study
   (ab7c987), demos plan + decisions (9e85e1c, bdf2b35), fresh F review (0fe3930). Main-session chip changes tested, not yet committed.
+- Chip changes committed (e5ce357), runbook (0a06b67); full suite on 0a06b67 running in .claude/worktrees/touch-check. Effort
+  settings added (owner). G1 committed (4848853): `*sprite 0,i,50,0` 35,795 -> 22,828 T.
