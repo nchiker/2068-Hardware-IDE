@@ -69,3 +69,16 @@
 `MACHINE_PLAN.md` 4.10: a second AY at `$80-$9F`, each AY register its own hardware register (no shared select an
 interrupt player could disturb); stock AY and its joystick port unchanged; `*sound chip,register,value`; `NEW`
 silences both. FPGA: AY cores exist. `core/sound.js` holds the stock AY.
+
+## After the second AY: function words (owner, 2026-12-05)
+Agreed order: `*speed` (done, e0a0340), the second AY, then **function words**: `*` words can only be statements, so
+a result reaches BASIC through memory or a register. Plans: the function door at `$2BD0` (`MACHINE_PLAN.md:104`, "FN
+words (later)"; `COMMANDS.md:197` "function doors" not built); `STAR_OPTIONS.md` found `FN x(...)` with no `DEF FN`
+works with stock bytes unchanged (recommended first), `@name()` for named functions later. First uses: touch and hit
+results, the speed in effect and the ceiling, the number of added banks; a frame timer is optional.
+**When they are built, replace the demo parts that needed them (owner):**
+- `demos/motion.bas` 1060, 9210: `*TOUCH 60000: IF PEEK 60000 ...` and `PEEK 60000>1` -> a touch function.
+- `demos/speed.bas` 110: `OUT 39,9: LET t=IN 47` -> a speed (ceiling) function.
+Keep as they are: `demos/memory.bas`'s `OUT`/`IN`/`PEEK`/`POKE` (that demo shows the raw hardware) and the Flip book's
+`USR 32768` (the classic way, compared with `*GET`). The frame-counter `PEEK`s may stay (stock idiom) or use a timer
+function if one is built.
