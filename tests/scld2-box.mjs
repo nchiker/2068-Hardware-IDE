@@ -98,7 +98,7 @@ for (const [x, y, w, h, tx, ty] of [[20, 30, 100, 80, 23, 27], [23, 27, 100, 80,
   const c = ask(0x81, [2, 0, 1, 0]);
   check('question $81 cell: X\'s 8 rows of bits, then ink 200, paper 100', c.slice(0, 8).join() === X.join() && c[8] === 200 && c[9] === 100, c.join());
   const sc = ask(0x82, []);
-  check('question $82 screen: 256 x 192, 32 x 24 cells, 256 colours, 1 picture', sc.slice(0, 9).join() === '0,1,192,0,32,24,0,1,1', sc.join());
+  check('question $82 screen: 256 x 192, 32 x 24 cells, 256 colours, 2 pictures (step F)', sc.slice(0, 9).join() === '0,1,192,0,32,24,0,1,2', sc.join());
 }
 
 done();

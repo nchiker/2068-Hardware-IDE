@@ -6,9 +6,10 @@
 // Differences allowed, both meant:
 //   1. command 10 now applies BRIGHT (colours 0-7 as given become 8-15): the old chip is given them already shaded;
 //   2. every $4D write now sets the ROM's parameter 31, the permanent BRIGHT and FLASH: that one byte is not compared;
+//   4. question $82's last byte, the pictures, is 2 now (step F; not compared).
 //   3. a mode write now also ends a letter or pixel coming and colour fill, and sends $5B back to the first record:
 //      after each mode write the old chip is told the same ($4C 0, $4F 0, $5B).
-// Not sent, because the old chip had none: modes 3-6, $48, $49, $5D, commands 7 and 8, $4F operations 7 and 8.
+// Not sent, because the old chip had none (step F: also command 6, $46, $47, $65): modes 3-6, $48, $49, $5D, commands 7 and 8, $4F operations 7 and 8.
 // Window records keep their left column within 0-32 and top row within 0-24: beyond that, command 3 now refuses a
 // window that lies wholly off the screen, where the old chip moved its cursor and drew nothing.
 "use strict";
@@ -54,7 +55,7 @@ function runOne(run, allow) {
   const poke = (addr, value) => { for (const c of both) c.stub.follower?.write(addr, value); stock[addr] = value; };
   const bank = (shown) => { for (const c of both) c.chip.bankShown(shown); };
   const setMode = (next) => { set(VID.mode, next); before.set(VID.pixel, 0); before.set(VID.colourOp, 0); before.set(VID.recordIndex, 0); };
-  let mode = 1 + random(2);
+  let mode = 1 + random(2), lastQuestion = 0;
   setMode(mode);
   set(VID.link, 1);
 
@@ -130,15 +131,16 @@ function runOne(run, allow) {
     () => set(VID.colourOp, random(7)),
     () => { for (let i = random(20); i >= 0; i--) poke(0x5800 + random(768), random(256)); },
     () => params(26, [colour(), colour(), random(32), colour(), colour()]),
-    () => params(random(32), [random(256), random(256)]),
+    () => { const at = random(32); params(at === 13 || at === 14 ? 20 : at, [random(256), random(256)]); },      // not parameter 14: bit 7 is "copy from" now (step F)
     // Commands: a box or copy, a letter told in full, the cursor letter, clears, scrolls, questions.
     () => { const x = near(300) - 30, y = near(220) - 20; params(0, [...signed(x), ...signed(y), ...signed(near(280)), ...signed(near(200)), ...signed(random(2) ? x + random(41) - 20 : near(300) - 30), ...signed(random(2) ? y + random(31) - 15 : near(220) - 20)]);
       params(15, [random(2)]); command(pick([COMMAND.box, COMMAND.copy, COMMAND.copy])); },
     () => { params(16, [...Array.from({ length: 8 }, () => random(256)), random(34), random(26), colour(), colour(), random(16)]); command(COMMAND.letter); },
     () => { params(16, Array.from({ length: 8 }, () => random(256))); for (let i = random(6); i >= 0; i--) command(COMMAND.cursorLetter); },
-    () => { params(13, [random(4) === 0 ? random(256) : random(4)]); command(pick([COMMAND.scroll, COMMAND.scroll, COMMAND.clear, COMMAND.stop, 6, 9, 11])); },
-    () => { params(0, [...signed(random(270) - 5), ...signed(random(200) - 5)]); command(pick([QUESTION.point, QUESTION.cell, QUESTION.screen])); set(VID.aindex, 0);
-      for (let i = 0; i < 11; i++) get(VID.adata); used.answers++; },
+    () => { params(13, [random(4) === 0 ? random(256) : random(4)]); command(pick([COMMAND.scroll, COMMAND.scroll, COMMAND.clear, COMMAND.stop, 12, 9, 11])); },
+    () => { params(0, [...signed(random(270) - 5), ...signed(random(200) - 5)]); const q = pick([QUESTION.point, QUESTION.cell, QUESTION.screen]); command(q); if (mode) lastQuestion = q; set(VID.aindex, 0);
+      for (let i = 0; i < 11; i++) { if (lastQuestion === QUESTION.screen && i === 8) for (const c of both) c.get(VID.adata); else get(VID.adata); }   // screen's byte 8, pictures: 1 then, 2 now (step F)
+      used.answers++; },
     // The records read and written.
     () => { set(VID.recordIndex, 0); for (let i = random(60); i >= 0; i--) { if (random(2)) get(VID.recordData); else set(VID.recordData, random(256)); } },
   ];

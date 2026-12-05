@@ -64,7 +64,7 @@
 import { PALETTE } from './scld.js';
 import { FRAME_W, FRAME_H, SCREEN_X, SCREEN_H } from './raster.js';
 import { VIDEO_BANK, BANK_SIZE } from './mapper.js';
-import { MASTER_HZ } from './clock.js';
+import { MASTER_HZ, TICKS_PER_VT, VT_PER_LINE } from './clock.js';
 
 export const VIDEO_PART_BIT = 1, VIDEO_VERSION = 2;
 export const VID = {
@@ -74,11 +74,15 @@ export const VID = {
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, line: 7, point: 8, letter: 10 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10 };
 // Questions (step C2, for machine code; BASIC's POINT, ATTR and SCREEN$ read stock memory in modes 1 and 2): the
 // answer is read from $57, from index 0. point x, y: set (not the cell's paper), colour, inside the window; cell
 // column, row: 8 bytes (a bit a pixel, set = not paper), ink, paper, flags; screen: width, height (two bytes each),
 // columns, rows, colours (two bytes), pictures.
+// Registers of step F ($46 shown, $47 drawn, $65 frame counter). Latched values take effect at the start of the line
+// before the first picture line (line 39 of the 262), so interrupt code's writes show in the same frame.
+export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65 };
+export const LATCH_LINE = 39, TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
 export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82 };
 export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
@@ -101,6 +105,7 @@ export const VIDEO_BANKS = 6, VIDEO_RAM_BANKS = 64, VRAM_SIZE = VIDEO_RAM_BANKS 
 export const HIGHEST_WINDOW_BASE = VIDEO_RAM_BANKS - VIDEO_BANKS;
 // Engine speed (INVENTED, SCLD2_PLAN.md section 6): pixels a second. A letter with OVER reads the picture, so letters
 // go at the copy rate.
+export const PICTURE_BYTES = 24 * BANK_SIZE;
 export const FILL_RATE = 28e6, COPY_RATE = 14e6;
 const ticksFor = (pixels, rate) => Math.ceil(pixels / rate * MASTER_HZ);
 // lineBytes: one picture line in video RAM, left to right, lines one after another from the top. cols, rows: text
@@ -125,6 +130,10 @@ const s16 = (lo, hi) => (((hi << 8) | lo) << 16) >> 16;
 
 export function createScld2(scld) {
   const ram = new Uint8Array(VRAM_SIZE);                    // cleared at power-on, kept through Reset
+  // Two pictures (step F): picture p is the 196,608 bytes from p x 196,608 (banks 0-23 and 24-47). `pic` is the one
+  // drawn on ($47), `shownPic` the one displayed ($46, latched at line 39). FPGA: +24 added to the bank number.
+  const pictures = [0, 1].map((p) => ram.subarray(p * PICTURE_BYTES, (p + 1) * PICTURE_BYTES));
+  let pic = pictures[0], shownPic = pictures[0], drawn = 0, shown = 0;
   const palette = new Uint8Array(256 * 3), rgba = new Uint32Array(256);
   let mode = 0, entry = 0, part = 0, link = 0, regset = 0, viewLeft = 0, viewTop = 0, viewScale = 0;
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
@@ -145,8 +154,27 @@ export function createScld2(scld) {
   const told = new Uint8Array(32);                          // a letter's parameters, as command 10 takes them
   // Cell records of the picture's cells, row by row (cols x rows of the mode): ink, paper, flags (bit 2 BRIGHT, bit 3
   // FLASH).
-  const recInk = new Uint8Array(MOST_CELLS), recPaper = new Uint8Array(MOST_CELLS).fill(7), recFlags = new Uint8Array(MOST_CELLS);
-  let flashCells = 0;
+  // One set for each picture (step F; FPGA: a second 9,216 byte record RAM). recInk, recPaper, recFlags and cur are
+  // the drawn picture's set, swapped by $47; the display reads the shown picture's (shownRec).
+  const recSets = [0, 1].map(() => ({ ink: new Uint8Array(MOST_CELLS), paper: new Uint8Array(MOST_CELLS).fill(7), flags: new Uint8Array(MOST_CELLS), flash: 0 }));
+  let cur = recSets[0], shownRec = recSets[0], recInk = cur.ink, recPaper = cur.paper, recFlags = cur.flags;
+  // $46 and the frame counter. The shown picture is latched at line 39 (latchTo); `latched` says this frame's has happened.
+  let shownAsked = 0, pendingShown = 0, shownDirty = false, frames = 0, latched = false;
+  function showNow(p) { shown = p; shownAsked = pendingShown = p; shownDirty = false; shownPic = pictures[p]; shownRec = recSets[p]; }
+  function applyLatch() {
+    if (shownDirty) { shown = pendingShown; shownPic = pictures[shown]; shownRec = recSets[shown]; shownDirty = false; }
+  }
+  // Apply what is waiting if this frame's latch time has come by `tick` (Infinity: the frame is over).
+  function latchTo(tick) {
+    if (latched || tick < (scld.bus ? scld.bus.frameStart : 0) + LATCH_LINE * TICKS_PER_LINE) return;
+    applyLatch();
+    latched = true;
+  }
+  // $47. Marked cells are drawn into the old picture first, as every command does.
+  function drawOn(p, flushFirst = true) {
+    if (flushFirst) flush();
+    drawn = p; pic = pictures[p]; cur = recSets[p]; recInk = cur.ink; recPaper = cur.paper; recFlags = cur.flags;
+  }
   // Marks, by stock cell: 1 marked (redraw from stock memory soon); 2 held (redraw when the bank closes); 3 settled
   // (drawn by a copy while the bank is in: further held writes there are not drawn).
   const marks = new Uint8Array(STOCK_CELLS);
@@ -168,23 +196,25 @@ export function createScld2(scld) {
   function setPixel(x, y, colour) {
     const { width, height, lineBytes, colours } = shapeNow;
     if (x < 0 || y < 0 || x >= width || y >= height) return;
-    if (colours === 256) ram[y * lineBytes + x] = colour;
+    if (colours === 256) pic[y * lineBytes + x] = colour;
     else {
       const at = y * lineBytes + (x >> 1);
-      ram[at] = x & 1 ? (ram[at] & 0xF0) | (colour & 15) : (ram[at] & 0x0F) | ((colour & 15) << 4);
+      pic[at] = x & 1 ? (pic[at] & 0xF0) | (colour & 15) : (pic[at] & 0x0F) | ((colour & 15) << 4);
     }
   }
-  const getPixel = (x, y) => (shapeNow.colours === 256 ? ram[y * shapeNow.lineBytes + x]
-    : (ram[y * shapeNow.lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15);
+  const pixelOf = (from, x, y) => (shapeNow.colours === 256 ? from[y * shapeNow.lineBytes + x]
+    : (from[y * shapeNow.lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15);
+  const getPixel = (x, y) => pixelOf(pic, x, y);
   // The cell of picture pixel (x, y), which must be on the screen.
   const cellAt = (x, y) => (y >> 3) * shapeNow.cols + (x >> 3);
   function setRecord(cell, ink, paper, flags) {
     if (cell < 0 || cell >= MOST_CELLS) return;
-    if (recFlags[cell] & 8) flashCells--;
+    if (recFlags[cell] & 8) cur.flash--;
     recInk[cell] = ink; recPaper[cell] = paper; recFlags[cell] = flags;
-    if (flags & 8) flashCells++;
+    if (flags & 8) cur.flash++;
   }
-  function clearRecords() { recInk.fill(0); recPaper.fill(7); recFlags.fill(0); flashCells = 0; }
+  function clearSet(set) { set.ink.fill(0); set.paper.fill(7); set.flags.fill(0); set.flash = 0; }
+  function clearRecords() { clearSet(cur); }
 
   // ---- the stock view ------------------------------------------------------------------------------------------
   // Draw one byte of the stock screen: 8 pixels, from bitmap byte `bits` in colours `attribute`, at stock column
@@ -199,8 +229,8 @@ export function createScld2(scld) {
       for (let i = 0, x = left; i < 8 * wide && x < width; i++, x++) {
         if (covered[rowCells + (x >> 3)]) continue;          // an open window lies here
         const colour = bits & (0x80 >> (i >> (wide - 1))) ? ink : paper;
-        if (colours === 256) ram[line + x] = colour;
-        else { const at = line + (x >> 1); ram[at] = x & 1 ? (ram[at] & 0xF0) | colour : (ram[at] & 0x0F) | (colour << 4); }
+        if (colours === 256) pic[line + x] = colour;
+        else { const at = line + (x >> 1); pic[at] = x & 1 ? (pic[at] & 0xF0) | colour : (pic[at] & 0x0F) | (colour << 4); }
       }
     }
   }
@@ -352,13 +382,13 @@ export function createScld2(scld) {
   // modes 512 across.
   function paintLine(pixels, row, py, from, to) {
     const { width, lineBytes, colours, cols } = shapeNow, line = py * lineBytes, narrow = width === 256 ? 1 : 0;
-    const flashing = flashCells > 0 && scld.flashing, rowCells = (py >> 3) * cols;
+    const flashing = shownRec.flash > 0 && scld.flashing, rowCells = (py >> 3) * cols, flags = shownRec.flags;
     for (let at = from; at < to; at++) {
       const x = (at - SCREEN_X) >> narrow;
-      let colour = colours === 256 ? ram[line + x] : (ram[line + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
+      let colour = colours === 256 ? shownPic[line + x] : (shownPic[line + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
       if (flashing) {
         const cell = rowCells + (x >> 3);
-        if (recFlags[cell] & 8) colour = colour === recPaper[cell] ? recInk[cell] : recPaper[cell];
+        if (flags[cell] & 8) colour = colour === shownRec.paper[cell] ? shownRec.ink[cell] : shownRec.paper[cell];
       }
       pixels[row + at] = rgba[colour];
     }
@@ -368,6 +398,7 @@ export function createScld2(scld) {
   // second row (core/scld.js). FPGA: two lines of video output for each 2068 line (not designed).
   let second = null;
   function paint(pixels, y, sy, from, to) {
+    if (!latched) latchTo(Infinity);                         // painting is always after line 39
     const row = y * FRAME_W;
     if (shapeNow.height !== 2 * SCREEN_H) { paintLine(pixels, row, sy, from, to); return; }
     paintLine(pixels, row, 2 * sy, from, to);
@@ -528,10 +559,10 @@ export function createScld2(scld) {
     if (device.perPixel) { for (let px = a; px < b; px++) setPixel(px, py, colour); return; }
     seen.blockLines++;
     const at = py * shapeNow.lineBytes;
-    if (shapeNow.colours === 256) { ram.fill(colour, at + a, at + b); return; }
+    if (shapeNow.colours === 256) { pic.fill(colour, at + a, at + b); return; }
     if (a & 1) setPixel(a++, py, colour);                    // 16 colours: an odd pixel at either end shares its byte
     if (b & 1 && b > a) setPixel(--b, py, colour);
-    if (b > a) ram.fill((colour & 15) * 17, at + (a >> 1), at + (b >> 1));
+    if (b > a) pic.fill((colour & 15) * 17, at + (a >> 1), at + (b >> 1));
   }
   // Fill a box of window n (pixels, from its top left) in colour; whole cells get the colours `inks` as records.
   function fillBox(n, x, y, w, h, colour, inks = clearInks(n)) {
@@ -560,8 +591,12 @@ export function createScld2(scld) {
   }
   // Copy a box of window n to another place in it; whole cells take their records. Overlaps come out right. What
   // would come from outside the window, or land outside it, is left out.
-  function copyBox(n, x, y, w, h, tx, ty) {
+  // from: { pic, rec } the source picture and its cell records (the drawn picture's own when null); keying: a colour the
+  // source's pixels are skipped at (command 6), or -1. A copy from another picture, or keyed, goes pixel by pixel in
+  // the window's own rules only where it must: bytes are moved whole when they can be (no keying).
+  function copyBox(n, x, y, w, h, tx, ty, from = null, keying = -1) {
     const box = windowBox(n), { left, top, width, height, clipped } = box;
+    const srcPic = from ? from.pic : pic, srcRec = from ? from.rec : cur, same = srcPic === pic;
     const free = (dx, dy) => !clipped || !covered[cellAt(left + dx, top + dy)];
     // The part of the box that is inside the window at both places, counted from the box's corner.
     const x0 = Math.max(0, -x, -tx), x1 = Math.min(w, width - x, width - tx);
@@ -569,18 +604,20 @@ export function createScld2(scld) {
     if (x1 > x0 && y1 > y0) {
       // Whole bytes: any box in 256 colours; in 16, one that starts and ends on a byte at both places.
       const perByte = shapeNow.colours === 256 ? 1 : 2;
-      const whole = !device.perPixel && (perByte === 1 || !(((x + x0) | (tx + x0) | (x1 - x0)) & 1));
+      const whole = keying < 0 && !device.perPixel && (perByte === 1 || !(((x + x0) | (tx + x0) | (x1 - x0)) & 1));
       const down = ty > y, back = tx > x;
       for (let i = 0; i < y1 - y0; i++) {
         const dy = down ? y1 - 1 - i : y0 + i;
-        if (whole) copyLine(box, x, y + dy, tx, ty + dy, x0, x1, perByte, free, back);
+        if (whole) copyLine(box, x, y + dy, tx, ty + dy, x0, x1, perByte, free, back, srcPic);
         else for (let j = 0; j < x1 - x0; j++) {
           const dx = back ? x1 - 1 - j : x0 + j;
-          if (free(x + dx, y + dy) && free(tx + dx, ty + dy)) setPixel(left + tx + dx, top + ty + dy, getPixel(left + x + dx, top + y + dy));
+          if (!free(x + dx, y + dy) || !free(tx + dx, ty + dy)) continue;
+          const colour = pixelOf(srcPic, left + x + dx, top + y + dy);
+          if (colour !== keying) setPixel(left + tx + dx, top + ty + dy, colour);
         }
       }
     }
-    if (!((x | y | w | h | tx | ty) & 7)) {                  // whole cells: their records go with them
+    if (keying < 0 && !((x | y | w | h | tx | ty) & 7)) {   // whole cells: their records go with them
       const cells = Math.max(w >> 3, 0), lines = Math.max(h >> 3, 0);
       const inside = (px, py) => px >= 0 && py >= 0 && px < width && py < height;
       for (let i = 0; i < lines; i++) {
@@ -589,8 +626,8 @@ export function createScld2(scld) {
           const c = tx > x ? cells - 1 - j : j;
           const ax = x + c * 8, ay = y + r * 8, bx = tx + c * 8, by = ty + r * 8;
           if (!inside(ax, ay) || !inside(bx, by) || !free(ax, ay) || !free(bx, by)) continue;
-          const from = cellAt(left + ax, top + ay), to = cellAt(left + bx, top + by);
-          setRecord(to, recInk[from], recPaper[from], recFlags[from]);
+          const fromCell = cellAt(left + ax, top + ay), to = cellAt(left + bx, top + by);
+          setRecord(to, srcRec.ink[fromCell], srcRec.paper[fromCell], srcRec.flags[fromCell]);
           // Modes 1 and 2, in the stock view: a copy made while the bank is in settles its destination: stock's own
           // moves there are not drawn.
           const stockCell = (by >> 3) * 32 + (bx >> 3);
@@ -604,10 +641,13 @@ export function createScld2(scld) {
   // With open windows to keep out of, in pieces that cross no cell edge at either place, taken in the order that
   // reads each piece before it is written over.
   const pieces = [];
-  function copyLine(box, x, sy, tx, dyLine, x0, x1, perByte, free, back) {
+  function copyLine(box, x, sy, tx, dyLine, x0, x1, perByte, free, back, srcPic) {
     seen.blockLines++;
     const source = (box.top + sy) * shapeNow.lineBytes, target = (box.top + dyLine) * shapeNow.lineBytes;
-    const move = (a, b) => ram.copyWithin(target + (box.left + tx + a) / perByte, source + (box.left + x + a) / perByte, source + (box.left + x + b) / perByte);
+    const move = (a, b) => {
+      const to = target + (box.left + tx + a) / perByte, at = source + (box.left + x + a) / perByte, end = source + (box.left + x + b) / perByte;
+      if (srcPic === pic) pic.copyWithin(to, at, end); else pic.set(srcPic.subarray(at, end), to);
+    };
     if (!box.clipped || !anyCovered) { move(x0, x1); return; }
     pieces.length = 0;
     for (let a = x0; a < x1;) {
@@ -621,9 +661,13 @@ export function createScld2(scld) {
     if (back) for (let i = pieces.length - 2; i >= 0; i -= 2) move(pieces[i], pieces[i + 1]);
     else for (let i = 0; i < pieces.length; i += 2) move(pieces[i], pieces[i + 1]);
   }
-  function copy(p, n = current().window) {
+  // Commands 5 and 6. Parameter 14: bit 7 "copy from" picture bit 0 (else the drawn picture); command 6 skips the
+  // source's pixels of colour parameter 12 and does not take cell records (a keyed copy is not whole cells).
+  function copy(p, n = current().window, keyed = false) {
     seen.copies++;
-    return copyBox(n, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), s16(p[8], p[9]), s16(p[10], p[11]));
+    const q = p[14] & 0x80 ? p[14] & 1 : drawn;
+    return copyBox(n, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), s16(p[8], p[9]), s16(p[10], p[11]),
+      q === drawn ? null : { pic: pictures[q], rec: recSets[q] }, keyed ? p[12] & colourMask() : -1);
   }
   // Scroll window n up by `rows` cells; the bottom is cleared to its paper.
   function scrollUp(n, rows) {
@@ -669,10 +713,11 @@ export function createScld2(scld) {
     else if (n === COMMAND.point) pixels = point(p, w);
     else if (n === COMMAND.letter) pixels = letter(p, w);
     else if (n === COMMAND.copy) pixels = copy(p, w);
+    else if (n === COMMAND.copyKeyed) pixels = copy(p, w, true);
     else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; pixels = 64; }
     else { status = STATUS.refused; return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
-    if (n === COMMAND.copy) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
+    if (n === COMMAND.copy || n === COMMAND.copyKeyed) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
   }
   function colourOp(op) {
     const T = COLOURS_AT.tempInk;
@@ -686,7 +731,7 @@ export function createScld2(scld) {
   }
   function question(n, p, w) {
     const { width, height, colours, cols, rows } = shapeNow;
-    if (n === QUESTION.screen) return Uint8Array.of(width & 255, width >> 8, height & 255, height >> 8, cols, rows, colours & 255, colours >> 8, 1);
+    if (n === QUESTION.screen) return Uint8Array.of(width & 255, width >> 8, height & 255, height >> 8, cols, rows, colours & 255, colours >> 8, 2);
     const box = windowBox(w);
     if (n === QUESTION.point) {
       const x = s16(p[0], p[1]), y = s16(p[2], p[3]);
@@ -723,7 +768,10 @@ export function createScld2(scld) {
     get mode() { return mode; },
     get link() { return link; },
     get regset() { return regset; },
-    record: (cell) => ({ ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell] }),
+    record: (cell, picture = drawn) => ({ ink: recSets[picture].ink[cell], paper: recSets[picture].paper[cell], flags: recSets[picture].flags[cell] }),
+    get shown() { return shown; },
+    get drawn() { return drawn; },
+    get frames() { return frames; },
     colours: () => ({ tempInk: rom[26], tempPaper: rom[27], permInk: rom[29], permPaper: rom[30], permFlags: rom[31] }),   // for tests
     windowRecord: (n) => Uint8Array.from(windows[n]),       // for the lab and tests
     coordHigh: (set = 1) => sets[set].high,                 // $5D of a register set (the ROM's is 1), for tests
@@ -754,6 +802,8 @@ export function createScld2(scld) {
       scld.secondLines = mode && shapeNow.height === 2 * SCREEN_H ? second : null;
       viewLeft = viewTop = 0;
       viewScale = shapeNow.view;
+      drawOn(0, false); showNow(0);                          // both pictures' records cleared; the pixels are cleared by *mode (CLS on each)
+      clearSet(recSets[1]);
       busyUntil = 0; recordAt = 0; coming = null; pixel = null; permFill = false;
       for (const s of sets) s.high = 0;
       resetWindows();                                        // a mode write resets all windows
@@ -771,7 +821,14 @@ export function createScld2(scld) {
       if ((link ^ was) & LINK.rom) device.onRom?.((link & LINK.rom) !== 0);
     },
     beforeWrite: (tick) => scld.runTo(tick),
+    // Once a frame, after the frame's end (core/hwregs.js onFrame; the machine calls it after the beam has finished).
+    tick() {
+      latchTo(Infinity);
+      latched = false;
+      frames = (frames + 1) & 0xFF;
+    },
     reset() {
+      frames = 0; latched = false;
       entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; recordAt = 0; bankIn = false; coming = null; pixel = null; permFill = false;
       for (const s of sets) { s.index = 0; s.params.fill(0); s.window = 0; }
       setWindowBase(0);
@@ -803,6 +860,9 @@ export function createScld2(scld) {
       if (r === VID.viewTop) return viewTop;
       if (r === VID.viewScale) return viewScale;
       if (r === VID.recordIndex) return 0;
+      if (r === MOTION.shown) return shownAsked;
+      if (r === MOTION.drawn) return drawn;
+      if (r === MOTION.frame) return frames;
       if (r === VID.recordData) {
         const cell = Math.floor(recordAt / 3), v = [recInk, recPaper, recFlags][recordAt % 3][cell];
         recordAt = (recordAt + 1) % (cellCount() * 3);
@@ -845,6 +905,8 @@ export function createScld2(scld) {
         scld.runTo(tick);
         command(value, scld.bus ? scld.bus.ticks : tick);
       } else if (r === VID.window) { waitFree(tick); current().window = value & 7; }
+      else if (r === MOTION.shown) { latchTo(tick); shownAsked = pendingShown = value & 1; shownDirty = true; }
+      else if (r === MOTION.drawn) { waitFree(tick); scld.runTo(tick); drawOn(value & 1); }
       else if (r === VID.rindex) rindex = value & 15;
       else if (r === VID.aindex) aindex = value;
       else if (r === VID.recordIndex) recordAt = 0;
