@@ -7,7 +7,7 @@
 140 PRINT "Fewer frames = faster."
 150 IF t>0 THEN GO TO 200
 160 PRINT AT 6,0;"The panel is at 1x. Set it to 8x"
-170 PRINT AT 7,0;"(Speed menu), then run it again."
+170 PRINT AT 7,0;"(Processor), then run it again."
 180 GO TO 700
 200 REM ---- the same loop at each speed ----
 210 LET m=1
