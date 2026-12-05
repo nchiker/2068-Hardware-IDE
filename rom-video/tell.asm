@@ -14,6 +14,8 @@ COMMAND equ $52
 COMING  equ $4B                 ; "a letter is coming": the chip takes it from stock's own writes
 COPY    equ 5                   ; command 5: copy x, y, width, height to to-x, to-y
 VMODE   equ $41
+SHOWNPIC equ $46                ; step F: the picture shown, the picture drawn on
+DRAWNPIC equ $47
 PIXEL   equ $4C                 ; "a pixel is coming", with its mask
 TFROMP  equ $4D                 ; temporary colours := permanent, checked against stock's ATTR_P byte
 TFROMB  equ $4E                 ; temporary colours := this stock byte's (the lower lines)
@@ -332,6 +334,37 @@ tv_col: cp $12
         ld b,PDATA
         ld c,d
         jp tell_bc
+
+; Step F (docs/STEP_F_PLAN.md 1.3 item 10): the main loop reports ("0 OK", an error, BREAK) at $0EC8, where stock does
+; LD A,$07 : OUT ($F5),A (the two instructions are done here; paid_*). In modes 1-6 the picture drawn on becomes the one
+; shown, so the editor and the report are seen even after a program left the other one hidden. Mode 0 is stock's.
+; Keeps every register and flag but A (stock leaves A = 7) and the flags.
+report_fix:
+        push bc
+        in a,(SELECT)
+        ld c,a                  ; the program's chosen register
+        ld a,VMODE
+        out (SELECT),a
+        in a,(DATA)
+        or a
+        jr z,.out
+        ld a,SHOWNPIC
+        out (SELECT),a
+        in a,(DATA)
+        ld b,a
+        ld a,DRAWNPIC
+        out (SELECT),a
+        in a,(DATA)
+        cp b
+        jr z,.out
+        ld a,b
+        out (DATA),a            ; drawn := shown (the chip draws what is marked into the old picture first)
+.out:   ld a,c
+        out (SELECT),a
+        pop bc
+paid_report1: ld a,$07
+paid_report2: out ($F5),a
+        ret
 
         INCLUDE "geometry.asm"
         IF BIG

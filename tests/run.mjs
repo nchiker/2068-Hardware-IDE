@@ -49,6 +49,9 @@ const TESTS = {
   'scld2-draw64-speed': alone(test([...TYPED, 'rom-video'])),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
   'scld2-old': test(['core', 'tests/lib.mjs']),
+  // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
+  'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
+  'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),

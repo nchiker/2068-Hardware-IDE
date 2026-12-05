@@ -80,6 +80,9 @@ const PATCHES = {
 // Step D2: places that depend on the screen's size (rom-video/geometry.mjs, SIZE_PATCHES): the stock instructions move
 // into the bank (rom-video/geometry.asm), a call-in stub calls them. The first 3 bytes become the CALL, the rest NOPs.
 const SIZE_EXPECT = { 0x0E72: /LD A,\$19/, 0x2254: /LD C,\$21/, 0x225B: /LD A,\$19/, 0x150F: /LD DE,\$02C0/ };
+// Step F: the main loop's report ($0EC8, LD A,$07 : OUT ($F5),A, 4 bytes): in modes 1-6 drawn := shown (tell.asm, report_fix).
+const REPORT_AT = 0x0EC8, REPORT_SIZE = 4;
+PATCHES[REPORT_AT] = { expect: /LD A,\$07/, text: 'CALL ci_report_fix', bank: 'report_fix', size: REPORT_SIZE };
 for (const p of SIZE_PATCHES) PATCHES[p.at] = { expect: SIZE_EXPECT[p.at], text: `CALL ci_${p.bank}`, bank: p.bank, size: p.size };
 // Step D3: graphics in modes 3-6 (rom-video/graphics.asm). Thirteen CALLs in chunk 1 (each 3 bytes) go to a call-in stub:
 // in the 32x24 image the routine does stock's own call (a call-out), in the 64-column images the 9-bit work.
@@ -425,7 +428,7 @@ export function build({ save = true } = {}) {
     paid: Object.entries(bankSym).filter(([k]) => k.startsWith('b.paid_')).map(([, v]) => v),
     calls: Object.entries(HOOKS).map(([a]) => bankSym[`b.hook_${Number(a).toString(16).padStart(4, '0')}`]),
     // The patched CALLs (their stock instructions are paid in the bank) and the NOPs that fill the rest of a patch.
-    patches: [0x1C18, ...SIZE_PATCHES.flatMap((p) => Array.from({ length: p.size }, (_, i) => p.at + i).filter((a) => a === p.at || p.size > 3))],
+    patches: [0x1C18, ...Array.from({ length: REPORT_SIZE }, (_, i) => REPORT_AT + i), ...SIZE_PATCHES.flatMap((p) => Array.from({ length: p.size }, (_, i) => p.at + i).filter((a) => a === p.at || p.size > 3))],
   };
   if (doors.free.calls.some((a) => a === undefined)) throw new Error('a hook label is missing');
   // The table of every geometry site, for the three banks (out/rom-video/geometry.txt).
