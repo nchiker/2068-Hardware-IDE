@@ -15,6 +15,14 @@ const BLACK = colourOf(0), BLUE = colourOf(1), YELLOW = colourOf(6);
 const shipped = readFileSync(new URL('../demos/commands-motion.tap', import.meta.url));
 check('commands-motion: the shipped tape is the one the source makes', shipped.equals(Buffer.from(basicTape('motion', MOTION_DEMO, null))));
 
+// Left alone for 2,000 frames (no key): it keeps running. The gauge's swing once went to -2 and *BOX stopped it with B at about frame 900.
+{
+  const idle = loadTape(rom, new Uint8Array(shipped), { memory: 'plus-128k', video: 'scld2' }), iv = idle.added.video;
+  for (let i = 0; i < 3000 && !(iv.sprites.on && iv.sprites.list.length === 4); i++) run(idle, 1);
+  let report = '';
+  for (let f = 0; f < 2000 && !report; f += 50) { run(idle, 50); if (/, \d+:\d+/.test(text(idle))) report = text(idle); }
+  check('left alone for 2,000 frames the demo keeps running (no report, sprites on)', !report && iv.sprites.on, report.slice(-60));
+}
 const m = loadTape(rom, new Uint8Array(shipped), { memory: 'plus-128k', video: 'scld2' }), v = m.added.video;
 for (let i = 0; i < 3000 && !(v.sprites.on && v.sprites.list.length === 4); i++) run(m, 1);
 check('the demo loads by itself (LOAD "" ENTER), draws and shows four sprites in mode 2', v.mode === 2 && v.sprites.list.join() === '0,1,2,3', `${v.mode} ${v.sprites.list}`);

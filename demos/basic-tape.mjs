@@ -145,7 +145,7 @@ export const MOTION_DEMO = [
   [200, 'LET a(n)=a(n)+e(n): IF a(n)<0 OR a(n)>240 THEN LET e(n)=-e(n)'],
   [210, 'LET b(n)=b(n)+f(n): IF b(n)<24 OR b(n)>130 THEN LET f(n)=-f(n)'],
   [220, '*SPRITE n,a(n),b(n): LET n=n+1: IF n>3 THEN LET n=1'],
-  [230, 'LET w=w+v: IF w>48 OR w<0 THEN LET v=-v'],
+  [230, 'LET w=w+v: IF w>47 OR w<1 THEN LET v=-v'],
   [240, 'INK 0: *BOX 0,146,120,30: INK 1: *BOX w,148,60,26: INK 6: *BOX w+3,151,s*5+1,8: INK 5: PLOT w+30,154: DRAW 20-s*3,18'],
   [250, '*CAMERA w,0: *FLIP'],
   [260, '*TOUCH 60000: LET t=PEEK 60000'],
