@@ -122,7 +122,7 @@ export const FILES_DEMO = [
 // Motion (step F): a game screen from BASIC that does not flicker. Mode 2, two pictures, a camera that sways the ground, four sprites (the ship,
 // three mines) and the touches. Q A O P move the ship, SPACE leaves. The ship touching a mine scores (the border changes); touching the wall ends
 // it. The gauge in the top left is drawn each frame on the picture that is not shown, then *FLIP shows it: no frame is ever half drawn. The score is
-// in the lower screen, which the camera does not move. A * statement costs 3 to 10 ms in BASIC (more numbers, more time), so a frame is several of them: about 10 a second.
+// in the lower screen, which the camera does not move. A * statement costs 1 to 4 ms in BASIC (step G; more numbers, more time), but the stock BASIC around them (IF, LET on arrays, PLOT, DRAW) is most of a pass: it goes round about 4 times a second.
 export const MOTION_DEMO = [
   [10, 'CLEAR 59999: *MODE 2: PAPER 0: INK 7: CLS : BORDER 0: DIM a(3): DIM b(3): DIM e(3): DIM f(3)'],
   [20, 'INK 6: *BOX 20,20,16,8: INK 2: *BOX 24,28,8,6: *SHAPE 0,20,20'],

@@ -146,3 +146,44 @@ FRAMES numbers); the brief's guesses are rightly refuted; the fallbacks keep sto
      variables (`$5C00-$5CCB` except BREG) and the calculator stack after each line, not only screen text.
   4. The Motion demo must stay right (its tests) and its new frame rate goes in STATUS.
 Mid-step review after G2; end review after G5 (both in the main session). Not tried on a Pi 400.
+
+## 11. Results (builder, 2026-12-04; V = run, I = inferred)
+Built as G1 (a whole number taken and stacked in the bank, F0 and F2), G2 (a literal read in the bank), G3 (hot words first in F0), G3b (`*touch` in one pass);
+F1 and F3 keep stock's routines. `tests/fast-numbers.mjs` (151 cases, 155 checks, recorded from the ROM of af9e464: text, system variables except BREG and FRAMES,
+calculator stack, picture checksum) and `tests/fast-speed.mjs` are the tests; `rom-compare`, `rom-compare-video` and `programs` match stock. Not tried on a Pi 400.
+
+**One statement, T-states (profile of a stored line; V). 3,528 T = 1 ms.**
+| Statement | Before | G1 | G2 | G3 + G3b | Now, ms |
+|---|---|---|---|---|---|
+| `*draw 0` | 8,838 | 7,131 | 4,619 | 5,112 | 1.4 |
+| `*show 0` | 9,124 | 7,416 | 4,966 | 5,429 | 1.5 |
+| `*hide 0` | 10,995 | 9,087 | 6,713 | 4,389 | 1.2 |
+| `*camera i,0` | 16,160 | 13,175 | 10,598 | 9,727 | 2.8 |
+| `*hit 60000,0,1` | 22,752 | 17,337 | 10,226 | 7,676 | 2.2 |
+| `*touch 60000` | 24,288 | 16,622 | 14,716 | 10,264 | 2.9 |
+| `*sprite 0,5,50,0` | 34,990 | 21,891 | 12,208 | 9,458 | 2.7 |
+| `*sprite 0,i,50,0` | 35,795 | 22,828 | 15,583 | 13,690 | 3.9 |
+| `LET a=i+50+0+1` (stock) | 19,389 | | | | 5.5 |
+Bank free bytes before the gate: F0 1,568 -> 1,315, F2 1,193 -> 1,014 (F1 389 and F3 232 unchanged). What is left in `*sprite 0,i,50,0` (13.7k): the variable 3.2k
+(stock `EXPRN`), the word's own code and chip I/O 8k (the record read-modify-write, the go clear added by the review fix included), stock before and after 1.2k, name search 1.3k.
+
+**One pass of the Motion demo (V; `demos/commands-motion.tap`, 5 passes, instruction by instruction, ms of CPU time; the frame interrupt, 13,600 T a pass, is left out).**
+Before step G 273.7 ms a pass, now 250.4 ms (a 9% gain); by `*FLIP` writes over 20 s of machine time 3.4 passes a second before, 3.8 now.
+| Line | What it does | ms | of it stock | of it bank (gate, words, chip waits) |
+|---|---|---|---|---|
+| 240 | `INK 0: *BOX` (gauge cleared), `INK 1: *BOX`, `INK 6: *BOX w+3,151,s*5+1,8`, `INK 5: PLOT`, `DRAW 20-s*3,18` | 75.7 | 37.3 | 38.4 |
+| 210 | `LET b(n)=b(n)+f(n): IF b(n)<24 OR b(n)>130 ...` (arrays) | 26.2 | 26.2 | 0 |
+| 200 | `LET a(n)=a(n)+e(n): IF a(n)<0 OR a(n)>240 ...` (arrays) | 25.9 | 25.9 | 0 |
+| 220 | `*SPRITE n,a(n),b(n): LET n=n+1: IF n>3 ...` | 23.5 | 21.4 | 2.1 |
+| 250 | `*CAMERA w,0: *FLIP` (the wait for the flip is most of it) | 16.5 | 2.5 | 14.0 |
+| 230 | `LET w=w+v: IF w>47 OR w<1 THEN LET v=-v` | 13.4 | 13.4 | 0 |
+| 110 | `LET k$=INKEY$: IF k$="q" ...` | 10.5 | 10.5 | 0 |
+| 260 | `*TOUCH 60000: LET t=PEEK 60000` | 7.6 | 5.2 | 2.4 |
+| 190 | `*SPRITE 0,x,y` | 5.7 | 3.6 | 2.1 |
+| 120-180, 270-290 | the four key `IF`s, the limits, `IF t>1`, `IF t=1`, `GO TO 110` | 4-5 each, 41.7 in all | all | 0 |
+Reading: time spent in the banks (gate, words, chip waits) is 59 ms of the 250, 14 of it the wait for the flip; the rest, about 190 ms, is stock BASIC, including the stock half of each `*` statement (its expression reading): `PLOT` and `DRAW` and the
+`IF`s/`LET`s on arrays and expressions (2-4 ms each, as the profile showed for `LET a=i+50+0+1`). The gauge (line 240) is the largest single block; the arrays in
+200-220 come next; `*FLIP` waits for the frame (a wait, not work). For about 12 passes a second (about 83 ms) the remake must cut the stock BASIC to a third:
+fewer `LET`/`IF` per pass (several mines per pass instead of one with arrays), a gauge that is not redrawn from `*BOX` + `PLOT` + `DRAW` each pass, and a `*FLIP`
+that follows work that fills the frame wait. **Found while measuring:** `*CAMERA w,0: *FLIP` are two writes, and when line 39 falls between them one frame shows the new
+camera over the old picture (the gauge two columns off, about 1 frame in 100); the remake should write the camera and the flip within one latch.
