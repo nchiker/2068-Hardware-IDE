@@ -39,7 +39,8 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - The full suite runs on exactly the commit that is pushed. While a builder has uncommitted work in the main checkout, run the suite
   in a worktree at that commit: `git worktree add --detach .claude/worktrees/<name> <sha>` (it must sit in `.claude/worktrees/`
   because tests read `../Leap-IDE`), run `node tests/run.mjs --all --jobs` there (Haiku agent), then `git push origin <sha>:basic-video`.
-  Remove the worktree after.
+  Remove the worktree after. **Before the suite, copy the generated and fetched inputs a fresh checkout lacks:**
+  `cp -r out/rom-disasm out/programs .claude/worktrees/<name>/out/` (without them scld2-modes, scld2-text64 and programs fail).
 - A timing check that fails only under load (e.g. `page` "8x never freezes") is rerun alone before calling it a failure.
 
 ## Housekeeping
