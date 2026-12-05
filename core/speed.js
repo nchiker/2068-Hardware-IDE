@@ -53,14 +53,14 @@ export const MODE6_CASES = [
   ['display', 'mode 6: of that, drawing the picture'],
   ['scroll', 'mode 6: one full scroll (command 5, 512 x 376 up 8 lines)'],
   ['scroll-window', 'mode 6: the same scroll with one window open'],
+  // The chip charges no engine time for redrawing the watched stock view, so this times the simulator alone.
+  ['watch', 'mode 6: watch on, whole stock screen rewritten, one frame, picture drawn (simulator only)'],
   // Step F (motion): written to run on a Pi 400 too; not run on a Pi 400 yet (docs/PI_HARDWARE.md).
   ['offset', 'mode 6: one frame with a view offset (77, 33), picture drawn'],
   ['sprites16', 'mode 6: one frame with 16 sprites, picture drawn'],
   ['sprites64', 'mode 6: one frame with 64 sprites, picture drawn'],
   ['touch64', 'mode 6: the touch pass at a frame end, 64 sprites'],
   ['picture-copy', 'mode 6: copy picture 0 to picture 1 (the work; the chip charges 13.5 ms of engine time)'],
-  // The chip charges no engine time for redrawing the watched stock view, so this times the simulator alone.
-  ['watch', 'mode 6: watch on, whole stock screen rewritten, one frame, picture drawn (simulator only)'],
 ];
 // The stock screen, pixels and colour bytes.
 const STOCK_SCREEN = 0x4000, STOCK_SCREEN_END = 0x5B00;
@@ -104,10 +104,25 @@ export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs 
     write(VID.window, 2);                                     // a 16 x 8 window in the middle
     for (const [i, v] of [24, 20, 16, 8].entries()) { write(VID.rindex, i); write(VID.rdata, v); }
     times['scroll-window'].push(perScroll());
+    // Watch on, and every byte of the stock screen written before each frame, with a new value, as the processor's
+    // writes reach the video chip (no 2068 program is that quick at stock speed). The chip then redraws all 768 stock
+    // cells, doubled both ways: 196,608 picture pixels.
+    write(VID.rindex, 2); write(VID.rdata, 0);                // the window closed again
+    write(VID.link, LINK.watch);
+    let value = 0;
+    times.watch.push(perFrame(true, () => {
+      value = (value + 1) & 0xFF;
+      for (let addr = STOCK_SCREEN; addr < STOCK_SCREEN_END; addr++) {
+        const chunk = addr >>> 13;
+        m.bus.map.watch[chunk]?.beforeWrite(addr, m.bus.ticks, value);
+        m.bus.map.write[chunk][addr & 0x1FFF] = value;
+      }
+    }));
+    // Step F cases come last, so that the older rows are measured as they always were.
     // Step F: the view offset, 16 and 64 sprites, the touch pass, a copy of a whole picture to the other.
     write(0x68, 77); write(0x69, 0); write(0x6A, 33); write(0x6B, 0);
     times.offset.push(perFrame(true));
-    write(0x68, 0); write(0x6A, 0);
+    write(0x68, 0); write(0x69, 0); write(0x6A, 0); write(0x6B, 0);
     video.ram.fill(5, 48 * 8192, 48 * 8192 + 256);            // shape 0: one colour
     const sprites = (count) => {
       for (let n = 0; n < 64; n++) {
@@ -129,20 +144,6 @@ export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs 
     for (let i = 0; i < scrolls; i++) write(VID.command, COMMAND.copy);
     times['picture-copy'].push((performance.now() - t2) / scrolls);
     write(VID.pindex, 14); write(VID.pdata, 0); write(0x47, 0);
-    // Watch on, and every byte of the stock screen written before each frame, with a new value, as the processor's
-    // writes reach the video chip (no 2068 program is that quick at stock speed). The chip then redraws all 768 stock
-    // cells, doubled both ways: 196,608 picture pixels.
-    write(VID.rindex, 2); write(VID.rdata, 0);                // the window closed again
-    write(VID.link, LINK.watch);
-    let value = 0;
-    times.watch.push(perFrame(true, () => {
-      value = (value + 1) & 0xFF;
-      for (let addr = STOCK_SCREEN; addr < STOCK_SCREEN_END; addr++) {
-        const chunk = addr >>> 13;
-        m.bus.map.watch[chunk]?.beforeWrite(addr, m.bus.ticks, value);
-        m.bus.map.write[chunk][addr & 0x1FFF] = value;
-      }
-    }));
   }
   for (const [id, name] of MODE6_CASES) {
     const t = times[id].sort((a, b) => a - b);
