@@ -340,3 +340,13 @@ Parts 1-3 come first because they do not depend on step G's speed. Motion is las
 - **Hills from `DATA` may look blocky** at 4 dots a column. The scratch scene used `SIN` and looked right but took 25 s to draw. The fallback is 2-dot columns under the title card (about 5 s more).
 - **Pi 400:** not tried. The BASIC demos use no Pi-only thing; their speed there is not known.
 - The scratch programs behind this plan are in the session's scratch folder and are not kept. The listings' key lines are in this file.
+
+## Decided (owner, 2026-12-04)
+- **Loading: demos load from `c:`**, not from a tape at real speed. The lab does the setup itself (the app's rule): it fits the storage
+  part, puts the demo's file on `c:` and types `LOAD "c:name"` (about a second). A demo's `needs` gains the storage part. The listing
+  size limit of 4,200 bytes is dropped; keep listings readable first. Tapes of the demos may stay as downloads.
+- **Motion:** yes, about 12 passes a second after step G, Q and A only.
+- **Files on c::** yes, it leaves `VISITS.TAP` and `NOTES.TAP` so a second run remembers.
+- **The rest as recommended:** Added memory becomes BASIC with a drawn map (the every-bank check moves to `tests/`); New colours and
+  Bigger screens stay machine code with captions and one palette stage; Pi pins gets a caption line; no new `*` word or hardware.
+- Built as a step after step G. Not tried on a Pi 400.
