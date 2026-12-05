@@ -85,3 +85,5 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - Demo remake parts 4-7 in (e5f5b8e..3aa69ee); builder's full suite 62 pass. End review (main): every demo looked at (Bigger screens and
   Pi pins rendered by me): good. Two small fixes sent (Motion's GO SUB leak on restart; linter 31 letters for lower-screen lines).
   Then: suite on the exact commit in the worktree, push, then item 4 (FPGA slot counter).
+- Demo fixes in (b82da4e: Motion no GO SUB leak, tested over 3 crashes; 31-letter lower-screen rule). Suite on b82da4e running in the
+  worktree (Haiku). **Item 4 started:** slot-counter builder (Sonnet): counter + test + numbers, then the two proposals (write only).
