@@ -41,7 +41,8 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   because tests read `../Leap-IDE`), run `node tests/run.mjs --all --jobs` there (Haiku agent), then `git push origin <sha>:basic-video`.
   Remove the worktree after. **Before the suite, copy the generated and fetched inputs a fresh checkout lacks:**
   `cp -r out/rom-disasm out/programs .claude/worktrees/<name>/out/` (without them scld2-modes, scld2-text64 and programs fail).
-- A timing check that fails only under load (e.g. `page` "8x never freezes") is rerun alone before calling it a failure.
+- A check that fails only under load is rerun alone before calling it a failure: seen tonight with `page` ("8x never freezes"),
+  `ui-layout`/`ui-behaviour` (gave up after 5 minutes) and `storage-lab` (the Pi-bridge import/Delete); all passed alone.
 
 ## Housekeeping
 - Stop finished agents (TaskStop). Look for orphaned test processes (`ps -eo pid,ppid,args`, parent `systemd --user`) and kill them by
@@ -68,3 +69,5 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   and `*FLIP` are two writes, so about 1 frame in 100 shows the new camera over the old picture when line 39 falls between them.
   **Question for the owner (not blocking):** close it in the chip (the offset latched with `$46`, so a flip carries its camera) or only in
   programs (do both just after a frame starts)? The demo remake closes it in its program either way.
+- **Pushed 0a06b67** (touch rule, `$46` waits, `$66` wraps, monitor wording, plans and reviews): full suite 46 pass, then the 6 that
+  failed (missing out/ inputs, load) passed alone; programs SAME, rom-compare and rom-compare-video same. Item 1 done.
