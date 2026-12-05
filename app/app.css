@@ -83,9 +83,9 @@ label { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap
 a { color: var(--accent); }
 #fitted { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; height: 84px; overflow: hidden; line-height: 16px; }
 #fitted b { display: block; }
-.demo { display: grid; gap: 1px; text-align: left; white-space: normal; padding: 3px 10px; height: auto; width: 100%; }
+.demo { display: grid; gap: 1px; text-align: left; white-space: normal; padding: 2px 10px; height: auto; width: 100%; }
 .demo span { color: var(--quiet); font-size: 12px; }
-#demo-list { display: flex; flex-direction: column; gap: 3px; }
+#demo-list { display: flex; flex-direction: column; gap: 2px; }
 table { border-collapse: collapse; width: 100%; font-size: 12px; }
 td { padding: 2px 4px; border-bottom: 1px solid var(--line); }
 td:first-child { font-family: ui-monospace, monospace; white-space: nowrap; }

@@ -116,6 +116,9 @@ The 2068's `c:` files live in one folder on a **separate small FAT partition** (
 4. **Copy files in or out** with any computer: plug the card's partition in; names are FAT 8.3 (capitals shown whatever the case on disk; anything else is skipped by DIR). Check: open the **Media** tab, the files show; `curl -H 'X-TS2068: 1' http://127.0.0.1:8068/pi/files` on the Pi.
 Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; FAT has no journal and a rename there is not known to be crash-safe; **not measured, not tried on FAT or a Pi 400**). The step-E2 tests ran on the build computer's own file system.
 
+## Speed (step H)
+`*speed`, `$08`/`$09` and the slow door are machine features (a 2068 program sees them the same in the browser, on a Pi 400 and in an FPGA); nothing is Pi-only. On a Pi 400 the top speeds stay optional: whether 8x runs at full speed needs a measurement with `tests/bench.mjs` (the earlier Pi figure above was 0.8x at 8x, **before** the slow door; the door adds one test per fetch above 1x and nothing at 1x). The Speed demo and `tests/speed-door-speed.mjs` print the loop's frames at each speed. **Not tried on a Pi 400.**
+
 ## Demo and speed test
 - **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows
   time and temperature, SPACE stops. With pretend pins, watch and click them on the **Pi** tab. On a Pi: 8 LEDs

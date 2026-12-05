@@ -143,6 +143,13 @@ guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the 
 - **The RAM disk `m:` (E6, `core/storage-part.js`, `COMMANDS.md`).** Invented. Register `$CD` (volume), command 10 (FORMAT_VOLUME, size in KB), the 1 MB cap, `m:` kept over `NEW` and lost at power-off, error 1 (J) for a volume not made, and the busy times (a quarter of `c:`'s) are our design; nothing is documented, measured or taken from another emulator. Names `c:`/`m:`/`t:` follow Next/+3 letters from memory (not checked). FPGA/Pi: the helper holds `m:` in RAM (an RP2350's 520 KB SRAM: I, not checked against a datasheet). Not tried on a Pi 400.
 - **Tape door and arming (E3, `core/command-hw.js`, `COMMANDS.md`).** Invented. The addresses it watches (`$0068`, `$00FC`, `$01AB`, `$0236`, `$0238`, `$086B`, `$0898`) and their bytes are read from our disassembly of the stock Extension ROM (documented/emulator consensus for the ROM itself); the door and the busy times are not measured on any machine. Stock tape behaviour with no `c:` name is compared with stock (`programs`, `rom-compare`: same).
 - **Motion (step F, `core/scld2.js`, `COMMANDS.md`, `SCLD2_REGISTERS.md`).** All invented; nothing documented, measured or emulator consensus. The picture and offset latch at line 39, the 16 sprites a line, the go bit, the touch rule and its lag, the shape format and banks 48-55, the "with flip" bit (`$64` bit 2), the report rule (drawn := shown at every report; sprites off after a report that is not "0 OK"; with flip off at every report), the busy times (256 pixels for `$83`/`$84`/command 11) and the cost numbers are our design or guesses. The line length used for the latch is the simulator's 1,792 ticks, not a measurement of a real SCLD.
+- **`*speed`, registers `$08` `$09` and the slow door (step H, `core/slow-door.js`, `core/bus.js`, `HARDWARE_CONTROL.md`).** Invented; the rule that a stock timing loop
+  runs at 1x is the project's agreed design, not anything a real 2068 has. The ranges are read from our disassembly of the stock ROMs (HOME `$03F3-$0435`,
+  `$0354-$0358`, `$09ED-$09F1`; EXROM `$0068-$01AA`, `$08B0-$08B4`; emulator consensus for the ROM bytes themselves, byte-checked against `roms/`).
+  **Lining up on the video T-state edge when the speed drops to 1x is our decision (I), not measured.** At 2x, 4x and 8x the BEEP's edges are the same T-states as at 1x
+  (V in the simulator: exact with no video delays, within a video wait with them). Whether a hardware tag read with the opcode matches the simulator to the tick
+  is unknown (`FPGA_ARCHITECTURE.md` 3.6). Not tried on a Pi 400.
+
 ## What each oracle is trusted for
 | Oracle | Use | Do not use for |
 |---|---|---|

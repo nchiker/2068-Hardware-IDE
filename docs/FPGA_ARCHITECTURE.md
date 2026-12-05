@@ -469,7 +469,16 @@ data, one access too late to show another bank's byte in the same fetch (I). Com
   its own port of the block RAM and never clashes. The pattern is kept by holding the CPU's clock enable (I). TM:671-
   676 describes the real machine doing the same to the CPU clock (V).
 - The slow door (V `MACHINE_PLAN.md:103`) changes the clock enable to 1x while fetching in stock timing loops.
-  **Unknown:** how the T-state grid lines up again with the video T-state when the speed changes. Not studied here.
+  **Settled for the simulator in step H (I):** on a change down to 1x the CPU waits for the next video T-state edge (0 to 7 ticks: the tick count is
+  rounded up to a multiple of 8); a change up waits for nothing; so stock code at 1x meets the contention pattern on the same grid as a real 2068, and at
+  a 1x ceiling with no tape nothing moves. **How it could be built in an FPGA (not designed or measured):** in the FPGA, a counter on the 28.224 MHz
+  clock gives the CPU's clock enable every 8, 4, 2 or 1 ticks (T80-class cores take a clock enable: from memory, not checked); the speed in effect is a
+  2-bit choice from: tape playing, the slow tag, `$08`, `$09`; going down to 1x holds the enable until the counter's phase 0; about 100 logic cells
+  (4.1). The tags: ROMs held in block RAM, 9 bits wide, so the slow tag is the ninth bit of each ROM byte, no comparators; each screen bank's copy of
+  one loop a tag too if the banks are in block RAM, one 16-bit range compare if they are in outside RAM (not settled). **Unknown:** the hardware reads
+  the tag with the opcode, so it may apply a few ticks later than the simulator (which applies it from the fetch's start); every instruction in a stock
+  loop is tagged, so the loops keep their timing, and only the first instruction entering and leaving a range may differ by a few ticks; an
+  interrupt taken inside a tagged loop has its acknowledge and pushes at the speed of the last opcode (1x), as the simulator. Not measured.
 
 ### 3.7 Video output options
 | Output | Clocks | For | Against | Mark |
@@ -576,7 +585,7 @@ BUSY covers it (V `STORAGE.md:29-30`). The simulator's 28 frames for a 48K `SAVE
 | 6 | **Logic size**, good to a factor of about 1.5 | decides 12K against 25K parts | synthesise the Z80 core, an AY and a first engine; the rest scales from those |
 | 7 | **The helper link:** mailbox handshake, buffer ownership, SD stalls, firmware and its licence (`STORAGE.md:95-101`, V) | not designed at all, but slow and forgiving | design the mailbox on paper; then a helper board on a PC's serial port pretending to be the FPGA side |
 | 8 | **Stock timing in hardware:** where the contention pattern starts, the interrupt during `DI` (`ACCURACY.md:18`, unknown, V) | already unknown in the simulator; the FPGA inherits the same model | the project's probes on a real 2068, as before |
-| 9 | **Speed changes and the slow door:** how T-states line up with video T-states again | small, but touches stock timing loops | read `core/machine.js` and `core/bus.js` for what the simulator does; copy it |
+| 9 | **Speed changes and the slow door:** the tag read with the opcode may apply a few ticks later than the simulator's (3.6; the lining-up rule is settled as I) | small, but touches stock timing loops | `core/bus.js` and `core/slow-door.js` are what the simulator does; measure the first and last instruction of a range in the FPGA |
 | 10 | **Sound out, tape in, cartridge slot, printer** | not designed; none blocks the rest | decide what the box has |
 
 **Not checked by this study:** any datasheet; any synthesis; any board's stock or price; `core/contention.js`,

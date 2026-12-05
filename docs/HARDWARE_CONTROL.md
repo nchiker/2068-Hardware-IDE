@@ -76,9 +76,27 @@ the reviewer's figure).
 - The speed set in the app (the machine file) is the **ceiling**, read from `$09`.
 - Software may write `$08` to go **slower, and back up to the ceiling**, never above it. A higher value is
   treated as the ceiling. Values: 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x. At reset `$08` equals the ceiling.
-- `$08` reads the speed in effect: `0` while a tape plays. A value written then takes effect afterwards.
-- **Sound timed by the CPU changes with speed:** beeper pitch and tape SAVE. Drop to 1x for them. The sound
-  chip's pitch does not change.
+- `$08` reads the speed in effect: `0` while a tape plays. A value written then takes effect afterwards. A write acts from the next instruction. The part
+  that holds `$08` and `$09` is the register part itself (`$00-$0F`), so they exist whenever any new part is fitted (built, step H2); a machine without
+  one has the app's speed and the slow door.
+- **Sound timed by the CPU would change with speed:** beeper pitch and tape SAVE. **The slow door (built, step H) keeps stock's
+  own routines at 1x** (below). A program's own sound loops run at the speed in effect: drop to 1x for them. The sound chip's pitch
+  does not change.
+- **The slow door.** The CPU runs at 1x for an instruction whose opcode byte is tagged, whatever `$08` says; the tag is kept beside each ROM
+  image, per byte, so a range applies only while that ROM is the one showing (a ROM copied to RAM, or a cartridge's pages, is fast):
+  | image | range | what |
+  |---|---|---|
+  | HOME | `$03F3-$0435` | PARP: BEEP and the key click |
+  | HOME | `$0354-$0358` | DELETE's repeat delay (`DEC BC` loop of `$4E20`) |
+  | HOME | `$09ED-$09F1` | "wait for a key" pause (`$9C40`) |
+  | video ROM | `$03F3-$0435`, `$0354-$0358`; each screen bank's copy of the `$09ED` loop | the same bytes (S0 is stubs there) |
+  | EXROM | `$0068-$01AA` | W_TAPE, W_BORD, R_TAPE, RD_BIT, R_EDGE: SAVE, LOAD, VERIFY, MERGE |
+  | EXROM | `$08B0-$08B4` | the pause before "press any key" |
+  Not tagged: the printer's wait (handshaked), `PAUSE`, key repeat and SAVE's second (`HALT` loops: frames), the command banks (no timing loop in them:
+  searched). Speed in effect = 1x if a tape plays, else 1x if the opcode is tagged, else the lower of `$08` and `$09`. A tagged instruction runs
+  whole at 1x. **Lining up (decided in step H, I):** a change down to 1x waits for the next video T-state edge (`bus.ticks` rounded up to a
+  multiple of 8); a change up waits for nothing. An interrupt taken inside a tagged loop has its acknowledge and pushes at the speed of the last
+  opcode (1x there). `*speed` (bank F3) writes `$08`.
 - **Interrupts above 1x:** the video chip holds its request for 32 of its own T-states (our default, from
   Fuse), which at 8x is 256 CPU T-states, long enough to enter a short handler twice. **Above 1x the request
   ends when the CPU accepts it.** At 1x it stays as now.

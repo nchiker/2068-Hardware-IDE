@@ -21,11 +21,11 @@ export function slotsFor(demo) {
 
 // The lab's way for a demo with `onC`: fit what it needs, put its tape on c: as NAME.TAP, type LOAD "c:name". Returns the machine.
 // `file` is a demo's tape name (demos/<file>.tap); `name` the name on c: (8.3 capitals, from the DEMOS entry).
-export function startDemo(id, { frames = 40, memory, host } = {}) {
+export function startDemo(id, { frames = 40, memory, host, speed } = {}) {
   const demo = demoOf(id);
   if (!demo?.onC) throw new Error(`demo ${id} does not load from c:`);
-  const slots = { ...slotsFor(demo), ...(memory ? { memory } : {}) };
-  const given = { memory: slots.memory, video: slots.video, extras: slots.extras };
+  const slots = { ...slotsFor(demo), ...(memory ? { memory } : {}), ...(speed ? { speed } : {}) };
+  const given = { memory: slots.memory, video: slots.video, extras: slots.extras, ...(speed ? { speed } : {}) };
   let m;
   if (host) {                                                      // another machine on the same disk (the card stays when the 2068 is switched off)
     m = machineFor({ ...stockConfig().slots, ...given }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: host });

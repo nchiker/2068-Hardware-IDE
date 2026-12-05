@@ -100,7 +100,7 @@ All fetch watching becomes **one part with one table**. The doors' conditions ac
 | screen in | the video ROM's 20 + 4 stub addresses; the second byte of a call-out | screen bank shown |
 | screen out | the out door; the first byte of a call-out or jump-out | screen bank hidden |
 | screen error | `$0055` | screen bank hidden; `$27` and register set put back |
-| slow | stock timing loops (`BEEP`, tape, printer), with which ROM is in that chunk | CPU at 1x while fetching there |
+| slow | stock timing loops (`BEEP`, key click, tape, two key delays; not the printer, which is handshaked), by a per-byte tag on each ROM image | CPU at 1x for that instruction (built, step H) |
 | function | `$2BD0` | `FN` words (later) |
 
 `$3D01-$3D07` are font bytes of the space; no instruction was fetched in `$3D00-$3FFF` in 1,093 cases and 26
@@ -165,6 +165,9 @@ channels (`CRCBN`) belong to the Timex bank design (4.2).
 ### 2.10 Speed
 `*speed n` sets register `$08` (at or below the panel's ceiling, agreed). Stock timing loops run at 1x by the slow
 door. A program's own timing loops run fast: stated as a limit. Interrupts and frames stay stock.
+**Built in step H (2026-12-05):** `*speed 1|2|4|8` (bank F3), `$08`/`$09` in the register part, the slow door as a per-byte tag on each ROM image
+(`core/slow-door.js`, ranges in `HARDWARE_CONTROL.md`), the speed in effect worked out in `core/bus.js` (tape, tag, `$08`, ceiling), a change down to
+1x lined up on the video T-state edge. The comparison suite at 2x, 4x, 8x (`rom-compare.mjs --speed N`): `STATUS.md`. Demo "Speed".
 
 ### 2.11 Memory numbers and size
 | Bank numbers | Use |

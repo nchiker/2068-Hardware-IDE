@@ -200,4 +200,34 @@ if (only('files')) {
   save(m7, 'demos', 'files-nocard');
   check('... with Media off the caption says so and the program stops cleanly', rn.ended && rn.seen.has('nocard') && !/ERROR|Variable not found/.test(rn.screen), rn.screen.slice(-100));
 }
+// ---- Speed -------------------------------------------------------------------------------------------------------------------
+if (only('speed')) {
+  const demo = demoOf('speed'), s = slotsFor(demo);
+  check('Speed: asks for the * commands and loads from c:', s.rom === 'stock-commands' && demo.onC === 'speed');
+  {
+    const m = startDemo('speed');                                // the panel at 1x
+    check('at a 1x panel it says to set the panel to 8x', until(m, said(/Set it to 8x/), 600) !== null, flat(m));
+    check('and stops there: no bars, no BEEP', !/\d+ frames/.test(flat(m)) && m.bus.base === 1);
+  }
+  {
+    const m = startDemo('speed', { speed: 8 });                  // the panel at 8x
+    const edges = [], out = m.bus.cpuBus.out;
+    m.bus.cpuBus.out = (port, value) => { if ((port & 0xFF) === 0xFE) edges.push(m.bus.ticks / 8); out(port, value); };
+    check('it explains itself and times the loop', until(m, said(/Fewer frames = faster/), 600) !== null);
+    const done = until(m, said(/Your own loops run fast/), 6000);
+    check('it reaches its last caption (the why)', done !== null, flat(m));
+    const t = flat(m), frames = [...t.matchAll(/(\d)x[^a-z0-9]*(\d+) frames/g)].map((x) => [Number(x[1]), Number(x[2])]);
+    console.log(`      loop frames: ${frames.map(([x, f]) => `${x}x ${f}`).join(', ')}`);
+    check('a bar for each of 1x, 2x, 4x, 8x, each faster than the one before', frames.map((f) => f[0]).join() === '1,2,4,8' && frames.every((f, i) => i === 0 || f[1] < frames[i - 1][1]), t);
+    check('1x takes between 5 and 11 times the frames of 8x', frames[0][1] / frames[3][1] > 5 && frames[0][1] / frames[3][1] < 11);
+    check('the captions: what the BEEP is and why it sounds the same', /BEEP 0\.3,0 at each speed/.test(t) && /slow\s+door/.test(t) && /tape SAVE/.test(t));
+    const notes = [];                                            // the four BEEPs: edges separated by more than a note's gap
+    edges.forEach((e, i) => { if (i === 0 || e - edges[i - 1] > 20000) notes.push([]); notes.at(-1).push(e); });
+    const gaps = (n) => n.slice(1).map((e, i) => e - n[i]);
+    check('four BEEPs of the same length and pitch (edge gaps within a video wait)', notes.length === 4 && notes.every((n) => n.length === notes[0].length && gaps(n).every((g, i) => Math.abs(g - gaps(notes[0])[i]) <= 24)), notes.map((n) => n.length).join(' '));
+    check('and the speed is back at the panel\'s at the end', m.bus.base === 8);
+    save(m, 'demos', 'speed-8x');
+  }
+}
+
 done();

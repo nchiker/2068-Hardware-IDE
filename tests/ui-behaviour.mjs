@@ -82,7 +82,7 @@ await browser.click('#ask-yes'); await sleep(300);
 
 // ---- the demos --------------------------------------------------------------------------------------------------------------
 const demos = await evaluate(`[...document.querySelectorAll('#demo-list button')].map((b) => [b.querySelector('b').textContent, b.querySelector('span').textContent])`);
-check('eight demos, each with its own name and a line on what it fits', demos.length === 8 && new Set(demos.map((d) => d[0])).size === 8 && demos.every((d) => d[1].length > 15), demos.map((d) => d[0]).join(', '));
+check('nine demos, each with its own name and a line on what it fits', demos.length === 9 && new Set(demos.map((d) => d[0])).size === 9 && demos.every((d) => d[1].length > 15), demos.map((d) => d[0]).join(', '));
 check('the demo list says that a demo restarts the machine', (await evaluate(`document.getElementById('demos-panel').textContent`)).includes('restarts the machine'));
 await browser.click('#tab-demos');
 await browser.click('#demo-colours');
