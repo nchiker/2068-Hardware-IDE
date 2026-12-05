@@ -147,14 +147,19 @@ comma_sub: ld hl,(CHADD)
 ;   take16, signed16 (F0)  read: HL (set from BC by the routine itself); error reports raised here as before. Callers: TAKE16 (box16, copy16),
 ;                 takeaddr, cameracmd, spritecmd.
 ;   stka_sub      read: nothing (the next instruction is xor a, ld a, ret or call ends). It keeps A, which stock's STK_A did not.
-;   takesigned_sub (F2 *scroll, *pan)  read: A = |d|, carry = negative; as the TAKESIGNED macro.
+;   takesigned_sub (F2 *scroll, *pan)  read: A = |d|, carry = negative; as the TAKESIGNED macro. Not the same: Z is set for a negative number too (stock's macro
+;                 left NZ); no caller reads it.
+;   NUMBER        read: CH_ADD (next instruction is COMMA, `ends`, optnum or a ld hl,(CHADD)). Not the same: the fast path returns Z, BC = 0 and DE = the new
+;                 STKEND where stock's TEM6 returns NZ and other values; no caller reads them.
+; A number whose sign byte is neither 0 nor $FF (only a POKE makes one), a float, or too little room (RAMTOP - STKEND under 512) is stock's, as before G.
         MACRO STOCKSUBS_FAST
-; Room for a few more numbers on the calculator's stack: carry if SP - STKEND is under 512 (then stock does it, and reports "4" if it must).
-room_sub:     ld hl,0
-        add hl,sp
+; Room for a few more numbers on the calculator's stack: carry if RAMTOP - STKEND is under 512, or STKEND is above RAMTOP (then stock does it, and reports "4"
+; if it must: stock's own test is STKEND + the bytes + 80 against RAMTOP). Not SP: the 2068's machine stack is a fixed place below BASIC.
+room_sub:     ld hl,(RAMTOP)
         ld de,(STKEND)
         or a
         sbc hl,de
+        ret c
         ld a,h
         cp 2
         ret
@@ -261,9 +266,15 @@ fp2bc_sub:
         ld a,(hl)
         or a
         jr nz,fp2bc_sub_stock
+        inc hl
+        ld a,(hl)               ; the sign byte: stock looks at its bit 7 and a POKEd number can have any; only 0 and $FF are done here
+        inc a
+        cp 2
+        jr nc,fp2bc_sub_stock
+        dec a
+        dec hl
         ld (STKEND),hl
         inc hl
-        ld a,(hl)               ; the sign byte
         inc hl
         ld c,(hl)
         inc hl
@@ -280,21 +291,6 @@ fp2bc_sub:
 .size:  ld a,c
         ret
 fp2bc_sub_stock: CALLSTOCK FP2BC
-        ret
-; A whole number -255..255 off the stack as TAKESIGNED does: A = its size, carry if negative; "B" for a bigger one.
-takesigned_sub:
-        call fp2bc_sub
-        jp c,outofrange
-        ld a,b
-        jr nz,.neg
-        or a
-        jp nz,outofrange
-        ld a,c
-        ret                     ; positive: NC
-.neg:   or a
-        jp nz,outofrange
-        ld a,c
-        scf
         ret
 ; A on the calculator's stack as a whole number (stock's STK_A), A kept.
 stka_sub:
@@ -346,6 +342,23 @@ comma_sub: ld hl,(CHADD)
         jr nz,.neg
         ccf
 .neg:
+        ENDM
+        MACRO TAKESIGNEDSUB     ; in F2 only (its *scroll and *pan call it), after STOCKSUBS_FAST
+; A whole number -255..255 off the stack as TAKESIGNED does: A = its size, carry if negative; "B" for a bigger one.
+takesigned_sub:
+        call fp2bc_sub
+        jp c,outofrange
+        ld a,b
+        jr nz,.neg
+        or a
+        jp nz,outofrange
+        ld a,c
+        ret                     ; positive: NC
+.neg:   or a
+        jp nz,outofrange
+        ld a,c
+        scf
+        ret
         ENDM
 ; The same where STOCKSUBS_FAST is in the bank (F2).
         MACRO TAKESIGNED_FAST

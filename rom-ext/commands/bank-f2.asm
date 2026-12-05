@@ -1511,6 +1511,7 @@ keyword:
         jp printable
 
         STOCKSUBS_FAST
+        TAKESIGNEDSUB
 codeend:
         ASSERT $ <= GATE
 

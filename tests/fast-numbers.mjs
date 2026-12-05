@@ -48,6 +48,7 @@ const LINES = [
   '*mode 5', '*sprite 1,5000,300', '*camera -40000,0', '*hide 0', '*sprite 0,500,300,1', '*mode 0', '*sprite 0,1,2',
   '*mode 2', '*cls', '*cls 1', '*scroll 1,1', '*box 10,10,20,20', '*copy 0,1', '*copy 1,0,1', '*pan 3,4', '*put 0,0', '*window 0,0,10,10', '*fill 0,0,5,5', '*get 0,0,5,5',
   '*flip', '*shape 3,10,10', '*shape 256,10,10', '*copy 0,0,10,10,20,20', '*copy 0,0,10,10,20,20,1', '*copy 0,0,10,10,20,20,2', '*cls', '*box 1,2,3,4,5',
+  '*window #4,0,0,10,10', '*scroll #4,1', '*scroll #4,-1', '*scroll #4,255', '*scroll #4,-255', '*scroll #4,256', '*scroll #4,1.5', '*pan #4,255', '*pan #4,-256', '*pan #4,2.5', '*cls #4', '*cls #4,1', '*cls #4,5',
   '*zzq', '*sprite',
 ];
 
@@ -60,6 +61,30 @@ const SPECIAL = [
     for (; at < end; at++) if (ram[at] === 0x0E) { ram[at] = 0x20; break; }
     type(m, '{RUN}'); chord(m, ENTER); run(m, 60); return text(m);
   }],
+  ['a hidden number with sign byte 1, 128, 255 and 2 (POKEd to 00 SS 05 00 00 in 10 *camera 5,0)', (m) => {
+    const ram = m.memory.ram, seen = [];
+    enter(m, '10 *camera 5,0');
+    for (const sign of [1, 2, 128, 255, 0]) {
+      let at = ram[0x5C53] | ram[0x5C54] << 8;                              // the first $0E of the program: the 5 of "5,0"
+      while (ram[at] !== 0x0E) at++;
+      ram.set([0, sign, 5, 0, 0], at + 1);
+      seen.push(enter(m, '{RUN}', 40) + ' ' + (ram[0x5C45] | 0) + ' x' + m.added.video.read(0x68));
+    }
+    return seen.join(' ## ');
+  }],
+  ['the gap RAMTOP - STKEND (stock reports 4 under about 117): *sprite, *copy and *camera in a program', (m) => {
+    const ram = m.memory.ram, stkend = () => ram[0x5C65] | ram[0x5C66] << 8, seen = [];
+    for (const prog of ['*sprite 0,5,50,0', '*copy 1,2,3,4,5,6', '*camera 3,4']) {
+      enter(m, `10 ${prog}: {PRINT} "ok"`);
+      for (const gap of [140, 120, 117, 116, 112, 111, 100, 91, 90, 88, 87, 86, 80]) {
+        enter(m, `{CLEAR} ${stkend() + gap}`, 30); clearEditor(m);
+        seen.push(gap + ':' + enter(m, '{RUN}', 30).replace(/ \| /g, ' '));
+        clearEditor(m);
+      }
+      enter(m, '{CLEAR} 65367', 30);
+    }
+    return seen.join(' ## ');
+  }, true],
   ['BREAK in a loop of *sprite', (m) => {
     enter(m, '10 *sprite 0,5,50,0: *camera 3,4: {GO TO} 10'); type(m, '{RUN}'); chord(m, ENTER); run(m, 30);
     chord(m, BREAK); run(m, 40); return text(m);
@@ -121,8 +146,11 @@ for (let i = 0; i < want.length; i++) {
     `${g.text === w.text ? '' : 'text [' + g.text + '] want [' + w.text + '] '}${dv.length ? 'vars ' + dv.slice(0, 6).join(' ') + ' ' : ''}${g.stack === w.stack ? '' : 'stack '}${g.picture === w.picture ? '' : 'picture'}`);
 }
 // The recorded cases must show what they are meant to (a recording of errors everywhere would prove little).
-const textOf = (n) => want.find((w) => w.name.startsWith(n))?.text ?? '';
+const textOf = (n) => (want.find((w) => w.name === n) ?? want.find((w) => w.name.startsWith(n)))?.text ?? '';
 check('recorded: out-of-range *sprite number reports B', /B Integer out of range/.test(textOf('*sprite 0,70000,0')), textOf('*sprite 0,70000,0'));
-check('recorded: *sprite 0,5 (too few) is a syntax error as typed', /Nonsense|syntax|C |Q /i.test(textOf('*sprite 0,5')) || textOf('*sprite 0,5') !== '', textOf('*sprite 0,5'));
+check('recorded: *sprite 0,5 (too few) stays in the editor with the error mark', /^\*SPRITE 0,5\?L$/.test(textOf('*sprite 0,5')), textOf('*sprite 0,5'));
+check('recorded: *scroll #4,1 and *pan #4,255 ran (0 OK), so takesigned_sub is compared', /0 OK/.test(textOf('*scroll #4,1')) && /0 OK/.test(textOf('*pan #4,255')), textOf('*scroll #4,1') + ' / ' + textOf('*pan #4,255'));
+check('recorded: the gap sweep reached stock\'s report 4 and also ran', /4 Out of memory/.test(textOf('the gap RAMTOP - STKEND')) && /ok/.test(textOf('the gap RAMTOP - STKEND')), textOf('the gap RAMTOP - STKEND').slice(0, 200));
+check('recorded: a hidden number with sign byte 1 (00 01 05 00 00) was run', textOf('a hidden number with sign byte').length > 0, textOf('a hidden number with sign byte'));
 check('recorded: the nearly full stack case ended in a report', /1 \| 0 OK, 10:4/.test(textOf('the calculator stack nearly full')));
 done();
