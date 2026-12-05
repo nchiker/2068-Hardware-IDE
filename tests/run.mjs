@@ -57,6 +57,8 @@ const TESTS = {
   'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),
   'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   // Step G (docs/STEP_G_PLAN.md): the "*" words give the same as before the fast number paths (recorded from the ROM of af9e464).
+  // The step F fresh review's fixes (M1 sprite go, L1 stack, L3 shape and the view), step G.
+  'motion-fresh': test([...TYPED, 'tests/motion-lib.mjs']),
   'fast-numbers': test([...TYPED, 'tests/motion-lib.mjs', 'tests/fast-numbers.expected.json']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.

@@ -436,10 +436,8 @@ motionmode:
         or a
         jp z,refused
         ret
-; One number 0 or 1, the statement's end, the mode: C = it.
+; The number after NUMBER and `ends` (the word calls `ends` itself: it drops the word's return address, so it cannot be one level down): 0 or 1, the mode: C = it.
 onepicture:
-        NUMBER
-        call ends
         TAKEBYTE
         cp 2
         jp nc,outofrange
@@ -459,12 +457,16 @@ waitframe:
 
 ; *draw p: BASIC and the stock view draw on picture p from now on. The chip draws what is marked into the old one first.
 drawcmd:
+        NUMBER
+        call ends
         call onepicture
         ld b,M_DRAWN
         call setreg
         DONE
 ; *show p: picture p is shown from the next latch; returns after the flip, or at once if p is shown already.
 showcmd:
+        NUMBER
+        call ends
         call onepicture
         ld a,M_SHOWN
         call getreg
@@ -690,6 +692,12 @@ spritecmd:
         or 1
         ld c,a
 .keep:  ld (ix+13),c
+        ld a,M_SPRCTL           ; go off while the record is written: a latch at line 39 must not take half of it (step F fresh review M1)
+        call getreg
+        and 1
+        ld c,a
+        ld b,M_SPRCTL
+        call setreg
         ld b,M_SPRITE
         ld c,(ix+4)
         call setreg             ; the pointer back to the start
@@ -731,6 +739,12 @@ hidecmd:
         in a,(DATA)             ; the flags
         and $FE
         ld e,a
+        ld a,M_SPRCTL           ; go off while the byte is written (as *sprite)
+        call getreg
+        and 1
+        ld c,a
+        ld b,M_SPRCTL
+        call setreg
         ld b,M_SPRITE
         ld c,d
         call setreg
@@ -750,6 +764,26 @@ hidecmd:
         call setreg
         DONE
 
+; HL := HL + the stock view's offset (register A: $58 columns or $59 rows, in cells of 8 pixels) in modes 1 and 2, where window 0 is the stock view
+; and *box, PLOT and *copy draw through it (step F fresh review L3: *shape followed no moved view).
+M_VIEWLEFT equ $58
+M_VIEWTOP  equ $59
+viewadd:
+        ld d,a
+        ld a,B16_MODE
+        call getreg
+        cp 3
+        ret nc
+        ld a,d
+        call getreg
+        ld e,a
+        ld d,0
+        ex de,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,de
+        ret
 ; *shape p,x,y: shape p from the 16 x 16 pixels whose bottom left is PLOT point x,y of the drawn picture (chip command 11).
 ; Frame (IX): +0 x, +2 the line of the top, +4 p.
 shapecmd:
@@ -764,9 +798,13 @@ shapecmd:
         ld sp,ix
         call signed16
         call topline16
+        ld a,M_VIEWTOP
+        call viewadd
         ld (ix+2),l
         ld (ix+3),h
         call signed16
+        ld a,M_VIEWLEFT
+        call viewadd
         ld (ix+0),l
         ld (ix+1),h
         TAKEBYTE
