@@ -46,14 +46,14 @@ export function* speedSteps(homeRom, exRom, { frames = 300, runs = 3, videos = [
 
 // The SCLD 2's biggest screen, mode 6 (512 x 384 in 256 colours; docs/STEP_D_RUNBOOK.md, D1): what this computer
 // takes, in milliseconds, against the 16.6 ms of one frame. The work is the simulator's, done in JavaScript; the
-// 2068's own time for a command is the chip's invented rate, and is not measured here.
+// 2068's own time for a command is its RAM slots at the chip's invented 14 million slots a second (docs/FPGA_ARCHITECTURE.md 8.1), and is not measured here.
 export const FRAME_MS = 1000 / FRAME_HZ;
 export const MODE6_CASES = [
   ['frame', 'mode 6: one frame of the whole machine, picture drawn'],
   ['display', 'mode 6: of that, drawing the picture'],
   ['scroll', 'mode 6: one full scroll (command 5, 512 x 376 up 8 lines)'],
   ['scroll-window', 'mode 6: the same scroll with one window open'],
-  // The chip charges no engine time for redrawing the watched stock view, so this times the simulator alone.
+  // The chip charges the watched stock view's redraw as engine time (8.2: in simulated ticks); this times the computer's work alone.
   ['watch', 'mode 6: watch on, whole stock screen rewritten, one frame, picture drawn (simulator only)'],
   // Step F (motion): written to run on a Pi 400 too; not run on a Pi 400 yet (docs/PI_HARDWARE.md).
   ['offset', 'mode 6: one frame with a view offset (77, 33), picture drawn'],

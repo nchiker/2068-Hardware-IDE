@@ -74,16 +74,16 @@ const sum = (a) => a.reduce((s, v) => s + v, 0);
   const f = k.frame();
   check('mode 2, 16 sprites at y 100: 16 x 8 = 128 slots on each of 16 lines; frame 2,048', f.worst.sprites === 128 && f.sum.sprites === 2048 && f.line.sprites[FIRST_PICTURE_LINE + 100] === 128);
 }
-// Engine: a full-screen *box. Mode 2: 192 lines of 256 bytes = 128 words written a line = 24,576 slots. The simulator keeps the engine busy for
-// 49,152 pixels at 14 million a second (a fill goes at the copy rate: FILL_RATE is not used) = 99,091 ticks, so the slots come at 1,792 x 24,576 / 99,091 = 444 a line.
+// Engine: a full-screen *box. Mode 2: 192 lines of 256 bytes = 128 words written a line = 24,576 slots. The engine is busy for them at 14 million
+// slots a second (8.1): 24,576 x 2.016 = 49,546 ticks, so the slots come at 1,792 x 24,576 / 49,546 = 889 a line.
 {
   const k = chip(); k.w(VID.mode, 2);
   k.params(0, 0, 0, 0, 0, 1, 192, 0); k.command(COMMAND.box);
-  const f = k.frame(), ticks = Math.ceil(49152 / 14e6 * 28224000);
+  const f = k.frame(), ticks = Math.ceil(24576 / 14e6 * 28224000);
   const per = TICKS_PER_LINE * 24576 / ticks;
   check('mode 2 full-screen *box: 24,576 engine slots in all', near(f.sum.engine, 24576, 0.01), `${f.sum.engine}`);
-  check(`... spread over the ${ticks} ticks the engine is busy: ${per.toFixed(1)} a line (lines 1 to 54), 0 after`,
-    near(f.line.engine[1], per, 0.01) && near(f.line.engine[54], per, 0.01) && f.line.engine[56] === 0, `${f.line.engine[1]}`);
+  check(`... spread over the ${ticks} ticks the engine is busy: ${per.toFixed(1)} a line (lines 1 to 26), 0 after`,
+    near(f.line.engine[1], per, 0.01) && near(f.line.engine[26], per, 0.01) && f.line.engine[29] === 0, `${f.line.engine[1]}`);
   const k1 = chip(); k1.w(VID.mode, 1); k1.params(0, 0, 0, 0, 0, 1, 192, 0); k1.command(COMMAND.box);
   check('mode 1 (16 colours): the same *box writes half the words, 12,288', near(k1.frame().sum.engine, 12288, 0.01));
   const k5 = chip(); k5.w(VID.mode, 5); k5.params(0, 0, 0, 0, 0, 2, 128, 1); k5.command(COMMAND.box);
@@ -106,7 +106,7 @@ const sum = (a) => a.reduce((s, v) => s + v, 0);
   ko.command(COMMAND.letter);
   check('mode 2 letter with OVER: 32 words read + 32 written = 64 slots', near(ko.frame().sum.engine, 64, 0.01));
 }
-// The watch redraw is counted apart (the simulator charges it no time): a stock screen redrawn whole into mode 2 is 768 cells x 8 rows x 4 words.
+// The watch redraw is counted apart from the engine's commands (it is charged engine time, 8.2, but is not a command): a stock screen redrawn whole into mode 2 is 768 cells x 8 rows x 4 words.
 {
   const k = chip(); k.w(VID.mode, 2); k.stub.ram[0x5800] = 7;
   k.counter.reset(); k.w(VID.link, 1);                               // watch on: the whole stock view drawn

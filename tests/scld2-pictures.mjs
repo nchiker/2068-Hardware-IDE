@@ -177,9 +177,9 @@ const box = (k, x, y, w, h, paper = 0) => { k.params(0, [...k.signed(x), ...k.si
 // ---- $46 waits for the engine too, and a flip never shows a picture the engine is still drawing ------------------------------------------------
 {
   const k = chip();
-  k.mode(2);
+  k.mode(6);                                                             // a whole-picture fill: 98,304 slots, 198,000 ticks (8.1)
   k.w(VID.window, 0);
-  k.params(0, [...k.signed(0), ...k.signed(0), ...k.signed(256), ...k.signed(192)]); k.params(15, [0]);
+  k.params(0, [...k.signed(0), ...k.signed(0), ...k.signed(512), ...k.signed(384)]); k.params(15, [0]);
   k.command(COMMAND.box);                                                // busy past line 39 of this frame
   k.bus.stalledTo = 0;
   k.w(SHOWN, 1, 0);

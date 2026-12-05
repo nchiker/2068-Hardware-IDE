@@ -60,7 +60,7 @@ const loopMs = (body, mode = 2, n = 200) => {
   const work = performance.now() - real;
   let k = 0;
   while (v.read(VID.command, t0 + k * 1000) & 0x80) k++;
-  row('copy picture 0 to picture 1, mode 6 (512 x 368)', (k * 1000 / MASTER_HZ * 1000).toFixed(1), 'ms charged', 'the engine\'s invented rate (14 M pixels a second)');
+  row('copy picture 0 to picture 1, mode 6 (512 x 368)', (k * 1000 / MASTER_HZ * 1000).toFixed(1), 'ms charged', 'the engine\'s invented rate (14 M RAM slots a second: 196,608 slots, 8.1)');
   row('... the same copy, real time', work.toFixed(2), 'ms in Node', 'performance.now around the command (copyWithin / set)');
   row('a frame is', (1000 / FRAME_HZ).toFixed(2), 'ms', '');
 }

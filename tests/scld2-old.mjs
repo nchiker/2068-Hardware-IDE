@@ -16,7 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createScld2, VID, COMMAND, QUESTION } from '../core/scld2.js';
+import { createScld2, VID, COMMAND, QUESTION, STATUS } from '../core/scld2.js';
 import { FRAME_W, SCREEN_X } from '../core/raster.js';
 import { checker } from './lib.mjs';
 
@@ -51,7 +51,8 @@ function runOne(run, allow) {
   for (let a = 0x4000; a < 0x5B00; a++) stock[a] = random(256);
   const before = chipOf(old.createScld2), now = chipOf(createScld2), both = [before, now];
   const set = (r, v) => { for (const c of both) c.set(r, v); };
-  const get = (r) => { const [a, b] = both.map((c) => c.get(r)); if (a !== b) throw new Error(`register $${r.toString(16)} reads ${a} and ${b}`); return a; };
+  // The busy bit is left out: the chip of e926891 charged the engine's time in pixels and the watch nothing; the time is 8.1 and 8.2's.
+  const get = (r) => { const [a, b] = both.map((c) => c.get(r) & (r === VID.command ? ~STATUS.busy : -1)); if (a !== b) throw new Error(`register $${r.toString(16)} reads ${a} and ${b}`); return a; };
   const poke = (addr, value) => { for (const c of both) c.stub.follower?.write(addr, value); stock[addr] = value; };
   const bank = (shown) => { for (const c of both) c.chip.bankShown(shown); };
   const setMode = (next) => { set(VID.mode, next); before.set(VID.pixel, 0); before.set(VID.colourOp, 0); before.set(VID.recordIndex, 0); };

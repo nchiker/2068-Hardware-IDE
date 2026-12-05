@@ -25,9 +25,10 @@
 // 8-15 for colours 0-7 only, in 16 and 256 colours.
 // Each 8x8 cell of the picture has a RECORD: ink, paper, flags (BRIGHT, FLASH). FLASH is done by the display: in a
 // flashing cell, in the second phase, pixels of the record's paper show its ink and all others its paper.
-// The engine (commands) is busy for the time its pixels take at the invented rates below; a register write while it
-// is busy makes the processor wait. Redrawing the watched stock view is NOT charged any engine time (one command under
-// a frame is a rule about commands). Of version 2's registers, those not listed under VID read 0.
+// The engine (commands) is busy for the time the RAM slots it takes need, at one invented rate (SLOT_RATE below); a
+// register write while it is busy makes the processor wait. Redrawing the watched stock view is charged at the same
+// rate, by cell, when the cells are drawn (docs/FPGA_ARCHITECTURE.md 8.1 and 8.2, owner 2026-12-05). Of version 2's
+// registers, those not listed under VID read 0.
 //
 // WINDOWS (step B2): eight window records (window 0 is the stock view; 2-7 programs' windows, opened by *window in the
 // QL's style through a channel driver); commands 1 clear, 2 scroll up, 3 a letter at the window's cursor (a new line
@@ -105,11 +106,12 @@ const STOCK_CELLS = 768, MOST_CELLS = 64 * 48;
 // VIDEO_BANKS: how many banks the window at $E0 shows. $48 is its first bank, 0 to the highest that keeps it inside.
 export const VIDEO_BANKS = 6, VIDEO_RAM_BANKS = 64, VRAM_SIZE = VIDEO_RAM_BANKS * BANK_SIZE;
 export const HIGHEST_WINDOW_BASE = VIDEO_RAM_BANKS - VIDEO_BANKS;
-// Engine speed (INVENTED, SCLD2_PLAN.md section 6): pixels a second. A letter with OVER reads the picture, so letters
-// go at the copy rate.
+// Engine speed (INVENTED, docs/FPGA_ARCHITECTURE.md 8.1): RAM slots a second (a slot is one access to one 16-bit word
+// of the picture's RAM), the same in every mode and at every CPU speed: 2.016 ticks a slot, 889 slots a 2068 line.
+// What a command takes in slots is counted by the rules of core/slot-count.js (and below, in the tally).
 export const PICTURE_BYTES = 24 * BANK_SIZE;
-export const FILL_RATE = 28e6, COPY_RATE = 14e6;
-const ticksFor = (pixels, rate) => Math.ceil(pixels / rate * MASTER_HZ);
+export const SLOT_RATE = 14e6;
+const ticksOf = (slotCount) => Math.ceil(slotCount * MASTER_HZ / SLOT_RATE);
 // lineBytes: one picture line in video RAM, left to right, lines one after another from the top. cols, rows: text
 // cells of 8 x 8. view: what a mode write sets the stock view's scale ($5A) to: normal in modes 1 and 2, filling the
 // screen in modes 3-6.
@@ -141,8 +143,18 @@ export function createScld2(scld) {
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
   const sets = [0, 1].map(() => ({ index: 0, params: new Uint8Array(32), window: 0, high: 0 }));
   let windowBase = 0;                                       // $48
-  // The RAM slot counter (core/slot-count.js; a measurement, null unless one is attached): each place that counts tests this once.
-  let slots = null;
+  // The engine's own tally of RAM slots, always on (docs/FPGA_ARCHITECTURE.md 8.1): what the command now running has taken, by the
+  // rules of core/slot-count.js 2.8. `quiet`: a letter counts its rows itself, not its pixels. The slot counter (core/slot-count.js; a
+  // measurement, null unless one is attached) is told the same work, to show it per line; it never changes the time.
+  let slots = null, tally = 0, quiet = false, watchWork = 0;
+  const countGfx = (n) => { tally += n; if (slots !== null) slots.gfx(n); };
+  const countRead = (a, b) => { const n = b > a ? ((b - 1) >> 1) - (a >> 1) + 1 : 0; tally += n; if (slots !== null) slots.read(a, b); };
+  const countWrite = (a, b) => { const n = b > a ? ((b - 1) >> 1) - (a >> 1) + 1 : 0; tally += n; if (slots !== null) slots.write(a, b); };
+  // The engine is busy for `n` more slots, from now (or when it is free).
+  function chargeSlots(n, tick = scld.bus ? scld.bus.ticks : 0) { busyUntil = Math.max(busyUntil, tick) + ticksOf(n); }
+  // Cells drawn by the watch (viewCell) are added up, and charged once when a batch of them is done (not a rounding up for each cell): at the
+  // end of a flush or a redraw, when the bank closes, or when the engine is next asked or waited for.
+  function settleWatch() { if (watchWork > 0) { chargeSlots(watchWork); watchWork = 0; } }
   // The shape drawn in: the mode's. In mode 0, where nothing is drawn, 256 x 192's.
   let shapeNow = MODES[1];
   let bankIn = false, status = 0, busyUntil = 0, rindex = 0, answers = new Uint8Array(0), aindex = 0;
@@ -207,6 +219,7 @@ export function createScld2(scld) {
       flush();
       // Held cells (a stock write while the bank is in, drawn at release) go into the old picture too, not the new one.
       for (const cell of held) if (marks[cell] === 2) { marks[cell] = 0; if (watching()) viewCell(cell); }
+      settleWatch();
     }
     drawn = p; pic = pictures[p]; cur = recSets[p]; recInk = cur.ink; recPaper = cur.paper; recFlags = cur.flags;
   }
@@ -231,7 +244,7 @@ export function createScld2(scld) {
   function setPixel(x, y, colour) {
     const { width, height, lineBytes, colours } = shapeNow;
     if (x < 0 || y < 0 || x >= width || y >= height) return;
-    if (slots !== null) slots.pixelWrite(colours);
+    if (!quiet) { const n = colours === 256 ? 1 : 2; tally += n; if (slots !== null) slots.pixelWrite(colours); }
     if (colours === 256) pic[y * lineBytes + x] = colour;
     else {
       const at = y * lineBytes + (x >> 1);
@@ -239,7 +252,7 @@ export function createScld2(scld) {
     }
   }
   const pixelOf = (from, x, y) => {
-    if (slots !== null) slots.pixelRead();
+    if (!quiet) { tally += 1; if (slots !== null) slots.pixelRead(); }
     return shapeNow.colours === 256 ? from[y * shapeNow.lineBytes + x] : (from[y * shapeNow.lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
   };
   const getPixel = (x, y) => pixelOf(pic, x, y);
@@ -286,7 +299,10 @@ export function createScld2(scld) {
   // instead of the colour byte's (a clear in the permanent colours).
   function viewCell(cell, attribute = scld.ram[ATTRS + cell], colours = null) {
     const col = cell & 31, row = cell >> 5, first = row * 8, stock = scld.ram;
-    if (slots !== null) slots.gfx(8 * (viewScale & 2 ? 2 : 1) * (shapeNow.colours === 256 ? 4 : 2) * (viewScale & 1 ? 2 : 1));   // rows x words of a row
+    // The watch redraw is engine work (8.2): rows x words of a row, 16, 32, 32, 64, 64, 128 slots a cell in modes 1-6, charged when drawn.
+    const cellSlots = 8 * (viewScale & 2 ? 2 : 1) * (shapeNow.colours === 256 ? 4 : 2) * (viewScale & 1 ? 2 : 1);
+    if (slots !== null) slots.gfx(cellSlots);
+    watchWork += cellSlots;
     const bright = (attribute & 0x40) >> 3, flags = (attribute & 0x40 ? 4 : 0) | (attribute & 0x80 ? 8 : 0);
     const ink = colours ? colours[0] : (attribute & 7) | bright, paper = colours ? colours[1] : ((attribute >> 3) & 7) | bright;
     for (let y = first; y < first + 8; y++) viewByte(col, y, stock[lineAddress(y) + col], attribute, ink, paper);
@@ -302,6 +318,7 @@ export function createScld2(scld) {
   function redrawView() {
     if (!watching()) return;
     for (let cell = 0; cell < STOCK_CELLS; cell++) viewCell(cell);
+    settleWatch();
     marks.fill(0); marked.length = 0; held.length = 0;
     seen.redraws++;
   }
@@ -310,6 +327,7 @@ export function createScld2(scld) {
     if (!marked.length) return;
     for (const cell of marked) if (marks[cell] === 1) { marks[cell] = 0; if (watching()) viewCell(cell); }
     marked.length = 0;
+    settleWatch();
   }
   function mark(cell) {
     // Modes 3-6: never held. The screen bank draws there by commands alone, and each command first draws what is
@@ -328,6 +346,7 @@ export function createScld2(scld) {
       marks[cell] = 0;
     }
     held.length = 0;
+    settleWatch();
   }
   // A write while a letter is coming: true if it was part of the letter.
   function takeLetter(addr, value) {
@@ -347,11 +366,13 @@ export function createScld2(scld) {
     told[28] = (coming.over ? 2 : 0) | (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0);
     coming = null;
     flush();                                                 // the picture up to date before OVER reads it
+    settleWatch();
+    const tick = scld.bus ? scld.bus.ticks : 0;
     if (slots !== null) slots.engineBegin();
+    tally = 0;
     letter(told, STOCK_VIEW);
     if (marks[cell] === 2) marks[cell] = 0;
-    if (scld.bus) busyUntil = scld.bus.ticks + ticksFor(64, COPY_RATE);
-    if (slots !== null) slots.engineEnd(scld.bus ? scld.bus.ticks : 0, busyUntil);
+    endCommand(tick);
     return true;
   }
   // A write while a pixel is coming: true if it was part of it. The pixel byte is held; the colour byte draws the pixel.
@@ -373,7 +394,9 @@ export function createScld2(scld) {
     const box = windowBox(STOCK_VIEW), px = box.left + x, py = box.top + y, at = (py >> 3) * 32 + (px >> 3);
     if (px < shapeNow.width && py < shapeNow.height && !covered[at]) {
       const ink = shade(rom[COLOURS_AT.tempInk], bright);
+      tally = 0;
       setPixel(px, py, on ? ink : recPaper[at]);
+      chargeSlots(tally);                                    // the pixel told is a write the chip makes (the counter counts it as watch work)
       setRecord(at, on ? ink : recInk[at], recPaper[at], (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0));
     }
     if (marks[cell] === 2) marks[cell] = 0;                  // its held write is drawn now
@@ -385,7 +408,7 @@ export function createScld2(scld) {
     flush();
     const bright = value & 0x40;
     viewCell(cell, value, [shade(rom[COLOURS_AT.permInk], bright), shade(rom[COLOURS_AT.permPaper], bright)]);
-    if (marks[cell] === 2) marks[cell] = 0;
+    if (marks[cell] === 2) marks[cell] = 0;               // (a clear's cells are charged together, when the bank closes or the engine is asked)
     seen.filled++;
   }
   const follower = {
@@ -511,6 +534,13 @@ export function createScld2(scld) {
       for (const n of list) { const x0 = s16at(live, n, 0); occupied.fill(0, Math.max(x0, 0), Math.max(Math.min(x0 + SPRITE_SIZE, width), 0)); }
     }
   }
+  // The words of sprite n's shape row at picture line py that columns [x0, x1) of the picture use (a mirrored shape is read from the other end).
+  function countShapeRow(n, py, x0, x1) {
+    const flags = shadow[n * 8 + 5], r0 = py - s16at(shadow, n, 2), c0 = x0 - s16at(shadow, n, 0), c1 = x1 - s16at(shadow, n, 0);
+    const r = flags & 4 ? 15 - r0 : r0, a = flags & 2 ? 16 - c1 : c0, b = flags & 2 ? 16 - c0 : c1;
+    const base = SHAPE_BANK * BANK_SIZE + shadow[n * 8 + 4] * 256 + r * 16;
+    countRead(base + a, base + b);
+  }
   // $84: do sprites n and m, as the processor last wrote them (shadow), overlap now? Answer: overlap, then bit 0 n shown, bit 1 m shown.
   function overlapOf(n, m) {
     n &= 63; m &= 63;
@@ -518,7 +548,10 @@ export function createScld2(scld) {
     let hit = 0;
     if (Math.abs(nx - mx) < SPRITE_SIZE && Math.abs(ny - my) < SPRITE_SIZE) {
       for (let y = Math.max(ny, my); y < Math.min(ny, my) + SPRITE_SIZE && !hit; y++) {
-        for (let x = Math.max(nx, mx); x < Math.min(nx, mx) + SPRITE_SIZE; x++) {
+        // The shape bytes each sprite's row has in the overlap, read as whole words (8.1: the engine reads two shapes from video memory).
+        const x0 = Math.max(nx, mx), x1 = Math.min(nx, mx) + SPRITE_SIZE;
+        countShapeRow(n, y, x0, x1); countShapeRow(m, y, x0, x1);
+        for (let x = x0; x < x1; x++) {
           if (shapeColour(shadow, n, y, x, seeAsked) >= 0 && shapeColour(shadow, m, y, x, seeAsked) >= 0) { hit = 1; break; }
         }
       }
@@ -528,12 +561,11 @@ export function createScld2(scld) {
   // Command 11: the 16 x 16 pixels at x, y (picture, from the top left) of the drawn picture become shape p.
   function grab(p) {
     const x = s16(p[0], p[1]), y = s16(p[2], p[3]), base = SHAPE_BANK * BANK_SIZE + p[8] * 256, { width, height } = shapeNow;
-    if (slots !== null) slots.gfx(128);                      // the 256 shape bytes written, as words
+    countGfx(128);                                           // the 256 shape bytes written, as words
     for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
       const px = x + c, py = y + r;
       ram[base + r * 16 + c] = px < 0 || py < 0 || px >= width || py >= height ? 0 : getPixel(px, py);
     }
-    return 256;
   }
   // The stock chip calls this for the picture area, x0..x1 in raster columns, of 2068 line sy. A picture 384 lines
   // high has two lines for it: the second goes to a buffer of its own, which the stock chip puts in the frame's
@@ -607,11 +639,11 @@ export function createScld2(scld) {
   // A letter at column, row of window `n`, in ink, paper and flags (0 INVERSE, 1 OVER, 2 BRIGHT, 3 FLASH).
   function drawLetter(n, col, row, pattern, ink, paper, flags) {
     const box = windowBox(n);
-    if (col * 8 >= box.width || row * 8 >= box.height) return 0;
+    if (col * 8 >= box.width || row * 8 >= box.height) return;
     const x0 = box.left + col * 8, y0 = box.top + row * 8, cell = cellAt(x0, y0);
-    if (box.clipped && covered[cell]) return 0;
+    if (box.clipped && covered[cell]) return;
     const oldPaper = recPaper[cell], inverse = flags & 1 ? 0xFF : 0, over = flags & 2;
-    if (slots !== null) { slots.quiet = true; slots.gfx(8 * (shapeNow.colours === 256 ? 4 : 2) * (over ? 2 : 1)); }   // 8 rows of whole words, read too with OVER
+    quiet = true; countGfx(8 * (shapeNow.colours === 256 ? 4 : 2) * (over ? 2 : 1));   // 8 rows of whole words, read too with OVER
     for (let dy = 0; dy < 8; dy++) {
       const bits = pattern[dy] ^ inverse;
       for (let dx = 0; dx < 8; dx++) {
@@ -620,10 +652,9 @@ export function createScld2(scld) {
         else setPixel(x0 + dx, y0 + dy, on ? ink : paper);
       }
     }
-    if (slots !== null) slots.quiet = false;
+    quiet = false;
     setRecord(cell, ink, paper, flags & 0x0C);
     seen.letters++;
-    return 64;
   }
   // BASIC's lines: 176 in modes 1-4, 368 in modes 5 and 6; below them the lower screen, which the offset and the sprites leave alone.
   const areaLines = () => (shapeNow.height === 2 * SCREEN_H ? 368 : 176);
@@ -641,10 +672,9 @@ export function createScld2(scld) {
     }
     const bright = flags & 4;
     // Shaded once, from the colour as given, as everywhere else: shade() cuts it to the mode's colours afterwards.
-    const done = drawLetter(n, col, row, p.subarray(16, 24), shade(p[26], bright), shade(p[27], bright), flags);
+    drawLetter(n, col, row, p.subarray(16, 24), shade(p[26], bright), shade(p[27], bright), flags);
     // Its held writes are drawn now.
     if (stockSized() && n === STOCK_VIEW && col < 32 && row < 24 && marks[row * 32 + col] === 2) marks[row * 32 + col] = 0;
-    return done;
   }
   // One pixel of window box `box` at (x, y) from its top left, in ink, with flags (0 INVERSE, 1 OVER, 2 BRIGHT, 3
   // FLASH), as stock PLOT chooses and with the record rule of a pixel coming (takePixel): "set" draws the ink and
@@ -680,21 +710,19 @@ export function createScld2(scld) {
   // does, and the answers say where it ended: byte 0 is 1 if it stopped early; 1-2 x and 3-4 y (16 bits, from the top)
   // of the last point as stock leaves COORDS: when x is outside, the point before; when y is outside, that point.
   // FPGA: the line state machine stops on the clip test, and holds two 16-bit positions and a flag to read.
-  // Returns the steps taken.
   function line(p, n) {
     const box = areaOf(windowBox(n), p), { ink, flags } = drawInks(n), stock = (p[14] & 1) !== 0;
     let x = s16(p[0], p[1]), y = s16(p[2], p[3]);
     const dx = s16(p[8], p[9]) - x, dy = s16(p[10], p[11]) - y, across = Math.abs(dx), down = Math.abs(dy);
     const sx = Math.sign(dx), sy = Math.sign(dy), flat = across >= down;
     const long = flat ? across : down, short = flat ? down : across;
-    let sum = long >> 1, steps = 0, stopped = 0;
+    let sum = long >> 1, stopped = 0;
     for (let i = 0; i < long; i++) {
       sum += short;
       let nx = x, ny = y;
       if (sum >= long) { sum -= long; nx += sx; ny += sy; }
       else if (flat) nx += sx;
       else ny += sy;
-      steps++;
       if (stock) {
         if (nx < 0 || nx >= box.width) { stopped = 1; break; }
         if (ny < 0 || ny >= box.height) { x = nx; y = ny; stopped = 1; break; }
@@ -703,13 +731,11 @@ export function createScld2(scld) {
       drawPoint(box, x, y, ink, flags);
     }
     if (stock) { answers = Uint8Array.of(stopped, x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255); aindex = 0; }
-    return steps;
   }
   // Command 8: one point at x, y.
   function point(p, n) {
     const { ink, flags } = drawInks(n);
     drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), ink, flags);
-    return 1;
   }
   // Fills and copies move whole bytes where they can (FEASIBILITY_REVIEW.md finding 7); device.perPixel, for the
   // tests, makes them go a pixel at a time, which must give the same picture. FPGA: memory words, the same way.
@@ -718,24 +744,23 @@ export function createScld2(scld) {
     if (device.perPixel) { for (let px = a; px < b; px++) setPixel(px, py, colour); return; }
     seen.blockLines++;
     const at = py * shapeNow.lineBytes;
-    if (shapeNow.colours === 256) { if (slots !== null) slots.write(at + a, at + b); pic.fill(colour, at + a, at + b); return; }
+    if (shapeNow.colours === 256) { countWrite(at + a, at + b); pic.fill(colour, at + a, at + b); return; }
     if (a & 1) setPixel(a++, py, colour);                    // 16 colours: an odd pixel at either end shares its byte
     if (b & 1 && b > a) setPixel(--b, py, colour);
-    if (slots !== null) slots.write(at + (a >> 1), at + (b >> 1));
+    countWrite(at + (a >> 1), at + (b >> 1));
     if (b > a) pic.fill((colour & 15) * 17, at + (a >> 1), at + (b >> 1));
   }
   // Fill a box of window n (pixels, from its top left) in colour; whole cells get the colours `inks` as records.
   function fillBox(n, x, y, w, h, colour, inks = clearInks(n)) {
     const box = windowBox(n);
     const from = Math.max(0, x), to = Math.min(box.width, x + w);
-    let pixels = 0;
     if (to > from) {
       for (let dy = Math.max(0, y); dy < Math.min(box.height, y + h); dy++) {
         const py = box.top + dy;
-        if (!box.clipped || !anyCovered) { fillRun(py, box.left + from, box.left + to, colour); pixels += to - from; continue; }
+        if (!box.clipped || !anyCovered) { fillRun(py, box.left + from, box.left + to, colour); continue; }
         for (let px = box.left + from, end = box.left + to; px < end;) {         // a cell's width at a time
           const next = Math.min(end, (px | 7) + 1);
-          if (!covered[cellAt(px, py)]) { fillRun(py, px, next, colour); pixels += next - px; }
+          if (!covered[cellAt(px, py)]) { fillRun(py, px, next, colour); }
           px = next;
         }
       }
@@ -747,7 +772,6 @@ export function createScld2(scld) {
         if (!(box.clipped && covered[cell])) setRecord(cell, ink, paper, inks.flags & 0x0C);
       }
     }
-    return pixels;
   }
   // Copy a box of window n to another place in it; whole cells take their records. Overlaps come out right. What
   // would come from outside the window, or land outside it, is left out.
@@ -795,7 +819,6 @@ export function createScld2(scld) {
         }
       }
     }
-    return Math.max(w, 0) * Math.max(h, 0);
   }
   // One line of a block copy: columns x0 to x1 of the box from window line sy (at x) to line dyLine (at tx), by bytes.
   // With open windows to keep out of, in pieces that cross no cell edge at either place, taken in the order that
@@ -806,7 +829,7 @@ export function createScld2(scld) {
     const source = (box.top + sy) * shapeNow.lineBytes, target = (box.top + dyLine) * shapeNow.lineBytes;
     const move = (a, b) => {
       const to = target + (box.left + tx + a) / perByte, at = source + (box.left + x + a) / perByte, end = source + (box.left + x + b) / perByte;
-      if (slots !== null) { slots.read(at, end); slots.write(to, to + end - at); }
+      countRead(at, end); countWrite(to, to + end - at);
       if (srcPic === pic) pic.copyWithin(to, at, end); else pic.set(srcPic.subarray(at, end), to);
     };
     if (!box.clipped || !anyCovered) { move(x0, x1); return; }
@@ -827,65 +850,70 @@ export function createScld2(scld) {
   function copy(p, n = current().window, keyed = false) {
     seen.copies++;
     const q = p[14] & 0x80 ? p[14] & 1 : drawn;
-    return copyBox(n, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), s16(p[8], p[9]), s16(p[10], p[11]),
+    copyBox(n, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), s16(p[8], p[9]), s16(p[10], p[11]),
       q === drawn ? null : { pic: pictures[q], rec: recSets[q] }, keyed ? p[12] & colourMask() : -1);
   }
   // Scroll window n up by `rows` cells; the bottom is cleared to its paper.
   function scrollUp(n, rows) {
     const { width, height } = windowBox(n), by = Math.min(rows, height >> 3) * 8, inks = clearInks(n);
-    return copyBox(n, 0, by, width, height - by, 0, 0) + fillBox(n, 0, height - by, width, by, shade(inks.paper, inks.flags & 4), inks);
+    copyBox(n, 0, by, width, height - by, 0, 0);
+    fillBox(n, 0, height - by, width, by, shade(inks.paper, inks.flags & 4), inks);
   }
   // Command 3: a letter at window n's cursor, which then moves on. A cursor past the right edge goes to the next row;
   // past the bottom, the window scrolls first if it scrolls by itself (bit 4), else "window full" and nothing is
   // drawn. So a new line at the bottom waits for the next letter, as on the QL.
   function cursorLetter(p, n) {
     const w = windows[n], cols = Math.min(w[2], shapeNow.cols - w[0]), rows = Math.min(w[3], shapeNow.rows - w[1]);
-    if (n < 2 || cols <= 0 || rows <= 0) { status |= STATUS.refused; return 0; }
-    let pixels = 0;
+    if (n < 2 || cols <= 0 || rows <= 0) { status |= STATUS.refused; return; }
     if (w[4] >= cols) { w[4] = 0; w[5]++; }
     if (w[5] >= rows) {
-      if (!(w[8] & 0x10)) { status |= STATUS.full | STATUS.refused; return 0; }
-      pixels += scrollUp(n, w[5] - rows + 1);
+      if (!(w[8] & 0x10)) { status |= STATUS.full | STATUS.refused; return; }
+      scrollUp(n, w[5] - rows + 1);
       w[5] = rows - 1;
     }
     const bright = w[8] & 4;
-    pixels += drawLetter(n, w[4], w[5], p.subarray(16, 24), shade(w[6], bright), shade(w[7], bright), w[8]);
+    drawLetter(n, w[4], w[5], p.subarray(16, 24), shade(w[6], bright), shade(w[7], bright), w[8]);
     w[4]++;
-    return pixels;
+  }
+  // A command is done: the engine is busy for the slots it took (after any watch redraw it waited behind).
+  function endCommand(tick) {
+    const start = Math.max(tick, busyUntil);
+    chargeSlots(tally, tick);
+    if (slots !== null) slots.engineEnd(start, busyUntil);
   }
   function command(n, tick) {
     status = 0;
     if (n === COMMAND.stop) { busyUntil = 0; return; }
     if (!mode) { status = STATUS.refused; return; }
     flush();                                                 // the picture must be up to date before it is drawn on
+    settleWatch();
     if (slots !== null) slots.engineBegin();
+    tally = 0;
     const set = current(), p = set.params, w = set.window, rec = windows[w];
-    let pixels = 0;
     if (n === COMMAND.clear) {
       const { width, height } = windowBox(w), inks = clearInks(w);
-      pixels = fillBox(w, 0, 0, width, height, shade(inks.paper, inks.flags & 4), inks);
+      fillBox(w, 0, 0, width, height, shade(inks.paper, inks.flags & 4), inks);
       rec[4] = rec[5] = 0;
-    } else if (n === COMMAND.scroll) { pixels = scrollUp(w, p[13]); if (rec[5] >= p[13]) rec[5] -= p[13]; status &= ~STATUS.full; }
-    else if (n === COMMAND.cursorLetter) pixels = cursorLetter(p, w);
+    } else if (n === COMMAND.scroll) { scrollUp(w, p[13]); if (rec[5] >= p[13]) rec[5] -= p[13]; status &= ~STATUS.full; }
+    else if (n === COMMAND.cursorLetter) cursorLetter(p, w);
     else if (n === COMMAND.box) {
       const inks = clearInks(w);
-      pixels = fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), shade(p[15] & 1 ? inks.paper : inks.ink, inks.flags & 4), inks);
+      fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), shade(p[15] & 1 ? inks.paper : inks.ink, inks.flags & 4), inks);
     }
-    else if (n === COMMAND.line) pixels = line(p, w);
-    else if (n === COMMAND.point) pixels = point(p, w);
-    else if (n === COMMAND.letter) pixels = letter(p, w);
-    else if (n === COMMAND.copy) pixels = copy(p, w);
-    else if (n === COMMAND.copyKeyed) pixels = copy(p, w, true);
-    else if (n === COMMAND.grab) pixels = grab(p);
+    else if (n === COMMAND.line) line(p, w);
+    else if (n === COMMAND.point) point(p, w);
+    else if (n === COMMAND.letter) letter(p, w);
+    else if (n === COMMAND.copy) copy(p, w);
+    else if (n === COMMAND.copyKeyed) copy(p, w, true);
+    else if (n === COMMAND.grab) grab(p);
     else if (n === QUESTION.touches) {
-      answers = Uint8Array.of(...touchedSprite, ...touchedBack); aindex = 0; pixels = 64;
+      answers = Uint8Array.of(...touchedSprite, ...touchedBack); aindex = 0;
       touchedSprite.fill(0); touchedBack.fill(0);                // cleared when asked
     }
-    else if (n === QUESTION.overlap) { answers = overlapOf(p[0], p[1]); aindex = 0; pixels = 256; }
-    else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; pixels = 64; }
+    else if (n === QUESTION.overlap) { answers = overlapOf(p[0], p[1]); aindex = 0; }
+    else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; }
     else { status = STATUS.refused; if (slots !== null) slots.engineEnd(tick, tick); return; }
-    busyUntil = tick + ticksFor(pixels, COPY_RATE);
-    if (slots !== null) slots.engineEnd(tick, busyUntil);
+    endCommand(tick);
     if (n === COMMAND.copy || n === COMMAND.copyKeyed) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
   }
   function colourOp(op) {
@@ -922,6 +950,7 @@ export function createScld2(scld) {
   }
   // A register the engine uses: the processor waits until the engine is free.
   function waitFree(tick) {
+    settleWatch();
     if (tick >= busyUntil || !scld.bus) return;
     seen.waits++; seen.waitTicks += busyUntil - tick;
     scld.bus.stall(busyUntil);
@@ -1004,7 +1033,7 @@ export function createScld2(scld) {
     },
     reset() {
       frames = 0; latched = false; seeAsked = bgAsked = seeLive = bgLive = 0;
-      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; recordAt = 0; bankIn = false; coming = null; pixel = null; permFill = false;
+      entry = 0; part = 0; regset = 0; status = 0; busyUntil = 0; watchWork = 0; recordAt = 0; bankIn = false; coming = null; pixel = null; permFill = false;
       for (const s of sets) { s.index = 0; s.params.fill(0); s.window = 0; }
       setWindowBase(0);
       defaultColours();
@@ -1025,7 +1054,7 @@ export function createScld2(scld) {
       if (r === VID.regset) return regset;
       if (r === VID.pindex) return current().index;
       if (r === VID.pdata) { const s = current(), v = s.params[s.index]; s.index = (s.index + 1) & 31; return v; }
-      if (r === VID.command) return status | (tick < busyUntil ? STATUS.busy : 0);
+      if (r === VID.command) { settleWatch(); return status | (tick < busyUntil ? STATUS.busy : 0); }
       if (r === VID.window) return current().window;
       if (r === VID.rindex) return rindex;
       if (r === VID.rdata) { waitFree(tick); const v = windows[current().window][rindex]; rindex = (rindex + 1) & 15; return v; }

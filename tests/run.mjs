@@ -55,6 +55,8 @@ const TESTS = {
   'scld2-sprites': test(['core/scld2.js', 'tests/lib.mjs']),
   // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
   'slot-count': test(TYPED),
+  // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
+  'engine-time': test(TYPED),
   'demo-listings': test([...TYPED, 'demos', 'tests/demos-lib.mjs']),
   'motion': test([...TYPED, 'tests/motion-lib.mjs', 'tests/demos-lib.mjs', 'demos', 'rom-video']),
   'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),

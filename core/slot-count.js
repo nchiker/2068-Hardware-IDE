@@ -3,11 +3,13 @@
 // recommends: a 16-bit 10 ns SRAM, one slot (one access to one 16-bit word) a tick of 28.224 MHz, or two slots a tick.
 // The users: DISPLAY (the picture bytes the beam shows), SPRITES (a shape row of 16 bytes for each sprite on a line),
 // ENGINE (commands and the letters the screen bank tells), CPU (accesses to memory that is in the outside RAM) and,
-// beside them, WATCH (the stock view redrawn into the picture, and a pixel told: work the simulator charges no time,
-// so it has no line, only a frame total). CPU_ALL also counts the accesses to the stock display RAM at $4000-$7FFF, which the
+// beside them, WATCH (the stock view redrawn into the picture, and a pixel told: not part of a command, so it has no
+// line, only a frame total; the cells redrawn and a pixel told are charged engine time by the chip, at the same rate). CPU_ALL also counts the accesses to the stock display RAM at $4000-$7FFF, which the
 // study keeps in block RAM inside the FPGA and so takes no slot.
 //
-// It changes no behaviour. It reads what the simulator already does and writes nothing of the machine's. Off, it costs
+// It changes no behaviour. The video chip (core/scld2.js) keeps its own tally of the same rules, always on, and charges the
+// engine's time from it (docs/FPGA_ARCHITECTURE.md 8.1, 8.2); this counter is told the same work, per line, and writes nothing of
+// the machine's. Off, it costs
 // the video chip one test of a null variable at each place it counts (a line painted, a fill or copy of a line, a
 // pixel, a command); the processor's bus is wrapped only while it is on, so off it costs the bus nothing.
 //
@@ -22,8 +24,9 @@
 //             A single pixel (lines, points, keyed or per-pixel copies, questions): 256 colours one slot to write and
 //             one to read; 16 colours two slots to write (read-modify-write), one to read. A letter: 8 rows of whole
 //             words (4 in 256 colours, 2 in 16) written, and read too with OVER. Nothing is cached between pixels.
-//             The time of a command's slots is spread evenly over the ticks the simulator keeps the engine busy.
-//   watch     the stock cells redrawn: a row of 8 x wide pixels for each of 8 x tall rows, in whole words.
+//             The time of a command's slots is spread evenly over the ticks the engine is busy with it (2.016 ticks a slot).
+//   watch     the stock cells redrawn: a row of 8 x wide pixels for each of 8 x tall rows, in whole words (the engine charges
+//             these at the same rate when they are drawn, 8.2; a pixel told is a write the chip makes: counted here as watch work, and charged at the same rate).
 //   cpu       one slot for every instruction fetch, memory read and memory write, at the tick it starts; none for
 //             internal cycles, ports or an unmapped or write-protected chunk.
 "use strict";
@@ -49,7 +52,7 @@ export function createSlotCounter({ bus = null, video = null, memory = null } = 
   let last = null;                                                         // the last whole frame: { line, sum, worst, worstLine, watch }
 
   const counter = {
-    on: false, quiet: false,                                              // quiet: the engine counts a letter itself
+    on: false,
     // ---- the video chip's calls ----
     // A span [from, to) of the 512 picture columns of 2068 line `sy` (0-191) is painted; `perLine` holds, for each of the n (one or two)
     // picture lines of it, [words of the line, sprite words on the line]. The words of a line are shared among its spans so that the
@@ -65,8 +68,8 @@ export function createSlotCounter({ bus = null, video = null, memory = null } = 
     gfx(n) { acc += n; },
     read(a, b) { acc += words(a, b); },
     write(a, b) { acc += words(a, b); },
-    pixelRead() { if (!counter.quiet) acc += 1; },
-    pixelWrite(colours) { if (!counter.quiet) acc += colours === 256 ? 1 : 2; },
+    pixelRead() { acc += 1; },
+    pixelWrite(colours) { acc += colours === 256 ? 1 : 2; },
     engineBegin() { watchFrame += acc; acc = 0; inCommand = true; },
     engineEnd(tick, until) {
       inCommand = false;
