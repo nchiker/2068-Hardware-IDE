@@ -1,0 +1,53 @@
+# Runbook: the night of 2026-12-04 (owner away; the session may reset)
+
+**Owner's words (2026-12-04):** "when test pass, commit and push"; scope tonight: **step G, then the demo remake, then the FPGA
+follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How we build") and docs/STATUS.md top first.
+
+## Standing permissions tonight
+- **Push without asking** when the full suite passes on exactly the commit being pushed (see "Pushing" below). Report after.
+- Agents: Sonnet builders; Haiku for the full suite; **Fable allowed** for the step G Z80 review and the reviews below (owner approved
+  Fable tonight). The two Opus reviews per step are done by the main session itself (no Opus subagent).
+- **Stop and wait for the owner** for: a decision that is the owner's, a test failing twice, `programs`/`rom-compare`/
+  `rom-compare-video` no longer matching stock, FPGA feasibility unclear, anything that changes what a 2068 program sees beyond the
+  plans. Write the question at the top of STATUS.md and in the log below, then go on with work that does not depend on it.
+
+## Order
+1. **Main-session chip changes** (touch rule: only the shown sprite pixel touches the picture; `$46` waits for the engine; `$66` wraps
+   at 262; TV -> monitor in the specs). Commit, full suite on that commit, push it.
+2. **Step G** (docs/STEP_G_PLAN.md, section 10 decisions). Builder runs G1, G2, then pauses.
+   - Mid-step review (main session, Opus) **and** a Fable review of the new Z80 fast paths (register by register against the stock
+     routines they replace; the `ends` pattern of the fresh F review L1). Findings to the builder.
+   - Builder: fixes, G3, G3b, the fresh-review F0 items (M1 go bit, L1, L3; L4/L5 notes), G5 docs and speed.
+   - End review (main session). Fixes. Full suite. Push.
+3. **Demo remake** (docs/DEMOS_PLAN.md, its "Decided" section: demos load from `c:`, the lab sets it up). One Sonnet builder, parts
+   0-7 straight through, committing each part. Main session: mid review after part 3, end review after part 7. **Look at every demo's
+   screens** (memory: demos must show and explain). The owner's typed test: start each demo from the Demos panel as the owner would,
+   in the browser (`tests/page.mjs`-style), and let it run untouched for 2,000+ frames (no report). Listings readable. Full suite. Push.
+4. **FPGA follow-ups** (docs/FPGA_ARCHITECTURE.md): build only what needs no owner yes:
+   - **A RAM slot counter in the simulator** (a measurement: counts display, sprite, engine and CPU slots per line; changes no
+     behaviour), with a test and numbers for modes 1-6 at 1x-8x, written into FPGA_ARCHITECTURE.md.
+   - **Needs the owner's yes, so write proposals only:** engine time charged in RAM accesses instead of pixels a second; charging the
+     watch redraw. One short section each in FPGA_ARCHITECTURE.md, recommendation first.
+
+## Pushing
+- The full suite runs on exactly the commit that is pushed. While a builder has uncommitted work in the main checkout, run the suite
+  in a worktree at that commit: `git worktree add --detach .claude/worktrees/<name> <sha>` (it must sit in `.claude/worktrees/`
+  because tests read `../Leap-IDE`), run `node tests/run.mjs --all --jobs` there (Haiku agent), then `git push origin <sha>:basic-video`.
+  Remove the worktree after.
+- A timing check that fails only under load (e.g. `page` "8x never freezes") is rerun alone before calling it a failure.
+
+## Housekeeping
+- Stop finished agents (TaskStop). Look for orphaned test processes (`ps -eo pid,ppid,args`, parent `systemd --user`) and kill them by
+  pid. **Never `pkill -f` with a pattern that also matches your own command line.**
+- Commit only your own paths while a builder works (never `git add -A`/`commit -a`).
+- Every STATUS line: V/I marks and "Not tried on a Pi 400."
+
+## After a reset
+1. Read this file's log (below), STATUS.md top, `git log --oneline -15`, `git status`, `git log origin/basic-video -1`.
+2. Background agents of the old session are gone. Uncommitted builder work in the tree: run its tests; if they pass and it matches a
+   part of the plan, commit it as that part; if not, `git stash` it (named) and restart that part with a new builder brief.
+3. Carry on from the first item in the log that is not done. Add a log line for each thing finished.
+
+## Log (newest last; one line each)
+- 2026-12-04 night: runbook written. Step G builder on G1 (fast-numbers test committed 2c8f632). Plans committed: FPGA study
+  (ab7c987), demos plan + decisions (9e85e1c, bdf2b35), fresh F review (0fe3930). Main-session chip changes tested, not yet committed.
