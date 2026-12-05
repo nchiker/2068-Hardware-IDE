@@ -235,6 +235,7 @@ function showStatus(now) {
   shownAt = now; shownFrames = stats.frames;
   const parts = [];
   parts.push(paused ? 'Paused' : held ? 'Waiting while Compare runs' : tapePlaying() ? 'Loading…' : `${speed}%`);
+  if (machine.bus.base < machine.bus.speed) parts.push(`${machine.bus.base}× of ${machine.bus.speed}×`);   // the speed register or a tape holds the CPU below the panel's speed
   if (files.cartridge) parts.push(`Cartridge: ${files.cartridge.name}`);
   if (files.tape) parts.push(`Tape: ${tapeLine()}`);
   if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);

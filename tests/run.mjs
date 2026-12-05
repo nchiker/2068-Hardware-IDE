@@ -111,6 +111,7 @@ const TESTS = {
   'basic': test([...CORE, 'demos', 'tools']),
   'pi': test([...CORE, 'demos']),
   'media': test(CORE),
+  'speed-regs': test(CORE),
   'slow-door': test([...CORE, 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js', 'roms']),
   'keyboard': test([...CORE, 'app', 'keyboard']),
   'z80-own': test(['core', 'tests/z80-bus.js']),

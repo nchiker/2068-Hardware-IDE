@@ -1,12 +1,15 @@
 // The one port pair all new hardware shares (docs/HARDWARE_CONTROL.md): $27 chooses a register, $2F is that
 // register. A "part" adds registers. The port numbers are PROVISIONAL until probes/ports.asm has run on real
 // machines. Timing is the "Successor" mode: the video chip never delays these ports. "Add-on" is not built.
-// Settable CPU speed ($08 $09) is not built either, so those read 0.
+// CPU speed: $09 reads the ceiling (the speed chosen in the app) and $08 the speed in effect; write $08 to go slower
+// and back up (0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x; a higher value counts as the ceiling). Reset and NEW put $08 back to the
+// ceiling. A write takes effect at the next instruction. The register is the bus's speed setting (core/bus.js).
 "use strict";
 
 export const SELECT_PORT = 0x27, DATA_PORT = 0x2F;
 export const SIGNATURE = 0x4C, INTERFACE_VERSION = 1;
-export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04 };
+export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04, speed: 0x08, ceiling: 0x09 };
+const SPEEDS = [1, 2, 4, 8];
 
 // The register map of the whole machine (docs/MACHINE_PLAN.md, section 3), by part bit: where each kind of part
 // may put its registers. $00-$0F belong to this part (identity, scratch, parts, and later speed).
@@ -40,13 +43,16 @@ export function createHardwarePorts(parts = []) {
       }
     }
   }
-  let selected = 0, scratch = 0;
+  let selected = 0, scratch = 0, bus = null;
+  const speedCode = (multiple) => SPEEDS.indexOf(multiple);
 
   function readRegister(r, tick) {
     if (r === REG.signature) return SIGNATURE;
     if (r === REG.version) return INTERFACE_VERSION;
     if (r === REG.scratch) return scratch;
     if (r === REG.inverted) return scratch ^ 0xFF;
+    if (r === REG.speed) return speedCode(bus.base);            // 0 while a tape plays
+    if (r === REG.ceiling) return speedCode(bus.speed);
     if (r >= REG.parts && r < REG.parts + 4) return (fitted >>> ((r - REG.parts) * 8)) & 0xFF;
     if (owner[r]) return owner[r].read(r, tick);
     return r >= 0x10 && r <= 0x17 ? 0xFF : 0;                // memory slots read "stock" with no memory fitted
@@ -61,12 +67,14 @@ export function createHardwarePorts(parts = []) {
     name: 'hardware registers',
     parts,
     ports: [claim(SELECT_PORT), claim(DATA_PORT)],
-    reset() { selected = 0; scratch = 0; for (const part of parts) part.reset?.(); },
+    attach(b) { bus = b; },
+    reset() { selected = 0; scratch = 0; bus?.setSetting(bus.speed); for (const part of parts) part.reset?.(); },
     onFrame(now) { for (const part of parts) part.tick?.(now); },          // once a frame: a part with work for a slow host asks again
     portRead: (port, tick) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected, tick)),
     portWrite(port, value, tick) {
       if ((port & 0xFF) === SELECT_PORT) selected = value;
       else if (selected === REG.scratch) scratch = value;
+      else if (selected === REG.speed) bus.setSetting(SPEEDS[Math.min(value, SPEEDS.length - 1)]);
       else owner[selected]?.write(selected, value, tick);
     },
   };
