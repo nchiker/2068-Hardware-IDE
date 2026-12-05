@@ -53,6 +53,8 @@ const TESTS = {
   'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
   'scld2-offset': test(['core/scld2.js', 'tests/lib.mjs']),
   'scld2-sprites': test(['core/scld2.js', 'tests/lib.mjs']),
+  // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
+  'slot-count': test(TYPED),
   'demo-listings': test([...TYPED, 'demos', 'tests/demos-lib.mjs']),
   'motion': test([...TYPED, 'tests/motion-lib.mjs', 'tests/demos-lib.mjs', 'demos', 'rom-video']),
   'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),

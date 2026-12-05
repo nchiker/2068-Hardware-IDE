@@ -278,6 +278,113 @@ idle SDRAM answers in about 53 to 62 ns. A display burst of 8 words takes about 
 cheaply. Worst case 168 ns: inside 283, outside 142. This agrees with the review (`FEASIBILITY_REVIEW.md:19`, V) and
 with the suggestion waiting at `SCLD2_PLAN.md:250` (V): allow a wait at 4x and 8x.
 
+### 2.8 Measured: the RAM slot counter in the simulator (V for the simulator, C and I for the FPGA)
+`core/slot-count.js` counts, for each 2068 line and each frame, the slots (one 16-bit access to the one outside RAM) that the
+display, the sprites, the drawing engine and the processor would take. **A measurement only:** off by default; on, it reads
+what the simulator already does and changes nothing (`tests/slot-count.mjs` runs one typed program with and without it,
+at 1x and 8x, and compares the stock, added, video and system RAM, the frame, the processor's registers, the ticks and the
+chip's log: identical). Off, the processor's bus is not wrapped at all and the video chip pays one test of a null variable
+where it counts (a painted span, a fill or copy line, a pixel, a command). Test: 44 checks, about 90 s. The numbers come
+from `node tools/slot-numbers.mjs` (11 s). Not tried on a Pi 400. Not designed or measured in an FPGA.
+
+**The rules** (the simulator does not know the FPGA's access pattern, so each is a judgement, I):
+- **Display:** every byte of the shown picture line, two bytes a slot, counted on the 2068 line it is shown on (the FPGA
+  would fetch it a line earlier, 3.3). Cell records are in block RAM: not counted. Mode 0 shows block RAM: 0.
+- **Sprites:** 8 words of shape row for each sprite whose 16 lines cover the picture line, at most 16, whether or not it is
+  inside the picture sideways. The record scan is in block RAM: not counted.
+- **Engine:** a fill or copy goes a picture line at a time in whole words, one slot for each word read and each word
+  written; a half-covered word at an end of a 256-colour run is written with the byte lanes (no read); in 16 colours an
+  odd end reads its word first (and a lone pixel is a read and a write). A letter is 8 rows of whole words (4 in 256
+  colours, 2 in 16), read as well with OVER. Nothing is cached between pixels. The slots of a command are spread evenly
+  over the ticks the simulator keeps the engine busy (so the counter shows the engine's DEMAND at the invented rate, not what
+  the RAM would let it have).
+- **Processor:** one slot for each instruction fetch, memory read and memory write, on the line where it starts. Not
+  counted: internal cycles, ports, a chunk that is unmapped or write-protected, and the stock display RAM `$4000-$7FFF`,
+  which the study keeps in block RAM (2.1). `CPU_ALL` counts those too, for comparison.
+- **Watch:** the stock cells redrawn into the picture, counted apart and charged no time (the simulator charges none), so it
+  has a frame total and no line.
+
+**Known counts** (all in the test, worked out by hand): a mode's display is 64, 128, 128, 256, 256, 512 slots on each of the
+192 picture lines (the study's 128 to 1,024 bytes, halved). 16 sprites in mode 6: 256 slots on 8 lines (2,048 a frame); in
+mode 2 128 on 16 lines. A full-screen `*box` in mode 2 is 192 x 128 = 24,576 slots (12,288 in mode 1), 444 a line while it
+runs; a 256 x 96 copy is 24,576 slots at 889 a line (the study's figure, C and V agree). A letter is 32 slots, 64 with OVER.
+A machine-code loop of 13 accesses in 42 T gives 18,165 (1x) to 145,323 (8x) slots a frame, as worked out. Redrawing the
+whole stock screen: 24,576 slots in mode 2, 98,304 in mode 6.
+
+**Numbers.** Slots a 2068 line, over 8 frames after 3 of warm-up. "CPU loop" is the busiest loop the processor can run on the
+outside RAM (13 accesses in 42 T: 0.31 a T-state; the bound of 1 in 3 T is not reachable by real instructions). "16 sprites" are 64
+sprite records in four bands of 16 on the first 64 picture lines (the most 64 records can put on a line); the worst line is
+in a band. "Engine busy" has the CPU loop, the sprites and a copy of almost the whole picture, issued again each time the engine
+is free. **C** is the study's own formula (2.4, 2.5) applied to every mode: display + sprites (128 in modes 1-4, 256 in 5-6) +
+engine (889 in 256 colours, 444 in 16) + the CPU bound (75, 150, 299, 598). Capacity is 1,792 a line at one slot a tick, 3,584 at
+two. "Engine gets" is the share of its demand left at the worst line after the others.
+
+| Mode | CPU | Display only, avg | + CPU loop: worst / avg | + 16 sprites: worst / avg | Engine busy: worst line (display + sprites + engine + CPU) | C (study formula) | V - C | Engine gets, worst line, 1 / 2 slots a tick |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 1x | 47 | 134 / 116 | 262 / 148 | **706** (64 + 128 + 444 + 70) | 711 | -5 | 100% / 100% |
+| 1 | 2x | 47 | 203 / 186 | 331 / 217 | **775** (64 + 128 + 444 + 139) | 786 | -11 | 100% / 100% |
+| 1 | 4x | 47 | 342 / 324 | 470 / 356 | **914** (64 + 128 + 444 + 278) | 935 | -21 | 100% / 100% |
+| 1 | 8x | 47 | 619 / 602 | 747 / 633 | **1,191** (64 + 128 + 444 + 555) | 1,234 | -43 | 100% / 100% |
+| 2 | 1x | 94 | 198 / 163 | 326 / 194 | **1,215** (128 + 128 + 889 + 70) | 1,220 | -5 | 100% / 100% |
+| 2 | 2x | 94 | 267 / 232 | 395 / 264 | **1,284** (128 + 128 + 889 + 139) | 1,295 | -11 | 100% / 100% |
+| 2 | 4x | 94 | 406 / 371 | 534 / 402 | **1,423** (128 + 128 + 889 + 278) | 1,444 | -21 | 100% / 100% |
+| 2 | 8x | 94 | 683 / 648 | 811 / 680 | **1,700** (128 + 128 + 889 + 555) | 1,743 | -43 | 100% / 100% |
+| 3 | 1x | 94 | 198 / 163 | 326 / 194 | **770** (128 + 128 + 444 + 70) | 775 | -5 | 100% / 100% |
+| 3 | 2x | 94 | 267 / 232 | 395 / 264 | **839** (128 + 128 + 444 + 139) | 850 | -11 | 100% / 100% |
+| 3 | 4x | 94 | 406 / 371 | 534 / 402 | **978** (128 + 128 + 444 + 278) | 999 | -21 | 100% / 100% |
+| 3 | 8x | 94 | 683 / 648 | 811 / 680 | **1,255** (128 + 128 + 444 + 555) | 1,298 | -43 | 100% / 100% |
+| 4 | 1x | 188 | 326 / 257 | 454 / 288 | **1,343** (256 + 128 + 889 + 70) | 1,348 | -5 | 100% / 100% |
+| 4 | 2x | 188 | 395 / 326 | 523 / 358 | **1,412** (256 + 128 + 889 + 139) | 1,423 | -11 | 100% / 100% |
+| 4 | 4x | 188 | 534 / 465 | 662 / 496 | **1,551** (256 + 128 + 889 + 278) | 1,572 | -21 | 100% / 100% |
+| 4 | 8x | 188 | 811 / 742 | 939 / 774 | **1,828** (256 + 128 + 889 + 555) | 1,871 | -43 | 96% / 100% |
+| 5 | 1x | 188 | 326 / 257 | 582 / 288 | **1,026** (256 + 256 + 444 + 70) | 1,031 | -5 | 100% / 100% |
+| 5 | 2x | 188 | 395 / 326 | 651 / 358 | **1,095** (256 + 256 + 444 + 139) | 1,106 | -11 | 100% / 100% |
+| 5 | 4x | 188 | 534 / 465 | 790 / 496 | **1,234** (256 + 256 + 444 + 278) | 1,255 | -21 | 100% / 100% |
+| 5 | 8x | 188 | 811 / 742 | 1,067 / 774 | **1,511** (256 + 256 + 444 + 555) | 1,554 | -43 | 100% / 100% |
+| 6 | 1x | 375 | 582 / 445 | 838 / 476 | **1,727** (512 + 256 + 889 + 70) | 1,732 | -5 | 100% / 100% |
+| 6 | 2x | 375 | 651 / 514 | 907 / 545 | **1,796** (512 + 256 + 889 + 139) | 1,807 | -11 | 100% / 100% |
+| 6 | 4x | 375 | 790 / 653 | 1,046 / 684 | **1,935** (512 + 256 + 889 + 278) | 1,956 | -21 | 84% / 100% |
+| 6 | 8x | 375 | 1,067 / 930 | 1,323 / 961 | **2,212** (512 + 256 + 889 + 555) | 2,255 | -43 | 53% / 100% |
+
+**Where V and C differ, and why:**
+1. **The processor, every row (-5 at 1x to -43 at 8x).** The study counts one access every 3 T. Real instructions cannot: the
+   busiest loop is 0.31 an T-state (70, 139, 278, 555 a line, worst single lines 72, 141, 280, 557). The study's figure is a
+   bound, and the table's CPU part is under it by 7%.
+2. **A typical program asks far less.** A BASIC loop (`10 LET a=a+1: 20 GO TO 10`) takes 37.6 outside slots a line at 1x,
+   half the study's 75 (test). Of its accesses 28% are to `$4000-$7FFF` (the BASIC program and variables live there): 52.3 a line
+   in all, 37.6 in the outside RAM. At 8x it makes 6.7 times the accesses of 1x, not 8: the video chip still delays
+   accesses to `$4000-$7FFF` by the same time in ticks, which is more T-states at 8x (test).
+3. **Sprites on every line cannot happen.** The study's worst case has 16 sprites on every line. With 64 sprite records
+   there can be 16 on a line for at most 64 picture lines (64 of the 192 lines in modes 1-4, 32 of them in modes 5-6). The worst
+   LINE is as the study says; the frame average is lower. Over a whole frame at 8x in mode 6 the engine gets 83% of its rate
+   (C, 2.5: 71%), and at 4x 98%; in every other mode 99% or more (`tools/slot-numbers.mjs`, second table).
+4. **The engine's fill is half the study's.** The simulator charges fills at the copy rate (14 million pixels a second;
+   `FILL_RATE` in `core/scld2.js` is exported and never used), so a 256-colour fill asks 444 slots a line, not the 889 that the
+   study's "fill 28 million" gives. Copy agrees (889). In 16 colours both ask 444 (the study: "both are half").
+5. **In modes 1 and 2, BASIC's drawing is mostly the watch's, not the engine's.** A typed `*box 0,0,256,192` in mode 2 left
+   the engine almost idle (5,728 slots in 304 frames, the report's letters): the ROM also writes stock memory and the chip follows it, so the work shows as watch slots. Only in
+   modes 3-6, where there is no stock memory to follow, is the box the engine's (typed `*box 0,0,512,384` in mode 6: at
+   least 98,304 slots, the test).
+6. **The conclusions of 2.5 and 2.7 stand.** At one slot a tick the worst line is 1,727 (1x) to 2,212 (8x) of 1,792 in mode 6:
+   everything fits at 1x and 2x (1,796 at 2x is 4 slots over, which the engine gives up: 99.6% of its demand), the engine
+   gets 84% at 4x and 53% at 8x on its worst line (C: 48%). With two slots a tick everything fits in every mode.
+
+**What the counter cannot see:**
+- Anything about timing inside a tick or a slot: arbitration collisions, the one-line-ahead buffers, the 17.7 ns half-tick,
+  pin delays. It counts demand, not grants. It does not say who would be late.
+- The engine's true access pattern: how it groups words, caches a word across pixels (lines, points and OVER letters are
+  counted slot by slot and are an upper bound), or reads ahead. A copy that overlaps itself is counted as a plain copy.
+- The sprite scan, the compose and the line buffers (block RAM); the record, palette and cell-record RAM; the stock display
+  RAM's second port.
+- The watch's TIME: it has no line, only a frame total.
+- Other users of the one RAM that the simulator does not model: the helper's loads, storage and DMA transfers, the tape
+  fast loader. 8-bit RAM: only 16-bit slots are counted; the 8-bit demand of display, sprites and engine is the 16-bit
+  count doubled (C, the study's table), the CPU's is the same.
+- The display and sprites are counted only when the picture is painted (`videoOn`, true unless a caller turns it off).
+- A line is the line a cycle STARTS on; a cycle past the frame's end goes on the last line.
+
+The counter suggests no change to the hardware design, so there is no new "how it could be built" note.
+
 ## 3. Timing
 
 ### 3.1 Clocks
@@ -543,7 +650,7 @@ does not care either way. It is listed because the FPGA note raised it.
 
 ## 7. What a first experiment list looks like (I)
 In order of cost:
-1. The slot counter in the simulator (risk 1, first half). No hardware.
+1. The slot counter in the simulator (risk 1, first half). No hardware. **Done: 2.8.**
 2. The Z80 core against the project's vectors in an HDL simulator (risk 3). No hardware.
 3. A test pattern at 896 x 524 on a bought HDMI FPGA board, on several screens (risk 2).
 4. Stock 2068 on that board from SDRAM at 1x: boot to the copyright screen, then the program set.

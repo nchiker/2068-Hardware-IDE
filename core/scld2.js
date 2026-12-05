@@ -141,6 +141,8 @@ export function createScld2(scld) {
   // Two register sets (docs/SCLD2_REGISTERS.md, "Register set"): 0 the programs', 1 the ROM's.
   const sets = [0, 1].map(() => ({ index: 0, params: new Uint8Array(32), window: 0, high: 0 }));
   let windowBase = 0;                                       // $48
+  // The RAM slot counter (core/slot-count.js; a measurement, null unless one is attached): each place that counts tests this once.
+  let slots = null;
   // The shape drawn in: the mode's. In mode 0, where nothing is drawn, 256 x 192's.
   let shapeNow = MODES[1];
   let bankIn = false, status = 0, busyUntil = 0, rindex = 0, answers = new Uint8Array(0), aindex = 0;
@@ -229,14 +231,17 @@ export function createScld2(scld) {
   function setPixel(x, y, colour) {
     const { width, height, lineBytes, colours } = shapeNow;
     if (x < 0 || y < 0 || x >= width || y >= height) return;
+    if (slots !== null) slots.pixelWrite(colours);
     if (colours === 256) pic[y * lineBytes + x] = colour;
     else {
       const at = y * lineBytes + (x >> 1);
       pic[at] = x & 1 ? (pic[at] & 0xF0) | (colour & 15) : (pic[at] & 0x0F) | ((colour & 15) << 4);
     }
   }
-  const pixelOf = (from, x, y) => (shapeNow.colours === 256 ? from[y * shapeNow.lineBytes + x]
-    : (from[y * shapeNow.lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15);
+  const pixelOf = (from, x, y) => {
+    if (slots !== null) slots.pixelRead();
+    return shapeNow.colours === 256 ? from[y * shapeNow.lineBytes + x] : (from[y * shapeNow.lineBytes + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
+  };
   const getPixel = (x, y) => pixelOf(pic, x, y);
   // The cell of picture pixel (x, y), which must be on the screen.
   const cellAt = (x, y) => (y >> 3) * shapeNow.cols + (x >> 3);
@@ -281,6 +286,7 @@ export function createScld2(scld) {
   // instead of the colour byte's (a clear in the permanent colours).
   function viewCell(cell, attribute = scld.ram[ATTRS + cell], colours = null) {
     const col = cell & 31, row = cell >> 5, first = row * 8, stock = scld.ram;
+    if (slots !== null) slots.gfx(8 * (viewScale & 2 ? 2 : 1) * (shapeNow.colours === 256 ? 4 : 2) * (viewScale & 1 ? 2 : 1));   // rows x words of a row
     const bright = (attribute & 0x40) >> 3, flags = (attribute & 0x40 ? 4 : 0) | (attribute & 0x80 ? 8 : 0);
     const ink = colours ? colours[0] : (attribute & 7) | bright, paper = colours ? colours[1] : ((attribute >> 3) & 7) | bright;
     for (let y = first; y < first + 8; y++) viewByte(col, y, stock[lineAddress(y) + col], attribute, ink, paper);
@@ -341,9 +347,11 @@ export function createScld2(scld) {
     told[28] = (coming.over ? 2 : 0) | (value & 0x40 ? 4 : 0) | (value & 0x80 ? 8 : 0);
     coming = null;
     flush();                                                 // the picture up to date before OVER reads it
+    if (slots !== null) slots.engineBegin();
     letter(told, STOCK_VIEW);
     if (marks[cell] === 2) marks[cell] = 0;
     if (scld.bus) busyUntil = scld.bus.ticks + ticksFor(64, COPY_RATE);
+    if (slots !== null) slots.engineEnd(scld.bus ? scld.bus.ticks : 0, busyUntil);
     return true;
   }
   // A write while a pixel is coming: true if it was part of it. The pixel byte is held; the colour byte draws the pixel.
@@ -520,6 +528,7 @@ export function createScld2(scld) {
   // Command 11: the 16 x 16 pixels at x, y (picture, from the top left) of the drawn picture become shape p.
   function grab(p) {
     const x = s16(p[0], p[1]), y = s16(p[2], p[3]), base = SHAPE_BANK * BANK_SIZE + p[8] * 256, { width, height } = shapeNow;
+    if (slots !== null) slots.gfx(128);                      // the 256 shape bytes written, as words
     for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
       const px = x + c, py = y + r;
       ram[base + r * 16 + c] = px < 0 || py < 0 || px >= width || py >= height ? 0 : getPixel(px, py);
@@ -530,9 +539,21 @@ export function createScld2(scld) {
   // high has two lines for it: the second goes to a buffer of its own, which the stock chip puts in the frame's
   // second row (core/scld.js). FPGA: two lines of video output for each 2068 line (not designed).
   let second = null;
+  // The slot counter's view of a painted span of 2068 line sy: the words of each picture line the beam shows (two bytes a
+  // slot) and the shape words of the sprites on it (8 for each). Sprites are listed apart from the display's own list.
+  const countList = [], countArgs = [0, 0, 0, 0];
+  function countPaint(sy, from, to) {
+    const tall = shapeNow.height === 2 * SCREEN_H, n = tall ? 2 : 1, wordsOfLine = shapeNow.lineBytes >> 1;
+    for (let i = 0; i < n; i++) {
+      countArgs[2 * i] = wordsOfLine;
+      countArgs[2 * i + 1] = lineSprites(n * sy + i, countList).length * (SPRITE_SIZE >> 1);
+    }
+    slots.paint(sy, from, to, countArgs, n);
+  }
   function paint(pixels, y, sy, from, to) {
     if (!latched) latchTo(Infinity);                         // painting is always after line 39
     const row = y * FRAME_W;
+    if (slots !== null) countPaint(sy, from, to);
     if (shapeNow.height !== 2 * SCREEN_H) { paintLine(pixels, row, sy, from, to); return; }
     paintLine(pixels, row, 2 * sy, from, to);
     paintLine(second, row, 2 * sy + 1, from, to);
@@ -590,6 +611,7 @@ export function createScld2(scld) {
     const x0 = box.left + col * 8, y0 = box.top + row * 8, cell = cellAt(x0, y0);
     if (box.clipped && covered[cell]) return 0;
     const oldPaper = recPaper[cell], inverse = flags & 1 ? 0xFF : 0, over = flags & 2;
+    if (slots !== null) { slots.quiet = true; slots.gfx(8 * (shapeNow.colours === 256 ? 4 : 2) * (over ? 2 : 1)); }   // 8 rows of whole words, read too with OVER
     for (let dy = 0; dy < 8; dy++) {
       const bits = pattern[dy] ^ inverse;
       for (let dx = 0; dx < 8; dx++) {
@@ -598,6 +620,7 @@ export function createScld2(scld) {
         else setPixel(x0 + dx, y0 + dy, on ? ink : paper);
       }
     }
+    if (slots !== null) slots.quiet = false;
     setRecord(cell, ink, paper, flags & 0x0C);
     seen.letters++;
     return 64;
@@ -695,9 +718,10 @@ export function createScld2(scld) {
     if (device.perPixel) { for (let px = a; px < b; px++) setPixel(px, py, colour); return; }
     seen.blockLines++;
     const at = py * shapeNow.lineBytes;
-    if (shapeNow.colours === 256) { pic.fill(colour, at + a, at + b); return; }
+    if (shapeNow.colours === 256) { if (slots !== null) slots.write(at + a, at + b); pic.fill(colour, at + a, at + b); return; }
     if (a & 1) setPixel(a++, py, colour);                    // 16 colours: an odd pixel at either end shares its byte
     if (b & 1 && b > a) setPixel(--b, py, colour);
+    if (slots !== null) slots.write(at + (a >> 1), at + (b >> 1));
     if (b > a) pic.fill((colour & 15) * 17, at + (a >> 1), at + (b >> 1));
   }
   // Fill a box of window n (pixels, from its top left) in colour; whole cells get the colours `inks` as records.
@@ -782,6 +806,7 @@ export function createScld2(scld) {
     const source = (box.top + sy) * shapeNow.lineBytes, target = (box.top + dyLine) * shapeNow.lineBytes;
     const move = (a, b) => {
       const to = target + (box.left + tx + a) / perByte, at = source + (box.left + x + a) / perByte, end = source + (box.left + x + b) / perByte;
+      if (slots !== null) { slots.read(at, end); slots.write(to, to + end - at); }
       if (srcPic === pic) pic.copyWithin(to, at, end); else pic.set(srcPic.subarray(at, end), to);
     };
     if (!box.clipped || !anyCovered) { move(x0, x1); return; }
@@ -833,6 +858,7 @@ export function createScld2(scld) {
     if (n === COMMAND.stop) { busyUntil = 0; return; }
     if (!mode) { status = STATUS.refused; return; }
     flush();                                                 // the picture must be up to date before it is drawn on
+    if (slots !== null) slots.engineBegin();
     const set = current(), p = set.params, w = set.window, rec = windows[w];
     let pixels = 0;
     if (n === COMMAND.clear) {
@@ -857,8 +883,9 @@ export function createScld2(scld) {
     }
     else if (n === QUESTION.overlap) { answers = overlapOf(p[0], p[1]); aindex = 0; pixels = 256; }
     else if (n === QUESTION.point || n === QUESTION.cell || n === QUESTION.screen) { answers = question(n, p, w); aindex = 0; pixels = 64; }
-    else { status = STATUS.refused; return; }
+    else { status = STATUS.refused; if (slots !== null) slots.engineEnd(tick, tick); return; }
     busyUntil = tick + ticksFor(pixels, COPY_RATE);
+    if (slots !== null) slots.engineEnd(tick, busyUntil);
     if (n === COMMAND.copy || n === COMMAND.copyKeyed) note(`copy ${s16(p[0], p[1])},${s16(p[2], p[3])} ${s16(p[4], p[5])}x${s16(p[6], p[7])} to ${s16(p[8], p[9])},${s16(p[10], p[11])}`);
   }
   function colourOp(op) {
@@ -908,6 +935,7 @@ export function createScld2(scld) {
     get windowBase() { return windowBase; },
     onWindow: null,
     get mode() { return mode; },
+    set slotCounter(counter) { slots = counter; },          // core/slot-count.js: null (off) or a counter
     get link() { return link; },
     get regset() { return regset; },
     record: (cell, picture = drawn) => ({ ink: recSets[picture].ink[cell], paper: recSets[picture].paper[cell], flags: recSets[picture].flags[cell] }),
