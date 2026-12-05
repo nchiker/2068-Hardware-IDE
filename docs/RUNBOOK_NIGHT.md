@@ -91,3 +91,6 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   owner questions at the top of STATUS). Review (main): hooks are one null test each; no findings. Mode 6 at 8x: the engine gets 53% of
   its demand on the worst line at one slot a tick (study: 48%), 100% at two slots a tick. Next: push b82da4e after its suite, then
   the suite on the head and push it.
+- Demo remake pushed (b82da4e; suite 60 pass, ui-layout/ui-behaviour passed alone). Suite on e293b2f (slot counter) running.
+  **Owner, 2026-12-05: "yes to both" (8.1 A engine in slots, 8.2 A watch redraw charged).** Builder started (item 5): record the
+  decision, build 8.1 then 8.2, update every moved figure, full suite. Then end review (main), push.
