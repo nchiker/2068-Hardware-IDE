@@ -54,7 +54,7 @@ const TESTS = {
   'scld2-offset': test(['core/scld2.js', 'tests/lib.mjs']),
   'scld2-sprites': test(['core/scld2.js', 'tests/lib.mjs']),
   'demo-listings': test([...TYPED, 'demos', 'tests/demos-lib.mjs']),
-  'motion': test([...TYPED, 'tests/motion-lib.mjs', 'demos/basic-tape.mjs', 'demos/commands-motion.tap', 'rom-video']),
+  'motion': test([...TYPED, 'tests/motion-lib.mjs', 'tests/demos-lib.mjs', 'demos', 'rom-video']),
   'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),
   'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   // Step G (docs/STEP_G_PLAN.md): the "*" words give the same as before the fast number paths (recorded from the ROM of af9e464).

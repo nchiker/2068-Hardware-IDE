@@ -58,6 +58,11 @@ if (only('video-basic')) {
   await demo('video-basic', { endsWhen: `lab.machine.added.video.mode === 5 && ${ppc} === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   check('video-basic: ends in mode 5, and VIDEO.TAP is on c:', await browser.evaluate(`lab.machine.added.video.mode === 5`) && await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'VIDEO.TAP'))`));
 }
+if (only('motion')) {
+  const shown = await demo('motion', { frames: 4000, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
+  check('motion: the game is running (sprites on, the camera has moved) and nothing was pressed', await browser.evaluate(`lab.machine.added.video.sprites.on && lab.machine.added.video.offset.x > 300`), shown);
+  check('motion: MOTION.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'MOTION.TAP'))`));
+}
 if (only('files')) {
   const slots = `lab.slots.rom === 'stock-commands'`;
   await demo('files', { ends: 'Run it again: it remembers.', slots });

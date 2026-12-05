@@ -101,49 +101,9 @@ export function basicTape(name, lines, code) {
   return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
 }
 
-// Motion (step F): a game screen from BASIC that does not flicker. Mode 2, two pictures, a camera that sways the ground, four sprites (the ship,
-// three mines) and the touches. Q A O P move the ship, SPACE leaves. The ship touching a mine scores (the border changes); touching the wall ends
-// it. The gauge in the top left is drawn each frame on the picture that is not shown, then *FLIP shows it: no frame is ever half drawn. The score is
-// in the lower screen, which the camera does not move. A * statement costs 1 to 4 ms in BASIC (step G; more numbers, more time), but the stock BASIC around them (IF, LET on arrays, PLOT, DRAW) is most of a pass: it goes round about 4 times a second.
-export const MOTION_DEMO = [
-  [10, 'CLEAR 59999: *MODE 2: PAPER 0: INK 7: CLS : BORDER 0: DIM a(3): DIM b(3): DIM e(3): DIM f(3)'],
-  [20, 'INK 6: *BOX 20,20,16,8: INK 2: *BOX 24,28,8,6: *SHAPE 0,20,20'],
-  [30, 'INK 2: *BOX 52,20,16,16: INK 7: *BOX 56,24,8,8: *SHAPE 1,52,20'],
-  [40, '*DRAW 1: PAPER 0: CLS : *DRAW 0: PAPER 0: CLS '],
-  [50, 'LET c=4: FOR i=0 TO 15: INK c: *BOX i*16,0,16,8: LET c=9-c: NEXT i'],
-  [60, '*DRAW 1: *COPY 0,0,128,8,0,0,0: *COPY 128,0,128,8,128,0,0: *DRAW 0'],
-  [70, '*TOUCH 60000,0: LET x=100: LET y=60: LET s=0: LET w=0: LET v=2: LET n=1: LET g=0'],
-  [80, 'FOR m=1 TO 3: LET a(m)=40*m+20: LET b(m)=20+25*m: LET e(m)=2+m-2*(m>1): LET f(m)=3-m+2*(m>2): *SPRITE m,a(m),b(m),1: NEXT m'],
-  [90, '*SPRITE 0,x,y,0: PRINT #1;AT 0,0;"SCORE 0 (Q A O P, SPACE)"'],
-  [110, 'LET k$=INKEY$: IF k$="q" THEN LET y=y+3'],
-  [120, 'IF k$="a" THEN LET y=y-3'],
-  [130, 'IF k$="o" THEN LET x=x-3'],
-  [140, 'IF k$="p" THEN LET x=x+3'],
-  [150, 'IF k$=" " THEN GO TO 900'],
-  [160, 'IF x<0 THEN LET x=0'],
-  [170, 'IF x>240 THEN LET x=240'],
-  [180, 'IF y>130 THEN LET y=130'],
-  [190, '*SPRITE 0,x,y'],
-  [200, 'LET a(n)=a(n)+e(n): IF a(n)<0 OR a(n)>240 THEN LET e(n)=-e(n)'],
-  [210, 'LET b(n)=b(n)+f(n): IF b(n)<24 OR b(n)>130 THEN LET f(n)=-f(n)'],
-  [220, '*SPRITE n,a(n),b(n): LET n=n+1: IF n>3 THEN LET n=1'],
-  [230, 'LET w=w+v: IF w>47 OR w<1 THEN LET v=-v'],
-  [240, 'INK 0: *BOX 0,146,120,30: INK 1: *BOX w,148,60,26: INK 6: *BOX w+3,151,s*5+1,8: INK 5: PLOT w+30,154: DRAW 20-s*3,18'],
-  [250, '*CAMERA w,0: *FLIP'],
-  [260, '*TOUCH 60000: LET t=PEEK 60000'],
-  [270, 'IF t>1 THEN GO TO 800'],
-  [280, 'IF t=1 THEN GO TO 700'],
-  [290, 'GO TO 110'],
-  [700, 'LET s=s+1: IF s>9 THEN LET s=9'],
-  [710, 'BORDER 1+s-5*(s>5): PRINT #1;AT 0,0;"SCORE ";s;" (Q A O P, SPACE)"'],
-  [720, 'FOR m=1 TO 3: IF PEEK (60000+m)=1 THEN LET a(m)=240-a(m): LET b(m)=30+100*(a(m)>120)'],
-  [730, 'NEXT m: GO TO 110'],
-  [800, 'PRINT #1;AT 0,0;"CRASHED INTO THE WALL. SCORE ";s: PAUSE 100'],
-  [900, 'BORDER 0: *CAMERA 0,0: STOP ']];
-
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
-export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'flipbook', name: 'flipbook', code: true }];
+export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }];
 export function programTape(program, code = null) {
   return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
 }
@@ -171,6 +131,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(HERE + program.file + '.tap', tape);
     console.log(`${program.file}: ${tape.length} bytes; demos/${program.file}.tap`);
   }
-  writeFileSync(HERE + 'commands-motion.tap', basicTape('motion', MOTION_DEMO, null));
-  console.log(`commands-motion: ${MOTION_DEMO.length} BASIC lines, no code; demos/commands-motion.tap`);
 }
