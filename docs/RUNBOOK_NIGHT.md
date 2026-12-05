@@ -71,3 +71,6 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   programs (do both just after a frame starts)? The demo remake closes it in its program either way.
 - **Pushed 0a06b67** (touch rule, `$46` waits, `$66` wraps, monitor wording, plans and reviews): full suite 46 pass, then the 6 that
   failed (missing out/ inputs, load) passed alone; programs SAME, rom-compare and rom-compare-video same. Item 1 done.
+- F fixes (a769c0b) and G5 (821e4c0) in; my end review of G3/G3b/M1/L1/L3: no findings. Fable Z80 review (e2ed068): 0 high, 1 medium
+  (`room_sub` never fires: report 4 lost when nearly full), 4 low; fixes sent to the builder (one commit). Owner note: a report just after
+  `*sprite` can drop that sprite change (step F's report rule), met more often now. Next: fixes, full suite, push G.
