@@ -59,3 +59,7 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   (ab7c987), demos plan + decisions (9e85e1c, bdf2b35), fresh F review (0fe3930). Main-session chip changes tested, not yet committed.
 - Chip changes committed (e5ce357), runbook (0a06b67); full suite on 0a06b67 running in .claude/worktrees/touch-check. Effort
   settings added (owner). G1 committed (4848853): `*sprite 0,i,50,0` 35,795 -> 22,828 T.
+- G2 committed (913de5f): `*sprite 0,i,50,0` 15,583 T (4.4 ms), under a four-number LET. Mid review (main): no findings; builder goes on
+  with G3, G3b, F0 items. Fable Z80 review (xhigh) running on a copy of 913de5f -> docs/STEP_G_Z80_REVIEW.md. **Demo remake note:** the
+  Motion demo runs 2.7 -> 2.9 passes a second (builder, V); most of a pass is not `*` statements. Part 0 of the remake must profile a
+  pass before promising ~12 a second; if 12 is out of reach, tell the owner the real figure.
