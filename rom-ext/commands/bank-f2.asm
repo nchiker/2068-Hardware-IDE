@@ -724,6 +724,41 @@ setpixels:
         djnz .line
         ret
 
+; An optional ",p" after *copy's sixth number (step F: copy from picture p, 0 or 1). When running, the calculator's stack gets p (checked
+; here), or 255 if it was left out, so both ways have seven numbers; while a line is only being checked nothing is put there.
+copyfrom:
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp ','
+        jr z,.some
+        bit 7,(iy+1)
+        ret z
+        ld a,255
+        CALLSTOCK STKA
+        ret
+.some:  rst $20
+        NUMBER
+        bit 7,(iy+1)
+        ret z
+        TAKEBYTE
+        cp 2
+        jp nc,outofrange
+        CALLSTOCK STKA
+        ret
+; The chip's parameter 14 (the ROM's register set is chosen): A.
+parm14: push bc
+        ld b,a
+        ld a,VPINDEX
+        out (SELECT),a
+        ld a,14
+        out (DATA),a
+        ld a,VPDATA
+        out (SELECT),a
+        ld a,b
+        out (DATA),a
+        pop bc
+        ret
+
 copycmd:
         NUMBER
         COMMA
@@ -736,9 +771,12 @@ copycmd:
         NUMBER
         COMMA
         NUMBER
+        call copyfrom
         call ends
         call bigmode
         jp nc,copybig
+        TAKEBYTE
+        ld ixh,a                ; the picture to copy from, or 255 (IX is kept by the stock routines and the chip's calls)
         TAKEBYTE
         push af                 ; ty
         TAKEBYTE
@@ -799,8 +837,24 @@ copycmd:
         pop bc
         pop hl
         push af
-        call copybox            ; the chip first
+        ld a,ixh
+        cp 255
+        jr z,.here
+        or $80                  ; copy from picture p: the chip reads it (stock memory holds the drawn picture only: the stock copy is left out)
+        call parm14
+.here:  call copybox            ; the chip first
+        ld a,ixh
+        cp 255
+        jr z,.plain
+        xor a
+        call parm14             ; the ROM's scroll copies from the drawn picture: parameter 14 back to 0
         pop af
+        push de
+        ld d,a
+        call chipoff
+        pop de
+        DONE
+.plain: pop af
         push de
         ld d,a
         call chipoff

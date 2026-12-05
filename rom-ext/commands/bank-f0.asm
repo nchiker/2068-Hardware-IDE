@@ -32,6 +32,12 @@ names:  db "put",0
         dw fill
         db "window",0           ; *window in every mode (bigwindow.inc; mode 0 refuses it at run time)
         dw bigwindow
+        db "draw",0             ; step F, motion: the words are above the gate (docs/STEP_F_PLAN.md section 4)
+        dw drawcmd
+        db "show",0
+        dw showcmd
+        db "flip",0
+        dw flipcmd
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -271,9 +277,11 @@ b16end: ld hl,8
 
 ; *copy x,y,width,height,to-x,to-y: the destination's limits first, then the source's, as modes 1 and 2 do.
 ; Frame (IX): +0 x, +2 y, +4 width, +6 height, +8 to-x, +10 to-y.
-copy16: ld ix,-12
+copy16: ld ix,-14
         add ix,sp
         ld sp,ix
+        TAKEBYTE                ; step F: the picture to copy from, 0 or 1, or 255 for the drawn one (bank F2 put it last)
+        ld (ix+12),a
         TAKE16 10               ; the numbers come off last first
         TAKE16 8
         TAKE16 6
@@ -325,8 +333,38 @@ copy16: ld ix,-12
         OUT16 6                 ; 6-7: height
         OUT16 8                 ; 8-9: to-x
         OUT16 10                ; 10-11: the destination's line from the top
-        CHIPDONE B16_COPYCMD
-c16end: ld hl,12
+        ld a,(ix+12)
+        cp 255
+        jr z,.plain
+        or $80                  ; parameter 14: "copy from" and the picture. The scroll shares this command: it is put back to 0 below.
+        ld b,a
+        ld a,B16_PINDEX
+        out (SELECT),a
+        ld a,14
+        out (DATA),a
+        ld a,B16_PDATA
+        out (SELECT),a
+        ld a,b
+        out (DATA),a
+        ld a,B16_COMMAND
+        out (SELECT),a
+        ld a,B16_COPYCMD
+        out (DATA),a
+        ld a,B16_PINDEX         ; the write below waits for the copy: the chip is busy
+        out (SELECT),a
+        ld a,14
+        out (DATA),a
+        ld a,B16_PDATA
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,B16_REGSET
+        out (SELECT),a
+        pop af
+        out (DATA),a            ; back to the program's register set
+        jr c16end
+.plain: CHIPDONE B16_COPYCMD
+c16end: ld hl,14
         add hl,sp
         ld sp,hl
         ret
@@ -344,6 +382,93 @@ codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"
+
+; ---- Motion (step F): *draw p, *show p, *flip ---------------------------------------------------------------------------------
+; Above the gate. The chip's registers: $46 the picture shown (takes effect at line 39 of the frame), $47 the picture drawn on, $65
+; the frame counter. Every motion word needs mode 1-6 ("J Invalid I/O device" in mode 0 or without an SCLD 2).
+M_SHOWN   equ $46
+M_DRAWN   equ $47
+M_FRAME   equ $65
+
+; Mode 1-6, or J.
+motionmode:
+        ld a,VMODE
+        call getreg
+        or a
+        jp z,refused
+        ret
+; One number 0 or 1, the statement's end, the mode: C = it.
+onepicture:
+        NUMBER
+        call ends
+        TAKEBYTE
+        cp 2
+        jp nc,outofrange
+        ld c,a
+        call motionmode
+        ret
+; Wait for a frame to pass: read the frame counter, then wait until it changes (it works with interrupts off). Uses A, E.
+waitframe:
+        ld a,M_FRAME
+        call getreg
+        ld e,a
+.again: ld a,M_FRAME
+        call getreg
+        cp e
+        jr z,.again
+        ret
+
+; *draw p: BASIC and the stock view draw on picture p from now on. The chip draws what is marked into the old one first.
+drawcmd:
+        call onepicture
+        ld b,M_DRAWN
+        call setreg
+        DONE
+; *show p: picture p is shown from the next latch; returns after the flip, or at once if p is shown already.
+showcmd:
+        call onepicture
+        ld a,M_SHOWN
+        call getreg
+        cp c
+        jr z,.done
+        ld b,M_SHOWN
+        call setreg
+        call waitframe
+.done:  DONE
+; *flip: show the drawn picture and draw the other from now on; returns after the flip. Drawn = shown: only switches drawing.
+flipcmd:
+        call ends
+        call motionmode
+        ld a,M_DRAWN
+        call getreg
+        ld d,a                  ; D = drawn
+        ld a,M_SHOWN
+        call getreg
+        cp d
+        jr z,.only              ; the drawn picture is the one shown
+        ld c,d
+        ld b,M_SHOWN
+        call setreg
+        ld a,M_FRAME
+        call getreg
+        ld e,a
+        ld a,d
+        xor 1
+        ld c,a
+        ld b,M_DRAWN
+        call setreg
+.wait:  ld a,M_FRAME
+        call getreg
+        cp e
+        jr z,.wait
+        DONE
+.only:  ld a,d
+        xor 1
+        ld c,a
+        ld b,M_DRAWN
+        call setreg
+        DONE
+motionend:
         ds RETURNDOOR-$, $FF
         jp tobank               ; door 2 (only bank $F0 is ever entered)
         ASSERT $ == CHOUT

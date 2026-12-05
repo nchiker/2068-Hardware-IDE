@@ -17,6 +17,7 @@ VIDEOVERSION equ 2
 VLINK     equ $45               ; bit 0: watch the stock screen; bit 2: the video ROM in place of stock HOME
 VWATCH    equ 1
 VROM      equ 4
+VDRAWN    equ $47               ; step F: the picture drawn on (0, 1); its pixels are video banks 24 x picture up
 VREGSET   equ $4A               ; 1: the ROM's register set, which holds the current colours (parameters 26-30)
 VPINDEX   equ $50
 VPDATA    equ $51
@@ -81,7 +82,15 @@ modeto: ld (iy+IYDFSZ),2         ; the lower screen back to 2 lines, as stock's 
 .link:  ld b,VLINK
         call setreg
         CALLSTOCK CLS           ; stock clears its screen, and the view follows
-        ret
+        ld a,VMODE
+        call getreg
+        or a
+        ret z
+        ld bc,VDRAWN*256+1      ; step F: picture 1 is cleared the same way, then drawing goes back to 0 (the chip's mode write set
+        call setreg             ; drawn and shown to 0 and cleared both pictures' cell records)
+        CALLSTOCK CLS
+        ld bc,VDRAWN*256+0
+        jp setreg
 
 ; Into mode 1 or 2: INK and PAPER 8 and 9 become plain colours, so their stock meaning ("as it was", contrast) is
 ; dropped from the masks and print flags; the chip's current colours start as stock's (step C).
@@ -476,6 +485,17 @@ nextbase:
         pop bc
         ret
 
+; The video window's base to the drawn picture's first bank: 0, or 24 for picture 1 (step F). Loses A, BC.
+picbase:
+        ld a,VDRAWN
+        call getreg
+        ld c,0
+        or a
+        jr z,.set
+        ld c,24
+.set:   ld b,VWBASE
+        jp setreg
+
 ; The picture's mode must be 1 to 6: A = it, and Z if 1.
 needpicture:
         NEEDVIDEO
@@ -670,8 +690,7 @@ savecmd:
 .pictures:
         pop de
         push de
-        ld bc,VWBASE*256+0
-        call setreg             ; the picture from its first bank
+        call picbase            ; the picture from its first bank
         call needpicture
         call blocksof
         ld b,a                  ; blocks
@@ -816,7 +835,19 @@ loadcmd:
         ld ixl,a                ; (CLOSEWINDOW takes its own from the stack)
         CLOSEWINDOW
         ld c,ixl
-        call modeto             ; as *mode: windows closed, the screen cleared
+        ld a,VMODE
+        call getreg
+        cp c
+        jr z,.nochange          ; step F: the picture's own mode: nothing is cleared, so the other picture and the shown one stay
+        ld a,VDRAWN
+        call getreg
+        push af                 ; the picture drawn on
+        call modeto             ; as *mode: windows closed, both pictures cleared, drawn and shown 0
+        pop af
+        ld c,a
+        ld b,VDRAWN
+        call setreg             ; the file lands in the picture that was asked for
+.nochange:
         ld b,SYSHIGH
         ld c,0
         OPENBANK
@@ -879,8 +910,7 @@ loadcmd:
 .pictures:
         pop de
         push de
-        ld bc,VWBASE*256+0
-        call setreg             ; the picture from its first bank
+        call picbase            ; the picture from its first bank
         call needpicture
         call blocksof
         ld b,a
