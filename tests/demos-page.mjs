@@ -29,14 +29,14 @@ await browser.open();
 await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
 
 // A demo from the panel: click, then watch the run. `ends` is the text of its last caption; `slots` what it must have fitted.
-async function demo(id, { ends, slots, limit = 240000, frames = 0 }) {
+async function demo(id, { ends, endsWhen, slots, limit = 240000, frames = 0 }) {
   await browser.click('#tab-demos');
   await browser.click(`#demo-${id}`);
   await answerYes();
   check(`${id}: one click fits what it needs${slots ? ' (' + slots + ')' : ''}`, await browser.waitFor(slots ?? 'true', 15000));
   if (ends) await browser.waitFor(`!${SCREEN}.includes(${JSON.stringify(ends)})`, 20000);       // the last run's end text goes when the demo starts again
   const started = await browser.evaluate('lab.stats.frames');
-  const ok = ends ? await screenHas(ends, limit) : await browser.waitFor(`lab.stats.frames > ${started + frames}`, limit);
+  const ok = endsWhen ? await browser.waitFor(endsWhen, limit) : ends ? await screenHas(ends, limit) : await browser.waitFor(`lab.stats.frames > ${started + frames}`, limit);
   const shown = await screen();
   await browser.shot(id);
   check(`${id}: left alone it ${ends ? 'reaches its end caption' : `runs ${frames} frames`}, no report, no key pressed`, ok && !/ERROR|Invalid|Nonsense|Out of memory|Subscript|Integer out/.test(shown), shown.slice(-160));
@@ -52,6 +52,11 @@ if (only('flipbook')) {
   const shown = await demo('flipbook', { ends: 'Drawn once. Played from memory.', slots: `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'` });
   check('flipbook: both rates are on the screen', /\d+ pages a second.*\d+ pages a second/.test(shown), shown);
   check('flipbook: FLIPBOOK.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'FLIPBOOK.TAP'))`));
+}
+if (only('video-basic')) {
+  const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
+  await demo('video-basic', { endsWhen: `lab.machine.added.video.mode === 5 && ${ppc} === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
+  check('video-basic: ends in mode 5, and VIDEO.TAP is on c:', await browser.evaluate(`lab.machine.added.video.mode === 5`) && await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'VIDEO.TAP'))`));
 }
 if (only('files')) {
   const slots = `lab.slots.rom === 'stock-commands'`;

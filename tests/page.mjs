@@ -338,7 +338,7 @@ await browser.click('#stock-picture');
 check('"Stock picture" shows the stock screen', await browser.waitFor('lab.machine.added.video.mode === 0') && await screenHas('0 OK, 0:1', 5000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await browser.click('#tab-demos');
 await press('#demo-video-basic');
-check('the SCLD 2 BASIC demo runs with one click to its end, in mode 2', await screenHas('5 SCREENS OF TEXT', 180000) && await browser.waitFor('lab.machine.added.video.mode === 2', 8000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+check('the SCLD 2 BASIC demo starts with one click and reaches mode 2 (the whole run, untouched, is in tests/demos-page.mjs)', await browser.waitFor('lab.machine.added.video.mode === 2', 60000) && await screenHas('*MODE 2', 20000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await sleep(600);
 await browser.shot('mode2-demo');
 for (const [width, height] of [[1366, 768], [1024, 600]]) {

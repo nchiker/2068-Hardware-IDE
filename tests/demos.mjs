@@ -98,6 +98,47 @@ if (only('memory')) {
     check('... slot 5 is given back (stock) and a typed PRINT 1 works', allStock(m) && /0 OK/.test(enter(m, '{PRINT} 1', 40)));
   }
 }
+// ---- Video from BASIC -----------------------------------------------------------------------------------------------------------
+if (only('video')) {
+  const demo = demoOf('video-basic'), s = slotsFor(demo);
+  check('Video from BASIC: asks for the * commands, the SCLD 2 and memory, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && s.memory === 'plus-128k' && demo.onC === 'video');
+  const m = startDemo('video-basic'), v = m.added.video, seen = [], modes = [];
+  const watch = (re, label) => { if (re.test(flat(m)) && !seen.includes(label)) seen.push(label); };
+  const snap = () => ({ ram: Buffer.from(v.ram.subarray(0, 160 * 256)), frame: Uint32Array.from(m.video.frame().rgba) });
+  const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
+  let frames = 0, ended = false, ringsClash = 0, ringsClean = 0, sky = new Set(), sun = 0, walls = 0, before = null, after = null, dawn = 0, dusk = 0;
+  const colourAt = (x, y) => v.ram[y * 256 + x];
+  const hotCell = () => { let n = 0; for (let y = 78; y < 110; y++) for (let x = 90; x < 130; x++) if (colourAt(x, y)) n++; return n; };
+  for (; frames < 9000 && !ended; frames++) {
+    run(m, 1);
+    if (frames % 5) continue;
+    if (modes.at(-1) !== v.mode) modes.push(v.mode);
+    watch(/Stock screen: colours clash/, '1'); watch(/\*MODE 2: each dot its own colour/, '2'); watch(/A town, drawn with \*BOX/, '3');
+    watch(/Dusk: only \*PALETTE runs/, '4'); watch(/Nothing was drawn again/, '5');
+    if (seen.at(-1) === '1' && v.mode === 0 && !ringsClash && line() >= 230) { const c = new Set(); for (let r = 8; r < 14; r++) for (let col = 0; col < 32; col++) c.add(m.memory.ram[0x5800 + r * 32 + col]); ringsClash = c.size; }
+    if (seen.at(-1) === '2' && v.mode === 2 && !ringsClean && line() >= 340) { const c = new Set(); for (let y = 60; y < 140; y++) for (let x = 0; x < 256; x++) c.add(colourAt(x, y)); ringsClean = c.size; }
+    if (seen.at(-1) === '3' && line() >= 680 && line() < 700 && !sky.size) {
+      for (let y = 0; y < 192; y++) sky.add(colourAt(20, y));
+      for (let y = 0; y < 192; y++) for (let x = 0; x < 256; x++) { if (colourAt(x, y) === 61) sun++; if (colourAt(x, y) === 70) walls++; }
+    }
+    if (seen.at(-1) === '4' && !before) { before = snap(); dawn = frames; }
+    if (seen.at(-1) === '5' && !after) { after = snap(); dusk = frames; }
+    if (v.mode === 5 && line() >= 9990) ended = true;
+  }
+  run(m, 30);
+  save(m, 'demos', 'video-end');
+  check('Video from BASIC: runs to its end by itself (0 OK, 9990), in mode 5', ended && v.mode === 5, `${frames} frames, mode ${v.mode}`);
+  check('... the modes come in order 0, 2, 5; the captions of the 5 stages in mode 0-2 come in order', modes.join() === '0,2,5' && seen.join() === '1,2,3,4,5', `${modes} / ${seen}`);
+  check('... stage 2 is mode 2: the five rings show at least 6 colours (they clash in stage 1: a cell holds one ink)', ringsClean >= 6, `${ringsClean} colours, stage 1 had ${ringsClash} different cell attributes`);
+  check('... the town: 12 sky colours down one column, a sun of over 300 dots, walls over 1,500 dots', sky.size >= 12 && sun > 300 && walls > 1500, `${sky.size} colours, ${sun} sun, ${walls} wall`);
+  check('... dusk: the pixels in video RAM do not change, the picture the monitor gets does, and it takes 3 to 10 seconds', before && after && before.ram.equals(after.ram) && before.frame.some((c, i) => c !== after.frame[i]) && (dusk - dawn) > 150 && (dusk - dawn) < 600, `${dusk - dawn} frames`);
+  const cellOf = (r, c) => v.record(r * 64 + c);
+  const w1 = cellOf(8, 40), w2 = cellOf(30, 40);
+  check('... mode 5: window one is white, window two is red, both hold text (their paper, and ink pixels)', w1.paper === 7 && w2.paper === 2, `${w1.paper} ${w2.paper}`);
+  const dots = {}; for (let y = 0; y < 384; y++) for (let x = 0; x < 512; x++) { const k = (v.ram[y * 256 + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15; dots[k] = (dots[k] || 0) + 1; }
+  check('... the graph is drawn (yellow and cyan curves, over 100 dots each) and the title bar is yellow', dots[6] > 100 && dots[5] > 100 && cellOf(0, 3).paper === 6, JSON.stringify(dots));
+  check('... allStock: nothing left fitted on the slots', allStock(m));
+}
 // ---- Files on c: ----------------------------------------------------------------------------------------------------------------
 if (only('files')) {
   const line = (m) => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);

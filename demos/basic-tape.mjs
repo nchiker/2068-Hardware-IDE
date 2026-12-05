@@ -101,34 +101,6 @@ export function basicTape(name, lines, code) {
   return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
 }
 
-// The SCLD 2 from BASIC: ordinary PRINT, colours, CIRCLE, DRAW and POKE in the new screens, then the palette
-// changing under what is already drawn, and BASIC reading the screen back. It times 5 CLS and full lines of text
-// in mode 2 with the ROM's frame counter, and ends in mode 2 so the result can be seen.
-export const VIDEO_DEMO = [
-  [10, 'CLS: PRINT : PRINT "SCLD 2 FROM BASIC": PAUSE 90'],
-  [20, '*MODE 2: PRINT "THIS IS MODE 2": FOR i=0 TO 7: PRINT PAPER i;"    ";: NEXT i'],
-  [30, 'CIRCLE 128,70,50: PLOT 20,20: DRAW 216,100: FOR i=0 TO 255: POKE 18432+i,85: NEXT i: PAUSE 60'],
-  [40, 'FOR r=0 TO 255 STEP 5: *PALETTE 0,r,0,255-r: PAUSE 2: NEXT r: PAUSE 60: *PALETTE 0,0,0,0'],
-  [50, '*MODE 1: PRINT "THIS IS MODE 1": CIRCLE 128,80,60: PAUSE 90'],
-  // Step D2: 64 columns and 48 lines of text from BASIC.
-  [51, '*MODE 5: PRINT "MODE 5: 64 COLUMNS, 48 LINES": FOR i=1 TO 300: PRINT i;" ";: NEXT i: PRINT AT 44,40;"PRINT AT 44,40": PAUSE 120'],
-  // Step D3: PLOT, DRAW and CIRCLE on the whole 512 x 384 picture; POINT reads it.
-  [52, '*MODE 5: PLOT 0,0: DRAW 511,367: PLOT 511,0: DRAW -511,367: FOR r=20 TO 140 STEP 20: CIRCLE INK 8+r/20;256,184,r: NEXT r: PRINT AT 0,0;"PLOT, DRAW, CIRCLE ON 512 X 384": PRINT "POINT (0,0) IS ";POINT (0,0): PAUSE 150'],
-  [53, '*MODE 3: FOR i=1 TO 6: PRINT INK i;"MODE 3: 64 COLUMNS, 24 LINES. ";: NEXT i: CIRCLE 256,80,70: PLOT 56,80: DRAW 400,0: PAUSE 120'],
-  // Step D4: a window in mode 5; the circle and the main text stay out of it, and it scrolls by itself.
-  [54, '*MODE 5: *WINDOW #4,40,10,20,12: FOR i=1 TO 16: PRINT #4;"WINDOW LINE ";i: NEXT i: CIRCLE 256,180,150: PRINT AT 15,45;"MAIN TEXT STAYS OUT": PAUSE 150: CLOSE #4'],
-  // Step B: two inks in one character cell, OVER 1, no colour clash.
-  [55, '*MODE 2: FOR i=1 TO 6: PRINT AT 4,i*4; INK i;"O"; AT 4,i*4; OVER 1; INK 7-i;"/": NEXT i: PRINT AT 8,0;"NO COLOUR CLASH": PAUSE 150'],
-  // B2: a window in the QL's style, scrolling on its own beside the main screen.
-  [57, '*MODE 2: *WINDOW #4,18,1,13,8: FOR i=1 TO 24: POKE 23692,255: PRINT #4; INK i-6*(i>6)-6*(i>12)-6*(i>18);"WINDOW LINE ";i: PRINT "MAIN ";i: NEXT i: PAUSE 150: CLOSE #4'],
-  // Step C1: INK and PAPER 0-255, and CIRCLE through letters with no colour clash.
-  [58, '*MODE 2: FOR i=0 TO 255: PRINT INK i; PAPER 255-i;"#";: NEXT i: FOR r=8 TO 80 STEP 6: CIRCLE INK 16+r*2;128,88,r: NEXT r: PAUSE 150'],
-  // Step C2: *box and *copy, from the bottom left as PLOT; POINT sees them.
-  [59, '*MODE 2: INK 200: PAPER 100: CLS: CIRCLE 60,88,40: *BOX 110,60,40,40: *COPY 15,43,95,90,140,40: PRINT AT 0,0;"POINT ";POINT (130,80): PAUSE 150: INK 0: PAPER 7'],
-  [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
-  [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
-  [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
-
 // Motion (step F): a game screen from BASIC that does not flicker. Mode 2, two pictures, a camera that sways the ground, four sprites (the ship,
 // three mines) and the touches. Q A O P move the ship, SPACE leaves. The ship touching a mine scores (the border changes); touching the wall ends
 // it. The gauge in the top left is drawn each frame on the picture that is not shown, then *FLIP shows it: no frame is ever half drawn. The score is
@@ -171,7 +143,7 @@ export const MOTION_DEMO = [
 
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
-export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'flipbook', name: 'flipbook', code: true }];
+export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'flipbook', name: 'flipbook', code: true }];
 export function programTape(program, code = null) {
   return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
 }
@@ -199,8 +171,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(HERE + program.file + '.tap', tape);
     console.log(`${program.file}: ${tape.length} bytes; demos/${program.file}.tap`);
   }
-  writeFileSync(HERE + 'commands-video.tap', basicTape('video', VIDEO_DEMO, null));
-  console.log(`commands-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/commands-video.tap`);
   writeFileSync(HERE + 'commands-motion.tap', basicTape('motion', MOTION_DEMO, null));
   console.log(`commands-motion: ${MOTION_DEMO.length} BASIC lines, no code; demos/commands-motion.tap`);
 }
