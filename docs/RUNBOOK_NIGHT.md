@@ -47,7 +47,8 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 ## Housekeeping
 - Stop finished agents (TaskStop). Look for orphaned test processes (`ps -eo pid,ppid,args`, parent `systemd --user`) and kill them by
   pid. **Never `pkill -f` with a pattern that also matches your own command line.**
-- Commit only your own paths while a builder works (never `git add -A`/`commit -a`).
+- Commit only your own paths while a builder works (never `git add -A`/`commit -a`), and commit **by path**: `git commit -m ... -- <paths>`.
+  A plain `git commit` also takes what the builder has staged (a7c99a5 took its `git rm` of three old tapes).
 - Every STATUS line: V/I marks and "Not tried on a Pi 400."
 
 ## After a reset
@@ -79,3 +80,5 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   pauses after part 3 for the main session's mid review).
 - **Pushed step G (81153e5):** full suite 59 pass, 0 fail (rom-compare, rom-compare-video, programs SAME, bench). Item 2 done.
   Demo remake part 0 in (6673d81).
+- Demo parts 1-3 in (73938e4). Mid review: Flip book plain (wire box on blue), a Files statement wraps, demos end on "9 STOP";
+  fixes sent, builder goes on to parts 4-7 without a pause.
