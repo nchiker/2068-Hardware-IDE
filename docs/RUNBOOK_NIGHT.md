@@ -77,3 +77,5 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - Z80 review fixes in (81153e5): room check against RAMTOP, odd sign bytes to stock; fast-numbers 173 checks. Step G builder stopped.
   Full suite on 81153e5 running in .claude/worktrees/touch-check (Haiku). **Demo remake builder started** (Sonnet, default effort;
   pauses after part 3 for the main session's mid review).
+- **Pushed step G (81153e5):** full suite 59 pass, 0 fail (rom-compare, rom-compare-video, programs SAME, bench). Item 2 done.
+  Demo remake part 0 in (6673d81).
