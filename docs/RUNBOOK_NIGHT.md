@@ -82,3 +82,6 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
   Demo remake part 0 in (6673d81).
 - Demo parts 1-3 in (73938e4). Mid review: Flip book plain (wire box on blue), a Files statement wraps, demos end on "9 STOP";
   fixes sent, builder goes on to parts 4-7 without a pause.
+- Demo remake parts 4-7 in (e5f5b8e..3aa69ee); builder's full suite 62 pass. End review (main): every demo looked at (Bigger screens and
+  Pi pins rendered by me): good. Two small fixes sent (Motion's GO SUB leak on restart; linter 31 letters for lower-screen lines).
+  Then: suite on the exact commit in the worktree, push, then item 4 (FPGA slot counter).
