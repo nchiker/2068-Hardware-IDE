@@ -158,7 +158,71 @@ room_sub:     ld hl,0
         ld a,h
         cp 2
         ret
-number_sub:   CALLSTOCK TEM6
+; A number that stands in the program (or the typed line) as digits, its hidden $0E and five bytes, and then "," ":" or ENTER, read when the
+; statement runs: its five bytes are copied to the stack, as stock's reader does (stock's EXPRN searches two tables and calls the calculator
+; for it: about 3,270 T a number, against about 340 here). CH_ADD goes to the next character and FLAGS bit 6 says "a number", as stock leaves
+; them. Everything else goes to stock's TEM6: a check pass (FLAGS bit 7 clear: it stores the hidden numbers), a sign, a variable, a bracket, an
+; operator, a space after the number, a text that is not digits "." and E (a sign only just after E), a number with no $0E, too little room.
+number_sub:
+        bit 7,(iy+1)
+        jr z,number_sub_stock
+        call room_sub
+        jr c,number_sub_stock
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp '.'
+        jr z,.body
+        sub '0'
+        cp 10
+        jr nc,number_sub_stock
+.body:  ld d,0                  ; D = 1 when the character before was an E
+.next:  inc hl
+        ld a,(hl)
+        cp $0E
+        jr z,.found
+        ld e,d
+        ld d,0
+        cp '.'
+        jr z,.next
+        cp '+'
+        jr z,.sign
+        cp '-'
+        jr z,.sign
+        cp 'E'
+        jr z,.e
+        cp 'e'
+        jr z,.e
+        sub '0'
+        cp 10
+        jr c,.next
+        jr number_sub_stock
+.e:     ld d,1
+        jr .next
+.sign:  ld a,e
+        or a
+        jr nz,.next
+        jr number_sub_stock
+.found: inc hl                  ; HL = the five bytes
+        ld d,h
+        ld e,l
+        ld bc,5
+        add hl,bc
+        ld a,(hl)               ; what follows the number
+        cp ','
+        jr z,.take
+        cp ':'
+        jr z,.take
+        cp ENTER
+        jr nz,number_sub_stock
+.take:  ex de,hl                ; HL = the five bytes
+        ld de,(STKEND)
+        ldir                    ; DE = the new end of the stack, HL = what follows the number
+        ld (STKEND),de
+        ld (CHADD),hl
+        set 6,(iy+1)            ; a number
+        ld a,(hl)               ; A = that character, as stock leaves it
+        ret
+number_sub_stock: CALLSTOCK TEM6
         ret
 ; A whole number 0-255 on the calculator's stack: A (and BC = 0:A, Z, NC), else stock's FP2A, which reports.
 takebyte_sub:
