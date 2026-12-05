@@ -2,34 +2,35 @@
 // in simulated milliseconds (invented rates) and the work in real milliseconds. A measurement; it has no pass or fail beyond finishing.
 //   node tests/motion-speed.mjs            Not tried on a Pi 400.
 "use strict";
-import { enter, type, chord, run } from './commands-lib.mjs';
+import { enter, type, chord, run, hold, release } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
 import { fitted } from './motion-lib.mjs';
 import { VID, COMMAND, PICTURE_BYTES } from '../core/scld2.js';
 import { MASTER_HZ, FRAME_HZ } from '../core/clock.js';
 
 const row = (what, value, unit, how) => console.log(`${what.padEnd(58)} ${String(value).padStart(10)} ${unit.padEnd(14)} ${how}`);
-const framesOf = (m, program) => {
-  enter(m, program);
-  const ram = m.memory.ram, frames = () => ram[23672] | (ram[23673] << 8);
-  type(m, '{RUN}');
-  const start = m.added.video.frames;
-  chord(m, ENTER);
-  const before = frames();
-  let ticks = 0;
-  while (ram[0xFE00] !== 1 && ticks++ < 4000) run(m, 1);          // the program ends with POKE 65024,1
-  return { frames: (frames() - before) & 0xFFFF, waited: ticks };
+// Frames from the first to the last write of chip register `reg` while a loop of `count` runs `body` (the chip's own frame counter, $65).
+// A one-line loop: 10 FOR i=1 TO count: body: NEXT i: POKE 60000,1.
+const span = (m, body, reg, count = 50) => {
+  const v = m.added.video, ram = m.memory.ram, write = v.write;
+  let first = -1, last = -1, writes = 0;
+  v.write = (r, value, t) => { if (r === reg) { if (first < 0) first = v.frames; last = v.frames; writes++; } return write(r, value, t); };
+  enter(m, `10 {FOR} i=1 {TO} ${count}: ${body}: {NEXT} i: {POKE} 60000,1`);
+  ram[60000] = 0;
+  type(m, '{RUN}'); hold(m, ['ENTER']);
+  for (let k = 0; k < 3000 && ram[60000] !== 1; k++) { run(m, 1); if (k === 6) release(m); }
+  release(m);
+  v.write = write;
+  return { frames: (last - first + 256) % 256, writes };
 };
 
 // ---- F1: flips ------------------------------------------------------------------------------------------------------------------------
 {
-  const m = fitted(2);
-  const a = framesOf(m, '10 POKE 65024,0: FOR i=1 TO 100: *flip: NEXT i: POKE 65024,1');
-  row('100 *flip (draw nothing)', a.frames, 'frames', 'FRAMES; each *flip waits for the picture to change');
-  const b = framesOf(m, '10 POKE 65024,0: FOR i=1 TO 100: *show 1: *show 0: NEXT i: POKE 65024,1');
-  row('100 pairs *show 1, *show 0', b.frames, 'frames', 'FRAMES; 200 flips');
-  const c = framesOf(m, '10 POKE 65024,0: FOR i=1 TO 100: *draw 1: *draw 0: NEXT i: POKE 65024,1');
-  row('100 pairs *draw 1, *draw 0 (no flip)', c.frames, 'frames', 'FRAMES; a register write each');
+  // A new machine for each: a second program typed after a run does not replace the first (the typed ENTER of the run is still held).
+  const a = span(fitted(2), '*flip', 0x46), b = span(fitted(2), '*show 1: *show 0', 0x46), c = span(fitted(2), '*draw 1: *draw 0', 0x47);
+  row('50 *flip (draw nothing)', a.frames, 'frames', `first to last $46 write, ${a.writes} writes`);
+  row('50 pairs *show 1, *show 0', b.frames, 'frames', `${b.writes} flips: one frame each`);
+  row('50 pairs *draw 1, *draw 0 (no flip)', c.frames, 'frames', `${c.writes} writes of $47: a BASIC statement costs about ${(c.frames * 16.63 / c.writes).toFixed(2)} ms here, the star word included`);
 }
 // ---- F1: copy picture to picture, mode 6 ---------------------------------------------------------------------------------------------
 {
