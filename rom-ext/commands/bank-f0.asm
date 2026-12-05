@@ -455,11 +455,24 @@ waitframe:
         jr z,.again
         ret
 
+; "With flip" off ($64 bit 2; bits 0-1 kept): *draw and *show keep today's timing, camera and sprite changes show at the next latch. Keeps C.
+noflip:
+        push bc
+        ld a,M_SPRCTL
+        call getreg
+        and 3
+        ld c,a
+        ld b,M_SPRCTL
+        call setreg
+        pop bc
+        ret
+
 ; *draw p: BASIC and the stock view draw on picture p from now on. The chip draws what is marked into the old one first.
 drawcmd:
         NUMBER
         call ends
         call onepicture
+        call noflip
         ld b,M_DRAWN
         call setreg
         DONE
@@ -468,6 +481,7 @@ showcmd:
         NUMBER
         call ends
         call onepicture
+        call noflip
         ld a,M_SHOWN
         call getreg
         cp c
@@ -487,6 +501,12 @@ flipcmd:
         call getreg
         cp d
         jr z,.only              ; the drawn picture is the one shown
+        ld a,M_SPRCTL           ; "with flip" (bit 2): camera and sprite changes wait for this flip's picture (set before $46 is written)
+        call getreg
+        or 4
+        ld c,a
+        ld b,M_SPRCTL
+        call setreg
         ld c,d
         ld b,M_SHOWN
         call setreg
@@ -694,7 +714,7 @@ spritecmd:
 .keep:  ld (ix+13),c
         ld a,M_SPRCTL           ; go off while the record is written: a latch at line 39 must not take half of it (step F fresh review M1)
         call getreg
-        and 1
+        and 5                   ; shown and "with flip" as they were
         ld c,a
         ld b,M_SPRCTL
         call setreg
@@ -712,7 +732,12 @@ spritecmd:
         out (DATA),a
         inc hl
         djnz .w
-        ld bc,M_SPRCTL*256+3    ; shown, and go
+        ld a,M_SPRCTL
+        call getreg
+        and 4                   ; "with flip" as it was
+        or 3                    ; shown, and go
+        ld c,a
+        ld b,M_SPRCTL
         call setreg
         ld hl,14
         add hl,sp
@@ -741,7 +766,7 @@ hidecmd:
         ld e,a
         ld a,M_SPRCTL           ; go off while the byte is written (as *sprite)
         call getreg
-        and 1
+        and 5                   ; shown and "with flip" as they were
         ld c,a
         ld b,M_SPRCTL
         call setreg
@@ -757,8 +782,8 @@ hidecmd:
         out (DATA),a
         ld a,M_SPRCTL
         call getreg
-        and 1
-        or 2                    ; the shown bit as it was, and go
+        and 5
+        or 2                    ; the shown and "with flip" bits as they were, and go
         ld c,a
         ld b,M_SPRCTL
         call setreg

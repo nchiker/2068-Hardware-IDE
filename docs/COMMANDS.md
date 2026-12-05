@@ -126,7 +126,7 @@ All in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 
 |---|---|
 | `*draw p` | BASIC, the stock view and the drawing words draw on picture p (0 or 1). Marked cells go to the old picture first |
 | `*show p` | picture p is shown from line 39 of the next frame; returns after the flip, at once if p is shown |
-| `*flip` | show the drawn picture, draw on the other, wait for the flip; if drawn = shown only switches drawing |
+| `*flip` | show the drawn picture, draw on the other, wait for the flip; if drawn = shown only switches drawing. It sets "with flip" (`$64` bit 2): `*camera`, `*sprite`, `*hide` then show in the frame of the next `*flip`'s picture, never before it; `*draw`, `*show`, `*mode` and every report clear it (programs using only `*draw`/`*show` keep their timing) |
 | `*camera x,y` | the bottom left of the drawing area shows picture point x,y (PLOT-style), wrapping; the lower band stays; x -32768..32767, y -32767..32767 (the chip takes -y, which does not fit for -32768: B) |
 | `*sprite n,x,y[,p[,f]]` | sprite n (0-63) at screen point x,y (bottom left pixel), shape p (left out: shape and mirror stay), f 0-3; shows the sprites |
 | `*hide n` | sprite n not shown, the rest kept |

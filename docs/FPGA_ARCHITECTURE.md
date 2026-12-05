@@ -410,7 +410,7 @@ can see. It moves the frame rate from 60.114 to 60.121 Hz.
   crystal ticks).
 - The picture window is 640 columns of two ticks and 240 lines; the picture itself starts at line 40 and 64 columns
   in (V `core/raster.js:9-12`).
-- **The line-39 latch:** shown picture, view offset, `$62`, `$63`, `$64` bit 0, and the sprite records if "go" is set
+- **The line-39 latch:** shown picture, view offset, `$62`, `$63`, `$64` bit 0, and the sprite records if "go" is set (with `$64` bit 2, "with flip", set, all but the picture wait for a frame in which `$46` was also written: one register bit gating the latch enables, no new memory traffic; invented)
   (V `SCLD2_REGISTERS.md:445`; `core/scld2.js:87`). In hardware: one compare on the line counter (V `COMMANDS.md:141`).
 - The latch line is one line before the first picture line. **A display that fetches one line ahead needs exactly
   that** (I): line 39 is when it fetches picture line 0.

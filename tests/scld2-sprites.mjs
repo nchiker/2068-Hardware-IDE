@@ -274,4 +274,46 @@ for (const painting of [true, false]) {
   k.sprite(0, 120, 100, 0);
   check('a handler that moves sprite 0 (records, then go) at the start of a frame shows it in that frame: all at once', k.at(105, 125) === k.colour(5) && k.at(15, 15) !== k.colour(5));
 }
+// ---- "with flip" ($64 bit 2): the offset and the sprite state wait for a frame that also applies a new $46 ------------------------------------
+{
+  const k = chip();
+  k.w(VID.mode, 2);
+  k.shape(0, solid(5));
+  k.nextFrame();
+  k.w(SPRITE.control, 5);                                                  // with flip, sprites shown
+  k.w(0x6A, 0); k.w(0x6B, 0); k.w(XOFF, 7); k.w(XOFF + 1, 0);              // x offset 7
+  k.sprite(0, 20, 20, 0, 1, false); k.w(SPRITE.control, 7); k.w(SPRITE.see, 3);
+  check('$64 reads back bit 2', k.r(SPRITE.control) === 7);
+  k.nextFrame(); k.nextFrame();
+  check('with flip and no $46 write: after two latches the offset, the sprite state, $62 and the records have not gone live; go stays set',
+    k.c.offset.x === 0 && k.c.sprites.on === false && k.c.sprites.see === 0 && k.c.sprite(0, true).every((b) => b === 0) && (k.r(SPRITE.control) & 2) === 2, `${k.c.offset.x} ${k.r(SPRITE.control)}`);
+  k.w(0x46, 1);                                                            // a new shown picture
+  k.nextFrame();
+  check('the next $46 write latches them all together: picture, offset, sprite on, $62, the record; go clears, bit 2 stays',
+    k.c.shown === 1 && k.c.offset.x === 7 && k.c.sprites.on === true && k.c.sprites.see === 3 && k.c.sprite(0, true)[0] === 20 && k.r(SPRITE.control) === 5, `${k.c.shown} ${k.c.offset.x} ${k.r(SPRITE.control)}`);
+  k.w(XOFF, 9); k.w(XOFF + 1, 0); k.nextFrame();
+  check('a later offset write waits again (picture unchanged)', k.c.offset.x === 7);
+  k.w(SPRITE.control, 1);                                                  // bit 2 cleared by a write (as *draw/*show/a report do)
+  k.nextFrame();
+  check('with bit 2 clear the waiting offset goes live at the next latch, as before', k.c.offset.x === 9);
+  k.w(SPRITE.control, 5); k.w(XOFF, 3); k.w(XOFF + 1, 0);
+  k.w(VID.mode, 2);
+  check('a $41 mode write clears $64 (bit 2 too)', k.r(SPRITE.control) === 0);
+}
+{
+  const k = chip();                                                        // bit 2 clear: today's behaviour, no $46 needed
+  k.w(VID.mode, 2);
+  k.w(XOFF, 5); k.w(XOFF + 1, 0); k.sprite(0, 30, 30, 0);
+  k.nextFrame();
+  check('bit 2 clear: the offset and the sprite go live at the next latch without a $46 write', k.c.offset.x === 5 && k.c.sprites.on === true && k.c.sprite(0, true)[0] === 30);
+}
+{
+  const k = chip();                                                        // a $46 write that comes after line 39 serves the next frame
+  k.w(VID.mode, 2); k.nextFrame();
+  k.w(SPRITE.control, 5); k.w(XOFF, 4); k.w(XOFF + 1, 0);
+  k.w(0x46, 1, k.bus.frameStart + (LATCH_LINE + 5) * TICKS_PER_LINE);      // past line 39: this frame's latch has happened (nothing waiting for it)
+  check('a $46 and an offset written after line 39: not live in this frame', k.c.shown === 0 && k.c.offset.x === 0);
+  k.nextFrame(); k.line(100);                                              // painting past line 39 makes the latch
+  check('... both live together at the next latch', k.c.shown === 1 && k.c.offset.x === 4);
+}
 done();

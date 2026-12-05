@@ -352,10 +352,14 @@ report_fix:
         jr z,.out
         ld a,($5C3A)            ; ERR_NR: $FF after "0 OK". Any other report (an error, BREAK) puts the sprites off, so their records and
         inc a                   ; a stopped program's last frame do not stay over the report; they come back with the next *sprite.
-        jr z,.pics
         ld a,SPRCONTROL
         out (SELECT),a
+        jr z,.keep              ; "0 OK": only "with flip" (bit 2) goes, so a typed *CAMERA or *SPRITE shows at the next frame
         xor a
+        out (DATA),a
+        jr .pics
+.keep:  in a,(DATA)
+        and 3
         out (DATA),a
 .pics:  ld a,SHOWNPIC
         out (SELECT),a

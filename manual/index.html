@@ -338,7 +338,7 @@ PAPER 1: INK 7: CLS: PRINT "ZERO"
 
 <h3 id="m-flip">*FLIP</h3>
 <pre class="syn">*FLIP</pre>
-<p>Shows the picture drawn on, draws on the other one from now on, and returns after the flip. A game loop is: draw, <code>*SPRITE</code> ..., <code>*FLIP</code>. The picture you draw on next holds the frame before last, so draw again what moves. If drawn is shown already it only changes the picture drawn on.</p>
+<p>Shows the picture drawn on, draws on the other one from now on, and returns after the flip. A game loop is: draw, <code>*SPRITE</code> ..., <code>*FLIP</code>. The picture you draw on next holds the frame before last, so draw again what moves. If drawn is shown already it only changes the picture drawn on. After a <code>*FLIP</code>, <code>*CAMERA</code>, <code>*SPRITE</code> and <code>*HIDE</code> wait and show in the same frame as the next <code>*FLIP</code>'s picture, so a loop never shows a new camera over the old picture. <code>*DRAW</code>, <code>*SHOW</code>, <code>*MODE</code> and every report (even "0 OK") end the waiting.</p>
 <pre>*MODE 2
 PAPER 1: INK 7: CLS
 *DRAW 1: PAPER 2: CLS: *DRAW 0

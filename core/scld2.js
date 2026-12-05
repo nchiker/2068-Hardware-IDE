@@ -201,11 +201,15 @@ export function createScld2(scld) {
     xAsked = yAsked = xLow = yLow = xPending = yPending = xOffset = yOffset = 0; offsetDirty = false;
   }
   function applyLatch() {
+    const flipNow = shownDirty;
     if (shownDirty) { shown = pendingShown; shownPic = pictures[shown]; shownRec = recSets[shown]; shownDirty = false; }
+    // "With flip" ($64 bit 2, set by *FLIP): the offset and the sprite state wait for a frame that also shows a new picture (FPGA: one
+    // register bit gating the latch enables).
+    if ((ctlAsked & 4) && !flipNow) return;
     if (offsetDirty) { xOffset = xPending; yOffset = yPending; offsetDirty = false; }
     // Sprites (F3): $62, $63 and $64 bit 0 go live; the records too, if "go" ($64 bit 1) was set, and the copy clears it.
     seeLive = seeAsked; bgLive = bgAsked; onLive = (ctlAsked & 1) !== 0;
-    if (ctlAsked & 2) { live.set(shadow); ctlAsked &= 1; listLive(); }
+    if (ctlAsked & 2) { live.set(shadow); ctlAsked &= 5; listLive(); }
   }
   // Apply what is waiting if this frame's latch time has come by `tick` (Infinity: the frame is over).
   function latchTo(tick) {
@@ -1130,7 +1134,7 @@ export function createScld2(scld) {
       else if (r === SPRITE.data) { latchTo(tick); shadow[spriteAt] = value; spriteAt = (spriteAt + 1) & 511; }
       else if (r === SPRITE.see) { latchTo(tick); seeAsked = value; }
       else if (r === SPRITE.background) { latchTo(tick); bgAsked = value; }
-      else if (r === SPRITE.control) { latchTo(tick); ctlAsked = value & 3; }
+      else if (r === SPRITE.control) { latchTo(tick); ctlAsked = value & 7; }
       else if (r === MOTION.xLow) xLow = value;
       else if (r === MOTION.yLow) yLow = value;
       else if (r === MOTION.xHigh) { latchTo(tick); xAsked = xPending = s16(xLow, value); offsetDirty = true; }
