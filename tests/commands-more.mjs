@@ -9,7 +9,7 @@ import { buildCommands, SOURCES } from '../rom-ext/commands-build.mjs';
 import { run, hold, release, text, machine, type, enter, loadTape } from './commands-lib.mjs';
 import { readFileSync } from 'node:fs';
 import { memoryMap, bootsStockRom, PRESETS, configFromText, configToText, makeConfig } from '../core/config.js';
-import { basicTape, SCREENS_DEMO, VIDEO_DEMO } from '../demos/basic-tape.mjs';
+import { basicTape, VIDEO_DEMO } from '../demos/basic-tape.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
 import { homeRom, exRom, checker } from './lib.mjs';
 
@@ -293,11 +293,10 @@ for (const [where, expected] of [[0x8100, 5], [0xA040, 6], [0xBFC0, 4], [0xC040,
   check('the tape builder stores a * line as typing it does', stored(typed).equals(body), `${stored(typed).toString('hex')} / ${body.toString('hex')}`);
 }
 for (const [name, lines, slots, end, words, low, high] of [
-  ['commands-screens', SCREENS_DEMO, { memory: 'plus-128k' }, 'STOP statement, 50:', '60 SCREENS FROM ADDED MEMORY', 1, 10],
   ['commands-video', VIDEO_DEMO, both, 'STOP statement, 80:', '5 SCREENS OF TEXT', 1, 60],
 ]) {
   const shipped = readFileSync(new URL(`../demos/${name}.tap`, import.meta.url));
-  check(`${name}: the shipped tape is the one the source makes`, shipped.equals(Buffer.from(basicTape(name === 'commands-video' ? 'video' : 'screens', lines, null))));
+  check(`${name}: the shipped tape is the one the source makes`, shipped.equals(Buffer.from(basicTape('video', lines, null))));
   const m = loadTape(built.rom, new Uint8Array(shipped), slots), modes = new Set();
   for (let i = 0; i < 12000 && !text(m).includes(end); i++) { m.runFrame(); modes.add(m.added.video?.mode ?? 0); }
   run(m, 20);

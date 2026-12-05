@@ -2,7 +2,9 @@
 // put on c: and LOAD "c:name" typed), then watched: captions waited for, colours counted, frames saved as PNG for looking at.
 "use strict";
 import { readFileSync } from 'node:fs';
-import { machine, run, text, enter, chord, hold, release } from './commands-lib.mjs';
+import { machine, run, text, enter, chord, hold, release, videoRom } from './commands-lib.mjs';
+import { machineFor } from '../core/config.js';
+import { homeRom, exRom } from './lib.mjs';
 import { rom, save, count, shows, colourOf } from './motion-lib.mjs';
 import { stockConfig } from '../core/config.js';
 import { DEMOS } from '../app/lab.js';
@@ -19,11 +21,16 @@ export function slotsFor(demo) {
 
 // The lab's way for a demo with `onC`: fit what it needs, put its tape on c: as NAME.TAP, type LOAD "c:name". Returns the machine.
 // `file` is a demo's tape name (demos/<file>.tap); `name` the name on c: (8.3 capitals, from the DEMOS entry).
-export function startDemo(id, { frames = 40 } = {}) {
+export function startDemo(id, { frames = 40, memory, host } = {}) {
   const demo = demoOf(id);
   if (!demo?.onC) throw new Error(`demo ${id} does not load from c:`);
-  const slots = slotsFor(demo);
-  const m = machine(slots.rom === 'stock-commands' ? rom : null, { memory: slots.memory, video: slots.video, extras: slots.extras });
+  const slots = { ...slotsFor(demo), ...(memory ? { memory } : {}) };
+  const given = { memory: slots.memory, video: slots.video, extras: slots.extras };
+  let m;
+  if (host) {                                                      // another machine on the same disk (the card stays when the 2068 is switched off)
+    m = machineFor({ ...stockConfig().slots, ...given }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: host });
+    run(m, 200); chord(m, ['ENTER']); run(m, 20);
+  } else m = machine(slots.rom === 'stock-commands' ? rom : null, given);
   m.added.storage.host.put(`${demo.onC.toUpperCase()}.TAP`, tapeOf(demo.file));
   enter(m, `{LOAD} "c:${demo.onC}"`, frames);
   return m;

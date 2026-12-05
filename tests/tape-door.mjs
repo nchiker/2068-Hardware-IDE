@@ -3,11 +3,7 @@
 // and what the SCREEN shows. docs/STEP_E_PLAN.md section 6 (E3), docs/STORAGE.md.      node tests/tape-door.mjs
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
-import { machine, enter, run, chord, hold, release, text, loadTape, type } from './commands-lib.mjs';
-import { readFileSync } from 'node:fs';
-import { FRAME_W, FRAME_H } from '../core/raster.js';
-import { writePng } from '../spike/png.mjs';
-import { basicTape, FILES_DEMO } from '../demos/basic-tape.mjs';
+import { machine, enter, run, chord, hold, release, text, type } from './commands-lib.mjs';
 import { homeRom, checker } from './lib.mjs';
 import { TICKS_PER_VT } from '../core/clock.js';
 
@@ -408,36 +404,6 @@ const volatile = (a) => (a >= 0x5C00 && a < 0x6300) || a >= 0xFE00;      // the 
   check('ERASE "c:nothere": F Invalid file name (not found)', /F Invalid file name/.test(last(m)), ce3);
 }
 
-// ---- 8. the demo "Files on c:" (demos/commands-files.tap) ---------------------------------------------------------------------
-{
-  const shipped = readFileSync(new URL('../demos/commands-files.tap', import.meta.url));
-  check('commands-files: the shipped tape is the one the source makes', shipped.equals(Buffer.from(basicTape('files', FILES_DEMO, null))));
-  const m = loadTape(built.rom, new Uint8Array(shipped), { memory: 'plus-128k' });
-  const host = m.added.storage.host, seen = [];
-  const shot = (name) => {
-    run(m, 2);
-    const rgba = m.video.frame().rgba, ids = new Map(), palette = [];
-    const pixels = Array.from(rgba, (v) => { if (!ids.has(v)) { ids.set(v, palette.length); palette.push([v & 255, (v >>> 8) & 255, (v >>> 16) & 255]); } return ids.get(v); });
-    writePng(new URL(`../out/${name}.png`, import.meta.url).pathname, { width: FRAME_W, height: FRAME_H, pixels, palette });
-  };
-  let keys = 0, shots = 0;
-  for (let f = 0; f < 6000 && !/STOP statement, 100/.test(text(m)); f++) {
-    run(m, 1);
-    if (/Start tape/.test(text(m))) { run(m, 20); chord(m, ['A']); keys++; run(m, 30); }       // stock waits 238 ms before it looks at the keys
-    const t = text(m);
-    if (shots === 0 && /SCREEN CLEARED/.test(t)) { shot('files-demo-cleared'); shots = 1; }
-    else if (shots === 1 && /PEEK 40000 IS/.test(t)) { shot('files-demo-loaded'); shots = 2; }
-    else if (shots === 2 && /DEMO\.TAP.*RET\.TAP.*bytes free/.test(t)) { shot('files-demo-cat'); shots = 3; }
-    else if (shots === 3 && /READ BACK: LOG LINE 3/.test(t)) { shot('files-demo-log'); shots = 4; }
-    else if (shots === 4 && /MOVE MADE LOG2.TAP.*LOG LINE 3/.test(t)) { shot('files-demo-move'); shots = 5; }
-    else if (shots === 5 && /THE RAM DISK M:.*LOG\.TAP.*LOG2\.TAP.*bytes free/.test(t)) { shot('files-demo-ram'); shots = 6; }
-  }
-  run(m, 20);
-  shot('files-demo-end');
-  const screen = text(m);
-  check('the demo runs to its end with no key to press (c: skips the prompt), and says the files were erased', keys === 0 && /ERASED/.test(screen) && /FILES ARE KEPT AS TAPES/.test(screen) && /STOP statement/.test(screen), `${keys} ${screen}`);
-  check('the demo left no file and the part is idle and stock is back', host.names().length === 0 && idle(m) && m.added.memory.command === null, `${host.names()}`);
-  check('the listing, the log read back, the MOVE and the m: listing all showed on the screen', shots === 6, `${shots}`);
-}
+// (the demo "Files on c:" is a listing now, demos/files.bas; its test is in tests/demos.mjs)
 
 done();

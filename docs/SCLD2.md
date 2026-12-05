@@ -50,7 +50,7 @@ numbers kept for video (`$E0-$FE` is at most 248K, and was to be shared).
 ## Demos and speed tests
 | | Demo (button in the lab) | Speed test (Compare tab) |
 |---|---|---|
-| Memory | `demos/memory-banks.tap`: marks every bank and reads all back | Bank switching |
+| Memory | `tests/memory-banks.tap` (the lab's Added memory demo is BASIC, `demos/memory.bas`): marks every bank and reads all back | Bank switching |
 | SCLD 2 from BASIC | `demos/ext-video.tap` (Demos tab: **Video from BASIC**) | in the demo: 10 fills of 48K, 3.1 s at 1x in the simulator |
 | SCLD 2 | `demos/scld2-colours.tap`: 256 different colours in four blocks, SPACE, 16 colours, SPACE, stock | SCLD 2 screen fill: 0.293 s at 1x, 0.037 s at 8x in the simulator |
 

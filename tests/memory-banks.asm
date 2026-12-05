@@ -1,6 +1,6 @@
-; memory-banks: the demo for added memory. Every bank gets its own mark through slot 5 ($A000), then all are
+; memory-banks: the test program for added memory (the lab's Added memory demo is BASIC, demos/memory.bas). Every bank gets its own mark through slot 5 ($A000), then all are
 ; read back, so two numbers sharing one bank would show. Slot 5 is the one safe under both ROMs (Leap's is
-; reported, not verified). Written for TS2068 Hardware Lab (MIT).  Build: node probes/build.mjs memory-banks
+; reported, not verified). Written for TS2068 Hardware Lab (MIT).  Build: node probes/build.mjs memory-banks (tests/memory-banks.tap)
 
 SLOT5   equ $15
 BANKS   equ $18

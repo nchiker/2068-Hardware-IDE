@@ -15,7 +15,7 @@ function findChrome() {
   return join(cache, shell, 'chrome-headless-shell-linux64/chrome-headless-shell');
 }
 
-export async function startBrowser({ outDir, width = 1366, height = 768 }) {
+export async function startBrowser({ outDir, width = 1366, height = 768, limitMs = 300000 }) {
   mkdirSync(outDir, { recursive: true });
   const { server, url } = await serve(0);
   const profile = mkdtempSync(join(tmpdir(), 'hwlab-'));
@@ -24,7 +24,7 @@ export async function startBrowser({ outDir, width = 1366, height = 768 }) {
   { stdio: ['ignore', 'ignore', 'pipe'] });
   const stop = () => { try { chrome.kill('SIGKILL'); } catch { /* gone */ } };
   process.on('exit', stop);
-  setTimeout(() => { console.error('page test: gave up after 5 minutes'); process.exit(2); }, 300000).unref();
+  setTimeout(() => { console.error(`page test: gave up after ${limitMs / 60000} minutes`); process.exit(2); }, limitMs).unref();
 
   // Chrome says on stderr which port it chose.
   const port = await new Promise((resolve, reject) => {

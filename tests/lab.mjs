@@ -103,6 +103,6 @@ for (const speed of [2, 4, 8]) {
   check('your own ROM file counts as a difference', differences(stock, true).some(([, v]) => v === 'your own file') && machineName(stock, true).startsWith('Your own ROM'));
   const names = DEMOS.map((d) => d.name);
   check('the demos have distinct names and every demo tape exists', new Set(names).size === names.length && DEMOS.every((d) => existsSync(new URL(`../demos/${d.file}.tap`, import.meta.url))), names.join(', '));
-  check('each demo says what it fits, and a demo asks for only what is missing', DEMOS.every((d) => d.about.length > 15) && Object.keys(DEMOS[0].needs({ ...stock, memory: 'plus-512k' })).length === 0 && DEMOS[0].needs(stock).memory === 'plus-128k');
+  check('each demo says what it fits, and a demo asks for only what is missing', DEMOS.every((d) => d.about.length > 15) && Object.entries(DEMOS[0].needs({ ...stock, rom: 'stock-commands', memory: 'plus-512k' })).every(([k, v]) => ({ ...stock, rom: 'stock-commands', memory: 'plus-512k' })[k] === v) && DEMOS[0].needs(stock).memory === 'plus-128k');
 }
 done();

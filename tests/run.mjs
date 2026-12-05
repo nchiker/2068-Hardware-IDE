@@ -68,6 +68,8 @@ const TESTS = {
   'storage-speed': alone(test([...TYPED])),
   // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
   'storage-pi': test([...CORE, 'app/disk-host.js', 'tools/pi-bridge.py', 'tests/bridge-lib.mjs']),
+  'demos-page': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
+  'demos': test([...TYPED, 'demos', 'tests/demos-lib.mjs', 'tests/motion-lib.mjs', 'app/lab.js']),
   'storage-lab': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
@@ -93,7 +95,7 @@ const TESTS = {
   'scld2-window-speed': alone(test(TYPED)),
   'commands': test([...TYPED, 'demos']),
   'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
-  'added': test([...CORE, 'demos', 'spike/png.mjs']),
+  'added': test([...CORE, 'demos', 'tests/memory-banks.tap', 'spike/png.mjs']),
   'page': alone({ ...test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']), group: BROWSER }),
   'sound-margin': alone(test(['app/sound-margin.js'])),
   'ui-layout': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },

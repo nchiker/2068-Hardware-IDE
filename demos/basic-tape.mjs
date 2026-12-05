@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// A BASIC program plus machine code as one tape that runs itself.   node demos/basic-tape.mjs
-// writes demos/basic-move.tap (needs sjasmplus). Tests import it to make other programs around the same code.
+// BASIC programs as tapes that run themselves, with the MOVE machine code after the program where a demo uses it.   node demos/basic-tape.mjs
+// writes the demos' tapes (needs sjasmplus). Tests import it to make other programs around the same code.
 "use strict";
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
@@ -101,15 +101,6 @@ export function basicTape(name, lines, code) {
   return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
 }
 
-// For the "*" commands: BASIC alone, with no setup lines at all. The last lines time 60 screen copies with the
-// ROM's frame counter (60 a second).
-export const SCREENS_DEMO = [
-  [10, 'CLS: PRINT : PRINT : PRINT "PICTURE ONE": *PUT 0'],
-  [20, 'CLS: PRINT : PRINT : PRINT "PICTURE TWO": *PUT 1'],
-  [30, 'LET a=0: LET b=1: FOR i=1 TO 3: PAUSE 60: *GET a: PAUSE 60: *GET a+b: NEXT i'],
-  [40, 'LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 60: *GET 0: NEXT i'],
-  [50, 'LET u=PEEK 23672+256*PEEK 23673: PRINT "60 SCREENS FROM ADDED MEMORY": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
-
 // The SCLD 2 from BASIC: ordinary PRINT, colours, CIRCLE, DRAW and POKE in the new screens, then the palette
 // changing under what is already drawn, and BASIC reading the screen back. It times 5 CLS and full lines of text
 // in mode 2 with the ROM's frame counter, and ends in mode 2 so the result can be seen.
@@ -137,24 +128,6 @@ export const VIDEO_DEMO = [
   [60, '*MODE 2: LET t=PEEK 23672+256*PEEK 23673: FOR i=1 TO 5: CLS: FOR j=1 TO 20: PRINT "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";: NEXT j: NEXT i'],
   [70, 'LET u=PEEK 23672+256*PEEK 23673: CLS: PLOT 20,20: POKE 18432,85: PRINT "PEEK READS BACK ";PEEK 18432: PRINT "POINT READS BACK ";POINT (20,20)'],
   [80, 'PRINT "5 SCREENS OF TEXT": PRINT "IN ";(u-t)/60;" SECONDS": STOP']];
-
-// Files on c: (step E3): stock SAVE and LOAD with a name that starts "c:", then *CAT and *ERASE. A SAVE to c: does not ask "Start tape" and
-// does not wait a second (the door goes on past stock's message and wait). Draws, saves one byte of code and the screen, clears it, loads the code back (a 201 in memory), then the screen, lists the files, erases them and lists again.
-export const FILES_DEMO = [
-  [10, 'CLS: PRINT "FILES ON C:": PRINT : PRINT "SAVE AND LOAD WITH A NAME ON C:": PAUSE 150'],
-  [20, 'CLS: FOR i=0 TO 15: PRINT AT i,i;INK 1+i-6*(i>5)-6*(i>11);"FILE DEMO ";i: NEXT i: CIRCLE 160,100,50: PAUSE 60'],
-  [30, 'POKE 40000,201: SAVE "c:ret" CODE 40000,1: SAVE "c:demo" SCREEN$'],
-  [40, 'CLS: PRINT AT 10,8;"SCREEN CLEARED": POKE 40000,0: PAUSE 90'],
-  [50, 'LOAD "c:ret" CODE: LET p=PEEK 40000'],
-  [60, 'LOAD "c:demo" SCREEN$: PRINT AT 21,0;"PEEK 40000 IS ";p: PAUSE 150'],
-  [80, 'CLS: PRINT "FILES ON C:": CAT: PAUSE 150'],
-  [82, 'CLS: PRINT "A LOG WITH OPEN #": OPEN #4,"c:log": FOR i=1 TO 3: PRINT #4;"LOG LINE ";i: NEXT i: CLOSE #4'],
-  [84, 'OPEN #4,"c:log": FOR i=1 TO 3: INPUT #4;a$: PRINT "READ BACK: ";a$: NEXT i: CLOSE #4: PAUSE 120'],
-  [86, 'MOVE "c:log" TO "c:log2": PRINT "MOVE MADE LOG2.TAP": MOVE "c:log2" TO #2: PAUSE 150'],
-  [87, 'CLS: PRINT "THE RAM DISK M:": FORMAT "m:";64: MOVE "c:log" TO "m:log": MOVE "c:log2" TO "m:log2": CAT "m:": PAUSE 150'],
-  [88, 'ERASE "m:log2": PRINT "M: AFTER ERASE": CAT "m:": MOVE "m:log" TO #2: FORMAT "m:";0: PAUSE 150'],
-  [90, 'ERASE "c:demo": ERASE "c:ret": ERASE "c:log": ERASE "c:log2": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
-  [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 
 // Motion (step F): a game screen from BASIC that does not flicker. Mode 2, two pictures, a camera that sways the ground, four sprites (the ship,
 // three mines) and the touches. Q A O P move the ship, SPACE leaves. The ship touching a mine scores (the border changes); touching the wall ends
@@ -198,7 +171,7 @@ export const MOTION_DEMO = [
 
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
-export const PROGRAMS = [];
+export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'flipbook', name: 'flipbook', code: true }];
 export function programTape(program, code = null) {
   return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
 }
@@ -219,17 +192,6 @@ export const HANDLER = [
   [900, 'IF USR 32768=1 THEN ON ERR CONTINUE'],
   [910, 'ON ERR RESET: PRINT "ERROR ";PEEK 23739;" IN LINE ";PEEK 23736+256*PEEK 23737: STOP'],
 ];
-const DEMO = [START,
-  [20, 'ON ERR GO TO 900'],
-  [30, 'CLS: PRINT "PICTURE ONE": MOVE "PUT",0'],
-  [40, 'CLS: PRINT "PICTURE TWO": MOVE "PUT",1'],
-  [50, 'LET a=0: LET b=1'],
-  [60, 'FOR i=1 TO 3'],
-  [70, 'PAUSE 60: MOVE "GET",a: PAUSE 60: MOVE "GET",a+b'],
-  [80, 'NEXT i'],
-  [90, 'PRINT "BOTH CAME FROM ADDED MEMORY": ON ERR RESET: STOP'],
-  ...HANDLER];
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const code = assemble();
   for (const program of PROGRAMS) {
@@ -237,14 +199,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(HERE + program.file + '.tap', tape);
     console.log(`${program.file}: ${tape.length} bytes; demos/${program.file}.tap`);
   }
-  writeFileSync(HERE + 'basic-move.tap', basicTape('basic-move', DEMO, code));
-  console.log(`basic-move: ${code.length} bytes of code, ${DEMO.length} BASIC lines; demos/basic-move.tap`);
-  writeFileSync(HERE + 'commands-screens.tap', basicTape('screens', SCREENS_DEMO, null));
-  console.log(`commands-screens: ${SCREENS_DEMO.length} BASIC lines, no code; demos/commands-screens.tap`);
   writeFileSync(HERE + 'commands-video.tap', basicTape('video', VIDEO_DEMO, null));
   console.log(`commands-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/commands-video.tap`);
-  writeFileSync(HERE + 'commands-files.tap', basicTape('files', FILES_DEMO, null));
-  console.log(`commands-files: ${FILES_DEMO.length} BASIC lines, no code; demos/commands-files.tap`);
   writeFileSync(HERE + 'commands-motion.tap', basicTape('motion', MOTION_DEMO, null));
   console.log(`commands-motion: ${MOTION_DEMO.length} BASIC lines, no code; demos/commands-motion.tap`);
 }

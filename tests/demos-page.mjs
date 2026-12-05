@@ -1,0 +1,63 @@
+// The owner's typed test for the demos: each one started from the Demos panel by a click in the page (as a person would), then left
+// alone to its end (or for 2,000+ frames when it never ends), with no report and no key. The screens are saved to out/demos-page/.
+//   node tests/demos-page.mjs [id...]
+"use strict";
+import { fileURLToPath } from 'node:url';
+import { startBrowser, sleep } from './browser-lib.mjs';
+import { checker, LEAP_FONT, LEAP_ORDER } from './lib.mjs';
+
+const { check, done } = checker();
+const path = (p) => fileURLToPath(new URL(p, import.meta.url));
+const browser = await startBrowser({ outDir: path('../out/demos-page'), width: 1024, height: 600, limitMs: 1500000 });
+const want = process.argv.slice(2);
+const only = (id) => !want.length || want.includes(id);
+
+// The screen as text, read through the ROM's own characters (the same reader as tests/page.mjs; stock modes only).
+const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram;
+  const font = ((ram[0x5C36] | (ram[0x5C37] << 8)) + 256) & 0xFFFF;
+  const glyphs = new Map();
+  for (let c = 32; c < 128; c++) glyphs.set(Array.from({ length: 8 }, (_, y) => m.bus.peek(font + (c - 32) * 8 + y)).join(), String.fromCharCode(c));
+  return Array.from({ length: 24 }, (_, row) => Array.from({ length: 32 }, (_, col) => {
+    const at = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
+    const cell = Array.from({ length: 8 }, (_, y) => ram[at + y * 256]);
+    return glyphs.get(cell.join()) ?? '?'; }).join('').trimEnd()).join('\\n'); })()`;
+const screen = async () => (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | ');
+const screenHas = (text, ms) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
+const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) await browser.click('#ask-yes'); };
+
+await browser.open();
+await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
+
+// A demo from the panel: click, then watch the run. `ends` is the text of its last caption; `slots` what it must have fitted.
+async function demo(id, { ends, slots, limit = 240000, frames = 0 }) {
+  await browser.click('#tab-demos');
+  await browser.click(`#demo-${id}`);
+  await answerYes();
+  check(`${id}: one click fits what it needs${slots ? ' (' + slots + ')' : ''}`, await browser.waitFor(slots ?? 'true', 15000));
+  if (ends) await browser.waitFor(`!${SCREEN}.includes(${JSON.stringify(ends)})`, 20000);       // the last run's end text goes when the demo starts again
+  const started = await browser.evaluate('lab.stats.frames');
+  const ok = ends ? await screenHas(ends, limit) : await browser.waitFor(`lab.stats.frames > ${started + frames}`, limit);
+  const shown = await screen();
+  await browser.shot(id);
+  check(`${id}: left alone it ${ends ? 'reaches its end caption' : `runs ${frames} frames`}, no report, no key pressed`, ok && !/ERROR|Invalid|Nonsense|Out of memory|Subscript|Integer out/.test(shown), shown.slice(-160));
+  return shown;
+}
+
+if (only('memory')) {
+  await demo('memory', { ends: '16 banks of 8K behind one slot', slots: `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'` });
+  await browser.click('#tab-look'); await browser.click('#tab-memory');
+  check('memory: the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
+}
+if (only('flipbook')) {
+  const shown = await demo('flipbook', { ends: 'Drawn once. Played from memory.', slots: `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'` });
+  check('flipbook: both rates are on the screen', /\d+ pages a second.*\d+ pages a second/.test(shown), shown);
+  check('flipbook: FLIPBOOK.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'FLIPBOOK.TAP'))`));
+}
+if (only('files')) {
+  const slots = `lab.slots.rom === 'stock-commands'`;
+  await demo('files', { ends: 'Run it again: it remembers.', slots });
+  check('files: the card has the demo, VISITS.TAP and NOTES.TAP and no RINGS.TAP (the other demos\' files may be there too)', await browser.evaluate(`lab.disk.files().then((list) => { const n = list.map((f) => f.name); return ['FILES.TAP', 'NOTES.TAP', 'VISITS.TAP'].every((x) => n.includes(x)) && !n.includes('RINGS.TAP'); })`));
+  const second = await demo('files', { ends: 'Run it again: it remembers.', slots });
+  check('files: started again from the panel it remembers: the notes now hold two runs', await browser.evaluate(`lab.disk.fileBytes('NOTES.TAP').then((b) => new TextDecoder().decode(b))`) === 'Run 1 was here\rRun 2 was here\r', second.slice(0, 100));
+}
+done();

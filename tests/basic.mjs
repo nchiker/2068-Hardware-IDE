@@ -1,6 +1,5 @@
 // New BASIC commands on the UNCHANGED stock ROM, through ON ERR (needs sjasmplus). Each case is a tape that the
 // ROM itself loads and runs.      node tests/basic.mjs
-import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor } from '../core/config.js';
 import { assemble, basicTape, START, HANDLER } from '../demos/basic-tape.mjs';
 import { homeRom, exRom, screenText, checker } from './lib.mjs';
@@ -154,10 +153,4 @@ for (const [label, line, error] of [
   check('control: it refuses the same line without ",n"', control.brought && !control.accepted, JSON.stringify(control));
 }
 
-// ---- the demo tape as shipped -------------------------------------------------------------------------------------
-{
-  const m = load(new Uint8Array(readFileSync(new URL('../demos/basic-move.tap', import.meta.url))), with128);
-  const text = finish(m, 'ADDED MEMORY');
-  check('the demo runs to its end', text.includes('PICTURE TWO') && text.includes('BOTH CAME FROM ADDED MEMORY') && !text.includes('ERROR '), text);
-}
 done();

@@ -15,9 +15,10 @@ const name = process.argv[2] ?? 'paging';
 const DEMOS = ['pi-pins', 'storage-hw', 'memory-banks', 'scld2-colours', 'scld2-modes'];
 if (!['paging', 'ports', 'ports2', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
 // Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
-const demo = DEMOS.includes(name), SOURCE = demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
+// memory-banks is a test of the added memory (the Added memory demo is BASIC now): its source and tape are in tests/.
+const demo = DEMOS.includes(name), SOURCE = name === 'memory-banks' ? HERE + '../tests/' : demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';
 const asm = name === 'ports2' ? 'ports' : name;
-execFileSync('sjasmplus', ['--nologo', '--msg=war', ...(name === 'ports2' ? ['-DSECOND'] : []), `${asm}.asm`], { cwd: SOURCE, stdio: 'inherit' });
+execFileSync('sjasmplus', ['--nologo', '--msg=war', `--inc=${HERE}../demos/`, ...(name === 'ports2' ? ['-DSECOND'] : []), `${asm}.asm`], { cwd: SOURCE, stdio: 'inherit' });
 const code = readFileSync(SOURCE + `${asm}.bin`);
 rmSync(SOURCE + `${asm}.bin`);
 
@@ -41,4 +42,4 @@ const blocks = [
 writeFileSync(TAPES + `${name}.tap`, toTap(blocks));
 const wav = toWav(blocks);
 if (!demo) writeFileSync(TAPES + `${name}.wav`, wav);          // demos need hardware a real 2068 lacks
-console.log(demo ? `${name}: ${code.length} bytes of code; demos/${name}.tap` : `${name}: ${code.length} bytes of code; tapes/${name}.wav is ${((wav.length - 44) / wav.readUInt32LE(24)).toFixed(0)} s`);
+console.log(demo ? `${name}: ${code.length} bytes of code; ${SOURCE.endsWith('tests/') ? 'tests' : 'demos'}/${name}.tap` : `${name}: ${code.length} bytes of code; tapes/${name}.wav is ${((wav.length - 44) / wav.readUInt32LE(24)).toFixed(0)} s`);

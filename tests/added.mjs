@@ -160,7 +160,7 @@ check('a preset leaves memory and video alone', presetFor(both) === PRESETS[0]);
 
 // ---- the demos, on the stock ROM ------------------------------------------------------------------------------------
 function demo(name, slots) {
-  const { org, bytes } = tapCode(new URL(`../demos/${name}.tap`, import.meta.url));
+  const { org, bytes } = tapCode(new URL(`${name === 'memory-banks' ? '' : '../demos/'}${name}.tap`, import.meta.url));
   const p = rig(slots), s = p.m.cpu.state;
   p.m.memory.ram.set(bytes, org);
   p.m.memory.ram.set([0x18, 0xFE], 0xFE00); p.m.memory.ram.set([0x00, 0xFE], 0xFDF0);

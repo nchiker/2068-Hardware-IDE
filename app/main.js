@@ -417,8 +417,30 @@ async function runDemo(demo) {
     const before = settings.slots;
     applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
     lab.closeDrawer();
+    if (demo.onC) return loadFromC(demo, bytes, fittedNote(before, settings.slots));
     await loadFile(new File([bytes], `${demo.file}.tap`), { title: demo.name, after: demo.after, fitted: fittedNote(before, settings.slots) });
   });
+}
+
+// A BASIC demo is a file on c: (the storage part comes with the * commands): put it there as NAME.TAP, switch the card on, and
+// type LOAD "c:name" for the person. About a second, where a tape takes half a minute.
+async function loadFromC(demo, bytes, fitted) {
+  const name = `${demo.onC.toUpperCase()}.TAP`;
+  diskHost.setMedia(true);
+  settings.media = true;
+  store.set('settings', settings);
+  try { await diskHost.importFile(name, new Uint8Array(bytes)); } catch (error) { return say(`Could not put ${name} on c: (${error.message}).`, true); }
+  filesPanel?.refresh?.(true);
+  filesPanel?.showMedia?.();
+  if (paused) setPaused(false);
+  watching = null;
+  files.tape = null; machine.tape.eject();
+  reset();
+  typing = textChords(`j"c:${demo.onC}"\n`, STOCK_SYMBOLS);          // J is LOAD at the start of a line
+  typingWait = BOOT_FRAMES;
+  lab.show();
+  say(`${demo.name}: put on c: as ${name}; the app types LOAD "c:${demo.onC}" for you. ${RESTARTED}${demo.after ? ' ' + demo.after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
+  await remember();
 }
 
 // The real machine's name, not the name of a speed preset.
