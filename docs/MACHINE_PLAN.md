@@ -367,7 +367,7 @@ from the chip in all new modes; current colours in the ROM's register set. Steps
     measured. D2 turns watch on in modes 3-6, so BASIC will meet this. **Not designed:** how the display, the engine and the processor share that
     chip, the video output and its clock, the FPGA's size. **Not measured:** the real engine speed. Not tried on a Pi
     400.
-- **E:** two pictures, view offset, sprites.
+- **E:** two pictures, view offset, sprites. **Built 2026-12-04 as step F (simulator; see `COMMANDS.md` "Motion", `SCLD2_REGISTERS.md` "step F"):** two pictures (`*draw`, `*show`, `*flip`, `*copy ...,p`), the view offset `*camera` with a fixed lower band, 64 sprites with `*sprite`, `*hide`, `*shape`, `*touch`, `*hit`, the line-39 latch, a frame-end touch pass, a report rule in the video ROM, the demo "Motion", the Video tab line and Pi rows in the speed page. Reviewed twice (`STEP_F_MID_REVIEW.md`, end review). **FPGA (not designed or measured):** `COMMANDS.md`, "Motion". Not tried on a Pi 400.
 FPGA, Pi: `SCLD2_PLAN.md` section 6 and `FEASIBILITY_REVIEW.md`.
 
 ### 4.5 Printer and tape in new screens

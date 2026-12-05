@@ -45,6 +45,17 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#pan">*PAN</a>
 <a href="#save">*SAVE</a>
 <a href="#load">*LOAD</a><br>
+<b>Motion:</b>
+<a href="#m-draw">*DRAW</a>
+<a href="#m-show">*SHOW</a>
+<a href="#m-flip">*FLIP</a>
+<a href="#m-copy">*COPY ,p</a>
+<a href="#m-camera">*CAMERA</a>
+<a href="#m-sprite">*SPRITE</a>
+<a href="#m-hide">*HIDE</a>
+<a href="#m-shape">*SHAPE</a>
+<a href="#m-touch">*TOUCH</a>
+<a href="#m-hit">*HIT</a><br>
 <b>Stock words:</b>
 <a href="#w-print">PRINT</a>
 <a href="#w-list">LIST</a>
@@ -301,6 +312,110 @@ FORMAT "m:";0</pre>
 <pre class="syn">*TAPE</pre>
 <p>Lets go of a file that is acting as the tape (after <code>LOAD "c:game"</code> of a file of several blocks, if the game did not read it all).</p>
 <pre>*TAPE</pre>
+
+<h2 id="motion">Motion: two pictures, the camera, sprites</h2>
+<p>Step F. All of these need the SCLD 2 in modes 1 to 6; in mode 0 or without it they report <b>J Invalid I/O device</b>. They are the project's own design and none of it is a real chip's. Each is a <code>*</code> statement, and a <code>*</code> statement costs about 5 ms of 2068 time in a BASIC loop (a plain <code>LET</code> about 2 ms), so a game loop of a dozen statements runs at about ten frames a second. Measured in the simulator, <code>tests/motion-speed.mjs</code>. <b>Not tried on a Pi 400.</b></p>
+<p>The examples in this part are typed, line by line, by <code>tests/manual-motion.mjs</code>, and each line must report <b>0 OK</b>. What they show on the screen is checked in <code>tests/motion-words.mjs</code>.</p>
+
+<h3 id="m-draw">*DRAW</h3>
+<pre class="syn">*DRAW p</pre>
+<p>BASIC, the stock view and the <code>*</code> drawing commands draw on picture <i>p</i> (0 or 1) from now on. The other picture is not touched, and it may be the one on view. After <code>*MODE</code> picture 0 is drawn on and shown, and both pictures are clear. <i>p</i> over 1 or negative is <b>B Integer out of range</b>.</p>
+<p><b>After a report</b> ("0 OK", an error, BREAK) the picture drawn on becomes the one shown, so the editor and the report are always seen. A line such as <code>*DRAW 1: ... : *DRAW 0</code> is safe; one that ends with <code>*DRAW 1</code> is back on the shown picture at the report.</p>
+<p><b>Limit: <code>INPUT</code>.</b> While a program waits at <code>INPUT</code> nothing is reported, so if drawn is not shown the prompt is drawn on the picture that is not on view. Say <code>*SHOW</code> for the drawn picture, or <code>*DRAW</code> for the shown one, before <code>INPUT</code>.</p>
+<p>Not tried on a Pi 400.</p>
+<pre>*MODE 2
+PAPER 1: INK 7: CLS: PRINT "ZERO"
+*DRAW 1: PAPER 2: INK 7: CLS: PRINT "ONE": *DRAW 0</pre>
+
+<h3 id="m-show">*SHOW</h3>
+<pre class="syn">*SHOW p</pre>
+<p>Shows picture <i>p</i> from the next frame, and <b>returns after the flip</b> (about one frame, 16.6 ms; at once if <i>p</i> is already shown). The change is made at line 39 of a frame, so there is no tearing. Windows, the stock view and the colours of each picture stay with it.</p>
+<pre>*MODE 2
+PAPER 1: INK 7: CLS: PRINT "ZERO"
+*DRAW 1: PAPER 2: INK 7: CLS: PRINT "ONE": *DRAW 0
+*SHOW 1
+*SHOW 0</pre>
+
+<h3 id="m-flip">*FLIP</h3>
+<pre class="syn">*FLIP</pre>
+<p>Shows the picture drawn on, draws on the other one from now on, and returns after the flip. A game loop is: draw, <code>*SPRITE</code> ..., <code>*FLIP</code>. The picture you draw on next holds the frame before last, so draw again what moves. If drawn is shown already it only changes the picture drawn on.</p>
+<pre>*MODE 2
+PAPER 1: INK 7: CLS
+*DRAW 1: PAPER 2: CLS: *DRAW 0
+*FLIP
+*FLIP</pre>
+
+<h3 id="m-copy">*COPY with a seventh number</h3>
+<pre class="syn">*COPY x,y,w,h,tx,ty,p</pre>
+<p>As <a href="#copy"><code>*COPY</code></a>, taking the box from picture <i>p</i> (0 or 1) and putting it on the picture drawn on, with the cell colours of picture <i>p</i> when the box is whole cells. <i>p</i> over 1 is <b>B</b>. With <i>p</i> equal to the picture drawn on it is the plain copy. <b>Limit:</b> in modes 1 and 2, stock memory holds the picture drawn on only, so a copy from the other picture is made in the chip and <code>POINT</code> does not see it.</p>
+<pre>*MODE 2
+INK 2: *BOX 20,20,40,40
+*DRAW 1: *COPY 20,20,40,40,100,80,0: *DRAW 0
+*SHOW 1</pre>
+
+<h3 id="m-camera">*CAMERA</h3>
+<pre class="syn">*CAMERA x,y</pre>
+<p>Moves the view. The bottom left corner of the drawing area shows picture point <i>x</i>,<i>y</i>, counted as <code>PLOT</code> counts, wrapping at the edges. <code>*CAMERA 0,0</code> is plain. The lower screen (the bottom 16 lines, where the editor and reports are) never moves. Sprites do not move with it. It takes effect at line 39 of the next frame, together with <code>*SHOW</code>.</p>
+<p><b>Limits.</b> <i>x</i> is -32768 to 32767 and <i>y</i> is -32767 to 32767, else <b>B</b>. The picture wraps at 256 or 512 across and at 176 or 368 down (the lines BASIC has); 176 and 368 do not divide 65536, so a very large <i>y</i> wraps evenly only inside that range. In 16 colours an odd <i>x</i> works.</p>
+<pre>*MODE 2
+INK 2: *BOX 0,0,8,100
+*CAMERA 8,0
+*CAMERA 0,8
+*CAMERA 0,0</pre>
+
+<h3 id="m-sprite">*SPRITE</h3>
+<pre class="syn">*SPRITE n,x,y[,p[,f]]</pre>
+<p>Sprite <i>n</i> (0 to 63) is shown with its bottom left pixel at the <b>screen</b> point <i>x</i>,<i>y</i>. It is a 16 by 16 shape <i>p</i> (0 to 255), over the picture, and not part of it. <i>p</i> left out keeps the shape and the mirroring; <i>f</i>: 0 plain, 1 mirrored, 2 upside down, 3 both (<i>f</i> over 3 is <b>B</b>). <i>x</i> and <i>y</i> may be negative or off the screen: the part inside shows. Nothing shows in the lower screen. A lower number is on top; at most 16 sprites are drawn on a line (the lowest numbers), the rest are not drawn and touch nothing. Colour 0 in a shape is see-through. A sprite pixel is a pixel of the mode: in modes 1 and 2 it is two columns wide.</p>
+<p>The sprite changes at line 39 of the next frame, the whole statement at once. A report that is not "0 OK" (an error, BREAK, STOP) puts all sprites off; the next <code>*SPRITE</code> shows them again. <code>*MODE</code> clears them.</p>
+<pre>*MODE 2
+INK 6: *BOX 20,20,16,16
+*SHAPE 0,20,20
+PAPER 0: CLS
+*SPRITE 0,100,80,0
+*SPRITE 1,108,88,0,1</pre>
+
+<h3 id="m-hide">*HIDE</h3>
+<pre class="syn">*HIDE n</pre>
+<p>Sprite <i>n</i> is not shown. Its place, shape and mirroring are kept: <code>*SPRITE n,x,y</code> shows it again. <i>n</i> over 63 is <b>B</b>.</p>
+<pre>*MODE 2
+INK 6: *BOX 20,20,16,16
+*SHAPE 0,20,20
+PAPER 0: CLS
+*SPRITE 0,100,80,0
+*HIDE 0</pre>
+
+<h3 id="m-shape">*SHAPE</h3>
+<pre class="syn">*SHAPE p,x,y</pre>
+<p>Shape <i>p</i> (0 to 255) is taken from the 16 by 16 pixels of the picture drawn on whose bottom left pixel is <code>PLOT</code> point <i>x</i>,<i>y</i>. A shape is the palette numbers of the pixels (in 16 colours, 0 to 15). Pixels of colour 0 are see-through when a sprite is shown. A shape lives in video memory, so <code>*SAVE "name" SCREEN</code> does not keep it: draw the shapes on a picture, save that, and <code>*SHAPE</code> them again after loading. <i>p</i> over 255 is <b>B</b>.</p>
+<pre>*MODE 2
+INK 6: *BOX 20,20,16,16
+*SHAPE 3,20,20</pre>
+
+<h3 id="m-touch">*TOUCH</h3>
+<pre class="syn">*TOUCH a[,b]</pre>
+<p>Writes 64 bytes at address <i>a</i>, one for each sprite: bit 0 set if it touched another sprite, bit 1 set if it touched the picture, since the last <code>*TOUCH</code>; then they are cleared. A sprite touches the picture where one of its pixels is over a picture pixel that is not the background colour; with <i>b</i> that colour (0 to 255) is <i>b</i> from now on (it starts at 0). Read the bytes with <code>PEEK</code>.</p>
+<p><b>The touches are a frame or two late:</b> a sprite is counted at the end of the frame that showed it, and it shows from the frame after the <code>*SPRITE</code>. Put <code>PAUSE 3</code> before a <code>*TOUCH</code> that follows a <code>*SPRITE</code>. <i>a</i> must be 23734 or more and leave 64 bytes below 65536, else <b>B</b> (use <code>CLEAR</code> to keep the bytes safe).</p>
+<pre>*MODE 2
+INK 6: *BOX 20,20,16,16
+*SHAPE 0,20,20
+PAPER 0: CLS
+*SPRITE 0,100,80,0: *SPRITE 1,108,88,0
+PAUSE 3: *TOUCH 60000
+PRINT PEEK 60000;" ";PEEK 60001
+*TOUCH 60000,4</pre>
+
+<h3 id="m-hit">*HIT</h3>
+<pre class="syn">*HIT a,n,m</pre>
+<p>Puts 1 at address <i>a</i> if sprites <i>n</i> and <i>m</i>, both shown, overlap now (their shapes' pixels, not only the boxes), else 0. It looks at the places last written by <code>*SPRITE</code> (not waiting for the frame). <i>n</i> or <i>m</i> over 63 and an address as for <code>*TOUCH</code> are <b>B</b>.</p>
+<pre>*MODE 2
+INK 6: *BOX 20,20,16,16
+*SHAPE 0,20,20
+PAPER 0: CLS
+*SPRITE 0,100,80,0: *SPRITE 1,108,88,0
+*HIT 60000,0,1
+PRINT PEEK 60000</pre>
+
+<p><b>Other changes with motion.</b> <code>*MODE</code> clears both pictures and shows and draws picture 0. <code>*SAVE ... SCREEN</code> and <code>*LOAD ... SCREEN</code> use the picture drawn on; a <code>*LOAD</code> of a picture of the mode already set keeps the other picture and the one shown, closes the windows, and does not clear the screen first. The demo <b>Motion</b> (lab, Demos) is a small game made from these words.</p>
 
 <h2 id="stock">Stock words that change</h2>
 <p>Only in the SCLD 2 modes. In mode 0 every stock word is stock.</p>

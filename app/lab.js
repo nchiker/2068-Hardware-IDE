@@ -59,6 +59,7 @@ export const DEMOS = [
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'commands-video', about: 'Fits the * commands ROM and the SCLD 2. BASIC: *MODE 1-5, *PALETTE, 64 columns, drawing.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'files', name: 'Files on c:', file: 'commands-files', about: 'Fits the * commands ROM. BASIC: SAVE, LOAD, OPEN #, MOVE, CAT, ERASE on c:.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
+  { id: 'motion', name: 'Motion', file: 'commands-motion', about: 'Fits the * commands ROM and the SCLD 2. BASIC: two pictures, *CAMERA, sprites and touches. Q A O P move, SPACE leaves.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: 'Q A O P move the ship, SPACE leaves. Hit the mines, not the wall.' },
   { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits the Pi hardware. Machine code. Wire a pin on Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
 ];
 
@@ -308,7 +309,9 @@ export function createLab(app) {
     // The lab's view of what the chip was told: the count in the line, the last few instructions when pointed at.
     const followed = video ? video.seen.bitmap + video.seen.attribute : 0;
     const told = video?.log.length ? `Last told: ${video.log.slice(-6).join('; ')}.` : '';
-    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted, followed, told, count]);
+    // Step F: which picture is shown and drawn on, the view offset, how many sprites are shown (not the count of anything else).
+    const motion = video?.mode ? `Showing picture ${video.shown}, drawing on ${video.drawn}. View offset ${video.offset.x}, ${video.offset.y}. Sprites: ${video.sprites.on ? video.sprites.list.length : 0} shown.` : '';
+    const now = JSON.stringify([cost, colours, chosenColour, video?.mode, counted, followed, told, count, motion]);
     if (!force && now === videoDrawn) return;
     videoDrawn = now;
     const seconds = cost.copySeconds < 0.095 ? cost.copySeconds.toFixed(3) : cost.copySeconds.toFixed(2);
@@ -319,6 +322,8 @@ export function createLab(app) {
     $('on-screen').textContent = followed ? `Colours now: ${counted}. Writes followed: ${followed.toLocaleString('en-US')}`
       : `Different colours in the picture now: ${counted}`;
     $('on-screen').title = told;
+    $('motion').hidden = !motion;
+    $('motion').textContent = motion;
     $('palette-box').hidden = !video;
     $('palette-title').hidden = !!video;
     $('palette-title').textContent = 'The palette and its sliders appear when the SCLD 2 is fitted. Test picture fits it.';

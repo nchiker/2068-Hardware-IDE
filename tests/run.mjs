@@ -53,6 +53,8 @@ const TESTS = {
   'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
   'scld2-offset': test(['core/scld2.js', 'tests/lib.mjs']),
   'scld2-sprites': test(['core/scld2.js', 'tests/lib.mjs']),
+  'motion': test([...TYPED, 'tests/motion-lib.mjs', 'demos/basic-tape.mjs', 'demos/commands-motion.tap', 'rom-video']),
+  'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),
   'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.

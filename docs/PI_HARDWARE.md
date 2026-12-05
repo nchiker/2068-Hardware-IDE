@@ -102,6 +102,9 @@ Proposed order, not yet agreed: memory, storage, network.
 | Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
 | Mouse | not built | position and button registers, from the browser |
 
+## Motion (step F)
+Two pictures, the view offset and sprites are chip features, so a 2068 program on a Pi 400 gets the same words as in the browser; nothing about them is Pi-only. **Not tried on a Pi 400.** The simulator's work for them (Node): a mode 6 frame is 1.9 ms plain, 1.35 with an offset, 2.2 with 16 sprites and 3.1 with 64; the touch pass 0.8 ms; a copy of a whole picture 0.6 ms. The Pi's measured mode 6 frame (4.8 ms) is 2.5 times the laptop's, so a frame with 64 sprites is expected at about 8 ms of 16.6 (a guess, I). The top speeds stay optional: at 8x the machine already runs at 0.8x on the Pi. `app/speed.html` has rows for the offset, 16 and 64 sprites, the touch pass and a picture copy, written to run on a Pi 400 and **not run on one**.
+
 ## Files on the Pi (step E2; steps only, **not tried on a Pi 400**; no card script exists, so nothing here is automatic)
 The 2068's `c:` files live in one folder on a **separate small FAT partition** (decision 8), never on `/boot/firmware` (a power cut there could damage the FAT that boots the Pi).
 1. **Make the partition** on the card, once (a PC can do it, or `parted`/`fdisk` on the Pi before the read-only overlay is on): FAT32, a few hundred MB, label `TS2068FILES`. Writing the card image with the Imager

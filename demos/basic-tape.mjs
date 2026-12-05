@@ -12,12 +12,12 @@ import { toTap } from '../tools/make-tape.mjs';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ORG = 32768;
 // Only the keywords these programs use. Longer names first, where one begins another.
-const TOKENS = [['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
+const TOKENS = [['INKEY$', 0xA6], ['BORDER', 0xE7], ['DIM', 0xE9], ['RANDOMIZE', 0xF9], ['CONTINUE', 0xE8], ['ON ERR', 0x7B], ['RESET', 0x7F], ['CLEAR', 0xFD],
   ['GO TO', 0xEC], ['PRINT', 0xF5], ['PAUSE', 0xF2], ['PEEK', 0xBE], ['POKE', 0xF4], ['STOP', 0xE2], ['THEN', 0xCB],
   ['LOAD', 0xEF], ['CODE', 0xAF], ['MOVE', 0xD1], ['FORMAT', 0xD0], ['ERASE', 0xD2], ['CAT', 0xCF], ['NEXT', 0xF3], ['USR', 0xC0], ['FOR', 0xEB], ['CLS', 0xFB],
   ['SCREEN$', 0xAA], ['SAVE', 0xF8], ['CIRCLE', 0xD8], ['PAPER', 0xDA], ['POINT', 0xA9], ['PLOT', 0xF6], ['DRAW', 0xFC],
   ['STEP', 0xCD], ['REM', 0xEA], ['LET', 0xF1], ['VAL', 0xB0], ['OUT', 0xDF], ['IF', 0xFA], ['TO', 0xCC],
-  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4], ['OPEN #', 0xD3], ['INPUT', 0xEE]];
+  ['OVER', 0xDE], ['INK', 0xD9], ['AT', 0xAC], ['CLOSE #', 0xD4], ['OPEN #', 0xD3], ['INPUT', 0xEE], ['OR', 0xC5]];
 
 // The stored form of one line's text: keywords become tokens, and each number is followed by its binary form.
 // Whole numbers up to 65535 only.
@@ -119,6 +119,46 @@ export const FILES_DEMO = [
   [90, 'ERASE "c:demo": ERASE "c:ret": ERASE "c:log": ERASE "c:log2": CLS: PRINT "FILES ON C: (ERASED)": CAT'],
   [100, 'PRINT : PRINT "FILES ARE KEPT AS TAPES": STOP']];
 
+// Motion (step F): a game screen from BASIC that does not flicker. Mode 2, two pictures, a camera that sways the ground, four sprites (the ship,
+// three mines) and the touches. Q A O P move the ship, SPACE leaves. The ship touching a mine scores (the border changes); touching the wall ends
+// it. The gauge in the top left is drawn each frame on the picture that is not shown, then *FLIP shows it: no frame is ever half drawn. The score is
+// in the lower screen, which the camera does not move. Each * statement costs about 5 ms in BASIC, so a frame is several of them: about 10 a second.
+export const MOTION_DEMO = [
+  [10, 'CLEAR 59999: *MODE 2: PAPER 0: INK 7: CLS : BORDER 0: DIM a(3): DIM b(3): DIM e(3): DIM f(3)'],
+  [20, 'INK 6: *BOX 20,20,16,8: INK 2: *BOX 24,28,8,6: *SHAPE 0,20,20'],
+  [30, 'INK 2: *BOX 52,20,16,16: INK 7: *BOX 56,24,8,8: *SHAPE 1,52,20'],
+  [40, '*DRAW 1: PAPER 0: CLS : *DRAW 0: PAPER 0: CLS '],
+  [50, 'LET c=4: FOR i=0 TO 15: INK c: *BOX i*16,0,16,8: LET c=9-c: NEXT i'],
+  [60, '*DRAW 1: *COPY 0,0,128,8,0,0,0: *COPY 128,0,128,8,128,0,0: *DRAW 0'],
+  [70, '*TOUCH 60000,0: LET x=100: LET y=60: LET s=0: LET w=0: LET v=2: LET n=1: LET g=0'],
+  [80, 'FOR m=1 TO 3: LET a(m)=40*m+20: LET b(m)=20+25*m: LET e(m)=2+m-2*(m>1): LET f(m)=3-m+2*(m>2): *SPRITE m,a(m),b(m),1: NEXT m'],
+  [90, '*SPRITE 0,x,y,0: PRINT #1;AT 0,0;"SCORE 0 (Q A O P, SPACE)"'],
+  [110, 'LET k$=INKEY$: IF k$="q" THEN LET y=y+3'],
+  [120, 'IF k$="a" THEN LET y=y-3'],
+  [130, 'IF k$="o" THEN LET x=x-3'],
+  [140, 'IF k$="p" THEN LET x=x+3'],
+  [150, 'IF k$=" " THEN GO TO 900'],
+  [160, 'IF x<0 THEN LET x=0'],
+  [170, 'IF x>240 THEN LET x=240'],
+  [180, 'IF y>130 THEN LET y=130'],
+  [190, '*SPRITE 0,x,y'],
+  [200, 'LET a(n)=a(n)+e(n): IF a(n)<0 OR a(n)>240 THEN LET e(n)=-e(n)'],
+  [210, 'LET b(n)=b(n)+f(n): IF b(n)<24 OR b(n)>130 THEN LET f(n)=-f(n)'],
+  [220, '*SPRITE n,a(n),b(n): LET n=n+1: IF n>3 THEN LET n=1'],
+  [230, 'LET w=w+v: IF w>48 OR w<0 THEN LET v=-v'],
+  [240, 'INK 0: *BOX 0,146,120,30: INK 1: *BOX w,148,60,26: INK 6: *BOX w+3,151,s*5+1,8: INK 5: PLOT w+30,154: DRAW 20-s*3,18'],
+  [250, '*CAMERA w,0: *FLIP'],
+  [260, '*TOUCH 60000: LET t=PEEK 60000'],
+  [270, 'IF t>1 THEN GO TO 800'],
+  [280, 'IF t=1 THEN GO TO 700'],
+  [290, 'GO TO 110'],
+  [700, 'LET s=s+1: IF s>9 THEN LET s=9'],
+  [710, 'BORDER 1+s-5*(s>5): PRINT #1;AT 0,0;"SCORE ";s;" (Q A O P, SPACE)"'],
+  [720, 'FOR m=1 TO 3: IF PEEK (60000+m)=1 THEN LET a(m)=240-a(m): LET b(m)=30+100*(a(m)>120)'],
+  [730, 'NEXT m: GO TO 110'],
+  [800, 'PRINT #1;AT 0,0;"CRASHED INTO THE WALL. SCORE ";s: PAUSE 100'],
+  [900, 'BORDER 0: *CAMERA 0,0: STOP ']];
+
 export function assemble() {
   // Built in a folder of its own, so that two tests doing this at the same time do not share the .bin file.
   const work = mkdtempSync(join(tmpdir(), 'hwlab-move-'));
@@ -156,4 +196,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(`commands-video: ${VIDEO_DEMO.length} BASIC lines, no code; demos/commands-video.tap`);
   writeFileSync(HERE + 'commands-files.tap', basicTape('files', FILES_DEMO, null));
   console.log(`commands-files: ${FILES_DEMO.length} BASIC lines, no code; demos/commands-files.tap`);
+  writeFileSync(HERE + 'commands-motion.tap', basicTape('motion', MOTION_DEMO, null));
+  console.log(`commands-motion: ${MOTION_DEMO.length} BASIC lines, no code; demos/commands-motion.tap`);
 }

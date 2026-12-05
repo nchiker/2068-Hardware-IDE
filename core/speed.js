@@ -53,6 +53,12 @@ export const MODE6_CASES = [
   ['display', 'mode 6: of that, drawing the picture'],
   ['scroll', 'mode 6: one full scroll (command 5, 512 x 376 up 8 lines)'],
   ['scroll-window', 'mode 6: the same scroll with one window open'],
+  // Step F (motion): written to run on a Pi 400 too; not run on a Pi 400 yet (docs/PI_HARDWARE.md).
+  ['offset', 'mode 6: one frame with a view offset (77, 33), picture drawn'],
+  ['sprites16', 'mode 6: one frame with 16 sprites, picture drawn'],
+  ['sprites64', 'mode 6: one frame with 64 sprites, picture drawn'],
+  ['touch64', 'mode 6: the touch pass at a frame end, 64 sprites'],
+  ['picture-copy', 'mode 6: copy picture 0 to picture 1 (the work; the chip charges 13.5 ms of engine time)'],
   // The chip charges no engine time for redrawing the watched stock view, so this times the simulator alone.
   ['watch', 'mode 6: watch on, whole stock screen rewritten, one frame, picture drawn (simulator only)'],
 ];
@@ -98,6 +104,31 @@ export function* mode6Steps(homeRom, exRom, { frames = 300, scrolls = 200, runs 
     write(VID.window, 2);                                     // a 16 x 8 window in the middle
     for (const [i, v] of [24, 20, 16, 8].entries()) { write(VID.rindex, i); write(VID.rdata, v); }
     times['scroll-window'].push(perScroll());
+    // Step F: the view offset, 16 and 64 sprites, the touch pass, a copy of a whole picture to the other.
+    write(0x68, 77); write(0x69, 0); write(0x6A, 33); write(0x6B, 0);
+    times.offset.push(perFrame(true));
+    write(0x68, 0); write(0x6A, 0);
+    video.ram.fill(5, 48 * 8192, 48 * 8192 + 256);            // shape 0: one colour
+    const sprites = (count) => {
+      for (let n = 0; n < 64; n++) {
+        write(0x60, n);
+        for (const b of n < count ? [(n * 7) & 255, 0, (n >> 2) * 8, 0, 0, 1, 0, 0] : [0, 0, 0, 0, 0, 0, 0, 0]) write(0x61, b);
+      }
+      write(0x64, 3);
+    };
+    sprites(16); times.sprites16.push(perFrame(true));
+    sprites(64); times.sprites64.push(perFrame(true));
+    const t1 = performance.now();
+    for (let i = 0; i < frames; i++) video.tick(m.bus.ticks);
+    times.touch64.push((performance.now() - t1) / frames);
+    sprites(0);
+    write(0x47, 1); write(VID.window, 0); write(VID.pindex, 0);
+    for (const v of [0, 0, 0, 0, 0, 2, 112, 1, 0, 0, 0, 0]) write(VID.pdata, v);
+    write(VID.pindex, 14); write(VID.pdata, 0x80);
+    const t2 = performance.now();
+    for (let i = 0; i < scrolls; i++) write(VID.command, COMMAND.copy);
+    times['picture-copy'].push((performance.now() - t2) / scrolls);
+    write(VID.pindex, 14); write(VID.pdata, 0); write(0x47, 0);
     // Watch on, and every byte of the stock screen written before each frame, with a new value, as the processor's
     // writes reach the video chip (no 2068 program is that quick at stock speed). The chip then redraws all 768 stock
     // cells, doubled both ways: 196,608 picture pixels.

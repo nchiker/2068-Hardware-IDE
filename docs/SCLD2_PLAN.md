@@ -203,7 +203,7 @@ assigned before step A.
 | B2. **Windows** | windows, placing the stock view, `*window`, `*stockscreen` | an old program in one part of the screen, text scrolling in another |
 | C. **Colour and drawing** | colour words, `PLOT`, `DRAW`, `CIRCLE`, `POINT`, `ATTR`, `SCREEN$`, `*palette`, `*box`, `*copy` | a set of ordinary BASIC graphics programs draws and reads back correctly |
 | D. **Big screens** | modes 3-6, 64 columns, two-byte coordinates, 512K | the same programs and the editor in every mode |
-| E. **Motion** | two pictures, view offset, sprites | demo game screen from BASIC without flicker; touches detected |
+| E. **Motion** (built as step F, 2026-12-04; `STEP_F_PLAN.md`) | two pictures, view offset, sprites | demo game screen from BASIC without flicker; touches detected. **Built:** the demo "Motion", `tests/motion.mjs`; not tried on a Pi 400 |
 
 Each step ships with typed-key tests that check the screen, a demo, a speed test, FPGA notes and updated docs, plus
 the stock comparison and program set.

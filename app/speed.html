@@ -22,6 +22,7 @@
 <button id="run">Measure</button> <span id="status" role="status"></span>
 <table id="table" hidden><thead><tr><th>Test</th><th>Typical</th><th>Slowest</th></tr></thead><tbody id="rows"></tbody></table>
 <table id="table6" hidden><thead><tr><th>SCLD 2 in mode 6 (one frame is 16.6 ms)</th><th>Typical</th><th>Slowest</th></tr></thead><tbody id="rows6"></tbody></table>
+<p><small>The mode 6 rows from "one frame with a view offset" to "copy picture 0 to picture 1" are step F's (two pictures, view offset, sprites). They are written to run on a Pi 400 with this page; <b>they have not been run on a Pi 400</b>.</small></p>
 <div id="report" hidden><button id="copy">Copy results</button><textarea id="text" readonly></textarea></div>
 <p><small>This times the processor and the picture only: no sound or page work, so the lab itself has less to spare. <a href="../index.html">Back to the lab</a>.</small></p>
 <script type="module" src="speed.js"></script>
