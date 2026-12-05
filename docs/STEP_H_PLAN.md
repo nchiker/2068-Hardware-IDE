@@ -92,6 +92,14 @@ by T-states: the builder confirms by search). Programs' own loops (turbo loaders
 - **End review** (main session), builder fixes, full suite by a Haiku agent (`node tests/run.mjs --all --jobs N`),
   ask the owner before pushing.
 
+## 4a. Owner's decisions at the end (2026-12-05)
+- **rom-compare at 2x, 4x, 8x: accepted.** Beyond the list in H4, four cases differ because a program's own loop races a
+  key press or a set number of frames (`functions-inkey-held`, `keys-break-then-continue`, `keys-break-needs-both` at 8x,
+  `program-continue-after-break` at 8x; STATUS H4 line). Allowed class added: a program's own timing against keys or
+  frames. No BEEP, sound, tape, key, screen or report difference.
+- **Host cost kept:** the slow door's one test per fetch costs about 3-5% at 1x (noise about 5%); 8x 2.9 to 2.7 times real
+  time with video on (STATUS H1 line).
+
 ## 5. How it could be built in an FPGA (I; nothing designed or measured)
 - **In the FPGA:** a counter on the 28.224 MHz clock gives the CPU's clock enable every 8, 4, 2 or 1 ticks (T80-class
   cores take a clock enable: from memory, not checked). The speed in effect is a 2-bit choice: tape playing, the slow
