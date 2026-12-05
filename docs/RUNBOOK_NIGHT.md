@@ -74,3 +74,6 @@ follow-ups**; after a reset, **resume from this runbook**. Read CLAUDE.md ("How 
 - F fixes (a769c0b) and G5 (821e4c0) in; my end review of G3/G3b/M1/L1/L3: no findings. Fable Z80 review (e2ed068): 0 high, 1 medium
   (`room_sub` never fires: report 4 lost when nearly full), 4 low; fixes sent to the builder (one commit). Owner note: a report just after
   `*sprite` can drop that sprite change (step F's report rule), met more often now. Next: fixes, full suite, push G.
+- Z80 review fixes in (81153e5): room check against RAMTOP, odd sign bytes to stock; fast-numbers 173 checks. Step G builder stopped.
+  Full suite on 81153e5 running in .claude/worktrees/touch-check (Haiku). **Demo remake builder started** (Sonnet, default effort;
+  pauses after part 3 for the main session's mid review).
