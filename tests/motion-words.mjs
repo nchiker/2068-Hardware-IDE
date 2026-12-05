@@ -216,4 +216,140 @@ const lineOf = (m) => text(m);
     red(412, 42) && red(419, 49) && !red(420, 42) && !red(411, 49) && !red(0, 360));
   save(m, T, 'f2-5-mode5');
 }
+// ---- F3: sprites, typed (touches lag up to two frames: PAUSE 3 before each *touch) -----------------------------------------------------------
+const YELLOW = colourOf(6), GREEN = colourOf(4);
+{
+  const m = fitted(2), v = m.added.video, ram = m.memory.ram;
+  const sq = (x0, y0, w, h, c) => count(m, x0, y0, w, h, c);          // screen x, line from the top
+  const peeks = () => { enter(m, '{PRINT} {PEEK} 60000;" ";{PEEK} 60001'); return text(m); };
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 6: *box 20,20,16,16');
+  enter(m, '*shape 0,20,20');
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '*sprite 0,100,80,0');
+  run(m, 3);
+  check('*sprite 0,100,80,0: a yellow 16 x 16 square, screen x 100-115, lines 80-95 (bottom left pixel at point 100,80), and still there after the line ended',
+    sq(100, 80, 16, 16, YELLOW) === 256 && shows(m, 99, 88) !== YELLOW && shows(m, 116, 88) !== YELLOW && shows(m, 108, 79) !== YELLOW && shows(m, 108, 96) !== YELLOW && sq(0, 0, 256, 176, YELLOW) === 256, `${sq(100, 80, 16, 16, YELLOW)}`);
+  save(m, T, 'f3-1-sprite');
+  enter(m, '*sprite 1,108,88,0');
+  enter(m, '{PAUSE} 3: *touch 60000: {PAUSE} 3: *touch 60000');
+  check('two sprites overlap: PEEK 60000, PEEK 60001 print 1 1', /1 1/.test(peeks()), text(m));
+  enter(m, '*sprite 1,200,150,0');
+  enter(m, '{PAUSE} 3: *touch 60000: {PAUSE} 3: *touch 60000');
+  check('moved apart, and the flags were cleared when read: 0 0', /0 0/.test(peeks()), text(m));
+  enter(m, '{INK} 4: *box 100,80,16,16');
+  enter(m, '{PAUSE} 3: *touch 60000,0: {PAUSE} 3: *touch 60000');
+  const back = (ram[60000]);
+  check('a green box under sprite 0 (background colour 0): sprite 0 touched the background (PEEK 60000 = 2)', back === 2, `${back}`);
+  enter(m, '*touch 60000,4: {PAUSE} 3: *touch 60000: {PAUSE} 3: *touch 60000');
+  check('*touch 60000,4 makes green the background: sprite 0 (over green only) touches nothing, sprite 1 (over black) does', ram[60000] === 0 && ram[60001] === 2, `${ram[60000]} ${ram[60001]}`);
+  enter(m, '*hide 0');
+  run(m, 3);
+  check('*hide 0: the yellow square is gone and the green box shows', shows(m, 100, 88) === GREEN && shows(m, 115, 95) === GREEN && sq(100, 80, 16, 16, YELLOW) === 0, `${shows(m, 100, 88)}`);
+  save(m, T, 'f3-2-hidden');
+  enter(m, '*sprite 0,100,80');
+  run(m, 3);
+  check('*sprite 0,100,80 (no shape): shows it again, shape kept', sq(100, 80, 16, 16, YELLOW) === 256);
+  check('*hit 60000,0,1: sprite 1 is far away: 0', (() => { enter(m, '*hit 60000,0,1'); return ram[60000] === 0; })());
+  enter(m, '*sprite 1,108,88');
+  check('*hit 60000,0,1 with sprite 1 moved over sprite 0: 1', (() => { enter(m, '*hit 60000,0,1'); return ram[60000] === 1; })());
+  check('*hit with a number over 63: B', /B Integer out of range/.test(enter(m, '*hit 60000,64,1')));
+  check('*sprite 64,0,0: B; *sprite 0,0,0,0,4: B; *hide 64: B; *shape 256,0,0: B; *touch 100: B (system variables); *touch 60000,256: B',
+    [enter(m, '*sprite 64,0,0'), enter(m, '*sprite 0,0,0,0,4'), enter(m, '*hide 64'), enter(m, '*shape 256,0,0'), enter(m, '*touch 100'), enter(m, '*touch 60000,256')].every((t) => /B Integer out of range/.test(t)));
+  // negative places and the lower screen
+  enter(m, '*hide 0: *hide 1: *sprite 2,-8,50,0: *sprite 3,50,-8,0: *sprite 4,100,-4,0');
+  run(m, 3);
+  check('*sprite 2,-8,50,0 shows its right half: screen x 0-7 (lines 110-125) and not x 8', sq(0, 110, 8, 16, YELLOW) === 128 && shows(m, 8, 118) !== YELLOW);
+  check('*sprite 3,50,-8,0 shows its top half: lines 168-175, x 50-65', sq(50, 168, 16, 8, YELLOW) === 128);
+  check('*sprite 4,100,-4,0: lines 172-175 above the lower screen, nothing in the lower screen (176-191)', sq(100, 172, 16, 4, YELLOW) === 64 && sq(100, 176, 16, 16, YELLOW) === 0);
+  save(m, T, 'f3-3-edges');
+  // offset moves the picture, not the sprites
+  enter(m, '*camera 8,0');
+  run(m, 3);
+  check('*camera 8,0 moves the picture, not the sprites: the yellow squares stay', sq(0, 110, 8, 16, YELLOW) === 128 && sq(50, 168, 16, 8, YELLOW) === 128);
+  enter(m, '*camera 0,0');
+}
+{
+  // Eighteen on one line
+  const m = fitted(2), ram = m.memory.ram;
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 6: *box 20,20,16,16');
+  enter(m, '*shape 0,20,20');
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{FOR} n=0 {TO} 17: *sprite n,n*12,100,0: {NEXT} n');
+  run(m, 3);
+  check('18 sprites on one line (x 0, 12 ... 204): the 16th (x 180-195) is drawn; the 17th and 18th are not (x 197 and 205 not yellow)',
+    shows(m, 190, 70) === YELLOW && shows(m, 197, 70) !== YELLOW && shows(m, 205, 70) !== YELLOW && shows(m, 0, 70) === YELLOW, `${shows(m, 197, 70)} ${shows(m, 205, 70)}`);
+  enter(m, '{PAUSE} 3: *touch 60000: {PAUSE} 3: *touch 60000');
+  check('... the 17th and 18th touch nothing; the first sixteen touch each other', ram[60000 + 16] === 0 && ram[60000 + 17] === 0 && ram[60000 + 0] === 1 && ram[60000 + 15] === 1, `${ram[60016]} ${ram[60017]} ${ram[60000]} ${ram[60015]}`);
+  save(m, T, 'f3-4-eighteen');
+}
+{
+  // mirrored and flipped: a shape with only its bottom left quarter in colour (the rest is colour 0, see-through)
+  const m = fitted(2);
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 2: *box 20,20,8,8');
+  enter(m, '*shape 1,20,20');
+  const at = (f, x0, y0) => { enter(m, f === 0 ? '*sprite 4,50,100,1' : `*sprite 4,50,100,1,${f}`); run(m, 3); return count(m, x0, y0, 8, 8, RED) === 64 && count(m, 50, 60, 16, 16, RED) === 64; };
+  check('a shape that is red in its bottom left quarter: plain it is at screen x 50-57, lines 68-75', at(0, 50, 68));
+  check('mirrored (f = 1): bottom right, x 58-65, lines 68-75', at(1, 58, 68));
+  check('upside down (f = 2): top left, x 50-57, lines 60-67', at(2, 50, 60));
+  check('both (f = 3): top right, x 58-65, lines 60-67', at(3, 58, 60));
+  save(m, T, 'f3-5-both');
+}
+{
+  // shapes to files
+  const m = fitted(2), v = m.added.video;
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 6: *box 20,20,16,16');
+  enter(m, '*save "c:ships" screen');
+  enter(m, '{NEW}');
+  chord(m, ENTER); run(m, 5);
+  enter(m, '*mode 2');
+  enter(m, '*load "c:ships" screen');
+  enter(m, '*shape 5,20,20');
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '*sprite 2,50,50,5');
+  run(m, 3);
+  check('*save, NEW, *load, *shape 5,20,20, *sprite 2,50,50,5 shows the same yellow square (x 50-65, lines 110-125)', count(m, 50, 110, 16, 16, YELLOW) === 256, `${count(m, 50, 110, 16, 16, YELLOW)}`);
+}
+{
+  // the report: BREAK puts the sprites off; CONTINUE; the next *sprite shows them again
+  const m = fitted(2), v = m.added.video;
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 6: *box 20,20,16,16');
+  enter(m, '*shape 0,20,20');
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '10 *sprite 0,100,80,0: {GO TO} 10');
+  type(m, '{RUN}'); chord(m, ENTER); run(m, 10);
+  check('a program keeps a sprite on', count(m, 100, 80, 16, 16, YELLOW) === 256);
+  chord(m, BREAK); run(m, 10);
+  check('BREAK: the report is seen and the sprites are off', /BREAK/.test(text(m)) && count(m, 0, 0, 256, 176, YELLOW) === 0 && v.sprites.on === false, `${count(m, 0, 0, 256, 176, YELLOW)}`);
+  save(m, T, 'f3-6-break');
+  enter(m, '{CONTINUE}');
+  run(m, 10);
+  check('CONTINUE: the next *sprite shows them again', count(m, 100, 80, 16, 16, YELLOW) === 256);
+  chord(m, BREAK); run(m, 5);
+  enter(m, '*sprite 0,100,80,0');
+  run(m, 3);
+  check('a typed *sprite after a report stays (a "0 OK" does not put the sprites off)', count(m, 100, 80, 16, 16, YELLOW) === 256 && v.sprites.on === true);
+}
+{
+  // other modes: a pixel of the picture
+  for (const mode of [4, 6, 1]) {
+    const m = fitted(mode), v = m.added.video;
+    enter(m, '{PAPER} 0: {CLS}');
+    enter(m, '{INK} 6: *box 20,20,16,16');
+    enter(m, '*shape 0,20,20');
+    enter(m, '{PAPER} 0: {CLS}');
+    enter(m, '*sprite 0,100,80,0');
+    run(m, 3);
+    const top = (mode >= 5 ? 368 : 176) - 16 - 80, wide = mode === 1 ? 2 : 1;
+    const x0 = 100 * (mode === 1 ? 1 : 1);
+    const c = mode === 1 ? shows(m, 100, top) : shows(m, 100, top);
+    check(`mode ${mode}: *sprite 0,100,80,0 is 16 x 16 picture pixels: its corners at x 100 and 115, lines ${top} and ${top + 15}, a pixel outside`,
+      c === YELLOW && shows(m, 115, top + 15) === YELLOW && shows(m, 99, top) !== YELLOW && shows(m, 100, top - 1) !== YELLOW && shows(m, 116, top + 15) !== YELLOW, `${c}`);
+    if (mode === 6) save(m, T, 'f3-7-mode6');
+  }
+}
 done();

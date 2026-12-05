@@ -40,6 +40,16 @@ names:  db "put",0
         dw flipcmd
         db "camera",0
         dw cameracmd
+        db "sprite",0
+        dw spritecmd
+        db "hide",0
+        dw hidecmd
+        db "shape",0
+        dw shapecmd
+        db "touch",0
+        dw touchcmd
+        db "hit",0
+        dw hitcmd
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -535,6 +545,373 @@ cameracmd:
         inc b
         ld c,h
         call setreg
+        DONE
+; ---- Sprites (step F3) ----------------------------------------------------------------------------------------------------------
+; The chip's registers: $60 the sprite (resets the byte pointer), $61 its 8 bytes in turn (x lo, hi, the line of its top lo, hi, shape, flags:
+; bit 0 visible, 1 mirrored, 2 upside down), $62 see-through colour, $63 background colour, $64 bit 0 shown, bit 1 go (the records go live at
+; the next latch). Command 11 grabs a shape, $83 asks the touches, $84 asks if two sprites overlap.
+M_SPRITE  equ $60
+M_SPRDATA equ $61
+M_BACK    equ $63
+M_SPRCTL  equ $64
+M_AINDEX  equ $56
+M_ADATA   equ $57
+M_GRAB    equ 11
+M_TOUCHES equ $83
+M_OVERLAP equ $84
+LOWADDR   equ 23734             ; *touch and *hit store above the system variables
+
+; An optional ",number": when running its value goes on the calculator's stack, or 0 if it is left out. Z = left out.
+optnum: ld hl,(CHADD)
+        ld a,(hl)
+        cp ','
+        jr z,.some
+        bit 7,(iy+1)
+        jr z,.no
+        xor a
+        CALLSTOCK STKA
+.no:    xor a
+        ret
+.some:  rst $20
+        NUMBER
+        or 1
+        ret
+; HL := the picture line of the top of a 16-line shape whose bottom is at PLOT y, in HL: lines - 16 - y.
+topline16:
+        push hl
+        call ylines
+        ld hl,-16
+        add hl,bc
+        pop de
+        or a
+        sbc hl,de
+        ret
+; HL := an address from the stack that has 64 bytes above the system variables and below 65536 (B Integer out of range otherwise).
+takeaddr:
+        call take16
+        ld de,LOWADDR
+        or a
+        sbc hl,de
+        jp c,outofrange
+        add hl,de
+        ret
+takeaddr64:
+        call takeaddr
+        push hl
+        ld de,63
+        add hl,de
+        pop hl
+        ret nc
+        jp outofrange
+; Sprite (IX+4)'s six bytes into (IX+8...); the byte pointer is left after them.
+spriteread:
+        ld b,M_SPRITE
+        ld c,(ix+4)
+        call setreg
+        ld a,M_SPRDATA
+        out (SELECT),a
+        push ix
+        pop hl
+        ld de,8
+        add hl,de
+        ld b,6
+.r:     in a,(DATA)
+        ld (hl),a
+        inc hl
+        djnz .r
+        ret
+
+; *sprite n,x,y[,p[,f]]: sprite n with its bottom left pixel at SCREEN point x,y (counted like PLOT), shape p (left out: the shape and the
+; mirror stay), f: 0 none, 1 mirrored, 2 upside down, 3 both. Shows the sprites. Written through the shadow records with go set, so the
+; statement's sprite changes all at once at the next latch.
+; Frame (IX): +0 x, +2 the line of the top, +4 n, +5 p, +6 f, +7 1 if p was given, +8 the record's six bytes.
+spritecmd:
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call optnum             ; p (0 when left out)
+        jr z,.nop
+        call optnum             ; f
+        ld a,1
+        jr .k
+.nop:   bit 7,(iy+1)
+        jr z,.nof
+        xor a
+        CALLSTOCK STKA          ; f = 0
+.nof:   xor a
+.k:     bit 7,(iy+1)
+        jr z,.end
+        CALLSTOCK STKA          ; 1 if p was given
+.end:   call ends
+        ld ix,-14
+        add ix,sp
+        ld sp,ix
+        TAKEBYTE
+        ld (ix+7),a
+        TAKEBYTE
+        cp 4
+        jp nc,outofrange
+        ld (ix+6),a
+        TAKEBYTE
+        ld (ix+5),a
+        call signed16
+        call topline16
+        ld (ix+2),l
+        ld (ix+3),h
+        call signed16
+        ld (ix+0),l
+        ld (ix+1),h
+        TAKEBYTE
+        cp 64
+        jp nc,outofrange
+        ld (ix+4),a
+        call motionmode
+        call spriteread
+        ld a,(ix+0)
+        ld (ix+8),a
+        ld a,(ix+1)
+        ld (ix+9),a
+        ld a,(ix+2)
+        ld (ix+10),a
+        ld a,(ix+3)
+        ld (ix+11),a
+        ld a,(ix+13)
+        or 1                    ; visible
+        ld c,a
+        ld a,(ix+7)
+        or a
+        jr z,.keep
+        ld a,(ix+5)
+        ld (ix+12),a
+        ld a,(ix+6)
+        add a,a
+        or 1
+        ld c,a
+.keep:  ld (ix+13),c
+        ld b,M_SPRITE
+        ld c,(ix+4)
+        call setreg             ; the pointer back to the start
+        ld a,M_SPRDATA
+        out (SELECT),a
+        push ix
+        pop hl
+        ld de,8
+        add hl,de
+        ld b,6
+.w:     ld a,(hl)
+        out (DATA),a
+        inc hl
+        djnz .w
+        ld bc,M_SPRCTL*256+3    ; shown, and go
+        call setreg
+        ld hl,14
+        add hl,sp
+        ld sp,hl
+        DONE
+
+; *hide n: sprite n is not shown (its place, shape and mirror stay).
+hidecmd:
+        NUMBER
+        call ends
+        TAKEBYTE
+        cp 64
+        jp nc,outofrange
+        ld d,a
+        call motionmode
+        ld b,M_SPRITE
+        ld c,d
+        call setreg
+        ld a,M_SPRDATA
+        out (SELECT),a
+        ld b,5
+.skip:  in a,(DATA)
+        djnz .skip
+        in a,(DATA)             ; the flags
+        and $FE
+        ld e,a
+        ld b,M_SPRITE
+        ld c,d
+        call setreg
+        ld a,M_SPRDATA
+        out (SELECT),a
+        ld b,5
+.skip2: in a,(DATA)             ; (a read steps the pointer; nothing is written)
+        djnz .skip2
+        ld a,e
+        out (DATA),a
+        ld a,M_SPRCTL
+        call getreg
+        and 1
+        or 2                    ; the shown bit as it was, and go
+        ld c,a
+        ld b,M_SPRCTL
+        call setreg
+        DONE
+
+; *shape p,x,y: shape p from the 16 x 16 pixels whose bottom left is PLOT point x,y of the drawn picture (chip command 11).
+; Frame (IX): +0 x, +2 the line of the top, +4 p.
+shapecmd:
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        ld ix,-6
+        add ix,sp
+        ld sp,ix
+        call signed16
+        call topline16
+        ld (ix+2),l
+        ld (ix+3),h
+        call signed16
+        ld (ix+0),l
+        ld (ix+1),h
+        TAKEBYTE
+        ld (ix+4),a
+        call motionmode
+        SELECTCHIP
+        OUT16 0
+        OUT16 2
+        xor a
+        out (DATA),a
+        out (DATA),a
+        out (DATA),a
+        out (DATA),a
+        ld a,(ix+4)
+        out (DATA),a            ; parameter 8: the shape
+        CHIPDONE M_GRAB
+        ld hl,6
+        add hl,sp
+        ld sp,hl
+        DONE
+
+; *touch a[,b]: 64 bytes at a, one for each sprite: bit 0 = it touched a sprite, bit 1 = it touched the background, since the last asked; then
+; they are cleared. With b: b is the background colour from now on. Frame (IX): +0 a, +2 b, +3 1 if b was given.
+touchcmd:
+        NUMBER
+        call optnum
+        ld a,0
+        jr z,.k
+        ld a,1
+.k:     bit 7,(iy+1)
+        jr z,.e
+        CALLSTOCK STKA
+.e:     call ends
+        ld ix,-4
+        add ix,sp
+        ld sp,ix
+        TAKEBYTE
+        ld (ix+3),a
+        TAKEBYTE
+        ld (ix+2),a
+        call takeaddr64
+        ld (ix+0),l
+        ld (ix+1),h
+        call motionmode
+        ld a,(ix+3)
+        or a
+        jr z,.ask
+        ld b,M_BACK
+        ld c,(ix+2)
+        call setreg
+.ask:   SELECTCHIP
+        CHIPDONE M_TOUCHES
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld c,0
+.grp:   ld a,M_AINDEX
+        out (SELECT),a
+        ld a,c
+        out (DATA),a
+        ld a,M_ADATA
+        out (SELECT),a
+        in a,(DATA)
+        ld d,a                  ; bits: touched a sprite
+        ld a,M_AINDEX
+        out (SELECT),a
+        ld a,c
+        add a,8
+        out (DATA),a
+        ld a,M_ADATA
+        out (SELECT),a
+        in a,(DATA)
+        ld e,a                  ; bits: touched the background
+        ld b,8
+.bit:   srl d
+        ld a,0
+        adc a,a
+        srl e
+        jr nc,.n
+        or 2
+.n:     ld (hl),a
+        inc hl
+        djnz .bit
+        inc c
+        ld a,c
+        cp 8
+        jr nz,.grp
+        ld hl,4
+        add hl,sp
+        ld sp,hl
+        DONE
+
+; *hit a,n,m: 1 at address a if sprites n and m, both shown, overlap now (their shapes' pixels, from the records as last written), else 0.
+; Frame (IX): +0 a, +2 n, +3 m.
+hitcmd:
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        ld ix,-4
+        add ix,sp
+        ld sp,ix
+        TAKEBYTE
+        cp 64
+        jp nc,outofrange
+        ld (ix+3),a
+        TAKEBYTE
+        cp 64
+        jp nc,outofrange
+        ld (ix+2),a
+        call takeaddr
+        ld (ix+0),l
+        ld (ix+1),h
+        call motionmode
+        SELECTCHIP
+        ld a,(ix+2)
+        out (DATA),a
+        ld a,(ix+3)
+        out (DATA),a
+        CHIPDONE M_OVERLAP
+        ld a,M_AINDEX
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,M_ADATA
+        out (SELECT),a
+        in a,(DATA)
+        ld b,a                  ; 1 if they overlap
+        in a,(DATA)             ; bit 0 n shown, bit 1 m shown
+        ld c,0
+        ld d,a
+        ld a,b
+        cp 1
+        jr nz,.w
+        ld a,d
+        cp 3
+        jr nz,.w
+        inc c
+.w:     ld l,(ix+0)
+        ld h,(ix+1)
+        ld (hl),c
+        ld hl,4
+        add hl,sp
+        ld sp,hl
         DONE
 motionend:
         ds RETURNDOOR-$, $FF

@@ -16,6 +16,7 @@ COPY    equ 5                   ; command 5: copy x, y, width, height to to-x, t
 VMODE   equ $41
 SHOWNPIC equ $46                ; step F: the picture shown, the picture drawn on
 DRAWNPIC equ $47
+SPRCONTROL equ $64              ; step F: sprites shown (bit 0) and go (bit 1)
 PIXEL   equ $4C                 ; "a pixel is coming", with its mask
 TFROMP  equ $4D                 ; temporary colours := permanent, checked against stock's ATTR_P byte
 TFROMB  equ $4E                 ; temporary colours := this stock byte's (the lower lines)
@@ -337,7 +338,8 @@ tv_col: cp $12
 
 ; Step F (docs/STEP_F_PLAN.md 1.3 item 10): the main loop reports ("0 OK", an error, BREAK) at $0EC8, where stock does
 ; LD A,$07 : OUT ($F5),A (the two instructions are done here; paid_*). In modes 1-6 the picture drawn on becomes the one
-; shown, so the editor and the report are seen even after a program left the other one hidden. Mode 0 is stock's.
+; shown, so the editor and the report are seen even after a program left the other one hidden; after a report that is not "0 OK" the
+; sprites are off ($64 := 0). Mode 0 is stock's.
 ; Keeps every register and flag but A (stock leaves A = 7) and the flags.
 report_fix:
         push bc
@@ -348,7 +350,14 @@ report_fix:
         in a,(DATA)
         or a
         jr z,.out
-        ld a,SHOWNPIC
+        ld a,($5C3A)            ; ERR_NR: $FF after "0 OK". Any other report (an error, BREAK) puts the sprites off, so their records and
+        inc a                   ; a stopped program's last frame do not stay over the report; they come back with the next *sprite.
+        jr z,.pics
+        ld a,SPRCONTROL
+        out (SELECT),a
+        xor a
+        out (DATA),a
+.pics:  ld a,SHOWNPIC
         out (SELECT),a
         in a,(DATA)
         ld b,a

@@ -13,15 +13,16 @@ const row = (what, value, unit, how) => console.log(`${what.padEnd(58)} ${String
 // A one-line loop: 10 FOR i=1 TO count: body: NEXT i: POKE 60000,1.
 const span = (m, body, reg, count = 50) => {
   const v = m.added.video, ram = m.memory.ram, write = v.write;
-  let first = -1, last = -1, writes = 0;
-  v.write = (r, value, t) => { if (r === reg) { if (first < 0) first = v.frames; last = v.frames; writes++; } return write(r, value, t); };
+  let first = -1, last = -1, writes = 0, k = 0;
+  // k counts frames run since RUN: the chip's own counter wraps at 256, a long loop does not.
+  v.write = (r, value, t) => { if (r === reg) { if (first < 0) first = k; last = k; writes++; } return write(r, value, t); };
   enter(m, `10 {FOR} i=1 {TO} ${count}: ${body}: {NEXT} i: {POKE} 60000,1`);
   ram[60000] = 0;
   type(m, '{RUN}'); hold(m, ['ENTER']);
-  for (let k = 0; k < 3000 && ram[60000] !== 1; k++) { run(m, 1); if (k === 6) release(m); }
+  for (k = 0; k < 6000 && ram[60000] !== 1; k++) { run(m, 1); if (k === 6) release(m); }
   release(m);
   v.write = write;
-  return { frames: (last - first + 256) % 256, writes };
+  return { frames: last - first, writes };
 };
 
 // ---- F1: flips ------------------------------------------------------------------------------------------------------------------------
@@ -61,4 +62,38 @@ const span = (m, body, reg, count = 50) => {
   const moved = time();
   row('mode 6, drawing the picture, no offset', plain.toFixed(2), 'ms in Node', 'performance.now, mean of 20 frames of 184 lines');
   row('... with offset 77,33', moved.toFixed(2), 'ms in Node', 'the same; the offset costs a modulo per line and an AND per pixel');
+}
+// ---- F3: sprites ---------------------------------------------------------------------------------------------------------------------------
+{
+  const w = span(fitted(2), '*sprite 0,i,50,0', 0x64, 50);
+  row('50 x *sprite 0,i,50,0', w.frames, 'frames', `${w.writes} writes of $64; a statement is about ${(w.frames * 16.63 / w.writes).toFixed(1)} ms`);
+  const t = span(fitted(2), '*touch 60000', 0x52, 50);
+  row('50 x *touch 60000', t.frames, 'frames', `${t.writes} commands; a statement is about ${(t.frames * 16.63 / t.writes).toFixed(1)} ms`);
+  const h = span(fitted(2), '*hide 3', 0x64, 50);
+  row('50 x *hide 3', h.frames, 'frames', `${h.writes} writes of $64`);
+  const base = span(fitted(2), '{LET} a=1: *hide 3', 0x64, 50);
+  row('50 x LET a=1: *hide 3 (the same loop with one plain statement more)', base.frames, 'frames', `so a plain statement is about ${((base.frames - h.frames) * 16.63 / 50).toFixed(1)} ms here, and the loop alone about ${(h.frames * 16.63 / 50).toFixed(1)} ms an iteration`);
+  for (const mode of [2, 6]) {
+    for (const count of [0, 16, 64]) {
+      const m = fitted(mode), v = m.added.video, px = new Uint32Array(1 << 20);
+      v.ram.fill(5, 48 * 8192, 48 * 8192 + 256);
+      v.write(0x41, mode, m.bus.ticks);
+      for (let n = 0; n < count; n++) {
+        v.write(0x60, n, m.bus.ticks);
+        for (const b of [(n * 7) & 255, 0, (n >> 2) * 8, 0, 0, 1, 0, 0]) v.write(0x61, b, m.bus.ticks);
+      }
+      v.write(0x64, 3, m.bus.ticks);
+      const lines = mode === 6 ? 184 : 184;
+      const frame = () => { for (let sy = 0; sy < lines; sy++) m.video.picture(px, 0, sy, 40, 552); };
+      frame();
+      const t0 = performance.now();
+      for (let r = 0; r < 20; r++) frame();
+      const paint = (performance.now() - t0) / 20;
+      const t1 = performance.now();
+      for (let r = 0; r < 20; r++) v.tick(m.bus.ticks);
+      const touch = (performance.now() - t1) / 20;
+      row(`mode ${mode}, ${count} sprites: drawing the picture`, paint.toFixed(2), 'ms in Node', 'performance.now, mean of 20 frames of 184 lines');
+      if (count) row(`mode ${mode}, ${count} sprites: the touch pass at frame end`, touch.toFixed(2), 'ms in Node', 'the same, tick() alone');
+    }
+  }
 }
