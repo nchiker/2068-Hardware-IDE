@@ -99,7 +99,7 @@
 9110 *DRAW 0: LET steps=steps+1
 9120 RESTORE 8410: FOR i=1 TO steps: READ w$: NEXT i
 9130 PRINT #1;AT 1,0;b$;AT 1,0;"Drawing: ";w$;
-9140 IF steps>1 THEN INK 23: *BOX 62,60,(steps-1)*26,8
+9140 INK 23: *BOX 62,60,steps*20,8
 9150 *DRAW 1: RETURN
 9160 REM the plane, from the corner ax,ay
 9170 INK 24: *BOX ax,ay+6,14,6: *BOX ax+5,ay+2,6,4: *BOX ax,ay+12,4,4
