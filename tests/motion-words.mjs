@@ -147,4 +147,58 @@ const lineOf = (m) => text(m);
   check('INPUT with drawn not equal to shown: the prompt is drawn on the hidden picture (the stated limit: a program draws on the shown picture before INPUT)', v.drawn === 1 && v.shown === 0 && count(m, 0, 176, 256, 16, BLACK) < 5, `drawn ${v.drawn}`);
   chord(m, BREAK); run(m, 20);
 }
+
+// ---- F2: *camera (mode 2: drawing area 176 lines; every expectation is a SCREEN x, y and a colour) ----------------------------------------
+{
+  const m = fitted(2), v = m.added.video;
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 2: *box 0,0,8,100');
+  const bar = (x0, x1, y0, y1) => count(m, x0, y0, x1 - x0 + 1, y1 - y0 + 1, RED);
+  const area = (x0, x1, y0, y1) => (x1 - x0 + 1) * (y1 - y0 + 1);
+  check('before: the bar is screen x 0-7, lines 76-175', bar(0, 7, 76, 175) === area(0, 7, 76, 175) && bar(8, 255, 0, 175) === 0 && bar(0, 7, 0, 75) === 0);
+  save(m, T, 'f2-1-before');
+  const lower = () => { const a = []; for (let y = 176; y < 192; y++) for (let x = 0; x < 256; x += 3) a.push(shows(m, x, y)); return a.join(); };
+  enter(m, '*camera 8,0');
+  check('*camera 8,0: picture x 0-7 shows at screen x 248-255, lines 76-175; screen x 0-7 is not red', bar(248, 255, 76, 175) === area(248, 255, 76, 175) && bar(0, 247, 0, 175) === 0, `${bar(248, 255, 76, 175)}`);
+  save(m, T, 'f2-2-camera-8-0');
+  enter(m, '*camera 0,0');
+  check('*camera 0,0: back to plain', bar(0, 7, 76, 175) === area(0, 7, 76, 175) && bar(8, 255, 0, 175) === 0);
+  const lowerBefore = lower();
+  enter(m, '*camera 0,8');
+  check('*camera 0,8: the bar moves down 8 lines with a wrap at 176: red at lines 0-7 and 84-175, not 8-83',
+    bar(0, 7, 0, 7) === area(0, 7, 0, 7) && bar(0, 7, 84, 175) === area(0, 7, 84, 175) && bar(0, 7, 8, 83) === 0 && bar(8, 255, 0, 175) === 0);
+  save(m, T, 'f2-3-camera-0-8');
+  check('... and the lower screen (lines 176-191) is unchanged', lower() === lowerBefore);
+  enter(m, '*camera 0,0');
+  enter(m, '*camera -8,0');
+  check('*camera -8,0 is *camera 248,0: the bar at screen x 8-15? picture x 0-7 at screen x 8-15', bar(8, 15, 76, 175) === area(8, 15, 76, 175) && bar(0, 7, 0, 175) === 0 && bar(16, 255, 0, 175) === 0);
+  enter(m, '*camera 248,0');
+  check('... *camera 248,0 gives the same', bar(8, 15, 76, 175) === area(8, 15, 76, 175));
+  check('PRINT "X" with an offset set: the editor and the report sit in the unmoved lower screen', (() => { enter(m, '*camera 5,5'); return /0 OK/.test(text(m)) && lower().length > 0 && count(m, 0, 176, 256, 16, BLACK) > 20; })());
+  check('*camera 40000,0: B Integer out of range', /B Integer out of range/.test(enter(m, '*camera 40000,0')));
+  check('*camera 0,-32769: B Integer out of range', /B Integer out of range/.test(enter(m, '*camera 0,-32769')));
+  check('*camera -32768,32767: accepted', /0 OK/.test(enter(m, '*camera -32768,32767')));
+  enter(m, '*camera 0,0');
+  const k = enter(m, '*mode 2');
+  check('a mode write puts the offset back to 0', v.offset.x === 0 && v.offset.y === 0);
+}
+{
+  const m = fitted(1);
+  enter(m, '{PAPER} 0: {CLS}');
+  enter(m, '{INK} 2: *box 0,0,8,100');
+  enter(m, '*camera 1,0');
+  const red = (x) => shows(m, x, 100) === RED;
+  check('mode 1, an odd offset: *camera 1,0: the bar is screen x 255 (picture x 0) and x 0-6, not 7', red(255) && red(0) && red(6) && !red(7));
+  save(m, T, 'f2-4-mode1-odd');
+}
+{
+  const m = fitted(5);
+  enter(m, '{INK} 2: *box 0,0,8,8');
+  const red = (x, y) => shows(m, x, y) === RED;
+  check('mode 5: the box at the bottom left (picture lines 360-367, x 0-7)', red(0, 360) && red(7, 367) && !red(8, 360));
+  enter(m, '*camera 100,50');
+  check('*camera 100,50: the bottom left of the area shows picture point 100,50, so the box is at screen x 412-419, lines 42-49 (wrap at 512 and 368)',
+    red(412, 42) && red(419, 49) && !red(420, 42) && !red(411, 49) && !red(0, 360));
+  save(m, T, 'f2-5-mode5');
+}
 done();

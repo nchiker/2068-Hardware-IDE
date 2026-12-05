@@ -50,3 +50,15 @@ const span = (m, body, reg, count = 50) => {
   row('... the same copy, real time', work.toFixed(2), 'ms in Node', 'performance.now around the command (copyWithin / set)');
   row('a frame is', (1000 / FRAME_HZ).toFixed(2), 'ms', '');
 }
+// ---- F2: the view offset -----------------------------------------------------------------------------------------------------------------
+{
+  const w = span(fitted(6), '*camera i,0', 0x68, 512);
+  row('FOR i=0 TO 511: *camera i,0 (mode 6)', w.frames, 'frames', `first to last $68 write, ${w.writes} writes: a BASIC statement is about ${(w.frames * 16.63 / w.writes).toFixed(1)} ms`);
+  const m = fitted(6), v = m.added.video, px = new Uint32Array(1 << 20), time = () => { const t = performance.now(); for (let r = 0; r < 20; r++) for (let sy = 0; sy < 184; sy++) { m.video.picture(px, 0, sy, 40, 552); } return (performance.now() - t) / 20; };
+  const plain = time();
+  v.write(0x68, 77, m.bus.ticks); v.write(0x69, 0, m.bus.ticks); v.write(0x6A, 33, m.bus.ticks); v.write(0x6B, 0, m.bus.ticks);
+  v.tick(m.bus.frameStart + 1e6);
+  const moved = time();
+  row('mode 6, drawing the picture, no offset', plain.toFixed(2), 'ms in Node', 'performance.now, mean of 20 frames of 184 lines');
+  row('... with offset 77,33', moved.toFixed(2), 'ms in Node', 'the same; the offset costs a modulo per line and an AND per pixel');
+}

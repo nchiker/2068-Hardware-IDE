@@ -38,6 +38,8 @@ names:  db "put",0
         dw showcmd
         db "flip",0
         dw flipcmd
+        db "camera",0
+        dw cameracmd
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -127,6 +129,33 @@ B16_WIDTH  equ 512
 ; HL := the number on top of the calculator's stack.
 take16: CALLSTOCK FP2BC
         jp c,outofrange
+        jp nz,outofrange
+        ld h,b
+        ld l,c
+        ret
+
+; HL := the number on top of the calculator's stack, signed: -32768 to 32767, else "B Integer out of range" (step F: *camera, *sprite).
+; FP2BC gives NZ for a negative number and its size in BC.
+signed16:
+        CALLSTOCK FP2BC
+        jp c,outofrange
+        jr z,.pos
+        ld a,b                  ; negative: the size must be 32768 or less
+        cp $80
+        jr c,.neg
+        jp nz,outofrange
+        ld a,c
+        or a
+        jp nz,outofrange
+.neg:   ld a,c
+        cpl
+        ld l,a
+        ld a,b
+        cpl
+        ld h,a
+        inc hl
+        ret
+.pos:   bit 7,b
         jp nz,outofrange
         ld h,b
         ld l,c
@@ -466,6 +495,41 @@ flipcmd:
         xor 1
         ld c,a
         ld b,M_DRAWN
+        call setreg
+        DONE
+; *camera x,y: the view moves; the bottom left of BASIC's area shows picture point x,y (counted like PLOT), wrapping; the lower screen stays.
+; The chip's registers: $68-$69 x (signed 16 bits, taken modulo the width), $6A-$6B the top line, which is the negative of PLOT's y (taken modulo
+; 176 or 368). Each value commits when its high byte is written; both go live at line 39 of a frame.
+M_XLOW    equ $68
+M_YLOW    equ $6A
+cameracmd:
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        call signed16           ; y
+        ld a,l
+        cpl
+        ld l,a
+        ld a,h
+        cpl
+        ld h,a
+        inc hl                  ; -y
+        push hl
+        call signed16           ; x
+        call motionmode
+        ld b,M_XLOW
+        ld c,l
+        call setreg
+        inc b
+        ld c,h
+        call setreg
+        pop hl
+        ld b,M_YLOW
+        ld c,l
+        call setreg
+        inc b
+        ld c,h
         call setreg
         DONE
 motionend:
