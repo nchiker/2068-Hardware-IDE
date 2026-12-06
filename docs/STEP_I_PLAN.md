@@ -9,7 +9,8 @@ a Pi 400.
   unchanged; `*sound chip,register,value`; `NEW` silences both.
 - Stock writes the AY in three places only (HOME listing): `SOUND`, `STICK` (register 14), and the report path `$0EC8`
   (register 7 = `$FF`). **Every report silences chip one, "0 OK" included**, so a direct `SOUND` command is heard only
-  while its line runs. `NEW` does not write the AY.
+  while its line runs. **Correction (builder, 2026-12-06):** stock also writes the AY at start-up and `NEW`, from a
+  routine run in RAM (seen at `$637E`), which the listing search missed; a playing tone survives stock's `NEW`.
 - Free bytes before the gate: F0 1329, F1 389, F2 1006, F3 160 (`rom-ext/commands-build.mjs`).
 
 ## 1. Owner's questions (recommended answer first)
@@ -31,7 +32,9 @@ a Pi 400.
 - Fitted with the command hardware, as storage is; `$04` bit 2 set. No new setting. `sound` slot stays as it is.
 - Level: chip one exactly as today, chip two the same; the output is limited to full scale, so it can only clip when
   both chips are loud at once. The core keeps chip two's channels apart (`a2 b2 c2`); the app mixes them.
-- `NEW` (start-up door) sets register 7 = `$FF` on both chips, not as a port write.
+- `NEW` (start-up door), not as a port write: chip two's register 7 = `$FF`. **Chip one only if it is sounding** (a volume
+  in registers 8-10 with tone or noise on), and then only the tone and noise bits (register 7 OR `$3F`: port A stays an
+  input). Owner, 2026-12-06, after the first build: silencing it always made 7 programs and 3 `NEW` cases differ.
 - `*sound` register 0-15, value 0-255, chip 1 or 2, otherwise B Integer out of range. Word in bank F2, after the hot
   words. `SOUND` is unchanged.
 
