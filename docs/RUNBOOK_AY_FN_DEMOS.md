@@ -42,8 +42,8 @@ storing the line (hidden number copies), real bank switching, errors, `BREAK`, `
 2. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
    typed with real keys, stored, listed, run; errors, `BREAK`, `ON ERR`, interrupts. Stop if the ROM bytes would have
    to change or other "Nonsense" errors cannot be told apart.
-3. [ ] J2 the rest of the functions. J3 speed test (the cost of a call, and of stock's search of the whole program in a
-   long one), docs, FPGA and Pi notes.
+3. [ ] J2 the rest of the functions. J3 speed test (the cost of a call),
+   docs, FPGA and Pi notes.
 4. [ ] Review after J1 and at the end. Every part: stock comparisons match. Without the new hardware `@` is refused
    exactly as stock does.
 5. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Ask to push.
