@@ -37,9 +37,9 @@ stock's "Nonsense" at `$1BED` in the middle of a sum). **Not proven:** names aft
 storing the line (hidden number copies), real bank switching, errors, `BREAK`, `ON ERR`, interrupts, telling this
 "Nonsense" from others.
 
-**What Opus may change (owner, 2026-12-06):** any recommended aspect of the functions (names, forms, door, how the
-parts work, tests). Make the change in the plan and say what changed and why. The three decisions above change only
-with the owner's yes: if Opus advises against one, ask.
+**What Opus may change (owner, 2026-12-06):** any aspect of the functions, **including the three decisions above if it
+has a valid reason**. It makes the change in the plan and writes what changed and why; the main session tells the owner.
+CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 
 1. [ ] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
    the door, and the typed test.
