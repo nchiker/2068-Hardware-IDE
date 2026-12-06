@@ -5,8 +5,8 @@ Written 2026-12-06. After a reset, resume from the log at the bottom. Read CLAUD
 
 ## Standing rules
 - Sonnet builder, one per step, straight through, a commit per part. Haiku for the full suite. `light-worker` for doc
-  chores. Nothing above Sonnet without the owner's yes; **Opus is approved for step I's two reviews only**: ask again
-  for J and K.
+  chores. Nothing above Sonnet without the owner's yes; **Opus is approved (owner, 2026-12-06) for step I's two
+  reviews and for step J's reviews before and after**: ask again for K.
 - **Ask before every push.** The full suite (`node tests/run.mjs --all --jobs 6`) passes on exactly the commit pushed.
 - **Stop for the owner:** an owner decision, a test failing twice, `programs` / `rom-compare` / `rom-compare-video` not
   matching stock, FPGA feasibility unclear.
@@ -37,16 +37,20 @@ stock's "Nonsense" at `$1BED` in the middle of a sum). **Not proven:** names aft
 storing the line (hidden number copies), real bank switching, errors, `BREAK`, `ON ERR`, interrupts, telling this
 "Nonsense" from others.
 
+**What Opus may change (owner, 2026-12-06):** any recommended aspect of the functions (names, forms, door, how the
+parts work, tests). Make the change in the plan and say what changed and why. The three decisions above change only
+with the owner's yes: if Opus advises against one, ask.
+
 1. [ ] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
-   the door, and the typed test. Ask the owner about the names.
-2. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
+   the door, and the typed test.
+2. [ ] **Opus review before building.** It edits the plan as above. Then show the owner the names and what changed.
+3. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
    typed with real keys, stored, listed, run; errors, `BREAK`, `ON ERR`, interrupts. Stop if the ROM bytes would have
-   to change or other "Nonsense" errors cannot be told apart.
-3. [ ] J2 the rest of the functions. J3 speed test (the cost of a call),
-   docs, FPGA and Pi notes.
-4. [ ] Review after J1 and at the end. Every part: stock comparisons match. Without the new hardware `@` is refused
-   exactly as stock does.
-5. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Ask to push.
+   to change or other "Nonsense" errors cannot be told apart. Main session checks it before J2.
+4. [ ] J2 the rest of the functions. J3 speed test (the cost of a call), docs, FPGA and Pi notes. Every part: stock
+   comparisons match. Without the new hardware `@` is refused exactly as stock does.
+5. [ ] **Opus review after building.** It may change recommended aspects here too; the builder makes the fixes.
+6. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Ask to push.
 
 ## Stage 3: step K, demos use the functions
 1. [ ] `demos/motion.bas`: the `*TOUCH 60000` + `PEEK 60000` lines (880, 1060, 9210, 9230) use the touch function.
@@ -61,3 +65,4 @@ storing the line (hidden number copies), real bank switching, errors, `BREAK`, `
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
 - 2026-12-06: owner answered the function word questions (stage 2).
+- 2026-12-06: owner added Opus reviews before and after step J.
