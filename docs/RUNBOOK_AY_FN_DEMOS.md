@@ -24,22 +24,28 @@ Spec: `docs/STEP_I_PLAN.md` (owner's answers in section 1). Parts I1-I4.
 6. [ ] Ask to push. Update the stale roadmap table in `STATUS.md` (`light-worker`).
 
 ## Stage 2: step J, function words
-Starting points: `HANDOFF_SPEED.md` last section, `STAR_OPTIONS.md` (door at `$2BD0`), `MACHINE_PLAN.md` 2.3.
-Known [tested in a stand-in only]: `FN z(...)` with no `DEF FN` can be answered with the ROM unchanged, and a
-program's own `DEF FN` still wins. **Not proven:** reading arguments, real bank switching, interrupts, errors,
-`BREAK`, `ON ERR`.
+Starting points: `HANDOFF_SPEED.md` last section, `STAR_OPTIONS.md`, `MACHINE_PLAN.md` 2.3.
 
-1. [ ] Main session writes `docs/STEP_J_PLAN.md` and asks the owner (recommended first):
-   - **Form:** `FN x()` with one letter now, named `@name()` later; or names now (more work, uses `@` for good).
-   - **First functions:** touch, hit, speed in effect, highest speed, added banks. A frame timer or not.
-   - **Letters:** which letter is which (a program's own `DEF FN` of that letter wins).
-   - **Touch:** `*touch` clears what it reports. Settle whether asking about one sprite clears only that one.
-2. [ ] J1, **proof first:** one function with one argument, in a command bank, through the real door; errors, `BREAK`,
-   `ON ERR`, interrupts, a program's own `DEF FN`. Stop if the ROM bytes would have to change.
+**Owner decided (2026-12-06):**
+- **Named functions, `@name()`**, not `FN` letters (so `@` is the function mark for good; the `$2BD0` door and the
+  letter choice are not used).
+- **All of:** touch, hit, speed in effect, highest speed, added banks, frame timer.
+- **Touch:** asking about one sprite keeps the others' results (the bank holds them; no hardware change).
+
+Known [tested in a stand-in only]: a bare `@` in a sum can be given a value with the ROM unchanged (the door is
+stock's "Nonsense" at `$1BED` in the middle of a sum). **Not proven:** names after `@`, arguments, accepting and
+storing the line (hidden number copies), real bank switching, errors, `BREAK`, `ON ERR`, interrupts, telling this
+"Nonsense" from others.
+
+1. [ ] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
+   the door, and the typed test. Ask the owner about the names.
+2. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
+   typed with real keys, stored, listed, run; errors, `BREAK`, `ON ERR`, interrupts. Stop if the ROM bytes would have
+   to change or other "Nonsense" errors cannot be told apart.
 3. [ ] J2 the rest of the functions. J3 speed test (the cost of a call, and of stock's search of the whole program in a
    long one), docs, FPGA and Pi notes.
-4. [ ] Review after J1 and at the end. Every part: stock comparisons match. A program using `FN` without `DEF FN` and
-   without the new hardware still gets "P FN without DEF".
+4. [ ] Review after J1 and at the end. Every part: stock comparisons match. Without the new hardware `@` is refused
+   exactly as stock does.
 5. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Ask to push.
 
 ## Stage 3: step K, demos use the functions
@@ -54,3 +60,4 @@ program's own `DEF FN` still wins. **Not proven:** reading arguments, real bank 
 
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
+- 2026-12-06: owner answered the function word questions (stage 2).
