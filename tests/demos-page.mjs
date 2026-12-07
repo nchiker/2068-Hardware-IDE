@@ -59,7 +59,7 @@ if (only('dma')) {
   await browser.click('#tab-demos');
   await browser.click('#demo-dma');
   await answerYes();
-  check('dma: the view rolls (a line of the roll routine runs)', await browser.waitFor(`${slots} && lab.machine.added.video.mode === 2 && ${ppc} >= 50 && ${ppc} <= 70`, 240000));
+  check('dma: the view rolls (a line of the roll routine runs)', await browser.waitFor(`${slots} && lab.machine.added.video.mode === 2 && ${ppc} >= 40 && ${ppc} <= 60`, 240000));
   await sleep(1200);
   await browser.shot('dma-rolling');                              // the roll as the browser shows it
   await demo('dma', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} === 9990`, slots });

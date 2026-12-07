@@ -24,17 +24,23 @@ if (only('flipbook')) {
   const watch = (re, label) => { if (re.test(flat(m)) && !seen.includes(label)) seen.push(label); };
   const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);        // PPC: the line being run
   let frames = 0, ended = false;
-  const marks = { get: new Set(), move: new Set() }, shots = {};
+  const marks = { slow: new Set(), get: new Set(), move: new Set() }, shots = {};
+  const held = [];                                              // slow turning: how many frames each page stayed up
+  let was = '', since = 0;
   for (; frames < 9000 && !ended; frames++) {
     run(m, 1);
+    if (line() >= 620 && line() <= 640) {
+      const page = /PAGE (\d)/.exec(flat(m))?.[1] ?? was;
+      if (page !== was) { if (was) held.push(frames - since); was = page; since = frames; }
+    }
     if (frames % 4) continue;
-    const t = flat(m), at = line(), phase = at >= 650 && at <= 670 ? 'get' : at >= 770 && at <= 790 ? 'move' : '';
-    if (at < 580) { watch(/Drawing page 1 of 6/, 'drawing 1'); watch(/Drawing page 6 of 6/, 'drawing 6'); }
+    const t = flat(m), at = line(), phase = at >= 620 && at <= 640 ? 'slow' : at >= 750 && at <= 770 ? 'get' : at >= 880 && at <= 890 ? 'move' : '';
+    if (at < 600) { watch(/Drawing page 1 of 6/, 'drawing 1'); watch(/Drawing page 6 of 6/, 'drawing 6'); }
     if (phase) {
-      watch(phase === 'get' ? /\*GET: pages from memory/ : /Classic BASIC: MOVE "GET",n/, phase);
+      watch({ slow: /\*GET, held so you can see them/, get: /\*GET flat out: being timed/, move: /Classic BASIC: MOVE "GET",n/ }[phase], phase);
       const page = /PAGE (\d)/.exec(t)?.[1];
       if (page) marks[phase].add(page);
-      if (!shots[phase]) { shots[phase] = true; save(m, 'demos', `flipbook-${phase}`); }
+      if (!shots[phase] && seen.includes(phase)) { shots[phase] = true; save(m, 'demos', `flipbook-${phase}`); }
     }
     watch(/Drawn once\. Played from memory\./, 'end');
     ended = /0 OK, 9990/.test(t);
@@ -43,7 +49,11 @@ if (only('flipbook')) {
   const screen = flat(m);
   save(m, 'demos', 'flipbook-end');
   check('Flip book: runs to its end by itself (0 OK, not a STOP report), no error shown', ended && !/ERROR|Invalid|Nonsense/.test(screen), `${frames} frames: ${screen.slice(-120)}`);
-  check('... the captions came in order: drawing 1, drawing 6, *GET, MOVE, the end', seen.join() === 'drawing 1,drawing 6,get,move,end', seen.join());
+  check('... the captions came in order: drawing 1, drawing 6, *GET held, *GET flat out, MOVE, the end', seen.join() === 'drawing 1,drawing 6,slow,get,move,end', seen.join());
+  const middle = [...held].sort((a, b) => a - b)[held.length >> 1];
+  held.shift();                                                 // the page left over from drawing, up until the first *GET
+  check('... in the slow turn every page stays up for 4 frames or more (a person can see it turn)', held.length >= 25 && Math.min(...held) >= 4 && middle <= 8, `${held.length} pages, ${Math.min(...held)} to ${Math.max(...held)} frames`);
+  check('... the end says the rates are flat out', /Flat out, with no pauses:/.test(screen), screen.slice(-200));
   const banks0 = new Set([...Array(6).keys()].map((n) => bank(m, n).toString('hex'))), banks8 = new Set([...Array(6).keys()].map((n) => bank(m, 8 + n).toString('hex')));
   check('... 6 banks hold 6 different pages, and banks 8-13 hold the same 6 again', banks0.size === 6 && banks8.size === 6);
   // page n and its copy differ only in the caption row (row 21: pixel lines 168-175 of the picture: bytes at 168*32...), so the rest is the same
@@ -291,12 +301,13 @@ if (only('dma')) {
   const same = (a, b) => Buffer.from(a.buffer, a.byteOffset, a.length).equals(Buffer.from(b.buffer, b.byteOffset, b.length));
   const TALL = 45056, captions = [], views = [], shots = {};
   const CAPTIONS = [['basic', /BASIC copies a byte at a time/], ['screen', /\*dma: the whole screen at once/], ['kept', /Drawn once, kept in memory/],
-    ['tall', /Two screens tall: \*dma, \*flip/], ['rate', /45K, copied \d+ times a second/], ['list', /Type LIST to see how/]];
+    ['tall', /Two screens tall: \*dma, \*flip/], ['step', /Each step: 45K copied, \*flip/], ['alone', /Copy alone: 6 ms \(simulator\)/],
+    ['rate', /\*dma from BASIC: \d+ a second/], ['list', /Type LIST to see how/]];
   let rate = 0;
   const hear = () => {
     const shown = read();
     for (const [name, re] of CAPTIONS) if (re.test(shown) && !captions.includes(name)) captions.push(name);
-    rate ||= Number(/45K, copied (\d+) times a second/.exec(shown)?.[1] ?? 0);
+    rate ||= Number(/\*dma from BASIC: (\d+) a second/.exec(shown)?.[1] ?? 0);
   };
   const shot = (name) => { if (!shots[name]) { shots[name] = true; save(m, 'demos', `dma-${name}`); } };
   let frames = 0, crawl = 0, crawled = false, cleared = false, restored = 0, wasClear = false, still = 0;
@@ -318,7 +329,7 @@ if (only('dma')) {
       }
     } else if (mode === 2) {
       // Which line of the tall picture the shown picture starts at: a copy of the memory from there, or none.
-      if (frames % 2 === 0 && ((at >= 50 && at <= 70) || (at >= 1030 && at < 1100))) {
+      if (frames % 2 === 0 && ((at >= 40 && at <= 60) || (at >= 1030 && at < 1100))) {
         const from = m.added.video.shown * 196608, picture = video.subarray(from, from + TALL);
         for (let y = 0; y <= 176; y += 2) if (same(picture, added.subarray(y * 256, y * 256 + TALL))) { if (views.at(-1) !== y) views.push(y); break; }
         if (views.at(-1) === 0) shot('roll-stars');
@@ -327,7 +338,7 @@ if (only('dma')) {
       if (at === 640) shot('sky-drawing');
       if (at === 740) shot('sky');
       if (at === 910) shot('town');
-      if (at === 1180) shot('rate');
+      if (at === 1170) shot('rate');
     }
   }
   run(m, 30);
@@ -340,10 +351,10 @@ if (only('dma')) {
   check('... the sky is kept from address 0 and the town after it', added.subarray(0, TALL).includes(28) && !added.subarray(0, TALL).includes(24) && added.subarray(TALL, 2 * TALL).includes(24) && added.subarray(TALL, 2 * TALL).includes(26));
   const ends = views.filter((y) => y === 0 || y === 176).filter((y, i, a) => y !== a[i - 1]);
   check('... the view rises from the sea to the stars and back, twice, in small steps', ends.join().includes('0,176,0,176') && new Set(views).size >= 80, `${ends} (${new Set(views).size} views)`);
-  check('... it times 50 copies and says how many a second (30 to 70)', rate >= 30 && rate <= 70, `${rate}`);
+  check('... it times 50 *dma statements and says how many a second (40 to 70), beside the 6 ms the copy alone takes', rate >= 40 && rate <= 70, `${rate}`);
   const listed = enter(m, '{LIST}', 80);
   check('... and LIST then works', /REM Block copy/.test(listed.replaceAll(' | ', '')), listed.slice(0, 120));
-  check('... the captions came in order, the last saying to LIST it', captions.join() === 'basic,screen,kept,tall,rate,list', captions.join());
+  check('... the captions came in order, the last saying to LIST it', captions.join() === 'basic,screen,kept,step,tall,alone,rate,list', captions.join());
 }
 
 if (only('ask')) {

@@ -52,7 +52,7 @@ The 16 bytes behind `$F3` (numbers low byte first):
 
 | Place | What | Address | Source | Target |
 |---|---|---|---|---|
-| 0 | the 2068's own RAM, whatever is paged over it | `$4000-$FFFF`, as `PEEK` numbers | yes | yes |
+| 0 | the 2068's own RAM (not what is paged over it) | `$4000-$FFFF`, as `PEEK` numbers | yes | yes |
 | 1 | added memory | 0 to size-1; bank n starts at n x 8192 (true for every machine choice: at most 224 banks, V `core/config.js` `ADDED_KB`, `core/mapper.js` `ramIndex`) | yes | yes |
 | 2 | video memory (needs the SCLD 2) | 0 to 524,287; picture 1 starts at 196,608 (V `SCLD2_REGISTERS.md`, `core/scld2.js`) | yes | yes |
 | 3 | kept for devices (section 6.4); error 1 now | | | |
@@ -228,10 +228,11 @@ work even there (I). **Not tried on a Pi 400.** The speed test prints the host t
   3.6). A plain clock-enable hold would let the 32 T request run out during a go of up to 16,384 ticks.
 - **Outside:** nothing new. The RAM chip already planned.
 - **Memory and timing:** 4 ticks a byte is 448 bytes a screen line, read and written. The DMA takes the processor's
-  place in the arbitration (display and sprites still first, engine last). This **is** new demand: 448 16-bit slots a
-  line against the processor's 75 to 598 (V `FPGA_ARCHITECTURE.md` 2.5), so `FPGA_ARCHITECTURE.md` 2.6 item 5 ("no new
-  demand") is corrected in M3. On the recommended SRAM the engine then gets less during a go in the worst corner, and
-  says so through its busy bit. On SDRAM it must move bursts or words, not single bytes (section 8).
+  place in the arbitration (display and sprites still first, engine last): 448 16-bit slots a line against the
+  processor's 75 to 598 (V `FPGA_ARCHITECTURE.md` 2.5). (End review, finding 1, replaces what stood here: that is more
+  than the processor at 1x-4x and less than at 8x, so the worst line is unchanged; at 1x the engine's share during a go
+  falls to about 65%; on 8-bit RAM with one slot a tick a go does not fit.) On SDRAM it must move bursts or words, not
+  single bytes (section 8).
 - **Size:** 300 to 500 LUTs was the study's guess (V `FPGA_ARCHITECTURE.md` 4.1, marked I there); with the buffer and
   alignment, 400 to 800 (I).
 - **Unknown:** the memory controller; everything about timing on a real board.

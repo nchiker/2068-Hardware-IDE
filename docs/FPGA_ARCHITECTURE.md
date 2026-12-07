@@ -256,8 +256,10 @@ Reading it:
 3. **The engine takes what is left**, and reports busy as today. Its speed then depends on load. Programs already wait
    on the busy bit and must not count on speed (`PI_HARDWARE.md:18-19`, V).
 4. **The watch redraw is engine work.** It reads the stock display RAM in block RAM and writes video memory.
-5. **DMA** takes the CPU's place while it holds the CPU, but asks for far more than the CPU does: **new demand**, 448
-   bytes read and 448 written a screen line, 448 16-bit slots (C, from the simulator's 4 ticks a byte; `DMA.md`).
+5. **DMA** takes 448 16-bit slots a line in the CPU's place during a go (C, from the simulator's 4 ticks a byte;
+   `DMA.md`). That is more than the CPU at 1x-4x (75-299) and less than at 8x (598), so the worst line in 2.5 is
+   unchanged. At 1x and 2x the engine's share during a go falls to about 65% (C). On 8-bit RAM with one slot a tick a
+   go (896 byte slots) does not fit.
 
 Fixed order when several ask in one slot: CPU, sprite fetch, display fetch, engine. Sprite before display because a
 sprite line must also be composed after it is fetched (section 3.4).
@@ -550,6 +552,8 @@ the notes. **Expect to be wrong by half either way.** Nothing was synthesised.
 | DMA | 400 to 800 | `DMA.md`; not designed in logic |
 | Pins, later I2C, SPI, serial | 200 to 600 | not designed |
 | **Sum** | **about 9,000 to 14,000** | middle about 11,500 |
+
+(Step M raised the DMA's row by 100 to 300; that is inside the sum's rounding, which was not redone.)
 
 **The Z80 core costs about a fifth of the machine** (I). The engine and the rest of SCLD 2 together cost more than the
 CPU.

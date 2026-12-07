@@ -151,7 +151,7 @@ CLS
 <pre class="syn">*GET n</pre>
 <p>Brings the screen back from bank <i>n</i>.</p>
 <p><b>Limits.</b> A bank that <code>*PUT</code> has not filled: <b>8 End of file</b>. The screen is not changed. Same limits as <code>*PUT</code>: <b>J</b> for a bank not fitted (15 is the last with 128K), <b>B</b> for 256 or more.</p>
-<p>60 <code>*GET</code> in a loop take about 0.55 s at 1x in the simulator (the copy is done by the DMA). Not tried on a Pi 400.</p>
+<p>60 <code>*GET</code> in a loop take about 0.6 s at 1x in the simulator (the copy is done by the DMA). Not tried on a Pi 400.</p>
 <pre>*GET 7</pre>
 <p>On a fresh machine this reports <b>8 End of file</b>.</p>
 

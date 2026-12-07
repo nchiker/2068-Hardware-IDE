@@ -182,7 +182,7 @@ Invented (`DMA.md`). `*dma sbank,saddress,tbank,taddress,length` copies, or fill
 
 | Bank | Means | Address |
 |---|---|---|
-| 255 | the 2068's own memory, whatever is paged over it | 16384-65535 |
+| 255 | the 2068's own memory (not what is paged over it) | 16384-65535 |
 | 0-223 | added memory bank, as `*put` counts | 0-65535, counting on into the following banks |
 | 256-319 | video memory bank 0-63 (picture 0 starts at 256, picture 1 at 280) | 0-65535, the same way |
 | 254 | fill, source only | the byte, 0-255 |
@@ -285,7 +285,7 @@ program set: `--fit tests/commands-fit.mjs` fits what the lab's "Classic + * com
 shows only that the hardware's watching does no harm there.
 
 ## Speed
-- The Flip book demo (Demos tab) times itself: `*GET` plays 55 pages a second and classic `MOVE "GET"` 9 a second in the simulator (`*GET` was 13 before it copied by the DMA, step M; not tried on a Pi 400). Demos that use `*` commands load from `c:` (the lab puts the tape there for you).
+- The Flip book demo (Demos tab) times itself: it turns the pages slowly first, then flat out: `*GET` 52 pages a second and classic `MOVE "GET"` 8 a second in the simulator (`*GET` was 13 before it copied by the DMA, step M; not tried on a Pi 400). Demos that use `*` commands load from `c:` (the lab puts the tape there for you).
   The video demo times 5 screens of text in mode 2.
 - Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
   the simulator: Compare tab, "SCLD 2 following the stock screen".

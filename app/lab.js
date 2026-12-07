@@ -54,11 +54,11 @@ export function machineName(slots, ownRom = false) {
 const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
 export const DEMOS = [
   { id: 'memory', name: 'Added memory', file: 'memory', onC: 'memory', about: 'Fits memory. BASIC: 16 memory banks.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
-  { id: 'flipbook', name: 'Flip book', file: 'flipbook', onC: 'flipbook', about: 'Fits * commands. BASIC: 6 pages.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
-  { id: 'dma', name: 'Block copy', file: 'dma', onC: 'dma', about: 'Fits * commands. BASIC: fast copies.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'flipbook', name: 'Flip book', file: 'flipbook', onC: 'flipbook', about: 'Fits * commands, memory. 6 pages played.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
+  { id: 'dma', name: 'Block copy', file: 'dma', onC: 'dma', about: 'Fits * commands, SCLD 2. A tall picture.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'speed', name: 'Speed', file: 'speed', onC: 'speed', about: 'Fits * commands. BASIC: 1x to 8x.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'chips', name: 'Two chips', file: 'chips', onC: 'chips', about: 'Fits * commands. BASIC: a tune.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
-  { id: 'ask', name: 'Ask the machine', file: 'ask', onC: 'ask', about: 'Fits SCLD 2. BASIC: @ words.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'ask', name: 'Ask the machine', file: 'ask', onC: 'ask', about: 'Fits * commands, SCLD 2. BASIC: @ words.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits the SCLD 2. Machine code: 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits the SCLD 2. Machine code: modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'video', onC: 'video', about: 'Fits * commands, SCLD 2. BASIC: no clash, a town at dusk, 64 columns.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },

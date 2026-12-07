@@ -1,7 +1,7 @@
 100 REM ---- the code for classic MOVE ----
 110 CLEAR 32767: LOAD ""CODE
 200 REM ---- set up: the 8 corners v of a cube, a b c = -1 or 1 ----
-210 LET pages=6: LET turns=8: LET gets=32
+210 LET pages=6: LET turns=8: LET gets=32: LET slow=5
 220 LET tilt=.5: LET costilt=COS tilt: LET sintilt=SIN tilt
 230 DIM a(8): DIM b(8): DIM c(8): DIM x(8): DIM y(8)
 240 LET b$="                                "
@@ -27,39 +27,49 @@
 450 NEXT f
 460 INK 7
 500 REM ---- keep the page twice, with a caption each ----
-510 LET c$="*GET: pages from memory": GO SUB 9100
+510 LET c$="*GET, held so you can see them": GO SUB 9100
 520 *PUT p-1
 530 LET c$="Classic BASIC: MOVE ""GET"",n": GO SUB 9100
 540 *PUT p+7
 550 NEXT p
-600 REM ---- play from memory with *GET ----
-610 PAUSE 60: *GET 0: PAUSE 90
-620 LET start=@FRAMES
-630 FOR t=1 TO gets
-640 FOR p=0 TO pages-1
-650 *GET p
-660 NEXT p
-670 NEXT t
-680 LET frames=@FRAMES-start
-690 LET rateget=INT (pages*gets*60/frames)
-700 REM ---- play with classic MOVE (no new word) ----
-710 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
-720 PAUSE 120: ON ERR GO TO 9900
-730 MOVE "GET",8: PAUSE 90
-740 LET start=@FRAMES
-750 FOR t=1 TO turns
-760 FOR p=8 TO 8+pages-1
-770 MOVE "GET",p
-780 NEXT p
-790 NEXT t
-800 REM ---- the end: both rates on the dark ground ----
-810 LET frames=@FRAMES-start
-820 LET ratemove=INT (pages*turns*60/frames)
-830 ON ERR RESET: PRINT AT 19,1;"Timed by @frames: 60 a second"
-840 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
-850 PRINT AT 18,1;"MOVE ""GET"": ";ratemove;" pages a second   "
-860 LET c$="Drawn once. Played from memory.": GO SUB 9100
-870 GO TO 9990
+600 REM ---- turn slowly with *GET: PAUSE 4 on each page ----
+610 PAUSE 60
+620 FOR t=1 TO slow: FOR p=0 TO pages-1
+630 *GET p: PAUSE 4
+640 NEXT p: NEXT t
+650 REM a new caption on each page, for the timed run
+660 FOR p=0 TO pages-1: *GET p
+670 LET c$="*GET flat out: being timed": GO SUB 9100
+680 *PUT p: NEXT p
+700 REM ---- play from memory with *GET, no pauses ----
+710 *GET 0: PAUSE 90
+720 LET start=@FRAMES
+730 FOR t=1 TO gets
+740 FOR p=0 TO pages-1
+750 *GET p
+760 NEXT p
+770 NEXT t
+780 LET frames=@FRAMES-start
+790 LET rateget=INT (pages*gets*60/frames)
+800 REM ---- play with classic MOVE (no new word) ----
+810 PRINT AT 16,1;"Flat out, with no pauses:"
+820 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
+830 PAUSE 120: ON ERR GO TO 9900
+840 MOVE "GET",8: PAUSE 90
+850 LET start=@FRAMES
+860 FOR t=1 TO turns
+870 FOR p=8 TO 8+pages-1
+880 MOVE "GET",p
+890 NEXT p: NEXT t
+900 REM ---- the end: both rates on the dark ground ----
+910 LET frames=@FRAMES-start
+920 LET ratemove=INT (pages*turns*60/frames)
+930 ON ERR RESET: PRINT AT 19,1;"Timed by @frames: 60 a second"
+940 PRINT AT 16,1;"Flat out, with no pauses:"
+950 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
+960 PRINT AT 18,1;"MOVE ""GET"": ";ratemove;" pages a second   "
+970 LET c$="Drawn once. Played from memory.": GO SUB 9100
+980 GO TO 9990
 8000 REM ---- the 6 faces: 4 corners, the way it points, its ink ----
 8010 DATA 1,3,7,5,-1,0,0,2, 2,4,8,6,1,0,0,4, 1,2,6,5,0,-1,0,3
 8020 DATA 3,4,8,7,0,1,0,6, 1,2,4,3,0,0,-1,5, 5,6,8,7,0,0,1,7

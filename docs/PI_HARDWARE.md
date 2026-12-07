@@ -180,8 +180,9 @@ host about 0.13-0.17 ms a frame in Node on the development computer (`tests/soun
 
 ## The DMA (step M)
 A machine feature (`DMA.md`): nothing of the Pi's own stands behind it, and nothing is Pi-only. In the browser and on a
-Pi 400 the app copies the bytes itself; in an FPGA it is a block in the chip. Simulating a 192K copy took under 1 ms in Node
-on the development computer (`tests/dma-speed.mjs`). **Not tried on a Pi 400.**
+Pi 400 the app copies the bytes itself; in an FPGA it is a block in the chip. In Node on the development computer, simulating
+192K video to video took under 1 ms (`tests/dma-speed.mjs`), and 16K into `$4000-$7FFF`, which goes byte by byte past the
+beam, 0.27 ms in mode 0 and 0.47 ms in mode 2 (the end review's probe). **Not tried on a Pi 400.**
 
 ## Still to do for a boot-from-card machine
 Start at power-on in a full-screen browser; sound without a first click; a folder of games; safe power-off; the

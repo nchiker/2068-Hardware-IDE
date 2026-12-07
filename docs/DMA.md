@@ -24,7 +24,7 @@ address; 8-10 length (0 = nothing to do); 11 must be 0; 12 error code; 13-15 byt
 
 | Place | What | Address |
 |---|---|---|
-| 0 | the 2068's own RAM, whatever is paged over it | `$4000-$FFFF` |
+| 0 | the 2068's own RAM (not what is paged over it) | `$4000-$FFFF` |
 | 1 | added memory | 0 to size-1; bank n starts at n x 8192 |
 | 2 | video memory (needs the SCLD 2) | 0 to 524,287; picture 1 starts at 196,608 |
 | 3 | kept for devices | error 1 |
@@ -74,10 +74,13 @@ measurement of any hardware.
 | 6,912 bytes to the screen | `LDIR` 56.0 / 7.2 | 1.1 / 1.0 |
 | 49,152 bytes to a mode 2 picture | `LDIR` through the window 296.1 / 36.6 | 7.3 / 7.0 |
 | A mode 6 picture to the other (196,608 bytes) | the engine's `*copy` 14.1 / 13.7 | 28.7 / 27.9 |
-| 6,912 bytes from BASIC, in a `FOR` loop | `*get` 9.7 / 2.2 | `*dma` 11.6 / 2.5 |
 
-The engine stays the faster way to copy a rectangle of picture to picture. Simulating a 192K copy took the development
-computer under 1 ms (Node). **Not tried on a Pi 400.**
+From BASIC in a `FOR` loop: `*get n` 9.7 / 2.2 ms, `*dma 0,0,255,16384,6912` 11.6 / 2.5 ms. Both copy by the DMA (1 ms);
+the rest is BASIC reading the statement.
+
+The engine stays the faster way to copy a rectangle of picture to picture. On the development computer (Node), simulating
+192K video to video took under 1 ms; copies into `$4000-$7FFF` go byte by byte past the beam, and 16K took 0.27 ms in
+mode 0 and 0.47 ms in mode 2 (the end review's probe). **Not tried on a Pi 400.**
 
 ## Demo
 **Block copy** (`demos/dma.bas`, on the Demos tab): BASIC copies one character row with `PEEK` and `POKE`, `*dma` brings
@@ -103,7 +106,10 @@ never saved with half a go. (There is no snapshot facility yet.)
 - **The engine:** before a go that touches video memory, the DMA asks it to draw the marked cells, then waits for its
   busy line.
 - **Outside parts:** none new.
-- **Memory:** 448 bytes read and written a screen line, new demand, in the processor's place in the arbitration. On
-  SDRAM it must move words or bursts, not single bytes (`STEP_M_PLAN.md` section 8: the Tang Nano 20K estimate).
+- **Memory:** during a go the DMA takes 448 16-bit slots a line in the processor's place (448 bytes read and written).
+  That is more than the processor at 1x-4x (75-299) and less than at 8x (598), so the worst line in
+  `FPGA_ARCHITECTURE.md` 2.5 is unchanged. At 1x the engine's share during a go falls to about 65% (computed). On 8-bit
+  RAM with one slot a tick a go does not fit. On SDRAM it must move words or bursts, not single bytes
+  (`STEP_M_PLAN.md` section 8: the Tang Nano 20K estimate).
 - **Size:** 400 to 800 LUTs (estimate).
 - **Unknown:** the memory controller and everything about timing on a real board.

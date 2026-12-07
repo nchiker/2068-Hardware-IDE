@@ -49,7 +49,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$00` | signature, `$4C` |
 | `$01` | interface version, `1` |
 | `$02` / `$03` | scratch / the scratch value inverted (read only) |
-| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 DMA, 5 Raspberry Pi, 6 `*` commands (settable speed has no bit: `$09` says it) |
+| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 DMA, 5 Raspberry Pi, 6 `*` commands, 7 storage (settable speed has no bit: `$09` says it) |
 | `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
 | `$0A-$0F` | kept for the machine |
 | `$10-$17` | memory slot registers |

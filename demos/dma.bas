@@ -1,12 +1,14 @@
 10 REM Block copy: *dma copies and fills memory by itself
 20 GO TO 100
-30 REM the roll sits here: BASIC finds early lines sooner
-40 REM view lines first to final of the tall picture, dy a step
-50 FOR y=first TO final STEP dy
-60 *dma 0,y*256,256+24*d,0,45056: *flip: LET d=1-d
-70 NEXT y: RETURN
+30 REM the two loops sit early: BASIC finds early lines sooner
+40 FOR y=first TO final STEP dy: REM roll the tall picture
+50 *dma 0,y*256,256+24*d,0,45056: *flip: LET d=1-d
+60 NEXT y: RETURN
+70 LET f=@FRAMES: FOR i=1 TO 50: REM 50 copies, timed
+80 *dma 0,45056,256+24*d,0,45056
+90 NEXT i: LET f=@FRAMES-f: RETURN
 100 REM ---- the roll's names first (faster), a bright screen ----
-110 LET y=0: LET d=0: LET x=0
+110 LET y=0: LET d=0: LET x=0: LET t$="BLOCK COPY: *DMA"
 120 BORDER 0: PAPER 0: INK 7: BRIGHT 1: CLS
 130 LET b$="                                "
 140 FOR i=0 TO 7: READ v: POKE USR "a"+i,v: NEXT i
@@ -75,24 +77,24 @@
 900 REM ---- keep the town after the sky: two screens tall ----
 910 *dma 256,0,0,45056,45056: PAUSE 90
 1000 REM ---- rise from the sea to the stars and back, twice ----
-1010 LET c$="Two screens tall: *dma, *flip": GO SUB 9100
-1020 *DRAW 1: GO SUB 9100: LET d=1
-1030 FOR n=1 TO 2
-1040 LET first=176: LET final=0: LET dy=-2: GO SUB 50: PAUSE 60
-1050 LET first=0: LET final=176: LET dy=2: GO SUB 50: PAUSE 30
-1060 NEXT n
-1100 REM ---- how fast? 50 copies, timed by @frames ----
-1110 LET f=@FRAMES
-1120 FOR i=1 TO 50
-1130 *dma 0,45056,256+24*d,0,45056
-1140 NEXT i
-1150 LET f=@FRAMES-f: LET r=INT (50*60/f)
-1160 LET c$="45K, copied "+STR$ r+" times a second"
-1170 *flip: LET d=1-d: GO SUB 9100: *DRAW 1-d: GO SUB 9100: *DRAW d
-1180 PAUSE 250
+1010 LET t$="Each step: 45K copied, *flip"
+1020 LET c$="Two screens tall: *dma, *flip": GO SUB 9100
+1030 *DRAW 1: GO SUB 9100: LET d=1
+1040 FOR n=1 TO 2
+1050 LET first=176: LET final=0: LET dy=-2: GO SUB 40: PAUSE 60
+1060 LET first=0: LET final=176: LET dy=2: GO SUB 40: PAUSE 30
+1070 NEXT n
+1100 REM ---- how fast? 50 copies from BASIC, timed ----
+1110 GO SUB 70: LET r=INT (50*60/f)
+1120 REM the copy alone: 4 ticks a byte, 28224 ticks a ms
+1130 LET m=INT (45056*4/28224+.5)
+1140 LET t$="Copy alone: "+STR$ m+" ms (simulator)"
+1150 LET c$="*dma from BASIC: "+STR$ r+" a second"
+1160 *flip: LET d=1-d: GO SUB 9100: *DRAW 1-d: GO SUB 9100: *DRAW d
+1170 PAUSE 250
 1200 REM ---- the end ----
 1210 LET c$="Type LIST to see how"
-1220 GO SUB 9100: *SHOW d: PRINT AT 21,0;PAPER 0;INK 7;c$;
+1220 GO SUB 9100: *SHOW d: PRINT AT 21,0;PAPER 26;INK 7;c$;
 1230 GO TO 9990
 8000 REM ---- the diamond, and the 7 rows' inks ----
 8010 DATA 24,60,126,255,255,126,60,24
@@ -108,7 +110,7 @@
 9010 PRINT AT 21,0;b$;AT 21,0;c$;
 9020 RETURN
 9100 REM ---- title and caption on the two lower lines ----
-9110 PRINT #1;AT 0,0;"BLOCK COPY: *DMA              ";
+9110 PRINT #1;AT 0,0;b$( TO 31);AT 0,0;t$;
 9120 PRINT #1;AT 1,0;b$( TO 31);AT 1,0;c$;
 9130 RETURN
 9200 REM ---- a band across: bottom y, height h, colour v ----

@@ -79,7 +79,7 @@ Time added to one pass of an empty `FOR`/`NEXT` (6.3 ms), FRAMES over 100 passes
 | `PLOT 50,50: DRAW 20,10` | 12.1 | |
 | `CIRCLE 100,80,10` | 513 | stock's code: G does not change it |
 | `PRINT #1;AT 1,6;score` | 11.1 | |
-| `*GET p` in a loop | 71 (14 a second) | about the same (I) |
+| `*GET p` in a loop | 71 (14 a second) | about the same (I; 52 a second in the Flip book since step M, by the DMA) |
 | `MOVE "GET",p` by ON ERR | 125 (8 a second) | the same |
 
 - These are higher than the brief's figures (a `LET` 2.2 ms, `*sprite` 4 ms) because a real line has a sum and a variable or two. **Plan with this table.**
@@ -133,11 +133,11 @@ Other facts found (V):
 | Stage | Caption | Drawn | Time |
 |---|---|---|---|
 | 1 | `Drawing page 3 of 8` (counts) | A wire box turned a little more on each page, white on blue, drawn line by line while you watch; `*PUT p` after each | about 8 s (I; 14 s in the scratch, which worked each corner out twice) |
-| 2 | `*GET plays them: 14 a second` (number measured by the program) | The box turns smoothly, 10 turns. Each page carries its own "page n" mark, so the count spins too | 6 s |
+| 2 | `*GET plays them: 14 a second` (number measured by the program; 52 since step M, by the DMA) | The box turns smoothly, 10 turns. Each page carries its own "page n" mark, so the count spins too | 6 s |
 | 3 | `Classic BASIC: MOVE "GET",n` | The same pages, played by `MOVE` through `ON ERR` | 5 s |
 | 4 | `Same banks, stock ROM: 8 a sec` then `Drawn once. Played from memory.` | The last page stays | end |
 
-- The scratch version ran as written: `*GET` 14 a second, `MOVE "GET"` 8 a second, on one tape (V). After step G `*GET` is about the same: its time is the 6,912-byte copy (I).
+- The scratch version ran as written: `*GET` 14 a second, `MOVE "GET"` 8 a second, on one tape (V). After step G `*GET` is about the same: its time is the 6,912-byte copy (I). Since step M the copy is the DMA's: 52 a second.
 - **Needs:** `rom: 'stock-commands'` and memory. **List:** "Fits * commands, memory. BASIC: 8 pages drawn, then played. *PUT, *GET, MOVE."
 - **BASIC, about 50 lines, plus the MOVE code** (`demos/basic-move.asm`, unchanged, loaded by line 10).
 ```

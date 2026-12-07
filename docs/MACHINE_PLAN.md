@@ -456,8 +456,8 @@ before step D.
    comparison suite and program set must match stock, and `LIST` of keyword-heavy programs, errors in `scroll?`,
    `BREAK`, tape messages must work. This proves doors, stubs, call-outs and copies before any new drawing.
 3. SCLD 2 B; then channels (built small: `OPEN` and `CLOSE` doors, channel doors, a driver table), moved before windows by the owner (2026-11-30); then B2 (windows as streams), C, D, E.
-4. DMA (owner, 2026-11-30; **built as step M, 2026-12-07, after storage**, `DMA.md`): one block-copy part shared by storage, sound, network and picture loading, designed
-   before storage (register range, which memories it reaches, how it waits for the processor and the video chip); then
+4. DMA (owner, 2026-11-30; **built as step M, 2026-12-07, after storage**, `DMA.md`): one block-copy part shared by storage, sound, network and picture loading. It was
+   planned to be designed before storage; it was built after it, with register room kept for storage. Then
    storage, then network (fetching files), both on the channels built in step 3.
 5. Speed, sound, keyboard registers.
 6. Version 3, Timex banks: when the owner asks.
