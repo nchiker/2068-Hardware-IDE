@@ -1,7 +1,8 @@
 # Step I plan: the second AY
 
 Written by the main session, 2026-12-06, from `docs/HANDOFF_AY.md` and a reading of the code and the HOME listing.
-Nothing built yet. Marks: **V** = read in a file, **C** = emulator consensus, **I** = inferred or invented. Not tried on
+**Built (2026-12-06): see the Step I lines at the top of `STATUS.md`.** Marks: **V** = read in a file, **C** = emulator
+consensus, **I** = inferred or invented. Not tried on
 a Pi 400.
 
 ## 0. Agreed and found (V)
@@ -56,7 +57,6 @@ review after I4. Full suite by a Haiku agent (`node tests/run.mjs --all --jobs 6
 Two notes together (about 650 Hz and 434 Hz) for three seconds, then `0 OK` and quiet.
 
 ## 5. How it could be built in an FPGA (not designed or measured)
-A second AY/YM2149-class core in AY mode, the same clock enable (every 16 ticks), its register file addressed from
-`$80-$8F`, an adder with a limit before the sigma-delta output; one more address comparator for the `$0EC8` door. The
-core to use and its licence: to be checked in I4. Outside parts: none new. Pi 400: more host work per sample; sound
-over HDMI untested.
+Written up in `FPGA_ARCHITECTURE.md` 3.8: the second core and its registers, the `$0EC8` comparator, the second write
+path into the stock chip's registers at start-up, and the two cores looked at with their licences. Outside parts: none
+new. Pi 400: more host work per sample; sound over HDMI untested.

@@ -148,6 +148,10 @@ On the Pi (**untested steps**): unpack `ts2068-lab` and in it run `python3 tools
 ## The RAM disk `m:` (E6)
 `m:` is a second volume held in RAM by the storage part's host: on the Pi the page or the bridge's host keeps it in memory, so nothing is written to the card or the files folder, and it is empty when the machine is switched off (`FORMAT "m:";n` makes it again). It is limited to 1 MB. In a machine with an FPGA the helper (an outside microcontroller such as an RP2350, as the TS-Pico uses, or an ESP32) holds it; an RP2350's 520 KB of SRAM would need QSPI PSRAM for an `m:` above about 256 KB (I: not checked against a datasheet). **Not tried on a Pi 400.**
 
+## The second AY (step I)
+Nothing of the Pi's own: the second chip is worked out by the app and added to the first chip's sound before it goes to the browser's audio. It costs the
+host about 0.13-0.17 ms a frame in Node on the development computer (`tests/sound2-speed.mjs`). Sound over HDMI is untested. **Not tried on a Pi 400.**
+
 ## Still to do for a boot-from-card machine
 Start at power-on in a full-screen browser; sound without a first click; a folder of games; safe power-off; the
 card image recipe. All need the Pi to try properly.

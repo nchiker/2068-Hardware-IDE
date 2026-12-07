@@ -6,7 +6,7 @@ recommendations (2026-11-28; `HARDWARE_CONTROL_REVIEW.md`). **The two port numbe
 the other stores nothing but reads bit 7 low unless the high byte is `$FF` (that machine's own; cause unknown). The
 ports stand. For the FPGA machine nothing changes (it decodes its own ports). **Spare port: `$6F`** (clean on both machines; `$37` reads bit 7 low on machine A, as its `$27` does: that machine pulls bit 7 on reads of ports with address bit 3 = 0). A plug-in for a real 2068 would prefer ports with bit 3 = 1. **Built (2026-11-29):** the port pair, `$00-$07`, the empty
 memory slots, never-delayed ("Successor") timing, added memory, the first SCLD 2 modes (`SCLD2.md`) and the
-Raspberry Pi part (`PI_HARDWARE.md`). **Not built:** speed, sound, keyboard, "Add-on" timing.
+Raspberry Pi part (`PI_HARDWARE.md`). **Not built:** keyboard, "Add-on" timing.
 
 New parts (memory, video, sound, keyboard, speed) are found and controlled through one pair of ports and a set
 of 8-bit registers. The idea follows the Spectrum Next's (`IDEAS_SPECNEXT.md`); the numbers are our own.
@@ -64,7 +64,8 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$38-$3F` | high byte of each slot's bank number, slots 0-7 (below, "Memory") |
 | `$30-$37` | the `*` command hardware (`COMMANDS.md`) |
 | `$40-$7F` | video **control** only (`SCLD2.md`). Video memory is reached through memory slots (banks `$E0-$E5`) or index and data registers |
-| `$80-$9F` | sound |
+| `$80-$8F` | **the second AY (built, step I): register r of the chip is `$80+r`**, read and write (`COMMANDS.md`, "`*sound`") |
+| `$90-$9F` | kept for sound (read 0). The stock AY is not mirrored here |
 | `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |
 | other | free |
 

@@ -93,7 +93,7 @@ What each block is, with its source:
 | Register ports | `$27` selects, `$2F` data; low address byte only | `HARDWARE_CONTROL.md:20` (V) | not designed |
 | Memory controller | 8K slots, two-byte bank numbers, stock paging under them | `HARDWARE_CONTROL.md:93` (V); `MACHINE_PLAN.md:169-179` (V) | not designed |
 | Storage block and helper | registers `$C0-$CF`, buffers, mailbox; the helper does SD and FAT | `STORAGE.md:82-102` (V) | not designed; handshake open |
-| Two AYs | stock AY at 1.764 MHz; a second at `$80-$9F`, each register its own | TM:425 (V); `MACHINE_PLAN.md:419-422` (V) | second AY not built in the simulator (`core/config.js:26`, V) |
+| Two AYs | stock AY at 1.764 MHz; a second at `$80-$9F`, each register its own | TM:425 (V); `MACHINE_PLAN.md:419-422` (V) | second AY built in the simulator (`core/sound.js`, step I; 3.8) |
 | Keyboard | stock matrix plus new keys at `$20-$23` | `HARDWARE_CONTROL.md:61` (V) | not designed |
 | Video out | two output lines per 2068 line | `FEASIBILITY_REVIEW.md:24-26` (V) | not designed |
 | DMA | block copies without the CPU | `MACHINE_PLAN.md:28` (V) | planned, deferred; not in the simulator |
@@ -491,6 +491,22 @@ data, one access too late to show another bank's byte in the same fetch (I). Com
 | HDMI from an RP2350 fed finished lines | | `GROUP_SPEC_SUMMARY.md:99-100` (V) | a second fast link and the same odd timing; nothing saved | I |
 
 DVI carries no sound. HDMI sound needs data islands: perhaps 1,000 to 1,500 more LUTs (I).
+
+### 3.8 The second AY (built in the simulator, step I; not designed, synthesised or measured)
+- **In the FPGA:** a second AY/YM2149-class core with the first one's clock enable (every 16 ticks, 1.764 MHz). Its register file is written and read
+  as hardware registers `$80-$8F` (the register number is the low four bits; no bus-style address latch is needed). An adder per channel pair, or one
+  adder after the two cores, with a limit, ahead of the sigma-delta output. One more address comparator on instruction fetches for `$0EC8`.
+- **A second write path into the stock AY's registers.** At a start-up (`$0D31`) the hardware, not the processor, may write the stock chip's register
+  7 (OR `$3F`) and clear registers 8-10 for channels on the envelope, without changing the chip's selected register. It needs "is it sounding": for each
+  channel, volume bit 4, or volume bits 0-3 non-zero with its tone or noise bit in register 7 clear. With both AYs inside the FPGA this is a few gates
+  and a multiplexer on the register write port. With a real outside AY chip it would have to select register 7 on the bus and so lose the program's
+  chosen register: so the AY is inside the FPGA.
+- **Cores seen (their GitHub pages read 2026-12-06; neither synthesised, tried or compared):** JT49 (`github.com/jotego/jt49`, Verilog, YM2149
+  compatible, GPL-3.0) and `github.com/dnotq/ym2149_audio` (VHDL, YM2149, BSD-3-Clause). Neither page describes an AY-3-8912 mode: the read-back
+  masks, the 16 volume steps and the envelope of the AY would have to be checked and probably added (I). The licence choice is the owner's.
+- **Outside parts:** none new. **Memory and timing:** two sets of 16 registers in logic; no RAM; nothing near a timing limit expected (I).
+- **Unknown:** the real size of a chosen core (the table's 800 to 1,200 LUTs for two is I), how the sum should be levelled on real audio hardware.
+- **Pi 400:** more work per sample in the simulator (about 0.13-0.17 ms a frame in Node on the development computer). Not tried on a Pi 400.
 
 ## 4. FPGA sizing
 

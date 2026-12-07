@@ -28,7 +28,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | DMA | block copies between memory, banks, video memory and devices, without the processor | (used by other parts; machine code) | planned, before storage |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
 | Network | files from the web | `*fetch` | allowed (fetch only); planned |
-| Sound | a second sound chip | `*sound` | planned |
+| Sound | a second sound chip | `*sound` | built (step I) |
 | Speed | 1x to 8x, set by software | `*speed` | panel built |
 | Keyboard, joystick | PC-style keyboard; new keys readable; joystick as stock | (automatic) | layout drawn |
 | Pins, clock, temperature, later I2C, SPI, serial, mouse | | `*` words | pretend Pi built |
@@ -422,6 +422,8 @@ browser fetches (sites must allow it); Pi: the bridge; FPGA: an outside Wi-Fi mo
 A second AY at `$80-$9F`, **each of its registers a hardware register of its own** (no shared chip select an
 interrupt music player could disturb). Stock AY and its joystick port unchanged. `*sound chip,register,value`.
 `NEW` silences both. FPGA: AY cores exist.
+**Built (step I, `STEP_I_PLAN.md`, `COMMANDS.md`):** registers `$80-$8F` (`$90-$9F` kept); `*sound` takes several register,value pairs; "no shared select"
+is only half true, as `$2F` goes through `$27`, which can at least be read back; quiet at every report as the stock chip is.
 
 ### 4.11 Speed
 `*speed n`, `$08`/`$09`, the slow door. Test: the comparison suite at 2x, 4x, 8x.

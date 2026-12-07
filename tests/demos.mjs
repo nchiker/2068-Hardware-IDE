@@ -4,6 +4,7 @@
 import { startDemo, until, said, save, text, run, tapeOf, demoOf, slotsFor } from './demos-lib.mjs';
 import { createMemoryDisk } from '../core/storage-part.js';
 import { enter } from './commands-lib.mjs';
+import { RATE, pitch, still } from './sound-lib.mjs';
 import { checker, homeRom } from './lib.mjs';
 
 const { check, done } = checker();
@@ -228,6 +229,49 @@ if (only('speed')) {
     check('and the speed is back at the panel\'s at the end', m.bus.base === 8);
     save(m, 'demos', 'speed-8x');
   }
+}
+// ---- Two chips ---------------------------------------------------------------------------------------------------------------
+if (only('chips')) {
+  const demo = demoOf('chips'), s = slotsFor(demo);
+  check('Two chips: asks for the * commands and loads from c:', s.rom === 'stock-commands' && demo.onC === 'chips');
+  const m = startDemo('chips', { frames: 5 });
+  m.sound.listen(RATE);
+  // Every frame: the caption on the screen, and which channels are moving (a tone or the drum).
+  const stages = [['one', /Chip 1 alone, played by SOUND/], ['two', /Chip 2 alone, by \*sound 2/], ['both', /Both at once: six voices/], ['last', /\*sound 1 or 2, register, value/]];
+  const heard = Object.fromEntries(stages.map(([name]) => [name, Object.fromEntries(['a', 'b', 'c', 'a2', 'b2', 'c2'].map((n) => [n, []]))]));
+  const seen = [], shot = new Set();
+  let stage = null, frames = 0, inStage = 0, ended = false, screens = {};
+  for (; frames < 6000 && !ended; frames++) {
+    run(m, 1);
+    const chunk = m.sound.take();
+    if (frames % 3 === 0) {
+      const t = flat(m), now = stages.find(([, re]) => re.test(t))?.[0] ?? null;
+      if (now !== stage) { stage = now; inStage = 0; if (now) seen.push(now); }
+      ended = /0 OK, 9990/.test(t);
+      screens[stage] = t;
+    }
+    inStage++;
+    // The first 40 frames of a stage clear the score and set the chips up.
+    if (stage && stage !== 'last' && inStage > 40) for (const n of Object.keys(heard[stage])) for (let j = 0; j < chunk.n; j++) heard[stage][n].push(chunk[n][j]);
+    if ((stage === 'one' || stage === 'two' || stage === 'both') && inStage === 220 && !shot.has(stage)) { shot.add(stage); save(m, 'demos', `chips-${stage}`); }
+  }
+  check('the captions in order: chip 1 alone, chip 2 alone, both, then how to write it', seen.join() === 'one,two,both,last', seen.join());
+  const moves = (name) => ['a', 'b', 'c', 'a2', 'b2', 'c2'].filter((n) => !still(heard[name][n])).join();
+  check('chip 1 alone: only the first chip\'s three channels sound', moves('one') === 'a,b,c', moves('one'));
+  check('chip 2 alone: only the second chip\'s three channels sound', moves('two') === 'a2,b2,c2', moves('two'));
+  check('both: all six channels sound', moves('both') === 'a,b,c,a2,b2,c2', moves('both'));
+  // The first chord's bass (period 843) and the tune's first note, E (period 167).
+  const bass = pitch(heard.one.a.slice(0, RATE / 2)), tune = pitch(heard.two.a2.slice(0, RATE / 4));
+  check('the bass is a C (about 131 Hz) and the tune starts around E to F (660 to 700 Hz)', Math.abs(bass - 131) < 4 && tune > 650 && tune < 790, `${bass.toFixed(1)} ${tune.toFixed(1)}`);
+  check('the screen says which chip is which', /CHIP 2, new: tune and drum/.test(screens.both) && /CHIP 1, stock: chords/.test(screens.both) && /A stock 2068 has one/.test(screens.both));  // the title bar is inverse: seen in the PNG
+  check('it ends by itself with "0 OK" and says both go quiet', ended && /Both go quiet when this ends/.test(flat(m)), flat(m).slice(-200));
+  console.log(`      ${(frames / 60).toFixed(0)} s from the load to the end`);
+  run(m, 5);
+  m.sound.listen(RATE);
+  const after = { a: [], a2: [] };
+  for (let i = 0; i < 20; i++) { m.runFrame(); const chunk = m.sound.take(); if (i > 2) for (const n of ['a', 'a2']) after[n].push(...chunk[n].subarray(0, chunk.n)); }
+  check('and both are quiet', still(after.a) && still(after.a2));
+  save(m, 'demos', 'chips-end');
 }
 
 done();
