@@ -11,7 +11,18 @@ const romFile = (name) => readFileSync(new URL(`../roms/${name}`, import.meta.ur
 export const videoRom = { image: new Uint8Array(romFile('ts2068-0-video.rom')), bank: new Uint8Array(romFile('screen-bank.bin')),
   bigBanks: [new Uint8Array(romFile('screen-bank-64x24.bin')), new Uint8Array(romFile('screen-bank-64x48.bin'))], table: JSON.parse(romFile('video-doors.json')) };
 
-export const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
+// Painting is most of a frame's time in the big modes. A test that looks at the picture only between runs calls
+// paintLastOnly(): then only the last PAINTED frames of a longer run are painted. The beam moves and the machine answers
+// the same either way (core/raster.js); what frame() gives after a run is the same.
+const PAINTED = 3;
+let sparing = false;
+export const paintLastOnly = () => { sparing = true; };
+export const run = (m, n) => {
+  for (let i = 0; i < n; i++) {
+    if (sparing && n > PAINTED) m.video.videoOn = i >= n - PAINTED;
+    m.runFrame();
+  }
+};
 export const hold = (m, names) => { for (const name of names) { const { row, bit } = MATRIX_KEY[name]; m.keyboard.matrix[row] &= ~(1 << bit); } };
 export const release = (m) => m.keyboard.matrix.fill(0x1F);
 export function chord(m, names) { hold(m, names); run(m, 6); release(m); run(m, 6); }

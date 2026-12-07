@@ -6,13 +6,14 @@
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { DOOR, FN_ENTRY } from '../core/command-hw.js';
-import { machine, type, chord, run, text } from './commands-lib.mjs';
+import { machine, type, chord, run, text, paintLastOnly } from './commands-lib.mjs';
 import { ENTER, BREAK } from './rom-compare/keymap.mjs';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
 import { homeRom, checker, screenText } from './lib.mjs';
 import { save } from './motion-lib.mjs';
 
 const { check, done } = checker();
+paintLastOnly();
 const built = buildCommands(homeRom);
 const SLOTS = { speed: 1, memory: 'plus-128k', video: 'scld2' };
 const TWICE = { ...SLOTS, speed: 2 }, FASTEST = { ...SLOTS, speed: 8 };

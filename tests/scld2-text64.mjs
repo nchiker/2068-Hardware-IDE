@@ -6,7 +6,7 @@
 // Needs sjasmplus and the movable stock source (node tools/rom/movable.mjs), for the build checks.
 "use strict";
 import { readFileSync } from 'node:fs';
-import { machine, enter, run, text, chord, type } from './commands-lib.mjs';
+import { machine, enter, run, text, chord, type, paintLastOnly } from './commands-lib.mjs';
 import { ENTER, BREAK } from './rom-compare/keymap.mjs';
 import { homeRom, checker } from './lib.mjs';
 import { SCREEN_X, SCREEN_Y, FRAME_W } from '../core/raster.js';
@@ -15,6 +15,7 @@ import { build } from '../rom-video/build.mjs';
 import { testProgram, toTap } from '../tools/make-tape.mjs';
 
 const { check, done } = checker();
+paintLastOnly();
 const rom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
 const fitted = (mode) => { const m = machine(rom, { memory: 'plus-128k', video: 'scld2' }); if (mode !== undefined) enter(m, `*mode ${mode}`); return m; };
 

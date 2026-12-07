@@ -8,7 +8,7 @@
 // simulated tape each way). Modes 3, 5 and 6 tape-time speed figures are those already measured (not re-run).
 "use strict";
 import { readFileSync } from 'node:fs';
-import { machine, enter, run, type, chord, text, hold, release } from './commands-lib.mjs';
+import { machine, enter, run, type, chord, text, hold, release, paintLastOnly } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
 import { toTap } from '../tools/make-tape.mjs';
 import { TICKS_PER_VT } from '../core/clock.js';
@@ -17,6 +17,7 @@ import { FRAME_W, SCREEN_X, SCREEN_Y } from '../core/raster.js';
 import { checker } from './lib.mjs';
 
 const { check, done } = checker();
+paintLastOnly();
 const TAPE = new Set((process.env.TAPE_MODES ?? '').split(',').filter(Boolean).map(Number));   // modes done on real tape instead of c:
 const via = (mode) => (TAPE.has(mode) ? '' : 'c:');
 // A file with a foreign stock CODE block first, as the tape loads have (picin must skip a block that is not asked for).

@@ -2,12 +2,13 @@
 // the report rule), F2 *camera, F3 sprites. Success is looked at on the FRAME (screen x, y and colour), and key frames are saved as
 // PNGs under out/motion-words/ to be looked at.   node tests/motion-words.mjs
 "use strict";
-import { machine, enter, type, chord, run, text } from './commands-lib.mjs';
+import { machine, enter, type, chord, run, text, paintLastOnly } from './commands-lib.mjs';
 import { BREAK, ENTER } from './rom-compare/keymap.mjs';
 import { checker } from './lib.mjs';
 import { fitted, shows, colourOf, count, save, rom } from './motion-lib.mjs';
 
 const { check, done } = checker();
+paintLastOnly();
 const T = 'motion-words';
 const BLUE = colourOf(1), RED = colourOf(2), WHITE = colourOf(7), BLACK = colourOf(0);
 const lineOf = (m) => text(m);
