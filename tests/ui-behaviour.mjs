@@ -8,7 +8,7 @@ import { checker } from './lib.mjs';
 
 const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
-const browser = await startBrowser({ outDir: path('../out/ui') });
+const browser = await startBrowser({ outDir: path('../out/ui-behaviour') });
 const evaluate = browser.evaluate;
 const text = (id) => evaluate(`document.getElementById('${id}').textContent`);
 const active = () => evaluate(`document.activeElement === document.body ? 'body' : (document.activeElement.id || document.activeElement.tagName)`);
@@ -177,8 +177,8 @@ await evaluate(`document.getElementById('stage').dispatchEvent(new Event('pointe
 
 // ---- long errors can be read ------------------------------------------------------------------------------------------------------------------
 await browser.size(390, 740); await sleep(300);
-writeFileSync(path('../out/ui/not-a-tape.md'), 'Not a tape and not a cartridge.\n');
-await browser.choose('#file', path('../out/ui/not-a-tape.md'));
+writeFileSync(path('../out/ui-behaviour/not-a-tape.md'), 'Not a tape and not a cartridge.\n');
+await browser.choose('#file', path('../out/ui-behaviour/not-a-tape.md'));
 await sleep(500);
 const err = await evaluate(`(() => { const m = document.getElementById('message'), b = m.getBoundingClientRect(); return { cls: m.className, h: b.height, left: b.left, right: b.right, full: m.textContent }; })()`);
 check('a long error opens over the picture, wrapped, so all of it can be read', err.cls.includes('error') && err.h > 40 && err.left >= 0 && err.right <= 390.5 && err.full.includes('use a .dck'), JSON.stringify(err));
@@ -186,7 +186,7 @@ await browser.shot('long-error-390');
 await browser.size(1366, 768);
 
 // ---- saved files are named after the machine ---------------------------------------------------------------------------------------------------
-const downloads = path('../out/ui/downloads');
+const downloads = path('../out/ui-behaviour/downloads');
 rmSync(downloads, { recursive: true, force: true }); mkdirSync(downloads, { recursive: true });
 await browser.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
 await choose('rom', 'stock-commands'); await yes(); await choose('speed', '4');

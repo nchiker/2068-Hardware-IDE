@@ -1,5 +1,6 @@
 // The page, in headless Chrome: it boots, takes typing, makes sound, loads a tape, a cartridge and a ROM,
 // remembers them, and fits the window without scrolling.      node tests/page.mjs
+// What is timed by the wall clock (real speed, no freeze) is in tests/page-speed.mjs.
 // Screenshots go to out/page/.
 import { readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,12 @@ const drawn = `(() => { const d = lab.frame.getContext('2d').getImageData(0, 0, 
 // A change that restarts the machine asks first when something was typed: these answer yes, as a person would.
 const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) { await browser.click('#ask-yes'); return true; } return false; };
 const press = async (selector) => { await browser.click(selector); await answerYes(); };
+// A demo's button: the app fetches the tape before it asks, so on a busy computer the question can come late.
+const pressDemo = async (id) => {
+  await browser.click(`#demo-${id}`);
+  await browser.waitFor(`!document.getElementById('ask').hidden || lab.typing || lab.watching`, 15000);
+  await answerYes();
+};
 const lookAt = async (name) => { await browser.click('#tab-look'); await browser.click(`#tab-${name}`); };
 
 await browser.open();
@@ -38,10 +45,6 @@ check('the stock ROM boots', await screenHas('Timex Computer'));
 check('the picture is drawn on the canvas', await browser.waitFor(`${drawn} >= 2`));
 
 check('sound is running', await browser.waitFor('lab.soundRunning'));
-const speed = await (async () => { const a = await browser.evaluate('[lab.stats.frames, performance.now()]'); await sleep(4000);
-  const b = await browser.evaluate('[lab.stats.frames, performance.now()]'); return (b[0] - a[0]) / ((b[1] - a[1]) / 1000) / 60.1145; })();
-check('it runs at real speed', speed > 0.95 && speed < 1.05, `${(speed * 100).toFixed(1)}%`);
-
 // Real key presses: PRINT "Hi" and ENTER
 for (const [key, code, text, modifiers] of [['p', 'KeyP', 'p'], ['"', 'Quote', '"', 8], ['H', 'KeyH', 'H', 8], ['i', 'KeyI', 'i'], ['"', 'Quote', '"', 8]]) await browser.key(key, code, { text, modifiers });
 await browser.key('Enter', 'Enter', { text: '\r' });
@@ -66,7 +69,7 @@ for (let i = 0; i < 12; i++) await browser.key('Backspace', 'Backspace', { holdM
 // A tone: written straight to the sound chip, as BASIC's sound keywords are awkward to type from a test.
 const audibleBefore = await browser.evaluate('lab.stats.audible');
 await browser.evaluate(`(() => { const s = lab.machine.sound, t = lab.machine.bus.ticks; for (const [r, v] of [[0, 100], [1, 0], [7, 0x3E], [8, 15]]) { s.portWrite(0xF5, r, t); s.portWrite(0xF6, v, t); } return 1; })()`);
-await sleep(1000);
+await browser.waitFor(`lab.stats.audible > ${audibleBefore + 30}`, 10000);       // in time or not: tests/page-speed.mjs
 const audibleAfter = await browser.evaluate('lab.stats.audible');
 check('a tone reaches the sound output', audibleAfter - audibleBefore > 30, `${audibleAfter - audibleBefore} frames with sound`);
 
@@ -137,21 +140,6 @@ const map = await browser.waitFor(`document.getElementById('map').textContent.in
 check('the memory map shows ROM, screen RAM and where delays apply', /HOME ROM.*RAM · screen delayed.*C000/.test(map), map);
 check('the status says how much processor time is to spare', await browser.waitFor(`document.getElementById('status').textContent.includes('to spare')`, 5000),
   `${(await browser.evaluate('lab.spare')).toFixed(1)}x at 4x in headless Chrome`);
-
-// The experimental 8x, with the picture drawn and sound playing.
-// Switching must not freeze the page, although the boot check runs then: watch the longest gap between ticks.
-await browser.evaluate(`(() => { globalThis.gap = 0; let last = performance.now(); globalThis.gapTimer = setInterval(() => { const now = performance.now(); gap = Math.max(gap, now - last); last = now; }, 10); return 1; })()`);
-await choose('speed', '8');
-await browser.waitFor(`document.getElementById('boots').textContent === 'ROM starts: yes'`);
-const longest = await browser.evaluate('(clearInterval(gapTimer), gap)');
-check('switching to 8x never freezes the page for long, boot check included', longest < 250, `longest pause ${longest.toFixed(0)} ms`);
-await sleep(2000);                                           // let the sound queue settle
-const a8 = await browser.evaluate('[lab.stats.frames, performance.now()]');
-await sleep(5000);
-const b8 = await browser.evaluate('[lab.stats.frames, performance.now()]');
-const at8 = (b8[0] - a8[0]) / ((b8[1] - a8[1]) / 1000) / 60.1145;
-check('at 8x the page still keeps real time (stock ROM waiting)', at8 > 0.95 && at8 < 1.05, `${(at8 * 100).toFixed(1)}%, ${(await browser.evaluate('lab.spare')).toFixed(1)}x to spare`);
-await choose('speed', '4');
 
 // Save the machine, change it, open the saved file again.
 const downloads = path('../out/page/downloads');
@@ -259,13 +247,13 @@ await browser.size(1366, 768);
 await browser.click('#stock-picture');
 check('and back to the stock picture', await browser.waitFor(`lab.machine.added.video.mode === 0 && ${drawn} < 20`));
 await browser.click('#tab-demos');
-await press('#demo-colours');
+await pressDemo('colours');
 check('the colour demo runs with one click', await browser.waitFor(`lab.machine.added.video.mode === 2 && lab.machine.added.memory.slots[5] !== 255`, 90000));
 await choose('video', 'scld');
-await press('#demo-memory');
+await pressDemo('memory');
 check('the memory demo fits memory and the * commands (for c:) and runs with one click', await browser.waitFor(`lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'`) && await screenHas('The Z80 sees 64K', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await browser.click('#tab-demos');
-await press('#demo-flipbook');
+await pressDemo('flipbook');
 check('the BASIC demo chooses the * commands by itself and its file is put on c:', await browser.waitFor(`lab.slots.rom === 'stock-commands' && document.getElementById('rom').value === 'stock-commands'`, 10000));
 check('and starts by itself (the whole run, untouched, is in tests/demos-page.mjs)', await screenHas('Drawing page 1 of 6', 90000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 check('... FLIPBOOK.TAP is on c: (the Media tab lists it)', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'FLIPBOOK.TAP'))`));
@@ -337,7 +325,7 @@ check('the Video tab says what the chip was told and how much it followed', awai
 await browser.click('#stock-picture');
 check('"Stock picture" shows the stock screen', await browser.waitFor('lab.machine.added.video.mode === 0') && await screenHas('0 OK, 0:1', 5000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await browser.click('#tab-demos');
-await press('#demo-video-basic');
+await pressDemo('video-basic');
 check('the SCLD 2 BASIC demo starts with one click and reaches mode 2 (the whole run, untouched, is in tests/demos-page.mjs)', await browser.waitFor('lab.machine.added.video.mode === 2', 60000) && await screenHas('*MODE 2', 20000), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 await sleep(600);
 await browser.shot('mode2-demo');

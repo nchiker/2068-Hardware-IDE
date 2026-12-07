@@ -1,13 +1,13 @@
 // The look of the page, in headless Chrome: the layout at seven window sizes (nothing scrolls, the picture is 4:3 and as
 // large as the room allows), the narrow window's drawer and its More menu, no control moving when a choice changes,
 // the colours (borders, light and dark), and the picture in mode 6 (640 x 480).      node tests/ui-layout.mjs
-// Screenshots go to out/ui/ (light and dark, every size, every tab).
+// Screenshots go to out/ui-layout/ (light and dark, every size, every tab).
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
 import { checker } from './lib.mjs';
 
 const { check, done } = checker();
-const browser = await startBrowser({ outDir: fileURLToPath(new URL('../out/ui', import.meta.url)) });
+const browser = await startBrowser({ outDir: fileURLToPath(new URL('../out/ui-layout', import.meta.url)) });
 const evaluate = browser.evaluate;
 const SIZES = [[1920, 1080], [1366, 768], [1280, 650], [1024, 600], [941, 700], [800, 600], [390, 740]];
 const DESKTOP = (w) => w > 600;

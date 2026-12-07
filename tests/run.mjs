@@ -8,9 +8,8 @@
 //   node tests/run.mjs --list UNIT    the files a unit depends on (nothing is run)
 //   add --force to run a test again although nothing it depends on has changed
 //   add --jobs N to run up to N tests at once (default 1: one at a time, in the order listed). --jobs alone, with no
-//   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (speed tests and anything that
-//   measures the wall clock) run by themselves, after all the others. Tests with the same `group` never run together
-//   (the browser tests: they share out/ui, and each starts a Chrome and a server). A test with workers of its own
+//   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (anything timed by the wall
+//   clock) run by themselves, after all the others. Of the browser tests two run together; of another `group`, one. A test with workers of its own
 //   (rom-compare, rom-compare-video, programs) then runs 2 of them and counts as 2 of the N. The console shows each
 //   test's result as one line when it finishes.
 // Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
@@ -62,8 +61,8 @@ const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
 const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
 // uses: the files and folders named for the unit (beside its file and its imports).
-// alone: true -> runs with nothing else running (speed tests; anything timed by the wall clock). group: 'x' -> never together
-// with another test of group x. only: true -> not in --all (run by name and by --everything).
+// alone: true -> runs with nothing else running (only for what is timed by the wall clock; a speed test that counts the
+// 2068's own frames is not). group: 'x' -> at most GROUP_SIZE[x] (or 1) of group x together. only: true -> not in --all (run by name and by --everything).
 // skip: files the imports would bring that this unit never loads. names: folders whose committed file NAMES count.
 // cache: true -> given --cache STOCK_CACHE (not with --everything). after: 'x' -> not before x has finished, if x is to run.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
@@ -73,7 +72,8 @@ const WORKERS = 2;
 const workers = (t) => ({ ...t, weight: WORKERS });
 // The stock comparisons keep the reference's results there (docs/TEST_SPLIT_PLAN.md 2.3); delete the folder at will.
 const STOCK_CACHE = 'out/stock-cache';
-const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), but ui-layout and ui-behaviour share out/ui
+const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), each test with its own out/ folder
+const GROUP_SIZE = { [BROWSER]: 2 };
 // One unit for each demo a demo test has checks for: the ids are the only('id') of the file, and must be demos of app/lab.js.
 function perDemo(file, uses, extra = {}) {
   const ids = [...readFileSync(join(ROOT, `tests/${file}.mjs`), 'utf8').matchAll(/\bonly\('([\w-]+)'\)/g)].map((m) => m[1]);
@@ -97,7 +97,7 @@ const TESTS = {
   // Step D3: PLOT, DRAW, CIRCLE, POINT, ATTR, SCREEN$ in modes 3-6, against stock's in mode 0 (about 1 min).
   'scld2-draw64': test(TYPED),
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
-  'scld2-draw64-speed': alone(test(TYPED)),
+  'scld2-draw64-speed': test(TYPED),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
   'scld2-old': test(MACHINE),
   // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
@@ -116,12 +116,12 @@ const TESTS = {
   // The step F fresh review's fixes (M1 sprite go, L1 stack, L3 shape and the view), step G.
   'motion-fresh': test(TYPED),
   'motion-flip': test(TYPED),
-  'fast-speed': alone(test(TYPED)),
+  'fast-speed': test(TYPED),
   'fast-numbers': test([...TYPED, 'tests/fast-numbers.expected.json']),
   'channels': test(TYPED),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
-  'storage-speed': alone(test([...TYPED, 'tests/storage-speed.asm', 'demos/storage.inc'])),
+  'storage-speed': test([...TYPED, 'tests/storage-speed.asm', 'demos/storage.inc']),
   // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
   'storage-pi': test(MACHINE),
   // The demos clicked in the page: not core and not the command ROM, demos:ID runs the same demo on the same core and bytes.
@@ -141,21 +141,22 @@ const TESTS = {
   'open-files': test(TYPED),
   // Step E6: m:, the RAM disk, a second volume in the storage part (register $CD, command 10); FORMAT "m:";n.
   'ram-disk': test(TYPED),
-  'ram-disk-speed': alone(test(TYPED)),
-  'open-speed': alone(test(TYPED)),
-  'tape-door-speed': alone(test(TYPED)),
+  'ram-disk-speed': test(TYPED),
+  'open-speed': test(TYPED),
+  'tape-door-speed': test(TYPED),
   // The shipped roms/commands.bin is the build of the sources.
   'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
   'windows-picture': test(TYPED),
-  'scld2-window-speed': alone(test(TYPED)),
+  'scld2-window-speed': test(TYPED),
   'commands': test(TYPED),
   'commands-more': test(TYPED),
   'added': test([...MACHINE, ...tapes('scld2-colours'), 'tests/memory-banks.tap']),
-  'page': alone({ ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
-    ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER }),
-  'sound-margin': alone(test(MACHINE)),
+  'page': { ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
+    ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER },
+  'page-speed': alone({ ...test(PAGE), group: BROWSER }),
+  'sound-margin': test(MACHINE),
   'ui-layout': { ...test([...PAGE, ...tapes('memory')]), group: BROWSER },
   'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
   'lab': test([...MACHINE, 'app', 'demos']),
@@ -183,7 +184,7 @@ const TESTS = {
   'speed-cmd': test(TYPED),
   // Step J (docs/STEP_J_PLAN.md): the "@" functions, typed with real keys.
   'functions': test(TYPED),
-  'functions-speed': alone(test(TYPED)),
+  'functions-speed': test(TYPED),
   'slow-door': test(TYPED),
   'keyboard': test([...MACHINE, ...LEAP, 'app', 'keyboard']),
   'z80-own': test(CORE),
@@ -338,12 +339,12 @@ const together = jobs > 1 ? names.filter((n) => !TESTS[n].alone).sort((a, b) => 
 const aloneLast = jobs > 1 ? names.filter((n) => TESTS[n].alone) : [];
 async function pool(queue, limit) {
   const running = new Map();                                  // name -> promise
-  const busyGroups = () => new Set([...running.keys()].map((n) => TESTS[n].group).filter(Boolean));
+  const full = (group) => group && [...running.keys()].filter((n) => TESTS[n].group === group).length >= (GROUP_SIZE[group] ?? 1);
   const places = (n) => Math.min(limit, TESTS[n].weight ?? 1);
   while (queue.length || running.size) {
-    const groups = busyGroups(), free = limit - [...running.keys()].reduce((sum, n) => sum + places(n), 0);
+    const free = limit - [...running.keys()].reduce((sum, n) => sum + places(n), 0);
     const waits = (n) => TESTS[n].after && (queue.includes(TESTS[n].after) || running.has(TESTS[n].after));
-    const at = queue.findIndex((n) => places(n) <= free && !waits(n) && (!TESTS[n].group || !groups.has(TESTS[n].group)));
+    const at = queue.findIndex((n) => places(n) <= free && !waits(n) && !full(TESTS[n].group));
     if (at >= 0) {
       const [name] = queue.splice(at, 1);
       running.set(name, runOne(name).then(() => running.delete(name)));
