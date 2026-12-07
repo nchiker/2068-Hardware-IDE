@@ -21,7 +21,7 @@ This serves the app on your computer only and opens it in your browser. No packa
     so delays at higher speeds are an assumption); **Memory** (48K, +128K, +512K, +1,792K), **Video**, **Extras**;
     a box that says what differs from a stock TS2068; **Stock machine** (a true stock 2068 with nothing in it),
     **Save…** (the file is named after the machine) and **Open…**.
-  - **Demos:** ten demos with their own names. Each fits what it needs and restarts the machine.
+  - **Demos:** twelve demos with their own names. Each fits what it needs and restarts the machine.
   - **Look:** **Memory** (what the processor sees now, one square per added 8K bank), **Video** (a cost estimate,
     **Test picture**, **Stock picture**, the live colour count, Red/Green/Blue sliders and the palette) and **Pi**.
   - **Compare:** machine A (yours) against machine B (a 48K stock machine with another speed or video delays), one
@@ -55,7 +55,7 @@ Pick **Memory** and **Video**, or press a demo on the **Demos** tab: up to 1,792
 256 colours. The stock ROM does not use them; programs do, through ports `$27` and `$2F`. See `docs/SCLD2.md`.
 
 **ROM → Classic + * commands** adds commands to BASIC with no setup in the program and no change to the ROM:
-`*PUT n` and `*GET n` keep screens in added memory; `*SOUND chip,register,value` plays a second sound chip;
+`*PUT n` and `*GET n` keep screens in added memory; `*dma` copies and fills memory; `*SOUND chip,register,value` plays a second sound chip;
 `*MODE`, `*COLOUR` and `*ERASE` drive the new picture
 (`docs/COMMANDS.md`).
 

@@ -160,6 +160,9 @@ guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the 
   (V in the simulator: exact with no video delays, within a video wait with them). Whether a hardware tag read with the opcode matches the simulator to the tick
   is unknown (`FPGA_ARCHITECTURE.md` 3.6). Not tried on a Pi 400.
 
+**The DMA** (step M, `DMA.md`): all invented, no TS2068 has one. Its registers, places, errors, 4,096-byte goes and
+time (4 ticks a byte) are our own choices and the simulator's model.
+
 ## What each oracle is trusted for
 | Oracle | Use | Do not use for |
 |---|---|---|

@@ -96,7 +96,7 @@ What each block is, with its source:
 | Two AYs | stock AY at 1.764 MHz; a second at `$80-$8F` (`$90-$9F` kept), each register its own | TM:425 (V); `MACHINE_PLAN.md:419-422` (V) | second AY built in the simulator (`core/sound.js`, step I; 3.8) |
 | Keyboard | stock matrix plus new keys at `$20-$23` | `HARDWARE_CONTROL.md:61` (V) | not designed |
 | Video out | two output lines per 2068 line | `FEASIBILITY_REVIEW.md:24-26` (V) | not designed |
-| DMA | block copies without the CPU | `MACHINE_PLAN.md:28` (V) | planned, deferred; not in the simulator |
+| DMA | block copies without the CPU | `DMA.md` (V) | built in the simulator (`core/dma.js`, step M) |
 
 **Pi-free.** The FPGA form has no Pi and no browser. Each feature that the Pi 400 form takes from the Pi needs its
 own part here (V for the features, `PI_HARDWARE.md:22-29`; I for the right-hand column):
@@ -256,7 +256,8 @@ Reading it:
 3. **The engine takes what is left**, and reports busy as today. Its speed then depends on load. Programs already wait
    on the busy bit and must not count on speed (`PI_HARDWARE.md:18-19`, V).
 4. **The watch redraw is engine work.** It reads the stock display RAM in block RAM and writes video memory.
-5. **DMA**, when designed, takes the CPU's slots while it holds the CPU. No new demand.
+5. **DMA** takes the CPU's place while it holds the CPU, but asks for far more than the CPU does: **new demand**, 448
+   bytes read and 448 written a screen line, 448 16-bit slots (C, from the simulator's 4 ticks a byte; `DMA.md`).
 
 Fixed order when several ask in one slot: CPU, sprite fetch, display fetch, engine. Sprite before display because a
 sprite line must also be composed after it is fetched (section 3.4).
@@ -379,6 +380,7 @@ two. "Engine gets" is the share of its demand left at the worst line after the o
 - The sprite scan, the compose and the line buffers (block RAM); the record, palette and cell-record RAM; the stock display
   RAM's second port.
 - The watch's TIME: it has no line, only a frame total.
+- The DMA's goes: the simulator's slot counter does not count them (2.6 item 5 has the figure).
 - Other users of the one RAM that the simulator does not model: the helper's loads, storage and DMA transfers, the tape
   fast loader. 8-bit RAM: only 16-bit slots are counted; the 8-bit demand of display, sprites and engine is the 16-bit
   count doubled (C, the study's table), the CPU's is the same.
@@ -545,7 +547,7 @@ the notes. **Expect to be wrong by half either way.** Nothing was synthesised.
 | DVI encoder | 300 to 400 | three TMDS encoders; the serialisers are hard cells |
 | Speed, clock enables, slow door | about 100 | |
 | Boot loader for ROM images | 150 to 250 | |
-| DMA (planned) | 300 to 500 | not designed |
+| DMA | 400 to 800 | `DMA.md`; not designed in logic |
 | Pins, later I2C, SPI, serial | 200 to 600 | not designed |
 | **Sum** | **about 9,000 to 14,000** | middle about 11,500 |
 

@@ -280,6 +280,72 @@ if (only('chips')) {
 }
 
 // ---- Ask the machine (step J): the @ functions --------------------------------------------------------------------------------
+// ---- Block copy (step M) --------------------------------------------------------------------------------------------------------
+if (only('dma')) {
+  const demo = demoOf('dma'), s = slotsFor(demo);
+  check('Block copy: asks for the * commands, the SCLD 2 and memory, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && s.memory === 'plus-128k' && demo.onC === 'dma');
+  const m = startDemo('dma', { frames: 5 });
+  const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
+  const ram = m.memory.ram, video = m.added.video.ram, added = m.added.memory.ram;
+  const read = () => screenText(m, { inverse: true }).filter(Boolean).join(' ');
+  const same = (a, b) => Buffer.from(a.buffer, a.byteOffset, a.length).equals(Buffer.from(b.buffer, b.byteOffset, b.length));
+  const TALL = 45056, captions = [], views = [], shots = {};
+  const CAPTIONS = [['basic', /BASIC copies a byte at a time/], ['screen', /\*dma: the whole screen at once/], ['kept', /Drawn once, kept in memory/],
+    ['tall', /Two screens tall: \*dma, \*flip/], ['rate', /45K, copied \d+ times a second/], ['list', /Type LIST to see how/]];
+  let rate = 0;
+  const hear = () => {
+    const shown = read();
+    for (const [name, re] of CAPTIONS) if (re.test(shown) && !captions.includes(name)) captions.push(name);
+    rate ||= Number(/45K, copied (\d+) times a second/.exec(shown)?.[1] ?? 0);
+  };
+  const shot = (name) => { if (!shots[name]) { shots[name] = true; save(m, 'demos', `dma-${name}`); } };
+  let frames = 0, crawl = 0, crawled = false, cleared = false, restored = 0, wasClear = false, still = 0;
+  for (; frames < 8000 && line() !== 9990; frames++) {
+    run(m, 1);
+    const mode = m.added.video.mode, at = line();
+    if (frames % 5 === 0) hear();
+    if (mode === 0) {
+      if (at >= 240 && at <= 270) { crawl++; if (crawl === 100) shot('basic'); }
+      if (at === 280 || at === 290) { crawled = [...Array(8).keys()].every((y) => same(ram.subarray(16544 + y * 256, 16576 + y * 256), ram.subarray(18656 + y * 256, 18688 + y * 256))) && ram.subarray(18656, 18688).some(Boolean); shot('basic-done'); }
+      const gone = !ram.subarray(0x4000, 0x4020).some(Boolean);          // the title bar's top line of dots
+      if (at >= 390 && at < 500) {
+        still = gone === wasClear ? still + 1 : 0;                      // a shot waits for a whole frame after a change
+        if (gone && !wasClear) cleared = true;
+        if (!gone && wasClear && same(ram.subarray(0x4000, 0x5B00), added.subarray(0, 6912))) restored++;
+        wasClear = gone;
+        if (gone && still === 10) shot('screen-gone');
+        if (!gone && restored === 1 && still === 10) shot('screen-back');
+      }
+    } else if (mode === 2) {
+      // Which line of the tall picture the shown picture starts at: a copy of the memory from there, or none.
+      if (frames % 2 === 0 && ((at >= 50 && at <= 70) || (at >= 1030 && at < 1100))) {
+        const from = m.added.video.shown * 196608, picture = video.subarray(from, from + TALL);
+        for (let y = 0; y <= 176; y += 2) if (same(picture, added.subarray(y * 256, y * 256 + TALL))) { if (views.at(-1) !== y) views.push(y); break; }
+        if (views.at(-1) === 0) shot('roll-stars');
+        if (views.at(-1) > 80 && views.at(-1) < 96) shot('roll-middle');
+      }
+      if (at === 640) shot('sky-drawing');
+      if (at === 740) shot('sky');
+      if (at === 910) shot('town');
+      if (at === 1180) shot('rate');
+    }
+  }
+  run(m, 30);
+  hear();
+  save(m, 'demos', 'dma-end');
+  const screen = read();
+  check('Block copy: runs to its end by itself, no error shown', line() === 9990 && /0 OK/.test(screen) && !/ERROR|Invalid|Nonsense|Integer out/.test(screen), `${frames} frames: ${screen.slice(-100)}`);
+  check('... BASIC crawls for a few seconds and its row arrives lower down', crawl > 150 && crawl < 420 && crawled, `${crawl} frames`);
+  check('... *dma keeps the screen and brings it back after each CLS, three times', cleared && restored === 3, `${restored}`);
+  check('... the sky is kept from address 0 and the town after it', added.subarray(0, TALL).includes(28) && !added.subarray(0, TALL).includes(24) && added.subarray(TALL, 2 * TALL).includes(24) && added.subarray(TALL, 2 * TALL).includes(26));
+  const ends = views.filter((y) => y === 0 || y === 176).filter((y, i, a) => y !== a[i - 1]);
+  check('... the view rises from the sea to the stars and back, twice, in small steps', ends.join().includes('0,176,0,176') && new Set(views).size >= 80, `${ends} (${new Set(views).size} views)`);
+  check('... it times 50 copies and says how many a second (30 to 70)', rate >= 30 && rate <= 70, `${rate}`);
+  const listed = enter(m, '{LIST}', 80);
+  check('... and LIST then works', /REM Block copy/.test(listed.replaceAll(' | ', '')), listed.slice(0, 120));
+  check('... the captions came in order, the last saying to LIST it', captions.join() === 'basic,screen,kept,tall,rate,list', captions.join());
+}
+
 if (only('ask')) {
   const demo = demoOf('ask'), s = slotsFor(demo);
   check('Ask the machine: asks for the * commands and the SCLD 2, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'ask');

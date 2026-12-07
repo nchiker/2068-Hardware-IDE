@@ -130,6 +130,7 @@ const TESTS = {
   // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
   'dma': test([...TYPED, 'demos/dma.inc']),
   'dma-words': test([...TYPED, 'tests/motion-lib.mjs']),
+  'dma-speed': alone(test([...TYPED, 'demos/dma.inc'])),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
   'sound-cmd': test([...TYPED, 'tests/sound-lib.mjs']),

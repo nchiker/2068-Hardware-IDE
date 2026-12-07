@@ -65,6 +65,30 @@ than about 64K (16M would be 4,096 goes, about 2.4 s) read them between goes.
   due after it are shown by the next frame from its first line, up to 9 lines early; a run into video memory catches
   the beam up every 64 bytes, not every byte.
 
+## Speed (`node tests/dma-speed.mjs`; **the simulator only**)
+Milliseconds of the machine's time for one copy, at 1x / 8x. The DMA's figures are the invented model above, not a
+measurement of any hardware.
+
+| Copy | By the processor or engine | By the DMA |
+|---|---|---|
+| 6,912 bytes to the screen | `LDIR` 56.0 / 7.2 | 1.1 / 1.0 |
+| 49,152 bytes to a mode 2 picture | `LDIR` through the window 296.1 / 36.6 | 7.3 / 7.0 |
+| A mode 6 picture to the other (196,608 bytes) | the engine's `*copy` 14.1 / 13.7 | 28.7 / 27.9 |
+| 6,912 bytes from BASIC, in a `FOR` loop | `*get` 9.7 / 2.2 | `*dma` 11.6 / 2.5 |
+
+The engine stays the faster way to copy a rectangle of picture to picture. Simulating a 192K copy took the development
+computer under 1 ms (Node). **Not tried on a Pi 400.**
+
+## Demo
+**Block copy** (`demos/dma.bas`, on the Demos tab): BASIC copies one character row with `PEEK` and `POKE`, `*dma` brings
+a whole screen back at once, and a picture two screens tall rolls by, 45K copied with `*dma` and shown with `*flip` at
+each step.
+
+## Will it fit a Tang Nano 20K? (estimate; `STEP_M_PLAN.md` section 8)
+Expected yes, **if the DMA moves words or bursts, not single bytes**: 400 to 800 LUTs and at most one block of RAM; on the
+worst screen line about 790 of 1,792 ticks of SDRAM with bursts, and more than the whole line one byte at a time. The
+SDRAM figures are from memory, no datasheet was opened, and nothing was synthesised, placed or tried.
+
 ## What a saved state would need
 The 16 bytes, the index and ERROR. MORE is "bytes left is not 0". A go happens between two instructions, so a state is
 never saved with half a go. (There is no snapshot facility yet.)

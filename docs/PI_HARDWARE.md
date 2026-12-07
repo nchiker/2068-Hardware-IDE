@@ -178,6 +178,11 @@ On the Pi (**untested steps**): unpack `ts2068-lab` and in it run `python3 tools
 Nothing of the Pi's own: the second chip is worked out by the app and added to the first chip's sound before it goes to the browser's audio. It costs the
 host about 0.13-0.17 ms a frame in Node on the development computer (`tests/sound2-speed.mjs`). Sound over HDMI is untested. **Not tried on a Pi 400.**
 
+## The DMA (step M)
+A machine feature (`DMA.md`): nothing of the Pi's own stands behind it, and nothing is Pi-only. In the browser and on a
+Pi 400 the app copies the bytes itself; in an FPGA it is a block in the chip. Simulating a 192K copy took under 1 ms in Node
+on the development computer (`tests/dma-speed.mjs`). **Not tried on a Pi 400.**
+
 ## Still to do for a boot-from-card machine
 Start at power-on in a full-screen browser; sound without a first click; a folder of games; safe power-off; the
 card image recipe. All need the Pi to try properly.

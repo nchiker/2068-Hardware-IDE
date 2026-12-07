@@ -49,7 +49,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$00` | signature, `$4C` |
 | `$01` | interface version, `1` |
 | `$02` / `$03` | scratch / the scratch value inverted (read only) |
-| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 settable speed, 5 Raspberry Pi, 6 `*` commands |
+| `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 DMA, 5 Raspberry Pi, 6 `*` commands (settable speed has no bit: `$09` says it) |
 | `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
 | `$0A-$0F` | kept for the machine |
 | `$10-$17` | memory slot registers |
@@ -67,6 +67,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$80-$8F` | **the second AY (built, step I): register r of the chip is `$80+r`**, read and write (`COMMANDS.md`, "`*sound`") |
 | `$90-$9F` | kept for sound (read 0). The stock AY is not mirrored here |
 | `$A0-$BF` | Raspberry Pi hardware (`PI_HARDWARE.md`) |
+| `$F0-$FF` | the DMA, a block copier (`DMA.md`) |
 | other | free |
 
 Also **kept, not assigned:** eight further ports that would set the eight memory slots with one write each, if
@@ -146,4 +147,4 @@ number and every register.
 
 ## Still open or unverified
 That `$27` and `$2F` are free; how the real video chip decodes odd and even ports; whether `*BE` also removes
-video delay or blocks writes to internal RAM; interrupts from new parts; DMA.
+video delay or blocks writes to internal RAM; interrupts from new parts.

@@ -53,6 +53,18 @@ if (only('flipbook')) {
   check('flipbook: both rates are on the screen', /\d+ pages a second.*\d+ pages a second/.test(shown), shown);
   check('flipbook: FLIPBOOK.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'FLIPBOOK.TAP'))`));
 }
+if (only('dma')) {
+  const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
+  const slots = `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'`;
+  await browser.click('#tab-demos');
+  await browser.click('#demo-dma');
+  await answerYes();
+  check('dma: the view rolls (a line of the roll routine runs)', await browser.waitFor(`${slots} && lab.machine.added.video.mode === 2 && ${ppc} >= 50 && ${ppc} <= 70`, 240000));
+  await sleep(1200);
+  await browser.shot('dma-rolling');                              // the roll as the browser shows it
+  await demo('dma', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} === 9990`, slots });
+  check('dma: DMA.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'DMA.TAP'))`));
+}
 if (only('chips')) {
   await demo('chips', { ends: 'Both go quiet when this ends.', slots: `lab.slots.rom === 'stock-commands'` });
 }

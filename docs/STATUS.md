@@ -2,6 +2,7 @@
 
 **Owner decisions (2026-12-05, "yes to both"; `FPGA_ARCHITECTURE.md` section 8): A and A.** (1) The drawing engine is charged by the RAM slots each command takes, at one fixed rate of 14 million slots a second (2.016 ticks a slot), the same in every mode and CPU speed. (2) The watch redraw is charged as engine work at the same rate, by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). The time model is V in the simulator; C and I for hardware. Built (the line below).
 
+- **M3: the DMA's demo, speed test and notes (2026-12-07, builder).** "Block copy" (twelfth on the Demos tab; three descriptions shortened so the tab still fits 1024x600), `tests/dma-speed.mjs`, `DMA.md` and the machine documents. To do: end review, full suite, ask before pushing. **Not tried on a Pi 400.**
 - **M2: `*dma`; `*put` and `*get` use the part (2026-12-07, builder).** Bank F2; `dma-words` 20 with real keys (the owner's lines first); `commands.bin` rebuilt. `*GET` is much faster: the Flip book plays 55 pages a second (was 13), so its `*GET` stretch has 32 turns to stay watchable. **Not tried on a Pi 400.**
 - **M1 mid review fixed (2026-12-07, builder; `STEP_M_MID_REVIEW.md`).** The FPGA notes say the hold stops the interrupt request's counter and the DMA asks the engine to draw marked cells; an engine wait over a frame loses one interrupt (as today); `docs/DMA.md` started; `dma` 51 checks.
 - **M1: the DMA part (2026-12-07, builder; `STEP_M_PLAN.md`; branch `dma`).** `core/dma.js`, registers `$F0-$FF` (`$04` bit 4), fitted with the `*` commands; `video.freeAt`; `demos/dma.inc`. `tests/dma.mjs` 46 checks. `STOP` also clears ERROR and the error code. Next: mid review, then M2 (`*dma`). All invented; **not tried on a Pi 400.**
@@ -549,7 +550,7 @@ Step letters in the State column are the plan files' (`STEP_*_PLAN.md`).
 | 3c | Colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | step C done, pushed |
 | 3d | Modes 3-6, 64 columns, 48 rows, 512K video memory | step D (D1-D4) done, pushed |
 | 3e | Two pictures, view offset, sprites | step F done, pushed |
-| 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices) | deferred (step E); needs the owner's yes |
+| 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices) | **built (step M, `DMA.md`)**; devices (storage, sound, network) still to come |
 | 4b | Storage, file level: `c:` and `m:`, `SAVE`/`LOAD`, `CAT`, `ERASE`, `MOVE`, `OPEN #`, pictures | step E done, pushed |
 | 4c | Network, fetching files only (`*fetch`) | not started |
 | - | Faster `*` statements | step G done, pushed |

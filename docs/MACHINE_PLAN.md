@@ -25,7 +25,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | SCLD 2 | new screens, colours, drawing, windows, sprites | stock words, `*mode`, `*box`... | step A built |
 | Printer, tape in new screens | `LPRINT`, `COPY`, `SAVE SCREEN$` | stock words | planned (4.5) |
 | Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
-| DMA | block copies between memory, banks, video memory and devices, without the processor | (used by other parts; machine code) | planned, before storage |
+| DMA | block copies between memory, banks, video memory and devices, without the processor | `*dma`, `*put`, `*get`; machine code | built (step M, `DMA.md`); devices later |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
 | Network | files from the web | `*fetch` | allowed (fetch only); planned |
 | Sound | a second sound chip | `*sound` | built (step I) |
@@ -185,7 +185,7 @@ door. A program's own timing loops run fast: stated as a limit. Interrupts and f
 | Thing | Users | Rule |
 |---|---|---|
 | Ports | stock: `$F4`, `$F5`, `$F6`, `$FF`, even ports; new: `$27`, `$2F` only | no new ports. `$27`/`$2F` checked on both real 2068s (2026-12-01, `ACCURACY.md`): empty, but one machine pulls bit 7 low on `$27` reads |
-| Registers | `$00-$0F` machine, speed; `$10-$1F` memory; `$20-$2F` keyboard; `$30-$37` commands, doors; `$38-$3F` memory; `$40-$7F` video; `$80-$9F` sound; `$A0-$BF` pins, clock, temperature; `$C0-$CF` storage; `$D0-$DF` network; `$E0-$EF` I2C, SPI, serial, mouse; `$F0-$FF` kept | a register claimed twice is refused (built) |
+| Registers | `$00-$0F` machine, speed; `$10-$1F` memory; `$20-$2F` keyboard; `$30-$37` commands, doors; `$38-$3F` memory; `$40-$7F` video; `$80-$9F` sound; `$A0-$BF` pins, clock, temperature; `$C0-$CF` storage; `$D0-$DF` network; `$E0-$EF` I2C, SPI, serial, mouse; `$F0-$FF` DMA | a register claimed twice is refused (built) |
 | Select port `$27` | ROM, programs, interrupt code | interrupt code puts it back; doors put it back for the ROM, commands and errors |
 | Chunks 0-1 | stock or video ROM, `$F4`, cartridges, memory slots | video ROM all or nothing (2.1) |
 | Slot 1 | memory slot, command banks, screen bank | order in 2.3 |
@@ -456,7 +456,7 @@ before step D.
    comparison suite and program set must match stock, and `LIST` of keyword-heavy programs, errors in `scroll?`,
    `BREAK`, tape messages must work. This proves doors, stubs, call-outs and copies before any new drawing.
 3. SCLD 2 B; then channels (built small: `OPEN` and `CLOSE` doors, channel doors, a driver table), moved before windows by the owner (2026-11-30); then B2 (windows as streams), C, D, E.
-4. DMA (owner, 2026-11-30): one block-copy part shared by storage, sound, network and picture loading, designed
+4. DMA (owner, 2026-11-30; **built as step M, 2026-12-07, after storage**, `DMA.md`): one block-copy part shared by storage, sound, network and picture loading, designed
    before storage (register range, which memories it reaches, how it waits for the processor and the video chip); then
    storage, then network (fetching files), both on the channels built in step 3.
 5. Speed, sound, keyboard registers.
