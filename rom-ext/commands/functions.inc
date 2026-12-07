@@ -244,6 +244,9 @@ fntouch:
         jp nc,outofrange
         ld c,a
         call motionmode
+        ld a,CMDINDEX           ; a function runs inside a statement: the program's index into the command hardware's bytes is
+        call getreg             ; put back below (the only function that moves it)
+        push af
         push bc                 ; C = n
         ld hl,-16
         add hl,sp
@@ -295,6 +298,10 @@ fntouch:
         ld hl,18
         add hl,sp
         ld sp,hl
+        pop af
+        ld c,a
+        ld b,CMDINDEX
+        call setreg
         ld a,d
         jp fnbyte
 

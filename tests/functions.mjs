@@ -45,7 +45,7 @@ const shows = (name, lines, expected, report = '0 OK', m = fitted()) => {
 
 // ---- the owner's typed test first (docs/STEP_J_PLAN.md section 5): "Classic + * commands", 8x, 48K + 128K ----------------------
 {
-  const m = fitted(FASTEST, built.rom, true);
+  const m = fitted({ speed: 8, memory: 'plus-128k' }, built.rom, true);      // the owner's machine: no added video
   const lines = (s) => session([s], m).out.split(' | ').slice(0, -1);
   const one = lines('{PRINT} @speed;" ";@max;" ";@banks');
   check('1. PRINT @speed;" ";@max;" ";@banks shows 8 8 16', one.at(-1) === '8 8 16', text(m));
@@ -347,6 +347,13 @@ const asked = (name, m, what, expected) => { const got = ask(m, what); check(`${
   enter(m, '{NEW}', 300);
   enter(m, '*mode 2');
   asked('after NEW nothing is kept', m, '@touch(3)', '0');
+}
+{ // the index into the command hardware's 256 bytes (register $33) stays where the program put it, also inside a statement
+  const m = fitted();
+  enter(m, '*mode 2');
+  asked('register $33 after @touch', m, '0: {OUT} 39,51: {OUT} 47,100: {LET} a=@touch(1): {PRINT} {AT} 0,0;{IN} 47', '100');
+  enter(m, '{OUT} 39,51: {OUT} 47,100: {OUT} 39,52: {OUT} 47,7: {OUT} 47,@touch(1)+9');
+  asked('and bytes written around a function are side by side', m, '0: {OUT} 39,51: {OUT} 47,100: {OUT} 39,52: {PRINT} {AT} 0,0;{IN} 47;" ";{IN} 47', '7 9');
 }
 for (const bad of ['@touch(64)', '@touch(-1)']) {
   const m = fitted();

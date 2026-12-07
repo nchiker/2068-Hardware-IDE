@@ -215,7 +215,9 @@ with the character in A (A + `$AF`); 0 disagreements.
 - The bank still checks `@` and the name (a known name is not implied by the bit).
 - Limit, stated: an interrupt routine of a program's own (IM 2) that calls RST `$18`/`$20` between the read and
   `$2AAD` could change the bit. Stock's own interrupt does not. The bank's check makes a wrong bit harmless (later
-  error, same state) except that a real `@name` could then be refused; not seen, not tested.
+  error, same state) except that a real `@name` could then be refused. **Since shown** (end review, `STEP_J_END_REVIEW.md` 2): it happens, and
+  soon, when the routine reads BASIC text at ANOTHER place (moving CH_ADD); a routine that reads at CH_ADD, or reads no text, is safe. Such routines
+  are rare (not surveyed).
 
 **b. Not ours: back to `$0008` (bank 0).** The builder's proposal, kept: `fnnot: pop hl / pop de / pop bc / pop af /
 GOSTOCK ERRENTRY` (new name `ERRENTRY equ $0008` in `names-stock.inc`; `RELIED_ON` already checks `$0008`). `enter()`
@@ -279,5 +281,6 @@ J1-J3 built. Differences from the sections above:
 - Demo "Ask the machine" (`demos/ask.bas`), as CLAUDE.md asks of new hardware. With it the Demos panel scrolled at 600 lines, so the one-line
   descriptions of "Added memory", "Speed" and "Two chips" were shortened.
 - The tape builder (`demos/basic-tape.mjs`) stores `@NAME` as written.
-Not shown: the IM 2 case of section 9; anything on a Pi 400.
+- End review fixes (2026-12-07): the demo prints each answer; `@touch` puts register `$33` back; the IM 2 limit worded as shown.
+Not shown: anything on a Pi 400.
 

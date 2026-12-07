@@ -15,8 +15,10 @@
 // of that read. At $2AAD the note becomes that bit; it is forgotten if the next instruction is the one after ($2AB0: not taken), and otherwise
 // acted on at the next $0008, as door 1: "JP $2018" shows there until the fetch from $2018 (bank 0). So no error without an "@" ever brings
 // the hardware in. The bank checks the "@" and the name; what is not a function it sends back to $0008, the note spent, so the words door
-// below or stock takes it. Limit: a program's own IM 2 routine that uses RST $18 or $20 between the read and $2AAD could change the bit
-// (not seen, not tested); stock's interrupt does not. This door keeps the note of a CAT, FORMAT, MOVE or ERASE below, and so does door 2
+// below or stock takes it. Limit (shown, docs/STEP_J_END_REVIEW.md 2): a program's own IM 2 routine that reads BASIC text at ANOTHER place with
+// RST $18 or $20 (moving CH_ADD) between stock's read of the "@" and $2AAD changes the bit, and the function is refused. A routine that reads
+// at CH_ADD or reads no text is safe, as stock's interrupt is.
+// This door keeps the note of a CAT, FORMAT, MOVE or ERASE below, and so does door 2
 // (a function's stock calls come back through it): a function is only part of a statement. (So a "*" command whose number reads PEEK
 // 6470-6473 and then fails goes to stock by way of bank 3: the same report.)
 // In an FPGA: two address comparisons and one data comparison ($40) for the bit, two comparisons for $2AAD and $2AB0, one note bit and one

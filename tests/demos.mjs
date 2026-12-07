@@ -2,6 +2,7 @@
 // the captions in order, the numbers it measures, how it ends. PNGs go to out/demos/ for looking at.   node tests/demos.mjs [name...]
 "use strict";
 import { startDemo, until, said, save, text, run, tapeOf, demoOf, slotsFor } from './demos-lib.mjs';
+import { screenText } from './lib.mjs';
 import { createMemoryDisk } from '../core/storage-part.js';
 import { enter } from './commands-lib.mjs';
 import { RATE, pitch, still } from './sound-lib.mjs';
@@ -280,21 +281,30 @@ if (only('ask')) {
   check('Ask the machine: asks for the * commands and the SCLD 2, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'ask');
   const m = startDemo('ask', { frames: 5 });
   const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
-  let frames = 0, shot = false;
+  const read = () => screenText(m, { inverse: true }).filter(Boolean).join(' ');       // the live answers are INVERSE
+  let frames = 0, shot = false, saidNoPeek = false;
+  const seen = new Set();                                              // the answers read off the screen while it plays
   for (; frames < 4000 && line() !== 9990; frames++) {
     run(m, 1);
-    if (!shot && line() >= 510 && line() <= 570 && frames > 500) { shot = true; save(m, 'demos', 'ask-playing'); }
+    if (line() >= 600 && line() < 800) continue;                       // the last scene is checked at the end
+    saidNoPeek ||= line() >= 510 && line() <= 590 && /No POKE, no PEEK\./.test(read());
+    if (frames % 3 === 0 || line() === 9210) for (const found of read().matchAll(/@(?:touch\(\d\)|hit\(1,3\)) = \d (?:nothing|a sprite|the wall|both|no|yes)/g)) seen.add(found[0]);
+    if (!shot && line() === 9210 && frames > 500) { shot = true; run(m, 3); save(m, 'demos', 'ask-playing'); }
   }
   run(m, 30);
-  const screen = flat(m);
+  const screen = read();
   save(m, 'demos', 'ask-end');
   check('Ask the machine: runs to its end by itself, no error shown', line() === 9990 && !/ERROR|Invalid|Nonsense|Integer out/.test(screen), `${frames} frames: ${screen}`);
   check('... it shows what the machine says: top speed 1x, speed 1x, 16 added banks (a machine at 1x)', /top speed: +1x/.test(screen) && /speed now: +1x/.test(screen) && /added banks: 16/.test(screen), screen);
-  const counts = /walls (\d+) and (\d+) +gem (\d+)/.exec(screen);
+  const wanted = ['@touch(1) = 0 nothing', '@touch(1) = 2 the wall', '@touch(2) = 2 the wall', '@touch(1) = 1 a sprite', '@hit(1,3) = 1 yes', '@hit(1,3) = 0 no'];
+  check('... while it plays each question has its answer beside it', wanted.every((w) => seen.has(w)), [...seen].join('; '));
+  const counts = /bounces (\d+) and (\d+), gem crossed (\d+)/.exec(screen);
   check('... each ball bounced off the walls at least 3 times, and ball 1 crossed the gem at least twice', counts && Number(counts[1]) >= 3 && Number(counts[2]) >= 3 && Number(counts[3]) >= 2, counts?.[0]);
   const ran = Number(/60 a second: (\d+)/.exec(screen)?.[1]);
   check('... it ran for 900 frames by @frames', ran >= 900 && ran < 960, `${ran}`);
-  check('... the last words say what to take away', /Asking one keeps the others\./.test(screen) && /no POKE, no PEEK/.test(screen), screen);
+  check('... at the end ball 2\'s answer was still there after ball 1\'s was asked, and is told once', /@touch\(1\) = 2 the wall/.test(screen) && /@touch\(2\) = 2 the wall/.test(screen) && /Ball 2 again: 0, told once\./.test(screen), screen);
+  check('... the last words say what to take away', /Asking one keeps the others\./.test(screen), screen);
+  check('... while it played it said that no POKE or PEEK is used', saidNoPeek);
 }
 
 done();

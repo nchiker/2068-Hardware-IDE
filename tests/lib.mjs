@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createMachine } from '../core/machine.js';
 
 export const TSRUN = new URL('../../Leap-IDE/tsrun/', import.meta.url);
-export const homeRom = new Uint8Array(readFileSync(new URL('roms/ts2068-0.rom', TSRUN)));
-export const exRom = new Uint8Array(readFileSync(new URL('roms/ts2068-1.rom', TSRUN)));
+export const homeRom = new Uint8Array(readFileSync(new URL('../roms/ts2068-0.rom', import.meta.url)));
+export const exRom = new Uint8Array(readFileSync(new URL('../roms/ts2068-1.rom', import.meta.url)));
 
 export function bootedMachine(options = {}, frames = 300) {
   const m = createMachine({ homeRom, exRom, ...options });
@@ -35,10 +35,14 @@ export function callCode(m, { org, bytes }, limit = 4000) {
   throw new Error(`the code did not return in ${limit} frames (PC $${s.pc.toString(16)})`);
 }
 
-export function screenText(m) {
+export function screenText(m, { inverse = false } = {}) {      // inverse: characters printed INVERSE 1 are read too
   const ram = m.memory.ram, font = ((ram[0x5C36] | (ram[0x5C37] << 8)) + 256) & 0xFFFF;
   const glyphs = new Map();
   for (let c = 32; c < 128; c++) glyphs.set(homeRom.subarray(font + (c - 32) * 8, font + (c - 31) * 8).join(), String.fromCharCode(c));
+  if (inverse) for (const [shape, c] of [...glyphs]) {
+    const turned = shape.split(',').map((row) => row ^ 255).join();
+    if (!glyphs.has(turned)) glyphs.set(turned, c);
+  }
   return Array.from({ length: 24 }, (_, row) => Array.from({ length: 32 }, (_, col) => {
     const at = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
     return glyphs.get(Array.from({ length: 8 }, (_, y) => ram[at + y * 256]).join()) ?? '?';

@@ -145,7 +145,7 @@ All in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 
 ## `*speed` and the slow door (step H, built 2026-12-05) **[T `tests/speed-cmd.mjs` 18, `tests/slow-door.mjs` 34, `tests/speed-regs.mjs` 39, demo "Speed"]**
 - `*speed 1`, `2`, `4` or `8` writes register `$08` (0 to 3). `*speed` alone goes back to the speed chosen in the app (reads `$09`). A number above
   the app's speed is the app's speed, silently (a program written for 8x still runs on a 2x machine). Any other number: "B Integer out of range".
-  `NEW` puts the speed back to the app's speed. Word in bank F3, searched after the hot words. Not a function: read the speed with
+  `NEW` puts the speed back to the app's speed. Word in bank F3, searched after the hot words. `*speed` gives no value: read the speed with
   `@speed` ("The `@` functions"), or the register with `OUT 39,8: PRINT IN 47` (0 to 3; 0 while a tape plays).
 - **The slow door:** stock code that is timed by T-states runs at 1x whatever the speed, so `BEEP`, the key click, SAVE, LOAD, VERIFY, MERGE and the key
   delays sound and write as on a 2068: `BEEP 1,0` is the same note at every `*speed`. **A program's own timing loops run fast:** a limit, stated
@@ -177,7 +177,7 @@ Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stoc
   a Pi 400; sound over HDMI there is untested.
 - **FPGA:** `FPGA_ARCHITECTURE.md` 3.8.
 
-## The `@` functions (step J, built 2026-12-06) **[T `tests/functions.mjs` 137, `tests/functions-speed.mjs`, demo "Ask the machine"]**
+## The `@` functions (step J, built 2026-12-06) **[T `tests/functions.mjs` 135, `tests/functions-speed.mjs`, demo "Ask the machine"]**
 Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2) wherever a number can stand. The stock ROM is unchanged.
 
 | Written | Gives |
@@ -198,8 +198,10 @@ Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2
   before asking. `*touch a,b` still sets the background colour; `@touch` has no such argument. `*mode` and `NEW` forget them.
 - **Limits.** (1) A program that writes the video mode itself with `OUT` and ends at the mode of the last ask leaves old touches kept. (2) In `CAT`,
   `ERASE`, `FORMAT` and `MOVE` stock reads the statement and then the storage bank reads it again, so a function there runs twice: harmless except
-  `@touch`, whose second answer is 0. (3) A program's own interrupt mode 2 routine that uses `RST $18` or `$20` could, if it lands between stock
-  reading the `@` and refusing it, make a function be refused (not seen, not tested). (4) A line with an `@` that is not a function reaches its
+  `@touch`, whose second answer is 0. (3) A program's own interrupt mode 2
+  routine that reads BASIC text **at another place** through `RST $18` or `$20` (moving `CH_ADD`, then putting it back) can make a real function be
+  refused, "C Nonsense in BASIC": shown by the end review with a made-up routine, after 34 interrupts (`STEP_J_END_REVIEW.md` 2). A routine that
+  reads at `CH_ADD`, or never reads BASIC text, is safe, and stock's interrupt is. Such routines are expected to be rare (not surveyed). (4) A line with an `@` that is not a function reaches its
   "Nonsense" a fraction of a millisecond later than on a stock 2068, with the same state.
 - **The door.** Stock's evaluator meets `@`, a character it does not know, and raises "Nonsense" (`$2AAD`, then `$0008`). The hardware keeps one bit,
   "the character just read was `@`" (the reads at `$001B` and `$007B`), and only then brings bank 0 in at `$0008`; bank 0 puts the value on the
@@ -228,7 +230,7 @@ Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2
 | `$30` | read: the door used at the last entry (1 statement, 2 back from stock, 3 channel, 4 close, 5 tape, 6 `CAT`/`ERASE`..., 7 `OPEN #`, 8 function) |
 | `$31` | **leave:** any write turns the bank switch off and puts the chosen register (`$27`) back to what it was. Outside a command it leaves `$27` alone **[T]** |
 | `$32` | **bank switch:** the command bank (0 up) shown over slot 1; `$FF` stock. What slot 1 is set to stays underneath. Up to 255 banks (13 tried **[T]**) |
-| `$33` / `$34` | index / data for 256 bytes inside the hardware (index steps itself). The storage words use bytes 0-22, `@touch` and `*touch` bytes 32-48 |
+| `$33` / `$34` | index / data for 256 bytes inside the hardware (index steps itself). The storage words use bytes 0-22, `@touch` and `*touch` bytes 32-48 (`@touch` puts the index back; the `*` and storage words do not) |
 | `$35` / `$36` | command banks fitted / version (3) |
 
 ### A command bank

@@ -516,8 +516,10 @@ DVI carries no sound. HDMI sound needs data islands: perhaps 1,000 to 1,500 more
   Z80 code in the command ROM (bank 0).
 - **Timing:** the `$40` compare is on data of a ROM read, latched like any bus data; nothing near a timing limit expected (I). It is sampled on
   every character BASIC reads, but changes only that bit.
-- **Unknown:** the real size (a few tens of LUTs, I); the one case where a program's own IM 2 routine reads BASIC text between the `@` and `$2AAD`
-  (`COMMANDS.md`, limits).
+- **Unknown:** the real size (a few tens of LUTs, I); how often programs do what breaks the bit.
+- **Known limit (shown in the simulator, `STEP_J_END_REVIEW.md` 2):** a program's own IM 2 routine that reads BASIC text at another place through
+  `RST $18`/`$20`, between stock's read of the `@` and `$2AAD`, changes the bit and the function is refused. Reading at `CH_ADD`, or no text, is
+  safe. A second bit ("an interrupt was acknowledged") would close it, at the price of some syntax errors without `@` reaching stock late; not built.
 
 ## 4. FPGA sizing
 
