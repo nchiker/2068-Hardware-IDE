@@ -42,6 +42,11 @@ ROM files); those are not copied here. `core/z80.js` is this project's own.
 as a reference for hardware facts and as an outside test tool (its timing probe). No code or files from it are in
 this repo.
 
+## Fira Sans
+
+The lettering of the Pi's boot logo (`pi/plymouth/ts2068/logo.png`) is drawn with Fira Sans (SIL Open Font Licence).
+The font files are not in this repo.
+
 ## Hardware reference
 
 Timex Sinclair 2068 Technical Manual (Timex Computer Corporation).

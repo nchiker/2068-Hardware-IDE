@@ -1,4 +1,4 @@
-# First Pi 400 session (**not tried on a Pi 400**)
+# First Pi 400 session (done on a Pi 400, 2026-12-07: `measurements/pi400-demos-2026-12-07.md`)
 
 Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket) and on the network.
 "Computer" lines are run by Claude. You type only the "You" lines. **While a Computer line runs, leave the power alone**

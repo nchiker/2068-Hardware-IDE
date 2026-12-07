@@ -2,6 +2,7 @@
 
 **Owner decisions (2026-12-05, "yes to both"; `FPGA_ARCHITECTURE.md` section 8): A and A.** (1) The drawing engine is charged by the RAM slots each command takes, at one fixed rate of 14 million slots a second (2.016 ticks a slot), the same in every mode and CPU speed. (2) The watch redraw is charged as engine work at the same rate, by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). The time model is V in the simulator; C and I for hardware. Built (the line below).
 
+- **First Pi 400 session (2026-12-07; build 87b16b3, without DMA; `measurements/pi400-demos-2026-12-07.md`).** Copy, keys, picture and 11 demos: 100% speed, no sound gaps, no errors; the owner saw and heard no issues. Needs a good supply (a weak one gave gaps and lost the network). Open: the Speed demo's panel advice cannot be followed in the kiosk; `c:` files are not kept (no files folder). New boot logo (owner chose striped lettering), put on that Pi.
 - **Test split parts 1-6 built (2026-12-07, builder; `TEST_SPLIT_PLAN.md`; stopped for a shutdown).** (1) runner follows imports; `--why`, `--list`, `--everything`; a unit per demo. (2) `pi-card` and `pi-demos` (`pi-demos` did not get faster: 362 s). (3, 4) stock comparisons cached in `out/stock-cache`: `rom-compare` warm 6 s, `programs` warm 2 s. (5) only wall-clock tests run alone; `page-speed`; two browser lanes. (6) `demos-page` flat out. (7) the six biggest typed tests paint less; `windows-picture` through c:: 1,434 s to 731 s, same check counts. (8) step-end tier, with the Z80 proofs and `scld2-tape-real`. To do: Opus review, `--everything`.
 - **M end review fixed (2026-12-07, builder; `STEP_M_END_REVIEW.md`).** The FPGA memory note is corrected (a go does not worsen the worst line); the Demos lines say what they fit again; Block copy times its loop on early lines and shows the copy alone (6 ms) beside the BASIC rate (46 a second); the Flip book turns slowly (5-6 frames a page) before it times flat out (52 and 8 a second). To do: full suite, the owner's typed test, ask before pushing.
 - **M3: the DMA's demo, speed test and notes (2026-12-07, builder).** "Block copy" (twelfth on the Demos tab; three descriptions shortened so the tab still fits 1024x600), `tests/dma-speed.mjs`, `DMA.md` and the machine documents. To do: end review, full suite, ask before pushing. **Not tried on a Pi 400.**
@@ -309,7 +310,7 @@
   - **Boot logo (owner, 2026-12-02: "that worked", "looks good"):** Plymouth with the theme `ts2068`
     (`pi/plymouth/ts2068/`; installed in `/usr/share/plymouth/themes/` and in the boot image, `splash` on the boot line),
     then `swaybg` shows the same picture as the screen background until Chromium paints (the black gap went from
-    about 3 s to much shorter). The picture, made by `node tools/make-boot-logo.mjs` in the 2068's own letters:
+    about 3 s to much shorter). The picture, made by `python3 tools/make-boot-logo.py` (striped Fira Sans since 2026-12-07; before, the 2068's own letters):
     "TS2068", "HARDWARE LAB", three bars (bright red, yellow, green: **my choice, the owner asked for "the three colour
     bars" and gave no colours; change the three values in the tool**). **A new logo needs the read-only mode off**
     (`disable_overlayfs`, reboot, copy the theme, `update-initramfs -u -k all`, `enable_overlayfs`, reboot).
