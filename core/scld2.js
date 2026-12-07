@@ -1028,6 +1028,16 @@ export function createScld2(scld) {
       if ((link ^ was) & LINK.rom) device.onRom?.((link & LINK.rom) !== 0);
     },
     beforeWrite: (tick) => scld.runTo(tick),
+    // For the DMA: draws what the watch has marked and says when the engine will be free, without stalling (the DMA
+    // then stalls once, to the end of its own copy).
+    freeAt(tick) {
+      scld.runTo(tick);
+      flush();
+      settleWatch();
+      if (tick >= busyUntil) return tick;
+      seen.waits++; seen.waitTicks += busyUntil - tick;
+      return busyUntil;
+    },
     // Once a frame, after the frame's end (core/hwregs.js onFrame; the machine calls it after the beam has finished).
     tick() {
       latchTo(Infinity);

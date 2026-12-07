@@ -127,6 +127,8 @@ const TESTS = {
   // commit alone does not make it run again.
   'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-demos.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tests/lib.mjs', 'tests/browser-lib.mjs', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
   'media': test([...CORE, 'tapes', 'tests/tsrun-pair.mjs']),
+  // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
+  'dma': test([...TYPED, 'demos/dma.inc']),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
   'sound-cmd': test([...TYPED, 'tests/sound-lib.mjs']),

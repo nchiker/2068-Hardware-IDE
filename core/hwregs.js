@@ -18,6 +18,7 @@ export const REGISTER_MAP = {
   1: { name: 'video', ranges: [[0x40, 0x7F]] },
   2: { name: 'sound', ranges: [[0x80, 0x9F]] },
   3: { name: 'keyboard', ranges: [[0x20, 0x2F]] },
+  4: { name: 'dma', ranges: [[0xF0, 0xFF]] },
   5: { name: 'pins, clock, temperature', ranges: [[0xA0, 0xBF]] },
   6: { name: 'commands and doors', ranges: [[0x30, 0x37]] },
   7: { name: 'storage', ranges: [[0xC0, 0xCF]] },
