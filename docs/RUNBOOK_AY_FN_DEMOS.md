@@ -90,6 +90,8 @@ checkout of it), not this branch.
 ## Stage 7: split the tests (owner, 2026-12-07; branch `dma`)
 Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everything` at the end of each step.
 1. [ ] Parts 1-8, Opus review, `--everything` once (this also covers step M), push `dma`.
+2. [ ] Owner, 2026-12-07: "update main once it all passes": fast-forward `basic-video` and `main` to the passed commit
+   (fast-forward only; stop if it is not one) and push both.
 
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
@@ -108,3 +110,16 @@ Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everyt
   **All stages built. New session starts here:** left for the owner: step J's typed test (`STEP_J_PLAN.md` section 5) and
   the Pi session. For the Pi: write `inbox/pi-host` (`user@host`), read `PI_TRIAL_CHECKLIST.md` and the end of
   `STEP_L_REVIEW.md`, run `check` first; run `demos` in the background (about half an hour). Not tried on a Pi 400.
+- 2026-12-07, stopped for the owner to move the computer. **New session starts here** (branch `dma`, nothing of it pushed):
+  - Step M (DMA) is built and reviewed; it waits for `--everything`.
+  - Test split parts 1-6 committed (to ab1c584). **Part 7 is uncommitted in the tree and never run** (`paintLastOnly()` in
+    `tests/commands-lib.mjs`, used by `functions`, `motion-words`, `scld2-text64`, `scld2-draw64`, `scld2-tape`,
+    `windows-picture`; the last now uses `c:`). Next: copy their logs from `out/tests/`, run the six, compare check
+    counts, commit. Old seconds: 307, 270, 234, 226, 208, 189.
+  - Part 8: mark `only: true` on `scld2-old`, `fast-numbers`, `machine-vs-tsrun`, `slot-count`, `engine-time`,
+    `above-gate`, `hardware-probes`; add `zex`, `z80-vectors`, `z80-vs-tsrun` the same way; `scld2-tape`'s mode 1
+    real-tape round trip as its own such unit.
+  - Then STATUS and the plan, Opus review, `--everything`, push `dma`, fast-forward `basic-video` and `main` (stage 7).
+  - Waiting for the owner: the Pi session (until `basic-video` moves it gets the version without DMA); typed tests for
+    the `@` functions (`STEP_J_PLAN.md` section 5) and DMA (top of `STEP_M_END_REVIEW.md`).
+
