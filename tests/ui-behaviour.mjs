@@ -2,7 +2,7 @@
 // before a restart, "Machine restarted", Stock machine, a screen-only tape, Pause, the keyboard way to the controls,
 // the palette by keyboard, focus after a menu, a failed start, the two-way link to the speed page.   node tests/ui-behaviour.mjs
 import { fileURLToPath } from 'node:url';
-import { readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { startBrowser, sleep } from './browser-lib.mjs';
 import { checker } from './lib.mjs';
 
@@ -172,7 +172,8 @@ await evaluate(`document.getElementById('stage').dispatchEvent(new Event('pointe
 
 // ---- long errors can be read ------------------------------------------------------------------------------------------------------------------
 await browser.size(390, 740); await sleep(300);
-await browser.choose('#file', path('../README.md'));
+writeFileSync(path('../out/ui/not-a-tape.md'), 'Not a tape and not a cartridge.\n');
+await browser.choose('#file', path('../out/ui/not-a-tape.md'));
 await sleep(500);
 const err = await evaluate(`(() => { const m = document.getElementById('message'), b = m.getBoundingClientRect(); return { cls: m.className, h: b.height, left: b.left, right: b.right, full: m.textContent }; })()`);
 check('a long error opens over the picture, wrapped, so all of it can be read', err.cls.includes('error') && err.h > 40 && err.left >= 0 && err.right <= 390.5 && err.full.includes('use a .dck'), JSON.stringify(err));

@@ -10,7 +10,8 @@ import { checker, homeRom } from './lib.mjs';
 
 const { check, done } = checker();
 const want = process.argv.slice(2);
-const only = (name) => !want.length || want.includes(name);
+const had = new Set();
+const only = (name) => (!want.length || want.includes(name)) && !!had.add(name);
 const flat = (m) => text(m).replace(/ \| /g, ' ');
 const allStock = (m) => m.added.memory.slots.every((s) => s === 0xFF) && m.added.memory.command === null;
 const bank = (m, n, from = 0, to = 6912) => Buffer.from(m.added.memory.ram.subarray(n * 8192 + from, n * 8192 + to));
@@ -112,7 +113,7 @@ if (only('memory')) {
   }
 }
 // ---- Video from BASIC -----------------------------------------------------------------------------------------------------------
-if (only('video')) {
+if (only('video-basic')) {
   const demo = demoOf('video-basic'), s = slotsFor(demo);
   check('Video from BASIC: asks for the * commands, the SCLD 2 and memory, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && s.memory === 'plus-128k' && demo.onC === 'video');
   const m = startDemo('video-basic'), v = m.added.video, seen = [], modes = [];
@@ -388,4 +389,6 @@ if (only('ask')) {
   check('... while it played it said that no POKE or PEEK is used', saidNoPeek);
 }
 
+// An id that no part above took would pass with nothing tested (a demo renamed).
+for (const id of want) if (!had.has(id)) check(`${id}: there are checks for it here`, false);
 done();

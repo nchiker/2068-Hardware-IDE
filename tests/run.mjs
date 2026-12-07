@@ -1,5 +1,11 @@
 // One command for the tests, so that whoever reviews them only reads the result.
-//   node tests/run.mjs NAME...     these tests        node tests/run.mjs --all      every test listed here
+//   node tests/run.mjs NAME...      these tests (demos or demos-page: every demo of it)
+//   node tests/run.mjs --all        every unit but those marked `only` (by name or --everything): before a push
+//   node tests/run.mjs --everything every unit, forced, with no stock cache: at the end of a step, after a Node, Chrome or
+//                                   sjasmplus upgrade, after changing this file. A failure the selection would have
+//                                   skipped is said so: such a line is a wrong list below, widen it.
+//   node tests/run.mjs --why FILE...  the units a change to these files would run (nothing is run)
+//   node tests/run.mjs --list UNIT    the files a unit depends on (nothing is run)
 //   add --force to run a test again although nothing it depends on has changed
 //   add --jobs N to run up to N tests at once (default 1: one at a time, in the order listed). --jobs alone, with no
 //   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (speed tests and anything that
@@ -9,191 +15,274 @@
 //   test's result as one line when it finishes.
 // Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
 // passed before is SKIPPED while the files it depends on are unchanged. Exit 1 if any fails.
+//
+// What a unit depends on (docs/TEST_SPLIT_PLAN.md 2.2): its test file, every file its relative imports reach (followed
+// here; core/ is never followed, it is named as a group), and the files and groups named for it below. A unit is a test
+// file, or one part of it chosen by an argument: file:part.
 "use strict";
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve, relative, dirname } from 'node:path';
+import { DEMOS } from '../app/lab.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'out/tests');
 const STATE = join(OUT, 'passed.json');
 const TIMES = join(OUT, 'times.json');          // seconds each test took last time: longest first when tests run at once
 
-// tests/lib.mjs reads the stock ROMs. demos/storage.inc is assembled into the command ROM.
-const CORE = ['core', 'tests/lib.mjs', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom'];
-const TYPED = [...CORE, 'rom-ext', 'demos/storage.inc', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
+// The groups. Test libraries are not named here: the imports bring them in.
+const CORE = ['core'];                           // all of it: the optional parts are not told apart
+const STOCK = ['roms/ts2068-0.rom', 'roms/ts2068-1.rom'];
+const CMD_ROM = ['roms/commands.bin'];           // the bytes; commands-bin proves that rom-ext/ builds to them
+const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/screen-bank-64x24.bin', 'roms/screen-bank-64x48.bin', 'roms/video-doors.json'];
+const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
+const MACHINE = [...CORE, ...STOCK];
+const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
+// The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
+const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, 'app', 'index.html'];
+// Imports that bring files with them, read through paths the follower cannot see.
+const BRINGS = {
+  'rom-ext/commands-build.mjs': ['rom-ext'],     // a test that builds the command ROM from its sources
+  'rom-video/build.mjs': ['rom-video'],          // and one that builds the video ROM
+  'tests/commands-lib.mjs': VIDEO_ROM,
+};
 const MAKE_TAPE = 'tools/make-tape.mjs';
-const BASIC_TAPE = ['demos/basic-tape.mjs', MAKE_TAPE];
-const MOTION = ['tests/motion-lib.mjs'], DEMO_RUN = ['tests/demos-lib.mjs', ...MOTION, 'app/lab.js'];
-const BRIDGE = ['tests/bridge-lib.mjs', 'tools/pi-bridge.py'];
-// The page in Chrome: what the server gives it, and the demo tapes the test clicks or chooses.
-const PAGE = ['core', 'app', 'index.html', 'roms', 'tests/browser-lib.mjs', 'tools/serve.mjs', 'tests/lib.mjs'];
 const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 // The stock ROM on both sides, with the "*" command hardware fitted.
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
 const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
-// uses: the files and folders whose change means the test must run again. A test's own file is always included.
+// uses: the files and folders named for the unit (beside its file and its imports).
 // alone: true -> runs with nothing else running (speed tests; anything timed by the wall clock). group: 'x' -> never together
-// with another test of group x.
+// with another test of group x. only: true -> not in --all (run by name and by --everything).
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const alone = (t) => ({ ...t, alone: true });
 // A test that starts worker threads of its own: with --jobs it gets WORKERS of them and takes that many of the places.
 const WORKERS = 2;
 const workers = (t) => ({ ...t, weight: WORKERS });
 const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), but ui-layout and ui-behaviour share out/ui
+// One unit for each demo a demo test has checks for: the ids are the only('id') of the file, and must be demos of app/lab.js.
+function perDemo(file, uses, extra = {}) {
+  const ids = [...readFileSync(join(ROOT, `tests/${file}.mjs`), 'utf8').matchAll(/\bonly\('([\w-]+)'\)/g)].map((m) => m[1]);
+  return Object.fromEntries(ids.map((id) => {
+    const demo = DEMOS.find((d) => d.id === id);
+    if (!demo) throw new Error(`tests/${file}.mjs checks "${id}", which is not a demo of app/lab.js`);
+    return [`${file}:${id}`, { ...test([...uses, `demos/${demo.file}.tap`, `demos/${demo.file}.bas`], [id], file), ...extra }];
+  }));
+}
 const TESTS = {
   'scld2-watch': test(TYPED),
   'doors': test(TYPED),
   'scld2-tell': test(TYPED),
   'scld2-colours': test(TYPED),
   'scld2-box': test(TYPED),
-  'scld2-tape': test([...TYPED, 'tools/make-tape.mjs', 'demos/scld2-picture.tap']),
+  'scld2-tape': test([...TYPED, 'demos/scld2-picture.tap']),
   // Step D1: modes 3-6 in the chip. Needs the movable stock source (node tools/rom/movable.mjs), as video-rom does.
-  'scld2-modes': { ...test([...TYPED, 'rom-video', 'demos/scld2-modes.tap', 'tests/rom-compare/keymap.mjs']), group: 'video-build' },
+  'scld2-modes': { ...test([...TYPED, 'demos/scld2-modes.tap']), group: 'video-build' },
   // Step D2: text in 64 columns (modes 3-6) from BASIC. Slow (about 8 min); MODES=3,5 runs some modes only.
-  'scld2-text64': { ...test([...TYPED, 'rom-video', 'demos/scld2-picture.tap', 'tools/make-tape.mjs']), group: 'video-build' },   // both build the video ROM into out/rom-video/build: never together (review 9)
+  'scld2-text64': { ...test([...TYPED, 'demos/scld2-picture.tap']), group: 'video-build' },   // both build the video ROM into out/rom-video/build: never together (review 9)
   // Step D3: PLOT, DRAW, CIRCLE, POINT, ATTR, SCREEN$ in modes 3-6, against stock's in mode 0 (about 1 min).
-  'scld2-draw64': test([...TYPED, 'rom-video']),
+  'scld2-draw64': test(TYPED),
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
-  'scld2-draw64-speed': alone(test([...TYPED, 'rom-video'])),
+  'scld2-draw64-speed': alone(test(TYPED)),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
-  'scld2-old': test(CORE),
+  'scld2-old': test(MACHINE),
   // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
-  'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
-  'scld2-offset': test(CORE),
-  'scld2-sprites': test(CORE),
+  'scld2-pictures': test(TYPED),
+  'scld2-offset': test(MACHINE),
+  'scld2-sprites': test(MACHINE),
   // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
   'slot-count': test(TYPED),
   // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
   'engine-time': test(TYPED),
-  'demo-listings': test([...TYPED, 'demos', MAKE_TAPE, ...DEMO_RUN]),
-  'motion': test([...TYPED, ...DEMO_RUN, ...tapes('motion'), 'rom-video']),
-  'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),
-  'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
+  'demo-listings': test([...TYPED, 'demos']),
+  'motion': test([...TYPED, ...tapes('motion')]),
+  'manual-motion': test([...TYPED, 'manual/index.html']),
+  'motion-words': test(TYPED),
   // Step G (docs/STEP_G_PLAN.md): the "*" words give the same as before the fast number paths (recorded from the ROM of af9e464).
   // The step F fresh review's fixes (M1 sprite go, L1 stack, L3 shape and the view), step G.
-  'motion-fresh': test([...TYPED, 'tests/motion-lib.mjs']),
-  'motion-flip': test([...TYPED, 'tests/motion-lib.mjs']),
-  'fast-speed': alone(test([...TYPED, 'tests/motion-lib.mjs'])),
-  'fast-numbers': test([...TYPED, 'tests/motion-lib.mjs', 'tests/fast-numbers.expected.json']),
-  'channels': test([...TYPED, 'tests/channels-probe.asm']),
+  'motion-fresh': test(TYPED),
+  'motion-flip': test(TYPED),
+  'fast-speed': alone(test(TYPED)),
+  'fast-numbers': test([...TYPED, 'tests/fast-numbers.expected.json']),
+  'channels': test(TYPED),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
-  'storage-speed': alone(test([...TYPED, 'tests/storage-speed.asm'])),
+  'storage-speed': alone(test([...TYPED, 'tests/storage-speed.asm', 'demos/storage.inc'])),
   // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
-  'storage-pi': test([...CORE, 'app/disk-host.js', ...BRIDGE]),
-  'demos-page': { ...test([...PAGE, 'demos']), group: BROWSER },
-  'demos': test([...TYPED, 'demos', ...DEMO_RUN, 'tests/sound-lib.mjs']),
-  'storage-lab': { ...test([...PAGE, ...BRIDGE, ...tapes('storage-hw')]), group: BROWSER },
+  'storage-pi': test(MACHINE),
+  // The demos clicked in the page: not core and not the command ROM, demos:ID runs the same demo on the same core and bytes.
+  ...perDemo('demos-page', [...VIDEO_ROM, 'app', 'index.html'], { group: BROWSER }),
+  ...perDemo('demos', TYPED),
+  'storage-lab': { ...test([...PAGE, ...tapes('storage-hw')]), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
-  'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
+  'above-gate': test(TYPED),
   // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; CAT, ERASE, *tape (docs/STORAGE.md "E3 as built").
   'tape-door': test(TYPED),
   // Step E3, last part: plain CAT and ERASE through the syntax-error door (docs/STEP_E_PLAN.md decision 17).
   'plain-words': test(TYPED),
   // Step E4: pictures to storage (*save/*load "c:name" screen).
-  'picture-files': test([...TYPED, 'spike/png.mjs']),
+  'picture-files': test(TYPED),
   // Step E5: OPEN #n,"c:name" (the $146E door).
-  'open-files': test([...TYPED]),
+  'open-files': test(TYPED),
   // Step E6: m:, the RAM disk, a second volume in the storage part (register $CD, command 10); FORMAT "m:";n.
-  'ram-disk': test([...TYPED]),
-  'ram-disk-speed': alone(test([...TYPED])),
-  'open-speed': alone(test([...TYPED])),
+  'ram-disk': test(TYPED),
+  'ram-disk-speed': alone(test(TYPED)),
+  'open-speed': alone(test(TYPED)),
   'tape-door-speed': alone(test(TYPED)),
   // The shipped roms/commands.bin is the build of the sources.
-  'commands-bin': test(TYPED),
+  'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
-  'windows-picture': test([...TYPED, MAKE_TAPE]),
+  'windows-picture': test(TYPED),
   'scld2-window-speed': alone(test(TYPED)),
   'commands': test(TYPED),
-  'commands-more': test([...TYPED, ...BASIC_TAPE, 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
-  'added': test([...CORE, ...tapes('scld2-colours'), 'tests/memory-banks.tap', 'spike/png.mjs']),
-  'page': alone({ ...test([...PAGE, ...BRIDGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json',
+  'commands-more': test(TYPED),
+  'added': test([...MACHINE, ...tapes('scld2-colours'), 'tests/memory-banks.tap']),
+  'page': alone({ ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
     ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER }),
-  'sound-margin': alone(test([...CORE, 'app/sound-margin.js'])),
+  'sound-margin': alone(test(MACHINE)),
   'ui-layout': { ...test([...PAGE, ...tapes('memory')]), group: BROWSER },
-  'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', 'README.md', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
-  'lab': test([...CORE, 'app', 'demos']),
-  'machine': test(CORE),
-  'machine-vs-tsrun': test([...CORE, 'tests/tsrun-pair.mjs']),
-  'basic': test([...CORE, ...BASIC_TAPE, 'demos/basic-move.asm', 'demos/hw.inc']),
-  'pi': test([...CORE, ...BRIDGE, 'tests/gpio-fake.py', ...tapes('pi-pins')]),
+  'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
+  'lab': test([...MACHINE, 'app', 'demos']),
+  'machine': test(MACHINE),
+  'machine-vs-tsrun': test(MACHINE),
+  'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
+  'pi': test([...MACHINE, ...tapes('pi-pins')]),
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so a
   // commit alone does not make it run again.
-  'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-demos.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tests/lib.mjs', 'tests/browser-lib.mjs', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
-  'media': test([...CORE, 'tapes', 'tests/tsrun-pair.mjs']),
+  'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-demos.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
+  'media': test([...MACHINE, 'tapes']),
   // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
   'dma': test([...TYPED, 'demos/dma.inc']),
-  'dma-words': test([...TYPED, 'tests/motion-lib.mjs']),
+  'dma-words': test(TYPED),
   'dma-speed': alone(test([...TYPED, 'demos/dma.inc'])),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
-  'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
-  'sound-cmd': test([...TYPED, 'tests/sound-lib.mjs']),
-  'sound2-mix': test([...CORE, 'app/tsrun', 'tests/sound-lib.mjs']),
-  'sound2-speed': alone(test([...CORE, 'app/tsrun', 'roms', 'tests/sound-lib.mjs'])),
-  'speed-regs': test(CORE),
-  'speed-door-speed': alone(test([...TYPED, ...DEMO_RUN, ...tapes('speed'), 'tests/bench-run.js'])),
-  'speed-cmd': test([...TYPED]),
+  'sound2': test(TYPED),
+  'sound-cmd': test(TYPED),
+  'sound2-mix': test([...MACHINE, 'app/tsrun']),
+  'sound2-speed': alone(test([...MACHINE, ...CMD_ROM, 'app/tsrun'])),
+  'speed-regs': test(MACHINE),
+  'speed-door-speed': alone(test([...TYPED, ...tapes('speed')])),
+  'speed-cmd': test(TYPED),
   // Step J (docs/STEP_J_PLAN.md): the "@" functions, typed with real keys.
-  'functions': test([...TYPED, ...MOTION]),
-  'functions-speed': alone(test([...TYPED, ...MOTION])),
-  'slow-door': test([...CORE, 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js', 'roms']),
-  'keyboard': test([...CORE, 'app', 'keyboard', 'roms']),
-  'z80-own': test(['core', 'tests/z80-bus.js']),
-  'hardware-probes': test([...CORE, 'probes', 'tapes/paging.tap', 'measurements']),
+  'functions': test(TYPED),
+  'functions-speed': alone(test(TYPED)),
+  'slow-door': test(TYPED),
+  'keyboard': test([...MACHINE, ...LEAP, 'app', 'keyboard']),
+  'z80-own': test(CORE),
+  'hardware-probes': test([...MACHINE, 'probes', 'tapes/paging.tap', 'measurements']),
   'rom-compare': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS)),
   'programs': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS)),
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
-  'video-rom': test([...TYPED, 'rom-video', 'tests/video-rom-fit.mjs', 'tests/commands-fit.mjs']),
-  'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video'],
+  'video-rom': test(TYPED),
+  'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs'],
     [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } }),
-  // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
-  'bench': { ...test(CORE), always: true, alone: true, group: BROWSER },  // times a page in Chrome too
+  // A measurement, never skipped: it has no pass or fail of its own beyond finishing. By name or --everything only.
+  'bench': { ...test(MACHINE), only: true, always: true, alone: true, group: BROWSER },  // times a page in Chrome too
 };
 
+const SKIPPED_FOLDERS = new Set(['out', '__pycache__']);
 function filesUnder(path) {
   if (!existsSync(path)) return [];
   if (!statSync(path).isDirectory()) return [path];
-  return readdirSync(path).sort().flatMap((name) => filesUnder(join(path, name)));
-}
-function fingerprint(name) {
-  const { uses, args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
-  for (const path of [`tests/${TESTS[name].file ?? name}.mjs`, ...uses]) {
-    for (const file of filesUnder(join(ROOT, path))) hash.update(file.slice(ROOT.length)).update(readFileSync(file));
-  }
-  return hash.digest('hex');
+  return readdirSync(path).sort().filter((name) => !SKIPPED_FOLDERS.has(name)).flatMap((name) => filesUnder(join(path, name)));
 }
 
-const words = process.argv.slice(2), force = words.includes('--force');
+// The relative paths a script names: import ... from './x', import './x', import('./x') and new URL('x', import.meta.url),
+// each with the path written out. A path built at run time is not seen: it is named in the table above.
+const IMPORTS = [/\bfrom\s+['"](\.{1,2}\/[^'"$]+)['"]/g, /\bimport\s+['"](\.{1,2}\/[^'"$]+)['"]/g,
+  /\bimport\(\s*['"](\.{1,2}\/[^'"$]+)['"]\s*\)/g, /\bnew URL\(\s*['"]([^'"$]+)['"]\s*,\s*import\.meta\.url/g];
+const reached = new Map();                        // script -> the files its own text names
+function namedBy(file) {
+  if (!reached.has(file)) {
+    const text = readFileSync(join(ROOT, file), 'utf8'), found = [];
+    for (const pattern of IMPORTS) for (const [, path] of text.matchAll(pattern)) {
+      const full = resolve(ROOT, dirname(file), path), name = relative(ROOT, full);
+      if (!name.startsWith('..') && !name.startsWith('out/') && existsSync(full) && statSync(full).isFile()) found.push(name);
+    }
+    reached.set(file, found);
+  }
+  return reached.get(file);
+}
+
+// A unit's files and folders: `roots` as named (so that a new file in a folder counts), `files` as they are now.
+const listsOf = new Map();
+function lists(name) {
+  if (listsOf.has(name)) return listsOf.get(name);
+  const unit = TESTS[name], roots = new Set([`tests/${unit.file ?? name}.mjs`, ...unit.uses]), files = new Set();
+  const queue = [...roots].flatMap((path) => filesUnder(join(ROOT, path)).map((f) => relative(ROOT, f)));
+  while (queue.length) {
+    const file = queue.pop();
+    if (files.has(file)) continue;
+    files.add(file);
+    for (const path of BRINGS[file] ?? []) {
+      roots.add(path);
+      queue.push(...filesUnder(join(ROOT, path)).map((f) => relative(ROOT, f)));
+    }
+    if (/\.m?js$/.test(file) && !file.startsWith('core/')) queue.push(...namedBy(file).filter((f) => !f.startsWith('core/')));
+  }
+  const found = { roots: [...roots], files: [...files].sort() };
+  listsOf.set(name, found);
+  return found;
+}
+function fingerprint(name) {
+  const { args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
+  listsOf.delete(name);                           // read again: files may have come or gone while the test ran
+  reached.clear();
+  for (const file of lists(name).files) hash.update(file).update(readFileSync(join(ROOT, file)));
+  return hash.digest('hex');
+}
+const touches = (name, file) => lists(name).files.includes(file) || lists(name).roots.some((r) => file.startsWith(`${r}/`));
+
+const words = process.argv.slice(2), everything = words.includes('--everything'), force = everything || words.includes('--force');
 const jobsAt = words.indexOf('--jobs');
 const jobsWord = jobsAt >= 0 && /^\d+$/.test(words[jobsAt + 1] ?? '') ? words[jobsAt + 1] : null;
 const jobs = jobsAt < 0 ? 1 : jobsWord ? Math.max(1, Number(jobsWord)) : Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2)));
-const names = words.includes('--all') ? Object.keys(TESTS) : words.filter((w, i) => !w.startsWith('--') && !(jobsWord && i === jobsAt + 1));
-const unknown = names.filter((n) => !TESTS[n]);
+const plain = words.filter((w, i) => !w.startsWith('--') && !(jobsWord && i === jobsAt + 1));
+const times = existsSync(TIMES) ? JSON.parse(readFileSync(TIMES, 'utf8')) : {};
+
+if (words.includes('--list')) {
+  for (const name of plain) console.log(TESTS[name] ? `${name}:\n  ${lists(name).files.join('\n  ')}` : `Unknown: ${name}`);
+  process.exit(plain.length && plain.every((n) => TESTS[n]) ? 0 : 2);
+}
+if (words.includes('--why')) {
+  const files = plain.map((f) => relative(ROOT, existsSync(f) ? resolve(f) : resolve(ROOT, f)));
+  const hit = Object.keys(TESTS).filter((n) => files.some((f) => touches(n, f)));
+  const run = hit.filter((n) => !TESTS[n].only), held = hit.filter((n) => TESTS[n].only);
+  const known = run.filter((n) => times[n] !== undefined);
+  console.log(`${files.join(' ')}: ${run.length} units: ${run.join(' ') || '(none)'}`);
+  if (held.length) console.log(`  also, by name or --everything only: ${held.join(' ')}`);
+  console.log(`  last times: ${known.reduce((sum, n) => sum + times[n], 0)} s for ${known.length}${run.length > known.length ? `, ${run.length - known.length} not timed yet` : ''}`);
+  process.exit(files.length ? 0 : 2);
+}
+
+// A name stands for itself, or for every unit of its file (demos -> demos:ID).
+const expand = (word) => (TESTS[word] ? [word] : Object.keys(TESTS).filter((n) => n.startsWith(`${word}:`)));
+const unknown = plain.filter((w) => !expand(w).length);
+const names = everything ? Object.keys(TESTS) : words.includes('--all') ? Object.keys(TESTS).filter((n) => !TESTS[n].only) : [...new Set(plain.flatMap(expand))];
 if (!names.length || unknown.length) {
   console.error(`${unknown.length ? `Unknown: ${unknown.join(', ')}. ` : ''}Tests: ${Object.keys(TESTS).join(' ')}`);
   process.exit(2);
 }
 mkdirSync(OUT, { recursive: true });
 const passed = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
-const times = existsSync(TIMES) ? JSON.parse(readFileSync(TIMES, 'utf8')) : {};
 const lines = {};
+const missed = [];                                // --everything: failed although the selection would have skipped it
 let failures = 0;
 const save = (file, value) => writeFileSync(file, JSON.stringify(value, null, 1));
 
 // Runs one test; resolves when it has finished and its result is recorded. Only this process writes the state files, and
 // only here, one finish at a time (the callbacks of one thread), so concurrent tests cannot corrupt them.
 function runOne(name) {
-  const before = fingerprint(name);
-  if (!force && !TESTS[name].always && passed[name]?.fingerprint === before) {
+  const before = fingerprint(name), unchanged = !TESTS[name].always && passed[name]?.fingerprint === before;
+  if (!force && unchanged) {
     lines[name] = `SKIP  ${name}: passed ${passed[name].at}, nothing it uses has changed`;
     console.log(lines[name]);
     return Promise.resolve();
@@ -214,7 +303,7 @@ function runOne(name) {
       const seconds = Math.round((Date.now() - start) / 1000);
       const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
       if (status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
-      else { delete passed[name]; failures++; }
+      else { delete passed[name]; failures++; if (everything && unchanged) missed.push(`failed, but selection would have skipped it: ${name}`); }
       const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
       if (changed) delete passed[name];
       lines[name] = `${status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${status}, ${seconds} s${changed}. Last line: ${tail}`;
@@ -244,7 +333,8 @@ async function pool(queue, limit) {
 }
 await pool([...together], jobs);
 await pool([...aloneLast], 1);
-const summary = `${names.map((n) => lines[n]).join('\n')}\n${failures} failed\n`;
+const summary = `${[...names.map((n) => lines[n]), ...missed].join('\n')}\n${failures} failed\n`;
 writeFileSync(join(OUT, 'summary.txt'), summary);
+if (missed.length) console.log(missed.join('\n'));
 console.log(`${failures} failed. Logs: out/tests/`);
 process.exit(failures ? 1 : 0);

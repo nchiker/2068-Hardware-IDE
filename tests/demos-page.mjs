@@ -10,7 +10,8 @@ const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 const browser = await startBrowser({ outDir: path('../out/demos-page'), width: 1024, height: 600, limitMs: 1500000 });
 const want = process.argv.slice(2);
-const only = (id) => !want.length || want.includes(id);
+const had = new Set();
+const only = (id) => (!want.length || want.includes(id)) && !!had.add(id);
 
 // The screen as text, read through the ROM's own characters (the same reader as tests/page.mjs; stock modes only).
 const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram;
@@ -100,4 +101,6 @@ if (only('files')) {
   const second = await demo('files', { ends: 'Run it again: it remembers.', slots });
   check('files: started again from the panel it remembers: the notes now hold two runs', await browser.evaluate(`lab.disk.fileBytes('NOTES.TAP').then((b) => new TextDecoder().decode(b))`) === 'Run 1 was here\rRun 2 was here\r', second.slice(0, 100));
 }
+// An id that no part above took would pass with nothing tested (a demo renamed).
+for (const id of want) if (!had.has(id)) check(`${id}: there are checks for it here`, false);
 done();
