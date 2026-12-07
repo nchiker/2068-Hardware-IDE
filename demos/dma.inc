@@ -12,7 +12,8 @@ P_FILL     equ 4                ; fill (source only: the address's low byte is t
 
 ; HL = 12 bytes: source place, source address (3), target place, target address (3), length (3), 0.
 ; Copies it all, a go at a time. Carry set if it was refused (byte 12 says why). Changes A, B, C, HL, F and leaves $27
-; at DMA_STAT. Do not call it from interrupt code, and do not put EI just before it.
+; at DMA_STAT. Do not call it from interrupt code, and do not put EI just before it. It does not look at the keys: for
+; more than about 64K, read them between goes yourself (docs/STEP_M_PLAN.md section 3).
 dmarun:
         ld a,DMA_INDEX : out (DMA_SELECT),a
         xor a : out (DMA_PORT),a                ; index 0

@@ -8,9 +8,14 @@
 //   $F3 the byte at the index, which then steps: 0 source place, 1-3 source address, 4 target place, 5-7 target address,
 //       8-10 length (numbers low byte first), 11 must be 0, 12 error code, 13-15 bytes still to move (12-15 read only)
 //
-// FPGA (not designed, synthesised or measured): this register block, two address counters, a length and a piece
-// counter, a 32 byte buffer with byte lanes and a hold on the processor's clock enable; no new outside parts. On SDRAM
-// it must move words or bursts, not single bytes. Not tried on a Pi 400.
+// FPGA (not designed, synthesised or measured; docs/DMA.md): this register block, two address counters, a length and a
+// piece counter, a 32 byte buffer with byte lanes; no new outside parts. On SDRAM it must move words or bursts, not
+// single bytes. Two things the simulator gets for free and the hardware must do:
+//   - hold the processor by the same signal as the drawing engine's wait, so that the frame interrupt request's length
+//     counter stops during the hold as it does for WAIT. Otherwise a request ends during a go and is lost.
+//   - before a go that touches video memory, ask the engine to draw the cells the watch has marked, then wait for its
+//     busy line (not only wait).
+// Not tried on a Pi 400.
 "use strict";
 
 import { TICKS_PER_VT } from './clock.js';

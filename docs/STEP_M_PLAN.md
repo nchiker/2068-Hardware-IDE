@@ -115,7 +115,9 @@ half a copy, and makes paging, BREAK and reset into races.
   `bus.stallFrom` to the second; if the frame ended inside the engine wait, `machine.js` `endFrame` would lengthen the
   request by too little and lose the interrupt. One stall cannot do that.) Tested (section 7.1 item 7).
 - **Interrupts:** not accepted during a go; accepted between goes. A frame end inside the hold lengthens the request by
-  the hold, so none is lost (V `core/machine.js` `endFrame`). The latest an interrupt can be is 0.58 ms, plus, when
+  the hold, so a go loses none (V `core/machine.js` `endFrame`). A wait for the engine longer than a frame (a mode 6
+  copy plus a full watch redraw) loses one frame interrupt, as a processor write to an engine register does today; the
+  DMA adds at most 0.58 ms to it (mid review, finding 2). The latest an interrupt can be is 0.58 ms, plus, when
   video memory is involved, the engine's own wait: up to a mode 6 full-screen copy (14 ms) and any watch work still
   to draw (up to 7 ms after a whole-screen rewrite in mode 6) (V `FPGA_ARCHITECTURE.md` 8.1, 8.2). That engine wait
   is the same one a processor write to an engine register meets today; the DMA adds at most 0.58 ms to it. A request
@@ -219,8 +221,11 @@ work even there (I). **Not tried on a Pi 400.** The speed test prints the host t
 - **In the FPGA:** the register block (16 bytes, index, status); two 24-bit address counters up or down; a 24-bit
   "left" counter and a 12-bit piece counter; a compare for the overlap direction and the range checks; a place decoder
   (block RAM for `$4000-$7FFF`, the outside RAM for the rest: a place 0 copy that crosses `$8000` changes memory
-  mid-way); a buffer of 32 bytes with byte lanes so source and target need not be aligned; a hold on the processor's
-  clock enable; a "wait for the engine" input.
+  mid-way); a buffer of 32 bytes with byte lanes so source and target need not be aligned; a hold on the processor; a
+  "draw what is marked" request to the engine, then a wait for its busy line.
+- **The hold and the interrupt** (mid review, finding 1): the DMA holds the processor by the same signal as the engine
+  wait, so the interrupt request's length counter stops during the hold as it does for WAIT (`FPGA_ARCHITECTURE.md`
+  3.6). A plain clock-enable hold would let the 32 T request run out during a go of up to 16,384 ticks.
 - **Outside:** nothing new. The RAM chip already planned.
 - **Memory and timing:** 4 ticks a byte is 448 bytes a screen line, read and written. The DMA takes the processor's
   place in the arbitration (display and sprites still first, engine last). This **is** new demand: 448 16-bit slots a
@@ -370,8 +375,9 @@ than section 5.2 shows. None of this is new with the DMA.
 
 ### 8.5 Sharing with the display and the engine
 Order: display and sprites (they read a line ahead), then the DMA (standing in for the processor), then the engine.
-No burst longer than 8 words, so the display never waits more than about 6 ticks. The DMA needs the engine's
-"busy" signal, and the watch's mark bits on its writes to `$4000-$7FFF`.
+No burst longer than 8 words, so the display never waits more than about 6 ticks. The DMA needs a "draw what is
+marked" request to the engine and the engine's "busy" signal, and the watch's mark bits on its writes to
+`$4000-$7FFF`.
 
 ### 8.6 What the plan does so as not to promise what the board cannot give
 1. A go moves **at most** 4,096 bytes and may move fewer: hardware may end one early.

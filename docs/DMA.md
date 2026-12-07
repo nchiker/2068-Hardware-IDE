@@ -1,0 +1,80 @@
+# DMA, the block copier
+
+**Invented hardware** (a TS2068 has none), built in the simulator as step M (`STEP_M_PLAN.md` is the plan and says why).
+**Not tried on a Pi 400.** Nothing here has been synthesised or run on an FPGA board.
+
+It copies by **place and address**, not by what the processor sees: the 2068's own RAM, added memory or video memory,
+or it fills one of them with a value. Paging and write protection change nothing. **The processor stops while it
+copies.** One "go" moves at most 4,096 bytes; a program loops on MORE. Interrupts are served between goes. Nothing
+runs in the background. Fitted with the `*` commands (part bit 4 of register `$04`).
+
+## Registers
+Through the port pair `$27`/`$2F` (`HARDWARE_CONTROL.md`).
+
+| Reg | Read | Write |
+|---|---|---|
+| `$F0` | version, 1 (0 = not fitted) | - |
+| `$F1` | status: bit 0 MORE, bit 1 ERROR | 1 = GO, 0 = STOP; others ignored |
+| `$F2` | index, 0-15 | set the index |
+| `$F3` | the byte at the index, which then steps (15 goes to 0) | the same; bytes 12-15 ignore writes but still step |
+| `$F4-$FF` | 0 (kept) | ignored |
+
+The bytes behind `$F3`, numbers low byte first: 0 source place; 1-3 source address; 4 target place; 5-7 target
+address; 8-10 length (0 = nothing to do); 11 must be 0; 12 error code; 13-15 bytes still to move.
+
+| Place | What | Address |
+|---|---|---|
+| 0 | the 2068's own RAM, whatever is paged over it | `$4000-$FFFF` |
+| 1 | added memory | 0 to size-1; bank n starts at n x 8192 |
+| 2 | video memory (needs the SCLD 2) | 0 to 524,287; picture 1 starts at 196,608 |
+| 3 | kept for devices | error 1 |
+| 4 | fill, source only | the address's low byte is the value |
+
+**Errors:** 1 the place or the pair is not possible (unknown or kept place, nothing fitted there, a start beyond what is
+fitted, byte 11 not 0, fill as target); 2 the range runs past the end of its place, or starts below `$4000` in place 0.
+A refused transfer moves nothing and takes no time.
+
+## Rules
+- GO with MORE clear checks bytes 0-11, then moves up to 4,096 bytes. GO with MORE set goes on. A transfer does not
+  change bytes 0-11, so GO after the end repeats it.
+- Writing any of bytes 0-11 abandons a transfer in progress. So do STOP, reset and `NEW`.
+- **ERROR and byte 12 describe the last GO**; only GO, STOP, reset and `NEW` change them.
+- A length of 0 is checked like any other. All zeroes (as after reset) is refused with error 2.
+- A go may move fewer than 4,096 bytes. Programs loop on MORE and never count goes or time.
+- Overlapping copies come out as if the source had been read first. Nothing wraps.
+- Do not use the DMA from interrupt code; interrupt code that selects other registers puts `$27` back.
+- Writes to `$4000-$7FFF` are seen as the processor's are (the beam, and the SCLD 2's watch, with `$45` bit 3).
+- Before a go that touches video memory, what the watch has marked is drawn and the drawing engine is waited for.
+- Writing picture memory does not change cell records.
+
+## Machine code
+`demos/dma.inc` has `dmarun`: HL points at the 12 bytes; carry set if refused. It does not look at the keys: for more
+than about 64K (16M would be 4,096 goes, about 2.4 s) read them between goes.
+
+## Time (the simulator's invented model; no program may count on it)
+- 4 ticks a byte (a tick is 1/28,224,000 s: 7.056 MB/s), copies and fills alike, at every CPU speed. The processor goes
+  on at a video T-state edge. A full piece is 0.58 ms.
+- No frame interrupt is lost by a go. A wait for the engine longer than a frame (a mode 6 copy plus a full watch
+  redraw) loses one, as a processor write to an engine register does today; the DMA adds at most 0.58 ms to it.
+- Approximations that only tearing can show (the bytes are never wrong): in a go that crosses the frame's end, bytes
+  due after it are shown by the next frame from its first line, up to 9 lines early; a run into video memory catches
+  the beam up every 64 bytes, not every byte.
+
+## What a saved state would need
+The 16 bytes, the index and ERROR. MORE is "bytes left is not 0". A go happens between two instructions, so a state is
+never saved with half a go. (There is no snapshot facility yet.)
+
+## How it could be built in an FPGA (not designed, synthesised or measured)
+- **In the FPGA:** the register block; two 24-bit address counters, up or down; a 24-bit "left" counter and a 12-bit
+  piece counter; the range and overlap compares; a place decoder (block RAM for `$4000-$7FFF`, outside RAM for the
+  rest, so a place 0 copy across `$8000` changes memory part way); a 32-byte buffer with byte lanes.
+- **Holding the processor:** by the same signal as the drawing engine's wait, so that the frame interrupt request's
+  length counter stops during the hold as it does for WAIT. A plain clock-enable hold would let the request run out
+  during a go, and the interrupt would be lost.
+- **The engine:** before a go that touches video memory, the DMA asks it to draw the marked cells, then waits for its
+  busy line.
+- **Outside parts:** none new.
+- **Memory:** 448 bytes read and written a screen line, new demand, in the processor's place in the arbitration. On
+  SDRAM it must move words or bursts, not single bytes (`STEP_M_PLAN.md` section 8: the Tang Nano 20K estimate).
+- **Size:** 400 to 800 LUTs (estimate).
+- **Unknown:** the memory controller and everything about timing on a real board.

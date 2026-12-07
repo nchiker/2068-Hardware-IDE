@@ -97,11 +97,11 @@ scribble(m);
     const want = snapshot(m);
     expect(want, d);
     const took = copy(m, d);
-    check(`length ${length}: ${goes} go(es), copied exactly`, took === goes && status(m) === 0 && same(want, memories(m)), `${took}`);
+    check(`length ${length}: ${goes} go(es) in the simulator's model (programs loop on MORE and count nothing), copied exactly`, took === goes && status(m) === 0 && same(want, memories(m)), `${took}`);
   }
   describe(m, { from: ADDED, to: ADDED, target: 50000, length: PIECE + 1 });
   go(m);
-  check('after one go of 4,097: MORE, and 1 byte left', status(m) === DMA_STATUS.more && left(m) === 1, `${status(m)} ${left(m)}`);
+  check('after one go of 4,097: MORE, and 1 byte left (the simulator\'s model)', status(m) === DMA_STATUS.more && left(m) === 1, `${status(m)} ${left(m)}`);
   go(m);
   const want = snapshot(m);
   go(m);
@@ -198,6 +198,18 @@ scribble(m);
   }
   took(m, cases[0][1]);
   check('the processor goes on at a video T-state edge', m.bus.ticks % TICKS_PER_VT === 0);
+  // The same from machine code: LD A,1 (7 T) and OUT ($2F),A (11 T; the part sees it after 8 of them) around a go of 100
+  // bytes. From an edge: at 1x the write is at 120, the hold ends at 520, then 3 T more = 544. At 8x: 15, 416, 419.
+  for (const [name, machine_, ticks] of [['1x', m, 544], ['8x', fast, 419]]) {
+    describe(machine_, { from: FILL, to: ADDED, length: 100 });
+    ports(machine_).portWrite(SELECT_PORT, DMA.status, machine_.bus.ticks);
+    const s = machine_.cpu.state;
+    machine_.memory.ram.set([0x3E, DMA_COMMAND.go, 0xD3, DATA_PORT], 0xFE00);
+    s.pc = 0xFE00; s.halted = 0; s.iff1 = 0;
+    const start = machine_.bus.ticks = Math.ceil(machine_.bus.ticks / 8) * 8;
+    machine_.cpu.step(); machine_.cpu.step();
+    check(`a Z80 GO of 100 bytes at ${name}: ${ticks} ticks for the two instructions and the hold`, machine_.bus.ticks - start === ticks, `${machine_.bus.ticks - start}`);
+  }
 }
 
 // Assembles a program around demos/dma.inc.
@@ -231,9 +243,9 @@ ${db({ from: FILL, source: 0x5A, to: ADDED, length })}`);
   check(`${REPEATS} fills of 512K from machine code: FRAMES counted ${counted} in ${elapsed.toFixed(1)} frames of time`, elapsed > REPEATS * 4 && Math.abs(counted - elapsed) <= 1.01, `${counted} ${elapsed}`);
   check('and the memory is filled', big.added.memory.ram.every((v) => v === 0x5A));
 }
-{
+for (const speed of [1, 8]) {
   // A video copy asked for while a mode 6 *copy still draws, the frame ending inside the wait: one stall from the GO.
-  const v = full();
+  const v = full({ speed });
   const s = v.cpu.state;
   v.memory.ram[0xFE00] = 0x18; v.memory.ram[0xFE01] = 0xFE;          // jr $
   s.pc = 0xFE00; s.sp = 0xFDF0; s.halted = 0;
@@ -246,10 +258,10 @@ ${db({ from: FILL, source: 0x5A, to: ADDED, length })}`);
   describe(v, { from: VIDEO, to: ADDED, length: 100 });
   const end = v.bus.frameStart + TICKS_PER_FRAME, asked = v.bus.ticks, before = frames(v);
   go(v);
-  check('the GO is before the frame\'s end and the processor goes on well after it (the engine\'s wait)', asked < end && v.bus.ticks > end + 32 * TICKS_PER_VT && v.bus.stallFrom === asked, `${asked - end} ${v.bus.ticks - end} ${v.bus.stallFrom - asked}`);
+  check(`${speed}x: the GO is before the frame's end and the processor goes on well after it (the engine's wait)`, asked < end && v.bus.ticks > end + 32 * TICKS_PER_VT && v.bus.stallFrom === asked, `${asked - end} ${v.bus.ticks - end} ${v.bus.stallFrom - asked}`);
   v.runFrame();                                                     // ends the frame the wait crossed
   for (let i = 0; i < 200; i++) v.stepInstruction();
-  check('the frame\'s interrupt still comes', frames(v) === before + 1, `${frames(v) - before}`);
+  check(`${speed}x: the frame's interrupt still comes`, frames(v) === before + 1, `${frames(v) - before}`);
 }
 
 // ---- 8: the SCLD 2 ----
@@ -271,6 +283,20 @@ ${db({ from: FILL, source: 0x5A, to: ADDED, length })}`);
   copy(v, { from: FILL, source: 5, to: STOCK, target: 0x5800, length: 32 });
   copy(v, { from: VIDEO, to: ADDED, length: 256 });
   check('a copy from video memory first draws what the watch has marked', v.added.memory.ram.subarray(0, 256).every((p) => p === 5), `${v.added.memory.ram[0]}`);
+  // Downwards into the screen (overlapping upwards): the watch is told of every byte, so the picture is what a whole
+  // redraw of the same stock memory gives.
+  set(v, VID.link, 0);
+  for (let i = 0; i < 6144; i++) v.memory.ram[0x4000 + i] = (i * 37 + (i >> 5)) & 255;
+  set(v, VID.link, LINK.watch);                                     // draws the whole stock view
+  const before = picture().slice(), screen = v.memory.ram.slice(0x4000, 0x5800);
+  screen.copyWithin(1, 0, 6143);
+  copy(v, { from: STOCK, source: 0x4000, to: STOCK, target: 0x4001, length: 6143 });
+  copy(v, { from: FILL, source: 0x0E, to: STOCK, target: 0x5800, length: 768 });
+  v.runFrame();
+  const followed = picture().slice();
+  set(v, VID.link, 0);
+  set(v, VID.link, LINK.watch);
+  check('a downward copy into the screen with the watch on: the picture is a whole redraw of the same memory', Buffer.from(screen).equals(Buffer.from(v.memory.ram.subarray(0x4000, 0x5800))) && Buffer.from(followed).equals(Buffer.from(picture())) && !Buffer.from(followed).equals(Buffer.from(before)));
   set(v, VID.link, 0);
   v.runFrame(); v.runFrame();
   set(v, VID.pindex, 0);
