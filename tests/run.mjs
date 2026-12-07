@@ -65,11 +65,14 @@ const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', 
 // alone: true -> runs with nothing else running (speed tests; anything timed by the wall clock). group: 'x' -> never together
 // with another test of group x. only: true -> not in --all (run by name and by --everything).
 // skip: files the imports would bring that this unit never loads. names: folders whose committed file NAMES count.
+// cache: true -> given --cache STOCK_CACHE (not with --everything). after: 'x' -> not before x has finished, if x is to run.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const alone = (t) => ({ ...t, alone: true });
 // A test that starts worker threads of its own: with --jobs it gets WORKERS of them and takes that many of the places.
 const WORKERS = 2;
 const workers = (t) => ({ ...t, weight: WORKERS });
+// The stock comparisons keep the reference's results there (docs/TEST_SPLIT_PLAN.md 2.3); delete the folder at will.
+const STOCK_CACHE = 'out/stock-cache';
 const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), but ui-layout and ui-behaviour share out/ui
 // One unit for each demo a demo test has checks for: the ids are the only('id') of the file, and must be demos of app/lab.js.
 function perDemo(file, uses, extra = {}) {
@@ -185,15 +188,15 @@ const TESTS = {
   'keyboard': test([...MACHINE, ...LEAP, 'app', 'keyboard']),
   'z80-own': test(CORE),
   'hardware-probes': test([...MACHINE, 'probes', 'tapes/paging.tap', 'measurements']),
-  'rom-compare': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS)),
-  'programs': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS)),
+  'rom-compare': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS), cache: true }),
+  'programs': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS), cache: true }),
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
   'video-rom': test(TYPED),
   'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs'],
-    [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } }),
+    [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' }, cache: true, after: 'rom-compare' }),
   // A measurement, never skipped: it has no pass or fail of its own beyond finishing. By name or --everything only.
   'bench': { ...test(MACHINE), only: true, always: true, alone: true, group: BROWSER },  // times a page in Chrome too
 };
@@ -304,7 +307,8 @@ function runOne(name) {
   const start = Date.now();
   return new Promise((done) => {
     const threads = jobs > 1 && TESTS[name].weight ? ['--jobs', String(TESTS[name].weight)] : [];
-    const child = spawn('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args, ...threads], { cwd: ROOT, env: { ...process.env, ...TESTS[name].env } });
+    const cache = TESTS[name].cache && !everything ? ['--cache', STOCK_CACHE] : [];
+    const child = spawn('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args, ...cache, ...threads], { cwd: ROOT, env: { ...process.env, ...TESTS[name].env } });
     const chunks = [];
     child.stdout.on('data', (d) => chunks.push(d));
     child.stderr.on('data', (d) => chunks.push(d));
@@ -338,7 +342,8 @@ async function pool(queue, limit) {
   const places = (n) => Math.min(limit, TESTS[n].weight ?? 1);
   while (queue.length || running.size) {
     const groups = busyGroups(), free = limit - [...running.keys()].reduce((sum, n) => sum + places(n), 0);
-    const at = queue.findIndex((n) => places(n) <= free && (!TESTS[n].group || !groups.has(TESTS[n].group)));
+    const waits = (n) => TESTS[n].after && (queue.includes(TESTS[n].after) || running.has(TESTS[n].after));
+    const at = queue.findIndex((n) => places(n) <= free && !waits(n) && (!TESTS[n].group || !groups.has(TESTS[n].group)));
     if (at >= 0) {
       const [name] = queue.splice(at, 1);
       running.set(name, runOne(name).then(() => running.delete(name)));

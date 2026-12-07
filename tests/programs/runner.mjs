@@ -120,12 +120,13 @@ export function witnessProblem(steps, run, expected) {
 const clip = (s, n = 160) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
 
 // Reference against candidate. -> { id, status, why, depth, diffs, rows, check, refFrames, candFrames, hashes }
-export function runProgramPair(refRig, candRig, entry, script, { expected = null, onReference = null } = {}) {
+// reference: stands in for the reference's run (programs.mjs --cache).
+export function runProgramPair(refRig, candRig, entry, script, { expected = null, onReference = null, reference = runScript } = {}) {
   const out = { id: entry.id, status: 'same', why: '', depth: script.depth, diffs: [], rows: [], check: '', checks: 0, refFrames: 0, candFrames: 0, hashes: {} };
   const invalid = (why) => Object.assign(out, { status: 'invalid', why });
   let bytes;
   try { bytes = loadProgram(entry); } catch (error) { return invalid(error.message); }
-  const ref = runScript(refRig, entry, script.steps, bytes);
+  const ref = reference(refRig, entry, script.steps, bytes);
   onReference?.(ref);
   if (ref.status !== 'ok') return invalid(`reference: ${ref.why}`);
   out.refFrames = ref.frames;

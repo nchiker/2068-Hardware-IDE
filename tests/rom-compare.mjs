@@ -5,6 +5,7 @@
 //        [--speed N]   the CANDIDATE's CPU at N times (1, 2, 4, 8; the reference stays at 1x); [--no-door] the slow door off on the candidate
 //        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine),
 //        video?: (scld, sound) => more devices })
+//        [--cache DIR]   keep the reference's result of each case, and the identity runs (tests/rom-compare/cache.mjs)
 // Exit: 0 same; 1 differences; 2 run not valid.
 "use strict";
 
@@ -27,7 +28,7 @@ if (isMainThread) {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CASES = new URL('./rom-compare/cases/', import.meta.url);
 const MOST_JOBS = 4, IDENTITY_SAMPLE = 8, EXTRA_MUTANT_CASE = 'control-mixed';
-const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'extra-mutant', 'fit', 'speed'];
+const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'extra-mutant', 'fit', 'speed', 'cache'];
 const FLAG_OPTIONS = ['verbose', 'full-control', 'no-door'];
 const USAGE = 'usage: node tests/rom-compare.mjs --home C0.rom --ex C1.rom [--ref-home R0 --ref-ex R1] [--only TEXT] [--log FILE] [--verbose] [--jobs N] [--full-control]';
 
@@ -56,7 +57,8 @@ function loadRoms(paths) {
   };
 }
 
-async function loadCases() {
+// files (if given): case id -> the file it is in.
+async function loadCases(files = new Map()) {
   const cases = [], seen = new Set();
   for (const file of readdirSync(CASES).filter((f) => f.endsWith('.mjs')).sort()) {
     let list;
@@ -67,6 +69,7 @@ async function loadCases() {
       if (typeof c?.id !== 'string' || !c.id.startsWith(prefix)) throw new Error(`cases/${file}: id ${JSON.stringify(c?.id)} must start with "${prefix}"`);
       if (seen.has(c.id)) throw new Error(`cases/${file}: id ${c.id} is used twice`);
       seen.add(c.id);
+      files.set(c.id, fileURLToPath(new URL(file, CASES)));
       cases.push(c);
     }
   }
@@ -79,22 +82,83 @@ async function createRunner(paths) {
   const { copyOf } = await import('./rom-compare/controls.mjs');
   const allow = (await import('./rom-compare/allow.mjs')).default;
   const channels = await rig.loadChannels();
-  const roms = loadRoms(paths), cases = await loadCases();
+  const caseFiles = new Map();
+  const roms = loadRoms(paths), cases = await loadCases(caseFiles);
   roms.cand.speed = paths.speed; roms.cand.slowDoor = !paths.noDoor;
   if (paths.fit) roms.cand.fit = (await import(pathToFileURL(paths.fit).href)).default;
   const refRig = rig.createRig(roms.ref, { channels });
   if (refRig.bootProblem) throw new Error(`the REFERENCE does not boot: ${refRig.bootProblem}`);
   let candRig = null, twinRig = null;
-  const tapeBlocks = rig.tapeSource(refRig, cases);
+  const cache = paths.cache ? await referenceCache(paths, roms, cases, caseFiles, rig) : null;
+  const reference = cache?.reference ?? rig.judgeReference;
+  const tapeBlocks = rig.tapeSource(refRig, cases, reference);
   return {
     rig, refRig, channels, cases, allow, roms,
     candidate: () => (candRig ??= rig.createRig(roms.cand, { channels })),
     // task: { id, identity?: delay }
     run({ id, identity }) {
       const c = cases.find((x) => x.id === id);
-      if (identity === undefined) return rig.runPair(refRig, this.candidate(), c, { allow, tapeBlocks });
-      twinRig ??= rig.createRig(copyOf(roms.ref), { channels });
-      return rig.runPair(refRig, twinRig, c, { delay: identity, tapeBlocks });
+      const counted = (result) => (cache ? Object.assign(result, { stats: cache.take() }) : result);
+      if (identity === undefined) return counted(rig.runPair(refRig, this.candidate(), c, { allow, tapeBlocks, reference }));
+      const run = () => {
+        twinRig ??= rig.createRig(copyOf(roms.ref), { channels });
+        return rig.runPair(refRig, twinRig, c, { delay: identity, tapeBlocks, reference });
+      };
+      return counted(cache ? cache.identity(c, identity, run) : run());
+    },
+  };
+}
+
+function cacheLine(t) {
+  const n = (k) => t[k] ?? 0;
+  return `cache: reference ${n('referenceKept')} kept, ${n('referenceRun')} run (${(n('referenceMs') / 1000).toFixed(1)} s of thread time); identity ${n('identityKept')} kept, ${n('identityRun')} run`;
+}
+
+// With --cache: the reference half of each case, and the identity runs (which are reference only), kept between runs.
+async function referenceCache(paths, roms, cases, caseFiles, rig) {
+  const { createStore, keyOf, reachedBy } = await import('./rom-compare/cache.mjs');
+  const here = (name) => fileURLToPath(new URL(`./rom-compare/${name}`, import.meta.url));
+  const common = keyOf(reachedBy([here('rig.mjs'), here('channels.mjs'), here('allow.mjs'), here('cache.mjs'), here('controls.mjs'), fileURLToPath(import.meta.url)]), roms.ref.home, roms.ref.ex);
+  const store = createStore(`${paths.cache}/ref-compare`);
+  const keys = new Map(), fileKeys = new Map();
+  const fileKey = (file) => { if (!fileKeys.has(file)) fileKeys.set(file, keyOf(reachedBy([file]))); return fileKeys.get(file); };
+  // A case that loads what another case saved depends on that case too.
+  const keyFor = (c) => {
+    if (!keys.has(c.id)) {
+      const sources = (c.steps ?? []).map((s) => s.tape?.fromSave).filter(Boolean);
+      keys.set(c.id, keyOf([], common, [c.id, ...sources].map((id) => (caseFiles.has(id) ? fileKey(caseFiles.get(id)) : null))));
+    }
+    return keys.get(c.id);
+  };
+  const kept = (name, key, run) => {
+    let value = store.get(name, key);
+    if (value !== undefined) return { value, hit: true };
+    value = run();
+    store.put(name, key, value);
+    return { value, hit: false };
+  };
+  // What was reused and what was run, and the time the runs took, since the last take(). Not part of the log.
+  let stats = {};
+  const count = (what, n = 1) => { stats[what] = (stats[what] ?? 0) + n; };
+  return {
+    take() { const out = stats; stats = {}; return out; },
+    keyFor,
+    reference(refRig, c, options) {
+      // Only the plain run of a case of the case files is kept (the controls run every time).
+      if (options.delay || !cases.includes(c)) return rig.judgeReference(refRig, c, options);
+      const { value, hit } = kept(c.id, keyFor(c), () => {
+        const start = performance.now();
+        const out = rig.judgeReference(refRig, c, options);
+        count('referenceMs', performance.now() - start);
+        return out;
+      });
+      count(hit ? 'referenceKept' : 'referenceRun');
+      return value;
+    },
+    identity(c, delay, run) {
+      const { value, hit } = kept(`${c.id}.identity`, keyOf([], keyFor(c), delay), run);
+      count(hit ? 'identityKept' : 'identityRun');
+      return value;
     },
   };
 }
@@ -159,6 +223,7 @@ async function main() {
       refHome: resolve(args['ref-home'] ?? `${ROOT}roms/ts2068-0.rom`), refEx: resolve(args['ref-ex'] ?? `${ROOT}roms/ts2068-1.rom`),
       fit: args.fit === undefined ? null : resolve(args.fit),
       speed: args.speed === undefined ? 1 : Number(args.speed), noDoor: args['no-door'] === true,
+      cache: args.cache === undefined ? null : resolve(args.cache),
     };
     if (![1, 2, 4, 8].includes(paths.speed)) throw new Error('--speed is 1, 2, 4 or 8');
     const jobs = args.jobs === undefined ? Math.min(MOST_JOBS, availableParallelism()) : Number(args.jobs);
@@ -176,6 +241,8 @@ async function main() {
 
     const runner = await createRunner(paths);
     results.channels = runner.channels.supported;
+    const totals = {};
+    const add = (list) => { for (const r of list) { for (const [k, v] of Object.entries(r.stats ?? {})) totals[k] = (totals[k] ?? 0) + v; delete r.stats; } };
     results.allowProblems = runner.allow
       .filter((a) => ![a.case, a.field, a.reason].every((v) => typeof v === 'string' && v.trim() !== ''))
       .map((a) => `allow.mjs: an entry lacks a case, field or reason: ${JSON.stringify(a)}`);
@@ -190,6 +257,7 @@ async function main() {
     const every = args['full-control'] ? 1 : Math.max(1, Math.floor(runner.cases.length / IDENTITY_SAMPLE));
     const identityTasks = runner.cases.filter((_, i) => i % every === 0).map((c, i) => ({ id: c.id, identity: 1 + (i % 7) }));
     const identity = await runTasks(identityTasks, jobs, paths, runner, progress);
+    add(identity);
     const { runControls } = await import('./rom-compare/controls.mjs');
     results.controls = runControls({ refRig: runner.refRig, channels: runner.channels, identity, extraMutants });
     if (args.verbose) for (const c of results.controls) console.log(`${c.ok ? 'PASS' : 'FAIL'}  control: ${c.name}  ${c.detail}`);
@@ -197,7 +265,12 @@ async function main() {
     const candidate = runner.candidate();
     results.cases.push(runner.rig.bootPair(runner.refRig, candidate, runner.allow));
     if (candidate.bootProblem) results.bootStopped = true;
-    else if (!bootOnly) results.cases.push(...await runTasks(selected.map((c) => ({ id: c.id })), jobs, paths, runner, progress));
+    else if (!bootOnly) {
+      const ran = await runTasks(selected.map((c) => ({ id: c.id })), jobs, paths, runner, progress);
+      add(ran);
+      results.cases.push(...ran);
+    }
+    if (paths.cache) console.log(cacheLine(totals));
     if (bootOnly) results.cases[0].bootOnly = true;
     const ran = new Set(results.cases.map((r) => r.id));
     const used = new Set(results.cases.flatMap((r) => r.allowed.map((a) => `${a.case}\n${a.field}`)));

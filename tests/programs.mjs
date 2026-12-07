@@ -6,6 +6,8 @@
 //   --shots   write the reference's screen at every check as a PNG
 //   --record  write tests/programs/expected.json from the reference. Only after looking at the screens.
 //   --observe also record what each program appears to use (out/programs/observed.json), on the reference
+//   --cache   DIR: keep the reference's run of each program (tests/rom-compare/cache.mjs). Not with --record. The two
+//             controls run every time.
 // Exit: 0 same; 1 differences; 2 run not valid. First: node tests/programs/fetch.mjs
 "use strict";
 
@@ -31,7 +33,7 @@ const MOST_JOBS = 4;
 // The two controls use a quick cartridge. The damage is one byte of the ROM's own picture of the letter T.
 const CONTROL_PROGRAM = 'cart-toolkit';
 const DAMAGE = Object.freeze({ offset: 0x3D00 + ('T'.charCodeAt(0) - 32) * 8 + 1, flip: 0xFF });
-const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'fit', 'shots'];
+const VALUE_OPTIONS = ['home', 'ex', 'ref-home', 'ref-ex', 'only', 'log', 'jobs', 'fit', 'shots', 'cache'];
 const FLAG_OPTIONS = ['verbose', 'record', 'observe'];
 const USAGE = 'usage: node tests/programs.mjs --home C0.rom --ex C1.rom [--ref-home R0 --ref-ex R1] [--only TEXT] [--jobs N] [--log FILE] [--verbose] [--fit FILE] [--shots DIR] [--record] [--observe]';
 
@@ -88,6 +90,7 @@ async function createRunner(setup) {
     return rigs.get(kind);
   };
   let observed = null;
+  const cache = setup.cache && !setup.record ? await referenceCache(setup, roms) : null;
 
   // What the program appears to use: its script again, on an observed reference.
   async function observe(entry, script) {
@@ -123,7 +126,10 @@ async function createRunner(setup) {
           writeFileSync(`${setup.shots}/${id}-${i + 1}-${obs.name}${obs.videoMode ? `-mode${obs.videoMode}` : ''}.png`, pngOf(obs));
         }
       };
-      const result = runProgramPair(refRig, candidate, entry, script, { expected: expected === null ? null : expected[id] ?? {}, onReference });
+      const options = { expected: expected === null ? null : expected[id] ?? {}, onReference };
+      if (cache && !control) options.reference = cache.reference;
+      const result = runProgramPair(refRig, candidate, entry, script, options);
+      if (cache) result.stats = cache.take();
       if (setup.observe && !control && result.status !== 'invalid') {
         const seen = await observe(entry, script);
         if (seen.problem) Object.assign(result, { status: 'invalid', why: `observer: ${seen.problem}` });
@@ -132,6 +138,31 @@ async function createRunner(setup) {
         } else result.observed = seen.facts;
       }
       return result;
+    },
+  };
+}
+
+// With --cache: the reference's run of each program, kept between runs.
+async function referenceCache(setup, roms) {
+  const { createStore, keyOf, reachedBy } = await import('./rom-compare/cache.mjs');
+  const { runScript } = await import('./programs/runner.mjs');
+  const here = (name) => fileURLToPath(new URL(name, import.meta.url));
+  const common = keyOf(reachedBy(['./rom-compare/rig.mjs', './rom-compare/cache.mjs', './programs/runner.mjs', './programs/manifest.mjs', './programs/scripts.mjs', './programs.mjs'].map(here)), roms.ref.home, roms.ref.ex);
+  const store = createStore(`${setup.cache}/ref-programs`);
+  let stats = {};
+  const count = (what, n = 1) => { stats[what] = (stats[what] ?? 0) + n; };
+  return {
+    take() { const out = stats; stats = {}; return out; },
+    reference(rig, entry, steps, bytes) {
+      const key = keyOf([], common, entry.id, bytes);
+      let value = store.get(entry.id, key);
+      count(value ? 'referenceKept' : 'referenceRun');
+      if (value) return value;
+      const start = performance.now();
+      value = { ...runScript(rig, entry, steps, bytes), session: null };       // the machine itself is not kept
+      count('referenceMs', performance.now() - start);
+      store.put(entry.id, key, value);
+      return value;
     },
   };
 }
@@ -186,7 +217,7 @@ async function main() {
       home: resolve(args.home), ex: resolve(args.ex),
       refHome: resolve(args['ref-home'] ?? `${ROOT}roms/ts2068-0.rom`), refEx: resolve(args['ref-ex'] ?? `${ROOT}roms/ts2068-1.rom`),
       fit: args.fit === undefined ? null : resolve(args.fit), shots: args.shots === undefined ? null : resolve(args.shots),
-      record: !!args.record, observe: !!args.observe,
+      record: !!args.record, observe: !!args.observe, cache: args.cache === undefined ? null : resolve(args.cache),
     };
     const jobs = args.jobs === undefined ? Math.min(MOST_JOBS, availableParallelism()) : Number(args.jobs);
     if (!Number.isInteger(jobs) || jobs < 1) throw new Error('--jobs must be 1 or more');
@@ -213,6 +244,11 @@ async function main() {
     const results = await runTasks(tasks, jobs, setup, (task, r) => {
       if (args.verbose) console.log(`${r.status.padEnd(9)} ${task.control ? `(control ${task.control}) ` : ''}${r.id} ${r.why}`);
     });
+    if (setup.cache) {
+      const totals = {};
+      for (const r of results) { for (const [k, v] of Object.entries(r.stats ?? {})) totals[k] = (totals[k] ?? 0) + v; delete r.stats; }
+      console.log(`cache: reference ${totals.referenceKept ?? 0} kept, ${totals.referenceRun ?? 0} run (${((totals.referenceMs ?? 0) / 1000).toFixed(1)} s of thread time)`);
+    }
     const [copy, damaged] = results;
     report.controls = [
       { name: `a copy of the reference is the same (${CONTROL_PROGRAM})`, ok: copy.status === 'same', detail: `${copy.status} ${copy.why} ${copy.diffs.map((d) => d.field)}` },

@@ -501,12 +501,13 @@ export function judgeReference(rig, c, options) {
 
 // Reference against candidate. allow: entries of allow.mjs.
 // -> { id, status:'same'|'different'|'invalid', why, diffs, allowed, rows, refFrames, candFrames, typed, covers, kinds, steps }
-export function runPair(refRig, candRig, c, { delay = 0, refDelay = 0, allow = [], tapeBlocks = null } = {}) {
+// reference: stands in for judgeReference (the cached one of cache.mjs).
+export function runPair(refRig, candRig, c, { delay = 0, refDelay = 0, allow = [], tapeBlocks = null, reference = judgeReference } = {}) {
   const out = {
     id: c?.id ?? '(no id)', status: 'same', why: '', diffs: [], allowed: [], rows: [], refFrames: 0, candFrames: 0,
     typed: [], covers: c?.covers ?? [], kinds: c?.kinds ?? [], steps: [], usedKeys: false,
   };
-  const ref = judgeReference(refRig, c, { delay: refDelay, tapeBlocks });
+  const ref = reference(refRig, c, { delay: refDelay, tapeBlocks });
   if (ref.status !== 'ok') return Object.assign(out, { status: 'invalid', why: ref.why });
   Object.assign(out, {
     steps: c.steps.map(stepText), typed: ref.typed, refFrames: ref.frames, usedKeys: c.steps.some((s) => 'keys' in s),
@@ -572,12 +573,12 @@ export function bootPair(refRig, candRig, allow = []) {
 }
 
 // For {tape:{fromSave:id}}: the blocks the reference saved while running case `id`.
-export function tapeSource(refRig, cases) {
+export function tapeSource(refRig, cases, reference = judgeReference) {
   const saved = new Map();
   return (id) => {
     if (!saved.has(id)) {
       const source = cases.find((c) => c.id === id);
-      const run = source && !source.steps.some((s) => s.tape?.fromSave) ? judgeReference(refRig, source) : null;
+      const run = source && !source.steps.some((s) => s.tape?.fromSave) ? reference(refRig, source, {}) : null;
       saved.set(id, run?.status === 'ok' ? run.checkpoints.flatMap((o) => o.tape?.blocks ?? []) : null);
     }
     return saved.get(id);
