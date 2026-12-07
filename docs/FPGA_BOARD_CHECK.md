@@ -96,6 +96,107 @@ Limits to accept:
 
 For the monitor test, try both 28.200 MHz (one PLL, 60.06 Hz) and 28.224 MHz if it locks.
 
+## Shopping list for a Tang Nano 20K prototype
+
+US dollars, before tax and shipping, from search result text unless said otherwise. **No price below was confirmed on
+a live shop page.** Not on the list: monitor (with HDMI) and microSD card. Keyboards are not on it either: you already have USB and PS/2
+ones. Only the parts to connect them are listed, further down.
+
+### Where to buy the board
+
+| Where | Price | Delivery to the US | Notes |
+|---|---|---|---|
+| Amazon, pins already soldered: [UEEGO "Already Welded"](https://www.amazon.com/Tang-Nano-20K-Development-Computer/dp/B0GCVFLFPP) | **not checked** (Amazon refused the fetch) | not checked | the one to look at first. The same listing on [Amazon.ca](https://www.amazon.ca/Tang-Nano-20K-Development-Computer/dp/B0GCVFLFPP) showed C$85.83 with import fees, which is dear |
+| Amazon, no pins: [APBVIHL](https://www.amazon.com/Development-No-Soldered-Pin-Header/dp/B0D8TRYXYL) | not checked | not checked | needs soldering for anything on the pins |
+| [Sipeed's own AliExpress store](https://sipeed.aliexpress.com/store/911876460) (linked from [Sipeed's wiki](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html)) | about 26 to 27 at launch ([Hackster](https://www.hackster.io/news/sipeed-launches-its-tang-nano-20k-fpga-dev-board-with-a-linux-demo-and-nes-emulator-bundle-ae3c972b2c39)); today's price not checked | not checked | cheapest from the maker |
+| [Spotpear](https://spotpear.com/shop/Sipeed-Lichee-Tang-Nano-20K-FPGA-GW2AR-18-QN88-GOAI-Gowin-HDMI-RISCV-Linux-Retro-Game-Open-Source.html) (page opened) | 31.90, "in stock"; the page does not say clearly which version | not listed | reseller |
+
+No US distributor listing for the 20K was found. Suggestion (judgement): take Amazon if the soldered board is about 45
+or less, otherwise order from Sipeed.
+
+Check before ordering:
+- **"20K"**, not Tang Nano 9K (too small), not Tang Primer 20K or 25K (different boards).
+- A **board**, not a bare GW2AR chip.
+- **Pins soldered** ("welded") or not. Choose soldered.
+- Kits with a screen, game controllers or an LCD cost more and are not needed.
+
+### Needed for the first experiment (monitor test, Z80 core)
+
+| Item | Price | Note |
+|---|---|---|
+| The board | see above | |
+| USB-A to USB-C **data** cable | [4.95](https://www.adafruit.com/product/4474) (one cached page said out of stock) | any known data cable will do; charge-only cables will not. It powers the board too ([5 V over USB-C](https://www.cnx-software.com/2023/05/22/25-sipeed-tang-nano-20k-fpga-board-can-simulate-a-risc-v-core-run-linux-retro-games/)) and loads the FPGA ([BL616](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html)) |
+| HDMI cable | [about 4.95](https://www.adafruit.com/category/1004) | socket size on the board not checked; look at the photo before buying |
+| PC with the tools | 0 | see the tools row in the table at the top |
+
+No headers, wiring, microcontroller, power supply or level shifting is needed for this step.
+
+### Needed later
+
+| Item | When | Price | Note |
+|---|---|---|---|
+| [Breadboard](https://adafruit.com/product/64) and female-male jumper wires | keyboard (PS/2 route), joystick | about 5 and 4 ([Adafruit](https://www.adafruit.com/category/124)) | |
+| [Speaker, 4 ohm 3 W](https://www.adafruit.com/product/3351) | sound | 3.95 | the board has a [MAX98357A amplifier](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html) and a [2-pin speaker header](https://www.cnx-software.com/2023/05/22/25-sipeed-tang-nano-20k-fpga-board-can-simulate-a-risc-v-core-run-linux-retro-games/). Plug fit not checked. HDMI sound needs more logic (study 3.7) |
+| Soldering iron and pin headers | only for an unsoldered board, or the speaker header if bare | not checked | |
+| [DB9 male breakout](https://vetco.net/products/vupn1022_db9_db-9_break_out_to_terminals_board_-_male) and an Atari-style joystick | optional | 9.95; joystick not checked | plain switches to ground, using the FPGA's pull-ups, need no level shifting. Never put 5 V on those lines. Not designed or tried |
+| Helper microcontroller: [Raspberry Pi Pico 2 W](https://www.raspberrypi.com/news/raspberry-pi-pico-2-w-on-sale-now/) or [M0S Dock](https://youyeetoo.com/products/sipeed-m0s) | the helper's other jobs (`m:`, clock, Wi-Fi) | 7 or about 4 to 10 | not needed for a first prototype, and not needed for either keyboard route. Wiring and firmware not designed |
+
+The keyboard parts are in the next section.
+
+Rough total: about 40 to 55 for the first step (board and two cables).
+
+### Keyboard: extra parts for each route
+
+**First prototype: PS/2. Later: USB through the onboard BL616.** (Judgement. Neither route has been designed or tried
+by this project.)
+
+| Route | Extra parts | Price |
+|---|---|---|
+| **PS/2 (first)** | [PS/2 socket breakout](https://pmdway.com/products/ps-2-socket-breakout-board) | 9.22 |
+| | level shifting: a [4-channel BSS138 level shifter](https://www.adafruit.com/product/757) | about 4 (from memory, page not opened) |
+| | [breadboard](https://adafruit.com/product/64) and female-male jumper wires | about 9 ([Adafruit](https://www.adafruit.com/category/124)) |
+| | pins soldered on the board | included if you buy the soldered version |
+| | helper board | none |
+| **USB (later)** | USB-C hub with power pass-through, with a USB-A port for the keyboard | about [38 to 50](https://www.anker.com/products/a8383); cheaper ones may work, not checked |
+| | USB-C charger for the hub | not checked |
+| | level shifting | none |
+| | helper board | none: the onboard BL616, with added firmware |
+
+**Warning: do not plug a USB keyboard into a PS/2 socket with a passive plug adapter and expect it to work.** Many USB
+keyboards do not speak PS/2; only those built for both do (general knowledge, not checked here). Use one of your real
+PS/2 keyboards for the PS/2 route.
+
+**PS/2 wiring.** PS/2 is 5 V and the FPGA inputs take
+[3.6 V at most (3.75 V absolute)](https://cdn.gowinsemi.com.cn/DS226E.pdf), so **never connect it directly**. Put CLOCK
+and DATA through the level shifter: 5 V side to the keyboard, 3.3 V side to the FPGA (the
+[Z1013 project](https://github.com/OE4DEA/Z1013-Tang-Nano-20K/blob/main/docs/HARDWARE.md) uses pin 42 for clock and
+pin 41 for data), keyboard power from the board's 5 V, shared ground.
+
+That project uses a resistor divider instead (3.3 kOhm in series, 6.8 kOhm to ground). Not advised here: PS/2 lines
+are pulled up by a resistor, not driven high, so a divider can drag the high level below what the FPGA reads as high
+with some keyboards (about 1.7 V with a 10 kOhm pull-up, computed). The shifter also lets the FPGA send commands to
+the keyboard. Neither circuit has been built by this project.
+
+**Why PS/2 first:** no firmware to write into the BL616, no board revision question, and the USB-C cable to the PC
+stays plugged in while you work.
+
+**USB later.** The board's own chips **can** take a USB keyboard, but with other people's firmware. Sipeed documents
+the onboard BL616 only as
+[programmer and serial link](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html). The community
+[FPGA-Companion](https://github.com/MiSTle-Dev/FPGA-Companion) firmware (Apache-2.0) makes it a USB host that sends
+keys to the FPGA over SPI. The study did not know this: **no added microcontroller is needed just for a USB
+keyboard.** Conditions:
+- A second program is written into the BL616 at `0x40000`; Sipeed's stays below it. Sipeed's
+  [secure boot](https://github.com/pepijndevos/bl616_dirtyjtag) means the factory part cannot simply be replaced.
+- Board revision matters. [MiSTeryNano](https://github.com/MiSTle-Dev/MiSTeryNano/releases) says boards marked 3921;
+  the [Z1013 project](https://github.com/OE4DEA/Z1013-Tang-Nano-20K) is tested on 3923 only. A shop listing may not
+  say which you get.
+- The USB-C port is then the keyboard port. Power comes from a powered hub or the 5 V pins, and to load a new design
+  you [unplug the hub, connect the PC and hold S2](https://github.com/MiSTle-Dev/MiSTeryNano/releases).
+- No Wi-Fi from this chip: the board has no antenna (same release notes).
+- Use a wired USB keyboard first. [One was tried by others](https://github.com/jattree/NextTang/pull/18) through a
+  USB-C splitter. Which models work is not checked.
+
 ## Links
 
 - [S1] https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html

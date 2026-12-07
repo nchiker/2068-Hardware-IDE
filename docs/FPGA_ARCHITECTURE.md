@@ -577,6 +577,13 @@ carrier board under an FPGA module. At 17.7 ns a cycle the RAM cannot hang on a 
 about 85. VGA adds 14. A cartridge socket would add 40 or more. Whether cartridges are wanted is open
 (`GROUP_SPEC_SUMMARY.md` section 8, V).
 
+**Checked 2026-12-06 (`FPGA_BOARD_CHECK.md`, with sources):** first prototype **Tang Nano 20K**
+([Amazon, pins soldered](https://www.amazon.com/Tang-Nano-20K-Development-Computer/dp/B0GCVFLFPP), US price not
+checked; [Sipeed's store](https://sipeed.aliexpress.com/store/911876460)). Its LUT and block RAM figures above held.
+Its SDRAM is 32 bits wide. No ULX3S 25F was found on sale. Exact 28.224 MHz needs both PLLs (one gives 28.200 MHz).
+Its onboard BL616 can host a USB keyboard with community firmware, so no helper is needed for that alone. The
+shopping list is in that file.
+
 ### 4.3 A two-stage path (I)
 1. **A bought board with SDRAM and HDMI** (Tang Nano 20K class). Proves the output timing on real monitors, the Z80 core,
    stock timing, doors, SCLD 2. Runs 1x and 2x without waits. 4x and 8x either wait or are left off.
