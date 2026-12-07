@@ -123,6 +123,6 @@ Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everyt
   - Waiting for the owner: the Pi session (until `basic-video` moves it gets the version without DMA); typed tests for
     the `@` functions (`STEP_J_PLAN.md` section 5) and DMA (top of `STEP_M_END_REVIEW.md`).
 - 2026-12-07: Pi session done (`measurements/pi400-demos-2026-12-07.md`); new boot logo on the Pi. Test split finished and
-  reviewed; tests pass; pushed `dma`, `basic-video`, `main`. Next: DMA on the Pi (owner asked). Left for the owner: typed
+  reviewed; tests pass; pushed `dma`, `basic-video`, `main`. DMA run on the Pi too (`measurements/pi400-demos-dma-2026-12-07.md`). Left for the owner: typed
   tests of the `@` functions (`STEP_J_PLAN.md` section 5) and DMA (top of `STEP_M_END_REVIEW.md`). Open from the Pi: Speed
   demo's panel advice in the kiosk; `c:` files not kept.
