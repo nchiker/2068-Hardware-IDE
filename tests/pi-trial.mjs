@@ -2,7 +2,8 @@
 // A temporary folder stands for the card; the script runs under dash. Part 1 uses --local; part 2 stands in for ssh,
 // sudo, systemctl, findmnt and ss, so the over-the-network path runs without any network. No other machine is touched.
 // Parts 3 and 4: the kiosk's autostart, and "demos" and "show" with this computer's headless Chrome as the Pi's browser.
-// Not tried on a Pi 400, and not on FAT.      node tests/pi-trial.mjs      (needs git, dash, python3, Chrome)
+// Not tried on a Pi 400, and not on FAT.      node tests/pi-trial.mjs [card|demos]      (needs git, dash, python3, Chrome)
+// card: parts 1-3 (the runner's unit pi-card); demos: part 4 (pi-demos); no word: both. Seconds are since the last check.
 "use strict";
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -16,12 +17,31 @@ import { createServer } from 'node:net';
 
 const { check: record, done } = checker();
 // What the kit said is shown only when a check fails.
-const check = (ok, name, said = '') => record(name, Boolean(ok), ok ? '' : `\n${said}`);
+let since = Date.now();
+const check = (ok, name, said = '') => {
+  const seconds = Math.round((Date.now() - since) / 1000);
+  since = Date.now();
+  record(`${name} (${seconds} s)`, Boolean(ok), ok ? '' : `\n${said}`);
+};
+const PARTS = ['card', 'demos'], part = process.argv[2];
+if (part && !PARTS.includes(part)) { record(`there is a part "${part}"`, false); done(); }
+const only = (name) => !part || part === name;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KIT = join(ROOT, 'tools/pi-kit.mjs');
 const NAME = '2068-Hardware-IDE';
 const temp = mkdtempSync(join(tmpdir(), 'pi-trial-'));
 let made = 0;
+
+// Everything this test starts ends with it: after a failure, a time limit or Ctrl+C. Each run of the kit that can start a
+// browser has a process group of its own, so that its browser, page server and tunnel end with it even if it is killed.
+const groups = new Set(), enders = [];
+const endGroup = (pid) => { try { process.kill(-pid, 'SIGKILL'); } catch { /* all gone */ } groups.delete(pid); };
+process.on('exit', () => {
+  for (const pid of [...groups]) endGroup(pid);
+  for (const end of enders) { try { end(); } catch { /* gone */ } }
+  rmSync(temp, { recursive: true, force: true });
+});
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.on(signal, () => process.exit(code));
 const newFolder = (what) => { const path = join(temp, `${what}-${++made}`); mkdirSync(path); return path; };
 
 function write(path, text, mode) {
@@ -81,6 +101,7 @@ function kit(words, base, { bin = null, from = repo, env = {} } = {}) {
 }
 const local = (words, base, options) => kit([...words, '--local'], base, options);
 
+if (only('card')) {                              // parts 1-3, not indented
 // ---------------------------------------------------------------- 1. the card script, --local
 {
   const base = newCard();
@@ -339,6 +360,9 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
   check(/--remote-debugging-port=9222 --remote-debugging-address=127\.0\.0\.1 --kiosk/.test(withFlag.words), 'autostart with the flag: debugging on this computer only', withFlag.words);
 }
 
+}
+
+if (only('demos')) {                             // part 4, not indented
 // ---------------------------------------------------------------- 4. demos and show
 // A throwaway repository: this project's committed files for the card, the working kiosk settings, and a page error the
 // test plants on the New colours button.
@@ -357,17 +381,20 @@ const planted = newFolder('planted');
 // `during(text, child)` sees the output as it grows (to interrupt a run).
 function kitAsync(words, env, during = null) {
   return new Promise((resolve) => {
-    const child = spawn('node', [KIT, ...words], { env: { ...process.env, ...env } });
+    const child = spawn('node', [KIT, ...words], { env: { ...process.env, ...env }, detached: true });
+    groups.add(child.pid);
     let text = '';
     child.stdout.on('data', (d) => { text += d; during?.(text, child); });
     child.stderr.on('data', (d) => { text += d; });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 400000);
+    const timer = setTimeout(() => endGroup(child.pid), 400000);
+    child.on('exit', () => endGroup(child.pid));             // nothing it started outlives it
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, text }); });
   });
 }
 const reportIn = (folder) => {
   const run = existsSync(folder) ? readdirSync(folder).filter((n) => n !== 'show').sort().at(-1) : null;
-  return run ? { folder: join(folder, run), text: readFileSync(join(folder, run, 'report.md'), 'utf8') } : { folder, text: '' };
+  const file = run ? join(folder, run, 'report.md') : '';           // none if the kit was ended before its first save
+  return run ? { folder: join(folder, run), text: existsSync(file) ? readFileSync(file, 'utf8') : '' } : { folder, text: '' };
 };
 
 {
@@ -409,6 +436,7 @@ esac`,
     kill: 'echo "$2" >> "$FAKE/killed"\nrm -rf "${TS2068_PROC:?}/${2:?}"',
   });
   const key = join(temp, 'key');
+  write(key, 'not a real key\n');
   const freePort = await new Promise((resolve) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 
   const base = newCard(), fake = newFolder('fake'), out = newFolder('out'), proc = newFolder('proc');
@@ -427,6 +455,7 @@ esac`,
     TS2068_PROC: proc, TS2068_KILL: join(bin, 'kill'), TS2068_BASE: base, TS2068_FLAG: join(fake, 'flag'), TS2068_BOOTID: join(fake, 'boot_id'),
     TS2068_DROP: join(fake, 'drop'), TS2068_POLL_MS: '50', TS2068_WAIT_S: '30', TS2068_DEBUG_WAIT: '10', TS2068_OUT: out,
     TS2068_TUNNEL_PORT: String(freePort), TS2068_URL: `file://${at(base)}/index.html`,
+    TS2068_SPEED_PAGE: '0',                      // minutes of measuring that only the --local run above reads
   };
   const onPi = (words, during) => kitAsync([...words, '--pi', 'someone@pi.invalid', '--key', key], env, during);
   const lines = (name) => (existsSync(join(fake, name)) ? readFileSync(join(fake, name), 'utf8').trim().split('\n') : []);
@@ -442,8 +471,10 @@ esac`,
   check(r.code === 0, 'the stand-in Pi takes the copy', r.text);
   // Its kiosk: the card's own page server and a browser on it.
   const bridge = spawn('python3', ['-B', join(at(base), 'tools/pi-bridge.py'), '--port', '0']);
+  enders.push(() => bridge.kill('SIGKILL'));
   const url = await new Promise((resolve) => { let text = ''; bridge.stdout.on('data', (d) => { text += d; const m = text.match(/http:\/\/127\.0\.0\.1:\d+\//); if (m) resolve(m[0]); }); });
   const chrome = await launchChrome({ width: 1920, height: 1080, page: `${url}?appliance` });
+  enders.push(() => { chrome.stop(); chrome.remove(); });
   write(join(fake, 'chrome-port'), `${new URL(chrome.httpBase).port}\n`);
   env.TS2068_URL = `${url}index.html`;
   try {
@@ -499,6 +530,7 @@ esac`,
   clear();
   r = await onPi(['show', 'nosuchdemo']);
   check(r.code === 1 && /there is no demo "nosuchdemo"[\s\S]*motion/.test(r.text) && !lines('service').length && !lines('reboots').length, 'an unknown demo does nothing', r.text);
+}
 }
 
 rmSync(temp, { recursive: true, force: true });

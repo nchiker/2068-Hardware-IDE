@@ -28,6 +28,11 @@ const typeP = () => key('p', 'KeyP', 'p');
 await browser.open();
 await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
 check('the sound counters are on the debug object', await evaluate(`(() => { const s = lab.sound; return s === null || (typeof s.cut === 'number' && typeof s.gap === 'number'); })()`));
+// tests/run.mjs does not run the Pi kit's browser test for a change to the app: these are the names the kit reads.
+check('the page has what the Pi kit reads (tools/pi-demos.mjs)', await evaluate(`import('/app/lab.js').then(({ DEMOS }) =>
+  typeof lab.typing === 'boolean' && typeof lab.watching === 'boolean' && typeof lab.spare === 'number' && 'sound' in lab
+  && typeof lab.stats.frames === 'number' && typeof lab.stats.audible === 'number' && typeof lab.machine.tape.state === 'string'
+  && ['ask', 'ask-yes', 'message'].every((id) => document.getElementById(id)) && DEMOS.every((d) => document.getElementById('demo-' + d.id)))`));
 check('the stock ROM boots', await browser.waitFor(`lab.stats.frames > 200`) && await SCREEN_HAS('Timex Computer'));
 
 // ---- load results ------------------------------------------------------------------------------------------

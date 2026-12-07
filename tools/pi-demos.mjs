@@ -18,6 +18,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.env.TS2068_OUT ?? join(ROOT, 'out/pi-trial');
 const TUNNEL_PORT = Number(process.env.TS2068_TUNNEL_PORT ?? 19222);
 const LOAD_LIMIT_MS = 120000, START_LIMIT_MS = 20000, SPEED_LIMIT_MS = 600000, PAGE_LIMIT_MS = 120000;
+const SPEED_PAGE = process.env.TS2068_SPEED_PAGE !== '0';   // 0: for trying the kit (tests/pi-trial.mjs)
 const SPACE_EVERY_S = 10;
 const SETTLE_MS = 2000;                                     // after a load, before measuring: the sound output catches up
 const SLOW_BELOW = 98;                                       // percent of a real 2068's speed
@@ -260,14 +261,16 @@ export async function demos(kit) {
       const all = await listFromPage(page);
       const list = options.ids.length ? all.filter((d) => options.ids.includes(d.id)) : all;
 
-      kit.say('Speed page (several minutes on a small computer)...');
-      await drive.open('/app/speed.html');
-      await page.evaluate(`(document.getElementById('run').click(), true)`);
-      const finished = await drive.until(`/^(Done|Could not)/.test(document.getElementById('status').textContent)`, SPEED_LIMIT_MS);
-      // A slow answer here must not end the whole run: the demos still follow (a lost connection stops at the next step).
-      const said = await page.evaluate(`document.getElementById('status').textContent`).catch(() => '');
-      report.speedPage = String(await page.evaluate(`document.getElementById('text').value`).catch(() => '')).trim();
-      if (!finished || said !== 'Done.') report.errors.push(`speed page: ${said || 'did not finish in time'}`);
+      if (SPEED_PAGE) {
+        kit.say('Speed page (several minutes on a small computer)...');
+        await drive.open('/app/speed.html');
+        await page.evaluate(`(document.getElementById('run').click(), true)`);
+        const finished = await drive.until(`/^(Done|Could not)/.test(document.getElementById('status').textContent)`, SPEED_LIMIT_MS);
+        // A slow answer here must not end the whole run: the demos still follow (a lost connection stops at the next step).
+        const said = await page.evaluate(`document.getElementById('status').textContent`).catch(() => '');
+        report.speedPage = String(await page.evaluate(`document.getElementById('text').value`).catch(() => '')).trim();
+        if (!finished || said !== 'Done.') report.errors.push(`speed page: ${said || 'did not finish in time'}`);
+      } else report.speedPage = '(skipped: TS2068_SPEED_PAGE=0)';
       save();
 
       // One row: errors that appear while it runs are its own.

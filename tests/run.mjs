@@ -20,7 +20,7 @@
 // here; core/ is never followed, it is named as a group), and the files and groups named for it below. A unit is a test
 // file, or one part of it chosen by an argument: file:part.
 "use strict";
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -50,6 +50,13 @@ const BRINGS = {
   'tests/commands-lib.mjs': VIDEO_ROM,
 };
 const MAKE_TAPE = 'tools/make-tape.mjs';
+const PI_KIT = ['tools/pi-kit.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'pi'];
+// What the kit puts on the card, as it says itself.
+function cardList() {
+  const found = readFileSync(join(ROOT, 'tools/pi-kit.mjs'), 'utf8').match(/^const INCLUDE = \[(.*)\];$/m);
+  if (!found) throw new Error('tools/pi-kit.mjs: no INCLUDE list');
+  return [...found[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
 const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 // The stock ROM on both sides, with the "*" command hardware fitted.
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
@@ -57,6 +64,7 @@ const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', 
 // uses: the files and folders named for the unit (beside its file and its imports).
 // alone: true -> runs with nothing else running (speed tests; anything timed by the wall clock). group: 'x' -> never together
 // with another test of group x. only: true -> not in --all (run by name and by --everything).
+// skip: files the imports would bring that this unit never loads. names: folders whose committed file NAMES count.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const alone = (t) => ({ ...t, alone: true });
 // A test that starts worker threads of its own: with --jobs it gets WORKERS of them and takes that many of the places.
@@ -152,9 +160,11 @@ const TESTS = {
   'machine-vs-tsrun': test(MACHINE),
   'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
   'pi': test([...MACHINE, ...tapes('pi-pins')]),
-  // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so a
-  // commit alone does not make it run again.
-  'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-demos.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
+  // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
+  // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on
+  // the names of the committed files that go on the card; pi-demos on what the kit drives in a browser.
+  'pi-card': { ...test([...PI_KIT], ['card'], 'pi-trial'), skip: ['tools/pi-demos.mjs'], names: cardList() },
+  'pi-demos': { ...test([...PI_KIT, 'tools/pi-demos.mjs', 'app/speed.html', 'app/speed.js'], ['demos'], 'pi-trial'), group: BROWSER },
   'media': test([...MACHINE, 'tapes']),
   // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
   'dma': test([...TYPED, 'demos/dma.inc']),
@@ -220,7 +230,7 @@ function lists(name) {
   const queue = [...roots].flatMap((path) => filesUnder(join(ROOT, path)).map((f) => relative(ROOT, f)));
   while (queue.length) {
     const file = queue.pop();
-    if (files.has(file)) continue;
+    if (files.has(file) || unit.skip?.includes(file)) continue;
     files.add(file);
     for (const path of BRINGS[file] ?? []) {
       roots.add(path);
@@ -237,6 +247,8 @@ function fingerprint(name) {
   listsOf.delete(name);                           // read again: files may have come or gone while the test ran
   reached.clear();
   for (const file of lists(name).files) hash.update(file).update(readFileSync(join(ROOT, file)));
+  const { names } = TESTS[name];
+  if (names) hash.update(execFileSync('git', ['ls-tree', '-r', '--name-only', 'HEAD', '--', ...names], { cwd: ROOT }));
   return hash.digest('hex');
 }
 const touches = (name, file) => lists(name).files.includes(file) || lists(name).roots.some((r) => file.startsWith(`${r}/`));
@@ -258,6 +270,8 @@ if (words.includes('--why')) {
   const run = hit.filter((n) => !TESTS[n].only), held = hit.filter((n) => TESTS[n].only);
   const known = run.filter((n) => times[n] !== undefined);
   console.log(`${files.join(' ')}: ${run.length} units: ${run.join(' ') || '(none)'}`);
+  const byName = Object.keys(TESTS).filter((n) => !hit.includes(n) && files.some((f) => TESTS[n].names?.some((r) => f === r || f.startsWith(`${r}/`))));
+  if (byName.length) console.log(`  also, if it adds, removes or renames a committed file: ${byName.join(' ')}`);
   if (held.length) console.log(`  also, by name or --everything only: ${held.join(' ')}`);
   console.log(`  last times: ${known.reduce((sum, n) => sum + times[n], 0)} s for ${known.length}${run.length > known.length ? `, ${run.length - known.length} not timed yet` : ''}`);
   process.exit(files.length ? 0 : 2);
