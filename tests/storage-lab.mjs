@@ -209,7 +209,8 @@ await browser.shot('files-after-cap');
   await browser.send('Page.navigate', { url: bridge.url });
   check('served by the bridge with --files, the page keeps files in the folder', await browser.waitFor(`location.href === '${bridge.url}' && globalThis.lab && lab.disk && lab.disk.backing.kind === 'pi' && lab.stats.frames > 10`, 30000));
   await browser.click('#tab-media');
-  check('the panel says where they are kept', (await browser.evaluate(`document.getElementById('files-free').textContent`)).includes("Pi's folder"));
+  const keptSays = await browser.waitFor(`document.getElementById('files-free').textContent.includes("Pi's folder")`, 5000);   // the panel fills in after a request to the bridge
+  check('the panel says where they are kept', keptSays, await browser.evaluate(`document.getElementById('files-free').textContent`));
   writeFileSync(join(folder, 'FROM_PC.TXT'), 'hello');
   check('a file a PC put in the folder shows in the list (looked at every second)', await listed('FROM_PC.TXT'));
   writeFileSync(join(temp, 'to pi.bin'), bytesOf(3000, 6));

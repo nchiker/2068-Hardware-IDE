@@ -91,3 +91,6 @@ Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2
   `docs/STEP_J_PLAN.md` (reviewed; sections 7-8 say what is unproven), check after J1, Opus review at the end.
 - 2026-12-07: step J built, reviewed, fixed and pushed (596d1e5). Full suite 75 tests: ui-layout and storage-lab failed under
   load, passed alone. Next: K, then L. The owner's typed test of J is open (`STEP_J_PLAN.md` section 5).
+- 2026-12-07: step K built (864b24f), reviewed. Full suite on a4f1119: 73 pass; `demos-page` failed under load, passed alone;
+  `storage-lab` failed one check ("the panel says where they are kept") in the suite and alone: the test read the panel
+  before it had filled in; it now waits for the text. Next: suite on that commit, push; then build L from `STEP_L_PLAN.md`.
