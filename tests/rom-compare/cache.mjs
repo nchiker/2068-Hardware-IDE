@@ -3,6 +3,10 @@
 // files rig.mjs reaches, the ROMs and the case. Each entry is stored with a key made of all of those; another key
 // means the case is run again. One file per case, written over, so the folder does not grow with each change.
 //
+// The candidate's result of a case is kept too, with the hash of each command bank the case was SHOWN: the command
+// ROM's bytes reach the machine only through mapper.showCommand (core/mapper.js), which the fit watches (shownBanks).
+// A change to another bank cannot change what that case did.
+//
 // Wrong results here would hide a difference from stock. The guard is node tests/run.mjs --everything, which never
 // passes --cache.
 "use strict";
@@ -16,6 +20,9 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { threadId } from 'node:worker_threads';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const COMMAND_ROM = join(ROOT, 'roms/commands.bin'), BANK_BYTES = 0x2000;
+// What a fit reads through a path the imports do not show.
+const VIDEO_ROM = ['ts2068-0-video.rom', 'screen-bank.bin', 'screen-bank-64x24.bin', 'screen-bank-64x48.bin', 'video-doors.json'].map((n) => join(ROOT, 'roms', n));
 const IMPORTS = [/\bfrom\s+['"](\.{1,2}\/[^'"$]+)['"]/g, /\bimport\s+['"](\.{1,2}\/[^'"$]+)['"]/g,
   /\bimport\(\s*['"](\.{1,2}\/[^'"$]+)['"]\s*\)/g, /\bnew URL\(\s*['"]([^'"$]+)['"]\s*,\s*import\.meta\.url/g];
 
@@ -63,4 +70,45 @@ export function createStore(folder) {
       renameSync(part, at(name));
     },
   };
+}
+
+// The candidate's side. fit: the --fit file or null; module: what it exports; parts: everything else about the candidate
+// that is the same for all cases. A fit with no shownBanks means every bank counts.
+export function createCandidates(folder, fit, module, parts) {
+  const store = createStore(folder), rom = readFileSync(COMMAND_ROM);
+  const shown = module?.shownBanks ?? null;
+  const files = fit ? reachedBy([fit]).filter((f) => f !== COMMAND_ROM) : [];
+  const common = keyOf([...files, ...VIDEO_ROM], ...parts, process.env.VIDEO_ROM_FREE ?? null, rom.length, shown ? 'by bank' : rom);
+  const bankHash = (n) => createHash('sha256').update(rom.subarray(n * BANK_BYTES, (n + 1) * BANK_BYTES)).digest('hex');
+  let atBoot = [];                                           // shown while booting: counts for every case
+  return {
+    // Make the candidate's rig inside this.
+    booting(make) {
+      shown?.clear();
+      const rig = make();
+      atBoot = [...(shown ?? [])];
+      return rig;
+    },
+    // -> { value, hit, banks: the command banks the case was shown }
+    run(name, key, compute) {
+      const whole = keyOf([], common, key), kept = store.get(name, whole);
+      if (kept && kept.banks.every(([n, hash]) => bankHash(n) === hash)) return { value: kept.value, hit: true, banks: kept.banks.map(([n]) => n) };
+      shown?.clear();
+      const value = compute();
+      const banks = [...new Set([...atBoot, ...(shown ?? [])])].sort((a, b) => a - b);
+      store.put(name, whole, { value, banks: banks.map((n) => [n, bankHash(n)]) });
+      return { value, hit: false, banks };
+    },
+  };
+}
+
+// "candidate: ..." for the console: what was reused, and which command banks the cases were shown.
+export function candidateLine(totals) {
+  const banks = Object.keys(totals).filter((k) => k.startsWith('bank')).sort().map((k) => `F${k.slice(4)} ${totals[k]}`);
+  return `cache: candidate ${totals.candidateKept ?? 0} kept, ${totals.candidateRun ?? 0} run; ${totals.opened ?? 0} were shown a command bank${banks.length ? ` (${banks.join(', ')})` : ''}`;
+}
+export function countCandidate(count, { hit, banks }) {
+  count(hit ? 'candidateKept' : 'candidateRun');
+  if (banks.length) count('opened');
+  for (const n of banks) count(`bank${n}`);
 }

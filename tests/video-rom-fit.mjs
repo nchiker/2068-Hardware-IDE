@@ -17,6 +17,12 @@ export const videoRom = {
 };
 const commandRom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
 export const fitted = [];
+// Every command bank any machine of this fit was shown (the stock comparisons' cache clears and reads it).
+export const shownBanks = new Set();
+function watchBanks({ memory }) {
+  const show = memory.showCommand;
+  memory.showCommand = (n) => { if (n !== null) shownBanks.add(n); show(n); };
+}
 
 export default function fit() {
   let added = null;
@@ -25,6 +31,7 @@ export default function fit() {
     video(scld, sound) {
       const parts = fitNewParts({ scld, sound, banks: 128 * 1024 / BANK_SIZE, scld2: true, commandRom, videoRom: { ...videoRom, keepOn: true } });
       added = parts.added;
+      watchBanks(added);
       return parts.devices;
     },
     attach(machine) {

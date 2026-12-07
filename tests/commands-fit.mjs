@@ -11,6 +11,12 @@ import { fitNewParts } from '../core/config.js';
 const rom = new Uint8Array(readFileSync(new URL('../roms/commands.bin', import.meta.url)));
 const ADDED_BANKS = 128 * 1024 / BANK_SIZE;
 export const fitted = [];                     // each machine's command hardware, so a test can see it was used
+// Every command bank any machine of this fit was shown (the stock comparisons' cache clears and reads it).
+export const shownBanks = new Set();
+function watchBanks({ memory }) {
+  const show = memory.showCommand;
+  memory.showCommand = (n) => { if (n !== null) shownBanks.add(n); show(n); };
+}
 
 export default function fit() {
   let added = null;
@@ -19,6 +25,7 @@ export default function fit() {
     video(scld, sound) {
       const parts = fitNewParts({ scld, sound, banks: ADDED_BANKS, scld2: true, commandRom: rom });
       added = parts.added;
+      watchBanks(added);
       return parts.devices;
     },
     attach(machine) { machine.added = added; fitted.push(added.commands); },

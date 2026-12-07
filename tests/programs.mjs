@@ -6,15 +6,16 @@
 //   --shots   write the reference's screen at every check as a PNG
 //   --record  write tests/programs/expected.json from the reference. Only after looking at the screens.
 //   --observe also record what each program appears to use (out/programs/observed.json), on the reference
-//   --cache   DIR: keep the reference's run of each program (tests/rom-compare/cache.mjs). Not with --record. The two
-//             controls run every time.
+//   --cache   DIR: keep each program's results (tests/rom-compare/cache.mjs): the reference's run, and the candidate's
+//             while its inputs and the command banks it was shown are the same (not with --shots or --observe).
+//             Not with --record. The two controls run every time.
 // Exit: 0 same; 1 differences; 2 run not valid. First: node tests/programs/fetch.mjs
 "use strict";
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
@@ -72,7 +73,8 @@ async function createRunner(setup) {
   const { SCRIPTS } = await import('./programs/scripts.mjs');
   const { pngOf } = await import('./programs/png.mjs');
   const roms = loadRoms(setup);
-  if (setup.fit) roms.cand.fit = (await import(pathToFileURL(setup.fit).href)).default;
+  const fitModule = setup.fit ? await import(pathToFileURL(setup.fit).href) : null;
+  if (fitModule) roms.cand.fit = fitModule.default;
   const expected = setup.record ? null : readExpected();
   const refRig = createRig(roms.ref, { channels: CHANNELS });
   if (refRig.bootProblem) throw new Error(`the REFERENCE does not boot: ${refRig.bootProblem}`);
@@ -85,12 +87,13 @@ async function createRunner(setup) {
         side = { home: roms.ref.home.slice(), ex: roms.ref.ex, font: roms.ref.home };
         side.home[DAMAGE.offset] ^= DAMAGE.flip;
       }
-      rigs.set(kind, createRig(side, { channels: CHANNELS }));
+      const make = () => createRig(side, { channels: CHANNELS });
+      rigs.set(kind, cache && kind === 'candidate' ? cache.booting(make) : make());
     }
     return rigs.get(kind);
   };
   let observed = null;
-  const cache = setup.cache && !setup.record ? await referenceCache(setup, roms) : null;
+  const cache = setup.cache && !setup.record ? await referenceCache(setup, roms, fitModule) : null;
 
   // What the program appears to use: its script again, on an observed reference.
   async function observe(entry, script) {
@@ -115,20 +118,24 @@ async function createRunner(setup) {
     // task: { id, control?: 'copy'|'damaged' }
     async run({ id, control }) {
       const entry = PROGRAMS.find((p) => p.id === id), script = SCRIPTS[id];
-      const candidate = rigFor(control ?? 'candidate');
-      if (!control && candidate.bootProblem) {
-        return { id, status: 'different', depth: script.depth, why: '', check: 'power on', checks: 0, refFrames: 0, candFrames: 0, hashes: {}, rows: [],
-          diffs: [{ field: 'timeout', step: 0, ref: 'boots', cand: '', detail: `candidate: ${candidate.bootProblem}` }] };
-      }
-      const onReference = control || !setup.shots ? null : (run) => {
-        mkdirSync(setup.shots, { recursive: true });
-        for (const [i, obs] of run.checkpoints.entries()) {
-          writeFileSync(`${setup.shots}/${id}-${i + 1}-${obs.name}${obs.videoMode ? `-mode${obs.videoMode}` : ''}.png`, pngOf(obs));
+      const whole = () => {
+        const candidate = rigFor(control ?? 'candidate');
+        if (!control && candidate.bootProblem) {
+          return { id, status: 'different', depth: script.depth, why: '', check: 'power on', checks: 0, refFrames: 0, candFrames: 0, hashes: {}, rows: [],
+            diffs: [{ field: 'timeout', step: 0, ref: 'boots', cand: '', detail: `candidate: ${candidate.bootProblem}` }] };
         }
+        const onReference = control || !setup.shots ? null : (run) => {
+          mkdirSync(setup.shots, { recursive: true });
+          for (const [i, obs] of run.checkpoints.entries()) {
+            writeFileSync(`${setup.shots}/${id}-${i + 1}-${obs.name}${obs.videoMode ? `-mode${obs.videoMode}` : ''}.png`, pngOf(obs));
+          }
+        };
+        const options = { expected: expected === null ? null : expected[id] ?? {}, onReference };
+        if (cache && !control) options.reference = cache.reference;
+        return runProgramPair(refRig, candidate, entry, script, options);
       };
-      const options = { expected: expected === null ? null : expected[id] ?? {}, onReference };
-      if (cache && !control) options.reference = cache.reference;
-      const result = runProgramPair(refRig, candidate, entry, script, options);
+      const kept = cache && !control && !setup.shots && !setup.observe;
+      const result = kept ? cache.candidate(entry, expected?.[id], whole) : whole();
       if (cache) result.stats = cache.take();
       if (setup.observe && !control && result.status !== 'invalid') {
         const seen = await observe(entry, script);
@@ -142,16 +149,28 @@ async function createRunner(setup) {
   };
 }
 
-// With --cache: the reference's run of each program, kept between runs.
-async function referenceCache(setup, roms) {
-  const { createStore, keyOf, reachedBy } = await import('./rom-compare/cache.mjs');
+// With --cache: both halves of each program, kept between runs.
+async function referenceCache(setup, roms, fitModule) {
+  const { createStore, keyOf, reachedBy, createCandidates, countCandidate } = await import('./rom-compare/cache.mjs');
+  const { loadProgram } = await import('./programs/files.mjs');
   const { runScript } = await import('./programs/runner.mjs');
   const here = (name) => fileURLToPath(new URL(name, import.meta.url));
   const common = keyOf(reachedBy(['./rom-compare/rig.mjs', './rom-compare/cache.mjs', './programs/runner.mjs', './programs/manifest.mjs', './programs/scripts.mjs', './programs.mjs'].map(here)), roms.ref.home, roms.ref.ex);
   const store = createStore(`${setup.cache}/ref-programs`);
   let stats = {};
   const count = (what, n = 1) => { stats[what] = (stats[what] ?? 0) + n; };
+  const variant = `${setup.fit ? basename(setup.fit, '.mjs') : 'stock'}${process.env.VIDEO_ROM_FREE ? '-free' : ''}`;
+  const candidates = createCandidates(`${setup.cache}/cand-programs-${variant}`, setup.fit, fitModule, [roms.cand.home, roms.cand.ex]);
   return {
+    booting: candidates.booting,
+    // expected: the recorded screens the result was judged against.
+    candidate(entry, expected, whole) {
+      let bytes = null;
+      try { bytes = loadProgram(entry); } catch { return whole(); }       // absent: the run says so
+      const out = candidates.run(entry.id, keyOf([], common, entry.id, bytes, expected), whole);
+      countCandidate(count, out);
+      return out.value;
+    },
     take() { const out = stats; stats = {}; return out; },
     reference(rig, entry, steps, bytes) {
       const key = keyOf([], common, entry.id, bytes);
@@ -248,6 +267,7 @@ async function main() {
       const totals = {};
       for (const r of results) { for (const [k, v] of Object.entries(r.stats ?? {})) totals[k] = (totals[k] ?? 0) + v; delete r.stats; }
       console.log(`cache: reference ${totals.referenceKept ?? 0} kept, ${totals.referenceRun ?? 0} run (${((totals.referenceMs ?? 0) / 1000).toFixed(1)} s of thread time)`);
+      console.log((await import('./rom-compare/cache.mjs')).candidateLine(totals));
     }
     const [copy, damaged] = results;
     report.controls = [

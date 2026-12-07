@@ -5,14 +5,15 @@
 //        [--speed N]   the CANDIDATE's CPU at N times (1, 2, 4, 8; the reference stays at 1x); [--no-door] the slow door off on the candidate
 //        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine),
 //        video?: (scld, sound) => more devices })
-//        [--cache DIR]   keep the reference's result of each case, and the identity runs (tests/rom-compare/cache.mjs)
+//        [--cache DIR]   keep each case's results (tests/rom-compare/cache.mjs): the reference's and the identity runs, and
+//                        the candidate's while its inputs and the command banks the case was shown are the same
 // Exit: 0 same; 1 differences; 2 run not valid.
 "use strict";
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
@@ -85,21 +86,28 @@ async function createRunner(paths) {
   const caseFiles = new Map();
   const roms = loadRoms(paths), cases = await loadCases(caseFiles);
   roms.cand.speed = paths.speed; roms.cand.slowDoor = !paths.noDoor;
-  if (paths.fit) roms.cand.fit = (await import(pathToFileURL(paths.fit).href)).default;
+  const fitModule = paths.fit ? await import(pathToFileURL(paths.fit).href) : null;
+  if (fitModule) roms.cand.fit = fitModule.default;
   const refRig = rig.createRig(roms.ref, { channels });
   if (refRig.bootProblem) throw new Error(`the REFERENCE does not boot: ${refRig.bootProblem}`);
   let candRig = null, twinRig = null;
-  const cache = paths.cache ? await referenceCache(paths, roms, cases, caseFiles, rig) : null;
+  const cache = paths.cache ? await referenceCache(paths, roms, cases, caseFiles, rig, fitModule) : null;
   const reference = cache?.reference ?? rig.judgeReference;
   const tapeBlocks = rig.tapeSource(refRig, cases, reference);
   return {
     rig, refRig, channels, cases, allow, roms,
-    candidate: () => (candRig ??= rig.createRig(roms.cand, { channels })),
+    candidate: () => {
+      const make = () => rig.createRig(roms.cand, { channels });
+      return (candRig ??= cache ? cache.booting(make) : make());
+    },
     // task: { id, identity?: delay }
     run({ id, identity }) {
       const c = cases.find((x) => x.id === id);
       const counted = (result) => (cache ? Object.assign(result, { stats: cache.take() }) : result);
-      if (identity === undefined) return counted(rig.runPair(refRig, this.candidate(), c, { allow, tapeBlocks, reference }));
+      if (identity === undefined) {
+        const pair = () => rig.runPair(refRig, this.candidate(), c, { allow, tapeBlocks, reference });
+        return counted(cache ? cache.candidate(c, pair) : pair());
+      }
       const run = () => {
         twinRig ??= rig.createRig(copyOf(roms.ref), { channels });
         return rig.runPair(refRig, twinRig, c, { delay: identity, tapeBlocks, reference });
@@ -114,9 +122,9 @@ function cacheLine(t) {
   return `cache: reference ${n('referenceKept')} kept, ${n('referenceRun')} run (${(n('referenceMs') / 1000).toFixed(1)} s of thread time); identity ${n('identityKept')} kept, ${n('identityRun')} run`;
 }
 
-// With --cache: the reference half of each case, and the identity runs (which are reference only), kept between runs.
-async function referenceCache(paths, roms, cases, caseFiles, rig) {
-  const { createStore, keyOf, reachedBy } = await import('./rom-compare/cache.mjs');
+// With --cache: both halves of each case, and the identity runs (which are reference only), kept between runs.
+async function referenceCache(paths, roms, cases, caseFiles, rig, fitModule) {
+  const { createStore, keyOf, reachedBy, createCandidates, countCandidate } = await import('./rom-compare/cache.mjs');
   const here = (name) => fileURLToPath(new URL(`./rom-compare/${name}`, import.meta.url));
   const common = keyOf(reachedBy([here('rig.mjs'), here('channels.mjs'), here('allow.mjs'), here('cache.mjs'), here('controls.mjs'), fileURLToPath(import.meta.url)]), roms.ref.home, roms.ref.ex);
   const store = createStore(`${paths.cache}/ref-compare`);
@@ -140,7 +148,15 @@ async function referenceCache(paths, roms, cases, caseFiles, rig) {
   // What was reused and what was run, and the time the runs took, since the last take(). Not part of the log.
   let stats = {};
   const count = (what, n = 1) => { stats[what] = (stats[what] ?? 0) + n; };
+  const variant = `${paths.fit ? basename(paths.fit, '.mjs') : 'stock'}${process.env.VIDEO_ROM_FREE ? '-free' : ''}`;
+  const candidates = createCandidates(`${paths.cache}/cand-compare-${variant}`, paths.fit, fitModule, [roms.cand.home, roms.cand.ex, paths.speed, paths.noDoor]);
   return {
+    booting: candidates.booting,
+    candidate(c, pair) {
+      const out = candidates.run(c.id, keyFor(c), pair);
+      countCandidate(count, out);
+      return out.value;
+    },
     take() { const out = stats; stats = {}; return out; },
     keyFor,
     reference(refRig, c, options) {
@@ -270,7 +286,7 @@ async function main() {
       add(ran);
       results.cases.push(...ran);
     }
-    if (paths.cache) console.log(cacheLine(totals));
+    if (paths.cache) console.log(`${cacheLine(totals)}\n${(await import('./rom-compare/cache.mjs')).candidateLine(totals)}`);
     if (bootOnly) results.cases[0].bootOnly = true;
     const ran = new Set(results.cases.map((r) => r.id));
     const used = new Set(results.cases.flatMap((r) => r.allowed.map((a) => `${a.case}\n${a.field}`)));
