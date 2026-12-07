@@ -54,18 +54,18 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 6. [ ] (pushed 596d1e5; only the owner's own typed test is left) Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Push.
 
 ## Stage 3: step K, demos use the functions
-1. [ ] `demos/motion.bas`: the `*TOUCH 60000` + `PEEK 60000` lines (880, 1060, 9210, 9230) use the touch function.
-2. [ ] `demos/speed.bas` 110: `OUT 39,9: LET t=IN 47` uses the highest-speed function.
-3. [ ] Keep: `memory.bas` (shows raw hardware), the Flip book's `USR 32768`, frame-counter `PEEK`s unless J built a
+1. [x] `demos/motion.bas`: the `*TOUCH 60000` + `PEEK 60000` lines (880, 1060, 9210, 9230) use the touch function.
+2. [x] `demos/speed.bas` 110: `OUT 39,9: LET t=IN 47` uses the highest-speed function.
+3. [x] Keep: `memory.bas` (shows raw hardware), the Flip book's `USR 32768`, frame-counter `PEEK`s unless J built a
    timer.
-4. [ ] Each changed demo still explains itself on screen and says what the function does. Rebuild the tapes.
-5. [ ] Start each from the Demos panel in the browser, let it run 2,000+ frames, look at the screens. Compare Motion's
+4. [x] Each changed demo still explains itself on screen and says what the function does. Rebuild the tapes.
+5. [x] Start each from the Demos panel in the browser, let it run 2,000+ frames, look at the screens. Compare Motion's
    loop rate with today's 12 a second.
 6. [ ] One review (end). Full suite. Push.
 
 ## Stage 4: step L, Pi 400 trial kit (added 2026-12-06 for tonight; the Pi is reachable 2026-12-07 afternoon at the earliest)
 Goal: the owner's first Pi session is mostly watching and listening, not setting up. No new machine hardware.
-1. [ ] `docs/STEP_L_PLAN.md`: what is copied to the card, what is measured by itself, what only the owner can judge
+1. [x] `docs/STEP_L_PLAN.md`: what is copied to the card, what is measured by itself, what only the owner can judge
    (picture, sound, keys). Read `PI_HARDWARE.md`, `PI_QUICKSTART_PLAN.md`, the top of `STATUS.md`. Opus review.
 2. [ ] One command that copies the current lab to the card (read-only system: see `STATUS.md`), checks it arrived, and
    can put the old copy back. It does not change the OS, the boot logo or the overlay.
