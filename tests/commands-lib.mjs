@@ -18,8 +18,9 @@ const PAINTED = 3;
 let sparing = false;
 export const paintLastOnly = () => { sparing = true; };
 export const run = (m, n) => {
+  const painting = m.video.videoOn;           // a machine made not to paint stays so
   for (let i = 0; i < n; i++) {
-    if (sparing && n > PAINTED) m.video.videoOn = i >= n - PAINTED;
+    if (sparing && n > PAINTED) m.video.videoOn = painting && i >= n - PAINTED;
     m.runFrame();
   }
 };

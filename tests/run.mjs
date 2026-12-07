@@ -78,7 +78,10 @@ const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by 
 const GROUP_SIZE = { [BROWSER]: 2 };
 // One unit for each demo a demo test has checks for: the ids are the only('id') of the file, and must be demos of app/lab.js.
 function perDemo(file, uses, extra = {}) {
-  const ids = [...readFileSync(join(ROOT, `tests/${file}.mjs`), 'utf8').matchAll(/\bonly\('([\w-]+)'\)/g)].map((m) => m[1]);
+  const text = readFileSync(join(ROOT, `tests/${file}.mjs`), 'utf8');
+  const ids = [...text.matchAll(/\bonly\('([\w-]+)'\)/g)].map((m) => m[1]);
+  // A block written another way would get no unit and never run, with nothing to show it.
+  if (ids.length !== [...text.matchAll(/\bif \(only\b|\bonly\(/g)].length) throw new Error(`tests/${file}.mjs: each demo block must be written if (only('id'))`);
   return Object.fromEntries(ids.map((id) => {
     const demo = DEMOS.find((d) => d.id === id);
     if (!demo) throw new Error(`tests/${file}.mjs checks "${id}", which is not a demo of app/lab.js`);
@@ -130,6 +133,8 @@ const TESTS = {
   // The demos clicked in the page: not core and not the command ROM, demos:ID runs the same demo on the same core and bytes.
   ...perDemo('demos-page', [...VIDEO_ROM, 'app', 'index.html'], { group: BROWSER }),
   ...perDemo('demos', TYPED),
+  // Every demo clicked one after another in one page, as the panel is used: what a demo leaves behind meets the next.
+  'demos-page-all': stepEnd({ ...test([...VIDEO_ROM, 'app', 'index.html', 'demos'], [], 'demos-page'), group: BROWSER }),
   'storage-lab': { ...test([...PAGE, ...tapes('storage-hw')]), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
@@ -330,7 +335,7 @@ function runOne(name) {
       const seconds = Math.round((Date.now() - start) / 1000);
       const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
       if (status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
-      else { delete passed[name]; failures++; if (everything && unchanged) missed.push(`failed, but selection would have skipped it: ${name}`); }
+      else { delete passed[name]; failures++; if (everything && unchanged && !TESTS[name].only) missed.push(`failed, but selection would have skipped it: ${name}`); }
       const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
       if (changed) delete passed[name];
       lines[name] = `${status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${status}, ${seconds} s${changed}. Last line: ${tail}`;

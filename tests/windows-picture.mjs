@@ -1,7 +1,7 @@
 // The owner's typed test for step D4 (docs/STEP_D_RUNBOOK.md), with real key presses, checking what the beam shows
 // (the frame is read once for each look): in mode 5 a window, text in it, a scroll, a circle that must stay out of the
 // window; then *save "c:big" screen, *mode 0, *load "c:big" screen (files on c:, not real tape: owner, 2026-12-07; real
-// tape is checked in mode 1 by tests/scld2-tape.mjs). *load in mode 0 of a mode-5 picture does what it does for
+// tape is checked in mode 1 at each step's end, by scld2-tape-real). *load in mode 0 of a mode-5 picture does what it does for
 // modes 1 and 2: it switches to the picture's mode (5), with every window closed (as *mode does).
 //                                                                         node tests/windows-picture.mjs
 "use strict";
