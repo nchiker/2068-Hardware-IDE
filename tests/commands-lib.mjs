@@ -26,9 +26,10 @@ export function loadTape(rom, bytes, slots = {}) {
   press([6, 3]); press([7, 1], [5, 0]); press([7, 1], [5, 0]); press([6, 0]);       // LOAD "" ENTER
   return m;
 }
-// rom: the command banks, or null for a stock machine.
-export function machine(rom, slots = {}) {
+// rom: the command banks, or null for a stock machine. draw false: no picture is painted (memory, ports and the chip's answers are the same).
+export function machine(rom, slots = {}, draw = true) {
   const m = machineFor({ ...PRESETS[0].slots, ...slots }, { home: homeRom, ex: exRom, video: videoRom }, rom ? { commandRom: rom } : {});
+  m.video.videoOn = draw;
   run(m, 200);
   chord(m, ENTER);                          // past the start-up screen
   run(m, 20);

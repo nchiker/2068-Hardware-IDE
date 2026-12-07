@@ -4,8 +4,9 @@
 //   add --jobs N to run up to N tests at once (default 1: one at a time, in the order listed). --jobs alone, with no
 //   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (speed tests and anything that
 //   measures the wall clock) run by themselves, after all the others. Tests with the same `group` never run together
-//   (the browser tests: they share out/ui, and each starts a Chrome and a server). The console shows each test's
-//   result as one line when it finishes.
+//   (the browser tests: they share out/ui, and each starts a Chrome and a server). A test with workers of its own
+//   (rom-compare, rom-compare-video, programs) then runs 2 of them and counts as 2 of the N. The console shows each
+//   test's result as one line when it finishes.
 // Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
 // passed before is SKIPPED while the files it depends on are unchanged. Exit 1 if any fails.
 "use strict";
@@ -21,8 +22,16 @@ const OUT = join(ROOT, 'out/tests');
 const STATE = join(OUT, 'passed.json');
 const TIMES = join(OUT, 'times.json');          // seconds each test took last time: longest first when tests run at once
 
-const CORE = ['core', 'tests/lib.mjs'];
-const TYPED = [...CORE, 'rom-ext', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
+// tests/lib.mjs reads the stock ROMs. demos/storage.inc is assembled into the command ROM.
+const CORE = ['core', 'tests/lib.mjs', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom'];
+const TYPED = [...CORE, 'rom-ext', 'demos/storage.inc', 'roms', 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js'];
+const MAKE_TAPE = 'tools/make-tape.mjs';
+const BASIC_TAPE = ['demos/basic-tape.mjs', MAKE_TAPE];
+const MOTION = ['tests/motion-lib.mjs'], DEMO_RUN = ['tests/demos-lib.mjs', ...MOTION, 'app/lab.js'];
+const BRIDGE = ['tests/bridge-lib.mjs', 'tools/pi-bridge.py'];
+// The page in Chrome: what the server gives it, and the demo tapes the test clicks or chooses.
+const PAGE = ['core', 'app', 'index.html', 'roms', 'tests/browser-lib.mjs', 'tools/serve.mjs', 'tests/lib.mjs'];
+const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 // The stock ROM on both sides, with the "*" command hardware fitted.
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
 const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
@@ -31,6 +40,9 @@ const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', 
 // with another test of group x.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const alone = (t) => ({ ...t, alone: true });
+// A test that starts worker threads of its own: with --jobs it gets WORKERS of them and takes that many of the places.
+const WORKERS = 2;
+const workers = (t) => ({ ...t, weight: WORKERS });
 const BROWSER = 'browser';   // a Chrome and a server each (ports are chosen by the system), but ui-layout and ui-behaviour share out/ui
 const TESTS = {
   'scld2-watch': test(TYPED),
@@ -48,17 +60,17 @@ const TESTS = {
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
   'scld2-draw64-speed': alone(test([...TYPED, 'rom-video'])),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
-  'scld2-old': test(['core', 'tests/lib.mjs']),
+  'scld2-old': test(CORE),
   // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
   'scld2-pictures': test([...TYPED, 'tests/motion-lib.mjs']),
-  'scld2-offset': test(['core/scld2.js', 'tests/lib.mjs']),
-  'scld2-sprites': test(['core/scld2.js', 'tests/lib.mjs']),
+  'scld2-offset': test(CORE),
+  'scld2-sprites': test(CORE),
   // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
   'slot-count': test(TYPED),
   // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
   'engine-time': test(TYPED),
-  'demo-listings': test([...TYPED, 'demos', 'tests/demos-lib.mjs']),
-  'motion': test([...TYPED, 'tests/motion-lib.mjs', 'tests/demos-lib.mjs', 'demos', 'rom-video']),
+  'demo-listings': test([...TYPED, 'demos', MAKE_TAPE, ...DEMO_RUN]),
+  'motion': test([...TYPED, ...DEMO_RUN, ...tapes('motion'), 'rom-video']),
   'manual-motion': test(['manual/index.html', 'tests/motion-lib.mjs', ...TYPED]),
   'motion-words': test([...TYPED, 'tests/motion-lib.mjs', 'rom-video']),
   // Step G (docs/STEP_G_PLAN.md): the "*" words give the same as before the fast number paths (recorded from the ROM of af9e464).
@@ -70,19 +82,19 @@ const TESTS = {
   'channels': test([...TYPED, 'tests/channels-probe.asm']),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
-  'storage-speed': alone(test([...TYPED])),
+  'storage-speed': alone(test([...TYPED, 'tests/storage-speed.asm'])),
   // Step E2: the Pi bridge's folder routes and the page's bridge host with the part on top (needs python3); and the page: Files panel, kept after a reload.
-  'storage-pi': test([...CORE, 'app/disk-host.js', 'tools/pi-bridge.py', 'tests/bridge-lib.mjs']),
-  'demos-page': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
-  'demos': test([...TYPED, 'demos', 'tests/demos-lib.mjs', 'tests/motion-lib.mjs', 'app/lab.js']),
-  'storage-lab': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
+  'storage-pi': test([...CORE, 'app/disk-host.js', ...BRIDGE]),
+  'demos-page': { ...test([...PAGE, 'demos']), group: BROWSER },
+  'demos': test([...TYPED, 'demos', ...DEMO_RUN, 'tests/sound-lib.mjs']),
+  'storage-lab': { ...test([...PAGE, ...BRIDGE, ...tapes('storage-hw')]), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
   'above-gate': test([...TYPED, 'tests/commands-probe-above.asm']),
   // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; CAT, ERASE, *tape (docs/STORAGE.md "E3 as built").
-  'tape-door': test([...TYPED, 'demos']),
+  'tape-door': test(TYPED),
   // Step E3, last part: plain CAT and ERASE through the syntax-error door (docs/STEP_E_PLAN.md decision 17).
-  'plain-words': test([...TYPED, 'demos']),
+  'plain-words': test(TYPED),
   // Step E4: pictures to storage (*save/*load "c:name" screen).
   'picture-files': test([...TYPED, 'spike/png.mjs']),
   // Step E5: OPEN #n,"c:name" (the $146E door).
@@ -91,51 +103,51 @@ const TESTS = {
   'ram-disk': test([...TYPED]),
   'ram-disk-speed': alone(test([...TYPED])),
   'open-speed': alone(test([...TYPED])),
-  'tape-door-speed': alone(test([...TYPED, 'demos'])),
+  'tape-door-speed': alone(test(TYPED)),
   // The shipped roms/commands.bin is the build of the sources.
-  'commands-bin': test(['rom-ext', 'roms/commands.bin']),
+  'commands-bin': test(TYPED),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.
   // Step D4: the owner's typed test in mode 5 with *save and *load of the picture (about 4 min).
-  'windows-picture': test([...TYPED, 'tools/make-tape.mjs']),
+  'windows-picture': test([...TYPED, MAKE_TAPE]),
   'scld2-window-speed': alone(test(TYPED)),
-  'commands': test([...TYPED, 'demos']),
-  'commands-more': test([...TYPED, 'demos', 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
-  'added': test([...CORE, 'demos', 'tests/memory-banks.tap', 'spike/png.mjs']),
-  'page': alone({ ...test(['core', 'app', 'index.html', 'demos', 'roms', 'keyboard', 'tests/browser-lib.mjs']), group: BROWSER }),
-  'sound-margin': alone(test(['app/sound-margin.js'])),
-  'ui-layout': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tests/browser-lib.mjs']), group: BROWSER },
-  'ui-behaviour': { ...test(['core', 'app', 'index.html', 'demos', 'roms', 'tapes', 'tests/browser-lib.mjs']), group: BROWSER },
+  'commands': test(TYPED),
+  'commands-more': test([...TYPED, ...BASIC_TAPE, 'tests/commands-probe-f2.asm', 'tests/commands-probe-f3.asm']),
+  'added': test([...CORE, ...tapes('scld2-colours'), 'tests/memory-banks.tap', 'spike/png.mjs']),
+  'page': alone({ ...test([...PAGE, ...BRIDGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json',
+    ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER }),
+  'sound-margin': alone(test([...CORE, 'app/sound-margin.js'])),
+  'ui-layout': { ...test([...PAGE, ...tapes('memory')]), group: BROWSER },
+  'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', 'README.md', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
   'lab': test([...CORE, 'app', 'demos']),
   'machine': test(CORE),
   'machine-vs-tsrun': test([...CORE, 'tests/tsrun-pair.mjs']),
-  'basic': test([...CORE, 'demos', 'tools']),
-  'pi': test([...CORE, 'demos']),
-  'media': test(CORE),
+  'basic': test([...CORE, ...BASIC_TAPE, 'demos/basic-move.asm', 'demos/hw.inc']),
+  'pi': test([...CORE, ...BRIDGE, 'tests/gpio-fake.py', ...tapes('pi-pins')]),
+  'media': test([...CORE, 'tapes', 'tests/tsrun-pair.mjs']),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
   'sound-cmd': test([...TYPED, 'tests/sound-lib.mjs']),
-  'sound2-mix': test(['app/tsrun', 'tests/lib.mjs', 'tests/sound-lib.mjs']),
+  'sound2-mix': test([...CORE, 'app/tsrun', 'tests/sound-lib.mjs']),
   'sound2-speed': alone(test([...CORE, 'app/tsrun', 'roms', 'tests/sound-lib.mjs'])),
   'speed-regs': test(CORE),
-  'speed-door-speed': alone(test([...TYPED, 'demos', 'app/lab.js'])),
+  'speed-door-speed': alone(test([...TYPED, ...DEMO_RUN, ...tapes('speed'), 'tests/bench-run.js'])),
   'speed-cmd': test([...TYPED]),
   // Step J (docs/STEP_J_PLAN.md): the "@" functions, typed with real keys.
-  'functions': test([...TYPED]),
-  'functions-speed': alone(test([...TYPED, 'tests/motion-lib.mjs'])),
+  'functions': test([...TYPED, ...MOTION]),
+  'functions-speed': alone(test([...TYPED, ...MOTION])),
   'slow-door': test([...CORE, 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js', 'roms']),
-  'keyboard': test([...CORE, 'app', 'keyboard']),
+  'keyboard': test([...CORE, 'app', 'keyboard', 'roms']),
   'z80-own': test(['core', 'tests/z80-bus.js']),
-  'hardware-probes': test([...CORE, 'probes']),
-  'rom-compare': test([...TYPED, 'tests/rom-compare', 'tests/commands-fit.mjs'],
-    ROMS),
-  'programs': test([...TYPED, 'tests/programs', 'tests/commands-fit.mjs'], ROMS),
+  'hardware-probes': test([...CORE, 'probes', 'tapes/paging.tap', 'measurements']),
+  'rom-compare': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS)),
+  'programs': workers(test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS)),
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
   'video-rom': test([...TYPED, 'rom-video', 'tests/video-rom-fit.mjs', 'tests/commands-fit.mjs']),
-  'rom-compare-video': { ...test([...TYPED, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video'],
-    [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } },
+  'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs', 'rom-video'],
+    [...VIDEO_ROMS, '--log', 'out/rom-compare-video.log'], 'rom-compare'), env: { VIDEO_ROM_FREE: '1' } }),
   // A measurement, never skipped: it has no pass or fail of its own beyond finishing.
   'bench': { ...test(CORE), always: true, alone: true, group: BROWSER },  // times a page in Chrome too
 };
@@ -181,7 +193,8 @@ function runOne(name) {
   }
   const start = Date.now();
   return new Promise((done) => {
-    const child = spawn('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args], { cwd: ROOT, env: { ...process.env, ...TESTS[name].env } });
+    const threads = jobs > 1 && TESTS[name].weight ? ['--jobs', String(TESTS[name].weight)] : [];
+    const child = spawn('node', [`tests/${TESTS[name].file ?? name}.mjs`, ...TESTS[name].args, ...threads], { cwd: ROOT, env: { ...process.env, ...TESTS[name].env } });
     const chunks = [];
     child.stdout.on('data', (d) => chunks.push(d));
     child.stderr.on('data', (d) => chunks.push(d));
@@ -212,9 +225,10 @@ const aloneLast = jobs > 1 ? names.filter((n) => TESTS[n].alone) : [];
 async function pool(queue, limit) {
   const running = new Map();                                  // name -> promise
   const busyGroups = () => new Set([...running.keys()].map((n) => TESTS[n].group).filter(Boolean));
+  const places = (n) => Math.min(limit, TESTS[n].weight ?? 1);
   while (queue.length || running.size) {
-    const groups = busyGroups();
-    const at = running.size < limit ? queue.findIndex((n) => !TESTS[n].group || !groups.has(TESTS[n].group)) : -1;
+    const groups = busyGroups(), free = limit - [...running.keys()].reduce((sum, n) => sum + places(n), 0);
+    const at = queue.findIndex((n) => places(n) <= free && (!TESTS[n].group || !groups.has(TESTS[n].group)));
     if (at >= 0) {
       const [name] = queue.splice(at, 1);
       running.set(name, runOne(name).then(() => running.delete(name)));

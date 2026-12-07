@@ -1,21 +1,34 @@
 // Step J (docs/STEP_J_PLAN.md): the "@name" functions, through the function door, typed with real keys.   node tests/functions.mjs
 // J1: @speed and @hit(n,m); what is refused, and that it is refused as stock does; errors, BREAK, ON ERR, interrupts.
 // J2: @max, @banks, @frames (also across a carry), @touch and the touches kept for the other sprites.
+// Machines are 1x (quick to run) unless the speed is what is checked: 2x where @speed's value is used in a sum, so that it differs from 1; 8x in
+// the owner's test. No picture is painted except for the screen saved.
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { DOOR, FN_ENTRY } from '../core/command-hw.js';
-import { machine, enter, type, chord, run, text } from './commands-lib.mjs';
+import { machine, type, chord, run, text } from './commands-lib.mjs';
 import { ENTER, BREAK } from './rom-compare/keymap.mjs';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
-import { homeRom, checker } from './lib.mjs';
+import { homeRom, checker, screenText } from './lib.mjs';
 import { save } from './motion-lib.mjs';
 
 const { check, done } = checker();
 const built = buildCommands(homeRom);
-const SLOTS = { speed: 8, memory: 'plus-128k', video: 'scld2' };
-const fitted = (slots = SLOTS, rom = built.rom) => machine(rom, slots);
+const SLOTS = { speed: 1, memory: 'plus-128k', video: 'scld2' };
+const TWICE = { ...SLOTS, speed: 2 }, FASTEST = { ...SLOTS, speed: 8 };
+const fitted = (slots = SLOTS, rom = built.rom, draw = false) => machine(rom, slots, draw);
+const twice = () => fitted(TWICE);
+// A typed line, then ENTER: runs until a report is on the bottom line (typing had cleared the one before), or for `frames`.
+const REPORT = /^[0-9A-Z] .*, \d+:\d+$/;
+function enter(m, line, frames = 300) {
+  type(m, line);
+  chord(m, ENTER);
+  for (let i = 0; i < frames && !REPORT.test(screenText(m)[23].trimEnd()); i += 5) run(m, 5);
+  run(m, 5);
+  return text(m);
+}
 // Lines typed one after the other on one machine; the last screen is returned.
-function session(lines, m = fitted(), frames = 100) {
+function session(lines, m = fitted(), frames = 300) {
   let out = '';
   for (const l of lines) out = enter(m, l, frames);
   return { m, out };
@@ -32,7 +45,7 @@ const shows = (name, lines, expected, report = '0 OK', m = fitted()) => {
 
 // ---- the owner's typed test first (docs/STEP_J_PLAN.md section 5): "Classic + * commands", 8x, 48K + 128K ----------------------
 {
-  const m = fitted({ speed: 8, memory: 'plus-128k' });
+  const m = fitted(FASTEST, built.rom, true);
   const lines = (s) => session([s], m).out.split(' | ').slice(0, -1);
   const one = lines('{PRINT} @speed;" ";@max;" ";@banks');
   check('1. PRINT @speed;" ";@max;" ";@banks shows 8 8 16', one.at(-1) === '8 8 16', text(m));
@@ -46,37 +59,38 @@ const shows = (name, lines, expected, report = '0 OK', m = fitted()) => {
 }
 
 // ---- a value, in the places a value can stand ----------------------------------------------------------------------------------
+const value = (name, lines, expected) => shows(name, lines, expected, '0 OK', twice());
 {
-  const m = shows('PRINT @speed (panel at 8x)', ['{PRINT} @speed'], '8');
+  const m = value('PRINT @speed (panel at 2x)', ['{PRINT} @speed'], '2');
   check('  and it came through the function door', entries(m) > 0, `${entries(m)} entries`);
 }
-shows('PRINT @speed under *speed 2', ['*speed 2', '{PRINT} @speed'], '2');
-shows('PRINT @SPEED in capitals', ['{PRINT} @SPEED'], '8');
-shows('PRINT @speed()', ['{PRINT} @speed()'], '8');
-shows('PRINT @speed ( ) with spaces', ['{PRINT} @speed ( )'], '8');
-shows('PRINT @speed*2', ['{PRINT} @speed*2'], '16');
-shows('PRINT -@speed;" ";2+@speed*3', ['{PRINT} -@speed;" ";2+@speed*3'], '-8 26');
-shows('PRINT INT @speed;" ";(@speed)', ['{PRINT} {INT} @speed;" ";(@speed)'], '8 8');
-shows('LET a=@speed', ['{LET} a=@speed: {PRINT} a'], '8');
-shows('IF @speed=8 THEN', ['{IF} @speed=8 {THEN} {PRINT} "yes"'], 'yes');
-shows('FOR i=1 TO @speed', ['{LET} t=0: {FOR} i=1 {TO} @speed: {LET} t=t+i: {NEXT} i: {PRINT} t'], '36');
-shows('DEF FN body', ['10 {DEF FN} f(x)=x*@speed', '20 {PRINT} {FN} f(3)', '{RUN}'], '24');
-shows('DATA and READ', ['10 {DATA} @speed,@speed+1', '20 {READ} a,b: {PRINT} a;" ";b', '{RUN}'], '8 9');
-shows('VAL "@speed"', ['{PRINT} {VAL} "@speed"'], '8');
-shows('1+VAL "@speed" (nothing is stacked while the string is checked)', ['{PRINT} 1+{VAL} "@speed"'], '9');
-shows('10-VAL "@speed"', ['{PRINT} 10-{VAL} "@speed"'], '2');
-shows('a VAL string is checked in a copy: a$ stays as typed', ['{LET} a$="@speed": {PRINT} {VAL} a$;" ";a$'], '8 @speed');
+value('PRINT @speed under *speed 1', ['*speed 1', '{PRINT} @speed'], '1');
+value('PRINT @SPEED in capitals', ['{PRINT} @SPEED'], '2');
+value('PRINT @speed()', ['{PRINT} @speed()'], '2');
+value('PRINT @speed ( ) with spaces', ['{PRINT} @speed ( )'], '2');
+value('PRINT @speed*2', ['{PRINT} @speed*2'], '4');
+value('PRINT -@speed;" ";3+@speed*5', ['{PRINT} -@speed;" ";3+@speed*5'], '-2 13');
+value('PRINT INT @speed;" ";(@speed)', ['{PRINT} {INT} @speed;" ";(@speed)'], '2 2');
+value('LET a=@speed', ['{LET} a=@speed: {PRINT} a'], '2');
+value('IF @speed=2 THEN', ['{IF} @speed=2 {THEN} {PRINT} "yes"'], 'yes');
+value('FOR i=1 TO @speed', ['{LET} t=0: {FOR} i=1 {TO} @speed: {LET} t=t+i: {NEXT} i: {PRINT} t'], '3');
+value('DEF FN body', ['10 {DEF FN} f(x)=x*@speed', '20 {PRINT} {FN} f(3)', '{RUN}'], '6');
+value('DATA and READ', ['10 {DATA} @speed,@speed+1', '20 {READ} a,b: {PRINT} a;" ";b', '{RUN}'], '2 3');
+value('VAL "@speed"', ['{PRINT} {VAL} "@speed"'], '2');
+value('1+VAL "@speed" (nothing is stacked while the string is checked)', ['{PRINT} 1+{VAL} "@speed"'], '3');
+value('10-VAL "@speed"', ['{PRINT} 10-{VAL} "@speed"'], '8');
+value('a VAL string is checked in a copy: a$ stays as typed', ['{LET} a$="@speed": {PRINT} {VAL} a$;" ";a$'], '2 @speed');
 {
-  const m = fitted();
-  enter(m, '10 {INPUT} a: {PRINT} a*2');
+  const m = twice();
+  enter(m, '10 {INPUT} a: {PRINT} a*3');
   type(m, '{RUN}'); chord(m, ENTER); run(m, 40);
-  const out = enter(m, '@speed', 100);
-  check('INPUT answered "@speed": 16', out.startsWith('16 | ') && out.includes('0 OK'), out);
+  const out = enter(m, '@speed');
+  check('INPUT answered "@speed": 6', out.startsWith('6 | ') && out.includes('0 OK'), out);
 }
 
 // ---- stored, listed, run ----------------------------------------------------------------------------------------------------------
 {
-  const m = fitted();
+  const m = twice();
   enter(m, '10 {PRINT} @speed;" ";@hit(1,2)+@speed()');
   const listed = enter(m, '{LIST}');
   check('a stored line lists with the names in capitals', listed.replace(' | ', '').includes('10 PRINT  @SPEED;" ";@HIT(1,2)+@SPEED()'), listed);
@@ -84,20 +98,20 @@ shows('a VAL string is checked in a copy: a$ stays as typed', ['{LET} a$="@speed
   const has = (seq) => bytes.some((_, i) => seq.every((v, j) => bytes[i + j] === v));
   check('  the stored line holds the hidden number copies after 1 and 2', has([0x31, ...five(1)]) && has([0x32, ...five(2)]), bytes.join(','));
   enter(m, '*mode 1');
-  const out = enter(m, '{RUN}', 150);
-  check('  and runs (mode 1, no sprite shown): 8 8', out.startsWith('8 8 | ') && out.includes('0 OK'), out);
+  const out = enter(m, '{RUN}');
+  check('  and runs (mode 1, no sprite shown): 2 2', out.startsWith('2 2 | ') && out.includes('0 OK'), out);
 }
 
 // ---- @hit -----------------------------------------------------------------------------------------------------------------------
 {
-  const m = fitted();
+  const m = twice();
   session(['*mode 1', '{PLOT} 0,0: {DRAW} 15,15', '*shape 0,0,0', '*sprite 1,100,100,0', '*sprite 2,100,100,0', '{CLS}'], m);
   shows('@hit(1,2): two sprites in one place', ['{PRINT} @hit(1,2)'], '1', '0 OK', m);
   shows('@hit(2,1)', ['{CLS}', '{PRINT} @hit(2,1)'], '1', '0 OK', m);
   shows('*hit says the same', ['{CLS}', '*hit 40000,1,2: {PRINT} {PEEK} 40000'], '1', '0 OK', m);
   shows('@hit(1,3): 3 is not shown', ['{CLS}', '{PRINT} @hit(1,3)'], '0', '0 OK', m);
   shows('a function in a function\'s argument: @hit(@hit(1,2),2)', ['{CLS}', '{PRINT} @hit(@hit(1,2),2)'], '1', '0 OK', m);
-  shows('@hit(@speed-7,@hit(1,2)+1)', ['{CLS}', '{PRINT} @hit(@speed-7,@hit(1,2)+1)'], '1', '0 OK', m);
+  shows('@hit(@speed-1,@hit(1,2)+1)', ['{CLS}', '{PRINT} @hit(@speed-1,@hit(1,2)+1)'], '1', '0 OK', m);
   shows('numbers from variables and a sum', ['{CLS}', '{LET} n=1: {PRINT} @hit(n,n+1)*5'], '5', '0 OK', m);
   shows('moved apart: 0', ['*sprite 2,200,100,0', '{CLS}', '{PRINT} @hit(1,2)'], '0', '0 OK', m);
   for (const bad of ['@hit(64,1)', '@hit(1,64)', '@hit(-1,1)']) {
@@ -105,7 +119,7 @@ shows('a VAL string is checked in a copy: a$ stays as typed', ['{LET} a$="@speed
     check(`${bad}: B Integer out of range`, out.includes('B Integer out of range'), out);
   }
 }
-for (const [name, slots, lines] of [['mode 0', SLOTS, []], ['no SCLD 2', { speed: 8 }, []]]) {
+for (const [name, slots, lines] of [['mode 0', SLOTS, []], ['no SCLD 2', { speed: 1 }, []]]) {
   const a = session([...lines, '{PRINT} @hit(1,2)'], fitted(slots)).out;
   const b = session([...lines, '*hit 40000,1,2'], fitted(slots)).out;
   check(`@hit in ${name}: J, as *hit`, a.includes('J Invalid I/O device') && b.includes('J Invalid I/O device'), `${a} / ${b}`);
@@ -113,27 +127,27 @@ for (const [name, slots, lines] of [['mode 0', SLOTS, []], ['no SCLD 2', { speed
 
 // ---- inside "*" commands and the plain words -----------------------------------------------------------------------------------
 {
-  const m = fitted();
+  const m = twice();
   const { out } = session(['*fill @speed*7'], m);
-  check('*fill @speed*7 (a function inside a "*" command\'s number): the colours are 56', m.memory.ram[0x5800] === 56 && out.includes('0 OK'), out);
-  enter(m, '10 *fill @speed+@speed');
+  check('*fill @speed*7 (a function inside a "*" command\'s number): the colours are 14', m.memory.ram[0x5800] === 14 && out.includes('0 OK'), out);
+  enter(m, '10 *fill @speed+@speed+@speed');
   enter(m, '{RUN}');
-  check('  stored and run: 16', m.memory.ram[0x5800] === 16, `${m.memory.ram[0x5800]}`);
+  check('  stored and run: 6', m.memory.ram[0x5800] === 6, `${m.memory.ram[0x5800]}`);
   enter(m, '*speed 2');
   const kept = enter(m, '*speed @speed');
   check('*speed @speed', kept.includes('0 OK') && m.bus.base === 2, kept);
 }
 {
   const save = ['10 {REM}', '{SAVE} "c:t8"', '{NEW}'];
-  const after = (lines) => session([...save, ...lines], fitted(), 200).out;     // NEW takes more than the usual frames
+  const after = (lines) => session([...save, ...lines], fitted(FASTEST)).out;   // 8x: STR$ @speed is the "8" of the name
   const plain = after(['{ERASE} "c:t8"', '{CAT}']);
   const fn = after(['{ERASE} "c:t"+{STR$} @speed', '{CAT}']);
   const kept = after(['{CAT}']);
   check('ERASE "c:t"+STR$ @speed does what ERASE "c:t8" does', kept.includes('T8.TAP') && !plain.includes('T8.TAP') && fn === plain, `${fn} / ${plain} / ${kept}`);
   const arg = after(['{ERASE} "c:t"+{STR$} (@hit(1,2)+8)']);      // mode 0: @hit refuses, and with its own report
   check('a function with arguments inside ERASE reports its own error', arg.includes('J Invalid I/O device'), arg);
-  const { m, out: saved } = session([...save, '*mode 1', '{CAT}'], fitted(), 200);
-  const gone = session(['{ERASE} "c:t"+{STR$} (@hit(1,2)+8)', '{CLS}', '{CAT}'], m, 200).out;
+  const { m, out: saved } = session([...save, '*mode 1', '{CAT}']);
+  const gone = session(['{ERASE} "c:t"+{STR$} (@hit(1,2)+8)', '{CLS}', '{CAT}'], m).out;
   check('and with arguments read through stock it still reaches ERASE', saved.includes('T8.TAP') && gone.includes('bytes free') && !gone.includes('T8.TAP'), `${saved} / ${gone}`);
 }
 
@@ -182,7 +196,7 @@ for (const bad of ['@speed(1)', '"a"+@speed', '@speed+"a"', '@hit', '@hit()', '@
 }
 {
   const { out } = session(['{OUT} 39,5: {LET} a=@speed: {PRINT} {IN} 39;" ";a']);
-  check('port $27 holds the program\'s register number after a function', out.startsWith('5 8 | '), out);
+  check('port $27 holds the program\'s register number after a function', out.startsWith('5 1 | '), out);
   const b = session(['*mode 1', '{OUT} 39,5: {LET} a=@hit(1,2): {PRINT} {IN} 39;" ";a']).out;
   check('  and after one with arguments that asks the video chip', b.startsWith('5 0 | '), b);
 }
@@ -193,13 +207,13 @@ for (const bad of ['@speed(1)', '"a"+@speed', '@speed+"a"', '@hit', '@hit()', '@
   m.bus.watchFetches([FN_ENTRY], () => { if (m.added.memory.command === 0) sps.push(m.cpu.state.sp); });
   const ack = m.bus.cpuBus.ack;
   m.bus.cpuBus.ack = () => { acks++; if (m.added.memory.command !== null) inBank++; return ack(); };
-  session(['*mode 1', '10 {LET} t=0: {FOR} i=1 {TO} 1000: {LET} t=t+@speed+@hit(1,@hit(1,2)): {NEXT} i: {PRINT} t'], m);
+  session(['*mode 1', '10 {LET} t=0: {FOR} i=1 {TO} 1000: {LET} t=t+@speed+@hit(1,@hit(1,2)): {NEXT} i: {PRINT} t'], m);   // 1x: each turn adds 1
   const frames = word(m, 23672);
   acks = inBank = sps.length = 0;
   type(m, '{RUN}'); chord(m, ENTER);
-  for (let i = 0; i < 2000 && !text(m).includes('0 OK'); i += 10) run(m, 10);
+  for (let i = 0; i < 8000 && !text(m).includes('0 OK'); i += 10) run(m, 10);
   const out = text(m);
-  check('1,000 turns with three functions each: 8000', out.startsWith('8000 | ') && out.includes('0 OK'), out);
+  check('1,000 turns with three functions each: 1000', out.startsWith('1000 | ') && out.includes('0 OK'), out);
   check('  the stack is as deep on the last call as on the first', sps.length === 3000 && new Set(sps).size === 2, `${sps.length} calls, SP ${[...new Set(sps)].map((v) => v.toString(16))}`);
   check('  interrupts stayed on, some of them with the command bank in, and FRAMES counted', acks > 20 && inBank > 0 && word(m, 23672) > frames, `${acks} interrupts, ${inBank} in a bank`);
   check('  afterwards: no command bank shown', m.added.memory.command === null);
@@ -216,10 +230,10 @@ for (const bad of ['@speed(1)', '"a"+@speed', '@speed+"a"', '@hit', '@hit()', '@
   check('BREAK stops it: L BREAK into program (or D), and no more calls', /[LD] BREAK/.test(out) && entries(m) === stopped, out);
   check('  no command bank shown', m.added.memory.command === null);
   const after = enter(m, '{CLS}: {PRINT} {IN} 39;" ";@speed');
-  check('  port $27 is the program\'s, and the next function works', after.startsWith('5 8 | '), after);
+  check('  port $27 is the program\'s, and the next function works', after.startsWith('5 1 | '), after);
 }
 { // BREAK held while an argument is being worked out: stock finishes the statement, then reports
-  const m = fitted({ speed: 1, video: 'scld2' });
+  const m = fitted({ speed: 1, video: 'scld2' });          // 1x on purpose: the argument must take many frames
   const slow = Array(12).fill('2^.5').join('+');
   session(['*mode 1', `10 {PRINT} @hit(1,1+0*(${slow})): {GO TO} 10`], m);
   type(m, '{RUN}'); chord(m, ENTER);
@@ -239,24 +253,20 @@ for (const bad of ['@speed(1)', '"a"+@speed', '@speed+"a"', '@hit', '@hit()', '@
 }
 
 // ==== J2 =================================================================================================================
-shows('PRINT @speed;" ";@max;" ";@banks', ['{PRINT} @speed;" ";@max;" ";@banks'], '8 8 16');
-shows('*speed 2 leaves @max', ['*speed 2: {PRINT} @speed;" ";@max'], '2 8');
+// (@speed, @max, @banks together, *speed leaving @max, 1+VAL "@max" and @frames over PAUSE 60 are in the owner's test above.)
 for (const [memory, speed, banks] of [['stock-48k', 1, 0], ['plus-512k', 2, 64], ['plus-1792k', 4, 224]]) {
   shows(`${memory} at ${speed}x`, ['{PRINT} @max;" ";@banks()'], `${speed} ${banks}`, '0 OK', fitted({ speed, memory }));
 }
-shows('1+VAL "@max"', ['{PRINT} 1+{VAL} "@max"'], '9');
-shows('@banks*8 in a sum', ['{PRINT} @banks*8+@max'], '136');
+shows('@banks*8 in a sum', ['{PRINT} @banks*8+@max'], '130', '0 OK', twice());
 
 // ---- @frames --------------------------------------------------------------------------------------------------------------------
 const peeked = '({PEEK} 23672+256*{PEEK} 23673+65536*{PEEK} 23674)';
 const number = (m) => Number(text(m).split(' | ')[0]);
 {
-  const m = fitted();
-  enter(m, '{LET} a=@frames: {PAUSE} 60: {PRINT} @frames-a', 200);
-  check('LET a=@frames: PAUSE 60: PRINT @frames-a is about 60', number(m) >= 58 && number(m) <= 63, text(m));
+  const m = fitted(FASTEST);                          // 8x: the tolerances below are a few frames
   enter(m, `{CLS}: {PRINT} ${peeked}-@frames`);
   check('@frames is the counter PEEK reads', number(m) >= -2 && number(m) <= 2, text(m));
-  enter(m, '{CLS}: {POKE} 23674,0: {POKE} 23673,255: {POKE} 23672,240: {PAUSE} 60: {PRINT} @frames', 200);
+  enter(m, '{CLS}: {POKE} 23674,0: {POKE} 23673,255: {POKE} 23672,240: {PAUSE} 60: {PRINT} @frames');
   check('across a carry into the third byte (from $00FFF0, PAUSE 60)', number(m) >= 65578 && number(m) <= 65584, text(m));
   enter(m, '{CLS}: {POKE} 23674,1: {POKE} 23673,0: {POKE} 23672,0: {LET} a=@frames: {PRINT} a;" ";a-65536<3;" ";a={INT} a');
   check('just above 65535 (a floating point number)', /^6553[6-8] 1 1 /.test(text(m)), text(m));
@@ -266,7 +276,7 @@ const number = (m) => Number(text(m).split(' | ')[0]);
   check('  and still what PEEK reads', Math.abs(number(m)) <= 2, text(m));
 }
 { // a carry that lands between the reads: the third byte is read again
-  const m = fitted();
+  const m = fitted(FASTEST);
   let torn = 0;
   m.bus.watchReads([0x5C78], () => {
     if (m.added.memory.command !== 0 || torn) return;
@@ -281,7 +291,7 @@ const number = (m) => Number(text(m).split(' | ')[0]);
 // Mode 2, background colour 0. Sprites 1 and 2 touch each other, 3 touches a green box, 4 and 5 touch each other on another. Then all are
 // hidden, so nothing new is touched while the answers are asked for.
 const touchScene = ['{PAPER} 0: {INK} 6: {CLS}', '*box 20,20,16,16: *shape 0,20,20', '{CLS}: *touch 60000,0', '{INK} 4: *box 150,80,16,16: *box 200,80,16,16'];
-const touchAgain = ['*sprite 1,100,80,0: *sprite 2,100,80,0: *sprite 3,150,80,0: *sprite 4,200,80,0: *sprite 5,200,80,0', '{PAUSE} 3: *hide 1: *hide 2: *hide 3: *hide 4: *hide 5: {PAUSE} 3'];
+const touchAgain = ['*sprite 1,100,80,0: *sprite 2,100,80,0: *sprite 3,150,80,0: *sprite 4,200,80,0: *sprite 5,200,80,0', '{PAUSE} 3: *hide 1: *hide 2: *hide 3: *hide 5: *hide 4: {PAUSE} 3'];   // 5 first: never shown without 4
 const touching = () => { const m = fitted(); session(['*mode 2', ...touchScene, ...touchAgain], m); return m; };
 const ask = (m, what) => { enter(m, `{CLS}: {PRINT} ${what}`); return text(m).split(' | ')[0]; };
 const asked = (name, m, what, expected) => { const got = ask(m, what); check(`${name}: ${what} -> ${expected}`, got === expected, text(m)); };
@@ -334,7 +344,7 @@ const asked = (name, m, what, expected) => { const got = ask(m, what); check(`${
   asked('before an OUT of the same mode', m, '@touch(1)', '1');
   enter(m, '{OUT} 39,65: {OUT} 47,2');
   asked('the SAME mode written by OUT keeps them (a stated limit)', m, '@touch(2)', '1');
-  enter(m, '{NEW}', 200);
+  enter(m, '{NEW}', 300);
   enter(m, '*mode 2');
   asked('after NEW nothing is kept', m, '@touch(3)', '0');
 }
@@ -343,7 +353,7 @@ for (const bad of ['@touch(64)', '@touch(-1)']) {
   const { out } = session(['*mode 2', `{PRINT} ${bad}`], m);
   check(`${bad}: B Integer out of range`, out.includes('B Integer out of range'), out);
 }
-for (const [name, slots] of [['mode 0', SLOTS], ['no SCLD 2', { speed: 8 }]]) {
+for (const [name, slots] of [['mode 0', SLOTS], ['no SCLD 2', { speed: 1 }]]) {
   const { out } = session(['{PRINT} @touch(1)'], fitted(slots));
   check(`@touch in ${name}: J`, out.includes('J Invalid I/O device'), out);
 }
@@ -354,8 +364,8 @@ for (const [name, slots] of [['mode 0', SLOTS], ['no SCLD 2', { speed: 8 }]]) {
   session(['*mode 2', '10 {LET} t=0: {FOR} i=1 {TO} 200: {LET} t=t+@speed+@max+@banks+@touch(1)+@hit(1,2)+(@frames>0): {NEXT} i: {PRINT} t'], m);
   sps.length = 0;
   type(m, '{RUN}'); chord(m, ENTER);
-  for (let i = 0; i < 2000 && !text(m).includes('0 OK'); i += 10) run(m, 10);
-  check('200 turns with all six: 6600', text(m).startsWith('6600 | '), text(m));
+  for (let i = 0; i < 8000 && !text(m).includes('0 OK'); i += 10) run(m, 10);
+  check('200 turns with all six: 3800', text(m).startsWith('3800 | '), text(m));
   check('  1,200 calls, each as deep on the machine stack as on the first turn', sps.length === 1200 && sps.every((v, i) => v === sps[i % 6]), `${sps.length}, ${[...new Set(sps)]}`);
 }
 done();
