@@ -20,6 +20,8 @@ const HOME_BYTES = 16384, EXROM_BYTES = 8192;
 const BOOT_FRAMES = 200;                  // long enough for the stock ROM to be waiting at its prompt
 const KEY_FRAMES = 6;                     // how long a typed key is held, and then released
 const TURBO_MS = 12;                      // time per screen refresh spent running ahead while a tape plays
+// ?turbo, for tests/demos-page.mjs only: run ahead like that all the time, with no sound.
+const TURBO = new URLSearchParams(location.search).has('turbo');
 const MAX_CATCH_UP = 4;
 const JOY = { ArrowUp: 0x01, ArrowDown: 0x02, ArrowLeft: 0x04, ArrowRight: 0x08, Space: 0x80 };
 
@@ -195,7 +197,7 @@ const tapePlaying = () => machine.tape.state === 'playing';
 const tapeLine = () => (files.tape ? `${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})` : 'No tape. Load… takes one.');
 
 function pump() {
-  if (paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
+  if (TURBO || paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
   let n = 0;
   while (n < MAX_CATCH_UP && soundWantsFrame(sfx)) { runFrame(); n++; }
   return n > 0;
@@ -206,10 +208,10 @@ function tick(now) {
   last = now;
   let ran = false;
   if (!paused && !held) {
-    if (tapePlaying()) {
+    if (TURBO || tapePlaying()) {
       // Loading: run ahead as fast as this refresh allows, silently, then show one frame.
       const until = performance.now() + TURBO_MS;
-      while (tapePlaying() && performance.now() < until) runFrame({ show: false, hear: false });
+      while ((TURBO || tapePlaying()) && performance.now() < until) runFrame({ show: false, hear: false });
       runFrame({ hear: false });
       ran = true;
       owed = 0;

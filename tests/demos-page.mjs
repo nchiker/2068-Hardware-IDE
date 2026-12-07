@@ -1,6 +1,7 @@
 // The owner's typed test for the demos: each one started from the Demos panel by a click in the page (as a person would), then left
 // alone to its end (or for 2,000+ frames when it never ends), with no report and no key. The screens are saved to out/demos-page/.
 //   node tests/demos-page.mjs [id...]
+// The page runs flat out (?turbo), so the wait is for the machine's work, not for a 2068's time.
 "use strict";
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
@@ -26,7 +27,8 @@ const screen = async () => (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | 
 const screenHas = (text, ms) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
 const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) await browser.click('#ask-yes'); };
 
-await browser.open();
+// ?turbo: the page runs the machine as fast as it can. Nothing here is timed; real speed is tests/page-speed.mjs.
+await browser.send('Page.navigate', { url: `${browser.url}?turbo` });
 await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
 
 // A demo from the panel: click, then watch the run. `ends` is the text of its last caption; `slots` what it must have fitted.
