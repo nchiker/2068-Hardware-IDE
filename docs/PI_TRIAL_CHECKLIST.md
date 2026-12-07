@@ -13,8 +13,9 @@ Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket
 | 5 | You | press the Raspberry key, then again | cursor shows G, then goes back |
 | 6 | You | Raspberry key + T, then type `exit` and Enter | a terminal, then the 2068 again |
 | 7 | You | look at the picture | fills the height, edges all visible, letters sharp |
-| 8-9 | | the demos (not built yet) | |
-| 10 | You | pull the plug, plug in | line 1 again, with the new build |
+| 8 | Computer | `node tools/pi-kit.mjs demos` | first a speed page, a quiet minute, then each demo plays for a minute: hands off the keys, watch and listen, tell Claude what looks or sounds wrong. Ends with a restart (a quarter of an hour or more; not timed) |
+| 9 | Computer, then you | `node tools/pi-kit.mjs show motion` (or any demo you want again) | Motion: Q up, A down. No pops or gaps. It stays until line 10 |
+| 10 | You | pull the plug, plug in | line 1 again, with the new build; debugging off |
 | - | If bad | Computer: `node tools/pi-kit.mjs back` | the previous build (`back --orig`: the one found on the card) |
 
 **If the screen stays black and the network does not work:** power off, put the card in this computer. On its boot drive
@@ -22,6 +23,9 @@ Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket
 `2068-Hardware-IDE`. Change nothing else on that drive: it also holds the files the Pi starts from.
 
 For Claude: the Pi's `user@host` goes in `inbox/pi-host` (one line, not committed) or after `--pi`. Run `check` first and read
-all of it (the kiosk-settings difference too) before `copy`; one line at a time while the owner watches.
+all of it (the kiosk-settings difference too: before the first copy expect the `--files` line and the debugging lines of
+`autostart`, with their comments) before `copy`; one line at a time while the owner watches.
 
-Line 4 was typed in the simulator in Node, from the copyright screen. Line 5 has not been tried in a browser yet.
+If line 8 or 9 fails, lines 1-7 and "If bad" still work: `node tools/pi-kit.mjs off` (or the plug) ends debugging.
+
+Lines 4 and 5 were typed with real key events in headless Chrome on this computer (`tests/page.mjs`), not on a Pi's keyboard.

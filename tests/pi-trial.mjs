@@ -1,15 +1,18 @@
-// The Pi 400 trial kit (docs/STEP_L_PLAN.md, part L1): tools/pi-kit.mjs and tools/pi-card.sh, tried on this computer.
+// The Pi 400 trial kit (docs/STEP_L_PLAN.md): tools/pi-kit.mjs, pi-card.sh and pi-demos.mjs, tried on this computer.
 // A temporary folder stands for the card; the script runs under dash. Part 1 uses --local; part 2 stands in for ssh,
 // sudo, systemctl, findmnt and ss, so the over-the-network path runs without any network. No other machine is touched.
-// Not tried on a Pi 400, and not on FAT.      node tests/pi-trial.mjs      (needs git, dash, python3)
+// Parts 3 and 4: the kiosk's autostart, and "demos" and "show" with this computer's headless Chrome as the Pi's browser.
+// Not tried on a Pi 400, and not on FAT.      node tests/pi-trial.mjs      (needs git, dash, python3, Chrome)
 "use strict";
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checker } from './lib.mjs';
+import { launchChrome } from './browser-lib.mjs';
+import { createServer } from 'node:net';
 
 const { check: record, done } = checker();
 // What the kit said is shown only when a check fails.
@@ -318,6 +321,184 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
     const r = run(...words);
     check(r.code === 1 && snapshot(base) === before && reboots() === 0, `"${words.join(' ')}" is refused`);
   }
+}
+
+// ---------------------------------------------------------------- 3. the kiosk's autostart: debugging only with the flag
+{
+  const bin = stubs({ chromium: 'echo "$@"', swaybg: ':', python3: ':', sleep: ':' });
+  const started = (flag) => {
+    const home = newFolder('home');
+    const result = spawnSync('dash', ['-c', `. ${join(ROOT, 'pi/labwc/autostart')}; wait`],
+      { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TS2068_DEBUG_FLAG: flag }, encoding: 'utf8' });
+    return { code: result.status, words: readFileSync(join(home, 'chromium.log'), 'utf8') };
+  };
+  const without = started(join(temp, 'no-such-flag'));
+  check(without.code === 0 && /--kiosk/.test(without.words) && /\?appliance/.test(without.words) && !/remote-debugging/.test(without.words), 'autostart with no flag: the kiosk, no debugging', without.words);
+  write(join(temp, 'flag-there'), '');
+  const withFlag = started(join(temp, 'flag-there'));
+  check(/--remote-debugging-port=9222 --remote-debugging-address=127\.0\.0\.1 --kiosk/.test(withFlag.words), 'autostart with the flag: debugging on this computer only', withFlag.words);
+}
+
+// ---------------------------------------------------------------- 4. demos and show
+// A throwaway repository: this project's committed files for the card, the working kiosk settings, and a page error the
+// test plants on the New colours button.
+const planted = newFolder('planted');
+{
+  const names = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md'];
+  const archive = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', 'HEAD', '--', ...names], { maxBuffer: 64 * 1024 * 1024 });
+  execFileSync('tar', ['-xf', '-', '-C', planted], { input: archive });
+  write(join(planted, 'pi/labwc/autostart'), readFileSync(join(ROOT, 'pi/labwc/autostart'), 'utf8'));
+  const main = join(planted, 'app/main.js');
+  write(main, `${readFileSync(main, 'utf8')}\naddEventListener('click', (e) => { if (e.target.id === 'demo-colours') console.error('made by the test'); }, true);\n`);
+  const there = (...args) => execFileSync('git', ['-C', planted, '-c', 'user.name=test', '-c', 'user.email=test@localhost', ...args], { stdio: 'pipe' });
+  there('init', '-q'); there('add', '-A'); there('commit', '-q', '-m', 'planted');
+}
+// Not spawnSync: the stand-in Pi's browser talks to this process while the kit runs.
+// `during(text, child)` sees the output as it grows (to interrupt a run).
+function kitAsync(words, env, during = null) {
+  return new Promise((resolve) => {
+    const child = spawn('node', [KIT, ...words], { env: { ...process.env, ...env } });
+    let text = '';
+    child.stdout.on('data', (d) => { text += d; during?.(text, child); });
+    child.stderr.on('data', (d) => { text += d; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 400000);
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, text }); });
+  });
+}
+const reportIn = (folder) => {
+  const run = existsSync(folder) ? readdirSync(folder).filter((n) => n !== 'show').sort().at(-1) : null;
+  return run ? { folder: join(folder, run), text: readFileSync(join(folder, run, 'report.md'), 'utf8') } : { folder, text: '' };
+};
+
+{
+  const out = newFolder('out');
+  const r = await kitAsync(['demos', '--local', 'memory', 'colours', '--seconds', '5'], { TS2068_REPO: planted, TS2068_LOCAL_BASE: newCard(), TS2068_OUT: out });
+  const report = reportIn(out);
+  check(r.code === 0 && report.text.startsWith('this computer, not a Pi 400'), 'demos --local: a report that says it is no Pi', r.text);
+  check(['idle', 'memory', 'colours'].every((n) => existsSync(join(report.folder, `${n}.png`))), 'a picture for idle and each demo', r.text);
+  check(/\| idle \| - \| \d+ \(\d+\) \| [\d.]+ \/ [\d.]+ \|/.test(report.text) && /\| Added memory \| [\d.]+ \| \d+ /.test(report.text), 'load time, speed and spare are there', report.text);
+  check(/times real speed, with video:/.test(report.text), 'the speed page\'s text is kept', report.text);
+  check(/\| New colours \|.*\*\*look\*\* \|/.test(report.text) && /New colours: made by the test/.test(report.text), 'a page error shows as look, with its text', report.text);
+}
+
+{
+  // The stand-in Pi: its card, its list of processes (made-up folders: no real process is looked at or signalled),
+  // its kiosk programs, and headless Chrome as its browser.
+  const forward = join(temp, 'forward.mjs');
+  write(forward, `import { createServer, connect } from 'node:net';
+const [from, to] = process.argv.slice(2).map(Number);
+createServer((a) => { const b = connect(to, '127.0.0.1'); a.pipe(b).pipe(a); a.on('error', () => b.destroy()); b.on('error', () => a.destroy()); }).listen(from, '127.0.0.1');
+`);
+  const bin = stubs({
+    ssh: `forward=; tunnel=
+for word; do case "$word" in -N) tunnel=1 ;; 127.0.0.1:*:127.0.0.1:9222) forward=$word ;; esac; last=$word; done
+if [ -n "$tunnel" ]; then port=\${forward#127.0.0.1:}; exec node ${forward} "\${port%%:*}" "$(cat "$FAKE/chrome-port")"; fi
+exec bash -c "$last"`,
+    sudo: '[ "$1" = -n ] && shift\nexec "$@"',
+    systemctl: `case "$1" in
+  cat) echo "ExecStart=/usr/bin/labwc -C $TS2068_BASE/${NAME}/pi/labwc" ;;
+  stop) echo stop >> "$FAKE/service"; rm -f "$FAKE/port" ;;
+  start) echo start >> "$FAKE/service"; [ ! -e "$TS2068_FLAG" ] || [ -e "$FAKE/nodebug" ] || : > "$FAKE/port" ;;
+  reboot) echo reboot >> "$FAKE/reboots"; rm -f "$FAKE/flag" "$FAKE/port"; date +%s%N > "$FAKE/boot_id" ;;
+esac`,
+    findmnt: 'case "$*" in *FSTYPE*) echo vfat ;; *) echo rw ;; esac',
+    ss: `echo "State Recv-Q Send-Q Local Peer"
+[ ! -e "$FAKE/port" ] || echo "LISTEN 0 10 127.0.0.1:9222 0.0.0.0:*"
+[ ! -e "$FAKE/exposed" ] || [ ! -e "$FAKE/port" ] || echo "LISTEN 0 10 0.0.0.0:9222 0.0.0.0:*"`,
+    // Ends a made-up process: removes its folder in the made-up list.
+    kill: 'echo "$2" >> "$FAKE/killed"\nrm -rf "${TS2068_PROC:?}/${2:?}"',
+  });
+  const key = join(temp, 'key');
+  const freePort = await new Promise((resolve) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+
+  const base = newCard(), fake = newFolder('fake'), out = newFolder('out'), proc = newFolder('proc');
+  const processes = () => {
+    for (const [pid, comm, ...words] of [[101, 'labwc', 'labwc'], [102, 'swaybg', 'swaybg'],
+      [103, 'chromium', 'chromium', '--user-data-dir=/home/x/.chromium-kiosk'], [104, 'python3', 'python3', `/boot/firmware/${NAME}/tools/pi-bridge.py`],
+      [105, 'sh', 'sh', '-c', 'a script that names chromium-kiosk and pi-bridge.py'], [106, 'chromium', 'chromium', '--user-data-dir=/home/x/other'],
+      [107, 'python3', 'python3', '-c', 'something else']]) {
+      write(join(proc, `${pid}`, 'comm'), `${comm}\n`);
+      write(join(proc, `${pid}`, 'cmdline'), `${words.join('\0')}\0`);
+    }
+  };
+  write(join(fake, 'boot_id'), 'first\n');
+  const env = {
+    FAKE: fake, PATH: `${bin}:${process.env.PATH}`, TS2068_REPO: planted, TS2068_SSH: join(bin, 'ssh'), TS2068_SYSTEMCTL: join(bin, 'systemctl'),
+    TS2068_PROC: proc, TS2068_KILL: join(bin, 'kill'), TS2068_BASE: base, TS2068_FLAG: join(fake, 'flag'), TS2068_BOOTID: join(fake, 'boot_id'),
+    TS2068_DROP: join(fake, 'drop'), TS2068_POLL_MS: '50', TS2068_WAIT_S: '30', TS2068_DEBUG_WAIT: '10', TS2068_OUT: out,
+    TS2068_TUNNEL_PORT: String(freePort), TS2068_URL: `file://${at(base)}/index.html`,
+  };
+  const onPi = (words, during) => kitAsync([...words, '--pi', 'someone@pi.invalid', '--key', key], env, during);
+  const lines = (name) => (existsSync(join(fake, name)) ? readFileSync(join(fake, name), 'utf8').trim().split('\n') : []);
+  const clear = () => { for (const name of ['killed', 'service', 'reboots', 'port', 'flag']) rmSync(join(fake, name), { force: true }); processes(); };
+
+  // The old copy on the card cannot do debugging: nothing happens.
+  clear();
+  let r = await onPi(['demos', 'memory']);
+  check(r.code === 1 && /too old for this[\s\S]*copy/.test(r.text) && !lines('killed').length && !lines('service').length && !lines('reboots').length && !existsSync(join(fake, 'flag')),
+    'demos on an old copy says "run copy first" and touches nothing', r.text);
+
+  r = await onPi(['copy']);
+  check(r.code === 0, 'the stand-in Pi takes the copy', r.text);
+  // Its kiosk: the card's own page server and a browser on it.
+  const bridge = spawn('python3', ['-B', join(at(base), 'tools/pi-bridge.py'), '--port', '0']);
+  const url = await new Promise((resolve) => { let text = ''; bridge.stdout.on('data', (d) => { text += d; const m = text.match(/http:\/\/127\.0\.0\.1:\d+\//); if (m) resolve(m[0]); }); });
+  const chrome = await launchChrome({ width: 1920, height: 1080, page: `${url}?appliance` });
+  write(join(fake, 'chrome-port'), `${new URL(chrome.httpBase).port}\n`);
+  env.TS2068_URL = `${url}index.html`;
+  try {
+    clear();
+    r = await onPi(['demos', 'memory', '--seconds', '3']);
+    const report = reportIn(out);
+    check(r.code === 0 && /\| Added memory \| [\d.]+ \| \d+ /.test(report.text) && !report.text.startsWith('this computer'), 'demos through the stand-in tunnel writes its report', r.text);
+    check(lines('killed').sort().join() === '101,102,103,104', `only the kiosk's own programs are ended (${lines('killed').join()})`, r.text);
+    check(lines('service').join() === 'stop,start' && lines('reboots').length === 1 && /Debugging is off/.test(r.text) && !existsSync(join(fake, 'flag')),
+      'the kiosk is restarted once with debugging, and the Pi restarted at the end', r.text);
+
+    clear();
+    r = await onPi(['show', 'memory']);
+    check(r.code === 0 && /Debugging stays on/.test(r.text) && existsSync(join(fake, 'flag')) && !lines('reboots').length, 'show leaves the demo and debugging on', r.text);
+    rmSync(join(fake, 'service'), { force: true });
+    r = await onPi(['show', 'speed']);
+    check(r.code === 0 && !lines('service').length, 'a second show does not restart the kiosk', r.text);
+    r = await onPi(['check']);
+    check(/debugging: ON/.test(r.text), 'check says debugging is on', r.text);
+    r = await onPi(['off']);
+    check(r.code === 0 && /Debugging is off/.test(r.text), 'off ends it', r.text);
+
+    // Ctrl+C in the middle of a measurement.
+    clear();
+    let sent = false;
+    r = await onPi(['demos', 'memory', '--seconds', '120'], (text, child) => { if (!sent && /Idle at the BASIC prompt/.test(text)) { sent = true; child.kill('SIGINT'); } });
+    check(r.code === 1 && /stopped by you/.test(r.text) && lines('reboots').length === 1 && /Debugging is off/.test(r.text) && !existsSync(join(fake, 'flag')),
+      'Ctrl+C still restarts the Pi, debugging off', r.text);
+
+    // The tunnel leads nowhere: the Pi is restarted all the same.
+    clear();
+    write(join(fake, 'chrome-port'), '1\n');
+    r = await onPi(['demos', 'memory', '--seconds', '3']);
+    check(r.code === 1 && /could not reach the Pi's browser/.test(r.text) && lines('reboots').length === 1 && /Debugging is off/.test(r.text), 'no tunnel: debugging is turned off again', r.text);
+  } finally {
+    chrome.stop();
+    bridge.kill('SIGKILL');
+    setTimeout(chrome.remove, 200);
+  }
+
+  env.TS2068_URL = `file://${at(base)}/index.html`;
+  const fails = async (name, mark, pattern) => {
+    clear();
+    write(join(fake, mark), '');
+    const result = await onPi(['demos', 'memory']);
+    rmSync(join(fake, mark));
+    check(result.code === 1 && pattern.test(result.text) && /could not be turned on; the 2068 has been restarted/.test(result.text)
+      && lines('reboots').length >= 1 && !existsSync(join(fake, 'flag')), name, result.text);
+  };
+  await fails('a kiosk that does not come back: restarted', 'nodebug', /did not come back with debugging/);
+  await fails('a debugging port open to the network: restarted at once', 'exposed', /open to the network/);
+
+  clear();
+  r = await onPi(['show', 'nosuchdemo']);
+  check(r.code === 1 && /there is no demo "nosuchdemo"[\s\S]*motion/.test(r.text) && !lines('service').length && !lines('reboots').length, 'an unknown demo does nothing', r.text);
 }
 
 rmSync(temp, { recursive: true, force: true });

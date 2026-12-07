@@ -4,7 +4,10 @@
 //   node tools/pi-kit.mjs check            reads only
 //   node tools/pi-kit.mjs copy             the committed lab onto the card, verified, then the Pi restarts
 //   node tools/pi-kit.mjs back [--orig]    the previous copy (--orig: the one found before the first copy), then restart
+//   node tools/pi-kit.mjs demos [id...]    speed page, idle, each demo measured; report; the Pi restarts (debugging off)
+//   node tools/pi-kit.mjs show ID          start one demo on the Pi's screen and leave it there (debugging stays on)
 //   node tools/pi-kit.mjs off              the Pi restarts: debugging off, checked
+//     --seconds N (per demo, default 60)
 //     --pi user@host (or one line in inbox/pi-host)   --key FILE   --local (a try-out folder on this computer)
 "use strict";
 import { spawn, execFileSync } from 'node:child_process';
@@ -29,9 +32,10 @@ const POLL_MS = Number(process.env.TS2068_POLL_MS ?? 5000);
 const limit = (seconds) => Number(process.env.TS2068_READ_S ?? seconds);
 const READ_SECONDS = { check: limit(120), state: limit(30), verify: limit(60), labwc: limit(30), reboot: limit(30) };
 const REACH_SECONDS = limit(30);
+READ_SECONDS['debug-on'] = Number(process.env.TS2068_DEBUG_LIMIT ?? 180);   // not a card write: a restart ends it
 const REPO = process.env.TS2068_REPO ?? ROOT;
-const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | off
-  --pi user@host   --key FILE   --local`;
+const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off
+  --pi user@host   --key FILE   --seconds N   --local`;
 
 class Stop extends Error {}
 const stop = (message) => { throw new Stop(message); };
@@ -40,16 +44,20 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const quote = (word) => `'${String(word).replaceAll("'", `'\\''`)}'`;
 
 function readArguments(words) {
-  const options = { command: null, pi: null, key: join(homedir(), '.ssh/ts2068_pi_ed25519'), local: false, orig: false };
+  const options = { command: null, pi: null, key: join(homedir(), '.ssh/ts2068_pi_ed25519'), local: false, orig: false, ids: [], seconds: null };
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (word === '--local') options.local = true;
     else if (word === '--orig') options.orig = true;
     else if ((word === '--pi' || word === '--key') && words[i + 1] !== undefined) options[word.slice(2)] = words[++i];
+    else if (word === '--seconds' && /^[1-9]\d*$/.test(words[i + 1] ?? '')) options.seconds = Number(words[++i]);
     else if (!word.startsWith('-') && options.command === null) options.command = word;
+    else if (!word.startsWith('-') && ['demos', 'show'].includes(options.command)) options.ids.push(word);
     else stop(`I do not know "${word}". Nothing was done.\n${USAGE}`);
   }
-  if (!['check', 'copy', 'back', 'off'].includes(options.command)) stop(USAGE);
+  if (!['check', 'copy', 'back', 'off', 'demos', 'show'].includes(options.command)) stop(USAGE);
+  if (options.seconds !== null && options.command !== 'demos') stop('--seconds goes with "demos" only. Nothing was done.');
+  options.seconds ??= 60;
   if (options.orig && options.command !== 'back') stop(`--orig goes with "back" only. Nothing was done.`);
   if (options.local && options.pi) stop('--local does not use --pi. Nothing was done.');
   return options;
@@ -91,6 +99,19 @@ function piTarget(options) {
   const script = readFileSync(CARD_SCRIPT, 'utf8');
   return {
     local: false,
+    // As the ssh user, not root: reading only.
+    user: async (command) => { const r = await send(command, undefined, REACH_SECONDS); return r.out.toString() || r.err; },
+    // From a port on this computer only to the Pi's own debugging port.
+    tunnel(port) {
+      const child = spawn(ssh, ['-i', options.key, ...SSH_OPTIONS, '-N', '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${port}:127.0.0.1:9222`, '--', pi], { stdio: ['ignore', 'ignore', 'pipe'] });
+      let said = '', ended = false;
+      child.stderr.on('data', (d) => { said += d; });
+      child.on('error', (e) => { said += e.message; ended = true; });
+      child.on('exit', () => { ended = true; });
+      const close = () => child.kill('SIGTERM');
+      process.on('exit', close);
+      return { close, ended: () => ended, said: () => said.trim() };
+    },
     // The verbs that write (receive, swap, back, orig) have no time limit: cutting them off would not stop the Pi.
     card: (verb, args = [], input) => send(`sudo -n sh -c ${[script, 'pi-card', verb, ...args].map(quote).join(' ')}`, input, READ_SECONDS[verb] ?? 0),
     async reach() {
@@ -117,7 +138,8 @@ function localTarget() {
   say(`--local: this computer, not a Pi 400. The "card" is ${base}`);
   const script = readFileSync(CARD_SCRIPT, 'utf8');
   const env = { TS2068_LOCAL: '1', TS2068_BASE: base, TS2068_FLAG: join(base, 'no-flag') };
-  return { local: true, card: (verb, args = [], input) => run('dash', ['-c', script, 'pi-card', verb, ...args], { input, env }), async reach() {} };
+  const user = async (command) => (await run('dash', ['-c', command])).out.toString();
+  return { local: true, user, card: (verb, args = [], input) => run('dash', ['-c', script, 'pi-card', verb, ...args], { input, env }), async reach() {} };
 }
 
 // A card verb whose words are shown to the user, and which must work.
@@ -192,13 +214,14 @@ async function withStagedCopy(work) {
 // ---- restarting ----
 
 // Restart the Pi and wait until it is a new start and the page is served from the card again.
-async function reboot(target, advice) {
+// `since`: the state read before something that may already have restarted the Pi (a failed debugging start).
+async function reboot(target, advice, since = null) {
   if (target.local) { await cardDo(target, 'reboot', []); return readState(target); }
-  const before = await readState(target);
+  const before = since ?? await readState(target);
   if (!before) stop('could not read the Pi before restarting it. Unplug the Pi and plug it in again.');
   say('Restarting the Pi (up to a few minutes)...');
   const asked = await target.card('reboot');
-  if (asked.code !== 0 && asked.code !== SSH_LOST && asked.code !== TIMED_OUT) stop(`the Pi would not restart. Unplug it and plug it in again.\n${asked.err.trim()}`);
+  if (!since && asked.code !== 0 && asked.code !== SSH_LOST && asked.code !== TIMED_OUT) stop(`the Pi would not restart. Unplug it and plug it in again.\n${asked.err.trim()}`);
   let state = null;
   for (const end = Date.now() + REBOOT_SECONDS * 1000; Date.now() < end; ) {
     await sleep(POLL_MS);
@@ -271,13 +294,33 @@ async function off(target) {
   say('Debugging is off.');
 }
 
+// demos and show live in their own file, loaded only for them: a fault there cannot stop the commands above.
+async function demoCommand(target, options) {
+  let interrupted = 0;
+  const onSignal = () => {
+    if (++interrupted > 1) {
+      console.error('Stopped at once. Debugging may still be on: unplug the Pi and plug it in again, or run: node tools/pi-kit.mjs off');
+      process.exit(1);
+    }
+    console.error('Stopping: the Pi will be restarted to turn debugging off (press again to give up).');
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, onSignal);
+  const module = await import('./pi-demos.mjs');
+  await module[options.command]({
+    target, options, say, stop, check, off, readState, withStagedCopy,
+    restart: (since) => reboot(target, 'Run: node tools/pi-kit.mjs check', since),
+    interrupted: () => interrupted > 0,
+  });
+}
+
 try {
   const options = readArguments(process.argv.slice(2));
   const target = options.local ? localTarget() : piTarget(options);
   if (options.command === 'check') await check(target);
   else if (options.command === 'copy') await copy(target);
   else if (options.command === 'back') await back(target, options.orig);
-  else await off(target);
+  else if (options.command === 'off') await off(target);
+  else await demoCommand(target, options);
 } catch (error) {
   console.error(error instanceof Stop ? error.message : `The kit stopped on its own error: ${error.stack ?? error}`);
   process.exitCode = 1;

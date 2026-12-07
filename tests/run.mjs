@@ -125,7 +125,7 @@ const TESTS = {
   'pi': test([...CORE, ...BRIDGE, 'tests/gpio-fake.py', ...tapes('pi-pins')]),
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so a
   // commit alone does not make it run again.
-  'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tests/lib.mjs', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
+  'pi-trial': { ...test(['tools/pi-kit.mjs', 'tools/pi-demos.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tests/lib.mjs', 'tests/browser-lib.mjs', 'pi', 'index.html', 'app', 'core', 'roms', 'demos', 'manual']), group: BROWSER },
   'media': test([...CORE, 'tapes', 'tests/tsrun-pair.mjs']),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test([...TYPED, 'tests/sound-lib.mjs']),

@@ -17,6 +17,9 @@ DROP=${TS2068_DROP:-/proc/sys/vm/drop_caches}
 BOOTID=${TS2068_BOOTID:-/proc/sys/kernel/random/boot_id}
 URL=${TS2068_URL:-http://127.0.0.1:8068/index.html}
 SYSTEMCTL=${TS2068_SYSTEMCTL:-systemctl}
+PROC=${TS2068_PROC:-/proc}
+KILL=${TS2068_KILL:-kill}
+DEBUG_WAIT=${TS2068_DEBUG_WAIT:-60}
 LIVE=$BASE/$NAME
 NEW=$BASE/$NAME.new
 OLD=$BASE/$NAME.old
@@ -126,7 +129,10 @@ copy_to_new() {
 }
 
 CLEAN_NEW=
-cleanup() { if [ -n "$CLEAN_NEW" ]; then rm -rf "$BASE/$NAME.new"; fi; }
+cleanup() {
+  if [ -n "$CLEAN_NEW" ]; then rm -rf "$BASE/$NAME.new"; fi
+  if [ -n "${RECOVER:-}" ]; then recover; fi
+}
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -246,6 +252,65 @@ do_back() {
   echo "in place: $(version_of "$LIVE")"
 }
 
+# The kiosk's processes that can outlive its service, found by program name first. No "pkill -f": this whole script is
+# on the command line of the shell running it, so a search of command lines would find (and end) itself.
+leftovers() {
+  for dir in "$PROC"/[0-9]*; do
+    comm=$(cat "$dir/comm" 2> /dev/null) || continue
+    case $comm in
+      labwc | swaybg) ;;
+      chromium*) tr '\0' ' ' < "$dir/cmdline" 2> /dev/null | grep -q 'chromium-kiosk' || continue ;;
+      python3*) tr '\0' ' ' < "$dir/cmdline" 2> /dev/null | grep -q 'pi-bridge\.py' || continue ;;
+      *) continue ;;
+    esac
+    echo "${dir##*/}"
+  done
+}
+end_leftovers() {
+  for signal in TERM KILL; do
+    for pid in $(leftovers); do "$KILL" "-$signal" "$pid" 2> /dev/null || true; done
+    tries=0
+    while [ -n "$(leftovers)" ] && [ "$tries" -lt 10 ]; do sleep 1; tries=$((tries + 1)); done
+    [ -n "$(leftovers)" ] || return 0
+  done
+  return 1
+}
+page_served() {
+  [ -f "$LIVE/index.html" ] || return 1
+  want=$(sha256sum < "$LIVE/index.html")
+  got=$(python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())' "$URL" 2> /dev/null | sha256sum)
+  [ "$want" = "$got" ]
+}
+# Every address listening on the debugging port is this computer's own.
+only_loopback() {
+  [ -z "$(ss -ltn 2> /dev/null | awk '$4 ~ /:9222$/ && $4 != "127.0.0.1:9222" && $4 != "[::1]:9222" { print $4 }')" ]
+}
+
+# Turning debugging on restarts the kiosk (the one restart without a reboot). If anything goes wrong after the first
+# step, the Pi is restarted from here, so it recovers even if the connection is lost. Exit 2: refused, nothing done.
+RECOVER=
+recover() { rm -f "$FLAG"; "$SYSTEMCTL" reboot; }
+do_debug_on() {
+  [ -z "$LOCAL" ] || die "there is no kiosk here"
+  [ "$BASE" = /boot/firmware ] || { [ -n "${TS2068_SYSTEMCTL:-}" ] && [ -n "${TS2068_PROC:-}" ] && [ -n "${TS2068_KILL:-}" ]; } || die "not touching processes: this is not the card"
+  grep -q ts2068-debug "$LIVE/pi/labwc/autostart" 2> /dev/null || { echo "STOP: the copy on the card is too old for this. Run: node tools/pi-kit.mjs copy" >&2; exit 2; }
+  if [ -e "$FLAG" ] && listening && only_loopback && page_served; then echo "debugging is already on"; return 0; fi
+  trap '' HUP INT TERM PIPE
+  RECOVER=1
+  : > "$FLAG"
+  "$SYSTEMCTL" stop ts2068-kiosk
+  end_leftovers || die "the old kiosk programs would not end"
+  "$SYSTEMCTL" start ts2068-kiosk
+  end=$(($(date +%s) + DEBUG_WAIT))
+  until listening && page_served; do
+    [ "$(date +%s)" -lt "$end" ] || die "the kiosk did not come back with debugging in $DEBUG_WAIT s"
+    sleep 1
+  done
+  only_loopback || die "the debugging port is open to the network"
+  RECOVER=
+  echo "debugging is on"
+}
+
 # Facts for the kit, one "name=value" a line. Reads only.
 do_state() {
   echo "boot=$(cat "$BOOTID" 2>/dev/null || echo unknown)"
@@ -259,13 +324,7 @@ do_state() {
     return 0
   fi
   if listening; then echo "port=yes"; else echo "port=no"; fi
-  served=no
-  if [ -f "$LIVE/index.html" ]; then
-    want=$(sha256sum < "$LIVE/index.html")
-    got=$(python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())' "$URL" 2>/dev/null | sha256sum)
-    [ "$want" != "$got" ] || served=yes
-  fi
-  echo "served=$served"
+  if page_served; then echo "served=yes"; else echo "served=no"; fi
 }
 
 do_reboot() {
@@ -287,5 +346,6 @@ case $verb in
   labwc) tar -cf - -C "$LIVE" pi/labwc ;;
   state) do_state ;;
   reboot) do_reboot ;;
+  debug-on) do_debug_on ;;
   *) die "unknown verb '$verb'" ;;
 esac

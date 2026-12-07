@@ -401,6 +401,19 @@ await browser.waitFor('globalThis.__earlyAppliance !== undefined');
 check('?appliance is applied before the lab has started', await browser.evaluate('globalThis.__earlyAppliance === true'));
 check('?appliance shows only the 2068', await browser.waitFor(`globalThis.lab && lab.stats.frames > 10 && document.body.classList.contains('appliance') && document.querySelector('header').offsetParent === null && document.querySelector('aside').offsetParent === null`));
 await browser.shot('appliance');
+// The owner's Pi checklist, lines 4 and 5 (docs/PI_TRIAL_CHECKLIST.md), with real keys from the copyright screen.
+await screenHas('Timex Computer');
+for (const [key, code, text, modifiers] of [['1', 'Digit1', '1'], ['0', 'Digit0', '0'], ['p', 'KeyP', 'p'], ['"', 'Quote', '"', 8], ['h', 'KeyH', 'h'], ['i', 'KeyI', 'i'], ['"', 'Quote', '"', 8]]) await browser.key(key, code, { text, modifiers });
+check('checklist line 4: the line reads 10 PRINT "hi"', await screenHas('10 PRINT "hi"'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await browser.key('Enter', 'Enter', { text: '\r' });
+await browser.key('r', 'KeyR', { text: 'r' });
+await browser.key('Enter', 'Enter', { text: '\r' });
+check('and RUN shows hi and 0 OK, 10:1', await screenHas('hi\n') && await screenHas('0 OK, 10:1'), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+const cursor = (letters) => browser.waitFor(`[${letters.map((l) => `'${l}'`)}].includes(${SCREEN}.trimEnd().split('\\n').at(-1).trim())`, 5000);
+await browser.key('Meta', 'MetaLeft', {});
+check('checklist line 5: the left Raspberry (Meta) key shows the G cursor', await cursor(['G']), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
+await browser.key('Meta', 'MetaLeft', {});
+check('and again puts it back', await cursor(['K', 'L']), (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | '));
 
 // ---- served by the Pi bridge, with pretend pins -------------------------------------------------------------
 let stoppedAt = Infinity;
