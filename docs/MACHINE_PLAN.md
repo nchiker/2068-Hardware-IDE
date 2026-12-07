@@ -101,7 +101,7 @@ All fetch watching becomes **one part with one table**. The doors' conditions ac
 | screen out | the out door; the first byte of a call-out or jump-out | screen bank hidden |
 | screen error | `$0055` | screen bank hidden; `$27` and register set put back |
 | slow | stock timing loops (`BEEP`, key click, tape, two key delays; not the printer, which is handshaked), by a per-byte tag on each ROM image | CPU at 1x for that instruction (built, step H) |
-| function | `$2BD0` | `FN` words (later) |
+| function | `$2AAD` (only after an `@` was read at `$001B`/`$007B`), then `$0008` | `@name` in a sum: command bank 0 (built, step J; `FN` letters not used) |
 
 `$3D01-$3D07` are font bytes of the space; no instruction was fetched in `$3D00-$3FFF` in 1,093 cases and 26
 programs (V). **Slot 1 shows, lowest to highest:** stock or video ROM; `$F4` and cartridges; the memory slot; a

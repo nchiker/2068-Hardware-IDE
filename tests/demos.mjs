@@ -274,4 +274,27 @@ if (only('chips')) {
   save(m, 'demos', 'chips-end');
 }
 
+// ---- Ask the machine (step J): the @ functions --------------------------------------------------------------------------------
+if (only('ask')) {
+  const demo = demoOf('ask'), s = slotsFor(demo);
+  check('Ask the machine: asks for the * commands and the SCLD 2, and loads from c:', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'ask');
+  const m = startDemo('ask', { frames: 5 });
+  const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
+  let frames = 0, shot = false;
+  for (; frames < 4000 && line() !== 9990; frames++) {
+    run(m, 1);
+    if (!shot && line() >= 510 && line() <= 570 && frames > 500) { shot = true; save(m, 'demos', 'ask-playing'); }
+  }
+  run(m, 30);
+  const screen = flat(m);
+  save(m, 'demos', 'ask-end');
+  check('Ask the machine: runs to its end by itself, no error shown', line() === 9990 && !/ERROR|Invalid|Nonsense|Integer out/.test(screen), `${frames} frames: ${screen}`);
+  check('... it shows what the machine says: top speed 1x, speed 1x, 16 added banks (a machine at 1x)', /top speed: +1x/.test(screen) && /speed now: +1x/.test(screen) && /added banks: 16/.test(screen), screen);
+  const counts = /walls (\d+) and (\d+) +gem (\d+)/.exec(screen);
+  check('... each ball bounced off the walls at least 3 times, and ball 1 crossed the gem at least twice', counts && Number(counts[1]) >= 3 && Number(counts[2]) >= 3 && Number(counts[3]) >= 2, counts?.[0]);
+  const ran = Number(/60 a second: (\d+)/.exec(screen)?.[1]);
+  check('... it ran for 900 frames by @frames', ran >= 900 && ran < 960, `${ran}`);
+  check('... the last words say what to take away', /Asking one keeps the others\./.test(screen) && /no POKE, no PEEK/.test(screen), screen);
+}
+
 done();

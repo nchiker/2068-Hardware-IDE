@@ -270,3 +270,14 @@ state, later"). **What the owner gives up:** on a machine with the new hardware,
 
 Throwaway copy (not in the project): `/tmp/claude-1000/s/321698088272/scratchpad/proj` (`core/command-hw.js` with a
 `PROOF` counter, `rom-ext/commands/functions.inc`, `tests/commands.mjs`, `tests/scratch-reentry.mjs`).
+
+## 10. As built (builder, 2026-12-06)
+J1-J3 built. Differences from the sections above:
+- Section 3: `*mode` (and `*touch`) forget the kept touches by writing 0 to byte 48, so the next ask starts from none; the 16 bytes are not cleared one
+  by one. The stated limit is a little wider than written: any `OUT` writes of the mode that END at the mode of the last ask keep the old touches.
+- J1's `*speed @max` was tried as `*speed @speed` and `*fill @speed*7`, `@max` coming in J2.
+- Demo "Ask the machine" (`demos/ask.bas`), as CLAUDE.md asks of new hardware. With it the Demos panel scrolled at 600 lines, so the one-line
+  descriptions of "Added memory", "Speed" and "Two chips" were shortened.
+- The tape builder (`demos/basic-tape.mjs`) stores `@NAME` as written.
+Not shown: the IM 2 case of section 9; anything on a Pi 400.
+

@@ -146,7 +146,7 @@ All in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 
 - `*speed 1`, `2`, `4` or `8` writes register `$08` (0 to 3). `*speed` alone goes back to the speed chosen in the app (reads `$09`). A number above
   the app's speed is the app's speed, silently (a program written for 8x still runs on a 2x machine). Any other number: "B Integer out of range".
   `NEW` puts the speed back to the app's speed. Word in bank F3, searched after the hot words. Not a function: read the speed with
-  `OUT 39,8: PRINT IN 47` (0 to 3; 0 while a tape plays).
+  `@speed` ("The `@` functions"), or the register with `OUT 39,8: PRINT IN 47` (0 to 3; 0 while a tape plays).
 - **The slow door:** stock code that is timed by T-states runs at 1x whatever the speed, so `BEEP`, the key click, SAVE, LOAD, VERIFY, MERGE and the key
   delays sound and write as on a 2068: `BEEP 1,0` is the same note at every `*speed`. **A program's own timing loops run fast:** a limit, stated
   (a turbo loader, a music routine timed by `DEC BC`, a game's delay loop). Interrupts, `PAUSE` and `FRAMES` stay stock (frame-timed).
@@ -177,7 +177,40 @@ Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stoc
   a Pi 400; sound over HDMI there is untested.
 - **FPGA:** `FPGA_ARCHITECTURE.md` 3.8.
 
+## The `@` functions (step J, built 2026-12-06) **[T `tests/functions.mjs` 137, `tests/functions-speed.mjs`, demo "Ask the machine"]**
+Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2) wherever a number can stand. The stock ROM is unchanged.
+
+| Written | Gives |
+|---|---|
+| `@touch(n)` | sprite n (0-63): 0 nothing, 1 it touched a sprite, 2 the picture, 3 both, since last asked |
+| `@hit(n,m)` | 1 if sprites n and m, both shown, overlap now, else 0 (as `*hit`) |
+| `@frames` | stock's frame counter (23672-23674), all 24 bits: 60 a second, round again after about 77 hours |
+| `@speed` | the CPU speed in use: 1, 2, 4 or 8 (1 while a tape plays) |
+| `@max` | the highest speed: the one chosen in the app |
+| `@banks` | added 8K memory banks fitted: 0, 16 (128K), 64, 224 (1,792K) |
+
+- **Forms.** No brackets without an argument (`@speed`; `@speed()` is also taken). Brackets are required with arguments (`@touch(n)`). Either case; a
+  typed line keeps the name in capitals. Numbers only. `*speed @max` and `@hit(@touch(1),2)` work.
+- **Reports:** a wrong argument: B. A name that is not one of these, a bare `@`, a missing or extra bracket: "C Nonsense in BASIC", the `?` where stock
+  puts it. `@touch` and `@hit` in mode 0 or without the SCLD 2: J. Without the command hardware stock refuses `@` itself.
+- **Touches are kept.** The chip forgets all touches when asked, so the bank keeps the ones not yet asked for: `@touch(1)` tells sprite 1's and keeps
+  the rest. `*touch a` gives the kept ones too, then keeps none. Touches lag a `*sprite` by up to two frames (as with `*touch`), so wait (`PAUSE 2`)
+  before asking. `*touch a,b` still sets the background colour; `@touch` has no such argument. `*mode` and `NEW` forget them.
+- **Limits.** (1) A program that writes the video mode itself with `OUT` and ends at the mode of the last ask leaves old touches kept. (2) In `CAT`,
+  `ERASE`, `FORMAT` and `MOVE` stock reads the statement and then the storage bank reads it again, so a function there runs twice: harmless except
+  `@touch`, whose second answer is 0. (3) A program's own interrupt mode 2 routine that uses `RST $18` or `$20` could, if it lands between stock
+  reading the `@` and refusing it, make a function be refused (not seen, not tested). (4) A line with an `@` that is not a function reaches its
+  "Nonsense" a fraction of a millisecond later than on a stock 2068, with the same state.
+- **The door.** Stock's evaluator meets `@`, a character it does not know, and raises "Nonsense" (`$2AAD`, then `$0008`). The hardware keeps one bit,
+  "the character just read was `@`" (the reads at `$001B` and `$007B`), and only then brings bank 0 in at `$0008`; bank 0 puts the value on the
+  calculator's stack and goes on at stock's operator test (`$2AD0`). Other errors never bring it in. Details: `STEP_J_PLAN.md` sections 2 and 9.
+- **Speed** (`tests/functions-speed.mjs`; 1x, ms a pass added to a loop, each with its `LET a=`; not tried on a Pi 400): a number `1` 2.3, `PI` 3.1,
+  `PEEK 60002` 3.8, `@speed` 2.8, `@max` 2.8, `@banks` 3.0, `@frames` 2.7, `@hit(1,2)` 4.2, `@touch(1)` 4.7. The same work before:
+  `*hit 60000,1,2: LET a=PEEK 60000` 6.0, `*touch 60000: LET a=PEEK 60001` 7.2.
+- **FPGA:** `FPGA_ARCHITECTURE.md` 3.9.
+
 ## How it works
+- **Function door:** above, "The `@` functions".
 - **Door 1 (a command):** the hardware watches stock's jump for "this statement does not start with a keyword"
   (`$1A73`), then the next `$0008`. **Other errors never bring it in [T].**
 - **Door 2 (back from stock):** a command calls a stock routine with `$3D00` as the return address: the first byte
@@ -192,11 +225,11 @@ Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stoc
 ### Registers (part bit 6 of `$04`)
 | Register | Meaning |
 |---|---|
-| `$30` | read: the door used at the last entry (1 or 2) |
+| `$30` | read: the door used at the last entry (1 statement, 2 back from stock, 3 channel, 4 close, 5 tape, 6 `CAT`/`ERASE`..., 7 `OPEN #`, 8 function) |
 | `$31` | **leave:** any write turns the bank switch off and puts the chosen register (`$27`) back to what it was. Outside a command it leaves `$27` alone **[T]** |
 | `$32` | **bank switch:** the command bank (0 up) shown over slot 1; `$FF` stock. What slot 1 is set to stays underneath. Up to 255 banks (13 tried **[T]**) |
-| `$33` / `$34` | index / data for 256 bytes inside the hardware (index steps itself). **No command uses them yet** |
-| `$35` / `$36` | command banks fitted / version |
+| `$33` / `$34` | index / data for 256 bytes inside the hardware (index steps itself). The storage words use bytes 0-22, `@touch` and `*touch` bytes 32-48 |
+| `$35` / `$36` | command banks fitted / version (3) |
 
 ### A command bank
 8 bytes at `$2000`: `JP` into the gate, `"*C"`, format 1, bank version, address of the name table. The table is:

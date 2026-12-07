@@ -56,6 +56,10 @@ if (only('flipbook')) {
 if (only('chips')) {
   await demo('chips', { ends: 'Both go quiet when this ends.', slots: `lab.slots.rom === 'stock-commands'` });
 }
+if (only('ask')) {
+  const shown = await demo('ask', { endsWhen: `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8)) === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
+  check('ask: ASK.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'ASK.TAP'))`), shown);
+}
 if (only('video-basic')) {
   const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
   await demo('video-basic', { endsWhen: `lab.machine.added.video.mode === 5 && ${ppc} === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });

@@ -8,6 +8,7 @@ import { machine, enter, type, chord, run, text } from './commands-lib.mjs';
 import { ENTER, BREAK } from './rom-compare/keymap.mjs';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
 import { homeRom, checker } from './lib.mjs';
+import { save } from './motion-lib.mjs';
 
 const { check, done } = checker();
 const built = buildCommands(homeRom);
@@ -28,6 +29,21 @@ const shows = (name, lines, expected, report = '0 OK', m = fitted()) => {
   check(`${name}: ${expected}`, out.startsWith(`${expected} | `) && out.includes(report), out);
   return m;
 };
+
+// ---- the owner's typed test first (docs/STEP_J_PLAN.md section 5): "Classic + * commands", 8x, 48K + 128K ----------------------
+{
+  const m = fitted({ speed: 8, memory: 'plus-128k' });
+  const lines = (s) => session([s], m).out.split(' | ').slice(0, -1);
+  const one = lines('{PRINT} @speed;" ";@max;" ";@banks');
+  check('1. PRINT @speed;" ";@max;" ";@banks shows 8 8 16', one.at(-1) === '8 8 16', text(m));
+  const two = lines('*speed 2: {PRINT} @speed;" ";@max');
+  check('2. *speed 2: PRINT @speed;" ";@max shows 2 8', two.at(-1) === '2 8', text(m));
+  const three = Number(lines('{LET} a=@frames: {PAUSE} 60: {PRINT} @frames-a').at(-1));
+  check('3. LET a=@frames: PAUSE 60: PRINT @frames-a shows about 60', three >= 58 && three <= 63, text(m));
+  const four = lines('{PRINT} 1+{VAL} "@max"');
+  check('4. PRINT 1+VAL "@max" shows 9', four.at(-1) === '9', text(m));
+  save(m, 'functions', 'owner-test');
+}
 
 // ---- a value, in the places a value can stand ----------------------------------------------------------------------------------
 {

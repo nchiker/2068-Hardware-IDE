@@ -508,6 +508,17 @@ DVI carries no sound. HDMI sound needs data islands: perhaps 1,000 to 1,500 more
 - **Unknown:** the real size of a chosen core (the table's 800 to 1,200 LUTs for two is I), how the sum should be levelled on real audio hardware.
 - **Pi 400:** more work per sample in the simulator (about 0.13-0.17 ms a frame in Node on the development computer). Not tried on a Pi 400.
 
+### 3.9 The function door, `@name` (built in the simulator, step J; not designed, synthesised or measured)
+- **In the FPGA:** address comparators on instruction fetches for `$001B` and `$007B` (where stock reads a character of BASIC) and a data comparator
+  for `$40` on the read that follows, giving one bit, "it was `@`". Two more fetch comparators (`$2AAD`, `$2AB0`), one note bit, and one more
+  target (`$2018`) for the three-byte patch the statement door already puts at `$0008`. All gated by "HOME ROM in place", as the other doors.
+- **Outside parts:** none. **Memory:** no new memory; the touches kept for `@touch` are 17 of the command hardware's 256 bytes. The functions are
+  Z80 code in the command ROM (bank 0).
+- **Timing:** the `$40` compare is on data of a ROM read, latched like any bus data; nothing near a timing limit expected (I). It is sampled on
+  every character BASIC reads, but changes only that bit.
+- **Unknown:** the real size (a few tens of LUTs, I); the one case where a program's own IM 2 routine reads BASIC text between the `@` and `$2AAD`
+  (`COMMANDS.md`, limits).
+
 ## 4. FPGA sizing
 
 ### 4.1 Logic, block by block

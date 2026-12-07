@@ -119,6 +119,11 @@ Open: whether the Pi's Chromium allows the files route in the kiosk, the partiti
 ## Speed (step H)
 `*speed`, `$08`/`$09` and the slow door are machine features (a 2068 program sees them the same in the browser, on a Pi 400 and in an FPGA); nothing is Pi-only. On a Pi 400 the top speeds stay optional: whether 8x runs at full speed needs a measurement with `tests/bench.mjs` (the earlier Pi figure above was 0.8x at 8x, **before** the slow door; the door adds one test per fetch above 1x and nothing at 1x). The Speed demo and `tests/speed-door-speed.mjs` print the loop's frames at each speed. **Not tried on a Pi 400.**
 
+## The `@` functions (step J)
+A machine feature: the door and the Z80 code in the command ROM are the same in the browser, on a Pi 400 and in an FPGA; nothing is Pi-only, and no
+Pi hardware stands behind it. The extra check on each character BASIC reads showed no difference in the simulator's speed beyond the noise (five runs
+in Node on the development computer). **Not tried on a Pi 400.**
+
 ## Demo and speed test
 - **Demo:** Load `demos/pi-pins.tap` with the part fitted. Counts on GPIO 16-23, waits while GPIO 24 is low, shows
   time and temperature, SPACE stops. With pretend pins, watch and click them on the **Pi** tab. On a Pi: 8 LEDs
