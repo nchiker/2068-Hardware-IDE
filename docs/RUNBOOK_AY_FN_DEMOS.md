@@ -14,12 +14,12 @@ Written 2026-12-06. After a reset, resume from the log at the bottom. Read CLAUD
 - A check that fails only under load is rerun alone first (`demos-page`, `page`, `ui-layout`, `ui-behaviour`,
   `storage-lab` have done this).
 
-## Stage 1: step I, the second AY (building)
+## Stage 1: step I, the second AY (built; waiting for the owner's test and push)
 Spec: `docs/STEP_I_PLAN.md` (owner's answers in section 1). Parts I1-I4.
-1. [ ] Builder: I1 chip two, I2 mixing, I3 `*sound`, I4 demo, speed test, docs.
-2. [ ] Opus mid review once I2 is committed; findings to the builder.
-3. [ ] Opus end review after I4; fixes.
-4. [ ] Look at the demo's screens. Full suite (Haiku).
+1. [x] Builder: I1 chip two, I2 mixing, I3 `*sound`, I4 demo, speed test, docs.
+2. [x] Opus mid review once I2 is committed; findings to the builder.
+3. [x] Opus end review after I4; fixes.
+4. [x] Look at the demo's screens. Full suite (Haiku).
 5. [ ] Owner types the test (plan section 4) and hears two notes, then `0 OK` and quiet.
 6. [ ] Ask to push. Update the stale roadmap table in `STATUS.md` (`light-worker`).
 
@@ -41,9 +41,9 @@ storing the line (hidden number copies), real bank switching, errors, `BREAK`, `
 has a valid reason**. It makes the change in the plan and writes what changed and why; the main session tells the owner.
 CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 
-1. [ ] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
+1. [x] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
    the door, and the typed test.
-2. [ ] **Opus review before building.** It edits the plan as above. Then show the owner the names and what changed.
+2. [x] **Opus review before building.** It edits the plan as above. Then show the owner the names and what changed.
 3. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
    typed with real keys, stored, listed, run; errors, `BREAK`, `ON ERR`, interrupts. Stop if the ROM bytes would have
    to change or other "Nonsense" errors cannot be told apart. Main session checks it before J2.
@@ -66,3 +66,4 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
 - 2026-12-06: owner answered the function word questions (stage 2).
 - 2026-12-06: owner added Opus reviews before and after step J.
+- 2026-12-06: step I built, both Opus reviews fixed (6920a74). Full suite: one timeout under load (`ui-behaviour`), 55 of 55 alone. Step J plan written and Opus-reviewed. Next: owner's typed test, push.
