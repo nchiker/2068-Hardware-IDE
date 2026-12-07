@@ -43,6 +43,8 @@ PICCLOSE  equ $2027
 PICDROP   equ $202A
 CMDINDEX  equ $33               ; the command hardware's 256 bytes: index (steps itself) and data. Byte 2: 1 while a picture goes to or from a file
 CMDDATA   equ $34
+TOUCHHELD equ 32                ; bytes 32-47: touches the chip has told and no program has asked for yet (bank 0: *touch, @touch)
+TOUCHMODE equ 48                ; the video mode they belong to; any other value: none count (*mode writes 0)
 OPENENTRY equ $202D             ; bank 3: the OPEN door's entry (core/command-hw.js OPEN_ENTRY) and the driver of a file stream (step E5)
 STRDRV    equ $2030
 TOKCAT    equ $CF               ; the keyword tokens

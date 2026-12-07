@@ -1,10 +1,12 @@
 // Step J (docs/STEP_J_PLAN.md): the "@name" functions, through the function door, typed with real keys.   node tests/functions.mjs
 // J1: @speed and @hit(n,m); what is refused, and that it is refused as stock does; errors, BREAK, ON ERR, interrupts.
+// J2: @max, @banks, @frames (also across a carry), @touch and the touches kept for the other sprites.
 "use strict";
 import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { DOOR, FN_ENTRY } from '../core/command-hw.js';
 import { machine, enter, type, chord, run, text } from './commands-lib.mjs';
 import { ENTER, BREAK } from './rom-compare/keymap.mjs';
+import { MATRIX_KEY } from '../app/pc-keyboard.js';
 import { homeRom, checker } from './lib.mjs';
 
 const { check, done } = checker();
@@ -199,5 +201,145 @@ for (const bad of ['@speed(1)', '"a"+@speed', '@speed+"a"', '@hit', '@hit()', '@
   check('  no command bank shown', m.added.memory.command === null);
   const after = enter(m, '{CLS}: {PRINT} {IN} 39;" ";@speed');
   check('  port $27 is the program\'s, and the next function works', after.startsWith('5 8 | '), after);
+}
+{ // BREAK held while an argument is being worked out: stock finishes the statement, then reports
+  const m = fitted({ speed: 1, video: 'scld2' });
+  const slow = Array(12).fill('2^.5').join('+');
+  session(['*mode 1', `10 {PRINT} @hit(1,1+0*(${slow})): {GO TO} 10`], m);
+  type(m, '{RUN}'); chord(m, ENTER);
+  const back = () => m.added.commands.seen.entries[DOOR.stock];
+  let calls = entries(m);
+  for (let i = 0; i < 100000 && entries(m) < calls + 2; i++) m.stepInstruction();     // just inside a second call
+  calls = entries(m);
+  const returns = back();
+  for (const key of BREAK) { const { row, bit } = MATRIX_KEY[key]; m.keyboard.matrix[row] &= ~(1 << bit); }
+  run(m, 5);
+  check('BREAK held for 5 frames while the argument is still being worked out', back() === returns && entries(m) === calls, `${back() - returns} returns`);
+  for (let i = 0; i < 300 && !text(m).includes('BREAK'); i++) run(m, 1);      // held until the report; longer would count as a key after it
+  m.keyboard.matrix.fill(0x1F); run(m, 30);
+  const out = text(m);
+  check('  the statement ends first, then BREAK is reported, and no more calls', /[LD] BREAK/.test(out) && entries(m) === calls && out.startsWith('0 | '), out);
+  check('  no command bank shown, and the next function works', m.added.memory.command === null && enter(m, '{CLS}: {PRINT} @speed').startsWith('1 | '), text(m));
+}
+
+// ==== J2 =================================================================================================================
+shows('PRINT @speed;" ";@max;" ";@banks', ['{PRINT} @speed;" ";@max;" ";@banks'], '8 8 16');
+shows('*speed 2 leaves @max', ['*speed 2: {PRINT} @speed;" ";@max'], '2 8');
+for (const [memory, speed, banks] of [['stock-48k', 1, 0], ['plus-512k', 2, 64], ['plus-1792k', 4, 224]]) {
+  shows(`${memory} at ${speed}x`, ['{PRINT} @max;" ";@banks()'], `${speed} ${banks}`, '0 OK', fitted({ speed, memory }));
+}
+shows('1+VAL "@max"', ['{PRINT} 1+{VAL} "@max"'], '9');
+shows('@banks*8 in a sum', ['{PRINT} @banks*8+@max'], '136');
+
+// ---- @frames --------------------------------------------------------------------------------------------------------------------
+const peeked = '({PEEK} 23672+256*{PEEK} 23673+65536*{PEEK} 23674)';
+const number = (m) => Number(text(m).split(' | ')[0]);
+{
+  const m = fitted();
+  enter(m, '{LET} a=@frames: {PAUSE} 60: {PRINT} @frames-a', 200);
+  check('LET a=@frames: PAUSE 60: PRINT @frames-a is about 60', number(m) >= 58 && number(m) <= 63, text(m));
+  enter(m, `{CLS}: {PRINT} ${peeked}-@frames`);
+  check('@frames is the counter PEEK reads', number(m) >= -2 && number(m) <= 2, text(m));
+  enter(m, '{CLS}: {POKE} 23674,0: {POKE} 23673,255: {POKE} 23672,240: {PAUSE} 60: {PRINT} @frames', 200);
+  check('across a carry into the third byte (from $00FFF0, PAUSE 60)', number(m) >= 65578 && number(m) <= 65584, text(m));
+  enter(m, '{CLS}: {POKE} 23674,1: {POKE} 23673,0: {POKE} 23672,0: {LET} a=@frames: {PRINT} a;" ";a-65536<3;" ";a={INT} a');
+  check('just above 65535 (a floating point number)', /^6553[6-8] 1 1 /.test(text(m)), text(m));
+  enter(m, '{CLS}: {POKE} 23674,255: {POKE} 23673,255: {POKE} 23672,0: {PRINT} @frames');
+  check('near the top of 24 bits', number(m) >= 16776960 && number(m) <= 16776964, text(m));
+  enter(m, `{CLS}: {PRINT} ${peeked}-@frames`);
+  check('  and still what PEEK reads', Math.abs(number(m)) <= 2, text(m));
+}
+{ // a carry that lands between the reads: the third byte is read again
+  const m = fitted();
+  let torn = 0;
+  m.bus.watchReads([0x5C78], () => {
+    if (m.added.memory.command !== 0 || torn) return;
+    torn++;
+    m.memory.ram.set([0, 0, 1], 0x5C78);
+  });
+  enter(m, '{POKE} 23674,0: {POKE} 23673,255: {POKE} 23672,255: {PRINT} @frames');
+  check('a carry between the two reads is not torn: 65536, not 0 or 131071', torn === 1 && number(m) >= 65536 && number(m) <= 65540, `${torn} ${text(m)}`);
+}
+
+// ---- @touch ---------------------------------------------------------------------------------------------------------------------
+// Mode 2, background colour 0. Sprites 1 and 2 touch each other, 3 touches a green box, 4 and 5 touch each other on another. Then all are
+// hidden, so nothing new is touched while the answers are asked for.
+const touchScene = ['{PAPER} 0: {INK} 6: {CLS}', '*box 20,20,16,16: *shape 0,20,20', '{CLS}: *touch 60000,0', '{INK} 4: *box 150,80,16,16: *box 200,80,16,16'];
+const touchAgain = ['*sprite 1,100,80,0: *sprite 2,100,80,0: *sprite 3,150,80,0: *sprite 4,200,80,0: *sprite 5,200,80,0', '{PAUSE} 3: *hide 1: *hide 2: *hide 3: *hide 4: *hide 5: {PAUSE} 3'];
+const touching = () => { const m = fitted(); session(['*mode 2', ...touchScene, ...touchAgain], m); return m; };
+const ask = (m, what) => { enter(m, `{CLS}: {PRINT} ${what}`); return text(m).split(' | ')[0]; };
+const asked = (name, m, what, expected) => { const got = ask(m, what); check(`${name}: ${what} -> ${expected}`, got === expected, text(m)); };
+{
+  const m = touching();
+  asked('sprite 1 touched a sprite', m, '@touch(1)', '1');
+  asked('sprite 2\'s answer was kept', m, '@touch(2)', '1');
+  asked('sprite 1 has been told', m, '@touch(1)', '0');
+  asked('sprite 3 touched the picture', m, '@touch(3)', '2');
+  // Of two sprites in one place only the lower number's pixels show, and only those touch the picture (the chip's rule).
+  asked('4 touched both, 5 under it only the sprite; each told once', m, '@touch(4);" ";@touch(5);" ";@touch(4)', '3 1 0');
+  asked('a sprite that was never shown', m, '@touch(0);" ";@touch(63)', '0 0');
+}
+{
+  const m = touching();
+  asked('first one', m, '@touch(1)', '1');
+  enter(m, '*touch 60000');
+  const got = [0, 1, 2, 3, 4, 5].map((n) => m.memory.ram[60000 + n]).join();
+  check('*touch after @touch gives the kept ones, not the one told', got === '0,0,1,2,3,1', got);
+  asked('and *touch told them all', m, '@touch(2);" ";@touch(3);" ";@touch(4)', '0 0 0');
+}
+{
+  const m = touching();
+  enter(m, '10 {PRINT} @touch(1)');
+  asked('a line with @touch that was only typed took nothing; VAL checks its string without asking', m, '{VAL} "@touch(1)"', '1');
+  asked('a function in the argument', m, '@touch(@touch(2)+2)', '2');
+  enter(m, '*sprite 2,60,60,0');
+  asked('@hit(@touch(2),2) with touches kept', m, '@hit(@touch(2),2)', '0');
+}
+{
+  const m = touching();
+  asked('before a mode change', m, '@touch(1)', '1');
+  enter(m, '*mode 1');
+  asked('*mode forgets the kept ones', m, '@touch(2);" ";@touch(3)', '0 0');
+}
+{
+  const m = touching();
+  asked('before *mode with the same number', m, '@touch(1)', '1');
+  enter(m, '*mode 2');
+  asked('*mode with the same number forgets them too', m, '@touch(2)', '0');
+}
+{
+  const m = touching();
+  asked('before an OUT of another mode', m, '@touch(1)', '1');
+  enter(m, '{OUT} 39,65: {OUT} 47,1');
+  asked('a mode written by OUT: the next ask sees it and forgets them', m, '@touch(2)', '0');
+}
+{
+  const m = touching();
+  asked('before an OUT of the same mode', m, '@touch(1)', '1');
+  enter(m, '{OUT} 39,65: {OUT} 47,2');
+  asked('the SAME mode written by OUT keeps them (a stated limit)', m, '@touch(2)', '1');
+  enter(m, '{NEW}', 200);
+  enter(m, '*mode 2');
+  asked('after NEW nothing is kept', m, '@touch(3)', '0');
+}
+for (const bad of ['@touch(64)', '@touch(-1)']) {
+  const m = fitted();
+  const { out } = session(['*mode 2', `{PRINT} ${bad}`], m);
+  check(`${bad}: B Integer out of range`, out.includes('B Integer out of range'), out);
+}
+for (const [name, slots] of [['mode 0', SLOTS], ['no SCLD 2', { speed: 8 }]]) {
+  const { out } = session(['{PRINT} @touch(1)'], fitted(slots));
+  check(`@touch in ${name}: J`, out.includes('J Invalid I/O device'), out);
+}
+{ // all six in a loop: the stack stays, the answers stay
+  const m = fitted();
+  const sps = [];
+  m.bus.watchFetches([FN_ENTRY], () => { if (m.added.memory.command === 0) sps.push(m.cpu.state.sp); });
+  session(['*mode 2', '10 {LET} t=0: {FOR} i=1 {TO} 200: {LET} t=t+@speed+@max+@banks+@touch(1)+@hit(1,2)+(@frames>0): {NEXT} i: {PRINT} t'], m);
+  sps.length = 0;
+  type(m, '{RUN}'); chord(m, ENTER);
+  for (let i = 0; i < 2000 && !text(m).includes('0 OK'); i += 10) run(m, 10);
+  check('200 turns with all six: 6600', text(m).startsWith('6600 | '), text(m));
+  check('  1,200 calls, each as deep on the machine stack as on the first turn', sps.length === 1200 && sps.every((v, i) => v === sps[i % 6]), `${sps.length}, ${[...new Set(sps)]}`);
 }
 done();

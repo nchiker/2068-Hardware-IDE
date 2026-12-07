@@ -71,6 +71,10 @@ modeto: ld (iy+IYDFSZ),2         ; the lower screen back to 2 lines, as stock's 
         push bc
         ld c,'w'                ; windows close: their streams too (docs/STATUS.md, B2 decisions)
         FARCALL 0,CHANSHUT
+        ld bc,CMDINDEX*256+TOUCHMODE
+        call setreg
+        ld bc,CMDDATA*256+0     ; the chip forgets its touches when the mode is written: so do the ones kept for @touch (bank 0)
+        call setreg
         pop bc
         ld b,VMODE              ; the mode first: writing it puts the stock view back at the top left
         call setreg

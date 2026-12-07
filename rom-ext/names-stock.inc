@@ -33,6 +33,7 @@ CSTRTA    equ $1407             ; CLOSE's table of letters
 CLOSEGOON equ $13D0             ; CLOSE after LD HL,CSTRTA (the close door is at $13CD): look the letter up
 ; System variables (Technical Manual).
 CHADD     equ $5C5D
+FRAMES    equ $5C78             ; three bytes, low first: frames since start-up, counted by stock's interrupt
 STKEND    equ $5C65             ; the end of the calculator's stack: the next number goes here
 RAMTOP    equ $5CB2             ; the last byte of BASIC's memory (the stock room check is against it)
 XPTR      equ $5C5F

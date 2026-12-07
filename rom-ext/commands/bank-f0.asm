@@ -855,7 +855,8 @@ shapecmd:
         DONE
 
 ; *touch a[,b]: 64 bytes at a, one for each sprite: bit 0 = it touched a sprite, bit 1 = it touched the background, since the last asked; then
-; they are cleared. With b: b is the background colour from now on. Frame (IX): +0 a, +2 b, +3 1 if b was given.
+; they are cleared (the ones @touch has not asked for are in them too). With b: b is the background colour from now on.
+; Frame (IX): +0 a, +2 b, +3 1 if b was given, +4 the 16 bytes of answers.
 touchcmd:
         NUMBER
         call optnum
@@ -866,7 +867,7 @@ touchcmd:
         jr z,.e
         call stka_sub
 .e:     call ends
-        ld ix,-20               ; +0 a, +2 b, +3 asked, +4 the chip's 16 answers
+        ld ix,-20               ; +0 a, +2 b, +3 asked, +4 the 16 answers
         add ix,sp
         ld sp,ix
         TAKEBYTE
@@ -883,21 +884,15 @@ touchcmd:
         ld b,M_BACK
         ld c,(ix+2)
         call setreg
-.ask:   SELECTCHIP
-        CHIPDONE M_TOUCHES
-        ld a,M_AINDEX           ; the answers in one pass: 8 bytes "touched a sprite", then 8 "touched the picture" (a read of the data steps the index)
-        out (SELECT),a
-        xor a
-        out (DATA),a
-        ld a,M_ADATA
-        out (SELECT),a
-        ld de,4
+.ask:   ld de,4
         push ix
         pop hl
         add hl,de               ; HL = the answers' place in the frame
-        ld b,16
-        ld c,DATA
-        inir
+        call gathertouches
+        ld bc,CMDINDEX*256+TOUCHMODE
+        call setreg
+        ld bc,CMDDATA*256+0     ; all of them are told now: none is kept
+        call setreg
         ld l,(ix+0)             ; the destination (the frame is dropped through SP below); IX walks along the answers
         ld h,(ix+1)
         ld de,4
@@ -921,6 +916,65 @@ touchcmd:
         add hl,sp
         ld sp,hl
         DONE
+
+; HL = 16 bytes of room. Out: the touches since they were last told: the ones kept (TOUCHHELD) and the chip's new ones, which the chip
+; then forgets; 8 bytes "touched a sprite", then 8 "touched the picture", a bit for each sprite. The caller says what is kept afterwards.
+; Kept ones from another video mode do not count. Uses A, BC, DE, HL.
+gathertouches:
+        ld bc,CMDINDEX*256+TOUCHMODE
+        call setreg
+        ld a,CMDDATA
+        call getreg
+        ld e,a                  ; E = the mode they belong to
+        ld a,B16_MODE
+        call getreg
+        cp e
+        ld d,$FF
+        jr z,.same
+        ld d,0
+.same:  ld bc,CMDINDEX*256+TOUCHHELD
+        call setreg
+        ld a,CMDDATA
+        out (SELECT),a
+        push hl
+        ld b,16
+.kept:  in a,(DATA)             ; a read of the data steps the index
+        and d
+        ld (hl),a
+        inc hl
+        djnz .kept
+        pop hl
+        SELECTCHIP
+        CHIPDONE M_TOUCHES
+        ld a,M_AINDEX           ; the answers in one pass
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,M_ADATA
+        out (SELECT),a
+        ld b,16
+.new:   in a,(DATA)
+        or (hl)
+        ld (hl),a
+        inc hl
+        djnz .new
+        ret
+; Keep the 16 bytes at HL as the touches not yet told, for the mode shown. Uses A, BC, HL.
+keeptouches:
+        ld bc,CMDINDEX*256+TOUCHHELD
+        call setreg
+        ld a,CMDDATA
+        out (SELECT),a
+        ld b,16
+.put:   ld a,(hl)
+        out (DATA),a
+        inc hl
+        djnz .put
+        ld a,B16_MODE           ; the index is at TOUCHMODE now
+        call getreg
+        ld c,a
+        ld b,CMDDATA
+        jp setreg
 
 ; *hit a,n,m: 1 at address a if sprites n and m, both shown, overlap now (their shapes' pixels, from the records as last written), else 0.
 ; Frame (IX): +0 a, +2 n, +3 m.
