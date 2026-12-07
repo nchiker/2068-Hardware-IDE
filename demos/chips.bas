@@ -63,6 +63,6 @@
 9620 *sound 2,0,p(v);2,p(v)/2;8,13;9,6
 9630 PRINT AT 10-v,b-1; PAPER 6;" "
 9640 *sound 2,10,16;13,0
-9650 PRINT AT 10,b-1; INK 3;"*"
+9650 PRINT AT 10,b-1; INK 6;"*"
 9660 RETURN
 9990 REM the end: the program runs off its last line

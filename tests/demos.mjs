@@ -262,7 +262,7 @@ if (only('chips')) {
   check('both: all six channels sound', moves('both') === 'a,b,c,a2,b2,c2', moves('both'));
   // The first chord's bass (period 843) and the tune's first note, E (period 167).
   const bass = pitch(heard.one.a.slice(0, RATE / 2)), tune = pitch(heard.two.a2.slice(0, RATE / 4));
-  check('the bass is a C (about 131 Hz) and the tune starts around E to F (660 to 700 Hz)', Math.abs(bass - 131) < 4 && tune > 650 && tune < 790, `${bass.toFixed(1)} ${tune.toFixed(1)}`);
+  check('the bass is a C (about 131 Hz) and the tune starts around E to F (650 to 710 Hz)', Math.abs(bass - 131) < 4 && tune > 650 && tune < 710, `${bass.toFixed(1)} ${tune.toFixed(1)}`);
   check('the screen says which chip is which', /CHIP 2, new: tune and drum/.test(screens.both) && /CHIP 1, stock: chords/.test(screens.both) && /A stock 2068 has one/.test(screens.both));  // the title bar is inverse: seen in the PNG
   check('it ends by itself with "0 OK" and says both go quiet', ended && /Both go quiet when this ends/.test(flat(m)), flat(m).slice(-200));
   console.log(`      ${(frames / 60).toFixed(0)} s from the load to the end`);

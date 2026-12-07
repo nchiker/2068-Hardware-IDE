@@ -143,13 +143,14 @@ comma_sub: ld hl,(CHADD)
 ; use). Stock's FP2BC returns BC = the size (the magnitude), A = its low byte, Z = positive, carry = more than 16 bits; its FP2A (so
 ; TAKEBYTE and takesigned_sub) also carry if 256 or more. The fast paths return the same BC, A, Z and carry.
 ;   TAKEBYTE      read: A (the value), flags are never read (the next instruction is a cp, ld or push). F0: BANKNUMBER, fill, onepicture, copy16,
-;                 spritecmd, hitcmd and others; F2: cls (note at "pop bc": stock's FP2A did not keep C; neither reads it), boxcmd, copycmd.
+;                 spritecmd, hitcmd and others; F2: cls (note at "pop bc": stock's FP2A did not keep C; neither reads it), boxcmd, copycmd,
+;                 soundcmd (then dec a, push af, cp 16; the pushed flags land in E, which is not read).
 ;   take16, signed16 (F0)  read: HL (set from BC by the routine itself); error reports raised here as before. Callers: TAKE16 (box16, copy16),
 ;                 takeaddr, cameracmd, spritecmd.
 ;   stka_sub      read: nothing (the next instruction is xor a, ld a, ret or call ends). It keeps A, which stock's STK_A did not.
 ;   takesigned_sub (F2 *scroll, *pan)  read: A = |d|, carry = negative; as the TAKESIGNED macro. Not the same: Z is set for a negative number too (stock's macro
 ;                 left NZ); no caller reads it.
-;   NUMBER        read: CH_ADD (next instruction is COMMA, `ends`, optnum or a ld hl,(CHADD)). Not the same: the fast path returns Z, BC = 0 and DE = the new
+;   NUMBER        read: CH_ADD (next instruction is COMMA, `ends`, optnum, a ld hl,(CHADD) or, in soundcmd, bit 7,(iy+1)). Not the same: the fast path returns Z, BC = 0 and DE = the new
 ;                 STKEND where stock's TEM6 returns NZ and other values; no caller reads them.
 ; A number whose sign byte is neither 0 nor $FF (only a POKE makes one), a float, or too little room (RAMTOP - STKEND under 512) is stock's, as before G.
         MACRO STOCKSUBS_FAST

@@ -157,8 +157,10 @@ All in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 
 
 ## `*sound` and the second AY (step I, built 2026-12-06) **[T `tests/sound-cmd.mjs` 39, `tests/sound2.mjs` 33, `tests/sound2-mix.mjs` 10, demo "Two chips"]**
 Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stock AY, `SOUND`, `STICK` and the joysticks are unchanged.
-- `*sound chip,register,value[;register,value]...`, the pairs as `SOUND` takes them: `*sound 2,0,254;1,0;7,62;8,15`. Chip 1 is the stock AY, chip 2
-  the new one. Chip 1 or 2, register 0-15, value 0-255, else **B Integer out of range** (pairs before the bad one have been written, as with `SOUND`).
+- `*sound chip,register,value[;register,value]...`, the pairs written as `SOUND` writes them, in order: `*sound 2,0,254;1,0;7,62;8,15`. Chip 1 is the stock AY, chip 2
+  the new one. Chip 1 or 2, register 0-15, value 0-255, else **B Integer out of range**; pairs before the bad one have been written.
+  **`*sound` is stricter than `SOUND`**, which reports no B for these: it writes the low byte of a value up to 65535 (`SOUND 8,-1` writes 1) and
+  accepts a register 16. So a `SOUND` line turned into `*sound 1,...` may stop with B.
   Word in bank F2. A number followed by `;` is read the slow way (about 1 ms each, `STEP_G_PLAN.md`).
 - Machine code: the second AY's register r is hardware register `$80+r` (`OUT 39,128+r: OUT 47,v`; `IN 47` reads it back). `$90-$9F` are kept. `$27`
   reads back, so an interrupt music player can save it and put it back; the stock AY's `$F5` cannot be read. Its port A has nothing on it (reads `$FF`
@@ -168,6 +170,7 @@ Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stoc
   wave** (volume on the envelope, a repeating shape, tone and noise off) is not stopped by register 7, so it goes on after a report on both chips.
 - **`NEW`** (and start-up) silences both: the second chip's mixer off and volumes 0. The stock chip is touched only if it is sounding, so boot and an
   idle `NEW` write exactly what stock writes: then its tone and noise bits are set (port A stays an input) and a channel on the envelope has its volume set to 0.
+  A channel on the envelope counts even if a one-shot envelope has already died away: `NEW` then writes where stock would not, with nothing audible changed.
 - **In the app** the second chip's A, B, C are added to the first chip's: same places (mono or stereo), same level, limited to full scale (it can only
   clip when both chips are loud at once).
 - **Speed** (`tests/sound2-speed.mjs`, Node, video not painted): the second chip costs this computer about 0.13-0.17 ms a frame of 16.6. Not tried on

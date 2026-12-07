@@ -59,7 +59,7 @@ Section 6 holds suggestions for the owner. None of them is a decision.
    |  +----+-----+  |                   watch redraw; windows, covered map, cell records         |
    |       |        |                                                                            |
    |       |        +--> register ports $27/$2F -> $00-$0F machine, speed  $10-$1F, $38-$3F memory|
-   |       |             $20-$2F keyboard  $30-$37 doors  $40-$7F SCLD 2  $80-$9F second AY      |
+   |       |             $20-$2F keyboard  $30-$37 doors  $40-$7F SCLD 2  $80-$8F second AY      |
    |       |             $A0-$BF pins, clock  $C0-$CF storage  $D0-$DF network                   |
    |       v                                                                                     |
    |  stock pixels --> +--------------------------------------+                                  |
@@ -67,7 +67,7 @@ Section 6 holds suggestions for the owner. None of them is a decision.
    |  sprite line ---> | sprite line buffer (colour + mask)   |    --> palette 256 x 24 bits     |
    |                   +--------------------------------------+    --> DVI encoder / VGA DAC     |
    |                                                                                             |
-   |  AY 1 (stock, joystick port) + AY 2 ($80-$9F) + beeper --> sigma-delta audio                |
+   |  AY 1 (stock, joystick port) + AY 2 ($80-$8F) + beeper --> sigma-delta audio                |
    |  storage block: registers $C0-$CF, 4 handles x 2 x 256 bytes, mailbox <--> SPI to helper    |
    |  keyboard: 8 x 5 matrix bits + 31 new-key bits, written by the helper (or PS/2 directly)    |
    +---------------------------------------------------------------------------------------------+
@@ -93,7 +93,7 @@ What each block is, with its source:
 | Register ports | `$27` selects, `$2F` data; low address byte only | `HARDWARE_CONTROL.md:20` (V) | not designed |
 | Memory controller | 8K slots, two-byte bank numbers, stock paging under them | `HARDWARE_CONTROL.md:93` (V); `MACHINE_PLAN.md:169-179` (V) | not designed |
 | Storage block and helper | registers `$C0-$CF`, buffers, mailbox; the helper does SD and FAT | `STORAGE.md:82-102` (V) | not designed; handshake open |
-| Two AYs | stock AY at 1.764 MHz; a second at `$80-$9F`, each register its own | TM:425 (V); `MACHINE_PLAN.md:419-422` (V) | second AY built in the simulator (`core/sound.js`, step I; 3.8) |
+| Two AYs | stock AY at 1.764 MHz; a second at `$80-$8F` (`$90-$9F` kept), each register its own | TM:425 (V); `MACHINE_PLAN.md:419-422` (V) | second AY built in the simulator (`core/sound.js`, step I; 3.8) |
 | Keyboard | stock matrix plus new keys at `$20-$23` | `HARDWARE_CONTROL.md:61` (V) | not designed |
 | Video out | two output lines per 2068 line | `FEASIBILITY_REVIEW.md:24-26` (V) | not designed |
 | DMA | block copies without the CPU | `MACHINE_PLAN.md:28` (V) | planned, deferred; not in the simulator |
