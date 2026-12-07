@@ -6,7 +6,8 @@ Written 2026-12-06. After a reset, resume from the log at the bottom. Read CLAUD
 ## Standing rules
 - Sonnet builder, one per step, straight through, a commit per part. Haiku for the full suite. `light-worker` for doc
   chores. Nothing above Sonnet without the owner's yes; **Opus is approved (owner, 2026-12-06) for step I's two
-  reviews and for step J's reviews before and after**: ask again for K.
+  reviews and for step J's reviews before and after**. Owner, 2026-12-06: whenever there are design decisions, Opus
+  reviews the plan before building and the finished code after (no need to ask again).
 - **Ask before every push.** The full suite (`node tests/run.mjs --all --jobs 6`) passes on exactly the commit pushed.
 - **Stop for the owner:** an owner decision, a test failing twice, `programs` / `rom-compare` / `rom-compare-video` not
   matching stock, FPGA feasibility unclear.
@@ -21,7 +22,7 @@ Spec: `docs/STEP_I_PLAN.md` (owner's answers in section 1). Parts I1-I4.
 3. [x] Opus end review after I4; fixes.
 4. [x] Look at the demo's screens. Full suite (Haiku).
 5. [x] Owner listened in the app: "sounds good" (2026-12-06).
-6. [ ] Ask to push. Update the stale roadmap table in `STATUS.md` (`light-worker`).
+6. [x] Ask to push. Update the stale roadmap table in `STATUS.md` (`light-worker`).
 
 ## Stage 2: step J, function words
 Starting points: `HANDOFF_SPEED.md` last section, `STAR_OPTIONS.md`, `MACHINE_PLAN.md` 2.3.

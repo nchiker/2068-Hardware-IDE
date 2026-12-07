@@ -36,8 +36,8 @@ spelling: section 1.)
   (bytes `D6 AF DA ED 1B`, one place in the ROM; the video ROM has the same bytes at the same place, V compared). The
   only way to `$2AAD` is EXPRN's term dispatch (`$2858` → `$2A42` → `$2A9D`), V. `@` (`$40`) goes this way, and so do
   many plain syntax errors (`PRINT 1+` then ENTER): the bank must tell them apart by the character, below.
-- **Function door:** note the fetch at `$2AAD` (only with HOME in the first 16K, as door 1); forget it at `$2AB0` (not
-  taken), when it acts, at reset and NEW. At the next `$0008` with the note, show `JP FNENTRY` there, as door 1 does,
+- **Function door:** note the fetch at `$2AAD` (only with HOME in the first 16K, as door 1, **and only when the
+  character is `@`**: section 9); forget it at `$2AB0` (not taken), when it acts, at reset and NEW. At the next `$0008` with the note, show `JP FNENTRY` there, as door 1 does,
   and bring in bank F0 through `enter()`. The door register reads 8 (`DOOR.function`; `seen.entries` gets a ninth place).
   `FNENTRY` is a fixed address in F0 (recommended `$2018`, after `COPY16`, the name table moving down; an `ASSERT` and a
   `lib.inc` name, as the others), and it goes in the door part's watched list so the fetch there takes the patch away.
@@ -47,8 +47,9 @@ spelling: section 1.)
 - What is on the stack at `$0008` (V, P): `$1BEE` (RST 8's return), then EXPRN's priority word, then the rest as stock
   had it at `$2AAD`. `CH_ADD` points at the character (P). Registers: nothing the bank needs.
 - The entry pushes AF, BC, DE, HL as the gate's `enter` does, checks that the character at `CH_ADD` is `@` and that a
-  name in the function table follows (the name must end there: no further letter). If not: the gate's `pass` (stock's
-  error, registers and stack as stock has them), so a plain "Nonsense" is unchanged (P).
+  name in the function table follows (the name must end there: no further letter). If not: **pop the four registers
+  and leave for stock's `$0008` again** (`GOSTOCK ERRENTRY`), not the gate's `pass`, so the hardware can still act on
+  a `CAT`/`ERASE` note there (section 9).
 - If ours: drop the four registers and `$1BEE` (SP up 10), so the priority word is on top again; `CH_ADD` past the name;
   read the arguments; then **in the running pass** put the result on the calculator's stack. **In both passes**: set
   `FLAGS` bit 6 (number), **B = 0**, and go on at stock's `$2AD0` (the operator test). So `@speed*2`, `-@max`,
@@ -118,7 +119,9 @@ Keys: `@` is SYMBOL SHIFT with 2 (V: `keymap.mjs`, judged by the ROM's own decod
 
 ## 6. How it could be built in an FPGA (not designed or measured)
 Two more address comparisons on instruction fetches (`$2AAD`, `$2AB0`), one note bit, and one more target for the
-three-byte patch door 1 already has at `$0008` (it has two today: door 1's and the words door's). No new memory, no
+three-byte patch door 1 already has at `$0008` (it has two today: door 1's and the words door's). For the `@` bit
+(section 9): two more fetch comparisons (`$001B`, `$007B`), the data of the memory read that follows such a fetch
+(the tape door already takes the data of the read after a fetch, at `$0236`), an 8-bit compare with `$40`, one bit. No new memory, no
 outside parts: the touch copy is in the command hardware's 256 bytes. The functions are Z80 code in the command ROM.
 Pi 400: nothing new; not tried.
 
@@ -187,3 +190,83 @@ unchanged, lines typed with real keys. Results:
 - Typing: `@` is SYMBOL SHIFT 2 at the L cursor (inside a sum it always is); letters after it are letters (V, P).
 - The names (`@max` is short and clear beside `@speed`; it does block a later maths `@max(a,b)`, noted only).
 - FPGA feasibility: comparators, one bit, one more patch target, existing RAM. Feasible (I, not designed).
+
+## 9. J1 stop: the two problems (Opus review, 2026-12-06)
+The builder stopped J1 (built, not committed) on two problems. Both diagnoses are right (V listing, P: J1 as built
+fails `functions.mjs` twice with `CAT ?`; `plain-words`, `tape-door`, `open-files` fail on plain `CAT`).
+1. Plain `CAT`: CAT wants an expression and meets ENTER; EXPRN sends ENTER to `$2A9D` and on through `$2AAD`, so the
+   function door takes the error first, and the gate's `pass` goes straight to `$0053`: the words door, which acts at
+   `$0008`, never sees it. Same for `ERASE`, `FORMAT`, `MOVE` with nothing after them.
+2. Every expression syntax error (`PRINT 1+`, `LET a=*5`, `INK *5`, `OPEN #*`, ...) went through bank 0: same state at
+   stock's handler, 292-888 T later.
+
+### Decision: the hardware notes `$2AAD` only for `@`; bank 0 goes back to `$0008` when it is not ours
+**a. The `@` bit (hardware).** The character EXPRN tests at `$2AAD` is visible on the data bus: every way into the
+term dispatch `$2858` reads it with RST `$18` or RST `$20` (EXPRN `$2854`, `$296D`, `$2ACC`, `$2B4E`; V), whose last
+read is the `LD A,(HL)` at `$001B` (GET_CHAR) or `$007B` (TC_HL, under NEXTCH), and nothing between that read and
+`$2AAD` (SEARCH, ALNUM?, `$2A9D`) reads a character (V). So: on a fetch at `$001B` or `$007B` with HOME in chunk 0,
+the hardware takes the data of the read that follows and keeps one bit, "it was `$40`". At `$2AAD` the note becomes
+(HOME in the first 16K) **and** that bit (an assignment, not only a set). Reset and NEW clear the bit.
+P (throwaway copy, below): at all 6,395 fetches of `$2AAD` in `commands`, `functions` and `plain-words`, the bit agreed
+with the character in A (A + `$AF`); 0 disagreements.
+- Every syntax error whose character is not `@` never brings the hardware in: stock's state at stock's time, no stack
+  writes, as before J (the project's rule since the tape door's arming, step E3). Plain `CAT` is never noted and works
+  as before, with no change to the order at `$0008`.
+- The bank still checks `@` and the name (a known name is not implied by the bit).
+- Limit, stated: an interrupt routine of a program's own (IM 2) that calls RST `$18`/`$20` between the read and
+  `$2AAD` could change the bit. Stock's own interrupt does not. The bank's check makes a wrong bit harmless (later
+  error, same state) except that a real `@name` could then be refused; not seen, not tested.
+
+**b. Not ours: back to `$0008` (bank 0).** The builder's proposal, kept: `fnnot: pop hl / pop de / pop bc / pop af /
+GOSTOCK ERRENTRY` (new name `ERRENTRY equ $0008` in `names-stock.inc`; `RELIED_ON` already checks `$0008`). `enter()`
+has spent the function note and kept the word note, so at the second `$0008` the words door acts if a `CAT`/`ERASE`/
+`FORMAT`/`MOVE` note is pending, else stock runs `$0008` with every register and the stack as at the first. Still
+needed with (a): `ERASE "c:t"+@nope`, `CAT @nope`, `ERASE @` go function door, then words door, then (word note now
+spent) stock: the screen is stock's (P). It cannot loop: the second `$0008` has no function note.
+Checked: ERASE/CAT/FORMAT/MOVE (only these four set the word note; V); `ON ERR` (the error still reaches `$0053`
+unchanged); nested errors (`PRINT @hit(1+,2)`, `@hit(@,2)`, `ERASE "c:t"+STR$ @hit(@nope,1)`: the `?` at the inner
+fault, P); no other way to `$2AAD` than `$2A9D` (V: no label or jump into `$2A9E`-`$2AAD`); the `$2AAD` `JP NC` twin at
+`$2AB5` and `$2B1F` reach `$1BED` without the door (V).
+
+**c. Rejected: relaxing the test for every expression error** (the builder's second proposal). It works, but every
+typing mistake in a sum would run bank code, and the project has paid for exactness elsewhere (door arming). With (a)
+the only errors that now pass through the bank are lines with an `@` that is not a function (`PRINT @`, `PRINT @nope`):
+`@` becomes the machine's mark, as `*` is (`*zzq` and `@fill 1` at a statement's start already go through bank 0, "same
+state, later"). **What the owner gives up:** on a machine with the new hardware, a line with a stray `@` reaches its
+"Nonsense" report a fraction of a millisecond later than on a stock 2068; what the machine shows and holds is the same.
+
+### What the builder changes (all proven in the throwaway copy: `commands`, `functions`, `plain-words`, `tape-door`, `open-files`, `commands-bin` pass)
+- `core/command-hw.js`: `export const CHAR_READS = [0x001B, 0x007B], AT_SIGN = 0x40`; state `atSign` (cleared in
+  `forget`); a **separate** `doors.add({ at: CHAR_READS, home: 0b01, fn })` (not in the long list, so the hottest fetches
+  in BASIC do not walk `fetched`'s chain), `fn` sets `atSign = bus.peek((h << 8) | l) === AT_SIGN` from `bus.cpu.state`:
+  the instruction there is `LD A,(HL)`, so the byte at HL is the data its read carries (say so in the comment; the FPGA
+  takes it off the data bus). `FN_NOTE`: `fnNote = stockInFirst16K() && atSign`. Header comment and FPGA note: the `@`
+  bit, and that the bank never sees other errors.
+- Remove `FN_ENTRY` from the `doors.add` address list: `$2018` is already there as `WORDS_CAT`, and listing it twice
+  registers `fetched` twice at `$2018` (harmless, wasted). Keep the constant, with a comment that `WORDS_CAT` watches it.
+- `rom-ext/commands-build.mjs` `RELIED_ON`: `0x0018: [0x2A, 0x5D, 0x5C, 0x7E]` and a new `0x0078: [0x22, 0x5D, 0x5C, 0x7E]`
+  (the video ROM has the same bytes, V; `rom-video/build.mjs` runs `checkHome` on it).
+- `rom-ext/names-stock.inc`: `ERRENTRY equ $0008`. `functions.inc`: `fnnot` as above for both "not ours" exits; header
+  comment no longer says "the gate's pass".
+- `tests/commands.mjs`: `m.hook.fired` also counts `seen.entries[DOOR.function]` (it counts doors 1 and 2 only, so it
+  was blind to the function door); `{PRINT} @` moves from the "stock's time" list to the "not ours, passed on" list, and
+  `{PRINT} @nope` joins it; in `atHandler` set `entered` only when it is null (with the re-entry, a second `$0008` would
+  restart the clock and hide the bank's time). The other lines stay "at stock's time" and pass unchanged.
+- `tests/functions.mjs`: lines without `@` in the stock list (`PRINT 1+`, `PRINT #`, and add `LET a=*5`, `CAT` typed
+  after a function line) also check `entries(m) === 0`; add `ERASE "c:t"+@nope`, `CAT @nope`, `ERASE @` as stock, with
+  `seen.entries[DOOR.words] > 0`; add `PRINT @hit(1+,2)` with the `?` after `1+`.
+- Speed: run the step's speed test before and after the `@` bit. A rough loop here (1,500 frames at 8x) showed no
+  difference above its ±20 % noise; not a real measurement.
+
+### Other findings in the uncommitted J1 code
+1. `enter()` now keeps the word note through door 2 too (needed: a function's `CALLSTOCK` returns through door 2).
+   Side effect, harmless: a `*` command whose argument reads `PEEK 6470`-`6473` and then fails goes to stock through
+   bank 3's "not CAT or ERASE" path instead of directly: same report. Say so in the comment.
+2. `fnhit` gives the chip m then n; `*hit` gives n then m. Both answers are symmetric (overlap, "both shown"), so no
+   bug; swap to match `*hit` or note it.
+3. The rest read correctly: the stack drop of 10, B = 0 and FLAGS bit 6 at `OPTEST`, nothing stacked when checking,
+   capitals only when checking, `fnnothing` restoring `CH_ADD`, `@speed` from register `$08`, the error exits, `$27`
+   kept (tested), `RELIED_ON` for `$2AAB` and `$2AD0` (bytes V).
+
+Throwaway copy (not in the project): `/tmp/claude-1000/s/321698088272/scratchpad/proj` (`core/command-hw.js` with a
+`PROOF` counter, `rom-ext/commands/functions.inc`, `tests/commands.mjs`, `tests/scratch-reentry.mjs`).

@@ -119,6 +119,8 @@ const TESTS = {
   'speed-regs': test(CORE),
   'speed-door-speed': alone(test([...TYPED, 'demos', 'app/lab.js'])),
   'speed-cmd': test([...TYPED]),
+  // Step J (docs/STEP_J_PLAN.md): the "@" functions, typed with real keys.
+  'functions': test([...TYPED]),
   'slow-door': test([...CORE, 'tests/commands-lib.mjs', 'tests/rom-compare/keymap.mjs', 'app/pc-keyboard.js', 'roms']),
   'keyboard': test([...CORE, 'app', 'keyboard']),
   'z80-own': test(['core', 'tests/z80-bus.js']),

@@ -2,6 +2,7 @@
 
 **Owner decisions (2026-12-05, "yes to both"; `FPGA_ARCHITECTURE.md` section 8): A and A.** (1) The drawing engine is charged by the RAM slots each command takes, at one fixed rate of 14 million slots a second (2.016 ticks a slot), the same in every mode and CPU speed. (2) The watch redraw is charged as engine work at the same rate, by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). The time model is V in the simulator; C and I for hardware. Built (the line below).
 
+- **J1: `@speed` and `@hit(n,m)` through the real function door (2026-12-06, builder; `STEP_J_PLAN.md` sections 4 and 9).** The hardware takes the door only when the character read is `@` (so other syntax errors, and a bare `CAT`, never bring it in); what is not a function goes back to `$0008`. `tests/functions.mjs` 89 checks, `programs`, `rom-compare` and `rom-compare-video` same, ROM bytes unchanged. A line with a stray `@` reaches "Nonsense" later than stock, with the same state. The `@` bit's cost to emulation speed was within the noise of five runs. J2 and J3 not built. Not tried on a Pi 400.
 - **Step I end review fixed, step I closed (2026-12-06, builder; `STEP_I_END_REVIEW.md`).** Docs say `*sound` is stricter than `SOUND`, that `NEW` also writes for a died-away envelope, and `$80-$8F` in the FPGA document; the fast-number audit comment lists `soundcmd`; the demo's drum is yellow, like the rest of chip 2; the New colours button no longer says "SPACE moves on" twice. `roms/commands.bin` unchanged. `programs` 26 same, `rom-compare` and `rom-compare-video` same (run after the mid review fixes; nothing they use has changed in behaviour since). Full suite not run yet; nothing pushed. Not tried on a Pi 400.
 - **Step I4 built, step I done (2026-12-06, builder): demo "Two chips", speed test, docs.** `demos/chips.bas` (3,165 bytes, from c:, the Demos tab's tenth button): Ode to Joy, first on the stock chip alone (chords, by `SOUND`), then the second alone (tune, echo and drum, by `*sound 2`), then both; the score is drawn as it plays, yellow for chip 2 and cyan for chip 1; about 27 s; screens looked at (`out/demos/chips-*.png`). `demos` 62 (the samples show which chip's channels sound at each stage), `demo-listings` 38, `demos-page` 22, `ui-layout` 173 (the demo buttons are tighter so ten do not scroll at 800x600), `ui-behaviour` 55, `page` 110, `lab` 38, `storage-lab` 46. `sound2-speed`: the second chip costs 0.13 to 0.17 ms a frame (Node). Docs: `COMMANDS.md` (`*sound`), `FPGA_ARCHITECTURE.md` 3.8 (the FPGA note; two cores and licences read from their pages, nothing synthesised), `HARDWARE_CONTROL.md`, `MACHINE_PLAN.md`, `ACCURACY.md`, `PI_HARDWARE.md`, README. End review and full suite still to do; nothing pushed. Not tried on a Pi 400, and the sound has not been listened to.
 - **Step I mid review fixed (2026-12-06, builder; `STEP_I_MID_REVIEW.md`).** `NEW` also zeroes the second chip's volumes, and sets to 0 the volume of a stock-chip channel on the envelope (an envelope wave survived `NEW`); tests for channels B and C, both register files, silence by `still`, and the limit really acting. `sound2` 33, `sound2-mix` 10; `programs` 26 same, `rom-compare`, `rom-compare-video` same. Not tried on a Pi 400.
@@ -522,27 +523,34 @@ Not confirmed there: which default channel `LIST` and `INPUT` use, and what `CLO
 first in 4a). Next after 3a: one Opus review of channels and QL-style B2 together (standing rule), then build.
 
 ## Roadmap (kept up to date; the plan: `MACHINE_PLAN.md`, section 7)
-Done means built and tested in the simulator. Nothing has run on a Pi 400 or been designed in an FPGA.
+Done means built and tested in the simulator, not on a Pi 400 (see its row) or an FPGA. Pushed means on `basic-video`.
+Step letters in the State column are the plan files' (`STEP_*_PLAN.md`).
 
 | # | Step | State |
 |---|---|---|
 | - | Stock machine, lab app, ROM tests, `*` commands, added memory, SCLD 2 step A | done |
 | - | Whole-machine plan | agreed 2026-11-30 |
 | 1 | Shared fixes: door part, bank numbers, register map, `NEW` resets every part | done, pushed |
-| 2 | Video ROM and screen bank, drawing exactly as stock | done, committed |
-| 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, committed |
-| 4a | Channels (`CLOSE`, channel doors, records, a test channel; `OPEN #` waits for storage), before windows | done, committed |
-| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n,rows`, `*pan #n,columns`); placing the stock view moved to D | done, committed |
-| 3c | **C1, C2, C3 done** - C: colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | |
-| 3d | **D1, D2 done** (D2 pushed 2026-12-03, with its Opus review fixes; `BRIGHT 8`/`FLASH 8` in 64 columns after it); **D3 built 2026-12-03** (gate G3, not pushed; waits for the main session's check), D4 not started (`STEP_D_RUNBOOK.md`) - D: modes 3-6, 64 columns, 48 rows, 512K video memory | |
-| 3e | E: two pictures, view offset, sprites | |
-| 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices), used by storage, sound, network and loading pictures (owner, 2026-11-30); its design and register range come first | before storage |
-| 4b | Storage, file level (`*save`, `*load`, `*cat`, `*erase`) | |
-| 4c | Network, fetching files only (`*fetch`) | |
-| 5 | Speed (`*speed`), second sound chip (`*sound`), keyboard registers | |
+| 2 | Video ROM and screen bank, drawing exactly as stock | done, pushed |
+| 3a | SCLD 2 B: `*mode` turns the video ROM on; letters (one message each), clear, scroll, cursor; the owner's `O`/`/` test | done, pushed |
+| 4a | Channels (`CLOSE`, channel doors, records, a test channel), before windows | done, pushed |
+| 3b | B2: windows as streams in the QL's style (`*window #n`, `*cls #n`, `*scroll #n,rows`, `*pan #n,columns`) | done, pushed |
+| 3c | Colours 0-255, `PLOT`/`DRAW`/`CIRCLE` through the chip, `POINT`/`ATTR`/`SCREEN$`, `*palette`, `*box`, `*copy`, new-picture loading screens | step C done, pushed |
+| 3d | Modes 3-6, 64 columns, 48 rows, 512K video memory | step D (D1-D4) done, pushed |
+| 3e | Two pictures, view offset, sprites | step F done, pushed |
+| 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices) | deferred (step E); needs the owner's yes |
+| 4b | Storage, file level: `c:` and `m:`, `SAVE`/`LOAD`, `CAT`, `ERASE`, `MOVE`, `OPEN #`, pictures | step E done, pushed |
+| 4c | Network, fetching files only (`*fetch`) | not started |
+| - | Faster `*` statements | step G done, pushed |
+| - | Demo remake; FPGA follow-ups (RAM slot counter, engine time) | done, pushed |
+| 5 | Speed (`*speed`) | step H done, pushed |
+| 5 | Second sound chip (`*sound`) | step I done, pushed |
+| 5 | Keyboard registers | not started |
+| - | Function words (`@name()`) | step J planned and reviewed, building |
+| - | Demos use the functions | step K, after J |
 | 6 | Version 3 ROM, Timex banks | when the owner asks |
 | - | Pi 400: buy one, measure, try every feature | speed test run 2026-12-02 (passed); other features not tried |
-| - | FPGA: choose a board, design | not started |
+| - | FPGA: choose a board, design | study written (`FPGA_ARCHITECTURE.md`); no board chosen, nothing synthesised |
 
 Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, DMA, sound,
 storage and network.

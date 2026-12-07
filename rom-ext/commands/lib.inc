@@ -16,6 +16,7 @@ CHANOPEN  equ $200C             ; FARCALL 0,CHANOPEN: put a stream onto a channe
 CHANSHUT  equ $200F             ; FARCALL 0,CHANSHUT: close every stream on a channel of ours with letter C
 BOX16     equ $2012             ; FARCALL 0,BOX16 and COPY16: *box and *copy in modes 3-6 (step D3), bank F2 hands over
 COPY16    equ $2015
+FNENTRY   equ $2018             ; bank 0: the function door's JP comes here (core/command-hw.js FN_ENTRY; functions.inc)
 CHOUT     equ $3D03             ; a channel record's output and input addresses: the doors (core/command-hw.js)
 CHIN      equ $3D06
 RECLEN    equ 10                ; a channel record of ours: out, in, letter, driver bank, driver, two bytes

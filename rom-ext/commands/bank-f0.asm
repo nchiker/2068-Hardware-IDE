@@ -2,6 +2,7 @@
 ;   *put n     copy the screen into added-memory bank n
 ;   *get n     bring it back. A bank "*put" has not filled stops with "End of file", changing nothing.
 ;   *fill n    fill the screen's colour bytes with n (a small command the tests use)
+;   @name      the functions (functions.inc, above the gate)
 ; Written for TS2068 Hardware Lab (MIT).
         DEVICE NOSLOT64K
         include "lib.inc"
@@ -24,6 +25,8 @@ ATTRBYTES   equ 768
         jp box16                ; *box in modes 3-6 (step D3)
         ASSERT $ == COPY16
         jp copy16               ; *copy in modes 3-6
+        ASSERT $ == FNENTRY
+        jp fnentry              ; the function door (functions.inc)
 names:  db "sprite",0           ; step G: the words a game calls every frame come first (the search costs about 250 T for each name passed)
         dw spritecmd
         db "hide",0
@@ -943,10 +946,22 @@ hitcmd:
         ld (ix+0),l
         ld (ix+1),h
         call motionmode
+        ld d,(ix+2)
+        ld e,(ix+3)
+        call overlapping
+        ld l,(ix+0)
+        ld h,(ix+1)
+        ld (hl),c
+        ld hl,4
+        add hl,sp
+        ld sp,hl
+        DONE
+; Do sprites D and E (0-63), both shown, overlap now? Out: C = 1 or 0 (*hit and @hit).
+overlapping:
         SELECTCHIP
-        ld a,(ix+2)
+        ld a,d
         out (DATA),a
-        ld a,(ix+3)
+        ld a,e
         out (DATA),a
         CHIPDONE M_OVERLAP
         ld a,M_AINDEX
@@ -959,21 +974,14 @@ hitcmd:
         ld b,a                  ; 1 if they overlap
         in a,(DATA)             ; bit 0 n shown, bit 1 m shown
         ld c,0
-        ld d,a
+        cp 3
+        ret nz
         ld a,b
         cp 1
-        jr nz,.w
-        ld a,d
-        cp 3
-        jr nz,.w
+        ret nz
         inc c
-.w:     ld l,(ix+0)
-        ld h,(ix+1)
-        ld (hl),c
-        ld hl,4
-        add hl,sp
-        ld sp,hl
-        DONE
+        ret
+        include "functions.inc"
 motionend:
         ds RETURNDOOR-$, $FF
         jp tobank               ; door 2 (only bank $F0 is ever entered)

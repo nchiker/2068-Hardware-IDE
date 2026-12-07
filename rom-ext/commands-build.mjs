@@ -23,7 +23,8 @@ const RELIED_ON = {
   0x0053: [0xE1, 0x6E, 0xFD, 0x75, 0x00],            // the error handler, where the gate passes an error on
   [POP_AF_RET]: [0xF1, 0xC9],                        // the way out
   [LEAVE_AT]: [0xC9],
-  0x0018: [0x2A, 0x5D, 0x5C],                        // this character, past spaces
+  0x0018: [0x2A, 0x5D, 0x5C, 0x7E],                  // this character, past spaces: the hardware takes the read at $001B
+  0x0078: [0x22, 0x5D, 0x5C, 0x7E],                  // TC_HL under NEXTCH: and the one at $007B
   0x0020: [0xCD, 0x74, 0x00],                        // next character
   0x0D31: [0x47, 0x3E, 0x07],                        // start-up: the hardware turns new parts off here
   0x11DF: [0xCF, 0x07],                              // "End of file"
@@ -33,6 +34,8 @@ const RELIED_ON = {
   0x1B4A: [0xDF, 0xFE, 0x0D],
   0x1BE5: [0xCD, 0x54, 0x28],
   0x1BED: [0xCF, 0x0B],
+  0x2AAB: [0xD6, 0xAF, 0xDA, 0xED, 0x1B],            // the evaluator's unknown character: the hardware watches $2AAD and $2AB0
+  0x2AD0: [0xDF, 0xFE, 0x28, 0x20, 0x0C],            // OPTEST: where a function goes back to
   0x134E: [0x2A, 0x61, 0x5C],                        // X_CALC
   0x1946: [0xD0, 0xC0, 0xC4, 0xC8],                  // the keyword table's offsets for CAT, FORMAT, MOVE, ERASE: the hardware notes a read of each
   0x1A45: [0xCD, 0x4E, 0x13],                        // the start of a statement: the hardware forgets the note

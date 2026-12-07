@@ -6,7 +6,7 @@
 "use strict";
 import { readFileSync } from 'node:fs';
 import { PRESETS, machineFor } from '../core/config.js';
-import { NOT_A_WORD } from '../core/command-hw.js';
+import { NOT_A_WORD, DOOR } from '../core/command-hw.js';
 import { MEM } from '../core/mapper.js';
 import { buildCommands } from '../rom-ext/commands-build.mjs';
 import { MATRIX_KEY } from '../app/pc-keyboard.js';
@@ -24,7 +24,7 @@ function machine({ hooked = true } = {}) {
   const m = machineFor(PRESETS[0].slots, { home: homeRom, ex: exRom }, hooked ? { commandRom: built.rom } : {});
   const seen = m.added.commands?.seen;
   // fired: every time command code came in. statements: how many of those were a statement (door 1).
-  m.hook = seen ? { get fired() { return seen.entries[1] + seen.entries[2]; }, get statements() { return seen.entries[1]; } } : null;
+  m.hook = seen ? { get fired() { return seen.entries[1] + seen.entries[2] + seen.entries[DOOR.function]; }, get statements() { return seen.entries[1]; } } : null;
   run(m, 200);
   chord(m, ENTER);                          // past the start-up screen
   run(m, 20);
@@ -187,13 +187,13 @@ for (const [label, line] of [
 
 // ---- other errors ----------------------------------------------------------------------------------------------
 // An error that is not at the start of a statement must not bring the hardware in at all: same state at stock's
-// handler, at the same time. A statement that does start without a keyword, but is not ours, goes through the bank
-// and must arrive with the same state, later.
+// handler, at the same time. A statement that does start without a keyword, or a sum with an "@" that is no function,
+// but is not ours, goes through the bank and must arrive with the same state, later (timed from the first $0008).
 function atHandler(m, line) {
   const seen = [], inner = m.bus.cpuBus.fetch;
   let entered = null;
   m.bus.cpuBus.fetch = (addr, ir) => {
-    if (addr === 0x0008) entered = m.bus.ticks;
+    if (addr === 0x0008 && entered === null) entered = m.bus.ticks;      // a bank may send an error back to $0008
     if (addr === 0x0053 && entered !== null) {
       const s = m.cpu.state, word = (at) => m.bus.peek(at) | (m.bus.peek(at + 1) << 8);
       const { a, f, b, c, d, e, h, l, ix, iy, sp } = s;
@@ -212,7 +212,7 @@ function compareAtHandler(line) {
   const same = stock.length > 0 && stock.length === ours.length && stock.every((x, i) => x.state === ours[i].state);
   return { same, extra: same ? ours.map((x, i) => x.t - stock[i].t) : [], fired: fitted.hook.fired, detail: `${JSON.stringify(stock)} / ${JSON.stringify(ours)}` };
 }
-for (const line of ['{PRINT} *fill 5', '{LET} a=*5', '{CLS} *', '{INK} *5', '{PRINT} q', '{PRINT} 1/0', '{STOP}', '10 {LET}', '{PRINT} @', '{BEEP} 1', '{OPEN #}*', '{SAVE} *1', '{GO TO} 9999999']) {
+for (const line of ['{PRINT} *fill 5', '{LET} a=*5', '{CLS} *', '{INK} *5', '{PRINT} q', '{PRINT} 1/0', '{STOP}', '10 {LET}', '{BEEP} 1', '{OPEN #}*', '{SAVE} *1', '{GO TO} 9999999']) {
   const r = compareAtHandler(line);
   check(`hardware stays out, and the handler sees stock's state at stock's time: ${line}`, r.same && r.fired === 0 && r.extra.every((t) => t === 0), r.same ? `fired ${r.fired}, ${r.extra.join(' ')}` : r.detail);
 }
@@ -228,7 +228,7 @@ for (const line of ['{DEF FN} *', '{DEF FN} a*', '{ON ERR} *']) {
   const r = compareAtHandler(line);
   check(`the same stack as a "*" command, and the hardware still stays out: ${line}`, tops.length === 1 && tops[0] === 0x1AB9 && r.same && r.fired === 0 && r.extra.every((t) => t === 0), `top ${tops.map((t) => t.toString(16))}, fired ${r.fired}`);
 }
-for (const line of ['*zzq', '*', '@fill 1', '*filla 1', '5 {CLS}: *zzq 3', '{IF} 1 {THEN} *fi', '= 1']) {
+for (const line of ['*zzq', '*', '@fill 1', '*filla 1', '5 {CLS}: *zzq 3', '{IF} 1 {THEN} *fi', '= 1', '{PRINT} @', '{PRINT} @nope']) {
   const r = compareAtHandler(line);
   check(`not ours, passed on with stock's state: ${line}`, r.same && r.fired > 0, r.same ? `${r.extra.join(' ')} T-states later` : r.detail);
 }

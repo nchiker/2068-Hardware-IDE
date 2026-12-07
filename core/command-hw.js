@@ -1,7 +1,7 @@
 // The "*" command hardware (INVENTED; docs/FOUNDATIONS.md, docs/COMMANDS.md). The stock ROM stays as it is.
 // It watches the addresses the processor fetches instructions from. It has its own switch that shows a command ROM
 // bank over slot 1 (register $32: the bank, 0 up; $FF stock), so nothing a program has left in the slot registers
-// can change what the banks switch to. It brings command bank 0 in through two "doors" only:
+// can change what the banks switch to. It brings a command bank in through "doors" only. The first two:
 //   door 1  a statement started with something that is not a keyword: stock's "JP C" at $1A73. The fetch there is
 //           noted, forgotten if the next instruction is the one after ($1A76: not taken), and otherwise acted on
 //           at the next $0008 (stock's error entry): the three bytes there read "JP $2000" until the fetch from
@@ -9,6 +9,18 @@
 //   door 2  a fetch at $3D00, the first byte of stock's character set: letter shapes, which stock reads and does
 //           not run. A command calls a stock routine with $3D00 as the place to return to. Nothing is patched: the
 //           bank has its own instructions there. An error in the routine goes to stock as usual.
+// The function door (step J; docs/STEP_J_PLAN.md sections 2 and 9): "@name" in a sum. Stock's evaluator reaches "JP C,$1BED" at $2AAD with a
+// character it does not know. Plain syntax errors come this way too (and a bare CAT's), so the hardware keeps one bit, "the character was @":
+// the evaluator reads every character it looks at with the LD A,(HL) at $001B (RST $18) or $007B (RST $20), and the hardware takes the data
+// of that read. At $2AAD the note becomes that bit; it is forgotten if the next instruction is the one after ($2AB0: not taken), and otherwise
+// acted on at the next $0008, as door 1: "JP $2018" shows there until the fetch from $2018 (bank 0). So no error without an "@" ever brings
+// the hardware in. The bank checks the "@" and the name; what is not a function it sends back to $0008, the note spent, so the words door
+// below or stock takes it. Limit: a program's own IM 2 routine that uses RST $18 or $20 between the read and $2AAD could change the bit
+// (not seen, not tested); stock's interrupt does not. This door keeps the note of a CAT, FORMAT, MOVE or ERASE below, and so does door 2
+// (a function's stock calls come back through it): a function is only part of a statement. (So a "*" command whose number reads PEEK
+// 6470-6473 and then fails goes to stock by way of bank 3: the same report.)
+// In an FPGA: two address comparisons and one data comparison ($40) for the bit, two comparisons for $2AAD and $2AB0, one note bit and one
+// more target for the patch at $0008.
 // Doors count only while the stock HOME ROM fills the first 16K. Entering: bank 0 shows and the chosen register
 // number is remembered.
 // Leaving (register $31): the switch is off AND the chosen register is as it was, in one write. Written outside a
@@ -30,14 +42,14 @@
 //
 // How it could be built in an FPGA: comparisons on the address during instruction fetches, a few bits of state,
 // a byte to remember the register number, 256 bytes of on-chip RAM, and logic that puts three bytes of its own on
-// the data bus (door 1 only) while the ROM is kept from answering. NOT designed or measured in an FPGA. Not tried on a Pi 400.
+// the data bus (at a patched address) while the ROM is kept from answering. NOT designed or measured in an FPGA. Not tried on a Pi 400.
 "use strict";
 
 import { STOCK } from './mapper.js';
 
-export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 2;
+export const COMMAND_PART_BIT = 6, COMMAND_VERSION = 3;
 export const CMD = { door: 0x30, leave: 0x31, bank: 0x32, index: 0x33, data: 0x34, banks: 0x35, version: 0x36 };
-export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5, words: 6, open: 7 };
+export const DOOR = { statement: 1, stock: 2, channel: 3, close: 4, tape: 5, words: 6, open: 7, function: 8 };
 export const TRAP = 0x0008, ENTRY = 0x2000, RETURN_DOOR = 0x3D00;
 // Channels (docs/MACHINE_PLAN.md 2.9, docs/CHANNELS_REVIEW.md): a channel record's output and input addresses are
 // these two font bytes of the space letter (stock never fetches there); bank 0 has a JP at each. CLOSE on any
@@ -78,6 +90,10 @@ export const OPEN_NOTE = 0x146C, OPEN_DOOR = 0x146E, OPEN_SKIP = 0x1472, OPEN_EN
 export const ERROR_READ = 0x0055;
 // Stock's "statement does not start with a keyword" jump, and the instruction after it.
 export const NOT_A_WORD = 0x1A73, WAS_A_WORD = 0x1A76;
+// The evaluator's "not a character I know" jump, the instruction after it, and where bank 0 takes it ($2018 is also WORDS_CAT, in bank 3,
+// which is how it is watched). CHAR_READS: the two LD A,(HL) with which stock reads a character of BASIC (RST $18, RST $20).
+export const FN_NOTE = 0x2AAD, FN_SKIP = 0x2AB0, FN_ENTRY = 0x2018;
+export const CHAR_READS = [0x001B, 0x007B], AT_SIGN = 0x40;
 const JP = 0xC3;
 
 // mapper: the added-memory part holding the command banks. doors: the door part (core/doors.js), which watches the
@@ -87,14 +103,14 @@ export function createCommandHardware({ mapper, doors }) {
   let bus, ports = null;
   let noted = false, inside = false, door = 0, saved = 0, index = 0;
   // The three bytes put over a HOME address until the fetch from their target: { at, target }, or null.
-  let patch = null, from = null, patched = null, chunk0 = null, word = false, openNote = false;
+  let patch = null, from = null, patched = null, chunk0 = null, word = false, openNote = false, fnNote = false, atSign = false;
   // Armed: 0, or the letter of the device the name began with ("c", "t", "m"). names: the first two bytes of the name copy; taking: the read hook is in.
   let armed = 0, count = 0, first = 0, taking = false, cpuRead = null;
-  const seen = { entries: [0, 0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
+  const seen = { entries: [0, 0, 0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
 
   const HOME_16K = 0b11;
   const stockInFirst16K = () => doors.homeIn(HOME_16K);
-  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; openNote = false; stopTaking(); };
+  const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; openNote = false; fnNote = false; atSign = false; stopTaking(); };
   const LETTERS = { 0x63: 0x63, 0x43: 0x63, 0x74: 0x74, 0x54: 0x74, 0x6D: 0x6D, 0x4D: 0x6D };   // c, t, m in either case
   function stopTaking() { if (taking) { bus.cpuBus.read = cpuRead; taking = false; } }
   // The data of a read is what the data bus carries: the first two reads of the name copy.
@@ -122,12 +138,13 @@ export function createCommandHardware({ mapper, doors }) {
   function enter(which, at = 0, target = 0, bank = 0) {
     door = which;
     noted = false;
-    word = false;
+    fnNote = false;
+    if (which !== DOOR.function && which !== DOOR.stock) word = false;      // a function inside CAT or ERASE keeps their note
     seen.entries[which]++;
     saved = ports?.selected ?? 0;
     inside = true;
     patch = which === DOOR.statement ? { at: TRAP, target: ENTRY } : which === DOOR.close ? { at: CLOSE_DOOR, target: CLOSE_ENTRY }
-      : which === DOOR.tape || which === DOOR.words || which === DOOR.open ? { at, target } : null;
+      : which === DOOR.tape || which === DOOR.words || which === DOOR.open || which === DOOR.function ? { at, target } : null;
     mapper.showCommand(bank);                                 // remaps: mapMemory below puts the three bytes in
   }
 
@@ -140,7 +157,12 @@ export function createCommandHardware({ mapper, doors }) {
     else if (addr === WAS_A_WORD) noted = false;
     else if (addr === TRAP) {
       if (noted && stockInFirst16K()) enter(DOOR.statement);
+      else if (fnNote && stockInFirst16K()) enter(DOOR.function, TRAP, FN_ENTRY);
       else if (word && stockInFirst16K() && mapper.romBanks > TAPE_BANK) enter(DOOR.words, TRAP, WORDS_ENTRY, TAPE_BANK);
+    } else if (addr === FN_NOTE) {
+      fnNote = stockInFirst16K() && atSign;
+    } else if (addr === FN_SKIP) {
+      fnNote = false;
     } else if (addr === OPEN_NOTE) {
       openNote = stockInFirst16K();
     } else if (addr === OPEN_SKIP) {
@@ -191,7 +213,10 @@ export function createCommandHardware({ mapper, doors }) {
     attach(b) {
       bus = b;
       bus.watchReads(WORD_OFFSETS, () => { if (doors.homeIn(0b01)) word = true; });
-      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, WORDS_ENTRY, WORDS_CAT, WORDS_ERASE, OPEN_NOTE, OPEN_DOOR, OPEN_SKIP, OPEN_ENTRY, STATEMENT_START, CAT_WORD, ERASE_WORD, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE], home: 0, fn: fetched });
+      doors.add({ at: [TRAP, ENTRY, RETURN_DOOR, NOT_A_WORD, WAS_A_WORD, CHANNEL_OUT, CHANNEL_IN, CLOSE_DOOR, CLOSE_ENTRY, ERROR_READ, W_TAPE, R_TAPE, TAPE_W_ENTRY, TAPE_R_ENTRY, TAPE_S_ENTRY, TAPE_P_ENTRY, WORDS_ENTRY, WORDS_CAT, WORDS_ERASE, OPEN_NOTE, OPEN_DOOR, OPEN_SKIP, OPEN_ENTRY, STATEMENT_START, CAT_WORD, ERASE_WORD, SLVM, NAME_COPY, NAME_DONE, SAVE_MESSAGE, SAVE_PAUSE, FN_NOTE, FN_SKIP], home: 0, fn: fetched });
+      // A door of its own: these are the busiest addresses of BASIC and must not walk the chain in fetched. The instruction there is
+      // LD A,(HL), so the byte at HL is the data its read carries (an FPGA takes it off the data bus).
+      doors.add({ at: CHAR_READS, home: 0b01, fn: () => { const { h, l } = bus.cpu.state; atSign = bus.peek((h << 8) | l) === AT_SIGN; } });
     },
     mapMemory(map) {
       chunk0 = map.read[0];
