@@ -117,6 +117,26 @@ The 2068's `c:` files live in one folder on a **separate small FAT partition** (
 4. **Copy files in or out** with any computer: plug the card's partition in; names are FAT 8.3 (capitals shown whatever the case on disk; anything else is skipped by DIR). Check: open the **Media** tab, the files show; `curl -H 'X-TS2068: 1' http://127.0.0.1:8068/pi/files` on the Pi.
 Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; FAT has no journal and a rename there is not known to be crash-safe; **not measured, not tried on FAT or a Pi 400**). The step-E2 tests ran on the build computer's own file system.
 
+## The trial kit (step L; **not tried on a Pi 400**)
+Run on the development computer; owner's lines in `PI_TRIAL_CHECKLIST.md`, plan `STEP_L_PLAN.md`.
+```
+node tools/pi-kit.mjs check            reads only: card, kiosk, debugging, what a copy would change in pi/labwc
+node tools/pi-kit.mjs copy             the committed lab onto the card, verified, then the Pi restarts
+node tools/pi-kit.mjs back [--orig]    the previous copy (--orig: the one found before the first copy), then restart
+node tools/pi-kit.mjs demos [id...]    speed page, idle, each demo measured; out/pi-trial/DATE-TIME/report.md; restart
+node tools/pi-kit.mjs show ID          one demo on the Pi's screen, left there (debugging stays on)
+node tools/pi-kit.mjs off              restart: debugging off, checked
+   --pi user@host (or inbox/pi-host)   --key FILE   --seconds N   --local (this computer stands in; says so)
+```
+- **Card:** only the folders `2068-Hardware-IDE`, `.new`, `.old`, `.swap` and `.orig` (the copy found before the first kit
+  copy, never removed) on `/boot/firmware`. The system, the logo, the overlay and the boot files are not touched.
+- **Debugging** (for `demos` and `show`): `pi/labwc/autostart` gives Chromium the debugging port only while
+  `/run/ts2068-debug` exists. `/run` is memory, so a restart or a power cycle ends it. The kit reaches the port through
+  an ssh tunnel that listens on this computer only. While it is on, any program on the Pi or on this computer could drive
+  the page.
+- **A report is not a verdict:** its pictures are what the page drew, not what the monitor shows; picture, sound and keys
+  are for the owner.
+
 ## Speed (step H)
 `*speed`, `$08`/`$09` and the slow door are machine features (a 2068 program sees them the same in the browser, on a Pi 400 and in an FPGA); nothing is Pi-only. On a Pi 400 the top speeds stay optional: whether 8x runs at full speed needs a measurement with `tests/bench.mjs` (the earlier Pi figure above was 0.8x at 8x, **before** the slow door; the door adds one test per fetch above 1x and nothing at 1x). The Speed demo and `tests/speed-door-speed.mjs` print the loop's frames at each speed. **Not tried on a Pi 400.**
 

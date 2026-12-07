@@ -1,4 +1,4 @@
-# Step L: Pi 400 trial kit (plan, 2026-12-07; reviewed and cut down the same day; not built, **not tried on a Pi 400**)
+# Step L: Pi 400 trial kit (plan, 2026-12-07; reviewed and cut down the same day; built the same day, L1-L3, see `STATUS.md`; **not tried on a Pi 400**)
 
 Goal (`RUNBOOK_AY_FN_DEMOS.md` stage 4): the owner's first Pi session with this build is mostly watching and listening.
 No new machine hardware, so no FPGA note, demo or speed test is owed. **No change to the app, the OS, the boot logo, the
