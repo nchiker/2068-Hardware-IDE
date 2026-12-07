@@ -113,6 +113,8 @@ const TESTS = {
   'media': test(CORE),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
+  'sound2-mix': test(['app/tsrun', 'tests/lib.mjs', 'tests/sound-lib.mjs']),
+  'sound2-speed': alone(test([...CORE, 'app/tsrun', 'roms', 'tests/sound-lib.mjs'])),
   'speed-regs': test(CORE),
   'speed-door-speed': alone(test([...TYPED, 'demos', 'app/lab.js'])),
   'speed-cmd': test([...TYPED]),

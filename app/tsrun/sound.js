@@ -1,6 +1,9 @@
 // From TSRun by Josef Jelínek (https://github.com/josef-jelinek/TSRun), used with permission.
-// Copied unchanged from the nchiker/TSRun fork at 6ccf56e, below this header. NOT covered by this project's MIT
+// Copied from the nchiker/TSRun fork at 6ccf56e, below this header. NOT covered by this project's MIT
 // licence: see CREDITS.md.
+// One change from TSRun's, marked "second AY" in pushSound: this project's invented second AY (core/sound.js) is
+// added to the first chip's A, B and C before they are sent, so both chips sit in the same three places (mono or
+// stereo) at the same level. The worklet, unchanged, limits the output to full scale.
 // Output weights for the near, centre and far channel positions. The TS 2068
 // sums the three PSG outputs into one analog path, so mono is what the hardware
 // does and the spread is only a listening convenience. Both sets total 1.5 per
@@ -302,6 +305,15 @@ export function pushSound(sfx, chunk) {
         samples[at + 1] = chunk.a[i];
         samples[at + 2] = chunk.b[i];
         samples[at + 3] = chunk.c[i];
+    }
+    // second AY (not TSRun's): its channels add to the same places.
+    if (chunk.a2 !== undefined) {
+        for (let i = 0; i < n; i += 1) {
+            const at = i * 4;
+            samples[at + 1] += chunk.a2[i];
+            samples[at + 2] += chunk.b2[i];
+            samples[at + 3] += chunk.c2[i];
+        }
     }
     sfx.queuedSamples += n;
     sfx.sentSamples += n;

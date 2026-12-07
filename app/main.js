@@ -142,7 +142,8 @@ function runFrame({ show = true, hear = true } = {}) {
   const chunk = machine.sound.take();
   if (!chunk.n) return;
   stats.samples += chunk.n;
-  for (let i = 0; i < chunk.n; i += 16) if (chunk.a[i] > 0.01 || chunk.b[i] > 0.01 || chunk.c[i] > 0.01 || chunk.ula[i] > 0.01) { stats.audible++; break; }
+  const loudAt = (i) => [chunk.ula, chunk.a, chunk.b, chunk.c, chunk.a2, chunk.b2, chunk.c2].some((channel) => channel?.[i] > 0.01);
+  for (let i = 0; i < chunk.n; i += 16) if (loudAt(i)) { stats.audible++; break; }
   if (hear && sfx && soundIsRunning(sfx)) pushSound(sfx, chunk);
 }
 
