@@ -6,6 +6,8 @@
 ;   *pan #n,columns                    move them right (left if negative)
 ; And one word that is not about windows (step I, docs/STEP_I_PLAN.md):
 ;   *sound chip,register,value[;register,value]...   chip 1 is stock's AY, chip 2 the second one
+; And the DMA's word (step M, docs/STEP_M_PLAN.md):
+;   *dma sbank,saddress,tbank,taddress,length   banks: 255 the 2068's memory, 0-223 added, 256-319 video, 254 fill
 ; PRINT #n carries INK, PAPER, FLASH, BRIGHT, INVERSE, OVER, AT, TAB, "," and ENTER; a window keeps its colours.
 ; A full window scrolls silently, the new line waiting for the next letter (as the QL). INPUT #n: "J Invalid I/O
 ; device" (window input is not built). The chip keeps each window's place, cursor and colours (its window records);
@@ -62,6 +64,8 @@ names:  db "cls",0
         dw copycmd
         db "sound",0            ; step I
         dw soundcmd
+        db "dma",0              ; step M
+        dw dmacmd
         db 0
 
 ; ---- reading the statement ---------------------------------------------------------------------------------------
@@ -1565,6 +1569,129 @@ soundcmd:
 .done:  pop af
         call ends
         DONE
+
+; ---- *dma sbank,saddress,tbank,taddress,length (step M) ----------------------------------------------------------
+; All five numbers are read and checked before the part is written. "B" a number or bank code out of range, or (the
+; part's error 2) a range past the end; "J" (its error 1) the start is in memory that is not fitted.
+dmacmd: NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        NUMBER
+        call ends
+        call take16
+        push bc                 ; the length
+        call take16
+        push bc                 ; the target address
+        call take16             ; BC = the target bank
+        pop de
+        call dmaplace
+        cp P_FILL
+        jp z,outofrange         ; fill is a source only
+        push de                 ; the target's low 16 bits
+        ld b,a
+        push bc                 ; B its place, C its high byte
+        call take16
+        push bc                 ; the source address
+        call take16             ; BC = the source bank
+        pop de
+        call dmaplace
+        ld b,a                  ; B the source's place, C its high byte, DE its low 16 bits
+        DMASTART
+        call dmaout             ; bytes 0-3
+        pop bc
+        pop de
+        call dmaout             ; bytes 4-7
+        pop de                  ; the length
+        ld a,e
+        out (DATA),a
+        ld a,d
+        out (DATA),a
+        xor a
+        out (DATA),a
+        out (DATA),a            ; byte 11
+        DMARUN
+        ld a,DMAINDEX
+        out (SELECT),a
+        ld a,12
+        out (DATA),a
+        ld a,DMABYTE
+        call getreg             ; the error code
+        or a
+        jr z,.done
+        cp 2
+        jp z,outofrange
+        jp refused
+.done:  DONE
+; A whole number 0-65535 off the calculator's stack into BC, else "B".
+take16: call fp2bc_sub
+        jp c,outofrange
+        jp nz,outofrange
+        ret
+; Bank code BC and address DE: A = the DMA's place, C and DE = its 24-bit address (C the high byte). "B" if the code, an
+; address in the 2068's memory below 16384 or a fill value over 255 is out of range. Loses HL.
+dmaplace:
+        ld a,b
+        or a
+        jr z,.byte
+        dec a                   ; 256-319: video bank C
+        jp nz,outofrange
+        ld a,c
+        cp 64
+        jp nc,outofrange
+        ld h,P_VIDEO
+        jr .banked
+.byte:  ld a,c
+        cp 255
+        jr z,.own
+        cp 254
+        jr z,.fill
+        cp 224
+        jp nc,outofrange
+        ld h,P_ADDED
+.banked:                        ; C x 8192 + DE
+        ld a,c
+        rrca
+        rrca
+        rrca
+        ld c,a
+        and $1F
+        ld l,a                  ; the high byte
+        ld a,c
+        and $E0
+        add a,d
+        ld d,a
+        ld a,l
+        adc a,0
+        ld c,a
+        ld a,h
+        ret
+.own:   ld a,d
+        cp $40
+        jp c,outofrange
+        ld c,0
+        ld a,P_STOCK
+        ret
+.fill:  ld a,d
+        or a
+        jp nz,outofrange
+        ld c,0
+        ld a,P_FILL
+        ret
+; Four bytes of the transfer: place B, address C:DE, low byte first. Loses A.
+dmaout: ld a,b
+        out (DATA),a
+        ld a,e
+        out (DATA),a
+        ld a,d
+        out (DATA),a
+        ld a,c
+        out (DATA),a
+        ret
 
         STOCKSUBS_FAST
         TAKESIGNEDSUB

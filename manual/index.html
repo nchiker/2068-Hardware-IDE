@@ -37,6 +37,7 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#put">*PUT</a>
 <a href="#get">*GET</a>
 <a href="#fill">*FILL</a>
+<a href="#dma">*DMA</a>
 <a href="#box">*BOX</a>
 <a href="#copy">*COPY</a>
 <a href="#window">*WINDOW</a>
@@ -139,7 +140,7 @@ INK 2: PRINT "ORANGE"</pre>
 
 <h3 id="put">*PUT</h3>
 <pre class="syn">*PUT n</pre>
-<p>Copies the stock screen (6,912 bytes) into added-memory bank <i>n</i>.</p>
+<p>Copies the stock screen (6,912 bytes) into added-memory bank <i>n</i>. The <a href="#dma">DMA</a> does the copy, from the 2068's own memory at 16384 (not what a program may have paged there).</p>
 <p><b>Limits.</b> n is 0 up to the last bank fitted: 0 to 15 with the 128K memory, 0 to 63 with 512K. A bank that is not fitted, or no added memory: <b>J Invalid I/O device</b>. n below 0 or over 255: <b>B Integer out of range</b>. It works in every mode and needs no SCLD 2. It copies the stock screen only, not an SCLD 2 picture.</p>
 <pre>PRINT "HELLO"
 *PUT 0
@@ -150,7 +151,7 @@ CLS
 <pre class="syn">*GET n</pre>
 <p>Brings the screen back from bank <i>n</i>.</p>
 <p><b>Limits.</b> A bank that <code>*PUT</code> has not filled: <b>8 End of file</b>. The screen is not changed. Same limits as <code>*PUT</code>: <b>J</b> for a bank not fitted (15 is the last with 128K), <b>B</b> for 256 or more.</p>
-<p>60 <code>*GET</code> take 3.9 s at 1x in the simulator (Demos tab, Screens in memory; from <code>docs/COMMANDS.md</code>, not re-run for this page).</p>
+<p>60 <code>*GET</code> in a loop take about 0.55 s at 1x in the simulator (the copy is done by the DMA). Not tried on a Pi 400.</p>
 <pre>*GET 7</pre>
 <p>On a fresh machine this reports <b>8 End of file</b>.</p>
 
@@ -159,6 +160,22 @@ CLS
 <p>Fills the colour bytes of the stock screen with <i>n</i>. A small command the tests use.</p>
 <p><b>Limits.</b> n is 0 to 255. Over 255 or below 0: <b>B Integer out of range</b>. It needs no SCLD 2 and works in every mode.</p>
 <pre>*FILL 40</pre>
+
+<h3 id="dma">*DMA</h3>
+<pre class="syn">*DMA sbank,saddress,tbank,taddress,length</pre>
+<p>Copies <i>length</i> bytes from one memory to another, or fills with a byte. A part of the machine called the DMA does it: the processor waits, at most 0.6 ms at a time. Invented hardware: a TS2068 has none.</p>
+<table>
+<tr><th>Bank</th><th>Means</th><th>Address</th></tr>
+<tr><td>255</td><td>the 2068's own memory</td><td>16384 to 65535</td></tr>
+<tr><td>0 to 223</td><td>added memory, banks as <code>*PUT</code> counts them</td><td>0 to 65535, going on into the next banks</td></tr>
+<tr><td>256 to 319</td><td>video memory: picture 0 starts at 256, picture 1 at 280</td><td>0 to 65535, the same way</td></tr>
+<tr><td>254</td><td>fill (from only)</td><td>the byte, 0 to 255</td></tr>
+</table>
+<p><b>Limits.</b> length is 0 to 65535. A number outside the table, or a copy that would run past the end of its memory: <b>B Integer out of range</b>. A start in memory that is not fitted: <b>J Invalid I/O device</b>. A refused command moves nothing. Copies that overlap come out right. A copy into video memory is not seen by <code>POINT</code> or <code>SCREEN$</code> in modes 1 and 2.</p>
+<pre>PRINT "KEPT": *DMA 255,16384,0,0,6912
+*DMA 0,0,255,16384,6912
+*DMA 254,255,255,16384,2048</pre>
+<p>The first line keeps the screen in bank 0. The second brings it back. The third makes the top third solid.</p>
 
 <h3 id="box">*BOX</h3>
 <pre class="syn">*BOX x,y,w,h</pre>
@@ -487,8 +504,8 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <p>The reports are stock's.</p>
 <table>
 <tr><th>Report</th><th>When</th></tr>
-<tr><td>B Integer out of range</td><td>a value over 255 or below 0, a mode over 6, a stream over 15, a window outside the screen, a part over 4, <code>AT</code> outside a window</td></tr>
-<tr><td>J Invalid I/O device</td><td>no SCLD 2, a bank not fitted or no added memory, a command used in mode 0, streams 0 to 3 for <code>*WINDOW</code>, a seventh window, a stream that is not an open window of ours, <code>INPUT #n</code> on a window, <code>*SAVE</code> screen in mode 0 or in modes 3 to 6</td></tr>
+<tr><td>B Integer out of range</td><td>a value over 255 or below 0, a mode over 6, a stream over 15, a window outside the screen, a part over 4, <code>AT</code> outside a window, a <code>*DMA</code> number out of range or a copy past the end of a memory</td></tr>
+<tr><td>J Invalid I/O device</td><td>no SCLD 2, a bank not fitted or no added memory, a <code>*DMA</code> start in memory not fitted, a command used in mode 0, streams 0 to 3 for <code>*WINDOW</code>, a seventh window, a stream that is not an open window of ours, <code>INPUT #n</code> on a window, <code>*SAVE</code> screen in mode 0 or in modes 3 to 6</td></tr>
 <tr><td>O Invalid stream</td><td><code>PRINT #n</code> to a stream that is not open</td></tr>
 <tr><td>K Invalid color</td><td><code>INK</code> or <code>PAPER</code> above the mode's range</td></tr>
 <tr><td>8 End of file</td><td><code>*GET</code> from a bank <code>*PUT</code> has not filled</td></tr>

@@ -72,11 +72,13 @@ names:  db "sprite",0           ; step G: the words a game calls every frame com
 put:    BANKNUMBER
         ld h,0
         OPENWINDOW
-        ld e,0                  ; DE = the window
-        ld hl,SCREEN
-        ld bc,SCREENBYTES
-        ldir
-copied: ld hl,marker            ; DE is just after the saved screen
+        ld b,0
+        call dmascreen          ; the screen to the bank
+        ld a,d
+        add a,high SCREENBYTES
+        ld d,a
+        ld e,low SCREENBYTES    ; DE = just after the saved screen, in the window
+        ld hl,marker
         ld bc,MARKERBYTES
         ldir
         CLOSEWINDOW
@@ -102,10 +104,8 @@ get:    BANKNUMBER
         djnz .look
 .done:  pop de
         jr nz,empty             ; flags: from the last compare (INC and DJNZ leave Z alone)
-        ld hl,SCREEN
-        ex de,hl                ; from the window to the screen
-        ld bc,SCREENBYTES
-        ldir
+        ld b,1
+        call dmascreen          ; the bank to the screen
         CLOSEWINDOW
         DONE
 empty:  CLOSEWINDOW
@@ -122,6 +122,56 @@ fill:   NUMBER
         DONE
 
 marker: db "SCR1"
+
+; The screen (the 2068's own RAM at $4000, 6,912 bytes) to (B = 0) or from (B = 1) the start of added bank C, by the
+; DMA, which does not go through the slots. C is a fitted bank, so it cannot be refused. Keeps C and DE.
+dmascreen:
+        push de
+        ld a,c
+        rrca
+        rrca
+        rrca
+        ld e,a                  ; bank x 8192: middle byte E and $E0, high byte E and $1F
+        DMASTART
+        bit 0,b
+        jr nz,.get
+        call .screen
+        call .bank
+        jr .length
+.get:   call .bank
+        call .screen
+.length:
+        xor a
+        out (DATA),a
+        ld a,high SCREENBYTES
+        out (DATA),a
+        ASSERT low SCREENBYTES == 0
+        xor a
+        out (DATA),a
+        out (DATA),a            ; byte 11
+        DMARUN
+        pop de
+        ret
+.screen:
+        xor a
+        out (DATA),a            ; place 0
+        out (DATA),a
+        ld a,high SCREEN
+        out (DATA),a
+        xor a
+        out (DATA),a
+        ret
+.bank:  ld a,P_ADDED
+        out (DATA),a
+        xor a
+        out (DATA),a
+        ld a,e
+        and $E0
+        out (DATA),a
+        ld a,e
+        and $1F
+        out (DATA),a
+        ret
 
 ; ---- *box and *copy in modes 3-6 (step D3) -----------------------------------------------------------------------------
 ; Bank F2 far-calls these when the SCLD 2 shows mode 3-6, with the statement read and its numbers on the calculator's

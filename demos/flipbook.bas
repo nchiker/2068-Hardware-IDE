@@ -1,7 +1,7 @@
 100 REM ---- the code for classic MOVE ----
 110 CLEAR 32767: LOAD ""CODE
 200 REM ---- set up: the 8 corners v of a cube, a b c = -1 or 1 ----
-210 LET pages=6: LET turns=8
+210 LET pages=6: LET turns=8: LET gets=32
 220 LET tilt=.5: LET costilt=COS tilt: LET sintilt=SIN tilt
 230 DIM a(8): DIM b(8): DIM c(8): DIM x(8): DIM y(8)
 240 LET b$="                                "
@@ -35,13 +35,13 @@
 600 REM ---- play from memory with *GET ----
 610 PAUSE 60: *GET 0: PAUSE 90
 620 LET start=@FRAMES
-630 FOR t=1 TO turns
+630 FOR t=1 TO gets
 640 FOR p=0 TO pages-1
 650 *GET p
 660 NEXT p
 670 NEXT t
 680 LET frames=@FRAMES-start
-690 LET rateget=INT (pages*turns*60/frames)
+690 LET rateget=INT (pages*gets*60/frames)
 700 REM ---- play with classic MOVE (no new word) ----
 710 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
 720 PAUSE 120: ON ERR GO TO 9900

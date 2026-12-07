@@ -54,7 +54,7 @@ if (only('flipbook')) {
   check('... a page and its copy have the same drawing (only the caption row differs)', sameBody === 6 && !bank(m, 0).equals(bank(m, 8)), `${sameBody} of 6`);
   check('... the page marks seen while *GET played: at least 5 of the 6; while MOVE played: at least 5', marks.get.size >= 5 && marks.move.size >= 5, `${[...marks.get]} / ${[...marks.move]}`);
   const rates = [...screen.matchAll(/(\d+) pages a second/g)].map((r) => Number(r[1]));
-  check('... both rates are on the screen: *GET 10-20 a second, MOVE 5-12', rates.length === 2 && rates[0] >= 10 && rates[0] <= 20 && rates[1] >= 5 && rates[1] <= 12, rates.join());
+  check('... both rates are on the screen: *GET 45-60 a second (it copies by the DMA), MOVE 5-12', rates.length === 2 && rates[0] >= 45 && rates[0] <= 60 && rates[1] >= 5 && rates[1] <= 12, rates.join());
   check('... it says the rates were timed by @frames', /Timed by @frames: 60 a second/.test(screen), screen.slice(-200));
   check('... slot 5 is stock at the end', allStock(m));
   check('... it loaded from c: (FLIPBOOK.TAP is there) with no "Start tape" and no key', m.added.storage.host.get('FLIPBOOK.TAP')?.length > 3000 && !/Start tape/.test(screen));

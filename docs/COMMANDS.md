@@ -7,7 +7,7 @@ Pi 400 or been designed in an FPGA.**
 ## The commands (names are Claude's choice in this step; the owner may change them)
 | Command | Does | Bank |
 |---|---|---|
-| `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n | 0 |
+| `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n (by the DMA since step M) | 0 |
 | `*GET n` | bring it back. A bank `*PUT` has not filled: "8 End of file", nothing changed | 0 |
 | `*FILL n` | fill the screen's colour bytes with n (a small command the tests use) | 0 |
 | `*MODE m` | the screen: 0 stock, 1 = 256x192 in 16 colours, 2 = in 256, 3-4 = text in 64x24, 5-6 = text in 64x48 (step D2). Both screens are cleared | 1 |
@@ -177,6 +177,29 @@ Invented. A second AY-3-8912 comes with the `*` commands (`$04` bit 2). The stoc
   a Pi 400; sound over HDMI there is untested.
 - **FPGA:** `FPGA_ARCHITECTURE.md` 3.8.
 
+## `*dma`, the block copier (step M, built 2026-12-07) **[T `tests/dma-words.mjs`, `tests/dma.mjs`]**
+Invented (`DMA.md`). `*dma sbank,saddress,tbank,taddress,length` copies, or fills, without the processor's loop. Word in bank F2.
+
+| Bank | Means | Address |
+|---|---|---|
+| 255 | the 2068's own memory, whatever is paged over it | 16384-65535 |
+| 0-223 | added memory bank, as `*put` counts | 0-65535, counting on into the following banks |
+| 256-319 | video memory bank 0-63 (picture 0 starts at 256, picture 1 at 280) | 0-65535, the same way |
+| 254 | fill, source only | the byte, 0-255 |
+
+- `length` 0-65535. `*dma 255,16384,0,0,6912` keeps the screen in bank 0; `*dma 0,0,255,16384,6912` brings it back;
+  `*dma 254,255,255,16384,2048` fills the top third. Overlapping copies come out right. Nothing wraps.
+- **B Integer out of range:** a bank code or number outside the table (254 as a target, an address in 255 below 16384,
+  a fill byte over 255, a length over 65535), or a range that runs past the end of its memory.
+  **J Invalid I/O device:** the start is in memory that is not fitted (on 128K, `*dma 254,0,15,8192,0` is J: bank 15
+  address 8192 is bank 16). All five numbers are checked first; a refused statement moves nothing.
+- The processor stops while the DMA copies, 0.6 ms at most at a time; the longest statement is about 9.3 ms of copying,
+  plus at most one wait for the drawing engine. No `BREAK` test.
+- A copy into video memory does not change stock memory (`POINT`, `SCREEN$` in modes 1 and 2 do not see it) nor the
+  cell records. `*copy` and `*box` are faster inside video memory (`DMA.md`).
+- `*put` and `*get` copy the screen by the DMA too (their window now carries only the mark): the screen copied is the
+  2068's own RAM at `$4000`, not what a program has paged there.
+
 ## The `@` functions (step J, built 2026-12-06) **[T `tests/functions.mjs` 135, `tests/functions-speed.mjs`, demo "Ask the machine"]**
 Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2) wherever a number can stand. The stock ROM is unchanged.
 
@@ -262,7 +285,7 @@ program set: `--fit tests/commands-fit.mjs` fits what the lab's "Classic + * com
 shows only that the hardware's watching does no harm there.
 
 ## Speed
-- The Flip book demo (Demos tab) times itself: `*GET` plays 13 pages a second and classic `MOVE "GET"` 9 a second in the simulator (about 14 and 9 measured earlier; not tried on a Pi 400). Demos that use `*` commands load from `c:` (the lab puts the tape there for you).
+- The Flip book demo (Demos tab) times itself: `*GET` plays 55 pages a second and classic `MOVE "GET"` 9 a second in the simulator (`*GET` was 13 before it copied by the DMA, step M; not tried on a Pi 400). Demos that use `*` commands load from `c:` (the lab puts the tape there for you).
   The video demo times 5 screens of text in mode 2.
 - Following the stock screen costs the 2068 no time (an invented rule: the chip's drawing takes none). Its cost to
   the simulator: Compare tab, "SCLD 2 following the stock screen".

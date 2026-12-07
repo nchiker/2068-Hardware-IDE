@@ -47,6 +47,11 @@ A refused transfer moves nothing and takes no time.
 - Before a go that touches video memory, what the watch has marked is drawn and the drawing engine is waited for.
 - Writing picture memory does not change cell records.
 
+## From BASIC
+`*dma sbank,saddress,tbank,taddress,length` (`COMMANDS.md`): banks 255 (own memory, 16384-65535), 0-223 (added),
+256-319 (video), 254 (fill). B for a number out of range or a range past the end; J for a start in memory that is not
+fitted. `*put` and `*get` copy the screen by the part.
+
 ## Machine code
 `demos/dma.inc` has `dmarun`: HL points at the 12 bytes; carry set if refused. It does not look at the keys: for more
 than about 64K (16M would be 4,096 goes, about 2.4 s) read them between goes.

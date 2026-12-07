@@ -3,6 +3,33 @@
 
 SELECT    equ $27
 DATA      equ $2F
+; The DMA (core/dma.js, docs/DMA.md): bank F2's *dma, bank F0's *put and *get.
+DMASTAT   equ $F1               ; read: bit 0 MORE; write 1: go
+DMAINDEX  equ $F2
+DMABYTE   equ $F3               ; 0-11 the transfer (source place, address, target place, address, length, 0), 12 the error
+P_STOCK   equ 0                 ; places: the 2068's own RAM, added memory, video memory, fill
+P_ADDED   equ 1
+P_VIDEO   equ 2
+P_FILL    equ 4
+; The next bytes written to DATA are the DMA's transfer, from byte 0. Loses A.
+        MACRO DMASTART
+        ld a,DMAINDEX
+        out (SELECT),a
+        xor a
+        out (DATA),a
+        ld a,DMABYTE
+        out (SELECT),a
+        ENDM
+; Go until there is no MORE (the processor stops during each go; interrupts are served between them). Loses A.
+        MACRO DMARUN
+        ld a,DMASTAT
+        out (SELECT),a
+.go:    ld a,1
+        out (DATA),a
+        in a,(DATA)
+        rrca
+        jr c,.go
+        ENDM
 IYDFSZ    equ $31               ; DF_SZ (23659), the lower screen's lines, from IY = 23610
 ROMBANK   equ $32               ; the command hardware's switch: the command bank over slot 1, 0 up
 LEAVEREG  equ $31
