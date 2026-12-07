@@ -9,7 +9,7 @@
 // The second AY (INVENTED; docs/STEP_I_PLAN.md, not part of TSRun): another AY-3-8912 on the same clock, registers
 // $80-$8F of the hardware register pair ($27/$2F), part bit 2. It is fitted with the "*" command hardware. Its port A
 // has nothing connected (reads $FF while an input). It goes quiet (register 7 = $FF) at every report, as stock's own
-// report path ($0EC8) does for the first chip, and at start-up (NEW). Changes from the TSRun-adapted code are the
+// report path ($0EC8) does for the first chip (so an envelope wave goes on, on either chip), and fully at start-up (NEW). Changes from the TSRun-adapted code are the
 // parts marked "second AY". How it could be built in an FPGA: docs/STEP_I_PLAN.md section 5. Not tried on a Pi 400.
 "use strict";
 
@@ -24,10 +24,12 @@ const AMPLIFIER_TAU_T = SOUND_HZ * 680000 * 20e-12;        // the amplifier's 68
 const TAPE_MIX = 0.25, CAPACITY = 8192;
 export const SECOND_AY_BIT = 2, SECOND_AY_BASE = 0x80;    // second AY: its part bit and first hardware register
 export const REPORT_PATH = 0x0EC8;                        // second AY: stock writes AY register 7 = $FF here
-const MIXER = 7, AMPLITUDE = 8, ALL_OFF = 0xFF, SOUND_OFF = 0x3F;   // second AY: mixer bits 0-5 off the tones and noise
+const MIXER = 7, AMPLITUDE = 8, ENVELOPE = 0x10, ALL_OFF = 0xFF, SOUND_OFF = 0x3F;   // second AY: mixer bits 0-5 off the tones and noise
 
-// Second AY: is a channel heard? A volume (or the envelope bit) in registers 8-10 with its tone or noise on.
-const sounding = (chip) => [0, 1, 2].some((ch) => (chip.regs[AMPLITUDE + ch] & 0x1F) !== 0 && (chip.regs[MIXER] & (9 << ch)) !== (9 << ch));
+// Second AY: is a channel making sound? Its volume on the envelope (which a repeating shape plays as a wave of its own,
+// with tone and noise off too), or a fixed volume with its tone or noise on.
+const onEnvelope = (chip, ch) => (chip.regs[AMPLITUDE + ch] & ENVELOPE) !== 0;
+const sounding = (chip) => [0, 1, 2].some((ch) => onEnvelope(chip, ch) || ((chip.regs[AMPLITUDE + ch] & 0x0F) !== 0 && (chip.regs[MIXER] & (9 << ch)) !== (9 << ch)));
 
 export function createSound() {
   const ay = createAy(AY_TICK_T, AMPLIFIER_TAU_T);
@@ -131,10 +133,17 @@ export function createSound() {
     },
     // Second AY: quiet at a report. Not a port write, so debuggers' logs of the first chip do not see it.
     reportSilence() { runTo(now(bus.ticks)); ayWriteReg(ay2, MIXER, ALL_OFF); },
-    // Second AY: quiet at start-up (NEW), both chips. The first chip is touched only if it is sounding, so that boot and
-    // an idle NEW stay exactly stock's (stock's own start-up reads register 7 and writes it back). It keeps its port A
-    // direction bit, which the joysticks are read through: only its tone and noise bits are set.
-    startupSilence() { device.reportSilence(); if (sounding(ay)) ayWriteReg(ay, MIXER, ay.regs[MIXER] | SOUND_OFF); },
+    // Second AY: quiet at start-up (NEW), both chips. The second has no stock to match: mixer off and volumes 0. The
+    // first chip is touched only if it is sounding, so that boot and an idle NEW stay exactly stock's (stock's own
+    // start-up reads register 7 and writes it back). It keeps its port A direction bit, which the joysticks are read
+    // through: only its tone and noise bits are set, and the volume of a channel on the envelope goes to 0.
+    startupSilence() {
+      device.reportSilence();
+      for (let ch = 0; ch < 3; ch++) ayWriteReg(ay2, AMPLITUDE + ch, 0);
+      if (!sounding(ay)) return;
+      ayWriteReg(ay, MIXER, ay.regs[MIXER] | SOUND_OFF);
+      for (let ch = 0; ch < 3; ch++) if (onEnvelope(ay, ch)) ayWriteReg(ay, AMPLITUDE + ch, 0);
+    },
     // The samples since the last call: n of each channel, valid until the next frame runs. a2, b2, c2 only with the second AY.
     take() { const n = filled; filled = 0; return { n, ...channels }; },
   };
