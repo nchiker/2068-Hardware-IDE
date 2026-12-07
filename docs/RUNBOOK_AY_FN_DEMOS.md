@@ -74,6 +74,13 @@ Goal: the owner's first Pi session is mostly watching and listening, not setting
 4. [ ] A one-page checklist for the owner: little typing, expected result beside each line.
 5. [ ] Opus review of the code. Full suite. Push. Nothing here is "tried on a Pi 400" until it has been.
 
+## Stage 5: FPGA board check (owner, 2026-12-06; research only, can run beside the others; buy nothing)
+Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2, figures from memory).
+1. [ ] Sonnet checks makers' pages for the Tang Nano 20K, ULX3S (ECP5-25) and an Artix-7 35T board: LUTs, block RAM,
+   outside RAM, HDMI, SD, PLL reach for 28.224 and 141.12 MHz, tools, price, availability. Each fact with its link;
+   what could not be checked says so. Result: `docs/FPGA_BOARD_CHECK.md`, with a recommendation.
+2. [ ] Main session checks it and corrects section 4.2 where it was wrong.
+
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
 - 2026-12-06: owner answered the function word questions (stage 2).
