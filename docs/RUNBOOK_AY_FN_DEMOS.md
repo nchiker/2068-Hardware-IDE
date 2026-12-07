@@ -85,12 +85,12 @@ Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2
 Spec: `docs/STEP_M_PLAN.md` (Opus-reviewed, owner answered). The Pi session uses `basic-video` (run the kit from a
 checkout of it), not this branch.
 1. [x] Plan, review, owner's answers.
-2. [ ] M1, then Opus mid review. M2, M3. Opus end review. Full suite. Push `dma`.
+2. [x] M1, then Opus mid review. M2, M3. Opus end review. Full suite. Push `dma`.
 
 ## Stage 7: split the tests (owner, 2026-12-07; branch `dma`)
 Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everything` at the end of each step.
-1. [ ] Parts 1-8, Opus review, `--everything` once (this also covers step M), push `dma`.
-2. [ ] Owner, 2026-12-07: "update main once it all passes": fast-forward `basic-video` and `main` to the passed commit
+1. [x] Parts 1-8, Opus review, `--everything` once (this also covers step M), push `dma`.
+2. [x] Owner, 2026-12-07: "update main once it all passes": fast-forward `basic-video` and `main` to the passed commit
    (fast-forward only; stop if it is not one) and push both.
 
 ## Log
@@ -122,4 +122,7 @@ Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everyt
   - Then STATUS and the plan, Opus review, `--everything`, push `dma`, fast-forward `basic-video` and `main` (stage 7).
   - Waiting for the owner: the Pi session (until `basic-video` moves it gets the version without DMA); typed tests for
     the `@` functions (`STEP_J_PLAN.md` section 5) and DMA (top of `STEP_M_END_REVIEW.md`).
-
+- 2026-12-07: Pi session done (`measurements/pi400-demos-2026-12-07.md`); new boot logo on the Pi. Test split finished and
+  reviewed; tests pass; pushed `dma`, `basic-video`, `main`. Next: DMA on the Pi (owner asked). Left for the owner: typed
+  tests of the `@` functions (`STEP_J_PLAN.md` section 5) and DMA (top of `STEP_M_END_REVIEW.md`). Open from the Pi: Speed
+  demo's panel advice in the kiosk; `c:` files not kept.
