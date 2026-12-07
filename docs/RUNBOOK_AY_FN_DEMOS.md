@@ -45,13 +45,13 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 1. [x] Main session writes `docs/STEP_J_PLAN.md`: the exact names and forms (are brackets needed with no argument?),
    the door, and the typed test.
 2. [x] **Opus review before building.** It edits the plan as above. Then show the owner the names and what changed.
-3. [ ] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
+3. [x] J1, **proof first:** `@` names with no argument and with one, in a command bank, through the real door:
    typed with real keys, stored, listed, run; errors, `BREAK`, `ON ERR`, interrupts. Stop if the ROM bytes would have
    to change or other "Nonsense" errors cannot be told apart. Main session checks it before J2.
-4. [ ] J2 the rest of the functions. J3 speed test (the cost of a call), docs, FPGA and Pi notes. Every part: stock
+4. [x] J2 the rest of the functions. J3 speed test (the cost of a call), docs, FPGA and Pi notes. Every part: stock
    comparisons match. Without the new hardware `@` is refused exactly as stock does.
-5. [ ] **Opus review after building.** It may change recommended aspects here too; the builder makes the fixes.
-6. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Push.
+5. [x] **Opus review after building.** It may change recommended aspects here too; the builder makes the fixes.
+6. [ ] (pushed 596d1e5; only the owner's own typed test is left) Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Push.
 
 ## Stage 3: step K, demos use the functions
 1. [ ] `demos/motion.bas`: the `*TOUCH 60000` + `PEEK 60000` lines (880, 1060, 9210, 9230) use the touch function.
@@ -89,3 +89,5 @@ Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2
 - 2026-12-06: owner: "sounds good, commit". **New session starts here:** (1) `basic-video` pushed 2026-12-06 (a2e8350), nothing to ask;
   (2) fix the stale roadmap table in `STATUS.md` (`light-worker`); (3) build step J with one Sonnet builder from
   `docs/STEP_J_PLAN.md` (reviewed; sections 7-8 say what is unproven), check after J1, Opus review at the end.
+- 2026-12-07: step J built, reviewed, fixed and pushed (596d1e5). Full suite 75 tests: ui-layout and storage-lab failed under
+  load, passed alone. Next: K, then L. The owner's typed test of J is open (`STEP_J_PLAN.md` section 5).
