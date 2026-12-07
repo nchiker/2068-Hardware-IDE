@@ -111,6 +111,11 @@ ones. Only the parts to connect them are listed, further down.
 | [Sipeed's own AliExpress store](https://sipeed.aliexpress.com/store/911876460) (linked from [Sipeed's wiki](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html)) | about 26 to 27 at launch ([Hackster](https://www.hackster.io/news/sipeed-launches-its-tang-nano-20k-fpga-dev-board-with-a-linux-demo-and-nes-emulator-bundle-ae3c972b2c39)); today's price not checked | not checked | cheapest from the maker |
 | [Spotpear](https://spotpear.com/shop/Sipeed-Lichee-Tang-Nano-20K-FPGA-GW2AR-18-QN88-GOAI-Gowin-HDMI-RISCV-Linux-Retro-Game-Open-Source.html) (page opened) | 31.90, "in stock"; the page does not say clearly which version | not listed | reseller |
 
+**Seen on a saved Amazon.com page, 2026-12-06:** [WayPonDEV kit](https://www.amazon.com/dp/B0C5XLBQ6C), 49.99 plus
+12.98 delivery, arriving 2027-01-08. Picture's shipping list: board with pins soldered, 2 USB-C data cables, 32 GB
+microSD card, breadboard, 2 PS2 game pads with adapter boards. No HDMI cable, jumper wires, speaker or keyboard parts.
+The machine's design does not use the game pads.
+
 No US distributor listing for the 20K was found. Suggestion (judgement): take Amazon if the soldered board is about 45
 or less, otherwise order from Sipeed.
 
