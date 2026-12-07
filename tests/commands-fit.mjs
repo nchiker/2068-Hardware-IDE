@@ -16,8 +16,8 @@ export default function fit() {
   let added = null;
   return {
     extra: [],
-    video(scld) {
-      const parts = fitNewParts({ scld, banks: ADDED_BANKS, scld2: true, commandRom: rom });
+    video(scld, sound) {
+      const parts = fitNewParts({ scld, sound, banks: ADDED_BANKS, scld2: true, commandRom: rom });
       added = parts.added;
       return parts.devices;
     },

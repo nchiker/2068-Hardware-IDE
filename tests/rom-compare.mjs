@@ -4,7 +4,7 @@
 //        [--log out/rom-compare.log] [--verbose] [--jobs N] [--full-control] [--extra-mutant home:OFFSET:BYTE]
 //        [--speed N]   the CANDIDATE's CPU at N times (1, 2, 4, 8; the reference stays at 1x); [--no-door] the slow door off on the candidate
 //        [--fit FILE.mjs]   extra hardware on the CANDIDATE only: default export () => ({ extra: devices, attach(machine),
-//        video?: (scld) => more devices })
+//        video?: (scld, sound) => more devices })
 // Exit: 0 same; 1 differences; 2 run not valid.
 "use strict";
 

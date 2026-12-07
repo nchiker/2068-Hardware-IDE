@@ -24,7 +24,7 @@ const allowed = (a) => (a >= 0x2000 && a < BANK_CODE_END) || COPIES.some(([x, y]
 
 function machine(fit) {
   const f = fit(), extra = [];
-  const m = createMachine({ homeRom, exRom, video: (scld) => { extra.push(...f.video(scld)); return scld; }, extra });
+  const m = createMachine({ homeRom, exRom, video: (scld, sound) => { extra.push(...f.video(scld, sound)); return scld; }, extra });
   f.attach(m);
   m.stray = [];
   const vr = m.added.videoRom;

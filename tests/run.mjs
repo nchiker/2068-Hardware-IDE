@@ -111,6 +111,8 @@ const TESTS = {
   'basic': test([...CORE, 'demos', 'tools']),
   'pi': test([...CORE, 'demos']),
   'media': test(CORE),
+  // Step I (docs/STEP_I_PLAN.md): the second AY.
+  'sound2': test([...TYPED, 'tests/sound-lib.mjs']),
   'speed-regs': test(CORE),
   'speed-door-speed': alone(test([...TYPED, 'demos', 'app/lab.js'])),
   'speed-cmd': test([...TYPED]),

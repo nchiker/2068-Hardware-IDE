@@ -5,6 +5,12 @@
 //
 // Sound keeps its own time in video T-states (4 master ticks, 3.528 MHz), so a faster CPU does not change
 // its pitch.
+//
+// The second AY (INVENTED; docs/STEP_I_PLAN.md, not part of TSRun): another AY-3-8912 on the same clock, registers
+// $80-$8F of the hardware register pair ($27/$2F), part bit 2. It is fitted with the "*" command hardware. Its port A
+// has nothing connected (reads $FF while an input). It goes quiet (register 7 = $FF) at every report, as stock's own
+// report path ($0EC8) does for the first chip, and at start-up (NEW). Changes from the TSRun-adapted code are the
+// parts marked "second AY". How it could be built in an FPGA: docs/STEP_I_PLAN.md section 5. Not tried on a Pi 400.
 "use strict";
 
 import { createAy, resetAy, aySeek, ayWriteReg, ayReadReg, ayRunTo, ayRunSilent, ayTakeSample } from './tsrun/ay.js';
@@ -16,10 +22,17 @@ const AY_HZ = SOUND_HZ / 2;
 const AY_TICK_T = SOUND_HZ / (AY_HZ / 8);                  // tone counters step every 16 T
 const AMPLIFIER_TAU_T = SOUND_HZ * 680000 * 20e-12;        // the amplifier's 680k with 20 pF
 const TAPE_MIX = 0.25, CAPACITY = 8192;
+export const SECOND_AY_BIT = 2, SECOND_AY_BASE = 0x80;    // second AY: its part bit and first hardware register
+export const REPORT_PATH = 0x0EC8;                        // second AY: stock writes AY register 7 = $FF here
+const MIXER = 7, AMPLITUDE = 8, ALL_OFF = 0xFF, SOUND_OFF = 0x3F;   // second AY: mixer bits 0-5 off the tones and noise
+
+// Second AY: is a channel heard? A volume (or the envelope bit) in registers 8-10 with its tone or noise on.
+const sounding = (chip) => [0, 1, 2].some((ch) => (chip.regs[AMPLITUDE + ch] & 0x1F) !== 0 && (chip.regs[MIXER] & (9 << ch)) !== (9 << ch));
 
 export function createSound() {
   const ay = createAy(AY_TICK_T, AMPLIFIER_TAU_T);
   const channels = { ula: new Float32Array(CAPACITY), a: new Float32Array(CAPACITY), b: new Float32Array(CAPACITY), c: new Float32Array(CAPACITY) };
+  let ay2 = null;                                          // second AY: null until fitted
   let selected = 0, speakerBits = 0, tapeBit = 0;
   let rate = 0;                                            // samples per second; 0 = nobody is listening
   let level = 0, filtered = 0, ulaT = 0, area = 0, sampleStart = 0, sampleEnd = 0, remainder = 0, filled = 0;
@@ -48,25 +61,26 @@ export function createSound() {
       const most = Math.ceil(rate * VT_PER_FRAME / SOUND_HZ) + 8;
       while (sampleEnd <= t) {
         if (filled >= most) {                              // nobody is taking samples: skip ahead
-          ayRunSilent(ay, t); ulaRunTo(t); area = 0; remainder = 0; sampleEnd = t; nextWindow();
+          ayRunSilent(ay, t); if (ay2) ayRunSilent(ay2, t); ulaRunTo(t); area = 0; remainder = 0; sampleEnd = t; nextWindow();
           return;
         }
-        ayRunTo(ay, sampleEnd); ulaRunTo(sampleEnd);
+        ayRunTo(ay, sampleEnd); if (ay2) ayRunTo(ay2, sampleEnd); ulaRunTo(sampleEnd);
         const period = sampleEnd - sampleStart, at = Math.min(filled, CAPACITY - 1);
         if (filled < CAPACITY) filled++;
         channels.ula[at] = area / period;
         ayTakeSample(ay, period, channels.a, channels.b, channels.c, at);
+        if (ay2) ayTakeSample(ay2, period, channels.a2, channels.b2, channels.c2, at);
         area = 0;
         nextWindow();
       }
-      ayRunTo(ay, t);
+      ayRunTo(ay, t); if (ay2) ayRunTo(ay2, t);
     } else {
-      ayRunSilent(ay, t);                                  // the chip keeps running with nobody listening
+      ayRunSilent(ay, t); if (ay2) ayRunSilent(ay2, t);    // the chips keep running with nobody listening
     }
     ulaRunTo(t);
   }
   function resync(t) {
-    ulaT = t; area = 0; aySeek(ay, t); remainder = 0; sampleEnd = t; filled = 0;
+    ulaT = t; area = 0; aySeek(ay, t); if (ay2) aySeek(ay2, t); remainder = 0; sampleEnd = t; filled = 0;
     if (rate) nextWindow();
   }
 
@@ -82,6 +96,7 @@ export function createSound() {
       const t = now(bus.ticks);
       resetAy(ay, t);
       ay.regs.fill(0);                                     // as the AY datasheet is understood; not measured
+      if (ay2) { resetAy(ay2, t); ay2.regs.fill(0); }
       selected = 0; speakerBits = 0; tapeBit = 0; filtered = 0; setLevel(); resync(t);
     },
     portRead(port) {
@@ -103,7 +118,24 @@ export function createSound() {
     runTo: (tick) => runTo(now(tick)),
     // Start (or with 0 stop) producing samples.
     listen(samplesPerSecond) { rate = samplesPerSecond; resync(now(bus.ticks)); },
-    // The samples since the last call: n of each channel, valid until the next frame runs.
+    // Second AY: fit it, and return it as a part of the hardware registers (core/hwregs.js).
+    secondChip() {
+      ay2 = createAy(AY_TICK_T, AMPLIFIER_TAU_T);
+      for (const name of ['a2', 'b2', 'c2']) channels[name] = new Float32Array(CAPACITY);
+      return {
+        name: 'second AY', bit: SECOND_AY_BIT, registers: [SECOND_AY_BASE, SECOND_AY_BASE + 15],
+        get regs() { return ay2.regs; },
+        read: (r) => ayReadReg(ay2, r - SECOND_AY_BASE, 0xFF),
+        write(r, value, tick) { runTo(now(tick)); ayWriteReg(ay2, r - SECOND_AY_BASE, value); },
+      };
+    },
+    // Second AY: quiet at a report. Not a port write, so debuggers' logs of the first chip do not see it.
+    reportSilence() { runTo(now(bus.ticks)); ayWriteReg(ay2, MIXER, ALL_OFF); },
+    // Second AY: quiet at start-up (NEW), both chips. The first chip is touched only if it is sounding, so that boot and
+    // an idle NEW stay exactly stock's (stock's own start-up reads register 7 and writes it back). It keeps its port A
+    // direction bit, which the joysticks are read through: only its tone and noise bits are set.
+    startupSilence() { device.reportSilence(); if (sounding(ay)) ayWriteReg(ay, MIXER, ay.regs[MIXER] | SOUND_OFF); },
+    // The samples since the last call: n of each channel, valid until the next frame runs. a2, b2, c2 only with the second AY.
     take() { const n = filled; filled = 0; return { n, ...channels }; },
   };
   return device;

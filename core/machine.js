@@ -16,16 +16,16 @@ import { TICKS_PER_FRAME, TICKS_PER_VT } from './clock.js';
 export const DEFAULT_IRQ_HOLD = 32;
 
 // options: homeRom, exRom, speed (CPU, 1 2 4 or 8 times stock), contention ('measured' | 'fuse' | 'none' or a
-// model object), slowDoor (false: the slow door off, tests only), irqHold, video(scld) to wrap or replace the video device, extra: more devices.
+// model object), slowDoor (false: the slow door off, tests only), irqHold, video(scld, sound) to wrap or replace the video device, extra: more devices.
 export function createMachine(options) {
   const { homeRom, exRom, speed = 1, contention = 'measured', irqHold = DEFAULT_IRQ_HOLD, video, extra = [], slowDoor = true } = options;
   const model = (choice) => (typeof choice === 'string' ? createContention(choice) : choice);
   let memory, screen;
   const scld = createScld({ ramOf: () => memory.ram });
-  screen = video ? video(scld) : scld;
+  const sound = createSound();
+  screen = video ? video(scld, sound) : scld;
   memory = createMemory({ homeRom, exRom, videoWatcher: screen });
   const keyboard = createKeyboard();
-  const sound = createSound();
   const tape = createTapeDeck({ sound });
   keyboard.ear = tape.ear;
   // Slot order. Memory first, so a later device can map over it. Ports are first come: devices that decode a
