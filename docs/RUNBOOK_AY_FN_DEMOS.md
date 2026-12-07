@@ -14,13 +14,13 @@ Written 2026-12-06. After a reset, resume from the log at the bottom. Read CLAUD
 - A check that fails only under load is rerun alone first (`demos-page`, `page`, `ui-layout`, `ui-behaviour`,
   `storage-lab` have done this).
 
-## Stage 1: step I, the second AY (built; waiting for the owner's test and push)
+## Stage 1: step I, the second AY (done and committed; **not pushed**)
 Spec: `docs/STEP_I_PLAN.md` (owner's answers in section 1). Parts I1-I4.
 1. [x] Builder: I1 chip two, I2 mixing, I3 `*sound`, I4 demo, speed test, docs.
 2. [x] Opus mid review once I2 is committed; findings to the builder.
 3. [x] Opus end review after I4; fixes.
 4. [x] Look at the demo's screens. Full suite (Haiku).
-5. [ ] Owner types the test (plan section 4) and hears two notes, then `0 OK` and quiet.
+5. [x] Owner listened in the app: "sounds good" (2026-12-06).
 6. [ ] Ask to push. Update the stale roadmap table in `STATUS.md` (`light-worker`).
 
 ## Stage 2: step J, function words
@@ -67,3 +67,6 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 - 2026-12-06: owner answered the function word questions (stage 2).
 - 2026-12-06: owner added Opus reviews before and after step J.
 - 2026-12-06: step I built, both Opus reviews fixed (6920a74). Full suite: one timeout under load (`ui-behaviour`), 55 of 55 alone. Step J plan written and Opus-reviewed. Next: owner's typed test, push.
+- 2026-12-06: owner: "sounds good, commit". **New session starts here:** (1) ask about pushing `basic-video` (not asked
+  for yet); (2) fix the stale roadmap table in `STATUS.md` (`light-worker`); (3) build step J with one Sonnet builder from
+  `docs/STEP_J_PLAN.md` (reviewed; sections 7-8 say what is unproven), check after J1, Opus review at the end.
