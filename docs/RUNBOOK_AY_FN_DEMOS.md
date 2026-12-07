@@ -67,12 +67,12 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 Goal: the owner's first Pi session is mostly watching and listening, not setting up. No new machine hardware.
 1. [x] `docs/STEP_L_PLAN.md`: what is copied to the card, what is measured by itself, what only the owner can judge
    (picture, sound, keys). Read `PI_HARDWARE.md`, `PI_QUICKSTART_PLAN.md`, the top of `STATUS.md`. Opus review.
-2. [ ] One command that copies the current lab to the card (read-only system: see `STATUS.md`), checks it arrived, and
+2. [x] One command that copies the current lab to the card (read-only system: see `STATUS.md`), checks it arrived, and
    can put the old copy back. It does not change the OS, the boot logo or the overlay.
-3. [ ] One command that runs every demo on the Pi over ssh, records frame times, errors and a screen picture each, and
+3. [x] One command that runs every demo on the Pi over ssh, records frame times, errors and a screen picture each, and
    writes one report. Tried tonight against Chromium on this computer only.
-4. [ ] A one-page checklist for the owner: little typing, expected result beside each line.
-5. [ ] Opus review of the code. Full suite. Push. Nothing here is "tried on a Pi 400" until it has been.
+4. [x] A one-page checklist for the owner: little typing, expected result beside each line.
+5. [x] Opus review of the code. Full suite. Push. Nothing here is "tried on a Pi 400" until it has been.
 
 ## Stage 5: FPGA board check (owner, 2026-12-06; research only, can run beside the others; buy nothing)
 Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2, figures from memory).
@@ -94,3 +94,7 @@ Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2
 - 2026-12-07: step K built (864b24f), reviewed. Full suite on a4f1119: 73 pass; `demos-page` failed under load, passed alone;
   `storage-lab` failed one check ("the panel says where they are kept") in the suite and alone: the test read the panel
   before it had filled in; it now waits for the text. Next: suite on that commit, push; then build L from `STEP_L_PLAN.md`.
+- 2026-12-07: step L built (d0dd772, fa0e079, 5ba7e78), two Opus reviews fixed (a8f0211, a48c308); suite 0 failed; pushed.
+  **All stages built. New session starts here:** left for the owner: step J's typed test (`STEP_J_PLAN.md` section 5) and
+  the Pi session. For the Pi: write `inbox/pi-host` (`user@host`), read `PI_TRIAL_CHECKLIST.md` and the end of
+  `STEP_L_REVIEW.md`, run `check` first; run `demos` in the background (about half an hour). Not tried on a Pi 400.
