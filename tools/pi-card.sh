@@ -58,6 +58,15 @@ card_writable() {
   case ",$(mount_options)," in *,rw,*) ;; *) die "$BASE is read-only. Nothing was changed." ;; esac
 }
 
+# A NAME.old that the kit did not make (no list of files, and not the same as the saved original) is never removed:
+# it may be someone's own spare copy. Every NAME.old the kit makes has a list of files or equals NAME.orig.
+old_is_foreign() {
+  [ -d "$OLD" ] && [ ! -f "$OLD/MANIFEST.sha256" ] || return 1
+  if [ -d "$ORIG" ] && diff -r "$ORIG" "$OLD" > /dev/null 2>&1; then return 1; fi
+  return 0
+}
+foreign_old="the card has a folder $NAME.old that the kit did not make, and a copy would remove it. Rename it on the card (for example to $NAME.keep) first."
+
 PROBLEMS=0
 problem() { echo "PROBLEM: $*"; PROBLEMS=$((PROBLEMS + 1)); }
 
@@ -99,6 +108,7 @@ do_check() {
     problem "there is no $NAME folder on the card. Run: node tools/pi-kit.mjs back   (or back --orig)"
   fi
   echo "previous copy: $(version_of "$OLD")"
+  if old_is_foreign; then problem "$foreign_old"; fi
   if [ -d "$ORIG" ]; then echo "original copy: kept"; else echo "original copy: not saved yet (the first copy saves it)"; fi
   if [ -e "$FLAG" ]; then echo "debugging: ON (the flag $FLAG is there; run: node tools/pi-kit.mjs off)"
   elif [ -z "$LOCAL" ] && listening; then echo "debugging: ON (something listens on port 9222; run: node tools/pi-kit.mjs off)"
@@ -185,6 +195,7 @@ do_swap() {
   no_leftover_swap
   card_writable
   [ -f "$NEW/MANIFEST.sha256" ] && manifest_ok "$NEW" || die "there is no checked new copy to put in place. Nothing was changed."
+  if old_is_foreign; then die "$foreign_old Nothing was changed."; fi
   swap_in manifest
   echo "in place: $(version_of "$LIVE")"
 }
@@ -194,9 +205,10 @@ do_orig() {
   card_writable
   [ -f "$ORIG/index.html" ] || die "there is no saved original ($NAME.orig). Nothing was changed."
   if [ -d "$LIVE" ] && diff -r "$ORIG" "$LIVE" > /dev/null 2>&1; then echo "the original is already in place"; return 0; fi
+  if old_is_foreign; then die "$foreign_old Nothing was changed."; fi
   CLEAN_NEW=1
   rm -rf "$NEW"
-  [ "$(free_kb)" -ge $(($(size_kb "$ORIG") + 1024)) ] || die "not enough free space on the card. Nothing was changed."
+  [ "$(free_kb)" -ge $(($(size_kb "$ORIG") + SPARE_KB)) ] || die "not enough free space on the card. Nothing was changed."
   copy_to_new "$ORIG"
   CLEAN_NEW=
   swap_in orig

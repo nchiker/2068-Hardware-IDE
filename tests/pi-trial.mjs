@@ -195,6 +195,20 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
   }
 }
 
+// A .old the kit did not make (someone's own spare copy) is never removed; one the kit made is.
+{
+  const base = newCard();
+  write(join(at(base, '.old'), 'index.html'), 'a spare copy made by hand\n');
+  const before = snapshot(base);
+  for (const words of [['check'], ['copy']]) {
+    const r = local(words, base);
+    check(r.code === 1 && /did not make/.test(r.text) && snapshot(base) === before, `a .old made by hand stops "${words.join(' ')}"`, r.text);
+  }
+  write(join(at(base, '.orig'), 'index.html'), 'an original\n');
+  const r = local(['back', '--orig'], base);
+  check(r.code === 1 && /did not make/.test(r.text) && page(base, '.old') === 'a spare copy made by hand', 'and "back --orig"', r.text);
+}
+
 // Names FAT cannot hold, and uncommitted changes.
 {
   const refuses = (name, make, pattern) => {
@@ -229,7 +243,8 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
 // ---------------------------------------------------------------- 2. over "ssh", with stand-ins for the Pi's programs
 {
   const bin = stubs({
-    ssh: '[ ! -e "$FAKE/down" ] || { echo "ssh: connect to host pi port 22: No route to host" >&2; exit 255; }\nfor word; do last=$word; done\nexec dash -c "$last"',
+    // The command string goes through bash, the Pi user's login shell, as sshd does it.
+    ssh: '[ ! -e "$FAKE/down" ] || { echo "ssh: connect to host pi port 22: No route to host" >&2; exit 255; }\n[ ! -e "$FAKE/hangs" ] || exec sleep 60\nfor word; do last=$word; done\nexec bash -c "$last"',
     sudo: '[ "$1" = -n ] && shift\n[ ! -e "$FAKE/password" ] || { echo "sudo: a password is required" >&2; exit 1; }\nexec "$@"',
     systemctl: `case "$1" in\n  cat) echo "ExecStart=/usr/bin/labwc -C $(cat "$FAKE/dash-c")" ;;\n  reboot) echo reboot >> "$FAKE/reboots"; [ -e "$FAKE/stays" ] || date +%s%N > "$FAKE/boot_id" ;;\n  *) exit 1 ;;\nesac`,
     findmnt: 'case "$*" in *FSTYPE*) cat "$FAKE/fstype" ;; *) cat "$FAKE/options" ;; esac',
@@ -246,7 +261,7 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
     const env = {
       FAKE: fake, TS2068_SSH: join(bin, 'ssh'), TS2068_SYSTEMCTL: join(bin, 'systemctl'), TS2068_BASE: base,
       TS2068_FLAG: join(fake, 'flag'), TS2068_BOOTID: join(fake, 'boot_id'), TS2068_DROP: join(fake, 'drop'),
-      TS2068_URL: `file://${at(base)}/index.html`, TS2068_POLL_MS: '50', TS2068_WAIT_S: '3',
+      TS2068_URL: `file://${at(base)}/index.html`, TS2068_POLL_MS: '50', TS2068_WAIT_S: '3', TS2068_READ_S: '1',
     };
     const run = (...words) => kit([...words, '--pi', 'someone@pi.invalid', '--key', key], base, { bin, env });
     const reboots = () => (existsSync(join(fake, 'reboots')) ? readFileSync(join(fake, 'reboots'), 'utf8').trim().split('\n').length : 0);
@@ -293,6 +308,7 @@ const local = (words, base, options) => kit([...words, '--local'], base, options
   refuses('not FAT', (fake) => write(join(fake, 'fstype'), 'overlay\n'), /not the card's FAT partition[\s\S]*NOT ready/);
   refuses('read-only card', (fake) => write(join(fake, 'options'), 'ro,relatime\n'), /read-only[\s\S]*NOT ready/);
   refuses('read-only card, back', (fake, base) => { write(join(fake, 'options'), 'ro\n'); write(join(at(base, '.old'), 'index.html'), 'x\n'); }, /read-only\. Nothing was changed/, ['back']);
+  refuses('a Pi that never answers', (fake) => write(join(fake, 'hangs'), ''), /Pi not reachable[\s\S]*no answer in 1 s/);
   refuses('kiosk reads another folder', (fake) => write(join(fake, 'dash-c'), '/home/someone/.config/labwc\n'), /does not use -C[\s\S]*NOT ready/);
 
   // Asking wrongly does nothing.

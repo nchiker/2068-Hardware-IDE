@@ -25,6 +25,10 @@ const SSH_LOST = 255;
 const REBOOT_SECONDS = Number(process.env.TS2068_WAIT_S ?? 180);        // TS2068_*: for trying the kit (tests/pi-trial.mjs)
 const PAGE_SECONDS = Number(process.env.TS2068_WAIT_S ?? 120);
 const POLL_MS = Number(process.env.TS2068_POLL_MS ?? 5000);
+// Time limits (s) for the card verbs that only read, and for asking for the restart.
+const limit = (seconds) => Number(process.env.TS2068_READ_S ?? seconds);
+const READ_SECONDS = { check: limit(120), state: limit(30), verify: limit(60), labwc: limit(30), reboot: limit(30) };
+const REACH_SECONDS = limit(30);
 const REPO = process.env.TS2068_REPO ?? ROOT;
 const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | off
   --pi user@host   --key FILE   --local`;
@@ -51,11 +55,20 @@ function readArguments(words) {
   return options;
 }
 
-// Run a program; give back its exit code and what it printed.
-function run(program, args, { input, env } = {}) {
-  return new Promise((done) => {
+// Run a program; give back its exit code and what it printed. `seconds`: a time limit (only for calls that change
+// nothing on the card: a connection that hangs while the Pi shuts down must not hang the kit).
+const TIMED_OUT = 124;
+function run(program, args, { input, env, seconds = 0 } = {}) {
+  return new Promise((resolve) => {
+    let over = false;
+    const done = (result) => { if (!over) { over = true; clearTimeout(timer); resolve(result); } };
     const child = spawn(program, args, { env: { ...process.env, ...env } });
     const out = [], err = [];
+    // On time: kill it and answer at once (something it started may still hold its output open).
+    const timer = seconds ? setTimeout(() => {
+      child.kill('SIGKILL');
+      done({ code: TIMED_OUT, out: Buffer.concat(out), err: `${Buffer.concat(err)}no answer in ${seconds} s` });
+    }, seconds * 1000) : null;
     child.stdout.on('data', (d) => out.push(d));
     child.stderr.on('data', (d) => err.push(d));
     child.stdin.on('error', () => {});                  // the other side stopped reading: its exit code says why
@@ -74,19 +87,20 @@ function piTarget(options) {
   if (pi.startsWith('-') || /\s/.test(pi)) stop(`"${pi}" is not a user@host. Nothing was done.`);
   if (!existsSync(options.key)) stop(`the key file ${options.key} is not there. Nothing was done.`);
   const ssh = process.env.TS2068_SSH ?? 'ssh';
-  const send = (command, input) => run(ssh, ['-i', options.key, ...SSH_OPTIONS, '--', pi, command], { input });
+  const send = (command, input, seconds) => run(ssh, ['-i', options.key, ...SSH_OPTIONS, '--', pi, command], { input, seconds });
   const script = readFileSync(CARD_SCRIPT, 'utf8');
   return {
     local: false,
-    card: (verb, args = [], input) => send(`sudo -n sh -c ${[script, 'pi-card', verb, ...args].map(quote).join(' ')}`, input),
+    // The verbs that write (receive, swap, back, orig) have no time limit: cutting them off would not stop the Pi.
+    card: (verb, args = [], input) => send(`sudo -n sh -c ${[script, 'pi-card', verb, ...args].map(quote).join(' ')}`, input, READ_SECONDS[verb] ?? 0),
     async reach() {
-      const there = await send('true');
+      const there = await send('true', undefined, REACH_SECONDS);
       if (there.code !== 0) {
         if (/IDENTIFICATION HAS CHANGED|Host key verification failed/i.test(there.err)) stop(`the Pi's identity key has changed since this computer last saw it. Nothing was done.\n${there.err}`);
         if (/Permission denied/i.test(there.err)) stop('the Pi answered but did not accept the key. Nothing was done.');
         stop(`Pi not reachable: is it on, and on the same network?\n${there.err.trim()}`);
       }
-      const sudo = await send('sudo -n true');
+      const sudo = await send('sudo -n true', undefined, REACH_SECONDS);
       if (sudo.code !== 0) stop(`sudo on the Pi asks for a password (the kit never types one). Nothing was done.\n${sudo.err.trim()}`);
     },
   };
@@ -184,7 +198,7 @@ async function reboot(target, advice) {
   if (!before) stop('could not read the Pi before restarting it. Unplug the Pi and plug it in again.');
   say('Restarting the Pi (up to a few minutes)...');
   const asked = await target.card('reboot');
-  if (asked.code !== 0 && asked.code !== SSH_LOST) stop(`the Pi would not restart. Unplug it and plug it in again.\n${asked.err.trim()}`);
+  if (asked.code !== 0 && asked.code !== SSH_LOST && asked.code !== TIMED_OUT) stop(`the Pi would not restart. Unplug it and plug it in again.\n${asked.err.trim()}`);
   let state = null;
   for (const end = Date.now() + REBOOT_SECONDS * 1000; Date.now() < end; ) {
     await sleep(POLL_MS);
