@@ -8,7 +8,7 @@ Written 2026-12-06. After a reset, resume from the log at the bottom. Read CLAUD
   chores. Nothing above Sonnet without the owner's yes; **Opus is approved (owner, 2026-12-06) for step I's two
   reviews and for step J's reviews before and after**. Owner, 2026-12-06: whenever there are design decisions, Opus
   reviews the plan before building and the finished code after (no need to ask again).
-- **Ask before every push.** The full suite (`node tests/run.mjs --all --jobs 6`) passes on exactly the commit pushed.
+- **When passed, commit and push; no need to ask** (owner, 2026-12-06, standard rule). The full suite (`node tests/run.mjs --all --jobs 6`) passes on exactly the commit pushed.
 - **Stop for the owner:** an owner decision, a test failing twice, `programs` / `rom-compare` / `rom-compare-video` not
   matching stock, FPGA feasibility unclear.
 - Commit by path while a builder works. Stop finished agents. Never `pkill -f` with a pattern.
@@ -51,7 +51,7 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 4. [ ] J2 the rest of the functions. J3 speed test (the cost of a call), docs, FPGA and Pi notes. Every part: stock
    comparisons match. Without the new hardware `@` is refused exactly as stock does.
 5. [ ] **Opus review after building.** It may change recommended aspects here too; the builder makes the fixes.
-6. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Ask to push.
+6. [ ] Owner's typed test with real keys (written in the plan, result visible on screen). Full suite. Push.
 
 ## Stage 3: step K, demos use the functions
 1. [ ] `demos/motion.bas`: the `*TOUCH 60000` + `PEEK 60000` lines (880, 1060, 9210, 9230) use the touch function.
@@ -61,7 +61,18 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 4. [ ] Each changed demo still explains itself on screen and says what the function does. Rebuild the tapes.
 5. [ ] Start each from the Demos panel in the browser, let it run 2,000+ frames, look at the screens. Compare Motion's
    loop rate with today's 12 a second.
-6. [ ] One review (end). Full suite. Ask to push.
+6. [ ] One review (end). Full suite. Push.
+
+## Stage 4: step L, Pi 400 trial kit (added 2026-12-06 for tonight; the Pi is reachable 2026-12-07 afternoon at the earliest)
+Goal: the owner's first Pi session is mostly watching and listening, not setting up. No new machine hardware.
+1. [ ] `docs/STEP_L_PLAN.md`: what is copied to the card, what is measured by itself, what only the owner can judge
+   (picture, sound, keys). Read `PI_HARDWARE.md`, `PI_QUICKSTART_PLAN.md`, the top of `STATUS.md`. Opus review.
+2. [ ] One command that copies the current lab to the card (read-only system: see `STATUS.md`), checks it arrived, and
+   can put the old copy back. It does not change the OS, the boot logo or the overlay.
+3. [ ] One command that runs every demo on the Pi over ssh, records frame times, errors and a screen picture each, and
+   writes one report. Tried tonight against Chromium on this computer only.
+4. [ ] A one-page checklist for the owner: little typing, expected result beside each line.
+5. [ ] Opus review of the code. Full suite. Push. Nothing here is "tried on a Pi 400" until it has been.
 
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.

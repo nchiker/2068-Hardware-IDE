@@ -10,7 +10,7 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
   only for an owner decision, a test failing twice, or `programs`/`rom-compare` no longer matching stock.
 - Two Opus reviews per step (mid-step and end); the builder fixes the findings. Docs: one STATUS line per part, the rest at
   the step's end. Full suite by a low-cost agent with `node tests/run.mjs --all --jobs N`. Kept: the owner's typed test with
-  real keys, screens looked at, the full suite before a push, ask before pushing.
+  real keys, screens looked at, the full suite before a push. When it passes, commit and push without asking (owner, 2026-12-06).
 
 ## Rules
 - Plain ES modules, no build step, no npm. `"use strict"`, functions over classes, named constants for
@@ -30,7 +30,7 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
   memory and timing needs, what is still unknown; say what has not been designed or measured), a ready-to-run demo
   and a speed test.
 - Code from TSRun is marked and credited (`CREDITS.md`).
-- Ask the owner before pushing anything to GitHub.
+- Push to GitHub without asking once the work has passed: reviews fixed and the full suite passing (owner, 2026-12-06).
 - UI: little typing, few words, no needless scrolling; the app does its own setup.
 - `probes/` holds our own test programs for the real TS2068.
 - `spike/` is throwaway code. Do not build the real core on top of it without rewriting.
