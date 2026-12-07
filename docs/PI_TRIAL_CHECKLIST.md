@@ -11,10 +11,10 @@ Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket
 | 3 | Computer | `node tools/pi-kit.mjs copy` | the Pi restarts by itself: logo, then the 2068 (a minute or so; not timed) |
 | 4 | You | `10`, `P`, `"hi"`, Enter, `R`, Enter | `10 PRINT "hi"`, then `hi` and `0 OK, 10:1` |
 | 5 | You | press the Raspberry key, then again | cursor shows G, then goes back |
-| 6 | You | Raspberry key + T, then type `exit` and Enter | a terminal, then the 2068 again |
+| 6 | You | Raspberry key + T, then type `exit` and Enter | a terminal, then the 2068 again (if its cursor shows G, press the Raspberry key once) |
 | 7 | You | look at the picture | fills the height, edges all visible, letters sharp |
-| 8 | Computer | `node tools/pi-kit.mjs demos` | first a speed page, a quiet minute, then each demo plays for a minute: hands off the keys, watch and listen, tell Claude what looks or sounds wrong. Ends with a restart (a quarter of an hour or more; not timed) |
-| 9 | Computer, then you | `node tools/pi-kit.mjs show motion` (or any demo you want again) | Motion: Q up, A down. No pops or gaps. It stays until line 10 |
+| 8 | Computer | `node tools/pi-kit.mjs demos` | the 2068 restarts first (black for up to a minute), then a speed page, a quiet minute, then each demo plays for a minute: hands off the keys, watch and listen, tell Claude what looks or sounds wrong. Ends with a restart (about half an hour; not timed) |
+| 9 | Computer, then you | `node tools/pi-kit.mjs show motion` (or any demo you want again) | the 2068 restarts first (black for up to a minute), then Motion: Q up, A down. No pops or gaps. It stays until line 10 |
 | 10 | You | pull the plug, plug in | line 1 again, with the new build; debugging off |
 | - | If bad | Computer: `node tools/pi-kit.mjs back` | the previous build (`back --orig`: the one found on the card) |
 
@@ -24,7 +24,9 @@ Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket
 
 For Claude: the Pi's `user@host` goes in `inbox/pi-host` (one line, not committed) or after `--pi`. Run `check` first and read
 all of it (the kiosk-settings difference too: before the first copy expect the `--files` line and the debugging lines of
-`autostart`, with their comments) before `copy`; one line at a time while the owner watches.
+`autostart`, with their comments) before `copy`; one line at a time while the owner watches. Run `demos` in the background
+(about half an hour; a foreground command stopped by the tool's time limit can leave debugging on until `off`); give `copy`,
+`back` and `off` a 10-minute limit (a restart is waited for up to 5 minutes).
 
 If line 8 or 9 fails, lines 1-7 and "If bad" still work: `node tools/pi-kit.mjs off` (or the plug) ends debugging.
 

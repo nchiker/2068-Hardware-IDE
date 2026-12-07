@@ -41,7 +41,9 @@ export async function attach({ httpBase, outDir }) {
   let target;
   for (let i = 0; i < 200 && !target; i++) {
     const targets = await (await fetch(`${httpBase}/json`, { signal: AbortSignal.timeout(5000) })).json().catch(() => null);
-    target = targets?.find((t) => t.type === 'page');
+    // A web page before any of the browser's own (an installed browser may list one of its own pages as well).
+    const pages = targets?.filter((t) => t.type === 'page') ?? [];
+    target = pages.find((t) => !/^(chrome|chrome-extension|chrome-untrusted|devtools):/.test(t.url)) ?? pages[0];
     if (!target) await sleep(50);
   }
   if (!target) throw new Error(`no page to drive at ${httpBase}`);

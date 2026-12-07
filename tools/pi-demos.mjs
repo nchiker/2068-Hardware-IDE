@@ -168,6 +168,8 @@ ${r.speedPage || '(not finished)'}
 
 ## Idle and demos
 Speed is percent of a real 2068 (lowest second in brackets); spare is how many times over the machine could run.
+Sound: whether the page's sound output runs, and "heard" if the 2068 made any sound (a quiet demo is rightly "silent");
+cut and gap are milliseconds the output ran short. None of it is what came out of the speakers.
 Pictures are what the page drew, **not what the monitor shows**. A "look" is something to look at, not a verdict.
 
 | run | load s | speed % | spare low / median | sound | cut ms | gap ms | mark |
@@ -192,7 +194,8 @@ Not judged by this run: the picture on the monitor, the sound as heard, the keys
 
 // What the Pi says about itself (as the ssh user, not root).
 const INFO = 'uname -r; grep MemAvailable /proc/meminfo; vcgencmd measure_temp 2>&1; vcgencmd get_throttled 2>&1; true';
-const LOGS = 'for f in chromium.log lab-server.log; do echo "--- $f"; tail -n 15 "$HOME/$f" 2>&1; done; true';
+// The home folder's path (it holds the user's name) is shown as ~: the report may be committed (measurements/).
+const LOGS = 'for f in chromium.log lab-server.log; do echo "--- $f"; tail -n 15 "$HOME/$f" 2>&1; done | sed "s#$HOME#~#g"; true';
 
 function chosen(ids, kit) {
   const unknown = ids.filter((id) => !DEMOS.some((d) => d.id === id));
@@ -261,8 +264,9 @@ export async function demos(kit) {
       await drive.open('/app/speed.html');
       await page.evaluate(`(document.getElementById('run').click(), true)`);
       const finished = await drive.until(`/^(Done|Could not)/.test(document.getElementById('status').textContent)`, SPEED_LIMIT_MS);
-      const said = await page.evaluate(`document.getElementById('status').textContent`);
-      report.speedPage = (await page.evaluate(`document.getElementById('text').value`)).trim();
+      // A slow answer here must not end the whole run: the demos still follow (a lost connection stops at the next step).
+      const said = await page.evaluate(`document.getElementById('status').textContent`).catch(() => '');
+      report.speedPage = String(await page.evaluate(`document.getElementById('text').value`).catch(() => '')).trim();
       if (!finished || said !== 'Done.') report.errors.push(`speed page: ${said || 'did not finish in time'}`);
       save();
 

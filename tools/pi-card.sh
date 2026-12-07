@@ -303,6 +303,8 @@ do_debug_on() {
   "$SYSTEMCTL" start ts2068-kiosk
   end=$(($(date +%s) + DEBUG_WAIT))
   until listening && page_served; do
+    # Checked while waiting too: a port open to the network is closed (by the restart) as soon as it is seen.
+    only_loopback || die "the debugging port is open to the network"
     [ "$(date +%s)" -lt "$end" ] || die "the kiosk did not come back with debugging in $DEBUG_WAIT s"
     sleep 1
   done
