@@ -112,7 +112,8 @@ The 2068's `c:` files live in one folder on a **separate small FAT partition** (
 2. **Mount it** where the kiosk user can write it: an `/etc/fstab` line such as `LABEL=TS2068FILES /mnt/ts2068-files vfat uid=1000,gid=1000,umask=022,flush,nofail 0 0` (user id and options are
    a guess: check with `id`), and `sudo mkdir /mnt/ts2068-files`. `flush` writes at once. With the read-only overlay, `/etc/fstab` must be changed with the overlay off (`disable_overlayfs`).
 3. **Start the bridge with the folder:** the project's `pi/labwc/autostart` now starts `pi-bridge.py --files /mnt/ts2068-files`, so the mount point **is `/mnt/ts2068-files`**. It is harmless while the folder is missing: the bridge says so in its banner, and the Media tab says the files are
-   **not kept** (they would sit in the kiosk browser's store, which goes at power-off). Copy the new `autostart` to `~/.config/labwc/autostart` on the Pi (the overlay must be off to edit `~/.config`).
+   **not kept** (they would sit in the kiosk browser's store, which goes at power-off). The kiosk reads `pi/labwc` from the card (`labwc -C /boot/firmware/2068-Hardware-IDE/pi/labwc`, `STATUS.md`, 2026-12-02), so copying the folder
+   (`node tools/pi-kit.mjs copy`) brings the new `autostart`; the overlay stays on. **Not tried on a Pi 400.**
 4. **Copy files in or out** with any computer: plug the card's partition in; names are FAT 8.3 (capitals shown whatever the case on disk; anything else is skipped by DIR). Check: open the **Media** tab, the files show; `curl -H 'X-TS2068: 1' http://127.0.0.1:8068/pi/files` on the Pi.
 Open: whether the Pi's Chromium allows the files route in the kiosk, the partition's size, a power cut during a write (the temporary file and rename are meant to keep the old file; FAT has no journal and a rename there is not known to be crash-safe; **not measured, not tried on FAT or a Pi 400**). The step-E2 tests ran on the build computer's own file system.
 

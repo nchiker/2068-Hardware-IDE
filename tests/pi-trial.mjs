@@ -1,0 +1,308 @@
+// The Pi 400 trial kit (docs/STEP_L_PLAN.md, part L1): tools/pi-kit.mjs and tools/pi-card.sh, tried on this computer.
+// A temporary folder stands for the card; the script runs under dash. Part 1 uses --local; part 2 stands in for ssh,
+// sudo, systemctl, findmnt and ss, so the over-the-network path runs without any network. No other machine is touched.
+// Not tried on a Pi 400, and not on FAT.      node tests/pi-trial.mjs      (needs git, dash, python3)
+"use strict";
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checker } from './lib.mjs';
+
+const { check: record, done } = checker();
+// What the kit said is shown only when a check fails.
+const check = (ok, name, said = '') => record(name, Boolean(ok), ok ? '' : `\n${said}`);
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const KIT = join(ROOT, 'tools/pi-kit.mjs');
+const NAME = '2068-Hardware-IDE';
+const temp = mkdtempSync(join(tmpdir(), 'pi-trial-'));
+let made = 0;
+const newFolder = (what) => { const path = join(temp, `${what}-${++made}`); mkdirSync(path); return path; };
+
+function write(path, text, mode) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  if (mode) chmodSync(path, mode);
+}
+// Every file under a folder and a hash of it: "was anything changed?"
+function snapshot(folder) {
+  const files = {};
+  const walk = (path) => {
+    if (statSync(path).isDirectory()) for (const name of readdirSync(path).sort()) walk(join(path, name));
+    else files[relative(folder, path)] = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16);
+  };
+  if (existsSync(folder)) walk(folder);
+  return JSON.stringify(files);
+}
+
+// A small repository with the same shape as the real include list.
+const repo = newFolder('repo');
+const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=test', '-c', 'user.email=test@localhost', ...args], { stdio: 'pipe' });
+function commit(build) {
+  write(join(repo, 'index.html'), `<!doctype html>build ${build}\n`);
+  git('add', '-A');
+  git('commit', '-q', '-m', `build ${build}`);
+}
+for (const path of ['app/a.js', 'core/a.js', 'roms/a.rom', 'demos/a.tap', 'manual/index.html', 'pi/labwc/autostart', 'pi/labwc/rc.xml',
+  'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md', 'docs/not-copied.md']) write(join(repo, path), `${path}\n`);
+git('init', '-q');
+commit(1);
+
+// A card as it is before the first copy: a working folder with no list of files.
+function newCard() {
+  const base = newFolder('card');
+  write(join(base, NAME, 'index.html'), '<!doctype html>the copy found on the card\n');
+  write(join(base, NAME, 'pi/labwc/autostart'), 'old autostart\n');
+  write(join(base, 'config.txt'), 'the boot partition has other things on it\n');
+  return base;
+}
+const at = (base, suffix = '') => join(base, NAME + suffix);
+const page = (base, suffix = '') => (existsSync(join(at(base, suffix), 'index.html')) ? readFileSync(join(at(base, suffix), 'index.html'), 'utf8').trim().replace('<!doctype html>', '') : null);
+
+// Stand-ins put first on PATH.
+function stubs(scripts) {
+  const folder = newFolder('bin');
+  for (const [name, body] of Object.entries(scripts)) write(join(folder, name), `#!/bin/sh\n${body}\n`, 0o755);
+  return folder;
+}
+
+function kit(words, base, { bin = null, from = repo, env = {} } = {}) {
+  const result = spawnSync('node', [KIT, ...words], {
+    encoding: 'utf8', timeout: 120000,
+    env: { ...process.env, ...(from ? { TS2068_REPO: from } : {}), TS2068_LOCAL_BASE: base,
+      ...(bin ? { PATH: `${bin}:${process.env.PATH}` } : {}), ...env },
+  });
+  return { code: result.status, text: result.stdout + result.stderr };
+}
+const local = (words, base, options) => kit([...words, '--local'], base, options);
+
+// ---------------------------------------------------------------- 1. the card script, --local
+{
+  const base = newCard();
+  const original = snapshot(at(base));
+  let r = local(['check'], base);
+  check(r.code === 0 && /\nready\n/.test(r.text), `check says ready`, r.text);
+  check(/no VERSION: the copy found on the card/.test(r.text) && /"copy" would change them/.test(r.text), 'check names the copy found and the kiosk settings difference');
+  check(/skipped \(local\)/.test(r.text) && /not a Pi 400/.test(r.text), 'a --local run says what it skipped and that it is no Pi');
+  check(snapshot(at(base)) === original && readdirSync(base).length === 2, 'check changes nothing');
+
+  r = local(['copy'], base);
+  check(r.code === 0, `first copy works`, r.text);
+  check(page(base) === 'build 1' && existsSync(join(at(base), 'tools/pi-bridge.py')) && !existsSync(join(at(base), 'docs')), 'the include list arrives, nothing else');
+  check(existsSync(join(at(base), 'VERSION')) && spawnSync('sha256sum', ['-c', '--quiet', 'MANIFEST.sha256'], { cwd: at(base) }).status === 0, 'VERSION is there and the list of files checks out');
+  check(snapshot(at(base, '.orig')) === original && snapshot(at(base, '.old')) === original, 'the copy found is saved as .orig and is the previous copy');
+  check(!existsSync(at(base, '.new')) && !existsSync(at(base, '.swap')), 'nothing is left over');
+  const build1 = snapshot(at(base));
+
+  commit(2);
+  r = local(['copy'], base);
+  check(r.code === 0 && page(base) === 'build 2' && snapshot(at(base, '.old')) === build1, `second copy: .old is the first one`, r.text);
+  check(snapshot(at(base, '.orig')) === original, 'second copy keeps .orig');
+  const build2 = snapshot(at(base));
+
+  r = local(['copy'], base);
+  check(r.code === 0 && /already on the card/.test(r.text) && snapshot(at(base, '.old')) === build1, 'the same build again does not push the previous one out');
+
+  r = local(['back'], base);
+  check(r.code === 0 && snapshot(at(base)) === build1 && snapshot(at(base, '.old')) === build2, `back: the previous copy`, r.text);
+  r = local(['back'], base);
+  check(r.code === 0 && snapshot(at(base)) === build2 && snapshot(at(base, '.old')) === build1, 'back twice returns to where it began');
+
+  r = local(['back', '--orig'], base);
+  check(r.code === 0 && snapshot(at(base)) === original && snapshot(at(base, '.old')) === build2 && snapshot(at(base, '.orig')) === original, `back --orig`, r.text);
+  r = local(['back', '--orig'], base);
+  check(r.code === 0 && /already in place/.test(r.text) && snapshot(at(base, '.old')) === build2, 'back --orig again keeps the previous copy');
+  commit(3);
+  r = local(['copy'], base);
+  check(r.code === 0 && page(base) === 'build 3' && snapshot(at(base, '.orig')) === original, 'a copy after back --orig leaves .orig as it was');
+
+  // No live folder (a power cut between the two renames).
+  rmSync(at(base), { recursive: true });
+  r = local(['check'], base);
+  check(r.code === 1 && /there is no 2068-Hardware-IDE folder/.test(r.text), 'check says the folder is missing');
+  r = local(['copy'], base);
+  check(r.code === 1 && page(base, '.old') === 'the copy found on the card', 'copy refuses then, and keeps the previous copy');
+  r = local(['back'], base);
+  check(r.code === 0 && page(base) === 'the copy found on the card', `back repairs a missing folder`, r.text);
+  r = local(['back'], base);
+  check(r.code === 1 && /no previous copy/.test(r.text) && /--orig/.test(r.text) && page(base) !== null, 'back with nothing to go back to changes nothing and suggests --orig');
+
+  r = local(['off'], base);
+  check(r.code === 0 && /skipped \(local\): restarting/.test(r.text), 'off runs locally');
+}
+
+// Failures, each from the same state: build 4 live, the copy found as .old and .orig, build 5 waiting to be copied.
+{
+  const ready = () => {
+    commit(`${++made}a`);
+    const base = newCard();
+    const r = local(['copy'], base);
+    if (r.code !== 0) throw new Error(r.text);
+    commit(`${++made}b`);
+    return { base, before: snapshot(base) };
+  };
+  const failed = (name, words, scripts, pattern) => {
+    const { base, before } = ready();
+    const r = local(words, base, { bin: stubs(scripts) });
+    check(r.code === 1 && pattern.test(r.text), `${name}: stops and says so`, r.text);
+    check(snapshot(base) === before, `${name}: the card is as it was`);
+    return { base, r };
+  };
+  failed('a file damaged on the card', ['copy'],
+    { tar: '/bin/tar "$@" || exit 1\ncase "$*" in *--no-same-owner*) echo x >> "$4/index.html" ;; esac' }, /damaged on the card[\s\S]*not touched/);
+  failed('a copy that stops arriving', ['copy'],
+    { tar: 'case "$*" in *--no-same-owner*) head -c 4096 | /bin/tar "$@"; exit 2 ;; esac\nexec /bin/tar "$@"' }, /did not arrive whole/);
+  failed('too little space', ['copy'], { df: 'echo header; echo "card 100 90 10 90% /x"' }, /not enough free space[\s\S]*Nothing was changed/);
+  failed('back: the second rename fails', ['back'],
+    { mv: 'case "$1" in *.old) exit 1 ;; esac\nexec /bin/mv "$@"' }, /'back' failed\. Nothing was changed/);
+
+  // The swap itself. The old .old is removed before the renames (plan section 3), so what must survive is the live
+  // folder and .orig.
+  const swapFails = (name, mv, pattern) => {
+    const { base } = ready();
+    const live = snapshot(at(base)), orig = snapshot(at(base, '.orig'));
+    const r = local(['copy'], base, { bin: stubs({ mv }) });
+    check(r.code === 1 && pattern.test(r.text), `${name}: stops and says so`, r.text);
+    check(snapshot(at(base)) === live && snapshot(at(base, '.orig')) === orig && !existsSync(at(base, '.new')), `${name}: the working copy is back in place`, r.text);
+  };
+  swapFails('the second rename fails', `case "$1" in *.new) case "$2" in */${NAME}) exit 1 ;; esac ;; esac\nexec /bin/mv "$@"`, /previous copy is back in place/);
+  swapFails('a mismatch after the swap', `/bin/mv "$@" || exit 1\ncase "$1" in *.new) case "$2" in */${NAME}) echo x >> "$2/index.html" ;; esac ;; esac`, /did not match after the swap/);
+  {
+    const { base } = ready();
+    const r = local(['copy'], base, { bin: stubs({ mv: `case "$1" in *.new|*.old) case "$2" in */${NAME}) exit 1 ;; esac ;; esac\nexec /bin/mv "$@"` }) });
+    check(r.code === 1 && /rename 2068-Hardware-IDE\.old/.test(r.text) && existsSync(at(base, '.old')), `when it cannot be put back, the repair is named`, r.text);
+    const again = local(['back'], base);
+    check(again.code === 0 && page(base) !== null, 'and "back" then repairs it');
+  }
+  // The original is saved only whole.
+  {
+    const base = newCard();
+    const before = snapshot(base);
+    const r = local(['copy'], base, { bin: stubs({ cp: 'mkdir -p "$3"; echo half > "$3/index.html"; exit 1' }) });
+    check(r.code === 1 && snapshot(base) === before && !existsSync(at(base, '.orig')), `a half-made .orig never gets that name`, r.text);
+  }
+  // A leftover .swap stops every verb that touches the folders.
+  {
+    const { base } = ready();
+    write(join(at(base, '.swap'), 'index.html'), 'left over\n');
+    const before = snapshot(base);
+    for (const words of [['check'], ['copy'], ['back'], ['back', '--orig']]) {
+      const r = local(words, base);
+      check(r.code === 1 && ['.old', '.swap', NAME].every((s) => r.text.includes(s)) && snapshot(base) === before, `.swap stops "${words.join(' ')}"`, r.text);
+    }
+  }
+}
+
+// Names FAT cannot hold, and uncommitted changes.
+{
+  const refuses = (name, make, pattern) => {
+    make();
+    git('add', '-A'); git('commit', '-q', '-m', name);
+    const base = newCard(), before = snapshot(base);
+    const r = local(['copy'], base);
+    check(r.code === 1 && pattern.test(r.text) && snapshot(base) === before, `${name} is refused`, r.text);
+    git('reset', '-q', '--hard', 'HEAD~1');
+  };
+  refuses('a link', () => symlinkSync('a.js', join(repo, 'app/link.js')), /link or not an ordinary file/);
+  refuses('two names differing in capitals', () => write(join(repo, 'app/A.js'), 'x'), /differ only in capitals/);
+  refuses('a colon in a name', () => write(join(repo, 'demos/a:b'), 'x'), /does not allow the name/);
+
+  write(join(repo, 'index.html'), '<!doctype html>not committed\n');
+  const base = newCard();
+  const r = local(['copy'], base);
+  check(r.code === 0 && /Warning: there are changes not committed/.test(r.text) && page(base) !== 'not committed', 'only committed files are copied, with a warning');
+  git('checkout', '-q', 'index.html');
+}
+
+// The real include list from this project's HEAD.
+{
+  const base = newCard();
+  const r = local(['copy'], base, { from: null });
+  check(r.code === 0, `the project's own files copy`, r.text);
+  const names = execFileSync('git', ['-C', ROOT, 'ls-files', 'index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md'], { encoding: 'utf8' }).trim().split('\n');
+  const listed = readFileSync(join(at(base), 'MANIFEST.sha256'), 'utf8').trim().split('\n').length;
+  check(listed === names.length + 1 || /changes not committed/.test(r.text), `every committed file of the list arrives (${listed - 1} of ${names.length})`);
+}
+
+// ---------------------------------------------------------------- 2. over "ssh", with stand-ins for the Pi's programs
+{
+  const bin = stubs({
+    ssh: '[ ! -e "$FAKE/down" ] || { echo "ssh: connect to host pi port 22: No route to host" >&2; exit 255; }\nfor word; do last=$word; done\nexec dash -c "$last"',
+    sudo: '[ "$1" = -n ] && shift\n[ ! -e "$FAKE/password" ] || { echo "sudo: a password is required" >&2; exit 1; }\nexec "$@"',
+    systemctl: `case "$1" in\n  cat) echo "ExecStart=/usr/bin/labwc -C $(cat "$FAKE/dash-c")" ;;\n  reboot) echo reboot >> "$FAKE/reboots"; [ -e "$FAKE/stays" ] || date +%s%N > "$FAKE/boot_id" ;;\n  *) exit 1 ;;\nesac`,
+    findmnt: 'case "$*" in *FSTYPE*) cat "$FAKE/fstype" ;; *) cat "$FAKE/options" ;; esac',
+    ss: 'echo "State  Recv-Q Send-Q Local Address:Port"\n[ ! -e "$FAKE/port" ] || echo "LISTEN 0 10 127.0.0.1:9222 0.0.0.0:*"',
+  });
+  const key = join(temp, 'key');
+  write(key, 'not a real key\n');
+  const pi = () => {
+    const base = newCard(), fake = newFolder('fake');
+    write(join(fake, 'boot_id'), 'first\n');
+    write(join(fake, 'dash-c'), `${at(base)}/pi/labwc\n`);
+    write(join(fake, 'fstype'), 'vfat\n');
+    write(join(fake, 'options'), 'rw,relatime\n');
+    const env = {
+      FAKE: fake, TS2068_SSH: join(bin, 'ssh'), TS2068_SYSTEMCTL: join(bin, 'systemctl'), TS2068_BASE: base,
+      TS2068_FLAG: join(fake, 'flag'), TS2068_BOOTID: join(fake, 'boot_id'), TS2068_DROP: join(fake, 'drop'),
+      TS2068_URL: `file://${at(base)}/index.html`, TS2068_POLL_MS: '50', TS2068_WAIT_S: '3',
+    };
+    const run = (...words) => kit([...words, '--pi', 'someone@pi.invalid', '--key', key], base, { bin, env });
+    const reboots = () => (existsSync(join(fake, 'reboots')) ? readFileSync(join(fake, 'reboots'), 'utf8').trim().split('\n').length : 0);
+    return { base, fake, env, run, reboots };
+  };
+
+  {
+    const { base, fake, run, reboots } = pi();
+    const before = snapshot(base);
+    let r = run('check');
+    check(r.code === 0 && /\nready\n/.test(r.text) && /vfat, rw/.test(r.text) && /debugging: off/.test(r.text), `check over ssh`, r.text);
+    check(snapshot(base) === before && reboots() === 0, 'and changes nothing');
+    r = run('copy');
+    check(r.code === 0 && /page server answers/.test(r.text) && reboots() === 1 && page(base)?.startsWith('build'), `copy over ssh restarts once`, r.text);
+    check(readFileSync(join(fake, 'drop'), 'utf8').trim() === '3', 'the memory cache is emptied before checking');
+    r = run('back');
+    check(r.code === 0 && reboots() === 2 && page(base) === 'the copy found on the card', `back over ssh`, r.text);
+    write(join(fake, 'flag'), '');
+    r = run('check');
+    check(/debugging: ON/.test(r.text), 'check shows debugging on');
+    r = run('off');
+    check(r.code === 1 && /still ON/.test(r.text) && reboots() === 3, `off says so if debugging outlives the restart`, r.text);
+    rmSync(join(fake, 'flag'));
+    r = run('off');
+    check(r.code === 0 && /Debugging is off/.test(r.text) && reboots() === 4, `off`, r.text);
+    write(join(fake, 'stays'), '');
+    r = run('off');
+    check(r.code === 1 && /has not come back/.test(r.text) && /Unplug/.test(r.text), `a Pi that does not restart is reported`, r.text);
+  }
+  {
+    const { base, env } = pi();
+    const r = kit(['copy', '--pi', 'someone@pi.invalid', '--key', key], base, { bin, env: { ...env, TS2068_URL: `file://${base}/no-page` } });
+    check(r.code === 1 && /page did not come back/.test(r.text) && /pi-kit\.mjs back/.test(r.text), `a page that does not come back names "back"`, r.text);
+  }
+  const refuses = (name, arrange, pattern, words = ['copy']) => {
+    const { base, fake, run, reboots } = pi();
+    arrange(fake, base);
+    const before = snapshot(base);
+    const r = run(...words);
+    check(r.code === 1 && pattern.test(r.text) && snapshot(base) === before && reboots() === 0, `${name}`, r.text);
+  };
+  refuses('Pi off', (fake) => write(join(fake, 'down'), ''), /Pi not reachable: is it on, and on the same network\?/);
+  refuses('sudo wants a password', (fake) => write(join(fake, 'password'), ''), /asks for a password/);
+  refuses('not FAT', (fake) => write(join(fake, 'fstype'), 'overlay\n'), /not the card's FAT partition[\s\S]*NOT ready/);
+  refuses('read-only card', (fake) => write(join(fake, 'options'), 'ro,relatime\n'), /read-only[\s\S]*NOT ready/);
+  refuses('read-only card, back', (fake, base) => { write(join(fake, 'options'), 'ro\n'); write(join(at(base, '.old'), 'index.html'), 'x\n'); }, /read-only\. Nothing was changed/, ['back']);
+  refuses('kiosk reads another folder', (fake) => write(join(fake, 'dash-c'), '/home/someone/.config/labwc\n'), /does not use -C[\s\S]*NOT ready/);
+
+  // Asking wrongly does nothing.
+  const { base, run, reboots } = pi();
+  const before = snapshot(base);
+  for (const words of [['back', '--orgi'], ['copy', '--orig'], ['wipe'], []]) {
+    const r = run(...words);
+    check(r.code === 1 && snapshot(base) === before && reboots() === 0, `"${words.join(' ')}" is refused`);
+  }
+}
+
+rmSync(temp, { recursive: true, force: true });
+done();
