@@ -1,8 +1,8 @@
 // SCLD 2 step C3 (decisions in docs/STATUS.md): *save "name" screen writes the new picture to tape (a type-4 header,
 // the mode with palette and cell records, then the picture in 8K blocks) through the Extension ROM's own W_TAPE; the
 // test decodes the tape signal the program makes, plays it back, and *load "name" screen must rebuild the same
-// picture. Typed with real key presses.      node tests/scld2-tape.mjs
-// Owner's decision (E4): real tape is used for MODE 1 only (it shows the tape path works). Modes 2, 3 and 6 make the same checks
+// picture. Typed with real key presses.      node tests/scld2-tape.mjs [real]
+// Owner's decision (E4): real tape is used for MODE 1 only (it shows the tape path works; with the argument `real`). Modes 2, 3 and 6 make the same checks
 // through files on c: (*save "c:name" screen, bank 3's PICOPEN/PICOUT/PICIN); the file is a .TAP, so its blocks are the tape's blocks.
 // The full tape round trips for the other modes stay available: TAPE_MODES=2,3,6 node tests/scld2-tape.mjs (mode 6 is about 17 minutes of
 // simulated tape each way). Modes 3, 5 and 6 tape-time speed figures are those already measured (not re-run).
@@ -77,53 +77,57 @@ function until(m, frames) {
 }
 const blk = (flag, data) => { const b = [flag, ...data]; return Uint8Array.from([...b, xor(b)]); };
 
-// ---- save in mode 1 ----------------------------------------------------------------------------------------------
-const source = fitted();
-enter(source, '*mode 1');
-enter(source, '*palette 5,10,200,30: {INK} 9: {PAPER} 14: {CLS} : {CIRCLE} {INK} 3;128,88,50: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"');
-const want = { picture: pictureBytes(source, 1), palette: palette(source), records: records(source) };
-const edges = recorder(source);
-type(source, '*save "pic" screen');
-chord(source, ENTER);
-run(source, 60);
-const asked = text(source);
-check('*save "pic" screen asks as stock SAVE does', /Start tape, then press any key/.test(asked), asked);
-chord(source, ['A']);
-const saved = until(source, 12000);
-check('... and ends with 0 OK', /0 OK/.test(saved), saved.slice(-60));
-const blocks = decode(edges);
-check('the tape holds 5 blocks: header, colours, 3 of picture', blocks.length === 5, blocks.map((b) => b.length).join(','));
-const [header, info, ...picture] = blocks;
-check('header: type 4, "pic", the length of all the data, mode 1, 3 blocks; good checksums everywhere',
-  header?.[0] === 0 && header[1] === 4 && String.fromCharCode(...header.subarray(2, 12)) === 'pic       '
-  && (header[12] | header[13] << 8) === 3073 + 3 * 8192 && header[14] === 1 && header[16] === 3 && blocks.every((b) => xor(b) === 0),
-  header && [...header].join(','));
-check('colours block: mode, palette, cell records as the chip has them',
-  info?.[0] === 0xFF && info[1] === 1 && same(info.subarray(2, 770), want.palette) && same(info.subarray(770, 770 + 2304), want.records));
-const onTape = Uint8Array.from(picture.flatMap((b) => [...b.subarray(1, 8193)]));
-check('picture blocks: video memory as shown (top 176 lines)', picture.length === 3 && same(onTape.subarray(0, TOP), want.picture.subarray(0, TOP)), `${firstDiff(onTape, want.picture)}`);
+// The mode 1 round trip on real tape, a unit of its own (scld2-tape-real, step-end tier): node tests/scld2-tape.mjs real
+if (process.argv[2] === 'real') {
+  // ---- save in mode 1 ----------------------------------------------------------------------------------------------
+  const source = fitted();
+  enter(source, '*mode 1');
+  enter(source, '*palette 5,10,200,30: {INK} 9: {PAPER} 14: {CLS} : {CIRCLE} {INK} 3;128,88,50: {PRINT} {AT} 0,0; {INK} 12; {FLASH} 1;"HI"; {INK} 5;" THERE"');
+  const want = { picture: pictureBytes(source, 1), palette: palette(source), records: records(source) };
+  const edges = recorder(source);
+  type(source, '*save "pic" screen');
+  chord(source, ENTER);
+  run(source, 60);
+  const asked = text(source);
+  check('*save "pic" screen asks as stock SAVE does', /Start tape, then press any key/.test(asked), asked);
+  chord(source, ['A']);
+  const saved = until(source, 12000);
+  check('... and ends with 0 OK', /0 OK/.test(saved), saved.slice(-60));
+  const blocks = decode(edges);
+  check('the tape holds 5 blocks: header, colours, 3 of picture', blocks.length === 5, blocks.map((b) => b.length).join(','));
+  const [header, info, ...picture] = blocks;
+  check('header: type 4, "pic", the length of all the data, mode 1, 3 blocks; good checksums everywhere',
+    header?.[0] === 0 && header[1] === 4 && String.fromCharCode(...header.subarray(2, 12)) === 'pic       '
+    && (header[12] | header[13] << 8) === 3073 + 3 * 8192 && header[14] === 1 && header[16] === 3 && blocks.every((b) => xor(b) === 0),
+    header && [...header].join(','));
+  check('colours block: mode, palette, cell records as the chip has them',
+    info?.[0] === 0xFF && info[1] === 1 && same(info.subarray(2, 770), want.palette) && same(info.subarray(770, 770 + 2304), want.records));
+  const onTape = Uint8Array.from(picture.flatMap((b) => [...b.subarray(1, 8193)]));
+  check('picture blocks: video memory as shown (top 176 lines)', picture.length === 3 && same(onTape.subarray(0, TOP), want.picture.subarray(0, TOP)), `${firstDiff(onTape, want.picture)}`);
 
-// ---- load it back on another machine, starting in mode 0 ----------------------------------------------------------
-{
-  const m = fitted();
-  const stockBlocks = [blk(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blk(0xFF, [1, 2, 3, 4])];
-  const error = m.tape.insert(toTap([...stockBlocks, ...blocks]));
-  check('the decoded tape (after a stock CODE block) can be inserted', !error, error);
-  type(m, '*load "pic" screen');
-  chord(m, ENTER);
-  const loaded = until(m, 15000);
-  const v = m.added.video;
-  check('*load "pic" screen: passes the stock block by, ends with 0 OK, mode 1', /0 OK/.test(loaded) && v.mode === 1, `${loaded.slice(-60)} mode ${v.mode}`);
-  const pic = pictureBytes(m, 1);
-  check('... the picture is the saved one, byte for byte (top 176 lines; the report prints below)', same(pic.subarray(0, TOP), onTape.subarray(0, TOP)) && same(pic.subarray(0, TOP), want.picture.subarray(0, TOP)), `first difference at ${firstDiff(pic, onTape)}`);
-  check('... and its palette and cell records (FLASH included)', same(palette(m), want.palette) && same(records(m), want.records), `${firstDiff(records(m), want.records)}`);
-  check('... the slot it borrowed is back to stock', m.added.memory.slots.every((s) => s === 0xFF), m.added.memory.slots.join(','));
-  const after = enter(m, '{PRINT} 6*7');
-  check('BASIC carries on: PRINT 6*7', /42/.test(after), after);
+  // ---- load it back on another machine, starting in mode 0 ----------------------------------------------------------
+  {
+    const m = fitted();
+    const stockBlocks = [blk(0, [3, ...[...'other     '].map((c) => c.charCodeAt(0)), 4, 0, 0, 0x80, 0, 0x80]), blk(0xFF, [1, 2, 3, 4])];
+    const error = m.tape.insert(toTap([...stockBlocks, ...blocks]));
+    check('the decoded tape (after a stock CODE block) can be inserted', !error, error);
+    type(m, '*load "pic" screen');
+    chord(m, ENTER);
+    const loaded = until(m, 15000);
+    const v = m.added.video;
+    check('*load "pic" screen: passes the stock block by, ends with 0 OK, mode 1', /0 OK/.test(loaded) && v.mode === 1, `${loaded.slice(-60)} mode ${v.mode}`);
+    const pic = pictureBytes(m, 1);
+    check('... the picture is the saved one, byte for byte (top 176 lines; the report prints below)', same(pic.subarray(0, TOP), onTape.subarray(0, TOP)) && same(pic.subarray(0, TOP), want.picture.subarray(0, TOP)), `first difference at ${firstDiff(pic, onTape)}`);
+    check('... and its palette and cell records (FLASH included)', same(palette(m), want.palette) && same(records(m), want.records), `${firstDiff(records(m), want.records)}`);
+    check('... the slot it borrowed is back to stock', m.added.memory.slots.every((s) => s === 0xFF), m.added.memory.slots.join(','));
+    const after = enter(m, '{PRINT} 6*7');
+    check('BASIC carries on: PRINT 6*7', /42/.test(after), after);
+  }
+
+  const seconds = (edges.at(-1) - edges[0]) / 3528000;
+  console.log(`  mode 1 on tape: ${seconds.toFixed(0)} s from the first edge to the last (stock speed)`);
+  done();
 }
-
-const seconds = (edges.at(-1) - edges[0]) / 3528000;
-console.log(`  mode 1 on tape: ${seconds.toFixed(0)} s from the first edge to the last (stock speed)`);
 
 // ---- mode 2: 6 blocks, saved and loaded again --------------------------------------------------------------------
 {

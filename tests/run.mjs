@@ -67,6 +67,8 @@ const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', 
 // cache: true -> given --cache STOCK_CACHE (not with --everything). after: 'x' -> not before x has finished, if x is to run.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
 const alone = (t) => ({ ...t, alone: true });
+// The step-end tier (docs/TEST_SPLIT_PLAN.md 2.5): proofs of something once, run by name and by --everything only.
+const stepEnd = (t) => ({ ...t, only: true });
 // A test that starts worker threads of its own: with --jobs it gets WORKERS of them and takes that many of the places.
 const WORKERS = 2;
 const workers = (t) => ({ ...t, weight: WORKERS });
@@ -90,6 +92,7 @@ const TESTS = {
   'scld2-colours': test(TYPED),
   'scld2-box': test(TYPED),
   'scld2-tape': test([...TYPED, 'demos/scld2-picture.tap']),
+  'scld2-tape-real': stepEnd(test(TYPED, ['real'], 'scld2-tape')),
   // Step D1: modes 3-6 in the chip. Needs the movable stock source (node tools/rom/movable.mjs), as video-rom does.
   'scld2-modes': { ...test([...TYPED, 'demos/scld2-modes.tap']), group: 'video-build' },
   // Step D2: text in 64 columns (modes 3-6) from BASIC. Slow (about 8 min); MODES=3,5 runs some modes only.
@@ -99,15 +102,15 @@ const TESTS = {
   // Step D3 speed: DRAW and CIRCLE in modes 0, 2 and 5 by the program's own frame counter (about 1 min). A measurement.
   'scld2-draw64-speed': test(TYPED),
   // Modes 1 and 2 against the chip before step D1, which it reads from git (commit e926891): needs the history.
-  'scld2-old': test(MACHINE),
+  'scld2-old': stepEnd(test(MACHINE)),
   // Step F (motion, docs/STEP_F_PLAN.md): F1 two pictures in the chip; the words typed with real keys (F1 pictures, F2 *camera, F3 sprites).
   'scld2-pictures': test(TYPED),
   'scld2-offset': test(MACHINE),
   'scld2-sprites': test(MACHINE),
   // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
-  'slot-count': test(TYPED),
+  'slot-count': stepEnd(test(TYPED)),
   // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
-  'engine-time': test(TYPED),
+  'engine-time': stepEnd(test(TYPED)),
   'demo-listings': test([...TYPED, 'demos']),
   'motion': test([...TYPED, ...tapes('motion')]),
   'manual-motion': test([...TYPED, 'manual/index.html']),
@@ -117,7 +120,7 @@ const TESTS = {
   'motion-fresh': test(TYPED),
   'motion-flip': test(TYPED),
   'fast-speed': test(TYPED),
-  'fast-numbers': test([...TYPED, 'tests/fast-numbers.expected.json']),
+  'fast-numbers': stepEnd(test([...TYPED, 'tests/fast-numbers.expected.json'])),
   'channels': test(TYPED),
   // Step E1: the storage part, registers $C0-$CF (docs/STORAGE.md), driven as a program drives it; and its demo and speed test.
   'storage-hw': test([...TYPED, 'demos/storage-hw.tap']),
@@ -130,7 +133,7 @@ const TESTS = {
   'storage-lab': { ...test([...PAGE, ...tapes('storage-hw')]), group: BROWSER },
   'windows': test(TYPED),
   // Step E0 study: code above the gate (docs/STEP_E_PLAN.md "E0 results"). The $146E door study became the real OPEN door (E5); its test is open-files.
-  'above-gate': test(TYPED),
+  'above-gate': stepEnd(test(TYPED)),
   // Step E3: SAVE, LOAD, VERIFY, MERGE with "c:name" through the EXROM tape door; CAT, ERASE, *tape (docs/STORAGE.md "E3 as built").
   'tape-door': test(TYPED),
   // Step E3, last part: plain CAT and ERASE through the syntax-error door (docs/STEP_E_PLAN.md decision 17).
@@ -161,7 +164,7 @@ const TESTS = {
   'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
   'lab': test([...MACHINE, 'app', 'demos']),
   'machine': test(MACHINE),
-  'machine-vs-tsrun': test(MACHINE),
+  'machine-vs-tsrun': stepEnd(test(MACHINE)),
   'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
   'pi': test([...MACHINE, ...tapes('pi-pins')]),
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
@@ -188,7 +191,12 @@ const TESTS = {
   'slow-door': test(TYPED),
   'keyboard': test([...MACHINE, ...LEAP, 'app', 'keyboard']),
   'z80-own': test(CORE),
-  'hardware-probes': test([...MACHINE, 'probes', 'tapes/paging.tap', 'measurements']),
+  // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
+  // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
+  'zex': stepEnd(test(CORE)),
+  'z80-vectors': stepEnd(test(CORE)),
+  'z80-vs-tsrun': stepEnd(test(CORE)),
+  'hardware-probes': stepEnd(test([...MACHINE, 'probes', 'tapes/paging.tap', 'measurements'])),
   'rom-compare': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS), cache: true }),
   'programs': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS), cache: true }),
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
