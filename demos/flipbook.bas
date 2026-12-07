@@ -34,28 +34,28 @@
 550 NEXT p
 600 REM ---- play from memory with *GET ----
 610 PAUSE 60: *GET 0: PAUSE 90
-620 LET start=PEEK 23672+256*PEEK 23673
+620 LET start=@FRAMES
 630 FOR t=1 TO turns
 640 FOR p=0 TO pages-1
 650 *GET p
 660 NEXT p
 670 NEXT t
-680 LET frames=PEEK 23672+256*PEEK 23673-start
+680 LET frames=@FRAMES-start
 690 LET rateget=INT (pages*turns*60/frames)
 700 REM ---- play with classic MOVE (no new word) ----
 710 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
 720 PAUSE 120: ON ERR GO TO 9900
 730 MOVE "GET",8: PAUSE 90
-740 LET start=PEEK 23672+256*PEEK 23673
+740 LET start=@FRAMES
 750 FOR t=1 TO turns
 760 FOR p=8 TO 8+pages-1
 770 MOVE "GET",p
 780 NEXT p
 790 NEXT t
 800 REM ---- the end: both rates on the dark ground ----
-810 LET frames=PEEK 23672+256*PEEK 23673-start
+810 LET frames=@FRAMES-start
 820 LET ratemove=INT (pages*turns*60/frames)
-830 ON ERR RESET
+830 ON ERR RESET: PRINT AT 19,1;"Timed by @frames: 60 a second"
 840 PRINT AT 17,1;"*GET: ";rateget;" pages a second   "
 850 PRINT AT 18,1;"MOVE ""GET"": ";ratemove;" pages a second   "
 860 LET c$="Drawn once. Played from memory.": GO SUB 9100

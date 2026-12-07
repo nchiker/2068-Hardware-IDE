@@ -65,6 +65,17 @@ if (only('video-basic')) {
   await demo('video-basic', { endsWhen: `lab.machine.added.video.mode === 5 && ${ppc} === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   check('video-basic: ends in mode 5, and VIDEO.TAP is on c:', await browser.evaluate(`lab.machine.added.video.mode === 5`) && await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'VIDEO.TAP'))`));
 }
+if (only('speed')) {
+  const slots = `lab.slots.rom === 'stock-commands'`;
+  const slow = await demo('speed', { ends: 'then run it again.', slots });
+  check('speed at 1x: @max says 1x and it says to set the panel to 8x', /@max says top speed: 1x/.test(slow) && /Set it to 8x/.test(slow), slow);
+  await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '8'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await answerYes();
+  const fast = await demo('speed', { ends: 'Your own loops run fast.', slots: `${slots} && lab.slots.speed === 8` });
+  check('speed at 8x: @max says 8x and the four timings are there', /@max says top speed: 8x/.test(fast) && (fast.match(/\d+ frames \|/g) ?? []).length === 4, fast);
+  await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await answerYes();
+}
 if (only('motion')) {
   const shown = await demo('motion', { frames: 4000, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   check('motion: the game is running (sprites on, the camera has moved) and nothing was pressed', await browser.evaluate(`lab.machine.added.video.sprites.on && lab.machine.added.video.offset.x > 300`), shown);

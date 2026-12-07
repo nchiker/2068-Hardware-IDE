@@ -46,7 +46,9 @@
 740 LET bladeink=22: LET turn=1: GO SUB 9600
 750 GO SUB 9850
 760 LET c$="MOTION": LET d$="Two pictures: sails, stars"
-770 GO SUB 9000: PAUSE 100
+770 GO SUB 9000: *SHOW 0: PAUSE 100
+780 LET c$="@touch(0): what met the plane?"
+790 LET d$="1 star: score. 2 scenery: crash": GO SUB 9950
 800 REM ---- the game starts: the text on both pictures ----
 810 LET planey=100: LET score=0: LET starx=256
 820 LET stary=100
@@ -55,14 +57,14 @@
 850 LET d$="Miss the hills. Catch stars."
 860 GO SUB 9000: *DRAW 1: GO SUB 9000: *DRAW 0
 870 *SPRITE 0,60,planey,0: *SPRITE 1,starx,stary,1
-880 *TOUCH 60000,17: PAUSE 10: *TOUCH 60000: PAUSE 5
+880 *TOUCH 60000,17: PAUSE 10: LET touched=@TOUCH(0): PAUSE 5
 1000 REM ---- every pass: c is the camera, 3 dots a pass ----
 1010 FOR c=0 TO 32000 STEP 3: LET k$=INKEY$
 1020 LET planey=planey+4*(k$="q")-4*(k$="a")
 1030 *SPRITE 0,60,planey: *CAMERA c,0
 1040 LET starx=starx-5: IF starx<-16 THEN GO SUB 9040
 1050 *SPRITE 1,starx,stary: *FLIP
-1060 *TOUCH 60000: IF PEEK 60000 THEN GO SUB 9200
+1060 LET touched=@TOUCH(0): IF touched THEN GO SUB 9200
 1070 NEXT c
 1200 REM ---- the plane hit the scenery: the sky flashes ----
 1210 *PALETTE 17,200,30,30: PAUSE 10: GO SUB 9900
@@ -106,9 +108,9 @@
 9180 INK 25: *BOX ax+8,ay+12,5,3
 9190 RETURN
 9200 REM ---- touched: the picture ends the loop, a star scores ----
-9210 IF PEEK 60000>1 THEN LET c=32000: RETURN
+9210 IF touched>1 THEN LET c=32000: RETURN
 9220 LET score=score+1: GO SUB 9040
-9230 *SPRITE 1,starx,stary: *TOUCH 60000
+9230 *SPRITE 1,starx,stary: LET touched=@TOUCH(0)
 9240 IF INT (score/5)*5=score THEN GO SUB 9900
 9250 LET c$="Q up  A down       Score "+STR$ score
 9260 LET d$="Miss the hills. Catch stars."
@@ -160,4 +162,6 @@
 9920 IF dark>9 THEN LET dark=9
 9930 *PALETTE 17,40-dark*4,60-dark*5,130-dark*10
 9940 RETURN
+9950 REM show the card, hold it, back to picture 1
+9960 GO SUB 9000: PAUSE 200: *SHOW 1: RETURN
 9990 REM the end: the program runs off its last line

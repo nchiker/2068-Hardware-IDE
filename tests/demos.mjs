@@ -55,6 +55,7 @@ if (only('flipbook')) {
   check('... the page marks seen while *GET played: at least 5 of the 6; while MOVE played: at least 5', marks.get.size >= 5 && marks.move.size >= 5, `${[...marks.get]} / ${[...marks.move]}`);
   const rates = [...screen.matchAll(/(\d+) pages a second/g)].map((r) => Number(r[1]));
   check('... both rates are on the screen: *GET 10-20 a second, MOVE 5-12', rates.length === 2 && rates[0] >= 10 && rates[0] <= 20 && rates[1] >= 5 && rates[1] <= 12, rates.join());
+  check('... it says the rates were timed by @frames', /Timed by @frames: 60 a second/.test(screen), screen.slice(-200));
   check('... slot 5 is stock at the end', allStock(m));
   check('... it loaded from c: (FLIPBOOK.TAP is there) with no "Start tape" and no key', m.added.storage.host.get('FLIPBOOK.TAP')?.length > 3000 && !/Start tape/.test(screen));
   check('... BASIC answers when the demo has stopped: a typed PRINT 1, then CLS and LIST show the headings (LIST does not clear the picture)', /0 OK/.test(enter(m, '{PRINT} 1', 40)) && (enter(m, '{CLS}', 20), /REM/.test(enter(m, '{LIST}', 60))), text(m));
@@ -209,6 +210,8 @@ if (only('speed')) {
   {
     const m = startDemo('speed');                                // the panel at 1x
     check('at a 1x panel it says to set the panel to 8x', until(m, said(/Set it to 8x/), 600) !== null, flat(m));
+    check('... after saying what @max found: 1x, and that @frames does the timing', /@max says top speed: 1x/.test(flat(m)) && /@frames times a loop/.test(flat(m)), flat(m));
+    save(m, 'demos', 'speed-1x');
     check('and stops there: no bars, no BEEP', !/\d+ frames/.test(flat(m)) && m.bus.base === 1);
   }
   {
@@ -222,6 +225,7 @@ if (only('speed')) {
     console.log(`      loop frames: ${frames.map(([x, f]) => `${x}x ${f}`).join(', ')}`);
     check('a bar for each of 1x, 2x, 4x, 8x, each faster than the one before', frames.map((f) => f[0]).join() === '1,2,4,8' && frames.every((f, i) => i === 0 || f[1] < frames[i - 1][1]), t);
     check('1x takes between 5 and 11 times the frames of 8x', frames[0][1] / frames[3][1] > 5 && frames[0][1] / frames[3][1] < 11);
+    check('it says what @max found and that @frames times the loop', /@max says top speed: 8x/.test(t) && /@frames times a loop: 60 a sec\./.test(t), t);
     check('the captions: what the BEEP is and why it sounds the same', /BEEP 0\.3,0 at each speed/.test(t) && /slow\s+door/.test(t) && /tape SAVE/.test(t));
     const notes = [];                                            // the four BEEPs: edges separated by more than a note's gap
     edges.forEach((e, i) => { if (i === 0 || e - edges[i - 1] > 20000) notes.push([]); notes.at(-1).push(e); });

@@ -1,21 +1,21 @@
 10 REM Speed: *speed n and the slow door
 20 BORDER 0: PAPER 0: INK 7: CLS
 100 REM ---- what the panel allows ----
-110 OUT 39,9: LET t=IN 47
+110 LET t=@MAX: LET t=(t>1)+(t>2)+(t>4)
 120 PRINT "SPEED: *speed 1, 2, 4 or 8"
-130 PRINT : PRINT "One loop, timed in frames."
+130 PRINT : PRINT "@frames times a loop: 60 a sec."
 140 PRINT "Fewer frames = faster."
-150 IF t>0 THEN GO TO 200
-160 PRINT AT 6,0;"The panel is at 1x. Set it to 8x"
-170 PRINT AT 7,0;"(Processor), then run it again."
-180 GO TO 700
+150 PRINT "@max says top speed: ";@MAX;"x"
+160 IF t>0 THEN GO TO 200
+170 PRINT AT 6,0;"The panel is at 1x. Set it to 8x"
+180 PRINT AT 7,0;"(Processor), then run it again.": GO TO 700
 200 REM ---- the same loop at each speed ----
 210 LET m=1
 220 FOR s=0 TO t
-230 *speed m
-240 POKE 23672,0
+230 *speed m: FOR i=1 TO 1: NEXT i: REM i is made before f
+240 LET f=@FRAMES
 250 FOR i=1 TO 300: NEXT i
-260 LET f=PEEK 23672
+260 LET f=@FRAMES-f
 270 INK 7: PRINT AT 6+s*2,0;m;"x"; AT 6+s*2,14;f;" frames"
 280 INK 2+s: LET m=m*2
 290 FOR k=0 TO 3: PLOT 24,122-s*16+k: DRAW f*.7,0: NEXT k: NEXT s

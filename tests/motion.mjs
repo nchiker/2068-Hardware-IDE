@@ -49,6 +49,15 @@ for (let y = 0; y < 176; y++) for (let x = 0; x < 256; x++) if (p0[y * 256 + x] 
 }
 check('the two pictures are the same world: they differ only in the mill sails and the stars', outside === 0 && inside > 30, `${outside} outside, ${inside} inside`);
 
+// ---- the card that says what @touch(0) answers: on the monitor, not only in memory -------------------------------------------------
+{
+  until(m, said(/@touch\(0\): what met the plane\?/), 1500, 3);
+  run(m, 30);
+  const inked = () => { let n = 0; for (let y = 176; y < 192; y++) for (let x = 0; x < 256; x++) if (shows(m, x, y) !== colourOf(0)) n++; return n; };
+  check('before the game a card says what @touch(0) answers, on the picture being shown', v.shown === 0 && /1 star: score\. 2 scenery: crash/.test(flat(m)) && inked() > 300, `shown ${v.shown}, ${inked()} inked`);
+  save(m, T, 'b2-touch-card');
+}
+
 // ---- stage 3: the loop --------------------------------------------------------------------------------------------------------------
 until(m, said(/Q up  A down/), 1500, 3);
 until(m, () => v.sprites.on && v.sprites.list.length === 2, 400, 2);
