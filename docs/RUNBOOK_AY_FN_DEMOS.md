@@ -81,6 +81,12 @@ Suggested so far: Tang Nano 20K as a first prototype (`FPGA_ARCHITECTURE.md` 4.2
    what could not be checked says so. Result: `docs/FPGA_BOARD_CHECK.md`, with a recommendation.
 2. [x] Main session checks it and corrects section 4.2 where it was wrong.
 
+## Stage 6: step M, DMA (owner, 2026-12-07; branch `dma`)
+Spec: `docs/STEP_M_PLAN.md` (Opus-reviewed, owner answered). The Pi session uses `basic-video` (run the kit from a
+checkout of it), not this branch.
+1. [x] Plan, review, owner's answers.
+2. [ ] M1, then Opus mid review. M2, M3. Opus end review. Full suite. Push `dma`.
+
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
 - 2026-12-06: owner answered the function word questions (stage 2).

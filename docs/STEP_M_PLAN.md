@@ -9,6 +9,10 @@ between memory, banks, video memory and devices without the processor (`MACHINE_
 Marks: **V** read in this project's code or documents; **I** inferred or estimated; **N** invented here. The whole part is
 invented: a TS2068 has no DMA, so nothing in it comes from the Technical Manual.
 
+**Owner's answers (2026-12-07):** the processor stops while the DMA copies: yes. `*dma` with banks 255, 0-223, 256-319
+and 254 for fill: yes. Memory only for now: yes (this narrows the 2026-11-30 decision; devices are added when
+something first uses them). Opus reviews the code mid-step and at the end (the owner's rule; no need to ask again).
+
 ## 0. The design in one page
 - A new part, registers `$F0-$FF` (kept and unused, `MACHINE_PLAN.md` 3, V), part bit 4 (unused, `core/hwregs.js`
   `REGISTER_MAP` and every part's `bit`, V). No new ports. Fitted with the `*` commands, as storage and the second AY are.
