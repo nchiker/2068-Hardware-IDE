@@ -7,6 +7,9 @@ Status: plan, revised after review (2026-12-07). Nothing here is built. Times ar
 Owner (2026-12-07): "we can't have new features continue to add so long to test times"; "split the tests so only the
 affected parts run". Also: many tests are only needed once, not on every unrelated change.
 
+**Owner's answers (2026-12-07): yes to all four:** `demos-page` runs flat out; one-time proofs move to the step-end tier;
+`windows-picture` uses `c:`, not real tape; `--all` before a push and `--everything` at the end of each step.
+
 ## 0. Review: what changed from the first draft, and why
 
 1. **No strace-recorded file lists.** The draft itself says they narrow nothing in core (`core/config.js` imports every

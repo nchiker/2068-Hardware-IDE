@@ -87,6 +87,10 @@ checkout of it), not this branch.
 1. [x] Plan, review, owner's answers.
 2. [ ] M1, then Opus mid review. M2, M3. Opus end review. Full suite. Push `dma`.
 
+## Stage 7: split the tests (owner, 2026-12-07; branch `dma`)
+Spec: `docs/TEST_SPLIT_PLAN.md`. New push rule: `--all` before a push, `--everything` at the end of each step.
+1. [ ] Parts 1-8, Opus review, `--everything` once (this also covers step M), push `dma`.
+
 ## Log
 - 2026-12-06: step I plan committed (f27b3ed), owner answered; builder started. No part committed yet.
 - 2026-12-06: owner answered the function word questions (stage 2).
