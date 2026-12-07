@@ -4,6 +4,8 @@
 ;                                      4 from the cursor to the end of the line
 ;   *scroll #n,rows                    move the window's contents down (up if negative); the paper fills in
 ;   *pan #n,columns                    move them right (left if negative)
+; And one word that is not about windows (step I, docs/STEP_I_PLAN.md):
+;   *sound chip,register,value[;register,value]...   chip 1 is stock's AY, chip 2 the second one
 ; PRINT #n carries INK, PAPER, FLASH, BRIGHT, INVERSE, OVER, AT, TAB, "," and ENTER; a window keeps its colours.
 ; A full window scrolls silently, the new line waiting for the next letter (as the QL). INPUT #n: "J Invalid I/O
 ; device" (window input is not built). The chip keeps each window's place, cursor and colours (its window records);
@@ -58,6 +60,8 @@ names:  db "cls",0
         dw boxcmd
         db "copy",0
         dw copycmd
+        db "sound",0            ; step I
+        dw soundcmd
         db 0
 
 ; ---- reading the statement ---------------------------------------------------------------------------------------
@@ -1509,6 +1513,58 @@ keyword:
         ret c
         ld e,' '
         jp printable
+
+; ---- *sound (step I) ---------------------------------------------------------------------------------------------
+; *sound chip,register,value[;register,value]...   The pairs are SOUND's, and are done as they are read, as SOUND does
+; them. Chip 1 is stock's AY ($F5, $F6); chip 2 is the second AY, whose registers are hardware registers $80-$8F.
+; Chip 1 or 2, register 0-15, value 0-255, else "B Integer out of range". The chip (0 or 1 here) waits on the machine
+; stack while the pairs are read; it is off again before "ends".
+AY_SELECT equ $F5
+AY_DATA   equ $F6
+AY2REGS   equ $80
+soundcmd:
+        NUMBER
+        bit 7,(iy+1)            ; checking: there is no number to take
+        jr z,.chip
+        TAKEBYTE
+        dec a
+        cp 2
+        jp nc,outofrange
+.chip:  push af
+        COMMA
+.pair:  NUMBER                  ; the register
+        COMMA
+        NUMBER                  ; the value
+        bit 7,(iy+1)
+        jr z,.next
+        TAKEBYTE
+        push af
+        TAKEBYTE
+        cp 16
+        jp nc,outofrange
+        pop de                  ; D = the value
+        pop bc                  ; B = the chip
+        push bc
+        dec b
+        jr z,.second
+        out (AY_SELECT),a
+        ld a,d
+        out (AY_DATA),a
+        jr .next
+.second:
+        add a,AY2REGS
+        ld b,a
+        ld c,d
+        call setreg
+.next:  ld hl,(CHADD)
+        ld a,(hl)
+        cp ';'
+        jr nz,.done
+        rst $20
+        jr .pair
+.done:  pop af
+        call ends
+        DONE
 
         STOCKSUBS_FAST
         TAKESIGNEDSUB
