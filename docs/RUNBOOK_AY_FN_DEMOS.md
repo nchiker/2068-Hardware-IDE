@@ -61,7 +61,7 @@ CLAUDE.md's rules still hold (FPGA feasibility, stock comparisons).
 4. [x] Each changed demo still explains itself on screen and says what the function does. Rebuild the tapes.
 5. [x] Start each from the Demos panel in the browser, let it run 2,000+ frames, look at the screens. Compare Motion's
    loop rate with today's 12 a second.
-6. [ ] One review (end). Full suite. Push.
+6. [x] One review (end). Full suite. Push. (d9c7ce6)
 
 ## Stage 4: step L, Pi 400 trial kit (added 2026-12-06 for tonight; the Pi is reachable 2026-12-07 afternoon at the earliest)
 Goal: the owner's first Pi session is mostly watching and listening, not setting up. No new machine hardware.
