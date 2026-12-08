@@ -24,7 +24,7 @@
 - Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
 - Choices Claude made in step N that the owner has not objected to or confirmed: `NETWORK_PLAN.md` (R) marks,
   `NETWORK_MID_REVIEW.md`, `NETWORK_END_REVIEW.md`.
-- **Start here:** item 2 below (DMA to devices), design first.
+- **Item 2 (DMA to devices) is designed, not reviewed or built:** `STEP_O_PLAN.md`; waiting for the owner (section 8).
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
