@@ -34,6 +34,11 @@ the system over it. 6. Read-only system. 7. Nothing personal in it (Wi-Fi, user,
 - Update `PI_HARDWARE.md` "Files on the Pi" (says no card script exists, steps untried).
 - The planned `docs/PI_CARD_BUILD.md` (the steps in order) is not written; the tool's header names it.
 
+## FPGA board (owner, 2026-12-07)
+A prototype FPGA board has been chosen and is on the way. Which board is not recorded yet: ask. Then check it against
+`FPGA_ARCHITECTURE.md` (logic, block RAM, outside RAM, monitor output, card, tools). The `STATUS.md` roadmap still says
+no board is chosen; its function-word rows are out of date too (J and K are built).
+
 ## 3. Other open items
 - Speed demo (`demos/speed.bas` line 170) says to set the panel to 8x; the kiosk has no panel, and `*speed` cannot go
   above the panel's setting. Needs the owner's choice: reword it, or give the kiosk a way to set the speed.
