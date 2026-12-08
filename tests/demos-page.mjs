@@ -68,6 +68,12 @@ if (only('dma')) {
   await demo('dma', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} === 9990`, slots });
   check('dma: DMA.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'DMA.TAP'))`));
 }
+if (only('table')) {
+  const slots = `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'`;
+  const shown = await demo('table', { ends: 'Type LIST to see how', slots });
+  check('table: the rate is on the screen', /\d+ records a second/.test(shown), shown);
+  check('table: TABLE.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'TABLE.TAP'))`));
+}
 if (only('chips')) {
   await demo('chips', { ends: 'Both go quiet when this ends.', slots: `lab.slots.rom === 'stock-commands'` });
 }
