@@ -49,7 +49,7 @@ const BRINGS = {
   'tests/commands-lib.mjs': VIDEO_ROM,
 };
 const MAKE_TAPE = 'tools/make-tape.mjs';
-const PI_KIT = ['tools/pi-kit.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi'];
+const PI_KIT = ['tools/pi-kit.mjs', 'core/config.js', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi'];
 // What the kit puts on the card, as it says itself.
 function cardList() {
   const found = readFileSync(join(ROOT, 'tools/pi-kit.mjs'), 'utf8').match(/^const INCLUDE = \[(.*)\];$/m);

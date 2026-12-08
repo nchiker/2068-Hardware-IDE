@@ -8,15 +8,18 @@
 //   node tools/pi-kit.mjs show ID          start one demo on the Pi's screen and leave it there (debugging stays on)
 //   node tools/pi-kit.mjs off              the Pi restarts: debugging off, checked
 //   node tools/pi-kit.mjs net on|off       whether the 2068 may use the network (docs/NETWORK.md), then the Pi restarts
+//   node tools/pi-kit.mjs machine [FILE|off]  the setup the Pi powers on as: a file from the lab's "Save machine" (no FILE:
+//                                          the newest one in ~/Downloads; off: the stock 2068), then the Pi restarts
 //     --seconds N (per demo, default 60)
 //     --pi user@host (or one line in inbox/pi-host)   --key FILE   --local (a try-out folder on this computer)
 "use strict";
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { configFromText, configToText } from '../core/config.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CARD_SCRIPT = join(ROOT, 'tools/pi-card.sh');
@@ -35,7 +38,7 @@ const READ_SECONDS = { check: limit(120), state: limit(30), verify: limit(60), l
 const REACH_SECONDS = limit(30);
 READ_SECONDS['debug-on'] = Number(process.env.TS2068_DEBUG_LIMIT ?? 180);   // not a card write: a restart ends it
 const REPO = process.env.TS2068_REPO ?? ROOT;
-const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off | net on|off
+const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off | net on|off | machine [FILE|off]
   --pi user@host   --key FILE   --seconds N   --local`;
 
 class Stop extends Error {}
@@ -53,10 +56,11 @@ function readArguments(words) {
     else if ((word === '--pi' || word === '--key') && words[i + 1] !== undefined) options[word.slice(2)] = words[++i];
     else if (word === '--seconds' && /^[1-9]\d*$/.test(words[i + 1] ?? '')) options.seconds = Number(words[++i]);
     else if (!word.startsWith('-') && options.command === null) options.command = word;
-    else if (!word.startsWith('-') && ['demos', 'show', 'net'].includes(options.command)) options.ids.push(word);
+    else if (!word.startsWith('-') && ['demos', 'show', 'net', 'machine'].includes(options.command)) options.ids.push(word);
     else stop(`I do not know "${word}". Nothing was done.\n${USAGE}`);
   }
-  if (!['check', 'copy', 'back', 'off', 'demos', 'show', 'net'].includes(options.command)) stop(USAGE);
+  if (!['check', 'copy', 'back', 'off', 'demos', 'show', 'net', 'machine'].includes(options.command)) stop(USAGE);
+  if (options.command === 'machine' && options.ids.length > 1) stop(`one machine file at most. Nothing was done.\n${USAGE}`);
   if (options.command === 'net' && !(options.ids.length === 1 && ['on', 'off'].includes(options.ids[0]))) stop(`say "net on" or "net off". Nothing was done.\n${USAGE}`);
   if (options.seconds !== null && options.command !== 'demos') stop('--seconds goes with "demos" only. Nothing was done.');
   options.seconds ??= 60;
@@ -309,6 +313,33 @@ async function net(target, wanted) {
   say(wanted === 'on' ? 'Done. The network is ON: programs on the 2068 can use it.' : 'Done. The network is off.');
 }
 
+// The newest machine file the lab's "Save machine" has put in the downloads folder.
+function newestMachineFile() {
+  const folder = process.env.TS2068_DOWNLOADS ?? join(homedir(), 'Downloads');
+  const found = (existsSync(folder) ? readdirSync(folder) : []).filter((name) => name.endsWith('.ts2068.json'))
+    .map((name) => join(folder, name)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  if (!found.length) stop(`no machine file in ${folder}. In the lab press "Save machine", or name a file. Nothing was done.`);
+  return found[0];
+}
+
+// Like the network switch, the file is beside the lab's folder, so a new copy leaves it as it is.
+async function machineCommand(target, wanted) {
+  let text = null;
+  if (wanted !== 'off') {
+    const file = wanted ?? newestMachineFile();
+    if (!existsSync(file)) stop(`there is no file ${file}. Nothing was done.`);
+    const { config, error } = configFromText(readFileSync(file, 'utf8'));
+    if (error) stop(`${file}: ${error}. Nothing was done.`);
+    if (config.roms.home || config.roms.exrom) stop(`${file} uses your own ROM files, which the card does not have. Nothing was done.`);
+    say(`${config.name} (${file})`);
+    text = configToText(config);
+  }
+  await target.reach();
+  await cardDo(target, text === null ? 'machine-off' : 'machine-set', [], text ?? undefined);
+  await reboot(target, 'Run: node tools/pi-kit.mjs machine off');
+  say(text === null ? 'Done. The Pi powers on as the stock 2068.' : 'Done. The Pi powers on as this machine.');
+}
+
 // demos and show live in their own file, loaded only for them: a fault there cannot stop the commands above.
 async function demoCommand(target, options) {
   let interrupted = 0;
@@ -336,6 +367,7 @@ try {
   else if (options.command === 'back') await back(target, options.orig);
   else if (options.command === 'off') await off(target);
   else if (options.command === 'net') await net(target, options.ids[0]);
+  else if (options.command === 'machine') await machineCommand(target, options.ids[0]);
   else await demoCommand(target, options);
 } catch (error) {
   console.error(error instanceof Stop ? error.message : `The kit stopped on its own error: ${error.stack ?? error}`);

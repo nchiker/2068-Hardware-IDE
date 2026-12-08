@@ -27,6 +27,7 @@ OLD=$BASE/$NAME.old
 SWAP=$BASE/$NAME.swap
 ORIG=$BASE/$NAME.orig
 NET=$BASE/ts2068-net
+MACHINE=$BASE/ts2068-machine.json
 SPARE_KB=20480
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -116,6 +117,7 @@ do_check() {
   if old_is_foreign; then problem "$foreign_old"; fi
   if [ -d "$ORIG" ]; then echo "original copy: kept"; else echo "original copy: not saved yet (the first copy saves it)"; fi
   if [ -e "$NET" ]; then echo "network: ON"; else echo "network: off"; fi
+  if [ -e "$MACHINE" ]; then echo "powers on as: $(sed -n 's/^ *"name": "\(.*\)",$/\1/p' "$MACHINE" | head -n 1)"; else echo "powers on as: the stock 2068"; fi
   if [ -e "$FLAG" ]; then echo "debugging: ON (the flag $FLAG is there; run: node tools/pi-kit.mjs off)"
   elif [ -z "$LOCAL" ] && listening; then echo "debugging: ON (something listens on port 9222; run: node tools/pi-kit.mjs off)"
   else echo "debugging: off"; fi
@@ -354,6 +356,18 @@ do_net() {
   sync
 }
 
+# The machine file, from standard input ("off": taken away).
+do_machine() {
+  card_writable
+  if [ "$1" = set ]; then
+    grep -q ts2068-machine "$LIVE/pi/labwc/autostart" 2> /dev/null || die "the copy on the card is too old for this. Run: node tools/pi-kit.mjs copy"
+    cat > "$MACHINE.new" && [ -s "$MACHINE.new" ] && mv "$MACHINE.new" "$MACHINE" || die "could not write on the card"
+  else
+    rm -f "$MACHINE" || die "could not write on the card"
+  fi
+  sync
+}
+
 do_reboot() {
   if [ -n "$LOCAL" ]; then skipped "restarting"; return 0; fi
   # A try-out folder with no stand-in for systemctl must never restart the computer it is tried on.
@@ -375,6 +389,8 @@ case $verb in
   reboot) do_reboot ;;
   net-on) do_net on ;;
   net-off) do_net off ;;
+  machine-set) do_machine set ;;
+  machine-off) do_machine off ;;
   debug-on) do_debug_on ;;
   *) die "unknown verb '$verb'" ;;
 esac

@@ -173,6 +173,27 @@ if (only('card')) {                              // parts 1-3, not indented
     r = local(words, base);
     check(r.code === 1 && !existsSync(flag), `"${words.join(' ')}" does nothing`, r.text);
   }
+
+  // The machine the Pi powers on as: a file beside the lab's folder, from the lab's "Save machine".
+  const kept = join(base, 'ts2068-machine.json'), mine = join(temp, 'mine.ts2068.json');
+  const config = { format: 'ts2068-lab-machine', version: 1, name: 'My setup', slots: { rom: 'stock-commands', speed: 1, contention: 'measured', memory: 'stock-48k', video: 'scld', sound: 'ay-8912', extras: 'none' }, roms: { home: null, exrom: null } };
+  write(mine, JSON.stringify(config, null, 2));
+  check(/powers on as: the stock 2068/.test(local(['check'], base).text), 'check says it powers on as the stock 2068');
+  r = local(['machine', mine], base);
+  check(r.code === 1 && /too old/.test(r.text) && !existsSync(kept), 'machine is refused while the copy on the card does not know it', r.text);
+  write(join(at(base), 'pi/labwc/autostart'), 'looks for ts2068-net and ts2068-machine\n');
+  r = local(['machine', mine], base);
+  check(r.code === 0 && existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')).slots.rom === 'stock-commands', 'machine puts the file there', r.text);
+  check(/powers on as: My setup/.test(local(['check'], base).text), 'check names it');
+  write(join(temp, 'own.ts2068.json'), JSON.stringify({ ...config, roms: { home: { name: 'x.rom', sha256: 'a'.repeat(64) }, exrom: null } }));
+  write(join(temp, 'bad.ts2068.json'), 'not json');
+  for (const [file, why] of [['own.ts2068.json', /own ROM/], ['bad.ts2068.json', /not a machine file/], ['none.ts2068.json', /no file/]]) {
+    const before = readFileSync(kept, 'utf8');
+    r = local(['machine', join(temp, file)], base);
+    check(r.code === 1 && why.test(r.text) && readFileSync(kept, 'utf8') === before, `${file} is refused and the one there stays`, r.text);
+  }
+  r = local(['machine', 'off'], base);
+  check(r.code === 0 && !existsSync(kept), 'machine off takes it away', r.text);
 }
 
 // Failures, each from the same state: build 4 live, the copy found as .old and .orig, build 5 waiting to be copied.
@@ -382,10 +403,10 @@ if (only('card')) {                              // parts 1-3, not indented
 // ---------------------------------------------------------------- 3. the kiosk's autostart: debugging only with the flag
 {
   const bin = stubs({ chromium: 'echo "$@"', swaybg: ':', python3: 'echo "$@"', sleep: ':' });
-  const started = (flag, netFlag = join(temp, 'no-such-flag')) => {
+  const started = (flag, netFlag = join(temp, 'no-such-flag'), machineFile = join(temp, 'no-such-flag')) => {
     const home = newFolder('home');
     const result = spawnSync('dash', ['-c', `. ${join(ROOT, 'pi/labwc/autostart')}; wait`],
-      { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TS2068_DEBUG_FLAG: flag, TS2068_NET_FLAG: netFlag }, encoding: 'utf8' });
+      { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TS2068_DEBUG_FLAG: flag, TS2068_NET_FLAG: netFlag, TS2068_MACHINE_FILE: machineFile }, encoding: 'utf8' });
     return { code: result.status, words: readFileSync(join(home, 'chromium.log'), 'utf8'), bridge: readFileSync(join(home, 'lab-server.log'), 'utf8') };
   };
   const without = started(join(temp, 'no-such-flag'));
@@ -395,6 +416,8 @@ if (only('card')) {                              // parts 1-3, not indented
   check(/--remote-debugging-port=9222 --remote-debugging-address=127\.0\.0\.1 --kiosk/.test(withFlag.words), 'autostart with the flag: debugging on this computer only', withFlag.words);
   check(/pi-bridge\.py/.test(without.bridge) && !/--net/.test(without.bridge) && /--net/.test(started(join(temp, 'no-such-flag'), join(temp, 'flag-there')).bridge),
     'autostart: the bridge gets --net only while the card has the file', without.bridge);
+  check(!/--machine/.test(without.bridge) && started(join(temp, 'no-such-flag'), undefined, join(temp, 'flag-there')).bridge.includes(`--machine ${join(temp, 'flag-there')}`),
+    'autostart: the bridge gets the machine file only while the card has one', without.bridge);
 }
 
 }
