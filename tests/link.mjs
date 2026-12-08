@@ -141,6 +141,32 @@ const lines = (m) => screenText(m).filter(Boolean);
   check('... PRINT # to a number nobody has: J, after all the tries', /^J /.test(last(s)) && Date.now() - before >= TIMES.retryMs * TIMES.tries - 20, `${s} ${Date.now() - before}`);
   s = await enter(a.m, '{CLOSE #}4');
   check('... and CLOSE is 0 OK', OK.test(last(s)) && handlesOpen(a) === 0, s);
+  s = await enter(a.m, '{OPEN #}5,"n:9": {PRINT} #5;"X";: {CLOSE #}5');
+  check('CLOSE # whose last line is not delivered: J, and the stream is still open', /^J /.test(last(s)) && handlesOpen(a) === 1, s);
+  s = await enter(a.m, '{OPEN #}6,"n:9": {CLOSE #}6');
+  check('... another OPEN meanwhile takes another handle, and closing it leaves the first', OK.test(last(s)) && handlesOpen(a) === 1, s);
+  s = await enter(a.m, '{CLOSE #}5');
+  check('... CLOSE # again closes it without a word', OK.test(last(s)) && handlesOpen(a) === 0, s);
+  await enter(a.m, '{OPEN #}5,"n:9": {PRINT} #5;"X";');
+  await start(a.m, '{CLOSE #}5', 3);
+  s = await brk(a.m);
+  check('BREAK while CLOSE # waits: D', /D BREAK/.test(s), s);
+  s = await enter(a.m, '{CLOSE #}5');
+  check('... and CLOSE # again closes it', OK.test(last(s)) && handlesOpen(a) === 0, s);
+  await enter(a.m, '{OPEN #}5,"n:2": {PRINT} #5;"said"');
+  await enter(a.m, '{OPEN #}6,"n:2"');
+  b.net.setOn(false);
+  s = await enter(a.m, '{CLOSE #}5');
+  check('CLOSE # whose end mark is not delivered: J', /^J /.test(last(s)) && handlesOpen(a) === 2, s);
+  s = await enter(a.m, '{CLOSE #}5');
+  check('... again: 0 OK', OK.test(last(s)) && handlesOpen(a) === 1, s);
+  a.net.setOn(false);
+  s = await enter(a.m, '{CLOSE #}6');
+  check('a stream that sent nothing closes with the network off', OK.test(last(s)) && handlesOpen(a) === 0, s);
+  a.net.setOn(true);                                  // one at a time: 1, then 2
+  await sleep(100);
+  b.net.setOn(true);
+  await sleep(100);
   for (const bad of ['"n:65"', '"n:x"', '"n:123"']) check(`OPEN #4,${bad}: J`, /^J /.test(last(await enter(a.m, `{OPEN #}4,${bad}`))));
   await enter(a.m, '{OPEN #}4,"n:2"');
   await enter(a.m, '{PRINT} #4;"AB";: {PRINT} 1/0');
@@ -319,6 +345,77 @@ const lines = (m) => screenText(m).filter(Boolean);
   s = await enter(b.m, '{OPEN #}5,"n:1": {INPUT} #5;{LINE} a$: {PRINT} a$');
   check('... the other line is machine 1\'s', /for 2/.test(s), s);
   leaveAll();
+}
+// A transport whose deliveries to one side can be held back and given later.
+function holdingLan() {
+  const ports = [];
+  return () => {
+    let fn = () => {};
+    const port = { held: null,
+      post(p) { for (const o of ports) if (o !== port) { const copy = p.slice(); if (o.held) o.held.push(copy); else setImmediate(() => o.give(copy)); } },
+      listen(f) { fn = f; }, give(p) { fn(p); } };
+    ports.push(port);
+    return port;
+  };
+}
+const pair = async (make) => {
+  const ends = [make(), make()], hosts = ends.map((transport) => createLinkHost({ transport, ...TIMES }));
+  for (const h of hosts) { h.setOn(true); await sleep(60); }
+  return { ends, hosts };
+};
+const sendLine = async (h, link, words) => {
+  for (const c of `${words}\r`) h.push(link, c.charCodeAt(0));
+  h.send(link);
+  for (let i = 0; i < 200 && typeof h.sent(link) === 'symbol'; i++) await sleep(5);
+  return h.sent(link);
+};
+const readLines = (h, link) => {
+  let all = '';
+  for (;;) { const r = h.receive(link, 256); if (!(r instanceof Uint8Array)) return all; all += String.fromCharCode(...r); }
+};
+{ // Lines to all have a room of their own: unread, they never make an addressed line wait.
+  const { hosts: [a, b] } = await pair(holdingLan());
+  const all = a.link(0, false);
+  for (let i = 0; i < 60; i++) await sendLine(a, all, `${i}`.padEnd(100, '.'));
+  check('60 unread lines to all: only the newest are kept, in their own room', b.held[0].shouts <= 32 && b.held[0].shouts > 5 && b.held[0].bytes === 0, JSON.stringify(b.held));
+  check('... and a line to this machine is taken at once', await sendLine(a, a.link(2, false), 'direct') === true);
+  check('... read apart from them', readLines(b, b.link(1, false)) === 'direct\r');
+  const shouted = readLines(b, b.link(0, false)).split('\r').filter(Boolean);
+  check('n:0 reads the newest, the oldest gone', parseInt(shouted.at(-1), 10) === 59 && parseInt(shouted[0], 10) > 40, shouted.map((l) => parseInt(l, 10)).join());
+  a.close(); b.close();
+}
+{ // A late copy of an earlier message is not stored again.
+  const { ends: [, pb], hosts: [a, b] } = await pair(holdingLan());
+  const link = a.link(2, false);
+  await sendLine(a, link, 'ONE');
+  pb.held = [];
+  const two = sendLine(a, link, 'TWO');
+  await sleep(10);
+  const late = pb.held;
+  pb.held = null;
+  await two;
+  await sendLine(a, link, 'THREE');
+  for (const p of late) pb.give(p);
+  await sleep(30);
+  const got = readLines(b, b.link(1, false));
+  check('a late copy of an earlier line is answered and not stored twice', late.length > 0 && got === 'ONE\rTWO\rTHREE\r', JSON.stringify(got));
+  a.close(); b.close();
+}
+{ // One number, two machines: the one that has had it a while keeps it, whatever the ids.
+  const make = holdingLan();
+  const old = createLinkHost({ transport: make(), id: 900, ...TIMES });
+  old.setOn(true);
+  await sleep(80);
+  const port = make();
+  let lost = 0;
+  const give = port.give;
+  port.give = (p) => { if (!(unpack(p).type === TYPE.here && lost++ === 0)) give(p); };      // the answer to its question is lost
+  const newcomer = createLinkHost({ transport: port, id: 5, ...TIMES });
+  newcomer.setOn(true);
+  await sleep(150);
+  check('a newcomer that missed the answer gives way: the one that had the number keeps it, though its id is the higher',
+    lost >= 2 && old.number() === 1 && newcomer.number() === 2, `${lost} ${old.number()} ${newcomer.number()}`);
+  old.close(); newcomer.close();
 }
 { // Five senders: the one heard longest ago gives up its room.
   const lan = createPretendLan();

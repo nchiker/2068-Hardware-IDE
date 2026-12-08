@@ -125,7 +125,7 @@ const locked = () => browser.evaluate(`document.getElementById('network').disabl
   const other = createLinkHost({ transport: createBridgeTransport({ base: far.url, fetch: fromPage }) });
   check('the page takes number 1', await browser.waitFor('lab.web.linking.number() === 1'), await browser.evaluate('lab.web.linking.number()'));
   other.setOn(true);
-  await sleep(800);
+  await sleep(2000);
   check('... and the machine behind the other bridge number 2', other.number() === 2, other.number());
   await machineUp();
   await type('{OPEN #}4,"w:pretend.example/hello": {INPUT} #4;{LINE} a$: {PRINT} a$: {CLOSE #}4');

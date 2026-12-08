@@ -8,7 +8,8 @@
 //   transport.setNumber?(n)     the number this machine now holds (the bridge's listener filters by it)
 // The same host serves two windows (BroadcastChannel), the bridge (UDP) and the tests. Nothing is authenticated.
 //
-// A block: 'T' 'N', version 1, type, flags (bit 0: the last block of its message), to (a number, 0 = all), from, 0,
+// A block: 'T' 'N', version 1, type, flags (bit 0: the last block of its message; bit 1, in "here": the number has been
+// held longer than the claim time), to (a number, 0 = all), from, 0,
 // the sender's id (4), the id it is meant for or 0 (4), message (2), block (2), length (2), then up to 1,024 bytes.
 // Numbers are low byte first.
 "use strict";
@@ -17,8 +18,12 @@ import { PENDING, NET_ERROR } from '../core/net-part.js';
 
 export const LINK_VERSION = 1, HEADER = 22, BLOCK_BYTES = 1024;
 export const TYPE = { text: 1, program: 2, end: 3, drop: 4, who: 5, here: 6, taken: 7, full: 8, no: 9 };
-export const LAST = 1;
+export const LAST = 1, SETTLED = 2;
 export const HIGHEST = 64, SENDERS = 4, TEXT_ROOM = 4096, PROGRAM_MOST = 65536, UNREAD_MOST = 512;
+export const SHOUT_ROOM = 1024, SHOUT_MOST = 32;           // each sender's lines to all: the oldest go when it is full
+// A block of a message this far behind the last one taken is a late copy. (Message numbers count round 65,536 and are
+// shared by everything a machine sends, so "behind" is only the near past.)
+const LATE = 1024;
 export const RETRY_MS = 600, TRIES = 5, FULL_MS = 200, LIST_MS = 1000, CLAIM_MS = 300, WANTED_MS = 1000;
 
 export function packet({ type, flags = LAST, to = 0, from = 0, id, target = 0, message = 0, block = 0, data = new Uint8Array(0) }) {
@@ -48,7 +53,8 @@ const randomId = () => (globalThis.crypto.getRandomValues(new Uint32Array(1))[0]
 const join = (pieces, size) => { const all = new Uint8Array(size); let at = 0; for (const p of pieces) { all.set(p, at); at += p.length; } return all; };
 
 export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS, tries = TRIES, fullMs = FULL_MS, listMs = LIST_MS,
-  claimMs = CLAIM_MS, now = () => Date.now() } = {}) {
+  claimMs = transport.claimMs ?? CLAIM_MS, now = () => Date.now() } = {}) {
+  let held = 0;                                              // when the number was taken
   let on = false, number = 0, chosen = false, release = null, claiming = null, messages = 0, arrival = 0, epoch = 0;
   const boxes = new Map();                                   // sender's id -> what it sent
   const jobs = new Set();                                    // messages being sent
@@ -75,9 +81,13 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
     if (release) release();
     release = free;
     number = n;
+    held = now();
     transport.setNumber?.(n);
-    if (n) post({ type: TYPE.here });
+    if (n) here();
   }
+  // Whether the number is no longer a fresh claim.
+  const settled = () => now() - held >= claimMs;
+  const here = (fields) => post({ type: TYPE.here, flags: LAST | (settled() ? SETTLED : 0), ...fields });
   const lock = async (n) => (transport.claim ? transport.claim(n) : () => {});
 
   // Take number n (0: the lowest free one). Resolves to true, or false when it is another machine's.
@@ -104,16 +114,20 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
 
   // ---- the mailbox ----------------------------------------------------------------------------------------------------
   const waitedFor = (from) => now() - (wanted.get(from) ?? -Infinity) < WANTED_MS;
-  // This sender's room, or null when all four are other senders' that programs are waiting for.
+  const holdsMail = (b) => b.unread.length > 0 || b.program !== null || b.partial !== null;
+  // This sender's room, or null when there is none: all four are other senders' that programs are waiting for, or this is
+  // a line to all and the other rooms hold mail sent to this machine. A room with nothing but lines to all goes first.
   function boxOf(p) {
     let box = boxes.get(p.id);
     if (!box) {
       if (boxes.size >= SENDERS) {
-        const old = [...boxes.values()].filter((b) => !waitedFor(b.from)).sort((a, b) => a.heard - b.heard)[0];
+        const old = [...boxes.values()].filter((b) => !waitedFor(b.from) && !(p.to === 0 && holdsMail(b)))
+          .sort((a, b) => holdsMail(a) - holdsMail(b) || a.heard - b.heard)[0];
         if (!old) return null;
         boxes.delete(old.id);
       }
-      box = { id: p.id, from: p.from, heard: 0, unread: [], bytes: 0, program: null, partial: null, last: null };
+      box = { id: p.id, from: p.from, heard: 0, unread: [], bytes: 0, program: null, partial: null, last: null, done: null,
+        shouts: [], shout: null };
       boxes.set(p.id, box);
     }
     box.from = p.from;
@@ -121,15 +135,33 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
     return box;
   }
 
-  // A block of text or of a program, or an end mark: what to answer.
+  // A line to all: a room of its own, which never makes a sender wait.
+  function storeShout(p) {
+    const box = boxOf(p);
+    if (!box || p.type !== TYPE.text) return;
+    if (p.block === 0) box.shout = { message: p.message, next: 0, pieces: [], size: 0 };
+    const part = box.shout;
+    if (!part || part.message !== p.message || part.next !== p.block || part.size + p.data.length > TEXT_ROOM) return;
+    part.pieces.push(p.data);
+    part.size += p.data.length;
+    part.next++;
+    if (!(p.flags & LAST)) return;
+    box.shout = null;
+    box.shouts.push({ at: ++arrival, bytes: join(part.pieces, part.size), read: 0 });
+    const size = () => box.shouts.reduce((n, i) => n + i.bytes.length - i.read, 0);
+    while (box.shouts.length > 1 && (box.shouts.length > SHOUT_MOST || size() > SHOUT_ROOM)) box.shouts.shift();
+  }
+
+  // A block of text or of a program sent to this machine, or an end mark: what to answer.
   function store(p) {
     const box = boxOf(p);
     if (!box) return TYPE.full;
     if (box.last && box.last.message === p.message && box.last.type === p.type && p.block <= box.last.block) return TYPE.taken;   // a repeat
-    const toAll = p.to === 0;
+    if (box.done !== null && ((box.done - p.message) & 0xFFFF) < LATE) return TYPE.taken;          // a late copy of an earlier one
     if (p.type === TYPE.end) {
       if (box.unread.length >= UNREAD_MOST) return TYPE.full;
-      box.unread.push({ at: ++arrival, toAll, end: true });
+      box.unread.push({ at: ++arrival, end: true });
+      box.done = p.message;
     } else {
       if (p.block === 0) box.partial = { message: p.message, type: p.type, next: 0, pieces: [], size: 0 };
       const part = box.partial;
@@ -145,8 +177,9 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
       if (p.flags & LAST) {
         const bytes = join(part.pieces, part.size);
         if (p.type === TYPE.program) box.program = bytes;                  // the unread one is replaced
-        else { box.unread.push({ at: ++arrival, toAll, bytes, read: 0 }); box.bytes += bytes.length; }
+        else { box.unread.push({ at: ++arrival, bytes, read: 0 }); box.bytes += bytes.length; }
         box.partial = null;
+        box.done = p.message;
       }
     }
     box.last = { message: p.message, type: p.type, block: p.block };
@@ -159,19 +192,23 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
     if (!on) return;
     const p = unpack(bytes);
     if (!p || p.id === id) return;
-    if (p.type === TYPE.who) { if (number) post({ type: TYPE.here, to: p.from, target: p.id }); return; }
+    if (p.type === TYPE.who) { if (number) here({ to: p.from, target: p.id }); return; }
     if (p.type === TYPE.here) {
       if (p.target && p.target !== id) return;
       if (p.from) for (const found of listeners) found.set(p.from, p.id);
-      // Two claims at once: the lower id keeps the number.
-      if (p.from && p.from === number && p.id < id) { hold(0, null); ensureNumber(); }
+      if (!p.from || p.from !== number) return;
+      // Two machines with one number: the one that has held it longer than the claim time keeps it; between two fresh
+      // claims (or two old ones, when two networks meet) the lower id. The other is told, and takes another.
+      const theirs = (p.flags & SETTLED) !== 0, mine = settled();
+      if (theirs === mine ? p.id < id : theirs) { hold(0, null); ensureNumber(); }
+      else if (!p.target) here({ to: p.from, target: p.id });
       return;
     }
     if (!forMe(p)) return;
     if (p.type === TYPE.taken || p.type === TYPE.full || p.type === TYPE.no) { for (const job of jobs) answered(job, p); return; }
     if (p.type === TYPE.drop) { const box = boxes.get(p.id); if (box?.partial?.message === p.message) box.partial = null; return; }
-    const answer = store(p);
-    if (p.to !== 0) post({ type: answer, to: p.from, target: p.id, message: p.message, block: p.block });
+    if (p.to === 0) storeShout(p);
+    else post({ type: store(p), to: p.from, target: p.id, message: p.message, block: p.block });
   }
   transport.listen(arrived);
 
@@ -271,8 +308,8 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
     let best = null;
     for (const box of boxes.values()) {
       if (n && box.from !== n) continue;
-      const item = box.unread.find((i) => i.toAll === (n === 0));
-      if (item && (!best || item.at < best.item.at)) best = { box, item };
+      const list = n ? box.unread : box.shouts;               // n:0 reads only what was sent to all
+      if (list.length && (!best || list[0].at < best.item.at)) best = { box, list, item: list[0] };
     }
     return best;
   };
@@ -329,6 +366,7 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
         return transfer(link, TYPE.end, new Uint8Array(0));
       });
     },
+    owes: (link) => link.size > 0 || link.task !== null && link.result === PENDING || (link.sent && link.number !== 0),
     sent: (link) => link.result,
     waiting: (link) => link.job?.full === true,
     drop,
@@ -347,13 +385,12 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
       }
       const found = nextText(link.number);
       if (!found) return PENDING;
-      const { box, item } = found;
-      const remove = () => box.unread.splice(box.unread.indexOf(item), 1);
-      if (item.end) { remove(); return null; }
+      const { box, list, item } = found;
+      if (item.end) { list.shift(); return null; }
       const bytes = item.bytes.subarray(item.read, item.read + n);
       item.read += bytes.length;
-      box.bytes -= bytes.length;
-      if (item.read >= item.bytes.length) remove();
+      if (list === box.unread) box.bytes -= bytes.length;
+      if (item.read >= item.bytes.length) list.shift();
       return bytes;
     },
     // CAT "n:": listen for a second. result: this machine's number, then the others', each once.
@@ -373,7 +410,7 @@ export function createLinkHost({ transport, id = randomId(), retryMs = RETRY_MS,
       return request;
     },
     // For the tests and the page: what is held.
-    get held() { return [...boxes.values()].map((b) => ({ from: b.from, lines: b.unread.length, bytes: b.bytes, program: b.program?.length ?? 0, partial: b.partial?.size ?? 0 })); },
+    get held() { return [...boxes.values()].map((b) => ({ from: b.from, lines: b.unread.length, shouts: b.shouts.length, bytes: b.bytes, program: b.program?.length ?? 0, partial: b.partial?.size ?? 0 })); },
     close() { leave(); on = false; },
   };
 }
@@ -389,6 +426,6 @@ export function createNetHost(web, link) {
     linking: link,
   };
   for (const name of ['web', 'opened', 'read', 'close']) host[name] = (...args) => web[name](...args);
-  for (const name of ['link', 'push', 'send', 'finish', 'sent', 'waiting', 'drop', 'receive', 'number', 'list', 'claim']) host[name] = link[name];
+  for (const name of ['link', 'push', 'send', 'finish', 'owes', 'sent', 'waiting', 'drop', 'receive', 'number', 'list', 'claim']) host[name] = link[name];
   return host;
 }

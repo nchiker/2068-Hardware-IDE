@@ -38,10 +38,13 @@ linked are windows of one browser, programs of one test, or two bridges on one c
   side has to be typed first.
 - A line, or a program, is seen only once all of it has arrived. A line goes at ENTER, or at `CLOSE #`. `CLOSE #` after
   sending leaves an end mark: reading it is **8 End of file**, and the next `INPUT #` waits for more. An error or a
-  `BREAK` drops what was not yet sent.
+  `BREAK` drops what was not yet sent. If `CLOSE #` cannot deliver the last line or the end mark it reports **J**
+  (`BREAK`: **D**) and the stream stays; `CLOSE #` again closes it.
 - **Mailbox:** 4 senders, each 4 KB of lines and one program of up to 64 KB. A new program replaces the unread one. Full:
-  that sender waits. A fifth sender takes the room of the one heard longest ago that no program is waiting for. Kept
-  over `NEW`; emptied by reset and by switching the network off.
+  that sender waits. Lines sent to everyone (`n:0`) have a room of their own for each sender (1 KB, 32 lines): the
+  oldest are dropped, and nobody waits for them. A fifth sender takes the room of the one heard longest ago that no
+  program is waiting for. Kept over `NEW`; emptied by reset, by anything that builds the machine again (another ROM,
+  other parts, a demo) and by switching the network off.
 - `INPUT #` and `LOAD` wait for as long as it takes. `BREAK` is CAPS SHIFT + SPACE for streams, `CAT` and `MOVE`, and
   SPACE alone for `SAVE` and `LOAD`, as for `c:`. `LOAD`, `VERIFY` and `MERGE` each use up the program they read; one
   with several parts stays "the tape" until its last part (a `MOVE` with `w:` or `n:`, or `*tape`, forgets it).
@@ -91,7 +94,9 @@ Numbers are low byte first. One block at a time: the receiver answers taken, ful
 the sender's id; no answer to a block for all. The sender repeats after 0.6 s, 5 times, then J; "full" is asked again
 after 0.2 s and starts the count again. A repeat is answered again and not stored twice. After the first answer the
 stream follows that id, whatever its number becomes. "who" is answered by "here" from every machine with a number; a
-machine claims the lowest number nobody answered for. Two claims at once: the lower id keeps it.
+machine claims the lowest number nobody answered for. Flag bit 1 of "here" says the number has been held longer than the
+claim time (0.3 s between windows, 1 s through the bridge). When two have one number, that one keeps it; between two
+fresh claims (or two long-held ones, when two networks meet) the lower id does.
 
 ## Through the bridge (`tools/pi_net.py`, `app/net-bridge.js`)
 The page asks the bridge, not the web: `GET /pi/web?url=`, and `GET`/`POST /pi/link` for blocks. Only the app's own page

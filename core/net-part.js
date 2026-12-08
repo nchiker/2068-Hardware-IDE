@@ -16,7 +16,8 @@
 //     digits, 0 = all (a program cannot go to all). Bytes written are the message; a CR written to a text link sends it.
 //   4 SEND: the message written is complete.  5 RECEIVE: bring what has come (a text link: the next piece; a program:
 //     the next program, whole). BUSY until it is there; it is only looked for while the program looks.
-//   6 CLOSE (a link first sends what is left and its end mark: BUSY meanwhile).  7 ABORT (give up whatever the handle is
+//   6 CLOSE (a link first sends what is left and its end mark: BUSY meanwhile. If they do not arrive, the error stays and
+//     the link stays open: the next CLOSE, with nothing written in between, just closes it).  7 ABORT (give up whatever the handle is
 //     doing and forget its address; never an error).  8 LIST: this machine's number, then the others'.
 //   9 DROP: a link stays open, but the message being written and any waiting are given up.
 // Every error stays with its handle until the next command on it.
@@ -33,7 +34,7 @@
 //   host.link(number, file)     -> link                    host.push(link, byte) -> false when the message is too big
 //   host.send(link), host.finish(link) (CLOSE), host.sent(link) -> true | PENDING | { error }, host.waiting(link)
 //   host.receive(link, n)       -> Uint8Array | null: an end mark, or the program's end | PENDING
-//   host.drop(link), host.number(), host.list() and host.claim(n) -> { result: PENDING | bytes or true | { error } }
+//   host.owes(link) (whether CLOSE would send anything), host.drop(link), host.number(), host.list() and host.claim(n) -> { result: PENDING | bytes or true | { error } }
 // The host keeps the mailbox, the address rules and the time and size limits, in real time, outside the emulation.
 //
 // How it could be built in an FPGA: see docs/NETWORK.md. NOT designed or measured. Not tried on a Pi 400.
@@ -60,7 +61,7 @@ export const createOffNet = () => ({
 
 const newHandle = () => ({ state: 'closed', err: 0, request: null, text: false, buf: new Uint8Array(NET_PIECE), len: 0, idx: 0,
   ended: false, afterCr: false, last: -1, offs: 0, address: [], addressDone: false, addressBad: false,
-  link: null, file: false, wanting: false, tx: null, xor: 0 });
+  link: null, file: false, wanting: false, tx: null, closeFailed: false, xor: 0 });
 
 export function createNetPart(host = createOffNet()) {
   const handles = Array.from({ length: NET_HANDLES }, newHandle);
@@ -106,13 +107,23 @@ export function createNetPart(host = createOffNet()) {
     }
   }
 
+  // CLOSE could not deliver: the handle stays the link's, so that no other OPEN takes it while its stream is still there.
+  function notDelivered(h, error) {
+    host.drop(h.link);
+    Object.assign(h, { tx: null, wanting: false, closeFailed: true, err: error });
+  }
+
   // looking: the program is asking (a register read). Only then is something taken out of the mailbox.
   function settleLink(h, looking) {
     if (h.tx) {
       const r = host.sent(h.link);
       if (r === PENDING) return;
       const error = r === true ? 0 : r?.error ?? NET_ERROR.failed;
-      if (h.tx === 'close') { drop(h, error); return; }
+      if (h.tx === 'close') {
+        if (error) notDelivered(h, error);
+        else drop(h);
+        return;
+      }
       h.tx = null;
       if (error) { h.err = error; host.drop(h.link); }
       return;
@@ -133,7 +144,8 @@ export function createNetPart(host = createOffNet()) {
     if (h.state === 'closed') return;
     if (!on() || offs() !== h.offs) {                         // the switch went off: what waits fails, a stream stops
       if (h.state === 'read') h.err ||= NET_ERROR.off;
-      else if (h.state === 'link' && h.tx !== 'close') { h.err ||= NET_ERROR.off; h.tx = null; h.wanting = false; }
+      else if (h.state === 'link' && h.tx === 'close') notDelivered(h, NET_ERROR.off);
+      else if (h.state === 'link') { h.err ||= NET_ERROR.off; h.tx = null; h.wanting = false; }
       else drop(h, NET_ERROR.off);
       return;
     }
@@ -210,7 +222,8 @@ export function createNetPart(host = createOffNet()) {
     },
     [NET_COMMAND.close]: (h) => {
       if (h.state === 'closed') h.err = NET_ERROR.state;
-      else if (h.state !== 'link') drop(h);
+      else if (h.state !== 'link' || h.closeFailed) drop(h);
+      else if ((!on() || offs() !== h.offs) && host.owes?.(h.link) === false) drop(h);    // nothing to deliver
       else if (h.tx !== 'close') {
         if (h.tx) host.drop(h.link);
         host.finish(h.link);
@@ -229,7 +242,7 @@ export function createNetPart(host = createOffNet()) {
     if (!h) return;
     if (c === NET_COMMAND.abort) { drop(h); return; }
     if (c === NET_COMMAND.drop) {                                    // a link only: a web file's failure stays
-      if (h.state === 'link') { host.drop(h.link); h.tx = null; h.wanting = false; h.err = 0; }
+      if (h.state === 'link') { host.drop(h.link); h.closeFailed ||= h.tx === 'close'; h.tx = null; h.wanting = false; h.err = 0; }
       return;
     }
     h.err = 0;
@@ -245,6 +258,7 @@ export function createNetPart(host = createOffNet()) {
       if (h.err) return;
       if (h.tx) { h.err = NET_ERROR.state; return; }
       if (!host.push(h.link, value)) { h.err = NET_ERROR.tooBig; host.drop(h.link); return; }
+      h.closeFailed = false;                                          // something new to send
       h.xor ^= value;
       if (!h.file && value === CR) { host.send(h.link); h.tx = 'send'; settle(h); }
       return;

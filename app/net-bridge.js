@@ -47,6 +47,7 @@ export function createBridgeTransport({ base, claim, fetch = (...args) => global
 
   return {
     claim,
+    claimMs: 1000,                                           // a home network, and two askings through bridges
     listen(fn) { deliver = fn; },
     post(packet) { if (on) send(packet); },
     setOn(value) {

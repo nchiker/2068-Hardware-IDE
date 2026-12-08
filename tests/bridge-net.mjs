@@ -153,7 +153,7 @@ async function station(bridge, locks) {
   const m = machineFor({ ...PRESETS[0].slots }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: createMemoryDisk(), netHost: net });
   run(m, 200); chord(m, ENTER); run(m, 20);
   net.setOn(true);
-  await sleep(700);
+  await sleep(1500);
   everyone.push({ m, link, net });
   return { m, link, net };
 }

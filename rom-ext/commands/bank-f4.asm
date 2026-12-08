@@ -351,15 +351,17 @@ netdrv: ld c,a
         call nfinish
         jr c,.fail
         jp nrest
-.close: call nsave
-        ld a,e
+.close: call nsave              ; a link sends what is left and its end mark. Not delivered (J), or BREAK (D): the
+        ld a,e                  ; report, and the stream stays; CLOSE # again closes it without a word
         call nchoose
-        ld a,NC_CLOSE           ; a link sends what is left and its end mark; BREAK gives them up
+        ld a,NET_STAT
+        call getreg
+        bit B_OPEN,a
+        jr z,.shut
+        ld a,NC_CLOSE
         call ncmd
-        call nwait
-        jr nc,.shut
-        ld a,NC_ABORT
-        call ncmd
+        call nfinish
+        jr c,.fail
 .shut:  jp nrest
 .in:    call nsave
         ld a,e
