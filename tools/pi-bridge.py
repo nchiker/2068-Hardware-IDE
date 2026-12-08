@@ -249,12 +249,15 @@ def handler_for(bridge, machine, files=None, web=None, link=None):
         def reply(self, code, body, kind='application/json'):
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
-            self.send_response(code)
-            self.send_header('Content-Type', kind)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header('Content-Type', kind)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:         # the page went away (closed, restarted or gave up): nothing to tell it
+                self.close_connection = True
 
         def local_name(self):
             # A web site that points its own name at 127.0.0.1 still sends that name here.
