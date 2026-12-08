@@ -24,7 +24,8 @@
 - Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
 - Choices Claude made in step N that the owner has not objected to or confirmed: `NETWORK_PLAN.md` (R) marks,
   `NETWORK_MID_REVIEW.md`, `NETWORK_END_REVIEW.md`.
-- **Item 2 (DMA to devices): designed and reviewed, not built** (`STEP_O_PLAN.md`, `STEP_O_REVIEW.md`: no gain at 4x or 8x). Waiting for the owner.
+- **Start here: `RUNBOOK_NEXT.md`.** Item 2 (DMA to devices) skipped by the owner (`STEP_O_REVIEW.md`). Item 3 planned
+  (`STEP_P_PLAN.md`), waiting for the owner's answers.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
@@ -33,7 +34,7 @@
    `MOVE` do with a web file, how two machines connect in the browser, Pi 400 and FPGA, and what a downloaded program
    may reach (`PI_HARDWARE.md`). `CHANNELS_STUDY.md` has the Sinclair and QL forms.
    **Planned and reviewed 2026-12-08 (`NETWORK_PLAN.md`); Done 2026-12-08.**
-2. **DMA to and from devices** (owner, 2026-12-08): files first (`MOVE`, `SAVE`, `LOAD`; the Z80's byte loop limits `MOVE`
+2. ~~DMA to and from devices~~ **skipped** (owner, 2026-12-08). Was: **DMA to and from devices** (owner, 2026-12-08): files first (`MOVE`, `SAVE`, `LOAD`; the Z80's byte loop limits `MOVE`
    today), then network copies. The DMA's place 3 is kept for devices; nothing is designed behind it.
 3. **A word that moves many sprites from a table** in one statement (owner, 2026-12-08). Not designed.
 4. **Keyboard registers.**
