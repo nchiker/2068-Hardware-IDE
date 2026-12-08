@@ -152,6 +152,8 @@ const TESTS = {
   'ram-disk-speed': test(TYPED),
   'open-speed': test(TYPED),
   'tape-door-speed': test(TYPED),
+  // Step N (docs/NETWORK_PLAN.md): the network part, registers $D0-$DF, with pretend hosts. No test reaches the internet.
+  'net-part': test(TYPED),
   // The shipped roms/commands.bin is the build of the sources.
   'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.

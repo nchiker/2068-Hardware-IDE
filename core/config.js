@@ -8,6 +8,7 @@ import { createHardwarePorts } from './hwregs.js';
 import { createPiPart } from './pi-part.js';
 import { createPretendPi } from './pretend-pi.js';
 import { createStoragePart, createMemoryDisk } from './storage-part.js';
+import { createNetPart } from './net-part.js';
 import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createDmaPart } from './dma.js';
@@ -86,10 +87,12 @@ export async function sha256(bytes) {
 
 // piHost: what the Pi part talks to. Only the machine a person is using should be given a real one: left out,
 // the part gets a pretend Pi, so boot checks and benchmarks can never move a real pin.
+// netHost: what the network part talks to, on the same rule: left out, the switch is off, so only the machine a person
+// is using can reach anything. null leaves the part out.
 // The machine returned has added = { memory, video }: the invented parts, or null.
 // roms: { home, ex }, and commands for the "*" command banks, which come with the command hardware and leave the ROM
 // as it is.
-export function machineFor(slots, roms, { piHost, storageHost, commandRom = roms.commands ?? null, ...options } = {}) {
+export function machineFor(slots, roms, { piHost, storageHost, netHost, commandRom = roms.commands ?? null, ...options } = {}) {
   const extra = [];
   let added = null;
   const machine = createMachine({
@@ -100,6 +103,7 @@ export function machineFor(slots, roms, { piHost, storageHost, commandRom = roms
         videoRom: slots.video === 'scld2' && commandRom && roms.video ? roms.video : null,   // *mode turns it on
         pi: slots.extras === 'pi' ? createPiPart(piHost ?? createPretendPi()) : null,
         storage: storageHost,
+        net: netHost,
       });
       extra.push(...fitted.devices);
       added = fitted.added;
@@ -113,16 +117,16 @@ export function machineFor(slots, roms, { piHost, storageHost, commandRom = roms
 
 // The new parts of a machine, fitted one way for the lab and the tests alike (docs/MACHINE_PLAN.md, section 3).
 // scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
-// memory), and added = { memory, video, commands, doors, storage, sound2, dma }, each null when not fitted. Every part fitted is a
+// memory), and added = { memory, video, commands, doors, storage, net, sound2, dma }, each null when not fitted. Every part fitted is a
 // register part, so the door part's start-up reset (NEW) resets all of them.
 // videoRom: { image, bank, bigBanks, table, keepOn } (rom-video/build.mjs), or null.
-export function fitNewParts({ scld, sound = null, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null, storage }) {
+export function fitNewParts({ scld, sound = null, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null, storage, net }) {
   const video = scld2 ? createScld2(scld) : null;
   // Command banks live in the mapper; with them comes one 8K bank of system RAM for their drivers (MACHINE_PLAN 2.11;
   // *save/*load "name" screen keep a tape header and a picture's colours there).
   const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom, systemBanks: commandRom ? 1 : 0 }) : null;
   const parts = [memory, video, pi].filter(Boolean);
-  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, storage: null, videoRom: null, sound2: null, dma: null } };
+  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, storage: null, net: null, videoRom: null, sound2: null, dma: null } };
   let ports = null;
   // The second AY comes with the command hardware too: quiet at every report and at start-up (core/sound.js).
   const second = commandRom && sound ? sound.secondChip() : null;
@@ -139,6 +143,9 @@ export function fitNewParts({ scld, sound = null, banks = 0, scld2 = false, comm
   // Storage comes with the command hardware (decision 13); storage: null leaves it out, a host replaces the memory disk.
   const files = commandRom && storage !== null ? createStoragePart(storage ?? createMemoryDisk()) : null;
   if (files) parts.push(files);
+  // The network too (core/net-part.js).
+  const network = commandRom && net !== null ? createNetPart(net) : null;
+  if (network) parts.push(network);
   if (second) parts.push(second);
   // The DMA comes with the command hardware too (core/dma.js).
   const dma = commandRom ? createDmaPart({ scld, mapper: memory, video }) : null;
@@ -147,7 +154,7 @@ export function fitNewParts({ scld, sound = null, banks = 0, scld2 = false, comm
   // Memory: the mapper, then the video ROM over chunks 0-1, then the command hardware (its door patch goes over
   // whichever HOME is there). The door part last (it wraps the bus).
   const devices = [memory, home2, commands, ports, doors].filter(Boolean);
-  return { devices, added: { memory, video, commands, doors, storage: files, startup: doors, videoRom: home2, sound2: second, dma } };
+  return { devices, added: { memory, video, commands, doors, storage: files, net: network, startup: doors, videoRom: home2, sound2: second, dma } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
