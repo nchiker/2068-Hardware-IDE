@@ -57,7 +57,7 @@ export async function attach({ httpBase, outDir }) {
     setTimeout(() => reject(new Error(`no answer from the page at ${httpBase}`)), 20000).unref();
   });
   let id = 0, closed = false;
-  const waiting = new Map(), pageErrors = [];
+  const waiting = new Map(), pageErrors = [], listeners = new Map();
   ws.onerror = () => {};
   ws.onclose = () => {
     closed = true;
@@ -67,6 +67,7 @@ export async function attach({ httpBase, outDir }) {
   ws.onmessage = (event) => {
     const message = JSON.parse(event.data);
     if (message.id) { waiting.get(message.id)?.resolve(message); waiting.delete(message.id); }
+    else listeners.get(message.method)?.(message.params);
     if (message.method === 'Runtime.exceptionThrown') pageErrors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
     if (message.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(message.params.type)) {
       pageErrors.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
@@ -89,6 +90,7 @@ export async function attach({ httpBase, outDir }) {
   }
   return {
     send, evaluate, pageErrors, startUrl: target.url,
+    on: (method, fn) => listeners.set(method, fn),            // a DevTools event, such as Fetch.requestPaused
     get closed() { return closed; },
     async waitFor(expression, ms = 20000) {
       for (const end = Date.now() + ms; ;) {

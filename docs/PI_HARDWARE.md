@@ -23,7 +23,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 |---|---|---|---|
 | Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
 | Storage | **built (E1, E2): files kept by the browser** (IndexedDB, one key per file, 64 MB) | one folder on a separate small FAT partition or a USB drive, never the whole disk: bridge routes built and tested against a temporary folder (E2); **not tried on a Pi 400**; E4-E5 add pictures, `OPEN #` streams and `MOVE` on the same folder (nothing new on the Pi side) | an SD card socket and a helper processor (not designed); `STORAGE.md` |
-| Network (needs the owner's yes) | pretend | the Pi's Ethernet or Wi-Fi | an outside network chip or module; how much of the protocols it does is open |
+| Network (`NETWORK.md`; off until switched on) | **built (N2): `w:` reads the web by the page's `fetch`;** linking (`n:`) not built | not built (N4): the bridge is to fetch and to link; served by the bridge `w:` is J; **not tried on a Pi 400** | a Wi-Fi module doing TLS and HTTP (not designed) |
 | Clock | the computer's | the Pi's | a clock chip with a battery |
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
 | Temperature | pretend | the processor's | probably optional |
@@ -98,7 +98,7 @@ Proposed order, not yet agreed: memory, storage, network.
 | USB game pad | the app already reads one as joystick 1; **never tested** | stock joystick |
 | I2C, SPI, serial port, PWM | not built | block registers (write bytes, start, read back); the Pi does the timing |
 | Storage (SD card, USB drives) | **registers `$C0-$CF` built (E1, `STORAGE.md`); the bridge's folder built (E2, `--files DIR`), run only against a temporary folder** | files in **one folder only**, never the whole disk; not tried on a Pi 400 |
-| Network (Ethernet, Wi-Fi) | not built | needs the owner's decision first: a 2068 program, perhaps a downloaded one, would reach the network |
+| Network (Ethernet, Wi-Fi) | not built for the Pi (`NETWORK_PLAN.md` N4) | the owner agreed to channels (2026-12-08): off until switched on outside BASIC |
 | Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
 | Mouse | not built | position and button registers, from the browser |
 

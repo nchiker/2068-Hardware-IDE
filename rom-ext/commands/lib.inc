@@ -74,6 +74,12 @@ TOUCHHELD equ 32                ; bytes 32-47: touches the chip has told and no 
 TOUCHMODE equ 48                ; the video mode they belong to; any other value: none count (*mode writes 0)
 OPENENTRY equ $202D             ; bank 3: the OPEN door's entry (core/command-hw.js OPEN_ENTRY) and the driver of a file stream (step E5)
 STRDRV    equ $2030
+NETOPEN   equ $2009             ; bank 4 (the network): OPEN # "w:..." (jumped to), MOVE's source (far calls), and its streams' driver
+NETMOPEN  equ $200C
+NETPIECE  equ $200F
+NETBYTE   equ $2012
+NETMSHUT  equ $2015
+NETDRV    equ $2018
 TOKCAT    equ $CF               ; the keyword tokens
 TOKERASE  equ $D2
 TOKMOVE   equ $D1

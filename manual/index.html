@@ -72,6 +72,7 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#w-lprint">LPRINT</a>
 <a href="#open">OPEN # CLOSE #</a>
 <a href="#move">MOVE</a>
+<a href="#web">The web w:</a>
 <a href="#w-move">FORMAT</a>
 <a href="#w-onerr">ON ERR</a>
 <a href="#w-new">NEW</a><br>
@@ -337,6 +338,18 @@ CLOSE #4</pre>
 <pre>MOVE "c:log" TO "c:copy"
 CAT
 MOVE "c:copy" TO #2</pre>
+<h3 id="web">The web: w:</h3>
+<pre class="syn">OPEN #n,"w:host/path"     INPUT #n;a$     CLOSE #n
+MOVE "w:host/path" TO "c:name"     (also "m:name" and #n)</pre>
+<p>Reads a file from the web. <code>w:</code> means <code>https://</code>. <b>First tick Network</b> on the lab's Machine tab (off at first; no program can set it) and use the ROM "Classic + * commands". The address may be a string variable, up to 255 characters. <code>INPUT #</code> reads a line at a time (a character the 2068 does not have shows as <code>?</code>) and ends with <b>8 End of file</b>; <code>MOVE</code> keeps the file byte for byte, so a web program is <code>MOVE</code>d to <code>c:</code> and then loaded. Three web streams at most.</p>
+<p><b>Reports.</b> Not there: <b>F Invalid file name</b>. Over 1 MB: <b>4 Out of memory</b>. <code>BREAK</code> (CAPS SHIFT and SPACE): <b>D</b>. <b>J Invalid I/O device</b>: Network off; a refused address (a port, <code>user@</code>, a name with no dot, <code>localhost</code>, <code>.local</code>, <code>.lan</code>, a home-network number, spaces, <code>&pound;</code>); any other answer; a redirect; 15 s with nothing or 60 s in all; and <code>PRINT #</code>, <code>SAVE</code>, <code>LOAD</code>, <code>ERASE</code>, <code>CAT</code> with <code>w:</code>, which only reads.</p>
+<p><b>Know this.</b> Only sites that allow other web pages answer a browser; most do not, and give <b>J</b>. The lab cannot see where a name leads, so a public-looking name that points at a device in your home is still sent the request. With Network on, a program you downloaded can send what it holds to any public site. Not built on a Pi (there <code>w:</code> is <b>J</b>). Not tried on a Pi 400.</p>
+<pre>OPEN #4,"w:raw.githubusercontent.com/you/project/main/notes.txt"
+INPUT #4;a$
+PRINT a$
+CLOSE #4</pre>
+<p>Put the address of a text file of your own in place of that one.</p>
+
 <h3 id="ramdisk">FORMAT "m:";n and the RAM disk m:</h3>
 <pre class="syn">FORMAT "m:";n</pre>
 <p>Makes the RAM disk <code>m:</code>, empty, <i>n</i> kilobytes big (1,024 at most; more is <b>4 Out of memory</b>). <code>FORMAT "m:";0</code> removes it. Every word that takes <code>c:</code> takes <code>m:</code>: <code>SAVE</code>, <code>LOAD</code>, <code>OPEN #</code>, <code>CAT "m:"</code>, <code>ERASE "m:x"</code>, <code>MOVE</code> between <code>c:</code> and <code>m:</code> both ways, and pictures. <code>m:</code> is empty when the machine is switched off and is not kept. Before it is made, or after <code>FORMAT "m:";0</code>, it gives <b>J Invalid I/O device</b>, as does a machine with no storage part.</p>
@@ -540,7 +553,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <ul>
 <li><code>INPUT #n</code> on a window.</li>
 <li><code>INKEY$ #n</code> on a window.</li>
-<li>The network: it will be opened with <code>OPEN #</code>, as files are.</li>
+<li>Linking two machines (<code>n:</code>), and <a href="#web">the web</a> on a Pi.</li>
 </ul>
 
 <h2 id="limits">Limits</h2>

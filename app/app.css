@@ -71,6 +71,8 @@ section, .sub { display: flex; flex-direction: column; gap: 5px; flex: none; }
 h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); margin-top: 4px; }
 h2:first-child { margin-top: 0; }
 label { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; }
+label.tick { display: flex; gap: 6px; height: 16px; line-height: 16px; }
+label.tick input { margin: 0; }
 .row { display: flex; gap: 6px; }
 .row button { flex: 1; }
 .row button.wide { flex: 1.6; }

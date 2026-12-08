@@ -62,11 +62,11 @@ export const CHANNEL_OUT = 0x3D03, CHANNEL_IN = 0x3D06, CLOSE_DOOR = 0x13CD, CLO
 // the door relies on at those addresses (checked when it acts; the build checks the same, commands-build.mjs).
 export const W_TAPE = 0x0068, R_TAPE = 0x00FC, TAPE_BANK = 3, TAPE_W_ENTRY = 0x2009, TAPE_R_ENTRY = 0x200C;
 export const EXROM_TAPE = { [W_TAPE]: [0x21, 0xE5, 0x00, 0xE5], [R_TAPE]: [0x14, 0x08, 0x15, 0xF3] };
-// ARMING (the tape door fires only when armed or when its own mode says so, so a name without "c:" / "t:" / "m:" sees stock unchanged: 0 T-states, no
+// ARMING (the tape door fires only when armed or when its own mode says so, so a name without "c:" / "t:" / "m:" / "w:" sees stock unchanged: 0 T-states, no
 // stack writes). Stock's SLVM ($01AB, the start of SAVE/LOAD/VERIFY/MERGE) disarms. Stock then copies the name into the header with LDIR at $0236
-// (skipped when the name is empty); the hardware takes the data of the read of each of its first two steps (one read after each fetch of $0236) and arms on "c:" / "t:" / "m:" (either case).
+// (skipped when the name is empty); the hardware takes the data of the read of each of its first two steps (one read after each fetch of $0236) and arms on "c:" / "t:" / "m:" / "w:" (either case; "w:" is the web, which cannot be saved or loaded: bank 3 refuses it).
 // A fetch at $0238 ends the copy. The door's entry (W_TAPE or R_TAPE) disarms. Reset and NEW disarm.
-// Two more doors, for an armed "c:" or "m:" SAVE only: $086B (stock's "Start tape, then press any key" and the key wait) goes on to $088D, and $0898
+// Two more doors, for an armed "c:" or "m:" SAVE (and "w:", so its J comes without the question): $086B (stock's "Start tape, then press any key" and the key wait) goes on to $088D, and $0898
 // (the 1 s wait between header and data; only when the door's mode is 1, the header written) goes on to $089D. Their bytes are checked as the others.
 export const SLVM = 0x01AB, NAME_COPY = 0x0236, NAME_DONE = 0x0238, SAVE_MESSAGE = 0x086B, SAVE_PAUSE = 0x0898;
 export const TAPE_S_ENTRY = 0x200F, TAPE_P_ENTRY = 0x2012;
@@ -106,14 +106,14 @@ export function createCommandHardware({ mapper, doors }) {
   let noted = false, inside = false, door = 0, saved = 0, index = 0;
   // The three bytes put over a HOME address until the fetch from their target: { at, target }, or null.
   let patch = null, from = null, patched = null, chunk0 = null, word = false, openNote = false, fnNote = false, atSign = false;
-  // Armed: 0, or the letter of the device the name began with ("c", "t", "m"). names: the first two bytes of the name copy; taking: the read hook is in.
+  // Armed: 0, or the letter of the device the name began with ("c", "t", "m", "w"). names: the first two bytes of the name copy; taking: the read hook is in.
   let armed = 0, count = 0, first = 0, taking = false, cpuRead = null;
   const seen = { entries: [0, 0, 0, 0, 0, 0, 0, 0, 0], errors: 0 };   // by door, for tests
 
   const HOME_16K = 0b11;
   const stockInFirst16K = () => doors.homeIn(HOME_16K);
   const forget = () => { patch = null; noted = false; inside = false; door = 0; armed = 0; count = 0; word = false; openNote = false; fnNote = false; atSign = false; stopTaking(); };
-  const LETTERS = { 0x63: 0x63, 0x43: 0x63, 0x74: 0x74, 0x54: 0x74, 0x6D: 0x6D, 0x4D: 0x6D };   // c, t, m in either case
+  const LETTERS = { 0x63: 0x63, 0x43: 0x63, 0x74: 0x74, 0x54: 0x74, 0x6D: 0x6D, 0x4D: 0x6D, 0x77: 0x77, 0x57: 0x77 };   // c, t, m, w in either case
   function stopTaking() { if (taking) { bus.cpuBus.read = cpuRead; taking = false; } }
   // The data of a read is what the data bus carries: the first two reads of the name copy.
   function startTaking() {
@@ -193,7 +193,7 @@ export function createCommandHardware({ mapper, doors }) {
     } else if (addr === NAME_DONE) {
       stopTaking();
     } else if (addr === SAVE_MESSAGE) {
-      if ((armed === 0x63 || armed === 0x6D) && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_S_ENTRY, TAPE_BANK);
+      if ((armed === 0x63 || armed === 0x6D || armed === 0x77) && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_S_ENTRY, TAPE_BANK);
     } else if (addr === SAVE_PAUSE) {
       if (scratch[0] === 1 && mapper.romBanks > TAPE_BANK && exromHas(addr, EXROM_ARM)) enter(DOOR.tape, addr, TAPE_P_ENTRY, TAPE_BANK);
     } else if (addr === ERROR_READ) {

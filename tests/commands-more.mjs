@@ -179,8 +179,8 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
 
 // ---- the gate: registers through stock and other banks; which bank wins a name ------------------------------------------
 {
-  // The probe that is called (commands-probe-f3) must be bank 4, just after the four standard banks: the other
-  // probe calls bank 4.
+  // The probe that is called (commands-probe-f3) must be bank 5, just after the five standard banks: the other
+  // probe calls bank 5.
   const probe = buildCommands(homeRom, [...SOURCES, fileURLToPath(new URL('commands-probe-f3.asm', import.meta.url)), fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url))]);
   const m = fitted(both, probe.rom);
   const screen = enter(m, '*probe', 100);
@@ -191,7 +191,7 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   const later = enter(m, '*put 2', 100);
   check('of two banks with one name, the lower bank wins', bank(m, 2, 6912, 6916).toString() === 'SCR1' && later.includes('0 OK'), later);
   const mode = enter(m, '*mode 1', 100);
-  check('a name in the second bank is found past the first, with six banks fitted', m.added.video.mode === 1, mode);
+  check('a name in the second bank is found past the first, with seven banks fitted', m.added.video.mode === 1, mode);
 }
 
 // ---- more than eight command banks -----------------------------------------------------------------------------------
@@ -200,7 +200,7 @@ function chordEnterLong(m) { hold(m, ENTER); run(m, 6); release(m); run(m, 80); 
   const many = buildCommands(homeRom, [...SOURCES, f3, f3, ...Array(8).fill(f3), fileURLToPath(new URL('commands-probe-f2.asm', import.meta.url))]);
   const m = fitted(both, many.rom);
   const screen = enter(m, '*probe', 100);
-  check('fifteen command banks: a name in the last one is found and calls another bank', m.added.memory.romBanks === 15 && screen.includes('0 OK') && Buffer.from(m.memory.ram.subarray(0xF000, 0xF008)).toString('hex') === 'c35a34127856bc9a' && allStock(m), `${m.added.memory.romBanks} ${screen}`);
+  check('sixteen command banks: a name in the last one is found and calls another bank', m.added.memory.romBanks === 16 && screen.includes('0 OK') && Buffer.from(m.memory.ram.subarray(0xF000, 0xF008)).toString('hex') === 'c35a34127856bc9a' && allStock(m), `${m.added.memory.romBanks} ${screen}`);
 }
 
 // ---- NEW turns new parts off without the * commands too ---------------------------------------------------------------

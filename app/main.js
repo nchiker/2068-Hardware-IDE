@@ -10,6 +10,7 @@ import { createLab, machineName } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
 import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk-host.js';
+import { createWebHost } from './web-host.js';
 import { createFilesPanel } from './files-panel.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
@@ -35,10 +36,12 @@ let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
+let webHost;                              // the network switch and the web behind it
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
-const settings = { muted: false, joystick: false, media: true, slots: stockConfig().slots };
+// network: the switch. Off at first, kept by the browser, and in no machine file: only the tick on the panel sets it.
+const settings = { muted: false, joystick: false, media: true, network: false, slots: stockConfig().slots };
 const stats = { frames: 0, samples: 0, audible: 0 };
 
 // One line at the bottom. A long one can be opened (click it) to grow upward over the picture; an error opens itself.
@@ -68,7 +71,8 @@ function buildMachine() {
   // Your own ROM files never get the "*" commands: they are made for the stock ROM's own addresses.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
-  machine = machineFor(settings.slots, roms, { piHost, storageHost: diskHost });
+  webHost.reset();                          // whatever the old machine was fetching
+  machine = machineFor(settings.slots, roms, { piHost, storageHost: diskHost, netHost: webHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
@@ -606,6 +610,19 @@ function wireControls() {
     showSettings();
     store.set('settings', settings);
   });
+  $('network').checked = webHost.status().on;
+  if (!webHost.available) {
+    $('network').disabled = true;
+    $('network-text').textContent = 'Network: not built for the Pi yet';
+  }
+  $('network').addEventListener('click', (e) => {
+    if (e.detail > 0) e.currentTarget.blur();
+    settings.network = e.currentTarget.checked;
+    webHost.setOn(settings.network);
+    store.set('settings', settings);
+    if (!settings.network) say('Network off.');
+    else say(settings.slots.rom === 'stock-commands' ? 'Network on: programs can use the network.' : 'Network on. w: needs the ROM "Classic + * commands".');
+  });
   button('joystick', () => {
     settings.joystick = !settings.joystick;
     releaseKeys();
@@ -688,6 +705,9 @@ async function start() {
   diskHost = await createDiskHost(onPi ? bridgeBacking(new URL('../pi/', import.meta.url).href) : await indexedBacking(store), { capacity: CAP_BYTES });
   diskHost.setMedia(settings.media !== false);
   const persisted = onPi ? true : store.available && await store.persist();
+  // The web is this page's own fetch. With the bridge (the Pi) the web is to go through it, which is not built: off.
+  webHost = createWebHost({ available: !info.bridge });
+  webHost.setOn(settings.network === true);
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();
@@ -742,6 +762,7 @@ async function start() {
     openMachine,
     get pi() { return piHost; },
     get disk() { return diskHost; },
+    get web() { return webHost; },
     get filesPanel() { return filesPanel; },
     get soundRunning() { return sfx !== null && soundIsRunning(sfx); },
     get typing() { return typing.length > 0; },

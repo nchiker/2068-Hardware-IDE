@@ -14,7 +14,7 @@ const BANK = 0x2000, HOME_BYTES = 0x4000;
 // The way out of the gate uses two places in HOME, chosen on purpose: any HOME ROM the banks run with must have
 // them. A "RET" in slot 1, and a "POP AF : RET" in slot 0.
 export const LEAVE_AT = 0x3045, POP_AF_RET = 0x0A00;
-export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm', HERE + 'bank-f2.asm', HERE + 'bank-f3.asm'];
+export const SOURCES = [HERE + 'bank-f0.asm', HERE + 'bank-f1.asm', HERE + 'bank-f2.asm', HERE + 'bank-f3.asm', HERE + 'bank-f4.asm'];
 // The first bytes at each stock address the command banks and the hardware rely on.
 const RELIED_ON = {
   0x08A6: [0xCD, 0xEA, 0x08],                        // the CLS statement
@@ -148,7 +148,7 @@ export function buildCommands(stockHome, sources = SOURCES, stockEx = null) {
   for (const [n, bank] of banks.entries()) {
     if (symbols[n].gateend !== leaveAt || !gateBytes(bank).equals(gateBytes(banks[0]))) throw new Error(`bank ${n}: its gate is not the same as bank 0's`);
   }
-  // Only the four banks of the lab are checked above the gate; a test's extra bank follows the same rule except that it has no font copy.
+  // F0 and F2 keep a font copy; the other banks, and a test's extra one, follow the same rule without it.
   const fontBanks = { 0: 0x3D10, [f2n]: 0x3D00 };
   const freeAbove = checkUpper(banks, symbols, stockHome, fontBanks);
   const rom = new Uint8Array(banks.length * BANK);

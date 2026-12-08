@@ -350,7 +350,7 @@ isfile: ld b,CMDINDEX
         or a
         ret
 ; The device of the name (DE = text, BC = its length): "c:" (a file; the prefix comes off) sets the command hardware's byte 2 to 1, "t:" (the tape; it comes off) and no
-; prefix set it to 0, "m:" (the RAM disk, E6) sets it to 2. Out: DE, BC after any prefix. Keeps HL.
+; prefix set it to 0, "m:" (the RAM disk, E6) sets it to 2; "w:" (the web) is J. Out: DE, BC after any prefix. Keeps HL.
 devprefix:
         push hl
         ld a,b
@@ -368,6 +368,8 @@ devprefix:
         cp ':'
         jr nz,.none
         ld a,h
+        cp 'w'
+        jp z,refused            ; the web cannot be saved to or loaded from (J)
         cp 'c'
         jr z,.c
         cp 't'

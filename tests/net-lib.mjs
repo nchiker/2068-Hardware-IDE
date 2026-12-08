@@ -5,8 +5,8 @@ import { PENDING, NET_ERROR } from '../core/net-part.js';
 export const bytesOf = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xFF);
 
 // pages: address -> a text, bytes, or { error }. openDelay: how many asks before `opened` answers; readDelay: before each
-// piece. piece: the most bytes of one read. log: what was asked for and what was closed.
-export function createPretendWeb(pages = {}, { openDelay = 0, readDelay = 0, piece = 256, failRead = 0 } = {}) {
+// piece. piece: the most bytes of one read. stallAfter: after that many reads nothing more ever comes. log: what was asked for and what was closed.
+export function createPretendWeb(pages = {}, { openDelay = 0, readDelay = 0, piece = 256, failRead = 0, stallAfter = Infinity } = {}) {
   const log = { asked: [], closed: 0, live: new Set() };
   let power = true;
   return {
@@ -30,7 +30,8 @@ export function createPretendWeb(pages = {}, { openDelay = 0, readDelay = 0, pie
     read(request, n) {
       if (request.pause > 0) { request.pause--; return PENDING; }
       request.pause = readDelay;
-      if (failRead && ++request.reads >= failRead) return { error: NET_ERROR.failed };
+      if (request.reads >= stallAfter) return PENDING;
+      if (++request.reads >= failRead && failRead) return { error: NET_ERROR.failed };
       const bytes = request.bytes.slice(request.at, request.at + Math.min(n, piece));
       request.at += bytes.length;
       return bytes;

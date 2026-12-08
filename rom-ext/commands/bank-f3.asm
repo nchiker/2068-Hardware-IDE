@@ -6,6 +6,7 @@
 ;   a name that starts "c:" (8 characters after it at most, as stock names hold 10) is a file on the storage part: "c:hi" is HI.TAP;
 ;   a name with a dot ("c:game.tap") is taken as it is. A file is a tape on disk: blocks of [length, 2 bytes][flag][bytes][check byte].
 ;   "t:" is the tape: the two letters come off the name and the call goes on to the Extension ROM; so does a name with no prefix;
+;   "w:" is the web (step N): SAVE and the others are J; OPEN # and MOVE's source go on to bank F4;
 ;   "m:" is the RAM disk (step E6): a second volume inside the storage part. The volume register ($CD) is written from the name's prefix (volnote notes it, sendname and CAT
 ;   write it); everything else is as for "c:". An unformatted m: has no media: J.
 ; The bank works with the Extension ROM in chunk 0 ($F4 stays 1; the gate is not used, as HOME is not there). It leaves by the gate's
@@ -314,12 +315,14 @@ dropfile:
         jp setmode
 
 ; ---- names -------------------------------------------------------------------------------------------------------------
-; HL = a stock name (10 bytes, or any text with at least 2). Out: A = "c", "t" or "m" if it starts with that letter (capital or small) and ":", else 0. Keeps HL.
+; HL = a stock name (10 bytes, or any text with at least 2). Out: A = "c", "t", "m" or "w" if it starts with that letter (capital or small) and ":", else 0. Keeps HL.
 prefix: ld a,(hl)
         or $20
         cp 'c'
         jr z,.c
         cp 't'
+        jr z,.c
+        cp 'w'
         jr z,.c
         cp 'm'
         jr nz,.no
@@ -560,6 +563,8 @@ wdoor:  di
         pop hl
         inc hl                  ; the name
         call prefix
+        cp 'w'
+        jp z,webname
         cp 'c'
         jr z,.open
         cp 'm'
@@ -721,6 +726,8 @@ rdoor:  di
         ld de,-HEADLEN+1
         add hl,de               ; the name that was asked for
         call prefix
+        cp 'w'
+        jp z,webname
         cp 'c'
         jr z,.open
         cp 'm'
@@ -882,6 +889,8 @@ fail:   push af
         GOSTOCK RAISE
 nodev:  ld a,REPORTJ
         jr fail
+webname: call savehandle        ; SAVE, LOAD, VERIFY, MERGE "w:...": the web is read only, and a program comes from it by MOVE
+        jr nodev
 
 ; ---- *cat, *erase, *tape ----------------------------------------------------------------------------------------------
 ; A closed handle, 3 down to 0, chosen. Carry if none. Loses A, BC, E.
@@ -1795,6 +1804,8 @@ opendoor:
         call prefix
         cp 'm'
         jr z,.vol
+        cp 'w'
+        jp z,.web
         cp 'c'
         jp nz,.pass             ; t: and everything else: stock's J
 .vol:
@@ -1932,6 +1943,9 @@ opendoor:
         GOSTOCK RAISE
 .nodev: ld l,REPORTJ
         GOSTOCK RAISE
+.web:   PUSHC NETOPEN           ; on to bank F4 for good, HL = the text, C = its length, the stack as it is
+        PUSHC 4
+        jp tobank
 ; The program's chosen handle back.
 putback:
         ld b,SAVEDSTR
@@ -2075,19 +2089,20 @@ codeend:
         include "gate.inc"
 
 ; ---- MOVE (step E5; docs/STEP_E_FORMAT_MOVE.md) ---------------------------------------------------------------------------------
-; Above the gate. MOVE "c:a" TO "c:b" | MOVE "c:a" TO #n | MOVE #n TO "c:b" | MOVE #n TO #m: copy until the end of the source. Stock refuses these (its syntax
+; Above the gate. A source may also be "w:address" (step N): never a destination. MOVE "c:a" TO "c:b" | MOVE "c:a" TO #n | MOVE #n TO "c:b" | MOVE #n TO #m: copy until the end of the source. Stock refuses these (its syntax
 ; wants a comma), so they come by the plain words' error door (wordsgo). The statement is read here: each side is #number or a string; TO between; then
 ; ends (a line being checked is handed back to stock). At run time the two are taken off the calculator's stack (the destination first), the source file is
 ; opened first (so a missing source leaves the destination alone) and then the destination (OPEN_WRITE: a file that exists is replaced when it is closed).
 ; Bytes go one at a time: a file by the part's data register, a stream by stock's INCH and RST $10 (the stream is chosen each time). The end of a file
 ; ends the copy; a stream's end (INCH: NC NZ) too. SPACE is BREAK. A failure closes what was opened and reports as the part's errors do. Tape is not an end.
-; State (the command hardware's 256 bytes): per side a kind (0 file, 1 stream) and five bytes: stream number, the name's place, its length.
+; State (the command hardware's 256 bytes): per side a kind (0 file, 1 stream, 2 web) and five bytes: stream number, the name's place, its length.
 MVSK      equ 6                 ; the source's kind, the destination's, then the two sides' five bytes, then the two handles opened (FF = none)
 MVDK      equ 7
 MVS       equ 8                 ; source: stream, text (2), length (2)
 MVD       equ 13
 MVSH      equ 18
 MVDH      equ 19
+MVWEB     equ 2                 ; the source's kind: the web (bank F4); its name's place and length as a file's
 move:   call brk1
         rst $18
         call mvarg
@@ -2120,16 +2135,15 @@ move:   call brk1
         call putvar
         ld b,MVSK
         call getvar
-        or a
+        cp MVWEB
+        jr nz,.disk
+        call mvsrc
+        FARCALL 4,NETMOPEN      ; the whole file is fetched before the destination is touched
+        jp c,mvfail
+        jr .sdone
+.disk:  or a
         jr nz,.sdone
-        ld b,MVS+1
-        call get16
-        push hl
-        ld b,MVS+3
-        call get16
-        ld b,h
-        ld c,l
-        pop hl
+        call mvsrc
         ld a,C_OPENR
         call mvopen
         jp c,mvfail
@@ -2156,9 +2170,9 @@ move:   call brk1
         call putvar
         ld b,MVSK
         call getvar
-        or a
-        jr nz,.loop
-        call copyfiles          ; file to file: a piece of up to 256 bytes at a time
+        cp 1
+        jr z,.loop
+        call copyfiles          ; file (or web) to file: a piece of up to 256 bytes at a time
         jp c,mvfail
         jr .end
 .loop:  call isbreak
@@ -2189,6 +2203,16 @@ move:   call brk1
         ld a,2
         CALLSTOCK CHOOSESTREAM
         DONE
+; HL = the source's name, BC = its length.
+mvsrc:  ld b,MVS+1
+        call get16
+        push hl
+        ld b,MVS+3
+        call get16
+        ld b,h
+        ld c,l
+        pop hl
+        ret
 ; Read one side's argument: A = its first character. Out: A = 0 a string, 1 a stream number (after the #). Not what it says: Nonsense.
 mvarg:  cp '#'
         jr z,.s
@@ -2233,8 +2257,27 @@ mvpop:  push bc
         GOSTOCK RAISE
 .str:   call getstring
         call prefixed
+        jr z,.disk
+        cp 'w'
+        jp nz,refused
+        pop hl                  ; H = where the five bytes are: only the source may be the web
+        ld a,h
+        cp MVS
         jp nz,refused
         ld a,b
+        or a
+        jp nz,refused           ; over 255 characters
+        ld a,c
+        cp 3
+        jp c,refused            ; "w:" and nothing
+        push bc
+        ld b,MVSK
+        ld c,MVWEB
+        call putvar
+        ex de,hl                ; HL = the text
+        ld b,MVS+1
+        jr .keep
+.disk:  ld a,b
         or a
         jr nz,.bad
         ld a,c
@@ -2248,7 +2291,7 @@ mvpop:  push bc
         push bc                 ; the length
         ld b,a
         inc b
-        call put16              ; the text's place, then (B is two on) the length
+.keep:  call put16              ; the text's place, then (B is two on) the length
         pop hl
         inc b
         jp put16
@@ -2303,7 +2346,12 @@ mvopen: push af
         ret
 ; Close the handles MOVE has open (a clean-up: SPACE does not stop it).
 mvcloseall:
-        ld b,MVSH
+        ld b,MVSK
+        call getvar
+        cp MVWEB
+        jr nz,.files
+        FARCALL 4,NETMSHUT
+.files: ld b,MVSH
         call .one
         ld b,MVDH
 .one:   call getvar
@@ -2414,7 +2462,11 @@ strip0e: push af
         ret
 ; File to file in pieces: up to 256 bytes (the part's buffer) read to the stack, then written, until the end of the source. Out: carry and A = the report if it failed.
 copyfiles:
-.next:  ld b,MVSH
+.next:  ld b,MVSK
+        call getvar
+        cp MVWEB
+        jr z,.web
+        ld b,MVSH
         call getvar
         ld c,a
         ld b,ST_HANDLE
@@ -2443,7 +2495,7 @@ copyfiles:
         ld b,e                  ; (256 is 0 here)
         ld c,DATA
         inir
-        ld hl,0
+.out:   ld hl,0
         add hl,sp
 .w:     push hl
         ld b,MVDH
@@ -2483,6 +2535,20 @@ copyfiles:
         add hl,sp
         ld sp,hl
         jr .next
+.web:   ld hl,-256
+        add hl,sp
+        ld sp,hl
+        FARCALL 4,NETPIECE
+        jr c,.werr
+        jr z,.webend
+        ld d,b
+        ld e,c
+        jr .out
+.webend: ld hl,256
+        add hl,sp
+        ld sp,hl
+        or a
+        ret
 .werr:  ld hl,256
         add hl,sp
         ld sp,hl
@@ -2491,6 +2557,8 @@ copyfiles:
 ; The next byte from the source. Out: carry and A = the byte; NC and Z = the end; NC and NZ = a failure, A = the report.
 getb:   ld b,MVSK
         call getvar
+        cp MVWEB
+        jr z,.web
         or a
         jr nz,.stream
         ld b,MVSH
@@ -2530,6 +2598,8 @@ getb:   ld b,MVSK
 .err:   or a
         ret
 .end:   xor a
+        ret
+.web:   FARCALL 4,NETBYTE
         ret
 .stream: ld b,MVS
         call getvar

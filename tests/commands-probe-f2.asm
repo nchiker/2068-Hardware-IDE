@@ -2,7 +2,7 @@
 ; a call to another bank (which calls stock again)? And which bank wins a name two banks have?
         DEVICE NOSLOT64K
         include "lib.inc"
-FARENTRY  equ $2100             ; the routine in the bank after the standard ones (bank 4: commands-probe-f3.asm)
+FARENTRY  equ $2100             ; the routine in the bank after the standard ones (bank 5: commands-probe-f3.asm)
 SEEN      equ $F000             ; where the registers are written, 8 bytes each time
 
         BANKHEADER names, 1
@@ -34,7 +34,7 @@ probe:  call ends
         CALLSTOCK LEAVEAT       ; a stock RET: it changes nothing
         NOTE SEEN
         PATTERN
-        FARCALL 4, FARENTRY      ; bank 4: the next probe
+        FARCALL 5, FARENTRY      ; bank 5: the next probe
         NOTE SEEN+8
         DONE
 
