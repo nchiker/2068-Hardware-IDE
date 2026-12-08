@@ -6,11 +6,11 @@ import { FRAME_HZ } from '../core/clock.js';
 import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
 import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
 import { openStore } from './store.js';
-import { createLab, machineName } from './lab.js';
+import { createLab, machineName, DEMOS } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
 import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk-host.js';
-import { createWebHost } from './web-host.js';
+import { createWebHost, webUrl } from './web-host.js';
 import { createLinkHost, createNetHost } from './link-host.js';
 import { createWindowTransport } from './link-window.js';
 import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
@@ -40,6 +40,7 @@ let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let webHost;                              // the network switch, and the web and the other machines behind it
+let secondRuns = null;                    // the demo a second machine is to run, after the Network demo here
 // ?second: the second machine's window. It keeps nothing: its c: files and its choices go when it closes, so two windows
 // cannot overwrite each other's.
 const second = new URLSearchParams(location.search).has('second');
@@ -88,10 +89,20 @@ function buildMachine() {
   if (lab) refresh();
 }
 
+// The person's choice (the tick, or the answer to a demo's question): nothing else turns the network on.
+function setNetwork(on) {
+  settings.network = on;
+  webHost.setOn(on);
+  $('network').checked = on;
+  store.set('settings', settings);
+}
+
 // Another machine, in a window of its own, to send to and receive from.
 function openSecondMachine() {
   const address = new URL(location.href);
   address.searchParams.set('second', '');
+  if (secondRuns) address.searchParams.set('demo', secondRuns);
+  else address.searchParams.delete('demo');
   if (!window.open(address, 'ts2068-second', 'popup,width=900,height=700')) say('The browser would not open a window. Allow pop-ups for this page.', true);
   else if (!webHost.status().on) say('Second machine opened. Tick Network in both to link them.');
 }
@@ -293,9 +304,11 @@ function checkWatch(now) {
 // ---- asking first -------------------------------------------------------------------------------------------
 // A change that restarts the machine throws away what was typed since it started, so it asks first, in the page.
 let asked = null;
-function ask(text, yes, no = () => {}) {
+function ask(text, yes, no = () => {}, [yesWords, noWords] = ['Restart', 'Keep it']) {
   asked = { yes, no };
   $('ask-text').textContent = text;
+  $('ask-yes').textContent = yesWords;
+  $('ask-no').textContent = noWords;
   $('ask').hidden = false;
   $('ask-yes').focus();
 }
@@ -436,13 +449,28 @@ async function runDemo(demo) {
   if (!response.ok) return say(`Could not load the demo ${demo.name} (demos/${demo.file}.tap: HTTP ${response.status}).`, true);
   const bytes = await response.arrayBuffer();
   if (customRoms()) return say('Demos need the classic ROM: press Eject to take your own ROM out.', true);
-  guard(`${demo.name} is a demo.`, async () => {
+  const start = () => guard(`${demo.name} is a demo.`, async () => {
     const before = settings.slots;
     applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
     lab.closeDrawer();
+    secondRuns = demo.network ? demo.id : null;           // what "2nd machine" is to run
+    if (demo.network) await tellNetworkDemo();
     if (demo.onC) return loadFromC(demo, bytes, fittedNote(before, settings.slots));
     await loadFile(new File([bytes], `${demo.file}.tap`), { title: demo.name, after: demo.after, fitted: fittedNote(before, settings.slots) });
   });
+  // A demo never turns the network on: the person is asked. (Served by the bridge, only its --net can: the demo says so.)
+  if (demo.network && piPretend && !webHost.status().on) {
+    ask(`${demo.name} needs the network. Turn it on?`, () => { setNetwork(true); start(); }, start, ['Turn it on', 'Not now']);
+  } else start();
+}
+
+// The network demo reads its part and, from c:netdemo, where this lab's own web copy of its text is (an empty line when
+// the page is not on the public web: a program may not reach this computer or the home network).
+async function tellNetworkDemo() {
+  const own = new URL('../demos/network.txt', import.meta.url);
+  const address = own.protocol === 'https:' ? own.href.slice('https://'.length) : '';
+  const text = `${second ? 'answer' : 'send'}\r${webUrl(address) ? address : ''}\r`;
+  await diskHost.importFile('NETDEMO.TAP', new TextEncoder().encode(text)).catch((error) => console.warn('could not write NETDEMO.TAP', error));
 }
 
 // A BASIC demo is a file on c: (the storage part comes with the * commands): put it there as NAME.TAP, switch the card on, and
@@ -640,9 +668,7 @@ function wireControls() {
   addEventListener('keydown', () => { byPointer = false; }, true);
   $('network').addEventListener('click', (e) => {
     if (byPointer) e.currentTarget.blur();
-    settings.network = e.currentTarget.checked;
-    webHost.setOn(settings.network);
-    store.set('settings', settings);
+    setNetwork(e.currentTarget.checked);
     if (!settings.network) say('Network off.');
     else say(settings.slots.rom === 'stock-commands' ? 'Network on: programs can use the network.' : 'Network on. w: and n: need the ROM "Classic + * commands".');
   });
@@ -779,6 +805,9 @@ async function start() {
     else say('The bridge could not read its machine file.', true);
   }
   requestAnimationFrame(tick);
+  // A second machine opened after the Network demo runs the other half of it.
+  const asked = second && DEMOS.find((d) => d.network && d.id === new URLSearchParams(location.search).get('demo'));
+  if (asked) runDemo(asked).catch((error) => say(`Could not run the demo: ${error.message}`, true));
   // For the page test and for looking around from the console.
   globalThis.lab = {
     stats, files,

@@ -171,4 +171,22 @@ nothing.
 `tests/web-lab.mjs` (the tick and the browser's fetch; Chrome's requests are answered by the test), `tests/link.mjs`
 (two and three machines typed with real keys over a pretend network that loses blocks), `tests/link-lab.mjs` (two
 windows), `tests/bridge-net.mjs` (a pretend https site and two bridges on this computer, each rule; `tests/pi-net-rules.py`),
-`tests/pi-trial.mjs` (`net on|off`, the kiosk's start). The demo and the speed test are step N5.
+`tests/pi-trial.mjs` (`net on|off`, the kiosk's start), `tests/network-demo.mjs` (the demo on two machines).
+
+## Demo and speed (step N5)
+**Demo "Network"** (Demos tab; `demos/network.bas`): reads a short text with `w:`, asks for "2nd machine", sends it a
+line and a picture, and shows its answer. The demo asks before the network is turned on. The second window runs the
+other half by itself. The lab writes `c:netdemo`: which half this machine is, and where the text is.
+**The web part works only when the lab itself is on a public https address** (it reads its own `demos/network.txt`);
+from `localhost` it says there is nothing to read, since a program may not reach this computer. No fixed public address
+has been chosen, and the demo has not been run from one.
+
+**Speed** (`node tests/net-speed.mjs`; the 2068's own time at 1x, with a network and web that answer at once, so a real
+one adds to it; not tried on a Pi 400):
+
+| What | Frames (60 a second) |
+|---|---|
+| `SAVE` / `LOAD "n:" SCREEN$` (6,912 bytes), from ENTER to the report | 10 / 11 |
+| `SAVE` / `LOAD "n:" CODE`, 24K | 16 / 16 |
+| 100 lines of 20 letters, `PRINT #` / `INPUT #` | 204 / 390 |
+| `MOVE` a 100,000-byte web file to `c:` | 107 |

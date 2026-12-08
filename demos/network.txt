@@ -1,0 +1,3 @@
+This line came from the web,
+read by a 2068 with OPEN #
+and INPUT #. No tape.

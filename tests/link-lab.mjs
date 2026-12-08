@@ -52,6 +52,23 @@ check('a file saved in the second window is not kept', kept === 'file:MINE.TAP' 
 await browser.click('#network');
 await one.type('{CAT} "n:"');
 check('network off in window 1: CAT "n:" is J', await one.screenHas('J Invalid I/O device'), await one.screen());
+// The Network demo: it asks before turning the network on, and "2nd machine" then runs the other half by itself.
+const shown = (id) => browser.evaluate(`document.getElementById('${id}').textContent`);
+await browser.click('#tab-demos');
+await browser.click('#demo-network');
+check('the Network demo asks first, and the network stays off until answered', await browser.waitFor(`!document.getElementById('ask').hidden`)
+  && await shown('ask-text') === 'Network needs the network. Turn it on?' && await shown('ask-yes') === 'Turn it on' && await one.on() === false, await shown('ask-text'));
+await browser.click('#ask-yes');
+await browser.waitFor(`document.getElementById('ask').hidden`);
+if (await browser.waitFor(`!document.getElementById('ask').hidden`, 500)) await browser.click('#ask-yes');       // "this restarts the machine"
+check('... "Turn it on" ticks it, and the demo runs: nothing of its own on the web here', await one.on() === true && await one.screenHas('Now press: 2nd machine', 90000)
+  && await one.screenHas('the web: nothing to read.'), await one.screen());
+await browser.shot('demo-waiting');
+await browser.click('#tab-machine');
+await browser.click('#second-machine');
+check('"2nd machine" runs the other half by itself: the line, the picture and the answer arrive', await two.screenHas('It came over n: from 1.', 90000) && await one.screenHas('n: works both ways.', 40000), `${await one.screen()} / ${await two.screen()}`);
+await browser.shot('demo-one');
+await page.shot('demo-two');
 check('no errors in either page', browser.pageErrors.length === 0 && page.pageErrors.length === 0, [...browser.pageErrors, ...page.pageErrors].join(' / '));
 page.disconnect();
 browser.close();
