@@ -22,7 +22,7 @@
   to `c:` is still there after a power cycle (the owner types it).
 
 ## 2. The automated card build (owner, 2026-12-07: "supposed to be part of the plan")
-**Plan drafted, waiting for the owner's review: `PI_CARD_BUILD_PLAN.md`.**
+**Plan reviewed by Opus and updated: `PI_CARD_BUILD_PLAN.md`. Next: the owner's go to build.**
 Write the **whole plan** and have the owner review it before building. It is steps 2-3 of `PI_QUICKSTART_PLAN.md`
 (setup script, then a ready-made image; the end user picks the card in Imager, writes, powers on). No hand steps:
 1. Fresh Raspberry Pi OS Lite 64-bit. 2. Kiosk programs and `ts2068-kiosk.service`. 3. Quiet boot and the Plymouth logo

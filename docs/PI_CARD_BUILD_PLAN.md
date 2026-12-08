@@ -1,52 +1,80 @@
-# The automated Pi card build: plan for the owner's review (2026-12-07; nothing built)
+# The automated Pi card build: plan (2026-12-07; nothing built)
 
 Steps 2-3 of `PI_QUICKSTART_PLAN.md`. Result: one image file. The end user writes it with Raspberry Pi Imager, powers on,
-and has a 2068 with a `c:` drive. No hand steps.
+and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUILD_REVIEW.md`; all findings are in here).
 
 ## How it is built
 `sudo bash tools/pi-image-build.sh`, on this computer, no Pi and no card needed:
-1. Fetch Raspberry Pi OS Lite 64-bit: one fixed release, checked against a SHA-256 kept in the repo.
-2. Copy it to a larger image file and lay out three partitions.
-3. Run `tools/pi-kiosk-setup.sh` inside the image (an ARM64 chroot through `qemu-user-static`).
-4. Put the committed lab on the boot partition, check the image, compress it into `out/`.
+1. Fetch Raspberry Pi OS Lite 64-bit: one fixed release, checked against a SHA-256 kept in the repo. Every build starts
+   from a fresh copy of it; a developer image is never turned into a public one.
+2. Copy it to a larger image file and make the three partitions. Set a new disk id on purpose and write it into
+   `cmdline.txt` and `fstab`. Grow the system file system (`resize2fs`). Remove ` resize` from the boot line (that word
+   stretches the system partition and changes the disk id at first start).
+3. Mount the boot partition inside the image at `/boot/firmware` **before** any package step (otherwise the new boot
+   image is silently written to the wrong place and the card starts writable).
+4. Run `tools/pi-kiosk-setup.sh` inside the image (ARM64 chroot through `qemu-user-static`, clean environment `env -i`).
+   `MODULES=most` while building, then `update-initramfs -u -k all`.
+5. Put the committed lab on the boot partition.
+6. Clean up: stock `resolv.conf`; empty `/var/log`, `/var/cache/apt`, `/tmp`; zero the free space (`zerofree`).
+7. Check the image, compress it into `out/`, save the installed package list beside it.
 
 Not chosen: copying the owner's card (carries Wi-Fi, keys and history); `pi-gen` (needs Docker, rebuilds the whole OS).
-Needed once: `sudo apt install qemu-user-static`. I cannot type `sudo` passwords, so the owner runs the build.
+Needed once: `sudo apt install qemu-user-static zerofree`. The owner runs the build (it needs `sudo`).
 
 ## What is in the image
 | Part | Contents |
 |---|---|
-| Boot, FAT, `bootfs` | Pi firmware, boot settings, `2068-Hardware-IDE/` (same files, `VERSION` and manifest as `pi-kit.mjs copy`, so the kit works on it) |
-| System, ext4, `rootfs`, about 6 GB (size to be measured) | Pi OS, the added packages, the kiosk service, the logo; read-only by `overlayroot` |
-| Files, FAT32, `TS2068FILES`, 1 GB | the 2068's `c:` files |
+| Boot, FAT, `bootfs` | Pi firmware, boot settings, `2068-Hardware-IDE/` (same files, `VERSION` and manifest as `pi-kit.mjs copy`, so the kit works on it). Read-only in the public image |
+| System, ext4, `rootfs`, measured use plus a margin | Pi OS, the added packages, the kiosk service, the logo; read-only by `overlayroot` |
+| Files, FAT32 (type `0c`), `TS2068FILES`, 1 GB | the 2068's `c:` files; checked at start (`fstab` pass 2) |
 
-The partitions are in the image from the start, so nothing is shrunk later. The first-start stretching of the system
-partition is turned off. Space on a larger card stays unused. A card of 8 GB or more (to be confirmed by the size).
+The whole image stays under 7.0 GB, for an 8 GB card. Space on a larger card stays unused. Cards written from one image
+share a disk id; that matters only with two of them in one Pi.
 
-**Setup script**, from `pi/card-settings.txt` and `STATUS.md` (2026-12-02):
+## Setup script
 - Packages: `labwc chromium foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg overlayroot`.
-- User `ts2068`, id 1000, no password. No first-start wizard, `cloud-init` off.
-- `ts2068-kiosk.service` on, `getty@tty1` off, `.hushlogin`.
-- Quiet boot lines, the `ts2068` Plymouth theme, boot image rebuilt, `overlayroot=tmpfs`.
+- User: rename the stock first user to `ts2068` (id 1000; look in the image's `passwd` first). The working card's groups
+  (`adm dialout cdrom audio video plugdev games users netdev gpio i2c spi render input lpadmin`), password locked.
+- Purge `cloud-init` (left on, it makes a `pi` user with `sudo` at every start). Mask `userconfig`.
+- `ts2068-kiosk.service` on, `getty@tty1` masked, `.hushlogin`.
+- `plymouth-quit.service.d/retain.conf` (`plymouth quit --retain-splash`), so the logo stays until the kiosk draws.
+- Quiet boot lines, the `ts2068` Plymouth theme, `overlayroot=tmpfs`.
+- Write a machine id (new each build). Without it every start counts as the first: new SSH keys, resize jobs.
 - `/etc/fstab` line and folder for the files partition.
-- Off: timed `apt` jobs, `man-db`, boot-time EEPROM update; `systemd-remount-fs` (it fails under the overlay).
+- Off: timed `apt` jobs, `man-db`, boot-time EEPROM update, `rpi-resize`, `systemd-remount-fs` (fails under the overlay).
+- Time zone UTC, locale as stock, keyboard US.
+- `srvrkeys:none` in `pi/labwc/environment`: Ctrl+Alt+F1-F4 (2068 keys here) must not switch to a login console. This
+  also applies to the working card at its next `pi-kit.mjs copy`.
 
 ## Two kinds of image, one script
 | | Public (default) | Developer (`--dev`) |
 |---|---|---|
-| Network | none set up | Wi-Fi from a file the owner keeps outside the repo |
-| SSH | off, no keys | on, the owner's public key, host keys made at build time |
+| Host name | `ts2068` | `ts2068-dev` (so its key does not clash with the working card's) |
+| Network | none set up | Wi-Fi from a file the owner keeps outside the repo: root, mode 600, country set, radio unblocked |
+| SSH | off, no keys, no key generation | on, the owner's public key, host keys made at build time |
 | `sudo` | none | passwordless, for `pi-kit.mjs` |
+| Boot partition | read-only | writable, for the kit |
 
-A developer image is private and never uploaded.
+The developer image holds the Wi-Fi password: its name says `PRIVATE`, mode 600, never uploaded.
 
 ## Checks
-- **Automatic, without `sudo`** (`tests/pi-image.mjs`, reads the image file): partitions and labels, mount line, service
-  on, overlay word, lab manifest; in the public image no Wi-Fi settings, keys, host keys, `sudoers` extras, password,
-  or this computer's user name.
-- **On the Pi 400, from a spare card** (the working card is not touched): developer image first, so I can check over
-  `ssh`; then the public image. Owner: write, power on, logo then 2068, sound, keys, `SAVE "c:hi"`, pull the plug,
-  `LOAD "c:hi"`, Super+T.
+**Automatic, without `sudo`** (`tests/pi-image.mjs`, with `mtools`, `debugfs`, `lsinitramfs`; skips with a message when
+no image is built):
+- Partitions, labels, types; ext4 as large as its partition; size under 7.0 GB.
+- `root=PARTUUID` and `fstab` match the disk id; no ` resize`; machine id set.
+- **Both boot images (`initramfs8`, `initramfs_2712`) hold the overlayroot script and the `ts2068` theme**, not only the
+  word on the boot line.
+- Service on, `User=` is id 1000, `userconfig` masked, no `cloud-init`; lab manifest; says whether ROMs are inside.
+- Public image: no Wi-Fi settings (`netplan`, NetworkManager, `wpa_supplicant`, `user-data`, `network-config`), keys,
+  host keys, `sudoers` extras or password. The **whole raw image**, free space included, is searched for this computer's
+  login name, home path and host name, the owner's public key, the Wi-Fi name and password (read from the owner's file,
+  never printed) and the working card's user name.
+
+**On the Pi 400, from the spare card** (the working card is not touched):
+- Developer image, over `ssh`: `findmnt /` is `overlayroot`; no failed services; partitions and ids unchanged after the
+  first start; same host key after two restarts; a file written to `/` is gone after a power cut.
+- Public image, the owner: write, power on, logo then 2068, sound, keys, Ctrl+Alt+F1 stays in the 2068,
+  `SAVE "c:hi"`, pull the plug, `LOAD "c:hi"`, Super+T and `findmnt /`.
 
 ## Order of work
 1. Setup and build scripts, developer image, automatic checks.
@@ -58,14 +86,13 @@ Removed in the same work, as the image replaces them: `tools/pi-files-partition.
 Built by one Sonnet builder. Reviews by Opus only after asking the owner.
 
 ## Not known until tried
-- How this Pi OS release stretches the system partition and sets the partition id on first start.
-- Whether the boot image rebuilds correctly in the chroot (kernel version is not the building computer's).
-- Compressed size; whether it fits one GitHub release file.
-- Whether Imager can list "TS2068 Lab" by name from our own catalogue, and what the user must set for that.
+- Whether the boot image rebuilds correctly in the chroot.
+- The stock image's users (the first-user rename is from `pi-gen`'s notes, not seen in the image).
+- Image and compressed sizes; whether it fits one GitHub release file.
 - Pi 4 and Pi 5: should work, not tried.
 
 ## Limits of the image
-- The keyboard layout is fixed to US (`pi/labwc/environment`).
+- The keyboard layout is fixed to US.
 - Lab settings are forgotten at power-off; `c:` files are kept.
 - Updating: replace `2068-Hardware-IDE/` on the boot partition. System changes need a new image.
 
