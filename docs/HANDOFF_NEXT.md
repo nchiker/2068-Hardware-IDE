@@ -7,8 +7,8 @@
   parallel runs; it probably belongs with the tests that run alone (not changed).
 - **Pi 400:** build `a263909` is on the card. The Pi did not answer right after the copy's restart (cause not known); it
   answers now and `pi-kit.mjs check` says ready. Demos and `*store`/`*fetch` not tried on a Pi 400 with this build.
-- Owner's: typed test `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` then `LET n$="": *fetch 0,0,n$: PRINT n$`; a look
-  at the longer "Added memory" demo (about 2 minutes).
+- Owner saw the "Added memory" demo (2026-12-08): no issue with its length. Still the owner's: typed test
+  `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` then `LET n$="": *fetch 0,0,n$: PRINT n$`.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
