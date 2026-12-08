@@ -2,6 +2,7 @@
 
 **Owner decisions (2026-12-05, "yes to both"; `FPGA_ARCHITECTURE.md` section 8): A and A.** (1) The drawing engine is charged by the RAM slots each command takes, at one fixed rate of 14 million slots a second (2.016 ticks a slot), the same in every mode and CPU speed. (2) The watch redraw is charged as engine work at the same rate, by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). The time model is V in the simulator; C and I for hardware. Built (the line below).
 
+- **Network and Speed demo captions; Network and Speed on the Pi 400 (2026-12-08).** The Network caption shows `OPEN #5,"w:": INPUT #5;LINE a$`; Speed at 1x says the faster speeds are in the browser lab (owner chose rewording). `page` and `pi-demos` now run alone. `--everything`: 109 of 112; the 3 failures were from the new demo text, fixed, then those and the affected tests passed (not rerun whole). Pi 400: both demos at 100%, no throttling, on `6fa6389` (`measurements/pi400-demos-network-speed-2026-12-08.md`); the Network demo's web part read the public file, its two-machine half was not run. The card now has `2154524` (the bridge's BrokenPipeError fix, not yet checked on the Pi), network on. Open for the owner: on the Pi the demo waits at "2nd machine". Flip book 8 against 9 pages is not DMA (the listing grew; no change).
 - **Network end review: its 11 findings fixed (2026-12-08, builder; `NETWORK_END_REVIEW.md`).** Mailbox, `CLOSE #`, number clashes, the demo's web part, "2nd machine" doing its own setup, bridge rules. No Pi contacted; not tried between two computers or on a Pi 400.
 - **Network N5: demo and speed test (2026-12-08, builder).** Demo "Network" (asks before turning it on; the second window runs the other half); `network-demo` 10, `net-speed`. Its web part needs the lab on a public https address (**none chosen: owner**). End review and `--everything` to come. **Not tried on a Pi 400.**
 - **Network N4: the bridge (2026-12-08, builder).** `pi-bridge.py --net` fetches (`tools/pi_net.py`) and passes the link over UDP 20680; `pi-kit.mjs net on|off`. `bridge-net` (pretend site, two bridges here). **Not run between two computers, not tried on a Pi 400.**
@@ -570,17 +571,17 @@ Step letters in the State column are the plan files' (`STEP_*_PLAN.md`).
 | 3e | Two pictures, view offset, sprites | step F done, pushed |
 | 4b0 | DMA: a shared block-copy part (memory, banks, video memory, devices) | **built (step M, `DMA.md`)**; devices (storage, sound, network) still to come |
 | 4b | Storage, file level: `c:` and `m:`, `SAVE`/`LOAD`, `CAT`, `ERASE`, `MOVE`, `OPEN #`, pictures | step E done, pushed |
-| 4c | Network, fetching files only (`*fetch`) | not started |
+| 4c | Network (`w:` reads the web, `n:` links machines) | step N done, pushed |
 | - | Faster `*` statements | step G done, pushed |
 | - | Demo remake; FPGA follow-ups (RAM slot counter, engine time) | done, pushed |
 | 5 | Speed (`*speed`) | step H done, pushed |
 | 5 | Second sound chip (`*sound`) | step I done, pushed |
 | 5 | Keyboard registers | not started |
-| - | Function words (`@name()`) | step J planned and reviewed, building |
-| - | Demos use the functions | step K, after J |
+| - | Function words (`@name()`) | step J done, pushed |
+| - | Demos use the functions | step K done, pushed |
 | 6 | Version 3 ROM, Timex banks | when the owner asks |
 | - | Pi 400: buy one, measure, try every feature | speed test run 2026-12-02 (passed); other features not tried |
-| - | FPGA: choose a board, design | study written (`FPGA_ARCHITECTURE.md`); no board chosen, nothing synthesised |
+| - | FPGA: choose a board, design | study written (`FPGA_ARCHITECTURE.md`); a Tang Nano 20K is on order, nothing synthesised |
 
 Each step ships with its tests, a demo, a speed test and an FPGA note; Opus reviews before B2, C, D, E, DMA, sound,
 storage and network.

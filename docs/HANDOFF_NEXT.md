@@ -2,23 +2,24 @@
 
 ## Where it stands (2026-12-08, after step N)
 - **Networking (step N) is built, reviewed twice and pushed** (`NETWORK.md`, `NETWORK_END_REVIEW.md`): `w:` reads the
-  web, `n:` links machines, the "Network" demo. Not tried against a real web site by a test, between two computers or on a
-  Pi 400.
-- `--everything` on `e2eb25a`: `page` and `pi-demos` failed under `--jobs 4` and passed alone (as in earlier runs; they
-  probably belong with the tests that run alone, not changed).
-- **Pi 400:** the card still has `a263909` (before networking); on it the 12 demos and `*store`/`*fetch` passed
-  (`measurements/pi400-demos-store-fetch-2026-12-08.md`).
-- The public site (GitHub Pages) now publishes `main`.
-- Asked, not answered: make the lab check for newer ROM and demo files, so a cached ROM cannot meet a newer demo.
+  web, `n:` links machines, the "Network" demo. Not tried between two computers.
+- Demo text: the Network caption shows `OPEN #5,"w:": INPUT #5;LINE a$`; Speed at 1x says the faster speeds are in the
+  browser lab (owner chose rewording).
+- `page` and `pi-demos` now run alone. `--everything` on this work: 109 of 112; the 3 failures were from the new demo
+  text, fixed, then those and the affected tests passed (`--everything` not rerun whole).
+- **Pi 400:** the card has `2154524`, network on. On `6fa6389` the `network` and `speed` demos ran at 100%, no throttling
+  (`measurements/pi400-demos-network-speed-2026-12-08.md`). The Network demo's web part read the public file there; its
+  two-machine half was not run.
+- **Open, needs the owner's choice:** on the Pi the Network demo then says "Now press: 2nd machine (on the Machine tab)",
+  but the kiosk has no panel, so it waits there.
+- The bridge printed a BrokenPipeError traceback when the page dropped a link poll; fixed in `2154524`. Not yet checked
+  on the Pi that it is gone.
+- The public site (GitHub Pages) publishes `main`.
+- Owner decided: no check for newer ROM and demo files (caching stays as it is).
 - Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
-- Small flaw: the Network demo's yellow caption (`demos/network.bas` line 210) shows `INPUT #5;a$`; the program uses
-  `LINE`. Fix with the next change.
-- The Network demo read `network.txt` from the live site (test browser, 2026-12-08); its two-machine half was not run there.
-- Pi 400 networking needs a new copy to the card (`pi-kit.mjs copy`) and `pi-kit.mjs net on`; neither done. Run only the
-  changed demos there, the full run before the card build.
 - Choices Claude made in step N that the owner has not objected to or confirmed: `NETWORK_PLAN.md` (R) marks,
   `NETWORK_MID_REVIEW.md`, `NETWORK_END_REVIEW.md`.
-- **Start here:** item 2 below (DMA to devices), design first; ask about the cached-ROM fix.
+- **Start here:** item 2 below (DMA to devices), design first.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
