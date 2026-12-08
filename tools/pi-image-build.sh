@@ -12,7 +12,7 @@
 #   ssid=My network
 #   password=the password
 #
-# What it touches: files under out/pi-image/ and a temporary folder. It writes to no disk or card. The mounts it makes
+# What it touches: files under out/pi-image/, and temporary folders in /var/tmp (the work, root only) and /tmp. It writes to no disk or card. The mounts it makes
 # (of its own image files, through "mount -o loop") are in a mount namespace of its own and end with it.
 set -euo pipefail
 
@@ -30,7 +30,9 @@ ROOT_MARGIN_MB=512
 FILES_SECTORS=2097152               # 1 GiB
 FILES_LABEL=TS2068FILES
 MOST_BYTES=7000000000               # an "8 GB" card
-NEEDED_FREE_KB=$((16 * 1024 * 1024))
+WORK_PARENT=/var/tmp
+WORK_FREE_KB=$((16 * 1024 * 1024))   # for the work folder
+OUT_FREE_KB=$((8 * 1024 * 1024))     # for the results
 BINFMT=/proc/sys/fs/binfmt_misc/qemu-aarch64
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -75,14 +77,25 @@ as_user() {
   if [ "$(id -u)" = 0 ]; then runuser -u "$USER_NAME" -- env HOME="$USER_HOME" "$@"; else "$@"; fi
 }
 
+# Asked before the namespaces below: their own /proc does not show binfmt_misc.
+need_arm64() {
+  [ -r "$BINFMT" ] && grep -qx enabled "$BINFMT" && grep -q '^flags:.*F' "$BINFMT" ||
+    stop "this computer cannot run ARM64 programs in an image (apt install qemu-user-static)"
+}
+
 # A build runs in mount, process and host-name namespaces of its own: its mounts are seen by nothing else and end with
 # it, as does anything a package starts; and this computer's name does not reach the image.
-if [ -z "$CHECK" ]; then
+if [ -n "$CHECK" ]; then
+  need_arm64
+else
   if [ -z "${TS2068_PARENT_NS:-}" ]; then
+    need_arm64
+    # SIGHUP, not the default SIGKILL: if the outer process goes (a closed terminal), this script still tidies up.
     exec env TS2068_PARENT_NS="$(readlink /proc/self/ns/mnt)" \
-      unshare --mount --uts --pid --fork --kill-child --mount-proc --propagation private -- bash "$SELF" ${ARGS[@]+"${ARGS[@]}"}
+      unshare --mount --uts --pid --fork --kill-child=SIGHUP --mount-proc --propagation private -- bash "$SELF" ${ARGS[@]+"${ARGS[@]}"}
   fi
-  [ "$(readlink /proc/self/ns/mnt)" != "$TS2068_PARENT_NS" ] || stop "not in a mount namespace of its own"
+  # The variable alone proves nothing (it could come in from outside): this must be the new namespace's first process.
+  [ "$$" = 1 ] && [ "$(readlink /proc/self/ns/mnt)" != "$TS2068_PARENT_NS" ] || stop "not in namespaces of its own"
   hostname ts2068
 fi
 
@@ -102,8 +115,6 @@ node_major=$(as_user "$NODE" -p 'process.versions.node.split(".")[0]')
 for tool in sfdisk resize2fs e2fsck dumpe2fs zerofree mkfs.vfat xz unshare chroot runuser curl lsinitramfs sha256sum findmnt mountpoint git; do
   command -v "$tool" > /dev/null || stop "$tool is not installed"
 done
-[ -r "$BINFMT" ] && grep -qx enabled "$BINFMT" && grep -q '^flags:.*F' "$BINFMT" ||
-  stop "this computer cannot run ARM64 programs in an image (apt install qemu-user-static)"
 
 # The developer image's Wi-Fi and key. Nothing from these is ever printed.
 WIFI_COUNTRY='' WIFI_SSID='' WIFI_PASSWORD='' PUBKEY=''
@@ -143,11 +154,12 @@ MOUNTS=()
 cleanup() {
   local status=$? i mounted
   trap - EXIT
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
+  set +e                              # to the end, even if the terminal has gone and printing fails
   for ((i = ${#MOUNTS[@]} - 1; i >= 0; i--)); do
     mountpoint -q "${MOUNTS[i]}" && { umount "${MOUNTS[i]}" || umount -l "${MOUNTS[i]}" || true; }
   done
-  if [ -n "$WORK" ] && [[ $WORK == "$OUT"/work.?????? ]] && [ -d "$WORK" ]; then
+  if [ -n "$WORK" ] && [[ $WORK == "$WORK_PARENT"/ts2068.?????? ]] && [ -d "$WORK" ]; then
     mounted=$(findmnt -rn -o TARGET || true)
     if [[ -z $mounted || $mounted == *"$WORK/"* ]]; then
       echo "note: something is still mounted under $WORK; it was left" >&2
@@ -182,8 +194,13 @@ NAME=ts2068-$COMMIT
 [ "$KIND" = dev ] && NAME=ts2068-dev-PRIVATE-$COMMIT
 
 BASE=$OUT/base/$BASE_NAME
-free_kb=$(df -Pk "$REPO" | awk 'NR == 2 { print $4 }')
-[ "$free_kb" -ge "$NEEDED_FREE_KB" ] || stop "not enough free disk space: a build wants $((NEEDED_FREE_KB / 1024 / 1024)) GB"
+need_free() {                         # need_free FOLDER KB
+  local have
+  have=$(df -Pk "$1" | awk 'NR == 2 { print $4 }')
+  [ "$have" -ge "$2" ] || stop "not enough free disk space at $1: a build wants $(($2 / 1024 / 1024)) GB there"
+}
+need_free "$WORK_PARENT" "$WORK_FREE_KB"
+need_free "$REPO" "$OUT_FREE_KB"
 if [ -n "$CHECK" ]; then
   if [ -f "$BASE" ]; then
     echo "$BASE_SHA256  $BASE" | sha256sum -c --quiet - || stop "$BASE is not the expected release (delete it)"
@@ -205,7 +222,7 @@ if [ ! -f "$BASE" ]; then
 fi
 echo "$BASE_SHA256  $BASE" | sha256sum -c --quiet - || stop "$BASE is not the expected release (delete it and run again)"
 
-WORK=$(mktemp -d "$OUT/work.XXXXXX")
+WORK=$(mktemp -d "$WORK_PARENT/ts2068.XXXXXX")        # mode 700, root's
 BOOT_IMG=$WORK/boot.fat
 ROOT_IMG=$WORK/root.ext4
 FILES_IMG=$WORK/files.fat
@@ -244,8 +261,11 @@ mount_at "$R" -o loop "$ROOT_IMG"
 # the wrong place without any error.
 mount_at "$R/boot/firmware" -o loop "$BOOT_IMG"
 mount_at "$R/proc" -t proc proc
+mount_at "$R/proc/sys" --bind "$R/proc/sys"            # the kernel's settings are this computer's: read only
+mount -o remount,bind,ro "$R/proc/sys"
 mount_at "$R/sys" -t sysfs -o ro sysfs
-# A /dev with only what programs need: this computer's disks are not in it.
+# A /dev with only what programs need, so a package script cannot hit this computer's disks by accident. This is not a
+# sealed box: root in here can still reach this computer's files (through /proc/1/root).
 mount_at "$R/dev" -t tmpfs -o mode=755,nosuid tmpfs
 mknod -m 666 "$R/dev/null" c 1 3
 mknod -m 666 "$R/dev/zero" c 1 5
@@ -266,8 +286,9 @@ mount_at "$R/tmp" -t tmpfs -o mode=1777 tmpfs
 
 say "the lab onto the boot partition"
 FW=$R/boot/firmware
-cp -r -- "$STAGE/2068-Hardware-IDE" "$FW/"
-if [ -n "$MACHINE" ]; then cp -- "$STAGE/ts2068-machine.json" "$FW/ts2068-machine.json"; fi
+# The staging folder is yours, not root's: a link in it is copied as a link (which FAT refuses), never followed.
+cp -r --no-dereference -- "$STAGE/2068-Hardware-IDE" "$FW/"
+if [ -n "$MACHINE" ]; then cp --no-dereference -- "$STAGE/ts2068-machine.json" "$FW/ts2068-machine.json"; fi
 rm -f -- "$FW/user-data" "$FW/network-config" "$FW/meta-data"       # cloud-init's, which is removed
 
 say "setting up the system (ARM64 on this computer: slow, many minutes)"
@@ -360,13 +381,18 @@ FINAL=$OUT/$NAME
 chmod 600 "$IMG"
 (umask 077; xz -T0 -c -- "$IMG" > "$WORK/image.img.xz")
 (umask 077; printf '{ "kind": "%s", "lab": "%s", "base": "%s", "diskId": "%s", "bytes": %s }\n' "$KIND" "$VERSION" "$BASE_NAME" "$new_id" "$bytes" > "$WORK/build.json")
-PARTIAL=("$FINAL.img" "$FINAL.img.xz" "$FINAL.packages.txt" "$FINAL.json")
-# Owner and mode are set inside the work folder, which only root can enter; then each file is renamed into place.
-for pair in "image.img .img" "image.img.xz .img.xz" "packages.txt .packages.txt" "build.json .json"; do
-  read -r from suffix <<< "$pair"
-  chown "$SUDO_UID:$SUDO_GID" "$WORK/$from"
-  chmod "$mode" "$WORK/$from"
-  mv -f -- "$WORK/$from" "$FINAL$suffix"
+# Owner and mode are set inside the work folder, which only root can enter. Everything is first brought over under a
+# ".part" name (this can fail: a full disk), then renamed; a failure removes ".part" files only, never an earlier build.
+SUFFIXES=(.img .img.xz .packages.txt .json)
+FROM=(image.img image.img.xz packages.txt build.json)
+for i in "${!SUFFIXES[@]}"; do
+  chown "$SUDO_UID:$SUDO_GID" "$WORK/${FROM[i]}"
+  chmod "$mode" "$WORK/${FROM[i]}"
+  PARTIAL+=("$FINAL${SUFFIXES[i]}.part")
+  mv -fT -- "$WORK/${FROM[i]}" "$FINAL${SUFFIXES[i]}.part"
+done
+for suffix in "${SUFFIXES[@]}"; do
+  mv -fT -- "$FINAL$suffix.part" "$FINAL$suffix"
 done
 
 say "done"
