@@ -69,9 +69,9 @@ Built by one Sonnet builder. Reviews by Opus only after asking the owner.
 - Lab settings are forgotten at power-off; `c:` files are kept.
 - Updating: replace `2068-Hardware-IDE/` on the boot partition. System changes need a new image.
 
-## For the owner to decide
-1. **Spare card:** is there a second card (8 GB or more) for the trials?
-2. **Public image without network or SSH:** recommended. An end user then updates by copying the folder.
-3. **Publishing the Timex ROMs inside an image:** they are already in the public repo, but the terms are unsettled
-   (`roms/README.md`). Steps 1-3 do not depend on it.
-4. **Name list in Imager:** recommended to leave for later; "Use custom" works with the file alone.
+## Owner's decisions (2026-12-07)
+1. A spare SD card is there for the trials.
+2. The public image has no network and no SSH; it is updated by copying the folder.
+3. Publishing the Timex ROMs inside an image is decided at publishing time (terms: `roms/README.md`). Steps 1-3 do not
+   depend on it.
+4. A named entry in Imager's list is left for later; "Use custom" with the image file for now.
