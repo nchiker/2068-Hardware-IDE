@@ -10,11 +10,16 @@ agreed one (`HANDOFF_NEXT.md`). Item 2, DMA to devices, was **skipped** (owner, 
 2. Plan the whole item in one file (`STEP_x_PLAN.md`), with its owner questions at the top.
 3. **Opus reviews every design** (owner, 2026-12-08), and the finished code (owner, 2026-12-06); no need to ask. Ask the
    plan's questions once.
-4. One Sonnet builder runs the parts, committing each when its tests pass; the affected tests before a push.
-5. `--everything` once at the end (a Haiku agent), screens looked at, the owner's keys typed first.
+4. One Sonnet builder runs the parts, committing each when its tests pass.
+5. **Only the impacted tests, once** (owner, 2026-12-08: `run.mjs --all`; no reruns, no `--everything`), screens looked
+   at, the owner's keys typed first.
 6. Copy to the Pi (`pi-kit.mjs copy`), run the changed demos there, update `STATUS.md` and `HANDOFF_NEXT.md`, push.
 
 Cheap agents (Haiku, Sonnet) do surveys, measurements, test runs and docs.
+
+## Order now (owner, 2026-12-08)
+`*sprites` (3), keyboard registers (4), then the showcase demo (6: "demo of features - impress me"). The Pi card build
+(7) runs alongside, from now. Window input (5) after the showcase. Pi pins (8): nothing is wired, so real pins wait.
 
 ## Items
 
@@ -56,12 +61,6 @@ Registers `$A0-$BF` and a demo exist; no BASIC words are named. Real pins have n
 - **Owner:** the words' names; whether there are LEDs and a button to wire (GPIO 16-24, 3.3 V only); which of I2C, SPI,
   mouse comes first. Serial is on hold.
 - The kiosk starts the bridge without `--gpio`, so pins are pretend on the Pi until that changes.
-
-## Answer these early (they hold up nothing else)
-1. Item 4: wanted soon, or after the showcase?
-2. Item 6: what kind of showcase?
-3. Item 7: start the card build alongside item 3? It needs your `sudo` and spare card.
-4. Item 8: any parts to wire to the pins?
 
 ## Open, not in the order
 - Owner's tries: the two-window network test; `*store`/`*fetch` on the Pi; DMA and `@` typed tests

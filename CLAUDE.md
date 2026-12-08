@@ -9,8 +9,10 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
 - One Sonnet builder runs a step's parts straight through, committing each part when its tests pass, never pushing; it stops
   only for an owner decision, a test failing twice, or `programs`/`rom-compare` no longer matching stock.
 - Two Opus reviews per step (mid-step and end); the builder fixes the findings. Docs: one STATUS line per part, the rest at
-  the step's end. Full suite by a low-cost agent with `node tests/run.mjs --all --jobs N`. Kept: the owner's typed test with
-  real keys, screens looked at, the affected tests (`--all`) before a push and everything (`--everything`) once at the end of each step (owner, 2026-12-07; `docs/TEST_SPLIT_PLAN.md`). When it passes, commit and push without asking (owner, 2026-12-06).
+  the step's end. **Only the impacted tests, run once** (owner, 2026-12-08): `node tests/run.mjs --all --jobs N` picks them
+  and skips what is unchanged; no one reruns what has passed (builder, reviewer or Claude). No `--everything` at a step's
+  end; only after a Node, Chrome or sjasmplus upgrade, or when asked. Kept: the owner's typed test with real keys and
+  screens looked at (`docs/TEST_SPLIT_PLAN.md`). When it passes, commit and push without asking (owner, 2026-12-06).
 
 ## Rules
 - Plain ES modules, no build step, no npm. `"use strict"`, functions over classes, named constants for
