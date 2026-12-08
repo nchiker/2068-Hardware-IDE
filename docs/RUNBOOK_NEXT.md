@@ -8,7 +8,8 @@ agreed one (`HANDOFF_NEXT.md`). Item 2, DMA to devices, was **skipped** (owner, 
 1. **Does it pay?** Where the aim is speed, measure today's cost at 1x, 2x, 4x and 8x before designing. No visible gain
    at the speeds used (the owner's Pi runs at 4x): say so and skip.
 2. Plan the whole item in one file (`STEP_x_PLAN.md`), with its owner questions at the top.
-3. Ask once: the questions, and **whether Opus may review** (never assumed: plan, middle, end).
+3. **Opus reviews every design** (owner, 2026-12-08), and the finished code (owner, 2026-12-06); no need to ask. Ask the
+   plan's questions once.
 4. One Sonnet builder runs the parts, committing each when its tests pass; the affected tests before a push.
 5. `--everything` once at the end (a Haiku agent), screens looked at, the owner's keys typed first.
 6. Copy to the Pi (`pi-kit.mjs copy`), run the changed demos there, update `STATUS.md` and `HANDOFF_NEXT.md`, push.
@@ -19,8 +20,8 @@ Cheap agents (Haiku, Sonnet) do surveys, measurements, test runs and docs.
 
 ### 3. `*sprites`, many sprites from a table: planned
 `STEP_P_PLAN.md`. It pays at every speed.
-- **Owner:** what happens at the screen's edges (recommended: bounce); may Opus review.
-- **Then:** build P1-P3. No owner hands needed beyond trying it.
+- **Decided:** bounce at the edges (owner, 2026-12-08).
+- **Then:** plan review, build P1-P3. No owner hands needed beyond trying it.
 
 ### 4. Keyboard registers: check it is wanted before designing
 Designed in outline only: `$20-$23` one bit per new key, `$24`, `$25` (`HARDWARE_CONTROL.md`). Not designed: which key is
@@ -57,11 +58,10 @@ Registers `$A0-$BF` and a demo exist; no BASIC words are named. Real pins have n
 - The kiosk starts the bridge without `--gpio`, so pins are pretend on the Pi until that changes.
 
 ## Answer these early (they hold up nothing else)
-1. Item 3: edges; Opus reviews.
-2. Item 4: wanted soon, or after the showcase?
-3. Item 6: what kind of showcase?
-4. Item 7: start the card build alongside item 3? It needs your `sudo` and spare card.
-5. Item 8: any parts to wire to the pins?
+1. Item 4: wanted soon, or after the showcase?
+2. Item 6: what kind of showcase?
+3. Item 7: start the card build alongside item 3? It needs your `sudo` and spare card.
+4. Item 8: any parts to wire to the pins?
 
 ## Open, not in the order
 - Owner's tries: the two-window network test; `*store`/`*fetch` on the Pi; DMA and `@` typed tests

@@ -25,8 +25,8 @@ And that only places them: BASIC must also add to each `x(i)` and `y(i)`. About 
 - `DIM s(n,2)`: places only, nothing is added.
 - x and y as `*sprite` has them. Whole numbers; a fraction is rounded as `*sprite` rounds it, and the rounded value is
   what is written back.
-- **Edges (owner to choose; recommended: bounce).** A sprite that would leave the screen of the mode stays at the edge
-  and its dx or dy changes sign. The other choices: wrap to the far side, or do nothing and let the program test.
+- **Edges: bounce** (owner, 2026-12-08). A sprite that would leave the screen of the mode stays at the edge
+  and its dx or dy changes sign.
 - Reports: 2 no such array, 3 not 2 or 4 columns or more than 64 rows, B a number out of range. Every row is checked
   before any sprite moves or any value is written, so a report changes nothing.
 - A hidden sprite stays hidden; its row is still moved.
