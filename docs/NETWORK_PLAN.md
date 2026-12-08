@@ -53,7 +53,7 @@ once all of it has arrived. A sender's `BREAK`, `NEW`, error or J drops the unfi
 - `n:0`: sends never wait and a full mailbox drops them [IF1]; no end mark; `SAVE "n:0"` and `MOVE ... TO "n:0"` are
   **J** **(R)**. `INPUT #` on `n:0` reads only what was sent to all.
 - `INPUT #4;"x";a$` sends the prompt to the other machine (both ways on one stream).
-- `INKEY$ #4`, to look without waiting, comes with step "Window input" (item 3 of `HANDOFF_NEXT.md`).
+- `INKEY$ #4`, to look without waiting, comes with step "Window input" (item 5 of `HANDOFF_NEXT.md`).
 
 **Numbers (R)**
 - Each machine has a random 32-bit id from its start, carried in every block. Whoever held a number first keeps it;
