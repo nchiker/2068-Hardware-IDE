@@ -22,7 +22,9 @@
 330 PRINT AT 4,0;"letters each, is ";INK 6;"49152";INK 7;" bytes."
 340 FOR i=0 TO 5: LET v=1: GO SUB 9200: NEXT i
 350 PRINT AT 8,0;INK 5;"6 banks of added memory, 8K each"
-360 PAUSE 150
+360 PRINT AT 20,2;PAPER 1;" empty ";PAPER 0;"  ";
+370 PRINT PAPER 6;INK 0;" current ";PAPER 0;"  ";
+380 PRINT PAPER 4;INK 0;" filled ": PAUSE 150
 400 REM ---- bank 0: make a star in BASIC, then *store it ----
 410 LET c$="Filling: *store sends a record": GO SUB 9000
 420 PRINT AT 10,0;"DIM n$(32): one star in BASIC"
@@ -34,13 +36,14 @@
 480 PRINT AT 14,0;PAPER 1;n$;: NEXT b
 500 REM ---- the other banks: copy bank 0, change the starts ----
 510 LET v=4: LET i=0: GO SUB 9200
-520 PRINT AT 16,0;"Banks 1-5: *dma copies bank 0,"
-530 PRINT AT 17,0;"then *store changes each name."
-540 PRINT AT 18,0;INK 5;"*store k,address,q$": PAUSE 100
-550 FOR k=1 TO 5: LET i=k: LET v=6: GO SUB 9200: LET q$=p$(k+1)
-560 *dma 0,0,k,0,8192: GO SUB 60
-570 LET i=k: LET v=4: GO SUB 9200: NEXT k
-580 LET c$="All 1536 are in added memory": GO SUB 9000: PAUSE 100
+520 LET c$="Copying: *dma, then *store": GO SUB 9000
+530 PRINT AT 16,0;"Banks 1-5: *dma copies bank 0,"
+540 PRINT AT 17,0;"then *store changes each name."
+550 PRINT AT 18,0;INK 5;"*store k,address,q$": PAUSE 100
+560 FOR k=1 TO 5: LET i=k: LET v=6: GO SUB 9200: LET q$=p$(k+1)
+570 *dma 0,0,k,0,8192: GO SUB 60
+580 LET i=k: LET v=4: GO SUB 9200: NEXT k
+590 LET c$="All 1536 are in added memory": GO SUB 9000: PAUSE 100
 600 REM ---- find any star: work out where it is ----
 610 FOR i=10 TO 19: PRINT AT i,0;b$: NEXT i
 620 LET c$="Ask for a star: *fetch brings it": GO SUB 9000

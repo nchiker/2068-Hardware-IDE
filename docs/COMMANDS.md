@@ -223,7 +223,7 @@ too large for BASIC stays in the banks and BASIC holds one string or row of it. 
 - **Reports:** **2 Variable not found**; **3 Subscript wrong** for 0, past the first dimension, or a subscript on a simple string
   (a negative one or one over 65535 is **B**, as `PRINT b(-1)` gives); **B** and **J** as `*dma`. A refused statement moves nothing.
   A zero length moves nothing, but bank and address are still checked.
-- Refused when typed ("C Nonsense in BASIC"): a number's name alone (`n`), long names (`ab$`), slices (`a$(1 TO 2)`), a second subscript.
+- Refused when typed (the line is not taken, and the `?` marker shows where): a number's name alone (`n`), long names (`ab$`), slices (`a$(1 TO 2)`), a second subscript.
   A line may name a variable that does not exist yet.
 - **Limit, as `*dma`:** the copy uses the 2068's own RAM, so a program that has paged another bank over its variables gets wrong results.
 

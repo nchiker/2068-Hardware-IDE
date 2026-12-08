@@ -299,7 +299,7 @@ if (only('table')) {
   const m = startDemo('table');
   const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
   const captions = [], cards = new Set(), pages = new Set();
-  const CAPTIONS = [['filling', /Filling: \*store sends a record/], ['all', /All 1536 are in added memory/], ['one', /Ask for a star: \*fetch brings it/],
+  const CAPTIONS = [['filling', /Filling: \*store sends a record/], ['copying', /Copying: \*dma, then \*store/], ['all', /All 1536 are in added memory/], ['one', /Ask for a star: \*fetch brings it/],
     ['page', /t\$\(\) takes 8 rows at once/], ['timing', /Timing 100 \*fetch/], ['list', /Type LIST to see how/]];
   const shots = new Set();
   const shot = (name) => { if (!shots.has(name)) { shots.add(name); save(m, 'demos', `table-${name}`); } };
@@ -319,7 +319,7 @@ if (only('table')) {
     const t = flat(m), at = line();
     const rows = screenText(m);
     if (at === 450 || at === 460) { if (captions.includes('filling') && /star \d+/.test(t)) shot('filling'); }
-    if (at >= 550 && at < 580 && /Banks 1-5/.test(t)) shot('copies');
+    if (at >= 560 && at < 590 && /Banks 1-5/.test(t)) shot('copies');
     if (at === 750) {
       const found = /star (\d+) in bank (\d)/.exec(rows[14]);
       if (found) { const want = record(Number(found[1])); if (rows[15].trim() === want.slice(0, 10).trim() && rows[16].trim() === want.slice(12).trim() && Number(found[2]) === Math.floor(found[1] / 256)) cards.add(found[1]); shot('card'); }
@@ -334,7 +334,7 @@ if (only('table')) {
   let wrong = 0;
   for (let r = 0; r < 1536; r++) if (Buffer.from(added.subarray(r * 32, r * 32 + 32)).toString('latin1') !== record(r)) wrong++;
   check('Big table: runs to its end by itself, no error', line() === 9990 && /0 OK, 9990/.test(end) && !/ERROR|Invalid|Nonsense|wrong|not found/.test(end), `${frames} frames: ${end.slice(-160)}`);
-  check('... the captions came in order', captions.join() === 'filling,all,one,page,timing,list', captions.join());
+  check('... the captions came in order', captions.join() === 'filling,copying,all,one,page,timing,list', captions.join());
   check('... all 1536 records are in banks 0-5 as the listing makes them, 32 characters each', wrong === 0 && sets.length === 64 && starts.length === 6, `${wrong} wrong`);
   check('... the table is larger than the memory BASIC says is free', Number(/BASIC has (\d+) bytes free/.exec(end)?.[1]) < 49152, end.slice(0, 120));
   check('... the stars asked for come up right, with their bank', cards.size >= 8, `${cards.size} of 12`);

@@ -114,8 +114,9 @@ const say = (m, line, frames = 60) => enter(m, line, frames);
   added(m).fill(0, 0, 40);
   const loop = say(m, '{FOR} b=1 {TO} 2: *store 0,0,b(2): {NEXT} b', 80);
   check('and with a FOR b: still the array', OK.test(loop) && [...added(m).subarray(0, 5)].join() === '0,0,5,0,0', loop);
-  const dim = say(m, '{LET} a$="LONGER THAN FOUR": {DIM} a$(4): {LET} a$="WXYZ": *store 0,50,a$', 60);
-  check('DIM a$ after LET a$: the array', OK.test(dim) && Buffer.from(added(m).subarray(50, 55)).toString('latin1') === 'WXYZ\0', dim);
+  added(m).fill(0, 50, 80);
+  const dim = say(m, '{LET} a$="LONGER THAN SIX": {DIM} a$(6): {LET} a$="WXYZ": *store 0,50,a$', 60);
+  check('DIM a$ after LET a$: the array', OK.test(dim) && Buffer.from(added(m).subarray(50, 57)).toString('latin1') === 'WXYZ  \0', dim);
 }
 
 { // reports: stock's own for the same subscript, and a refused statement moves nothing

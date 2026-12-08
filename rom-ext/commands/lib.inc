@@ -184,7 +184,7 @@ comma_sub: ld hl,(CHADD)
 ;                 left NZ); no caller reads it.
 ;   NUMBER        read: CH_ADD (next instruction is COMMA, `ends`, optnum, a ld hl,(CHADD) or, in soundcmd, bit 7,(iy+1)). Not the same: the fast path returns Z, BC = 0 and DE = the new
 ;                 STKEND where stock's TEM6 returns NZ and other values; no caller reads them.
-; A number whose sign byte is neither 0 nor $FF (only a POKE makes one), a float, or too little room (RAMTOP - STKEND under 512) is stock's, as before G.
+; A number whose sign byte is neither 0 nor $FF (only a POKE, or *fetch into b(), makes one), a float, or too little room (RAMTOP - STKEND under 512) is stock's, as before G.
         MACRO STOCKSUBS_FAST
 ; Room for a few more numbers on the calculator's stack: carry if RAMTOP - STKEND is under 512, or STKEND is above RAMTOP (then stock does it, and reports "4"
 ; if it must: stock's own test is STKEND + the bytes + 80 against RAMTOP). Not SP: the 2068's machine stack is a fixed place below BASIC.

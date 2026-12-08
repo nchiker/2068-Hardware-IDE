@@ -1831,6 +1831,8 @@ findvar:
         cp $80
         jr z,.found
 .next:  push bc
+        ; A direct call, not CALLSTOCK: RECLEN ($1720-$174C) is all in chunk 0, which is stock's HOME while this bank is over
+        ; slot 1, and it calls and reads nothing else (only the record at HL). The build checks every byte of it.
         call NEXTREC            ; DE = the next one
         pop bc
         ex de,hl

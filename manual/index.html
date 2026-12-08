@@ -188,7 +188,7 @@ CLS
 <tr><td><code>b()</code></td><td>the whole number array (5 bytes a number)</td></tr>
 <tr><td><code>a$(i)</code>, <code>b(i)</code></td><td>row i: part i of the first dimension. With one dimension, one character or number</td></tr>
 </table>
-<p><b>Limits.</b> bank and address are as in <a href="#dma"><code>*DMA</code></a> (254, fill, is for <code>*FETCH</code> only). Only the bytes are kept: your program remembers where. A variable never changes size, so <code>DIM</code> it first. A name is one letter. No variable: <b>2 Variable not found</b>. A row that is not there, or a row of a simple string: <b>3 Subscript wrong</b>. <b>B</b> and <b>J</b> as <code>*DMA</code>. A refused command moves nothing. Slices such as <code>a$(1 TO 2)</code> are not taken.</p>
+<p><b>Limits.</b> bank and address are as in <a href="#dma"><code>*DMA</code></a> (254, fill, is for <code>*FETCH</code> only). Only the bytes are kept: your program remembers where. A variable never changes size, so <code>DIM</code> it first. A name is one letter. No variable: <b>2 Variable not found</b>. A row that is not there, or a row of a simple string: <b>3 Subscript wrong</b>. A negative subscript, or one over 65535: <b>B Integer out of range</b>. <b>B</b> and <b>J</b> as <code>*DMA</code>. A refused command moves nothing. Slices such as <code>a$(1 TO 2)</code> are not taken.</p>
 <pre>DIM N$(32): LET N$="VEGA": *STORE 0,0,N$
 LET N$="": *FETCH 0,0,N$: PRINT N$</pre>
 <p>The name comes back.</p>
