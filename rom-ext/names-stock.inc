@@ -27,6 +27,7 @@ IOERRAT   equ $146E             ; OPCHAN's RST 8 "Invalid I/O device" (the OPEN 
 RAISE     equ $0055             ; report L (stock's error handler, after it has read the number)
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
+NEXTREC   equ $1720             ; stock's RECLEN: HL = a variable (or line): DE = the next one, BC = this one's length; HL kept
 DELREC    equ $1750             ; delete BC bytes at HL, moving what follows down and the pointers with it
 CLOSTR    equ $140D             ; CLOSE's tail for K, S and P: POP HL : RET (back to RSTSTR, which resets the stream)
 CSTRTA    equ $1407             ; CLOSE's table of letters

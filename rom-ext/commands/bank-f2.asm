@@ -8,6 +8,8 @@
 ;   *sound chip,register,value[;register,value]...   chip 1 is stock's AY, chip 2 the second one
 ; And the DMA's word (step M, docs/STEP_M_PLAN.md):
 ;   *dma sbank,saddress,tbank,taddress,length   banks: 255 the 2068's memory, 0-223 added, 256-319 video, 254 fill
+; And two that move one BASIC string or array, or one row of it, by the DMA (docs/STORE_FETCH_PLAN.md):
+;   *store bank,address,v      *fetch bank,address,v      v: a$, a$(), a$(i), b(), b(i)
 ; PRINT #n carries INK, PAPER, FLASH, BRIGHT, INVERSE, OVER, AT, TAB, "," and ENTER; a window keeps its colours.
 ; A full window scrolls silently, the new line waiting for the next letter (as the QL). INPUT #n: "J Invalid I/O
 ; device" (window input is not built). The chip keeps each window's place, cursor and colours (its window records);
@@ -66,6 +68,10 @@ names:  db "cls",0
         dw soundcmd
         db "dma",0              ; step M
         dw dmacmd
+        db "store",0
+        dw storecmd
+        db "fetch",0
+        dw fetchcmd
         db 0
 
 ; ---- reading the statement ---------------------------------------------------------------------------------------
@@ -1607,7 +1613,9 @@ dmacmd: NUMBER
         pop de
         call dmaout             ; bytes 4-7
         pop de                  ; the length
-        ld a,e
+; The transfer's bytes 0-7 are written: DE = the length. Write the rest, copy, and end the statement; "B" or "J" if the part
+; refuses (it checks everything before anything moves).
+dmago:  ld a,e
         out (DATA),a
         ld a,d
         out (DATA),a
@@ -1691,6 +1699,231 @@ dmaout: ld a,b
         out (DATA),a
         ld a,c
         out (DATA),a
+        ret
+
+; ---- *store bank,address,v and *fetch bank,address,v (docs/STORE_FETCH_PLAN.md) --------------------------------------
+; v is a$, a$(), a$(i), b() or b(i). While running, the calculator's stack holds the bank, the address, the subscript if
+; there is one, and on top a tag: bits 0-4 the letter, 5 *fetch, 6 a subscript, 7 a string. The variable is looked for
+; only when running. A copy is always between the variable's own bytes and the place named, never past either end.
+T_FETCH   equ $20
+storecmd:
+        xor a
+        jr varword
+fetchcmd:
+        ld a,T_FETCH
+varword:
+        push af                 ; the direction
+        NUMBER
+        COMMA
+        NUMBER
+        COMMA
+        pop de                  ; D = the direction
+        ld hl,(CHADD)
+        ld a,(hl)
+        or $20
+        sub 'a'
+        cp 26
+        jp nc,nonsense
+        inc a                   ; the letter as the variables hold it, 1-26
+        or d
+        ld e,a                  ; E = the tag
+        rst $20
+        cp '$'
+        jr nz,.number
+        set 7,e
+        rst $20
+        cp '('
+        jr nz,.tagged
+        jr .open
+.number:
+        cp '('                  ; a number's name alone is not taken
+        jp nz,nonsense
+.open:  rst $20
+        cp ')'
+        jr z,.close
+        set 6,e
+        push de
+        NUMBER                  ; the subscript
+        pop de
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp ')'
+        jp nz,nonsense
+.close: rst $20
+.tagged:
+        bit 7,(iy+1)            ; running: the tag on top of the numbers (checking: nothing)
+        jr z,.read
+        ld a,e
+        call stka_sub
+.read:  call ends
+        TAKEBYTE                ; the tag
+        push af
+        bit 6,a
+        call nz,take16          ; BC = the subscript, if there is one
+        pop de                  ; D = the tag
+        push de
+        push bc
+        call take16
+        push bc                 ; the address
+        call take16             ; BC = the bank
+        pop de
+        call dmaplace
+        ld b,a                  ; B the place, C its high byte, DE its low 16 bits
+        pop hl                  ; the subscript
+        pop af                  ; the tag
+        bit 5,a
+        jr nz,.place
+        bit 2,b                 ; P_FILL: a source only
+        jp nz,outofrange
+.place: push de
+        push bc
+        push af
+        call findvar            ; DE = the variable's bytes, HL = how many
+        DMASTART
+        pop af                  ; the tag
+        pop bc
+        ex (sp),hl              ; HL = the place's low 16 bits; the length waits
+        ex de,hl                ; HL = the variable, DE = the place
+        bit 5,a
+        jr nz,.fetch
+        call varout             ; bytes 0-3, the source: the variable
+        call dmaout             ; bytes 4-7
+        jr .go
+.fetch: call dmaout             ; bytes 0-3, the source: the place
+        call varout
+.go:    pop de                  ; the length
+        jp dmago
+; Four bytes of the transfer for address HL in the 2068's own memory. Keeps the flags.
+varout: ld a,P_STOCK
+        out (DATA),a
+        ld a,l
+        out (DATA),a
+        ld a,h
+        out (DATA),a
+        ld a,0
+        out (DATA),a
+        ret
+; The variable of tag A (above), subscript HL: DE = where its bytes are, HL = how many. "2 Variable not found";
+; "3 Subscript wrong" for a subscript of 0, past the first dimension, or on a simple string. A search of our own, stepping
+; with stock's RECLEN (stock's own search is under this bank). Loses A, BC.
+findvar:
+        push hl                 ; the subscript
+        ld b,a                  ; B = the tag
+        and $1F
+        ld c,a                  ; C = the letter
+        ld hl,(VARS)
+.look:  ld a,(hl)
+        cp $80                  ; the end of the variables
+        jr z,.none
+        and $1F
+        cp c
+        jr nz,.next
+        ld a,(hl)
+        and $E0                 ; the kind: $40 a string, $C0 a character array, $80 a number array
+        bit 7,b
+        jr z,.numbers
+        cp $40
+        jr z,.found
+        cp $C0
+        jr z,.found
+        jr .next
+.numbers:
+        cp $80
+        jr z,.found
+.next:  push bc
+        call NEXTREC            ; DE = the next one
+        pop bc
+        ex de,hl
+        jr .look
+.none:  ld l,REPORT2
+        GOSTOCK RAISE
+.found: inc hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)               ; DE = the length of what follows
+        inc hl
+        push bc                 ; the tag
+        cp $40
+        jr nz,.array
+        ex de,hl                ; DE = the text, HL = its length
+        pop af
+        bit 6,a
+        jr nz,wrongsub
+        jr .whole
+.array: ld a,(hl)               ; the number of dimensions
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)               ; BC = the first dimension
+        dec hl
+        push bc
+        ld c,a
+        ld b,0
+        add hl,bc
+        add hl,bc               ; HL = the data
+        ex de,hl
+        scf
+        sbc hl,bc
+        or a
+        sbc hl,bc               ; HL = the data's length: less the count byte and the dimensions
+        pop bc
+        pop af                  ; the tag
+        bit 6,a
+        jr nz,.part
+.whole: pop bc                  ; the subscript, not used
+        ret
+.part:  ex (sp),hl              ; HL = the subscript i; the length waits
+        ld a,h
+        or l
+        jr z,wrongsub
+        dec hl                  ; i - 1
+        sbc hl,bc               ; (carry is clear from OR L) under the first dimension?
+        jr nc,wrongsub
+        add hl,bc
+        ex (sp),hl              ; HL = the length; i - 1 waits
+        push de                 ; the data
+        call divide             ; HL = the length of one part
+        ex de,hl
+        pop hl
+        pop bc                  ; i - 1
+        push hl
+        push de
+        call multiply           ; HL = (i - 1) parts
+        pop de
+        pop bc
+        add hl,bc
+        ex de,hl                ; DE = the part, HL = its length
+        ret
+wrongsub:
+        ld l,REPORT3
+        GOSTOCK RAISE
+; HL := HL / BC (BC at least 1). Loses A, DE.
+divide: ld de,0
+        ld a,16
+.bit:   add hl,hl
+        ex de,hl
+        adc hl,hl               ; the remainder: never past the dividend's top bits, so no carry
+        sbc hl,bc
+        jr nc,.one
+        add hl,bc
+        ex de,hl
+        jr .next
+.one:   ex de,hl
+        inc l
+.next:  dec a
+        jr nz,.bit
+        ret
+; HL := BC * DE, low 16 bits. Loses A, DE.
+multiply:
+        ld hl,0
+        ld a,16
+.bit:   add hl,hl
+        sla e
+        rl d
+        jr nc,.next
+        add hl,bc
+.next:  dec a
+        jr nz,.bit
         ret
 
         STOCKSUBS_FAST

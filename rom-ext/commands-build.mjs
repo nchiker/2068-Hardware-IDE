@@ -59,6 +59,7 @@ const RELIED_ON = {
   0x0055: [0xFD, 0x75, 0x00],                        // the error handler from LD (IY+ERRNR),L: report L
   // Channels: bank 0's open and close, and the close door ($13CD, LD HL,CSTRTA) the hardware watches.
   0x12BB: [0xE5, 0xCD, 0xBB, 0x1F],                  // INSERT
+  0x1720: [0xE5, 0x7E, 0xFE, 0x40],                  // RECLEN (*store and *fetch)
   0x1750: [0xC5, 0x78, 0x2F, 0x47],                  // DELREC
   0x140D: [0xE1, 0xC9],                              // CLOSTR
   0x1407: [0x4B, 0x05, 0x53, 0x03, 0x50, 0x01],      // CSTRTA: K, S, P

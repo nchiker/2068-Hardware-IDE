@@ -182,6 +182,8 @@ const TESTS = {
   'dma': test([...TYPED, 'demos/dma.inc']),
   'dma-words': test(TYPED),
   'dma-speed': alone(test([...TYPED, 'demos/dma.inc'])),
+  // docs/STORE_FETCH_PLAN.md: *store and *fetch, typed with real keys.
+  'store-words': test(TYPED),
   // Step I (docs/STEP_I_PLAN.md): the second AY.
   'sound2': test(TYPED),
   'sound-cmd': test(TYPED),

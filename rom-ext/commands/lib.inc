@@ -83,6 +83,8 @@ TOKTHEN   equ $CB
 TOKREM    equ $EA
 LEAVENOW  equ LEAVEAT-6
 ; The reports a bank raises itself (the byte after RST 8)
+REPORT2   equ $01               ; "2 Variable not found"
+REPORT3   equ $02               ; "3 Subscript wrong"
 REPORTD   equ $0C               ; "D BREAK - CONT repeats"
 REPORTO   equ $17               ; "O Invalid stream"
 REPORTF   equ $0E               ; "F Invalid file name"
