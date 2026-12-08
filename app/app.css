@@ -73,6 +73,8 @@ h2:first-child { margin-top: 0; }
 label { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 8px; }
 label.tick { display: flex; gap: 6px; height: 16px; line-height: 16px; }
 label.tick input { margin: 0; }
+.row.net { height: 16px; align-items: center; justify-content: space-between; }
+.row.net button { flex: none; height: 16px; min-height: 0; padding: 0 6px; font-size: 11px; line-height: 14px; }
 .row { display: flex; gap: 6px; }
 .row button { flex: 1; }
 .row button.wide { flex: 1.6; }

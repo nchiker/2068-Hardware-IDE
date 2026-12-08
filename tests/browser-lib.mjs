@@ -36,13 +36,13 @@ const SEND_LIMIT_MS = 120000;       // one question to the page: longer than thi
 
 // Drive the page of a Chrome that is already running, through its debugging address (also tools/pi-demos.mjs: the Pi's,
 // through an ssh tunnel). The size of the page is left alone.
-export async function attach({ httpBase, outDir }) {
+export async function attach({ httpBase, outDir, pick = () => true }) {
   mkdirSync(outDir, { recursive: true });
   let target;
   for (let i = 0; i < 200 && !target; i++) {
     const targets = await (await fetch(`${httpBase}/json`, { signal: AbortSignal.timeout(5000) })).json().catch(() => null);
     // A web page before any of the browser's own (an installed browser may list one of its own pages as well).
-    const pages = targets?.filter((t) => t.type === 'page') ?? [];
+    const pages = targets?.filter((t) => t.type === 'page' && pick(t)) ?? [];
     target = pages.find((t) => !/^(chrome|chrome-extension|chrome-untrusted|devtools):/.test(t.url)) ?? pages[0];
     if (!target) await sleep(50);
   }
@@ -138,6 +138,8 @@ export async function startBrowser({ outDir, width = 1366, height = 768, limitMs
   await size(width, height);
   return Object.assign(page, {
     url, size,
+    // Another window of this browser that the page has opened.
+    window: (pick) => attach({ httpBase: chrome.httpBase, outDir, pick }),
     open: () => page.send('Page.navigate', { url }),
     reload: () => page.send('Page.reload'),
     close() { page.disconnect(); chrome.stop(); server.close(); setTimeout(chrome.remove, 200); },

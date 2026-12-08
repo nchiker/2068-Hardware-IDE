@@ -369,6 +369,8 @@ devprefix:
         ld a,h
         cp 'w'
         jp z,refused            ; the web cannot be saved to or loaded from (J)
+        cp 'n'
+        jp z,refused            ; nor does a picture go to another machine this way
         cp 'c'
         jr z,.c
         cp 't'

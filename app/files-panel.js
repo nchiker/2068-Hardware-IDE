@@ -108,6 +108,7 @@ export function createFilesPanel({ host, say, tapeLine, kept, persisted, setMedi
     } else box.replaceChildren(...files.map(row));
     $('files-free').textContent = !on() ? 'Media is off: programs see no card (error 1).'
       : kept === 'lost' ? 'Not kept: no files folder on the Pi, so they go at power-off. See Files on the Pi.'
+      : kept === 'second' ? 'Second machine: these files go when its window closes.'
         : free === null ? ''
           : `Free ${megabytes(free)}${kept === 'pi' ? " on the Pi's folder." : `. ${kept === 'browser' ? 'Kept by this browser' : 'Not kept: this browser cannot store files, they go when the page closes'}.${kept === 'browser' && !persisted ? ' It may clear them if the disk fills.' : ''}`}`;
   }

@@ -73,6 +73,7 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#open">OPEN # CLOSE #</a>
 <a href="#move">MOVE</a>
 <a href="#web">The web w:</a>
+<a href="#link">Other machines n:</a>
 <a href="#w-move">FORMAT</a>
 <a href="#w-onerr">ON ERR</a>
 <a href="#w-new">NEW</a><br>
@@ -350,6 +351,20 @@ PRINT a$
 CLOSE #4</pre>
 <p>Put the address of a text file of your own in place of that one.</p>
 
+<h3 id="link">Other machines: n:</h3>
+<pre class="syn">CAT "n:"                  OPEN #n,"n:2"     PRINT #n;a$     INPUT #n;LINE a$
+SAVE "n:2"   LOAD "n:1"   MOVE "c:name" TO "n:2"             FORMAT "n:";5</pre>
+<p>Two or more 2068s talk and send programs. In the lab the other machine is another window: tick <b>Network</b> on the Machine tab, press <b>2nd machine</b>, and use the ROM "Classic + * commands" in both. Each machine takes a number by itself: the first is 1, the next 2. <code>CAT "n:"</code> shows who is there and which you are.</p>
+<p>In the first window:</p>
+<pre>OPEN #4,"n:2": PRINT #4;"HELLO": CLOSE #4</pre>
+<p>In the second, before or after:</p>
+<pre>OPEN #4,"n:1": INPUT #4;LINE a$: PRINT a$</pre>
+<p><b>Lines.</b> A line goes at ENTER and is kept at the other end until read, so either side may be typed first. <code>INPUT #</code> waits for one. After the sender's <code>CLOSE #</code> the next <code>INPUT #</code> reports <b>8 End of file</b>. One stream works both ways. <code>n:0</code> is everyone.</p>
+<p><b>Programs.</b> <code>SAVE "n:2"</code> sends and <code>LOAD "n:1"</code> receives, as with a tape: <code>LINE</code>, <code>CODE</code>, <code>DATA</code>, <code>SCREEN$</code>, <code>VERIFY</code> and <code>MERGE</code> work. <code>LOAD</code> waits until a program comes. <code>MOVE "c:game" TO "n:2"</code> sends a whole file, so a game with several parts loads with one <code>LOAD "n:1"</code>. A program may be up to 64K.</p>
+<p><b>What is kept.</b> From up to four machines: 4K of lines and one program each; a new program replaces one not yet loaded. When full, the sender waits. <code>NEW</code> keeps it; Reset and unticking Network empty it. <code>FORMAT "n:";5</code> chooses your number (1 to 64) until Reset.</p>
+<p><b>Reports.</b> Nobody has that number (after about 3 s), Network off, a taken number, <code>SAVE "n:0"</code>: <b>J Invalid I/O device</b>. Too long: <b>4 Out of memory</b>. <code>FORMAT "n:";65</code>: <b>B Integer out of range</b>. Stop a wait with CAPS SHIFT and SPACE (SPACE alone does for <code>SAVE</code> and <code>LOAD</code>): <b>D</b>.</p>
+<p><b>Know this.</b> There are no passwords: whoever can reach your machine can send to it under any number, so <code>LOAD "n:1"</code> may run a stranger's program. The second window keeps nothing: its files go when it closes. Machines on two computers are not built. Not tried on a Pi 400.</p>
+
 <h3 id="ramdisk">FORMAT "m:";n and the RAM disk m:</h3>
 <pre class="syn">FORMAT "m:";n</pre>
 <p>Makes the RAM disk <code>m:</code>, empty, <i>n</i> kilobytes big (1,024 at most; more is <b>4 Out of memory</b>). <code>FORMAT "m:";0</code> removes it. Every word that takes <code>c:</code> takes <code>m:</code>: <code>SAVE</code>, <code>LOAD</code>, <code>OPEN #</code>, <code>CAT "m:"</code>, <code>ERASE "m:x"</code>, <code>MOVE</code> between <code>c:</code> and <code>m:</code> both ways, and pictures. <code>m:</code> is empty when the machine is switched off and is not kept. Before it is made, or after <code>FORMAT "m:";0</code>, it gives <b>J Invalid I/O device</b>, as does a machine with no storage part.</p>
@@ -553,7 +568,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <ul>
 <li><code>INPUT #n</code> on a window.</li>
 <li><code>INKEY$ #n</code> on a window.</li>
-<li>Linking two machines (<code>n:</code>), and <a href="#web">the web</a> on a Pi.</li>
+<li><a href="#web">The web</a> and <a href="#link">other machines</a> on a Pi, or between two computers.</li>
 </ul>
 
 <h2 id="limits">Limits</h2>

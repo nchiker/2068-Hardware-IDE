@@ -39,3 +39,29 @@ export function createPretendWeb(pages = {}, { openDelay = 0, readDelay = 0, pie
     close(request) { if (log.live.delete(request)) log.closed++; },
   };
 }
+
+// A pretend network between link hosts (app/link-host.js's transport): blocks arrive on the next turn. lose(packet, from)
+// says which are lost; sent keeps them all.
+export function createPretendLan() {
+  const ports = new Set();
+  const lan = {
+    lose: () => false,
+    sent: [],
+    transport() {
+      let deliver = () => {};
+      const port = {
+        post(packet) {
+          const copy = packet.slice();
+          lan.sent.push(copy);
+          for (const other of ports) if (other !== port && !lan.lose(copy, port)) setImmediate(() => other.arrive(copy.slice()));
+        },
+        listen(fn) { deliver = fn; },
+        arrive(packet) { deliver(packet); },
+        leave() { ports.delete(port); },
+      };
+      ports.add(port);
+      return port;
+    },
+  };
+  return lan;
+}

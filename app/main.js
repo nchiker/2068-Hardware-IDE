@@ -11,6 +11,8 @@ import { createPretendPi } from '../core/pretend-pi.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
 import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk-host.js';
 import { createWebHost } from './web-host.js';
+import { createLinkHost, createNetHost } from './link-host.js';
+import { createWindowTransport } from './link-window.js';
 import { createFilesPanel } from './files-panel.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
@@ -36,7 +38,10 @@ let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
-let webHost;                              // the network switch and the web behind it
+let webHost;                              // the network switch, and the web and the other machines behind it
+// ?second: the second machine's window. It keeps nothing: its c: files and its choices go when it closes, so two windows
+// cannot overwrite each other's.
+const second = new URLSearchParams(location.search).has('second');
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
@@ -82,6 +87,14 @@ function buildMachine() {
   if (lab) refresh();
 }
 
+// Another machine, in a window of its own, to send to and receive from.
+function openSecondMachine() {
+  const address = new URL(location.href);
+  address.searchParams.set('second', '');
+  if (!window.open(address, 'ts2068-second', 'popup,width=900,height=700')) say('The browser would not open a window. Allow pop-ups for this page.', true);
+  else if (!settings.network) say('Second machine opened. Tick Network in both to link them.');
+}
+
 // Press chords one after another (for [ ] \ and the function keys' commands).
 function typeKeys(chords) {
   if (!typing.length) typingWait = 0;
@@ -94,6 +107,7 @@ function reset() {
   typedSince = false;
   releaseKeys();
   machine.reset();
+  webHost.reset();                          // the reset button empties the mailbox of "n:" (NEW does not)
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) resetSound(sfx);
   refresh();
@@ -615,6 +629,8 @@ function wireControls() {
     $('network').disabled = true;
     $('network-text').textContent = 'Network: not built for the Pi yet';
   }
+  $('second-machine').hidden = second || !webHost.available;
+  button('second-machine', openSecondMachine);
   // A click on the words reaches the box as a click of its own with no pointer count, so `detail` cannot tell: look at what
   // was used last. Left focused, the next Space meant for the 2068 would flip the switch.
   let byPointer = false;
@@ -626,7 +642,7 @@ function wireControls() {
     webHost.setOn(settings.network);
     store.set('settings', settings);
     if (!settings.network) say('Network off.');
-    else say(settings.slots.rom === 'stock-commands' ? 'Network on: programs can use the network.' : 'Network on. w: needs the ROM "Classic + * commands".');
+    else say(settings.slots.rom === 'stock-commands' ? 'Network on: programs can use the network.' : 'Network on. w: and n: need the ROM "Classic + * commands".');
   });
   button('joystick', () => {
     settings.joystick = !settings.joystick;
@@ -696,6 +712,7 @@ async function start() {
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
   bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin'), video: await videoRom() };
   store = await openStore();
+  if (second) store = { ...store, set: async () => {}, remove: async () => {} };
   Object.assign(settings, await store.get('settings'));
   Object.assign(files, await store.get('files'));
   // Remembered choices must still be ones this version can fit.
@@ -707,11 +724,14 @@ async function start() {
   piHost = info.bridge ? createBridgeHost({ real: info.real }) : createPretendPi();
   // The files on c: are the Pi's folder when the bridge has one, else this browser's own store (one key per file).
   const onPi = info.bridge && info.files === true;
-  diskHost = await createDiskHost(onPi ? bridgeBacking(new URL('../pi/', import.meta.url).href) : await indexedBacking(store), { capacity: CAP_BYTES });
+  const backing = onPi && !second ? bridgeBacking(new URL('../pi/', import.meta.url).href) : await indexedBacking(store);
+  if (second) backing.remove = async (name) => diskHost.inner.get(name) !== undefined;   // a copy in memory is all it has
+  diskHost = await createDiskHost(backing, { capacity: CAP_BYTES });
   diskHost.setMedia(settings.media !== false);
   const persisted = onPi ? true : store.available && await store.persist();
-  // The web is this page's own fetch. With the bridge (the Pi) the web is to go through it, which is not built: off.
-  webHost = createWebHost({ available: !info.bridge });
+  // The web is this page's own fetch, and the other machines are the other windows of this browser. With the bridge (the
+  // Pi) both are to go through it, which is not built: off.
+  webHost = createNetHost(createWebHost({ available: !info.bridge }), createLinkHost({ transport: createWindowTransport() }));
   webHost.setOn(settings.network === true);
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
@@ -733,7 +753,7 @@ async function start() {
   wireControls();
   filesPanel = createFilesPanel({
     host: diskHost, say, tapeLine, persisted, cap: '64 MB', limit: '16 MB', ramInfo: () => machine?.added?.storage?.ramInfo?.() ?? null,
-    kept: onPi ? 'pi' : info.bridge ? 'lost' : store.available ? 'browser' : 'none',
+    kept: second ? 'second' : onPi ? 'pi' : info.bridge ? 'lost' : store.available ? 'browser' : 'none',
     setMediaOn(on) { diskHost.setMedia(on); settings.media = on; store.set('settings', settings); },
   });
   showSettings();

@@ -157,6 +157,8 @@ const TESTS = {
   // The web ("w:") typed with real keys over a pretend fetch; and the Network tick and the browser's fetch in the page.
   'web': test([...TYPED, 'app/web-host.js', 'app/disk-host.js']),
   'web-lab': { ...test(PAGE), group: BROWSER },
+  'link': test([...TYPED, 'app/web-host.js', 'app/link-host.js']),
+  'link-lab': { ...test(PAGE), group: BROWSER },
   // The shipped roms/commands.bin is the build of the sources.
   'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.

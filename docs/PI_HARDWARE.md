@@ -23,7 +23,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 |---|---|---|---|
 | Added memory | host memory | the Pi's memory | RAM chips beside the FPGA |
 | Storage | **built (E1, E2): files kept by the browser** (IndexedDB, one key per file, 64 MB) | one folder on a separate small FAT partition or a USB drive, never the whole disk: bridge routes built and tested against a temporary folder (E2); **not tried on a Pi 400**; E4-E5 add pictures, `OPEN #` streams and `MOVE` on the same folder (nothing new on the Pi side) | an SD card socket and a helper processor (not designed); `STORAGE.md` |
-| Network (`NETWORK.md`; off until switched on) | **built (N2): `w:` reads the web by the page's `fetch`;** linking (`n:`) not built | not built (N4): the bridge is to fetch and to link; served by the bridge `w:` is J; **not tried on a Pi 400** | a Wi-Fi module doing TLS and HTTP (not designed) |
+| Network (`NETWORK.md`; off until switched on) | **built (N2, N3): `w:` reads the web by the page's `fetch`; `n:` links windows of one browser** | not built (N4): the bridge is to fetch and to link; served by the bridge `w:` and `n:` are J; **not tried on a Pi 400** | a Wi-Fi module doing TLS, HTTP and the link blocks (not designed) |
 | Clock | the computer's | the Pi's | a clock chip with a battery |
 | Pins (parked) | pretend pins | GPIO | FPGA pins with protection; voltages to check |
 | Temperature | pretend | the processor's | probably optional |

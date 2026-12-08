@@ -1,10 +1,11 @@
 # The network: what is built (step N; INVENTED)
 
-The plan is `NETWORK_PLAN.md`. **Built so far: N1 (the part) and N2 (`w:`, the web, read only), in the simulator.**
-`n:` (linking machines) and the Pi's bridge routes are not built. **Not tried on a Pi 400.** Nothing here has been
-tried against a real web site: every test answers its own requests.
+The plan is `NETWORK_PLAN.md`. **Built so far: the part, `w:` (the web, read only) and `n:` (other machines) in the
+simulator (N1-N3).** The Pi's bridge routes are not built. **Not tried on a Pi 400.** Nothing here has been tried
+against a real web site or between two computers: every test answers its own requests, and the machines linked are
+windows of one browser or programs of one test.
 
-## What a program does
+## What a program does: the web
 | Line | Does |
 |---|---|
 | `OPEN #4,"w:host/path"` | fetch `https://host/path`; waits until the whole file is here |
@@ -22,6 +23,33 @@ tried against a real web site: every test answers its own requests.
   and `*load` screen with `w:`, `MOVE` with `w:` as destination.
 - **F** : 404 or 410. **4** : over 1 MB. **D** : CAPS SHIFT + SPACE while it waits.
 - `SAVE "w:..."` with a name over 10 characters is stock's own **F** (stock refuses it before any of ours), as for `c:`.
+
+## What a program does: other machines
+| Line | Does |
+|---|---|
+| `CAT "n:"` | the machines there now, and this one's number (a second of listening) |
+| `OPEN #4,"n:2"` | a line to machine 2, both ways: `PRINT #4` sends a line, `INPUT #4;LINE a$` takes one |
+| `OPEN #4,"n:0"` | everyone: `PRINT #4` sends to all, `INPUT #4` takes only what was sent to all |
+| `SAVE "n:2"`, `LOAD "n:1"` | send and receive a program (`CODE`, `DATA`, `SCREEN$`, `VERIFY`, `MERGE` as with tape) |
+| `MOVE "c:game" TO "n:2"` | send a whole file from `c:` or `m:`, all its parts |
+| `FORMAT "n:";5` | choose this machine's number, 1-64; not needed normally |
+
+- A machine takes the lowest free number by itself. The one receiving keeps what arrives until it is read, so neither
+  side has to be typed first.
+- A line, or a program, is seen only once all of it has arrived. A line goes at ENTER, or at `CLOSE #`. `CLOSE #` after
+  sending leaves an end mark: reading it is **8 End of file**, and the next `INPUT #` waits for more. An error or a
+  `BREAK` drops what was not yet sent.
+- **Mailbox:** 4 senders, each 4 KB of lines and one program of up to 64 KB. A new program replaces the unread one. Full:
+  that sender waits. A fifth sender takes the room of the one heard longest ago that no program is waiting for. Kept
+  over `NEW`; emptied by reset and by switching the network off.
+- `INPUT #` and `LOAD` wait for as long as it takes. `BREAK` is CAPS SHIFT + SPACE for streams, `CAT` and `MOVE`, and
+  SPACE alone for `SAVE` and `LOAD`, as for `c:`. `LOAD`, `VERIFY` and `MERGE` each use up the program they read; one
+  with several parts stays "the tape" until its last part (a `MOVE` with `w:` or `n:`, or `*tape`, forgets it).
+- **J** : network off, nobody has that number (about 3 s), a number taken (`FORMAT`), `SAVE`, `LOAD` or `MOVE` with
+  `n:0`, `ERASE "n:"`, `MOVE` from `n:` or from anything but a file to it, `*save`/`*load` screen. **4** : a program over
+  64 KB or a line over 4 KB. **B** : `FORMAT` outside 1-64.
+- **Not protected.** Nothing is authenticated: anyone who can reach the machine can send to it and can claim any number,
+  so `LOAD "n:1"` may run a stranger's program, and a received line read by `INPUT #4;n` is worked out like typed text.
 
 ## The switch
 A "Network" tick on the lab panel (Machine tab). Off at first, kept by the browser. No machine file, tape, demo or
@@ -43,51 +71,85 @@ page's own fetch is not used there, since the Pi's switch is to be the bridge's.
 - **Only sites that allow other pages (CORS) answer;** the rest are J.
 - **Not stopped:** with the network on, a downloaded program can send what it holds to any public site, in the address.
 
+## The link block (`app/link-host.js`; the bridge and an FPGA must agree)
+| Bytes | Content |
+|---|---|
+| 0-2 | `T`, `N`, version 1 |
+| 3 | type: 1 text, 2 program, 3 end mark, 4 drop, 5 who, 6 here, 7 taken, 8 full, 9 no |
+| 4 | flags: bit 0 the last block of its message |
+| 5, 6, 7 | to (a number, 0 all), from, 0 |
+| 8-11 | the sender's id (random, 32 bits, made at start) |
+| 12-15 | the id it is meant for, or 0 for whoever holds the number |
+| 16-17, 18-19 | message number, block number |
+| 20-21 | length of the data, 0-1024 |
+| 22- | the data |
+
+Numbers are low byte first. One block at a time: the receiver answers taken, full or no, with the message and block, to
+the sender's id; no answer to a block for all. The sender repeats after 0.6 s, 5 times, then J; "full" is asked again
+after 0.2 s and starts the count again. A repeat is answered again and not stored twice. After the first answer the
+stream follows that id, whatever its number becomes. "who" is answered by "here" from every machine with a number; a
+machine claims the lowest number nobody answered for. Two claims at once: the lower id keeps it.
+
 ## Registers (`core/net-part.js`, part bit 8)
 | Register | Read / write |
 |---|---|
 | `$D0` | version (1) |
-| `$D1` | status: bit 0 BUSY, 1 ERROR, 2 END, 3 ON (the switch), 4 WAITING (N3, 0 now), 5 OPEN |
-| `$D2` | last command / command: 1 OPEN_WEB, 2 OPEN_WEB_TEXT, 6 CLOSE, 7 ABORT; 3 OPEN_LINK, 4 SEND, 5 RECEIVE, 8 LIST are N3's (error 10) |
-| `$D3` | the chosen handle's error: 1 off, 2 not found, 3 refused, 4 too big, 5 failed, 6 no such handle, 7 underrun, 8 not allowed now, 10 not built |
+| `$D1` | status: bit 0 BUSY, 1 ERROR, 2 END, 3 ON (the switch), 4 WAITING (the other end is full), 5 OPEN |
+| `$D2` | last command / command: 1 OPEN_WEB, 2 OPEN_WEB_TEXT, 3 OPEN_LINK, 4 SEND, 5 RECEIVE, 6 CLOSE, 7 ABORT, 8 LIST, 9 DROP, 10 OPEN_FILE_LINK |
+| `$D3` | the chosen handle's error: 1 off, 2 not found, 3 refused, 4 too big, 5 failed, 6 no such handle, 7 underrun, 8 not allowed now, 9 nobody, 10 this host does not link, 11 number taken |
 | `$D4` | chosen handle 0-3 |
 | `$D5-$D6` | bytes that may be read now, 0-256 |
-| `$D7` | data: the address (a zero ends it) to a closed handle, then the file |
-| `$D8` | this machine's number (N3: reads 0) |
+| `$D7` | data: to a closed handle the address (a zero ends it); then the file, or the message each way |
+| `$D8` | this machine's number (0: none) / written on a closed handle: take this number |
+| `$D9` | XOR of every byte through `$D7` of the handle / any write clears it |
 
 Choices made while building, beyond the plan's table: bit 5 OPEN (to find a free handle, as storage has); an error
 stays with its handle until that handle's next command; ABORT never errors and also forgets a half-written address;
 a zero inside an address refuses it; in text mode a last line with no end of line gets one, so `INPUT #` can read it.
 
-**Host** (page code now; the bridge and the FPGA's helper later): `status() -> {on}`, `web(address) -> request`,
-`opened(request)`, `read(request, n)`, `close(request)`; each answers at once, with `PENDING` where it has to. The
+A link is used so: write the number's digits, then OPEN_LINK; bytes written are the message, and ENTER sends a text
+one (SEND sends a program); RECEIVE brings what has come, and only while the program is looking (so a `BREAK` takes
+nothing out of the mailbox). Link text is converted as web text is, but bytes over 127 are the other 2068's own
+characters and stay, and the comma of `PRINT` is a space. DROP gives up what was not sent and keeps the link.
+
+**Host** (page code now; the bridge and the FPGA's helper later): listed at the top of `core/net-part.js`; each call
+answers at once, with `PENDING` where it has to. The mailbox, the
 address rules and the time and size limits are the host's, in real time. The page's host fetches the whole file before
 `opened` answers, so a fetch that fails half way gives a program nothing rather than part of a file.
 
 ## The Z80 side
 - Bank F4 (`rom-ext/commands/bank-f4.asm`) holds the driver; the words are read in bank F3 (storage), which learnt the
-  letter `w`. Channel letter `N`. Command hardware bytes 23-24.
-- The tape door's arming check learnt `w` (and its "Start tape" skip), so `SAVE "w:x"` is J without the question. A
-  change to an existing door; no new door, no stock ROM byte changed.
+  letters `w` and `n`. Channel letter `N`. Command hardware bytes 23-26 and 64-127.
+- The tape door's arming check learnt `w` and `n` (and its "Start tape" skips). A program from or to `n:` travels as a
+  tape file does, by the same Z80 routines as a file on `c:` (`tapefile.inc`), and a header is renamed to the name asked
+  for. A change to an existing door; no new door, no stock ROM byte changed.
+- Stock's error entry (`$0055`, watched already) tells the part of a failed statement, which then drops half a line.
 
 ## How it could be built in an FPGA (not designed, nothing measured)
 - *In the FPGA:* the register block (a command and status byte, an error code and count per handle), four handles with
-  a 256-byte buffer each (a second one each for sending, with N3), the text conversion (two comparisons and one bit a
-  handle), two more letter comparisons in the tape door's arming check, and a serial link to a helper (shared with
-  storage's helper, `STORAGE.md` option b).
+  a 256-byte buffer each way, the text conversion (a few comparisons and one bit a handle), an 8-bit XOR a handle, two
+  more letter comparisons in the tape door's arming check, the error entry's code to the part (already compared there),
+  and a serial link to a helper (shared with storage's helper, `STORAGE.md` option b).
 - *Outside:* a Wi-Fi module (ESP32 class) doing TLS and HTTP, keeping the address rules and the limits, and holding or
-  passing through the file; the switch (a jumper or a setting the 2068 cannot reach, not chosen). With 1 MB files and
-  `m:` it needs PSRAM.
-- *Unknown:* TLS memory on the helper, fetch times, certificate upkeep, how the switch is made.
+  passing through the file; the same module doing the link blocks over UDP and holding the mailbox (about 272 KB); the
+  switch (a jumper or a setting the 2068 cannot reach, not chosen). With 1 MB files, the mailbox and `m:` it needs PSRAM.
+- *Unknown:* TLS memory on the helper, fetch and send times, certificate upkeep, how the switch is made, whether a home
+  network passes the broadcast.
 
 ## Behind it in each form
-| Form | Web |
-|---|---|
-| Simulator (`node tools/serve.mjs`, or any plain web server) | the page's `fetch`, built |
-| Pi 400, or a computer running the bridge | not built (N4): J |
-| FPGA | not designed |
+| Form | Web | Other machines |
+|---|---|---|
+| Simulator (`node tools/serve.mjs`, or any plain web server) | the page's `fetch`, built | other windows of the same browser (`BroadcastChannel`, numbers by the Web Locks API), built |
+| Pi 400, or a computer running the bridge | not built (N4): J | not built (N4): J |
+| FPGA | not designed | not designed |
+
+"2nd machine" on the Machine tab opens a second window. It keeps nothing: it has a copy of `c:` and of the choices, and
+they go when it closes, so the two cannot overwrite each other's. A second tab opened by hand also links, and shares
+`c:` as two tabs always have (`STORAGE.md`). A browser may freeze a window hidden for a long time: it then receives
+nothing.
 
 ## Tests
-`tests/net-part.mjs` (the registers), `tests/web.mjs` (the words with real keys, every refused address, the limits),
-`tests/web-lab.mjs` (the tick and the browser's fetch; Chrome's requests are answered by the test). The demo and the
-speed test are step N5.
+`tests/net-part.mjs` (the registers), `tests/web.mjs` (the web words with real keys, every refused address, the limits),
+`tests/web-lab.mjs` (the tick and the browser's fetch; Chrome's requests are answered by the test), `tests/link.mjs`
+(two and three machines typed with real keys over a pretend network that loses blocks), `tests/link-lab.mjs` (two
+windows). The demo and the speed test are step N5.

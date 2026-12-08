@@ -80,6 +80,15 @@ NETPIECE  equ $200F
 NETBYTE   equ $2012
 NETMSHUT  equ $2015
 NETDRV    equ $2018
+NETTAPEW  equ $201B             ; SAVE and LOAD "n:" (jumped to, from the tape door), CAT "n:" and FORMAT "n:" (jumped to)
+NETTAPER  equ $201E
+NETCAT    equ $2021
+NETFORMAT equ $2024
+NETMDOPEN equ $2027             ; MOVE's destination "n:" (far calls)
+NETMPUT   equ $202A
+NETMPUTB  equ $202D
+NETMSEND  equ $2030
+NETTAPE   equ 25                ; the command hardware's byte: 1 while the tape door's file is a program of the network's
 TOKCAT    equ $CF               ; the keyword tokens
 TOKERASE  equ $D2
 TOKMOVE   equ $D1

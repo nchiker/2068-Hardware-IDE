@@ -22,23 +22,13 @@
         include "storage.inc"
 
 HANDLE    equ 3                 ; the door's handle
-MODE      equ 0
 SAVEDH    equ 1
-HEADLEN   equ 17
 VOLV      equ 22                ; the volume of the name last read (prefix): 0 c:, 1 m:
-EXHSR     equ $F4
-; The Extension ROM (the build checks these bytes: commands-build.mjs RELIED_ON_EXROM)
-WBORD     equ $00E5             ; W_TAPE's return: the border, interrupts on, BREAK
-WGOON     equ $0077             ; W_TAPE after its first instructions (INC DE)
+; The Extension ROM (the build checks these bytes: commands-build.mjs RELIED_ON_EXROM; tapefile.inc has the others)
 SAVEGO    equ $088D             ; SAVE after its message and key wait
 SAVEGO2   equ $089D             ; SAVE after its 1 s wait
-RGOON     equ $00FF             ; R_TAPE after its first instructions (DI)
 
-        MACRO GOTO where
-        ld hl,where
-        push hl
-        jp LEAVENOW
-        ENDM
+        include "tapefile.inc"
 
         BANKHEADER names, 1
         ASSERT $ == TAPEW
@@ -292,15 +282,6 @@ atend:  call waitbusy
         and 1 << B_EOF
         cp 1 << B_EOF
         ret
-; The chosen handle's XOR register cleared; the data register left chosen.
-clearxor:
-        ld a,ST_XOR
-        out (SELECT),a
-        xor a
-        out (DATA),a
-        ld a,ST_DATA
-        out (SELECT),a
-        ret
 ; The same, keeping the program's chosen handle.
 dropsafe:
         call savehandle
@@ -311,11 +292,14 @@ dropfile:
         call usehandle
         ld a,C_CLOSE
         call stcmdq
+        ld b,NETTAPE
+        ld c,0
+        call putvar
         xor a
         jp setmode
 
 ; ---- names -------------------------------------------------------------------------------------------------------------
-; HL = a stock name (10 bytes, or any text with at least 2). Out: A = "c", "t", "m" or "w" if it starts with that letter (capital or small) and ":", else 0. Keeps HL.
+; HL = a stock name (10 bytes, or any text with at least 2). Out: A = "c", "t", "m", "w" or "n" if it starts with that letter (capital or small) and ":", else 0. Keeps HL.
 prefix: ld a,(hl)
         or $20
         cp 'c'
@@ -323,6 +307,8 @@ prefix: ld a,(hl)
         cp 't'
         jr z,.c
         cp 'w'
+        jr z,.c
+        cp 'n'
         jr z,.c
         cp 'm'
         jr nz,.no
@@ -416,26 +402,6 @@ sendname:
 tapext: db ".TAP"
 
 ; ---- bytes through the stream register -------------------------------------------------------------------------------
-; One byte from the chosen handle: A. Carry and A = the report if it cannot. Keeps BC, DE, HL.
-rdbyte: push bc
-        push hl
-        call waitdata
-        jr c,.e
-        ld a,ST_DATA
-        out (SELECT),a
-        in a,(DATA)
-        or a
-.e:     pop hl
-        pop bc
-        ret
-; HL = two bytes (low first). Keeps BC, DE.
-rdword: call rdbyte
-        ret c
-        ld l,a
-        call rdbyte
-        ret c
-        ld h,a
-        ret
 ; HL = where from, DE = how many: through the stream register to the chosen handle. Carry and A = the report on failure. Out: HL after the last.
 writepieces:
 .n:     ld a,d
@@ -462,89 +428,14 @@ writepieces:
         sbc hl,bc
         ex de,hl
         jr .n
-; HL = where to, DE = how many: from the handle. The same.
-loadpieces:
-.n:     ld a,d
-        or e
+        TAPEFILE ST_DATA, ST_XOR
+; A file's own name goes into its header: "c:" or "m:". HL = the name asked for.
+renames:
+        call prefix
+        cp 'c'
         ret z
-        call waitdata
-        ret c
-        ld a,c
-        sub e
-        ld a,b
-        sbc a,d
-        jr c,.ok
-        ld b,d
-        ld c,e
-.ok:    push bc
-        ld a,ST_DATA
-        out (SELECT),a
-        ld b,c
-        ld c,DATA
-        inir
-        pop bc
-        ex de,hl
-        or a
-        sbc hl,bc
-        ex de,hl
-        jr .n
-; The same, comparing with memory (VERIFY): a difference is R.
-verifypieces:
-.n:     ld a,d
-        or e
-        ret z
-        call waitdata
-        ret c
-        ld a,c
-        sub e
-        ld a,b
-        sbc a,d
-        jr c,.ok
-        ld b,d
-        ld c,e
-.ok:    push bc
-        ld a,ST_DATA
-        out (SELECT),a
-        ld b,c
-.v:     in a,(DATA)
-        cp (hl)
-        jr nz,.bad
-        inc hl
-        djnz .v
-        pop bc
-        ex de,hl
-        or a
-        sbc hl,bc
-        ex de,hl
-        jr .n
-.bad:   pop bc
-        ld a,REPORTR
-        scf
+        cp 'm'
         ret
-; HL = how many: read and throw away.
-skippieces:
-.n:     ld a,h
-        or l
-        ret z
-        call waitdata
-        ret c
-        ld a,c
-        sub l
-        ld a,b
-        sbc a,h
-        jr c,.ok
-        ld b,h
-        ld c,l
-.ok:    push bc
-        ld a,ST_DATA
-        out (SELECT),a
-        ld b,c
-.d:     in a,(DATA)
-        djnz .d
-        pop bc
-        or a
-        sbc hl,bc
-        jr .n
 
 ; ---- SAVE: W_TAPE ----------------------------------------------------------------------------------------------------
 ; Entry from the patched fetch at W_TAPE: A = the flag (0 a header, $FF data), DE = how many bytes, IX = where from; the return address of the
@@ -565,6 +456,8 @@ wdoor:  di
         call prefix
         cp 'w'
         jp z,webname
+        cp 'n'
+        jr z,.net
         cp 'c'
         jr z,.open
         cp 'm'
@@ -589,6 +482,10 @@ wdoor:  di
         ld hl,$0C98
 .hd:    ex af,af'
         jp LEAVENOW
+.net:   ld a,c
+        or a
+        call nz,dropsafe
+        jp netsave
 .open:  ld a,c
         or a
         call nz,dropfile
@@ -618,7 +515,10 @@ wdoor:  di
         jr nz,.w2
         call dropsafe           ; stale
         jr .pass
-.w2:    cp 1
+.w2:    call netflag
+        jp nz,netsave
+        call getmode
+        cp 1
         jr nz,.pass
         call savehandle
         pop hl
@@ -635,43 +535,6 @@ ok:     call restorehandle
 okno:   call restorehandle
         or a
         GOTO WBORD
-; The file's header block from the 17 bytes at IX, the name without its "c:". Out: carry and A on failure.
-wrhdr:  ld a,ST_DATA
-        out (SELECT),a
-        ld a,HEADLEN+2
-        out (DATA),a
-        xor a
-        out (DATA),a
-        call clearxor
-        xor a
-        out (DATA),a            ; the flag
-        ld a,(ix+0)
-        out (DATA),a            ; the type
-        push ix
-        pop hl
-        ld de,3
-        add hl,de
-        ld c,DATA
-        ld b,8
-        otir                    ; the name, without the prefix
-        ld a,' '
-        out (DATA),a
-        out (DATA),a
-        push ix
-        pop hl
-        ld de,11
-        add hl,de
-        ld b,6
-        otir                    ; length, and the two numbers
-        ld a,ST_XOR
-        call getreg
-        ld b,a
-        ld a,ST_DATA
-        out (SELECT),a
-        ld a,b
-        out (DATA),a
-        or a
-        ret
 ; The data block of DE bytes from IX, flag A; then the file is closed. Out: carry and A on failure.
 wrdata: ld c,a
         ld hl,2
@@ -728,6 +591,8 @@ rdoor:  di
         call prefix
         cp 'w'
         jp z,webname
+        cp 'n'
+        jr z,.net
         cp 'c'
         jr z,.open
         cp 'm'
@@ -753,6 +618,10 @@ rdoor:  di
         ex af,af'
         dec d
         GOTO RGOON
+.net:   ld a,c
+        or a
+        call nz,dropsafe
+        jp netload
 .open:  ld a,c
         or a
         call nz,dropfile
@@ -778,7 +647,9 @@ rdoor:  di
         jr .pass
 .d2:    cp 2
         jr c,.pass              ; no file is the tape
-.take:  call savehandle
+.take:  call netflag
+        jp nz,netload           ; the program from another machine is the tape
+        call savehandle
 .go:    pop hl
         pop de
         pop bc
@@ -804,74 +675,6 @@ rdoor:  di
         ld de,0
         jp c,ok
         jp okno
-; The next block of the file; the file's handle is chosen. In: B = flag asked for, C = 1 LOAD / 0 VERIFY, DE = how many, IX = where to.
-; Out: carry = loaded (IX after the bytes, as stock leaves it); NC = not the block asked for (it was read off the file).
-; Errors: jp fail. A header asked for with a "c:" name gets that name in the header it is given, so stock sees the name it asked for.
-serve:  push bc                 ; [F]
-        call rdword             ; HL = the block's length
-        jp c,fail
-        ld a,h
-        or l
-        jp z,failr
-        call clearxor
-        call rdbyte             ; the flag
-        jp c,fail
-        cp b
-        jr nz,.skip
-        push hl
-        dec hl
-        dec hl
-        or a
-        sbc hl,de               ; the bytes the file holds against the bytes asked for
-        pop hl
-        jr nz,.skip
-        push ix                 ; [S] the start
-        push ix
-        pop hl
-        bit 0,c
-        jr z,.ver
-        call loadpieces
-        jr .got
-.ver:   call verifypieces
-.got:   jp c,fail
-        push hl                 ; [E] the end
-        call rdbyte             ; the check byte
-        jp c,fail
-        ld a,ST_XOR
-        call getreg             ; the flag, the bytes and the check byte XOR to 0
-        or a
-        jp nz,failr
-        pop de                  ; [E]
-        pop hl                  ; [S]
-        pop bc                  ; [F]
-        push de
-        ld a,b
-        or a
-        jr nz,.done
-        ld d,h                  ; a header: DE = its start; the name asked for is 16 before it
-        ld e,l
-        ld bc,-HEADLEN+1
-        add hl,bc
-        call prefix
-        cp 'c'
-        jr z,.cp
-        cp 'm'
-        jr nz,.done
-.cp:    inc de
-        ld bc,10
-        ldir
-.done:  pop hl
-        push hl
-        pop ix
-        scf
-        ret
-.skip:  dec hl                  ; not the block asked for: read it off the file
-        call skippieces
-        jp c,fail
-        pop bc
-        or a
-        ret
-
 ; ---- ways out ----------------------------------------------------------------------------------------------------------
 failr:  ld a,REPORTR
 ; A = the report. The file is closed, the program's handle put back, HOME is paged back into chunk 0, interrupts are on, stock reports.
@@ -891,6 +694,20 @@ nodev:  ld a,REPORTJ
         jr fail
 webname: call savehandle        ; SAVE, LOAD, VERIFY, MERGE "w:...": the web is read only, and a program comes from it by MOVE
         jr nodev
+; "n:" and a program from another machine: bank F4, with the four registers the door saved still on the stack.
+netflag:
+        ld b,NETTAPE
+        call getvar
+        or a
+        ret
+netsave:
+        PUSHC NETTAPEW
+        PUSHC 4
+        jp tobank
+netload:
+        PUSHC NETTAPER
+        PUSHC 4
+        jp tobank
 
 ; ---- *cat, *erase, *tape ----------------------------------------------------------------------------------------------
 ; A closed handle, 3 down to 0, chosen. Carry if none. Loses A, BC, E.
@@ -1155,61 +972,6 @@ wordsfail:
         or a
         jp z,pass               ; the error as stock would have it: the four registers on the stack
         jp nonsense
-; FORMAT "m:";n  (E6): the RAM disk m: made empty, n KB (0 removes it, at most 1,024: 4 Out of memory past that). Nothing else is ours: FORMAT "c:" and the rest are J.
-format: CALLSTOCK EXPRN
-        bit 6,(iy+1)            ; a number first: nonsense
-        jp nz,nonsense
-        ld hl,(CHADD)
-        ld a,(hl)
-        cp ','                  ; the comma form is stock's: it ran into J at run time (the door sees that J), so J again
-        jp z,refused
-        cp ';'
-        jp nz,nonsense
-        rst $20
-        NUMBER
-        call ends
-        call brk1
-        CALLSTOCK FP2BC         ; BC = n; carry if over 65535, NZ if negative
-        jp c,outofrange
-        jp nz,outofrange
-        push bc
-        call getstring
-        ld a,b
-        or a
-        jr nz,.no
-        ld a,c
-        cp 2
-        jr nz,.no
-        ld a,(de)
-        or $20
-        cp 'm'
-        jr nz,.no
-        inc de
-        ld a,(de)
-        cp ':'
-        jr nz,.no
-        call fitted
-        jr nz,.no
-        pop de                  ; n KB
-        ld b,ST_RES
-        ld c,e
-        call setreg
-        inc b
-        ld c,d
-        call setreg
-        inc b
-        ld c,0
-        call setreg
-        inc b
-        call setreg
-        ld a,C_FORMAT
-        call stcmd
-        jr c,.fail
-        DONE
-.fail:  ld l,a
-        GOSTOCK RAISE
-.no:    pop bc
-        jp refused
 ; DE = just after the word. Out: carry if the statement is not ours (a number, or a text with no device prefix, comes first). Loses A, HL.
 argok:  ex de,hl
 .sp:    ld a,(hl)
@@ -1360,15 +1122,19 @@ cat:    ld hl,(CHADD)
         jp nz,nonsense
         call ends
         call getstring
-        call prefixed           ; the text must be "c:" and nothing more
-        jp nz,refused
-        ld a,b
+        ld a,b                  ; the text must be "c:", "m:" or "n:" and nothing more
         or a
         jp nz,refused
         ld a,c
         cp 2
         jp nz,refused
-        jr .run
+        call prefixed
+        jr z,.run
+        cp 'n'
+        jp nz,refused
+        PUSHC NETCAT
+        PUSHC 4
+        jp tobank
 .none:  call ends
         ld b,VOLV               ; a bare CAT lists c:
         ld c,0
@@ -1806,6 +1572,8 @@ opendoor:
         jr z,.vol
         cp 'w'
         jp z,.web
+        cp 'n'
+        jp z,.web               ; both are bank F4's
         cp 'c'
         jp nz,.pass             ; t: and everything else: stock's J
 .vol:
@@ -2103,6 +1871,7 @@ MVD       equ 13
 MVSH      equ 18
 MVDH      equ 19
 MVWEB     equ 2                 ; the source's kind: the web (bank F4); its name's place and length as a file's
+MVNET     equ 3                 ; the destination's: another machine (bank F4), a whole program file; only a file can be sent
 move:   call brk1
         rst $18
         call mvarg
@@ -2126,7 +1895,15 @@ move:   call brk1
         call getvar
         ld b,MVS
         call mvpop
-        call savehandle
+        ld b,MVDK
+        call getvar
+        cp MVNET
+        jr nz,.sides
+        ld b,MVSK
+        call getvar
+        or a
+        jp nz,refused           ; "n:" takes a file on c: or m:
+.sides: call savehandle
         ld c,$FF
         ld b,MVSH
         call putvar
@@ -2153,6 +1930,8 @@ move:   call brk1
         call putvar
 .sdone: ld b,MVDK
         call getvar
+        cp MVNET
+        jr z,.link
         or a
         jr nz,.loop
         ld b,MVD+1
@@ -2175,7 +1954,19 @@ move:   call brk1
         jr z,.loop
         call stackroom
         jr c,.loop              ; a deep stack (many GO SUBs): byte by byte, no buffer
-        call copyfiles          ; file (or web) to file: a piece of up to 256 bytes at a time
+        jr .pieces
+.link:  ld b,MVD+1
+        call get16
+        push hl
+        ld b,MVD+3
+        call get16
+        ld c,l
+        pop hl
+        FARCALL 4,NETMDOPEN
+        jp c,mvfail
+        call stackroom
+        jr c,.loop
+.pieces: call copyfiles         ; file (or web) to file or machine: a piece of up to 256 bytes at a time
         jp c,mvfail
         jr .end
 .loop:  call isbreak
@@ -2188,7 +1979,13 @@ move:   call brk1
 .have:  call putb
         jp c,mvfail
         jr .loop
-.end:   ld b,MVDH
+.end:   ld b,MVDK
+        call getvar
+        cp MVNET
+        jr nz,.notnet
+        FARCALL 4,NETMSEND      ; all of it is there: it goes now
+        jp c,mvfail
+.notnet: ld b,MVDH
         call getvar
         cp $FF
         jr z,.nodst
@@ -2262,6 +2059,8 @@ mvpop:  push bc
 .str:   call getstring
         call prefixed
         jr z,.disk
+        cp 'n'
+        jr z,.net
         cp 'w'
         jp nz,refused
         pop hl                  ; H = where the five bytes are: only the source may be the web
@@ -2280,6 +2079,23 @@ mvpop:  push bc
         call putvar
         ex de,hl                ; HL = the text
         ld b,MVS+1
+        jr .keep
+.net:   pop hl                  ; only the destination may be another machine
+        ld a,h
+        cp MVD
+        jp nz,refused
+        ld a,b
+        or a
+        jp nz,refused
+        ld a,c
+        cp 3
+        jp c,refused
+        push bc
+        ld b,MVDK
+        ld c,MVNET
+        call putvar
+        ex de,hl
+        ld b,MVD+1
         jr .keep
 .disk:  ld a,b
         or a
@@ -2353,8 +2169,12 @@ mvcloseall:
         ld b,MVSK
         call getvar
         cp MVWEB
+        jr z,.shut
+        ld b,MVDK
+        call getvar
+        cp MVNET
         jr nz,.files
-        FARCALL 4,NETMSHUT
+.shut:  FARCALL 4,NETMSHUT
 .files: ld b,MVSH
         ld a,C_CLOSE
         call .one
@@ -2495,7 +2315,7 @@ copyfiles:
 .next:  ld b,MVSK
         call getvar
         cp MVWEB
-        jr z,.web
+        jp z,.web
         ld b,MVSH
         call getvar
         ld c,a
@@ -2525,8 +2345,12 @@ copyfiles:
         ld b,e                  ; (256 is 0 here)
         ld c,DATA
         inir
-.out:   ld hl,0
-        add hl,sp
+.out:   ld b,MVDK
+        call getvar
+        cp MVNET
+        ld hl,0
+        add hl,sp               ; (ADD HL leaves Z alone)
+        jr z,.send
 .w:     push hl
         ld b,MVDH
         call getvar
@@ -2535,7 +2359,7 @@ copyfiles:
         call setreg
         pop hl
         call waitdata           ; BC = the room
-        jr c,.werr
+        jp c,.werr
         push hl
         ld h,b
         ld l,c
@@ -2564,7 +2388,13 @@ copyfiles:
         ld hl,256
         add hl,sp
         ld sp,hl
-        jr .next
+        jp .next
+.send:  FARCALL 4,NETMPUT       ; HL = the piece, DE = how many
+        jr c,.werr
+        ld hl,256
+        add hl,sp
+        ld sp,hl
+        jp .next
 .web:   ld hl,-256
         add hl,sp
         ld sp,hl
@@ -2573,7 +2403,7 @@ copyfiles:
         jr z,.webend
         ld d,b
         ld e,c
-        jr .out
+        jp .out
 .webend: ld hl,256
         add hl,sp
         ld sp,hl
@@ -2666,13 +2496,83 @@ putb:   push af
 .err:   pop bc
         scf
         ret
-.stream: ld b,MVD
+.stream: cp MVNET
+        jr z,.net
+        ld b,MVD
         call getvar
         CALLSTOCK CHOOSESTREAM
         pop af
         CALLSTOCK PRINTA
         or a
         ret
+.net:   pop af
+        FARCALL 4,NETMPUTB
+        ret
+; Above the gate too. FORMAT "m:";n  (E6): the RAM disk m: made empty, n KB (0 removes it, at most 1,024: 4 Out of memory past that). Nothing else is ours: FORMAT "c:" and the rest are J.
+format: CALLSTOCK EXPRN
+        bit 6,(iy+1)            ; a number first: nonsense
+        jp nz,nonsense
+        ld hl,(CHADD)
+        ld a,(hl)
+        cp ','                  ; the comma form is stock's: it ran into J at run time (the door sees that J), so J again
+        jp z,refused
+        cp ';'
+        jp nz,nonsense
+        rst $20
+        NUMBER
+        call ends
+        call brk1
+        CALLSTOCK FP2BC         ; BC = n; carry if over 65535, NZ if negative
+        jp c,outofrange
+        jp nz,outofrange
+        push bc
+        call getstring
+        ld a,b
+        or a
+        jr nz,.no
+        ld a,c
+        cp 2
+        jr nz,.no
+        ld a,(de)
+        or $20
+        ld l,a
+        cp 'n'
+        jr z,.colon
+        cp 'm'
+        jr nz,.no
+.colon: inc de
+        ld a,(de)
+        cp ':'
+        jr nz,.no
+        ld a,l
+        cp 'n'
+        jr nz,.disk
+        pop bc                  ; this machine's number
+        PUSHC NETFORMAT
+        PUSHC 4
+        jp tobank
+.disk:  call fitted
+        jr nz,.no
+        pop de                  ; n KB
+        ld b,ST_RES
+        ld c,e
+        call setreg
+        inc b
+        ld c,d
+        call setreg
+        inc b
+        ld c,0
+        call setreg
+        inc b
+        call setreg
+        ld a,C_FORMAT
+        call stcmd
+        jr c,.fail
+        DONE
+.fail:  ld l,a
+        GOSTOCK RAISE
+.no:    pop bc
+        jp refused
 mvend:
         ASSERT $ <= $3C89
         ds $4000-$, $FF

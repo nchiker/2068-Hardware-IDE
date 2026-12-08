@@ -130,8 +130,9 @@ const textOf = (bytes) => String.fromCharCode(...bytes);
   r.set(NET.handle, 4);
   check('there is no handle 4: ERROR, code 6', !!(r.status() & S.error) && r.get(NET.error) === E.noHandle);
   r.set(NET.handle, 3);
-  for (const c of [C.openLink, C.send, C.receive, C.list]) { r.set(NET.command, c); check(`command ${c} (the link, N3) is not built: error 10`, r.error() === E.notBuilt); }
-  check('$D8 reads 0 (no number yet), $D9-$DF read 0', r.get(NET.number) === 0 && r.get(0xDF) === 0);
+  for (const c of [C.openLink, C.openFileLink, C.list]) { r.set(NET.command, c); check(`command ${c} with a host that does not link: error 10`, r.error() === E.notBuilt); }
+  for (const c of [C.send, C.receive]) { r.set(NET.command, c); check(`command ${c} on a closed handle: error 8`, r.error() === E.state); }
+  check('$D8 reads 0 (no number), $DA-$DF read 0', r.get(NET.number) === 0 && r.get(0xDF) === 0);
 }
 { // The switch off while things are open.
   const web = createPretendWeb({ 'a.example/f': 'x'.repeat(600) }, { openDelay: 4 });

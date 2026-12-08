@@ -146,6 +146,7 @@ export function fitNewParts({ scld, sound = null, banks = 0, scld2 = false, comm
   // The network too (core/net-part.js).
   const network = commandRom && net !== null ? createNetPart(net) : null;
   if (network) parts.push(network);
+  if (network) commands.onError = () => network.failed();
   if (second) parts.push(second);
   // The DMA comes with the command hardware too (core/dma.js).
   const dma = commandRom ? createDmaPart({ scld, mapper: memory, video }) : null;
