@@ -11,7 +11,7 @@ Claude's choice, not yet seen by the owner.
 ## 1. What a person types
 | Line | Does |
 |---|---|
-| `OPEN #4,"w:host/path"` then `INPUT #4;a$` | read a web file a line at a time; the end is **8 End of file** |
+| `OPEN #4,"w:host/path"` then `INPUT #4;LINE a$` | read a web file a line at a time; the end is **8 End of file** |
 | `MOVE "w:host/path" TO "c:name"` | keep a web file, byte for byte (`m:` and `#n` too) |
 | `CAT "n:"` | list the machines there now, and this one's number |
 | `OPEN #4,"n:2"` | a line to machine 2, **both ways**: `PRINT #4` sends, `INPUT #4` receives |
@@ -66,7 +66,8 @@ may run a stranger's program), and received text can carry BASIC keywords into `
 
 ## 3. Rules for `w:`
 - Read only. `PRINT #`, `SAVE`, `LOAD`, `ERASE` and `CAT` with `w:` are **J**. To run a web program, `MOVE` it to `c:`.
-- `INPUT #`: LF and CR LF read as ENTER; a byte over 127 reads as `?`. `MOVE` changes nothing.
+- `INPUT #n;LINE a$` (as taught: without `LINE` a quote is an error): LF and CR LF read as ENTER, TAB as a space, any other
+  byte under 32 or over 127 as `?`. The same for `n:`. `MOVE` changes nothing.
 - At most 1 MB (**4 Out of memory**). 15 s of silence or 60 s in all: **J**. `BREAK`: D.
 - Not found (HTTP 404, 410): **F**. Network off, refused address, any other answer or failure: **J**.
 
@@ -76,7 +77,7 @@ may run a stranger's program), and received text can carry BASIC keywords into `
   on|off` changes it (nothing typed at the Pi). Off: every `w:` and `n:` use is **J**.
 - **Web:** `https`, `GET`, port 443 only, no cookies, no referrer.
 - **The address is checked after it is parsed** (`127.1` is `127.0.0.1`). Refused: any port or `user@`; a trailing
-  dot; `localhost` and names ending `.localhost`, `.local`, `.lan`, `.home.arpa`; names with no dot; IPv6 literals;
+  dot; `localhost` and names ending `.localhost`, `.local`, `.lan`, `.home.arpa`, `.localdomain`, `.internal`, `.home`, `.intranet`, `.corp`, `.private`, `fritz.box`; names with no dot; IPv6 literals;
   any private, loopback or link-local address; spaces, control bytes and characters outside ASCII (`£`, `©` too).
 - **Pi bridge:** resolves the name, refuses if **any** address is not public, connects to the address it checked while
   checking the certificate against the name, checks again at each redirect (at most 5), ignores proxy settings, asks
@@ -156,7 +157,7 @@ until the arming check changes.
   machine" button opens the second window, sends a message and a picture, and shows them arriving. The demo never turns
   the network on: its button asks the person.
 - **Owner's typed test** (final text fixed at N5, after typing it): two windows. In the first
-  `OPEN #4,"n:2": PRINT #4;"HELLO": CLOSE #4`; then in the second `OPEN #4,"n:1": INPUT #4;a$: PRINT a$`. The second
+  `OPEN #4,"n:2": PRINT #4;"HELLO": CLOSE #4`; then in the second `OPEN #4,"n:1": INPUT #4;LINE a$: PRINT a$`. The second
   shows `HELLO`, although it was typed after the send.
 
 ## 7. Not known or not checked

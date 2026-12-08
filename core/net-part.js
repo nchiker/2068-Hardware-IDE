@@ -9,13 +9,15 @@
 //       b5 OPEN                              $D8 this machine's number (N3: reads 0, writes ignored)
 //   $D2 last command / command               $D9-$DF kept, read 0
 //   $D3 the chosen handle's error code
-// Commands: 1 OPEN_WEB (bytes as they are), 2 OPEN_WEB_TEXT (LF and CR LF read as CR, a byte over 127 as "?", and a last
-// line with no end gets one), 6 CLOSE, 7 ABORT (give up whatever the handle is doing and forget its address; never an
+// Commands: 1 OPEN_WEB (bytes as they are), 2 OPEN_WEB_TEXT (LF and CR LF read as CR, TAB as a space, any other byte
+// under 32 or over 127 as "?" so that no colour or position code reaches the screen, and a last line with no end gets one), 6 CLOSE, 7 ABORT (give up whatever the handle is doing and forget its address; never an
 // error). 3 OPEN_LINK, 4 SEND, 5 RECEIVE, 8 LIST are N3's.
 // Every error stays with its handle until the next command on it.
 //
 // Host (nothing here ever waits; `now` is the time in master ticks):
-//   host.status()               -> { on }                  the switch. A 2068 program cannot change it.
+//   host.status()               -> { on, offs }            the switch, and how often it has been switched off. A 2068
+//                                                          program cannot change it. A handle opened before a switch-off
+//                                                          stays failed, even if the switch is on again when it looks.
 //   host.web(address)           -> request                 starts a fetch of https://address and returns at once
 //   host.opened(request, now)   -> true | PENDING | { error }
 //   host.read(request, n, now)  -> Uint8Array of 1 to n bytes | an empty one: the end | PENDING | { error }
@@ -33,7 +35,7 @@ export const NET_COMMAND = { openWeb: 1, openWebText: 2, openLink: 3, send: 4, r
 export const NET_ERROR = { off: 1, notFound: 2, refused: 3, tooBig: 4, failed: 5, noHandle: 6, underrun: 7, state: 8, notBuilt: 10 };
 export const NET_HANDLES = 4, NET_PIECE = 256, ADDRESS_MAX = 255;
 export const PENDING = Symbol('pending');
-const CR = 13, LF = 10, QUESTION = 63;
+const TAB = 9, CR = 13, LF = 10, SPACE = 32, QUESTION = 63;
 
 // A machine with the switch off for good: boot checks, benchmarks and tests that ask for no network.
 export const createOffNet = () => ({
@@ -45,13 +47,14 @@ export const createOffNet = () => ({
 });
 
 const newHandle = () => ({ state: 'closed', err: 0, request: null, text: false, buf: new Uint8Array(NET_PIECE), len: 0, idx: 0,
-  ended: false, afterCr: false, last: -1, address: [], addressDone: false, addressBad: false });
+  ended: false, afterCr: false, last: -1, offs: 0, address: [], addressDone: false, addressBad: false });
 
 export function createNetPart(host = createOffNet()) {
   const handles = Array.from({ length: NET_HANDLES }, newHandle);
   let selected = 0, lastCommand = 0, now = 0;
   const chosen = () => handles[selected] ?? null;
   const on = () => host.status().on === true;
+  const offs = () => host.status().offs ?? 0;
 
   // The handle goes back to closed; error stays to be read.
   function drop(h, error = 0) {
@@ -65,7 +68,7 @@ export function createNetPart(host = createOffNet()) {
     for (const byte of bytes) {
       const skip = byte === LF && h.afterCr;
       h.afterCr = byte === CR;
-      if (!skip) h.buf[n++] = byte === LF ? CR : byte > 127 ? QUESTION : byte;
+      if (!skip) h.buf[n++] = byte === LF || byte === CR ? CR : byte === TAB ? SPACE : byte < SPACE || byte > 127 ? QUESTION : byte;
     }
     if (n) h.last = h.buf[n - 1];
     return n;
@@ -88,7 +91,7 @@ export function createNetPart(host = createOffNet()) {
 
   function settle(h) {
     if (h.state === 'closed') return;
-    if (!on()) {                                              // the switch went off: an open that waits fails, a stream stops
+    if (!on() || offs() !== h.offs) {                         // the switch went off: an open that waits fails, a stream stops
       if (h.state === 'opening') drop(h, NET_ERROR.off);
       else h.err ||= NET_ERROR.off;
       return;
@@ -118,7 +121,7 @@ export function createNetPart(host = createOffNet()) {
     const address = h.addressDone && !h.addressBad && h.address.length ? String.fromCharCode(...h.address) : null;
     if (!on()) { h.err = NET_ERROR.off; return; }
     if (address === null) { h.err = NET_ERROR.refused; return; }
-    Object.assign(h, { state: 'opening', text, request: host.web(address) });
+    Object.assign(h, { state: 'opening', text, offs: offs(), request: host.web(address) });
   }
 
   function command(c) {

@@ -615,8 +615,13 @@ function wireControls() {
     $('network').disabled = true;
     $('network-text').textContent = 'Network: not built for the Pi yet';
   }
+  // A click on the words reaches the box as a click of its own with no pointer count, so `detail` cannot tell: look at what
+  // was used last. Left focused, the next Space meant for the 2068 would flip the switch.
+  let byPointer = false;
+  addEventListener('pointerdown', () => { byPointer = true; }, true);
+  addEventListener('keydown', () => { byPointer = false; }, true);
   $('network').addEventListener('click', (e) => {
-    if (e.detail > 0) e.currentTarget.blur();
+    if (byPointer) e.currentTarget.blur();
     settings.network = e.currentTarget.checked;
     webHost.setOn(settings.network);
     store.set('settings', settings);

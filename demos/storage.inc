@@ -27,3 +27,4 @@ C_DIR    equ 7
 C_INFO   equ 8
 C_ABORT  equ 9
 C_FORMAT equ 10                 ; E6: m: made empty, $C8-$CB = KB (0 removes it)
+C_DISCARD equ 11                ; close, and the file is again what it was before the OPEN (MOVE failing)

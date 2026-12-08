@@ -10,6 +10,8 @@
 //   $C3 error code (while ERROR)           $CD  volume (E6): write bit 0 = 0 c: / 1 m: for the NEXT OPEN, DIR, ERASE or INFO (then back to 0);
 //   $C4 chosen handle 0-3 / choose one           read bit 0 = chosen, bit 1 = m: exists.  $CE-$CF kept, read 0
 // Command 10 FORMAT_VOLUME: m: is made empty, $C8-$CB = its size in KB (0 removes it; more than 1,024 is error 4). m: is RAM inside the part (a second volume); a handle remembers its volume.
+// Command 11 DISCARD (step N review): a handle open for writing is closed and the file is again what it was before the OPEN
+// (a file the OPEN made is gone). What FLUSH has kept stays kept. On a handle open for reading it is CLOSE. MOVE uses it when it fails.
 // A name is written through $C7 (zero ends it) to a handle that is closed, then OPEN or ERASE is the command.
 //
 // Host (every call returns a result, { error: code }, or PENDING; the part asks again on its next register access,
@@ -20,6 +22,7 @@
 //   host.write(file, bytes, now)  -> true
 //   host.flush(file, now)         (optional) the program's FLUSH command: keep the file now; not called for a full buffer
 //   host.close(file, now) / host.erase(name, now) -> true
+//   host.discard(file, now)       (optional; without it: close) close, and put back what the OPEN replaced
 //   host.dir(from, n, now)        -> { entries: [{ name, size }], more }
 //   host.info(now)                -> { free }
 //   host.reset()                  (optional) forget open files
@@ -35,7 +38,7 @@ export const STORAGE_PART_BIT = 7, STORAGE_VERSION = 1;
 export const ST = { version: 0xC0, status: 0xC1, command: 0xC2, error: 0xC3, handle: 0xC4, availLow: 0xC5, availHigh: 0xC6,
   data: 0xC7, result: 0xC8, xor: 0xCC, volume: 0xCD };
 export const STATUS = { busy: 1, error: 2, eof: 4, media: 8, readOnly: 0x10, open: 0x20 };
-export const COMMAND = { openRead: 1, openWrite: 2, openAppend: 3, close: 4, flush: 5, erase: 6, dir: 7, info: 8, abort: 9, format: 10 };
+export const COMMAND = { openRead: 1, openWrite: 2, openAppend: 3, close: 4, flush: 5, erase: 6, dir: 7, info: 8, abort: 9, format: 10, discard: 11 };
 export const TAKES_VOLUME = [1, 2, 3, 6, 7, 8];           // OPEN_READ, OPEN_WRITE, OPEN_APPEND, ERASE, DIR, INFO
 export const MAX_RAM_KB = 1024;                         // m: is at most 1 MB (E6)
 export const ERROR = { noMedia: 1, notFound: 2, badName: 3, full: 4, readOnly: 5, failed: 6, tooMany: 7, underrun: 8, aborted: 9,
@@ -96,7 +99,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
   let ram = null, ramBytes = 0;                                // m: (E6): files in the part's own RAM; null = not formatted
   const noRam = { error: ERROR.noMedia };
   const mHost = { status: () => ({ media: ram !== null, readOnly: false }), reset: () => ram?.reset(), abort: () => undefined };
-  for (const call of ['open', 'read', 'write', 'close', 'erase', 'dir', 'info']) mHost[call] = (...args) => (ram ? ram[call](...args) : noRam);
+  for (const call of ['open', 'read', 'write', 'close', 'discard', 'erase', 'dir', 'info']) mHost[call] = (...args) => (ram ? ram[call](...args) : noRam);
   const cost = (vt, hv = host) => Math.round(vt * TICKS_PER_VT * busyScale / (hv === mHost ? RAM_FASTER : 1));
 
   const chosen = () => handles[selected] ?? null;
@@ -271,6 +274,16 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
           done() { const e = h.err; Object.assign(h, newHandle()); if (e) setError(e); } }, now);       // closes, but says the data was lost
         return undefined;
       }
+      case COMMAND.discard: {
+        if (h === null) return refuse(ERROR.tooMany);
+        if (h.state === 'closed' || h.closing) return refuse(ERROR.state);
+        h.closing = true; commandPending = id;
+        enqueue({ handle: h, command: id, final: true, cost: h.state === 'dir' ? 0 : cost(BUSY_VT.close, h.hv),
+          run: (at) => (h.state === 'dir' || h.file === null ? true : h.state === 'write' && h.hv.discard ? h.hv.discard(h.file, at) : h.hv.close(h.file, at)),
+          failed() { Object.assign(h, newHandle()); },
+          done() { Object.assign(h, newHandle()); } }, now);
+        return undefined;
+      }
       case COMMAND.flush: {
         if (h === null) return refuse(ERROR.tooMany);
         if (h.state !== 'write' || h.closing) return refuse(ERROR.state);
@@ -327,7 +340,7 @@ export function createStoragePart(host, { busy: busyScale = 1 } = {}) {
           run: () => { ram = kb ? createMemoryDisk({}, { capacity: kb * 1024 }) : null; ramBytes = kb * 1024; return true; } }, now);
         return undefined;
       }
-      default: return refuse(ERROR.state);                     // 10-15 and 0 are kept
+      default: return refuse(ERROR.state);                     // 12-15 and 0 are kept
     }
   }
 
@@ -420,12 +433,14 @@ export function createMemoryDisk(files = {}, { capacity = 64 * 1024 * 1024 } = {
     open(name, mode) {
       if (!media) return { error: ERROR.noMedia };
       let entry = store.get(name);
+      const before = entry;
       if (mode === 'read') { if (!entry) return { error: ERROR.notFound }; }
       else {
         if (readOnly) return { error: ERROR.readOnly };
         if (!entry || mode === 'write') { entry = { data: new Uint8Array(1024), size: 0 }; store.set(name, entry); }
       }
-      const file = { entry, pos: mode === 'append' ? entry.size : 0 };
+      // What DISCARD puts back: the entry as it was (none: the file goes). An append writes into the same entry, so its size is enough.
+      const file = { entry, pos: mode === 'append' ? entry.size : 0, name, mode, before, beforeSize: before?.size ?? 0 };
       open.add(file);
       return { file, size: entry.size };
     },
@@ -446,6 +461,12 @@ export function createMemoryDisk(files = {}, { capacity = 64 * 1024 * 1024 } = {
       return true;
     },
     close(file) { open.delete(file); return true; },
+    discard(file) {
+      if (!open.delete(file) || file.mode === 'read' || store.get(file.name) !== file.entry) return true;
+      if (file.before === undefined) store.delete(file.name);
+      else { file.before.size = file.beforeSize; store.set(file.name, file.before); }
+      return true;
+    },
     erase(name) {
       if (!media) return { error: ERROR.noMedia };
       if (readOnly) return { error: ERROR.readOnly };
@@ -463,7 +484,7 @@ export function createMemoryDisk(files = {}, { capacity = 64 * 1024 * 1024 } = {
 }
 
 // The calls a host has; a test host wraps them. The Media control and test hooks of the inner disk stay reachable.
-const CALLS = ['open', 'read', 'write', 'close', 'erase', 'dir', 'info'];
+const CALLS = ['open', 'read', 'write', 'close', 'discard', 'erase', 'dir', 'info'];
 function wrapHost(inner, wrap) {
   const outer = { inner, status: () => inner.status(), reset: () => inner.reset?.(),
     abort: () => inner.abort?.(), setMedia: (on) => inner.setMedia?.(on), setReadOnly: (on) => inner.setReadOnly?.(on) };

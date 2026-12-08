@@ -2133,6 +2133,7 @@ move:   call brk1
         ld c,$FF
         ld b,MVDH
         call putvar
+        TRAPERR mvcaught        ; a stream's error (or ours) goes by there: nothing is left open, the old destination file stays
         ld b,MVSK
         call getvar
         cp MVWEB
@@ -2172,6 +2173,8 @@ move:   call brk1
         call getvar
         cp 1
         jr z,.loop
+        call stackroom
+        jr c,.loop              ; a deep stack (many GO SUBs): byte by byte, no buffer
         call copyfiles          ; file (or web) to file: a piece of up to 256 bytes at a time
         jp c,mvfail
         jr .end
@@ -2199,6 +2202,7 @@ move:   call brk1
         ld b,MVDH
         call putvar
 .nodst: call mvcloseall
+        UNTRAP
         call restorehandle
         ld a,2
         CALLSTOCK CHOOSESTREAM
@@ -2352,29 +2356,55 @@ mvcloseall:
         jr nz,.files
         FARCALL 4,NETMSHUT
 .files: ld b,MVSH
+        ld a,C_CLOSE
         call .one
         ld b,MVDH
-.one:   call getvar
+        ld a,C_DISCARD          ; still open here only when MOVE failed: the file stays what it was
+.one:   push af
+        call getvar
         cp $FF
-        ret z
+        jr z,.none
         push bc
         ld c,a
         ld b,ST_HANDLE
         call setreg
-        ld a,C_CLOSE
+        pop bc
+        pop af
+        push bc
         call stcmdq
         pop bc
         ld c,$FF
         jp putvar
-; The report A: what was opened is closed, the program's handle is back.
-mvfail: push af
+.none:  pop af
+        ret
+; The report A. Raising it comes to mvcaught, as an error of stock's own inside MOVE does.
+mvfail: ld l,a
+        GOSTOCK RAISE
+; MOVE failed: what was opened is closed or discarded, the program's handle is back, and stock goes on reporting.
+mvcaught:
         call mvcloseall
         call restorehandle
         ld a,2
         CALLSTOCK CHOOSESTREAM
-        pop af
-        ld l,a
-        GOSTOCK RAISE
+        RERAISE
+; Carry if the machine stack has no room for copyfiles' 256-byte buffer. It has 512 bytes below MSTBOT (Technical Manual
+; 3.3.3), only 256 with the second display file (VIDMOD not 0); 64 bytes are kept under the buffer.
+MSTBOT    equ $5CC0
+VIDMOD    equ $5CC2
+stackroom:
+        ld a,(VIDMOD)
+        or a
+        scf
+        ret nz
+        ld hl,(MSTBOT)
+        ld de,-(512-256-64)
+        add hl,de
+        ex de,hl                ; DE = the lowest SP that will do
+        ld hl,0
+        add hl,sp
+        or a
+        sbc hl,de
+        ret
 ; DE = just after the word: is there a TO (outside quotes) in this statement with something after it? Out: carry if not. Loses A, BC, HL.
 hasto:  ex de,hl
         ld b,0                  ; B = inside quotes

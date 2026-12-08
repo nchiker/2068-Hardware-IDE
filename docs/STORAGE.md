@@ -46,7 +46,8 @@ loops for ever.
 | 8 | INFO | free bytes in `$C8-$CB`; MEDIA and READ-ONLY are in the status |
 | 9 | ABORT | drops whatever is waiting; handles stay as they were; error 9 |
 | 10 | FORMAT_VOLUME (E6) | `m:` made empty, size in KB in `$C8-$CB`; 0 removes it; over 1,024: error 4; an `m:` handle open: error 10 |
-| 0, 11-15 | kept | error 10 |
+| 11 | DISCARD | a handle open for writing is closed and the file is again what it was before the OPEN (a new file is gone); what FLUSH kept stays kept. On a reading handle: CLOSE. `MOVE` uses it when it fails |
+| 0, 12-15 | kept | error 10 |
 
 Errors: 1 no media, 2 not found, 3 bad name, 4 full, 5 read-only, 6 read/write failed, 7 too many open (or no such handle),
 8 underrun (a read at AVAIL 0, or a write with no room), 9 aborted, **10 wrong state** (busy, handle already open or not open, wrong

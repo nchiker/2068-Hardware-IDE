@@ -7,6 +7,7 @@ import { machineFor, PRESETS } from '../core/config.js';
 import { createWebHost, webUrl, MOST_BYTES } from '../app/web-host.js';
 import { PENDING, NET_ERROR } from '../core/net-part.js';
 import { createMemoryDisk } from '../core/storage-part.js';
+import { createDiskHost } from '../app/disk-host.js';
 import { createPretendWeb } from './net-lib.mjs';
 import { run, chord, type, text, hold, release, videoRom } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
@@ -142,11 +143,113 @@ const openHandles = (m) => m.added.net.handles.filter((h) => h.state !== 'closed
   await breakIt(m);
   check('BREAK while MOVE waits for the next piece: D, nothing left open', /D BREAK/.test(text(m)) && openHandles(m) === 0 && slow.log.live.size === 0 && disk.openFiles === 0, text(m));
   const bad = createPretendWeb({ 'a.example/f': 'x'.repeat(1000) }, { failRead: 3 });
-  const disk2 = createMemoryDisk();
+  const disk2 = createMemoryDisk({ 'F.TAP': [1, 2, 3] });
   const m2 = machineFor({ ...PRESETS[0].slots }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: disk2, netHost: bad });
   run(m2, 200); chord(m2, ENTER); run(m2, 20);
   const s = await enter(m2, '{MOVE} "w:a.example/f" {TO} "c:f"', 200);
-  check('a failure half way: J, nothing open (the file holds what came, as MOVE does for any source)', /^J /.test(last(s)) && disk2.get('F.TAP')?.length === 512 && disk2.openFiles === 0 && bad.log.live.size === 0, `${s} ${disk2.get('F.TAP')?.length}`);
+  check('a failure half way: J, nothing open, the old file of that name is as it was', /^J /.test(last(s)) && String([...disk2.get('F.TAP')]) === '1,2,3' && disk2.openFiles === 0 && bad.log.live.size === 0, `${s} ${disk2.get('F.TAP')?.length}`);
+  const t = await enter(m2, '{MOVE} "w:a.example/f" {TO} "c:new"', 200);
+  check('... and a file MOVE would have made is not there', /^J /.test(last(t)) && disk2.get('NEW.TAP') === undefined && disk2.openFiles === 0, `${t} ${disk2.names()}`);
+}
+{ // The switch goes off in the middle of a piece: the zeros read after it never reach a file.
+  const web = createPretendWeb({ 'a.example/f': 'x'.repeat(1000) }, { piece: 100 });
+  const read = web.read;
+  let reads = 0;
+  web.read = (...args) => { if (++reads === 3) web.setOn(false); return read(...args); };
+  const disk = createMemoryDisk({ 'F.TAP': [9] });
+  const m = machineFor({ ...PRESETS[0].slots }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, storageHost: disk, netHost: web });
+  run(m, 200); chord(m, ENTER); run(m, 20);
+  const s = await enter(m, '{MOVE} "w:a.example/f" {TO} "c:f"', 200);
+  check('switched off during MOVE: J, the old file stays', /^J /.test(last(s)) && String([...disk.get('F.TAP')]) === '9' && web.log.live.size === 0 && disk.openFiles === 0, `${s} ${disk.get('F.TAP')?.length}`);
+}
+{ // Text mode and INPUT #n;LINE: quotes stay, TAB is a space, control bytes cannot colour or move anything.
+  SITE['https://pretend.example/ctl.txt'] = () => new Response(Uint8Array.from([...'say "hi"\tthere', '\x10', ...'x\x00y\n"\n', 'e', 'n', 'd'].join(''), (c) => c.charCodeAt(0)));
+  const { m } = fresh();
+  await enter(m, '{OPEN #}4,"w:pretend.example/ctl.txt"');
+  await enter(m, '{INPUT} #4;{LINE} a$'); await enter(m, '{INPUT} #4;{LINE} b$'); await enter(m, '{INPUT} #4;{LINE} c$');
+  const s = await enter(m, '{PRINT} a$\'b$\'c$\'{LEN} a$');
+  check('INPUT #4;LINE: a quote line, TAB as a space, byte 16 and byte 0 as "?"', s.includes('say "hi" there?x?y | " | end | 18'), s);
+  look('control bytes', m);
+}
+{ // The switch off and on again between two looks: what was open is still stopped.
+  const { m, web } = fresh();
+  await enter(m, '{OPEN #}4,"w:pretend.example/hello.txt"');
+  web.setOn(false); web.setOn(true);
+  const s = await enter(m, '{INPUT} #4;{LINE} a$');
+  check('off and on again at once: the bytes already received are not readable (J)', /^J /.test(last(s)), s);
+}
+{ // ON ERR around OPEN and INPUT.
+  const { m, web } = fresh();
+  await enter(m, '10 {ON ERR} {GO TO} 100');
+  await enter(m, '20 {OPEN #}4,"w:pretend.example/nothing"');
+  await enter(m, '30 {STOP}');
+  await enter(m, '100 {ON ERR} {GO TO} 200: {PRINT} "A";{PEEK} 23610: {OPEN #}5,"w:pretend.example/hello.txt"');
+  await enter(m, '110 {INPUT} #5;{LINE} a$: {LET} n=n+1: {GO TO} 110');
+  await enter(m, '200 {ON ERR} {RESET}: {PRINT} "B";{PEEK} 23610;"C";n: {CLOSE #}5');
+  await enter(m, '{LET} n=0');
+  const s = await enter(m, '{GO TO} 10', 400);
+  check('ON ERR catches the F of OPEN # and the end of INPUT # after three lines, and nothing is left open', /A\d+ \| B\d+C3 \| 0 OK, 200/.test(s) && openHandles(m) === 0 && web.open === 0, s);
+  look('ON ERR', m);
+}
+{ // MOVE into or out of a stream that raises: nothing of MOVE's stays open and the old file stays.
+  const disk = createMemoryDisk({ 'OLD.TAP': [7, 7], 'SRC.TAP': [65, 66] });
+  const { m, web } = fresh({ storage: disk });
+  await enter(m, '{OPEN #}4,"w:pretend.example/hello.txt"');
+  let s = await enter(m, '{MOVE} "w:pretend.example/hello.txt" {TO} #4', 150);
+  check('MOVE from the web into a web stream: J, and only the stream\'s handle is left', /^J /.test(last(s)) && openHandles(m) === 1 && web.open === 1, `${s} ${openHandles(m)} ${web.open}`);
+  s = await enter(m, '{MOVE} "c:src" {TO} #4', 150);
+  check('MOVE from a file into a web stream: J, the file is closed', /^J /.test(last(s)) && disk.openFiles === 0, `${s} ${disk.openFiles}`);
+  s = await enter(m, '{MOVE} #2 {TO} "c:old"', 150);
+  check('MOVE from a stream that cannot be read: J, the old file stays, nothing open', /^J /.test(last(s)) && String([...disk.get('OLD.TAP')]) === '7,7' && disk.openFiles === 0, `${s} ${disk.get('OLD.TAP')}`);
+  s = await enter(m, '{MOVE} "c:src" {TO} "c:old"', 150);
+  check('... and a MOVE that works replaces it', OK.test(last(s)) && String([...disk.get('OLD.TAP')]) === '65,66', `${s} ${disk.get('OLD.TAP')}`);
+}
+{ // A deep machine stack (many GO SUBs): MOVE copies byte by byte and stays inside the stack's 512 bytes.
+  const { m, disk } = fresh();
+  await enter(m, '10 {LET} n=n+1: {IF} n<70 {THEN} {GO SUB} 10');
+  await enter(m, '20 {IF} n=70 {THEN} {MOVE} "w:pretend.example/big.bin" {TO} "c:deep": {STOP}');
+  await enter(m, '{LET} n=0');
+  const below = () => Array.from({ length: 0x100 }, (_, i) => m.bus.peek(0x5F00 + i));
+  const before = below();
+  const s = await enter(m, '{GO TO} 10', 1500);
+  const got = disk.get('DEEP.TAP');
+  check('MOVE under 69 GO SUBs: 5,000 bytes right, nothing written under the stack', /STOP/.test(s) && got?.length === 5000 && got.every((v, i) => v === big[i]) && String(below()) === String(before), `${s} ${got?.length}`);
+}
+{ // The program's chosen handle ($D4) is put back.
+  const { m, disk } = fresh();
+  const chosenAfter = async (line, frames) => { m.added.net.write(0xD4, 2); const s = await enter(m, line, frames); return [m.added.net.read(0xD4), last(s)]; };
+  const got = [];
+  for (const line of ['{OPEN #}4,"w:pretend.example/hello.txt"', '{INPUT} #4;{LINE} a$', '{MOVE} "w:pretend.example/hello.txt" {TO} "c:d"', '{MOVE} "w:pretend.example/hello.txt" {TO} #4', '{CLOSE #}4', '{OPEN #}4,"w:pretend.example/nothing"', '{MOVE} "w:pretend.example/nothing" {TO} "c:d"']) got.push(await chosenAfter(line));
+  check('$D4 is the program\'s again after OPEN, INPUT, MOVE (done, failed, caught) and CLOSE', got.every(([d4]) => d4 === 2), JSON.stringify(got));
+}
+{ // No room for the channel record (INSERT's own "4", inside stock, after the fetch): the handle is not left taken.
+  // The room is taken away while the machine waits for the page: RAMTOP comes down to just above the calculator's stack.
+  let m = null;
+  SITE['https://pretend.example/full'] = () => {
+    const end = m.bus.peek(23653) + 256 * m.bus.peek(23654) + 20;
+    m.bus.cpuBus.write(23730, end & 0xFF); m.bus.cpuBus.write(23731, end >> 8);
+    return new Response('X');
+  };
+  const made = fresh();
+  m = made.m;
+  const tried = asked.length;
+  const s = last(await enter(m, '{OPEN #}4,"w:pretend.example/full"', 150));
+  check('OPEN # with no memory for its channel: 4, no handle or request left', /^4 Out of memory/.test(s) && asked.length === tried + 1 && openHandles(m) === 0 && made.web.open === 0, `${s} ${openHandles(m)} ${made.web.open}`);
+}
+{ // DISCARD in the page's storage host: with a store of its own and with a folder (the Pi's way).
+  for (const folder of [false, true]) {
+    const kept = new Map([['A.TAP', Uint8Array.of(1, 2)]]);
+    const backing = { write: async (n, b) => void kept.set(n, b), remove: async (n) => kept.delete(n),
+      ...(folder ? { read: async (n) => kept.get(n) ?? null, list: async () => ({ entries: [...kept].map(([name, b]) => ({ name, size: b.length })), free: 100 }) }
+        : { load: async () => [...kept] }) };
+    const host = await createDiskHost(backing);
+    const a = host.open('A.TAP', 'write'), b = host.open('B.TAP', 'write');
+    host.write(a.file, Uint8Array.of(3, 4, 5)); host.write(b.file, Uint8Array.of(6));
+    host.discard(a.file); host.discard(b.file);
+    const names = (await host.files()).map((e) => `${e.name}:${e.size}`).join();
+    check(`discard (${folder ? 'a folder' : 'the browser\'s store'}): the old file stays, the new one is not there, nothing written`,
+      names === 'A.TAP:2' && String([...await host.fileBytes('A.TAP')]) === '1,2' && kept.size === 1 && host.openFiles === 0, names);
+  }
 }
 { // Not found, other answers, size.
   const { m, web, disk } = fresh();
@@ -253,7 +356,7 @@ for (const [what, name, limits] of [['silence', 'never', { silenceMs: 50 }], ['s
   const refused = [
     'a.example:443', 'a.example:80/x', 'user@a.example', '@a.example', 'u:p@a.example', 'a.example.', 'a.example./x', '127.0.0.1.', 'a.example%2e',
     'localhost', 'localhost/x', 'x.localhost', 'LOCALHOST', 'printer.local', 'PC.LAN', 'router.lan/x', 'home.arpa', 'nas.home.arpa',
-    'router', 'intranet/x', '[::1]', '[2001:db8::1]/x', '[::ffff:127.0.0.1]',
+    'router', 'intranet/x', 'x.localdomain', 'db.internal', 'nas.home', 'wiki.intranet', 'a.corp', 'a.private', 'fritz.box', 'nas.fritz.box', '[::1]', '[2001:db8::1]/x', '[::ffff:127.0.0.1]',
     '127.0.0.1', '127.1', '127.0.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '10.1', '172.16.0.1', '172.31.255.255', '192.168.1.1',
     '169.254.169.254', '0.0.0.0', '0.1.2.3', '100.64.0.1', '192.0.0.1', '198.18.0.1', '224.0.0.1', '255.255.255.255',
     'a example', 'a.example/a b', ' a.example', 'a.example\t', 'a.example\r', 'a.example\x00', 'a.example/\x7f', 'a.example/`', 'a.exampl\xe9', 'a.example/\x90',
@@ -263,7 +366,8 @@ for (const [what, name, limits] of [['silence', 'never', { silenceMs: 50 }], ['s
   check(`every refused form is refused (${refused.length})`, passed.length === 0, JSON.stringify(passed.map((a) => [a, webUrl(a)])));
   const fine = { 'a.example': 'https://a.example/', 'A.Example/Path?q=1#f': 'https://a.example/Path?q=1#f', 'raw.githubusercontent.com/x/y/z.txt': 'https://raw.githubusercontent.com/x/y/z.txt',
     '8.8.8.8': 'https://8.8.8.8/', '172.32.0.1/x': 'https://172.32.0.1/x', '172.15.0.1': 'https://172.15.0.1/', '11.0.0.1': 'https://11.0.0.1/',
-    'a.example/~u/@x:1.': 'https://a.example/~u/@x:1.', 'localhost.example.com': 'https://localhost.example.com/', 'my.lan.example': 'https://my.lan.example/' };
+    'a.example/~u/@x:1.': 'https://a.example/~u/@x:1.', 'localhost.example.com': 'https://localhost.example.com/', 'my.lan.example': 'https://my.lan.example/',
+    'box.example': 'https://box.example/', 'myfritz.box': 'https://myfritz.box/', 'internal.example.com': 'https://internal.example.com/' };
   const wrong = Object.entries(fine).filter(([a, url]) => webUrl(a) !== url);
   check('public names and addresses pass, as https', wrong.length === 0, JSON.stringify(wrong.map(([a]) => [a, webUrl(a)])));
   const web = createWebHost({ fetch: pretendFetch });

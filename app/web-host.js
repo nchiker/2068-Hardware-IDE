@@ -20,7 +20,7 @@ const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const number = (dotted) => dotted.split('.').reduce((n, part) => n * 256 + Number(part), 0);
 const isPublic = (dotted) => NOT_PUBLIC.every(([first, bits]) => Math.floor(number(dotted) / 2 ** (32 - bits)) !== Math.floor(number(first) / 2 ** (32 - bits)));
 // Names that mean this computer or the home network.
-const HOME_NAME = /(^|\.)(localhost|local|lan|home\.arpa)$/;
+const HOME_NAME = /(^|\.)(localhost|local|lan|home\.arpa|localdomain|internal|home|intranet|corp|private|fritz\.box)$/;
 
 // What a program wrote after "w:" -> the https address to ask for, or null: refused.
 export function webUrl(address) {
@@ -42,6 +42,7 @@ export function webUrl(address) {
 // available false: there is no web here whatever the switch says (served by the Pi's bridge, which has no web route yet).
 export function createWebHost({ fetch = (...args) => globalThis.fetch(...args), available = true, silenceMs = SILENCE_MS, totalMs = TOTAL_MS } = {}) {
   let wanted = false;
+  let offs = 0;                                              // times switched off: a stream opened before one stays failed
   const live = new Set();
 
   // The request is over: nothing more of it is kept, and a fetch still running is stopped.
@@ -90,8 +91,9 @@ export function createWebHost({ fetch = (...args) => globalThis.fetch(...args), 
 
   const host = {
     available,
-    status: () => ({ on: wanted && available }),
+    status: () => ({ on: wanted && available, offs }),
     setOn(on) {
+      if (wanted && on !== true) offs++;
       wanted = on === true;
       if (!wanted) for (const request of live) end(request, NET_ERROR.off);
     },

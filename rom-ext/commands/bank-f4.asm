@@ -162,7 +162,7 @@ nopen:  push af
 
 ; ---- OPEN #n,"w:address" ----------------------------------------------------------------------------------------------
 ; From bank F3's OPEN door: HL = the text, C = its length (3 or more); on the stack the four registers the door saved,
-; then the stream's place in STRMS. A stream already in use: stock's J. A fourth web stream: J.
+; then the stream's place in STRMS. A stream already in use: stock's O (its own OPEN # report). A fourth web stream: J.
 openweb:
         push hl
         ld hl,10                ; past this and the four registers
@@ -206,7 +206,8 @@ openweb:
         ld a,NC_TEXT
         call nopen
         jr c,.fail
-        ld hl,8                 ; the stream's place, past the four registers
+        TRAPERR .nochan         ; no room for the channel ("4"): the handle is given up
+        ld hl,16                ; the stream's place, past the trap and the four registers
         add hl,sp
         ld e,(hl)
         inc hl
@@ -227,6 +228,7 @@ openweb:
         ld bc,BANK*256+NETLETTER
         ld de,NETDRV
         FARCALL 0,CHANOPEN
+        UNTRAP
         call nrest
         ld hl,8
         add hl,sp
@@ -242,6 +244,14 @@ openweb:
         pop af
         ld l,a
         GOSTOCK RAISE
+.nochan:
+        ld b,NCUR
+        call getvar
+        call nchoose
+        ld a,NC_ABORT
+        call ncmd
+        call nrest
+        RERAISE
 .nodev: ld l,REPORTJ
         GOSTOCK RAISE
 .stock: pop hl

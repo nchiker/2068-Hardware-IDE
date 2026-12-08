@@ -80,6 +80,11 @@ check('off: OPEN # is J, and the browser asked for nothing', await screenHas('J 
 await browser.click('#network');
 check('a click ticks it: on, and the page says so', await ticked() === true && await on() === true && (await message()) === 'Network on: programs can use the network.', await message());
 check('... and the keyboard is the 2068\'s again', await browser.evaluate(`document.activeElement === document.body`));
+await browser.click('#network-text'); await sleep(200);                       // the words, not the box
+await browser.key(' ', 'Space', { text: ' ' }); await sleep(200);             // a Space meant for the 2068
+check('a click on the words turns it off, and a Space after it does not turn it on again', await ticked() === false && await on() === false
+  && await browser.evaluate(`document.activeElement === document.body`));
+await browser.click('#network-text'); await sleep(200);
 await type('{OPEN #}4,"w:pretend.example/hello.txt"');
 check('on: OPEN # is 0 OK', await screenHas('0 OK'), await screen());
 await type('{INPUT} #4;a$');

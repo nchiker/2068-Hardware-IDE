@@ -155,7 +155,7 @@ const TESTS = {
   // Step N (docs/NETWORK_PLAN.md): the network part, registers $D0-$DF, with pretend hosts. No test reaches the internet.
   'net-part': test(TYPED),
   // The web ("w:") typed with real keys over a pretend fetch; and the Network tick and the browser's fetch in the page.
-  'web': test([...TYPED, 'app/web-host.js']),
+  'web': test([...TYPED, 'app/web-host.js', 'app/disk-host.js']),
   'web-lab': { ...test(PAGE), group: BROWSER },
   // The shipped roms/commands.bin is the build of the sources.
   'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),

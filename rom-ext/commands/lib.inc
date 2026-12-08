@@ -103,6 +103,34 @@ SLOTREG   equ $10               ; + slot number: the low byte
 HIGHREG   equ $38               ; + slot number: the high byte, written first
 MARGIN    equ 128               ; room kept clear on each side of the stack pointer
 
+; Catching an error that stock raises (it never comes back to a bank by itself): ERR_SP is pointed at a frame that returns
+; through door 2 (RETURNDOOR) to `recover` in this bank. TRAPERR and UNTRAP lose HL and leave 4 words on the stack between
+; them. At `recover` the report is in ERR_NR and the stack holds the old ERR_SP: tidy up (the stack balanced), then RERAISE.
+ERRSP     equ $5C3D
+        MACRO TRAPERR recover
+        ld hl,(ERRSP)
+        push hl
+        ld hl,recover
+        push hl
+        ld hl,BANK
+        push hl
+        ld hl,RETURNDOOR
+        push hl
+        ld (ERRSP),sp
+        ENDM
+        MACRO UNTRAP
+        pop hl
+        pop hl
+        pop hl
+        pop hl
+        ld (ERRSP),hl
+        ENDM
+        MACRO RERAISE
+        pop hl
+        ld (ERRSP),hl
+        ld sp,hl                ; on top: the handler stock would have gone to
+        jp leave
+        ENDM
 ; Push a constant, keeping HL and the flags.
         MACRO PUSHC value
         push hl

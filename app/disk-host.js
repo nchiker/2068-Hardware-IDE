@@ -124,6 +124,15 @@ export async function createDiskHost(backing, { capacity = CAP_BYTES } = {}) {
       else forget(entry.name);
       return result;
     },
+    // DISCARD: nothing of this opening is kept. (A FLUSH before it has kept what it kept.)
+    discard(file) {
+      const entry = opened.get(file);
+      if (!entry) return true;
+      opened.delete(file);
+      inner.discard(file);
+      forget(entry.name);
+      return true;
+    },
     erase(name) {
       if (!media()) return { error: ERROR.noMedia };
       if (inner.status().readOnly) return { error: ERROR.readOnly };

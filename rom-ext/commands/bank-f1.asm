@@ -193,7 +193,6 @@ SYSHIGH   equ $FF               ; system RAM: bank $FF00
 VIDEOBANK equ $E0               ; video memory, 8K at a time
 VRECINDEX equ $5B
 VRECDATA  equ $5C
-ERRSP     equ $5C3D
 ERRNR     equ $5C3A
 TVFLAG    equ $5C3C
 TOKSCREEN equ $AA               ; SCREEN$

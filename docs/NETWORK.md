@@ -8,10 +8,13 @@ tried against a real web site: every test answers its own requests.
 | Line | Does |
 |---|---|
 | `OPEN #4,"w:host/path"` | fetch `https://host/path`; waits until the whole file is here |
-| `INPUT #4;a$` | a line at a time: LF and CR LF are ENTER, a byte over 127 is `?`, the end is **8 End of file** |
+| `INPUT #4;LINE a$` | a line at a time: LF and CR LF are ENTER, TAB a space, any other byte under 32 or over 127 `?`; the end is **8 End of file** |
 | `MOVE "w:host/path" TO "c:name"` | the file byte for byte; also `TO "m:name"` and `TO #n` |
 | `CLOSE #4` | done |
 
+- Use `LINE`: `INPUT #4;a$` wants a string as typed, so a quote mark in the file is an error. `INPUT #4;n` works out the
+  line as stock `INPUT` does, so a received line may name the program's variables.
+- A `MOVE` that fails or is stopped leaves the destination file as it was (storage command DISCARD).
 - The address is any string up to 255 characters, `w:` included, so a long one goes in a variable.
 - Three web streams at once (`MOVE` has a handle of its own).
 - **J** : network off, a refused address, any answer but 200, 404 and 410, a redirect, no answer for 15 s, 60 s in
@@ -23,7 +26,7 @@ tried against a real web site: every test answers its own requests.
 ## The switch
 A "Network" tick on the lab panel (Machine tab). Off at first, kept by the browser. No machine file, tape, demo or
 2068 program can set it; "Stock machine" leaves it. Switching off stops what is being fetched, and a stream that was
-open gives **J** until it is closed. A machine built without the page (tests, boot checks, benchmarks) is always off.
+open gives **J** until it is closed, also if the switch is on again by then. A machine built without the page (tests, boot checks, benchmarks) is always off.
 **Served by `tools/pi-bridge.py` the tick is disabled and `w:` is J:** the bridge's web route (N4) is not built, and the
 page's own fetch is not used there, since the Pi's switch is to be the bridge's.
 
@@ -32,7 +35,7 @@ page's own fetch is not used there, since the Pi's switch is to be the bridge's.
 - Refused, as typed: a port, `user@`, an IPv6 literal, `%` in the host, a dot at the end of the host, an empty host,
   a backslash, spaces, control bytes and anything outside ASCII (the 2068's `£`, code 96, and `©`, code 127, too).
 - Refused, after parsing (`127.1` is `127.0.0.1`): `localhost`, names ending `.localhost`, `.local`, `.lan`,
-  `.home.arpa`; names with no dot; any IPv4 address that is private, loopback, link-local, shared (100.64/10),
+  `.home.arpa`, `.localdomain`, `.internal`, `.home`, `.intranet`, `.corp`, `.private`, `fritz.box` and below it; names with no dot; any IPv4 address that is private, loopback, link-local, shared (100.64/10),
   reserved or multicast.
 - **A page cannot see what a name resolves to.** A public-looking name that points at a home device is still sent the
   request, though the answer may be hidden. A browser also adds its own headers: `Origin` (the lab's address),

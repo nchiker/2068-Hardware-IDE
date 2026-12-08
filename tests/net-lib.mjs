@@ -8,11 +8,11 @@ export const bytesOf = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0) & 
 // piece. piece: the most bytes of one read. stallAfter: after that many reads nothing more ever comes. log: what was asked for and what was closed.
 export function createPretendWeb(pages = {}, { openDelay = 0, readDelay = 0, piece = 256, failRead = 0, stallAfter = Infinity } = {}) {
   const log = { asked: [], closed: 0, live: new Set() };
-  let power = true;
+  let power = true, offs = 0;
   return {
     pages, log,
-    setOn(value) { power = !!value; },
-    status: () => ({ on: power }),
+    setOn(value) { if (power && !value) offs++; power = !!value; },
+    status: () => ({ on: power, offs }),
     web(address) {
       const request = { address, wait: openDelay, pause: readDelay, at: 0, reads: 0 };
       log.asked.push(address);
