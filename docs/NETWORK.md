@@ -1,9 +1,9 @@
 # The network: what is built (step N; INVENTED)
 
 The plan is `NETWORK_PLAN.md`. **Built so far: the part, `w:` (the web, read only) and `n:` (other machines) in the
-simulator (N1-N3), and the Pi's bridge routes with `pi-kit.mjs net` (N4).** **Not tried on a Pi 400.** Nothing here has
-been tried against a real web site or between two computers: every test answers its own requests, and the machines
-linked are windows of one browser, programs of one test, or two bridges on one computer.
+simulator (N1-N3), and the Pi's bridge routes with `pi-kit.mjs net` (N4).** Every test answers its own requests, and the
+machines the tests link are windows of one browser, programs of one test, or two bridges on one computer. The "Network"
+demo has run between this computer and the Pi 400 over Wi-Fi (2026-12-08; "Demo and speed").
 
 ## What a program does: the web
 | Line | Does |
@@ -164,7 +164,7 @@ address rules and the time and size limits are the host's, in real time. The pag
 | Form | Web | Other machines |
 |---|---|---|
 | Simulator (`node tools/serve.mjs`, or any plain web server) | the page's `fetch`, built | other windows of the same browser (`BroadcastChannel`, numbers by the Web Locks API), built |
-| Pi 400, or a computer running the bridge with `--net` | the bridge's `/pi/web`, built | UDP on the home network through the bridge, built; **not tried between two computers** |
+| Pi 400, or a computer running the bridge with `--net` | the bridge's `/pi/web`, built | UDP on the home network through the bridge, built; the "Network" demo ran between a computer and the Pi 400 over Wi-Fi (2026-12-08) |
 | FPGA | not designed | not designed |
 
 "2nd machine" on the Machine tab opens a second window, past the start screen. If the network is off or the ROM is not
@@ -181,12 +181,23 @@ windows), `tests/bridge-net.mjs` (a pretend https site and two bridges on this c
 `tests/pi-trial.mjs` (`net on|off`, the kiosk's start), `tests/network-demo.mjs` (the demo on two machines).
 
 ## Demo and speed (step N5)
-**Demo "Network"** (Demos tab; `demos/network.bas`): reads a short text with `w:`, asks for "2nd machine", sends it a
-line and a picture, and shows its answer. The demo asks before the network is turned on. The second window runs the
-other half by itself. The lab writes `c:netdemo`: which half this machine is, and where the text is.
+**Demo "Network"** (Demos tab; `demos/network.bas`): both machines run the same program and read a short text with `w:`.
+Each finds the other by lines to `n:0` carrying a random token, so either can start first. The lower number sends a line
+and a picture, the other answers. Each side reads the other's end mark, so a rerun without a reset works. The demo asks
+before the network is turned on. `c:netdemo` holds only the web address.
 The text is `demos/network.txt`: the lab's own copy when the lab is on a public https address, else the project's
 public one (`https://nchiker.github.io/2068-Hardware-IDE/demos/network.txt`), since a program may not reach this computer.
-No test reaches the internet, and the demo has not read the real public file.
+No test reaches the internet.
+
+**A computer and the Pi 400** (network on at both):
+- On the computer: `python3 tools/pi-bridge.py --net --open`, Demos tab, Network. A plain browser page or the public site
+  cannot reach the Pi.
+- On the Pi, with a `*` commands setup saved (`pi-kit.mjs machine`): `LOAD "c:network"`. `c:network` gets onto the Pi
+  once the demo has been started there (`pi-kit.mjs show network`); the card has it now.
+
+Run over Wi-Fi 2026-12-08, both start orders: worked (the first successful link between two computers). The computer
+side was headless Chrome through the bridge; the Pi side was a demo start, or `LOAD "c:network"` typed by key matrix
+through the debug port, not its physical keyboard.
 
 **Speed** (`node tests/net-speed.mjs`; the 2068's own time at 1x, with a network and web that answer at once, so a real
 one adds to it; not tried on a Pi 400):

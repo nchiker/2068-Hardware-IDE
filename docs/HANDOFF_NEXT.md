@@ -2,16 +2,21 @@
 
 ## Where it stands (2026-12-08, after step N)
 - **Networking (step N) is built, reviewed twice and pushed** (`NETWORK.md`, `NETWORK_END_REVIEW.md`): `w:` reads the
-  web, `n:` links machines, the "Network" demo. Not tried between two computers.
+  web, `n:` links machines, the "Network" demo.
+- **Network demo between two computers (`b610c53`):** this computer and the Pi 400 over Wi-Fi, both start orders: worked
+  (`NETWORK.md`, "Demo and speed").
+- **The Pi powers on as the setup saved from the lab (`c6b8fe8`).** Owner: "The Pi should power on with the setup
+  selected from the lab and be built from that." Lab "Save machine", then `node tools/pi-kit.mjs machine`. Tried on the
+  Pi with a trial `*` commands setup from a cold restart: worked; that setup was then removed. **The owner has not yet
+  saved a setup for the Pi,** so it powers on as the stock 2068. The card image build must do the same (not built).
+- Found: the Pi's browser storage is read-only (overlay), so settings chosen on the Pi are lost at power-off.
+- The owner said the typed test they were asked for works.
 - Demo text: the Network caption shows `OPEN #5,"w:": INPUT #5;LINE a$`; Speed at 1x says the faster speeds are in the
   browser lab (owner chose rewording).
 - `page` and `pi-demos` now run alone. `--everything` on this work: 109 of 112; the 3 failures were from the new demo
   text, fixed, then those and the affected tests passed (`--everything` not rerun whole).
-- **Pi 400:** the card has `2154524`, network on. On `6fa6389` the `network` and `speed` demos ran at 100%, no throttling
-  (`measurements/pi400-demos-network-speed-2026-12-08.md`). The Network demo's web part read the public file there; its
-  two-machine half was not run.
-- **Open, needs the owner's choice:** on the Pi the Network demo then says "Now press: 2nd machine (on the Machine tab)",
-  but the kiosk has no panel, so it waits there.
+- **Pi 400:** the card has `c6b8fe8`, network on. Everything is pushed. On `6fa6389` the `network` and `speed` demos ran at 100%, no throttling
+  (`measurements/pi400-demos-network-speed-2026-12-08.md`). The Network demo's web part read the public file there.
 - The bridge printed a BrokenPipeError traceback when the page dropped a link poll; fixed in `2154524`. Not yet checked
   on the Pi that it is gone.
 - The public site (GitHub Pages) publishes `main`.

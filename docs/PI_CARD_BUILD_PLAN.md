@@ -15,6 +15,8 @@ and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUIL
 4. Run `tools/pi-kiosk-setup.sh` inside the image (ARM64 chroot through `qemu-user-static`, clean environment `env -i`).
    `MODULES=most` while building, then `update-initramfs -u -k all`.
 5. Put the committed lab on the boot partition.
+   The image takes the lab setup the same way as the card (2026-12-08): `ts2068-machine.json` on the boot partition
+   (`pi-kit.mjs machine`; not built here).
 6. Clean up: stock `resolv.conf`; empty `/var/log`, `/var/cache/apt`, `/tmp`; zero the free space (`zerofree`).
 7. Check the image, compress it into `out/`, save the installed package list beside it.
 

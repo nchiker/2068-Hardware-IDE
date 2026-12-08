@@ -28,6 +28,10 @@ all of it (the kiosk-settings difference too: before the first copy expect the `
 (about half an hour; a foreground command stopped by the tool's time limit can leave debugging on until `off`); give `copy`,
 `back` and `off` a 10-minute limit (a restart is waited for up to 5 minutes).
 
+Power-on setup (added 2026-12-08): lab "Save machine", then `node tools/pi-kit.mjs machine` (newest
+`~/Downloads/*.ts2068.json`, or a named file; `machine off` = stock 2068). Kept as `/boot/firmware/ts2068-machine.json`
+through later copies; own-ROM setups are refused.
+
 If line 8 or 9 fails, lines 1-7 and "If bad" still work: `node tools/pi-kit.mjs off` (or the plug) ends debugging.
 
 Lines 4 and 5 were typed with real key events in headless Chrome on this computer (`tests/page.mjs`), not on a Pi's keyboard.
