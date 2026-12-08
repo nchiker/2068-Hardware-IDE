@@ -117,6 +117,7 @@ const TESTS = {
   'demo-listings': test([...TYPED, 'demos']),
   'motion': test([...TYPED, ...tapes('motion')]),
   'manual-motion': test([...TYPED, 'manual/index.html']),
+  'manual-words': test([...TYPED, 'manual/index.html']),
   'motion-words': test(TYPED),
   // Step G (docs/STEP_G_PLAN.md): the "*" words give the same as before the fast number paths (recorded from the ROM of af9e464).
   // The step F fresh review's fixes (M1 sprite go, L1 stack, L3 shape and the view), step G.

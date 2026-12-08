@@ -47,7 +47,11 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#scroll">*SCROLL</a>
 <a href="#pan">*PAN</a>
 <a href="#save">*SAVE</a>
-<a href="#load">*LOAD</a><br>
+<a href="#load">*LOAD</a>
+<a href="#tape">*TAPE</a>
+<a href="#speed">*SPEED</a>
+<a href="#sound">*SOUND</a>
+<a href="#functions">@ functions</a><br>
 <b>Motion:</b>
 <a href="#m-draw">*DRAW</a>
 <a href="#m-show">*SHOW</a>
@@ -92,7 +96,7 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 </table>
 <p>Examples are lines to type. Type a line without a number to run it at once. Type a line with a number to keep it.</p>
 <p><span class="not-yet">Not yet</span> marks what is planned and not built. <b>Not tried on a Pi 400</b> is said where it is true.
-Every example and every report here was run in the simulator for this page. The speed numbers, the "byte for byte" claim and the tape times come from the project's test files, not from this page: they say so. Nothing was run on a Pi 400.</p>
+Every example and every report here was run in the simulator for this page. The speed numbers, the "byte for byte" claim and the tape times come from the project's test files, not from this page: they say so. On a Pi 400 the lab's speed page and demos have been run (2026-12-07 and 12-08), and <code>*STORE</code> and <code>*FETCH</code> typed once; the examples on this page were not run there, and nothing of the network was.</p>
 
 <h2 id="start">Getting started</h2>
 <ul>
@@ -155,7 +159,7 @@ CLS
 <pre class="syn">*GET n</pre>
 <p>Brings the screen back from bank <i>n</i>.</p>
 <p><b>Limits.</b> A bank that <code>*PUT</code> has not filled: <b>8 End of file</b>. The screen is not changed. Same limits as <code>*PUT</code>: <b>J</b> for a bank not fitted (15 is the last with 128K), <b>B</b> for 256 or more.</p>
-<p>60 <code>*GET</code> in a loop take about 0.6 s at 1x in the simulator (the copy is done by the DMA). Not tried on a Pi 400.</p>
+<p>60 <code>*GET</code> in a loop take about 0.6 s at 1x in the simulator (the copy is done by the DMA). The Flip book demo, which uses <code>*GET</code>, ran at full speed on a Pi 400; this time was not measured there.</p>
 <pre>*GET 7</pre>
 <p>On a fresh machine this reports <b>8 End of file</b>.</p>
 
@@ -193,7 +197,7 @@ CLS
 <p><b>Limits.</b> bank and address are as in <a href="#dma"><code>*DMA</code></a> (254, fill, is for <code>*FETCH</code> only). Only the bytes are kept: your program remembers where. A variable never changes size, so <code>DIM</code> it first. A name is one letter. No variable: <b>2 Variable not found</b>. A row that is not there, or a row of a simple string: <b>3 Subscript wrong</b>. A negative subscript, or one over 65535: <b>B Integer out of range</b>. <b>B</b> and <b>J</b> as <code>*DMA</code>. A refused command moves nothing. Slices such as <code>a$(1 TO 2)</code> are not taken.</p>
 <pre>DIM N$(32): LET N$="VEGA": *STORE 0,0,N$
 LET N$="": *FETCH 0,0,N$: PRINT N$</pre>
-<p>The name comes back.</p>
+<p>The name comes back (also typed on a Pi 400, 2026-12-08).</p>
 
 <h3 id="fetch">*FETCH</h3>
 <pre class="syn">*FETCH bank,address,v</pre>
@@ -232,7 +236,7 @@ INK 200
 A full window scrolls on its own, with no "scroll?" (as on the QL).
 <code>INPUT #n</code> is not built: <b>J Invalid I/O device</b>.
 <code>NEW</code> and <code>*MODE</code> close windows. <code>RUN</code> and <code>CLEAR</code> keep them open (<code>LOAD</code> not run here).
-Printing to a window: 300 lines of 30 letters took 529 frames in mode 2 and 528 in mode 5 (<code>tests/scld2-window-speed.mjs</code>); it took 674 before step D4. Not tried on a Pi 400.
+Printing to a window: 300 lines of 30 letters took 529 frames in mode 2 and 528 in mode 5 (<code>tests/scld2-window-speed.mjs</code>); it took 674 before step D4. These times were not measured on a Pi 400 (the Video from BASIC demo, which uses a window, ran there).
 In modes 3 to 6 the main screen's text and drawing (<code>PRINT</code>, <code>PLOT</code>, <code>DRAW</code>, <code>CIRCLE</code>, <code>CLS</code>) keep out of every open window: the chip draws nothing in its cells (tested).</p>
 <pre>*MODE 2
 *WINDOW #4,2,2,16,6
@@ -300,7 +304,7 @@ PRINT #4;"ONE"
 LOAD "c:name" [CODE [a] | SCREEN$ | DATA v()]
 VERIFY "c:name" ...   MERGE "c:name"</pre>
 <p>The stock words, with a name that starts <code>c:</code>, use a file on the storage card (the Media tab has the files). <code>c:hi</code> is <code>HI.TAP</code>; a name with a dot is taken as typed; 8 letters at most. The file is a tape on disk, so stock <code>LOAD</code> from a tape deck reads a file <code>SAVE</code> wrote, and <code>LOAD "c:game"</code> reads a stock .TAP. A <code>c:</code> SAVE does not ask <i>Start tape</i> and does not wait. <code>t:</code> is the tape and a name with no prefix is the tape. <code>m:</code> (RAM disk) gives <b>J</b> for now.</p>
-<p><b>Limits.</b> No such file: <b>F Invalid file name</b>. No card: <b>J Invalid I/O device</b>. End of the file under <code>LOAD</code>: <b>R Tape loading error</b>. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>; a file being saved keeps the part flushed. A file of several blocks is read as a tape by the program's own <code>LOAD ""</code>. Not tried on a Pi 400.</p>
+<p><b>Limits.</b> No such file: <b>F Invalid file name</b>. No card: <b>J Invalid I/O device</b>. End of the file under <code>LOAD</code>: <b>R Tape loading error</b>. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>; a file being saved keeps the part flushed. A file of several blocks is read as a tape by the program's own <code>LOAD ""</code>. The Files on c: demo ran on a Pi 400; the limits above were not tried there.</p>
 <pre>10 PRINT "HI"
 SAVE "c:hi"
 NEW
@@ -324,7 +328,7 @@ PRINT PEEK 40000</pre>
 
 <h3 id="open">OPEN # and CLOSE #</h3>
 <pre class="syn">OPEN #n,"c:name"      OPEN #n,"c:+name"      CLOSE #n</pre>
-<p>Stock's own words. A name that starts <code>c:</code> is a file: it is read if it exists, otherwise made; <code>c:+name</code> adds to the end. <code>.TAP</code> is added when the name has no dot, so <code>c:log</code> is <code>LOG.TAP</code> (<code>ERASE "c:log"</code> finds it). Then <code>PRINT #n</code>, <code>INPUT #n</code> and <code>LIST #n</code> use the file. A file open for reading gives <b>J</b> to <code>PRINT #</code>, one open for writing gives <b>J</b> to <code>INPUT #</code>; the end of a file gives <b>8 End of file</b>; a full disk gives <b>4</b>; a stream that is open gives <b>O</b>. Three files at most. BREAK is CAPS SHIFT and SPACE. <code>NEW</code> closes a file and loses what it had not yet written; <code>CLOSE #n</code> saves it. Not tried on a Pi 400.</p>
+<p>Stock's own words. A name that starts <code>c:</code> is a file: it is read if it exists, otherwise made; <code>c:+name</code> adds to the end. <code>.TAP</code> is added when the name has no dot, so <code>c:log</code> is <code>LOG.TAP</code> (<code>ERASE "c:log"</code> finds it). Then <code>PRINT #n</code>, <code>INPUT #n</code> and <code>LIST #n</code> use the file. A file open for reading gives <b>J</b> to <code>PRINT #</code>, one open for writing gives <b>J</b> to <code>INPUT #</code>; the end of a file gives <b>8 End of file</b>; a full disk gives <b>4</b>; a stream that is open gives <b>O</b>. Three files at most. BREAK is CAPS SHIFT and SPACE. <code>NEW</code> closes a file and loses what it had not yet written; <code>CLOSE #n</code> saves it. The Files on c: demo ran on a Pi 400; the limits above were not tried there.</p>
 <pre>OPEN #4,"c:log"
 PRINT #4;"HELLO"
 CLOSE #4
@@ -382,8 +386,50 @@ FORMAT "m:";0</pre>
 <p>Lets go of a file that is acting as the tape (after <code>LOAD "c:game"</code> of a file of several blocks, if the game did not read it all).</p>
 <pre>*TAPE</pre>
 
+<h3 id="speed">*SPEED</h3>
+<pre class="syn">*SPEED [n]</pre>
+<p>Runs the processor at <i>n</i> times a real 2068: 1, 2, 4 or 8. <code>*SPEED</code> alone goes back to the speed chosen in the app (Machine tab, Processor). Invented: a TS2068 has one speed.</p>
+<p><b>Limits.</b> Any other number: <b>B Integer out of range</b>. A number above the app's speed gives the app's speed, with no report. <code>NEW</code> goes back to the app's speed. <code>BEEP</code>, the key click and tape stay at a 2068's speed; a program's own timing loops run faster. <code>PAUSE</code> and the frame counter do not change.</p>
+<p>With Processor at 8x, type the line, then <code>*SPEED 1</code> and <code>GO TO 10</code>, then <code>*SPEED 8</code> and <code>GO TO 10</code> again:</p>
+<pre>10 POKE 23672,0: FOR i=1 TO 500: NEXT i: PRINT PEEK 23672
+*SPEED 1
+GO TO 10
+*SPEED 8
+GO TO 10
+*SPEED</pre>
+<p>It prints the frames the loop took: 156 frames at <code>*SPEED 1</code> and 23 at <code>*SPEED 8</code> in the simulator. Not 8 times: memory shared with the video chip waits at any speed. The Speed demo ran on a Pi 400 at full rate (2026-12-08); these counts were not taken there.</p>
+
+<h3 id="sound">*SOUND</h3>
+<pre class="syn">*SOUND chip,register,value[;register,value]...</pre>
+<p>Writes a sound chip's registers as <code>SOUND</code> does. Chip 1 is the 2068's own; chip 2 is a second one that comes with these commands (invented).</p>
+<p><b>Limits.</b> chip 1 or 2, register 0 to 15, value 0 to 255, else <b>B Integer out of range</b> (pairs before the bad one are written). Stricter than <code>SOUND</code>. Every report silences both chips, so a <code>*SOUND</code> typed alone is heard only while its line runs; keep the line going, as here. <code>NEW</code> silences both. The Two chips demo ran on a Pi 400 and made sound as far as the page can tell; nobody listened through the monitor.</p>
+<pre>*SOUND 2,0,254;1,0;7,62;8,15: PAUSE 60</pre>
+<p>A tone from the second chip for a second.</p>
+
+<h3 id="functions">The @ functions</h3>
+<pre class="syn">@name     or     @name(n)</pre>
+<p>A number the machine knows, written straight after <code>@</code> (Symbol Shift + 2; on a PC type <code>@</code>) wherever a number can stand. Invented.</p>
+<table>
+<tr><th>Written</th><th>Gives</th></tr>
+<tr><td><code>@SPEED</code></td><td>the processor speed in use: 1, 2, 4 or 8</td></tr>
+<tr><td><code>@MAX</code></td><td>the highest speed: the one chosen in the app</td></tr>
+<tr><td><code>@BANKS</code></td><td>added 8K banks of memory: 0, 16, 64 or 224</td></tr>
+<tr><td><code>@FRAMES</code></td><td>the frame counter, 60 a second</td></tr>
+<tr><td><code>@HIT(n,m)</code></td><td>1 if sprites n and m overlap now, else 0</td></tr>
+<tr><td><code>@TOUCH(n)</code></td><td>what sprite n has touched since last asked: 0 nothing, 1 a sprite, 2 the picture, 3 both</td></tr>
+</table>
+<p><b>Limits.</b> A wrong number: <b>B Integer out of range</b> (sprites are 0 to 63). A name that is not here: <b>Nonsense</b>. <code>@HIT</code> and <code>@TOUCH</code> need the SCLD 2 in modes 1 to 6, else <b>J Invalid I/O device</b>. A touch is noticed up to two frames after <code>*SPRITE</code>, so <code>PAUSE 2</code> first. The Ask the machine demo ran on a Pi 400 (2026-12-08).</p>
+<pre>PRINT @MAX;" ";@SPEED;" ";@BANKS
+LET t=@FRAMES: PAUSE 30: PRINT @FRAMES-t
+*SPEED @MAX
+*MODE 2
+PAPER 0: INK 6: *BOX 0,0,16,16: *SHAPE 0,0,0: CLS
+*SPRITE 1,40,40,0: *SPRITE 2,48,40,0: PAUSE 3
+PRINT @HIT(1,2);" ";@TOUCH(1)</pre>
+<p>The last line prints <code>1 1</code>: the two squares overlap, and sprite 1 has touched a sprite.</p>
+
 <h2 id="motion">Motion: two pictures, the camera, sprites</h2>
-<p>Step F. All of these need the SCLD 2 in modes 1 to 6; in mode 0 or without it they report <b>J Invalid I/O device</b>. They are the project's own design and none of it is a real chip's. Each is a <code>*</code> statement. Against a plain <code>LET</code> (2.2 ms) in the same loop each statement adds: <code>*DRAW</code> 1.5 ms, <code>*SHOW</code> 1.6, <code>*HIDE</code> 1.3, <code>*CAMERA</code> 2.8, <code>*TOUCH</code> 3.0, <code>*HIT</code> 2.2, <code>*SPRITE</code> 2.8 with four plain numbers and 3.9 with a variable. <b>The numbers must be written plainly to get these costs:</b> a number with a space after it (<code>*SPRITE 0 ,5,6</code>), a sign, a bracket or an operator (<code>*SPRITE 0,I+1,6</code>) goes the slow way. It gives the same result but costs about 1 ms more each, and a variable about 1 ms more than a number. A game loop of a dozen statements still spends most of its time in BASIC itself. Measured in the simulator, <code>tests/fast-speed.mjs</code>. <b>Not tried on a Pi 400.</b></p>
+<p>Step F. All of these need the SCLD 2 in modes 1 to 6; in mode 0 or without it they report <b>J Invalid I/O device</b>. They are the project's own design and none of it is a real chip's. Each is a <code>*</code> statement. Against a plain <code>LET</code> (2.2 ms) in the same loop each statement adds: <code>*DRAW</code> 1.5 ms, <code>*SHOW</code> 1.6, <code>*HIDE</code> 1.3, <code>*CAMERA</code> 2.8, <code>*TOUCH</code> 3.0, <code>*HIT</code> 2.2, <code>*SPRITE</code> 2.8 with four plain numbers and 3.9 with a variable. <b>The numbers must be written plainly to get these costs:</b> a number with a space after it (<code>*SPRITE 0 ,5,6</code>), a sign, a bracket or an operator (<code>*SPRITE 0,I+1,6</code>) goes the slow way. It gives the same result but costs about 1 ms more each, and a variable about 1 ms more than a number. A game loop of a dozen statements still spends most of its time in BASIC itself. Measured in the simulator, <code>tests/fast-speed.mjs</code>. These costs were not measured on a Pi 400; the Motion demo ran at full speed there.</p>
 <p>The examples in this part are typed, line by line, by <code>tests/manual-motion.mjs</code>, and each line must report <b>0 OK</b>. What they show on the screen is checked in <code>tests/motion-words.mjs</code>.</p>
 
 <h3 id="m-draw">*DRAW</h3>
@@ -578,7 +624,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <li>A program with its own interrupt mode 2 table, or code in slot 4, 5 or 6, could crash during <code>*PUT</code> or <code>*GET</code>. Not tested.</li>
 <li>Not covered: tape, printer or the second display file during a command; cartridges; memory nearly full.</li>
 <li>A command that runs long must watch <code>BREAK</code> itself. None is that long now.</li>
-<li><b>Nothing here has been tried on a Pi 400</b> except the speed test of step D1. Top speeds are optional there.</li>
+<li><b>On a Pi 400:</b> the speed page and the demos ran at a real 2068's speed (2026-12-07 and 12-08; what the monitor showed, the sound as heard and the Pi's keys were not judged by those runs). <code>*STORE</code> and <code>*FETCH</code> were typed there once. <b>The network has not been tried on a Pi.</b> Top speeds are optional there.</li>
 <li>Nothing has been designed in an FPGA. Each device has a "how it could be built" note in <code>docs/COMMANDS.md</code>.</li>
 </ul>
 
