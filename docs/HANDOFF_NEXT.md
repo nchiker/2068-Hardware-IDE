@@ -1,14 +1,16 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
-## Where it stands (2026-12-08)
-- `*store` and `*fetch` are built, reviewed (`STORE_FETCH_PLAN.md`) and part of the "Added memory" demo. `dma` was
-  merged into `main`; both pushed at `a263909`. Work continues on either; they were the same at the merge.
-- Full run: 101 passed, `page` and `pi-demos` failed under `--jobs 4` and passed alone. `pi-demos` has failed in three
-  parallel runs; it probably belongs with the tests that run alone (not changed).
-- **Pi 400:** build `a263909` is on the card. All 12 demos at 100% speed with no sound gaps, and `*store`/`*fetch`
-  typed by key events worked (`measurements/pi400-demos-store-fetch-2026-12-08.md`). Not typed on its own keyboard.
-- Owner saw the "Added memory" demo (2026-12-08): no issue with its length. Still the owner's: typed test
-  `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` then `LET n$="": *fetch 0,0,n$: PRINT n$`.
+## Where it stands (2026-12-08, after step N)
+- **Networking (step N) is built, reviewed twice and pushed** (`NETWORK.md`, `NETWORK_END_REVIEW.md`): `w:` reads the
+  web, `n:` links machines, the "Network" demo. Not tried against a real web site by a test, between two computers or on a
+  Pi 400.
+- `--everything` on `e2eb25a`: `page` and `pi-demos` failed under `--jobs 4` and passed alone (as in earlier runs; they
+  probably belong with the tests that run alone, not changed).
+- **Pi 400:** the card still has `a263909` (before networking); on it the 12 demos and `*store`/`*fetch` passed
+  (`measurements/pi400-demos-store-fetch-2026-12-08.md`).
+- The public site (GitHub Pages) now publishes `main`.
+- Asked, not answered: make the lab check for newer ROM and demo files, so a cached ROM cannot meet a newer demo.
+- Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
@@ -16,7 +18,7 @@
    Opus review of the plan. Settle: names for the web and for another machine, long addresses, what `INPUT #` and
    `MOVE` do with a web file, how two machines connect in the browser, Pi 400 and FPGA, and what a downloaded program
    may reach (`PI_HARDWARE.md`). `CHANNELS_STUDY.md` has the Sinclair and QL forms.
-   **Planned and reviewed 2026-12-08 (`NETWORK_PLAN.md`); N1 and N2 (`w:`) built and reviewed; `n:` next.**
+   **Planned and reviewed 2026-12-08 (`NETWORK_PLAN.md`); Done 2026-12-08.**
 2. **DMA to and from devices** (owner, 2026-12-08): files first (`MOVE`, `SAVE`, `LOAD`; the Z80's byte loop limits `MOVE`
    today), then network copies. The DMA's place 3 is kept for devices; nothing is designed behind it.
 3. **A word that moves many sprites from a table** in one statement (owner, 2026-12-08). Not designed.
