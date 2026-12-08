@@ -27,7 +27,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
 | DMA | block copies between memory, banks, video memory and devices, without the processor | `*dma`, `*put`, `*get`, `*store`, `*fetch`; machine code | built (step M, `DMA.md`); devices later |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
-| Network | files from the web | `*fetch "url"` (shares the name with the memory word) | allowed (fetch only); planned |
+| Network | files from the web; linking machines | channels: `OPEN #`, `MOVE` (4.9) | allowed; planned |
 | Sound | a second sound chip | `*sound` | built (step I) |
 | Speed | 1x to 8x, set by software | `*speed` | panel built |
 | Keyboard, joystick | PC-style keyboard; new keys readable; joystick as stock | (automatic) | layout drawn |
@@ -415,8 +415,12 @@ from the plan's interface are listed in `STORAGE.md` (error 10, error 7 for a ba
 set from stock's own name copy, so other names are untouched; `*cat`, `*erase`, `*tape`; a file is a tape (.TAP). `*save`/`*load` were not needed. Details: `STORAGE.md` "E3 as built", `COMMANDS.md`. **Not tried on a Pi 400.**
 
 ### 4.9 Network
-**Allowed for fetching files (owner, 2026-11-30):** `*fetch "url"` into storage. More only with a new yes. Simulator: the
-browser fetches (sites must allow it); Pi: the bridge; FPGA: an outside Wi-Fi module.
+**Owner, 2026-12-07: networking is done with channels, as on the Sinclair and QL, and machines can be linked as
+Sinclair did.** This replaces `*fetch "url"` (2026-11-30, fetching only). Not designed. Starting idea (the `n:` name
+is Claude's): `OPEN #4,"n:address"`, `INPUT #4`, `CLOSE #4`; `MOVE "n:address" TO "c:name"` to keep a file; a form for
+another machine, with `PRINT #` to send. Web stays read-only; anything past these two comes back to the owner.
+Simulator: the browser fetches (sites must allow it); Pi: the bridge; FPGA: an outside Wi-Fi module. How two machines
+reach each other in each form is not designed.
 
 ### 4.10 Sound
 A second AY at `$80-$9F`, **each of its registers a hardware register of its own** (no shared chip select an
@@ -504,7 +508,7 @@ review before each section starts (owner's rule).
 ## 10. Decided by the owner (2026-11-30, "agree all")
 1. The plan is agreed.
 2. Storage: **file level.**
-3. Network: **yes, fetching files only at first** (`*fetch "url"` into storage); anything more comes back to the owner.
+3. Network: **yes, fetching files only at first**; changed 2026-12-07 (4.9: channels, and linking machines).
 4. `NEW` and `*mode` as in 2.6.
 5. `COPY`, `SAVE SCREEN$`, `LOAD SCREEN$` and new-picture loading screens as in 4.5 (the owner pointed out that
    `SAVE SCREEN$` is for tape loading screens).

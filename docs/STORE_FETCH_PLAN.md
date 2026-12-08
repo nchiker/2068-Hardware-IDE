@@ -25,10 +25,8 @@ Example, 1,000 names of 32 characters: `DIM n$(32)`, then `*fetch 0,(i-1)*32,n$`
 - A zero length moves nothing, but bank and address are still checked. `*fetch 254,n,v` fills v with byte n; `*store 254` is B.
 - **Limit, as `*dma`:** the copy uses the 2068's own RAM, so a program that pages another bank over its variables gets wrong results.
 
-## The name `*fetch` is shared (owner, 2026-12-07)
-`*fetch "url"` (the planned network word, `MACHINE_PLAN.md`) and `*fetch bank,address,v` are one word: a string first
-means the network, a number means memory. The network form is not built, so a string first is refused today. Whoever
-builds it must also take a string expression such as `u$` there.
+## The name `*fetch` (owner, 2026-12-07)
+It means memory only. The planned network word `*fetch "url"` is replaced by channels (`MACHINE_PLAN.md` 4.9).
 
 ## How (from the review)
 - Order: number, comma, number, comma, one letter (either case), then `$` and/or `(`, an optional number, `)`; then
