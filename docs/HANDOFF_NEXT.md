@@ -10,8 +10,8 @@
    **printing to a file** (owner, 2026-12-07): `LPRINT` and `LLIST` into a file. Not designed; redirecting the stock
    printer stream is not checked.
 4. **Pi card build** (`HANDOFF_PI_CARD.md`, `PI_CARD_BUILD_PLAN.md`), once the parts above are in.
-5. **Hardware words for the Pi device** (pins, clock, temperature; later I2C, SPI, mouse). No serial port (owner, 2026-12-07: modern
-   machines have none); a USB use would need its own decision.
+5. **Hardware words for the Pi device** (pins, clock, temperature; later I2C, SPI, mouse). Serial is on hold (owner, 2026-12-07; modern
+   machines have no serial port; a USB-carried serial channel was discussed).
 
 Other channel items noted as "later", not placed in the order and not checked against the code: borders and drawing in
 a window; placing the stock view (`*stockscreen`).
