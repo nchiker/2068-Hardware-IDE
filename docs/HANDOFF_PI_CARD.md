@@ -38,7 +38,8 @@ the system over it. 6. Read-only system. 7. Nothing personal in it (Wi-Fi, user,
 A **Tang Nano 20K** is on the way: the first prototype `FPGA_BOARD_CHECK.md` recommends (checked 2026-12-06; do not
 redo it). Which listing was ordered is not known; the kit seen there (arriving 2027-01-08) has no HDMI cable. Offered to
 the owner, not yet asked for: before it arrives, install the tools and write the first experiment, the monitor test
-(study section 5, risk 2). The `STATUS.md` roadmap still says no board is chosen; its function-word rows are out of date
+(study section 5, risk 2). Owner, 2026-12-07: it will be a while; they expect **USB to be the easier keyboard**
+(`FPGA_BOARD_CHECK.md` had suggested PS/2 first; its USB conditions still apply); they have an HDMI cable. The `STATUS.md` roadmap still says no board is chosen; its function-word rows are out of date
 too (J and K are built).
 
 ## 3. Other open items
