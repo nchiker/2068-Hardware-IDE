@@ -5,8 +5,8 @@
   merged into `main`; both pushed at `a263909`. Work continues on either; they were the same at the merge.
 - Full run: 101 passed, `page` and `pi-demos` failed under `--jobs 4` and passed alone. `pi-demos` has failed in three
   parallel runs; it probably belongs with the tests that run alone (not changed).
-- **Pi 400:** build `a263909` is on the card. The Pi did not answer right after the copy's restart (cause not known); it
-  answers now and `pi-kit.mjs check` says ready. Demos and `*store`/`*fetch` not tried on a Pi 400 with this build.
+- **Pi 400:** build `a263909` is on the card. All 12 demos at 100% speed with no sound gaps, and `*store`/`*fetch`
+  typed by key events worked (`measurements/pi400-demos-store-fetch-2026-12-08.md`). Not typed on its own keyboard.
 - Owner saw the "Added memory" demo (2026-12-08): no issue with its length. Still the owner's: typed test
   `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` then `LET n$="": *fetch 0,0,n$: PRINT n$`.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
