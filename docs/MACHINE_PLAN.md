@@ -27,7 +27,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
 | DMA | block copies between memory, banks, video memory and devices, without the processor | `*dma`, `*put`, `*get`, `*store`, `*fetch`; machine code | built (step M, `DMA.md`); devices later |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
-| Network | files from the web | `*fetch` | allowed (fetch only); planned |
+| Network | files from the web | `*fetch "url"` (shares the name with the memory word) | allowed (fetch only); planned |
 | Sound | a second sound chip | `*sound` | built (step I) |
 | Speed | 1x to 8x, set by software | `*speed` | panel built |
 | Keyboard, joystick | PC-style keyboard; new keys readable; joystick as stock | (automatic) | layout drawn |
