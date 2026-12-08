@@ -11,14 +11,11 @@
 190 IF r$="answer" THEN GO TO 600
 200 REM ---- 1: read a file from the web ----
 210 PRINT AT 4,0; INK 6; BRIGHT 1;"OPEN #5,""w:..."": INPUT #5;a$"
-220 IF w$<>"" THEN GO TO 250
-230 PRINT AT 5,0;"This copy of the lab is not on"
-240 PRINT "the web: nothing to read.": GO TO 300
-250 LET n=0: ON ERR GO TO 280
-260 OPEN #5,"w:"+w$: PRINT AT 5,0;
-270 INPUT #5;LINE a$: PRINT a$: LET n=n+1: IF n<3 THEN GO TO 270
-280 IF NOT n THEN PRINT AT 5,0;"The web did not answer."
-290 ON ERR RESET : CLOSE #5
+220 LET n=0: ON ERR GO TO 250
+230 OPEN #5,"w:"+w$: PRINT AT 5,0;
+240 INPUT #5;LINE a$: PRINT a$: LET n=n+1: IF n<3 THEN GO TO 240
+250 IF NOT n THEN PRINT AT 5,0;"The web did not answer."
+260 ON ERR RESET : CLOSE #5
 300 REM ---- 2: wait for the second machine ----
 310 ON ERR GO TO 9800
 320 PRINT AT 10,0; FLASH 1;" Now press: 2nd machine "
@@ -47,13 +44,13 @@
 650 PRINT AT 8,0; INK 6; BRIGHT 1;"INPUT #4;LINE a$"
 660 INPUT #4;LINE a$: PRINT AT 9,0;a$
 670 PRINT AT 11,0; INK 6; BRIGHT 1;"LOAD ""n:";o;""" SCREEN$"
-680 PAUSE 60: LOAD "n:"+STR$ o SCREEN$
+680 PAUSE 250: LOAD "n:"+STR$ o SCREEN$
 700 REM ---- say it arrived ----
 710 PRINT AT 20,0; INK 6; BRIGHT 1;"It came over n: from ";o;"."
 720 PRINT #4;"Machine ";m;" got it. Thanks."
 730 CLOSE #4: GO TO 9990
 9800 REM ---- the network is off, or the other machine went ----
 9810 ON ERR RESET
-9820 PRINT AT 20,0;"Stopped. Is Network ticked?"
+9820 PRINT AT 20,0;"Stopped. Is the network on?"
 9830 PRINT AT 21,0;"Then run the demo again.";
 9990 REM the end: the program runs off its last line

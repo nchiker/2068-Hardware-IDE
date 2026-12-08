@@ -180,6 +180,10 @@ FAT partition through the bridge (E2, built and tested against a temporary folde
 - **Tests:** `tape-door` 62 checks (typed test with real keys, screen checked), `tape-door-speed`, `plain-words` 35. Demo: "Files on c:" (`demos/commands-files.tap`). Not tried on a Pi 400.
 - **FPGA note:** see `COMMANDS.md`, "Arming, in an FPGA". The helper behind the registers is as above; nothing in the door is software-only.
 
+**`SAVE ... CODE` from ROM addresses, on `c:` and `n:`** (unlike stock tape): the file gets what is paged in while the
+tape door runs, the Extension ROM at 0-8191 and the command bank at 8192-16383. Stock tape saves the Home ROM at
+8192-16383.
+
 ## E4 speed, pictures to `c:` (measured in the simulator by `tests/picture-files.mjs`, frames of 1/60.1145 s)
 Mode 3: save 18, load 21; mode 5: save 46, load 48; mode 6: save 89, load 90 frames (about 1.5 s for the biggest). The tape takes 397, 763 and 1,189 s for the same pictures. Busy times are invented. Not tried on a Pi 400.
 

@@ -97,14 +97,25 @@ function setNetwork(on) {
   store.set('settings', settings);
 }
 
-// Another machine, in a window of its own, to send to and receive from.
+// Another machine, in a window of its own, to send to and receive from. Linking needs the network and the "*" commands
+// in both: the app sets them, once the person agrees.
 function openSecondMachine() {
+  if (webHost.status().on && settings.slots.rom === 'stock-commands' && !customRoms()) return openSecondWindow();
+  ask('2nd machine needs Network and Classic + * commands. Set both? (restarts)', () => {
+    if (!webHost.status().on) setNetwork(true);
+    if (customRoms()) { files.homeRom = files.exRom = null; buildMachine(); remember(); }
+    const notes = [];
+    applySlots(withCommandNeeds({ ...settings.slots, rom: 'stock-commands' }, notes), notes);
+    openSecondWindow();                     // in the click's own turn, or the browser would block the window
+  }, () => {}, ['Set both', 'Not now']);
+}
+// The window reads the choices just stored: the browser's store answers in the order it was asked.
+function openSecondWindow() {
   const address = new URL(location.href);
   address.searchParams.set('second', '');
   if (secondRuns) address.searchParams.set('demo', secondRuns);
   else address.searchParams.delete('demo');
   if (!window.open(address, 'ts2068-second', 'popup,width=900,height=700')) say('The browser would not open a window. Allow pop-ups for this page.', true);
-  else if (!webHost.status().on) say('Second machine opened. Tick Network in both to link them.');
 }
 
 // Press chords one after another (for [ ] \ and the function keys' commands).
@@ -460,16 +471,17 @@ async function runDemo(demo) {
   });
   // A demo never turns the network on: the person is asked. (Served by the bridge, only its --net can: the demo says so.)
   if (demo.network && piPretend && !webHost.status().on) {
-    ask(`${demo.name} needs the network. Turn it on?`, () => { setNetwork(true); start(); }, start, ['Turn it on', 'Not now']);
+    ask('This demo uses your network. Turn it on?', () => { setNetwork(true); start(); }, start, ['Turn it on', 'Not now']);
   } else start();
 }
 
-// The network demo reads its part and, from c:netdemo, where this lab's own web copy of its text is (an empty line when
-// the page is not on the public web: a program may not reach this computer or the home network).
+// The network demo reads its part and, from c:netdemo, which web file to read: this lab's own copy of its text, or the
+// project's public one when the page is not on the public web (a program may not reach this computer or the home network).
+const PUBLIC_DEMO_TEXT = 'nchiker.github.io/2068-Hardware-IDE/demos/network.txt';
 async function tellNetworkDemo() {
   const own = new URL('../demos/network.txt', import.meta.url);
-  const address = own.protocol === 'https:' ? own.href.slice('https://'.length) : '';
-  const text = `${second ? 'answer' : 'send'}\r${webUrl(address) ? address : ''}\r`;
+  const here = own.protocol === 'https:' ? own.href.slice('https://'.length) : '';
+  const text = `${second ? 'answer' : 'send'}\r${webUrl(here) ? here : PUBLIC_DEMO_TEXT}\r`;
   await diskHost.importFile('NETDEMO.TAP', new TextEncoder().encode(text)).catch((error) => console.warn('could not write NETDEMO.TAP', error));
 }
 
@@ -808,6 +820,10 @@ async function start() {
   // A second machine opened after the Network demo runs the other half of it.
   const asked = second && DEMOS.find((d) => d.network && d.id === new URLSearchParams(location.search).get('demo'));
   if (asked) runDemo(asked).catch((error) => say(`Could not run the demo: ${error.message}`, true));
+  else if (second) {                          // past the start screen, ready to type
+    typing = textChords('\n', STOCK_SYMBOLS);
+    typingWait = BOOT_FRAMES;
+  }
   // For the page test and for looking around from the console.
   globalThis.lab = {
     stats, files,

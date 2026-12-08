@@ -5,13 +5,15 @@ import { sleep } from './browser-lib.mjs';
 import { keysFor, ENTER } from './rom-compare/keymap.mjs';
 
 export function lab2068(browser) {
-  const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram;
+  // The characters are read from the ROM's file, not from memory: while a command waits, its bank lies over them.
+  const SCREEN = `(await (async () => { const m = lab.machine, ram = m.memory.ram;
+    const home = globalThis.homeRom ??= new Uint8Array(await (await fetch('./roms/ts2068-0.rom')).arrayBuffer());
     const font = ((ram[0x5C36] | (ram[0x5C37] << 8)) + 256) & 0xFFFF;
     const glyphs = new Map();
-    for (let c = 32; c < 128; c++) { const g = Array.from({ length: 8 }, (_, y) => m.bus.peek(font + (c - 32) * 8 + y)).join(); if (!glyphs.has(g)) glyphs.set(g, String.fromCharCode(c)); }
+    for (let c = 32; c < 128; c++) { const g = Array.from({ length: 8 }, (_, y) => { const at = font + (c - 32) * 8 + y; return at < 0x4000 ? home[at] : m.bus.peek(at); }).join(); if (!glyphs.has(g)) glyphs.set(g, String.fromCharCode(c)); }
     return Array.from({ length: 24 }, (_, row) => Array.from({ length: 32 }, (_, col) => {
       const at = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
-      return glyphs.get(Array.from({ length: 8 }, (_, y) => ram[at + y * 256]).join()) ?? '?'; }).join('').trimEnd()).filter(Boolean).join(' | '); })()`;
+      return glyphs.get(Array.from({ length: 8 }, (_, y) => ram[at + y * 256]).join()) ?? '?'; }).join('').trimEnd()).filter(Boolean).join(' | '); })())`;
   const screen = () => browser.evaluate(SCREEN);
   const screenHas = (text, ms = 20000) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
   const frames = (n) => browser.evaluate(`new Promise((resolve) => { const end = lab.stats.frames + ${n}; const look = () => (lab.stats.frames >= end ? resolve(true) : setTimeout(look, 5)); look(); })`);
@@ -28,6 +30,41 @@ export function lab2068(browser) {
       }
     })()`);
     await frames(60);
+  };
+  // Real key events, as a person at the computer's keyboard: each key held and let go for a few of the 2068's frames, so
+  // that a busy computer neither misses one nor repeats it.
+  const CODES = { ' ': 'Space', '"': 'Quote', ':': 'Semicolon', ';': 'Semicolon', ',': 'Comma', '#': 'Digit3', '$': 'Digit4' };
+  const SHIFTED = '"#$:';
+  const tap = async (key, code, modifiers = 0) => {
+    await browser.keyDown(key, code, modifiers);
+    await frames(5);
+    await browser.keyUp(key, code, modifiers);
+    await frames(5);
+  };
+  const keys = {
+    async start() {                                  // this window to the front, the keyboard on the 2068
+      await browser.send('Page.bringToFront');
+      await browser.click('#screen');
+      await browser.evaluate(`(lab.machine.memory.ram[0x5C09] = 255) > 0`);      // REPDEL
+    },
+    async text(line) {
+      for (const c of line) {
+        const code = CODES[c] ?? (/\d/.test(c) ? `Digit${c}` : `Key${c.toUpperCase()}`);
+        const shift = SHIFTED.includes(c) || /[A-Z]/.test(c);
+        if (shift) { await browser.keyDown('Shift', 'ShiftLeft', 8); await frames(2); }
+        await tap(c, code, shift ? 8 : 0);
+        if (shift) { await browser.keyUp('Shift', 'ShiftLeft', 0); await frames(5); }
+      }
+    },
+    async extended(digit) {                          // Alt (EXTEND MODE), then Ctrl (SYMBOL SHIFT) and a digit
+      await tap('Alt', 'AltLeft');
+      await browser.keyDown('Control', 'ControlLeft', 2);
+      await frames(2);
+      await tap(digit, `Digit${digit}`, 2);
+      await browser.keyUp('Control', 'ControlLeft', 0);
+      await frames(5);
+    },
+    async enter() { await tap('Enter', 'Enter'); await frames(30); },
   };
   const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) await browser.click('#ask-yes'); };
   const choose = async (id, value) => {
@@ -47,5 +84,5 @@ export function lab2068(browser) {
     await browser.evaluate(`lab.machine.keyboard.matrix.fill(0x1F) && true`);
     await frames(20);
   };
-  return { screen, screenHas, frames, type, answerYes, choose, ready, ticked, on, message, machineUp };
+  return { screen, screenHas, frames, type, keys, answerYes, choose, ready, ticked, on, message, machineUp };
 }

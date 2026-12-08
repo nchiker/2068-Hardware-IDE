@@ -159,7 +159,7 @@ const TESTS = {
   'web': test([...TYPED, 'app/web-host.js', 'app/disk-host.js']),
   'web-lab': { ...test([...PAGE, 'tools/pi-bridge.py', 'tools/pi_net.py', 'tests/pretend-bridge.py']), group: BROWSER },
   'link': test([...TYPED, 'app/web-host.js', 'app/link-host.js']),
-  'link-lab': { ...test([...PAGE, 'demos/network.tap']), group: BROWSER },
+  'link-lab': { ...test([...PAGE, 'demos/network.tap', 'demos/network.txt']), group: BROWSER },
   'network-demo': test([...TYPED, 'app', 'demos/network.tap', 'demos/network.txt']),
   'net-speed': test([...TYPED, 'app/web-host.js', 'app/link-host.js']),
   'bridge-net': test([...TYPED, 'app', 'tools/pi-bridge.py', 'tools/pi_net.py', 'tests/pretend-bridge.py', 'tests/pi-net-rules.py']),

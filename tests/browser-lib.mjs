@@ -19,6 +19,7 @@ function findChrome() {
 export async function launchChrome({ width = 1366, height = 768, page = 'about:blank' } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'hwlab-'));
   const chrome = spawn(findChrome(), ['--headless', '--no-sandbox', '--mute-audio', '--remote-debugging-port=0',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',     // no test reaches the internet
     `--user-data-dir=${profile}`, '--autoplay-policy=no-user-gesture-required', `--window-size=${width},${height}`, page],
   { stdio: ['ignore', 'ignore', 'pipe'] });
   const stop = () => { try { chrome.kill('SIGKILL'); } catch { /* gone */ } };
@@ -139,6 +140,7 @@ export async function startBrowser({ outDir, width = 1366, height = 768, limitMs
   return Object.assign(page, {
     url, size,
     // Another window of this browser that the page has opened.
+    httpBase: chrome.httpBase,
     window: (pick) => attach({ httpBase: chrome.httpBase, outDir, pick }),
     open: () => page.send('Page.navigate', { url }),
     reload: () => page.send('Page.reload'),

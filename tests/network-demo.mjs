@@ -18,11 +18,11 @@ const TIMES = { retryMs: 40, fullMs: 15, listMs: 40, claimMs: 15 };
 const TEXT = readFileSync(new URL('../demos/network.txt', import.meta.url), 'utf8');
 const flat = (m) => text(m).replace(/ \| /g, ' ').replace(/ +/g, ' ');
 
-async function station(lan, part, web, { on = true } = {}) {
+async function station(lan, part, web, { on = true, missing = false } = {}) {
   const demo = demoOf('network');
   const link = createLinkHost({ transport: lan.transport(), ...TIMES });
   const asked = [];
-  const net = createNetHost(createWebHost({ fetch: async (url) => { asked.push(url); return new Response(TEXT); } }), link);
+  const net = createNetHost(createWebHost({ fetch: async (url) => { asked.push(url); return new Response(TEXT, { status: missing ? 404 : 200 }); } }), link);
   const disk = createMemoryDisk();
   disk.put('NETWORK.TAP', tapeOf(demo.file));
   disk.put('NETDEMO.TAP', new TextEncoder().encode(`${part}\r${web}\r`));
@@ -53,6 +53,8 @@ async function go(machines, ready, most = 3000) {
   check('the second machine says what it is', await go(both, () => /I am the second 2068/.test(flat(two.m))), flat(two.m));
   check('the line arrives', await go(both, () => /Hello from machine 1\./.test(flat(two.m))), flat(two.m));
   save(two.m, 'network-demo', '2-line');
+  await go(both, () => false, 200);
+  check('... and is still there four seconds later, before the picture covers it', /Hello from machine 1\./.test(flat(two.m)), flat(two.m));
   save(one.m, 'network-demo', '1-sent');
   check('the picture arrives', await go(both, () => /It came over n: from 1\./.test(flat(two.m))), flat(two.m));
   check('... and is the first machine\'s', /A picture from machine 1/.test(flat(two.m)), flat(two.m));
@@ -64,14 +66,14 @@ async function go(machines, ready, most = 3000) {
   one.link.close(); two.link.close();
 }
 {
-  const one = await station(createPretendLan(), 'send', '');
-  check('not on the web: it says so and goes on', await go([one], () => /Now press/.test(flat(one.m))) && /nothing to read/.test(flat(one.m)) && one.asked.length === 0, flat(one.m));
+  const one = await station(createPretendLan(), 'send', 'gone.example/nothing', { missing: true });
+  check('the web does not answer: it says so and goes on', await go([one], () => /Now press/.test(flat(one.m))) && /The web did not answer\./.test(flat(one.m)), flat(one.m));
   save(one.m, 'network-demo', '1-no-web');
   one.link.close();
 }
 {
   const one = await station(createPretendLan(), 'send', '', { on: false });
-  check('network off: it asks for the tick and ends', await go([one], () => /Then run the demo again/.test(flat(one.m))) && /Is Network ticked\?/.test(flat(one.m)), flat(one.m));
+  check('network off: it asks about the network and ends', await go([one], () => /Then run the demo again/.test(flat(one.m))) && /Is the network on\?/.test(flat(one.m)), flat(one.m));
   save(one.m, 'network-demo', 'off');
 }
 done();

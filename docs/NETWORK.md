@@ -18,7 +18,7 @@ linked are windows of one browser, programs of one test, or two bridges on one c
 - A `MOVE` that fails or is stopped leaves the destination file as it was (storage command DISCARD).
 - The address is any string up to 255 characters, `w:` included, so a long one goes in a variable.
 - Three web streams at once (`MOVE` has a handle of its own).
-- **J** : network off, a refused address, any answer but 200, 404 and 410, a redirect, no answer for 15 s, 60 s in
+- **J** : network off, a refused address, any answer but 200, 404 and 410, a redirect (in a browser; the bridge follows allowed ones), no answer for 15 s, 60 s in
   all, `PRINT #` and `LIST #` to a web stream, `SAVE`, `LOAD`, `VERIFY`, `MERGE`, `ERASE`, `CAT`, `FORMAT`, `*save`
   and `*load` screen with `w:`, `MOVE` with `w:` as destination.
 - **F** : 404 or 410. **4** : over 1 MB. **D** : CAPS SHIFT + SPACE while it waits.
@@ -166,7 +166,8 @@ address rules and the time and size limits are the host's, in real time. The pag
 | Pi 400, or a computer running the bridge with `--net` | the bridge's `/pi/web`, built | UDP on the home network through the bridge, built; **not tried between two computers** |
 | FPGA | not designed | not designed |
 
-"2nd machine" on the Machine tab opens a second window. It keeps nothing: it has a copy of `c:` and of the choices, and
+"2nd machine" on the Machine tab opens a second window, past the start screen. If the network is off or the ROM is not
+"Classic + * commands" it asks once and sets both. The window keeps nothing: it has a copy of `c:` and of the choices, and
 they go when it closes, so the two cannot overwrite each other's. A second tab opened by hand also links, and shares
 `c:` as two tabs always have (`STORAGE.md`). A browser may freeze a window hidden for a long time: it then receives
 nothing.
@@ -182,9 +183,9 @@ windows), `tests/bridge-net.mjs` (a pretend https site and two bridges on this c
 **Demo "Network"** (Demos tab; `demos/network.bas`): reads a short text with `w:`, asks for "2nd machine", sends it a
 line and a picture, and shows its answer. The demo asks before the network is turned on. The second window runs the
 other half by itself. The lab writes `c:netdemo`: which half this machine is, and where the text is.
-**The web part works only when the lab itself is on a public https address** (it reads its own `demos/network.txt`);
-from `localhost` it says there is nothing to read, since a program may not reach this computer. No fixed public address
-has been chosen, and the demo has not been run from one.
+The text is `demos/network.txt`: the lab's own copy when the lab is on a public https address, else the project's
+public one (`https://nchiker.github.io/2068-Hardware-IDE/demos/network.txt`), since a program may not reach this computer.
+No test reaches the internet, and the demo has not read the real public file.
 
 **Speed** (`node tests/net-speed.mjs`; the 2068's own time at 1x, with a network and web that answer at once, so a real
 one adds to it; not tried on a Pi 400):
