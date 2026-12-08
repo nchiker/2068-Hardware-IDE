@@ -11,6 +11,7 @@
   out; suggest `chmod 600` to the owner.
 
 ## 1. Check the result
+**Done 2026-12-07 (night):** card and Pi checks passed (`STATUS.md`). Left: the owner's typed save and power cycle.
 - `lsblk -o NAME,SIZE,FSTYPE,LABEL` (the device name may differ): a third partition, 1G, vfat, `TS2068FILES`. The
   script changes nothing unless the backup matched the card.
 - `udisksctl mount -b /dev/sdX2 -o ro`: `etc/fstab` has the `LABEL=TS2068FILES /mnt/ts2068-files` line, the folder
@@ -26,8 +27,7 @@ Write the **whole plan** and have the owner review it before building. It is ste
 1. Fresh Raspberry Pi OS Lite 64-bit. 2. Kiosk programs and `ts2068-kiosk.service`. 3. Quiet boot and the Plymouth logo
 (`STATUS.md`, 2026-12-02). 4. The lab on the FAT boot partition. 5. `TS2068FILES`, with the first start not stretching
 the system over it. 6. Read-only system. 7. Nothing personal in it (Wi-Fi, user, SSH key, `/etc/sudoers.d/ts2068-setup`).
-- The service file and the installed packages exist **only on the card**: read them off it (read-only; skip Wi-Fi
-  settings and passwords) and put them in the repo.
+- The service file and the added packages are now in the repo: `pi/ts2068-kiosk.service`, `pi/card-settings.txt`.
 - `tools/pi-files-partition.sh` (new) is the partition step for any card. Only its `--plan` mode has run: it gave the
   same numbers as the one-off script. It has no test yet. On the finished card `sudo bash ... /dev/sdX` should change
   nothing and say `DONE`.

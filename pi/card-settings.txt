@@ -1,0 +1,19 @@
+# What the owner's working Pi card has beyond a fresh Raspberry Pi OS Lite 64-bit (Debian 13), read off it 2026-12-07.
+# A record for the card build; no script reads this file yet.
+
+# apt-get install -y --no-install-recommends (from the card's apt history)
+labwc chromium foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg
+# apt-get install -y
+overlayroot
+
+# /boot/firmware/cmdline.txt, added
+overlayroot=tmpfs quiet loglevel=3 logo.nologo vt.global_cursor_default=0 systemd.show_status=false consoleblank=0 splash plymouth.ignore-serial-consoles
+# /boot/firmware/cmdline.txt, console= for the screen
+console=tty3
+# /boot/firmware/config.txt, under [all]
+disable_splash=1
+
+# services
+ts2068-kiosk.service enabled (pi/ts2068-kiosk.service, in /etc/systemd/system; it names the user, biscuit)
+default target multi-user.target
+plymouth theme ts2068 (pi/plymouth)
