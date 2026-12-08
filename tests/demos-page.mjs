@@ -47,7 +47,8 @@ async function demo(id, { ends, endsWhen, slots, limit = 240000, frames = 0 }) {
 }
 
 if (only('memory')) {
-  await demo('memory', { ends: '16 banks of 8K behind one slot', slots: `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'` });
+  const shown = await demo('memory', { ends: 'Type LIST to see how', slots: `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'` });
+  check('memory: the table was fetched from, and the rate is on the screen', /\d+ records a second/.test(shown), shown);
   await browser.click('#tab-look'); await browser.click('#tab-memory');
   check('memory: the bank map shows 16 banks with data', await browser.waitFor(`document.querySelectorAll('#banks i[data-state="used"]').length === 16`, 5000));
 }
@@ -67,12 +68,6 @@ if (only('dma')) {
   await browser.shot('dma-rolling');                              // the roll as the browser shows it
   await demo('dma', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} === 9990`, slots });
   check('dma: DMA.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'DMA.TAP'))`));
-}
-if (only('table')) {
-  const slots = `lab.slots.memory === 'plus-128k' && lab.slots.rom === 'stock-commands'`;
-  const shown = await demo('table', { ends: 'Type LIST to see how', slots });
-  check('table: the rate is on the screen', /\d+ records a second/.test(shown), shown);
-  check('table: TABLE.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'TABLE.TAP'))`));
 }
 if (only('chips')) {
   await demo('chips', { ends: 'Both go quiet when this ends.', slots: `lab.slots.rom === 'stock-commands'` });

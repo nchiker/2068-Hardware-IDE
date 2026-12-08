@@ -105,7 +105,7 @@ export function basicTape(name, lines, code) {
 
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
-export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }, { file: 'dma', name: 'dma', code: false }, { file: 'table', name: 'table', code: false }, { file: 'speed', name: 'speed', code: false }, { file: 'chips', name: 'chips', code: false }, { file: 'ask', name: 'ask', code: false }];
+export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }, { file: 'dma', name: 'dma', code: false }, { file: 'speed', name: 'speed', code: false }, { file: 'chips', name: 'chips', code: false }, { file: 'ask', name: 'ask', code: false }];
 export function programTape(program, code = null) {
   return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
 }

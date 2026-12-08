@@ -41,6 +41,8 @@ It means memory only. The planned network word `*fetch "url"` is replaced by cha
 - Room: bank F2, 672 bytes free before the gate; estimate 200-300.
 
 ## Tests, demo, speed test
+The demo is the second part of "Added memory", not a demo of its own (owner, 2026-12-08): 1,536 records of 32 bytes
+in banks 0-5.
 Typed test with real keys; each form and report; both letter cases; number, array and `FOR` `b` all present; `DIM a$`
 after `LET a$`; a 3-D array; `b( )`; a variable in the subscript; `n`, `ab$` and `a$(1 TO 2)` refused when typed.
 Demo: look up records in a table larger than BASIC's memory

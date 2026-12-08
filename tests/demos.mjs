@@ -74,22 +74,40 @@ if (only('flipbook')) {
 }
 
 // ---- Added memory ---------------------------------------------------------------------------------------------------------------
+// Two parts: the banks behind slot 5, then a table too big for BASIC kept in banks 0-5 by *store and *fetch.
 if (only('memory')) {
   const attr = (m, row, col) => m.memory.ram[0x5800 + row * 32 + col];
   const paper = (m, row, col) => (attr(m, row, col) >> 3) & 7;
   const colourOfBank = (b) => 2 + b - 6 * Math.floor(b / 6);
+  // Record r of the table, as the listing's parts make it.
+  const data = [...readFileSync(new URL('../demos/memory.bas', import.meta.url), 'utf8').matchAll(/^81[1-9]0 DATA (.*)$/gm)].map((d) => [...d[1].matchAll(/"([^"]*)"/g)].map((q) => q[1]));
+  const starts = data[0], sets = data.slice(1).flat();
+  const record = (r) => {
+    const [mid, , kind, far] = sets.slice(4 * (Math.floor(r / 16) % 16), 4 * (Math.floor(r / 16) % 16) + 4), end = sets[4 * (r % 16) + 1];
+    return starts[Math.floor(r / 256)] + mid.padEnd(3) + end.padEnd(3) + '  ' + kind.padEnd(12) + ' ' + far.padEnd(7);
+  };
+  const all = new Set([...Array(1536).keys()].map((r) => record(r).trimEnd()));
   for (const [memory, banks] of [['plus-128k', 16], ['plus-1792k', 224]]) {
     const m = startDemo('memory', { memory }), seen = [], line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
     const watch = (re, label) => { if (re.test(flat(m)) && !seen.includes(label)) seen.push(label); };
-    let frames = 0, ended = false, slotBoxes = 0, bankBoxes = 0, consistent = 0, sampled = 0, window5 = false;
-    const colours = new Set();
-    for (; frames < 9000 && !ended; frames++) {
+    const shots = new Set();
+    const shot = (name) => { if (!shots.has(name)) { shots.add(name); save(m, 'demos', `memory-${banks}-${name}`); } };
+    const title = `ADDED MEMORY: ${banks} BANKS OF 8K`, font = 0x3D00 - 32 * 8;       // the title bar is printed inverse: its cells are the font's bytes flipped
+    const bar = () => [...title].every((ch, i) => Array.from({ length: 8 }, (_, y) => m.memory.ram[0x4000 + y * 256 + 1 + i] ^ 255).join() === Array.from({ length: 8 }, (_, y) => homeRom[font + ch.charCodeAt(0) * 8 + y]).join());
+    const hear = () => {
+      watch(/The Z80 sees 64K: 8 slots of 8K/, '1'); watch(/Added: \d+ x 8K = \d+K/, '2'); watch(/Slot 5 is a window on one bank/, '3');
+      watch(/OUT 47,bank picks the bank/, '4'); watch(/One address, 16 different bytes/, '5'); watch(/OUT 47,255: the 2068 as it was/, '6');
+      watch(/\d+ banks of 8K behind one slot/, 'behind'); watch(/Next: a table bigger than BASIC/, 'next'); watch(/Filling: \*store sends a record/, 'filling');
+      watch(/Copying: \*dma, then \*store/, 'copying'); watch(/All 1536 are in added memory/, 'all'); watch(/Ask for a star: \*fetch brings it/, 'one');
+      watch(/DIM t\$\(8,32\): 8 rows at once/, 'page'); watch(/Timing 100 \*fetch/, 'timing'); watch(/Type LIST to see how/, 'end');
+    };
+    let frames = 0, ended = false, slotBoxes = 0, bankBoxes = 0, consistent = 0, sampled = 0, titled = false, marked = false;
+    const colours = new Set(), cards = new Set(), pages = new Set();
+    for (; frames < 12000 && !ended; frames++) {
       run(m, 1);
       if (frames % 5) continue;
       const at = line(), t = flat(m);
-      watch(/The Z80 sees 64K: 8 slots of 8K/, '1'); watch(/Added: \d+ x 8K = \d+K/, '2'); watch(/Slot 5 is a window on one bank/, '3');
-      watch(/OUT 47,bank picks the bank/, '4'); watch(/One address, 16 different bytes/, '5'); watch(/OUT 47,255: the 2068 as it was/, '6');
-      watch(/\d+ banks of 8K behind one slot/, 'end');
+      hear();
       if (at >= 290 && at < 300 && !slotBoxes) slotBoxes = [...Array(8).keys()].filter((s) => paper(m, 3, 4 * s) === 7 && paper(m, 4, 4 * s + 2) === 7).length;
       if (at >= 360 && at < 400 && !bankBoxes) bankBoxes = [...Array(16).keys()].filter((b) => paper(m, 13, 2 * b) === 0 && paper(m, 14, 2 * b + 1) === 0).length;
       if (at >= 600 && at < 620 && !colours.size) for (let b = 0; b < 16; b++) colours.add(paper(m, 13, 2 * b));
@@ -97,19 +115,41 @@ if (only('memory')) {
         const n = /from bank (\d+)/.exec(t)?.[1];
         if (n !== undefined) { sampled++; if (paper(m, 8, 1) === colourOfBank(Number(n))) consistent++; }
       }
+      if (at === 890 && /behind one slot/.test(t) && !shots.has('banks')) {      // the end of the first part, before the table is written
+        titled = bar();
+        marked = [...Array(16).keys()].every((b) => m.added.memory.ram[b * 8192] === colourOfBank(b));
+        shot('banks');
+      }
+      const rows = screenText(m);
+      if ((at === 1250 || at === 1260) && /star \d+/.test(t)) shot('filling');
+      if (at >= 1360 && at < 1390 && /Banks 1-5/.test(t)) shot('copies');
+      if (at === 1550) {
+        const found = /star (\d+) in bank (\d)/.exec(rows[14]);
+        if (found) { const want = record(Number(found[1])); if (rows[15].trim() === want.slice(0, 10).trim() && rows[16].trim() === want.slice(12).trim() && Number(found[2]) === Math.floor(found[1] / 256)) cards.add(found[1]); shot('card'); }
+      }
+      if (at === 1710) { pages.add(rows.slice(11, 19).join('/')); shot('page'); }
       ended = /0 OK, 9990/.test(t);
     }
     run(m, 30);
-    save(m, 'demos', `memory-${banks}`);
+    hear();                                                       // the last caption can go up between two looks
+    save(m, 'demos', `memory-${banks}-end`);
     const t = flat(m);
-    check(`Added memory (${banks} banks): runs to its end by itself, no error`, ended && !/ERROR|Invalid|Nonsense/.test(t), `${frames} frames: ${t.slice(-100)}`);
-    check('... the captions came in order (6 stages and the end)', seen.join() === '1,2,3,4,5,6,end', seen.join());
-    const title = `ADDED MEMORY: ${banks} BANKS OF 8K`, font = 0x3D00 - 32 * 8;       // the title bar is printed inverse: its cells are the font's bytes flipped
-    const bar = (m) => [...title].every((ch, i) => Array.from({ length: 8 }, (_, y) => m.memory.ram[0x4000 + y * 256 + 1 + i] ^ 255).join() === Array.from({ length: 8 }, (_, y) => homeRom[font + ch.charCodeAt(0) * 8 + y]).join());
-    check('... the title bar says how many banks are fitted', bar(m), title);
+    check(`Added memory (${banks} banks): runs to its end by itself, no error`, ended && !/ERROR|Invalid|Nonsense|wrong|not found|Out of memory/.test(t), `${frames} frames: ${t.slice(-100)}`);
+    check('... the captions came in order (the 6 stages, then the table)', seen.join() === '1,2,3,4,5,6,behind,next,filling,copying,all,one,page,timing,end', seen.join());
+    check('... the title bar says how many banks are fitted', titled, title);
     check('... the 8 slot boxes and 16 bank boxes are drawn', slotBoxes === 8 && bankBoxes === 16, `${slotBoxes} slots, ${bankBoxes} banks`);
-    check('... each of the first 16 banks holds its own colour in its first byte, and the boxes show 6 colours', [...Array(16).keys()].every((b) => m.added.memory.ram[b * 8192] === colourOfBank(b)) && colours.size === 6, `${[...colours]}`);
+    check('... each of the first 16 banks got its own colour in its first byte, and the boxes show 6 colours', marked && colours.size === 6, `${[...colours]}`);
     check('... one address gives 16 answers: the readout box has the colour of the bank it names in most frames of stage 5', sampled >= 5 && consistent >= sampled * 0.6, `${consistent} of ${sampled}`);
+    let wrong = 0;
+    for (let r = 0; r < 1536; r++) if (Buffer.from(m.added.memory.ram.subarray(r * 32, r * 32 + 32)).toString('latin1') !== record(r)) wrong++;
+    check('... all 1536 records are in banks 0-5 as the listing makes them, 32 characters each', wrong === 0 && sets.length === 64 && starts.length === 6, `${wrong} wrong`);
+    check('... banks 6-15 still hold their colour: the table took no more', [...Array(10).keys()].every((i) => m.added.memory.ram[(i + 6) * 8192] === colourOfBank(i + 6)));
+    check('... the table is larger than the memory BASIC says is free, and the screen names the banks fitted', Number(/BASIC has (\d+) bytes free/.exec(t)?.[1]) < 49152 && t.includes(`banks 0 to 5 of ${banks}`), t.slice(0, 200));
+    check('... the stars asked for come up right, with their bank', cards.size >= 8, `${cards.size} of 12`);
+    const whole = [...pages].filter((p) => p.split('/').every((row) => all.has(row)));
+    check('... a page of 8 records is shown, and the pages change', whole.length >= 4, `${whole.length} of ${pages.size}`);
+    const rate = Number(/(\d+) records a second/.exec(t)?.[1]);
+    check('... the rate from BASIC is on the screen, 40 to 150 records a second', rate >= 40 && rate <= 150, `${rate}`);
     check('... slot 5 is given back (stock) and a typed PRINT 1 works', allStock(m) && /0 OK/.test(enter(m, '{PRINT} 1', 40)));
   }
 }
@@ -292,59 +332,6 @@ if (only('chips')) {
 }
 
 // ---- Ask the machine (step J): the @ functions --------------------------------------------------------------------------------
-// ---- Big table (*store, *fetch) ------------------------------------------------------------------------------------------------
-if (only('table')) {
-  const demo = demoOf('table'), s = slotsFor(demo);
-  check('Big table: asks for the * commands and memory, and loads from c:', s.rom === 'stock-commands' && s.memory === 'plus-128k' && demo.onC === 'table');
-  const m = startDemo('table');
-  const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
-  const captions = [], cards = new Set(), pages = new Set();
-  const CAPTIONS = [['filling', /Filling: \*store sends a record/], ['copying', /Copying: \*dma, then \*store/], ['all', /All 1536 are in added memory/], ['one', /Ask for a star: \*fetch brings it/],
-    ['page', /t\$\(\) takes 8 rows at once/], ['timing', /Timing 100 \*fetch/], ['list', /Type LIST to see how/]];
-  const shots = new Set();
-  const shot = (name) => { if (!shots.has(name)) { shots.add(name); save(m, 'demos', `table-${name}`); } };
-  const hear = () => { for (const [name, re] of CAPTIONS) if (re.test(flat(m)) && !captions.includes(name)) captions.push(name); };
-  // Record r of the table, as the listing's parts make it.
-  const data = [...readFileSync(new URL('../demos/table.bas', import.meta.url), 'utf8').matchAll(/^80[1-9]0 DATA (.*)$/gm)].map((d) => [...d[1].matchAll(/"([^"]*)"/g)].map((q) => q[1]));
-  const starts = data[0], sets = data.slice(1).flat();
-  const record = (r) => {
-    const [mid, , kind, far] = sets.slice(4 * (Math.floor(r / 16) % 16), 4 * (Math.floor(r / 16) % 16) + 4), end = sets[4 * (r % 16) + 1];
-    return starts[Math.floor(r / 256)] + mid.padEnd(3) + end.padEnd(3) + '  ' + kind.padEnd(12) + ' ' + far.padEnd(7);
-  };
-  let frames = 0;
-  for (; frames < 8000 && line() !== 9990; frames++) {
-    run(m, 1);
-    if (frames % 5) continue;
-    hear();
-    const t = flat(m), at = line();
-    const rows = screenText(m);
-    if (at === 450 || at === 460) { if (captions.includes('filling') && /star \d+/.test(t)) shot('filling'); }
-    if (at >= 560 && at < 590 && /Banks 1-5/.test(t)) shot('copies');
-    if (at === 750) {
-      const found = /star (\d+) in bank (\d)/.exec(rows[14]);
-      if (found) { const want = record(Number(found[1])); if (rows[15].trim() === want.slice(0, 10).trim() && rows[16].trim() === want.slice(12).trim() && Number(found[2]) === Math.floor(found[1] / 256)) cards.add(found[1]); shot('card'); }
-    }
-    if (at === 910) { pages.add(rows.slice(12, 20).join('/')); shot('page'); }
-  }
-  run(m, 30);
-  hear();                                                       // the last caption can go up between two looks
-  const end = flat(m);
-  save(m, 'demos', 'table-end');
-  const added = m.added.memory.ram;
-  let wrong = 0;
-  for (let r = 0; r < 1536; r++) if (Buffer.from(added.subarray(r * 32, r * 32 + 32)).toString('latin1') !== record(r)) wrong++;
-  check('Big table: runs to its end by itself, no error', line() === 9990 && /0 OK, 9990/.test(end) && !/ERROR|Invalid|Nonsense|wrong|not found/.test(end), `${frames} frames: ${end.slice(-160)}`);
-  check('... the captions came in order', captions.join() === 'filling,copying,all,one,page,timing,list', captions.join());
-  check('... all 1536 records are in banks 0-5 as the listing makes them, 32 characters each', wrong === 0 && sets.length === 64 && starts.length === 6, `${wrong} wrong`);
-  check('... the table is larger than the memory BASIC says is free', Number(/BASIC has (\d+) bytes free/.exec(end)?.[1]) < 49152, end.slice(0, 120));
-  check('... the stars asked for come up right, with their bank', cards.size >= 8, `${cards.size} of 12`);
-  const whole = [...pages].filter((p) => p.split('/').every((row, i, all) => { const r = [...Array(1536).keys()].find((n) => record(n).trimEnd() === row); return r !== undefined && (i === 0 || row !== all[i - 1]); }));
-  check('... a page of 8 records is shown, and the pages change', whole.length >= 4, `${whole.length} of ${pages.size}`);
-  check('... the rate from BASIC is on the screen, 40 to 150 records a second', (() => { const g = Number(/(\d+) records a second/.exec(end)?.[1]); return g >= 40 && g <= 150; })(), end);
-  check('... it loaded from c: (TABLE.TAP is there)', m.added.storage.host.get('TABLE.TAP')?.length > 2000);
-  check('... BASIC answers when the demo has stopped, and slots are stock', allStock(m) && /0 OK/.test(enter(m, '{PRINT} 1', 40)), text(m));
-}
-
 // ---- Block copy (step M) --------------------------------------------------------------------------------------------------------
 if (only('dma')) {
   const demo = demoOf('dma'), s = slotsFor(demo);

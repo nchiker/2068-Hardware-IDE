@@ -200,7 +200,7 @@ Invented (`DMA.md`). `*dma sbank,saddress,tbank,taddress,length` copies, or fill
 - `*put` and `*get` copy the screen by the DMA too (their window now carries only the mark): the screen copied is the
   2068's own RAM at `$4000`, not what a program has paged there.
 
-## `*store` and `*fetch`: strings and array rows in added memory (built 2026-12-07) **[T `tests/store-words.mjs` 51, `tests/store-speed.mjs`, demo "Big table"]**
+## `*store` and `*fetch`: strings and array rows in added memory (built 2026-12-07) **[T `tests/store-words.mjs` 51, `tests/store-speed.mjs`, demo "Added memory", second part]**
 Invented. `*store bank,address,v` copies a BASIC variable's bytes to added memory; `*fetch bank,address,v` copies them back. A table
 too large for BASIC stays in the banks and BASIC holds one string or row of it. Words in bank F2; the copy is the DMA's (`DMA.md`).
 

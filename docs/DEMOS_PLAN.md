@@ -113,6 +113,8 @@ Other facts found (V):
 - With more than 16 banks fitted (224) the title bar says so and the picture shows the first 16.
 - **Needs:** added memory only (`withMemory`). The stock ROM. **List:** "Fits memory. BASIC: 16 banks behind one slot of the 2068."
 - **BASIC, about 55 lines.** A scratch version ran on the stock ROM and on the `*` commands ROM (V). Speed does not matter: about 25 s in all (I).
+- **Second part (owner, 2026-12-08):** a table of 1,536 stars, 32 letters each, kept in banks 0-5 by `*store`, `*dma` and `*fetch`
+  (`STORE_FETCH_PLAN.md`). It needs the `*` commands; the memory needed is still 128K. The whole demo is now about 2 minutes.
 ```
 100 REM ---- names ----
 110 CLEAR 40959: LET window=40960
