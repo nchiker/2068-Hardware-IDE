@@ -1,5 +1,16 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
+## Where it stands (2026-12-08)
+- `*store` and `*fetch` are built, reviewed (`STORE_FETCH_PLAN.md`) and part of the "Added memory" demo. `dma` was
+  merged into `main`; both pushed at `a263909`. Work continues on either; they were the same at the merge.
+- Full run: 101 passed, `page` and `pi-demos` failed under `--jobs 4` and passed alone. `pi-demos` has failed in three
+  parallel runs; it probably belongs with the tests that run alone (not changed).
+- **Pi 400:** build `a263909` was copied to the card and checked, then the Pi did not come back from its restart (no
+  ping). Cause not known. `*store`/`*fetch` not tried on a Pi 400. If it is bad: `node tools/pi-kit.mjs back`.
+- Owner's: typed test `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` then `LET n$="": *fetch 0,0,n$: PRINT n$`; a look
+  at the longer "Added memory" demo (about 2 minutes).
+- The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
+
 ## Order (agreed)
 1. **Networking, by channels, and linking machines as Sinclair did** (`MACHINE_PLAN.md` 4.9). Design first, then an
    Opus review of the plan. Settle: names for the web and for another machine, long addresses, what `INPUT #` and
