@@ -104,11 +104,12 @@ may use them (the rules of `/pi/files`). The mailbox and the link protocol stay 
 
 **Web.** The address rules above, then: the name is looked up and refused if **any** of its addresses is not public;
 the connection goes to an address so checked, and the certificate is checked against the name; each redirect (at most
-5) is checked the same way; no proxy, no cookies, no compression; 1 MB, 15 s of silence, 60 s in all.
+5) is checked the same way (so one that writes `:443` is refused); no proxy, no cookies, no compression; 1 MB, 15 s of silence, 60 s in all.
 
 **Link.** UDP port 20680, opened only with `--net`. A block is taken only from a private or link-local address on a
-network the computer is directly on, from port 20680, well formed, for a number or id here or for all; one address may
-send 500 a second. A block goes to the address its target was last heard from, otherwise to each home network's
+network the computer is directly on (interfaces named `tun*`, `wg*`, `docker*`, `br-*`, `veth*`, `virbr*` are left
+out), from port 20680, well formed, for a number or id here or for all; one address may send 500 a second, all together
+2,000. A public Wi-Fi that gives out private addresses counts as a home network. A block goes to the address its target was last heard from, otherwise to each home network's
 broadcast address. Two windows on one bridge reach each other too. A plain browser window (no bridge) reaches only its
 own browser's windows. **Not known:** whether a home network passes the broadcast between Wi-Fi and cable. A firewall
 on either computer may block UDP 20680.

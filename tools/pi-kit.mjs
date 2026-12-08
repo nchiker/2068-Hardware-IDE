@@ -301,7 +301,11 @@ async function net(target, wanted) {
   await target.reach();
   await cardDo(target, `net-${wanted}`, []);
   const state = await reboot(target, 'Run: node tools/pi-kit.mjs check');
-  if (state && state.net !== (wanted === 'on' ? 'yes' : 'no')) stop('the setting did not stay. Run: node tools/pi-kit.mjs check');
+  const word = wanted === 'on' ? 'yes' : 'no';
+  if (state && state.net !== word) stop('the setting did not stay. Run: node tools/pi-kit.mjs check');
+  if (state && state.answers !== 'skipped' && state.answers !== word) {          // what the bridge that is running says
+    stop(`the setting is on the card, but the 2068's page server ${state.answers === 'unknown' ? 'does not answer about it' : `says the network is ${wanted === 'on' ? 'off' : 'still on'}`}. Run: node tools/pi-kit.mjs check`);
+  }
   say(wanted === 'on' ? 'Done. The network is ON: programs on the 2068 can use it.' : 'Done. The network is off.');
 }
 

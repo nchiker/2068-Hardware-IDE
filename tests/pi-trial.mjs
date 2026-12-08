@@ -334,6 +334,23 @@ if (only('card')) {                              // parts 1-3, not indented
     check(r.code === 1 && /has not come back/.test(r.text) && /Unplug/.test(r.text), `a Pi that does not restart is reported`, r.text);
   }
   {
+    // "net on" believes the running page server (/pi/info), not only the file it put on the card.
+    const { base, run } = pi();
+    write(join(at(base), 'pi/labwc/autostart'), 'looks for ts2068-net\n');
+    write(join(at(base), 'tools/pi_net.py'), 'x\n');
+    write(join(at(base), 'pi/info'), '{"net": false}');
+    let r = run('net', 'on');
+    check(r.code === 1 && /says the network is off/.test(r.text), 'net on fails if the bridge came back without it', r.text);
+    write(join(at(base), 'pi/info'), '{"net": true}');
+    r = run('net', 'on');
+    check(r.code === 0 && /network is ON/.test(r.text), 'net on is done when the bridge says so', r.text);
+    r = run('net', 'off');
+    check(r.code === 1 && /still on/.test(r.text), 'net off fails if the bridge still has it', r.text);
+    rmSync(join(at(base), 'pi/info'));
+    r = run('net', 'off');
+    check(r.code === 1 && /does not answer about it/.test(r.text), 'a bridge that does not say is not believed either way', r.text);
+  }
+  {
     const { base, env } = pi();
     const r = kit(['copy', '--pi', 'someone@pi.invalid', '--key', key], base, { bin, env: { ...env, TS2068_URL: `file://${base}/no-page` } });
     check(r.code === 1 && /page did not come back/.test(r.text) && /pi-kit\.mjs back/.test(r.text), `a page that does not come back names "back"`, r.text);

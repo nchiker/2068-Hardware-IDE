@@ -284,6 +284,14 @@ page_served() {
   got=$(python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())' "$URL" 2> /dev/null | sha256sum)
   [ "$want" = "$got" ]
 }
+# What the running bridge itself says of the network: yes, no, or unknown (it did not answer).
+net_answers() {
+  python3 -c 'import sys, json, urllib.request
+try:
+    print("yes" if json.load(urllib.request.urlopen(sys.argv[1], timeout=5)).get("net") else "no")
+except Exception:
+    print("unknown")' "${URL%index.html}pi/info"
+}
 # Every address listening on the debugging port is this computer's own.
 only_loopback() {
   [ -z "$(ss -ltn 2> /dev/null | awk '$4 ~ /:9222$/ && $4 != "127.0.0.1:9222" && $4 != "[::1]:9222" { print $4 }')" ]
@@ -327,10 +335,12 @@ do_state() {
   if [ -n "$LOCAL" ]; then
     echo "port=skipped"
     echo "served=skipped"
+    echo "answers=skipped"
     return 0
   fi
   if listening; then echo "port=yes"; else echo "port=no"; fi
   if page_served; then echo "served=yes"; else echo "served=no"; fi
+  echo "answers=$(net_answers)"
 }
 
 do_net() {

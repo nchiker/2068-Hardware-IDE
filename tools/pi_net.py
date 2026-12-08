@@ -34,6 +34,8 @@ LINK_HEADER, LINK_BLOCK = 22, 1024
 LINK_TYPES = range(1, 10)
 HOME_NETS = [ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16')]
 PACKETS_A_SECOND = 500                  # from one address
+PACKETS_A_SECOND_ALL = 2000             # from all of them together
+NOT_HOME_INTERFACES = ('tun', 'wg', 'docker', 'br-', 'veth', 'virbr')    # tunnels and virtual networks, by name
 MOST_SOURCES, MOST_LEARNED, MOST_QUEUED, MOST_CLIENTS = 64, 256, 128, 8
 CLIENT_SECONDS = 20                     # a page that has not asked for this long is gone
 POLL_SECONDS = 5
@@ -63,10 +65,9 @@ def checked_url(url):
         raise WebError('refused')
     try:
         parts = urlsplit(url)
-        port = parts.port
     except ValueError:
         raise WebError('refused') from None
-    if parts.scheme != 'https' or port not in (None, 443) or any(c in parts.netloc for c in '@%[]'):
+    if parts.scheme != 'https' or any(c in parts.netloc for c in '@%[]:'):      # no port written, not even 443
         raise WebError('refused')
     host = parts.hostname or ''
     if '.' not in host or host.endswith('.') or HOME_NAME.search(host):
@@ -171,12 +172,14 @@ class Web:
 
 
 def home_subnets(table='/proc/net/route'):
-    """The private and link-local networks this computer is directly on (Linux)."""
+    """The private and link-local networks this computer is directly on (Linux), tunnels and virtual ones left out."""
     found = []
     try:
         with open(table) as lines:
             for line in list(lines)[1:]:
                 fields = line.split()
+                if fields[0].startswith(NOT_HOME_INTERFACES):
+                    continue
                 destination, gateway, mask = (socket.inet_ntoa(struct.pack('<I', int(fields[i], 16))) for i in (1, 2, 7))
                 if gateway != '0.0.0.0' or mask == '0.0.0.0':
                     continue
@@ -236,6 +239,7 @@ class Link:
         self.pages = {}                     # name the page chose -> Page
         self.learned = {}                   # a machine's id -> the address it was heard from
         self.rates = {}                     # address -> (blocks it may still send, when counted)
+        self.rate = (PACKETS_A_SECOND_ALL, clock())     # the same for all addresses together
         self.dropped = 0
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -302,13 +306,24 @@ class Link:
             return blocks
 
     def too_fast(self, address):
+        """Whether a block from this address is one too many. A count that has filled up again may be forgotten to
+        make room; while there is none, a new address is not listened to."""
         now = self.clock()
+
+        def filled(count, most):
+            return min(most, count[0] + (now - count[1]) * most)
+
         if address not in self.rates and len(self.rates) >= MOST_SOURCES:
-            self.rates.clear()
-        left, then = self.rates.get(address, (PACKETS_A_SECOND, now))
-        left = min(PACKETS_A_SECOND, left + (now - then) * PACKETS_A_SECOND)
-        self.rates[address] = (left - 1 if left >= 1 else left, now)
-        return left < 1
+            for idle in [a for a, c in self.rates.items() if filled(c, PACKETS_A_SECOND) >= PACKETS_A_SECOND]:
+                del self.rates[idle]
+            if len(self.rates) >= MOST_SOURCES:
+                return True
+        left = filled(self.rates.get(address, (PACKETS_A_SECOND, now)), PACKETS_A_SECOND)
+        all_left = filled(self.rate, PACKETS_A_SECOND_ALL)
+        ok = left >= 1 and all_left >= 1
+        self.rates[address] = (left - 1 if ok else left, now)
+        self.rate = (all_left - 1 if ok else all_left, now)
+        return not ok
 
     def heard(self, data, address):
         """A block off the network."""

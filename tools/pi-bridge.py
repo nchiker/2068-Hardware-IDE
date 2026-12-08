@@ -26,8 +26,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.dont_write_bytecode = True          # nothing is to be written beside the program (on the Pi: the card)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # also when a test loads this file by its path
-import pi_net  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ('/index.html', '/app/', '/core/', '/roms/', '/demos/', '/manual/')
@@ -232,7 +230,16 @@ class Files:
             return True
 
 
+def load_net():
+    """tools/pi_net.py, loaded only when the network is on: without --net none of it is run."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # also when a test loads this file by its path
+    import pi_net
+    return pi_net
+
+
 def handler_for(bridge, machine, files=None, web=None, link=None):
+    pi_net = load_net() if web is not None or link is not None else None
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 30                    # a sender that stops half way does not hold a thread for ever
 
@@ -433,6 +440,7 @@ def main():
             print(f'files: {args.files} is not a folder this program can write to; the 2068 has no c: card (the page keeps files itself)', flush=True)
     web = link = None
     if args.net:
+        pi_net = load_net()
         web = pi_net.Web()
         try:
             link = pi_net.Link()

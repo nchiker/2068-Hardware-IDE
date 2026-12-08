@@ -27,9 +27,9 @@ for address in ('127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.16
                 '::ffff:192.168.0.1', '::ffff:8.8.8.8', '64:ff9b::c0a8:1', '2002:c0a8:1::1', '2001::1', '2001:db8::1', 'fe80::1%eth0', 'x'):
     check(f'{address} is not', not pi_net.is_public(address))
 
-for url in ('https://a.example/x?y=1', 'https://A.Example:443/'):
+for url in ('https://a.example/x?y=1', 'https://A.Example/'):
     check(f'{url} may be asked for', pi_net.checked_url(url)[0] == 'a.example')
-for url in ('http://a.example/', 'ftp://a.example/', 'https://a.example:8443/', 'https://u@a.example/', 'https://a.example./',
+for url in ('http://a.example/', 'ftp://a.example/', 'https://a.example:8443/', 'https://a.example:443/', 'https://a.example:/', 'https://u@a.example/', 'https://a.example./',
             'https://[::1]/', 'https://localhost/', 'https://x.localhost/', 'https://printer.local/', 'https://nas.lan/',
             'https://router.fritz.box/', 'https://fritz.box/', 'https://a.home.arpa/', 'https://nodot/', 'https:///x', 'https://a%2eb.example/',
             'https://a.example/\\x', 'https://a.example/a b', 'https://a.example/\n', 'https://a.example:x/'):
@@ -41,15 +41,17 @@ for url in ('http://a.example/', 'ftp://a.example/', 'https://a.example:8443/', 
 
 # The routing table: only directly connected private and link-local networks count.
 with tempfile.NamedTemporaryFile('w', delete=False) as table:
-    def row(destination, gateway, mask):
+    def row(destination, gateway, mask, name='wlan0'):
         words = [f'{struct.unpack("<I", ipaddress.ip_address(a).packed)[0]:08X}' for a in (destination, gateway, mask)]
-        table.write(f'wlan0\t{words[0]}\t{words[1]}\t0001\t0\t0\t0\t{words[2]}\t0\t0\t0\n')
+        table.write(f'{name}\t{words[0]}\t{words[1]}\t0001\t0\t0\t0\t{words[2]}\t0\t0\t0\n')
     table.write('Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n')
     row('0.0.0.0', '192.168.1.1', '0.0.0.0')
     row('192.168.1.0', '0.0.0.0', '255.255.255.0')
     row('169.254.0.0', '0.0.0.0', '255.255.0.0')
     row('203.0.112.0', '0.0.0.0', '255.255.255.0')
     row('10.8.0.0', '10.0.0.1', '255.255.255.0')
+    for name in ('tun0', 'wg0', 'docker0', 'br-1a2b', 'veth9', 'virbr0'):
+        row('10.9.0.0', '0.0.0.0', '255.255.255.0', name)
 nets = pi_net.home_subnets(table.name)
 os.unlink(table.name)
 check('home networks from the routing table', [str(n) for n in nets] == ['192.168.1.0/24', '169.254.0.0/16'], str(nets))
@@ -98,6 +100,15 @@ before = link.dropped
 now[0] += 1
 link.heard(block(to=2), other)
 check('... and may again a second later', link.dropped == before and len(link.poll('p', 2, 0)) == 1)
+now[0] += 10
+heard = sum(not link.too_fast(f'10.1.0.{i}') for i in range(pi_net.MOST_SOURCES) for _ in range(pi_net.PACKETS_A_SECOND))
+check('all addresses together have a limit too', heard == pi_net.PACKETS_A_SECOND_ALL, str(heard))
+link.rates = {f'10.2.0.{i}': (0.0, now[0]) for i in range(pi_net.MOST_SOURCES)}
+link.rate = (pi_net.PACKETS_A_SECOND_ALL, now[0])
+check('with every count in use a new address is refused, and none is forgotten', link.too_fast('10.3.0.1') and len(link.rates) == pi_net.MOST_SOURCES
+      and link.too_fast('10.2.0.5'))
+now[0] += 2
+check('... until some have been quiet for a while', not link.too_fast('10.3.0.1') and len(link.rates) == 1, str(len(link.rates)))
 for i in range(20):
     link.post(f'more{i}', 0, b'')
 check('only so many pages', len(link.pages) == pi_net.MOST_CLIENTS)
