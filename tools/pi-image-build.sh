@@ -326,11 +326,11 @@ MOUNTS=()
 say "shrinking the system to what it uses, and zeroing the free space"
 rc=0; e2fsck -f -p "$ROOT_IMG" || rc=$?
 [ "$rc" -le 1 ] || stop "the new system has errors (e2fsck $rc)"
-facts=$(dumpe2fs -h "$ROOT_IMG" 2> /dev/null)
-fact() { sed -n "s/^$1: *\([0-9]*\)\$/\1/p" <<< "$facts"; }
-blocks=$(fact 'Block count') free=$(fact 'Free blocks') block=$(fact 'Block size')
-[ -n "$blocks" ] && [ -n "$free" ] && [ -n "$block" ] || stop "could not measure the system"
-root_mb=$((((blocks - free) * block / 1048576 + ROOT_MARGIN_MB + 3) / 4 * 4))
+# Not "what the files add up to": resize2fs will not go below its own minimum, which is larger.
+smallest=$(resize2fs -P "$ROOT_IMG" 2> /dev/null | sed -n 's/^Estimated minimum size of the filesystem: *\([0-9]*\)$/\1/p')
+block=$(dumpe2fs -h "$ROOT_IMG" 2> /dev/null | sed -n 's/^Block size: *\([0-9]*\)$/\1/p')
+[ -n "$smallest" ] && [ -n "$block" ] || stop "could not measure the system"
+root_mb=$(((smallest * block / 1048576 + ROOT_MARGIN_MB + 3) / 4 * 4))
 resize2fs "$ROOT_IMG" "${root_mb}M"
 truncate -s "${root_mb}M" "$ROOT_IMG"
 rc=0; e2fsck -f -p "$ROOT_IMG" || rc=$?
