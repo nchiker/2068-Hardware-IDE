@@ -197,6 +197,7 @@ each against the rule (the agent's list of candidates was not checked against it
 | 7 | Readable return after errors and `NEW`, then graphics commands | typed and seen on screen |
 | 8 | Channels, then RAM disk, storage, network | each with its own tests and demo |
 | any time after 4 | Sound, speed, keyboard | |
+| not scheduled | `*store` and `*fetch`: strings and array rows in added memory (`STORE_FETCH_PLAN.md`) | typed and seen; owner picks when |
 | last | Larger modes, banked arrays or programs, Timex banks | |
 
 Each new device still ships with a build note, a demo and a speed test (`CLAUDE.md`). A real 2068 add-on would need
