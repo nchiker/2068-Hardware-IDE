@@ -200,6 +200,49 @@ Invented (`DMA.md`). `*dma sbank,saddress,tbank,taddress,length` copies, or fill
 - `*put` and `*get` copy the screen by the DMA too (their window now carries only the mark): the screen copied is the
   2068's own RAM at `$4000`, not what a program has paged there.
 
+## `*store` and `*fetch`: strings and array rows in added memory (built 2026-12-07) **[T `tests/store-words.mjs` 51, `tests/store-speed.mjs`, demo "Big table"]**
+Invented. `*store bank,address,v` copies a BASIC variable's bytes to added memory; `*fetch bank,address,v` copies them back. A table
+too large for BASIC stays in the banks and BASIC holds one string or row of it. Words in bank F2; the copy is the DMA's (`DMA.md`).
+
+| `v` | Bytes moved |
+|---|---|
+| `a$`, `a$()`, `b()` | all the data: a simple string's current length, or a whole array of any dimensions |
+| `a$(i)`, `b(i)` | part i of the first dimension: a row, or one character or number if there is one dimension |
+
+```
+10 DIM n$(32)
+20 LET r=700: LET k=INT (r/256)
+30 *fetch k,32*(r-256*k),n$
+```
+- `bank` and `address` as in `*dma`: 0-223 added memory (the address counts on into the following banks), 255 the 2068's own, 256-319
+  video, and for `*fetch` only 254, which fills `v` with the byte given as the address.
+- Raw bytes, no header: the program works out the address. A number takes 5 bytes.
+- A variable never changes size: `DIM` it, or give the string its length, first. BASIC's memory never moves.
+- `a$` is the simple string or the character array of that name; `b()` and `b(i)` the number array only, never the number or `FOR`
+  variable `b`. One letter, either case.
+- **Reports:** **2 Variable not found**; **3 Subscript wrong** for 0, past the first dimension, or a subscript on a simple string
+  (a negative one or one over 65535 is **B**, as `PRINT b(-1)` gives); **B** and **J** as `*dma`. A refused statement moves nothing.
+  A zero length moves nothing, but bank and address are still checked.
+- Refused when typed ("C Nonsense in BASIC"): a number's name alone (`n`), long names (`ab$`), slices (`a$(1 TO 2)`), a second subscript.
+  A line may name a variable that does not exist yet.
+- **Limit, as `*dma`:** the copy uses the 2068's own RAM, so a program that has paged another bank over its variables gets wrong results.
+
+**Speed** (`node tests/store-speed.mjs`; **the simulator only**, its invented times; milliseconds for one in a `FOR` loop, the empty
+loop taken off, by the machine's clock, at 1x / 8x). `@frames` and `FRAMES` do not count `LOAD`'s time (interrupts are off).
+
+| | `*fetch` | `LOAD "m:..." DATA` |
+|---|---|---|
+| a 32 byte string | 4.5 / 0.7 | 49.9 / 7.8 |
+| 8,192 bytes | 5.7 / 1.8 | 112.3 / 16.0 |
+
+A row, `*fetch 0,0,t$(7)`, took 6.7 / 0.8. **Not tried on a Pi 400.**
+
+**FPGA** (not designed, synthesised or measured): no new hardware. The two words are Z80 code in the command ROM, which finds the
+variable and writes the DMA's 12 registers, so the machine needs only what `DMA.md` says the DMA needs (in the FPGA: its registers and
+counters; outside: the added and video memory chips already there) and the command ROM's room: 379 bytes of bank F2. The time
+shown is mostly the processor reading the statement and looking for the variable, which grows with the number of variables before it.
+Unknown: the DMA's real speed on a board, as `DMA.md` says.
+
 ## The `@` functions (step J, built 2026-12-06) **[T `tests/functions.mjs` 135, `tests/functions-speed.mjs`, demo "Ask the machine"]**
 Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2) wherever a number can stand. The stock ROM is unchanged.
 

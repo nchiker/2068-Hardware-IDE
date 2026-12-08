@@ -25,7 +25,7 @@ TS2068. New features are reached from BASIC with `*` words; new screens change h
 | SCLD 2 | new screens, colours, drawing, windows, sprites | stock words, `*mode`, `*box`... | step A built |
 | Printer, tape in new screens | `LPRINT`, `COPY`, `SAVE SCREEN$` | stock words | planned (4.5) |
 | Channels | new places for `PRINT #` and `INPUT #` | `OPEN #`, `*` words | planned |
-| DMA | block copies between memory, banks, video memory and devices, without the processor | `*dma`, `*put`, `*get`; machine code | built (step M, `DMA.md`); devices later |
+| DMA | block copies between memory, banks, video memory and devices, without the processor | `*dma`, `*put`, `*get`, `*store`, `*fetch`; machine code | built (step M, `DMA.md`); devices later |
 | Storage | files | `*save`, `*load`, `*cat`... | planned |
 | Network | files from the web | `*fetch` | allowed (fetch only); planned |
 | Sound | a second sound chip | `*sound` | built (step I) |

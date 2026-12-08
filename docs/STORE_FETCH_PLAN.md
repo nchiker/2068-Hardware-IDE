@@ -1,6 +1,6 @@
 # `*store` and `*fetch`: strings and array rows in added memory
 
-**Being built** (owner, 2026-12-07: "i want it build"). Plan reviewed by Opus 2026-12-07; its findings are below. Invented.
+**Built** 2026-12-07 on branch `dma` (owner, 2026-12-07: "i want it build"; as built: `COMMANDS.md`). Plan reviewed by Opus 2026-12-07; its findings are below. Invented. 379 bytes of bank F2. Not tried on a Pi 400.
 
 ## Aim
 Keep large tables in added memory and bring one string or row at a time into a BASIC variable. This is not banked

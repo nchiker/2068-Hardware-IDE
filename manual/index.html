@@ -38,6 +38,8 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#get">*GET</a>
 <a href="#fill">*FILL</a>
 <a href="#dma">*DMA</a>
+<a href="#store">*STORE</a>
+<a href="#fetch">*FETCH</a>
 <a href="#box">*BOX</a>
 <a href="#copy">*COPY</a>
 <a href="#window">*WINDOW</a>
@@ -176,6 +178,27 @@ CLS
 *DMA 0,0,255,16384,6912
 *DMA 254,255,255,16384,2048</pre>
 <p>The first line keeps the screen in bank 0. The second brings it back. The third makes the top third solid.</p>
+
+<h3 id="store">*STORE</h3>
+<pre class="syn">*STORE bank,address,v</pre>
+<p>Copies a string, an array or one row of an array to added memory. With <a href="#fetch"><code>*FETCH</code></a> a table too large for BASIC can stay there, and BASIC holds one piece at a time. Invented: a TS2068 has no added memory or DMA.</p>
+<table>
+<tr><th>v</th><th>What is copied</th></tr>
+<tr><td><code>a$</code>, <code>a$()</code></td><td>the whole string, or the whole character array</td></tr>
+<tr><td><code>b()</code></td><td>the whole number array (5 bytes a number)</td></tr>
+<tr><td><code>a$(i)</code>, <code>b(i)</code></td><td>row i: part i of the first dimension. With one dimension, one character or number</td></tr>
+</table>
+<p><b>Limits.</b> bank and address are as in <a href="#dma"><code>*DMA</code></a> (254, fill, is for <code>*FETCH</code> only). Only the bytes are kept: your program remembers where. A variable never changes size, so <code>DIM</code> it first. A name is one letter. No variable: <b>2 Variable not found</b>. A row that is not there, or a row of a simple string: <b>3 Subscript wrong</b>. <b>B</b> and <b>J</b> as <code>*DMA</code>. A refused command moves nothing. Slices such as <code>a$(1 TO 2)</code> are not taken.</p>
+<pre>DIM N$(32): LET N$="VEGA": *STORE 0,0,N$
+LET N$="": *FETCH 0,0,N$: PRINT N$</pre>
+<p>The name comes back.</p>
+
+<h3 id="fetch">*FETCH</h3>
+<pre class="syn">*FETCH bank,address,v</pre>
+<p>Copies bytes from added memory into a string, an array or one row, the other way from <a href="#store"><code>*STORE</code></a>, with the same limits. <code>*FETCH 254,n,v</code> fills <code>v</code> with the byte n.</p>
+<p>With 32-character records, 256 to a bank, record r (counting from 0) is:</p>
+<pre>DIM N$(32): LET R=700: LET K=INT (R/256)
+*FETCH K,32*(R-256*K),N$</pre>
 
 <h3 id="box">*BOX</h3>
 <pre class="syn">*BOX x,y,w,h</pre>

@@ -55,7 +55,7 @@ Pick **Memory** and **Video**, or press a demo on the **Demos** tab: up to 1,792
 256 colours. The stock ROM does not use them; programs do, through ports `$27` and `$2F`. See `docs/SCLD2.md`.
 
 **ROM → Classic + * commands** adds commands to BASIC with no setup in the program and no change to the ROM:
-`*PUT n` and `*GET n` keep screens in added memory; `*dma` copies and fills memory; `*SOUND chip,register,value` plays a second sound chip;
+`*PUT n` and `*GET n` keep screens in added memory; `*dma` copies and fills memory; `*store` and `*fetch` keep tables of strings and numbers there; `*SOUND chip,register,value` plays a second sound chip;
 `*MODE`, `*COLOUR` and `*ERASE` drive the new picture
 (`docs/COMMANDS.md`).
 

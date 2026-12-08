@@ -184,6 +184,9 @@ Pi 400 the app copies the bytes itself; in an FPGA it is a block in the chip. In
 192K video to video took under 1 ms (`tests/dma-speed.mjs`), and 16K into `$4000-$7FFF`, which goes byte by byte past the
 beam, 0.27 ms in mode 0 and 0.47 ms in mode 2 (the end review's probe). **Not tried on a Pi 400.**
 
+## `*store` and `*fetch`
+No new hardware: ROM words that use the DMA (above), so the Pi 400 and FPGA needs are the DMA's. **Not tried on a Pi 400.**
+
 ## Still to do for a boot-from-card machine
 Start at power-on in a full-screen browser; sound without a first click; a folder of games; safe power-off; the
 card image recipe. All need the Pi to try properly.
