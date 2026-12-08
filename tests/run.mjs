@@ -193,6 +193,9 @@ const TESTS = {
   'dma': test([...TYPED, 'demos/dma.inc']),
   'dma-words': test(TYPED),
   'dma-speed': alone(test([...TYPED, 'demos/dma.inc'])),
+  // Step P (docs/STEP_P_PLAN.md): *sprites, typed with real keys, and its speed.
+  'sprites-words': test(TYPED),
+  'sprites-speed': test(TYPED),
   // docs/STORE_FETCH_PLAN.md: *store and *fetch, typed with real keys.
   'store-words': test(TYPED),
   'store-speed': test(TYPED),

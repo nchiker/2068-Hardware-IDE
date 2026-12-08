@@ -10,6 +10,8 @@
 ;   *dma sbank,saddress,tbank,taddress,length   banks: 255 the 2068's memory, 0-223 added, 256-319 video, 254 fill
 ; And two that move one BASIC string or array, or one row of it, by the DMA (docs/STORE_FETCH_PLAN.md):
 ;   *store bank,address,v      *fetch bank,address,v      v: a$, a$(), a$(i), b(), b(i)
+; And the sprites' word (step P, docs/STEP_P_PLAN.md):
+;   *sprites s()[,f]   row i of the number array s moves and places sprite f+i-1; columns x, y or x, y, dx, dy, ...
 ; PRINT #n carries INK, PAPER, FLASH, BRIGHT, INVERSE, OVER, AT, TAB, "," and ENTER; a window keeps its colours.
 ; A full window scrolls silently, the new line waiting for the next letter (as the QL). INPUT #n: "J Invalid I/O
 ; device" (window input is not built). The chip keeps each window's place, cursor and colours (its window records);
@@ -54,7 +56,9 @@ FLAGS     equ $5C3B
 TOKENS    equ $0098             ; stock's keyword table, in chunk 0 (in view while this bank is in)
 
         BANKHEADER names, 1
-names:  db "cls",0
+names:  db "sprites",0          ; step P: first, a game calls it every frame (above the gate)
+        dw spritescmd
+        db "cls",0
         dw cls
         db "scroll",0
         dw scroll
@@ -1805,7 +1809,7 @@ varout: ld a,P_STOCK
         ret
 ; The variable of tag A (above), subscript HL: DE = where its bytes are, HL = how many. "2 Variable not found";
 ; "3 Subscript wrong" for a subscript of 0, past the first dimension, or on a simple string. A search of our own, stepping
-; with stock's RECLEN (stock's own search is under this bank). Loses A, BC.
+; with stock's RECLEN (stock's own search is under this bank). Loses A, BC; for an array IX points at its dimensions.
 findvar:
         push hl                 ; the subscript
         ld b,a                  ; B = the tag
@@ -1858,6 +1862,8 @@ findvar:
         inc hl
         ld b,(hl)               ; BC = the first dimension
         dec hl
+        push hl
+        pop ix                  ; for *sprites: IX-1 the number of dimensions, IX+0 the first, IX+2 the second
         push bc
         ld c,a
         ld b,0
@@ -1934,6 +1940,8 @@ codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"
+        include "sprites.inc"   ; above the gate (the build checks the limit, $3C88)
+        ASSERT $ <= $3C89
         ds $3D00-$, $FF
         INCBIN "../../roms/ts2068-0.rom", $3D00, $300   ; the stock font, at its stock address (CHARS + 256)
         SAVEBIN "bank-f2.bin", $2000, $2000
