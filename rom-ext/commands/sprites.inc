@@ -1,7 +1,8 @@
 ; *sprites s()[,f] (step P, docs/STEP_P_PLAN.md), in bank F2 above the gate. s is a number array of two dimensions, n rows
 ; (1-64); row i drives sprite f+i-1. Columns 2: x, y, placed only. Columns 4 or more: x, y, dx, dy (the rest are the
-; program's own): dx and dy are added to x and y, written back, and the sprite is placed. x, y as *sprite has them (bottom
-; left, as PLOT). Every row is checked before anything is written. The records go through $60/$61 with go off, set once at
+; program's own): dx and dy are added to x and y, the sprite bounces at the screen's edges, x, y, dx, dy are written back
+; and the sprite is placed. x, y as *sprite has them (bottom left, as PLOT). A fraction is rounded, floor(v + 0.5). Every
+; row is checked before anything is written. The records go through $60/$61 with go off, set once at
 ; the end, so all the sprites change in the same frame. Shape, mirroring and "hidden" stay as they were.
 ; Written for TS2068 Hardware Lab (MIT).
 SP_SPRITE  equ $60
@@ -225,7 +226,7 @@ spaxis: push hl                 ; the position's address
         add hl,de
         call spgetnum           ; DE = the change
         pop hl                  ; HL = the position
-        add hl,de
+        call spbounce
         ex (sp),hl              ; HL = the address; the new position waits
         ld c,e
         ld b,d                  ; BC = the new change
@@ -240,12 +241,43 @@ spaxis: push hl                 ; the position's address
         pop de
         ret
 
+; Move: HL = the position, DE = the change, BC = the high edge (the low edge is 0). Out: HL = the new position, DE = the
+; new change. Past an edge: the edge, and the change turned away from it. On an edge is not past it.
+spbounce:
+        or a
+        adc hl,de
+        jp pe,.over
+        jp m,.low
+        ld a,c
+        sub l
+        ld a,b
+        sbc a,h
+        ret nc                  ; 0 to the high edge
+.high:  ld h,b
+        ld l,c
+        bit 7,d
+        ret nz                  ; already going down
+        jr .turn
+.over:  jp m,.high              ; past 32767 the sum reads as negative
+.low:   ld hl,0
+        bit 7,d
+        ret z                   ; already going up
+.turn:  ld a,e
+        cpl
+        ld e,a
+        ld a,d
+        cpl
+        ld d,a
+        inc de
+        ret
+
 ; The number whose five bytes are at HL, as a whole number -32768 to 32767: DE, and HL past it. "B Integer out of range".
-; A whole number is held as 0, the sign (0 or $FF), low, high, 0. Keeps BC.
+; A whole number is held as 0, the sign (0 or $FF), low, high, 0; any other as the exponent (128 + the bits before the
+; point), then 32 bits of mantissa whose top bit, always 1, holds the sign instead. Stock's calculator is not called. Keeps BC.
 spgetnum:
         ld a,(hl)
         or a
-        jp nz,outofrange
+        jr nz,spfraction
         inc hl
         ld a,(hl)               ; the sign
         inc hl
@@ -257,6 +289,91 @@ spgetnum:
         xor d                   ; the sign and the high byte's top bit must agree
         jp m,outofrange
         ret
+; The other form, A = its exponent: floor(v + 0.5).
+spfraction:
+        push bc
+        sub 128                 ; the bits before the point
+        jr c,.nought            ; under a half
+        cp 17
+        jp nc,outofrange        ; 65536 or more
+        ld b,a
+        ld a,23
+        sub b
+        ld b,a                  ; B = how far the top 24 bits move down to leave the whole part and the half bit (7 to 23)
+        inc hl
+        ld c,(hl)               ; C:DE = the mantissa's top 24 bits
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld a,(hl)               ; and its last 8
+        inc hl
+        push hl
+        ld l,a                  ; L: not zero when anything is below the half bit
+        ld h,c                  ; H: bit 7 the sign
+        set 7,c
+.bytes: ld a,b
+        cp 8
+        jr c,.bits
+        sub 8
+        ld b,a
+        ld a,l
+        or e
+        ld l,a
+        ld e,d
+        ld d,c
+        ld c,0
+        jr .bytes
+.bits:  or a
+        jr z,.half
+.bit:   srl c
+        rr d
+        rr e
+        jr nc,.next
+        set 0,l
+.next:  djnz .bit
+.half:  srl c
+        rr d
+        rr e                    ; DE = the whole part, carry = the half bit
+        jr nc,.sized
+        bit 7,h
+        jr z,.up
+        ld a,l                  ; negative: only more than a half goes away from nought
+        or a
+        jr z,.sized
+.up:    inc de
+        ld a,d
+        or e
+        jp z,outofrange
+.sized: bit 7,h
+        jr nz,.negative
+        bit 7,d
+        jp nz,outofrange
+.out:   pop hl
+        pop bc
+        ret
+.negative:
+        ld a,d
+        or e
+        jr z,.out
+        ld a,e
+        cpl
+        ld e,a
+        ld a,d
+        cpl
+        ld d,a
+        inc de
+        bit 7,d
+        jr nz,.out
+        jp outofrange           ; under -32768
+.nought:
+        ld bc,5
+        add hl,bc
+        ld de,0
+        pop bc
+        ret
+
 ; The same for dx and dy: -255 to 255.
 spgetdelta:
         call spgetnum

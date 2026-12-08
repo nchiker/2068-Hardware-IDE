@@ -32,8 +32,16 @@ for (const speed of SPEEDS) for (const n of COUNTS) {
   check(`${speed}x ${n}: the table is made`, /0 OK/.test(made), made);
   const empty = frames(m, '');
   table[`${speed} ${n} word`] = frames(m, '*sprites s(): ') - empty;
+  // The same table of fractions: they are rounded once, so each pass starts from them again (the copy is taken off).
+  const parts = enter(m, `{DIM} f(${n},4): {FOR} i=1 {TO} ${n}: {LET} f(i,1)=i+.3: {LET} f(i,2)=i+.7: {LET} f(i,3)=1.2: {LET} f(i,4)=-1.2: {NEXT} i`, 300);
+  check(`${speed}x ${n}: the table of fractions is made`, /0 OK/.test(parts), parts);
+  enter(m, '*store 0,0,f()');
+  const copy = frames(m, '*fetch 0,0,f(): ');
+  table[`${speed} ${n} fraction`] = frames(m, '*fetch 0,0,f(): *sprites f(): ') - copy;
 }
 console.log('\n| Frames for one pass (simulator) | 1x | 4x | 8x |\n|---|---|---|---|');
-for (const n of COUNTS) console.log(`| \`*sprites s()\`, ${n} rows of x,y,dx,dy | ${SPEEDS.map((s) => table[`${s} ${n} word`].toFixed(2)).join(' | ')} |`);
+for (const [kind, what] of [['word', 'whole numbers'], ['fraction', 'all fractions']]) {
+  for (const n of COUNTS) console.log(`| \`*sprites s()\`, ${n} rows of x,y,dx,dy, ${what} | ${SPEEDS.map((s) => table[`${s} ${n} ${kind}`].toFixed(2)).join(' | ')} |`);
+}
 check(`64 sprites at 1x in ${LIMIT} frames or fewer`, table['1 64 word'] <= LIMIT, table['1 64 word'].toFixed(2));
 done();

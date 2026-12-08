@@ -102,4 +102,135 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   check('the 64 live records always agree: all the sprites change in the same frame', torn === 0 && seen.size > 5, `${torn} torn, ${seen.size} places`);
   stop(m);
 }
+// ---- bounce: the four edges, exactly on an edge, starting outside, a change of 0 --------------------------------------
+// Rows are x, y, dx, dy before, and after one *sprites. The edges are W-16 and L-16.
+const set = (m, name, rows) => {
+  enter(m, `{DIM} ${name}(${rows.length},4)`);
+  rows.forEach((row, i) => enter(m, row.map((v, j) => `{LET} ${name}(${i + 1},${j + 1})=${v}`).join(': '), 40));
+};
+for (const [mode, right, high] of [[1, 240, 160], [3, 496, 160], [5, 496, 352]]) {
+  const m = lab(mode);
+  const cases = [
+    ['past the left edge', [2, 50, -5, 0], [0, 50, 5, 0]],
+    ['past the right edge', [right - 2, 50, 5, 0], [right, 50, -5, 0]],
+    ['past the bottom', [50, 1, 0, -4], [50, 0, 0, 4]],
+    ['past the top', [50, high - 1, 0, 4], [50, high, 0, -4]],
+    ['reaching the corner exactly is not past it', [right - 3, high - 3, 3, 3], [right, high, 3, 3]],
+    ['reaching 0 exactly is not past it', [3, 3, -3, -3], [0, 0, -3, -3]],
+    ['outside, change 0: snaps to the edge', [900, -900, 0, 0], [right, 0, 0, 0]],
+    ['outside and going further: edge, turned', [-100, 1000, -2, 7], [0, high, 2, -7]],
+    ['outside and coming back: edge, still coming back', [1000, -50, -2, 7], [right, 0, -2, 7]],
+    ['far outside: 32767 + 255 does not wrap', [32767, -32768, 255, -255], [right, 0, -255, 255]],
+  ];
+  set(m, 'e', cases.map((c) => c[1]));
+  const r = enter(m, '*sprites e()');
+  const got = rowsOf(m, 'e');
+  const wrong = cases.filter((c, i) => !same(got[i], c[2]) || sprite(m, i).x !== c[2][0] || sprite(m, i).top !== high - c[2][1]);
+  // In the 64-column modes there is no stock screen to read the report from: ERR_NR (23610) is 255 for "0 OK".
+  check(`mode ${mode} (edges ${right} and ${high}): ${cases.map((c) => c[0]).join('; ')}`, m.memory.ram[23610] === 255 && wrong.length === 0,
+    `${r} ${wrong.map((c) => `${c[0]}: ${got[cases.indexOf(c)]}`).join(' / ')}`);
+}
+
+// ---- fractions: floor(v + 0.5), written back whole --------------------------------------------------------------------
+{
+  const m = lab(2);
+  set(m, 'f', [['10/2', '0.5', '-2.5', '0'], ['100.49', '100.5', '1.5', '-1.5'], ['2/3', '50', '-0.5', '0.4'], ['100', '100', '-0.51', '254.6']]);
+  const r = enter(m, '*sprites f()');
+  const got = rowsOf(m, 'f');
+  // (5,1) then dx -2; (100,101) with (2,-1); (1,50) with (0,0); (100,100) with (-1,255) bounced off the top
+  check('10/2, 0.5, -2.5 and their kind are rounded, floor(v+0.5), moved, and written back whole',
+    OK.test(r) && same(got, [[3, 1, -2, 0], [102, 100, 2, -1], [1, 50, 0, 0], [99, 160, -1, -255]]), `${r} ${JSON.stringify(got)}`);
+  check('... as stock\'s whole numbers (the first byte of each is 0)', [...bytesOf(m, 'f')].filter((_, i) => i % 5 === 0).every((b) => b === 0));
+  const values = ['32767.4', '-32768.5', '-0.2', '1/1000000', '12345.678', '-12345.678', '255.5', '-1.4999'];
+  enter(m, '{DIM} g(8,2)');
+  values.forEach((v, i) => enter(m, `{LET} g(${i + 1},1)=${v}`, 40));
+  const r2 = enter(m, '*sprites g()');
+  const xs = values.map((_, i) => sprite(m, i).x);
+  check('the ends of the range and small numbers round as floor(v+0.5)', OK.test(r2) && same(xs, [32767, -32768, 0, 0, 12346, -12346, 256, -1]), `${r2} ${xs}`);
+}
+
+// ---- reports: nothing is changed --------------------------------------------------------------------------------------
+{
+  const TWO = /2 Variable not found/, THREE = /3 Subscript wrong/, B = /B Integer out of range/, J = /J Invalid I\/O device/;
+  const m = lab(2);
+  enter(m, '*sprite 0,11,12,3: *sprite 1,21,22,4: *sprite 63,31,32,5');
+  const records = () => [0, 1, 63].map((n) => sprite(m, n).raw.join()).join(' ');
+  const before = records();
+  const refused = (line, report, name, array = null) => {
+    const was = array && bytesOf(m, array);
+    const t = enter(m, line, 200);
+    check(`${name}: ${line}`, report.test(t) && records() === before && (!array || same(bytesOf(m, array), was)), t);
+  };
+  enter(m, '{LET} q=1: {DIM} q$(4,4)');
+  refused('*sprites q()', TWO, 'no such number array (a plain q and q$() do not count)');
+  enter(m, '{DIM} a(4): {DIM} b(2,2,4): {DIM} c(2,1): {DIM} d(2,3): {DIM} e(65,2): {DIM} h(2,4)', 200);
+  refused('*sprites a()', THREE, 'one dimension', 'a');
+  refused('*sprites b()', THREE, 'three dimensions', 'b');
+  refused('*sprites c()', THREE, '1 column', 'c');
+  refused('*sprites d()', THREE, '3 columns', 'd');
+  refused('*sprites e()', THREE, '65 rows', 'e');
+  refused('*sprites h(),63', THREE, 'f+n over 64', 'h');
+  refused('*sprites h(),64', B, 'f over 63', 'h');
+  refused('*sprites h(),-1', B, 'f negative', 'h');
+  for (const [what, value] of [['x over 32767', '32767.5'], ['x under -32768', '-32768.51'], ['x huge', '1e9'], ['x -40000', '-40000']]) {
+    // (the bad number is in the LAST row: the first is not moved either)
+    enter(m, `{LET} h(1,1)=100: {LET} h(1,3)=1: {LET} h(2,1)=${value}`);
+    refused('*sprites h()', B, what, 'h');
+  }
+  for (const [what, value] of [['dx 256', '256'], ['dx -256', '-256'], ['dx 255.5', '255.5'], ['dx -255.6', '-255.6']]) {
+    enter(m, `{LET} h(2,1)=0: {LET} h(2,3)=${value}`);
+    refused('*sprites h()', B, what, 'h');
+  }
+  const fine = enter(m, '{LET} h(2,3)=-255.5: *sprites h()');
+  check('dx -255.5 rounds to -255, which is allowed', OK.test(fine) && rowsOf(m, 'h')[1][2] === 255, fine);
+}
+for (const [name, make] of [['mode 0', () => lab(0)], ['no SCLD 2', () => lab(0, { video: 'scld' })]]) {
+  const m = make();
+  enter(m, '{DIM} s(2,4): {LET} s(1,3)=1');
+  const t = enter(m, '*sprites s()');
+  check(`${name}: J Invalid I/O device, the array unchanged`, /J Invalid I\/O device/.test(t) && same(rowsOf(m, 's')[0], [0, 0, 1, 0]), t);
+}
+
+// ---- BREAK, CONTINUE, ON ERR ------------------------------------------------------------------------------------------
+{
+  const m = lab(2);
+  enter(m, '*sprite 0,0,0,1');
+  enter(m, '10 {DIM} s(1,4): {LET} s(1,3)=1');
+  enter(m, '20 *sprites s(): {GO TO} 20');
+  go(m, 100);
+  const t = stop(m);
+  const v = m.added.video;
+  check('BREAK in the loop: the report puts the sprites off', /BREAK/.test(t) && v.sprites.on === false, t);
+  enter(m, '{CONTINUE}', 60);
+  check('CONTINUE: they are shown again', v.sprites.on === true);
+  stop(m);
+}
+{
+  const m = lab(2);
+  enter(m, '10 {ON ERR} {GO TO} 100: {DIM} s(2,3)');
+  enter(m, '20 *sprites s(): {STOP}');
+  enter(m, '100 {ON ERR} {RESET}: {PRINT} "CAUGHT": {DIM} s(2,2): *sprites s(): {STOP}');
+  const t = enter(m, '{RUN}', 150);
+  check('ON ERR catches report 3, and the word works in the handler', t.includes('CAUGHT') && /STOP statement, 100:5/.test(t), t);
+}
+
+// ---- with *flip: the sprites change in the frame of the picture --------------------------------------------------------
+{
+  const m = lab(2);
+  const v = m.added.video;
+  enter(m, '*sprite 0,0,0,1');
+  enter(m, '10 {DIM} s(1,4): {LET} s(1,3)=4: *draw 1');
+  enter(m, '20 *sprites s(): {PAUSE} 5: *flip: {GO TO} 20');
+  type(m, '{RUN}'); hold(m, ['ENTER']); run(m, 8); release(m);
+  run(m, 40);
+  let lastShown = v.shown, lastX = sprite(m, 0, true).x, together = 0, apart = 0;
+  for (let f = 0; f < 150; f++) {
+    run(m, 1);
+    const x = sprite(m, 0, true).x, shown = v.shown;
+    if (x !== lastX && shown !== lastShown) together++; else if (x !== lastX || shown !== lastShown) apart++;
+    lastX = x; lastShown = shown;
+  }
+  check('after *flip, *sprites waits for the next flip: the sprite moves only in the frame the picture changes', together > 5 && apart === 0, `${together} together, ${apart} apart`);
+  stop(m);
+}
 done();
