@@ -9,7 +9,7 @@
 //   add --force to run a test again although nothing it depends on has changed
 //   add --jobs N to run up to N tests at once (default 1: one at a time, in the order listed). --jobs alone, with no
 //   number, takes half of os.availableParallelism(), at most 6. Tests marked `alone` (anything timed by the wall
-//   clock) run by themselves, after all the others. Of the browser tests two run together; of another `group`, one. A test with workers of its own
+//   clock, and page and pi-demos, which fail under load) run by themselves, after all the others. Of the browser tests two run together; of another `group`, one. A test with workers of its own
 //   (rom-compare, rom-compare-video, programs) then runs 2 of them and counts as 2 of the N. The console shows each
 //   test's result as one line when it finishes.
 // Each test's output goes to out/tests/NAME.log; the result of this run to out/tests/summary.txt. A test that
@@ -61,8 +61,8 @@ const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
 const VIDEO_ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/video-rom-fit.mjs'];
 // uses: the files and folders named for the unit (beside its file and its imports).
-// alone: true -> runs with nothing else running (only for what is timed by the wall clock; a speed test that counts the
-// 2068's own frames is not). group: 'x' -> at most GROUP_SIZE[x] (or 1) of group x together. only: true -> not in --all (run by name and by --everything).
+// alone: true -> runs with nothing else running (for what is timed by the wall clock or has failed under load; a speed
+// test that counts the 2068's own frames is neither). group: 'x' -> at most GROUP_SIZE[x] (or 1) of group x together. only: true -> not in --all (run by name and by --everything).
 // skip: files the imports would bring that this unit never loads. names: folders whose committed file NAMES count.
 // cache: true -> given --cache STOCK_CACHE (not with --everything). after: 'x' -> not before x has finished, if x is to run.
 const test = (uses, args = [], file = null) => ({ uses, args, file });
@@ -172,8 +172,8 @@ const TESTS = {
   'commands': test(TYPED),
   'commands-more': test(TYPED),
   'added': test([...MACHINE, ...tapes('scld2-colours'), 'tests/memory-banks.tap']),
-  'page': { ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
-    ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER },
+  'page': alone({ ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
+    ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER }),
   'page-speed': alone({ ...test(PAGE), group: BROWSER }),
   'sound-margin': test(MACHINE),
   'ui-layout': { ...test([...PAGE, ...tapes('memory')]), group: BROWSER },
@@ -187,7 +187,7 @@ const TESTS = {
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on
   // the names of the committed files that go on the card; pi-demos on what the kit drives in a browser.
   'pi-card': { ...test([...PI_KIT], ['card'], 'pi-trial'), skip: ['tools/pi-demos.mjs'], names: cardList() },
-  'pi-demos': { ...test([...PI_KIT, 'tools/pi-demos.mjs', 'app/speed.html', 'app/speed.js'], ['demos'], 'pi-trial'), group: BROWSER },
+  'pi-demos': alone({ ...test([...PI_KIT, 'tools/pi-demos.mjs', 'app/speed.html', 'app/speed.js'], ['demos'], 'pi-trial'), group: BROWSER }),
   'media': test([...MACHINE, 'tapes']),
   // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
   'dma': test([...TYPED, 'demos/dma.inc']),

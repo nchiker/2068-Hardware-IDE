@@ -261,7 +261,7 @@ if (only('speed')) {
   check('Speed: asks for the * commands and loads from c:', s.rom === 'stock-commands' && demo.onC === 'speed');
   {
     const m = startDemo('speed');                                // the panel at 1x
-    check('at a 1x panel it says to set the panel to 8x', until(m, said(/Set it to 8x/), 600) !== null, flat(m));
+    check('at a 1x panel it says where the faster speeds are', until(m, said(/Processor to 8x/), 600) !== null, flat(m));
     check('... after saying what @max found: 1x, and that @frames does the timing', /@max says top speed: 1x/.test(flat(m)) && /@frames times a loop/.test(flat(m)), flat(m));
     save(m, 'demos', 'speed-1x');
     check('and stops there: no bars, no BEEP', !/\d+ frames/.test(flat(m)) && m.bus.base === 1);

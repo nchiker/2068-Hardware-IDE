@@ -83,8 +83,8 @@ if (only('video-basic')) {
 }
 if (only('speed')) {
   const slots = `lab.slots.rom === 'stock-commands'`;
-  const slow = await demo('speed', { ends: 'then run it again.', slots });
-  check('speed at 1x: @max says 1x and it says to set the panel to 8x', /@max says top speed: 1x/.test(slow) && /Set it to 8x/.test(slow), slow);
+  const slow = await demo('speed', { ends: 'and run again.', slots });
+  check('speed at 1x: @max says 1x and it says where the faster speeds are', /@max says top speed: 1x/.test(slow) && /Processor to 8x/.test(slow), slow);
   await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '8'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await answerYes();
   const fast = await demo('speed', { ends: 'Your own loops run fast.', slots: `${slots} && lab.slots.speed === 8` });

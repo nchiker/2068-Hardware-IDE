@@ -7,8 +7,9 @@
 140 PRINT "Fewer frames = faster."
 150 PRINT "@max says top speed: ";@MAX;"x"
 160 IF t>0 THEN GO TO 200
-170 PRINT AT 6,0;"The panel is at 1x. Set it to 8x"
-180 PRINT AT 7,0;"(Processor), then run it again.": GO TO 700
+170 PRINT AT 6,0;"The top speed here is 1x."
+180 PRINT AT 8,0;"In the browser lab you can set"
+190 PRINT AT 9,0;"Processor to 8x and run again.": GO TO 700
 200 REM ---- the same loop at each speed ----
 210 LET m=1
 220 FOR s=0 TO t

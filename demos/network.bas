@@ -10,7 +10,7 @@
 180 PRINT AT 2,0;"This is machine ";m;"."
 190 IF r$="answer" THEN GO TO 600
 200 REM ---- 1: read a file from the web ----
-210 PRINT AT 4,0; INK 6; BRIGHT 1;"OPEN #5,""w:..."": INPUT #5;a$"
+210 PRINT AT 4,0; INK 6; BRIGHT 1;"OPEN #5,""w:"": INPUT #5;LINE a$"
 220 LET n=0: ON ERR GO TO 250
 230 OPEN #5,"w:"+w$: PRINT AT 5,0;
 240 INPUT #5;LINE a$: PRINT a$: LET n=n+1: IF n<3 THEN GO TO 240
