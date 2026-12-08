@@ -475,13 +475,13 @@ async function runDemo(demo) {
   } else start();
 }
 
-// The network demo reads its part and, from c:netdemo, which web file to read: this lab's own copy of its text, or the
+// The network demo reads from c:netdemo which web file to read: this lab's own copy of its text, or the
 // project's public one when the page is not on the public web (a program may not reach this computer or the home network).
 const PUBLIC_DEMO_TEXT = 'nchiker.github.io/2068-Hardware-IDE/demos/network.txt';
 async function tellNetworkDemo() {
   const own = new URL('../demos/network.txt', import.meta.url);
   const here = own.protocol === 'https:' ? own.href.slice('https://'.length) : '';
-  const text = `${second ? 'answer' : 'send'}\r${webUrl(here) ? here : PUBLIC_DEMO_TEXT}\r`;
+  const text = `${webUrl(here) ? here : PUBLIC_DEMO_TEXT}\r`;
   await diskHost.importFile('NETDEMO.TAP', new TextEncoder().encode(text)).catch((error) => console.warn('could not write NETDEMO.TAP', error));
 }
 

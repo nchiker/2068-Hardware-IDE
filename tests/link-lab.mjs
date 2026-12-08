@@ -94,7 +94,7 @@ check('the Network demo asks first, and the network stays off until answered', a
 await browser.click('#ask-yes');
 await browser.waitFor(`document.getElementById('ask').hidden`);
 if (await browser.waitFor(`!document.getElementById('ask').hidden`, 500)) await browser.click('#ask-yes');       // "this restarts the machine"
-check('... "Turn it on" ticks it, and the demo runs, reading the public copy of its text', await one.on() === true && await one.screenHas('Now press: 2nd machine', 90000)
+check('... "Turn it on" ticks it, and the demo runs, reading the public copy of its text', await one.on() === true && await one.screenHas('press 2nd machine', 90000)
   && await one.screenHas('read by a 2068 with OPEN #') && asked.length === 1 && asked[0] === PUBLIC, `${asked} ${await one.screen()}`);
 await browser.shot('demo-waiting');
 await browser.click('#tab-machine');
@@ -102,7 +102,9 @@ await browser.click('#second-machine');
 check('"2nd machine" runs the other half by itself: the line, the picture and the answer arrive', await two.screenHas('It came over n: from 1.', 90000) && await one.screenHas('n: works both ways.', 40000), `${await one.screen()} / ${await two.screen()}`);
 await browser.shot('demo-one');
 await page.shot('demo-two');
-check('no errors in either page', browser.pageErrors.length === 0 && page.pageErrors.length === 0, [...browser.pageErrors, ...page.pageErrors].join(' / '));
+// The second window reads the web too, before this test can answer for it: Chrome's refusal of that one address is expected.
+const others = page.pageErrors.filter((e) => !(e.includes('ERR_NAME_NOT_RESOLVED') && e.includes(PUBLIC)));
+check('no errors in either page', browser.pageErrors.length === 0 && others.length === 0, [...browser.pageErrors, ...others].join(' / '));
 page.disconnect();
 browser.close();
 done();
