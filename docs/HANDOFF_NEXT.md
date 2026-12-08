@@ -11,6 +11,14 @@
 - The public site (GitHub Pages) now publishes `main`.
 - Asked, not answered: make the lab check for newer ROM and demo files, so a cached ROM cannot meet a newer demo.
 - Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
+- Small flaw: the Network demo's yellow caption (`demos/network.bas` line 210) shows `INPUT #5;a$`; the program uses
+  `LINE`. Fix with the next change.
+- The Network demo read `network.txt` from the live site (test browser, 2026-12-08); its two-machine half was not run there.
+- Pi 400 networking needs a new copy to the card (`pi-kit.mjs copy`) and `pi-kit.mjs net on`; neither done. Run only the
+  changed demos there, the full run before the card build.
+- Choices Claude made in step N that the owner has not objected to or confirmed: `NETWORK_PLAN.md` (R) marks,
+  `NETWORK_MID_REVIEW.md`, `NETWORK_END_REVIEW.md`.
+- **Start here:** item 2 below (DMA to devices), design first; ask about the cached-ROM fix.
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)
