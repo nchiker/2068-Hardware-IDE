@@ -35,9 +35,11 @@ the system over it. 6. Read-only system. 7. Nothing personal in it (Wi-Fi, user,
 - The planned `docs/PI_CARD_BUILD.md` (the steps in order) is not written; the tool's header names it.
 
 ## FPGA board (owner, 2026-12-07)
-A prototype FPGA board has been chosen and is on the way. Which board is not recorded yet: ask. Then check it against
-`FPGA_ARCHITECTURE.md` (logic, block RAM, outside RAM, monitor output, card, tools). The `STATUS.md` roadmap still says
-no board is chosen; its function-word rows are out of date too (J and K are built).
+A **Tang Nano 20K** is on the way: the first prototype `FPGA_BOARD_CHECK.md` recommends (checked 2026-12-06; do not
+redo it). Which listing was ordered is not known; the kit seen there (arriving 2027-01-08) has no HDMI cable. Offered to
+the owner, not yet asked for: before it arrives, install the tools and write the first experiment, the monitor test
+(study section 5, risk 2). The `STATUS.md` roadmap still says no board is chosen; its function-word rows are out of date
+too (J and K are built).
 
 ## 3. Other open items
 - Speed demo (`demos/speed.bas` line 170) says to set the panel to 8x; the kiosk has no panel, and `*speed` cannot go
