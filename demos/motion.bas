@@ -23,7 +23,7 @@
 420 LET ax=20: LET ay=20: GO SUB 9160
 430 *SHAPE 0,20,20
 440 INK 23: *BOX 59,20,2,14: *BOX 53,26,14,2: *BOX 56,23,8,8
-450 *SHAPE 1,52,20
+450 *SHAPE 1,52,20: GO SUB 7200
 460 PAPER 17: CLS
 500 REM ---- the world, drawn on picture 1 ----
 510 GO SUB 9100: LET centrex=200: LET centrey=140
@@ -80,6 +80,29 @@
 1330 LET c$="MOTION": LET d$="Run it again any time."
 1340 GO SUB 9000: *DRAW 1: GO SUB 9000: *DRAW 0
 1350 GO TO 9990
+7000 REM ---- 64 balls, one statement: *SPRITES s() ----
+7010 *DRAW 1: LET c$="64 balls: a row each in s(64,4)"
+7020 LET d$="x, y, and a step: dx, dy"
+7030 GO SUB 9000: DIM s(64,4): LET a=0: LET q=0: LET d=0: LET f=2
+7040 FOR i=1 TO 64: LET a=a+37-240*(a>203): LET q=q+23-160*(q>137)
+7050 LET d=d+1-3*(d>2): LET s(i,1)=a: LET s(i,2)=q
+7060 LET s(i,3)=d-2*d*(i>32): LET s(i,4)=4-d
+7070 LET f=f+1-4*(f>4): *SPRITE i-1,a,q,f: *SPRITES s(): NEXT i
+7080 LET c$="One statement: *SPRITES s()"
+7090 LET d$="bounces all 64. Key: the game"
+7100 REM ---- the loop: one statement a pass ----
+7110 GO SUB 9000: FOR p=1 TO 80: *SPRITES s()
+7120 IF INKEY$<>"" THEN LET p=80
+7130 NEXT p
+7140 FOR i=0 TO 63: *HIDE i: NEXT i
+7150 *DRAW 0: RETURN
+7200 REM ---- four ball shapes, 2 to 5 ----
+7210 *PALETTE 27,255,110,150: RESTORE 8510: FOR i=0 TO 3
+7220 READ shade: INK shade: LET ax=80+i*20: LET ay=20
+7230 *BOX ax+5,ay+1,6,14: *BOX ax+3,ay+2,10,12
+7240 *BOX ax+2,ay+3,12,10: *BOX ax+1,ay+5,14,6
+7250 INK 7: *BOX ax+4,ay+9,3,3
+7260 *SHAPE 2+i,ax,ay: NEXT i: RETURN
 8000 REM ---- hill heights: far, then near; 16 points ----
 8010 DATA 28,34,42,46,40,32,26,24,30,40,46,42,34,28,24,26
 8020 DATA 8,14,22,26,20,14,8,6,10,18,26,22,14,8,6,8
@@ -90,6 +113,8 @@
 8310 DATA 40,100,220
 8400 REM ---- the names the title card says ----
 8410 DATA "the moon","the stars","the hills","the windmill","the trees"
+8500 REM ---- the balls' colours ----
+8510 DATA 23,25,27,24
 9000 REM ---- the lower screen, 2 lines: c$ and d$ ----
 9010 PRINT #1;AT 0,0;b$;AT 0,0;c$;
 9020 PRINT #1;AT 1,0;b$;AT 1,0;d$;
@@ -163,5 +188,5 @@
 9930 *PALETTE 17,40-dark*4,60-dark*5,130-dark*10
 9940 RETURN
 9950 REM show the card, hold it, back to picture 1
-9960 GO SUB 9000: PAUSE 200: *SHOW 1: RETURN
+9960 GO SUB 9000: PAUSE 200: *SHOW 1: GO SUB 7000: RETURN
 9990 REM the end: the program runs off its last line

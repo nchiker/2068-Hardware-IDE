@@ -58,6 +58,28 @@ check('the two pictures are the same world: they differ only in the mill sails a
   save(m, T, 'b2-touch-card');
 }
 
+// ---- 64 balls: one *SPRITES statement a pass ----------------------------------------------------------------------------------------
+{
+  const until64 = until(m, said(/bounces all 64\. Key: the game/), 1500, 2);
+  run(m, 40);
+  const places = () => Array.from({ length: 64 }, (_, n) => { const r = v.sprite(n, true); return [r[0] | (r[1] << 8), r[2] | (r[3] << 8)]; });
+  const first = places();
+  check('64 balls over the finished world, and the lower screen says *SPRITES s() moves and bounces them', until64 !== null && v.shown === 1 && v.sprites.on && v.sprites.list.length === 64 && /One statement: \*SPRITES s\(\)/.test(flat(m)), `${v.shown} ${v.sprites.list.length}`);
+  save(m, T, 'b3-balls');
+  let moved = 0, outside = 0, passes = 0, last = first;
+  for (let f = 0; f < 120; f++) {
+    run(m, 1);
+    const now = places();
+    if (now[0][0] !== last[0][0] || now[0][1] !== last[0][1]) passes++;
+    outside += now.filter(([x, y]) => x > 240 || y > 160).length;
+    last = now;
+  }
+  moved = last.filter(([x, y], i) => x !== first[i][0] || y !== first[i][1]).length;
+  console.log(`      the balls: ${(passes / 2).toFixed(1)} passes a second`);
+  check('... they all move, stay on the screen, at least 10 times a second', moved >= 62 && outside === 0 && passes >= 20, `${moved} moved, ${outside} outside, ${passes} passes in 120 frames`);
+  save(m, T, 'b4-balls-later');
+}
+
 // ---- stage 3: the loop --------------------------------------------------------------------------------------------------------------
 until(m, said(/Q up  A down/), 1500, 3);
 until(m, () => v.sprites.on && v.sprites.list.length === 2, 400, 2);

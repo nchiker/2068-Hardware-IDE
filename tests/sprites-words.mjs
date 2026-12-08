@@ -33,6 +33,20 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   check('typed as a command *sprites s() is OK and moves them on', OK.test(after) && sprite(m, 0).x === 26 && rowsOf(m, 's')[0][0] === 26, after);
 }
 
+// The same, to watch: sixteen squares bouncing until BREAK.
+{
+  const m = lab(2);
+  enter(m, '{INK} 2: *box 0,0,16,16: *shape 1,0,0: {INK} 0: {CLS}');
+  enter(m, '10 {DIM} s(16,4): {FOR} i=1 {TO} 16: {LET} s(i,1)=i*14: {LET} s(i,2)=i*9: {LET} s(i,3)=3: {LET} s(i,4)=i-8: *sprite i-1,0,0,1: {NEXT} i');
+  enter(m, '20 *sprites s(): {GO TO} 20');
+  go(m, 600);
+  const v = m.added.video, rows = rowsOf(m, 's');
+  check('sixteen bouncing: all shown, all inside the edges, steps turned both ways', v.sprites.on && v.sprites.list.length === 16
+    && rows.every((r) => r[0] >= 0 && r[0] <= 240 && r[1] >= 0 && r[1] <= 160) && rows.some((r) => r[2] < 0) && rows.some((r) => r[2] > 0), JSON.stringify(rows.slice(0, 4)));
+  save(m, 'sprites', 'p3-1-sixteen');
+  check('... BREAK stops it', /BREAK/.test(stop(m)));
+}
+
 // ---- the forms ---------------------------------------------------------------------------------------------------------
 {
   const m = lab(2);

@@ -19,7 +19,7 @@ function typed(line) {
   for (let i = 0; i < line.length;) {
     const c = line[i];
     if (c === '"') { quoted = !quoted; out += c; i++; continue; }
-    if (!quoted && c === '*') { const name = /^\*[A-Za-z]+/.exec(line.slice(i))[0]; out += name; i += name.length; continue; }
+    if (!quoted && c === '*') { const name = /^\*[A-Za-z]*/.exec(line.slice(i))[0]; out += name; i += name.length; continue; }
     const word = !quoted && /[A-Z]/.test(c) && (i === 0 || !/[A-Za-z]/.test(line[i - 1])) && words.find((w) => line.startsWith(w, i) && !/[A-Za-z]/.test(line[i + w.length] ?? ' '));
     if (word) { out += `{${word}}`; i += word.length; continue; }
     out += c; i++;
