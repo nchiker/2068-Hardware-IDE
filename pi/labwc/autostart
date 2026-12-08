@@ -2,7 +2,10 @@
 # browser on the 2068 only
 swaybg -c 000000 -m center -i /boot/firmware/2068-Hardware-IDE/pi/plymouth/ts2068/logo.png > $HOME/background.log 2>&1 &
 # --files: the 2068's c: files; harmless while the folder is missing (the bridge says so and the page says the files are not kept)
-python3 /boot/firmware/2068-Hardware-IDE/tools/pi-bridge.py --files /mnt/ts2068-files > $HOME/lab-server.log 2>&1 &
+# --net: the 2068 may use the network. On only while this file is on the card; "node tools/pi-kit.mjs net on|off" sets it.
+NET=""
+[ -e "${TS2068_NET_FLAG:-/boot/firmware/ts2068-net}" ] && NET="--net"
+python3 /boot/firmware/2068-Hardware-IDE/tools/pi-bridge.py --files /mnt/ts2068-files $NET > $HOME/lab-server.log 2>&1 &
 sleep 2
 # Debugging for the trial kit (tools/pi-kit.mjs): on only while this file, kept in memory, exists. A power cycle ends it.
 DEBUG=""

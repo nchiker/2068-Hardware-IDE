@@ -3,7 +3,8 @@
 // The switch starts off and only the page sets it (setOn). The whole file is fetched before `opened` answers, so a
 // fetch that fails half way leaves a program nothing, not a part of a file. Time limits are real time.
 // A page cannot see what a name resolves to: a public-looking name that points at a home device IS sent the request,
-// though the answer may be hidden. Weaker than what the Pi's bridge is to do.
+// though the answer may be hidden. Weaker than what the Pi's bridge does (tools/pi_net.py), whose fetch the page uses
+// when it is served by the bridge.
 "use strict";
 
 import { PENDING, NET_ERROR } from '../core/net-part.js';
@@ -39,7 +40,7 @@ export function webUrl(address) {
   return url.href;
 }
 
-// available false: there is no web here whatever the switch says (served by the Pi's bridge, which has no web route yet).
+// available false: there is no web here whatever the switch says.
 export function createWebHost({ fetch = (...args) => globalThis.fetch(...args), available = true, silenceMs = SILENCE_MS, totalMs = TOTAL_MS } = {}) {
   let wanted = false;
   let offs = 0;                                              // times switched off: a stream opened before one stays failed
@@ -63,6 +64,7 @@ export function createWebHost({ fetch = (...args) => globalThis.fetch(...args), 
         redirect: 'error', cache: 'no-store', signal: request.stop.signal });
       if (request.result !== PENDING) return;
       heard();
+      if (response.netError) return give(response.netError);      // the bridge's own answer (app/net-bridge.js)
       if (response.status === 404 || response.status === 410) return give(NET_ERROR.notFound);
       if (response.status !== 200) return give(NET_ERROR.failed);
       const pieces = [], reader = response.body?.getReader();

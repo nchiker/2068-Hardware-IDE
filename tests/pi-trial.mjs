@@ -69,7 +69,7 @@ function commit(build) {
   git('commit', '-q', '-m', `build ${build}`);
 }
 for (const path of ['app/a.js', 'core/a.js', 'roms/a.rom', 'demos/a.tap', 'manual/index.html', 'pi/labwc/autostart', 'pi/labwc/rc.xml',
-  'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md', 'docs/not-copied.md']) write(join(repo, path), `${path}\n`);
+  'tools/pi-bridge.py', 'tools/pi_net.py', 'LICENSE', 'CREDITS.md', 'docs/not-copied.md']) write(join(repo, path), `${path}\n`);
 git('init', '-q');
 commit(1);
 
@@ -155,6 +155,24 @@ if (only('card')) {                              // parts 1-3, not indented
 
   r = local(['off'], base);
   check(r.code === 0 && /skipped \(local\): restarting/.test(r.text), 'off runs locally');
+
+  // The network switch: a file beside the lab's folder.
+  const flag = join(base, 'ts2068-net');
+  r = local(['check'], base);
+  check(/network: off/.test(r.text) && !existsSync(flag), 'check says the network is off');
+  r = local(['net', 'on'], base);
+  check(r.code === 1 && /too old/.test(r.text) && !existsSync(flag), 'net on is refused while the copy on the card does not know it', r.text);
+  write(join(at(base), 'pi/labwc/autostart'), 'looks for ts2068-net\n');
+  write(join(at(base), 'tools/pi_net.py'), 'x\n');
+  r = local(['net', 'on'], base);
+  check(r.code === 0 && existsSync(flag) && /network is ON/.test(r.text), 'net on puts the file there', r.text);
+  check(/network: ON/.test(local(['check'], base).text), 'check says it is on');
+  r = local(['net', 'off'], base);
+  check(r.code === 0 && !existsSync(flag) && /network is off/.test(r.text), 'net off takes it away', r.text);
+  for (const words of [['net'], ['net', 'maybe'], ['net', 'on', 'off']]) {
+    r = local(words, base);
+    check(r.code === 1 && !existsSync(flag), `"${words.join(' ')}" does nothing`, r.text);
+  }
 }
 
 // Failures, each from the same state: build 4 live, the copy found as .old and .orig, build 5 waiting to be copied.
@@ -259,7 +277,7 @@ if (only('card')) {                              // parts 1-3, not indented
   const base = newCard();
   const r = local(['copy'], base, { from: null });
   check(r.code === 0, `the project's own files copy`, r.text);
-  const names = execFileSync('git', ['-C', ROOT, 'ls-files', 'index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md'], { encoding: 'utf8' }).trim().split('\n');
+  const names = execFileSync('git', ['-C', ROOT, 'ls-files', 'index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'tools/pi_net.py', 'LICENSE', 'CREDITS.md'], { encoding: 'utf8' }).trim().split('\n');
   const listed = readFileSync(join(at(base), 'MANIFEST.sha256'), 'utf8').trim().split('\n').length;
   check(listed === names.length + 1 || /changes not committed/.test(r.text), `every committed file of the list arrives (${listed - 1} of ${names.length})`);
 }
@@ -346,18 +364,20 @@ if (only('card')) {                              // parts 1-3, not indented
 
 // ---------------------------------------------------------------- 3. the kiosk's autostart: debugging only with the flag
 {
-  const bin = stubs({ chromium: 'echo "$@"', swaybg: ':', python3: ':', sleep: ':' });
-  const started = (flag) => {
+  const bin = stubs({ chromium: 'echo "$@"', swaybg: ':', python3: 'echo "$@"', sleep: ':' });
+  const started = (flag, netFlag = join(temp, 'no-such-flag')) => {
     const home = newFolder('home');
     const result = spawnSync('dash', ['-c', `. ${join(ROOT, 'pi/labwc/autostart')}; wait`],
-      { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TS2068_DEBUG_FLAG: flag }, encoding: 'utf8' });
-    return { code: result.status, words: readFileSync(join(home, 'chromium.log'), 'utf8') };
+      { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TS2068_DEBUG_FLAG: flag, TS2068_NET_FLAG: netFlag }, encoding: 'utf8' });
+    return { code: result.status, words: readFileSync(join(home, 'chromium.log'), 'utf8'), bridge: readFileSync(join(home, 'lab-server.log'), 'utf8') };
   };
   const without = started(join(temp, 'no-such-flag'));
   check(without.code === 0 && /--kiosk/.test(without.words) && /\?appliance/.test(without.words) && !/remote-debugging/.test(without.words), 'autostart with no flag: the kiosk, no debugging', without.words);
   write(join(temp, 'flag-there'), '');
   const withFlag = started(join(temp, 'flag-there'));
   check(/--remote-debugging-port=9222 --remote-debugging-address=127\.0\.0\.1 --kiosk/.test(withFlag.words), 'autostart with the flag: debugging on this computer only', withFlag.words);
+  check(/pi-bridge\.py/.test(without.bridge) && !/--net/.test(without.bridge) && /--net/.test(started(join(temp, 'no-such-flag'), join(temp, 'flag-there')).bridge),
+    'autostart: the bridge gets --net only while the card has the file', without.bridge);
 }
 
 }
@@ -368,7 +388,7 @@ if (only('demos')) {                             // part 4, not indented
 // test plants on the New colours button.
 const planted = newFolder('planted');
 {
-  const names = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md'];
+  const names = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'tools/pi_net.py', 'LICENSE', 'CREDITS.md'];
   const archive = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', 'HEAD', '--', ...names], { maxBuffer: 64 * 1024 * 1024 });
   execFileSync('tar', ['-xf', '-', '-C', planted], { input: archive });
   write(join(planted, 'pi/labwc/autostart'), readFileSync(join(ROOT, 'pi/labwc/autostart'), 'utf8'));

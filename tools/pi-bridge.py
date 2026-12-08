@@ -5,6 +5,7 @@
     python3 tools/pi-bridge.py --gpio           REAL pins, through gpiozero (NOT yet tried on a Pi)
     ... --port 8068   --machine FILE.ts2068.json   --open
     ... --files DIR                             the folder the 2068's c: files live in (docs/STORAGE.md)
+    ... --net                                   the 2068 may use the network: the web, and other machines (docs/NETWORK.md)
 
 Needs only Python 3 (and gpiozero for --gpio). The app is the only thing meant to use it: requests must name
 this computer, and pin requests must come from the app's own page, so another web site cannot reach the pins.
@@ -16,12 +17,17 @@ import json
 import os
 import posixpath
 import re
+import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
+
+sys.dont_write_bytecode = True          # nothing is to be written beside the program (on the Pi: the card)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # also when a test loads this file by its path
+import pi_net  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ('/index.html', '/app/', '/core/', '/roms/', '/demos/', '/manual/')
@@ -226,7 +232,7 @@ class Files:
             return True
 
 
-def handler_for(bridge, machine, files=None):
+def handler_for(bridge, machine, files=None, web=None, link=None):
     class Handler(BaseHTTPRequestHandler):
         timeout = 30                    # a sender that stops half way does not hold a thread for ever
 
@@ -254,7 +260,7 @@ def handler_for(bridge, machine, files=None):
             path = posixpath.normpath(unquote(urlsplit(self.path).path))
             if path == '/pi/info':
                 return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None,
-                                        'files': files is not None})
+                                        'files': files is not None, 'net': web is not None or link is not None})
             if path == '/pi/machine' and machine is not None:
                 try:
                     return self.reply(200, machine.read_bytes())
@@ -262,6 +268,10 @@ def handler_for(bridge, machine, files=None):
                     return self.reply(404, {'error': str(error)})
             if path == '/pi/files' or path.startswith('/pi/file/'):
                 return self.files_request('GET')
+            if path == '/pi/web':
+                return self.web_request()
+            if path == '/pi/link':
+                return self.link_request('GET')
             if path == '/':
                 path = '/index.html'
             if any(path.startswith(p) if p.endswith('/') else path == p for p in PUBLIC):
@@ -269,6 +279,53 @@ def handler_for(bridge, machine, files=None):
                 if file.is_relative_to(ROOT) and file.is_file():
                     return self.reply(200, file.read_bytes(), TYPES.get(file.suffix, 'application/octet-stream'))
             self.reply(404, {'error': 'not found'})
+
+        def app_only(self, method):
+            """The same rule as the pins: this computer's own name, and a header another site's page cannot send without
+            asking first. Anything but reading also needs the page's own origin."""
+            if not self.local_name() or self.headers.get('X-TS2068') != '1':
+                return False
+            return method == 'GET' or self.headers.get('Origin') == f'http://{self.headers.get("Host")}'
+
+        def query(self):
+            return {name: values[0] for name, values in parse_qs(urlsplit(self.path).query).items()}
+
+        def web_request(self):
+            # A file is answered as bytes; everything else as 200 with why, so the browser logs no error.
+            if not self.app_only('GET'):
+                return self.reply(403, {'error': 'only the app may use the network'})
+            if web is None:
+                return self.reply(200, {'error': 'off'})
+            try:
+                return self.reply(200, web.get(self.query().get('url', '')), 'application/octet-stream')
+            except pi_net.WebError as error:
+                return self.reply(200, {'error': error.why})
+
+        def link_request(self, method):
+            if not self.app_only(method):
+                return self.reply(403, {'error': 'only the app may use the network'})
+            if link is None:
+                return self.reply(404, {'error': 'the network is off'})
+            wanted = self.query()
+            name, number = wanted.get('page', ''), wanted.get('number', '')
+            if not re.fullmatch(r'[0-9]{1,10}', name) or not re.fullmatch(r'[0-9]{1,2}', number):
+                return self.reply(400, {'error': 'bad request'})
+            if method == 'GET':
+                blocks = link.poll(name, int(number))
+                return self.reply(200, b''.join(len(b).to_bytes(2, 'little') + b for b in blocks), 'application/octet-stream')
+            try:
+                length = int(self.headers.get('Content-Length', ''))
+            except ValueError:
+                return self.reply(400, {'error': 'bad length'})
+            if not 0 <= length <= pi_net.LINK_HEADER + pi_net.LINK_BLOCK:
+                return self.reply(413, {'error': 'too long'})
+            data = self.rfile.read(length)
+            if wanted.get('leave'):
+                link.leave(name)
+                return self.reply(200, {})
+            if not link.post(name, int(number), data):
+                return self.reply(400, {'error': 'not a block'})
+            return self.reply(200, {})
 
         def files_request(self, method):
             host = self.headers.get('Host')
@@ -320,6 +377,8 @@ def handler_for(bridge, machine, files=None):
             self.files_request('DELETE')
 
         def do_POST(self):
+            if urlsplit(self.path).path == '/pi/link':
+                return self.link_request('POST')
             host = self.headers.get('Host')
             # Another site's page cannot send these without asking first, and it gets no permission.
             if (not self.local_name() or self.headers.get('Origin') != f'http://{host}'
@@ -354,6 +413,7 @@ def main():
     parser.add_argument('--port', type=int, default=8068)
     parser.add_argument('--machine', type=Path, help='a machine file the app opens when it starts')
     parser.add_argument('--open', action='store_true', help='open the app in the browser')
+    parser.add_argument('--net', action='store_true', help="let the 2068 use the network (UDP port 20680 for other machines)")
     parser.add_argument('--files', type=Path, help="the folder for the 2068's c: files (on the Pi: the small FAT partition)")
     args = parser.parse_args()
     if args.gpio:
@@ -371,10 +431,17 @@ def main():
             files = Files(args.files)
         else:
             print(f'files: {args.files} is not a folder this program can write to; the 2068 has no c: card (the page keeps files itself)', flush=True)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files))
+    web = link = None
+    if args.net:
+        web = pi_net.Web()
+        try:
+            link = pi_net.Link()
+        except OSError as error:
+            print(f'network: port {pi_net.LINK_PORT} cannot be used ({error.strerror}); other machines are not reached', flush=True)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link))
     threading.Thread(target=bridge.watch, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_address[1]}/'
-    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   (Ctrl+C stops it)', flush=True)
+    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   network: {"ON" if args.net else "off"}   (Ctrl+C stops it)', flush=True)
     if args.open:
         webbrowser.open(url)
     try:

@@ -7,6 +7,7 @@
 //   node tools/pi-kit.mjs demos [id...]    speed page, idle, each demo measured; report; the Pi restarts (debugging off)
 //   node tools/pi-kit.mjs show ID          start one demo on the Pi's screen and leave it there (debugging stays on)
 //   node tools/pi-kit.mjs off              the Pi restarts: debugging off, checked
+//   node tools/pi-kit.mjs net on|off       whether the 2068 may use the network (docs/NETWORK.md), then the Pi restarts
 //     --seconds N (per demo, default 60)
 //     --pi user@host (or one line in inbox/pi-host)   --key FILE   --local (a try-out folder on this computer)
 "use strict";
@@ -20,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CARD_SCRIPT = join(ROOT, 'tools/pi-card.sh');
 // What goes on the card, from the committed files only.
-const INCLUDE = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'LICENSE', 'CREDITS.md'];
+const INCLUDE = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'tools/pi_net.py', 'LICENSE', 'CREDITS.md'];
 const NAME = '2068-Hardware-IDE';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=accept-new',
   '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3'];
@@ -34,7 +35,7 @@ const READ_SECONDS = { check: limit(120), state: limit(30), verify: limit(60), l
 const REACH_SECONDS = limit(30);
 READ_SECONDS['debug-on'] = Number(process.env.TS2068_DEBUG_LIMIT ?? 180);   // not a card write: a restart ends it
 const REPO = process.env.TS2068_REPO ?? ROOT;
-const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off
+const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off | net on|off
   --pi user@host   --key FILE   --seconds N   --local`;
 
 class Stop extends Error {}
@@ -52,10 +53,11 @@ function readArguments(words) {
     else if ((word === '--pi' || word === '--key') && words[i + 1] !== undefined) options[word.slice(2)] = words[++i];
     else if (word === '--seconds' && /^[1-9]\d*$/.test(words[i + 1] ?? '')) options.seconds = Number(words[++i]);
     else if (!word.startsWith('-') && options.command === null) options.command = word;
-    else if (!word.startsWith('-') && ['demos', 'show'].includes(options.command)) options.ids.push(word);
+    else if (!word.startsWith('-') && ['demos', 'show', 'net'].includes(options.command)) options.ids.push(word);
     else stop(`I do not know "${word}". Nothing was done.\n${USAGE}`);
   }
-  if (!['check', 'copy', 'back', 'off', 'demos', 'show'].includes(options.command)) stop(USAGE);
+  if (!['check', 'copy', 'back', 'off', 'demos', 'show', 'net'].includes(options.command)) stop(USAGE);
+  if (options.command === 'net' && !(options.ids.length === 1 && ['on', 'off'].includes(options.ids[0]))) stop(`say "net on" or "net off". Nothing was done.\n${USAGE}`);
   if (options.seconds !== null && options.command !== 'demos') stop('--seconds goes with "demos" only. Nothing was done.');
   options.seconds ??= 60;
   if (options.orig && options.command !== 'back') stop(`--orig goes with "back" only. Nothing was done.`);
@@ -294,6 +296,15 @@ async function off(target) {
   say('Debugging is off.');
 }
 
+// The switch is a file on the card, beside the lab's folder, so a new copy leaves it as it is.
+async function net(target, wanted) {
+  await target.reach();
+  await cardDo(target, `net-${wanted}`, []);
+  const state = await reboot(target, 'Run: node tools/pi-kit.mjs check');
+  if (state && state.net !== (wanted === 'on' ? 'yes' : 'no')) stop('the setting did not stay. Run: node tools/pi-kit.mjs check');
+  say(wanted === 'on' ? 'Done. The network is ON: programs on the 2068 can use it.' : 'Done. The network is off.');
+}
+
 // demos and show live in their own file, loaded only for them: a fault there cannot stop the commands above.
 async function demoCommand(target, options) {
   let interrupted = 0;
@@ -320,6 +331,7 @@ try {
   else if (options.command === 'copy') await copy(target);
   else if (options.command === 'back') await back(target, options.orig);
   else if (options.command === 'off') await off(target);
+  else if (options.command === 'net') await net(target, options.ids[0]);
   else await demoCommand(target, options);
 } catch (error) {
   console.error(error instanceof Stop ? error.message : `The kit stopped on its own error: ${error.stack ?? error}`);

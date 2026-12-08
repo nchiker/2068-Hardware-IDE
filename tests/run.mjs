@@ -49,7 +49,7 @@ const BRINGS = {
   'tests/commands-lib.mjs': VIDEO_ROM,
 };
 const MAKE_TAPE = 'tools/make-tape.mjs';
-const PI_KIT = ['tools/pi-kit.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'pi'];
+const PI_KIT = ['tools/pi-kit.mjs', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi'];
 // What the kit puts on the card, as it says itself.
 function cardList() {
   const found = readFileSync(join(ROOT, 'tools/pi-kit.mjs'), 'utf8').match(/^const INCLUDE = \[(.*)\];$/m);
@@ -156,9 +156,10 @@ const TESTS = {
   'net-part': test(TYPED),
   // The web ("w:") typed with real keys over a pretend fetch; and the Network tick and the browser's fetch in the page.
   'web': test([...TYPED, 'app/web-host.js', 'app/disk-host.js']),
-  'web-lab': { ...test(PAGE), group: BROWSER },
+  'web-lab': { ...test([...PAGE, 'tools/pi-bridge.py', 'tools/pi_net.py', 'tests/pretend-bridge.py']), group: BROWSER },
   'link': test([...TYPED, 'app/web-host.js', 'app/link-host.js']),
   'link-lab': { ...test(PAGE), group: BROWSER },
+  'bridge-net': test([...TYPED, 'app', 'tools/pi-bridge.py', 'tools/pi_net.py', 'tests/pretend-bridge.py', 'tests/pi-net-rules.py']),
   // The shipped roms/commands.bin is the build of the sources.
   'commands-bin': test([...MACHINE, ...CMD_ROM, 'rom-ext', 'demos/storage.inc']),
   // Step D4 speed: window printing (PRINT #4) in modes 2 and 5 by the program's own frame counter (about 10 s). A measurement.

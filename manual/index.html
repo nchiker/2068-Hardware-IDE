@@ -344,7 +344,7 @@ MOVE "c:copy" TO #2</pre>
 MOVE "w:host/path" TO "c:name"     (also "m:name" and #n)</pre>
 <p>Reads a file from the web. <code>w:</code> means <code>https://</code>. <b>First tick Network</b> on the lab's Machine tab (off at first; no program can set it) and use the ROM "Classic + * commands". The address may be a string variable, up to 255 characters. <code>INPUT #n;LINE a$</code> reads a line at a time and ends with <b>8 End of file</b> (TAB comes as a space; a control byte or a character the 2068 does not have as <code>?</code>). Use <code>LINE</code>: without it a quote mark in the line is an error. <code>INPUT #n;x</code> reads a number, and like stock <code>INPUT</code> it works out whatever the line says, your variables included; <code>MOVE</code> keeps the file byte for byte, so a web program is <code>MOVE</code>d to <code>c:</code> and then loaded. Three web streams at most.</p>
 <p><b>Reports.</b> Not there: <b>F Invalid file name</b>. Over 1 MB: <b>4 Out of memory</b>. <code>BREAK</code> (CAPS SHIFT and SPACE): <b>D</b>. <b>J Invalid I/O device</b>: Network off; a refused address (a port, <code>user@</code>, a name with no dot, <code>localhost</code>, <code>.local</code>, <code>.lan</code> and other home-network endings, a home-network number, spaces, <code>&pound;</code>); any other answer; a redirect; 15 s with nothing or 60 s in all; and <code>PRINT #</code>, <code>SAVE</code>, <code>LOAD</code>, <code>ERASE</code>, <code>CAT</code> with <code>w:</code>, which only reads.</p>
-<p><b>Know this.</b> Only sites that allow other web pages answer a browser; most do not, and give <b>J</b>. The lab cannot see where a name leads, so a public-looking name that points at a device in your home is still sent the request. With Network on, a program you downloaded can send what it holds to any public site. Not built on a Pi (there <code>w:</code> is <b>J</b>). Not tried on a Pi 400.</p>
+<p><b>Know this.</b> Only sites that allow other web pages answer a browser; most do not, and give <b>J</b>. The lab cannot see where a name leads, so a public-looking name that points at a device in your home is still sent the request. With Network on, a program you downloaded can send what it holds to any public site. On a Pi the network is turned on from another computer (<code>node tools/pi-kit.mjs net on</code>), and there sites need not allow other pages. Not tried on a Pi 400.</p>
 <pre>OPEN #4,"w:raw.githubusercontent.com/you/project/main/notes.txt"
 INPUT #4;LINE a$
 PRINT a$
@@ -363,7 +363,8 @@ SAVE "n:2"   LOAD "n:1"   MOVE "c:name" TO "n:2"             FORMAT "n:";5</pre>
 <p><b>Programs.</b> <code>SAVE "n:2"</code> sends and <code>LOAD "n:1"</code> receives, as with a tape: <code>LINE</code>, <code>CODE</code>, <code>DATA</code>, <code>SCREEN$</code>, <code>VERIFY</code> and <code>MERGE</code> work. <code>LOAD</code> waits until a program comes. <code>MOVE "c:game" TO "n:2"</code> sends a whole file, so a game with several parts loads with one <code>LOAD "n:1"</code>. A program may be up to 64K.</p>
 <p><b>What is kept.</b> From up to four machines: 4K of lines and one program each; a new program replaces one not yet loaded. When full, the sender waits. <code>NEW</code> keeps it; Reset and unticking Network empty it. <code>FORMAT "n:";5</code> chooses your number (1 to 64) until Reset.</p>
 <p><b>Reports.</b> Nobody has that number (after about 3 s), Network off, a taken number, <code>SAVE "n:0"</code>: <b>J Invalid I/O device</b>. Too long: <b>4 Out of memory</b>. <code>FORMAT "n:";65</code>: <b>B Integer out of range</b>. Stop a wait with CAPS SHIFT and SPACE (SPACE alone does for <code>SAVE</code> and <code>LOAD</code>): <b>D</b>.</p>
-<p><b>Know this.</b> There are no passwords: whoever can reach your machine can send to it under any number, so <code>LOAD "n:1"</code> may run a stranger's program. The second window keeps nothing: its files go when it closes. Machines on two computers are not built. Not tried on a Pi 400.</p>
+<p><b>Know this.</b> There are no passwords: whoever can reach your machine can send to it under any number, so <code>LOAD "n:1"</code> may run a stranger's program. The second window keeps nothing: its files go when it closes.</p>
+<p><b>Two computers</b> on one home network: each runs the lab's own server with <code>python3 tools/pi-bridge.py --net --open</code> (a Pi: <code>node tools/pi-kit.mjs net on</code> from the other computer). A plain browser page reaches only its own windows. Not tried between two computers, or on a Pi 400.</p>
 
 <h3 id="ramdisk">FORMAT "m:";n and the RAM disk m:</h3>
 <pre class="syn">FORMAT "m:";n</pre>
@@ -568,7 +569,6 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <ul>
 <li><code>INPUT #n</code> on a window.</li>
 <li><code>INKEY$ #n</code> on a window.</li>
-<li><a href="#web">The web</a> and <a href="#link">other machines</a> on a Pi, or between two computers.</li>
 </ul>
 
 <h2 id="limits">Limits</h2>

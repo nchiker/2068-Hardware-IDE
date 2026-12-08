@@ -13,6 +13,7 @@ import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk
 import { createWebHost } from './web-host.js';
 import { createLinkHost, createNetHost } from './link-host.js';
 import { createWindowTransport } from './link-window.js';
+import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
 import { createFilesPanel } from './files-panel.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
@@ -92,7 +93,7 @@ function openSecondMachine() {
   const address = new URL(location.href);
   address.searchParams.set('second', '');
   if (!window.open(address, 'ts2068-second', 'popup,width=900,height=700')) say('The browser would not open a window. Allow pop-ups for this page.', true);
-  else if (!settings.network) say('Second machine opened. Tick Network in both to link them.');
+  else if (!webHost.status().on) say('Second machine opened. Tick Network in both to link them.');
 }
 
 // Press chords one after another (for [ ] \ and the function keys' commands).
@@ -625,9 +626,10 @@ function wireControls() {
     store.set('settings', settings);
   });
   $('network').checked = webHost.status().on;
-  if (!webHost.available) {
+  if (!piPretend) {                         // served by the bridge: shown, not set, here
     $('network').disabled = true;
-    $('network-text').textContent = 'Network: not built for the Pi yet';
+    $('network-text').textContent = webHost.available ? 'Network on (bridge)' : 'Network off (bridge)';
+    $('network').parentElement.title = 'Set where the bridge is started, with --net (on the Pi: node tools/pi-kit.mjs net on or off).';
   }
   $('second-machine').hidden = second || !webHost.available;
   button('second-machine', openSecondMachine);
@@ -729,10 +731,12 @@ async function start() {
   diskHost = await createDiskHost(backing, { capacity: CAP_BYTES });
   diskHost.setMedia(settings.media !== false);
   const persisted = onPi ? true : store.available && await store.persist();
-  // The web is this page's own fetch, and the other machines are the other windows of this browser. With the bridge (the
-  // Pi) both are to go through it, which is not built: off.
-  webHost = createNetHost(createWebHost({ available: !info.bridge }), createLinkHost({ transport: createWindowTransport() }));
-  webHost.setOn(settings.network === true);
+  // The web is this page's own fetch, and the other machines are the other windows of this browser. Served by the bridge
+  // (the Pi) both go through the bridge, and its --net is the switch, not the tick.
+  const windows = createWindowTransport(), base = new URL('../', import.meta.url).href;
+  const transport = info.bridge ? createBridgeTransport({ base, claim: windows.claim }) : windows;
+  webHost = createNetHost(createWebHost(info.bridge ? { fetch: bridgeFetch(base), available: info.net === true } : {}), createLinkHost({ transport }));
+  webHost.setOn(info.bridge ? info.net === true : settings.network === true);
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();

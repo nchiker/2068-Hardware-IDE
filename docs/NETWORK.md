@@ -1,9 +1,9 @@
 # The network: what is built (step N; INVENTED)
 
 The plan is `NETWORK_PLAN.md`. **Built so far: the part, `w:` (the web, read only) and `n:` (other machines) in the
-simulator (N1-N3).** The Pi's bridge routes are not built. **Not tried on a Pi 400.** Nothing here has been tried
-against a real web site or between two computers: every test answers its own requests, and the machines linked are
-windows of one browser or programs of one test.
+simulator (N1-N3), and the Pi's bridge routes with `pi-kit.mjs net` (N4).** **Not tried on a Pi 400.** Nothing here has
+been tried against a real web site or between two computers: every test answers its own requests, and the machines
+linked are windows of one browser, programs of one test, or two bridges on one computer.
 
 ## What a program does: the web
 | Line | Does |
@@ -55,8 +55,11 @@ windows of one browser or programs of one test.
 A "Network" tick on the lab panel (Machine tab). Off at first, kept by the browser. No machine file, tape, demo or
 2068 program can set it; "Stock machine" leaves it. Switching off stops what is being fetched, and a stream that was
 open gives **J** until it is closed, also if the switch is on again by then. A machine built without the page (tests, boot checks, benchmarks) is always off.
-**Served by `tools/pi-bridge.py` the tick is disabled and `w:` is J:** the bridge's web route (N4) is not built, and the
-page's own fetch is not used there, since the Pi's switch is to be the bridge's.
+
+**Served by `tools/pi-bridge.py`, the switch is the bridge's `--net`;** the tick shows it and cannot set it. On the Pi:
+`node tools/pi-kit.mjs net on` or `net off` (from this computer; the Pi restarts). It is an empty file `ts2068-net` on
+the card beside the lab's folder, so a new copy keeps it; `pi-kit.mjs check` says which it is. On this computer:
+`python3 tools/pi-bridge.py --net --open`.
 
 ## What it may reach (`app/web-host.js`)
 - `https`, `GET`, port 443; `credentials:'omit'`, no referrer, `redirect:'error'`, `cache:'no-store'`.
@@ -89,6 +92,21 @@ the sender's id; no answer to a block for all. The sender repeats after 0.6 s, 5
 after 0.2 s and starts the count again. A repeat is answered again and not stored twice. After the first answer the
 stream follows that id, whatever its number becomes. "who" is answered by "here" from every machine with a number; a
 machine claims the lowest number nobody answered for. Two claims at once: the lower id keeps it.
+
+## Through the bridge (`tools/pi_net.py`, `app/net-bridge.js`)
+The page asks the bridge, not the web: `GET /pi/web?url=`, and `GET`/`POST /pi/link` for blocks. Only the app's own page
+may use them (the rules of `/pi/files`). The mailbox and the link protocol stay in the page; the bridge passes blocks on.
+
+**Web.** The address rules above, then: the name is looked up and refused if **any** of its addresses is not public;
+the connection goes to an address so checked, and the certificate is checked against the name; each redirect (at most
+5) is checked the same way; no proxy, no cookies, no compression; 1 MB, 15 s of silence, 60 s in all.
+
+**Link.** UDP port 20680, opened only with `--net`. A block is taken only from a private or link-local address on a
+network the computer is directly on, from port 20680, well formed, for a number or id here or for all; one address may
+send 500 a second. A block goes to the address its target was last heard from, otherwise to each home network's
+broadcast address. Two windows on one bridge reach each other too. A plain browser window (no bridge) reaches only its
+own browser's windows. **Not known:** whether a home network passes the broadcast between Wi-Fi and cable. A firewall
+on either computer may block UDP 20680.
 
 ## Registers (`core/net-part.js`, part bit 8)
 | Register | Read / write |
@@ -140,7 +158,7 @@ address rules and the time and size limits are the host's, in real time. The pag
 | Form | Web | Other machines |
 |---|---|---|
 | Simulator (`node tools/serve.mjs`, or any plain web server) | the page's `fetch`, built | other windows of the same browser (`BroadcastChannel`, numbers by the Web Locks API), built |
-| Pi 400, or a computer running the bridge | not built (N4): J | not built (N4): J |
+| Pi 400, or a computer running the bridge with `--net` | the bridge's `/pi/web`, built | UDP on the home network through the bridge, built; **not tried between two computers** |
 | FPGA | not designed | not designed |
 
 "2nd machine" on the Machine tab opens a second window. It keeps nothing: it has a copy of `c:` and of the choices, and
@@ -152,4 +170,5 @@ nothing.
 `tests/net-part.mjs` (the registers), `tests/web.mjs` (the web words with real keys, every refused address, the limits),
 `tests/web-lab.mjs` (the tick and the browser's fetch; Chrome's requests are answered by the test), `tests/link.mjs`
 (two and three machines typed with real keys over a pretend network that loses blocks), `tests/link-lab.mjs` (two
-windows). The demo and the speed test are step N5.
+windows), `tests/bridge-net.mjs` (a pretend https site and two bridges on this computer, each rule; `tests/pi-net-rules.py`),
+`tests/pi-trial.mjs` (`net on|off`, the kiosk's start). The demo and the speed test are step N5.

@@ -6,6 +6,9 @@
 import { fileURLToPath } from 'node:url';
 import { startBrowser, sleep } from './browser-lib.mjs';
 import { startBridge } from './bridge-lib.mjs';
+import { startPretendBridge, startPretendSite, freeUdpPorts } from './pretend-bridge.mjs';
+import { createLinkHost } from '../app/link-host.js';
+import { createBridgeTransport } from '../app/net-bridge.js';
 import { lab2068 } from './page-lib.mjs';
 import { checker } from './lib.mjs';
 
@@ -92,17 +95,51 @@ await sleep(300);
 check('"Stock machine" leaves the switch as it is', await on() === false && await ticked() === false);
 check('no errors in the page', browser.pageErrors.filter((e) => !/pretend\.example|ERR_|Failed to load resource|CORS/.test(e)).length === 0, browser.pageErrors.join(' / '));
 
-// ---- served by the bridge: no web route yet -------------------------------------------------------------------
+// ---- served by the bridge: --net is the switch -------------------------------------------------------------------
+const at = async (url) => {
+  await browser.send('Page.navigate', { url });
+  await browser.waitFor(`location.href === '${url}' && globalThis.lab && lab.web && lab.stats.frames > 10`, 30000);
+};
+const leave = async () => { await browser.send('Page.navigate', { url: 'about:blank' }); await sleep(500); };
+const words = () => browser.evaluate(`document.getElementById('network-text').textContent`);
+const locked = () => browser.evaluate(`document.getElementById('network').disabled`);
 {
   const bridge = await startBridge([]);
-  await browser.send('Page.navigate', { url: bridge.url });
-  await browser.waitFor(`location.href === '${bridge.url}' && globalThis.lab && lab.web && lab.stats.frames > 10`, 30000);
-  check('with the bridge the tick cannot be set, and says why', await browser.evaluate(`document.getElementById('network').disabled`) === true && await on() === false
-    && (await browser.evaluate(`document.getElementById('network-text').textContent`)) === 'Network: not built for the Pi yet');
+  await at(bridge.url);
+  check('with a bridge started without --net: off, and the tick cannot set it', await locked() === true && await on() === false && await words() === 'Network off (bridge)'
+    && await browser.evaluate(`document.getElementById('second-machine').hidden`));
   await browser.shot('bridge');
-  await browser.send('Page.navigate', { url: 'about:blank' });
-  await sleep(500);
+  await leave();
   bridge.stop();
+}
+{ // With the network: the page's w: and n: go through the bridge (a pretend one: all on this computer).
+  const site = await startPretendSite(['pretend.example'], (request, response) => { response.writeHead(request.url === '/hello' ? 200 : 404); response.end('FROM THE BRIDGE\n'); });
+  const [portA, portB] = await freeUdpPorts();
+  const common = { site: site.port, ca: site.cert, names: { 'pretend.example': ['1.2.3.4'] } };
+  const near = await startPretendBridge({ ...common, udp: portA, peer: portB });
+  const far = await startPretendBridge({ ...common, udp: portB, peer: portA });
+  await at(near.url);
+  check('with --net: on, shown ticked and not to be changed here', await locked() === true && await on() === true && await ticked() === true && await words() === 'Network on (bridge)');
+  // The other machine: a link host in this test, behind the other bridge.
+  const fromPage = (url, options = {}) => fetch(url, { ...options, headers: { ...options.headers, Origin: far.url.slice(0, -1) } });
+  const other = createLinkHost({ transport: createBridgeTransport({ base: far.url, fetch: fromPage }) });
+  check('the page takes number 1', await browser.waitFor('lab.web.linking.number() === 1'), await browser.evaluate('lab.web.linking.number()'));
+  other.setOn(true);
+  await sleep(800);
+  check('... and the machine behind the other bridge number 2', other.number() === 2, other.number());
+  await machineUp();
+  await type('{OPEN #}4,"w:pretend.example/hello": {INPUT} #4;{LINE} a$: {PRINT} a$: {CLOSE #}4');
+  check('w: typed in the page is fetched by the bridge', await screenHas('FROM THE BRIDGE') && near.connects.length === 1, await screen());
+  await type('{OPEN #}4,"n:2": {PRINT} #4;"HI TWO": {CLOSE #}4');
+  const link = other.link(1, false);
+  let got = null;
+  for (let i = 0; i < 100 && !(got instanceof Uint8Array); i++) { got = other.receive(link, 64); await sleep(100); }
+  check('n: typed in the page reaches the other computer', got instanceof Uint8Array && String.fromCharCode(...got) === 'HI TWO\r', String(got));
+  await browser.shot('bridge-net');
+  other.close();
+  other.setOn(false);
+  await leave();
+  near.stop(); far.stop(); site.stop();
 }
 browser.close();
 done();
