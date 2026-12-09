@@ -476,7 +476,16 @@ export function createScld2(scld) {
     const flashing = shownRec.flash > 0 && scld.flashing, rowCells = (source >> 3) * cols, flags = shownRec.flags;
     const src = shownPic;
     if (xo === 0 && !flashing) {                             // the usual case: no offset, nothing flashing (x never reaches the width here)
-      if (colours === 256) for (let at = from; at < to; at++) pixels[row + at] = rgba[src[line + ((at - SCREEN_X) >> narrow)]];
+      if (colours === 256) {
+        if (!narrow) { for (let at = from, i = line + from - SCREEN_X; at < to; at++, i++) pixels[row + at] = rgba[src[i]]; }
+        else {                                               // each picture pixel is two columns: look it up once (SCREEN_X is even)
+          let at = from;
+          if (at & 1 && at < to) { pixels[row + at] = rgba[src[line + ((at - SCREEN_X) >> 1)]]; at++; }
+          let i = line + ((at - SCREEN_X) >> 1);
+          for (; at + 1 < to; at += 2) { const v = rgba[src[i++]]; pixels[row + at] = v; pixels[row + at + 1] = v; }
+          if (at < to) pixels[row + at] = rgba[src[i]];
+        }
+      }
       else for (let at = from; at < to; at++) { const x = (at - SCREEN_X) >> narrow; pixels[row + at] = rgba[(src[line + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15]; }
       if (onLive && liveList.length) overlay(pixels, row, py, from, to, narrow, width);
       return;

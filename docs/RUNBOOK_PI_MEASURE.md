@@ -21,11 +21,11 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   `~/lab-server.log`/`~/autostart.log`. Report numbers only; me to judge.
 
 ## B. Faster core (uncommitted in `core/z80.js`, `core/scld2.js`)
-- [ ] **R3 (light) run the impacted tests once:** `node tests/run.mjs --all --jobs 4` from the repo; also `node tests/z80-vectors.mjs`
+- [x] **R3 (light) run the impacted tests once:** `node tests/run.mjs --all --jobs 4` from the repo; also `node tests/z80-vectors.mjs`
   and `node tests/z80-own.mjs` have passed already (1,604,000 vectors, 23 checks) and are not rerun. Report the failing test names
   and the last 40 lines of each failure; a test failing once is rerun alone, once. `programs` or `rom-compare` not matching stock
   is a stop.
-- [ ] **R4 (me) judge R3; commit and push** the core change with its speed numbers (cpubench 30 -> 40.7 Msteps/s) in the message and a
+- [x] **R4 (me) judge R3; commit and push** the core change with its speed numbers (cpubench 30 -> 40.7 Msteps/s) in the message and a
   STATUS line. Keep or drop the `scld2.js` painter edit by whether R3 and the numbers justify it (about 3%).
 
 ## C. Pi measurements (after R1 to R4; Pi quiet, `vcgencmd get_throttled` = 0x0 first)
@@ -52,3 +52,5 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   4x with F9 open 100%, 1.43x -> 1.51x. The page's rAF rate is only 53.7 Hz at 1x, 57.6 at 2x, 47 at 4x, 18 at 8x (frames per refresh 1.1 to 3).
   So the faster core gives 4-8% on the Pi; 8x is still short (about 17 ms a frame against 16.6) and needs about 20% more.
   Dev-card fix still to make: the card's Chromium policy has DeveloperToolsAvailability 2, which stops measuring (tools/pi-demos.mjs too); the dev build should set 1.
+- R3: wide run 106 pass, 17 skipped, 1 fail (`pi-image`, my zram check used `same` before it was defined; moved; it now fails only against the old card image until R8). `programs`, `rom-compare`, `rom-compare-video` match stock.
+- R4: faster core committed.
