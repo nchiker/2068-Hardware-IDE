@@ -128,6 +128,21 @@ if (only('files')) {
   const second = await demo('files', { ends: 'Run it again: it remembers.', slots });
   check('files: started again from the panel it remembers: the notes now hold two runs', await browser.evaluate(`lab.disk.fileBytes('NOTES.TAP').then((b) => new TextDecoder().decode(b))`) === 'Run 1 was here\rRun 2 was here\r', second.slice(0, 100));
 }
+// Last: it asks for 4x, which is put back for whatever is clicked after.
+if (only('showcase')) {
+  const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
+  const playing = `lab.machine.bus.peek(63491) === 1`;
+  const slots = `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands' && lab.slots.speed === 4`;
+  await demo('showcase', { endsWhen: `lab.machine.added.video.mode === 6 && ${ppc} >= 400 && ${ppc} < 500 && ${playing}`, slots });
+  check('showcase: SHOWCASE.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'SHOWCASE.TAP'))`));
+  check('showcase: left alone it reaches the fireworks, the music still playing, no report', await browser.waitFor(`${ppc} >= 800 && ${ppc} < 1000 && ${playing} && lab.machine.memory.ram[23610] === 255`, 240000));
+  await browser.shot('showcase-fireworks');
+  check('showcase: joystick mode is set aside for the arrows', await browser.evaluate(`document.getElementById('joystick').textContent === 'Joystick off'`));
+  await demo('showcase', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} >= 300 && ${ppc} < 400 && ${playing}`, slots });
+  check('showcase: clicked again it starts again with its music', await browser.evaluate(playing));
+  await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await answerYes();
+}
 // An id that no part above took would pass with nothing tested (a demo renamed).
 for (const id of want) if (!had.has(id)) check(`${id}: there are checks for it here`, false);
 done();

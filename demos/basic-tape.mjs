@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toTap } from '../tools/make-tape.mjs';
+import { showcaseBlock, TABLES } from './showcase-data.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const ORG = 32768;
@@ -105,10 +106,10 @@ export function basicTape(name, lines, code, org = ORG) {
 
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
-export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }, { file: 'dma', name: 'dma', code: false }, { file: 'speed', name: 'speed', code: false }, { file: 'chips', name: 'chips', code: false }, { file: 'ask', name: 'ask', code: false }, { file: 'network', name: 'network', code: false }, { file: 'keys', name: 'keys', code: false }];
+export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }, { file: 'dma', name: 'dma', code: false }, { file: 'speed', name: 'speed', code: false }, { file: 'chips', name: 'chips', code: false }, { file: 'ask', name: 'ask', code: false }, { file: 'network', name: 'network', code: false }, { file: 'keys', name: 'keys', code: false }, { file: 'showcase', name: 'showcase', asm: 'showcase-player', org: TABLES, block: showcaseBlock }];
 export function programTape(program, code = null) {
   const lines = readBas(HERE + program.file + '.bas');
-  if (program.asm) return basicTape(program.name, lines, assemble(program.asm), program.org);   // code of its own
+  if (program.asm) return basicTape(program.name, lines, program.block(assemble(program.asm)), program.org);   // a block of its own
   return basicTape(program.name, lines, program.code ? code : null);
 }
 

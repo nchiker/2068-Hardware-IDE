@@ -29,6 +29,9 @@
 530 PRINT AT kt,kc; PAPER 18; INK 19;t$
 540 INK 17: FOR j=1 TO n: READ kx: *BOX kx,ky,2,22: NEXT j
 550 NEXT i
+560 REM SHIFT fits between columns: moved 4 dots, then tidied
+570 *COPY 376,48,40,8,372,48: INK 18: *BOX 412,48,3,8
+580 INK 17: *BOX 415,48,1,8
 600 REM ---- the new keys in their numbers' order, then SPACE ----
 610 RESTORE 8410: FOR n=0 TO 28: READ kx,ky,kw,kt,kc,t$,m$
 620 LET z=20: IF n=28 THEN LET z=18

@@ -53,6 +53,7 @@ export function machineName(slots, ownRom = false) {
 // as a file on c: (the app puts it there, as NAME.TAP, and types LOAD "c:name"); the other demos are tapes or machine code.
 const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
 export const DEMOS = [
+  { id: 'showcase', name: 'Showcase', file: 'showcase', onC: 'showcase', keys: true, about: 'Fits * commands, SCLD 2, 4x. With music.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', speed: Math.max(s.speed, 4), ...withMemory(s) }), after: '' },
   { id: 'memory', name: 'Added memory', file: 'memory', onC: 'memory', about: 'Fits memory. BASIC: banks and a table.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'flipbook', name: 'Flip book', file: 'flipbook', onC: 'flipbook', about: 'Fits * commands, memory. 6 pages played.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'dma', name: 'Block copy', file: 'dma', onC: 'dma', about: 'Fits * commands, SCLD 2. A tall picture.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
@@ -66,7 +67,7 @@ export const DEMOS = [
   { id: 'video-basic', name: 'Video from BASIC', file: 'video', onC: 'video', about: 'Fits * commands, SCLD 2. A town at dusk.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'files', name: 'Files on c:', file: 'files', onC: 'files', about: 'Fits * commands. Save notes. Run twice.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'motion', name: 'Motion', file: 'motion', onC: 'motion', about: 'Fits * commands, SCLD 2. Balls, a game.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
-  { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits Pi hardware. See Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
+  { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits Pi: see Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
 ];
 
 // app: { machine(), slots(), setSlots(slots, then), roms(), customRoms(), save(), open(), stockMachine(), hold(on), pi(),

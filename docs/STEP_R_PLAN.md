@@ -1,6 +1,6 @@
 # Step R: the showcase demo
 
-**Plan, reviewed by Opus by experiment 2026-12-08 (section "As reviewed" wins where it differs). Not built.** The owner: "demo of features - impress me". Earlier: demos were boring and
+**Plan, reviewed by Opus by experiment 2026-12-08 (section "As reviewed" wins where it differs). Built 2026-12-08 ("As built" at the end).** The owner: "demo of features - impress me". Earlier: demos were boring and
 did not explain themselves.
 
 ## What it is
@@ -49,3 +49,15 @@ chips; the player must not unquiet them).
 `@frames` and each pass held to a frame, so motion is the same at any speed above it.
 **The lab:** the demo's `needs` asks 4x (and keeps a higher one). The Demos panel is full (one pixel spare at 1024 x 600):
 rows are set a little closer so a fifteenth fits, nothing retired.
+
+## As built (2026-12-08)
+- Player at `$F800` (code and tune need 1,064 bytes), not `$FB00`.
+- The second tape block holds the fireworks and swarm tables, worked out when the tape is made (`demos/showcase-data.mjs`),
+  and the player after them: made in BASIC they took 25 s of the title. The program loads it under `CLEAR 53247`, copies
+  the tables to added memory with `*DMA`, then `CLEAR 63487`. `RUN` again does not load again.
+- The busy loops are at the lowest line numbers (`NEXT` and `GO TO` search the program from its start).
+- A chapter card shows while a scene is painted out of sight; a curtain closes between scenes.
+- The swarm's count under the picture is moves made. At 4x `*sprites` takes most of a frame, so the picture shows fewer
+  (about 26 of 40 a second, simulator).
+- The title lasts longer than 8 s on a machine held at 1x (the shapes are drawn during it).
+- No new hardware, so no new FPGA note. Not tried on a Pi 400.

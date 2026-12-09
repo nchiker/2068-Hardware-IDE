@@ -103,6 +103,8 @@ for (const speed of [2, 4, 8]) {
   check('your own ROM file counts as a difference', differences(stock, true).some(([, v]) => v === 'your own file') && machineName(stock, true).startsWith('Your own ROM'));
   const names = DEMOS.map((d) => d.name);
   check('the demos have distinct names and every demo tape exists', new Set(names).size === names.length && DEMOS.every((d) => existsSync(new URL(`../demos/${d.file}.tap`, import.meta.url))), names.join(', '));
-  check('each demo says what it fits, and a demo asks for only what is missing', DEMOS.every((d) => d.about.length > 15) && Object.entries(DEMOS[0].needs({ ...stock, rom: 'stock-commands', memory: 'plus-512k' })).every(([k, v]) => ({ ...stock, rom: 'stock-commands', memory: 'plus-512k' })[k] === v) && DEMOS[0].needs(stock).memory === 'plus-128k');
+  const has = { ...stock, rom: 'stock-commands', memory: 'plus-512k' }, added = DEMOS.find((d) => d.id === 'memory'), show = DEMOS[0];
+  check('each demo says what it fits, and a demo asks for only what is missing', DEMOS.every((d) => d.about.length > 15) && Object.entries(added.needs(has)).every(([k, v]) => has[k] === v) && added.needs(stock).memory === 'plus-128k');
+  check('the Showcase is first, asks for 4x, and keeps a faster processor', show.id === 'showcase' && show.needs(stock).speed === 4 && show.needs({ ...stock, speed: 8 }).speed === 8);
 }
 done();

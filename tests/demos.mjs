@@ -492,6 +492,133 @@ if (only('ask')) {
   check('... while it played it said that no POKE or PEEK is used', saidNoPeek);
 }
 
+// ---- Showcase -------------------------------------------------------------------------------------------------------------------
+// Run at 4x, as the lab fits it. Left alone for a whole turn and into the next; then keys: SPACE through the scenes, the arrows, BREAK, RUN.
+if (only('showcase')) {
+  const demo = demoOf('showcase'), s = slotsFor(demo);
+  check('Showcase: asks for the * commands, the SCLD 2, memory and 4x, loads from c: and sets joystick mode aside', s.rom === 'stock-commands' && s.video === 'scld2' && s.memory === 'plus-128k' && s.speed === 4 && demo.onC === 'showcase' && demo.keys === true);
+  const begin = (speed) => {
+    const m = startDemo('showcase', { speed, frames: 0 });
+    const peek = (a) => m.bus.peek(a), line = () => peek(23621) | (peek(23622) << 8);
+    const frames = () => peek(23672) | (peek(23673) << 8), ticks = () => peek(63492) | (peek(63493) << 8);
+    const fine = () => peek(23610) === 255;
+    const inLines = (a, b) => () => line() >= a && line() <= b;
+    const upTo = (done, limit) => until(m, done, limit, 1);
+    return { m, v: m.added.video, peek, line, frames, ticks, fine, inLines, upTo };
+  };
+  const { m, v, peek, line, frames, ticks, fine, inLines, upTo } = begin(4);
+  const shot = (name) => { run(m, 2); save(m, 'demos', `showcase-${name}`); };
+  const place = (n) => { const r = v.sprite(n, true); return [r[0] | (r[1] << 8), ((r[2] | (r[3] << 8)) << 16) >> 16]; };
+  const colours = () => Array.from({ length: 16 }, (_, i) => v.colour(32 + i).join()).join(' ');
+  const screenColours = () => { const f = m.video.frame(), seen = new Set(); for (let i = 0; i < f.rgba.length; i += 7) seen.add(f.rgba[i]); return seen.size; };
+  // Counted from when the player starts: a tick for every frame means the music has never stopped.
+  const playing = upTo(() => peek(63491) === 1 && m.cpu.state.im === 2, 200);
+  const apart = () => (frames() - ticks() + 65536) % 65536, first = apart();
+  check('the music starts within 2 seconds', playing !== null && playing < 120, `${playing} frames`);
+
+  // 1: the title
+  upTo(inLines(310, 320), 1000);
+  const before = colours();
+  run(m, 20);
+  shot('1-title');
+  check('title: mode 2, the colours flow behind the big letters', v.mode === 2 && colours() !== before && screenColours() > 25, `mode ${v.mode}, ${screenColours()} colours`);
+
+  // 2: the swarm
+  upTo(inLines(410, 480), 900);
+  run(m, 40);
+  const eight = v.sprites.list.length;
+  upTo(() => v.sprites.list.length === 64, 700);
+  run(m, 20);
+  // Moves a second as the picture shows them, by watching ball 0. The program writes its own count under the picture: it is higher at 4x,
+  // as *SPRITES then takes most of a frame and a move can be replaced before it is shown.
+  const moves = (n) => { let c = 0, was = place(0).join(); for (let f = 0; f < n; f++) { run(m, 1); const now = place(0).join(); if (now !== was) c++; was = now; } return c * 60 / n; };
+  const slow = moves(100);
+  shot('2-swarm-1x');
+  check('swarm: mode 6, 8 balls first, then 64, all on the screen', v.mode === 6 && eight === 8 && v.sprites.list.length === 64, `${eight}, ${v.sprites.list.length}`);
+  const spread = Array.from({ length: 64 }, (_, n) => place(n));
+  run(m, 20);
+  check('... every ball moves and stays on the picture', spread.filter(([x, y], n) => x !== place(n)[0] || y !== place(n)[1]).length === 64 && spread.every(([x, y]) => x >= 0 && x <= 496 && y >= 0 && y <= 368));
+  run(m, 150);                                             // past the switch to the top speed, 12 s into the scene
+  const fast = moves(100);
+  shot('2-swarm-4x');
+  console.log(`      swarm: ${slow.toFixed(0)} moves a second shown at 1x, ${fast.toFixed(0)} at 4x`);
+  check('... at *speed 1 about 12 moves a second shown, then at 4x at least 1.7 times that', slow >= 8 && slow <= 17 && fast >= 1.7 * slow, `${slow.toFixed(1)} -> ${fast.toFixed(1)}`);
+  upTo(inLines(3000, 3050), 900);
+  check('... it goes on to the flight by itself, no error', fine() && line() >= 3000, `line ${line()}`);
+
+  // 3: the flight
+  upTo(inLines(510, 590), 700);
+  run(m, 30);
+  const shownPictures = new Set(), cameras = new Set();
+  let moved = 0, last = v.offset.x;
+  for (let f = 0; f < 120; f++) { run(m, 1); shownPictures.add(v.shown); cameras.add(v.offset.x); if (v.offset.x !== last) moved++; last = v.offset.x; }
+  shot('3-flight');
+  console.log(`      flight: ${(moved / 2).toFixed(0)} moves a second at 4x`);
+  check('flight: mode 2, the camera goes round, the two pictures take turns, at least 18 moves a second', v.mode === 2 && cameras.size >= 30 && shownPictures.size === 2 && moved >= 36, `${cameras.size} cameras, ${moved} moves in 2 s`);
+  check('... nine sprites: ship, flame, two pines, moon', v.sprites.on && v.sprites.list.length === 9, `${v.sprites.list}`);
+  const pc = createPcKeyboard(m.keyboard.matrix, { device: m.keyboard });
+  const event = (code) => ({ code, key: code, repeat: false, shiftKey: false, preventDefault() {} });
+  const from = place(0);
+  pc.keyDown(event('ArrowRight')); run(m, 60);
+  const right = place(0);
+  pc.releaseAll(); pc.keyDown(event('ArrowDown')); run(m, 90);
+  const low = place(0);
+  pc.releaseAll();
+  const heights = new Set();
+  for (let f = 0; f < 120; f++) { run(m, 1); heights.add(place(0)[1]); }
+  check('... the arrows fly the ship (no BREAK, no next scene), and let go it flies itself again', right[0] > from[0] + 40 && low[1] > right[1] + 30 && heights.size > 8 && line() >= 510 && line() < 800 && fine(), `x ${from[0]} -> ${right[0]}, line from top ${right[1]} -> ${low[1]}, ${heights.size} heights after`);
+
+  // 4: fireworks
+  upTo(inLines(810, 980), 1600);
+  let bangs = 0, was = 0, most = 0;
+  for (let f = 0; f < 360; f++) {
+    run(m, 1);
+    const bang = peek(63494) ? 1 : 0;
+    if (bang && !was) bangs++;
+    was = bang;
+    const up = Array.from({ length: 30 }, (_, n) => place(n)).filter(([, y]) => y >= 0 && y < 176).length;
+    if (up > most) { most = up; if (up === 30) save(m, 'demos', 'showcase-4-fireworks'); }
+  }
+  check('fireworks: bursts of 15 sparks, two at once, each with a bang from the player', most === 30 && bangs >= 4 && fine(), `${most} sparks at once, ${bangs} bangs in 6 s`);
+
+  // 5: the close
+  upTo(inLines(30, 80), 900);
+  run(m, 420);
+  shot('5-close');
+  const bar = () => Array.from({ length: 6 }, (_, i) => { let h = 0; for (let y = 30; y < 140; y++) if (v.ram[v.shown * 196608 + (367 - y) * 512 + 72 * i + 72] !== 90) h++; return h; }).join();
+  const bars = new Set();
+  for (let f = 0; f < 90; f++) { run(m, 3); bars.add(bar()); }
+  check('close: mode 6, and the six bars rise and fall with the voices', v.mode === 6 && bars.size > 10, `${bars.size} different heights seen`);
+  // and round again
+  upTo(inLines(310, 320), 1200);
+  check('left alone it goes round to the title again, no report, and the music never stopped', fine() && v.mode === 2 && Math.abs(apart() - first) <= 1 && peek(63491) === 1, `line ${line()}, frames less ticks ${first} -> ${apart()}`);
+
+  // SPACE goes on a scene at a time
+  const space = () => { hold(m, ['SPACE']); run(m, 20); release(m); };
+  const order = [];
+  for (const [name, a, b] of [['swarm', 410, 480], ['flight', 510, 590], ['fireworks', 810, 980], ['close', 30, 80], ['title', 310, 320]]) {
+    space();
+    if (upTo(inLines(a, b), 900) !== null) order.push(name);
+    run(m, 10);
+  }
+  check('SPACE: on to the next scene each time, round to the title', order.join() === 'swarm,flight,fireworks,close,title' && fine(), order.join());
+  hold(m, ['CS', 'SPACE']); run(m, 20); release(m); run(m, 30);
+  const quiet = () => [...m.sound.regs.slice(8, 11), ...m.added.sound2.regs.slice(8, 11)].every((x) => x === 0) && m.cpu.state.im === 1;
+  check('BREAK stops it: quiet, the stock interrupt, the keys given back', peek(23610) === 20 && quiet() && m.added.keys.read(0x24) === 0, `report ${peek(23610) + 1}`);
+  enter(m, '{RUN}', 5);
+  const againAt = upTo(inLines(310, 320), 1000);
+  check('RUN again: no second load, the title and the music again', againAt !== null && fine() && peek(63491) === 1 && v.mode === 2, `line ${line()}`);
+
+  // a machine held at 1x: the same program, slower
+  const one = begin(1);
+  const reached = [];
+  for (const [name, a, b, limit] of [['title', 310, 320, 2400], ['swarm', 410, 480, 1500], ['flight', 510, 590, 3000], ['fireworks', 810, 980, 3000], ['close', 30, 80, 2500]]) {
+    if (one.upTo(one.inLines(a, b), limit) !== null) reached.push(name);
+    if (name === 'title') { run(one.m, 5); }
+  }
+  check('at 1x it runs the whole turn too, no report', reached.join() === 'title,swarm,flight,fireworks,close' && one.fine(), `${reached} line ${one.line()}`);
+}
+
 // An id that no part above took would pass with nothing tested (a demo renamed).
 for (const id of want) if (!had.has(id)) check(`${id}: there are checks for it here`, false);
 done();
