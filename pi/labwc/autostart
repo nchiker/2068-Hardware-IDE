@@ -1,6 +1,8 @@
 # TS2068 kiosk: the boot logo as the background until the browser covers it, the lab's own server, then one full-screen
-# browser on the 2068 only
-swaybg -c 000000 -m center -i /boot/firmware/2068-Hardware-IDE/pi/plymouth/ts2068/logo.png > $HOME/background.log 2>&1 &
+# browser on the 2068 (F9 shows the lab over it; the pointer shows only while the lab is open).
+# TS2068_APP: the folder the lab runs from (the card's boot partition; a launcher may name another).
+APP="${TS2068_APP:-/boot/firmware/2068-Hardware-IDE}"
+swaybg -c 000000 -m center -i "$APP/pi/plymouth/ts2068/logo.png" > $HOME/background.log 2>&1 &
 # --files: the 2068's c: files; harmless while the folder is missing (the bridge says so and the page says the files are not kept)
 # --net: the 2068 may use the network. On only while this file is on the card; "node tools/pi-kit.mjs net on|off" sets it.
 NET=""
@@ -9,7 +11,10 @@ NET=""
 MACHINE=""
 FILE="${TS2068_MACHINE_FILE:-/boot/firmware/ts2068-machine.json}"
 [ -e "$FILE" ] && MACHINE="--machine $FILE"
-python3 /boot/firmware/2068-Hardware-IDE/tools/pi-bridge.py --files /mnt/ts2068-files $NET $MACHINE > $HOME/lab-server.log 2>&1 &
+# --setup: where the setup chosen in the lab is kept, and the lab starts as the full machine (pi/full.ts2068.json) until
+# one is chosen. This card has no data partition: the file is on the files partition, under a name too long for c:.
+SETUP="${TS2068_SETUP:-/mnt/ts2068-files/lab-setup.json}"
+python3 "$APP/tools/pi-bridge.py" --files /mnt/ts2068-files --setup "$SETUP" $NET $MACHINE > $HOME/lab-server.log 2>&1 &
 sleep 2
 # Debugging for the trial kit (tools/pi-kit.mjs): on only while this file, kept in memory, exists. A power cycle ends it.
 DEBUG=""

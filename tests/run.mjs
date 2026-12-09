@@ -183,6 +183,10 @@ const TESTS = {
   'machine-vs-tsrun': stepEnd(test(MACHINE)),
   'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
   'pi': test([...MACHINE, ...tapes('pi-pins')]),
+  // Step T0 (docs/STEP_T_PLAN.md): the bridge's setup routes (python3), and the kiosk's page in Chrome served by it: F9, the full
+  // machine, a setup kept and coming back, Starting setup, a bad saved setup.
+  'pi-setup': test([...MACHINE, 'tools/pi-bridge.py', 'pi/full.ts2068.json']),
+  'pi-lab': { ...test([...PAGE, 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi/full.ts2068.json']), group: BROWSER },
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on
   // the names of the committed files that go on the card; pi-demos on what the kit drives in a browser.

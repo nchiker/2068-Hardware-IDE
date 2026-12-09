@@ -32,6 +32,7 @@ header {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
 }
+.group[hidden] { display: none; }
 .group { display: flex; flex: 0 1 auto; min-width: 0; }
 .group button { width: 88px; min-width: 0; flex: 0 1 auto; height: 32px; border-radius: 0; margin-left: -1px; }
 .group button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
@@ -162,10 +163,13 @@ td:last-child { color: var(--warn); }
 }
 
 /* ?appliance: only the picture, and a message if something needs saying. */
-body.appliance header, body.appliance aside, body.appliance #status, body.appliance #keys { display: none; }
-body.appliance #stage { margin: 0; }
+/* F9 (body.labopen) shows the whole lab over it, with the pointer; F9 or Esc hides it again. */
+body.appliance:not(.labopen) header, body.appliance:not(.labopen) aside, body.appliance:not(.labopen) #status, body.appliance:not(.labopen) #keys { display: none; }
+body.appliance:not(.labopen) #stage { margin: 0; }
 body.appliance { background: #000; }
-body.appliance footer:not(:has(#message.error)) { display: none; }
-body.appliance, body.appliance * { cursor: none; }   /* no pointer on the prototype machine */
+body.appliance:not(.labopen) footer:not(:has(#message.error)) { display: none; }
+body.appliance:not(.labopen), body.appliance:not(.labopen) * { cursor: none; }   /* no pointer on the prototype machine */
+#f9-hint { position: absolute; right: 12px; bottom: 10px; margin: 0; padding: 4px 10px; background: #000b; color: #fff; font: 600 15px/1.2 system-ui, sans-serif; border-radius: 4px; pointer-events: none; }
+#f9-hint[hidden] { display: none; }
 /* The lab could not start: the controls do nothing, so they look it. */
 body.failed button, body.failed select, body.failed input { opacity: .45; pointer-events: none; }

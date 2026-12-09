@@ -44,6 +44,9 @@ const joystickOn = () => settings.joystick && !joyAside;
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let webHost;                              // the network switch, and the web and the other machines behind it
+let setupOn = false, setupKept = true;    // served by the bridge on the Pi (--setup): what is chosen is kept there (docs/STEP_T_PLAN.md)
+let chosen = null;                        // the slots the person chose; a demo's own are not kept
+let saving = Promise.resolve(), toldNotKept = false;
 let secondRuns = null;                    // the demo a second machine is to run, after the Network demo here
 // ?second: the second machine's window. It keeps nothing: its c: files and its choices go when it closes, so two windows
 // cannot overwrite each other's.
@@ -543,7 +546,7 @@ async function saveMachine() {
   say(`Saved ${link.download} to your downloads.`);
 }
 
-function openMachine(fileName, text) {
+function openMachine(fileName, text, { save = true } = {}) {
   const { config, error } = configFromText(text);
   if (error) return say(`${fileName}: ${error}`, true);
   guard(`Opening ${config.name}.`, async () => {
@@ -554,6 +557,7 @@ function openMachine(fileName, text) {
     }
     applySlots(config.slots, []);
     reset();
+    if (save) chose();
     say(missing.length ? `Opened ${config.name}. ${RESTARTED} It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}. ${RESTARTED}`, missing.length > 0);
   });
 }
@@ -570,7 +574,98 @@ function stockMachine() {
     store.set('settings', settings);
     lab.show();
     say(`Stock TS2068: classic ROM, 1×, measured video delays, 48K, stock SCLD, nothing else fitted. ${RESTARTED}`);
+    chose();
     await remember();
+  });
+}
+
+// ---- the setup kept on the Pi ----------------------------------------------------------------------------------
+// A choice of the person's (the Machine tab's menus, Stock machine, an opened machine file, sound, joystick, media) is sent to
+// the bridge at once, which keeps it on the card: the browser's own store is gone at every power-off there. The 2068
+// starts as it, or else as the full machine. A tape, a cartridge and your own ROMs are not kept.
+const SETUP_HEADERS = { 'X-TS2068': '1' };
+const piUrl = (name) => new URL(`../pi/${name}`, import.meta.url);
+function chose() {
+  chosen = { ...settings.slots };
+  saveSetup();
+}
+function saveSetup() {
+  if (!setupOn || second) return;
+  const config = makeConfig(machineName(chosen ?? settings.slots), chosen ?? settings.slots);
+  config.lab = { muted: settings.muted, joystick: settings.joystick, media: settings.media !== false };
+  const text = configToText(config);
+  saving = saving.then(async () => {
+    const response = await fetch(piUrl('setup'), { method: 'POST', headers: { ...SETUP_HEADERS, 'Content-Type': 'application/json' }, body: text });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!setupKept && !toldNotKept) { toldNotKept = true; say('Settings are not kept: this card has no place for them.', true); }
+  }).catch((error) => { console.warn('could not keep the setup', error); if (!toldNotKept) { toldNotKept = true; say('Settings are not kept: this card has no place for them.', true); } });
+}
+// The sound, joystick and media choices that came with a setup.
+function applyLabChoices(choices) {
+  settings.muted = choices?.muted === true;
+  settings.joystick = choices?.joystick === true;
+  settings.media = choices?.media !== false;
+  joyAside = null;
+  diskHost.setMedia(settings.media);
+  if (sfx) setSoundMuted(sfx, settings.muted);
+  filesPanel?.showMedia?.();
+  showSettings();
+}
+// A setup (saved, or the full machine) takes over: nothing from the old machine stays in.
+function takeSetup(config, choices) {
+  files.cartridge = files.tape = files.homeRom = files.exRom = null;
+  if (paused) setPaused(false);
+  applySlots(config.slots, []);
+  applyLabChoices(choices);
+  reset();
+}
+async function fullMachine() {
+  const { config, error } = configFromText(await (await fetch(piUrl('full'), { headers: SETUP_HEADERS })).text());
+  if (error) throw new Error(`the full machine's file: ${error}`);
+  return config;
+}
+// At power-on: the saved setup, else the machine file on the boot partition (the developer's way), else the full machine.
+async function startingSetup(info) {
+  let problem = '';
+  if (setupOn) {
+    const answer = await fetch(piUrl('setup'), { headers: SETUP_HEADERS }).then((r) => r.json()).catch(() => ({ text: null, kept: false }));
+    setupKept = answer.kept === true;
+    if (typeof answer.text === 'string') {
+      const { config, error } = configFromText(answer.text);
+      if (!error) {
+        chosen = { ...config.slots };
+        let choices = null;
+        try { choices = JSON.parse(answer.text).lab; } catch { /* checked above */ }
+        takeSetup(config, choices);
+        return;
+      }
+      problem = `The saved setup is not usable (${error}). The full machine starts: choose again to replace it.`;
+    } else if (answer.text !== null && answer.text !== undefined) {
+      problem = 'The saved setup is not usable. The full machine starts: choose again to replace it.';
+    }
+  }
+  if (info.machine && !problem) {
+    const response = await fetch(piUrl('machine'));
+    if (response.ok) await openMachine('the bridge\'s machine file', await response.text(), { save: false });
+    else say('The bridge could not read its machine file.', true);
+    return;
+  }
+  if (setupOn) {
+    try { takeSetup(await fullMachine(), null); } catch (error) { problem ||= `${error.message}. The stock machine starts.`; }
+  }
+  if (problem) say(problem, true);
+}
+// "Starting setup": forget what was chosen, and be the full machine.
+function startingSetupButton() {
+  guard('Starting setup.', async () => {
+    try {
+      const response = await fetch(piUrl('setup'), { method: 'DELETE', headers: SETUP_HEADERS });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      chosen = null;
+      takeSetup(await fullMachine(), null);
+      say(`Starting setup: the full machine. What you chose is forgotten. ${RESTARTED}`);
+      lab.show();
+    } catch (error) { say(`Could not go back to the starting setup: ${error.message}`, true); }
   });
 }
 
@@ -632,21 +727,36 @@ async function toggleFullScreen() {
 const CONTROLS = 'header, aside, #ask, #message';       // where the keys belong to the page, not to the 2068
 const TYPING_ONLY = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'OS']);
 
+// ?appliance: the lab over the 2068 (F9). The pointer shows while it is open and not otherwise.
+function setLabOpen(on) {
+  if (!document.body.classList.contains('appliance')) return;
+  document.body.classList.toggle('labopen', on);
+  $('f9-hint').hidden = true;
+  if (on) $('load').focus(); else returnKeyboard();
+}
+
 function wireControls() {
   const gesture = () => { if (sfx) resumeSound(sfx); };
   addEventListener('pointerdown', gesture);
   addEventListener('keydown', (e) => {
     gesture();
     const inControls = e.target.closest?.(CONTROLS);
-    // F9 goes from the 2068 to the buttons and menus, and back; Esc comes back too.
+    // F9 goes from the 2068 to the buttons and menus, and back; Esc comes back too. On the kiosk (?appliance) F9 shows the
+    // whole lab over the 2068 and hides it again.
     if (e.key === 'F9') {
       e.preventDefault();
-      if (inControls) returnKeyboard(); else $('load').focus();
+      if (document.body.classList.contains('appliance')) setLabOpen(!document.body.classList.contains('labopen'));
+      else if (inControls) returnKeyboard(); else $('load').focus();
       return;
     }
     if (inControls) {                                       // the keys belong to the control that has them
       if (e.key === 'Escape' && !$('ask').hidden && e.target.closest('#ask')) { e.preventDefault(); answer(false); }
-      else if (e.key === 'Escape') { e.preventDefault(); document.body.classList.remove('more'); $('more').setAttribute('aria-pressed', 'false'); returnKeyboard(); }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        document.body.classList.remove('more'); $('more').setAttribute('aria-pressed', 'false');
+        returnKeyboard();
+        setLabOpen(false);
+      }
       return;
     }
     if (joystickOn() && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
@@ -689,6 +799,7 @@ function wireControls() {
     if (sfx) setSoundMuted(sfx, settings.muted);
     showSettings();
     store.set('settings', settings);
+    saveSetup();
   });
   $('network').checked = webHost.status().on;
   if (!piPretend) {                         // served by the bridge: shown, not set, here
@@ -698,6 +809,7 @@ function wireControls() {
   }
   $('second-machine').hidden = second || !webHost.available;
   button('second-machine', openSecondMachine);
+  button('starting-setup', startingSetupButton);
   // A click on the words reaches the box as a click of its own with no pointer count, so `detail` cannot tell: look at what
   // was used last. Left focused, the next Space meant for the 2068 would flip the switch.
   let byPointer = false;
@@ -715,6 +827,7 @@ function wireControls() {
     releaseKeys();
     showSettings();
     store.set('settings', settings);
+    saveSetup();
   });
   button('keys-button', () => { const on = $('keys').hidden; $('keys').hidden = !on; toggle('keys-button', on); });
   button('more', () => { const on = !document.body.classList.contains('more'); document.body.classList.toggle('more', on); toggle('more', on); });
@@ -806,7 +919,7 @@ async function start() {
   buildMachine();
   image = frameContext.createImageData(frameCanvas.width, frameCanvas.height);
   lab = createLab({
-    machine: () => machine, slots: () => settings.slots, setSlots, roms: () => roms, customRoms,
+    machine: () => machine, slots: () => settings.slots, setSlots: (slots, then) => setSlots(slots, () => { chose(); then?.(); }), roms: () => roms, customRoms,
     save: saveMachine, open: () => $('file').click(), stockMachine, refresh,
     runDemo: (demo) => runDemo(demo).catch((error) => say(`Could not run the demo: ${error.message}`, true)), say,
     pi: () => ({ host: piHost, pretend: piPretend, realPins: info.real === true }),
@@ -822,7 +935,7 @@ async function start() {
   filesPanel = createFilesPanel({
     host: diskHost, say, tapeLine, persisted, cap: '64 MB', limit: '16 MB', ramInfo: () => machine?.added?.storage?.ramInfo?.() ?? null,
     kept: second ? 'second' : onPi ? 'pi' : info.bridge ? 'lost' : store.available ? 'browser' : 'none',
-    setMediaOn(on) { diskHost.setMedia(on); settings.media = on; store.set('settings', settings); },
+    setMediaOn(on) { diskHost.setMedia(on); settings.media = on; store.set('settings', settings); saveSetup(); },
   });
   showSettings();
   draw();
@@ -836,12 +949,14 @@ async function start() {
     setSoundStateCallback(sfx, () => { last = performance.now(); });
     resumeSound(sfx);
   });
-  // A machine file the bridge was started with (on a Pi, the one on the card) decides the machine.
-  if (info.machine) {
-    const response = await fetch(new URL('../pi/machine', import.meta.url));
-    if (response.ok) await openMachine('the bridge\'s machine file', await response.text());
-    else say('The bridge could not read its machine file.', true);
+  // On the Pi: the saved setup, else the machine file the bridge was started with, else the full machine.
+  setupOn = info.setup === true && !second;
+  $('starting-setup').parentElement.hidden = !setupOn;
+  if (setupOn && document.body.classList.contains('appliance')) {       // five seconds of "F9: lab" at power-on
+    $('f9-hint').hidden = false;
+    setTimeout(() => { $('f9-hint').hidden = true; }, 5000);
   }
+  if (setupOn || info.machine) await startingSetup(info);
   requestAnimationFrame(tick);
   // A second machine opened after the Network demo runs the other half of it.
   const asked = second && DEMOS.find((d) => d.network && d.id === new URLSearchParams(location.search).get('demo'));

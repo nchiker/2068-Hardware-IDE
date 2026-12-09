@@ -27,6 +27,7 @@
       <button id="keys-button" aria-pressed="false" aria-controls="keys" title="Show what the PC keys do">Keys</button>
       <button id="fullscreen" title="Full screen. Where the browser allows it, shortcuts such as Ctrl+W then go to the 2068.">Full screen</button>
     </div>
+    <div class="group" hidden><button id="starting-setup" title="Forget what was chosen on this card and start as the full machine: * commands, 4x, 512K, SCLD 2, Pi hardware.">Starting setup</button></div>
     <div class="group"><button id="more" aria-pressed="false" aria-controls="view">More</button></div>
     <div class="group"><button id="lab-toggle" aria-pressed="false" aria-controls="panel">Lab</button></div>
   </header>
@@ -34,6 +35,7 @@
     <div id="tv">
       <canvas id="screen" width="640" height="240" aria-label="TS2068 screen"></canvas>
       <div id="notice" role="status" hidden></div>
+      <p id="f9-hint" hidden>F9: lab</p>
       <div id="keys" hidden>
         <p id="help"></p>
         <p id="help-focus">F9 moves to the buttons and menus (Tab goes on from there). Esc comes back to the 2068.</p>

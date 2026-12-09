@@ -6,6 +6,7 @@
     ... --port 8068   --machine FILE.ts2068.json   --open
     ... --files DIR                             the folder the 2068's c: files live in (docs/STORAGE.md)
     ... --net                                   the 2068 may use the network: the web, and other machines (docs/NETWORK.md)
+    ... --setup FILE                            the Pi: the lab's starting setup, and where a setup chosen in the lab is kept
 
 Needs only Python 3 (and gpiozero for --gpio). The app is the only thing meant to use it: requests must name
 this computer, and pin requests must come from the app's own page, so another web site cannot reach the pins.
@@ -37,6 +38,8 @@ MOST_BYTES = 100_000
 RELEASED = {'out': 0, 'level': 0, 'up': 0, 'down': 0}
 FILE_NAME = re.compile(r'[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?')    # FAT 8.3 as the machine's storage part has it (core/storage-part.js)
 MOST_FILE_BYTES = 16 * 1024 * 1024                                   # one file; a bigger one is not listed and not taken
+MOST_SETUP_BYTES = 4096                                              # the saved setup (a machine file is about 400 bytes)
+FULL_MACHINE = ROOT / 'pi' / 'full.ts2068.json'                      # what the Pi starts as when nothing has been chosen
 
 
 class PretendPins:
@@ -230,6 +233,54 @@ class Files:
             return True
 
 
+class Setup:
+    """The setup a person chose in the lab (a machine file as text, at most 4 KB), kept in one file so that it is still there
+    after a power cut. The bridge only keeps it: the page checks what it reads (configFromText), and a setup that does not
+    pass is ignored there, so a bad file cannot lock anyone out. It is written under a temporary name, synced and renamed,
+    so a pulled plug leaves the old file or the new one. Nothing here has run on a Pi 400."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+
+    def kept(self):
+        return self.path.parent.is_dir() and os.access(self.path.parent, os.W_OK | os.X_OK)
+
+    def read(self):
+        with self.lock:
+            try:
+                if self.path.is_symlink() or not self.path.is_file() or self.path.stat().st_size > MOST_SETUP_BYTES:
+                    return None
+                return self.path.read_bytes().decode('utf-8')
+            except (OSError, UnicodeDecodeError):
+                return None
+
+    def write(self, data):
+        with self.lock:
+            temporary = self.path.with_name(self.path.name + '.tmp')
+            try:
+                with open(temporary, 'wb') as out:
+                    out.write(data)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(temporary, self.path)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+            fd = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+    def delete(self):
+        with self.lock:
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
+
+
 def load_net():
     """tools/pi_net.py, loaded only when the network is on: without --net none of it is run."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # also when a test loads this file by its path
@@ -237,7 +288,7 @@ def load_net():
     return pi_net
 
 
-def handler_for(bridge, machine, files=None, web=None, link=None):
+def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
     pi_net = load_net() if web is not None or link is not None else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -270,7 +321,12 @@ def handler_for(bridge, machine, files=None, web=None, link=None):
             path = posixpath.normpath(unquote(urlsplit(self.path).path))
             if path == '/pi/info':
                 return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None,
-                                        'files': files is not None, 'net': web is not None or link is not None})
+                                        'files': files is not None, 'net': web is not None or link is not None,
+                                        'setup': setup is not None, 'setupKept': setup is not None and setup.kept()})
+            if path == '/pi/setup':
+                return self.setup_request('GET')
+            if path == '/pi/full':
+                return self.setup_request('FULL')
             if path == '/pi/machine' and machine is not None:
                 try:
                     return self.reply(200, machine.read_bytes())
@@ -299,6 +355,35 @@ def handler_for(bridge, machine, files=None, web=None, link=None):
 
         def query(self):
             return {name: values[0] for name, values in parse_qs(urlsplit(self.path).query).items()}
+
+        def setup_request(self, method):
+            # The same rule as the files: this computer's own name and the app's header; changing it also needs the page's origin.
+            if not self.app_only('GET' if method in ('GET', 'FULL') else method):
+                return self.reply(403, {'error': 'only the app may use the setup'})
+            if setup is None:
+                return self.reply(404, {'error': 'no setup here'})
+            try:
+                if method == 'FULL':
+                    return self.reply(200, FULL_MACHINE.read_bytes())
+                if method == 'GET':
+                    return self.reply(200, {'text': setup.read(), 'kept': setup.kept()})
+                if method == 'DELETE':
+                    setup.delete()
+                    return self.reply(200, {})
+                length = int(self.headers.get('Content-Length', ''))
+                if not 0 < length <= MOST_SETUP_BYTES:
+                    return self.reply(413, {'error': 'a setup may be at most 4 KB'})
+                data = self.rfile.read(length)
+                if len(data) != length or self.headers.get('Content-Type') != 'application/json':
+                    return self.reply(400, {'error': 'bad request'})
+                if not isinstance(json.loads(data), dict):
+                    return self.reply(400, {'error': 'a setup is an object'})
+                setup.write(data)
+                return self.reply(200, {})
+            except (ValueError, UnicodeDecodeError):
+                return self.reply(400, {'error': 'bad request'})
+            except OSError as error:
+                return self.reply(507 if error.errno in (errno.ENOSPC, errno.EDQUOT) else 500, {'error': f'{errno.errorcode.get(error.errno, "error")}'})
 
         def web_request(self):
             # A file is answered as bytes; everything else as 200 with why, so the browser logs no error.
@@ -384,11 +469,15 @@ def handler_for(bridge, machine, files=None, web=None, link=None):
             self.files_request('PUT')
 
         def do_DELETE(self):
+            if urlsplit(self.path).path == '/pi/setup':
+                return self.setup_request('DELETE')
             self.files_request('DELETE')
 
         def do_POST(self):
             if urlsplit(self.path).path == '/pi/link':
                 return self.link_request('POST')
+            if urlsplit(self.path).path == '/pi/setup':
+                return self.setup_request('POST')
             host = self.headers.get('Host')
             # Another site's page cannot send these without asking first, and it gets no permission.
             if (not self.local_name() or self.headers.get('Origin') != f'http://{host}'
@@ -425,6 +514,7 @@ def main():
     parser.add_argument('--open', action='store_true', help='open the app in the browser')
     parser.add_argument('--net', action='store_true', help="let the 2068 use the network (UDP port 20680 for other machines)")
     parser.add_argument('--files', type=Path, help="the folder for the 2068's c: files (on the Pi: the small FAT partition)")
+    parser.add_argument('--setup', type=Path, help="the Pi: the file the setup chosen in the lab is kept in (the starting setup is pi/full.ts2068.json until one is chosen)")
     args = parser.parse_args()
     if args.gpio:
         try:
@@ -449,7 +539,7 @@ def main():
             link = pi_net.Link()
         except OSError as error:
             print(f'network: port {pi_net.LINK_PORT} cannot be used ({error.strerror}); other machines are not reached', flush=True)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link))
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link, Setup(args.setup) if args.setup else None))
     threading.Thread(target=bridge.watch, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_address[1]}/'
     print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   network: {"ON" if args.net else "off"}   (Ctrl+C stops it)', flush=True)

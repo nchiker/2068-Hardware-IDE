@@ -1,0 +1,18 @@
+{
+  "format": "ts2068-lab-machine",
+  "version": 1,
+  "name": "Full machine",
+  "slots": {
+    "rom": "stock-commands",
+    "speed": 4,
+    "contention": "measured",
+    "memory": "plus-512k",
+    "video": "scld2",
+    "sound": "ay-8912",
+    "extras": "pi"
+  },
+  "roms": {
+    "home": null,
+    "exrom": null
+  }
+}
