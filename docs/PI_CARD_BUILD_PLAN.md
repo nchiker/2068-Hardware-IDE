@@ -23,6 +23,8 @@ and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUIL
 Not chosen: copying the owner's card (carries Wi-Fi, keys and history); `pi-gen` (needs Docker, rebuilds the whole OS).
 Needed once: `sudo apt install qemu-user-static zerofree`. The owner runs the build (it needs `sudo`).
 
+**GitHub builds it too (step T3a, 2026-12-09; not run yet).** `.github/workflows/card.yml`, started by hand, runs this script on GitHub's ARM64 runner (no emulation: the qemu check is skipped on an ARM64 computer; `--work`, `--work-free-gb`, `--out-free-gb` set the folder and the free space wanted), checks the image with `tests/pi-image.mjs` and leaves a draft release. Nothing is published until the owner presses "Publish release". Local use of the script is unchanged.
+
 ## What is in the image
 | Part | Contents |
 |---|---|

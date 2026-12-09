@@ -154,7 +154,10 @@ if (dev) {
   // The whole file, free space included. Only the NAME of what is found is ever printed.
   const needles = [];
   const add = (what, text) => { if (text && text.length >= 4) needles.push([what, Buffer.from(text)]); else console.log(`NOTE: not searched for (too short or not known): ${what}`); };
-  add("this computer's login name", userInfo().username);
+  // On GitHub's runner the login name is "runner", an ordinary word that a Debian file system holds: there, the home folder
+  // (/home/runner) and the host name stand for it.
+  if (process.env.GITHUB_ACTIONS === 'true') console.log("NOTE: not searched for (an ordinary word on GitHub's runner): this computer's login name");
+  else add("this computer's login name", userInfo().username);
   add("this computer's home folder", homedir());
   add("this computer's host name", ['ts2068', 'localhost', 'raspberrypi'].includes(hostname()) ? '' : hostname());
   add('your public ssh key', existsSync(keyFile) ? readFileSync(keyFile, 'utf8').split(/\s+/)[1] : '');

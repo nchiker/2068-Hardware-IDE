@@ -5,6 +5,10 @@
 #   sudo bash tools/pi-image-build.sh --dev               the developer image (Wi-Fi, ssh, sudo; PRIVATE)
 #        --machine FILE   the setup the Pi powers on as: a file from the lab's "Save machine"
 #        --wifi FILE      the Wi-Fi for --dev (default ~/.config/ts2068/wifi, mode 600; see below)
+#        --work DIR       where the work folder goes (default /var/tmp): an existing folder, not a link
+#        --work-free-gb N, --out-free-gb N   the free space wanted there and in out/ (default 16 and 8; GitHub's
+#                         build, .github/workflows/card.yml, sets lower ones)
+#   On an ARM64 computer (GitHub's runner) the image's programs run natively and qemu is not asked for.
 #   bash tools/pi-image-build.sh --check [--dev ...]      no sudo: checks what a build needs, changes nothing
 #
 # The Wi-Fi file, three lines; each value is everything after the "=", with no quotes:
@@ -31,8 +35,8 @@ FILES_SECTORS=2097152               # 1 GiB
 FILES_LABEL=TS2068FILES
 MOST_BYTES=7000000000               # an "8 GB" card
 WORK_PARENT=/var/tmp
-WORK_FREE_KB=$((16 * 1024 * 1024))   # for the work folder
-OUT_FREE_KB=$((8 * 1024 * 1024))     # for the results
+WORK_FREE_GB=16                      # for the work folder (--work-free-gb)
+OUT_FREE_GB=8                        # for the results (--out-free-gb)
 BINFMT=/proc/sys/fs/binfmt_misc/qemu-aarch64
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -55,10 +59,17 @@ while [ $# -gt 0 ]; do
     --check) CHECK=1 ;;
     --machine) [ $# -ge 2 ] || stop "--machine needs a file"; MACHINE=$2; shift ;;
     --wifi) [ $# -ge 2 ] || stop "--wifi needs a file"; WIFI=$2; shift ;;
+    --work) [ $# -ge 2 ] || stop "--work needs a folder"; WORK_PARENT=$2; shift ;;
+    --work-free-gb) [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || stop "--work-free-gb needs a whole number"; WORK_FREE_GB=$2; shift ;;
+    --out-free-gb) [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || stop "--out-free-gb needs a whole number"; OUT_FREE_GB=$2; shift ;;
     *) stop "I do not know \"$1\". Nothing was done." ;;
   esac
   shift
 done
+[[ $WORK_PARENT == /* ]] && [ -d "$WORK_PARENT" ] && [ ! -L "$WORK_PARENT" ] || stop "--work $WORK_PARENT is not an existing folder (a full path, not a link)"
+WORK_PARENT=${WORK_PARENT%/}
+WORK_FREE_KB=$((WORK_FREE_GB * 1024 * 1024))
+OUT_FREE_KB=$((OUT_FREE_GB * 1024 * 1024))
 [ -z "$WIFI" ] || [ "$KIND" = dev ] || stop "--wifi goes with --dev only: the public image has no network"
 
 # ---- who is asking ----
@@ -79,6 +90,7 @@ as_user() {
 
 # Asked before the namespaces below: their own /proc does not show binfmt_misc.
 need_arm64() {
+  case $(uname -m) in aarch64 | arm64) return 0 ;; esac          # an ARM64 computer runs the image's programs itself
   [ -r "$BINFMT" ] && grep -qx enabled "$BINFMT" && grep -q '^flags:.*F' "$BINFMT" ||
     stop "this computer cannot run ARM64 programs in an image (apt install qemu-user-static)"
 }

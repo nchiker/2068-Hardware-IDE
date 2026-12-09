@@ -186,6 +186,8 @@ const TESTS = {
   // Step T0 (docs/STEP_T_PLAN.md): the bridge's setup routes (python3), and the kiosk's page in Chrome served by it: F9, the full
   // machine, a setup kept and coming back, Starting setup, a bad saved setup.
   'pi-setup': test([...MACHINE, 'tools/pi-bridge.py', 'pi/full.ts2068.json']),
+  // Step T3a: the GitHub workflow that builds the card, read as text, and the build script's options (--check, no sudo).
+  'card-workflow': test(['.github/workflows/card.yml', 'tools/pi-image-build.sh', 'tools/pi-stage.mjs']),
   'pi-lab': { ...test([...PAGE, 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi/full.ts2068.json']), group: BROWSER },
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on

@@ -1,0 +1,101 @@
+# Builds the Pi 400 card image on GitHub's own ARM64 computer and leaves it as a DRAFT release (docs/STEP_T_PLAN.md, T3).
+# Started by hand only (Actions tab, "card", Run workflow). Nothing here is public: a draft release is seen only by people who
+# can push to this repository. Publishing is the owner pressing "Publish release", after trying the image on a spare card.
+# NOT run yet, and nothing it builds has been tried on a Pi 400. The time (guessed 15-30 minutes) and the free disk space of
+# the runner are unknown until a first run; the limits below are guesses to be set from it.
+name: card
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release name for the draft, such as card-2026-12-10 (letters, digits, dot, dash, underscore)"
+        required: true
+        type: string
+
+# No rights by default; the one job below asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: card
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  card:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: write          # only to make the draft release; no other job exists
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the release name
+        run: |
+          [[ $TAG =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "the release name may hold only letters, digits, . _ - (60 at most)"; exit 1; }
+
+      # Actions are pinned by commit (the tag is in the comment).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Make room, and install what the build and its checks need
+        run: |
+          df -h /
+          # The runner's disk is small (14 GB promised). Big tools this build does not use go.
+          for folder in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL; do
+            if [ -d "$folder" ]; then sudo rm -rf --one-file-system "$folder"; fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zerofree dosfstools mtools initramfs-tools e2fsprogs xz-utils curl git util-linux
+          df -h /
+
+      - name: Build the image
+        run: |
+          # The work folder is inside the checkout, on the same disk as the results, so nothing is copied at the end.
+          # Limits are guesses (peak use is about 9 GB: not measured).
+          mkdir -p out/work
+          TS2068_NODE="$(command -v node)"
+          export TS2068_NODE
+          sudo --preserve-env=TS2068_NODE bash tools/pi-image-build.sh --work "$PWD/out/work" --work-free-gb 10 --out-free-gb 2
+          ls -l out/pi-image
+
+      - name: Check the image
+        run: |
+          images=(out/pi-image/ts2068-*.img)
+          [ "${#images[@]}" = 1 ] && [ -f "${images[0]}" ] || { echo "expected one image file"; exit 1; }
+          node tests/pi-image.mjs "${images[0]}"
+
+      - name: Package
+        run: |
+          mkdir release
+          images=(out/pi-image/ts2068-*.img)
+          base="${images[0]%.img}"
+          cp -- "$base.img.xz" "$base.packages.txt" "$base.json" release/
+          (cd release && sha256sum -- * > SHA256SUMS)
+          for file in release/*; do
+            size=$(stat -c %s -- "$file")
+            [ "$size" -lt $((2 * 1024 * 1024 * 1024)) ] || { echo "$file is $size bytes: a release file may be under 2 GiB"; exit 1; }
+          done
+          {
+            echo "Draft card image: write the .img.xz with Raspberry Pi Imager (Use custom). Not tried on a Pi 400 yet."
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo
+            echo "The image holds the stock Timex ROMs. Amstrad allows emulator authors to include the stock ROM images unaltered, with"
+            echo "their copyright messages; Timex's own terms are not known. See roms/README.md. This project is not commercial."
+          } > release-notes.md
+          ls -l release
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Card image $TAG (draft)" --notes-file release-notes.md release/*
