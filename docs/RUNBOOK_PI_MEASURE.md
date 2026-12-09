@@ -16,7 +16,7 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   zstd), and `/etc/rpi/swap.conf.d/50-ts2068.conf` (`Mechanism=zram`, no swap file on a read-only root). Trial it live on the Pi
   (daemon-reload, start, `/proc/swaps`), then change `pi/system/`, `tools/pi-kiosk-setup.sh`, `tests/pi-system.mjs`. Boot-time
   ordering can only be proved on a new card (R8).
-- [ ] **R2 (light) kiosk-restart leak check on the Pi.** Count autostart, bridge and browser processes and sessions before and
+- [x] **R2 (light) kiosk-restart leak check on the Pi.** Count autostart, bridge and browser processes and sessions before and
   after `sudo systemctl restart ts2068-kiosk` (twice); expect the same counts, one lock holder, no "Address already in use" in
   `~/lab-server.log`/`~/autostart.log`. Report numbers only; me to judge.
 
@@ -29,7 +29,7 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   STATUS line. Keep or drop the `scld2.js` painter edit by whether R3 and the numbers justify it (about 3%).
 
 ## C. Pi measurements (after R1 to R4; Pi quiet, `vcgencmd get_throttled` = 0x0 first)
-- [ ] **R5 (me, scripts in the scratchpad; light may run them) M1 and M3:** over the DevTools tunnel, frames per second and cost per
+- [x] **R5 (me, scripts in the scratchpad; light may run them) M1 and M3:** over the DevTools tunnel, frames per second and cost per
   frame at 1x, 2x, 4x, 8x with F9 closed and then open; requestAnimationFrame rate; `?nostep` so the step-down does not interfere;
   `lab.stepCap`. This is the faster-core result on the Pi: does 8x hold now, how much to spare at 4x.
 - [ ] **R6 (light) M2, M4, M5:** audio device and `get_throttled`; boot time (`systemd-analyze`); then try
@@ -46,3 +46,9 @@ anything written there is gone at reboot, so a live change is a trial only; the 
 ## Log
 (one line per result as items finish)
 - R1: tried live on the Pi: `/proc/swaps` shows zram0 1.9 GB zstd priority 100. Repo: 30- drop-in, rpi-swap.conf, setup, `pi-system` 52 checks pass. `pi-image` has a new check that fails against the old card image until R8 builds the new one.
+- R2: counts identical at baseline and after two restarts (autostart 3, bridge 1, kiosk main 1, sessions 3); no "Address already in use"; zram0 in /proc/swaps. No leaked loops.
+- R5 (Pi 400, 1920x1080, `get_throttled` 0x0, 39 C, DevTools allowed live because the card's policy blocks them; `?nostep`; lab closed unless said). Old core -> faster core:
+  1x 99.9% 2.94x spare -> 100% 3.00x; 2x 2.09x -> 2.26x; 4x 99.8% 1.41x -> 99.9% 1.47x; 8x 83% 0.90x (1.7 s sound gaps / 10 s) -> 90% 0.98x (1.0 s gaps).
+  4x with F9 open 100%, 1.43x -> 1.51x. The page's rAF rate is only 53.7 Hz at 1x, 57.6 at 2x, 47 at 4x, 18 at 8x (frames per refresh 1.1 to 3).
+  So the faster core gives 4-8% on the Pi; 8x is still short (about 17 ms a frame against 16.6) and needs about 20% more.
+  Dev-card fix still to make: the card's Chromium policy has DeveloperToolsAvailability 2, which stops measuring (tools/pi-demos.mjs too); the dev build should set 1.
