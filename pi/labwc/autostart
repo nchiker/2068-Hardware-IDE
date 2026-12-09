@@ -65,5 +65,6 @@ DEBUG=""
 [ -e "${TS2068_DEBUG_FLAG:-/run/ts2068-debug}" ] && DEBUG="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
 keep_browser chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run --disable-features=MediaRouter \
   --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk --disk-cache-size=1048576 \
+  --audio-buffer-size=512 \
   "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &
 memwatch > $HOME/memwatch.log 2>&1 &

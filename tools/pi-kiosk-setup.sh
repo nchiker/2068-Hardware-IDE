@@ -79,6 +79,9 @@ install -m 644 "$LAB/pi/system/ts2068-helper.service" /etc/systemd/system/ts2068
 install -d -m 755 /etc/polkit-1/rules.d /etc/chromium/policies/managed
 install -m 644 "$LAB/pi/system/00-ts2068.rules" /etc/polkit-1/rules.d/00-ts2068.rules
 install -m 644 "$LAB/pi/system/chromium-policy.json" /etc/chromium/policies/managed/ts2068.json
+# The private developer card may be inspected (tools/pi-kit.mjs demos, speed measuring: the debugging port is on only while the flag file exists);
+# the public card never.
+[ "$MODE" = dev ] && sed -i 's/"DeveloperToolsAvailability": 2/"DeveloperToolsAvailability": 1/' /etc/chromium/policies/managed/ts2068.json
 # Memory (docs/STEP_V_PLAN.md item 3): compressed swap in RAM, the folders held in RAM capped, read-ahead off for it.
 install -m 644 "$LAB/pi/system/ts2068-limits.service" /etc/systemd/system/ts2068-limits.service
 install -d /etc/systemd/zram-generator.conf.d /etc/rpi/swap.conf.d

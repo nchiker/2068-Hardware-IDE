@@ -32,7 +32,7 @@ anything written there is gone at reboot, so a live change is a trial only; the 
 - [x] **R5 (me, scripts in the scratchpad; light may run them) M1 and M3:** over the DevTools tunnel, frames per second and cost per
   frame at 1x, 2x, 4x, 8x with F9 closed and then open; requestAnimationFrame rate; `?nostep` so the step-down does not interfere;
   `lab.stepCap`. This is the faster-core result on the Pi: does 8x hold now, how much to spare at 4x.
-- [ ] **R6 (light) M2, M4, M5:** audio device and `get_throttled`; boot time (`systemd-analyze`); then try
+- [x] **R6 (light) M2, M4, M5:** audio device and `get_throttled`; boot time (`systemd-analyze`); then try
   `--audio-buffer-size=512` (live, by restarting the browser with the flag by hand) and count sound gaps over 5 minutes.
   M7 (key-to-sound with a phone camera) needs the owner: leave it.
 - [ ] **R7 (me) decide and write up:** `docs/STEP_V_PLAN.md` results, STATUS line, HANDOFF. 6x only if 8x still fails on the
@@ -54,3 +54,8 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   Dev-card fix still to make: the card's Chromium policy has DeveloperToolsAvailability 2, which stops measuring (tools/pi-demos.mjs too); the dev build should set 1.
 - R3: wide run 106 pass, 17 skipped, 1 fail (`pi-image`, my zram check used `same` before it was defined; moved; it now fails only against the old card image until R8). `programs`, `rom-compare`, `rom-compare-video` match stock.
 - R4: faster core committed.
+- R6 (Pi 400): audio works: while the 2068 makes sound Chromium holds HDMI card 0 (RUNNING, 48 kHz, device buffer 4096 frames = 85 ms); it closes the device when the machine is silent. Card 1 not used. No PipeWire/Pulse on the card (bare ALSA).
+  `--audio-buffer-size=512` (live) made the device buffer 1920 frames = 40 ms (about 45 ms less delay); no sound gaps at 1x, 2x, 4x over 20 s each. Put in `pi/labwc/autostart`. Not judged by ear; M7 (key to sound, phone camera) is the owner's.
+  Boot: kernel 2.8 s + user 9.6 s = 12.5 s; the kiosk starts at 9.5 s after network.target (NetworkManager 2.7 s). `console-setup` takes 4.6 s and is not needed by a kiosk: a boot trim to consider. Display: true 1080p60 (148.5 MHz), CPU 1.8 GHz ondemand at max, 39 C, throttled 0x0.
+  rAF rate is 55 Hz at 1x on a true 60 Hz screen: the page misses refreshes even at 1x (spare 3.3x), not a monitor problem; to look into with the route A bundle.
+  Dev build now sets DeveloperToolsAvailability 1 for `dev` only.

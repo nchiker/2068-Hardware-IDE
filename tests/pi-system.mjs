@@ -134,6 +134,7 @@ check('autostart: the settings partition makes the bridge check the mount and ke
   check('memwatch: only the kiosk browser\'s main process is picked', pids === '100', pids);
   rmSync(temp, { recursive: true, force: true });
 }
+check('autostart: the browser asks for a 512-frame sound buffer (device buffer 85 -> 40 ms, tried on a Pi 400 with no sound gaps at 1x, 2x, 4x)', /--audio-buffer-size=512/.test(auto));
 check('autostart: the browser keeps a 1 MB disk cache (the profile is in RAM) and the watchdog starts after it', /--disk-cache-size=1048576/.test(auto) && /\nmemwatch > \$HOME\/memwatch\.log 2>&1 &\n$/.test(auto));
 {
   // limit-tmpfs with a pretend findmnt and mount: it caps the writable layer and /tmp, and leaves what is not a tmpfs.
@@ -163,6 +164,8 @@ check('the limits service runs the cap once, before the kiosk; setup installs it
   && /enable [^\n]*ts2068-limits\.service/.test(setupText) && /limit-tmpfs" "\$SYSTEM\/"/.test(setupText) && /zram-generator\.conf" \/etc\/systemd\/zram-generator\.conf\.d\/30-ts2068\.conf/.test(setupText)
   && /host-memory-limit = none/.test(text('pi/system/zram-generator.conf')) && /fs-type = swap/.test(text('pi/system/zram-generator.conf'))
   && /rpi-swap\.conf" \/etc\/rpi\/swap\.conf\.d\/50-ts2068\.conf/.test(setupText) && /Mechanism=zram/.test(text('pi/system/rpi-swap.conf')));
+
+check('setup lets the developer card (only) be inspected: DevTools policy 1 for `dev`, the committed policy keeps 2', /\[ "\$MODE" = dev \] && sed -i 's\/"DeveloperToolsAvailability": 2\/"DeveloperToolsAvailability": 1\/' \/etc\/chromium\/policies\/managed\/ts2068\.json/.test(setupText) && /"DeveloperToolsAvailability": 2/.test(text('pi/system/chromium-policy.json')));
 
 // end-session run for real with a pretend loginctl and sleep: it ends the kiosk's own session and no other, and waits until it is gone.
 {
