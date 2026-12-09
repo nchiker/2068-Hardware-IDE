@@ -66,7 +66,7 @@ check('the Chromium policy opens only 127.0.0.1:8068, no popups, no developer to
 check('the allowed address has no path, so every page of the lab, manual and demos opens, and nothing else', /^http:\/\/127\.0\.0\.1:8068$/.test(policy.URLAllowlist[0]) && policy.URLAllowlist.length === 1 && /127\.0\.0\.1:8068\/\?appliance/.test(text('pi/labwc/autostart')));
 const auto = text('pi/labwc/autostart');
 check('autostart: the bridge and Chromium each start again two seconds after they end', /keep\(\) \{ while :; do "\$@"; sleep 2; done; \}/.test(auto) && /\nkeep python3 .*pi-bridge\.py/.test(auto) && /\nkeep chromium /.test(auto));
-check('autostart: Chromium gets MediaRouter off and a visible pointer theme; labwc keeps the blank one', /--disable-features=MediaRouter/.test(auto) && /XCURSOR_THEME=\$CURSOR_THEME/.test(auto) && /^XCURSOR_THEME=blank$/m.test(text('pi/labwc/environment')));
+check('autostart: Chromium gets MediaRouter off; labwc has a real pointer theme (the page hides it outside the lab)', /--disable-features=MediaRouter/.test(auto) && /^XCURSOR_THEME=Adwaita$/m.test(text('pi/labwc/environment')) && !/blank/.test(text('pi/labwc/environment')));
 check('autostart: no ts2068-net file and no --net (the network is the helper\'s)', !/ts2068-net|--net/.test(auto));
 check('autostart: the settings partition makes the bridge check the mount and keep the programs switch there', /--setup-mount "?\$DATA/.test(auto) && /--programs \$DATA\/user\/programs/.test(auto) && /--helper/.test(auto));
 const setup = text('tools/pi-kiosk-setup.sh');

@@ -26,7 +26,7 @@ Replaces decision 2 of `PI_CARD_BUILD_PLAN.md` (no network, update by copying a 
 
 ## The lab on the Pi, and the starting setup (T0)
 - **F9** shows the whole lab over the 2068, F9 or Esc hides it. A 5-second "F9: lab" at power-on. The pointer shows while
-  the lab is open (drop the blank cursor theme; CSS hides it otherwise: that this works in labwc is **unknown**).
+  the lab is open (the blank cursor theme is dropped; CSS hides it otherwise: that this works in labwc is **unknown**).
 - **Starting setup = the full machine**: `pi/full.ts2068.json`: * commands ROM, 4x, 512K, SCLD 2, Pi hardware, measured
   delays. 4x ran 1.5 times real speed on the Pi 400 (2026-12-02). Pins stay pretend (no `--gpio`).
 - **Remembered without a button.** A choice the person makes (Machine tab menus, Stock machine, Open a machine file,

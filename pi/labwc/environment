@@ -2,7 +2,8 @@ XKB_DEFAULT_MODEL=pc105
 XKB_DEFAULT_LAYOUT=us
 XKB_DEFAULT_VARIANT=
 XKB_DEFAULT_OPTIONS=srvrkeys:none
-# labwc itself shows no pointer (a transparent theme); Chromium is started with a visible one (autostart), so the lab has one.
-XCURSOR_THEME=blank
-XCURSOR_PATH=/boot/firmware/2068-Hardware-IDE/pi/cursors
+# The pointer is the card's real theme. The page hides it (CSS cursor:none) except while the lab is open; labwc draws what
+# Chromium asks for, so a transparent theme here would hide it in the lab too.
+XCURSOR_THEME=Adwaita
+XCURSOR_PATH=/usr/share/icons
 XCURSOR_SIZE=24
