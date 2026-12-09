@@ -15,6 +15,7 @@ import { createLinkHost, createNetHost } from './link-host.js';
 import { createWindowTransport } from './link-window.js';
 import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
 import { createFilesPanel } from './files-panel.js';
+import { createStepDown, runningSpeed, SLOWER } from './step-down.js';
 import { createSystem } from './system.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
@@ -28,6 +29,8 @@ const TURBO_MS = 12;                      // time per screen refresh spent runni
 // ?turbo, for tests/demos-page.mjs only: run ahead like that all the time, with no sound.
 const TURBO = new URLSearchParams(location.search).has('turbo');
 const MAX_CATCH_UP = 4;
+// ?nostep: never step the speed down (for measuring what this computer really does at the speed chosen).
+const NOSTEP = new URLSearchParams(location.search).has('nostep');
 const JOY = { ArrowUp: 0x01, ArrowDown: 0x02, ArrowLeft: 0x04, ArrowRight: 0x08, Space: 0x80 };
 
 const $ = (id) => document.getElementById(id);
@@ -55,6 +58,9 @@ let secondRuns = null;                    // the demo a second machine is to run
 const second = new URLSearchParams(location.search).has('second');
 let roms, lab, held = false;              // held: the lab is using the processor, so the machine on screen waits
 let workMs = 0;                           // smoothed time one drawn frame takes to run
+let cap = null;                           // this visit's step down from a speed the computer cannot hold (never saved: the choice is kept)
+let tickWork = 0, tickFrames = 0, pretendCostMs = 0;   // machine time of the frames made since the last drawing; pretendCostMs is for tests
+const stepper = createStepDown({ frameMs: 1000 / FRAME_HZ });
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
 // network: the switch. Off at first, kept by the browser, and in no machine file: only the tick on the panel sets it.
 const settings = { volume: 100, muted: false, joystick: false, media: true, network: false, slots: stockConfig().slots };
@@ -89,7 +95,7 @@ function buildMachine() {
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
   webHost.reset();                          // whatever the old machine was fetching
-  machine = machineFor(settings.slots, roms, { piHost, storageHost: diskHost, netHost: webHost });
+  machine = machineFor({ ...settings.slots, speed: runningSpeed(settings.slots.speed, cap) }, roms, { piHost, storageHost: diskHost, netHost: webHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
@@ -205,7 +211,7 @@ function runFrame({ show = true, hear = true } = {}) {
   const started = performance.now();
   machine.runFrame();
   watchJoyAside();
-  if (show) workMs += (performance.now() - started - workMs) * 0.05;
+  if (show) { tickWork += performance.now() - started; tickFrames++; }
   stats.frames++;
   const chunk = machine.sound.take();
   if (!chunk.n) return;
@@ -296,25 +302,37 @@ function tick(now) {
       while (owed >= 1 && (!ran || performance.now() - begun < FRAME_BUDGET_MS)) { runFrame(); owed--; ran = true; }
     }
   }
+  const drawBegan = performance.now();
   if (ran) draw();
+  if (ran && tickFrames) {                    // what one frame cost on this computer, drawing included
+    const cost = (tickWork + performance.now() - drawBegan) / tickFrames + pretendCostMs;
+    workMs += (cost - workMs) * 0.05;
+    if (watchingSpeed()) stepper.note(cost, tickFrames);
+  }
+  if (!watchingSpeed()) stepper.reset();
+  tickWork = 0; tickFrames = 0;
   lab.updatePins();
   checkWatch(now);
   showStatus(now);
   requestAnimationFrame(tick);
 }
 
-// A speed this computer cannot hold (a Pi 400 at 8x) is stepped down, one step at a time, after 3 seconds under 90% of real
-// time, and the lower speed is what is kept: a saved setup must never be one the machine cannot run.
-const SLOWER = { 8: 4, 4: 2, 2: 1 };
-let slowFor = 0;
-function stepDownIfSlow(percent) {
-  const running = !paused && !held && !tapePlaying() && !document.hidden && sfx && soundIsRunning(sfx) && !TURBO;
-  const lower = SLOWER[settings.slots.speed];
-  if (!running || !lower || machine.bus.base < machine.bus.speed || percent >= 90) { slowFor = 0; return; }
-  if (++slowFor < 6) return;                    // six looks, half a second apart
-  slowFor = 0;
-  const from = settings.slots.speed;
-  setSlots({ ...settings.slots, speed: lower }, () => { if (chosen) { chosen = { ...chosen, speed: lower }; saveSetup(); } say(`This computer cannot run ${from}× at full speed: now ${lower}×.`); });
+// A speed this computer cannot hold (a Pi 400 at 8x) is stepped down, one step at a time, for this visit only (app/step-down.js):
+// the person's choice stays as it was and is what is saved. Looked at only while the machine is on screen and running as chosen:
+// not paused or held, not loading a tape, not hidden, not with the lab open (its drawing costs time the machine on its own would not).
+const labIsOpen = () => document.body.classList.contains('open');
+const watchingSpeed = () => !NOSTEP && !paused && !held && !tapePlaying() && !document.hidden && !TURBO && !labIsOpen() && sfx !== null && soundIsRunning(sfx)
+  && machine.bus.base >= machine.bus.speed;
+function stepDownIfSlow() {
+  const lower = SLOWER[machine.bus.speed];
+  if (!lower || !watchingSpeed()) return;
+  const why = stepper.verdict();
+  if (!why) return;
+  const from = machine.bus.speed;
+  cap = lower;
+  machine.setSpeed(runningSpeed(settings.slots.speed, cap));
+  stepper.reset();
+  say(`${from}× is too fast for this computer (${why}): running ${lower}×. Your choice stays ${settings.slots.speed}×.`);
 }
 
 let shownAt = 0, shownFrames = 0;
@@ -323,10 +341,11 @@ function showStatus(now) {
   if (now - shownAt < 500) return;
   const speed = Math.round((stats.frames - shownFrames) / ((now - shownAt) / 1000) / FRAME_HZ * 100);
   shownAt = now; shownFrames = stats.frames;
-  stepDownIfSlow(speed);
+  stepDownIfSlow();
   const parts = [];
   parts.push(paused ? 'Paused' : held ? 'Waiting while Compare runs' : tapePlaying() ? 'Loading…' : `${speed}%`);
-  if (machine.bus.base < machine.bus.speed) parts.push(`${machine.bus.base}× of ${machine.bus.speed}×`);   // the speed register or a tape holds the CPU below the panel's speed
+  if (settings.slots.speed > machine.bus.speed && machine.bus.base >= machine.bus.speed) parts.push(`running ${machine.bus.speed}× (${settings.slots.speed}× chosen: too fast for this computer)`);
+  else if (machine.bus.base < machine.bus.speed) parts.push(`${machine.bus.base}× of ${machine.bus.speed}×`);   // the speed register or a tape holds the CPU below the panel's speed
   if (files.cartridge) parts.push(`Cartridge: ${files.cartridge.name}`);
   if (files.tape) parts.push(`Tape: ${tapeLine()}`);
   if (customRoms()) parts.push(`Your ROM: ${[files.homeRom, files.exRom].filter(Boolean).map((f) => f.name).join(', ')}`);
@@ -481,6 +500,7 @@ function setSlots(slots, then) {
 
 function applySlots(slots, notes = []) {
   const romChanged = slots.rom !== settings.slots.rom, rebuild = restarts(slots);
+  if (slots.speed !== settings.slots.speed) cap = null;      // a new choice of speed is looked at afresh
   settings.slots = { ...slots };
   if (rebuild) {
     // A different ROM or new hardware is a different machine: it starts afresh. A cartridge stays only with the
@@ -495,7 +515,7 @@ function applySlots(slots, notes = []) {
     remember();
     say([...notes, RESTARTED].join(' '));
   } else {
-    machine.setSpeed(slots.speed);            // both change while it runs
+    machine.setSpeed(runningSpeed(slots.speed, cap));      // both change while it runs
     machine.setContention(slots.contention);
   }
   store.set('settings', settings);
@@ -1020,6 +1040,8 @@ async function start() {
     get slots() { return settings.slots; },
     get comparing() { return lab.comparing; },
     get spare() { return workMs > 0 ? 1000 / FRAME_HZ / workMs : 0; },
+    get stepCap() { return cap; },                          // this visit's step down, or null
+    set pretendCostMs(ms) { pretendCostMs = ms; },           // tests/page-speed.mjs: make every frame look this much slower
     openMachine,
     get pi() { return piHost; },
     get disk() { return diskHost; },
