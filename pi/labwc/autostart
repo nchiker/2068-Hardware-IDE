@@ -8,6 +8,11 @@ APP="${TS2068_APP:-/boot/firmware/2068-Hardware-IDE}"
 DATA="${TS2068_DATA:-/mnt/ts2068-data}"
 HELPER="${TS2068_HELPER:-/run/ts2068/helper.sock}"
 keep() { while :; do "$@"; sleep 2; done; }
+# Chromium: started again only when no browser of the kiosk is running. A second start while the first is still alive (or
+# still going down) hands its page to the first as a new window and ends at once, and the loop above then did that every two
+# seconds: dozens of windows, each running the 2068, until the memory was gone and nothing answered (seen on the Pi, 72 windows).
+browser_up() { ps -u "$(id -u)" -o args= | grep -v -e '--type=' -e grep | grep -q -- '--kiosk'; }
+keep_browser() { while :; do browser_up || "$@"; sleep 2; done; }
 swaybg -c 000000 -m center -i "$APP/pi/plymouth/ts2068/logo.png" > $HOME/background.log 2>&1 &
 # --machine: a setup the card powers on as when none is saved ("Save machine" in the lab, copied to the boot partition).
 MACHINE=""
@@ -30,6 +35,6 @@ until python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.
 # Debugging for the trial kit (tools/pi-kit.mjs): on only while this file, kept in memory, exists. A power cycle ends it.
 DEBUG=""
 [ -e "${TS2068_DEBUG_FLAG:-/run/ts2068-debug}" ] && DEBUG="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
-keep chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run --disable-features=MediaRouter \
+keep_browser chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run --disable-features=MediaRouter \
   --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk \
   "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &
