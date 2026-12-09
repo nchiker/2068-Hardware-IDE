@@ -1,4 +1,4 @@
-# The automated Pi card build: plan (2026-12-07; nothing built)
+# The automated Pi card build: plan (2026-12-07; step 1 built and reviewed 2026-12-08, never run with root, nothing tried on a Pi 400)
 
 Steps 2-3 of `PI_QUICKSTART_PLAN.md`. Result: one image file. The end user writes it with Raspberry Pi Imager, powers on,
 and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUILD_REVIEW.md`; all findings are in here).

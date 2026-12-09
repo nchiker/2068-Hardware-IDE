@@ -8,7 +8,7 @@
 - **The Pi powers on as the setup saved from the lab (`c6b8fe8`).** Owner: "The Pi should power on with the setup
   selected from the lab and be built from that." Lab "Save machine", then `node tools/pi-kit.mjs machine`. Tried on the
   Pi with a trial `*` commands setup from a cold restart: worked; that setup was then removed. **The owner's setup is on the card** (2026-12-08: `*` commands, 4x, 512K, SCLD 2, Pi hardware);
-  the Network demo ran on it against this computer (keys sent remotely). The card image build must do the same (not built).
+  the Network demo ran on it against this computer (keys sent remotely). The card image build does the same (`tools/pi-image-build.sh --machine FILE`; built, not yet run as root).
 - Found: the Pi's browser storage is read-only (overlay), so settings chosen on the Pi are lost at power-off.
 - The owner said the typed test they were asked for works.
 - Demo text: the Network caption shows `OPEN #5,"w:": INPUT #5;LINE a$`; Speed at 1x says the faster speeds are in the
