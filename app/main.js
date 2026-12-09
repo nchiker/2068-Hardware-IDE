@@ -48,6 +48,7 @@ const joystickOn = () => settings.joystick && !joyAside;
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let webHost;                              // the network switch, and the web and the other machines behind it
+let piAddress = '';                       // on the Pi: where it is on the network, shown at power-on and in the status line
 let setupOn = false, setupKept = true;    // served by the bridge on the Pi (--setup): what is chosen is kept there (docs/STEP_T_PLAN.md)
 let system = null;                        // the System tab (the Pi card), when the helper is there
 let chosen = null;                        // the slots the person chose; a demo's own are not kept
@@ -352,6 +353,7 @@ function showStatus(now) {
   // How many times over this computer could run the machine on screen, drawing included.
   if (!paused && !held && workMs > 0) parts.push(`${(1000 / FRAME_HZ / workMs).toFixed(1)}× to spare`);
   lab.updateMap();
+  if (piAddress) parts.push(piAddress);
   if (!sfx) parts.push('No sound available');
   else if (!settings.muted && !soundIsRunning(sfx)) parts.push('Click or press a key for sound');
   $('status').textContent = parts.join('  ·  ');
@@ -1018,7 +1020,9 @@ async function start() {
   // On the Pi: the saved setup, else the machine file the bridge was started with, else the full machine.
   setupOn = info.setup === true && !second;
   $('starting-setup').parentElement.hidden = !setupOn;
+  if (info.bridge && info.address) piAddress = `${info.hostname}.local · ${info.address}`;
   if (setupOn && document.body.classList.contains('appliance')) {       // five seconds of "F9: lab" at power-on
+    $('f9-hint').textContent = info.address ? `F9: lab · ${info.hostname}.local · ${info.address}` : 'F9: lab · no network';
     $('f9-hint').hidden = false;
     setTimeout(() => { $('f9-hint').hidden = true; }, 5000);
   }

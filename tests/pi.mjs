@@ -153,6 +153,7 @@ check('a preset leaves the extras alone', presetFor(withPi) === PRESETS[0]);
   }
   check('only the app\'s own files are served', (await call('/tools/pi-bridge.py')).status === 404 && (await call('/app/../CLAUDE.md')).status === 404
     && (await call('/app/%2e%2e/%2e%2e/etc/passwd')).status === 404 && (await call('/app/speed.html')).status === 200);
+  { const info = JSON.parse((await call('/pi/info')).text); check('the info says where the Pi is: a host name and an address (empty with no network, never 127.x)', typeof info.hostname === 'string' && info.hostname.length > 0 && typeof info.address === 'string' && !info.address.startsWith('127.'), JSON.stringify([info.hostname, info.address])); }
   check('with no machine file there is none to fetch', (await call('/pi/machine')).status === 404 && JSON.parse((await call('/pi/info')).text).machine === false);
   bridge.stop();
 }

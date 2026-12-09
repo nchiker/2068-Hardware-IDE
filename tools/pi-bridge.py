@@ -99,6 +99,18 @@ class GpioPins:
         return mask
 
 
+def own_address():
+    # The address this computer would use to reach the home network, for the screen at power-on and the person at a keyboard.
+    # A UDP "connect" sends nothing: it only asks which address the route would use. '' when there is no network.
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(('192.0.2.1', 9))
+            address = probe.getsockname()[0]
+        return '' if address.startswith('127.') else address
+    except OSError:
+        return ''
+
+
 def temperature():
     try:
         return round(int(Path('/sys/class/thermal/thermal_zone0/temp').read_text()) / 1000)
@@ -432,7 +444,8 @@ def handler_for(bridge, machine, files=None, programs=None, setup=None, helper=N
             if path == '/pi/info':
                 return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None,
                                         'files': files is not None, 'net': programs is not None and programs.on, 'admin': helper is not None,
-                                        'setup': setup is not None, 'setupKept': setup is not None and setup.kept()})
+                                        'setup': setup is not None, 'setupKept': setup is not None and setup.kept(),
+                                        'address': own_address(), 'hostname': socket.gethostname()})
             if path == '/pi/setup':
                 return self.setup_request('GET')
             if path == '/pi/full':
