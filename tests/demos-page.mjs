@@ -93,7 +93,7 @@ if (only('speed')) {
   await answerYes();
 }
 if (only('motion')) {
-  const shown = await demo('motion', { frames: 5500, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
+  const shown = await demo('motion', { frames: 4800, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   check('motion: the game is running (sprites on, the camera has moved) and nothing was pressed', await browser.evaluate(`lab.machine.added.video.sprites.on && lab.machine.added.video.offset.x > 300`), shown);
   check('motion: MOTION.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'MOTION.TAP'))`));
 }

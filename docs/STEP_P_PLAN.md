@@ -25,8 +25,8 @@ And that only places them: BASIC must also add to each `x(i)` and `y(i)`. About 
 - All the sprites change in the same frame (go cleared first, set once at the end), and with `*flip` as `*sprite` does.
   The sprites are shown, as `*sprite` shows them.
 - Shape and mirroring stay as `*sprite` last set them. A hidden sprite stays hidden; its row is still moved.
-- x and y as `*sprite` has them (bottom left, as `PLOT`). **A fraction is rounded (floor of x+0.5) and the whole number
-  is written back,** so it is rounded once and lost. dx and dy are limited to -255..255 (report B).
+- x and y as `*sprite` has them (bottom left, as `PLOT`). **A fraction is rounded as `*sprite` rounds it (floor of x+0.5, so -2.5 gives -2)
+  and the whole number is written back,** so it is rounded once and lost. dx and dy are limited to -255..255 (report B).
 - **Bounce** (owner, 2026-12-08), 4 or more columns only: x stays in 0..W-16 (W 256 in modes 1-2, 512 in 3-6), y in
   0..L-16 (L the `PLOT` lines of the mode: 176 or 368). Past the low edge: the edge, and dx = +|dx|. Past the high edge:
   the edge, and dx = -|dx|. Exactly on an edge is not past it. A sprite that starts outside snaps to the edge. The
@@ -44,7 +44,9 @@ And that only places them: BASIC must also add to each `x(i)` and `y(i)`. About 
 - Two passes over the array: check, then compute and write. No buffer on the machine stack.
 - Records through `$60`/`$61`: write 4 bytes, read 4 to step to the next sprite.
 - `BREAK` is not looked for inside the statement.
-- Stated limit: about 2 frames with a command bank over slot 1 makes the old IM 2 limit (`COMMANDS.md`) easier to meet.
+- Stated limit: about 2 frames with a command bank over slot 1 makes a program with its own IM 2 handler more likely
+  to meet the old limit (`COMMANDS.md`) and fail.
+- (Opus code review) `$60` and `$61` are chosen again for each row.
 - No hardware change, so nothing new for the FPGA or the Pi 400.
 
 ## 4. Parts

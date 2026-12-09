@@ -61,13 +61,13 @@ check('the two pictures are the same world: they differ only in the mill sails a
 // ---- 64 balls: one *SPRITES statement a pass ----------------------------------------------------------------------------------------
 {
   const until64 = until(m, said(/bounces all 64\. Key: the game/), 1500, 2);
-  run(m, 40);
+  run(m, 10);
   const places = () => Array.from({ length: 64 }, (_, n) => { const r = v.sprite(n, true); return [r[0] | (r[1] << 8), r[2] | (r[3] << 8)]; });
   const first = places();
   check('64 balls over the finished world, and the lower screen says *SPRITES s() moves and bounces them', until64 !== null && v.shown === 1 && v.sprites.on && v.sprites.list.length === 64 && /One statement: \*SPRITES s\(\)/.test(flat(m)), `${v.shown} ${v.sprites.list.length}`);
   save(m, T, 'b3-balls');
   let moved = 0, outside = 0, passes = 0, last = first;
-  for (let f = 0; f < 120; f++) {
+  for (let f = 0; f < 100; f++) {
     run(m, 1);
     const now = places();
     if (now[0][0] !== last[0][0] || now[0][1] !== last[0][1]) passes++;
@@ -75,9 +75,22 @@ check('the two pictures are the same world: they differ only in the mill sails a
     last = now;
   }
   moved = last.filter(([x, y], i) => x !== first[i][0] || y !== first[i][1]).length;
-  console.log(`      the balls: ${(passes / 2).toFixed(1)} passes a second`);
-  check('... they all move, stay on the screen, at least 10 times a second', moved >= 62 && outside === 0 && passes >= 20, `${moved} moved, ${outside} outside, ${passes} passes in 120 frames`);
+  console.log(`      the balls: ${(passes / 100 * 60).toFixed(1)} passes a second`);
+  check('... they all move, stay on the screen, at least 10 times a second', moved >= 62 && outside === 0 && passes >= 17, `${moved} moved, ${outside} outside, ${passes} passes in 100 frames`);
   save(m, T, 'b4-balls-later');
+}
+
+// A key skips the balls, whether they are still being added or bouncing, and the game does not start until it is let go.
+for (const [when, caption] of [['while they are added', /x, y, and a step/], ['while they bounce', /bounces all 64/]]) {
+  const m = startDemo('motion'), v = m.added.video;
+  until(m, said(caption), 4000, 2);
+  run(m, 20);
+  hold(m, ['Q']);
+  run(m, 200);
+  const waiting = line(m) < 800 || line(m) >= 7150;
+  release(m);
+  const began = until(m, said(/Q up  A down/), 600, 2);
+  check(`Q ${when}: the balls end, the game waits for the key to be let go, then starts`, waiting && began !== null && v.sprites.list.length <= 2, `line ${line(m)}, ${v.sprites.list.length} sprites`);
 }
 
 // ---- stage 3: the loop --------------------------------------------------------------------------------------------------------------
@@ -97,7 +110,7 @@ save(m, T, 'c-running');
 // Left alone for 2,000 frames: it keeps flying (no report, sprites on), and the plane has not hit anything.
 {
   const idle = startDemo('motion'), iv = idle.added.video;
-  until(idle, said(/Q up  A down/), 3000, 5);
+  until(idle, said(/Q up  A down/), 5000, 5);
   let report = '';
   for (let f = 0; f < 2000 && !report; f += 50) { run(idle, 50); if (/, \d+:\d+/.test(text(idle)) || /Crash/.test(flat(idle))) report = flat(idle); }
   check('left alone for 2,000 frames the game keeps running (no report, no crash, sprites on)', !report && iv.sprites.on && iv.offset.x > 300, report.slice(-80));
@@ -139,7 +152,7 @@ save(m, T, 'f-score');
 // ---- the crash: hold A until the plane meets the hills -----------------------------------------------------------------------------
 {
   const m = startDemo('motion'), v = m.added.video;      // a fresh machine: after a BREAK the report puts drawn := shown, which this demo does not meet when it is run
-  until(m, said(/Q up  A down/), 3000, 3);
+  until(m, said(/Q up  A down/), 5000, 3);
   run(m, 60);
   const day = shows(m, 5, 5);
   let flashed = false, crashed = false;
@@ -161,7 +174,7 @@ save(m, T, 'f-score');
 // ---- no leak: three crash-and-again cycles leave the GO SUB stack where one did (ERR_SP moves down 3 bytes for each GO SUB left behind) ----
 {
   const m = startDemo('motion');
-  until(m, said(/Q up  A down/), 3000, 3); run(m, 60);
+  until(m, said(/Q up  A down/), 5000, 3); run(m, 60);
   const errSp = () => m.memory.ram[0x5C3D] | (m.memory.ram[0x5C3E] << 8);
   const sps = [];
   for (let cycle = 0; cycle < 3; cycle++) {

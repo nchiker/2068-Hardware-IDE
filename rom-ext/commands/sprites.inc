@@ -1,7 +1,8 @@
 ; *sprites s()[,f] (step P, docs/STEP_P_PLAN.md), in bank F2 above the gate. s is a number array of two dimensions, n rows
 ; (1-64); row i drives sprite f+i-1. Columns 2: x, y, placed only. Columns 4 or more: x, y, dx, dy (the rest are the
 ; program's own): dx and dy are added to x and y, the sprite bounces at the screen's edges, x, y, dx, dy are written back
-; and the sprite is placed. x, y as *sprite has them (bottom left, as PLOT). A fraction is rounded, floor(v + 0.5). Every
+; and the sprite is placed. x, y as *sprite has them (bottom left, as PLOT). A fraction is rounded as *sprite rounds
+; it (stock's FP2BC: floor(v + 0.5), so -2.5 gives -2). Every
 ; row is checked before anything is written. The records go through $60/$61 with go off, set once at
 ; the end, so all the sprites change in the same frame. Shape, mirroring and "hidden" stay as they were.
 ; Written for TS2068 Hardware Lab (MIT).
@@ -151,11 +152,6 @@ spritescmd:
         ld c,a
         ld b,SP_CONTROL
         call setreg
-        ld b,SP_SPRITE
-        ld c,(ix+SPF_FIRST)
-        call setreg
-        ld a,SP_DATA
-        out (SELECT),a          ; nothing below selects another register until the last record is written
         ld a,(ix+SPF_ROWS)
         ld (ix+SPF_LEFT),a
         ld l,(ix+SPF_DATA)
@@ -168,10 +164,7 @@ spritescmd:
         ld c,(ix+SPF_XMAX)
         ld b,(ix+SPF_XMAX+1)
         call spaxis             ; DE = the new x
-        ld a,e
-        out (DATA),a
-        ld a,d
-        out (DATA),a
+        push de
         ld l,(ix+SPF_ROW)
         ld h,(ix+SPF_ROW+1)
         ld de,5
@@ -181,15 +174,27 @@ spritescmd:
         call spaxis             ; DE = the new y
         jr .yout
 .place: call spgetnum           ; x
-        ld a,e
-        out (DATA),a
-        ld a,d
-        out (DATA),a
+        push de
         call spgetnum           ; y
 .yout:  ld l,(ix+SPF_YMAX)      ; the line of the top, from the top: lines - 16 - y
         ld h,(ix+SPF_YMAX+1)
         or a
         sbc hl,de
+        ; The sprite and the data register are chosen again for each row, and the record written at once: interrupt
+        ; code that chooses another register between two rows cannot take the writes elsewhere.
+        ld a,SP_SPRITE
+        out (SELECT),a
+        ld a,(ix+SPF_FIRST)
+        add a,(ix+SPF_ROWS)
+        sub (ix+SPF_LEFT)
+        out (DATA),a
+        ld a,SP_DATA
+        out (SELECT),a
+        pop de                  ; x
+        ld a,e
+        out (DATA),a
+        ld a,d
+        out (DATA),a
         ld a,l
         out (DATA),a
         ld a,h
@@ -289,7 +294,7 @@ spgetnum:
         xor d                   ; the sign and the high byte's top bit must agree
         jp m,outofrange
         ret
-; The other form, A = its exponent: floor(v + 0.5).
+; The other form, A = its exponent: floor(v + 0.5), as stock's FP2BC, which *sprite uses.
 spfraction:
         push bc
         sub 128                 ; the bits before the point

@@ -2,7 +2,7 @@
 110 CLEAR 59999: *MODE 2: BORDER 0: PAPER 0: INK 7: CLS
 120 LET k$="": LET planey=100: LET c=0
 130 LET starx=256: LET stary=100: LET touched=0: LET score=0
-140 LET turn=0: LET steps=0: DIM h(16)
+140 LET turn=0: LET steps=0: DIM h(16): LET u=0: LET w=0
 150 LET b$="                                "
 200 REM ---- colours: *PALETTE colour,red,green,blue ----
 210 *PALETTE 17,40,60,130: *PALETTE 18,70,90,140
@@ -83,19 +83,21 @@
 7000 REM ---- 64 balls, one statement: *SPRITES s() ----
 7010 *DRAW 1: LET c$="64 balls: a row each in s(64,4)"
 7020 LET d$="x, y, and a step: dx, dy"
-7030 GO SUB 9000: DIM s(64,4): LET a=0: LET q=0: LET d=0: LET f=2
-7040 FOR i=1 TO 64: LET a=a+37-240*(a>203): LET q=q+23-160*(q>137)
-7050 LET d=d+1-3*(d>2): LET s(i,1)=a: LET s(i,2)=q
-7060 LET s(i,3)=d-2*d*(i>32): LET s(i,4)=4-d
-7070 LET f=f+1-4*(f>4): *SPRITE i-1,a,q,f: *SPRITES s(): NEXT i
-7080 LET c$="One statement: *SPRITES s()"
-7090 LET d$="bounces all 64. Key: the game"
+7030 GO SUB 9000: DIM s(64,4): LET i=0
+7040 FOR u=1 TO 8: FOR w=1 TO 8: LET i=i+1
+7050 LET s(i,3)=u: LET s(i,4)=w
+7060 *SPRITE i-1,0,0,2+i-4*INT (i/4)
+7070 IF i=INT (i/4)*4 THEN *SPRITES s()
+7080 IF INKEY$<>"" THEN GO TO 7150
+7090 NEXT w: NEXT u: LET c$="One statement: *SPRITES s()"
 7100 REM ---- the loop: one statement a pass ----
-7110 GO SUB 9000: FOR p=1 TO 80: *SPRITES s()
-7120 IF INKEY$<>"" THEN LET p=80
-7130 NEXT p
-7140 FOR i=0 TO 63: *HIDE i: NEXT i
-7150 *DRAW 0: RETURN
+7110 LET d$="bounces all 64. Key: the game": GO SUB 9000
+7120 FOR p=1 TO 28: *SPRITES s()
+7130 IF INKEY$<>"" THEN LET p=28
+7140 NEXT p
+7150 FOR i=0 TO 63: *HIDE i: NEXT i
+7160 IF INKEY$<>"" THEN GO TO 7160
+7170 *DRAW 0: RETURN
 7200 REM ---- four ball shapes, 2 to 5 ----
 7210 *PALETTE 27,255,110,150: RESTORE 8510: FOR i=0 TO 3
 7220 READ shade: INK shade: LET ax=80+i*20: LET ay=20

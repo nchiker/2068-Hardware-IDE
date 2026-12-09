@@ -68,6 +68,15 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   check('... sprite 0 is not touched by f 40', sprite(m, 0).x === 10);
 }
 
+// ---- 258 columns (low byte 2) is a moving table ----
+{
+  const m = lab(2);
+  enter(m, '{DIM} s(1,258): {LET} s(1,1)=10: {LET} s(1,2)=20: {LET} s(1,3)=3: {LET} s(1,4)=4: {LET} s(1,258)=9', 200);
+  const r = enter(m, '*sprites s()');
+  const row = rowsOf(m, 's')[0];
+  check('DIM s(1,258) moves: x, y, dx, dy, and the last column is the program\'s own', OK.test(r) && same(row.slice(0, 4), [13, 24, 3, 4]) && row[257] === 9 && sprite(m, 0).x === 13, `${r} ${row.slice(0, 4)}`);
+}
+
 // ---- shape, mirror, hidden ---------------------------------------------------------------------------------------------
 {
   const m = lab(2);
@@ -122,7 +131,7 @@ const set = (m, name, rows) => {
   enter(m, `{DIM} ${name}(${rows.length},4)`);
   rows.forEach((row, i) => enter(m, row.map((v, j) => `{LET} ${name}(${i + 1},${j + 1})=${v}`).join(': '), 40));
 };
-for (const [mode, right, high] of [[1, 240, 160], [3, 496, 160], [5, 496, 352]]) {
+for (const [mode, right, high] of [[1, 240, 160], [2, 240, 160], [3, 496, 160], [4, 496, 160], [5, 496, 352], [6, 496, 352]]) {
   const m = lab(mode);
   const cases = [
     ['past the left edge', [2, 50, -5, 0], [0, 50, 5, 0]],
@@ -145,7 +154,7 @@ for (const [mode, right, high] of [[1, 240, 160], [3, 496, 160], [5, 496, 352]])
     `${r} ${wrong.map((c) => `${c[0]}: ${got[cases.indexOf(c)]}`).join(' / ')}`);
 }
 
-// ---- fractions: floor(v + 0.5), written back whole --------------------------------------------------------------------
+// ---- fractions: floor(v + 0.5), as *sprite rounds them, written back whole --------------------------------------------------------------------
 {
   const m = lab(2);
   set(m, 'f', [['10/2', '0.5', '-2.5', '0'], ['100.49', '100.5', '1.5', '-1.5'], ['2/3', '50', '-0.5', '0.4'], ['100', '100', '-0.51', '254.6']]);
@@ -160,7 +169,21 @@ for (const [mode, right, high] of [[1, 240, 160], [3, 496, 160], [5, 496, 352]])
   values.forEach((v, i) => enter(m, `{LET} g(${i + 1},1)=${v}`, 40));
   const r2 = enter(m, '*sprites g()');
   const xs = values.map((_, i) => sprite(m, i).x);
-  check('the ends of the range and small numbers round as floor(v+0.5)', OK.test(r2) && same(xs, [32767, -32768, 0, 0, 12346, -12346, 256, -1]), `${r2} ${xs}`);
+  check('the ends of the range and small numbers', OK.test(r2) && same(xs, [32767, -32768, 0, 0, 12346, -12346, 256, -1]), `${r2} ${xs}`);
+  // A table of two columns holding fractions is only read.
+  const before = [...bytesOf(m, 'g')];
+  enter(m, '*sprites g()');
+  check('a 2-column table of fractions is left unchanged', same([...bytesOf(m, 'g')], before) && before.some((b, i) => i % 5 === 0 && b !== 0));
+}
+// ---- the same rounding as *sprite -------------------------------------------------------------------------------------
+{
+  const m = lab(2);
+  const halves = ['-2.5', '2.5', '-0.5', '0.5', '-1.5', '-100.5', '-2.4999', '-2.5001', '7.4999'];
+  enter(m, `{DIM} h(${halves.length},2)`);
+  halves.forEach((v, i) => enter(m, `{LET} h(${i + 1},1)=${v}: {LET} h(${i + 1},2)=0: *sprite ${20 + i},h(${i + 1},1),0`, 60));
+  enter(m, '*sprites h()');
+  const mine = halves.map((_, i) => sprite(m, i).x), theirs = halves.map((_, i) => sprite(m, 20 + i).x);
+  check(`*sprites rounds ${halves.join(', ')} as *sprite does`, same(mine, theirs) && theirs[0] === -2, `${mine} / ${theirs}`);
 }
 
 // ---- reports: nothing is changed --------------------------------------------------------------------------------------
@@ -195,6 +218,9 @@ for (const [mode, right, high] of [[1, 240, 160], [3, 496, 160], [5, 496, 352]])
     enter(m, `{LET} h(2,1)=0: {LET} h(2,3)=${value}`);
     refused('*sprites h()', B, what, 'h');
   }
+  // 320 rows: the low byte of the count is 64.
+  enter(m, '{DIM} e(320,2)', 300);
+  refused('*sprites e()', THREE, '320 rows', 'e');
   const fine = enter(m, '{LET} h(2,3)=-255.5: *sprites h()');
   check('dx -255.5 rounds to -255, which is allowed', OK.test(fine) && rowsOf(m, 'h')[1][2] === 255, fine);
 }
