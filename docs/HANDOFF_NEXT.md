@@ -1,13 +1,20 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
-## Where it stands (2026-12-08, after steps P, Q, R and the card build)
-- **Built, reviewed and pushed:** `*sprites` (step P), keyboard registers with `@key`/`*keys` (Q), the Showcase demo (R;
-  owner: "very good"). The Pi 400 card has `f44167c`.
-- **Showcase on the Pi 400:** the owner heard sound drops as the balls grew in number; fixed (sprite and touch code made
-  cheaper, a frame's wait). Over 90 s: cut 175 and gap 293 ms before, 5 and 0 ms after. Not yet heard by the owner since.
-- **Pi card build:** merged, never run with root. Owner's: the Wi-Fi file `~/.config/ts2068/wifi`, then
-  `sudo bash tools/pi-image-build.sh --dev`, `node tests/pi-image.mjs`, write to the spare card with Imager.
-- **Next:** window input and `LPRINT` into a file (`RUNBOOK_NEXT.md` item 5: study first).
+## Where it stands (2026-12-09, after steps P, Q, R, S, T)
+- **Built, Opus-reviewed, pushed:** `*sprites` (P), keyboard registers `@key`/`*keys` (Q), the Showcase demo (R; owner:
+  "very good"; sound drops on the Pi fixed: cut 5 ms, gap 0 over 90 s), window `INPUT #`, `LPRINT`/`LLIST` into a file
+  via `OPEN #3,"c:log"`, network `INKEY$ #` that does not wait (S), and step T (`STEP_T_PLAN.md`): F9 lab on the Pi,
+  full machine at power-on, remembered setup, the Network screen with a root helper, Update from GitHub releases with
+  signing and factory fall-back, a GitHub Actions workflow that builds the card to a DRAFT.
+- **Pi 400 card (owner's working card):** has `5823efa` (T0 and the lab; no helper or data partition there).
+- **Nothing of T1/T2 has run on a Pi, or on GitHub.** First trial: write a new image to the spare card.
+- **Card image:** `out/pi-image/ts2068-804f28bca028.img.xz` is the OLD public image (built by the owner's `sudo`, 28
+  checks pass), before T1. A new one comes from GitHub (workflow `card.yml`, manual run) or `sudo bash
+  tools/pi-image-build.sh`.
+- **Owner's decisions made:** published image may include the Timex ROMs; signing key stays on this computer
+  (`~/.config/ts2068/signing/`, no passphrase: copy it somewhere safe); publishing only on the owner's word.
+- **Next:** (1) the owner's go to run the workflow once as a private draft; (2) spare-card trial of the T1/T2 image
+  (`PI_TRIAL_CHECKLIST.md`, `docs/PI_QUICKSTART.md`, `docs/RELEASING.md`); (3) Pi 400 hardware words (pins) wait.
 
 ## Earlier (after step N)
 - **Networking (step N) is built, reviewed twice and pushed** (`NETWORK.md`, `NETWORK_END_REVIEW.md`): `w:` reads the
