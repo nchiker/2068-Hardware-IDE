@@ -114,7 +114,7 @@ function driver(page, kit) {
   }
   // Sample once a second.
   async function measure(seconds, pressSpace) {
-    const sample = () => page.evaluate('({ t: performance.now(), frames: lab.stats.frames, audible: lab.stats.audible, spare: lab.spare, sound: lab.sound })');
+    const sample = () => page.evaluate('({ t: performance.now(), frames: lab.stats.frames, audible: lab.stats.audible, spare: lab.spare, sound: lab.sound, line: lab.machine.bus.peek(23621) + 256 * lab.machine.bus.peek(23622), mode: lab.machine.added.video?.mode ?? 0 })');
     const samples = [await sample()];
     for (let second = 1; second <= seconds; second++) {
       await sleep(1000);                                    // at least a second apart, however slow the answers are
@@ -141,6 +141,11 @@ function summary(samples) {
     cut: Math.round(grew('cut')),                           // whole milliseconds: less than one is not marked
     gap: Math.round(grew('gap')),
     audible: last.audible > first.audible,
+    // The seconds in which sound was cut or missing, with the BASIC line and video mode at their end.
+    drops: samples.slice(1).flatMap((s, i) => {
+      const more = (name) => Math.round((s.sound?.[name] ?? 0) - (samples[i].sound?.[name] ?? 0));
+      return more('cut') > 0 || more('gap') > 0 ? [`second ${i + 1}: cut ${more('cut')} ms, gap ${more('gap')} ms, line ${s.line}, mode ${s.mode}`] : [];
+    }),
   };
 }
 
@@ -176,6 +181,9 @@ Pictures are what the page drew, **not what the monitor shows**. A "look" is som
 | run | load s | speed % | spare low / median | sound | cut ms | gap ms | mark |
 |---|---|---|---|---|---|---|---|
 ${r.rows.map(row).join('\n')}
+
+## Seconds with sound drops
+${r.rows.flatMap((x) => (x.m?.drops ?? []).map((d) => `- ${x.name}, ${d}`)).join('\n') || 'none'}
 
 ## Errors
 ${[...problems, ...r.errors.map((e) => `- ${e}`)].join('\n') || 'none'}

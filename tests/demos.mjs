@@ -529,8 +529,8 @@ if (only('showcase')) {
   const eight = v.sprites.list.length;
   upTo(() => v.sprites.list.length === 64, 700);
   run(m, 20);
-  // Moves a second as the picture shows them, by watching ball 0. The program writes its own count under the picture: it is higher at 4x,
-  // as *SPRITES then takes most of a frame and a move can be replaced before it is shown.
+  // Moves a second as the picture shows them, by watching ball 0. At 4x the swarm waits for a frame after each move (PAUSE 1), so the count
+  // the program writes under the picture is near what is shown.
   const moves = (n) => { let c = 0, was = place(0).join(); for (let f = 0; f < n; f++) { run(m, 1); const now = place(0).join(); if (now !== was) c++; was = now; } return c * 60 / n; };
   const slow = moves(100);
   shot('2-swarm-1x');
@@ -605,9 +605,42 @@ if (only('showcase')) {
   hold(m, ['CS', 'SPACE']); run(m, 20); release(m); run(m, 30);
   const quiet = () => [...m.sound.regs.slice(8, 11), ...m.added.sound2.regs.slice(8, 11)].every((x) => x === 0) && m.cpu.state.im === 1;
   check('BREAK stops it: quiet, the stock interrupt, the keys given back', peek(23610) === 20 && quiet() && m.added.keys.read(0x24) === 0, `report ${peek(23610) + 1}`);
+  const disk = m.added.storage.host, reading = disk.read.bind(disk);
+  let reads = 0;
+  disk.read = (...args) => { reads++; return reading(...args); };
   enter(m, '{RUN}', 5);
   const againAt = upTo(inLines(310, 320), 1000);
-  check('RUN again: no second load, the title and the music again', againAt !== null && fine() && peek(63491) === 1 && v.mode === 2, `line ${line()}`);
+  check('RUN again: no second load, the title and the music again', againAt !== null && reads === 0 && fine() && peek(63491) === 1 && v.mode === 2, `line ${line()}, ${reads} reads of c:`);
+
+  // The music stopped in a scene (as after BREAK and CONTINUE): each loop starts it again and stays in its scene.
+  const restarted = [];
+  for (const [name, from, to] of [['title', 310, 320], ['swarm', 410, 480], ['flight', 510, 590], ['fireworks', 810, 980], ['close', 30, 80]]) {
+    if (name !== 'title') space();
+    upTo(inLines(from, to), 900); run(m, 30);
+    m.memory.ram[63491] = 0; run(m, 120);
+    if (peek(63491) === 1 && m.cpu.state.im === 2 && upTo(inLines(from, to), 100) !== null) restarted.push(name);
+  }
+  check('music stopped inside a scene: started again within 2 seconds, in all five', restarted.join() === 'title,swarm,flight,fireworks,close' && fine(), restarted.join());
+
+  // BREAK in the swarm's 1x part and in the flight
+  const stopped = () => { hold(m, ['CS', 'SPACE']); run(m, 20); release(m); run(m, 30); return peek(23610) === 20; };
+  space(); upTo(inLines(310, 320), 1000); run(m, 10);
+  space(); upTo(inLines(410, 480), 900); run(m, 30);
+  const at = m.bus.setting, broke = stopped();
+  check('BREAK in the swarm: the speed goes back to the app\'s', broke && at === 1 && m.bus.setting === 4, `${at}x -> ${m.bus.setting}x`);
+  enter(m, '{RUN}', 5); upTo(inLines(310, 320), 1000); run(m, 10);
+  space(); upTo(inLines(410, 480), 900); run(m, 10);
+  space(); upTo(inLines(510, 590), 900); run(m, 60);
+  const camera = v.offset.x, broke2 = stopped();
+  check('BREAK in the flight: the camera goes back to 0, the sprites are off', broke2 && camera !== 0 && v.offset.x === 0 && !v.sprites.on, `${camera} -> ${v.offset.x}`);
+  enter(m, '{RUN}', 5); upTo(inLines(310, 320), 1000); run(m, 10);
+  space(); upTo(inLines(410, 480), 900); run(m, 10);
+  space(); upTo(inLines(510, 590), 900); run(m, 30);
+
+  // FRAMES goes round at 2^24 (77 hours): a scene still ends
+  const setFrames = (n) => { for (let i = 0; i < 3; i++) m.memory.ram[23672 + i] = (n >> (8 * i)) & 255; };
+  setFrames(0);                                            // as just after the wrap: the counter is far behind the scene's start t
+  check('@frames past its wrap: the scene ends', upTo(inLines(4000, 4300), 900) !== null && fine(), `line ${line()}`);
 
   // a machine held at 1x: the same program, slower
   const one = begin(1);

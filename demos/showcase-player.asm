@@ -9,7 +9,8 @@
 ; - the handler does only OUTs and RAM work; it saves the chosen register ($27) and puts it back, then JP $0038 (FRAMES, keys);
 ; - it always leaves chip 1's select ($F5) on register 7, so stock's report write to that chip cannot be diverted;
 ; - it writes no mixer after starting. When chip 2's register 7 reads $FF (a report: BREAK, an error, STOP, 0 OK) it sets
-;   IM 1 and puts every volume to 0.
+;   IM 1 and puts every volume to 0. It also undoes what the demo may have left: the processor's speed back to the app's
+;   (register 9 to 8) and the camera to 0 (the ROM's own report path turns the sprites off).
 ; No LOAD, ON ERR or SOUND while it plays.
 ;
 ; From BASIC:  63488 USR: start (again: from the beginning)   63491: 1 while playing; POKE 0 stops at the next frame
@@ -20,6 +21,9 @@ DAT     equ $2F                 ; hardware register data
 AYSEL   equ $F5                 ; the stock AY
 AYDAT   equ $F6
 R2      equ $80                 ; chip 2's register r is hardware register $80+r
+SPEEDR  equ $08                 ; hardware register: the processor's speed (*speed)
+SPEEDAPP equ $09                ; the speed chosen in the app
+OFFSETR equ $68                 ; the view offset, 4 registers (x, y; low then high)
 STOCKIRQ equ $0038
 TABLE   equ $FD00
 JUMP    equ $FEFE
@@ -141,7 +145,7 @@ irq:    push af
         ld c,DAT
         in a,(c)
         inc a                   ; $FF: a report has quietened chip 2
-        jp z,stop
+        jp z,report
         ld a,(on)
         or a
         jp z,stop
@@ -204,6 +208,20 @@ fall:   ld hl,lvl
         pop de
         jr leave
 
+report: ld d,SPEEDAPP
+        ld bc,SEL
+        out (c),d
+        ld c,DAT
+        in a,(c)
+        ld d,SPEEDR
+        call w2
+        ld d,OFFSETR            ; a value commits on its high byte: low, high, low, high
+.cam:   xor a
+        call w2
+        inc d
+        ld a,d
+        cp OFFSETR+4
+        jr nz,.cam
 stop:   im 1
         xor a
         ld (on),a

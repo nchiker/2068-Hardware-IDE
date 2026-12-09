@@ -57,7 +57,11 @@ rows are set a little closer so a fifteenth fits, nothing retired.
   the tables to added memory with `*DMA`, then `CLEAR 63487`. `RUN` again does not load again.
 - The busy loops are at the lowest line numbers (`NEXT` and `GO TO` search the program from its start).
 - A chapter card shows while a scene is painted out of sight; a curtain closes between scenes.
-- The swarm's count under the picture is moves made. At 4x `*sprites` takes most of a frame, so the picture shows fewer
-  (about 26 of 40 a second, simulator).
+- The swarm's count under the picture is moves made. At 4x the swarm waits a frame after each `*sprites` (`PAUSE 1`), so
+  the picture shows nearly all of them (27 counted, 26 shown, simulator) with less work.
+- After BREAK: the ROM turns the sprites off and the player, seeing the report, puts the camera to 0 and the speed back to
+  the app's (the swarm runs at 1x for a while). After `CONTINUE` each loop restarts the music (and `*keys`) within about a
+  second; a swarm continued in its 1x part stays at the app's speed. ENTER still held when the program goes on counts as
+  "a key": next scene.
 - The title lasts longer than 8 s on a machine held at 1x (the shapes are drawn during it).
 - No new hardware, so no new FPGA note. Not tried on a Pi 400.

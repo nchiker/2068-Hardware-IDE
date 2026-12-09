@@ -92,8 +92,12 @@ check('BREAK: both chips quiet, interrupt mode 1, FRAMES still counting', quiet(
 check('... BASIC answers', /0 OK/.test(enter(m, '{PRINT} 2+2', 40)), text(m).slice(-40));
 enter(m, '{RANDOMIZE} {USR} 63488', 0);
 check('a report quiets it at once: the "0 OK" of a typed start', (run(m, 10), quiet(m)));
+// Counted at the disk: a second LOAD ""CODE would read the file again.
+const disk = m.added.storage.host, reading = disk.read.bind(disk);
+let reads = 0;
+disk.read = (...args) => { reads++; return reading(...args); };
 enter(m, '{RUN}', 60);
-check('RUN again: the code is not loaded again and it plays', playing(m), `on ${peek(m, ON)} ${text(m).slice(-60)}`);
+check('RUN again: the code is not loaded again and it plays', playing(m) && reads === 0, `on ${peek(m, ON)}, ${reads} reads ${text(m).slice(-60)}`);
 m.memory.ram[ON] = 0; run(m, 3);
 check('POKE 63491,0 stops it: volumes 0, interrupt mode 1', quiet(m), `${volumes(m)} im ${m.cpu.state.im}`);
 chord(m, BREAK); run(m, 20);

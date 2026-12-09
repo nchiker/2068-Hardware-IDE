@@ -3,9 +3,9 @@
 30 LET f=@frames: FOR i=1 TO 6: LET e=PEEK (63494+i)*7
 40 IF e>v(i) THEN INK k(i): *BOX x(i),30+v(i),40,e-v(i)
 50 IF e<v(i) THEN INK 90: *BOX x(i),30+e,40,v(i)-e
-60 LET v(i)=e: NEXT i
+60 LET v(i)=e: NEXT i: IF NOT PEEK 63491 THEN GO SUB 9200
 70 IF m<7 THEN IF f>t+m*50 THEN GO SUB 5800
-80 IF INKEY$="" AND @frames<t+720 THEN GO TO 30
+80 IF INKEY$="" AND ABS (@frames-t)<720 THEN GO TO 30
 90 GO SUB 9400: GO TO 1000
 100 REM ---- SHOWCASE. Busy loops low down: BASIC finds them ----
 110 CLEAR 63487: BORDER 0: PAPER 0: INK 0: CLS
@@ -22,8 +22,8 @@
 240 READ c(i,1),c(i,2),c(i,3): NEXT i
 250 GO TO 1000
 300 REM ---- the title: one new colour a pass, and a glint ----
-310 LET f=@frames: GO SUB 340
-320 IF INKEY$="" AND f<t+480 THEN PAUSE 2-(@frames>f): GO TO 310
+310 LET f=@frames-t: GO SUB 340: IF NOT PEEK 63491 THEN GO SUB 9200
+320 IF INKEY$="" AND ABS f<480 THEN PAUSE 2-(@frames-t>f): GO TO 310
 330 GO TO 2000
 340 LET wave=wave+1: IF wave>32 THEN LET wave=1
 350 *PALETTE 31+wave-16*(wave>16),c(wave,1),c(wave,2),c(wave,3)
@@ -32,14 +32,14 @@
 380 LET w=glint: IF w=0 OR w>7 THEN RETURN
 390 *PALETTE 47+w,255,267-w*22,204-w*24: RETURN
 400 REM ---- the swarm: one *SPRITES a pass, a look every 8th ----
-410 *SPRITES s(): LET p=p+1
+410 *SPRITES s(): LET p=p+1: IF g=4 THEN PAUSE 1
 420 IF p<8 THEN IF INKEY$="" THEN GO TO 410
 430 LET e=@frames-t: GO SUB 6300
 440 IF g=0 AND e>150 THEN LET want=16: LET g=1: GO SUB 6000
 450 IF g=1 AND e>300 THEN LET want=32: LET g=2: GO SUB 6000
 460 IF g=2 AND e>450 THEN LET want=64: LET g=3: GO SUB 6000
 470 IF g=3 AND e>720 THEN *SPEED @MAX: LET g=4: LET m=@frames
-480 IF INKEY$="" AND e<1080 THEN GO TO 410
+480 IF INKEY$="" AND ABS e<1080 THEN GO TO 410
 490 GO TO 3000
 500 REM ---- the flight: camera, ship, pines, then *FLIP ----
 510 FOR j=0 TO 30000: LET c=c+4: IF c>255 THEN LET c=c-256
@@ -66,8 +66,9 @@
 730 *SPRITE 8,o,124: *SPRITE 9,o+16,124
 740 *PALETTE 29,120+n,130,200: *PALETTE 30,250-n,240,200
 750 IF NOT a THEN LET a=2*SGN (102.5-y)
-760 IF @frames>t+1200 THEN LET j=30000
-770 RETURN
+760 IF ABS (@frames-t)>1200 THEN LET j=30000
+770 IF NOT PEEK 63491 THEN GO SUB 9200
+780 RETURN
 800 REM ---- fireworks: p and q count each burst's 40 passes ----
 810 LET f=@frames: LET p=p+1: IF p=40 THEN LET p=0
 820 LET q=q+1: IF q=40 THEN LET q=0
@@ -85,8 +86,8 @@
 940 IF q<8 THEN GO TO 970
 950 LET k=q/4-2: IF k=INT k THEN *FETCH 0,(o*8+k)*300,d()
 960 *SPRITES d(),15: IF k=INT k THEN *PALETTE 82,99+k*9,255-k*26,255
-970 PAUSE 2-(@frames>f)
-980 IF INKEY$="" AND @frames<t+720 THEN GO TO 810
+970 PAUSE 2-(@frames>f): IF NOT PEEK 63491 THEN GO SUB 9200
+980 IF INKEY$="" AND ABS (@frames-t)<720 THEN GO TO 810
 990 GO TO 5000
 1000 REM ---- 1: the title, over 16 colours that flow ----
 1010 *MODE 2: PAPER 0: INK 7: CLS: GO SUB 9200
@@ -214,7 +215,8 @@
 6310 LET r=@frames-m: LET m=@frames: IF r<1 THEN RETURN
 6320 PRINT #1;AT 1,0; INK 86;"Processor at ";@speed;"x: ";
 6330 PRINT #1; INK 31;INT (p*60/r+.5);" moves a second  ";
-6340 LET p=0: RETURN
+6340 LET p=0: IF NOT PEEK 63491 THEN GO SUB 9200
+6350 RETURN
 7000 REM ---- sprite shapes, drawn on picture 1, out of sight ----
 7010 *DRAW 1: PAPER 0: CLS
 7020 FOR i=0 TO 3: LET x=i*20: LET g=56+i*4: GO SUB 7100
