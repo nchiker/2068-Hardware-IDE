@@ -159,7 +159,16 @@ if (dev) {
   add("this computer's host name", ['ts2068', 'localhost', 'raspberrypi'].includes(hostname()) ? '' : hostname());
   add('your public ssh key', existsSync(keyFile) ? readFileSync(keyFile, 'utf8').split(/\s+/)[1] : '');
   const wifi = existsSync(wifiFile) ? readFileSync(wifiFile, 'utf8').split(/\r?\n/) : [];
-  for (const key of ['ssid', 'password']) add(`the Wi-Fi ${key}`, wifi.find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1));
+  // A short name or password turns up by chance in 5 GB of Debian (a four-letter name, a word in a locale file), so a short
+  // one is looked for only where a connection would write it; one of 16 or more characters is looked for anywhere.
+  const wifiValue = (key) => wifi.find((l) => l.startsWith(`${key}=`))?.slice(key.length + 1);
+  const ssid = wifiValue('ssid'), pass = wifiValue('password');
+  const inContext = (what, value, forms) => {
+    if (!value) { console.log(`NOTE: not searched for (not known): ${what}`); return; }
+    if (value.length >= 16) add(what, value); else for (const form of forms) add(what, form);
+  };
+  inContext('the Wi-Fi ssid', ssid, [`ssid=${ssid}`, `ssid="${ssid}"`, `"${ssid}":`, `name: ${ssid}`]);
+  inContext('the Wi-Fi password', pass, [`psk=${pass}`, `psk="${pass}"`, `password=${pass}`, `password: "${pass}"`, `password: ${pass}`, `psk: ${pass}`]);
   // The working card's user name may be an ordinary word, so it is looked for as a user.
   const piHost = join(ROOT, 'inbox/pi-host');
   const cardUser = (existsSync(piHost) && readFileSync(piHost, 'utf8').trim().match(/^([^@\s]+)@/)?.[1]) || WORKING_CARD_USER;
