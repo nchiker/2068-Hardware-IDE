@@ -187,14 +187,17 @@ const TESTS = {
   // machine, a setup kept and coming back, Starting setup, a bad saved setup.
   'pi-setup': test([...MACHINE, 'tools/pi-bridge.py', 'pi/full.ts2068.json']),
   // Step T3a: the GitHub workflow that builds the card, read as text, and the build script's options (--check, no sudo).
-  'card-workflow': test(['.github/workflows/card.yml', 'tools/pi-image-build.sh', 'tools/pi-stage.mjs']),
+  'card-workflow': test(['.github/workflows/card.yml', 'tools/pi-image-build.sh', 'tools/pi-stage.mjs', 'tools/release-assets.mjs']),
   'pi-lab': { ...test([...PAGE, 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi/full.ts2068.json']), group: BROWSER },
   // Step T1 (docs/STEP_T_PLAN.md): the root helper with a pretend nmcli, and the system files read as text.
   'pi-helper': test(['pi/system/helper', 'tests/fake-nm.py']),
   'pi-admin': test(['pi/system/helper', 'tests/fake-nm.py', 'tools/pi-bridge.py', 'tools/pi_net.py']),
   'pi-network': { ...test([...PAGE, 'pi/system/helper', 'tests/fake-nm.py', 'tools/pi-bridge.py', 'tools/pi_net.py']), group: BROWSER },
   // Step T2: updates in the helper: signatures (throwaway keys), archives, the trial, the factory copy, a stop after every write step.
-  'pi-update': test(['pi/system/helper', 'tests/fake-nm.py']),
+  'pi-update': test(['pi/system/helper', 'tests/fake-nm.py', 'tests/update-lib.mjs']),
+  'pi-update-screen': { ...test([...PAGE, 'pi/system/helper', 'tests/fake-nm.py', 'tests/update-lib.mjs', 'tools/pi-bridge.py', 'tools/pi_net.py']), group: BROWSER },
+  // Step T3b: the release scripts (update files, signing with throwaway keys) and the helper installing what they made.
+  'pi-release': test(['pi/system/helper', 'pi/system/update-keys', 'tests/fake-nm.py', 'tests/update-lib.mjs', 'tools/release-assets.mjs', 'tools/release-sign.sh', 'tools/pi-stage.mjs']),
   'pi-system': test(['pi/system', 'pi/labwc', 'pi/ts2068-kiosk.service', 'tools/pi-kiosk-setup.sh', 'tools/pi-image-build.sh']),
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on

@@ -194,3 +194,12 @@ body.appliance #second-machine { display: none; }          /* a second window ca
 body.has-system #tabs { padding: 0 6px; gap: 2px; }
 body.has-system .tabs button { font-size: 10.5px; padding: 0; }
 #net-join { display: flex; flex-direction: column; gap: 5px; }
+
+/* the System tab's two screens, and the Update screen */
+#sys-switch button[aria-pressed="true"] { border-color: var(--accent); }
+#sys-switch button { flex: 1; }
+#sys-network, #sys-updates { display: flex; flex-direction: column; gap: 6px; }
+#sys-network[hidden], #sys-updates[hidden] { display: none; }
+#up-progress { width: 100%; height: 12px; }
+#up-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+#up-line.warn { color: var(--bad, #b00020); }

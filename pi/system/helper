@@ -593,8 +593,9 @@ def app_view():
     state = read_app_state()
     copy = active(state)
     first, release = version_of(options.boot_lab)
+    running = version_of(os.path.join(app_folder(), copy['folder']))[0] if copy is not None else first
     return {'number': current_number(), 'factory': copy is None, 'trial': copy is not None and copy['trial'],
-            'failed': state['failed'], 'factory_number': release, 'version': first}
+            'failed': state['failed'], 'factory_number': release, 'version': running}
 
 
 def v_healthy(_):

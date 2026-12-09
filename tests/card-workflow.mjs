@@ -22,11 +22,18 @@ check('every action is pinned by a full commit', uses.length > 0 && uses.every((
 check('the checkout does not keep the token', /persist-credentials: false/.test(code));
 check('no workflow artifacts and no cache', !/upload-artifact|download-artifact|actions\/cache|cache:/.test(code));
 check('a DRAFT release, from this commit', /gh release create .*--draft/.test(code) && /--target "\$GITHUB_SHA"/.test(code) && !/--prerelease|--latest|gh release edit|--draft=false/.test(code));
-check('the release name is passed as an environment value, never put in the script text', !/\$\{\{ *inputs\./.test(code.replace(/^ +TAG: \$\{\{ inputs\.tag \}\}$/m, '')) && /\[\[ \$TAG =~ /.test(code));
+check('the release name is passed as an environment value, never put in the script text', !/\$\{\{ *inputs\./.test(code.replace(/^ +(TAG|RELEASE|NOTES): \$\{\{ inputs\.(tag|release|notes) \}\}$/gm, '')) && /\[\[ \$TAG =~ /.test(code));
 check('the name must start with card-, an existing tag is refused, and the name follows --', /\^card-\[0-9A-Za-z\._-\]\{1,50\}\$/.test(code) && /git\/ref\/tags\/\$TAG/.test(code) && /gh release create --repo "\$GITHUB_REPOSITORY" -- "\$TAG"/.test(code));
 check('the image is checked by tests/pi-image.mjs', /node tests\/pi-image\.mjs/.test(code));
 check('every release file is checked to be under 2 GiB', /2 \* 1024 \* 1024 \* 1024/.test(code));
 check('the work folder is outside /home, and the options are the script\'s own', /tools\/pi-image-build\.sh --work \/(mnt|var\/tmp)\/[\w.-]+ --work-free-gb \d+ --out-free-gb \d+/.test(code));
+
+// T3b: the release number and the update files; the workflow has no key and never signs.
+check('a release number is an input, checked as a whole number, kept out of the script text, and given to the build', /^      release:$/m.test(code) && /RELEASE: \$\{\{ inputs\.release \}\}/.test(code) && /\[\[ \$RELEASE =~ \^\[1-9\]\[0-9\]\{0,5\}\$ \]\]/.test(code) && /pi-image-build\.sh .* --release "\$RELEASE"/.test(code));
+check('the notes are an environment value too (never put in the script text)', /NOTES: \$\{\{ inputs\.notes \}\}/.test(code) && /--notes "\$NOTES"/.test(code));
+check('the update files (tarball and update.json) are made by tools/release-assets.mjs and go into the draft', /node tools\/release-assets\.mjs --release "\$RELEASE" --out release-update/.test(code) && /cp -- release-update\/\* release\//.test(code));
+check('no key, no signing in the workflow: no ssh-keygen -Y sign, no release-sign, no secrets, no update.json.sig', !/ssh-keygen|release-sign|secrets\.|update\.json\.sig|signing|PRIVATE KEY/.test(code.replace(/^\s*echo .*$/gm, '')));
+check('the release text says update.json is not signed yet', /update\.json is NOT signed yet/.test(text));
 
 // The script, without sudo: its options are taken, its limits can be lowered, a bad one stops it, and the default is as before.
 const script = (...args) => { try { return { code: 0, out: execFileSync('bash', ['tools/pi-image-build.sh', '--check', ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }).toString() }; } catch (e) { return { code: e.status, out: `${e.stdout}${e.stderr}` }; } };

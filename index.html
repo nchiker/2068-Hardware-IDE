@@ -167,6 +167,8 @@
     </section>
 
     <section id="system-panel" role="tabpanel" aria-labelledby="tab-system" hidden>
+      <div class="row" id="sys-switch"><button id="sys-net" type="button" aria-pressed="true">Network</button><button id="sys-update" type="button" aria-pressed="false">Update</button></div>
+      <div id="sys-network">
       <h2>Network</h2>
       <div class="row"><button id="net-off" aria-pressed="true" title="Radio and cable both off.">Off</button><button id="net-on" aria-pressed="false">On</button></div>
       <label>Country <select id="net-country" title="The Wi-Fi rules of your country."></select></label>
@@ -184,7 +186,17 @@
       <label class="tick" title="Off: a program gets J Invalid I/O device. On: w: reads https sites that allow other pages and n: talks to other machines, while the network is on."><input type="checkbox" id="net-programs" checked> <span>2068 programs may use it</span></label>
       <div class="row"><button id="net-forget" hidden>Forget</button></div>
       <p id="net-kept" class="hint one warn" hidden>Not kept: this card has no place for it.</p>
-      <p id="net-readonly" class="hint one"></p>
+      </div>
+      <div id="sys-updates" hidden>
+        <h2>Update</h2>
+        <p id="up-version" class="hint one"></p>
+        <div class="row"><button id="up-check" type="button">Check</button><button id="up-install" type="button" hidden>Install</button></div>
+        <progress id="up-progress" max="100" value="0" hidden></progress>
+        <p id="up-line" class="hint two" role="status"></p>
+        <p id="up-notes" class="hint two" hidden></p>
+        <div class="row"><button id="up-factory" type="button" hidden title="Run the lab that came on the card. An update is removed.">Factory version</button></div>
+        <p id="net-readonly" class="hint one"></p>
+      </div>
     </section>
   </div>
 </aside>

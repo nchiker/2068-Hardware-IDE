@@ -39,7 +39,7 @@ share a disk id; that matters only with two of them in one Pi.
 ## Setup script
 - Packages: `labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw overlayroot`.
 - User: rename the stock first user to `ts2068` (id 1000; look in the image's `passwd` first). Groups: the working card's less `adm cdrom games netdev lpadmin` (step T1: `dialout audio video plugdev users gpio i2c spi render input`), password locked.
-- Step T1 (`STEP_T_PLAN.md`; **not tried on a Pi 400**): root's files in `/usr/lib/ts2068` (`start` the launcher, `helper`, `ask`, `labwc/` with the card's `rc.xml` (no terminal key; Ctrl+Alt+Shift+F12 asks the helper for the factory lab), `autostart`, `environment`); `ts2068-helper.service` (root, socket `/run/ts2068/helper.sock`, group `ts2068`); a polkit rule denying the kiosk user NetworkManager; a Chromium policy opening only `127.0.0.1:8068`; Bluetooth masked and `dtoverlay=disable-bt`; NetworkManager on, the network off until the lab's System tab turns it on.
+- Step T1 (`STEP_T_PLAN.md`; **not tried on a Pi 400**; security review fixes in step T part 3a: the card's `rc.xml` has no `<default />` and so no terminal or Exit key, an empty `menu.xml`, no `foot` in the image, the kiosk service `Restart=always`, the settings partition ordered before helper and kiosk, the helper sandboxed by its unit, the polkit rule `00-ts2068.rules`, Chromium `DeveloperToolsAvailability` and `PrintingEnabled=false`): root's files in `/usr/lib/ts2068` (`start` the launcher, `helper`, `ask`, `labwc/` with the card's `rc.xml` (no terminal key; Ctrl+Alt+Shift+F12 asks the helper for the factory lab), `autostart`, `environment`); `ts2068-helper.service` (root, socket `/run/ts2068/helper.sock`, group `ts2068`); a polkit rule denying the kiosk user NetworkManager; a Chromium policy opening only `127.0.0.1:8068`; Bluetooth masked and `dtoverlay=disable-bt`; NetworkManager on, the network off until the lab's System tab turns it on.
 - Purge `cloud-init` (left on, it makes a `pi` user with `sudo` at every start). Mask `userconfig`.
 - `ts2068-kiosk.service` on, `getty@tty1` masked, `.hushlogin`.
 - `plymouth-quit.service.d/retain.conf` (`plymouth quit --retain-splash`), so the logo stays until the kiosk draws.
@@ -99,10 +99,10 @@ Built by one Sonnet builder. Reviews by Opus only after asking the owner.
 ## Limits of the image
 - The keyboard layout is fixed to US.
 - Lab settings are forgotten at power-off; `c:` files are kept.
-- Updating: replace `2068-Hardware-IDE/` on the boot partition. System changes need a new image.
+- Updating (step T2, `STEP_T_PLAN.md`; **not tried on a Pi 400**): the lab's System > Update screen (Check, Install N, Factory version) installs a signed release into the settings partition's `app/`; the boot partition is never written. Copying `2068-Hardware-IDE/` onto the boot partition (the kit) still works and wins over an older update. System changes (Pi OS, Chromium, the helper, the keys) need a new image. The release is built as a draft by the workflow (`--release N`, `update.json`, `ts2068-lab-N.tar.gz`) and signed by hand later (`docs/RELEASING.md`). A one-page start for a person with a card: `docs/PI_QUICKSTART.md`.
 
 ## Owner's decisions (2026-12-07)
 1. A spare SD card is there for the trials.
-2. ~~The public image has no network and no SSH; it is updated by copying the folder.~~ Replaced (2026-12-08, `STEP_T_PLAN.md`): the network is off until the person turns it on in the lab (System tab, step T1); no SSH; updates in step T2.
+2. ~~The public image has no network and no SSH; it is updated by copying the folder.~~ Replaced (2026-12-08, `STEP_T_PLAN.md`): the network is off until the person turns it on in the lab (System tab, step T1); no SSH; updates in step T2 (built, not tried on a Pi 400).
 3. **A published image may include the Timex ROMs** (owner, 2026-12-08; terms: `roms/README.md`).
 4. A named entry in Imager's list is left for later; "Use custom" with the image file for now.

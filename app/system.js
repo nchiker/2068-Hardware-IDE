@@ -19,6 +19,27 @@ const WORDS = {
   'bad-country': 'That country is not in the list.',
   failed: 'That did not work.',
 };
+// The Update screen's words: what went wrong, plainly. The helper's codes are the keys.
+const UPDATE_WORDS = {
+  off: 'Turn the network on first (Network).',
+  network: 'Could not reach the update server. Check the network and try again.',
+  clock: 'The clock is not set yet. Wait a minute and press Check again.',
+  'no-update': 'No update has been published yet.',
+  'bad-signature': 'This update is not signed by us. It was not used.',
+  'bad-update': 'The update did not check out. Nothing was changed.',
+  'bad-archive': 'The update file is damaged. Nothing was changed.',
+  'too-big': 'The update is too big. Nothing was changed.',
+  'needs-card': 'Needs a new card: write the new image.',
+  'not-newer': 'You have this version or a newer one.',
+  'not-kept': 'This card has no place to keep an update.',
+  'bad-partition': 'The settings part of the card cannot be used.',
+  'no-space': 'There is no room on the card for it.',
+  busy: 'Busy: try again in a moment.',
+  cancelled: 'Cancelled.',
+  'check-first': 'Press Check first.',
+  failed: 'That did not work. Nothing was changed.',
+};
+const UPDATE_POLL_MS = 700;
 
 // The line under the switch, from the helper's status answer.
 export function statusLine(s) {
@@ -35,6 +56,13 @@ export function statusLine(s) {
   }
   if (s.state === 'connected' && s.clock === false) line += ' The clock is not set yet: secure sites may fail for a minute.';
   return line;
+}
+
+// The version line of the Update screen, from the helper's `app` answer.
+export function versionLine(app) {
+  if (!app) return '';
+  const text = app.factory ? `Factory version${app.version ? ` (${app.version})` : ''}.` : `Update ${app.number}${app.version ? ` (${app.version})` : ''}${app.trial ? ', on trial' : ''}.`;
+  return app.failed ? `${text} Update ${app.failed} did not start, so the factory version came back.` : text;
 }
 
 export function createSystem({ $, say, onPrograms }) {
@@ -130,7 +158,7 @@ export function createSystem({ $, say, onPrograms }) {
     if (!known || busy || (!force && !onScreen())) return;
     const was = gen;
     const answer = await post('status');
-    if (answer.ok !== false && !busy && was === gen) { status = answer; draw(); }     // not an answer older than what the person did since
+    if (answer.ok !== false && !busy && was === gen) { status = answer; draw(); if (!updating) { app = answer.update?.app ?? app; if (shownScreen === 'update') drawUpdate(); } }     // not an answer older than what the person did since
   }
 
   async function start() {
@@ -144,10 +172,84 @@ export function createSystem({ $, say, onPrograms }) {
     $('tab-system').hidden = false;
     document.body.classList.add('has-system');
     status = await post('status');
+    app = status.update?.app ?? hello.app ?? null;
     draw();
     setTimeout(() => post('healthy'), HEALTHY_MS);        // an updated lab says it works; the helper then keeps it (docs/STEP_T_PLAN.md)
     return true;
   }
+
+
+  // ---- the Update screen -----------------------------------------------------------------------------------------------
+  let app = null, available = null, updating = false, shownScreen = 'network';
+  const upWords = (code) => UPDATE_WORDS[code] ?? UPDATE_WORDS.failed;
+  function screen(which) {
+    shownScreen = which;
+    $('sys-network').hidden = which !== 'network';
+    $('sys-updates').hidden = which !== 'update';
+    $('sys-net').setAttribute('aria-pressed', String(which === 'network'));
+    $('sys-update').setAttribute('aria-pressed', String(which === 'update'));
+    if (which === 'update') drawUpdate();
+  }
+  function drawUpdate(line = null, bad = false) {
+    text('up-version', versionLine(app));
+    $('up-factory').hidden = !app || app.factory || updating;
+    $('up-check').disabled = updating;
+    $('up-install').hidden = !available || !available.newer || available.needs_card || updating;
+    if (available) $('up-install').textContent = `Install ${available.number}`;
+    $('up-notes').hidden = !available || !available.notes;
+    text('up-notes', available?.notes ?? '');                                      // text, never HTML
+    if (line !== null) { text('up-line', line); $('up-line').classList.toggle('warn', bad); }
+  }
+  function takeUpdate(update) {
+    if (!update) return;
+    app = update.app ?? app;
+    available = update.available ?? null;
+  }
+  async function check() {
+    updating = true; drawUpdate('Checking…');
+    const answer = await post('check');
+    updating = false;
+    if (answer.ok === false) { available = null; drawUpdate(upWords(answer.error), true); return; }
+    takeUpdate(answer.update);
+    if (!available) drawUpdate('Nothing found.');
+    else if (available.needs_card) drawUpdate('Needs a new card: write the new image.', true);
+    else if (!available.newer) drawUpdate('You have the newest version.');
+    else drawUpdate(`Update ${available.number} is ready (${Math.max(1, Math.round(available.size / 1024))} KB).`);
+  }
+  async function install() {
+    if (!available) return;
+    const number = available.number;
+    updating = true; drawUpdate('Starting…');
+    const started = await post('install', { number });
+    if (started.ok === false) { updating = false; drawUpdate(upWords(started.error), true); return; }
+    $('up-progress').hidden = false;
+    for (;;) {
+      const now = await post('status');
+      if (now.ok === false) { if (now.error === 'no-helper') { drawUpdate('Installed? The system is restarting the lab…'); break; } continue; }
+      const u = now.update;
+      takeUpdate(u);
+      if (u.state === 'error') { updating = false; $('up-progress').hidden = true; drawUpdate(upWords(u.error), true); return; }
+      if (u.state === 'done') { updating = false; $('up-progress').hidden = true; drawUpdate(`Update ${number} is installed. The lab restarts now, and the new version is tried for a minute.`); return; }
+      $('up-progress').value = u.total ? Math.round(100 * u.done / u.total) : 0;
+      drawUpdate(u.state === 'installing' ? 'Installing…' : `Downloading… ${u.total ? Math.round(100 * u.done / u.total) : 0}%`);
+      await new Promise((resolve) => setTimeout(resolve, UPDATE_POLL_MS));
+    }
+    updating = false; $('up-progress').hidden = true;
+  }
+  async function factory() {
+    updating = true; drawUpdate('Going back…');
+    const answer = await post('factory');
+    updating = false;
+    if (answer.ok === false) { drawUpdate(upWords(answer.error), true); return; }
+    takeUpdate({ app: answer.app });
+    available = null;
+    drawUpdate('The factory version is back. The lab restarts now.');
+  }
+  $('sys-net').addEventListener('click', () => screen('network'));
+  $('sys-update').addEventListener('click', () => screen('update'));
+  $('up-check').addEventListener('click', check);
+  $('up-install').addEventListener('click', install);
+  $('up-factory').addEventListener('click', factory);
 
   $('net-on').addEventListener('click', () => {
     const country = $('net-country').value;

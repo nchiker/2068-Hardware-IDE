@@ -12,6 +12,15 @@ on:
         description: "Release name for the draft, such as card-2026-12-10 (starts with card-, then letters, digits, dot, dash, underscore)"
         required: true
         type: string
+      release:
+        description: "Release number of the lab (a whole number, higher than the last published one): written into the lab's VERSION and named in update.json"
+        required: true
+        type: string
+      notes:
+        description: "One line about what is new (shown on the Update screen as text; printable characters, 200 at most)"
+        required: false
+        type: string
+        default: ""
 
 # No rights by default; the one job below asks for what it needs.
 permissions: {}
@@ -32,12 +41,15 @@ jobs:
       contents: write          # only to make the draft release; no other job exists
     env:
       TAG: ${{ inputs.tag }}
+      RELEASE: ${{ inputs.release }}
+      NOTES: ${{ inputs.notes }}
     steps:
       - name: Check the release name
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ $TAG =~ ^card-[0-9A-Za-z._-]{1,50}$ ]] || { echo "the release name starts with card- and may then hold only letters, digits, . _ - (50 at most)"; exit 1; }
+          [[ $RELEASE =~ ^[1-9][0-9]{0,5}$ ]] || { echo "the release number is a whole number from 1 to 999999"; exit 1; }
           # A name already used as a tag is refused (a release made over it would move or reuse it).
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then echo "the tag $TAG exists already: choose another name"; exit 1; fi
 
@@ -69,7 +81,7 @@ jobs:
           sudo mkdir -p /mnt/ts2068-work
           TS2068_NODE="$(command -v node)"
           export TS2068_NODE
-          sudo --preserve-env=TS2068_NODE bash tools/pi-image-build.sh --work /mnt/ts2068-work --work-free-gb 10 --out-free-gb 2
+          sudo --preserve-env=TS2068_NODE bash tools/pi-image-build.sh --work /mnt/ts2068-work --work-free-gb 10 --out-free-gb 2 --release "$RELEASE"
           ls -l out/pi-image
 
       - name: Check the image
@@ -84,6 +96,11 @@ jobs:
           images=(out/pi-image/ts2068-*.img)
           base="${images[0]%.img}"
           cp -- "$base.img.xz" "$base.packages.txt" "$base.json" release/
+          # The lab's tarball and update.json (number, size, SHA-256). NOT signed: this job has no key and never signs. The owner signs
+          # on their own computer (tools/release-sign.sh) and adds update.json.sig before publishing (docs/RELEASING.md).
+          mkdir release-update
+          node tools/release-assets.mjs --release "$RELEASE" --out release-update --notes "$NOTES"
+          cp -- release-update/* release/
           (cd release && sha256sum -- * > SHA256SUMS)
           for file in release/*; do
             size=$(stat -c %s -- "$file")
@@ -92,7 +109,9 @@ jobs:
           {
             echo "Draft card image: write the .img.xz with Raspberry Pi Imager (Use custom). Not tried on a Pi 400 yet."
             echo
-            echo "Commit: $GITHUB_SHA"
+            echo "Commit: $GITHUB_SHA. Release number of the lab: $RELEASE."
+            echo
+            echo "update.json is NOT signed yet: nothing can update from this release until the owner signs it and adds update.json.sig."
             echo
             echo "The image holds the stock Timex ROMs. Amstrad allows emulator authors to include the stock ROM images unaltered, with"
             echo "their copyright messages; Timex's own terms are not known. See roms/README.md. This project is not commercial."

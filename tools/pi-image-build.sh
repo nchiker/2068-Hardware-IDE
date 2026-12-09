@@ -3,6 +3,7 @@
 #
 #   sudo bash tools/pi-image-build.sh                     the public image
 #   sudo bash tools/pi-image-build.sh --dev               the developer image (Wi-Fi, ssh, sudo; PRIVATE)
+#        --release N      the release number written into the lab's VERSION (a release of the card; GitHub's build sets it)
 #        --machine FILE   the setup the Pi powers on as: a file from the lab's "Save machine"
 #        --wifi FILE      the Wi-Fi for --dev (default ~/.config/ts2068/wifi, mode 600; see below)
 #        --work DIR       where the work folder goes (default /var/tmp): an existing folder, not a link
@@ -54,12 +55,13 @@ OUT=$REPO/out/pi-image
 
 # ---- arguments ----
 ARGS=("$@")
-KIND=public CHECK='' MACHINE='' WIFI=''
+KIND=public CHECK='' MACHINE='' WIFI='' RELEASE=''
 while [ $# -gt 0 ]; do
   case $1 in
     --dev) KIND=dev ;;
     --check) CHECK=1 ;;
     --machine) [ $# -ge 2 ] || stop "--machine needs a file"; MACHINE=$2; shift ;;
+    --release) [[ ${2:-} =~ ^[1-9][0-9]{0,5}$ ]] || stop "--release needs a whole number from 1 to 999999"; RELEASE=$2; shift ;;
     --wifi) [ $# -ge 2 ] || stop "--wifi needs a file"; WIFI=$2; shift ;;
     --work) [ $# -ge 2 ] || stop "--work needs a folder"; WORK_PARENT=$2; shift ;;
     --work-free-gb) [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || stop "--work-free-gb needs a whole number"; WORK_FREE_GB=$2; shift ;;
@@ -197,11 +199,10 @@ trap 'exit 129' HUP
 
 STAGE=$(as_user mktemp -d /tmp/ts2068-stage.XXXXXX)
 say "the lab, from the committed files"
-if [ -n "$MACHINE" ]; then
-  VERSION=$(as_user "$NODE" "$REPO/tools/pi-stage.mjs" "$STAGE" --machine "$MACHINE")
-else
-  VERSION=$(as_user "$NODE" "$REPO/tools/pi-stage.mjs" "$STAGE")
-fi
+STAGE_ARGS=()
+[ -z "$MACHINE" ] || STAGE_ARGS+=(--machine "$MACHINE")
+[ -z "$RELEASE" ] || STAGE_ARGS+=(--release "$RELEASE")
+VERSION=$(as_user "$NODE" "$REPO/tools/pi-stage.mjs" "$STAGE" ${STAGE_ARGS[@]+"${STAGE_ARGS[@]}"})
 COMMIT=${VERSION%% *}
 [[ $COMMIT =~ ^[0-9a-f]{7,40}$ ]] || stop "could not tell which commit this is"
 NAME=ts2068-$COMMIT

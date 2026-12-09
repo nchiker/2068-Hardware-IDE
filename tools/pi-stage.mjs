@@ -1,8 +1,10 @@
 // What goes on a Pi card or card image, and the form it takes there: the one list for tools/pi-kit.mjs and
 // tools/pi-image-build.sh (and tests/run.mjs, tests/pi-image.mjs). Node only, no packages.
 //
-//   node tools/pi-stage.mjs FOLDER [--machine FILE]     the committed lab into FOLDER/2068-Hardware-IDE (FOLDER empty),
-//                                                       and FOLDER/ts2068-machine.json if a machine file is given
+//   node tools/pi-stage.mjs FOLDER [--machine FILE] [--release N]
+//                                                       the committed lab into FOLDER/2068-Hardware-IDE (FOLDER empty),
+//                                                       and FOLDER/ts2068-machine.json if a machine file is given;
+//                                                       --release N writes the line "release N" into VERSION (the update's number)
 "use strict";
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -38,8 +40,9 @@ function checkNamesForFat(entries) {
   }
 }
 
-// HEAD's files into the empty `folder`, with VERSION and MANIFEST.sha256.
-export function stageFolder(repo, folder) {
+// HEAD's files into the empty `folder`, with VERSION and MANIFEST.sha256. `release`: the number of a release (the helper on the card
+// compares it with the lab it runs; it is the second line of VERSION, the first line stays as it was).
+export function stageFolder(repo, folder, release = null) {
   const git = gitIn(repo);
   const entries = git('ls-tree', '-r', '-z', 'HEAD', '--', ...INCLUDE).toString().split('\0').filter(Boolean)
     .map((line) => ({ mode: line.slice(0, 6), path: line.slice(line.indexOf('\t') + 1) }));
@@ -51,7 +54,8 @@ export function stageFolder(repo, folder) {
     stop(`could not make the copy on this computer: ${error.stderr ?? error.message}`);
   }
   const version = git('log', '-1', '--abbrev=12', '--format=%h %cs').toString().trim();
-  writeFileSync(join(folder, 'VERSION'), `${version}\n`);
+  if (release !== null && !/^[1-9][0-9]{0,5}$/.test(String(release))) stop(`the release number must be a whole number from 1 to 999999, not "${release}"`);
+  writeFileSync(join(folder, 'VERSION'), `${version}\n${release === null ? '' : `release ${release}\n`}`);
   const files = ['VERSION', ...entries.map((e) => e.path)];
   const manifest = files.map((path) => `${createHash('sha256').update(readFileSync(join(folder, path))).digest('hex')}  ${path}\n`).join('');
   writeFileSync(join(folder, 'MANIFEST.sha256'), manifest);
@@ -69,12 +73,18 @@ export function machineText(file) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [folder, option, file, ...rest] = process.argv.slice(2);
-    if (!folder || rest.length || (option !== undefined && (option !== '--machine' || !file))) stop('use: node tools/pi-stage.mjs FOLDER [--machine FILE]');
+    const [folder, ...options] = process.argv.slice(2);
+    let file = null, release = null;
+    for (let i = 0; i < options.length; i += 2) {
+      if (options[i] === '--machine' && options[i + 1] && file === null) file = options[i + 1];
+      else if (options[i] === '--release' && options[i + 1] && release === null) release = options[i + 1];
+      else stop('use: node tools/pi-stage.mjs FOLDER [--machine FILE] [--release N]');
+    }
+    if (!folder) stop('use: node tools/pi-stage.mjs FOLDER [--machine FILE] [--release N]');
     if (readdirSync(folder).length) stop(`${folder} is not empty. Nothing was done.`);
     const machine = file ? machineText(file) : null;          // checked before anything is written
     mkdirSync(join(folder, NAME));
-    const staged = stageFolder(process.env.TS2068_REPO ?? ROOT, join(folder, NAME));
+    const staged = stageFolder(process.env.TS2068_REPO ?? ROOT, join(folder, NAME), release);
     if (machine) writeFileSync(join(folder, MACHINE_FILE), machine.text);
     if (staged.dirty) console.error(`Warning: there are changes not committed. Only commit ${staged.version} is copied.`);
     console.log(staged.version);
