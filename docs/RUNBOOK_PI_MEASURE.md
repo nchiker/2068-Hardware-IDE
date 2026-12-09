@@ -39,7 +39,7 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   Pi after the faster core; Worker only if M3 says a pure 8x frame is 14 ms or less or the keys stall at 4x with F9 open.
 
 ## D. Next card
-- [ ] **R8 (me, then owner moves the card).** Build (`sudo -n /usr/local/sbin/ts2068-build-image`), write the spare card, owner moves it
+- [x] **R8 (me, then owner moves the card).** Build (`sudo -n /usr/local/sbin/ts2068-build-image`), write the spare card, owner moves it
   to the Pi. Check on the new card: it joins Wi-Fi by itself (the file's password was fixed 2026-12-09), `/proc/swaps` shows zram
   at boot, kiosk restart leaves no extra loops. Ask the owner for nothing but the card move.
 
@@ -61,3 +61,4 @@ anything written there is gone at reboot, so a live change is a trial only; the 
   Dev build now sets DeveloperToolsAvailability 1 for `dev` only.
 - Redraw rate, first look (Pi, live): paused machine = 60.0 rAF/s exactly, so the screen/compositor is fine; running = 54-58 (1x), 45-58 (4x, varies run to run). Silencing the 20 ms bridge poll (the page's `fetch` of `pi/sync`) changed nothing (1x 54.5 -> 55.1, 4x 57.7 -> 56.7). So it is not the poll; the page's own per-frame work (machine, drawing, sound, garbage: STEP_V_PLAN item 6) is the suspect. Next: a CDP trace or `Performance.getMetrics` per frame, and removing the per-frame `Uint32Array`/`loudAt` allocations.
 - R8: image `e8c7d72685b0` built from the committed files (HEAD e8c7d72); `node tests/pi-image.mjs` on it: 48 checks, 0 failed (zram drop-ins, DevTools policy 1 for dev). Writing to the spare card. After the owner moves it to the Pi: check Wi-Fi joins by itself, `/proc/swaps` at boot, kiosk restart counts, `--audio-buffer-size` in the browser's command line.
+- R8 on the Pi 400 (new card e8c7d72685b0, 2026-12-09): joined the Wi-Fi by itself (no wrong-key lines), `ts2068-dev.local` resolves, zram0 1.9 GB active from boot (no `too much memory` message), `--audio-buffer-size=512` in the browser, DevTools policy 1, throttled 0x0, 605 MB used. Kiosk restarts twice: autostart 3, bridge 1, browser 11, sessions 3 each time, no `Address already in use`. All runbook items done.
