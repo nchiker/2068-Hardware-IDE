@@ -71,13 +71,18 @@ export function createZ80(bus) {
     const lo = imm();
     return lo | (imm() << 8);
   }
+  // SP is kept up to date between the two bus cycles, as the hardware does (a bus device may look at it).
   function push(v) {
-    s.sp = (s.sp - 1) & 0xFFFF; bus.write(s.sp, v >> 8);
-    s.sp = (s.sp - 1) & 0xFFFF; bus.write(s.sp, v & 0xFF);
+    const hi = (s.sp - 1) & 0xFFFF;
+    s.sp = hi; bus.write(hi, v >> 8);
+    const lo = (hi - 1) & 0xFFFF;
+    s.sp = lo; bus.write(lo, v & 0xFF);
   }
   function pop() {
-    const lo = bus.read(s.sp); s.sp = (s.sp + 1) & 0xFFFF;
-    const hi = bus.read(s.sp); s.sp = (s.sp + 1) & 0xFFFF;
+    const at = s.sp, lo = bus.read(at), up = (at + 1) & 0xFFFF;
+    s.sp = up;
+    const hi = bus.read(up);
+    s.sp = (up + 1) & 0xFFFF;
     return lo | (hi << 8);
   }
   function read16(addr) {
@@ -850,6 +855,28 @@ export function createZ80(bus) {
     case 0x32: { const nn = imm16(); bus.write(nn, s.a); s.wz = ((nn + 1) & 0xFF) | (s.a << 8); return true; }
     case 0xEB: { const d = s.d, e = s.e; s.d = s.h; s.e = s.l; s.h = d; s.l = e; return true; }
     case 0x00: return true;
+    case 0x08: { const af = (s.a << 8) | s.f; s.a = s.af_ >> 8; s.f = s.af_ & 0xFF; s.af_ = af; return true; }
+    case 0xD9: {
+      const b = (s.b << 8) | s.c, d = (s.d << 8) | s.e, h = (s.h << 8) | s.l;
+      s.b = s.bc_ >> 8 & 0xFF; s.c = s.bc_ & 0xFF; s.d = s.de_ >> 8 & 0xFF; s.e = s.de_ & 0xFF; s.h = s.hl_ >> 8 & 0xFF; s.l = s.hl_ & 0xFF;
+      s.bc_ = b; s.de_ = d; s.hl_ = h; return true;
+    }
+    case 0x2A: { const nn = imm16(), lo = bus.read(nn), hi = bus.read((nn + 1) & 0xFFFF); s.l = lo; s.h = hi; s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0x22: { const nn = imm16(); bus.write(nn, s.l); bus.write((nn + 1) & 0xFFFF, s.h); s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0xE9: s.pc = (s.h << 8) | s.l; return true;
+    case 0xF9: bus.idle(lastIr(), 2); s.sp = (s.h << 8) | s.l; return true;
+    case 0xD3: { const n = imm(); bus.out((s.a << 8) | n, s.a); s.wz = (s.a << 8) | ((n + 1) & 0xFF); return true; }
+    case 0xDB: { const port = (s.a << 8) | imm(); s.a = bus.in(port); s.wz = (port + 1) & 0xFFFF; return true; }
+    case 0xF3: s.iff1 = 0; s.iff2 = 0; return true;
+    case 0xFB: s.iff1 = 1; s.iff2 = 1; s.ei = 1; return true;
+    case 0x07: accumulatorOp(0); return true;
+    case 0x0F: accumulatorOp(1); return true;
+    case 0x17: accumulatorOp(2); return true;
+    case 0x1F: accumulatorOp(3); return true;
+    case 0x27: accumulatorOp(4); return true;
+    case 0x2F: accumulatorOp(5); return true;
+    case 0x37: accumulatorOp(6); return true;
+    case 0x3F: accumulatorOp(7); return true;
     default: return false;
     }
   }

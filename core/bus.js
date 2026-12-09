@@ -129,28 +129,36 @@ export function createBus(devices, { speed = 1, contention = null, slowDoor = tr
   let watchedReads = null;
   const readWatchers = new Map();
   const tellRead = (addr) => { for (const fn of readWatchers.get(addr)) fn(addr); };
+  // The helpers above (isDelayed, wait, pass, retag) are written out in fetch, read and write: on a slow computer the browser stops
+  // inlining a deep chain of calls, and these three run for every memory cycle (measured on a Pi 400, 2026-12-09).
   const cpuBus = {
     fetch(addr) {
       if (watched !== null && watched[addr] === 1) tell(addr);
-      if (gate && (slowNow || tagged[addr >>> 13] === 1)) retag(addr);   // the slow door: this opcode's tag sets the speed
-      if (isDelayed(addr)) wait();
-      const value = map.read[addr >>> 13][addr & 0x1FFF];
-      pass(4);
+      const c = addr >>> 13;
+      if (gate && (slowNow || tagged[c] === 1)) {               // the slow door: this opcode's tag sets the speed
+        const tags = map.slow[c], slow = tags !== null && tags[addr & 0x1FFF] === 1;
+        if (slow !== slowNow) { slowNow = slow; setDiv(ticksPerT(slow ? 1 : bus.base)); }
+      }
+      if (delayed[c] === 1) bus.ticks += waitTicks(bus.contention.table, bus.ticks, bus.frameStart);
+      const value = map.read[c][addr & 0x1FFF];
+      bus.ticks += 4 * bus.clockDiv;
       return value;
     },
     read(addr) {
       if (watchedReads !== null && watchedReads[addr] === 1) tellRead(addr);
-      if (isDelayed(addr)) wait();
-      const value = map.read[addr >>> 13][addr & 0x1FFF];
-      pass(3);
+      const c = addr >>> 13;
+      if (delayed[c] === 1) bus.ticks += waitTicks(bus.contention.table, bus.ticks, bus.frameStart);
+      const value = map.read[c][addr & 0x1FFF];
+      bus.ticks += 3 * bus.clockDiv;
       return value;
     },
     write(addr, value) {
-      if (isDelayed(addr)) wait();
-      const c = addr >>> 13, watcher = map.watch[c];
+      const c = addr >>> 13;
+      if (delayed[c] === 1) bus.ticks += waitTicks(bus.contention.table, bus.ticks, bus.frameStart);
+      const watcher = map.watch[c];
       if (watcher !== null) watcher.beforeWrite(addr, bus.ticks, value);
       map.write[c][addr & 0x1FFF] = value;
-      pass(3);
+      bus.ticks += 3 * bus.clockDiv;
     },
     // Internal cycles with an address on the bus are delayed one by one, like memory accesses.
     idle(addr, n) {
