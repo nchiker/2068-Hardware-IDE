@@ -1,5 +1,6 @@
 ; "@name", the functions (step J; docs/STEP_J_PLAN.md). In bank 0, above the gate. Needs motionmode, overlapping, gathertouches and
 ; keeptouches (bank-f0.asm).
+;   @key(n)    1 while new key n (0-30) is held, else 0 (step Q; core/keyboard.js, registers $20-$23)
 ;   @touch(n)  sprite n (0-63): 0 none, 1 it touched a sprite, 2 the picture, 3 both, since last asked. The others' are kept.
 ;   @hit(n,m)  1 if sprites n and m, both shown, overlap now, else 0
 ;   @frames    stock's frame counter, all 24 bits
@@ -19,6 +20,9 @@ SPEEDINUSE equ $08              ; the register: 0-3 for 1, 2, 4, 8 times (0 whil
 SPEEDMOST  equ $09              ; the same, for the speed chosen in the app
 BANKSLOW   equ $1D              ; added 8K banks fitted, two registers (0 with no added memory)
 BANKSHIGH  equ $1E
+KEYSFIRST  equ $20              ; the new keys, a bit each: key n is bit (n and 7) of register $20 + n/8
+KEYCONTROL equ $24              ; bit 0: the new keys press no stock key (*keys)
+NEWKEYS    equ 31
 
 fnentry:
         push af
@@ -90,7 +94,9 @@ fnnot:  pop hl
         GOSTOCK ERRENTRY
 
 fnnames:
-        db "touch",0            ; the ones a game asks every frame first
+        db "key",0              ; the ones a game asks every frame first
+        dw fnkey
+        db "touch",0
         dw fntouch
         db "hit",0
         dw fnhit
@@ -303,6 +309,33 @@ fntouch:
         ld b,CMDINDEX
         call setreg
         ld a,d
+        jp fnbyte
+
+; @key(n): 1 while new key n is held.
+fnkey:  call fnopen
+        NUMBER
+        call fnclose
+        bit 7,(iy+1)
+        jp z,fnback
+        TAKEBYTE
+        cp NEWKEYS
+        jp nc,outofrange
+        ld c,a
+        rrca
+        rrca
+        rrca
+        and 3
+        add a,KEYSFIRST
+        call getreg
+        ld e,a                  ; E = the byte with its bit
+        ld a,c
+        and 7
+        inc a
+        ld b,a
+        call fnbit
+        and e
+        jp z,fnbyte             ; A = 0
+        ld a,1
         jp fnbyte
 
 ; @hit(n,m): 1 if sprites n and m, both shown, overlap now, else 0 (as *hit).

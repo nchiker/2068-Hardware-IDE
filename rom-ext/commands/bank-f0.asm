@@ -53,6 +53,8 @@ names:  db "sprite",0           ; step G: the words a game calls every frame com
         dw fill
         db "window",0           ; *window in every mode (bigwindow.inc; mode 0 refuses it at run time)
         dw bigwindow
+        db "keys",0             ; step Q
+        dw keyscmd
         db 0
 
 ; Read one number, end the statement, check that n is a fitted bank. Out: C = n.
@@ -119,6 +121,18 @@ fill:   NUMBER
         ld bc,ATTRBYTES-1
         ld (hl),a
         ldir
+        DONE
+
+; *keys n: 1, the new keys press no stock key (until a report); 0, they do again.
+keyscmd:
+        NUMBER
+        call ends
+        TAKEBYTE
+        cp 2
+        jp nc,outofrange
+        ld c,a
+        ld b,KEYCONTROL
+        call setreg
         DONE
 
 marker: db "SCR1"

@@ -396,7 +396,8 @@ if (only('dma')) {
   check('... it times 50 *dma statements and says how many a second (40 to 70), beside the 6 ms the copy alone takes', rate >= 40 && rate <= 70, `${rate}`);
   const listed = enter(m, '{LIST}', 80);
   check('... and LIST then works', /REM Block copy/.test(listed.replaceAll(' | ', '')), listed.slice(0, 120));
-  check('... the captions came in order, the last saying to LIST it', captions.join() === 'basic,screen,kept,step,tall,alone,rate,list', captions.join());
+  // "step" and "tall" are the two lines of one caption, printed one after the other: which is sampled first is a matter of timing.
+  check('... the captions came in order, the last saying to LIST it', captions.join().replace('tall,step', 'step,tall') === 'basic,screen,kept,step,tall,alone,rate,list', captions.join());
 }
 
 if (only('ask')) {
