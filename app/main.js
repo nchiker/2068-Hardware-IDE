@@ -83,7 +83,8 @@ function buildMachine() {
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
-  keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile() });
+  keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile(), device: machine.keyboard,
+    takesF5: () => Boolean(document.fullscreenElement) || matchMedia('(display-mode: fullscreen)').matches });   // the kiosk is the latter
   typing = [];
   typedSince = false;
   if (lab) refresh();
@@ -155,6 +156,7 @@ function applyTyping() {
   // Each key: held for KEY_FRAMES, then released for KEY_FRAMES.
   typing.held = (typing.held ?? 0) + 1;
   matrix.fill(0x1F);
+  machine.keyboard.added.fill(0x1F);
   if (typing.held <= KEY_FRAMES) for (const { row, bit } of typing[0]) matrix[row] &= ~(1 << bit);
   if (typing.held >= 2 * KEY_FRAMES) { typing.held = 0; typing.shift(); if (!typing.length) keyboard.sync(); }
 }

@@ -28,8 +28,8 @@ export default function fit() {
   let added = null;
   return {
     extra: [],
-    video(scld, sound) {
-      const parts = fitNewParts({ scld, sound, banks: 128 * 1024 / BANK_SIZE, scld2: true, commandRom, videoRom: { ...videoRom, keepOn: true } });
+    video(scld, sound, keyboard) {
+      const parts = fitNewParts({ scld, sound, keyboard, banks: 128 * 1024 / BANK_SIZE, scld2: true, commandRom, videoRom: { ...videoRom, keepOn: true } });
       added = parts.added;
       watchBanks(added);
       return parts.devices;

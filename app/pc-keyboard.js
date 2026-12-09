@@ -11,6 +11,9 @@
  *
  * Some functions need more than one press in turn ([ ] \ and the function keys' commands): those are handed to
  * `type`, which presses them one after another.
+ *
+ * The keys a 2068 does not have (core/keyboard.js, registers $20-$25) are known by their PLACE (e.code) alone. Their
+ * stock presses go to the device's second matrix, which the machine leaves out while $24 bit 0 is set.
  */
 
 "use strict";
@@ -123,6 +126,16 @@ export const PROFILES = {
   },
 };
 
+// PC key places -> new key number (docs/STEP_Q_PLAN.md section 4). Number-pad keys are not here: they press stock keys only.
+export const NEW_KEY_CODES = {
+  ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, F1: 4, F2: 5, F3: 6, F4: 7, F5: 8,
+  Tab: 9, Backspace: 10, CapsLock: 11, PageUp: 12, PageDown: 13, MetaLeft: 14, MetaRight: 14, OSLeft: 14, OSRight: 14,
+  AltLeft: 15, AltRight: 16, ControlRight: 17,
+  Minus: 18, Equal: 19, BracketLeft: 20, BracketRight: 21, Backslash: 22, Semicolon: 23, Quote: 24, Comma: 25, Period: 26, Slash: 27,
+};
+const F5_KEY = 8;
+const isMeta = (e) => NEW_KEY_CODES[e.code] === 14 || e.key === 'Meta' || e.key === 'OS';
+
 /** The physical key without any shift: what Ctrl (SYMBOL SHIFT) combines with. */
 function baseKey(e) {
   const match = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
@@ -132,26 +145,48 @@ function baseKey(e) {
 
 /**
  * @param {Uint8Array} keyMatrix  the machine's 8 active-low rows (bits 0-4)
- * @param {{type?: function(Array): void, profile?: object}} options  profile: one of PROFILES
+ * @param {{type?: function(Array): void, profile?: object, device?: object, takesF5?: function(): boolean}} options
+ *   profile: one of PROFILES; device: the machine's keyboard, for the new keys (left out: everything goes to keyMatrix);
+ *   takesF5: whether F5 is the page's to take (full screen, kiosk) or the browser's.
  */
-export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILES.classic } = {}) {
+export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILES.classic, device = null, takesF5 = () => false } = {}) {
   const { symbols, named, shifted, twoStep, functions, extend } = profile;
   const held = new Map();      // e.code -> { keys, isCharacter }
   // The modifiers: the physical keys down. `spent` marks a Shift or Alt press that has been combined with
   // another key, so letting that key go does not press the shift(s) again by themselves.
   const down = { shift: new Set(), ctrl: new Set(), alt: new Set() };
   let altSpent = false;
+  const newDown = new Map();   // e.code -> new key number
 
   function sync() {
     keyMatrix.fill(0x1F);
-    const press = (keys) => { for (const k of keys) keyMatrix[k.row] &= ~(1 << k.bit); };
-    let characters = false;
-    for (const entry of held.values()) { press(entry.keys); characters ||= entry.isCharacter; }
+    const added = device?.added ?? keyMatrix;
+    if (device) added.fill(0x1F);
+    const press = (matrix, keys) => { for (const k of keys) matrix[k.row] &= ~(1 << k.bit); };
+    const into = (code) => (code in NEW_KEY_CODES ? added : keyMatrix);
+    let characters = false, stockCharacters = false;
+    for (const [code, entry] of held) {
+      press(into(code), entry.keys);
+      characters ||= entry.isCharacter;
+      stockCharacters ||= entry.isCharacter && !(code in NEW_KEY_CODES);
+    }
     // A typed character brings its own shifts: adding CAPS SHIFT to "(" would make it something else.
-    if (down.shift.size && !characters) press(chord('CS'));
-    if (down.ctrl.size) press(chord('SS'));
+    if (down.shift.size && !characters) press(keyMatrix, chord('CS'));
+    for (const code of down.ctrl) press(into(code), chord('SS'));
     // Extend Mode is a press of both shifts by themselves.
-    if (extend && down.alt.size && !altSpent && held.size === 0) press(EXTEND);
+    if (extend && !altSpent && held.size === 0) for (const code of down.alt) press(into(code), EXTEND);
+    if (!device) return;
+    device.quietShift = down.shift.size > 0 && characters && !stockCharacters;
+    device.newKeys.fill(0);
+    for (const n of newDown.values()) device.newKeys[n >> 3] |= 1 << (n & 7);
+  }
+
+  // The new key at this place goes down. F5 only when the page may have it.
+  function noteNewKey(e) {
+    const n = NEW_KEY_CODES[e.code];
+    if (n === undefined || (n === F5_KEY && !takesF5())) return false;
+    newDown.set(e.code, n);
+    return true;
   }
 
   const modifierOf = (e) => (e.key === 'Shift' ? 'shift' : e.key === 'Control' ? 'ctrl' : e.key === 'Alt' ? 'alt' : null);
@@ -179,6 +214,7 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
   return {
     /** @param {KeyboardEvent} e */
     keyDown(e) {
+      const isNew = noteNewKey(e);
       const modifier = modifierOf(e);
       if (modifier) {
         e.preventDefault();
@@ -191,11 +227,18 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
       const sequence = !down.ctrl.size && (twoStep[e.key] ?? functions[e.key]);
       if (sequence) {
         e.preventDefault();
-        if (!e.repeat) type(sequence);
+        if (isNew) sync();
+        if (!e.repeat && !device?.quiet) type(sequence);      // while $24 bit 0 is set, nothing is typed
         return;
       }
       const found = meaning(e);
-      if (!found) return;
+      if (!found) {
+        // A new key with no stock press: AltGraph, F5, a place whose character the 2068 does not have.
+        if (!isNew) return;
+        if (NEW_KEY_CODES[e.code] === F5_KEY) e.preventDefault();
+        sync();
+        return;
+      }
       e.preventDefault();
       if (e.repeat) return;          // the ROM repeats a held key itself
       held.set(e.code, found);       // keyed by physical key: its keyup releases it
@@ -203,6 +246,13 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
     },
     /** @param {KeyboardEvent} e */
     keyUp(e) {
+      const wasNew = newDown.delete(e.code);
+      // Some desktops keep the key-up of what was pressed with the Windows key: letting that key go lets everything go.
+      if (isMeta(e)) {
+        e.preventDefault();
+        this.releaseAll();
+        return;
+      }
       const modifier = modifierOf(e);
       if (modifier) {
         e.preventDefault();          // also stops Alt opening the browser's menu
@@ -213,11 +263,12 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
       if (held.delete(e.code)) {
         e.preventDefault();
         sync();
-      }
+      } else if (wasNew) sync();
     },
     get holdingCtrl() { return down.ctrl.size > 0; },
     releaseAll() {
       held.clear();
+      newDown.clear();
       for (const set of Object.values(down)) set.clear();
       sync();
     },
