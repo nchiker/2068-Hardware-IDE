@@ -8,7 +8,7 @@ was designed (`STEP_V_WORKER_DESIGN.md`) and reviewed by Opus; the review says *
 2. **Kiosk restart.** `pi/system/end-session`, `ExecStopPost` in `pi/ts2068-kiosk.service`, the lock and back-off in `pi/labwc/autostart`.
 3. **Memory.** `pi/system/zram-generator.conf`, `sysctl-ts2068.conf`, `limit-tmpfs`, `ts2068-limits.service`, `memwatch` in autostart,
    the browser's 1 MB disk cache. Installed by `tools/pi-kiosk-setup.sh`.
-Unknown until a Pi runs them: the share of a frame the step-down limit (75%) should be at 4x (4x was 10.4 ms of machine work, drawing
+Unknown until a Pi runs them: the share of a frame the step-down limit (now a whole frame, after an Opus review found 75% too tight) should be at 4x (4x was 10.4 ms of machine work, drawing
 extra), whether `/media/root-rw` is the overlay's mount, the 12% memory line, that the session's `Service` is `login` and `TTY` is `tty1`.
 
 ## The Worker: Opus review (2026-12-09), summary
@@ -26,3 +26,28 @@ per-refresh budget, a bridge poll that backs off when no pins are used, the per-
 `machine-host.js` on the main thread behind an async channel; P1b lab and files panel on snapshots; P2 the sound queue model; P3 the
 Worker behind `?worker` with a spike for transferring `node.port`; P4 measure on the Pi, then make it the default. The Worker is not a
 prerequisite for a WASM core. A WASM core must own the Z80, bus, memory and the video painter together (the profile in the design).
+
+## Opus review: what gives the best experience on the Pi 400 (2026-12-09)
+Verdict: the Chromium kiosk with the JS core, the read-only root, signed updates and the bridge is the right host (only it keeps
+F9 and live hardware changes identical to the browser). What is wrong is tuning and pacing. Findings (estimates marked est.; not tried on a Pi):
+- Fixed after it: `labIsOpen` only saw the narrow drawer (`body.open`), not F9's `body.labopen`, so the step-down kept watching with F9
+  open; and its limit of 75% of a frame was too tight (idle 4x is about 11.8 ms machine plus drawing): now a whole frame, or under 97% of real time.
+- The machine's frame is 60.1145 Hz (NTSC, `core/clock.js`), not 50: a 60 Hz monitor is right, but one picture in about 8.7 s is never
+  shown. Option: lock to the screen's refresh (runs 0.19% slow, sound 3 cents flat) or keep exact and accept the hitch: **owner decides**.
+- Sound is probably 130-170 ms behind the key and about 100 ms behind the picture (est.): the device takes 2,048-sample bursts, so the
+  queue's low mark is 5 frames. Try `--audio-buffer-size=512` (then 1024) on the Chromium line; fall back to PipeWire; measure gaps over 5 minutes.
+- The Pi is about 3.2x slower than this PC on the same benchmark (not 7x). "8x cannot run in any host" is not shown: the full machine
+  at the prompt is 4.1 ms here at 8x, so about 13 ms on a Pi if the ratio holds. The 8x screen hammer (19-20 ms) cannot fit. **Measure M3 first.**
+- Cheap tuned bundle (route A): bridge polling only while pins are in use, 60 Hz forced (`video=HDMI-A-1:1920x1080@60`), `performance`
+  governor, Chromium flags (`--disable-component-update --disable-background-networking --disable-renderer-backgrounding
+  --disable-background-timer-throttling`), boot trims (bridge wait, pre-made profile), an optional sharp integer-4x picture.
+- A faster JS core with no build step (flat 256-case Z80 dispatch, bus fast path, whole-cell painting; est. 25-40%, unproven; prototype in
+  Node first) is the only cheap path towards 8x. The Worker only if M3 says a pure 8x frame is 14 ms or less, or the keys stall at 4x with F9 open.
+- Not worth it: another browser (WPE/Firefox), WASM (needs a compiler, two cores), a native core (every device would need a twin; the
+  FPGA is already the native form). A Node core with a thin presenter and Chromium only for F9 is a fallback if sound cannot get under about 80 ms.
+- Ranked: (1) route A bundle, (2) audio buffer and screen-locked pacing, (3) faster JS core, (4) the Worker, (5) Node presenter, (6) the rest: no.
+- Measurements on the dev card (script and commands in the review's report; M1 frames per refresh and events, M2 the audio device and
+  `get_throttled`, M3 a full-machine Worker or Node loop at 4x/8x, M4 boot time, M5 the audio flag, M7 key-to-sound with a phone at 240 fps)
+  need the Pi: not yet run.
+- Owner decides: whether 8x on the Pi is a goal; lock to the screen or exact 60.1145 Hz; sharp 4x with a border or the soft 4.5x;
+  PipeWire on the card if the flag fails; Node on the card; no overclock by default.

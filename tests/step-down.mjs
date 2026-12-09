@@ -16,9 +16,9 @@ check('nothing is decided before the watch has had its 10 seconds', sd.verdict()
 sd = make(); run(sd, 11, 20);
 check('frames costing 20 ms of 16.6 for 10 seconds: too slow', sd.verdict() !== '', sd.verdict());
 sd = make(); run(sd, 11, FRAME * LIMIT * 0.9);
-check('frames under 75% of a frame: fine', sd.verdict() === '', sd.verdict());
+check('frames under a frame\'s time: fine', sd.verdict() === '', sd.verdict());
 sd = make(); run(sd, 11, FRAME * LIMIT * 1.1);
-check('frames just over 75% of a frame: too slow', sd.verdict() !== '', sd.verdict());
+check('frames just over a frame\'s time: too slow', sd.verdict() !== '', sd.verdict());
 
 // One slow frame in a hundred (a collection pause, a switched tab) does not move the median.
 sd = make();
@@ -28,8 +28,8 @@ check('one slow frame in a hundred is not too slow', sd.verdict() === '', sd.ver
 // Fast frames, but the computer made too few of them (the page was not given the time): behind real time.
 sd = make(); run(sd, 11, 4, FRAME / 0.7);
 check('fewer frames than real time (70%) with cheap frames: too slow, said in percent', /^\d+% of real time$/.test(sd.verdict()), sd.verdict());
-sd = make(); run(sd, 11, 4, FRAME / 0.95);
-check('95% of real time with cheap frames: fine', sd.verdict() === '', sd.verdict());
+sd = make(); run(sd, 11, 4, FRAME / 0.99);
+check('99% of real time with cheap frames: fine', sd.verdict() === '', sd.verdict());
 
 // A reset (the machine changed, the lab opened) starts the watch again.
 sd = make(); run(sd, 11, 20); sd.reset();

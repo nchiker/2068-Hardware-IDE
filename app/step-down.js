@@ -7,8 +7,8 @@
 // median is above LIMIT of one real frame, or when the frames made in those seconds were under SHORT of what a real 2068 makes
 // (the sound card asked for more than the computer gave). Nothing is decided before the watch has had its seconds.
 
-export const LIMIT = 0.75;            // of one frame's time: a frame that takes more leaves too little for the keys and the screen
-export const SHORT = 0.9;             // of real time: fewer frames than this a second is a machine that is behind
+export const LIMIT = 1.0;             // of one frame's time: a frame dearer than the time it has cannot be kept up (a Pi 400 at 4x idle is about 0.7, a heavy program more)
+export const SHORT = 0.97;            // of real time: fewer frames than this a second is a machine that is behind
 export const WATCH_SECONDS = 10;
 export const SLOWER = { 8: 4, 4: 2, 2: 1 };
 

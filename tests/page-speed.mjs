@@ -50,14 +50,14 @@ const at8 = await rate(5000);
 check('at 8x the page still keeps real time (stock ROM waiting)', at8 > 0.95 && at8 < 1.05, `${(at8 * 100).toFixed(1)}%, ${(await browser.evaluate('lab.spare')).toFixed(1)}x to spare`);
 
 // A computer too slow for 8x steps down for this visit only: the choice is kept, and is what a reload brings back.
-await browser.evaluate('lab.pretendCostMs = 14');            // every frame looks 14 ms dearer: 8x is then too much, as on a Pi 400
+await browser.evaluate('lab.pretendCostMs = 20');            // every frame looks 14 ms dearer: 8x is then too much, as on a Pi 400
 check('too slow at 8x: the page steps down to 4x by itself', await browser.waitFor('lab.machine.bus.speed === 4', 40000));
 check('the step down is only this visit\'s: the choice is still 8x', await browser.evaluate('lab.slots.speed === 8 && lab.stepCap === 4'));
 check('the status says so', (await browser.evaluate(`document.getElementById('status').textContent`)).includes('running 4× (8× chosen'));
 await browser.evaluate('globalThis.oldPage = true');
 await browser.reload();
 check('after a reload the choice of 8x is back, not the step down', await browser.waitFor('!globalThis.oldPage && globalThis.lab && lab.slots.speed === 8 && lab.machine.bus.speed === 8 && lab.stepCap === null'));
-await browser.evaluate('lab.pretendCostMs = 14');
+await browser.evaluate('lab.pretendCostMs = 20');
 await browser.waitFor('lab.machine.bus.speed === 4', 40000);
 await choose('speed', '2');
 await choose('speed', '8');

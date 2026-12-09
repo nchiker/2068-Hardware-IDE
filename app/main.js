@@ -320,7 +320,7 @@ function tick(now) {
 // A speed this computer cannot hold (a Pi 400 at 8x) is stepped down, one step at a time, for this visit only (app/step-down.js):
 // the person's choice stays as it was and is what is saved. Looked at only while the machine is on screen and running as chosen:
 // not paused or held, not loading a tape, not hidden, not with the lab open (its drawing costs time the machine on its own would not).
-const labIsOpen = () => document.body.classList.contains('open');
+const labIsOpen = () => document.body.classList.contains('open') || document.body.classList.contains('labopen');   // the drawer, or F9 on the kiosk
 const watchingSpeed = () => !NOSTEP && !paused && !held && !tapePlaying() && !document.hidden && !TURBO && !labIsOpen() && sfx !== null && soundIsRunning(sfx)
   && machine.bus.base >= machine.bus.speed;
 function stepDownIfSlow() {
