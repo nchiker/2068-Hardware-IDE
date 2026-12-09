@@ -557,7 +557,7 @@ function openMachine(fileName, text, { save = true } = {}) {
     }
     applySlots(config.slots, []);
     reset();
-    if (save) chose();
+    if (save) chose(); else chosen = { ...config.slots };
     say(missing.length ? `Opened ${config.name}. ${RESTARTED} It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}. ${RESTARTED}`, missing.length > 0);
   });
 }
@@ -590,8 +590,8 @@ function chose() {
   saveSetup();
 }
 function saveSetup() {
-  if (!setupOn || second) return;
-  const config = makeConfig(machineName(chosen ?? settings.slots), chosen ?? settings.slots);
+  if (!setupOn || second || !chosen) return;       // only what the person chose or powered on as; never a demo's machine
+  const config = makeConfig(machineName(chosen), chosen);
   config.lab = { muted: settings.muted, joystick: settings.joystick, media: settings.media !== false };
   const text = configToText(config);
   saving = saving.then(async () => {
@@ -617,6 +617,7 @@ function takeSetup(config, choices) {
   if (paused) setPaused(false);
   applySlots(config.slots, []);
   applyLabChoices(choices);
+  chosen = { ...config.slots };
   reset();
 }
 async function fullMachine() {
@@ -732,7 +733,7 @@ function setLabOpen(on) {
   if (!document.body.classList.contains('appliance')) return;
   document.body.classList.toggle('labopen', on);
   $('f9-hint').hidden = true;
-  if (on) $('load').focus(); else returnKeyboard();
+  if (on) { releaseKeys(); $('load').focus(); } else returnKeyboard();
 }
 
 function wireControls() {
@@ -757,6 +758,11 @@ function wireControls() {
         returnKeyboard();
         setLabOpen(false);
       }
+      return;
+    }
+    if (document.body.classList.contains('appliance') && document.body.classList.contains('labopen')) {
+      // The lab is over the 2068: its keys are the lab's, even after a click on the picture. Esc closes it.
+      if (e.key === 'Escape') { e.preventDefault(); setLabOpen(false); }
       return;
     }
     if (joystickOn() && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }

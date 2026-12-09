@@ -56,9 +56,32 @@ check('F9 again hides it, and the pointer', !await shown('header') && !await sho
 await page.key('F9', 'F9');
 await page.key('Escape', 'Escape');
 check('Esc hides it too', !await shown('header') && !await shown('aside'));
+// while the lab is open its keys are the lab's, even after a click on the picture
+await page.key('F9', 'F9');
+check('links that leave the lab are not offered in the kiosk (keyword manual, speed page)', !await shown('#manual-link') && !await shown('a[href="app/speed.html"]'));
+const typedBefore = await page.evaluate(`lab.typedSince`);
+await page.click('#stage');
+await page.key('a', 'KeyA', { text: 'a' });
+check('a click on the picture, then a letter: the lab is still open and the 2068 got no key', await shown('aside') && (await page.evaluate(`lab.typedSince`)) === typedBefore);
+await page.key('Escape', 'Escape');
+check('Esc closes the lab even after a click on the picture', !await shown('header') && !await shown('aside'));
+await page.key('a', 'KeyA', { text: 'a' });
+check('and with the lab closed the letter goes to the 2068', (await page.evaluate(`lab.typedSince`)) === true);
 
 // ---- a choice is kept, and comes back with an empty browser store -------------------------------------------------
 check('nothing is written until something is chosen', saved() === null);
+// a demo's machine is never what sound, joystick or media then save: only the machine in force at power-on (or chosen)
+await page.key('F9', 'F9');
+await page.evaluate(`document.getElementById('tab-demos').click()`);
+await page.evaluate(`document.querySelector('[id^=demo-]').click()`);
+await sleep(500);
+if (await shown('#ask')) await page.click('#ask-yes');
+await sleep(500);
+const demoSlots = await slots();
+await page.click('#sound'); await sleep(500);
+check('power-on, a demo, then mute: what is kept is the full machine, not the demo\'s', saved() === null || (same(saved().slots, FULL) && saved().lab.muted === true), JSON.stringify(saved()?.slots) + ' demo: ' + JSON.stringify(demoSlots));
+if (saved()) rmSync(file);
+await reload();
 await page.key('F9', 'F9');
 await choose('speed', '2');
 await sleep(500);

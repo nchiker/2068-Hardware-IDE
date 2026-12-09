@@ -115,6 +115,22 @@ const mine = JSON.stringify({ format: 'ts2068-lab-machine', version: 1, name: 'M
     && (await answer.json()).kept === false && wrote.status >= 400, `${wrote.status}`);
   lost.stop();
 }
+{
+  // A folder that exists but is no mount point (the data partition is missing under the read-only system): not kept, no write.
+  const open = join(root, 'plain'); mkdirSync(open);
+  const unmounted = await startBridge(['--setup', join(open, 'setup.json'), '--setup-mount', open]);
+  const info = JSON.parse(await (await fetch(`${unmounted.url}pi/info`)).text());
+  const post = (text) => fetch(`${unmounted.url}pi/setup`, { method: 'POST', headers: { 'X-TS2068': '1', 'Content-Type': 'application/json', Origin: new URL(unmounted.url).origin }, body: text });
+  const wrote = await post(mine);
+  check('a folder that is not a mount point: says not kept, and writes nothing', info.setupKept === false && wrote.status >= 400 && !existsSync(join(open, 'setup.json')), `${wrote.status}`);
+  // JSON nested far too deep is a refusal, not a crash.
+  const nest = (n) => '['.repeat(n) + ']'.repeat(n), deep = nest(2000), deeper = nest(40000);
+  const refused = await fetch(`${bridge.url}pi/setup`, { method: 'POST', headers: { 'X-TS2068': '1', 'Content-Type': 'application/json', Origin: new URL(bridge.url).origin }, body: deep }).catch(() => null);
+  check('JSON nested too deep (setup) is refused', refused?.status === 400, `${refused?.status}`);
+  const sync = await fetch(`${bridge.url}pi/sync`, { method: 'POST', headers: { 'X-TS2068': '1', 'Content-Type': 'application/json', Origin: new URL(bridge.url).origin }, body: deeper }).catch(() => null);
+  check('JSON nested too deep (pins) is refused with 400, the bridge goes on', sync?.status === 400 && (await fetch(`${bridge.url}pi/info`)).ok, `${sync?.status}`);
+  unmounted.stop();
+}
 bridge.stop();
 rmSync(root, { recursive: true, force: true });
 done();

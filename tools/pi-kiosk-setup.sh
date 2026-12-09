@@ -15,7 +15,7 @@ FILES_AT=/mnt/ts2068-files                  # pi/labwc/autostart names the same 
 FILES_LABEL=TS2068FILES
 # The working card's groups; those the image does not have are left out and named.
 GROUPS_WANTED="adm dialout cdrom audio video plugdev games users netdev gpio i2c spi render input lpadmin"
-PACKAGES="labwc chromium foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg"
+PACKAGES="labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg"
 BOOT_WORDS="overlayroot=tmpfs quiet loglevel=3 logo.nologo vt.global_cursor_default=0 systemd.show_status=false consoleblank=0 splash plymouth.ignore-serial-consoles"
 MODULES_CONF=/etc/initramfs-tools/conf.d/ts2068-build
 POLICY=/usr/sbin/policy-rc.d

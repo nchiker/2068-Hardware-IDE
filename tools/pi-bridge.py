@@ -239,11 +239,15 @@ class Setup:
     pass is ignored there, so a bad file cannot lock anyone out. It is written under a temporary name, synced and renamed,
     so a pulled plug leaves the old file or the new one. Nothing here has run on a Pi 400."""
 
-    def __init__(self, path):
+    def __init__(self, path, mount=None):
         self.path = Path(path)
+        self.mount = Path(mount) if mount else None      # the data partition: its folder must be a mount point (STEP_T_PLAN.md)
         self.lock = threading.Lock()
 
     def kept(self):
+        # Under the read-only system an unmounted data folder is only memory: writing there would look kept and be gone at power-off.
+        if self.mount is not None and not os.path.ismount(self.mount):
+            return False
         return self.path.parent.is_dir() and os.access(self.path.parent, os.W_OK | os.X_OK)
 
     def read(self):
@@ -257,6 +261,8 @@ class Setup:
 
     def write(self, data):
         with self.lock:
+            if not self.kept():
+                raise OSError(errno.EROFS, 'the settings partition is not there')
             temporary = self.path.with_name(self.path.name + '.tmp')
             try:
                 with open(temporary, 'wb') as out:
@@ -380,7 +386,7 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
                     return self.reply(400, {'error': 'a setup is an object'})
                 setup.write(data)
                 return self.reply(200, {})
-            except (ValueError, UnicodeDecodeError):
+            except (ValueError, UnicodeDecodeError, RecursionError):     # RecursionError: JSON nested too deep
                 return self.reply(400, {'error': 'bad request'})
             except OSError as error:
                 return self.reply(507 if error.errno in (errno.ENOSPC, errno.EDQUOT) else 500, {'error': f'{errno.errorcode.get(error.errno, "error")}'})
@@ -494,8 +500,8 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
                 if not isinstance(client, str) or not isinstance(changes, list):
                     raise ValueError('bad request')
                 answer = bridge.sync(client, changes, state)
-            except (ValueError, KeyError, TypeError) as error:
-                return self.reply(400, {'error': str(error)})
+            except (ValueError, KeyError, TypeError, RecursionError) as error:
+                return self.reply(400, {'error': str(error)[:100]})
             except Exception as error:          # the pin library refused, e.g. a pin another program holds
                 bridge.release()
                 return self.reply(500, {'error': f'pins: {error}'})
@@ -514,6 +520,7 @@ def main():
     parser.add_argument('--open', action='store_true', help='open the app in the browser')
     parser.add_argument('--net', action='store_true', help="let the 2068 use the network (UDP port 20680 for other machines)")
     parser.add_argument('--files', type=Path, help="the folder for the 2068's c: files (on the Pi: the small FAT partition)")
+    parser.add_argument('--setup-mount', type=Path, help="with --setup: the folder that must be a mount point (the data partition) for the setup to count as kept")
     parser.add_argument('--setup', type=Path, help="the Pi: the file the setup chosen in the lab is kept in (the starting setup is pi/full.ts2068.json until one is chosen)")
     args = parser.parse_args()
     if args.gpio:
@@ -539,7 +546,7 @@ def main():
             link = pi_net.Link()
         except OSError as error:
             print(f'network: port {pi_net.LINK_PORT} cannot be used ({error.strerror}); other machines are not reached', flush=True)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link, Setup(args.setup) if args.setup else None))
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link, Setup(args.setup, args.setup_mount) if args.setup else None))
     threading.Thread(target=bridge.watch, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_address[1]}/'
     print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   network: {"ON" if args.net else "off"}   (Ctrl+C stops it)', flush=True)

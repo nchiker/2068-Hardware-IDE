@@ -167,6 +167,9 @@ td:last-child { color: var(--warn); }
 body.appliance:not(.labopen) header, body.appliance:not(.labopen) aside, body.appliance:not(.labopen) #status, body.appliance:not(.labopen) #keys { display: none; }
 body.appliance:not(.labopen) #stage { margin: 0; }
 body.appliance { background: #000; }
+/* the kiosk's one window is the lab: links that leave it (a new window, another page) are not offered */
+body.appliance #manual-link, body.appliance a[href="app/speed.html"] { display: none; }
+body.appliance .hint:has(#manual-link), body.appliance .hint:has(a[href="app/speed.html"]) { display: none; }
 body.appliance:not(.labopen) footer:not(:has(#message.error)) { display: none; }
 body.appliance:not(.labopen), body.appliance:not(.labopen) * { cursor: none; }   /* no pointer on the prototype machine */
 #f9-hint { position: absolute; right: 12px; bottom: 10px; margin: 0; padding: 4px 10px; background: #000b; color: #fff; font: 600 15px/1.2 system-ui, sans-serif; border-radius: 4px; pointer-events: none; }

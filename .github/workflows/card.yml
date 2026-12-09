@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release name for the draft, such as card-2026-12-10 (letters, digits, dot, dash, underscore)"
+        description: "Release name for the draft, such as card-2026-12-10 (starts with card-, then letters, digits, dot, dash, underscore)"
         required: true
         type: string
 
@@ -34,8 +34,12 @@ jobs:
       TAG: ${{ inputs.tag }}
     steps:
       - name: Check the release name
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ $TAG =~ ^[A-Za-z0-9._-]{1,60}$ ]] || { echo "the release name may hold only letters, digits, . _ - (60 at most)"; exit 1; }
+          [[ $TAG =~ ^card-[0-9A-Za-z._-]{1,50}$ ]] || { echo "the release name starts with card- and may then hold only letters, digits, . _ - (50 at most)"; exit 1; }
+          # A name already used as a tag is refused (a release made over it would move or reuse it).
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then echo "the tag $TAG exists already: choose another name"; exit 1; fi
 
       # Actions are pinned by commit (the tag is in the comment).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -59,12 +63,13 @@ jobs:
 
       - name: Build the image
         run: |
-          # The work folder is inside the checkout, on the same disk as the results, so nothing is copied at the end.
+          # The work folder is outside /home (the home folder's name is searched for in the image), on a disk with room.
           # Limits are guesses (peak use is about 9 GB: not measured).
-          mkdir -p out/work
+          df -h /mnt /var/tmp "$PWD"
+          sudo mkdir -p /mnt/ts2068-work
           TS2068_NODE="$(command -v node)"
           export TS2068_NODE
-          sudo --preserve-env=TS2068_NODE bash tools/pi-image-build.sh --work "$PWD/out/work" --work-free-gb 10 --out-free-gb 2
+          sudo --preserve-env=TS2068_NODE bash tools/pi-image-build.sh --work /mnt/ts2068-work --work-free-gb 10 --out-free-gb 2
           ls -l out/pi-image
 
       - name: Check the image
@@ -98,4 +103,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Card image $TAG (draft)" --notes-file release-notes.md release/*
+          gh release create --repo "$GITHUB_REPOSITORY" -- "$TAG" --draft --target "$GITHUB_SHA" --title "Card image $TAG (draft)" --notes-file release-notes.md release/*

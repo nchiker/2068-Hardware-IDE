@@ -2,4 +2,7 @@ XKB_DEFAULT_MODEL=pc105
 XKB_DEFAULT_LAYOUT=us
 XKB_DEFAULT_VARIANT=
 XKB_DEFAULT_OPTIONS=srvrkeys:none
+# labwc itself shows no pointer (a transparent theme); Chromium is started with a visible one (autostart), so the lab has one.
+XCURSOR_THEME=blank
+XCURSOR_PATH=/boot/firmware/2068-Hardware-IDE/pi/cursors
 XCURSOR_SIZE=24

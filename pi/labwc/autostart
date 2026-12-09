@@ -19,6 +19,14 @@ sleep 2
 # Debugging for the trial kit (tools/pi-kit.mjs): on only while this file, kept in memory, exists. A power cycle ends it.
 DEBUG=""
 [ -e "${TS2068_DEBUG_FLAG:-/run/ts2068-debug}" ] && DEBUG="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
-chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
+# The pointer: labwc's theme is the transparent one (environment); Chromium gets a visible one so the lab shows a pointer
+# while it is open (the page hides it otherwise). Which themes the card has is not known: the first found is used.
+# NOT tried on a Pi 400.
+CURSOR_THEME=""; CURSOR_DIR=/usr/share/icons
+for t in Adwaita PiXflat DMZ-White Bibata-Modern-Classic; do
+  if [ -d "/usr/share/icons/$t/cursors" ]; then CURSOR_THEME=$t; break; fi
+done
+if [ -n "$CURSOR_THEME" ]; then XCURSOR_THEME=$CURSOR_THEME XCURSOR_PATH=$CURSOR_DIR; export XCURSOR_THEME XCURSOR_PATH; fi
+( chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
   --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk \
-  "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &
+  "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 ) &
