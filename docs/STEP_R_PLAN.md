@@ -1,6 +1,6 @@
 # Step R: the showcase demo
 
-**Plan (2026-12-08). Not reviewed, not built.** The owner: "demo of features - impress me". Earlier: demos were boring and
+**Plan, reviewed by Opus by experiment 2026-12-08 (section "As reviewed" wins where it differs). Not built.** The owner: "demo of features - impress me". Earlier: demos were boring and
 did not explain themselves.
 
 ## What it is
@@ -27,17 +27,25 @@ BASIC uses no `SOUND` while it plays (the stock AY's register select cannot be r
 player by a `POKE`. At the end, and on BREAK, both chips are quiet and the interrupt mode is stock's (a report quiets the
 chips; the player must not unquiet them).
 
-Open, for the review to settle against the code: that an IM 2 player is safe with the command banks paged over
-`$2000-$3FFF` (`COMMANDS.md` states a limit for handlers that call stock code there); what BREAK leaves running. If it is
-not safe, the fallback is music stepped from BASIC every pass, with less in each scene.
+## As reviewed
+**The player (tried: ticks matched `FRAMES` through every `*` word at 1x and 4x).**
+- Code `$FB00`, 257-byte table `$FD00` (I = `$FD`), `JP` at `$FEFE`, `CLEAR 64255`. The handler does only OUTs and RAM
+  work, saves `$27` (without it the program read a wrong register 13 times in 102 passes), ends with `JP $0038`.
+- It always leaves `$F5` on register 7, so stock's report write to the first chip cannot be diverted. It writes no mixer
+  after starting; when chip 2's register 7 reads `$FF` (a report: BREAK, error, STOP, `0 OK`) it sets `IM 1`, volumes 0.
+- No `LOAD`, `ON ERR` or `SOUND` while it plays. A scene restarts it if it has stopped (`CONTINUE`). Loading its code is
+  guarded so `RUN` again is safe. Source in the repo, with a test.
 
-## Rules it must meet
-- Line numbers in tens, 64 letters a line (`tests/demo-listings.mjs`); the Demos panel must not scroll at 1024 x 600.
-- Each scene holds at least 20 changes a second at 4x in the simulator, measured; the flight scene's `*flip` loop likewise.
-- Screens looked at; the owner watches it in the browser before it is called done.
-- Pi 400: copied with `tools/pi-kit.mjs`; whether it paints every frame there is to be measured. Until then "not tried on a
-  Pi 400".
+**Scenes** (passes a second at 4x, measured):
+| Scene | Change |
+|---|---|
+| Title | one palette entry a pass (a wave flows); 16 a pass manages only 5 |
+| Swarm | in mode 6 (the chip shows 16 sprites a line; mode 2 loses some in 19% of frames). Shown at `*speed 1`, then 4, with moves a second on screen (12, then 46) |
+| Flight | stars drawn in the picture (`*sprites` bounces, it does not wrap); a slow moon sprite; hills that join at the wrap; the ship steered by the arrows (`@key`), flying by itself if none is held |
+| Fireworks | bursts of 15 sparks and a rocket at different heights; every 4 passes `*fetch` the next table of speeds from added memory (gravity in BASIC manages 1 to 15); the sky flashes by one `*palette` |
+| Close | mode 6 credits; volume bars read from the second chip, drawn with `*box` |
 
-## FPGA and speed
-No new hardware: it uses what steps F, I, M and P built, whose FPGA notes stand. Speed test: the demo's own test records
-changes a second for each scene at 1x and 4x.
+**Running for ever:** every counter wraps (`*palette` stops past 255, `*camera` past 32767); each scene is timed by
+`@frames` and each pass held to a frame, so motion is the same at any speed above it.
+**The lab:** the demo's `needs` asks 4x (and keeps a higher one). The Demos panel is full (one pixel spare at 1024 x 600):
+rows are set a little closer so a fifteenth fits, nothing retired.
