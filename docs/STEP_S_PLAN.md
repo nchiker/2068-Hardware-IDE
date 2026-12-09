@@ -1,6 +1,6 @@
 # Step S: window input, network `INKEY$ #`, printing to a file
 
-**Plan (2026-12-08). Owner: "yes to all four, build it". Facts and sizes: `STEP_S_STUDY.md`.** No new hardware, no new
+**Plan, reviewed by Opus 2026-12-08 (section "As reviewed" wins). Owner: "yes to all four, build it". Facts and sizes: `STEP_S_STUDY.md`.** No new hardware, no new
 word, no stock ROM change, no new door. Only cases that report J or wait today change.
 
 ## Decided (owner, 2026-12-08)
@@ -35,3 +35,28 @@ Docs: `COMMANDS.md`, manual. "Not tried on a Pi 400" until it is.
 No new hardware, so no new FPGA note: the same bank code runs on the keyboard, windows, storage and network parts already
 there. The Network demo may use `INKEY$ #` only if it gets better by it; no new demo (the Demos list is full). Speed: the
 cost of one empty `INKEY$ #4` and of one `LPRINT` line to `m:`, in the tests.
+
+## As reviewed (seen in the simulator by the reviewer)
+**Window typing**
+- Only codes 32-127, DELETE, ENTER and `STOP` reach stock's editor. CAPS LOCK toggles (FLAGS2 bit 3). Everything else is
+  "none yet" (cursor keys, EDIT, EXTEND, GRAPHICS, video keys, keywords would break the line or the echo). Limit: no
+  keywords.
+- The driver sets FLAGS bit 3 (L mode) at every ask, or letters arrive as keywords.
+- DELETE at the start of the line is swallowed (else C Nonsense). Start: WORKSP+1 for a string without `LINE`, else WORKSP.
+  A `"` is refused in a string without `LINE`.
+- `STOP` typed on an empty line gives H (send code 10). BREAK types a space, as stock does.
+- ENTER echoes a new line; the cursor is drawn once and erased before ENTER or STOP.
+- Erase (8, space, 8) was right across the wrap and after scrolling. Limits: text scrolled off does not come back; the
+  cursor in the last cell scrolls one character early.
+- `MOVE #window TO ...` stays J (it would record keys until BREAK).
+- F2 is tight (226 bytes before the gate with the trial): use the space above the gate if the far call reaches it.
+
+**Telling `INKEY$` from `INPUT`:** FLAGX bit 5 stays set after `ON ERR` traps an error in an input wait. Also require the
+word at (ERR_SP) to be `$0BE5` (stock's editor).
+
+**Network `INKEY$`:** wait for the part's busy bit to clear before looking for bytes, and leave no receive pending that
+keeps it busy: test `PRINT #4` and `CLOSE #4` straight after an empty `INKEY$ #4`, two machines, with a part that
+answers late.
+
+**Printing:** compare both bytes of the stream's entry with 16. Docs: `COPY` still goes to the printer; use `"c:+log"`;
+close it (`NEW` leaves 0 bytes).
