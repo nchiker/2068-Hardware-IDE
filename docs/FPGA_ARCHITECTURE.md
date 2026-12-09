@@ -7,7 +7,7 @@ says so. Not tried on a Pi 400. The main session has not rechecked it.
 Marks on every claim:
 - **V** read in a file of this project (file:line) or the Technical Manual (`TM:line`,
   `~/Projects/LeapG/docs/TS2068_Technical_Manual.txt`).
-- **C** computed here. The arithmetic is shown. Script: `/tmp/claude-1000/s/937163864982/scratchpad/fpga/calc.mjs`.
+- **C** computed here. The arithmetic is shown. Script: `<scratch folder>`.
 - **I** estimate or judgement. Chip and board facts are **from memory, not checked against a datasheet**, and are all I.
 
 Section 6 holds suggestions for the owner. None of them is a decision.

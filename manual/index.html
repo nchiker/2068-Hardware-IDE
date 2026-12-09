@@ -30,7 +30,8 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <nav class="toc" id="top">
 <b>Contents</b><br>
 <a href="#how">How to read</a>
-<a href="#start">Getting started</a><br>
+<a href="#start">Getting started</a>
+<a href="#lab">Using the lab</a><br>
 <b>Commands:</b>
 <a href="#mode">*MODE</a>
 <a href="#palette">*PALETTE</a>
@@ -114,6 +115,15 @@ Every example and every report here was run in the simulator for this page. The 
 <pre>*MODE 2
 PRINT "HELLO"
 *MODE 0</pre>
+
+<h2 id="lab">Using the lab</h2>
+<ul>
+<li><b>F9</b> moves between the 2068 and the lab's buttons and menus; <b>Esc</b> goes back to the 2068. On the Raspberry Pi kiosk F9 shows the whole lab over the 2068 and F9 or Esc hides it; the mouse pointer shows only while the lab is open.</li>
+<li><b>Machine</b> tab: ROM, processor speed (1x, 2x, 4x, 8x), memory, video and extras. What you choose is kept; on the Pi it is kept on the card and the machine starts that way next time. If the computer cannot run the speed at full speed (a Pi 400 at 8x), the lab steps down to the next speed after a few seconds and says so.</li>
+<li><b>Volume:</b> the slider beside <b>Sound on</b>. It is kept with your choices.</li>
+<li><b>Demos</b> tab: each demo fits the machine it needs, restarts it and explains itself on the screen.</li>
+<li><b>System</b> tab (Pi card image only): Network (join Wi-Fi) and Update (check for a newer lab). Not tried on a Pi 400 yet.</li>
+</ul>
 
 <h2 id="commands">Commands</h2>
 

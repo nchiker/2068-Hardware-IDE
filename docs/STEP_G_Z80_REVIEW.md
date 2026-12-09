@@ -143,7 +143,7 @@ With it, 50 changed hidden numbers give the same result as before G. Or leave th
 
 ## Checked and found right
 
-All scratch files are in `/tmp/claude-1000/s/937163864982/scratchpad/greview/t/`.
+All scratch files are in `<scratch folder>`.
 
 - `tests/fast-numbers.mjs` on the snapshot: 155 checks, 0 failed.
 - **The takes against stock, register by register** (`a-takes.mjs`, `a2-detail.mjs`): 7,224 comparisons in F0 and F2.
@@ -181,5 +181,5 @@ All scratch files are in `/tmp/claude-1000/s/937163864982/scratchpad/greview/t/`
 - **The build**: the sjasmplus listing of F2 matches the source; both snapshots build to their own `roms/commands.bin`.
 
 Scratch tests by name: `c-room.mjs`, `d-memory.mjs` (M1); `j-poked.mjs` (L1); `n-fix.mjs`, `o-speed.mjs` (the fixes,
-in the copy `/tmp/claude-1000/s/937163864982/scratchpad/greview/fix/`); `e-poison.mjs` (audit table); `h-65536.mjs`;
+in the copy `<scratch folder>`); `e-poison.mjs` (audit table); `h-65536.mjs`;
 `l-live.mjs`; `i-bankin.mjs`, `m2.mjs` (interrupts).

@@ -9,8 +9,8 @@ Everything was run on a copy of commit `9687ea7` (`git archive` into the scratch
 repo was neither read nor touched. No file in the repo was changed but this one. Not tried on a Pi 400.
 
 Marks: **V** = shown by a scratch test that was run (its output is given); **I** = by reading only.
-Scratch tests: `/tmp/claude-1000/s/937163864982/scratchpad/freview/<name>.mjs`, run as `node <name>.mjs` from that folder
-(they import from `/tmp/claude-1000/s/937163864982/scratchpad/freview/snap/`, the copy of `9687ea7`).
+Scratch tests: `<scratch folder>`, run as `node <name>.mjs` from that folder
+(they import from `<scratch folder>`, the copy of `9687ea7`).
 
 **Verdict: no HIGH finding. 2 MEDIUM, 5 LOW.** The latch, the display and the touch pass held up against two fuzz tests
 (section "Checked and found right"). The two MEDIUM findings are both about a guarantee the docs give that the code

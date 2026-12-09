@@ -15,7 +15,7 @@ two cosmetic points.
 - `programs`, `rom-compare`, `rom-compare-video` (through `tests/run.mjs`) were skipped by the runner: they passed at
   19:27-19:30 (after 020e935), and nothing they use has changed since. I4 changed no core file.
 - `buildCommands(homeRom)` is byte for byte `roms/commands.bin` (`sound-cmd` tests the fresh build, so this matters).
-- Throwaway probes (`/tmp/claude-1000/s/882323308445/scratchpad/probe1.mjs` to `probe4.mjs`):
+- Throwaway probes (`<scratch folder>` to `probe4.mjs`):
   - Stored and run: `*sound 2,8,1 ;9,2`, `*sound 2,8,1; 9,2`, `*sound 2,8,(1);9,(2)`, `*sound 2 , 8 , 1 ; 9 , 2`,
     `*sound 2,8,1: *sound 2,9,3`. All write R8 and R9 correctly.
   - `*sound 2,8,q` gives `2 Variable not found`; the next `*sound` works. `*sound 2,8,"a"` is refused when entered.

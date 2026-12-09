@@ -38,6 +38,11 @@ header {
 .group button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .group button:last-child { border-radius: 0 6px 6px 0; }
 .group button:only-child { border-radius: 6px; }
+.group button#starting-setup { width: auto; padding: 0 12px; }
+a.linkbutton { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--button); color: inherit; text-decoration: none; }
+a.linkbutton:hover { background: var(--line); }
+body.appliance #manual-top { display: none; }
+#volume { width: 84px; flex: none; margin: 0 6px; accent-color: var(--accent); }
 button, select { font: inherit; color: inherit; background: var(--button); border: 1px solid var(--edge); border-radius: 6px; padding: 0 6px; height: 30px; min-width: 0; }
 button { cursor: pointer; white-space: nowrap; }
 button:hover { background: var(--line); }
@@ -192,7 +197,8 @@ body.appliance #second-machine { display: none; }          /* a second window ca
 #net-wifi { display: flex; flex-direction: column; gap: 5px; }
 #net-wifi .row.net { height: 24px; }
 body.has-system #tabs { padding: 0 6px; gap: 2px; }
-body.has-system .tabs button { font-size: 10.5px; padding: 0; }
+body.has-system .tabs button { font-size: 11px; padding: 0 2px; min-width: max-content; }
+body.has-system aside { width: 380px; }     /* nine tabs: the Pi's own font is wider, and no word may be cut */
 #net-join { display: flex; flex-direction: column; gap: 5px; }
 
 /* the System tab's two screens, and the Update screen */

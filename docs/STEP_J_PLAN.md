@@ -136,7 +136,7 @@ The stand-in (section 8) put the bank's code in RAM, so these are still unproven
 stays accepted, but the documented spelling is `@name` (stock's `PI` way). The owner should see this.
 
 ### The proof
-Throwaway, not kept in the project: `/tmp/claude-1000/s/882323308445/scratchpad/` (`fn.asm`, `proof.mjs`,
+Throwaway, not kept in the project: `<scratch folder>` (`fn.asm`, `proof.mjs`,
 `proof2.mjs`, `proof3.mjs`). A JavaScript door watched `$2AAD`, `$2AB0` and `$0008` and showed `JP $F800` at `$0008`
 as door 1 does; at `$F800` in RAM, Z80 code played the bank (`@speed` = 7, `@add(a,b)`, `@boom` = report B). Stock ROM
 unchanged, lines typed with real keys. Results:
@@ -270,7 +270,7 @@ state, later"). **What the owner gives up:** on a machine with the new hardware,
    capitals only when checking, `fnnothing` restoring `CH_ADD`, `@speed` from register `$08`, the error exits, `$27`
    kept (tested), `RELIED_ON` for `$2AAB` and `$2AD0` (bytes V).
 
-Throwaway copy (not in the project): `/tmp/claude-1000/s/321698088272/scratchpad/proj` (`core/command-hw.js` with a
+Throwaway copy (not in the project): `<scratch folder>` (`core/command-hw.js` with a
 `PROOF` counter, `rom-ext/commands/functions.inc`, `tests/commands.mjs`, `tests/scratch-reentry.mjs`).
 
 ## 10. As built (builder, 2026-12-06)

@@ -451,8 +451,7 @@ output (two lines per 2068 line), memory timing.
 
 ## 6. The Pi 400 form
 The simulator in the Pi's browser, started from the SD card, with the bridge for pins, storage folder and network.
-Every feature must work; top speeds and mode 6 with sprites may need an FPGA. **Not tried on a Pi 400.** Buy one
-before step D.
+Every feature must work; top speeds and mode 6 with sprites may need an FPGA. Tried on a Pi 400: the kiosk with the F9 lab at 4x, the speed test (2026-12-02) and the demos. **Not tried:** the helper, the Network screen, updates, real pins. The owner has one.
 
 ## 7. Build order
 1. Shared fixes: door part (2.3), bank numbers and `isVideo`, register map, start-up resets for every part.

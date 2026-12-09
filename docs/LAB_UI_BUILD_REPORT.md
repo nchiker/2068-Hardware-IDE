@@ -109,7 +109,7 @@ SCREENSHOTS
 - Looked at: dark 1024x600 sheet (machine, demos, memory, video, pi, compare), dark 1366x768, and dark and light of the Video tab at 1024x600, 1366x768, 800x600 and 390x740.
 - Found and fixed: a palette that did not render at all, a clipped cost line, a wrapped "Compare with" label.
 - Not looked at again after the last fix: light mode in all tabs; the other sizes (1920, 1280, 941, 800, 390 drawer) were only checked by the tests; the 900 More menu; the long-error and start-failure shots.
-- All in /tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905-4dc1-ac99-fce464274ff2/scratchpad/newui/s/ (copied from out/ui/ after the last layout run, including start-failure.png, long-error-390.png, picture-tape.png), e.g. a.png, dark-1024x600-look-video.png, light-390x740-drawer-machine.png.
+- All in <scratch folder> (copied from out/ui/ after the last layout run, including start-failure.png, long-error-390.png, picture-tape.png), e.g. a.png, dark-1024x600-look-video.png, light-390x740-drawer-machine.png.
 - Sharpness crops, 4× enlarged: .../newui/crop-1024x600.png and .../newui/crop-1366x768.png.
 
 SHARPNESS RESULT

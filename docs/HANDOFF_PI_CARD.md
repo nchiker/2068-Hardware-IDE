@@ -25,7 +25,7 @@ The owner has not said to start. They may be away for a while.
   never commit or copy it out.
 
 ## Reaching the working Pi
-`ssh -i ~/.ssh/ts2068_pi_ed25519 biscuit@ts2068.local`. Read-only system; the lab is on `/boot/firmware`.
+`ssh` with the kit's key to the Pi (`--pi USER@HOST`). Read-only system; the lab is on `/boot/firmware`.
 
 ## FPGA board (owner, 2026-12-07)
 A **Tang Nano 20K** is on the way: the first prototype `FPGA_BOARD_CHECK.md` recommends (checked 2026-12-06; do not

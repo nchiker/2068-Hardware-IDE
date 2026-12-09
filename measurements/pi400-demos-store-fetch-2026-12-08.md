@@ -84,5 +84,5 @@ Not judged by this run: the picture on the monitor, the sound as heard, the keys
 - The two "look" rows: New colours had 1 ms of sound cut (0 the day before). Files on c:'s 404s are the demo asking for
   files not yet in the Pi's folder; its last screen shows it ran to the end.
 - Typed afterwards with key events through debugging (not the Pi's keyboard):
-  `DIM n$(32): LET n$="CHARLIE": *store 0,0,n$` gave 0 OK; `LET n$="": *fetch 0,0,n$: PRINT n$` printed CHARLIE.
+  `DIM n$(32): LET n$="(a seven-letter name)": *store 0,0,n$` gave 0 OK; `LET n$="": *fetch 0,0,n$: PRINT n$` printed the name.
 - The owner watched "Added memory" and had no issue with its length.

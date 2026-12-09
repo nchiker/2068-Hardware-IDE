@@ -131,7 +131,10 @@ export function initSound(framesPerSecond, onDone) {
                 }
             };
 
-            sfx.node.connect(context.destination);
+            // This project's addition (volume): the output goes through one gain node.
+            sfx.gain = context.createGain();
+            sfx.node.connect(sfx.gain);
+            sfx.gain.connect(context.destination);
             sfx.node.port.postMessage({
                 type: "queue-samples",
                 low: sfx.lowSamples,
@@ -252,6 +255,10 @@ export function setSoundStereo(sfx, on) {
  * @param {Sfx} sfx
  * @param {boolean} on
  */
+export function setSoundVolume(sfx, level) {            // this project's addition: 0 to 1
+    sfx.gain.gain.value = Math.min(1, Math.max(0, level));
+}
+
 export function setSoundMuted(sfx, on) {
     sfx.node.port.postMessage({type: "mute", on});
 }

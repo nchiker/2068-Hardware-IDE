@@ -3,7 +3,7 @@
 Reviewer: Opus, 2026-12-06. Read: the committed diff, `docs/STEP_I_PLAN.md`, `core/hwregs.js`, `core/doors.js`,
 `core/bus.js` (`watchFetches`), `core/tsrun/ay.js` (`ayReadReg`), the worklet, the stock listing around `$0EC8`
 (Technical Manual, page 152). Run: `tests/sound2.mjs` (27 pass), `tests/sound2-mix.mjs` (7 pass), and one throwaway
-script (`/tmp/claude-1000/s/882323308445/scratchpad/env.mjs`). Not run: `programs`, `rom-compare`, `sound2-speed`
+script (`<scratch folder>`). Not run: `programs`, `rom-compare`, `sound2-speed`
 (a builder is using the machine).
 
 **Nothing serious.** The stock machine is unchanged: every new line in `core/sound.js` sits behind `if (ay2)`, the

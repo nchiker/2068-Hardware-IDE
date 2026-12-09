@@ -35,7 +35,7 @@ paths were in temporary storage and are not saved. Neither tried a Pi 400.
 ## Review 1: use
 **UI review of commit e926891.** I ran it from a `git archive` snapshot in headless Chrome (Playwright's cached copy), served on localhost. I changed nothing in the repo. "Seen" means I observed it in that browser; "code" means I inferred it. The page logged no errors in normal use. The only error logged was from the startup failure I forced.
 
-S = `/tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905-4dc1-ac99-fce464274ff2/scratchpad/uishots`
+S = `<scratch folder>`
 
 ## Findings, worst first
 
@@ -140,14 +140,14 @@ S = `/tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905
 - Slider and palette editing, and detailed Leap typing.
 - I did not run the repo's tests.
 
-My driver scripts are in `/tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905-4dc1-ac99-fce464274ff2/scratchpad/uidriver`.
+My driver scripts are in `<scratch folder>`.
 
 ---
 
 ## Review 2: looks and layout
 **Visual and layout review of e926891.** I took 121 fresh screenshots in headless Chrome at 1× pixel density. They cover all seven sizes, light and dark, and every tab, with drawers open and closed at 940 px and below. I used two states: stock, and full (all parts fitted, test picture, Compare result). I looked at all of them as 28 combined sheets, mostly scaled down, plus three enlarged pixel crops. I changed nothing in the repo and did not run its tests.
 
-`V` = `/tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905-4dc1-ac99-fce464274ff2/scratchpad/vis`
+`V` = `<scratch folder>`
 
 ## Picture size (measured)
 

@@ -4,7 +4,7 @@ Kept as written by the reviewer, on commits `e926891..50274bf`. The main session
 the source (both hold) and corrected the runbook for finding 1. The rest is not re-checked. Its probe scripts were in
 temporary storage and are not saved. No code has been changed because of it yet.
 
-## Opus review of step D1 code (e926891..50274bf). Read-only. Nothing in the repo changed (git status is clean). My probe scripts are in /tmp/claude-1000/-home-charlie-day-Projects-2068-Hardware-IDE/6b7d7d00-e905-4dc1-ac99-fce464274ff2/scratchpad/opus-d1/
+## Opus review of step D1 code (e926891..50274bf). Read-only. Nothing in the repo changed (git status is clean). My probe scripts are in <scratch folder>
 
 **Verdict:** the D1 chip is sound. Modes 1 and 2 behave exactly as before. Command 7 really is stock `DRAWLN`. I found no correctness bug in modes 3-6 drawing. The findings are one small regression, two interface traps for D2 and D3, one gap in the FPGA note, and one display glitch.
 

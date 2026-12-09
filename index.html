@@ -23,10 +23,12 @@
     </div>
     <div class="group" id="view" role="group" aria-label="Sound, input and view">
       <button id="sound" aria-pressed="true">Sound on</button>
+      <input id="volume" type="range" min="0" max="100" step="10" value="100" aria-label="Volume" title="Volume">
       <button id="joystick" aria-pressed="false" title="Make the arrow keys and Space joystick 1">Joystick off</button>
       <button id="keys-button" aria-pressed="false" aria-controls="keys" title="Show what the PC keys do">Keys</button>
       <button id="fullscreen" title="Full screen. Where the browser allows it, shortcuts such as Ctrl+W then go to the 2068.">Full screen</button>
     </div>
+    <a id="manual-top" class="linkbutton" href="manual/index.html" target="_blank" title="Every * command and changed BASIC word, with examples (opens beside the lab)">Manual</a>
     <div class="group" hidden><button id="starting-setup" title="Forget what was chosen on this card and start as the full machine: * commands, 4x, 512K, SCLD 2, Pi hardware.">Starting setup</button></div>
     <div class="group"><button id="more" aria-pressed="false" aria-controls="view">More</button></div>
     <div class="group"><button id="lab-toggle" aria-pressed="false" aria-controls="panel">Lab</button></div>

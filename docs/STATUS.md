@@ -379,7 +379,7 @@
   the Pi too, using the receive path below.
 - **Getting results back from the Pi (works today):** on the computer, `python3 tools/receive.py` (30 minutes, one
   folder `inbox/`, not committed); on the Pi's browser open `http://<computer IP>:8099/`, paste, **Send**. The IP was
-  `192.168.8.219` on 2026-12-02 and may change. Or save a file and carry the USB drive back.
+  a home-network address (it changes). Or save a file and carry the USB drive back.
 - **The Pi 400 and its USB drive:** the drive holds Raspberry Pi OS 64-bit and the project in
   `/boot/firmware/2068-Hardware-IDE` (6.5 MB: no `.git`, `out`, `spike`, `test-data`, photos). It is a copy: **a code
   change needs re-copying to the drive** (`rsync -rt --no-perms` with the same excludes; the card's `bootfs` is FAT).

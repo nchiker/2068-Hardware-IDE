@@ -37,14 +37,14 @@ const say = (m, line, frames = 60) => enter(m, line, frames);
 
 { // the owner's lines, one after another on one machine
   const m = lab();
-  const first = say(m, '{DIM} n$(32): {LET} n$="CHARLIE": *store 0,0,n$', 100);
-  check('DIM n$(32): LET n$="CHARLIE": *store 0,0,n$ keeps 32 characters in bank 0', OK.test(first) && Buffer.from(added(m).subarray(0, 33)).toString('latin1') === 'CHARLIE'.padEnd(32) + '\0', first);
+  const first = say(m, '{DIM} n$(32): {LET} n$="ELEANOR": *store 0,0,n$', 100);
+  check('DIM n$(32): LET n$="ELEANOR": *store 0,0,n$ keeps 32 characters in bank 0', OK.test(first) && Buffer.from(added(m).subarray(0, 33)).toString('latin1') === 'ELEANOR'.padEnd(32) + '\0', first);
   const back = say(m, '{LET} n$="": *fetch 0,0,n$: {PRINT} "[";n$;"]"', 100);
   save(m, 'store', 'typed-1-fetched');
-  check('LET n$="": *fetch 0,0,n$: PRINT: the name is back', OK.test(back) && back.includes('[CHARLIE '), back);
+  check('LET n$="": *fetch 0,0,n$: PRINT: the name is back', OK.test(back) && back.includes('[ELEANOR '), back);
   const second = say(m, '{LET} n$="DAY": *store 0,32,n$: *fetch 0,0,n$: {PRINT} n$: *fetch 0,32,n$: {PRINT} n$', 100);
   save(m, 'store', 'typed-2-two-records');
-  check('a second record at 32: each comes back', OK.test(second) && second.includes('CHARLIE') && second.includes('DAY'), second);
+  check('a second record at 32: each comes back', OK.test(second) && second.includes('ELEANOR') && second.includes('DAY'), second);
 }
 
 { // each form

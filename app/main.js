@@ -18,7 +18,7 @@ import { createFilesPanel } from './files-panel.js';
 import { createSystem } from './system.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
-  setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
+  setSoundStateCallback, setSoundMuted, setSoundVolume, setSoundPaused,
 } from './tsrun/sound.js';
 
 const HOME_BYTES = 16384, EXROM_BYTES = 8192;
@@ -57,7 +57,7 @@ let roms, lab, held = false;              // held: the lab is using the processo
 let workMs = 0;                           // smoothed time one drawn frame takes to run
 const files = { cartridge: null, tape: null, homeRom: null, exRom: null };   // each { name, bytes }
 // network: the switch. Off at first, kept by the browser, and in no machine file: only the tick on the panel sets it.
-const settings = { muted: false, joystick: false, media: true, network: false, slots: stockConfig().slots };
+const settings = { volume: 100, muted: false, joystick: false, media: true, network: false, slots: stockConfig().slots };
 const stats = { frames: 0, samples: 0, audible: 0 };
 
 // One line at the bottom. A long one can be opened (click it) to grow upward over the picture; an error opens itself.
@@ -262,10 +262,16 @@ let last = performance.now(), owed = 0;
 const tapePlaying = () => machine.tape.state === 'playing';
 const tapeLine = () => (files.tape ? `${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})` : 'No tape. Load… takes one.');
 
+// A computer too slow for the speed chosen (a Pi 400 at 8x runs 0.8 of real time) must still answer a key. Frames run only here,
+// from the screen's refresh, and after the first one only while this refresh's FRAME_BUDGET_MS lasts: the rest of the time
+// goes to the keys, F9 and the drawing. The sound asks only through the queue it keeps (soundWantsFrame), never by running
+// frames itself (it did, and its calls piled up until the page stopped answering).
+const FRAME_BUDGET_MS = 9;
 function pump() {
   if (TURBO || paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
+  const start = performance.now();
   let n = 0;
-  while (n < MAX_CATCH_UP && soundWantsFrame(sfx)) { runFrame(); n++; }
+  while (n < MAX_CATCH_UP && soundWantsFrame(sfx) && (n === 0 || performance.now() - start < FRAME_BUDGET_MS)) { runFrame(); n++; }
   return n > 0;
 }
 
@@ -286,7 +292,8 @@ function tick(now) {
       owed = 0;
     } else {
       owed = Math.min(owed + elapsed * FRAME_HZ / 1000, MAX_CATCH_UP);
-      while (owed >= 1) { runFrame(); owed--; ran = true; }
+      const begun = performance.now();
+      while (owed >= 1 && (!ran || performance.now() - begun < FRAME_BUDGET_MS)) { runFrame(); owed--; ran = true; }
     }
   }
   if (ran) draw();
@@ -296,12 +303,27 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
+// A speed this computer cannot hold (a Pi 400 at 8x) is stepped down, one step at a time, after 3 seconds under 90% of real
+// time, and the lower speed is what is kept: a saved setup must never be one the machine cannot run.
+const SLOWER = { 8: 4, 4: 2, 2: 1 };
+let slowFor = 0;
+function stepDownIfSlow(percent) {
+  const running = !paused && !held && !tapePlaying() && !document.hidden && sfx && soundIsRunning(sfx) && !TURBO;
+  const lower = SLOWER[settings.slots.speed];
+  if (!running || !lower || machine.bus.base < machine.bus.speed || percent >= 90) { slowFor = 0; return; }
+  if (++slowFor < 6) return;                    // six looks, half a second apart
+  slowFor = 0;
+  const from = settings.slots.speed;
+  setSlots({ ...settings.slots, speed: lower }, () => { if (chosen) { chosen = { ...chosen, speed: lower }; saveSetup(); } say(`This computer cannot run ${from}× at full speed: now ${lower}×.`); });
+}
+
 let shownAt = 0, shownFrames = 0;
 const TAPE_WORDS = { ready: 'waiting', playing: 'loading…', blocked: 'loading…', done: 'finished', empty: 'empty' };
 function showStatus(now) {
   if (now - shownAt < 500) return;
   const speed = Math.round((stats.frames - shownFrames) / ((now - shownAt) / 1000) / FRAME_HZ * 100);
   shownAt = now; shownFrames = stats.frames;
+  stepDownIfSlow(speed);
   const parts = [];
   parts.push(paused ? 'Paused' : held ? 'Waiting while Compare runs' : tapePlaying() ? 'Loading…' : `${speed}%`);
   if (machine.bus.base < machine.bus.speed) parts.push(`${machine.bus.base}× of ${machine.bus.speed}×`);   // the speed register or a tape holds the CPU below the panel's speed
@@ -594,7 +616,7 @@ function chose() {
 function saveSetup() {
   if (!setupOn || second || !chosen) return;       // only what the person chose or powered on as; never a demo's machine
   const config = makeConfig(machineName(chosen), chosen);
-  config.lab = { muted: settings.muted, joystick: settings.joystick, media: settings.media !== false };
+  config.lab = { volume: settings.volume, muted: settings.muted, joystick: settings.joystick, media: settings.media !== false };
   const text = configToText(config);
   saving = saving.then(async () => {
     const response = await fetch(piUrl('setup'), { method: 'POST', headers: { ...SETUP_HEADERS, 'Content-Type': 'application/json' }, body: text });
@@ -605,11 +627,12 @@ function saveSetup() {
 // The sound, joystick and media choices that came with a setup.
 function applyLabChoices(choices) {
   settings.muted = choices?.muted === true;
+  settings.volume = Number.isFinite(choices?.volume) ? Math.min(100, Math.max(0, Math.round(choices.volume))) : 100;
   settings.joystick = choices?.joystick === true;
   settings.media = choices?.media !== false;
   joyAside = null;
   diskHost.setMedia(settings.media);
-  if (sfx) setSoundMuted(sfx, settings.muted);
+  if (sfx) { setSoundMuted(sfx, settings.muted); setSoundVolume(sfx, settings.volume / 100); }
   filesPanel?.showMedia?.();
   showSettings();
 }
@@ -703,6 +726,7 @@ function setPaused(on) {
 }
 
 function showSettings() {
+  $('volume').value = settings.volume;
   $('sound').textContent = settings.muted ? 'Sound off' : 'Sound on';
   $('sound').setAttribute('aria-pressed', String(!settings.muted));
   $('joystick').textContent = joystickOn() ? 'Joystick on' : 'Joystick off';
@@ -802,6 +826,11 @@ function wireControls() {
   });
   button('pause', () => setPaused(!paused));
   button('fullscreen', () => toggleFullScreen().catch((error) => say(`Full screen is not available: ${error.message}`, true)));
+  $('volume').addEventListener('input', () => {
+    settings.volume = Number($('volume').value);
+    if (sfx) setSoundVolume(sfx, settings.volume / 100);
+  });
+  $('volume').addEventListener('change', () => { store.set('settings', settings); saveSetup(); });   // kept when the slider is let go
   button('sound', () => {
     settings.muted = !settings.muted;
     if (sfx) setSoundMuted(sfx, settings.muted);
@@ -962,7 +991,7 @@ async function start() {
     applyQueueMarks(sfx, MAX_CATCH_UP);       // a margin that covers the device's bursts (see sound-margin.js)
     machine.sound.listen(sfx.context.sampleRate);
     setSoundMuted(sfx, settings.muted);
-    setSoundNeedCallback(sfx, () => { if (pump()) draw(); });
+    setSoundVolume(sfx, settings.volume / 100);
     setSoundStateCallback(sfx, () => { last = performance.now(); });
     resumeSound(sfx);
   });

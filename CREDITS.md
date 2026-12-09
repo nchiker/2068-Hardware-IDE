@@ -15,7 +15,7 @@ Adapted from TSRun:
 | File | From TSRun |
 |---|---|
 | `core/tsrun/ay.js`, `tape.js`, `dock.js` | the sound chip, the TAP/TZX player and the `.dck` reader, **copied unchanged** below a header (see `core/tsrun/README.md`) |
-| `app/tsrun/sound.js`, `sound.worklet.js` | playing the samples through the browser, **copied** below a header. `sound.worklet.js` is unchanged; `sound.js` has one marked addition (the invented second AY's channels are added to the first chip's) |
+| `app/tsrun/sound.js`, `sound.worklet.js` | playing the samples through the browser, **copied** below a header. `sound.worklet.js` is unchanged; `sound.js` has two marked additions (the invented second AY's channels are added to the first chip's; a volume: one gain node and `setSoundVolume`) |
 | `core/sound.js` | mixing and sample timing (its `renderAudioTo`, `ulaRunTo`, `setUlaLevel`) |
 | `core/tape-deck.js` | noticing a loader, and stopping the tape (its `noteTapeRead`, `stopTapeIfLoaderIdle`) |
 | `core/scld.js` | which memory each screen mode shows, flash and colour selection (its `paintScreenSpan`); the picture's geometry in `core/raster.js` also matches TSRun's |

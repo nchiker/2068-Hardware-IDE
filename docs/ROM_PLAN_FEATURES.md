@@ -145,7 +145,7 @@ machine from a HOME and an EXROM image [S `rig.mjs`], so a third ROM needs a rig
 - **CPU-timed [S]:** `BEEP` $0436 and loop `PARP` $03F3 (also key click and rasp); tape `x:W_TAPE`, `x:R_TAPE`, `x:LOAD`;
   delay at $09E7 (40,000 passes); direct printer waits by status port. Frame-counted: `PAUSE` $1FEB, key repeat, `FRAMES`.
 - **Design [G]:** one helper pair "go to 1x / restore" around beeper and tape, restoring on errors and BREAK; or the
-  hardware slows itself on port $FE use. Register $08 is designed, **not built** [P].
+  hardware slows itself on port $FE use. Register $08 is built (step H).
 - **Size:** 40-120 [G]. **Unknown:** other CPU-timed loops (run the suite at 8x and read every difference); key bounce
   and the long interrupt request above 1x (designed answer in `HARDWARE_CONTROL.md` [P]). Suite protects 1x only.
 
@@ -153,7 +153,7 @@ machine from a HOME and an EXROM image [S `rig.mjs`], so a third ROM needs a rig
 - **Today:** new keys press old combinations until bit 0 of `$24` is set [P], so **no ROM change is needed** to start.
 - **Native:** `K_SCAN` $02B0 (40 positions, at most two keys, special cases for the shifts), `UPD_K` $02E1, `KSTATE`
   (8 bytes), key tables from $0227 (may move only together), decoder to $03F2, `IN_K` $0C0E, `EDIT_K` $0A82; `BREAK`
-  $2009 reads the matrix itself [S]. Registers $20-$23 are in the draft, **not built** [P].
+  $2009 reads the matrix itself [S]. Registers `$20-$25` are built (step Q1); the native scan code in ROM is **not built** [P].
 - **Traps:** this runs in the interrupt: the handler must save and restore the chosen register `$27` [P], and the code
   must be reachable with any bank paged. **Size:** 200-400 [G]. **Unknown:** meaning of spare and function keys.
   Suite's real-key cases protect the stock keys.
