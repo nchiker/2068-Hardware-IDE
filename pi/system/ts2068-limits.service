@@ -1,0 +1,11 @@
+[Unit]
+Description=Cap the memory the folders held in RAM may take (the writable layer of the root, /tmp)
+After=local-fs.target
+Before=ts2068-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ts2068/limit-tmpfs
+
+[Install]
+WantedBy=multi-user.target

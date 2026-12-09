@@ -122,7 +122,7 @@ check('no account has a password', shadow.length > 0 && shadow.every((f) => f[1]
 const wanted = (unit) => statOf(`/etc/systemd/system/multi-user.target.wants/${unit}`) !== null;
 const masked = (unit) => statOf(`/etc/systemd/system/${unit}`)?.link === '/dev/null';
 const service = cat('/etc/systemd/system/ts2068-kiosk.service');
-check('the kiosk service is on, runs as the user, always restarts, picks the lab copy as root first and starts the launcher in the system', wanted('ts2068-kiosk.service') && service.includes('\nRestart=always\n') && service.includes('\nExecStartPre=+/usr/bin/python3 -I /usr/lib/ts2068/helper --pick\n') && service.includes(`\nUser=${USER}\n`) && service.includes('\nExecStart=/usr/lib/ts2068/start\n'));
+check('the kiosk service is on, runs as the user, always restarts, picks the lab copy as root first and starts the launcher in the system', wanted('ts2068-kiosk.service') && service.includes('\nRestart=always\n') && service.includes('\nExecStartPre=+/usr/bin/python3 -I /usr/lib/ts2068/helper --pick\n') && service.includes('\nExecStopPost=+/usr/lib/ts2068/end-session\n') && service.includes(`\nUser=${USER}\n`) && service.includes('\nExecStart=/usr/lib/ts2068/start\n'));
 const helperService = cat('/etc/systemd/system/ts2068-helper.service');
 check('the helper service is on, runs as root from the system', wanted('ts2068-helper.service') && helperService.includes('\nExecStart=/usr/bin/python3 -I /usr/lib/ts2068/helper\n') && !/^User=/m.test(helperService) && helperService.includes('RuntimeDirectory=ts2068')
   && ['ProtectSystem=strict', 'NoNewPrivileges=true', 'SystemCallFilter=@system-service', 'UMask=0077', 'ProtectKernelModules=true', 'StartLimitIntervalSec=0', 'DevicePolicy=closed', 'DeviceAllow=/dev/rfkill rw'].every((l) => helperService.includes(`\n${l}\n`))
@@ -130,7 +130,7 @@ check('the helper service is on, runs as root from the system', wanted('ts2068-h
 check('NetworkManager is on', wanted('NetworkManager.service'));
 // Root's files in the read-only system, the same as the committed ones; nothing there is the user's.
 const same = (path, repoPath) => cat(path) === sh('git', ['-C', ROOT, 'show', `HEAD:${repoPath}`]);     // the build is from committed files
-check('/usr/lib/ts2068: start, helper and ask are root\'s mode 755 and the committed ones', [['start', 'pi/system/start'], ['helper', 'pi/system/helper'], ['ask', 'pi/system/ask']].every(([n, r]) => {
+check('/usr/lib/ts2068: start, helper, ask and end-session are root\'s mode 755 and the committed ones', [['start', 'pi/system/start'], ['helper', 'pi/system/helper'], ['ask', 'pi/system/ask'], ['end-session', 'pi/system/end-session']].every(([n, r]) => {
   const st = statOf(`/usr/lib/ts2068/${n}`);
   return st?.uid === 0 && st.mode === 0o755 && same(`/usr/lib/ts2068/${n}`, r);
 }));

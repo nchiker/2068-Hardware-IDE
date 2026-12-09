@@ -21,6 +21,9 @@ UtmpMode=user
 # A root step first (the + lets it): it chooses which copy of the lab runs and counts the starts of an updated one; it never fails.
 ExecStartPre=+/usr/bin/python3 -I /usr/lib/ts2068/helper --pick
 ExecStart=/usr/lib/ts2068/start
+# When it stops (a restart too) the kiosk's login session is ended: PAMName=login puts what labwc started in a session scope that
+# a restart of this service does not end (the loops of the autostart file lived on, and the new ones ran beside them).
+ExecStopPost=+/usr/lib/ts2068/end-session
 Restart=always
 RestartSec=2
 

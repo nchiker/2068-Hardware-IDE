@@ -19,7 +19,7 @@ SYSTEM=/usr/lib/ts2068                       # root's, read-only: the launcher, 
 # The kiosk user's groups: the working card's, less those that let it change networks or read logs and files it need not
 # (netdev, adm, lpadmin, cdrom, games). Those the image does not have are left out and named.
 GROUPS_WANTED="dialout audio video plugdev users gpio i2c spi render input"
-PACKAGES="labwc chromium adwaita-icon-theme seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw openssh-client"
+PACKAGES="labwc chromium adwaita-icon-theme seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw openssh-client systemd-zram-generator"
 BOOT_WORDS="overlayroot=tmpfs quiet loglevel=3 logo.nologo vt.global_cursor_default=0 systemd.show_status=false consoleblank=0 splash plymouth.ignore-serial-consoles"
 MODULES_CONF=/etc/initramfs-tools/conf.d/ts2068-build
 POLICY=/usr/sbin/policy-rc.d
@@ -71,7 +71,7 @@ echo "--- system files"
 # The helper's test-only options are never in a unit file (a person at the kiosk cannot change one, but nothing here should ask).
 ! grep -qE -e '--(update-base|die-after|allow-unmounted|keys|owner-uid|trial-seconds|boot-lab|data)' "$LAB/pi/system/ts2068-helper.service" "$LAB/pi/ts2068-kiosk.service" || stop "a unit file names a test-only option of the helper"
 install -d -m 755 "$SYSTEM" "$SYSTEM/labwc"
-install -m 755 "$LAB/pi/system/start" "$LAB/pi/system/helper" "$LAB/pi/system/ask" "$SYSTEM/"
+install -m 755 "$LAB/pi/system/start" "$LAB/pi/system/helper" "$LAB/pi/system/ask" "$LAB/pi/system/end-session" "$LAB/pi/system/limit-tmpfs" "$SYSTEM/"
 install -m 644 "$LAB/pi/system/rc.xml" "$LAB/pi/system/menu.xml" "$LAB/pi/labwc/autostart" "$LAB/pi/labwc/environment" "$SYSTEM/labwc/"
 printf '%s\n' 1 > "$SYSTEM/version"
 install -m 644 "$LAB/pi/system/update-keys" "$SYSTEM/update-keys"
@@ -79,7 +79,11 @@ install -m 644 "$LAB/pi/system/ts2068-helper.service" /etc/systemd/system/ts2068
 install -d -m 755 /etc/polkit-1/rules.d /etc/chromium/policies/managed
 install -m 644 "$LAB/pi/system/00-ts2068.rules" /etc/polkit-1/rules.d/00-ts2068.rules
 install -m 644 "$LAB/pi/system/chromium-policy.json" /etc/chromium/policies/managed/ts2068.json
-systemctl enable ts2068-helper.service NetworkManager.service ts2068-kiosk.service seatd.service
+# Memory (docs/STEP_V_PLAN.md item 3): compressed swap in RAM, the folders held in RAM capped, read-ahead off for it.
+install -m 644 "$LAB/pi/system/ts2068-limits.service" /etc/systemd/system/ts2068-limits.service
+install -m 644 "$LAB/pi/system/zram-generator.conf" /etc/systemd/zram-generator.conf
+install -m 644 "$LAB/pi/system/sysctl-ts2068.conf" /etc/sysctl.d/90-ts2068.conf
+systemctl enable ts2068-helper.service NetworkManager.service ts2068-kiosk.service seatd.service ts2068-limits.service
 # No Bluetooth: nothing in the 2068 uses it.
 systemctl disable bluetooth.service hciuart.service 2> /dev/null || true
 systemctl mask bluetooth.service hciuart.service

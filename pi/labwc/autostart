@@ -1,18 +1,46 @@
 # TS2068 kiosk: the boot logo as the background until the browser covers it, the lab's own server, then one full-screen
 # browser on the 2068 (F9 shows the lab over it; the pointer shows only while the lab is open). The bridge and the browser
-# are started again two seconds after either ends. NOT tried on a Pi 400.
+# are started again after either ends (2 seconds, longer for one that keeps ending at once). NOT tried on a Pi 400.
 # TS2068_APP: the folder the lab runs from (the card's boot partition; the launcher /usr/lib/ts2068/start may name another).
 APP="${TS2068_APP:-/boot/firmware/2068-Hardware-IDE}"
 # DATA: the settings partition (TS2068DATA, the card image only). Without the folder (the working card) the setup is kept on
 # the files partition, under a name too long for c:, and no program of the 2068 can reach it.
 DATA="${TS2068_DATA:-/mnt/ts2068-data}"
 HELPER="${TS2068_HELPER:-/run/ts2068/helper.sock}"
-keep() { while :; do "$@"; sleep 2; done; }
+# --- the loops (tests/pi-system.mjs runs this part with fake commands) ---
+# One copy of this file at a time. A leftover loop of an earlier session (the service's end-session step normally ends it) holds the lock:
+# wait for it a while, and if it is still there start nothing: two bridges cannot share a port, and two browsers are two machines.
+exec 9> "${XDG_RUNTIME_DIR:-/tmp}/ts2068-autostart.lock"
+flock -w 15 9 || { echo "autostart: an earlier one is still running; nothing started" > "$HOME/autostart.log"; exit 0; }
+# A command that ends is started again after a wait: 2 seconds, and twice as long each time it ended within 20 seconds of its
+# start (at most 30), back to 2 after a run of 20 seconds or more. (The second bridge failed "Address already in use" 48 times in
+# 2 minutes.)
+backoff() { if [ "$1" -ge 20 ]; then delay=2; else delay=$(( delay * 2 > 30 ? 30 : delay * 2 )); fi; }
+keep() { delay=2; while :; do began=$(date +%s); "$@"; ran=$(( $(date +%s) - began )); sleep "$delay"; backoff "$ran"; done; }
 # Chromium: started again only when no browser of the kiosk is running. A second start while the first is still alive (or
 # still going down) hands its page to the first as a new window and ends at once, and the loop above then did that every two
 # seconds: dozens of windows, each running the 2068, until the memory was gone and nothing answered (seen on the Pi, 72 windows).
 browser_up() { ps -u "$(id -u)" -o args= | grep -v -e '--type=' -e grep | grep -q -- '--kiosk'; }
-keep_browser() { while :; do browser_up || "$@"; sleep 2; done; }
+keep_browser() { delay=2; while :; do if browser_up; then sleep 2; else began=$(date +%s); "$@"; ran=$(( $(date +%s) - began )); sleep "$delay"; backoff "$ran"; fi; done; }
+# Memory: with no swap on disk and 4 GB for everything, a browser that grows (a page that leaks, a second window) ends in a machine
+# that does not answer at all. When under 12% of the memory has been free for 15 seconds, the browser itself (not a renderer: a
+# dead page would stay dead) is ended; keep_browser starts it again, a fresh page of the 2068, and the bridge keeps what was chosen.
+browser_pids() { ps -u "$(id -u)" -o pid=,args= | grep -v -e '--type=' -e grep | grep -e '--kiosk' | while read -r pid _; do echo "$pid"; done; }
+memwatch() {
+  low=0
+  while :; do
+    sleep "${MEMWATCH_SECONDS:-5}"
+    set -- $(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { print t + 0, a + 0 }' "${TS2068_MEMINFO:-/proc/meminfo}")
+    if [ "$1" -gt 0 ] && [ $(( $2 * 100 / $1 )) -lt 12 ]; then low=$((low + 1)); else low=0; fi
+    if [ "$low" -ge 3 ]; then
+      echo "memwatch: $2 of $1 kB free: the browser is ended"
+      for pid in $(browser_pids); do kill "$pid"; done
+      low=0
+      sleep 30                                      # time for it to come back before the next look
+    fi
+  done
+}
+# --- end of the loops ---
 swaybg -c 000000 -m center -i "$APP/pi/plymouth/ts2068/logo.png" > $HOME/background.log 2>&1 &
 # --machine: a setup the card powers on as when none is saved ("Save machine" in the lab, copied to the boot partition).
 MACHINE=""
@@ -36,5 +64,6 @@ until python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.
 DEBUG=""
 [ -e "${TS2068_DEBUG_FLAG:-/run/ts2068-debug}" ] && DEBUG="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
 keep_browser chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run --disable-features=MediaRouter \
-  --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk \
+  --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk --disk-cache-size=1048576 \
   "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &
+memwatch > $HOME/memwatch.log 2>&1 &

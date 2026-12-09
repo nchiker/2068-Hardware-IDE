@@ -1,0 +1,15 @@
+#!/bin/sh
+# Root's, in the read-only system, run once at boot by ts2068-limits.service (before the kiosk). The folders held in RAM are by
+# default half the memory each (1.9 GB of 3.8 GB, twice): the root's writable layer (overlayroot, on /media/root-rw) and /tmp.
+# They are capped, so what the browser writes cannot take all of the memory. A folder that is not there is said and left.
+cap() {
+  if [ "$(findmnt -n -o FSTYPE "$1" 2> /dev/null)" = tmpfs ]; then
+    mount -o "remount,size=$2" "$1" || echo "could not cap $1 at $2"
+  else
+    echo "$1 is not a tmpfs here: not capped"
+  fi
+}
+rw=$(findmnt -n -t tmpfs -o TARGET 2> /dev/null | grep -E '(^|/)root-rw$' | head -n 1)
+cap "${rw:-/media/root-rw}" 768M
+cap /tmp 256M
+exit 0

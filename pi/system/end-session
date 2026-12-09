@@ -1,0 +1,22 @@
+#!/bin/sh
+# Root's, in the read-only system. The kiosk service runs it when it stops, a restart included (ExecStopPost=+).
+# Why: the service has PAMName=login, which puts what labwc started (the bridge's and the browser's restart loops of the
+# autostart file) in a login session scope of their own, and a restart of the service does not end that scope (logind keeps
+# it: KillUserProcesses=no). The loops lived on, the new labwc started a second set, and the second bridge failed "Address
+# already in use" 48 times in 2 minutes (seen on the Pi). So the kiosk's own login session is ended here, and the next start
+# waits until it is gone. Only the kiosk's session: the service's "login" or the console tty1; an ssh session of the same user is not touched.
+LOGINCTL="${LOGINCTL:-/usr/bin/loginctl}"
+KIOSK_USER=ts2068
+mine() {
+  "$LOGINCTL" list-sessions --no-legend 2> /dev/null | while read -r id _ user _; do
+    [ "$user" = "$KIOSK_USER" ] || continue
+    service=$("$LOGINCTL" show-session "$id" -p Service --value 2> /dev/null)
+    tty=$("$LOGINCTL" show-session "$id" -p TTY --value 2> /dev/null)
+    if [ "$service" = login ] || [ "$tty" = tty1 ]; then echo "$id"; fi
+  done
+}
+for id in $(mine); do "$LOGINCTL" terminate-session "$id" 2> /dev/null; done
+n=0
+while [ -n "$(mine)" ] && [ "$n" -lt 20 ]; do n=$((n + 1)); sleep 0.5; done          # up to 10 seconds to end
+for id in $(mine); do "$LOGINCTL" kill-session --signal=SIGKILL "$id" 2> /dev/null; done
+exit 0
