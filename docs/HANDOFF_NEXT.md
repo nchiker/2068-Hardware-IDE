@@ -42,6 +42,28 @@
   kiosk panel's tabs in two rows, private paths scrubbed from docs, stale doc lines swept, Opus reviews of the Pi
   stability and of Step U. Test note: `demos-page:keys` failed twice inside the full run under load (268 s) and passes alone.
 
+## Opus review of the whole Pi setup (2026-12-09, read-only; the plan for step V, "Pi stability")
+Measured on the Pi 400 (debugging on, 1920x1080, a true 60 Hz monitor; the GPU is used: ANGLE on V3D): **4x holds** (60
+frames/s, 100%, 1.6-1.7x to spare) after the frame budget was raised from 9 to 40 ms (commit `49be245`; at 9 ms only one frame
+ran per refresh, so a frame of 10.4 ms made at best 99.8% and any missed refresh dropped it to 30 Hz = 50%, which the
+step-down then saved as 2x). **8x cannot be held on a Pi 400 with this core in any host** (about 18-20 ms a frame).
+- **TSRun is not the problem** (its chips and sound cost 1-2 ms a frame on the Pi at every speed); do not replace it.
+- **Ranked work (step V, not built):** (1) step-down must be per session and **never saved**; show "running 4x (8x chosen, too
+  fast for this computer)"; decide from the median of machine work plus drawing (over about 75% of 16.6 ms for 10 s), never while
+  F9 is open or loading (`app/main.js` `stepDownIfSlow`, `saveSetup`); (2) **kiosk restart leaks loops**: `PAMName=login` puts
+  `autostart`'s loops in a session scope that `systemctl restart` does not kill (`KillUserProcesses=no`): a flock in
+  `autostart`, `pkill -u` of the kiosk user in the service's `ExecStopPost`, back-off in `keep()` (the second bridge loop failed
+  "Address already in use" 48 times in 2 minutes); (3) **memory**: no swap, `cgroup_disable=memory` so no MemoryMax or
+  systemd-oomd: add zram swap and earlyoom (or a watchdog killing the renderer above about 2.5 GB), cap the tmpfs sizes
+  (overlay upper and /tmp are 1.9 GB each of 3.8 GB RAM), `--disk-cache-size=1048576`; (4) **run `core/` in a dedicated Worker**
+  paced by the sound queue (AudioWorklet MessageChannel straight to the Worker; the main thread keeps keys, F9 and drawing):
+  removes the cliff and keeps input alive under overload; WASM Z80 later, only for 8x; (5) bridge polls `/pi/sync` every 20 ms,
+  50 connections a second even with no pins in use (`app/bridge-host.js:6,32`); (6) drawing garbage per frame (`main.js:225`
+  new `Uint32Array`, `loudAt` array at `:213`); (7) the "x to spare" figure times only `machine.runFrame` but its tooltip says
+  drawing is included (`main.js:205-208,339`). Measure first (script in the review): rAF rate and frames/s over 10 s at 1x, 2x,
+  4x, 8x with F9 closed and open, `Performance.getMetrics` TaskDuration, `sfx.stats.gap`; add a `?nostep` flag; add the full
+  machine to `core/speed.js`.
+
 ## Earlier today (after steps P, Q, R, S, T)
 - **Built, Opus-reviewed, pushed:** `*sprites` (P), keyboard registers `@key`/`*keys` (Q), the Showcase demo (R; owner:
   "very good"; sound drops on the Pi fixed: cut 5 ms, gap 0 over 90 s), window `INPUT #`, `LPRINT`/`LLIST` into a file
