@@ -54,9 +54,10 @@ cost of one empty `INKEY$ #4` and of one `LPRINT` line to `m:`, in the tests.
 **Telling `INKEY$` from `INPUT`:** FLAGX bit 5 stays set after `ON ERR` traps an error in an input wait. Also require the
 word at (ERR_SP) to be `$0BE5` (stock's editor).
 
-**Network `INKEY$`:** wait for the part's busy bit to clear before looking for bytes, and leave no receive pending that
-keeps it busy: test `PRINT #4` and `CLOSE #4` straight after an empty `INKEY$ #4`, two machines, with a part that
+**Network `INKEY$` (decision, review of step S):** the plan said to wait for BUSY to clear. As built, `INKEY$ #` leaves a
+RECEIVE pending and relies on the next write or SEND ending it (`core/net-part.js`); the end mark is used up by
+`INKEY$ #` (documented in `NETWORK.md`). Tests: test `PRINT #4` and `CLOSE #4` straight after an empty `INKEY$ #4`, two machines, with a part that
 answers late.
 
-**Printing:** compare both bytes of the stream's entry with 16. Docs: `COPY` still goes to the printer; use `"c:+log"`;
+**Printing:** compare both bytes of the stream's entry with 16. Docs: `COPY` still goes to the printer; `OPEN #3,"c:log"` and `"c:+log"` both append (review fix: never opened for reading while stream 3 is on the printer);
 close it (`NEW` leaves 0 bytes).

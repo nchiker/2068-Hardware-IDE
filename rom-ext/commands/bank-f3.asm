@@ -1612,8 +1612,13 @@ opendoor:
         ld d,(hl)
         ld a,d
         or e
-        call nz,printer
+        jr z,.free
+        call printer
         jp nz,.busy             ; the stream is in use (K, S or P: stock allows it, ours does not): stock's own J
+        ld hl,1
+        add hl,sp
+        ld (hl),1               ; stream 3 still on the printer: the file is always written (appended, made if missing), "+" or not
+.free:
         ld a,ST_HANDLE
         call getreg
         ld c,a

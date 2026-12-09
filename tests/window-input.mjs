@@ -113,7 +113,7 @@ const win = '*window #4,2,2,20,6';
   typed(m, '2+');
   keys(m, ENTER);
   run(m, 20);
-  check('a bad number reports (no retype)', /^(C|2) /.test(last(m)), text(m));
+  check('a bad number reports (no retype)', /^C Nonsense/.test(last(m)), text(m));
   go(m);
   keys(m, STOP_KEY);
   run(m, 20);

@@ -41,6 +41,8 @@ const openHandles = (m) => m.added.storage.handles.filter((h) => h.state && h.st
   enter(m, '{OPEN #}3,"c:+log"'); enter(m, '{LPRINT} "again"'); enter(m, '{CLOSE #}3');
   check('"+" appends', chars(m, 'LOG.TAP') === `${file}again\r`, JSON.stringify(chars(m, 'LOG.TAP')));
   check('no handle left open', openHandles(m) === 0);
+  enter(m, '{OPEN #}3,"c:log"'); s = enter(m, '{LPRINT} "plain"'); enter(m, '{CLOSE #}3');
+  check('OPEN #3,"c:log" (no +) opens for writing too: LPRINT is not J, appended', OK.test(last(s)) && chars(m, 'LOG.TAP') === `${file}again\rplain\r`, `${s} ${JSON.stringify(chars(m, 'LOG.TAP'))}`);
 }
 { // What stays refused, and a second file beside it.
   const m = fresh({ video: 'scld2' });

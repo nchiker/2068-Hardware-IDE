@@ -136,7 +136,7 @@ a zero inside an address refuses it; in text mode a last line with no end of lin
 A link is used so: write the number's digits, then OPEN_LINK; bytes written are the message, and ENTER sends a text
 one (SEND sends a program); RECEIVE brings what has come, and only while the program is looking (so a `BREAK` takes
 nothing out of the mailbox). A byte written to the link, a SEND or a CLOSE ends a RECEIVE that is still waiting (BUSY
-ends with it; step S1: so `PRINT #` after an empty `INKEY$ #` does not wait). Link text is converted as web text is, but bytes over 127 are the other 2068's own
+ends with it; step S1: so `PRINT #` after an empty `INKEY$ #` does not wait). Decision (step S review): `INKEY$ #` leaves its RECEIVE pending and relies on a write or SEND to end it (`core/net-part.js`), not on waiting for BUSY as the plan said; an end mark is used up by `INKEY$ #`. Link text is converted as web text is, but bytes over 127 are the other 2068's own
 characters and stay, and the comma of `PRINT` is a space. DROP gives up what was not sent and keeps the link.
 
 **Host** (page code now; the bridge and the FPGA's helper later): listed at the top of `core/net-part.js`; each call

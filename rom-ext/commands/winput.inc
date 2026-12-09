@@ -9,9 +9,7 @@ CODE_DOWN    equ 10             ; the editor's STOP during INPUT
 CODE_DELETE  equ 12
 winin:  ld de,RECDATA
         add hl,de               ; HL = the record's two bytes
-        ld a,(SV_FLAGS)
-        set 3,a                 ; letters, not keywords
-        ld (SV_FLAGS),a
+        set 3,(iy+1)            ; letters, not keywords (FLAGS)
         push hl
         call isinput
         pop hl

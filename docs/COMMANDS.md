@@ -87,7 +87,7 @@ no prefix is the tape and cannot be changed; `m:` is the RAM disk (E6, below). *
   Names of length 0 or 2 and over go through the door, one-letter names do not (stock's J). No `c:` name: stock's J.
 - **Printing to a file (step S1) [T `tests/print-file.mjs`, `tests/link.mjs`].** `OPEN #3,"c:+log"` (also `m:`, and `n:2`) is
   taken while stream 3 is still on the printer; `LPRINT` and `LLIST` then go there, and `CLOSE #3` writes the file and
-  gives the printer back. Use `+`: a file that exists, without it, opens for reading and `LPRINT` is **J**. **Close it**
+  gives the printer back. While stream 3 is on the printer, `OPEN #3,"c:log"` and `"c:+log"` both open for writing (appended; made if missing), never for reading, so `LPRINT` is never **J** on a second run. **Close it**
   (`NEW` leaves 0 bytes). An error or `CLEAR` leaves it open. The file holds 2068 codes (keywords one byte, `TAB` three,
   ENTER 13), not PC text. `COPY` still goes to the printer. It uses one of the three file streams. Streams 0-2, and
   stream 3 after `OPEN #3,"s"`, stay **J**. 100 lines of 19 characters to `m:`: 117 frames (about 19.5 ms a line,
@@ -446,7 +446,7 @@ shows only that the hardware's watching does no harm there.
   `winput.inc`, above the gate) gives stock's editor one key at a time and echoes it in the window; `_` is the cursor (drawn once, taken away at ENTER, STOP and each key).
   Only codes 32-127, DELETE, ENTER and STOP (on an empty line, sent as code 10: stock's own H) reach the editor; CAPS LOCK toggles `FLAGS2` bit 3; FLAGS bit 3 is set at every ask (letters, not keywords).
   DELETE at the start is swallowed (start: `WORKSP`+1 for a string without `LINE`, else `WORKSP`); `"` is refused in a string without `LINE`. INPUT is told from INKEY$ by `FLAGX` bit 5 **and** the word at `(ERR_SP)` being `$0BE5`
-  (the bit stays set after `ON ERR` traps an error in an input wait): macro `ISINPUTSUB` in `lib.inc`, used by F2 and F4. `INKEY$ #n` gives the last key (no echo). `MOVE #n TO` a window is **J**
+  (the bit stays set after `ON ERR` traps an error in an input wait): macro `ISINPUTSUB` in `lib.inc`, used by F2 and F4. `INKEY$ #n` gives the last key (no echo). `MOVE #n TO` with a window as the source (`MOVE #4 TO ...`) is **J**
   (bank F3 `mvpop`). Limits: no keywords, a bad number reports, scrolled-off text does not come back, the cursor in the last cell scrolls one character early, `OVER 1` leaves marks. The plan's
   "none yet" for the other keys was kept. Not tried on a Pi 400.
 - **Windows (2026-12-01, bank 2):** `*window #n,left,top,width,height`, `*cls #n[,part]`, `*scroll #n,rows`,
