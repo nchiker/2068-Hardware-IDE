@@ -13,7 +13,8 @@
  * `type`, which presses them one after another.
  *
  * The keys a 2068 does not have (core/keyboard.js, registers $20-$25) are known by their PLACE (e.code) alone. Their
- * stock presses go to the device's second matrix, which the machine leaves out while $24 bit 0 is set.
+ * stock presses go to the device's second matrix, which the machine leaves out while $24 bit 0 is set. A letter,
+ * digit or space typed at such a place (AZERTY, Dvorak) is a stock key and stays one.
  */
 
 "use strict";
@@ -67,7 +68,7 @@ export const NAMED_KEYS = {
 export const TWO_STEP = { '[': [EXTEND, chord('SS', 'Y')], ']': [EXTEND, chord('SS', 'U')], '\\': [EXTEND, chord('SS', 'D')] };
 
 // What the function keys type with the stock ROM at the start of a line. (A first suggestion; F5 is left to
-// the browser, so the page can still be reloaded.)
+// the browser, so the page can still be reloaded, except as createPcKeyboard's noteNewKey says.)
 const QUOTE = chord('SS', 'P');
 export const FUNCTION_KEYS = {
   F1: [chord('J'), QUOTE, QUOTE, chord('ENTER')],          // LOAD ""
@@ -147,7 +148,7 @@ function baseKey(e) {
  * @param {Uint8Array} keyMatrix  the machine's 8 active-low rows (bits 0-4)
  * @param {{type?: function(Array): void, profile?: object, device?: object, takesF5?: function(): boolean}} options
  *   profile: one of PROFILES; device: the machine's keyboard, for the new keys (left out: everything goes to keyMatrix);
- *   takesF5: whether F5 is the page's to take (full screen, kiosk) or the browser's.
+ *   takesF5: whether F5 is the page's to take (full screen, kiosk) or the browser's; while $24 bit 0 is set it is the page's too.
  */
 export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILES.classic, device = null, takesF5 = () => false } = {}) {
   const { symbols, named, shifted, twoStep, functions, extend } = profile;
@@ -164,11 +165,12 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
     if (device) added.fill(0x1F);
     const press = (matrix, keys) => { for (const k of keys) matrix[k.row] &= ~(1 << k.bit); };
     const into = (code) => (code in NEW_KEY_CODES ? added : keyMatrix);
+    const isNewPress = (code, entry) => code in NEW_KEY_CODES && !entry.isStock;
     let characters = false, stockCharacters = false;
     for (const [code, entry] of held) {
-      press(into(code), entry.keys);
+      press(isNewPress(code, entry) ? added : keyMatrix, entry.keys);
       characters ||= entry.isCharacter;
-      stockCharacters ||= entry.isCharacter && !(code in NEW_KEY_CODES);
+      stockCharacters ||= entry.isCharacter && !isNewPress(code, entry);
     }
     // A typed character brings its own shifts: adding CAPS SHIFT to "(" would make it something else.
     if (down.shift.size && !characters) press(keyMatrix, chord('CS'));
@@ -181,10 +183,12 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
     for (const n of newDown.values()) device.newKeys[n >> 3] |= 1 << (n & 7);
   }
 
-  // The new key at this place goes down. F5 only when the page may have it.
+  // The new key at this place goes down. F5 only when the page may have it: full screen, the kiosk, or a program
+  // that has set $24 bit 0; a press already taken stays taken while it repeats, so the page is not reloaded under it.
   function noteNewKey(e) {
     const n = NEW_KEY_CODES[e.code];
-    if (n === undefined || (n === F5_KEY && !takesF5())) return false;
+    if (n === undefined) return false;
+    if (n === F5_KEY && !takesF5() && !device?.quiet && !(e.repeat && newDown.has(e.code))) return false;
     newDown.set(e.code, n);
     return true;
   }
@@ -240,8 +244,12 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
         return;
       }
       e.preventDefault();
-      if (e.repeat) return;          // the ROM repeats a held key itself
-      held.set(e.code, found);       // keyed by physical key: its keyup releases it
+      if (e.repeat) {                // the ROM repeats a held key itself
+        if (isNew) sync();           // but a new key let go with the Windows key is held again
+        return;
+      }
+      // keyed by physical key: its keyup releases it
+      held.set(e.code, { ...found, isStock: /^[a-zA-Z0-9 ]$/.test(e.key) });
       sync();
     },
     /** @param {KeyboardEvent} e */

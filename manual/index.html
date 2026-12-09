@@ -432,11 +432,11 @@ PRINT @HIT(1,2);" ";@TOUCH(1)</pre>
 
 <h3 id="keys">*KEYS and @KEY</h3>
 <pre class="syn">*KEYS n     and     @KEY(n)</pre>
-<p>The keys a 2068 does not have, each read by itself, as many at once as you hold. <code>@KEY(n)</code> is 1 while key <i>n</i> is held, else 0. Invented.</p>
+<p>The keys a 2068 does not have, each read by itself, several at once (a PC keyboard may not report every combination). <code>@KEY(n)</code> is 1 while key <i>n</i> is held, else 0. Invented.</p>
 <table>
 <tr><th>n</th><th>Key</th></tr>
 <tr><td>0 1 2 3</td><td>left, right, up, down arrow</td></tr>
-<tr><td>4 to 8</td><td>F1 to F5 (F5 only in full screen)</td></tr>
+<tr><td>4 to 8</td><td>F1 to F5 (F5 only in full screen or after <code>*KEYS 1</code>)</td></tr>
 <tr><td>9 10 11</td><td>EDIT (Tab), DELETE (Backspace), CAPS LOCK</td></tr>
 <tr><td>12 13 14</td><td>TRUE VIDEO (Page Up), INVERSE VIDEO (Page Down), GRAPH (Windows key)</td></tr>
 <tr><td>15 16 17</td><td>left Alt, right Alt, right Ctrl</td></tr>
@@ -446,7 +446,8 @@ PRINT @HIT(1,2);" ";@TOUCH(1)</pre>
 <tr><td>28 to 30</td><td>spare: always 0</td></tr>
 </table>
 <p>These keys also press old keys (the left arrow is CAPS SHIFT and 5), so that old programs know them. That makes an arrow with SPACE a BREAK. <code>*KEYS 1</code> stops those old presses; <code>*KEYS 0</code> brings them back. Every report and <code>NEW</code> bring them back too, so <code>*KEYS 1</code> belongs in a program. Esc still stops it.</p>
-<p><b>Limits.</b> <i>n</i> for <code>@KEY</code> is 0 to 30, for <code>*KEYS</code> 0 or 1, else <b>B Integer out of range</b>. In joystick mode the arrows are the joystick's. Not tried on a Pi 400. The Keys demo shows every key as you press it.</p>
+<p>While <code>*KEYS 1</code> is on, <code>INPUT</code> and <code>INKEY$</code> get no punctuation and no Backspace: use <code>*KEYS 0</code> before <code>INPUT</code>.</p>
+<p><b>Limits.</b> <i>n</i> for <code>@KEY</code> is 0 to 30, for <code>*KEYS</code> 0 or 1, else <b>B Integer out of range</b>. In joystick mode the arrows are the joystick's. AltGr on Windows also presses SYMBOL SHIFT (it sends left Ctrl too). Not tried on a Pi 400. The Keys demo shows every key as you press it.</p>
 <pre>10 *KEYS 1: LET x=100
 20 IF @KEY(0) THEN LET x=x-1
 30 IF @KEY(1) THEN LET x=x+1

@@ -404,7 +404,7 @@ if (only('dma')) {
 // ---- Keys (step Q3) -------------------------------------------------------------------------------------------------------------
 if (only('keys')) {
   const demo = demoOf('keys'), s = slotsFor(demo);
-  check('Keys: asks for the * commands and the SCLD 2, loads from c:, and turns joystick mode off', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'keys' && demo.keys === true);
+  check('Keys: asks for the * commands and the SCLD 2, loads from c:, and sets joystick mode aside', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'keys' && demo.keys === true);
   // Where each new key is drawn, read from the listing: key n (28 is SPACE) -> x, y (PLOT, bottom left), width.
   const listing = readFileSync(new URL('../demos/keys.bas', import.meta.url), 'utf8');
   const keys = [...listing.matchAll(/^8[4-7]\d0 DATA (\d+),(\d+),(\d+),\d+,\d+,"/gm)].map((k) => k.slice(1).map(Number));

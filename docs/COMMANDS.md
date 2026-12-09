@@ -299,7 +299,7 @@ Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2
   `*hit 60000,1,2: LET a=PEEK 60000` 6.0, `*touch 60000: LET a=PEEK 60001` 7.2.
 - **FPGA:** `FPGA_ARCHITECTURE.md` 3.9.
 
-## The new keys: `@key(n)` and `*keys` (step Q, built 2026-12-08) **[T `tests/keys-part.mjs` 32, `tests/keys-words.mjs` 22, `tests/keys-speed.mjs`, demo "Keys"]**
+## The new keys: `@key(n)` and `*keys` (step Q, built 2026-12-08) **[T `tests/keys-part.mjs`, `tests/keys-words.mjs` 22, `tests/keys-speed.mjs`, demo "Keys"]**
 Invented. The keyboard design (`keyboard/layout.mjs`) has keys a 2068 does not. Each presses stock keys (the left arrow is
 CAPS SHIFT + 5), so a program cannot tell them apart, and an arrow with SPACE is BREAK. These two words read each by itself.
 
@@ -319,8 +319,11 @@ CAPS SHIFT + 5), so a program cannot tell them apart, and an arrow with SPACE is
   Esc is still BREAK, and so is Shift with SPACE.
 - **Registers** (part bit 3 of `$04`): `$20-$23` the keys, key n is bit (n AND 7) of `$20 + INT (n/8)`; `$24` bit 0 is
   `*keys`; `$25` version 1; `$26-$2F` read 0. Fitted only with the command hardware.
-- **Limits.** The punctuation keys are known by their place, as on a US keyboard. F5 is read only in full screen and the
-  kiosk (elsewhere it reloads the page). In joystick mode the arrows are the joystick's and keys 0-3 read 0. Number-pad
+- **`INPUT` and `INKEY$` with `*keys 1`** get no punctuation and no Backspace from those keys (nor arrows, Tab and the
+  rest): use `*keys 0` before `INPUT`. Letters, digits and space are typed on every layout.
+- **Limits.** The punctuation keys are known by their place, as on a US keyboard. AltGr on Windows also sends left Ctrl,
+  so SYMBOL SHIFT is pressed with it. F5 is read only in full screen, the
+  kiosk and while `*keys 1` is on (otherwise it reloads the page). In joystick mode the arrows are the joystick's and keys 0-3 read 0. Number-pad
   arrows press stock keys only. Letting the Windows key go lets every key go (some desktops lose the others' release);
   many desktops keep that key. macOS reports Caps Lock as the lock, not the key.
 - **Speed** (`tests/keys-speed.mjs`; 1x, ms a pass added to a loop, each with its `LET a=`; not tried on a Pi 400):

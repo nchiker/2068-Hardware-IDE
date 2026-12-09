@@ -81,7 +81,12 @@ if (only('keys')) {
   const lit = (n) => `lab.machine.added.keys.read(${0x20 + (n >> 3)}) === ${1 << (n & 7)}`;
   await browser.click('#joystick');                          // on: the demo must turn it off itself
   await demo('keys', { endsWhen: `lab.machine.added.video.mode === 6 && ${ppc} >= 700 && ${ppc} < 900`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
-  check('keys: joystick mode was turned off, so the arrows reach the keyboard', await browser.evaluate(`document.getElementById('joystick').textContent === 'Joystick off'`));
+  check('keys: joystick mode is set aside, so the arrows reach the keyboard', await browser.evaluate(`document.getElementById('joystick').textContent === 'Joystick off'`));
+  await browser.keyDown('Enter', 'Enter');
+  const back = await browser.waitFor(`${ppc} === 9990 && document.getElementById('joystick').textContent === 'Joystick on'`, 20000);
+  await browser.keyUp('Enter', 'Enter');
+  check('keys: when the demo ends, the joystick setting comes back', !!back);
+  await demo('keys', { endsWhen: `lab.machine.added.video.mode === 6 && ${ppc} >= 700 && ${ppc} < 900 && lab.machine.added.keys.read(0x24) === 1`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   await browser.keyDown('ArrowLeft', 'ArrowLeft');
   const left = await browser.waitFor(`${lit(0)} && (() => { const r = lab.machine.added.video.sprite(0, true); return (r[0] | (r[1] << 8)) < 150; })()`, 20000);
   await browser.shot('keys-arrow');

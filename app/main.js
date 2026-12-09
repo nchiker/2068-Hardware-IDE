@@ -37,6 +37,10 @@ frameCanvas.width = canvas.width; frameCanvas.height = canvas.height;
 
 let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
+// The Keys demo needs the arrows: joystick mode is set aside while it runs, and the person's setting is not changed.
+// null, or { quiet: whether the program has set the keyboard's $24 bit 0 yet }; when it clears it, the demo has ended.
+let joyAside = null;
+const joystickOn = () => settings.joystick && !joyAside;
 let piHost, piPretend = true;            // what the machine on screen's Pi part talks to
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let webHost;                              // the network switch, and the web and the other machines behind it
@@ -74,6 +78,7 @@ const customRoms = () => files.homeRom !== null || files.exRom !== null;
 const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2' ? 'leap' : 'classic'];
 
 function buildMachine() {
+  endJoyAside();
   const chosen = bundledRoms[settings.slots.rom];
   // Your own ROM files never get the "*" commands: they are made for the stock ROM's own addresses.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
@@ -161,6 +166,18 @@ function applyTyping() {
   if (typing.held >= 2 * KEY_FRAMES) { typing.held = 0; typing.shift(); if (!typing.length) keyboard.sync(); }
 }
 
+function endJoyAside() {
+  if (!joyAside) return;
+  joyAside = null;
+  showSettings();
+}
+
+function watchJoyAside() {
+  if (!joyAside) return;
+  if (machine.keyboard.quiet) joyAside.quiet = true;
+  else if (joyAside.quiet) endJoyAside();
+}
+
 function readSticks() {
   let bits = 0xFF;
   for (const code of joyHeld) bits &= ~JOY[code];
@@ -182,6 +199,7 @@ function runFrame({ show = true, hear = true } = {}) {
   machine.video.videoOn = show;
   const started = performance.now();
   machine.runFrame();
+  watchJoyAside();
   if (show) workMs += (performance.now() - started - workMs) * 0.05;
   stats.frames++;
   const chunk = machine.sound.take();
@@ -349,6 +367,7 @@ async function loadFile(file, { title = file.name, after = '', fitted = '' } = {
   const entry = { name: file.name, bytes };
   if (paused) setPaused(false);                                   // something loaded while paused would never move
   watching = null;
+  endJoyAside();
   if (kind === 'json') {
     return openMachine(file.name, new TextDecoder().decode(bytes));
   } else if (kind === 'dck') {
@@ -467,12 +486,9 @@ async function runDemo(demo) {
     applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
     lab.closeDrawer();
     secondRuns = demo.network ? demo.id : null;           // what "2nd machine" is to run
-    if (demo.keys && settings.joystick) {                 // joystick mode would keep the arrows from the keyboard
-      settings.joystick = false;
-      releaseKeys();
-      showSettings();
-      store.set('settings', settings);
-    }
+    joyAside = demo.keys ? { quiet: false } : null;       // joystick mode would keep the arrows from the keyboard
+    releaseKeys();
+    showSettings();
     if (demo.network) await tellNetworkDemo();
     if (demo.onC) return loadFromC(demo, bytes, fittedNote(before, settings.slots));
     await loadFile(new File([bytes], `${demo.file}.tap`), { title: demo.name, after: demo.after, fitted: fittedNote(before, settings.slots) });
@@ -591,9 +607,9 @@ function setPaused(on) {
 function showSettings() {
   $('sound').textContent = settings.muted ? 'Sound off' : 'Sound on';
   $('sound').setAttribute('aria-pressed', String(!settings.muted));
-  $('joystick').textContent = settings.joystick ? 'Joystick on' : 'Joystick off';
-  $('joystick').setAttribute('aria-pressed', String(settings.joystick));
-  $('help').textContent = (settings.joystick ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help;
+  $('joystick').textContent = joystickOn() ? 'Joystick on' : 'Joystick off';
+  $('joystick').setAttribute('aria-pressed', String(joystickOn()));
+  $('help').textContent = (joystickOn() ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help;
   $('help').title = profile() === PROFILES.leap
     ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
     : 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
@@ -633,7 +649,7 @@ function wireControls() {
       else if (e.key === 'Escape') { e.preventDefault(); document.body.classList.remove('more'); $('more').setAttribute('aria-pressed', 'false'); returnKeyboard(); }
       return;
     }
-    if (settings.joystick && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
+    if (joystickOn() && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
     if (!TYPING_ONLY.has(e.key)) typedSince = true;
     keyboard.keyDown(e);
   });
@@ -662,6 +678,7 @@ function wireControls() {
   button('eject', eject);
   button('reset', () => {
     if (paused) setPaused(false);
+    endJoyAside();
     reset();
     say(files.tape ? `${RESTARTED} The tape is back at its start.` : RESTARTED);
   });
@@ -693,7 +710,8 @@ function wireControls() {
     else say(settings.slots.rom === 'stock-commands' ? 'Network on: programs can use the network.' : 'Network on. w: and n: need the ROM "Classic + * commands".');
   });
   button('joystick', () => {
-    settings.joystick = !settings.joystick;
+    settings.joystick = !joystickOn();
+    joyAside = null;
     releaseKeys();
     showSettings();
     store.set('settings', settings);

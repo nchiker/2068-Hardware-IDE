@@ -138,6 +138,50 @@ const fitted = () => machine(built.rom, SLOTS, false);
   check('with bit 0 clear they type as before', p.typed.length === 2 && f1 === '4', `${p.typed.length} ${f1}`);
 }
 
+// ---- other layouts: a letter, digit or space on a new key's place -------------------------------------------------------
+{
+  // [place, what that layout types there, the stock keys]
+  const layouts = {
+    AZERTY: [['Semicolon', 'm', 'M'], ['Minus', ')', ''], ['Minus', '6', '6'], ['Equal', '=', '']],
+    Dvorak: [['Semicolon', 's', 'S'], ['Comma', 'w', 'W'], ['Period', 'v', 'V'], ['Slash', 'z', 'Z']],
+  };
+  for (const [layout, places] of Object.entries(layouts)) {
+    const m = fitted(), p = page(m);
+    m.added.keys.write(0x24, 1);
+    const wrong = [];
+    for (const [code, key, stock] of places) {
+      p.down(code, key);
+      const got = stockKeys(m.keyboard), bit = held(m);
+      p.up(code, key);
+      if (got !== stock || bit !== String(NEW_KEY_CODES[code]) || stockKeys(m.keyboard) !== '') wrong.push(`${key} at ${code}: "${got}" bit ${bit}`);
+    }
+    check(`${layout}, bit 0 set: letters and digits at punctuation places are typed, punctuation is not, the bits are the places'`, wrong.length === 0, wrong.join(' | '));
+    p.down('ShiftLeft'); p.down('Semicolon', places[0][1].toUpperCase(), { shiftKey: true });
+    const capital = stockKeys(m.keyboard);
+    check(`${layout}, bit 0 set: Shift with that letter is CAPS SHIFT and the letter`, capital === ['CS', places[0][2]].sort().join('+'), capital);
+  }
+  const m = fitted(), p = page(m);
+  m.added.keys.write(0x24, 1);
+  p.down('BracketLeft', ' ');
+  check('a space at a new key\'s place is SPACE', stockKeys(m.keyboard) === 'SPACE', stockKeys(m.keyboard));
+}
+{
+  const m = fitted(), p = page(m);
+  m.added.keys.write(0x24, 1);
+  const took = p.down('F5') && held(m) === '8';
+  m.added.keys.write(0x24, 0);                                  // the program ends with F5 still held
+  const repeat = p.down('F5', 'F5', { repeat: true });
+  p.up('F5');
+  const after = p.down('F5');
+  check('while bit 0 is set F5 is the machine\'s, its repeats too; the next press is the browser\'s', took && repeat && !after, `${took} ${repeat} ${after}`);
+}
+{
+  const m = fitted(), p = page(m);
+  p.down('MetaLeft'); p.down('ArrowLeft'); p.down('Period'); p.up('MetaLeft');
+  p.down('ArrowLeft', 'ArrowLeft', { repeat: true }); p.down('Period', '.', { repeat: true });
+  check('a key still held after the Windows key goes sets its bit again on its repeat', held(m) === '0,26', held(m));
+}
+
 // ---- typing is as before while bit 0 is clear ----------------------------------------------------------------------------
 {
   const plain = new Uint8Array(8).fill(0x1F), device = createKeyboard();
@@ -195,11 +239,11 @@ for (const mode of [0, 1, 3, 5]) {
 {
   const m = fitted();
   enter(m, `10 ${SET}: {NEW}`);
-  m.added.keys.write(0x24, 0);
   enter(m, '{RUN}', 200);
   check('NEW clears bit 0', quietNow(m) === 0 && /Timex|Sinclair|©|19/i.test(text(m)), text(m));
   m.added.keys.write(0x24, 1);
   m.reset();
+  run(m, 200);                                                  // the ROM starts again: its report passes the door
   check('reset clears bit 0', quietNow(m) === 0);
 }
 {
