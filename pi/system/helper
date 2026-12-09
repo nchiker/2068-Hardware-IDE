@@ -5,8 +5,14 @@ the bridge's /pi/admin. NOT tried on a Pi 400.
 What it is for: the network (on/off, country, Wi-Fi list, join, forget, status), the factory copy of the lab, a restart of the
 kiosk. Fixed verbs only, each with fixed, checked fields. No verb takes a path, an address, a command or a file.
 
-  hello status scan join net forget factory restart      (T2 adds check install healthy)
+  hello status scan join net forget factory restart check install healthy
 
+Updates (T2): `check` reads the latest release's update.json and its signature, `install` takes the lab it names. Nothing is
+believed before `ssh-keygen -Y verify` has passed it against /usr/lib/ts2068/update-keys; then size and SHA-256, a higher
+number, an archive of plain files and folders within limits. The new lab goes into a new folder of the data partition's app/,
+is synced, renamed, and only then does the one small state file change (written, synced, renamed). The new copy is "on trial"
+until the page says `healthy`; with no report in 90 seconds, or after two starts without one, the factory copy runs again.
+`--pick` (run by the kiosk service before it starts, as root) chooses the lab copy and counts those starts.
 One request is one line of JSON, the answer one line of JSON. The caller's user id is read from the socket (SO_PEERCRED):
 root and the user `ts2068` only. The Wi-Fi password is read from the request, written once into a root-only NetworkManager key
 file and nowhere else: it is never in an argument list, a log line or an answer. The key file is kept in the data partition's
@@ -17,31 +23,61 @@ import json
 import os
 import pwd
 import grp
+import errno
+import hashlib
+import http.client as http_client
 import re
+import shutil
 import socket
+import ssl
+import stat
 import struct
 import subprocess
 import sys
+import tarfile
+import tempfile
+import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
 
-VERSION = 1
+VERSION = 2
 SYSTEM_VERSION = 1
 MAX_REQUEST = 2048
 READ_SECONDS = 5
-CONNECTION = 'ts2068-wifi'
+CONNECTION = 'ts2068-card'          # not ts2068-wifi: the developer image has its own connection of that name
 KEY_FILE = CONNECTION + '.nmconnection'
 STATE_FILE = 'state.json'
 COUNTRIES = '/usr/share/zoneinfo/iso3166.tab'
 KIOSK = 'ts2068-kiosk.service'
+UPDATE_BASE = 'https://github.com/nchiker/2068-Hardware-IDE/releases/latest/download/'
+KEYS = '/usr/lib/ts2068/update-keys'
+SIGNING_NAMESPACE = 'ts2068-update'
+BOOT_LAB = '/boot/firmware/2068-Hardware-IDE'
+APP_CHOICE = '/run/ts2068-app'       # written by --pick (root), read by the launcher: the folder the lab runs from
+MOST_JSON, MOST_SIG = 4096, 2048
+MOST_TAR = 32 * 1024 * 1024
+MOST_UNPACKED = 64 * 1024 * 1024
+MOST_FILES = 4000
+MOST_DEPTH, MOST_COMPONENT, MOST_PATH = 10, 100, 240
+TRIAL_STARTS = 2                     # starts of a copy on trial that never said "healthy"; the next start is the factory copy
+TRIAL_SECONDS = 90
+FETCH_SECONDS = 20                   # per read; a download as a whole may take longer
+MOST_NUMBER = 999999
 EARLIEST_YEAR = 2024                 # the Pi has no clock of its own: before the network sets the time it says 1970 or the build's day
 
 # The fields each verb may carry. Anything else is refused.
 FIELDS = {
-    'hello': set(), 'status': set(), 'scan': set(), 'forget': set(), 'factory': set(), 'restart': set(),
-    'join': {'ssid', 'password'}, 'net': {'state', 'country'},
+    'hello': set(), 'status': set(), 'scan': set(), 'forget': set(), 'factory': set(), 'restart': set(), 'check': set(), 'healthy': set(),
+    'join': {'ssid', 'password'}, 'net': {'state', 'country'}, 'install': {'number'},
 }
 
+
 options = None                       # set in main()
+net_lock = threading.RLock()         # one network change at a time (a join can take a minute)
+state_lock = threading.RLock()       # the state file of the lab copies: held only for a moment, never while downloading
 
 
 def log(text):
@@ -56,11 +92,12 @@ class Refused(Exception):
 
 
 # ---- the programs it runs ---------------------------------------------------------------------------------------------
-def run(program, *arguments, timeout=20, merge=False):
+def run(program, *arguments, timeout=20, merge=False, data=None):
     """(code, standard output). The environment is empty but PATH and the language; nothing is read from the keyboard.
     A password is never an argument: the key file carries it."""
     try:
-        done = subprocess.run([program, *arguments], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+        done = subprocess.run([program, *arguments], capture_output=True, timeout=timeout, input=data,
+                              stdin=None if data is not None else subprocess.DEVNULL,
                               env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'})
     except (OSError, subprocess.TimeoutExpired):
         return 127, ''
@@ -70,6 +107,10 @@ def run(program, *arguments, timeout=20, merge=False):
 
 def nmcli(*arguments, timeout=20, merge=False):
     return run(options.nmcli, *arguments, timeout=timeout, merge=merge)
+
+
+def restart_kiosk():
+    run(options.systemctl, 'restart', '--no-block', KIOSK)
 
 
 def split_terse(line):
@@ -92,8 +133,15 @@ def split_terse(line):
 
 
 # ---- the data partition ------------------------------------------------------------------------------------------------
+# The partition is the card's, and a person with a card reader can write anything on it: nothing is trusted. A folder is
+# used only when it is a real folder (not a link) of root's that no one else can write; a file only when it is a plain file
+# of root's, opened without following a link and without waiting on a pipe.
 def net_folder():
     return os.path.join(options.data, 'net')
+
+
+def app_folder():
+    return os.path.join(options.data, 'app')
 
 
 def kept():
@@ -101,11 +149,73 @@ def kept():
     return options.allow_unmounted or os.path.ismount(options.data)
 
 
+def own_ok(st):
+    return st.st_uid == options.owner_uid and (st.st_mode & 0o022) == 0
+
+
+def real_folder(path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and own_ok(st)
+
+
+def ensure_folder(path, mode):
+    """The folder, made if it is not there; a link, a file or someone else's folder is refused."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        os.mkdir(path, mode)
+        os.chmod(path, mode)
+    if not real_folder(path):
+        raise Refused('bad-partition')
+
+
+def read_regular(path, limit, checked=True):
+    """The bytes of a plain file of at most `limit` bytes, or None. O_NOFOLLOW: a link is refused; O_NONBLOCK: a pipe is
+    opened and found not to be a plain file instead of waited for. `checked`: it must be root's and not writable by others."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit or (checked and not own_ok(st)):
+            return None
+        data = os.read(fd, limit + 1)
+        return data if len(data) <= limit else None
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def read_in(folder_path, name, limit):
+    """A file of a folder that is itself checked."""
+    if not real_folder(folder_path):
+        return None
+    return read_regular(os.path.join(folder_path, name), limit)
+
+
+def sync_folder(folder):
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def write_file(path, data, mode):
-    """Temporary file, sync, rename, sync the folder: a pulled plug leaves the old file or the new one."""
+    """Temporary file, sync, rename, sync the folder: a pulled plug leaves the old file or the new one. The temporary name is
+    removed first and made new (O_EXCL), so nothing planted there (a link, a pipe) is followed or waited on."""
     folder = os.path.dirname(path)
     temporary = path + '.tmp'
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    try:
+        os.unlink(temporary)
+    except (FileNotFoundError, IsADirectoryError):
+        pass
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
     try:
         os.fchmod(fd, mode)
         with os.fdopen(fd, 'wb') as out:
@@ -116,27 +226,26 @@ def write_file(path, data, mode):
     finally:
         if os.path.lexists(temporary):
             os.unlink(temporary)
-    directory = os.open(folder, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    sync_folder(folder)
 
 
 session = {}                         # the state while there is no data partition: this start only, and the answer says kept: false
+pending_forget = False               # "Forget" pressed while the partition was missing: done to the partition when it appears
 
 
 def read_state():
     if session:
         return dict(session)
+    data = {}
+    raw = read_in(net_folder(), STATE_FILE, 4096)
     try:
-        with open(os.path.join(net_folder(), STATE_FILE), 'rb') as f:
-            data = json.loads(f.read(4096))
-    except (OSError, ValueError, RecursionError):
+        data = json.loads(raw) if raw is not None else {}
+    except (ValueError, RecursionError):
         data = {}
     if not isinstance(data, dict):
         data = {}
-    return {'on': data.get('on') is True, 'country': data.get('country') if isinstance(data.get('country'), str) else None}
+    country = data.get('country')
+    return {'on': data.get('on') is True, 'country': country if isinstance(country, str) and country in countries() else None}
 
 
 def save_state(state):
@@ -144,8 +253,7 @@ def save_state(state):
         session.update(state)
         return False
     session.clear()
-    os.makedirs(net_folder(), mode=0o700, exist_ok=True)
-    os.chmod(net_folder(), 0o700)
+    ensure_folder(net_folder(), 0o700)
     write_file(os.path.join(net_folder(), STATE_FILE), json.dumps(state).encode(), 0o600)
     return True
 
@@ -175,6 +283,20 @@ def escape_value(text):
     return '\\s' * lead + body + '\\s' * trail
 
 
+def unescape_value(text):
+    out, i = '', 0
+    while i < len(text):
+        if text[i] == '\\':
+            if i + 1 >= len(text) or text[i + 1] not in 's\\':
+                return None
+            out += ' ' if text[i + 1] == 's' else '\\'
+            i += 2
+        else:
+            out += text[i]
+            i += 1
+    return out
+
+
 def key_file_text(ssid_bytes, password, mode):
     """mode: 'psk' (WPA2, or WPA2/WPA3), 'sae' (WPA3 only), 'open'. The name is written as byte numbers, so no name can add a line."""
     lines = ['[connection]', f'id={CONNECTION}', f'uuid={options.uuid}', 'type=wifi', 'autoconnect=true', '',
@@ -185,13 +307,42 @@ def key_file_text(ssid_bytes, password, mode):
     return '\n'.join(lines).encode('ascii')
 
 
-def parse_key_file_ssid(data):
-    for line in data.decode('ascii', 'replace').split('\n'):
-        if line.startswith('ssid='):
-            numbers = [n for n in line[5:].split(';') if n != '']
-            if all(n.isdigit() and int(n) < 256 for n in numbers):
-                return bytes(int(n) for n in numbers)
-    return None
+PRINTABLE = re.compile(r'[ -~]+')
+
+
+def valid_password(password):
+    return isinstance(password, str) and ((8 <= len(password) <= 63 and PRINTABLE.fullmatch(password) is not None)
+                                          or re.fullmatch(r'[0-9A-Fa-f]{64}', password) is not None)
+
+
+def parse_key_file(data):
+    """(ssid bytes, mode, password) from a saved key file, or None when it is not one this helper wrote. Only these three
+    values are taken: nothing else in the file is ever passed on (it is built again from them)."""
+    try:
+        text = data.decode('ascii')
+    except UnicodeDecodeError:
+        return None
+    section, found = None, {}
+    for line in text.split('\n'):
+        if line.startswith('[') and line.endswith(']'):
+            section = line[1:-1]
+        elif '=' in line and section in ('wifi', 'wifi-security'):
+            key, value = line.split('=', 1)
+            found.setdefault((section, key), value)
+    raw = found.get(('wifi', 'ssid'))
+    if raw is None:
+        return None
+    numbers = [n for n in raw.split(';') if n != '']
+    if not numbers or not all(n.isdigit() and len(n) <= 3 and int(n) < 256 for n in numbers) or len(numbers) > 32:
+        return None
+    ssid = bytes(int(n) for n in numbers)
+    if ('wifi-security', 'key-mgmt') not in found:
+        return ssid, 'open', ''
+    mode = {'wpa-psk': 'psk', 'sae': 'sae'}.get(found[('wifi-security', 'key-mgmt')])
+    password = unescape_value(found.get(('wifi-security', 'psk'), ''))
+    if mode is None or password is None or not valid_password(password):
+        return None
+    return ssid, mode, password
 
 
 def install_for_networkmanager(data):
@@ -200,16 +351,24 @@ def install_for_networkmanager(data):
     write_file(os.path.join(options.nm_run, KEY_FILE), data, 0o600)
 
 
+def saved_network():
+    """(ssid bytes, mode, password) of the saved network: from the data partition, else this start's copy (no partition)."""
+    for folder in (net_folder(), options.nm_run):
+        data = read_regular(os.path.join(folder, KEY_FILE), 4096) if real_folder(folder) else None
+        parsed = parse_key_file(data) if data is not None else None
+        if parsed is not None:
+            return parsed
+    return None
+
+
 def saved_key_file():
-    try:
-        with open(os.path.join(net_folder(), KEY_FILE), 'rb') as f:
-            return f.read(4096)
-    except OSError:
-        return None
+    parsed = saved_network()
+    return None if parsed is None else key_file_text(parsed[0], parsed[2], parsed[1])
 
 
 # ---- what the network is doing -----------------------------------------------------------------------------------------
 last_join = {'state': None}          # 'wrong-password', 'failed': the last try, until the next one or a forget
+status_cache = {'at': 0.0, 'answer': None}
 
 
 def text_of(raw):
@@ -240,25 +399,39 @@ def address_of(device):
 
 
 def status():
+    """The network's state. The page asks every few seconds and each look is several nmcli calls, so an answer is kept for a
+    few seconds (--status-cache), and forgotten at once when something changes the network."""
+    now = time.monotonic()
+    if status_cache['answer'] is not None and now - status_cache['at'] < options.status_cache:
+        return dict(status_cache['answer'])
+    answer = look()
+    status_cache.update(at=time.monotonic(), answer=answer)
+    return dict(answer)
+
+
+def changed():
+    status_cache['answer'] = None
+
+
+def look():
     state = read_state()
     answer = {'on': state['on'], 'country': state['country'], 'kept': kept(), 'state': 'off', 'saved': False}
-    data = saved_key_file()
-    if data is not None:
+    saved = saved_network()
+    if saved is not None:
         answer['saved'] = True
-        raw = parse_key_file_ssid(data)
-        if raw is not None:
-            answer['saved_name'] = text_of(raw)
+        answer['saved_name'] = text_of(saved[0])
     if not state['on']:
         return answer
     now = connection_now()
+    if last_join['state'] == 'joining':
+        answer['state'] = 'joining'                              # the page asks again until this changes
+        return answer
     if now is None:
         answer['state'] = last_join['state'] or 'disconnected'
         return answer
     answer.update(state='connected', kind=now['kind'], address=address_of(now['device']))
-    if now['kind'] == 'wifi':
-        raw = parse_key_file_ssid(saved_key_file() or b'')
-        if raw is not None:
-            answer['name'] = text_of(raw)
+    if now['kind'] == 'wifi' and saved is not None:
+        answer['name'] = text_of(saved[0])
     code, out = nmcli('-t', '-f', 'CONNECTIVITY', 'general')
     if code == 0 and out.strip() in ('none', 'limited'):
         answer['state'] = 'no-internet'
@@ -268,7 +441,7 @@ def status():
 
 
 def scan_list(rescan):
-    code, out = nmcli('-t', '-f', 'SSID-HEX,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes' if rescan else 'no', timeout=30)
+    code, out = nmcli('-t', '-f', 'SSID-HEX,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes' if rescan else 'no', timeout=30 if rescan else 15)
     if code != 0:
         raise Refused('scan-failed')
     seen = {}
@@ -287,15 +460,491 @@ def scan_list(rescan):
     return sorted(seen.values(), key=lambda e: -e['signal'])[:40]
 
 
+# ---- which copy of the lab runs ---------------------------------------------------------------------------------------------
+# app/state.json (root's, in the data partition): {"folder": "lab-N" or null, "number": N, "trial": bool, "starts": n, "base": the
+# boot copy's VERSION line the update was made over, "failed": N or null}. Only two copies exist: the one named there, and the
+# factory copy on the boot partition. The file is replaced atomically, always as the last step of a change.
+STATE_NAME = 'state.json'
+LAB_NAME = re.compile(r'lab-([1-9][0-9]{0,5})')
+trial_clock = {'since': None}
+epoch = {'n': 0}                     # raised by "factory": an update that is still under way then gives up before it changes anything
+
+
+def version_of(folder):
+    """(the first line of VERSION, the release number): a lab made by a release has the line `release N` after the first."""
+    raw = read_regular(os.path.join(folder, 'VERSION'), 256, checked=False)
+    if raw is None:
+        return '', 0
+    lines = raw.decode('ascii', 'replace').split('\n')
+    release = 0
+    for line in lines[1:3]:
+        found = re.fullmatch(r'release ([0-9]{1,6})', line.strip())
+        if found:
+            release = int(found.group(1))
+    return ''.join(c for c in lines[0] if ' ' <= c <= '~')[:80], release
+
+
+def is_int(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def read_app_state():
+    """The state as written, or the empty one: a file that is missing, a link, too big or not what is described gives nothing."""
+    empty = {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': None}
+    raw = read_in(app_folder(), STATE_NAME, 2048)
+    try:
+        data = json.loads(raw) if raw is not None else None
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        return empty
+    failed = data.get('failed') if is_int(data.get('failed'), 1, MOST_NUMBER) else None
+    number, folder = data.get('number'), data.get('folder')
+    if (is_int(number, 1, MOST_NUMBER) and folder == f'lab-{number}' and type(data.get('trial')) is bool and is_int(data.get('starts'), 0, 99)
+            and isinstance(data.get('base'), str) and len(data['base']) <= 80):
+        return {'folder': folder, 'number': number, 'trial': data['trial'], 'starts': data['starts'], 'base': data['base'], 'failed': failed}
+    return {**empty, 'failed': failed}
+
+
+def write_app_state(state):
+    ensure_folder(app_folder(), 0o755)
+    write_file(os.path.join(app_folder(), STATE_NAME), json.dumps(state).encode(), 0o644)
+
+
+def active(state):
+    """The state's copy if it can run: its folder is a real folder with a lab in it, and the boot copy is the one it was made
+    over (a lab copied onto the boot partition by the kit then wins over an older update)."""
+    if state['folder'] is None or state['base'] != version_of(options.boot_lab)[0]:
+        return None
+    folder = os.path.join(app_folder(), state['folder'])
+    try:
+        index = os.lstat(os.path.join(folder, 'index.html'))
+    except OSError:
+        return None
+    return state if real_folder(folder) and stat.S_ISREG(index.st_mode) else None
+
+
+def gave_up(number):
+    return {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': number}
+
+
+def write_choice(path):
+    write_file(options.app_choice, (path + '\n').encode(), 0o644)
+
+
+def pick():
+    """Run by the kiosk service before the kiosk starts, as root (never fails): chooses the lab copy and counts the starts of
+    one that is on trial. After two starts that never said healthy, the factory copy is chosen and stays chosen."""
+    chosen = options.boot_lab
+    try:
+        with state_lock:
+            copy = active(read_app_state())
+            if copy is not None:
+                if copy['trial'] and copy['starts'] >= TRIAL_STARTS:
+                    write_app_state(gave_up(copy['number']))
+                else:
+                    if copy['trial']:
+                        write_app_state({**copy, 'starts': copy['starts'] + 1, 'failed': None})
+                    chosen = os.path.join(app_folder(), copy['folder'])
+    except (OSError, Refused):
+        chosen = options.boot_lab
+    try:
+        write_choice(chosen)
+    except OSError:
+        pass
+
+
+def running_path():
+    raw = read_regular(options.app_choice, 400, checked=False)
+    return raw.decode('utf-8', 'replace').strip() if raw else options.boot_lab
+
+
+def remove_tree(path):
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        shutil.rmtree(path)                         # does not follow links
+    else:
+        os.unlink(path)
+
+
+def tidy_app(keep=None):
+    """Leftovers of an update that was cut short, and copies nothing refers to, go. Only names this helper makes."""
+    if not kept() or not real_folder(app_folder()):
+        return
+    with state_lock:
+        copy = active(read_app_state())
+        keep = copy['folder'] if copy is not None else None
+        for name in os.listdir(app_folder()):
+            if name == '.incoming' or name == STATE_NAME + '.tmp' or (LAB_NAME.fullmatch(name) and name != keep):
+                remove_tree(os.path.join(app_folder(), name))
+        sync_folder(app_folder())
+
+
+def current_number():
+    """The release number of the lab that runs (an update must be higher than this)."""
+    copy = active(read_app_state())
+    return max(version_of(options.boot_lab)[1], copy['number'] if copy else 0)
+
+
+def app_view():
+    state = read_app_state()
+    copy = active(state)
+    first, release = version_of(options.boot_lab)
+    return {'number': current_number(), 'factory': copy is None, 'trial': copy is not None and copy['trial'],
+            'failed': state['failed'], 'factory_number': release, 'version': first}
+
+
+def v_healthy(_):
+    """The page says the new copy works. Counts only from the page of the copy on trial itself."""
+    with state_lock:
+        copy = active(read_app_state())
+        if copy is not None and copy['trial'] and running_path() == os.path.join(app_folder(), copy['folder']):
+            write_app_state({**copy, 'trial': False, 'starts': 0, 'failed': None})
+            trial_clock['since'] = None
+        return {'app': app_view()}
+
+
+def watch_trial():
+    """A copy on trial that has not said healthy within 90 seconds is given up: the factory copy runs again."""
+    while True:
+        time.sleep(1)
+        try:
+            with state_lock:
+                copy = active(read_app_state()) if kept() else None
+                if copy is None or not copy['trial']:
+                    trial_clock['since'] = None
+                    continue
+                if trial_clock['since'] is None:
+                    trial_clock['since'] = time.monotonic()
+                elif time.monotonic() - trial_clock['since'] > options.trial_seconds:
+                    write_app_state(gave_up(copy['number']))
+                    trial_clock['since'] = None
+                    restart_kiosk()
+        except (OSError, Refused):
+            pass
+
+
+def v_factory(_):
+    """Back to the factory lab (the key Ctrl+Alt+Shift+F12 in the kiosk, or the System tab). Works with no network and no page."""
+    epoch['n'] += 1
+    with state_lock:
+        if kept() and real_folder(app_folder()):
+            write_app_state({**gave_up(0), 'failed': None})
+            tidy_app()
+    update_set(state='idle', error=None, done=0, total=0)
+    restart_kiosk()
+    return {'app': app_view()}
+
+
+# ---- updates ----------------------------------------------------------------------------------------------------------------
+update = {'state': 'idle', 'error': None, 'done': 0, 'total': 0}
+verified = {'info': None}            # the last update.json that passed `check`
+update_mutex = threading.Lock()
+job_busy = {'on': False}
+
+
+def update_set(**fields):
+    with update_mutex:
+        update.update(fields)
+
+
+def die(step):
+    """Tests only (--die-after): the helper stops dead after a write step, as a pulled plug would."""
+    if options.die_after == step:
+        os._exit(7)
+
+
+def allowed_url(url):
+    parts = urllib.parse.urlsplit(url)
+    return bool(parts.hostname) and (parts.scheme == 'https' or (options.update_base is not None and parts.scheme == 'http'))
+
+
+class Redirects(urllib.request.HTTPRedirectHandler):
+    """Any host may be followed to, over https (the signature does the checking), a few times."""
+    max_redirections = 6
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not allowed_url(urllib.parse.urljoin(req.full_url, newurl)):
+            raise urllib.error.URLError('redirect refused')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_to(name, limit, sink, seconds=1800):
+    """Reads one asset of the latest release into sink(chunk). The address is fixed here, the name is checked by the caller."""
+    base = options.update_base or UPDATE_BASE
+    url = base + name
+    if not allowed_url(url):
+        raise Refused('network')
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirects)
+    request = urllib.request.Request(url, headers={'User-Agent': 'ts2068-update', 'Accept': 'application/octet-stream'})
+    deadline = time.monotonic() + seconds
+    try:
+        with opener.open(request, timeout=FETCH_SECONDS) as response:
+            if response.status != 200:
+                raise Refused('network')
+            length = response.headers.get('Content-Length')
+            if length is not None and length.isdigit() and int(length) > limit:
+                raise Refused('too-big')
+            total = 0
+            while True:
+                chunk = response.read(65536)
+                if not chunk:
+                    return total
+                total += len(chunk)
+                if total > limit:
+                    raise Refused('too-big')
+                if time.monotonic() > deadline:
+                    raise Refused('network')
+                sink(chunk)
+    except urllib.error.HTTPError as error:
+        raise Refused('no-update' if error.code == 404 else 'network')
+    except (ssl.SSLError, urllib.error.URLError, OSError, ValueError, http_client.HTTPException) as error:
+        reason = getattr(error, 'reason', error)
+        if isinstance(reason, ssl.SSLCertVerificationError) and time.gmtime().tm_year < EARLIEST_YEAR:
+            raise Refused('clock')
+        raise Refused('network')
+
+
+def fetch_bytes(name, limit):
+    parts = []
+    fetch_to(name, limit, parts.append, seconds=25)
+    return b''.join(parts)
+
+
+def verify_signature(body, signature):
+    """True when `ssh-keygen -Y verify` accepts the signature over body for the namespace, from one of the keys baked into the system."""
+    folder = tempfile.mkdtemp(prefix='verify-')
+    try:
+        sig_path = os.path.join(folder, 'update.json.sig')
+        with open(sig_path, 'wb') as f:
+            f.write(signature)
+        code, _ = run(options.ssh_keygen, '-Y', 'verify', '-f', options.keys, '-I', SIGNING_NAMESPACE, '-n', SIGNING_NAMESPACE, '-s', sig_path,
+                      timeout=15, data=body)
+        return code == 0
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def parse_update(body):
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError, UnicodeDecodeError):
+        raise Refused('bad-update')
+    if not isinstance(data, dict):
+        raise Refused('bad-update')
+    number, size, digest, system, notes = (data.get(k) for k in ('number', 'size', 'sha256', 'system', 'notes'))
+    if not (is_int(number, 1, MOST_NUMBER) and is_int(size, 1, 1 << 40) and is_int(system, 0, 1000)
+            and isinstance(digest, str) and re.fullmatch(r'[0-9a-f]{64}', digest) and isinstance(notes, str)):
+        raise Refused('bad-update')
+    if size > MOST_TAR:
+        raise Refused('too-big')
+    return {'number': number, 'size': size, 'sha256': digest, 'system': system, 'notes': text_of(notes.encode('utf-8', 'replace'))[:200] if notes else ''}
+
+
+def require_network():
+    if not read_state()['on']:
+        raise Refused('off')
+
+
+def claim_job():
+    with update_mutex:
+        if job_busy['on']:
+            raise Refused('busy')
+        job_busy['on'] = True
+
+
+def release_job():
+    with update_mutex:
+        job_busy['on'] = False
+
+
+def update_view():
+    with update_mutex:
+        view = dict(update)
+    info = verified['info']
+    view['available'] = None if info is None else {'number': info['number'], 'size': info['size'], 'notes': info['notes'],
+                                                  'needs_card': info['system'] > SYSTEM_VERSION, 'newer': info['number'] > current_number()}
+    view['app'] = app_view()
+    return view
+
+
+def v_check(_):
+    require_network()
+    claim_job()
+    try:
+        update_set(state='checking', error=None, done=0, total=0)
+        verified['info'] = None
+        try:
+            body = fetch_bytes('update.json', MOST_JSON)
+            signature = fetch_bytes('update.json.sig', MOST_SIG)
+            if not verify_signature(body, signature):
+                raise Refused('bad-signature')
+            verified['info'] = parse_update(body)
+        except Refused as refused:
+            update_set(state='error', error=refused.why)
+            raise
+        update_set(state='checked')
+    finally:
+        release_job()
+    return {'update': update_view()}
+
+
+def v_install(request):
+    number = request.get('number')
+    info = verified['info']
+    if not is_int(number, 1, MOST_NUMBER):
+        raise Refused('bad-request')
+    require_network()
+    if info is None or info['number'] != number:
+        raise Refused('check-first')
+    if info['system'] > SYSTEM_VERSION:
+        raise Refused('needs-card')
+    if number <= current_number():
+        raise Refused('not-newer')
+    if not kept():
+        raise Refused('not-kept')
+    claim_job()
+    update_set(state='downloading', error=None, done=0, total=info['size'])
+    threading.Thread(target=install_job, args=(dict(info), epoch['n']), daemon=True).start()
+    return {'update': update_view()}
+
+
+def sync_tree(root):
+    for folder, dirs, files in os.walk(root):
+        for name in files:
+            fd = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        sync_folder(folder)
+
+
+NAME_PART = re.compile(r'[A-Za-z0-9._+-]+')
+
+
+def unpack_archive(tar_path, tree, number):
+    """Plain files and folders only, names of letters, digits and . _ + -, within the limits; the helper chooses where it goes."""
+    os.mkdir(tree, 0o755)
+    try:
+        with tarfile.open(tar_path, 'r:gz') as tar:
+            members, seen, total = [], set(), 0
+            for member in tar.getmembers():
+                parts = member.name.split('/')
+                if member.name == '.':
+                    continue                                    # the folder itself
+                if parts[0] == '.':
+                    parts = parts[1:]                           # "./name": tar's own way of writing it
+                if (not parts or len(parts) > MOST_DEPTH or len(member.name) > MOST_PATH
+                        or not all(NAME_PART.fullmatch(p) and p not in ('.', '..') and len(p) <= MOST_COMPONENT for p in parts)):
+                    raise Refused('bad-archive')
+                if not (member.isreg() or member.isdir()):
+                    raise Refused('bad-archive')                # links, devices, pipes
+                name = '/'.join(parts)
+                if name in seen or len(members) >= MOST_FILES:
+                    raise Refused('bad-archive')
+                seen.add(name)
+                total += member.size if member.isreg() else 0
+                if total > MOST_UNPACKED:
+                    raise Refused('too-big')
+                member.name = name
+                members.append(member)
+            tar.extractall(tree, members=members, filter='data')
+    except (tarfile.TarError, EOFError, zlib.error, OSError) as error:
+        if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise Refused('no-space')
+        raise Refused('bad-archive')
+    # What is on disk is looked at again: only plain files and folders, root's, nothing writable by others.
+    count, size = 0, 0
+    for folder, dirs, files in os.walk(tree):
+        for name in dirs + files:
+            st = os.lstat(os.path.join(folder, name))
+            count += 1
+            size += st.st_size if stat.S_ISREG(st.st_mode) else 0
+            if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                raise Refused('bad-archive')
+            os.chmod(os.path.join(folder, name), 0o755 if stat.S_ISDIR(st.st_mode) else 0o644)
+    if count > MOST_FILES or size > MOST_UNPACKED:
+        raise Refused('bad-archive')
+    index = os.path.join(tree, 'index.html')
+    if not (os.path.isfile(index) and not os.path.islink(index)) or version_of(tree)[1] != number:
+        raise Refused('bad-archive')                            # not a lab, or not the release the signed file names
+
+
+def install_job(info, started_epoch):
+    number = info['number']
+    work = os.path.join(app_folder(), '.incoming')
+    try:
+        ensure_folder(app_folder(), 0o755)
+        remove_tree(work)
+        os.mkdir(work, 0o700)
+        archive = os.path.join(work, 'lab.tar.gz')
+        digest = hashlib.sha256()
+        written = [0]
+        fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as out:
+            def sink(chunk):
+                out.write(chunk)
+                digest.update(chunk)
+                written[0] += len(chunk)
+                update_set(done=written[0])
+            fetch_to(f'ts2068-lab-{number}.tar.gz', info['size'], sink)
+            out.flush()
+            os.fsync(out.fileno())
+        die('download')
+        if written[0] != info['size'] or digest.hexdigest() != info['sha256']:
+            raise Refused('bad-update')
+        die('verify')
+        update_set(state='installing')
+        tree = os.path.join(work, 'tree')
+        unpack_archive(archive, tree, number)
+        os.unlink(archive)
+        die('unpack')
+        sync_tree(tree)
+        sync_folder(work)
+        die('sync')
+        with state_lock:
+            if epoch['n'] != started_epoch:
+                raise Refused('cancelled')
+            destination = os.path.join(app_folder(), f'lab-{number}')
+            remove_tree(destination)
+            os.rename(tree, destination)
+            sync_folder(app_folder())
+            die('rename')
+            write_app_state({'folder': f'lab-{number}', 'number': number, 'trial': True, 'starts': 0, 'base': version_of(options.boot_lab)[0], 'failed': None})
+            trial_clock['since'] = time.monotonic()
+        die('state')
+        tidy_app()
+        die('cleanup')
+        update_set(state='done')
+        restart_kiosk()
+    except Refused as refused:
+        update_set(state='error', error=refused.why)
+    except OSError as error:
+        update_set(state='error', error='no-space' if error.errno in (errno.ENOSPC, errno.EDQUOT) else 'failed')
+    except Exception:
+        log('update: an unexpected error')
+        update_set(state='error', error='failed')
+    finally:
+        try:
+            remove_tree(work)
+        except OSError:
+            pass
+        release_job()
+
+
 # ---- the verbs ----------------------------------------------------------------------------------------------------------
 def v_hello(_):
     table = countries()
-    return {'helper': VERSION, 'system': SYSTEM_VERSION, 'readonly': os.path.exists(options.readonly_marker),
+    return {'helper': VERSION, 'system': SYSTEM_VERSION, 'readonly': os.path.exists(options.readonly_marker), 'app': app_view(),
             'countries': [[code, name] for code, name in sorted(table.items(), key=lambda kv: kv[1])]}
 
 
 def v_status(_):
-    return status()
+    return {**status(), 'update': update_view()}
 
 
 def apply_network(state):
@@ -314,105 +963,109 @@ def v_net(request):
     wanted = request.get('state')
     if wanted not in ('on', 'off'):
         raise Refused('bad-state')
-    state = read_state()
-    if 'country' in request:
-        code = request['country']
-        if not isinstance(code, str) or not re.fullmatch(r'[A-Z]{2}', code) or code not in countries():
-            raise Refused('bad-country')
-        state['country'] = code
-    state['on'] = wanted == 'on'
-    if state['on'] and not state['country']:
-        raise Refused('country')                                 # the country comes first: the radio's rules depend on it
-    last_join['state'] = None
-    apply_network(state)
-    return {'kept': save_state(state), **status()}
+    with net_lock:
+        state = read_state()
+        if 'country' in request:
+            code = request['country']
+            if not isinstance(code, str) or not re.fullmatch(r'[A-Z]{2}', code) or code not in countries():
+                raise Refused('bad-country')
+            state['country'] = code
+        state['on'] = wanted == 'on'
+        if state['on'] and not state['country']:
+            raise Refused('country')                             # the country comes first: the radio's rules depend on it
+        last_join['state'] = None
+        apply_network(state)
+        was_kept = save_state(state)
+        changed()
+    return {'kept': was_kept, **status()}
 
 
 def v_scan(_):
-    state = read_state()
-    if not state['on']:
-        raise Refused('off')
-    if not state['country']:
-        raise Refused('country')
-    return {'networks': scan_list(True)}
-
-
-PRINTABLE = re.compile(r'[ -~]+')
-
-
-def valid_password(password):
-    return isinstance(password, str) and ((8 <= len(password) <= 63 and PRINTABLE.fullmatch(password) is not None)
-                                          or re.fullmatch(r'[0-9A-Fa-f]{64}', password) is not None)
+    with net_lock:
+        state = read_state()
+        if not state['on']:
+            raise Refused('off')
+        if not state['country']:
+            raise Refused('country')
+        return {'networks': scan_list(True)}
 
 
 def v_join(request):
+    global pending_forget
     ssid, password = request.get('ssid'), request.get('password')
     if not isinstance(ssid, str) or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}){1,32}', ssid):
         raise Refused('bad-name')
-    state = read_state()
-    if not state['on']:
-        raise Refused('off')
-    if not state['country']:
-        raise Refused('country')
-    ssid_bytes = bytes.fromhex(ssid)
-    mode = next((e['mode'] for e in scan_list(False) if e['ssid'] == ssid.upper()), None)
-    if mode is None:
-        raise Refused('not-seen')
-    if mode == 'open':
-        if password not in (None, ''):
+    with net_lock:
+        state = read_state()
+        if not state['on']:
+            raise Refused('off')
+        if not state['country']:
+            raise Refused('country')
+        ssid_bytes = bytes.fromhex(ssid)
+        mode = next((e['mode'] for e in scan_list(False) if e['ssid'] == ssid.upper()), None)
+        if mode is None:
+            raise Refused('not-seen')
+        if mode == 'open':
+            if password not in (None, ''):
+                raise Refused('bad-password')
+            password = ''
+        elif not valid_password(password):
             raise Refused('bad-password')
-        password = ''
-    elif not valid_password(password):
-        raise Refused('bad-password')
-    data = key_file_text(ssid_bytes, password, mode)
-    # In memory first: this session works even where the partition is missing; then the data partition, which the card keeps.
-    install_for_networkmanager(data)
-    is_kept = False
-    if kept():
-        os.makedirs(net_folder(), mode=0o700, exist_ok=True)
-        os.chmod(net_folder(), 0o700)
-        write_file(os.path.join(net_folder(), KEY_FILE), data, 0o600)
-        is_kept = True
-    del password, data
-    nmcli('connection', 'reload')
-    code, out = nmcli('connection', 'up', CONNECTION, timeout=60, merge=True)
-    if code == 0:
-        last_join['state'] = None
-    else:
-        wrong = 'secrets' in out.lower() or 'password' in out.lower() or 'no secrets' in out.lower()
-        last_join['state'] = 'wrong-password' if wrong else 'failed'
+        data = key_file_text(ssid_bytes, password, mode)
+        # In memory first: this session works even where the partition is missing; then the data partition, which the card keeps.
+        install_for_networkmanager(data)
+        is_kept = False
+        if kept():
+            ensure_folder(net_folder(), 0o700)
+            write_file(os.path.join(net_folder(), KEY_FILE), data, 0o600)
+            is_kept = True
+        del password, data
+        pending_forget = False
+        changed()
+        nmcli('connection', 'reload')
+        # Under the bridge's 70 seconds with the scan before it: a join that takes longer is read from `status` by the page.
+        last_join['state'] = 'joining'
+        changed()
+        code, out = nmcli('connection', 'up', CONNECTION, timeout=45, merge=True)
+        if code == 0:
+            last_join['state'] = None
+        else:
+            wrong = 'secrets' in out.lower() or 'password' in out.lower() or 'no secrets' in out.lower()
+            last_join['state'] = 'wrong-password' if wrong else 'failed'
+        changed()
     return {'kept': is_kept, **status()}
 
 
 def v_forget(_):
-    for path in (os.path.join(net_folder(), KEY_FILE), os.path.join(options.nm_run, KEY_FILE)):
+    global pending_forget
+    with net_lock:
         try:
-            os.unlink(path)
+            os.unlink(os.path.join(options.nm_run, KEY_FILE))
         except FileNotFoundError:
             pass
-    nmcli('connection', 'delete', CONNECTION)
-    nmcli('connection', 'reload')
-    last_join['state'] = None
-    return status()
-
-
-def v_factory(_):
-    # T2 keeps the state of which lab copy runs in app/; until then there is nothing to put back, and the kiosk starts again.
-    try:
-        os.unlink(os.path.join(options.data, 'app', 'state'))
-    except OSError:
-        pass
-    run(options.systemctl, 'restart', '--no-block', KIOSK)
-    return {'stub': True}
+        if kept():
+            if real_folder(net_folder()):
+                try:
+                    os.unlink(os.path.join(net_folder(), KEY_FILE))
+                except FileNotFoundError:
+                    pass
+            pending_forget = False
+        else:
+            pending_forget = True                                # the partition's copy goes the moment the partition is there
+        nmcli('connection', 'delete', CONNECTION)
+        nmcli('connection', 'reload')
+        last_join['state'] = None
+        changed()
+    return {'kept': kept(), **status()}
 
 
 def v_restart(_):
-    run(options.systemctl, 'restart', '--no-block', KIOSK)
+    restart_kiosk()
     return {}
 
 
 VERBS = {'hello': v_hello, 'status': v_status, 'scan': v_scan, 'join': v_join, 'net': v_net, 'forget': v_forget,
-         'factory': v_factory, 'restart': v_restart}
+         'factory': v_factory, 'restart': v_restart, 'check': v_check, 'install': v_install, 'healthy': v_healthy}
 
 
 def answer_for(line):
@@ -478,13 +1131,27 @@ def serve_one(connection, ids):
 
 
 def start_up():
-    """At each start: the network as it was left (off the first time), and the saved connection copied into /run."""
-    state = read_state()
-    data = saved_key_file()
-    if data is not None:
-        install_for_networkmanager(data)
-    apply_network(state)
-    nmcli('connection', 'reload')
+    """When the data partition is there: the network as it was left (off the first time), the saved connection copied into /run,
+    and what an update that was cut short left behind removed. Run again by the main loop when the partition appears late."""
+    global pending_forget
+    with net_lock:
+        if pending_forget and kept():
+            try:
+                os.unlink(os.path.join(net_folder(), KEY_FILE))
+            except OSError:
+                pass
+            pending_forget = False
+        state = read_state()
+        data = saved_key_file()
+        if data is not None:
+            install_for_networkmanager(data)
+        apply_network(state)
+        nmcli('connection', 'reload')
+        changed()
+    try:
+        tidy_app()
+    except OSError:
+        pass
 
 
 def listen():
@@ -504,14 +1171,16 @@ def listen():
         if os.getuid() == 0:
             raise
     os.chmod(path, 0o660)
-    server.listen(4)
+    server.listen(8)
     return server
 
 
 def main():
     global options
     parser = argparse.ArgumentParser(description='The TS2068 card root helper.')
-    # The defaults are the card's. Only a unit file or a test gives others.
+    # The defaults are the card's. Only a unit file or a test gives others, and a person at the kiosk cannot change a unit's
+    # arguments. No option, file or environment variable a person could set turns on a test-only option below.
+    parser.add_argument('--pick', action='store_true', help='choose the lab copy for the kiosk (run as root by the kiosk service), then end')
     parser.add_argument('--data', default='/mnt/ts2068-data')
     parser.add_argument('--socket', default='/run/ts2068/helper.sock')
     parser.add_argument('--nm-run', default='/run/NetworkManager/system-connections')
@@ -521,19 +1190,56 @@ def main():
     parser.add_argument('--iw', default='/usr/sbin/iw')
     parser.add_argument('--rfkill', default='/usr/sbin/rfkill')
     parser.add_argument('--systemctl', default='/usr/bin/systemctl')
+    parser.add_argument('--ssh-keygen', default='/usr/bin/ssh-keygen')
     parser.add_argument('--countries', default=COUNTRIES)
     parser.add_argument('--readonly-marker', default='/media/root-ro')
     parser.add_argument('--uuid', default='6f1c8a3e-0b52-4d7e-9a57-2068b1d7c0de')
+    parser.add_argument('--boot-lab', default=BOOT_LAB)
+    parser.add_argument('--app-choice', default=APP_CHOICE)
+    parser.add_argument('--keys', default=KEYS)
+    parser.add_argument('--owner-uid', type=int, default=0, help='the user that must own the data partition\'s folders and files (root)')
+    parser.add_argument('--status-cache', type=float, default=4.0)
+    parser.add_argument('--trial-seconds', type=float, default=TRIAL_SECONDS)
+    # Tests only:
     parser.add_argument('--allow-unmounted', action='store_true', help='tests only: treat the data folder as mounted')
+    parser.add_argument('--update-base', default=None, help='tests only: the address updates are read from (http allowed)')
+    parser.add_argument('--die-after', default=None, help='tests only: stop dead after this write step of an update')
     options = parser.parse_args()
-    start_up()
+    if options.pick:
+        pick()
+        return
+    ready = kept()
+    if ready:
+        start_up()
+    else:
+        apply_network(read_state())
+        nmcli('connection', 'reload')
     server = listen()
     ids = allowed_ids()
+    server.settimeout(3)
+    threading.Thread(target=watch_trial, daemon=True).start()
+    slots = threading.BoundedSemaphore(12)
     log('ts2068 helper ready')
+
+    def handle(connection):
+        try:
+            with connection:
+                serve_one(connection, ids)
+        finally:
+            slots.release()
+
     while True:
-        connection, _ = server.accept()
-        with connection:
-            serve_one(connection, ids)
+        if not ready and kept():                                 # the partition came late: now it is read
+            ready = True
+            start_up()
+        try:
+            connection, _ = server.accept()
+        except socket.timeout:
+            continue
+        if not slots.acquire(blocking=False):
+            connection.close()
+            continue
+        threading.Thread(target=handle, args=(connection,), daemon=True).start()
 
 
 if __name__ == '__main__':

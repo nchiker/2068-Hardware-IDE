@@ -1,0 +1,4 @@
+# The public keys that sign updates (ssh-keygen -Y verify, namespace ts2068-update): main and spare. Public keys only; the private ones are
+# never in this repository. In the system image as /usr/lib/ts2068/update-keys: an update cannot change it.
+ts2068-update namespaces="ts2068-update" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICJA4eHPJhdCKlawPgyM7B+nUMzyANFtpIyG6bpiY77/
+ts2068-update namespaces="ts2068-update" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxzjsJGOEWkXRLBPUwjnOxNLM+9jAHkkYt31UaOcTzX

@@ -5,7 +5,9 @@
 "use strict";
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-TS2068': '1' };
-const POLL_MS = 4000;
+const POLL_MS = 5000;                  // only while the System tab is on the screen
+const HEALTHY_MS = 8000;
+const JOIN_POLL_MS = 3000, JOIN_POLLS = 40;      // a join may take longer than the bridge waits: the page asks how it went
 const WORDS = {
   country: 'Choose your country first.',
   off: 'Turn the network on first.',
@@ -28,6 +30,7 @@ export function statusLine(s) {
     case 'no-internet': line = `Connected${s.name ? ` to ${s.name}` : ''}, but the internet cannot be reached.`; break;
     case 'wrong-password': line = `Wrong password${s.saved_name ? ` for ${s.saved_name}` : ''}.`; break;
     case 'failed': line = 'Could not join that network.'; break;
+    case 'joining': line = 'Joining…'; break;
     default: line = s.saved ? `Not connected${s.saved_name ? ` to ${s.saved_name}` : ''}.` : 'On, not connected. Choose a network.';
   }
   if (s.state === 'connected' && s.clock === false) line += ' The clock is not set yet: secure sites may fail for a minute.';
@@ -122,8 +125,9 @@ export function createSystem({ $, say, onPrograms }) {
     if (ok && state === 'on') await rescan();
   }
 
-  async function refresh() {
-    if (!known || busy) return;
+  const onScreen = () => !$('system-panel').hidden && $('system-panel').offsetParent !== null && !document.hidden;
+  async function refresh(force = false) {
+    if (!known || busy || (!force && !onScreen())) return;
     const was = gen;
     const answer = await post('status');
     if (answer.ok !== false && !busy && was === gen) { status = answer; draw(); }     // not an answer older than what the person did since
@@ -141,6 +145,7 @@ export function createSystem({ $, say, onPrograms }) {
     document.body.classList.add('has-system');
     status = await post('status');
     draw();
+    setTimeout(() => post('healthy'), HEALTHY_MS);        // an updated lab says it works; the helper then keeps it (docs/STEP_T_PLAN.md)
     return true;
   }
 
@@ -163,8 +168,15 @@ export function createSystem({ $, say, onPrograms }) {
     const password = $('net-password').value;
     if (chosen.lock && !(password.length >= 8 && password.length <= 63 && /^[ -~]+$/.test(password)) && !/^[0-9A-Fa-f]{64}$/.test(password)) { say(WORDS['bad-password'], true); return; }
     text('net-status', `Joining ${chosen.name}…`);
-    const answer = await post('join', chosen.lock ? { ssid: chosen.ssid, password } : { ssid: chosen.ssid });
+    let answer = await post('join', chosen.lock ? { ssid: chosen.ssid, password } : { ssid: chosen.ssid });
     $('net-password').value = '';                                       // the page keeps nothing of it
+    // No answer yet (the join takes longer than the bridge waits): the helper goes on, and `status` says "joining" until it is over.
+    for (let n = 0; answer.error === 'no-helper' && n < JOIN_POLLS; n++) {
+      text('net-status', `Still joining ${chosen.name}…`);
+      await new Promise((resolve) => setTimeout(resolve, JOIN_POLL_MS));
+      const now = await post('status');
+      if (now.ok === true && now.state !== 'joining') answer = now;
+    }
     if (!take(answer)) return;
     if (answer.state === 'connected' || answer.state === 'no-internet') { chosen = null; drawJoin(); drawList(); say(`Connected to ${answer.name ?? 'the network'}.`); }
     else say(answer.state === 'wrong-password' ? 'Wrong password.' : 'Could not join that network.', true);
@@ -185,6 +197,6 @@ export function createSystem({ $, say, onPrograms }) {
     say(on ? '2068 programs may use the network (w: and n:) while it is on.' : '2068 programs may not use the network.');
   });
 
-  setInterval(refresh, POLL_MS);
-  return { start, refresh, get known() { return known; } };
+  setInterval(() => refresh(), POLL_MS);
+  return { start, refresh: () => refresh(true), get known() { return known; } };
 }

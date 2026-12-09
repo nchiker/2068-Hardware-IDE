@@ -28,7 +28,7 @@ writeFileSync(join(fakes, 'world.json'), JSON.stringify({ nmrun, connectivity: '
   { ssid: hex('Cafe free'), signal: 45, security: '' }, { ssid: hex('Newer'), signal: 30, security: 'WPA3', psk: 'sae-secret-1' }] }));
 writeFileSync(join(root, 'iso3166.tab'), 'DE\tGermany\nGB\tBritain (UK)\nUS\tUnited States\n');
 let said = '';
-const helper = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--countries', join(root, 'iso3166.tab'),
+const helper = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--owner-uid', String(process.getuid()), '--status-cache', '0', '--countries', join(root, 'iso3166.tab'),
   '--nmcli', join(fakes, 'nmcli'), '--iw', join(fakes, 'iw'), '--rfkill', join(fakes, 'rfkill'), '--systemctl', join(fakes, 'systemctl'), '--allow-unmounted']);
 helper.stderr.on('data', (d) => { said += d; });
 process.on('exit', () => helper.kill('SIGKILL'));

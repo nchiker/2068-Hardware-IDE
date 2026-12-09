@@ -19,7 +19,7 @@ SYSTEM=/usr/lib/ts2068                       # root's, read-only: the launcher, 
 # The kiosk user's groups: the working card's, less those that let it change networks or read logs and files it need not
 # (netdev, adm, lpadmin, cdrom, games). Those the image does not have are left out and named.
 GROUPS_WANTED="dialout audio video plugdev users gpio i2c spi render input"
-PACKAGES="labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw"
+PACKAGES="labwc chromium adwaita-icon-theme seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw openssh-client"
 BOOT_WORDS="overlayroot=tmpfs quiet loglevel=3 logo.nologo vt.global_cursor_default=0 systemd.show_status=false consoleblank=0 splash plymouth.ignore-serial-consoles"
 MODULES_CONF=/etc/initramfs-tools/conf.d/ts2068-build
 POLICY=/usr/sbin/policy-rc.d
@@ -67,13 +67,17 @@ install -m 644 "$LAB/pi/ts2068-kiosk.service" /etc/systemd/system/ts2068-kiosk.s
 # manager settings are here too (an update cannot change them; Ctrl+Alt+Shift+F12 asks the helper for the factory lab).
 echo "--- system files"
 [ -x /usr/bin/nmcli ] || stop "the image has no NetworkManager (nmcli)"
+[ -x /usr/bin/ssh-keygen ] || stop "the image has no ssh-keygen (it checks the signature of an update)"
+# The helper's test-only options are never in a unit file (a person at the kiosk cannot change one, but nothing here should ask).
+! grep -qE -e '--(update-base|die-after|allow-unmounted|keys|owner-uid|trial-seconds|boot-lab|data)' "$LAB/pi/system/ts2068-helper.service" "$LAB/pi/ts2068-kiosk.service" || stop "a unit file names a test-only option of the helper"
 install -d -m 755 "$SYSTEM" "$SYSTEM/labwc"
 install -m 755 "$LAB/pi/system/start" "$LAB/pi/system/helper" "$LAB/pi/system/ask" "$SYSTEM/"
-install -m 644 "$LAB/pi/system/rc.xml" "$LAB/pi/labwc/autostart" "$LAB/pi/labwc/environment" "$SYSTEM/labwc/"
+install -m 644 "$LAB/pi/system/rc.xml" "$LAB/pi/system/menu.xml" "$LAB/pi/labwc/autostart" "$LAB/pi/labwc/environment" "$SYSTEM/labwc/"
 printf '%s\n' 1 > "$SYSTEM/version"
+install -m 644 "$LAB/pi/system/update-keys" "$SYSTEM/update-keys"
 install -m 644 "$LAB/pi/system/ts2068-helper.service" /etc/systemd/system/ts2068-helper.service
 install -d -m 755 /etc/polkit-1/rules.d /etc/chromium/policies/managed
-install -m 644 "$LAB/pi/system/50-ts2068.rules" /etc/polkit-1/rules.d/50-ts2068.rules
+install -m 644 "$LAB/pi/system/00-ts2068.rules" /etc/polkit-1/rules.d/00-ts2068.rules
 install -m 644 "$LAB/pi/system/chromium-policy.json" /etc/chromium/policies/managed/ts2068.json
 systemctl enable ts2068-helper.service NetworkManager.service ts2068-kiosk.service seatd.service
 # No Bluetooth: nothing in the 2068 uses it.

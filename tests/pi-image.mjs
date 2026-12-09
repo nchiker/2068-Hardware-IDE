@@ -73,6 +73,8 @@ check('the system fills its partition', fact('Block count') * fact('Block size')
   const inData = (path) => { const text = tryRun('debugfs', ['-R', `stat "${path}"`, data]).stdout; return /^Inode:/m.test(text) ? { mode: Number.parseInt(text.match(/Mode:\s+(\d+)/)?.[1] ?? '0', 8), uid: Number(text.match(/User:\s+(\d+)/)?.[1]) } : null; };
   const factsData = tryRun('dumpe2fs', ['-h', data]).stdout;
   check('the settings partition is ext4 and has no journal trouble', /Filesystem volume name:\s+TS2068DATA/.test(factsData) && /Filesystem features:.*extent/.test(factsData));
+  const top = inData('/');
+  check('settings: the top folder is root\'s and no one else can write there (the kiosk user could swap net/ or app/ for its own)', top?.uid === 0 && (top.mode & 0o022) === 0, JSON.stringify(top));
   const net = inData('/net'), app = inData('/app'), user = inData('/user');
   check('settings: net/ is root and mode 700, app/ is root and 755, user/ is the kiosk user\'s', net?.uid === 0 && net.mode === 0o700 && app?.uid === 0 && app.mode === 0o755 && user?.uid === 1000, JSON.stringify([net, app, user]));
 }
@@ -120,9 +122,11 @@ check('no account has a password', shadow.length > 0 && shadow.every((f) => f[1]
 const wanted = (unit) => statOf(`/etc/systemd/system/multi-user.target.wants/${unit}`) !== null;
 const masked = (unit) => statOf(`/etc/systemd/system/${unit}`)?.link === '/dev/null';
 const service = cat('/etc/systemd/system/ts2068-kiosk.service');
-check('the kiosk service is on, runs as the user and starts the launcher in the system', wanted('ts2068-kiosk.service') && service.includes(`\nUser=${USER}\n`) && service.includes('\nExecStart=/usr/lib/ts2068/start\n'));
+check('the kiosk service is on, runs as the user, always restarts, picks the lab copy as root first and starts the launcher in the system', wanted('ts2068-kiosk.service') && service.includes('\nRestart=always\n') && service.includes('\nExecStartPre=+/usr/bin/python3 -I /usr/lib/ts2068/helper --pick\n') && service.includes(`\nUser=${USER}\n`) && service.includes('\nExecStart=/usr/lib/ts2068/start\n'));
 const helperService = cat('/etc/systemd/system/ts2068-helper.service');
-check('the helper service is on, runs as root from the system', wanted('ts2068-helper.service') && helperService.includes('\nExecStart=/usr/bin/python3 -I /usr/lib/ts2068/helper\n') && !/^User=/m.test(helperService) && helperService.includes('RuntimeDirectory=ts2068'));
+check('the helper service is on, runs as root from the system', wanted('ts2068-helper.service') && helperService.includes('\nExecStart=/usr/bin/python3 -I /usr/lib/ts2068/helper\n') && !/^User=/m.test(helperService) && helperService.includes('RuntimeDirectory=ts2068')
+  && ['ProtectSystem=strict', 'NoNewPrivileges=true', 'SystemCallFilter=@system-service', 'UMask=0077', 'ProtectKernelModules=true', 'StartLimitIntervalSec=0', 'DevicePolicy=closed', 'DeviceAllow=/dev/rfkill rw'].every((l) => helperService.includes(`\n${l}\n`))
+  && /\nAfter=.*mnt-ts2068\\x2ddata\.mount/.test(helperService) && !/--(update-base|die-after|allow-unmounted|keys|owner-uid|trial-seconds|boot-lab|data)\b/.test(helperService));
 check('NetworkManager is on', wanted('NetworkManager.service'));
 // Root's files in the read-only system, the same as the committed ones; nothing there is the user's.
 const same = (path, repoPath) => cat(path) === sh('git', ['-C', ROOT, 'show', `HEAD:${repoPath}`]);     // the build is from committed files
@@ -130,18 +134,22 @@ check('/usr/lib/ts2068: start, helper and ask are root\'s mode 755 and the commi
   const st = statOf(`/usr/lib/ts2068/${n}`);
   return st?.uid === 0 && st.mode === 0o755 && same(`/usr/lib/ts2068/${n}`, r);
 }));
-const labwcFiles = [['rc.xml', 'pi/system/rc.xml'], ['autostart', 'pi/labwc/autostart'], ['environment', 'pi/labwc/environment']];
+const labwcFiles = [['rc.xml', 'pi/system/rc.xml'], ['menu.xml', 'pi/system/menu.xml'], ['autostart', 'pi/labwc/autostart'], ['environment', 'pi/labwc/environment']];
 check('/usr/lib/ts2068/labwc: the kiosk\'s settings are root\'s and the committed ones', labwcFiles.every(([n, r]) => { const st = statOf(`/usr/lib/ts2068/labwc/${n}`); return st?.uid === 0 && (st.mode & 0o022) === 0 && same(`/usr/lib/ts2068/labwc/${n}`, r); }));
+check('the update keys are in the system, root\'s and the committed ones', statOf('/usr/lib/ts2068/update-keys')?.uid === 0 && same('/usr/lib/ts2068/update-keys', 'pi/system/update-keys'));
 const rc = cat('/usr/lib/ts2068/labwc/rc.xml');
-check('the system key Ctrl+Alt+Shift+F12 asks for the factory copy, and Super+T is gone', rc.includes('key="C-A-S-F12"') && rc.includes('/usr/lib/ts2068/ask factory') && !/W-t|foot/.test(rc));
-check('a rule denies the kiosk user all of NetworkManager', /subject\.user == "ts2068"/.test(cat('/etc/polkit-1/rules.d/50-ts2068.rules')) && cat('/etc/polkit-1/rules.d/50-ts2068.rules').includes('Result.NO'));
+check('the system key Ctrl+Alt+Shift+F12 asks for the factory copy, and Super+T is gone', rc.includes('key="C-A-S-F12"') && rc.includes('/usr/lib/ts2068/ask factory') && !/W-t|foot|<default|Exit|terminal/i.test(rc) && (rc.match(/<keybind /g) ?? []).length === 1);
+check('the root menu is empty', !/<item/.test(cat('/usr/lib/ts2068/labwc/menu.xml')) && statOf('/usr/lib/ts2068/labwc/menu.xml')?.uid === 0);
+const ruleFiles = [...list('/etc/polkit-1/rules.d'), ...list('/usr/share/polkit-1/rules.d')].filter((n) => n.endsWith('.rules'));
+check('no other polkit rule file sorts before ours (the first rule that decides wins)', ruleFiles.includes('00-ts2068.rules') && ruleFiles.filter((n) => n < '00-ts2068.rules').length === 0, ruleFiles.sort().join(' '));
+check('a rule denies the kiosk user all of NetworkManager', /subject\.user == "ts2068"/.test(cat('/etc/polkit-1/rules.d/00-ts2068.rules')) && cat('/etc/polkit-1/rules.d/00-ts2068.rules').includes('Result.NO'));
 let policy = {};
 try { policy = JSON.parse(cat('/etc/chromium/policies/managed/ts2068.json')); } catch { /* checked below */ }
-check('Chromium may open only 127.0.0.1:8068', policy.URLBlocklist?.join() === '*' && policy.URLAllowlist?.join() === 'http://127.0.0.1:8068' && policy.DefaultPopupsSetting === 2);
+check('Chromium may open only 127.0.0.1:8068 (every page of the lab, manual and demos), no popups, no developer tools, no printing', policy.URLBlocklist?.join() === '*' && policy.URLAllowlist?.join() === 'http://127.0.0.1:8068' && policy.DefaultPopupsSetting === 2 && policy.DeveloperToolsAvailability === 2 && policy.PrintingEnabled === false);
 check('Bluetooth is off', masked('bluetooth.service') && /^dtoverlay=disable-bt$/m.test(bootText('config.txt')));
 check('first-user wizard, tty1 login, eeprom, resize and remount jobs are masked', ['userconfig.service', 'getty@tty1.service', 'rpi-eeprom-update.service', 'rpi-resize.service', 'systemd-remount-fs.service', 'apt-daily.timer', 'regenerate_ssh_host_keys.service'].every(masked));
 const packages = cat('/var/lib/dpkg/status').split('\n\n').filter((p) => /^Status: .* ok installed$/m.test(p)).map((p) => p.match(/^Package: (.*)$/m)?.[1]);
-check('the kiosk packages are installed, cloud-init is not', ['labwc', 'chromium', 'seatd', 'plymouth', 'swaybg', 'overlayroot'].every((p) => packages.includes(p)) && !packages.includes('cloud-init'));
+check('the kiosk packages are installed, cloud-init is not', ['labwc', 'chromium', 'seatd', 'plymouth', 'swaybg', 'overlayroot'].every((p) => packages.includes(p)) && !packages.includes('cloud-init') && packages.includes('openssh-client') && !packages.includes('foot'));
 check('the logo stays until the kiosk draws', cat('/etc/systemd/system/plymouth-quit.service.d/retain.conf').includes('--retain-splash'));
 check('host name', cat('/etc/hostname').trim() === (dev ? 'ts2068-dev' : 'ts2068'), cat('/etc/hostname').trim());
 

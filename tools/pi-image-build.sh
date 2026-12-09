@@ -385,7 +385,7 @@ mkfs.vfat -F 32 -n "$FILES_LABEL" -h "$files_start" "$FILES_IMG" > /dev/null
 DATA_TREE=$WORK/data-tree
 mkdir -p "$DATA_TREE/net" "$DATA_TREE/app" "$DATA_TREE/user"
 chmod 700 "$DATA_TREE/net"
-chmod 755 "$DATA_TREE/app" "$DATA_TREE/user"
+chmod 755 "$DATA_TREE" "$DATA_TREE/app" "$DATA_TREE/user"
 chown 0:0 "$DATA_TREE" "$DATA_TREE/net" "$DATA_TREE/app"
 chown 1000:1000 "$DATA_TREE/user"
 if [ "$KIND" = dev ]; then

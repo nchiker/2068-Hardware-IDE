@@ -43,7 +43,7 @@ MOST_FILE_BYTES = 16 * 1024 * 1024                                   # one file;
 MOST_HELPER_ANSWER = 65536
 WATCH_SECONDS = 5
 MOST_ADMIN_BYTES = 1024
-ADMIN_FIELDS = {'hello': {}, 'status': {}, 'scan': {}, 'forget': {}, 'join': {'ssid': str, 'password': (str, type(None))}, 'net': {'state': str, 'country': str}}
+ADMIN_FIELDS = {'hello': {}, 'status': {}, 'scan': {}, 'forget': {}, 'check': {}, 'factory': {}, 'healthy': {}, 'install': {'number': int}, 'join': {'ssid': str, 'password': (str, type(None))}, 'net': {'state': str, 'country': str}}
 MOST_SETUP_BYTES = 4096                                              # the saved setup (a machine file is about 400 bytes)
 FULL_MACHINE = ROOT / 'pi' / 'full.ts2068.json'                      # what the Pi starts as when nothing has been chosen
 
@@ -331,9 +331,23 @@ class Programs:
         self.network = always
         self.lock = threading.Lock()
         self.web = self.link = None
-        text = store.read() if store else None
+        # The tick is kept on the data partition. When that is not mounted yet (a late mount) the choice is read as soon as it is.
+        self.loaded = store is None or store.kept()
+        self.dirty = False
+        text = store.read() if store is not None and self.loaded else None
         self.tick = text != 'off'
         self.apply()
+
+    def load_late(self):
+        """The partition came after the bridge started: read the kept choice, or keep one made meanwhile (written now)."""
+        if self.loaded or self.store is None or not self.store.kept():
+            return
+        self.loaded = True
+        if self.dirty:
+            self.set_tick(self.tick)
+        else:
+            self.tick = self.store.read() != 'off'
+            self.apply()
 
     @property
     def on(self):
@@ -344,8 +358,9 @@ class Programs:
         if self.store:
             try:
                 self.store.write(b'on' if on else b'off')
+                self.loaded, self.dirty = True, False
             except OSError:
-                pass                         # not kept (no data partition): it holds until the next start
+                self.dirty = True            # not kept (no data partition yet): it holds until the next start, or until it appears
         self.apply()
 
     def set_network(self, on):
@@ -369,6 +384,7 @@ class Programs:
     def watch(self, helper):
         """Follows the helper's network switch. An answer that does not come changes nothing."""
         while True:
+            self.load_late()
             answer = helper.ask('status', timeout=10)
             if answer is not None and answer.get('ok') is True:
                 self.set_network(answer.get('on') is True)

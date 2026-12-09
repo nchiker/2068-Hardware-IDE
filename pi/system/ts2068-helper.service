@@ -1,19 +1,41 @@
 [Unit]
-Description=TS2068 helper (root: the network and the factory copy, for the kiosk's lab)
-After=NetworkManager.service local-fs.target
+Description=TS2068 helper (root: the network, updates and the factory copy, for the kiosk's lab)
+# The settings partition is mounted first when it is there (After= only: a card without it still starts, "settings not kept").
+After=NetworkManager.service local-fs.target mnt-ts2068\x2ddata.mount
 Wants=NetworkManager.service
+# A helper that keeps failing is started again, always: without it there is no network and no way back to the factory lab.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 -I /usr/lib/ts2068/helper
 RuntimeDirectory=ts2068
 RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 Restart=always
 RestartSec=2
-# Nothing it does needs these.
+UMask=0077
+NoNewPrivileges=true
+# Nothing it does needs more than this. NOT tried on a Pi 400: if a call is refused here, the journal says which.
+ProtectSystem=strict
+# /mnt: the settings partition (mounted, maybe late, below it); /run: the NetworkManager copy of the key file, the choice of lab.
+ReadWritePaths=/mnt /run
 ProtectHome=true
 PrivateTmp=true
-NoNewPrivileges=true
+DevicePolicy=closed
+DeviceAllow=/dev/rfkill rw
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# chown: the socket's group. net admin: the radio's country. fowner: modes on files it made.
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_NET_ADMIN
+# Unix sockets (the helper's own, the system bus), netlink (the radio) and the internet (updates).
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 
 [Install]

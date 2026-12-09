@@ -26,7 +26,7 @@ writeFileSync(join(fakes, 'world.json'), JSON.stringify({ nmrun, connectivity: '
 writeFileSync(join(root, 'iso3166.tab'), 'US\tUnited States\nGB\tBritain (UK)\n');
 
 let said = '';
-const helper = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--countries', join(root, 'iso3166.tab'),
+const helper = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--owner-uid', String(process.getuid()), '--status-cache', '0', '--countries', join(root, 'iso3166.tab'),
   '--nmcli', join(fakes, 'nmcli'), '--iw', join(fakes, 'iw'), '--rfkill', join(fakes, 'rfkill'), '--systemctl', join(fakes, 'systemctl'), '--allow-unmounted']);
 helper.stderr.on('data', (d) => { said += d; });
 process.on('exit', () => helper.kill('SIGKILL'));
@@ -59,7 +59,12 @@ check('a POST under another name for this computer is refused', named === 403, `
 await refused('a POST that is not JSON', await post('status', {}, { headers: { 'Content-Type': 'text/plain' } }));
 check('a GET is refused', (await fetch(`${bridge.url}pi/admin/status`, { headers: { 'X-TS2068': '1' } })).status === 404);
 await refused('a verb that does not exist (shell)', await post('shell', {}), 404);
-await refused('a verb the page may not use (factory)', await post('factory', {}), 404);
+await refused('a verb nobody has (back)', await post('back', {}), 404);
+await refused('install with a number that is text', await post('install', { number: 'two' }), 400);
+await refused('install with an address', await post('install', { number: 2, url: 'http://evil/' }), 400);
+check('install with the network off is the helper\'s refusal, not a crash', (await post('install', { number: 2 })).json?.error === 'off');
+check('check with the network off is the helper\'s refusal', (await post('check')).json?.error === 'off');
+check('healthy and factory reach the helper', (await post('healthy')).json?.ok === true && (await post('factory')).json?.ok === true);
 await refused('a verb the page may not use (restart)', await post('restart', {}), 404);
 await refused('a path in the verb', await post('../status', {}), 404);
 await refused('a field the verb has not', await post('status', { path: '/etc' }), 400);

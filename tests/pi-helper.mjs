@@ -21,6 +21,8 @@ for (const name of ['nmcli', 'iw', 'rfkill', 'systemctl']) symlinkSync(FAKE, joi
 const countriesFile = join(root, 'iso3166.tab');
 writeFileSync(countriesFile, '# test table\nUS\tUnited States\nGB\tBritain (UK)\nDE\tGermany\nJP\tJapan\n');
 
+import { spawnSync } from 'node:child_process';
+const spawnSyncMk = (path) => { if (spawnSync('mkfifo', [path]).status !== 0) throw new Error('mkfifo'); };
 const hex = (text) => Buffer.from(text, 'latin1').toString('hex').toUpperCase();
 const PASS = 'Tr1cky \\ pass; # word';                          // a backslash, a semicolon, a hash
 const NETWORKS = [
@@ -43,7 +45,7 @@ let child = null, log = '';
 async function start(extra = []) {
   rmSync(sock, { force: true });
   log = '';
-  child = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--countries', countriesFile,
+  child = spawn('python3', ['-I', HELPER, '--data', data, '--socket', sock, '--nm-run', nmrun, '--uid', String(process.getuid()), '--owner-uid', String(process.getuid()), '--status-cache', '0', '--countries', countriesFile,
     '--nmcli', join(fakes, 'nmcli'), '--iw', join(fakes, 'iw'), '--rfkill', join(fakes, 'rfkill'), '--systemctl', join(fakes, 'systemctl'),
     '--readonly-marker', join(root, 'no-such'), '--allow-unmounted', ...extra]);
   child.stderr.on('data', (d) => { log += d; });
@@ -51,7 +53,7 @@ async function start(extra = []) {
   for (let i = 0; i < 100 && !log.includes('ready'); i++) await new Promise((r) => setTimeout(r, 50));
   if (!log.includes('ready')) throw new Error(`the helper did not start: ${log}`);
 }
-const stop = async () => { child.kill('SIGKILL'); await new Promise((r) => child.once('exit', r)); };
+const stop = async () => { if (child.exitCode !== null || child.signalCode !== null) return; child.kill('SIGKILL'); await new Promise((r) => child.once('exit', r)); };
 const talk = (text) => new Promise((resolve, reject) => {
   const c = connect(sock);
   let got = '';
@@ -62,7 +64,7 @@ const talk = (text) => new Promise((resolve, reject) => {
 });
 const ask = (verb, fields = {}) => talk(JSON.stringify({ verb, ...fields }) + '\n');
 const calls = () => (existsSync(join(fakes, 'calls.log')) ? readFileSync(join(fakes, 'calls.log'), 'utf8') : '');
-const keyFile = (where) => (existsSync(join(where, 'ts2068-wifi.nmconnection')) ? readFileSync(join(where, 'ts2068-wifi.nmconnection'), 'latin1') : null);
+const keyFile = (where) => (existsSync(join(where, 'ts2068-card.nmconnection')) ? readFileSync(join(where, 'ts2068-card.nmconnection'), 'latin1') : null);
 const mode = (path) => statSync(path).mode & 0o777;
 
 await start();
@@ -70,7 +72,7 @@ check('the socket is mode 660', mode(sock) === 0o660, mode(sock).toString(8));
 
 // ---- hello, and what comes first --------------------------------------------------------------------------------
 const hello = await ask('hello');
-check('hello: version, read-only flag and the country table', hello.ok && hello.helper === 1 && hello.readonly === false && hello.countries.length === 4 && hello.countries.some(([c, n]) => c === 'US' && n === 'United States'), JSON.stringify(hello).slice(0, 120));
+check('hello: version, read-only flag and the country table', hello.ok && hello.helper === 2 && hello.readonly === false && hello.countries.length === 4 && hello.countries.some(([c, n]) => c === 'US' && n === 'United States'), JSON.stringify(hello).slice(0, 120));
 let status = await ask('status');
 check('status at first: off, nothing saved', status.ok && status.on === false && status.state === 'off' && status.saved === false && status.country === null, JSON.stringify(status));
 check('scan while off is refused', (await ask('scan')).error === 'off');
@@ -103,14 +105,14 @@ const bads = [
   ['a network not in the list', { ssid: hex('Nowhere'), password: PASS }, 'not-seen'],
 ];
 for (const [what, fields, error] of bads) check(`join: ${what} is refused (${error})`, (await ask('join', fields)).error === error);
-check('nothing was written by the refused joins', keyFile(nmrun) === null && !existsSync(join(data, 'net', 'ts2068-wifi.nmconnection')));
+check('nothing was written by the refused joins', keyFile(nmrun) === null && !existsSync(join(data, 'net', 'ts2068-card.nmconnection')));
 for (const [what, text] of [['not JSON', 'hello\n'], ['an array', '[1]\n'], ['no verb', '{}\n'], ['an unknown verb', '{"verb":"shell"}\n'], ['a verb that is not a string', '{"verb":["hello"]}\n'],
   ['a path', '{"verb":"hello","path":"/etc/shadow"}\n'], ['a field a verb has not', '{"verb":"scan","ssid":"41"}\n'], ['a command', '{"verb":"restart","command":"id"}\n'],
   ['JSON far too deep', '['.repeat(1500) + ']'.repeat(1500) + '\n'], ['an empty line', '\n']]) {
   check(`${what}: refused, the helper goes on`, (await talk(text)).ok === false);
 }
 check('a request over 2 KB is refused', (await talk(`{"verb":"hello","x":"${'a'.repeat(5000)}"}\n`)).ok === false);
-for (const v of ['check', 'install', 'back', 'healthy']) check(`${v} is not a verb yet`, (await ask(v)).error === 'bad-request');
+for (const v of ['back', 'update', 'run']) check(`${v} is not a verb`, (await ask(v)).error === 'bad-request');
 
 // ---- join: good ---------------------------------------------------------------------------------------------------------
 async function joinOk(name, password) {
@@ -121,7 +123,7 @@ async function joinOk(name, password) {
 let { answer, file } = await joinOk('Home', PASS);
 check('join: connected, with name, kind and address', answer.ok && answer.state === 'connected' && answer.kind === 'wifi' && answer.address === '192.168.7.23' && answer.name === 'Home' && answer.kept === true, JSON.stringify(answer));
 check('the key file: a backslash is doubled, the name is byte numbers', file.includes('psk=Tr1cky \\\\ pass; # word\n') && file.includes('ssid=72;111;109;101;\n') && file.includes('key-mgmt=wpa-psk'), file.replace(/psk=.*/, 'psk=...'));
-check('the connection was reloaded and brought up by name only', /connection reload\n/.test(calls()) && /connection up ts2068-wifi\n/.test(calls()));
+check('the connection was reloaded and brought up by name only', /connection reload\n/.test(calls()) && /connection up ts2068-card\n/.test(calls()));
 check('status after a join: saved name', (await ask('status')).saved_name === 'Home');
 
 ({ answer, file } = await joinOk('Edges', '  both ends  '));
@@ -153,7 +155,7 @@ await stop();
 const lonely = join(root, 'lonely'); mkdirSync(lonely);
 rmSync(sock, { force: true });
 log = '';
-child = spawn('python3', ['-I', HELPER, '--data', lonely, '--socket', sock, '--nm-run', join(root, 'nmrun2'), '--uid', String(process.getuid()), '--countries', countriesFile,
+child = spawn('python3', ['-I', HELPER, '--data', lonely, '--socket', sock, '--nm-run', join(root, 'nmrun2'), '--uid', String(process.getuid()), '--owner-uid', String(process.getuid()), '--status-cache', '0', '--countries', countriesFile,
   '--nmcli', join(fakes, 'nmcli'), '--iw', join(fakes, 'iw'), '--rfkill', join(fakes, 'rfkill'), '--systemctl', join(fakes, 'systemctl')]);
 child.stderr.on('data', (d) => { log += d; });
 for (let i = 0; i < 100 && !log.includes('ready'); i++) await new Promise((r) => setTimeout(r, 50));
@@ -168,11 +170,11 @@ await start();
 rmSync(nmrun, { recursive: true, force: true });
 await ask('net', { state: 'on', country: 'DE' });
 ({ answer } = await joinOk('Home', PASS));
-const keptFile = join(data, 'net', 'ts2068-wifi.nmconnection');
+const keptFile = join(data, 'net', 'ts2068-card.nmconnection');
 check('mounted: the key file and the state are in net/, kept: true', answer.kept === true && existsSync(keptFile) && existsSync(join(data, 'net', 'state.json')), JSON.stringify(answer));
-check('net/ is mode 700, the key file and the copy are mode 600, the state too', mode(join(data, 'net')) === 0o700 && mode(keptFile) === 0o600 && mode(join(nmrun, 'ts2068-wifi.nmconnection')) === 0o600 && mode(join(data, 'net', 'state.json')) === 0o600);
+check('net/ is mode 700, the key file and the copy are mode 600, the state too', mode(join(data, 'net')) === 0o700 && mode(keptFile) === 0o600 && mode(join(nmrun, 'ts2068-card.nmconnection')) === 0o600 && mode(join(data, 'net', 'state.json')) === 0o600);
 check('the key file in net/ is the one NetworkManager reads', keyFile(join(data, 'net')) === keyFile(nmrun));
-check('no temporary file is left in net/', readdirSync(join(data, 'net')).sort().join() === 'state.json,ts2068-wifi.nmconnection', readdirSync(join(data, 'net')).join());
+check('no temporary file is left in net/', readdirSync(join(data, 'net')).sort().join() === 'state.json,ts2068-card.nmconnection', readdirSync(join(data, 'net')).join());
 await stop();
 rmSync(nmrun, { recursive: true, force: true });
 writeFileSync(join(fakes, 'calls.log'), '');
@@ -186,12 +188,98 @@ await ask('net', { state: 'on' });
 
 // ---- forget, factory, restart ------------------------------------------------------------------------------------------------
 const forgot = await ask('forget');
-check('forget: both key files gone, nothing saved, the connection deleted', forgot.ok && forgot.saved === false && keyFile(nmrun) === null && !existsSync(keptFile) && /connection delete ts2068-wifi\n/.test(calls()), JSON.stringify(forgot));
+check('forget: both key files gone, nothing saved, the connection deleted', forgot.ok && forgot.saved === false && keyFile(nmrun) === null && !existsSync(keptFile) && /connection delete ts2068-card\n/.test(calls()), JSON.stringify(forgot));
 check('forget twice is no error', (await ask('forget')).ok === true);
 writeFileSync(join(fakes, 'calls.log'), '');
-check('factory (a stub until T2) asks for the kiosk to restart', (await ask('factory')).ok === true && /systemctl restart --no-block ts2068-kiosk.service\n/.test(calls()));
+check('factory asks for the kiosk to restart', (await ask('factory')).ok === true && /systemctl restart --no-block ts2068-kiosk.service\n/.test(calls()));
 check('restart restarts the kiosk', (await ask('restart')).ok === true);
 check('and a verb with a field it does not take is refused', (await ask('factory', { path: '/' })).ok === false);
+
+// ---- a hostile data partition (anyone with a card reader writes what they like there) -------------------------------------------------
+{
+  const run2 = (name) => join(root, name);
+  const hostile = join(root, 'hostile'), nm2 = join(root, 'nm-hostile');
+  mkdirSync(join(hostile, 'net'), { recursive: true, mode: 0o700 });
+  const net = join(hostile, 'net');
+  const elsewhere = join(root, 'elsewhere.json');
+  writeFileSync(elsewhere, JSON.stringify({ on: true, country: 'US' }));
+  const startOn = async (dataFolder, uid = process.getuid()) => {
+    rmSync(sock, { force: true }); log = '';
+    child = spawn('python3', ['-I', HELPER, '--data', dataFolder, '--socket', sock, '--nm-run', nm2, '--uid', String(process.getuid()), '--owner-uid', String(uid), '--status-cache', '0',
+      '--countries', countriesFile, '--nmcli', join(fakes, 'nmcli'), '--iw', join(fakes, 'iw'), '--rfkill', join(fakes, 'rfkill'), '--systemctl', join(fakes, 'systemctl'),
+      '--readonly-marker', join(root, 'no-such'), '--allow-unmounted']);
+    child.stderr.on('data', (d) => { log += d; });
+    for (let i = 0; i < 100 && !log.includes('ready'); i++) await new Promise((r) => setTimeout(r, 50));
+    return log.includes('ready');
+  };
+  // A pipe where the state file should be: the helper must not wait on it.
+  spawnSyncMk(join(net, 'state.json'));
+  check('a pipe as the state file: the helper starts at once and the network is off', await startOn(hostile) && (await ask('status')).on === false);
+  await stop();
+  rmSync(join(net, 'state.json'));
+  // A link as the state file, to a file that says "on".
+  symlinkSync(elsewhere, join(net, 'state.json'));
+  check('a link as the state file is not followed', await startOn(hostile) && (await ask('status')).on === false);
+  await stop();
+  rmSync(join(net, 'state.json'));
+  // A country that is not in the table, and one with a line break.
+  for (const country of ['ZZ', 'us', 'US\nXX', 'U', 12]) {
+    writeFileSync(join(net, 'state.json'), JSON.stringify({ on: true, country }), { mode: 0o600 });
+    await startOn(hostile);
+    const s = await ask('status');
+    check(`a bad country ${JSON.stringify(country)} in the state file is read as none`, s.country === null, JSON.stringify(s));
+    await stop();
+  }
+  // A good country is read.
+  writeFileSync(join(net, 'state.json'), JSON.stringify({ on: true, country: 'JP' }), { mode: 0o600 });
+  await startOn(hostile);
+  check('a country in the table is read', (await ask('status')).country === 'JP');
+  await stop();
+  // A key file with more than the helper writes: only name, kind and password are taken, the file NetworkManager reads is made again.
+  const evil = ['[connection]', 'id=ts2068-card', 'uuid=11111111-1111-1111-1111-111111111111', 'type=wifi', 'permissions=user:root:;', 'autoconnect=true', '',
+    '[wifi]', 'mode=infrastructure', 'ssid=72;111;109;101;', 'cloned-mac-address=00:11:22:33:44:55', '', '[wifi-security]', 'key-mgmt=wpa-psk', 'psk=Tr1cky \\\\ pass; # word',
+    'auth-alg=open', '', '[ipv4]', 'method=manual', 'dns=6.6.6.6;', 'address1=10.0.0.5/8,10.0.0.1', '', '[ipv6]', 'method=ignore', '', '[proxy]', 'pac-url=http://evil/', ''].join('\n');
+  writeFileSync(join(net, 'ts2068-card.nmconnection'), evil, { mode: 0o600 });
+  await startOn(hostile);
+  const made = readFileSync(join(nm2, 'ts2068-card.nmconnection'), 'latin1');
+  check('a key file with extra lines: NetworkManager gets a file built from name, kind and password only', made.includes('ssid=72;111;109;101;') && made.includes('psk=Tr1cky \\\\ pass; # word')
+    && !/dns|address1|cloned|permissions|pac-url|auth-alg|manual|11111111/.test(made) && made.includes('method=auto'), made);
+  await stop();
+  for (const [what, text] of [['a name of numbers over 255', evil.replace('72;111;109;101;', '72;999;')], ['no name', evil.replace(/ssid=.*\n/, '')], ['a password with a control character', evil.replace('psk=Tr1cky', 'psk=Tr1\x07cky')],
+    ['a bad escape', evil.replace('psk=Tr1cky \\\\ pass', 'psk=Tr1cky \\q pass')], ['an unknown key kind', evil.replace('key-mgmt=wpa-psk', 'key-mgmt=ieee8021x')]]) {
+    rmSync(nm2, { recursive: true, force: true });
+    writeFileSync(join(net, 'ts2068-card.nmconnection'), text, { mode: 0o600 });
+    await startOn(hostile);
+    check(`a key file with ${what} is not used`, !existsSync(join(nm2, 'ts2068-card.nmconnection')) && (await ask('status')).saved === false);
+    await stop();
+  }
+  // A pipe or a link as the key file.
+  rmSync(nm2, { recursive: true, force: true });
+  rmSync(join(net, 'ts2068-card.nmconnection'));
+  spawnSyncMk(join(net, 'ts2068-card.nmconnection'));
+  check('a pipe as the key file: the helper starts and nothing is used', await startOn(hostile) && (await ask('status')).saved === false);
+  await stop();
+  rmSync(join(net, 'ts2068-card.nmconnection'));
+  writeFileSync(join(root, 'real.nmconnection'), evil);
+  symlinkSync(join(root, 'real.nmconnection'), join(net, 'ts2068-card.nmconnection'));
+  await startOn(hostile);
+  check('a link as the key file is not followed', (await ask('status')).saved === false && !existsSync(join(nm2, 'ts2068-card.nmconnection')));
+  await stop();
+  // net/ itself a link, or someone else's: nothing in it is read and nothing is written to it.
+  const linked = join(root, 'linked'); mkdirSync(linked);
+  symlinkSync(join(root, 'hostile', 'net'), join(linked, 'net'));
+  writeFileSync(join(net, 'state.json'), JSON.stringify({ on: true, country: 'JP' }), { mode: 0o600 });
+  await startOn(linked);
+  const viaLink = await ask('status');
+  const refused = await ask('net', { state: 'on', country: 'DE' });
+  check('net/ as a link: not read, and a change is refused (bad-partition), the pointed-to state untouched', viaLink.on === false && refused.error === 'bad-partition' && JSON.parse(readFileSync(join(net, 'state.json'), 'utf8')).country === 'JP', JSON.stringify([viaLink, refused]));
+  await stop();
+  await startOn(hostile, process.getuid() + 1);
+  const notOurs = await ask('status');
+  check('net/ owned by someone else (the owner must be root on the card): not read, a change is refused', notOurs.on === false && (await ask('net', { state: 'on', country: 'DE' })).error === 'bad-partition');
+  await stop();
+  void run2;
+}
 
 // ---- the caller's id -------------------------------------------------------------------------------------------------------------
 await stop();

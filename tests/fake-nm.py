@@ -26,7 +26,7 @@ def terse(text):
 
 
 def key_file():
-    path = os.path.join(world['nmrun'], 'ts2068-wifi.nmconnection')
+    path = os.path.join(world['nmrun'], 'ts2068-card.nmconnection')
     if not os.path.exists(path):
         return None
     values = {}
@@ -66,7 +66,7 @@ elif args[:2] == ['connection', 'reload']:
 elif args[:2] == ['connection', 'delete']:
     state['connection'] = None
     save()
-elif args[:3] == ['connection', 'up', 'ts2068-wifi']:
+elif args[:3] == ['connection', 'up', 'ts2068-card']:
     state['connection'] = None                 # a try that fails leaves nothing connected
     save()
     found = key_file()
@@ -92,7 +92,7 @@ elif 'show' in args and args[-1] == 'wlan0':
     print('IP4.ADDRESS[1]:192.168.7.23/24')
 elif args[-1:] == ['device'] and 'DEVICE,TYPE,STATE,CONNECTION' in args:
     if state['networking'] and state['connection']:
-        print('wlan0:wifi:connected:ts2068-wifi')
+        print('wlan0:wifi:connected:ts2068-card')
     print('lo:loopback:unmanaged:')
 elif 'CONNECTIVITY' in args and args[-1] == 'general':
     print(world.get('connectivity', 'full'))

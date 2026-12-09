@@ -1,6 +1,6 @@
 [Unit]
 Description=TS2068 kiosk (labwc + the lab, full screen)
-After=systemd-user-sessions.service network.target plymouth-quit.service ts2068-helper.service
+After=systemd-user-sessions.service network.target plymouth-quit.service ts2068-helper.service mnt-ts2068\x2ddata.mount mnt-ts2068\x2dfiles.mount
 Wants=ts2068-helper.service
 Conflicts=getty@tty1.service
 After=getty@tty1.service
@@ -18,8 +18,10 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 # The launcher is in the system (root's, read-only): it picks the lab's folder and starts labwc with /usr/lib/ts2068/labwc.
+# A root step first (the + lets it): it chooses which copy of the lab runs and counts the starts of an updated one; it never fails.
+ExecStartPre=+/usr/bin/python3 -I /usr/lib/ts2068/helper --pick
 ExecStart=/usr/lib/ts2068/start
-Restart=on-failure
+Restart=always
 RestartSec=2
 
 [Install]

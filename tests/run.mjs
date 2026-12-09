@@ -193,6 +193,8 @@ const TESTS = {
   'pi-helper': test(['pi/system/helper', 'tests/fake-nm.py']),
   'pi-admin': test(['pi/system/helper', 'tests/fake-nm.py', 'tools/pi-bridge.py', 'tools/pi_net.py']),
   'pi-network': { ...test([...PAGE, 'pi/system/helper', 'tests/fake-nm.py', 'tools/pi-bridge.py', 'tools/pi_net.py']), group: BROWSER },
+  // Step T2: updates in the helper: signatures (throwaway keys), archives, the trial, the factory copy, a stop after every write step.
+  'pi-update': test(['pi/system/helper', 'tests/fake-nm.py']),
   'pi-system': test(['pi/system', 'pi/labwc', 'pi/ts2068-kiosk.service', 'tools/pi-kiosk-setup.sh', 'tools/pi-image-build.sh']),
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on
