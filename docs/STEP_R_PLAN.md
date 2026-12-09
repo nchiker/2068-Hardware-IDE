@@ -64,4 +64,5 @@ rows are set a little closer so a fifteenth fits, nothing retired.
   second; a swarm continued in its 1x part stays at the app's speed. ENTER still held when the program goes on counts as
   "a key": next scene.
 - The title lasts longer than 8 s on a machine held at 1x (the shapes are drawn during it).
-- No new hardware, so no new FPGA note. Not tried on a Pi 400.
+- No new hardware, so no new FPGA note.
+- **Pi 400 (2026-12-08, `f44167c`):** 90 s at 100% (lowest second 98%), sound cut 5 ms, gap 0 ms. Before the sprite fixes: 175 and 293.

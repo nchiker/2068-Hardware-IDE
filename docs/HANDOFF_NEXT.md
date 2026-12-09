@@ -1,6 +1,15 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
-## Where it stands (2026-12-08, after step N)
+## Where it stands (2026-12-08, after steps P, Q, R and the card build)
+- **Built, reviewed and pushed:** `*sprites` (step P), keyboard registers with `@key`/`*keys` (Q), the Showcase demo (R;
+  owner: "very good"). The Pi 400 card has `f44167c`.
+- **Showcase on the Pi 400:** the owner heard sound drops as the balls grew in number; fixed (sprite and touch code made
+  cheaper, a frame's wait). Over 90 s: cut 175 and gap 293 ms before, 5 and 0 ms after. Not yet heard by the owner since.
+- **Pi card build:** merged, never run with root. Owner's: the Wi-Fi file `~/.config/ts2068/wifi`, then
+  `sudo bash tools/pi-image-build.sh --dev`, `node tests/pi-image.mjs`, write to the spare card with Imager.
+- **Next:** window input and `LPRINT` into a file (`RUNBOOK_NEXT.md` item 5: study first).
+
+## Earlier (after step N)
 - **Networking (step N) is built, reviewed twice and pushed** (`NETWORK.md`, `NETWORK_END_REVIEW.md`): `w:` reads the
   web, `n:` links machines, the "Network" demo.
 - **Network demo between two computers (`b610c53`):** this computer and the Pi 400 over Wi-Fi, both start orders: worked
@@ -15,7 +24,7 @@
   browser lab (owner chose rewording).
 - `page` and `pi-demos` now run alone. `--everything` on this work: 109 of 112; the 3 failures were from the new demo
   text, fixed, then those and the affected tests passed (`--everything` not rerun whole).
-- **Pi 400:** the card has `c6b8fe8`, network on. Everything is pushed. On `6fa6389` the `network` and `speed` demos ran at 100%, no throttling
+- **Pi 400:** network on. On `6fa6389` the `network` and `speed` demos ran at 100%, no throttling
   (`measurements/pi400-demos-network-speed-2026-12-08.md`). The Network demo's web part read the public file there.
 - The bridge printed a BrokenPipeError traceback when the page dropped a link poll; fixed in `2154524`. Not yet checked
   on the Pi that it is gone.
@@ -24,8 +33,7 @@
 - Owner's: the two-window typed test (`NETWORK.md`), the `*store`/`*fetch` typed test on the Pi.
 - Choices Claude made in step N that the owner has not objected to or confirmed: `NETWORK_PLAN.md` (R) marks,
   `NETWORK_MID_REVIEW.md`, `NETWORK_END_REVIEW.md`.
-- **Start here: `RUNBOOK_NEXT.md`.** Item 2 (DMA to devices) skipped by the owner (`STEP_O_REVIEW.md`). Item 3 planned
-  (`STEP_P_PLAN.md`), waiting for the owner's answers.
+- **Start here: `RUNBOOK_NEXT.md`.** Item 2 (DMA to devices) skipped by the owner (`STEP_O_REVIEW.md`).
 - The earlier open items are in `HANDOFF_PI_CARD.md`, "Other open items" and "Owner's".
 
 ## Order (agreed)

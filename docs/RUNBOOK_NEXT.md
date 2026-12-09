@@ -10,7 +10,7 @@ agreed one (`HANDOFF_NEXT.md`). Item 2, DMA to devices, was **skipped** (owner, 
 2. Plan the whole item in one file (`STEP_x_PLAN.md`), with its owner questions at the top.
 3. **Opus reviews every design** (owner, 2026-12-08), and the finished code (owner, 2026-12-06); no need to ask. Ask the
    plan's questions once.
-4. One Sonnet builder runs the parts, committing each when its tests pass.
+4. One Sonnet builder runs the parts, committing and pushing each when its tests pass.
 5. **Only the impacted tests, once** (owner, 2026-12-08: `run.mjs --all`; no reruns, no `--everything`), screens looked
    at, the owner's keys typed first.
 6. Copy to the Pi (`pi-kit.mjs copy`), run the changed demos there, update `STATUS.md` and `HANDOFF_NEXT.md`, push.
@@ -23,16 +23,8 @@ Cheap agents (Haiku, Sonnet) do surveys, measurements, test runs and docs.
 
 ## Items
 
-### 3. `*sprites`, many sprites from a table: planned
-`STEP_P_PLAN.md`. It pays at every speed.
-- **Decided:** bounce at the edges (owner, 2026-12-08).
-- **Then:** plan review, build P1-P3. No owner hands needed beyond trying it.
-
-### 4. Keyboard registers: check it is wanted before designing
-Designed in outline only: `$20-$23` one bit per new key, `$24`, `$25` (`HARDWARE_CONTROL.md`). Not designed: which key is
-which bit, ROM support (200-400 bytes, estimate), the FPGA side.
-- **Pays?** It gives programs the new keys of the layout (draft 5). Nothing uses them today.
-- **Owner:** which new keys matter and what for. With no answer, move it behind item 6.
+### 3, 4 and 6. `*sprites`, keyboard registers, Showcase demo: done 2026-12-08
+`STEP_P_PLAN.md`, `STEP_Q_PLAN.md`, `STEP_R_PLAN.md`. Owner's: try the Keys demo on the Pi's keys; listen to the Showcase.
 
 ### 5. Window input, and `LPRINT`/`LLIST` into a file: not designed
 `INPUT #n` and `INKEY$ #n` on a window report J today; `INKEY$ #4` on the network comes with this.
@@ -41,13 +33,7 @@ which bit, ROM support (200-400 bytes, estimate), the FPGA side.
 - **Owner:** how a window's input should look; the words for printing to a file.
 - Two separate parts: either may be done without the other.
 
-### 6. Showcase demo: wants `*sprites` first
-Sprites, 256 colours, smooth scrolling and both sound chips at once; explains itself; no new hardware.
-- **Check first:** it runs at full speed on the Pi (a 64-sprite mode 6 frame measured 9 ms of 16.6 there; sound and
-  scrolling on top are not measured).
-- **Owner:** what it should feel like (a game scene, a title sequence, a tour); look and listen on the monitor.
-
-### 7. Pi card build: planned and reviewed, ready
+### 7. Pi card build: script built and reviewed; owner runs it
 `PI_CARD_BUILD_PLAN.md`, `PI_CARD_BUILD_REVIEW.md`. Does not depend on items 4-6; "once the parts above are in" was
 the agreed order. Also to build into it: the image takes the lab's setup (`ts2068-machine.json`).
 - **Owner, by hand:** `sudo apt install qemu-user-static zerofree`; run the build with `sudo`; a Wi-Fi file outside the
