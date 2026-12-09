@@ -160,7 +160,9 @@ const limits = text('pi/system/ts2068-limits.service'), setupText = text('tools/
 check('the limits service runs the cap once, before the kiosk; setup installs it with zram swap (half the memory, zstd) and enables it',
   /Type=oneshot/.test(limits) && /Before=ts2068-kiosk\.service/.test(limits) && /ExecStart=\/usr\/lib\/ts2068\/limit-tmpfs/.test(limits)
   && /systemd-zram-generator/.test(setupText.match(/^PACKAGES="(.*)"$/m)[1]) && /zram-size = ram \/ 2/.test(text('pi/system/zram-generator.conf')) && /compression-algorithm = zstd/.test(text('pi/system/zram-generator.conf'))
-  && /enable [^\n]*ts2068-limits\.service/.test(setupText) && /limit-tmpfs" "\$SYSTEM\/"/.test(setupText) && /zram-generator\.conf" \/etc\/systemd\/zram-generator\.conf/.test(setupText));
+  && /enable [^\n]*ts2068-limits\.service/.test(setupText) && /limit-tmpfs" "\$SYSTEM\/"/.test(setupText) && /zram-generator\.conf" \/etc\/systemd\/zram-generator\.conf\.d\/30-ts2068\.conf/.test(setupText)
+  && /host-memory-limit = none/.test(text('pi/system/zram-generator.conf')) && /fs-type = swap/.test(text('pi/system/zram-generator.conf'))
+  && /rpi-swap\.conf" \/etc\/rpi\/swap\.conf\.d\/50-ts2068\.conf/.test(setupText) && /Mechanism=zram/.test(text('pi/system/rpi-swap.conf')));
 
 // end-session run for real with a pretend loginctl and sleep: it ends the kiosk's own session and no other, and waits until it is gone.
 {

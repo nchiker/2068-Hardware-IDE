@@ -128,6 +128,9 @@ check('the helper service is on, runs as root from the system', wanted('ts2068-h
   && ['ProtectSystem=strict', 'NoNewPrivileges=true', 'SystemCallFilter=@system-service', 'UMask=0077', 'ProtectKernelModules=true', 'StartLimitIntervalSec=0', 'DevicePolicy=closed', 'DeviceAllow=/dev/rfkill rw'].every((l) => helperService.includes(`\n${l}\n`))
   && /\nAfter=.*mnt-ts2068\\x2ddata\.mount/.test(helperService) && !/--(update-base|die-after|allow-unmounted|keys|owner-uid|trial-seconds|boot-lab|data)\b/.test(helperService));
 check('NetworkManager is on', wanted('NetworkManager.service'));
+check('zram swap is configured so it wins over Pi OS\'s rpi-swap drop-in: a 30- drop-in with no host limit, and zram without a swap file',
+  same('/etc/systemd/zram-generator.conf.d/30-ts2068.conf', 'pi/system/zram-generator.conf') && same('/etc/rpi/swap.conf.d/50-ts2068.conf', 'pi/system/rpi-swap.conf')
+  && cat('/etc/systemd/zram-generator.conf') === '');
 // Root's files in the read-only system, the same as the committed ones; nothing there is the user's.
 const same = (path, repoPath) => cat(path) === sh('git', ['-C', ROOT, 'show', `HEAD:${repoPath}`]);     // the build is from committed files
 check('/usr/lib/ts2068: start, helper, ask and end-session are root\'s mode 755 and the committed ones', [['start', 'pi/system/start'], ['helper', 'pi/system/helper'], ['ask', 'pi/system/ask'], ['end-session', 'pi/system/end-session']].every(([n, r]) => {

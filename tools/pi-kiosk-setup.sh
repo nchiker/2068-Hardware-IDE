@@ -81,7 +81,10 @@ install -m 644 "$LAB/pi/system/00-ts2068.rules" /etc/polkit-1/rules.d/00-ts2068.
 install -m 644 "$LAB/pi/system/chromium-policy.json" /etc/chromium/policies/managed/ts2068.json
 # Memory (docs/STEP_V_PLAN.md item 3): compressed swap in RAM, the folders held in RAM capped, read-ahead off for it.
 install -m 644 "$LAB/pi/system/ts2068-limits.service" /etc/systemd/system/ts2068-limits.service
-install -m 644 "$LAB/pi/system/zram-generator.conf" /etc/systemd/zram-generator.conf
+install -d /etc/systemd/zram-generator.conf.d /etc/rpi/swap.conf.d
+rm -f /etc/systemd/zram-generator.conf
+install -m 644 "$LAB/pi/system/zram-generator.conf" /etc/systemd/zram-generator.conf.d/30-ts2068.conf
+install -m 644 "$LAB/pi/system/rpi-swap.conf" /etc/rpi/swap.conf.d/50-ts2068.conf
 install -m 644 "$LAB/pi/system/sysctl-ts2068.conf" /etc/sysctl.d/90-ts2068.conf
 systemctl enable ts2068-helper.service NetworkManager.service ts2068-kiosk.service seatd.service ts2068-limits.service
 # No Bluetooth: nothing in the 2068 uses it.

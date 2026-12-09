@@ -1,0 +1,48 @@
+# Runbook: Pi fixes, faster core, Pi measurements (started 2026-12-09)
+
+Follow top to bottom. Tick a line when done and add one result line under it. **Who** says who does it: `me` = Claude (code,
+judgement); `light` = a Haiku/light-worker agent (routine: test runs, ssh reads, reporting). No Opus or fork without asking.
+Owner is away: nothing here needs them except R8 (moving the card). Do not scan the network. Do not print Wi-Fi values.
+
+The Pi: dev card `df5b114de357`, address 192.168.8.131 (`ssh -i ~/.ssh/ts2068_pi_ed25519 ts2068@192.168.8.131`), debug flag
+`/run/ts2068-debug` set (Chromium DevTools on 127.0.0.1:9222 on the Pi; reach it through an ssh tunnel). The root is a RAM overlay:
+anything written there is gone at reboot, so a live change is a trial only; the fix goes in the repo and the next image.
+
+## A. Pi fixes
+- [x] **R1 (me) zram swap.** Cause: Pi OS's `rpi-swap` ships `/usr/lib/systemd/zram-generator.conf.d/20-rpi-swap-zram0-ctrl.conf`
+  (`host-memory-limit=0`, `fs-type=none`), which wins over our main `/etc/systemd/zram-generator.conf`, so the generator says
+  "too much memory, limit is 0MB, ignoring" and no swap exists. Fix: install ours as a *drop-in sorted after it*
+  (`/etc/systemd/zram-generator.conf.d/30-ts2068.conf` with `host-memory-limit = none`, `fs-type = swap`, `zram-size = ram / 2`,
+  zstd), and `/etc/rpi/swap.conf.d/50-ts2068.conf` (`Mechanism=zram`, no swap file on a read-only root). Trial it live on the Pi
+  (daemon-reload, start, `/proc/swaps`), then change `pi/system/`, `tools/pi-kiosk-setup.sh`, `tests/pi-system.mjs`. Boot-time
+  ordering can only be proved on a new card (R8).
+- [ ] **R2 (light) kiosk-restart leak check on the Pi.** Count autostart, bridge and browser processes and sessions before and
+  after `sudo systemctl restart ts2068-kiosk` (twice); expect the same counts, one lock holder, no "Address already in use" in
+  `~/lab-server.log`/`~/autostart.log`. Report numbers only; me to judge.
+
+## B. Faster core (uncommitted in `core/z80.js`, `core/scld2.js`)
+- [ ] **R3 (light) run the impacted tests once:** `node tests/run.mjs --all --jobs 4` from the repo; also `node tests/z80-vectors.mjs`
+  and `node tests/z80-own.mjs` have passed already (1,604,000 vectors, 23 checks) and are not rerun. Report the failing test names
+  and the last 40 lines of each failure; a test failing once is rerun alone, once. `programs` or `rom-compare` not matching stock
+  is a stop.
+- [ ] **R4 (me) judge R3; commit and push** the core change with its speed numbers (cpubench 30 -> 40.7 Msteps/s) in the message and a
+  STATUS line. Keep or drop the `scld2.js` painter edit by whether R3 and the numbers justify it (about 3%).
+
+## C. Pi measurements (after R1 to R4; Pi quiet, `vcgencmd get_throttled` = 0x0 first)
+- [ ] **R5 (me, scripts in the scratchpad; light may run them) M1 and M3:** over the DevTools tunnel, frames per second and cost per
+  frame at 1x, 2x, 4x, 8x with F9 closed and then open; requestAnimationFrame rate; `?nostep` so the step-down does not interfere;
+  `lab.stepCap`. This is the faster-core result on the Pi: does 8x hold now, how much to spare at 4x.
+- [ ] **R6 (light) M2, M4, M5:** audio device and `get_throttled`; boot time (`systemd-analyze`); then try
+  `--audio-buffer-size=512` (live, by restarting the browser with the flag by hand) and count sound gaps over 5 minutes.
+  M7 (key-to-sound with a phone camera) needs the owner: leave it.
+- [ ] **R7 (me) decide and write up:** `docs/STEP_V_PLAN.md` results, STATUS line, HANDOFF. 6x only if 8x still fails on the
+  Pi after the faster core; Worker only if M3 says a pure 8x frame is 14 ms or less or the keys stall at 4x with F9 open.
+
+## D. Next card
+- [ ] **R8 (me, then owner moves the card).** Build (`sudo -n /usr/local/sbin/ts2068-build-image`), write the spare card, owner moves it
+  to the Pi. Check on the new card: it joins Wi-Fi by itself (the file's password was fixed 2026-12-09), `/proc/swaps` shows zram
+  at boot, kiosk restart leaves no extra loops. Ask the owner for nothing but the card move.
+
+## Log
+(one line per result as items finish)
+- R1: tried live on the Pi: `/proc/swaps` shows zram0 1.9 GB zstd priority 100. Repo: 30- drop-in, rpi-swap.conf, setup, `pi-system` 52 checks pass. `pi-image` has a new check that fails against the old card image until R8 builds the new one.
