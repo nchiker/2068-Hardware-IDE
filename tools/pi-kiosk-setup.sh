@@ -13,9 +13,13 @@ USER_NAME=ts2068
 LAB=/boot/firmware/2068-Hardware-IDE
 FILES_AT=/mnt/ts2068-files                  # pi/labwc/autostart names the same folder
 FILES_LABEL=TS2068FILES
-# The working card's groups; those the image does not have are left out and named.
-GROUPS_WANTED="adm dialout cdrom audio video plugdev games users netdev gpio i2c spi render input lpadmin"
-PACKAGES="labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg"
+DATA_AT=/mnt/ts2068-data                    # the settings partition; pi/labwc/autostart and the helper name the same folder
+DATA_LABEL=TS2068DATA
+SYSTEM=/usr/lib/ts2068                       # root's, read-only: the launcher, the helper and the kiosk's own settings (pi/system)
+# The kiosk user's groups: the working card's, less those that let it change networks or read logs and files it need not
+# (netdev, adm, lpadmin, cdrom, games). Those the image does not have are left out and named.
+GROUPS_WANTED="dialout audio video plugdev users gpio i2c spi render input"
+PACKAGES="labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw"
 BOOT_WORDS="overlayroot=tmpfs quiet loglevel=3 logo.nologo vt.global_cursor_default=0 systemd.show_status=false consoleblank=0 splash plymouth.ignore-serial-consoles"
 MODULES_CONF=/etc/initramfs-tools/conf.d/ts2068-build
 POLICY=/usr/sbin/policy-rc.d
@@ -24,7 +28,7 @@ MODE=${1:-}
 [ "$MODE" = public ] || [ "$MODE" = dev ] || stop "use: pi-kiosk-setup.sh public|dev"
 [ "${TS2068_IMAGE_BUILD:-}" = 1 ] && ischroot || stop "this only runs inside an image that tools/pi-image-build.sh is building"
 [ "$(id -u)" = 0 ] || stop "not root inside the image"
-[ -f "$LAB/pi/ts2068-kiosk.service" ] || stop "the lab is not on the boot partition"
+[ -f "$LAB/pi/ts2068-kiosk.service" ] && [ -f "$LAB/pi/system/helper" ] || stop "the lab is not on the boot partition"
 [ "$(id -u pi 2> /dev/null)" = 1000 ] || stop "the stock image has no user pi with id 1000: is this the expected release?"
 
 export DEBIAN_FRONTEND=noninteractive
@@ -59,7 +63,22 @@ install -o "$USER_NAME" -g "$USER_NAME" -m 644 /dev/null "/home/$USER_NAME/.hush
 
 echo "--- kiosk"
 install -m 644 "$LAB/pi/ts2068-kiosk.service" /etc/systemd/system/ts2068-kiosk.service
-systemctl enable ts2068-kiosk.service seatd.service
+# Root's own files, in the read-only system: never run from the FAT boot partition or from an update. The kiosk's window
+# manager settings are here too (an update cannot change them; Ctrl+Alt+Shift+F12 asks the helper for the factory lab).
+echo "--- system files"
+[ -x /usr/bin/nmcli ] || stop "the image has no NetworkManager (nmcli)"
+install -d -m 755 "$SYSTEM" "$SYSTEM/labwc"
+install -m 755 "$LAB/pi/system/start" "$LAB/pi/system/helper" "$LAB/pi/system/ask" "$SYSTEM/"
+install -m 644 "$LAB/pi/system/rc.xml" "$LAB/pi/labwc/autostart" "$LAB/pi/labwc/environment" "$SYSTEM/labwc/"
+printf '%s\n' 1 > "$SYSTEM/version"
+install -m 644 "$LAB/pi/system/ts2068-helper.service" /etc/systemd/system/ts2068-helper.service
+install -d -m 755 /etc/polkit-1/rules.d /etc/chromium/policies/managed
+install -m 644 "$LAB/pi/system/50-ts2068.rules" /etc/polkit-1/rules.d/50-ts2068.rules
+install -m 644 "$LAB/pi/system/chromium-policy.json" /etc/chromium/policies/managed/ts2068.json
+systemctl enable ts2068-helper.service NetworkManager.service ts2068-kiosk.service seatd.service
+# No Bluetooth: nothing in the 2068 uses it.
+systemctl disable bluetooth.service hciuart.service 2> /dev/null || true
+systemctl mask bluetooth.service hciuart.service
 systemctl set-default multi-user.target
 systemctl mask getty@tty1.service userconfig.service
 rm -f /etc/ssh/sshd_config.d/rename_user.conf
@@ -89,9 +108,13 @@ sed -i 's/^XKBLAYOUT=.*/XKBLAYOUT="us"/' /etc/default/keyboard
 tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
 if [ -e /var/lib/dbus/machine-id ] && [ ! -L /var/lib/dbus/machine-id ]; then ln -sfn /etc/machine-id /var/lib/dbus/machine-id; fi
 
-mkdir -p "$FILES_AT"
+mkdir -p "$FILES_AT" "$DATA_AT"
 grep -q "LABEL=$FILES_LABEL " /etc/fstab ||
   echo "LABEL=$FILES_LABEL $FILES_AT vfat uid=1000,gid=1000,umask=022,flush,nofail 0 2" >> /etc/fstab
+# The settings partition: nofail (a card without it still starts, and the lab says its choices are not kept), and nothing on it
+# may be run or be a device. The helper and the bridge check that it is mounted before they write.
+grep -q "LABEL=$DATA_LABEL " /etc/fstab ||
+  echo "LABEL=$DATA_LABEL $DATA_AT ext4 defaults,nofail,nodev,nosuid,noexec 0 2" >> /etc/fstab
 # The public image never writes to the boot partition; the developer one must (tools/pi-kit.mjs).
 if [ "$MODE" = public ]; then
   sed -i '\|[[:space:]]/boot/firmware[[:space:]]| s/\(vfat[[:space:]]\+\)defaults/\1defaults,ro/' /etc/fstab
@@ -126,7 +149,7 @@ for w in $line; do
   words=$words${words:+ }$w
 done
 printf '%s %s\n' "$words" "$BOOT_WORDS" > "$CMDLINE"
-printf '\n[all]\ndisable_splash=1\n' >> /boot/firmware/config.txt
+printf '\n[all]\ndisable_splash=1\ndtoverlay=disable-bt\n' >> /boot/firmware/config.txt
 
 echo "--- boot images"
 rm -f /boot/firmware/initramfs8 /boot/firmware/initramfs_2712      # so an old one cannot pass for a new one

@@ -59,6 +59,7 @@
     <button role="tab" id="tab-media" aria-controls="media-panel" aria-selected="false">Media</button>
     <button role="tab" id="tab-look" aria-controls="look-panel" aria-selected="false">Look</button>
     <button role="tab" id="tab-compare" aria-controls="compare-panel" aria-selected="false">Compare</button>
+    <button role="tab" id="tab-system" aria-controls="system-panel" aria-selected="false" hidden>System</button>
   </div>
   <div class="body">
     <section id="machine-panel" role="tabpanel" aria-labelledby="tab-machine">
@@ -163,6 +164,27 @@
       </div>
       <p class="hint"><a href="app/speed.html">How fast is this computer?</a> (leaves the lab)</p>
       <span id="time-0" hidden></span><span id="time-1" hidden></span>
+    </section>
+
+    <section id="system-panel" role="tabpanel" aria-labelledby="tab-system" hidden>
+      <h2>Network</h2>
+      <div class="row"><button id="net-off" aria-pressed="true" title="Radio and cable both off.">Off</button><button id="net-on" aria-pressed="false">On</button></div>
+      <label>Country <select id="net-country" title="The Wi-Fi rules of your country."></select></label>
+      <p id="net-status" class="hint two" role="status"></p>
+      <div id="net-wifi" hidden>
+        <div class="row net"><h2>Wi-Fi</h2><span id="net-wifi-line" class="hint"></span><button id="net-rescan">Rescan</button></div>
+        <div id="net-list" role="listbox" aria-label="Wi-Fi networks"></div>
+        <p id="net-empty" class="hint one">No network listed. Press Rescan.</p>
+        <div id="net-join" hidden>
+          <p class="hint one">Join <b id="net-chosen"></b></p>
+          <div id="net-password-row" class="row"><input id="net-password" type="password" autocomplete="off" spellcheck="false" maxlength="64" aria-label="Wi-Fi password" placeholder="Password"><button id="net-show" type="button">Show</button></div>
+          <div class="row"><button id="net-join-button" type="button">Join</button></div>
+        </div>
+      </div>
+      <label class="tick" title="Off: a program gets J Invalid I/O device. On: w: reads https sites that allow other pages and n: talks to other machines, while the network is on."><input type="checkbox" id="net-programs" checked> <span>2068 programs may use it</span></label>
+      <div class="row"><button id="net-forget" hidden>Forget</button></div>
+      <p id="net-kept" class="hint one warn" hidden>Not kept: this card has no place for it.</p>
+      <p id="net-readonly" class="hint one"></p>
     </section>
   </div>
 </aside>

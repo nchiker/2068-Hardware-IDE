@@ -39,6 +39,7 @@ const reload = async () => {                       // as after a power cut: the 
 
 await ready();
 check('the kiosk shows only the 2068, and no pointer', await page.evaluate(`document.body.classList.contains('appliance')`) && !await shown('header') && !await shown('aside') && (await pointer()) === 'none/none', await pointer());
+check('no helper (a card without one): no System tab', !await shown('#tab-system') && (await page.evaluate(`document.getElementById('tab-system').hidden`)));
 check('with nothing chosen it is the full machine', same(await slots(), FULL), JSON.stringify(await slots()));
 check('five seconds of "F9: lab" are shown', await shown('#f9-hint'));
 await page.shot('kiosk-1024');

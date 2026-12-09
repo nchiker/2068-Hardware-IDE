@@ -181,8 +181,8 @@ export function createLab(app) {
     for (const name of names) {
       onButton(`tab-${name}`, () => select(name));
       $(`tab-${name}`).addEventListener('keydown', (e) => {
-        const at = names.indexOf(name), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-        if (step) { e.preventDefault(); select(names[(at + step + names.length) % names.length], true); }
+        const shown = names.filter((n) => !$(`tab-${n}`).hidden), at = shown.indexOf(name), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); select(shown[(at + step + shown.length) % shown.length], true); }
       });
     }
     select(current);
@@ -465,7 +465,7 @@ export function createLab(app) {
   });
   onButton('stock-picture', () => { app.machine().added.video?.setMode(0); updateVideo(true); app.refresh(); });
   showAbout();
-  group(['machine', 'demos', 'media', 'look', 'compare'], tab, (name) => { tab = name; });
+  group(['machine', 'demos', 'media', 'look', 'compare', 'system'], tab, (name) => { tab = name; });
   group(['memory', 'video', 'pi'], sub, (name) => { sub = name; });
   show();
 

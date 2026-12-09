@@ -7,6 +7,7 @@
     ... --files DIR                             the folder the 2068's c: files live in (docs/STORAGE.md)
     ... --net                                   the 2068 may use the network: the web, and other machines (docs/NETWORK.md)
     ... --setup FILE                            the Pi: the lab's starting setup, and where a setup chosen in the lab is kept
+    ... --helper SOCKET [--programs FILE]       the Pi card: the root helper (the lab's System tab, the network) and the 2068-programs switch
 
 Needs only Python 3 (and gpiozero for --gpio). The app is the only thing meant to use it: requests must name
 this computer, and pin requests must come from the app's own page, so another web site cannot reach the pins.
@@ -18,6 +19,7 @@ import json
 import os
 import posixpath
 import re
+import socket
 import sys
 import threading
 import time
@@ -38,6 +40,10 @@ MOST_BYTES = 100_000
 RELEASED = {'out': 0, 'level': 0, 'up': 0, 'down': 0}
 FILE_NAME = re.compile(r'[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?')    # FAT 8.3 as the machine's storage part has it (core/storage-part.js)
 MOST_FILE_BYTES = 16 * 1024 * 1024                                   # one file; a bigger one is not listed and not taken
+MOST_HELPER_ANSWER = 65536
+WATCH_SECONDS = 5
+MOST_ADMIN_BYTES = 1024
+ADMIN_FIELDS = {'hello': {}, 'status': {}, 'scan': {}, 'forget': {}, 'join': {'ssid': str, 'password': (str, type(None))}, 'net': {'state': str, 'country': str}}
 MOST_SETUP_BYTES = 4096                                              # the saved setup (a machine file is about 400 bytes)
 FULL_MACHINE = ROOT / 'pi' / 'full.ts2068.json'                      # what the Pi starts as when nothing has been chosen
 
@@ -287,6 +293,88 @@ class Setup:
                 pass
 
 
+class Helper:
+    """The card's root helper (pi/system/helper), through its socket: one line of JSON each way. The bridge forwards fixed
+    verbs with checked fields and never keeps or logs what a request holds (a Wi-Fi password goes by here once).
+    Nothing here has run on a Pi 400."""
+
+    def __init__(self, path):
+        self.path = str(path)
+
+    def ask(self, verb, fields=None, timeout=70):
+        """The helper's answer (a dict), or None when it does not answer."""
+        message = json.dumps({'verb': verb, **(fields or {})}).encode() + b'\n'
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(timeout)
+                connection.connect(self.path)
+                connection.sendall(message)
+                data = b''
+                while b'\n' not in data and len(data) < MOST_HELPER_ANSWER:
+                    piece = connection.recv(65536)
+                    if not piece:
+                        break
+                    data += piece
+            answer = json.loads(data)
+        except (OSError, ValueError, RecursionError):
+            return None
+        return answer if isinstance(answer, dict) else None
+
+
+class Programs:
+    """The network for the 2068's own programs (w: and n:). On only while the machine's network is on (the helper says) and
+    the person's tick "2068 programs may use it" is on (kept in a small file, on by default). --net makes it always on. When
+    off, the web part is gone and the port of the other machines (UDP 20680) is closed. Nothing here has run on a Pi 400."""
+
+    def __init__(self, pi_net, always=False, store=None):
+        self.pi_net, self.always, self.store = pi_net, always, store
+        self.network = always
+        self.lock = threading.Lock()
+        self.web = self.link = None
+        text = store.read() if store else None
+        self.tick = text != 'off'
+        self.apply()
+
+    @property
+    def on(self):
+        return self.web is not None
+
+    def set_tick(self, on):
+        self.tick = on
+        if self.store:
+            try:
+                self.store.write(b'on' if on else b'off')
+            except OSError:
+                pass                         # not kept (no data partition): it holds until the next start
+        self.apply()
+
+    def set_network(self, on):
+        self.network = on
+        self.apply()
+
+    def apply(self):
+        with self.lock:
+            want = self.always or (self.network and self.tick)
+            if want and self.web is None:
+                self.web = self.pi_net.Web()
+                try:
+                    self.link = self.pi_net.Link()
+                except OSError as error:
+                    print(f'network: port {self.pi_net.LINK_PORT} cannot be used ({error.strerror}); other machines are not reached', flush=True)
+            elif not want and self.web is not None:
+                if self.link is not None:
+                    self.link.close()
+                self.web = self.link = None
+
+    def watch(self, helper):
+        """Follows the helper's network switch. An answer that does not come changes nothing."""
+        while True:
+            answer = helper.ask('status', timeout=10)
+            if answer is not None and answer.get('ok') is True:
+                self.set_network(answer.get('on') is True)
+            time.sleep(WATCH_SECONDS)
+
+
 def load_net():
     """tools/pi_net.py, loaded only when the network is on: without --net none of it is run."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))    # also when a test loads this file by its path
@@ -294,8 +382,8 @@ def load_net():
     return pi_net
 
 
-def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
-    pi_net = load_net() if web is not None or link is not None else None
+def handler_for(bridge, machine, files=None, programs=None, setup=None, helper=None):
+    pi_net = load_net() if programs is not None else None
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30                    # a sender that stops half way does not hold a thread for ever
@@ -327,7 +415,7 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
             path = posixpath.normpath(unquote(urlsplit(self.path).path))
             if path == '/pi/info':
                 return self.reply(200, {'bridge': True, 'real': bridge.pins.real, 'machine': machine is not None,
-                                        'files': files is not None, 'net': web is not None or link is not None,
+                                        'files': files is not None, 'net': programs is not None and programs.on, 'admin': helper is not None,
                                         'setup': setup is not None, 'setupKept': setup is not None and setup.kept()})
             if path == '/pi/setup':
                 return self.setup_request('GET')
@@ -391,10 +479,48 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
             except OSError as error:
                 return self.reply(507 if error.errno in (errno.ENOSPC, errno.EDQUOT) else 500, {'error': f'{errno.errorcode.get(error.errno, "error")}'})
 
+        def admin_request(self):
+            # The card's system settings (the network), for the lab's System tab. POST only, with the app's header, the page's own
+            # origin and this computer's name; the verbs and their fields are fixed and checked here and again by the helper.
+            # A password passes through once: it is not kept or written anywhere here.
+            if not self.app_only('POST') or self.headers.get('Content-Type') != 'application/json':
+                return self.reply(403, {'error': 'only the app may use the system settings'})
+            verb = posixpath.normpath(unquote(urlsplit(self.path).path))[len('/pi/admin/'):]
+            if helper is None:
+                return self.reply(404, {'error': 'no helper here'})
+            if verb != 'programs' and verb not in ADMIN_FIELDS:
+                return self.reply(404, {'error': 'not found'})
+            try:
+                length = int(self.headers.get('Content-Length', ''))
+                if not 0 <= length <= MOST_ADMIN_BYTES:
+                    return self.reply(413, {'error': 'too long'})
+                data = json.loads(self.rfile.read(length) or b'{}')
+            except (ValueError, RecursionError):
+                return self.reply(400, {'error': 'bad request'})
+            if not isinstance(data, dict):
+                return self.reply(400, {'error': 'bad request'})
+            if verb == 'programs':
+                if set(data) != {'on'} or not isinstance(data['on'], bool) or programs is None:
+                    return self.reply(400, {'error': 'bad request'})
+                programs.set_tick(data['on'])
+                return self.reply(200, {'ok': True, 'programs': programs.tick, 'programs_on': programs.on})
+            kinds = ADMIN_FIELDS[verb]
+            if not set(data) <= set(kinds) or not all(isinstance(v, kinds[k]) and (not isinstance(v, str) or len(v) <= 64) for k, v in data.items()):
+                return self.reply(400, {'error': 'bad request'})
+            answer = helper.ask(verb, data)
+            if answer is None:
+                return self.reply(503, {'error': 'no-helper'})
+            if answer.get('ok') is True and isinstance(answer.get('on'), bool) and programs is not None:
+                programs.set_network(answer['on'])
+            if answer.get('ok') is True and verb in ('status', 'net', 'join', 'forget') and programs is not None:
+                answer['programs'], answer['programs_on'] = programs.tick, programs.on
+            return self.reply(200, answer)
+
         def web_request(self):
             # A file is answered as bytes; everything else as 200 with why, so the browser logs no error.
             if not self.app_only('GET'):
                 return self.reply(403, {'error': 'only the app may use the network'})
+            web = programs.web if programs is not None else None
             if web is None:
                 return self.reply(200, {'error': 'off'})
             try:
@@ -405,7 +531,16 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
         def link_request(self, method):
             if not self.app_only(method):
                 return self.reply(403, {'error': 'only the app may use the network'})
+            link = programs.link if programs is not None else None
             if link is None:
+                # Switched off a moment ago (the tick): a page that has not heard yet gets nothing, not an error the browser logs.
+                if programs is not None:
+                    if method == 'POST':
+                        try:
+                            self.rfile.read(min(int(self.headers.get('Content-Length', '0')), pi_net.LINK_HEADER + pi_net.LINK_BLOCK))
+                        except ValueError:
+                            pass
+                    return self.reply(200, b'' if method == 'GET' else {}, 'application/octet-stream' if method == 'GET' else 'application/json')
                 return self.reply(404, {'error': 'the network is off'})
             wanted = self.query()
             name, number = wanted.get('page', ''), wanted.get('number', '')
@@ -480,6 +615,8 @@ def handler_for(bridge, machine, files=None, web=None, link=None, setup=None):
             self.files_request('DELETE')
 
         def do_POST(self):
+            if urlsplit(self.path).path.startswith('/pi/admin/'):
+                return self.admin_request()
             if urlsplit(self.path).path == '/pi/link':
                 return self.link_request('POST')
             if urlsplit(self.path).path == '/pi/setup':
@@ -520,6 +657,8 @@ def main():
     parser.add_argument('--open', action='store_true', help='open the app in the browser')
     parser.add_argument('--net', action='store_true', help="let the 2068 use the network (UDP port 20680 for other machines)")
     parser.add_argument('--files', type=Path, help="the folder for the 2068's c: files (on the Pi: the small FAT partition)")
+    parser.add_argument('--helper', type=Path, help="the Pi: the root helper's socket; the lab's System tab (the network) works through it")
+    parser.add_argument('--programs', type=Path, help="with --helper: the small file that keeps whether 2068 programs may use the network (on by default)")
     parser.add_argument('--setup-mount', type=Path, help="with --setup: the folder that must be a mount point (the data partition) for the setup to count as kept")
     parser.add_argument('--setup', type=Path, help="the Pi: the file the setup chosen in the lab is kept in (the starting setup is pi/full.ts2068.json until one is chosen)")
     args = parser.parse_args()
@@ -538,18 +677,17 @@ def main():
             files = Files(args.files)
         else:
             print(f'files: {args.files} is not a folder this program can write to; the 2068 has no c: card (the page keeps files itself)', flush=True)
-    web = link = None
-    if args.net:
-        pi_net = load_net()
-        web = pi_net.Web()
-        try:
-            link = pi_net.Link()
-        except OSError as error:
-            print(f'network: port {pi_net.LINK_PORT} cannot be used ({error.strerror}); other machines are not reached', flush=True)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, web, link, Setup(args.setup, args.setup_mount) if args.setup else None))
+    helper = Helper(args.helper) if args.helper else None
+    programs = None
+    if args.net or helper is not None:
+        store = Setup(args.programs, args.setup_mount) if args.programs else None
+        programs = Programs(load_net(), always=args.net, store=store)
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(bridge, args.machine, files, programs, Setup(args.setup, args.setup_mount) if args.setup else None, helper))
     threading.Thread(target=bridge.watch, daemon=True).start()
+    if helper is not None and not args.net:
+        threading.Thread(target=programs.watch, args=(helper,), daemon=True).start()
     url = f'http://127.0.0.1:{server.server_address[1]}/'
-    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   network: {"ON" if args.net else "off"}   (Ctrl+C stops it)', flush=True)
+    print(f'TS2068 Hardware Lab: {url}   pins: {"REAL" if pins.real else "pretend"}   files: {files.folder if files else "kept by the page"}   network: {"ON" if programs is not None and programs.on else "off"}   (Ctrl+C stops it)', flush=True)
     if args.open:
         webbrowser.open(url)
     try:

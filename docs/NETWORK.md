@@ -62,8 +62,7 @@ A "Network" tick on the lab panel (Machine tab). Off at first, kept by the brows
 open gives **J** until it is closed, also if the switch is on again by then. A machine built without the page (tests, boot checks, benchmarks) is always off.
 
 **Served by `tools/pi-bridge.py`, the switch is the bridge's `--net`;** the tick shows it and cannot set it. On the Pi:
-`node tools/pi-kit.mjs net on` or `net off` (from this computer; the Pi restarts). It is an empty file `ts2068-net` on
-the card beside the lab's folder, so a new copy keeps it; `pi-kit.mjs check` says which it is. On this computer:
+the lab's **System tab** (step T1, the card image only; `STEP_T_PLAN.md`): the network On/Off, Wi-Fi, and the tick "2068 programs may use it", which makes the bridge turn `w:` and `n:` on and off (`pi-kit.mjs net` and the `ts2068-net` file are gone). Not tried on a Pi 400. On this computer:
 `python3 tools/pi-bridge.py --net --open`.
 
 ## What it may reach (`app/web-host.js`)
@@ -195,7 +194,7 @@ No test reaches the internet.
 **A computer and the Pi 400** (network on at both):
 - On the computer: `python3 tools/pi-bridge.py --net --open`, Demos tab, Network. A plain browser page or the public site
   cannot reach the Pi.
-- On the Pi, with a `*` commands setup saved (`pi-kit.mjs machine`): `LOAD "c:network"`. `c:network` gets onto the Pi
+- On the Pi, with a `*` commands setup chosen in the lab (kept by the card): `LOAD "c:network"`. `c:network` gets onto the Pi
   once the demo has been started there (`pi-kit.mjs show network`); the card has it now.
 
 Run over Wi-Fi 2026-12-08, both start orders: worked (the first successful link between two computers). The computer

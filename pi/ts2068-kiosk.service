@@ -1,6 +1,7 @@
 [Unit]
 Description=TS2068 kiosk (labwc + the lab, full screen)
-After=systemd-user-sessions.service network.target plymouth-quit.service
+After=systemd-user-sessions.service network.target plymouth-quit.service ts2068-helper.service
+Wants=ts2068-helper.service
 Conflicts=getty@tty1.service
 After=getty@tty1.service
 
@@ -16,7 +17,8 @@ StandardOutput=journal
 StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
-ExecStart=/usr/bin/labwc -C /boot/firmware/2068-Hardware-IDE/pi/labwc
+# The launcher is in the system (root's, read-only): it picks the lab's folder and starts labwc with /usr/lib/ts2068/labwc.
+ExecStart=/usr/lib/ts2068/start
 Restart=on-failure
 RestartSec=2
 

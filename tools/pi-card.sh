@@ -3,8 +3,7 @@
 # to the Pi each time ("sudo -n sh -c TEXT pi-card VERB ..."), so nothing is installed there. NOT tried on a Pi 400.
 #
 # It writes only to these folders on the card: NAME (live), NAME.new (arriving), NAME.old (previous), NAME.swap (only
-# during "back"), NAME.orig (what was there before the first copy; made once, never removed or changed here); and the
-# one empty file ts2068-net, which is there while the network is on.
+# during "back"), NAME.orig (what was there before the first copy; made once, never removed or changed here).
 #
 # The TS2068_ variables are for trying it on another computer. On the Pi sudo drops them, so the defaults are used.
 set -eu
@@ -26,8 +25,6 @@ NEW=$BASE/$NAME.new
 OLD=$BASE/$NAME.old
 SWAP=$BASE/$NAME.swap
 ORIG=$BASE/$NAME.orig
-NET=$BASE/ts2068-net
-MACHINE=$BASE/ts2068-machine.json
 SPARE_KB=20480
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -116,8 +113,6 @@ do_check() {
   echo "previous copy: $(version_of "$OLD")"
   if old_is_foreign; then problem "$foreign_old"; fi
   if [ -d "$ORIG" ]; then echo "original copy: kept"; else echo "original copy: not saved yet (the first copy saves it)"; fi
-  if [ -e "$NET" ]; then echo "network: ON"; else echo "network: off"; fi
-  if [ -e "$MACHINE" ]; then echo "powers on as: $(sed -n 's/^ *"name": "\(.*\)",$/\1/p' "$MACHINE" | head -n 1)"; else echo "powers on as: the stock 2068"; fi
   if [ -e "$FLAG" ]; then echo "debugging: ON (the flag $FLAG is there; run: node tools/pi-kit.mjs off)"
   elif [ -z "$LOCAL" ] && listening; then echo "debugging: ON (something listens on port 9222; run: node tools/pi-kit.mjs off)"
   else echo "debugging: off"; fi
@@ -286,14 +281,6 @@ page_served() {
   got=$(python3 -c 'import sys, urllib.request; sys.stdout.buffer.write(urllib.request.urlopen(sys.argv[1], timeout=5).read())' "$URL" 2> /dev/null | sha256sum)
   [ "$want" = "$got" ]
 }
-# What the running bridge itself says of the network: yes, no, or unknown (it did not answer).
-net_answers() {
-  python3 -c 'import sys, json, urllib.request
-try:
-    print("yes" if json.load(urllib.request.urlopen(sys.argv[1], timeout=5)).get("net") else "no")
-except Exception:
-    print("unknown")' "${URL%index.html}pi/info"
-}
 # Every address listening on the debugging port is this computer's own.
 only_loopback() {
   [ -z "$(ss -ltn 2> /dev/null | awk '$4 ~ /:9222$/ && $4 != "127.0.0.1:9222" && $4 != "[::1]:9222" { print $4 }')" ]
@@ -333,39 +320,13 @@ do_state() {
   echo "old=$(version_of "$OLD")"
   echo "free=$(free_kb)"
   if [ -e "$FLAG" ]; then echo "flag=yes"; else echo "flag=no"; fi
-  if [ -e "$NET" ]; then echo "net=yes"; else echo "net=no"; fi
   if [ -n "$LOCAL" ]; then
     echo "port=skipped"
     echo "served=skipped"
-    echo "answers=skipped"
     return 0
   fi
   if listening; then echo "port=yes"; else echo "port=no"; fi
   if page_served; then echo "served=yes"; else echo "served=no"; fi
-  echo "answers=$(net_answers)"
-}
-
-do_net() {
-  card_writable
-  if [ "$1" = on ]; then
-    grep -q ts2068-net "$LIVE/pi/labwc/autostart" 2> /dev/null && [ -f "$LIVE/tools/pi_net.py" ] || die "the copy on the card is too old for this. Run: node tools/pi-kit.mjs copy"
-    : > "$NET" || die "could not write on the card"
-  else
-    rm -f "$NET" || die "could not write on the card"
-  fi
-  sync
-}
-
-# The machine file, from standard input ("off": taken away).
-do_machine() {
-  card_writable
-  if [ "$1" = set ]; then
-    grep -q ts2068-machine "$LIVE/pi/labwc/autostart" 2> /dev/null || die "the copy on the card is too old for this. Run: node tools/pi-kit.mjs copy"
-    cat > "$MACHINE.new" && [ -s "$MACHINE.new" ] && mv "$MACHINE.new" "$MACHINE" || die "could not write on the card"
-  else
-    rm -f "$MACHINE" || die "could not write on the card"
-  fi
-  sync
 }
 
 do_reboot() {
@@ -387,10 +348,6 @@ case $verb in
   labwc) tar -cf - -C "$LIVE" pi/labwc ;;
   state) do_state ;;
   reboot) do_reboot ;;
-  net-on) do_net on ;;
-  net-off) do_net off ;;
-  machine-set) do_machine set ;;
-  machine-off) do_machine off ;;
   debug-on) do_debug_on ;;
   *) die "unknown verb '$verb'" ;;
 esac

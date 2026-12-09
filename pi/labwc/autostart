@@ -1,32 +1,42 @@
 # TS2068 kiosk: the boot logo as the background until the browser covers it, the lab's own server, then one full-screen
-# browser on the 2068 (F9 shows the lab over it; the pointer shows only while the lab is open).
-# TS2068_APP: the folder the lab runs from (the card's boot partition; a launcher may name another).
+# browser on the 2068 (F9 shows the lab over it; the pointer shows only while the lab is open). The bridge and the browser
+# are started again two seconds after either ends. NOT tried on a Pi 400.
+# TS2068_APP: the folder the lab runs from (the card's boot partition; the launcher /usr/lib/ts2068/start may name another).
 APP="${TS2068_APP:-/boot/firmware/2068-Hardware-IDE}"
+# DATA: the settings partition (TS2068DATA, the card image only). Without the folder (the working card) the setup is kept on
+# the files partition, under a name too long for c:, and no program of the 2068 can reach it.
+DATA="${TS2068_DATA:-/mnt/ts2068-data}"
+HELPER="${TS2068_HELPER:-/run/ts2068/helper.sock}"
+keep() { while :; do "$@"; sleep 2; done; }
 swaybg -c 000000 -m center -i "$APP/pi/plymouth/ts2068/logo.png" > $HOME/background.log 2>&1 &
-# --files: the 2068's c: files; harmless while the folder is missing (the bridge says so and the page says the files are not kept)
-# --net: the 2068 may use the network. On only while this file is on the card; "node tools/pi-kit.mjs net on|off" sets it.
-NET=""
-[ -e "${TS2068_NET_FLAG:-/boot/firmware/ts2068-net}" ] && NET="--net"
-# --machine: the setup chosen in the lab, which the 2068 powers on as; "node tools/pi-kit.mjs machine" puts it there.
+# --machine: a setup the card powers on as when none is saved ("Save machine" in the lab, copied to the boot partition).
 MACHINE=""
 FILE="${TS2068_MACHINE_FILE:-/boot/firmware/ts2068-machine.json}"
 [ -e "$FILE" ] && MACHINE="--machine $FILE"
-# --setup: where the setup chosen in the lab is kept, and the lab starts as the full machine (pi/full.ts2068.json) until
-# one is chosen. This card has no data partition: the file is on the files partition, under a name too long for c:.
-SETUP="${TS2068_SETUP:-/mnt/ts2068-files/lab-setup.json}"
-python3 "$APP/tools/pi-bridge.py" --files /mnt/ts2068-files --setup "$SETUP" $NET $MACHINE > $HOME/lab-server.log 2>&1 &
-sleep 2
+# --setup: where the setup chosen in the lab is kept; the lab starts as the full machine (pi/full.ts2068.json) until one is chosen.
+# --helper: the root helper (the network); --programs: whether 2068 programs may use the network (w: and n:), kept with the setup.
+if [ -d "$DATA" ]; then
+  SETUP="$DATA/user/setup.json"
+  SETTINGS="--setup-mount $DATA --helper $HELPER --programs $DATA/user/programs"
+else
+  SETUP="${TS2068_SETUP:-/mnt/ts2068-files/lab-setup.json}"
+  SETTINGS="--helper $HELPER"
+fi
+# --files: the 2068's c: files; harmless while the folder is missing (the bridge says so and the page says the files are not kept)
+keep python3 "$APP/tools/pi-bridge.py" --files /mnt/ts2068-files --setup "$SETUP" $SETTINGS $MACHINE > $HOME/lab-server.log 2>&1 &
+# The browser waits until the bridge answers.
+n=0
+until python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8068/pi/info', timeout=2)" > /dev/null 2>&1 || [ $n -ge 30 ]; do n=$((n + 1)); sleep 1; done
 # Debugging for the trial kit (tools/pi-kit.mjs): on only while this file, kept in memory, exists. A power cycle ends it.
 DEBUG=""
 [ -e "${TS2068_DEBUG_FLAG:-/run/ts2068-debug}" ] && DEBUG="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1"
 # The pointer: labwc's theme is the transparent one (environment); Chromium gets a visible one so the lab shows a pointer
 # while it is open (the page hides it otherwise). Which themes the card has is not known: the first found is used.
-# NOT tried on a Pi 400.
-CURSOR_THEME=""; CURSOR_DIR=/usr/share/icons
+CURSOR_THEME=""
 for t in Adwaita PiXflat DMZ-White Bibata-Modern-Classic; do
   if [ -d "/usr/share/icons/$t/cursors" ]; then CURSOR_THEME=$t; break; fi
 done
-if [ -n "$CURSOR_THEME" ]; then XCURSOR_THEME=$CURSOR_THEME XCURSOR_PATH=$CURSOR_DIR; export XCURSOR_THEME XCURSOR_PATH; fi
-( chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run \
+if [ -n "$CURSOR_THEME" ]; then XCURSOR_THEME=$CURSOR_THEME XCURSOR_PATH=/usr/share/icons; export XCURSOR_THEME XCURSOR_PATH; fi
+keep chromium $DEBUG --kiosk --ozone-platform=wayland --noerrdialogs --disable-infobars --no-first-run --disable-features=MediaRouter \
   --autoplay-policy=no-user-gesture-required --user-data-dir=$HOME/.chromium-kiosk \
-  "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 ) &
+  "http://127.0.0.1:8068/?appliance" > $HOME/chromium.log 2>&1 &

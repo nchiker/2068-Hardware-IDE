@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""Asks the root helper for one thing that needs no more than its name: `ask factory` (the key Ctrl+Alt+Shift+F12 in
+rc.xml puts the factory copy of the lab back) or `ask restart`. Prints the helper's answer. NOT tried on a Pi 400."""
+import socket
+import sys
+
+SOCKET = '/run/ts2068/helper.sock'
+VERBS = ('factory', 'restart')
+
+if len(sys.argv) != 2 or sys.argv[1] not in VERBS:
+    sys.exit('usage: ask ' + '|'.join(VERBS))
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(10)
+    s.connect(SOCKET)
+    s.sendall(('{"verb":"%s"}\n' % sys.argv[1]).encode())
+    print(s.makefile().readline().strip())

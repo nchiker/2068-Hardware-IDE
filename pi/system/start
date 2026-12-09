@@ -1,0 +1,8 @@
+#!/bin/sh
+# The kiosk's launcher (docs/STEP_T_PLAN.md, T1): root's, in the read-only system, never run from the boot partition or from an
+# update. The kiosk service calls it. It picks which copy of the lab runs and starts the window manager with the settings in
+# /usr/lib/ts2068/labwc (which an update cannot change). T1: the copy on the boot partition (the factory copy) always; T2 adds
+# the choice of an updated copy. NOT tried on a Pi 400.
+TS2068_APP=/boot/firmware/2068-Hardware-IDE
+export TS2068_APP
+exec /usr/bin/labwc -C /usr/lib/ts2068/labwc

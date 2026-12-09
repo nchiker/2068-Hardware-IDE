@@ -176,3 +176,21 @@ body.appliance:not(.labopen), body.appliance:not(.labopen) * { cursor: none; }  
 #f9-hint[hidden] { display: none; }
 /* The lab could not start: the controls do nothing, so they look it. */
 body.failed button, body.failed select, body.failed input { opacity: .45; pointer-events: none; }
+
+/* ---- the System tab (the Pi card's Network screen) ---- */
+#net-list { display: flex; flex-direction: column; gap: 1px; max-height: 132px; overflow-y: auto; }
+#net-list:empty { display: none; }
+.net-row { display: flex; justify-content: space-between; gap: 8px; height: 26px; text-align: left; padding: 0 8px; }
+.net-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.net-row .net-signal { color: var(--quiet); font-size: 12px; flex: none; }
+.net-row[aria-selected="true"] { border-color: var(--accent); }
+.row.net h2 { margin: 0; }
+.row.net button#net-rescan { height: 24px; font-size: 12px; }
+#net-password { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--button); border: 1px solid var(--edge); border-radius: 6px; height: 30px; padding: 0 6px; }
+button[aria-pressed="true"]#net-on, button[aria-pressed="true"]#net-off { border-color: var(--accent); }
+body.appliance #second-machine { display: none; }          /* a second window cannot be closed in the kiosk */
+#net-wifi { display: flex; flex-direction: column; gap: 5px; }
+#net-wifi .row.net { height: 24px; }
+body.has-system #tabs { padding: 0 6px; gap: 2px; }
+body.has-system .tabs button { font-size: 10.5px; padding: 0; }
+#net-join { display: flex; flex-direction: column; gap: 5px; }

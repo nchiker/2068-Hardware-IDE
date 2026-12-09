@@ -28,7 +28,7 @@ all of it (the kiosk-settings difference too: before the first copy expect the `
 (about half an hour; a foreground command stopped by the tool's time limit can leave debugging on until `off`); give `copy`,
 `back` and `off` a 10-minute limit (a restart is waited for up to 5 minutes).
 
-Power-on setup (added 2026-12-08): lab "Save machine", then `node tools/pi-kit.mjs machine` (newest
+Power-on setup (added 2026-12-08): lab "Save machine" (since step T1 the lab keeps a chosen setup itself and `pi-kit.mjs machine` is gone; a file for the old way: newest
 `~/Downloads/*.ts2068.json`, or a named file; `machine off` = stock 2068). Kept as `/boot/firmware/ts2068-machine.json`
 through later copies; own-ROM setups are refused.
 

@@ -1,0 +1,7 @@
+// The kiosk user may not use NetworkManager at all (no switching networks, no reading a saved password). Only the helper, which
+// is root, does. Kept even though the user is no longer in the group netdev.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "ts2068" && action.id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+        return polkit.Result.NO;
+    }
+});

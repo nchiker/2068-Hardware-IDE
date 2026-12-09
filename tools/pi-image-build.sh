@@ -33,6 +33,8 @@ WORK_ROOT_SIZE=7G                   # while installing; shrunk afterwards to wha
 ROOT_MARGIN_MB=512
 FILES_SECTORS=2097152               # 1 GiB
 FILES_LABEL=TS2068FILES
+DATA_SECTORS=524288                 # 256 MiB: the settings partition, the last of the four an MBR allows (docs/STEP_T_PLAN.md)
+DATA_LABEL=TS2068DATA
 MOST_BYTES=7000000000               # an "8 GB" card
 WORK_PARENT=/var/tmp
 WORK_FREE_GB=16                      # for the work folder (--work-free-gb)
@@ -124,7 +126,7 @@ NODE=${NODE:-$(command -v node || true)}
 [ -n "$NODE" ] && [ -x "$NODE" ] || stop "node is not found (TS2068_NODE=/path/to/node)"
 node_major=$(as_user "$NODE" -p 'process.versions.node.split(".")[0]')
 [ "$node_major" -ge 22 ] || stop "$NODE is too old (version $node_major; 22 or newer: TS2068_NODE=/path/to/node)"
-for tool in sfdisk resize2fs e2fsck dumpe2fs zerofree mkfs.vfat xz unshare chroot runuser curl lsinitramfs sha256sum findmnt mountpoint git; do
+for tool in sfdisk resize2fs e2fsck dumpe2fs zerofree mkfs.vfat xz unshare chroot runuser curl lsinitramfs sha256sum findmnt mountpoint git mke2fs; do
   command -v "$tool" > /dev/null || stop "$tool is not installed"
 done
 
@@ -238,6 +240,7 @@ WORK=$(mktemp -d "$WORK_PARENT/ts2068.XXXXXX")        # mode 700, root's
 BOOT_IMG=$WORK/boot.fat
 ROOT_IMG=$WORK/root.ext4
 FILES_IMG=$WORK/files.fat
+DATA_IMG=$WORK/data.ext4
 R=$WORK/root
 
 say "unpacking"
@@ -373,18 +376,35 @@ zerofree "$ROOT_IMG"
 say "putting the image together"
 root_sectors=$((root_mb * 2048))
 files_start=$((ROOT_START + root_sectors))
-bytes=$(((files_start + FILES_SECTORS) * SECTOR))
+bytes=$(((files_start + FILES_SECTORS + DATA_SECTORS) * SECTOR))
 [ "$bytes" -lt "$MOST_BYTES" ] || stop "the image would be $bytes bytes, too big for an 8 GB card"
 truncate -s $((FILES_SECTORS * SECTOR)) "$FILES_IMG"
 mkfs.vfat -F 32 -n "$FILES_LABEL" -h "$files_start" "$FILES_IMG" > /dev/null
+# The settings partition: net/ (root, 700: network switch, country, Wi-Fi), app/ (root: updated labs), user/ (the kiosk user:
+# the saved setup). Made from a folder, so owners and modes are set here and stay.
+DATA_TREE=$WORK/data-tree
+mkdir -p "$DATA_TREE/net" "$DATA_TREE/app" "$DATA_TREE/user"
+chmod 700 "$DATA_TREE/net"
+chmod 755 "$DATA_TREE/app" "$DATA_TREE/user"
+chown 0:0 "$DATA_TREE" "$DATA_TREE/net" "$DATA_TREE/app"
+chown 1000:1000 "$DATA_TREE/user"
+if [ "$KIND" = dev ]; then
+  # The developer image starts with its network on (its Wi-Fi is in the system's connections), or the helper would turn it off.
+  (umask 077; printf '{"on": true, "country": "%s"}\n' "$WIFI_COUNTRY" > "$DATA_TREE/net/state.json")
+fi
+data_start=$((files_start + FILES_SECTORS))
+truncate -s $((DATA_SECTORS * SECTOR)) "$DATA_IMG"
+mke2fs -q -t ext4 -L "$DATA_LABEL" -m 0 -d "$DATA_TREE" "$DATA_IMG"
+rm -rf -- "$DATA_TREE"
 IMG=$WORK/image.img
 truncate -s "$bytes" "$IMG"
-printf 'label: dos\nlabel-id: 0x%s\nunit: sectors\n\nstart=%s, size=%s, type=c\nstart=%s, size=%s, type=83\nstart=%s, size=%s, type=c\n' \
-  "$new_id" "$BOOT_START" "$BOOT_SECTORS" "$ROOT_START" "$root_sectors" "$files_start" "$FILES_SECTORS" | sfdisk -q "$IMG"
+printf 'label: dos\nlabel-id: 0x%s\nunit: sectors\n\nstart=%s, size=%s, type=c\nstart=%s, size=%s, type=83\nstart=%s, size=%s, type=c\nstart=%s, size=%s, type=83\n' \
+  "$new_id" "$BOOT_START" "$BOOT_SECTORS" "$ROOT_START" "$root_sectors" "$files_start" "$FILES_SECTORS" "$data_start" "$DATA_SECTORS" | sfdisk -q "$IMG"
 dd if="$BOOT_IMG" of="$IMG" bs=1M seek=$((BOOT_START / 2048)) conv=sparse,notrunc status=none
 dd if="$ROOT_IMG" of="$IMG" bs=1M seek=$((ROOT_START / 2048)) conv=sparse,notrunc status=none
 dd if="$FILES_IMG" of="$IMG" bs=1M seek=$((files_start / 2048)) conv=sparse,notrunc status=none
-rm -f -- "$BOOT_IMG" "$ROOT_IMG" "$FILES_IMG"
+dd if="$DATA_IMG" of="$IMG" bs=1M seek=$((data_start / 2048)) conv=sparse,notrunc status=none
+rm -f -- "$BOOT_IMG" "$ROOT_IMG" "$FILES_IMG" "$DATA_IMG"
 
 say "compressing (several minutes)"
 mode=644

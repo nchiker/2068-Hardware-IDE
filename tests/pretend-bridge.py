@@ -8,6 +8,7 @@ Prints the page's address, then one line "CONNECT address" for each connection t
 import importlib.util
 import json
 import socket
+import types
 import ssl
 import sys
 from http.server import ThreadingHTTPServer
@@ -47,7 +48,8 @@ def main():
                          silence=wanted.get('silence', 15), total=wanted.get('total', 60))
     if 'udp' in wanted:
         link = pi_net.Link(bind=('127.0.0.1', wanted['udp']), home=OnePeer())
-    handler = pi_bridge.handler_for(pi_bridge.Bridge(pi_bridge.PretendPins()), None, None, web, link)
+    programs = types.SimpleNamespace(web=web, link=link, on=web is not None)        # what pi_bridge.Programs holds
+    handler = pi_bridge.handler_for(pi_bridge.Bridge(pi_bridge.PretendPins()), None, None, programs)
     server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
     print(f'http://127.0.0.1:{server.server_address[1]}/', flush=True)
     server.serve_forever()

@@ -1,0 +1,540 @@
+#!/usr/bin/python3 -I
+"""The TS2068 card's root helper (docs/STEP_T_PLAN.md, T1). A service of root's on a socket; the kiosk's lab reaches it through
+the bridge's /pi/admin. NOT tried on a Pi 400.
+
+What it is for: the network (on/off, country, Wi-Fi list, join, forget, status), the factory copy of the lab, a restart of the
+kiosk. Fixed verbs only, each with fixed, checked fields. No verb takes a path, an address, a command or a file.
+
+  hello status scan join net forget factory restart      (T2 adds check install healthy)
+
+One request is one line of JSON, the answer one line of JSON. The caller's user id is read from the socket (SO_PEERCRED):
+root and the user `ts2068` only. The Wi-Fi password is read from the request, written once into a root-only NetworkManager key
+file and nowhere else: it is never in an argument list, a log line or an answer. The key file is kept in the data partition's
+net/ folder (root, mode 600) and copied to /run/NetworkManager/system-connections at each start (the system itself is
+read-only). Written for the card; the options below exist so that a test can use pretend programs and folders."""
+import argparse
+import json
+import os
+import pwd
+import grp
+import re
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+VERSION = 1
+SYSTEM_VERSION = 1
+MAX_REQUEST = 2048
+READ_SECONDS = 5
+CONNECTION = 'ts2068-wifi'
+KEY_FILE = CONNECTION + '.nmconnection'
+STATE_FILE = 'state.json'
+COUNTRIES = '/usr/share/zoneinfo/iso3166.tab'
+KIOSK = 'ts2068-kiosk.service'
+EARLIEST_YEAR = 2024                 # the Pi has no clock of its own: before the network sets the time it says 1970 or the build's day
+
+# The fields each verb may carry. Anything else is refused.
+FIELDS = {
+    'hello': set(), 'status': set(), 'scan': set(), 'forget': set(), 'factory': set(), 'restart': set(),
+    'join': {'ssid', 'password'}, 'net': {'state', 'country'},
+}
+
+options = None                       # set in main()
+
+
+def log(text):
+    # Fixed words only: never a request, an answer or a password.
+    print(text, file=sys.stderr, flush=True)
+
+
+class Refused(Exception):
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+# ---- the programs it runs ---------------------------------------------------------------------------------------------
+def run(program, *arguments, timeout=20, merge=False):
+    """(code, standard output). The environment is empty but PATH and the language; nothing is read from the keyboard.
+    A password is never an argument: the key file carries it."""
+    try:
+        done = subprocess.run([program, *arguments], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                              env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C'})
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ''
+    out = done.stdout + (b'\n' + done.stderr if merge else b'')        # merge: the error text too (never holds a password)
+    return done.returncode, out.decode('utf-8', 'replace')
+
+
+def nmcli(*arguments, timeout=20, merge=False):
+    return run(options.nmcli, *arguments, timeout=timeout, merge=merge)
+
+
+def split_terse(line):
+    """nmcli -t puts a backslash before a colon or a backslash inside a field."""
+    fields, field, i = [], '', 0
+    while i < len(line):
+        c = line[i]
+        if c == '\\' and i + 1 < len(line):
+            field += line[i + 1]
+            i += 2
+            continue
+        if c == ':':
+            fields.append(field)
+            field = ''
+        else:
+            field += c
+        i += 1
+    fields.append(field)
+    return fields
+
+
+# ---- the data partition ------------------------------------------------------------------------------------------------
+def net_folder():
+    return os.path.join(options.data, 'net')
+
+
+def kept():
+    """True when the data partition is mounted: only then is anything written there (a missing partition would be memory)."""
+    return options.allow_unmounted or os.path.ismount(options.data)
+
+
+def write_file(path, data, mode):
+    """Temporary file, sync, rename, sync the folder: a pulled plug leaves the old file or the new one."""
+    folder = os.path.dirname(path)
+    temporary = path + '.tmp'
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, 'wb') as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.lexists(temporary):
+            os.unlink(temporary)
+    directory = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+session = {}                         # the state while there is no data partition: this start only, and the answer says kept: false
+
+
+def read_state():
+    if session:
+        return dict(session)
+    try:
+        with open(os.path.join(net_folder(), STATE_FILE), 'rb') as f:
+            data = json.loads(f.read(4096))
+    except (OSError, ValueError, RecursionError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {'on': data.get('on') is True, 'country': data.get('country') if isinstance(data.get('country'), str) else None}
+
+
+def save_state(state):
+    if not kept():
+        session.update(state)
+        return False
+    session.clear()
+    os.makedirs(net_folder(), mode=0o700, exist_ok=True)
+    os.chmod(net_folder(), 0o700)
+    write_file(os.path.join(net_folder(), STATE_FILE), json.dumps(state).encode(), 0o600)
+    return True
+
+
+def countries():
+    table = {}
+    try:
+        with open(options.countries, encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('#'):
+                    continue
+                parts = line.rstrip('\n').split('\t')
+                if len(parts) >= 2 and re.fullmatch(r'[A-Z]{2}', parts[0]):
+                    table[parts[0]] = parts[1]
+    except OSError:
+        pass
+    return table
+
+
+# ---- the key file ----------------------------------------------------------------------------------------------------
+def escape_value(text):
+    """A NetworkManager key file value: a backslash is doubled, and a space at either end is written \\s (else it is cut)."""
+    text = text.replace('\\', '\\\\')
+    lead = len(text) - len(text.lstrip(' '))
+    trail = len(text) - len(text.rstrip(' ')) if lead < len(text) else 0
+    body = text[lead:len(text) - trail]
+    return '\\s' * lead + body + '\\s' * trail
+
+
+def key_file_text(ssid_bytes, password, mode):
+    """mode: 'psk' (WPA2, or WPA2/WPA3), 'sae' (WPA3 only), 'open'. The name is written as byte numbers, so no name can add a line."""
+    lines = ['[connection]', f'id={CONNECTION}', f'uuid={options.uuid}', 'type=wifi', 'autoconnect=true', '',
+             '[wifi]', 'mode=infrastructure', 'ssid=' + ''.join(f'{b};' for b in ssid_bytes), '']
+    if mode != 'open':
+        lines += ['[wifi-security]', 'key-mgmt=' + ('sae' if mode == 'sae' else 'wpa-psk'), 'psk=' + escape_value(password), '']
+    lines += ['[ipv4]', 'method=auto', '', '[ipv6]', 'method=auto', '']
+    return '\n'.join(lines).encode('ascii')
+
+
+def parse_key_file_ssid(data):
+    for line in data.decode('ascii', 'replace').split('\n'):
+        if line.startswith('ssid='):
+            numbers = [n for n in line[5:].split(';') if n != '']
+            if all(n.isdigit() and int(n) < 256 for n in numbers):
+                return bytes(int(n) for n in numbers)
+    return None
+
+
+def install_for_networkmanager(data):
+    """The copy NetworkManager reads (in memory: /run)."""
+    os.makedirs(options.nm_run, mode=0o700, exist_ok=True)
+    write_file(os.path.join(options.nm_run, KEY_FILE), data, 0o600)
+
+
+def saved_key_file():
+    try:
+        with open(os.path.join(net_folder(), KEY_FILE), 'rb') as f:
+            return f.read(4096)
+    except OSError:
+        return None
+
+
+# ---- what the network is doing -----------------------------------------------------------------------------------------
+last_join = {'state': None}          # 'wrong-password', 'failed': the last try, until the next one or a forget
+
+
+def text_of(raw):
+    """A name for the screen: what the bytes say as text, control characters out. The page shows it as text, never as HTML."""
+    return ''.join(c if c.isprintable() else '�' for c in raw.decode('utf-8', 'replace'))[:64]
+
+
+def connection_now():
+    code, out = nmcli('-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device')
+    if code != 0:
+        return None
+    for line in out.split('\n'):
+        f = split_terse(line)
+        if len(f) >= 4 and f[2] == 'connected' and f[1] in ('wifi', 'ethernet'):
+            return {'device': f[0], 'kind': 'wifi' if f[1] == 'wifi' else 'cable', 'connection': f[3]}
+    return None
+
+
+def address_of(device):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', device):
+        return None
+    code, out = nmcli('-t', '-f', 'IP4.ADDRESS', 'device', 'show', device)
+    for line in out.split('\n'):
+        f = split_terse(line)
+        if code == 0 and len(f) == 2 and f[0].startswith('IP4.ADDRESS'):
+            return f[1].split('/')[0]
+    return None
+
+
+def status():
+    state = read_state()
+    answer = {'on': state['on'], 'country': state['country'], 'kept': kept(), 'state': 'off', 'saved': False}
+    data = saved_key_file()
+    if data is not None:
+        answer['saved'] = True
+        raw = parse_key_file_ssid(data)
+        if raw is not None:
+            answer['saved_name'] = text_of(raw)
+    if not state['on']:
+        return answer
+    now = connection_now()
+    if now is None:
+        answer['state'] = last_join['state'] or 'disconnected'
+        return answer
+    answer.update(state='connected', kind=now['kind'], address=address_of(now['device']))
+    if now['kind'] == 'wifi':
+        raw = parse_key_file_ssid(saved_key_file() or b'')
+        if raw is not None:
+            answer['name'] = text_of(raw)
+    code, out = nmcli('-t', '-f', 'CONNECTIVITY', 'general')
+    if code == 0 and out.strip() in ('none', 'limited'):
+        answer['state'] = 'no-internet'
+    if time.gmtime().tm_year < EARLIEST_YEAR:
+        answer['clock'] = False                                  # https fails until the network has set the time
+    return answer
+
+
+def scan_list(rescan):
+    code, out = nmcli('-t', '-f', 'SSID-HEX,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes' if rescan else 'no', timeout=30)
+    if code != 0:
+        raise Refused('scan-failed')
+    seen = {}
+    for line in out.split('\n'):
+        f = split_terse(line)
+        if len(f) < 3 or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}){1,32}', f[0]) or not f[1].isdigit():
+            continue                                             # no name (a hidden network) or not a line of the list
+        ssid = f[0].upper()
+        security = f[2].upper()
+        mode = 'open' if security in ('', '--') else ('sae' if ('WPA3' in security or 'SAE' in security) and 'WPA2' not in security and 'WPA1' not in security and 'PSK' not in security else 'psk')
+        if 'ENTERPRISE' in security or '802.1X' in security:
+            continue                                             # company networks are not supported
+        entry = {'ssid': ssid, 'name': text_of(bytes.fromhex(ssid)), 'signal': min(int(f[1]), 100), 'lock': mode != 'open', 'mode': mode}
+        if ssid not in seen or seen[ssid]['signal'] < entry['signal']:
+            seen[ssid] = entry
+    return sorted(seen.values(), key=lambda e: -e['signal'])[:40]
+
+
+# ---- the verbs ----------------------------------------------------------------------------------------------------------
+def v_hello(_):
+    table = countries()
+    return {'helper': VERSION, 'system': SYSTEM_VERSION, 'readonly': os.path.exists(options.readonly_marker),
+            'countries': [[code, name] for code, name in sorted(table.items(), key=lambda kv: kv[1])]}
+
+
+def v_status(_):
+    return status()
+
+
+def apply_network(state):
+    if state['on']:
+        nmcli('networking', 'on')
+        nmcli('radio', 'wifi', 'on')
+        run(options.rfkill, 'unblock', 'wifi')
+        if state['country']:
+            run(options.iw, 'reg', 'set', state['country'])
+    else:
+        nmcli('radio', 'wifi', 'off')
+        nmcli('networking', 'off')
+
+
+def v_net(request):
+    wanted = request.get('state')
+    if wanted not in ('on', 'off'):
+        raise Refused('bad-state')
+    state = read_state()
+    if 'country' in request:
+        code = request['country']
+        if not isinstance(code, str) or not re.fullmatch(r'[A-Z]{2}', code) or code not in countries():
+            raise Refused('bad-country')
+        state['country'] = code
+    state['on'] = wanted == 'on'
+    if state['on'] and not state['country']:
+        raise Refused('country')                                 # the country comes first: the radio's rules depend on it
+    last_join['state'] = None
+    apply_network(state)
+    return {'kept': save_state(state), **status()}
+
+
+def v_scan(_):
+    state = read_state()
+    if not state['on']:
+        raise Refused('off')
+    if not state['country']:
+        raise Refused('country')
+    return {'networks': scan_list(True)}
+
+
+PRINTABLE = re.compile(r'[ -~]+')
+
+
+def valid_password(password):
+    return isinstance(password, str) and ((8 <= len(password) <= 63 and PRINTABLE.fullmatch(password) is not None)
+                                          or re.fullmatch(r'[0-9A-Fa-f]{64}', password) is not None)
+
+
+def v_join(request):
+    ssid, password = request.get('ssid'), request.get('password')
+    if not isinstance(ssid, str) or not re.fullmatch(r'(?:[0-9A-Fa-f]{2}){1,32}', ssid):
+        raise Refused('bad-name')
+    state = read_state()
+    if not state['on']:
+        raise Refused('off')
+    if not state['country']:
+        raise Refused('country')
+    ssid_bytes = bytes.fromhex(ssid)
+    mode = next((e['mode'] for e in scan_list(False) if e['ssid'] == ssid.upper()), None)
+    if mode is None:
+        raise Refused('not-seen')
+    if mode == 'open':
+        if password not in (None, ''):
+            raise Refused('bad-password')
+        password = ''
+    elif not valid_password(password):
+        raise Refused('bad-password')
+    data = key_file_text(ssid_bytes, password, mode)
+    # In memory first: this session works even where the partition is missing; then the data partition, which the card keeps.
+    install_for_networkmanager(data)
+    is_kept = False
+    if kept():
+        os.makedirs(net_folder(), mode=0o700, exist_ok=True)
+        os.chmod(net_folder(), 0o700)
+        write_file(os.path.join(net_folder(), KEY_FILE), data, 0o600)
+        is_kept = True
+    del password, data
+    nmcli('connection', 'reload')
+    code, out = nmcli('connection', 'up', CONNECTION, timeout=60, merge=True)
+    if code == 0:
+        last_join['state'] = None
+    else:
+        wrong = 'secrets' in out.lower() or 'password' in out.lower() or 'no secrets' in out.lower()
+        last_join['state'] = 'wrong-password' if wrong else 'failed'
+    return {'kept': is_kept, **status()}
+
+
+def v_forget(_):
+    for path in (os.path.join(net_folder(), KEY_FILE), os.path.join(options.nm_run, KEY_FILE)):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+    nmcli('connection', 'delete', CONNECTION)
+    nmcli('connection', 'reload')
+    last_join['state'] = None
+    return status()
+
+
+def v_factory(_):
+    # T2 keeps the state of which lab copy runs in app/; until then there is nothing to put back, and the kiosk starts again.
+    try:
+        os.unlink(os.path.join(options.data, 'app', 'state'))
+    except OSError:
+        pass
+    run(options.systemctl, 'restart', '--no-block', KIOSK)
+    return {'stub': True}
+
+
+def v_restart(_):
+    run(options.systemctl, 'restart', '--no-block', KIOSK)
+    return {}
+
+
+VERBS = {'hello': v_hello, 'status': v_status, 'scan': v_scan, 'join': v_join, 'net': v_net, 'forget': v_forget,
+         'factory': v_factory, 'restart': v_restart}
+
+
+def answer_for(line):
+    """The answer (a dict) to one request line. Nothing about the request is logged."""
+    try:
+        request = json.loads(line)
+    except (ValueError, RecursionError):
+        return {'ok': False, 'error': 'bad-request'}
+    if not isinstance(request, dict) or not isinstance(request.get('verb'), str) or request['verb'] not in VERBS:
+        return {'ok': False, 'error': 'bad-request'}
+    verb = request.pop('verb')
+    if not set(request) <= FIELDS[verb]:
+        return {'ok': False, 'error': 'bad-request'}
+    try:
+        return {'ok': True, **VERBS[verb](request)}
+    except Refused as refused:
+        return {'ok': False, 'error': refused.why}
+    except OSError:
+        return {'ok': False, 'error': 'failed'}
+    except Exception:                                            # a helper that dies on one request is no helper
+        log(f'verb {verb}: an unexpected error')
+        return {'ok': False, 'error': 'failed'}
+
+
+# ---- the socket ---------------------------------------------------------------------------------------------------------
+def allowed_ids():
+    ids = {0}
+    if options.uid is not None:
+        ids.add(options.uid)
+    else:
+        try:
+            ids.add(pwd.getpwnam('ts2068').pw_uid)
+        except KeyError:
+            pass
+    return ids
+
+
+def serve_one(connection, ids):
+    connection.settimeout(READ_SECONDS)
+    pid, uid, gid = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
+    if uid not in ids:
+        try:
+            connection.recv(MAX_REQUEST)                     # read, not used: closing with data unread would reset the connection
+        except OSError:
+            pass
+        reply = {'ok': False, 'error': 'refused'}
+    else:
+        data = b''
+        try:
+            while b'\n' not in data and len(data) <= MAX_REQUEST:
+                piece = connection.recv(MAX_REQUEST + 1 - len(data))
+                if not piece:
+                    break
+                data += piece
+        except (socket.timeout, OSError):
+            return
+        line = data.split(b'\n', 1)[0]
+        reply = {'ok': False, 'error': 'bad-request'} if len(data) > MAX_REQUEST and b'\n' not in data else answer_for(line)
+    try:
+        connection.sendall(json.dumps(reply).encode() + b'\n')
+    except OSError:
+        pass
+
+
+def start_up():
+    """At each start: the network as it was left (off the first time), and the saved connection copied into /run."""
+    state = read_state()
+    data = saved_key_file()
+    if data is not None:
+        install_for_networkmanager(data)
+    apply_network(state)
+    nmcli('connection', 'reload')
+
+
+def listen():
+    path = options.socket
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    if os.path.lexists(path):
+        os.unlink(path)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o117)
+    try:
+        server.bind(path)
+    finally:
+        os.umask(old)
+    try:
+        os.chown(path, 0 if os.getuid() == 0 else -1, grp.getgrnam(options.group).gr_gid)
+    except (KeyError, PermissionError):
+        if os.getuid() == 0:
+            raise
+    os.chmod(path, 0o660)
+    server.listen(4)
+    return server
+
+
+def main():
+    global options
+    parser = argparse.ArgumentParser(description='The TS2068 card root helper.')
+    # The defaults are the card's. Only a unit file or a test gives others.
+    parser.add_argument('--data', default='/mnt/ts2068-data')
+    parser.add_argument('--socket', default='/run/ts2068/helper.sock')
+    parser.add_argument('--nm-run', default='/run/NetworkManager/system-connections')
+    parser.add_argument('--group', default='ts2068')
+    parser.add_argument('--uid', type=int, default=None, help='the one user besides root (default: the user ts2068)')
+    parser.add_argument('--nmcli', default='/usr/bin/nmcli')
+    parser.add_argument('--iw', default='/usr/sbin/iw')
+    parser.add_argument('--rfkill', default='/usr/sbin/rfkill')
+    parser.add_argument('--systemctl', default='/usr/bin/systemctl')
+    parser.add_argument('--countries', default=COUNTRIES)
+    parser.add_argument('--readonly-marker', default='/media/root-ro')
+    parser.add_argument('--uuid', default='6f1c8a3e-0b52-4d7e-9a57-2068b1d7c0de')
+    parser.add_argument('--allow-unmounted', action='store_true', help='tests only: treat the data folder as mounted')
+    options = parser.parse_args()
+    start_up()
+    server = listen()
+    ids = allowed_ids()
+    log('ts2068 helper ready')
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            serve_one(connection, ids)
+
+
+if __name__ == '__main__':
+    main()

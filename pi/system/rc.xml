@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- The card's kiosk: nothing but the lab, and no way out to a terminal. Ctrl+Alt+Shift+F12 puts the factory copy of the lab
+     back (the helper restarts the kiosk); it works even when an updated lab shows nothing. This file is in the system. -->
+<labwc_config>
+  <keyboard>
+    <default />
+    <keybind key="C-A-S-F12"><action name="Execute" command="/usr/lib/ts2068/ask factory" /></keybind>
+  </keyboard>
+</labwc_config>

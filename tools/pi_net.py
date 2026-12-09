@@ -39,6 +39,7 @@ NOT_HOME_INTERFACES = ('tun', 'wg', 'docker', 'br-', 'veth', 'virbr')    # tunne
 MOST_SOURCES, MOST_LEARNED, MOST_QUEUED, MOST_CLIENTS = 64, 256, 128, 8
 CLIENT_SECONDS = 20                     # a page that has not asked for this long is gone
 POLL_SECONDS = 5
+LISTEN_SECONDS = 0.25                 # how often the listening thread looks whether it was closed
 
 
 class WebError(Exception):
@@ -241,7 +242,16 @@ class Link:
         self.rates = {}                     # address -> (blocks it may still send, when counted)
         self.rate = (PACKETS_A_SECOND_ALL, clock())     # the same for all addresses together
         self.dropped = 0
-        threading.Thread(target=self.listen, daemon=True).start()
+        self.socket.settimeout(LISTEN_SECONDS)
+        self.closed = False
+        self.thread = threading.Thread(target=self.listen, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        """Stop listening and free the port (the network switched off): the thread ends within LISTEN_SECONDS."""
+        self.closed = True
+        self.thread.join(LISTEN_SECONDS * 4)
+        self.socket.close()
 
     def page(self, name, number):
         """The page called `name` (made if new), or None when there are too many. Call with the lock held."""
@@ -345,9 +355,11 @@ class Link:
             self.deliver(block, data)
 
     def listen(self):
-        while True:
+        while not self.closed:
             try:
                 data, address = self.socket.recvfrom(2048)
+            except socket.timeout:
+                continue
             except OSError:
                 if self.socket.fileno() < 0:
                     return

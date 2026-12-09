@@ -7,7 +7,7 @@ and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUIL
 `sudo bash tools/pi-image-build.sh`, on this computer, no Pi and no card needed:
 1. Fetch Raspberry Pi OS Lite 64-bit: one fixed release, checked against a SHA-256 kept in the repo. Every build starts
    from a fresh copy of it; a developer image is never turned into a public one.
-2. Copy it to a larger image file and make the three partitions. Set a new disk id on purpose and write it into
+2. Copy it to a larger image file and make the four partitions (step T1: the fourth is `TS2068DATA`). Set a new disk id on purpose and write it into
    `cmdline.txt` and `fstab`. Grow the system file system (`resize2fs`). Remove ` resize` from the boot line (that word
    stretches the system partition and changes the disk id at first start).
 3. Mount the boot partition inside the image at `/boot/firmware` **before** any package step (otherwise the new boot
@@ -16,7 +16,7 @@ and has a 2068 with a `c:` drive. No hand steps. Reviewed by Opus (`PI_CARD_BUIL
    `MODULES=most` while building, then `update-initramfs -u -k all`.
 5. Put the committed lab on the boot partition.
    The image takes the lab setup the same way as the card (2026-12-08): `ts2068-machine.json` on the boot partition
-   (`pi-kit.mjs machine`; not built here).
+   (the kit's `machine` command is gone since step T1: the lab keeps a chosen setup itself).
 6. Clean up: stock `resolv.conf`; empty `/var/log`, `/var/cache/apt`, `/tmp`; zero the free space (`zerofree`).
 7. Check the image, compress it into `out/`, save the installed package list beside it.
 
@@ -31,14 +31,15 @@ Needed once: `sudo apt install qemu-user-static zerofree`. The owner runs the bu
 | Boot, FAT, `bootfs` | Pi firmware, boot settings, `2068-Hardware-IDE/` (same files, `VERSION` and manifest as `pi-kit.mjs copy`, so the kit works on it). Read-only in the public image |
 | System, ext4, `rootfs`, measured use plus a margin | Pi OS, the added packages, the kiosk service, the logo; read-only by `overlayroot` |
 | Files, FAT32 (type `0c`), `TS2068FILES`, 1 GB | the 2068's `c:` files; checked at start (`fstab` pass 2) |
+| Settings, ext4, `TS2068DATA`, 256 MB (step T1) | `net/` (root, 700: network switch, country, the Wi-Fi key file), `app/` (root: updated labs, T2), `user/` (the kiosk user: the saved setup, the 2068-programs switch). `fstab`: `defaults,nofail,nodev,nosuid,noexec`, pass 2; the helper and the bridge write only while it is a mount point |
 
 The whole image stays under 7.0 GB, for an 8 GB card. Space on a larger card stays unused. Cards written from one image
 share a disk id; that matters only with two of them in one Pi.
 
 ## Setup script
-- Packages: `labwc chromium foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg overlayroot`.
-- User: rename the stock first user to `ts2068` (id 1000; look in the image's `passwd` first). The working card's groups
-  (`adm dialout cdrom audio video plugdev games users netdev gpio i2c spi render input lpadmin`), password locked.
+- Packages: `labwc chromium adwaita-icon-theme foot seatd xdg-user-dirs fonts-dejavu-core plymouth swaybg iw overlayroot`.
+- User: rename the stock first user to `ts2068` (id 1000; look in the image's `passwd` first). Groups: the working card's less `adm cdrom games netdev lpadmin` (step T1: `dialout audio video plugdev users gpio i2c spi render input`), password locked.
+- Step T1 (`STEP_T_PLAN.md`; **not tried on a Pi 400**): root's files in `/usr/lib/ts2068` (`start` the launcher, `helper`, `ask`, `labwc/` with the card's `rc.xml` (no terminal key; Ctrl+Alt+Shift+F12 asks the helper for the factory lab), `autostart`, `environment`); `ts2068-helper.service` (root, socket `/run/ts2068/helper.sock`, group `ts2068`); a polkit rule denying the kiosk user NetworkManager; a Chromium policy opening only `127.0.0.1:8068`; Bluetooth masked and `dtoverlay=disable-bt`; NetworkManager on, the network off until the lab's System tab turns it on.
 - Purge `cloud-init` (left on, it makes a `pi` user with `sudo` at every start). Mask `userconfig`.
 - `ts2068-kiosk.service` on, `getty@tty1` masked, `.hushlogin`.
 - `plymouth-quit.service.d/retain.conf` (`plymouth quit --retain-splash`), so the logo stays until the kiosk draws.
@@ -102,6 +103,6 @@ Built by one Sonnet builder. Reviews by Opus only after asking the owner.
 
 ## Owner's decisions (2026-12-07)
 1. A spare SD card is there for the trials.
-2. The public image has no network and no SSH; it is updated by copying the folder.
+2. ~~The public image has no network and no SSH; it is updated by copying the folder.~~ Replaced (2026-12-08, `STEP_T_PLAN.md`): the network is off until the person turns it on in the lab (System tab, step T1); no SSH; updates in step T2.
 3. **A published image may include the Timex ROMs** (owner, 2026-12-08; terms: `roms/README.md`).
 4. A named entry in Imager's list is left for later; "Use custom" with the image file for now.

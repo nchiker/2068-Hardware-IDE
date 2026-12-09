@@ -15,6 +15,7 @@ import { createLinkHost, createNetHost } from './link-host.js';
 import { createWindowTransport } from './link-window.js';
 import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
 import { createFilesPanel } from './files-panel.js';
+import { createSystem } from './system.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundNeedCallback, setSoundStateCallback, setSoundMuted, setSoundPaused,
@@ -45,6 +46,7 @@ let piHost, piPretend = true;            // what the machine on screen's Pi part
 let diskHost, filesPanel;                 // the files on c: (one for every machine built, so a rebuilt machine keeps them)
 let webHost;                              // the network switch, and the web and the other machines behind it
 let setupOn = false, setupKept = true;    // served by the bridge on the Pi (--setup): what is chosen is kept there (docs/STEP_T_PLAN.md)
+let system = null;                        // the System tab (the Pi card), when the helper is there
 let chosen = null;                        // the slots the person chose; a demo's own are not kept
 let saving = Promise.resolve(), toldNotKept = false;
 let secondRuns = null;                    // the demo a second machine is to run, after the Network demo here
@@ -733,7 +735,7 @@ function setLabOpen(on) {
   if (!document.body.classList.contains('appliance')) return;
   document.body.classList.toggle('labopen', on);
   $('f9-hint').hidden = true;
-  if (on) { releaseKeys(); $('load').focus(); } else returnKeyboard();
+  if (on) { releaseKeys(); $('load').focus(); if (system && !system.known) system.start(); } else returnKeyboard();
 }
 
 function wireControls() {
@@ -811,7 +813,7 @@ function wireControls() {
   if (!piPretend) {                         // served by the bridge: shown, not set, here
     $('network').disabled = true;
     $('network-text').textContent = webHost.available ? 'Network on (bridge)' : 'Network off (bridge)';
-    $('network').parentElement.title = 'Set where the bridge is started, with --net (on the Pi: node tools/pi-kit.mjs net on or off).';
+    $('network').parentElement.title = 'Set where the bridge is started, with --net (on the Pi card: the System tab).';
   }
   $('second-machine').hidden = second || !webHost.available;
   button('second-machine', openSecondMachine);
@@ -918,8 +920,17 @@ async function start() {
   // (the Pi) both go through the bridge, and its --net is the switch, not the tick.
   const windows = createWindowTransport(), base = new URL('../', import.meta.url).href;
   const transport = info.bridge ? createBridgeTransport({ base, claim: windows.claim }) : windows;
-  webHost = createNetHost(createWebHost(info.bridge ? { fetch: bridgeFetch(base), available: info.net === true } : {}), createLinkHost({ transport }));
+  webHost = createNetHost(createWebHost(info.bridge ? { fetch: bridgeFetch(base), available: info.net === true || info.admin === true } : {}), createLinkHost({ transport }));
   webHost.setOn(info.bridge ? info.net === true : settings.network === true);
+  // The Pi card's System tab: shown only when the root helper answers; its tick turns w: and n: on and off in the bridge.
+  if (info.admin === true) {
+    system = createSystem({ $, say, onPrograms(on) {
+      webHost.setOn(on);
+      if ($('network').checked !== on) $('network').checked = on;
+      $('network-text').textContent = on ? 'Network on (System tab)' : 'Network off (System tab)';
+    } });
+    system.start();
+  }
   // ?appliance: just the 2068, filling the window.
   document.body.classList.toggle('appliance', new URLSearchParams(location.search).has('appliance'));
   buildMachine();
