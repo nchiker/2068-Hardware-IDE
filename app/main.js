@@ -467,6 +467,12 @@ async function runDemo(demo) {
     applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
     lab.closeDrawer();
     secondRuns = demo.network ? demo.id : null;           // what "2nd machine" is to run
+    if (demo.keys && settings.joystick) {                 // joystick mode would keep the arrows from the keyboard
+      settings.joystick = false;
+      releaseKeys();
+      showSettings();
+      store.set('settings', settings);
+    }
     if (demo.network) await tellNetworkDemo();
     if (demo.onC) return loadFromC(demo, bytes, fittedNote(before, settings.slots));
     await loadFile(new File([bytes], `${demo.file}.tap`), { title: demo.name, after: demo.after, fitted: fittedNote(before, settings.slots) });

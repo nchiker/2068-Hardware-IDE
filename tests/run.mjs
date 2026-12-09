@@ -215,6 +215,7 @@ const TESTS = {
   // Step Q (docs/STEP_Q_PLAN.md): the new keys' registers and the page's mapping.
   'keys-part': test([...TYPED, 'app']),
   'keys-words': test([...TYPED, 'app/pc-keyboard.js']),
+  'keys-speed': test(TYPED),
   'z80-own': test(CORE),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.

@@ -59,13 +59,14 @@ export const DEMOS = [
   { id: 'speed', name: 'Speed', file: 'speed', onC: 'speed', about: 'Fits * commands. BASIC: 1x to 8x.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'chips', name: 'Two chips', file: 'chips', onC: 'chips', about: 'Fits * commands. BASIC: a tune.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'ask', name: 'Ask the machine', file: 'ask', onC: 'ask', about: 'Fits * commands, SCLD 2. BASIC: @ words.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'keys', name: 'Keys', file: 'keys', onC: 'keys', keys: true, about: 'Fits * commands, SCLD 2. A keyboard.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'network', name: 'Network', file: 'network', onC: 'network', network: true, about: 'Fits * commands. BASIC: web, 2nd 2068.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits SCLD 2. 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits SCLD 2. Modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'video', onC: 'video', about: 'Fits * commands, SCLD 2. A town at dusk.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
-  { id: 'files', name: 'Files on c:', file: 'files', onC: 'files', about: 'Fits * commands. BASIC: save, load, notes. Run it twice.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
-  { id: 'motion', name: 'Motion', file: 'motion', onC: 'motion', about: 'Fits * commands, SCLD 2. 64 bouncing balls, then a game: Q up, A down.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
-  { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits the Pi hardware. Machine code. Wire a pin on Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
+  { id: 'files', name: 'Files on c:', file: 'files', onC: 'files', about: 'Fits * commands. Files. Run it twice.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
+  { id: 'motion', name: 'Motion', file: 'motion', onC: 'motion', about: 'Fits * commands, SCLD 2. Balls, a game.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
+  { id: 'pi', name: 'Pi pins', file: 'pi-pins', about: 'Fits Pi hardware. See Look > Pi.', needs: () => ({ extras: 'pi' }), after: 'Press SPACE to stop it.' },
 ];
 
 // app: { machine(), slots(), setSlots(slots, then), roms(), customRoms(), save(), open(), stockMachine(), hold(on), pi(),

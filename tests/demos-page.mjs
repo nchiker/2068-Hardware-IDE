@@ -76,6 +76,25 @@ if (only('ask')) {
   const shown = await demo('ask', { endsWhen: `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8)) === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
   check('ask: ASK.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'ASK.TAP'))`), shown);
 }
+if (only('keys')) {
+  const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
+  const lit = (n) => `lab.machine.added.keys.read(${0x20 + (n >> 3)}) === ${1 << (n & 7)}`;
+  await browser.click('#joystick');                          // on: the demo must turn it off itself
+  await demo('keys', { endsWhen: `lab.machine.added.video.mode === 6 && ${ppc} >= 700 && ${ppc} < 900`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });
+  check('keys: joystick mode was turned off, so the arrows reach the keyboard', await browser.evaluate(`document.getElementById('joystick').textContent === 'Joystick off'`));
+  await browser.keyDown('ArrowLeft', 'ArrowLeft');
+  const left = await browser.waitFor(`${lit(0)} && (() => { const r = lab.machine.added.video.sprite(0, true); return (r[0] | (r[1] << 8)) < 150; })()`, 20000);
+  await browser.shot('keys-arrow');
+  await browser.keyUp('ArrowLeft', 'ArrowLeft');
+  check('keys: a real left arrow sets key 0 and flies the ship left', !!left);
+  await browser.click('#joystick');
+  await browser.keyDown('ArrowRight', 'ArrowRight');
+  await sleep(300);
+  check('keys: in joystick mode the arrows are the joystick\'s and the keys read 0', await browser.evaluate(`lab.machine.added.keys.read(0x20) === 0 && lab.machine.sound.joystick[0] !== 0xFF`));
+  await browser.keyUp('ArrowRight', 'ArrowRight');
+  await browser.click('#joystick');
+  check('keys: KEYS.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'KEYS.TAP'))`));
+}
 if (only('video-basic')) {
   const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
   await demo('video-basic', { endsWhen: `lab.machine.added.video.mode === 5 && ${ppc} === 9990`, slots: `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'` });

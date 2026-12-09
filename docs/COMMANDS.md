@@ -299,6 +299,34 @@ Invented. A word that gives a number, written straight after `@` (SYMBOL SHIFT 2
   `*hit 60000,1,2: LET a=PEEK 60000` 6.0, `*touch 60000: LET a=PEEK 60001` 7.2.
 - **FPGA:** `FPGA_ARCHITECTURE.md` 3.9.
 
+## The new keys: `@key(n)` and `*keys` (step Q, built 2026-12-08) **[T `tests/keys-part.mjs` 32, `tests/keys-words.mjs` 22, `tests/keys-speed.mjs`, demo "Keys"]**
+Invented. The keyboard design (`keyboard/layout.mjs`) has keys a 2068 does not. Each presses stock keys (the left arrow is
+CAPS SHIFT + 5), so a program cannot tell them apart, and an arrow with SPACE is BREAK. These two words read each by itself.
+
+| Written | Does |
+|---|---|
+| `@key(n)` | 1 while new key n (0-30) is held, else 0. Another n: B |
+| `*keys 1` | the new keys stop pressing stock keys. `*keys 0`: they press them again. Another number: B |
+
+| n | Key | n | Key | n | Key |
+|---|---|---|---|---|---|
+| 0-3 | left, right, up, down | 12-14 | TRUE VIDEO (Page Up), INV VIDEO (Page Down), GRAPH (Windows) | 18-22 | `-` `=` `[` `]` `\` |
+| 4-8 | F1-F5 | 15, 16 | EXTEND MODE: left Alt, right Alt (and AltGr) | 23-24 | `;` `"` |
+| 9-11 | EDIT (Tab), DELETE (Backspace), CAPS LOCK | 17 | SYMBOL SHIFT: right Ctrl | 25-27 | `,` `.` `/` |
+| 28-30 | spares: read 0 | | | | |
+
+- **`*keys` is for programs.** Every report, `NEW` and reset clear it, so typed as a command its own "0 OK" undoes it.
+  Esc is still BREAK, and so is Shift with SPACE.
+- **Registers** (part bit 3 of `$04`): `$20-$23` the keys, key n is bit (n AND 7) of `$20 + INT (n/8)`; `$24` bit 0 is
+  `*keys`; `$25` version 1; `$26-$2F` read 0. Fitted only with the command hardware.
+- **Limits.** The punctuation keys are known by their place, as on a US keyboard. F5 is read only in full screen and the
+  kiosk (elsewhere it reloads the page). In joystick mode the arrows are the joystick's and keys 0-3 read 0. Number-pad
+  arrows press stock keys only. Letting the Windows key go lets every key go (some desktops lose the others' release);
+  many desktops keep that key. macOS reports Caps Lock as the lock, not the key.
+- **Speed** (`tests/keys-speed.mjs`; 1x, ms a pass added to a loop, each with its `LET a=`; not tried on a Pi 400):
+  a number 2.3, `@key(0)` 3.7, `INKEY$="q"` 4.0, `a$=INKEY$` 4.6, `OUT 39,32: LET a=IN 47` (all of keys 0-7) 6.8.
+- **FPGA** (not designed, synthesised or measured): `HARDWARE_CONTROL.md`, "Keyboard".
+
 ## How it works
 - **Function door:** above, "The `@` functions".
 - **Door 1 (a command):** the hardware watches stock's jump for "this statement does not start with a keyword"

@@ -1,4 +1,4 @@
-// The manual's entries for *SPEED, *SOUND and the @ functions (manual/index.html): each example typed from the page itself,
+// The manual's entries for *SPEED, *SOUND, *KEYS and the @ functions (manual/index.html): each example typed from the page itself,
 // and each report the page names, run in the simulator.                                           node tests/manual-words.mjs
 "use strict";
 import { readFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ const examples = (id) => {
   return [...entry.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].flatMap((m) => plain(m[1]).split('\n').filter(Boolean));
 };
 // A line as the key helper takes it: keywords in braces, "*" words and "@" names letter by letter.
-const WORDS = ['OPEN #', 'CLOSE #', 'GO TO', 'PRINT', 'POKE', 'PEEK', 'PAUSE', 'FOR', 'NEXT', 'TO', 'LET', 'INK', 'CLS', 'BEEP', 'SOUND', 'IF', 'THEN', 'NEW', 'PAPER'];
+const WORDS = ['OPEN #', 'CLOSE #', 'GO TO', 'PRINT', 'POKE', 'PEEK', 'PAUSE', 'FOR', 'NEXT', 'TO', 'LET', 'INK', 'CLS', 'BEEP', 'SOUND', 'IF', 'THEN', 'NEW', 'PAPER', 'AT'];
 const keys = (line) => line.split(/("[^"]*")/).map((part, i) => (i % 2 ? part
   : part.replace(new RegExp(`(?<![*@A-Z])(${WORDS.join('|')})(?![A-Z]) ?`, 'g'), '{$1} '))).join('');
 const last = (m) => text(m).split(' | ').at(-1);
@@ -25,7 +25,7 @@ const type = (m, line, frames = 30) => { enter(m, keys(line), frames); for (let 
 const fresh = (config = {}) => machine(rom, { speed: 8, memory: 'plus-128k', video: 'scld2', ...config });
 const reports = (m, line, report) => { const got = type(m, line); check(`${line}: ${report}`, got.startsWith(report), got); };
 
-for (const id of ['speed', 'sound', 'functions']) {
+for (const id of ['speed', 'sound', 'functions', 'keys']) {
   const m = fresh(), lines = examples(id);
   check(`${id}: the page has examples`, lines.length > 0);
   for (const line of lines) {
@@ -49,6 +49,17 @@ for (const id of ['speed', 'sound', 'functions']) {
   type(small, '*SPEED 8');
   type(small, 'PRINT @SPEED;" ";@MAX');
   check('above the app\'s speed is the app\'s speed', /2 2/.test(text(small)), text(small));
+}
+{ // *KEYS and @KEY: the program on the page, then its limits
+  const m = fresh();
+  for (const line of examples('keys')) enter(m, keys(line), 30);
+  enter(m, '{RUN}', 60);
+  m.keyboard.newKeys[0] = 2;                                  // the right arrow held
+  run(m, 30);
+  m.keyboard.newKeys[0] = 0;
+  run(m, 10);
+  check('the program on the page counts up while the right arrow is held', Number(text(m).split(' | ')[0]) > 100, text(m));
+  for (const line of ['*KEYS 2', 'PRINT @KEY(31)']) reports(fresh(), line, 'B Integer');
 }
 { // *SOUND
   const m = fresh();

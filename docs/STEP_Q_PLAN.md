@@ -1,6 +1,6 @@
 # Step Q: keyboard registers, and `@key(n)`
 
-**Plan, reviewed by Opus 2026-12-08 (its findings are all in here). Not built; after step P.** Invented. The register range was set aside earlier
+**Plan, reviewed by Opus 2026-12-08 (its findings are all in here). Built 2026-12-08 (Q1-Q3).** Invented. The register range was set aside earlier
 (`HARDWARE_CONTROL.md`, "Keyboard"); the owner put this next on 2026-12-08.
 
 ## 1. What it gives a program

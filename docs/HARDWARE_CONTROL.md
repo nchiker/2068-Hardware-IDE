@@ -58,7 +58,7 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$1C` | kept for memory |
 | `$1D` / `$1E` | all new RAM banks fitted, low and high byte (read only). `$18` stops at 224 |
 | `$1F` | kept for memory |
-| `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5) |
+| `$20-$23` | new keys, one bit each, 1 while held (31 keys in keyboard draft 5; below, "Keyboard") |
 | `$24` / `$25` | keyboard control (bit 0: stop the old-style presses) / keyboard version |
 | `$26-$2F` | kept for the keyboard |
 | `$38-$3F` | high byte of each slot's bank number, slots 0-7 (below, "Memory") |
@@ -139,8 +139,16 @@ Another slot is usable only by a program that takes over interrupts and keeps wh
 Stock RAM at `$4000-$7FFF` is delayed in both (unless video delays are set to none). **The simulator's bus
 decides delay by address only; it needs to decide per mapping and per port.**
 
-## Keyboard
-New keys keep pressing their old combinations, so old software works, until software sets bit 0 of `$24`.
+## Keyboard (built 2026-12-08, step Q; `core/keyboard.js`, `STEP_Q_PLAN.md`)
+New keys keep pressing their old combinations, so old software works, until software sets bit 0 of `$24`. `$20-$23` hold
+one bit a new key (1 while held), `$25` reads 1; which key is which: `COMMANDS.md`, "The new keys". The part (bit 3 of
+`$04`) is fitted only with the command hardware, whose report path clears bit 0, as do `NEW` and reset.
+
+| Form | Behind it |
+|---|---|
+| Simulator | the page maps the PC keyboard by key place (`app/pc-keyboard.js`) |
+| Pi 400 | the same page. From memory: Page Up/Down are Fn + arrow there, and Fn is invisible. The demo "Keys" shows what each press reads. **Not tried on a Pi 400** |
+| FPGA | in the FPGA: 31 flip-flops set by the keyboard controller, read as four registers, and, while bit 0 is clear, a fixed stock combination pressed for each (guess: under 100 LUTs). Outside: the keyboard itself; a USB keyboard needs its host part first. The page's richer rules (Shift changing the press, the two-step `[ ] \`, F1-F4 typing commands) would need a sequencer. **None of this is designed, synthesised or measured** |
 
 ## Machine files and save states
 The machine file gains the memory fitted and the timing mode. A save state must include the chosen register

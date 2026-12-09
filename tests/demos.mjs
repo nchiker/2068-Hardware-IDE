@@ -2,9 +2,10 @@
 // the captions in order, the numbers it measures, how it ends. PNGs go to out/demos/ for looking at.   node tests/demos.mjs [name...]
 "use strict";
 import { readFileSync } from 'node:fs';
-import { startDemo, until, said, save, text, run, tapeOf, demoOf, slotsFor } from './demos-lib.mjs';
+import { startDemo, until, said, save, text, run, tapeOf, demoOf, slotsFor, hold, release } from './demos-lib.mjs';
 import { screenText } from './lib.mjs';
 import { createMemoryDisk } from '../core/storage-part.js';
+import { createPcKeyboard, NEW_KEY_CODES } from '../app/pc-keyboard.js';
 import { enter } from './commands-lib.mjs';
 import { RATE, pitch, still } from './sound-lib.mjs';
 import { checker, homeRom } from './lib.mjs';
@@ -398,6 +399,66 @@ if (only('dma')) {
   check('... and LIST then works', /REM Block copy/.test(listed.replaceAll(' | ', '')), listed.slice(0, 120));
   // "step" and "tall" are the two lines of one caption, printed one after the other: which is sampled first is a matter of timing.
   check('... the captions came in order, the last saying to LIST it', captions.join().replace('tall,step', 'step,tall') === 'basic,screen,kept,step,tall,alone,rate,list', captions.join());
+}
+
+// ---- Keys (step Q3) -------------------------------------------------------------------------------------------------------------
+if (only('keys')) {
+  const demo = demoOf('keys'), s = slotsFor(demo);
+  check('Keys: asks for the * commands and the SCLD 2, loads from c:, and turns joystick mode off', s.rom === 'stock-commands' && s.video === 'scld2' && demo.onC === 'keys' && demo.keys === true);
+  // Where each new key is drawn, read from the listing: key n (28 is SPACE) -> x, y (PLOT, bottom left), width.
+  const listing = readFileSync(new URL('../demos/keys.bas', import.meta.url), 'utf8');
+  const keys = [...listing.matchAll(/^8[4-7]\d0 DATA (\d+),(\d+),(\d+),\d+,\d+,"/gm)].map((k) => k.slice(1).map(Number));
+  check('... the listing has a place for each of keys 0 to 27, and SPACE', keys.length === 29, `${keys.length}`);
+  const codes = Object.fromEntries(Object.entries(NEW_KEY_CODES).map(([code, n]) => [n, code]));
+  const NAMES = { AltLeft: 'Alt', AltRight: 'Alt', ControlRight: 'Control', Space: ' ' };
+  const event = (code) => ({ code, key: NAMES[code] ?? code, repeat: false, shiftKey: false, preventDefault() {} });
+
+  const m = startDemo('keys', { frames: 5 });
+  const v = m.added.video, pc = createPcKeyboard(m.keyboard.matrix, { device: m.keyboard, takesF5: () => true });
+  const line = () => m.memory.ram[0x5C45] | (m.memory.ram[0x5C46] << 8);
+  const looping = () => line() >= 700 && line() < 900;
+  const ready = until(m, looping, 900, 1);
+  run(m, 30);
+  save(m, 'demos', 'keys-ready');
+  check('Keys: the keyboard is drawn and it is waiting for keys within 8 seconds at normal speed', ready !== null && ready < 480 && v.mode === 6, `${ready} frames, mode ${v.mode}`);
+  check('... the new keys are its own already (*KEYS 1)', m.added.keys.read(0x24) === 1);
+  const dot = (x, y) => v.ram[v.shown * 196608 + (367 - y) * 512 + x];
+  const colourOfKey = (n) => dot(keys[n][0] + 2, keys[n][1] + 19);
+  const lit = () => keys.map((_, n) => n).filter((n) => colourOfKey(n) === 21).join();
+  check('... the new keys are blue, SPACE is grey like the old ones', keys.slice(0, 28).every((_, n) => colourOfKey(n) === 20) && colourOfKey(28) === 18, keys.map((_, n) => colourOfKey(n)).join());
+  const ship = () => { const r = v.sprite(0, true); return [r[0] | (r[1] << 8), r[2] | (r[3] << 8)]; };
+  // Several at once: two arrows and SPACE.
+  const [x0, y0] = ship();
+  for (const code of ['ArrowLeft', 'ArrowUp', 'Space']) pc.keyDown(event(code));
+  run(m, 90);
+  const [x1, y1] = ship();
+  save(m, 'demos', 'keys-flying');
+  check('left, up and SPACE together: all three light, the ship flies up and left, a shot is fired, no BREAK', lit() === '0,2,28' && x1 < x0 - 40 && y1 < y0 - 30 && looping() && v.sprites.list.includes(2),
+    `lit ${lit()}, ${x0},${y0} -> ${x1},${y1}, sprites ${v.sprites.list}, line ${line()}`);
+  pc.releaseAll();
+  run(m, 120);
+  check('... let go: they go out and the ship stops', lit() === '' && ship().join() === (run(m, 30), ship().join()), lit());
+  m.bus.setSpeed(8);                                           // the rest is not about time
+  const wrong = [];
+  for (let n = 0; n < 28; n++) {
+    pc.keyDown(event(codes[n])); run(m, 40);
+    const on = lit();
+    pc.releaseAll(); run(m, 30);
+    if (on !== String(n) || lit() !== '') wrong.push(`${n} ${codes[n]}: "${on}"`);
+  }
+  check('each of the 28 keys lights its own key and no other, and goes out', wrong.length === 0, wrong.slice(0, 5).join(' | '));
+  for (const code of ['F1', 'Tab', 'Backspace', 'Semicolon', 'AltLeft', 'ControlRight', 'PageDown']) pc.keyDown(event(code));
+  run(m, 120);
+  save(m, 'demos', 'keys-many');
+  check('seven at once all light', lit() === '4,9,10,13,15,17,23', lit());
+  pc.releaseAll(); run(m, 90);
+  hold(m, ['ENTER']); run(m, 30); release(m); run(m, 40);
+  save(m, 'demos', 'keys-end');
+  check('ENTER ends it: 0 OK, the sprites gone, the keys given back', line() === 9990 && m.memory.ram[23610] === 255 && v.sprites.list.every((n) => n > 2) && m.added.keys.read(0x24) === 0, `line ${line()}, sprites ${v.sprites.list}`);
+  const again = startDemo('keys', { frames: 5 });
+  until(again, () => (again.memory.ram[0x5C45] | (again.memory.ram[0x5C46] << 8)) >= 700, 900, 5);
+  hold(again, ['CS', 'SPACE']); run(again, 20); release(again); run(again, 30);
+  check('Esc (BREAK) stops it too, and the keys are given back', again.memory.ram[23610] === 20 && again.added.keys.read(0x24) === 0, `${again.memory.ram[23610]}`);
 }
 
 if (only('ask')) {
