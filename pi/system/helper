@@ -11,7 +11,8 @@ Updates (T2): `check` reads the latest release's update.json and its signature, 
 believed before `ssh-keygen -Y verify` has passed it against /usr/lib/ts2068/update-keys; then size and SHA-256, a higher
 number, an archive of plain files and folders within limits. The new lab goes into a new folder of the data partition's app/,
 is synced, renamed, and only then does the one small state file change (written, synced, renamed). The new copy is "on trial"
-until the page says `healthy`; with no report in 90 seconds, or after two starts without one, the factory copy runs again.
+until the page says `healthy` (the bridge adds the folder it really runs from, and the helper takes it only from the copy it chose);
+with no report in 90 seconds, or after two starts without one, the factory copy runs again.
 `--pick` (run by the kiosk service before it starts, as root) chooses the lab copy and counts those starts.
 One request is one line of JSON, the answer one line of JSON. The caller's user id is read from the socket (SO_PEERCRED):
 root and the user `ts2068` only. The Wi-Fi password is read from the request, written once into a root-only NetworkManager key
@@ -19,6 +20,8 @@ file and nowhere else: it is never in an argument list, a log line or an answer.
 net/ folder (root, mode 600) and copied to /run/NetworkManager/system-connections at each start (the system itself is
 read-only). Written for the card; the options below exist so that a test can use pretend programs and folders."""
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import pwd
@@ -27,6 +30,7 @@ import errno
 import hashlib
 import http.client as http_client
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -46,10 +50,12 @@ import zlib
 VERSION = 2
 SYSTEM_VERSION = 1
 MAX_REQUEST = 2048
-READ_SECONDS = 5
+READ_SECONDS = 5                     # the whole request, not one read: a client that sends a byte at a time is cut off
+MAIN_SLOTS, RESERVE_SLOTS = 11, 1    # connections at once; the one reserved slot answers `factory` only
 CONNECTION = 'ts2068-card'          # not ts2068-wifi: the developer image has its own connection of that name
 KEY_FILE = CONNECTION + '.nmconnection'
 STATE_FILE = 'state.json'
+LOCK_FILE = '.lock'                  # in app/: `--pick` (a second process) and the helper take it before they change app/state.json
 COUNTRIES = '/usr/share/zoneinfo/iso3166.tab'
 KIOSK = 'ts2068-kiosk.service'
 UPDATE_BASE = 'https://github.com/nchiker/2068-Hardware-IDE/releases/latest/download/'
@@ -70,7 +76,7 @@ EARLIEST_YEAR = 2024                 # the Pi has no clock of its own: before th
 
 # The fields each verb may carry. Anything else is refused.
 FIELDS = {
-    'hello': set(), 'status': set(), 'scan': set(), 'forget': set(), 'factory': set(), 'restart': set(), 'check': set(), 'healthy': set(),
+    'hello': set(), 'status': set(), 'scan': set(), 'forget': set(), 'factory': set(), 'restart': set(), 'check': set(), 'healthy': {'app'},
     'join': {'ssid', 'password'}, 'net': {'state', 'country'}, 'install': {'number'},
 }
 
@@ -206,11 +212,12 @@ def sync_folder(folder):
         os.close(directory)
 
 
-def write_file(path, data, mode):
+def write_file(path, data, mode, unique=False):
     """Temporary file, sync, rename, sync the folder: a pulled plug leaves the old file or the new one. The temporary name is
-    removed first and made new (O_EXCL), so nothing planted there (a link, a pipe) is followed or waited on."""
+    removed first and made new (O_EXCL), so nothing planted there (a link, a pipe) is followed or waited on. `unique`: a name
+    of its own (two writers, as `--pick` and the helper, never share one); a leftover of that kind is removed by tidy_app."""
     folder = os.path.dirname(path)
-    temporary = path + '.tmp'
+    temporary = f'{path}.{secrets.token_hex(4)}.tmp' if unique else path + '.tmp'
     try:
         os.unlink(temporary)
     except (FileNotFoundError, IsADirectoryError):
@@ -462,11 +469,14 @@ def scan_list(rescan):
 
 # ---- which copy of the lab runs ---------------------------------------------------------------------------------------------
 # app/state.json (root's, in the data partition): {"folder": "lab-N" or null, "number": N, "trial": bool, "starts": n, "base": the
-# boot copy's VERSION line the update was made over, "failed": N or null}. Only two copies exist: the one named there, and the
-# factory copy on the boot partition. The file is replaced atomically, always as the last step of a change.
+# boot copy's VERSION line the update was made over, "failed": N or null, "floor": the highest release number ever installed}.
+# Only two copies exist: the one named there, and the factory copy on the boot partition. The file is replaced atomically, always
+# as the last step of a change. The floor is never lowered (not by "factory" either): no release number at or below it is installed
+# again, so a signed old (or failed) release cannot be put back. app/.lock is flock'ed by every change (the helper and `--pick`).
 STATE_NAME = 'state.json'
 LAB_NAME = re.compile(r'lab-([1-9][0-9]{0,5})')
 trial_clock = {'since': None}
+lock_hold = {'depth': 0, 'fd': None}
 epoch = {'n': 0}                     # raised by "factory": an update that is still under way then gives up before it changes anything
 
 
@@ -488,9 +498,45 @@ def is_int(value, low, high):
     return type(value) is int and low <= value <= high
 
 
+def open_lock():
+    """The lock file of app/ (a real folder of root's), flock'ed exclusively; None when there is no app/ to protect."""
+    if not real_folder(app_folder()):
+        return None
+    try:
+        fd = os.open(os.path.join(app_folder(), LOCK_FILE), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return None
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+@contextlib.contextmanager
+def app_lock():
+    """Every change of app/state.json happens inside this: the threads of the helper (state_lock) and the other process, `--pick`
+    (flock). It may be taken again by the thread that holds it."""
+    with state_lock:
+        if lock_hold['depth'] == 0:
+            lock_hold['fd'] = open_lock()
+        lock_hold['depth'] += 1
+        try:
+            yield
+        finally:
+            lock_hold['depth'] -= 1
+            if lock_hold['depth'] == 0 and lock_hold['fd'] is not None:
+                os.close(lock_hold['fd'])                # closing releases the flock
+                lock_hold['fd'] = None
+
+
 def read_app_state():
     """The state as written, or the empty one: a file that is missing, a link, too big or not what is described gives nothing."""
-    empty = {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': None}
+    empty = {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': None, 'floor': 0}
     raw = read_in(app_folder(), STATE_NAME, 2048)
     try:
         data = json.loads(raw) if raw is not None else None
@@ -499,21 +545,35 @@ def read_app_state():
     if not isinstance(data, dict):
         return empty
     failed = data.get('failed') if is_int(data.get('failed'), 1, MOST_NUMBER) else None
+    floor = data.get('floor') if is_int(data.get('floor'), 0, MOST_NUMBER) else 0
     number, folder = data.get('number'), data.get('folder')
     if (is_int(number, 1, MOST_NUMBER) and folder == f'lab-{number}' and type(data.get('trial')) is bool and is_int(data.get('starts'), 0, 99)
             and isinstance(data.get('base'), str) and len(data['base']) <= 80):
-        return {'folder': folder, 'number': number, 'trial': data['trial'], 'starts': data['starts'], 'base': data['base'], 'failed': failed}
-    return {**empty, 'failed': failed}
+        return {'folder': folder, 'number': number, 'trial': data['trial'], 'starts': data['starts'], 'base': data['base'], 'failed': failed, 'floor': max(floor, number)}
+    return {**empty, 'failed': failed, 'floor': floor}
 
 
 def write_app_state(state):
     ensure_folder(app_folder(), 0o755)
-    write_file(os.path.join(app_folder(), STATE_NAME), json.dumps(state).encode(), 0o644)
+    write_file(os.path.join(app_folder(), STATE_NAME), json.dumps(state).encode(), 0o644, unique=True)
+
+
+def kiosk_can_read(folder):
+    """The kiosk's user is not root: it must be able to walk the data partition, app/ and the lab's folder and read index.html.
+    Judged by the mode bits ("others": r and x on folders, r on the file), as the kernel would for a user that is neither the
+    owner nor in the group. A lab it cannot read is not chosen (it would silently run the factory copy instead)."""
+    try:
+        for path in (options.data, app_folder(), folder):
+            if os.stat(path).st_mode & 0o005 != 0o005:
+                return False
+        return os.stat(os.path.join(folder, 'index.html')).st_mode & 0o004 != 0
+    except OSError:
+        return False
 
 
 def active(state):
-    """The state's copy if it can run: its folder is a real folder with a lab in it, and the boot copy is the one it was made
-    over (a lab copied onto the boot partition by the kit then wins over an older update)."""
+    """The state's copy if it can run: its folder is a real folder with a lab in it, the kiosk's user can read it, and the boot
+    copy is the one it was made over (a lab copied onto the boot partition by the kit then wins over an older update)."""
     if state['folder'] is None or state['base'] != version_of(options.boot_lab)[0]:
         return None
     folder = os.path.join(app_folder(), state['folder'])
@@ -521,11 +581,11 @@ def active(state):
         index = os.lstat(os.path.join(folder, 'index.html'))
     except OSError:
         return None
-    return state if real_folder(folder) and stat.S_ISREG(index.st_mode) else None
+    return state if real_folder(folder) and stat.S_ISREG(index.st_mode) and kiosk_can_read(folder) else None
 
 
-def gave_up(number):
-    return {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': number}
+def gave_up(number, floor):
+    return {'folder': None, 'number': 0, 'trial': False, 'starts': 0, 'base': '', 'failed': number, 'floor': floor}
 
 
 def write_choice(path):
@@ -537,11 +597,11 @@ def pick():
     one that is on trial. After two starts that never said healthy, the factory copy is chosen and stays chosen."""
     chosen = options.boot_lab
     try:
-        with state_lock:
+        with app_lock():
             copy = active(read_app_state())
             if copy is not None:
                 if copy['trial'] and copy['starts'] >= TRIAL_STARTS:
-                    write_app_state(gave_up(copy['number']))
+                    write_app_state(gave_up(copy['number'], copy['floor']))
                 else:
                     if copy['trial']:
                         write_app_state({**copy, 'starts': copy['starts'] + 1, 'failed': None})
@@ -574,11 +634,11 @@ def tidy_app(keep=None):
     """Leftovers of an update that was cut short, and copies nothing refers to, go. Only names this helper makes."""
     if not kept() or not real_folder(app_folder()):
         return
-    with state_lock:
+    with app_lock():
         copy = active(read_app_state())
         keep = copy['folder'] if copy is not None else None
         for name in os.listdir(app_folder()):
-            if name == '.incoming' or name == STATE_NAME + '.tmp' or (LAB_NAME.fullmatch(name) and name != keep):
+            if name == '.incoming' or re.fullmatch(r'state\.json(\.[0-9a-f]{8})?\.tmp', name) or (LAB_NAME.fullmatch(name) and name != keep):
                 remove_tree(os.path.join(app_folder(), name))
         sync_folder(app_folder())
 
@@ -586,7 +646,7 @@ def tidy_app(keep=None):
 def current_number():
     """The release number of the lab that runs (an update must be higher than this)."""
     copy = active(read_app_state())
-    return max(version_of(options.boot_lab)[1], copy['number'] if copy else 0)
+    return max(version_of(options.boot_lab)[1], copy['number'] if copy else 0, read_app_state()['floor'])
 
 
 def app_view():
@@ -598,11 +658,14 @@ def app_view():
             'failed': state['failed'], 'factory_number': release, 'version': running}
 
 
-def v_healthy(_):
-    """The page says the new copy works. Counts only from the page of the copy on trial itself."""
-    with state_lock:
+def v_healthy(request):
+    """The page says the new copy works. Counts only from the page of the copy on trial itself: the bridge says which folder it
+    really runs from (its TS2068_APP) and that must be the trial copy, which must be what `--pick` chose. A factory page (the
+    launcher fell back to it) names another folder and is ignored."""
+    with app_lock():
         copy = active(read_app_state())
-        if copy is not None and copy['trial'] and running_path() == os.path.join(app_folder(), copy['folder']):
+        mine = os.path.join(app_folder(), copy['folder']) if copy is not None else None
+        if mine is not None and copy['trial'] and request.get('app') == mine and running_path() == mine:
             write_app_state({**copy, 'trial': False, 'starts': 0, 'failed': None})
             trial_clock['since'] = None
         return {'app': app_view()}
@@ -613,7 +676,7 @@ def watch_trial():
     while True:
         time.sleep(1)
         try:
-            with state_lock:
+            with app_lock():
                 copy = active(read_app_state()) if kept() else None
                 if copy is None or not copy['trial']:
                     trial_clock['since'] = None
@@ -621,7 +684,7 @@ def watch_trial():
                 if trial_clock['since'] is None:
                     trial_clock['since'] = time.monotonic()
                 elif time.monotonic() - trial_clock['since'] > options.trial_seconds:
-                    write_app_state(gave_up(copy['number']))
+                    write_app_state(gave_up(copy['number'], copy['floor']))
                     trial_clock['since'] = None
                     restart_kiosk()
         except (OSError, Refused):
@@ -631,9 +694,9 @@ def watch_trial():
 def v_factory(_):
     """Back to the factory lab (the key Ctrl+Alt+Shift+F12 in the kiosk, or the System tab). Works with no network and no page."""
     epoch['n'] += 1
-    with state_lock:
+    with app_lock():
         if kept() and real_folder(app_folder()):
-            write_app_state({**gave_up(0), 'failed': None})
+            write_app_state(gave_up(None, read_app_state()['floor']))
             tidy_app()
     update_set(state='idle', error=None, done=0, total=0)
     restart_kiosk()
@@ -805,6 +868,8 @@ def v_install(request):
         raise Refused('needs-card')
     if number <= current_number():
         raise Refused('not-newer')
+    if number == read_app_state()['failed']:
+        raise Refused('failed-before')                           # a release that gave up on this card is not tried again
     if not kept():
         raise Refused('not-kept')
     claim_job()
@@ -830,6 +895,7 @@ NAME_PART = re.compile(r'[A-Za-z0-9._+-]+')
 def unpack_archive(tar_path, tree, number):
     """Plain files and folders only, names of letters, digits and . _ + -, within the limits; the helper chooses where it goes."""
     os.mkdir(tree, 0o755)
+    os.chmod(tree, 0o755)                                       # the service's UMask=0077 made it 0700: the kiosk's user could not read it
     try:
         with tarfile.open(tar_path, 'r:gz') as tar:
             members, seen, total = [], set(), 0
@@ -907,7 +973,7 @@ def install_job(info, started_epoch):
         sync_tree(tree)
         sync_folder(work)
         die('sync')
-        with state_lock:
+        with app_lock():
             if epoch['n'] != started_epoch:
                 raise Refused('cancelled')
             destination = os.path.join(app_folder(), f'lab-{number}')
@@ -915,7 +981,8 @@ def install_job(info, started_epoch):
             os.rename(tree, destination)
             sync_folder(app_folder())
             die('rename')
-            write_app_state({'folder': f'lab-{number}', 'number': number, 'trial': True, 'starts': 0, 'base': version_of(options.boot_lab)[0], 'failed': None})
+            write_app_state({'folder': f'lab-{number}', 'number': number, 'trial': True, 'starts': 0, 'base': version_of(options.boot_lab)[0], 'failed': None,
+                                'floor': max(read_app_state()['floor'], number)})
             trial_clock['since'] = time.monotonic()
         die('state')
         tidy_app()
@@ -1069,8 +1136,8 @@ VERBS = {'hello': v_hello, 'status': v_status, 'scan': v_scan, 'join': v_join, '
          'factory': v_factory, 'restart': v_restart, 'check': v_check, 'install': v_install, 'healthy': v_healthy}
 
 
-def answer_for(line):
-    """The answer (a dict) to one request line. Nothing about the request is logged."""
+def answer_for(line, only=None):
+    """The answer (a dict) to one request line. Nothing about the request is logged. `only`: any other verb is answered "busy"."""
     try:
         request = json.loads(line)
     except (ValueError, RecursionError):
@@ -1078,6 +1145,8 @@ def answer_for(line):
     if not isinstance(request, dict) or not isinstance(request.get('verb'), str) or request['verb'] not in VERBS:
         return {'ok': False, 'error': 'bad-request'}
     verb = request.pop('verb')
+    if only is not None and verb != only:
+        return {'ok': False, 'error': 'busy'}
     if not set(request) <= FIELDS[verb]:
         return {'ok': False, 'error': 'bad-request'}
     try:
@@ -1104,11 +1173,13 @@ def allowed_ids():
     return ids
 
 
-def serve_one(connection, ids):
-    connection.settimeout(READ_SECONDS)
+def serve_one(connection, ids, only=None):
+    """One request, one answer. The whole request must arrive within READ_SECONDS. `only`: the one verb this connection may use."""
+    deadline = time.monotonic() + READ_SECONDS
     pid, uid, gid = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
     if uid not in ids:
         try:
+            connection.settimeout(max(deadline - time.monotonic(), 0.01))
             connection.recv(MAX_REQUEST)                     # read, not used: closing with data unread would reset the connection
         except OSError:
             pass
@@ -1117,6 +1188,10 @@ def serve_one(connection, ids):
         data = b''
         try:
             while b'\n' not in data and len(data) <= MAX_REQUEST:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return
+                connection.settimeout(left)
                 piece = connection.recv(MAX_REQUEST + 1 - len(data))
                 if not piece:
                     break
@@ -1124,8 +1199,9 @@ def serve_one(connection, ids):
         except (socket.timeout, OSError):
             return
         line = data.split(b'\n', 1)[0]
-        reply = {'ok': False, 'error': 'bad-request'} if len(data) > MAX_REQUEST and b'\n' not in data else answer_for(line)
+        reply = {'ok': False, 'error': 'bad-request'} if len(data) > MAX_REQUEST and b'\n' not in data else answer_for(line, only)
     try:
+        connection.settimeout(READ_SECONDS)
         connection.sendall(json.dumps(reply).encode() + b'\n')
     except OSError:
         pass
@@ -1219,15 +1295,17 @@ def main():
     ids = allowed_ids()
     server.settimeout(3)
     threading.Thread(target=watch_trial, daemon=True).start()
-    slots = threading.BoundedSemaphore(12)
+    # MAIN_SLOTS connections at once, and one more that answers only `factory`: a crowd of idle connections cannot lock out the
+    # way back to the factory lab.
+    slots, reserve = threading.BoundedSemaphore(MAIN_SLOTS), threading.BoundedSemaphore(RESERVE_SLOTS)
     log('ts2068 helper ready')
 
-    def handle(connection):
+    def handle(connection, taken):
         try:
             with connection:
-                serve_one(connection, ids)
+                serve_one(connection, ids, 'factory' if taken is reserve else None)
         finally:
-            slots.release()
+            taken.release()
 
     while True:
         if not ready and kept():                                 # the partition came late: now it is read
@@ -1237,10 +1315,11 @@ def main():
             connection, _ = server.accept()
         except socket.timeout:
             continue
-        if not slots.acquire(blocking=False):
+        taken = slots if slots.acquire(blocking=False) else (reserve if reserve.acquire(blocking=False) else None)
+        if taken is None:
             connection.close()
             continue
-        threading.Thread(target=handle, args=(connection,), daemon=True).start()
+        threading.Thread(target=handle, args=(connection, taken), daemon=True).start()
 
 
 if __name__ == '__main__':

@@ -55,7 +55,8 @@ check('rc.xml: exactly one key, Ctrl+Alt+Shift+F12, and it asks for the factory 
 check('rc.xml: no <default /> (labwc\'s own keys, among them a terminal and Exit, are not loaded)', !/<default/i.test(rc.replace(/<!--[^]*?-->/g, '')));
 check('rc.xml: no terminal, no Exit, no menu, no run command, no window switching: the only actions are the one Execute and a click that focuses',
   actions.every(([name, rest]) => (name === 'Execute' && /command="\/usr\/lib\/ts2068\/ask factory"/.test(rest)) || name === 'Focus') && !/foot|xterm|terminal|W-t|W-Return|Exit|ShowMenu|Reconfigure|A-Tab|A-F4|Close/i.test(rc.replace(/<!--[^]*?-->/g, '')));
-check('menu.xml: an empty root menu', !/<item|<menu /.test(text('pi/system/menu.xml')) && /<openbox_menu>/.test(text('pi/system/menu.xml')));
+const menu = text('pi/system/menu.xml').replace(/<!--[^]*?-->/g, '');
+check('menu.xml: an empty root menu is defined (labwc builds its own, with Exit, when none is)', !/<item/.test(menu) && (menu.match(/<menu /g) ?? []).length === 1 && /<menu id="root-menu" label=""\/>/.test(menu) && /<openbox_menu>/.test(menu));
 check('the working card\'s rc.xml (pi/labwc) is unchanged by the card\'s: Super+T there only', /W-t/.test(text('pi/labwc/rc.xml')));
 const rule = text('pi/system/00-ts2068.rules');
 check('the polkit rule refuses the kiosk user all of NetworkManager', /subject\.user == "ts2068"/.test(rule) && /org\.freedesktop\.NetworkManager\./.test(rule) && /polkit\.Result\.NO/.test(rule));

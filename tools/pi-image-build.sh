@@ -395,7 +395,9 @@ if [ "$KIND" = dev ]; then
 fi
 data_start=$((files_start + FILES_SECTORS))
 truncate -s $((DATA_SECTORS * SECTOR)) "$DATA_IMG"
-mke2fs -q -t ext4 -L "$DATA_LABEL" -m 0 -d "$DATA_TREE" "$DATA_IMG"
+# -m 2: about 5 MB of the 256 MB are kept for root (the helper's state files, an update's unpack, the network key) whatever the
+# kiosk's user (user/, the saved setup) writes; the user may fill the rest (about 250 MB) and no more. No quota: not designed.
+mke2fs -q -t ext4 -L "$DATA_LABEL" -m 2 -d "$DATA_TREE" "$DATA_IMG"
 rm -rf -- "$DATA_TREE"
 IMG=$WORK/image.img
 truncate -s "$bytes" "$IMG"

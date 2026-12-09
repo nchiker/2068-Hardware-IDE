@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { startBridge } from './bridge-lib.mjs';
 import { checker } from './lib.mjs';
@@ -121,6 +122,21 @@ check('Link.close ends the thread and frees the UDP port at once', freed === 'fr
 bridge.stop();
 bridge = await startBridge(['--helper', join(run, 'nobody-listens.sock')]);
 check('a helper that does not answer: 503 no-helper, never a crash', (await post('hello')).status === 503 && (await info()).admin === true);
+bridge.stop();
+// "healthy" carries the folder this bridge really runs from (TS2068_APP): the page cannot name it, the bridge adds it.
+const heard = [];
+const fakeSock = join(run, 'fake.sock');
+const fake = createServer((c) => { let got = ''; c.on('data', (d) => { got += d; if (got.includes('\n')) { heard.push(JSON.parse(got)); c.end('{"ok":true}\n'); } }); });
+await new Promise((r) => fake.listen(fakeSock, r));
+process.env.TS2068_APP = '/mnt/ts2068-data/app/lab-7';
+bridge = await startBridge(['--helper', fakeSock]);
+delete process.env.TS2068_APP;
+await post('healthy');
+await post('healthy', { app: '/boot/firmware/2068-Hardware-IDE' });
+const said2 = () => heard.filter((h) => h.verb === 'healthy');
+check('healthy: the bridge adds its own TS2068_APP folder to the request', said2().length === 1 && said2()[0].app === '/mnt/ts2068-data/app/lab-7', JSON.stringify(heard));
+check('... and a page that names a folder itself is refused (400), nothing reaches the helper', (await post('healthy', { app: '/x' })).status === 400 && said2().length === 1);
+fake.close();
 bridge.stop();
 bridge = await startBridge([]);
 check('without --helper: no admin (404), /pi/info says so', (await post('hello')).status === 404 && (await info()).admin === false);

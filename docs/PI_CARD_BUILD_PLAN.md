@@ -31,7 +31,7 @@ Needed once: `sudo apt install qemu-user-static zerofree`. The owner runs the bu
 | Boot, FAT, `bootfs` | Pi firmware, boot settings, `2068-Hardware-IDE/` (same files, `VERSION` and manifest as `pi-kit.mjs copy`, so the kit works on it). Read-only in the public image |
 | System, ext4, `rootfs`, measured use plus a margin | Pi OS, the added packages, the kiosk service, the logo; read-only by `overlayroot` |
 | Files, FAT32 (type `0c`), `TS2068FILES`, 1 GB | the 2068's `c:` files; checked at start (`fstab` pass 2) |
-| Settings, ext4, `TS2068DATA`, 256 MB (step T1) | `net/` (root, 700: network switch, country, the Wi-Fi key file), `app/` (root: updated labs, T2), `user/` (the kiosk user: the saved setup, the 2068-programs switch). `fstab`: `defaults,nofail,nodev,nosuid,noexec`, pass 2; the helper and the bridge write only while it is a mount point |
+| Settings, ext4, `TS2068DATA`, 256 MB, about 5 MB reserved for root (`mke2fs -m 2`; the kiosk user's `user/` may use the rest, no quota) (step T1) | `net/` (root, 700: network switch, country, the Wi-Fi key file), `app/` (root: updated labs, T2), `user/` (the kiosk user: the saved setup, the 2068-programs switch). `fstab`: `defaults,nofail,nodev,nosuid,noexec`, pass 2; the helper and the bridge write only while it is a mount point |
 
 The whole image stays under 7.0 GB, for an 8 GB card. Space on a larger card stays unused. Cards written from one image
 share a disk id; that matters only with two of them in one Pi.

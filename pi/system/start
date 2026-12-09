@@ -2,7 +2,9 @@
 # The kiosk's launcher (docs/STEP_T_PLAN.md): root's, in the read-only system, never run from the boot partition or from an
 # update. The kiosk service calls it. It runs the copy of the lab that `helper --pick` (a root step just before, in the service)
 # chose and wrote to /run/ts2068-app: the updated copy in the data partition, or else the factory copy on the boot partition.
-# It takes only a folder of the data partition's app/ named lab-<number>, and only with a lab in it. Then it starts the window
+# It takes only a folder of the data partition's app/ named lab-<number>, and only with a lab in it (as the kiosk's user can read
+# it: if not, it falls back to the factory copy SILENTLY, so the helper's --pick refuses such a folder first and `healthy` is
+# taken only from the folder the bridge reports in TS2068_APP). Then it starts the window
 # manager with the settings in /usr/lib/ts2068/labwc (which an update cannot change). NOT tried on a Pi 400.
 FACTORY=/boot/firmware/2068-Hardware-IDE
 APP=$FACTORY

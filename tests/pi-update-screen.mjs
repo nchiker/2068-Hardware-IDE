@@ -90,8 +90,10 @@ check('a signed file that is not a lab: the plain words after Install', await (a
   return state()?.folder === null;
 })());
 check('nothing published: said', /No update has been published/.test(await asks(/No update/, () => { for (const f of ['update.json', 'update.json.sig']) rmSync(join(world.assets, f), { force: true }); })));
-world.publish({ number: 2 });
-await page.click('#up-check'); await waitText('#up-line', /Update 2 is ready/);
+// Release 2 was installed once and went back with Factory version: the card's floor (2) keeps it from being installed again.
+check('after Factory version the same release 2 is not offered again (the floor): "newest version"', /newest version/.test(await asks(/newest/, () => world.publish({ number: 2 }))) && !await shown('#up-install'));
+world.publish({ number: 5 });
+await page.click('#up-check'); await waitText('#up-line', /Update 5 is ready/);
 await page.click('#up-install'); await waitText('#up-line', /is installed/);
 check('the same number as the lab now runs: "newest version", and no Install', /newest version/.test(await asks(/newest/, () => {})) && !await shown('#up-install'));
 await page.click('#sys-net');

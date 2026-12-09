@@ -1,4 +1,6 @@
 <?xml version="1.0"?>
-<!-- The kiosk's root menu: empty (labwc's own has Exit). -->
+<!-- The kiosk's root menu: one menu with no entries. A file with no root-menu in it would not be an empty menu: labwc would
+     build its own default one (which has Exit). NOT tried on a Pi 400. -->
 <openbox_menu>
+  <menu id="root-menu" label=""/>
 </openbox_menu>

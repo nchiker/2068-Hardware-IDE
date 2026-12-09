@@ -523,6 +523,10 @@ def handler_for(bridge, machine, files=None, programs=None, setup=None, helper=N
             kinds = ADMIN_FIELDS[verb]
             if not set(data) <= set(kinds) or not all(isinstance(v, kinds[k]) and (not isinstance(v, str) or len(v) <= 64) for k, v in data.items()):
                 return self.reply(400, {'error': 'bad request'})
+            if verb == 'healthy' and os.environ.get('TS2068_APP'):
+                # The page cannot name the folder: this process says which one it really runs from (the launcher's choice, or the
+                # factory copy when it could not use the choice). The helper counts a report only from the copy on trial.
+                data = {'app': os.environ['TS2068_APP']}
             answer = helper.ask(verb, data)
             if answer is None:
                 return self.reply(503, {'error': 'no-helper'})

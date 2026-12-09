@@ -32,12 +32,14 @@ const { publish, server, BASE, trusted, assets } = await updateWorld(root);
 // ---- one card: a data folder, a boot copy, a helper ---------------------------------------------------------------------
 const sock = join(root, 'run', 'helper.sock');
 mkdirSync(join(root, 'run'));
+// The helper and its --pick run under umask 077, as the service's UMask=0077 makes them: a mode that is right only under 022 fails here.
+const UMASK = 'umask 077; exec python3 -I "$@"';
 let n = 0, data, boot, choice, child = null, log = '';
 function newCard({ release = 0, first = 'factory1 2026-12-01' } = {}) {
   n++;
   data = join(root, `data${n}`); boot = join(root, `boot${n}`); choice = join(root, `choice${n}`);
   for (const d of [join(data, 'net'), join(data, 'app'), join(data, 'user'), boot]) mkdirSync(d, { recursive: true });
-  chmodSync(join(data, 'net'), 0o700); chmodSync(join(data, 'app'), 0o755);
+  chmodSync(data, 0o755); chmodSync(join(data, 'net'), 0o700); chmodSync(join(data, 'app'), 0o755); chmodSync(join(data, 'user'), 0o755);
   writeFileSync(join(boot, 'index.html'), 'factory');
   writeFileSync(join(boot, 'VERSION'), `${first}\n${release ? `release ${release}\n` : ''}`);
 }
@@ -46,7 +48,7 @@ const common = () => ['--data', data, '--nm-run', join(root, 'nmrun'), '--uid', 
   '--boot-lab', boot, '--app-choice', choice, '--keys', trusted, '--allow-unmounted'];
 async function start(extra = [], { net = true } = {}) {
   rmSync(sock, { force: true }); log = '';
-  child = spawn('python3', ['-I', HELPER, '--socket', sock, ...common(), '--update-base', BASE, ...extra]);
+  child = spawn('sh', ['-c', UMASK, 'sh', HELPER, '--socket', sock, ...common(), '--update-base', BASE, ...extra]);
   child.stderr.on('data', (d) => { log += d; });
   child.stdout.on('data', (d) => { log += d; });
   for (let i = 0; i < 100 && !log.includes('ready'); i++) await new Promise((r) => setTimeout(r, 50));
@@ -57,7 +59,7 @@ const stop = async () => { if (child && child.exitCode === null && child.signalC
 const exited = (ms = 5000) => new Promise((resolve) => { if (child.exitCode !== null) return resolve(child.exitCode); const t = setTimeout(() => resolve(null), ms); child.once('exit', (c) => { clearTimeout(t); resolve(c); }); });
 const talk = (text) => new Promise((resolve) => { const c = connect(sock); let got = ''; c.on('data', (d) => { got += d; }); c.on('end', () => { try { resolve(JSON.parse(got)); } catch { resolve({ ok: false, error: 'unreadable' }); } }); c.on('error', () => resolve({ ok: false, error: 'closed' })); c.write(text); });
 const ask = (verb, fields = {}) => talk(JSON.stringify({ verb, ...fields }) + '\n');
-const pick = () => { const r = spawnSync('python3', ['-I', HELPER, '--pick', ...common()], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`pick: ${r.stderr}`); return readFileSync(choice, 'utf8').trim(); };
+const pick = () => { const r = spawnSync('sh', ['-c', UMASK, 'sh', HELPER, '--pick', ...common()], { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`pick: ${r.stderr}`); return readFileSync(choice, 'utf8').trim(); };
 const state = () => { try { return JSON.parse(readFileSync(join(data, 'app', 'state.json'), 'utf8')); } catch { return null; } };
 async function settle(limit = 15000) {                      // until the install is over (done or error)
   const t0 = Date.now();
@@ -69,7 +71,9 @@ async function settle(limit = 15000) {                      // until the install
   }
 }
 const installOk = async (number = 2) => { const c = await ask('check'); const i = await ask('install', { number }); return { c, i, u: await settle() }; };
-const apps = () => readdirSync(join(data, 'app')).sort();
+const apps = () => readdirSync(join(data, 'app')).filter((a) => a !== '.lock').sort();     // .lock: the flock file of app/
+const lab = (number = 2) => join(data, 'app', `lab-${number}`);
+const healthy = (app = lab()) => ask('healthy', app === null ? {} : { app });
 const notCreated = () => !existsSync(join(root, 'evil')) && !existsSync('/tmp/ts2068-test-evil') && !existsSync(join(data, 'evil')) && !existsSync(join(data, 'app', 'evil'));
 
 // ===== the flow ============================================================================================================
@@ -83,7 +87,7 @@ check('install with a bad number: refused', (await ask('install', { number: '2' 
 check('install takes no path or address: another field is refused', (await ask('install', { number: 2, url: 'http://evil/' })).error === 'bad-request' && (await ask('check', { url: 'http://evil/' })).error === 'bad-request');
 let c = await ask('check');
 check('check: release 2 found over a redirect to another host name; notes shown, newer, no new card needed', c.ok && c.update.available?.number === 2 && c.update.available.notes === 'A nicer screen' && c.update.available.newer === true && c.update.available.needs_card === false && server.hits.some((h) => h.startsWith('/assets/')), JSON.stringify(c).slice(0, 300));
-check('check changes nothing on the card', apps().join() === '' || apps().join() === 'state.json' === false, apps().join());
+check('check changes nothing on the card', apps().join() === '', apps().join());
 check('an install of a number that was not the checked one: refused', (await ask('install', { number: 3 })).error === 'check-first');
 
 // signatures
@@ -158,10 +162,10 @@ check('the new folder and files are root\'s kind of safe: folders 755, files 644
 check('setup, network and c: files are untouched', ['user/setup.json', 'net/extra.txt'].every((f, i) => readFileSync(join(data, f), 'utf8') === before[i][0] && statSync(join(data, f)).mtimeMs === before[i][1]));
 let s = (await ask('status')).update;
 check('status says: copy 2 on trial', s.app.number === 2 && s.app.trial === true && s.app.factory === false, JSON.stringify(s.app));
-check('healthy before the kiosk has started that copy is ignored (the page is the old one)', (await ask('healthy')).app.trial === true && state().trial === true);
+check('healthy before the kiosk has started that copy is ignored (the page is the old one)', (await healthy()).app.trial === true && state().trial === true);
 // the trial: starts counted by --pick
 check('start 1 of the trial copy: it runs, one start counted', pick() === join(data, 'app', 'lab-2') && state().starts === 1);
-check('healthy from its page: the trial is over, the count reset', (await ask('healthy')).app.trial === false && state().trial === false && state().starts === 0);
+check('healthy from its page: the trial is over, the count reset', (await healthy()).app.trial === false && state().trial === false && state().starts === 0);
 check('later starts run the copy without counting', pick() === join(data, 'app', 'lab-2') && pick() === join(data, 'app', 'lab-2') && state().starts === 0);
 // a number that is not higher
 publish({ number: 2 });
@@ -201,7 +205,7 @@ newCard();
 await start(['--trial-seconds', '2']);
 publish();
 await installOk();
-pick(); await ask('healthy');
+pick(); await healthy();
 await new Promise((r) => setTimeout(r, 3500));
 check('healthy within the time: the copy stays', state().folder === 'lab-2' && state().trial === false);
 await stop();
@@ -277,6 +281,124 @@ for (const step of ['download', 'verify', 'unpack', 'sync', 'rename', 'state', '
   }
   await stop();
 }
+
+// ---- the folder the page really runs from (a lab the kiosk's user cannot read must not be "healthy") -------------------------------
+// The kiosk's user is not root. Under umask 077 an unpacked folder was 0700: the launcher fell back to the factory copy, whose page
+// then said "healthy" and ended the trial while the factory copy ran. The helper now makes the folder 755, refuses (in --pick) a lab
+// the others cannot walk, and takes `healthy` only from the folder the bridge reports and --pick chose.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+newCard();
+await start();
+publish();
+await installOk();
+check('lab-2 made under umask 077 can be walked by others: 755, index.html 644', (statSync(lab()).mode & 0o777) === 0o755 && (statSync(join(lab(), 'index.html')).mode & 0o777) === 0o644);
+check('healthy before --pick chose the copy: ignored', (await healthy()).app.trial === true && state().trial === true);
+check('start 1 runs lab-2', pick() === lab());
+check('healthy with no folder (an old page, or a bridge without TS2068_APP): ignored', (await healthy(null)).ok === true && state().trial === true);
+check('healthy from the factory copy\'s folder (the launcher fell back): ignored, the trial goes on', (await healthy(boot)).app.trial === true && state().trial === true);
+check('healthy from another folder or a path that is not text: ignored', (await healthy(join(data, 'app', 'lab-3'))).app.trial === true && (await ask('healthy', { app: 5 })).app.trial === true && state().trial === true);
+check('healthy from lab-2 itself: the trial is over', (await healthy()).app.trial === false && state().trial === false);
+await stop();
+
+newCard();
+await start();
+publish();
+await installOk();
+chmodSync(lab(), 0o700);                           // what UMask=0077 used to make of it
+check('a lab folder the kiosk\'s user cannot read (0700): --pick chooses the factory copy', pick() === boot);
+check('... and the factory page\'s "healthy" does not end the trial (nothing to end: the copy is not in use)', (await healthy(boot)).ok === true && (await healthy()).ok === true && state().trial === true && state().starts === 0);
+check('... status says the factory copy runs', (await ask('status')).update.app.factory === true);
+chmodSync(lab(), 0o755);
+check('the same folder at 755: chosen again', pick() === lab());
+chmodSync(join(lab(), 'index.html'), 0o600);
+check('index.html that others cannot read: the factory copy', pick() === boot);
+chmodSync(join(lab(), 'index.html'), 0o644);
+chmodSync(join(data, 'app'), 0o750);
+check('app/ that others cannot walk: the factory copy', pick() === boot);
+chmodSync(join(data, 'app'), 0o755); chmodSync(data, 0o750);
+check('the data folder itself that others cannot walk: the factory copy', pick() === boot);
+chmodSync(data, 0o755);
+check('back to normal: lab-2 again', pick() === lab());
+await stop();
+
+// ---- the floor: the highest release number ever installed ----------------------------------------------------------------
+newCard();
+await start();
+publish({ number: 3 });
+await installOk(3);
+pick(); await healthy(lab(3));
+check('install 3: the state keeps the floor 3', state().floor === 3 && state().number === 3);
+publish({ number: 4 });
+await installOk(4);
+check('install 4: the floor is 4', state().floor === 4 && state().number === 4);
+await ask('factory');
+check('factory: no copy, but the floor stays 4', state().folder === null && state().floor === 4 && state().number === 0);
+for (const number of [3, 4]) {
+  publish({ number });
+  await ask('check');
+  check(`after factory a release at or below the floor (${number}) is not installed again`, (await ask('install', { number })).error === 'not-newer');
+}
+publish({ number: 5 });
+check('a higher one is', (await installOk(5)).u.state === 'done' && state().floor === 5);
+await stop();
+newCard();
+await start();
+publish();
+await installOk();
+pick(); pick(); pick();
+check('a release that gave up on this card: marked failed, floor 2', state().failed === 2 && state().floor === 2 && state().folder === null);
+publish();
+await ask('check');
+check('... and it is not installed again (not-newer, as the floor is 2)', (await ask('install', { number: 2 })).error === 'not-newer');
+writeFileSync(join(data, 'app', 'state.json'), JSON.stringify({ folder: null, number: 0, trial: false, starts: 0, base: '', failed: 2, floor: 1 }));
+await ask('check');
+check('a number marked failed is refused on its own (floor 1, failed 2)', (await ask('install', { number: 2 })).error === 'failed-before');
+writeFileSync(join(data, 'app', 'state.json'), JSON.stringify({ folder: null, number: 0, trial: false, starts: 0, base: '', failed: null, floor: 'x' }));
+check('a floor that is not a number reads as 0 (the boot copy\'s release still counts)', (await ask('check')).ok === true && (await ask('install', { number: 2 })).ok === true && (await settle()).state === 'done');
+await stop();
+
+// ---- two writers of the state: --pick takes the same lock as the helper; temporary names are unique ----------------------------
+newCard();
+await start();
+publish();
+await installOk();
+await stop();
+const holder = spawn('python3', ['-I', '-c', 'import fcntl, os, sys, time\nf = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\nfcntl.flock(f, fcntl.LOCK_EX)\nprint("held", flush=True)\ntime.sleep(1.5)', join(data, 'app', '.lock')]);
+await new Promise((r) => holder.stdout.once('data', r));
+const t0 = Date.now();
+const picked = pick();
+const waited = Date.now() - t0;
+check('--pick waits while another process holds the lock of app/ (flock), then goes on', waited >= 1000 && picked === lab() && state().starts === 1, `${waited} ms`);
+await new Promise((r) => holder.once('exit', r));
+writeFileSync(join(data, 'app', 'state.json.deadbeef.tmp'), 'half');
+writeFileSync(join(data, 'app', 'state.json.tmp'), 'half');
+await start();
+await sleep(300);
+check('a leftover temporary state file (either kind of name) is removed at the helper\'s start; the lock file stays', apps().join() === 'lab-2,state.json' && existsSync(join(data, 'app', '.lock')), apps().join());
+check('the source writes the state through a name of its own', /write_file\(os\.path\.join\(app_folder\(\), STATE_NAME\), json\.dumps\(state\)\.encode\(\), 0o644, unique=True\)/.test(readFileSync(HELPER, 'utf8')));
+await stop();
+
+// ---- connections: one deadline for the whole request, and a slot kept back for `factory` ---------------------------------------
+newCard();
+await start();
+await sleep(300);                                  // the slots of the requests before are free
+const closedAt = [], sockets = [], begin = Date.now();
+for (let i = 0; i < 11; i++) {
+  const c = connect(sock);
+  c.on('error', () => {});
+  c.on('close', () => closedAt.push(Date.now() - begin));
+  if (i >= 6) { const t = setInterval(() => { if (!c.destroyed) c.write('x'); }, 1000); c.on('close', () => clearInterval(t)); }       // a byte a second
+  sockets.push(c);
+  await sleep(25);                                   // not all at once: the listen queue is 8
+}
+await sleep(400);
+check('11 connections that send nothing or a byte a second hold every ordinary slot: `factory` still gets through', (await ask('factory')).ok === true);
+const busy = await ask('status');
+check('... and any other verb is answered "busy" at once', busy.error === 'busy', JSON.stringify(busy));
+for (let i = 0; i < 120 && closedAt.length < 11; i++) await sleep(100);
+check('... each of the 11 is cut once 5 seconds are over (one deadline for the whole request, not one per read)', closedAt.length === 11 && Math.min(...closedAt) >= 4500 && Math.max(...closedAt) < 7500, closedAt.join(' '));
+check('... and then the helper answers everything again', (await ask('status')).ok === true);
+await stop();
 
 // the test-only options are the helper's command line only
 newCard();
