@@ -101,6 +101,5 @@ Built by one Sonnet builder. Reviews by Opus only after asking the owner.
 ## Owner's decisions (2026-12-07)
 1. A spare SD card is there for the trials.
 2. The public image has no network and no SSH; it is updated by copying the folder.
-3. Publishing the Timex ROMs inside an image is decided at publishing time (terms: `roms/README.md`). Steps 1-3 do not
-   depend on it.
+3. **A published image may include the Timex ROMs** (owner, 2026-12-08; terms: `roms/README.md`).
 4. A named entry in Imager's list is left for later; "Use custom" with the image file for now.
