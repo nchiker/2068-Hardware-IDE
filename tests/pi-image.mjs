@@ -137,7 +137,7 @@ check('/usr/lib/ts2068: start, helper and ask are root\'s mode 755 and the commi
 const labwcFiles = [['rc.xml', 'pi/system/rc.xml'], ['menu.xml', 'pi/system/menu.xml'], ['autostart', 'pi/labwc/autostart'], ['environment', 'pi/labwc/environment']];
 check('/usr/lib/ts2068/labwc: the kiosk\'s settings are root\'s and the committed ones', labwcFiles.every(([n, r]) => { const st = statOf(`/usr/lib/ts2068/labwc/${n}`); return st?.uid === 0 && (st.mode & 0o022) === 0 && same(`/usr/lib/ts2068/labwc/${n}`, r); }));
 check('the update keys are in the system, root\'s and the committed ones', statOf('/usr/lib/ts2068/update-keys')?.uid === 0 && same('/usr/lib/ts2068/update-keys', 'pi/system/update-keys'));
-const rc = cat('/usr/lib/ts2068/labwc/rc.xml');
+const rc = cat('/usr/lib/ts2068/labwc/rc.xml').replace(/<!--[\s\S]*?-->/g, '');   // the comments name what is not there
 check('the system key Ctrl+Alt+Shift+F12 asks for the factory copy, and Super+T is gone', rc.includes('key="C-A-S-F12"') && rc.includes('/usr/lib/ts2068/ask factory') && !/W-t|foot|<default|Exit|terminal/i.test(rc) && (rc.match(/<keybind /g) ?? []).length === 1);
 check('the root menu is empty', !/<item/.test(cat('/usr/lib/ts2068/labwc/menu.xml')) && statOf('/usr/lib/ts2068/labwc/menu.xml')?.uid === 0);
 const ruleFiles = [...list('/etc/polkit-1/rules.d'), ...list('/usr/share/polkit-1/rules.d')].filter((n) => n.endsWith('.rules'));
