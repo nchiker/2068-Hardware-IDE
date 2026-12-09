@@ -69,7 +69,7 @@ footer p { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: e
 /* ---- the panel ---- */
 aside { order: -1; width: 300px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .tabs { display: flex; gap: 4px; }
-#tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none; }   /* three to a row: two rows, the same size, whatever font the card has */
+#tabs { height: 48px; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; }
 .tabs button { flex: 1; padding: 0 2px; }
 .body { flex: 1; display: flex; flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; padding: 8px 6px 8px 12px; min-height: 0; }
 section, .sub { display: flex; flex-direction: column; gap: 5px; flex: none; }
@@ -140,7 +140,11 @@ td:last-child { color: var(--warn); }
 .file i { font-style: normal; color: var(--quiet); text-align: right; }
 .file button { height: 24px; padding: 0 2px; font-size: 12px; }
 .empty { color: var(--quiet); padding: 8px; text-align: center; }
-#tabs button { font-size: 13px; height: 28px; padding: 0 4px; }
+#tabs { gap: 3px; }
+#tabs button { font-size: 12px; }
+/* The kiosk's panel: three tabs to a row, two rows of the same size, whatever font the card has (the Pi's is wider). */
+body.appliance #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; height: auto; padding: 8px 12px; }
+body.appliance #tabs button { font-size: 13px; height: 28px; padding: 0 4px; }
 #more, #lab-toggle { display: none; }
 
 /* ---- narrower windows ---- */
