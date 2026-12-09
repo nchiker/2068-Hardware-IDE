@@ -110,6 +110,8 @@ const TESTS = {
   // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
   'engine-time': stepEnd(test(TYPED)),
   'demo-listings': test([...TYPED, 'demos']),
+  // Step R (docs/STEP_R_PLAN.md): the Showcase demo's interrupt music player (needs sjasmplus).
+  'showcase-player': test([...TYPED, 'demos/showcase-player.asm']),
   'motion': test([...TYPED, ...tapes('motion')]),
   'manual-motion': test([...TYPED, 'manual/index.html']),
   'manual-words': test([...TYPED, 'manual/index.html']),

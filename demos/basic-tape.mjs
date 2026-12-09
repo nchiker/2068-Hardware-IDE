@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// BASIC programs as tapes that run themselves, with the MOVE machine code after the program where a demo uses it.   node demos/basic-tape.mjs
+// BASIC programs as tapes that run themselves, with machine code after the program where a demo uses it.   node demos/basic-tape.mjs
 // writes the demos' tapes (needs sjasmplus). Tests import it to make other programs around the same code.
 "use strict";
 import { execFileSync } from 'node:child_process';
@@ -90,7 +90,7 @@ export function readBas(path) {
 }
 
 // lines: [[number, text], ...]
-export function basicTape(name, lines, code) {
+export function basicTape(name, lines, code, org = ORG) {
   const basic = lines.flatMap(([no, text]) => {
     const body = [...tokenize(text), 0x0D];
     return [no >> 8, no & 255, body.length & 255, body.length >> 8, ...body];
@@ -100,22 +100,24 @@ export function basicTape(name, lines, code) {
     block(0x00, [type, ...Buffer.from(title.padEnd(10).slice(0, 10)), length & 255, length >> 8, p1 & 255, p1 >> 8, p2 & 255, p2 >> 8]);
   const program = [header(0, name, basic.length, lines[0][0], basic.length), block(0xFF, basic)];
   if (code === null) return toTap(program);                  // BASIC alone
-  return toTap([...program, header(3, 'code', code.length, ORG, 32768), block(0xFF, [...code])]);
+  return toTap([...program, header(3, 'code', code.length, org, 32768), block(0xFF, [...code])]);
 }
 
 // The BASIC demos written as listings: demos/<file>.bas, one BASIC line a line (rules in docs/DEMOS_PLAN.md section 2; tests/demo-listings.mjs).
 // code: the MOVE machine code follows the program on the tape (demos/basic-move.asm). Each is built to demos/<file>.tap.
 export const PROGRAMS = [{ file: 'files', name: 'files', code: false }, { file: 'memory', name: 'memory', code: false }, { file: 'video', name: 'video', code: false }, { file: 'motion', name: 'motion', code: false }, { file: 'flipbook', name: 'flipbook', code: true }, { file: 'dma', name: 'dma', code: false }, { file: 'speed', name: 'speed', code: false }, { file: 'chips', name: 'chips', code: false }, { file: 'ask', name: 'ask', code: false }, { file: 'network', name: 'network', code: false }, { file: 'keys', name: 'keys', code: false }];
 export function programTape(program, code = null) {
-  return basicTape(program.name, readBas(HERE + program.file + '.bas'), program.code ? code : null);
+  const lines = readBas(HERE + program.file + '.bas');
+  if (program.asm) return basicTape(program.name, lines, assemble(program.asm), program.org);   // code of its own
+  return basicTape(program.name, lines, program.code ? code : null);
 }
 
-export function assemble() {
+export function assemble(source = 'basic-move') {
   // Built in a folder of its own, so that two tests doing this at the same time do not share the .bin file.
   const work = mkdtempSync(join(tmpdir(), 'hwlab-move-'));
   try {
-    execFileSync('sjasmplus', ['--nologo', '--msg=war', `--inc=${HERE}`, HERE + 'basic-move.asm'], { cwd: work, stdio: 'inherit' });
-    return readFileSync(join(work, 'basic-move.bin'));
+    execFileSync('sjasmplus', ['--nologo', '--msg=war', `--inc=${HERE}`, HERE + source + '.asm'], { cwd: work, stdio: 'inherit' });
+    return readFileSync(join(work, source + '.bin'));
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
