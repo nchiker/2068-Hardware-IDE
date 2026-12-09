@@ -13,19 +13,16 @@
 //     --seconds N (per demo, default 60)
 //     --pi user@host (or one line in inbox/pi-host)   --key FILE   --local (a try-out folder on this computer)
 "use strict";
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configFromText, configToText } from '../core/config.js';
+import { INCLUDE, NAME, Stop, machineText, stageFolder } from './pi-stage.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CARD_SCRIPT = join(ROOT, 'tools/pi-card.sh');
-// What goes on the card, from the committed files only.
-const INCLUDE = ['index.html', 'app', 'core', 'roms', 'demos', 'manual', 'pi', 'tools/pi-bridge.py', 'tools/pi_net.py', 'LICENSE', 'CREDITS.md'];
-const NAME = '2068-Hardware-IDE';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=accept-new',
   '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3'];
 const SSH_LOST = 255;
@@ -41,7 +38,6 @@ const REPO = process.env.TS2068_REPO ?? ROOT;
 const USAGE = `Pi 400 trial kit:  node tools/pi-kit.mjs check | copy | back [--orig] | demos [id...] | show ID | off | net on|off | machine [FILE|off]
   --pi user@host   --key FILE   --seconds N   --local`;
 
-class Stop extends Error {}
 const stop = (message) => { throw new Stop(message); };
 const say = (line) => console.log(line);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -165,36 +161,9 @@ async function readState(target) {
 
 // ---- the new copy, built from the committed files ----
 
-const git = (...args) => execFileSync('git', ['-C', REPO, ...args], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-
-// The card is FAT: no links, names ignore case, some characters are not allowed.
-function checkNamesForFat(entries) {
-  const seen = new Map();
-  for (const { mode, path } of entries) {
-    if (mode !== '100644' && mode !== '100755') stop(`cannot copy: ${path} is a link or not an ordinary file (the card is FAT). Nothing was done.`);
-    if (/[<>:"\\|?*\x00-\x1f]/.test(path) || path.split('/').some((part) => /[. ]$/.test(part))) stop(`cannot copy: the card (FAT) does not allow the name "${path}". Nothing was done.`);
-    const parts = path.split('/');
-    for (let n = 1; n <= parts.length; n++) {
-      const name = parts.slice(0, n).join('/'), lower = name.toLowerCase();
-      if (seen.has(lower) && seen.get(lower) !== name) stop(`cannot copy: "${name}" and "${seen.get(lower)}" differ only in capitals (the card is FAT). Nothing was done.`);
-      seen.set(lower, name);
-    }
-  }
-}
-
-// Stage HEAD's files in `folder`, with VERSION and MANIFEST.sha256. The tar has the manifest first.
+// Stage HEAD's files in `folder` (tools/pi-stage.mjs). The tar has the manifest first.
 async function stageCopy(folder) {
-  const entries = git('ls-tree', '-r', '-z', 'HEAD', '--', ...INCLUDE).toString().split('\0').filter(Boolean)
-    .map((line) => ({ mode: line.slice(0, 6), path: line.slice(line.indexOf('\t') + 1) }));
-  checkNamesForFat(entries);
-  const archive = git('archive', '--format=tar', 'HEAD', '--', ...INCLUDE);
-  const unpacked = await run('tar', ['-xf', '-', '-C', folder], { input: archive });
-  if (unpacked.code !== 0) stop(`could not make the copy on this computer: ${unpacked.err}`);
-  const version = git('log', '-1', '--abbrev=12', '--format=%h %cs').toString().trim();
-  writeFileSync(join(folder, 'VERSION'), `${version}\n`);
-  const files = ['VERSION', ...entries.map((e) => e.path)];
-  const manifest = files.map((path) => `${createHash('sha256').update(readFileSync(join(folder, path))).digest('hex')}  ${path}\n`).join('');
-  writeFileSync(join(folder, 'MANIFEST.sha256'), manifest);
+  const { version, files, manifest, dirty } = stageFolder(REPO, folder);
   const tar = await run('tar', ['-cf', '-', '-C', folder, 'MANIFEST.sha256', 'VERSION', ...INCLUDE]);
   if (tar.code !== 0) stop(`could not make the copy on this computer: ${tar.err}`);
   return {
@@ -202,7 +171,7 @@ async function stageCopy(folder) {
     tar: tar.out,
     manifestSha: createHash('sha256').update(manifest).digest('hex'),
     kilobytes: files.reduce((sum, path) => sum + Math.ceil(statSync(join(folder, path)).size / 4096) * 4, 0),
-    dirty: git('status', '--porcelain').toString().trim() !== '',
+    dirty,
   };
 }
 
@@ -327,12 +296,9 @@ async function machineCommand(target, wanted) {
   let text = null;
   if (wanted !== 'off') {
     const file = wanted ?? newestMachineFile();
-    if (!existsSync(file)) stop(`there is no file ${file}. Nothing was done.`);
-    const { config, error } = configFromText(readFileSync(file, 'utf8'));
-    if (error) stop(`${file}: ${error}. Nothing was done.`);
-    if (config.roms.home || config.roms.exrom) stop(`${file} uses your own ROM files, which the card does not have. Nothing was done.`);
-    say(`${config.name} (${file})`);
-    text = configToText(config);
+    const machine = machineText(file);
+    say(`${machine.name} (${file})`);
+    text = machine.text;
   }
   await target.reach();
   await cardDo(target, text === null ? 'machine-off' : 'machine-set', [], text ?? undefined);

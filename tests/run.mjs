@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSy
 import { fileURLToPath } from 'node:url';
 import { join, resolve, relative, dirname } from 'node:path';
 import { DEMOS } from '../app/lab.js';
+import { INCLUDE as CARD_LIST } from '../tools/pi-stage.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'out/tests');
@@ -50,12 +51,6 @@ const BRINGS = {
 };
 const MAKE_TAPE = 'tools/make-tape.mjs';
 const PI_KIT = ['tools/pi-kit.mjs', 'core/config.js', 'tools/pi-card.sh', 'tools/pi-bridge.py', 'tools/pi_net.py', 'pi'];
-// What the kit puts on the card, as it says itself.
-function cardList() {
-  const found = readFileSync(join(ROOT, 'tools/pi-kit.mjs'), 'utf8').match(/^const INCLUDE = \[(.*)\];$/m);
-  if (!found) throw new Error('tools/pi-kit.mjs: no INCLUDE list');
-  return [...found[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-}
 const tapes = (...names) => names.map((n) => `demos/${n}.tap`);
 // The stock ROM on both sides, with the "*" command hardware fitted.
 const ROMS = ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/commands-fit.mjs'];
@@ -186,8 +181,11 @@ const TESTS = {
   // Step L (docs/STEP_L_PLAN.md): the Pi 400 trial kit, on this computer only. It copies the committed (HEAD) files, so
   // neither part needs the app, core, ROMs or demos in its list. pi-card (check, copy, back, off, autostart) depends on
   // the names of the committed files that go on the card; pi-demos on what the kit drives in a browser.
-  'pi-card': { ...test([...PI_KIT], ['card'], 'pi-trial'), skip: ['tools/pi-demos.mjs'], names: cardList() },
+  'pi-card': { ...test([...PI_KIT], ['card'], 'pi-trial'), skip: ['tools/pi-demos.mjs'], names: CARD_LIST },
   'pi-demos': alone({ ...test([...PI_KIT, 'tools/pi-demos.mjs', 'app/speed.html', 'app/speed.js'], ['demos'], 'pi-trial'), group: BROWSER }),
+  // The card image (docs/PI_CARD_BUILD_PLAN.md), if one has been built here: out/pi-image/ is not a file this runner
+  // can watch, so it is never skipped. Without an image it says so and passes.
+  'pi-image': { ...test(['tools/pi-image-build.sh', 'tools/pi-kiosk-setup.sh', 'pi']), always: true },
   'media': test([...MACHINE, 'tapes']),
   // Step M (docs/STEP_M_PLAN.md): the DMA part (needs sjasmplus).
   'dma': test([...TYPED, 'demos/dma.inc']),
