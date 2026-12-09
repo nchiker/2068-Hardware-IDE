@@ -51,3 +51,16 @@ F9 and live hardware changes identical to the browser). What is wrong is tuning 
   need the Pi: not yet run.
 - Owner decides: whether 8x on the Pi is a goal; lock to the screen or exact 60.1145 Hz; sharp 4x with a border or the soft 4.5x;
   PipeWire on the card if the flag fails; Node on the card; no overclock by default.
+
+## Pi 400 measurements, 2026-12-09 (dev card df5b114, 1920x1080 true 60 Hz, 39 C, throttled 0x0; log in `RUNBOOK_PI_MEASURE.md`)
+- **Faster JS core** (`fast(op)`, 230 unprefixed opcodes; +35% CPU-only on the PC): on the Pi 4x spare 1.41x -> 1.47x, 8x 83% -> 90% of real time
+  (about 17 ms a frame against 16.6). Only 4-8% on the Pi: the Pi's frame is mostly not the Z80 loop. 8x needs about 20% more.
+- **Kiosk restart:** no leaked loops over two restarts. **zram:** was never active on the card (Pi OS's rpi-swap drop-in set the limit to 0); fixed as a `30-` drop-in, works live, a new card shows the boot.
+- **Sound (M2, M5):** HDMI card 0 only, bare ALSA, 48 kHz; Chromium closes the device while the machine is silent. `--audio-buffer-size=512`: device buffer 85 -> 40 ms, no gaps at 1x/2x/4x. Built in.
+- **Boot (M4):** 12.5 s; the kiosk starts at 9.5 s (network.target waits for NetworkManager 2.7 s; `console-setup` 4.6 s is not needed).
+- **New finding: the page redraws at 55 Hz at 1x, 58 at 2x, 49 at 4x, 18 at 8x** on a true 60 Hz screen, although the machine itself runs at 100% with
+  3.3x spare at 1x. So the Pi misses screen refreshes even when the code is nearly idle: compositing a 1080p canvas in Chromium/labwc is a cost
+  of its own (judder). Not yet investigated: try a smaller output mode (1280x720), a canvas the size of the screen, GPU raster flags.
+- **Decision (R7):** the Worker is not justified: the keys do not stall at 4x with F9 open (100%, 1.43-1.51x). 6x is not needed yet: 4x is solid and 8x is
+  within about 20%. Next, if the owner wants 8x or smoother motion: (a) the redraw rate (affects every speed), (b) a second core pass (bus, video).
+

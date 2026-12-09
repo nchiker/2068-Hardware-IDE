@@ -1,6 +1,7 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
 ## READ FIRST: where it stands (2026-12-09, late; a fresh session starts here)
+**Update 2026-12-09 (evening): the Pi is reachable and measured** (dev card df5b114, 192.168.8.131 on the owner's Wi-Fi; it announces itself as `ts2068-dev-2.local` while the older card is on the network). Results and the decision: `STEP_V_PLAN.md` last section, `RUNBOOK_PI_MEASURE.md`. Done and pushed: faster core, zram fix, audio buffer 512, no leaked loops. The Wi-Fi file `~/.config/ts2068/wifi` had an old password (fixed; the card did not join by itself). **Next:** the new card (R8 in the runbook) to prove zram/Wi-Fi/restart at boot, then the redraw rate (55 Hz at 1x) and the owner's calls.
 **Step V update (2026-12-09, later session):** items 1, 2, 3 are built (`STEP_V_PLAN.md`, STATUS top): per-visit step-down never saved,
 kiosk restart leaves no old loops, memory (zram, tmpfs caps, memwatch). Items 2 and 3 are root's system files: a Pi needs a **new
 card build** (`sudo bash tools/pi-image-build.sh --dev --release 2`) to get them; **not tried on a Pi 400**. The owner said the new spare card is in the Pi; the
