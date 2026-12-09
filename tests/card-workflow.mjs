@@ -23,7 +23,7 @@ check('the checkout does not keep the token', /persist-credentials: false/.test(
 check('no workflow artifacts and no cache', !/upload-artifact|download-artifact|actions\/cache|cache:/.test(code));
 check('a DRAFT release, from this commit', /gh release create .*--draft/.test(code) && /--target "\$GITHUB_SHA"/.test(code) && !/--prerelease|--latest|gh release edit|--draft=false/.test(code));
 check('the release name is passed as an environment value, never put in the script text', !/\$\{\{ *inputs\./.test(code.replace(/^ +(TAG|RELEASE|NOTES): \$\{\{ inputs\.(tag|release|notes) \}\}$/gm, '')) && /\[\[ \$TAG =~ /.test(code));
-check('the name must start with card-, an existing tag is refused, and the name follows --', /\^card-\[0-9A-Za-z\._-\]\{1,50\}\$/.test(code) && /git\/ref\/tags\/\$TAG/.test(code) && /gh release create --repo "\$GITHUB_REPOSITORY" -- "\$TAG"/.test(code));
+check('the name must start with card-, an existing tag is refused, and the name is a plain argument (it starts with card-, so it cannot be a flag)', /\^card-\[0-9A-Za-z\._-\]\{1,50\}\$/.test(code) && /git\/ref\/tags\/\$TAG/.test(code) && /gh release create --repo "\$GITHUB_REPOSITORY" "\$TAG"/.test(code));
 check('the image is checked by tests/pi-image.mjs', /node tests\/pi-image\.mjs/.test(code));
 check('every release file is checked to be under 2 GiB', /2 \* 1024 \* 1024 \* 1024/.test(code));
 check('the work folder is outside /home, and the options are the script\'s own', /tools\/pi-image-build\.sh --work \/(mnt|var\/tmp)\/[\w.-]+ --work-free-gb \d+ --out-free-gb \d+/.test(code));
