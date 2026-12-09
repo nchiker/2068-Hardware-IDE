@@ -148,7 +148,7 @@ check('no other polkit rule file sorts before ours (the first rule that decides 
 check('a rule denies the kiosk user all of NetworkManager', /subject\.user == "ts2068"/.test(cat('/etc/polkit-1/rules.d/00-ts2068.rules')) && cat('/etc/polkit-1/rules.d/00-ts2068.rules').includes('Result.NO'));
 let policy = {};
 try { policy = JSON.parse(cat('/etc/chromium/policies/managed/ts2068.json')); } catch { /* checked below */ }
-check('Chromium may open only 127.0.0.1:8068 (every page of the lab, manual and demos), no popups, no developer tools, no printing', policy.URLBlocklist?.join() === '*' && policy.URLAllowlist?.join() === 'http://127.0.0.1:8068' && policy.DefaultPopupsSetting === 2 && policy.DeveloperToolsAvailability === 2 && policy.PrintingEnabled === false);
+check('Chromium may open only 127.0.0.1:8068 (every page of the lab, manual and demos), no popups, no developer tools (the private developer card allows them, for measuring), no printing', policy.URLBlocklist?.join() === '*' && policy.URLAllowlist?.join() === 'http://127.0.0.1:8068' && policy.DefaultPopupsSetting === 2 && policy.DeveloperToolsAvailability === (dev ? 1 : 2) && policy.PrintingEnabled === false);
 check('Bluetooth is off', masked('bluetooth.service') && /^dtoverlay=disable-bt$/m.test(bootText('config.txt')));
 check('first-user wizard, tty1 login, eeprom, resize and remount jobs are masked', ['userconfig.service', 'getty@tty1.service', 'rpi-eeprom-update.service', 'rpi-resize.service', 'systemd-remount-fs.service', 'apt-daily.timer', 'regenerate_ssh_host_keys.service'].every(masked));
 const packages = cat('/var/lib/dpkg/status').split('\n\n').filter((p) => /^Status: .* ok installed$/m.test(p)).map((p) => p.match(/^Package: (.*)$/m)?.[1]);
