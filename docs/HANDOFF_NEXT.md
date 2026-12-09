@@ -1,6 +1,14 @@
 # Handoff: what comes next (owner, 2026-12-07)
 
 ## READ FIRST: where it stands (2026-12-09, late; a fresh session starts here)
+**Step V update (2026-12-09, later session):** items 1, 2, 3 are built (`STEP_V_PLAN.md`, STATUS top): per-visit step-down never saved,
+kiosk restart leaves no old loops, memory (zram, tmpfs caps, memwatch). Items 2 and 3 are root's system files: a Pi needs a **new
+card build** (`sudo bash tools/pi-image-build.sh --dev --release 2`) to get them; **not tried on a Pi 400**. The owner said the new spare card is in the Pi; the
+only Raspberry Pi device that answered ssh was 192.168.8.177 (not proven to be it), and it refused the key `~/.ssh/ts2068_pi_ed25519` for `ts2068` and `biscuit` (password login on: not the dev
+image), so nothing was measured; ask the owner for the dev card's address. The Worker (item 4) was designed and Opus-reviewed:
+**not yet**, measure first (`STEP_V_PLAN.md`, `STEP_V_WORKER_DESIGN.md`). Next: the owner's call on the cheap bundle (adaptive frame
+budget, bridge poll back-off, per-frame garbage), then Pi measurements.
+
 **The open problem is Pi stability.** The owner reports the working Pi 400 locking up (mouse and keyboard dead) after F9 and
 8x, and a Pi that "can only run 2x". What is known, from this session's work (all pushed, HEAD `cb29810` and later):
 - **Found on the Pi (measured, CDP over an ssh tunnel):** **72 browser windows** all showing `http://127.0.0.1:8068/?appliance`,
