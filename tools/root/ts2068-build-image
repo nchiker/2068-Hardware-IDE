@@ -1,0 +1,19 @@
+#!/bin/bash
+# Root's copy (installed by tools/root/install.sh). Builds the developer image from the committed files of the owner's repo:
+# the same as `sudo bash tools/pi-image-build.sh --dev [--release N]` typed by the owner, and nothing else. The build runs the
+# repo's own scripts as root: whoever can change them has root on this computer while this is allowed.
+set -eu
+REPO='@REPO@'
+OWNER='@OWNER@'
+stop() { echo "STOP: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || stop "run it through sudo"
+[ "${SUDO_USER:-}" = "$OWNER" ] || stop "only $OWNER may use this"
+args=(--dev)
+case $# in
+  0) ;;
+  2) [ "$1" = --release ] && [[ $2 =~ ^[1-9][0-9]{0,3}$ ]] || stop "usage: ts2068-build-image [--release N]"; args+=(--release "$2") ;;
+  *) stop "usage: ts2068-build-image [--release N]" ;;
+esac
+cd "$REPO"
+[ -f tools/pi-image-build.sh ] || stop "no tools/pi-image-build.sh in $REPO"
+exec bash tools/pi-image-build.sh "${args[@]}"

@@ -177,6 +177,7 @@ const TESTS = {
   'page-speed': alone({ ...test(PAGE), group: BROWSER }),
   'sound-margin': test(MACHINE),
   'step-down': test(MACHINE),
+  'root-tools': test(['tools/root']),
   'ui-layout': { ...test([...PAGE, ...tapes('memory')]), group: BROWSER },
   'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
   'lab': test([...MACHINE, 'app', 'demos']),

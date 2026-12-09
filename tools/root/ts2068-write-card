@@ -1,0 +1,75 @@
+#!/bin/bash
+# Root's copy (installed by tools/root/install.sh into /usr/local/sbin; the repo's copy is only the source). Writes the newest
+# developer image to THE spare SD card and nothing else, then checks what it wrote. Run through sudo with no arguments (or --check
+# to see what it would do). It refuses unless exactly one disk is: removable, about 30 GB, not holding the system, and carrying a
+# disk id that the owner registered (install.sh --register) or that an earlier write by this script left. So the original working
+# card, a USB stick or the system disk is never written, whatever is plugged in.
+set -eu
+REPO='@REPO@'
+IMAGES="${TS2068_IMAGES:-$REPO/out/pi-image}"
+SYS="${TS2068_SYS:-/sys/block}"
+DEVDIR="${TS2068_DEVDIR:-/dev}"
+ALLOW="${TS2068_ALLOW:-/etc/ts2068/cards.allow}"
+BLKID="${TS2068_BLKID:-/usr/sbin/blkid}"
+MOUNTS="${TS2068_MOUNTS:-/proc/mounts}"
+MIN=28000000000 MAX=34000000000        # bytes: a card sold as 32 GB
+stop() { echo "STOP: $*" >&2; exit 1; }
+CHECK=0
+case "${1:-}" in
+  '') ;;
+  --check) CHECK=1; [ $# -eq 1 ] || stop "--check takes nothing else" ;;
+  *) stop "no arguments (or --check)" ;;
+esac
+[ "${TS2068_TEST:-}" = 1 ] || [ "$(id -u)" = 0 ] || stop "run it through sudo"
+
+# ---- the image: the newest developer one, a plain file ------------------------------------------------------
+image=
+for f in "$IMAGES"/ts2068-dev-PRIVATE-*.img; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  [ -z "$image" ] || [ "$f" -nt "$image" ] && image=$f
+done
+[ -n "$image" ] || stop "no developer image in $IMAGES (build one first)"
+size=$(stat -c %s -- "$image")
+want=$("$BLKID" -p -o value -s PTUUID -- "$image" 2> /dev/null) || want=
+[ -n "$want" ] || stop "cannot read the disk id of $image"
+
+# ---- the card: exactly one disk that passes every test ----------------------------------------------------------
+rootdisk=$(findmnt -n -o SOURCE / 2> /dev/null | sed 's|^/dev/||; s|[0-9]*$||; s|p$||' || true)
+candidates=()
+for dir in "$SYS"/sd* "$SYS"/mmcblk*; do
+  [ -d "$dir" ] || continue
+  name=${dir##*/}
+  [ "$name" != "$rootdisk" ] || continue
+  [ "$(cat "$dir/removable" 2> /dev/null)" = 1 ] || continue
+  bytes=$(( $(cat "$dir/size") * 512 ))
+  [ "$bytes" -ge "$MIN" ] && [ "$bytes" -le "$MAX" ] || continue
+  candidates+=("$name")
+done
+[ "${#candidates[@]}" -ge 1 ] || stop "no removable card of about 30 GB is plugged in"
+[ "${#candidates[@]}" -eq 1 ] || stop "more than one candidate (${candidates[*]}): leave only the spare card in"
+card=${candidates[0]}
+dev=$DEVDIR/$card
+id=$("$BLKID" -p -o value -s PTUUID -- "$dev" 2> /dev/null) || id=
+[ -n "$id" ] || stop "$card has no disk id (a blank card is not written either: register it with install.sh --register $dev)"
+grep -qxF -- "$id" "$ALLOW" 2> /dev/null || stop "$card (disk id $id) is not a registered spare card; the original working card or another disk looks like this. Register it with: sudo bash $REPO/tools/root/install.sh --register $dev"
+[ "$size" -le "$(( $(cat "$SYS/$card/size") * 512 ))" ] || stop "the image is bigger than the card"
+echo "card: $card ($(( $(cat "$SYS/$card/size") * 512 / 1000000000 )) GB, disk id $id)"
+echo "image: ${image##*/} ($(( size / 1000000 )) MB, disk id $want)"
+[ "$CHECK" = 0 ] || { echo "check only: nothing written"; exit 0; }
+
+# ---- write, then read it back -----------------------------------------------------------------------------------
+# Anything of the card the desktop mounted is let go first.
+while read -r source target _; do
+  case $source in "$dev"*) umount -- "$target" || stop "could not unmount $target" ;; esac
+done < "$MOUNTS"
+grep -q "^$dev" "$MOUNTS" && stop "$card is still mounted"
+echo "writing…"
+dd if="$image" of="$dev" bs=4M conv=fsync status=none
+sync
+[ "${TS2068_TEST:-}" = 1 ] || { blockdev --rereadpt "$dev" 2> /dev/null || true; udevadm settle 2> /dev/null || true; }
+echo "checking what was written…"
+cmp -n "$size" -- "$image" "$dev" || stop "the card does not read back as the image"
+got=$("$BLKID" -p -o value -s PTUUID -- "$dev" 2> /dev/null) || got=
+[ "$got" = "$want" ] || stop "the card's disk id is $got, not $want"
+grep -qxF -- "$want" "$ALLOW" || echo "$want" >> "$ALLOW"        # this image's card may be written again
+echo "written and checked: ${image##*/} on $card. Put it in the Pi."
