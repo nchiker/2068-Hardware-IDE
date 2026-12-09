@@ -263,10 +263,10 @@ const tapePlaying = () => machine.tape.state === 'playing';
 const tapeLine = () => (files.tape ? `${files.tape.name} (${TAPE_WORDS[machine.tape.state] ?? machine.tape.state})` : 'No tape. Load… takes one.');
 
 // A computer too slow for the speed chosen (a Pi 400 at 8x runs 0.8 of real time) must still answer a key. Frames run only here,
-// from the screen's refresh, and after the first one only while this refresh's FRAME_BUDGET_MS lasts: the rest of the time
-// goes to the keys, F9 and the drawing. The sound asks only through the queue it keeps (soundWantsFrame), never by running
+// from the screen's refresh, and after the first one only while this refresh's FRAME_BUDGET_MS lasts (at most MAX_CATCH_UP
+// frames): the rest of the time goes to the keys, F9 and the drawing. The sound asks only through the queue it keeps (soundWantsFrame), never by running
 // frames itself (it did, and its calls piled up until the page stopped answering).
-const FRAME_BUDGET_MS = 9;
+const FRAME_BUDGET_MS = 40;      // 9 gave one frame a refresh: a Pi at 4x (11 ms a frame, 30 refreshes a second) made 30 frames, not 50
 function pump() {
   if (TURBO || paused || held || document.hidden || tapePlaying() || !(sfx && soundIsRunning(sfx))) return false;
   const start = performance.now();
