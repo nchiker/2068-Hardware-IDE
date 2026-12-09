@@ -221,21 +221,7 @@ nopen:  push af
         scf
         ret
 
-; Z if INPUT is asking: FLAGX bit 5, and the line editor's address on top of the error stack (the bit stays set after
-; ON ERR has trapped an error in an input wait). Loses A, HL.
-isinput:
-        ld a,(FLAGX)
-        cpl
-        and $20
-        ret nz
-        ld hl,(ERRSP)
-        ld a,(hl)
-        cp low EDERROR
-        ret nz
-        inc hl
-        ld a,(hl)
-        cp high EDERROR
-        ret
+        ISINPUTSUB
 
 ; ---- OPEN #n,"w:address" and "n:number" ---------------------------------------------------------------------------------
 ; From bank F3's OPEN door: HL = the text, C = its length (3 or more); on the stack the four registers the door saved,

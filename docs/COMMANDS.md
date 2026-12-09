@@ -442,8 +442,15 @@ shows only that the hardware's watching does no harm there.
   2 in 5, 6); the header holds the block size (8192) and block count; mode 6 is 1,189 s of tape. `*load` of a mode-5 picture
   in mode 0 switches to mode 5 (as for modes 1, 2), windows closed. Limits: the stock screen memory is not saved; `*stockscreen`
   not built. Not tried on a Pi 400.
+- **Input in a window (step S2) [T `tests/window-input.mjs`].** `INPUT #n` and `INKEY$ #n` on a window, modes 1-6. The window driver's `OPIN` (bank F2,
+  `winput.inc`, above the gate) gives stock's editor one key at a time and echoes it in the window; `_` is the cursor (drawn once, taken away at ENTER, STOP and each key).
+  Only codes 32-127, DELETE, ENTER and STOP (on an empty line, sent as code 10: stock's own H) reach the editor; CAPS LOCK toggles `FLAGS2` bit 3; FLAGS bit 3 is set at every ask (letters, not keywords).
+  DELETE at the start is swallowed (start: `WORKSP`+1 for a string without `LINE`, else `WORKSP`); `"` is refused in a string without `LINE`. INPUT is told from INKEY$ by `FLAGX` bit 5 **and** the word at `(ERR_SP)` being `$0BE5`
+  (the bit stays set after `ON ERR` traps an error in an input wait): macro `ISINPUTSUB` in `lib.inc`, used by F2 and F4. `INKEY$ #n` gives the last key (no echo). `MOVE #n TO` a window is **J**
+  (bank F3 `mvpop`). Limits: no keywords, a bad number reports, scrolled-off text does not come back, the cursor in the last cell scrolls one character early, `OVER 1` leaves marks. The plan's
+  "none yet" for the other keys was kept. Not tried on a Pi 400.
 - **Windows (2026-12-01, bank 2):** `*window #n,left,top,width,height`, `*cls #n[,part]`, `*scroll #n,rows`,
-  `*pan #n,columns`; `PRINT #n` to a window. Details: `MACHINE_PLAN.md` 4.4 (B2) and the top of `bank-f2.asm`.
+  `*pan #n,columns`; `PRINT #n` to a window (and `INPUT #n`, step S2). Details: `MACHINE_PLAN.md` 4.4 (B2) and the top of `bank-f2.asm`.
 - **Channels (2026-12-01):** bank 0 runs channels of ours (`channels.inc`): output and input doors at `$3D03` and
   `$3D06`, a close door at `$13CD`, `CHANOPEN` (`$200C`) for other banks. Drivers live in any bank; their rules are
   at the top of `channels.inc`. Details: `MACHINE_PLAN.md` 4.7. **Every memory slot goes back to stock,** a

@@ -35,6 +35,10 @@ CSTRTA    equ $1407             ; CLOSE's table of letters
 CLOSEGOON equ $13D0             ; CLOSE after LD HL,CSTRTA (the close door is at $13CD): look the letter up
 ; System variables (Technical Manual).
 CHADD     equ $5C5D
+LASTK     equ $5C08             ; the last key pressed
+SV_FLAGS  equ $5C3B             ; bit 3: letters, not keywords; bit 5: a key has been pressed
+SV_FLAGS2 equ $5C6A             ; bit 3: CAPS LOCK
+KCUR      equ $5C5B             ; the editor's cursor
 FLAGX     equ $5C71             ; bit 5: INPUT is running
 FRAMES    equ $5C78             ; three bytes, low first: frames since start-up, counted by stock's interrupt
 STKEND    equ $5C65             ; the end of the calculator's stack: the next number goes here

@@ -2064,6 +2064,24 @@ mvpop:  push bc
         pop af
         pop bc
         ld c,a
+        ld a,b
+        cp MVS
+        jp nz,putvar
+        push bc
+        ld a,(hl)               ; a window is no source (J): it would give keys until BREAK
+        dec hl
+        ld l,(hl)
+        ld h,a                  ; HL = the stream's value
+        bit 7,h
+        jr nz,.nowin
+        ld de,(CHANS)
+        add hl,de
+        ld de,RECLETTER-1
+        add hl,de
+        ld a,(hl)
+        cp 'w'
+        jp z,refused
+.nowin: pop bc
         jp putvar
 .range: GOSTOCK REPORTB
 .closed: ld l,REPORTO

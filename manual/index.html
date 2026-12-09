@@ -68,6 +68,7 @@ nav.toc a{white-space:nowrap;margin-right:.6em}
 <a href="#w-print">PRINT</a>
 <a href="#w-list">LIST</a>
 <a href="#w-inputs">INPUT</a>
+<a href="#w-winput">INPUT # in a window</a>
 <a href="#w-cls">CLS</a>
 <a href="#w-colour">INK PAPER BRIGHT FLASH</a>
 <a href="#w-at">AT</a>
@@ -235,7 +236,7 @@ INK 200
 <p>Six windows can be open at once. A seventh stream: <b>J Invalid I/O device</b>. Asking again for a stream that is already a window gives it the new place (no extra window). Mode 0: <b>J Invalid I/O device</b> (the numbers are checked first, so a stream over 15 still gives <b>B</b>). <code>PRINT #n</code> to a stream that is not open, or after <code>*MODE</code> or <code>NEW</code> closed it: <b>O Invalid stream</b>.</p>
 <p>A window keeps its own colours and cursor. <code>PRINT #n</code> takes <code>INK</code>, <code>PAPER</code>, <code>FLASH</code>, <code>BRIGHT</code>, <code>INVERSE</code>, <code>OVER</code>, <code>AT</code>, <code>TAB</code>, comma and ENTER. <code>AT</code> outside the window: <b>B Integer out of range</b>.
 A full window scrolls on its own, with no "scroll?" (as on the QL).
-<code>INPUT #n</code> is not built: <b>J Invalid I/O device</b>.
+<code>INPUT #n</code> and <code>INKEY$ #n</code> work: see <a href="#w-winput">INPUT # in a window</a>.
 <code>NEW</code> and <code>*MODE</code> close windows. <code>RUN</code> and <code>CLEAR</code> keep them open (<code>LOAD</code> not run here).
 Printing to a window: 300 lines of 30 letters took 529 frames in mode 2 and 528 in mode 5 (<code>tests/scld2-window-speed.mjs</code>); it took 674 before step D4. These times were not measured on a Pi 400 (the Video from BASIC demo, which uses a window, ran there).
 In modes 3 to 6 the main screen's text and drawing (<code>PRINT</code>, <code>PLOT</code>, <code>DRAW</code>, <code>CIRCLE</code>, <code>CLS</code>) keep out of every open window: the chip draws nothing in its cells (tested).</p>
@@ -602,6 +603,15 @@ LIST</pre>
 <h3 id="w-inputs">INPUT and the editor</h3>
 <p>Work in 64 columns. The lower screen is 2 lines in every mode.</p>
 
+<h3 id="w-winput">INPUT # and INKEY$ # in a window</h3>
+<pre class="syn">INPUT #n;"Name? ";a$     INPUT #n;LINE a$     LET k$=INKEY$ #n</pre>
+<p>The prompt and your typing appear in the window, with <code>_</code> as the cursor. ENTER ends the line and moves to a new line; DELETE erases on the screen too and stops at the start; CAPS LOCK (CAPS SHIFT and 2) works. <code>STOP</code> (SYMBOL SHIFT and A) on an empty line gives <b>H STOP</b>. The lower screen stays empty. <code>INKEY$ #n</code> gives the last key pressed and shows nothing, so a program can read keys while it draws in the window.</p>
+<p><b>Limits.</b> Only letters, digits, signs and spaces are taken (codes 32 to 127): cursor keys, EDIT, EXTEND, GRAPHICS, the video keys and keywords do nothing, so there are no keywords in a line. A quote mark is refused in a string without <code>LINE</code>. A bad number reports (<b>2</b> or <b>C</b>); there is no retyping. Text that has scrolled out of the window does not come back when you DELETE. The cursor in the last cell of the last row scrolls the window one character early. With <code>OVER 1</code> in the window the cursor and DELETE leave marks. <code>MOVE #n TO</code> from a window is <b>J</b> (it would record keys until BREAK). Not tried on a Pi 400.</p>
+<pre>*MODE 2
+*WINDOW #4,2,2,20,6
+INPUT #4;"Name? ";a$
+PRINT #4;"Hello ";a$</pre>
+
 <h3 id="w-cls">CLS</h3>
 <p>Clears the screen of the current mode. It is the way to clear (the old <code>*ERASE</code> is gone). To clear a window use <a href="#cls"><code>*CLS #n</code></a>.</p>
 
@@ -653,7 +663,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <table>
 <tr><th>Report</th><th>When</th></tr>
 <tr><td>B Integer out of range</td><td>a value over 255 or below 0, a mode over 6, a stream over 15, a window outside the screen, a part over 4, <code>AT</code> outside a window, a <code>*DMA</code> number out of range or a copy past the end of a memory</td></tr>
-<tr><td>J Invalid I/O device</td><td>no SCLD 2, a bank not fitted or no added memory, a <code>*DMA</code> start in memory not fitted, a command used in mode 0, streams 0 to 3 for <code>*WINDOW</code>, a seventh window, a stream that is not an open window of ours, <code>INPUT #n</code> on a window, <code>*SAVE</code> screen in mode 0 or in modes 3 to 6</td></tr>
+<tr><td>J Invalid I/O device</td><td>no SCLD 2, a bank not fitted or no added memory, a <code>*DMA</code> start in memory not fitted, a command used in mode 0, streams 0 to 3 for <code>*WINDOW</code>, a seventh window, a stream that is not an open window of ours, <code>MOVE #n TO</code> a window, <code>*SAVE</code> screen in mode 0 or in modes 3 to 6</td></tr>
 <tr><td>O Invalid stream</td><td><code>PRINT #n</code> to a stream that is not open</td></tr>
 <tr><td>K Invalid color</td><td><code>INK</code> or <code>PAPER</code> above the mode's range</td></tr>
 <tr><td>8 End of file</td><td><code>*GET</code> from a bank <code>*PUT</code> has not filled</td></tr>
@@ -662,10 +672,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 </table>
 
 <h2 id="notyet">Not yet</h2>
-<ul>
-<li><code>INPUT #n</code> on a window.</li>
-<li><code>INKEY$ #n</code> on a window.</li>
-</ul>
+<p>Nothing is listed here now.</p>
 
 <h2 id="limits">Limits</h2>
 <ul>

@@ -1163,11 +1163,11 @@ cellat: push de
         ret
 
 ; ---- the driver ----------------------------------------------------------------------------------------------------
-; B = OPOUT (A = the character), OPIN or OPCLOSE; HL = the record (its two bytes: the window number).
+; B = OPOUT (A = the character), OPIN or OPCLOSE; HL = the record (its two bytes: the window number, and winput.inc's).
 driver: ld c,a
         ld a,b
         cp OPIN
-        jp z,refused            ; window input is not built
+        jp z,winin              ; winput.inc
         ld de,RECDATA
         add hl,de
         ld a,(hl)               ; the window
@@ -1941,6 +1941,7 @@ codeend:
 
         include "gate.inc"
         include "sprites.inc"   ; above the gate (the build checks the limit, $3C88)
+        include "winput.inc"    ; and this
         ASSERT $ <= $3C89
         ds $3D00-$, $FF
         INCBIN "../../roms/ts2068-0.rom", $3D00, $300   ; the stock font, at its stock address (CHARS + 256)

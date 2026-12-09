@@ -116,6 +116,23 @@ MARGIN    equ 128               ; room kept clear on each side of the stack poin
 ; through door 2 (RETURNDOOR) to `recover` in this bank. TRAPERR and UNTRAP lose HL and leave 4 words on the stack between
 ; them. At `recover` the report is in ERR_NR and the stack holds the old ERR_SP: tidy up (the stack balanced), then RERAISE.
 ERRSP     equ $5C3D
+; isinput: Z if INPUT is asking the channel: FLAGX bit 5, and the line editor's address on top of the error stack (the
+; bit stays set after ON ERR has trapped an error in an input wait). Loses A, HL.
+        MACRO ISINPUTSUB
+isinput:
+        ld a,(FLAGX)
+        cpl
+        and $20
+        ret nz
+        ld hl,(ERRSP)
+        ld a,(hl)
+        cp low EDERROR
+        ret nz
+        inc hl
+        ld a,(hl)
+        cp high EDERROR
+        ret
+        ENDM
 PRINTERAT equ 16                ; stream 3's value while it is on the printer (the P record's place in CHANS, plus 1)
         MACRO TRAPERR recover
         ld hl,(ERRSP)
