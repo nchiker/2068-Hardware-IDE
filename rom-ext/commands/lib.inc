@@ -116,6 +116,7 @@ MARGIN    equ 128               ; room kept clear on each side of the stack poin
 ; through door 2 (RETURNDOOR) to `recover` in this bank. TRAPERR and UNTRAP lose HL and leave 4 words on the stack between
 ; them. At `recover` the report is in ERR_NR and the stack holds the old ERR_SP: tidy up (the stack balanced), then RERAISE.
 ERRSP     equ $5C3D
+PRINTERAT equ 16                ; stream 3's value while it is on the printer (the P record's place in CHANS, plus 1)
         MACRO TRAPERR recover
         ld hl,(ERRSP)
         push hl

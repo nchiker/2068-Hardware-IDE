@@ -149,6 +149,8 @@ const TESTS = {
   'ram-disk': test(TYPED),
   'ram-disk-speed': test(TYPED),
   'open-speed': test(TYPED),
+  // Step S (docs/STEP_S_PLAN.md): LPRINT and LLIST into a file.
+  'print-file': test(TYPED),
   'tape-door-speed': test(TYPED),
   // Step N (docs/NETWORK_PLAN.md): the network part, registers $D0-$DF, with pretend hosts. No test reaches the internet.
   'net-part': test(TYPED),

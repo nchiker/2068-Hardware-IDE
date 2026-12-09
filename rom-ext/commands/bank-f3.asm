@@ -1612,6 +1612,7 @@ opendoor:
         ld d,(hl)
         ld a,d
         or e
+        call nz,printer
         jp nz,.busy             ; the stream is in use (K, S or P: stock allows it, ours does not): stock's own J
         ld a,ST_HANDLE
         call getreg
@@ -1714,6 +1715,17 @@ opendoor:
 .web:   PUSHC NETOPEN           ; on to bank F4 for good, HL = the text, C = its length, the stack as it is
         PUSHC 4
         jp tobank
+; In: DE = the stream's value, HL = its entry + 1. Z if it is stream 3 still on the printer (step S: LPRINT into a file).
+printer:
+        ld a,l
+        cp low (STRMS+13)
+        ret nz
+        ld a,e
+        cp PRINTERAT
+        ret nz
+        ld a,d
+        or a
+        ret
 ; The program's chosen handle back.
 putback:
         ld b,SAVEDSTR

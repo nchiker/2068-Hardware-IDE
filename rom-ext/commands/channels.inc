@@ -131,7 +131,7 @@ chanfree:
 
 ; At CHANOPEN (a far call from any bank): put stream A (0-15) onto a new channel of ours. C = its letter, B = the
 ; driver's bank, DE = the driver, HL = the driver's two bytes. A stream already on a channel of ours is closed first
-; (its driver is told); one on K, S or P, or on a Timex bank's channel, is refused ("J Invalid I/O device").
+; (its driver is told); one on K, S or P, or on a Timex bank's channel, is refused ("J Invalid I/O device"), but stream 3 still on the printer.
 chanopen:
         push hl                 ; the driver's two bytes
         push de                 ; the driver
@@ -149,7 +149,16 @@ chanopen:
         ld a,d
         or e
         jr z,.free
-        bit 7,d
+        ld a,l                  ; stream 3 still on the printer: it may go to a file (step S); HL = its entry + 1
+        cp low (STRMS+13)
+        jr nz,.used
+        ld a,e
+        cp PRINTERAT
+        jr nz,.used
+        ld a,d
+        or a
+        jr z,.free
+.used:  bit 7,d
         jp nz,refused
         ld hl,(CHANS)
         add hl,de

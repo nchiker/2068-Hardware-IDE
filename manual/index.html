@@ -330,6 +330,12 @@ PRINT PEEK 40000</pre>
 <h3 id="open">OPEN # and CLOSE #</h3>
 <pre class="syn">OPEN #n,"c:name"      OPEN #n,"c:+name"      CLOSE #n</pre>
 <p>Stock's own words. A name that starts <code>c:</code> is a file: it is read if it exists, otherwise made; <code>c:+name</code> adds to the end. <code>.TAP</code> is added when the name has no dot, so <code>c:log</code> is <code>LOG.TAP</code> (<code>ERASE "c:log"</code> finds it). Then <code>PRINT #n</code>, <code>INPUT #n</code> and <code>LIST #n</code> use the file. A file open for reading gives <b>J</b> to <code>PRINT #</code>, one open for writing gives <b>J</b> to <code>INPUT #</code>; the end of a file gives <b>8 End of file</b>; a full disk gives <b>4</b>; a stream that is open gives <b>O</b>. Three files at most. BREAK is CAPS SHIFT and SPACE. <code>NEW</code> closes a file and loses what it had not yet written; <code>CLOSE #n</code> saves it. The Files on c: demo ran on a Pi 400; the limits above were not tried there.</p>
+<p><b>Printing to a file.</b> <code>OPEN #3,"c:+log"</code> sends <code>LPRINT</code> and <code>LLIST</code> into the file (<code>m:</code> too, and <code>n:2</code> to another machine) until <code>CLOSE #3</code> gives the printer back. Close it: <code>NEW</code> leaves 0 bytes. Use the <code>+</code>: without it a file that exists opens for reading and <code>LPRINT</code> gives <b>J</b>. The file holds the 2068's own codes (a keyword is one byte), so a PC will not read it as text; <code>MOVE "c:log" TO #2</code> shows it. <code>COPY</code> still goes to the printer. After <code>OPEN #3,"s"</code> use <code>CLOSE #3</code> first. Not tried on a Pi 400.</p>
+<pre>OPEN #3,"c:+log"
+LPRINT "HELLO"
+LLIST
+CLOSE #3
+MOVE "c:log" TO #2</pre>
 <pre>OPEN #4,"c:log"
 PRINT #4;"HELLO"
 CLOSE #4
@@ -365,6 +371,11 @@ SAVE "n:2"   LOAD "n:1"   MOVE "c:name" TO "n:2"             FORMAT "n:";5</pre>
 <p>In the second, before or after:</p>
 <pre>OPEN #4,"n:1": INPUT #4;LINE a$: PRINT a$</pre>
 <p><b>Lines.</b> A line goes at ENTER and is kept at the other end until read, so either side may be typed first. <code>INPUT #</code> waits for one. After the sender's <code>CLOSE #</code> the next <code>INPUT #</code> reports <b>8 End of file</b>. One stream works both ways. <code>n:0</code> is everyone.</p>
+<p><b>Without waiting.</b> <code>INKEY$ #n</code> gives one character of what has come, or <code>""</code> at once (also for <code>w:</code>), so a game can go on while it listens. Nothing to read and an end mark both give <code>""</code>. Not tried on a Pi 400.</p>
+<pre>10 OPEN #4,"n:1"
+20 LET k$=INKEY$ #4
+30 IF k$&lt;>"" THEN PRINT k$;
+40 GO TO 20</pre>
 <p><b>Programs.</b> <code>SAVE "n:2"</code> sends and <code>LOAD "n:1"</code> receives, as with a tape: <code>LINE</code>, <code>CODE</code>, <code>DATA</code>, <code>SCREEN$</code>, <code>VERIFY</code> and <code>MERGE</code> work. <code>LOAD</code> waits until a program comes. <code>MOVE "c:game" TO "n:2"</code> sends a whole file, so a game with several parts loads with one <code>LOAD "n:1"</code>. A program may be up to 64K. A <code>LOAD</code> that does not fit what was sent, such as <code>LOAD "n:1" CODE</code> when a BASIC program came, uses it up and gives <b>R Tape loading error</b>. <code>SAVE ... CODE</code> of ROM addresses sends what is paged in at the time: see <code>c:</code> files.</p>
 <p><b>What is kept.</b> From up to four machines: 4K of lines and one program each; a new program replaces one not yet loaded. When full, the sender waits. Of lines sent to everyone only the newest are kept (1K each). <code>NEW</code> keeps it; Reset, unticking Network and anything that restarts the machine empty it. <code>FORMAT "n:";5</code> chooses your number (1 to 64) until Reset.</p>
 <p><b>Reports.</b> Nobody has that number (after about 3 s), Network off, a taken number, <code>SAVE "n:0"</code>: <b>J Invalid I/O device</b>. <code>CLOSE #</code> reports <b>J</b> too when its last line or end mark did not arrive: type it again to close the stream. Too long: <b>4 Out of memory</b>. <code>FORMAT "n:";65</code>: <b>B Integer out of range</b>. Stop a wait with CAPS SHIFT and SPACE (SPACE alone does for <code>SAVE</code> and <code>LOAD</code>): <b>D</b>.</p>
@@ -626,7 +637,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <p>Sends the screen to the printer. It prints stock memory, which holds none of the 64-column text. The printer stays 32 columns wide. In modes 3 to 6 it ends with no report; what it prints was not checked (no printer in the test). Not to be confused with <a href="#copy"><code>*COPY</code></a>.</p>
 
 <h3 id="w-lprint">LPRINT</h3>
-<p>As stock. The printer is 32 columns wide in every mode.</p>
+<p>As stock. The printer is 32 columns wide in every mode. <code>OPEN #3,"c:+log"</code> sends it into a file instead: see <a href="#open">OPEN #</a>.</p>
 
 <h3 id="w-move">FORMAT</h3>
 <p>As stock. <code>MOVE "put"</code>, <code>MOVE "get"</code>, <code>FORMAT "mode",2</code> and <code>FORMAT "colour",1</code> were used in an earlier changed ROM. Now they give <b>J Invalid I/O device</b>, in every mode, exactly as on the stock ROM (both were run). <code>ERASE "screen"</code> is refused when typed, also as on stock. They are replaced by <code>*PUT</code>, <code>*GET</code>, <code>*MODE</code>, <code>*PALETTE</code> and <code>CLS</code>. <code>ERASE</code> and <code>MOVE</code> are described above; <code>FORMAT</code> with a drive was not run.</p>

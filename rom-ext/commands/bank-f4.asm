@@ -221,6 +221,22 @@ nopen:  push af
         scf
         ret
 
+; Z if INPUT is asking: FLAGX bit 5, and the line editor's address on top of the error stack (the bit stays set after
+; ON ERR has trapped an error in an input wait). Loses A, HL.
+isinput:
+        ld a,(FLAGX)
+        cpl
+        and $20
+        ret nz
+        ld hl,(ERRSP)
+        ld a,(hl)
+        cp low EDERROR
+        ret nz
+        inc hl
+        ld a,(hl)
+        cp high EDERROR
+        ret
+
 ; ---- OPEN #n,"w:address" and "n:number" ---------------------------------------------------------------------------------
 ; From bank F3's OPEN door: HL = the text, C = its length (3 or more); on the stack the four registers the door saved,
 ; then the stream's place in STRMS. A stream already in use: stock's O (its own OPEN # report). A fourth web stream: J.
@@ -232,11 +248,28 @@ openweb:
         inc hl
         ld d,(hl)               ; DE = the stream's place
         ex de,hl
-        ld a,(hl)
+        ld e,(hl)
         inc hl
-        or (hl)
+        ld d,(hl)               ; DE = its value, HL = its entry + 1
+        ld a,d
+        or e
+        jr z,.isfree
+        ld a,l                  ; stream 3 still on the printer takes "n:" (step S: LPRINT to another machine)
+        cp low (STRMS+13)
+        jp nz,.stockp
+        ld a,e
+        cp PRINTERAT
+        jp nz,.stockp
+        ld a,d
+        or a
+        jp nz,.stockp
         pop hl
+        ld a,(hl)
+        or $20
+        cp 'n'
         jp nz,.stock
+        push hl
+.isfree: pop hl
         call fitted
         jp nz,.nodev
         ld a,(hl)
@@ -324,6 +357,7 @@ openweb:
         RERAISE
 .nodev: ld l,REPORTJ
         GOSTOCK RAISE
+.stockp: pop hl
 .stock: pop hl
         pop de
         pop bc
@@ -349,7 +383,7 @@ netdrv: ld c,a
         ld a,d
         out (DATA),a
         call nfinish
-        jr c,.fail
+        jp c,.fail
         jp nrest
 .close: call nsave              ; a link sends what is left and its end mark. Not delivered (J), or BREAK (D): the
         ld a,e                  ; report, and the stream stays; CLOSE # again closes it without a word
@@ -366,6 +400,8 @@ netdrv: ld c,a
 .in:    call nsave
         ld a,e
         call nchoose
+        call isinput
+        jr nz,.look             ; INKEY$ and MOVE: what is there now, or "none yet" (step S)
 .more:  call nwaitd
         jr c,.fail
         call ncheck
@@ -379,6 +415,30 @@ netdrv: ld c,a
         ld a,NC_RECEIVE         ; a link: ask for what has come
         call ncmd
         jr .more
+; Not INPUT. No waiting for BUSY: a RECEIVE with nothing there yet keeps the handle BUSY until something comes, and
+; what comes is found by the next ask. The part ends such a RECEIVE when the program writes to the handle or closes it.
+.look:  call .got
+        ld a,NC_RECEIVE
+        call ncmd
+        call .got
+        call nrest
+        xor a                   ; no carry, zero: none yet
+        ret
+; Anything to give? Goes to .have, .eof or .fail with this call's return dropped; else returns.
+.got:   call ncheck
+        jr c,.gfail
+        call navail
+        jr nz,.ghave
+        ld a,NET_STAT
+        call getreg
+        bit B_END,a
+        ret z
+        pop hl
+        jr .eof
+.ghave: pop hl
+        jr .have
+.gfail: pop hl
+        jr .fail
 .have:  ld a,NET_DATA
         out (SELECT),a
         in a,(DATA)

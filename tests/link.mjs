@@ -7,6 +7,7 @@ import { machineFor, PRESETS } from '../core/config.js';
 import { createWebHost } from '../app/web-host.js';
 import { createLinkHost, createNetHost, unpack, TYPE, TEXT_ROOM } from '../app/link-host.js';
 import { createMemoryDisk } from '../core/storage-part.js';
+import { PENDING } from '../core/net-part.js';
 import { createPretendLan } from './net-lib.mjs';
 import { run, chord, type, text, hold, release, videoRom } from './commands-lib.mjs';
 import { ENTER } from './rom-compare/keymap.mjs';
@@ -453,6 +454,106 @@ const readLines = (h, link) => {
   }
   const s = await enter(a.m, '{PRINT} #4;"x"');
   check('... and the sender finds nobody: J', /^J /.test(last(s)), s);
+  leaveAll();
+}
+{ // Step S1 (docs/STEP_S_PLAN.md): INKEY$ #n does not wait. PRINT #, CLOSE # and INPUT # straight after an empty one.
+  const lan = createPretendLan();
+  const a = await station(lan), b = await station(lan);
+  await enter(a.m, '{OPEN #}4,"n:2"');
+  await enter(b.m, '{OPEN #}4,"n:1"');
+  const ask = '{LET} k$={INKEY$} #4: {PRINT} "[";k$;"]";{LEN} k$';
+  let s = await enter(b.m, ask);
+  check('INKEY$ #4 with nothing sent: "" at once', /\[\]0/.test(s) && OK.test(last(s)), s);
+  look('empty INKEY$ #4', b.m);
+  s = await enter(b.m, `${ask}: {PRINT} #4;"yo": {PRINT} "sent"`);
+  check('PRINT #4 straight after an empty INKEY$ #4: sent, 0 OK', /sent/.test(s) && OK.test(last(s)), s);
+  s = await enter(a.m, '{INPUT} #4;{LINE} r$: {PRINT} "=";r$');
+  check('... and it arrives', /=yo/.test(s), s);
+  s = await enter(b.m, `{PRINT} #4;"ha";: ${ask}: {PRINT} #4;"lf";: ${ask}: {PRINT} #4;"!"`);
+  check('a half-written line is not lost by an empty INKEY$ #4', OK.test(last(s)), s);
+  s = await enter(a.m, '{INPUT} #4;{LINE} r$: {PRINT} "=";r$');
+  check('... the whole line arrives', /=half!/.test(s), s);
+  await enter(b.m, '10 {LET} k$={INKEY$} #4: {IF} k$="" {THEN} {GO TO} 10');
+  await enter(b.m, '20 {PRINT} {CODE} k$;".";: {IF} {CODE} k${<>}13 {THEN} {GO TO} 10');
+  await start(b.m, '{RUN}');
+  check('a loop on INKEY$ #4 goes on running', !reported(b.m), text(b.m));
+  await enter(a.m, '{PRINT} #4;"HI"');
+  s = await finish(b.m);
+  check('... and takes H, I and ENTER, one a call', /72\.73\.13\./.test(s) && OK.test(last(s)), s);
+  look('INKEY$ loop', b.m);
+  // A part that answers late: nothing for the first 40 looks although the line is there.
+  const real = b.net.receive;
+  let late = 40;
+  b.net.receive = (link, n) => (late-- > 0 ? PENDING : real(link, n));
+  await enter(a.m, '{PRINT} #4;"K"');
+  s = await enter(b.m, '{CLS} : {RUN}');
+  check('a part that answers late: the loop still gets the line', /75\.13\./.test(s) && OK.test(last(s)) && late <= 0, `${s} ${late}`);
+  late = 1e9;
+  s = await enter(b.m, `${ask}: {PRINT} #4;"during"`);
+  check('PRINT #4 while the part has not answered: 0 OK', OK.test(last(s)), s);
+  s = await enter(b.m, `${ask}: {CLOSE #}4`);
+  check('CLOSE #4 straight after an empty INKEY$ #4: 0 OK, the handle free', OK.test(last(s)) && handlesOpen(b) === 0, `${s} ${handlesOpen(b)}`);
+  b.net.receive = real;
+  // INPUT # still waits, also after an empty INKEY$ #; an end mark read by INKEY$ # gives "".
+  await enter(a.m, '{INPUT} #4;{LINE} r$: {INPUT} #4;{LINE} r$');
+  await enter(b.m, '{NEW}');
+  await enter(b.m, '{OPEN #}4,"n:1"');
+  await start(b.m, `${ask}: {INPUT} #4;{LINE} w$: {PRINT} "got ";w$`);
+  check('INPUT #4 after an empty INKEY$ #4 waits', !reported(b.m), text(b.m));
+  await enter(a.m, '{PRINT} #4;"now": {CLOSE #}4');
+  s = await finish(b.m);
+  check('... and gets the line', /got now/.test(s) && OK.test(last(s)), s);
+  s = await enter(b.m, `{PAUSE} 20: ${ask}`);
+  check('INKEY$ #4 reading the end mark: ""', /\[\]0/.test(s) && OK.test(last(s)), s);
+  s = await enter(b.m, `${ask}: {PRINT} #4;"x";`);
+  check('... and PRINT #4 after it does not wait', OK.test(last(s)), s);
+  leaveAll();
+}
+{ // INKEY$ # after ON ERR trapped an error inside INPUT # (FLAGX stays set), and MOVE from a stream waits as before.
+  const lan = createPretendLan();
+  const a = await station(lan), b = await station(lan);
+  await enter(a.m, '{OPEN #}4,"n:2": {PRINT} #4;"one": {CLOSE #}4');
+  await enter(b.m, '5 {ON ERR} {GO TO} 100');
+  await enter(b.m, '10 {OPEN #}4,"n:1": {INPUT} #4;{LINE} a$: {INPUT} #4;{LINE} a$');
+  await enter(b.m, '100 {ON ERR} {RESET} : {LET} k$={INKEY$} #4: {PRINT} "after[";k$;"]"');
+  let s = await enter(b.m, '{RUN}');
+  check('INKEY$ #4 after ON ERR trapped 8 End of file: "" at once', /after\[\]/.test(s) && OK.test(last(s)), s);
+  await enter(b.m, '{NEW}');
+  await enter(b.m, '{OPEN #}4,"n:1"');
+  await start(b.m, '{MOVE} #4 {TO} #2');
+  check('MOVE #4 TO #2 waits', !reported(b.m), text(b.m));
+  await enter(a.m, '{OPEN #}4,"n:2": {PRINT} #4;"moved"');
+  for (let f = 0; f < 200; f++) { frame(b.m); await sleep(1); }
+  s = await brk(b.m);
+  check('... shows what comes, and BREAK stops it: D', /moved/.test(s) && /D BREAK/.test(s), s);
+  s = await enter(b.m, '{PRINT} #4;"after break"');
+  check('... PRINT #4 then works', OK.test(last(s)), s);
+  leaveAll();
+}
+{ // LPRINT to another machine: OPEN #3,"n:2".
+  const lan = createPretendLan();
+  const a = await station(lan), b = await station(lan);
+  let s = await enter(a.m, '{OPEN #}3,"n:2": {LPRINT} "by lprint": {CLOSE #}3: {LPRINT} "paper"');
+  check('OPEN #3,"n:2": LPRINT: CLOSE #3, then LPRINT to paper: 0 OK', OK.test(last(s)), s);
+  s = await enter(b.m, '{OPEN #}4,"n:1": {INPUT} #4;{LINE} a$: {PRINT} "=";a$');
+  check('... the other machine reads the line', /=by lprint/.test(s), s);
+  leaveAll();
+}
+{ // Speed: what one empty INKEY$ #4 costs.
+  const lan = createPretendLan();
+  const a = await station(lan);
+  await enter(a.m, '{OPEN #}4,"n:2"');
+  const timed = async (expr) => {
+    await enter(a.m, `10 {FOR} i=1 {TO} 200: {LET} k$=${expr}: {NEXT} i: {POKE} 60000,1`);
+    a.m.memory.ram[60000] = 0;
+    type(a.m, '{RUN}'); chord(a.m, ENTER);
+    let n = 12;
+    while (a.m.memory.ram[60000] !== 1 && n < 3000) { run(a.m, 1); n++; }
+    return n;
+  };
+  const withStream = await timed('{INKEY$} #4'), plain = await timed('""');
+  check('200 empty INKEY$ #4 finish', withStream < 3000, String(withStream));
+  console.log(`  one empty INKEY$ #4: about ${((withStream - plain) * 1000 / 60.1145 / 200).toFixed(1)} ms over LET k$=""`);
   leaveAll();
 }
 done();

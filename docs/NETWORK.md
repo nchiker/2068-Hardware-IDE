@@ -29,6 +29,8 @@ demo has run between this computer and the Pi 400 over Wi-Fi (2026-12-08; "Demo 
 |---|---|
 | `CAT "n:"` | the machines there now, and this one's number (a second of listening) |
 | `OPEN #4,"n:2"` | a line to machine 2, both ways: `PRINT #4` sends a line, `INPUT #4;LINE a$` takes one |
+| `LET k$=INKEY$ #4` | one character of what has come, or `""` at once: a program can do other work meanwhile |
+| `OPEN #3,"n:2"` | `LPRINT` and `LLIST` go to machine 2 until `CLOSE #3` |
 | `OPEN #4,"n:0"` | everyone: `PRINT #4` sends to all, `INPUT #4` takes only what was sent to all |
 | `SAVE "n:2"`, `LOAD "n:1"` | send and receive a program (`CODE`, `DATA`, `SCREEN$`, `VERIFY`, `MERGE` as with tape) |
 | `MOVE "c:game" TO "n:2"` | send a whole file from `c:` or `m:`, all its parts |
@@ -133,7 +135,8 @@ a zero inside an address refuses it; in text mode a last line with no end of lin
 
 A link is used so: write the number's digits, then OPEN_LINK; bytes written are the message, and ENTER sends a text
 one (SEND sends a program); RECEIVE brings what has come, and only while the program is looking (so a `BREAK` takes
-nothing out of the mailbox). Link text is converted as web text is, but bytes over 127 are the other 2068's own
+nothing out of the mailbox). A byte written to the link, a SEND or a CLOSE ends a RECEIVE that is still waiting (BUSY
+ends with it; step S1: so `PRINT #` after an empty `INKEY$ #` does not wait). Link text is converted as web text is, but bytes over 127 are the other 2068's own
 characters and stay, and the comma of `PRINT` is a space. DROP gives up what was not sent and keeps the link.
 
 **Host** (page code now; the bridge and the FPGA's helper later): listed at the top of `core/net-part.js`; each call

@@ -85,6 +85,13 @@ no prefix is the tape and cannot be changed; `m:` is the RAM disk (E6, below). *
   a fourth file is **J** (handles 0-2 for streams, 3 is the tape door's); `OPEN` on a stream open to K, S or P is **J** (stock would reopen it). Channel letter `F`; the driver is bank 3's `strdrv` (it raises its own
   reports after the gate leaves: the plan's F0 "error, code n" path was not built). `NEW` closes the handle and loses what was not yet flushed; `*mode` with files open leaves them open; `LIST #n` stores keyword tokens, not text.
   Names of length 0 or 2 and over go through the door, one-letter names do not (stock's J). No `c:` name: stock's J.
+- **Printing to a file (step S1) [T `tests/print-file.mjs`, `tests/link.mjs`].** `OPEN #3,"c:+log"` (also `m:`, and `n:2`) is
+  taken while stream 3 is still on the printer; `LPRINT` and `LLIST` then go there, and `CLOSE #3` writes the file and
+  gives the printer back. Use `+`: a file that exists, without it, opens for reading and `LPRINT` is **J**. **Close it**
+  (`NEW` leaves 0 bytes). An error or `CLEAR` leaves it open. The file holds 2068 codes (keywords one byte, `TAB` three,
+  ENTER 13), not PC text. `COPY` still goes to the printer. It uses one of the three file streams. Streams 0-2, and
+  stream 3 after `OPEN #3,"s"`, stay **J**. 100 lines of 19 characters to `m:`: 117 frames (about 19.5 ms a line,
+  simulator). Not tried on a Pi 400.
 - **`MOVE` (E5).** `MOVE "c:a" TO "c:b"`, `MOVE "c:a" TO #n`, `MOVE #n TO "c:b"`, `MOVE #n TO #m` copy until the end of the source; onto a file that exists replaces it; tape and `t:` are **J**; a closed stream is **O**;
   a stream over 15 is **B**; an incomplete `MOVE` (no `TO`) is stock's own error, cursor and all. Stock refuses these (its syntax wants a comma), so they come by the plain words' error door. File to file goes 256
   bytes at a time (one at a time when the machine stack is deep); the rest one byte at a time. A `MOVE` that fails leaves the destination file as it was. 16K `c:` to `c:` takes 8 frames; 2,000 characters by `PRINT #4` take 112 frames (the screen 386).
@@ -105,6 +112,11 @@ error uses `TRAPERR` (`lib.inc`): `ERR_SP` points at a frame that returns throug
 rules are in `NETWORK.md`. Bank F3 reads them and bank F4 does them. The routines that make a `.TAP` file into a tape
 (header, data, skip, verify) are one copy, `rom-ext/commands/tapefile.inc`, assembled into F3 for `c:`/`m:` and into F4
 for `n:` with that part's data and XOR registers.
+
+**`INKEY$ #n` on `n:` and `w:` (step S1)** gives `""` at once when nothing has come, one character a call otherwise
+(an empty one costs about 0.3 ms more than `LET k$=""`, simulator). An end mark read this way gives `""` and is used up. `INPUT #` and `MOVE` wait as
+before. The driver knows `INPUT` by `FLAGX` bit 5 and the editor's address (`$0BE5`) on top of the error stack. Not
+tried on a Pi 400.
 
 ## The plain words CAT and ERASE (step E3, last part; owner's decision 17, 2026-12-04) **[T `tests/plain-words.mjs`, 35 checks]**
 `CAT`, `CAT "c:"`, `ERASE "c:name"` or `ERASE "c:"+a$` typed as they are (no `*`, no comma), alone, in a program line, in a line of several statements, after

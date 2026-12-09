@@ -398,4 +398,17 @@ for (const [what, name, limits] of [['silence', 'never', { silenceMs: 50 }], ['s
   const r = await enter(bare, '{OPEN #}4,"w:pretend.example/hello.txt"');
   check('no network part: J', /J Invalid I\/O/.test(r), r);
 }
+{ // Step S1: INKEY$ #4 on a web stream: a character, or "" at once while nothing has come.
+  const { m } = fresh();
+  await enter(m, '{OPEN #}4,"w:pretend.example/hello.txt"');
+  let s = await enter(m, '{PRINT} {INKEY$} #4;{INKEY$} #4;"."');
+  check('INKEY$ #4 twice gives the first two characters', /HE\./.test(s) && OK.test(last(s)), s);
+  // A host that gives a web file in pieces (as a Pi's helper might): two bytes, then nothing.
+  const slow = createPretendWeb({ 'a.example/s': 'ONE' }, { stallAfter: 1, piece: 2 });
+  const part = machineFor({ ...PRESETS[0].slots, memory: 'plus-128k' }, { home: homeRom, ex: exRom, video: videoRom }, { commandRom: rom, netHost: slow });
+  run(part, 200); chord(part, ENTER); run(part, 20);
+  await enter(part, '{OPEN #}4,"w:a.example/s"');
+  s = await enter(part, '{PRINT} {INKEY$} #4;{INKEY$} #4;"[";{LEN} {INKEY$} #4;"]"');
+  check('INKEY$ #4 while the rest has not come: "" at once', /ON\[0\]/.test(s) && OK.test(last(s)), s);
+}
 done();

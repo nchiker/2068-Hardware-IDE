@@ -25,6 +25,7 @@ X_CALC    equ $134E             ; reset the calculator's stack and memory pointe
 CLASS5GO  equ $25D6             ; CAT's, FORMAT's, MOVE's and ERASE's class 5 routines after LD B,token
 IOERRAT   equ $146E             ; OPCHAN's RST 8 "Invalid I/O device" (the OPEN door)
 RAISE     equ $0055             ; report L (stock's error handler, after it has read the number)
+EDERROR   equ $0BE5             ; the line editor's error address: on top of the error stack while it waits
 ; Channels (docs/MACHINE_PLAN.md 2.9): bank 0's channel code.
 INSERT    equ $12BB             ; make BC bytes of room at HL, moving what is there up and the pointers with it
 NEXTREC   equ $1720             ; stock's RECLEN: HL = a variable (or line): DE = the next one, BC = this one's length; HL kept
@@ -34,6 +35,7 @@ CSTRTA    equ $1407             ; CLOSE's table of letters
 CLOSEGOON equ $13D0             ; CLOSE after LD HL,CSTRTA (the close door is at $13CD): look the letter up
 ; System variables (Technical Manual).
 CHADD     equ $5C5D
+FLAGX     equ $5C71             ; bit 5: INPUT is running
 FRAMES    equ $5C78             ; three bytes, low first: frames since start-up, counted by stock's interrupt
 STKEND    equ $5C65             ; the end of the calculator's stack: the next number goes here
 RAMTOP    equ $5CB2             ; the last byte of BASIC's memory (the stock room check is against it)

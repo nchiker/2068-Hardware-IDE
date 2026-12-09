@@ -15,7 +15,8 @@
 //   3 OPEN_LINK (lines of text, both ways), 10 OPEN_FILE_LINK (a program): the address is the other machine's number in
 //     digits, 0 = all (a program cannot go to all). Bytes written are the message; a CR written to a text link sends it.
 //   4 SEND: the message written is complete.  5 RECEIVE: bring what has come (a text link: the next piece; a program:
-//     the next program, whole). BUSY until it is there; it is only looked for while the program looks.
+//     the next program, whole). BUSY until it is there; it is only looked for while the program looks. A byte written to
+//     the link, a SEND or a CLOSE ends a RECEIVE that is still waiting.
 //   6 CLOSE (a link first sends what is left and its end mark: BUSY meanwhile. If they do not arrive, the error stays and
 //     the link stays open: the next CLOSE, with nothing written in between, just closes it).  7 ABORT (give up whatever the handle is
 //     doing and forget its address; never an error).  8 LIST: this machine's number, then the others'.
@@ -214,7 +215,7 @@ export function createNetPart(host = createOffNet()) {
     [NET_COMMAND.openFileLink]: (h) => openLink(h, true),
     [NET_COMMAND.send]: (h) => {
       if (h.state !== 'link' || h.tx) h.err = NET_ERROR.state;
-      else { host.send(h.link); h.tx = 'send'; }
+      else { host.send(h.link); h.tx = 'send'; h.wanting = false; }
     },
     [NET_COMMAND.receive]: (h) => {
       if (h.state === 'link') { h.wanting = true; if (!h.file) h.ended = false; }
@@ -257,6 +258,7 @@ export function createNetPart(host = createOffNet()) {
     if (h.state === 'link') {
       if (h.err) return;
       if (h.tx) { h.err = NET_ERROR.state; return; }
+      h.wanting = false;                                              // writing ends a RECEIVE still waiting
       if (!host.push(h.link, value)) { h.err = NET_ERROR.tooBig; host.drop(h.link); return; }
       h.closeFailed = false;                                          // something new to send
       h.xor ^= value;
