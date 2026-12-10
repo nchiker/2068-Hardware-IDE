@@ -4,7 +4,7 @@ New BASIC commands with the **stock ROM unchanged**. In the lab: **ROM → Class
 and the SCLD 2 by itself). Design: `FOUNDATIONS.md`. **[T]** = tested in the simulator. **Nothing has run on a
 Pi 400 or been designed in an FPGA.**
 
-## The commands (names are Claude's choice in this step; the owner may change them)
+## The commands
 | Command | Does | Bank |
 |---|---|---|
 | `*PUT n` | copy the stock screen (6,912 bytes) into added-memory bank n (by the DMA since step M) | 0 |
