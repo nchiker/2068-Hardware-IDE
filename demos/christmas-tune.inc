@@ -108,24 +108,31 @@ roots_at:
         ASSERT roots_at-harmony == STEPS
 
 ; ---- the accompaniment: a chord a bar (C, F, G and D minor) ----
-; the bass is added to the root at each step of the bar: root, root, root + an octave, root + an octave
+; the bass is added to the root: the root on the first beat, its fifth on the third (a slow boom, not a run of octaves)
 rC      equ oct3+_c
 rF      equ oct3+_f
 rG      equ oct2+_g
 rD      equ oct3+_d
-basspat: db 0,255,12,255, 0,255,12,255
-; bars 0-15 Jingle Bells: C C C C F C C G, C C C C F C G C. 16-21 and 22-27 We Wish You: C Dm G C G C. 28-31 the tag: C C C C
-roots:  db rC,rC,rC,rC, rF,rC,rC,rG,  rC,rC,rC,rC, rF,rC,rG,rC
-        db rC,rD,rG,rC, rG,rC,         rC,rD,rG,rC, rG,rC,         rC,rC,rC,rC
+basspat: db 0,255,255,255, 7,255,255,255
+; the chord of each bar (chosen to sit under the tune and its harmony): bars 0-15 Jingle Bells: C C C C F C C G, C C C C F C G C.
+; 16-27 We Wish You: F Dm G C Dm C, F Dm G C Dm C. 28-31 the tag: C C C C
+roots:  db rC, rC, rC, rC, rF, rC, rC, rG
+        db rC, rC, rC, rC, rF, rC, rG, rC
+        db rF, rD, rG, rC, rD, rC, rF, rD
+        db rG, rC, rD, rC, rC, rC, rC, rC
 ; the two notes of the chord (chip 1 tones B and C): C = E G, F = A C, G = B D, Dm = A D
-chordlo: db oct4+_e,oct4+_e,oct4+_e,oct4+_e, oct3+_a,oct4+_e,oct4+_e,oct3+_b,  oct4+_e,oct4+_e,oct4+_e,oct4+_e, oct3+_a,oct4+_e,oct3+_b,oct4+_e
-         db oct4+_e,oct3+_a,oct3+_b,oct4+_e, oct3+_b,oct4+_e,                  oct4+_e,oct3+_a,oct3+_b,oct4+_e, oct3+_b,oct4+_e,                  oct4+_e,oct4+_e,oct4+_e,oct4+_e
-chordhi: db oct4+_g,oct4+_g,oct4+_g,oct4+_g, oct4+_c,oct4+_g,oct4+_g,oct4+_d,  oct4+_g,oct4+_g,oct4+_g,oct4+_g, oct4+_c,oct4+_g,oct4+_d,oct4+_g
-         db oct4+_g,oct4+_d,oct4+_d,oct4+_g, oct4+_d,oct4+_g,                  oct4+_g,oct4+_d,oct4+_d,oct4+_g, oct4+_d,oct4+_g,                  oct4+_g,oct4+_g,oct4+_g,oct4+_g
+chordlo: db oct4+_e, oct4+_e, oct4+_e, oct4+_e, oct3+_a, oct4+_e, oct4+_e, oct3+_b
+        db oct4+_e, oct4+_e, oct4+_e, oct4+_e, oct3+_a, oct4+_e, oct3+_b, oct4+_e
+        db oct3+_a, oct3+_a, oct3+_b, oct4+_e, oct3+_a, oct4+_e, oct3+_a, oct3+_a
+        db oct3+_b, oct4+_e, oct3+_a, oct4+_e, oct4+_e, oct4+_e, oct4+_e, oct4+_e
+chordhi: db oct4+_g, oct4+_g, oct4+_g, oct4+_g, oct4+_c, oct4+_g, oct4+_g, oct4+_d
+        db oct4+_g, oct4+_g, oct4+_g, oct4+_g, oct4+_c, oct4+_g, oct4+_d, oct4+_g
+        db oct4+_c, oct4+_d, oct4+_d, oct4+_g, oct4+_d, oct4+_g, oct4+_c, oct4+_d
+        db oct4+_d, oct4+_g, oct4+_d, oct4+_g, oct4+_g, oct4+_g, oct4+_g, oct4+_g
         ASSERT $-chordhi == STEPS/8
         ASSERT chordhi-chordlo == STEPS/8 && chordlo-roots == STEPS/8
-; ---- the drums, the sleigh bells' beat: 1 soft kick, 2 jingle, 3 a small bell ----
-beat:   db 1,3,2,3, 1,3,2,3
+; ---- the drums, the sleigh bells' beat: 1 soft kick, 2 jingle, 3 a small bell, on the beats only ----
+beat:   db 1,0,3,0, 2,0,3,0
 fill:   db 1,3,2,3, 2,2,2,2
 ; noise period, volume, how much it falls each frame
 kit:    db 31,12,3
