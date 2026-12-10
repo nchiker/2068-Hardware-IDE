@@ -1,8 +1,7 @@
 # TS2068 Hardware Lab on a Raspberry Pi 400: a quick start
 
-**Status (2026-12-09):** the card image is built and tested, and a developer card has run on a Pi 400 (demos, network, update screen).
-**The public release is not published yet**, so there is nothing to download until it is; step 2 names where it will be. The
-first start-up time of a fresh card has not been measured.
+**Status (2026-12-10):** release 1 is published: <https://github.com/nchiker/2068-Hardware-IDE/releases/latest>. A developer card has run
+on a Pi 400 (demos, network, update screen); this public image's own first start-up time has not been measured.
 
 ## What you need
 A Pi 400 with its power supply, a micro-HDMI cable and a monitor (with speakers: the Pi 400 has no headphone socket, so the sound
@@ -10,7 +9,7 @@ comes over HDMI), and an SD card of 8 GB or more. **Writing erases the card.**
 
 ## Five steps
 1. On your computer, install **Raspberry Pi Imager** (raspberrypi.com/software).
-2. Download `ts2068-....img.xz` from this project's **Releases** page on GitHub.
+2. Download `ts2068-....img.xz` (about 700 MB) from the project's [latest release](https://github.com/nchiker/2068-Hardware-IDE/releases/latest).
 3. In Imager: **Choose OS > Use custom** (the file), **Choose Storage** (your card), **Write**. If it offers to customise settings,
    say **No**. If your computer then offers to format the card or a drive on it, say **no**.
 4. Put the card in the Pi 400, plug in the monitor, then the power. The logo shows, then the 2068 starts. Nothing needs a network.

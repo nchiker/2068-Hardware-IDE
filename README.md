@@ -3,7 +3,7 @@
 A hobby project for playing "what if" with Timex Sinclair 2068 hardware: a faster processor, more memory,
 better graphics, more sound. Change the processor speed and video delays while the machine runs, add memory and the invented
 SCLD 2 video chip, watch the memory map, run fifteen demos, and time one program on two machines. It also runs on a Raspberry Pi 400
-from an SD card (a developer card has been tried; the public card image is built but not released: `docs/PI_QUICKSTART.md`).
+from an SD card (a developer card has been tried; the public card image, release 1, is on the project's Releases page: `docs/PI_QUICKSTART.md`).
 The front page, with pictures of the demos, is <https://nchiker.github.io/2068-Hardware-IDE/>; the lab itself is at `/lab/` there.
 
 ## Run it

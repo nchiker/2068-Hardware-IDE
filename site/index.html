@@ -187,7 +187,7 @@ footer a { color: var(--muted); }
   <p class="sub">The same machine, so a 2068 program sees the same features wherever it runs. Each feature says what stands behind it in each form.</p>
   <div class="cols3">
     <div><span class="state ok">Works now</span><h4>In your browser</h4><p>This page’s lab: a Z80 core, the stock TS2068 and the invented extras, with sound, tape, cartridge and keyboard. The core is checked against 1,604,000 instruction test vectors and the stock ROM.</p></div>
-    <div><span class="state part">Tried on a developer card</span><h4>On a Raspberry Pi 400</h4><p>An SD card that starts straight into the lab, full screen, on the Pi 400’s own keyboard. 4× runs smoothly; 8× is a best effort there (the lab steps down by itself). The public card image is built but not yet released.</p></div>
+    <div><span class="state part">Tried on a developer card</span><h4>On a Raspberry Pi 400</h4><p>An SD card that starts straight into the lab, full screen, on the Pi 400’s own keyboard. 4× runs smoothly; 8× is a best effort there (the lab steps down by itself). The public card image (release 1) is on GitHub.</p></div>
     <div><span class="state no">A study only</span><h4>In an FPGA</h4><p>The reason for the project: everything invented has to be something an FPGA could do. A whole-machine study exists; no hardware description has been written, synthesised or measured.</p></div>
   </div>
 </div></section>
@@ -249,10 +249,10 @@ footer a { color: var(--muted); }
   <ul>
     <li><b>How it works.</b> An SD card image boots into the lab, full screen. <b>F9</b> opens the lab’s panels; Wi-Fi, updates and a factory reset are all in the lab, so there is no desktop and no terminal to learn.</li>
     <li><b>What has been tried.</b> A developer card has run the demos, the network and the lab’s speed tests on a Pi 400. At 4× everything is smooth; at 8× the stock ROM holds real time but the heaviest demos fall behind, and the lab steps the speed down for the visit when it must.</li>
-    <li><b>What has not.</b> The public card image has not been released, so there is nothing to download yet. First-boot time and the signed update path on a fresh card are unmeasured.</li>
+    <li><b>What has not.</b> The public card image has not itself been booted on a Pi 400 yet: its first-boot time and the signed update path on a fresh card are unmeasured. The image is <a href="https://github.com/nchiker/2068-Hardware-IDE/releases/latest">release 1</a>, about 700 MB.</li>
     <li><b>What 2068 programs see.</b> Only the machine’s features, never Pi-only ones. The Pi’s pins, clock and temperature are an optional extra (the <b>Pi pins</b> demo) that an FPGA board could offer too.</li>
   </ul>
-  <p>The steps are in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/PI_QUICKSTART.md">the quick start</a>; what stands behind each feature is in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/PI_HARDWARE.md">Pi hardware</a>.</p>
+  <p>Five steps in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/PI_QUICKSTART.md">the quick start</a> (Raspberry Pi Imager, the image, power on, F9); what stands behind each feature is in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/PI_HARDWARE.md">Pi hardware</a>.</p>
 </div></section>
 
 <section id="fpga"><div class="wrap">
