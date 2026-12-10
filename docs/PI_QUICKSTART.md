@@ -1,7 +1,8 @@
 # TS2068 Hardware Lab on a Raspberry Pi 400: a quick start
 
-**Status (2026-12-10):** release 1 is published: <https://github.com/nchiker/2068-Hardware-IDE/releases/latest>. The lab has run
-on a Pi 400 (demos, network, update screen); this released image itself has not been booted yet, so its first start-up time is not measured.
+**Status (2026-12-10):** release 1 is published: <https://github.com/nchiker/2068-Hardware-IDE/releases/latest>. The released image has been
+booted on a Pi 400 (owner, 2026-12-10): about 25 seconds from power-on to the 2068, F9 opens the lab, it joins Wi-Fi, the Update screen says
+it is up to date, and everything is smooth afterwards at 4×. Installing an update on a fresh card has not been tried.
 
 ## What you need
 A Pi 400 with its power supply, a micro-HDMI cable and a monitor (with speakers: the Pi 400 has no headphone socket, so the sound
@@ -12,7 +13,7 @@ comes over HDMI), and an SD card of 8 GB or more. **Writing erases the card.**
 2. Download `ts2068-....img.xz` (about 700 MB) from the project's [latest release](https://github.com/nchiker/2068-Hardware-IDE/releases/latest).
 3. In Imager: **Choose OS > Use custom** (the file), **Choose Storage** (your card), **Write**. If it offers to customise settings,
    say **No**. If your computer then offers to format the card or a drive on it, say **no**.
-4. Put the card in the Pi 400, plug in the monitor, then the power. The logo shows, then the 2068 starts. Nothing needs a network.
+4. Put the card in the Pi 400, plug in the monitor, then the power. The logo shows, then the 2068 starts (about 25 seconds). Nothing needs a network.
 5. Press **F9** for the lab (its panels, menus and the demos); **F9** or **Esc** goes back to the 2068.
 
 That is all. The Pi 400's own keyboard is the 2068's keyboard (US layout; the Raspberry key is GRAPH).

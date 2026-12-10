@@ -538,6 +538,7 @@ async function runDemo(demo) {
     const before = settings.slots;
     applySlots({ ...before, rom: 'stock', ...demo.needs(before) }, []);
     lab.closeDrawer();
+    setLabOpen(false);                                     // on the kiosk the lab goes and the keys are the 2068's (F9 brings the lab back)
     secondRuns = demo.network ? demo.id : null;           // what "2nd machine" is to run
     joyAside = demo.keys ? { quiet: false } : null;       // joystick mode would keep the arrows from the keyboard
     releaseKeys();

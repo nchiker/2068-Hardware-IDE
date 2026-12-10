@@ -207,5 +207,5 @@ body.appliance #second-machine { display: none; }          /* a second window ca
 #sys-network, #sys-updates { display: flex; flex-direction: column; gap: 6px; }
 #sys-network[hidden], #sys-updates[hidden] { display: none; }
 #up-progress { width: 100%; height: 12px; }
-#up-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+#up-notes { white-space: pre-wrap; overflow-wrap: anywhere; height: auto; }   /* a release note runs to 200 characters: more than the 2 lines .two allows */
 #up-line.warn { color: var(--bad, #b00020); }
