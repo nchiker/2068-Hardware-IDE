@@ -15,7 +15,7 @@ import { createLinkHost, createNetHost } from './link-host.js';
 import { createWindowTransport } from './link-window.js';
 import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
 import { createFilesPanel } from './files-panel.js';
-import { createStepDown, runningSpeed, SLOWER } from './step-down.js';
+import { createStepDown, runningSpeed, SLOWER, START_SETTLE_SECONDS } from './step-down.js';
 import { createSystem } from './system.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
@@ -96,7 +96,7 @@ function buildMachine() {
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
   webHost.reset();                          // whatever the old machine was fetching
-  stepper.reset(true);                      // a machine just started is slow for a while: judged only after the settle time
+  stepper.reset(START_SETTLE_SECONDS);      // a machine just started is slow for a while: judged only after the longer start-up settle time
   machine = machineFor({ ...settings.slots, speed: runningSpeed(settings.slots.speed, cap) }, roms, { piHost, storageHost: diskHost, netHost: webHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);

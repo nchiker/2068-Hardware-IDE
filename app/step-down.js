@@ -16,6 +16,7 @@ export const LIMIT = 1.0;             // of one frame's time: a frame dearer tha
 export const SHORT = 0.97;            // of real time: fewer frames than this a second is a machine that is behind
 export const DROPOUT_MS = 100;        // of silence the sound card had to fill in one watch: music is missing
 export const WATCH_SECONDS = 10;
+export const START_SETTLE_SECONDS = 45;   // after a machine starts (a demo, a new page): the browser is still compiling the core and a heavy demo's painting is going on; a Pi 400 held 4x in the Christmas demo once warm, but stepped down to 2x in its first half minute
 export const SETTLE_SECONDS = 20;     // before the first look, and after each step down: a page just started (or a machine just changed) is slow for a while (loading, the browser compiling the core), and that is not its speed
 export const SLOWER = { 8: 4, 4: 2, 2: 1 };
 
@@ -51,8 +52,8 @@ export function createStepDown({ frameMs, seconds = WATCH_SECONDS, settle = SETT
     // The program holds the speed down (or a tape plays): set the time aside; the watch goes on when frames are noted again.
     hold() { if (heldAt === null) heldAt = now(); },
     // Start looking again: the machine changed, or the page was not running (paused, in the lab, loading, hidden).
-    // `settling`: also wait the settle time first (after a step down).
-    reset(settling = false) { seen = []; heard = []; heldAt = null; since = now() + (settling ? settle * 1000 : 0); },
+    // `settling`: also wait first: true = the settle time (after a step down), or a number of seconds (a machine just started).
+    reset(settling = false) { seen = []; heard = []; heldAt = null; since = now() + (settling === true ? settle : settling || 0) * 1000; },
     // The reason the speed is too much for this computer, or '' (not yet known, or fine).
     verdict() {
       if (heldAt !== null || now() - since < seconds * 1000) return '';

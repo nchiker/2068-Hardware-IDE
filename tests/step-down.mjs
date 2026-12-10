@@ -1,5 +1,5 @@
 // When a computer cannot hold the speed chosen, the page steps down for this visit only (app/step-down.js).   node tests/step-down.mjs
-import { createStepDown, runningSpeed, SLOWER, LIMIT, DROPOUT_MS } from '../app/step-down.js';
+import { createStepDown, runningSpeed, SLOWER, LIMIT, DROPOUT_MS, SETTLE_SECONDS, START_SETTLE_SECONDS } from '../app/step-down.js';
 import { checker } from './lib.mjs';
 
 const { check, done } = checker();
@@ -71,6 +71,11 @@ sd.reset(true); run(sd, 25, 20);
 check('reset(true) settles again', sd.verdict() === '', sd.verdict());
 sd.reset(); run(sd, 11, 20);
 check('a plain reset does not', sd.verdict() !== '');
+sd.reset(45); run(sd, 54, 20);
+check('reset(45) waits 45 s and then watches', sd.verdict() === '', sd.verdict());
+run(sd, 3, 20);
+check('and then decides', sd.verdict() !== '');
+check('a machine just started waits longer than a step down', START_SETTLE_SECONDS > SETTLE_SECONDS);
 
 check('the steps are 8 to 4 to 2 to 1', SLOWER[8] === 4 && SLOWER[4] === 2 && SLOWER[2] === 1 && SLOWER[1] === undefined);
 check('the speed run is the lower of the choice and this visit\'s step down', runningSpeed(8, null) === 8 && runningSpeed(8, 4) === 4 && runningSpeed(2, 4) === 2 && runningSpeed(1, 2) === 1);
