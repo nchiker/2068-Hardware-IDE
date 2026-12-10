@@ -96,6 +96,7 @@ function buildMachine() {
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
   piHost.pins(RELEASED);                    // whatever the old machine held
   webHost.reset();                          // whatever the old machine was fetching
+  stepper.reset(true);                      // a machine just started is slow for a while: judged only after the settle time
   machine = machineFor({ ...settings.slots, speed: runningSpeed(settings.slots.speed, cap) }, roms, { piHost, storageHost: diskHost, netHost: webHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
@@ -310,7 +311,9 @@ function tick(now) {
     workMs += (cost - workMs) * 0.05;
     if (watchingSpeed()) stepper.note(cost, tickFrames);
   }
-  if (!watchingSpeed()) stepper.reset();
+  if (watchingSpeed()) { if (sfx) stepper.heard(sfx.stats.gap); }
+  else if (programHoldsSpeed()) stepper.hold();        // the program's own speed, or a tape: set aside, not started over
+  else stepper.reset();
   tickWork = 0; tickFrames = 0;
   lab.updatePins();
   checkWatch(now);
@@ -322,8 +325,9 @@ function tick(now) {
 // the person's choice stays as it was and is what is saved. Looked at only while the machine is on screen and running as chosen:
 // not paused or held, not loading a tape, not hidden, not with the lab open (its drawing costs time the machine on its own would not).
 const labIsOpen = () => document.body.classList.contains('open') || document.body.classList.contains('labopen');   // the drawer, or F9 on the kiosk
-const watchingSpeed = () => !NOSTEP && !paused && !held && !tapePlaying() && !document.hidden && !TURBO && !labIsOpen() && sfx !== null && soundIsRunning(sfx)
-  && machine.bus.base >= machine.bus.speed;
+const pageIsWatchable = () => !NOSTEP && !paused && !held && !document.hidden && !TURBO && !labIsOpen() && sfx !== null && soundIsRunning(sfx);
+const programHoldsSpeed = () => pageIsWatchable() && (tapePlaying() || machine.bus.base < machine.bus.speed);   // Showcase sets its own speed and loads from tape
+const watchingSpeed = () => pageIsWatchable() && !tapePlaying() && machine.bus.base >= machine.bus.speed;
 function stepDownIfSlow() {
   const lower = SLOWER[machine.bus.speed];
   if (!lower || !watchingSpeed()) return;
@@ -332,7 +336,7 @@ function stepDownIfSlow() {
   const from = machine.bus.speed;
   cap = lower;
   machine.setSpeed(runningSpeed(settings.slots.speed, cap));
-  stepper.reset();
+  stepper.reset(true);
   say(`${from}× is too fast for this computer (${why}): running ${lower}×. Your choice stays ${settings.slots.speed}×.`);
 }
 
