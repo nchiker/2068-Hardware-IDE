@@ -881,6 +881,96 @@ export function createZ80(bus) {
     }
   }
 
+  // DD and FD prefixed opcodes that use IX or IY (written out once for each, so no s[x] lookup); everything else takes the generic path.
+  function indexed_ix(op) {
+    switch (op) {
+    case 0x46: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.b = bus.read(a); return true; }
+    case 0x70: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.b); return true; }
+    case 0x4E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.c = bus.read(a); return true; }
+    case 0x71: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.c); return true; }
+    case 0x56: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.d = bus.read(a); return true; }
+    case 0x72: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.d); return true; }
+    case 0x5E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.e = bus.read(a); return true; }
+    case 0x73: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.e); return true; }
+    case 0x66: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.h = bus.read(a); return true; }
+    case 0x74: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.h); return true; }
+    case 0x6E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.l = bus.read(a); return true; }
+    case 0x75: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.l); return true; }
+    case 0x7E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; s.a = bus.read(a); return true; }
+    case 0x77: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; bus.write(a, s.a); return true; }
+    case 0x86: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(0, bus.read(a)); return true; }
+    case 0x8E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(1, bus.read(a)); return true; }
+    case 0x96: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(2, bus.read(a)); return true; }
+    case 0x9E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(3, bus.read(a)); return true; }
+    case 0xA6: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(4, bus.read(a)); return true; }
+    case 0xAE: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(5, bus.read(a)); return true; }
+    case 0xB6: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(6, bus.read(a)); return true; }
+    case 0xBE: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; alu(7, bus.read(a)); return true; }
+    case 0x34: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; const v = bus.read(a); bus.idle(a, 1); bus.write(a, inc8(v)); return true; }
+    case 0x35: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.ix + d) & 0xFFFF; s.wz = a; const v = bus.read(a); bus.idle(a, 1); bus.write(a, dec8(v)); return true; }
+    case 0x36: { const d = (imm() << 24) >> 24, at = s.pc, n = imm(); bus.idle(at, 2); s.wz = (s.ix + d) & 0xFFFF; bus.write(s.wz, n); return true; }
+    case 0x21: s.ix = imm16(); return true;
+    case 0x23: bus.idle(lastIr(), 2); s.ix = (s.ix + 1) & 0xFFFF; return true;
+    case 0x2B: bus.idle(lastIr(), 2); s.ix = (s.ix - 1) & 0xFFFF; return true;
+    case 0x22: { const nn = imm16(); bus.write(nn, s.ix & 0xFF); bus.write((nn + 1) & 0xFFFF, s.ix >> 8); s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0x2A: { const nn = imm16(), lo = bus.read(nn), hi = bus.read((nn + 1) & 0xFFFF); s.ix = lo | (hi << 8); s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0xE5: bus.idle(lastIr(), 1); push(s.ix); return true;
+    case 0xE1: s.ix = pop(); return true;
+    case 0xE9: s.pc = s.ix; return true;
+    case 0xF9: bus.idle(lastIr(), 2); s.sp = s.ix; return true;
+    case 0x09: bus.idle(lastIr(), 7); s.ix = add16(s.ix, (s.b << 8) | s.c); return true;
+    case 0x19: bus.idle(lastIr(), 7); s.ix = add16(s.ix, (s.d << 8) | s.e); return true;
+    case 0x29: bus.idle(lastIr(), 7); s.ix = add16(s.ix, s.ix); return true;
+    case 0x39: bus.idle(lastIr(), 7); s.ix = add16(s.ix, s.sp); return true;
+    default: return false;
+    }
+  }
+
+  // DD and FD prefixed opcodes that use IX or IY (written out once for each, so no s[x] lookup); everything else takes the generic path.
+  function indexed_iy(op) {
+    switch (op) {
+    case 0x46: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.b = bus.read(a); return true; }
+    case 0x70: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.b); return true; }
+    case 0x4E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.c = bus.read(a); return true; }
+    case 0x71: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.c); return true; }
+    case 0x56: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.d = bus.read(a); return true; }
+    case 0x72: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.d); return true; }
+    case 0x5E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.e = bus.read(a); return true; }
+    case 0x73: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.e); return true; }
+    case 0x66: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.h = bus.read(a); return true; }
+    case 0x74: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.h); return true; }
+    case 0x6E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.l = bus.read(a); return true; }
+    case 0x75: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.l); return true; }
+    case 0x7E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; s.a = bus.read(a); return true; }
+    case 0x77: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; bus.write(a, s.a); return true; }
+    case 0x86: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(0, bus.read(a)); return true; }
+    case 0x8E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(1, bus.read(a)); return true; }
+    case 0x96: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(2, bus.read(a)); return true; }
+    case 0x9E: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(3, bus.read(a)); return true; }
+    case 0xA6: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(4, bus.read(a)); return true; }
+    case 0xAE: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(5, bus.read(a)); return true; }
+    case 0xB6: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(6, bus.read(a)); return true; }
+    case 0xBE: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; alu(7, bus.read(a)); return true; }
+    case 0x34: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; const v = bus.read(a); bus.idle(a, 1); bus.write(a, inc8(v)); return true; }
+    case 0x35: { const at = s.pc, d = (imm() << 24) >> 24; bus.idle(at, 5); const a = (s.iy + d) & 0xFFFF; s.wz = a; const v = bus.read(a); bus.idle(a, 1); bus.write(a, dec8(v)); return true; }
+    case 0x36: { const d = (imm() << 24) >> 24, at = s.pc, n = imm(); bus.idle(at, 2); s.wz = (s.iy + d) & 0xFFFF; bus.write(s.wz, n); return true; }
+    case 0x21: s.iy = imm16(); return true;
+    case 0x23: bus.idle(lastIr(), 2); s.iy = (s.iy + 1) & 0xFFFF; return true;
+    case 0x2B: bus.idle(lastIr(), 2); s.iy = (s.iy - 1) & 0xFFFF; return true;
+    case 0x22: { const nn = imm16(); bus.write(nn, s.iy & 0xFF); bus.write((nn + 1) & 0xFFFF, s.iy >> 8); s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0x2A: { const nn = imm16(), lo = bus.read(nn), hi = bus.read((nn + 1) & 0xFFFF); s.iy = lo | (hi << 8); s.wz = (nn + 1) & 0xFFFF; return true; }
+    case 0xE5: bus.idle(lastIr(), 1); push(s.iy); return true;
+    case 0xE1: s.iy = pop(); return true;
+    case 0xE9: s.pc = s.iy; return true;
+    case 0xF9: bus.idle(lastIr(), 2); s.sp = s.iy; return true;
+    case 0x09: bus.idle(lastIr(), 7); s.iy = add16(s.iy, (s.b << 8) | s.c); return true;
+    case 0x19: bus.idle(lastIr(), 7); s.iy = add16(s.iy, (s.d << 8) | s.e); return true;
+    case 0x29: bus.idle(lastIr(), 7); s.iy = add16(s.iy, s.iy); return true;
+    case 0x39: bus.idle(lastIr(), 7); s.iy = add16(s.iy, s.sp); return true;
+    default: return false;
+    }
+  }
+
   // One instruction (or one 4 T cycle while halted). A prefix followed by another prefix has no effect of its
   // own: the step ends after fetching the second one, so a memory full of prefixes cannot hang the emulator.
   function step() {
@@ -902,7 +992,7 @@ export function createZ80(bus) {
     }
     if (op === 0xCB) prefixCB(x);
     else if (op === 0xED) prefixED();                             // a DD or FD before ED has no effect
-    else if (x !== null || !fast(op)) execute(op, x);
+    else if (x === null ? !fast(op) : !(x === 'ix' ? indexed_ix(op) : indexed_iy(op))) execute(op, x);
   }
 
   // Maskable interrupt. Returns false if the CPU cannot take it now.
