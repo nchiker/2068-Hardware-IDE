@@ -9,6 +9,9 @@ import { createPcKeyboard, NEW_KEY_CODES } from '../app/pc-keyboard.js';
 import { enter } from './commands-lib.mjs';
 import { RATE, pitch, still } from './sound-lib.mjs';
 import { checker, homeRom } from './lib.mjs';
+import { PLAYER } from '../demos/christmas-data.mjs';
+import { DEMOS } from '../app/lab.js';
+const DEMOS_ORDER = () => DEMOS.map((d) => d.id);
 
 const { check, done } = checker();
 const want = process.argv.slice(2);
@@ -650,6 +653,136 @@ if (only('showcase')) {
     if (name === 'title') { run(one.m, 5); }
   }
   check('at 1x it runs the whole turn too, no report', reached.join() === 'title,swarm,flight,fireworks,close' && one.fine(), `${reached} line ${one.line()}`);
+}
+
+// ---- Christmas ------------------------------------------------------------------------------------------------------------------
+// Run at 4x, as the lab fits it, for two turns; then keys: SPACE through the scenes, BREAK, RUN again (docs/XMAS_DEMO_PLAN.md).
+if (only('christmas')) {
+  const demo = demoOf('christmas'), s = slotsFor(demo);
+  check('Christmas: second in the list, asks for the * commands, the SCLD 2, memory and 4x, loads from c: (XMAS.TAP) and sets joystick mode aside', DEMOS_ORDER().slice(0, 2).join() === 'showcase,christmas' && s.rom === 'stock-commands' && s.video === 'scld2' && s.memory === 'plus-128k' && s.speed === 4 && demo.onC === 'xmas' && demo.keys === true);
+  const begin = (speed) => {
+    const m = startDemo('christmas', { speed, frames: 0 });
+    const peek = (a) => m.bus.peek(a), line = () => peek(23621) | (peek(23622) << 8);
+    const frames = () => peek(23672) | (peek(23673) << 8), ticks = () => peek(PLAYER + 4) | (peek(PLAYER + 5) << 8);
+    const fine = () => peek(23610) === 255;
+    const inLines = (a, b) => () => line() >= a && line() <= b;
+    const upTo = (done, limit) => until(m, done, limit, 1);
+    return { m, v: m.added.video, peek, line, frames, ticks, fine, inLines, upTo };
+  };
+  const { m, v, peek, line, frames, ticks, fine, inLines, upTo } = begin(4);
+  const shot = (name) => { run(m, 2); save(m, 'demos', `christmas-${name}`); };
+  const place = (n) => { const r = v.sprite(n, true); return [r[0] | (r[1] << 8), ((r[2] | (r[3] << 8)) << 16) >> 16]; };
+  const colour = (n) => v.colour(n).join();
+  // Counted from when the player starts: a tick for every frame means the music has never stopped.
+  const playing = upTo(() => peek(PLAYER + 3) === 1 && m.cpu.state.im === 2, 200);
+  const apart = () => (frames() - ticks() + 65536) % 65536, first = apart();
+  check('the music starts within 2 seconds', playing !== null && playing < 120, `${playing} frames`);
+
+  // 1: snow over a village (the card shows while it is painted)
+  upTo(inLines(1050, 1100), 600);
+  run(m, 20);
+  shot('1-card');
+  check('scene 1: a card shows while it is painted (mode 2, no sprites yet; the card is looked at in christmas-1-card.png)', v.mode === 2 && v.sprites.list.length === 0 && fine());
+  upTo(inLines(30, 70), 900);
+  run(m, 120);
+  shot('1-snow');
+  check('scene 1: the captions say what is seen and name the word', said(/36 flakes: one \*SPRITES a pass/)(m) && said(/Windows and stars: \*PALETTE/)(m));
+  check('... 36 flakes on the picture', v.sprites.list.length === 36, `${v.sprites.list.length}`);
+  // The flakes fall, never go back up but to start again at the top, and keep to the picture.
+  const flakes = () => Array.from({ length: 36 }, (_, n) => place(n));
+  let was = flakes(), fell = 0, bounced = 0, restarted = 0, onPicture = true;
+  const windows = new Set(), stars = new Set();
+  for (let f = 0; f < 480; f++) {
+    run(m, 1);
+    const now = flakes();
+    now.forEach(([x, y], n) => { const dy = y - was[n][1]; if (dy > 0) fell++; else if (dy < 0) { if (y < 30 && was[n][1] > 100) restarted++; else bounced++; } if (x < 0 || x > 240 || y < 0 || y > 160) onPicture = false; });
+    was = now;
+    windows.add(colour(48)); stars.add(colour(29));
+  }
+  check('... they fall (top-line numbers grow) and start again at the top; none bounces back up', fell > 3000 && restarted > 30 && bounced === 0 && onPicture, `${fell} falls, ${restarted} restarts, ${bounced} bounces`);
+  check('... the stars and the windows twinkle: *PALETTE changes their colours', windows.size >= 4 && stars.size >= 4, `${windows.size} window colours, ${stars.size} star colours`);
+
+  // 2: the tree
+  upTo(inLines(2000, 2090), 1200);
+  run(m, 20);
+  shot('2-card');
+  check('scene 2: the curtain, then a card (the sprites are off)', v.mode === 2 && v.sprites.list.length === 0 && fine());
+  upTo(inLines(310, 380), 1200);
+  run(m, 60);
+  shot('2-tree-1');
+  const lights = () => Array.from({ length: 8 }, (_, i) => colour(200 + i)).join('|');
+  const seen = new Set(), tick = [];
+  for (let f = 0; f < 240; f++) { run(m, 1); seen.add(lights()); if (f % 10 === 0) tick.push(lights()); }
+  check('scene 2: one *PALETTE a pass recolours the lights: the 8 light colours change all the time', seen.size >= 40 && said(/One \*PALETTE recolours lights/)(m), `${seen.size} colour sets in 4 s`);
+  run(m, 300);
+  shot('2-tree-2');
+  check('... presents come one at a time and no report', fine() && said(/Presents come, one by one/)(m));
+
+  // 3: the sleigh
+  upTo(inLines(3040, 3210), 1500);
+  run(m, 20);
+  shot('3-card');
+  check('scene 3: the curtain, then a card (the sprites are off)', v.mode === 2 && v.sprites.list.length === 0 && fine());
+  upTo(inLines(410, 490), 1500);
+  run(m, 40);
+  shot('3-sleigh-1');
+  const shown = new Set(), cameras = new Set(), rows = [];
+  let moved = 0, lastCamera = v.offset.x;
+  for (let f = 0; f < 240; f++) {
+    run(m, 1);
+    shown.add(v.shown); cameras.add(v.offset.x);
+    if (v.offset.x !== lastCamera) moved++;
+    lastCamera = v.offset.x;
+    if (f % 20 === 0) rows.push(place(1)[1]);
+  }
+  check('scene 3: 7 sprites (sleigh, Santa, five reindeer-parts), the camera goes round, the two pictures take turns', v.sprites.list.length === 7 && cameras.size >= 60 && shown.size === 2 && moved >= 60, `${v.sprites.list.length} sprites, ${cameras.size} cameras, ${moved} moves in 4 s`);
+  check('... the sleigh bobs up and down; both pictures have the two captions', new Set(rows).size >= 5 && said(/\*CAMERA scrolls the night sky/)(m) && said(/Sleigh bells: the noise channel/)(m), `${new Set(rows).size} heights`);
+  shot('3-sleigh-2');
+
+  // 4: the greeting and the fireworks
+  upTo(inLines(4040, 4310), 1500);
+  run(m, 20);
+  shot('4-card');
+  check('scene 4: the curtain, then a card (the sprites are off)', v.mode === 2 && v.sprites.list.length === 0 && v.offset.x === 0 && fine());
+  upTo(inLines(810, 990), 1500);
+  run(m, 120);
+  shot('4-greeting-1');
+  const waves = new Set();
+  let lit = 0;
+  for (let f = 0; f < 480; f++) {
+    run(m, 1);
+    waves.add(colour(112));
+    if (v.sprites.list.length > 20) lit++;
+  }
+  check('scene 4: the letters\' colours flow by *PALETTE and the sparks fly (31 sprites made)', waves.size >= 6 && lit > 100, `${waves.size} colours of one letter, ${lit} frames with sparks`);
+  check('... the captions name the words', said(/\*BOX letters, \*PALETTE waves/)(m) && said(/Sparks: \*FETCH, the bang: POKE/)(m));
+  shot('4-greeting-2');
+  run(m, 60);
+  shot('4-greeting-3');
+
+  // and round again
+  upTo(inLines(1000, 1130), 1500);
+  check('left alone it goes round to the snow again, no report, and the music never stopped', fine() && Math.abs(apart() - first) <= 1 && peek(PLAYER + 3) === 1, `line ${line()}, frames less ticks ${first} -> ${apart()}`);
+
+  // SPACE goes on a scene at a time; BREAK stops it, quiet, the keys and the stock interrupt given back
+  const space = () => { hold(m, ['SPACE']); run(m, 20); release(m); };
+  upTo(inLines(30, 70), 1500);
+  const order = [];
+  for (const [name, a, b] of [['tree', 310, 380], ['sleigh', 410, 490], ['greeting', 810, 990], ['snow', 30, 70]]) {
+    space();
+    if (upTo(inLines(a, b), 1500) !== null) order.push(name);
+    run(m, 10);
+  }
+  check('SPACE: on to the next scene each time, round to the snow', order.join() === 'tree,sleigh,greeting,snow' && fine(), order.join());
+  space(); upTo(inLines(310, 380), 1500); space(); upTo(inLines(410, 490), 1500); run(m, 60);
+  const camera = v.offset.x;
+  hold(m, ['CS', 'SPACE']); run(m, 20); release(m); run(m, 30);
+  const quiet = () => [...m.sound.regs.slice(8, 11), ...m.added.sound2.regs.slice(8, 11)].every((x) => x === 0) && m.cpu.state.im === 1;
+  check('BREAK in the sleigh: it stops, quiet, the stock interrupt, the keys given back', peek(23610) === 20 && quiet() && m.added.keys.read(0x24) === 0, `report ${peek(23610) + 1}`);
+  check('... the camera goes back to 0 and the sprites are off', camera !== 0 && v.offset.x === 0 && !v.sprites.on, `${camera} -> ${v.offset.x}`);
+  enter(m, '{RUN}', 5);
+  const again = upTo(inLines(30, 70), 1500);
+  check('RUN again: the snow and the music again, no report', again !== null && fine() && peek(PLAYER + 3) === 1 && v.mode === 2, `line ${line()}`);
 }
 
 // An id that no part above took would pass with nothing tested (a demo renamed).

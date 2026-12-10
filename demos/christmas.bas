@@ -1,0 +1,297 @@
+10 REM Christmas. SPACE: next scene. BREAK: stop
+20 GO TO 200
+30 LET f=@frames: *SPRITES s(): LET i=i+1: IF i>12 THEN LET i=1
+40 LET k=i: GO SUB 80: LET k=i+12: GO SUB 80: LET k=i+24: GO SUB 80
+50 LET c=c+1: IF c>7 THEN LET c=0: GO SUB 110
+60 IF INKEY$<>"" OR ABS (@frames-t)>720 THEN GO TO 2000
+70 PAUSE 2-(@frames>f): GO TO 30
+80 IF s(k,2)>=24 THEN RETURN
+90 LET s(k,2)=159: LET s(k,1)=INT (RND*239): LET s(k,3)=d: RETURN
+100 REM ---- every 8th pass: wind, twinkle, music ----
+110 LET u=u+1: IF u>5 THEN LET u=0
+120 LET d=INT (SIN (@frames/250)*1.6+.5)
+130 *PALETTE 29,190+u*13,200+u*9,255: *PALETTE 48,255,190+u*7,90+u*6
+140 *PALETTE 70,255,200+u*9,90+u*20
+150 IF NOT PEEK 63363 THEN GO SUB 9210
+160 RETURN
+200 REM ---- CHRISTMAS. Busy loops low down: BASIC finds them ----
+210 CLEAR 63359: BORDER 0: PAPER 0: INK 0: CLS
+220 IF PEEK 63373=83 AND PEEK 63360=195 THEN GO TO 240
+230 CLEAR 56159: LOAD ""CODE : *DMA 255,56160,0,0,7200: CLEAR 63359
+240 REM names used every pass come first: BASIC finds them sooner
+250 LET f=0: LET i=1: LET k=0: LET c=0: LET t=0: LET d=0: LET u=0
+260 LET l=0: LET n=0: LET m=0: LET g=0: LET w=0: LET x=0: LET y=0
+270 LET e=0: LET r=0: LET a=0: LET p=0: LET q=0: LET o=0: LET v=0
+280 DIM b$(31): DIM s(36,4): DIM u(36,2): DIM c(16,3): DIM h(17)
+290 LET z=0: LET b=0: GO TO 500
+300 REM ---- the tree: a light changes colour every pass ----
+310 LET f=@frames: *SPRITES s(): LET i=i+1: IF i>12 THEN LET i=1
+320 LET k=i: GO SUB 80: LET k=i+12: GO SUB 80: LET k=i+24: GO SUB 80
+330 LET l=l+1: IF l>7 THEN LET l=0: LET n=n+1: IF n>7 THEN LET n=0
+340 LET w=l+n+1: *PALETTE 200+l,c(w,1),c(w,2),c(w,3)
+350 IF m<7 THEN IF ABS (f-t)>m*110+50 THEN GO SUB 2610
+360 LET c=c+1: IF c>7 THEN LET c=0: GO SUB 110
+370 IF INKEY$<>"" OR ABS (@frames-t)>780 THEN GO TO 3000
+380 PAUSE 2-(@frames>f): GO TO 310
+400 REM ---- the sleigh: *CAMERA moves the night ----
+410 LET f=@frames: LET o=o+2: IF o>255 THEN LET o=o-256
+420 *CAMERA o,0: *SPRITES j(): *FLIP: LET p=p+1
+430 IF p>9 THEN GO SUB 470
+440 LET c=c+1: IF c>7 THEN LET c=0: GO SUB 110
+450 IF INKEY$="" AND ABS (@frames-t)<600 THEN GO TO 410
+460 *DRAW 0: *SHOW 0: GO TO 4000
+470 LET p=0: FOR a=1 TO 7: LET j(a,4)=-j(a,4): NEXT a
+480 LET e=1-e: *SPRITE 3,j(4,1),j(4,2),4+e
+490 *SPRITE 5,j(6,1),j(6,2),5-e: RETURN
+500 REM ---- the music, the colours, the first scene ----
+510 *TAPE: *SPEED @MAX: RANDOMIZE USR 63360
+520 RESTORE 8100: FOR i=1 TO 8: READ c(i,1),c(i,2),c(i,3)
+530 LET c(i+8,1)=c(i,1): LET c(i+8,2)=c(i,2): LET c(i+8,3)=c(i,3)
+540 NEXT i: RESTORE 8200: FOR i=1 TO 70: READ p,x,y,e
+550 *PALETTE p,x,y,e: NEXT i
+560 FOR i=1 TO 36: LET u(i,2)=-32: NEXT i
+570 DIM a(15,4): DIM d(15,4): DIM z(15,2): DIM r(3,2): DIM w(32,3)
+580 DIM j(7,4): FOR i=1 TO 15: LET z(i,2)=-32: NEXT i
+590 GO TO 1000
+800 REM ---- fireworks: p and q count each burst's 40 passes ----
+810 LET f=@frames: LET p=p+1-40*(p=39): LET q=p+20-40*(p>19)
+820 IF INKEY$<>"" THEN GO TO 1000
+830 IF p=0 THEN LET m=m+1-3*(m=2): *SPRITES z(),0
+840 IF q=0 THEN LET o=o+1-3*(o=2): *SPRITES z(),15
+850 IF p<8 THEN *SPRITE 30,r(m+1,1),160+r(m+1,2)*p/8,15
+860 IF q<8 THEN *SPRITE 31,r(o+1,1),160+r(o+1,2)*q/8,15
+870 IF p=8 THEN *HIDE 30: GO SUB 4810
+880 IF q=8 THEN *HIDE 31: GO SUB 4810
+890 IF p=10 OR q=10 THEN *PALETTE 18,12,20,58
+900 REM ---- a new table of places and speeds every 4th pass ----
+910 IF p<8 THEN GO TO 940
+920 LET k=p/4-2: IF k=INT k THEN *FETCH 0,(m*8+k)*300,a()
+930 *SPRITES a(),0: IF k=INT k THEN *PALETTE 81,255,250-k*26,90
+940 IF q<8 THEN GO TO 970
+950 LET k=q/4-2: IF k=INT k THEN *FETCH 0,(o*8+k)*300,d()
+960 *SPRITES d(),15: IF k=INT k THEN *PALETTE 82,99+k*9,255-k*26,255
+970 LET e=e+1-128*(e=127): LET j=INT (e/16): LET k=1+e-12*j
+980 LET k=k-32*(k>32): *PALETTE 112+e-16*j,w(k,1),w(k,2),w(k,3)
+990 PAUSE 2-(@frames>f): IF ABS (@frames-t)<720 THEN GO TO 810
+1000 REM ---- 1: snow over a village at night ----
+1010 GO SUB 9400: *MODE 2: PAPER 16: INK 31: CLS: GO SUB 9210
+1020 INK 70: PRINT AT 8,12;"SCENE 1";AT 10,7;"SNOW OVER A VILLAGE"
+1030 INK 71: *BOX 64,60,128,6: LET c$="": LET d$="Making snowflakes"
+1040 GO SUB 9000: RESTORE 8810: LET n=3: GO SUB 7010: GO SUB 7910
+1050 LET d$="Painting the night sky": LET g=16
+1060 GO SUB 9510: PAPER 16: CLS: GO SUB 7510: LET g=40: GO SUB 9510
+1070 LET x=206: LET y=136: GO SUB 7610: LET g=64: GO SUB 9510
+1080 LET d$="Far hills and a village": GO SUB 7710: LET g=88
+1090 GO SUB 9510: GO SUB 2110: GO SUB 2210: LET g=128: GO SUB 9510
+1100 REM ---- the snow: 36 flakes, three sizes, one statement ----
+1110 LET c$="36 flakes: one *SPRITES a pass"
+1120 LET d$="Windows and stars: *PALETTE": GO SUB 9000: GO SUB 7940
+1130 *SHOW 1: LET t=@frames: LET i=1: LET c=0: GO TO 30
+2000 REM ---- 2: the tree ----
+2010 GO SUB 9400: *MODE 2: PAPER 16: INK 31: CLS: GO SUB 9210
+2020 INK 70: PRINT AT 8,12;"SCENE 2";AT 10,10;"THE TREE"
+2030 INK 71: *BOX 64,60,128,6: LET c$="": LET d$="Painting the sky"
+2040 GO SUB 9000: *DRAW 1: PAPER 16: CLS: GO SUB 7510
+2050 LET x=48: LET y=140: GO SUB 7610: LET g=40: GO SUB 9510
+2060 LET d$="Far hills, snow, a tree": GO SUB 7710: LET g=64
+2070 GO SUB 9510: GO SUB 9310: GO SUB 2210
+2080 LET g=88: GO SUB 9510
+2090 GO SUB 2310: GO SUB 2410: LET g=120: GO SUB 9510: GO TO 2510
+2100 REM ---- the houses: x, width, height, wall colour ----
+2110 RESTORE 8700: FOR i=1 TO 7: READ x,w,h,r: LET y=34
+2120 INK 44: *BOX x+2,y-2,w,h+2: INK r: *BOX x,y,w,h
+2130 INK 52: *BOX x-3,y+h-1,w+6,2: INK 50: *BOX x+INT (w/2)-2,y,5,9
+2140 FOR a=0 TO INT ((w+6)/6)-1: INK 32
+2150 *BOX x-3+a*3,y+h+1+a*3,w+6-a*6,3: NEXT a
+2160 INK 48: *BOX x+4,y+INT (h/2),5,7: *BOX x+w-9,y+INT (h/2),5,7
+2170 INK 44: *BOX x+6,y+INT (h/2),1,7: *BOX x+w-7,y+INT (h/2),1,7
+2180 NEXT i: GO SUB 9310: RETURN
+2200 REM ---- ground bumps, then four firs in front ----
+2210 FOR i=0 TO 31: INK 32: *BOX i*8,34,8,INT (RND*4): NEXT i
+2220 RESTORE 8730: FOR i=1 TO 4: READ x,y: GO SUB 7810: NEXT i
+2230 RETURN
+2300 REM ---- the tree: tiers of green, trunk, star ----
+2310 FOR y=148 TO 50 STEP -3: GO SUB 7960
+2320 INK 57: *BOX 128-w,y,w*2,3: INK 58: *BOX 128-w,y,INT (w*.5),3
+2330 INK 56: *BOX 128+INT (w*.4),y,INT (w*.6),3: NEXT y
+2340 INK 59: *BOX 122,34,12,16: INK 70: *BOX 127,150,3,14
+2350 *BOX 121,155,15,3: *BOX 123,152,11,9: INK 71: *BOX 126,154,5,5
+2360 RETURN
+2400 REM ---- lights and balls ----
+2410 FOR i=1 TO 40: LET y=52+INT (RND*92): GO SUB 7960
+2420 LET x=128+INT ((RND*2-1)*(w-3)): INK 200+INT (RND*8)
+2430 *BOX x,y,3,3: NEXT i: FOR i=1 TO 10: LET y=56+INT (RND*84)
+2440 GO SUB 7960: LET x=128+INT ((RND*2-1)*(w-6)): INK 60+INT (RND*4)
+2450 *BOX x,y,5,5: INK 63: *BOX x+1,y+3,1,1: NEXT i: RETURN
+2500 REM ---- the lights get their colours, then the presents ----
+2510 FOR i=0 TO 7: *PALETTE 200+i,c(i+1,1),c(i+1,2),c(i+1,3): NEXT i
+2520 RESTORE 8740: LET m=0: LET c$="One *PALETTE recolours lights"
+2530 LET d$="Presents come, one by one": GO SUB 9000: GO SUB 7940
+2540 *SHOW 1: LET t=@frames: LET i=1: LET c=0: GO TO 310
+2600 REM ---- a present: x, y, width, height, colours ----
+2610 READ x,y,w,h,r,a: INK r: *BOX x,y,w,h: INK a
+2620 *BOX x+INT (w/2)-1,y,2,h: *BOX x,y+INT (h/2)-1,w,2
+2630 *BOX x+INT (w/2)-3,y+h,3,3: *BOX x+INT (w/2),y+h,3,3
+2640 LET m=m+1: RETURN
+3000 REM ---- 3: the sleigh over the village ----
+3010 GO SUB 9400: *MODE 2: PAPER 16: INK 31: CLS: GO SUB 9210
+3020 INK 70: PRINT AT 8,12;"SCENE 3";AT 10,11;"THE SLEIGH"
+3030 INK 71: *BOX 64,60,128,6: LET c$="": LET d$="Making the sleigh"
+3040 GO SUB 9000: IF NOT z THEN GO SUB 3200
+3050 LET d$="Painting the sky": LET g=24: GO SUB 9510: PAPER 16: CLS
+3060 GO SUB 7510: LET x=100: LET y=118: GO SUB 7610: LET g=48
+3070 GO SUB 9510: LET d$="Hills and a village": GO SUB 7710
+3080 GO SUB 2110: GO SUB 2210: LET g=96: GO SUB 9510: *DRAW 0
+3090 *COPY 0,0,128,176,0,0,1: *COPY 128,0,128,176,128,0,1: *DRAW 1
+3100 REM ---- the team and the bells ----
+3110 RESTORE 8770: FOR i=1 TO 7: READ j(i,1),j(i,2),j(i,4),p
+3120 LET j(i,3)=0: *SPRITE i-1,j(i,1),j(i,2),p: NEXT i
+3130 LET c$="*CAMERA scrolls the night sky"
+3140 LET d$="Sleigh bells: the noise channel"
+3150 *DRAW 0: GO SUB 9000: *DRAW 1: GO SUB 9000
+3160 LET o=0: LET p=0: LET e=0: LET c=0: *CAMERA 0,0: *FLIP
+3170 LET t=@frames: GO TO 410
+3200 REM ---- the sleigh and its team: shapes, once ----
+3210 RESTORE 8820: LET n=7: LET z=1: GO SUB 7010: RETURN
+4000 REM ---- 4: merry christmas, with fireworks ----
+4010 GO SUB 9400: *CAMERA 0,0: *MODE 2: PAPER 16: INK 31: CLS
+4020 INK 70: PRINT AT 8,12;"SCENE 4";AT 10,10;"GREETINGS"
+4030 INK 71: *BOX 64,60,128,6: LET c$="": LET d$="Making the sparks"
+4040 GO SUB 9000: GO SUB 9210: IF NOT b THEN GO SUB 4300
+4050 LET d$="Painting the sky": LET g=24: GO SUB 9510: PAPER 16: CLS
+4060 GO SUB 7510: LET g=48: GO SUB 9510: LET d$="Hills and snow"
+4070 GO SUB 7710: GO SUB 9310: GO SUB 2210: LET g=72: GO SUB 9510
+4080 LET d$="Cutting the letters": GO SUB 4110: LET g=128
+4090 GO SUB 9510: GO TO 4210
+4100 REM ---- the letters: a shadow, then the colours that flow ----
+4110 RESTORE 8910: FOR i=1 TO 77: READ x,y,w,h,r
+4120 INK 53: *BOX x+2,y-2,w,h: NEXT i
+4130 RESTORE 8910: FOR i=1 TO 77: READ x,y,w,h,r
+4140 INK r: *BOX x,y,w,h: NEXT i: RETURN
+4200 REM ---- the show: sparks from tables, a wave of colours ----
+4210 RESTORE 8980: FOR i=1 TO 3: READ r(i,1),r(i,2): NEXT i
+4220 RESTORE 8130: FOR i=1 TO 32: READ w(i,1),w(i,2),w(i,3): NEXT i
+4230 FOR i=1 TO 16: *PALETTE 111+i,w(i,1),w(i,2),w(i,3): NEXT i
+4240 FOR i=0 TO 14: *SPRITE i,0,-32,13: *SPRITE 15+i,0,-32,14: NEXT i
+4250 LET c$="*BOX letters, *PALETTE waves"
+4260 LET d$="Sparks: *FETCH, the bang: POKE": GO SUB 9000
+4270 *SHOW 1: LET p=-1: LET m=0: LET o=0: LET e=0
+4280 LET t=@frames: GO TO 810
+4300 REM ---- the sparks: shapes, once ----
+4310 RESTORE 8880: LET n=3: LET b=1: GO SUB 7010: RETURN
+4800 REM ---- the bang: noise from the player, the sky flashes ----
+4810 POKE 63366,1: *PALETTE 18,90,60,120: GO SUB 9210: RETURN
+7000 REM ---- sprite shapes, drawn on picture 1, out of sight ----
+7010 *DRAW 1: PAPER 0: CLS: FOR i=1 TO n
+7020 READ p,x,y,a: FOR j=1 TO a: READ k,l,w,h,r: INK r
+7030 *BOX x+k,y+l,w,h: NEXT j: *SHAPE p,x,y: NEXT i
+7040 *DRAW 0: RETURN
+7500 REM ---- the night sky: bands lighter to the horizon, stars ----
+7510 RESTORE 8400: FOR i=16 TO 23: READ y,h: INK i
+7520 *BOX 0,y,128,h: *BOX 128,y,128,h: NEXT i
+7530 RESTORE 8650: FOR i=1 TO 24: READ x,y
+7540 PLOT INK 29+i-3*INT (i/3);x,y: NEXT i: RETURN
+7600 REM ---- the moon at x,y: a glow, the disc, craters ----
+7610 INK 21: LET r=22: GO SUB 7650
+7620 INK 72: LET r=16: GO SUB 7650: INK 73: *BOX x-8,y+4,5,4
+7630 *BOX x+3,y-6,6,5: INK 74: *BOX x+5,y+5,3,3: RETURN
+7650 FOR i=0 TO r STEP 2: LET w=INT (SQR (r*r-i*i))
+7660 *BOX x-w,y+i,w*2,2: *BOX x-w,y-2-i,w*2,2: NEXT i: RETURN
+7700 REM ---- far hills, joined at the wrap ----
+7710 RESTORE 8610: FOR i=1 TO 16: READ h(i): NEXT i
+7720 LET h(17)=h(1): FOR i=0 TO 31: LET x=INT (i/2)+1
+7730 LET y=INT (h(x)+(h(x+1)-h(x))*(i/2-x+1)): INK 24
+7740 *BOX i*8,30,8,y: INK 26: *BOX i*8,30+y,8,2: NEXT i: RETURN
+7800 REM ---- a fir tree, its foot at x,y ----
+7810 INK 59: *BOX x-1,y,3,6
+7820 FOR a=0 TO 2: FOR r=0 TO 2: LET w=13-a*3-r*3: LET e=y+6+a*9+r*3
+7830 INK 36+(r>0)*2: *BOX x-w,e,w*2,3: NEXT r
+7840 INK 32: *BOX x-w-2,e-5,4,2: NEXT a: RETURN
+7900 REM ---- the 36 flakes: places and speeds, then the sprites ----
+7910 FOR i=1 TO 36: LET s(i,1)=INT (RND*239)
+7920 LET s(i,2)=24+INT (RND*135): LET s(i,3)=INT (RND*3)-1
+7930 LET s(i,4)=-1-(i<13): NEXT i: RETURN
+7940 FOR i=1 TO 36
+7950 *SPRITE i-1,s(i,1),s(i,2),(i>12)+(i>24): NEXT i: RETURN
+7960 LET a=148-y: LET r=INT (a/20)
+7970 LET w=INT (12+r*10+(a-r*20)*.8): RETURN
+8000 REM ---- data ----
+8100 REM ---- the eight colours of the lights ----
+8110 DATA 255,40,40,255,150,30,255,240,80,60,255,90
+8120 DATA 60,230,255,80,110,255,255,70,220,255,255,255
+8130 DATA 230,30,40, 234,57,43, 238,85,46, 242,112,49, 246,139,53
+8140 DATA 250,167,56, 253,194,59, 255,209,76, 255,216,104, 255,223,131
+8150 DATA 255,230,158, 255,237,186, 255,244,213, 248,248,230, 215,239,206
+8160 DATA 181,229,182, 148,220,158, 114,211,133, 80,201,109, 47,192,85
+8170 DATA 67,196,91, 100,203,105, 134,210,119, 168,217,133, 201,225,148
+8180 DATA 235,232,162, 253,223,162, 250,191,142, 246,159,121, 242,127,101
+8190 DATA 238,94,81, 234,62,60
+8200 REM ---- colours: number, red, green, blue ----
+8210 DATA 16,4,6,24, 17,8,12,38, 18,12,20,58, 19,18,30,80, 20,26,44,102, 21,38,62,126
+8220 DATA 22,56,86,150, 23,84,116,176, 24,36,50,96, 25,50,72,126, 26,76,104,156, 29,255,244,200
+8230 DATA 30,200,220,255, 31,250,250,255, 32,244,248,255, 33,196,214,240, 34,140,166,214, 35,96,116,170
+8240 DATA 36,14,52,40, 37,22,78,52, 38,32,104,64, 39,48,130,80, 40,92,40,44, 41,60,52,96
+8250 DATA 42,46,84,100, 43,112,76,44, 44,30,28,52, 45,70,70,96, 46,126,60,60, 47,150,100,60
+8260 DATA 48,255,200,100, 49,255,236,170, 50,70,40,30, 51,100,70,80, 52,70,56,84, 56,16,70,40
+8270 DATA 57,30,110,60, 58,60,160,90, 59,90,56,34, 60,220,40,50, 61,255,200,60, 62,60,110,220
+8280 DATA 63,240,240,250, 64,200,40,50, 65,30,140,70, 66,50,90,210, 67,240,190,60, 68,150,70,190
+8290 DATA 69,255,255,230, 70,255,224,90, 71,255,246,180, 72,255,250,214, 73,236,230,190, 74,206,200,168
+8300 REM ---- more colours: sleigh, sparks, the letters' shadow ----
+8310 DATA 53,6,8,22, 79,255,120,20, 80,255,230,80, 81,255,250,90, 82,140,255,255, 84,200,30,40
+8320 DATA 85,140,20,30, 86,240,190,60, 87,255,240,200, 88,150,96,56, 89,96,60,36, 90,210,180,120
+8330 DATA 91,255,40,40, 92,20,20,30, 93,240,190,160, 94,130,90,50
+8400 REM ---- the sky: bottom and height of colours 16 to 23 ----
+8410 DATA 150,26,128,22,108,20,90,18,74,16,62,12,50,12,0,50
+8600 REM ---- hill heights, 16 points round; star places ----
+8610 DATA 20,26,34,30,22,16,20,30,40,32,24,18,24,36,28,22
+8650 DATA 8,168,31,150,52,172,70,140,95,162,118,152,140,170,163,134
+8660 DATA 180,158,204,168,226,146,246,164,20,128,60,118,88,126,130,120
+8670 DATA 154,106,196,122,236,114,44,98,112,100,214,96,76,170,170,174
+8700 REM ---- the houses: x, width, height, wall colour ----
+8710 DATA 4,30,24,40, 40,22,18,41, 68,34,28,43, 108,24,20,42
+8720 DATA 138,36,30,46, 182,26,22,41, 214,30,26,40
+8730 DATA 30,14,96,18,172,16,240,14
+8740 DATA 80,22,18,14,64,69, 100,22,14,10,65,67, 116,20,20,20,66,69
+8750 DATA 140,22,16,12,67,64, 160,20,20,16,68,69, 60,20,14,10,69,64
+8760 DATA 180,22,12,10,64,67
+8770 DATA 80,108,1,9, 96,108,1,8, 88,116,1,10, 130,108,-1,4, 142,112,-1,7, 168,108,1,5, 180,112,1,6
+8800 REM ---- shapes: shape, x, y, boxes of x, y, w, h, colour ----
+8810 DATA 0,0,0,6, 7,2,2,12,32, 2,7,12,2,32, 4,4,2,2,32, 10,4,2,2,32, 4,10,2,2,32, 10,10,2,2,32, 1,20,0,2, 7,4,2,8,33, 4,7,8,2,33, 2,40,0,2, 6,6,4,4,33, 7,7,2,2,32
+8820 DATA 4,80,0,8, 2,5,12,5,88, 1,6,2,3,88, 11,1,2,5,89, 8,2,2,4,89, 1,1,2,5,89, 4,2,2,4,89, 0,8,2,2,90, 6,5,6,1,89
+8830 DATA 5,100,0,8, 2,5,12,5,88, 1,6,2,3,88, 9,1,2,5,89, 11,2,2,3,89, 3,1,2,5,89, 1,2,2,3,89, 0,8,2,2,90, 6,5,6,1,89
+8840 DATA 6,120,0,11, 0,0,5,7,88, 4,6,7,5,88, 10,6,3,3,88, 12,6,3,3,91, 8,9,1,1,92, 5,11,1,4,90, 8,11,1,5,90, 3,14,3,1,90, 8,15,3,1,90, 4,11,2,2,89, 10,8,2,1,89
+8850 DATA 7,140,0,11, 0,0,5,7,88, 4,6,7,5,88, 10,6,3,3,88, 12,6,3,3,89, 8,9,1,1,92, 5,11,1,4,90, 8,11,1,5,90, 3,14,3,1,90, 8,15,3,1,90, 4,11,2,2,89, 10,8,2,1,89
+8860 DATA 8,160,0,6, 0,0,15,2,86, 0,2,2,5,86, 2,3,13,6,84, 2,3,13,1,85, 2,9,13,1,86, 12,9,3,4,84, 9,180,0,8, 0,0,14,2,86, 0,3,13,6,84, 0,3,13,1,85, 0,9,13,1,86, 9,9,4,5,85, 1,10,7,5,94, 1,15,3,2,65, 5,15,3,3,67
+8870 DATA 10,200,0,10, 3,0,9,6,84, 3,2,9,1,92, 7,2,1,1,86, 4,6,7,5,93, 4,6,7,3,32, 4,11,7,3,84, 4,11,7,1,32, 10,13,3,3,32, 6,9,1,1,92, 9,9,1,1,92
+8880 DATA 13,100,40,3, 7,3,2,10,81, 3,7,10,2,81, 6,6,4,4,31, 14,120,40,3, 7,3,2,10,82, 3,7,10,2,82, 6,6,4,4,31, 15,140,40,4, 7,6,2,8,87, 6,10,4,3,87, 7,0,2,4,79, 7,4,2,2,80
+8900 REM ---- the letters: x, y, width, height, colour ----
+8910 DATA 41,136,6,6,116, 65,136,6,6,118, 41,130,12,6,116, 59,130,12,6,118, 53,124,6,6,117, 41,100,6,30,116, 65,100,6,30,118, 77,136,30,6,121, 77,124,6,12,120, 77,118,24,6,120, 77,106,6,12,120, 77,100,30,6,121
+8920 DATA 113,136,24,6,124, 113,124,6,12,123, 137,124,6,12,126, 113,118,24,6,124, 125,112,6,6,124, 131,106,6,6,125, 113,100,6,18,123, 137,100,6,6,126, 149,136,24,6,112, 149,124,6,12,127, 173,124,6,12,113, 149,118,24,6,112
+8930 DATA 161,112,6,6,112, 167,106,6,6,113, 149,100,6,18,127, 173,100,6,6,113, 185,130,6,12,114, 209,130,6,12,117, 191,124,6,6,115, 203,124,6,6,116, 197,100,6,24,116, 26,80,16,4,115, 22,60,4,20,114, 26,56,16,4,115
+8940 DATA 46,72,4,12,116, 62,72,4,12,118, 46,68,20,4,117, 46,56,4,12,116, 62,56,4,12,118, 70,80,16,4,119, 70,72,4,8,119, 86,72,4,8,120, 70,68,16,4,119, 78,64,4,4,120, 82,60,4,4,120, 70,56,4,12,119
+8950 DATA 86,56,4,4,120, 94,80,20,4,122, 102,60,4,20,122, 94,56,20,4,122, 122,80,16,4,125, 118,72,4,8,124, 122,68,12,4,124, 134,60,4,8,125, 118,56,16,4,124, 142,80,20,4,127, 150,56,4,24,127, 166,80,4,4,112
+8960 DATA 182,80,4,4,114, 166,76,8,4,113, 178,76,8,4,114, 174,72,4,4,113, 166,56,4,20,112, 182,56,4,20,114, 194,80,12,4,116, 190,72,4,8,115, 206,72,4,8,116, 190,68,20,4,116, 190,56,4,12,115, 206,56,4,12,116
+8970 DATA 218,80,16,4,118, 214,72,4,8,117, 218,68,12,4,118, 230,60,4,8,119, 214,56,16,4,118
+8980 DATA 58,-56,176,-48,116,-64
+9000 REM ---- two lines at the bottom: c$ and d$ ----
+9010 PRINT #1;AT 0,0;b$;AT 0,0; INK 31;c$;
+9020 PRINT #1;AT 1,0;b$;AT 1,0; INK 70;d$;: RETURN
+9200 REM ---- every scene: music, speed, keys, no key held ----
+9210 IF NOT PEEK 63363 THEN RANDOMIZE USR 63360
+9220 *KEYS 1
+9230 IF INKEY$<>"" THEN GO TO 9230
+9240 RETURN
+9300 REM ---- the snow of the ground, in three shades ----
+9310 INK 32: *BOX 0,0,128,34: *BOX 128,0,128,34
+9320 INK 33: *BOX 0,0,128,10: *BOX 128,0,128,10
+9330 INK 34: *BOX 0,0,128,3: *BOX 128,0,128,3: RETURN
+9400 REM ---- a curtain closes, the first time not ----
+9410 IF NOT v THEN LET v=1: RETURN
+9420 *SPRITES u(),0: INK 0: FOR i=0 TO 15
+9430 *BOX i*8,0,8,176: *BOX (31-i)*8,0,8,176
+9440 PAUSE 1: NEXT i: PRINT #1;AT 0,0;b$;AT 1,0;b$;
+9450 RETURN
+9500 REM ---- progress on the card, then back out of sight ----
+9510 *DRAW 0: INK 70: *BOX 64,60,g,6
+9520 PRINT #1;AT 1,0;b$;AT 1,0; INK 70;d$;
+9530 *DRAW 1: RETURN

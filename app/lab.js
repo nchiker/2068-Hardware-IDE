@@ -54,6 +54,7 @@ export function machineName(slots, ownRom = false) {
 const withMemory = (slots) => (slots.memory === 'stock-48k' ? { memory: 'plus-128k' } : {});
 export const DEMOS = [
   { id: 'showcase', name: 'Showcase', file: 'showcase', onC: 'showcase', keys: true, about: 'Fits * commands, SCLD 2, 4x. With music.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', speed: Math.max(s.speed, 4), ...withMemory(s) }), after: '' },
+  { id: 'christmas', name: 'Christmas', file: 'christmas', onC: 'xmas', keys: true, about: 'Fits * commands, SCLD 2, 4x. Snow, a tree, a tune.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', speed: Math.max(s.speed, 4), ...withMemory(s) }), after: '' },
   { id: 'memory', name: 'Added memory', file: 'memory', onC: 'memory', about: 'Fits memory. BASIC: banks and a table.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'flipbook', name: 'Flip book', file: 'flipbook', onC: 'flipbook', about: 'Fits * commands, memory. 6 pages played.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'dma', name: 'Block copy', file: 'dma', onC: 'dma', about: 'Fits * commands, SCLD 2. A tall picture.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },

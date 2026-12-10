@@ -50,6 +50,7 @@ async function more(n) { await after((await frames()) + n); }
 // Demo screens: the moment to take, as a caption on the screen or a number of frames after the demo starts.
 const DEMOS = {
   showcase: async () => { await until('Sparks fly'); },
+  christmas: async () => { await until('Sparks: *FETCH'); await more(150); },
   motion: async () => { await more(2600); },
   'video-basic': async () => { await until('Type LIST', 120000); await sleep(200); },
   colours: async () => { await more(1500); },

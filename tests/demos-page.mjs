@@ -143,6 +143,21 @@ if (only('showcase')) {
   await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await answerYes();
 }
+// Christmas asks for 4x too (and the Showcase's block above put the speed back).
+if (only('christmas')) {
+  const ppc = `(lab.machine.memory.ram[0x5C45] | (lab.machine.memory.ram[0x5C46] << 8))`;
+  const playing = `lab.machine.bus.peek(63363) === 1`;
+  const slots = `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands' && lab.slots.speed === 4`;
+  await demo('christmas', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} >= 30 && ${ppc} < 70 && ${playing}`, slots });
+  check('christmas: XMAS.TAP is on c:', await browser.evaluate(`lab.disk.files().then((list) => list.some((f) => f.name === 'XMAS.TAP'))`));
+  check('christmas: left alone it reaches the sleigh, the music still playing, no report', await browser.waitFor(`${ppc} >= 410 && ${ppc} < 490 && ${playing} && lab.machine.memory.ram[23610] === 255`, 240000));
+  await browser.shot('christmas-sleigh');
+  check('christmas: joystick mode is set aside for the arrows', await browser.evaluate(`document.getElementById('joystick').textContent === 'Joystick off'`));
+  await demo('christmas', { endsWhen: `lab.machine.added.video.mode === 2 && ${ppc} >= 30 && ${ppc} < 70 && ${playing}`, slots });
+  check('christmas: clicked again it starts again with its music', await browser.evaluate(playing));
+  await browser.evaluate(`(() => { const s = document.getElementById('speed'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await answerYes();
+}
 // An id that no part above took would pass with nothing tested (a demo renamed).
 for (const id of want) if (!had.has(id)) check(`${id}: there are checks for it here`, false);
 done();
