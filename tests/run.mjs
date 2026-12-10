@@ -111,7 +111,9 @@ const TESTS = {
   'engine-time': stepEnd(test(TYPED)),
   'demo-listings': test([...TYPED, 'demos']),
   // Step R (docs/STEP_R_PLAN.md): the Showcase demo's interrupt music player (needs sjasmplus).
-  'showcase-player': test([...TYPED, 'demos/showcase-player.asm']),
+  'showcase-player': test([...TYPED, 'demos/showcase-player.asm', 'demos/music-player.inc', 'demos/showcase-tune.inc']),
+  // The Christmas demo (docs/XMAS_DEMO_PLAN.md): its music, with the same player and its own tunes.
+  'christmas-player': test([...TYPED, 'demos/christmas-player.asm', 'demos/music-player.inc', 'demos/christmas-tune.inc']),
   'motion': test([...TYPED, ...tapes('motion')]),
   'manual-motion': test([...TYPED, 'manual/index.html']),
   'manual-words': test([...TYPED, 'manual/index.html']),

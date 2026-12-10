@@ -12,7 +12,7 @@ export const SWARM = BURSTS * STEPS * SPARKS * ROW;
 export const TABLE_BYTES = SWARM + BALLS * ROW;
 export const CENTRES = [[58, 104], [176, 112], [116, 96]];    // the same as DATA line 8800 of the listing: the rockets rise to them
 
-const number = (v) => { const n = v < 0 ? v + 65536 : v; return [0, v < 0 ? 0xFF : 0, n & 255, n >> 8, 0]; };
+export const number = (v) => { const n = v < 0 ? v + 65536 : v; return [0, v < 0 ? 0xFF : 0, n & 255, n >> 8, 0]; };
 
 // A spark k steps (of 4 passes) after the bang: it flies out, slows, and falls.
 function spark(burst, i, k) {
