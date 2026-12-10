@@ -1,7 +1,7 @@
 # TS2068 Hardware Lab on a Raspberry Pi 400: a quick start
 
-**Status (2026-12-10):** release 1 is published: <https://github.com/nchiker/2068-Hardware-IDE/releases/latest>. A developer card has run
-on a Pi 400 (demos, network, update screen); this public image's own first start-up time has not been measured.
+**Status (2026-12-10):** release 1 is published: <https://github.com/nchiker/2068-Hardware-IDE/releases/latest>. The lab has run
+on a Pi 400 (demos, network, update screen); this released image itself has not been booted yet, so its first start-up time is not measured.
 
 ## What you need
 A Pi 400 with its power supply, a micro-HDMI cable and a monitor (with speakers: the Pi 400 has no headphone socket, so the sound
