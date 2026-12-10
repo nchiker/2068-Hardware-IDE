@@ -1,3 +1,5 @@
+> This checklist is for the developer's card and Claude's `pi-kit` commands. A first-time owner follows `docs/PI_QUICKSTART.md`.
+
 # First Pi 400 session (done on a Pi 400, 2026-12-07: `measurements/pi400-demos-2026-12-07.md`)
 
 Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket) and on the network.
@@ -11,7 +13,7 @@ Before: the Pi on the monitor (with speakers: the Pi 400 has no headphone socket
 | 3 | Computer | `node tools/pi-kit.mjs copy` | the Pi restarts by itself: logo, then the 2068 (a minute or so; not timed) |
 | 4 | You | `10`, `P`, `"hi"`, Enter, `R`, Enter | `10 PRINT "hi"`, then `hi` and `0 OK, 10:1` |
 | 5 | You | press the Raspberry key, then again | cursor shows G, then goes back |
-| 6 | You | Raspberry key + T, then type `exit` and Enter | a terminal, then the 2068 again (if its cursor shows G, press the Raspberry key once) |
+| 6 | You | Raspberry key + T, then type `exit` and Enter | **developer card only** (the public image has no terminal key): a terminal, then the 2068 again (if its cursor shows G, press the Raspberry key once) |
 | 7 | You | look at the picture | fills the height, edges all visible, letters sharp |
 | 8 | Computer | `node tools/pi-kit.mjs demos` | the 2068 restarts first (black for up to a minute), then a speed page, a quiet minute, then each demo plays for a minute: hands off the keys, watch and listen, tell Claude what looks or sounds wrong. Ends with a restart (about half an hour; not timed) |
 | 9 | Computer, then you | `node tools/pi-kit.mjs show motion` (or any demo you want again) | the 2068 restarts first (black for up to a minute), then Motion: Q up, A down. No pops or gaps. It stays until line 10 |

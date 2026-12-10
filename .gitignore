@@ -8,3 +8,4 @@ docs/*.jpg
 docs/*.jpeg
 inbox/
 __pycache__/
+_site/

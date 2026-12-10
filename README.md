@@ -1,9 +1,10 @@
 # TS2068 Hardware Lab
 
 A hobby project for playing "what if" with Timex Sinclair 2068 hardware: a faster processor, more memory,
-better graphics, more sound. **Release 0.2** is the first usable lab: change the processor speed and video
-delays while the machine runs, watch its memory map, and time one test program on two machines. The interface was
-rebuilt on 2026-12-01 (one tabbed panel). Nothing here has been tried on a Pi 400.
+better graphics, more sound. Change the processor speed and video delays while the machine runs, add memory and the invented
+SCLD 2 video chip, watch the memory map, run fifteen demos, and time one program on two machines. It also runs on a Raspberry Pi 400
+from an SD card (a developer card has been tried; the public card image is built but not released: `docs/PI_QUICKSTART.md`).
+The front page, with pictures of the demos, is <https://nchiker.github.io/2068-Hardware-IDE/>; the lab itself is at `/lab/` there.
 
 ## Run it
 ```
@@ -61,7 +62,7 @@ Pick **Memory** and **Video**, or press a demo on the **Demos** tab: up to 1,792
 
 ## Raspberry Pi
 Choose **Extras: Raspberry Pi hardware** to give 2068 programs a Pi's pins, clock and temperature (pretend ones
-unless run on a Pi with `tools/pi-bridge.py --gpio`, **not yet tried on a Pi**). See `docs/PI_HARDWARE.md`.
+unless run on a Pi with `tools/pi-bridge.py --gpio`, which has not been tried on a Pi). See `docs/PI_HARDWARE.md`.
 
 ## Where things are
 `docs/STATUS.md` (where the work stands) · `docs/PROJECT_PLAN.md` · `docs/ACCURACY.md` (what is measured and what

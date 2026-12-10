@@ -1,3 +1,5 @@
+> **Historical (2026-12-09):** this was the plan before the card was built. The card has no terminal key and no copy-onto-the-card update; Wi-Fi and updates are in the lab, and 8x is no longer "0.8x". The steps to follow are in `docs/PI_QUICKSTART.md`.
+
 # Pi 400 as the prototype machine: plan for review (2026-12-02, rewritten twice; not built)
 
 **The point (owner, 2026-12-02):** what we build is downloaded into a prototype machine: a Pi 400 that **boots straight
