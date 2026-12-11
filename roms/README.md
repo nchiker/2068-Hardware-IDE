@@ -45,3 +45,30 @@ No written permission from a holder of rights in Timex's parts has been seen. Wh
 
 `commands.bin` (the "*" command banks) is **this project's own** (MIT), assembled from `rom-ext/commands/` and
 holding no Timex code. The stock ROM files are never changed.
+
+## LeapNext (dev ROM choice, part H1, 2026-12-11)
+`leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
+the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
+copied unchanged from its `out/build/`. LeapNext build id `96e2d4985e6c` (`out/build/build.json`, date 2026-12-11, LeapNext
+HEAD `912452a`, after part P3.7). SHA-256:
+
+| File | SHA-256 |
+|---|---|
+| `leapnext-0.rom` | `96e2d4985e6c1e4f2b1696596c2b69a2944a086024ef1825c641d7c09377c13b` |
+| `leapnext-1.rom` | `7de72fe97a954e73ebe2316a4175914dc4e44f649e95a1edb066a507583d4319` |
+| `leapnext-banks.bin` | `8186007c827dd2857fc97f64bf34a01f418d3eee7e352ad51be371804c813b3c` |
+
+LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
+build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
+
+Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026-12-11); no video ROM comes with it.
+
+### Known limits for LeapNext in the lab (LeapNext part P3.7, 2026-12-11; not tried on a Pi 400)
+- **One `OUT` to port 47 (any `OUT 47,n`) crashes the machine** until LeapNext part P4.5 adds its guard.
+- F1 to F4 type nothing (the lab's Leap key profile has them, LeapNext's editor does not).
+- A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
+- `MODE n` costs 26K to 51K T-states (about 8 to 14 ms at SPEED 1).
+- Hi-colour `MODE 1` is gone, and `PEEK` of the attribute file reads 0.
+- `FILL` of the full screen is slow: about 16 s in mode 2 at SPEED 1, and it cannot be interrupted while it writes back.
+- No tape of any kind: the lab says so when a tape is loaded.
+- Figures are from LeapNext's own measurements on a computer, "not tried on a Pi 400".

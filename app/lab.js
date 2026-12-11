@@ -20,7 +20,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 // Short names, so a menu is never clipped: "experimental" is said in the note under the menu.
 const SPEED_LABEL = (s) => `${s}× · ${(cpuHz(s) / 1e6).toFixed(3)} MHz`;
 const SHORT = {
-  rom: { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM' },
+  rom: { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM', leapnext: 'LeapNext ROM' },
   video: { scld: 'Stock SCLD', scld2: 'SCLD 2' },
   extras: { none: 'None', pi: 'Pi hardware' },
 };
@@ -39,7 +39,7 @@ export function differences(slots, ownRom) {
 }
 // A name for the machine, for its file and for the Compare tab: "Stock TS2068", or what is different from it.
 export function machineName(slots, ownRom = false) {
-  const names = { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM' };
+  const names = { stock: 'Classic ROM', 'stock-commands': '* commands ROM', 'leap-v2': 'Leap V2 ROM', leapnext: 'LeapNext ROM' };
   const parts = [ownRom ? 'Your own ROM' : names[slots.rom]];
   if (slots.speed !== 1) parts.push(`${slots.speed}×`);
   if (slots.contention !== 'measured') parts.push(slots.contention === 'none' ? 'no video delays' : "Fuse's delays");

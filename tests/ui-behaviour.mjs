@@ -111,6 +111,20 @@ await browser.choose('#file', path('../tapes/labtest.tap'));
 check('Leap with a classic tape: "Loaded" comes with a warning to look at the screen', await browser.waitFor(`document.getElementById('message').textContent.startsWith('Loaded labtest.tap') || document.getElementById('message').textContent.startsWith('Nothing has started')`, 60000) && (await text('message')).includes('Leap V2 may not take a classic tape'), await text('message'));
 await browser.click('#stock-machine'); await sleep(300);
 
+// ---- LeapNext: its needs, its keys, and a picture tape that must not switch it to the stock ROM -------------------------------
+await choose('rom', 'leapnext'); await yes(); await sleep(300);
+check('choosing LeapNext fits 512K and the SCLD 2, and says so', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k' && lab.slots.video === 'scld2'`) && (await text('message')).includes('Added 512K of memory and the SCLD 2 for LeapNext'), await text('message'));
+await choose('memory', 'stock-48k'); await yes(); await sleep(300);
+check('less memory picked later is made 512K again', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k'`), await evaluate('JSON.stringify(lab.slots)'));
+await choose('video', 'scld'); await yes(); await sleep(300);
+check('the stock SCLD picked later is made the SCLD 2 again', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.video === 'scld2'`), await evaluate('JSON.stringify(lab.slots)'));
+check('LeapNext starts to its editor', await browser.waitFor(`lab.stats.frames > 100 && lab.machine.added.video && lab.machine.added.video.mode === 2`, 40000));
+check('the help line is the Leap keys', (await text('help')).startsWith('Leap: type words in full'), await text('help'));
+await browser.choose('#file', path('../demos/scld2-picture.tap'));
+await sleep(800);
+check('a picture tape leaves a LeapNext machine alone (no switch to the * commands ROM) and says it has no tape', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k' && lab.slots.video === 'scld2'`) && (await text('message')).includes('LeapNext has no tape'), await text('message'));
+await browser.click('#stock-machine'); await sleep(300);
+
 // ---- a tape that holds only a screen -----------------------------------------------------------------------------------------
 await browser.choose('#file', path('../demos/scld2-picture.tap'));
 await sleep(500);

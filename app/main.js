@@ -3,7 +3,7 @@
 
 import { applyQueueMarks } from './sound-margin.js';
 import { FRAME_HZ } from '../core/clock.js';
-import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
+import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, leapNextNeeds, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
 import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
 import { openStore } from './store.js';
 import { createLab, machineName, DEMOS } from './lab.js';
@@ -87,7 +87,9 @@ const customRoms = () => files.homeRom !== null || files.exRom !== null;
 // ---- the machine ------------------------------------------------------------------------------------
 
 // What the keys mean follows the ROM in use. Your own ROM files are taken to be like the classic ROM.
-const profile = () => PROFILES[!customRoms() && settings.slots.rom === 'leap-v2' ? 'leap' : 'classic'];
+const profile = () => PROFILES[!customRoms() && (settings.slots.rom === 'leap-v2' || settings.slots.rom === 'leapnext') ? 'leap' : 'classic'];
+// LeapNext has no tape at all: it takes no tape and the app types nothing for one.
+const onLeapNext = () => settings.slots.rom === 'leapnext' && !customRoms();
 
 function buildMachine() {
   endJoyAside();
@@ -377,10 +379,10 @@ function checkWatch(now) {
   const { name, after, fitted } = watching;
   if (watching.sawPlay && (state === 'done' || now - watching.rest > REST_MS)) {
     watching = null;
-    say(`Loaded ${name}.${settings.slots.rom === 'leap-v2' && !customRoms() ? ' Leap V2 may not take a classic tape: look at the screen.' : ''}${after ? ' ' + after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
+    say(`Loaded ${name}.${settings.slots.rom === 'leap-v2' && !customRoms() ? ' Leap V2 may not take a classic tape: look at the screen.' : ''}${onLeapNext() ? ' LeapNext has no tape.' : ''}${after ? ' ' + after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
   } else if (!watching.sawPlay && !watching.quiet && state === 'ready' && now - watching.since > NOT_STARTED_MS) {
     watching = null;
-    say(`Nothing has started: ${name} is waiting. Press F1 (LOAD "") on the 2068, or Reset to try again.${settings.slots.rom === 'leap-v2' ? ' Leap V2 may not take a classic tape.' : ''}`, true);
+    say(`Nothing has started: ${name} is waiting. Press F1 (LOAD "") on the 2068, or Reset to try again.${settings.slots.rom === 'leap-v2' ? ' Leap V2 may not take a classic tape.' : ''}${onLeapNext() ? ' LeapNext has no tape.' : ''}`, true);
   }
 }
 
@@ -439,6 +441,10 @@ async function loadFile(file, { title = file.name, after = '', fitted = '' } = {
     if (customRoms()) {
       reset();
       say(`${file.name} is in. ${RESTARTED} Start loading with your ROM's own command.`);
+    } else if (onLeapNext()) {
+      // No tape in LeapNext: nothing is typed, and the picture-tape upgrade below must not switch it to the stock ROM.
+      reset();
+      say(`${file.name} is in, but LeapNext has no tape. ${RESTARTED}`);
     } else if (kind === 'tap' && isScreenTape(bytes)) {
       // A picture tape: *LOAD "" SCREEN reads it, with the * commands and the SCLD 2 (and the memory they use).
       const s = settings.slots, needs = { rom: 'stock-commands', video: 'scld2', memory: s.memory === 'stock-48k' ? 'plus-128k' : s.memory };
@@ -483,6 +489,11 @@ function fittedNote(before, after) {
 // The "*" commands keep screens in added memory and drive the SCLD 2, so choosing them fits both. The app does its
 // own setup. The SCLD 2 shows the stock picture until a program changes the mode.
 function withCommandNeeds(slots, notes) {
+  if (slots.rom === 'leapnext') {                // LeapNext: the SCLD 2 and at least 512K, always (also when less is picked later)
+    const needs = leapNextNeeds(slots);
+    if (needs.added.length) notes.push(`Added ${needs.added.join(' and ')} for LeapNext.`);
+    return needs.slots;
+  }
   if (slots.rom === 'stock-commands' && settings.slots.rom !== 'stock-commands') {
     const added = [];
     if (slots.memory === 'stock-48k') { slots = { ...slots, memory: 'plus-128k' }; added.push('128K of memory'); }
@@ -505,6 +516,7 @@ function setSlots(slots, then) {
 }
 
 function applySlots(slots, notes = []) {
+  slots = leapNextNeeds(slots).slots;            // LeapNext is never fitted below its need, whichever way the slots came
   const romChanged = slots.rom !== settings.slots.rom, rebuild = restarts(slots);
   if (slots.speed !== settings.slots.speed) cap = null;      // a new choice of speed is looked at afresh
   settings.slots = { ...slots };
@@ -953,6 +965,8 @@ function failedToStart(error) {
 async function start() {
   const pair = async (name) => ({ home: await rom(`${name}-0.rom`), ex: await rom(`${name}-1.rom`) });
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
+  // LeapNext: HOME, EXROM and its command-ROM banks (the same slot as commands.bin); no video ROM (video stays unset).
+  bundledRoms.leapnext = { home: await rom('leapnext-0.rom'), ex: await rom('leapnext-1.rom'), commands: await rom('leapnext-banks.bin') };
   bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin'), video: await videoRom() };
   store = await openStore();
   if (second) store = { ...store, set: async () => {}, remove: async () => {} };
@@ -961,6 +975,7 @@ async function start() {
   // Remembered choices must still be ones this version can fit.
   settings.slots = { rom: 'stock', extras: 'none', ...settings.slots };
   settings.slots.rom = currentRom(settings.slots.rom);
+  settings.slots = leapNextNeeds(settings.slots).slots;
   if (configFromText(configToText(makeConfig('remembered', settings.slots))).error) settings.slots = stockConfig().slots;
   const info = await bridgeInfo();
   piPretend = !info.bridge;

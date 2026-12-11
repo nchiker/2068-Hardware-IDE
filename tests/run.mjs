@@ -39,10 +39,11 @@ const STOCK = ['roms/ts2068-0.rom', 'roms/ts2068-1.rom'];
 const CMD_ROM = ['roms/commands.bin'];           // the bytes; commands-bin proves that rom-ext/ builds to them
 const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/screen-bank-64x24.bin', 'roms/screen-bank-64x48.bin', 'roms/video-doors.json'];
 const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
+const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
 const MACHINE = [...CORE, ...STOCK];
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
-const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, 'app', 'index.html'];
+const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
 // Imports that bring files with them, read through paths the follower cannot see.
 const BRINGS = {
   'rom-ext/commands-build.mjs': ['rom-ext'],     // a test that builds the command ROM from its sources
@@ -184,6 +185,7 @@ const TESTS = {
   'ui-behaviour': { ...test([...PAGE, 'tapes/labtest.tap', ...tapes('memory', 'scld2-colours', 'flipbook', 'scld2-picture')]), group: BROWSER },
   'lab': test([...MACHINE, 'app', 'demos']),
   'machine': test(MACHINE),
+  'leapnext': test([...CORE, ...LEAP, ...LEAPNEXT, 'roms/README.md', 'app/pc-keyboard.js']),
   'machine-vs-tsrun': stepEnd(test(MACHINE)),
   'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
   'pi': test([...MACHINE, ...tapes('pi-pins')]),
