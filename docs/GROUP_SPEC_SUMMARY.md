@@ -1,6 +1,6 @@
 # A TS2068 "dream machine": spec summary from the Hardware Lab
 
-Draft for the group (2026-12-04). The design lives in a browser simulator, the TS2068 Hardware Lab. Every part has to be
+Draft for the group (2026-12-04); superseded by `TS2068 dream machine spec summary.md`, which is kept up to date (its numbers differ: the memory table and LUT estimate were corrected). The design lives in a browser simulator, the TS2068 Hardware Lab. Every part has to be
 buildable in an FPGA, and each part has a note on how. **Built** means built and tested in the simulator. **Planned** means
 specified but not built. **Not designed** means nobody has worked it out yet. No FPGA design exists yet, and nothing has run
 on real hardware or on a Pi 400.

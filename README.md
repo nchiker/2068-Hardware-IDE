@@ -22,7 +22,7 @@ This serves the app on your computer only and opens it in your browser. No packa
     so delays at higher speeds are an assumption); **Memory** (48K, +128K, +512K, +1,792K), **Video**, **Extras**;
     a box that says what differs from a stock TS2068; **Stock machine** (a true stock 2068 with nothing in it),
     **Save…** (the file is named after the machine) and **Open…**.
-  - **Demos:** thirteen demos with their own names. Each fits what it needs and restarts the machine.
+  - **Demos:** sixteen demos with their own names. Each fits what it needs and restarts the machine.
   - **Look:** **Memory** (what the processor sees now, one square per added 8K bank), **Video** (a cost estimate,
     **Test picture**, **Stock picture**, the live colour count, Red/Green/Blue sliders and the palette) and **Pi**.
   - **Compare:** machine A (yours) against machine B (a 48K stock machine with another speed or video delays), one
