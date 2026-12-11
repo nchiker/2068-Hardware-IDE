@@ -48,6 +48,30 @@ Six new modes reach 512 x 384 in 256 colours, held in 512K of video memory besid
 - **DMA (built, step M, 2026-12-07).** Registers `$F0-$FF`; words `*dma`, `*put` and `*get`. The Flip book's `*get` runs at 55 pages a second in the simulator (it was 13), and the Block copy demo's copy takes 6 ms. On a Pi 400 the Flip book rose from 13 to 52 pages a second (2026-12-07 build, measured unattended; the owner's look and typed test were not done). During a go, DMA takes 448 16-bit RAM slots a line (computed).
 - **Output (studied, not built).** Each 2068 line becomes two output lines: 896 x 524 ticks of a 28.224 MHz clock (640 x 480 active), 31,500 Hz lines, 60.1145 Hz frames. This keeps the stock frame timing exactly, so programs and interrupts behave as on a real machine. **Open risk:** some monitors may refuse 60.11 Hz; the fallbacks are declaring the mode as 720 x 480 (31.5 kHz and 60.11 Hz against 31.47 kHz and 59.94 Hz), or a frame buffer at 59.94 or 60 Hz that repeats a frame every 5.7 s and adds about 307K of RAM and 18 MB/s of traffic. Preferred output is DVI on the HDMI socket with a 141.12 MHz serialiser; a VGA resistor DAC is the alternative. None of this is checked against a datasheet.
 
+## Video part: what it must do
+
+For anyone building the video part alone (for example on an RP2350), this is what the rest of the machine expects of it. It does not say what a first version must have.
+
+**Must have (full spec):**
+- Modes 0-6 as in the table above, with the stock 2068 modes unchanged, and the 256-entry palette.
+- Output timing of 896 x 524 ticks at 28.224 MHz. Another raster is fine if it keeps the same line rate (31,500 Hz) and frame rate (60.1145 Hz): 800 x 524 at 25.2 MHz does (computed, 2026-12-11). Whether monitors accept 60.11 Hz is untested.
+- The Z80's view: register ports `$27` and `$2F`, the 48K window into video memory, and the registers in the existing register documents (`SCLD2_REGISTERS.md`). Each read or write must finish inside the Z80's own bus cycle (below).
+- The shown picture is latched at line 39; a flip takes effect between frames.
+
+**Desired, not required (owner, 2026-12-11): two pictures in every mode, including mode 6.** Two mode 6 pictures take 384K; with sprite shapes, fonts and cell colours that is the 512K in the spec. A design that cannot hold that may do page flipping in modes 1-5 and keep one picture in mode 6, or find more memory. A build that does this must say so, and `*flip` in mode 6 then has to give an error or do nothing (the simulator has no such setting yet). No demo is known to need a mode 6 flip (the Showcase uses mode 6 but flips only in scenes that start in mode 2; read from the sources, not run). The 2068 programs see the same machine either way except for this one limit, so each build must say which modes flip.
+
+**Time allowed for a Z80 access** (computed from the Lab's FPGA study, which allows two T-states for the data to arrive; **the figure the video part must meet is not yet agreed**):
+
+| Speed | 1x | 2x | 4x | 8x |
+| --- | --- | --- | --- | --- |
+| Two T-states | 567 ns | 283 ns | 142 ns | 71 ns |
+
+A video part that answers in time at 1x has not been shown to answer at 4x or 8x. Slower answers would need a wait state at the high speeds, which is a spec decision (see Memory and bandwidth).
+
+**Invented numbers a builder should not treat as fixed:** the drawing engine's rate (14 million RAM slots a second), the sprite touch rule's lag of up to two frames, and the time the storage and network helpers take.
+
+**What is shown only in the simulator:** all of the above. Nothing in this section has been built or timed in logic.
+
 ## Memory and bandwidth
 
 One 4 MB RAM chip, 16 bits wide, holds everything: 1,792K for programs, 512K of video memory and 128K of system RAM for drivers plus 104K of ROM images and 32K of stock RAM (2,568K in all, or 2,592K with a 64K command ROM; about 1.5 MB of the chip stays free). The stock 16K display RAM sits in the FPGA's own block RAM. The 1,792K is a maximum, not a fixed split.
