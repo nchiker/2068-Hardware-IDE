@@ -379,10 +379,10 @@ function checkWatch(now) {
   const { name, after, fitted } = watching;
   if (watching.sawPlay && (state === 'done' || now - watching.rest > REST_MS)) {
     watching = null;
-    say(`Loaded ${name}.${settings.slots.rom === 'leap-v2' && !customRoms() ? ' Leap V2 may not take a classic tape: look at the screen.' : ''}${onLeapNext() ? ' LeapNext has no tape.' : ''}${after ? ' ' + after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
+    say(`Loaded ${name}.${settings.slots.rom === 'leap-v2' && !customRoms() ? ' Leap V2 may not take a classic tape: look at the screen.' : ''}${after ? ' ' + after : ''}${fitted ? ' ' + fitted : ''}`.replace(/\s+/g, ' '));
   } else if (!watching.sawPlay && !watching.quiet && state === 'ready' && now - watching.since > NOT_STARTED_MS) {
     watching = null;
-    say(`Nothing has started: ${name} is waiting. Press F1 (LOAD "") on the 2068, or Reset to try again.${settings.slots.rom === 'leap-v2' ? ' Leap V2 may not take a classic tape.' : ''}${onLeapNext() ? ' LeapNext has no tape.' : ''}`, true);
+    say(`Nothing has started: ${name} is waiting. Press F1 (LOAD "") on the 2068, or Reset to try again.${settings.slots.rom === 'leap-v2' ? ' Leap V2 may not take a classic tape.' : ''}`, true);
   }
 }
 
@@ -511,6 +511,7 @@ function setSlots(slots, then) {
     guard('This change', () => { applySlots(wanted, notes); then?.(); });
   } else {
     applySlots(wanted, notes);
+    if (notes.length && wanted.rom === 'leapnext') say(`LeapNext needs 512K and the SCLD 2. ${notes.join(' ')}`);   // nothing restarts, so say it here
     then?.();
   }
 }
@@ -620,7 +621,7 @@ function openMachine(fileName, text, { save = true } = {}) {
     }
     applySlots(config.slots, []);
     reset();
-    if (save) chose(); else chosen = { ...config.slots };
+    if (save) chose(); else chosen = { ...settings.slots };
     say(missing.length ? `Opened ${config.name}. ${RESTARTED} It was saved with your own ROM: load ${missing.join(' and ')} too.` : `Opened ${config.name}. ${RESTARTED}`, missing.length > 0);
   });
 }
@@ -681,7 +682,7 @@ function takeSetup(config, choices) {
   if (paused) setPaused(false);
   applySlots(config.slots, []);
   applyLabChoices(choices);
-  chosen = { ...config.slots };
+  chosen = { ...settings.slots };
   reset();
 }
 async function fullMachine() {
@@ -698,7 +699,7 @@ async function startingSetup(info) {
     if (typeof answer.text === 'string') {
       const { config, error } = configFromText(answer.text);
       if (!error) {
-        chosen = { ...config.slots };
+        chosen = { ...leapNextNeeds(config.slots).slots };
         let choices = null;
         try { choices = JSON.parse(answer.text).lab; } catch { /* checked above */ }
         takeSetup(config, choices);

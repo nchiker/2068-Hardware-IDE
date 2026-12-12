@@ -121,9 +121,21 @@ check('the stock SCLD picked later is made the SCLD 2 again', await evaluate(`la
 check('LeapNext starts to its editor', await browser.waitFor(`lab.stats.frames > 100 && lab.machine.added.video && lab.machine.added.video.mode === 2`, 40000));
 check('the help line is the Leap keys', (await text('help')).startsWith('Leap: type words in full'), await text('help'));
 await browser.choose('#file', path('../demos/scld2-picture.tap'));
-await sleep(800);
+await browser.waitFor(`document.getElementById('message').textContent.includes('LeapNext has no tape')`, 10000);
 check('a picture tape leaves a LeapNext machine alone (no switch to the * commands ROM) and says it has no tape', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k' && lab.slots.video === 'scld2'`) && (await text('message')).includes('LeapNext has no tape'), await text('message'));
-await browser.click('#stock-machine'); await sleep(300);
+await browser.click('#stock-machine'); await yes(); await sleep(300);
+// The needs rule on the two other ways in: a machine file, and a remembered setting at the next visit.
+const lean = JSON.stringify({ format: 'ts2068-lab-machine', version: 1, name: 'x', slots: { rom: 'leapnext', speed: 1, contention: 'measured', memory: 'stock-48k', video: 'scld', sound: 'ay-8912', extras: 'none' }, roms: { home: null, exrom: null } });
+await evaluate(`lab.openMachine('x.ts2068.json', ${JSON.stringify(lean)})`); await yes(); await sleep(300);
+check('a LeapNext machine file saved with 48K and the stock SCLD opens as 512K and the SCLD 2', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k' && lab.slots.video === 'scld2'`), await evaluate('JSON.stringify(lab.slots)'));
+await browser.click('#stock-machine'); await yes(); await sleep(300);
+await evaluate(`(async () => { const db = await new Promise((ok, no) => { const r = indexedDB.open('ts2068-hardware-lab', 1); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+  const settings = { slots: JSON.parse(${JSON.stringify(lean)}).slots };
+  await new Promise((ok, no) => { const t = db.transaction('keep', 'readwrite'); t.objectStore('keep').put(settings, 'settings'); t.oncomplete = ok; t.onerror = () => no(t.error); }); db.close(); return true; })()`);
+await browser.reload();
+await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
+check('a remembered LeapNext setting of 48K and the stock SCLD starts as 512K and the SCLD 2', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k' && lab.slots.video === 'scld2'`), await evaluate('JSON.stringify(lab.slots)'));
+await browser.click('#stock-machine'); await yes(); await sleep(300);
 
 // ---- a tape that holds only a screen -----------------------------------------------------------------------------------------
 await browser.choose('#file', path('../demos/scld2-picture.tap'));
