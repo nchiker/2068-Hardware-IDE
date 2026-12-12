@@ -63,7 +63,7 @@ build id here); `tests/leapnext.mjs` fails if the hashes here and the files disa
 
 Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026-12-11); no video ROM comes with it.
 
-Licence: not yet stated; the owner decides before a release card is made.
+Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
 ### Known limits for LeapNext in the lab (LeapNext part P3.7, 2026-12-11; not tried on a Pi 400)
 - After any compile or `LIST`, register `$27` is left selecting `$32`, so an `OUT 47,n` not preceded by `OUT 39,n` switches slot 1 and crashes the machine until LeapNext part P4.5 adds its guard. A user `OUT 39,69: OUT 47,1` turns the FILL watch on until the next editor return (not a crash).
