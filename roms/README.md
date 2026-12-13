@@ -49,14 +49,14 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `96e2d4985e6c` (`out/build/build.json`, date 2026-12-11, LeapNext
-HEAD `912452a`, after part P3.7). SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `5bba6f62fd90` (`out/build/build.json`, date 2026-12-13, LeapNext
+HEAD `7f8784b`, after part P4.5). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `96e2d4985e6c1e4f2b1696596c2b69a2944a086024ef1825c641d7c09377c13b` |
-| `leapnext-1.rom` | `7de72fe97a954e73ebe2316a4175914dc4e44f649e95a1edb066a507583d4319` |
-| `leapnext-banks.bin` | `8186007c827dd2857fc97f64bf34a01f418d3eee7e352ad51be371804c813b3c` |
+| `leapnext-0.rom` | `5bba6f62fd900b5a913172cb76c64d162b34198f7f05bc2fea8029538b36cbdb` |
+| `leapnext-1.rom` | `def8e0aa952e9637e5335c4e72e500c46499d5c5cf52e51a9453b33016f5312d` |
+| `leapnext-banks.bin` | `305e84f3bb2b34390ecc5ea7f76836ba878aa3be7d454cd0889ff40a116d37e0` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -65,14 +65,16 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (LeapNext part P3.7, 2026-12-11; not tried on a Pi 400)
-- After any compile or `LIST`, register `$27` is left selecting `$32`, so an `OUT 47,n` not preceded by `OUT 39,n` switches slot 1 and crashes the machine until LeapNext part P4.5 adds its guard. A user `OUT 39,69: OUT 47,1` turns the FILL watch on until the next editor return (not a crash).
+### Known limits for LeapNext in the lab (LeapNext part P4.5, 2026-12-13; not tried on a Pi 400)
+- `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
+- A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
+- `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is not cleared at start, so on real hardware `PEEK 16384` to `23295` can return power-on noise. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
 - F1 to F4 type nothing (the lab's Leap key profile has them, LeapNext's editor does not), so the lab's F1-F4 help line mentions load/save but those keys do nothing on LeapNext. F5 no longer reloads the page.
 - `[ ] \` type nothing.
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
 - `MODE n` costs 26K to 51K T-states (about 7 to 14 ms at 3.528 MHz).
-- Hi-colour `MODE 1` is gone, and `PEEK(22528+n)` returns the last value the user POKEd there (not the attribute).
+- Hi-colour `MODE 1` is gone, and `PEEK(22528+n)` returns what is in stock RAM there (what was last POKEd), not the screen attribute.
 - `FILL` of the full screen is slow: about 16 s in mode 2 and 242.6 M T-states in mode 5 (about 69 s) at SPEED 1, and it cannot be interrupted while it writes back.
 - Per statement against Leap: `PLOT` +56% (+113% when recolouring), `POINT` +58%, `ATTR` +53% slower. `PUTCHAR` of a block graphic or UDG costs +28 T.
 - No tape of any kind: the lab says so when a tape is loaded.
-- Figures are from LeapNext's own measurements on a computer, "not tried on a Pi 400".
+- Timing figures are LeapNext's own measurements on a computer from part P3 (not remeasured for this build), "not tried on a Pi 400".
