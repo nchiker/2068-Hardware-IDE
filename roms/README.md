@@ -49,14 +49,14 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `52c1abb690dc` (`out/build/build.json`, date 2026-12-13, built from
-the committed state of LeapNext `1c2d3fc`: after part P5.1, the memory manager, and the low review findings). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `85a25c15122a` (`out/build/build.json`, date 2026-12-13; the ROM images of
+LeapNext `4a7769d`: after part P4.7a, the 64-column editor core; on LeapNext `main` since). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `52c1abb690dc02b829d2590325658ab630e88069203a5811862238da73a4f919` |
-| `leapnext-1.rom` | `d86d54db349e1e8112ee37c86589141789667e3d805443df7e2fe86d05b1bed8` |
-| `leapnext-banks.bin` | `a3cbe00b46f17a0acd27603a0088605a163ec4a7c2d42321c955f70906e25752` |
+| `leapnext-0.rom` | `85a25c15122af53095ed5ed82e5ed179e4ac87ed06cddd096fef40cbafd4428e` |
+| `leapnext-1.rom` | `5f4c94c67534c130234f7850983702e97fe5819c53404d6e4f673052cf1c4159` |
+| `leapnext-banks.bin` | `c4e6a2985936f136972c949d142ae8b669377c195a22cf3b90b9ba0d562cea07` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -65,12 +65,14 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (LeapNext `1c2d3fc`, 2026-12-13; not tried on a Pi 400)
+### Known limits for LeapNext in the lab (LeapNext `4a7769d`, 2026-12-13; not tried on a Pi 400)
 - `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
 - A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
 - `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is now cleared at start. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
 - A memory manager for the added RAM is present (part P5.1). It changes no BASIC behaviour; `FILL` now claims its scratch banks from it.
-- The 64-column editor is not in this build.
+- The editor, status row and `LIST` are 64 columns wide (mode 4). `RUN` and immediate statements switch to 32-column mode 2 for the program.
+- On a well-filled screen, a key typed during the redraw after Enter (about half a second) can be lost.
+- `LIST` drops the second row of a wrapped line that starts on the last row of a page.
 - F1 to F4 type nothing (the lab's Leap key profile has them, LeapNext's editor does not), so the lab's F1-F4 help line mentions load/save but those keys do nothing on LeapNext. F5 no longer reloads the page.
 - `[ ] \` type nothing.
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
@@ -79,5 +81,5 @@ Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 - `FILL` of the full screen is slow: about 16 s in mode 2 and 242.6 M T-states in mode 5 (about 69 s) at SPEED 1, and it cannot be interrupted while it writes back.
 - Per statement against Leap: `PLOT` +56% (+113% when recolouring), `POINT` +58%, `ATTR` +53% slower. `PUTCHAR` of a block graphic or UDG costs +28 T.
 - No tape of any kind: the lab says so when a tape is loaded.
-- Start takes 80.81 frames, 19% longer than Leap (4 frames of it clear `$4000-$5AFF`).
+- Start takes 80.65 frames, 19% longer than Leap (4 frames of it clear `$4000-$5AFF`).
 - The `FILL` and per-statement timing figures above are LeapNext's own measurements on a computer from earlier parts (not remeasured for this build), "not tried on a Pi 400".

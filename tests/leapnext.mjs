@@ -41,24 +41,26 @@ check('a LeapNext machine is built with no video ROM', machineFor(slots, roms).a
 const m = machineFor(slots, roms);
 for (let i = 0; i < 400; i++) m.runFrame();
 const v = m.added.video, leapHome = rd('leap-0.rom');
-// The chip's picture in the stock layout (mode 2: 256 colours, one byte a pixel; a pixel that is not the cell's paper is set), read as Leap's text.
-function text() {
+// The chip's picture read as Leap's text: the editor is 64x24 (mode 4: 256 colours, 512 bytes a line), read as two 32-column halves.
+// A pixel that is not the cell's paper is set.
+function half(first) {
   v.freeAt(m.bus.ticks);
   const img = new Uint8Array(6912), at0 = v.drawn * 196608;
   for (let row = 0; row < 24; row++) for (let col = 0; col < 32; col++) {
-    const r = v.record(row * 32 + col);
+    const r = v.record(row * 64 + first + col);
     for (let k = 0; k < 8; k++) {
       const y = row * 8 + k, at = ((y & 0xC0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | col;
       let b = 0;
-      for (let x = 0; x < 8; x++) if (v.ram[at0 + y * 256 + col * 8 + x] !== r.paper) b |= 0x80 >> x;
+      for (let x = 0; x < 8; x++) if (v.ram[at0 + y * 512 + (first + col) * 8 + x] !== r.paper) b |= 0x80 >> x;
       img[at] = b;
     }
   }
   const ram = new Uint8Array(0x10000); ram.set(img, 0x4000);
   return leapText({ memory: { ram } }, leapHome);
 }
+const text = () => { const l = half(0), r = half(32); return l.map((line, i) => (line.padEnd(32) + r[i]).trimEnd()); };
 const first = text();
-check('LeapNext starts in the chip mode 2 and shows the editor status row', v.mode === 2 && first[23] === '2068 LEAP V2.1.2', JSON.stringify(first[23]));
+check('LeapNext starts in the chip mode 4 (64 columns) and shows the editor status row', v.mode === 4 && first[23] === '2068 LEAP V2.1.2', JSON.stringify(first[23]));
 for (const key of ['P', 'R']) {           // two keys typed: the editor takes them
   const { row, bit } = MATRIX_KEY[key];
   m.keyboard.matrix[row] &= ~(1 << bit); for (let i = 0; i < 8; i++) m.runFrame();
