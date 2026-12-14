@@ -49,14 +49,14 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `85a25c15122a` (`out/build/build.json`, date 2026-12-13; the ROM images of
-LeapNext `4a7769d`: after part P4.7a, the 64-column editor core; on LeapNext `main` since). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `5530fb21fca2` (`out/build/build.json`, date 2026-12-13; the ROM images of
+LeapNext `8af4775`: after part P4.7b, the editor's new keys). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `85a25c15122af53095ed5ed82e5ed179e4ac87ed06cddd096fef40cbafd4428e` |
-| `leapnext-1.rom` | `5f4c94c67534c130234f7850983702e97fe5819c53404d6e4f673052cf1c4159` |
-| `leapnext-banks.bin` | `c4e6a2985936f136972c949d142ae8b669377c195a22cf3b90b9ba0d562cea07` |
+| `leapnext-0.rom` | `5530fb21fca2906dd30cd6d65075ce427566f93c3020bcbded207837cbc3903a` |
+| `leapnext-1.rom` | `cedab4bd3ce2134651616fb4d5824dd9ea34308293dd99358cbaf7d442765884` |
+| `leapnext-banks.bin` | `28772dca801d33ebd937b20992ce5f4a0527e7caf393354372cb5734f46b00e5` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -65,16 +65,15 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (LeapNext `4a7769d`, 2026-12-13; not tried on a Pi 400)
+### Known limits for LeapNext in the lab (LeapNext `8af4775`, 2026-12-13; not tried on a Pi 400)
 - `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
 - A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
 - `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is now cleared at start. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
 - A memory manager for the added RAM is present (part P5.1). It changes no BASIC behaviour; `FILL` now claims its scratch banks from it.
 - The editor, status row and `LIST` are 64 columns wide (mode 4). `RUN` and immediate statements switch to 32-column mode 2 for the program.
-- On a well-filled screen, a key typed during the redraw after Enter (about half a second) can be lost.
+- Every error or status message waits for a new key press.
 - `LIST` drops the second row of a wrapped line that starts on the last row of a page.
-- F1 to F4 type nothing (the lab's Leap key profile has them, LeapNext's editor does not), so the lab's F1-F4 help line mentions load/save but those keys do nothing on LeapNext. F5 no longer reloads the page.
-- `[ ] \` type nothing.
+- On an empty line, F1 to F5 are `RUN`, `LIST`, `SAVE`, `LOAD` and clear line; `EDIT` recalls earlier commands; `[ ] \` can be typed (also SYMBOL SHIFT+Y/U/D). The new key combinations have not been tried with the lab's keyboard, and the lab's F1-F4 help line may not describe them.
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
 - `MODE n` costs 26K to 51K T-states (about 7 to 14 ms at 3.528 MHz).
 - Hi-colour `MODE 1` is gone, and `PEEK(22528+n)` returns what is in stock RAM there (what was last POKEd), not the screen attribute.
