@@ -67,5 +67,5 @@ for (const key of ['P', 'R']) {           // two keys typed: the editor takes th
   m.keyboard.matrix[row] |= 1 << bit; for (let i = 0; i < 8; i++) m.runFrame();
 }
 const typed = text();
-check('typed keys appear in the editor, and the status row counts the line', typed[0] === 'pr' && typed[23] === 'LINE 1/0', `${JSON.stringify(typed[0])} ${JSON.stringify(typed[23])}`);
+check('typed keys appear in the editor, and the status row counts the line', typed[0] === 'pr' && typed[23] === 'LINE 1/0'.padEnd(53) + 'COL 3', `${JSON.stringify(typed[0])} ${JSON.stringify(typed[23])}`);
 done();

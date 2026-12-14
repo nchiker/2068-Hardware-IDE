@@ -49,14 +49,14 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `5530fb21fca2` (`out/build/build.json`, date 2026-12-13; the ROM images of
-LeapNext `8af4775`: after part P4.7b, the editor's new keys). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `50a5866b9646` (`out/build/build.json`, date 2026-12-14; the ROM images of
+LeapNext `4804c43`: after parts P4.7c, P4.7d, P4.8 and P4.9). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `5530fb21fca2906dd30cd6d65075ce427566f93c3020bcbded207837cbc3903a` |
-| `leapnext-1.rom` | `cedab4bd3ce2134651616fb4d5824dd9ea34308293dd99358cbaf7d442765884` |
-| `leapnext-banks.bin` | `28772dca801d33ebd937b20992ce5f4a0527e7caf393354372cb5734f46b00e5` |
+| `leapnext-0.rom` | `50a5866b9646e94510081fd952d86ac4655ab9f622b48b03b0dd9abc957ae348` |
+| `leapnext-1.rom` | `94fcbe7fe9a9973ccf9ab2ceb2fcf722a412658185a6f53709982fee1fca2b56` |
+| `leapnext-banks.bin` | `c873a4318c9eeccfe2b431eef3fdc93f54ee4b66e00a80d26ac4bcb5ea1fc95b` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -65,14 +65,16 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (LeapNext `8af4775`, 2026-12-13; not tried on a Pi 400)
+### Known limits for LeapNext in the lab (LeapNext `4804c43`, 2026-12-14; not tried on a Pi 400)
 - `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
 - A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
 - `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is now cleared at start. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
 - A memory manager for the added RAM is present (part P5.1). It changes no BASIC behaviour; `FILL` now claims its scratch banks from it.
 - The editor, status row and `LIST` are 64 columns wide (mode 4). `RUN` and immediate statements switch to 32-column mode 2 for the program.
 - Every error or status message waits for a new key press.
-- `LIST` drops the second row of a wrapped line that starts on the last row of a page.
+- The editor colours keywords, strings and `REM` text, and shows the cursor's column (`COL n`) on the status row.
+- Shift+`EDIT` puts back the last deleted line (until a command is run). Shift+`F1` goes to the `PROC` or label named under the cursor.
+- After a run-time error the cursor is on the failing line: press Shift+Down before typing an immediate statement, or the text goes into that line.
 - On an empty line, F1 to F5 are `RUN`, `LIST`, `SAVE`, `LOAD` and clear line; `EDIT` recalls earlier commands; `[ ] \` can be typed (also SYMBOL SHIFT+Y/U/D). The new key combinations have not been tried with the lab's keyboard, and the lab's F1-F4 help line may not describe them.
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
 - `MODE n` costs 26K to 51K T-states (about 7 to 14 ms at 3.528 MHz).
@@ -80,5 +82,5 @@ Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 - `FILL` of the full screen is slow: about 16 s in mode 2 and 242.6 M T-states in mode 5 (about 69 s) at SPEED 1, and it cannot be interrupted while it writes back.
 - Per statement against Leap: `PLOT` +56% (+113% when recolouring), `POINT` +58%, `ATTR` +53% slower. `PUTCHAR` of a block graphic or UDG costs +28 T.
 - No tape of any kind: the lab says so when a tape is loaded.
-- Start takes 80.65 frames, 19% longer than Leap (4 frames of it clear `$4000-$5AFF`).
+- Start takes 81.24 frames, 20% longer than Leap (4 frames of it clear `$4000-$5AFF`).
 - The `FILL` and per-statement timing figures above are LeapNext's own measurements on a computer from earlier parts (not remeasured for this build), "not tried on a Pi 400".
