@@ -118,7 +118,7 @@ await choose('memory', 'stock-48k'); await yes(); await sleep(300);
 check('less memory picked later is made 512K again', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.memory === 'plus-512k'`), await evaluate('JSON.stringify(lab.slots)'));
 await choose('video', 'scld'); await yes(); await sleep(300);
 check('the stock SCLD picked later is made the SCLD 2 again', await evaluate(`lab.slots.rom === 'leapnext' && lab.slots.video === 'scld2'`), await evaluate('JSON.stringify(lab.slots)'));
-check('LeapNext starts to its editor', await browser.waitFor(`lab.stats.frames > 100 && lab.machine.added.video && lab.machine.added.video.mode === 2`, 40000));
+check('LeapNext starts to its editor', await browser.waitFor(`lab.stats.frames > 100 && lab.machine.added.video && lab.machine.added.video.mode === 4`, 40000));
 check('the help line is the Leap keys', (await text('help')).startsWith('Leap: type words in full'), await text('help'));
 await browser.choose('#file', path('../demos/scld2-picture.tap'));
 await browser.waitFor(`document.getElementById('message').textContent.includes('LeapNext has no tape')`, 10000);
