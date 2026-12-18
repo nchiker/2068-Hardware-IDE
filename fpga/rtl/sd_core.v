@@ -84,6 +84,9 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
                    PH_D1=15, PH_D2=16, PH_D3=17, PH_D4=18, PH_A_PRE=19, PH_A_W=20, PH_A_R=21, PH_L1=22, PH_L2=23, PH_L3=24, PH_BM=25, PH_BU=26, PH_END=27;
   // what the sweeps found, worked out cell by cell so that no long expression is needed
   reg caph; reg [1:0] capf, capl; reg [4:0] rl, rs, best_start;
+  reg mism_r;                                             // rdata != exp_r, registered: rdata is stable at least two clocks before T_WAIT sees e_done
+  always @(posedge clk) mism_r <= (rdata != exp_r);
+  reg bb_m; reg [3:0] bc_d4;
   reg p_now;                                              // err_sw == 0, registered: err_sw changes only while a job runs, several clocks before T_NEXT
   always @(posedge clk) p_now <= (err_sw == 16'd0);
   wire cap_pass_now = p_now && sidx >= 4'd3;
@@ -97,7 +100,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   wire [4:0] wl_n = better_n ? rl_n : win_len;
   wire [4:0] ws_n = better_n ? rs_n : best_start;
   task start_wait(input [11:0] n); begin dly <= n; ts <= T_DLY; end endtask
-  // burst check: the eight words are kept, then compared one a clock against the pattern (worked out the same way, two stages ahead)
+  // burst check: the eight words are kept, then compared one a clock against the pattern (worked out the same way, two stages ahead; the compare itself is registered)
   reg [31:0] bbuf [0:7]; reg [3:0] bc_i; reg [20:0] bc_w; reg [31:0] bc_x1, bc_exp; reg [3:0] bc_d1, bc_d2, bc_d3;
   task start_job(input [2:0] t, input [21:0] n, input inv, input [7:0] s, input [1:0] ls);
     begin jt <= t; jn <= n; k <= 22'd0; jinv <= inv; salt <= s; lsel <= ls; ts <= T_ISSUE; end
@@ -129,7 +132,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           if (bvalid) begin bbuf[bi_t[2:0]] <= rdata; bi_t <= bi_t + 4'd1; end
           if (e_done) begin
             if (lat > lat_max && ph > 5'd1 && jt != J_MRS) lat_max <= lat;
-            if (op == 3'd0 && rdata != exp_r) begin
+            if (op == 3'd0 && mism_r) begin
               case (jt)
                 J_SEQR: begin `SAT_INC(err_data) if (!have_bad) begin have_bad <= 1'b1; bad_addr <= w_r; bad_xor <= rdata ^ exp_r; end end
                 J_RNDR: `SAT_INC(err_sw)
@@ -152,7 +155,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
                 default: if (lat < bl_miss) bl_miss <= lat;
               endcase
             end
-            if (op == 3'd2) begin bc_i <= 4'd0; bc_d1 <= 4'd15; bc_d2 <= 4'd15; bc_d3 <= 4'd15; ts <= T_BCMP; end else ts <= T_ADV;
+            if (op == 3'd2) begin bc_i <= 4'd0; bc_d1 <= 4'd15; bc_d2 <= 4'd15; bc_d3 <= 4'd15; bc_d4 <= 4'd15; bb_m <= 1'b0; ts <= T_BCMP; end else ts <= T_ADV;
           end
         end
         T_BCMP: begin                                    // a word a clock through three stages: word number, xorshift, compare
@@ -160,8 +163,9 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           bc_w <= w_r + {17'd0, bc_i}; bc_d1 <= bc_i;
           bc_x1 <= bc_w + 32'h1F2E3D4C; bc_d2 <= bc_d1;
           bc_exp <= ~xs(bc_x1); bc_d3 <= bc_d2;
-          if (bc_d3 < 4'd8 && bbuf[bc_d3[2:0]] != bc_exp) `SAT_INC(err_burst)
-          if (bc_d3 == 4'd7) ts <= T_ADV;
+          bc_d4 <= bc_d3; bb_m <= (bc_d3 < 4'd8) && (bbuf[bc_d3[2:0]] != bc_exp);     // compared one clock later (timing)
+          if (bb_m) `SAT_INC(err_burst)
+          if (bc_d4 == 4'd7) ts <= T_ADV;
         end
         T_ADV: if (job_last) ts <= T_NEXT; else begin k <= k + 22'd1; ts <= T_ISSUE; end
         T_DLY: if (dly == 12'd0) ts <= T_NEXT; else dly <= dly - 12'd1;
