@@ -1,6 +1,6 @@
 # Handoff: FPGA build (written 2026-12-18, end of F0 and F1)
 
-Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-6), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Branch `dma`, all pushed (last commit 072beed plus this handoff). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
+Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-6), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Everything is on `main` and pushed (the `dma` branch was merged and deleted 2026-12-18; F1b is done too, see STATUS and `fpga/QUESTIONS.md`). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
 
 ## Done
 - **Plan reviewed by Opus** (12 findings fixed): F1b added, F2 register-load port, tests that cannot run exit 77, ladder gaps closed, licence rules (no encrypted Gowin IP).
