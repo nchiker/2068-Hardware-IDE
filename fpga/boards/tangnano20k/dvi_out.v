@@ -4,7 +4,7 @@
 module dvi_out(input clk_pix, input clk_ser, input rst, input [9:0] tmds_r, input [9:0] tmds_g, input [9:0] tmds_b,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n);
   wire [3:0] q;
-  wire [9:0] d0 = tmds_b, d1 = tmds_g, d2 = tmds_r, dc = 10'b0000011111;   // channel 0 is blue (with the syncs); clock: five low, five high
+  wire [9:0] d0 = tmds_b, d1 = tmds_g, d2 = tmds_r, dc = 10'b0000011111;   // channel 0 is blue (with the syncs); clock: D0 goes out first, so five high then five low
   OSER10 s0(.Q(q[0]), .D0(d0[0]), .D1(d0[1]), .D2(d0[2]), .D3(d0[3]), .D4(d0[4]), .D5(d0[5]), .D6(d0[6]), .D7(d0[7]), .D8(d0[8]), .D9(d0[9]), .PCLK(clk_pix), .FCLK(clk_ser), .RESET(rst));
   OSER10 s1(.Q(q[1]), .D0(d1[0]), .D1(d1[1]), .D2(d1[2]), .D3(d1[3]), .D4(d1[4]), .D5(d1[5]), .D6(d1[6]), .D7(d1[7]), .D8(d1[8]), .D9(d1[9]), .PCLK(clk_pix), .FCLK(clk_ser), .RESET(rst));
   OSER10 s2(.Q(q[2]), .D0(d2[0]), .D1(d2[1]), .D2(d2[2]), .D3(d2[3]), .D4(d2[4]), .D5(d2[5]), .D6(d2[6]), .D7(d2[7]), .D8(d2[8]), .D9(d2[9]), .PCLK(clk_pix), .FCLK(clk_ser), .RESET(rst));

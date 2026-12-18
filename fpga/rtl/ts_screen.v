@@ -1,4 +1,4 @@
-// Ours (F1b), MIT. Written for this project from the DVI 1.0 TMDS algorithm; no part of NextNano or any other encoder.
+// Ours (F1b), MIT. Instances our own TMDS encoder (ts_tmds, written from the DVI 1.0 algorithm); no part of NextNano or any other encoder.
 // One screen: raster, test pattern (or a flat colour), text box, three TMDS encoders. clk is the pixel clock.
 // lines: 16 text lines of 32 characters (see ts_writer). bg_rgb: the flat colour when PATTERN = 0.
 // tmds_*: the three 10-bit words for the serialisers (blue carries the syncs). frame_tick: one pulse a frame.

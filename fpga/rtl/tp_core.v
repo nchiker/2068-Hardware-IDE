@@ -1,6 +1,6 @@
-// Ours (F1b), MIT. Written for this project from the DVI 1.0 TMDS algorithm; no part of NextNano or any other encoder.
+// Ours (F1b), MIT.
 `include "ts_modes.vh"
-// The test pattern without the board parts: raster of one of the four modes, pattern, report text with a live frame count.
+// The test pattern without the board parts: raster of one of the five modes, pattern, report text with a live frame count.
 module tp_core #(parameter MODE=0)(input clk, input rst, output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output frame_tick);
   reg [23:0] frames = 0;
   always @(posedge clk) if (frame_tick) frames <= frames + 24'd1;

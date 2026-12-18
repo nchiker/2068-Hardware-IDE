@@ -1,4 +1,4 @@
-// Ours (F1b), MIT. Written for this project from the DVI 1.0 TMDS algorithm; no part of NextNano or any other encoder.
+// Ours (F1b), MIT.
 // Text box, 32 columns of 16 x 16 pixel cells (a 5 x 7 glyph drawn at twice the size), ROWS rows, top left at (X0,Y0).
 // The characters come from a RAM read one clock after rd_addr (ASCII 32..95, anything else is blank).
 // box and ink are valid 4 clocks after the x, y that they belong to.

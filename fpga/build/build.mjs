@@ -1,5 +1,6 @@
 // Builds one design for the Tang Nano 20K once (F1b, ours, MIT). Not a test: it is the synthesis step of a part.
-//   node fpga/build/build.mjs tp 0           test pattern, mode 0..3
+//   node fpga/build/build.mjs tp 0           test pattern, mode 0..4 (4: both rPLLs in a row, 28.224 MHz)
+//   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
 //   node fpga/build/build.mjs sd             SDRAM tester
 // Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
 // Prints one line of figures per tool. Nothing is loaded into a board.
@@ -13,7 +14,8 @@ import { MODES, derive } from '../modes.mjs';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const [design, modeArg, ...flags] = process.argv.slice(2);
 const mode = Number(modeArg ?? 0);
-const NAME = design === 'tp' ? 'tp_m' + mode : 'sd';
+const ELVDS = flags.includes('--elvds');
+const NAME = design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -27,7 +29,19 @@ for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
 const defs = design === 'tp' ? ['TP_MODE=' + mode] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
-copyFileSync(CST, OUT + 'pins.cst');
+// a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
+if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
+if (ELVDS) {
+  // emulated differential: each pair "NAME 33,34" becomes two single pins (p on the first, n on the second) of type LVCMOS33D (U: not checked against Gowin's pairing rules)
+  const out = [];
+  for (const l of readFileSync(CST, 'utf8').split('\n')) {
+    const m = /^IO_LOC "(O_tmds_[a-z_]+)(\[\d\])?" (\d+),(\d+);/.exec(l);
+    if (m) { const p = m[1] + (m[2] || ''), n = p.replace('_p', '_n'); out.push(`IO_LOC "${p}" ${m[3]};`, `IO_PORT "${p}" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;`, `IO_LOC "${n}" ${m[4]};`, `IO_PORT "${n}" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;`); }
+    else if (/^IO_PORT "O_tmds_/.test(l)) continue;
+    else out.push(l);
+  }
+  writeFileSync(OUT + 'pins.cst', out.join('\n'));
+} else copyFileSync(CST, OUT + 'pins.cst');
 const log = (...a) => console.log(...a);
 
 // the clocks for the timing file, from the mode table
@@ -35,7 +49,8 @@ let sdc;
 if (design === 'tp') {
   const d = derive(MODES[mode]);
   sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]
-create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins {u_pll/CLKOUT}]
+${MODES[mode].pll2 ? `create_clock -name clk_mid -period ${(1000 / d.midMHz).toFixed(3)} [get_pins {u_pll/CLKOUT}]
+create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins {casc.u_pll2/CLKOUT}]` : `create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins {u_pll/CLKOUT}]`}
 create_clock -name clk_pix -period ${(1000 / d.pixMHz).toFixed(3)} [get_pins {u_div/CLKOUT}]
 `;
 } else {
@@ -78,7 +93,8 @@ run all
     }
   }
 }
-if (!flags.includes('--gowin-only') && have('yosys') && have('nextpnr-himbaechel')) {
+if (ELVDS) log('open flow: skipped (its packer refuses ELVDS on true-LVDS pins)');
+else if (!flags.includes('--gowin-only') && have('yosys') && have('nextpnr-himbaechel')) {
   const t0 = Date.now();
   const ys = `read_verilog -sv ${defs.map((x) => '-D' + x).join(' ')} -I${OUT} ${files.filter((f) => f.endsWith('.v')).map((f) => OUT + f.split('/').pop()).join(' ')}
 hierarchy -top ${TOP}

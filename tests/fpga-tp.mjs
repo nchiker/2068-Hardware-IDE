@@ -1,5 +1,5 @@
 // F1b part 1: the test pattern in Verilator. Reads only the TMDS words (as a monitor would), rebuilds raster and picture for
-// each of the four modes and checks them; also the TMDS encoder alone against a decoder. Exit 77 when Verilator is not found.
+// each of the five modes and checks them; also the TMDS encoder alone against a decoder. Exit 77 when Verilator is not found.
 "use strict";
 import { spawnSync, spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -16,6 +16,12 @@ const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 // the generated files are the tables' output
 for (const [path, text] of Object.entries(FILES())) if (readFileSync(ROOT + path, 'utf8') !== text) fail(path + ' is not what fpga/gen.mjs writes: run node fpga/gen.mjs');
 
+// the second rPLL's FCLKIN string in tp_top.v is the first stage's output as fpga/modes.mjs works it out (a string cannot come from the generated macros)
+for (const m of MODES) if (m.pll2) {
+  const top = readFileSync(ROOT + 'fpga/boards/tangnano20k/tp_top.v', 'utf8'), want = String(27 * m.pll.fbdiv / m.pll.idiv);
+  if (want !== m.pll2.fclk2) fail('mode ' + m.id + ': modes.mjs says the first stage makes ' + want + ' MHz but fclk2 is ' + m.pll2.fclk2);
+  if (!top.includes('.FCLKIN("' + m.pll2.fclk2 + '")')) fail('tp_top.v: the second rPLL has no FCLKIN "' + m.pll2.fclk2 + '"');
+}
 const OUT = ROOT + 'out/fpga/tp/';
 mkdirSync(OUT, { recursive: true });
 const RTL = ['tp_core.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v'].map((f) => ROOT + 'fpga/rtl/' + f);
