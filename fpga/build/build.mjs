@@ -19,7 +19,7 @@ const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
 const files = design === 'tp'
   ? [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'tp_top.v']
-  : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
+  : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
 const TOP = design === 'tp' ? 'tp_top' : 'sd_top';
 const CST = B + (design === 'tp' ? 'tp.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
@@ -72,8 +72,8 @@ run all
       const t = readFileSync(rpt, 'utf8'), g = (re) => re.exec(t)?.[1];
       log('Gowin figures: logic ' + g(/Logic\s+\|\s+(\d+)\//) + ' (' + g(/--LUT,ALU,ROM16\s+\|\s+\d+\((\d+) LUT/) + ' LUT, ' + g(/\d+ LUT, (\d+) ALU/) + ' ALU, RAM16 ' + g(/--SSRAM\(RAM16\)\s+\|\s+(\d+)/) + '), registers ' +
         g(/Register\s+\|\s+(\d+)\//) + ', slices ' + g(/CLS\s+\|\s+(\d+)\//) + ', block RAM ' + g(/BSRAM\s+\|\s+(\d+)\//) + ', I/O ports ' + g(/I\/O Port\s+\|\s+(\d+)\//));
-      const trt = readFileSync(tr, 'utf8'), fm = trt.split('2.3 Max Frequency Summary').pop().split('2.4')[0] ?? '';
-      log('Gowin Fmax:' + fm.split('\n').filter((l) => /MHz\)/.test(l)).map((l) => l.trim().replace(/\s+/g, ' ')).join(' | '));
+      const trt = readFileSync(tr, 'utf8');
+      log('Gowin Fmax: ' + trt.split('\n').map((l) => /^\s+\d+\s+(\S+)\s+([\d.]+)\(MHz\)\s+([\d.]+)\(MHz\)\s+(\d+)/.exec(l)).filter(Boolean).map((m) => m[1] + ' ' + m[3] + ' MHz (needs ' + m[2] + ', ' + m[4] + ' levels)').join(' | '));
       log('Gowin setup violations: ' + /Numbers of Setup Violated Endpoints>:(\d+)/.exec(trt)?.[1] + ', hold: ' + /Numbers of Hold Violated Endpoints>:(\d+)/.exec(trt)?.[1]);
     }
   }
@@ -91,8 +91,8 @@ tee -o ${OUT}open_stat.txt stat
   if (r.status === 0) {
     const t1 = Date.now();
     r = spawnSync(tool('nextpnr-himbaechel'), ['--device', 'GW2AR-LV18QN88C8/I7', '--vopt', 'family=GW2A-18C', '--json', OUT + 'open.json', '--vopt', 'cst=' + OUT + 'pins.cst',
-      '--freq', '27', '--seed', '1', '--write', OUT + 'open_pnr.json', '-l', OUT + 'pnr.log'], { encoding: 'utf8', env: env() });
-    log('nextpnr: exit ' + r.status + ', ' + Math.round((Date.now() - t1) / 1000) + ' s');
+      '--freq', design === 'tp' ? '27' : '112.5', '--seed', '1', '--timing-allow-fail', '--write', OUT + 'open_pnr.json', '-l', OUT + 'pnr.log'], { encoding: 'utf8', env: env() });
+    log('nextpnr: exit ' + r.status + ', ' + Math.round((Date.now() - t1) / 1000) + ' s' + (existsSync(OUT + 'pnr.log') ? ' | ' + [...new Set(readFileSync(OUT + 'pnr.log', 'utf8').split('\n').filter((l) => /Max frequency for clock/.test(l)).slice(-4).map((l) => l.replace(/^.*Max frequency for clock /, '')))].join(' | ') : ''));
     if (r.status === 0) { r = spawnSync(tool('gowin_pack'), ['-d', 'GW2A-18C', '-o', OUT + 'open.fs', OUT + 'open_pnr.json'], { encoding: 'utf8', env: env() }); log('gowin_pack: exit ' + r.status); }
   }
 }

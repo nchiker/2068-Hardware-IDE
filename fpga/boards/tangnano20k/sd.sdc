@@ -1,0 +1,5 @@
+create_clock -name clk27 -period 37.037 [get_ports {clk27}]
+create_clock -name clk_sd -period 8.889 [get_pins {u_pll1/CLKOUT}]
+create_clock -name clk_ser -period 7.937 [get_pins {u_pll2/CLKOUT}]
+create_clock -name clk_pix -period 39.683 [get_pins {u_div/CLKOUT}]
+set_clock_groups -asynchronous -group [get_clocks {clk_sd}] -group [get_clocks {clk_pix clk_ser}]

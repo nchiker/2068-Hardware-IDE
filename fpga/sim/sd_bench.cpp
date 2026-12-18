@@ -1,0 +1,81 @@
+// Verilator bench for the SDRAM tester against the SDRAM model (F1b, ours, MIT).
+// Usage: sd_bench M_TRCD M_TRP FAULT_EN FAULT_ADDR FAULT_MASK RENDER PPMFILE
+// Prints key=value lines for tests/fpga-sdram.mjs to judge. With RENDER = 1 it also decodes the TMDS words after the tester is done and
+// writes one frame of the screen as a PPM.
+#include "Vsd_sim_top.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+static uint8_t decode(uint32_t q) {
+  uint32_t x = (q & 0x200) ? (~q & 0xFF) : (q & 0xFF); bool m8 = q & 0x100; uint8_t d = x & 1;
+  for (int i = 1; i < 8; i++) { int b = ((x >> i) ^ (x >> (i - 1))) & 1; if (!m8) b ^= 1; d |= b << i; }
+  return d;
+}
+static bool control(uint32_t q, int &c) {
+  switch (q) { case 0x354: c = 0; return true; case 0x0AB: c = 1; return true; case 0x154: c = 2; return true; case 0x2AB: c = 3; return true; }
+  return false;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 8) { printf("usage\n"); return 2; }
+  int m_trcd = atoi(argv[1]), m_trp = atoi(argv[2]), fault_en = atoi(argv[3]); unsigned fault_addr = strtoul(argv[4], 0, 0), fault_mask = strtoul(argv[5], 0, 0);
+  int render = atoi(argv[6]); std::string ppm = argv[7];
+  Vsd_sim_top *t = new Vsd_sim_top;
+  t->m_trcd = m_trcd; t->m_trp = m_trp; t->fault_en = fault_en; t->fault_addr = fault_addr; t->fault_mask = fault_mask;
+  const long P_SD = 8889, P_PIX = 39683;          // ps: 112.5 MHz and 25.2 MHz
+  long next_sd = P_SD / 2, next_pix = P_PIX / 2; long now = 0; long sd_clocks = 0;
+  t->clk = 0; t->pclk = 0; t->rst = 1; t->eval();
+  bool sd_hi = false, pix_hi = false;
+  unsigned vA = 0, vB = 0, vC = 0, vD = 0; bool gotA = false, gotB = false, gotC = false;
+  long done_at = -1; int frames_after = 0; bool vs_prev = true; int phase = 0;     // render: 0 waiting for done, 1 skip frames, 2 capture
+  std::vector<uint32_t> img; int line = -1, x = 0; bool in_de = false; int vs_falls = 0; int cap_lines = 0;
+  const long LIMIT = 40000000;
+  while (sd_clocks < LIMIT) {
+    long tn = next_sd < next_pix ? next_sd : next_pix; now = tn;
+    if (next_sd == tn) { sd_hi = !sd_hi; t->clk = sd_hi; next_sd += P_SD / 2; if (sd_hi) sd_clocks++; }
+    if (next_pix == tn) { pix_hi = !pix_hi; t->pclk = pix_hi; next_pix += P_PIX / 2; }
+    if (sd_clocks == 20) t->rst = 0;
+    t->eval();
+    if (sd_hi && next_sd - P_SD / 2 == tn) {       // after a rising edge of clk
+      if (!gotA && t->ph >= 5) { vA = t->viol; gotA = true; }
+      if (!gotB && t->ph >= 8) { vB = t->viol; gotB = true; }
+      if (!gotC && t->ph >= 11) { vC = t->viol; gotC = true; }
+      if (t->done && done_at < 0) { done_at = sd_clocks; vD = t->viol; if (!render) { for (int i = 0; i < 100; i++) { /* let the last pulses settle */ } } }
+      if (done_at >= 0 && !render && sd_clocks > done_at + 50) break;
+    }
+    if (render && pix_hi && next_pix - P_PIX / 2 == tn && done_at >= 0) {
+      uint32_t b = t->tmds_b, g = t->tmds_g, r = t->tmds_r; int c; bool ctl = control(b, c);
+      if (ctl) {
+        bool vs = (c >> 1) & 1;
+        if (!vs && vs_prev) { vs_falls++; }
+        vs_prev = vs;
+        if (in_de) { in_de = false; }
+        if (phase == 2 && cap_lines >= 480) break;
+      } else {
+        if (!in_de) { in_de = true; x = 0; if (vs_falls >= 3) { phase = 2; line++; cap_lines = line + 1; if (line == 0) img.assign(640 * 480, 0); } }
+        if (phase == 2 && line >= 0 && line < 480 && x < 640) img[(size_t)line * 640 + x] = (decode(r) << 16) | (decode(g) << 8) | decode(b);
+        x++;
+      }
+    }
+  }
+  printf("sd_clocks=%ld\n", sd_clocks);
+  printf("finished=%d\n", done_at >= 0 ? 1 : 0);
+  printf("done_at=%ld\n", done_at);
+  printf("pass=%d\nph=%d\nerr_data=%d\nhave_bad=%d\nbad_addr=0x%x\nbad_xor=0x%x\n", t->pass, t->ph, t->err_data, t->have_bad, t->bad_addr, t->bad_xor);
+  printf("swa=0x%x\nswb=0x%x\n", t->swa, t->swb);
+  printf("lat_hit=%d\nlat_empty=%d\nlat_miss=%d\nbl_hit=%d\nbl_empty=%d\nbl_miss=%d\n", t->lat_hit, t->lat_empty, t->lat_miss, t->bl_hit, t->bl_empty, t->bl_miss);
+  printf("err_burst=%d\nkind_err=%d\nrefs=%d\nlat_max=%d\n", t->err_burst, t->kind_err, t->refs, t->lat_max);
+  printf("viol_total=%u\nviol_mask=0x%x\nviol_A=%u\nviol_B=%u\nviol_C=%u\nviol_D=%u\nnref=%u\ninited=%d\n", t->viol, t->viol_mask, vA, vB, vC, vD, t->nref, t->inited);
+  if (render) {
+    printf("rendered_lines=%d\n", cap_lines);
+    uint64_t h = 1469598103934665603ULL; for (auto p : img) { h ^= p; h *= 1099511628211ULL; }
+    printf("frame_hash=%016llx\n", (unsigned long long)h);
+    FILE *fp = fopen(ppm.c_str(), "wb");
+    if (fp && !img.empty()) { fprintf(fp, "P6\n640 480\n255\n"); for (auto p : img) { fputc(p >> 16, fp); fputc((p >> 8) & 255, fp); fputc(p & 255, fp); } fclose(fp); }
+  }
+  delete t; return 0;
+}

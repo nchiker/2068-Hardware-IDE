@@ -244,6 +244,7 @@ const TESTS = {
   'z80-own': test(CORE),
   // The FPGA parts (fpga/PLAN.md F1b). They need Verilator (fpga/tools.mjs finds it) and exit 77 when it is missing.
   'fpga-tp': test(['fpga/rtl', 'fpga/sim', 'fpga/tools.lock']),
+  'fpga-sdram': test(['fpga/rtl', 'fpga/sim', 'fpga/tools.lock']),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

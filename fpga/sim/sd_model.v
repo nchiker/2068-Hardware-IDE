@@ -1,0 +1,88 @@
+// Ours (F1b), MIT.
+// Behavioural model of a 4-bank, 2048-row, 256-column, 32-bit SDR SDRAM (simulation only), with timing checks.
+// The minimum spacings (in clocks) are inputs so the bench can change them; the others are parameters. The numbers are PLACEHOLDERS:
+// the datasheet of the in-package SDRAM was not read (U). A violated command is not obeyed or returns garbage, and a bit is set in viol_mask.
+// Data timing: a READ sampled at edge s puts its first word on dq_o after edge s + CL (CL from the mode register), one word a clock.
+module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, TMRD_MIN=2, REF_MAXGAP=3000)(
+  input clk, input cs_n, input ras_n, input cas_n, input we_n, input [10:0] a, input [1:0] ba, input [3:0] dqm, input [31:0] dq_i, output reg [31:0] dq_o,
+  input [3:0] m_trcd, input [3:0] m_trp, input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
+  output reg [31:0] viol, output reg [15:0] viol_mask, output reg [31:0] nref, output reg [2:0] mode_cl, output reg [2:0] mode_bl, output reg inited);
+  reg [31:0] mem [0:2097151];
+  reg [31:0] now = 0, t_ref = 0, t_mrs = 0, t_any_pre = 0;
+  reg [3:0] open_b = 0; reg [10:0] brow [0:3]; reg [31:0] t_act [0:3]; reg [31:0] t_pre [0:3]; reg [31:0] t_wr [0:3];
+  reg pv [0:15]; reg [31:0] pd [0:15];
+  reg seen_pre = 0; reg [3:0] nrefi = 0; reg first_cmd_seen = 0; reg [31:0] gapchk;
+  integer i, k, n; reg [20:0] w; reg [31:0] dat; reg bad; reg [2:0] bl_n;
+  initial begin viol = 0; viol_mask = 0; nref = 0; mode_cl = 3'd3; mode_bl = 3'd0; inited = 0; dq_o = 0;
+    for (i = 0; i < 4; i = i + 1) begin t_act[i] = 0; t_pre[i] = 0; t_wr[i] = 0; brow[i] = 0; end
+    for (i = 0; i < 16; i = i + 1) begin pv[i] = 0; pd[i] = 0; end end
+  task flag(input integer bit_n); begin
+`ifdef SD_DEBUG
+    if (viol < 5) $display("model: violation bit %0d at %0d", bit_n, now);
+`endif
+    viol <= viol + 32'd1; viol_mask <= viol_mask | (16'd1 << bit_n); end endtask
+  always @(posedge clk) begin
+    now <= now + 32'd1;
+    // data out: shift the pipeline, then the READs of this edge add to it
+    dq_o <= pv[1] ? pd[1] : 32'd0;
+    for (i = 0; i < 15; i = i + 1) begin pv[i] <= pv[i+1]; pd[i] <= pd[i+1]; end
+    pv[15] <= 1'b0;
+    if (inited && now - t_ref > REF_MAXGAP && (now - t_ref) % REF_MAXGAP == 1) flag(8);
+    if (!cs_n && !(ras_n && cas_n && we_n)) begin
+      if (!first_cmd_seen) begin first_cmd_seen <= 1'b1; if (now < INIT_MIN) flag(6); end
+      if (inited && now - t_mrs < TMRD_MIN && {ras_n, cas_n, we_n} != 3'b000) flag(7);
+      case ({ras_n, cas_n, we_n})
+        3'b011: begin   // ACTIVE
+          if (!inited) flag(6);
+          if (open_b[ba]) flag(0);
+          else if (now - t_pre[ba] < m_trp) flag(1);
+          else if (now - t_ref < TRFC_MIN) flag(9);
+          else begin open_b[ba] <= 1'b1; brow[ba] <= a; t_act[ba] <= now; end
+        end
+        3'b101, 3'b100: begin   // READ, WRITE
+          bad = 1'b0;
+          if (!open_b[ba]) begin flag(0); bad = 1'b1; end
+          else if (now - t_act[ba] < m_trcd) begin flag(2); bad = 1'b1; end
+          w = {ba, brow[ba], a[7:0]};
+          if (!we_n) begin
+            if (!bad) begin
+              dat = mem[w];
+              if (!dqm[0]) dat[7:0] = dq_i[7:0]; if (!dqm[1]) dat[15:8] = dq_i[15:8]; if (!dqm[2]) dat[23:16] = dq_i[23:16]; if (!dqm[3]) dat[31:24] = dq_i[31:24];
+              mem[w] <= dat; t_wr[ba] <= now;
+            end
+          end else begin
+            bl_n = (mode_bl == 3'd3) ? 3'd7 : 3'd0;
+            for (k = 0; k <= 7; k = k + 1) if (k <= bl_n) begin
+              n = mode_cl + k;
+              w = {ba, brow[ba], a[7:3], a[2:0] ^ k[2:0]};
+              dat = bad ? (32'hDEADBEEF ^ {11'd0, w}) : mem[w];
+              if (!bad && fault_en && {11'd0, w} == fault_addr) dat = dat ^ fault_mask;
+              pv[n] <= 1'b1; pd[n] <= dat;
+            end
+          end
+        end
+        3'b010: begin   // PRECHARGE
+          for (i = 0; i < 4; i = i + 1) if ((a[10] || ba == i) && open_b[i]) begin
+            if (now - t_act[i] < TRAS_MIN) flag(3);
+            if (t_wr[i] > t_act[i] && now - t_wr[i] < TWR_MIN) flag(4);
+            open_b[i] <= 1'b0;
+          end
+          for (i = 0; i < 4; i = i + 1) if (a[10] || ba == i) t_pre[i] <= now;
+          seen_pre <= 1'b1;
+        end
+        3'b001: begin   // AUTO REFRESH
+          if (open_b != 4'b0) flag(5);
+          else if (now - t_pre[0] < m_trp || now - t_pre[1] < m_trp || now - t_pre[2] < m_trp || now - t_pre[3] < m_trp) flag(1);
+          if (now - t_ref < TRFC_MIN) flag(9);
+          t_ref <= now; nref <= nref + 32'd1;
+        end
+        3'b000: begin   // LOAD MODE REGISTER
+          if (open_b != 4'b0) flag(5);
+          mode_cl <= a[6:4]; mode_bl <= a[2:0]; t_mrs <= now;
+          if (!inited && seen_pre && nref >= 2) inited <= 1'b1;
+        end
+        default: ;
+      endcase
+    end
+  end
+endmodule
