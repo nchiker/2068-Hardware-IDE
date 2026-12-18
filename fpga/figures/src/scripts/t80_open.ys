@@ -1,0 +1,5 @@
+ghdl --std=08 -fsynopsys /home/charlie.day/fpga-src/T80/T80_Pack.vhd /home/charlie.day/fpga-src/T80/T80_Reg.vhd /home/charlie.day/fpga-src/T80/T80_MCode.vhd /home/charlie.day/fpga-src/T80/T80_ALU.vhd /home/charlie.day/fpga-src/T80/T80.vhd /home/charlie.day/fpga-src/T80/T80s.vhd -e T80s
+read_verilog -sv /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/w_t80.v
+hierarchy -top w_t80
+synth_gowin -top w_t80 -json /home/charlie.day/fpga-src/work/open_t80/out.json
+tee -o /home/charlie.day/fpga-src/work/open_t80/stat.txt stat

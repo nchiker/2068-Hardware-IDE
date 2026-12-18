@@ -1,0 +1,6 @@
+ghdl --std=08 -fsynopsys -gFREQ=28125000 -gCTS=28125 -gFS=48000 -gN=6144 /home/charlie.day/fpga-src/NextNano/source/video/hdmi/hdmi.vhd /home/charlie.day/fpga-src/NextNano/source/video/hdmi/encoder.vhd /home/charlie.day/fpga-src/NextNano/source/video/hdmi/hdmidelay.vhd -e hdmi
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/NextNano/source/video/hdmi/hdmidataencoder.v
+read_verilog -sv -overwrite /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/w_hdmi.v
+hierarchy -top w_hdmi
+synth_gowin -top w_hdmi -json /home/charlie.day/fpga-src/work/open_hdmi/out.json
+tee -o /home/charlie.day/fpga-src/work/open_hdmi/stat.txt stat

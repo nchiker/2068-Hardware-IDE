@@ -1,0 +1,4 @@
+read_slang --top w_sdram /home/charlie.day/fpga-src/NextNano/source/sdram/ram_wrapper.sv /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/w_sdram.v
+hierarchy -top w_sdram
+synth_gowin -top w_sdram -json /home/charlie.day/fpga-src/work/open_sdram/out.json
+tee -o /home/charlie.day/fpga-src/work/open_sdram/stat.txt stat

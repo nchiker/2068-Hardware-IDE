@@ -1,0 +1,10 @@
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49.v
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49_cen.v
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49_div.v
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49_eg.v
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49_exp.v
+read_verilog -sv -overwrite /home/charlie.day/fpga-src/jt49/hdl/jt49_noise.v
+read_verilog -sv -overwrite /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/w_jt49_1.v
+hierarchy -top w_jt49_1
+synth_gowin -top w_jt49_1 -json /home/charlie.day/fpga-src/work/open_jt49_1/out.json
+tee -o /home/charlie.day/fpga-src/work/open_jt49_1/stat.txt stat
