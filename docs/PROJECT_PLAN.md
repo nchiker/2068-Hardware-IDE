@@ -117,6 +117,7 @@ or re-parameterise them, shows the resulting memory map, and compares how the sa
 | D12 | Nothing to set up: ROMs bundled (subject to decision O2), machines auto-saved in IndexedDB, presets in a drop-down, Load buttons for DCK/TAP/ROM | "The app manages setup itself" | Agrees |
 | D13 | Oracles: the manual for documented facts; TSRun, Fuse and ZEsarUX as cross-checks, each for what it is trusted for; real hardware last word when available | R3 | Corrects the spec |
 | D14 | Own git repo for this folder (it is currently an untracked folder inside the `~/Projects` repo [V]) | The owner's other projects each have their own | New |
+| D15 | The FPGA build may use GPL-3.0 code (owner, 2026-12-17). The simulator, app and docs stay MIT; our own HDL is MIT; each GPL part is a marked, credited file (`CREDITS.md`); each bitstream released goes out with its full source. No GPL-2.0-only code, no locked bitstreams | Lets the build reuse proven parts (NextNano's SDRAM controller and HDMI, JT49) instead of rewriting them; the repo is public anyway | New |
 
 Not in scope until the first releases are in use: other CPUs, storage devices, DMA, motherboard art, wiring
 editor, community library, tablet layout, an in-browser assembler (use SjASMPlus, which is installed [V]).

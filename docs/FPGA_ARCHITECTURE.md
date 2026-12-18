@@ -507,7 +507,8 @@ DVI carries no sound. HDMI sound needs data islands: perhaps 1,000 to 1,500 more
   chosen register: so the AY is inside the FPGA.
 - **Cores seen (their GitHub pages read 2026-12-06; neither synthesised, tried or compared):** JT49 (`github.com/jotego/jt49`, Verilog, YM2149
   compatible, GPL-3.0) and `github.com/dnotq/ym2149_audio` (VHDL, YM2149, BSD-3-Clause). Neither page describes an AY-3-8912 mode: the read-back
-  masks, the 16 volume steps and the envelope of the AY would have to be checked and probably added (I). The licence choice is the owner's.
+  masks, the 16 volume steps and the envelope of the AY would have to be checked and probably added (I). GPL-3.0 is allowed in the FPGA build
+  (D15, owner 2026-12-17), so either core may be used.
 - **Outside parts:** none new. **Memory and timing:** two sets of 16 registers in logic; no RAM; nothing near a timing limit expected (I).
 - **Unknown:** the real size of a chosen core (the table's 800 to 1,200 LUTs for two is I), how the sum should be levelled on real audio hardware.
 - **Pi 400:** more work per sample in the simulator (about 0.13-0.17 ms a frame in Node on the development computer). Not tried on a Pi 400.

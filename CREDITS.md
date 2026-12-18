@@ -36,6 +36,18 @@ ROM files); those are not copied here. `core/z80.js` is this project's own.
   them: "Amstrad have kindly given their permission for the redistribution of their copyrighted material but retain
   that copyright" (the note Amstrad's 1999 statement asks for).
 
+## FPGA build (GPL-3.0 allowed)
+
+The owner decided on 2026-12-17 (`PROJECT_PLAN.md` D15) that the FPGA build may use GPL-3.0 code. So:
+
+- the simulator, the app and the docs stay MIT, and so does HDL we write ourselves;
+- any file taken or adapted from a GPL project says so in its header, keeps its licence, and gets a row here;
+- the combined FPGA design is GPL-3.0, so each bitstream released goes out with its full source;
+- no GPL-2.0-only code (it cannot be combined with GPL-3.0), and no board that refuses a bitstream its owner built.
+
+No GPL files are in this repo yet. Candidates: NextNano (`github.com/RetroSilicon/NextNano`, GPL-3.0) and JT49
+(`github.com/jotego/jt49`, GPL-3.0).
+
 ## ts2068-p4
 
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4), GPL-2.0-or-later. Used
