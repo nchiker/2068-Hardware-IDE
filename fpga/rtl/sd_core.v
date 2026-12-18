@@ -80,11 +80,12 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   localparam [3:0] T_P2=6, T_P3=7, T_BCMP=8, T_ADV=9, T_DLY=10;
   reg [11:0] dly;
   // job numbers (the phase on the screen); a job's number is set when it starts and T_NEXT then picks what follows
-  localparam [4:0] PH_B_MRS=1, PH_B_W=2, PH_B_M2=3, PH_B_R=4, PH_C_PRE=5, PH_C_WAIT=6, PH_C_MRS=7, PH_C_W=8, PH_C_M2=9, PH_C_R=10, PH_F_PRE=12, PH_F_WAIT=13, PH_F_MRS=14,
+  localparam [4:0] PH_B_MRS=1, PH_B_W=2, PH_B_M2=3, PH_B_R=4, PH_C_PRE=5, PH_C_WAIT=6, PH_C_MRS=7, PH_C_W=8, PH_C_M2=9, PH_C_R=10, PH_C_DEC=11, PH_F_WAIT=13, PH_F_MRS=14,
                    PH_D1=15, PH_D2=16, PH_D3=17, PH_D4=18, PH_A_PRE=19, PH_A_W=20, PH_A_R=21, PH_L1=22, PH_L2=23, PH_L3=24, PH_BM=25, PH_BU=26, PH_END=27;
   // what the sweeps found, worked out cell by cell so that no long expression is needed
   reg caph; reg [1:0] capf, capl; reg [4:0] rl, rs, best_start;
-  wire p_now = (err_sw == 16'd0);
+  reg p_now;                                              // err_sw == 0, registered: err_sw changes only while a job runs, several clocks before T_NEXT
+  always @(posedge clk) p_now <= (err_sw == 16'd0);
   wire cap_pass_now = p_now && sidx >= 4'd3;
   wire [1:0] cap_i = sidx[1:0] - 2'd3;                    // sidx 3, 4, 5 are CL3 with capture 0, 1, 2
   wire [1:0] capf_n = (!caph && cap_pass_now) ? cap_i : capf;
@@ -95,15 +96,14 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   wire better_n = p_now && (rl_n > win_len);
   wire [4:0] wl_n = better_n ? rl_n : win_len;
   wire [4:0] ws_n = better_n ? rs_n : best_start;
-  wire [4:0] psel_n = (wl_n != 5'd0) ? ws_n + ((wl_n - 5'd1) >> 1) : {1'b0, PSDA_DEF};
   task start_wait(input [11:0] n); begin dly <= n; ts <= T_DLY; end endtask
   // burst check: the eight words are kept, then compared one a clock against the pattern (worked out the same way, two stages ahead)
   reg [31:0] bbuf [0:7]; reg [3:0] bc_i; reg [20:0] bc_w; reg [31:0] bc_x1, bc_exp; reg [3:0] bc_d1, bc_d2, bc_d3;
   task start_job(input [2:0] t, input [21:0] n, input inv, input [7:0] s, input [1:0] ls);
     begin jt <= t; jn <= n; k <= 22'd0; jinv <= inv; salt <= s; lsel <= ls; ts <= T_ISSUE; end
   endtask
-  reg job_last;
-  always @(posedge clk) job_last <= (k + 22'd1 == jn);     // k only changes in T_ADV, several clocks before it is used
+  reg job_last; reg [21:0] jn1;
+  always @(posedge clk) begin jn1 <= jn - 22'd1; job_last <= (k == jn1); end     // k only changes in T_ADV, several clocks before it is used
   always @(posedge clk) if (!done) refs <= e_refs;       // the refresh count stops when the test is done, so the screen's copy holds still
   always @(posedge clk) begin
     if (rst) begin
@@ -179,18 +179,19 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
             $display("swc s=%0d err_sw=%0d psda=%0d", sidx, err_sw, psda);
 `endif
             swc[sidx] <= p_now; err_sw <= 16'd0; rl <= rl_n; rs <= rs_n; win_len <= wl_n; best_start <= ws_n; bl <= 3'd0;
-            if (sidx == 4'd15) begin
-              if (wl_n != 5'd0 || cap_c == 2'd2) begin      // a window found (or none at any capture point): sweep B at the phase chosen
-                best_start <= psel_n; cl <= 2'd2; cap_off <= 2'd0; sidx <= 4'd0; start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_F_PRE;
-              end else begin                                  // no step passed at this capture point: the same sweep one capture point later
-                cap_c <= cap_c + 2'd1; cap_off <= cap_c + 2'd1; sidx <= 4'd0; rl <= 5'd0; rs <= 5'd0; win_len <= 5'd0; best_start <= 5'd0;
-                start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_C_PRE;
-              end
-            end
+            if (sidx == 4'd15) begin start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_C_DEC; end
             else begin sidx <= sidx + 4'd1; start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_C_PRE; end
           end
-          // ---- at the phase chosen: precharge, set the phase, wait, then sweep B: CL 2 and 3 x capture 0, 1, 2 (sidx 0..5), each cell: MRS (BL 1), write 64, MRS (BL 8), read 64
-          PH_F_PRE: begin psda <= best_start[3:0]; start_wait(SETTLE); ph <= PH_F_WAIT; end
+          PH_C_DEC: begin                                     // the last cell's result is in win_len and best_start by now
+            if (win_len != 5'd0 || cap_c == 2'd2) begin      // a window found (or none at any capture point): the phase in its middle (default if none), then sweep B there
+              psda <= (win_len != 5'd0) ? best_start[3:0] + ((win_len[3:0] - 4'd1) >> 1) : PSDA_DEF;       // win_len 16 reads as 0 in four bits: 0 - 1 = 15, so 7: as it should
+              cl <= 2'd2; cap_off <= 2'd0; sidx <= 4'd0; start_wait(SETTLE); ph <= PH_F_WAIT;
+            end else begin                                    // no step passed at this capture point: the same sweep one capture point later
+              cap_c <= cap_c + 2'd1; cap_off <= cap_c + 2'd1; sidx <= 4'd0; rl <= 5'd0; rs <= 5'd0; win_len <= 5'd0; best_start <= 5'd0;
+              start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_C_PRE;
+            end
+          end
+          // ---- at the phase chosen (set by PH_C_DEC, which also waits): sweep B: CL 2 and 3 x capture 0, 1, 2 (sidx 0..5), each cell: MRS (BL 1), write 64, MRS (BL 8), read 64
           PH_F_WAIT: begin start_job(J_MRS, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_B_MRS; end
           PH_B_MRS: begin start_job(J_RNDW, 22'd64, 1'b0, {4'd0, sidx} + 8'd1, 2'd0); ph <= PH_B_W; end
           PH_B_W: begin bl <= 3'd3; start_job(J_MRS, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_B_M2; end
@@ -201,8 +202,6 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
 `endif
             swb[sidx] <= p_now; err_sw <= 16'd0; capf <= capf_n; capl <= capl_n; caph <= caph_n; bl <= 3'd0;
             if (sidx == 4'd5) begin
-              cap_sel <= caph_n ? ({1'b0, capf_n} + {1'b0, capl_n}) >> 1 : cap_c;      // the middle of the passing captures at CL3
-              cap_off <= caph_n ? ({1'b0, capf_n} + {1'b0, capl_n}) >> 1 : cap_c;
               cl <= 2'd3; sidx <= 4'd0; start_job(J_MRS, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_F_MRS;
             end else begin
               sidx <= sidx + 4'd1; cl <= ((sidx + 4'd1) >= 4'd3) ? 2'd3 : 2'd2; cap_off <= (sidx + 4'd1) % 4'd3;
@@ -210,7 +209,10 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
             end
           end
           // ---- data: write, read, write inverted, read inverted (at CL3, the chosen capture and phase)
-          PH_F_MRS: begin start_job(J_SEQW, NW, 1'b0, 8'd0, 2'd0); ph <= PH_D1; end
+          PH_F_MRS: begin
+            cap_sel <= caph ? ({1'b0, capf} + {1'b0, capl}) >> 1 : cap_c;      // the capture point: the middle of the passing ones at CL3 (sweep C's if none)
+            cap_off <= caph ? ({1'b0, capf} + {1'b0, capl}) >> 1 : cap_c;
+            start_job(J_SEQW, NW, 1'b0, 8'd0, 2'd0); ph <= PH_D1; end
           PH_D1: begin start_job(J_SEQR, NW, 1'b0, 8'd0, 2'd0); ph <= PH_D2; end
           PH_D2: begin start_job(J_SEQW, NW, 1'b1, 8'd0, 2'd0); ph <= PH_D3; end
           PH_D3: begin start_job(J_SEQR, NW, 1'b1, 8'd0, 2'd0); ph <= PH_D4; end
