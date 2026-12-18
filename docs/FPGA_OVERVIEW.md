@@ -1,6 +1,6 @@
 # The FPGA part: an overview
 
-Written 2026-12-18 for someone new to the project. It is a map, not a spec: each section says where the detail is.
+Written 2026-12-18 for someone new to the project; updated at the end of every FPGA step (`fpga/PLAN.md` section 5). It is a map, not a spec: each section says where the detail is.
 Nothing here has run on a board. Everything so far is simulation, synthesis and place and route.
 
 ## What we are trying to do
@@ -55,7 +55,7 @@ first, PS/2 as fallback, USB later. Details are in `fpga/DECISIONS.md` (F-0 to F
   is the SDRAM speed to design for. The builder assumed an answer for each so work could go on; none is decided.
 - **The HDMI encoder:** hdl-util/hdmi (MIT or Apache-2.0, has audio, needs one new timing case) or our own DVI-only
   encoder. Decided at the end of F2, then confirmed by the owner. Nothing is synthesised yet.
-- **T80 accuracy:** not yet compared with our Z80. Gowin counts 632 registers for it against 411 in the open flow, which is unexplained.
+- **T80 accuracy:** not yet compared with our Z80 (F2, next). Gowin counts 632 registers for it against 411 in the open flow, which is unexplained; F2 has a named part to find the cause.
 - **F1b has had no Opus review yet.**
 
 ## What comes next

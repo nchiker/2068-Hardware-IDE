@@ -103,7 +103,7 @@ memory arbiter, anything that costs over about 1,000 LUTs or a quarter of the bl
 ## 5. Steps without the board
 
 Each step follows the project's flow: one builder runs the parts straight through, committing and pushing each part
-when its tests pass; an Opus review mid-step and at the end; one STATUS line per part, other docs at the end.
+when its tests pass; an Opus review mid-step and at the end; one STATUS line per part, other docs at the end. **The end-of-step docs include `docs/FPGA_OVERVIEW.md`** (what is done, the numbers, what is open, what is next): a step is not finished until it is current (owner, 2026-12-18).
 
 ### F0. The open tools (setup, not a step: no reviews)
 - Download `oss-cad-suite-linux-x64-<date>.tgz` from the YosysHQ/oss-cad-suite-build releases into a new empty folder,
@@ -142,6 +142,7 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
   registers, memory, ports and every T-state on the bus. Then ZEXDOC and ZEXALL (`tests/zex.mjs`). F2 passes when every
   vector has run and every failure is sorted into a kind of difference, not when T80 matches 100%.
 - Output: pass counts, and a list of differences grouped by kind (flags, MEMPTR, bus timing, interrupt timing).
+- **Register-count gap (owner, 2026-12-18):** Gowin counts 632 registers for T80 and the open flow 411 (`figures/cores.md`). A named part of F2: find the cause (a configuration difference, or the tools counting differently), write the diagnosis, and correct any figure in `docs/FPGA_ARCHITECTURE.md` 4.1 that rests on it. Not left to the end-of-step review.
 - **Decision point (Opus, then the owner):** Opus recommends the reuse list (T80 or a fix of it; the SDRAM
   controller; HDMI; JT49) from F1 and F2. **Decision needed: the HDMI encoder** (NextNano's is excluded, F-6): hdl-util/hdmi (MIT or Apache-2.0, with audio, needs one new 896x524 timing case) or our own DVI-only encoder; candidates and unknowns in `figures/cores.md`. The owner confirms it in plain terms (what is reused, what licence that
   brings, what we write).
