@@ -14,7 +14,7 @@ See `README.md` in this folder for what `fpga/` holds and its licences.
   pins 4 (27 MHz clock) and 15-20 (LEDs), `LVCMOS33`, went through synthesis, place and route and bitstream with
   `gw_sh` and no display: 31 logic cells (7 LUT, 24 ALU), 30 registers. The bitstream was not loaded into a board (none yet).
   The GUI was not opened.
-- NextNano was tested on 1.9.12.03; whether it builds on 1.9.11.03 is not known yet.
+- NextNano was tested on 1.9.12.03; **it builds on 1.9.11.03 too** (F1, 2026-12-18): synthesis, place and route and bitstream ran to the end with no version error (about 7 minutes, `fpga/figures/nextnano.md`).
 
 ## OSS CAD Suite 2026-12-17 (installed 2026-12-17, step F0)
 - Downloaded from the YosysHQ/oss-cad-suite-build release 2026-12-17 (`oss-cad-suite-linux-x64-20261217.tgz`, 705,633,240 bytes,
