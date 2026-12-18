@@ -152,7 +152,7 @@ Rough total: about 40 to 55 for the first step (board and two cables).
 
 ### Keyboard: extra parts for each route
 
-**First prototype: PS/2. Later: USB through the onboard BL616.** (Judgement. Neither route has been designed or tried
+**Owner decision 2026-12-18 (`fpga/DECISIONS.md` F-5): a wired Spectrum matrix keyboard is primary, PS/2 the fallback, USB later; the text below was written before it and still describes PS/2 and USB correctly.** Original judgement: **first prototype PS/2. Later: USB through the onboard BL616.** (Judgement. Neither route has been designed or tried
 by this project.)
 
 | Route | Extra parts | Price |

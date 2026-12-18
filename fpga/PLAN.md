@@ -161,8 +161,13 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
 - Clocks: 28.224 MHz from the 27 MHz crystal through both PLLs (28.200 MHz with one, as a fallback); the 141.12 MHz clock is the DVI bit clock (5 x the pixel clock), not an SDRAM clock; the SDRAM clock comes from an
   output of the same two PLLs (no PLL is spare, `docs/FPGA_BOARD_CHECK.md`), and F5 names which one. The DVI output
   at 896 x 524.
-- **Keys:** a PS/2 keyboard through a level shifter (the board check's first route); B4 needs typing, so this is
-  designed here, not left open.
+- **Keys (owner, 2026-12-18):** a wired Spectrum-style matrix keyboard is primary; PS/2 is the fallback. Matrix: 13
+  wires straight to the header (8 rows driven from A8-A15, 5 data lines with pull-ups), no shifter, no protocol; the pin
+  list is NextNano's (`docs/` there; GPL-3, we take the pins and idea, not the code) and is checked against our own
+  pinout here, since NextNano's design also uses HDMI, SDRAM and SD. Our scanner is a few lines of Verilog. The new
+  keys (`$20-$25`) have no place on a plain membrane: they come from PS/2 or are left out until decided. Fallback: PS/2
+  through the level shifter (the board check's second route now). Neither has been designed or tried; B4 needs typing,
+  so this is settled in F5, not left open.
 - The SDRAM controller and arbiter boot the stock ROM in Verilator with an SDRAM model before F5 counts as done.
 - The stock machine from F4 on the reused SDRAM controller, the ROM images loaded at power-on (how: an Opus decision;
   the BL616 or flash).
@@ -212,5 +217,5 @@ At each step's end it gives the owner three lines: what was shown, what is next,
 
 ## Not settled here
 - Whether the ROM images load through the BL616 or the board's flash (F5, Opus).
-- How keys reach the machine on the board: the BL616's USB keyboard firmware was seen, not tried.
+- USB keys through the BL616's firmware were seen (NextNano uses FPGA-Companion), not tried; later, an owner decision.
 - Gowin's programmer on this Linux: not tried.
