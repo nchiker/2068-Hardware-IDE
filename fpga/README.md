@@ -10,4 +10,5 @@ pin files and measured figures. The design is in `docs/FPGA_ARCHITECTURE.md`; th
 - No GPL-2.0-only code. Nothing outside `fpga/` may use code from here.
 
 ## Now
+- The plan: `PLAN.md` (roles, the no-retest rules, the escalation ladder, steps F0-F5 and B1-B4). Decisions: `DECISIONS.md`.
 - No HDL yet. `TOOLS.md`: Gowin EDA 1.9.11.03 installed and checked with a small design.
