@@ -2,18 +2,21 @@
 // Behavioural model of a 4-bank, 2048-row, 256-column, 32-bit SDR SDRAM (simulation only), with timing checks.
 // The minimum spacings (in clocks) are inputs so the bench can change them; the others are parameters. The numbers are PLACEHOLDERS:
 // the datasheet of the in-package SDRAM was not read (U). A violated command is not obeyed or returns garbage, and a bit is set in viol_mask.
-// Data timing: a READ sampled at edge s puts its first word on dq_o after edge s + CL (CL from the mode register), one word a clock.
+// Data timing: a READ sampled at edge s puts its first word on dq_o after edge s + CL - 1 + m_dly (CL from the mode register), one word a clock, so a controller that
+// samples at edge s + CL + m_dly sees it: m_dly = 0 is a chip whose data is ready at CL (review finding 1), 1 and 2 are chips (or clock phases) that deliver one
+// or two clocks later. m_wlo..m_whi are the clock phase steps (psda) at which the data is good; outside them reads return the word with its bits flipped (a model of
+// a phase window, nothing more). max_gap is the longest spacing between two refreshes after the start-up ones.
 module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, TMRD_MIN=2, REF_MAXGAP=3000)(
   input clk, input cs_n, input ras_n, input cas_n, input we_n, input [10:0] a, input [1:0] ba, input [3:0] dqm, input [31:0] dq_i, output reg [31:0] dq_o,
-  input [3:0] m_trcd, input [3:0] m_trp, input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
-  output reg [31:0] viol, output reg [15:0] viol_mask, output reg [31:0] nref, output reg [2:0] mode_cl, output reg [2:0] mode_bl, output reg inited);
+  input [3:0] m_trcd, input [3:0] m_trp, input [1:0] m_dly, input [3:0] m_wlo, input [3:0] m_whi, input [3:0] psda, input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
+  output reg [31:0] viol, output reg [15:0] viol_mask, output reg [31:0] nref, output reg [31:0] max_gap, output reg [2:0] mode_cl, output reg [2:0] mode_bl, output reg inited);
   reg [31:0] mem [0:2097151];
   reg [31:0] now = 0, t_ref = 0, t_mrs = 0, t_any_pre = 0;
   reg [3:0] open_b = 0; reg [10:0] brow [0:3]; reg [31:0] t_act [0:3]; reg [31:0] t_pre [0:3]; reg [31:0] t_wr [0:3];
   reg pv [0:15]; reg [31:0] pd [0:15];
   reg seen_pre = 0; reg [3:0] nrefi = 0; reg first_cmd_seen = 0; reg [31:0] gapchk;
   integer i, k, n; reg [20:0] w; reg [31:0] dat; reg bad; reg [2:0] bl_n;
-  initial begin viol = 0; viol_mask = 0; nref = 0; mode_cl = 3'd3; mode_bl = 3'd0; inited = 0; dq_o = 0;
+  initial begin viol = 0; viol_mask = 0; nref = 0; max_gap = 0; mode_cl = 3'd3; mode_bl = 3'd0; inited = 0; dq_o = 0;
     for (i = 0; i < 4; i = i + 1) begin t_act[i] = 0; t_pre[i] = 0; t_wr[i] = 0; brow[i] = 0; end
     for (i = 0; i < 16; i = i + 1) begin pv[i] = 0; pd[i] = 0; end end
   task flag(input integer bit_n); begin
@@ -53,10 +56,11 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
           end else begin
             bl_n = (mode_bl == 3'd3) ? 3'd7 : 3'd0;
             for (k = 0; k <= 7; k = k + 1) if (k <= bl_n) begin
-              n = mode_cl + k;
+              n = mode_cl + k - 1 + m_dly;
               w = {ba, brow[ba], a[7:3], a[2:0] ^ k[2:0]};
               dat = bad ? (32'hDEADBEEF ^ {11'd0, w}) : mem[w];
               if (!bad && fault_en && {11'd0, w} == fault_addr) dat = dat ^ fault_mask;
+              if (psda < m_wlo || psda > m_whi) dat = ~dat;
               pv[n] <= 1'b1; pd[n] <= dat;
             end
           end
@@ -74,6 +78,7 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
           if (open_b != 4'b0) flag(5);
           else if (now - t_pre[0] < m_trp || now - t_pre[1] < m_trp || now - t_pre[2] < m_trp || now - t_pre[3] < m_trp) flag(1);
           if (now - t_ref < TRFC_MIN) flag(9);
+          if (nref >= 2 && now - t_ref > max_gap) max_gap <= now - t_ref;
           t_ref <= now; nref <= nref + 32'd1;
         end
         3'b000: begin   // LOAD MODE REGISTER

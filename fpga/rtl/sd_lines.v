@@ -2,8 +2,9 @@
 `include "sd_res.vh"
 `define PAD(n) {(n){8'h20}}
 // The tester's report as 16 lines of 32 characters, from the results (already in the pixel clock's domain).
-module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [4095:0] lines, output [23:0] bg_rgb);
-  wire done, pass, have_bad; wire [4:0] ph; wire [15:0] err_data, err_burst, kind_err, refs; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa; wire [5:0] swb;
+module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
+  wire done, pass, have_bad; wire [4:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, swc; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa; wire [5:0] swb;
+  wire [1:0] cap_c, cap_sel; wire [3:0] psda; wire [4:0] win_len;
   wire [11:0] lat_hit, lat_empty, lat_miss, bl_hit, bl_empty, bl_miss, lat_max;
   assign {`SD_RES_LIST} = res;
   localparam [22:0] NW = 23'd1024 << RB;
@@ -15,28 +16,42 @@ module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [4095:0] lin
   function [55:0] dec7(input [22:0] v); dec7 = {dg((v / 23'd1000000) % 23'd10), dg((v / 23'd100000) % 23'd10), dg((v / 23'd10000) % 23'd10), dg((v / 23'd1000) % 23'd10),
                                                 dg((v / 23'd100) % 23'd10), dg((v / 23'd10) % 23'd10), dg(v % 23'd10)}; endfunction
   function [7:0] pf(input b); pf = b ? "P" : "F"; endfunction
+  // whole clocks of 8.889 ns (112.5 MHz) as nanoseconds, four characters: " 8.9", "17.8", "26.7"; 0 (no passing cell) is "----"
+  function [31:0] ns4(input [1:0] n); ns4 = (n == 2'd1) ? " 8.9" : (n == 2'd2) ? "17.8" : (n == 2'd3) ? "26.7" : "----"; endfunction
+  function [7:0] d1(input [1:0] n); d1 = (n == 2'd0) ? "-" : dg({2'b00, n}); endfunction
   function [255:0] swrow_a(input [8:0] swa, input [31:0] name, input [2:0] r);   // r = rcd - 1; columns rp = 1, 2, 3
     swrow_a = {"  ", name, `PAD(12), pf(swa[r]), `PAD(3), pf(swa[3 + r]), `PAD(3), pf(swa[6 + r]), `PAD(5)};
   endfunction
   function [255:0] swrow_b(input [5:0] swb, input [23:0] name, input [2:0] c);    // c = cl - 2; columns cap 0, 1, 2
     swrow_b = {"  ", name, `PAD(9), pf(swb[c * 3]), `PAD(4), pf(swb[c * 3 + 1]), `PAD(4), pf(swb[c * 3 + 2]), `PAD(7)};
   endfunction
+  // what the chip needs, from the sweeps (whole clocks; the other settings at the tester's generous nominal 3): the smallest tRCD that passes with tRP 3, the smallest tRP
+  // that passes with tRCD 3, the smaller CAS latency that passes at any capture point
+  wire [1:0] rcd_min = swa[6] ? 2'd1 : swa[7] ? 2'd2 : swa[8] ? 2'd3 : 2'd0;
+  wire [1:0] rp_min  = swa[2] ? 2'd1 : swa[5] ? 2'd2 : swa[8] ? 2'd3 : 2'd0;
+  wire [1:0] cl_min  = (swb[0] | swb[1] | swb[2]) ? 2'd2 : (swb[3] | swb[4] | swb[5]) ? 2'd3 : 2'd0;
+  localparam [255:0] BLANK = {32{8'h20}};
   wire [255:0] l0 = {"TS2068 LAB  SDRAM TESTER", `PAD(8)};
   wire [255:0] l1 = {"CLOCK 112.5 MHZ  CL3 RCD3 RP3", `PAD(3)};
-  wire [255:0] l2 = done ? {"STATE DONE", `PAD(22)} : {"STATE RUNNING  PHASE ", dg(ph / 5'd10), dg(ph % 5'd10), `PAD(9)};
-  wire [255:0] l3 = {"VERDICT ", done ? (pass ? "PASS" : "FAIL") : "----", `PAD(20)};
-  wire [255:0] l4 = {"WORDS ", dec7(NW), " ERRORS ", dec5(err_data), `PAD(6)};
+  wire [255:0] l2 = done ? {"DONE  VERDICT ", pass ? "PASS" : "FAIL", `PAD(14)} : {"RUNNING PHASE ", dg(ph / 5'd10), dg(ph % 5'd10), "  VERDICT ----", `PAD(2)};
+  wire [255:0] l3 = {"WORDS ", dec7(NW), " ERRORS ", dec5(err_data), `PAD(6)};
   wire [23:0] ba24 = {3'b000, bad_addr};
-  wire [255:0] l5 = have_bad ? {"BAD AT ", hx(ba24[23:20]), hx(ba24[19:16]), hx(ba24[15:12]), hx(ba24[11:8]), hx(ba24[7:4]), hx(ba24[3:0]), " XOR ",
+  wire [255:0] l4 = have_bad ? {"BAD AT ", hx(ba24[23:20]), hx(ba24[19:16]), hx(ba24[15:12]), hx(ba24[11:8]), hx(ba24[7:4]), hx(ba24[3:0]), " XOR ",
                                 hx(bad_xor[31:28]), hx(bad_xor[27:24]), hx(bad_xor[23:20]), hx(bad_xor[19:16]), hx(bad_xor[15:12]), hx(bad_xor[11:8]), hx(bad_xor[7:4]), hx(bad_xor[3:0]), `PAD(6)}
                              : {"BAD AT NONE  BURST ERR ", dec5(err_burst), `PAD(4)};
-  wire [255:0] l6 = {"TRCD/TRP SWEEP  RP1 RP2 RP3", `PAD(5)};
-  wire [255:0] l7 = swrow_a(swa, "RCD1", 3'd0), l8 = swrow_a(swa, "RCD2", 3'd1), l9 = swrow_a(swa, "RCD3", 3'd2);
-  wire [255:0] l10 = {"CL SWEEP   CAP0 CAP1 CAP2", `PAD(7)};
-  wire [255:0] l11 = swrow_b(swb, "CL2", 3'd0), l12 = swrow_b(swb, "CL3", 3'd1);
-  wire [255:0] l13 = {"CLOCKS TO READ  REFRESHES ", dec5(refs), `PAD(1)};
-  wire [255:0] l14 = {"HIT ", dec3(lat_hit), "  EMPTY ", dec3(lat_empty), "  MISS ", dec3(lat_miss), `PAD(4)};
-  wire [255:0] l15 = {"BURST8 HIT ", dec2(bl_hit), " EMPTY ", dec2(bl_empty), " MISS ", dec2(bl_miss), `PAD(2)};
-  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15};
+  wire [255:0] l5 = {"CL SWEEP   CAP0 CAP1 CAP2", `PAD(7)};
+  wire [255:0] l6 = swrow_b(swb, "CL2", 3'd0), l7 = swrow_b(swb, "CL3", 3'd1);
+  wire [255:0] l8 = {"PHASE@C", dg({2'b00, cap_c}), "  0123456789ABCDEF", `PAD(6)};     // sweep C was run at capture point cap_c
+  wire [255:0] l9 = {"PASS      ", pf(swc[0]), pf(swc[1]), pf(swc[2]), pf(swc[3]), pf(swc[4]), pf(swc[5]), pf(swc[6]), pf(swc[7]), pf(swc[8]), pf(swc[9]), pf(swc[10]), pf(swc[11]), pf(swc[12]), pf(swc[13]), pf(swc[14]), pf(swc[15]), `PAD(6)};
+  wire [255:0] l10 = {"USING PHASE ", hx(psda), " CAP ", dg({2'b00, cap_sel}), " WINDOW ", dec2({7'd0, win_len}), `PAD(3)};
+  wire [255:0] l11 = {"TRCD/TRP SWEEP  RP1 RP2 RP3", `PAD(5)};
+  wire [255:0] l12 = swrow_a(swa, "RCD1", 3'd0), l13 = swrow_a(swa, "RCD2", 3'd1), l14 = swrow_a(swa, "RCD3", 3'd2);
+  wire [255:0] l15 = {"CHIP MIN  RCD ", d1(rcd_min), " CLK ", ns4(rcd_min), " NS", `PAD(5)};
+  wire [255:0] l16 = {"CHIP MIN  RP  ", d1(rp_min), " CLK ", ns4(rp_min), " NS", `PAD(5)};
+  wire [255:0] l17 = {"CHIP MIN  CL  ", d1(cl_min), `PAD(17)};
+  wire [255:0] l18 = {"OWN CLK 1 WORD  H ", dec2(lat_hit), "  E ", dec2(lat_empty), "  M ", dec2(lat_miss)};
+  wire [255:0] l19 = {"OWN CLK BURST8  H ", dec2(bl_hit), "  E ", dec2(bl_empty), "  M ", dec2(bl_miss)};
+  wire [255:0] l20 = {"REFRESHES ", dec5(refs), `PAD(17)};
+  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, {11{BLANK}}};
   assign bg_rgb = !done ? 24'h806000 : pass ? 24'h006000 : 24'h800000;
 endmodule

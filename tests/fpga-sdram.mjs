@@ -1,7 +1,9 @@
 // F1b part 2: the SDRAM tester in Verilator against an SDRAM model. Exit 77 when Verilator is not found.
 // Scenarios: a good chip (what the screen must say; the picture was looked at), a chip with one stuck bit (must be found, by address
 // and bits), a slower and a faster chip than the tester's nominal timings (the sweeps must follow the model), a chip too slow for the
-// nominal timings (must fail). The model's own timing checks count violations: none outside the sweeps, in a good run.
+// nominal timings (must fail), good chips whose data arrives one or two clocks later or only in part of the clock phases (must still
+// PASS, with the capture point and the phase taken from the sweeps: review finding 1, decision F-12), a chip with no working phase
+// (must fail). The model's own timing checks count violations: none outside sweep A, in a good run.
 "use strict";
 import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -33,37 +35,50 @@ const b = await run(tool('verilator'), ['--cc', '--exe', '--build', '-j', '2', '
 if (b.code !== 0) { console.log(b.out.split('\n').slice(-20).join('\n')); fail('verilator build'); process.exit(1); }
 console.log('built in ' + Math.round((Date.now() - t0) / 1000) + ' s');
 
-const bench = async (mt, mp, fault, render, name) => {
-  const r = await run(OUT + 'b/Vsd_sim_top', [mt, mp, fault ? 1 : 0, fault ? '0x123' : 0, fault ? '0x100' : 0, render ? 1 : 0, OUT + name + '.ppm']);
+const bench = async (mt, mp, fault, render, name, dly = 0, wlo = 0, whi = 15) => {
+  const r = await run(OUT + 'b/Vsd_sim_top', [mt, mp, fault ? 1 : 0, fault ? '0x123' : 0, fault ? '0x100' : 0, render ? 1 : 0, OUT + name + '.ppm', dly, wlo, whi]);
   const v = {}; for (const l of r.out.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) v[m[1]] = /^0x/.test(m[2]) ? parseInt(m[2], 16) : /^-?\d+$/.test(m[2]) ? Number(m[2]) : m[2]; }
   return v;
 };
 // the table the model should produce: swa bit s = (rcd - 1) + 3 (rp - 1) passes when rcd >= the chip's tRCD and rp >= its tRP
 const expA = (mt, mp) => { let x = 0; for (let rcd = 1; rcd <= 3; rcd++) for (let rp = 1; rp <= 3; rp++) if (rcd >= mt && rp >= mp) x |= 1 << ((rcd - 1) + 3 * (rp - 1)); return x; };
-const EXPB = 0x12;      // only capture point 1 (the nominal one) sees the one clock the model holds the data, at both CAS latencies
+// sweep B (at the phase sweep C chose): the model holds each word one clock, so one capture point passes at each CAS latency: bit c of CL2 and bit 3 + c of CL3, c = the chip's extra delay
+const expB = (dly) => (1 << dly) | (8 << dly);
+const expC = (lo, hi) => { let x = 0; for (let p = lo; p <= hi; p++) x |= 1 << p; return x; };       // sweep C: the phases the model's window holds
+// Hand derivation: the old values (capture point 1) were 6 / 9 / 12 and 13 / 16 / 19; the model now has the data one clock earlier, the capture point is 0 (one clock
+// less everywhere), and a miss now goes through S_PRE0 (one clock more, review finding 7): 5 / 8 / 12 and 12 / 15 / 19.
+const LAT = { hit: 5, empty: 8, miss: 12, bhit: 12, bempty: 15, bmiss: 19 };
 const GOLDEN = JSON.parse(readFileSync(S + 'sd-golden.json', 'utf8'));
 const same = (what, got, want) => { if (got !== want) fail(what + ': got ' + got + ', wanted ' + want); };
 const hex = (n) => '0x' + n.toString(16);
 
-const [good, stuck, slowrcd, slowrp, fast] = await Promise.all([bench(2, 2, false, true, 'good'), bench(2, 2, true, true, 'stuck'), bench(3, 2, false, false, 'rcd3'), bench(2, 4, false, false, 'rp4'), bench(1, 1, false, false, 'fast')]);
+const [good, stuck, slowrcd, slowrp, fast, late1, late2, win, edge, nowin] = await Promise.all([bench(2, 2, false, true, 'good'), bench(2, 2, true, true, 'stuck'), bench(3, 2, false, false, 'rcd3'), bench(2, 4, false, false, 'rp4'), bench(1, 1, false, false, 'fast'),
+  bench(2, 2, false, false, 'late1', 1), bench(2, 2, false, false, 'late2', 2), bench(2, 2, false, false, 'win', 0, 5, 11), bench(2, 2, false, false, 'edge', 0, 0, 3), bench(2, 2, false, false, 'nowin', 0, 15, 0)]);
 
-for (const [name, v] of Object.entries({ good, stuck, slowrcd, slowrp, fast })) {
+for (const [name, v] of Object.entries({ good, stuck, slowrcd, slowrp, fast, late1, late2, win, edge, nowin })) {
   if (v.finished !== 1) { fail(name + ': the tester did not finish'); continue; }
-  console.log(name + ': pass=' + v.pass + ' clocks=' + v.done_at + ' errors=' + v.err_data + ' swa=' + hex(v.swa) + ' swb=' + hex(v.swb) + ' hit/empty/miss=' + v.lat_hit + '/' + v.lat_empty + '/' + v.lat_miss +
+  console.log(name + ': pass=' + v.pass + ' clocks=' + v.done_at + ' errors=' + v.err_data + ' swa=' + hex(v.swa) + ' swb=' + hex(v.swb) + ' swc=' + hex(v.swc) + ' capC=' + v.cap_c + ' cap=' + v.cap_sel + ' phase=' + v.psda + ' window=' + v.win_len + ' hit/empty/miss=' + v.lat_hit + '/' + v.lat_empty + '/' + v.lat_miss +
     ' burst=' + v.bl_hit + '/' + v.bl_empty + '/' + v.bl_miss + ' refresh=' + v.refs + ' violations(model)=' + v.viol_total + (name === 'good' || name === 'stuck' ? ' hash=' + v.frame_hash : ''));
   if (!v.rendered_lines) same(name + ': refreshes counted by the tester against the model (which also sees the 2 of the start-up)', v.nref, v.refs + 2);
 }
 // a good chip
-same('good: verdict', good.pass, 1); same('good: data errors', good.err_data, 0); same('good: burst errors', good.err_burst, 0); same('good: swa', good.swa, expA(2, 2)); same('good: swb', good.swb, EXPB);
-same('good: hit', good.lat_hit, 6); same('good: empty', good.lat_empty, 9); same('good: miss', good.lat_miss, 12);
-same('good: burst hit', good.bl_hit, 13); same('good: burst empty', good.bl_empty, 16); same('good: burst miss', good.bl_miss, 19);
-same('good: violations before the sweeps', good.viol_A, 0); if (!(good.viol_B > good.viol_A)) fail('good: the sweeps should have provoked violations in the model');
-same('good: violations after sweep A (CL and capture sweeps break no timing rule)', good.viol_C, good.viol_B); same('good: violations after the sweeps', good.viol_D, good.viol_C);
-same('good: model start-up complete', good.inited, 1); const every = good.done_at / good.refs; console.log('good: a refresh every ' + every.toFixed(0) + ' clocks on average (' + (every * 8.889 / 1000).toFixed(2) + ' us at 112.5 MHz); samples measured as another kind (a refresh in between) ' + good.kind_err);
-if (!(every < 877)) fail('good: refresh interval ' + every.toFixed(0) + ' clocks is over 7.8 us');
+same('good: verdict', good.pass, 1); same('good: data errors', good.err_data, 0); same('good: burst errors', good.err_burst, 0); same('good: swa', good.swa, expA(2, 2)); same('good: swb', good.swb, expB(0)); same('good: swc', good.swc, 0xFFFF); same('good: sweep C at capture point', good.cap_c, 0); same('good: capture point used', good.cap_sel, 0); same('good: phase used (middle of the 16 passing steps)', good.psda, 7); same('good: window', good.win_len, 16);
+// the tester's own clocks at its own settings (hand derivation in the figures file); they say nothing about the chip and are not in the verdict
+same('good: hit', good.lat_hit, LAT.hit); same('good: empty', good.lat_empty, LAT.empty); same('good: miss', good.lat_miss, LAT.miss);
+same('good: burst hit', good.bl_hit, LAT.bhit); same('good: burst empty', good.bl_empty, LAT.bempty); same('good: burst miss', good.bl_miss, LAT.bmiss);
+same('good: violations before sweep A (sweeps B and C and the data test break no rule)', good.viol_A, 0); if (!(good.viol_B > good.viol_A)) fail('good: sweep A should have provoked violations in the model');
+same('good: violations after sweep A', good.viol_C, good.viol_B); same('good: violations at the end', good.viol_D, good.viol_C);
+same('good: model start-up complete', good.inited, 1); console.log('good: the longest gap between two refreshes (after the start-up ones) is ' + good.max_gap + ' clocks (' + (good.max_gap * 8.889 / 1000).toFixed(2) + ' us at 112.5 MHz); samples measured as another kind (a refresh in between) ' + good.kind_err);
+for (const [name, v] of Object.entries({ good, stuck, slowrcd, fast, late1, win })) if (!(v.max_gap < 877)) fail(name + ': longest refresh gap ' + v.max_gap + ' clocks is over 7.8 us (877 clocks)');
 if (good.rendered_lines !== 480) fail('good: picture not captured');
 // one stuck bit
 same('stuck: verdict', stuck.pass, 0); same('stuck: errors (one word, read twice)', stuck.err_data, 2); same('stuck: first bad address', stuck.bad_addr, 0x123); same('stuck: bits that differ', stuck.bad_xor, 0x100);
+// good chips that deliver the data later, or only in part of the clock phases: PASS, the sweeps find where
+same('data one clock later: verdict (must not FAIL on a good chip)', late1.pass, 1); same('data one clock later: swb', late1.swb, expB(1)); same('data one clock later: sweep C found its window at capture point', late1.cap_c, 1); same('data one clock later: swc (the second try)', late1.swc, 0xFFFF); same('data one clock later: capture point used', late1.cap_sel, 1); same('data one clock later: errors', late1.err_data, 0);
+same('data two clocks later: verdict', late2.pass, 1); same('data two clocks later: swb', late2.swb, expB(2)); same('data two clocks later: sweep C found its window at capture point', late2.cap_c, 2); same('data two clocks later: capture point used', late2.cap_sel, 2); same('data two clocks later: errors', late2.err_data, 0);
+same('phase window 5-11: verdict', win.pass, 1); same('phase window 5-11: swc', win.swc, expC(5, 11)); same('phase window 5-11: window', win.win_len, 7); same('phase window 5-11: phase used', win.psda, 8); same('phase window 5-11: errors', win.err_data, 0);
+same('phase window 0-3: verdict', edge.pass, 1); same('phase window 0-3: swc', edge.swc, expC(0, 3)); same('phase window 0-3: phase used', edge.psda, 1);
+same('no working phase: verdict', nowin.pass, 0); same('no working phase: swc', nowin.swc, 0); same('no working phase: window', nowin.win_len, 0); if (!(nowin.err_data > 0)) fail('no working phase: data errors not found');
 // chips with other timings: the sweeps follow the model
 same('slow tRCD: swa', slowrcd.swa, expA(3, 2)); same('slow tRCD: verdict (nominal still enough)', slowrcd.pass, 1);
 same('fast chip: swa', fast.swa, expA(1, 1)); same('fast chip: model violations', fast.viol_total, 0); same('fast chip: verdict', fast.pass, 1);

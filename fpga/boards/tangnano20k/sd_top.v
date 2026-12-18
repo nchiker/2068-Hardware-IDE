@@ -1,5 +1,7 @@
 // Ours (F1b), MIT.
-// SDRAM tester for the Tang Nano 20K. rPLL 1: 27 MHz x 25 / 6 = 112.5 MHz (VCO 900 MHz: this Gowin refuses a VCO below 500 MHz, so ODIV 8) for the tester and, 180 degrees later (CLKOUTP, as NextNano does), for the chip.
+// SDRAM tester for the Tang Nano 20K. rPLL 1: 27 MHz x 25 / 6 = 112.5 MHz (VCO 900 MHz: this Gowin refuses a VCO below 500 MHz, so ODIV 8) for the tester and, shifted (CLKOUTP), for the chip.
+// The shift is set while running (DYN_DA_EN, decision F-12): PSDA is the number of 22.5 degree steps (8 = 180 degrees, our start; NextNano's static setting is PSDA "1100", 270 degrees, `gowin_rpll.vhd`)
+// and DUTYDA is kept at PSDA + 8 so the clock stays half high (Gowin's model, prim_sim.v: C, not the silicon). The tester sweeps it (sweep C in sd_core.v).
 // rPLL 2: 126 MHz serial clock, divided by 5 for the 25.2 MHz pixel clock (standard 640 x 480 at 60 Hz). The ten SDRAM ports keep the exact names
 // Gowin ties to the in-package SDRAM (fpga/stuck/F1-1.md), so they have no pin lines. Not run on a board.
 `include "sd_res.vh"
@@ -7,11 +9,11 @@ module sd_top(input clk27,
   output O_sdram_clk, output O_sdram_cke, output O_sdram_cs_n, output O_sdram_cas_n, output O_sdram_ras_n, output O_sdram_wen_n,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led);
-  wire clk_sd, clk_sd_p, lock1, clk_ser, clk_pix, lock2;
+  wire clk_sd, clk_sd_p, lock1, clk_ser, clk_pix, lock2; wire [3:0] psda;
   rPLL #(.FCLKIN("27"), .DEVICE("GW2A-18"), .IDIV_SEL(5), .FBDIV_SEL(24), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
-         .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
+         .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("true"))
     u_pll1(.CLKOUT(clk_sd), .LOCK(lock1), .CLKOUTP(clk_sd_p), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
-           .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
+           .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(psda), .DUTYDA(psda + 4'd8), .FDLY(4'b1111));
   rPLL #(.FCLKIN("27"), .DEVICE("GW2A-18"), .IDIV_SEL(2), .FBDIV_SEL(13), .ODIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
     u_pll2(.CLKOUT(clk_ser), .LOCK(lock2), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
@@ -24,7 +26,7 @@ module sd_top(input clk27,
   wire cs_n, ras_n, cas_n, we_n, dq_oe; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [`SD_RES_W-1:0] res;
   wire done, pass;
   sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640)) core(.clk(clk_sd), .rst(rst), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
-    .dq_o(dq_o), .dq_oe(dq_oe), .dq_i(IO_sdram_dq), .done(done), .pass(pass), .ph(), .err_data(), .have_bad(), .bad_addr(), .bad_xor(), .swa(), .swb(),
+    .dq_o(dq_o), .dq_oe(dq_oe), .dq_i(IO_sdram_dq), .done(done), .pass(pass), .ph(), .err_data(), .have_bad(), .bad_addr(), .bad_xor(), .swa(), .swb(), .swc(), .cap_c(), .cap_sel(), .psda(psda), .win_len(),
     .lat_hit(), .lat_empty(), .lat_miss(), .bl_hit(), .bl_empty(), .bl_miss(), .err_burst(), .kind_err(), .refs(), .lat_max(), .res(res));
   assign IO_sdram_dq = dq_oe ? dq_o : 32'bz;
   assign O_sdram_clk = clk_sd_p; assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;

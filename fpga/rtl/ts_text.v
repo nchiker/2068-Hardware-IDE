@@ -1,15 +1,15 @@
 // Ours (F1b), MIT.
-// Text box, 32 columns of 16 x 16 pixel cells (a 5 x 7 glyph drawn at twice the size), ROWS rows, top left at (X0,Y0).
+// Text box, 32 columns of 16 x 16 pixel cells (a 5 x 7 glyph drawn at twice the size), ROWS rows (at most 32), top left at (X0,Y0).
 // The characters come from a RAM read one clock after rd_addr (ASCII 32..95, anything else is blank).
 // box and ink are valid 4 clocks after the x, y that they belong to.
 module ts_text #(parameter X0=64, Y0=40, ROWS=10)(
-  input clk, input [11:0] x, input [11:0] y, output [8:0] rd_addr, input [7:0] rd_data, output reg box, output reg ink);
+  input clk, input [11:0] x, input [11:0] y, output [9:0] rd_addr, input [7:0] rd_data, output reg box, output reg ink);
   reg [11:0] tx1, ty1; reg in1;
   always @(posedge clk) begin
     tx1 <= x - X0; ty1 <= y - Y0;
     in1 <= (x >= X0) && (x < X0 + 512) && (y >= Y0) && (y < Y0 + ROWS*16);
   end
-  assign rd_addr = {ty1[7:4], tx1[8:4]};
+  assign rd_addr = {ty1[8:4], tx1[8:4]};
   reg [3:0] tx2, ty2; reg in2;
   always @(posedge clk) begin tx2 <= tx1[3:0]; ty2 <= ty1[3:0]; in2 <= in1; end
   wire [5:0] cc = (rd_data >= 8'd32 && rd_data < 8'd96) ? rd_data[5:0] - 6'd32 : 6'd0;

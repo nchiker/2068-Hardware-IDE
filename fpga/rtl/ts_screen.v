@@ -1,17 +1,17 @@
 // Ours (F1b), MIT. Instances our own TMDS encoder (ts_tmds, written from the DVI 1.0 algorithm); no part of NextNano or any other encoder.
 // One screen: raster, test pattern (or a flat colour), text box, three TMDS encoders. clk is the pixel clock.
-// lines: 16 text lines of 32 characters (see ts_writer). bg_rgb: the flat colour when PATTERN = 0.
+// lines: 32 text lines of 32 characters (see ts_writer). bg_rgb: the flat colour when PATTERN = 0.
 // tmds_*: the three 10-bit words for the serialisers (blue carries the syncs). frame_tick: one pulse a frame.
 // Latency: from the counters to the encoder inputs is 4 clocks, plus 1 for the encoders.
 module ts_screen #(parameter HA=640, HF=16, HS=96, HB=48, VA=480, VF=10, VS=2, VB=33, HNEG=1, VNEG=1,
                    PATTERN=1, TX0=64, TY0=40, TROWS=10)(
-  input clk, input rst, input [4095:0] lines, input [23:0] bg_rgb,
+  input clk, input rst, input [8191:0] lines, input [23:0] bg_rgb,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output frame_tick);
   wire [11:0] hc, vc; wire de0, hsp0, vsp0;
   ts_timing #(HA,HF,HS,HB,VA,VF,VS,VB) timing(.clk(clk), .rst(rst), .hc(hc), .vc(vc), .de(de0), .hsp(hsp0), .vsp(vsp0), .frame(frame_tick));
 
   // character RAM, filled again and again by the writer
-  reg [7:0] cram [0:511]; reg [7:0] rd_data; wire [8:0] rd_addr, wa; wire [7:0] wd;
+  reg [7:0] cram [0:1023]; reg [7:0] rd_data; wire [9:0] rd_addr, wa; wire [7:0] wd;
   ts_writer writer(.clk(clk), .lines(lines), .wa(wa), .wd(wd));
   always @(posedge clk) begin cram[wa] <= wd; rd_data <= cram[rd_addr]; end
   wire box, ink;

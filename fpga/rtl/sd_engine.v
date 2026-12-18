@@ -13,7 +13,7 @@ module sd_engine #(parameter INIT_WAIT=22500, REFI=640)(
   output reg cs_n, output reg ras_n, output reg cas_n, output reg we_n, output reg [10:0] a, output reg [1:0] ba, output [3:0] dqm,
   output reg [31:0] dq_o, output reg dq_oe, input [31:0] dq_i);
   localparam [3:0] T_RAS = 4'd6, T_WR = 4'd3, NOM_RP = 4'd3, NOM_RFC = 4'd9, NOM_MRD = 4'd3;
-  localparam [4:0] S_PW=0, S_I1=1, S_I2=2, S_I3=3, S_IDLE=4, S_PA=5, S_REF=6, S_MRS=7, S_PREB=8, S_ACTB=9, S_ISSUE=10, S_RD=11, S_RDB=12, S_FIN=13, S_WAIT=14;
+  localparam [4:0] S_PW=0, S_I1=1, S_I2=2, S_I3=3, S_IDLE=4, S_PA=5, S_REF=6, S_MRS=7, S_PREB=8, S_ACTB=9, S_ISSUE=10, S_RD=11, S_RDB=12, S_FIN=13, S_WAIT=14, S_PRE0=15;
   assign dqm = 4'b0000;
   initial begin cs_n = 1'b1; ras_n = 1'b1; cas_n = 1'b1; we_n = 1'b1; end          // no command before the first clock (a zero here would read as a mode-register load)
   reg [4:0] st = S_PW, nxt, after_pa;
@@ -29,7 +29,7 @@ module sd_engine #(parameter INIT_WAIT=22500, REFI=640)(
                  (!open_b[2] || (act_age[2] >= T_RAS-1 && wr_age[2] >= T_WR-1)) && (!open_b[3] || (act_age[3] >= T_RAS-1 && wr_age[3] >= T_WR-1));
   wire bank_ok_c = act_age[b_l] >= T_RAS-1 && wr_age[b_l] >= T_WR-1;
   // the age checks are registered (one clock late, which can only make them later, never early: ages only grow, and the clocks that reset them are
-  // at least two before a precharge is decided)
+  // at least two before a precharge is decided). bank_ok follows b_l, which changes when S_IDLE accepts an operation, so a miss goes through S_PRE0 first.
   reg ages_ok, bank_ok;
   always @(posedge clk) begin ages_ok <= ages_ok_c; bank_ok <= bank_ok_c; end
   // the next state runs n clocks after this one's command (n = 1: the very next clock)
@@ -57,13 +57,14 @@ module sd_engine #(parameter INIT_WAIT=22500, REFI=640)(
           op_l <= op; b_l <= bank; row_l <= row; col_l <= col; wd_l <= wdata; cl_l <= cl; bl_l <= bl; lat_cnt <= 12'd0; kind_l <= 2'd3;
           if (op == 3'd3 || op == 3'd4) begin after_pa <= (op == 3'd3) ? S_MRS : S_FIN; st <= S_PA; end
           else if (open_b[bank] && orow[bank] == row) begin kind_l <= 2'd0; st <= S_ISSUE; end
-          else if (open_b[bank]) begin kind_l <= 2'd2; st <= S_PREB; end
+          else if (open_b[bank]) begin kind_l <= 2'd2; st <= S_PRE0; end
           else begin kind_l <= 2'd1; st <= S_ACTB; end
         end else if (ref_due) begin after_pa <= S_REF; st <= S_PA; end
       end
       S_PA: if (ages_ok) begin ras_n <= 1'b0; we_n <= 1'b0; a <= 11'h400; open_b <= 4'b0; go(after_pa, NOM_RP); end
       S_REF: begin ras_n <= 1'b0; cas_n <= 1'b0; rcnt <= 11'd0; refs <= refs + 16'd1; go(S_IDLE, NOM_RFC); end
       S_MRS: begin ras_n <= 1'b0; cas_n <= 1'b0; we_n <= 1'b0; ba <= 2'b00; a <= {4'b0, 2'b01, cl_l[0], 1'b0, bl_l}; cl_cur <= cl_l; go(S_FIN, NOM_MRD); end
+      S_PRE0: st <= S_PREB;          // one clock for bank_ok to be worked out from the new bank (b_l changed on the edge that left S_IDLE)
       S_PREB: if (bank_ok) begin ras_n <= 1'b0; we_n <= 1'b0; a <= 11'h000; ba <= b_l; open_b[b_l] <= 1'b0; go(S_ACTB, t_rp); end
       S_ACTB: begin ras_n <= 1'b0; a <= row_l; ba <= b_l; open_b[b_l] <= 1'b1; orow[b_l] <= row_l; act_age[b_l] <= 8'd0; go(S_ISSUE, t_rcd); end
       S_ISSUE: begin

@@ -1,5 +1,5 @@
 // Verilator bench for the SDRAM tester against the SDRAM model (F1b, ours, MIT).
-// Usage: sd_bench M_TRCD M_TRP FAULT_EN FAULT_ADDR FAULT_MASK RENDER PPMFILE
+// Usage: sd_bench M_TRCD M_TRP FAULT_EN FAULT_ADDR FAULT_MASK RENDER PPMFILE [M_DLY M_WLO M_WHI]
 // Prints key=value lines for tests/fpga-sdram.mjs to judge. With RENDER = 1 it also decodes the TMDS words after the tester is done and
 // writes one frame of the screen as a PPM.
 #include "Vsd_sim_top.h"
@@ -24,8 +24,9 @@ int main(int argc, char **argv) {
   if (argc < 8) { printf("usage\n"); return 2; }
   int m_trcd = atoi(argv[1]), m_trp = atoi(argv[2]), fault_en = atoi(argv[3]); unsigned fault_addr = strtoul(argv[4], 0, 0), fault_mask = strtoul(argv[5], 0, 0);
   int render = atoi(argv[6]); std::string ppm = argv[7];
+  int m_dly = argc > 8 ? atoi(argv[8]) : 0, m_wlo = argc > 9 ? atoi(argv[9]) : 0, m_whi = argc > 10 ? atoi(argv[10]) : 15;
   Vsd_sim_top *t = new Vsd_sim_top;
-  t->m_trcd = m_trcd; t->m_trp = m_trp; t->fault_en = fault_en; t->fault_addr = fault_addr; t->fault_mask = fault_mask;
+  t->m_trcd = m_trcd; t->m_trp = m_trp; t->fault_en = fault_en; t->fault_addr = fault_addr; t->fault_mask = fault_mask; t->m_dly = m_dly; t->m_wlo = m_wlo; t->m_whi = m_whi;
   const long P_SD = 8889, P_PIX = 39683;          // ps: 112.5 MHz and 25.2 MHz
   long next_sd = P_SD / 2, next_pix = P_PIX / 2; long now = 0; long sd_clocks = 0;
   t->clk = 0; t->pclk = 0; t->rst = 1; t->eval();
@@ -41,9 +42,10 @@ int main(int argc, char **argv) {
     if (sd_clocks == 20) t->rst = 0;
     t->eval();
     if (sd_hi && next_sd - P_SD / 2 == tn) {       // after a rising edge of clk
-      if (!gotA && t->ph >= 5) { vA = t->viol; gotA = true; }
-      if (!gotB && t->ph >= 8) { vB = t->viol; gotB = true; }
-      if (!gotC && t->ph >= 11) { vC = t->viol; gotC = true; }
+      // checkpoints (job numbers of sd_core.v): 19 = sweep A starts, 22 = sweep A done, 25 = the burst part starts
+      if (!gotA && t->ph >= 19) { vA = t->viol; gotA = true; }
+      if (!gotB && t->ph >= 22) { vB = t->viol; gotB = true; }
+      if (!gotC && t->ph >= 25) { vC = t->viol; gotC = true; }
       if (t->done && done_at < 0) { done_at = sd_clocks; vD = t->viol; if (!render) { for (int i = 0; i < 100; i++) { /* let the last pulses settle */ } } }
       if (done_at >= 0 && !render && sd_clocks > done_at + 50) break;
     }
@@ -66,7 +68,7 @@ int main(int argc, char **argv) {
   printf("finished=%d\n", done_at >= 0 ? 1 : 0);
   printf("done_at=%ld\n", done_at);
   printf("pass=%d\nph=%d\nerr_data=%d\nhave_bad=%d\nbad_addr=0x%x\nbad_xor=0x%x\n", t->pass, t->ph, t->err_data, t->have_bad, t->bad_addr, t->bad_xor);
-  printf("swa=0x%x\nswb=0x%x\n", t->swa, t->swb);
+  printf("swa=0x%x\nswb=0x%x\nswc=0x%x\ncap_c=%d\ncap_sel=%d\npsda=%d\nwin_len=%d\nmax_gap=%u\n", t->swa, t->swb, t->swc, t->cap_c, t->cap_sel, t->psda, t->win_len, t->max_gap);
   printf("lat_hit=%d\nlat_empty=%d\nlat_miss=%d\nbl_hit=%d\nbl_empty=%d\nbl_miss=%d\n", t->lat_hit, t->lat_empty, t->lat_miss, t->bl_hit, t->bl_empty, t->bl_miss);
   printf("err_burst=%d\nkind_err=%d\nrefs=%d\nlat_max=%d\n", t->err_burst, t->kind_err, t->refs, t->lat_max);
   printf("viol_total=%u\nviol_mask=0x%x\nviol_A=%u\nviol_B=%u\nviol_C=%u\nviol_D=%u\nnref=%u\ninited=%d\n", t->viol, t->viol_mask, vA, vB, vC, vD, t->nref, t->inited);
