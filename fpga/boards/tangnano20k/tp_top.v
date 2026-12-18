@@ -1,0 +1,24 @@
+// Ours (F1b), MIT.
+`include "ts_modes.vh"
+// Test pattern for the Tang Nano 20K: one rPLL makes the serial clock from the 27 MHz crystal, CLKDIV makes the pixel clock (serial / 5).
+// The mode is a build setting (macro TP_MODE, 0 to 3, see ts_modes.vh); one mode per bitstream, because each needs its own PLL setting.
+`ifndef TP_MODE
+`define TP_MODE 0
+`endif
+module tp_top(input clk27, output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led);
+  localparam MODE = `TP_MODE;
+  wire clk_ser, clk_pix, lock;
+  rPLL #(.FCLKIN("27"), .DEVICE("GW2A-18"), .IDIV_SEL(`TS_IDIV - 1), .FBDIV_SEL(`TS_FBDIV - 1), .ODIV_SEL(`TS_ODIV), .CLKFB_SEL("internal"),
+         .PSDA_SEL("0000"), .DUTYDA_SEL("1000"), .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
+    u_pll(.CLKOUT(clk_ser), .LOCK(lock), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
+          .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
+  CLKDIV #(.DIV_MODE("5")) u_div(.CLKOUT(clk_pix), .HCLKIN(clk_ser), .RESETN(lock), .CALIB(1'b0));
+  wire [9:0] r, g, b; wire frame;
+  tp_core #(MODE) core(.clk(clk_pix), .rst(~lock), .tmds_r(r), .tmds_g(g), .tmds_b(b), .frame_tick(frame));
+  dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock), .tmds_r(r), .tmds_g(g), .tmds_b(b),
+              .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
+  // LEDs (polarity not checked: the Sipeed examples drive them as active low, which is assumed here)
+  reg [5:0] beat = 0;
+  always @(posedge clk_pix) if (frame) beat <= beat + 6'd1;
+  assign O_led = ~{beat[5:1], lock};
+endmodule

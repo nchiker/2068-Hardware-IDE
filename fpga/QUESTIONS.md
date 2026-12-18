@@ -1,0 +1,12 @@
+# Design questions raised while building (F1b)
+
+Written by the builder, not decided (`PLAN.md` section 1 and 3). Opus decides; Fable only if expensive to undo. Each says what was assumed so the build could go on.
+
+| # | Question | Options | Assumed in the build | Cost of the other answer |
+|---|---|---|---|---|
+| Q1 | The plan says the test pattern runs "at 896 x 524, 640 x 480 and 720 x 480". Which three, exactly? | (a) 640 or 720 active inside the 896 x 524 raster, and standard 640 x 480 and 720 x 480 as controls; (b) only three builds | four modes: 0 = 896 x 524 with 640 active, 1 = 896 x 524 with 720 active, 2 = standard 640 x 480 (25.2 MHz), 3 = standard 720 x 480 (27 MHz) | a mode is one row of `fpga/modes.mjs` and one 10 s build; dropping one is free |
+| Q2 | HDMI sockets on the Nano 20K: true LVDS (TLVDS_OBUF, LVDS25) or emulated (ELVDS_OBUF, LVCMOS33D)? | NextNano builds with ELVDS in Gowin; Sipeed's example constrains LVDS25; the open-flow packer (Apicula) refuses ELVDS on pins 33 to 40 ("a True LVDS pin") | TLVDS_OBUF with LVDS25 (builds in both tools); `dvi_out.v` has the ELVDS variant under `DVI_ELVDS` | which one gives correct TMDS levels at the monitor is **U** until B2; if TLVDS is wrong the other is a one-line change |
+| Q3 | 28.224 MHz needs both rPLLs in a row (or the 28.200 MHz fallback). Is one rPLL's output allowed as the other's input on the GW2AR-18? | cascade (27 x 14 / 5, then x 28 / 15, exact) or 28.200 MHz from one rPLL (60.06 Hz, not 60.11 Hz) | 28.200 MHz (one rPLL); the test says so on screen | the cascade is not designed or tried; the SDRAM clock (F5) also needs a PLL output |
+| Q4 | Where the syncs sit in the 896 x 524 raster. | the study gives only the totals | mode 0: 56 / 96 / 104 horizontal, 10 / 2 / 32 vertical, negative syncs; mode 1: 16 / 62 / 98 | a monitor that prefers other porches would show it in B2; a one-line change per mode |
+| Q5 | The TMDS clock channel: serialise 0000011111 (four OSER10) or send the pixel clock through the buffer, as NextNano does. | serialising a fixed pattern is the usual way (**C**, not checked in any candidate) | serialised | one OSER10 fewer; phase against the data differs (**U**) |
+| Q6 | The SDRAM tester's clock to the chip: Nano 20K's SDRAM clock phase (NextNano uses CLKOUTP, 180 degrees). | in phase, inverted (180 degrees), or another phase | CLKOUTP with PSDA "1000" (180 degrees) as NextNano; the tester sweeps the capture point so B3 shows the window | unknown until B3 |

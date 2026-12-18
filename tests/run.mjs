@@ -242,6 +242,8 @@ const TESTS = {
   'keys-words': test([...TYPED, 'app/pc-keyboard.js']),
   'keys-speed': test(TYPED),
   'z80-own': test(CORE),
+  // The FPGA parts (fpga/PLAN.md F1b). They need Verilator (fpga/tools.mjs finds it) and exit 77 when it is missing.
+  'fpga-tp': test(['fpga/rtl', 'fpga/sim', 'fpga/tools.lock']),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),
@@ -380,11 +382,12 @@ function runOne(name) {
       writeFileSync(join(OUT, `${name}.log`), output);
       const seconds = Math.round((Date.now() - start) / 1000);
       const tail = output.trim().split('\n').slice(-1)[0]?.slice(0, 200) ?? '';
-      if (status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
+      if (status === 77) delete passed[name];                  // exit 77: cannot run here (a tool is missing): not a pass, not a failure
+      else if (status === 0) passed[name] = { fingerprint: before, at: new Date().toISOString() };
       else { delete passed[name]; failures++; if (everything && unchanged && !TESTS[name].only) missed.push(`failed, but selection would have skipped it: ${name}`); }
       const changed = fingerprint(name) !== before ? ' (files changed while it ran)' : '';
       if (changed) delete passed[name];
-      lines[name] = `${status === 0 ? 'PASS' : 'FAIL'}  ${name}: exit ${status}, ${seconds} s${changed}. Last line: ${tail}`;
+      lines[name] = `${status === 0 ? 'PASS' : status === 77 ? 'NOT RUN' : 'FAIL'}  ${name}: exit ${status}, ${seconds} s${changed}. Last line: ${tail}`;
       times[name] = seconds;
       save(STATE, passed); save(TIMES, times);
       console.log(lines[name]);

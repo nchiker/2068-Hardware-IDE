@@ -1,0 +1,98 @@
+// Builds one design for the Tang Nano 20K once (F1b, ours, MIT). Not a test: it is the synthesis step of a part.
+//   node fpga/build/build.mjs tp 0           test pattern, mode 0..3
+//   node fpga/build/build.mjs sd             SDRAM tester
+// Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
+// Prints one line of figures per tool. Nothing is loaded into a board.
+"use strict";
+import { mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { have, tool, env, GOWIN } from '../tools.mjs';
+import { MODES, derive } from '../modes.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const [design, modeArg, ...flags] = process.argv.slice(2);
+const mode = Number(modeArg ?? 0);
+const NAME = design === 'tp' ? 'tp_m' + mode : 'sd';
+const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
+const B = ROOT + 'fpga/boards/tangnano20k/';
+const R = ROOT + 'fpga/rtl/';
+const files = design === 'tp'
+  ? [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'tp_top.v']
+  : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
+const TOP = design === 'tp' ? 'tp_top' : 'sd_top';
+const CST = B + (design === 'tp' ? 'tp.cst' : 'sd.cst');
+rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
+for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
+const defs = design === 'tp' ? ['TP_MODE=' + mode] : [];
+// a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
+for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
+copyFileSync(CST, OUT + 'pins.cst');
+const log = (...a) => console.log(...a);
+
+// the clocks for the timing file, from the mode table
+let sdc;
+if (design === 'tp') {
+  const d = derive(MODES[mode]);
+  sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]
+create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins {u_pll/CLKOUT}]
+create_clock -name clk_pix -period ${(1000 / d.pixMHz).toFixed(3)} [get_pins {u_div/CLKOUT}]
+`;
+} else {
+  sdc = readFileSync(B + 'sd.sdc', 'utf8');
+}
+writeFileSync(OUT + 'c.sdc', sdc);
+
+const figures = {};
+if (!flags.includes('--open-only')) {
+  if (!existsSync(GOWIN)) { log('Gowin: gw_sh not found'); }
+  else {
+    const tcl = `set_device GW2AR-LV18QN88C8/I7 -name GW2AR-18C -device_version C
+${files.filter((f) => f.endsWith('.v')).map((f) => 'add_file ' + OUT + f.split('/').pop()).join('\n')}
+add_file ${OUT}pins.cst
+add_file ${OUT}c.sdc
+set_option -synthesis_tool gowinsynthesis
+set_option -output_base_name ${NAME}
+set_option -verilog_std sysv2017
+set_option -top_module ${TOP}
+set_option -use_sspi_as_gpio 1
+set_option -use_ready_as_gpio 1
+set_option -use_done_as_gpio 1
+set_option -use_cpu_as_gpio 1
+set_option -gen_text_timing_rpt 1
+run all
+`;
+    writeFileSync(OUT + 'run.tcl', tcl);
+    const t0 = Date.now();
+    const r = spawnSync(GOWIN, [OUT + 'run.tcl'], { cwd: OUT, encoding: 'utf8', env: process.env, timeout: 1500000 });
+    writeFileSync(OUT + 'gw.log', (r.stdout || '') + (r.stderr || ''));
+    log('Gowin: exit ' + r.status + ', ' + Math.round((Date.now() - t0) / 1000) + ' s');
+    const rpt = OUT + 'impl/pnr/' + NAME + '.rpt.txt', tr = OUT + 'impl/pnr/' + NAME + '.tr';
+    if (r.status === 0 && existsSync(rpt)) {
+      const t = readFileSync(rpt, 'utf8'), g = (re) => re.exec(t)?.[1];
+      log('Gowin figures: logic ' + g(/Logic\s+\|\s+(\d+)\//) + ' (' + g(/--LUT,ALU,ROM16\s+\|\s+\d+\((\d+) LUT/) + ' LUT, ' + g(/\d+ LUT, (\d+) ALU/) + ' ALU, RAM16 ' + g(/--SSRAM\(RAM16\)\s+\|\s+(\d+)/) + '), registers ' +
+        g(/Register\s+\|\s+(\d+)\//) + ', slices ' + g(/CLS\s+\|\s+(\d+)\//) + ', block RAM ' + g(/BSRAM\s+\|\s+(\d+)\//) + ', I/O ports ' + g(/I\/O Port\s+\|\s+(\d+)\//));
+      const trt = readFileSync(tr, 'utf8'), fm = trt.split('2.3 Max Frequency Summary').pop().split('2.4')[0] ?? '';
+      log('Gowin Fmax:' + fm.split('\n').filter((l) => /MHz\)/.test(l)).map((l) => l.trim().replace(/\s+/g, ' ')).join(' | '));
+      log('Gowin setup violations: ' + /Numbers of Setup Violated Endpoints>:(\d+)/.exec(trt)?.[1] + ', hold: ' + /Numbers of Hold Violated Endpoints>:(\d+)/.exec(trt)?.[1]);
+    }
+  }
+}
+if (!flags.includes('--gowin-only') && have('yosys') && have('nextpnr-himbaechel')) {
+  const t0 = Date.now();
+  const ys = `read_verilog -sv ${defs.map((x) => '-D' + x).join(' ')} -I${OUT} ${files.filter((f) => f.endsWith('.v')).map((f) => OUT + f.split('/').pop()).join(' ')}
+hierarchy -top ${TOP}
+synth_gowin -top ${TOP} -json ${OUT}open.json
+tee -o ${OUT}open_stat.txt stat
+`;
+  writeFileSync(OUT + 'open.ys', ys);
+  let r = spawnSync(tool('yosys'), ['-q', '-l', OUT + 'yosys.log', OUT + 'open.ys'], { encoding: 'utf8', env: env() });
+  log('Yosys: exit ' + r.status + ', ' + Math.round((Date.now() - t0) / 1000) + ' s' + (r.status ? '\n' + (r.stderr || '').split('\n').slice(-5).join('\n') : ''));
+  if (r.status === 0) {
+    const t1 = Date.now();
+    r = spawnSync(tool('nextpnr-himbaechel'), ['--device', 'GW2AR-LV18QN88C8/I7', '--vopt', 'family=GW2A-18C', '--json', OUT + 'open.json', '--vopt', 'cst=' + OUT + 'pins.cst',
+      '--freq', '27', '--seed', '1', '--write', OUT + 'open_pnr.json', '-l', OUT + 'pnr.log'], { encoding: 'utf8', env: env() });
+    log('nextpnr: exit ' + r.status + ', ' + Math.round((Date.now() - t1) / 1000) + ' s');
+    if (r.status === 0) { r = spawnSync(tool('gowin_pack'), ['-d', 'GW2A-18C', '-o', OUT + 'open.fs', OUT + 'open_pnr.json'], { encoding: 'utf8', env: env() }); log('gowin_pack: exit ' + r.status); }
+  }
+}

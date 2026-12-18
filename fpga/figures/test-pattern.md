@@ -1,0 +1,56 @@
+# Test pattern (F1b part 1, 2026-12-18)
+
+A video test pattern for the Tang Nano 20K that reports on screen what it is. For B2 (monitors, risk 2 of `docs/FPGA_ARCHITECTURE.md`). **Nothing here has been loaded into a board or shown on a monitor.**
+Marks: **V** measured here (simulation, or Gowin's and nextpnr's reports, one run, one seed); **C** from published values or arithmetic, not checked on a screen; **I** our choice or inference; **U** unknown.
+
+## What it is
+- `fpga/rtl/`: `ts_timing` (raster counters), `ts_text` + `ts_font` + `ts_writer` (a 32 x N text box, 5 x 7 glyphs drawn at 2x, characters in a block RAM), `ts_tmds` (a DVI TMDS 8b/10b encoder written for this project from the DVI 1.0 algorithm; **no NextNano or other encoder code**), `ts_screen` (raster, pattern, text, three encoders), `tp_core` (the report text and a live frame counter).
+- `fpga/boards/tangnano20k/`: `tp_top` (one rPLL, one CLKDIV by 5, the pixel logic), `dvi_out` (four OSER10 and four TLVDS_OBUF: three data channels and a clock channel that is serialised as 0000011111), `tp.cst`.
+- `fpga/modes.mjs` is the one table of modes; `fpga/gen.mjs` writes `rtl/ts_modes.vh` and `rtl/ts_font.v` from it (the test fails if they are out of date).
+- Picture: 100% colour bars (white, yellow, cyan, green, magenta, red, blue, black), a 16-step grey ramp, one-pixel vertical lines, an 8 x 8 checker, red, green and blue ramps, a one-pixel white frame at the edge of the active area (shows cropping), and a black text box with the report. The report names the mode, the active size, the raster, the pixel and serial clocks, line and frame rates, the four horizontal and four vertical numbers, the sync polarity, and a frame counter in hex that counts frames on screen (a sign that the picture is live).
+- No sound (DVI only). Not HDMI: no data islands, no info frames. A monitor that wants HDMI signalling may show a different picture or none (**U**).
+
+## The four modes (one bitstream each: each needs its own PLL setting)
+| Mode | Active | Raster | Pixel clock | Serial clock | Line | Frame | PLL (27 MHz x FBDIV / IDIV) |
+|---|---|---|---|---|---|---|---|
+| 0 | 640 x 480 | 896 x 524 | 28.200 MHz | 141.000 | 31.473 kHz | 60.06 Hz | 47 / 9 |
+| 1 | 720 x 480 | 896 x 524 | 28.200 MHz | 141.000 | 31.473 kHz | 60.06 Hz | 47 / 9 |
+| 2 | 640 x 480 | 800 x 525 (standard) | 25.200 MHz | 126.000 | 31.500 kHz | 60.00 Hz | 14 / 3 |
+| 3 | 720 x 480 | 858 x 525 (standard) | 27.000 MHz | 135.000 | 31.469 kHz | 59.94 Hz | 5 / 1 |
+
+- Modes 0 and 1 are the study's 896 x 524 raster (C: the video-out options table in `docs/FPGA_ARCHITECTURE.md`, lines 490-491: 640 or 720 active in it). Modes 2 and 3 are standard timings, for comparison on the same screen: if 2 and 3 work and 0 and 1 do not, the raster is what the monitor refuses (that is what B2 is for). The standard porch and sync values are the usual published ones (**C**, not checked against the standards here).
+- **I (ours, not from the Technical Manual or the study):** where the sync pulses sit in the 896-clock line (mode 0: 56 front porch, 96 sync, 104 back porch; mode 1: 16, 62, 98) and in the 524-line frame (10, 2, 32). Syncs are negative, as in 640 x 480 and 480p. The real SCLD's sync positions are not used.
+- **Not exactly 28.224 MHz.** One rPLL from 27 MHz cannot make 141.12 MHz (the nearest is 141.000: 28.200 MHz, 60.06 Hz instead of 60.11 Hz; the figures above say so on screen). Both rPLLs in a row could in principle (27 x 14 / 5 = 75.6, then x 28 / 15 = 141.12, with phase-detector inputs of 5.4 and 5.04 MHz, **C** arithmetic only); whether one rPLL may be fed from the other is **U**. This is the F5 clock question; it is not decided here.
+- **60.06 Hz** (this build) and **60.11 Hz** (the study) differ by 0.05 Hz: a monitor that accepts one will accept the other unless it measures very tightly (**U**).
+
+## Simulation (V)
+`tests/fpga-tp.mjs` (unit `fpga-tp`, about 4 s once built, Verilator 5.055). It reads only the TMDS words, as a monitor would.
+- The TMDS encoder alone: 400,000 random data and control words decode back to what went in; all 256 data values seen; the running disparity stays within 10.
+- Each mode, four whole frames: every line has the right length, sync width, back and front porch and active width; every frame has the right number of active lines, front porch, sync lines and back porch; the three channels agree on data or control; green and red carry control code 0 during blanking; running disparity at most 8 on each channel; colour bars, grey ramp, one-pixel lines, checker and white frame at the right places; the text box holds only black and white; frames differ only inside the text box (the counter), by 28 pixels; the frame hash equals the hash of the picture that was looked at.
+- The pictures were looked at once (`out/fpga/tp/mode0.png` to `mode3.png` made from the bench's frames): text readable, bars, ramp, lines and checker in place. Those four hashes are in `fpga/sim/tp-golden.json`.
+- **Not simulated:** the PLL, CLKDIV, OSER10 and TLVDS_OBUF (Gowin primitives): the bench stops at the 10-bit words. The bit order out of OSER10 (D0 first, as TMDS needs) is **I** from Gowin's and NextNano's usage.
+
+## Synthesis (V, one run each, `node fpga/build/build.mjs tp N`)
+Gowin EDA 1.9.11.03, GowinSynthesis, place and route, bitstream written (not loaded). Open flow: Yosys 0.72+25 `synth_gowin`, nextpnr-himbaechel (seed 1), gowin_pack (a bitstream was written; not loaded).
+
+| Mode | Gowin logic cells | LUT | ALU | Registers | Slices (CLS) | Block RAM | Gowin Fmax of the pixel clock (needed) | Setup / hold violations |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 805 | 616 | 189 | 218 | 483 of 10,368 | 2 of 46 (font ROM, text RAM) | 74.96 MHz (28.2) | 0 / 0 |
+| 1 | 828 | 633 | 195 | 218 | 505 | 2 | 86.13 (28.2) | 0 / 0 |
+| 2 | 786 | 597 | 189 | 218 | 477 | 2 | 73.70 (25.2) | 0 / 0 |
+| 3 | 838 | 643 | 195 | 218 | 490 | 2 | 75.51 (27.0) | 0 / 0 |
+
+| Mode | Open flow: LUT1-4 | MUX2 | ALU | Registers | nextpnr Fmax of the pixel clock |
+|---|---|---|---|---|---|
+| 0 | 643 | 114 | 466 | 246 | 46.42 MHz |
+| 1 | 660 | 100 | 478 | 246 | 47.59 |
+| 2 | 644 | 104 | 464 | 246 | 47.60 |
+| 3 | 656 | 103 | 481 | 246 | 43.77 |
+
+- About 4% of the chip. The two tools count ALUs differently (466 against 189), as in `cores.md`; budget with Gowin's.
+- The serial clock (141 MHz) has no timing paths in either report: it only clocks the OSER10 cells inside the I/O logic. So **whether 141 MHz is met is not shown by these reports**; Gowin gives the OSER10 a rated maximum that was not looked up (**U**). NextNano's 135 MHz HDMI clock is the only evidence of a working serial clock on this chip (`nextnano.md`).
+- Gowin warns once: PR1014, `clk27` is not on a dedicated clock pin: it reaches the PLL through general routing (pin 4 is the board's crystal pin; the PLL input pin is as the board has it). Seen in the earlier F1 runs too; its effect on PLL jitter is **U**.
+- 6 LEDs: lock and a frame heartbeat. Their polarity (active low assumed, from Sipeed's examples) is **U**.
+
+## Open points (written in `fpga/QUESTIONS.md`)
+Q1 the four-mode reading, Q2 ELVDS or TLVDS, Q3 clocks and 28.224 MHz, Q4 sync positions, Q5 the TMDS clock channel. None is decided here.
