@@ -21,7 +21,7 @@ or from memory. Every LUT figure is I and, like the study's own, could be wrong 
 | Block RAM left | about 440 kbit, about 18 blocks | C | |
 | Engine RAM time | 14 million slots a second, about 232,900 a frame | V, C | `SCLD2_REGISTERS.md`, owner 8.1 A |
 | Speeds with no waits on the Tang's SDRAM | 1x and 2x only | I | `FPGA_ARCHITECTURE.md` 0, 4.3 |
-| Hard multipliers in the GW2AR-18 | believed present | **I, not checked** | from memory; read the datasheet first |
+| Hard multipliers in the GW2AR-18 | present: 48 of 18 x 18 | **documented** (datasheet); the tool report agrees | Gowin DS226-2.7E (2026-07-31) Table 1-1; Gowin's place-and-route report counts 24 DSP macros (F1, `fpga/figures/cores.md`) |
 
 **RAM time is the real limit, not logic.** Block RAM is plentiful; LUTs are tight only at the high estimate.
 
