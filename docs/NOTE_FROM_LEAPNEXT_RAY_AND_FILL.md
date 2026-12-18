@@ -1,5 +1,7 @@
 # Note from LeapNext: ideas for the SCLD-2 (hardware `FILL` and ray-engine help)
 
+**Studied 2026-12-17 in `STUDY_RAY_AND_FILL.md`** (fit in the FPGA budget, suggested order; still no step).
+
 **Left by the LeapNext project on 2026-12-15 with the owner's approval (a note only; no code, test or plan change was
 made here).** The owner may want this studied after a test run of the first FPGA build. Nothing below is designed, built or
 tried on a Pi 400 or an FPGA. The same text lives in `~/Projects/LeapNext/docs/HW_STUDY_RAY_AND_FILL.md`; if the two
