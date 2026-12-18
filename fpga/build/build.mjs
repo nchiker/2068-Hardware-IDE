@@ -32,11 +32,11 @@ for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' 
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
 if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
 if (ELVDS) {
-  // emulated differential: each pair "NAME 33,34" becomes two single pins (p on the first, n on the second) of type LVCMOS33D (U: not checked against Gowin's pairing rules)
+  // emulated differential: each pair "NAME 33,34" becomes the p pin alone, of type LVCMOS33D: Gowin gives the n port its neighbour pin itself and refuses a second constraint for it (CT1000, first run); that the neighbour is the pin the board wires as n is U
   const out = [];
   for (const l of readFileSync(CST, 'utf8').split('\n')) {
     const m = /^IO_LOC "(O_tmds_[a-z_]+)(\[\d\])?" (\d+),(\d+);/.exec(l);
-    if (m) { const p = m[1] + (m[2] || ''), n = p.replace('_p', '_n'); out.push(`IO_LOC "${p}" ${m[3]};`, `IO_PORT "${p}" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;`, `IO_LOC "${n}" ${m[4]};`, `IO_PORT "${n}" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;`); }
+    if (m) { const p = m[1] + (m[2] || ''); out.push(`IO_LOC "${p}" ${m[3]};`, `IO_PORT "${p}" IO_TYPE=LVCMOS33D PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;`); }
     else if (/^IO_PORT "O_tmds_/.test(l)) continue;
     else out.push(l);
   }
