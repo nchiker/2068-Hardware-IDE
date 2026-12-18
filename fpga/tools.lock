@@ -1,0 +1,9 @@
+# fpga/tools.lock: tool versions the FPGA tests were written against (F0, 2026-12-17)
+oss-cad-suite 2026-12-17 (oss-cad-suite-linux-x64-20261217.tgz, sha256 a48b60a2752d74f87cca7369001ab3971df047d15a77b5320ff328db7abd9d0c)
+verilator 5.055 devel rev v5.054-650-g33beccb5b
+yosys 0.72+25 (git 6655329b6)
+nextpnr-himbaechel 0.11.1-186-g276a2f50 (Apicula, GW2A-18C)
+iverilog 14.0 devel s20260301
+ghdl 7.0.0-dev
+openFPGALoader 1.2.0
+gowin-eda 1.9.11.03 Education

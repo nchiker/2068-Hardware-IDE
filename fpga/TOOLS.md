@@ -16,6 +16,13 @@ See `README.md` in this folder for what `fpga/` holds and its licences.
   The GUI was not opened.
 - NextNano was tested on 1.9.12.03; whether it builds on 1.9.11.03 is not known yet.
 
-## Not installed
-- The open tools (OSS CAD Suite: Yosys, nextpnr with Apicula, iverilog, Verilator).
+## OSS CAD Suite 2026-12-17 (installed 2026-12-17, step F0)
+- Downloaded from the YosysHQ/oss-cad-suite-build release 2026-12-17 (`oss-cad-suite-linux-x64-20261217.tgz`, 705,633,240 bytes,
+  sha256 `a48b60a2...9d0c`) and unpacked to `~/Applications/oss-cad-suite/`. No root. Its `environment` file is not sourced in
+  `.bashrc`; put `~/Applications/oss-cad-suite/bin` first on PATH in a script. Versions are in `tools.lock`.
+- Place and route is `nextpnr-himbaechel --device GW2AR-LV18QN88C8/I7 --vopt family=GW2A-18C` (there is no `nextpnr-gowin`), then `gowin_pack -d GW2A-18C`.
+- Checked with the same 24-bit counter: Yosys `synth_gowin` 24 DFF, 24 ALU, 7 LUT1 (Gowin's tool: 24 + 7 logic cells, 30 registers);
+  nextpnr 33 LUT4, 26 ALU, 24 DFF, met 27 MHz; `gowin_pack` wrote a 4.6 MB bitstream (not loaded: no board). A Verilator bench of the same counter
+  built (15 s) and gave the expected value. `gw_sh` was not rerun after the install (it printed only a Qt wayland notice).
+- Present: Verilator, iverilog, Yosys with the GHDL and slang plugins, GHDL, `gowin_pack`, `openFPGALoader` (lists `tangnano20k`).
 - Gowin's programmer was unpacked but not tried; loading a board needs USB permissions not yet set up.
