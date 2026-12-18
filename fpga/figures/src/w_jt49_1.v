@@ -1,6 +1,6 @@
 // Measurement wrapper (ours, MIT): jt49 x1. Inputs come from one shift register and outputs are
 // registered and XOR-reduced to one pin, so the core keeps all its logic and fits the pins. The wrapper itself
-// costs 21 + 61 registers and about 20 LUTs; the figures subtract that (see cores.md).
+// costs 21 + 61 registers and about 20 LUTs; cores.md says whether it was subtracted (it was not).
 module w_jt49_1 (input clk, input si, output so);
   localparam NI = 21, NO = 61;
   reg [NI-1:0] sr; always @(posedge clk) sr <= {sr[NI-2:0], si};

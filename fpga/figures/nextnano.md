@@ -12,7 +12,7 @@ NextNano was written for 1.9.12.03: **1.9.11.03 raised no version error** and ra
 
 | Resource | Used | Of | |
 |---|---|---|---|
-| Logic (LUT + ALU + RAM16) | 14,363 | 20,736 | 70% |
+| Logic cells (LUT + ALU + 6 x RAM16) | 14,363 (= 11,643 + 1,454 + 6 x 211: Gowin counts each RAM16 as 6) | 20,736 | 70% |
 | LUT4 | 11,643 | | |
 | ALU (carry cells) | 1,454 | | |
 | Shadow SRAM (RAM16) | 211 | | |
@@ -24,7 +24,7 @@ NextNano was written for 1.9.12.03: **1.9.11.03 raised no version error** and ra
 | I/O ports | 37 | 66 | 57% |
 | OSER10 (hard serialisers) | 3 | | HDMI data |
 
-The slices are the tightest figure: 85% of CLS with 70% of logic. The Next core on this board leaves roughly 30% of the logic free.
+The slices are the tightest figure: 85% of CLS with 70% of logic cells. The Next core on this board leaves **15% of the slices free** (slices are the binding limit). About **14,400 logic cells at 85% of slices** is the figure shown to place and route (one seed); beyond that is not shown.
 
 ## Clocks and timing (V, Gowin STA, setup model Slow 0.95 V 85 C C8/I7, hold model Fast 1.05 V 0 C)
 
@@ -34,14 +34,15 @@ The SDC itself says "Verify Clock Summary: CLKOUT = 112.5 MHz".
 
 | Clock | Constraint | Fmax reported | Worst setup slack | Met |
 |---|---|---|---|---|
-| `clk_28` (28.125 MHz, the CPU and machine) | 28.125 | **29.32 MHz** | **0.727 ns** (z80n `BusAck` to the DMA, rising to falling edge) | yes, barely |
+| `clk_28` (28.125 MHz, the CPU and machine) | 28.125 | 29.32 MHz (a half-cycle path doubled, see below) | **0.727 ns** (`BusAck_s0` to `dma_d_n_s_2`, captured on the falling edge: half a period) | yes |
 | `clk_140` (112.5 MHz, SDRAM) | 112.5 | 137.22 MHz | 1.602 ns (SDRAM tag to response enable) | yes |
 | `clk_hdmi_pixel` (28.125 MHz) | 28.125 | 112.99 MHz | not read | yes |
 | `spi_sck` (27 MHz) | 27 | 230.13 MHz | not read | yes |
 | `clk_hdmi_5x` (140.6 MHz) | 140.6 | no paths | | n/a |
 
 Setup violated endpoints: 0. Hold violated endpoints: 0. 33,077 paths and 17,146 endpoints analysed. So both clocks meet timing,
-the 28 MHz one by under 1 ns: **the T80N and the DMA path set the machine's top speed near 29 MHz in this speed grade.** The `clk_28`/`clk_140`
+the 28 MHz one by under 1 ns. **That 0.7 ns is a misreading if taken as a CPU limit.** The worst `clk_28` path (`BusAck_s0` to `dma_d_n_s_2`) is captured on the falling edge, so it gets half a period: allowed 17.778 ns, logic 17.019 ns, slack 0.727 ns. Gowin's 29.32 MHz Fmax is that half-cycle path doubled. It is a NextNano design choice, not a T80N limit; as a full-cycle path it would have about 18 ns of slack.
+**Design rule for our 28 MHz clock: no half-cycle paths** (no capture on the opposite edge in the CPU and DMA logic). The `clk_28`/`clk_140`
 crossings are timed as related clocks (the SDC says so; no multicycle or false-path hiding except the first stage of two synchronisers).
 
 ## Per module (V; Gowin pre-place synthesis report, so counts differ slightly from the place-and-route totals)
@@ -55,6 +56,7 @@ modules (copper, bank 5 and 7, palettes) are listed as separate lines in the tsv
 | `zxnext` (the Next core, all below) | 9,816 | 832 | 4,004 | 34 | 203 | 1 |
 | Z80N CPU (`z80n` with microcode and ALU) | 3,294 | 141 | 418 | 0 | 0 | 1 (MULT9X9, the Z80N multiply) |
 | Sprites (with attribute RAMs, line buffers, patterns) | 942 | 119 | 237 | 13 | 192 | 0 |
+| (Sprites in logic cells: 942 + 119 + 6 x 192 = **2,213**) | | | | | | |
 | Turbosound (3 AY, YM2149 by MikeJ) | 1,414 | 204 | 905 | 0 | 0 | 0 |
 | one AY (`psg0`) | 415 | 37 | 270 | 0 | 0 | 0 |
 | DMA | 580 | 23 | 228 | 0 | 0 | 0 |
@@ -86,3 +88,4 @@ HDMI framer 2, others 1.
 - The SDC's own warnings and the 115 synthesis warnings were not read through.
 - Nothing was run on a board. The design was not simulated; "works" is NextNano's claim, not ours.
 - The place-and-route is one run of one seed; another seed may move the 0.727 ns slack.
+- 24 DSP macros: the chip has 24 (48 18 x 18 multipliers); NextNano uses 0.25 of one.

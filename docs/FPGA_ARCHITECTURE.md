@@ -560,19 +560,39 @@ the notes. **Expect to be wrong by half either way.** Nothing was synthesised. (
 
 | Block | Guess (I) | Measured (V) |
 |---|---|---|
-| Z80 core | 2,000 to 2,800 LUT | plain T80s (mist-devel `1a7364c`): **Gowin 2,301 LUT + 99 ALU, 632 registers, Fmax 48.5 MHz**; open flow 3,598 LUT4 + 330 ALU, 411 registers, 47.6 MHz. The Next's T80N inside NextNano: 3,294 LUT + 141 ALU + 418 registers + 1 MULT9X9. The Gowin figure is inside the guess, the open flow's is over it |
+| Z80 core | 2,000 to 2,800 LUT | plain T80s (mist-devel `1a7364c`): **Gowin 2,301 LUT + 99 ALU + 12 RAM16 = 2,472 logic cells (RAM16 = 6 each), plus 1 block RAM (microcode pROM), 632 registers, Fmax 48.5 MHz**; open flow 3,598 LUT4 + 330 ALU, 411 registers, 47.6 MHz. The Next's T80N inside NextNano: 3,294 LUT + 141 ALU + 418 registers + 1 MULT9X9. The Gowin figure is inside the guess, the open flow's is over it |
 | Two AYs | 800 to 1,200 LUT (with beeper mix) | JT49 x2 (`947e2e1`): Gowin 689 LUT + 146 ALU, 803 registers (wrapper included, about 164), 151 MHz; open 1,093 LUT + 316 ALU, 114 MHz. NextNano's three YM2149: 1,414 LUT + 204 ALU |
 | DVI encoder | 300 to 400 LUT | NextNano's three TMDS encoders: 170 LUT + 60 ALU. With its audio and info-frame packet encoder (541 LUT) the whole `hdmi` is 822 LUT + 86 ALU (in the design) and 972 LUT standalone. The serialisers are hard cells (3 OSER10) |
-| Memory controller and arbiter | 400 to 600 LUT (slots and arbiter) | NextNano's SDRAM controller alone: 454 LUT + 117 ALU + 571 registers, no block RAM (in the design); this is a 2-port, 4-way-cache SDRAM controller, not our 8-slot arbiter |
+| Memory controller and arbiter | 400 to 600 LUT (slots and arbiter) | NextNano's SDRAM controller: 454 LUT + 117 ALU + 571 registers, no block RAM (in the design, 571 logic cells); standalone, placed and routed in Gowin: 411 LUT + 144 ALU + 40 RAM16 = 795 logic cells, 543 registers, clk 118.6 MHz at a 112.5 MHz target (met, small margin, about 5%: the SDRAM clock domain is the tight spot). A 2-port, 4-way-cache SDRAM controller, not our 8-slot arbiter. Covered by the repo's GPL-3 `LICENSE` (owner, F-6) |
 | Keyboard | 100 to 200 LUT | NextNano's USB HID path: 343 LUT + 128 ALU; the wired matrix is not measured |
 | DMA | 400 to 800 LUT | NextNano's Z80-DMA: 580 LUT + 23 ALU, 228 registers |
-| Sprites | 500 to 800 LUT | NextNano's (a different design; 13 block RAMs, 192 RAM16): 942 LUT + 119 ALU, 237 registers |
+| Sprites | 500 to 800 LUT | NextNano's (a different design; 13 block RAMs, 192 RAM16): 942 LUT + 119 ALU + 6 x 192 RAM16 = **2,213 logic cells**, 237 registers (the old guess of 500 to 800 did not count RAM16 cells) |
 
 **Multipliers (V, documented):** the GW2AR-18 has **48 hard 18 x 18 multipliers** (Gowin DS226-2.7E, 2026-07-31, Table 1-1; each DSP macro holds two 18 x 18, or one 18 x 36, or four 9 x 9, so Gowin's reports count 24 macros, 96 9 x 9). Max 275 MHz (18 x 18) and 265 MHz (multiply-add) at C8/I7, Table 3-16. NextNano uses one 9 x 9 (0.25 of a macro) for the Z80N multiply. Answers `STUDY_RAY_AND_FILL.md`'s open question: multipliers exist.
 
-The whole NextNano (the Spectrum Next, 3 AYs, layer 2, tilemap, copper, DMA, USB, HDMI) takes **11,643 LUT4 + 1,454 ALU, 5,778 registers, 36 of 46 block RAMs, 85% of slices, and meets 28.125 MHz and 112.5 MHz by 0.7 and 1.6 ns** on this chip: a design of our guessed size (9,000 to 14,000) fits and runs on the board, but only just.
-The machine's 28.224 MHz CPU clock is about 1.7x below a plain T80's Fmax (48 MHz); in NextNano the CPU and DMA path is what limits the 28 MHz clock (29.3 MHz).
-**Not measured:** our own blocks (SCLD, SCLD 2, engine, arbiter, doors), power, anything on a board. The open flow and Gowin disagree by up to 1.7x on LUTs, so budget with the larger.
+The whole NextNano (the Spectrum Next, 3 AYs, layer 2, tilemap, copper, DMA, USB, HDMI) takes **11,643 LUT4 + 1,454 ALU, 5,778 registers, 36 of 46 block RAMs, 85% of slices, and meets 28.125 MHz and 112.5 MHz by 0.7 and 1.6 ns** on this chip, using 14,363 logic cells (LUT + ALU + 6 x RAM16) and 85% of the slices: a design of our guessed size fits and runs on the board, but only just.
+The machine's 28.224 MHz CPU clock is about 1.7x below a plain T80's Fmax (48 MHz). NextNano's 0.7 ns slack at 28 MHz is **not** a CPU limit: its worst path (`BusAck` to the DMA) is captured on the falling edge, so it gets half a period (allowed 17.778 ns, logic 17.019 ns); as a full-cycle path it would have about 18 ns. **Design rule: no half-cycle paths in our 28 MHz clock.**
+Headroom: 15% of the slices are free (slices are the binding limit); about 14,400 logic cells at 85% of slices is the figure shown to place and route (one seed).
+**Not measured:** our own blocks (SCLD, SCLD 2, engine, arbiter, doors), power, anything on a board. The open flow's higher LUT count is mostly counting (it counts LUT1s and filler LUTs; Gowin puts T80's microcode in a block RAM ROM and its register file in RAM16); Gowin's 632 registers for T80 against the open flow's 411 are unexplained. **Budget with Gowin's figures** (Gowin builds the board), as logic cells = LUT + ALU + 6 x RAM16, and count the block RAM.
+
+**Design budget (derived from V figures plus guesses; C or I where guessed), logic cells, Gowin figures.**
+
+| Item | Logic cells | Mark |
+|---|---|---|
+| T80 (plain, plus 1 block RAM) | 2,472 | V |
+| Two AYs (JT49 x2, less wrapper) | about 780 | V (less an estimated wrapper) |
+| SDRAM controller (NextNano, in the design) | 571 | V |
+| DVI video-only encoder | about 250 | I (guess) |
+| Matrix keyboard | about 50 | I (guess) |
+| Stock SCLD and arbiter | 900 to 1,400 | I (guess) |
+| **Stock base** | **about 5,000 to 5,500** | C |
+| Room at 85% of slices (about 14,400) | about 9,000 left | C |
+| Study's guessed blocks (SCLD 2, sprites at NextNano's size, engine, DMA at NextNano's 603, doors, registers, storage) | about 6,000 to 8,800 | I |
+| **Spare** | **0 to 3,000** | C |
+| Ray and FILL items (`STUDY_RAY_AND_FILL.md`) | 1,800 to 3,200 (guess) | I: use the spare at the middle estimate, go over at the high end |
+| HDMI audio (Spirkov's packet encoder; excluded by licence) | about 550 | V; a replacement is unmeasured |
+
+Block RAM: our estimate about 28 blocks plus 1 for T80's pROM = **29**; the study's 9 more gives **38**, leaving 8 of 46 (C). Multipliers: 48, not a constraint. Timing: a single full-cycle 28 MHz clock has room; the risk is the 112.5 to 141 MHz SDRAM and DVI clocks (NextNano's SDRAM clock had 1.6 ns slack; the standalone controller met 112.5 MHz by about 5%).
 
 **The Z80 core costs about a fifth of the machine** (I). The engine and the rest of SCLD 2 together cost more than the
 CPU.

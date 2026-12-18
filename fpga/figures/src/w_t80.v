@@ -1,6 +1,6 @@
 // Measurement wrapper (ours, MIT): T80s. Inputs come from one shift register and outputs are
 // registered and XOR-reduced to one pin, so the core keeps all its logic and fits the pins. The wrapper itself
-// costs 15 + 37 registers and about 12 LUTs; the figures subtract that (see cores.md).
+// costs 15 + 37 registers and about 12 LUTs; cores.md says whether it was subtracted (it was not).
 module w_t80 (input clk, input si, output so);
   localparam NI = 15, NO = 37;
   reg [NI-1:0] sr; always @(posedge clk) sr <= {sr[NI-2:0], si};

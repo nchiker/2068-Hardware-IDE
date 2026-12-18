@@ -7,7 +7,7 @@ add_file /home/charlie.day/fpga-src/T80/T80.vhd
 add_file /home/charlie.day/fpga-src/T80/T80s.vhd
 add_file /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/w_t80.v
 add_file /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/t80.cst
-add_file /home/charlie.day/fpga-src/work/gw_t80/c.sdc
+add_file /home/charlie.day/Projects/2068-Hardware-IDE/fpga/figures/src/scripts/t80_gowin.sdc
 set_option -synthesis_tool gowinsynthesis
 set_option -output_base_name t80
 set_option -verilog_std sysv2017

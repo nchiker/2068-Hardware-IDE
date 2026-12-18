@@ -126,6 +126,8 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
 - Write the measured figures into `docs/FPGA_ARCHITECTURE.md` 4.1 beside the guesses, marked measured (V).
 - Also settles the datasheet question left open by `docs/STUDY_RAY_AND_FILL.md`: does the GW2AR-18 have multipliers.
 
+**F1 done (2026-12-18).** Measured figures are in `figures/nextnano.md` and `figures/cores.md` and in `docs/FPGA_ARCHITECTURE.md` 4.1, with a design budget. Findings: NextNano's 28 MHz slack is a half-cycle path, not a CPU limit (our rule: no half-cycle paths); budget with Gowin's figures as LUT + ALU + 6 x RAM16 plus block RAM; the SDRAM controller placed and routed in Gowin (met, small margin, `stuck/F1-1.md` resolved by Opus); T80's licence audited (BSD-style, compatible; the 2026 fixes have no separate grant); NextNano's HDMI encoder is excluded (F-6) and candidates are listed in `cores.md`.
+
 ### F1b. The test pattern and the SDRAM tester (moved up)
 - These two small designs do not depend on F2-F4, and monitor acceptance is the study's second risk (its answer could
   change the clock plan). Build both here (`figures/` for each) so B2 and B3 can run the day the board arrives. The
@@ -141,7 +143,7 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
   vector has run and every failure is sorted into a kind of difference, not when T80 matches 100%.
 - Output: pass counts, and a list of differences grouped by kind (flags, MEMPTR, bus timing, interrupt timing).
 - **Decision point (Opus, then the owner):** Opus recommends the reuse list (T80 or a fix of it; the SDRAM
-  controller; HDMI; JT49) from F1 and F2. The owner confirms it in plain terms (what is reused, what licence that
+  controller; HDMI; JT49) from F1 and F2. **Decision needed: the HDMI encoder** (NextNano's is excluded, F-6): hdl-util/hdmi (MIT or Apache-2.0, with audio, needs one new 896x524 timing case) or our own DVI-only encoder; candidates and unknowns in `figures/cores.md`. The owner confirms it in plain terms (what is reused, what licence that
   brings, what we write).
 
 ### F3. The trace compare (the backbone)
