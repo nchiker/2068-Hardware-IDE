@@ -33,30 +33,37 @@ passed are not rerun.
 |---|---|---|
 | F0 | Open-source FPGA tools installed (Yosys, nextpnr, Verilator and others) and checked beside Gowin's own tools (1.9.11.03) | `fpga/TOOLS.md`, `fpga/tools.lock` |
 | F1 | Measured NextNano (a GPL Spectrum Next on this same board) and the cores we might reuse (T80 Z80, JT49 sound, SDRAM controller, HDMI) | `fpga/figures/nextnano.md`, `fpga/figures/cores.md`, `docs/FPGA_ARCHITECTURE.md` 4.1 |
-| F1b | A video test pattern (896 x 524 with 640 or 720 active, plus plain 640 x 480 and 720 x 480) and an SDRAM tester, each reporting on screen; the tester first run in simulation against a timing-checking SDRAM model | `fpga/figures/test-pattern.md`, `fpga/figures/sdram-tester.md` |
+| F1b | A video test pattern (five modes: 896 x 524 with 640 or 720 active at 28.200 MHz, the same with 640 active at exactly 28.224 MHz through both PLLs, plain 640 x 480 and 720 x 480; plus an emulated-LVDS build of 640 x 480) and an SDRAM tester (sweeps the chip's clock phase, capture point, CAS latency, tRCD and tRP and reports what the chip needs), each reporting on screen; the tester first run in simulation against a timing-checking SDRAM model. Opus end review: 13 findings, all fixed (2026-12-18), with decisions F-7 to F-13 | `fpga/figures/test-pattern.md`, `fpga/figures/sdram-tester.md`, `fpga/DECISIONS.md` |
 
 ## What the numbers say so far
 - NextNano as a whole is 11,643 LUT4, 5,778 registers and 36 of 46 block RAMs, 85% of the chip's slices.
 - A stock-only machine needs about 5,000 to 5,500 logic cells of about 14,400 usable. The invented blocks need about
   6,000 to 8,800 more. So the spare room is 0 to 3,000 cells, and the ray and FILL ideas do not fit at the high end.
 - The 28 MHz CPU clock is not the worry. The risk is the 112.5 to 141 MHz SDRAM and DVI clocks.
-- The SDRAM tester reaches 128.7 MHz in Gowin and 104.9 MHz in the open tools, against a 112.5 MHz target.
+- The SDRAM tester reaches 122.1 MHz in Gowin (0 violations) and 100.0 MHz in the open tools, against a 112.5 MHz target: designs that use the SDRAM are Gowin builds (F-13). Pin timing of the SDRAM is not constrained or checked (open question Q9).
+- The test pattern is about 800 logic cells (4% of the chip); the tester about 3,300 (16%).
 - The GW2AR-18 has 48 hard 18 x 18 multipliers.
 - All figures come from one placement seed and do not subtract the cost of the wrapper around each block.
 
-## Decisions already made (owner)
-GPL-3 is allowed for the repo (D15). NextNano's HDMI encoder is not used (non-commercial licence). Its SDRAM
+## Decisions already made
+Owner: GPL-3 is allowed for the repo (D15). NextNano's HDMI encoder is not used (non-commercial licence). Its SDRAM
 controller may be used under GPL-3. T80 was licence-audited and is compatible. Keyboard: a wired Spectrum-style matrix
-first, PS/2 as fallback, USB later. Details are in `fpga/DECISIONS.md` (F-0 to F-6).
+first, PS/2 as fallback, USB later (F-0 to F-6).
+Opus (design, 2026-12-18, F-7 to F-13): five test-pattern modes; true LVDS on the HDMI pins by default, an emulated-LVDS
+build as the fallback for B2; the cascade of the two PLLs is allowed (NextNano does it) and gives 28.224 MHz exactly;
+the machine's own clock scheme is provisional and goes to a stronger model before F5; the tester sweeps the SDRAM's
+clock phase while running; the SDRAM runs at 112.5 MHz (108 as fallback).
 
 ## What is open
-- **Design questions Q1 to Q7** from F1b (`fpga/QUESTIONS.md`): which video modes, the HDMI pin type, the PLL
-  arrangement for 28.224 MHz, where the syncs sit, the TMDS clock channel, the SDRAM clock phase and whether 112.5 MHz
-  is the SDRAM speed to design for. The builder assumed an answer for each so work could go on; none is decided.
+- **Design questions Q8 to Q12** from the F1b review fixes (`fpga/QUESTIONS.md`): how the tester picks its operating point,
+  whether to constrain the SDRAM pins' timing, two checks of the PLL settings (a Gowin warning on the device string; a
+  3.0 MHz phase-detector input), how long the PLL phase needs to settle, and one place the review's fix was done
+  differently. Q1 to Q7 are decided (F-7 to F-13).
 - **The HDMI encoder:** hdl-util/hdmi (MIT or Apache-2.0, has audio, needs one new timing case) or our own DVI-only
   encoder. Decided at the end of F2, then confirmed by the owner. Nothing is synthesised yet.
 - **T80 accuracy:** not yet compared with our Z80 (F2, next). Gowin counts 632 registers for it against 411 in the open flow, which is unexplained; F2 has a named part to find the cause.
-- **F1b has had no Opus review yet.**
+- **F1b's review is done and fixed; the board has not been used.** The simulator-only results prove the tester finds what
+  its model has; the real chip's timing, the monitors' answers and whether the PLL cascade locks are all unknown until B2 and B3.
 
 ## What comes next
 F2: run T80 against the 1,604 per-instruction test files our JavaScript Z80 passes, then ZEXDOC and ZEXALL, and sort

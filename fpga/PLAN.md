@@ -184,7 +184,7 @@ Each says exactly what the owner does and what they should see.
   Plan A for loading the board is openFPGALoader (it lists the `tangnano20k` board); Gowin's programmer is the fallback. The USB permission rule is one udev line the owner runs (written out here when B1 is reached). Whether ZXnano's USB keyboard needs the BL616 companion firmware is checked first: writing that firmware is an owner decision and needs a recovery note.
 - **B2. Monitors:** the test pattern at 896 x 524, 60.11 Hz (and 60.06 Hz), then 640 x 480 and 720 x 480, on every screen
   the owner has. Risk 2 in the study. A screen that refuses is noted, not fixed, until Opus decides.
-- **B3. SDRAM:** random access time and row-change cost measured by the tester, shown on screen. Settles how many waits
+- **B3. SDRAM:** the chip's smallest passing tRCD, tRP and CAS latency (whole clocks, from the tester's sweeps), the clock-phase window and the capture point inside it, shown on screen (the tester's own clock counts are not figures of the chip). Settles how many waits
   4x and 8x need on this board (study 4.3) and the 8-column buffer question in `docs/STUDY_RAY_AND_FILL.md`.
 - **B4. Stock 2068 at 1x:** the F5 design. Boot to the copyright screen, type at BASIC, then programs from the set.
 

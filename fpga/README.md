@@ -11,4 +11,5 @@ pin files and measured figures. The design is in `docs/FPGA_ARCHITECTURE.md`; th
 
 ## Now
 - The plan: `PLAN.md` (roles, the no-retest rules, the escalation ladder, steps F0-F5 and B1-B4). Decisions: `DECISIONS.md`.
-- No HDL yet. `TOOLS.md`: Gowin EDA 1.9.11.03 installed and checked with a small design.
+- `TOOLS.md`: Gowin EDA 1.9.11.03 and the open tools (Yosys, nextpnr, Verilator) installed and checked. `QUESTIONS.md`: design questions raised by builders (Q1-Q7 decided, Q8-Q12 open).
+- **F1b is built (2026-12-18); nothing has run on a board.** `rtl/` (ours, MIT): raster, TMDS encoder, text box (`ts_*`, `tp_core`), SDRAM engine, tester and report (`sd_*`); `boards/tangnano20k/`: tops, pin files, `dvi_out`; `modes.mjs` and `gen.mjs`: the one table of five video modes and the Verilog made from it; `sim/`: Verilator benches and our SDRAM model; `build/build.mjs`: one Gowin and one open-flow build of a design (`tp N`, `tp 2 --elvds`, `sd`); `figures/`: measured figures with the commit they come from. Tests: `tests/fpga-tp.mjs`, `tests/fpga-sdram.mjs` (exit 77 when Verilator is missing).

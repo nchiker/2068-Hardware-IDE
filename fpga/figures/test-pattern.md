@@ -1,7 +1,7 @@
 # Test pattern (F1b part 1, 2026-12-18; review fixes and decisions F-7, F-8 the same day)
 
 A video test pattern for the Tang Nano 20K that reports on screen what it is. For B2 (monitors, risk 2 of `docs/FPGA_ARCHITECTURE.md`). **Nothing here has been loaded into a board or shown on a monitor.**
-Figures below are from commit `a711eb4` (the review-fix commit of this part; Gowin EDA 1.9.11.03, one run each, one seed). Earlier figures of this file (the first build, before the review) are replaced, not kept.
+Figures below are from commit `82e2e7f` (the last code commit of the review fixes; Gowin EDA 1.9.11.03, one run each, one seed). Earlier figures of this file (the first build, before the review) are replaced, not kept.
 Marks: **V** measured here (simulation, or Gowin's and nextpnr's reports, one run, one seed); **C** from published values or arithmetic, not checked on a screen; **I** our choice or inference; **U** unknown.
 
 ## What it is
@@ -38,26 +38,26 @@ Marks: **V** measured here (simulation, or Gowin's and nextpnr's reports, one ru
 - The test also checks that tp_top's second rPLL carries the FCLKIN string `modes.mjs` works out (a string cannot come from the generated macros).
 - **Not simulated:** the PLL, CLKDIV, OSER10 and TLVDS_OBUF (Gowin primitives): the bench stops at the 10-bit words. The bit order out of OSER10 (D0 first, as TMDS needs) is **I** from Gowin's and NextNano's usage.
 
-## Synthesis (V, one run each, `node fpga/build/build.mjs tp N`, commit a711eb4)
-Gowin EDA 1.9.11.03, GowinSynthesis, place and route, bitstream written (not loaded). Open flow: Yosys 0.72+25 `synth_gowin`, nextpnr-himbaechel (seed 1, asked for 27 MHz), gowin_pack (a bitstream was written; not loaded).
+## Synthesis (V, one run each, `node fpga/build/build.mjs tp N`, commit 82e2e7f)
+Gowin EDA 1.9.11.03, GowinSynthesis, place and route, bitstream written (not loaded). Open flow: Yosys 0.72+25 `synth_gowin`, nextpnr-himbaechel (seed 1, asked for 27 MHz), gowin_pack (a bitstream was written; not loaded). The text RAM is now 32 rows (for the SDRAM tester's longer report), which cost 3 registers and a few cells.
 
 | Mode | Gowin logic cells | LUT | ALU | Registers | Slices (CLS) | Block RAM | Gowin Fmax of the pixel clock (needed) | Setup / hold violations |
 |---|---|---|---|---|---|---|---|---|
-| 0 | 780 | 591 | 189 | 218 | 476 of 10,368 | 2 of 46 (font ROM, text RAM) | 80.63 MHz (28.2) | 0 / 0 |
-| 1 | 825 | 630 | 195 | 218 | 496 | 2 | 73.08 MHz (28.2) | 0 / 0 |
-| 2 | 790 | 601 | 189 | 218 | 465 | 2 | 77.61 MHz (25.2) | 0 / 0 |
-| 3 | 830 | 635 | 195 | 218 | 495 | 2 | 69.08 MHz (27.0) | 0 / 0 |
-| 4 | 791 | 602 | 189 | 218 | 475 | 2 | 78.76 MHz (28.224) | 0 / 0 |
+| 0 | 802 | 606 | 196 | 221 | 478 of 10,368 | 2 of 46 (font ROM, text RAM) | 78.67 MHz (28.2) | 0 / 0 |
+| 1 | 819 | 617 | 202 | 221 | 495 | 2 | 79.33 MHz (28.2) | 0 / 0 |
+| 2 | 789 | 593 | 196 | 221 | 473 | 2 | 80.24 MHz (25.2) | 0 / 0 |
+| 3 | 835 | 633 | 202 | 221 | 490 | 2 | 79.05 MHz (27.0) | 0 / 0 |
+| 4 | 787 | 591 | 196 | 221 | 474 | 2 | 71.61 MHz (28.224) | 0 / 0 |
 
 | Mode | Open flow: LUT1-4 | MUX2 | ALU | Registers | nextpnr Fmax of the pixel clock |
 |---|---|---|---|---|---|
-| 0 | 648 | 113 | 478 | 246 | 44.49 MHz |
-| 1 | 706 | 137 | 490 | 246 | 44.06 MHz |
-| 2 | 652 | 108 | 476 | 246 | 47.70 MHz |
-| 3 | 662 | 100 | 509 | 246 | 44.32 MHz |
-| 4 | 701 | 143 | 478 | 246 | 46.60 MHz |
+| 0 | 661 | 91 | 480 | 250 | 45.03 MHz |
+| 1 | 719 | 126 | 492 | 250 | 45.68 MHz |
+| 2 | 707 | 143 | 478 | 250 | 48.09 MHz |
+| 3 | 674 | 92 | 511 | 250 | 42.96 MHz |
+| 4 | 666 | 95 | 480 | 250 | 45.71 MHz |
 
-Mode 2 with ELVDS: Gowin only (the open packer refuses ELVDS here); 790 logic cells, 218 registers, Fmax 77.61 MHz, 0 / 0 violations.
+Mode 2 with ELVDS: Gowin only (the open packer refuses ELVDS here); 789 logic cells, 221 registers, Fmax 80.24 MHz, 0 / 0 violations.
 
 - About 4% of the chip. The two tools count ALUs differently (466 against 189), as in `cores.md`; budget with Gowin's.
 - The serial clock (141 MHz) has no timing paths in either report: it only clocks the OSER10 cells inside the I/O logic. So **whether 141 MHz is met is not shown by these reports**; Gowin gives the OSER10 a rated maximum that was not looked up (**U**). NextNano's 135 MHz HDMI clock is the only evidence of a working serial clock on this chip (`nextnano.md`).
