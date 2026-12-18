@@ -1,0 +1,33 @@
+# Handoff: FPGA build (written 2026-12-18, end of F0 and F1)
+
+Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-6), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Branch `dma`, all pushed (last commit 072beed plus this handoff). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
+
+## Done
+- **Plan reviewed by Opus** (12 findings fixed): F1b added, F2 register-load port, tests that cannot run exit 77, ladder gaps closed, licence rules (no encrypted Gowin IP).
+- **F0:** OSS CAD Suite 2026-12-17 in `~/Applications/oss-cad-suite` (not on PATH: use its `bin/`). Place and route is `nextpnr-himbaechel --device GW2AR-LV18QN88C8/I7 --vopt family=GW2A-18C` then `gowin_pack -d GW2A-18C`; there is no nextpnr-gowin. Versions in `fpga/tools.lock`. Counter checked in Yosys, nextpnr, Verilator; `gw_sh` itself not rerun after the install; `tests/fpga-tools.mjs` not written yet.
+- **F1:** NextNano builds on Gowin 1.9.11.03 (about 7 min; no need for 1.9.12.03). Whole design 11,643 LUT4, 5,778 registers, 36 of 46 block RAM, 85% of slices. Cores measured alone in Gowin and the open flow (T80, JT49 x1 and x2, SDRAM controller, HDMI). GW2AR-18 has 48 hard 18x18 multipliers. SDRAM controller alone places in Gowin at 118.6 MHz against 112.5 (about 5% margin; the stuck page F1-1 is resolved: Gowin needs NextNano's exact SDRAM port names).
+- **Owner decisions this session:** wired Spectrum matrix keyboard primary, PS/2 fallback, USB later (F-5; the owner has a working PS/2 keyboard and will need a physical 2068 or Spectrum keyboard/membrane for the matrix); do not use NextNano's HDMI encoder (non-commercial licence); SDRAM controller is used under the repo's GPL-3; T80 audited (F-6).
+- **Opus review of F1 fixed:** the 0.73 ns slack at 28 MHz is a NextNano half-cycle path, not a CPU limit (design rule: no half-cycle paths at 28 MHz); RAM16 counts as 6 logic cells (NextNano's sprites are about 2,200, not 942); budget with Gowin's figures; headroom is 15% of slices.
+
+## What the numbers say
+Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's invented blocks need about 6,000 to 8,800, so the spare is 0 to 3,000. The ray and FILL ideas (guessed 1,800 to 3,200) do not fit at the high end. Block RAM: about 38 of 46 with the study's blocks. The risk is the 112.5 to 141 MHz SDRAM and DVI clocks, not the 28 MHz clock.
+
+## Open items (owner not needed unless noted)
+1. **Not done from the plan's flow:** F1 had one Opus review (the end one); no mid-step review. Fine to move on.
+2. **HDMI encoder:** candidate hdl-util/hdmi (MIT or Apache-2.0, commit 517e214), with nestang's Nano 20K wrapper as a guide; 896 x 524 at 28.224 MHz needs one new timing case; nothing synthesised. Opus decides at F2's decision point; the owner confirms in plain words. Fallback: our own DVI-only encoder (150-250 lines, no audio).
+3. **T80:** plain-Z80 file list and sizes are in `cores.md`; 2026 fixes by an AI-assisted commit; the 2023 `Really_Wait` change is unchecked against SCLD stretching; "z80full clean" not reproduced. Gowin shows 632 registers against the open flow's 411: unexplained.
+4. Open-flow SDRAM figures come from the old wrapper and were not rerun. Wrapper cost is not subtracted from any figure. All placements are one seed.
+5. Nothing is vendored, no CREDITS.md rows added yet (add rows only when files are copied into `fpga/vendor/`).
+6. The matrix pins (from NextNano's README) must be checked against our own pinout in F5.
+
+## Next
+1. **F1b** (test pattern at 896 x 524, 640 x 480, 720 x 480, and the SDRAM tester, both reporting on screen, SDRAM tester first run in Verilator against an SDRAM model). Builder: Sonnet.
+2. **F2** (T80 against the 1,604 vector files and ZEXDOC/ZEXALL, with a bench-only register-load port) and its decision point (reuse list, HDMI encoder).
+3. Then F3 trace compare, F4 stock SCLD and memory in HDL, F5 board design. B1-B4 wait for the board (Tang Nano 20K, expected about 2027-01-08; see `docs/FPGA_BOARD_CHECK.md`).
+Run flow per step: one builder runs the parts straight through, commits and pushes each part (own paths only), two Opus reviews, docs at the end; two strikes then the ladder (`fpga/stuck/`).
+
+## Environment notes
+- Gowin wrappers `~/.local/bin/gw_sh` and `gw_ide`; `gw_sh` prints a harmless Qt wayland notice.
+- Source clones outside the repo in `~/fpga-src/` (NextNano, T80, hdmi-candidates): untrusted, never run their scripts.
+- Another Claude session (LeapNext tests) shares the machine's 8 cores: build times are inflated, figures are not.
+- Nothing has been run on a board or a Pi 400.
