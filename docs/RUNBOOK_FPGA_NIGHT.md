@@ -41,3 +41,5 @@ Plain words: what finished; what failed and why; the questions waiting (`docs/OW
 
 ## Log
 (append: time, what happened, commits)
+- 22:50-00:35 (local, 12-18/19): F2 builder done (87d4df8 fixes after Opus end review); F2 decision point written by Opus (F-19, `docs/OWNER_QUESTIONS.md`, `fpga/F3_BRIEF.md`, d2fad6f). F1b follow-up built (ffdb8a0), Opus end review found the reset-on-lock-drop bug and others, fixed (18cbfc4). Departures, deliberate: F2 had no mid-step review; the follow-up had one review and the sd build ran about six times while the I/O-cell packing was worked out (builds are not tests). One thing for Opus later: F-15 says the engine read count is "one clock shorter"; the builder made it one longer with identical behaviour (Q13): close Q13 and correct F-15's sentence.
+- F3 builder started from `fpga/F3_BRIEF.md`; mid-step and end Opus reviews to follow.
