@@ -1,0 +1,77 @@
+// Ours (F5 part 1), MIT.
+// The machine's SDRAM controller (F5_BRIEF.md F-46), grown from sd_engine.v (F1b): its pin side is the engine's, unchanged (F-15): read data caught every clock by dq_r, a register with no
+// enable; one active-low output-enable register per data bit with no reset and no initial value; address, bank, command and data from registers loaded every clock; the chip's clock is the
+// board top's ODDR; plus DQM from four registers of the same kind (they must also land in I/O cells: part 8 checks).
+// Every access is closed-page and one job at a time: ACTIVE, then READ or WRITE with auto-precharge (A10 = 1), or one AUTO REFRESH; a fixed job length of 12 clocks from the clock that takes the
+// job (go) to the next clock that may take one. Timing counts are the tester's nominal ones, which ran on the board (CL 3, tRCD 3, tRP 3, tRAS 6, tWR 3, tRFC 9, tMRD 3, capture point 0, burst length 1):
+//   go at clock 0 (jc = 0 -> 1); ACTIVE or REFRESH at the pins after clock 1; READ or WRITE+AP after clock 4; read data in dq_r at clock 8 and in rdata (with rvalid) at clock 9; idle (go again) at clock 12.
+//   tRCD 3 (ACTIVE to READ), tRAS: the chip's auto-precharge waits for it (ACTIVE to the end of the job 11 >= 6 + tRP 3), tRC 12 >= 9, tWR: a write's data is accepted at clock 4 and the job runs 7 clocks more.
+// Power-up as the engine: 22,500 clocks of NOP after rst, precharge all, two auto-refreshes, load mode register (CL 3, BL 1, sequential, programmed burst), then ready.
+// kind: 0 read, 1 write (wbyte in the byte lane `lane`, DQM masks the other three), 2 auto refresh. bank/row/col as the chip's (4 banks, 11 row bits, 8 column bits).
+// Refresh: ref_due is high 640 clocks after the last refresh command (REFI); ref_cnt counts refresh jobs; gap_max is the longest gap in clocks between two refresh commands since gap_clr was last high.
+// FPGA: about 120 lines, a job counter, a power-up sequencer, the pin registers. Guess 150 to 250 cells.
+module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
+  input clk, input rst,
+  input go, input [1:0] kind, input [1:0] bank, input [10:0] row, input [7:0] col, input [1:0] lane, input [7:0] wbyte,
+  output idle, output reg ready, output reg rvalid, output reg [31:0] rdata,
+  output ref_due, output reg [31:0] ref_cnt, output reg [15:0] gap_max, input gap_clr,
+  output reg cs_n, output reg ras_n, output reg cas_n, output reg we_n, output reg [10:0] a, output reg [1:0] ba, output reg [3:0] dqm,
+  output reg [31:0] dq_o, (* keep *) output reg [31:0] dq_oen /* synthesis syn_preserve=1 */, input [31:0] dq_i);
+  localparam [3:0] NOM_RP = 4'd3, NOM_RFC = 4'd9, NOM_MRD = 4'd3, JOB = 4'd12;
+  localparam [10:0] MODE = 11'h030;                    // CL 3 (A6:A4 = 011), sequential (A3 = 0), burst length 1 (A2:A0 = 000), programmed write burst (A9 = 0)
+  initial begin cs_n = 1'b1; ras_n = 1'b1; cas_n = 1'b1; we_n = 1'b1; end          // no command before the first clock (a zero here would read as a mode-register load)
+  reg [31:0] dq_r;                                   // the pin's input register: no enable, no reset
+  always @(posedge clk) dq_r <= dq_i;
+  // the job
+  reg [3:0] jc = 4'd0; reg [1:0] k_l, b_l, lane_l; reg [10:0] row_l; reg [7:0] col_l, wb_l;
+  assign idle = ready && jc == 4'd0;
+  // power-up
+  localparam [2:0] P_WAIT = 3'd0, P_REF1 = 3'd1, P_REF2 = 3'd2, P_MRS = 3'd3, P_DONE = 3'd4;
+  reg [2:0] ps = P_WAIT; reg [15:0] pw = INIT_WAIT; reg [3:0] wc = 4'd0;
+  // refresh bookkeeping
+  reg [11:0] rcnt = 12'd0; reg due = 1'b0; assign ref_due = due;
+  wire ref_now = (jc == 4'd1) && (k_l == 2'd2);
+  wire wr_now = !rst && (jc == 4'd4) && (k_l == 2'd1);
+  // Address, bank and write data go to the pins from registers loaded on every clock, with no clock enable (F-15, engine). Their value matters only on the clock of a command or of a write.
+  reg [10:0] a_c; reg [1:0] ba_c;
+  always @* begin
+    a_c = 11'h400; ba_c = b_l;                         // A10 = 1: precharge all / auto-precharge by default
+    if (!ready) begin if (ps == P_MRS) begin a_c = MODE; ba_c = 2'b00; end end
+    else begin
+      if (jc == 4'd1) a_c = row_l;
+      else if (jc == 4'd4) a_c = {3'b100, col_l};      // A10 = 1: READ or WRITE with auto-precharge
+    end
+  end
+  always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= {4{wb_l}}; dq_oen <= {32{~wr_now}}; dqm <= wr_now ? ~(4'b0001 << lane_l) : 4'b0000; end
+  always @(posedge clk) begin
+    cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0;
+    if (rcnt != 12'hFFF) rcnt <= rcnt + 12'd1;
+    if (rcnt >= REFI - 1) due <= 1'b1;
+    if (rst) begin
+      ps <= P_WAIT; pw <= INIT_WAIT; wc <= 4'd0; ready <= 1'b0; jc <= 4'd0; rcnt <= 12'd0; due <= 1'b0; ref_cnt <= 32'd0; gap_max <= 16'd0;
+    end else begin
+      if (!ready) begin
+        case (ps)
+          P_WAIT: if (pw == 16'd0) begin ras_n <= 1'b0; we_n <= 1'b0; wc <= NOM_RP - 4'd1; ps <= P_REF1; end else pw <= pw - 16'd1;        // precharge all (A10 = 1)
+          P_REF1: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_REF2; end
+          P_REF2: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_MRS; end
+          P_MRS:  if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; we_n <= 1'b0; wc <= NOM_MRD - 4'd1; ps <= P_DONE; end
+          default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; rcnt <= 12'd0; due <= 1'b0; end
+        endcase
+      end else begin
+        if (go && jc == 4'd0) begin k_l <= kind; b_l <= bank; row_l <= row; col_l <= col; lane_l <= lane; wb_l <= wbyte; jc <= 4'd1; end
+        else if (jc != 4'd0) jc <= (jc == JOB - 4'd1) ? 4'd0 : jc + 4'd1;
+        if (jc == 4'd1) begin
+          ras_n <= 1'b0; cas_n <= (k_l == 2'd2) ? 1'b0 : 1'b1;                         // ACTIVE, or AUTO REFRESH
+          if (k_l == 2'd2) begin
+            rcnt <= 12'd0; due <= 1'b0; ref_cnt <= ref_cnt + 32'd1;
+            if (!gap_clr && rcnt > gap_max[11:0]) gap_max <= {4'b0, rcnt};
+          end
+        end
+        if (jc == 4'd4 && k_l != 2'd2) begin cas_n <= 1'b0; we_n <= (k_l == 2'd1) ? 1'b0 : 1'b1; end   // READ or WRITE with auto-precharge
+        if (jc == 4'd9 && k_l == 2'd0) begin rdata <= dq_r; rvalid <= 1'b1; end
+      end
+      if (gap_clr) gap_max <= 16'd0;
+    end
+  end
+endmodule

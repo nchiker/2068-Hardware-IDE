@@ -1,0 +1,94 @@
+// Ours (F5 part 1), MIT.
+// The port between the machine (clk_mach, 28.224 MHz) and the SDRAM controller (clk_sd, 112.896 MHz, exactly 4 x clk_mach from the same rPLL) of F5_BRIEF.md F-46.
+// F4's outside-memory contract for RAM (ts_mem.v): ext_rd is high for the one tick at phase 0 of the RD row, ext_addr holds to phase 7, the byte must be in ram_q from phase 6 to phase 7;
+// ext_wr is high for one tick at phase 6 of the write row (posted). ext_addr[16] = 0 is ROM: never taken here (ts_board_mem sends only RAM; a ROM read that arrives is ignored).
+// RAM offset o = ext_addr[14:0] is bank 0, row o[14:10], column o[9:2], byte lane o[1:0] (F-45). The second user (the tape, F-50) has bank 1: t_addr[20:0] is row [20:10], column [9:2], lane [1:0].
+// Every signal between the two clocks starts and ends in a register (F-37 (5), F-46): the machine side registers ext_rd, ext_wr, the address and the data at the machine edge that ends the tick
+// they are valid in; the SDRAM side takes a request on the first SDRAM clock that sees the register change; the byte of a CPU read comes back in rd_q (SDRAM domain, changes only when a CPU read
+// completes) and ram_q (machine domain) loads it at the edge that starts phase 6 and holds it. No synchroniser: the clocks are related and Gowin times each such path at one SDRAM clock.
+// Timeline of a CPU read, in SDRAM clocks counted from the edge that starts its tick 0 (phase 0): request register set at 4, taken (c_pend) at 5, job taken (go) at 6, ACTIVE at the pins after 7,
+// READ after 10, byte in rd_q at 15, in ram_q at 24 (loaded at the edge that starts phase 6). A CPU write: ext_wr is valid in tick 6 (clocks 24-28), registered at 28, taken at 29, go at 30, the job runs to 41.
+// Slot rule (F-46): a non-CPU job (a refresh, the second user's access) is started only at a slot, one per T-state: the machine register slot_m is high for tick 2 (set at clock 8), the SDRAM side
+// sees it at clock 9 and can go at clock 10, if the engine is idle then (otherwise the slot is lost); refresh comes first, then the second user. A CPU job waits for nothing at 1x: a read job
+// (go at 6) is over at 18, a write job (go at 30) at 42 = clock 10 of the next T-state, which is just free for the next slot (go at 10); reads are at least 3 T-states apart.
+// While mrst is high (the machine is held in reset) there are no CPU requests and every SDRAM clock is a slot, so a machine reset (a 1 ms pulse, F-43) does not stop the refresh.
+// Second user: set t_req for one machine clock with t_we, t_addr and t_wdata stable (not again until t_done has toggled); t_done toggles when the access has been taken; for a read t_q holds the byte then.
+// Reset: rst_sd_n (a machine-domain register, F-43) holds the SDRAM side in reset and is used by it directly.
+// Counters for the report (part 6): cnt_rd, cnt_wr (CPU reads and writes of RAM), cnt_ref (refresh jobs), gap_max (longest gap between two refresh commands, in SDRAM clocks, since gap_clr),
+// late_cnt (CPU reads whose byte was not in rd_q when ram_q loaded it), slot_lost_run (the longest run of slots lost since reset, bench figure).
+// FPGA: the controller's registers and a few dozen more for the port. Guess 350 to 600 cells with the controller.
+module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
+  input clk_mach, input clk_sd, input rst_sd_n, input mrst,
+  input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output reg [7:0] ram_q,
+  input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output reg t_done, output reg [7:0] t_q,
+  output reg ready_m, output reg [31:0] cnt_rd, output reg [31:0] cnt_wr, output reg [31:0] cnt_ref, output reg [15:0] gap_max, output reg [15:0] late_cnt, input gap_clr,
+  output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
+  output cs_n, output ras_n, output cas_n, output we_n, output [10:0] a, output [1:0] ba, output [3:0] dqm, output [31:0] dq_o, output [31:0] dq_oen, input [31:0] dq_i);
+  // ---------------------------------------------------------------- machine side
+  reg rq_rd, rq_wr, slot_m, free_m, gapclr_m, treq_tog = 1'b0, infl = 1'b0;
+  reg [14:0] addr_m; reg [7:0] wd_m;
+  reg [20:0] ta_m; reg [7:0] tw_m; reg tw_we;
+  // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
+  reg [7:0] rd_q; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
+  wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
+  reg done_d = 1'b0;
+  always @(posedge clk_mach) begin
+    rq_rd <= ext_rd && ext_addr[16]; rq_wr <= ext_wr && ext_addr[16];
+    addr_m <= ext_addr[14:0]; wd_m <= ext_wdata;
+    slot_m <= (ph == 3'd1); free_m <= mrst; gapclr_m <= gap_clr;
+    if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
+    if (rq_rd) cnt_rd <= cnt_rd + 32'd1;
+    if (rq_wr) cnt_wr <= cnt_wr + 32'd1;
+    if (rq_rd) infl <= 1'b1;
+    if (ph == 3'd5) begin
+      ram_q <= rd_q;
+      if (infl && !rd_ok) late_cnt <= late_cnt + 16'd1;
+      infl <= 1'b0;
+    end
+    ready_m <= sd_ready; cnt_ref <= ref_sd; gap_max <= gap_sd;
+    done_d <= done_tog; t_done <= done_tog; if (done_tog != done_d) t_q <= tq_sd;
+  end
+  initial begin cnt_rd = 0; cnt_wr = 0; late_cnt = 0; ready_m = 0; t_done = 0; t_q = 0; ram_q = 0; end
+  // ---------------------------------------------------------------- SDRAM side
+  wire rst = !rst_sd_n;
+  reg rd_d = 1'b0, wr_d = 1'b0, slot_d = 1'b0;
+  reg c_pend = 1'b0, c_wr; reg [14:0] c_addr; reg [7:0] c_wd;
+  reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
+  reg [2:0] own = 3'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write
+  wire idle, ref_due, rvalid; wire [31:0] rdata;
+  wire t_pending = (treq_tog != t_seen);
+  wire cpu_go = c_pend && idle;
+  wire slot_go = !c_pend && s_pend && idle && (ref_due || t_pending);
+  wire go = cpu_go || slot_go;
+  wire do_ref = slot_go && ref_due;
+  wire do_t = slot_go && !ref_due;
+  wire [1:0] kind = cpu_go ? {1'b0, c_wr} : do_ref ? 2'd2 : {1'b0, tw_we};
+  wire [1:0] bank = (do_t) ? 2'd1 : 2'd0;
+  wire [10:0] row = do_t ? ta_m[20:10] : {6'b0, c_addr[14:10]};
+  wire [7:0] col = do_t ? ta_m[9:2] : c_addr[9:2];
+  wire [1:0] lane = do_t ? ta_m[1:0] : c_addr[1:0];
+  wire [7:0] wbyte = do_t ? tw_m : c_wd;
+  assign dbg_slot = s_pend; assign dbg_slot_lost = s_pend && !idle;             // bench figures: a slot, and a slot that found the engine busy
+  assign dbg_rd_load = rvalid && own == 3'd0;
+  always @(posedge clk_sd) begin
+    rd_d <= rq_rd; wr_d <= rq_wr; slot_d <= slot_m;
+    s_pend <= free_m || (slot_m && !slot_d);
+    if (rst) begin c_pend <= 1'b0; end
+    else begin
+      if (rq_rd && !rd_d) begin c_pend <= 1'b1; c_wr <= 1'b0; c_addr <= addr_m; rd_ok <= 1'b0; end
+      if (rq_wr && !wr_d) begin c_pend <= 1'b1; c_wr <= 1'b1; c_addr <= addr_m; c_wd <= wd_m; end
+      if (go) begin
+        own <= cpu_go ? (c_wr ? 3'd1 : 3'd0) : do_ref ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
+        if (cpu_go) c_pend <= 1'b0;
+        if (do_t) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end
+      end
+      if (rvalid) begin
+        if (own == 3'd0) begin rd_q <= rdata[8 * c_addr[1:0] +: 8]; rd_ok <= 1'b1; end
+        if (own == 3'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
+      end
+    end
+  end
+  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte),
+    .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
+    .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
+endmodule

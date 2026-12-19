@@ -1,0 +1,22 @@
+// Ours (F5 part 1), MIT. Simulation top of the SDRAM bench: ts_sdram_port with the SDRAM model (fpga/sim/sd_model.v, F-34's defaults) on the two clocks of fpga/sim/board/harness.h.
+// The pins go to the model through the same tri-state mux as fpga/sim/sd_sim_top.v; the command bus is brought out so the bench can log it (the power-up test).
+module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
+  input clk_sd, input clk_mach, input clk_pix,
+  input rst_sd_n, input mrst, input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q,
+  input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output t_done, output [7:0] t_q,
+  output ready_m, output [31:0] cnt_rd, output [31:0] cnt_wr, output [31:0] cnt_ref, output [15:0] gap_max, output [15:0] late_cnt, input gap_clr,
+  output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
+  output cs_n, output ras_n, output cas_n, output we_n, output [10:0] a, output [1:0] ba, output [3:0] dqm,
+  input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
+  output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output inited);
+  wire [31:0] dq_o, dq_oen, mdq; wire [2:0] mcl, mbl;
+  wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
+  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q),
+    .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
+    .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
+    .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus));
+  // the model's phase inputs: the chip is read at phase window "all good" (m_wlo 0 to m_whi 15), tRCD and tRP at F-34's figures (3), no aged rows (the default: m_atrcd = m_trcd)
+  sd_model model(.clk(clk_sd), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_i(dq_bus), .dq_o(mdq),
+    .m_trcd(4'd3), .m_trp(4'd3), .m_atrcd(4'd3), .m_atrp(4'd3), .m_dly(2'd0), .m_wlo(4'd0), .m_whi(4'd15), .m_wrap(1'b0), .m_hole(5'd16), .m_badb(1'b0), .ph(6'd0), .psda(4'd0),
+    .fault_en(fault_en), .fault_addr(fault_addr), .fault_mask(fault_mask), .viol(viol), .viol_mask(viol_mask), .nref(nref), .max_gap(max_gap), .mode_cl(mcl), .mode_bl(mbl), .inited(inited));
+endmodule

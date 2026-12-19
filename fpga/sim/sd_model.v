@@ -20,11 +20,12 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
   reg [3:0] open_b = 0; reg [10:0] brow [0:3]; reg [31:0] t_act [0:3]; reg [31:0] t_pre [0:3]; reg [31:0] t_wr [0:3];
   reg pv [0:15]; reg [31:0] pd [0:15];
   reg [31:0] r_act [0:8191]; reg r_v [0:8191]; reg [3:0] ag_b = 0; reg aged;     // the last ACTIVE of each row of each bank, and whether this bank's open row was aged when it was opened
+  reg [3:0] ap_v = 0; reg [31:0] ap_t [0:3];       // auto-precharge pending per bank, and the clock it happens at
   reg seen_pre = 0; reg [3:0] nrefi = 0; reg first_cmd_seen = 0; reg [31:0] gapchk;
   wire good_phase = (m_wrap ? (psda >= m_wlo || psda <= m_whi) : (psda >= m_wlo && psda <= m_whi)) && ({1'b0, psda} != m_hole);
   integer i, k, n; reg [20:0] w; reg [31:0] dat; reg bad; reg [2:0] bl_n;
   initial begin viol = 0; viol_mask = 0; nref = 0; max_gap = 0; mode_cl = 3'd3; mode_bl = 3'd0; inited = 0; dq_o = 0;
-    for (i = 0; i < 4; i = i + 1) begin t_act[i] = 0; t_pre[i] = 0; t_wr[i] = 0; brow[i] = 0; end
+    for (i = 0; i < 4; i = i + 1) begin t_act[i] = 0; t_pre[i] = 0; t_wr[i] = 0; brow[i] = 0; ap_t[i] = 0; end
     for (i = 0; i < 16; i = i + 1) begin pv[i] = 0; pd[i] = 0; end
     for (i = 0; i < 8192; i = i + 1) begin r_act[i] = 0; r_v[i] = 0; end end
   task flag(input integer bit_n); begin
@@ -34,6 +35,7 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
     viol <= viol + 32'd1; viol_mask <= viol_mask | (16'd1 << bit_n); end endtask
   always @(posedge clk) begin
     now <= now + 32'd1;
+    for (i = 0; i < 4; i = i + 1) if (ap_v[i] && now >= ap_t[i]) begin open_b[i] <= 1'b0; t_pre[i] <= ap_t[i]; ap_v[i] <= 1'b0; end      // an auto-precharge that is due
     // data out: shift the pipeline, then the READs of this edge add to it
     dq_o <= pv[1] ? pd[1] : 32'd0;
     for (i = 0; i < 15; i = i + 1) begin pv[i] <= pv[i+1]; pd[i] <= pd[i+1]; end
@@ -75,6 +77,9 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
               pv[n] <= 1'b1; pd[n] <= dat;
             end
           end
+          // READ or WRITE with auto-precharge (A10 = 1; F5, decision F-46: every access of the machine's controller is closed-page): the chip closes the bank itself, at the later of tRAS after
+          // its ACTIVE and (a read) the next clock or (a write) tWR after the command, and the bank is then precharged as by a PRECHARGE at that clock (t_pre, for the next ACTIVE's tRP).
+          if (a[10] && !bad) begin ap_v[ba] <= 1'b1; ap_t[ba] <= (t_act[ba] + TRAS_MIN > now + (we_n ? 1 : TWR_MIN)) ? t_act[ba] + TRAS_MIN : now + (we_n ? 1 : TWR_MIN); end
         end
         3'b010: begin   // PRECHARGE
           for (i = 0; i < 4; i = i + 1) if ((a[10] || ba == i) && open_b[i]) begin

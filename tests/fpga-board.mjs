@@ -1,6 +1,8 @@
 // F5 (fpga/F5_BRIEF.md): the stock machine on the Tang Nano 20K. One file, one part a unit: node tests/fpga-board.mjs <gen | sdram | mem | memmix | video | keys | audio | report | tape | tapeplay | top | boot | programs>
 // (a part is added here when it is built). Exit 77 when the HDL tools are missing, for the parts that need them.
 //
+// sdram (Verilator, about 10 s warm): the SDRAM port and controller (fpga/rtl/board/ts_sdram*.v) on fpga/sim/sd_model.v with F-34's defaults, two clocks (fpga/sim/board/sdram_bench.cpp): a CPU model at 1x for
+// 200,000 T-states with the machine edge on each of the 4 SDRAM edges, the second user's 4,096 accesses of bank 1 at the same time, a machine-reset window; byte lanes; a planted fault; the power-up commands.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -15,9 +17,12 @@ import { makeRoms, HOME_BYTES, EXROM_BYTES } from '../fpga/build/roms.mjs';
 import { makeTable, keysFrom, USAGES, TABLE_SIZE, tableHex } from '../fpga/gen-keys.mjs';
 import { paletteHex, reportTemplate, REPORT_LINES, SET_LINE, LINE_WIDTH, CST_FILE, PHASE_FILE, phaseText } from '../fpga/gen-board.mjs';
 import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText } from '../fpga/boards/tangnano20k/pins.mjs';
+import { spawnSync } from 'node:child_process';
+import { have } from '../fpga/tools.mjs';
+import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen'];
+const PARTS = ['gen', 'sdram'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -133,6 +138,60 @@ if (part === 'gen') {
   const short = lines.slice(); short[2] = short[2].slice(1);
   if (!lineProblems(short).length) fail('planted short report line not found');
   console.log('report template: ' + REPORT_LINES.length + ' lines of ' + LINE_WIDTH + ' characters, ' + tp.fields.length + ' fields, set line ' + SET_LINE.length + ' characters; planted short line found');
+}
+if (part === 'sdram') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const tb = Date.now();
+  const b = await buildBoardBench({ name: 'sdram', top: 'sdram_top', files: ['fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'], cpp: 'fpga/sim/board/sdram_bench.cpp' });
+  console.log('sdram bench ' + (b.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now();
+  const bench = (args) => { const r = spawnSync(b.exe, args.map(String), { cwd: ROOT, encoding: 'utf8' }); const o = {}; for (const l of r.stdout.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) o[m[1]] = m[2]; } return { status: r.status, out: r.stdout, o }; };
+  const n = (r, k) => Number(r.o[k]);
+  const T = 200000, SECOND = 4096;
+  // 1 and 2: the CPU model for 200,000 T-states with the machine edge on each of the 4 SDRAM edges, the second user at the same time, a machine reset in the middle
+  const loads = [];
+  for (let e = 0; e < 4; e++) {
+    const r = bench([T, 10 + e, e, '--second', SECOND, '--mrst-at', 100000, '--mrst-len', 3600]);
+    const tag = 'edge ' + e + ': ';
+    if (r.status !== 0) fail(tag + 'bench exit ' + r.status + ':\n' + r.out.split('\n').slice(0, 12).join('\n'));
+    if (n(r, 'errors') !== 0) fail(tag + n(r, 'errors') + ' wrong bytes');
+    if (n(r, 'late') !== 0) fail(tag + 'LATE ' + r.o.late);
+    if (n(r, 'viol') !== 0 || n(r, 'inited') !== 1) fail(tag + 'the model reported violations ' + r.o.viol + ' (mask ' + r.o.viol_mask + ') or never started');
+    if (n(r, 'read_load_clock_min') !== n(r, 'read_load_clock_max') || n(r, 'read_load_clock_max') > 23) fail(tag + 'the read byte arrives at clock ' + r.o.read_load_clock_min + ' to ' + r.o.read_load_clock_max + ' (must be one clock, at most 23)');
+    if (n(r, 'model_max_gap') >= 1757 || n(r, 'port_gap_max') >= 1757) fail(tag + 'refresh gap ' + r.o.model_max_gap + ' / ' + r.o.port_gap_max + ' reaches 1757');
+    if (n(r, 'second_done') !== SECOND || n(r, 'second_errors') !== 0) fail(tag + 'second user: ' + r.o.second_done + ' done, ' + r.o.second_errors + ' wrong');
+    if (n(r, 'reads') < 10000 || n(r, 'writes') < 3000) fail(tag + 'too little traffic: ' + r.o.reads + ' reads, ' + r.o.writes + ' writes');
+    if (n(r, 'cnt_rd') !== n(r, 'reads') || n(r, 'cnt_wr') !== n(r, 'writes')) fail(tag + 'the port counted ' + r.o.cnt_rd + ' reads and ' + r.o.cnt_wr + ' writes, the bench sent ' + r.o.reads + ' and ' + r.o.writes);
+    const want = Math.floor(n(r, 'sd_clocks') / 640 * 0.9);
+    if (n(r, 'model_nref') < want) fail(tag + 'too few refreshes: ' + r.o.model_nref);
+    loads.push(n(r, 'read_load_clock_max'));
+    console.log(tag + r.o.tstates + ' T-states, ' + r.o.reads + ' reads, ' + r.o.writes + ' writes, ' + r.o.rom_reads + ' ROM reads ignored, 0 wrong bytes; read byte in rd_q at SDRAM clock ' + r.o.read_load_clock_max + ' of the T-state (every read), ram_q at 24; LATE ' + r.o.late +
+      '; model violations ' + r.o.viol + '; refresh gap model ' + r.o.model_max_gap + ' port ' + r.o.port_gap_max + ' (limit 1757), ' + r.o.model_nref + ' refreshes; slots ' + r.o.slots + ', lost ' + r.o.slots_lost + ', longest run lost ' + r.o.slot_lost_run_max +
+      '; second user ' + r.o.second_done + ' of ' + SECOND + ' right');
+    if (e === 0) {
+      // the second user's traffic must not move the CPU's read clock: the same run without it
+      const q = bench([T, 10, 0]);
+      if (n(q, 'read_load_clock_min') !== n(r, 'read_load_clock_min') || n(q, 'read_load_clock_max') !== n(r, 'read_load_clock_max')) fail('the second user moved the CPU read clock: ' + q.o.read_load_clock_min + '-' + q.o.read_load_clock_max + ' alone, ' + r.o.read_load_clock_min + '-' + r.o.read_load_clock_max + ' with it');
+      else console.log('CPU reads alone (no second user): the same SDRAM clock ' + q.o.read_load_clock_max + ' in every read');
+    }
+    if (e === 0) {                 // 5. power-up (the log of the first run)
+      const first = (k) => (r.o['cmd' + k] ?? '');
+      const clk = (s) => Number(/@(\d+)/.exec(s)?.[1]);
+      if (n(r, 'powerup_commands_before_22500') !== 0) fail('a command before 22,500 clocks');
+      if (!first(0).startsWith('PRECHARGE') || !first(0).includes('a=0x400') || clk(first(0)) < 22500) fail('first command is not PRECHARGE ALL at 22,500 or later: ' + first(0));
+      if (!first(1).startsWith('REFRESH') || !first(2).startsWith('REFRESH') || !first(3).startsWith('MODE') || !first(3).includes('a=0x30')) fail('power-up sequence is not precharge all, 2 refreshes, mode register CL 3 BL 1: ' + [0, 1, 2, 3].map(first).join(', '));
+      console.log('power-up: ' + [0, 1, 2, 3].map(first).join(', ') + '; no command (only NOP) before 22,500 clocks');
+    }
+  }
+  // 3. byte lanes: 500 words, each byte written alone and all four read back
+  { const r = bench([100000, 77, 2, '--lanes', 500]);
+    if (r.status !== 0 || n(r, 'errors') !== 0 || n(r, 'writes') !== 2000 || n(r, 'reads') !== 8000) fail('byte lanes: exit ' + r.status + ', errors ' + r.o.errors + ', ' + r.o.writes + ' writes, ' + r.o.reads + ' reads');
+    else console.log('byte lanes: 500 words, 2,000 single-byte writes, 8,000 reads, 0 wrong (the other three bytes of each word unchanged: DQM)'); }
+  // 4. planted: the model flips one bit of one word on every read; the bench must find that byte
+  { const r = bench([20000, 5, 1, '--plant', 0x23]);
+    if (r.status !== 1 || n(r, 'errors') < 1 || r.o.first_error_offset !== r.o.plant_offset) fail('planted data error: exit ' + r.status + ', errors ' + r.o.errors + ', first at ' + r.o.first_error_offset + ', planted ' + r.o.plant_offset);
+    else console.log('planted: a flipped bit at offset ' + r.o.plant_offset + ' found there (' + r.o.errors + ' wrong reads, exit 1, as expected)'); }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 process.exit(failed ? 1 : 0);
