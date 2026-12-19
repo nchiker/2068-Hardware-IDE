@@ -178,6 +178,9 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
 - A separate test-pattern design for B2, and a separate SDRAM tester for B3, each reporting on screen.
 - Check: all three build and meet timing. `figures/tangnano20k.md`. Not loaded into a board.
 
+### F6. Sound over the HDMI cable (added 2026-12-19, owner)
+- The owner reversed F-19 question 2: sound through the monitor or TV is wanted (end users own one; the board's speaker socket is a 1.25 mm 2-pin). **Spec: `F6_BRIEF.md` (Opus, decision F-52).** Our own data-island encoder beside the unchanged I2S amplifier path, 44.1 kHz 16-bit stereo, N 6272 / CTS 31,360, the machine's own 896 x 524 raster with VIC 0, three test-pattern bitstreams with a tone as screen controls, a report line, one owner listening sitting. Two Opus reviews as every step.
+
 ## 6. Steps with the board (when it arrives)
 Each says exactly what the owner does and what they should see.
 

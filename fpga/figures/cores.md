@@ -117,6 +117,17 @@ Clones are in `~/fpga-src/hdmi-candidates/`.
 - The sipeed example's DVI TX is a closed Gowin netlist: unusable.
 - **Fallback:** our own DVI-only encoder, about 150 to 250 lines, no audio.
 
+### hdl-util/hdmi measured (F-52, 2026-12-19; V: Gowin 1.9.11.03, one run each, one seed)
+Built **once each** from the clone (commit `517e214`, MIT OR Apache-2.0; read only, not vendored, none of its scripts run): the ten `src/*.sv` files copied to `~/fpga-src/work/hdmihu/src` with one line, `` `define GW_IDE ``, put in front of `serializer.sv` (its Gowin branch: three OSER10; the Gowin scripts have no define option), our wrapper `src/w_hdmi_hu.sv` (inputs from a shift register, `cx`, `cy` XOR-reduced to one pin), constraints `src/hdmihu.cst`, `scripts/hdmihu_gowin.sdc` (pixel clock 28.224 MHz, x5 clock, an audio clock), scripts `scripts/hdmihu_a_gowin.tcl` and `hdmihu_d_gowin.tcl`. Parameters: `VIDEO_ID_CODE` 1 (640 x 480 in 800 x 525), `AUDIO_RATE` 44100, `AUDIO_BIT_WIDTH` 16, `VIDEO_REFRESH_RATE` 60.0. Placed and routed; 0 block RAM in both.
+
+| Build | Logic cells (LUT + ALU) | Registers | Block RAM | Fmax of the pixel clock (asked 28.224) |
+|---|---|---|---|---|
+| `w_hdmi_hu_a`: true HDMI (data islands, ACR, audio sample packets, AVI, audio and SPD InfoFrames) | 1,116 (1,035 + 81) | 690 | 0 | 88.0 MHz (15 levels) |
+| `w_hdmi_hu_d`: the same module with `DVI_OUTPUT` 1 (video only) | 307 (252 + 55) | 116 | 0 | 77.3 MHz |
+| **Difference: the cost of HDMI signalling with 2-channel sound** | **809** | **574** | **0** | |
+
+The wrapper is the same in both and cancels in the difference. About 384 of the 574 registers are its two four-sample buffers of two 24-bit words (`audio_sample_word_buffer [1:0][3:0][1:0]`, read in `packet_picker.sv`), which a design that takes 16-bit samples from a 4-entry FIFO does not need (I: from the source, not isolated by a run). Gowin warns 15 times (undriven entries of its 256-entry packet tables, `EX1998`; initialised output ports, `EX2478`; the constant InfoFrame modules flattened, `NL0002`); it builds and meets timing. Its README still lists Gowin as work in progress; this run shows it builds for our chip, not that it works on a screen (U). For comparison, Spirkov's packet encoder (excluded, F-6) is 541 LUT inside NextNano (above).
+
 ## Not measured
 - The Next's T80N and a plain T80 were not compared on one flow beyond the figures above. T80 variants (T80a/T80pa) not built.
 - The open-flow SDRAM figures were not rerun after the wrapper's ports were renamed (see above).
