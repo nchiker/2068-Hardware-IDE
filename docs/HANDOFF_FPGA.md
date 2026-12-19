@@ -14,16 +14,16 @@ Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's 
 
 ## Open items (owner not needed unless noted)
 1. **Not done from the plan's flow:** F1 had one Opus review (the end one); no mid-step review. Fine to move on.
-2. **HDMI encoder:** candidate hdl-util/hdmi (MIT or Apache-2.0, commit 517e214), with nestang's Nano 20K wrapper as a guide; 896 x 524 at 28.224 MHz needs one new timing case; nothing synthesised. Opus decides at F2's decision point; the owner confirms in plain words. Fallback: our own DVI-only encoder (150-250 lines, no audio).
-3. **T80 (F2 measured 2026-12-18; end-review fixes and the decision point pending):** vendored in `fpga/vendor/t80`; measured against our Z80 in `fpga/figures/t80-differences.md` (summary) and `t80-vectors.md` (data). Differences: MEMPTR, IORQ in two T-states where the vectors have one (real chip unknown), DD/FD 13/1B bug (acts on the whole BC pair), LD A,I latch; ZEXDOC/ZEXALL: 64 of 67 tests whole and OK, 3 reduced and compared only with our Z80. `Really_Wait` checked: the SCLD gates the clock, the clock-enable stall test passes. The 632 against 411 registers is explained (`cores.md`, "Register gap"). The 2026 fixes remain AI-assisted without their own licence grant (F-6 audit). **Next: Opus's decision point (reuse list, HDMI encoder), then F3.**
+2. **Reuse list (F-19, Opus recommendation, awaiting the owner; `docs/OWNER_QUESTIONS.md`):** T80 as it is; our own SDRAM controller grown from the tester's engine (NextNano's is the fallback); JT49; keep our own DVI encoder (ran on the board in B2); no sound over HDMI yet. hdl-util/hdmi stays a candidate only if sound over HDMI is wanted.
+3. **T80 (F2 done 2026-12-18, review fixed):** vendored in `fpga/vendor/t80`; measured against our Z80 in `fpga/figures/t80-differences.md` (summary) and `t80-vectors.md` (data). Differences: MEMPTR, IORQ in two T-states where the vectors have one (real chip unknown), DD/FD 13/1B bug (acts on the whole BC pair), LD A,I latch; ZEXDOC/ZEXALL: 64 of 67 tests whole and OK, 3 reduced and compared only with our Z80. `Really_Wait` checked: the SCLD gates the clock, the clock-enable stall test passes. The 632 against 411 registers is explained (`cores.md`, "Register gap"). The 2026 fixes remain AI-assisted without their own licence grant (F-6 audit). **Next: Opus's decision point (reuse list, HDMI encoder), then F3.**
 4. Open-flow SDRAM figures come from the old wrapper and were not rerun. Wrapper cost is not subtracted from any figure. All placements are one seed.
 5. Nothing is vendored, no CREDITS.md rows added yet (add rows only when files are copied into `fpga/vendor/`).
 6. The matrix pins (from NextNano's README) must be checked against our own pinout in F5.
 
 ## Next
-1. F1b and F2 are done (see STATUS). Slow F2 units run by name: `node tests/run.mjs fpga-t80-vectors` (about 5 min) and `fpga-t80-zex` (about 3 hours for both programs; `node tests/fpga-t80-zex.mjs zexall` for one).
-2. The F2 decision point (reuse list, HDMI encoder): Opus, then the owner confirms in plain words.
-3. Then F3 trace compare, F4 stock SCLD and memory in HDL, F5 board design. B1-B4 wait for the board (Tang Nano 20K, expected about 2027-01-08; see `docs/FPGA_BOARD_CHECK.md`).
+1. F1, F1b, F2 and F3 are done (see STATUS; F3: `fpga/figures/trace.md`, `fpga/F3_BRIEF.md`, decisions F-20 to F-24). B2 partly done on the board (see `fpga/figures/test-pattern.md`). B3 (SDRAM tester) is ready to load. Slow units run by name: `node tests/run.mjs fpga-t80-vectors` (about 5 min), `fpga-t80-zex` (about 3 hours), `fpga-trace-boot` (24 s).
+2. The owner answers `docs/OWNER_QUESTIONS.md`. Fable decides the machine clock scheme (F-9) before F5, after B3.
+3. F4: stock SCLD and memory in HDL, simulation only (brief: `fpga/F4_BRIEF.md` if it exists). Then F5 board design, B4 stock 2068 at 1x. Later: the DD/FD INC DE patch for T80 as its own part.
 Run flow per step: one builder runs the parts straight through, commits and pushes each part (own paths only), two Opus reviews, docs at the end; two strikes then the ladder (`fpga/stuck/`).
 
 ## Environment notes
