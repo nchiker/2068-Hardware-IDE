@@ -245,6 +245,8 @@ const TESTS = {
   'z80-own': test(CORE),
   // The FPGA parts (fpga/PLAN.md F1b). They need Verilator (fpga/tools.mjs finds it) and exit 77 when it is missing.
   'fpga-tp': test(['fpga/rtl', 'fpga/sim/tp_bench.cpp', 'fpga/sim/tmds_bench.cpp', 'fpga/sim/tp-golden.json', 'fpga/modes.mjs', 'fpga/gen.mjs', 'fpga/boards', 'fpga/tools.lock']),
+  // F-37 clock tests (tpc_top: modes 5 and 6): the frequency counter, lock-lost count, text rows and serial report against model clocks.
+  'fpga-clk': test(['fpga/rtl', 'fpga/sim/clk_bench.cpp', 'fpga/sim/bcd_bench.cpp', 'fpga/boards', 'fpga/modes.mjs', 'fpga/gen.mjs', 'fpga/tools.lock']),
   'fpga-sdram': test(['fpga/rtl', 'fpga/sim/sd_bench.cpp', 'fpga/sim/sd-golden.json', 'fpga/sim/sd_model.v', 'fpga/sim/sd_sim_top.v', 'fpga/boards', 'fpga/tools.lock']),
   // F2 (fpga/PLAN.md): T80 against our Z80. The bench build and a few vector files and interrupt scenarios (needs Yosys with the GHDL plugin and Verilator);
   // the whole vector set and ZEXDOC/ZEXALL are step-end (slow). The vector files come from `node tools/fetch-vectors.mjs` (test-data/, not tracked).

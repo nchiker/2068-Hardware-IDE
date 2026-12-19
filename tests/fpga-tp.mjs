@@ -24,7 +24,7 @@ for (const m of MODES) if (m.pll2) {
 }
 const OUT = ROOT + 'out/fpga/tp/';
 mkdirSync(OUT, { recursive: true });
-const RTL = ['tp_core.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v'].map((f) => ROOT + 'fpga/rtl/' + f);
+const RTL = ['tp_core.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v', 'tp_clk.v', 'ts_meas.v'].map((f) => ROOT + 'fpga/rtl/' + f);
 const run = (cmd, args, opts = {}) => new Promise((done) => {
   const c = spawn(cmd, args, { env: env(), cwd: ROOT, ...opts }); let out = '';
   c.stdout.on('data', (d) => out += d); c.stderr.on('data', (d) => out += d);

@@ -1,7 +1,9 @@
 // Builds one design for the Tang Nano 20K once (F1b, ours, MIT). Not a test: it is the synthesis step of a part.
 //   node fpga/build/build.mjs tp 0           test pattern, mode 0..4 (4: both rPLLs in a row, 28.224 MHz)
 //   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
+//   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs sd             SDRAM tester
+//   node fpga/build/build.mjs sd x           the same with its clock from pin 10 x 4 = 112.896 MHz (tester X, F-37; define SD_X)
 // Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
 // Prints one line of figures per tool. Nothing is loaded into a board.
 "use strict";
@@ -15,18 +17,21 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const [design, modeArg, ...flags] = process.argv.slice(2);
 const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
-const NAME = design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : 'sd';
+const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
+const SDX = design === 'sd' && modeArg === 'x';
+const NAME = design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
+const TPFILES = [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v'];
 const files = design === 'tp'
-  ? [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'tp_top.v']
+  ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
-const TOP = design === 'tp' ? 'tp_top' : 'sd_top';
-const CST = B + (design === 'tp' ? 'tp.cst' : 'sd.cst');
+const TOP = design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
+const CST = B + (design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = design === 'tp' ? ['TP_MODE=' + mode] : [];
+const defs = design === 'tp' ? ['TP_MODE=' + mode] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
@@ -46,7 +51,17 @@ const log = (...a) => console.log(...a);
 
 // the clocks for the timing file, from the mode table
 let sdc;
-if (design === 'tp') {
+if (CLKTEST) {
+  // the four clock groups do not talk to each other except through the registers ts_fcount and ts_xsamp describe: asynchronous
+  const d = derive(MODES[mode]);
+  sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]
+${mode === 5 ? `create_clock -name clk_ms -period ${(1000 / 28.224).toFixed(3)} [get_ports {clk_ms}]\n` : ''}create_clock -name clk_a -period ${(1000 / d.aMHz).toFixed(3)} [get_pins {m${mode}.u_pll_a/CLKOUT}]
+create_clock -name clk_mach -period ${(1000 / d.machMHz).toFixed(3)} [get_pins {m${mode}.u_pll_a/CLKOUTD}]
+create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins {b${mode}.u_pll_b/CLKOUT}]
+create_clock -name clk_pix -period ${(1000 / d.pixMHz).toFixed(3)} [get_pins {u_div/CLKOUT}]
+set_clock_groups -asynchronous -group [get_clocks {clk27}] ${mode === 5 ? '-group [get_clocks {clk_ms}] ' : ''}-group [get_clocks {clk_a clk_mach}] -group [get_clocks {clk_pix clk_ser}]
+`;
+} else if (design === 'tp') {
   const d = derive(MODES[mode]);
   sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]
 ${MODES[mode].pll2 ? `create_clock -name clk_mid -period ${(1000 / d.midMHz).toFixed(3)} [get_pins {u_pll/CLKOUT}]
@@ -54,7 +69,7 @@ create_clock -name clk_ser -period ${(1000 / d.serialMHz).toFixed(3)} [get_pins 
 create_clock -name clk_pix -period ${(1000 / d.pixMHz).toFixed(3)} [get_pins {u_div/CLKOUT}]
 `;
 } else {
-  sdc = readFileSync(B + 'sd.sdc', 'utf8');
+  sdc = readFileSync(B + (SDX ? 'sdx.sdc' : 'sd.sdc'), 'utf8');
 }
 writeFileSync(OUT + 'c.sdc', sdc);
 
