@@ -94,6 +94,7 @@ HA = active width, HT = total. "nact" = the next line is active: `vc < VA - 1 ||
 | hc | Period | ch0 | ch1 | ch2 |
 |---|---|---|---|---|
 | 0 .. HA-1 on active lines | video data | `ts_tmds` (blue, d, syncs) | `ts_tmds` (green) | `ts_tmds` (red) |
+| 0 .. HA-1 on blank lines (not active) | control | {vs,hs} | 00 | 00 |
 | HA .. HA+3 | control | {c1,c0} = {vs,hs} | 00 | 00 |
 | HA+4 .. HA+11 | data-island preamble | {vs,hs} | c0 = 1, c1 = 0 | c0 = 1, c1 = 0 |
 | HA+12, HA+13 | island leading guard | TERC4 {1,1,vs,hs} | 0b0100110011 | 0b0100110011 |
@@ -103,12 +104,13 @@ HA = active width, HT = total. "nact" = the next line is active: `vc < VA - 1 ||
 | HT-10 .. HT-3, only if nact | video preamble | {vs,hs} | c0 = 1, c1 = 0 | 00 |
 | HT-2, HT-1, only if nact | video leading guard | 0b1011001100 | 0b0100110011 | 0b1011001100 |
 Rules: D3 = 0 only on the island's first packet character (s = 0, k = 0), 1 on all others (Figure 5-3). TERC4 {a,b,c,d} means D3 = a, D2 = b, D1 = c, D0 = d.
-"vs, hs" are the wire levels (after polarity) of that clock. A raster needs HT - HA >= 126 (checked at elaboration: the module stops with `$fatal` if not).
-Islands overlap the horizontal sync pulse in the machine's raster (island 654-751, sync 696-791): allowed, HSYNC travels in ch0 D0 (D). Each line then has a
+"vs, hs" are the wire levels (after polarity) of that clock. A raster needs HT - HA >= 126 (checked at elaboration by a generate-if that instantiates an undefined module when it fails, so the build stops; no `$fatal`).
+Islands overlap the horizontal sync pulse in the machine's raster (island 652-751 with its guard bands, sync 696-791): allowed, HSYNC travels in ch0 D0 (D). Each line then has a
 control period of 12 before the island, at least 134 after it in the machine's raster (so every line also holds an Extended Control Period), and 12 before
 active (C). The machine: HA 640, HT 896, VA 480, VT 524; test pattern mode 2: 640 / 800 / 480 / 525; mode 3: 720 / 858 / 480 / 525; mode 5: as the machine.
 
 ### 4.2 What each slot carries (the packet is chosen and latched at hc = HA+13+32s, one clock before it starts)
+- **Which samples count (the rule for the FIFO):** a strobe at clock t counts for packets chosen at any later clock (t+1 or after), never for one chosen at t or before; the bench writes each strobe's (frame, vc, hc) to a list and the JS uses that list to say which samples each packet may hold (k = min(count, 4), oldest first).
 - **Slot 0: an Audio Sample Packet** with k = min(FIFO count, 4) samples, oldest first in subpackets 0..k-1. If k = 0: a null packet, and the underrun count
   goes up by 1. (In the machine 1 or 2 samples arrive per line, 7 in every 5 lines, so k is never 0: C.)
 - **Slot 1: an ACR packet** on lines where the line counter `acr_ln` is 0, else null. `acr_ln` counts 0..34 and wraps, advanced at hc = HT-1 of every line,
@@ -181,11 +183,10 @@ counters live in `clk_pix` and reach the report the way SLIP does.
 ### Part 0. The JS reference (no RTL)
 `fpga/hdmi-ref.mjs` exports: `packetBytes(kind, args)` (null, ACR, audio, AVI, AIF as 3 + 28 bytes), `bch(bits)` by polynomial long division,
 `terc4(nibble)` from its own copy of the table typed from section 4.6, `expectedLine(params, vc, packets)` (the 3 x HT words of one line from section 4.1),
-`decode(words)` (classifies every character: the 4 control tokens, the two guard bands, TERC4, video; returns periods, packets with their bytes and a syndrome
+`decode(words)` (a state machine driven by the 8-character preamble, never a word-by-word sort: TERC4 0x8 equals the video guard band word on channels 0 and 2, and the island guard word equals the video guard word on channel 1, so a character is read by the period the preamble announced; it classifies the 4 control tokens, the two guard bands, TERC4, video; returns periods, packets with their bytes and a syndrome
 check, video pixels by the DVI algorithm). **Unit `fpga-hdmi-ref`** (Node, a few seconds): the eight hand vectors of 4.5 and the four checksums of 4.3; every TERC4
 code distinct, none equal to a control token, each with at most 5 transitions (HDMI 5.2.1.2, p. 79); `decode(expectedLine(...))` gives back the packets it was
-given for 1,000 random packets; **planted:** one flipped bit in a packet makes the syndrome check fail at that packet and block, and a wrong TERC4 entry
-(4 and 5 swapped in a copy) makes the round trip fail.
+given for 1,000 random packets; **planted:** one flipped bit in a packet makes the syndrome check fail at that packet and block; a wrong TERC4 entry (4 and 5 swapped in the encoder's copy of the table only, the decoder keeping the true one) makes the round trip fail; an AVI InfoFrame with its checksum off by one makes the checksum check fail.
 
 ### Part 1. `ts_hdmi` alone
 Ports: `clk, rst, hc[11:0], vc[11:0], de, hs, vs, rgb[23:0], smp_stb, smp_l[15:0], smp_r[15:0]`; outputs `tmds_r, tmds_g, tmds_b` and running totals `n_smp`,
@@ -193,16 +194,16 @@ Ports: `clk, rst, hc[11:0], vc[11:0], de, hs, vs, rgb[23:0], smp_stb, smp_l[15:0
 **Unit `fpga-hdmi`** (Verilator bench `fpga/sim/hdmi/hdmi_bench.cpp` with the machine raster: its own counters as `ts_doubler`'s, wire-level negative syncs, a
 colour pattern, a strobe every 640 clocks with samples left = n, right = 0x8000 ^ n for sample n; 3 whole frames; the bench writes every 10-bit word of the three
 channels to a file; the Node side decodes with part 0 only):
-1. Every word equals `expectedLine` for its line (the reference is fed the same sample sequence and applies 4.2 itself); the first difference is printed
+1. Every word equals `expectedLine` for its line (the reference is fed the bench's list of strobes (frame, vc, hc) and applies 4.2 itself, including the rule that a strobe at clock t counts for packets chosen at t+1 or later); the first difference is printed
    (line, hc, channel, expected, got) and fails the unit.
 2. From the decode alone: every control period >= 12 characters; an Extended Control Period (>= 32) on every line; every island 3 packets with both guard
    bands; every packet's 5 syndromes 0; AVI once a frame on line 480 with checksum 0 and VIC 0; Audio InfoFrame once a frame on line 481; ACR every 35 lines with
    N 6272 and CTS 31360; the audio samples come out in order, none lost or repeated, left and right as sent; B set exactly once every 192 frames; channel status
    bits as 4.4; parity even; UR 0, OV 0; in video periods the words equal those of three plain `ts_tmds` fed the same inputs in the bench (the picture path is
    unchanged).
-3. The same with modes 2 and 3's rasters and VIC (one frame each): items 1 and 2 hold (HT - HA 160 and 138).
+3. The same with modes 2 and 3's rasters and VIC (one frame each): items 1 and 2 hold (HT - HA 160 and 138), with CTS 28,000 for mode 2 and 30,000 for mode 3 (the fixed CTS 31,360 is for the machine mode only).
 4. **Planted:** a bench switch flips one bit of the ACR subpacket in frame 2: the unit must report the syndrome failure at that packet (and pass only because
-   it expects it); a second switch drops one strobe: the sample-order check must find the gap.
+   it expects it); a second switch drops one strobe: the sample-order check must find the gap; a third, bench-only `` `ifdef PLANT_ACR `` in `ts_hdmi` (compiled only for this run, absent from every build) flips one bit in the ACR packet; and an AVI checksum off by one (in the JS reference and in the bench's expectation) must be reported by the checksum check. The unit passes only because it expects each failure.
 **FPGA note.** In the FPGA: counters and compares, a 4 x 32 FIFO, a few hundred bits of packet registers, 5 ECC generators, three TERC4 tables of 16 x 10, a
 selector; all in `clk_pix`. Outside: the HDMI socket (already wired). Timing: 28.224 MHz (HU's whole HDMI reached 88.0 MHz alone, V). Unknown: screens.
 Guess: 600 to 900 cells, 0 block RAM (I; HU 809, V).
@@ -210,14 +211,13 @@ Guess: 600 to 900 cells, 0 block RAM (I; HU 809, V).
 ### Part 2. The crossing and the doubler with HDMI
 `ts_hdmi_xs`: in `clk_mach` a toggle `tg <= tg ^ frame_tick`; in `clk_pix` three registers on `tg`, `stb = s2 ^ s3`, and on `stb` the 16-bit `smp_o` is
 copied into a `clk_pix` register, presented with a one-clock `smp_stb` (left = right = that sample). `ts_doubler` with `HDMI = 1`: `hc`, `vc` delayed 2 clocks
-to the encoder stage, `ts_hdmi` (HA 640, HT 896, VA 480, VT 524, VIC 0, N 6272, CTS 31360) with `rst = !runp` in place of the three encoders. Add `smp_o` to
+to the encoder stage, `ts_hdmi` (HA 640, HT 896, VA 480, VT 524, VIC 0, N 6272, CTS 31360) with `rst` = a registered `!runp || !synced` in place of the three encoders (`synced` is a new output of the doubler: 1 once the first frame mark has set its counters after a load or a machine reset, 0 while they sit at (0,0), and `ts_hdmi` stays in reset until then, so `frame_tick` strobes before the first mark and after `mrp` fill nothing; the first packet is then chosen 649 clocks after the release and the first sample arrives within 643 clocks, so UR stays 0 and OV stays 0 after every boot and every reset; the bench checks both after a load and after a reset in the middle of a run). Add `smp_o` to
 `ts_audio`. Update the crossing list of `F5_BRIEF.md` section 3 with this one line (`clk_mach` -> `clk_pix`: the sample, held 640 clocks, with a toggle through
 two registers).
 **Unit `fpga-board-hdmi`** (the F5 video bench with the doubler at `HDMI = 1`, boot 3 frames and 2 of `modes`, `clk_pix` at phases 0, 3/8 and 7/8; the samples
 come from a bench counter in `clk_mach` every 640 clocks instead of `ts_audio`, through `ts_hdmi_xs`): the decoded frames equal the JS window frames with
 every row twice (as `fpga-board-video` test 1); SLIP 0; every sample arrives once, in order, at every phase; UR 0, OV 0; part 1's checks 2 on the stream.
-**Planted:** a bench switch makes the counter source change its sample 2 clocks after the toggle instead of with it, once: the integrity check must flag
-that sample (the unit passes only because it expects the failure). **`fpga-board-audio`
+**Planted:** a bench switch makes the counter source change its sample 8 clocks after the toggle instead of with it, once (a change 2 clocks after the toggle is still captured correctly at every phase, so it proves nothing): the sample taken is then n-1 repeated and sample n is missing, and the integrity check must flag both (the unit passes only because it expects the failure). **`fpga-board-audio`
 and `fpga-board-video` run once** (changed files) and pass unchanged.
 **Mid-step Opus review after part 2** (section 10).
 
@@ -227,9 +227,9 @@ and a 3-segment sequence counted in samples (SEG = 44,100, a parameter the bench
 samples (441 Hz), right 0; SEG to 1.5 SEG-1 silence; 1.5 SEG to 2.5 SEG-1 right = square of period 50 (882 Hz), left 0; 2.5 SEG to 3 SEG-1 silence; repeat.
 Per mode (one new field `hdmi` in `modes.mjs`; `gen.mjs` writes the macros): **mode 2:** NUM 7, DEN 4,000 (25.2 MHz), VIC 1, CTS 28,000; **mode 3:** NUM 49,
 DEN 30,000 (27.000 MHz), VIC 2, CTS 30,000; **mode 5:** NUM 1, DEN 640 (28.224 MHz), VIC 0, CTS 31,360; N 6272 in all (D: Table 7-2's 25.2 and 27 MHz
-rows; C for 28.224; each NUM / DEN gives exactly 44,100 a second: C). In modes 2 and 3 the text box gets one line `HDMI SOUND: LOW BEEP LEFT, HIGH RIGHT` in
+rows; C for 28.224; each NUM / DEN gives exactly 44,100 a second: C). Mode 3 note: VIC 2 is a CEA format, for which HDMI 6.6 says limited-range RGB, while the AVI of 4.3 sends full-range RGB with Q = 0 (default); a screen will clip blacks and whites in mode 3, so colours differ from the DVI build in mode 3: this is expected, and 9.2 tells the owner so (mode 3 stays in the controls, the first of the two choices). In modes 2 and 3 the text box gets one line `HDMI SOUND: LOW BEEP LEFT, HIGH RIGHT` in
 place of the first blank line (only with `--hdmi`); mode 5's clock rows stay as they are.
-**Unit `fpga-tp-hdmi`** (the `fpga-tp` bench with `HDMI = 1`, SEG = 441, modes 2, 3, 5, two frames each; at SEG 441 one whole tone sequence is 1,323 samples, about 1.8 frames): the decoded pictures hash to the `tp-golden.json` values of the same modes; part 1's checks 2 with each mode's VIC and CTS; the decoded
+**Unit `fpga-tp-hdmi`** (the `fpga-tp` bench with `HDMI = 1`, SEG = 440, modes 2, 3, 5, two frames each; SEG 441 would give fractional 661.5 and 1102.5 boundaries; at SEG 440 one whole tone sequence is 1,320 samples, about 1.8 frames; the square wave's first half-period is +8192): the decoded pictures hash to the `tp-golden.json` values of the same modes; part 1's checks 2 with each mode's VIC and CTS; the decoded
 samples equal the tone sequence computed in Node from the same rule; the strobe count over a whole number of DEN periods is exact. Planted: NUM 8 in mode 2
 must fail the sample-rate check.
 **Builds (one Gowin run each):** `node fpga/build/build.mjs tp 2 --hdmi`, `tp 3 --hdmi`, `tp 5 --hdmi`: 0 setup and 0 hold violations; logic cells and
@@ -281,7 +281,7 @@ Use a monitor with built-in speakers or a TV that plays sound from a laptop or c
 such a menu. The orchestrator loads four bitstreams in this order and the owner says for each: **picture yes/no, sound yes/no, which side, what the screen's
 info button says (resolution and Hz)**.
 1. `tp_m2_hdmi` (640 x 480, a standard mode): expect the test pattern and a low beep on the left, then a high beep on the right, every 3 seconds.
-2. `tp_m3_hdmi` (720 x 480, a standard mode): the same.
+2. `tp_m3_hdmi` (720 x 480, a standard mode): the same. Tell the owner first: the picture's colours may differ from the DVI build here (a CEA format is read as limited-range RGB, ours is full range, so blacks and whites may clip); this is expected, not a fault.
 3. `tp_m5_hdmi` (the machine's own timing): the same.
 4. `ts_hdmi` (the machine): the copyright screen; the orchestrator sends a tape with `node tools/fpga-tape.mjs out/programs/hangman/hangman.tap --play` and the
    owner should hear the loading tones from the screen's speakers (the board's own speaker, if one is fitted, plays too).
