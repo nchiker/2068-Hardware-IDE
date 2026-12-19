@@ -26,11 +26,8 @@ lap('JS trace: ' + w.rows + ' rows, ' + w.records + ' records, ' + Math.round(w.
 const b = spawnSync(TRACE_BENCH, [REL + 'bootfull', REL + 'bootfull-hdl'], { cwd: ROOT, encoding: 'utf8' });
 if (b.status !== 0) { console.log('FAIL: the bench exited ' + b.status + ': ' + b.stdout + b.stderr); process.exit(1); }
 lap(b.stdout.trim());
-// K5 is a candidate not yet approved (fpga/stuck/F3-1.md): the run asks for it; the first unknown difference without it is printed too
 const cmp = (...extra) => spawnSync('node', ['fpga/sim/trace/compare.mjs', REL + 'bootfull', REL + 'bootfull-hdl', ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
-const open = cmp();
-console.log('without K5: ' + (open.status === 0 ? 'MATCH' : open.stdout.split('\n').find((l) => l.startsWith('FIRST DIFFERENCE')) ?? open.stdout + open.stderr));
-const r = cmp('--candidate', 'K5');
+const r = cmp();
 console.log(r.stdout + r.stderr);
 lap('compare exit ' + r.status);
 if (r.status !== 0) { console.log('FAIL: the compare exited ' + r.status + ' (the files are kept in out/fpga/trace/bootfull*)'); process.exit(1); }

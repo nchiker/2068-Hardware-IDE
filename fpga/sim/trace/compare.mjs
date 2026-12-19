@@ -1,21 +1,19 @@
 // The compare (F3_BRIEF.md 5): reads a JS trace and an HDL trace and prints the first difference the way PLAN.md section 2 rule 1 says,
 // with the 20 rows before it and the registers of both sides, so that nobody reruns anything to find out what went wrong.
-//   node fpga/sim/trace/compare.mjs <js-prefix> <hdl-prefix> [--json FILE] [--candidate K5]
+//   node fpga/sim/trace/compare.mjs <js-prefix> <hdl-prefix> [--json FILE]
 // Exit codes: 0 equal to the end apart from known differences; 1 an unknown difference; 3 a known "stop" (the machines' states now differ);
 // 2 unreadable input or headers that disagree.
 "use strict";
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as F from './format.mjs';
-import { MASKS, KNOWN, CANDIDATES, isK1Step, isK3Step, isBitHlStep, isLdAIRStep } from './known.mjs';
+import { MASKS, KNOWN, isK1Step, isK3Step, isBitHlStep, isLdAIRStep } from './known.mjs';
 
 const H = F.HEADER_BYTES;
 const hex = (v, n = 4) => v.toString(16).padStart(n, '0');
 const ROW_KINDS = ['input', 'bus_addr', 'pins', 'bus_data'];
 
-export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } = {}) {
-  for (const id of candidates) if (!(id in CANDIDATES)) throw new Error('no candidate ' + id);
-  const on = (id) => CANDIDATES[id].approved || candidates.includes(id);
+export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   const J = F.readTrace(jsPrefix), D = F.readTrace(hdlPrefix);
   for (const key of ['scenario', 'frames', 'startTick', 'firstFrameStart', 'ticksPerRow', 'frameTicks']) {
     if (J.rows.header[key] !== D.rows.header[key] || J.rows.header[key] !== J.ins.header[key] || D.rows.header[key] !== D.ins.header[key]) throw new Error('the headers disagree on ' + key + ': ' + JSON.stringify([J.rows.header[key], D.rows.header[key]]));
@@ -25,7 +23,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } =
   const hdr = J.rows.header;
   const jr = J.rows.data, hr = D.rows.data, ji = J.ins.data, hi = D.ins.data;
   const nJ = J.rows.count, nH = D.rows.count, nRJ = J.ins.count, nRH = D.ins.count, n = Math.min(nJ, nH);
-  const known = { K1: 0, K1carry: 0, K2: 0, K3: 0, K4: 0, K5: 0, M5: 0 };
+  const known = { K1: 0, K1carry: 0, K2: 0, K3: 0, K4: 0, K5: 0, K5carry: 0, M5: 0 };
 
   const rowAt = (data, k) => F.unpackRow(data, H + k * F.ROW_BYTES);
   const recRowJ = (i) => F.getRecRow(ji, H + i * F.REC_BYTES), recRowH = (i) => F.getRecRow(hi, H + i * F.REC_BYTES);
@@ -42,7 +40,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } =
   const isK2 = (jf, hf, cycle, pos) => (cycle === F.C_IN || cycle === F.C_OUT) && pos === 2 && (jf & F.PIN_MASK) === 0 &&
     (hf & F.PIN_MASK) === (cycle === F.C_IN ? (F.RD | F.IORQ) : (F.WR | F.IORQ));
 
-  let carry = false, ri = 0, rj = 0;
+  let carry = false, carryFrom = null, ri = 0, rj = 0;
 
   // ---- the report ----
   const fmtFlags = (f) => F.pinsOf(f) + (f & F.M1 ? ' M1' : '   ') + (f & F.RFSH ? ' RFSH' : '     ') + (f & F.INT ? ' INT' : '    ') + (f & F.STOP ? ' STOP' : '     ');
@@ -90,7 +88,8 @@ export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } =
     L.push('                               HDL: ' + regLine(ph, pj));
     L.push('  the ' + ctx.length + ' rows before (row, tick, JS | HDL; K = a known difference):');
     for (const c of ctx) L.push('    ' + String(c.row).padStart(8) + ' ' + String(c.tick).padStart(9) + '  ' + fmtRow(c.js) + '  |  ' + fmtRow(c.hdl) + (c.known ? '  ' + c.known : ''));
-    L.push('  known so far: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + (on('K5') ? ', K5 ' + known.K5 + ' (candidate)' : '') + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)');
+    L.push('  known so far: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + ')' + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)');
+    if (kind === 'length') L.push('  length: JS ' + nJ + ' rows, HDL ' + nH + ' rows; the shorter ends at row ' + (n - 1) + ', row ' + n + ' missing');
     out.text = L.join('\n');
     return out;
   }
@@ -112,14 +111,14 @@ export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } =
       if (names.length === 1 && names[0] === 'AF') {
         const x = a.regs[2] ^ b.regs[2];
         if (x === 0x0004 && i >= 2 && F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).type === F.T_ACK && isLdAIRStep(stepBytes(i - 2))) { known.K4++; return stop('K4', 'regs', k); }
-        if (carry && (x & ~0x28) === 0 && isBitHlStep(prev)) { known.K1++; return stop('K1', 'regs', k); }
+        if (carry && (x & ~0x28) === 0 && isBitHlStep(prev)) { known[carryFrom]++; return stop(carryFrom, 'regs', k); }
       }
       return diff('regs', k);
     }
     if (a.regs[12] !== b.regs[12]) {
-      if (carry) known.K1carry++;
-      else if (isK1Step(prev)) { known.K1++; carry = true; }
-      else if (on('K5') && i > 0 && F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).type === F.T_ACK) { known.K5++; carry = true; }
+      if (carry) known[carryFrom + 'carry']++;
+      else if (isK1Step(prev)) { known.K1++; carry = true; carryFrom = 'K1'; }
+      else if (i > 0 && F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).type === F.T_ACK && F.imOf(F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).state) === 2) { known.K5++; carry = true; carryFrom = 'K5'; }
       else return diff('memptr', k);
     } else carry = false;
     if (((a.state ^ b.state) & (F.S_IFF1 | F.S_IFF2 | 12 | F.S_HALTED)) !== 0) return diff('iff_im', k);
@@ -152,7 +151,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20, candidates = [] } =
   }
   if (nJ !== nH) return diff('length', n - 1);
   return { result: 'match', rows: nJ, records: nRJ, knownCounts: { ...known }, masks: MASKS, scenario: hdr.scenario,
-    text: 'MATCH  ' + hdr.scenario + ': ' + nJ + ' rows, ' + nRJ + ' records; known: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + (on('K5') ? ', K5 ' + known.K5 + ' (candidate)' : '') + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)' };
+    text: 'MATCH  ' + hdr.scenario + ': ' + nJ + ' rows, ' + nRJ + ' records; known: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + ')' + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)' };
 }
 
 export const exitCodeOf = (r) => (r.result === 'match' ? 0 : r.result === 'known-stop' ? 3 : 1);
@@ -160,11 +159,9 @@ export const exitCodeOf = (r) => (r.result === 'match' ? 0 : r.result === 'known
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), jsonAt = args.indexOf('--json');
   const jsonFile = jsonAt >= 0 ? args.splice(jsonAt, 2)[1] : null;
-  const candidates = [];
-  for (let at = args.indexOf('--candidate'); at >= 0; at = args.indexOf('--candidate')) candidates.push(args.splice(at, 2)[1]);
   if (args.length !== 2) { console.error('usage: node fpga/sim/trace/compare.mjs <js-prefix> <hdl-prefix> [--json FILE]'); process.exit(2); }
   let r;
-  try { r = compare(args[0], args[1], { candidates }); } catch (e) { console.error('compare: ' + e.message); process.exit(2); }
+  try { r = compare(args[0], args[1]); } catch (e) { console.error('compare: ' + e.message); process.exit(2); }
   console.log('masks: ' + MASKS.join('; '));
   console.log(r.text);
   if (jsonFile) { const { text, ...rest } = r; writeFileSync(jsonFile, JSON.stringify(rest)); }

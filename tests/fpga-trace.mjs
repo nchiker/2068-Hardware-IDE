@@ -57,7 +57,6 @@ await buildTraceBench({ log: (m) => console.log(m) });
 console.log('trace bench ready in ' + Math.round((Date.now() - t0) / 1000) + ' s');
 const REL = 'out/fpga/trace/';                                // prefixes are relative to the root (the HDL header names its input)
 const bench = (js, hdl, ...opts) => spawnSync(TRACE_BENCH, [REL + js, REL + hdl, ...opts], { cwd: ROOT, encoding: 'utf8' });
-// K5 is a candidate that Opus has not approved (fpga/stuck/F3-1.md): the tests that need the run to get past the first interrupt ask for it.
 const cmp = (js, hdl, json, ...extra) => {
   const r = spawnSync('node', ['fpga/sim/trace/compare.mjs', REL + js, REL + hdl, ...(json ? ['--json', OUT + json] : []), ...extra], { cwd: ROOT, encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr, json: json && r.status !== 2 ? JSON.parse(readFileSync(OUT + json, 'utf8')) : null };
@@ -86,17 +85,15 @@ else {
 trace('int-mix', 20, OUT + 'im');
 b = bench('im', 'im-hdl');
 if (b.status !== 0) fail('int-mix: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
-c = cmp('im', 'im-hdl', 'im-open.json');
-if (c.code !== 1 || c.json.kind !== 'memptr') fail('int-mix without the K5 candidate: expected exit 1, kind memptr (WZ after the first acknowledge, fpga/stuck/F3-1.md), got exit ' + c.code + ' kind ' + c.json?.kind);
-else console.log('int-mix without K5: first unknown difference is WZ after the first acknowledge (row ' + c.json.row + '), as fpga/stuck/F3-1.md says');
-c = cmp('im', 'im-hdl', null, '--candidate', 'K5');
+c = cmp('im', 'im-hdl', null);
 if (c.code !== 0) fail('int-mix: the compare exited ' + c.code + ':\n' + c.out.split('\n').slice(0, 30).join('\n'));
 else {
   const line = c.out.split('\n').find((l) => l.startsWith('MATCH'));
-  console.log('int-mix 20 frames (with K5): ' + line);
+  console.log('int-mix 20 frames (K5 approved, F-20): ' + line);
   const num = (id) => +(line.match(new RegExp(id + ' (\\d+)')) ?? [, 0])[1];
   if (!(num('K1') > 0)) fail('int-mix: K1 was never seen');
   if (!(num('K2') > 0)) fail('int-mix: K2 was never seen');
+  if (!(num('K5') > 0)) fail('int-mix: K5 was never seen');
 }
 const rowsOf = (name) => { const d = readFileSync(OUT + name + '.rows'); return d; };
 const insOf = (name) => readFileSync(OUT + name + '.ins');
@@ -135,7 +132,7 @@ if (slipRow < 0) fail('no row found for the slip');
 else {
   b = bench('im', 'im-slip', '--slip', String(slipRow));
   if (b.status !== 0) fail('slip: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
-  c = cmp('im', 'im-slip', 'slip.json', '--candidate', 'K5');
+  c = cmp('im', 'im-slip', 'slip.json');
   if (c.code !== 1 || c.json.row !== slipRow || !['bus_addr', 'pins'].includes(c.json.kind)) fail('slip at row ' + slipRow + ': expected exit 1 at that row, kind bus_addr or pins; got exit ' + c.code + ' row ' + c.json?.row + ' kind ' + c.json?.kind + '\n' + c.out.slice(0, 500));
   else console.log('one T-state slipped at row ' + slipRow + ': found at row ' + c.json.row + ', kind ' + c.json.kind);
 }
@@ -173,10 +170,11 @@ else {
     if (r === 'drop-record') { const o = HEADER_BYTES + m.at * REC_BYTES; ins = Buffer.concat([ins.subarray(0, o), ins.subarray(o + REC_BYTES)]); }
     if (r === 'cut-row') { rows = rows.subarray(0, rows.length - 8); want = nRows - 2; }
     writeFileSync(OUT + 'mut.rows', rows); writeFileSync(OUT + 'mut.ins', ins);
-    c = cmp('im', 'mut', 'mut.json', '--candidate', 'K5');
+    c = cmp('im', 'mut', 'mut.json');
     const j = c.json;
     if (c.code !== 1 || j.kind !== m.kind || j.row !== want) fail('mutation ' + m.name + ': expected exit 1, kind ' + m.kind + ' at row ' + want + '; got exit ' + c.code + ' kind ' + j?.kind + ' row ' + j?.row + '\n' + c.out.slice(0, 400));
     else if (j.context.length !== 20 || !j.registers.js || (m.kind !== 'boundary' && m.kind !== 'length' && !j.registers.hdl)) fail('mutation ' + m.name + ': the report has ' + j.context.length + ' context rows or no registers');
+    else if (m.kind === 'length' && (j.rows.js !== nRows || j.rows.hdl !== nRows - 1 || !c.out.includes('length: JS ' + nRows + ' rows, HDL ' + (nRows - 1) + ' rows'))) fail('mutation length: the rows are ' + JSON.stringify(j.rows) + ' or the length line is missing');
     else console.log('mutation ' + m.name + ': found at row ' + j.row + ', kind ' + j.kind + ', 20 context rows, registers of both sides');
   }
 }

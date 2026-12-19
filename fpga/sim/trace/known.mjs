@@ -7,7 +7,7 @@ export const MASKS = [
   'M2 the M1, RFSH and HALT pins are recorded, not compared',
   'M3 acknowledge rows: address and pins are not compared (the next record must still fall on the same row)',
   'M4 stop rows: outputs are not compared',
-  'M5 Q: HDL set and JS clear is not compared when F is 0 on both sides (the JS Q holds the flags an instruction wrote and is 0 both for "wrote nothing" and "wrote 0"; T80\'s is a yes/no; F2\'s vector bench has the same exception)',
+  'M5 Q: HDL set and JS clear is not compared when F is 0 on both sides (an equivalence, F-21: after an instruction that wrote F = 0 the real Q is 0, as after one that wrote nothing, so no later SCF or CCF can differ; T80\'s Q is a yes/no; F2\'s vector bench has the same exception)',
 ];
 
 // K1: the steps after which WZ (MEMPTR) is not compared until it is equal again. A leading DD or FD (the prefixed forms) is stripped first.
@@ -29,14 +29,10 @@ export const isK3Step = (bytes) => bytes.length >= 2 && isPrefix(bytes[0]) && (b
 // K4: LD A,I and LD A,R (the P/V latch when an interrupt arrives)
 export const isLdAIRStep = (bytes) => bytes.length >= 2 && bytes[0] === 0xED && (bytes[1] === 0x57 || bytes[1] === 0x5F);
 
-// Candidates: a difference found by the compare that Opus has not classified yet (fpga/stuck/F3-1.md). Off unless approved: true or asked for.
-export const CANDIDATES = {
-  K5: { name: 'MEMPTR (WZ) at the record after an interrupt acknowledge: JS sets it to the new PC, T80 leaves it; carried until equal again, like K1', approved: false },
-};
-
 export const KNOWN = {
   K1: { name: 'MEMPTR (WZ) after the steps of figures/t80-differences.md', stop: false },
   K2: { name: 'IORQ (with RD or WR) in the second T-state of an IN or OUT as well as the third; which matches the real Z80 is unknown (U)', stop: false },
   K3: { name: 'INC DE / DEC DE behind DD or FD change BC', stop: true },
   K4: { name: 'LD A,I / LD A,R: P/V after an interrupt right behind it', stop: true },
+  K5: { name: 'MEMPTR (WZ) at the record after an IM 2 interrupt acknowledge: JS sets it to the handler address, T80 does not; carried until equal again, like K1', stop: false },
 };

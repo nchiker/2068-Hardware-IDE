@@ -3,9 +3,9 @@
 "use strict";
 import { readFileSync } from 'node:fs';
 
-// The brief says 256 bytes, but the header JSON it lists is 394 bytes on the JS side and 477 on the HDL side (fpga/QUESTIONS_F3.md,
-// question 1). 512 is a placeholder so that work goes on; it is this one constant (the bench finds the end of the header by its newline).
-export const HEADER_BYTES = 512;
+// 1,024 bytes (F-22, fpga/DECISIONS.md; the brief said 256, the fields measure 394 JS and 477 HDL). Compact JSON padded with spaces, last byte
+// \n. This is the one constant (the bench takes the length of the JS header it reads, by its newline).
+export const HEADER_BYTES = 1024;
 export const ROW_BYTES = 8;
 export const REC_BYTES = 36;
 export const VERSION = 1;
