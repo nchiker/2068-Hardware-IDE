@@ -129,12 +129,12 @@ RUN 1 RESETS 0001 SECS 000123
 FRAMES 00001234 SLIP 0000
 CRC 1234ABCD PC 1234
 SDRAM RD 0012345 WR 0001234
-REF 0176400 GAP 0712 LATE 0000
+REF 0168005 GAP 0712 LATE 0000
 KEYS 0000000000 HID 0012 ERR 00
 AUD 44100 PEAK 12345
 LEN 000000 SUM 0000 ERR 00 P0
 ```
-RD, WR, REF: counts in the last second (REF about 176,400 = 112,896,000 / 640, C). GAP: the longest gap between refreshes in the last second, in SDRAM clocks
+RD, WR, REF: counts in the last second (REF about 168,000: the timer asks for a refresh every 640 clocks, 112,896,000 / 640 = 176,400, but a refresh waits for the next free slot, so on the board it came to 168,005 a second, 672 clocks apart; the first estimate of 176,400 was too high, 2026-12-19). GAP: the longest gap between refreshes in the last second, in SDRAM clocks
 (must stay under 1,757). LATE: CPU reads whose byte was not in the SDRAM-domain register by SDRAM clock 23 of the T-state (must be 0). KEYS: `keys_n` inverted
 as 10 hex digits (1 = down; row A8 in the low 5 bits). HID: keyboard frames taken (both pins); ERR: frames dropped. AUD: I2S frames counted against the
 crystal in the last second, and the largest |sample|. LEN: tape bytes held, SUM: their 16-bit sum, ERR: bad frames, P: playing (the one name for the tape's byte count is LEN everywhere). With `CLOCK BAD` the block has one more
@@ -325,7 +325,7 @@ controller here is smaller (I). `clk_mach` 28.224: the machine alone reached 42.
 ### 8.1 Orchestrator alone (B4 part A; one load per change, `PLAN.md` rule 7)
 | # | Do | Read | Pass |
 |---|---|---|---|
-| 1 | `openFPGALoader -b tangnano20k out/fpga/build/ts/impl/pnr/ts.fs`; `node tools/fpga-read.mjs --machine` | the block | `CLOCK OK`, MACH within 28,221,000-28,227,000, LOCK A1 B1, RUN 1, FRAMES rising by 60 a second, SLIP 0000, LATE 0000, GAP under 1757, REF about 176,400 |
+| 1 | `openFPGALoader -b tangnano20k out/fpga/build/ts/impl/pnr/ts.fs`; `node tools/fpga-read.mjs --machine` | the block | `CLOCK OK`, MACH within 28,221,000-28,227,000, LOCK A1 B1, RUN 1, FRAMES rising by 60 a second, SLIP 0000, LATE 0000, GAP under 1757, REF about 168,000 (was written 176,400; see section 5's RD, WR, REF note) |
 | 2 | wait 10 s, read again | CRC | equal to the JS copyright screen's CRC (`node tools/fpga-screen.mjs --js-crc` prints it from a fresh JS machine at frame 300) and unchanged between two reports |
 | 3 | `node tools/fpga-screen.mjs` | text and PNG | the copyright line ("Timex" in the text); the PNG looked at by the orchestrator |
 | 4 | `node tools/fpga-keys.mjs P 2 SS+K 2 ENTER`; dump | text | `4` on the top line and `0 OK, 0:1` (keyword entry: P gives PRINT); KEYS 0000000000 afterwards, HID rising, ERR 00. If HID stays 0, pin 70 does not receive (the part 0 echo has already settled this): use the 3.3 V USB-serial adapter on pin 71 (the developer frames work there), or a stuck page if no adapter is at hand |
