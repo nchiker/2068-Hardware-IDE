@@ -21,14 +21,36 @@ module board_machine_top (
 `ifdef BOARD_VIDEO
   // the picture (F5 part 3): the doubler on clk_pix
   , input clk_pix, input run_pix, output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output [7:0] slip,
-  output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc, output [31:0] fcrc, output [15:0] fdone
+  output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc, output [31:0] fcrc, output [15:0] fdone,
+  input [15:0] hd_late, output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov, output [15:0] hd_n
 `endif
   // board figures for the bench
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max
 );
 `ifdef BOARD_VIDEO
   ts_framecrc u_fcrc(.clk(clk), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .crc(fcrc), .frames_done(fdone));      // F5 part 6: the report's frame CRC
-  ts_doubler dbl(.clk_mach(clk), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run_pix), .mrst(rst),
+`ifdef BOARD_HDMI
+  // F6 part 2: the samples come from a counter in clk (a new sample every 640 clocks, its register changing as the tick is made, as ts_audio's does) through ts_hdmi_xs; hd_late = n (not 0) makes
+  // sample n change 9 clocks after the tick is made (8 after the toggle) instead of with it, once: the planted fault
+  reg [9:0] hcnt = 10'd0; reg [15:0] hn = 16'd0, hsmp = 16'd0; reg htick = 1'b0; reg [3:0] hlate = 4'd0;
+  always @(posedge clk) begin
+    htick <= 1'b0; hcnt <= (hcnt == 10'd639) ? 10'd0 : hcnt + 10'd1;
+    if (hlate != 4'd0) begin hlate <= hlate - 4'd1; if (hlate == 4'd1) hsmp <= hn; end
+    if (hcnt == 10'd639) begin
+      hn <= hn + 16'd1; htick <= 1'b1;
+      if (hd_late != 16'd0 && hn + 16'd1 == hd_late) hlate <= 4'd9; else hsmp <= hn + 16'd1;
+    end
+  end
+  assign hd_n = hn;
+  wire x_stb; wire [15:0] x_smp;
+  ts_hdmi_xs xs(.clk_mach(clk), .tick(htick), .smp_m(hsmp), .clk_pix(clk_pix), .smp_stb(x_stb), .smp_q(x_smp));
+  ts_doubler #(.HDMI(1)) dbl(.clk_mach(clk), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run_pix), .mrst(rst), .smp_stb(x_stb), .smp(x_smp),
+    .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
+`else
+  assign hd_n = 16'd0;
+  ts_doubler dbl(.clk_mach(clk), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run_pix), .mrst(rst), .smp_stb(1'b0), .smp(16'd0),
+    .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
+`endif
     .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
 `endif
   wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;

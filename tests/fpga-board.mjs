@@ -38,10 +38,11 @@ import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
 import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
 import * as F from '../fpga/sim/trace/format.mjs';
 import { toolsOk } from '../fpga/sim/t80/lib.mjs';
+import * as H from '../fpga/hdmi-ref.mjs';
 import { mkdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -54,7 +55,7 @@ if (part === 'top') {
   await import('node:child_process'); const gen = spawnSync('node', ['fpga/gen-board.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (gen.status !== 0) fail('gen-board.mjs: ' + gen.stderr);
   const { buildBench } = await import('../fpga/sim/t80/lib.mjs'), { jt49Files } = await import('../fpga/sim/jt49.mjs'); const { verilog } = await buildBench({ log: () => {} });          // the T80 as Verilog (GHDL), the JT49 with its patches: the same sources the F4 benches use
   const { readdirSync } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
-  const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
+  const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
   const r = spawnSync(process.env.VERILATOR || 'verilator', args, { cwd: ROOT, encoding: 'utf8' });
   const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l));
   if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
@@ -389,6 +390,71 @@ if (part === 'video') {
       else if (nf < 5 || !prev.whole || prev.syncerrors !== 0 || prev.length !== FT) fail('machine reset in frame 2: the frames after it are not whole and exact (' + R6.frames.map((f) => f.length + '/' + f.syncerrors).join(' ') + ')');
       else console.log('machine reset in frame 2: SLIP 0, ' + nf + ' frames, lengths ' + R6.frames.map((f) => f.length).join('/') + ', sync errors ' + R6.frames.map((f) => f.syncerrors).join('/'));
     } }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'hdmi') {
+  // F6 part 2 (fpga/F6_BRIEF.md): the video bench with ts_doubler at HDMI = 1, ts_hdmi_xs and a sample counter in clk_mach (a new sample every 640 clocks) in place of ts_audio. The bench dumps every word
+  // of the three channels; the decode and the checks are fpga/hdmi-ref.mjs's. Boot 3 frames at clk_pix phases 0 and 3/8, modes 3 frames at 7/8: the decoded pictures equal the JS window frames with every row
+  // twice, SLIP 0, every sample once and in order, UR 0, OV 0, the decode checks of part 1 on the stream. Planted: sample 300 changed 8 clocks after the toggle (n-1 repeated, n missing); a machine reset in frame 2 leaves UR and OV at 0.
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  makeRoms(); mkdirSync(ROOT + 'out/fpga', { recursive: true }); writeFileSync(ROOT + 'out/fpga/palette.hex', paletteHex());
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const tb = Date.now(); const bench = await buildBoardMachine({ hdmi: true });
+  console.log('hdmi bench ' + (bench.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now(), FT = 896 * 524, P = H.rasterOf(H.MACHINE_RASTER), PAL = paletteHex().trim().split('\n').map((h) => [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)));
+  const CTLS = new Set(H.CTL);
+  const runH = (tag, scenario, frames, extra) => {
+    const js = traceCached(scenario, frames, { stops: 'after', frames: true }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--no-regs', '--hdmi-dump', hdl + '.words', ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-500) + b.stderr.slice(-500)); return null; }
+    const V = { tag, js };
+    let m; if ((m = b.stdout.match(/VIDEO slip (\d+)/))) V.slip = +m[1];
+    if ((m = b.stdout.match(/VIDEO hdmi smp (\d+) acr (\d+) ur (\d+) ov (\d+) made (\d+)/))) { V.smp = +m[1]; V.acr = +m[2]; V.ur = +m[3]; V.ov = +m[4]; V.made = +m[5]; }
+    const buf = readFileSync(hdl + '.words'), u = new Uint16Array(buf.buffer, buf.byteOffset, buf.length / 2), n = u.length / 3;
+    V.n = n; V.u = u; return V;
+  };
+  // the stream of whole frames: it starts at the first character that is not a control token (the first pixel, 4 clocks into line 0), and the checks take that offset as pos0
+  const analyse = (V) => {
+    let f0 = 0; while (f0 < V.n && CTLS.has(V.u[3 * f0]) && CTLS.has(V.u[3 * f0 + 1]) && CTLS.has(V.u[3 * f0 + 2])) f0++;
+    const nF = Math.floor((V.n - f0 + 4) / FT), len = nF * FT - 4;
+    const w = [0, 1, 2].map((c) => { const a = new Uint16Array(len); for (let i = 0; i < len; i++) a[i] = V.u[3 * (f0 + i) + c]; return a; });
+    V.nF = nF; V.dec = H.decode(w, { start: 'video' });
+    V.chk = H.checkDecoded(P, V.dec, { vic: 0, N: 6272, CTS: 31360, nFrames: nF, pos0: 4 });
+    return V;
+  };
+  const seqErrors = (got) => { const e = []; for (let i = 1; i < got.length; i++) if (got[i].l !== ((got[0].l + i) & 0xFFFF) || got[i].r !== got[i].l) { e.push('sample ' + i + ' is ' + got[i].l + '/' + got[i].r + ', want ' + ((got[0].l + i) & 0xFFFF)); break; } return e; };
+  const check = (V) => {
+    const tag = V.tag; let ok = true; const bad = (m) => { fail(tag + ': ' + m); ok = false; };
+    if (V.nF < 2) bad('only ' + V.nF + ' whole frames in the dump');
+    for (const m of V.chk.errors.slice(0, 4)) bad('decode: ' + m);
+    for (const m of seqErrors(V.chk.samples)) bad(m);
+    const need = Math.floor((V.nF * FT - 4) / 640) - 6;
+    if (V.chk.samples.length < need) bad('only ' + V.chk.samples.length + ' samples in packets, want at least ' + need);
+    if (V.slip !== 0) bad('SLIP ' + V.slip + ', want 0');
+    if (V.ur !== 0 || V.ov !== 0) bad('UR ' + V.ur + ' OV ' + V.ov + ', want 0 and 0');
+    // the pictures: every decoded frame against the JS window frame of the same number, every row twice, through the palette
+    const jsf = F.readFileKind(V.js.prefix + '.frames', 'frames'); let diff = 0, diff1 = 0, shown = 0;
+    for (let i = 0; i < V.nF; i++) {
+      if (i * 153600 + 153600 > jsf.length) break;
+      for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
+        const pos = i * FT - 4 + y * 896 + x; if (pos < 0) continue;
+        const c = PAL[jsf[i * 153600 + (y >> 1) * 640 + x]], d = V.dec.rgb[pos], got = [(d >> 16) & 255, (d >> 8) & 255, d & 255];
+        if (V.dec.kind[pos] !== 2 || got[0] !== c[0] || got[1] !== c[1] || got[2] !== c[2]) { diff++; if (y > 0) diff1++; shown++; }
+      }
+    }
+    if (diff1 !== 0) bad(diff1 + ' picture pixels differ outside row 0');
+    if (!ok) return;
+    console.log(tag + ': ' + V.nF + ' whole frames, ' + V.dec.packets.length + ' packets, ' + V.chk.samples.length + ' samples in order (first ' + V.chk.samples[0].l + '), AS ' + V.smp + ' ACR ' + V.acr + ' UR ' + V.ur + ' OV ' + V.ov + ', SLIP ' + V.slip + ', pictures equal (row 0 of frame 0 differs in ' + diff + ' pixels: the load starts the raster 4 clocks into it)');
+  };
+  for (const [tag, sc, fr, ph] of [['h-boot-p0', 'boot', 3, '0'], ['h-boot-p12', 'boot', 3, '12'], ['h-modes-p28', 'modes', 3, '28']]) { const V = runH(tag, sc, fr, ['--pix-phase', ph]); if (V) check(analyse(V)); }
+  // planted: sample 300 changes 8 clocks after the toggle: the sample taken is 299 again and 300 is missing
+  { const V = runH('h-late', 'boot', 3, ['--late', '300']);
+    if (V) { analyse(V); const g = V.chk.samples, k = g.findIndex((s, i) => i > 0 && s.l === 299 && g[i - 1].l === 299), has300 = g.some((s) => s.l === 300), seq = seqErrors(g);
+      if (k > 0 && !has300 && seq.length) console.log('planted: the sample changed 8 clocks after the toggle is found (299 twice at packet sample ' + k + ', 300 missing; ' + seq[0] + ') (the unit expects it)');
+      else fail('planted late sample not found as expected (299 twice at ' + k + ', 300 present ' + has300 + ', ' + seq.join()); } }
+  // a machine reset in frame 2: the doubler loads again, ts_hdmi restarts clear: UR and OV stay 0, SLIP 0
+  { const V = runH('h-reset', 'boot', 6, ['--reset', '2']);
+    if (V) { if (V.ur !== 0 || V.ov !== 0 || V.slip !== 0) fail('after a machine reset in frame 2: UR ' + V.ur + ' OV ' + V.ov + ' SLIP ' + V.slip + ', want 0 0 0'); else console.log('machine reset in frame 2: UR 0 OV 0 SLIP 0 (AS ' + V.smp + ' ACR ' + V.acr + ' counted since the restart)'); } }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 if (part === 'keys') {

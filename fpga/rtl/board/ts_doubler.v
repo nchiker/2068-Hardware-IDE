@@ -10,9 +10,12 @@
 // Latency of the output: counters to ts_tmds inputs 2 clocks, plus 1 for the encoders.
 // Probes (bench only; they cost nothing): lb_we/lb_wa the write applied at the next clk_mach edge, lb_re/lb_ra the read applied at the next clk_pix edge, mk_pulse and pos_hc the counter in the mark's cycle.
 // FPGA: one block RAM, two 12-bit counters with a compare, the palette (16 x 24 bits, logic), three encoders. Guess 300 to 500 cells.
-module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3)(
+// HDMI = 1 (F6 part 2): the three encoders are replaced by ts_hdmi (HA 640, HT 896, VA 480, VT 524, VIC, N, CTS) fed with the counters delayed 2 clocks to the encoder stage; rst of ts_hdmi is a registered
+// !run || !synced, so strobes before the first frame mark and after a machine reset fill nothing. smp_stb / smp (clk_pix side, from ts_hdmi_xs) are the sample, hd_* the totals (AS, ACR, UR, OV).
+module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI = 0, VIC = 0, N = 6272, CTS = 31360)(
   input clk_mach, input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c,
-  input clk_pix, input run, input mrst,
+  input clk_pix, input run, input mrst, input smp_stb, input [15:0] smp,
+  output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output reg [7:0] slip,
   output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc);
   localparam HA = 640, HF = 56, HS = 96, HB = 104, VA = 480, VF = 10, VS = 2, VB = 32, HT = HA + HF + HS + HB, VT = VA + VF + VS + VB;
@@ -60,7 +63,15 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3)(
   reg [23:0] rgb = 24'd0;
   always @(posedge clk_pix) rgb <= pal[rq];
   wire hs_o = ~hs_d[1] , vs_o = ~vs_d[1];
-  ts_tmds enc_b(.clk(clk_pix), .d(rgb[7:0]),   .c0(hs_o), .c1(vs_o), .de(de_d[1]), .q(tmds_b));
-  ts_tmds enc_g(.clk(clk_pix), .d(rgb[15:8]),  .c0(1'b0), .c1(1'b0), .de(de_d[1]), .q(tmds_g));
-  ts_tmds enc_r(.clk(clk_pix), .d(rgb[23:16]), .c0(1'b0), .c1(1'b0), .de(de_d[1]), .q(tmds_r));
+  generate if (HDMI != 0) begin : g_hdmi
+    reg [11:0] hc_d1 = 12'd0, hc_d2 = 12'd0, vc_d1 = 12'd0, vc_d2 = 12'd0; reg hrst = 1'b1;
+    always @(posedge clk_pix) begin hc_d1 <= hc; hc_d2 <= hc_d1; vc_d1 <= vc; vc_d2 <= vc_d1; hrst <= !runp || !synced; end
+    ts_hdmi #(.HA(HA), .HT(HT), .VA(VA), .VT(VT), .VIC(VIC), .N(N), .CTS(CTS)) hd(.clk(clk_pix), .rst(hrst), .hc(hc_d2), .vc(vc_d2), .de(de_d[1]), .hs(hs_o), .vs(vs_o), .rgb(rgb),
+      .smp_stb(smp_stb), .smp_l(smp), .smp_r(smp), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .n_smp(hd_smp), .n_acr(hd_acr), .n_ur(hd_ur), .n_ov(hd_ov));
+  end else begin : g_dvi
+    ts_tmds enc_b(.clk(clk_pix), .d(rgb[7:0]),   .c0(hs_o), .c1(vs_o), .de(de_d[1]), .q(tmds_b));
+    ts_tmds enc_g(.clk(clk_pix), .d(rgb[15:8]),  .c0(1'b0), .c1(1'b0), .de(de_d[1]), .q(tmds_g));
+    ts_tmds enc_r(.clk(clk_pix), .d(rgb[23:16]), .c0(1'b0), .c1(1'b0), .de(de_d[1]), .q(tmds_r));
+    assign hd_smp = 32'd0; assign hd_acr = 32'd0; assign hd_ur = 8'd0; assign hd_ov = 8'd0;
+  end endgenerate
 endmodule

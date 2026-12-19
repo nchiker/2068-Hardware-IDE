@@ -42,6 +42,7 @@ const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
+const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];   // F6 (ts_tone.v joins in part 3)
 const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms'];   // F5
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
@@ -283,7 +284,8 @@ const TESTS = {
   'fpga-board-tapeplay': stepEnd(test(BOARD_HDL, ['tapeplay'], 'fpga-board')),
   // F6 (fpga/F6_BRIEF.md): sound over the HDMI cable, one unit a part (tests/fpga-hdmi.mjs <part>); a unit is added when its part is built.
   'fpga-hdmi-ref': test(['fpga/hdmi-ref.mjs'], ['ref'], 'fpga-hdmi'),
-  'fpga-hdmi': test(['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs', 'fpga/tools.lock'], ['unit'], 'fpga-hdmi'),
+  'fpga-hdmi': test([...HDMI_HDL, 'fpga/tools.lock'], ['unit'], 'fpga-hdmi'),
+  'fpga-board-hdmi': test([...BOARD_HDL, ...HDMI_HDL], ['hdmi'], 'fpga-board'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs

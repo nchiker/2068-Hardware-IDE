@@ -243,18 +243,18 @@ export function decode(w, opts = {}) {
 
 // ---- checks that read the decode alone (brief part 1 item 2). P the raster, o: {vic, N, CTS, nFrames, expect: [{l, r}] the samples sent in order (a prefix may still be in the FIFO), start}
 export function checkDecoded(P, dec, o) {
-  const e = [], { HA, HT, VA, VT } = P, nFrames = o.nFrames, nL = nFrames * VT;
+  const e = [], { HA, HT, VA, VT } = P, nFrames = o.nFrames, nL = nFrames * VT, p0 = o.pos0 || 0;       // pos0: the stream starts p0 characters after a frame's first character (a load at hc 4)
   for (const m of dec.errors) e.push(m);
   const ctl = dec.periods.filter((p) => p.kind === 'control');
   for (const p of ctl) if (p.len < 12 && p.start > 0) { e.push('control period of ' + p.len + ' characters at char ' + p.start); break; }
   const ecp = new Uint8Array(nL);
-  for (const p of ctl) if (p.len >= 32) for (let L = Math.floor(p.start / HT); L <= Math.floor((p.start + p.len - 1) / HT) && L < nL; L++) ecp[L] = 1;
+  for (const p of ctl) if (p.len >= 32) for (let L = Math.floor((p.start + p0) / HT); L <= Math.floor((p.start + p0 + p.len - 1) / HT) && L < nL; L++) ecp[L] = 1;
   if (o.ecpAny) { if (!ecp.some((x) => x)) e.push('no extended control period in the stream'); }       // HDMI 5.2.1.2: one every 50 ms, not one a line (mode 3's 138-character blanking has 26 after the island)
   else for (let L = 0; L < nL; L++) if (!ecp[L]) { e.push('line ' + L + ' has no extended control period'); break; }
   for (const p of dec.periods.filter((q) => q.kind === 'island')) if (p.packets !== 3) { e.push('island at char ' + p.start + ' with ' + p.packets + ' packets'); break; }
   for (const p of dec.packets) if (p.synd.some((s) => s !== 0)) { e.push('syndrome ' + p.synd.map((s) => s.toString(16)) + ' at char ' + p.start + ' (line ' + Math.floor(p.start / HT) + ')'); break; }
-  for (const p of dec.packets) { const s = Math.floor((p.start - Math.floor(p.start / HT) * HT - HA - 14) / 32); if (p.d3.some((d, k) => d !== ((s === 0 && k === 0) ? 0 : 1))) { e.push('D3 wrong in the packet at char ' + p.start); break; } }
-  const lineOf = (p) => Math.floor(p.start / HT);
+  for (const p of dec.packets) { const s = Math.floor(((p.start + p0) - Math.floor((p.start + p0) / HT) * HT - HA - 14) / 32); if (p.d3.some((d, k) => d !== ((s === 0 && k === 0) ? 0 : 1))) { e.push('D3 wrong in the packet at char ' + p.start); break; } }
+  const lineOf = (p) => Math.floor((p.start + p0) / HT);
   const avi = dec.packets.filter((p) => p.bytes[0] === 0x82), aif = dec.packets.filter((p) => p.bytes[0] === 0x84), acr = dec.packets.filter((p) => p.bytes[0] === 0x01);
   if (avi.length !== nFrames) e.push('AVI packets: ' + avi.length + ' for ' + nFrames + ' frames');
   avi.forEach((p) => { if (lineOf(p) % VT !== VA) e.push('AVI on line ' + lineOf(p) % VT); if (p.bytes.slice(0, 3).concat(p.bytes.slice(3, 31)).reduce((a, b) => a + b, 0) % 256 !== 0) e.push('AVI checksum'); if (p.bytes[3 + 4] !== o.vic) e.push('AVI VIC ' + p.bytes[7]); });

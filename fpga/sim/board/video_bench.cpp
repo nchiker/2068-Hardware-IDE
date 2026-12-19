@@ -24,6 +24,7 @@ static std::vector<std::vector<long>> wtimes(2048);
 struct Rd { long t; int a; };
 static std::vector<Rd> rds;
 static std::vector<uint32_t> crcs; static int lastFd = 0;
+static FILE *hdDump = nullptr; static int hdLate = 0;      // F6 part 2: --hdmi-dump FILE (every clk_pix clock's three words, uint16 each), --late N (the planted late sample)
 static long mkN = 0; static int mkMin = 99999, mkMax = -1; static bool mkFirst = true;
 
 static bool vcontrol(uint32_t q, int &c) {
@@ -39,6 +40,7 @@ static uint8_t vdecode(uint32_t q) {
 
 static void sample(long tfall) {
   uint32_t b = top->tmds_b, g = top->tmds_g, r = top->tmds_r; int cb = 0, cg = 0, cr = 0;
+  if (hdDump) { uint16_t w[3] = {(uint16_t)b, (uint16_t)g, (uint16_t)r}; fwrite(w, 2, 3, hdDump); }
   bool ctlb = vcontrol(b, cb), ctlg = vcontrol(g, cg), ctlr = vcontrol(r, cr);
   if (ctlb != ctlg || ctlb != ctlr || (ctlb && (cg != 0 || cr != 0))) badTok++;
   bool de = !ctlb; int hs = prevHs, vs = prevVs;
@@ -90,13 +92,15 @@ static void ev() {
 static int video_option(const std::string &a, int &i, int argc, char **argv) {     // 1 if the option was taken
   if (a == "--mach-edge" && i + 1 < argc) { machEdge = atoi(argv[++i]); return 1; }
   if (a == "--pix-phase" && i + 1 < argc) { pixPhase = atoi(argv[++i]) & 31; return 1; }
+  if (a == "--hdmi-dump" && i + 1 < argc) { hdDump = fopen(argv[++i], "wb"); return hdDump ? 1 : 0; }
+  if (a == "--late" && i + 1 < argc) { hdLate = atoi(argv[++i]); return 1; }
   if (a == "--reset" && i + 1 < argc) { resetFrame = atoi(argv[++i]); return 1; }
   if (a == "--drop" && i + 1 < argc) { if (sscanf(argv[++i], "%d,%d", &dropFrame, &dropLen) != 2) return 0; dropLeft = dropLen; return 1; }
   return 0;
 }
 
 static void video_start() {
-  top->clk_sd = 0; top->clk = 0; top->clk_pix = 0; top->run_pix = 1;
+  top->clk_sd = 0; top->clk = 0; top->clk_pix = 0; top->run_pix = 1; top->hd_late = hdLate;
   for (int i = 0; i < machEdge; i++) { top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }
 }
 
@@ -124,6 +128,8 @@ static int video_finish(const std::string &outP) {
   }
   printf("VIDEO frames %zu\n", nvs);
   printf("VIDEO slip %d\n", (int)top->slip);
+  printf("VIDEO hdmi smp %u acr %u ur %u ov %u made %u\n", (unsigned)top->hd_smp, (unsigned)top->hd_acr, (unsigned)top->hd_ur, (unsigned)top->hd_ov, (unsigned)top->hd_n);
+  if (hdDump) fclose(hdDump);
   for (size_t i = 0; i < crcs.size(); i++) printf("VIDEO crc %zu %08x\n", i, crcs[i]);
   printf("VIDEO badtokens %ld dropped %ld clocks %zu\n", badTok, droppedEdges, ctlv.size());
   printf("VIDEO mark_hc %d %d pulses %ld\n", mkMin, mkMax, mkN);

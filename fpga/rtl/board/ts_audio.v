@@ -14,7 +14,7 @@
 // FPGA: an accumulator and a filter, one hard 18 x 18 multiplier, counters, a shift of the sample. Guess 100 to 250 cells, 1 multiplier.
 module ts_audio #(parameter LR = 640, BC = 10)(
   input clk, input run, input spk, input mic, input tape_on, input [9:0] ay_mix,
-  output reg pa_en, output reg bclk, output reg lrck, output reg din, output reg frame_tick, output reg [15:0] peak, input peak_clr);
+  output reg pa_en, output reg bclk, output reg lrck, output reg din, output reg frame_tick, output reg [15:0] peak, input peak_clr, output [15:0] smp_o);
   localparam [14:0] KU = 22428, KM = 5988;
   reg [9:0] c = 10'd0; reg [3:0] bc = 4'd0; reg [6:0] e = 7'd0;
   reg signed [21:0] f = 22'sd0; wire [2:0] uu = {spk ^ mic, 1'b0, 1'b0} + {2'b00, tape_on};
@@ -26,6 +26,7 @@ module ts_audio #(parameter LR = 640, BC = 10)(
   wire signed [16:0] ysig = $signed({2'b00, x}) - $signed({1'b0, dc});
   wire [15:0] mag = ysig[16] ? 16'd0 - ysig[15:0] : ysig[15:0];
   wire [31:0] sum = pu + pm;
+  assign smp_o = smp;                                          // F6: the sample register, held 640 clocks, for the HDMI crossing (ts_hdmi_xs)
   initial begin pa_en = 1'b0; bclk = 1'b0; lrck = 1'b0; din = 1'b0; frame_tick = 1'b0; peak = 16'd0; end
   // the data bit of this BCLK edge: slot 0 bits at e = 1..16, slot 1 at e = 33..48, MSB first
   function dbit(input [6:0] ee, input [15:0] s);

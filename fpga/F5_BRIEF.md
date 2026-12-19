@@ -60,7 +60,7 @@ device, the T80 DD/FD patch (F-19 (a)), and loading the board (B4).
 | `clk_pix` | CLKDIV 5 of `clk_ser` | 28.224 MHz | DVI raster, line-buffer reads, palette, TMDS |
 
 **Crossings, the complete list (anything else is a review finding):** (the machine reset `mrst` also crosses `clk_mach` -> `clk_pix`, through two registers, to clear the doubler's `synced`; and `mrst` is high for every hold of the machine, 4.1.) `clk_mach` <-> `clk_sd`: registers both ends, related, timed (F-46). `clk_mach` -> `clk_pix`: the line
-buffer (a dual-clock block RAM) and the frame mark through two registers (F-44). `clk_mach`, `clk_pix` (SLIP) -> `clk27`: the report's toggle handshake. `clk27` ->
+buffer (a dual-clock block RAM) and the frame mark through two registers (F-44), and (F6, HDMI build only) the sample: held 640 clocks, with a toggle through two registers (`ts_hdmi_xs`). `clk_mach`, `clk_pix` (SLIP) -> `clk27`: the report's toggle handshake. `clk27` ->
 `clk_mach`: `run`, the S1 reset request and the dump and report requests, each through two registers. `clk27` -> `clk_pix`: `run` (the picture's reset and the frame-mark logic's start), through two registers in `clk_pix`; with `run` low the raster is held at (0, 0). `clk_ms`, `clk_mach`, `clk_pix` -> `clk27`: `ts_fcount` (as in the
 clock tests, V). **Timing file `ts.sdc`:** `create_clock` on pins 4 and 10; `clk_sd` and `clk_mach` as clocks of rPLL A, `clk_mach` declared as generated from `clk_sd`
 divided by 4 (`create_generated_clock`), so Gowin times their paths at one SDRAM clock; `clk_ser` and `clk_pix` likewise from rPLL B; groups declared
