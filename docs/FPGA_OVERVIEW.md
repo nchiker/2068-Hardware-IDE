@@ -10,7 +10,7 @@ The FPGA work asks: **could this machine be built in an FPGA?** The first target
 monitor; the extras come after (`fpga/PLAN.md` section 7).
 
 The chosen board is the **Tang Nano 20K** (Gowin GW2AR-18: 20,736 four-input LUTs, 46 block RAMs, 8 MB SDRAM, HDMI
-socket, microSD; about US$30). Why this board and not two others: `docs/FPGA_BOARD_CHECK.md`. The board arrived on 2026-12-18 or 19
+socket, microSD; about US$30). Why this board and not two others: `docs/FPGA_BOARD_CHECK.md`. The board arrived on 2026-12-18 
 (earlier than the expected 2027-01-08) and is detected by openFPGALoader.
 
 ## The design on paper
