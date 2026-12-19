@@ -1,0 +1,167 @@
+{
+ "files": 1604,
+ "vectors": 1604000,
+ "failed": 68838,
+ "kinds": {
+  "flags": 0,
+  "flags_xy": 0,
+  "regs": 4000,
+  "memptr": 32849,
+  "q": 0,
+  "p": 2000,
+  "ei": 0,
+  "iff_im": 0,
+  "memory": 0,
+  "port": 0,
+  "length": 0,
+  "bus_addr": 0,
+  "bus_pins": 30000,
+  "bus_data": 0
+ },
+ "failing": {
+  "memptr=1000": [
+   "22",
+   "2a",
+   "dd 22",
+   "dd 2a",
+   "ed 43",
+   "ed 4b",
+   "ed 53",
+   "ed 5b",
+   "ed 63",
+   "ed 67",
+   "ed 6b",
+   "ed 6f",
+   "ed 73",
+   "ed 7b",
+   "ed a1",
+   "ed a9",
+   "fd 22",
+   "fd 2a"
+  ],
+  "memptr=512": [
+   "c0"
+  ],
+  "memptr=498": [
+   "c8",
+   "dd c0",
+   "dd f8"
+  ],
+  "memptr=996": [
+   "c9"
+  ],
+  "memptr=484": [
+   "d0"
+  ],
+  "memptr=4,bus_pins=1000": [
+   "d3",
+   "dd d3"
+  ],
+  "memptr=454": [
+   "d8"
+  ],
+  "bus_pins=1000": [
+   "db",
+   "dd db",
+   "ed 40",
+   "ed 41",
+   "ed 48",
+   "ed 49",
+   "ed 50",
+   "ed 51",
+   "ed 58",
+   "ed 59",
+   "ed 60",
+   "ed 61",
+   "ed 68",
+   "ed 69",
+   "ed 70",
+   "ed 71",
+   "ed 78",
+   "ed 79",
+   "ed a2",
+   "ed a3",
+   "ed aa",
+   "ed ab",
+   "ed b2",
+   "ed b3",
+   "ed ba",
+   "ed bb",
+   "fd db"
+  ],
+  "regs=1000": [
+   "dd 13",
+   "dd 1b",
+   "fd 13",
+   "fd 1b"
+  ],
+  "memptr=507": [
+   "dd c8"
+  ],
+  "memptr=998": [
+   "dd c9"
+  ],
+  "memptr=491": [
+   "dd d0"
+  ],
+  "memptr=490": [
+   "dd d8"
+  ],
+  "memptr=508": [
+   "dd e0"
+  ],
+  "memptr=475": [
+   "dd e8"
+  ],
+  "memptr=462": [
+   "dd f0"
+  ],
+  "memptr=531": [
+   "e0"
+  ],
+  "memptr=521": [
+   "e8",
+   "fd c0"
+  ],
+  "p=1000": [
+   "ed 57",
+   "ed 5f"
+  ],
+  "memptr=3": [
+   "ed b1"
+  ],
+  "memptr=467": [
+   "f0"
+  ],
+  "memptr=479": [
+   "f8"
+  ],
+  "memptr=502": [
+   "fd c8"
+  ],
+  "memptr=991": [
+   "fd c9"
+  ],
+  "memptr=496": [
+   "fd d0"
+  ],
+  "memptr=3,bus_pins=1000": [
+   "fd d3"
+  ],
+  "memptr=487": [
+   "fd d8"
+  ],
+  "memptr=510": [
+   "fd e0"
+  ],
+  "memptr=501": [
+   "fd e8"
+  ],
+  "memptr=470": [
+   "fd f0"
+  ],
+  "memptr=488": [
+   "fd f8"
+  ]
+ }
+}

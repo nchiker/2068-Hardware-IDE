@@ -31,3 +31,17 @@ export function onlyTest(com, index) {
   return out;
 }
 export const readCom = (path) => readFileSync(path);
+
+// The tests that cost most (zexall: aluop a,<b,c,d,e,h,l,(hl),a> about 20 billion T-states, the two other aluop tests 10 and 5): on a Verilated T80 at about a
+// million T-states a second they take hours. For those, `reduceTest` clears k of the bits the test's counter runs through (its second 20-byte block, the "counter mask"),
+// which divides the iterations by 2^k; the same changed program then runs on our JS Z80 and the two CRCs the exerciser reports must be equal.
+export const GIANTS = [5, 6, 7];
+export function reduceTest(com, index, k) {
+  const { table, pointers } = findTable(com);
+  const out = onlyTest(com, index), p = pointers[index] - 0x100;
+  const mask = p + 1 + 20;                         // flag mask byte, then the template (20 bytes), then the counter mask (20 bytes)
+  let left = k;
+  for (let i = mask + 19; i >= mask && left > 0; i--) for (let b = 0; b < 8 && left > 0; b++) if (out[i] & (1 << b)) { out[i] &= ~(1 << b); left--; }
+  if (left) throw new Error('the counter mask of test ' + index + ' has fewer than ' + k + ' bits');
+  return out;
+}

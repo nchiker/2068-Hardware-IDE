@@ -12,7 +12,7 @@ HDMI was built with the generics FREQ 28125000, FS 48000, CTS 28125, N 6144 (the
 (NextNano: 14,363 = 11,643 + 1,454 + 6 x 211; the SDRAM run below: 795 = 411 + 144 + 6 x 40). Slices (CLS) are the binding limit, not logic cells.
 - **Open:** Yosys 0.72+25 (`synth_gowin`; GHDL plugin for VHDL; yosys-slang for the SDRAM file) then nextpnr-himbaechel for `GW2AR-LV18QN88C8/I7`,
   family `GW2A-18C`, seed 1 (OSS CAD Suite 2026-12-17, `../tools.lock`). LUT4 is nextpnr's count; its MUX2_LUT5/6/7/8 (wide-LUT muxes) are shown apart. ALU as above.
-- All marks here are **V** (measured here, once). The two tools disagree by up to 1.7x on LUTs, mostly counting: the open tools count LUT1s (529 in T80) and filler LUTs, and Gowin moves T80's microcode into a block RAM ROM (pROM) and its register file into 12 RAM16 (T80 = 2,472 logic cells plus 1 block RAM), where the open flow uses LUTs and wide muxes. Gowin's 632 registers for T80 against the open flow's 411 are **unexplained**. **Budget with Gowin's figures** (Gowin builds the board) and count the block RAM.
+- All marks here are **V** (measured here, once). The two tools disagree by up to 1.7x on LUTs, mostly counting: the open tools count LUT1s (529 in T80) and filler LUTs, and Gowin moves T80's microcode into a block RAM ROM (pROM) and its register file into 12 RAM16 (T80 = 2,472 logic cells plus 1 block RAM), where the open flow uses LUTs and wide muxes. Gowin's 632 registers for T80 against the open flow's 411 are **explained (F2, 2026-12-18)**: Gowin infers the microcode as a block RAM ROM, and a block RAM's synchronous read makes GowinSynthesis retime about 350 other signals into extra pipeline copies (see "Register gap" under T80). **Budget with Gowin's figures** (Gowin builds the board) and count the block RAM.
 - DSP and BSRAM: none of these cores use any block RAM or multiplier, except where stated.
 
 ## T80 (Z80)
@@ -28,7 +28,18 @@ Gowin logic cells = 2,301 + 99 + 6 x 12 = **2,472, plus 1 block RAM**.
 | Open | 3,598 (+MUX2: 829 LUT5, 200 LUT6, 84 LUT7, 29 LUT8) | 330 | 411 | 0 | 0 | **47.6 MHz** | 100 MHz | not met |
 
 Both tools agree on Fmax (about 48 MHz). That clears 28.224 MHz (the 2068 at 8x) by 1.7x. It does **not** explain NextNano's 0.7 ns slack at 28 MHz: that is a half-cycle path in NextNano's own design (see `nextnano.md`), not a CPU limit.
-They disagree on LUTs (3,598 against 2,301) and registers (411 against 632): see the counting note at the top; the register difference is unexplained.
+They disagree on LUTs (3,598 against 2,301) and registers (411 against 632): see the counting note at the top; the register difference is explained under "Register gap" below.
+
+### Register gap (F2, V: four Gowin runs of the same T80s, 2026-12-18)
+| Input to GowinSynthesis | Logic cells (LUT + ALU + 6 x RAM16) | Registers (placed and routed, incl. 2 in I/O cells) | Block RAM | Fmax at a 100 MHz constraint |
+|---|---|---|---|---|
+| the six VHDL files (as measured above) | 2,472 | 634 | 1 | 48.5 MHz |
+| the same, `R800_mode` tied to 0 | unchanged | 634 | 1 | not different |
+| the same with no sdc constraint, or a 40 ns one | | 634 | 1 | |
+| the same with `-rw_check_on_ram 0` | | 634 | 1 | |
+| T80s flattened to plain Verilog by Yosys (`ghdl` plugin, `proc; opt; memory_collect`), then GowinSynthesis | **2,353** (2,254 LUT + 99 ALU, no RAM16) | **409** | **0** | 52.2 MHz (synthesis report) |
+Cause: reading the VHDL, GowinSynthesis turns the 256-entry instruction decode in `T80_MCode` (address `IR[7:0]`) into one block-RAM ROM (pROM) and the register file into 12 RAM16 (128 registers fewer). A block RAM reads synchronously, so the tool retimes the logic around it: the netlist holds about 350 extra flops named `o_22_sN` (293) and `MULU_Fakt1_7_sN` (84), delayed copies of IR, SP, ACC, F, R, I, DI_Reg and the register buses. That is 586 core flops against 361 when the same logic arrives as Yosys Verilog (the wrapper adds 48). The open flow's 411 is the same logic with the register file as 128 flops. **Not the cause (each tried):** the R800 multiplier, the clock constraint, the read-during-write check. So the 632 registers are an artefact of the block-RAM inference, not T80's state (about 360 bits).
+Consequence for the budget: the figure Gowin gives for the VHDL as it stands (2,472 cells, 1 block RAM, 632 registers) is what a board build from these files costs; fed through Yosys first it is 2,353 cells, no block RAM and 409 registers. The flow for the real build is not chosen; the logic-cell figure differs by 5%, the block RAM by 1 of 46. Registers are not the binding limit (slices are). Not measured: whether the retimed copies change Fmax in a full design.
 
 ## JT49 (YM2149/AY-3-8910)
 Source: https://github.com/jotego/jt49 commit `947e2e1a5f2d7b21c3f29847f08b49f30dc5153a` (2026-11-09). Files `jt49.v, jt49_cen.v, jt49_div.v, jt49_eg.v, jt49_exp.v, jt49_noise.v`, top `jt49` (the non-multiplexed one, 10-bit sum plus A, B, C).
@@ -94,8 +105,8 @@ Standalone clone `~/fpga-src/T80` (mist-devel/T80, commit `1a7364c`). NextNano i
 - Terms: keep the notice; reproduce it for synthesized output; no endorsement. Compatible with a GPL-3 build as a permissive part.
 - The 2026 fixes (commit `6ccda1d`, 2026-12-07, merged into `1a7364c` on 2026-12-11) have **no separate grant**, and the commit trailer says AI-assisted. They change: SCF/CCF X/Y flags (`Q_now`/`Q_touched`, `T80.vhd` 175-176, 540-541, 716-727); block-repeat X/Y from PC bits 13 and 11 and INxR/OTxR H and P/V (733-765); MEMPTR for LD A,(BC)/(DE)/(nn) (`T80_MCode.vhd` 340, 351, 377) and INxR/OTxR repeat WZ=PC-1 (784); OTIR/OTDR keep BC on the address bus during repeat.
   Not touched: interrupt timing, I/O wait, the R register, DAA.
-- An older change, `649d178` (2023), `Really_Wait` at `T80.vhd` line 396, changes wait handling. **Not checked against SCLD wait stretching.**
-- **Not reproduced here:** the "z80full clean" claim. F2 runs ZEXALL on T80s (Mode 0, T2Write=1, IOWait=1).
+- An older change, `649d178` (2023), `Really_Wait` at `T80.vhd` line 396, changes wait handling. Checked in F2 (V for the simulation, a reading for the VHDL): the change is `Really_Wait <= not Wait_n and (Write_i or not NoRead_i)`, so a cycle with no bus access (internal cycles, and the opcode-decode cycles that do not read) ignores WAIT_n; the bus cycles still wait. The real 2068's SCLD holds the CPU by gating its clock, not by WAIT_n, so a clock enable is the relevant input: the F2 vector run was repeated with `CEN` dropped at random before every T-state (probability 1/4, repeated) and **all 1,604 files give the same result as without stalls** (`tests/fpga-t80-vectors.mjs`). Not tested: WAIT_n itself, and a stretch that follows the exact SCLD contention pattern (not designed yet).
+- **The "z80full clean" claim:** see `t80-differences.md` for what F2 measured (vectors and ZEXALL/ZEXDOC on T80s: Mode 0, T2Write=1, IOWait=1).
 - **Files to vendor for a plain Z80:** `T80s.vhd` 5,397; `T80.vhd` 44,727; `T80_MCode.vhd` 59,611; `T80_ALU.vhd` 12,979; `T80_Pack.vhd` 9,936; `T80_Reg.vhd` 5,074; total 137,724 bytes (add `T80se.vhd`, 5,763, if a clock enable is wanted). Do not use the Z80N `t80n*` files or `T80a`/`T80as`/`T80pa`/`GBse`/`T8080se`.
 
 ## HDMI encoder candidates (owner F-6: NextNano's encoder is excluded; Opus decides at F2's decision point, not now; nothing synthesised)

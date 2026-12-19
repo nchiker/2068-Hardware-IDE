@@ -56,6 +56,7 @@ for (const s of SCENARIOS) {
   const want = KNOWN_INT[s.name] ?? [];
   if (diff.join() !== want.join()) fail('interrupt scenario ' + s.name + ': differs in [' + diff + '], expected [' + want + '] (JS ' + JSON.stringify(ref) + ', T80 ' + JSON.stringify(g) + ')');
 }
+writeFileSync(OUT + 'interrupts.json', JSON.stringify(SCENARIOS.map((s) => ({ name: s.name, note: s.note, js: reference(s), t80: got.find((x) => x.name === s.name), compared: compareFields(s) }))));
 console.log(SCENARIOS.length + ' interrupt scenarios compared with the JS Z80');
 if (failed) { console.log(failed + ' failed'); process.exit(1); }
 console.log('ok');

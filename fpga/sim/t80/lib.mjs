@@ -11,8 +11,11 @@ import { convert } from './vec2txt.mjs';
 import { rmSync } from 'node:fs';
 
 export const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-export const OUT = ROOT + 'out/fpga/t80/';
-const VENDOR = ROOT + 'fpga/vendor/t80/';
+// T80_VENDOR and T80_OUT (both folders, with a trailing slash) and T80_PATCH point the build at another copy of the six files, another output
+// folder and another patch: fpga/sim/t80/older.mjs uses them to run the commit before the 2026 fixes.
+export const OUT = process.env.T80_OUT ?? ROOT + 'out/fpga/t80/';
+const VENDOR = process.env.T80_VENDOR ?? ROOT + 'fpga/vendor/t80/';
+const PATCH = process.env.T80_PATCH ?? ROOT + 'fpga/vendor/t80/patches/0001-bench-register-load-wz-q.patch';
 const SIM = ROOT + 'fpga/sim/t80/';
 export const VHDL = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'];
 export const BENCH = OUT + 'obj/Vt80_bench';
@@ -31,12 +34,12 @@ export const toolsOk = () => ['verilator', 'yosys', 'ghdl'].every(have);
 export async function buildBench({ log = () => {} } = {}) {
   mkdirSync(OUT + 'vhdl', { recursive: true });
   const lock = ROOT + 'fpga/tools.lock';
-  const vhdlIn = [...VHDL.map((f) => VENDOR + f + '.vhd'), VENDOR + 'patches/0001-bench-register-load-wz-q.patch', lock];
+  const vhdlIn = [...VHDL.map((f) => VENDOR + f + '.vhd'), PATCH, lock];
   const vh = hashOf(vhdlIn);
   const verilog = OUT + 't80s.v';
   if (!stamp('t80s.v.hash', vh) || !existsSync(verilog)) {
     for (const f of VHDL) copyFileSync(VENDOR + f + '.vhd', OUT + 'vhdl/' + f + '.vhd');
-    let r = await run('patch', ['-p1', '-s', '-i', VENDOR + 'patches/0001-bench-register-load-wz-q.patch'], { cwd: OUT + 'vhdl' });
+    let r = await run('patch', ['-p1', '-s', '-i', PATCH], { cwd: OUT + 'vhdl' });
     if (r.code !== 0) throw new Error('the bench patch does not apply:\n' + r.out);
     writeFileSync(OUT + 'c.ys', 'ghdl --std=08 -fsynopsys ' + VHDL.map((f) => OUT + 'vhdl/' + f + '.vhd').join(' ') + ' -e T80s\nhierarchy -top T80s\nflatten\nproc\nopt\nmemory_collect\nopt_clean\nwrite_verilog -noattr ' + verilog + '\n');
     r = await run(tool('yosys'), ['-m', 'ghdl', '-q', '-s', OUT + 'c.ys']);
@@ -92,7 +95,8 @@ export async function runVectors(names, { jobs = 4, stall = 0, onFile = () => {}
 }
 
 // ZEXDOC / ZEXALL: every test of the program in its own process (zexsplit.mjs), `jobs` at a time. Returns one entry per test.
-export async function runZex(comPath, { jobs = 6, only = null, onTest = () => {} } = {}) {
+export async function runZex(comPath, { jobs = 6, only = null, onTest = () => {}, image = null } = {}) {
+  // image(com, index) -> the bytes to run for that test (default: the test alone)
   const { findTable, onlyTest, readCom } = await import('./zexsplit.mjs');
   const com = readCom(comPath), { pointers } = findTable(com);
   mkdirSync(OUT + 'zex', { recursive: true });
@@ -102,7 +106,7 @@ export async function runZex(comPath, { jobs = 6, only = null, onTest = () => {}
   const worker = async () => {
     while (next < idx.length) {
       const i = idx[next++], file = OUT + 'zex/' + (comPath.split('/').pop()) + '.' + i + '.com';
-      writeFileSync(file, onlyTest(com, i));
+      writeFileSync(file, image ? image(com, i) : onlyTest(com, i));
       const t0 = Date.now();
       const r = await run(bin, ['zex', file]);
       rmSync(file, { force: true });
