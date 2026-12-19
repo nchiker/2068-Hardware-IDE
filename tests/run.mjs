@@ -243,8 +243,13 @@ const TESTS = {
   'keys-speed': test(TYPED),
   'z80-own': test(CORE),
   // The FPGA parts (fpga/PLAN.md F1b). They need Verilator (fpga/tools.mjs finds it) and exit 77 when it is missing.
-  'fpga-tp': test(['fpga/rtl', 'fpga/sim', 'fpga/modes.mjs', 'fpga/gen.mjs', 'fpga/boards', 'fpga/tools.lock']),
-  'fpga-sdram': test(['fpga/rtl', 'fpga/sim', 'fpga/boards', 'fpga/tools.lock']),
+  'fpga-tp': test(['fpga/rtl', 'fpga/sim/tp_bench.cpp', 'fpga/sim/tmds_bench.cpp', 'fpga/sim/tp-golden.json', 'fpga/modes.mjs', 'fpga/gen.mjs', 'fpga/boards', 'fpga/tools.lock']),
+  'fpga-sdram': test(['fpga/rtl', 'fpga/sim/sd_bench.cpp', 'fpga/sim/sd-golden.json', 'fpga/sim/sd_model.v', 'fpga/sim/sd_sim_top.v', 'fpga/boards', 'fpga/tools.lock']),
+  // F2 (fpga/PLAN.md): T80 against our Z80. The bench build and a few vector files and interrupt scenarios (needs Yosys with the GHDL plugin and Verilator);
+  // the whole vector set and ZEXDOC/ZEXALL are step-end (slow). The vector files come from `node tools/fetch-vectors.mjs` (test-data/, not tracked).
+  'fpga-t80': test([...CORE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/tools.lock', 'test-data/z80']),
+  'fpga-t80-vectors': stepEnd(test([...CORE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/tools.lock', 'test-data/z80', 'fpga/figures/t80-vectors.md'])),
+  'fpga-t80-zex': stepEnd(test([...CORE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/tools.lock', 'test-data/zex'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

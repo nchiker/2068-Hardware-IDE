@@ -1,0 +1,102 @@
+diff -u a/T80_Pack.vhd b/T80_Pack.vhd
+--- a/T80_Pack.vhd
++++ b/T80_Pack.vhd
+@@ -109,7 +109,13 @@
+ 		out0            : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
+ 		REG             : out std_logic_vector(211 downto 0); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+ 		DIRSet          : in  std_logic := '0';
+-		DIR             : in  std_logic_vector(211 downto 0) := (others => '0') -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
++		DIR             : in  std_logic_vector(211 downto 0) := (others => '0'); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
++		-- bench only (fpga/vendor/t80/patches): MEMPTR and Q load and readout
++		DIRWZ           : in  std_logic_vector(15 downto 0) := (others => '0');
++		DIRQ            : in  std_logic := '0';
++		BWZ             : out std_logic_vector(15 downto 0);
++		BQ              : out std_logic;
++		BSetEI          : out std_logic
+ 	);
+ 	end component;
+ 
+diff -u a/T80.vhd b/T80.vhd
+--- a/T80.vhd
++++ b/T80.vhd
+@@ -136,7 +136,13 @@
+ 		REG        : out std_logic_vector(211 downto 0); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
+ 
+ 		DIRSet     : in  std_logic := '0';
+-		DIR        : in  std_logic_vector(211 downto 0) := (others => '0') -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
++		DIR        : in  std_logic_vector(211 downto 0) := (others => '0'); -- IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
++		-- bench only (fpga/vendor/t80/patches): MEMPTR and Q load and readout
++		DIRWZ      : in  std_logic_vector(15 downto 0) := (others => '0');
++		DIRQ       : in  std_logic := '0';
++		BWZ        : out std_logic_vector(15 downto 0);
++		BQ         : out std_logic;
++		BSetEI     : out std_logic
+ 	);
+ end T80;
+ 
+@@ -287,6 +293,10 @@
+ 
+ begin
+ 
++	BWZ <= WZ;
++	BQ <= Q_now;
++	BSetEI <= SetEI;
++
+ 	REG <= IntE_FF2 & IntE_FF1 & IStatus & DOR & std_logic_vector(PC) & std_logic_vector(SP) & std_logic_vector(R) & I & Fp & Ap & F & ACC when Alternate = '0'
+ 			 else IntE_FF2 & IntE_FF1 & IStatus & DOR(127 downto 112) & DOR(47 downto 0) & DOR(63 downto 48) & DOR(111 downto 64) &
+ 						std_logic_vector(PC) & std_logic_vector(SP) & std_logic_vector(R) & I & Fp & Ap & F & ACC;
+@@ -467,6 +477,9 @@
+ 				PC  <= unsigned(DIR(79 downto 64));
+ 				A <= DIR(79 downto 64);
+ 				IStatus <= DIR(209 downto 208);
++				WZ <= DIRWZ;
++				Q_now <= DIRQ;
++				Q_touched <= '0';
+ 
+ 			elsif ClkEn = '1' then
+ 				ALU_Op_r <= "0000";
+diff -u a/T80s.vhd b/T80s.vhd
+--- a/T80s.vhd
++++ b/T80s.vhd
+@@ -96,7 +96,18 @@
+ 		OUT0    : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
+ 		A       : out std_logic_vector(15 downto 0);
+ 		DI      : in std_logic_vector(7 downto 0);
+-		DO      : out std_logic_vector(7 downto 0)
++		DO      : out std_logic_vector(7 downto 0);
++		-- bench only (fpga/vendor/t80/patches): register load and readout, MEMPTR, Q, the machine and T-state counters
++		REG     : out std_logic_vector(211 downto 0);
++		DIRSet  : in  std_logic := '0';
++		DIR     : in  std_logic_vector(211 downto 0) := (others => '0');
++		DIRWZ   : in  std_logic_vector(15 downto 0) := (others => '0');
++		DIRQ    : in  std_logic := '0';
++		BWZ     : out std_logic_vector(15 downto 0);
++		BQ      : out std_logic;
++		BSetEI  : out std_logic;
++		BMC     : out std_logic_vector(2 downto 0);
++		BTS     : out std_logic_vector(2 downto 0)
+ 	);
+ end T80s;
+ 
+@@ -138,9 +149,20 @@
+ 		MC => MCycle,
+ 		TS => TState,
+ 		OUT0 => OUT0,
+-		IntCycle_n => IntCycle_n
++		IntCycle_n => IntCycle_n,
++		REG => REG,
++		DIRSet => DIRSet,
++		DIR => DIR,
++		DIRWZ => DIRWZ,
++		DIRQ => DIRQ,
++		BWZ => BWZ,
++		BQ => BQ,
++		BSetEI => BSetEI
+ 	);
+ 
++	BMC <= MCycle;
++	BTS <= TState;
++
+ 	process (RESET_n, CLK)
+ 	begin
+ 		if RESET_n = '0' then

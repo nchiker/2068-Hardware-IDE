@@ -45,8 +45,14 @@ The owner decided on 2026-12-17 (`PROJECT_PLAN.md` D15) that the FPGA build may 
 - the combined FPGA design is GPL-3.0, so each bitstream released goes out with its full source;
 - no GPL-2.0-only code (it cannot be combined with GPL-3.0), and no board that refuses a bitstream its owner built.
 
-No GPL files are in this repo yet. Candidates: NextNano (`github.com/RetroSilicon/NextNano`, GPL-3.0) and JT49
+No GPL files are in this repo yet (the one reused core so far, T80, is BSD-style, below). Candidates: NextNano (`github.com/RetroSilicon/NextNano`, GPL-3.0) and JT49
 (`github.com/jotego/jt49`, GPL-3.0).
+
+### T80 (Z80 core), vendored in `fpga/vendor/t80/`
+
+Daniel Wallner (T80, 2001-2002), MikeJ (2005), Sorgelig (2018) and others; BSD-style notice kept in each file and in
+`fpga/vendor/t80/LICENSE`; mist-devel/T80 commit `1a7364c` (`fpga/vendor/t80/SOURCE.md`). A bitstream that includes it must reproduce the
+notice in its documentation. Our changes are patch files (`fpga/vendor/t80/patches/`); the bench-only patch is never part of a build.
 
 ## ts2068-p4
 
