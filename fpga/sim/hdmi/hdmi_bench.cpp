@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     t->rgb = ((((hc * 7 + vc) & 255) << 16) | (((hc + vc * 5) & 255) << 8) | ((hc ^ vc) & 255));
     t->smp_stb = 0;
     if (idx == next) {
-      if (n != drop) { t->smp_stb = 1; t->smp_l = n & 0xFFFF; t->smp_r = 0x8000 ^ n; fprintf(fs, "%ld %d %d %ld %ld\n", f, vc, hc, (long)(n & 0xFFFF), (long)(0x8000 ^ n)); }
+      if (n != drop) { t->smp_stb = 1; t->smp_l = n & 0xFFFF; t->smp_r = (0x8000 ^ n) & 0xFFFF; fprintf(fs, "%ld %d %d %ld %ld\n", f, vc, hc, (long)(n & 0xFFFF), (long)((0x8000 ^ n) & 0xFFFF)); }
       n++; next += 640;
     }
     tick();

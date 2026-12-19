@@ -156,7 +156,7 @@ export function expectedLine(P, vc, slots, o = {}) {
 // finds it full (the count before that clock's own pop) is dropped and counted in ov.
 export function makeStream(P, strobes, nFrames, o = {}) {
   const { HA, HT, VA, VT } = P, N = o.N ?? N_FS, CTS = o.CTS ?? 31360, vic = o.vic ?? 0;
-  const sampleOf = o.sampleOf || ((n) => (strobes[n].l !== undefined ? { l: strobes[n].l, r: strobes[n].r } : { l: n & 0xFFFF, r: 0x8000 ^ (n & 0x7FFF) }));
+  const sampleOf = o.sampleOf || ((n) => (strobes[n].l !== undefined ? { l: strobes[n].l, r: strobes[n].r } : { l: n & 0xFFFF, r: (0x8000 ^ n) & 0xFFFF }));
   const at = (f, vc, hc) => (f * VT + vc) * HT + hc;
   const st = strobes.map((s, n) => ({ t: at(s.f, s.vc, s.hc), n }));
   let si = 0; const fifo = []; let fr = 0, nsmp = 0, nacr = 0, ur = 0, ov = 0; const lines = [], sent = [];
@@ -249,7 +249,12 @@ export function checkDecoded(P, dec, o) {
   for (const p of ctl) if (p.len < 12 && p.start > 0) { e.push('control period of ' + p.len + ' characters at char ' + p.start); break; }
   const ecp = new Uint8Array(nL);
   for (const p of ctl) if (p.len >= 32) for (let L = Math.floor((p.start + p0) / HT); L <= Math.floor((p.start + p0 + p.len - 1) / HT) && L < nL; L++) ecp[L] = 1;
-  if (o.ecpAny) { if (!ecp.some((x) => x)) e.push('no extended control period in the stream'); }       // HDMI 5.2.1.2: one every 50 ms, not one a line (mode 3's 138-character blanking has 26 after the island)
+  if (o.ecpAny) {                                                                                  // HDMI 5.2.1.2: one every 50 ms, not one a line (mode 3's 138-character blanking has 26 after the island, its blank lines one each)
+    const fr = new Uint8Array(nFrames), lines = []; let last = -1;
+    for (let L = 0; L < nL; L++) if (ecp[L]) { fr[Math.floor(L / VT)] = 1; lines.push(L); }
+    const miss = fr.indexOf(0); if (miss >= 0) e.push('frame ' + miss + ' has no extended control period (one every 50 ms is the rule, one a frame is asked)');
+    for (const L of lines) { if (last >= 0 && (L - last) * HT / (o.pixelHz || 28224000) > 0.05) { e.push('extended control periods ' + (L - last) + ' lines apart at line ' + L + ' (over 50 ms)'); break; } last = L; }
+  }
   else for (let L = 0; L < nL; L++) if (!ecp[L]) { e.push('line ' + L + ' has no extended control period'); break; }
   for (const p of dec.periods.filter((q) => q.kind === 'island')) if (p.packets !== 3) { e.push('island at char ' + p.start + ' with ' + p.packets + ' packets'); break; }
   for (const p of dec.packets) if (p.synd.some((s) => s !== 0)) { e.push('syndrome ' + p.synd.map((s) => s.toString(16)) + ' at char ' + p.start + ' (line ' + Math.floor(p.start / HT) + ')'); break; }

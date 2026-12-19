@@ -54,7 +54,7 @@ function roundTrip(opts = {}, mutate = null) {
 
 // a whole stream: the machine raster, a strobe every 640 clocks from clock 639, samples left = n, right = 0x8000 ^ n
 const NF = 2, strobes = []; for (let t = 639; t < NF * P.HT * P.VT; t += 640) { const l = Math.floor(t / P.HT); strobes.push({ f: Math.floor(l / P.VT), vc: l % P.VT, hc: t % P.HT }); }
-const sampleOf = (n) => ({ l: n & 0xFFFF, r: 0x8000 ^ (n & 0x7FFF) });
+const sampleOf = (n) => ({ l: n & 0xFFFF, r: (0x8000 ^ n) & 0xFFFF });
 const stream = H.makeStream(P, strobes, NF, { vic: 0 }), words = H.streamWords(P, stream);
 const dec = H.decode(words, { start: 'video' });
 const sent = stream.sent.map(sampleOf);

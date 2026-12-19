@@ -125,7 +125,11 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
   ts_tmds enc_g(.clk(clk), .d(rgb[15:8]),  .c0(pre_i | pre_v), .c1(1'b0), .de(de), .q(qg));
   ts_tmds enc_r(.clk(clk), .d(rgb[23:16]), .c0(pre_i), .c1(1'b0), .de(de), .q(qr));
   reg ov = 1'b0; reg [9:0] w0 = 10'd0, w1 = 10'd0, w2 = 10'd0;
-  wire first = after && x == 14;                                             // D3 of channel 0 is 0 on the island's first packet character only
+`ifdef D3_ALWAYS1
+  wire first = 1'b0;                                                         // bench only (never in a build unless a screen needs it): D3 high always, as hdl-util does
+`else
+  wire first = after && x == 14;                                             // D3 of channel 0 is 0 on the island's first packet character only (HDMI Figure 5-3)
+`endif
   always @(posedge clk) begin
     ov <= gl | gt | isl | gv;
     if (gl | gt) begin w0 <= terc4({2'b11, vs, hs}); w1 <= 10'b0100110011; w2 <= 10'b0100110011; end

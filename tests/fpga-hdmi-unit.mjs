@@ -46,7 +46,7 @@ function firstDiff(P, stream, w) {
     for (let hc = 0; hc < P.HT; hc++) for (let c = 0; c < 3; c++) if (w[c][ln.L * P.HT + hc] !== e[c][hc]) return 'line ' + ln.L + ' (frame ' + ln.f + ' vc ' + ln.vc + ') hc ' + hc + ' channel ' + c + ': expected ' + e[c][hc].toString(2).padStart(10, '0') + ', got ' + w[c][ln.L * P.HT + hc].toString(2).padStart(10, '0'); }
   return null;
 }
-const sampleOf = (n) => ({ l: n & 0xFFFF, r: 0x8000 ^ n });
+const sampleOf = (n) => ({ l: n & 0xFFFF, r: (0x8000 ^ n) & 0xFFFF });
 for (const name of ['machine', 'mode2', 'mode3']) {
   const cfg = CFG[name], P = H.rasterOf(cfg.r), s = await simulate(name, name, cfg);
   const stream = H.makeStream(P, s.strobes, cfg.frames, { vic: cfg.vic, CTS: cfg.cts });

@@ -414,8 +414,8 @@ if (part === 'hdmi') {
     V.n = n; V.u = u; return V;
   };
   // the stream of whole frames: it starts at the first character that is not a control token (the first pixel, 4 clocks into line 0), and the checks take that offset as pos0
-  const analyse = (V) => {
-    let f0 = 0; while (f0 < V.n && CTLS.has(V.u[3 * f0]) && CTLS.has(V.u[3 * f0 + 1]) && CTLS.has(V.u[3 * f0 + 2])) f0++;
+  const analyse = (V, from = 0) => {
+    let f0 = from; while (f0 < V.n && CTLS.has(V.u[3 * f0]) && CTLS.has(V.u[3 * f0 + 1]) && CTLS.has(V.u[3 * f0 + 2])) f0++;
     const nF = Math.floor((V.n - f0 + 4) / FT), len = nF * FT - 4;
     const w = [0, 1, 2].map((c) => { const a = new Uint16Array(len); for (let i = 0; i < len; i++) a[i] = V.u[3 * (f0 + i) + c]; return a; });
     V.nF = nF; V.dec = H.decode(w, { start: 'video' });
@@ -453,8 +453,24 @@ if (part === 'hdmi') {
       if (k > 0 && !has300 && seq.length) console.log('planted: the sample changed 8 clocks after the toggle is found (299 twice at packet sample ' + k + ', 300 missing; ' + seq[0] + ') (the unit expects it)');
       else fail('planted late sample not found as expected (299 twice at ' + k + ', 300 present ' + has300 + ', ' + seq.join()); } }
   // a machine reset in frame 2: the doubler loads again, ts_hdmi restarts clear: UR and OV stay 0, SLIP 0
+  // The words after the restart are decoded and checked like a load: the restart is the end of the last long run of control words (the counters sit at (0, 0) while hrst is high), the frames
+  // from there are whole (analyse from that point), the samples in packets run in order from the first one after the restart, and every island of the stream decodes with syndrome 0.
   { const V = runH('h-reset', 'boot', 6, ['--reset', '2']);
-    if (V) { if (V.ur !== 0 || V.ov !== 0 || V.slip !== 0) fail('after a machine reset in frame 2: UR ' + V.ur + ' OV ' + V.ov + ' SLIP ' + V.slip + ', want 0 0 0'); else console.log('machine reset in frame 2: UR 0 OV 0 SLIP 0 (AS ' + V.smp + ' ACR ' + V.acr + ' counted since the restart)'); } }
+    if (V) {
+      let run = 0, from = -1, nruns = 0;
+      for (let i = 0; i < V.n; i++) { if (CTLS.has(V.u[3 * i]) && CTLS.has(V.u[3 * i + 1]) && CTLS.has(V.u[3 * i + 2])) run++; else { if (run >= 5000) { from = i; nruns++; } run = 0; } }
+      if (V.ur !== 0 || V.ov !== 0 || V.slip !== 0) fail('after a machine reset in frame 2: UR ' + V.ur + ' OV ' + V.ov + ' SLIP ' + V.slip + ', want 0 0 0');
+      else if (nruns < 2) fail('machine reset in frame 2: found ' + nruns + ' long control run(s), want the load and the restart');
+      else {
+        analyse(V, from); const g = V.chk.samples, n0 = Math.ceil((from + 4) / 640), bad = [...V.chk.errors.slice(0, 3), ...seqErrors(g)];
+        const nulls = V.dec.packets.filter((p) => p.bytes.every((b) => b === 0)).length, badSynd = V.dec.packets.filter((p) => p.synd.some((s) => s)).length;
+        if (bad.length) fail('machine reset in frame 2, frames after the restart: ' + bad.join(' | '));
+        else if (V.nF < 2) fail('machine reset in frame 2: only ' + V.nF + ' whole frames after the restart');
+        else if (badSynd) fail('machine reset in frame 2: ' + badSynd + ' packets after the restart with a bad syndrome');
+        else if (!g.length || Math.abs(g[0].l - n0) > 2) fail('machine reset in frame 2: first sample after the restart is ' + (g.length ? g[0].l : 'none') + ', want about ' + n0);
+        else console.log('machine reset in frame 2: UR 0 OV 0 SLIP 0; ' + V.nF + ' whole frames from the restart (char ' + from + '), decode clean, ' + V.dec.packets.length + ' packets all with syndrome 0 (' + nulls + ' null), ' + g.length + ' samples in order from ' + g[0].l + ' (about ' + n0 + ' expected) (AS ' + V.smp + ' ACR ' + V.acr + ' counted since the restart)');
+      }
+    } }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 if (part === 'keys') {
