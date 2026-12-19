@@ -8,6 +8,6 @@ module ts_membrane #(parameter HOLD = 1024)(input clk, input [4:0] col, output r
   always @(posedge clk) begin
     cnt <= (cnt == 8 * HOLD - 1) ? 13'd0 : cnt + 13'd1; c1 <= col; c2 <= c1;
     row_oe <= 8'd1 << row;
-    if (cnt[9:0] == HOLD - 1) keys_n[5 * row +: 5] <= c2;
+    if (cnt[9:0] == HOLD[9:0] - 10'd1) keys_n[5 * row +: 5] <= c2;
   end
 endmodule

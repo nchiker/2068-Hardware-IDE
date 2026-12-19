@@ -33,7 +33,8 @@ else {
     let buf = ''; const st = createReadStream(port, { encoding: 'latin1' }); const timer = setTimeout(() => { st.destroy(); done(null); }, wait * 1000);
     st.on('error', (e) => { console.log(port + ': ' + e.message); clearTimeout(timer); done(null); });
     st.on('data', (d) => { buf += d; const a = buf.indexOf('DUMP FF '), e = a < 0 ? -1 : buf.indexOf('END\n', a); if (e >= 0) { clearTimeout(timer); st.destroy(); done(buf.slice(a, e + 4)); } });
-    const fd = openSync(port, 'w'); writeSync(fd, Buffer.from([0x57, 0xAB, 0x86])); closeSync(fd);
+    // the request goes out after the first bytes have come: opening the port takes a moment, and a dump that starts before the read is running loses its header (board check 2026-12-19)
+    let sent = false; st.on('data', () => { if (sent) return; sent = true; const fd = openSync(port, 'w'); writeSync(fd, Buffer.from([0x57, 0xAB, 0x86])); closeSync(fd); });
   });
   if (!dump) { console.log('no dump in ' + wait + ' s on ' + port + ' (is the board running the stock machine build, and the key stream on pin 70?)'); process.exit(1); }
 }

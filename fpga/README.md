@@ -8,6 +8,7 @@ pin files and measured figures. The design is in `docs/FPGA_ARCHITECTURE.md`; th
 - GPL-3.0 parts are allowed here only. Each such file says so in its header, keeps its licence, and gets a row in
   `CREDITS.md`. The combined design is then GPL-3.0: a bitstream released goes out with its full source.
 - No GPL-2.0-only code. Nothing outside `fpga/` may use code from here.
+- **The stock ROMs (F5, F-45).** The board bitstream (`out/fpga/build/ts/impl/pnr/ts.fs`) holds the TS2068's ROMs (HOME 16 KiB, EXROM 8 KiB: `roms/ts2068-0.rom`, `ts2068-1.rom`, hex made by `fpga/build/roms.mjs`) in block RAM. The ROM images and every bitstream that holds them stay in `out/` (never committed, never published); published, a bitstream would need the ROM question answered first (owner). The ROM files' SHA-256 are in `fpga/figures/tangnano20k.md`.
 - GPL-3.0 files in the repo so far: JT49 (the sound chip, `vendor/jt49/`, from F4 part 6; `vendor/jt49/SOURCE.md`). Any bitstream that includes it is GPL-3.0 and goes out with its full source.
 
 ## Now

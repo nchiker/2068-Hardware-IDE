@@ -41,13 +41,31 @@ import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const t0 = Date.now();
 
+if (part === 'top') {
+  // the board top: Verilator lint of ts_top with stand-ins for the Gowin primitives (every port of every block connected, widths agreeing), and the generated constraint file against the top's ports. The Gowin run itself is a check, not a unit (PLAN rule 5).
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  await import('node:child_process'); const gen = spawnSync('node', ['fpga/gen-board.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (gen.status !== 0) fail('gen-board.mjs: ' + gen.stderr);
+  const { buildBench } = await import('../fpga/sim/t80/lib.mjs'), { jt49Files } = await import('../fpga/sim/jt49.mjs'); const { verilog } = await buildBench({ log: () => {} });          // the T80 as Verilog (GHDL), the JT49 with its patches: the same sources the F4 benches use
+  const { readdirSync } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
+  const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
+  const r = spawnSync(process.env.VERILATOR || 'verilator', args, { cwd: ROOT, encoding: 'utf8' });
+  const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l));
+  if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
+  // the constraints against the ports
+  const top = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'), head = top.slice(top.indexOf('module ts_top'), top.indexOf(');', top.indexOf('module ts_top')));
+  const ports = [...head.matchAll(/(?:input|output|inout)\s*(?:\[[^\]]*\])?\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]);
+  const cst = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts.cst', 'utf8'), cports = new Set([...cst.matchAll(/^IO_LOC "([A-Za-z0-9_]+)/gm)].map((m) => m[1]));
+  const missing = ports.filter((p) => !cports.has(p) && !/^(O_sdram|IO_sdram|O_tmds_.*_n$)/.test(p)), extra = [...cports].filter((p) => !ports.includes(p));
+  if (missing.length || extra.length) fail('constraints and ports differ: no constraint for ' + missing.join(',') + '; no port for ' + extra.join(','));
+  else console.log('constraints: all ' + ports.filter((p) => !/sdram/.test(p)).length + ' non-SDRAM ports of ts_top have a pin and every constrained port exists (the SDRAM is in the package: no pin lines)');
+}
 if (part === 'gen') {
   // 1. ROM hex
   const tmp = mkdtempSync(tmpdir() + '/fpga-roms-');

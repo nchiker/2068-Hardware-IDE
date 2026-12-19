@@ -52,6 +52,7 @@ passed are not rerun.
 | F5 part 5 | Sound in HDL (simulation only): the board's I2S amplifier fed at exactly 44,100 samples a second from the machine clock, with the simulator's mix (speaker and MIC, the tape at a quarter, the AY at its resistor ratio) and a high-pass so a steady level makes no sound; decoded in the bench as the amplifier would, levels within about 1% of the simulator's formula. |
 | F5 part 6 | Report, clock check, reset, frame CRC and screen dump in HDL (simulation only): the board checks its machine clock against the crystal (28.224 MHz +-0.1%) before it starts, counts lock losses and resets, sends a once-a-second text block and the screen as hex on the serial port; tools to read, type and fetch the screen from a PC. The report's frame CRC equals the simulator's. |
 | F5 part 7 | Tape from the PC in HDL (simulation only): the PC sends a TAP file over the serial line, the board keeps it in its SDRAM and plays it into the machine's tape input with the ROM loader's pulse timings; every pulse of two blocks equals the simulator's tape player. |
+| F5 part 8 | The stock TS2068 on the Tang Nano 20K, built (Gowin) and run on the board: boots the stock ROM, keys from the PC, a tape loaded from the PC, report over USB serial. Not yet looked at on a monitor (owner); sound not yet heard; membrane not yet wired. |
 
 ## What the numbers say so far
 - NextNano as a whole is 11,643 LUT4, 5,778 registers and 36 of 46 block RAMs, 85% of the chip's slices.

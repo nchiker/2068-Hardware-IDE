@@ -1,43 +1,79 @@
-// Ours (F5 part 3b), MIT. The stock machine on the Tang Nano 20K: the SKELETON of the board top (F5_BRIEF.md part 3b), one Gowin run before the rest is written. Part 8 completes it (the crystal-domain clock check and
-// reset sequence ts_board_rst, keys, audio, report, tape, the static-phase build option); this file holds what is final: the two rPLLs (F-43), CLKDIV, the ODDR for the chip's clock and the tri-states (F-15),
-// ts_machine, ts_board_mem (ROM in block RAM, RAM through the SDRAM port, or --ram bram), ts_doubler, the four OSER10 (dvi_out.v).
-// Skeleton only: the keys are tied up (no key down), EAR 1, the joysticks off; the machine's sound outputs and the port's counters feed one LED so that the AY is not trimmed away; the clock check and report are not here.
-// rPLL A: CLKIN pin 10 (28.224 MHz from the MS5351), x 4 = 112.896 MHz (clk_sd), CLKOUTD / 4 = 28.224 MHz (clk_mach), CLKOUTP = the chip clock through the ODDR with the dynamic phase inputs tied to
-// constants (SD_PHASE, DYN_DA_EN "true": the form tester X ran, F-43). rPLL B: x 5 = 141.12 MHz (clk_ser), CLKDIV 5 = 28.224 MHz (clk_pix), mode 5's settings.
+// Ours (F5 part 8), MIT. The stock TS2068 on the Tang Nano 20K (F5_BRIEF.md): the board top. Clocks (F-43): rPLL A from the MS5351's 28.224 MHz on pin 10 x 4 = 112.896 MHz (clk_sd), CLKOUTD / 4 = 28.224 MHz (clk_mach), CLKOUTP through
+// an ODDR to the SDRAM chip with the dynamic phase inputs tied to SD_PHASE (the form tester X ran; with the define STATIC_PHASE the same phase as the static PSDA_SEL / DUTYDA_SEL strings, DYN_DA_EN "false"); rPLL B x 5 = 141.12 MHz
+// (clk_ser), CLKDIV 5 = 28.224 MHz (clk_pix); the crystal (clk27) runs the clock check, the report and the button. The machine is ts_machine with tick = 1, its memory ts_board_mem (the ROM in block RAM, the RAM through the SDRAM port, or with
+// the define RAM_BRAM in block RAM) with the second user taken by ts_tape; the picture ts_doubler and dvi_out; the keys ts_keys (the BL616's and the Pico's serial pins, the membrane's 13 wires), the sound ts_audio, the report chain
+// ts_readback and the crystal's side ts_board_rst. Reset: run (crystal domain, set by the first good clock check) goes through two registers into clk_mach, which is also the SDRAM controller's reset (related clocks); the machine is held
+// (mrst) until run and the SDRAM's ready_m, and for every machine reset (S1: 1 ms from ts_board_rst, or the developer frame, 1 ms from ts_keys). LEDs (active low): 2 run, 3 clock bad, 4 frame beat (bit 5 of the frame count), 5 SDRAM ready.
+// The membrane rows are driven low or let go (never high): kb_row[i] = oe ? 0 : Z, with the board's pull-ups on the columns (F-41).
 `include "ts_phase.vh"
+`ifndef TS_GIT
+`define TS_GIT 32'h00000000
+`endif
+`ifdef STATIC_PHASE
+`define PLLA_DA_EN "false"
+`define PLLA_PSDA `TS_SD_PSDA_STR
+`define PLLA_DUTY `TS_SD_DUTYDA_STR
+`else
+`define PLLA_DA_EN "true"
+`define PLLA_PSDA "1000"
+`define PLLA_DUTY "1000"
+`endif
 module ts_top(input clk27, input clk_ms,
   output O_sdram_clk, output O_sdram_cke, output O_sdram_cs_n, output O_sdram_cas_n, output O_sdram_ras_n, output O_sdram_wen_n,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
-  output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:2] O_led);
+  output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n,
+  output uart_tx, input key_rx_dev, input key_rx_pico, inout [7:0] kb_row, input [4:0] kb_col,
+  output pa_en, output i2s_din, output i2s_lrck, output i2s_bclk, input btn_s1, output [5:2] O_led);
   localparam [3:0] SD_PHASE = `TS_SD_PHASE;
   wire clk_sd, clk_sd_p, clk_mach, lock_a, clk_ser, clk_pix, lock_b;
-  rPLL #(.FCLKIN("28.224"), .DEVICE("GW2AR-18C"), .IDIV_SEL(0), .FBDIV_SEL(3), .ODIV_SEL(8), .DYN_SDIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
-         .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("true"))
+  rPLL #(.FCLKIN("28.224"), .DEVICE("GW2AR-18C"), .IDIV_SEL(0), .FBDIV_SEL(3), .ODIV_SEL(8), .DYN_SDIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL(`PLLA_PSDA), .DUTYDA_SEL(`PLLA_DUTY),
+         .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN(`PLLA_DA_EN))
     u_pll_a(.CLKOUT(clk_sd), .LOCK(lock_a), .CLKOUTP(clk_sd_p), .CLKOUTD(clk_mach), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk_ms), .CLKFB(1'b0),
-            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(SD_PHASE), .DUTYDA(SD_PHASE + 4'd8), .FDLY(4'b1111));
+            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0),
+`ifdef STATIC_PHASE
+            .PSDA(4'b0), .DUTYDA(4'b0),
+`else
+            .PSDA(SD_PHASE), .DUTYDA(SD_PHASE + 4'd8),
+`endif
+            .FDLY(4'b1111));
   rPLL #(.FCLKIN("28.224"), .DEVICE("GW2AR-18C"), .IDIV_SEL(0), .FBDIV_SEL(4), .ODIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
     u_pll_b(.CLKOUT(clk_ser), .LOCK(lock_b), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk_ms), .CLKFB(1'b0),
             .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
   CLKDIV #(.DIV_MODE("5")) u_div(.CLKOUT(clk_pix), .HCLKIN(clk_ser), .RESETN(lock_b), .CALIB(1'b0));
-  // ---- reset (skeleton: part 8 puts the clock check in front): run is set in the crystal's domain once both rPLLs have locked, crosses through two registers into clk_mach; the SDRAM side's reset is the machine-domain
-  // register itself (related clocks, F-43); the machine is held (mrst) until run and the SDRAM's ready. mrst is the machine's every hold (brief 4.1): it goes to the port and the doubler.
-  reg run27 = 1'b0; always @(posedge clk27) if (lock_a && lock_b) run27 <= 1'b1;
-  reg [1:0] run_m = 2'b00; wire ready_m; reg mrst = 1'b1;
-  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; mrst <= !(run_m[1] && ready_m); end
+
+  // ---- the crystal's side: clock check, run, S1, counters of the report
+  wire run27, chk_valid, chk_ok, led_bad, s1_rst, gate, rd27, start27, now_a, now_b, chk_pulse, mrst_s; wire [29:0] hz_m, hz_i, hz_p; wire [13:0] lost_a, lost_b; wire [15:0] resets; wire [19:0] secs;
+  reg mrst = 1'b1;
+  ts_board_rst u_rst(.clk27(clk27), .lock_a(lock_a), .lock_b(lock_b), .clk_ms(clk_ms), .clk_mach(clk_mach), .clk_pix(clk_pix), .s1(btn_s1), .mrst_m(mrst),
+    .run(run27), .chk_valid(chk_valid), .chk_ok(chk_ok), .led_bad(led_bad), .s1_rst(s1_rst), .hz_m(hz_m), .hz_i(hz_i), .hz_p(hz_p), .gate(gate), .rd(rd27), .start(start27),
+    .lost_a(lost_a), .lost_b(lost_b), .now_a(now_a), .now_b(now_b), .resets(resets), .secs(secs), .chk_pulse(chk_pulse), .mrst_s(mrst_s));
+  // ---- into clk_mach: run and the S1 reset through two registers; the machine's hold
+  reg [1:0] run_m = 2'b00, s1_m = 2'b00; wire ready_m, dev_rst;
+  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; s1_m <= {s1_m[0], s1_rst}; mrst <= !(run_m[1] && ready_m) || s1_m[1] || dev_rst; end
   wire rst_sd_n = run_m[1];
+
+  // ---- the keys
+  wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
+  ts_keys u_keys(.clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+    .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt));
+  genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
+
   // ---- the machine
-  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph; wire [15:0] m1_addr; wire dump_ack; wire [7:0] dump_q, ff_o; wire [2:0] border_o;
-  wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic; wire [9:0] ay_mix;
+  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph; wire [15:0] m1_addr; wire dump_req, dump_ack; wire [13:0] dump_addr; wire [7:0] dump_q, ff_o; wire [2:0] border_o;
+  wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic, ear; wire [9:0] ay_mix;
   ts_machine u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n({40{1'b1}}), .ear(1'b1), .joy0_n(8'hFF), .joy1_n(8'hFF),
-    .speaker(speaker), .mic(mic), .ay_mix(ay_mix),
-    .dump_req(1'b0), .dump_addr(14'd0), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o));
-  // ---- the memory
+    .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
+    .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o));
+
+  // ---- the memory and the tape on its second user
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen;
-  wire [31:0] cnt_rd, cnt_wr, cnt_ref; wire [15:0] gap_max, late_cnt; wire t_done; wire [7:0] t_q; wire dbg_rd_load, dbg_slot, dbg_slot_lost;
+  wire [31:0] cnt_rd, cnt_wr, cnt_ref; wire [15:0] gap_max, late_cnt; wire gap_clr, peak_clr; wire t_done; wire [7:0] t_q; wire dbg_rd_load, dbg_slot, dbg_slot_lost;
+  wire t_req, t_we; wire [20:0] t_addr; wire [7:0] t_wdata; wire [21:0] tape_len; wire [15:0] tape_sum; wire tape_playing;
+  ts_tape u_tape(.clk(clk_mach), .mrst(mrst), .ev_clr(dev_clr), .ev_play(dev_play), .ev_stop(dev_stop), .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready),
+    .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
   ts_board_mem mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
+    .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(IO_sdram_dq));
   // one tri-state per data bit, each with its own active-low output-enable register in the controller (F-15); the chip's clock leaves through an ODDR on the shifted rPLL output
@@ -45,12 +81,27 @@ module ts_top(input clk27, input clk_ms,
   ODDR #(.TXCLK_POL(1'b0)) u_clk_out(.D0(1'b1), .D1(1'b0), .TX(1'b0), .CLK(clk_sd_p), .Q0(O_sdram_clk), .Q1());
   assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
+
   // ---- the picture
   wire [9:0] tmds_r, tmds_g, tmds_b; wire [7:0] slip; wire lb_we, lb_re, mk_pulse; wire [10:0] lb_wa, lb_ra; wire [11:0] pos_hc;
   ts_doubler dbl(.clk_mach(clk_mach), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
     .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock_b), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
-  // ---- LEDs (active low): 2 run, 3 any slip, 4 sound/probe parity (keeps the AY and the port's counters in the design), 5 SDRAM ready
-  assign O_led = ~{ready_m, ^{ay_mix, speaker, mic, cnt_rd, cnt_wr, cnt_ref, gap_max, late_cnt, t_done, t_q, dbg_rd_load, dbg_slot, dbg_slot_lost, frame_start, m1_addr, dump_q, dump_ack, ff_o, border_o}, |slip, run27};
+
+  // ---- the sound: the tape's pulses are mixed while it plays (the simulator mixes the EAR level of a playing tape at 0.25)
+  wire frame_tick; wire [15:0] peak;
+  ts_audio u_aud(.clk(clk_mach), .run(run_m[1]), .spk(speaker), .mic(mic), .tape_on(tape_playing && ear), .ay_mix(ay_mix), .pa_en(pa_en), .bclk(i2s_bclk), .lrck(i2s_lrck), .din(i2s_din), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr));
+
+  // ---- the report
+  ts_readback #(.GIT(`TS_GIT)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
+    .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
+    .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr),
+    .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(tape_err_cnt), .tape_play(tape_playing), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
+    .tx(uart_tx), .idle());
+
+  // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
+  reg [5:0] fcnt = 6'd0; always @(posedge clk_mach) if (frame_start) fcnt <= fcnt + 6'd1;
+  assign O_led = ~{ready_m, fcnt[5], led_bad, run27};
+  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21]};
 endmodule

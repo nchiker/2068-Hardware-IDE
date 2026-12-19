@@ -38,7 +38,7 @@ if (TS) {      // the machine's sources are made from the repo first: T80 with p
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
   }
 }
-const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
+const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
   ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
 const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
@@ -51,9 +51,11 @@ for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' 
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
 if (TS) {
   // paths of the build-time tables are absolute (Gowin runs in the build folder); --ram bram is a define in front of the memory file
-  for (const f of ['ts_rom24k.v', 'ts_doubler.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
+  for (const f of ['ts_rom24k.v', 'ts_doubler.v', 'ts_report.v', 'ts_hidkeys.v', 'ts_keys.v', 'ts_readback.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
+  // the report's first line shows the commit the build was made from (8 hex digits; a dirty tree is not marked)
+  { const g = spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(); if (/^[0-9a-f]{8}$/.test(g)) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define TS_GIT 32\'h' + g + '\n' + readFileSync(p, 'utf8')); } }
 }
 if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
 if (ELVDS) {
