@@ -31,7 +31,7 @@ import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -255,6 +255,79 @@ if (part === 'mem' || part === 'memmix') {
     // the block RAM build (--ram bram): boots 5 frames equal
     expectMatch('boot 5 frames, --ram bram', go('b-boot5-bram', 'boot', 5, [], 'bram'));
     expectMatch('int-mix 20 frames, SDRAM edge 0', go('b-im20', 'int-mix', 20, ['--mach-edge', 0]));
+  }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'video') {
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  makeRoms(); mkdirSync(ROOT + 'out/fpga', { recursive: true }); writeFileSync(ROOT + 'out/fpga/palette.hex', paletteHex());
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const tb = Date.now(); const bench = await buildBoardMachine({ video: true });
+  console.log('video bench ' + (bench.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now(); const FT = 896 * 524, PAL = paletteHex().trim().split('\n').map((h) => [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)));
+  const runVideo = (tag, scenario, frames, extra) => {
+    const js = traceCached(scenario, frames, { stops: 'after', frames: true });
+    const hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--no-regs', ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-600) + b.stderr.slice(-600)); return null; }
+    const V = { frames: [], text: b.stdout };
+    for (const l of b.stdout.split('\n')) {
+      let m;
+      if ((m = l.match(/^VIDEO frame (\d+) origin (-?\d+) whole (\d) length (-?\d+) syncerrors (-?\d+) first (-?\d+)/))) V.frames[+m[1]] = { origin: +m[2], whole: +m[3], length: +m[4], syncerrors: +m[5], first: +m[6] };
+      else if ((m = l.match(/^VIDEO slip (\d+)/))) V.slip = +m[1];
+      else if ((m = l.match(/^VIDEO badtokens (\d+) dropped (\d+) clocks (\d+)/))) { V.bad = +m[1]; V.dropped = +m[2]; V.clocks = +m[3]; }
+      else if ((m = l.match(/^VIDEO mark_hc (\d+) (\d+) pulses (\d+)/))) { V.mkMin = +m[1]; V.mkMax = +m[2]; V.pulses = +m[3]; }
+      else if ((m = l.match(/^VIDEO margin_next (\d+) margin_prev (\d+) reads (\d+)/))) { V.next = +m[1]; V.prev = +m[2]; V.reads = +m[3]; }
+    }
+    // the pictures: each whole DVI frame against the JS window frame of the same number, every row twice, through the palette
+    const dvi = readFileSync(hdl + '.dvi'), jsf = F.readFileKind(js.prefix + '.frames', 'frames'), nWhole = V.frames.length;
+    V.diff = [], V.diff1 = [];      // pictures differing: all pixels, and those outside row 0
+    for (let i = 0; i < nWhole; i++) {
+      let d = 0, d1 = 0;
+      if (i * 153600 + 153600 > jsf.length) { V.diff.push(-1); V.diff1.push(-1); continue; }
+      for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
+        const c = PAL[jsf[i * 153600 + (y >> 1) * 640 + x]], o = i * 921600 + (y * 640 + x) * 3;
+        if (dvi[o] !== c[0] || dvi[o + 1] !== c[1] || dvi[o + 2] !== c[2]) { d++; if (y > 0) d1++; }
+      }
+      V.diff.push(d); V.diff1.push(d1);
+    }
+    return V;
+  };
+  const show = (tag, V) => console.log(tag + ': frames ' + V.frames.length + ' (whole ' + V.frames.filter((f) => f.whole).length + '), lengths ' + V.frames.map((f) => f.length).join('/') + ', sync errors ' + V.frames.map((f) => f.syncerrors).join('/') + ', picture differences ' + V.diff.join('/') + ' (outside row 0: ' + V.diff1.join('/') + ')' + ', SLIP ' + V.slip + ', mark at hc ' + V.mkMin + '-' + V.mkMax + ', margin ' + V.next + '/' + V.prev + ', bad tokens ' + V.bad + ', dropped ' + V.dropped);
+  // checks. Frame 0 starts where the first mark loaded the counters: the raster begins MK_HC + 1 = 4 clocks into its first line (no hsync before it, so that row is not placed by a monitor), so frame 0 may differ in row 0 and
+  // have up to 4 syncerrors; the same holds for the frame after a slip. Everything else must be exact.
+  const common = (tag, V, plant) => {
+    if (!V) return false;
+    let ok = true; const bad = (m) => { fail(tag + ': ' + m); ok = false; };
+    if (V.bad !== 0) bad('bad tokens ' + V.bad);
+    if (V.next < 300 || V.prev < 300) bad('line buffer margin ' + V.next + ' / ' + V.prev + ' clocks, want over 300');
+    V.frames.forEach((f, i) => {
+      if (i === 0 || (plant && i >= 2)) { if (f.syncerrors > 4) bad('frame ' + i + ': ' + f.syncerrors + ' sync errors (at most 4 after a load)'); }
+      else if (f.syncerrors !== 0) bad('frame ' + i + ': ' + f.syncerrors + ' sync errors, first at raster position ' + f.first);
+      if (V.diff1[i] !== 0) bad('frame ' + i + ': ' + V.diff1[i] + ' pixels differ outside row 0');
+      if (i > 0 && !(plant && i === 3) && V.diff[i] !== 0) bad('frame ' + i + ': ' + V.diff[i] + ' pixels differ');
+      if (i > 0 && !(plant && i >= 2) && f.length !== FT && f.length !== -1) bad('frame ' + i + ' has ' + f.length + ' clocks, want ' + FT);
+    });
+    return ok;
+  };
+  const R1 = runVideo('v-boot-p0', 'boot', 3, ['--pix-phase', '0']), R2 = runVideo('v-boot-p12', 'boot', 3, ['--pix-phase', '12']), R3 = runVideo('v-modes-p28', 'modes', 4, ['--pix-phase', '28']);
+  for (const [tag, V] of [['boot 3 frames, clk_pix phase 0', R1], ['boot 3 frames, phase 3/8', R2], ['modes 4 frames, phase 7/8', R3]]) {
+    if (common(tag, V, false)) {
+      if (V.slip !== 0) fail(tag + ': SLIP ' + V.slip + ', want 0');
+      if (V.mkMin < 2 || V.mkMax > 3) fail(tag + ': the mark came at counter ' + V.mkMin + '-' + V.mkMax + ', want 2-3 (the tolerance is -4 to +4 around 3)');
+      show(tag, V);
+    }
+  }
+  // 3. planted: 8 clk_pix edges dropped in frame 2: SLIP 1 and the frame after has the picture again; one edge dropped: SLIP 0 (inside the tolerance)
+  const R4 = runVideo('v-drop8', 'boot', 5, ['--drop', '2,8']), R5 = runVideo('v-drop1', 'boot', 5, ['--drop', '2,1']);
+  if (common('8 edges dropped in frame 2', R4, true)) {
+    if (R4.dropped !== 8 || R4.slip !== 1) fail('8 edges dropped: dropped ' + R4.dropped + ', SLIP ' + R4.slip + ', want 8 and 1');
+    else if (R4.frames.length < 4 || R4.diff1[3] !== 0 || R4.diff[3] > 8) fail('8 edges dropped: the frame after is not the picture again (' + R4.diff[3] + ' pixels differ)');
+    else console.log('8 edges dropped in frame 2: SLIP 1 (the mark came at counter ' + R4.mkMax + ' of 896), the next frame equals the picture again but for ' + R4.diff[3] + ' pixels of its first row (the load starts the raster 4 clocks into it); margin ' + R4.next + '/' + R4.prev);
+  }
+  if (common('1 edge dropped in frame 2', R5, false)) {
+    if (R5.dropped !== 1 || R5.slip !== 0) fail('1 edge dropped: dropped ' + R5.dropped + ', SLIP ' + R5.slip + ', want 1 and 0');
+    else console.log('1 edge dropped in frame 2: SLIP 0 (inside the 4-clock tolerance), every frame equal; the mark came at counter ' + R5.mkMin + '-' + R5.mkMax);
   }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }

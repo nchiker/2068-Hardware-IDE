@@ -19,27 +19,31 @@ static void ev() {
 }
 `;
 
-export function boardMachineSource() {
+export function boardMachineSource(video = false) {
   let s = readFileSync(ROOT + 'fpga/sim/machine/machine_bench.cpp', 'utf8');
   s = s.replace(/top->eval\(\)/g, 'ev()');
-  s = s.replace('static void tick_eval()', HELPER + 'static void tick_eval()');
-  if (!s.includes('static void ev()')) throw new Error('machine_bench.cpp: tick_eval not found');
-  s = s.replace('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--mach-edge" && i + 1 < argc) { machEdge = atoi(argv[++i]); }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
-  if (!s.includes('--mach-edge')) throw new Error('machine_bench.cpp: the unknown-option line was not found');
-  s = s.replace('  top = new Vmachine;\n', '  top = new Vmachine;\n  top->clk_sd = 0; top->clk = 0; for (int i = 0; i < machEdge; i++) { top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }\n');
-  if (!s.includes('machEdge; i++')) throw new Error('machine_bench.cpp: new Vmachine not found');
-  if (process.env.BOARD_DEBUG) s = s.replace('  top->mbd_we = 0;\n  ', '  top->mbd_we = 0; { int bad = 0, nz = 0; for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); if (top->mbd_q != jram[hm + 16384 + a]) bad++; if (jram[hm + 16384 + a]) nz++; } fprintf(stderr, "preload readback: %d bad, %d nonzero\\n", bad, nz); }\n  ');
+  const helper = video ? '#include "' + ROOT + 'fpga/sim/board/video_bench.cpp"\n' : HELPER;
+  s = s.replace('static void tick_eval()', () => helper + 'static void tick_eval()');
+  if (!s.includes('static void ev()') && !video) throw new Error('machine_bench.cpp: tick_eval not found');
+  const unknown = '    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }';
+  s = s.replace(unknown, () => (video ? '    else if (video_option(a, i, argc, argv)) { note(a); }\n' : '    else if (a == "--mach-edge" && i + 1 < argc) { machEdge = atoi(argv[++i]); }\n') + unknown);
+  if (!s.includes('--mach-edge') && !s.includes('video_option')) throw new Error('machine_bench.cpp: the unknown-option line was not found');
+  const start = video ? '  video_start();\n' : '  top->clk_sd = 0; top->clk = 0; for (int i = 0; i < machEdge; i++) { top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }\n';
+  s = s.replace('  top = new Vmachine;\n', () => '  top = new Vmachine;\n' + start);
+  if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
+  if (video) { s = s.replace('  delete top;\n  return 0;', () => '  { int vr = video_finish(outP); if (vr) return vr; }\n  delete top;\n  return 0;'); if (!s.includes('video_finish')) throw new Error('machine_bench.cpp: the end of main was not found'); }
+  if (process.env.BOARD_DEBUG) s = s.replace('  top->mbd_we = 0;\n  ', () => '  top->mbd_we = 0; { int bad = 0, nz = 0; for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); if (top->mbd_q != jram[hm + 16384 + a]) bad++; if (jram[hm + 16384 + a]) nz++; } fprintf(stderr, "preload readback: %d bad, %d nonzero\\n", bad, nz); }\n  ');
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', log = () => {} } = {}) {
+export async function buildBoardMachine({ ram = 'sdram', video = false, log = () => {} } = {}) {
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + ram, dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (video ? 'video' : ram), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
-  const cpp = dir + 'bench.cpp', src = boardMachineSource();
+  const cpp = dir + 'bench.cpp', src = boardMachineSource(video);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
-  const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp'];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: ['TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' ? ['RAM_BRAM'] : [])], args: ['-Wno-WIDTH'], extra }, { log });
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v'] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : [])];
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: ['TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : [])], args: ['-Wno-WIDTH'], extra }, { log });
 }
