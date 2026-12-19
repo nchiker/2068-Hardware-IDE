@@ -8,18 +8,19 @@ Both run on the same board (Tang Nano 20K, GW2AR-18) and both do the same basic 
 | Logic cells | 14,363 (11,643 LUT4 + 1,454 ALU + 6 x 211 RAM16) | 7,257 to 7,344 |
 | Registers | 5,778 | 4,009 |
 | Block RAM | 36 of 46 | 26 of 46 (12 for the ROM) |
-| Chip use | 85% of slices | to be restated from the final build |
+| Chip use | 85% of slices | DVI build 48% (5,012 of 10,368 slices); with HDMI sound 58% (5,965) |
 | Worst setup slack | 0.727 ns (a half-cycle path at 28.125 MHz) | 1.174 ns (clk_sd / clk_mach) |
 | Machine clock | 28.125 MHz | 28.224 MHz exactly (MS5351 on pin 10) |
 
 ## HDMI with sound
 | | NextNano (V) | Ours, F6 (V for the trial) |
 |---|---|---|
-| Whole HDMI block | 822 LUT + 86 ALU, 518 regs, 0 BRAM | ts_hdmi plus the crossing about 1,485 cells with its three TMDS encoders |
-| Part that is HDMI sound and packets | data encoder 541 + 26, 450 regs | 660 to 700 cells and 464 regs over plain DVI, 0 BRAM |
+| Whole HDMI block | 822 LUT + 86 ALU, 518 regs, 0 BRAM | ts_hdmi plus the crossing about 1,485 cells with its three TMDS encoders (trial) |
+| Part that is HDMI sound and packets | data encoder 541 + 26, 450 regs | **in the machine (V, F6 part 4): +1,337 cells and +725 regs over the DVI build, 0 BRAM** (8,661 against 7,324 cells; includes the HD report line); in the test-pattern builds +660 to +700 cells, +464 regs |
 | Audio | 48 kHz (CTS 28,125, N 6,144) | 44.1 kHz exact (N 6,272, CTS 31,360) |
 | Licence | non-commercial (Spirkov): not usable by us | ours, MIT |
-| Fmax of the pixel clock | 112.99 MHz in the design | 70 to 83 MHz in the F6 test builds (needs 28.224) |
+| Fmax of the pixel clock | 112.99 MHz in the design | 63.4 MHz in the machine with HDMI (needs 28.225); 70 to 83 MHz in the test builds |
+| On a screen with sound | not tried by us (we built it only for figures) | modes 2 and 5 tone patterns heard on one monitor (V, owner); the machine itself not yet heard |
 
 ## Our planned extras against NextNano's blocks (V on the NextNano side)
 | Our idea | NextNano block | Cost there (LUT + ALU, regs) | Ours |
@@ -33,4 +34,4 @@ Both run on the same board (Tang Nano 20K, GW2AR-18) and both do the same basic 
 | Memory | SDRAM controller | 454 + 117, 571 regs | our controller, in the 7,257 |
 | USB keyboard | USB HID path | 343 + 128, 426 regs | Pico bridge (not written): E 150 to 400 cells (F-42) |
 
-Reading it: our stock machine plus HDMI sound is about 8,000 cells; the space left for new hardware is about 6,200 (E, from 14,400 usable minus the machine and the encoder). NextNano's sprites, DMA and three AYs together cost about 4,200 on their side. The same function in our design may cost more or less; fill the "Ours" column only when the block is built.
+Reading it: our stock machine plus HDMI sound is **8,661 cells (V, F6 part 4)**; the space left for new hardware is about 5,700 (C, from 14,400 usable minus that). NextNano's sprites, DMA and three AYs together cost about 4,200 on their side. The same function in our design may cost more or less; fill the "Ours" column only when the block is built.
