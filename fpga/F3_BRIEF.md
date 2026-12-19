@@ -1,7 +1,7 @@
 # F3 brief: the trace compare (for the Sonnet builder)
 
 Written 2026-12-19 by the Opus designer at F2's decision point. **This brief is the spec**; `PLAN.md` F3 and section 2 rule 1 are the
-goal. Where this brief and the plan differ, this brief wins and the difference is said here. Every choice below is made; if you meet a
+goal. Where this brief and the plan differ, this brief wins and the difference is said here. Every choice below is made (sections 3, 5.1, 5.2 and 5.3 as changed by `DECISIONS.md` F-20 to F-23 after part 4, 2026-12-19); if you meet a
 choice that is not here, write it as a design question (`fpga/stuck/F3-<n>.md`) and do not decide it yourself.
 
 ## 0. Rules for this step
@@ -50,8 +50,8 @@ extra devices). The writer throws if `bus.clockDiv !== 8`, if `bus.devices.lengt
 Output goes to `out/fpga/trace/` (ignored by git). A prefix `P` means the two files `P.rows` and `P.ins`.
 
 ## 3. The trace format (version 1)
-Both files: a 256-byte header (UTF-8 JSON, padded with spaces, the 256th byte `\n`), then fixed-size little-endian records; the count
-is (file size - 256) / record size.
+Both files: a 1,024-byte header (compact UTF-8 JSON, padded with spaces, the 1,024th byte `\n`; F-22: the fields do not fit in 256), then fixed-size little-endian records; the count
+is (file size - 1,024) / record size. A writer whose JSON passes 1,023 bytes stops with an error; nothing is shortened. The bench writes a header of the same length as the JS header it reads.
 Header fields: `format: "ts2068-trace"`, `version: 1`, `kind: "rows" | "ins"`, `side: "js" | "hdl"`, `scenario`, `frames`,
 `startTick` (master ticks of 28.224 MHz at row 0), `ticksPerRow: 8`, `frameTicks: 469504`, `firstFrameStart` (`bus.frameStart` at row 0),
 `speed: 1`, `contention: "measured"`, `irqHold: 32`, `roms` (sha256 of both ROM files), `commit` (`git rev-parse --short HEAD`, plus
@@ -139,14 +139,14 @@ write, out and idle rows keep the `din` of the row before (the bus holds its las
 - **Records:** matched by `row`; a record on one side only is kind `boundary`; a different `type` is kind `boundary`. For records where
   both sides have registers: every register (kind `regs`), WZ (kind `memptr`), IFF1, IFF2, IM, halted (kind `iff_im`), EI (kind `ei`),
   Q set or clear (kind `q`).
-- The row files must have the same count; the shorter end is kind `length` at its last row.
+- The row files must have the same count; otherwise kind `length` at the **shorter file's last existing row** (its row count minus 1), and the report says both counts and the first missing row: `length: JS N rows, HDL M rows; the shorter ends at row n-1, row n missing`; the JSON adds `rows: { js, hdl }` (F-23).
 - The first difference is the one at the lowest row; at the same row, row kinds (`input`, `bus_addr`, `pins`, `bus_data`) come before
   record kinds, in that order.
 ### 5.2 Masks (limits of the JS side, not T80 differences; printed in the header of every report)
 M1 MREQ in refresh rows (above). M2 M1, RFSH and HALT pins are recorded, not compared (the vectors have no such pins; F2 did not compare
 them). M3 acknowledge rows: address and pins not compared (the JS core has no pin model of it; T80's shape is not checked); the count of
-rows still is (the next record must fall on the same row). M4 stop rows: outputs not compared.
-### 5.3 The approved known differences (from `fpga/figures/t80-differences.md`; `known.mjs` holds exactly this)
+rows still is (the next record must fall on the same row). M4 stop rows: outputs not compared. M5 Q (F-21): on a record whose registers are equal, HDL Q set, JS Q clear and F = 0 is not a difference, counted (`M5 n records` in every report and in the JSON's `knownCounts`); JS set and HDL clear is always kind `q`. It hides nothing: after an instruction that wrote F = 0 the real Z80's Q is 0, the same as after one that wrote nothing, and T80's yes/no with F = 0 is the value 0 too.
+### 5.3 The approved known differences (from `fpga/figures/t80-differences.md`, and K5 from F-20; `known.mjs` holds exactly this)
 The compare marks these as known, counts them by id and **does not stop** unless the entry says "stop".
 | Id | What | Rule | Mark |
 |---|---|---|---|
@@ -154,6 +154,7 @@ The compare marks these as known, counts them by id and **does not stop** unless
 | K2 | IORQ in two T-states | in an `in` or `out` call, at `pos` 2: JS `----`, HDL `r--i` (in) or `-w-i` (out); every other field equal. Which matches the real Z80 is **U** (say so in the report) | V for T80; U for the chip |
 | K3 | DD/FD INC/DEC DE | BC or DE (and nothing else in `regs`) differs at the record after a step DD 13, DD 1B, FD 13 or FD 1B | V; **stop** (the machines' states now differ) |
 | K4 | LD A,I/R P/V latch | at the record after an acknowledge whose previous step was ED 57 or ED 5F, F differs only in bit 2 | V (one scenario); **stop** |
+| K5 | MEMPTR after an IM 2 acknowledge (F-20) | WZ differs at record n, record n-1 is an acknowledge and the JS record n-1 has IM 2: JS WZ = the handler address, T80 another value. Then WZ is not compared until it is equal again (K5 carry, counted). While a K5 carry runs, the BIT n,(HL) case of K1 is **KNOWN STOP K5**. After an IM 0 or IM 1 acknowledge a WZ difference stays unknown (`memptr`) | V for T80 (int-mix); the JS value is C (Fuse and our core set WZ to the new PC; Zilog does not document WZ); U for the chip |
 A step's opcode bytes are taken from the JS rows: `din` at row 3 of its fetch rows, in order (the first two or three bytes are enough).
 ### 5.4 Exit codes and the report
 0: rows and records equal to the end, apart from known differences (prints `MATCH`, rows, records, known counts). 1: an unknown
@@ -170,7 +171,7 @@ FIRST DIFFERENCE  kind bus_addr  row 152314  tick 1218512  frame 2  T 16848 in t
   registers at the step before  (same two lines)
   the 20 rows before (row, tick, then each side: addr din dout pins M1 RFSH INT STOP, a K mark on known rows):
   ...
-  known so far: K1 12 (carry 40), K2 380, K3 0, K4 0     masks: M1-M4
+  known so far: K1 12 (carry 40), K2 380, K3 0, K4 0, K5 3 (carry 3)     masks: M1-M5 (M5 41 records)
 ```
 `--json FILE` writes the same as one object (`result`, `kind`, `row`, `tick`, `frame`, `known`, `context`, `registers`), which the tests read.
 
@@ -195,7 +196,7 @@ FIRST DIFFERENCE  kind bus_addr  row 152314  tick 1218512  frame 2  T 16848 in t
 1. `shapes.mjs` rows equal `tests/z80-bus.js` recorder rows for one call of each kind (fetch, read, write, idle 3, in, out).
 2. **boot, 5 frames:** writer self-checks pass; the bench runs; compare exits 0. Print the known counts.
 3. **The holds change nothing:** the same with `--no-regs`; its `.rows` equals the run of 2 byte for byte after the header.
-4. **int-mix, 20 frames:** compare exits 0; K1 > 0 and K2 > 0 (the known marking works on real T80 output); acknowledge records: the
+4. **int-mix, 20 frames:** compare exits 0; K1 > 0, K2 > 0 and K5 > 0 (the known marking works on real T80 output); acknowledge records: the
    same count on both sides, at least 19.
 5. **dd13, 1 frame:** compare exits 3, `KNOWN STOP K3`, at the record after the DD 13 step (row of the NOP's fetch).
 6. **The deliberate one-cycle change, end to end:** R = the first record row at or after row 600,000 of int-mix whose JS address differs
