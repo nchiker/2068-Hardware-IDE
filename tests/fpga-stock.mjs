@@ -48,7 +48,7 @@ const expectMatch = (tag, r) => {
 const jsRows = (prefix) => { const d = readFileSync(prefix + '.rows'); return { d, n: (d.length - F.HEADER_BYTES) / 8, at: (k) => F.unpackRow(d, F.HEADER_BYTES + k * 8) }; };
 
 // ---------------------------------------------------------------- part 1: the memory map and paging, the data bus
-if (part === 'mem') {
+if (part === 'mem') {      // (a later unit does not repeat these: run.mjs runs every unit whose files changed, and a unit over 30 s is split: brief part 1 test 6)
   const replay = ['--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd'];
   // 1. boot, 5 frames: the compare exits 0 (RAM at the end equal as part of it); the known counts are printed
   let r = go('boot5', 'boot', 5, replay); expectMatch('boot 5 frames', r);
@@ -79,6 +79,32 @@ if (part === 'mem') {
   // 4. the outside memory's latency (F-30, the 1x simulation contract): 6 ticks and 1 tick
   expectMatch('boot 5 frames, --ext-latency 6', go('boot5-l6', 'boot', 5, [...replay, '--ext-latency', '6']));
   expectMatch('boot 5 frames, --ext-latency 1', go('boot5-l1', 'boot', 5, [...replay, '--ext-latency', '1']));
+}
+
+// ---------------------------------------------------------------- part 2: the display
+const FRAMES_CLI = ROOT + 'fpga/sim/trace/frames.mjs';
+function goFrames(tag, scenario, frames, extra = []) {
+  const js = traceCached(scenario, frames, { stops: 'after', frames: true });
+  const hdl = RUN + tag;
+  const b = spawnSync(MACHINE_BENCH, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--frames', ...extra], { cwd: ROOT, encoding: 'utf8' });
+  if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout + b.stderr); return null; }
+  rate.push(+(b.stdout.match(/(\d+) rows a second/) ?? [, 0])[1]);
+  const f = spawnSync('node', [FRAMES_CLI, js.prefix, hdl], { cwd: ROOT, encoding: 'utf8' });
+  return { js: js.prefix, hdl, code: f.status, text: f.stdout + f.stderr, rows: compare(js.prefix, hdl) };
+}
+if (part === 'video') {
+  // 1. boot, 5 frames: pictures equal (and the rows)
+  for (const [tag, sc, n, what] of [['v-boot5', 'boot', 5, 'boot 5 frames'], ['v-modes', 'modes', 18, 'modes 18 frames (8 modes, FLASH swapped at frames 16-17)'], ['v-raster', 'raster', 3, 'raster 3 frames (border, mode and display writes at every beam position)']]) {
+    const r = goFrames(tag, sc, n);
+    if (!r) continue;
+    if (r.code !== 0) fail(what + ': pictures differ:\n' + r.text.split('\n').slice(0, 25).join('\n'));
+    else if (exitCodeOf(r.rows) !== 0) fail(what + ': the rows differ:\n' + r.rows.text.split('\n').slice(0, 25).join('\n'));
+    else console.log(what + ': ' + r.text.trim().split('\n')[0] + ', rows ' + r.rows.text.split('\n')[0].slice(0, 60));
+  }
+  // 4. a planted pixel (frame 1, x 100, y 50): found by frames.mjs, exit 1, with the position
+  const p = goFrames('v-plant', 'modes', 18, ['--plant-pix', '1,100,50']);
+  if (p && (p.code !== 1 || !/frame 1\b/.test(p.text) || !/100/.test(p.text) || !/50/.test(p.text))) fail('planted pixel: expected exit 1 naming frame 1, x 100, y 50; got ' + p.code + ': ' + p.text.split('\n').slice(0, 8).join(' | '));
+  else if (p) console.log('planted pixel (frame 1, x 100, y 50): found, exit 1');
 }
 
 const secs = (Date.now() - t1) / 1000;

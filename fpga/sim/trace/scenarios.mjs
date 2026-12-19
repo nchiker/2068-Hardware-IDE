@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -73,6 +73,8 @@ function setUp(name) {
     return m;
   }
   if (name === 'paging') return pagingSetup(m);
+  if (name === 'modes') return modesSetup(m);
+  if (name === 'raster') return rasterSetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -84,8 +86,32 @@ const Z = {
   ldBn: (n) => [0x06, n], ldCn: (n) => [0x0E, n],
   outNA: (n) => [0xD3, n], inAN: (n) => [0xDB, n], ldNNA: (nn) => [0x32, lo(nn), hi(nn)], ldANN: (nn) => [0x3A, lo(nn), hi(nn)],
   jp: (nn) => [0xC3, lo(nn), hi(nn)], jrSelf: [0x18, 0xFE],
+  ldAC: [0x79], ldAH: [0x7C], ldAL: [0x7D], ldHA: [0x67], ldLA: [0x6F], ldAmHL: [0x7E], ldmHLA: [0x77], incHL: [0x23], incH: [0x24], incC: [0x0C], incA: [0x3C],
+  andN: (n) => [0xE6, n], orN: (n) => [0xF6, n], xorN: (n) => [0xEE, n], cpN: (n) => [0xFE, n], addAN: (n) => [0xC6, n], subN: (n) => [0xD6, n], ldHn: (n) => [0x26, n], ldLn: (n) => [0x2E, n],
+  ldIA: [0xED, 0x47], im2: [0xED, 0x5E], im1: [0xED, 0x56], reti: [0xED, 0x4D], addHLDE: [0x19],
 };
 const cat = (...parts) => parts.flat();
+// A program with labels: items are byte arrays, 'name:' strings (a label) and { jr: 'cc', to: 'name' } / { djnz: 'name' } / { jp: 'name' } / { jpcc: 'cc', to } / { word: 'name' } (relative or absolute jumps). cc: '', 'z', 'nz', 'c', 'nc'.
+const JR_OP = { '': 0x18, nz: 0x20, z: 0x28, nc: 0x30, c: 0x38 }, JP_OP = { nz: 0xC2, z: 0xCA, nc: 0xD2, c: 0xDA };
+export function assemble(base, items) {
+  const size = (it) => (typeof it === 'string' ? 0 : Array.isArray(it) ? it.length : it.jp !== undefined || it.jpcc !== undefined || it.word !== undefined ? (it.word !== undefined ? 2 : 3) : 2);
+  const labels = {}; let at = base;
+  for (const it of items) { if (typeof it === 'string') labels[it.replace(/:$/, '')] = at; else at += size(it); }
+  const out = []; at = base;
+  for (const it of items) {
+    if (typeof it === 'string') continue;
+    if (Array.isArray(it)) out.push(...it);
+    else if (it.jr !== undefined || it.djnz !== undefined) {
+      const to = labels[it.to ?? it.djnz]; if (to === undefined) throw new Error('no label ' + (it.to ?? it.djnz));
+      const d = to - (at + 2); if (d < -128 || d > 127) throw new Error('jump too far to ' + (it.to ?? it.djnz));
+      out.push(it.djnz !== undefined ? 0x10 : JR_OP[it.jr], d & 255);
+    } else if (it.jp !== undefined) { const to = labels[it.jp]; out.push(0xC3, lo(to), hi(to)); }
+    else if (it.jpcc !== undefined) { const to = labels[it.to]; out.push(JP_OP[it.jpcc], lo(to), hi(to)); }
+    else if (it.word !== undefined) { const to = labels[it.word]; out.push(lo(to), hi(to)); }
+    at += size(it);
+  }
+  return { bytes: out, labels };
+}
 
 // ---- paging (F4_BRIEF.md 6.5): every chunk 0-7 paged to the EXROM and to the DOCK, a read of 8 bytes and a write attempt, IN of $F4 and $FF after each change ----
 // 16 tests (chunk c = 0..7, EXROM then DOCK). Each runs from a block of code that is not in the chunk it pages: chunk 7 ($E000 up) normally, chunk 6 ($C000 up) for
@@ -131,3 +157,50 @@ export function pagingProblems(ram) {            // ram: the 64K as the CPU sees
   }
   return bad;
 }
+
+// IM 2 as int-mix has it: the vector for the bus value $FF is at $90FF (I = $90), the handler at $9200 is EI, RETI.
+function im2Setup(m) {
+  poke(m, 0x90FF, [0x00]); poke(m, 0x9100, [0x92]); poke(m, 0x9200, [0xFB, 0xED, 0x4D]);
+}
+// ---- modes (F4_BRIEF.md 6.5): both display files patterned (every attribute value, FLASH and BRIGHT included; the bitmaps differ between files), then OUT ($FF) with mode
+// 0 to 7 for 2 frames each (ink, bits 5-3, 0 to 7 over the 64-column modes), then mode 0 for frames 16 and 17, where FLASH has swapped (frame count bit 4). The
+// display RAM is filled here before the first row (the program is only the loop). The table at $9300 holds the value for frame f+1 at entry f.
+//   LD HL,$9300 ; EI
+//   loop: HALT ; LD A,(HL) ; OUT ($FF),A ; INC HL ; JR loop     (after the frame's interrupt: the write is a few T into the top border)
+export const modeOfFrame = (f) => (f < 16 ? f >> 1 : 0);
+export const ffOfFrame = (f) => modeOfFrame(f) | ((f & 7) << 3);
+function modesSetup(m) {
+  const ram = m.memory.ram;
+  for (let i = 0; i < 0x1800; i++) { ram[0x4000 + i] = (i * 7 + (i >> 8) * 13 + 5) & 255; ram[0x6000 + i] = ((i * 5 + (i >> 5) * 3) ^ 0xA5) & 255; }
+  for (let i = 0; i < 0x300; i++) { ram[0x5800 + i] = (i * 3) & 255; ram[0x7800 + i] = ((i * 5) ^ 0x81) & 255; }          // 3 and 5 are odd: every value occurs
+  for (let i = 0x1B00; i < 0x2000; i++) { ram[0x4000 + i - 0x2000 + 0x2000] = i & 255; }
+  const table = []; for (let f = 1; f < 30; f++) table.push(ffOfFrame(f));
+  poke(m, 0x9300, table); im2Setup(m);
+  const { bytes } = assemble(0x8000, [Z.ldHL(0x9300), Z.ei, 'loop:', Z.halt, Z.ldAmHL, Z.outNA(0xFF), Z.incHL, { jr: '', to: 'loop' }]);
+  poke(m, 0x8000, bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
+  return m;
+}
+// ---- raster (F4_BRIEF.md 6.5): after an interrupt-synchronised start (EI, HALT), a loop of about one line (224 T) plus one T. Each pass: OUT ($FE) with the border colour counting
+// up (and the MIC and speaker bits), the display cell under HL inverted (a read and a write of display RAM, HL going down one pixel line a pass, so the writes follow the beam),
+// OUT ($FF) switching mode 0/1 (and 6 on every fourth pass). The pass's length drifts against the beam, and with the contention it varies: the writes land at every phase.
+export const RASTER_LOOP_T = 225;
+function rasterSetup(m) {
+  im2Setup(m);
+  const pass = [
+    Z.ldAC, Z.outNA(0xFE),
+    Z.ldAmHL, Z.xorN(0xFF), Z.ldmHLA,
+    Z.ldAC, Z.andN(4), { jr: 'z', to: 'm01' }, Z.ldA(6), { jr: '', to: 'mo' }, 'm01:', Z.ldAC, Z.andN(1), 'mo:', Z.outNA(0xFF),
+    Z.incC,
+    Z.incH, Z.ldAH, Z.andN(7), { jr: 'nz', to: 'ok' }, Z.ldAL, Z.addAN(32), Z.ldLA, { jr: 'c', to: 'ok' }, Z.ldAH, Z.subN(8), Z.ldHA, 'ok:',
+    Z.ldAH, Z.cpN(0x58), { jr: 'c', to: 'nw' }, Z.ldHn(0x40), 'nw:',
+    Z.ldBn(RASTER_B), 'dl:', { djnz: 'dl' },
+    ...Array.from({ length: RASTER_NOPS }, () => Z.nop),
+    { jp: 'loop' },
+  ];
+  const { bytes } = assemble(0x8000, [Z.ei, Z.halt, Z.ldHL(0x4000), Z.ldBn(0), Z.ldCn(0), 'loop:', ...pass]);
+  poke(m, 0x8000, bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
+  return m;
+}
+const RASTER_B = 6, RASTER_NOPS = 0;

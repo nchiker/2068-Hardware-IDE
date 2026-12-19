@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
   if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem A] [--plant-stop R] [--plant-int F] [--plant-pix F,X,Y] [--frames]\n"); return 2; }
   std::string jsP = argv[1], outP = argv[2], options, hdlPorts = "all";
-  bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1;
+  bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantPix[3] = { -1, 0, 0 };
   auto note = [&](const std::string& s) { options += (options.empty() ? "" : " "); options += s; };
   for (int i = 3; i < argc; i++) {
     std::string a = argv[i];
@@ -112,7 +112,8 @@ int main(int argc, char** argv) {
     else if (a == "--plant-mem" && i + 1 < argc) { plantMem = strtol(argv[++i], nullptr, 16); note(a + " " + std::to_string(plantMem)); }
     else if (a == "--plant-stop" && i + 1 < argc) { plantStop = atol(argv[++i]); note(a + " " + std::to_string(plantStop)); }
     else if (a == "--frames") { wantFrames = true; note(a); }
-    else if ((a == "--plant-int" || a == "--plant-pix") && i + 1 < argc) { ++i; note(a + " " + argv[i]); }
+    else if (a == "--plant-pix" && i + 1 < argc) { std::string v = argv[++i]; note(a + " " + v); sscanf(v.c_str(), "%ld,%ld,%ld", &plantPix[0], &plantPix[1], &plantPix[2]); }
+    else if (a == "--plant-int" && i + 1 < argc) { ++i; note(a + " " + argv[i]); }
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
   }
   // which low port bytes the HDL supplies on an IN: a table of 256
@@ -132,7 +133,8 @@ int main(int argc, char** argv) {
   size_t mp = jhead.find("\"machine\":"); if (mp == std::string::npos) { fprintf(stderr, "the JS header has no machine field\n"); return 2; }
   std::string mach = jhead.substr(mp);
   const int f4v = hexv(json_get_str(mach, "f4")), ffv = hexv(json_get_str(mach, "ff"));
-  const long vt0 = json_get_num(mach, "vt0", 0);
+  const long vt0 = json_get_num(mach, "vt0", 0), nFrames = json_get_num(jhead, "frames", 0);
+  const int borderv = hexv(json_get_str(mach, "border")), flashv = hexv(json_get_str(mach, "flash"));
   Regs g0{};
   { const u8* p = ji.data() + hi; int st = p[5];
     g0.pc = get16(p + 6); g0.sp = get16(p + 8); g0.af = get16(p + 10); g0.bc = get16(p + 12); g0.de = get16(p + 14); g0.hl = get16(p + 16); g0.ix = get16(p + 18); g0.iy = get16(p + 20);
@@ -144,6 +146,7 @@ int main(int argc, char** argv) {
     top->tick = 1; top->rst = 0; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
     top->dbg_wait_n = 1; top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_dirset = 0; top->dbg_dirwz = 0; top->dbg_dirq = 0;
     top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = 0; top->ov_int = 0; top->ov_di_en = 0; top->ov_di = 0xFF;
+    top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0;
     top->pl_en = 0; top->pl_f4 = 0; top->pl_ff = 0; top->pl_ph = 0; top->pl_lt = 0; top->pl_line = 0; top->bd_we = 0; top->bd_addr = 0; top->bd_din = 0;
   };
   idle_inputs(); top->dbg_hold = 1; top->clk = 0; top->rst = 1; top->eval();      // held from the start: the CPU takes no edge until the first row's
@@ -154,13 +157,27 @@ int main(int argc, char** argv) {
   top->bd_we = 0;
   for (int a = 0; a < 32768; a++) { top->mbd_we = 1; top->mbd_addr = a; top->mbd_din = jram[hm + 16384 + a]; tick_eval(); }
   top->mbd_we = 0;
-  top->pl_en = 1; top->pl_f4 = f4v; top->pl_ff = ffv;
+  top->pl_en = 1; top->pl_f4 = f4v; top->pl_ff = ffv; top->pl_border = borderv & 7;
+  top->pl_frames = (flashv - (vt0 == 0 ? 1 : 0)) & 255;      // the machine counts at the last tick of a frame, which is the first tick when it starts at video T 0
   { long vt = vt0 - 1; if (vt < 0) vt += 58688; top->pl_ph = 7; top->pl_lt = (u32)(vt % 224); top->pl_line = (u32)(vt / 224); }
   tick_eval(); top->pl_en = 0;
   auto t0 = std::chrono::steady_clock::now();
   load_regs(g0);                                       // the load edge is not a row
 
   std::vector<u8> outRows(N * ROW_BYTES, 0), outRecs; outRecs.reserve(1 << 20);
+  // the picture: a frame is the window pixels (lines 16-255, columns 64-703) between the first and the last one
+  const size_t FRAME_BYTES = 640 * 240;
+  std::vector<u8> framesOut(wantFrames ? (size_t)nFrames * FRAME_BYTES : 0); long curFrame = -1;
+  auto grab = [&]() {
+    if (!wantFrames || !top->pix_valid) return;
+    int ln = top->pix_line, col = top->pix_col;
+    if (ln < 16 || ln >= 256 || col < 64 || col >= 704) return;
+    int x = col - 64, y = ln - 16;
+    if (x == 0 && y == 0) curFrame++;
+    if (curFrame < 0 || curFrame >= nFrames) return;
+    int c = top->pix_c; if (c == 8) c = 0;
+    framesOut[curFrame * FRAME_BYTES + (size_t)y * 640 + x] = c;
+  };
   enum { S_START, S_XY, S_SECOND, S_CHAIN } st = S_START;
   bool prevM1High = true; int since = 0, hdlStop = 0;
   bool newrec = false, opcPending = false, wantWait = false; size_t curRec = 0; long records = 0;
@@ -180,7 +197,7 @@ int main(int argc, char** argv) {
     top->eval();
     // what is presented at this edge
     int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen;
-    top->clk = 1; top->eval();
+    top->clk = 1; top->eval(); grab();
     bool stop = !pcen;
     if (!stop) hdlStop = 0; else hdlStop = 1;
     // sample the row's outputs
@@ -226,9 +243,8 @@ int main(int argc, char** argv) {
       }
       prevM1High = !m1low;
     }
-    if (getenv("MB_DEBUG") && k < 400) { static int pf4 = -1; if (top->dbg_f4 != pf4) { pf4 = top->dbg_f4; fprintf(stderr, "row %zu f4=%02x ff=%02x\n", k, (int)top->dbg_f4, (int)top->dbg_ff); } }
     // the other seven ticks of the row
-    for (int t = 0; t < 7; t++) tick_eval();
+    for (int t = 0; t < 7; t++) { tick_eval(); grab(); }
   }
   double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   // the RAM at the end
@@ -237,6 +253,13 @@ int main(int argc, char** argv) {
   for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); ramend[16384 + a] = top->mbd_q; }
   const std::string driven = std::string("{\"din\":\"hdl\",\"inPorts\":\"") + hdlPorts + "\",\"stop\":\"" + (replayStop ? "js" : "hdl") + "\",\"int\":\"" + (replayInt ? "js" : "hdl") + "\",\"latency\":" + std::to_string(latency) + "}";
   std::vector<u8> h1 = make_header(jr, hr, "rows", options, jsP, driven), h2 = make_header(ji, hi, "ins", options, jsP, driven), h3 = make_header(jram, hm, "ramend", options, jsP, driven);
+  if (wantFrames) {
+    if (curFrame + 1 < nFrames) { fprintf(stderr, "only %ld of %ld frames were completed\n", curFrame + 1, nFrames); return 2; }
+    if (plantPix[0] >= 0 && plantPix[0] < nFrames) { u8& p = framesOut[plantPix[0] * FRAME_BYTES + plantPix[2] * 640 + plantPix[1]]; p = (p ^ 1) & 15; }
+    std::vector<u8> h4 = make_header(jr, hr, "frames", options, jsP, driven);
+    FILE* ff2 = fopen((outP + ".frames").c_str(), "wb"); if (!ff2) return 2;
+    fwrite(h4.data(), 1, h4.size(), ff2); fwrite(framesOut.data(), 1, framesOut.size(), ff2); fclose(ff2);
+  }
   FILE* f = fopen((outP + ".rows").c_str(), "wb"); if (!f) { fprintf(stderr, "cannot write %s.rows\n", outP.c_str()); return 2; }
   fwrite(h1.data(), 1, h1.size(), f); fwrite(outRows.data(), 1, outRows.size(), f); fclose(f);
   f = fopen((outP + ".ins").c_str(), "wb"); if (!f) return 2;

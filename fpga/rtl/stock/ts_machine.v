@@ -4,7 +4,11 @@
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
 module ts_machine (
   input  clk, input tick, input rst,
-  output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata
+  output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
+  // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
+  output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c,
+  output frame_start,                      // high in the tick at video T 0, phase 0
+  output speaker, output mic               // $FE bits 4 and 3 as last written
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -17,15 +21,16 @@ module ts_machine (
   input  ov_stop_en, input ov_stop, input ov_int_en, input ov_int, input ov_di_en, input [7:0] ov_di,
   // preload (rst low, dbg_hold high)
   input  pl_en, input [7:0] pl_f4, input [7:0] pl_ff, input [2:0] pl_ph, input [7:0] pl_lt, input [8:0] pl_line,
+  input  [2:0] pl_border, input pl_mic, input pl_spk, input [7:0] pl_frames,
   // display RAM backdoor
   input  bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
 `endif
 );
   wire [15:0] a; wire [7:0] cpu_do;
   wire mreq_n, iorq_n, rd_n, wr_n, m1_n, rfsh_n, halt_n, intack_n;
-  wire [2:0] ph; wire [7:0] lt; wire [8:0] line; wire frame_start;
+  wire [2:0] ph; wire [7:0] lt; wire [8:0] line;
   wire row_new, prev_io, cen_sched;
-  wire [7:0] f4, ff, port_byte, mem_byte, vid_q;
+  wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire [2:0] border; wire [13:0] vid_addr;
   wire exrom = ff[7];
 
   // the machine does not move while the bench holds it for a register read
@@ -47,17 +52,24 @@ module ts_machine (
 `endif
   );
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io),
-    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n), .f4(f4), .ff(ff), .rd_data(port_byte)
+    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
 `ifdef TRACE_BENCH
-    , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff)
+    , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .row_new(row_new), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
     .f4(f4), .exrom(exrom), .mem_byte(mem_byte),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .vid_addr(14'd0), .vid_q(vid_q)
+    .vid_addr(vid_addr), .vid_q(vid_q)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
+`endif
+  );
+
+  ts_video u_video (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff(ff), .border(border), .vid_addr(vid_addr), .vid_q(vid_q),
+    .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c)
+`ifdef TRACE_BENCH
+    , .pl_en(pl_en), .pl_frames(pl_frames)
 `endif
   );
 

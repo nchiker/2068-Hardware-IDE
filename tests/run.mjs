@@ -257,6 +257,7 @@ const TESTS = {
   'fpga-trace-boot': stepEnd(test([...MACHINE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/tools.lock'])),
   // F4 (fpga/F4_BRIEF.md): the stock machine in HDL against the JS machine, one unit a part (tests/fpga-stock.mjs <part>). Slow ones are step-end and run by name.
   'fpga-stock-mem': test(STOCK_HDL, ['mem'], 'fpga-stock'),
+  'fpga-stock-video': test(STOCK_HDL, ['video'], 'fpga-stock'),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),
