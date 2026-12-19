@@ -272,6 +272,7 @@ const TESTS = {
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
   'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),
   'fpga-board-video': test(BOARD_HDL, ['video'], 'fpga-board'),
+  'fpga-board-keys': test(BOARD_HDL, ['keys'], 'fpga-board'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs

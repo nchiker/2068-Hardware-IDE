@@ -6,6 +6,8 @@
 // mem, memmix (Verilator; F4's machine bench with the board's memory, fpga/sim/board/machine_build.mjs): ts_machine with the ROM in block RAM and the RAM in the SDRAM (through the port and sd_model.v),
 // compared with the JS machine row by row as fpga-stock-mem does. mem: boot 5 frames and paging 3 frames, each with the SDRAM clock's alignment to the machine's first edge 0 and 2, the RAM at the end equal,
 // planted ROM and RAM bytes found, and the --ram bram build boots 5 frames equal. memmix: int-mix 20 frames. (Split so that each unit stays under 30 s.)
+// keys (Verilator, about 20 s): ts_keys (two serial pins, frame parsers, the table lookup, the membrane scanner) on fpga/sim/board/keys_bench.cpp: every usage of the table with no modifier, Shift and Ctrl, six keys at once, release,
+// both pins at once (the AND) and a frame split across the pins, the developer frames and the tape frames from either pin, bytes at 115200 x 0.98 and x 1.02, the membrane (a resistor model of the 40-key matrix with ghosting), planted: two columns swapped.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -17,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { PALETTE } from '../core/scld.js';
 import { MATRIX_KEY, NAMED_KEYS, STOCK_SYMBOLS } from '../app/pc-keyboard.js';
 import { makeRoms, HOME_BYTES, EXROM_BYTES } from '../fpga/build/roms.mjs';
-import { makeTable, keysFrom, USAGES, TABLE_SIZE, tableHex } from '../fpga/gen-keys.mjs';
+import { makeTable, keysFrom, USAGES, TABLE_SIZE, tableHex, writeTable, CS, SS } from '../fpga/gen-keys.mjs';
 import { paletteHex, reportTemplate, REPORT_LINES, SET_LINE, LINE_WIDTH, CST_FILE, PHASE_FILE, phaseText } from '../fpga/gen-board.mjs';
 import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText } from '../fpga/boards/tangnano20k/pins.mjs';
 import { spawnSync } from 'node:child_process';
@@ -31,7 +33,7 @@ import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -338,6 +340,111 @@ if (part === 'video') {
       else if (nf < 5 || !prev.whole || prev.syncerrors !== 0 || prev.length !== FT) fail('machine reset in frame 2: the frames after it are not whole and exact (' + R6.frames.map((f) => f.length + '/' + f.syncerrors).join(' ') + ')');
       else console.log('machine reset in frame 2: SLIP 0, ' + nf + ' frames, lengths ' + R6.frames.map((f) => f.length).join('/') + ', sync errors ' + R6.frames.map((f) => f.syncerrors).join('/'));
     } }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'keys') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const table = writeTable();      // out/fpga/keys.hex, the table the RTL reads
+  const tb = Date.now();
+  const b = await buildBoardBench({ name: 'keys', top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', extra: [ROOT + 'out/fpga/keys.hex'] });
+  console.log('keys bench ' + (b.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now();
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const hex = (a) => a.map((x) => x.toString(16).padStart(2, '0')).join(' ');
+  const idx = (k) => 5 * k.row + k.bit;
+  if (idx(CS) !== 0 || idx(SS) !== 36) fail('CAPS SHIFT / SYMBOL SHIFT are at key bits ' + idx(CS) + ' and ' + idx(SS) + ', the RTL has 0 and 36');
+  const maskOf = (set) => { let v = 0n; for (const s of set) { const [r, bt] = s.split(',').map(Number); v |= 1n << BigInt(5 * r + bt); } return v; };
+  const hex10 = (v) => v.toString(16).padStart(10, '0');
+  const kbFrame = (mods, us) => [0x57, 0xAB, 0x01, mods, 0, ...us, ...Array(6 - us.length).fill(0)];
+  const bench = (name, lines, args = []) => {
+    const f = RUN + 'keys-' + name + '.script'; writeFileSync(f, lines.join('\n') + '\n');
+    const r = spawnSync(b.exe, [f, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const qs = []; for (const l of r.stdout.split('\n')) { if (!l.startsWith('keys=')) continue; const o = {}; for (const w of l.split(' ')) { const [k, v] = w.split('='); o[k] = v ?? ''; } qs.push(o); }
+    return { status: r.status, qs, out: r.stdout };
+  };
+  const usages = Object.keys(USAGES).map(Number);
+  let seed = 12345; const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed >>> 8) % n; };
+  // 1. every usage with no modifier, with Shift, with Ctrl; six keys at once; modifiers alone; release
+  { const cases = [];
+    for (const u of usages) for (const mods of [0, 0x02, 0x01]) cases.push([mods, [u]]);
+    for (const mods of [0x20, 0x10, 0x04, 0x40, 0x03, 0x22]) cases.push([mods, []]);
+    for (const mods of [0x04, 0x20]) cases.push([mods, [4]]);
+    for (let i = 0; i < 60; i++) { const n = 1 + rnd(6); cases.push([[0, 0x02, 0x01, 0x20, 0x10, 0x22, 0x04][rnd(7)], Array.from({ length: n }, () => usages[rnd(usages.length)])]); }
+    cases.push([0, []]);
+    const lines = []; for (const [mods, us] of cases) lines.push('B 0 245 ' + hex(kbFrame(mods, us)), 'I 200', 'Q');
+    const r = bench('table', lines); let bad = 0;
+    if (r.status !== 0 || r.qs.length !== cases.length) fail('table: bench exit ' + r.status + ', ' + r.qs.length + ' of ' + cases.length + ' readings');
+    else cases.forEach(([mods, us], i) => { const want = hex10(maskOf(keysFrom(table, mods, us))); if (r.qs[i].keys !== want) { if (bad++ < 5) fail('table: mods ' + mods.toString(16) + ' usages ' + us.join(',') + ': keys ' + r.qs[i].keys + ', want ' + want); } });
+    if (!bad && r.qs.length) console.log('table: ' + cases.length + ' frames (every usage with no modifier, Shift, Ctrl; modifiers alone; 60 random frames of up to six keys; release) all equal to the generated reference; HID ' + r.qs[r.qs.length - 1].hid + ' err ' + r.qs[r.qs.length - 1].err);
+  }
+  // 2. both pins at once: keys_n is the AND (the down sets are or-ed); a frame is never mixed across pins
+  { const A = kbFrame(0x02, [4, 5]), B = kbFrame(0x01, [0x1E]), want = (m1, u1, m2, u2) => hex10(maskOf(keysFrom(table, m1, u1)) | maskOf(keysFrom(table, m2, u2)));
+    const lines = ['BB 245 ' + hex(A) + ' / ' + hex(B), 'I 200', 'Q',
+      'B 0 245 ' + hex(kbFrame(0, [])), 'I 200', 'Q',                                   // pin 0 released: only pin 71's keys
+      'B 1 245 ' + hex(kbFrame(0, [])), 'I 200', 'Q',                                   // both released
+      'B 0 245 ' + hex(A.slice(0, 6)), 'B 1 245 ' + hex(B), 'B 0 245 ' + hex(A.slice(6)), 'I 200', 'Q'];   // pin 0's frame split around pin 1's whole frame
+    const r = bench('pins', lines); const wants = [want(0x02, [4, 5], 0x01, [0x1E]), want(0, [], 0x01, [0x1E]), want(0, [], 0, []), want(0x02, [4, 5], 0x01, [0x1E])];
+    if (r.status !== 0 || r.qs.length !== 4) fail('pins: bench exit ' + r.status);
+    else { wants.forEach((w, i) => { if (r.qs[i].keys !== w) fail('pins: reading ' + i + ' keys ' + r.qs[i].keys + ', want ' + w); }); console.log('both pins: the AND of two frames sent at once, each released alone, and a frame split around the other pin\'s whole frame: right (' + r.qs.map((q) => q.keys).join(' ') + ')'); }
+  }
+  // 3. developer frames from either pin; tape frames
+  { const rnd8 = (n) => Array.from({ length: n }, () => rnd(256)); const sum = (a) => a.reduce((x, y) => x + y, 0) & 255;
+    const lines = []; const tapes = [rnd8(1), rnd8(17), rnd8(255)];
+    for (const pin of [0, 1]) for (const t of [0x81, 0x83, 0x84, 0x85, 0x86]) lines.push('B ' + pin + ' 245 57 ab ' + t.toString(16), 'I 30000', 'Q');
+    for (const pin of [0, 1]) for (const d of tapes) lines.push('B ' + pin + ' 245 ' + hex([0x57, 0xAB, 0x82, d.length, ...d, sum(d)]), 'I 20000', 'Q');
+    lines.push('B 0 245 ' + hex([0x57, 0xAB, 0x82, 5, 1, 2, 3, 4, 5, 99]), 'I 2000', 'Q');                         // a bad sum: nothing delivered, terr + 1
+    const r = bench('dev', lines, ['--tape-ready', 7]);
+    if (r.status !== 0 || r.qs.length !== 10 + 6 + 1) fail('dev frames: bench exit ' + r.status + ', ' + r.qs.length + ' readings');
+    else {
+      let ok = true; const names = { 0x81: 'rst', 0x83: 'clr', 0x84: 'play', 0x85: 'stop', 0x86: 'dump' };
+      [0, 1].forEach((pin, pi) => [0x81, 0x83, 0x84, 0x85, 0x86].forEach((t, ti) => {
+        const q = r.qs[pi * 5 + ti]; const k = names[t];
+        for (const n of ['rst', 'clr', 'play', 'stop', 'dump']) { const want = n === k ? (n === 'rst' ? 28224 : 1) : 0; const got = Number(q[n]); if (n === 'rst' ? Math.abs(got - want) > 2 : got !== want) { ok = false; fail('dev frame ' + t.toString(16) + ' on pin ' + (70 + pin) + ': ' + n + ' = ' + got + ', want ' + want); } }
+      }));
+      [0, 1].forEach((pin, pi) => tapes.forEach((d, di) => { const q = r.qs[10 + pi * 3 + di]; if (q.tape !== d.map((x) => x.toString(16).padStart(2, '0')).join('')) { ok = false; fail('tape frame of ' + d.length + ' bytes on pin ' + (70 + pin) + ': delivered ' + q.tape.length / 2 + ' bytes, not equal'); } }));
+      const lastq = r.qs[16], before = r.qs[15];
+      if (lastq.tape !== '' || Number(lastq.terr) !== Number(before.terr) + 1) { ok = false; fail('a tape frame with a bad sum: delivered "' + lastq.tape + '", terr ' + before.terr + ' -> ' + lastq.terr + ' (want nothing and +1)'); }
+      if (ok) console.log('developer frames on both pins: reset 1 ms (28,224 clocks), clear, play, stop, dump one pulse each and nothing else; tape frames of 1, 17 and 255 bytes delivered in order (port ready one clock in 7); a bad sum delivers nothing and counts TAPE ERR ' + lastq.terr);
+    }
+  }
+  // gap rule, framing error and unknown types: each drops its frame, counts ERR and the next frame works
+  { const A = kbFrame(0x02, [4]), want = hex10(maskOf(keysFrom(table, 0x02, [4])));
+    const lines = ['B 0 245 ' + hex(A.slice(0, 7)), 'I 60000', 'B 0 245 ' + hex(A), 'I 200', 'Q',       // a gap of more than 2 ms inside a frame: dropped (the tail restarts nothing), err 1; then a whole frame
+      'E 0 245 55', 'I 100', 'B 0 245 ' + hex(A), 'I 200', 'Q',                                         // a framing error between frames: err 2
+      'B 0 245 57 ab 7e', 'B 0 245 ' + hex(A), 'I 200', 'Q'];                                            // an unknown type: err 3
+    const r = bench('err', lines);
+    if (r.status !== 0 || r.qs.length !== 3) fail('errors: bench exit ' + r.status);
+    else { r.qs.forEach((q, i) => { if (q.keys !== want) fail('errors: reading ' + i + ' keys ' + q.keys + ', want ' + want); if (Number(q.err) !== i + 1) fail('errors: reading ' + i + ' ERR ' + q.err + ', want ' + (i + 1)); }); console.log('gap over 2 ms, framing error, unknown type: each counted in ERR (' + r.qs.map((q) => q.err).join(' ') + ') and the next frame is taken'); }
+  }
+  // 4. a rate 2% off
+  for (const ratio of [0.98, 1.02]) {
+    const cases = Array.from({ length: 30 }, () => [[0, 0x02, 0x01][rnd(3)], Array.from({ length: 1 + rnd(6) }, () => usages[rnd(usages.length)])]);
+    const lines = [], pins = [], last = [0n, 0n]; for (const [mods, us] of cases) { const p = rnd(2); pins.push(p); lines.push('B ' + p + ' ' + (245 * ratio) + ' ' + hex(kbFrame(mods, us)), 'I 200', 'Q'); }
+    const r = bench('rate' + ratio, lines); let bad = 0;
+    if (r.status !== 0 || r.qs.length !== 30) fail('rate ' + ratio + ': bench exit ' + r.status);
+    else cases.forEach(([mods, us], i) => { last[pins[i]] = maskOf(keysFrom(table, mods, us)); if (r.qs[i].keys !== hex10(last[0] | last[1])) bad++; });
+    if (bad) fail('bytes at 115200 x ' + ratio + ': ' + bad + ' of 30 frames wrong'); else console.log('bytes at 115200 x ' + ratio + ': 30 frames right');
+  }
+  // 5. the membrane: a resistor model of the matrix, keys pressed and released at random; every column of a row that is connected to it through pressed keys reads low (ghosting: the stock keyboard has no diodes)
+  { const components = (pressed) => {   // keys_n down set from the pressed set: row r reads column c low iff c is in r's connected component
+      const keys = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 5; c++) if (pressed >> BigInt(5 * r + c) & 1n) keys.push([r, c]);
+      let down = 0n;
+      for (let r = 0; r < 8; r++) { const rows = new Set([r]), cols = new Set(); let grow = true; while (grow) { grow = false; for (const [kr, kc] of keys) { if (rows.has(kr) && !cols.has(kc)) { cols.add(kc); grow = true; } if (cols.has(kc) && !rows.has(kr)) { rows.add(kr); grow = true; } } } for (const c of cols) down |= 1n << BigInt(5 * r + c); }
+      return down; };
+    const sets = [0n]; let ghosts = 0, clean = 0;
+    for (let i = 0; i < 40; i++) { let m = 0n; const n = 1 + rnd(5); for (let k = 0; k < n; k++) m |= 1n << BigInt(rnd(40)); sets.push(m, 0n); }
+    sets.push(0x01n | 0x02n | 0x20n, 1n << 36n);                 // an L of three keys (a ghost), then SYMBOL SHIFT alone
+    const lines = []; for (const s of sets) lines.push('M ' + s.toString(16), 'I 9500', 'Q');
+    const r = bench('membrane', lines); let bad = 0;
+    if (r.status !== 0 || r.qs.length !== sets.length) fail('membrane: bench exit ' + r.status);
+    else sets.forEach((s, i) => { const want = components(s); if (want !== s) ghosts++; else if (s) clean++; if (r.qs[i].keys !== hex10(want)) { if (bad++ < 5) fail('membrane: pressed ' + hex10(s) + ' read ' + r.qs[i].keys + ', want ' + hex10(want)); } });
+    if (!bad && r.qs.length) console.log('membrane: ' + sets.length + ' changes (' + clean + ' clean sets equal the pressed set, ' + ghosts + ' with ghosting equal the connected-component rule, the rest releases) read right within one scan (9,500 clocks of 8,192 + settle)');
+    // planted: columns D1 and D2 swapped in the wiring; the same sets must read wrong
+    const p = bench('membrane-planted', lines, ['--swap-cols']); let wrong = 0;
+    if (p.status !== 0 || p.qs.length !== sets.length) fail('membrane planted: bench exit ' + p.status);
+    else sets.forEach((s, i) => { if (p.qs[i].keys !== hex10(components(s))) wrong++; });
+    if (wrong < 10) fail('planted: columns D1 and D2 swapped differ in only ' + wrong + ' of ' + sets.length + ' readings (want many)'); else console.log('planted: columns D1 and D2 swapped: ' + wrong + ' of ' + sets.length + ' readings differ (found, as expected)');
+  }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
