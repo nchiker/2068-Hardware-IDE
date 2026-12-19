@@ -53,6 +53,7 @@ passed are not rerun.
 | F5 part 6 | Report, clock check, reset, frame CRC and screen dump in HDL (simulation only): the board checks its machine clock against the crystal (28.224 MHz +-0.1%) before it starts, counts lock losses and resets, sends a once-a-second text block and the screen as hex on the serial port; tools to read, type and fetch the screen from a PC. The report's frame CRC equals the simulator's. |
 | F5 part 7 | Tape from the PC in HDL (simulation only): the PC sends a TAP file over the serial line, the board keeps it in its SDRAM and plays it into the machine's tape input with the ROM loader's pulse timings; every pulse of two blocks equals the simulator's tape player. |
 | F5 part 8 | The stock TS2068 on the Tang Nano 20K, built (Gowin) and run on the board: boots the stock ROM, keys from the PC, a tape loaded from the PC, report over USB serial. Not yet looked at on a monitor (owner); sound not yet heard; membrane not yet wired. |
+| F5 part 9 | Step end: the 300-frame boot and the programs equal the simulator's with the board's memory; the Gowin netlist could not be simulated (encrypted), recorded. |
 
 ## What the numbers say so far
 - NextNano as a whole is 11,643 LUT4, 5,778 registers and 36 of 46 block RAMs, 85% of the chip's slices.

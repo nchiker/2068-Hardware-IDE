@@ -276,6 +276,8 @@ const TESTS = {
   'fpga-board-audio': test(BOARD_HDL, ['audio'], 'fpga-board'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
   'fpga-board-top': test(BOARD_HDL, ['top'], 'fpga-board'),
+  'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
+  'fpga-board-programs': stepEnd(test([...BOARD_HDL, 'tests/programs'], ['programs'], 'fpga-board')),
   'fpga-board-tape': test(BOARD_HDL, ['tape'], 'fpga-board'),
   'fpga-board-tapeplay': test(BOARD_HDL, ['tapeplay'], 'fpga-board'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),

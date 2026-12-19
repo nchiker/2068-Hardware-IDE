@@ -38,10 +38,10 @@ import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
 import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
 import * as F from '../fpga/sim/trace/format.mjs';
 import { toolsOk } from '../fpga/sim/t80/lib.mjs';
-import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -230,7 +230,7 @@ if (part === 'sdram') {
     else console.log('planted: a flipped bit at offset ' + r.o.plant_offset + ' found there (' + r.o.errors + ' wrong reads, exit 1, as expected)'); }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
-if (part === 'mem' || part === 'memmix') {
+if (part === 'mem' || part === 'memmix' || part === 'boot' || part === 'programs') {
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   makeRoms();                                                         // out/fpga/roms/*.hex for the ROM's $readmemh
   const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
@@ -238,10 +238,10 @@ if (part === 'mem' || part === 'memmix') {
   const benches = { sdram: await buildBoardMachine({ ram: 'sdram' }), ...(part === 'memmix' ? { bram: await buildBoardMachine({ ram: 'bram' }) } : {}) };
   console.log('machine benches ' + Object.values(benches).map((b) => (b.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const t1 = Date.now(); const replay = ['--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd'];
-  const go = (tag, scenario, frames, extra = [], ram = 'sdram') => {
-    const js = traceCached(scenario, frames, { stops: 'after' });
+  const go = (tag, scenario, frames, extra = [], ram = 'sdram', pic = false) => {
+    const js = traceCached(scenario, frames, pic ? { stops: 'after', frames: true } : { stops: 'after' });
     const hdl = RUN + tag;
-    const b = spawnSync(benches[ram].exe, [js.prefix, hdl, ...replay, ...extra], { cwd: ROOT, encoding: 'utf8' });
+    const b = spawnSync(benches[ram].exe, [js.prefix, hdl, ...replay, ...extra, ...(pic ? ['--frames'] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout + b.stderr); return { js: js.prefix, hdl, result: null, bench: b }; }
     if (process.env.BOARD_DEBUG) console.log(tag + ' stderr: ' + b.stderr.trim());
     const rps = +(b.stdout.match(/(\d+) rows a second/) ?? [, 0])[1];
@@ -254,7 +254,21 @@ if (part === 'mem' || part === 'memmix') {
     if (exitCodeOf(r.result) !== 0) { fail(tag + ': the compare did not match:\n' + r.result.text.split('\n').slice(0, 40).join('\n')); return false; }
     console.log(tag + ': ' + countsOf(r.result).slice(0, 190) + '  [' + r.rps + ' rows a second]'); return true;
   };
-  if (part === 'mem') {
+  // the pictures of a run with --frames: every frame equal pixel for pixel (fpga/sim/trace/frames.mjs), the files removed after a pass
+  const pics = (tag, r) => { if (!r.result) return; const f = spawnSync('node', [ROOT + 'fpga/sim/trace/frames.mjs', r.js, r.hdl], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (f.status !== 0) fail(tag + ': the pictures differ (files kept ' + r.hdl + '*):\n' + (f.stdout + f.stderr).split('\n').slice(0, 20).join('\n')); else console.log(tag + ': pictures ' + f.stdout.trim().split('\n')[0]); };
+  const clean = (r) => { for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(r.hdl + '.' + e, { force: true }); };
+  if (part === 'boot') {
+    // step end: 300 frames of boot (the copyright screen is frame 299), the board's memory (the ROM in block RAM, the RAM in the SDRAM and the chip model), rows, RAM at the end and every picture equal
+    const r = go('b-boot300', 'boot', 300, ['--mach-edge', 0], 'sdram', true);
+    if (expectMatch('boot 300 frames, SDRAM edge 0', r)) { pics('boot 300 frames', r); if (!failed) clean(r); }
+  } else if (part === 'programs') {
+    const { PROGRAMS } = await import('./programs/manifest.mjs'), { pathOf } = await import('./programs/files.mjs'), e = PROGRAMS.find((p) => p.id === 'androids');
+    if (!e || !existsSync(pathOf(e))) { console.log('NOT RUN: program files missing (androids): node tests/programs/fetch.mjs'); process.exit(77); }
+    const a = go('b-androids', 'prog:androids', 150, ['--mach-edge', 0], 'sdram', true);
+    if (expectMatch('androids 150 frames from its snapshot, SDRAM edge 0', a)) { pics('androids 150 frames', a); if (!failed) clean(a); }
+    const b = go('b-im20-e2', 'int-mix', 20, ['--mach-edge', 2]); expectMatch('int-mix 20 frames, SDRAM edge 2', b);
+  } else if (part === 'mem') {
     let boot0 = null;
     for (const e of [0, 2]) {
       const rb = go('b-boot5-e' + e, 'boot', 5, ['--mach-edge', e]); expectMatch('boot 5 frames, SDRAM edge ' + e, rb); if (e === 0) boot0 = rb;
