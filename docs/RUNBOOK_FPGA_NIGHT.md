@@ -43,3 +43,20 @@ Plain words: what finished; what failed and why; the questions waiting (`docs/OW
 (append: time, what happened, commits)
 - 22:50-00:35 (local, 12-18/19): F2 builder done (87d4df8 fixes after Opus end review); F2 decision point written by Opus (F-19, `docs/OWNER_QUESTIONS.md`, `fpga/F3_BRIEF.md`, d2fad6f). F1b follow-up built (ffdb8a0), Opus end review found the reset-on-lock-drop bug and others, fixed (18cbfc4). Departures, deliberate: F2 had no mid-step review; the follow-up had one review and the sd build ran about six times while the I/O-cell packing was worked out (builds are not tests). One thing for Opus later: F-15 says the engine read count is "one clock shorter"; the builder made it one longer with identical behaviour (Q13): close Q13 and correct F-15's sentence.
 - 00:20-01:00 (local): F3 built from the brief (stuck on K5 and the header size; Opus decided F-20 to F-24; applied 423c6ca). Opus end review found the carry rule too lax; fixed 6c5d9f4, no new unknown difference. F3 closed. Departures, deliberate: F3 had no mid-step review (the builder reported once, at the end); an unapproved `--candidate K5` switch was used in parts 3 and 4 until Opus approved K5. An Opus F4 design brief (`fpga/F4_BRIEF.md`) was commissioned as the optional extra.
+- 01:20 (local): Opus wrote the F4 design brief (`fpga/F4_BRIEF.md`, 1d9a59e; decisions F-25 to F-33 proposed inside it for part 0 to copy into DECISIONS.md). No HDL, F4 not started (as planned). All agents finished; nothing running.
+
+## Morning summary (written 01:20 local, for 09:00)
+**Done tonight (all on `main`, tests passing, nothing run on the board):**
+- **F2 closed:** T80 passes ZEXDOC and ZEXALL (64 of 67 tests whole, 3 reduced and compared with our Z80 only). 4.3% of the 1.6M vectors differ, all sorted. Opus found and we fixed some wrong labels (the IN/OUT timing difference is not proven a T80 bug).
+- **SDRAM tester finished (B3 ready to load):** three-row phase sweep, careful phase change, all 113 SDRAM registers in I/O cells. Opus found a bug that would have made it reset on every PLL lock drop; fixed. Gowin 114.0 MHz against 112.5 needed, slack 0.118 ns (thin, one seed).
+- **F3 closed:** the JS machine and T80 match row by row over a 300-frame boot (17.6M rows) and the interrupt scenario. Deliberate one-cycle slips and planted changes are found. Opus found the tolerance rule hid too much (13% of boot records); fixed.
+- **Decisions F-14 to F-24** written by Opus; **F-19** is the parts list, awaiting you.
+- **F4 design brief** written (not started).
+
+**Waiting on you** (`docs/OWNER_QUESTIONS.md`, one page, plain words): (1) yes or no to the parts list (T80 as is; our own SDRAM controller; JT49 for sound, which makes the whole build GPL-3; our own video encoder, no sound on HDMI); (1b) accept our reading that T80's 2026 fixes are covered by its BSD notice; (2) sound over HDMI, recommended not now. And one from the F4 brief: should F4's measured figures go into the section 4.1 of `docs/FPGA_ARCHITECTURE.md` (the document you shared) or stay in `fpga/figures/`?
+
+**Needs the board, when you are free:** B3, load the SDRAM tester (about 10 minutes; one reading of the screen). Also optional: reload test-pattern mode 4 with the new DEVICE string (the builds for modes 0 to 3 are bit-for-bit the same as the ones you saw).
+
+**Not done on purpose:** F4 and F5 (F5 waits on the parts list, the clock-scheme decision for a stronger model after B3, and B3 itself). The note for `docs/FPGA_ARCHITECTURE.md` 4.1 (soften "inflated by retiming" to "inferred") was not applied because you shared that file as written.
+
+**Departures from the plan (deliberate):** F2 and F3 had no mid-step Opus review; the follow-up part had one review, not two; an unapproved candidate switch (K5) ran in two F3 parts before Opus approved it.
