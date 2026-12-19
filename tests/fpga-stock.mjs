@@ -6,10 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { buildMachineBench, MACHINE_BENCH, MACHINE_OUT } from '../fpga/sim/machine/build.mjs';
+import { buildAyBench } from '../fpga/sim/ay/build.mjs';
+import * as AYM from '../fpga/sim/ay/measure.mjs';
 import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
 import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
 import * as F from '../fpga/sim/trace/format.mjs';
-import { pagingProblems, PAGING, intoffProgram, INTOFF_CASES, INTOFF_FRAME_T, INTOFF_BIT6_T, KEYS_B, KEYS_C } from '../fpga/sim/trace/scenarios.mjs';
+import { pagingProblems, PAGING, intoffProgram, INTOFF_CASES, INTOFF_FRAME_T, INTOFF_BIT6_T, KEYS_B, KEYS_C, AY_VALUES } from '../fpga/sim/trace/scenarios.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const RUN = MACHINE_OUT + 'run/';
@@ -270,6 +272,50 @@ if (part === 'keys') {
   }
   // 2. boot, 5 frames: the ROM scans the keyboard every frame
   expectMatch('boot 5 frames, keyboard from the HDL', go('k-boot5', 'boot', 5, all));
+}
+
+// ---------------------------------------------------------------- part 6: the AY port pair with JT49
+if (part === 'ay') {
+  const all = ['--hdl-ports', 'all'];               // every port from the HDL, including $F6
+  const a = go('a-ay', 'ay', 3, all);
+  if (expectMatch('ay 3 frames, every port from the HDL', a)) {
+    // the scenario's coverage, from the JS rows: each value written to each register, reads of every register, register 14 at the four A8/A9 combinations with both sticks changing, deselected selects, a $F5 read
+    const J = jsRows(a.js); const seenW = new Set(), seenR = new Set(), seen14 = new Set(); let sel = 0, f5reads = 0, deselW = 0, deselR = 0; const vals14 = new Set();
+    for (let q = 0; q < J.n; q++) {
+      const r = J.at(q); if (r.pos !== 1 && !(r.cycle === F.C_OUT && r.pos === 3)) continue;
+      const low = r.addr & 255;
+      if (r.cycle === F.C_OUT && r.pos === 3 && (r.flags & F.WR)) { if (low === 0xF5) sel = r.dout; else if (low === 0xF6) { if (sel < 16) seenW.add(sel * 256 + r.dout); else deselW++; } }
+      if (r.cycle === F.C_IN && r.pos === 1) { if (low === 0xF5) f5reads++; if (low === 0xF6) { if (sel >= 16) { deselR++; if (r.din !== 0xFF) fail('ay: a deselected register read ' + r.din.toString(16)); } else { seenR.add(sel); if (sel === 14) { seen14.add(r.addr >> 8 & 3); vals14.add(r.din); } } } }
+    }
+    let missW = 0; for (let s = 0; s < 16; s++) for (const v of AY_VALUES) if (!seenW.has(s * 256 + v)) missW++;
+    if (missW) fail('ay: ' + missW + ' register/value writes not made'); if (seenR.size !== 16) fail('ay: reads of ' + seenR.size + ' of 16 registers');
+    if (seen14.size < 4) fail('ay: register 14 read at ' + seen14.size + ' of the 4 A8/A9 combinations'); if (!f5reads || !deselW || !deselR) fail('ay: no $F5 read or no deselected select');
+    for (const v of [0xEF, 0xF7, 0x5A, 0xC3]) if (![...vals14].some((x) => x === v || (x & v) === x)) fail('ay: the stick value ' + v.toString(16) + ' was never seen on register 14');
+    console.log('ay: ' + seenW.size + ' register/value writes, all 16 registers read back, register 14 at 4 A8/A9 combinations (' + vals14.size + ' distinct values with the sticks changing), ' + deselW + ' writes and ' + deselR + ' reads of a deselected chip, ' + f5reads + ' reads of $F5');
+  }
+  // 2. boot 5 frames: every port from the HDL
+  expectMatch('boot 5 frames, every port from the HDL', go('a-boot5', 'boot', 5, all));
+  // 3. ts_ay alone (ay_bench, JT49) against the datasheet's arithmetic and ay.js with the same writes; a sample is one ay.js tick = 8 AY clocks
+  await buildAyBench({ log: (m) => console.log(m) });
+  for (const t of [1, 2, 0x123, 0xFFF, 0].map(AYM.tone)) {
+    if (t.hdl !== t.arithmetic || t.js !== t.arithmetic) fail('tone period ' + t.tp + ': JT49 ' + t.hdl + ' ticks, ay.js ' + t.js + ', datasheet ' + t.arithmetic + ' (16 x TP AY clocks = 2 x TP ticks, 0 counted as 1)');
+  }
+  console.log('tone periods 1, 2, $123, $FFF and 0: JT49 = ay.js = 16 x TP AY clocks (0 counted as 1: MUTE_NULL_PERIOD 0)');
+  for (const n of [1, 31].map(AYM.noise)) {
+    if (n.found < 0 || n.agree !== n.total) fail('noise period ' + n.np + ': JT49\'s bits are not ay.js\'s sequence complemented (' + n.agree + ' of ' + n.total + ' agree, found at ' + n.found + ')');
+    else console.log('noise period ' + n.np + ': JT49 gives ay.js\'s 17-bit sequence complemented (' + n.total + ' of ' + n.total + ' bits, offset ' + n.found + ' steps); the shift is every 16 x NP AY clocks as ay.js');
+  }
+  for (const ep of [1, 16]) {
+    const s = AYM.stepInfo(ep);
+    if (s.hdlPeriodTicks !== s.expectedPeriodTicks) fail('envelope EP ' + ep + ': JT49 period ' + s.hdlPeriodTicks + ' ticks, datasheet 256 x EP clocks = ' + s.expectedPeriodTicks);
+    if (s.jsSteps !== 16 || s.hdlSteps !== 32) fail('envelope EP ' + ep + ': steps in a period JT49 ' + s.hdlSteps + ', ay.js ' + s.jsSteps + ' (the known difference is 32 against 16; this is something else)');
+    else console.log('envelope EP ' + ep + ': period ' + s.hdlPeriodTicks + ' ticks = 256 x EP AY clocks on both; KNOWN DIFFERENCE: JT49 takes ' + s.hdlSteps + ' steps of ' + s.hdlStepTicks + ' ticks, ay.js ' + s.jsSteps + ' of ' + s.jsStepTicks + ' (stuck page fpga/stuck/F4-1.md: Opus decides)');
+  }
+  const bad = AYM.shapes().filter((s) => s.hdl !== s.js);
+  if (bad.length) fail('envelope shapes whose direction pattern differs: ' + bad.map((s) => s.shape + ' JT49 "' + s.hdl + '" ay.js "' + s.js + '"').join('; '));
+  else console.log('envelope: all 16 shapes have the same pattern of rises, falls and holds in JT49 and ay.js (levels differ: 32 steps against 16)');
+  const vol = AYM.volumes();
+  console.log('volume curves (not compared, U against a real chip) JT49 ' + vol.hdl.map((x) => x.toFixed(3)).join(' ') + '\n  ay.js ' + vol.js.map((x) => x.toFixed(3)).join(' '));
 }
 
 const secs = (Date.now() - t1) / 1000;

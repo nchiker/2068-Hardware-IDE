@@ -8,6 +8,7 @@ pin files and measured figures. The design is in `docs/FPGA_ARCHITECTURE.md`; th
 - GPL-3.0 parts are allowed here only. Each such file says so in its header, keeps its licence, and gets a row in
   `CREDITS.md`. The combined design is then GPL-3.0: a bitstream released goes out with its full source.
 - No GPL-2.0-only code. Nothing outside `fpga/` may use code from here.
+- GPL-3.0 files in the repo so far: JT49 (the sound chip, `vendor/jt49/`, from F4 part 6; `vendor/jt49/SOURCE.md`). Any bitstream that includes it is GPL-3.0 and goes out with its full source.
 
 ## Now
 - The plan: `PLAN.md` (roles, the no-retest rules, the escalation ladder, steps F0-F5 and B1-B4). Decisions: `DECISIONS.md`.

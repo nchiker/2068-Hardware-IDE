@@ -19,7 +19,7 @@ const hexFile = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '
 const listOf = (dir, ext) => readdirSync(dir).filter((f) => f.endsWith(ext)).sort().map((f) => dir + f);
 const hashOf = (files) => { const h = createHash('sha256'); for (const f of files) { h.update(f); h.update(readFileSync(f)); } return h.digest('hex'); };
 // the extra Verilog that parts add (JT49 from part 6)
-const vendorFiles = () => (existsSync(ROOT + 'fpga/vendor/jt49') ? listOf(ROOT + 'fpga/vendor/jt49/hdl/', '.v') : []);
+const vendorFiles = () => (existsSync(ROOT + 'fpga/vendor/jt49') ? listOf(ROOT + 'fpga/vendor/jt49/', '.v') : []);
 const inputs = (verilog) => [verilog, ...listOf(STOCK, '.v'), ...vendorFiles(), ...listOf(SIM, '.v'), SIM + 'machine_bench.cpp', ROOT + 'roms/ts2068-0.rom', ROOT + 'roms/ts2068-1.rom', ROOT + 'fpga/tools.lock'];
 const upToDate = (verilog) => {
   try { return readFileSync(MACHINE_OUT + 'bench.hash', 'utf8') === hashOf(inputs(verilog)) && existsSync(MACHINE_BENCH); } catch { return false; }

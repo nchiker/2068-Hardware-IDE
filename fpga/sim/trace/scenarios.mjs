@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -79,6 +79,7 @@ function setUp(name) {
   if (name === 'contend') return contendSetup(m);
   if (name === 'intoff') return intoffSetup(m);
   if (name === 'keys') return keysSetup(m);
+  if (name === 'ay') return aySetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -308,6 +309,31 @@ function keysSetup(m) {
   for (const c of KEYS_C) for (const b of KEYS_B) pass.push(Z.ldBC((b << 8) | c), [0xED, 0x78], Z.ldmHLA, [0x2C]);        // IN A,(C); LD (HL),A; INC L
   pass.push([0x14], [0x7A], Z.outNA(0xFE), Z.ldBC(0x40FC), [0xED, 0x79], Z.ldBC(0x0000), [0xED, 0x79]);                  // INC D; LD A,D; OUT ($FE),A; OUT (C),A at $40FC and $0000
   const { bytes } = assemble(0x8000, [Z.ldHL(0x9000), Z.ldDE(0), 'loop:', ...pass, { jp: 'loop' }]);
+  poke(m, 0x8000, bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// ---- ay (F4_BRIEF.md 6.5, part 6): the AY port pair. Interrupts off, a loop. A pass: for each value in AY_VALUES ($00, $FF, $55, $AA): for each select 0-15: OUT ($F5),sel; OUT ($F6),value; IN A,($F6) (stored
+// at $9000 + a running low byte); then for each select 0-15 a read-back, then register 14 read at the ports B = $FF, $FE, $FD, $FC (A8 and A9 both high, A9 only, A8 only, neither) and register 15;
+// the deselected selects $10, $1E, $80, $F0 with a write and a read ($FF), a read of $F5 ($FF), and the select back to 0. Register 7 takes each value, so port A is an input (bit 6 = 0: $00,
+// $AA) and an output ($FF, $55) in turn. Stick events (kind 1) change both sticks at frames 1 and 2 (active low).
+export const AY_VALUES = [0x00, 0xFF, 0x55, 0xAA];
+registerScenario('ay', { inputs: (frame) => (frame === 1 ? [{ kind: 'sticks', data: [0xEF, 0xF7] }] : frame === 2 ? [{ kind: 'sticks', data: [0x5A, 0xC3] }] : []) });
+function aySetup(m) {
+  const stick = [Z.ldBC(0x00F6), [0xED, 0x78], Z.ldmHLA, [0x2C]];
+  const items = [Z.ldHL(0x9000), 'loop:'];
+  for (const v of AY_VALUES) {
+    for (let sel = 0; sel < 16; sel++) items.push(Z.ldA(sel), Z.outNA(0xF5), Z.ldA(v), Z.outNA(0xF6), Z.inAN(0xF6), Z.ldmHLA, [0x2C]);
+    for (let sel = 0; sel < 16; sel++) items.push(Z.ldA(sel), Z.outNA(0xF5), Z.inAN(0xF6), Z.ldmHLA, [0x2C]);
+    items.push(Z.ldA(14), Z.outNA(0xF5));
+    for (const b of [0xFF, 0xFE, 0xFD, 0xFC]) items.push(Z.ldBC((b << 8) | 0xF6), [0xED, 0x78], Z.ldmHLA, [0x2C]);
+    for (const sel of [0x10, 0x1E, 0x80, 0xF0]) items.push(Z.ldA(sel), Z.outNA(0xF5), Z.ldA(v), Z.outNA(0xF6), Z.inAN(0xF6), Z.ldmHLA, [0x2C]);
+    items.push(Z.ldA(0xE), Z.outNA(0xF5), Z.ldBC(0xFFF6), Z.ldA(v), [0xED, 0x79], [0xED, 0x78], Z.ldmHLA, [0x2C]);      // write register 14 through B = $FF, read it back
+    items.push(Z.inAN(0xF5), Z.ldmHLA, [0x2C], Z.xorA, Z.outNA(0xF5));
+  }
+  items.push({ jp: 'loop' });
+  const { bytes } = assemble(0x8000, items);
   poke(m, 0x8000, bytes);
   setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;

@@ -11,14 +11,17 @@ module ts_ports (
   input  [39:0] keys_n, input ear,
   input  [15:0] a, input [7:0] dout, input iorq_n, input rd_n, input wr_n, input m1_n,
   output reg [7:0] f4, output reg [7:0] ff, output reg [2:0] border, output reg mic, output reg spk,
+  input  [7:0] ay_rd, output ay_wr_sel, output ay_wr_dat,
   output [7:0] rd_data
 `ifdef TRACE_BENCH
   , input pl_en, input [7:0] pl_f4, input [7:0] pl_ff, input [2:0] pl_border, input pl_mic, input pl_spk
 `endif
 );
-  localparam [7:0] PORT_F4 = 8'hF4, PORT_FF = 8'hFF, PORT_F6 = 8'hF6;
+  localparam [7:0] PORT_F4 = 8'hF4, PORT_FF = 8'hFF, PORT_F5 = 8'hF5, PORT_F6 = 8'hF6;
   wire wr_strobe = tick && ph == 3'd6 && row_new && !iorq_n && !wr_n && m1_n && prev_io;
   wire [7:0] low = a[7:0];
+  assign ay_wr_sel = wr_strobe && low == PORT_F5;
+  assign ay_wr_dat = wr_strobe && low == PORT_F6;
   always @(posedge clk) begin
     if (rst) begin f4 <= 8'h00; ff <= 8'h00; border <= 3'd0; mic <= 1'b0; spk <= 1'b0; end
 `ifdef TRACE_BENCH
@@ -38,5 +41,5 @@ module ts_ports (
     for (r = 0; r < 8; r = r + 1) if (!a[8 + r]) keys = keys & keys_n[5 * r +: 5];
   end
   wire [7:0] key_byte = {1'b1, ear, 1'b1, keys};
-  assign rd_data = (low == PORT_F4) ? f4 : (low == PORT_FF) ? ff : (low[0] == 1'b0 && low != PORT_F6) ? key_byte : 8'hFF;
+  assign rd_data = (low == PORT_F4) ? f4 : (low == PORT_FF) ? ff : (low == PORT_F6) ? ay_rd : (low[0] == 1'b0 && low != PORT_F6) ? key_byte : 8'hFF;
 endmodule

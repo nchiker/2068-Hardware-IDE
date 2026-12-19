@@ -10,7 +10,9 @@ module ts_machine (
   output frame_start,                      // high in the tick at video T 0, phase 0
   input  [39:0] keys_n,                    // row r (address line A8 + r) in bits 5r..5r+4 = KB0..KB4; 0 = key down
   input  ear,                              // tape in; 1 with nothing plugged in
-  output speaker, output mic               // $FE bits 4 and 3 as last written
+  input  [7:0] joy0_n, input [7:0] joy1_n, // AY port A inputs for the two sticks, 0 = active
+  output speaker, output mic,              // $FE bits 4 and 3 as last written
+  output [9:0] ay_mix                      // JT49's summed output
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -53,9 +55,11 @@ module ts_machine (
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)
 `endif
   );
+  wire [7:0] ay_rd; wire ay_wr_sel, ay_wr_dat;
+  ts_ay u_ay (.clk(clk), .tick(tick_m), .rst(rst), .wr_sel(ay_wr_sel), .wr_dat(ay_wr_dat), .dout(cpu_do), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
   ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n));
-  ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear),
+  ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear), .ay_rd(ay_rd), .ay_wr_sel(ay_wr_sel), .ay_wr_dat(ay_wr_dat),
     .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)

@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
 
   top = new Vmachine;
   auto idle_inputs = [&]() {
-    top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
+    top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->joy0_n = 0xFF; top->joy1_n = 0xFF; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
     top->dbg_wait_n = 1; top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_dirset = 0; top->dbg_dirwz = 0; top->dbg_dirq = 0;
     top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = 0; top->ov_int = 0; top->ov_di_en = 0; top->ov_di = 0xFF;
     top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0;
@@ -206,6 +206,7 @@ int main(int argc, char** argv) {
     while (nextInput < nInputs && get32(jinp.data() + hp + nextInput * 16) <= (u32)k) {
       const u8* e = jinp.data() + hp + nextInput * 16;
       if (e[4] == 0) { unsigned long long v = 0; for (int r = 0; r < 8; r++) v |= (unsigned long long)(e[5 + r] & 0x1F) << (5 * r); top->keys_n = v; }
+      else if (e[4] == 1) { top->joy0_n = e[5]; top->joy1_n = e[6]; }
       nextInput++;
     }
     { int spk = top->speaker, mic = top->mic; if (spk != lastSpk || mic != lastMic) { audioLog += std::to_string(k) + " " + std::to_string(spk) + " " + std::to_string(mic) + "\n"; lastSpk = spk; lastMic = mic; } }
