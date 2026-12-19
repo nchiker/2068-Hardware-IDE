@@ -1,5 +1,6 @@
 // Ours, MIT. Reads the SDRAM tester's serial report from the Tang Nano 20K (ts_uart_tx.v, 115200 baud, 8N1) and prints it.
-// Usage: node tools/fpga-read.mjs [PORT ...] [--wait SECONDS] [--raw] [--text [--all]]
+// Usage: node tools/fpga-read.mjs [PORT ...] [--wait SECONDS] [--raw] [--text [--all]] [--machine [--all]]
+//   --machine: the stock machine's report (F5, ts_report.v, brief 4.4): from the line "TS2068 FPGA" to the empty line, 12 lines of 32 characters (13 with CLOCK BAD: the SET line is the last); prints the first whole block, or with --all every one.
 //   --text: for the clock tests (modes 5 and 6 of the test pattern, F-37): the report is the screen's ten text rows (32 characters each, then an empty line), sent once a second, starting with
 //   the row "TS2068 HARDWARE LAB". Prints the first whole one (about 30 ms of serial time) and exits; with --all it prints every one that arrives until --wait is up (use --wait 330 for a five-minute watch),
 //   each ended by a line of dashes. Exit 0 if one came, 1 if not.
@@ -8,8 +9,8 @@
 "use strict";
 import { createReadStream, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-const args = process.argv.slice(2); let wait = 120, raw = false, text = false, all = false; const ports = [];
-for (let i = 0; i < args.length; i++) { if (args[i] === '--wait') wait = Number(args[++i]); else if (args[i] === '--raw') raw = true; else if (args[i] === '--text') text = true; else if (args[i] === '--all') all = true; else ports.push(args[i]); }
+const args = process.argv.slice(2); let wait = 120, raw = false, text = false, all = false, machine = false; const ports = [];
+for (let i = 0; i < args.length; i++) { if (args[i] === '--wait') wait = Number(args[++i]); else if (args[i] === '--raw') raw = true; else if (args[i] === '--text') text = true; else if (args[i] === '--machine') { text = true; machine = true; } else if (args[i] === '--all') all = true; else ports.push(args[i]); }
 if (!ports.length) for (const f of readdirSync('/dev').filter((n) => /^ttyUSB\d+$/.test(n)).sort()) ports.push('/dev/' + f);
 if (!ports.length) { console.log('no /dev/ttyUSB* found (is the board plugged in?)'); process.exit(1); }
 const listen = (port) => new Promise((done) => {
@@ -22,10 +23,10 @@ const listen = (port) => new Promise((done) => {
     buf += d; if (raw) process.stdout.write(d);
     if (text) {                                    // the clock tests' report: from the first row to the empty line; a block cut at its start (the port opened mid-report) has no first row and is skipped
       for (;;) {
-        const a = buf.indexOf('TS2068 HARDWARE LAB'), b = a < 0 ? -1 : buf.indexOf('\n\n', a);
+        const a = buf.indexOf(machine ? 'TS2068 FPGA ' : 'TS2068 HARDWARE LAB'), b = a < 0 ? -1 : buf.indexOf('\n\n', a);
         if (a < 0 || b < 0) break;
         const rows = buf.slice(a, b).split('\n'); buf = buf.slice(b + 2);
-        const ok = rows.length === 10 && rows.every((r) => r.length === 32);
+        const ok = (machine ? rows.length === 12 || rows.length === 13 : rows.length === 10) && rows.every((r) => r.length === 32);
         const block = (ok ? '' : '(INCOMPLETE: ' + rows.length + ' rows) ') + rows.map((r) => r.replace(/\s+$/, '')).join('\n');
         if (!all) { clearTimeout(timer); st.destroy(); done({ port, text: block, plain: true }); return; }
         console.log(block + '\n' + '-'.repeat(32));

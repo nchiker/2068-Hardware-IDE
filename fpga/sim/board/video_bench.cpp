@@ -23,6 +23,7 @@ static long badTok = 0, droppedEdges = 0; static int dropLeft = 0;
 static std::vector<std::vector<long>> wtimes(2048);
 struct Rd { long t; int a; };
 static std::vector<Rd> rds;
+static std::vector<uint32_t> crcs; static int lastFd = 0;
 static long mkN = 0; static int mkMin = 99999, mkMax = -1; static bool mkFirst = true;
 
 static bool vcontrol(uint32_t q, int &c) {
@@ -83,6 +84,7 @@ static void ev() {
     if (t == 0 && top->lb_we) wtimes[top->lb_wa].push_back(gt + 32);
     if (fell) sample(gt + t);
   }
+  if ((int)top->fdone != lastFd) { lastFd = top->fdone; crcs.push_back(top->fcrc); }       // ts_framecrc: one value a whole window frame
 }
 
 static int video_option(const std::string &a, int &i, int argc, char **argv) {     // 1 if the option was taken
@@ -122,6 +124,7 @@ static int video_finish(const std::string &outP) {
   }
   printf("VIDEO frames %zu\n", nvs);
   printf("VIDEO slip %d\n", (int)top->slip);
+  for (size_t i = 0; i < crcs.size(); i++) printf("VIDEO crc %zu %08x\n", i, crcs[i]);
   printf("VIDEO badtokens %ld dropped %ld clocks %zu\n", badTok, droppedEdges, ctlv.size());
   printf("VIDEO mark_hc %d %d pulses %ld\n", mkMin, mkMax, mkN);
   // the margin: for every read, the clocks until the next write of the same address and since the previous one

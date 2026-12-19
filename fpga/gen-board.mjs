@@ -2,6 +2,7 @@
 // and ts.cst from fpga/boards/tangnano20k/pins.mjs. The palette and template go to out/fpga/ (never committed); ts.cst is committed (the test checks it equals the generator's text).
 //   node fpga/gen-board.mjs [--check]   --check: write nothing, exit 1 if ts.cst differs from the generated text
 //
+// report_fields.hex: the table of the fields (ts_report.v): see fieldsHex. The CLOCK BAD line (SET_LINE) is sent before the block's last (empty) line, so the block ends with the empty line as in 4.4.
 // The report template (palette.hex: 16 lines of RRGGBB):
 //   report.hex: the report block as bytes, one a line, hex. A byte below 0x80 is a character sent as it is; a byte 0x80 + n is the next digit (or letter) of field n (the field's
 //   n-th character: the sequencer counts the earlier template bytes with the same code). Every line is 32 characters and ends with 0x0A; the block ends with an empty line (0x0A).
@@ -34,9 +35,14 @@ export const REPORT_LINES = [
   'AUD @AUD(5) PEAK @PEAK(5)',
   'LEN @LEN(6) SUM @SUM(4) ERR @TERR(2) P@PLAY(1)',
 ];
-export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent after the block only while the clock check says BAD (exactly 32 characters)
+export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent inside the block, before its empty line, only while the clock check says BAD (exactly 32 characters)
 export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h' };      // every other field is decimal
 export const LINE_WIDTH = 32;
+// The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-29 in the machine's (read by the toggle handshake). The frequencies are
+// 8 digits of Hz: MACH is the two upper digits (MHz), MACHF the six lower (the same for IN and PIX). F_KIND: 0 decimal, 1 hex, 2 word (CHK: OK or BAD).
+export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY'];
+export const FIELD_SRC = { MACH: ['HZM', 6], MACHF: ['HZM', 0], IN: ['HZI', 6], INF: ['HZI', 0], PIX: ['HZP', 6], PIXF: ['HZP', 0] };
+export const DUMP_ID = 31;
 
 export function reportTemplate() {
   const fields = [], bytes = [], lines = [];
@@ -58,15 +64,19 @@ export function reportTemplate() {
   }
   bytes.push(0x0A);                                                  // the empty line that ends the block
   if (fields.length > 0x7F) throw new Error('too many fields');
+  for (const f of fields) { const [s, lsd] = FIELD_SRC[f.name] ?? [f.name, 0]; f.src = SOURCES.indexOf(s); f.lsd = lsd; if (f.src < 0) throw new Error('no source for field ' + f.name); }
   return { bytes, fields, lines, setLine: SET_LINE, dumpHeader: 'DUMP FF xx BORDER x', dumpEnd: 'END' };
 }
 
+// report_fields.hex: one 16-bit word a field (index = code - 0x80), 4 hex digits: kind (2 bits) | source (5) | lowest digit (4) | characters (4) = {kind, src, lsd, chars}, 15 bits, bit 15 zero.
+export const fieldsHex = (t) => t.fields.map((f) => { const kind = f.kind === 'h' ? 1 : f.kind === 'w' ? 2 : 0; return ((kind << 13) | (f.src << 8) | (f.lsd << 4) | f.chars).toString(16).padStart(4, '0'); }).join('\n') + '\n';
 export function writeAll(out = ROOT + 'out/fpga/') {
   mkdirSync(out, { recursive: true });
   writeFileSync(out + 'palette.hex', paletteHex());
   const t = reportTemplate();
   writeFileSync(out + 'report.hex', t.bytes.map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
-  writeFileSync(out + 'report.json', JSON.stringify({ fields: t.fields, setLine: t.setLine, dumpHeader: t.dumpHeader, dumpEnd: t.dumpEnd, lines: t.lines }, null, 1) + '\n');
+  writeFileSync(out + 'report_fields.hex', fieldsHex(t));
+  writeFileSync(out + 'report.json', JSON.stringify({ sources: SOURCES, fields: t.fields, setLine: t.setLine, dumpHeader: t.dumpHeader, dumpEnd: t.dumpEnd, lines: t.lines }, null, 1) + '\n');
   return t;
 }
 

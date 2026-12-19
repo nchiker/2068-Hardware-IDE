@@ -12,7 +12,9 @@ module ts_machine (
   input  ear,                              // tape in; 1 with nothing plugged in
   input  [7:0] joy0_n, input [7:0] joy1_n, // AY port A inputs for the two sticks, 0 = active
   output speaker, output mic,              // $FE bits 4 and 3 as last written
-  output [9:0] ay_mix                      // JT49's summed output
+  output [9:0] ay_mix,                     // JT49's summed output
+  // F5 part 6: the screen dump (through the display RAM's port B in phases 4 and 5, ts_mem), the address of the last M1 fetch (the report's PC), and the phase, $FF and the border for the report
+  input  dump_req, input [13:0] dump_addr, output [7:0] dump_q, output dump_ack, output reg [15:0] m1_addr, output [2:0] ph_o, output [7:0] ff_o, output [2:0] border_o
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -81,7 +83,7 @@ module ts_machine (
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .row_new(row_new), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
     .f4(f4), .exrom(exrom), .mem_byte(mem_byte),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .vid_addr(vid_addr), .vid_q(vid_q)
+    .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
 `endif
@@ -96,6 +98,9 @@ module ts_machine (
 
   // the data bus (F-28): the selected memory byte while MREQ and RD are active, the selected port byte while IORQ and RD are, else $FF
   wire mem_rd = !mreq_n && !rd_n, io_rd = !iorq_n && !rd_n;
+  always @(posedge clk) if (!m1_n && !mreq_n) m1_addr <= a;       // the report's PC: the address of the last opcode fetch
+  initial m1_addr = 16'd0;
+  assign ph_o = ph; assign ff_o = ff; assign border_o = border;
   wire [7:0] di_hdl = mem_rd ? mem_byte : io_rd ? port_byte : 8'hFF;
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;

@@ -27,13 +27,12 @@ module ts_top(input clk27, input clk_ms,
   always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; mrst <= !(run_m[1] && ready_m); end
   wire rst_sd_n = run_m[1];
   // ---- the machine
-  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph;
+  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph; wire [15:0] m1_addr; wire dump_ack; wire [7:0] dump_q, ff_o; wire [2:0] border_o;
   wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic; wire [9:0] ay_mix;
-  reg [2:0] ph_t = 3'd7; always @(posedge clk_mach) ph_t <= mrst ? 3'd7 : ph_t + 3'd1;     // the machine's phase counter (ts_vclock: reset 7, one count a tick); part 6 takes it from ts_machine instead
-  assign ph = ph_t;
   ts_machine u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n({40{1'b1}}), .ear(1'b1), .joy0_n(8'hFF), .joy1_n(8'hFF),
-    .speaker(speaker), .mic(mic), .ay_mix(ay_mix));
+    .speaker(speaker), .mic(mic), .ay_mix(ay_mix),
+    .dump_req(1'b0), .dump_addr(14'd0), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o));
   // ---- the memory
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen;
   wire [31:0] cnt_rd, cnt_wr, cnt_ref; wire [15:0] gap_max, late_cnt; wire t_done; wire [7:0] t_q; wire dbg_rd_load, dbg_slot, dbg_slot_lost;
@@ -53,5 +52,5 @@ module ts_top(input clk27, input clk_ms,
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock_b), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
   // ---- LEDs (active low): 2 run, 3 any slip, 4 sound/probe parity (keeps the AY and the port's counters in the design), 5 SDRAM ready
-  assign O_led = ~{ready_m, ^{ay_mix, speaker, mic, cnt_rd, cnt_wr, cnt_ref, gap_max, late_cnt, t_done, t_q, dbg_rd_load, dbg_slot, dbg_slot_lost, frame_start}, |slip, run27};
+  assign O_led = ~{ready_m, ^{ay_mix, speaker, mic, cnt_rd, cnt_wr, cnt_ref, gap_max, late_cnt, t_done, t_q, dbg_rd_load, dbg_slot, dbg_slot_lost, frame_start, m1_addr, dump_q, dump_ack, ff_o, border_o}, |slip, run27};
 endmodule

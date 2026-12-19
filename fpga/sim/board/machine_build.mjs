@@ -43,7 +43,7 @@ export async function buildBoardMachine({ ram = 'sdram', video = false, log = ()
   const cpp = dir + 'bench.cpp', src = boardMachineSource(video);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v'] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v'] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : [])];
   return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: ['TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : [])], args: ['-Wno-WIDTH'], extra }, { log });
 }

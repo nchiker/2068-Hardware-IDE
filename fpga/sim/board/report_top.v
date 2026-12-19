@@ -1,0 +1,24 @@
+// Ours (F5 part 6), MIT. The simulation top of the report bench (tests/fpga-board.mjs report): ts_board_rst, ts_readback and ts_mem's display RAM with its dump port, on the crystal's clock and the machine's, with the other
+// inputs of the report brought out for the bench (the SDRAM port's counters, the keys' counts, the tape's figures, SLIP). The machine is replaced by a phase counter (reset value 7 as ts_vclock's) and the display RAM's backdoor.
+module report_top #(parameter GATE=27000, LOW=1000, CLO=28196, CHI=28252, DEB=540, HOLD=27, DIV=234, parameter [31:0] GIT=32'h0123ABCD)(
+  input clk27, input clk_ms, input clk_mach, input clk_pix, input lock_a, input lock_b, input s1, input mrst_in, input [7:0] slip,
+  input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c, input frame_start, input [15:0] m1_addr,
+  input [31:0] cnt_rd, input [31:0] cnt_wr, input [31:0] cnt_ref, input [15:0] gap_max, input [15:0] late_cnt, input [39:0] keys_n, input [15:0] hid_cnt, input [7:0] err_cnt, input frame_tick, input [15:0] peak,
+  input [23:0] tape_len, input [15:0] tape_sum, input [7:0] tape_err, input tape_play, input [7:0] ff, input [2:0] border, input ev_dump,
+  input bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q,
+  output tx, output run, output chk_valid, output chk_ok, output led_bad, output s1_rst, output [29:0] hz_m, output [29:0] hz_i, output [29:0] hz_p, output [13:0] lost_a, output [13:0] lost_b,
+  output [15:0] resets, output [19:0] secs, output idle, output gap_clr, output peak_clr);
+  wire gate, rd, start, now_a, now_b, chk_pulse, mrst_s;
+  ts_board_rst #(GATE, LOW, CLO, CHI, DEB, HOLD) u_rst(.clk27(clk27), .lock_a(lock_a), .lock_b(lock_b), .clk_ms(clk_ms), .clk_mach(clk_mach), .clk_pix(clk_pix), .s1(s1), .mrst_m(mrst_in),
+    .run(run), .chk_valid(chk_valid), .chk_ok(chk_ok), .led_bad(led_bad), .s1_rst(s1_rst), .hz_m(hz_m), .hz_i(hz_i), .hz_p(hz_p), .gate(gate), .rd(rd), .start(start),
+    .lost_a(lost_a), .lost_b(lost_b), .now_a(now_a), .now_b(now_b), .resets(resets), .secs(secs), .chk_pulse(chk_pulse), .mrst_s(mrst_s));
+  reg [2:0] ph = 3'd7; always @(posedge clk_mach) ph <= mrst_in ? 3'd7 : ph + 3'd1;
+  wire dump_req, dump_ack; wire [13:0] dump_addr; wire [7:0] dump_q;
+  ts_mem u_mem(.clk(clk_mach), .tick(1'b1), .ph(ph), .row_new(1'b0), .a(16'd0), .dout(8'd0), .mreq_n(1'b1), .rd_n(1'b1), .wr_n(1'b1), .f4(8'd0), .exrom(1'b0), .mem_byte(), .ext_addr(), .ext_rd(), .ext_wr(), .ext_wdata(),
+    .ext_rdata(8'd0), .vid_addr(14'd0), .vid_q(), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
+  ts_readback #(.DIV(DIV), .GIT(GIT)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b),
+    .lost_a(lost_a), .lost_b(lost_b), .run(run), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip),
+    .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
+    .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .tape_len(tape_len), .tape_sum(tape_sum), .tape_err(tape_err), .tape_play(tape_play), .ff(ff), .border(border),
+    .ev_dump(ev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .tx(tx), .idle(idle));
+endmodule

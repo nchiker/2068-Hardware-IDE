@@ -12,7 +12,8 @@ module ts_mem (
   input  [7:0] f4, input exrom,
   output [7:0] mem_byte,
   output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
-  input  [13:0] vid_addr, output [7:0] vid_q
+  input  [13:0] vid_addr, output [7:0] vid_q,
+  input  dump_req, input [13:0] dump_addr, output reg [7:0] dump_q, output reg dump_ack            // F5 part 6: the screen dump through port B (phase 4 address, phase 5 byte)
 `ifdef TRACE_BENCH
   , input bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
 `endif
@@ -31,12 +32,24 @@ module ts_mem (
   assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_ram;
   assign ext_wdata = dout;
   wire [7:0] disp_q;
+  wire dump_take = dump_req && ph == 3'd4;
   ts_dpram16k u_disp (.clk(clk), .tick(tick),
     .a_addr(a[13:0]), .a_we(tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_disp), .a_din(dout), .a_q(disp_q),
-    .b_addr(vid_addr), .b_q(vid_q)
+    .b_addr(dump_take ? dump_addr : vid_addr), .b_q(vid_q)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
 `endif
   );
+  // The dump (F5 part 6): in phase 4 of a T-state, when dump_req is high, port B reads dump_addr instead of the picture's address (the picture reads in phases 0 and 1 only, F-27: no phase 4 byte is used by it);
+  // the byte is on vid_q in phase 5 and is kept in dump_q, dump_ack is one tick high at phase 5 (the request is held until it). With dump_req low the port is exactly as before.
+  reg dump_took = 1'b0;
+  always @(posedge clk) begin
+    dump_ack <= 1'b0;
+    if (tick) begin
+      dump_took <= dump_take;
+      if (dump_took && ph == 3'd5) begin dump_q <= vid_q; dump_ack <= 1'b1; end
+    end
+  end
+  initial begin dump_q = 8'd0; dump_ack = 1'b0; end
   assign mem_byte = is_disp ? disp_q : is_dock ? 8'hFF : ext_rdata;
 endmodule
