@@ -57,6 +57,14 @@ Daniel Wallner (T80, 2001-2002), MikeJ (2005), Sorgelig (2018) and others; BSD-s
 `fpga/vendor/t80/LICENSE`; mist-devel/T80 commit `1a7364c` (`fpga/vendor/t80/SOURCE.md`). A bitstream that includes it must reproduce the
 notice in its documentation. Our changes are patch files (`fpga/vendor/t80/patches/`); the bench-only patch is never part of a build.
 
+### Published bitstream (developer preview, 2026-12-19)
+
+The owner decided on 2026-12-19 that the board bitstream containing the stock ROMs may be published on the public site, on the same
+footing as the ROM files the web lab already publishes (`roms/`, see `roms/README.md`: Amstrad's permission note above applies to the
+code in them). The bitstream (`site/fpga/`, page `fpga/` on the site) is built from this repository at the commit named on its page and
+goes out with that source. Its notices: T80's BSD-style text in `site/fpga/LICENSE-T80.txt` (a copy of `fpga/vendor/t80/LICENSE`),
+JT49's GPL-3.0 in `site/fpga/LICENSE-JT49-GPL-3.0.txt` (a copy of `fpga/vendor/jt49/LICENSE`); the combined design is GPL-3.0.
+
 ## ts2068-p4
 
 [timex-sinclair-projects/ts2068-p4](https://github.com/timex-sinclair-projects/ts2068-p4), GPL-2.0-or-later. Used
