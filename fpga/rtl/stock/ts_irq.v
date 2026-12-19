@@ -11,12 +11,18 @@ module ts_irq (
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  ff6, input intack_n,
   output int_n
+`ifdef TRACE_BENCH
+  , input pl_en, input pl_req                   // bench only: a snapshot starts with the request as the JS machine holds it
+`endif
 );
   reg req;
   wire set_point   = (ph == 3'd6) && (lt == 8'd223) && (line == 9'd261);
   wire clear_point = (ph == 3'd6) && (lt == 8'd31) && (line == 9'd0);
   always @(posedge clk) begin
     if (rst) req <= 1'b0;
+`ifdef TRACE_BENCH
+    else if (pl_en) req <= pl_req;
+`endif
     else if (tick) begin
       if (set_point) req <= !ff6;
       else if (clear_point || !intack_n) req <= 1'b0;

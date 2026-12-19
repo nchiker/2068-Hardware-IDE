@@ -3,6 +3,9 @@
 "use strict";
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
+import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
+import { loadProgram } from '../../../tests/programs/files.mjs';
+import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay'];
 
@@ -43,7 +46,8 @@ function counted(m) {
 
 // Returns a fresh machine, set up. The ROM bytes are the stock ROMs of tests/lib.mjs.
 export function createScenario(name) {
-  return counted(setUp(name));
+  const m = setUp(name);
+  return m.counts ? m : counted(m);
 }
 function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
@@ -80,6 +84,7 @@ function setUp(name) {
   if (name === 'intoff') return intoffSetup(m);
   if (name === 'keys') return keysSetup(m);
   if (name === 'ay') return aySetup(m);
+  if (name.startsWith('prog:')) return progSetup(name.slice(5));
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -336,5 +341,36 @@ function aySetup(m) {
   const { bytes } = assemble(0x8000, items);
   poke(m, 0x8000, bytes);
   setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// ---- prog:<id> (F4_BRIEF.md 6.6): a program from tests/programs, loaded as tests/programs/runner.mjs loads it, then 50 more frames; the trace starts at the first instruction boundary after the
+// last frame's end (the interrupt request of that frame is up and untaken: info.irq). The counting wraps are installed from the machine's creation, so the state at row 0 is complete.
+// 300 frames of boot, then the tape in the deck and the keys J, SYMBOL SHIFT + P twice, ENTER (LOAD ""), frames until the tape has played and been quiet, the tape ejected (EAR then reads its idle level).
+const PROG_BOOT = 300, PROG_KEYS_LEAD = 15, PROG_DOWN = 6, PROG_UP = 6, PROG_EXTRA = 50, PROG_START_T = 48, PROG_LOAD_CAP = 60000, PROG_NEVER = 600, PROG_QUIET_BETWEEN = 300, PROG_QUIET_AFTER_END = 100;
+function progSetup(id) {
+  const entry = PROGRAMS.find((p) => p.id === id); if (!entry) throw new Error('no program ' + id + ' in tests/programs/manifest.mjs');
+  const bytes = loadProgram(entry);
+  const m = counted(createMachine({ homeRom, exRom }));
+  for (let i = 0; i < PROG_BOOT; i++) m.runFrame();
+  const why = m.tape.insert(bytes); if (why) throw new Error('tape: ' + why);
+  const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
+  for (let i = 0; i < PROG_KEYS_LEAD; i++) m.runFrame();
+  for (const c of [['J'], ['SS', 'P'], ['SS', 'P'], ['ENTER']]) { chord(c); for (let i = 0; i < PROG_DOWN; i++) m.runFrame(); chord([]); for (let i = 0; i < PROG_UP; i++) m.runFrame(); }
+  let started = false, quiet = 0, done = false;
+  for (let n = 0; n < PROG_LOAD_CAP && !done; n++) {
+    m.runFrame();
+    if (m.tape.state === 'playing') { started = true; quiet = 0; } else quiet++;
+    if (started && (quiet > PROG_QUIET_BETWEEN || (m.tape.state === 'done' && quiet > PROG_QUIET_AFTER_END))) done = true;
+    if (!started && quiet > PROG_NEVER) throw new Error('prog:' + id + ': the tape never started');
+  }
+  if (!done) throw new Error('prog:' + id + ': the load did not end');
+  m.tape.eject();
+  for (let i = 0; i < PROG_EXTRA; i++) m.runFrame();
+  // the trace starts after the frame's request has been taken or has expired (T 48 of the frame), with the CPU not halted: T80 does not take an interrupt that is already up at its first row (its
+  // sampling happens at the end of the instruction before, which the register load replaces), and the bench's load does not set T80's halt state. info.irq stays 0.
+  for (let n = 0; ((m.bus.ticks - m.bus.frameStart) / 8 < PROG_START_T || m.cpu.state.halted) && m.bus.ticks < m.bus.frameStart + 200 * 8; n++) m.stepInstruction();
+  if (m.cpu.state.halted) throw new Error('prog:' + id + ': the CPU is halted at the start of the trace');
+  registerScenario('prog:' + id, { fresh: false, irq: false, inputs: null });
   return m;
 }

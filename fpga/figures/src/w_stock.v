@@ -1,0 +1,15 @@
+// Measurement wrapper (ours, MIT): the whole stock machine, ts_machine without TRACE_BENCH (F4 step end). Inputs (reset, tick, keys, EAR, both sticks, the outside
+// memory's read byte) come from one shift register; the outputs (outside address and strobes, write byte, picture, speaker, MIC, AY mix) are registered and XOR-reduced
+// to one pin, so the machine keeps all its logic and fits the pins. The wrapper costs NI + NO registers and a few LUTs (not subtracted).
+module w_stock (input clk, input si, output so);
+  localparam NI = 2 + 40 + 1 + 16 + 8, NO = 17 + 1 + 1 + 8 + 1 + 9 + 10 + 4 + 1 + 1 + 1 + 10;
+  reg [NI-1:0] sr; always @(posedge clk) sr <= {sr[NI-2:0], si};
+  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata; wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c;
+  wire frame_start, speaker, mic; wire [9:0] ay_mix;
+  ts_machine u (.clk(clk), .tick(sr[1]), .rst(sr[0]), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(sr[NI-1:NI-8]),
+    .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start),
+    .keys_n(sr[41:2]), .ear(sr[42]), .joy0_n(sr[50:43]), .joy1_n(sr[58:51]), .speaker(speaker), .mic(mic), .ay_mix(ay_mix));
+  wire [NO-1:0] o = {ext_addr, ext_rd, ext_wr, ext_wdata, pix_valid, pix_line, pix_col, pix_c, frame_start, speaker, mic, ay_mix};
+  reg [NO-1:0] oc; always @(posedge clk) oc <= o;
+  reg r; always @(posedge clk) r <= ^oc; assign so = r;
+endmodule

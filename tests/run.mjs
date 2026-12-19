@@ -262,6 +262,9 @@ const TESTS = {
   'fpga-stock-int': test(STOCK_HDL, ['int'], 'fpga-stock'),
   'fpga-stock-keys': test(STOCK_HDL, ['keys'], 'fpga-stock'),
   'fpga-stock-ay': test([...STOCK_HDL, 'fpga/vendor/jt49', 'fpga/sim/ay'], ['ay'], 'fpga-stock'),
+  // F4 step end (slow, run once by name under the heavy lock): 300 frames of boot, and three programs from tests/programs, all from the HDL; rows, RAM and every picture.
+  'fpga-stock-boot': stepEnd(test([...STOCK_HDL, 'fpga/vendor/jt49'])),
+  'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'fpga/vendor/jt49', 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

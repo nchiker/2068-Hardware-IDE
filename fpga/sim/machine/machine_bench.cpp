@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
     top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->joy0_n = 0xFF; top->joy1_n = 0xFF; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
     top->dbg_wait_n = 1; top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_dirset = 0; top->dbg_dirwz = 0; top->dbg_dirq = 0;
     top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = 0; top->ov_int = 0; top->ov_di_en = 0; top->ov_di = 0xFF;
-    top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0;
+    top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0; top->pl_req = 0; top->pl_ayw_en = 0; top->pl_ayw_sel = 0; top->pl_ayw_val = 0;
     top->pl_en = 0; top->pl_f4 = 0; top->pl_ff = 0; top->pl_ph = 0; top->pl_lt = 0; top->pl_line = 0; top->bd_we = 0; top->bd_addr = 0; top->bd_din = 0;
   };
   idle_inputs(); top->dbg_hold = 1; top->clk = 0; top->rst = 1; top->eval();      // held from the start: the CPU takes no edge until the first row's
@@ -165,7 +165,14 @@ int main(int argc, char** argv) {
   top->pl_en = 1; top->pl_f4 = f4v; top->pl_ff = ffv; top->pl_border = borderv & 7;
   top->pl_frames = (flashv - (vt0 == 0 ? 1 : 0)) & 255;      // the machine counts at the last tick of a frame, which is the first tick when it starts at video T 0
   { long vt = vt0 - 1; if (vt < 0) vt += 58688; top->pl_ph = 7; top->pl_lt = (u32)(vt % 224); top->pl_line = (u32)(vt / 224); }
+  top->pl_req = (int)json_get_num(mach, "irq", 0);                      // the interrupt request as the JS machine holds it at row 0 (a snapshot's)
   tick_eval(); top->pl_en = 0;
+  { // the AY's registers and select, written through its own port path (a snapshot's; all 0 for a fresh machine)
+    const std::string ayRegs = json_get_str(mach, "ayRegs"); const int aySel = hexv(json_get_str(mach, "aySel"));
+    auto ayw = [&](bool sel, int v) { top->pl_ayw_en = 1; top->pl_ayw_sel = sel; top->pl_ayw_val = v; tick_eval(); top->pl_ayw_en = 0; tick_eval(); tick_eval(); };
+    for (int r = 0; r < 16 && (size_t)(2 * r + 1) < ayRegs.size(); r++) { ayw(true, r); ayw(false, hexv(ayRegs.substr(2 * r, 2))); }
+    ayw(true, aySel);
+  }
   auto t0 = std::chrono::steady_clock::now();
   load_regs(g0);                                       // the load edge is not a row
 

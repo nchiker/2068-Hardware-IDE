@@ -25,7 +25,8 @@ module ts_machine (
   input  ov_stop_en, input ov_stop, input ov_int_en, input ov_int, input ov_di_en, input [7:0] ov_di,
   // preload (rst low, dbg_hold high)
   input  pl_en, input [7:0] pl_f4, input [7:0] pl_ff, input [2:0] pl_ph, input [7:0] pl_lt, input [8:0] pl_line,
-  input  [2:0] pl_border, input pl_mic, input pl_spk, input [7:0] pl_frames,
+  input  [2:0] pl_border, input pl_mic, input pl_spk, input [7:0] pl_frames, input pl_req,
+  input  pl_ayw_en, input pl_ayw_sel, input [7:0] pl_ayw_val,       // a write to the AY's select ($F5) or data ($F6) port from the bench, for the registers of a snapshot
   // display RAM backdoor
   input  bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
 `endif
@@ -56,9 +57,21 @@ module ts_machine (
 `endif
   );
   wire [7:0] ay_rd; wire ay_wr_sel, ay_wr_dat;
-  ts_ay u_ay (.clk(clk), .tick(tick_m), .rst(rst), .wr_sel(ay_wr_sel), .wr_dat(ay_wr_dat), .dout(cpu_do), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
+`ifdef TRACE_BENCH
+  wire ay_tick = tick_m || pl_ayw_en;
+  wire ay_w_sel = ay_wr_sel || (pl_ayw_en && pl_ayw_sel), ay_w_dat = ay_wr_dat || (pl_ayw_en && !pl_ayw_sel);
+  wire [7:0] ay_dout = pl_ayw_en ? pl_ayw_val : cpu_do;
+`else
+  wire ay_tick = tick_m, ay_w_sel = ay_wr_sel, ay_w_dat = ay_wr_dat;
+  wire [7:0] ay_dout = cpu_do;
+`endif
+  ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
-  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n));
+  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n)
+`ifdef TRACE_BENCH
+    , .pl_en(pl_en), .pl_req(pl_req)
+`endif
+  );
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear), .ay_rd(ay_rd), .ay_wr_sel(ay_wr_sel), .ay_wr_dat(ay_wr_dat),
     .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
 `ifdef TRACE_BENCH

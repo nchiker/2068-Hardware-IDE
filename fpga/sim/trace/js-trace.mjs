@@ -45,7 +45,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
 
   const startTick = bus.ticks, firstFrameStart = bus.frameStart;
   const machine = () => ({ f4: hex(m.memory.f4), ff: hex(m.video.portFF), border: hex(m.video.border), flash: hex(m.counts.frames & 255), aySel: hex(m.counts.aySel),
-    ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: (startTick - firstFrameStart) / F.TICKS_PER_ROW, fresh: info.fresh });
+    ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: (startTick - firstFrameStart) / F.TICKS_PER_ROW, fresh: info.fresh, irq: info.irq ? 1 : 0 });
   const header = (kind) => ({ format: 'ts2068-trace', version: F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: F.TICKS_PER_ROW, frameTicks: F.FRAME_TICKS, firstFrameStart,
     speed: 1, contention: 'measured', irqHold: info.irqHold ?? DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
   mkdirSync(dirname(prefix), { recursive: true });
@@ -77,6 +77,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   const rows = Buffer.alloc(ROW_CAP * F.ROW_BYTES), recs = Buffer.alloc(REC_CAP * F.REC_BYTES);
   let nbuf = 0, baseRow = 0, nrec = 0, totalRecs = 0, rowTick = startTick;
   let intFrom = 0, intUntil = 0;
+  if (info.irq) { intFrom = bus.frameStart; intUntil = bus.frameStart + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT; }      // a snapshot taken right after a frame's end: that frame's request is up and not yet taken
   let lastAddr = 0, lastDout = 0, lastOut = 0, lastDin = 0xFF;
   let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0, rowsInCall = 0;
   const stops = new Int32Array(16);                        // stop rows before row i of the current call
@@ -250,16 +251,28 @@ export function writerHash() {
   return h.digest('hex');
 }
 export const CACHE = ROOT + 'out/fpga/machine/js-cache/';
+// Several test processes may ask for the same trace at once (a cold cache under tests/run.mjs --jobs): one writes it, under a lock file, and the others wait and then find the stamp.
+function withLock(lock, fn) {
+  let fd = -1; const t0 = Date.now();
+  for (;;) {
+    try { fd = openSync(lock, 'wx'); break; } catch (e) { if (e.code !== 'EEXIST') throw e; if (Date.now() - t0 > 900000) rmSync(lock, { force: true }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); }
+  }
+  try { return fn(); } finally { closeSync(fd); rmSync(lock, { force: true }); }
+}
 export function traceCached(scenario, frames, opts = {}) {
   const key = scenario + '-' + frames + '-' + (opts.stops ?? 'before') + (opts.frames ? '-frames' : '');
   const prefix = CACHE + key, stamp = prefix + '.stamp', want = writerHash();
-  let have = null; try { have = readFileSync(stamp, 'utf8'); } catch { /* none */ }
+  const stale = () => { try { return readFileSync(stamp, 'utf8') !== want; } catch { return true; } };
   let r = null;
-  if (have !== want) {
+  if (stale()) {
     mkdirSync(CACHE, { recursive: true });
-    rmSync(stamp, { force: true });
-    r = trace(scenario, frames, prefix, opts);
-    writeFileSync(stamp, want);
+    r = withLock(prefix + '.lock', () => {
+      if (!stale()) return null;                       // another process wrote it while this one waited
+      rmSync(stamp, { force: true });
+      const w = trace(scenario, frames, prefix, opts);
+      writeFileSync(stamp, want);
+      return w;
+    });
   }
   return { prefix, fresh: r !== null, ...(r ?? {}) };
 }
