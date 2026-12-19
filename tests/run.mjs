@@ -281,6 +281,8 @@ const TESTS = {
   'fpga-board-tape': test(BOARD_HDL, ['tape'], 'fpga-board'),
   // step end: 73 s alone, over the 30 s rule. It simulates 31.9 million T-states of a header and a data block (two 1 s pauses and the pilots) edge for edge, and the one data block of the planted check and the stop check each run again; there is no shorter form that keeps the pilot and the pause lengths the test is about
   'fpga-board-tapeplay': stepEnd(test(BOARD_HDL, ['tapeplay'], 'fpga-board')),
+  // F6 (fpga/F6_BRIEF.md): sound over the HDMI cable, one unit a part (tests/fpga-hdmi.mjs <part>); a unit is added when its part is built.
+  'fpga-hdmi-ref': test(['fpga/hdmi-ref.mjs'], ['ref'], 'fpga-hdmi'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
