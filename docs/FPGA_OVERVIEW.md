@@ -73,6 +73,15 @@ every difference by kind. F3: a trace compare between the JS machine and the HDL
 HDL, booting the stock ROM in simulation. F5: the Tang Nano design, ready to load. Then the board arrives and B1 to B4
 check the monitors, the SDRAM and a stock 2068 at 1x on a real screen.
 
+## Tools, to try it yourself
+What we use (versions in `fpga/tools.lock`, the install notes and the fixes this Linux needed in `fpga/TOOLS.md`). The two toolchains build the same designs; Gowin's is what the figures count, the open one is the cross-check.
+- **Board:** Sipeed Tang Nano 20K (Gowin GW2AR-18). Sipeed's pages: <https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html>.
+- **Gowin EDA 1.9.11.03 Education** (free, non-commercial, not open source; download from Gowin's site after a free sign-up): install guide <https://wiki.sipeed.com/hardware/en/tang/common-doc/install-the-ide>.
+- **OSS CAD Suite** (Yosys, nextpnr, Verilator, GHDL, openFPGALoader, all in one download, no root): <https://github.com/YosysHQ/oss-cad-suite-build/releases>. Gowin support in the open tools is Project Apicula: <https://github.com/YosysHQ/apicula>.
+- **Loading the board:** openFPGALoader, <https://github.com/trabucayre/openFPGALoader>. On Linux it needs one `udev` rule so a normal user may open the board's USB chip (an FTDI FT2232, ID 0403:6010): `SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{idProduct}=="6010", MODE="0666"` in `/etc/udev/rules.d/`. Then `openFPGALoader -b tangnano20k file.fs` loads into the chip's RAM (lost at power-off).
+- **Cores looked at or used:** NextNano, a Spectrum Next on this board (GPL-3): <https://github.com/RetroSilicon/NextNano>; T80 Z80: <https://github.com/mist-devel/T80>; JT49 sound: <https://github.com/jotego/jt49>.
+- **Our builds:** `node fpga/build/build.mjs tp 2` builds test-pattern mode 2 (modes 0 to 4) and `node fpga/build/build.mjs sd` the SDRAM tester; the bitstreams land in `out/fpga/build/`. The Verilator tests are `tests/fpga-*.mjs`, run by `node tests/run.mjs`.
+
 ## Reading order
 1. This page. 2. `docs/FPGA_ARCHITECTURE.md` sections 0, 4 and 5. 3. `fpga/PLAN.md`. 4. `fpga/QUESTIONS.md`.
 5. `docs/HANDOFF_FPGA.md` (written for the agent that continues the work; the most compact status).
