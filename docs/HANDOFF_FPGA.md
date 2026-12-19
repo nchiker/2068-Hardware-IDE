@@ -3,6 +3,7 @@
 Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-6), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Everything is on `main` and pushed (the `dma` branch was merged and deleted 2026-12-18; F1b is done too, see STATUS and `fpga/QUESTIONS.md`). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
 
 ## Done
+- **2026-12-19 (after F3):** F2 and F3 done and reviewed; the SDRAM tester finished and run on the board (B3: PASS, wide clock-phase window; chip minimums not yet measured); B2 run on the board earlier (modes 2, 3, 0, 1 show; mode 4 waves). The night's log and the morning summary are at the end of `docs/RUNBOOK_FPGA_NIGHT.md`. **The next session starts from `docs/RUNBOOK_FPGA_AFTERNOON.md`.**
 - **Plan reviewed by Opus** (12 findings fixed): F1b added, F2 register-load port, tests that cannot run exit 77, ladder gaps closed, licence rules (no encrypted Gowin IP).
 - **F0:** OSS CAD Suite 2026-12-17 in `~/Applications/oss-cad-suite` (not on PATH: use its `bin/`). Place and route is `nextpnr-himbaechel --device GW2AR-LV18QN88C8/I7 --vopt family=GW2A-18C` then `gowin_pack -d GW2A-18C`; there is no nextpnr-gowin. Versions in `fpga/tools.lock`. Counter checked in Yosys, nextpnr, Verilator; `gw_sh` itself not rerun after the install; `tests/fpga-tools.mjs` not written yet.
 - **F1:** NextNano builds on Gowin 1.9.11.03 (about 7 min; no need for 1.9.12.03). Whole design 11,643 LUT4, 5,778 registers, 36 of 46 block RAM, 85% of slices. Cores measured alone in Gowin and the open flow (T80, JT49 x1 and x2, SDRAM controller, HDMI). GW2AR-18 has 48 hard 18x18 multipliers. SDRAM controller alone places in Gowin at 118.6 MHz against 112.5 (about 5% margin; the stuck page F1-1 is resolved: Gowin needs NextNano's exact SDRAM port names).
@@ -22,8 +23,8 @@ Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's 
 
 ## Next
 1. F1, F1b, F2 and F3 are done (see STATUS; F3: `fpga/figures/trace.md`, `fpga/F3_BRIEF.md`, decisions F-20 to F-24). B2 partly done on the board (see `fpga/figures/test-pattern.md`). B3 (SDRAM tester) is ready to load. Slow units run by name: `node tests/run.mjs fpga-t80-vectors` (about 5 min), `fpga-t80-zex` (about 3 hours), `fpga-trace-boot` (24 s).
-2. The owner answers `docs/OWNER_QUESTIONS.md`. Fable decides the machine clock scheme (F-9) before F5, after B3.
-3. F4: stock SCLD and memory in HDL, simulation only (brief: `fpga/F4_BRIEF.md` if it exists). Then F5 board design, B4 stock 2068 at 1x. Later: the DD/FD INC DE patch for T80 as its own part.
+2. The owner answers `docs/OWNER_QUESTIONS.md`. Opus decides what the SDRAM tester measures next (datasheet figures, a test that bites for tRCD/tRP, waits for 4x and 8x); Fable decides the machine clock scheme (F-9) with B2 and B3 as inputs. See `docs/RUNBOOK_FPGA_AFTERNOON.md`.
+3. F4: stock SCLD and memory in HDL, simulation only: `fpga/F4_BRIEF.md` (Opus, not yet reviewed). Then F5 board design, B4 stock 2068 at 1x. Later: the DD/FD INC DE patch for T80 as its own part.
 Run flow per step: one builder runs the parts straight through, commits and pushes each part (own paths only), two Opus reviews, docs at the end; two strikes then the ladder (`fpga/stuck/`).
 
 ## Environment notes
