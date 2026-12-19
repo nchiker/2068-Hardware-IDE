@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -77,6 +77,7 @@ function setUp(name) {
   if (name === 'modes') return modesSetup(m);
   if (name === 'raster') return rasterSetup(m);
   if (name === 'contend') return contendSetup(m);
+  if (name === 'intoff') return intoffSetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -246,5 +247,44 @@ function contendSetup(m) {
   poke(m, 0x8000, bytes);
   poke(m, 0x6000, [0x00, 0x06, 0x03, 0x10, 0xFE, 0x18, 0x00, 0xC9]);   // NOP; LD B,3; DJNZ $; JR +0; RET (to the address pushed before the JP)
   setState(m, { pc: 0x8000, sp: 0x6200, im: 2, i: 0x40, iy: 0x5C3A });
+  return m;
+}
+
+// ---- intoff (F4_BRIEF.md 6.5, F-29): the frame interrupt's window and its enable, from a chain of timed EIs and one frame with $FF bit 6 set. ----
+// IM 2, the handler at $9200 counts at $9000 (PUSH AF; LD A,($9000); INC A; LD ($9000),A; POP AF; RETI). Frame 0 has no interrupt (the machine starts from reset): the program waits for the
+// first one with a spin loop (no HALT). Then, for each case, a timed delay (DJNZ blocks and padding, uncontended code at $8000) ends with EI at video T x of the next frame, and the
+// instruction after it (a NOP, or a HALT) is where the request is looked at, 8 T (a NOP) after the EI: the window is T 0-31, so the request is taken for x = 4, 16 and 23 and not
+// for x = 24, 28 and 36 (the HALT of the x = 36 case then waits for the next frame's request); the x = 16 case also has a HALT, which is taken at once. Then the enable: $FF bit 6 is set
+// in a frame, so the next frame starts without a request; the bit is cleared at T 10 of that frame (inside the window: no interrupt that frame); a HALT waits for the one after.
+// INTOFF_ADJ fixes each delay (found by the calibration below: node fpga/sim/trace/scenarios.mjs --calibrate-intoff) so that each EI starts exactly at its T.
+export const INTOFF_CASES = [{ x: 4, halt: false }, { x: 16, halt: true }, { x: 23, halt: false }, { x: 24, halt: false }, { x: 28, halt: false }, { x: 36, halt: true }];
+export const INTOFF_BIT6_T = 10, INTOFF_FRAME_T = 58688;
+export const INTOFF_ADJ = [-15, 0, -8, -19, 64, 60, -6];     // the last is the bit-6 case's clear at T 10
+function repr(r) {                                          // r T-states as NOP (4), LD A,0 (7) and JR +0 (12): null when it cannot be done
+  for (let c = 0; c * 12 <= r; c++) for (let b = 0; b * 7 + c * 12 <= r; b++) if ((r - b * 7 - c * 12) % 4 === 0) return [...Array((r - b * 7 - c * 12) / 4).fill(Z.nop), ...Array(b).fill(Z.ldA(0)), ...Array(c).fill([0x18, 0x00])];
+  return null;
+}
+function delayItems(n) {                                    // exactly n T-states (n >= 4)
+  const out = [];
+  while (n > 3330 + 30) { out.push([0x06, 0x00, 0x10, 0xFE]); n -= 3330; }              // LD B,0; DJNZ $: 7 + 255 x 13 + 8
+  for (let k = Math.min(255, Math.floor((n - 2) / 13)); k >= 1; k--) { const r = repr(n - (13 * k + 2)); if (r) return [...out, [0x06, k, 0x10, 0xFE], ...r]; }
+  const r = repr(n); if (!r) throw new Error('no delay of ' + n + ' T'); return [...out, ...r];
+}
+export function intoffProgram(adj = INTOFF_ADJ) {
+  const items = [Z.ei, 'spin:', Z.ldANN(0x9000), Z.cpN(1), { jr: 'nz', to: 'spin' }];
+  // the first case starts right after the first interrupt (about T 3 of frame 1) and its EI is at T x of frame 2; a later one starts where the one before left (the same frame, or the next)
+  const base = (i, x) => INTOFF_FRAME_T - 100 + x;                                       // a first guess; the calibration finds the rest
+  INTOFF_CASES.forEach((c, i) => {
+    items.push(...delayItems(Math.max(8, base(i, c.x) + adj[i])), 'ei' + i + ':', Z.ei, c.halt ? Z.halt : [...Z.nop, ...Z.di]);       // DI: a request not taken leaves interrupts enabled, and the next frame's would hit the next delay
+  });
+  // the enable case: after the last HALT (frame start, the handler has run): set bit 6 (the next frame starts without a request), enable, delay to T 10 of that frame, clear bit 6, wait
+  items.push(Z.ldA(0x40), Z.outNA(0xFF), Z.ei, ...delayItems(Math.max(8, INTOFF_FRAME_T - 100 + INTOFF_BIT6_T + adj[6])), 'clr:', Z.xorA, Z.outNA(0xFF), 'wait:', Z.halt, { jr: '', to: 'wait' });
+  return assemble(0x8000, items);
+}
+function intoffSetup(m) {
+  poke(m, 0x9200, [0xF5, 0x3A, 0x00, 0x90, 0x3C, 0x32, 0x00, 0x90, 0xF1, 0xED, 0x4D]); poke(m, 0x90FF, [0x00]); poke(m, 0x9100, [0x92]);
+  poke(m, 0x9000, [0]);
+  poke(m, 0x8000, intoffProgram().bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
   return m;
 }

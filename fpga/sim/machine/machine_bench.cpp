@@ -99,9 +99,9 @@ static int hexv(const std::string& s) { return (int)strtol(s.c_str(), nullptr, 1
 
 int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
-  if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem HEXADDR17] [--plant-stop R] [--plant-pix F,X,Y] [--frames]\n  --plant-mem: the 17-bit outside-memory address in hex (bit 16 = RAM, else ROM images: EXROM 4000-5FFF); bit 0 of the first byte read from it is flipped\n"); return 2; }
+  if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem HEXADDR17] [--plant-stop R] [--plant-int F] [--plant-pix F,X,Y] [--frames]\n  --plant-int: the frame's interrupt request is held off for its first T (video T 0 of frame F)\n  --plant-mem: the 17-bit outside-memory address in hex (bit 16 = RAM, else ROM images: EXROM 4000-5FFF); bit 0 of the first byte read from it is flipped\n"); return 2; }
   std::string jsP = argv[1], outP = argv[2], options, hdlPorts = "all";
-  bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantPix[3] = { -1, 0, 0 };
+  bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantInt = -1, plantPix[3] = { -1, 0, 0 };
   auto note = [&](const std::string& s) { options += (options.empty() ? "" : " "); options += s; };
   for (int i = 3; i < argc; i++) {
     std::string a = argv[i];
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     else if (a == "--plant-stop" && i + 1 < argc) { plantStop = atol(argv[++i]); note(a + " " + std::to_string(plantStop)); }
     else if (a == "--frames") { wantFrames = true; note(a); }
     else if (a == "--plant-pix" && i + 1 < argc) { std::string v = argv[++i]; note(a + " " + v); sscanf(v.c_str(), "%ld,%ld,%ld", &plantPix[0], &plantPix[1], &plantPix[2]); }
-    else if (a == "--plant-int") { fprintf(stderr, "--plant-int is not available until part 4 (the interrupt in HDL)\n"); return 2; }
+    else if (a == "--plant-int" && i + 1 < argc) { plantInt = atol(argv[++i]); note(a + " " + std::to_string(plantInt)); }
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
   }
   // which low port bytes the HDL supplies on an IN: a table of 256
@@ -133,6 +133,8 @@ int main(int argc, char** argv) {
   size_t mp = jhead.find("\"machine\":"); if (mp == std::string::npos) { fprintf(stderr, "the JS header has no machine field\n"); return 2; }
   std::string mach = jhead.substr(mp);
   const int f4v = hexv(json_get_str(mach, "f4")), ffv = hexv(json_get_str(mach, "ff"));
+  const long startTick = json_get_num(jhead, "startTick", 0), firstFS = json_get_num(jhead, "firstFrameStart", 0), frameTicks = json_get_num(jhead, "frameTicks", 58688 * 8);
+  const long plantIntRow = plantInt >= 0 ? (plantInt * frameTicks + firstFS - startTick) / 8 : -1;     // the row of video T 0 of frame plantInt
   const long vt0 = json_get_num(mach, "vt0", 0), nFrames = json_get_num(jhead, "frames", 0);
   const int borderv = hexv(json_get_str(mach, "border")), flashv = hexv(json_get_str(mach, "flash"));
   Regs g0{};
@@ -188,7 +190,7 @@ int main(int argc, char** argv) {
     // the overrides for the edge that produces row k (set on the tick that is the edge; held through the ticks before it, where they do nothing)
     top->ov_stop_en = replayStop || ((long)k == plantStop); top->ov_stop = replayStop ? ((jfl & STOP) ? 1 : 0) : 0;
     if ((long)k == plantStop) top->ov_stop = 0;
-    top->ov_int_en = replayInt; top->ov_int = (jfl & INT) ? 1 : 0;
+    top->ov_int_en = replayInt || k == plantIntRow; top->ov_int = (replayInt && k != plantIntRow && (jfl & INT)) ? 1 : 0;
     top->clk = 0; top->eval();                         // settle the combinational outputs for this edge
     int low = top->dbg_a & 255;
     top->ov_di_en = hdlPort[low] ? 0 : 1; top->ov_di = jdin;

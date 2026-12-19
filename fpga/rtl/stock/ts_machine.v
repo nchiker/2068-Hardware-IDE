@@ -51,6 +51,8 @@ module ts_machine (
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)
 `endif
   );
+  wire irq_int_n;
+  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n));
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io),
     .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
 `ifdef TRACE_BENCH
@@ -78,12 +80,12 @@ module ts_machine (
   wire [7:0] di_hdl = mem_rd ? mem_byte : io_rd ? port_byte : 8'hFF;
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;
-  wire int_n = ov_int_en ? !ov_int : 1'b1;
+  wire int_n = ov_int_en ? !ov_int : irq_int_n;
   wire cen = dbg_hold ? dbg_cen_in : cen_sched;
   wire wait_n = dbg_wait_n;
 `else
   wire [7:0] di = di_hdl;
-  wire int_n = 1'b1;
+  wire int_n = irq_int_n;
   wire cen = cen_sched;
   wire wait_n = 1'b1;
 `endif

@@ -9,7 +9,7 @@ import { buildMachineBench, MACHINE_BENCH, MACHINE_OUT } from '../fpga/sim/machi
 import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
 import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
 import * as F from '../fpga/sim/trace/format.mjs';
-import { pagingProblems, PAGING } from '../fpga/sim/trace/scenarios.mjs';
+import { pagingProblems, PAGING, intoffProgram, INTOFF_CASES, INTOFF_FRAME_T, INTOFF_BIT6_T } from '../fpga/sim/trace/scenarios.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const RUN = MACHINE_OUT + 'run/';
@@ -174,6 +174,63 @@ if (part === 'contend') {
     if (!readFileSync(n.hdl + '.rows').subarray(F.HEADER_BYTES).equals(readFileSync(c.hdl + '.rows').subarray(F.HEADER_BYTES))) fail('--no-regs: the rows differ from the normal run');
     else console.log('--no-regs: the rows are the same bytes as the run with registers');
   }
+}
+
+// ---------------------------------------------------------------- part 4: the interrupt
+if (part === 'int') {
+  const hdlInt = ['--hdl-ports', 'F4,FF,odd'];     // stops and INT both from the HDL; the keyboard and the other ports' data come from the JS rows
+  const headerOf = (prefix) => F.readTrace(prefix).rows.header;
+  // 1. boot 5 frames, int-mix 20 frames: acknowledges 19 on both sides, K5 = 19
+  expectMatch('boot 5 frames, interrupt from the HDL', go('i-boot5', 'boot', 5, hdlInt));
+  const im = go('i-im20', 'int-mix', 20, hdlInt);
+  if (expectMatch('int-mix 20 frames, interrupt from the HDL', im)) {
+    const count = (p) => { const ins = readFileSync(p + '.ins'); let n = 0; for (let o = F.HEADER_BYTES; o < ins.length; o += F.REC_BYTES) if (ins[o + 4] === 1) n++; return n; };
+    const aj = count(im.js), ah = count(im.hdl);
+    if (aj !== 19 || ah !== 19 || im.result.knownCounts.K5 !== 19) fail('int-mix: acknowledges JS ' + aj + ', HDL ' + ah + ', K5 ' + im.result.knownCounts.K5 + ' (want 19, 19, 19)');
+    else console.log('int-mix: 19 acknowledges on both sides, K5 = 19');
+    // 4. planted: frame 3's request held off for its first T: found at that frame's first row, kind int
+    const h = headerOf(im.js), row = (3 * h.frameTicks + h.firstFrameStart - h.startTick) / 8;
+    const p = go('i-plant', 'int-mix', 20, [...hdlInt, '--plant-int', '3']);
+    if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'int' || p.result.row !== row) fail('planted interrupt (frame 3): expected exit 1, kind int at row ' + row + '; got ' + (p.result ? p.result.kind + ' row ' + p.result.row + ' exit ' + exitCodeOf(p.result) : 'no result'));
+    else console.log('planted interrupt (frame 3 held off for its first T): found at row ' + p.result.row + ', kind ' + p.result.kind);
+  }
+  // 2. intoff, 12 frames: equal; and the JS rows show the scenario's cases (each EI at its T, taken or not as the window says, none in the frame that starts with the enable off)
+  const io = go('i-intoff', 'intoff', 12, hdlInt);
+  if (expectMatch('intoff 12 frames, interrupt from the HDL', io)) {
+    const J = jsRows(io.js), h = headerOf(io.js), prog = intoffProgram();
+    const vt = (k) => { const s = h.startTick + k * 8 - h.firstFrameStart; return [Math.floor(s / h.frameTicks), (s % h.frameTicks) / 8]; };
+    const eiAt = (addr) => { for (let k = 0; k < J.n; k++) { const r = J.at(k); if (r.cycle === F.C_FETCH && r.pos === 1 && r.addr === addr) return k; } return -1; };
+    const acks = []; for (let k = 1; k < J.n; k++) if (J.at(k).cycle === F.C_ACK && J.at(k - 1).cycle !== F.C_ACK) acks.push(vt(k));
+    const ackIn = (frame) => acks.filter((a) => a[0] === frame).map((a) => a[1]);
+    const eis = INTOFF_CASES.map((c, i) => eiAt(prog.labels['ei' + i]));
+    const bad = [];
+    let lastFrame = 1;
+    INTOFF_CASES.forEach((c, i) => {
+      const [fr, t] = eis[i] < 0 ? [-1, -1] : vt(eis[i]);
+      if (t !== c.x || fr !== lastFrame + 1) bad.push('case ' + i + ': EI at frame ' + fr + ' T ' + t + ', planned frame ' + (lastFrame + 1) + ' T ' + c.x);
+      else {
+        const inWin = ackIn(fr).filter((x) => x >= t), taken = c.x + 8 < 32 || (c.halt && c.x < 32), wantHere = c.x + 8 <= 31;
+        if (wantHere !== (inWin.length === 1) || (!wantHere && inWin.length)) bad.push('case ' + i + ' (T ' + c.x + '): ' + (inWin.length ? 'taken at T ' + inWin : 'not taken') + ', the window says ' + (wantHere ? 'taken' : 'not taken'));
+      }
+      lastFrame = fr;
+    });
+    const caseFrames = acks.length;
+    // the enable case: the frame after the last HALT's has no acknowledge, the one after it has
+    const lastCaseFrame = lastFrame, noAck = lastCaseFrame + 2, again = lastCaseFrame + 3;
+    if (ackIn(lastCaseFrame + 1).length !== 1) bad.push('the HALT of the last case: want one acknowledge in frame ' + (lastCaseFrame + 1) + ', got ' + ackIn(lastCaseFrame + 1).length);
+    if (ackIn(noAck).length) bad.push('frame ' + noAck + ' starts with $FF bit 6 set: it must have no acknowledge, got ' + ackIn(noAck));
+    if (ackIn(again).length !== 1) bad.push('frame ' + again + ': want one acknowledge after the bit is cleared, got ' + ackIn(again).length);
+    const clr = eiAt(prog.labels.clr); const [cf, ct] = clr < 0 ? [-1, -1] : vt(clr);
+    if (cf !== noAck || ct !== INTOFF_BIT6_T) bad.push('the clear of bit 6 at frame ' + cf + ' T ' + ct + ', planned frame ' + noAck + ' T ' + INTOFF_BIT6_T);
+    if (bad.length) fail('intoff: the JS rows are not the scenario planned:\n  ' + bad.join('\n  '));
+    else console.log('intoff: EI at T ' + INTOFF_CASES.map((c) => c.x).join(', ') + ' as planned; acknowledges (frame, T) ' + acks.map((a) => a.join(':')).join(' ') + '; no request in the frame that starts with bit 6 set');
+  }
+  // 3. dd13, 1 frame: KNOWN STOP K3 at the row of the NOP after DD 13, as F3 (the known stops still work with the HDL's own interrupt)
+  const dd = go('i-dd13', 'dd13', 1, hdlInt);
+  { let want = -1; const J = jsRows(dd.js);
+    for (let k = 0; k < J.n && want < 0; k++) { const w = J.at(k); if (w.addr === 0x8008 && w.cycle === F.C_FETCH && w.pos === 1) want = k; }
+    if (!dd.result || exitCodeOf(dd.result) !== 3 || dd.result.row !== want || !/K3/.test(dd.result.text)) fail('dd13: expected exit 3, KNOWN STOP K3 at row ' + want + '; got ' + (dd.result ? exitCodeOf(dd.result) + ' row ' + dd.result.row : 'no result'));
+    else console.log('dd13: KNOWN STOP K3 at row ' + want + ' (the NOP after DD 13)'); }
 }
 
 const secs = (Date.now() - t1) / 1000;
