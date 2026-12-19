@@ -2,7 +2,7 @@
 // (data bus, interrupt line, clock stop) and records T80's own outputs and registers in the same format (fpga/F3_BRIEF.md sections 3 and 4.4).
 //   trace_bench <js-prefix> <out-prefix> [--no-regs] [--slip R]
 // From the JS files it reads, per row: din, INT, STOP, NMI (bytes 3 to 5 of a row) and nothing else of the row; from the JS .ins only record 0
-// (the starting registers). It never reads a JS output (addr, dout, output flags, cycle, pos) or a later record. One clock edge is one T-state.
+// (the starting registers). With stops after (F-25) it drives INT_n from each row's own flag. It never reads a JS output (addr, dout, output flags, cycle, pos) or a later record. One clock edge is one T-state.
 #include "VT80s.h"
 #include "verilated.h"
 #include <cstdio>
@@ -107,6 +107,8 @@ int main(int argc, char** argv) {
   }
   std::vector<u8> jr = slurp(jsP + ".rows"), ji = slurp(jsP + ".ins");
   size_t hr = header_len(jr, "rows"), hi = header_len(ji, "ins");
+  // F-25: with "stops":"after" the waits are drawn after the T-state that causes them, and INT for row k is row k's own flag
+  bool stopsAfter = std::string((const char*)jr.data(), hr).find("\"stops\":\"after\"") != std::string::npos;
   size_t N = (jr.size() - hr) / ROW_BYTES;
   if (ji.size() < hi + REC_BYTES) { fprintf(stderr, "the JS .ins has no record 0\n"); return 2; }
   // record 0 only
@@ -133,8 +135,8 @@ int main(int argc, char** argv) {
     int din = in[3], inflags = (in[4] | (in[5] << 8)) & (INT | STOP | NMI);   // the input bits only
     bool stop = inflags & STOP, nmi = inflags & NMI;
     bool isSlip = (long)k == slip;
-    // INT_n from the row just after the previous row with CEN = 1
-    size_t j = (size_t)(lastRun + 1); if (j > k) j = k;
+    // INT_n from the row just after the previous row with CEN = 1 (stops before); the row's own flag (stops after)
+    size_t j = stopsAfter ? k : (size_t)(lastRun + 1); if (j > k) j = k;
     int intj = (jin[j * ROW_BYTES + 4] | (jin[j * ROW_BYTES + 5] << 8)) & INT;   // only the INT bit of that row is looked at
     int outDin = din, outFlagsIn = (intj ? INT : 0) | (stop ? STOP : 0) | (nmi ? NMI : 0);
     top->DI = din; top->NMI_n = nmi ? 0 : 1; top->BUSRQ_n = 1; top->INT_n = intj ? 0 : 1;

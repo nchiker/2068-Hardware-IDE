@@ -1,0 +1,19 @@
+--- a/T80s.vhd	2026-12-19 10:14:36.848182110 -0500
++++ b/T80s.vhd	2026-12-19 10:14:36.864974222 -0500
+@@ -92,6 +92,7 @@
+ 		WR_n    : out std_logic;
+ 		RFSH_n  : out std_logic;
+ 		HALT_n  : out std_logic;
++		IntAck_n_o : out std_logic;  -- low only in the 7-T interrupt acknowledge (MCycle 1), not in its pushes or vector reads (fpga/vendor/t80/patches)
+ 		BUSAK_n : out std_logic;
+ 		OUT0    : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
+ 		A       : out std_logic_vector(15 downto 0);
+@@ -112,6 +113,8 @@
+ 
+ begin
+ 
++	IntAck_n_o <= '0' when IntCycle_n = '0' and MCycle = "001" else '1';
++
+ 	u0 : T80
+ 	generic map(
+ 		Mode => Mode,

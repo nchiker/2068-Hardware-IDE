@@ -25,8 +25,27 @@ export const BITK1_CODE = hex('2A FF 07 CB 46 18 FE');
 export const BITK5_CODE = hex('3A 00 80 FB 76 18 FD');
 export const BITK5_ISR = hex('CB 46 FB ED 4D');
 
+// What the writer needs besides the machine (F4 brief 6.2): fresh = the scenario starts from createMachine (the HDL starts from reset, no INT in frame 0);
+// inputs(frame, m) = the key and stick events to apply right after the step that ended frame number `frame` (0 = before the first step), as [{ kind: 'keys' | 'sticks', data }].
+export const scenarioInfo = (name) => ({ fresh: true, inputs: null, ...(INFO[name] ?? {}) });
+const INFO = {};
+export const registerScenario = (name, info) => { INFO[name] = info; };
+
+// The machine counts what the trace header needs and the core keeps private (taken from outside core/): the frames since creation (FLASH phase), the AY register select.
+function counted(m) {
+  const counts = { frames: 0, aySel: 0 };
+  const nextFrame = m.video.nextFrame, portWrite = m.sound.portWrite;
+  m.video.nextFrame = (tick) => { counts.frames++; return nextFrame(tick); };
+  m.sound.portWrite = (port, value, tick) => { if ((port & 255) === 0xF5) counts.aySel = value; return portWrite(port, value, tick); };
+  m.counts = counts;
+  return m;
+}
+
 // Returns a fresh machine, set up. The ROM bytes are the stock ROMs of tests/lib.mjs.
 export function createScenario(name) {
+  return counted(setUp(name));
+}
+function setUp(name) {
   const m = createMachine({ homeRom, exRom });
   if (name === 'boot') return m;
   if (name === 'int-mix') {

@@ -1,17 +1,21 @@
 // The JS trace writer (F3_BRIEF.md 4.2): runs the stock machine one instruction at a time and writes every CPU T-state (a row) and
 // every step (a record) in the format of format.mjs. It hooks the bus from outside (bus.cpuBus), never touching core/.
-//   node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix>      writes <out-prefix>.rows and <out-prefix>.ins
+//   node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix> [--stops after] [--frames]
+// writes <out-prefix>.rows and .ins, and (F4, F4_BRIEF.md 6.2) .ram, .ramend, .inputs and, with --frames, .frames.
+// --stops after (F-25): each wait is drawn after the T-state that causes it (copies of that row's outputs) instead of before the T-state it delays.
 "use strict";
 import { openSync, writeSync, closeSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
+import { readFileSync, readdirSync, statSync, existsSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { waitTicks } from '../../../core/contention.js';
 import { TICKS_PER_FRAME, TICKS_PER_VT } from '../../../core/clock.js';
 import { DEFAULT_IRQ_HOLD } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
-import { createScenario } from './scenarios.mjs';
+import { createScenario, scenarioInfo } from './scenarios.mjs';
+import { PALETTE_RGBA } from '../../../core/scld.js';
 import { shapeFetch, shapeRead, shapeWrite, shapeIdle, shapeIn, shapeOut, shapeAck } from './shapes.mjs';
 import * as F from './format.mjs';
 
@@ -24,11 +28,14 @@ export function commitId() {
   try { return run('git rev-parse --short HEAD') + (run('git status --porcelain') !== '' ? '-dirty' : ''); } catch { return 'unknown'; }
 }
 
-// trace(scenario, frames, prefix) -> { rows, records, seconds, machine } (the machine as the trace left it: a unit may read its screen). Throws "writer out of step with core/bus.js" when a call's rows do not
+// trace(scenario, frames, prefix, { stops: 'before' | 'after', frames: bool }) -> { rows, records, seconds, machine } (the machine as the trace left it: a unit may read its screen). Throws "writer out of step with core/bus.js" when a call's rows do not
 // add up to the ticks the bus took.
-export function trace(scenario, frames, prefix) {
+const hex = (v, n = 2) => v.toString(16).padStart(n, '0');
+export function trace(scenario, frames, prefix, opts = {}) {
   const t0 = Date.now();
-  const m = createScenario(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
+  const after = opts.stops === 'after', wantFrames = opts.frames === true;
+  if (opts.stops !== undefined && opts.stops !== 'before' && !after) throw new Error('--stops is before or after');
+  const m = createScenario(scenario), info = scenarioInfo(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
   if (bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + ')');
   if (bus.devices.length !== 5) throw new Error('the writer traces the stock machine only (' + bus.devices.length + ' devices)');
   const con = bus.contention, map = bus.map;
@@ -37,23 +44,48 @@ export function trace(scenario, frames, prefix) {
   for (const d of bus.devices) for (const claim of d.ports ?? []) if (claim.undelayed) for (let low = 0; low < 256; low++) if ((low & claim.mask) === claim.value) undelayed[low] = 1;
 
   const startTick = bus.ticks, firstFrameStart = bus.frameStart;
+  const machine = () => ({ f4: hex(m.memory.f4), ff: hex(m.video.portFF), border: hex(m.video.border), flash: hex(m.counts.frames & 255), aySel: hex(m.counts.aySel),
+    ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: (startTick - firstFrameStart) / F.TICKS_PER_ROW, fresh: info.fresh });
   const header = (kind) => ({ format: 'ts2068-trace', version: F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: F.TICKS_PER_ROW, frameTicks: F.FRAME_TICKS, firstFrameStart,
-    speed: 1, contention: 'measured', irqHold: DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '' });
+    speed: 1, contention: 'measured', irqHold: DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
   mkdirSync(dirname(prefix), { recursive: true });
   const fdRows = openSync(prefix + '.rows', 'w'), fdIns = openSync(prefix + '.ins', 'w');
   writeSync(fdRows, F.makeHeader(header('rows'))); writeSync(fdIns, F.makeHeader(header('ins')));
+  // the RAM at row 0, the inputs file, the frames file
+  const writeFile = (ext, kind, ...parts) => { const fd = openSync(prefix + ext, 'w'); writeSync(fd, F.makeHeader(header(kind))); for (const p of parts) writeSync(fd, p); closeSync(fd); };
+  writeFile('.ram', 'ram', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
+  const fdInputs = openSync(prefix + '.inputs', 'w'); writeSync(fdInputs, F.makeHeader(header('inputs')));
+  const fdFrames = wantFrames ? openSync(prefix + '.frames', 'w') : -1; if (wantFrames) writeSync(fdFrames, F.makeHeader(header('frames')));
+  const colourOf = new Map(); for (let i = 15; i >= 0; i--) colourOf.set(PALETTE_RGBA[i], i);      // bright black has black's RGBA: the lowest number (0) wins, 8 is folded to 0
+  let nInputs = 0;
+  const putInput = (row, kind, bytes) => { const b = Buffer.alloc(F.INPUT_BYTES); b.writeUInt32LE(row, 0); b[4] = kind; Buffer.from(bytes).copy(b, 5); writeSync(fdInputs, b); nInputs++; };
+  const putFrame = () => {
+    const px = m.video.frame().rgba, out = Buffer.alloc(px.length);
+    for (let i = 0; i < px.length; i++) out[i] = colourOf.get(px[i]);
+    writeSync(fdFrames, out);
+  };
+  const applyInputs = (frameNo) => {
+    for (const ev of info.inputs?.(frameNo, m) ?? []) {
+      if (ev.kind === 'keys') { for (let r = 0; r < 8; r++) m.keyboard.matrix[r] = ev.data[r] & 0x1F; }
+      else if (ev.kind === 'sticks') { m.sound.joystick[0] = ev.data[0]; m.sound.joystick[1] = ev.data[1]; }
+      else throw new Error('unknown input kind ' + ev.kind);
+      putInput(baseRow + nbuf, ev.kind === 'keys' ? 0 : 1, ev.data);
+    }
+  };
 
   // ---- the rows ----
   const rows = Buffer.alloc(ROW_CAP * F.ROW_BYTES), recs = Buffer.alloc(REC_CAP * F.REC_BYTES);
   let nbuf = 0, baseRow = 0, nrec = 0, totalRecs = 0, rowTick = startTick;
   let intFrom = 0, intUntil = 0;
   let lastAddr = 0, lastDout = 0, lastOut = 0, lastDin = 0xFF;
-  let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0;
+  let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0, rowsInCall = 0;
   const stops = new Int32Array(16);                        // stop rows before row i of the current call
   const scratch = Buffer.alloc(F.REC_BYTES);               // the registers when the step started
 
   function pushRow(addr, dout, din, flags, stop) {
     if (nbuf === ROW_CAP) throw new Error('trace buffer full (a frame ended too late)');
+    if (stop && after && rowsInCall === 0) throw new Error('writer: a stop row is the first row of a call (stops after)');
+    if (!stop) rowsInCall++;
     if (!stop && recPending) startRecord(baseRow + nbuf);
     if (rowTick >= intFrom && rowTick < intUntil) flags |= F.INT;
     const o = nbuf * F.ROW_BYTES;
@@ -63,11 +95,12 @@ export function trace(scenario, frames, prefix) {
   }
   function pushStops(n) { for (let i = 0; i < n; i++) pushRow(lastAddr, lastDout, callDin, lastOut | F.STOP, true); }
   function emit(addr, data, pins, m1, rfsh) {
-    pushStops(stops[callRow]);
+    if (!after) pushStops(stops[callRow]);
     let flags = F.PIN_FLAGS[pins] | (m1 ? F.M1 : 0) | (rfsh ? F.RFSH : 0);
     if (haltCycle) flags |= F.HALT;
     const wr = (flags & F.WR) !== 0;
     pushRow(addr, wr ? data : 0, callDin, flags, false);
+    if (after) pushStops(stops[callRow]);
     callRow++;
   }
   let haltCycle = false;
@@ -113,35 +146,36 @@ export function trace(scenario, frames, prefix) {
 
   const orig = { fetch: cb.fetch, read: cb.read, write: cb.write, idle: cb.idle, in: cb.in, out: cb.out, ack: cb.ack };
   cb.fetch = (addr, ir) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0;
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
     shapeFetch(addr, ir, v, emit); haltCycle = false; check('fetch', addr.toString(16), t0); return v;
   };
   cb.read = (addr) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0;
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.read(addr); callDin = v; shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
   };
   cb.write = (addr, value) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; callDin = lastDin;
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
     orig.write(addr, value); shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
   };
   cb.idle = (addr, n) => {
-    const t0 = bus.ticks; cycle = F.C_IDLE; callRow = 0; pos = 0; callDin = lastDin;
+    const t0 = bus.ticks; cycle = F.C_IDLE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
     stops.fill(0, 0, 16);
     if (delayedMem(addr)) { let t = rowTick; for (let i = 0; i < n; i++) { const w = wait(t); stops[i] = w / 8; t += w + 8; } }
     orig.idle(addr, n); shapeIdle(addr, n, emit); check('idle', addr.toString(16) + ',' + n, t0);
   };
   cb.in = (port) => {
-    const t0 = bus.ticks; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0;
+    const t0 = bus.ticks; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.in(port); callDin = v; shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
   };
   cb.out = (port, value) => {
-    const t0 = bus.ticks; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; callDin = lastDin;
+    const t0 = bus.ticks; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
     orig.out(port, value); shapeOut(port, value, emit); check('out', port.toString(16) + ',' + value.toString(16), t0);
   };
   cb.ack = () => {
-    const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; callDin = 0xFF;
+    const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; rowsInCall = 0; callDin = 0xFF;
     const pc = st.pc;
+    if (after && intUntil > t0 + F.TICKS_PER_ROW) intUntil = t0 + F.TICKS_PER_ROW;      // F-29: the request ends at the acknowledge's first row (inclusive)
     const v = orig.ack(); shapeAck(pc, emit); check('ack', '', t0); return v;
   };
 
@@ -165,6 +199,7 @@ export function trace(scenario, frames, prefix) {
   };
 
   let framesDone = 0, curFS = bus.frameStart;
+  applyInputs(0);
   while (framesDone < frames) {
     snapshot(); haltedBefore = st.halted; recPending = true;
     m.stepInstruction();
@@ -182,18 +217,49 @@ export function trace(scenario, frames, prefix) {
         }
       }
       flushRows(e); flushRecs();
+      if (wantFrames) putFrame();
+      applyInputs(framesDone);
     }
   }
   const total = baseRow + nbuf;
   if (total * F.TICKS_PER_ROW !== bus.ticks - startTick) throw new Error('writer: ' + total + ' rows x 8 is not the ' + (bus.ticks - startTick) + ' ticks run');
   flushRows(nbuf); flushRecs();
-  closeSync(fdRows); closeSync(fdIns);
+  closeSync(fdRows); closeSync(fdIns); closeSync(fdInputs); if (wantFrames) closeSync(fdFrames);
+  writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
   return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [scenario, frames, prefix] = process.argv.slice(2);
-  if (!scenario || !(+frames > 0) || !prefix) { console.error('usage: node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix>'); process.exit(2); }
-  const r = trace(scenario, +frames, prefix);
+  const args = process.argv.slice(2), flag = (n) => { const i = args.indexOf(n); if (i < 0) return null; args.splice(i, 1); return true; };
+  const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
+  const stops = opt('--stops') ?? 'before', wantFrames = flag('--frames') === true;
+  const [scenario, frames, prefix] = args;
+  if (!scenario || !(+frames > 0) || !prefix) { console.error('usage: node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix> [--stops before|after] [--frames]'); process.exit(2); }
+  const r = trace(scenario, +frames, prefix, { stops, frames: wantFrames });
   console.log('js-trace ' + scenario + ': ' + r.rows + ' rows, ' + r.records + ' records, ' + r.seconds.toFixed(1) + ' s, ' + Math.round(r.rows / r.seconds) + ' rows a second');
+}
+
+// The cache (F4 brief part 1, M3): the JS trace of a scenario is written once and reused while the writer's inputs are unchanged. Keyed by the
+// hash of core/, the writer's files, the ROM images, the scenario name, the frame count and the options; the stamp is written last. The
+// files live in out/fpga/machine/js-cache/. Returns the prefix to read (relative to the repository root).
+const hashTree = (h, dir) => { for (const f of readdirSync(dir).sort()) { const p = dir + '/' + f; if (statSync(p).isDirectory()) hashTree(h, p); else { h.update(p); h.update(readFileSync(p)); } } };
+export function writerHash() {
+  const h = createHash('sha256');
+  hashTree(h, ROOT + 'core');
+  for (const f of ['fpga/sim/trace/js-trace.mjs', 'fpga/sim/trace/scenarios.mjs', 'fpga/sim/trace/format.mjs', 'fpga/sim/trace/shapes.mjs', 'tests/lib.mjs', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom']) { h.update(f); h.update(readFileSync(ROOT + f)); }
+  return h.digest('hex');
+}
+export const CACHE = ROOT + 'out/fpga/machine/js-cache/';
+export function traceCached(scenario, frames, opts = {}) {
+  const key = scenario + '-' + frames + '-' + (opts.stops ?? 'before') + (opts.frames ? '-frames' : '');
+  const prefix = CACHE + key, stamp = prefix + '.stamp', want = writerHash();
+  let have = null; try { have = readFileSync(stamp, 'utf8'); } catch { /* none */ }
+  let r = null;
+  if (have !== want) {
+    mkdirSync(CACHE, { recursive: true });
+    rmSync(stamp, { force: true });
+    r = trace(scenario, frames, prefix, opts);
+    writeFileSync(stamp, want);
+  }
+  return { prefix, fresh: r !== null, ...(r ?? {}) };
 }

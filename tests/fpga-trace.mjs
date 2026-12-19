@@ -69,6 +69,7 @@ trace('boot', 5, OUT + 'boot');
 let b = bench('boot', 'boot-hdl');
 if (b.status !== 0) fail('boot: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
 let c = cmp('boot', 'boot-hdl');
+const c0Boot = c.out;
 if (c.code !== 0) fail('boot: the compare exited ' + c.code + ':\n' + c.out);
 else console.log('boot 5 frames: ' + c.out.split('\n').find((l) => l.startsWith('MATCH')) + '\n  ' + b.stdout.trim());
 
@@ -247,6 +248,46 @@ else {
   plant('first acknowledge as IM 1 (JS copy)', firstAck, (h, j, n) => { j[RO(n) + 5] = (j[RO(n) + 5] & ~12) | 4; }, { kind: 'memptr', rec: firstAck + 1 });
   // the JS value must be the handler address (F-20): JS WZ not equal to JS PC after the acknowledge
   plant('first acknowledge, JS WZ is not the handler', firstAck, (h, j, n) => { j[RO(n + 1) + WZ] ^= 1; }, { kind: 'memptr', rec: firstAck + 1 });
+}
+
+// 9. F4 part 0: stops after (F-25). The same scenarios with the waits drawn after the T-state that causes them: the compare equals the stops-before runs
+// above (every known count the same: the move changes nothing T80 can see), and the stop rows are compared (M4 lifted).
+{
+  const counts2 = (out) => (out.match(/known: (.*)$/m) ?? [, '?'])[1];
+  for (const [scn, frames, tag, before] of [['boot', 5, 'ba', counts2(c0Boot.split('\n').find((l) => l.startsWith('MATCH')) ?? '')], ['int-mix', 20, 'ia', counts2(imLine)]]) {
+    trace(scn, frames, OUT + tag, { stops: 'after', frames: scn === 'boot' });
+    b = bench(tag, tag + '-hdl');
+    if (b.status !== 0) { fail(scn + ' stops after: the bench exited ' + b.status + ': ' + b.stdout + b.stderr); continue; }
+    c = cmp(tag, tag + '-hdl', null);
+    if (c.code !== 0) { fail(scn + ' stops after: the compare exited ' + c.code + ':\n' + c.out.split('\n').slice(0, 30).join('\n')); continue; }
+    const line = c.out.split('\n').find((l) => l.startsWith('MATCH')), now = counts2(line);
+    if (now !== before) fail(scn + ' stops after: the known counts differ from the stops-before run:\n  before: ' + before + '\n  after:  ' + now);
+    else console.log(scn + ' ' + frames + ' frames, stops after: MATCH, every known count equal to the stops-before run (' + now.slice(0, 60) + '...)');
+  }
+  // (b) a stop row whose outputs are those of the row before its point (what a wait drawn before the point would show) is found: M4 is lifted
+  const jsRowsA = rowsOf('ia'), hdlA = readFileSync(OUT + 'ia-hdl.rows'), nA = (jsRowsA.length - HEADER_BYTES) / 8;
+  let s = -1;
+  for (let k = 200000; k < nA && s < 0; k++) {
+    const isSt = (d, q) => (flagsOf(d, q) & 512) !== 0;
+    if (isSt(jsRowsA, k) && !isSt(jsRowsA, k - 1) && !isSt(jsRowsA, k - 2) && addrOf(jsRowsA, k - 1) !== addrOf(jsRowsA, k - 2) && isSt(hdlA, k) && cycleOf(jsRowsA, k - 1) !== 7) s = k;
+  }
+  if (s < 0) fail('stops after: no stop row found for the M4 check');
+  else {
+    const mut = Buffer.from(hdlA), o = HEADER_BYTES + s * 8, q = HEADER_BYTES + (s - 2) * 8;
+    mut[o] = hdlA[q]; mut[o + 1] = hdlA[q + 1]; mut[o + 4] = (mut[o + 4] & 0x80) | (hdlA[q + 4] & 0x7F);       // the outputs of the row before the point row
+    writeFileSync(OUT + 'ma.rows', mut); writeFileSync(OUT + 'ma.ins', readFileSync(OUT + 'ia-hdl.ins'));
+    c = cmp('ia', 'ma', 'ma.json');
+    if (c.code !== 1 || c.json.row !== s || !['bus_addr', 'pins'].includes(c.json.kind)) fail('stops after, a stop row moved before its point at row ' + s + ': expected exit 1 at that row, kind bus_addr or pins; got exit ' + c.code + ' row ' + c.json?.row + ' kind ' + c.json?.kind + '\n' + c.out.slice(0, 500));
+    else console.log('stops after: a stop row with the outputs of the row before its point, at row ' + s + ': found at row ' + c.json.row + ', kind ' + c.json.kind + ' (M4 lifted)');
+  }
+  // (c) the writer's new files read back: sizes, headers, the machine field
+  const sizeOf = (n) => readFileSync(OUT + n).length;
+  const hdrOf = (n) => JSON.parse(readFileSync(OUT + n).subarray(0, HEADER_BYTES).toString('utf8'));
+  const want = [['ba.ram', 'ram', HEADER_BYTES + 49152], ['ba.ramend', 'ramend', HEADER_BYTES + 49152], ['ba.inputs', 'inputs', HEADER_BYTES], ['ba.frames', 'frames', HEADER_BYTES + 5 * 640 * 240]];
+  for (const [n, kind, size] of want) { if (sizeOf(n) !== size || hdrOf(n).kind !== kind) fail(n + ': size ' + sizeOf(n) + ' (want ' + size + '), kind ' + hdrOf(n).kind); }
+  const hm = hdrOf('ba.rows');
+  if (hm.stops !== 'after' || !hm.machine || hm.machine.fresh !== true || hm.machine.vt0 !== 0 || hm.machine.f4 !== '00' || hm.machine.ayRegs.length !== 32) fail('the rows header lacks stops after or the machine field: ' + JSON.stringify(hm.machine));
+  else console.log('the writer\'s new files read back: .ram .ramend .inputs .frames sizes and kinds, rows header stops "after" and machine ' + JSON.stringify(hm.machine));
 }
 
 console.log('total ' + Math.round((Date.now() - t0) / 1000) + ' s');

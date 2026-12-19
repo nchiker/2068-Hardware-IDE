@@ -3,15 +3,18 @@
 //   node fpga/sim/trace/compare.mjs <js-prefix> <hdl-prefix> [--json FILE]
 // Exit codes: 0 equal to the end apart from known differences; 1 an unknown difference; 3 a known "stop" (the machines' states now differ);
 // 2 unreadable input or headers that disagree.
+// F4 (F4_BRIEF.md 6.3): a header with "stops":"after" lifts mask M4 (stop rows are compared); when the HDL header's `driven` says the HDL drove din, STOP or
+// INT, those are compared as kinds din, stop and int (not as inputs); and when <hdl>.ramend exists the two RAM images are compared at the end (kind ram).
 "use strict";
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as F from './format.mjs';
 import { MASKS, KNOWN, isK1Step, isK3Step, isBitHlStep, isLdAIRStep } from './known.mjs';
 
 const H = F.HEADER_BYTES;
 const hex = (v, n = 4) => v.toString(16).padStart(n, '0');
-const ROW_KINDS = ['input', 'bus_addr', 'pins', 'bus_data'];
+const ROW_KINDS = ['input', 'din', 'stop', 'int', 'bus_addr', 'pins', 'bus_data'];
+const PATTERN = [6, 5, 4, 3, 2, 1, 0, 0];
 
 export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   const J = F.readTrace(jsPrefix), D = F.readTrace(hdlPrefix);
@@ -19,6 +22,10 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     if (J.rows.header[key] !== D.rows.header[key] || J.rows.header[key] !== J.ins.header[key] || D.rows.header[key] !== D.ins.header[key]) throw new Error('the headers disagree on ' + key + ': ' + JSON.stringify([J.rows.header[key], D.rows.header[key]]));
   }
   if (JSON.stringify(J.rows.header.roms) !== JSON.stringify(D.rows.header.roms)) throw new Error('the headers disagree on roms');
+  for (const x of [J, D]) if ((x.rows.header.stops ?? 'before') !== (x.ins.header.stops ?? 'before')) throw new Error('a trace\'s two files disagree on stops');
+  if ((J.rows.header.stops ?? 'before') !== (D.rows.header.stops ?? 'before')) throw new Error('the headers disagree on stops: ' + (J.rows.header.stops ?? 'before') + ' and ' + (D.rows.header.stops ?? 'before'));
+  const after = J.rows.header.stops === 'after';
+  const drv = { din: 'js', stop: 'js', int: 'js', ...(D.rows.header.driven ?? {}) };
   if (J.rows.header.side !== 'js' || D.rows.header.side !== 'hdl') throw new Error('expected a JS trace first and an HDL trace second');
   const hdr = J.rows.header;
   const jr = J.rows.data, hr = D.rows.data, ji = J.ins.data, hi = D.ins.data;
@@ -40,7 +47,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   const isK2 = (jf, hf, cycle, pos) => (cycle === F.C_IN || cycle === F.C_OUT) && pos === 2 && (jf & F.PIN_MASK) === 0 &&
     (hf & F.PIN_MASK) === (cycle === F.C_IN ? (F.RD | F.IORQ) : (F.WR | F.IORQ));
 
-  let carry = false, carryFrom = null, ri = 0, rj = 0;
+  let carry = false, carryFrom = null, ri = 0, rj = 0, lastPos = 0;
 
   // ---- the report ----
   const fmtFlags = (f) => F.pinsOf(f) + (f & F.M1 ? ' M1' : '   ') + (f & F.RFSH ? ' RFSH' : '     ') + (f & F.INT ? ' INT' : '    ') + (f & F.STOP ? ' STOP' : '     ');
@@ -59,7 +66,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     return Object.keys(ra).map((k) => (rb && rb[k] !== ra[k] ? '*' : '') + k + ' ' + (k.length <= 2 && ['I', 'R'].includes(k) ? hex(ra[k], 2) : ['IFF1', 'IFF2', 'IM', 'EI', 'Q', 'HALTED'].includes(k) ? ra[k] : hex(ra[k]))).join(' ');
   };
 
-  function report(result, kind, k, known_id) {
+  function report(result, kind, k, known_id, extra = []) {
     const tick = hdr.startTick + k * F.TICKS_PER_ROW, since = tick - hdr.firstFrameStart, frame = Math.floor(since / hdr.frameTicks);
     const tInFrame = (since - frame * hdr.frameTicks) / F.TICKS_PER_ROW;
     const ctxFrom = Math.max(0, k - context), ctx = [];
@@ -89,12 +96,57 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     L.push('  the ' + ctx.length + ' rows before (row, tick, JS | HDL; K = a known difference):');
     for (const c of ctx) L.push('    ' + String(c.row).padStart(8) + ' ' + String(c.tick).padStart(9) + '  ' + fmtRow(c.js) + '  |  ' + fmtRow(c.hdl) + (c.known ? '  ' + c.known : ''));
     L.push('  known so far: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + '), carry restarts ' + known.restarts + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)');
+    for (const x of extra) L.push('  ' + x);
     if (kind === 'length') L.push('  length: JS ' + nJ + ' rows, HDL ' + nH + ' rows; the shorter ends at row ' + (n - 1) + ', row ' + n + ' missing');
     out.text = L.join('\n');
     return out;
   }
-  const diff = (kind, k) => report('difference', kind, k, null);
+  const diff = (kind, k, extra) => report('difference', kind, k, null, extra);
   const stop = (id, kind, k) => report('known-stop', kind, k, id);
+
+  // ---- the extra lines of the F4 kinds (F4_BRIEF.md 6.3) ----
+  const rowFlags = (data, q) => data[H + q * 8 + 4] | (data[H + q * 8 + 5] << 8);
+  // $F4 and $FF as the JS rows last wrote them (an out row: JS pos 3 with WR and IORQ) before row k
+  function pagingAt(k) {
+    let f4 = null, ff = null;
+    for (let q = Math.min(k, nJ - 1); q >= 0 && (f4 === null || ff === null); q--) {
+      const o = H + q * 8;
+      if (jr[o + 6] === F.C_OUT && jr[o + 7] === 3) { const low = jr[o]; if (low === 0xF4 && f4 === null) f4 = jr[o + 2]; if (low === 0xFF && ff === null) ff = jr[o + 2]; }
+    }
+    return '$F4 ' + (f4 === null ? 'not written yet (0)' : hex(f4, 2)) + ', $FF ' + (ff === null ? 'not written yet (0)' : hex(ff, 2));
+  }
+  const videoT = (k) => { const since = hdr.startTick + k * 8 - hdr.firstFrameStart, fr = Math.floor(since / hdr.frameTicks); return { frame: fr, t: (since - fr * hdr.frameTicks) / 8 }; };
+  function dinExtra(k) {
+    const p = rowAt(jr, k - 1);
+    return ['the read: address ' + hex(p.addr) + ' (JS row ' + (k - 1) + ', ' + F.CYCLE_NAMES[p.cycle] + '), paging: ' + pagingAt(k) + ', JS byte ' + hex(jr[H + k * 8 + 3], 2) + ', HDL byte ' + hex(hr[H + k * 8 + 3], 2)];
+  }
+  function stopExtra(k) {
+    let p = k; while (p > 0 && (rowFlags(jr, p) & F.STOP) !== 0 && (rowFlags(hr, p) & F.STOP) !== 0) p--;
+    if ((rowFlags(jr, p) & F.STOP) !== 0) while (p > 0 && (rowFlags(jr, p) & F.STOP) !== 0) p--;
+    else if ((rowFlags(hr, p) & F.STOP) !== 0) while (p > 0 && (rowFlags(hr, p) & F.STOP) !== 0) p--;
+    const count = (data, from, n) => { let c = 0; for (let q = from + 1; q < n && (rowFlags(data, q) & F.STOP) !== 0; q++) c++; return c; };
+    const pr = rowAt(jr, p), v = videoT(p), line = Math.floor(v.t / 224), lt = v.t % 224;
+    return ['the point row ' + p + ': address ' + hex(pr.addr) + ', pins ' + F.pinsOf(pr.flags) + (pr.flags & F.M1 ? ' M1' : '') + (pr.flags & F.RFSH ? ' RFSH' : '') + ', a ' + F.CYCLE_NAMES[pr.cycle] + ' call at its position ' + pr.pos + ', frame ' + v.frame + ' line ' + line + ' T ' + lt + ', pattern value ' + (line >= 40 && line <= 231 && lt >= 31 && lt <= 158 ? PATTERN[(lt + 1) & 7] : 0) + ' ((lt + 1) & 7 = ' + ((lt + 1) & 7) + ')',
+      'stop rows after it: JS ' + count(jr, p, nJ) + ', HDL ' + count(hr, p, nH)];
+  }
+  function intExtra(k) {
+    const v = videoT(k);
+    let ff = null; for (let q = k; q >= 0 && ff === null; q--) { const o = H + q * 8; if (jr[o + 6] === F.C_OUT && jr[o + 7] === 3 && jr[o] === 0xFF) ff = jr[o + 2]; }
+    let ack = -1; for (let q = k; q >= 0 && ack < 0; q--) if (jr[H + q * 8 + 6] === F.C_ACK && (q === 0 || jr[H + (q - 1) * 8 + 6] !== F.C_ACK)) ack = q;
+    return ['frame ' + v.frame + ', video T ' + v.t + ' (line ' + Math.floor(v.t / 224) + ', T ' + (v.t % 224) + '), $FF last written ' + (ff === null ? 'never (0)' : hex(ff, 2)) + ', the last acknowledge started at row ' + (ack < 0 ? 'none' : ack)];
+  }
+  const ramCompare = () => {
+    const a = jsPrefix + '.ramend', b = hdlPrefix + '.ramend';
+    if (!existsSync(b)) return null;
+    const A = F.readFileKind(a, 'ramend'), B = F.readFileKind(b, 'ramend');
+    if (A.length !== F.RAM_BYTES || B.length !== F.RAM_BYTES) throw new Error('a .ramend file is not ' + F.RAM_BYTES + ' bytes of RAM');
+    for (let i = 0; i < F.RAM_BYTES; i++) if (A[i] !== B[i]) {
+      const addr = 0x4000 + i; let last = -1;
+      for (let q = nJ - 1; q >= 0; q--) { const o = H + q * 8; if (jr[o + 6] === F.C_WRITE && (jr[o + 4] & F.WR) && (jr[o] | (jr[o + 1] << 8)) === addr) { last = q; break; } }
+      return diff('ram', nJ - 1, ['RAM differs at ' + hex(addr) + ': JS ' + hex(A[i], 2) + ', HDL ' + hex(B[i], 2) + '; the last JS write to it is at row ' + last]);
+    }
+    return null;
+  };
 
   // a record at row k on both sides: null, or the report of the first difference in it
   function compareRecords(i, j, k) {
@@ -151,11 +203,24 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   for (let k = 0; k < n; k++) {
     const o = H + k * F.ROW_BYTES;
     const jf = jr[o + 4] | (jr[o + 5] << 8), hf = hr[o + 4] | (hr[o + 5] << 8);
-    if (jr[o + 3] !== hr[o + 3] || ((jf ^ hf) & F.IN_FLAGS) !== 0) return diff('input', k);
-    if (((jf | hf) & F.STOP) === 0 && jr[o + 6] !== F.C_ACK) {
+    const isStopRow = ((jf | hf) & F.STOP) !== 0;
+    if (!isStopRow && jr[o + 7] !== 0) lastPos = jr[o + 7];
+    // inputs the JS side drove: NMI always; din, STOP and INT unless the HDL drove them (header.driven)
+    if ((drv.din === 'js' && jr[o + 3] !== hr[o + 3]) || ((jf ^ hf) & (F.NMI | (drv.stop === 'js' ? F.STOP : 0) | (drv.int === 'js' ? F.INT : 0))) !== 0) return diff('input', k);
+    // din: only where the CPU takes it (F-28): the row after a non-stop JS row with RD, and every acknowledge row
+    if (drv.din === 'hdl' && k > 0 && jr[o + 3] !== hr[o + 3]) {
+      const po = o - 8, pf = jr[po + 4] | (jr[po + 5] << 8);
+      if (((pf & F.RD) !== 0 && (pf & F.STOP) === 0) || jr[o + 6] === F.C_ACK) return diff('din', k, dinExtra(k));
+    }
+    if (drv.stop === 'hdl' && ((jf ^ hf) & F.STOP) !== 0) return diff('stop', k, stopExtra(k));
+    if (drv.int === 'hdl' && ((jf ^ hf) & F.INT) !== 0) return diff('int', k, intExtra(k));
+    if ((!isStopRow || after) && jr[o + 6] !== F.C_ACK) {
       if (jr[o] !== hr[o] || jr[o + 1] !== hr[o + 1]) return diff('bus_addr', k);
       let mask = F.PIN_MASK; if (jf & F.RFSH) mask &= ~F.MREQ;
-      if (((jf ^ hf) & mask) !== 0) { if (isK2(jf, hf, jr[o + 6], jr[o + 7])) known.K2++; else return diff('pins', k); }
+      if (((jf ^ hf) & mask) !== 0) {
+        if (isK2(jf, hf, jr[o + 6], isStopRow ? lastPos : jr[o + 7])) { if (!isStopRow) known.K2++; }   // a stop row after a K2 row shows it again: not counted twice
+        else return diff('pins', k);
+      }
       if ((jf & hf & F.WR) !== 0 && jr[o + 2] !== hr[o + 2]) return diff('bus_data', k);
     }
     for (;;) {
@@ -168,6 +233,8 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     }
   }
   if (nJ !== nH) return diff('length', n - 1);
+  const ramDiff = ramCompare();
+  if (ramDiff) return ramDiff;
   return { result: 'match', rows: nJ, records: nRJ, knownCounts: { ...known }, masks: MASKS, scenario: hdr.scenario,
     text: 'MATCH  ' + hdr.scenario + ': ' + nJ + ' rows, ' + nRJ + ' records; known: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + '), carry restarts ' + known.restarts + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)' };
 }

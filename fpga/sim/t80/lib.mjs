@@ -15,7 +15,9 @@ export const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // folder and another patch: fpga/sim/t80/older.mjs uses them to run the commit before the 2026 fixes.
 export const OUT = process.env.T80_OUT ?? ROOT + 'out/fpga/t80/';
 const VENDOR = process.env.T80_VENDOR ?? ROOT + 'fpga/vendor/t80/';
-const PATCH = process.env.T80_PATCH ?? ROOT + 'fpga/vendor/t80/patches/0001-bench-register-load-wz-q.patch';
+// The patches, in the order they apply: 0002 (a build patch: the interrupt-acknowledge output, F-26) then 0001 (bench only). T80_PATCH replaces the list with one file.
+const PATCHES = process.env.T80_PATCH ? [process.env.T80_PATCH]
+  : ['0002-t80s-intack-out.patch', '0001-bench-register-load-wz-q.patch'].map((f) => ROOT + 'fpga/vendor/t80/patches/' + f);
 const SIM = ROOT + 'fpga/sim/t80/';
 export const VHDL = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'];
 export const BENCH = OUT + 'obj/Vt80_bench';
@@ -34,13 +36,13 @@ export const toolsOk = () => ['verilator', 'yosys', 'ghdl'].every(have);
 export async function buildBench({ log = () => {} } = {}) {
   mkdirSync(OUT + 'vhdl', { recursive: true });
   const lock = ROOT + 'fpga/tools.lock';
-  const vhdlIn = [...VHDL.map((f) => VENDOR + f + '.vhd'), PATCH, lock];
+  const vhdlIn = [...VHDL.map((f) => VENDOR + f + '.vhd'), ...PATCHES, lock];
   const vh = hashOf(vhdlIn);
   const verilog = OUT + 't80s.v';
   if (!stamp('t80s.v.hash', vh) || !existsSync(verilog)) {
     for (const f of VHDL) copyFileSync(VENDOR + f + '.vhd', OUT + 'vhdl/' + f + '.vhd');
-    let r = await run('patch', ['-p1', '-s', '-i', PATCH], { cwd: OUT + 'vhdl' });
-    if (r.code !== 0) throw new Error('the bench patch does not apply:\n' + r.out);
+    let r = { code: 0, out: '' };
+    for (const p of PATCHES) { r = await run('patch', ['-p1', '-s', '-i', p], { cwd: OUT + 'vhdl' }); if (r.code !== 0) throw new Error('the patch ' + p + ' does not apply:\n' + r.out); }
     writeFileSync(OUT + 'c.ys', 'ghdl --std=08 -fsynopsys ' + VHDL.map((f) => OUT + 'vhdl/' + f + '.vhd').join(' ') + ' -e T80s\nhierarchy -top T80s\nflatten\nproc\nopt\nmemory_collect\nopt_clean\nwrite_verilog -noattr ' + verilog + '\n');
     r = await run(tool('yosys'), ['-m', 'ghdl', '-q', '-s', OUT + 'c.ys']);
     if (r.code !== 0 || !existsSync(verilog)) throw new Error('GHDL conversion failed:\n' + r.out.split('\n').slice(-20).join('\n'));

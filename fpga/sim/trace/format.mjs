@@ -9,6 +9,7 @@ export const HEADER_BYTES = 1024;
 export const ROW_BYTES = 8;
 export const REC_BYTES = 36;
 export const VERSION = 1;
+export const RAM_BYTES = 49152, INPUT_BYTES = 16, FRAME_BYTES = 640 * 240;   // .ram, .ramend; a .inputs record; one frame of .frames (F4_BRIEF.md 6.2)
 export const TICKS_PER_ROW = 8;
 export const FRAME_TICKS = 469504;
 
@@ -59,6 +60,14 @@ export function readTraceFile(path, kind) {
   if (body % size !== 0) throw new Error(path + ': size is not a whole number of records');
   return { header, data: buf, count: body / size };
 }
+// Reads one of the F4 files whole and returns its body: P.ram, P.ramend (RAM_BYTES), P.frames (FRAME_BYTES a frame), P.inputs (INPUT_BYTES a record).
+export function readFileKind(path, kind) {
+  const buf = readFileSync(path), header = parseHeader(buf, path);
+  if (header.kind !== kind) throw new Error(path + ': kind is ' + header.kind + ', expected ' + kind);
+  return buf.subarray(HEADER_BYTES);
+}
+// The header bytes of a file (for tools that read the body separately).
+export const readFileHeaderBytes = (path) => readFileSync(path).subarray(0, HEADER_BYTES);
 export const readTrace = (prefix) => ({ rows: readTraceFile(prefix + '.rows', 'rows'), ins: readTraceFile(prefix + '.ins', 'ins') });
 
 // ---- rows: 8 bytes at data[HEADER_BYTES + 8 k] ----

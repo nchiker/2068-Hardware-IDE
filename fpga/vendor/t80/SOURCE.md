@@ -19,6 +19,12 @@
   T-state counters (`BMC`, `BTS`). Every new port has a default or is an output, so unpatched code is unchanged.
   A build that uses `T80s` takes the files from here without the patch.
 
+- `patches/0002-t80s-intack-out.patch`: **a build patch (Gowin and every bench).** Adds one output to `T80s`, `IntAck_n_o`
+  (placed after `HALT_n`), low only in the 7-T interrupt acknowledge: `'0' when IntCycle_n = '0' and MCycle = "001"`. The pushes
+  and the IM 2 vector reads that follow it have `IntCycle` set too but are MCycle 2 and 3, so they stay high (F-26, F4 brief H1).
+  Nothing else changes (an output only; no logic reads it). Applies alone to the vendored files and before 0001 (the benches
+  apply 0002, then 0001; both orders pass `patch --dry-run`).
+
 ## Using it
 
 `node tests/fpga-t80.mjs` copies these files to `out/fpga/t80/`, applies the patch there, converts the VHDL to one Verilog
