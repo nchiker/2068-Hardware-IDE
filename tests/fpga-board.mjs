@@ -8,6 +8,8 @@
 // planted ROM and RAM bytes found, and the --ram bram build boots 5 frames equal. memmix: int-mix 20 frames. (Split so that each unit stays under 30 s.)
 // keys (Verilator, about 20 s): ts_keys (two serial pins, frame parsers, the table lookup, the membrane scanner) on fpga/sim/board/keys_bench.cpp: every usage of the table with no modifier, Shift and Ctrl, six keys at once, release,
 // both pins at once (the AND) and a frame split across the pins, the developer frames and the tape frames from either pin, bytes at 115200 x 0.98 and x 1.02, the membrane (a resistor model of the 40-key matrix with ghosting), planted: two columns swapped.
+// audio (Verilator, about 15 s): ts_audio on fpga/sim/board/audio_bench.cpp, decoded as the amplifier would: LRCLK and BCLK edge spacing, 16 bits in 32-bit slots with the MSB one BCLK after the LRCLK edge, both slots equal, the level of
+// a speaker, MIC, tape and AY square wave and their mixes against the formula of core/sound.js and the worklet, the DC block, no overflow at the largest input, PA enable; planted: the dividers at 639 and 9.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -33,7 +35,7 @@ import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -445,6 +447,67 @@ if (part === 'keys') {
     else sets.forEach((s, i) => { if (p.qs[i].keys !== hex10(components(s))) wrong++; });
     if (wrong < 10) fail('planted: columns D1 and D2 swapped differ in only ' + wrong + ' of ' + sets.length + ' readings (want many)'); else console.log('planted: columns D1 and D2 swapped: ' + wrong + ' of ' + sets.length + ' readings differ (found, as expected)');
   }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'audio') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const tb = Date.now();
+  const files = ['fpga/rtl/board/ts_audio.v'];
+  const b = await buildBoardBench({ name: 'audio', top: 'ts_audio', prefix: 'Vts_audio', files, cpp: 'fpga/sim/board/audio_bench.cpp' });
+  const bp = await buildBoardBench({ name: 'audio-planted', top: 'ts_audio', prefix: 'Vts_audio', files, cpp: 'fpga/sim/board/audio_bench.cpp', args: ['-GLR=639', '-GBC=9'] });
+  console.log('audio benches ' + (b.built || bp.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now(); const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const bench = (exe, name, lines) => { const f = RUN + 'audio-' + name + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(exe, [f], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const samples = [], q = []; for (const l of r.stdout.split('\n')) { let m; if ((m = /^S ([0-9a-f]{4}) ([0-9a-f]{4})/.exec(l))) { const s = (h) => { const v = parseInt(h, 16); return v > 32767 ? v - 65536 : v; }; samples.push([s(m[1]), s(m[2])]); } else if (l.startsWith('Q ')) { const w = l.split(' '); q.push({ lr: [+w[2], +w[3]], bh: [+w[5], +w[6]], bl: [+w[8], +w[9]], frames: +w[11], lrDiff: +w[13], pad: +w[15], pa: +w[17], peak: +w[19], ticks: +w[21] }); } }
+    return { status: r.status, samples, q }; };
+  // the formula (core/sound.js: TAPE_MIX 0.25 and the speaker XOR MIC; app/tsrun/sound.worklet.js: the AY's 47 kOhm and the SCLD's 100 kOhm, mono pan 0.5)
+  const ayR = 100000 / 47000, ulaG = 0.95 / (1.5 * ayR + 1.25), ayG = ulaG * ayR;
+  const level = (u, ay) => 32767 * (ulaG * u + ayG * 0.5 * (ay / 255));
+  console.log('weights (worklet): ulaPathGain ' + ulaG.toFixed(5) + ', ayPathGain ' + ayG.toFixed(5) + ' (each AY channel at 0.5 in mono); full scale 32767 = 1.0; speaker 1.0 gives ' + level(1, 0).toFixed(0) + ', tape 0.25 gives ' + level(0.25, 0).toFixed(0) + ', the AY at 765 (three channels at 1.0) gives ' + level(0, 765).toFixed(0));
+  // 1. format and edge spacing (a speaker square wave running)
+  const edge = (r) => { const q = r.q[0]; const bad = []; if (q.lr[0] !== 320 || q.lr[1] !== 320) bad.push('LRCLK edges ' + q.lr.join('-') + ' clocks apart, want 320'); if (q.bh[0] !== 5 || q.bh[1] !== 5 || q.bl[0] !== 5 || q.bl[1] !== 5) bad.push('BCLK high ' + q.bh.join('-') + ' low ' + q.bl.join('-') + ', want 5 and 5'); if (q.pad !== 0) bad.push(q.pad + ' non-zero padding bits'); if (q.lrDiff !== 0) bad.push(q.lrDiff + ' frames with unequal slots'); if (q.frames < 190) bad.push('only ' + q.frames + ' frames'); return bad; };
+  const base = ['RUN 1', 'SET 0 0 0 0', 'SQ spk 3000 1 150000', 'SQ spk 3000 1 128000', 'Q'];
+  { const r = bench(b.exe, 'edges', base); const bad = r.status === 0 && r.q.length ? edge(r) : ['bench exit ' + r.status];
+    if (bad.length) fail('format: ' + bad.join('; ')); else console.log('format: LRCLK edges exactly 320 clocks apart (44,100 Hz), BCLK 5 high and 5 low, 16 bits in 32-bit slots with the MSB one BCLK after the LRCLK edge (padding zero), both slots equal, ' + r.q[0].frames + ' frames, ' + r.q[0].ticks + ' sample ticks; PA enable ' + r.q[0].pa);
+    const off = bench(b.exe, 'pa-off', ['RUN 0', 'W 2000', 'Q']); if (off.q[0]?.pa !== 0 || r.q[0].pa !== 1) fail('PA enable does not follow run (run 0: ' + off.q[0]?.pa + ', run 1: ' + r.q[0].pa + ')'); }
+  // 2. steady levels: a square wave of one source, 50% duty, half period 10 frames; after the DC block has settled the plateaus are +-D/2
+  // the middle of each plateau: 10 frames from a sign change (the amplifier's filter takes about 3 frames to settle after an edge and the DC block droops slowly, so the middle three frames are taken)
+  const plateaus = (r) => { const l = r.samples.map((s) => s[0]); const pos = [], neg = [];
+    for (let i = 1; i + 7 < l.length; i++) if ((l[i - 1] > 0) !== (l[i] > 0) || (l[i - 1] < 0) !== (l[i] < 0)) { if (l[i - 1] * l[i] > 0) continue; const mid = (l[i + 4] + l[i + 5] + l[i + 6]) / 3; (mid > 0 ? pos : neg).push(mid); i += 8; }
+    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0); return { hi: Math.round(avg(pos)), lo: Math.round(avg(neg)), n: pos.length + neg.length }; };
+  const cases = [
+    ['speaker', 'SET 0 0 0 0', 'spk', 1, 4, 0], ['MIC', 'SET 0 0 0 0', 'mic', 1, 4, 0], ['tape', 'SET 0 0 0 0', 'tape', 1, 1, 0], ['AY at 600', 'SET 0 0 0 0', 'ay', 600, 0, 600], ['AY at 765', 'SET 0 0 0 0', 'ay', 765, 0, 765],
+    ['speaker + tape (tape square, speaker held)', 'SET 1 0 0 0', 'tape', 1, null, 0], ['speaker XOR MIC (MIC held, speaker square: the speaker bit lowers the level, the same size)', 'SET 0 1 0 0', 'spk', 1, null, 0],
+    ['speaker + AY (speaker square, AY held at 300)', 'SET 0 0 0 300', 'spk', 1, null, 0],
+  ];
+  for (const [name, set, which, amp, u4, ay] of cases) {
+    const lines = ['RUN 1', set, 'SQ ' + which + ' 6400 ' + amp + ' 1100000 80', 'Q'];
+    const r = bench(b.exe, 'lvl', lines); if (r.status !== 0 || !r.samples.length) { fail(name + ': bench exit ' + r.status); continue; }
+    const p = plateaus(r);
+    // the expected swing: the output of the high state minus the low state (the DC block takes the mean away: the plateaus are +-D/2 at 50% duty)
+    let D;
+    if (name.startsWith('speaker + tape')) D = level(1.25, 0) - level(1, 0);
+    else if (name.startsWith('speaker XOR')) D = level(1, 0);       // MIC held at 1: the speaker bit turns the level between 1 and 0 (the higher state is the positive plateau)
+    else if (name.startsWith('speaker + AY')) D = level(1, 300) - level(0, 300);
+    else D = level(u4 / 4, ay);
+    const want = D / 2, hi = p.hi, lo = p.lo;
+    const tol = Math.abs(want) * 0.015 + 12;
+    if (Math.abs(hi - want) > tol || Math.abs(lo + want) > tol) fail(name + ': plateaus ' + p.hi + ' / ' + p.lo + ', want +-' + Math.abs(want).toFixed(0) + ' (tolerance ' + tol.toFixed(0) + ')');
+    else console.log(name + ': plateaus ' + p.hi + ' / ' + p.lo + ' (formula +-' + Math.abs(want).toFixed(0) + ')');
+  }
+  // 3. the DC block: a constant input gives 0 within 1 s (44,100 frames)
+  { const r = bench(b.exe, 'dc', ['RUN 1', 'SET 1 0 1 400', 'W 28224000', 'DUMP 20', 'Q']); const m = Math.max(...r.samples.map((s) => Math.abs(s[0])));
+    if (r.status !== 0 || !r.samples.length || m > 1) fail('DC block: after 1 s of a constant input the samples reach ' + m + ' (want 0)'); else console.log('DC block: a constant input (speaker, tape and AY held) gives samples of at most ' + m + ' after 1 s'); }
+  // 4. no overflow at the largest input: speaker, tape and the AY at 765 against all off, square wave; the largest sample and peak
+  { const r = bench(b.exe, 'big', ['RUN 1', 'SET 1 0 1 765', 'SQ spk 6400 0 20', 'W 1000000', 'PCLR', 'SET 0 0 0 0', 'SQ spk 6400 1 100000', 'SET 1 0 1 765', 'W 640000', 'SET 0 0 0 0', 'W 640000', 'SET 1 0 1 765', 'DUMP 60', 'Q']);
+    const peak = r.q[0]?.peak, mx = Math.max(...r.samples.map((s) => Math.abs(s[0])));
+    const full = level(1.25, 765);
+    if (r.status !== 0 || !r.samples.length) fail('overflow: bench exit ' + r.status);
+    else if (peak > 32767 || mx > 32767 || mx > full + 10) fail('overflow: peak ' + peak + ', largest sample ' + mx + ', the formula\'s full scale ' + full.toFixed(0));
+    else console.log('largest input (speaker, tape, AY at 765) switched on and off: largest sample ' + mx + ', peak ' + peak + ', full scale of the formula ' + full.toFixed(0) + ' (no wrap)'); }
+  // 5. planted: LRCLK divider 639 and BCLK divider 9: the same edge test must fail
+  { const r = bench(bp.exe, 'planted', base); const bad = r.status === 0 && r.q.length ? edge(r) : ['bench exit ' + r.status];
+    if (!bad.length) fail('planted: the dividers at 639 and 9 passed the edge test'); else console.log('planted: dividers 639 and 9: found (' + bad.join('; ') + ')'); }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
