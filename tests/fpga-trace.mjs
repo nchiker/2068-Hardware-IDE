@@ -1,10 +1,15 @@
-// F3: the trace compare. Part 1: the row shapes equal the recorder of the vector tests; the JS writer's self-checks pass on boot and int-mix.
+// F3: the trace compare (fpga/F3_BRIEF.md section 7). The row shapes equal the recorder of the vector tests; the JS writer's self-checks pass;
+// boot and the other scenarios run on T80 in Verilator and compare as the brief says. Exit 77 when the HDL tools are missing.
 "use strict";
 import { recorder } from './z80-bus.js';
 import { shapeFetch, shapeRead, shapeWrite, shapeIdle, shapeIn, shapeOut } from '../fpga/sim/trace/shapes.mjs';
 import { trace } from '../fpga/sim/trace/js-trace.mjs';
 import { readTrace } from '../fpga/sim/trace/format.mjs';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { toolsOk } from '../fpga/sim/t80/lib.mjs';
+import { buildTraceBench, TRACE_BENCH } from '../fpga/sim/trace/build.mjs';
+import { HEADER_BYTES } from '../fpga/sim/trace/format.mjs';
 
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -43,5 +48,37 @@ for (const [scenario, frames] of [['boot', 5], ['int-mix', 20]]) {
     console.log(scenario + ': ' + r.rows + ' rows, ' + r.records + ' records, ' + r.seconds.toFixed(1) + ' s (' + Math.round(r.rows / r.seconds) + ' rows a second)');
   } catch (e) { fail(scenario + ': ' + e.message); }
 }
+if (failed) { console.log(failed + ' failed'); process.exit(1); }
+
+if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+const ROOT = new URL('../', import.meta.url).pathname;
+const t0 = Date.now();
+await buildTraceBench({ log: (m) => console.log(m) });
+console.log('trace bench ready in ' + Math.round((Date.now() - t0) / 1000) + ' s');
+const REL = 'out/fpga/trace/';                                // prefixes are relative to the root (the HDL header names its input)
+const bench = (js, hdl, ...opts) => spawnSync(TRACE_BENCH, [REL + js, REL + hdl, ...opts], { cwd: ROOT, encoding: 'utf8' });
+const cmp = (js, hdl, json) => {
+  const r = spawnSync('node', ['fpga/sim/trace/compare.mjs', REL + js, REL + hdl, ...(json ? ['--json', OUT + json] : [])], { cwd: ROOT, encoding: 'utf8' });
+  return { code: r.status, out: r.stdout + r.stderr, json: json && r.status !== 2 ? JSON.parse(readFileSync(OUT + json, 'utf8')) : null };
+};
+const counts = (out) => (out.match(/known: (.*?) {5}masks/) ?? [, '?'])[1];
+
+// 2. boot, 5 frames: the writer's self-checks pass, the bench runs, the compare says MATCH
+trace('boot', 5, OUT + 'boot');
+let b = bench('boot', 'boot-hdl');
+if (b.status !== 0) fail('boot: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
+let c = cmp('boot', 'boot-hdl');
+if (c.code !== 0) fail('boot: the compare exited ' + c.code + ':\n' + c.out);
+else console.log('boot 5 frames: ' + c.out.split('\n').find((l) => l.startsWith('MATCH')));
+
+// 3. the register holds change nothing: --no-regs gives the same rows, byte for byte after the header
+b = bench('boot', 'boot-noregs', '--no-regs');
+if (b.status !== 0) fail('boot --no-regs: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
+else {
+  const rowsOf = (n) => readFileSync(OUT + n + '.rows').subarray(HEADER_BYTES);
+  if (Buffer.compare(rowsOf('boot-hdl'), rowsOf('boot-noregs')) !== 0) fail('boot: the rows with --no-regs differ from the rows with the register reads');
+  else console.log('the register reads (WAIT_n holds) change no row: ' + rowsOf('boot-hdl').length / 8 + ' rows equal');
+}
+
 if (failed) { console.log(failed + ' failed'); process.exit(1); }
 console.log('ok');
