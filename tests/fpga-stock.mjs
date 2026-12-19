@@ -3,7 +3,7 @@
 // the compare (rows and records, and the RAM at the end) or frames.mjs (pictures). Exit 77 when the HDL tools are missing.
 "use strict";
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { buildMachineBench, MACHINE_BENCH, MACHINE_OUT } from '../fpga/sim/machine/build.mjs';
 import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
@@ -51,7 +51,19 @@ const jsRows = (prefix) => { const d = readFileSync(prefix + '.rows'); return { 
 if (part === 'mem') {      // (a later unit does not repeat these: run.mjs runs every unit whose files changed, and a unit over 30 s is split: brief part 1 test 6)
   const replay = ['--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd'];
   // 1. boot, 5 frames: the compare exits 0 (RAM at the end equal as part of it); the known counts are printed
-  let r = go('boot5', 'boot', 5, replay); expectMatch('boot 5 frames', r);
+  let r = go('boot5', 'boot', 5, replay);
+  if (expectMatch('boot 5 frames', r)) {
+    // the RAM check bites: a copy of the HDL files with one byte of the final RAM flipped is found, kind ram, exit 1; the same copy without its .ramend cannot be compared (exit 2)
+    const copy = RUN + 'boot5-ramplant';
+    for (const ext of ['rows', 'ins', 'ramend']) copyFileSync(r.hdl + '.' + ext, copy + '.' + ext);
+    const d = readFileSync(copy + '.ramend'); d[F.HEADER_BYTES + 0x5123] ^= 1; writeFileSync(copy + '.ramend', d);
+    const q = compare(r.js, copy);
+    if (exitCodeOf(q) !== 1 || q.kind !== 'ram') fail('planted RAM byte: expected exit 1, kind ram; got ' + q.result + ' ' + q.kind);
+    else console.log('planted RAM byte (final RAM, address ' + (0x4000 + 0x5123).toString(16) + '): found, exit 1, kind ram');
+    rmSync(copy + '.ramend');
+    let threw = false; try { compare(r.js, copy); } catch (e) { threw = /ramend/.test(e.message); }
+    if (!threw) fail('a missing HDL .ramend must make the compare fail (exit 2)'); else console.log('missing HDL .ramend: the compare refuses (exit 2)');
+  }
   // 2. int-mix, 20 frames: K1, K2, K5 seen, K5 = the acknowledges
   r = go('im20', 'int-mix', 20, replay);
   if (expectMatch('int-mix 20 frames', r)) {
@@ -71,7 +83,7 @@ if (part === 'mem') {      // (a later unit does not repeat these: run.mjs runs 
     for (let k = 0; k < J.n && at < 0; k++) { const w = J.at(k); if (w.cycle === F.C_READ && w.pos === 2 && w.addr === 0x0000 && (w.flags & F.RD)) at = k + 1; }
     if (at < 0) fail('planted: no read of address 0 in paging');
     else {
-      const p = go('paging-plant', 'paging', 3, [...replay, '--plant-mem', '4000']);
+      const p = go('paging-plant', 'paging', 3, [...replay, '--plant-mem', (0x4000 | (J.at(at - 1).addr & 0x1FFF)).toString(16)]);
       if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'din' || p.result.row !== at || p.result.context.length !== 20 || !p.result.registers.js || !p.result.registers.hdl) fail('planted memory byte: expected exit 1, kind din at row ' + at + ' with 20 rows and both register sets; got ' + (p.result ? p.result.result + ' ' + p.result.kind + ' row ' + p.result.row : 'no result'));
       else console.log('planted memory byte (EXROM 4000, bit 0): found at row ' + p.result.row + ', kind ' + p.result.kind + ', 20 rows and both register sets');
     }
@@ -113,6 +125,8 @@ if (part === 'contend') {
   // 1. boot 5 frames and int-mix 20 frames: exit 0 with the stop flag compared on every row
   expectMatch('boot 5 frames, stops from the HDL', go('c-boot5', 'boot', 5, hdlStops));
   expectMatch('int-mix 20 frames, stops from the HDL', go('c-im20', 'int-mix', 20, hdlStops));
+  // 1b. paging, 3 frames: EXROM or an empty DOCK at $4000-$7FFF is delayed like RAM (the delay is by address alone)
+  expectMatch('paging 3 frames, stops from the HDL', go('c-paging', 'paging', 3, hdlStops));
   // 2. contend, 3 frames
   const c = go('c-contend', 'contend', 3, hdlStops);
   if (expectMatch('contend 3 frames, stops from the HDL', c)) {
@@ -137,7 +151,7 @@ if (part === 'contend') {
     let acks = 0, ackStops = 0, pushStops = 0, vecStops = 0, im1 = 0, im2 = 0;
     for (let k = 1; k < J.n; k++) {
       const r = J.at(k);
-      if (r.cycle === F.C_ACK && J.at(k - 1).cycle !== F.C_ACK) { acks++; const after = J.at(k + 7); if (after.cycle === F.C_WRITE) { /* the pushes follow */ } for (let q = k + 7; q < k + 30; q++) if (J.at(q).cycle === F.C_READ && J.at(q).addr === 0x40FF) { im2++; break; } else if (J.at(q).cycle === F.C_FETCH && J.at(q).addr === 0x0038) { im1++; break; } }
+      if (r.cycle === F.C_ACK && J.at(k - 1).cycle !== F.C_ACK) { acks++; for (let q = k + 7; q < k + 30; q++) if (J.at(q).cycle === F.C_READ && J.at(q).addr === 0x40FF) { im2++; break; } else if (J.at(q).cycle === F.C_FETCH && J.at(q).addr === 0x0038) { im1++; break; } }
     }
     for (const s of stopRuns) {
       const prevAck = Array.from({ length: 24 }, (_, i) => J.at(Math.max(0, s.k - i)).cycle).includes(F.C_ACK) && !(s.p.cycle === F.C_FETCH);

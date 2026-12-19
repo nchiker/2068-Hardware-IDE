@@ -1,6 +1,7 @@
 // ts_video: the picture generator (F4_BRIEF.md part 2, F-27). It works in groups of one T-state: 4 columns of the 896-column raster, 2 ticks each. For the group of
-// T-state g (T in the line lt = g) it reads the display RAM bytes and the registers in phases 0 and 1 of T-state g + 2 (a write lands at the edge ending phase 6, so the
-// picture shows a write iff it was made before the group's own T-state: F-27), makes the 4 colours and sends them one every 2 ticks (phases 4, 6, 0, 2 after the read),
+// T-state g (T in the line lt = g) it presents the two display RAM addresses in phases 0 and 1 of T-state g + 2 and takes the registers then (a write lands at the edge ending phase 6, so the
+// picture shows a write iff it was made before the group's own T-state: F-27), captures the data in phases 1 and 2, makes the 4 colours and sends them one every 2 ticks (visible in
+// phases 4 and 6 of that T-state and 0 and 2 of the next),
 // tagged with their line and column. Any fixed pipeline length does: the consumer (the bench, F5's line doubler) places them by the tags.
 // Screen area: lines 40-231, T 32-159 (columns 128-639); border elsewhere. Source: core/scld.js paintSpan, TM 695-719 and 1025-1035, 1584-1609 (the modes).
 //   mode (ff bits 2-0): 0 bitmap and attributes of file 0; 1 file 1; 2 bitmap file 0, attribute per pixel line from file 1; 3 bitmap file 1, attributes of file 0 per line;
@@ -55,13 +56,16 @@ module ts_video (
   assign vid_addr = hires ? hi_addr : (ph == 3'd1) ? at_addr : bm_addr;
 
   // capture: the first byte's data is on vid_q in phase 1, the second's in phase 2
-  reg [7:0] c_b0, c_b1; reg c_screen, c_hires; reg [2:0] c_mode; reg [5:3] c_ink; reg [2:0] c_border; reg c_flash; reg [1:0] c_q;
+  reg [7:0] c_b0, c_b1; reg c_screen, c_hires; reg [5:3] c_ink; reg [2:0] c_border; reg c_flash; reg [1:0] c_q;
   reg [8:0] c_line; reg [7:0] c_lt;
-  always @(posedge clk) if (tick) begin
+  always @(posedge clk) if (rst) begin
+    c_b0 <= 8'd0; c_b1 <= 8'd0; c_screen <= 1'b0; c_hires <= 1'b0; c_ink <= 3'd0; c_border <= 3'd0; c_flash <= 1'b0; c_q <= 2'd0;
+    c_line <= 9'd511; c_lt <= 8'd0;                    // a line off the screen: nothing is shown before the first group is captured
+  end else if (tick) begin
     if (ph == 3'd1) c_b0 <= vid_q;
     if (ph == 3'd2) begin
       c_b1 <= vid_q;
-      c_screen <= in_screen; c_hires <= hires; c_mode <= mode; c_ink <= ff[5:3]; c_border <= border; c_flash <= frames[4]; c_q <= q;
+      c_screen <= in_screen; c_hires <= hires; c_ink <= ff[5:3]; c_border <= border; c_flash <= frames[4]; c_q <= q;
       c_line <= g_line; c_lt <= g_lt;
     end
   end
@@ -85,7 +89,9 @@ module ts_video (
   // emission: pixel j at the edge ending phase 3, 5, 7 and 1 (visible in phases 4, 6, 0, 2)
   wire emit = tick && ph[0];
   wire [1:0] ej = (ph == 3'd3) ? 2'd0 : (ph == 3'd5) ? 2'd1 : (ph == 3'd7) ? 2'd2 : 2'd3;
-  always @(posedge clk) if (tick) begin
+  always @(posedge clk) if (rst) begin
+    pix_valid <= 1'b0; pix_c <= 4'd0; pix_line <= 9'd511; pix_col <= 10'd0;
+  end else if (tick) begin
     pix_valid <= ph[0];
     pix_c <= colour(ej);
     pix_line <= c_line; pix_col <= {c_lt, 2'b00} + {8'd0, ej};

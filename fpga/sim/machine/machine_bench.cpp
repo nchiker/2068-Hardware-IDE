@@ -99,7 +99,7 @@ static int hexv(const std::string& s) { return (int)strtol(s.c_str(), nullptr, 1
 
 int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
-  if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem A] [--plant-stop R] [--plant-int F] [--plant-pix F,X,Y] [--frames]\n"); return 2; }
+  if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem HEXADDR17] [--plant-stop R] [--plant-pix F,X,Y] [--frames]\n  --plant-mem: the 17-bit outside-memory address in hex (bit 16 = RAM, else ROM images: EXROM 4000-5FFF); bit 0 of the first byte read from it is flipped\n"); return 2; }
   std::string jsP = argv[1], outP = argv[2], options, hdlPorts = "all";
   bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantPix[3] = { -1, 0, 0 };
   auto note = [&](const std::string& s) { options += (options.empty() ? "" : " "); options += s; };
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     else if (a == "--plant-stop" && i + 1 < argc) { plantStop = atol(argv[++i]); note(a + " " + std::to_string(plantStop)); }
     else if (a == "--frames") { wantFrames = true; note(a); }
     else if (a == "--plant-pix" && i + 1 < argc) { std::string v = argv[++i]; note(a + " " + v); sscanf(v.c_str(), "%ld,%ld,%ld", &plantPix[0], &plantPix[1], &plantPix[2]); }
-    else if (a == "--plant-int" && i + 1 < argc) { ++i; note(a + " " + argv[i]); }
+    else if (a == "--plant-int") { fprintf(stderr, "--plant-int is not available until part 4 (the interrupt in HDL)\n"); return 2; }
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
   }
   // which low port bytes the HDL supplies on an IN: a table of 256
@@ -179,10 +179,9 @@ int main(int argc, char** argv) {
     framesOut[curFrame * FRAME_BYTES + (size_t)y * 640 + x] = c;
   };
   enum { S_START, S_XY, S_SECOND, S_CHAIN } st = S_START;
-  bool prevM1High = true; int since = 0, hdlStop = 0;
+  bool prevM1High = true; int since = 0;
   bool newrec = false, opcPending = false, wantWait = false; size_t curRec = 0; long records = 0;
   const u8* jin = jr.data() + hr;
-  long stopsSeen = 0; (void)stopsSeen;
   for (size_t k = 0; k < N; k++) {
     const u8* in = jin + k * ROW_BYTES;
     int jdin = in[3], jfl = (in[4] | (in[5] << 8));
@@ -199,7 +198,6 @@ int main(int argc, char** argv) {
     int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen;
     top->clk = 1; top->eval(); grab();
     bool stop = !pcen;
-    if (!stop) hdlStop = 0; else hdlStop = 1;
     // sample the row's outputs
     int flags = top->dbg_pins;
     int addr = top->dbg_a, dout = (flags & WR) ? (int)top->dbg_do : 0;

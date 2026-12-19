@@ -137,7 +137,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   }
   const ramCompare = () => {
     const a = jsPrefix + '.ramend', b = hdlPrefix + '.ramend';
-    if (!existsSync(b)) return null;
+    if (!existsSync(b)) { if (D.rows.header.driven) throw new Error('the HDL trace says it drove the machine (header.driven) but ' + b + ' is missing: the RAM check cannot be skipped'); return null; }
     const A = F.readFileKind(a, 'ramend'), B = F.readFileKind(b, 'ramend');
     if (A.length !== F.RAM_BYTES || B.length !== F.RAM_BYTES) throw new Error('a .ramend file is not ' + F.RAM_BYTES + ' bytes of RAM');
     for (let i = 0; i < F.RAM_BYTES; i++) if (A[i] !== B[i]) {

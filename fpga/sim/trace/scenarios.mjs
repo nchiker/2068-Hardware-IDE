@@ -212,7 +212,7 @@ const RASTER_B = 6, RASTER_NOPS = 0;
 // PUSH/POP, EX (SP),HL, LDIR, a CALL into a copy at $6000 with NOP, LD B,n, DJNZ and JR run from the delayed area, IN and OUT with high bytes $40, $7F and $80 ($FE), an odd
 // port, LD SP,HL and INC SP / DEC SP (I = $40: the IR idle cycles). The frame interrupts: frame 1 is IM 2 (vector at $40FF: the handler at $9000 switches to IM 1), frame 2 is
 // IM 1 (the ROM's routine at $0038, IY = $5C3A), both taken with SP = $6200 and I = $40.
-const CONTEND_IRQ_HOLD = 60000, CONTEND_EI = [7, 12];
+const CONTEND_IRQ_HOLD = 52000, CONTEND_EI = [7, 12];
 registerScenario('contend', { irqHold: CONTEND_IRQ_HOLD });
 function contendSetup(m) {
   poke(m, 0x40FF, [0x00, 0x90]);                   // the IM 2 vector (the bus value is $FF)
