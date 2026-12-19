@@ -13,6 +13,9 @@
 // report (Verilator, about 60 s): the crystal side of the board (ts_board_rst: clock check at 28.224 MHz +-0.1% against the crystal with a 1 ms gate, locks, run, LED 3, S1 with either idle level, resets) and the report chain (ts_readback:
 // every line 32 characters, every field equal to its value, per-second figures, CLOCK BAD with the SET line, the screen dump of a display RAM filled by the backdoor, 13,824 bytes) on report_top.v with the crystal and the machine clock as
 // independent clocks; the frame CRC in 'video'. Planted: a clock check with the upper limit 28.3 MHz.
+// tape (Verilator): a TAP sent as developer frames (57 AB 82 n data sum) through ts_uart_rx and ts_keyframe into ts_tape and the SDRAM port with the chip model, read back through the second user; LEN and SUM; a bad sum counted and the
+// resend; 66,000 bytes through the serial pin (the UART divisor shortened) with LEN and SUM. tapeplay: ts_tape's EAR edges for a header and a data block (31.9 million T-states) against the simulator's player (core/tsrun/tape.js), every edge within
+// 1 T-state, the pauses, stop and play again. Planted: the pause shortened by 1,000 T-states.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -38,7 +41,7 @@ import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -569,7 +572,7 @@ if (part === 'report') {
   const pos = {}; { let ln = 0, col = 0; for (const by of tpl.bytes) { if (by === 10) { ln++; col = 0; continue; } if (by & 0x80) { const nm = tpl.fields[by - 0x80].name; (pos[nm] ??= { ln, col, n: 0 }).n++; if (pos[nm].n === 1) { pos[nm].ln = ln; pos[nm].col = col; } } col++; } }
   const cut = (lines, nm) => lines[pos[nm].ln].slice(pos[nm].col, pos[nm].col + pos[nm].n);
   const dec = (v, n) => String(v).padStart(n, '0').slice(-n), hexs = (v, n) => v.toString(16).toUpperCase().padStart(n, '0').slice(-n);
-  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 123456', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5',
+  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 66000', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5',
     'SET keys_n 0xFFFFFFF5F0', 'SET slip 5', 'RATE cnt_rd 3', 'RATE cnt_wr 1', 'RATE cnt_ref 2', 'FT 640', 'FS 100000', 'W 3000000', 'Q'];
   { const r = bench(b.exe, script2); const q = r.qs[0], blocks = parseBlocks(r.txt);
     if (r.status !== 0 || !q || blocks.length < 2) fail('report: ' + blocks.length + ' blocks received (want 2 or more), bench exit ' + r.status);
@@ -583,7 +586,7 @@ if (part === 'report') {
       const got = (nm) => cut(lines, nm), near = (nm, want, tol) => { const v = Number(got(nm)); if (!(Math.abs(v - want) <= tol)) bad.push(nm + ' ' + got(nm) + ', want ' + want + ' +-' + tol); };
       const eq = (nm, want) => { if (got(nm) !== want) bad.push(nm + ' ' + got(nm) + ', want ' + want); };
       eq('GIT', '0123ABCD'); eq('CHK', 'OK '); eq('LKA', '1'); eq('LKB', '1'); eq('LOSTA', '0000'); eq('LOSTB', '0000'); eq('RUN', '1'); eq('RESETS', '0000'); eq('SLIP', '0005'); eq('CRC', '00000000'); eq('PC', '1234'); eq('GAP', '0712'); eq('LATE', '0007');
-      eq('KEYS', '0000000A0F'); eq('HID', '0012'); eq('KERR', '03'); eq('PEAK', '12345'); eq('LEN', '123456'); eq('SUM', 'BEEF'); eq('TERR', '02'); eq('PLAY', '1');
+      eq('KEYS', '0000000A0F'); eq('HID', '0012'); eq('KERR', '03'); eq('PEAK', '12345'); eq('LEN', '066000'); eq('SUM', 'BEEF'); eq('TERR', '02'); eq('PLAY', '1');
       const hzm = Number(got('MACH') + got('MACHF')), hzi = Number(got('IN') + got('INF')), hzp = Number(got('PIX') + got('PIXF'));
       for (const [nm, v] of [['MACH', hzm], ['IN', hzi], ['PIX', hzp]]) if (Math.abs(v - 28224) > 2) bad.push(nm + ' frequency digits ' + v + ', want 28224 +-2 (a 1 ms gate)');
       const mc = 28000 * 28.224 / 27;      // machine clocks in one gate period (GATE + LOW crystal clocks: the second of the per-second figures; 1.000037 s on the board)
@@ -616,6 +619,80 @@ if (part === 'report') {
     const r2 = bench(bd.exe, ['BDFILL 777', 'W 100000', 'MRST 1', 'W 2000', 'EVDUMP', 'W 20000', 'MRST 0', 'W 600000', 'Q'], ['--div', '4']);
     if (r2.txt.includes('DUMP FF ') || parseBlocks(r2.txt).length < 3) fail('dump in reset: ' + (r2.txt.includes('DUMP FF ') ? 'a dump was sent' : 'only ' + parseBlocks(r2.txt).length + ' blocks')); else console.log('a dump asked for in reset is dropped; the reports go on (' + parseBlocks(r2.txt).length + ' blocks)'); }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'tape' || part === 'tapeplay') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { writeTable } = await import('../fpga/gen-keys.mjs'); writeTable(); const { testProgram, toTap } = await import('../tools/make-tape.mjs');
+  const { parseTape, createTape, startTape, earLevel } = await import('../core/tsrun/tape.js');
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true }); const tb = Date.now();
+  const files = ['fpga/sim/board/tape_top.v', ...['tape', 'keys', 'uart_rx', 'keyframe', 'hidkeys', 'membrane'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
+  const mk = (name, args) => buildBoardBench({ name, top: 'tape_top', prefix: 'Vtape_top', files, cpp: 'fpga/sim/board/tape_bench.cpp', args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', ...args], extra: [ROOT + 'out/fpga/keys.hex'] });
+  const tap = toTap(testProgram()); writeFileSync(RUN + 'lab.tap', tap); const sumOf = (a) => a.reduce((x, y) => (x + y) & 0xFFFF, 0);
+  let nrun = 0; const bench = (exe, lines, args = []) => { const n = ++nrun, f = RUN + 'tape-' + n + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(exe, [f, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const q = []; let rb = null; for (const l of r.stdout.split('\n')) { if (l.startsWith('Q ')) { const o = {}; for (const w of l.slice(2).split(' ')) { const [k, v] = w.split('='); o[k] = Number(v); } q.push(o); } else if (l.startsWith('R ')) rb = l.slice(2).trim().split(' ').map((h) => parseInt(h, 16)); }
+    return { status: r.status, q, rb, out: r.stdout }; };
+  if (part === 'tape') {
+    const bsd = await mk('tape-sdram', ['-GSDRAM=1']), bbig = await mk('tape-big', ['-GSDRAM=0', '-GDIV=20']);
+    console.log('tape benches ' + ([bsd, bbig].some((x) => x.built) ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+    let DELIVER = 0; const t1 = Date.now(); const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(' ');
+    // 1. the TAP as frames into the SDRAM, read back; frames of 255 and of 17 bytes; a clear in between
+    for (const chunk of [255, 17]) {
+      const r = bench(bsd.exe, ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'lab.tap ' + chunk, 'WSEND', 'Q', 'READ 0 ' + tap.length, 'Q'], ['--sdram']);
+      const q = r.q[0];
+      if (r.status !== 0 || !q) { fail('tape (frames of ' + chunk + '): bench exit ' + r.status + ' ' + r.out.slice(-200)); continue; }
+      if (q.len !== tap.length || q.sum !== sumOf(tap) || q.tape_err !== 0 || q.err !== 0) fail('tape (frames of ' + chunk + '): LEN ' + q.len + ' SUM ' + q.sum + ' TAPE ERR ' + q.tape_err + ' ERR ' + q.err + ', want ' + tap.length + ' ' + sumOf(tap) + ' 0 0');
+      else if (!r.rb || r.rb.length !== tap.length || r.rb.some((x, i) => x !== tap[i])) fail('tape (frames of ' + chunk + '): the bytes read back from the SDRAM model differ from the file (' + (r.rb ? r.rb.filter((x, i) => x !== tap[i]).length : 'none read') + ' wrong)');
+      else console.log('tape, frames of ' + chunk + ' bytes: ' + tap.length + ' bytes through the serial pin into the SDRAM, read back equal; LEN ' + q.len + ', SUM ' + q.sum.toString(16).toUpperCase() + ' (the file\'s); viol ' + q.viol);
+    }
+    // how long a frame of 255 bytes takes from its last serial byte to the last write (the pause the tool must leave between frames: while a frame is delivered the parser does not listen)
+    { const f255 = new Uint8Array(255).map((_, i) => (i * 7 + 1) & 255); writeFileSync(RUN + 'f255.bin', f255);
+      const r = bench(bsd.exe, ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'f255.bin 255', 'WSEND0', 'LENWAIT 255', 'Q'], ['--sdram']); const L = Number((/^L (\d+)/m.exec(r.out) ?? [])[1]), q = r.q[0];
+      if (!q || q.len !== 255) fail('delivery time: LEN ' + q?.len); else { console.log('a frame of 255 bytes is stored ' + L + ' machine clocks (' + (L / 28224).toFixed(2) + ' ms) after its last serial byte (SDRAM, one byte at a time through the second user)'); DELIVER = L; } }
+    // frames of 255 bytes back to back at the real divisor (DIV 245): 600 bytes, none lost
+    { const d600 = new Uint8Array(600).map((_, i) => (i * 13 + (i >> 3)) & 255); writeFileSync(RUN + 'f600.bin', d600);
+      const r = bench(bsd.exe, ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'f600.bin 255', 'WSEND', 'Q', 'READ 0 600'], ['--sdram']), q = r.q[0];
+      if (!q || q.len !== 600 || q.sum !== sumOf(d600) || q.err !== 0 || q.tape_err !== 0 || !r.rb || r.rb.some((x, i) => x !== d600[i])) fail('600 bytes back to back: ' + JSON.stringify(q)); else console.log('600 bytes in three frames of 255 and 90 sent back to back at DIV 245: none lost, read back equal, LEN 600 SUM ' + q.sum.toString(16).toUpperCase()); }
+    // 2. a frame with a bad sum: nothing stored, TAPE ERR 1; the resend of the whole file gives LEN and SUM right
+    { const r = bench(bsd.exe, ['SEND 57 AB 83', 'W 3000', 'TAPBAD ' + RUN + 'lab.tap 30', 'WSEND', 'Q', 'SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'lab.tap 30', 'WSEND', 'Q'], ['--sdram']);
+      const [a, bq] = r.q; if (!a || !bq) fail('bad sum: no state'); else {
+        const firstFrame = Math.min(30, tap.length), want1 = tap.length - firstFrame;           // the first frame (30 bytes) is dropped, the rest stored
+        if (a.tape_err !== 1 || a.len !== want1 || a.sum !== sumOf(tap.subarray(firstFrame))) fail('bad sum: TAPE ERR ' + a.tape_err + ' (want 1), LEN ' + a.len + ' (want ' + want1 + ' the frames after the bad one), SUM ' + a.sum);
+        else if (bq.len !== tap.length || bq.sum !== sumOf(tap)) fail('resend: LEN ' + bq.len + ' SUM ' + bq.sum + ', want ' + tap.length + ' ' + sumOf(tap)); else console.log('bad sum: the frame of 30 bytes was dropped and counted (TAPE ERR 1), the others stored; after a clear and the resend LEN ' + bq.len + ' SUM ' + bq.sum.toString(16).toUpperCase() + ' right'); } }
+    // 3. 66,000 bytes through the serial pin (the divisor shortened to 20), frames of 255: LEN and SUM
+    { const big = new Uint8Array(66000); let x = 12345; for (let i = 0; i < big.length; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; big[i] = x & 255; } writeFileSync(RUN + 'big.tap', big);
+      const r = bench(bbig.exe, ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'big.tap 255 12000', 'WSEND', 'Q'], ['--div', '20']), q = r.q[0];
+      if (!q || q.len !== 66000 || q.sum !== sumOf(big) || q.tape_err !== 0 || q.err !== 0) fail('66,000 bytes: ' + JSON.stringify(q) + ', want LEN 66000 SUM ' + sumOf(big)); else console.log('66,000 bytes in frames of 255 through the serial pin (DIV 20): LEN ' + q.len + ' SUM ' + q.sum.toString(16).toUpperCase() + ' equal to the file\'s, TAPE ERR 0, ERR 0 (' + q.hid + ' HID)'); }
+    console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+  } else {
+    const bp = await mk('tape-big', ['-GSDRAM=0', '-GDIV=20']), bpl = await mk('tape-planted', ['-GSDRAM=0', '-GDIV=20', '-GPAUSE=3523472']);
+    console.log('tapeplay benches ' + ([bp, bpl].some((x) => x.built) ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+    const t1 = Date.now();
+    // the simulator's edges for the same TAP (TSRun's player, driven from outside core/): the ear level changes, and the return to 1 at the end of the last pause
+    const simEdges = (bytes) => { const p = parseTape(bytes); if (p.err) throw new Error(p.err); const tape = createTape(p.entries, p.format, 0); startTape(tape, 0); const e = []; let last = 1, lastTe = 0, t = 0;
+      while (tape.state === 'playing') { earLevel(tape, t, (te, l) => { lastTe = te; if (l !== last) { e.push([te, l]); last = l; } }); t += 500000; }
+      if (last !== 1) e.push([lastTe, 1]); return e; };
+    const sim = simEdges(tap);
+    const rtlEdges = (file) => { const raw = readFileSync(file, 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)).slice(1); return raw; };      // [clock, level] without the initial level
+    const compare = (rtl, ref) => { const bad = []; if (rtl.length !== ref.length) bad.push(rtl.length + ' edges, the simulator has ' + ref.length); const c0 = rtl[0]?.[0] ?? 0; let worst = 0, firstBad = -1;
+      for (let i = 0; i < Math.min(rtl.length, ref.length); i++) { const T = (rtl[i][0] - c0) / 8, d = Math.abs(T - ref[i][0]); worst = Math.max(worst, d); if ((d > 1 || rtl[i][1] !== ref[i][1]) && firstBad < 0) firstBad = i; }
+      if (firstBad >= 0) bad.push('first mismatch at edge ' + firstBad + ' (RTL ' + (((rtl[firstBad][0] - c0) / 8)) + ' T level ' + rtl[firstBad][1] + ', simulator ' + ref[firstBad][0] + ' T level ' + ref[firstBad][1] + ')'); return { bad, worst }; };
+    const play = (exe, tag, file = 'lab.tap') => { const ef = RUN + 'tapeplay-' + tag + '.edges'; const lines = ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + file + ' 255', 'WSEND', 'SEND 57 AB 84', 'WSEND', 'WPLAY 400000000', 'Q', 'EDGES'];
+      const r = bench(exe, lines, ['--div', '20', '--edges', ef]); return { r, edges: r.status === 0 ? rtlEdges(ef) : [] }; };
+    const P = play(bp.exe, 'real'), c = compare(P.edges, sim), q = P.r.q[0];
+    if (!q || q.playing !== 0) fail('tapeplay: the tape still plays after 320 million clocks (' + JSON.stringify(q) + ')');
+    else if (c.bad.length) fail('tapeplay: ' + c.bad.join('; ')); else console.log('tapeplay: ' + P.edges.length + ' EAR edges of the header and the data block (pilots of 8,063 and 3,223 pulses, syncs, data bits, the 1 ms tails, two 1 s pauses and the return to 1) equal the simulator\'s player, the worst difference ' + c.worst + ' T-states');
+    // planted: the pause 1,000 T-states short (one data block, 10.5 million T-states; the same block on the real build must be right first)
+    { const mini = Uint8Array.from([5, 0, 0xFF, 1, 2, 3, 0xFF ^ 1 ^ 2 ^ 3]); writeFileSync(RUN + 'mini.tap', mini); const ref = simEdges(mini), G = play(bp.exe, 'mini', 'mini.tap'), gc = compare(G.edges, ref);
+      if (gc.bad.length) fail('tapeplay, one data block: ' + gc.bad.join('; '));
+      const Q = play(bpl.exe, 'planted', 'mini.tap'), cc = compare(Q.edges, ref); if (!cc.bad.length) fail('planted: a pause 1,000 T-states short was not found'); else console.log('planted: the pause shortened by 1,000 T-states: found (' + cc.bad[0] + ')'); }
+    // stop and play again: the stop gives EAR 1 at once; the second play starts the first block again
+    { const ef = RUN + 'tapeplay-stop.edges', lines = ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'lab.tap 255', 'WSEND', 'SEND 57 AB 84', 'WSEND', 'W 400000', 'Q', 'SEND 57 AB 85', 'WSEND', 'Q', 'W 40000', 'SEND 57 AB 84', 'WSEND', 'W 400000', 'Q', 'EDGES'];
+      const r = bench(bp.exe, lines, ['--div', '20', '--edges', ef]), [a, b2, c2] = r.q, e = rtlEdges(ef);
+      const second = e.findIndex((x, i) => i > 0 && x[1] === 0 && e[i - 1][1] === 1 && i > 5);          // the edge that starts the second play (EAR 1 -> 0 after the stop)
+      const spacing = second >= 0 ? (e[second + 1][0] - e[second][0]) / 8 : -1;
+      if (!a || a.playing !== 1 || b2.playing !== 0 || c2.playing !== 1 || second < 0 || e[second - 1][1] !== 1 || spacing !== 2168) fail('stop: playing ' + [a?.playing, b2?.playing, c2?.playing].join('/') + ' (want 1/0/1), restart edge ' + second + ', first pulse ' + spacing + ' T (want 2168)'); else console.log('stop: dev frame 85 gives EAR 1 and playing 0 at once; the next play starts the block again (EAR 0, then pilot pulses of 2,168 T-states)'); }
+    console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+  }
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
 process.exit(failed ? 1 : 0);
