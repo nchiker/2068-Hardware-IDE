@@ -100,7 +100,7 @@ For the monitor test, try both 28.200 MHz (one PLL, 60.06 Hz) and 28.224 MHz if 
 
 US dollars, before tax and shipping, from search result text unless said otherwise. **No price below was confirmed on
 a live shop page.** Not on the list: monitor (with HDMI) and microSD card. Keyboards are not on it either: you already have USB and PS/2
-ones. Only the parts to connect them are listed, further down.
+ones. Only the parts to connect them are listed, further down (the end-user USB route is F-42).
 
 ### Where to buy the board
 
@@ -144,7 +144,7 @@ No headers, wiring, microcontroller, power supply or level shifting is needed fo
 | [Speaker, 4 ohm 3 W](https://www.adafruit.com/product/3351) | sound | 3.95 | the board has a [MAX98357A amplifier](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html) and a [2-pin speaker header](https://www.cnx-software.com/2023/05/22/25-sipeed-tang-nano-20k-fpga-board-can-simulate-a-risc-v-core-run-linux-retro-games/). Plug fit not checked. HDMI sound needs more logic (study 3.7) |
 | Soldering iron and pin headers | only for an unsoldered board, or the speaker header if bare | not checked | |
 | [DB9 male breakout](https://vetco.net/products/vupn1022_db9_db-9_break_out_to_terminals_board_-_male) and an Atari-style joystick | optional | 9.95; joystick not checked | plain switches to ground, using the FPGA's pull-ups, need no level shifting. Never put 5 V on those lines. Not designed or tried |
-| Helper microcontroller: [Raspberry Pi Pico 2 W](https://www.raspberrypi.com/news/raspberry-pi-pico-2-w-on-sale-now/) or [M0S Dock](https://youyeetoo.com/products/sipeed-m0s) | the helper's other jobs (`m:`, clock, Wi-Fi) | 7 or about 4 to 10 | not needed for a first prototype, and not needed for either keyboard route. Wiring and firmware not designed |
+| Helper microcontroller: [Raspberry Pi Pico 2 W](https://www.raspberrypi.com/news/raspberry-pi-pico-2-w-on-sale-now/) or [M0S Dock](https://youyeetoo.com/products/sipeed-m0s) | the helper's other jobs (`m:`, clock, Wi-Fi) | 7 or about 4 to 10 | not needed for a first prototype. A Pico is now the end-user keyboard bridge (F-42, next section); whether the helper's other jobs share that board is not designed |
 
 The keyboard parts are in the next section.
 
@@ -152,12 +152,43 @@ Rough total: about 40 to 55 for the first step (board and two cables).
 
 ### Keyboard: extra parts for each route
 
-**Reviewed 2026-12-19 (Opus, `fpga/DECISIONS.md` F-41; replaces this section's earlier text).** Nothing here has been
+**End-user route, decided 2026-12-19 (Opus, `fpga/DECISIONS.md` F-42): any USB keyboard through a Raspberry Pi Pico
+used as a keyboard bridge.** The owner's requirement: people who set this machine up after development must be able to
+use a keyboard they already own. PS/2 keyboards are hard to find, the Spectrum membrane is a step backwards, 2068
+keyboards are rare. So the membrane and PS/2 below stay as **developer and bring-up routes only** (their parts are
+ordered; nothing is cancelled). Nothing here has been built or tried by this project; the Pico firmware is not written.
+
+| | |
+|---|---|
+| Keyboards | wired or wireless (with its USB dongle), low-speed or full-speed, keyboards with a built-in hub; hubs supported by TinyUSB with a "Hub TT lockup" caveat on the RP2040 (D, TinyUSB README); wireless receivers reported working on the same Pico port by No0ne/ps2pico (C) |
+| What the user buys | a Pico with soldered headers, a micro-USB OTG adapter, jumper wires (table below); about 12 to 15 US dollars (U) |
+| Setup | hold BOOTSEL, plug the Pico into any computer with a micro-USB data cable, copy our .uf2 file to the drive that appears, unplug; then wire it. No software to install (D: Raspberry Pi's own loading method). **Always flash with the Pico unwired from the Tang** |
+| Wiring (breadboard, no soldering) | Tang 5 V to Pico VBUS (pin 40; it also powers the keyboard), GND to GND (pin 38), Pico GP0 (pin 1, UART0 TX, 3.3 V) to one FPGA input pin named in F5's pin check (its own pin, not PS/2's 41 or 42). Keyboard into the OTG adapter, adapter into the Pico |
+| What goes down the wire | the CH9350L's state-2 frame, `57 AB 01` + the 8-byte USB boot report, 115200 baud 8N1, one way |
+| FPGA side | UART receiver, frame parser, one HID-usage-to-matrix table into `keys_n[39:0]` and the new keys; 150 to 400 LUT (I) |
+| Developer's link | untouched: the USB-C cable, loading, UART readback and the BL616 `pll_clk` console (F-37) work as now |
+
+**No-flash alternative (same FPGA receiver, not the default):** a generic CH9350 module (WCH CH9350L) set by its DIP
+switches to lower-computer mode, state 2, 115200 baud, sends the same frames with no firmware. Modules vary; on one used
+on a Tang Nano 20K TX swings to 5 V and needs a 2.2k / 3.3k divider (1k / 2k also works) before the FPGA pin (C:
+smauerhofer/flo32, `keyboard/README.md`). Measure TX at rest first: about 3.3 V may go straight in, about 5 V needs the
+divider; an FPGA pin takes 3.6 V at most (D, DS226). The datasheet claims full and low speed, wireless keyboards and
+keyboards with a built-in hub, and "a few keyboards and mice have compatibility problems" in state 2 (D, maker).
+
+**Not for end users** (reasons in F-42): NextNano's reflashed BL616 (Bouffalo Dev Cube, two files, board revision,
+the S2 button, and the USB-C port lost to the PC); a USB host inside the FPGA (nand2mario's core is low-speed only with
+no hubs; the full-speed redesign needs a 60 MHz clock F-37 does not leave); an M0S Dock helper (the same flashing
+tools); active USB-to-PS/2 dongles (compatibility varies, U). What share of keyboards are low-speed only is U.
+
+#### Developer and bring-up routes (F-41, kept)
+
+**Reviewed 2026-12-19 (Opus, `fpga/DECISIONS.md` F-41; replaces this section's earlier text; the USB parts of it are
+superseded by F-42 above).** Nothing here has been
 built or tried by this project. Amazon pages refuse automated fetches, so every ASIN and title below comes from web
 search results, not from an opened shop page: **price, stock and exact contents are not verified.** Check each page
 before buying. Marks: D documented, C consensus (one or more secondary sources agree), U unknown.
 
-**Order: 1. the Spectrum membrane, 2. PS/2, 3. USB with a host built in the FPGA.** Why, in one line each:
+**Bring-up order: 1. the Spectrum membrane, 2. PS/2 (3. USB with a host built in the FPGA, dropped for users by F-42; kept as research).** Why, in one line each:
 - **Membrane:** no active part, no level shifting, no protocol. F4 part 5 already reads 40 key bits (`keys_n` in
   `fpga/rtl/stock/ts_ports.v`, rows on A8-A15 ANDed, D0-D4); the board only adds a small row scanner that fills
   those bits. It is the stock keyboard. It cannot type the new keys (`$20-$25`), and a 40-year-old membrane may have
@@ -188,7 +219,7 @@ it costs this project:
   (B0DBTFLPJP) the owner looked at: search results disagree on its power delivery and none says pass-through, so
   it is **not advised** (U). No hub is needed for any recommended route.
 
-**Fallback for USB if the owner's USB keyboard turns out to be full-speed:** a separate BL616 helper, the Sipeed M0S
+**Superseded by F-42 (the Pico bridge takes full-speed keyboards):** the earlier fallback for a full-speed keyboard was a separate BL616 helper, the Sipeed M0S
 Dock with FPGA-Companion's `fpga_companion_bl616_m0s_dock.bin` (NextNano README), wired to free header pins by SPI.
 It keeps the onboard BL616 and the cable as they are. Wiring and pins not designed (U). Do not buy it yet.
 
@@ -199,13 +230,18 @@ use a real PS/2 keyboard for the PS/2 route.
 
 | Route | Qty | Pick: ASIN, title (from search results) | Second candidate | For | Not verified |
 |---|---|---|---|---|---|
+| **end user (F-42)** | 1 | B0BDSRN7S5, "Vis Viva Raspberry Pi Pico H (pre soldered headers) Basic Kit (PICO-H)" (with a micro-USB to USB-A cable for flashing) | B0HF3XPXS6, "EC Buying Pi Pico H RP2040 Board Pre-Soldered Headers for Raspberry Pi"; or B0FGVQPZP6, "Raspberry Pi Pico 2 WH - Pre Soldered GPIO Pin Headers" (RP2350: its build is U) | the keyboard bridge | price, stock, that the board is a genuine Raspberry Pi one, kit contents |
+| **end user (F-42)** | 1 | B00LN3LQKQ, "UGREEN Micro USB 2.0 OTG Cable On The Go Adapter Male Micro USB to Female USB ... 4 Inch -1 Pack" | B00NF8MF3E (the same, white) | keyboard or dongle into the Pico | price; a keyboard or dongle with a USB-C plug needs a USB-C to USB-A adapter as well (U) |
+| end user (F-42) | | jumper wires: the ELEGOO kit in the "all" row below (3 used, male-to-male into the breadboard) | | Pico to the Tang | |
+| no-flash alternative (not the default) | 1 | B0HFC3J9QS, "1Pc CH9350 HID to Serial Module Keyboard Mouse Barcode Scanner Converter" (5 V, USB-A socket, 2.54 mm header, per search text) | B0DQKWMH1K, "Mustpoint Ch9350 Module Hid Keyboard Mouse to Serial Port ..." | the same frames without firmware | DIP switches present, TX level (measure), header pinout |
+| no-flash alternative | 1 kit | B072BL2VX1, "ELEGOO 525 Pcs 1/4W Metal Film Fixed Resistor Kit, 17 Values, ±1%" (2.2k and 3.3k, or 1k and 2k) | B072HR25LW (ELEGOO, other listing) | the TX divider if TX is 5 V | that the kit has those values |
 | all | 1 | B01EV70C78, "ELEGOO 120pcs Multicolored Dupont Wire 40pin Male to Female, 40pin Male to Male, 40pin Female to Female Breadboard Jumper Wires Ribbon Cables Kit" | B077X7MKHN, "HiLetgo 120pcs/3x40pcs Breadboard Jumper Wires ... Male Female Connectors, 2.54mm to 2.54mm Length 20cm" | every wire below (13 for the membrane, 8 for PS/2, 4 for USB) | price, US stock |
 | membrane | 1 pack (uses one 5-way and one 8-way) | B0H6KRRDR8, "AS Axis Spindleon 5 Sets Membrane Connector Sockets 2.54 mm 5 Pin 8 Pin Compatible with Sinclair ZX Spectrum ZX81" (5 x 5-pin and 5 x 8-pin, black, straight) | not on Amazon US: TE Connectivity 5-520315-5 (5-way) and 5-520315-8 (8-way) from Newark, DigiKey or Mouser; or eBay item 253827356916 "Sinclair ZX Spectrum, ZX81 & ZX Spectrum Harlequin Keyboard Membrane Connectors" (UK seller); or Retroleum "Keyboard Parts" 5-way and 8-way | the two tails, no soldering: sockets pushed into the breadboard | price; whether the socket pins are long enough to hold in a breadboard (U; if not, F-F jumpers onto the socket pins) |
 | PS/2 | 1 (owner ordered) | B0814LNVK6, "6P 6-Pin PS/2 PC Connector Signals Breakout Board Screw Terminals - Green" (MDFLY; matches the link the owner sent) | B0814K7D7L (same board, gold) | keyboard socket; jumper pins clamp in the 3.96 mm screw terminals | terminal labels |
 | PS/2 | 1 pack | B0CL2S9XZN, "SHILLEHTEK IIC I2C Logic Level Converter PRE-SOLDERED Bi-Directional 3.3V-5V 4 Channels" (pack of 1) | B0CRKC2BTY, "AITIAO 10pcs 4 Channels IIC I2C Logic Level Converter PRE-SOLDERED Bi-Directional Module 3.3V to 5V" | CLOCK and DATA between 5 V and 3.3 V, both ways; headers already soldered | that the transistor is a BSS138 with 10 kOhm pull-ups on both sides (the usual design, C; Adafruit 757's page, D for that board, which ships headers loose) |
-| USB (later) | 1 | B01EWX7Y22, "HQ USB 2.0 Type A Female Connector Breakout Board 2.54mm Header" (MDFLY) | B09N8X9N4Y, "SJZBIN USB 2.0 Breakout Board Adapter 10PCS USB Type A Female Socket Breakout Board 2.54mm Pitch" (VBUS, D+, D-, GND) | keyboard socket | whether the header pins come soldered |
-| USB (later) | 1 pack (2 used) | B00CVZ4ERW, "E-Projects 10EP51415K0 15k Ohm Resistors, 1/4 W, 5% (Pack of 10)" | B01F06T4RS, E-Projects 15k, pack of 25 | D+ to GND and D- to GND (usb_hid_host's wiring) | price |
-| USB fallback (do not buy yet) | 1 | B0BVZS8H7S, "youyeetoo Sipeed M0S Dock tinyML RISC-V BL616 ... (Bundle B)" | B0BVZXSYSL, "4 Pieces Sipeed M0S Dock ..." | full-speed USB keyboards | contents of the bundle; a USB-C to USB-A OTG adapter is probably also needed (U) |
+| USB in the FPGA (dropped by F-42; do not buy) | 1 | B01EWX7Y22, "HQ USB 2.0 Type A Female Connector Breakout Board 2.54mm Header" (MDFLY) | B09N8X9N4Y, "SJZBIN USB 2.0 Breakout Board Adapter 10PCS USB Type A Female Socket Breakout Board 2.54mm Pitch" (VBUS, D+, D-, GND) | keyboard socket | whether the header pins come soldered |
+| USB in the FPGA (dropped by F-42; do not buy) | 1 pack (2 used) | B00CVZ4ERW, "E-Projects 10EP51415K0 15k Ohm Resistors, 1/4 W, 5% (Pack of 10)" | B01F06T4RS, E-Projects 15k, pack of 25 | D+ to GND and D- to GND (usb_hid_host's wiring) | price |
+| M0S Dock fallback (superseded by F-42; do not buy) | 1 | B0BVZS8H7S, "youyeetoo Sipeed M0S Dock tinyML RISC-V BL616 ... (Bundle B)" | B0BVZXSYSL, "4 Pieces Sipeed M0S Dock ..." | full-speed USB keyboards | contents of the bundle; a USB-C to USB-A OTG adapter is probably also needed (U) |
 
 Already owned, nothing to buy: PS/2 keyboard, breadboard, the board with pins soldered, the 48K case with keyboard
 and membrane, the USB-C cable. Power for PS/2 and USB keyboards comes from the board's 5 V pin (the USB-C supply);
@@ -242,7 +278,7 @@ key test shows the matrix on screen, so one typed row finds it.
   straight to an FPGA pin: they take [3.6 V at most (3.75 V absolute)](https://cdn.gowinsemi.com.cn/DS226E.pdf). Not
   a resistor divider (the Z1013 project's way): PS/2 lines are pulled up, not driven high, so a divider can leave the
   high level too low (about 1.7 V with a 10 kOhm pull-up, computed), and it stops the FPGA sending to the keyboard.
-- **USB (later):** socket VBUS to 5 V, GND to GND, D+ to pin 41, D- to pin 42, 15 kOhm from each of D+ and D- to GND
+- **USB in the FPGA (dropped for users by F-42; research only):** socket VBUS to 5 V, GND to GND, D+ to pin 41, D- to pin 42, 15 kOhm from each of D+ and D- to GND
   (usb_hid_host's Tang Nano 20K wiring, D). USB signals are 3.3 V, so no shifter. PS/2 and USB share pins 41 and 42,
   so only one of them is wired at a time.
 
