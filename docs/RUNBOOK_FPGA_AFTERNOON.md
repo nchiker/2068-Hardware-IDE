@@ -23,3 +23,4 @@ For the orchestrator (Sonnet, the main session). Same rules as `docs/RUNBOOK_FPG
 
 ## Log
 (append: time, what happened, commits)
+- 2026-12-19 afternoon: owner agreed to the F-19 recommendations (parts list, 1b, no HDMI sound now); recorded in DECISIONS F-19. F4 figures question (4.1 or fpga/figures/) still unanswered; F4 part 6 no longer waits.

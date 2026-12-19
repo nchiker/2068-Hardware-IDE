@@ -1,6 +1,6 @@
 # Questions for the owner (FPGA)
 
-Written 2026-12-19 by the Opus designer at the F2 decision point. **Nothing here is decided until you answer.** No work tonight waits on
+Written 2026-12-19 by the Opus designer at the F2 decision point. **Questions 1, 1b and 2 were answered yes to the recommendations on 2026-12-19 (recorded in F-19).** No work tonight waits on
 these answers (the trace compare, F3, does not depend on them; the board design, F5, does). The detail is `fpga/DECISIONS.md` F-19.
 
 **Words used:** a *core* is a ready-made building block for the chip, written by someone else. A *licence* is the terms for using it.
