@@ -164,7 +164,7 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
 - Clocks: **decided in `DECISIONS.md` F-37 (2026-12-19), which replaces the rest of this item where they differ** (machine clock = SDRAM clock / 4 from one PLL; 28.224 MHz from the board's MS5351 if the owner's test passes; the two-PLL cascade waved on the board). As first planned: 28.224 MHz from the 27 MHz crystal through both PLLs (28.200 MHz with one, as a fallback); the 141.12 MHz clock is the DVI bit clock (5 x the pixel clock), not an SDRAM clock; the SDRAM clock comes from an
   output of the same two PLLs (no PLL is spare, `docs/FPGA_BOARD_CHECK.md`), and F5 names which one. The DVI output
   at 896 x 524.
-- **Keys (owner, 2026-12-18):** a wired Spectrum-style matrix keyboard is primary; PS/2 is the fallback. Matrix: 13
+- **Keys: reviewed in `DECISIONS.md` F-41 (2026-12-19): membrane first, PS/2 second, USB by a host in the FPGA third; not the onboard BL616. As first written (owner, 2026-12-18):** a wired Spectrum-style matrix keyboard is primary; PS/2 is the fallback. Matrix: 13
   wires straight to the header (8 rows driven from A8-A15, 5 data lines with pull-ups), no shifter, no protocol; the pin
   list is NextNano's (`docs/` there; GPL-3, we take the pins and idea, not the code) and is checked against our own
   pinout here, since NextNano's design also uses HDMI, SDRAM and SD. Our scanner is a few lines of Verilog. The new

@@ -152,55 +152,99 @@ Rough total: about 40 to 55 for the first step (board and two cables).
 
 ### Keyboard: extra parts for each route
 
-**Owner decision 2026-12-18 (`fpga/DECISIONS.md` F-5): a wired Spectrum matrix keyboard is primary, PS/2 the fallback, USB later; the text below was written before it and still describes PS/2 and USB correctly.** Original judgement: **first prototype PS/2. Later: USB through the onboard BL616.** (Judgement. Neither route has been designed or tried
-by this project.)
+**Reviewed 2026-12-19 (Opus, `fpga/DECISIONS.md` F-41; replaces this section's earlier text).** Nothing here has been
+built or tried by this project. Amazon pages refuse automated fetches, so every ASIN and title below comes from web
+search results, not from an opened shop page: **price, stock and exact contents are not verified.** Check each page
+before buying. Marks: D documented, C consensus (one or more secondary sources agree), U unknown.
 
-| Route | Extra parts | Price |
+**Order: 1. the Spectrum membrane, 2. PS/2, 3. USB with a host built in the FPGA.** Why, in one line each:
+- **Membrane:** no active part, no level shifting, no protocol. F4 part 5 already reads 40 key bits (`keys_n` in
+  `fpga/rtl/stock/ts_ports.v`, rows on A8-A15 ANDed, D0-D4); the board only adds a small row scanner that fills
+  those bits. It is the stock keyboard. It cannot type the new keys (`$20-$25`), and a 40-year-old membrane may have
+  cracked tracks (U for the owner's one), so a second route is kept.
+- **PS/2:** the owner has the keyboard and has ordered the socket; one level shifter and four wires. The FPGA needs a
+  PS/2 receiver and a scancode-to-matrix table (about 100 to 200 LUT, I). The table also gives the new keys.
+- **USB in the FPGA** ([usb_hid_host](https://github.com/nand2mario/usb_hid_host), nand2mario, Apache-2.0, "<300 LUTs,
+  <250 registers and 1 BRAM block", a Tang Nano 20K example): a USB-A socket, two resistors, no firmware, and the
+  USB-C cable to the PC stays free for loading and the UART readback. Limits (D, its `doc/usb_hid_host.md`): USB
+  **low-speed only** (whether a given keyboard is low-speed is U; keyboards with a built-in hub will not work) and a
+  **12 MHz clock**, which F5 must find (both rPLLs are taken under F-37; an MS5351 output or a clock enable is U).
+  It uses the same two pins as PS/2 and the same key table.
+
+**Not recommended: USB through the onboard BL616 (NextNano's way).** NextNano's USB build writes MiSTle
+[FPGA-Companion](https://github.com/MiSTle-Dev/FPGA-Companion) into the BL616 (`bl616_fpga_partner_nano20k.bin` at
+`0x00000` and `fpga_companion_TN20k_internal.bin` at `0x40000`, with Bouffalo Dev Cube; NextNano README) and
+uses "an active (powered) hub". **Correction to this file's earlier text:** the board's USB-C port is not only a
+device port: with that firmware the BL616 is a USB host and passes keys to the FPGA over SPI (C: NextNano, MiSTeryNano,
+[NextTang PR 18](https://github.com/jattree/NextTang/pull/18), one keyboard and mouse through a USB-C splitter). What
+it costs this project:
+- The one USB-C port becomes the keyboard port, so while it is in use there is **no PC link**: no loading, no UART
+  readback (`ts_uart_tx`, pin 69, over the BL616's serial port) and no BL616 console for F-37's `pll_clk` setting.
+- The design turns the BL616's JTAG pins into SPI, which blocks further loading; to load again you connect the PC
+  straight (no hub) and power up holding S2 ([MiSTeryNano releases](https://github.com/MiSTle-Dev/MiSTeryNano/releases), C).
+- Board revision matters (3921 or 3923; a shop may not say which). Whether F-37's `pll_clk` setting survives the
+  firmware change is U.
+- Parts: a hub with power pass-through and a USB-C charger (about 25 to 50, U). The BERLAT hub
+  (B0DBTFLPJP) the owner looked at: search results disagree on its power delivery and none says pass-through, so
+  it is **not advised** (U). No hub is needed for any recommended route.
+
+**Fallback for USB if the owner's USB keyboard turns out to be full-speed:** a separate BL616 helper, the Sipeed M0S
+Dock with FPGA-Companion's `fpga_companion_bl616_m0s_dock.bin` (NextNano README), wired to free header pins by SPI.
+It keeps the onboard BL616 and the cable as they are. Wiring and pins not designed (U). Do not buy it yet.
+
+**A USB keyboard into the PS/2 socket through a passive adapter** works only with keyboards built to speak both (C);
+use a real PS/2 keyboard for the PS/2 route.
+
+#### Shopping list (Amazon US; two candidates a row, the first is the pick)
+
+| Route | Qty | Pick: ASIN, title (from search results) | Second candidate | For | Not verified |
+|---|---|---|---|---|---|
+| all | 1 | B01EV70C78, "ELEGOO 120pcs Multicolored Dupont Wire 40pin Male to Female, 40pin Male to Male, 40pin Female to Female Breadboard Jumper Wires Ribbon Cables Kit" | B077X7MKHN, "HiLetgo 120pcs/3x40pcs Breadboard Jumper Wires ... Male Female Connectors, 2.54mm to 2.54mm Length 20cm" | every wire below (13 for the membrane, 8 for PS/2, 4 for USB) | price, US stock |
+| membrane | 1 pack (uses one 5-way and one 8-way) | B0H6KRRDR8, "AS Axis Spindleon 5 Sets Membrane Connector Sockets 2.54 mm 5 Pin 8 Pin Compatible with Sinclair ZX Spectrum ZX81" (5 x 5-pin and 5 x 8-pin, black, straight) | not on Amazon US: TE Connectivity 5-520315-5 (5-way) and 5-520315-8 (8-way) from Newark, DigiKey or Mouser; or eBay item 253827356916 "Sinclair ZX Spectrum, ZX81 & ZX Spectrum Harlequin Keyboard Membrane Connectors" (UK seller); or Retroleum "Keyboard Parts" 5-way and 8-way | the two tails, no soldering: sockets pushed into the breadboard | price; whether the socket pins are long enough to hold in a breadboard (U; if not, F-F jumpers onto the socket pins) |
+| PS/2 | 1 (owner ordered) | B0814LNVK6, "6P 6-Pin PS/2 PC Connector Signals Breakout Board Screw Terminals - Green" (MDFLY; matches the link the owner sent) | B0814K7D7L (same board, gold) | keyboard socket; jumper pins clamp in the 3.96 mm screw terminals | terminal labels |
+| PS/2 | 1 pack | B0CL2S9XZN, "SHILLEHTEK IIC I2C Logic Level Converter PRE-SOLDERED Bi-Directional 3.3V-5V 4 Channels" (pack of 1) | B0CRKC2BTY, "AITIAO 10pcs 4 Channels IIC I2C Logic Level Converter PRE-SOLDERED Bi-Directional Module 3.3V to 5V" | CLOCK and DATA between 5 V and 3.3 V, both ways; headers already soldered | that the transistor is a BSS138 with 10 kOhm pull-ups on both sides (the usual design, C; Adafruit 757's page, D for that board, which ships headers loose) |
+| USB (later) | 1 | B01EWX7Y22, "HQ USB 2.0 Type A Female Connector Breakout Board 2.54mm Header" (MDFLY) | B09N8X9N4Y, "SJZBIN USB 2.0 Breakout Board Adapter 10PCS USB Type A Female Socket Breakout Board 2.54mm Pitch" (VBUS, D+, D-, GND) | keyboard socket | whether the header pins come soldered |
+| USB (later) | 1 pack (2 used) | B00CVZ4ERW, "E-Projects 10EP51415K0 15k Ohm Resistors, 1/4 W, 5% (Pack of 10)" | B01F06T4RS, E-Projects 15k, pack of 25 | D+ to GND and D- to GND (usb_hid_host's wiring) | price |
+| USB fallback (do not buy yet) | 1 | B0BVZS8H7S, "youyeetoo Sipeed M0S Dock tinyML RISC-V BL616 ... (Bundle B)" | B0BVZXSYSL, "4 Pieces Sipeed M0S Dock ..." | full-speed USB keyboards | contents of the bundle; a USB-C to USB-A OTG adapter is probably also needed (U) |
+
+Already owned, nothing to buy: PS/2 keyboard, breadboard, the board with pins soldered, the 48K case with keyboard
+and membrane, the USB-C cable. Power for PS/2 and USB keyboards comes from the board's 5 V pin (the USB-C supply);
+the shifter's low side from the board's 3V3 pin. A keyboard's current against the PC port's limit is U (a plain
+keyboard is usually well under 100 mA, C).
+
+#### Membrane facts (not re-measured: the mating socket sets pitch and width)
+
+| Fact | Value | Mark, source |
 |---|---|---|
-| **PS/2 (first)** | [PS/2 socket breakout](https://pmdway.com/products/ps-2-socket-breakout-board) | 9.22 |
-| | level shifting: a [4-channel BSS138 level shifter](https://www.adafruit.com/product/757) | about 4 (from memory, page not opened) |
-| | [breadboard](https://adafruit.com/product/64) and female-male jumper wires | about 9 ([Adafruit](https://www.adafruit.com/category/124)) |
-| | pins soldered on the board | included if you buy the soldered version |
-| | helper board | none |
-| **USB (later)** | USB-C hub with power pass-through, with a USB-A port for the keyboard | about [38 to 50](https://www.anker.com/products/a8383); cheaper ones may work, not checked |
-| | USB-C charger for the hub | not checked |
-| | level shifting | none |
-| | helper board | none: the onboard BL616, with added firmware |
+| Matrix | 8 rows on A8-A15, 5 columns D0-D4, 40 keys; A8 Caps Shift Z X C V, A9 A-G, A10 Q-T, A11 1-5, A12 0-6, A13 P-Y, A14 Enter L K J H, A15 Space Sym Shift M N B | D: TM (rows on A8-A15) and [Sinclair Wiki, Keyboard](https://sinclair.wiki.zxnet.co.uk/wiki/Keyboard) |
+| Pitch | 2.54 mm, both tails | C: TE 5-520315-5/-8 listings ("2.54mm", via [Spectrum for Everyone, Spares](https://spectrumforeveryone.com/technical/spectrum-spares/)), Amazon B0H6KRRDR8, Retroleum |
+| Original sockets | Molex 22-02-3053 (5-way), 22-02-3083 (8-way), no longer made | C: Spectrum for Everyone |
+| 8-way tail, pins 1-8 | A11, A10, A9, A12, A13, A8, A14, A15 | C: [Smiggy's ZX Spectrum hub](https://smiggy.com/zx-spectrum) pin map, and NextNano's wiring, whose eight row pins (15, 16, 27, 28, 25, 26, 29, 30) run in this order along one header row |
+| 5-way tail, pins 1-5 | D0, D1, D2, D3, D4 | C: Smiggy (one source) |
+| Which end is pin 1; the names KB1 and KB2 | U: sources name them the other way round from each other, so this file says "5-way" and "8-way" | Smiggy against the service manual's wording |
+| Tail width | U, not needed | none found |
+| Diodes | on the 48K main board (8, one a row), not in the membrane | C: Sinclair Wiki |
 
-**Warning: do not plug a USB keyboard into a PS/2 socket with a passive plug adapter and expect it to work.** Many USB
-keyboards do not speak PS/2; only those built for both do (general knowledge, not checked here). Use one of your real
-PS/2 keyboards for the PS/2 route.
+A wire order that is wrong or reversed harms nothing: the membrane is passive, the lines are 3.3 V and the rows are
+driven open-drain. It only swaps keys, and the fix is the pin list in the constraints file, not the wiring. F5's
+key test shows the matrix on screen, so one typed row finds it.
 
-**PS/2 wiring.** PS/2 is 5 V and the FPGA inputs take
-[3.6 V at most (3.75 V absolute)](https://cdn.gowinsemi.com.cn/DS226E.pdf), so **never connect it directly**. Put CLOCK
-and DATA through the level shifter: 5 V side to the keyboard, 3.3 V side to the FPGA (the
-[Z1013 project](https://github.com/OE4DEA/Z1013-Tang-Nano-20K/blob/main/docs/HARDWARE.md) uses pin 42 for clock and
-pin 41 for data), keyboard power from the board's 5 V, shared ground.
+#### Wiring (pins subject to F5's pin check)
 
-That project uses a resistor divider instead (3.3 kOhm in series, 6.8 kOhm to ground). Not advised here: PS/2 lines
-are pulled up by a resistor, not driven high, so a divider can drag the high level below what the FPGA reads as high
-with some keyboards (about 1.7 V with a 10 kOhm pull-up, computed). The shifter also lets the FPGA send commands to
-the keyboard. Neither circuit has been built by this project.
-
-**Why PS/2 first:** no firmware to write into the BL616, no board revision question, and the USB-C cable to the PC
-stays plugged in while you work.
-
-**USB later.** The board's own chips **can** take a USB keyboard, but with other people's firmware. Sipeed documents
-the onboard BL616 only as
-[programmer and serial link](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html). The community
-[FPGA-Companion](https://github.com/MiSTle-Dev/FPGA-Companion) firmware (Apache-2.0) makes it a USB host that sends
-keys to the FPGA over SPI. The study did not know this: **no added microcontroller is needed just for a USB
-keyboard.** Conditions:
-- A second program is written into the BL616 at `0x40000`; Sipeed's stays below it. Sipeed's
-  [secure boot](https://github.com/pepijndevos/bl616_dirtyjtag) means the factory part cannot simply be replaced.
-- Board revision matters. [MiSTeryNano](https://github.com/MiSTle-Dev/MiSTeryNano/releases) says boards marked 3921;
-  the [Z1013 project](https://github.com/OE4DEA/Z1013-Tang-Nano-20K) is tested on 3923 only. A shop listing may not
-  say which you get.
-- The USB-C port is then the keyboard port. Power comes from a powered hub or the 5 V pins, and to load a new design
-  you [unplug the hub, connect the PC and hold S2](https://github.com/MiSTle-Dev/MiSTeryNano/releases).
-- No Wi-Fi from this chip: the board has no antenna (same release notes).
-- Use a wired USB keyboard first. [One was tried by others](https://github.com/jattree/NextTang/pull/18) through a
-  USB-C splitter. Which models work is not checked.
+- **Membrane:** the two sockets in the breadboard, one tail in each (contacts towards the socket's contacts), 13
+  jumpers to NextNano's pins: 8-way to 15, 16, 27, 28, 25, 26, 29, 30 (A11, A10, A9, A12, A13, A8, A14, A15) and
+  5-way to 73, 74, 80, 85, 77 (D0-D4). No power wire. Rows are driven low one at a time and left floating otherwise
+  (the membrane has no diodes, so a row driven high could short to a low one through two keys); columns use the
+  FPGA's own pull-ups (F-41).
+- **PS/2:** breakout +5V to the shifter's HV and the board's 5 V pin, GND to GND, CLK and DATA to HV1 and HV2; the
+  shifter's LV to the board's 3V3, LV1 to pin 42 (clock), LV2 to pin 41 (data) (the
+  [Z1013 project's](https://github.com/OE4DEA/Z1013-Tang-Nano-20K/blob/main/docs/HARDWARE.md) pins). Never a PS/2 line
+  straight to an FPGA pin: they take [3.6 V at most (3.75 V absolute)](https://cdn.gowinsemi.com.cn/DS226E.pdf). Not
+  a resistor divider (the Z1013 project's way): PS/2 lines are pulled up, not driven high, so a divider can leave the
+  high level too low (about 1.7 V with a 10 kOhm pull-up, computed), and it stops the FPGA sending to the keyboard.
+- **USB (later):** socket VBUS to 5 V, GND to GND, D+ to pin 41, D- to pin 42, 15 kOhm from each of D+ and D- to GND
+  (usb_hid_host's Tang Nano 20K wiring, D). USB signals are 3.3 V, so no shifter. PS/2 and USB share pins 41 and 42,
+  so only one of them is wired at a time.
 
 ## Links
 
