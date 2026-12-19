@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -78,6 +78,7 @@ function setUp(name) {
   if (name === 'raster') return rasterSetup(m);
   if (name === 'contend') return contendSetup(m);
   if (name === 'intoff') return intoffSetup(m);
+  if (name === 'keys') return keysSetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -286,5 +287,28 @@ function intoffSetup(m) {
   poke(m, 0x9000, [0]);
   poke(m, 0x8000, intoffProgram().bytes);
   setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
+  return m;
+}
+
+// ---- keys (F4_BRIEF.md 6.5, part 5): key events at frames 1-9, and a loop that reads the keyboard all the time. Interrupts are off. A pass: IN A,(C) for every B in KEYS_B (the eight one-zero
+// row bytes, the eight two-zero bytes, $00) at each low byte C in KEYS_C ($FE, $FC, $00), each result stored at $9000 + a running low byte; then OUT ($FE),A with a counter in A (border
+// bits 2-0, MIC bit 3, speaker bit 4 count up, so both toggle) and OUT (C),A at $00. Frame f (1-8) presses all five keys of row f - 1 and a pattern in another row (several rows at once);
+// frame 9 presses a pattern in every row. Each of the 40 keys is down in one of the frames 1-8. The matrix is 0 = down; the keyboard device ANDs the rows whose address line is low.
+export const KEYS_B = [0xFE, 0xFD, 0xFB, 0xF7, 0xEF, 0xDF, 0xBF, 0x7F, 0xFC, 0xF9, 0xF3, 0xE7, 0xCF, 0x9F, 0x3F, 0x7E, 0x00], KEYS_C = [0xFE, 0xFC, 0x00];
+const KEYS_PATTERN = [0x15, 0x0A, 0x1B, 0x06, 0x1D, 0x0E, 0x17, 0x11];
+registerScenario('keys', { inputs: (frame) => {
+  if (frame < 1 || frame > 9) return [];
+  const data = new Array(8).fill(0x1F);
+  if (frame <= 8) { data[frame - 1] = 0x00; data[(frame + 2) % 8] &= KEYS_PATTERN[frame - 1]; }      // a row all down, another row partly
+  else for (let r = 0; r < 8; r++) data[r] = KEYS_PATTERN[r];
+  return [{ kind: 'keys', data }];
+} });
+function keysSetup(m) {
+  const pass = [];
+  for (const c of KEYS_C) for (const b of KEYS_B) pass.push(Z.ldBC((b << 8) | c), [0xED, 0x78], Z.ldmHLA, [0x2C]);        // IN A,(C); LD (HL),A; INC L
+  pass.push([0x14], [0x7A], Z.outNA(0xFE), Z.ldBC(0x40FC), [0xED, 0x79], Z.ldBC(0x0000), [0xED, 0x79]);                  // INC D; LD A,D; OUT ($FE),A; OUT (C),A at $40FC and $0000
+  const { bytes } = assemble(0x8000, [Z.ldHL(0x9000), Z.ldDE(0), 'loop:', ...pass, { jp: 'loop' }]);
+  poke(m, 0x8000, bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }

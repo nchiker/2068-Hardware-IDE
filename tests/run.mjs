@@ -260,6 +260,7 @@ const TESTS = {
   'fpga-stock-video': test(STOCK_HDL, ['video'], 'fpga-stock'),
   'fpga-stock-contend': test(STOCK_HDL, ['contend'], 'fpga-stock'),
   'fpga-stock-int': test(STOCK_HDL, ['int'], 'fpga-stock'),
+  'fpga-stock-keys': test(STOCK_HDL, ['keys'], 'fpga-stock'),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

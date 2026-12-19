@@ -63,6 +63,7 @@ static size_t header_len(const std::vector<u8>& v, const char* name) {
 }
 static void put16(u8* p, int v) { p[0] = v & 255; p[1] = (v >> 8) & 255; }
 static int get16(const u8* p) { return p[0] | (p[1] << 8); }
+static u32 get32(const u8* p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
 static void put_rec(u8* p, u32 row, int type, int state, const Regs& g) {
   p[0] = row & 255; p[1] = (row >> 8) & 255; p[2] = (row >> 16) & 255; p[3] = (row >> 24) & 255; p[4] = type; p[5] = state;
   const int v[13] = { g.pc, g.sp, g.af, g.bc, g.de, g.hl, g.ix, g.iy, g.af_, g.bc_, g.de_, g.hl_, g.wz };
@@ -124,8 +125,10 @@ int main(int argc, char** argv) {
       else if (w == "odd") { for (int b = 1; b < 256; b += 2) if (b != 0xFF) hdlPort[b] = true; }
       else if (w == "even") { for (int b = 0; b < 256; b += 2) if (b != 0xF4 && b != 0xF6) hdlPort[b] = true; }
       else if (!w.empty()) hdlPort[strtol(w.c_str(), nullptr, 16) & 255] = true; } }
-  std::vector<u8> jr = slurp(jsP + ".rows"), ji = slurp(jsP + ".ins"), jram = slurp(jsP + ".ram");
-  size_t hr = header_len(jr, "rows"), hi = header_len(ji, "ins"), hm = header_len(jram, "ram");
+  std::vector<u8> jr = slurp(jsP + ".rows"), ji = slurp(jsP + ".ins"), jram = slurp(jsP + ".ram"), jinp = slurp(jsP + ".inputs");
+  size_t hr = header_len(jr, "rows"), hi = header_len(ji, "ins"), hm = header_len(jram, "ram"), hp = header_len(jinp, "inputs");
+  const size_t nInputs = (jinp.size() - hp) / 16;      // the key (and later stick) events of the scenario: u32 row, u8 kind, data (F4_BRIEF.md 6.2)
+  size_t nextInput = 0; std::string audioLog; int lastSpk = 0, lastMic = 0;
   size_t N = (jr.size() - hr) / ROW_BYTES;
   if (ji.size() < hi + REC_BYTES) { fprintf(stderr, "the JS .ins has no record 0\n"); return 2; }
   if (jram.size() != hm + 49152) { fprintf(stderr, "the JS .ram is not 49152 bytes\n"); return 2; }
@@ -145,7 +148,7 @@ int main(int argc, char** argv) {
 
   top = new Vmachine;
   auto idle_inputs = [&]() {
-    top->tick = 1; top->rst = 0; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
+    top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
     top->dbg_wait_n = 1; top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_dirset = 0; top->dbg_dirwz = 0; top->dbg_dirq = 0;
     top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = 0; top->ov_int = 0; top->ov_di_en = 0; top->ov_di = 0xFF;
     top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0;
@@ -199,6 +202,13 @@ int main(int argc, char** argv) {
     // what is presented at this edge
     int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen;
     top->clk = 1; top->eval(); grab();
+    // the scenario's input events from the first tick of their row (after the edge that produces it: a read at the previous row's edge still sees the old keys)
+    while (nextInput < nInputs && get32(jinp.data() + hp + nextInput * 16) <= (u32)k) {
+      const u8* e = jinp.data() + hp + nextInput * 16;
+      if (e[4] == 0) { unsigned long long v = 0; for (int r = 0; r < 8; r++) v |= (unsigned long long)(e[5 + r] & 0x1F) << (5 * r); top->keys_n = v; }
+      nextInput++;
+    }
+    { int spk = top->speaker, mic = top->mic; if (spk != lastSpk || mic != lastMic) { audioLog += std::to_string(k) + " " + std::to_string(spk) + " " + std::to_string(mic) + "\n"; lastSpk = spk; lastMic = mic; } }
     bool stop = !pcen;
     // sample the row's outputs
     int flags = top->dbg_pins;
@@ -266,6 +276,7 @@ int main(int argc, char** argv) {
   fwrite(h2.data(), 1, h2.size(), f); fwrite(outRecs.data(), 1, outRecs.size(), f); fclose(f);
   f = fopen((outP + ".ramend").c_str(), "wb"); if (!f) return 2;
   fwrite(h3.data(), 1, h3.size(), f); fwrite(ramend.data(), 1, ramend.size(), f); fclose(f);
+  { FILE* fa = fopen((outP + ".audio").c_str(), "w"); if (fa) { fputs(audioLog.c_str(), fa); fclose(fa); } }      // row, speaker, mic at each change
   printf("machine_bench: %zu rows, %ld records, %.1f s, %.0f rows a second\n", N, records, secs, N / (secs > 0 ? secs : 1e-9));
   delete top;
   return 0;

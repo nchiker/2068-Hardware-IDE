@@ -8,6 +8,8 @@ module ts_machine (
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c,
   output frame_start,                      // high in the tick at video T 0, phase 0
+  input  [39:0] keys_n,                    // row r (address line A8 + r) in bits 5r..5r+4 = KB0..KB4; 0 = key down
+  input  ear,                              // tape in; 1 with nothing plugged in
   output speaker, output mic               // $FE bits 4 and 3 as last written
 `ifdef TRACE_BENCH
   , // T80 observation
@@ -53,7 +55,7 @@ module ts_machine (
   );
   wire irq_int_n;
   ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n));
-  ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io),
+  ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear),
     .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)

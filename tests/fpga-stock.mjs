@@ -9,7 +9,7 @@ import { buildMachineBench, MACHINE_BENCH, MACHINE_OUT } from '../fpga/sim/machi
 import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
 import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
 import * as F from '../fpga/sim/trace/format.mjs';
-import { pagingProblems, PAGING, intoffProgram, INTOFF_CASES, INTOFF_FRAME_T, INTOFF_BIT6_T } from '../fpga/sim/trace/scenarios.mjs';
+import { pagingProblems, PAGING, intoffProgram, INTOFF_CASES, INTOFF_FRAME_T, INTOFF_BIT6_T, KEYS_B, KEYS_C } from '../fpga/sim/trace/scenarios.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
 const RUN = MACHINE_OUT + 'run/';
@@ -231,6 +231,45 @@ if (part === 'int') {
     for (let k = 0; k < J.n && want < 0; k++) { const w = J.at(k); if (w.addr === 0x8008 && w.cycle === F.C_FETCH && w.pos === 1) want = k; }
     if (!dd.result || exitCodeOf(dd.result) !== 3 || dd.result.row !== want || !/K3/.test(dd.result.text)) fail('dd13: expected exit 3, KNOWN STOP K3 at row ' + want + '; got ' + (dd.result ? exitCodeOf(dd.result) + ' row ' + dd.result.row : 'no result'));
     else console.log('dd13: KNOWN STOP K3 at row ' + want + ' (the NOP after DD 13)'); }
+}
+
+// ---------------------------------------------------------------- part 5: the keyboard and $FE
+if (part === 'keys') {
+  const all = ['--hdl-ports', 'F4,FF,odd,even'];    // everything from the HDL except $F6 (the AY, part 6): the keyboard, EAR and the border port
+  // 1. keys, 10 frames: every keyboard read's din compared
+  const k = go('k-keys', 'keys', 10, all);
+  if (expectMatch('keys 10 frames, keyboard from the HDL', k)) {
+    // the scenario's own coverage, from the JS side: key events press each of the 40 keys, several rows at once; reads with one and several address lines low, even ports other than $FE
+    const inp = readFileSync(k.js + '.inputs').subarray(F.HEADER_BYTES), down = new Set(); let multi = 0, events = 0;
+    for (let o = 0; o < inp.length; o += F.INPUT_BYTES) {
+      if (inp[o + 4] !== 0) continue; events++;
+      let rowsDown = 0; for (let r = 0; r < 8; r++) { const v = inp[o + 5 + r] & 0x1F; if (v !== 0x1F) rowsDown++; for (let c = 0; c < 5; c++) if (!(v & (1 << c))) down.add(r * 5 + c); }
+      if (rowsDown >= 2) multi++;
+    }
+    if (down.size !== 40) fail('keys: the events press ' + down.size + ' of the 40 keys');
+    if (multi < 2) fail('keys: only ' + multi + ' events press several rows at once');
+    const J = jsRows(k.js), seen = new Set(), pressedRead = new Set(); let reads = 0;
+    for (let q = 0; q < J.n; q++) { const r = J.at(q); if (r.cycle === F.C_IN && r.pos === 1) { reads++; seen.add(r.addr); const hi = r.addr >> 8, lowv = r.addr & 255; if (lowv === 0xFE) for (let row = 0; row < 8; row++) if (hi === (~(1 << row) & 255)) for (let c = 0; c < 5; c++) if (!(r.din & (1 << c))) pressedRead.add(row * 5 + c); } }
+    const miss = []; for (const c of KEYS_C) for (const b of KEYS_B) if (!seen.has((b << 8) | c)) miss.push(((b << 8) | c).toString(16));
+    if (miss.length) fail('keys: reads not made: ' + miss.slice(0, 8).join(' '));
+    if (pressedRead.size !== 40) fail('keys: a read with one address line low saw ' + pressedRead.size + ' of the 40 keys down');
+    console.log('keys: ' + events + ' key events (' + multi + ' with several rows down) press all 40 keys; ' + reads + ' keyboard reads at ' + seen.size + ' ports, and ' + pressedRead.size + ' keys seen down by a one-row read');
+    // 3. speaker and MIC: the bench's log of changes equals the even-port OUT rows of the JS trace (bits 4 and 3 of dout at the call's third row; the change shows from the next row)
+    let spk = 0, mic = 0; const want = [];
+    for (let q = 0; q < J.n; q++) {
+      const r = J.at(q);
+      if (r.cycle === F.C_OUT && r.pos === 3 && (r.flags & F.WR)) {
+        const low = r.addr & 255; if ((low & 1) || low === 0xF4 || low === 0xF6) continue;
+        const s = (r.dout >> 4) & 1, mm = (r.dout >> 3) & 1;
+        if (s !== spk || mm !== mic) { want.push((q + 1) + ' ' + s + ' ' + mm); spk = s; mic = mm; }
+      }
+    }
+    const got = readFileSync(k.hdl + '.audio', 'utf8').trim().split('\n').filter(Boolean);
+    if (want.length < 8 || got.join('|') !== want.join('|')) fail('speaker and MIC: ' + got.length + ' changes in the HDL log, ' + want.length + ' from the JS OUT rows' + (got.join('|') === want.join('|') ? '' : '; first difference: HDL "' + (got.find((g, i) => g !== want[i]) ?? '(end)') + '", JS "' + (want.find((w, i) => w !== got[i]) ?? '(end)') + '"'));
+    else console.log('speaker and MIC: ' + want.length + ' changes, each at the row after the write\'s third row, as the JS OUT rows');
+  }
+  // 2. boot, 5 frames: the ROM scans the keyboard every frame
+  expectMatch('boot 5 frames, keyboard from the HDL', go('k-boot5', 'boot', 5, all));
 }
 
 const secs = (Date.now() - t1) / 1000;
