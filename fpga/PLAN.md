@@ -161,6 +161,7 @@ when its tests pass; an Opus review mid-step and at the end; one STATUS line per
 - The first real figures for our own blocks (`figures/stock.md`).
 
 ### F5. The Tang Nano 20K design, ready to load
+- **The builder's spec is `F5_BRIEF.md` (Opus, 2026-12-19, decisions F-43 to F-51); where it and the items below differ, the brief wins.**
 - Clocks: **decided in `DECISIONS.md` F-37 (2026-12-19), which replaces the rest of this item where they differ** (machine clock = SDRAM clock / 4 from one PLL; 28.224 MHz from the board's MS5351 if the owner's test passes; the two-PLL cascade waved on the board). As first planned: 28.224 MHz from the 27 MHz crystal through both PLLs (28.200 MHz with one, as a fallback); the 141.12 MHz clock is the DVI bit clock (5 x the pixel clock), not an SDRAM clock; the SDRAM clock comes from an
   output of the same two PLLs (no PLL is spare, `docs/FPGA_BOARD_CHECK.md`), and F5 names which one. The DVI output
   at 896 x 524.
