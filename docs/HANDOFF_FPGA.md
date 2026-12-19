@@ -2,7 +2,7 @@
 
 **Rule: every agent that decides or measures something updates `docs/FPGA_OVERVIEW.md` and this file in the same task; the orchestrator checks both at each hand-back.** (They had fallen a day behind; the owner found it.)
 
-Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-42), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Everything is on `main` and pushed (the `dma` branch was merged and deleted 2026-12-18; F1b is done too, see STATUS and `fpga/QUESTIONS.md`). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
+Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-51, and later ones in the file), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Everything is on `main` and pushed (the `dma` branch was merged and deleted 2026-12-18; F1b is done too, see STATUS and `fpga/QUESTIONS.md`). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
 
 ## Done
 - **2026-12-19 night, F5 part 9 (builder):** done; STOP for the Opus end review of F5 (not started by the builder). Known gap: Gowin netlist trace (encrypted). Owner tasks: look at the monitor once, wire the membrane and type with real keys, speaker, ROM-publication question.
@@ -25,7 +25,7 @@ Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to
 - **Opus review of F1 fixed:** the 0.73 ns slack at 28 MHz is a NextNano half-cycle path, not a CPU limit (design rule: no half-cycle paths at 28 MHz); RAM16 counts as 6 logic cells (NextNano's sprites are about 2,200, not 942); budget with Gowin's figures; headroom is 15% of slices.
 
 ## What the numbers say
-Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's invented blocks need about 6,000 to 8,800, so the spare is 0 to 3,000. The ray and FILL ideas (guessed 1,800 to 3,200) do not fit at the high end. Block RAM: about 38 of 46 with the study's blocks. The risk is the 112.5 to 141 MHz SDRAM and DVI clocks, not the 28 MHz clock.
+The stock machine on the board (F5, Gowin, one seed): 7,344 logic cells, 4,009 registers, 26 of 46 block RAMs, 0 setup and 0 hold violations, worst slack 1.174 ns. That leaves about 14,400 - 7,344 = about 7,000 cells for new hardware against the study's invented blocks at 6,000 to 8,800 (the earlier 5,000 to 5,500 for stock was low). The ray and FILL ideas (guessed 1,800 to 3,200) do not fit at the high end. Block RAM: 26 of 46 for the stock machine as built; the study's blocks were guessed at about 12 more. The risk is the 112.5 to 141 MHz SDRAM and DVI clocks, not the 28 MHz clock.
 
 ## Open items (owner not needed unless noted)
 1. **Not done from the plan's flow:** F1 had one Opus review (the end one); no mid-step review. Fine to move on.
@@ -37,7 +37,7 @@ Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's 
 
 ## Next
 1. F1, F1b, F2 and F3 are done (see STATUS; F3: `fpga/figures/trace.md`, `fpga/F3_BRIEF.md`, decisions F-20 to F-24). B2, B3 and B3b have run on the board (`fpga/figures/test-pattern.md`, `sdram-tester.md`, `clock-tests.md`). Slow units run by name: `node tests/run.mjs fpga-t80-vectors` (about 5 min), `fpga-t80-zex` (about 3 hours), `fpga-trace-boot` (24 s).
-2. Done: the owner answered `docs/OWNER_QUESTIONS.md` (F-19 confirmed); Opus decided F-34 to F-36 (SDRAM figures, sweep H, waits at 4x and 8x); Fable decided the clock scheme (F-37) and the board measured it (R-X). The owner's picture check is done (mode 5 steady on a second monitor; the waving on the first monitor showed in mode 2 too, so it is not our clocks). F5 can start: its brief is `fpga/F5_BRIEF.md` (Opus, 2026-12-19, decisions F-43 to F-51). See `docs/RUNBOOK_FPGA_AFTERNOON.md`.
+2. Done: the owner answered `docs/OWNER_QUESTIONS.md` (F-19 confirmed); Opus decided F-34 to F-36 (SDRAM figures, sweep H, waits at 4x and 8x); Fable decided the clock scheme (F-37) and the board measured it (R-X). The owner's picture check is done (mode 5 steady on a second monitor; the waving on the first monitor showed in mode 2 too, so it is not our clocks). F5 is done: its brief is `fpga/F5_BRIEF.md` (Opus, 2026-12-19, decisions F-43 to F-51), built in parts 0 to 9 and reached B4 over serial; the end review's fixes are in progress. See `docs/RUNBOOK_FPGA_AFTERNOON.md`.
 3. F4 is done and reviewed (2026-12-19): the stock machine in HDL, simulation only, equal to the JS machine row by row for 300 boot frames and three programs; results `fpga/figures/stock.md`, decisions F-25 to F-40, brief `fpga/F4_BRIEF.md`. JT49 carries one patch (F-40, 16-level envelope), applied to a copy in `out/fpga/jt49/` by `fpga/sim/jt49.mjs`; to rebuild the Gowin or Yosys figures run `node fpga/figures/src/scripts/stock_prep.mjs` first. The unit limit of 30 s holds for a warm run alone, not with 4 jobs. Next: F5 board design (parts list answered, B3b done, F-37's source chosen and confirmed: R-X; brief `fpga/F5_BRIEF.md`), B4 stock 2068 at 1x. F5 also checks the keyboard pins (the Pico's own input pin, F-42) and the matrix pins against the pinout. Later: the DD/FD INC DE patch for T80 as its own part.
 Run flow per step: one builder runs the parts straight through, commits and pushes each part (own paths only), two Opus reviews, docs at the end; two strikes then the ladder (`fpga/stuck/`).
 
@@ -45,4 +45,4 @@ Run flow per step: one builder runs the parts straight through, commits and push
 - Gowin wrappers `~/.local/bin/gw_sh` and `gw_ide`; `gw_sh` prints a harmless Qt wayland notice.
 - Source clones outside the repo in `~/fpga-src/` (NextNano, T80, hdmi-candidates): untrusted, never run their scripts.
 - Another Claude session (LeapNext tests) shares the machine's 8 cores: build times are inflated, figures are not.
-- Nothing has been run on a board or a Pi 400.
+- The stock machine has run on the Tang Nano 20K (F5: boot, typing, tape from the PC, read over serial; monitor not connected). Nothing has run on a Pi 400.
