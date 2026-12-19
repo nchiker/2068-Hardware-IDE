@@ -1,6 +1,6 @@
 # Clock tests for decision F-37 (modes 5 and 6 of the test pattern, and tester X), 2026-12-19
 
-Three bitstreams for the owner's session at the board (`fpga/DECISIONS.md` F-37 (4)). **None was loaded into a board.** Marks: **V** measured here (simulation, Gowin's reports, one run, one seed); **C** from published values or arithmetic; **I** our choice; **U** unknown.
+Three bitstreams for the owner's session at the board (`fpga/DECISIONS.md` F-37 (4)). **They were built first and run on the board the same day: results in the section "Board session" at the end.** Marks: **V** measured here (simulation, Gowin's reports, one run, one seed); **C** from published values or arithmetic; **I** our choice; **U** unknown.
 
 ## What each shows
 All three also send what they show as text on the BL616's second serial port (pin 69, 115200 baud, `/dev/ttyUSB1`), so the screen need not be photographed: `node tools/fpga-read.mjs --text` prints the first whole report, `--text --all --wait 330` prints one a second for five minutes. Tester X is read as before, `node tools/fpga-read.mjs`.
@@ -13,6 +13,7 @@ All three also send what they show as text on the BL616's second serial port (pi
 The crystal (pin 4) times every measurement and the serial report, so both go on when an rPLL does not lock. The picture needs rPLL B only (mode 5), so with A unlocked the screen still shows and says "LOCK A0".
 
 ## What the owner does (F-37 (4), in this order)
+**Correction from the board session:** the BL616 command is `clk`, not `pll_clk`, and the console is entered with Ctrl+X, then Ctrl+C slowly, then Enter. The steps below keep the original wording for the record; read `pll_clk O0=28224K -s` as `clk set 0 0 28224k` followed by `clk save`. Entering the console stops the serial bridge until the USB cable is replugged.
 1. **(a) Console.** Plug the board in, open the BL616's console (the first of the two ports, `/dev/ttyUSB0` here; the second is the FPGA's serial line) in a terminal, for example `picocom -b 115200 /dev/ttyUSB0` (baud rate **U**: try 115200, then 2000000), press Enter, type `pll_clk` and copy what it prints (the factory settings). Close the terminal before loading a bitstream.
 2. **(b) Set CLK0.** Type `pll_clk O0=28224K -s`; if refused, `pll_clk O0=28.224M -s`, then `pll_clk O0=28224000 -s`; copy each answer and a final `pll_clk` (O1 and O2 are not touched).
 3. **(c) Mode 5.** Load `tp_m5.fs` (`openFPGALoader -b tangnano20k <file>`). Watch the picture for 5 minutes (steady? waving, sparkles, dropouts?) and read the numbers: `node tools/fpga-read.mjs --text --all --wait 330`.
@@ -34,3 +35,13 @@ The crystal (pin 4) times every measurement and the serial report, so both go on
 
 ## Not verified
 Nothing here has run on the board: whether `pll_clk` takes 28.224 MHz, what comes out, how clean it is, whether pin 10 is wired to CLK0 (the wiki says so, **C**), the console's baud rate, whether the five-minute picture is steady, whether the BL616 console and the loader can be used one after the other without a replug. The 115200 serial report from 27 MHz is 0.16% fast (the tester's was 0.04%); the host's reader tolerates 2% but this was not tried on the board. Counting a pin-10 clock much above about 100 MHz would not time in the fabric (the counter is constrained at 28.224 MHz): a factory setting like that would show a wrong IN count (the rPLLs would not lock either).
+
+## Board session, 2026-12-19 (measured: one board, one session; the orchestrator ran the commands, the owner replugged and watched)
+- **Console and clock chip (V).** Console entered as in the correction above. `clk set 0 0 28224k` set the MS5351's CLK0 (pin 10) to exactly 28.224 MHz (the chip reports 28,224,000 Hz); `clk save` stored it and it survived a replug and a power-cycle. The command set also has `clk forget`. (The factory settings are not recorded here.)
+- **Mode 5 (V).** Over 330 one-second readings (about 5.5 minutes, ELAPSED 345 to 674 s) IN, MACH and PIX each read 28.223908 to 28.223910 MHz against the 27 MHz crystal, about 3.3 parts per million below 28.224000 (probably the crystal's own error; not isolated, U). Both rPLLs were locked on every reading; LOST A and LOST B stayed 0.
+- **Mode 6 (V).** 28.125000 MHz, stable at ELAPSED 376 s; LOST A 1 (probably at power-up, not isolated, U), LOST B 0.
+- **Tester X (V).** The SDRAM at 112.896 MHz from pin 10: VERDICT PASS, 2,097,152 words with no error, phase window 11 steps, LOCK LOST 0, sweeps agree, MIN RCD 1 RP 1 (the 1-clock floor again, as in B3b).
+- **Not yet known (U).** Whether the monitor's picture in mode 5 was steady for the five minutes: the picture was not watched by the orchestrator, and the owner has not yet said. The reading rule below asks for a steady picture; F5 waits for that answer.
+
+## Reading, applied (F-37's rules, 2026-12-19)
+IN 28.223909 is inside 28.221000 to 28.227000 and holds still to a few counts; MACH and PIX equal it; LOST A and B 0 for five minutes; (d) the setting was saved; tester X PASS with a phase window of 11 (at least 8) and LOCK LOST 0. Every condition of **R-X** is met except the picture's steadiness, which is the owner's to confirm. **R-X is therefore the chosen source** (recorded in F-37). Mode 6 is not needed as a fallback.
