@@ -126,6 +126,7 @@ write, out and idle rows keep the `din` of the row before (the bus holds its las
   row as usual), then give **one extra edge** with `WAIT_n = 0`, `CEN = 1`, the same `DI` and `INT_n`; this edge is **not** a row. Read
   `REG`, `BWZ`, `BQ`, `BSetEI` (layout as `read_regs()` in `t80_bench.cpp`; HALT state from HALT_n); then `WAIT_n = 1` and go on.
   Only for records whose second row has RD low; never in an acknowledge. `--no-regs` skips the extra edge and writes records with bit 7.
+  **As built (Opus end review, finding 4):** the bench cannot know at the edge that makes an M1's second row whether it is an acknowledge (RD is read after the edge), so `WAIT_n` is low on that edge for an acknowledge's T2 too; only the extra edge is skipped for it. Test 3 on int-mix (20 frames, with 19 acknowledges, HALT and IM 2) shows the rows are byte for byte the same with `--no-regs`, so the hold changes nothing (V).
 - `--slip R` (the deliberate change, section 7): before row R, one extra edge with `CEN = 0` that **is** written as row R with its input
   flags copied from JS row R (STOP clear): T80 is then one T-state late from R on. HDL row k > R is still driven with JS row k's inputs,
   and the file keeps the JS row count (the last JS row is dropped). The JS rows file is not changed.
@@ -195,7 +196,7 @@ FIRST DIFFERENCE  kind bus_addr  row 152314  tick 1218512  frame 2  T 16848 in t
 ### `tests/fpga-trace.mjs` (unit `fpga-trace`, in `--all`): exit 77 with "NOT RUN" when `toolsOk()` from `../fpga/sim/t80/lib.mjs` is false
 1. `shapes.mjs` rows equal `tests/z80-bus.js` recorder rows for one call of each kind (fetch, read, write, idle 3, in, out).
 2. **boot, 5 frames:** writer self-checks pass; the bench runs; compare exits 0. Print the known counts.
-3. **The holds change nothing:** the same with `--no-regs`; its `.rows` equals the run of 2 byte for byte after the header.
+3. **The holds change nothing:** the same with `--no-regs`; its `.rows` equals the run of 2 byte for byte after the header. Repeated on int-mix (acknowledges, HALT, IM 2; end review finding 4).
 4. **int-mix, 20 frames:** compare exits 0; K1 > 0, K2 > 0 and K5 > 0 (the known marking works on real T80 output); acknowledge records: the
    same count on both sides, at least 19.
 5. **dd13, 1 frame:** compare exits 3, `KNOWN STOP K3`, at the record after the DD 13 step (row of the NOP's fetch).
@@ -233,3 +234,4 @@ Where the real SCLD stops the clock inside a cycle (the JS model puts the wait b
 Technical Manual and `docs/ACCURACY.md`, and the compare may then need to compare stops per bus call instead of per row: Opus decides at
 F4); the INT pulse the SCLD drives (the JS hold of 32 T is Fuse's figure, unknown on real hardware); the IORQ timing the SCLD's port
 decode needs (K2). No question for the owner comes out of F3.
+**For F4 (inputs on stop rows):** the bench writes the INT of row j (the row after the last running row) on a stop row, and the compare requires the inputs to be equal on every row. On the stock machine INT is up at video T 0 to 31 and contention starts at T 8991 (`core/contention.js`), so no stop row falls inside the INT window and the two agree. When the SCLD's stops can fall in that window, a stop row's INT flag needs a rule (compare the input as driven, or as the JS row has it); Opus decides at F4.

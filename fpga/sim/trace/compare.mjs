@@ -23,7 +23,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   const hdr = J.rows.header;
   const jr = J.rows.data, hr = D.rows.data, ji = J.ins.data, hi = D.ins.data;
   const nJ = J.rows.count, nH = D.rows.count, nRJ = J.ins.count, nRH = D.ins.count, n = Math.min(nJ, nH);
-  const known = { K1: 0, K1carry: 0, K2: 0, K3: 0, K4: 0, K5: 0, K5carry: 0, M5: 0 };
+  const known = { K1: 0, K1carry: 0, K2: 0, K3: 0, K4: 0, K5: 0, K5carry: 0, restarts: 0, M5: 0 };
 
   const rowAt = (data, k) => F.unpackRow(data, H + k * F.ROW_BYTES);
   const recRowJ = (i) => F.getRecRow(ji, H + i * F.REC_BYTES), recRowH = (i) => F.getRecRow(hi, H + i * F.REC_BYTES);
@@ -88,7 +88,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     L.push('                               HDL: ' + regLine(ph, pj));
     L.push('  the ' + ctx.length + ' rows before (row, tick, JS | HDL; K = a known difference):');
     for (const c of ctx) L.push('    ' + String(c.row).padStart(8) + ' ' + String(c.tick).padStart(9) + '  ' + fmtRow(c.js) + '  |  ' + fmtRow(c.hdl) + (c.known ? '  ' + c.known : ''));
-    L.push('  known so far: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + ')' + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)');
+    L.push('  known so far: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + '), carry restarts ' + known.restarts + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)');
     if (kind === 'length') L.push('  length: JS ' + nJ + ' rows, HDL ' + nH + ' rows; the shorter ends at row ' + (n - 1) + ', row ' + n + ' missing');
     out.text = L.join('\n');
     return out;
@@ -116,10 +116,28 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
       return diff('regs', k);
     }
     if (a.regs[12] !== b.regs[12]) {
-      if (carry) known[carryFrom + 'carry']++;
-      else if (isK1Step(prev)) { known.K1++; carry = true; carryFrom = 'K1'; }
-      else if (i > 0 && F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).type === F.T_ACK && F.imOf(F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES).state) === 2) { known.K5++; carry = true; carryFrom = 'K5'; }
-      else return diff('memptr', k);
+      // a running carry holds only while WZ is what it was at the last record that has both sides' registers (for the record after an
+      // acknowledge: the record before the acknowledge). If WZ has changed on either side since then and still differs, the carry ends
+      // and the difference must be explained afresh (F-20: nothing else is carried).
+      let holds = false;
+      if (carry) {
+        let p = i - 1;
+        while (p >= 0 && ((ji[H + p * F.REC_BYTES + 5] | hi[H + p * F.REC_BYTES + 5]) & F.S_NOREGS) !== 0) p--;
+        if (p >= 0) {
+          const pa = F.unpackRecord(ji, H + p * F.REC_BYTES), pb = F.unpackRecord(hi, H + p * F.REC_BYTES);
+          holds = a.regs[12] === pa.regs[12] && b.regs[12] === pb.regs[12];
+        }
+      }
+      if (holds) known[carryFrom + 'carry']++;
+      else {
+        const pj = i > 0 ? F.unpackRecord(ji, H + (i - 1) * F.REC_BYTES) : null;
+        let from = null;
+        if (isK1Step(prev)) from = 'K1';
+        else if (pj !== null && pj.type === F.T_ACK && F.imOf(pj.state) === 2 && a.regs[12] === a.regs[0]) from = 'K5';   // F-20: JS WZ = the handler address = its PC
+        if (from === null) return diff('memptr', k);
+        if (carry) known.restarts++;
+        known[from]++; carry = true; carryFrom = from;
+      }
     } else carry = false;
     if (((a.state ^ b.state) & (F.S_IFF1 | F.S_IFF2 | 12 | F.S_HALTED)) !== 0) return diff('iff_im', k);
     if (((a.state ^ b.state) & F.S_EI) !== 0) return diff('ei', k);
@@ -136,7 +154,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     if (jr[o + 3] !== hr[o + 3] || ((jf ^ hf) & F.IN_FLAGS) !== 0) return diff('input', k);
     if (((jf | hf) & F.STOP) === 0 && jr[o + 6] !== F.C_ACK) {
       if (jr[o] !== hr[o] || jr[o + 1] !== hr[o + 1]) return diff('bus_addr', k);
-      let mask = F.PIN_MASK; if ((jf | hf) & F.RFSH) mask &= ~F.MREQ;
+      let mask = F.PIN_MASK; if (jf & F.RFSH) mask &= ~F.MREQ;
       if (((jf ^ hf) & mask) !== 0) { if (isK2(jf, hf, jr[o + 6], jr[o + 7])) known.K2++; else return diff('pins', k); }
       if ((jf & hf & F.WR) !== 0 && jr[o + 2] !== hr[o + 2]) return diff('bus_data', k);
     }
@@ -151,7 +169,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   }
   if (nJ !== nH) return diff('length', n - 1);
   return { result: 'match', rows: nJ, records: nRJ, knownCounts: { ...known }, masks: MASKS, scenario: hdr.scenario,
-    text: 'MATCH  ' + hdr.scenario + ': ' + nJ + ' rows, ' + nRJ + ' records; known: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + ')' + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)' };
+    text: 'MATCH  ' + hdr.scenario + ': ' + nJ + ' rows, ' + nRJ + ' records; known: K1 ' + known.K1 + ' (carry ' + known.K1carry + '), K2 ' + known.K2 + ', K3 ' + known.K3 + ', K4 ' + known.K4 + ', K5 ' + known.K5 + ' (carry ' + known.K5carry + '), carry restarts ' + known.restarts + '     masks: ' + MASKS.map((m) => m.split(' ')[0]).join('-') + ' (M5 ' + known.M5 + ' records)' };
 }
 
 export const exitCodeOf = (r) => (r.result === 'match' ? 0 : r.result === 'known-stop' ? 3 : 1);

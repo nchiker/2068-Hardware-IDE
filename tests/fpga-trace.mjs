@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { toolsOk } from '../fpga/sim/t80/lib.mjs';
 import { buildTraceBench, TRACE_BENCH } from '../fpga/sim/trace/build.mjs';
 import { HEADER_BYTES, REC_BYTES } from '../fpga/sim/trace/format.mjs';
+import { isK1Step } from '../fpga/sim/trace/known.mjs';
 
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -69,7 +70,7 @@ let b = bench('boot', 'boot-hdl');
 if (b.status !== 0) fail('boot: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
 let c = cmp('boot', 'boot-hdl');
 if (c.code !== 0) fail('boot: the compare exited ' + c.code + ':\n' + c.out);
-else console.log('boot 5 frames: ' + c.out.split('\n').find((l) => l.startsWith('MATCH')));
+else console.log('boot 5 frames: ' + c.out.split('\n').find((l) => l.startsWith('MATCH')) + '\n  ' + b.stdout.trim());
 
 // 3. the register holds change nothing: --no-regs gives the same rows, byte for byte after the header
 b = bench('boot', 'boot-noregs', '--no-regs');
@@ -85,15 +86,22 @@ else {
 trace('int-mix', 20, OUT + 'im');
 b = bench('im', 'im-hdl');
 if (b.status !== 0) fail('int-mix: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
+console.log('  ' + b.stdout.trim());
 c = cmp('im', 'im-hdl', null);
+let baseM5 = 0, imLine = '';
 if (c.code !== 0) fail('int-mix: the compare exited ' + c.code + ':\n' + c.out.split('\n').slice(0, 30).join('\n'));
 else {
-  const line = c.out.split('\n').find((l) => l.startsWith('MATCH'));
-  console.log('int-mix 20 frames (K5 approved, F-20): ' + line);
-  const num = (id) => +(line.match(new RegExp(id + ' (\\d+)')) ?? [, 0])[1];
-  if (!(num('K1') > 0)) fail('int-mix: K1 was never seen');
-  if (!(num('K2') > 0)) fail('int-mix: K2 was never seen');
-  if (!(num('K5') > 0)) fail('int-mix: K5 was never seen');
+  imLine = c.out.split('\n').find((l) => l.startsWith('MATCH'));
+  console.log('int-mix 20 frames (K5 approved, F-20): ' + imLine);
+  baseM5 = +(imLine.match(/M5 (\d+) records/) ?? [, 0])[1];
+}
+// test 3 again on int-mix: it has interrupt acknowledges, HALT and IM 2, and the WAIT_n hold of the register read falls on an acknowledge's T2 edge too
+b = bench('im', 'im-noregs', '--no-regs');
+if (b.status !== 0) fail('int-mix --no-regs: the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
+else {
+  const rowsOfIm = (n) => readFileSync(OUT + n + '.rows').subarray(HEADER_BYTES);
+  if (Buffer.compare(rowsOfIm('im-hdl'), rowsOfIm('im-noregs')) !== 0) fail('int-mix: the rows with --no-regs differ from the rows with the register reads');
+  else console.log('int-mix: the register reads (WAIT_n holds, acknowledges and HALT included) change no row: ' + rowsOfIm('im-hdl').length / 8 + ' rows equal');
 }
 const rowsOf = (name) => { const d = readFileSync(OUT + name + '.rows'); return d; };
 const insOf = (name) => readFileSync(OUT + name + '.ins');
@@ -101,7 +109,12 @@ const ackCount = (name) => { const d = insOf(name); let n = 0; for (let o = HEAD
 {
   const a = ackCount('im'), h = ackCount('im-hdl');
   if (a !== h || a < 19) fail('int-mix: acknowledge records JS ' + a + ', HDL ' + h + ' (expected equal, at least 19)');
-  else console.log('int-mix: ' + a + ' acknowledge records on each side');
+  else console.log('int-mix: ' + a + ' acknowledge records on each side (JS ' + a + ', HDL ' + h + ')');
+  const k5 = +(imLine.match(/K5 (\d+)/) ?? [, 0])[1];
+  if (!(+(imLine.match(/K1 (\d+)/) ?? [, 0])[1] > 0)) fail('int-mix: K1 was never seen');
+  if (!(+(imLine.match(/K2 (\d+)/) ?? [, 0])[1] > 0)) fail('int-mix: K2 was never seen');
+  if (k5 !== a) fail('int-mix: K5 is ' + k5 + ', expected one for each of the ' + a + ' acknowledges (all IM 2)');
+  else console.log('int-mix: K5 ' + k5 + ' = the acknowledges');
 }
 
 // 5. dd13, 1 frame: the compare stops with KNOWN STOP K3, at the record after DD 13 (the row of the NOP's fetch)
@@ -114,6 +127,18 @@ c = cmp('dd', 'dd-hdl', 'dd.json');
   for (let o = HEADER_BYTES, k = 0; o < d.length; o += 8, k++) if ((d[o] | (d[o + 1] << 8)) === 0x8008 && d[o + 6] === 1 && d[o + 7] === 1) { want = k; break; }
   if (c.code !== 3 || !c.out.includes('KNOWN STOP K3') || c.json.row !== want) fail('dd13: expected exit 3, KNOWN STOP K3 at row ' + want + ', got exit ' + c.code + ' row ' + c.json?.row + '\n' + c.out.slice(0, 600));
   else console.log('dd13: KNOWN STOP K3 at row ' + want + ' (the NOP after DD 13)');
+}
+
+// 5b. the two BIT n,(HL) stops: T80's WZ value there is inferred (I), not measured; a scenario that does not stop is a result (fpga/stuck/), not a reason to change the bytes
+for (const [scn, frames, want, cycleRow] of [['bitk1', 1, 'K1', 0x8005], ['bitk5', 2, 'K5', 0xA802]]) {
+  trace(scn, frames, OUT + scn);
+  b = bench(scn, scn + '-hdl');
+  if (b.status !== 0) fail(scn + ': the bench exited ' + b.status + ': ' + b.stdout + b.stderr);
+  c = cmp(scn, scn + '-hdl', scn + '.json');
+  const d = rowsOf(scn); let at = -1;
+  for (let o = HEADER_BYTES, k = 0; o < d.length; o += 8, k++) if ((d[o] | (d[o + 1] << 8)) === cycleRow && d[o + 6] === 1 && d[o + 7] === 1) { at = k; break; }
+  if (c.code !== 3 || !c.out.includes('KNOWN STOP ' + want) || c.json.row !== at || c.json.kind !== 'regs') fail(scn + ': expected exit 3, KNOWN STOP ' + want + ', kind regs at row ' + at + ' (the fetch of ' + cycleRow.toString(16) + '), got exit ' + c.code + ' row ' + c.json?.row + ' kind ' + c.json?.kind + '\n' + c.out.slice(0, 600));
+  else console.log(scn + ': KNOWN STOP ' + want + ' at row ' + at + ' (the fetch of ' + cycleRow.toString(16) + ')');
 }
 
 // 6. the deliberate one-cycle change, end to end
@@ -177,6 +202,51 @@ else {
     else if (m.kind === 'length' && (j.rows.js !== nRows || j.rows.hdl !== nRows - 1 || !c.out.includes('length: JS ' + nRows + ' rows, HDL ' + (nRows - 1) + ' rows'))) fail('mutation length: the rows are ' + JSON.stringify(j.rows) + ' or the length line is missing');
     else console.log('mutation ' + m.name + ': found at row ' + j.row + ', kind ' + j.kind + ', 20 context rows, registers of both sides');
   }
+}
+
+// 8. the rules of K1, K5 and the masks do not over-match: planted changes in the registers of copies of int-mix (F-20: a carry hides only a WZ that has not changed)
+{
+  const jIns = insOf('im'), hIns = insOf('im-hdl'), hRows = rowsOf('im-hdl');
+  const RO = (n) => HEADER_BYTES + n * REC_BYTES, u16 = (d, o) => d[o] | (d[o + 1] << 8);
+  const WZ = 30, AF = 10;
+  const typeOf = (d, n) => d[RO(n) + 4], stateOf = (d, n) => d[RO(n) + 5];
+  const regs = (n) => ((stateOf(jIns, n) | stateOf(hIns, n)) & 128) === 0;
+  const wzOf = (d, n) => u16(d, RO(n) + WZ), afOf = (d, n) => u16(d, RO(n) + AF);
+  const nRec = recRows.length;
+  const bytesOf = (n) => { const out = []; for (let k = recRows[n]; k < recRows[n] + 80 && k < nRows && out.length < 3; k++) if (cycleOf(jsRows, k) === 1 && posOf(jsRows, k) === 3) out.push(jsRows[R(k) + 3]); return out; };
+  const firstAck = (() => { for (let n = 0; n < nRec; n++) if (typeOf(jIns, n) === 1) return n; return -1; })();
+  const find = (from, test) => { for (let n = from; n < nRec; n++) if (test(n)) return n; return -1; };
+  const prevOk = (n) => regs(n - 1) && typeOf(jIns, n - 1) === 0 && typeOf(hIns, n - 1) === 0;
+  const plant = (name, at, edit, want) => {
+    if (at < 0) { fail('planted ' + name + ': no record found'); return; }
+    const hi2 = Buffer.from(hIns), ji2 = Buffer.from(jIns);
+    edit(hi2, ji2, at);
+    writeFileSync(OUT + 'pl.rows', hRows); writeFileSync(OUT + 'pl.ins', hi2);
+    writeFileSync(OUT + 'pj.rows', readFileSync(OUT + 'im.rows')); writeFileSync(OUT + 'pj.ins', ji2);
+    const r = cmp('pj', 'pl', 'pl.json'), j = r.json;
+    if (want.kind === 'MATCH') {
+      const m5 = +(r.out.match(/M5 (\d+) records/) ?? [, -1])[1];
+      if (r.code !== 0 || m5 !== baseM5 + 1) fail('planted ' + name + ': expected MATCH with M5 ' + (baseM5 + 1) + ', got exit ' + r.code + ' M5 ' + m5 + '\n' + r.out.slice(0, 500));
+      else console.log('planted ' + name + ': MATCH, M5 ' + m5 + ' (one more than ' + baseM5 + ')');
+    } else if (r.code !== 1 || j.kind !== want.kind || j.row !== recRows[want.rec ?? at]) fail('planted ' + name + ': expected exit 1, kind ' + want.kind + ' at row ' + recRows[want.rec ?? at] + '; got exit ' + r.code + ' kind ' + j?.kind + ' row ' + j?.row + '\n' + r.out.slice(0, 500));
+    else console.log('planted ' + name + ': found at row ' + j.row + ', kind ' + j.kind);
+  };
+  const setWz = (d, n, v) => { d[RO(n) + WZ] = v & 255; d[RO(n) + WZ + 1] = v >> 8; };
+  // a K1 carry is running (WZ differs at the record before), the JS WZ changed in the step before, T80's WZ equals the JS one: set it to the JS one xor 1
+  plant('WZ wrong inside a carry', find(1000, (n) => prevOk(n) && regs(n) && wzOf(hIns, n - 1) !== wzOf(jIns, n - 1) && wzOf(jIns, n) !== wzOf(jIns, n - 1) && wzOf(hIns, n) === wzOf(jIns, n) && !isK1Step(bytesOf(n - 1))),
+    (h, j, n) => setWz(h, n, wzOf(jIns, n) ^ 1), { kind: 'memptr' });
+  // no carry, the step before is no K1 step and no acknowledge: a flipped bit is memptr
+  plant('WZ bit 0, no carry', find(1000, (n) => prevOk(n) && regs(n) && wzOf(hIns, n - 1) === wzOf(jIns, n - 1) && wzOf(hIns, n) === wzOf(jIns, n) && !isK1Step(bytesOf(n - 1))),
+    (h, j, n) => { h[RO(n) + WZ] ^= 1; }, { kind: 'memptr' });
+  plant('IFF2', find(1000, (n) => regs(n) && typeOf(hIns, n) !== 1), (h, j, n) => { h[RO(n) + 5] ^= 2; }, { kind: 'iff_im' });
+  plant('EI bit', find(1000, (n) => regs(n) && typeOf(hIns, n) !== 1), (h, j, n) => { h[RO(n) + 5] ^= 16; }, { kind: 'ei' });
+  plant('Q cleared where the JS has it set', find(1000, (n) => regs(n) && (stateOf(jIns, n) & 32) !== 0 && (stateOf(hIns, n) & 32) !== 0), (h, j, n) => { h[RO(n) + 5] &= ~32; }, { kind: 'q' });
+  plant('Q set where the JS has none and F is not 0', find(1000, (n) => regs(n) && (stateOf(jIns, n) & 32) === 0 && (stateOf(hIns, n) & 32) === 0 && (afOf(jIns, n) & 255) !== 0), (h, j, n) => { h[RO(n) + 5] |= 32; }, { kind: 'q' });
+  plant('Q set where the JS has none and F is 0 (M5)', find(1000, (n) => regs(n) && (stateOf(jIns, n) & 32) === 0 && (stateOf(hIns, n) & 32) === 0 && (afOf(jIns, n) & 255) === 0), (h, j, n) => { h[RO(n) + 5] |= 32; }, { kind: 'MATCH' });
+  // the JS acknowledge record says IM 1: the WZ difference after it is not K5
+  plant('first acknowledge as IM 1 (JS copy)', firstAck, (h, j, n) => { j[RO(n) + 5] = (j[RO(n) + 5] & ~12) | 4; }, { kind: 'memptr', rec: firstAck + 1 });
+  // the JS value must be the handler address (F-20): JS WZ not equal to JS PC after the acknowledge
+  plant('first acknowledge, JS WZ is not the handler', firstAck, (h, j, n) => { j[RO(n + 1) + WZ] ^= 1; }, { kind: 'memptr', rec: firstAck + 1 });
 }
 
 console.log('total ' + Math.round((Date.now() - t0) / 1000) + ' s');

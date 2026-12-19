@@ -24,7 +24,7 @@ export function commitId() {
   try { return run('git rev-parse --short HEAD') + (run('git status --porcelain') !== '' ? '-dirty' : ''); } catch { return 'unknown'; }
 }
 
-// trace(scenario, frames, prefix) -> { rows, records, seconds }. Throws "writer out of step with core/bus.js" when a call's rows do not
+// trace(scenario, frames, prefix) -> { rows, records, seconds, machine } (the machine as the trace left it: a unit may read its screen). Throws "writer out of step with core/bus.js" when a call's rows do not
 // add up to the ticks the bus took.
 export function trace(scenario, frames, prefix) {
   const t0 = Date.now();
@@ -188,7 +188,7 @@ export function trace(scenario, frames, prefix) {
   if (total * F.TICKS_PER_ROW !== bus.ticks - startTick) throw new Error('writer: ' + total + ' rows x 8 is not the ' + (bus.ticks - startTick) + ' ticks run');
   flushRows(nbuf); flushRecs();
   closeSync(fdRows); closeSync(fdIns);
-  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000 };
+  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

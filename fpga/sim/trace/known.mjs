@@ -3,7 +3,7 @@
 "use strict";
 
 export const MASKS = [
-  'M1 MREQ is ignored on any row where either side has RFSH',
+  'M1 MREQ is ignored on any row where the JS row has RFSH',
   'M2 the M1, RFSH and HALT pins are recorded, not compared',
   'M3 acknowledge rows: address and pins are not compared (the next record must still fall on the same row)',
   'M4 stop rows: outputs are not compared',
