@@ -10,11 +10,11 @@ module sd_top(input clk27,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led);
   wire clk_sd, clk_sd_p, lock1, clk_ser, clk_pix, lock2; wire [3:0] psda;
-  rPLL #(.FCLKIN("27"), .DEVICE("GW2A-18"), .IDIV_SEL(5), .FBDIV_SEL(24), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
+  rPLL #(.FCLKIN("27"), .DEVICE("GW2AR-18C"), .IDIV_SEL(5), .FBDIV_SEL(24), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("true"))
     u_pll1(.CLKOUT(clk_sd), .LOCK(lock1), .CLKOUTP(clk_sd_p), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(psda), .DUTYDA(psda + 4'd8), .FDLY(4'b1111));
-  rPLL #(.FCLKIN("27"), .DEVICE("GW2A-18"), .IDIV_SEL(2), .FBDIV_SEL(13), .ODIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"),
+  rPLL #(.FCLKIN("27"), .DEVICE("GW2AR-18C"), .IDIV_SEL(2), .FBDIV_SEL(13), .ODIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
     u_pll2(.CLKOUT(clk_ser), .LOCK(lock2), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
@@ -23,13 +23,16 @@ module sd_top(input clk27,
   reg [3:0] rs = 4'hF;
   always @(posedge clk_sd) rs <= (lock1 && lock2) ? {rs[2:0], 1'b0} : 4'hF;
   wire rst = rs[3];
-  wire cs_n, ras_n, cas_n, we_n, dq_oe; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [`SD_RES_W-1:0] res;
+  wire cs_n, ras_n, cas_n, we_n; wire [31:0] dq_oen; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [`SD_RES_W-1:0] res;
   wire done, pass;
-  sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640)) core(.clk(clk_sd), .rst(rst), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
-    .dq_o(dq_o), .dq_oe(dq_oe), .dq_i(IO_sdram_dq), .done(done), .pass(pass), .ph(), .err_data(), .have_bad(), .bad_addr(), .bad_xor(), .swa(), .swb(), .swc(), .cap_c(), .cap_sel(), .psda(psda), .win_len(),
+  sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640), .SETTLE(124000)) core(.clk(clk_sd), .rst(rst), .lock(lock1), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
+    .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(IO_sdram_dq), .done(done), .pass(pass), .ph(), .err_data(), .have_bad(), .bad_addr(), .bad_xor(), .swa(), .swb(), .swc(), .holes(), .disagree(), .lock_lost(), .cap_c(), .cap_sel(), .psda(psda), .win_len(),
     .lat_hit(), .lat_empty(), .lat_miss(), .bl_hit(), .bl_empty(), .bl_miss(), .err_burst(), .kind_err(), .refs(), .lat_max(), .res(res));
-  assign IO_sdram_dq = dq_oe ? dq_o : 32'bz;
-  assign O_sdram_clk = clk_sd_p; assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;
+  // one tri-state per data bit, each with its own active-low output-enable register in the engine (decision F-15)
+  genvar gi; generate for (gi = 0; gi < 32; gi = gi + 1) begin : dqz assign IO_sdram_dq[gi] = dq_oen[gi] ? 1'bz : dq_o[gi]; end endgenerate
+  // the chip's clock leaves through an ODDR (D0 1, D1 0) clocked by the shifted rPLL output, so that its path to the pin is fixed by the I/O cell (decision F-15)
+  ODDR #(.TXCLK_POL(1'b0)) u_clk_out(.D0(1'b1), .D1(1'b0), .TX(1'b0), .CLK(clk_sd_p), .Q0(O_sdram_clk), .Q1());
+  assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
   wire [9:0] r, g, b;
   sd_video #(11) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b));

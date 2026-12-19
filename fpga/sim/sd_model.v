@@ -5,16 +5,18 @@
 // Data timing: a READ sampled at edge s puts its first word on dq_o after edge s + CL - 1 + m_dly (CL from the mode register), one word a clock, so a controller that
 // samples at edge s + CL + m_dly sees it: m_dly = 0 is a chip whose data is ready at CL (review finding 1), 1 and 2 are chips (or clock phases) that deliver one
 // or two clocks later. m_wlo..m_whi are the clock phase steps (psda) at which the data is good; outside them reads return the word with its bits flipped (a model of
-// a phase window, nothing more). max_gap is the longest spacing between two refreshes after the start-up ones.
+// a phase window, nothing more; with m_wrap the good phases are m_wlo to 15 and 0 to m_whi, and m_hole (0 to 15) is one bad phase inside the window, which makes two runs;
+// m_badb makes every read bad during sweep B (jobs 1 to 4), so that sweep B can disagree with sweep C). max_gap is the longest spacing between two refreshes after the start-up ones.
 module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, TMRD_MIN=2, REF_MAXGAP=3000)(
   input clk, input cs_n, input ras_n, input cas_n, input we_n, input [10:0] a, input [1:0] ba, input [3:0] dqm, input [31:0] dq_i, output reg [31:0] dq_o,
-  input [3:0] m_trcd, input [3:0] m_trp, input [1:0] m_dly, input [3:0] m_wlo, input [3:0] m_whi, input [3:0] psda, input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
+  input [3:0] m_trcd, input [3:0] m_trp, input [1:0] m_dly, input [3:0] m_wlo, input [3:0] m_whi, input m_wrap, input [4:0] m_hole, input m_badb, input [4:0] ph, input [3:0] psda, input fault_en, input [31:0] fault_addr, input [31:0] fault_mask,
   output reg [31:0] viol, output reg [15:0] viol_mask, output reg [31:0] nref, output reg [31:0] max_gap, output reg [2:0] mode_cl, output reg [2:0] mode_bl, output reg inited);
   reg [31:0] mem [0:2097151];
   reg [31:0] now = 0, t_ref = 0, t_mrs = 0, t_any_pre = 0;
   reg [3:0] open_b = 0; reg [10:0] brow [0:3]; reg [31:0] t_act [0:3]; reg [31:0] t_pre [0:3]; reg [31:0] t_wr [0:3];
   reg pv [0:15]; reg [31:0] pd [0:15];
   reg seen_pre = 0; reg [3:0] nrefi = 0; reg first_cmd_seen = 0; reg [31:0] gapchk;
+  wire good_phase = (m_wrap ? (psda >= m_wlo || psda <= m_whi) : (psda >= m_wlo && psda <= m_whi)) && ({1'b0, psda} != m_hole);
   integer i, k, n; reg [20:0] w; reg [31:0] dat; reg bad; reg [2:0] bl_n;
   initial begin viol = 0; viol_mask = 0; nref = 0; max_gap = 0; mode_cl = 3'd3; mode_bl = 3'd0; inited = 0; dq_o = 0;
     for (i = 0; i < 4; i = i + 1) begin t_act[i] = 0; t_pre[i] = 0; t_wr[i] = 0; brow[i] = 0; end
@@ -60,7 +62,7 @@ module sd_model #(parameter INIT_MIN=22000, TRAS_MIN=5, TWR_MIN=2, TRFC_MIN=7, T
               w = {ba, brow[ba], a[7:3], a[2:0] ^ k[2:0]};
               dat = bad ? (32'hDEADBEEF ^ {11'd0, w}) : mem[w];
               if (!bad && fault_en && {11'd0, w} == fault_addr) dat = dat ^ fault_mask;
-              if (psda < m_wlo || psda > m_whi) dat = ~dat;
+              if (!good_phase || (m_badb && ph >= 5'd1 && ph <= 5'd4)) dat = ~dat;
               pv[n] <= 1'b1; pd[n] <= dat;
             end
           end

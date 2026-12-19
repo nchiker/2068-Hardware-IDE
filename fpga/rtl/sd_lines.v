@@ -1,9 +1,9 @@
 // Ours (F1b), MIT.
 `include "sd_res.vh"
 `define PAD(n) {(n){8'h20}}
-// The tester's report as 16 lines of 32 characters, from the results (already in the pixel clock's domain).
+// The tester's report as 24 lines of 32 characters, from the results (already in the pixel clock's domain).
 module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
-  wire done, pass, have_bad; wire [4:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, swc; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa; wire [5:0] swb;
+  wire done, pass, have_bad; wire [4:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, lock_lost; wire [47:0] swc; wire [2:0] holes; wire disagree; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa; wire [5:0] swb;
   wire [1:0] cap_c, cap_sel; wire [3:0] psda; wire [4:0] win_len;
   wire [11:0] lat_hit, lat_empty, lat_miss, bl_hit, bl_empty, bl_miss, lat_max;
   assign {`SD_RES_LIST} = res;
@@ -41,17 +41,23 @@ module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lin
                              : {"BAD AT NONE  BURST ERR ", dec5(err_burst), `PAD(4)};
   wire [255:0] l5 = {"CL SWEEP   CAP0 CAP1 CAP2", `PAD(7)};
   wire [255:0] l6 = swrow_b(swb, "CL2", 3'd0), l7 = swrow_b(swb, "CL3", 3'd1);
-  wire [255:0] l8 = {"PHASE@C", dg({2'b00, cap_c}), "  0123456789ABCDEF", `PAD(6)};     // sweep C was run at capture point cap_c
-  wire [255:0] l9 = {"PASS      ", pf(swc[0]), pf(swc[1]), pf(swc[2]), pf(swc[3]), pf(swc[4]), pf(swc[5]), pf(swc[6]), pf(swc[7]), pf(swc[8]), pf(swc[9]), pf(swc[10]), pf(swc[11]), pf(swc[12]), pf(swc[13]), pf(swc[14]), pf(swc[15]), `PAD(6)};
-  wire [255:0] l10 = {"USING PHASE ", hx(psda), " CAP ", dg({2'b00, cap_sel}), " WINDOW ", dec2({7'd0, win_len}), `PAD(3)};
-  wire [255:0] l11 = {"TRCD/TRP SWEEP  RP1 RP2 RP3", `PAD(5)};
-  wire [255:0] l12 = swrow_a(swa, "RCD1", 3'd0), l13 = swrow_a(swa, "RCD2", 3'd1), l14 = swrow_a(swa, "RCD3", 3'd2);
-  wire [255:0] l15 = {"CHIP MIN  RCD ", d1(rcd_min), " CLK ", ns4(rcd_min), " NS", `PAD(5)};
-  wire [255:0] l16 = {"CHIP MIN  RP  ", d1(rp_min), " CLK ", ns4(rp_min), " NS", `PAD(5)};
-  wire [255:0] l17 = {"CHIP MIN  CL  ", d1(cl_min), `PAD(17)};
-  wire [255:0] l18 = {"OWN CLK 1 WORD  H ", dec2(lat_hit), "  E ", dec2(lat_empty), "  M ", dec2(lat_miss)};
-  wire [255:0] l19 = {"OWN CLK BURST8  H ", dec2(bl_hit), "  E ", dec2(bl_empty), "  M ", dec2(bl_miss)};
-  wire [255:0] l20 = {"REFRESHES ", dec5(refs), `PAD(17)};
-  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, {11{BLANK}}};
+  // sweep C: three rows (capture point 0, 1, 2) of 16 phase steps; HOLES marks a row with more than one run of passing steps (decision F-14)
+  function [255:0] swrow_c(input [15:0] r, input [31:0] name, input h);
+    swrow_c = {name, "      ", pf(r[0]), pf(r[1]), pf(r[2]), pf(r[3]), pf(r[4]), pf(r[5]), pf(r[6]), pf(r[7]), pf(r[8]), pf(r[9]), pf(r[10]), pf(r[11]), pf(r[12]), pf(r[13]), pf(r[14]), pf(r[15]),
+               h ? " HOLES" : "      "};
+  endfunction
+  wire [255:0] l8 = {"PHASE     0123456789ABCDEF", `PAD(6)};
+  wire [255:0] l9 = swrow_c(swc[15:0], "CAP0", holes[0]), l10 = swrow_c(swc[31:16], "CAP1", holes[1]), l11 = swrow_c(swc[47:32], "CAP2", holes[2]);
+  wire [255:0] l12 = {"USING PHASE ", hx(psda), " CAP ", dg({2'b00, cap_sel}), " WINDOW ", dec2({7'd0, win_len}), `PAD(3)};
+  wire [255:0] l13 = {"LOCK LOST ", dec5(lock_lost), "  ", disagree ? "SWEEPS DISAGREE" : "SWEEPS AGREE   "};
+  wire [255:0] l14 = {"TRCD/TRP SWEEP  RP1 RP2 RP3", `PAD(5)};
+  wire [255:0] l15 = swrow_a(swa, "RCD1", 3'd0), l16 = swrow_a(swa, "RCD2", 3'd1), l17 = swrow_a(swa, "RCD3", 3'd2);
+  wire [255:0] l18 = {"CHIP MIN  RCD ", d1(rcd_min), " CLK ", ns4(rcd_min), " NS", `PAD(5)};
+  wire [255:0] l19 = {"CHIP MIN  RP  ", d1(rp_min), " CLK ", ns4(rp_min), " NS", `PAD(5)};
+  wire [255:0] l20 = {"CHIP MIN  CL  ", d1(cl_min), `PAD(17)};
+  wire [255:0] l21 = {"OWN CLK 1 WORD  H ", dec2(lat_hit), "  E ", dec2(lat_empty), "  M ", dec2(lat_miss)};
+  wire [255:0] l22 = {"OWN CLK BURST8  H ", dec2(bl_hit), "  E ", dec2(bl_empty), "  M ", dec2(bl_miss)};
+  wire [255:0] l23 = {"REFRESHES ", dec5(refs), `PAD(17)};
+  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, l21, l22, l23, {8{BLANK}}};
   assign bg_rgb = !done ? 24'h806000 : pass ? 24'h006000 : 24'h800000;
 endmodule
