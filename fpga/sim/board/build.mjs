@@ -15,7 +15,7 @@ export const BOARD_OUT = ROOT + 'out/fpga/board/';
 const abs = (f) => (f.startsWith('/') ? f : ROOT + f);
 const hashOf = (files) => { const h = createHash('sha256'); for (const f of files) { h.update(f); h.update(readFileSync(f)); } return h.digest('hex'); };
 
-export function benchInputs({ files, cpp }) { return [...files.map(abs), abs(cpp), ROOT + 'fpga/sim/board/harness.h', ROOT + 'fpga/tools.lock']; }
+export function benchInputs({ files, cpp, extra = [] }) { return [...files.map(abs), abs(cpp), ...extra, ROOT + 'fpga/sim/board/harness.h', ROOT + 'fpga/tools.lock']; }
 
 export async function buildBoardBench(spec, { log = () => {} } = {}) {
   const dir = BOARD_OUT + spec.name + '/', exe = dir + 'obj/Vbench', stamp = dir + 'bench.hash';
@@ -34,7 +34,7 @@ async function buildLocked(spec) {
   const want = hashOf(benchInputs(spec)) + '|' + JSON.stringify([spec.top, spec.defines ?? [], spec.args ?? []]);
   try { if (readFileSync(stamp, 'utf8') === want && existsSync(exe)) { console.log('up to date'); return; } } catch {}
   rmSync(stamp, { force: true });
-  const r = await run(tool('verilator'), ['--cc', '--exe', '--build', '-j', '4', '-Mdir', dir + 'obj', '--top-module', spec.top, '-Wno-fatal', '-Wno-lint', '-Wno-style', '-O3', '--prefix', 'Vtop',
+  const r = await run(tool('verilator'), ['--cc', '--exe', '--build', '-j', '4', '-Mdir', dir + 'obj', '--top-module', spec.top, '-Wno-fatal', '-Wno-lint', '-Wno-style', '-O3', '--prefix', spec.prefix ?? 'Vtop',
     '-CFLAGS', '-O2 -I' + ROOT + 'fpga/sim/board', ...(spec.defines ?? []).map((d) => '-D' + d), ...(spec.args ?? []), '-o', 'Vbench', ...spec.files.map(abs), abs(spec.cpp)]);
   if (r.code !== 0) { console.error('Verilator build of bench ' + spec.name + ' failed:\n' + r.out.split('\n').slice(-40).join('\n')); process.exit(1); }
   writeFileSync(stamp, want);       // last

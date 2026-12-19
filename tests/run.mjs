@@ -269,6 +269,8 @@ const TESTS = {
   // F5 (fpga/F5_BRIEF.md): the stock machine on the Tang Nano 20K, one unit a part (tests/fpga-board.mjs <part>); a unit is added when its part is built.
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
+  'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
+  'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs

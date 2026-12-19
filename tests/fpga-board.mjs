@@ -3,6 +3,9 @@
 //
 // sdram (Verilator, about 10 s warm): the SDRAM port and controller (fpga/rtl/board/ts_sdram*.v) on fpga/sim/sd_model.v with F-34's defaults, two clocks (fpga/sim/board/sdram_bench.cpp): a CPU model at 1x for
 // 200,000 T-states with the machine edge on each of the 4 SDRAM edges, the second user's 4,096 accesses of bank 1 at the same time, a machine-reset window; byte lanes; a planted fault; the power-up commands.
+// mem, memmix (Verilator; F4's machine bench with the board's memory, fpga/sim/board/machine_build.mjs): ts_machine with the ROM in block RAM and the RAM in the SDRAM (through the port and sd_model.v),
+// compared with the JS machine row by row as fpga-stock-mem does. mem: boot 5 frames and paging 3 frames, each with the SDRAM clock's alignment to the machine's first edge 0 and 2, the RAM at the end equal,
+// planted ROM and RAM bytes found, and the --ram bram build boots 5 frames equal. memmix: int-mix 20 frames. (Split so that each unit stays under 30 s.)
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -20,9 +23,15 @@ import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText } from '../fpga/boards/tangna
 import { spawnSync } from 'node:child_process';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
+import { buildBoardMachine } from '../fpga/sim/board/machine_build.mjs';
+import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
+import { compare, exitCodeOf } from '../fpga/sim/trace/compare.mjs';
+import * as F from '../fpga/sim/trace/format.mjs';
+import { toolsOk } from '../fpga/sim/t80/lib.mjs';
+import { mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -191,6 +200,62 @@ if (part === 'sdram') {
   { const r = bench([20000, 5, 1, '--plant', 0x23]);
     if (r.status !== 1 || n(r, 'errors') < 1 || r.o.first_error_offset !== r.o.plant_offset) fail('planted data error: exit ' + r.status + ', errors ' + r.o.errors + ', first at ' + r.o.first_error_offset + ', planted ' + r.o.plant_offset);
     else console.log('planted: a flipped bit at offset ' + r.o.plant_offset + ' found there (' + r.o.errors + ' wrong reads, exit 1, as expected)'); }
+  console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+}
+if (part === 'mem' || part === 'memmix') {
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  makeRoms();                                                         // out/fpga/roms/*.hex for the ROM's $readmemh
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const tb = Date.now();
+  const benches = { sdram: await buildBoardMachine({ ram: 'sdram' }), ...(part === 'memmix' ? { bram: await buildBoardMachine({ ram: 'bram' }) } : {}) };
+  console.log('machine benches ' + Object.values(benches).map((b) => (b.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now(); const replay = ['--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd'];
+  const go = (tag, scenario, frames, extra = [], ram = 'sdram') => {
+    const js = traceCached(scenario, frames, { stops: 'after' });
+    const hdl = RUN + tag;
+    const b = spawnSync(benches[ram].exe, [js.prefix, hdl, ...replay, ...extra], { cwd: ROOT, encoding: 'utf8' });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout + b.stderr); return { js: js.prefix, hdl, result: null, bench: b }; }
+    if (process.env.BOARD_DEBUG) console.log(tag + ' stderr: ' + b.stderr.trim());
+    const rps = +(b.stdout.match(/(\d+) rows a second/) ?? [, 0])[1];
+    let result = null; try { result = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); }
+    return { js: js.prefix, hdl, result, bench: b, rps };
+  };
+  const countsOf = (r) => r.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.text.split('\n')[0];
+  const expectMatch = (tag, r) => {
+    if (!r.result) return false;
+    if (exitCodeOf(r.result) !== 0) { fail(tag + ': the compare did not match:\n' + r.result.text.split('\n').slice(0, 40).join('\n')); return false; }
+    console.log(tag + ': ' + countsOf(r.result).slice(0, 190) + '  [' + r.rps + ' rows a second]'); return true;
+  };
+  if (part === 'mem') {
+    let boot0 = null;
+    for (const e of [0, 2]) {
+      const rb = go('b-boot5-e' + e, 'boot', 5, ['--mach-edge', e]); expectMatch('boot 5 frames, SDRAM edge ' + e, rb); if (e === 0) boot0 = rb;
+      const r = go('b-paging3-e' + e, 'paging', 3, ['--mach-edge', e]);
+      if (expectMatch('paging 3 frames, SDRAM edge ' + e, r) && e === 0) {
+        // planted ROM byte (the first EXROM read of the paging scenario, as fpga-stock-mem), found at that read's row, kind din
+        const d = readFileSync(r.js + '.rows'); const hdr = F.HEADER_BYTES; let at = -1;
+        for (let k = 0; k < (d.length - hdr) / 8 && at < 0; k++) { const w = F.unpackRow(d, hdr + k * 8); if (w.cycle === F.C_READ && w.pos === 2 && w.addr === 0x0000 && (w.flags & F.RD)) at = k + 1; }
+        if (at < 0) fail('planted: no read of address 0 in paging');
+        else {
+          const p = go('b-paging-plant', 'paging', 3, ['--plant-mem', (0x4000 | (F.unpackRow(d, hdr + (at - 1) * 8).addr & 0x1FFF)).toString(16)]);
+          if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'din' || p.result.row !== at) fail('planted ROM byte: expected exit 1, kind din at row ' + at + '; got ' + (p.result ? p.result.result + ' ' + p.result.kind + ' row ' + p.result.row : 'no result'));
+          else console.log('planted ROM byte (EXROM 4000, bit 0, the block RAM image): found at row ' + p.result.row + ', kind ' + p.result.kind);
+        }
+      }
+    }
+    // the RAM check bites: one byte of the model's array changed at the end is found (the compare reads the model through the backdoor)
+    { const r = boot0;
+      if (r && r.result) {
+        const copy = RUN + 'b-boot5-ramplant2'; for (const ext of ['rows', 'ins', 'ramend']) copyFileSync(r.hdl + '.' + ext, copy + '.' + ext);
+        const dd = readFileSync(copy + '.ramend'); dd[F.HEADER_BYTES + 0x5123] ^= 1; writeFileSync(copy + '.ramend', dd);
+        const q = compare(r.js, copy);
+        if (exitCodeOf(q) !== 1 || q.kind !== 'ram') fail('planted RAM byte: expected exit 1, kind ram; got ' + q.result + ' ' + q.kind); else console.log('planted RAM byte in the end image (read through the model): found, exit 1, kind ram');
+      } }
+  } else {
+    // the block RAM build (--ram bram): boots 5 frames equal
+    expectMatch('boot 5 frames, --ram bram', go('b-boot5-bram', 'boot', 5, [], 'bram'));
+    expectMatch('int-mix 20 frames, SDRAM edge 0', go('b-im20', 'int-mix', 20, ['--mach-edge', 0]));
+  }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');

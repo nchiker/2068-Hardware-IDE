@@ -38,3 +38,11 @@ Second user: the CPU read clock is the same (16) with and without it; 4,096 mixe
 Counters for the report (machine domain, free-running): `cnt_rd`, `cnt_wr` (counted from the machine-side requests), `cnt_ref`, `gap_max` (registered in the machine domain from the SDRAM side), `late_cnt`.
 
 **FPGA note.** In the FPGA: the controller (a job counter, a power-up sequencer, the pin registers), the port's request registers and slot logic, counters. Outside: the in-package SDRAM. Not designed or measured: the Gowin build (part 8: I/O-cell registers, the 8.858 ns paths). Guess: 350 to 600 logic cells.
+
+## Part 2: the board's memory
+
+`ts_rom24k` (HOME 16K + EXROM 8K, one 24K array, 12 block RAMs by inference, `$readmemh` from `out/fpga/roms/`) and `ts_board_mem` (F4's outside port: ROM when `ext_addr[16]` = 0, else the SDRAM port; `ext_rdata` chosen by the `ext_addr[16]` registered at the read tick; the define `RAM_BRAM` replaces the port by a 32K block RAM array, the bring-up fallback). Simulation only so far; not built with Gowin.
+
+How it could be built in an FPGA: 12 block RAMs for the ROM (not measured; the Gowin build is part 8), one 2:1 multiplexer and one registered select; the fallback costs 16 more block RAMs and no logic. Nothing outside the chip beyond the SDRAM of part 1. The ROM is in the bitstream, so no upload is needed.
+
+Test (`fpga-board-mem`, `fpga-board-memmix`): F4's machine bench (`fpga/sim/machine/machine_bench.cpp`, unchanged) is copied with a two-clock evaluation by `fpga/sim/board/machine_build.mjs` and run on `board_machine_top.v` (ts_machine + ts_board_mem + sd_model). Boot 5 frames and paging 3 frames equal the JS machine row by row with the SDRAM clock at machine edge 0 and 2 (mem, 19 s); int-mix 20 frames and the `--ram bram` boot equal (memmix, 25 s); a planted EXROM byte is found at its row (kind din); a planted RAM byte in the end image (read through the model's array in the lane order of F-45) is found. The machine's tick is gated by `ready_m` in the bench (the board holds the machine in reset until the SDRAM is up).
