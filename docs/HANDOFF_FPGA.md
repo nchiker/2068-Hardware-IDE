@@ -48,4 +48,4 @@ Run flow per step: one builder runs the parts straight through, commits and push
 - Gowin wrappers `~/.local/bin/gw_sh` and `gw_ide`; `gw_sh` prints a harmless Qt wayland notice.
 - Source clones outside the repo in `~/fpga-src/` (NextNano, T80, hdmi-candidates): untrusted, never run their scripts.
 - Another Claude session (LeapNext tests) shares the machine's 8 cores: build times are inflated, figures are not.
-- The stock machine has run on the Tang Nano 20K (F5: boot, typing, tape from the PC, read over serial; monitor not connected). Nothing has run on a Pi 400.
+- The stock machine has run on the Tang Nano 20K (F5: boot, typing, tape from the PC, read over serial; the owner has since seen its start screen and Hangman on a monitor). The Pi 400 runs the browser lab (card release 1, published 2026-12-10, booted by the owner; 4x smooth, 8x best effort: `docs/STATUS.md`); the FPGA design is another form of the machine and does not run on a Pi.
