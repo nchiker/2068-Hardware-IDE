@@ -1,0 +1,199 @@
+// The JS trace writer (F3_BRIEF.md 4.2): runs the stock machine one instruction at a time and writes every CPU T-state (a row) and
+// every step (a record) in the format of format.mjs. It hooks the bus from outside (bus.cpuBus), never touching core/.
+//   node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix>      writes <out-prefix>.rows and <out-prefix>.ins
+"use strict";
+import { openSync, writeSync, closeSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execSync } from 'node:child_process';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { waitTicks } from '../../../core/contention.js';
+import { TICKS_PER_FRAME, TICKS_PER_VT } from '../../../core/clock.js';
+import { DEFAULT_IRQ_HOLD } from '../../../core/machine.js';
+import { homeRom, exRom } from '../../../tests/lib.mjs';
+import { createScenario } from './scenarios.mjs';
+import { shapeFetch, shapeRead, shapeWrite, shapeIdle, shapeIn, shapeOut, shapeAck } from './shapes.mjs';
+import * as F from './format.mjs';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const ROW_CAP = 1 << 17, REC_CAP = 1 << 13;
+
+export const romsHash = () => [homeRom, exRom].map((r) => createHash('sha256').update(r).digest('hex'));
+export function commitId() {
+  const run = (c) => execSync(c, { cwd: ROOT, encoding: 'utf8' }).trim();
+  try { return run('git rev-parse --short HEAD') + (run('git status --porcelain') !== '' ? '-dirty' : ''); } catch { return 'unknown'; }
+}
+
+// trace(scenario, frames, prefix) -> { rows, records, seconds }. Throws "writer out of step with core/bus.js" when a call's rows do not
+// add up to the ticks the bus took.
+export function trace(scenario, frames, prefix) {
+  const t0 = Date.now();
+  const m = createScenario(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
+  if (bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + ')');
+  if (bus.devices.length !== 5) throw new Error('the writer traces the stock machine only (' + bus.devices.length + ' devices)');
+  const con = bus.contention, map = bus.map;
+  if (con === null || con.name !== 'measured') throw new Error('the writer traces contention "measured" only');
+  const undelayed = new Uint8Array(256);
+  for (const d of bus.devices) for (const claim of d.ports ?? []) if (claim.undelayed) for (let low = 0; low < 256; low++) if ((low & claim.mask) === claim.value) undelayed[low] = 1;
+
+  const startTick = bus.ticks, firstFrameStart = bus.frameStart;
+  const header = (kind) => ({ format: 'ts2068-trace', version: F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: F.TICKS_PER_ROW, frameTicks: F.FRAME_TICKS, firstFrameStart,
+    speed: 1, contention: 'measured', irqHold: DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '' });
+  mkdirSync(dirname(prefix), { recursive: true });
+  const fdRows = openSync(prefix + '.rows', 'w'), fdIns = openSync(prefix + '.ins', 'w');
+  writeSync(fdRows, F.makeHeader(header('rows'))); writeSync(fdIns, F.makeHeader(header('ins')));
+
+  // ---- the rows ----
+  const rows = Buffer.alloc(ROW_CAP * F.ROW_BYTES), recs = Buffer.alloc(REC_CAP * F.REC_BYTES);
+  let nbuf = 0, baseRow = 0, nrec = 0, totalRecs = 0, rowTick = startTick;
+  let intFrom = 0, intUntil = 0;
+  let lastAddr = 0, lastDout = 0, lastOut = 0, lastDin = 0xFF;
+  let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0;
+  const stops = new Int32Array(16);                        // stop rows before row i of the current call
+  const scratch = Buffer.alloc(F.REC_BYTES);               // the registers when the step started
+
+  function pushRow(addr, dout, din, flags, stop) {
+    if (nbuf === ROW_CAP) throw new Error('trace buffer full (a frame ended too late)');
+    if (!stop && recPending) startRecord(baseRow + nbuf);
+    if (rowTick >= intFrom && rowTick < intUntil) flags |= F.INT;
+    const o = nbuf * F.ROW_BYTES;
+    F.putRow(rows, o, addr, dout, din, flags, cycle, stop ? 0 : ++pos);
+    nbuf++; rowTick += F.TICKS_PER_ROW;
+    lastAddr = addr; lastDout = dout; lastOut = flags & F.OUT_FLAGS; lastDin = din;
+  }
+  function pushStops(n) { for (let i = 0; i < n; i++) pushRow(lastAddr, lastDout, callDin, lastOut | F.STOP, true); }
+  function emit(addr, data, pins, m1, rfsh) {
+    pushStops(stops[callRow]);
+    let flags = F.PIN_FLAGS[pins] | (m1 ? F.M1 : 0) | (rfsh ? F.RFSH : 0);
+    if (haltCycle) flags |= F.HALT;
+    const wr = (flags & F.WR) !== 0;
+    pushRow(addr, wr ? data : 0, callDin, flags, false);
+    callRow++;
+  }
+  let haltCycle = false;
+  function startRecord(row) {
+    recPending = false;
+    if (nrec === REC_CAP) flushRecs();
+    const type = cycle === F.C_ACK ? F.T_ACK : haltedBefore ? F.T_HALT : F.T_INSTRUCTION;
+    const o = nrec * F.REC_BYTES;
+    scratch.copy(recs, o);
+    recs[o] = row & 255; recs[o + 1] = (row >>> 8) & 255; recs[o + 2] = (row >>> 16) & 255; recs[o + 3] = (row >>> 24) & 255; recs[o + 4] = type;
+    nrec++; totalRecs++;
+  }
+  function flushRecs() { if (nrec) writeSync(fdIns, recs, 0, nrec * F.REC_BYTES); nrec = 0; }
+  const flushRows = (n) => {                                 // the first n rows of the buffer to the file
+    if (n > 0) writeSync(fdRows, rows, 0, n * F.ROW_BYTES);
+    rows.copy(rows, 0, n * F.ROW_BYTES, nbuf * F.ROW_BYTES);
+    nbuf -= n; baseRow += n;
+  };
+
+  // ---- the waits: where bus.js puts them (see core/bus.js) ----
+  const delayedMem = (addr) => (con.chunks[addr >>> 13] === 1 && map.fast[addr >>> 13] === 0);
+  const wait = (t) => waitTicks(con.table, t, bus.frameStart);
+  const check = (name, args, t0) => {
+    if (rowTick !== bus.ticks) throw new Error('writer out of step with core/bus.js: ' + name + '(' + args + ') started at tick ' + t0 + ', rows end at tick ' + rowTick + ', the bus is at ' + bus.ticks);
+  };
+  function planMem(addr) {                           // one wait before row 0
+    stops.fill(0, 0, 16);
+    if (delayedMem(addr)) stops[0] = wait(rowTick) / F.TICKS_PER_ROW;
+  }
+  function planPort(port) {
+    stops.fill(0, 0, 16);
+    if (undelayed[port & 255] === 1) return;
+    const high = con.chunks[port >>> 13] === 1, ula = con.ulaPort[port & 255] === 1;
+    let t = rowTick;
+    if (high) { const w = wait(t); stops[0] = w / 8; t += w; }
+    t += 8;
+    if (ula) { const w = wait(t); stops[1] = w / 8; return; }
+    if (!high) return;
+    let w = wait(t); stops[1] = w / 8; t += w + 8;
+    w = wait(t); stops[2] = w / 8; t += w + 8;
+    w = wait(t); stops[3] = w / 8;
+  }
+
+  const orig = { fetch: cb.fetch, read: cb.read, write: cb.write, idle: cb.idle, in: cb.in, out: cb.out, ack: cb.ack };
+  cb.fetch = (addr, ir) => {
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0;
+    const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
+    shapeFetch(addr, ir, v, emit); haltCycle = false; check('fetch', addr.toString(16), t0); return v;
+  };
+  cb.read = (addr) => {
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0;
+    const v = orig.read(addr); callDin = v; shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
+  };
+  cb.write = (addr, value) => {
+    const t0 = bus.ticks; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; callDin = lastDin;
+    orig.write(addr, value); shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
+  };
+  cb.idle = (addr, n) => {
+    const t0 = bus.ticks; cycle = F.C_IDLE; callRow = 0; pos = 0; callDin = lastDin;
+    stops.fill(0, 0, 16);
+    if (delayedMem(addr)) { let t = rowTick; for (let i = 0; i < n; i++) { const w = wait(t); stops[i] = w / 8; t += w + 8; } }
+    orig.idle(addr, n); shapeIdle(addr, n, emit); check('idle', addr.toString(16) + ',' + n, t0);
+  };
+  cb.in = (port) => {
+    const t0 = bus.ticks; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0;
+    const v = orig.in(port); callDin = v; shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
+  };
+  cb.out = (port, value) => {
+    const t0 = bus.ticks; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; callDin = lastDin;
+    orig.out(port, value); shapeOut(port, value, emit); check('out', port.toString(16) + ',' + value.toString(16), t0);
+  };
+  cb.ack = () => {
+    const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; callDin = 0xFF;
+    const pc = st.pc;
+    const v = orig.ack(); shapeAck(pc, emit); check('ack', '', t0); return v;
+  };
+
+  // the interrupt request: each time the CPU takes it, the row of that tick must carry INT
+  const origIrq = cpu.irq;
+  cpu.irq = () => {
+    const t = bus.ticks, taken = origIrq();
+    if (taken) {
+      const k = (t - startTick) / F.TICKS_PER_ROW - baseRow;
+      if (k < 0 || k >= nbuf || !(F.getFlags(rows, k * F.ROW_BYTES) & F.INT)) throw new Error('writer out of step with the interrupt: the CPU took the request at tick ' + t + ' (row ' + (k + baseRow) + ') and that row has no INT');
+    }
+    return taken;
+  };
+
+  const snapshot = () => {
+    const o = 6, s = st, w = (n, v) => { scratch[o + 2 * n] = v & 255; scratch[o + 1 + 2 * n] = (v >> 8) & 255; };
+    w(0, s.pc); w(1, s.sp); w(2, (s.a << 8) | s.f); w(3, (s.b << 8) | s.c); w(4, (s.d << 8) | s.e); w(5, (s.h << 8) | s.l); w(6, s.ix); w(7, s.iy);
+    w(8, s.af_); w(9, s.bc_); w(10, s.de_); w(11, s.hl_); w(12, s.wz);
+    scratch[F.OFF_I] = s.i; scratch[F.OFF_R] = s.r; scratch[34] = 0; scratch[35] = 0;
+    scratch[5] = F.stateByte(s.iff1, s.iff2, s.im, s.ei, s.q !== 0, s.halted);
+  };
+
+  let framesDone = 0, curFS = bus.frameStart;
+  while (framesDone < frames) {
+    snapshot(); haltedBefore = st.halted; recPending = true;
+    m.stepInstruction();
+    if (recPending) throw new Error('writer: a step made no bus call');
+    if (bus.frameStart !== curFS) {
+      if (bus.stallTo !== 0) throw new Error('the writer does not trace a machine with a stalled bus (stallTo ' + bus.stallTo + ')');
+      const end = bus.frameStart; curFS = end; framesDone++;
+      const e = (end - startTick) / F.TICKS_PER_ROW - baseRow;       // buffer index of the row that starts at tick end
+      intFrom = intUntil = 0;
+      if (m.video.irqEnabled()) {
+        intFrom = end; intUntil = end + DEFAULT_IRQ_HOLD * TICKS_PER_VT;
+        for (let k = e; k < nbuf; k++) {
+          const tk = startTick + (baseRow + k) * F.TICKS_PER_ROW;
+          if (tk >= intFrom && tk < intUntil) { const o = k * F.ROW_BYTES + 5; rows[o] |= F.INT >> 8; }
+        }
+      }
+      flushRows(e); flushRecs();
+    }
+  }
+  const total = baseRow + nbuf;
+  if (total * F.TICKS_PER_ROW !== bus.ticks - startTick) throw new Error('writer: ' + total + ' rows x 8 is not the ' + (bus.ticks - startTick) + ' ticks run');
+  flushRows(nbuf); flushRecs();
+  closeSync(fdRows); closeSync(fdIns);
+  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000 };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [scenario, frames, prefix] = process.argv.slice(2);
+  if (!scenario || !(+frames > 0) || !prefix) { console.error('usage: node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix>'); process.exit(2); }
+  const r = trace(scenario, +frames, prefix);
+  console.log('js-trace ' + scenario + ': ' + r.rows + ' rows, ' + r.records + ' records, ' + r.seconds.toFixed(1) + ' s, ' + Math.round(r.rows / r.seconds) + ' rows a second');
+}
