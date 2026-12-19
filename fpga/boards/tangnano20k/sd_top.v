@@ -23,9 +23,9 @@ module sd_top(input clk27,
   wire rst; sd_rst u_rst(.clk(clk_sd), .lock1(lock1), .lock2(lock2), .rst(rst));
   wire cs_n, ras_n, cas_n, we_n; wire [31:0] dq_oen; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [`SD_RES_W-1:0] res;
   wire done, pass;
-  sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640), .SETTLE(124000)) core(.clk(clk_sd), .rst(rst), .lock(lock1), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
+  sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640), .SETTLE(124000), .HR(9), .HOLD(6750000)) core(.clk(clk_sd), .rst(rst), .lock(lock1), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
     .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(IO_sdram_dq), .done(done), .pass(pass), .ph(), .err_data(), .have_bad(), .bad_addr(), .bad_xor(), .swa(), .swb(), .swc(), .holes(), .disagree(), .lock_lost(), .cap_c(), .cap_sel(), .psda(psda), .win_len(),
-    .lat_hit(), .lat_empty(), .lat_miss(), .bl_hit(), .bl_empty(), .bl_miss(), .err_burst(), .kind_err(), .refs(), .lat_max(), .res(res));
+    .lat_hit(), .lat_empty(), .lat_miss(), .bl_hit(), .bl_empty(), .bl_miss(), .err_burst(), .kind_err(), .refs(), .lat_max(), .swh(), .hold_err(), .res(res));
   // one tri-state per data bit, each with its own active-low output-enable register in the engine (decision F-15)
   genvar gi; generate for (gi = 0; gi < 32; gi = gi + 1) begin : dqz assign IO_sdram_dq[gi] = dq_oen[gi] ? 1'bz : dq_o[gi]; end endgenerate
   // the chip's clock leaves through an ODDR (D0 1, D1 0) clocked by the shifted rPLL output, so that its path to the pin is fixed by the I/O cell (decision F-15)
@@ -33,7 +33,7 @@ module sd_top(input clk27,
   assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
   wire [9:0] r, g, b;
-  sd_video #(11) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b));
+  sd_video #(11, 60) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b));
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock2), .tmds_r(r), .tmds_g(g), .tmds_b(b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
   reg [24:0] beat = 0; always @(posedge clk_sd) beat <= beat + 25'd1;

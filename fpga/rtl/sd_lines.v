@@ -1,9 +1,9 @@
 // Ours (F1b), MIT.
 `include "sd_res.vh"
 `define PAD(n) {(n){8'h20}}
-// The tester's report as 24 lines of 32 characters, from the results (already in the pixel clock's domain).
-module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
-  wire done, pass, have_bad; wire [4:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, lock_lost; wire [47:0] swc; wire [2:0] holes; wire disagree; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa; wire [5:0] swb;
+// The tester's report as 27 lines of 32 characters, from the results (already in the pixel clock's domain).
+module sd_lines #(parameter RB=1, HOLD_MS=60)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
+  wire done, pass, have_bad; wire [5:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, lock_lost; wire [47:0] swc; wire [2:0] holes; wire disagree; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa, swh; wire [5:0] swb; wire [15:0] hold_err;
   wire [1:0] cap_c, cap_sel; wire [3:0] psda; wire [4:0] win_len;
   wire [11:0] lat_hit, lat_empty, lat_miss, bl_hit, bl_empty, bl_miss, lat_max;
   assign {`SD_RES_LIST} = res;
@@ -25,10 +25,11 @@ module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lin
   function [255:0] swrow_b(input [5:0] swb, input [23:0] name, input [2:0] c);    // c = cl - 2; columns cap 0, 1, 2
     swrow_b = {"  ", name, `PAD(9), pf(swb[c * 3]), `PAD(4), pf(swb[c * 3 + 1]), `PAD(4), pf(swb[c * 3 + 2]), `PAD(7)};
   endfunction
-  // what the chip needs, from the sweeps (whole clocks; the other settings at the tester's generous nominal 3): the smallest tRCD that passes with tRP 3, the smallest tRP
-  // that passes with tRCD 3, the smaller CAS latency that passes at any capture point
-  wire [1:0] rcd_min = swa[6] ? 2'd1 : swa[7] ? 2'd2 : swa[8] ? 2'd3 : 2'd0;
-  wire [1:0] rp_min  = swa[2] ? 2'd1 : swa[5] ? 2'd2 : swa[8] ? 2'd3 : 2'd0;
+  // what the chip needs, from sweep H (the held rows: the case that can bite, decision F-35; whole clocks; the other setting at the tester's generous nominal 3): the smallest tRCD that
+  // passes with tRP 3, the smallest tRP that passes with tRCD 3; the smaller CAS latency that passes at any capture point comes from sweep B
+  wire [1:0] rcd_min = swh[6] ? 2'd1 : swh[7] ? 2'd2 : swh[8] ? 2'd3 : 2'd0;
+  wire [1:0] rp_min  = swh[2] ? 2'd1 : swh[5] ? 2'd2 : swh[8] ? 2'd3 : 2'd0;
+  localparam [11:0] HMS = HOLD_MS;
   wire [1:0] cl_min  = (swb[0] | swb[1] | swb[2]) ? 2'd2 : (swb[3] | swb[4] | swb[5]) ? 2'd3 : 2'd0;
   localparam [255:0] BLANK = {32{8'h20}};
   wire [255:0] l0 = {"TS2068 LAB  SDRAM TESTER", `PAD(8)};
@@ -50,14 +51,15 @@ module sd_lines #(parameter RB=1)(input [`SD_RES_W-1:0] res, output [8191:0] lin
   wire [255:0] l9 = swrow_c(swc[15:0], "CAP0", holes[0]), l10 = swrow_c(swc[31:16], "CAP1", holes[1]), l11 = swrow_c(swc[47:32], "CAP2", holes[2]);
   wire [255:0] l12 = {"USING PHASE ", hx(psda), " CAP ", dg({2'b00, cap_sel}), " WINDOW ", dec2({7'd0, win_len}), `PAD(3)};
   wire [255:0] l13 = {"LOCK LOST ", dec5(lock_lost), "  ", disagree ? "SWEEPS DISAGREE" : "SWEEPS AGREE   "};
-  wire [255:0] l14 = {"TRCD/TRP SWEEP  RP1 RP2 RP3", `PAD(5)};
+  wire [255:0] l14 = {"TRCD/TRP FRESH  RP1 RP2 RP3", `PAD(5)};
   wire [255:0] l15 = swrow_a(swa, "RCD1", 3'd0), l16 = swrow_a(swa, "RCD2", 3'd1), l17 = swrow_a(swa, "RCD3", 3'd2);
-  wire [255:0] l18 = {"CHIP MIN  RCD ", d1(rcd_min), " CLK ", ns4(rcd_min), " NS", `PAD(5)};
-  wire [255:0] l19 = {"CHIP MIN  RP  ", d1(rp_min), " CLK ", ns4(rp_min), " NS", `PAD(5)};
-  wire [255:0] l20 = {"CHIP MIN  CL  ", d1(cl_min), `PAD(17)};
-  wire [255:0] l21 = {"OWN CLK 1 WORD  H ", dec2(lat_hit), "  E ", dec2(lat_empty), "  M ", dec2(lat_miss)};
-  wire [255:0] l22 = {"OWN CLK BURST8  H ", dec2(bl_hit), "  E ", dec2(bl_empty), "  M ", dec2(bl_miss)};
-  wire [255:0] l23 = {"REFRESHES ", dec5(refs), `PAD(17)};
-  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, l21, l22, l23, {8{BLANK}}};
+  wire [255:0] l18 = {"TRCD/TRP HELD   RP1 RP2 RP3", `PAD(5)};
+  wire [255:0] l19 = swrow_a(swh, "RCD1", 3'd0), l20 = swrow_a(swh, "RCD2", 3'd1), l21 = swrow_a(swh, "RCD3", 3'd2);
+  wire [255:0] l22 = {"HOLD ", dec2(HMS), " MS  CONTROL ERR ", dec5(hold_err), `PAD(3)};
+  wire [255:0] l23 = {"MIN RCD ", d1(rcd_min), " ", ns4(rcd_min), "NS RP ", d1(rp_min), " ", ns4(rp_min), "NS CL", d1(cl_min)};
+  wire [255:0] l24 = {"OWN CLK 1 WORD  H ", dec2(lat_hit), "  E ", dec2(lat_empty), "  M ", dec2(lat_miss)};
+  wire [255:0] l25 = {"OWN CLK BURST8  H ", dec2(bl_hit), "  E ", dec2(bl_empty), "  M ", dec2(bl_miss)};
+  wire [255:0] l26 = {"REFRESHES ", dec5(refs), `PAD(17)};
+  assign lines = {l0, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, l21, l22, l23, l24, l25, l26, {5{BLANK}}};
   assign bg_rgb = !done ? 24'h806000 : pass ? 24'h006000 : 24'h800000;
 endmodule

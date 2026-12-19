@@ -16,25 +16,34 @@
 //     pattern and read it back; count errors, keep the first bad address and the bits that differed.
 //  A  sweep A: tRCD 1..3 x tRP 1..3 clocks (at the chosen CL, capture and phase): 64 writes and 64 reads in rows 2 and 3 (nothing later reads those rows),
 //     pass or fail each.
+//  H  sweep H (decision F-35): the hold test, the cell that can bite. Last of all (nothing reads the chip after it, so stopping the refresh spoils no check). Nine cells, tRCD 1..3 x tRP 1..3 as in sweep A.
+//     Each cell: quiet on and a chip restart (two refreshes), so the quiet time starts right after a refresh; write one word in each of rows 512 to 512 + 2^HR - 1 of all four banks
+//     at the nominal timing (a pair of rows, even and odd, uses one column; the even row gets P, the odd row exactly NOT P); precharge all (an open row must not sit open through the hold);
+//     HOLD clocks of NOP only (60 ms on the board: the rows are then 60 to 61 ms old, inside the 64 ms the chip promises); read, in each bank the odd row (the control, nominal timing)
+//     and then the even row at the cell's tRCD and tRP: a precharge that closes a row holding the opposite data, an ACTIVE of an old row, one access to it. An even-row mismatch fails the cell;
+//     an odd-row mismatch counts in hold_err (CONTROL ERR: data lost at nominal timing, which is retention or a tester fault, not a timing result). After the last cell quiet goes off.
 //  L  latency: clocks the tester's own engine takes to read one word (row open, bank closed, another row open), the minimum seen; the same for a burst of 8.
 //     These are the tester's own clocks at its own fixed settings, not figures of the chip, and are not part of the verdict.
-// A pass needs: some phase passing, no data errors, the nominal cell of sweep A passing, no burst errors, and the two sweeps agreeing (disagree low). What the chip needs
-// (its smallest passing tRCD, tRP, CAS latency) is read from the sweeps by sd_lines. A refresh between two latency operations closes the rows: that sample is
+// A pass needs: some phase passing, no data errors, the nominal cell of sweep A passing, no burst errors, the two sweeps agreeing (disagree low), the nominal cell of sweep H passing and hold_err 0. What the chip needs
+// (its smallest passing tRCD, tRP, CAS latency) is read from sweep H (tRCD, tRP) and sweep B (CL) by sd_lines. A refresh between two latency operations closes the rows: that sample is
 // not the kind meant, is not used and is counted in kind_err, which is not part of the verdict.
 `define SAT_INC(v) begin if (v != 16'hFFFF) v <= v + 16'd1; end
-module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
+module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024, HR=9, HOLD=6750000)(
   input clk, input rst, input lock,
   output cs_n, output ras_n, output cas_n, output we_n, output [10:0] a, output [1:0] ba, output [3:0] dqm, output [31:0] dq_o, output [31:0] dq_oen, input [31:0] dq_i,
-  output reg done, output reg pass, output reg [4:0] ph, output reg [15:0] err_data, output reg have_bad, output reg [20:0] bad_addr, output reg [31:0] bad_xor,
+  output reg done, output reg pass, output reg [5:0] ph, output reg [15:0] err_data, output reg have_bad, output reg [20:0] bad_addr, output reg [31:0] bad_xor,
   output reg [8:0] swa, output reg [5:0] swb, output reg [47:0] swc, output reg [2:0] holes, output reg disagree, output reg [15:0] lock_lost, output reg [1:0] cap_c, output reg [1:0] cap_sel, output reg [3:0] psda, output reg [4:0] win_len,
   output reg [11:0] lat_hit, output reg [11:0] lat_empty, output reg [11:0] lat_miss, output reg [11:0] bl_hit, output reg [11:0] bl_empty, output reg [11:0] bl_miss,
-  output reg [15:0] err_burst, output reg [15:0] kind_err, output reg [15:0] refs, output reg [11:0] lat_max, output [`SD_RES_W-1:0] res);
+  output reg [15:0] err_burst, output reg [15:0] kind_err, output reg [15:0] refs, output reg [11:0] lat_max, output reg [8:0] swh, output reg [15:0] hold_err, output [`SD_RES_W-1:0] res);
   localparam [21:0] NW = 22'd1024 << RB;                 // words in the region: 4 banks x 2^RB rows x 256
   localparam [10:0] ROWMASK = (32'd1 << RB) - 32'd1;
   localparam NOM_RCD = 4'd3, NOM_RP = 4'd3, NOM_CAP = 2'd0, PSDA_DEF = 4'd8;   // 8 steps of 22.5 degrees: the 180 degrees of the static setting
-  localparam [3:0] J_SEQW=0, J_SEQR=1, J_RNDW=2, J_RNDR=3, J_LAT=4, J_BURST=5, J_PRE=6, J_MRS=7, J_RI=8;
+  localparam [3:0] J_SEQW=0, J_SEQR=1, J_RNDW=2, J_RNDR=3, J_LAT=4, J_BURST=5, J_PRE=6, J_MRS=7, J_RI=8, J_HW=9, J_HR=10;
+  localparam [10:0] HRMASK = (11'd1 << HR) - 11'd1;           // rows per bank written by sweep H: 2^HR
+  localparam [21:0] HN = 22'd4 << HR;                         // words written (and read) in a sweep H cell
+  localparam [22:0] HOLDM1 = HOLD - 1;
   localparam [4:0] T_START=0, T_ISSUE=1, T_ACK=2, T_WAIT=3, T_NEXT=4, T_HALT=5, T_P2=6, T_P3=7, T_BCMP=8, T_ADV=9, T_DLY=10, T_DONE1=11, T_REQ=12, T_SCAN=13, T_SCEND=14,
-                   T_PQ0=15, T_PQ1=16, T_PQ2=17, T_PQ3=18, T_PQ4=19, T_PQ5=20;
+                   T_PQ0=15, T_PQ1=16, T_PQ2=17, T_PQ3=18, T_PQ4=19, T_PQ5=20, T_HOLD=21;
   // engine
   reg req = 0; reg [2:0] op; reg [1:0] bank; reg [10:0] row; reg [7:0] col; reg [31:0] wdata; reg [1:0] cl = 2'd3; reg [2:0] bl = 3'd0;
   reg [3:0] t_rcd = NOM_RCD, t_rp = NOM_RP; reg [1:0] cap_off = NOM_CAP; reg quiet = 1'b0;
@@ -48,7 +57,9 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   reg [31:0] exp_r; reg [20:0] w_r; reg [3:0] bi_t; reg [15:0] err_sw;
   // The address of the k-th operation of the current job (no data yet: the pattern is worked out in steps, so that the path from k to the
   // engine is short enough for 112.5 MHz).
-  reg [1:0] n_bank; reg [10:0] n_row; reg [7:0] n_col; reg [2:0] n_op; reg [31:0] n_xm; reg n_wr; reg [1:0] n_kind; reg n_raw;
+  reg [1:0] n_bank; reg [10:0] n_row; reg [7:0] n_col; reg [2:0] n_op; reg [31:0] n_xm; reg n_wr; reg [1:0] n_kind; reg n_raw; reg [20:0] n_w; reg n_ctl;
+  wire [10:0] h_ri = k[12:2] & HRMASK;                       // sweep H: the pair of rows' number in this bank (k = bank + 4 x ri)
+  wire [10:0] h_re = (jt == J_HR) ? (h_ri ^ 11'd1) : h_ri;   // the row number (from 512): the reads take the odd row of a pair first, then the even one
   always @* begin
     n_bank = 2'd0; n_row = 11'd0; n_col = 8'd0; n_op = 3'd4; n_xm = 32'd0; n_wr = 1'b0; n_kind = 2'd3; n_raw = 1'b0;
     case (jt)
@@ -72,14 +83,19 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
         n_op = (k[1:0] == 0) ? 3'd4 : 3'd2; n_xm = 32'hFFFFFFFF;          // rounds of: precharge all, burst (empty), burst (hit), burst (miss)
         n_col = (k[1:0] == 2) ? 8'd8 : 8'd0; n_row = (k[1:0] == 3) ? 11'd1 : 11'd0; n_kind = (k[1:0] == 1) ? 2'd1 : (k[1:0] == 2) ? 2'd0 : 2'd2;
       end
+      J_HW, J_HR: begin
+        n_bank = k[1:0]; n_row = 11'd512 + h_re; n_col = h_re[8:1]; n_op = (jt == J_HW) ? 3'd1 : 3'd0; n_xm = {32{h_re[0]}} ^ {4{salt}};
+      end
       J_PRE: n_op = 3'd4;
       J_MRS: n_op = 3'd3;
       J_RI: n_op = 3'd5;
       default: ;
     endcase
+    n_w = {n_bank, n_row, n_col}; n_ctl = 1'b0;
+    if (jt == J_HW || jt == J_HR) begin n_w = {k[1:0], 11'd512 + {h_re[10:1], 1'b0}, h_re[8:1]}; n_ctl = h_re[0]; end     // the pair's pattern word number: the even row's
   end
   // pipeline of one operation: P1 address, P2 word number plus constant, P3 xorshift, then the request
-  reg [1:0] p_bank; reg [10:0] p_row; reg [7:0] p_col; reg [2:0] p_op; reg [31:0] p_xm; reg [1:0] p_kind; reg [20:0] p_w; reg [31:0] p_x1, p_pat;
+  reg [1:0] p_bank; reg [10:0] p_row; reg [7:0] p_col; reg [2:0] p_op; reg [31:0] p_xm; reg [1:0] p_kind; reg [20:0] p_w; reg [31:0] p_x1, p_pat; reg p_ctl;
   reg [1:0] n_kindr;
   function [31:0] xs(input [31:0] x0);     // xorshift32: every bit toggles from word to word
     reg [31:0] x; begin x = x0 ^ (x0 << 13); x = x ^ (x >> 7); x = x ^ (x << 17); xs = x; end
@@ -88,14 +104,17 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   // is worked out from dly == 1 a clock earlier, which keeps the 17-bit compare out of the state's clock enable: the one path with 0.105 ns of slack in the build before this fix).
   reg [16:0] dly; reg dly_z; reg [4:0] after = T_NEXT;
   always @(posedge clk) dly_z <= (dly == 17'd1);
+  // sweep H's hold: a 23-bit counter with the same registered end flag (HOLD must be at least 3)
+  reg [22:0] hcnt; reg hcnt_z; reg h_wait; reg [3:0] h_rcd, h_rp;
+  always @(posedge clk) hcnt_z <= (hcnt == 23'd1);
   // job numbers (the phase on the screen); a job's number is set when it starts and T_NEXT then picks what follows
-  localparam [4:0] PH_B_MRS=1, PH_B_W=2, PH_B_M2=3, PH_B_R=4, PH_C_PRE=5, PH_C_MRS=7, PH_C_W=8, PH_C_M2=9, PH_C_R=10, PH_C_DEC=11, PH_C_SC=12, PH_F_MRS=14,
-                   PH_D1=15, PH_D2=16, PH_D3=17, PH_D4=18, PH_A_PRE=19, PH_A_W=20, PH_A_R=21, PH_L1=22, PH_L2=23, PH_L3=24, PH_BM=25, PH_BU=26, PH_END=27;
+  localparam [5:0] PH_B_MRS=1, PH_B_W=2, PH_B_M2=3, PH_B_R=4, PH_C_PRE=5, PH_C_MRS=7, PH_C_W=8, PH_C_M2=9, PH_C_R=10, PH_C_DEC=11, PH_C_SC=12, PH_F_MRS=14,
+                   PH_D1=15, PH_D2=16, PH_D3=17, PH_D4=18, PH_A_PRE=19, PH_A_W=20, PH_A_R=21, PH_L1=22, PH_L2=23, PH_L3=24, PH_BM=25, PH_BU=26, PH_H_RI=28, PH_H_W=29, PH_H_HOLD=30, PH_H_R=31, PH_END=32;
   // sweep C's rows are read one at a time by a short scan (T_SCAN) over the row doubled (steps 0 to 15, then 0 to 15 again), so that a run that wraps is found whole
   reg [1:0] ccap; reg [3:0] best_start; reg [1:0] sc_tr; reg [4:0] sc_i, sc_rl, sc_bl; reg [3:0] sc_rs, sc_bs;
   wire [15:0] row_bits = (ccap == 2'd0) ? swc[15:0] : (ccap == 2'd1) ? swc[31:16] : swc[47:32];
   wire sc_b = row_bits[sc_i[3:0]], sc_prev = row_bits[sc_i[3:0] - 4'd1];
-  reg [3:0] pc_psda; reg [4:0] pc_ph; reg lost_seen, lock_m, lock_s;
+  reg [3:0] pc_psda; reg [5:0] pc_ph; reg lost_seen, lock_m, lock_s;
   always @(posedge clk) begin lock_m <= lock; lock_s <= lock_m; end
   reg mism_r;                                             // rdata != exp_r, registered: rdata is stable by the clock after the engine's done, which T_DONE1 waits for
   always @(posedge clk) mism_r <= (rdata != exp_r);
@@ -112,8 +131,8 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   always @(posedge clk) if (!done) refs <= e_refs;       // the refresh count stops when the test is done, so the screen's copy holds still
   always @(posedge clk) begin
     if (rst) begin
-      ts <= T_START; ph <= 5'd0; done <= 1'b0; pass <= 1'b0; req <= 1'b0; err_data <= 16'd0; have_bad <= 1'b0; bad_addr <= 21'd0; bad_xor <= 32'd0; swa <= 9'd0; swb <= 6'd0; swc <= 48'd0; holes <= 3'd0; disagree <= 1'b0; lock_lost <= 16'd0; quiet <= 1'b0; lost_seen <= 1'b0; ccap <= 2'd0; after <= T_NEXT;
-      sc_i <= 5'd0; sc_rl <= 5'd0; sc_rs <= 4'd0; sc_bl <= 5'd0; sc_bs <= 4'd0; sc_tr <= 2'd0; pc_psda <= 4'd0; pc_ph <= 5'd0;
+      ts <= T_START; ph <= 6'd0; done <= 1'b0; pass <= 1'b0; req <= 1'b0; err_data <= 16'd0; have_bad <= 1'b0; bad_addr <= 21'd0; bad_xor <= 32'd0; swa <= 9'd0; swb <= 6'd0; swc <= 48'd0; holes <= 3'd0; disagree <= 1'b0; lock_lost <= 16'd0; quiet <= 1'b0; lost_seen <= 1'b0; ccap <= 2'd0; after <= T_NEXT;
+      sc_i <= 5'd0; sc_rl <= 5'd0; sc_rs <= 4'd0; sc_bl <= 5'd0; sc_bs <= 4'd0; sc_tr <= 2'd0; pc_psda <= 4'd0; pc_ph <= 6'd0; swh <= 9'd0; hold_err <= 16'd0; h_wait <= 1'b0; h_rcd <= 4'd1; h_rp <= 4'd1; hcnt <= 23'd0;
       lat_hit <= 12'hFFF; lat_empty <= 12'hFFF; lat_miss <= 12'hFFF; bl_hit <= 12'hFFF; bl_empty <= 12'hFFF; bl_miss <= 12'hFFF; err_burst <= 16'd0; kind_err <= 16'd0;
       lat_max <= 12'd0; err_sw <= 16'd0; sidx <= 4'd0; cl <= 2'd3; bl <= 3'd0; t_rcd <= NOM_RCD; t_rp <= NOM_RP; cap_off <= NOM_CAP;
       cap_sel <= NOM_CAP; cap_c <= NOM_CAP; psda <= PSDA_DEF; win_len <= 5'd0; best_start <= 4'd0; dly <= 17'd0;
@@ -124,12 +143,14 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           cl <= 2'd3; cap_off <= 2'd0; cap_c <= 2'd0; ccap <= 2'd0; bl <= 3'd0; sidx <= 4'd0; err_sw <= 16'd0; start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_C_PRE;
         end
         T_ISSUE: begin                                   // P1
-          p_bank <= n_bank; p_row <= n_row; p_col <= n_col; p_op <= n_op; p_xm <= n_xm; p_kind <= n_kind; p_w <= {n_bank, n_row, n_col}; ts <= T_P2;
+          p_bank <= n_bank; p_row <= n_row; p_col <= n_col; p_op <= n_op; p_xm <= n_xm; p_kind <= n_kind; p_w <= n_w; p_ctl <= n_ctl; ts <= T_P2;
         end
         T_P2: begin p_x1 <= {11'b0, p_w} + 32'h1F2E3D4C; ts <= T_P3; end
         T_P3: begin p_pat <= xs(p_x1); ts <= T_REQ; end
         T_REQ: begin
           op <= p_op; bank <= p_bank; row <= p_row; col <= p_col; wdata <= p_pat ^ p_xm; exp_r <= p_pat ^ p_xm; w_r <= p_w; n_kindr <= p_kind; bi_t <= 4'd0; req <= 1'b1; ts <= T_ACK;
+          if (jt == J_HW) begin t_rcd <= NOM_RCD; t_rp <= NOM_RP; end                                   // sweep H: writes and control reads at the nominal timing,
+          else if (jt == J_HR) begin t_rcd <= p_ctl ? NOM_RCD : h_rcd; t_rp <= p_ctl ? NOM_RP : h_rp; end   // the test reads at the cell's
         end
         T_ACK: if (ack) begin req <= 1'b0; ts <= T_WAIT; end
         T_WAIT: begin
@@ -138,11 +159,12 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
         end
         T_DONE1: begin
           begin
-            if (lat > lat_max && ph > 5'd1 && jt != J_MRS && jt != J_RI) lat_max <= lat;
+            if (lat > lat_max && ph > 6'd1 && jt != J_MRS && jt != J_RI) lat_max <= lat;
             if (op == 3'd0 && mism_r) begin
               case (jt)
                 J_SEQR: begin `SAT_INC(err_data) if (!have_bad) begin have_bad <= 1'b1; bad_addr <= w_r; bad_xor <= rdata ^ exp_r; end end
                 J_RNDR: `SAT_INC(err_sw)
+                J_HR: if (p_ctl) `SAT_INC(hold_err) else `SAT_INC(err_sw)
                 default: `SAT_INC(err_burst)      // latency reads
               endcase
             end
@@ -176,6 +198,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
         end
         T_ADV: if (job_last) ts <= T_NEXT; else begin k <= k + 22'd1; ts <= T_ISSUE; end
         T_DLY: if (dly_z) ts <= after; else dly <= dly - 17'd1;
+        T_HOLD: if (hcnt_z) ts <= T_NEXT; else hcnt <= hcnt - 23'd1;
         // scan of sweep C's row ccap (see the header comment); a row that passes at all 16 steps is one run of 16 from step 0
         T_SCAN: begin
           if (sc_i == 5'd0 && row_bits == 16'hFFFF) begin sc_bl <= 5'd16; sc_bs <= 4'd0; ts <= T_SCEND; end
@@ -274,9 +297,30 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           PH_L2: begin start_job(J_LAT, 22'd16, 1'b0, 8'd0, 2'd2); ph <= PH_L3; end
           PH_L3: begin bl <= 3'd3; start_job(J_MRS, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_BM; end
           PH_BM: begin start_job(J_BURST, 22'd12, 1'b0, 8'd0, 2'd0); ph <= PH_BU; end
+          // ---- sweep H (decision F-35), nine cells (sidx 0..8): restart (quiet), write, precharge all, hold, read
           PH_BU: begin
-            pass <= (err_data == 16'd0) && swa[8] && (win_len != 5'd0) && (err_burst == 16'd0) && !disagree;
-            done <= 1'b1; ph <= PH_END; ts <= T_HALT;
+            bl <= 3'd0; quiet <= 1'b1; sidx <= 4'd0; h_rcd <= 4'd1; h_rp <= 4'd1; err_sw <= 16'd0;
+            start_job(J_RI, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_H_RI;
+          end
+          PH_H_RI: begin start_job(J_HW, HN, 1'b0, 8'd128 + {4'd0, sidx}, 2'd0); ph <= PH_H_W; end
+          PH_H_W: begin h_wait <= 1'b0; start_job(J_PRE, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_H_HOLD; end
+          PH_H_HOLD: begin
+            if (!h_wait) begin h_wait <= 1'b1; hcnt <= HOLDM1; ts <= T_HOLD; end                       // the precharge is done: now the hold
+            else begin h_wait <= 1'b0; start_job(J_HR, HN, 1'b0, 8'd128 + {4'd0, sidx}, 2'd0); ph <= PH_H_R; end
+          end
+          PH_H_R: begin
+`ifdef SD_DEBUG
+            $display("swh s=%0d err_sw=%0d hold_err=%0d rcd=%0d rp=%0d", sidx, err_sw, hold_err, h_rcd, h_rp);
+`endif
+            swh[sidx] <= p_now; err_sw <= 16'd0;
+            if (sidx == 4'd8) begin
+              quiet <= 1'b0;
+              pass <= (err_data == 16'd0) && swa[8] && (win_len != 5'd0) && (err_burst == 16'd0) && !disagree && p_now && (hold_err == 16'd0);     // p_now: sweep H's nominal cell (sidx 8)
+              done <= 1'b1; ph <= PH_END; ts <= T_HALT;
+            end else begin
+              sidx <= sidx + 4'd1; h_rcd <= 4'd1 + ((sidx + 4'd1) % 4'd3); h_rp <= 4'd1 + ((sidx + 4'd1) / 4'd3);
+              start_job(J_RI, 22'd1, 1'b0, 8'd0, 2'd0); ph <= PH_H_RI;
+            end
           end
           default: ts <= T_HALT;
         endcase
