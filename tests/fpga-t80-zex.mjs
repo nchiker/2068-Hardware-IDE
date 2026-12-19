@@ -49,7 +49,7 @@ for (const p of programs) {
     }
   }
   const ok = res.filter((e) => e.ok).length;
-  summary[p] = { tests: n, complete: res.length, ok, failed: res.length - ok, reduced, seconds: (Date.now() - t0) / 1000, totalTicks: res.reduce((s, e) => s + e.ticks, 0), results: res.map(({ index, name, ok, seconds, ticks }) => ({ index, name, ok, seconds, ticks })) };
+  summary[p] = { tests: n, complete: res.length, ok, failed: res.length - ok, reduced, seconds: (Date.now() - t0) / 1000, totalTicks: res.reduce((s, e) => s + e.ticks, 0), results: res.map(({ index, name, ok, seconds, ticks, summary }) => ({ index, name, ok, seconds, ticks, summary })) };
   console.log(p + ': ' + ok + ' of ' + res.length + ' complete tests OK' + (reduced.length ? ', ' + reduced.filter((r) => r.ok).length + ' of ' + reduced.length + ' reduced tests agree with the JS Z80' : '') + ' in ' + Math.round(summary[p].seconds) + ' s');
 }
 mkdirSync(OUT, { recursive: true });

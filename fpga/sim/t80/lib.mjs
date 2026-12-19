@@ -114,7 +114,7 @@ export async function runZex(comPath, { jobs = 6, only = null, onTest = () => {}
       const name = (text.match(/^(.*?)\.{3,}/m) ?? [, '?'])[1].trim();
       const sum = text.match(/^zex: (\d+) OK, (\d+) ERROR;.*finished/m);          // the bench's own last line
       const ok = !!sum && +sum[1] === 1 && +sum[2] === 0;
-      const e = { index: i, name, ok, error: ok ? null : (text.match(/ERROR.*/) ?? ['no finished line'])[0], seconds: (Date.now() - t0) / 1000, ticks: +(text.match(/(\d+) T-states/) ?? [, 0])[1], output: text.trim().split('\n').slice(-4).join(' | ') };
+      const e = { index: i, name, ok, summary: sum ? sum[0] : null, error: ok ? null : (text.match(/ERROR.*/) ?? ['no finished line'])[0], seconds: (Date.now() - t0) / 1000, ticks: +(text.match(/(\d+) T-states/) ?? [, 0])[1], output: text.trim().split('\n').slice(-4).join(' | ') };
       results.push(e); onTest(e);
     }
   };

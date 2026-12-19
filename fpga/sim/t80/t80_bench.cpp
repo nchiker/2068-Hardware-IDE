@@ -6,7 +6,7 @@
 // How a T-state is sampled (fpga/figures/t80-vectors.md): one clock edge is one T-state. After each rising edge the outputs are read
 // ("row k": the state the CPU holds during T-state k), then the bench drives DI for the next edge. The pins of the real Z80
 // (the vectors) are compared with T80s' registered outputs as they are after that edge. MREQ during refresh (RFSH_n low) is not in
-// the vectors, so it is not compared (counted apart, never hidden).
+// the vectors, so it is masked and not compared (nothing counts it). M1 and RFSH pins are never compared either (no such pins in the vectors); M1 is checked only through the instruction length.
 // The end of an instruction is the next M1 whose opcode is not a second byte of the same instruction. The registers are read
 // with WAIT_n held low there: T80 then stays in T2 of that M1 (PC and R not yet advanced for the next instruction).
 #include "VT80s.h"
@@ -163,6 +163,7 @@ static Result run_vec(const Vec& v, uint32_t stall_seed) {
   }
   // Q: the vector holds the flags the instruction wrote, 0 if it wrote none; an instruction that wrote F = 0 looks the same as none
   if ((fin.v[24] != 0) != (G[24] != 0) && !(fin.v[24] && !G[24] && G[5] == 0)) { mk |= 1u << K_Q; res.sig[K_Q] = fin.v[24] ? "q set, expected clear" : "q clear, expected set"; }
+  // label, not a measurement: every LD A,I / LD A,R vector (expected p = 1) is marked, whatever T80 does
   if (G[23]) { mk |= 1u << K_P; res.sig[K_P] = "p expected, not modelled"; }
   if (fin.v[22] != G[22]) { mk |= 1u << K_EI; res.sig[K_EI] = fin.v[22] ? "ei set, expected clear" : "ei clear, expected set"; }
   if (fin.v[19] != G[19] || fin.v[20] != G[20] || fin.v[21] != G[21]) { mk |= 1u << K_IFF; res.sig[K_IFF] = "iff/im"; }

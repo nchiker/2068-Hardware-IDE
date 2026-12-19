@@ -6,6 +6,8 @@ Z80 compatible microprocessor core
 
 Version : 0250
 Copyright (c) 2001-2002 Daniel Wallner (jesus@opencores.org)
+Copyright (c) 2002 Daniel Wallner (jesus@opencores.org) (T80_Reg)
+Copyright (c) 2018 Sorgelig (headers of T80.vhd, T80_ALU.vhd, T80_MCode.vhd, T80_Reg.vhd)
 All rights reserved
 
 Redistribution and use in source and synthezised forms, with or without

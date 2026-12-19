@@ -5,10 +5,10 @@
 | Upstream | https://github.com/mist-devel/T80 |
 | Commit (pinned) | `1a7364c05f41f87d90633461d3734a8e99f7b43d` (2026-12-11, merge of PR #5, "timing-fixes-v2") |
 | Files | `T80_Pack.vhd`, `T80_Reg.vhd`, `T80_MCode.vhd`, `T80_ALU.vhd`, `T80.vhd`, `T80s.vhd` (a plain Z80, 137,724 bytes). Not vendored: `T80se`, `T80a`, `T80as`, `T80pa`, `T80sed`, `GBse`, `T8080se`, the Z80N files (`t80n*`) |
-| Licence | BSD-style (Daniel Wallner 2001-2002), kept in each file header and in `LICENSE` here. Reproduce it with any bitstream (`CREDITS.md`) |
+| Licence | BSD-style (Daniel Wallner 2001-2002), kept in each file header and in `LICENSE` here. Reproduce it with any bitstream (`CREDITS.md`). Clock-enable basis: Technical Manual line 673 ("the CPU clock is stopped") |
 | Copied | verbatim from `git show <commit>:<file>`; checked against the clone byte for byte (SHA-256 in `SHA256SUMS`). Never edited in place |
 | Our changes | patch files in `patches/`, applied to a copy in `out/` by the bench build, never to these files |
-| Note | the 2026 header block ("T80(d) fixes by Sergey Potapov") has no separate grant and its commit trailer says AI-assisted; see `fpga/figures/cores.md`, "T80 audit". The 2023 change `649d178` ("Improve internal WAIT_n", `Really_Wait`) is examined in `fpga/figures/t80-vectors.md` |
+| Note | the 2026 header block ("T80(d) fixes by Sergey Potapov") has no separate grant and its commit trailer says AI-assisted; see `fpga/figures/cores.md`, "T80 audit". The 2023 change `649d178` ("Improve internal WAIT_n", `Really_Wait`) is examined in `fpga/figures/t80-differences.md` and `fpga/figures/cores.md` |
 
 ## Patches
 
