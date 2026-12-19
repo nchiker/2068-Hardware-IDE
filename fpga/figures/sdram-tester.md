@@ -78,3 +78,15 @@ The read register changes the engine: it takes the data one clock after the pin 
 - The open flow does not meet 112.5 MHz: designs that use the SDRAM are Gowin builds (F-13).
 - Whether the tester's data pattern (xorshift, inverted on the second pass) shows crosstalk or ground bounce at speed: not examined.
 - The write path has no sweep: the data is written at the engine's fixed timing and the chip's clock phase of the moment; a phase that reads right but writes wrong would show as data errors, not as a window.
+
+## B3 on the board: first run (2026-12-19, owner photographed the screen; V by eye, one run, one board, one monitor)
+Loaded `out/fpga/build/sd/impl/pnr/sd.fs` (the follow-up part's final build, commit 18cbfc4) into the Tang Nano 20K's RAM with openFPGALoader. The photo is `fpga/pics/PXL_20261219_142344911.jpg` (not committed). The screen finished with a green background and:
+- **VERDICT PASS**, WORDS 2,097,152, ERRORS 0, BAD AT NONE, BURST ERR 0. The whole 8 MB was written and read back, twice (pattern and its inverse), with no error.
+- **Sweep C (clock phase), capture point 0:** steps 0 to 4 fail, steps 5 to F pass (11 of 16 steps, about 6.2 ns of the 8.9 ns clock, one run, no HOLES). **Capture points 1 and 2: all steps fail.** Used: phase A, capture point 0, WINDOW 11. Sweep B agrees (CL2 and CL3 pass at capture 0 only). LOCK LOST 0, SWEEPS AGREE.
+- **Sweep A (tRCD x tRP, 1 to 3 clocks):** all nine cells pass. CHIP MIN: RCD 1 clock (8.9 ns), RP 1 clock (8.9 ns), CL 2.
+- OWN CLK (the tester's own state-machine counts, not chip figures): 1 word H 05 E 08 M 12, burst-8 H 12 E 15 M 19, as in simulation. REFRESHES 38,463.
+**What this says (and does not):**
+- The in-package SDRAM works at 112.5 MHz with our tester's engine, with the chip clock 180 degrees (phase A is step 10 of the window 5 to 15). The window is wide (V), which is good for F-9's clock scheme and F-15's choice between a fixed phase and calibration at power-up (that is for F5; a single board, one temperature, one run does not show drift).
+- **Capture point 0 only passes**: data is ready exactly at the CAS latency, as a normal SDRAM (consistent with F-12; U for the exact cause of capture 1 and 2 failing: they are later than the data stays valid).
+- **CHIP MIN of 1 clock for tRCD and tRP is the floor of what the tester tries, not the chip's minimum.** It means the chip works at the shortest setting tried, or that sweep A cannot yet tell (a normal SDRAM needs about 15 to 20 ns, so a pass at 8.9 ns is surprising). The datasheet was not read (U). Do not use these two lines as a figure. **B3's other aim, how many waits 4x and 8x need, is not answered yet:** the latency lines are the tester's own counts. Opus should decide what to measure next (for example sweeping below one clock is impossible at 112.5 MHz, so a lower clock run, or reading the datasheet, or a test that detects a too-short tRCD, such as a read of an unwritten row right after activate).
+- The tester drives the data pins low for a moment at power-up (U on the chip's tolerance): the board ran fine and was not warm. One board, one run.
