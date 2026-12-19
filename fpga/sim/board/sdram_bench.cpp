@@ -52,19 +52,17 @@ int main(int argc, char** argv) {
   struct Cmd { long clk; const char* name; int a; }; std::vector<Cmd> cmds; long before_wait = 0; const long RELEASE_AT = 20; long release_clock = -1;
   long errors = 0, first_err_addr = -1, first_err_got = 0, first_err_want = 0, reads = 0, writes = 0, rom_reads = 0;
   long lat_min = 1 << 30, lat_max = 0; long lat_hist[64] = {0};
-  long slots = 0, slots_lost = 0, lost_run = 0, lost_run_max = 0; long slot_lost_after_write = 0;
-  long second_done = 0, second_err = 0, second_ops = 0; bool second_busy = false; bool second_is_read = false; uint32_t second_addr = 0; uint8_t second_want = 0; bool tdone_prev = false;
+  long slots = 0, slots_lost = 0, lost_run = 0, lost_run_max = 0;  long second_done = 0, second_err = 0, second_ops = 0; bool second_busy = false; bool second_is_read = false; uint32_t second_addr = 0; uint8_t second_want = 0; bool tdone_prev = false;
   long secs_issued = 0;
   unsigned ph = 7; long tcount = 0; long tick_t0_edge = 0;   // the sd clock index of the machine edge that started tick 0 of the current T-state
   // cycle state
   int cyc_len = 0, cyc_row = 0; int cyc_type = 0; /* 0 fetch(RAM read) 1 memread 2 memwrite 3 ROM fetch */ long pause = 0; bool want_rd = false, want_wr = false;
-  uint16_t req_addr = 0; uint8_t req_data = 0; uint8_t expect = 0; bool expect_valid = false; bool req_is_ram = true;
+  uint16_t req_addr = 0; uint8_t req_data = 0; bool req_is_ram = true;
   uint8_t expect_chk = 0; bool chk = false;
   uint16_t cl_base = 0x8000 + (rnd() & 0x7F00);       // the cluster window (256 bytes)
   long plant_off = -1; if (plant >= 0) { plant_off = (cl_base - 0x8000) + (plant & 0xFF); m->fault_en = 1; m->fault_addr = (uint32_t)(plant_off >> 2); m->fault_mask = 1u << (8 * (plant_off & 3)); m->eval(); }
   bool in_mrst = false; bool started = false; long start_t = 0; long wr_t_last = -100;
-  long total_sd = 0; long after_ready_sd = 0;
-  // initial: run until the first machine edge (ph 7 -> 0 on the first one)
+  long total_sd = 0;  // initial: run until the first machine edge (ph 7 -> 0 on the first one)
   const long LIMIT = 400000000L;
   bool run_released = false; long machine_edges = 0;
   while (c.sd_clocks < LIMIT) {

@@ -302,11 +302,11 @@ if (part === 'video') {
     if (V.bad !== 0) bad('bad tokens ' + V.bad);
     if (V.next < 300 || V.prev < 300) bad('line buffer margin ' + V.next + ' / ' + V.prev + ' clocks, want over 300');
     V.frames.forEach((f, i) => {
-      if (i === 0 || (plant && i >= 2)) { if (f.syncerrors > 4) bad('frame ' + i + ': ' + f.syncerrors + ' sync errors (at most 4 after a load)'); }
+      if (i === 0 || (plant && (i === 2 || i === 3))) { if (f.syncerrors > 4) bad('frame ' + i + ': ' + f.syncerrors + ' sync errors (at most 4 after a load)'); }
       else if (f.syncerrors !== 0) bad('frame ' + i + ': ' + f.syncerrors + ' sync errors, first at raster position ' + f.first);
       if (V.diff1[i] !== 0) bad('frame ' + i + ': ' + V.diff1[i] + ' pixels differ outside row 0');
       if (i > 0 && !(plant && i === 3) && V.diff[i] !== 0) bad('frame ' + i + ': ' + V.diff[i] + ' pixels differ');
-      if (i > 0 && !(plant && i >= 2) && f.length !== FT && f.length !== -1) bad('frame ' + i + ' has ' + f.length + ' clocks, want ' + FT);
+      if (i > 0 && !(plant && (i === 2 || i === 3)) && f.length !== FT && f.length !== -1) bad('frame ' + i + ' has ' + f.length + ' clocks, want ' + FT);
     });
     return ok;
   };
@@ -329,6 +329,15 @@ if (part === 'video') {
     if (R5.dropped !== 1 || R5.slip !== 0) fail('1 edge dropped: dropped ' + R5.dropped + ', SLIP ' + R5.slip + ', want 1 and 0');
     else console.log('1 edge dropped in frame 2: SLIP 0 (inside the 4-clock tolerance), every frame equal; the mark came at counter ' + R5.mkMin + '-' + R5.mkMax);
   }
+  // 4. a machine reset in frame 2 (the dev reset frame): the machine restarts, the doubler loads its raster again from the next mark and does not count it: SLIP 0; the last frames are whole again
+  { const R6 = runVideo('v-reset', 'boot', 6, ['--reset', '2']);
+    if (R6) {
+      const nf = R6.frames.length, last = R6.frames[nf - 1], prev = R6.frames[nf - 2];
+      if (R6.bad !== 0) fail('machine reset in frame 2: bad tokens ' + R6.bad);
+      else if (R6.slip !== 0) fail('machine reset in frame 2: SLIP ' + R6.slip + ', want 0 (a reset is not a slip)');
+      else if (nf < 5 || !prev.whole || prev.syncerrors !== 0 || prev.length !== FT) fail('machine reset in frame 2: the frames after it are not whole and exact (' + R6.frames.map((f) => f.length + '/' + f.syncerrors).join(' ') + ')');
+      else console.log('machine reset in frame 2: SLIP 0, ' + nf + ' frames, lengths ' + R6.frames.map((f) => f.length).join('/') + ', sync errors ' + R6.frames.map((f) => f.syncerrors).join('/'));
+    } }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
 console.log((failed ? 'FAILED ' + failed : 'PASSED') + ' (' + part + ', ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');

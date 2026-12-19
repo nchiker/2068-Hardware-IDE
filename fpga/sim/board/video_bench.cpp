@@ -3,6 +3,7 @@
 // as clk, its rising edge at PIX_PHASE / 32 of the machine period after clk's; --pix-phase N, N = 0..31: 12 is 3/8, 28 is 7/8). The bench reads only the TMDS words, as a monitor would (as tp_bench):
 // control tokens give the syncs (blue: c0 = hsync level, c1 = vsync level), data tokens give the colours. A DVI frame starts at the first data clock after a vsync pulse.
 // --drop F,N: from 200000 clk_pix clocks after the vsync fall that precedes picture F (picture F's lines come 34 lines after it), N rising edges of clk_pix are left out (the planted fault: the raster counters fall N clocks behind).
+// --reset F: as --drop, but the machine's reset (rst, which the doubler gets as mrst) is held for 300 machine clocks (the machine restarts; a dev reset frame).
 // Output: a .dvi file next to the other outputs (640 x 480 x 3 bytes a complete DVI frame, RGB) and lines "VIDEO key value" on stdout.
 #include <vector>
 #include <algorithm>
@@ -11,7 +12,7 @@
 #include <cstdlib>
 #include <string>
 
-static int machEdge = 0, pixPhase = 0, dropFrame = -1, dropLen = 0;
+static int machEdge = 0, pixPhase = 0, dropFrame = -1, dropLen = 0, resetFrame = -1, resetLeft = 0; static bool resetDone = false;
 static long gt = 0;                         // time of the last machine rising edge, in 1/32 of a machine period
 static int prevclk = 0; static bool pixLevel = false, wantPrev = false;
 static std::vector<uint8_t> ctlv;           // one byte per sampled clk_pix clock: bit 0 data (de), bit 1 hsync level, bit 2 vsync level
@@ -65,6 +66,8 @@ static void ev() {
   bool rising = top->clk && !prevclk; prevclk = top->clk;
   if (!rising) { top->eval(); return; }
   gt += 32;
+  if (resetFrame >= 0 && !resetDone && !vsFalls.empty() && (long)vsFalls.size() == resetFrame && (long)ctlv.size() - vsFalls.back() >= 200000) { resetDone = true; resetLeft = 300; top->rst = 1; if (getenv("VIDEO_DEBUG")) fprintf(stderr, "reset at machine clock %ld\n", gt / 32); }
+  else if (resetLeft > 0 && --resetLeft == 0) top->rst = 0;
   std::vector<int> ts; for (int t = 0; t < 32; t += 4) ts.push_back(t);
   ts.push_back(pixPhase); ts.push_back((pixPhase + 16) % 32);
   std::sort(ts.begin(), ts.end()); ts.erase(std::unique(ts.begin(), ts.end()), ts.end());
@@ -85,6 +88,7 @@ static void ev() {
 static int video_option(const std::string &a, int &i, int argc, char **argv) {     // 1 if the option was taken
   if (a == "--mach-edge" && i + 1 < argc) { machEdge = atoi(argv[++i]); return 1; }
   if (a == "--pix-phase" && i + 1 < argc) { pixPhase = atoi(argv[++i]) & 31; return 1; }
+  if (a == "--reset" && i + 1 < argc) { resetFrame = atoi(argv[++i]); return 1; }
   if (a == "--drop" && i + 1 < argc) { if (sscanf(argv[++i], "%d,%d", &dropFrame, &dropLen) != 2) return 0; dropLeft = dropLen; return 1; }
   return 0;
 }

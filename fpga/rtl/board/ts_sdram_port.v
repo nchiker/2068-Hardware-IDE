@@ -7,7 +7,7 @@
 // they are valid in; the SDRAM side takes a request on the first SDRAM clock that sees the register change; the byte of a CPU read comes back in rd_q (SDRAM domain, changes only when a CPU read
 // completes) and ram_q (machine domain) loads it at the edge that starts phase 6 and holds it. No synchroniser: the clocks are related and Gowin times each such path at one SDRAM clock.
 // Timeline of a CPU read, in SDRAM clocks counted from the edge that starts its tick 0 (phase 0): request register set at 4, taken (c_pend) at 5, job taken (go) at 6, ACTIVE at the pins after 7,
-// READ after 10, byte in rd_q at 15, in ram_q at 24 (loaded at the edge that starts phase 6). A CPU write: ext_wr is valid in tick 6 (clocks 24-28), registered at 28, taken at 29, go at 30, the job runs to 41.
+// READ after 10, byte in rd_q at 16, in ram_q at 24 (loaded at the edge that starts phase 6). A CPU write: ext_wr is valid in tick 6 (clocks 24-28), registered at 28, taken at 29, go at 30, the job runs to 41.
 // Slot rule (F-46): a non-CPU job (a refresh, the second user's access) is started only at a slot, one per T-state: the machine register slot_m is high for tick 2 (set at clock 8), the SDRAM side
 // sees it at clock 9 and can go at clock 10, if the engine is idle then (otherwise the slot is lost); refresh comes first, then the second user. A CPU job waits for nothing at 1x: a read job
 // (go at 6) is over at 18, a write job (go at 30) at 42 = clock 10 of the next T-state, which is just free for the next slot (go at 10); reads are at least 3 T-states apart.
@@ -15,7 +15,7 @@
 // Second user: set t_req for one machine clock with t_we, t_addr and t_wdata stable (not again until t_done has toggled); t_done toggles when the access has been taken; for a read t_q holds the byte then.
 // Reset: rst_sd_n (a machine-domain register, F-43) holds the SDRAM side in reset and is used by it directly.
 // Counters for the report (part 6): cnt_rd, cnt_wr (CPU reads and writes of RAM), cnt_ref (refresh jobs), gap_max (longest gap between two refresh commands, in SDRAM clocks, since gap_clr),
-// late_cnt (CPU reads whose byte was not in rd_q when ram_q loaded it), slot_lost_run (the longest run of slots lost since reset, bench figure).
+// late_cnt (CPU reads whose byte was not in rd_q when ram_q loaded it). (The longest run of lost slots is a bench figure, from dbg_slot and dbg_slot_lost; there is no output for it.)
 // FPGA: the controller's registers and a few dozen more for the port. Guess 350 to 600 cells with the controller.
 module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,

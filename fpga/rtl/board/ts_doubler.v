@@ -4,14 +4,15 @@
 // vertical 480 / 10 / 2 / 32, both syncs negative. DVI lines 2k and 2k+1 show machine line 16+k, from half k[0] (= vc[1]). Every machine line is shown twice (the doubler).
 // The only control signal that crosses: the frame mark, a level in clk_mach that toggles at machine line 17, column 0, through two registers into clk_pix and an edge detect. The first mark after run
 // goes high loads the raster counters to (MK_HC + 1, 0) (in the cycle of the mark's pulse they should read (MK_HC, 0): the crossing takes 2 or 3 clk_pix clocks from the mark); every later mark is
-// compared with the counters, and a difference of more than 4 clocks adds 1 to SLIP and loads them again. Nothing goes back. With run low the raster is held at (0, 0) and the output is blank.
+// compared with the counters, and a difference of more than 4 clocks adds 1 to SLIP and loads them again. A machine reset (mrst, a level in clk_mach, through two registers) clears synced, so the next mark loads
+// the raster again without counting (the machine's video counters restart in a reset, so the mark comes at another time). mrst is the machine's reset only (the 1 ms reset, S1, dev frame 81), not its holds. Nothing goes back. With run low the raster is held at (0, 0) and the output is blank.
 // Colours: the simulator's PALETTE (core/scld.js) from out/fpga/palette.hex (fpga/gen-board.mjs), 16 x 24 bits, read at build time. TMDS words by ts_tmds (blue carries the syncs, F1b's test pattern's order).
 // Latency of the output: counters to ts_tmds inputs 2 clocks, plus 1 for the encoders.
 // Probes (bench only; they cost nothing): lb_we/lb_wa the write applied at the next clk_mach edge, lb_re/lb_ra the read applied at the next clk_pix edge, mk_pulse and pos_hc the counter in the mark's cycle.
 // FPGA: one block RAM, two 12-bit counters with a compare, the palette (16 x 24 bits, logic), three encoders. Guess 300 to 500 cells.
 module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3)(
   input clk_mach, input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c,
-  input clk_pix, input run,
+  input clk_pix, input run, input mrst,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output reg [7:0] slip,
   output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc);
   localparam HA = 640, HF = 56, HS = 96, HB = 104, VA = 480, VF = 10, VS = 2, VB = 32, HT = HA + HF + HS + HB, VT = VA + VF + VS + VB;
@@ -26,15 +27,16 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3)(
   end
   assign lb_we = we_r; assign lb_wa = wa_r;
   // ---- clk_pix: the crossing, the counters, the read port
-  reg [1:0] run_s = 2'b00, mk_s = 2'b00; reg mk_d = 1'b0;
+  reg [1:0] run_s = 2'b00, mk_s = 2'b00, mr_s = 2'b00; reg mk_d = 1'b0;
   reg synced = 1'b0; reg [11:0] hc = 12'd0, vc = 12'd0;
-  wire runp = run_s[1];
+  wire runp = run_s[1], mrp = mr_s[1];
   assign mk_pulse = mk_s[1] ^ mk_d;
   assign pos_hc = hc;
   wire near = (vc == 12'd0 && hc <= MK_HC + 12'd4) || (vc == VT - 1 && hc + 12'd4 >= HT + MK_HC);   // within 4 clocks of (MK_HC, 0), either side of the frame's wrap
   always @(posedge clk_pix) begin
-    run_s <= {run_s[0], run}; mk_s <= {mk_s[0], mark}; mk_d <= mk_s[1];
+    run_s <= {run_s[0], run}; mr_s <= {mr_s[0], mrst}; mk_s <= {mk_s[0], mark}; mk_d <= mk_s[1];
     if (!runp) begin hc <= 12'd0; vc <= 12'd0; synced <= 1'b0; slip <= 8'd0; end
+    else if (mrp) begin hc <= 12'd0; vc <= 12'd0; synced <= 1'b0; end      // a machine reset: the video counters restart, so the next mark loads the raster again, not counted as a slip
     else if (mk_pulse && (!synced || !near)) begin
       hc <= MK_HC + 12'd1; vc <= 12'd0; synced <= 1'b1;
       if (synced) slip <= (slip == 8'd255) ? slip : slip + 8'd1;
