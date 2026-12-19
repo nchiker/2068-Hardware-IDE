@@ -41,7 +41,7 @@ const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/scre
 const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
 const MACHINE = [...CORE, ...STOCK];
-const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
+const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
@@ -261,10 +261,10 @@ const TESTS = {
   'fpga-stock-contend': test(STOCK_HDL, ['contend'], 'fpga-stock'),
   'fpga-stock-int': test(STOCK_HDL, ['int'], 'fpga-stock'),
   'fpga-stock-keys': test(STOCK_HDL, ['keys'], 'fpga-stock'),
-  'fpga-stock-ay': test([...STOCK_HDL, 'fpga/vendor/jt49', 'fpga/sim/ay'], ['ay'], 'fpga-stock'),
+  'fpga-stock-ay': test([...STOCK_HDL, 'fpga/sim/ay'], ['ay'], 'fpga-stock'),
   // F4 step end (slow, run once by name under the heavy lock): 300 frames of boot, and three programs from tests/programs, all from the HDL; rows, RAM and every picture.
-  'fpga-stock-boot': stepEnd(test([...STOCK_HDL, 'fpga/vendor/jt49'])),
-  'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'fpga/vendor/jt49', 'tests/programs'])),
+  'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
+  'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

@@ -49,7 +49,7 @@ One GPL file set is in this repo: JT49 (below, GPL-3.0 or later, `fpga/vendor/jt
 
 ### JT49 (AY-3-8910 / YM2149 sound chip), vendored in `fpga/vendor/jt49/`
 
-Jose Tejada Gomez, JT49, GPL-3.0 or later; jotego/jt49 commit `947e2e1` (2026-11-09), six files verbatim, each with its own GPL header, and upstream's `LICENSE` (`fpga/vendor/jt49/SOURCE.md`). Used behind our own `fpga/rtl/stock/ts_ay.v` (MIT). The owner confirmed the GPL-3.0 use on 2026-12-19 (F-19). A bitstream that includes it goes out with its full source.
+Jose Tejada Gomez, JT49, GPL-3.0 or later; jotego/jt49 commit `947e2e1` (2026-11-09), six files verbatim, each with its own GPL header, plus one patch (`fpga/vendor/jt49/patches/0001-eg-16-levels.patch`, F-40: a 16-level envelope as the AY-3-8912, with a dated notice of modification in the patched file), and upstream's `LICENSE` (`fpga/vendor/jt49/SOURCE.md`). Used behind our own `fpga/rtl/stock/ts_ay.v` (MIT). The owner confirmed the GPL-3.0 use on 2026-12-19 (F-19). A bitstream that includes it goes out with its full source.
 
 ### T80 (Z80 core), vendored in `fpga/vendor/t80/`
 

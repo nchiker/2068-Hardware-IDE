@@ -23,6 +23,7 @@ was run for this table.
 | Reading `$FF` | only implied by sample code | last write | last write ("TODO: check") | last write, normally | last write | measured (values `$00`, `$80`) |
 | Floating bus | not found | none (`$FF`) | none | none | none | emulator consensus |
 | AY clock | 14.112 / 8 = 1.764 MHz | 1.764 | 1.764 | 1.7734 | 1.764 | documented |
+| AY envelope | 16 levels, 256 x EP AY clocks a period (TM 2.1.6: 16-level D/A; the period is datasheet arithmetic) | - | - | - | 16 steps of 16 x EP clocks in `ay.js`; the FPGA's JT49 (32 steps, a YM2149) is cut to 16 by one patch (F-40) and matches `ay.js` sample for sample at EP 4 | documented (levels); computed (timing) |
 | AY ports, joystick | `$F5`, `$F6`; joysticks on register 14, A8/A9 pick the stick | same | same | joystick not found (from notes) | per manual | documented |
 
 ## Measured on a real TS2068 (2026-11-28)

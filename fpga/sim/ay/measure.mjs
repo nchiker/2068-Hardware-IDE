@@ -3,10 +3,11 @@
 "use strict";
 import { spawnSync } from 'node:child_process';
 import { createAy, ayWriteReg, ayRunSilent } from '../../../core/tsrun/ay.js';
-import { AY_BENCH } from './build.mjs';
+import { ayBench } from './build.mjs';
 
-export const hdlSamples = (n, writes) => {
-  const r = spawnSync(AY_BENCH, [String(n), ...writes.map(([r, v]) => r.toString(16) + '=' + v.toString(16))], { encoding: 'utf8' });
+// `patched: false` runs the bench built without the F-40 patch (out/fpga/ay-unpatched/): only the planted check uses it.
+export const hdlSamples = (n, writes, patched = true) => {
+  const r = spawnSync(ayBench(patched), [String(n), ...writes.map(([r, v]) => r.toString(16) + '=' + v.toString(16))], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error('ay_bench: ' + r.stdout + r.stderr);
   return r.stdout.trim().split(/\s+/).map(Number);
 };
@@ -43,9 +44,9 @@ export function noise(np) {
   return { np, found, agree, total, bits: bits.length };
 }
 // the envelope with channel A on it: the run-length list of the levels over (at least) 2 periods; steps per period; the period in ticks
-export function envelope(ep, shape, ticks = 70 * ep + 40) {
+export function envelope(ep, shape, ticks = 70 * ep + 40, patched = true) {
   const w = [[7, 0x3F], [0xB, ep & 255], [0xC, ep >> 8], [8, 0x10], [0xD, shape]];
-  const h = hdlSamples(ticks, w), j = jsSamples(ticks, w).env;
+  const h = hdlSamples(ticks, w, patched), j = jsSamples(ticks, w).env;
   return { ep, shape, hdl: h, js: j };
 }
 
@@ -56,8 +57,8 @@ export function volumes() {
   return { hdl: h, js: j };
 }
 // The envelope: the length in ticks of one step (the median run among the high levels, where JT49's table has distinct values), the steps in a period, and the period (the restart of shape 8, a repeating decay)
-export function stepInfo(ep) {
-  const p = 32 * ep, e = envelope(ep, 8, 6 * p + 40), lens = (a) => runs(a.slice(2 * p, 4 * p)).filter((r) => r[0] >= 20 || r[0] <= 15 && a === e.js).map((r) => r[1]).sort((x, y) => x - y);
+export function stepInfo(ep, patched = true) {
+  const p = 32 * ep, e = envelope(ep, 8, 6 * p + 40, patched);
   const hr = runs(e.hdl.slice(2 * p, 4 * p)).filter((r) => r[0] >= 20).map((r) => r[1]).sort((x, y) => x - y), jr = runs(e.js.slice(2 * p, 4 * p)).slice(1, -1).map((r) => r[1]).sort((x, y) => x - y);
   const hStep = hr[Math.floor(hr.length / 2)], jStep = jr[Math.floor(jr.length / 2)];
   let restarts = []; for (let i = 2 * p; i < 5 * p; i++) if (e.hdl[i] === 255 && e.hdl[i - 1] < 255) restarts.push(i);
@@ -69,4 +70,17 @@ export function shapes() {
   const res = [];
   for (let s = 0; s < 16; s++) { const e = envelope(1, s); res.push({ shape: s, hdl: signature(e.hdl.slice(3, 140)), js: signature(e.js.slice(3, 140)) }); }
   return res;
+}
+
+// The exact check of F-40: JT49's sound for the envelope against ay.js's level through JT49's volume table at COMP 0 (jt49_exp, index {L, L[3]}), sample for sample over two periods from the second step on,
+// at one fixed lag of 0 to 7 ticks (JT49's envelope divider is not reset by a register 13 write, ay.js's counter is: the first step's length is not the chip's, U). The shape, EP 4: a step is 8 ticks.
+export const LEVEL_SOUND = [0, 1, 2, 3, 4, 6, 9, 13, 22, 31, 45, 63, 90, 127, 180, 255];
+export function exact(shape, ep = 4, patched = true) {
+  const step = 2 * ep, period = 32 * ep, e = envelope(ep, shape, 6 * period + 40, patched), want = e.js.map((l) => LEVEL_SOUND[l]);
+  const lags = [];
+  for (let lag = 0; lag < step; lag++) {
+    let ok = true; for (let i = step; i < step + 2 * period && ok; i++) if (e.hdl[i + lag] !== want[i]) ok = false;
+    if (ok) lags.push(lag);
+  }
+  return { shape, ep, lags, lag: lags.length ? lags[0] : null };
 }

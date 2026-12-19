@@ -192,7 +192,7 @@ if (part === 'int') {
     else console.log('int-mix: 19 acknowledges on both sides, K5 = 19');
     // 4. planted: frame 3's request held off for its first T: found at that frame's first row, kind int
     const h = headerOf(im.js), row = (3 * h.frameTicks + h.firstFrameStart - h.startTick) / 8;
-    const p = go('i-plant', 'int-mix', 20, [...hdlInt, '--plant-int', '3']);
+    const p = go('i-plant', 'int-mix', 6, [...hdlInt, '--plant-int', '3']);     // 6 frames are enough: the plant is in frame 3 and the compare stops there (the unit's time, F4 end review)
     if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'int' || p.result.row !== row) fail('planted interrupt (frame 3): expected exit 1, kind int at row ' + row + '; got ' + (p.result ? p.result.kind + ' row ' + p.result.row + ' exit ' + exitCodeOf(p.result) : 'no result'));
     else console.log('planted interrupt (frame 3 held off for its first T): found at row ' + p.result.row + ', kind ' + p.result.kind);
   }
@@ -211,7 +211,7 @@ if (part === 'int') {
       const [fr, t] = eis[i] < 0 ? [-1, -1] : vt(eis[i]);
       if (t !== c.x || fr !== lastFrame + 1) bad.push('case ' + i + ': EI at frame ' + fr + ' T ' + t + ', planned frame ' + (lastFrame + 1) + ' T ' + c.x);
       else {
-        const inWin = ackIn(fr).filter((x) => x >= t), taken = c.x + 8 < 32 || (c.halt && c.x < 32), wantHere = c.x + 8 <= 31;
+        const inWin = ackIn(fr).filter((x) => x >= t), wantHere = c.x + 8 <= 31;
         if (wantHere !== (inWin.length === 1) || (!wantHere && inWin.length)) bad.push('case ' + i + ' (T ' + c.x + '): ' + (inWin.length ? 'taken at T ' + inWin : 'not taken') + ', the window says ' + (wantHere ? 'taken' : 'not taken'));
       }
       lastFrame = fr;
@@ -308,12 +308,23 @@ if (part === 'ay') {
   for (const ep of [1, 16]) {
     const s = AYM.stepInfo(ep);
     if (s.hdlPeriodTicks !== s.expectedPeriodTicks) fail('envelope EP ' + ep + ': JT49 period ' + s.hdlPeriodTicks + ' ticks, datasheet 256 x EP clocks = ' + s.expectedPeriodTicks);
-    if (s.jsSteps !== 16 || s.hdlSteps !== 32) fail('envelope EP ' + ep + ': steps in a period JT49 ' + s.hdlSteps + ', ay.js ' + s.jsSteps + ' (the known difference is 32 against 16; this is something else)');
-    else console.log('envelope EP ' + ep + ': period ' + s.hdlPeriodTicks + ' ticks = 256 x EP AY clocks on both; KNOWN DIFFERENCE: JT49 takes ' + s.hdlSteps + ' steps of ' + s.hdlStepTicks + ' ticks, ay.js ' + s.jsSteps + ' of ' + s.jsStepTicks + ' (stuck page fpga/stuck/F4-1.md: Opus decides)');
+    if (s.hdlSteps !== 16 || s.jsSteps !== 16 || s.hdlStepTicks !== 2 * ep || s.jsStepTicks !== 2 * ep) fail('envelope EP ' + ep + ': JT49 ' + s.hdlSteps + ' steps of ' + s.hdlStepTicks + ' ticks, ay.js ' + s.jsSteps + ' of ' + s.jsStepTicks + ' (want 16 of ' + 2 * ep + ' on both: 16 x EP AY clocks, F-40)');
+    else console.log('envelope EP ' + ep + ': period ' + s.hdlPeriodTicks + ' ticks = 256 x EP AY clocks, 16 steps of ' + s.hdlStepTicks + ' ticks (2 x EP) on both JT49 (with the F-40 patch) and ay.js');
   }
   const bad = AYM.shapes().filter((s) => s.hdl !== s.js);
   if (bad.length) fail('envelope shapes whose direction pattern differs: ' + bad.map((s) => s.shape + ' JT49 "' + s.hdl + '" ay.js "' + s.js + '"').join('; '));
-  else console.log('envelope: all 16 shapes have the same pattern of rises, falls and holds in JT49 and ay.js (levels differ: 32 steps against 16)');
+  else console.log('envelope: all 16 shapes have the same pattern of rises, falls and holds in JT49 and ay.js');
+  // F-40: sample for sample, ay.js's level through JT49's table (COMP 0), EP 4, two periods from the second step on, at one fixed lag per shape
+  const ex = Array.from({ length: 16 }, (_, s) => AYM.exact(s, 4));
+  const noMatch = ex.filter((x) => x.lag === null);
+  if (noMatch.length) fail('envelope, sample for sample at EP 4: shapes ' + noMatch.map((x) => x.shape).join(', ') + ' differ from ay.js at every lag of 0-7 ticks');
+  else console.log('envelope, EP 4, all 16 shapes: JT49 equals ay.js sample for sample over two periods from the second step (lag in ticks per shape: ' + ex.map((x) => x.lag).join(' ') + ')');
+  // planted: a bench built without the patch must fail both checks (else they prove nothing)
+  await buildAyBench({ log: (m) => console.log(m), patched: false });
+  const plantSteps = [1, 16].map((ep) => AYM.stepInfo(ep, false)), plantExact = Array.from({ length: 16 }, (_, s) => AYM.exact(s, 4, false));
+  const stepsCaught = plantSteps.every((s) => s.hdlSteps === 32), exactCaught = plantExact.every((x) => x.lag === null);
+  if (!stepsCaught || !exactCaught) fail('planted: the bench without the patch was not caught (steps ' + plantSteps.map((s) => s.hdlSteps) + ', shapes matching ' + plantExact.filter((x) => x.lag !== null).length + ')');
+  else console.log('planted: the bench built without the patch fails both checks (' + plantSteps[0].hdlSteps + ' steps, 0 of 16 shapes equal)');
   const vol = AYM.volumes();
   console.log('volume curves (not compared, U against a real chip) JT49 ' + vol.hdl.map((x) => x.toFixed(3)).join(' ') + '\n  ay.js ' + vol.js.map((x) => x.toFixed(3)).join(' '));
 }
