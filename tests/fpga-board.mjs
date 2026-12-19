@@ -416,6 +416,7 @@ if (part === 'keys') {
   // 1. every usage with no modifier, with Shift, with Ctrl; six keys at once; modifiers alone; release
   { const cases = [];
     for (const u of usages) for (const mods of [0, 0x02, 0x01]) cases.push([mods, [u]]);
+    for (const u of [0x84, 0x9E, 0xE1, 0xFF]) for (const mods of [0, 0x02]) cases.push([mods, [u]]);   // usages with bit 7 set press nothing (no alias onto 0 to 127)
     for (const mods of [0x20, 0x10, 0x04, 0x40, 0x03, 0x22]) cases.push([mods, []]);
     for (const mods of [0x04, 0x20]) cases.push([mods, [4]]);
     for (let i = 0; i < 60; i++) { const n = 1 + rnd(6); cases.push([[0, 0x02, 0x01, 0x20, 0x10, 0x22, 0x04][rnd(7)], Array.from({ length: n }, () => usages[rnd(usages.length)])]); }
@@ -424,7 +425,7 @@ if (part === 'keys') {
     const r = bench('table', lines); let bad = 0;
     if (r.status !== 0 || r.qs.length !== cases.length) fail('table: bench exit ' + r.status + ', ' + r.qs.length + ' of ' + cases.length + ' readings');
     else cases.forEach(([mods, us], i) => { const want = hex10(maskOf(keysFrom(table, mods, us))); if (r.qs[i].keys !== want) { if (bad++ < 5) fail('table: mods ' + mods.toString(16) + ' usages ' + us.join(',') + ': keys ' + r.qs[i].keys + ', want ' + want); } });
-    if (!bad && r.qs.length) console.log('table: ' + cases.length + ' frames (every usage with no modifier, Shift, Ctrl; modifiers alone; 60 random frames of up to six keys; release) all equal to the generated reference; HID ' + r.qs[r.qs.length - 1].hid + ' err ' + r.qs[r.qs.length - 1].err);
+    if (!bad && r.qs.length) console.log('table: ' + cases.length + ' frames (every usage with no modifier, Shift, Ctrl; usages 128 and above press nothing; modifiers alone; 60 random frames of up to six keys; release) all equal to the generated reference; HID ' + r.qs[r.qs.length - 1].hid + ' err ' + r.qs[r.qs.length - 1].err);
   }
   // 2. both pins at once: keys_n is the AND (the down sets are or-ed); a frame is never mixed across pins
   { const A = kbFrame(0x02, [4, 5]), B = kbFrame(0x01, [0x1E]), want = (m1, u1, m2, u2) => hex10(maskOf(keysFrom(table, m1, u1)) | maskOf(keysFrom(table, m2, u2)));

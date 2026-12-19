@@ -20,7 +20,7 @@ module ts_hidkeys #(parameter KEYS_FILE = "out/fpga/keys.hex", CS = 0, SS = 36)(
         src <= !pend0; f <= pend0 ? f0 : f1; if (pend0) pend0 <= 1'b0; else pend1 <= 1'b0;
         down <= 40'd0; ch <= 1'b0; anyu <= 1'b0; u <= 3'd0; st <= LOOK;
       end
-      LOOK: begin e <= tab[{ctrl, shift, usage[6:0]}]; st <= APPLY; end
+      LOOK: begin e <= usage[7] ? 16'd0 : tab[{ctrl, shift, usage[6:0]}]; st <= APPLY; end   // usages 128 and above are ignored (they would alias onto 0 to 127)
       APPLY: begin
         if (usage != 8'd0) anyu <= 1'b1;
         if (e[6]) down[idx(e[5:0])] <= 1'b1;

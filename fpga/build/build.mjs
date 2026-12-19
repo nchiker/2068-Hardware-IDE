@@ -54,8 +54,10 @@ if (TS) {
   for (const f of ['ts_rom24k.v', 'ts_doubler.v', 'ts_report.v', 'ts_hidkeys.v', 'ts_keys.v', 'ts_readback.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
-  // the report's first line shows the commit the build was made from (8 hex digits; a dirty tree is not marked)
-  { const g = spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(); if (/^[0-9a-f]{8}$/.test(g)) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define TS_GIT 32\'h' + g + '\n' + readFileSync(p, 'utf8')); } }
+  // the report's first line shows the commit the build was made from: 7 hex digits of HEAD, then one digit that is 0 for a clean tree and F for a dirty one
+  // (changes not committed, so the commit is the parent of what was built; a build from a clean tree ends in 0)
+  { const g = spawnSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(), s = spawnSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+    if (/^[0-9a-f]{7}$/.test(g)) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define TS_GIT 32\'h' + g + (s ? 'F' : '0') + '\n' + readFileSync(p, 'utf8')); } }
 }
 if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
 if (ELVDS) {

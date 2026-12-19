@@ -81,8 +81,8 @@ export function keysFrom(table, modifiers, usages) {
   const down = new Set(); let character = false, any = false;
   const add = (k) => down.add(k.row + ',' + k.bit);
   for (const u of usages) {
-    if (!u) continue;
-    const e = table[ctrl * 256 + shift * 128 + (u & 127)];
+    if (!u || (u & 128)) continue;   // usage 0 is no key; 128 and above are not on the table (they would alias onto 0 to 127)
+    const e = table[ctrl * 256 + shift * 128 + u];
     if (e & 0x40) { add(keyOfCode(e & 0x7F)); any = true; }
     if (e & 0x4000) add(keyOfCode((e >> 8) & 0x7F));
     if (e & 0x80) character = true;
