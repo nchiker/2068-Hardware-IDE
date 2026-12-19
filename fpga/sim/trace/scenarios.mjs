@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -46,7 +46,8 @@ export function createScenario(name) {
   return counted(setUp(name));
 }
 function setUp(name) {
-  const m = createMachine({ homeRom, exRom });
+  // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
+  const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
   if (name === 'boot') return m;
   if (name === 'int-mix') {
     poke(m, 0x6000, INT_MIX_LOOP);
@@ -75,6 +76,7 @@ function setUp(name) {
   if (name === 'paging') return pagingSetup(m);
   if (name === 'modes') return modesSetup(m);
   if (name === 'raster') return rasterSetup(m);
+  if (name === 'contend') return contendSetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
 }
 
@@ -204,3 +206,45 @@ function rasterSetup(m) {
   return m;
 }
 const RASTER_B = 6, RASTER_NOPS = 0;
+
+// ---- contend (F4_BRIEF.md 6.5): a loop of about 400 T that is free-running (no synchronising: the pass length drifts against the beam, so every access meets every phase of the
+// pattern). Code is at $8000 (not delayed); SP = $6200 and I = $40 (the pushes, the pops and the vector read are in the delayed area). A pass has: a read and a write, INC (HL),
+// PUSH/POP, EX (SP),HL, LDIR, a CALL into a copy at $6000 with NOP, LD B,n, DJNZ and JR run from the delayed area, IN and OUT with high bytes $40, $7F and $80 ($FE), an odd
+// port, LD SP,HL and INC SP / DEC SP (I = $40: the IR idle cycles). The frame interrupts: frame 1 is IM 2 (vector at $40FF: the handler at $9000 switches to IM 1), frame 2 is
+// IM 1 (the ROM's routine at $0038, IY = $5C3A), both taken with SP = $6200 and I = $40.
+const CONTEND_IRQ_HOLD = 60000, CONTEND_EI = [7, 12];
+registerScenario('contend', { irqHold: CONTEND_IRQ_HOLD });
+function contendSetup(m) {
+  poke(m, 0x40FF, [0x00, 0x90]);                   // the IM 2 vector (the bus value is $FF)
+  poke(m, 0x9000, [0xED, 0x56, 0xED, 0x4D]);       // IM 1; RETI (no EI: the next one is IM 1)
+  poke(m, 0x6040, [0xC9]);                          // RET (the CALL section: the push and the pop in the area)
+  poke(m, 0x6100, [1, 2, 3, 4, 5, 6, 7, 8]);
+  const sections = [
+    [Z.ldANN(0x6100)], [Z.ldNNA(0x6101)], [Z.ldHL(0x6100), [0x34]],                       // LD A,($6100); LD ($6101),A; INC (HL)
+    [Z.ldBC(0x1234), [0xC5, 0xC1]], [Z.ldHL(0x1234), [0xE3, 0xE3]],                            // PUSH BC; POP BC; EX (SP),HL twice (SP in the area)
+    [Z.ldHL(0x6100), Z.ldDE(0x6110), Z.ldBC(3), Z.ldir],                                       // LDIR inside the area
+    [[0xCD, 0x40, 0x60]],                                                                      // CALL $6040: the push and the pop in the area
+    { pre: [[0x21], { word: 'back' }, [0xE5]], body: [[0xC3, 0x00, 0x60], 'back:'] },                                                             // JP $6000: the block there runs from the area (fetch right after an uncontended stretch, DJNZ, JR) and jumps back
+    [Z.ldA(0x40), Z.inAN(0xFE)], [Z.ldA(0x7F), Z.inAN(0xFE)], [Z.ldA(0x80), Z.inAN(0xFE)],     // IN A,(n), high bytes $40, $7F, $80
+    [Z.ldBC(0x40FE), [0xED, 0x78]], [Z.ldBC(0x7FFE), [0xED, 0x79]], [Z.ldBC(0x80FE), [0xED, 0x79]],   // IN A,(C); OUT (C),A with B = $40, $7F, $80
+    [Z.ldBC(0x40FD), [0xED, 0x78]], [Z.ldBC(0x7FF5), [0xED, 0x78]], [Z.ldBC(0x80FD), [0xED, 0x78]],   // an odd port, high byte delayed and not
+    [Z.ldA(0x41), Z.outNA(0xFE)], [Z.ldA(0x80), Z.outNA(0xFE)], [Z.ldA(0xC1), Z.outNA(0xFE)], [Z.ldBC(0xFFFE), [0xED, 0x79]], [Z.ldBC(0x00FE), [0xED, 0x79]],   // the ULA wait alone (the high byte outside the area)                                // OUT (n),A, high bytes $41 and $80
+    [Z.ldHL(0x6200), [0xF9]], [[0x33, 0x3B]],                                                  // LD SP,HL; INC SP; DEC SP (I = $40: the IR idle cycles)
+  ];
+  const pass = [Z.ldSP(0x6200)];
+  // each section is repeated 8 times with 0 to 7 LD A,0 (7 T each) before it: the arrival phase moves by one step each time, whatever the aligned state the last stop left
+  let uniq = 0;
+  const fix = (x) => (x === 'back:' ? 'back' + (uniq++) + ':' : x && x.word === 'back' ? { word: 'back' + uniq } : x);
+  for (const s of sections) for (let j = 0; j < 8; j++) {
+    const pre = Array.isArray(s) ? [] : s.pre, body = Array.isArray(s) ? s : s.body;       // pre: before the pad (the PUSH of the return address, which a pad after it would not move)
+    pass.push(...pre.map(fix), ...Array.from({ length: j }, () => Z.ldA(0)), ...body.map(fix), Z.ldSP(0x6200));
+  }
+  // the end of a pass: the interrupts are off all the time, except at the end of pass CONTEND_EI[0] (frame 1, IM 2) and CONTEND_EI[1] (frame 2, IM 1), where EI; NOP lets the request
+  // (up from the start of the frame) be taken at that moment, in the lines where the stops are, with SP = $6200 and I = $40: the pushes and the IM 2 vector read are in the delayed area
+  const tail = [Z.ldANN(0xA000), Z.incA, Z.ldNNA(0xA000), Z.cpN(CONTEND_EI[0]), { jr: 'z', to: 'mark' }, Z.cpN(CONTEND_EI[1]), { jr: 'nz', to: 'skip' }, 'mark:', Z.ldBn(10), 'wait:', { djnz: 'wait' }, Z.ei, Z.nop, Z.di, 'skip:'];
+  const { bytes } = assemble(0x8000, ['loop:', ...pass, ...tail, { jp: 'loop' }]);
+  poke(m, 0x8000, bytes);
+  poke(m, 0x6000, [0x00, 0x06, 0x03, 0x10, 0xFE, 0x18, 0x00, 0xC9]);   // NOP; LD B,3; DJNZ $; JR +0; RET (to the address pushed before the JP)
+  setState(m, { pc: 0x8000, sp: 0x6200, im: 2, i: 0x40, iy: 0x5C3A });
+  return m;
+}

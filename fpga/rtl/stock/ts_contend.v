@@ -1,11 +1,18 @@
-// ts_contend: the CPU's clock enable. Remembers what the last non-stop row was (for the port cycle and, from part 3, the contention rule), and says
-// whether the clock edge at the end of this T-state is given or held back. A held edge makes the next row a stop row: T80 keeps its outputs.
-// Part 1: the stop comes from the bench (stop_ov); the point rule of F-26 is added in part 3.
-// FPGA: a 3-bit counter, three flags and a few gates; about 20 cells before the point rule (guess).
+// ts_contend: the CPU's clock enable and the contention rule (F4_BRIEF.md part 3, F-25, F-26). The SCLD stops the CPU's clock after the T-state that causes the stop:
+// at the end of a non-stop row that is a point (below) the clock edge is held back for N T-states; each held edge makes the next row a stop row, in which T80 keeps the
+// outputs of the point row. While a stop runs the rule is not looked at again.
+// A non-stop row is a point when
+//   1. its address is in $4000-$7FFF (whatever is paged there: the delay is by address alone) and it has none of MREQ, IORQ, RFSH, and the previous non-stop row had neither
+//      IORQ nor MREQ-without-RFSH, and it is not one of the 7 rows of the interrupt acknowledge (IntAck_n_o low; the pushes and the IM 2 vector reads that follow are charged
+//      like any access); this is T1 of a fetch, read or write, and every row of an idle call; or
+//   2. it is the first non-stop row of a port cycle with IORQ (the previous non-stop row had no IORQ) and no M1: the ULA wait (T80 shows IORQ already in R2: K2).
+// The stop length is [6,5,4,3,2,1,0,0][(lt + 1) & 7] for lines 40-231 and T in the line 31-158 (lt of the point row), else 0 (TM 1580-1583; the start T, 8,991 ticks of the frame,
+// is a fit: ACC "measured" for the pattern, not for the start).
+// FPGA: a decode of address bits 15-14, three pin flags and IntAck_n, a 3-bit table and a 3-bit down counter gating the CPU's clock enable; about 40-80 cells (guess).
 module ts_contend (
   input  clk, input tick, input rst,
-  input  [2:0] ph,
-  input  mreq_n, input iorq_n, input rfsh_n,
+  input  [2:0] ph, input [7:0] lt, input [8:0] line,
+  input  [15:14] a_hi, input mreq_n, input iorq_n, input rfsh_n, input m1_n, input intack_n,
   output reg row_new,          // this row was produced by a clock edge (not a stop row)
   output reg prev_io,          // the previous non-stop row had IORQ
   output cen                   // the CPU's clock enable for the edge that ends this tick
@@ -13,22 +20,30 @@ module ts_contend (
   , input stop_ov_en, input stop_ov
 `endif
 );
-  reg [2:0] stopcnt;           // stop rows still to come, counting the one running
+  reg [2:0] held_left;         // held edges still to come after the one being decided
+  reg prev_mem;                // the previous non-stop row had MREQ without RFSH
   wire edge_tick = tick && ph == 3'd7;
-  wire hold_now = (stopcnt > 3'd1);
-  wire stop_now = hold_now;
+  wire in_area = (line >= 9'd40) && (line <= 9'd231) && (lt >= 8'd31) && (lt <= 8'd158);
+  wire [2:0] pidx = lt[2:0] + 3'd1;                                       // (lt + 1) & 7
+  wire [2:0] nstop = (in_area && pidx < 3'd6) ? 3'd6 - pidx : 3'd0;       // [6,5,4,3,2,1,0,0][(lt+1)&7]
+  wire point1 = a_hi == 2'b01 && mreq_n && iorq_n && rfsh_n && !prev_io && !prev_mem && intack_n;
+  wire point2 = !iorq_n && m1_n && !prev_io;
+  wire point = row_new && (point1 || point2) && nstop != 3'd0;
+  wire hold_stop = !row_new && held_left != 3'd0;      // inside a stop: hold until the count is used up
+  wire hold_now = point || hold_stop;
 `ifdef TRACE_BENCH
-  wire give = stop_ov_en ? !stop_ov : !stop_now;
+  wire give = stop_ov_en ? !stop_ov : !hold_now;
 `else
-  wire give = !stop_now;
+  wire give = !hold_now;
 `endif
   assign cen = edge_tick && give;
   always @(posedge clk) begin
-    if (rst) begin stopcnt <= 3'd0; row_new <= 1'b1; prev_io <= 1'b0; end
+    if (rst) begin held_left <= 3'd0; row_new <= 1'b1; prev_io <= 1'b0; prev_mem <= 1'b0; end
     else if (edge_tick) begin
       row_new <= give;
-      if (stopcnt != 3'd0) stopcnt <= stopcnt - 3'd1;
-      if (row_new) prev_io <= !iorq_n;
+      if (point) held_left <= nstop - 3'd1;
+      else if (held_left != 3'd0) held_left <= held_left - 3'd1;
+      if (row_new) begin prev_io <= !iorq_n; prev_mem <= !mreq_n && rfsh_n; end
     end
   end
 endmodule

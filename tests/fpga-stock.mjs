@@ -107,6 +107,61 @@ if (part === 'video') {
   else if (p) console.log('planted pixel (frame 1, x 100, y 50): found, exit 1');
 }
 
+// ---------------------------------------------------------------- part 3: the contention and the clock stop
+if (part === 'contend') {
+  const hdlStops = ['--replay', 'int', '--hdl-ports', 'F4,FF,odd'];     // the stops come from the HDL; the INT rows are replayed (part 4 makes them in HDL)
+  // 1. boot 5 frames and int-mix 20 frames: exit 0 with the stop flag compared on every row
+  expectMatch('boot 5 frames, stops from the HDL', go('c-boot5', 'boot', 5, hdlStops));
+  expectMatch('int-mix 20 frames, stops from the HDL', go('c-im20', 'int-mix', 20, hdlStops));
+  // 2. contend, 3 frames
+  const c = go('c-contend', 'contend', 3, hdlStops);
+  if (expectMatch('contend 3 frames, stops from the HDL', c)) {
+    const J = jsRows(c.js), stopRuns = [];
+    for (let k = 1; k < J.n; k++) {
+      const r = J.at(k);
+      if ((r.flags & F.STOP) && !(J.at(k - 1).flags & F.STOP)) { let e = k; while (e < J.n && (J.at(e).flags & F.STOP)) e++; stopRuns.push({ k: k - 1, len: e - k, p: J.at(k - 1) }); }
+    }
+    // the kinds of points, from the JS rows' cycle and pos (not from HDL pins: T80 shows IORQ already in R2, K2); len = the stop length = 6 - ((lt + 1) & 7)
+    const kindOf = (p) => (p.cycle === F.C_FETCH ? 'fetch T1' : p.cycle === F.C_READ ? 'read T1' : p.cycle === F.C_WRITE ? 'write T1' : p.cycle === F.C_IDLE ? 'idle'
+      : p.cycle === F.C_IN || p.cycle === F.C_OUT ? (p.pos === 1 ? 'port R1 (high byte delayed)' : 'port ULA wait') : 'other (' + F.CYCLE_NAMES[p.cycle] + ')');
+    const table = {};
+    for (const s of stopRuns) { const key = kindOf(s.p); (table[key] ??= Array(7).fill(0))[s.len]++; }
+    const want = ['fetch T1', 'read T1', 'write T1', 'idle', 'port R1 (high byte delayed)', 'port ULA wait'];
+    for (const key of want) {
+      const t = table[key] ?? Array(7).fill(0);
+      console.log('  ' + key.padEnd(28) + ' stops of 1..6 T: ' + t.slice(1).join(' '));
+      for (let n = 1; n <= 6; n++) if (!t[n]) fail('contend: no "' + key + '" point with a stop of ' + n + ' T (phase (lt + 1) & 7 = ' + (6 - n) + ')');
+    }
+    for (const key of Object.keys(table)) if (!want.includes(key)) fail('contend: a stop after an unexpected row kind: ' + key);
+    // 4. interrupts in the delayed area (H1): the 7 acknowledge rows have no stop, the pushes and the IM 2 vector read do
+    let acks = 0, ackStops = 0, pushStops = 0, vecStops = 0, im1 = 0, im2 = 0;
+    for (let k = 1; k < J.n; k++) {
+      const r = J.at(k);
+      if (r.cycle === F.C_ACK && J.at(k - 1).cycle !== F.C_ACK) { acks++; const after = J.at(k + 7); if (after.cycle === F.C_WRITE) { /* the pushes follow */ } for (let q = k + 7; q < k + 30; q++) if (J.at(q).cycle === F.C_READ && J.at(q).addr === 0x40FF) { im2++; break; } else if (J.at(q).cycle === F.C_FETCH && J.at(q).addr === 0x0038) { im1++; break; } }
+    }
+    for (const s of stopRuns) {
+      const prevAck = Array.from({ length: 24 }, (_, i) => J.at(Math.max(0, s.k - i)).cycle).includes(F.C_ACK) && !(s.p.cycle === F.C_FETCH);
+      if (s.p.cycle === F.C_ACK) ackStops++;
+      if (prevAck && s.p.cycle === F.C_WRITE && (s.p.addr === 0x61FF || s.p.addr === 0x61FE)) pushStops++;
+      if (prevAck && s.p.cycle === F.C_READ && (s.p.addr === 0x40FF || s.p.addr === 0x4100)) vecStops++;
+    }
+    console.log('  interrupts: ' + acks + ' acknowledges (' + im2 + ' IM 2, ' + im1 + ' IM 1); stops on acknowledge rows ' + ackStops + ', on push rows ' + pushStops + ', on IM 2 vector reads ' + vecStops);
+    if (acks !== 2 || im2 !== 1 || im1 !== 1) fail('contend: expected one IM 2 and one IM 1 acknowledge; found ' + im2 + ' IM 2 and ' + im1 + ' IM 1');
+    if (ackStops !== 0) fail('contend: ' + ackStops + ' stops on acknowledge rows (there must be none)');
+    if (pushStops < 1) fail('contend: no stop on an interrupt push row'); if (vecStops < 1) fail('contend: no stop on the IM 2 vector read');
+    // 3. planted: drop the 10th stop row; found at that row, kind stop
+    let seen = 0, R10 = -1;
+    for (let k = 0; k < J.n && R10 < 0; k++) if (J.at(k).flags & F.STOP && ++seen === 10) R10 = k;
+    const p = go('c-plant', 'contend', 3, [...hdlStops, '--plant-stop', String(R10)]);
+    if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'stop' || p.result.row !== R10) fail('planted stop (row ' + R10 + '): expected exit 1, kind stop at that row; got ' + (p.result ? p.result.kind + ' row ' + p.result.row + ' exit ' + exitCodeOf(p.result) : 'no result'));
+    else console.log('planted stop (the 10th stop row, ' + R10 + '): found at row ' + p.result.row + ', kind ' + p.result.kind);
+    // --no-regs: the rows are the same bytes as the normal run's
+    const n = go('c-noregs', 'contend', 3, [...hdlStops, '--no-regs']);
+    if (!readFileSync(n.hdl + '.rows').subarray(F.HEADER_BYTES).equals(readFileSync(c.hdl + '.rows').subarray(F.HEADER_BYTES))) fail('--no-regs: the rows differ from the normal run');
+    else console.log('--no-regs: the rows are the same bytes as the run with registers');
+  }
+}
+
 const secs = (Date.now() - t1) / 1000;
 console.log('rows a second (bench): ' + (rate.length ? Math.round(rate.reduce((a, b) => a + b, 0) / rate.length) : 0) + ' mean over ' + rate.length + ' runs; the unit ran ' + secs.toFixed(1) + ' s after the build' + (secs > 30 ? '  (OVER 30 s)' : ''));
 if (failed) { console.log(failed + ' failed'); process.exit(1); }

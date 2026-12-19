@@ -45,7 +45,7 @@ module ts_machine (
     , .pl_en(pl_en), .pl_ph(pl_ph), .pl_lt(pl_lt), .pl_line(pl_line)
 `endif
   );
-  ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n),
+  ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)

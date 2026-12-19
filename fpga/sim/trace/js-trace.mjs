@@ -47,7 +47,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   const machine = () => ({ f4: hex(m.memory.f4), ff: hex(m.video.portFF), border: hex(m.video.border), flash: hex(m.counts.frames & 255), aySel: hex(m.counts.aySel),
     ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: (startTick - firstFrameStart) / F.TICKS_PER_ROW, fresh: info.fresh });
   const header = (kind) => ({ format: 'ts2068-trace', version: F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: F.TICKS_PER_ROW, frameTicks: F.FRAME_TICKS, firstFrameStart,
-    speed: 1, contention: 'measured', irqHold: DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
+    speed: 1, contention: 'measured', irqHold: info.irqHold ?? DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
   mkdirSync(dirname(prefix), { recursive: true });
   const fdRows = openSync(prefix + '.rows', 'w'), fdIns = openSync(prefix + '.ins', 'w');
   writeSync(fdRows, F.makeHeader(header('rows'))); writeSync(fdIns, F.makeHeader(header('ins')));
@@ -210,7 +210,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
       const e = (end - startTick) / F.TICKS_PER_ROW - baseRow;       // buffer index of the row that starts at tick end
       intFrom = intUntil = 0;
       if (m.video.irqEnabled()) {
-        intFrom = end; intUntil = end + DEFAULT_IRQ_HOLD * TICKS_PER_VT;
+        intFrom = end; intUntil = end + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT;
         for (let k = e; k < nbuf; k++) {
           const tk = startTick + (baseRow + k) * F.TICKS_PER_ROW;
           if (tk >= intFrom && tk < intUntil) { const o = k * F.ROW_BYTES + 5; rows[o] |= F.INT >> 8; }
