@@ -1,7 +1,7 @@
 # The FPGA part: an overview
 
 Written 2026-12-18 for someone new to the project; updated at the end of every FPGA step (`fpga/PLAN.md` section 5). It is a map, not a spec: each section says where the detail is.
-Nothing here has run on a board. Everything so far is simulation, synthesis and place and route.
+The Tang Nano 20K board has been used once (2026-12-19, B2: the video test pattern on one monitor). Nothing else has run on it: the rest is simulation, synthesis and place and route.
 
 ## What we are trying to do
 The TS2068 Hardware Lab is a browser simulator of a stock TS2068 plus invented extras (faster CPU, more memory, a
@@ -10,8 +10,8 @@ The FPGA work asks: **could this machine be built in an FPGA?** The first target
 monitor; the extras come after (`fpga/PLAN.md` section 7).
 
 The chosen board is the **Tang Nano 20K** (Gowin GW2AR-18: 20,736 four-input LUTs, 46 block RAMs, 8 MB SDRAM, HDMI
-socket, microSD; about US$30). Why this board and not two others: `docs/FPGA_BOARD_CHECK.md`. The board has not
-arrived (expected about 2027-01-08).
+socket, microSD; about US$30). Why this board and not two others: `docs/FPGA_BOARD_CHECK.md`. The board arrived on 2026-12-18 or 19
+(earlier than the expected 2027-01-08) and is detected by openFPGALoader.
 
 ## The design on paper
 `docs/FPGA_ARCHITECTURE.md` is the whole-machine study (written before anything was built, so its figures are
@@ -34,6 +34,7 @@ passed are not rerun.
 | F0 | Open-source FPGA tools installed (Yosys, nextpnr, Verilator and others) and checked beside Gowin's own tools (1.9.11.03) | `fpga/TOOLS.md`, `fpga/tools.lock` |
 | F1 | Measured NextNano (a GPL Spectrum Next on this same board) and the cores we might reuse (T80 Z80, JT49 sound, SDRAM controller, HDMI) | `fpga/figures/nextnano.md`, `fpga/figures/cores.md`, `docs/FPGA_ARCHITECTURE.md` 4.1 |
 | F1b | A video test pattern (five modes: 896 x 524 with 640 or 720 active at 28.200 MHz, the same with 640 active at exactly 28.224 MHz through both PLLs, plain 640 x 480 and 720 x 480; plus an emulated-LVDS build of 640 x 480) and an SDRAM tester (sweeps the chip's clock phase, capture point, CAS latency, tRCD and tRP and reports what the chip needs), each reporting on screen; the tester first run in simulation against a timing-checking SDRAM model. Opus end review: 13 findings, all fixed (2026-12-18), with decisions F-7 to F-13 | `fpga/figures/test-pattern.md`, `fpga/figures/sdram-tester.md`, `fpga/DECISIONS.md` |
+| B2 (first part) | The test pattern loaded on the board and looked at on one monitor: standard 640 x 480 and 720 x 480 work, and so do 640 and 720 active in the machine's own 896 x 524 raster (28.200 MHz). Mode 4 (exact 28.224 MHz from the two PLLs in a row) shows a picture but the lower part waves, so the cascade is not clean. One screen only. | `fpga/figures/test-pattern.md` (last section) |
 
 ## What the numbers say so far
 - NextNano as a whole is 11,643 LUT4, 5,778 registers and 36 of 46 block RAMs, 85% of the chip's slices.
@@ -62,8 +63,9 @@ clock phase while running; the SDRAM runs at 112.5 MHz (108 as fallback).
 - **The HDMI encoder:** hdl-util/hdmi (MIT or Apache-2.0, has audio, needs one new timing case) or our own DVI-only
   encoder. Decided at the end of F2, then confirmed by the owner. Nothing is synthesised yet.
 - **T80 accuracy:** not yet compared with our Z80 (F2, next). Gowin counts 632 registers for it against 411 in the open flow, which is unexplained; F2 has a named part to find the cause.
-- **F1b's review is done and fixed; the board has not been used.** The simulator-only results prove the tester finds what
-  its model has; the real chip's timing, the monitors' answers and whether the PLL cascade locks are all unknown until B2 and B3.
+- **F1b's review is done and fixed.** B2 is partly answered (one monitor accepts the 896 x 524 raster; the PLL cascade does
+  not lock cleanly; other screens untried). The simulator-only SDRAM results prove the tester finds what its model has; the
+  real chip's timing is unknown until B3.
 
 ## What comes next
 F2: run T80 against the 1,604 per-instruction test files our JavaScript Z80 passes, then ZEXDOC and ZEXALL, and sort
