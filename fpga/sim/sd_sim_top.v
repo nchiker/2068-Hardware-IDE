@@ -9,7 +9,7 @@ module sd_sim_top #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024, HR=2
   output [11:0] lat_hit, output [11:0] lat_empty, output [11:0] lat_miss, output [11:0] bl_hit, output [11:0] bl_empty, output [11:0] bl_miss,
   output [15:0] err_burst, output [15:0] kind_err, output [15:0] refs, output [11:0] lat_max,
   output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output inited,
-  output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b);
+  output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output uart_tx, output [8191:0] lines_o, output [`SD_RES_W-1:0] res_o);
   wire rst_u; sd_rst u_rst(.clk(clk), .lock1(lock), .lock2(1'b1), .rst(rst_u));     // the board's reset logic, with the bench's LOCK on it
   wire rst_c = rst | rst_u;
   wire cs_n, ras_n, cas_n, we_n; wire [31:0] dq_oen; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [31:0] mdq; wire [`SD_RES_W-1:0] res;
@@ -20,5 +20,8 @@ module sd_sim_top #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024, HR=2
   wire [2:0] mcl, mbl;
   sd_model model(.clk(clk), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_i(dq_bus), .dq_o(mdq), .m_trcd(m_trcd), .m_trp(m_trp), .m_atrcd(m_atrcd), .m_atrp(m_atrp), .m_dly(m_dly), .m_wlo(m_wlo), .m_whi(m_whi), .m_wrap(m_wrap), .m_hole(m_hole), .m_badb(m_badb), .ph(ph), .psda(psda),
     .fault_en(fault_en), .fault_addr(fault_addr), .fault_mask(fault_mask), .viol(viol), .viol_mask(viol_mask), .nref(nref), .max_gap(max_gap), .mode_cl(mcl), .mode_bl(mbl), .inited(inited));
-  sd_video #(.HOLD_MS(0)) video(.clk_pix(pclk), .res(res), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b));
+  wire res_done;
+  sd_video #(.HOLD_MS(0)) video(.clk_pix(pclk), .res(res), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .lines_o(lines_o), .done_o(res_done), .res_o(res_o));
+  // the serial report with 4 pixel clocks to the bit and a short pause, so that a run sees two reports (the board: 219 and 25,200,000)
+  ts_uart_report #(.DIV(4), .PERIOD(50000), .ROWS(27)) report(.clk(pclk), .rst(1'b0), .go(res_done), .res(res_o), .lines(lines_o), .tx(uart_tx));
 endmodule

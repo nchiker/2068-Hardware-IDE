@@ -21,7 +21,7 @@ const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
 const files = design === 'tp'
   ? [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'tp_top.v']
-  : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
+  : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
 const TOP = design === 'tp' ? 'tp_top' : 'sd_top';
 const CST = B + (design === 'tp' ? 'tp.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });

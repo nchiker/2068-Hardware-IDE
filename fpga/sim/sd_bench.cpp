@@ -45,6 +45,29 @@ static void pattern_check(int &checked, int &bad) {
   }
 }
 
+// The serial report (ts_uart_report with 4 pixel clocks to the bit): decoded here from the pin, the bytes compared with the result bus and the screen lines the design holds.
+static std::string ucur, ufirst; static int ust = 0, ucnt = 0, ubit = 0, ubyte = 0, umsgs = 0, ubad = 0, uearly = 0, ulen = 0;
+static const int UDIV = 4;
+static void uart_sample(Vsd_sim_top *t, bool done) {
+  int tx = t->uart_tx;
+  if (ust == 0) { if (!tx) { ust = 1; ucnt = UDIV / 2; ubit = 0; ubyte = 0; } return; }
+  if (--ucnt > 0) return;
+  ucnt = UDIV;
+  if (ust == 1) { if (tx) { ubad++; ust = 0; return; } ust = 2; return; }          // the middle of the start bit
+  if (ubit < 8) { ubyte |= tx << ubit; ubit++; return; }
+  if (!tx) ubad++;                                                                  // the stop bit
+  ust = 0; if (!done) uearly++;
+  ucur += (char)ubyte;
+  if (ucur.size() >= 2 && ucur[ucur.size() - 1] == '\n' && ucur[ucur.size() - 2] == '\n') {
+    std::string want = "RES ";
+    for (int k = 83; k >= 0; k--) { int bit = 4 * k; unsigned w = (bit / 32 < 11) ? t->res_o[bit / 32] : 0; if (bit >= 331) w = 0; want += "0123456789ABCDEF"[(w >> (bit % 32)) & 15]; }
+    want += '\n';
+    for (int r = 0; r < 27; r++) { for (int c = 0; c < 32; c++) { int p = 8184 - 8 * (r * 32 + c); want += (char)((t->lines_o[p / 32] >> (p % 32)) & 255); } want += '\n'; }
+    want += '\n';
+    if (ucur != want) ubad++;
+    if (!umsgs) ufirst = ucur.substr(4, 84); ulen = (int)ucur.size(); umsgs++; ucur.clear();
+  }
+}
 int main(int argc, char **argv) {
   if (argc < 8) { printf("usage\n"); return 2; }
   int m_trcd = atoi(argv[1]), m_trp = atoi(argv[2]), fault_en = atoi(argv[3]); unsigned fault_addr = strtoul(argv[4], 0, 0), fault_mask = strtoul(argv[5], 0, 0);
@@ -78,8 +101,9 @@ int main(int argc, char **argv) {
       if (!gotC && t->ph >= 25) { vC = t->viol; gotC = true; }
       if (!gotH && t->ph >= 28) { vH = t->viol; gapPre = t->max_gap; gotH = true; }     // 28: sweep H starts (its quiet windows are longer than a refresh interval on purpose)
       if (t->done && done_at < 0) { done_at = sd_clocks; vD = t->viol; nrefD = t->nref; if (!render) { for (int i = 0; i < 100; i++) { /* let the last pulses settle */ } } }
-      if (done_at >= 0 && !render && sd_clocks > done_at + 50) break;
+      if (done_at >= 0 && !render && (umsgs >= 2 || sd_clocks > done_at + 3000000)) break;
     }
+    if (pix_hi && next_pix - P_PIX / 2 == tn) uart_sample(t, done_at >= 0);
     if (render && pix_hi && next_pix - P_PIX / 2 == tn && done_at >= 0) {
       uint32_t b = t->tmds_b, g = t->tmds_g, r = t->tmds_r; int c; bool ctl = control(b, c);
       if (ctl) {
@@ -96,6 +120,7 @@ int main(int argc, char **argv) {
     }
   }
   { int pc, pb; pattern_check(pc, pb); printf("pattern_checked=%d\npattern_bad=%d\n", pc, pb); }
+  printf("uart_msgs=%d\nuart_bad=%d\nuart_early=%d\nuart_len=%d\nuart_hex=%s\n", umsgs, ubad, uearly, ulen, ufirst.c_str());
   printf("sd_clocks=%ld\n", sd_clocks);
   printf("finished=%d\n", done_at >= 0 ? 1 : 0);
   printf("done_at=%ld\n", done_at);

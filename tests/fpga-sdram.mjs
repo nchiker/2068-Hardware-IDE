@@ -27,7 +27,7 @@ const run = (cmd, args) => new Promise((done) => {
   c.on('close', (code) => done({ code, out }));
 });
 const R = ROOT + 'fpga/rtl/', S = ROOT + 'fpga/sim/';
-const rtl = ['sd_core.v', 'sd_engine.v', 'sd_lines.v', 'sd_rst.v', 'sd_video.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v'].map((f) => R + f);
+const rtl = ['sd_core.v', 'sd_engine.v', 'sd_lines.v', 'sd_rst.v', 'sd_video.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v', 'ts_uart_tx.v'].map((f) => R + f);
 
 // every line of the report is exactly 32 characters: Verilator's width check on the 256-bit wires says so
 const lint = await run(tool('verilator'), ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'sd_lines', '-I' + R, R + 'sd_lines.v']);
@@ -108,6 +108,14 @@ same('control: CONTROL ERR, one for each of the nine cells', ctrl.hold_err, 9); 
 same('slow tRCD: swa', slowrcd.swa, expA(3, 2)); same('slow tRCD: verdict (nominal still enough)', slowrcd.pass, 1);
 same('fast chip: swa', fast.swa, expA(1, 1)); same('fast chip: model violations', fast.viol_total, 0); same('fast chip: verdict', fast.pass, 1);
 same('slow tRP (4 > nominal 3): verdict', slowrp.pass, 0); if (!(slowrp.err_data > 0)) fail('slow tRP: data errors not found'); if (!(slowrp.viol_A > 0)) fail('slow tRP: the model should have seen violations from the start');
+// the serial report (ts_uart_tx.v): decoded from the pin by the bench, compared there with the result bus and the 27 screen lines; two reports in a run, none before done
+for (const [name, v] of Object.entries({ good, stuck, slowrcd, slowrp, fast, late1, late2, win, edge, nowin, wrapw, holesw, disag, lockd, aged, control: ctrl })) {
+  if (v.finished !== 1) continue;
+  if (v.uart_msgs < 2) fail(name + ': serial reports seen ' + v.uart_msgs + ', wanted 2'); same(name + ': serial report differs from the result bus or the screen lines (or a framing error)', v.uart_bad, 0);
+  same(name + ': serial bytes before done', v.uart_early, 0); same(name + ': serial report length (89 + 27 x 33 + 1)', v.uart_len, 981);
+}
+console.log('serial report of the good run (hex of the result bus): ' + good.uart_hex);
+same('good: the first two hex digits (5 pad bits, done 1, pass 1, ph bit 5 = 1 as PH_END is 32)', String(good.uart_hex).slice(0, 2), '07');
 // the pictures were looked at once
 for (const [name, v] of [['good', good], ['stuck', stuck]]) {
   if (GOLDEN[name] && v.frame_hash !== GOLDEN[name]) fail(name + ': picture hash ' + v.frame_hash + ' is not the one looked at (' + GOLDEN[name] + ')');

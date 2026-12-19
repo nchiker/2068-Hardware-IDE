@@ -8,7 +8,7 @@
 module sd_top(input clk27,
   output O_sdram_clk, output O_sdram_cke, output O_sdram_cs_n, output O_sdram_cas_n, output O_sdram_ras_n, output O_sdram_wen_n,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
-  output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led);
+  output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led, output uart_tx);
   wire clk_sd, clk_sd_p, lock1, clk_ser, clk_pix, lock2; wire [3:0] psda;
   rPLL #(.FCLKIN("27"), .DEVICE("GW2AR-18C"), .IDIV_SEL(5), .FBDIV_SEL(24), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("true"))
@@ -33,7 +33,10 @@ module sd_top(input clk27,
   assign O_sdram_cke = 1'b1; assign O_sdram_cs_n = cs_n; assign O_sdram_ras_n = ras_n; assign O_sdram_cas_n = cas_n; assign O_sdram_wen_n = we_n;
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
   wire [9:0] r, g, b;
-  sd_video #(11, 60) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b));
+  wire [8191:0] lines; wire res_done; wire [`SD_RES_W-1:0] res_pix;
+  sd_video #(11, 60) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b), .lines_o(lines), .done_o(res_done), .res_o(res_pix));
+  // the result as text on the BL616's serial port (pin 69, 115200 baud from the 25.2 MHz pixel clock): once when the run is done, then about once a second (ts_uart_tx.v)
+  ts_uart_report #(.DIV(219), .PERIOD(25200000), .ROWS(27)) report(.clk(clk_pix), .rst(~lock2), .go(res_done), .res(res_pix), .lines(lines), .tx(uart_tx));
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock2), .tmds_r(r), .tmds_g(g), .tmds_b(b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
   reg [24:0] beat = 0; always @(posedge clk_sd) beat <= beat + 25'd1;

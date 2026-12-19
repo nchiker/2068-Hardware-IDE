@@ -9,6 +9,9 @@ IO_LOC "O_tmds_data_p[1]" 37,38;
 IO_PORT "O_tmds_data_p[1]" IO_TYPE=LVDS25 PULL_MODE=NONE DRIVE=3.5 BANK_VCCIO=3.3;
 IO_LOC "O_tmds_data_p[2]" 39,40;
 IO_PORT "O_tmds_data_p[2]" IO_TYPE=LVDS25 PULL_MODE=NONE DRIVE=3.5 BANK_VCCIO=3.3;
+// the BL616's serial port to the FPGA: Sipeed lists TX = 69 (FPGA to BL616), RX = 70 (not used here); from search results quoting the schematic, not checked on paper here
+IO_LOC "uart_tx" 69;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8;
 IO_LOC "O_led[0]" 15;
 IO_PORT "O_led[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP DRIVE=8 BANK_VCCIO=3.3;
 IO_LOC "O_led[1]" 16;

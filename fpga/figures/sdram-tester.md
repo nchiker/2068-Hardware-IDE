@@ -102,6 +102,16 @@ Why: sweep A passed at the 1-clock floor on the board, which a normal SDRAM shou
 - **Gowin build** (`node fpga/build/build.mjs sd`): 4,448 logic cells, 1,884 registers, 113.818 MHz against 112.499 needed, 0 setup and 0 hold violations, worst slack 0.103 ns; iobcheck 113 of 113 in I/O cells. Bitstream `out/fpga/build/sd/impl/pnr/sd.fs`. Open flow (nextpnr) 87.1 MHz: still misses, as before.
 - **How to read the board photo (F-35):** HELD all P with CONTROL ERR 0: margin more than 2x at room temperature, V for one board; HELD fails at 1 or 2 but passes at 3, CONTROL ERR 0: the test bites and the MIN line is the room-temperature minimum with 60 ms rows; HELD fails at 3 or CONTROL ERR above 0: stop, Opus decides. Result: not yet.
 
+### B3b on the board, read over the serial port (2026-12-19; V, one board, one run, room temperature; the bitstream also carries the serial report)
+`node tools/fpga-read.mjs` (the BL616's second port, `/dev/ttyUSB1`; the first gave nothing). The report is sent by `ts_uart_report` (`fpga/rtl/ts_uart_tx.v`) once the tester is done and every second after. What came, unchanged:
+- `RES 070000000000000000001FF2400000003FF800000029600A01001801801E026000000032CA2027FF0000`
+- VERDICT PASS, WORDS 2097152 ERRORS 00000, BURST ERR 00000, CLOCK 112.5 MHZ CL3 RCD3 RP3
+- Sweep H (HELD): P in all nine cells (RCD 1-3 x RP 1-3); sweep A (FRESH): P in all nine; HOLD 60 MS CONTROL ERR 00000
+- MIN RCD 1  8.9NS RP 1  8.9NS CL2
+- PHASE rows: CAP0 FFFFFPPPPPPPPPPP (phases 5 to F pass, window 11), CAP1 and CAP2 all F; USING PHASE A CAP 0 WINDOW 11; LOCK LOST 00000, SWEEPS AGREE
+- OWN CLK 1 WORD H 05 E 08 M 12; BURST8 H 12 E 15 M 19; REFRESHES 38481
+Build of this bitstream: Gowin 112.711 MHz against 112.499 needed (worst slack 0.017 ns, thinner than the B3b build's 0.103 ns), 0 setup and 0 hold violations. Pin 69 is the UART TX (Sipeed's schematic as quoted by other projects; the board confirmed it).
+
 ### B3b review notes (Opus end review, 2026-12-19)
 - The aged run shows sweep H works as designed; its all-nine-pass FRESH result comes from the phase-28 gate in `sd_model.v`, not from the model's aging (400 clocks = 3.6 us is shorter than sweep A's own row ages). It does not prove sweep A cannot catch aged rows.
 - `sd_engine.v` S_PW (restart precharge-all) skips the tRAS/tWR check; safe because of the core's overhead, not enforced.
