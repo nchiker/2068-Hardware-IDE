@@ -5,7 +5,7 @@
 //     of 16), at CL3. Each cell: change the phase the careful way (decision F-17, below), then write 64 words and read 64 words as bursts of 8 of which only word 0 is
 //     compared, so a capture a clock late sees the next word and fails. A run of passing steps may wrap (step 15 and step 0 are neighbours). The capture point used from
 //     here on is the one whose longest run is longest (a tie goes to the lower point); the phase is the middle of that run, (first + (length - 1) / 2) mod 16; all 16
-//     passing keeps step 7 (the middle of 0 to 15). Among runs of equal length in one row, the one met first when scanning from step 0 wins. A row with more than one
+//     passing keeps step 7 (the middle of 0 to 15). Among runs of equal length in one row, the one with the lowest first step wins; a run that wraps counts as starting at its first step before 15, so it loses ties. A row with more than one
 //     run is marked HOLES (shown, not part of the verdict). No run at any point: the default phase (180 degrees) and capture point 0, verdict FAIL.
 //     The careful phase change (F-17): the engine is idle with only NOP on the bus for 64 clocks, the phase changes, 64 more clocks of NOP, then a wait of SETTLE clocks
 //     with the normal idle refresh running (1.1 ms on the board: the rPLL's lock time, DS226 Table 3-20), the lock is checked (a step on which LOCK was seen low counts one
@@ -18,7 +18,7 @@
 //     pass or fail each.
 //  L  latency: clocks the tester's own engine takes to read one word (row open, bank closed, another row open), the minimum seen; the same for a burst of 8.
 //     These are the tester's own clocks at its own fixed settings, not figures of the chip, and are not part of the verdict.
-// A pass needs: some phase passing, no data errors, the nominal cell of sweep A passing, no burst errors. What the chip needs
+// A pass needs: some phase passing, no data errors, the nominal cell of sweep A passing, no burst errors, and the two sweeps agreeing (disagree low). What the chip needs
 // (its smallest passing tRCD, tRP, CAS latency) is read from the sweeps by sd_lines. A refresh between two latency operations closes the rows: that sample is
 // not the kind meant, is not used and is counted in kind_err, which is not part of the verdict.
 `define SAT_INC(v) begin if (v != 16'hFFFF) v <= v + 16'd1; end
@@ -84,7 +84,10 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   function [31:0] xs(input [31:0] x0);     // xorshift32: every bit toggles from word to word
     reg [31:0] x; begin x = x0 ^ (x0 << 13); x = x ^ (x >> 7); x = x ^ (x << 17); xs = x; end
   endfunction
-  reg [16:0] dly; reg [4:0] after = T_NEXT;                 // T_DLY counts dly + 1 clocks, then goes to after
+  // T_DLY counts dly + 1 clocks, then goes to after. dly is 17 bits: a SETTLE above 131,072 would be cut silently (Q16); SETTLE must also be at least 2 (dly_z, the registered "dly is 0",
+  // is worked out from dly == 1 a clock earlier, which keeps the 17-bit compare out of the state's clock enable: the one path with 0.105 ns of slack in the build before this fix).
+  reg [16:0] dly; reg dly_z; reg [4:0] after = T_NEXT;
+  always @(posedge clk) dly_z <= (dly == 17'd1);
   // job numbers (the phase on the screen); a job's number is set when it starts and T_NEXT then picks what follows
   localparam [4:0] PH_B_MRS=1, PH_B_W=2, PH_B_M2=3, PH_B_R=4, PH_C_PRE=5, PH_C_MRS=7, PH_C_W=8, PH_C_M2=9, PH_C_R=10, PH_C_DEC=11, PH_C_SC=12, PH_F_MRS=14,
                    PH_D1=15, PH_D2=16, PH_D3=17, PH_D4=18, PH_A_PRE=19, PH_A_W=20, PH_A_R=21, PH_L1=22, PH_L2=23, PH_L3=24, PH_BM=25, PH_BU=26, PH_END=27;
@@ -172,7 +175,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           if (bc_d4 == 4'd7) ts <= T_ADV;
         end
         T_ADV: if (job_last) ts <= T_NEXT; else begin k <= k + 22'd1; ts <= T_ISSUE; end
-        T_DLY: if (dly == 17'd0) ts <= after; else dly <= dly - 17'd1;
+        T_DLY: if (dly_z) ts <= after; else dly <= dly - 17'd1;
         // scan of sweep C's row ccap (see the header comment); a row that passes at all 16 steps is one run of 16 from step 0
         T_SCAN: begin
           if (sc_i == 5'd0 && row_bits == 16'hFFFF) begin sc_bl <= 5'd16; sc_bs <= 4'd0; ts <= T_SCEND; end
@@ -246,7 +249,7 @@ module sd_core #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
           // ---- data: write, read, write inverted, read inverted (at CL3, the chosen capture and phase)
           PH_F_MRS: begin
             cap_sel <= cap_c; cap_off <= cap_c;                                // the capture point sweep C chose; sweep B's CL3 cell there must pass too (decision F-14)
-            disagree <= !swb[{1'b0, cap_c} + 3'd3];
+            disagree <= (win_len != 5'd0) && !swb[{1'b0, cap_c} + 3'd3];     // no window at all is a fail of its own, not a disagreement
             start_job(J_SEQW, NW, 1'b0, 8'd0, 2'd0); ph <= PH_D1; end
           PH_D1: begin start_job(J_SEQR, NW, 1'b0, 8'd0, 2'd0); ph <= PH_D2; end
           PH_D2: begin start_job(J_SEQW, NW, 1'b1, 8'd0, 2'd0); ph <= PH_D3; end

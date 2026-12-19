@@ -3,7 +3,10 @@
 // and bits), a slower and a faster chip than the tester's nominal timings (the sweeps must follow the model), a chip too slow for the
 // nominal timings (must fail), good chips whose data arrives one or two clocks later or only in part of the clock phases (must still
 // PASS, with the capture point and the phase taken from the sweeps: review finding 1, decision F-12), a chip with no working phase
-// (must fail). The model's own timing checks count violations: none outside sweep A, in a good run.
+// (must fail), a window that wraps from step 15 to step 0, a window with a hole (HOLES shown, a tie goes to the lowest first step), a chip whose
+// sweep B disagrees with sweep C (SWEEPS DISAGREE, must fail), LOCK held low after a phase change (LOCK LOST counted, no reset: the lock drop goes
+// through sd_rst.v as on the board, the run must still PASS and finish), and the burst words of F-18 (word 0 of a burst differs from word 1 and
+// from what was on the bus). The model's own timing checks count violations: none outside sweep A, in a good run.
 "use strict";
 import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -22,7 +25,7 @@ const run = (cmd, args) => new Promise((done) => {
   c.on('close', (code) => done({ code, out }));
 });
 const R = ROOT + 'fpga/rtl/', S = ROOT + 'fpga/sim/';
-const rtl = ['sd_core.v', 'sd_engine.v', 'sd_lines.v', 'sd_video.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v'].map((f) => R + f);
+const rtl = ['sd_core.v', 'sd_engine.v', 'sd_lines.v', 'sd_rst.v', 'sd_video.v', 'ts_screen.v', 'ts_tmds.v', 'ts_timing.v', 'ts_text.v', 'ts_writer.v', 'ts_font.v'].map((f) => R + f);
 
 // every line of the report is exactly 32 characters: Verilator's width check on the 256-bit wires says so
 const lint = await run(tool('verilator'), ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'sd_lines', '-I' + R, R + 'sd_lines.v']);

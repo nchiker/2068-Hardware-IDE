@@ -63,9 +63,9 @@ module sd_engine #(parameter INIT_WAIT=22500, REFI=640)(
       default: ;
     endcase
   end
-  // The output enable is a plain function of the state, so that each bit is a register with only a data input (a register with a set pin, which the first form of this
-  // gave, stayed in a logic cell; so did one with an initial value of 1, which Gowin makes a register with a set pin tied low). Before the first clock the pins are therefore
-  // enabled (the register powers up 0), with dq_o 0: the chip drives nothing then, and the first clock edge sets the register.
+  // The output enable is a plain function of the state, so that each bit is a register with only a data input. It has NO initial value: with one (1, not driven, as cs_n has) Gowin
+  // builds a DFFS with its set pin tied to GND, and in that build all 32 enables were out of the I/O cells (SDF: Q to OEN 0.122 ns, not 0.000; cs_n_s1 is also a DFFS but its D is a
+  // constant and it stayed in the cell). Before the first clock the enables are therefore 0 (the FPGA drives the data pins with 0); see figures/sdram-tester.md.
   wire wr_now = !rst && (st == S_ISSUE) && (op_l == 3'd1);
   always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= wd_l; dq_oen <= {32{~wr_now}}; end
   always @(posedge clk) begin

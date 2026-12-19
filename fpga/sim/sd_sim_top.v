@@ -10,9 +10,11 @@ module sd_sim_top #(parameter RB=1, INIT_WAIT=22500, REFI=640, SETTLE=1024)(
   output [15:0] err_burst, output [15:0] kind_err, output [15:0] refs, output [11:0] lat_max,
   output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output inited,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b);
+  wire rst_u; sd_rst u_rst(.clk(clk), .lock1(lock), .lock2(1'b1), .rst(rst_u));     // the board's reset logic, with the bench's LOCK on it
+  wire rst_c = rst | rst_u;
   wire cs_n, ras_n, cas_n, we_n; wire [31:0] dq_oen; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [31:0] mdq; wire [`SD_RES_W-1:0] res;
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
-  sd_core #(RB, INIT_WAIT, REFI, SETTLE) core(.clk(clk), .rst(rst), .lock(lock), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus),
+  sd_core #(RB, INIT_WAIT, REFI, SETTLE) core(.clk(clk), .rst(rst_c), .lock(lock), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus),
     .done(done), .pass(pass), .ph(ph), .err_data(err_data), .have_bad(have_bad), .bad_addr(bad_addr), .bad_xor(bad_xor), .swa(swa), .swb(swb), .swc(swc), .holes(holes), .disagree(disagree), .lock_lost(lock_lost), .cap_c(cap_c), .cap_sel(cap_sel), .psda(psda), .win_len(win_len),
     .lat_hit(lat_hit), .lat_empty(lat_empty), .lat_miss(lat_miss), .bl_hit(bl_hit), .bl_empty(bl_empty), .bl_miss(bl_miss), .err_burst(err_burst), .kind_err(kind_err), .refs(refs), .lat_max(lat_max), .res(res));
   wire [2:0] mcl, mbl;

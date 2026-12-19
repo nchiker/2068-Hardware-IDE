@@ -19,10 +19,8 @@ module sd_top(input clk27,
     u_pll2(.CLKOUT(clk_ser), .LOCK(lock2), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
   CLKDIV #(.DIV_MODE("5")) u_div(.CLKOUT(clk_pix), .HCLKIN(clk_ser), .RESETN(lock2), .CALIB(1'b0));
-  // reset for the tester: held until both PLLs are locked, then released on the tester's clock
-  reg [3:0] rs = 4'hF;
-  always @(posedge clk_sd) rs <= (lock1 && lock2) ? {rs[2:0], 1'b0} : 4'hF;
-  wire rst = rs[3];
+  // reset for the tester: held until both PLLs have locked once, then released on the tester's clock; a later drop of LOCK does not reset it (sd_rst.v). Only lock1 goes to the tester.
+  wire rst; sd_rst u_rst(.clk(clk_sd), .lock1(lock1), .lock2(lock2), .rst(rst));
   wire cs_n, ras_n, cas_n, we_n; wire [31:0] dq_oen; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o; wire [`SD_RES_W-1:0] res;
   wire done, pass;
   sd_core #(.RB(11), .INIT_WAIT(22500), .REFI(640), .SETTLE(124000)) core(.clk(clk_sd), .rst(rst), .lock(lock1), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
