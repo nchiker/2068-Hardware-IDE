@@ -34,6 +34,7 @@ passed are not rerun.
 | F0 | Open-source FPGA tools installed (Yosys, nextpnr, Verilator and others) and checked beside Gowin's own tools (1.9.11.03) | `fpga/TOOLS.md`, `fpga/tools.lock` |
 | F1 | Measured NextNano (a GPL Spectrum Next on this same board) and the cores we might reuse (T80 Z80, JT49 sound, SDRAM controller, HDMI) | `fpga/figures/nextnano.md`, `fpga/figures/cores.md`, `docs/FPGA_ARCHITECTURE.md` 4.1 |
 | F1b | A video test pattern (five modes: 896 x 524 with 640 or 720 active at 28.200 MHz, the same with 640 active at exactly 28.224 MHz through both PLLs, plain 640 x 480 and 720 x 480; plus an emulated-LVDS build of 640 x 480) and an SDRAM tester (sweeps the chip's clock phase, capture point, CAS latency, tRCD and tRP and reports what the chip needs), each reporting on screen; the tester first run in simulation against a timing-checking SDRAM model. Opus end review: 13 findings, all fixed (2026-12-18), with decisions F-7 to F-13 | `fpga/figures/test-pattern.md`, `fpga/figures/sdram-tester.md`, `fpga/DECISIONS.md` |
+| F2 | T80 vendored (`fpga/vendor/t80`, pinned commit, bench-only register-load patch), run in Verilator against all 1,604 vector files and ZEXDOC/ZEXALL; every difference sorted; register gap explained | `fpga/figures/t80-differences.md`, `t80-vectors.md`, `cores.md`, `tests/fpga-t80*.mjs` |
 | B2 (first part) | The test pattern loaded on the board and looked at on one monitor: standard 640 x 480 and 720 x 480 work, and so do 640 and 720 active in the machine's own 896 x 524 raster (28.200 MHz). Mode 4 (exact 28.224 MHz from the two PLLs in a row) shows a picture but the lower part waves, so the cascade is not clean. One screen only. | `fpga/figures/test-pattern.md` (last section) |
 
 ## What the numbers say so far
@@ -62,14 +63,13 @@ clock phase while running; the SDRAM runs at 112.5 MHz (108 as fallback).
   differently. Q1 to Q7 are decided (F-7 to F-13).
 - **The HDMI encoder:** hdl-util/hdmi (MIT or Apache-2.0, has audio, needs one new timing case) or our own DVI-only
   encoder. Decided at the end of F2, then confirmed by the owner. Nothing is synthesised yet.
-- **T80 accuracy:** not yet compared with our Z80 (F2, next). Gowin counts 632 registers for it against 411 in the open flow, which is unexplained; F2 has a named part to find the cause.
+- **T80 accuracy (F2 done, 2026-12-18):** against our Z80's 1,604 vector files (1,604,000 vectors) 4.3% of vectors differ, all sorted: MEMPTR (32,849), IORQ one T-state early on IN/OUT (30,000), DD/FD INC DE/DEC DE acting on BC (4,000), LD A,I/R interrupt latch (2,000). Flags, X/Y flags, Q, memory, ports, instruction length and interrupt state: no difference. ZEXDOC and ZEXALL: 64 of 64 complete tests OK each; the 3 longest tests were run reduced and their CRCs equal our Z80's. Dropping the clock enable at random changes nothing (the SCLD's way of holding the CPU). See `fpga/figures/t80-differences.md`. Gowin's 632 registers against 411 in the open flow are explained (block-RAM inference makes it copy about 350 signals; `cores.md`).
 - **F1b's review is done and fixed.** B2 is partly answered (one monitor accepts the 896 x 524 raster; the PLL cascade does
   not lock cleanly; other screens untried). The simulator-only SDRAM results prove the tester finds what its model has; the
   real chip's timing is unknown until B3.
 
 ## What comes next
-F2: run T80 against the 1,604 per-instruction test files our JavaScript Z80 passes, then ZEXDOC and ZEXALL, and sort
-every difference by kind. F3: a trace compare between the JS machine and the HDL. F4: the stock SCLD and memory in
+F2's decision point (reuse list, HDMI encoder; Opus decides, the owner confirms). F3: a trace compare between the JS machine and the HDL. F4: the stock SCLD and memory in
 HDL, booting the stock ROM in simulation. F5: the Tang Nano design, ready to load. Then the board arrives and B1 to B4
 check the monitors, the SDRAM and a stock 2068 at 1x on a real screen.
 

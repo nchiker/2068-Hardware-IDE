@@ -1,4 +1,4 @@
-# Handoff: FPGA build (written 2026-12-18, end of F0 and F1)
+# Handoff: FPGA build (written 2026-12-18, updated after F2)
 
 Start with `fpga/PLAN.md` (the plan, roles, ladder), `fpga/DECISIONS.md` (F-0 to F-6), then `fpga/figures/nextnano.md`, `cores.md` and `docs/FPGA_ARCHITECTURE.md` 4.1 (measured figures, marked V). Everything is on `main` and pushed (the `dma` branch was merged and deleted 2026-12-18; F1b is done too, see STATUS and `fpga/QUESTIONS.md`). You are the Sonnet orchestrator: run the plan, start builders (Sonnet) and reviewers (Opus, a fresh agent each time), never decide design yourself. Agent calls in auto mode must be sent from a script of literal values only; default mode is simpler.
 
@@ -15,14 +15,14 @@ Stock base about 5,000 to 5,500 logic cells of about 14,400 usable; the study's 
 ## Open items (owner not needed unless noted)
 1. **Not done from the plan's flow:** F1 had one Opus review (the end one); no mid-step review. Fine to move on.
 2. **HDMI encoder:** candidate hdl-util/hdmi (MIT or Apache-2.0, commit 517e214), with nestang's Nano 20K wrapper as a guide; 896 x 524 at 28.224 MHz needs one new timing case; nothing synthesised. Opus decides at F2's decision point; the owner confirms in plain words. Fallback: our own DVI-only encoder (150-250 lines, no audio).
-3. **T80:** plain-Z80 file list and sizes are in `cores.md`; 2026 fixes by an AI-assisted commit; the 2023 `Really_Wait` change is unchecked against SCLD stretching; "z80full clean" not reproduced. Gowin shows 632 registers against the open flow's 411: unexplained.
+3. **T80 (F2 done 2026-12-18):** vendored in `fpga/vendor/t80`; measured against our Z80 in `fpga/figures/t80-differences.md` (summary) and `t80-vectors.md` (data). Differences: MEMPTR, IORQ one T-state early, DD/FD 13/1B bug, LD A,I latch; ZEXDOC/ZEXALL pass (3 long tests reduced, CRCs equal to our Z80's). `Really_Wait` checked: the SCLD gates the clock, the clock-enable stall test passes. The 632 against 411 registers is explained (`cores.md`, "Register gap"). The 2026 fixes remain AI-assisted without their own licence grant (F-6 audit). **Next: Opus's decision point (reuse list, HDMI encoder), then F3.**
 4. Open-flow SDRAM figures come from the old wrapper and were not rerun. Wrapper cost is not subtracted from any figure. All placements are one seed.
 5. Nothing is vendored, no CREDITS.md rows added yet (add rows only when files are copied into `fpga/vendor/`).
 6. The matrix pins (from NextNano's README) must be checked against our own pinout in F5.
 
 ## Next
-1. **F1b** (test pattern at 896 x 524, 640 x 480, 720 x 480, and the SDRAM tester, both reporting on screen, SDRAM tester first run in Verilator against an SDRAM model). Builder: Sonnet.
-2. **F2** (T80 against the 1,604 vector files and ZEXDOC/ZEXALL, with a bench-only register-load port) and its decision point (reuse list, HDMI encoder).
+1. F1b and F2 are done (see STATUS). Slow F2 units run by name: `node tests/run.mjs fpga-t80-vectors` (about 5 min) and `fpga-t80-zex` (about 3 hours for both programs; `node tests/fpga-t80-zex.mjs zexall` for one).
+2. The F2 decision point (reuse list, HDMI encoder): Opus, then the owner confirms in plain words.
 3. Then F3 trace compare, F4 stock SCLD and memory in HDL, F5 board design. B1-B4 wait for the board (Tang Nano 20K, expected about 2027-01-08; see `docs/FPGA_BOARD_CHECK.md`).
 Run flow per step: one builder runs the parts straight through, commits and pushes each part (own paths only), two Opus reviews, docs at the end; two strikes then the ladder (`fpga/stuck/`).
 

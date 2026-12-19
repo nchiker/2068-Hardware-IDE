@@ -24,5 +24,8 @@ The same bench on T80 one commit earlier (`f7f776b`, V): flags 2,963, flags_xy 5
 ## Size
 Gowin: 2,472 logic cells + 1 block RAM, 632 registers (the VHDL route), or 2,353 cells, no block RAM and 409 registers via Yosys-made Verilog; Fmax about 48.5 to 52 MHz, against our 28.224 MHz. The 632 against 411 registers is explained in `cores.md` ("Register gap").
 
-## ZEXDOC and ZEXALL
-See the end of this file (filled in when the run finished).
+## ZEXDOC and ZEXALL (V, 2026-12-18; `tests/fpga-t80-zex.mjs`)
+Frank Cringle's exerciser (agn453/ZEXALL `319f7f9` binaries, GPL-2.0, fetched into untracked `test-data/zex/`), 67 tests each, every test in its own process, on T80s in Verilator at about 0.4 to 0.9 million simulated T-states a second (about 11.4 billion T-states for the 64 complete tests of one program).
+- **ZEXALL: 64 of 64 complete tests print OK**, run in 5,534 s with 6 jobs. **ZEXDOC: 64 of 64 OK**, 5,801 s with 7 jobs. That includes every flag test (the undocumented X/Y flags, `<daa,cpl,scf,ccf>`, `<rrd,rld>`, `bit n,(<ix,iy>+1)`, block moves and compares) and the 16-bit add/adc/sbc.
+- **Three tests were run reduced, not whole:** `aluop a,<b,c,d,e,h,l,(hl),a>` (test 5, 20 billion T-states), `aluop a,<ixh,ixl,iyh,iyl>` (6, 10 billion) and `aluop a,(<ix,iy>+1)` (7, 5 billion) would take about 22 hours of one core together. For each, bits of the test's counter mask were cleared (6, 5 and 4 bits: 64, 32 and 16 times fewer iterations, about 0.3 billion T-states each) and the same changed program ran on T80 and on our JS Z80: **the CRCs match in all 3 tests of both programs** (ZEXALL: 38b63578, 59053af7, 7e15e166; ZEXDOC: b052af7f, c7a03ab9, 3f14d7a7) and the T-state counts agree to within 1. That compares T80 with our Z80 on those tests (our Z80 passes the whole ZEXALL: 46.7 billion T-states); it does not say that T80 passes the whole original tests. `--full` runs them whole.
+- The vectors' differences above (MEMPTR, IORQ timing, DD 13, the LD A,I interrupt latch) are not seen by ZEX: it compares CRCs of registers, flags and memory after each instruction, with no bus timing, and does not read WZ.

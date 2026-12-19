@@ -53,6 +53,6 @@ for (const p of programs) {
   console.log(p + ': ' + ok + ' of ' + res.length + ' complete tests OK' + (reduced.length ? ', ' + reduced.filter((r) => r.ok).length + ' of ' + reduced.length + ' reduced tests agree with the JS Z80' : '') + ' in ' + Math.round(summary[p].seconds) + ' s');
 }
 mkdirSync(OUT, { recursive: true });
-writeFileSync(OUT + 'zex.json', JSON.stringify(summary));
+writeFileSync(OUT + 'zex-' + programs.join('-') + '.json', JSON.stringify(summary));
 if (failed) { console.log(failed + ' failed'); process.exit(1); }
 console.log('ok');
