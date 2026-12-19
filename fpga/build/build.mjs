@@ -3,6 +3,7 @@
 //   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs sd             SDRAM tester
+//   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
 //   node fpga/build/build.mjs sd x           the same with its clock from pin 10 x 4 = 112.896 MHz (tester X, F-37; define SD_X)
 // Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
 // Prints one line of figures per tool. Nothing is loaded into a board.
@@ -19,16 +20,17 @@ const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
 const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
-const NAME = design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
+const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
+const NAME = ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
 const TPFILES = [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v'];
-const files = design === 'tp'
+const files = ECHO ? [B + 'echo_top.v'] : design === 'tp'
   ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
-const TOP = design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
-const CST = B + (design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
+const TOP = ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
+const CST = B + (ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
 const defs = design === 'tp' ? ['TP_MODE=' + mode] : SDX ? ['SD_X'] : [];
@@ -51,7 +53,9 @@ const log = (...a) => console.log(...a);
 
 // the clocks for the timing file, from the mode table
 let sdc;
-if (CLKTEST) {
+if (ECHO) {
+  sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]\n`;
+} else if (CLKTEST) {
   // the four clock groups do not talk to each other except through the registers ts_fcount and ts_xsamp describe: asynchronous
   const d = derive(MODES[mode]);
   sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]

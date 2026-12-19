@@ -42,6 +42,7 @@ const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
+const BOARD_HDL = [...STOCK_HDL, 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms'];   // F5 (rtl/board joins when part 1 builds it)
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
@@ -265,6 +266,8 @@ const TESTS = {
   'fpga-stock-keys': test(STOCK_HDL, ['keys'], 'fpga-stock'),
   'fpga-stock-ay': test([...STOCK_HDL, 'fpga/sim/ay'], ['ay'], 'fpga-stock'),
   // F4 step end (slow, run once by name under the heavy lock): 300 frames of boot, and three programs from tests/programs, all from the HDL; rows, RAM and every picture.
+  // F5 (fpga/F5_BRIEF.md): the stock machine on the Tang Nano 20K, one unit a part (tests/fpga-board.mjs <part>); a unit is added when its part is built.
+  'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
