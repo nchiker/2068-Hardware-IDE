@@ -252,6 +252,8 @@ const TESTS = {
   'fpga-t80-zex': stepEnd(test([...CORE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/tools.lock', 'test-data/zex'])),
   // F3: the trace compare. The JS machine's trace against T80 driven by the same inputs (scenarios boot, int-mix, dd13, the slip and the mutations).
   'fpga-trace': test([...MACHINE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/tools.lock']),
+  // F3 step-end: 300 frames of boot (about 140 MB a side), run once under the heavy lock.
+  'fpga-trace-boot': stepEnd(test([...MACHINE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/tools.lock'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),
