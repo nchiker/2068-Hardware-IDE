@@ -1,0 +1,36 @@
+# NextNano and our design side by side (2026-12-19)
+
+Both run on the same board (Tang Nano 20K, GW2AR-18) and both do the same basic job: a Spectrum-family machine with a picture and sound out of the HDMI socket. Marks: **V** measured (Gowin 1.9.11.03, one build, one seed); **E** estimated; **U** unknown. NextNano's figures are from `fpga/figures/nextnano.md` (F1). Ours are from `fpga/figures/tangnano20k.md`, `stock.md` and the F6 Gowin trial in `test-pattern.md`/`tangnano20k.md`. Not strictly comparable: NextNano is a Spectrum Next (more machine than a stock 2068) and its sprites and RAMs use many distributed RAM16 blocks (Gowin counts each as 6 logic cells).
+
+## Whole design
+| | NextNano (V) | Ours: stock 2068 on the board, F5 (V) |
+|---|---|---|
+| Logic cells | 14,363 (11,643 LUT4 + 1,454 ALU + 6 x 211 RAM16) | 7,257 to 7,344 |
+| Registers | 5,778 | 4,009 |
+| Block RAM | 36 of 46 | 26 of 46 (12 for the ROM) |
+| Chip use | 85% of slices | to be restated from the final build |
+| Worst setup slack | 0.727 ns (a half-cycle path at 28.125 MHz) | 1.174 ns (clk_sd / clk_mach) |
+| Machine clock | 28.125 MHz | 28.224 MHz exactly (MS5351 on pin 10) |
+
+## HDMI with sound
+| | NextNano (V) | Ours, F6 (V for the trial) |
+|---|---|---|
+| Whole HDMI block | 822 LUT + 86 ALU, 518 regs, 0 BRAM | ts_hdmi plus the crossing about 1,485 cells with its three TMDS encoders |
+| Part that is HDMI sound and packets | data encoder 541 + 26, 450 regs | 660 to 700 cells and 464 regs over plain DVI, 0 BRAM |
+| Audio | 48 kHz (CTS 28,125, N 6,144) | 44.1 kHz exact (N 6,272, CTS 31,360) |
+| Licence | non-commercial (Spirkov): not usable by us | ours, MIT |
+| Fmax of the pixel clock | 112.99 MHz in the design | 70 to 83 MHz in the F6 test builds (needs 28.224) |
+
+## Our planned extras against NextNano's blocks (V on the NextNano side)
+| Our idea | NextNano block | Cost there (LUT + ALU, regs) | Ours |
+|---|---|---|---|
+| Faster Z80 | Z80N | 3,294 + 141, 418 regs, 1 multiplier | T80 as used: 2,472 cells (F2), already in the 7,257 |
+| Sprites | Sprites | about 2,213 cells with RAM16, 13 BRAM | not built (E 1,800 to 3,200 in the study) |
+| Second AY / more sound | Turbosound, 3 AYs | 1,414 + 204, 905 regs (one AY 415 + 37) | JT49 x1 in the stock machine (F4) |
+| DMA | DMA | 580 + 23, 228 regs | not built |
+| Second video layers | Tilemap, Layer 2 | 124 + 78 and 116 + 30 | not built |
+| Copper-like tricks | Copper | 39 + 8, 2 BRAM | not built |
+| Memory | SDRAM controller | 454 + 117, 571 regs | our controller, in the 7,257 |
+| USB keyboard | USB HID path | 343 + 128, 426 regs | Pico bridge (not written): E 150 to 400 cells (F-42) |
+
+Reading it: our stock machine plus HDMI sound is about 8,000 cells; the space left for new hardware is about 6,200 (E, from 14,400 usable minus the machine and the encoder). NextNano's sprites, DMA and three AYs together cost about 4,200 on their side. The same function in our design may cost more or less; fill the "Ours" column only when the block is built.
