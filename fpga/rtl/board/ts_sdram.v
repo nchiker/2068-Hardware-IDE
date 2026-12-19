@@ -16,7 +16,7 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   output idle, output reg ready, output reg rvalid, output reg [31:0] rdata,
   output ref_due, output reg [31:0] ref_cnt, output reg [15:0] gap_max, input gap_clr,
   output reg cs_n, output reg ras_n, output reg cas_n, output reg we_n, output reg [10:0] a, output reg [1:0] ba, output reg [3:0] dqm,
-  output reg [31:0] dq_o, (* keep *) output reg [31:0] dq_oen /* synthesis syn_preserve=1 */, input [31:0] dq_i);
+  (* keep *) output reg [31:0] dq_o /* synthesis syn_preserve=1 */, (* keep *) output reg [31:0] dq_oen /* synthesis syn_preserve=1 */, input [31:0] dq_i);
   localparam [3:0] NOM_RP = 4'd3, NOM_RFC = 4'd9, NOM_MRD = 4'd3, JOB = 4'd12;
   localparam [10:0] MODE = 11'h030;                    // CL 3 (A6:A4 = 011), sequential (A3 = 0), burst length 1 (A2:A0 = 000), programmed write burst (A9 = 0)
   initial begin cs_n = 1'b1; ras_n = 1'b1; cas_n = 1'b1; we_n = 1'b1; end          // no command before the first clock (a zero here would read as a mode-register load)

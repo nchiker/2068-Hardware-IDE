@@ -4,6 +4,7 @@
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
+//   node fpga/build/build.mjs ts [--ram bram] [--static-phase] [--home F --exrom F]   F5: the stock machine (fpga/boards/tangnano20k/ts_top.v, ts.cst, ts.sdc); out/fpga/build/ts[_bram|_static]/
 //   node fpga/build/build.mjs sd x           the same with its clock from pin 10 x 4 = 112.896 MHz (tester X, F-37; define SD_X)
 // Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
 // Prints one line of figures per tool. Nothing is loaded into a board.
@@ -13,30 +14,47 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { have, tool, env, GOWIN } from '../tools.mjs';
 import { MODES, derive } from '../modes.mjs';
+import { jt49Files } from '../sim/jt49.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const [design, modeArg, ...flags] = process.argv.slice(2);
+const ARGS = process.argv.slice(2);
+const TS = ARGS[0] === 'ts';                                      // F5: the board top; its arguments are all flags
+const [design, modeArg, ...flags] = TS ? [ARGS[0], undefined, ...ARGS.slice(1)] : ARGS;
 const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
 const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
-const NAME = ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
+const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
+const NAME = TS ? 'ts' + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
 const TPFILES = [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v'];
-const files = ECHO ? [B + 'echo_top.v'] : design === 'tp'
+const T80V = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'].map((f) => ROOT + 'out/fpga/stock_t80/' + f + '.vhd');
+const lsv = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
+if (TS) {      // the machine's sources are made from the repo first: T80 with patch 0002, JT49 with its patches, the ROM and palette tables (F-45, fpga/gen-board.mjs)
+  for (const [cmd, args] of [['node', ['fpga/figures/src/scripts/stock_prep.mjs']], ['node', ['fpga/build/roms.mjs', ...flags.filter((f, i) => ['--home', '--exrom'].includes(f) || ['--home', '--exrom'].includes(flags[i - 1]))]], ['node', ['fpga/gen-board.mjs']]]) {
+    const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
+  }
+}
+const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
   ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
-const TOP = ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
-const CST = B + (ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
+const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
+const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
 const defs = design === 'tp' ? ['TP_MODE=' + mode] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
+if (TS) {
+  // paths of the build-time tables are absolute (Gowin runs in the build folder); --ram bram is a define in front of the memory file
+  for (const f of ['ts_rom24k.v', 'ts_doubler.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
+  if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
+  if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
+}
 if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
 if (ELVDS) {
   // emulated differential: each pair "NAME 33,34" becomes the p pin alone, of type LVCMOS33D: Gowin gives the n port its neighbour pin itself and refuses a second constraint for it (CT1000, first run); that the neighbour is the pin the board wires as n is U
@@ -48,12 +66,19 @@ if (ELVDS) {
     else out.push(l);
   }
   writeFileSync(OUT + 'pins.cst', out.join('\n'));
+} else if (TS) {
+  // the constraints of the ports the top file has (the skeleton of part 3b has not all of them)
+  const top = readFileSync(B + 'ts_top.v', 'utf8'), head = top.slice(0, top.indexOf(');', top.indexOf('module ts_top'))), keep = [];
+  const lines = readFileSync(CST, 'utf8').split('\n');
+  for (const l of lines) { const m = /^IO_(?:LOC|PORT) "([A-Za-z0-9_]+)(?:\[\d+\])?"/.exec(l); if (!m) { if (!l.startsWith('//') && l.trim()) keep.push(l); continue; } if (new RegExp('\\b' + m[1] + '\\b').test(head)) keep.push(l); }
+  writeFileSync(OUT + 'pins.cst', keep.join('\n') + '\n');
 } else copyFileSync(CST, OUT + 'pins.cst');
 const log = (...a) => console.log(...a);
 
 // the clocks for the timing file, from the mode table
 let sdc;
-if (ECHO) {
+if (TS) sdc = readFileSync(B + 'ts.sdc', 'utf8');
+else if (ECHO) {
   sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]\n`;
 } else if (CLKTEST) {
   // the four clock groups do not talk to each other except through the registers ts_fcount and ts_xsamp describe: asynchronous
@@ -82,15 +107,15 @@ if (!flags.includes('--open-only')) {
   if (!existsSync(GOWIN)) { log('Gowin: gw_sh not found'); }
   else {
     const tcl = `set_device GW2AR-LV18QN88C8/I7 -name GW2AR-18C -device_version C
-${files.filter((f) => f.endsWith('.v')).map((f) => 'add_file ' + OUT + f.split('/').pop()).join('\n')}
+${files.filter((f) => f.endsWith('.v') || f.endsWith('.vhd')).map((f) => 'add_file ' + OUT + f.split('/').pop()).join('\n')}
 add_file ${OUT}pins.cst
 add_file ${OUT}c.sdc
 set_option -synthesis_tool gowinsynthesis
 set_option -output_base_name ${NAME}
 set_option -verilog_std sysv2017
-set_option -top_module ${TOP}
+${TS ? 'set_option -vhdl_std vhd2008\n' : ''}set_option -top_module ${TOP}
 set_option -use_sspi_as_gpio 1
-${design === 'sd' ? 'set_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -gen_sdf 1\n' : ''}set_option -use_ready_as_gpio 1
+${design === 'sd' || TS ? 'set_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -gen_sdf 1\n' : ''}set_option -use_ready_as_gpio 1
 set_option -use_done_as_gpio 1
 set_option -use_cpu_as_gpio 1
 set_option -gen_text_timing_rpt 1
@@ -113,7 +138,7 @@ run all
   }
 }
 if (ELVDS) log('open flow: skipped (its packer refuses ELVDS on true-LVDS pins)');
-else if (!flags.includes('--gowin-only') && have('yosys') && have('nextpnr-himbaechel')) {
+else if (!TS && !flags.includes('--gowin-only') && have('yosys') && have('nextpnr-himbaechel')) {
   const t0 = Date.now();
   const ys = `read_verilog -sv ${defs.map((x) => '-D' + x).join(' ')} -I${OUT} ${files.filter((f) => f.endsWith('.v')).map((f) => OUT + f.split('/').pop()).join(' ')}
 hierarchy -top ${TOP}

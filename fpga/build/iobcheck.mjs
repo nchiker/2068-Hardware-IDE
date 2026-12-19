@@ -16,13 +16,13 @@ for (const l of sdf.split('\n')) {
 const into = new Map(), from = new Map();
 for (const [a, b, d] of ic) { if (!into.has(b)) into.set(b, []); into.get(b).push([a, d]); if (!from.has(a)) from.set(a, []); from.get(a).push([b, d]); }
 const flop = (pin) => /\/Q$/.test(pin) && !/\/Q[01]$/.test(pin);
-const res = { 'out (cs, ras, cas, we)': [0, 0], 'out (address)': [0, 0], 'out (bank)': [0, 0], 'out (write data, dq_o)': [0, 0], 'enable (dq_oen)': [0, 0], 'in (read data, dq_r)': [0, 0] };
+const res = { 'out (cs, ras, cas, we)': [0, 0], 'out (address)': [0, 0], 'out (bank)': [0, 0], 'out (dqm, F5)': [0, 0], 'out (write data, dq_o)': [0, 0], 'enable (dq_oen)': [0, 0], 'in (read data, dq_r)': [0, 0] };
 const bump = (k, ok) => { res[k][ok ? 0 : 1]++; };
 const notes = [];
 for (const [pin, srcs] of into) {
   let m;
-  if ((m = /^O_sdram_(cs_n|ras_n|cas_n|wen_n)_obuf\/I$/.exec(pin)) || (m = /^O_sdram_(addr|ba)_(\d+)_obuf\/I$/.exec(pin))) {
-    const k = m[2] === undefined ? 'out (cs, ras, cas, we)' : m[1] === 'addr' ? 'out (address)' : 'out (bank)';
+  if ((m = /^O_sdram_(cs_n|ras_n|cas_n|wen_n)_obuf\/I$/.exec(pin)) || (m = /^O_sdram_(addr|ba|dqm)_(\d+)_obuf\/I$/.exec(pin))) {
+    const k = m[2] === undefined ? 'out (cs, ras, cas, we)' : m[1] === 'addr' ? 'out (address)' : m[1] === 'dqm' ? 'out (dqm, F5)' : 'out (bank)';
     const [s, d] = srcs[0]; bump(k, flop(s) && d === 0);
   } else if (/^IO_sdram_dq_\d+_iobuf\/I$/.test(pin)) { const [s, d] = srcs[0]; bump('out (write data, dq_o)', flop(s) && d === 0); }
   else if (/^IO_sdram_dq_\d+_iobuf\/OEN$/.test(pin)) { const [s, d] = srcs[0]; bump('enable (dq_oen)', flop(s) && d === 0); }
@@ -31,4 +31,5 @@ for (const [pin, dsts] of from) if (/^IO_sdram_dq_\d+_iobuf\/O$/.test(pin)) { co
 const clk = [...into].filter(([p]) => /^O_sdram_clk_obuf\/I$/.test(p)).map(([, s]) => s[0]);
 console.log('SDRAM signals with the register in the I/O cell (in cell / elsewhere), from ' + (process.argv[2] || 'out/fpga/build/sd/impl/pnr/sd.sdf') + ':');
 for (const [k, [a, b]] of Object.entries(res)) console.log('  ' + k.padEnd(28) + a + ' / ' + b);
+{ const all = Object.values(res).reduce((a, [x]) => a + x, 0), n = Object.values(res).reduce((a, [x, y]) => a + x + y, 0); console.log('  total in the I/O cell: ' + all + ' of ' + n); }
 console.log('  chip clock: ' + (clk.length ? 'driven by ' + clk[0][0] + ' (delay ' + clk[0][1] + ')' : 'no O_sdram_clk_obuf found'));
