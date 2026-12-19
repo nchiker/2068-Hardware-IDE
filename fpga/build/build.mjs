@@ -1,6 +1,7 @@
 // Builds one design for the Tang Nano 20K once (F1b, ours, MIT). Not a test: it is the synthesis step of a part.
 //   node fpga/build/build.mjs tp 0           test pattern, mode 0..4 (4: both rPLLs in a row, 28.224 MHz)
 //   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
+//   node fpga/build/build.mjs tp 2 --hdmi    F6: modes 2, 3 and 5 with a tone through the HDMI audio path (ts_hdmi, ts_tone); out/fpga/build/tp_m2_hdmi/ (HDMI_AUDIO define)
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
@@ -22,15 +23,17 @@ const TS = ARGS[0] === 'ts';                                      // F5: the boa
 const [design, modeArg, ...flags] = TS ? [ARGS[0], undefined, ...ARGS.slice(1)] : ARGS;
 const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
+const HDMI = flags.includes('--hdmi');                           // F6 part 3: the tone test patterns (modes 2, 3, 5) with HDMI sound
+if (HDMI && !(design === 'tp' && [2, 3, 5].includes(Number(modeArg)))) { console.error('--hdmi: only tp 2, tp 3 and tp 5 (so far)'); process.exit(2); }
 const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
-const NAME = TS ? 'ts' + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? 'ts' + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
-const TPFILES = [R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v'];
+const TPFILES = [...(HDMI ? [R + 'ts_hdmi.v', R + 'ts_tone.v'] : []), R + 'tp_core.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_modes.vh', B + 'dvi_out.v'];
 const T80V = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'].map((f) => ROOT + 'out/fpga/stock_t80/' + f + '.vhd');
 const lsv = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
 if (TS) {      // the machine's sources are made from the repo first: T80 with patch 0002, JT49 with its patches, the ROM and palette tables (F-45, fpga/gen-board.mjs)
@@ -45,7 +48,7 @@ const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tp
 const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = design === 'tp' ? ['TP_MODE=' + mode] : SDX ? ['SD_X'] : [];
+const defs = design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)

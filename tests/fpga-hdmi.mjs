@@ -9,6 +9,7 @@ import * as H from '../fpga/hdmi-ref.mjs';
 
 const part = process.argv[2];
 if (part === 'unit') await import('./fpga-hdmi-unit.mjs');          // exits by itself
+if (part === 'tp') await import('./fpga-tp-hdmi.mjs');            // F6 part 3, exits by itself
 if (part !== 'ref') { console.error('usage: node tests/fpga-hdmi.mjs <ref | unit>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };

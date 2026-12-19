@@ -25,6 +25,10 @@
 `define TS_M0_ODIVA 4
 `define TS_M0_SDIVA 4
 `define TS_M0_TX0 64
+`define TS_M0_HNUM 1
+`define TS_M0_HDEN 640
+`define TS_M0_HVIC 0
+`define TS_M0_HCTS 31360
 `define TS_M0_L0 "TS2068 HARDWARE LAB             "
 `define TS_M0_L1 "TEST PATTERN  MODE 0            "
 `define TS_M0_L2 "896X524, 640 ACTIVE             "
@@ -34,6 +38,8 @@
 `define TS_M0_L6 "H 640+56+96+104=896             "
 `define TS_M0_L7 "V 480+10+2+32=524               "
 `define TS_M0_L8 "SYNC NEG NEG  DVI, NO SOUND     "
+`define TS_M0_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M0_LH "                                "
 `define TS_M1_HA 720
 `define TS_M1_HF 16
 `define TS_M1_HS 62
@@ -56,6 +62,10 @@
 `define TS_M1_ODIVA 4
 `define TS_M1_SDIVA 4
 `define TS_M1_TX0 104
+`define TS_M1_HNUM 1
+`define TS_M1_HDEN 640
+`define TS_M1_HVIC 0
+`define TS_M1_HCTS 31360
 `define TS_M1_L0 "TS2068 HARDWARE LAB             "
 `define TS_M1_L1 "TEST PATTERN  MODE 1            "
 `define TS_M1_L2 "896X524, 720 ACTIVE             "
@@ -65,6 +75,8 @@
 `define TS_M1_L6 "H 720+16+62+98=896              "
 `define TS_M1_L7 "V 480+10+2+32=524               "
 `define TS_M1_L8 "SYNC NEG NEG  DVI, NO SOUND     "
+`define TS_M1_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M1_LH "                                "
 `define TS_M2_HA 640
 `define TS_M2_HF 16
 `define TS_M2_HS 96
@@ -87,6 +99,10 @@
 `define TS_M2_ODIVA 4
 `define TS_M2_SDIVA 4
 `define TS_M2_TX0 64
+`define TS_M2_HNUM 7
+`define TS_M2_HDEN 4000
+`define TS_M2_HVIC 1
+`define TS_M2_HCTS 28000
 `define TS_M2_L0 "TS2068 HARDWARE LAB             "
 `define TS_M2_L1 "TEST PATTERN  MODE 2            "
 `define TS_M2_L2 "STANDARD 640X480                "
@@ -96,6 +112,8 @@
 `define TS_M2_L6 "H 640+16+96+48=800              "
 `define TS_M2_L7 "V 480+10+2+33=525               "
 `define TS_M2_L8 "SYNC NEG NEG  DVI, NO SOUND     "
+`define TS_M2_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M2_LH "HDMI SOUND LOW=LEFT HIGH=RIGHT  "
 `define TS_M3_HA 720
 `define TS_M3_HF 16
 `define TS_M3_HS 62
@@ -118,6 +136,10 @@
 `define TS_M3_ODIVA 4
 `define TS_M3_SDIVA 4
 `define TS_M3_TX0 104
+`define TS_M3_HNUM 49
+`define TS_M3_HDEN 30000
+`define TS_M3_HVIC 2
+`define TS_M3_HCTS 30000
 `define TS_M3_L0 "TS2068 HARDWARE LAB             "
 `define TS_M3_L1 "TEST PATTERN  MODE 3            "
 `define TS_M3_L2 "STANDARD 720X480                "
@@ -127,6 +149,8 @@
 `define TS_M3_L6 "H 720+16+62+60=858              "
 `define TS_M3_L7 "V 480+9+6+30=525                "
 `define TS_M3_L8 "SYNC NEG NEG  DVI, NO SOUND     "
+`define TS_M3_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M3_LH "HDMI SOUND LOW=LEFT HIGH=RIGHT  "
 `define TS_M4_HA 640
 `define TS_M4_HF 56
 `define TS_M4_HS 96
@@ -149,6 +173,10 @@
 `define TS_M4_ODIVA 4
 `define TS_M4_SDIVA 4
 `define TS_M4_TX0 64
+`define TS_M4_HNUM 1
+`define TS_M4_HDEN 640
+`define TS_M4_HVIC 0
+`define TS_M4_HCTS 31360
 `define TS_M4_L0 "TS2068 HARDWARE LAB             "
 `define TS_M4_L1 "TEST PATTERN  MODE 4            "
 `define TS_M4_L2 "896X524, 640 ACT, 2 PLLS        "
@@ -158,6 +186,8 @@
 `define TS_M4_L6 "H 640+56+96+104=896             "
 `define TS_M4_L7 "V 480+10+2+32=524               "
 `define TS_M4_L8 "SYNC NEG NEG  DVI, NO SOUND     "
+`define TS_M4_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M4_LH "                                "
 `define TS_M5_HA 640
 `define TS_M5_HF 56
 `define TS_M5_HS 96
@@ -180,6 +210,10 @@
 `define TS_M5_ODIVA 8
 `define TS_M5_SDIVA 4
 `define TS_M5_TX0 64
+`define TS_M5_HNUM 1
+`define TS_M5_HDEN 640
+`define TS_M5_HVIC 0
+`define TS_M5_HCTS 31360
 `define TS_M5_L0 "TS2068 HARDWARE LAB             "
 `define TS_M5_L1 "CLOCK TEST  MODE 5              "
 `define TS_M5_L2 "MS5351 PIN 10 TO BOTH PLLS      "
@@ -189,6 +223,8 @@
 `define TS_M5_L6 "                                "
 `define TS_M5_L7 "                                "
 `define TS_M5_L8 "                                "
+`define TS_M5_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M5_LH "                                "
 `define TS_M6_HA 640
 `define TS_M6_HF 56
 `define TS_M6_HS 96
@@ -211,6 +247,10 @@
 `define TS_M6_ODIVA 8
 `define TS_M6_SDIVA 4
 `define TS_M6_TX0 64
+`define TS_M6_HNUM 1
+`define TS_M6_HDEN 640
+`define TS_M6_HVIC 0
+`define TS_M6_HCTS 31360
 `define TS_M6_L0 "TS2068 HARDWARE LAB             "
 `define TS_M6_L1 "CLOCK TEST  MODE 6              "
 `define TS_M6_L2 "NEXTNANO TREE 112.5 / 28.125    "
@@ -220,6 +260,8 @@
 `define TS_M6_L6 "                                "
 `define TS_M6_L7 "                                "
 `define TS_M6_L8 "                                "
+`define TS_M6_L8H "SYNC NEG NEG  HDMI, SOUND       "
+`define TS_M6_LH "                                "
 `define TS_HA (MODE==0 ? `TS_M0_HA : MODE==1 ? `TS_M1_HA : MODE==2 ? `TS_M2_HA : MODE==3 ? `TS_M3_HA : MODE==4 ? `TS_M4_HA : MODE==5 ? `TS_M5_HA : `TS_M6_HA)
 `define TS_HF (MODE==0 ? `TS_M0_HF : MODE==1 ? `TS_M1_HF : MODE==2 ? `TS_M2_HF : MODE==3 ? `TS_M3_HF : MODE==4 ? `TS_M4_HF : MODE==5 ? `TS_M5_HF : `TS_M6_HF)
 `define TS_HS (MODE==0 ? `TS_M0_HS : MODE==1 ? `TS_M1_HS : MODE==2 ? `TS_M2_HS : MODE==3 ? `TS_M3_HS : MODE==4 ? `TS_M4_HS : MODE==5 ? `TS_M5_HS : `TS_M6_HS)
@@ -242,6 +284,10 @@
 `define TS_ODIVA (MODE==0 ? `TS_M0_ODIVA : MODE==1 ? `TS_M1_ODIVA : MODE==2 ? `TS_M2_ODIVA : MODE==3 ? `TS_M3_ODIVA : MODE==4 ? `TS_M4_ODIVA : MODE==5 ? `TS_M5_ODIVA : `TS_M6_ODIVA)
 `define TS_SDIVA (MODE==0 ? `TS_M0_SDIVA : MODE==1 ? `TS_M1_SDIVA : MODE==2 ? `TS_M2_SDIVA : MODE==3 ? `TS_M3_SDIVA : MODE==4 ? `TS_M4_SDIVA : MODE==5 ? `TS_M5_SDIVA : `TS_M6_SDIVA)
 `define TS_TX0 (MODE==0 ? `TS_M0_TX0 : MODE==1 ? `TS_M1_TX0 : MODE==2 ? `TS_M2_TX0 : MODE==3 ? `TS_M3_TX0 : MODE==4 ? `TS_M4_TX0 : MODE==5 ? `TS_M5_TX0 : `TS_M6_TX0)
+`define TS_HNUM (MODE==0 ? `TS_M0_HNUM : MODE==1 ? `TS_M1_HNUM : MODE==2 ? `TS_M2_HNUM : MODE==3 ? `TS_M3_HNUM : MODE==4 ? `TS_M4_HNUM : MODE==5 ? `TS_M5_HNUM : `TS_M6_HNUM)
+`define TS_HDEN (MODE==0 ? `TS_M0_HDEN : MODE==1 ? `TS_M1_HDEN : MODE==2 ? `TS_M2_HDEN : MODE==3 ? `TS_M3_HDEN : MODE==4 ? `TS_M4_HDEN : MODE==5 ? `TS_M5_HDEN : `TS_M6_HDEN)
+`define TS_HVIC (MODE==0 ? `TS_M0_HVIC : MODE==1 ? `TS_M1_HVIC : MODE==2 ? `TS_M2_HVIC : MODE==3 ? `TS_M3_HVIC : MODE==4 ? `TS_M4_HVIC : MODE==5 ? `TS_M5_HVIC : `TS_M6_HVIC)
+`define TS_HCTS (MODE==0 ? `TS_M0_HCTS : MODE==1 ? `TS_M1_HCTS : MODE==2 ? `TS_M2_HCTS : MODE==3 ? `TS_M3_HCTS : MODE==4 ? `TS_M4_HCTS : MODE==5 ? `TS_M5_HCTS : `TS_M6_HCTS)
 `define TS_L0 (MODE==0 ? `TS_M0_L0 : MODE==1 ? `TS_M1_L0 : MODE==2 ? `TS_M2_L0 : MODE==3 ? `TS_M3_L0 : MODE==4 ? `TS_M4_L0 : MODE==5 ? `TS_M5_L0 : `TS_M6_L0)
 `define TS_L1 (MODE==0 ? `TS_M0_L1 : MODE==1 ? `TS_M1_L1 : MODE==2 ? `TS_M2_L1 : MODE==3 ? `TS_M3_L1 : MODE==4 ? `TS_M4_L1 : MODE==5 ? `TS_M5_L1 : `TS_M6_L1)
 `define TS_L2 (MODE==0 ? `TS_M0_L2 : MODE==1 ? `TS_M1_L2 : MODE==2 ? `TS_M2_L2 : MODE==3 ? `TS_M3_L2 : MODE==4 ? `TS_M4_L2 : MODE==5 ? `TS_M5_L2 : `TS_M6_L2)
@@ -251,3 +297,5 @@
 `define TS_L6 (MODE==0 ? `TS_M0_L6 : MODE==1 ? `TS_M1_L6 : MODE==2 ? `TS_M2_L6 : MODE==3 ? `TS_M3_L6 : MODE==4 ? `TS_M4_L6 : MODE==5 ? `TS_M5_L6 : `TS_M6_L6)
 `define TS_L7 (MODE==0 ? `TS_M0_L7 : MODE==1 ? `TS_M1_L7 : MODE==2 ? `TS_M2_L7 : MODE==3 ? `TS_M3_L7 : MODE==4 ? `TS_M4_L7 : MODE==5 ? `TS_M5_L7 : `TS_M6_L7)
 `define TS_L8 (MODE==0 ? `TS_M0_L8 : MODE==1 ? `TS_M1_L8 : MODE==2 ? `TS_M2_L8 : MODE==3 ? `TS_M3_L8 : MODE==4 ? `TS_M4_L8 : MODE==5 ? `TS_M5_L8 : `TS_M6_L8)
+`define TS_L8H (MODE==0 ? `TS_M0_L8H : MODE==1 ? `TS_M1_L8H : MODE==2 ? `TS_M2_L8H : MODE==3 ? `TS_M3_L8H : MODE==4 ? `TS_M4_L8H : MODE==5 ? `TS_M5_L8H : `TS_M6_L8H)
+`define TS_LH (MODE==0 ? `TS_M0_LH : MODE==1 ? `TS_M1_LH : MODE==2 ? `TS_M2_LH : MODE==3 ? `TS_M3_LH : MODE==4 ? `TS_M4_LH : MODE==5 ? `TS_M5_LH : `TS_M6_LH)

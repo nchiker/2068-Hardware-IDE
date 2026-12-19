@@ -3,7 +3,7 @@
 "use strict";
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { MODES, derive } from './modes.mjs';
+import { MODES, derive, HDMI_LINE } from './modes.mjs';
 
 // 5x7 font, ASCII 32..95, seven rows of five bits each (ours, written for this project; MIT).
 const G = {
@@ -60,19 +60,22 @@ export function modes() {
     '// 4 = mode 0 at exactly 28.224 MHz through both rPLLs in a row (CASC 1; IDIV2, FBDIV2, ODIV2 are the second stage),',
     '// 5 and 6 = the clock tests of decision F-37 (tpc_top.v; IDIVA, FBDIVA, ODIVA, SDIVA are the extra rPLL, rows 0 to 3 of the report are the fixed text).',
     '// The TS_xxx macros (no mode number) pick by a parameter called MODE in the module that uses them.'];
-  const keys = ['HA', 'HF', 'HS', 'HB', 'VA', 'VF', 'VS', 'VB', 'HNEG', 'VNEG', 'IDIV', 'FBDIV', 'ODIV', 'CASC', 'IDIV2', 'FBDIV2', 'ODIV2', 'IDIVA', 'FBDIVA', 'ODIVA', 'SDIVA', 'TX0'];
+  const keys = ['HA', 'HF', 'HS', 'HB', 'VA', 'VF', 'VS', 'VB', 'HNEG', 'VNEG', 'IDIV', 'FBDIV', 'ODIV', 'CASC', 'IDIV2', 'FBDIV2', 'ODIV2', 'IDIVA', 'FBDIVA', 'ODIVA', 'SDIVA', 'TX0', 'HNUM', 'HDEN', 'HVIC', 'HCTS'];
   for (const m of MODES) {
     const d = derive(m);
     const v = { HA: m.ha, HF: m.hf, HS: m.hs, HB: m.hb, VA: m.va, VF: m.vf, VS: m.vs, VB: m.vb, HNEG: m.hneg, VNEG: m.vneg,
       IDIV: m.pll.idiv, FBDIV: m.pll.fbdiv, ODIV: m.pll.odiv,
       CASC: m.pll2 ? 1 : 0, IDIV2: m.pll2 ? m.pll2.idiv : 1, FBDIV2: m.pll2 ? m.pll2.fbdiv : 1, ODIV2: m.pll2 ? m.pll2.odiv : 4,
-      IDIVA: m.plla ? m.plla.idiv : 1, FBDIVA: m.plla ? m.plla.fbdiv : 1, ODIVA: m.plla ? m.plla.odiv : 4, SDIVA: m.plla ? m.plla.sdiv : 4, TX0: (m.ha - 512) / 2 };
+      IDIVA: m.plla ? m.plla.idiv : 1, FBDIVA: m.plla ? m.plla.fbdiv : 1, ODIVA: m.plla ? m.plla.odiv : 4, SDIVA: m.plla ? m.plla.sdiv : 4, TX0: (m.ha - 512) / 2,
+      HNUM: m.hdmi ? m.hdmi.num : 1, HDEN: m.hdmi ? m.hdmi.den : 640, HVIC: m.hdmi ? m.hdmi.vic : 0, HCTS: m.hdmi ? m.hdmi.cts : 31360 };
     for (const k of keys) out.push(`\`define TS_M${m.id}_${k} ${v[k]}`);
     for (let i = 0; i < 9; i++) out.push(`\`define TS_M${m.id}_L${i} "${pad(d.lines[i] || '')}"`);
+    out.push(`\`define TS_M${m.id}_L8H "${pad(d.hlines[8] || '')}"`, `\`define TS_M${m.id}_LH "${pad(m.hdmi && m.id < 5 ? HDMI_LINE : '')}"`);
   }
   const pick = (k) => '(' + MODES.map((m, i) => i === MODES.length - 1 ? `\`TS_M${m.id}_${k}` : `MODE==${m.id} ? \`TS_M${m.id}_${k} : `).join('') + ')';
   for (const k of keys) out.push(`\`define TS_${k} ${pick(k)}`);
   for (let i = 0; i < 9; i++) out.push(`\`define TS_L${i} ${pick('L' + i)}`);
+  out.push(`\`define TS_L8H ${pick('L8H')}`, `\`define TS_LH ${pick('LH')}`);
   return out.join('\n') + '\n';
 }
 export const FILES = () => ({ 'fpga/rtl/ts_font.v': font(), 'fpga/rtl/ts_modes.vh': modes() });

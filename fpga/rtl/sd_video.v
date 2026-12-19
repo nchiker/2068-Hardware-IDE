@@ -9,5 +9,5 @@ module sd_video #(parameter RB=1, HOLD_MS=60, X=0)(input clk_pix, input [`SD_RES
   wire [8191:0] lines; wire [23:0] bg;
   assign lines_o = lines; assign res_o = s2; assign done_o = s2[`SD_RES_W-1];     // for the serial report (ts_uart_report), in the pixel clock domain; done is the first item of the list
   sd_lines #(RB, HOLD_MS, X) text(.res(s2), .lines(lines), .bg_rgb(bg));
-  ts_screen #(640, 16, 96, 48, 480, 10, 2, 33, 1, 1, 0, 64, 16, 27) screen(.clk(clk_pix), .rst(1'b0), .lines(lines), .bg_rgb(bg), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .frame_tick());
+  ts_screen #(640, 16, 96, 48, 480, 10, 2, 33, 1, 1, 0, 64, 16, 27) screen(.clk(clk_pix), .rst(1'b0), .lines(lines), .bg_rgb(bg), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .frame_tick(), .smp_stb(1'b0), .smp_l(16'd0), .smp_r(16'd0), .n_smp(), .n_acr(), .n_ur(), .n_ov());
 endmodule

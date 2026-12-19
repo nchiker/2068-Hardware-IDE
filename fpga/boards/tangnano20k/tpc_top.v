@@ -40,7 +40,12 @@ module tpc_top(input clk27, input clk_ms, output O_tmds_clk_p, output O_tmds_clk
   end endgenerate
   CLKDIV #(.DIV_MODE("5")) u_div(.CLKOUT(clk_pix), .HCLKIN(clk_ser), .RESETN(lock_b), .CALIB(1'b0));
   wire [9:0] r, g, b; wire frame; wire [23:0] frames; wire [165:0] vals;
-  tp_core #(MODE) core(.clk(clk_pix), .rst(~lock_b), .tmds_r(r), .tmds_g(g), .tmds_b(b), .frame_tick(frame), .cvals(vals), .frames_o(frames));
+`ifdef HDMI_AUDIO
+  localparam HD = 1;       // F6 part 3: mode 5 with the tone through the HDMI audio path (build.mjs tp 5 --hdmi)
+`else
+  localparam HD = 0;
+`endif
+  tp_core #(MODE, HD) core(.clk(clk_pix), .rst(~lock_b), .tmds_r(r), .tmds_g(g), .tmds_b(b), .frame_tick(frame), .cvals(vals), .frames_o(frames), .tone_n(), .n_smp(), .n_acr(), .n_ur(), .n_ov());
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock_b), .tmds_r(r), .tmds_g(g), .tmds_b(b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
   // 27,000,000 crystal clocks of gate and of a second; 115200 baud from 27 MHz is 234.4 clocks a bit, 234 (0.16% fast)

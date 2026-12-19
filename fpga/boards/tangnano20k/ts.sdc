@@ -8,4 +8,5 @@ create_clock -name clk_sd -period 8.858 [get_pins {u_pll_a/CLKOUT}]
 create_generated_clock -name clk_mach -source [get_pins {u_pll_a/CLKOUT}] -master_clock clk_sd -divide_by 4 [get_pins {u_pll_a/CLKOUTD}]
 create_clock -name clk_ser -period 7.086 [get_pins {u_pll_b/CLKOUT}]
 create_generated_clock -name clk_pix -source [get_pins {u_pll_b/CLKOUT}] -master_clock clk_ser -divide_by 5 [get_pins {u_div/CLKOUT}]
+# F6 note (figures/tangnano20k.md, "F6 Gowin trial"): a path limit on the audio sample crossing, `set_max_delay -from [get_regs {*smp*}] -to [get_regs {*u_xs/smp_q*}] 30`, is accepted by Gowin but reports no paths while the groups below make clk_mach and clk_pix asynchronous (measured: 1.3 ns), so it is not enabled.
 set_clock_groups -asynchronous -group [get_clocks {clk27}] -group [get_clocks {clk_ms}] -group [get_clocks {clk_sd clk_mach}] -group [get_clocks {clk_ser clk_pix}]

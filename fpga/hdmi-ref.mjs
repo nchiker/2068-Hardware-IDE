@@ -265,14 +265,14 @@ export function checkDecoded(P, dec, o) {
   avi.forEach((p) => { if (lineOf(p) % VT !== VA) e.push('AVI on line ' + lineOf(p) % VT); if (p.bytes.slice(0, 3).concat(p.bytes.slice(3, 31)).reduce((a, b) => a + b, 0) % 256 !== 0) e.push('AVI checksum'); if (p.bytes[3 + 4] !== o.vic) e.push('AVI VIC ' + p.bytes[7]); });
   if (aif.length !== nFrames) e.push('Audio InfoFrame packets: ' + aif.length + ' for ' + nFrames + ' frames');
   aif.forEach((p) => { if (lineOf(p) % VT !== VA + 1) e.push('Audio InfoFrame on line ' + lineOf(p) % VT); if (p.bytes.reduce((a, b) => a + b, 0) % 256 !== 0) e.push('Audio InfoFrame checksum'); });
-  const wantAcr = Math.ceil(nL / 35);
+  const acr0 = o.acr0 || 0, wantAcr = Math.ceil((nL - acr0) / 35);               // acr0: the line of the first ACR packet in a slice that does not start at a cadence of 35 lines (mode 5's frame is 524 lines)
   if (acr.length !== wantAcr) e.push('ACR packets: ' + acr.length + ' for ' + nL + ' lines (want ' + wantAcr + ')');
   acr.forEach((p, j) => {
-    if (lineOf(p) !== 35 * j) e.push('ACR ' + j + ' on line ' + lineOf(p));
+    if (lineOf(p) !== acr0 + 35 * j) e.push('ACR ' + j + ' on line ' + lineOf(p));
     for (let q = 0; q < 4; q++) { const b = p.bytes.slice(3 + 7 * q, 10 + 7 * q), cts = (b[1] << 16) | (b[2] << 8) | b[3], nn = (b[4] << 16) | (b[5] << 8) | b[6]; if (b[0] || cts !== o.CTS || nn !== o.N) e.push('ACR subpacket ' + q + ' of packet ' + j + ' is not N ' + o.N + ' CTS ' + o.CTS); }
   });
   // the samples
-  let j = 0; const got = [];
+  let j = o.smp0 || 0; const got = [];                                                            // smp0: the number of samples sent before this stream began (a slice of a longer one)
   for (const p of dec.packets.filter((q) => q.bytes[0] === 0x02)) {
     const present = p.bytes[1] & 15, bb = p.bytes[2] >> 4;
     if ((p.bytes[1] >> 4) !== 0 || (p.bytes[2] & 15) !== 0) e.push('audio packet header reserved bits set at char ' + p.start);
