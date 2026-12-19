@@ -2,7 +2,7 @@
 `include "sd_res.vh"
 `define PAD(n) {(n){8'h20}}
 // The tester's report as 27 lines of 32 characters, from the results (already in the pixel clock's domain).
-module sd_lines #(parameter RB=1, HOLD_MS=60)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
+module sd_lines #(parameter RB=1, HOLD_MS=60, X=0)(input [`SD_RES_W-1:0] res, output [8191:0] lines, output [23:0] bg_rgb);
   wire done, pass, have_bad; wire [5:0] ph; wire [15:0] err_data, err_burst, kind_err, refs, lock_lost; wire [47:0] swc; wire [2:0] holes; wire disagree; wire [20:0] bad_addr; wire [31:0] bad_xor; wire [8:0] swa, swh; wire [5:0] swb; wire [15:0] hold_err;
   wire [1:0] cap_c, cap_sel; wire [3:0] psda; wire [4:0] win_len;
   wire [11:0] lat_hit, lat_empty, lat_miss, bl_hit, bl_empty, bl_miss, lat_max;
@@ -17,7 +17,8 @@ module sd_lines #(parameter RB=1, HOLD_MS=60)(input [`SD_RES_W-1:0] res, output 
                                                 dg((v / 23'd100) % 23'd10), dg((v / 23'd10) % 23'd10), dg(v % 23'd10)}; endfunction
   function [7:0] pf(input b); pf = b ? "P" : "F"; endfunction
   // whole clocks of 8.889 ns (112.5 MHz) as nanoseconds, four characters: " 8.9", "17.8", "26.7"; 0 (no passing cell) is "----"
-  function [31:0] ns4(input [1:0] n); ns4 = (n == 2'd1) ? " 8.9" : (n == 2'd2) ? "17.8" : (n == 2'd3) ? "26.7" : "----"; endfunction
+  // X = 1 (tester X, 112.896 MHz, 8.858 ns): " 8.9", "17.7", "26.6"
+  function [31:0] ns4(input [1:0] n); ns4 = (n == 2'd1) ? " 8.9" : (n == 2'd2) ? (X ? "17.7" : "17.8") : (n == 2'd3) ? (X ? "26.6" : "26.7") : "----"; endfunction
   function [7:0] d1(input [1:0] n); d1 = (n == 2'd0) ? "-" : dg({2'b00, n}); endfunction
   function [255:0] swrow_a(input [8:0] swa, input [31:0] name, input [2:0] r);   // r = rcd - 1; columns rp = 1, 2, 3
     swrow_a = {"  ", name, `PAD(12), pf(swa[r]), `PAD(3), pf(swa[3 + r]), `PAD(3), pf(swa[6 + r]), `PAD(5)};
@@ -33,7 +34,7 @@ module sd_lines #(parameter RB=1, HOLD_MS=60)(input [`SD_RES_W-1:0] res, output 
   wire [1:0] cl_min  = (swb[0] | swb[1] | swb[2]) ? 2'd2 : (swb[3] | swb[4] | swb[5]) ? 2'd3 : 2'd0;
   localparam [255:0] BLANK = {32{8'h20}};
   wire [255:0] l0 = {"TS2068 LAB  SDRAM TESTER", `PAD(8)};
-  wire [255:0] l1 = {"CLOCK 112.5 MHZ  CL3 RCD3 RP3", `PAD(3)};
+  wire [255:0] l1 = X ? {"CLOCK 112.896 MHZ CL3 RCD3 RP3", `PAD(2)} : {"CLOCK 112.5 MHZ  CL3 RCD3 RP3", `PAD(3)};
   wire [255:0] l2 = done ? {"DONE  VERDICT ", pass ? "PASS" : "FAIL", `PAD(14)} : {"RUNNING PHASE ", dg(ph / 5'd10), dg(ph % 5'd10), "  VERDICT ----", `PAD(2)};
   wire [255:0] l3 = {"WORDS ", dec7(NW), " ERRORS ", dec5(err_data), `PAD(6)};
   wire [23:0] ba24 = {3'b000, bad_addr};

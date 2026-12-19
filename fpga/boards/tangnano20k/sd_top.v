@@ -5,14 +5,31 @@
 // rPLL 2: 126 MHz serial clock, divided by 5 for the 25.2 MHz pixel clock (standard 640 x 480 at 60 Hz). The ten SDRAM ports keep the exact names
 // Gowin ties to the in-package SDRAM (fpga/stuck/F1-1.md), so they have no pin lines. Not run on a board.
 `include "sd_res.vh"
-module sd_top(input clk27,
+// Tester X (decision F-37, build.mjs `sd x`, define SD_X): the first rPLL takes the MS5351's CLK0 on pin 10 (28.224 MHz, set by pll_clk) x 4 = 112.896 MHz instead of the crystal x 25 / 6 = 112.5 MHz.
+// Nothing else changes (every count, sweep and timer is in clocks); the screen's clock line and nanosecond figures say 112.896. The ordinary build (no SD_X) is the one that ran in B3 and B3b.
+`ifdef SD_X
+`define SD_XPORT input clk_ms,
+`define SD_P1_CLK clk_ms
+`define SD_P1_FCLKIN "28.224"
+`define SD_P1_IDIV 0
+`define SD_P1_FBDIV 3
+`define SD_XV 1
+`else
+`define SD_XPORT
+`define SD_P1_CLK clk27
+`define SD_P1_FCLKIN "27"
+`define SD_P1_IDIV 5
+`define SD_P1_FBDIV 24
+`define SD_XV 0
+`endif
+module sd_top(input clk27, `SD_XPORT
   output O_sdram_clk, output O_sdram_cke, output O_sdram_cs_n, output O_sdram_cas_n, output O_sdram_ras_n, output O_sdram_wen_n,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n, output [5:0] O_led, output uart_tx);
   wire clk_sd, clk_sd_p, lock1, clk_ser, clk_pix, lock2; wire [3:0] psda;
-  rPLL #(.FCLKIN("27"), .DEVICE("GW2AR-18C"), .IDIV_SEL(5), .FBDIV_SEL(24), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
+  rPLL #(.FCLKIN(`SD_P1_FCLKIN), .DEVICE("GW2AR-18C"), .IDIV_SEL(`SD_P1_IDIV), .FBDIV_SEL(`SD_P1_FBDIV), .ODIV_SEL(8), .CLKFB_SEL("internal"), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("true"))
-    u_pll1(.CLKOUT(clk_sd), .LOCK(lock1), .CLKOUTP(clk_sd_p), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(clk27), .CLKFB(1'b0),
+    u_pll1(.CLKOUT(clk_sd), .LOCK(lock1), .CLKOUTP(clk_sd_p), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKIN(`SD_P1_CLK), .CLKFB(1'b0),
            .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(psda), .DUTYDA(psda + 4'd8), .FDLY(4'b1111));
   rPLL #(.FCLKIN("27"), .DEVICE("GW2AR-18C"), .IDIV_SEL(2), .FBDIV_SEL(13), .ODIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"),
          .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"), .DYN_DA_EN("false"))
@@ -34,7 +51,7 @@ module sd_top(input clk27,
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
   wire [9:0] r, g, b;
   wire [8191:0] lines; wire res_done; wire [`SD_RES_W-1:0] res_pix;
-  sd_video #(11, 60) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b), .lines_o(lines), .done_o(res_done), .res_o(res_pix));
+  sd_video #(11, 60, `SD_XV) video(.clk_pix(clk_pix), .res(res), .tmds_r(r), .tmds_g(g), .tmds_b(b), .lines_o(lines), .done_o(res_done), .res_o(res_pix));
   // the result as text on the BL616's serial port (pin 69, 115200 baud from the 25.2 MHz pixel clock): once when the run is done, then about once a second (ts_uart_tx.v)
   ts_uart_report #(.DIV(219), .PERIOD(25200000), .ROWS(27)) report(.clk(clk_pix), .rst(~lock2), .go(res_done), .res(res_pix), .lines(lines), .tx(uart_tx));
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock2), .tmds_r(r), .tmds_g(g), .tmds_b(b),
