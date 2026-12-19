@@ -66,3 +66,14 @@ Mode 2 with ELVDS: Gowin only (the open packer refuses ELVDS here); 789 logic ce
 
 ## Open points (written in `fpga/QUESTIONS.md`)
 Q1 to Q5 are decided (`DECISIONS.md` F-7 to F-11); the open ones are B2's: which modes each screen shows, whether mode 4 locks, TLVDS or ELVDS, whether the one-pixel frame is whole, whether the picture is steady in every mode.
+
+## B2 on a board: first results (2026-12-19, owner looking at one monitor; one run each, **V** by eye)
+The Tang Nano 20K arrived and was loaded from this computer with openFPGALoader (SRAM only, not flash). One monitor, one cable, **one screen only**: other screens are not tried.
+| Mode | Result |
+|---|---|
+| 2 (640 x 480, standard, TLVDS) | Picture as described; the text box read line 31.500 kHz, frame 60.00, H 480+16+96+48=800, V 480+10+2+33=525. TLVDS pins, rPLL and OSER10 work on the board. The ELVDS fallback (F-8) was not needed. |
+| 3 (720 x 480, standard) | Picture; line 31.469 kHz, frame 59.94, 720 x 480. |
+| 0 (640 x 480 in 896 x 524, 28.200 MHz) | Picture, looks the same as mode 2. **The machine's own raster is accepted by this monitor** (risk 2 of the study: yes for this screen only). The 3.0 MHz phase-detector input of modes 0 and 1 locked. |
+| 1 (720 x 480 in 896 x 524) | Picture, as mode 0. |
+| 4 (28.224 MHz, both rPLLs in a row) | **Does not lock cleanly:** the picture shows, but the lower part of it waves. So the cascade works only roughly: one rPLL feeding the other at these settings gives an unstable clock on this board. Not diagnosed (jitter of the first stage's output feeding the second is a guess, **U**). Input for the Fable decision on the machine clock (F-9): the one-rPLL 28.200 MHz is the default that works. |
+Not checked: the monitor's own report of the mode it sees, the exact picture detail, a second screen, 60.06 versus 60.11 Hz on a screen that measures tightly, the colour accuracy, any longer run (drift over minutes).
