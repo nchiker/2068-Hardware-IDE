@@ -34,15 +34,16 @@ export const REPORT_LINES = [
   'KEYS @KEYS(10) HID @HID(4) ERR @KERR(2)',
   'AUD @AUD(5) PEAK @PEAK(5)',
   'LEN @LEN(6) SUM @SUM(4) ERR @TERR(2) P@PLAY(1)',
+  'HD AS @HDAS(5) ACR @HDACR(4) UR @HDUR(2) OV @HDOV(2)',      // F6 part 4: the HDMI sound counts of ts_hdmi (zeros in the DVI build)
 ];
 export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent inside the block, before its empty line, only while the clock check says BAD (exactly 32 characters)
 export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h' };      // every other field is decimal
 export const LINE_WIDTH = 32;
-// The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-29 in the machine's (read by the toggle handshake). The frequencies are
+// The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-34 in the machine's (30 is the dump header, not a field; since F6 part 4 the id has 6 bits, the dump byte is 63) (read by the toggle handshake). The frequencies are
 // 8 digits of Hz: MACH is the two upper digits (MHz), MACHF the six lower (the same for IN and PIX). F_KIND: 0 decimal, 1 hex, 2 word (CHK: OK or BAD).
-export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY'];
+export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY', 'DHDR', 'HDAS', 'HDACR', 'HDUR', 'HDOV'];
 export const FIELD_SRC = { MACH: ['HZM', 6], MACHF: ['HZM', 0], IN: ['HZI', 6], INF: ['HZI', 0], PIX: ['HZP', 6], PIXF: ['HZP', 0] };
-export const DUMP_ID = 31;
+export const DUMP_ID = 63;
 
 export function reportTemplate() {
   const fields = [], bytes = [], lines = [];
@@ -68,8 +69,8 @@ export function reportTemplate() {
   return { bytes, fields, lines, setLine: SET_LINE, dumpHeader: 'DUMP FF xx BORDER x', dumpEnd: 'END' };
 }
 
-// report_fields.hex: one 16-bit word a field (index = code - 0x80), 4 hex digits: kind (2 bits) | source (5) | lowest digit (4) | characters (4) = {kind, src, lsd, chars}, 15 bits, bit 15 zero.
-export const fieldsHex = (t) => t.fields.map((f) => { const kind = f.kind === 'h' ? 1 : f.kind === 'w' ? 2 : 0; return ((kind << 13) | (f.src << 8) | (f.lsd << 4) | f.chars).toString(16).padStart(4, '0'); }).join('\n') + '\n';
+// report_fields.hex: one 16-bit word a field (index = code - 0x80), 4 hex digits: {src[5], kind (2 bits), src[4:0], lowest digit (4), characters (4)} (bit 15 is the top bit of the 6-bit source since F6 part 4).
+export const fieldsHex = (t) => t.fields.map((f) => { const kind = f.kind === 'h' ? 1 : f.kind === 'w' ? 2 : 0; return (((f.src >> 5) << 15) | (kind << 13) | ((f.src & 31) << 8) | (f.lsd << 4) | f.chars).toString(16).padStart(4, '0'); }).join('\n') + '\n';
 export function writeAll(out = ROOT + 'out/fpga/') {
   mkdirSync(out, { recursive: true });
   writeFileSync(out + 'palette.hex', paletteHex());

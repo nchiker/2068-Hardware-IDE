@@ -1,6 +1,6 @@
 // Ours (F5 part 6), MIT. The report chain (F-49) in one block, used by ts_top and by the report bench: the machine side's per-second figures (ts_stats), the frame count and CRC (ts_framecrc), the toggle handshake (ts_xfer_m) and the
 // crystal side's sequencer (ts_report). The order of the machine's values in mvals is the source numbering of gen-board.mjs (SOURCES, from 13): FRAMES, CRC, PC, RD, WR, REF, GAP, LATE, KEYS, HID, KERR, AUD, PEAK, LEN, SUM, TERR,
-// PLAY, and slot 17 the dump's header (the $FF port and the border).
+// PLAY, slot 17 the dump's header (the $FF port and the border), then 18-21 the HDMI figures HDAS, HDACR, HDUR, HDOV (F6 part 4: the totals of ts_hdmi, which count in clk_pix, are taken into clk_mach by ts_xsamp, the same sampler as SLIP; AS and ACR are the per-second differences of ts_stats).
 // SLIP comes from clk_pix: three registers in the crystal's domain that take it when the last two agree (ts_xsamp: it changes only once in a long while). dump_ev (one clk_mach pulse, developer frame 86) toggles a register that
 // the crystal side takes through two registers.
 // Domains: clk27 (the crystal): ts_report, the SLIP sampler, the crystal values from ts_board_rst; clk_mach: everything else here. Crossings: x_req, x_ack, dump_t, gate (into ts_stats), each through two registers; x_data and the
@@ -14,16 +14,24 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TE
   input frame_start, input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c, input [15:0] m1_addr,
   input [31:0] cnt_rd, input [31:0] cnt_wr, input [31:0] cnt_ref, input [15:0] gap_max, input [15:0] late_cnt, output gap_clr,
   input [39:0] keys_n, input [15:0] hid_cnt, input [7:0] err_cnt, input frame_tick, input [15:0] peak, output peak_clr,
+  input [31:0] hd_smp, input [31:0] hd_acr, input [7:0] hd_ur, input [7:0] hd_ov,      // F6 part 4: ts_hdmi's totals, from clk_pix (0 in the DVI build)
   input [23:0] tape_len, input [15:0] tape_sum, input [7:0] tape_err, input tape_play, input [7:0] ff, input [2:0] border,
   input ev_dump, output dump_req, output [13:0] dump_addr, input [7:0] dump_q, input dump_ack,
   output tx, output idle);
   wire [31:0] crc; wire [15:0] fdone;
   ts_framecrc u_crc(.clk(clk_mach), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .crc(crc), .frames_done(fdone));
   reg [31:0] frames = 32'd0; always @(posedge clk_mach) if (frame_start) frames <= frames + 32'd1;
-  wire [23:0] rd_s, wr_s, ref_s; wire [15:0] aud_s, gap_s, peak_s;
-  ts_stats u_st(.clk(clk_mach), .gate(gate), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .frame_tick(frame_tick), .gap_max(gap_max), .peak(peak),
+  wire [23:0] rd_s, wr_s, ref_s; wire [15:0] aud_s, gap_s, peak_s, as_s, acr_s;
+  wire [23:0] hds_m, hda_m; wire [7:0] hdu_m, hdo_m;
+  ts_xsamp #(24) u_xs(.clk(clk_mach), .d(hd_smp[23:0]), .q(hds_m)); ts_xsamp #(24) u_xa(.clk(clk_mach), .d(hd_acr[23:0]), .q(hda_m));
+  ts_xsamp #(8) u_xu(.clk(clk_mach), .d(hd_ur), .q(hdu_m)); ts_xsamp #(8) u_xo(.clk(clk_mach), .d(hd_ov), .q(hdo_m));
+  ts_stats u_st(.clk(clk_mach), .gate(gate), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .frame_tick(frame_tick), .gap_max(gap_max), .peak(peak), .hd_smp(hds_m), .hd_acr(hda_m), .as_s(as_s), .acr_s(acr_s),
     .rd_s(rd_s), .wr_s(wr_s), .ref_s(ref_s), .aud_s(aud_s), .gap_s(gap_s), .peak_s(peak_s), .gap_clr(gap_clr), .peak_clr(peak_clr));
-  wire [18*40-1:0] mvals = {
+  wire [22*40-1:0] mvals = {
+    {32'd0, hdo_m},                            // 21 HDOV
+    {32'd0, hdu_m},                            // 20 HDUR
+    {24'd0, acr_s},                            // 19 HDACR
+    {24'd0, as_s},                             // 18 HDAS
     {29'd0, ff, border},                       // 17 DHDR
     {39'd0, tape_play},                        // 16 PLAY
     {32'd0, tape_err},                         // 15 TERR
@@ -42,7 +50,7 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TE
     {24'd0, m1_addr},                          // 2 PC
     {8'd0, crc},                               // 1 CRC
     {8'd0, frames}};                           // 0 FRAMES
-  wire x_ack_m; wire [39:0] xfer; wire [4:0] x_sel; wire [13:0] x_arg; wire x_req;
+  wire x_ack_m; wire [39:0] xfer; wire [5:0] x_sel; wire [13:0] x_arg; wire x_req;
   ts_xfer_m u_x(.clk(clk_mach), .req(x_req), .sel(x_sel), .arg(x_arg), .mvals(mvals), .ack(x_ack_m), .xfer(xfer), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack));
   reg dump_t = 1'b0; always @(posedge clk_mach) if (ev_dump) dump_t <= ~dump_t;
   wire [7:0] slip_s; ts_xsamp #(8) u_slip(.clk(clk27), .d(slip), .q(slip_s));

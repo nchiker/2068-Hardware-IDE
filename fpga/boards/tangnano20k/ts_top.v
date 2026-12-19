@@ -61,6 +61,7 @@ module ts_top(input clk27, input clk_ms,
 
   // ---- the machine
   wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph; wire [15:0] m1_addr; wire dump_req, dump_ack; wire [13:0] dump_addr; wire [7:0] dump_q, ff_o; wire [2:0] border_o;
+  wire frame_tick; wire [15:0] peak; wire [15:0] smp_o;      // from ts_audio (the sound section)
   wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic, ear; wire [9:0] ay_mix;
   ts_machine u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
@@ -84,25 +85,33 @@ module ts_top(input clk27, input clk_ms,
 
   // ---- the picture
   wire [9:0] tmds_r, tmds_g, tmds_b; wire [7:0] slip; wire lb_we, lb_re, mk_pulse; wire [10:0] lb_wa, lb_ra; wire [11:0] pos_hc; wire [31:0] hd_smp, hd_acr; wire [7:0] hd_ur, hd_ov;     // the HDMI totals (F6 part 4 reports them; the DVI doubler gives 0)
+`ifdef HDMI_AUDIO
+  // F6 part 4: sound over the HDMI cable. ts_audio's sample (held 640 clk_mach clocks, frame_tick as it changes) crosses into clk_pix in ts_hdmi_xs; the doubler's ts_hdmi sends it in data islands (VIC 0, N 6272, CTS 31360).
+  wire smp_stb; wire [15:0] smp_q;
+  ts_hdmi_xs u_hxs(.clk_mach(clk_mach), .tick(frame_tick), .smp_m(smp_o), .clk_pix(clk_pix), .smp_stb(smp_stb), .smp_q(smp_q));
+  ts_doubler #(.HDMI(1)) dbl(.clk_mach(clk_mach), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
+    .smp_stb(smp_stb), .smp(smp_q), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
+    .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
+`else
   ts_doubler dbl(.clk_mach(clk_mach), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
     .smp_stb(1'b0), .smp(16'd0), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
+`endif
   dvi_out out(.clk_pix(clk_pix), .clk_ser(clk_ser), .rst(~lock_b), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b),
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
 
   // ---- the sound: the tape's pulses are mixed while it plays (the simulator mixes the EAR level of a playing tape at 0.25)
-  wire frame_tick; wire [15:0] peak; wire [15:0] smp_o;
   ts_audio u_aud(.clk(clk_mach), .run(run_m[1]), .spk(speaker), .mic(mic), .tape_on(tape_playing && ear), .ay_mix(ay_mix), .pa_en(pa_en), .bclk(i2s_bclk), .lrck(i2s_lrck), .din(i2s_din), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .smp_o(smp_o));
 
   // ---- the report
   ts_readback #(.GIT(`TS_GIT)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
     .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
-    .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr),
+    .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(tape_err_cnt), .tape_play(tape_playing), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
     .tx(uart_tx), .idle());
 
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
   reg [5:0] fcnt = 6'd0; always @(posedge clk_mach) if (frame_start) fcnt <= fcnt + 6'd1;
   assign O_led = ~{ready_m, fcnt[5], led_bad, run27};
-  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], hd_smp[0], hd_acr[0], hd_ur[0], hd_ov[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21]};
+  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21]};
 endmodule

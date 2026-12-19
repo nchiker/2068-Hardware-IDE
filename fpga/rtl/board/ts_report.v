@@ -3,16 +3,16 @@
 // The template: a byte below 0x80 is a character sent as it is, a byte 0x80 + n is the next character of field n (a field is a run of equal bytes: the character number k counts the run). The table gives, per field, its
 // source (ids as gen-board.mjs SOURCES), the number of the lowest digit (the frequencies are 8 digits of Hz: MACH shows digits 7-6, MACHF 5-0), its width and its kind (decimal, hex, word). The block ends with the empty
 // line (a 0x0A right after a 0x0A); with CLOCK BAD (chk_ok low) the SET line is sent before it.
-// Sources 0-12 are read directly (crystal domain); 13-30 through ts_xfer_m by the toggle handshake (x_req, x_sel, x_ack, x_data): the sequencer sets x_sel, toggles x_req, waits for x_ack (two registers) to equal it, takes x_data.
+// Sources 0-12 are read directly (crystal domain); 13-34 (30 the dump header, 31-34 the HDMI figures, F6 part 4) through ts_xfer_m by the toggle handshake (x_req, x_sel, x_ack, x_data): the sequencer sets x_sel, toggles x_req, waits for x_ack (two registers) to equal it, takes x_data.
 // A decimal field is converted from binary by a double dabble engine (32 clocks) when its first character is wanted; hex characters are cut from the value. A value too large for its width shows its low digits.
 // The dump (dump_ev toggles once per request, from clk_mach; skipped while the machine is held in reset, dump_ok low): "DUMP FF xx BORDER x", then 432 lines of 64 hex digits (the display file at $4000, 6,912 bytes,
-// then the one at $6000, as 32-byte lines), "END", an empty line. One byte per handshake with sel 31 (the display RAM's address); the CPU is never held (ts_mem, F-27).
+// then the one at $6000, as 32-byte lines), "END", an empty line. One byte per handshake with sel 63 (the display RAM's address); the CPU is never held (ts_mem, F-27).
 // Bytes go out through ts_uart_tx (DIV crystal clocks a bit, 234 = 115,200 baud from 27 MHz, 0.17% fast; V on the board in the clock tests' reports). One report takes about 400 characters (35 ms).
 // FPGA: a template and field table in a block RAM and a few LUTs, a 72-bit shifter, about 24 registers of state, a few hundred cells and 1 block RAM (guess).
 module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
   input clk, input go, input chk_ok,
   input [29:0] hzm, input [29:0] hzi, input [29:0] hzp, input lka, input lkb, input [13:0] lost_a, input [13:0] lost_b, input run, input [15:0] resets, input [19:0] secs, input [7:0] slip,
-  output reg x_req, output reg [4:0] x_sel, output reg [13:0] x_arg, input x_ack, input [39:0] x_data,
+  output reg x_req, output reg [5:0] x_sel, output reg [13:0] x_arg, input x_ack, input [39:0] x_data,
   input dump_ev, input dump_ok, output tx, output idle);
   reg [7:0] tmpl [0:511]; initial $readmemh(TEMPLATE, tmpl);
   reg [15:0] ftab [0:63]; initial $readmemh(FIELDS, ftab);
@@ -28,10 +28,10 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
   assign idle = st == IDLE;
   ts_uart_tx #(DIV) u_tx(.clk(clk), .rst(1'b0), .data(out_b), .send(send), .busy(busy), .tx(tx));
   function [7:0] hx(input [3:0] n); hx = (n < 4'd10) ? 8'h30 + {4'd0, n} : 8'h37 + {4'd0, n}; endfunction
-  wire [1:0] kind = fe[14:13]; wire [4:0] src = fe[12:8]; wire [3:0] lsd = fe[7:4], chars = fe[3:0];
+  wire [1:0] kind = fe[14:13]; wire [5:0] src = {fe[15], fe[12:8]}; wire [3:0] lsd = fe[7:4], chars = fe[3:0];
   wire [3:0] idx = chars - 4'd1 - k; wire [4:0] di = {1'b0, lsd} + {1'b0, idx};
   reg [39:0] cval;
-  always @(*) case (src)
+  always @(*) case (src[4:0])
     5'd0: cval = {8'd0, GIT}; 5'd1: cval = {39'd0, chk_ok}; 5'd2: cval = {10'd0, hzm}; 5'd3: cval = {10'd0, hzi}; 5'd4: cval = {10'd0, hzp}; 5'd5: cval = {39'd0, lka}; 5'd6: cval = {39'd0, lkb};
     5'd7: cval = {26'd0, lost_a}; 5'd8: cval = {26'd0, lost_b}; 5'd9: cval = {39'd0, run}; 5'd10: cval = {24'd0, resets}; 5'd11: cval = {20'd0, secs}; 5'd12: cval = {32'd0, slip}; default: cval = 40'd0;
   endcase
@@ -52,7 +52,7 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
   endcase
   reg [7:0] ech;
   always @(*) case (eidx) 3'd0: ech = "E"; 3'd1: ech = "N"; 3'd2: ech = "D"; default: ech = 8'h0A; endcase
-  initial begin x_req = 1'b0; x_sel = 5'd0; x_arg = 14'd0; end
+  initial begin x_req = 1'b0; x_sel = 6'd0; x_arg = 14'd0; end
   always @(posedge clk) begin
     a1 <= x_ack; a2 <= a1; e1 <= dump_ev; e2 <= e1; ep <= e2;
     if (e2 != ep) want_dump <= 1'b1;
@@ -71,7 +71,7 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
         else begin out_b <= tq; ret <= NEXT; st <= SEND; end
       end
       DEC2: st <= (k == 4'd0) ? GETV : EMIT;
-      GETV: if (src < 5'd13) begin val <= cval; st <= (kind == 2'd0) ? DD0 : EMIT; end else begin x_sel <= src; st <= GETV2; end
+      GETV: if (src < 6'd13) begin val <= cval; st <= (kind == 2'd0) ? DD0 : EMIT; end else begin x_sel <= src; st <= GETV2; end
       GETV2: begin x_req <= ~x_req; st <= WAITV; end
       WAITV: if (x_done) begin val <= x_data; st <= (kind == 2'd0) ? DD0 : EMIT; end
       DD0: begin dd <= {40'd0, val[31:0]}; ddn <= 6'd32; st <= DD1; end
@@ -83,12 +83,12 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
       SETL: begin out_b <= (sidx == 6'd32) ? 8'h0A : SETS[255 - 8*sidx -: 8]; sidx <= sidx + 6'd1; ret <= (sidx == 6'd32) ? DEC : SETL; st <= SEND; end
       ENDB: begin set_done <= 1'b0; st <= IDLE; end
       // the dump
-      DHDR: begin x_sel <= 5'd30; st <= DH2; end
+      DHDR: begin x_sel <= 6'd30; st <= DH2; end
       DH2: begin x_req <= ~x_req; st <= DH3; end
       DH3: if (x_done) begin hdr <= x_data[10:0]; hidx <= 5'd0; st <= DHC; end
       DHC: begin out_b <= hch; hidx <= hidx + 5'd1; ret <= (hidx == 5'd19) ? DB0 : DHC; st <= SEND; end
       DB0: begin doff <= 13'd0; dfile <= 1'b0; dcnt <= 5'd0; st <= DBYTE; end
-      DBYTE: begin x_sel <= 5'd31; x_arg <= dfile ? 14'h2000 + {1'b0, doff} : {1'b0, doff}; st <= DB2; end
+      DBYTE: begin x_sel <= 6'd63; x_arg <= dfile ? 14'h2000 + {1'b0, doff} : {1'b0, doff}; st <= DB2; end
       DB2: begin x_req <= ~x_req; st <= DB3; end
       DB3: if (x_done) begin dbyte <= x_data[7:0]; dnib <= 2'd0; st <= DBC; end
       DBC: begin

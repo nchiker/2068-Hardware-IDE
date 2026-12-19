@@ -172,7 +172,7 @@ if (part === 'gen') {
   if (SET_LINE.length !== LINE_WIDTH) fail('the CLOCK BAD set line is ' + SET_LINE.length + ' characters, must be ' + LINE_WIDTH);
   if (!lines[0].startsWith('TS2068 FPGA ')) fail('the first report line does not start with TS2068 FPGA');
   for (const f of tp.fields) if (tp.bytes.filter((b) => b === f.code).length !== f.chars) fail('field ' + f.name + ': code count differs from its width');
-  for (const need of ['MACH', 'IN', 'PIX', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'FRAMES', 'SLIP', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'AUD', 'PEAK', 'LEN', 'SUM']) if (!tp.fields.some((f) => f.name === need || f.name === need + 'F')) fail('report field ' + need + ' missing');
+  for (const need of ['MACH', 'IN', 'PIX', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'FRAMES', 'SLIP', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'AUD', 'PEAK', 'LEN', 'SUM', 'HDAS', 'HDACR', 'HDUR', 'HDOV']) if (!tp.fields.some((f) => f.name === need || f.name === need + 'F')) fail('report field ' + need + ' missing');
   const short = lines.slice(); short[2] = short[2].slice(1);
   if (!lineProblems(short).length) fail('planted short report line not found');
   console.log('report template: ' + REPORT_LINES.length + ' lines of ' + LINE_WIDTH + ' characters, ' + tp.fields.length + ' fields, set line ' + SET_LINE.length + ' characters; planted short line found');
@@ -687,13 +687,13 @@ if (part === 'report') {
   const pos = {}; { let ln = 0, col = 0; for (const by of tpl.bytes) { if (by === 10) { ln++; col = 0; continue; } if (by & 0x80) { const nm = tpl.fields[by - 0x80].name; (pos[nm] ??= { ln, col, n: 0 }).n++; if (pos[nm].n === 1) { pos[nm].ln = ln; pos[nm].col = col; } } col++; } }
   const cut = (lines, nm) => lines[pos[nm].ln].slice(pos[nm].col, pos[nm].col + pos[nm].n);
   const dec = (v, n) => String(v).padStart(n, '0').slice(-n), hexs = (v, n) => v.toString(16).toUpperCase().padStart(n, '0').slice(-n);
-  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 66000', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5',
-    'SET keys_n 0xFFFFFFF5F0', 'SET slip 5', 'RATE cnt_rd 3', 'RATE cnt_wr 1', 'RATE cnt_ref 2', 'FT 640', 'FS 100000', 'W 3000000', 'Q'];
+  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 66000', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5', 'SET hd_ur 7', 'SET hd_ov 130', 'RATE hd_smp 1', 'RATE hd_acr 2',
+    'SET keys_n 0xFFFFFFF5F0', 'SET slip 5', 'RATE cnt_rd 3', 'RATE cnt_wr 1', 'RATE cnt_ref 2', 'FT 640', 'FS 100000', 'W 4500000', 'Q'];
   { const r = bench(b.exe, script2); const q = r.qs[0], blocks = parseBlocks(r.txt);
     if (r.status !== 0 || !q || blocks.length < 2) fail('report: ' + blocks.length + ' blocks received (want 2 or more), bench exit ' + r.status);
     else {
       const blk = blocks[blocks.length - 1], lines = blk.split('\n').slice(0, -1);
-      const bad = []; if (lines.length !== 12) bad.push(lines.length + ' lines'); lines.forEach((l, i) => { if (l.length !== 32) bad.push('line ' + i + ' has ' + l.length + ' characters'); });
+      const bad = []; if (lines.length !== 13) bad.push(lines.length + ' lines'); lines.forEach((l, i) => { if (l.length !== 32) bad.push('line ' + i + ' has ' + l.length + ' characters'); });
       if (!blocks.every((x) => x.split('\n').slice(0, -1).every((l) => l.length === 32))) bad.push('a block has a line that is not 32 characters');
       const lit = tpl.lines.map((l, i) => lines[i] && l.replace(/#+/g, (m) => lines[i].slice(l.indexOf(m), l.indexOf(m) + m.length)).padEnd(32)); void lit;
       // literal text: everything outside the fields equals the template's
@@ -706,14 +706,15 @@ if (part === 'report') {
       for (const [nm, v] of [['MACH', hzm], ['IN', hzi], ['PIX', hzp]]) if (Math.abs(v - 28224) > 2) bad.push(nm + ' frequency digits ' + v + ', want 28224 +-2 (a 1 ms gate)');
       const mc = 28000 * 28.224 / 27;      // machine clocks in one gate period (GATE + LOW crystal clocks: the second of the per-second figures; 1.000037 s on the board)
       near('RD', 3 * mc, 12); near('WR', mc, 6); near('REF', 2 * mc, 12); if (![Math.floor(mc / 640), Math.ceil(mc / 640)].includes(Number(got('AUD')))) bad.push('AUD ' + got('AUD') + ', want ' + Math.floor(mc / 640) + ' or ' + Math.ceil(mc / 640) + ' (a frame every 640 machine clocks in one gate period)');
+      { const as = Number(got('HDAS')), ac = Number(got('HDACR')); if (![Math.floor(mc / 640), Math.ceil(mc / 640)].includes(as)) bad.push('HDAS ' + got('HDAS') + ', want ' + Math.floor(mc / 640) + ' or ' + Math.ceil(mc / 640) + ' (the total goes up 1 every 640 machine clocks)'); if (!(Math.abs(ac - 2 * mc / 640) <= 2)) bad.push('HDACR ' + got('HDACR') + ', want ' + Math.round(2 * mc / 640) + ' +-2 (up 2 every 640 clocks)'); eq('HDUR', '07'); eq('HDOV', '30'); }
       near('FRAMES', Math.round(q.bytes ? 28 : 28), 40); if (Number(got('FRAMES')) < 1) bad.push('FRAMES ' + got('FRAMES') + ' not counting'); near('SECS', q.secs, 40); if (Number(got('SECS')) < 1) bad.push('SECS ' + got('SECS'));
-      if (bad.length) fail('report: ' + bad.join('; ')); else console.log('report: ' + blocks.length + ' blocks of 12 lines of 32 characters at DIV 234, every literal as the template, every field as set (GIT, PC, GAP, LATE, KEYS, HID, ERR, PEAK, LEN, SUM, TERR, P exact; RD ' + got('RD') + ', WR ' + got('WR') + ', REF ' + got('REF') + ', AUD ' + got('AUD') + ', FRAMES ' + got('FRAMES') + ', SECS ' + got('SECS') + ' as counted)');
-      console.log(blk.split('\n').slice(0, 12).join('\n'));
+      if (bad.length) fail('report: ' + bad.join('; ')); else console.log('report: ' + blocks.length + ' blocks of 13 lines of 32 characters at DIV 234, every literal as the template, every field as set (GIT, PC, GAP, LATE, KEYS, HID, ERR, PEAK, LEN, SUM, TERR, P exact; RD ' + got('RD') + ', WR ' + got('WR') + ', REF ' + got('REF') + ', AUD ' + got('AUD') + ', FRAMES ' + got('FRAMES') + ', SECS ' + got('SECS') + ' as counted)');
+      console.log(blk.split('\n').slice(0, 13).join('\n'));
     } }
   // 4. CLOCK BAD: the SET line before the block's empty line, and the report goes on every second
   { const r = bench(b.exe, ['HZ mach 28180000', 'W 3000000', 'Q']), blocks = parseBlocks(r.txt);
     if (blocks.length < 2) fail('CLOCK BAD: ' + blocks.length + ' blocks received'); else { const ls = blocks[1].split('\n').slice(0, -1);
-      if (ls.length !== 13 || !ls[1].startsWith('CLOCK BAD') || ls[12] !== gen.SET_LINE || ls.some((l) => l.length !== 32)) fail('CLOCK BAD block: ' + JSON.stringify(ls.slice(0, 3)) + ' ... ' + ls.length + ' lines, last ' + JSON.stringify(ls[ls.length - 1]));
+      if (ls.length !== 14 || !ls[1].startsWith('CLOCK BAD') || ls[13] !== gen.SET_LINE || ls.some((l) => l.length !== 32)) fail('CLOCK BAD block: ' + JSON.stringify(ls.slice(0, 3)) + ' ... ' + ls.length + ' lines, last ' + JSON.stringify(ls[ls.length - 1]));
       else console.log('CLOCK BAD: ' + blocks.length + ' blocks, each with CLOCK BAD and the 32-character line "' + ls[12] + '" before the empty line; the machine stays held (run ' + r.qs[0].run + ')'); } }
   // 5. the screen dump: a display RAM filled through the backdoor with a xorshift sequence, DIV 4, 13,824 bytes
   { const xs = (x) => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return x >>> 0; }; const ram = []; { let x = 12345; for (let a = 0; a < 16384; a++) { ram.push(x & 255); x = xs(x); } }

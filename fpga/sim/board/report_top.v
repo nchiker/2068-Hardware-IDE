@@ -3,7 +3,7 @@
 module report_top #(parameter GATE=27000, LOW=1000, CLO=28196, CHI=28252, DEB=540, HOLD=27, DIV=234, parameter [31:0] GIT=32'h0123ABCD)(
   input clk27, input clk_ms, input clk_mach, input clk_pix, input lock_a, input lock_b, input s1, input mrst_in, input [7:0] slip,
   input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c, input frame_start, input [15:0] m1_addr,
-  input [31:0] cnt_rd, input [31:0] cnt_wr, input [31:0] cnt_ref, input [15:0] gap_max, input [15:0] late_cnt, input [39:0] keys_n, input [15:0] hid_cnt, input [7:0] err_cnt, input frame_tick, input [15:0] peak,
+  input [31:0] cnt_rd, input [31:0] cnt_wr, input [31:0] cnt_ref, input [15:0] gap_max, input [15:0] late_cnt, input [39:0] keys_n, input [15:0] hid_cnt, input [7:0] err_cnt, input frame_tick, input [15:0] peak, input [31:0] hd_smp, input [31:0] hd_acr, input [7:0] hd_ur, input [7:0] hd_ov,
   input [23:0] tape_len, input [15:0] tape_sum, input [7:0] tape_err, input tape_play, input [7:0] ff, input [2:0] border, input ev_dump,
   input bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q,
   output tx, output run, output chk_valid, output chk_ok, output led_bad, output s1_rst, output [29:0] hz_m, output [29:0] hz_i, output [29:0] hz_p, output [13:0] lost_a, output [13:0] lost_b,
@@ -19,6 +19,6 @@ module report_top #(parameter GATE=27000, LOW=1000, CLO=28196, CHI=28252, DEB=54
   ts_readback #(.DIV(DIV), .GIT(GIT)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b),
     .lost_a(lost_a), .lost_b(lost_b), .run(run), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip),
     .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
-    .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .tape_len(tape_len), .tape_sum(tape_sum), .tape_err(tape_err), .tape_play(tape_play), .ff(ff), .border(border),
+    .keys_n(keys_n), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov), .tape_len(tape_len), .tape_sum(tape_sum), .tape_err(tape_err), .tape_play(tape_play), .ff(ff), .border(border),
     .ev_dump(ev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .tx(tx), .idle(idle));
 endmodule

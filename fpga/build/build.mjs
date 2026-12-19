@@ -3,6 +3,7 @@
 //   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
 //   node fpga/build/build.mjs tp 2 --hdmi    F6: modes 2, 3 and 5 with a tone through the HDMI audio path (ts_hdmi, ts_tone); out/fpga/build/tp_m2_hdmi/ (HDMI_AUDIO define)
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
+//   node fpga/build/build.mjs ts --hdmi      F6 part 4: the machine with sound over the HDMI cable (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts_hdmi/
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
 //   node fpga/build/build.mjs ts [--ram bram] [--static-phase] [--home F --exrom F]   F5: the stock machine (fpga/boards/tangnano20k/ts_top.v, ts.cst, ts.sdc); out/fpga/build/ts[_bram|_static]/
@@ -24,12 +25,12 @@ const [design, modeArg, ...flags] = TS ? [ARGS[0], undefined, ...ARGS.slice(1)] 
 const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
 const HDMI = flags.includes('--hdmi');                           // F6 part 3: the tone test patterns (modes 2, 3, 5) with HDMI sound
-if (HDMI && !(design === 'tp' && [2, 3, 5].includes(Number(modeArg)))) { console.error('--hdmi: only tp 2, tp 3 and tp 5 (so far)'); process.exit(2); }
+if (HDMI && !(ARGS[0] === 'ts' || (design === 'tp' && [2, 3, 5].includes(Number(modeArg))))) { console.error('--hdmi: only ts, tp 2, tp 3 and tp 5'); process.exit(2); }
 const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
-const NAME = TS ? 'ts' + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? (HDMI ? 'ts_hdmi' : 'ts') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -41,14 +42,14 @@ if (TS) {      // the machine's sources are made from the repo first: T80 with p
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
   }
 }
-const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
+const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', ...(HDMI ? [R + 'ts_hdmi.v', R + 'ts_hdmi_xs.v'] : []), R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
   ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
 const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
 const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
+const defs = TS ? (HDMI ? ['HDMI_AUDIO'] : []) : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)

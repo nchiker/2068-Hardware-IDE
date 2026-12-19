@@ -5,8 +5,8 @@
 //   HZ mach|ms|pix HZ          the frequency of a clock (default 28224000 each; the crystal is 27 MHz)
 //   LOCK a b                   the PLL lock inputs (default 1 1)
 //   S1 v                       the button level;  MRST v: the machine's reset level (default 0; it also holds ph at 7)
-//   SET name value             a machine-side input by name (decimal, or 0x for hex): slip m1_addr late_cnt gap_max hid_cnt err_cnt peak tape_len tape_sum tape_err tape_play ff border keys_n (40 bits)
-//   RATE name n                a counter that goes up by n every machine clock: cnt_rd cnt_wr cnt_ref;  FT n: a frame_tick every n machine clocks (0: none);  FS n: a frame_start every n machine clocks (0: none)
+//   SET name value             a machine-side input by name (decimal, or 0x for hex): slip hd_ur hd_ov m1_addr late_cnt gap_max hid_cnt err_cnt peak tape_len tape_sum tape_err tape_play ff border keys_n (40 bits)
+//   RATE name n                a counter that goes up by n every machine clock: cnt_rd cnt_wr cnt_ref; hd_smp hd_acr (F6 part 4: the HDMI totals) by n every 640 machine clocks;  FT n: a frame_tick every n machine clocks (0: none);  FS n: a frame_start every n machine clocks (0: none)
 //   EVDUMP                     one machine clock of ev_dump
 //   BD addr value              a display RAM backdoor write;  BDFILL seed: all 16,384 bytes from a xorshift32 sequence (x ^= x << 13; x ^= x >> 17; x ^= x << 5; the byte is x & 255, seed first)
 //   W n                        n crystal clocks
@@ -27,7 +27,7 @@ static Vreport_top* m;
 struct Clk { double hz, next; int v; };
 static Clk c27 = {27e6, 0, 0}, cm = {28224000, 0, 0}, cs = {28224000, 0, 0}, cp = {28224000, 0, 0};
 static long n27 = 0, nm = 0; static double now = 0;
-static uint32_t rate_rd = 0, rate_wr = 0, rate_ref = 0, ft = 0, fs = 0; static uint32_t cnt_rd = 0, cnt_wr = 0, cnt_ref = 0; static long ftc = 0, fsc = 0;
+static uint32_t rate_rd = 0, rate_wr = 0, rate_ref = 0, rate_hs = 0, rate_ha = 0, ft = 0, fs = 0; static uint32_t cnt_rd = 0, cnt_wr = 0, cnt_ref = 0, cnt_hs = 0, cnt_ha = 0; static long ftc = 0, fsc = 0;
 static int evd = 0; static std::vector<uint8_t> rxall; static FILE* outf = nullptr;
 static int div_ = 234;
 // uart decoder
@@ -56,6 +56,8 @@ static void step() {
   now = c->next; c->v ^= 1;
   if (c == &cm && c->v) {                       // before the machine edge: the inputs it will see
     cnt_rd += rate_rd; cnt_wr += rate_wr; cnt_ref += rate_ref; m->cnt_rd = cnt_rd; m->cnt_wr = cnt_wr; m->cnt_ref = cnt_ref;
+    // the HDMI totals change once in 640 clocks, as ts_hdmi's do (a value that changes at every clock is never taken by ts_xsamp)
+    if (nm % 640 == 0) { cnt_hs += rate_hs; cnt_ha += rate_ha; } m->hd_smp = cnt_hs; m->hd_acr = cnt_ha;
     m->frame_tick = ft && (++ftc % ft == 0); m->frame_start = fs && (++fsc % fs == 0);
     m->ev_dump = evd; evd = 0;
     if (bdi < bdq.size()) { m->bd_we = 1; m->bd_addr = bdq[bdi].first; m->bd_din = bdq[bdi].second; bdi++; } else m->bd_we = 0;
@@ -71,7 +73,7 @@ int main(int argc, char** argv) {
   if (argc < 2) { printf("usage: report_bench SCRIPT [--div N] [--out FILE]\n"); return 2; }
   for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "--div")) div_ = atoi(argv[++i]); else if (!strcmp(argv[i], "--out")) outf = fopen(argv[++i], "wb"); }
   m = new Vreport_top; m->lock_a = 1; m->lock_b = 1; m->s1 = 0; m->mrst_in = 0; m->slip = 0; m->pix_valid = 0; m->pix_line = 0; m->pix_col = 0; m->pix_c = 0; m->frame_start = 0; m->m1_addr = 0;
-  m->cnt_rd = m->cnt_wr = m->cnt_ref = 0; m->gap_max = 0; m->late_cnt = 0; m->keys_n = 0xFFFFFFFFFFULL; m->hid_cnt = 0; m->err_cnt = 0; m->frame_tick = 0; m->peak = 0;
+  m->cnt_rd = m->cnt_wr = m->cnt_ref = 0; m->hd_smp = m->hd_acr = 0; m->hd_ur = m->hd_ov = 0; m->gap_max = 0; m->late_cnt = 0; m->keys_n = 0xFFFFFFFFFFULL; m->hid_cnt = 0; m->err_cnt = 0; m->frame_tick = 0; m->peak = 0;
   m->tape_len = 0; m->tape_sum = 0; m->tape_err = 0; m->tape_play = 0; m->ff = 0; m->border = 0; m->ev_dump = 0; m->bd_we = 0; m->bd_addr = 0; m->bd_din = 0;
   m->clk27 = m->clk_mach = m->clk_ms = m->clk_pix = 0; m->eval();
   setclk(c27); setclk(cm); setclk(cs); setclk(cp);
@@ -84,11 +86,11 @@ int main(int argc, char** argv) {
     else if (cmd == "MRST") { int v; is >> v; m->mrst_in = v; }
     else if (cmd == "SET") {
       std::string n, v; is >> n >> v; uint64_t x = strtoull(v.c_str(), nullptr, 0);
-      if (n == "slip") m->slip = x; else if (n == "m1_addr") m->m1_addr = x; else if (n == "late_cnt") m->late_cnt = x; else if (n == "gap_max") m->gap_max = x; else if (n == "hid_cnt") m->hid_cnt = x;
+      if (n == "slip") m->slip = x; else if (n == "hd_ur") m->hd_ur = x; else if (n == "hd_ov") m->hd_ov = x; else if (n == "m1_addr") m->m1_addr = x; else if (n == "late_cnt") m->late_cnt = x; else if (n == "gap_max") m->gap_max = x; else if (n == "hid_cnt") m->hid_cnt = x;
       else if (n == "err_cnt") m->err_cnt = x; else if (n == "peak") m->peak = x; else if (n == "tape_len") m->tape_len = x; else if (n == "tape_sum") m->tape_sum = x; else if (n == "tape_err") m->tape_err = x;
       else if (n == "tape_play") m->tape_play = x; else if (n == "ff") m->ff = x; else if (n == "border") m->border = x; else if (n == "keys_n") m->keys_n = x; else { printf("unknown SET %s\n", n.c_str()); return 2; }
     }
-    else if (cmd == "RATE") { std::string n; uint32_t v; is >> n >> v; if (n == "cnt_rd") rate_rd = v; else if (n == "cnt_wr") rate_wr = v; else rate_ref = v; }
+    else if (cmd == "RATE") { std::string n; uint32_t v; is >> n >> v; if (n == "cnt_rd") rate_rd = v; else if (n == "cnt_wr") rate_wr = v; else if (n == "hd_smp") rate_hs = v; else if (n == "hd_acr") rate_ha = v; else rate_ref = v; }
     else if (cmd == "FT") { is >> ft; } else if (cmd == "FS") { is >> fs; }
     else if (cmd == "EVDUMP") evd = 1;
     else if (cmd == "BD") { int a, v; is >> a >> v; bdq.push_back({a, v}); }
