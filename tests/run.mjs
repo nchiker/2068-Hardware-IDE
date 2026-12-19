@@ -41,6 +41,7 @@ const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/scre
 const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
 const MACHINE = [...CORE, ...STOCK];
+const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
@@ -254,6 +255,8 @@ const TESTS = {
   'fpga-trace': test([...MACHINE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/tools.lock']),
   // F3 step-end: 300 frames of boot (about 140 MB a side), run once under the heavy lock.
   'fpga-trace-boot': stepEnd(test([...MACHINE, 'fpga/vendor/t80', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/tools.lock'])),
+  // F4 (fpga/F4_BRIEF.md): the stock machine in HDL against the JS machine, one unit a part (tests/fpga-stock.mjs <part>). Slow ones are step-end and run by name.
+  'fpga-stock-mem': test(STOCK_HDL, ['mem'], 'fpga-stock'),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs
   // first; z80-vs-tsrun needs ../Leap-IDE/tsrun.
   'zex': stepEnd(test(CORE)),

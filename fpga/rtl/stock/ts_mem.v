@@ -1,0 +1,42 @@
+// ts_mem: the memory map, the outside-memory port, the display RAM's CPU port and the data the CPU reads.
+// 8 chunks of 8K (address bits 15-13). $F4 bit c set: chunk c shows the EXROM (when $FF bit 7 is 1) or the DOCK (empty: reads $FF); clear: chunks 0-1
+// are HOME ROM, chunks 2-3 the display RAM (inside, ts_dpram16k) and chunks 4-7 outside RAM. Writes to ROM, EXROM and the empty DOCK go nowhere.
+// The EXROM (8K) shows in every chunk it is paged into (offset = address bits 12-0). The outside port is F4_BRIEF.md 4.3: ext_rd for one tick at phase 0 of
+// the RD row, ext_wr for one tick at phase 6 of the MREQ+WR row (F-27), only on non-stop rows.
+// Sources: TM 1099-1103 (the paging), core/memory.js (the EXROM in every chunk, the empty DOCK reads $FF).
+// FPGA: the map is a few gates on f4, exrom and address bits 15-13; the display RAM is 8 block RAMs of 2K x 8; about 100 cells plus 8 block RAMs (guess).
+module ts_mem (
+  input  clk, input tick,
+  input  [2:0] ph, input row_new,
+  input  [15:0] a, input [7:0] dout, input mreq_n, input rd_n, input wr_n,
+  input  [7:0] f4, input exrom,
+  output [7:0] mem_byte,
+  output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
+  input  [13:0] vid_addr, output [7:0] vid_q
+`ifdef TRACE_BENCH
+  , input bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
+`endif
+);
+  wire [2:0] c = a[15:13];
+  wire paged = f4[c];
+  wire is_home = !paged && !c[2] && !c[1];            // chunks 0 and 1
+  wire is_disp = !paged && (c == 3'd2 || c == 3'd3);  // chunks 2 and 3
+  wire is_ram  = !paged && c[2];                      // chunks 4 to 7
+  wire is_ex   = paged && exrom;
+  wire is_dock = paged && !exrom;
+  wire mem_cycle = !mreq_n;
+  assign ext_addr = is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
+  wire outside = is_home || is_ex || is_ram;
+  assign ext_rd = tick && ph == 3'd0 && row_new && mem_cycle && !rd_n && outside;
+  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_ram;
+  assign ext_wdata = dout;
+  wire [7:0] disp_q;
+  ts_dpram16k u_disp (.clk(clk), .tick(tick),
+    .a_addr(a[13:0]), .a_we(tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_disp), .a_din(dout), .a_q(disp_q),
+    .b_addr(vid_addr), .b_q(vid_q)
+`ifdef TRACE_BENCH
+    , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
+`endif
+  );
+  assign mem_byte = is_disp ? disp_q : is_dock ? 8'hFF : ext_rdata;
+endmodule

@@ -4,7 +4,7 @@
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -72,5 +72,62 @@ function setUp(name) {
     setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
     return m;
   }
+  if (name === 'paging') return pagingSetup(m);
   throw new Error('unknown scenario ' + name + ' (' + SCENARIO_NAMES.join(', ') + ')');
+}
+
+// ---- a tiny assembler for the scenario programs written below (only the instructions they use) ----
+const lo = (n) => n & 255, hi = (n) => (n >> 8) & 255;
+const Z = {
+  di: [0xF3], ei: [0xFB], halt: [0x76], nop: [0x00], xorA: [0xAF], ldir: [0xED, 0xB0],
+  ldA: (n) => [0x3E, n], ldHL: (nn) => [0x21, lo(nn), hi(nn)], ldDE: (nn) => [0x11, lo(nn), hi(nn)], ldBC: (nn) => [0x01, lo(nn), hi(nn)], ldSP: (nn) => [0x31, lo(nn), hi(nn)],
+  ldBn: (n) => [0x06, n], ldCn: (n) => [0x0E, n],
+  outNA: (n) => [0xD3, n], inAN: (n) => [0xDB, n], ldNNA: (nn) => [0x32, lo(nn), hi(nn)], ldANN: (nn) => [0x3A, lo(nn), hi(nn)],
+  jp: (nn) => [0xC3, lo(nn), hi(nn)], jrSelf: [0x18, 0xFE],
+};
+const cat = (...parts) => parts.flat();
+
+// ---- paging (F4_BRIEF.md 6.5): every chunk 0-7 paged to the EXROM and to the DOCK, a read of 8 bytes and a write attempt, IN of $F4 and $FF after each change ----
+// 16 tests (chunk c = 0..7, EXROM then DOCK). Each runs from a block of code that is not in the chunk it pages: chunk 7 ($E000 up) normally, chunk 6 ($C000 up) for
+// chunk 7. Its results (16 bytes) are stored outside that chunk too: $9000 up (chunk 4), or $A000 up (chunk 5) while chunk 4 is paged. Interrupts are off, no stack.
+//   LD A,mode<<7 ; OUT ($FF),A          the EXROM bit (screen mode 0, interrupts enabled but the CPU has DI)
+//   LD A,1<<c ; OUT ($F4),A             chunk c shows the EXROM or the DOCK
+//   IN A,($F4) ; LD (res),A ; IN A,($FF) ; LD (res+1),A
+//   LD HL,base ; LD DE,res+2 ; LD BC,8 ; LDIR          the first 8 bytes of the chunk, read through the page
+//   LD A,$5A ; LD (base),A ; LD A,(base) ; LD (res+10),A   a write attempt, read back while paged
+//   XOR A ; OUT ($F4),A ; LD A,(base) ; LD (res+11),A       paged out again: what is really under the page (RAM keeps its own byte, nothing got the $5A)
+//   IN A,($F4) ; LD (res+12),A ; IN A,($FF) ; LD (res+13),A
+export const PAGING = { tests: 16, resBytes: 16, resAt: (i) => (i >> 1 === 4 ? 0xA100 : 0x9100) + 16 * i, codeAt: (i) => (i >> 1 === 7 ? 0xC100 : 0xE100) + 0x50 * i, under: (c) => 0xC0 | c, base: (c) => c * 0x2000 };
+function pagingSetup(m) {
+  const blocks = [], BLOCK = 0x50;
+  for (let i = 0; i < PAGING.tests; i++) {
+    const c = i >> 1, mode = (i & 1) === 0 ? 1 : 0, base = PAGING.base(c), res = PAGING.resAt(i);
+    const at = PAGING.codeAt(i), next = PAGING.codeAt(i + 1);
+    const code = cat(Z.ldA(mode << 7), Z.outNA(0xFF), Z.ldA(1 << c), Z.outNA(0xF4), Z.inAN(0xF4), Z.ldNNA(res), Z.inAN(0xFF), Z.ldNNA(res + 1),
+      Z.ldHL(base), Z.ldDE(res + 2), Z.ldBC(8), Z.ldir, Z.ldA(0x5A), Z.ldNNA(base), Z.ldANN(base), Z.ldNNA(res + 10),
+      Z.xorA, Z.outNA(0xF4), Z.ldANN(base), Z.ldNNA(res + 11), Z.inAN(0xF4), Z.ldNNA(res + 12), Z.inAN(0xFF), Z.ldNNA(res + 13), Z.xorA, Z.outNA(0xFF),
+      i + 1 < PAGING.tests ? Z.jp(next) : Z.jrSelf);
+    if (code.length > BLOCK) throw new Error('paging block ' + i + ' is ' + code.length + ' bytes');
+    blocks.push([at, code]);
+  }
+  for (const [at, code] of blocks) poke(m, at, code);
+  for (let c = 2; c < 8; c++) poke(m, PAGING.base(c), [PAGING.under(c)]);        // what is under a paged RAM chunk, to see that no write reached it
+  setState(m, { pc: PAGING.codeAt(0), sp: 0xFF00, im: 1 });
+  return m;
+}
+// The results of the paging program in the RAM the JS machine left: [] when all is as expected, else what is not (the scenario checks itself).
+export function pagingProblems(ram) {            // ram: the 64K as the CPU sees it (bytes \$4000 up are used), e.g. m.memory.ram or a .ramend body at offset \$4000
+  const bad = [];
+  for (let i = 0; i < PAGING.tests; i++) {
+    const c = i >> 1, exrom = (i & 1) === 0, r = Array.from(ram.subarray(PAGING.resAt(i), PAGING.resAt(i) + 16)), name = 'chunk ' + c + (exrom ? ' EXROM' : ' DOCK');
+    const first = exrom ? Array.from(exRom.subarray(0, 8)) : new Array(8).fill(0xFF);
+    if (exrom && first.slice(0, 4).join() !== [0xF3, 0x18, 0x46, 0xFF].join()) bad.push('the EXROM image does not start F3 18 46 FF');
+    if (r[0] !== (1 << c) || r[12] !== 0) bad.push(name + ': IN $F4 gave ' + r[0] + ' paged and ' + r[12] + ' after');
+    if (r[1] !== (exrom ? 0x80 : 0) || r[13] !== r[1]) bad.push(name + ': IN $FF gave ' + r[1] + ' paged and ' + r[13] + ' after (it keeps its value)');
+    if (r.slice(2, 10).join() !== first.join()) bad.push(name + ': the 8 bytes read were ' + r.slice(2, 10).map((v) => v.toString(16)).join(' '));
+    if (r[10] !== first[0]) bad.push(name + ': the write attempt changed the page (read back ' + r[10].toString(16) + ')');
+    const under = c < 2 ? Array.from(homeRom.subarray(c * 0x2000, c * 0x2000 + 1))[0] : PAGING.under(c);
+    if (r[11] !== under) bad.push(name + ': under the page ' + r[11].toString(16) + ', expected ' + under.toString(16) + ' (a write reached it)');
+  }
+  return bad;
 }
