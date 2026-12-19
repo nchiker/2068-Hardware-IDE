@@ -283,6 +283,7 @@ const TESTS = {
   'fpga-board-tapeplay': stepEnd(test(BOARD_HDL, ['tapeplay'], 'fpga-board')),
   // F6 (fpga/F6_BRIEF.md): sound over the HDMI cable, one unit a part (tests/fpga-hdmi.mjs <part>); a unit is added when its part is built.
   'fpga-hdmi-ref': test(['fpga/hdmi-ref.mjs'], ['ref'], 'fpga-hdmi'),
+  'fpga-hdmi': test(['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs', 'fpga/tools.lock'], ['unit'], 'fpga-hdmi'),
   'fpga-stock-boot': stepEnd(test(STOCK_HDL)),
   'fpga-stock-programs': stepEnd(test([...STOCK_HDL, 'tests/programs'])),
   // The Z80 proofs. zex fetches its program into test-data/ if missing; z80-vectors needs node tools/fetch-vectors.mjs

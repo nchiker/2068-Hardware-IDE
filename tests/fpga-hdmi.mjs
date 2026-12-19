@@ -8,7 +8,8 @@
 import * as H from '../fpga/hdmi-ref.mjs';
 
 const part = process.argv[2];
-if (part !== 'ref') { console.error('usage: node tests/fpga-hdmi.mjs <ref>   (the other parts of the brief are not built yet)'); process.exit(2); }
+if (part === 'unit') await import('./fpga-hdmi-unit.mjs');          // exits by itself
+if (part !== 'ref') { console.error('usage: node tests/fpga-hdmi.mjs <ref | unit>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const ok = (m) => console.log('ok: ' + m);
