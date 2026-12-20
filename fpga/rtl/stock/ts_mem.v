@@ -12,6 +12,7 @@ module ts_mem (
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8,   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
+  input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
   output [7:0] mem_byte,
   output ext_ov,                                          // F8: this outside read is the overlay's (the board makes it a bank-2 read of page 8 + cmd)
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
@@ -48,7 +49,7 @@ module ts_mem (
   wire [7:0] disp_q;
   wire dump_take = dump_req && ph == 3'd4;
   ts_dpram16k u_disp (.clk(clk), .tick(tick),
-    .a_addr(a[13:0]), .a_we(tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_disp), .a_din(dout), .a_q(disp_q),
+    .a_addr(dp_use ? dp_addr : a[13:0]), .a_we(dp_use ? dp_we : (tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_disp)), .a_din(dp_use ? dp_din : dout), .a_q(disp_q),
     .b_addr(dump_take ? dump_addr : vid_addr), .b_q(vid_q)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
@@ -65,5 +66,6 @@ module ts_mem (
     end
   end
   initial begin dump_q = 8'd0; dump_ack = 1'b0; end
+  assign dp_q = disp_q;
   assign mem_byte = is_disp ? disp_q : (is_dock || (is_ov && ov_open) || (is_map && map_nomem)) ? 8'hFF : ext_rdata;
 endmodule

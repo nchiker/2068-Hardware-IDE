@@ -5,6 +5,7 @@
 // The checks run in the sequencer (about 8 clocks) and are done before the CPU can read a register (R2 and R3 are 16 clocks).
 // Registers: $F0 reads 1; $F1 reads {6'b0, ERROR, MORE}; $F2 the index; $F3 the descriptor byte at the index, captured at the start of the read (io_rd_start) because T80 takes the byte at the edge that ends R3;
 // the index steps at io_rd_take. Bytes 0-11 are flip-flops (96), byte 12 reads the error code, bytes 13-15 `left`; $F4-$FF read 0. Writes to bytes 12-15 do nothing (index steps). A write to bytes 0-11 drops a transfer in progress.
+// Part 4b: the movers are ts_dma_mv (instantiated here), started from S_L.
 // FPGA: about 150 flops, one 25-bit adder, a 4-bit index incrementer, a 16-bit go counter; no RAM. (Not designed beyond this file and its Gowin trial: fpga/figures/f9-memory-dma.md.)
 module ts_dma (
   input  clk, input clr, input on,
@@ -14,7 +15,10 @@ module ts_dma (
   // the report and part 4
   output reg [15:0] n_go, output [23:0] left_o, output [7:0] err_o,
   output busy,
-  output reg hv, output reg [11:0] h, output pause                      // the hold: hv = this go moves something, h = H = ceil(n / 2) T-states; pause = the JS stall window (one level, read at phase 6 of each T-state)
+  output reg hv, output reg [11:0] h, output pause,                     // the hold: hv = this go moves something, h = H = ceil(n / 2) T-states; pause = the JS stall window (one level, read at phase 6 of each T-state)
+  // part 4b: the movers (ts_dma_mv): the SDRAM word jobs (ts_sdram_port), port A of the display RAM (ts_mem), and the two flags the bench reads (late, bad: both stay 0)
+  output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask, input [31:0] d_q, input d_ok, input slot_want,
+  output dp_use, output dp_we, output [13:0] dp_addr, output [7:0] dp_din, input [7:0] dp_q, output mv_late, output mv_bad
 );
   reg [7:0] d [0:11];                                     // descriptor bytes 0-11 (flip-flops; the index selects by a multiplexer)
   reg [1:0] err; reg [23:0] left; reg more; reg [3:0] index; reg [7:0] rd_q;
@@ -54,7 +58,7 @@ module ts_dma (
   wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : 25'h1C0000;
   // ---- the sequencer
   localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
-  reg [3:0] st; reg e2, e1; reg pw; reg [11:0] pc;
+  reg [3:0] st; reg e2, e1; reg pw; reg [11:0] pc; reg nt;
 `ifdef PLANT_HOLD_NOPAUSE
   assign pause = 1'b0;                                    // planted fault (bench only): the request is not paused (it ends one T-state per held T-state too early)
 `else
@@ -64,11 +68,18 @@ module ts_dma (
   function [11:0] hof(input [23:0] x); hof = (x[23:12] != 12'd0) ? 12'd2048 : ({1'b0, x[11:1]} + {11'd0, x[0]}); endfunction
   assign busy = st != S_IDLE;
   wire [23:0] n_move = (left[23:12] != 12'd0) ? 24'd4096 : left;                              // min(left, 4096)
+  // ---- the movers start when the piece's n is known (S_L: `left` still holds the count before this piece); a new transfer loads their counters, a piece that goes on keeps them
+  wire mv_abort = w && on && ((sel == 8'hF1 && wd == 8'd0) || (sel == 8'hF3 && index < 4'd12));
+  wire mv_busy;
+  ts_dma_mv u_mv (.clk(clk), .clr(clr), .tick(tick), .ph(ph), .go_t(go && on), .cap_t(st == S_T), .cap_s(st == S_S), .sum(sum), .start(st == S_L), .newt(nt), .n(n_move[12:0]), .abort(mv_abort),
+    .sp(sp), .tp(tp), .source(source[20:0]), .target(target[20:0]), .fv(d[1]), .busy(mv_busy), .late(mv_late), .bad(mv_bad),
+    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want),
+    .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q));
   always @(posedge clk) begin
     if (io_rd_start && on && is2F && sel == 8'hF3) rd_q <= cur;
     if (clr) begin
       for (i = 0; i < 12; i = i + 1) d[i] <= 8'd0;
-      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0; hv <= 1'b0; h <= 12'd0; pw <= 1'b0; pc <= 12'd0;
+      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0; hv <= 1'b0; h <= 12'd0; pw <= 1'b0; pc <= 12'd0; nt <= 1'b0;
     end else begin
       if (tick && ph == 3'd6 && pw) begin pc <= pc + 12'd1; if (pc + 12'd1 == h) pw <= 1'b0; end
       if (on && io_rd_take && is2F && sel == 8'hF3) index <= index + 4'd1;
@@ -86,7 +97,7 @@ module ts_dma (
         S_IDLE: if (go && on) begin
           n_go <= n_go + 16'd1; hv <= 1'b0; pw <= 1'b0;
           if (!more) begin st <= S_E1; end                                                    // a new transfer: the checks, in order
-          else if (left != 24'd0) begin st <= S_L; hv <= 1'b1; h <= hof(left); pw <= 1'b1; pc <= 12'd0; end                                        // a transfer goes on
+          else if (left != 24'd0) begin st <= S_L; nt <= 1'b0; hv <= 1'b1; h <= hof(left); pw <= 1'b1; pc <= 12'd0; end                                        // a transfer goes on
         end
         S_E1: begin
           e1 <= e1_pre; e2 <= 1'b0;
@@ -114,7 +125,7 @@ module ts_dma (
           err <= e1 ? 2'd1 : e2 ? 2'd2 : 2'd0;
           left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
 `endif
-          if (!(e1 || e2) && length != 24'd0) begin st <= S_L; hv <= 1'b1; h <= hof(length); pw <= 1'b1; pc <= 12'd0; end else st <= S_IDLE;                   // length 0: nothing to move, no hold
+          if (!(e1 || e2) && length != 24'd0) begin st <= S_L; nt <= 1'b1; hv <= 1'b1; h <= hof(length); pw <= 1'b1; pc <= 12'd0; end else st <= S_IDLE;                   // length 0: nothing to move, no hold
         end
         S_L: begin ra <= {1'b0, left}; rb <= {1'b0, n_move}; sub <= 1'b1; st <= S_L2; end      // left - n
         S_L2: begin

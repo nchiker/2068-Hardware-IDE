@@ -25,7 +25,8 @@ module ts_machine (
   // Outputs: the register read (mem_hit: sel is a mapper register), st0/st1 (slots 0 and 1 are stock: the doors' homeIn).
   input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1,
   // F9 part 2 (F-83): dma_on: the DMA exists; dma_go: one tick at phase 0 of R2 of the OUT that writes $01 to $F1 (decoded here from the pins; the JS device tick). Tie dma_on 0: no go is seen.
-  input  dma_on, output dma_go, input dma_hv, input [11:0] dma_h, input dma_pause,            // F9 part 4: the hold (ts_contend) and the request's pause (ts_irq). Tie 0: no hold, no pause
+  input  dma_on, output dma_go, input dma_hv, input [11:0] dma_h, input dma_pause,
+  input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q       // F9 part 4b: the DMA's use of port A of the display RAM (ts_mem). Tie dp_use 0: no DMA. (dma_hv, dma_h, dma_pause: F9 part 4, the hold (ts_contend) and the request's pause (ts_irq); tie 0: no hold, no pause)
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -96,7 +97,7 @@ module ts_machine (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .row_new(row_new), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_ov(ext_ov),
+    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
