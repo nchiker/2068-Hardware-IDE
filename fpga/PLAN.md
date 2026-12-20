@@ -198,6 +198,11 @@ register ports · L5 DMA and storage link · L6 the second AY · L7 2x, then 4x 
 Each block ships with what `CLAUDE.md` asks of a device (an FPGA note, a demo, a speed test), now with measured figures.
 The ray and FILL ideas (`docs/STUDY_RAY_AND_FILL.md`) wait for L3's figures.
 
+## 7b. Sizing rule (owner, 2026-12-20; decision in `DECISIONS.md`)
+- A claim about fit, a ceiling, or buying a board rests on measured (**V**) figures. Estimates (**I**, **E**) may only choose what to measure next; any document that quotes one repeats its mark.
+- `fpga/figures/budget-by-module.md` is the only budget table. Each step's builder adds its measured Gowin cells, registers, block RAM and slack there, in the same commit as the step.
+- Other documents link to that table and do not copy its numbers.
+
 ## 8. When the hardware finds a better design (owner, 2026-12-17)
 The simulator is not the master copy of the invented hardware. If building a block shows a better way to do it
 (simpler logic, fewer RAM slots, easier timing, the same or more for programs), **the simulator changes**; the board is

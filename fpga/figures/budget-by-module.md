@@ -4,6 +4,23 @@ Marks: **V** measured (Gowin 1.9.11.03, one build, one seed, clean-enough tree),
 Source of the per-module table: Gowin's synthesis report `out/fpga/build/ts/impl/gwsynthesis/ts_syn_resource.html` of the 976c8e2 build (F6, the published bitstream; V).
 The lean figures are from `node fpga/build/build.mjs ts --lean` (V, this task). The default build was rebuilt once from this task's tree to show the build switch changes nothing in it (below).
 
+## Steps (the one budget table; each step's builder adds its measured row in the step's commit)
+
+Sizing rule (`fpga/PLAN.md`): a claim about fit, a ceiling or buying a board rests on **V** figures only. **I**/**E** figures choose what to measure next, and a document quoting one repeats its mark. Other documents link here and do not copy these numbers.
+
+| Step | Measured (V): cells / registers / BRAM / worst setup slack | Estimate (I), added cells | Where the estimate comes from |
+|---|---|---|---|
+| Stock + HDMI sound (F6, the default build) | 8,653 to 8,732 / 4,742 / 26 of 46 / 1.338 ns (976c8e2) and 1.826 ns (rebuilt) | none | measured, above |
+| Lean build (`ts --lean`) | 6,911 / 3,421 / 24 / 1.505 ns (function not run) | none | measured, above |
+| F7 ROM sets | not yet | 500 to 800 cells, 2 BRAM (the runbook said 350 to 600) | `fpga/F7_BRIEF.md`, `docs/RUNBOOK_FPGA_ADVANCED.md` |
+| F8 register pair, command hardware, doors | not yet | 500 to 800 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
+| F9 added memory and DMA | not yet | 700 to 1,100 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
+| Engine core (SCLD 2 drawing engine, alone in Gowin, no board) | not yet (the cheap measurement that decides the fit question) | none made; the fit study's blocks are guesses | `fpga/SCLD2_FIT.md` section 11 |
+| SCLD 2 stages (LeapNext's set; the whole SCLD 2) | not yet | 3,200 to 5,900; 4,100 to 7,600 | `fpga/SCLD2_FIT.md` (paper study, audited) |
+| **Ceiling** | NextNano, a larger machine, on this chip: 14,363 cells, 5,778 registers, 36 of 46 BRAM, 85% of slices (**C**, NextNano's level, from its published build) | | `fpga/figures/nextnano.md` |
+
+**Our own limit is unmeasured.** NextNano's level shows a Gowin build of that size can exist on this chip; our design's packing may stop lower (the audit used about 13,000, an estimate). Only builds of our own steps, added row by row above, will tell.
+
 **How to read a cell.** A "cell" is the budget's unit: LUT4 + ALU + 6 x RAM16 (a RAM16 counts as 6; `fpga/figures/nextnano.md`). Every number in the per-module table is the module's **own** cells (its children are separate rows), so the rows add up to the report's total. Synthesis total of 976c8e2: 7,152 LUT + 1,144 ALU + 55 x 6 RAM16 = **8,626** (V); place and route then reports **8,732** (V; the 106 cells are packing, and a rebuild moves it by about 100: the same tree built now gives 8,653 with the same 4,742 registers). Block RAM is counted separately.
 
 ## Whole design, full and lean
