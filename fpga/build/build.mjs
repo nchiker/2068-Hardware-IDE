@@ -3,10 +3,11 @@
 //   node fpga/build/build.mjs tp 2 --elvds   the same with emulated LVDS (ELVDS_OBUF, LVCMOS33D; decision F-8): Gowin only, the open packer refuses it
 //   node fpga/build/build.mjs tp 2 --hdmi    F6: modes 2, 3 and 5 with a tone through the HDMI audio path (ts_hdmi, ts_tone); out/fpga/build/tp_m2_hdmi/ (HDMI_AUDIO define)
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
-//   node fpga/build/build.mjs ts --hdmi      F6 part 4: the machine with sound over the HDMI cable (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts_hdmi/
+//   node fpga/build/build.mjs ts             F6 part 6: the machine with sound over the HDMI cable by default (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts/
+//   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
-//   node fpga/build/build.mjs ts [--ram bram] [--static-phase] [--home F --exrom F]   F5: the stock machine (fpga/boards/tangnano20k/ts_top.v, ts.cst, ts.sdc); out/fpga/build/ts[_bram|_static]/
+//   node fpga/build/build.mjs ts [--ram bram] [--static-phase] [--home F --exrom F]   F5: the stock machine (fpga/boards/tangnano20k/ts_top.v, ts.cst, ts.sdc); out/fpga/build/ts[_bram|_static]/ (HDMI sound unless --dvi: then ts_dvi[...]/)
 //   node fpga/build/build.mjs sd x           the same with its clock from pin 10 x 4 = 112.896 MHz (tester X, F-37; define SD_X)
 // Gowin: gw_sh (synthesis, place and route, bitstream). Open: Yosys synth_gowin, nextpnr-himbaechel, gowin_pack. Output in out/fpga/build/NAME/.
 // Prints one line of figures per tool. Nothing is loaded into a board.
@@ -24,13 +25,13 @@ const TS = ARGS[0] === 'ts';                                      // F5: the boa
 const [design, modeArg, ...flags] = TS ? [ARGS[0], undefined, ...ARGS.slice(1)] : ARGS;
 const mode = Number(modeArg ?? 0);
 const ELVDS = flags.includes('--elvds');
-const HDMI = flags.includes('--hdmi');                           // F6 part 3: the tone test patterns (modes 2, 3, 5) with HDMI sound
+const HDMI = TS ? !flags.includes('--dvi') : flags.includes('--hdmi');      // F6: the tone test patterns (tp 2, 3, 5 --hdmi) with HDMI sound; the machine (ts) has it unless --dvi (part 6)
 if (HDMI && !(ARGS[0] === 'ts' || (design === 'tp' && [2, 3, 5].includes(Number(modeArg))))) { console.error('--hdmi: only ts, tp 2, tp 3 and tp 5'); process.exit(2); }
 const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
-const NAME = TS ? (HDMI ? 'ts_hdmi' : 'ts') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
