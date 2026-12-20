@@ -32,7 +32,8 @@ module scld2_line (
         cx <= {x0[15], x0}; cy <= {y0[15], y0}; flat <= flat_n; lng <= long_n; sht <= short_n; sum <= {1'b0, long_n[16:1]};
 `ifdef PLANT_LINE
         sum <= long_n;
-`endif cnt <= long_n; stopped <= 1'b0;
+`endif
+        cnt <= long_n; stopped <= 1'b0;
         sxs <= dx == 0 ? 2'd0 : dx[16] ? 2'd2 : 2'd1; sys_ <= dy == 0 ? 2'd0 : dy[16] ? 2'd2 : 2'd1;
         st <= (long_n == 0) ? L_END : L_STEP;
       end

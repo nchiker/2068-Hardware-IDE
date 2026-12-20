@@ -192,3 +192,6 @@ In every case the builder states the reading with item (1) and its marks (the wh
 
 ## 13. Out of scope (in one place)
 `core/`; the board; the machine top and `build.mjs`; SCLD 2 stages A-C; commands 3, 6, 9, 10, 11; questions; watch and stock link; display, sprites, palette; the SDRAM controller and bursts; records and covered RAMs; LeapNext and 2068-Leap; publishing.
+
+## Recorded deviation (end review M5, 2026-12-20)
+The CHECK hash covers pictures, the rest of video memory, records and window bytes, not the answers, the "answer set" flag or status. They are compared through CPU reads, which the generator makes after every stock-rule line and often for status (planted STOCK is found as `read`). Accepted as is; no further work on this RTL (`fpga/ENGINE2_BRIEF.md` supersedes it).

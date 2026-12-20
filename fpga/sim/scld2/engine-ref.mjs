@@ -115,7 +115,7 @@ export function explain(seq, failLine, dumpFile) {
   }
   if (kind === 'record') {
     let n = +item - (2 * g.h + 1), p = 0; if (n >= g.rows) { n -= g.rows; p = 1; }
-    for (let cc = 0; cc < g.cols; cc++) { const cell = n * g.cols + cc, r = c.record(cell, p), o = 2 * PICTURE_BYTES + 524288 - 2 * PICTURE_BYTES + (p * 3072 + cell) * 3;
+    for (let cc = 0; cc < g.cols; cc++) { const cell = n * g.cols + cc, r = c.record(cell, p);
       const got = [d[524288 + (p * 3072 + cell) * 3], d[524288 + (p * 3072 + cell) * 3 + 1], d[524288 + (p * 3072 + cell) * 3 + 2]];
       if (got[0] !== r.ink || got[1] !== r.paper || got[2] !== r.flags) return head + `record picture ${p} cell (${cc}, ${n}): expected ink ${r.ink} paper ${r.paper} flags ${r.flags}, got ${got.join(' ')}`; }
   }

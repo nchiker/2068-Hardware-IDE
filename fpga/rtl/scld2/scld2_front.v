@@ -1,7 +1,7 @@
 // Ours (engine core measurement, fpga/ENGINE_BRIEF.md F-71 and 4.1), MIT. The minimum SCLD 2 register front: $41 mode, $47 drawn, $4A register set, $50/$51 parameter index and data, $52 status and
 // command, $53 window select, $54/$55 window record index and data, $56/$57 answer index and byte, $58/$59 the stock view's left and top. JS semantics (core/scld2.js 1082-1198), the waits of waitFree, a CPU
 // port with a hold: an access is performed in the clock cpu_req is high and cpu_ack is high; cpu_wait is high while it is held. At the command write (clock c0) the front gives `start`; next clock `go`
-// with the set (eng_set) and window (eng_win) the command uses latched. Parameters (2 sets x 32 bytes) and window records (8 x 16 bytes) are arrays with a synchronous write and asynchronous reads.
+// with the set (romset, the set the command uses, latched at the command write) and window (eng_win) the command uses latched. Parameters (2 sets x 32 bytes) and window records (8 x 16 bytes) are arrays with a synchronous write and asynchronous reads.
 module scld2_front (
   input clk, input rst,
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
@@ -23,7 +23,6 @@ module scld2_front (
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
   reg [7:0] ansb [0:4] /*verilator public_flat_rd*/;
   reg aset_pub /*verilator public_flat_rd*/;
-  reg eng_set;                                            // the set the command uses (latched at the command write)
   wire cur = regset | bank_in;
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
@@ -46,7 +45,6 @@ module scld2_front (
   wire ack = cpu_ack;
 
   // ---- reads ----
-  wire [5:0] ai = {1'b0, aindex[4:0]};
   wire [7:0] ansbyte = (aset && aindex < 8'd5) ? ansb[aindex[2:0]] : 8'd0;
   wire [7:0] pdata = pm[{cur, pidx}];
   wire [7:0] rdata = wm[{win, rindex}];
@@ -99,14 +97,14 @@ module scld2_front (
 `ifdef PLANT_SET
   assign p_q = pm[{cur, p_idx}];
 `else
-  assign p_q = pm[{eng_set, p_idx}];
+  assign p_q = pm[{romset, p_idx}];
 `endif
 
   always @(posedge clk) begin
     go <= 1'b0;
     if (rst) begin
       mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; aset <= 1'b0; refused <= 1'b0;
-      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_set <= 1'b0; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0; aset_pub <= 1'b0;
+      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0; aset_pub <= 1'b0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
@@ -136,7 +134,7 @@ module scld2_front (
 `else
               if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
 `endif
-              else begin cmd <= cpu_wdata[3:0]; eng_set <= cur; romset <= cur; eng_win <= win; go <= 1'b1; end
+              else begin cmd <= cpu_wdata[3:0]; romset <= cur; eng_win <= win; go <= 1'b1; end
             end
           end
         end else begin
