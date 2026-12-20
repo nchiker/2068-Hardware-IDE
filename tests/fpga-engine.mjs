@@ -15,7 +15,7 @@ import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
-const PARTS = ['ref', 'unit', 'plant'];
+const PARTS = ['ref', 'unit', 'plant', 'ucasm'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
 const KINDS = [1, 2, 4, 5, 7, 8];
 const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP', 'LINE', 'STOCK', 'CACHE'];
@@ -145,6 +145,67 @@ if (part === 'plant') {
     out.push('planted --lose-write: ' + (f && /^FAIL picture/.test(f) ? `found (${f})` : 'NOT FOUND (' + f + ')'));
     if (!(f && /^FAIL picture/.test(f))) fail('--lose-write was not found'); }
   console.log(out.sort().join('\n'));
+}
+
+// ucasm (Node, seconds; Engine 2, fpga/ENGINE2_BRIEF.md 6): the microassembler fpga/ucasm.mjs. The golden encodings below were worked out BY HAND from the table of brief 4.1
+// (seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0), never produced by the assembler; then each refusal on a bad snippet with its named rule, the program
+// assembled twice (identical), each plant against the clean program (only its tagged words differ), and the --random program's coverage.
+if (part === 'ucasm') {
+  const { assemble, randomCoverage } = await import('../fpga/ucasm.mjs');
+  const HEAD = '.reg A 1\n.reg B 2\n.reg R0 0\n';
+  // a snippet's word 0, with labels T (at 16), T5 (at 5), T26 (at 26), T511 (at 511) defined after it
+  const TAIL = '\n.org 5\nT5: NOP\n.org 16\nT: NOP\n.org 26\nT26: NOP\n.org 511\nT511: NOP\n';
+  const one = (line) => assemble(HEAD + line + TAIL).hex[0];
+  const golden = [
+    ['NOP', '000000000'], ['JMP T511', '2000001FF'], ['MOV A, B', '004480000'], ['BT FL3, T5', '460000205'], ['CALL T26', '80000001A'], ['RET', 'A00000000'], ['DONE', 'E00000000'],
+    ['BF NZ, T', '620000010'], ['JMP.D T', '200000210'],
+    ['ADD A, B', '008480000'], ['SUB A, B', '00C480000'], ['CMP A, B', '010480000'], ['AND A, B', '014480000'], ['OR A, B', '018480000'], ['MOVC.N A, B', '05C480000'],
+    ['MOV A, 5', '004408005'], ['MOV A, -1', '0044083FF'], ['MOV A, BYTE[P14]', '00441000E'], ['MOV A, BYTE[WH3]', '004410063'], ['MOV A, CONST LB2', '004418005'],
+    ['MOV A, B<<c', '0044A0000'], ['MOV A, B>>3', '0044A8000'], ['MOV A, B<<3', '0044B0000'], ['MOV A, FUNC SHR2(B)', '0044B8002'],
+    ['RD R0', '000000400'], ['RD1 R0', '000000800'], ['RDS R0', '000000C00'], ['RDS1 R0', '000001000'], ['WRF R0', '000001400'], ['WRC R0', '000001800'], ['WRP R0', '000001C00'], ['WRX R0', '000002000'],
+    ['RRD R0', '000002400'], ['RWRF R0', '000002800'], ['RWRR R0', '000002C00'], ['COVQ R0', '000003000'], ['LDCNT', '000003400'], ['LDFM', '000003800'], ['LDLM', '000003C00'], ['LDR', '000004000'],
+    ['LDFCOL', '000004400'], ['LDREC', '000004800'], ['LDPFL', '000004C00'], ['SLOT', '000005000'], ['LDFL 0', '000005400'], ['DECN', '000005800'], ['WWR R0, 0', '000005C00'], ['ANSW R0, R0', '000006000'],
+    ['MOV R0, BYTE[P14] ; ANSCLR', '00401640E'],
+  ];
+  let ngold = 0;
+  for (const [src, want] of golden) { let got; try { got = one(src); } catch (e) { got = 'error ' + e.message; } ngold++; if (got !== want) fail(`golden: "${src}" gave ${got}, wanted ${want} (worked out by hand)`); }
+  // every seq code, op, bm and act has a golden vector
+  console.log(`${ngold} golden encodings (every seq, op, bm, act; a condition of 16 or more; the dispatch)`);
+  // the refusals: [rule, source]
+  const bad = [
+    ['K-BRANCH', 'MOV A, 5 ; JMP T'], ['K-BRANCH', 'MOV A, BYTE[P3] ; BT Z, T'], ['MOVC-BRANCH', 'MOVC.N A, B ; BT Z, T'], ['MOVC-COND', 'MOVC.FL3 A, B'],
+    ['NOP-ONLY', 'MOV A, B ; LDFL 1'], ['NOP-ONLY', 'MOV R0, B ; WWR R0, 1'], ['NOP-ONLY', 'ADD R0, B ; ANSW R0, R0'], ['ANSCLR-B', 'MOV A, B ; ANSCLR'], ['ANSCLR-B', 'MOV A, BYTE[P13] ; ANSCLR'],
+    ['COV-ADJ', 'NOP\nBT COV, T'], ['COV-ADJ', 'COVQ A\nRD A ; BT COV, T'], ['COV-ADJ', 'COVQ A ; JMP T\nBT COV, T'], ['DONE-MEM', 'RD A ; DONE'], ['DONE-MEM', 'SLOT ; DONE'],
+    ['REC-ADJ', 'RRD A\nWRP A'], ['REC-ADJ', 'RRD A\nRWRR A'], ['REC-ADJ', 'RRD A\nRRD B'],
+    ['LABEL', 'JMP nowhere'], ['LABEL', 'x: NOP\nx: NOP'], ['SIZE', Array(513).fill('NOP').join('\n')],
+    ['CALL-DEPTH', 'CALL a\n.routine a\nCALL b\nRET\n.end\n.routine b\nCALL c\nRET\n.end\n.routine c\nCALL d\nRET\n.end\n.routine d\nRET\n.end'],
+    ['RECURSION', '.routine a\nCALL a\nRET\n.end'], ['RECURSION', '.routine a\nCALL b\nRET\n.end\n.routine b\nCALL a\nRET\n.end'],
+    ['RESERVED', 'ACT 26'], ['RESERVED', 'SEQ 6, T'], ['RESERVED', 'MOV A, FUNC 7(B)'], ['RESERVED', 'BT 27, T'],
+    ['REGISTER', 'MOV Q, B'], ['DISPATCH', 'JMP.D T5'], ['IMM', 'MOV A, 600'], ['ORG', '.org 5\nNOP\n.org 3'],
+  ];
+  for (const [rule, src] of bad) {
+    let msg = null; try { assemble(HEAD + src + (rule === 'SIZE' || rule === 'CALL-DEPTH' || rule === 'RECURSION' || rule === 'ORG' ? '' : TAIL)); } catch (e) { msg = e.message; }
+    if (msg === null) fail(`refusal ${rule}: "${src.split('\n')[0]}..." was accepted`);
+    else if (!msg.includes(rule + ':')) fail(`refusal ${rule}: "${src.split('\n')[0]}..." gave "${msg}" (wanted the rule named ${rule})`);
+  }
+  for (const [name, opts] of [['an unknown plant name', { plant: 'NOPE' }]]) { let m = null; try { assemble(HEAD + 'NOP ;@PLANT ONE: MOV A, B\n', opts); } catch (e) { m = e.message; } if (!m || !m.includes('PLANT-NAME:')) fail(`refusal PLANT-NAME: ${name} gave ${m}`); }
+  { let m = null; try { assemble(HEAD + 'MOV A, B ;@PLANT SAME: MOV A, B\n', { plant: 'SAME' }); } catch (e) { m = e.message; } if (!m || !m.includes('PLANT-NOOP:')) fail(`refusal PLANT-NOOP: a plant that changes no word gave ${m}`); }
+  console.log(`${bad.length + 2} refusals, each with its rule named`);
+  // the program assembled twice, and the plants
+  const prog2 = HEAD + '.org 16\nJMP e1\n.org 20\ne1: MOV A, 3 ; LDCNT ;@PLANT CNT: MOV A, 4 ; LDCNT\nw: WRF A ; ADD A, B ; BF LAST, w\nCOVQ A\nBT COV, w ;@PLANT NOCOV: NOP\nDONE\n.org 511\nidle: NOP ; JMP idle\n';
+  const a = assemble(prog2), b = assemble(prog2);
+  if (a.hex.join() !== b.hex.join() || a.listing.join() !== b.listing.join()) fail('the program assembled twice gave different files');
+  if (a.hex.length !== 512 || !a.hex.every((h) => /^[0-9A-F]{9}$/.test(h))) fail('the image is not 512 lines of 9 hex digits');
+  for (const pl of a.plantNames) {
+    const p = assemble(prog2, { plant: pl }), tagged = new Set(a.plantWords.get(pl)), diff = a.hex.map((h, i) => (h !== p.hex[i] ? i : -1)).filter((i) => i >= 0);
+    if (!diff.length || diff.some((i) => !tagged.has(i))) fail(`plant ${pl}: differs at ${diff.join(',')}, tagged words ${[...tagged].join(',')}`);
+  }
+  console.log(`program twice identical; ${a.plantNames.length} plants each change only their tagged words`);
+  // --random: 512 words, every value of every field present (K: every bit both ways), the same for the same seed
+  const r1 = assemble('', { random: 1 }), r1b = assemble('', { random: 1 }), r2 = assemble('', { random: 2 });
+  if (r1.hex.length !== 512 || r1.hex.join() !== r1b.hex.join() || r1.hex.join() === r2.hex.join()) fail('--random: not 512 words, not repeatable, or the seed makes no difference');
+  const miss = randomCoverage(r1.words); if (miss.length) fail('--random coverage lacks ' + miss.join(', '));
+  console.log('--random: 512 words, every field value present, repeatable');
 }
 console.log(failed ? `FAILED: ${failed}` : `${part} ${Math.round((Date.now() - t0) / 1000)} s ok`);
 process.exit(failed ? 1 : 0);

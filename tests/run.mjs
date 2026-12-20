@@ -283,6 +283,8 @@ const TESTS = {
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
+  // Engine 2 (fpga/ENGINE2_BRIEF.md 6): the microassembler's golden encodings, refusals, plants and --random, Node only.
+  'fpga-ucasm': test(['fpga/ucasm.mjs', 'tests/fpga-engine.mjs'], ['ucasm'], 'fpga-engine'),
   'fpga-engine-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-engine'),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),

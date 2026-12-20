@@ -1,4 +1,4 @@
-// Measurement wrapper (ours, MIT): the SCLD 2 drawing engine core, scld2_front + scld2_engine as engine_top.v joins them, without the bench's debug outputs. Every input comes from one shift register
+// Measurement wrapper (ours, MIT): the SCLD 2 drawing engine core, scld2_front + scld2_engine (with `define ENGINE2: scld2_mc, Engine 2) as engine_top.v joins them, without the bench's debug outputs. Every input comes from one shift register
 // (rst, the CPU port, bank_in, m_ack, m_rvalid, m_rdata, r_q, c_q, any_cov); every output (the CPU port, the memory port, the record and covered-map ports, busy, run) is registered and XOR-reduced to one pin,
 // so the engine keeps all its logic and fits the pins. slot_v is left unconnected here: it feeds scld2_pace inside the engine. The wrapper costs NI + NO registers and a few LUTs (subtracted in engine-core.md).
 module w_engine (input clk, input si, output so);
@@ -16,11 +16,19 @@ module w_engine (input clk, input si, output so);
   scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace));
+`ifdef ENGINE2
+  scld2_mc u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
+    .busy(busy), .run(run), .slot_v(),
+    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
+`else
   scld2_engine u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
+`endif
   wire [NO-1:0] o = {cpu_ack, cpu_wait, cpu_rdata, m_req, m_we, m_addr, m_be, m_wdata, r_addr, r_re, r_we, r_d, c_addr, busy, run};
   reg [NO-1:0] oc; always @(posedge clk) oc <= o;
   reg r; always @(posedge clk) r <= ^oc; assign so = r;

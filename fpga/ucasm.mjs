@@ -1,0 +1,252 @@
+// Microassembler for the Engine 2 core scld2_mc (ours, MIT; fpga/ENGINE2_BRIEF.md sections 4.1 and 6). Plain ES module, no dependencies.
+//   import { assemble } from './ucasm.mjs';  const r = assemble(source, { plant: 'NAME', random: 1 });
+//   node fpga/ucasm.mjs [--src fpga/rtl/scld2/scld2_mc.uc] [--out out/fpga/engine2] [--random SEED]
+// A word is 36 bits: seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0 (brief 4.1; the tables below are that section's).
+//
+// Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
+//   op:   NOP | MOV d, B | ADD d, B | SUB d, B | CMP d, B | AND d, B | OR d, B | MOVC.cond d, B
+//   B:    REG | [IMM] n | BYTE[P14] | BYTE[PH14] (high: sign-extended byte times 256) | BYTE[W3] | BYTE[WH3] | CONST NAME | REG<<c | REG>>3 | REG<<3 | FUNC NAME(REG) | F.NAME(REG)
+//   act:  RD RD1 RDS RDS1 WRF WRC WRP WRX RRD RWRF RWRR COVQ take a register (the address); LDCNT LDFM LDLM LDR LDFCOL LDREC LDPFL SLOT DECN ANSCLR take none; LDFL flag; WWR reg, idx; ANSW reg, regb; ACT n
+//   seq:  NEXT | JMP label | JMP.D label (the dispatch: label's low 4 bits are 0) | BT cond, label | BF cond, label | CALL label | RET | DONE | SEQ n, label
+//   directives: .reg NAME n   .flag NAME i   .equ NAME v   .routine NAME ... .end   .org n        comments: # to the end of the line
+//   a plant: a suffix `;@PLANT NAME: <replacement microinstruction>` on the line it replaces (one word for one; addresses never move).
+// Refusals throw an Error whose message starts with the rule's name in capitals, then a colon.
+"use strict";
+
+export const NAMES = {
+  seq: { NEXT: 0, JMP: 1, BT: 2, BF: 3, CALL: 4, RET: 5, DONE: 7 },
+  op: { NOP: 0, MOV: 1, ADD: 2, SUB: 3, CMP: 4, AND: 5, OR: 6, MOVC: 7 },
+  bm: { RF: 0, IMM: 1, BYTE: 2, CONST: 3, SHL_C: 4, SHR3: 5, SHL3: 6, FUNC: 7 },
+  act: { NONE: 0, RD: 1, RD1: 2, RDS: 3, RDS1: 4, WRF: 5, WRC: 6, WRP: 7, WRX: 8, RRD: 9, RWRF: 10, RWRR: 11, COVQ: 12, LDCNT: 13, LDFM: 14, LDLM: 15, LDR: 16, LDFCOL: 17, LDREC: 18, LDPFL: 19, SLOT: 20, LDFL: 21, DECN: 22, WWR: 23, ANSW: 24, ANSCLR: 25 },
+  cond: { Z: 0, NZ: 1, N: 2, NN: 3, LE: 4, GT: 5, LAST: 6, CZ: 7, COV: 8, LOOK: 9, C256: 10, CV: 11, DIRTY: 12, WIN0: 13, BASIC: 14, SMALL: 15, FL0: 16, FL1: 17, FL2: 18, FL3: 19, FL4: 20, FL5: 21, FL6: 22, FL7: 23, DRAWN: 24, TALL: 25, COLS64: 26 },
+  konst: { WIDTH: 0, HEIGHT: 1, COLS: 2, ROWS: 3, PIC1: 4, LB2: 5, VL8: 6, VT8: 7 },
+  func: { ROWHA: 0, CROW: 1, SHR2: 2, SHL8: 3, SHADE: 4, EDGE: 5, EDGED: 6 },
+};
+const MEM_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8]);     // the memory acts; SLOT (20) and DONE may not share a µI with them / a SLOT
+const ADDR_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);   // acts whose address is RF[d]
+const COND_COV = 8;
+const fail = (rule, msg) => { throw new Error(rule + ': ' + msg); };
+
+// ---- encoding -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+const FIELDS = [['seq', 33, 3], ['cond', 29, 4], ['op', 26, 3], ['d', 22, 4], ['rb', 18, 4], ['bm', 15, 3], ['act', 10, 5], ['K', 0, 10]];
+export function encode(f) { let w = 0n; for (const [n, lo, bits] of FIELDS) { const v = BigInt(f[n] ?? 0); if (v < 0n || v >= (1n << BigInt(bits))) fail('FIELD', `${n} = ${v} does not fit ${bits} bits`); w |= v << BigInt(lo); } return w; }
+export function decode(w) { const o = {}; for (const [n, lo, bits] of FIELDS) o[n] = Number((w >> BigInt(lo)) & ((1n << BigInt(bits)) - 1n)); return o; }
+export const hex9 = (w) => w.toString(16).toUpperCase().padStart(9, '0');
+
+// ---- parsing --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+function parseNumber(s, env) {
+  s = s.trim(); if (/^-?(0x[0-9a-f]+|\d+)$/i.test(s)) return Number(s);
+  if (/^-/.test(s) && env.equ.has(s.slice(1))) return -env.equ.get(s.slice(1));
+  if (env.equ.has(s)) return env.equ.get(s);
+  return null;
+}
+const splitArgs = (s) => s.split(',').map((x) => x.trim()).filter((x) => x.length);
+
+function regOf(s, env, where) { s = s.trim(); if (!env.reg.has(s)) fail('REGISTER', `unknown register '${s}' (${where})`); return env.reg.get(s); }
+function condOf(s, env) {
+  s = s.trim(); if (env.flag.has(s)) return 16 + env.flag.get(s);
+  if (s in NAMES.cond) return NAMES.cond[s];
+  const n = parseNumber(s, env); if (n !== null && n >= 0 && n < 32) return n;
+  fail('COND', `unknown condition '${s}'`);
+}
+
+// B operand: returns { bm, rb, K }
+function parseB(s, env) {
+  s = s.trim(); let m;
+  if ((m = /^BYTE\[(PH|WH|P|W)(\w+)\]$/i.exec(s))) {
+    const kind = m[1].toUpperCase(), idx = parseNumber(m[2], env); if (idx === null || idx < 0 || idx > 31) fail('BYTE', `bad byte index in '${s}'`);
+    if (kind[0] === 'W' && idx > 15) fail('BYTE', `window byte index ${idx} over 15`);
+    return { bm: 2, rb: 0, K: idx | (kind[0] === 'W' ? 0x20 : 0) | (kind.length === 2 ? 0x40 : 0) };
+  }
+  if ((m = /^CONST(?:\[(\d+)\]|\s+(\w+))$/i.exec(s))) { const k = m[1] !== undefined ? Number(m[1]) : NAMES.konst[m[2].toUpperCase()]; if (k === undefined || k < 0 || k > 7) fail('CONST', `unknown constant in '${s}'`); return { bm: 3, rb: 0, K: k }; }
+  if ((m = /^(?:FUNC\s+|F\.)(\w+)\s*\(\s*(\w+)\s*\)$/i.exec(s))) {
+    const f = /^\d+$/.test(m[1]) ? Number(m[1]) : NAMES.func[m[1].toUpperCase()]; if (f === undefined) fail('FUNC', `unknown function '${m[1]}'`);
+    if (f === 7) fail('RESERVED', 'FUNC 7 is reserved'); return { bm: 7, rb: regOf(m[2], env, 'FUNC'), K: f };
+  }
+  if ((m = /^(\w+)\s*<<\s*c$/.exec(s))) return { bm: 4, rb: regOf(m[1], env, '<<c'), K: 0 };
+  if ((m = /^(\w+)\s*>>\s*3$/.exec(s))) return { bm: 5, rb: regOf(m[1], env, '>>3'), K: 0 };
+  if ((m = /^(\w+)\s*<<\s*3$/.exec(s))) return { bm: 6, rb: regOf(m[1], env, '<<3'), K: 0 };
+  const im = /^IMM\s+(.+)$/i.exec(s), n = parseNumber(im ? im[1] : s, env);
+  if (n !== null) { if (n < -512 || n > 511) fail('IMM', `immediate ${n} outside -512..511`); return { bm: 1, rb: 0, K: n & 0x3FF }; }
+  return { bm: 0, rb: regOf(s, env, 'B operand'), K: 0 };
+}
+
+// one microinstruction's text (without label and plant suffix) to its fields; labels stay as { label } until pass 2
+function parseUI(text, env) {
+  const f = { seq: 0, cond: 0, op: 0, d: 0, rb: 0, bm: 0, act: 0, K: 0 };
+  const info = { label: null, kimm: false, isMovc: false, movcCond: 0, branchCond: null, dispatch: false, actName: null, hasD: false };
+  const fields = text.split(';').map((x) => x.trim()).filter((x) => x.length);
+  let sawOp = false, sawAct = false, sawSeq = false;
+  const setD = (r, what) => { if (info.hasD && f.d !== r) fail('REGISTER', `${what} names register ${r} but the µI's d is ${f.d}`); f.d = r; info.hasD = true; };
+  for (const fld of fields) {
+    const w = /^[A-Za-z0-9_.]+/.exec(fld)?.[0] ?? '', head = w.split('.')[0].toUpperCase(), rest = fld.slice(w.length).trim();
+    if (head in NAMES.op) {
+      if (sawOp) fail('FORMAT', `two ops in one µI: '${fld}'`); sawOp = true; f.op = NAMES.op[head];
+      if (head === 'MOVC') { info.isMovc = true; const c = w.split('.')[1]; if (c === undefined) fail('MOVC-COND', 'MOVC needs a condition (MOVC.cond)'); info.movcCond = condOf(c, env); if (info.movcCond >= 16) fail('MOVC-COND', `MOVC with condition ${c} (16 or more)`); f.cond = info.movcCond; }
+      if (head !== 'NOP') {
+        const a = splitArgs(rest); if (a.length !== 2) fail('FORMAT', `'${fld}' needs d, B`);
+        setD(regOf(a[0], env, head), head);
+        const b = parseB(a[1], env); f.bm = b.bm; f.rb = b.rb; f.K = b.K; info.kimm = [1, 2, 3, 7].includes(b.bm);
+        if (head === 'MOV' || true) { /* every op takes B */ }
+      } else if (rest) fail('FORMAT', `NOP takes no operands: '${fld}'`);
+    } else if (head in NAMES.act || head === 'ACT') {
+      if (sawAct) fail('FORMAT', `two acts in one µI: '${fld}'`); sawAct = true;
+      let a = splitArgs(rest);
+      if (head === 'ACT') { const n = parseNumber(a[0] ?? '', env); if (n === null || n < 0 || n > 31) fail('RESERVED', `bad act number '${a[0]}'`); f.act = n; info.actName = 'ACT'; if (n > 25) fail('RESERVED', `act ${n} is reserved`); continue; }
+      f.act = NAMES.act[head]; info.actName = head;
+      if (ADDR_ACTS.has(f.act)) { if (a.length !== 1) fail('FORMAT', `${head} takes one register (the address)`); setD(regOf(a[0], env, head), head); }
+      else if (head === 'LDFL') { if (a.length !== 1) fail('FORMAT', 'LDFL takes a flag'); const n = env.flag.has(a[0]) ? env.flag.get(a[0]) : (/^FL(\d)$/i.test(a[0]) ? Number(a[0].slice(2)) : parseNumber(a[0], env)); if (n === null || n < 0 || n > 7) fail('FORMAT', `bad flag '${a[0]}'`); setD(n, 'LDFL'); }
+      else if (head === 'WWR') { if (a.length !== 2) fail('FORMAT', 'WWR takes reg, window byte index'); setD(regOf(a[0], env, 'WWR'), 'WWR'); const n = parseNumber(a[1], env); if (n === null || n < 0 || n > 15) fail('FORMAT', 'bad window byte index'); f.rb = n; info.wwrRb = true; }
+      else if (head === 'ANSW') { if (a.length !== 2) fail('FORMAT', 'ANSW takes reg, regb'); setD(regOf(a[0], env, 'ANSW'), 'ANSW'); f.rb = regOf(a[1], env, 'ANSW'); info.wwrRb = true; }
+      else if (a.length) fail('FORMAT', `${head} takes no operands`);
+      if (f.act === NAMES.act.LDFL || f.act === NAMES.act.WWR || f.act === NAMES.act.ANSW) info.needNop = true;
+    } else if (head in NAMES.seq || head === 'SEQ' || head === 'JMP') {
+      if (sawSeq) fail('FORMAT', `two sequencer fields in one µI: '${fld}'`); sawSeq = true;
+      const a = splitArgs(rest); let name = head, dot = w.split('.')[1];
+      if (head === 'SEQ') { const n = parseNumber(a.shift() ?? '', env); if (n === null || n < 0 || n > 7) fail('RESERVED', 'bad SEQ number'); f.seq = n; if (n === 6) fail('RESERVED', 'seq 6 is reserved (refused)'); name = Object.keys(NAMES.seq).find((k) => NAMES.seq[k] === n); }
+      else f.seq = NAMES.seq[head];
+      if (name === 'BT' || name === 'BF') {
+        if (a.length !== 2) fail('FORMAT', `${name} takes cond, label`); const c = condOf(a[0], env); if (c > 26) fail('RESERVED', `condition ${c} is reserved`);
+        f.cond = c & 15; info.branchCond = c; if (c >= 16) f.K |= 0x200; info.label = a[1];
+      } else if (name === 'JMP' || name === 'CALL') {
+        if (a.length !== 1) fail('FORMAT', `${name} takes a label`); info.label = a[0]; if (name === 'JMP' && dot && dot.toUpperCase() === 'D') { info.dispatch = true; f.K |= 0x200; }
+      } else if (a.length) fail('FORMAT', `${name} takes no operands`);
+      info.seqName = name;
+    } else fail('FORMAT', `cannot read '${fld}'`);
+  }
+  // per-µI rules
+  const branch = [1, 2, 3, 4].includes(f.seq);
+  if (branch && info.kimm) fail('K-BRANCH', `a K operand (IMM, BYTE, CONST, FUNC) with ${info.seqName}: K is the branch target`);
+  if (info.isMovc && (f.seq === 2 || f.seq === 3)) fail('MOVC-BRANCH', 'MOVC with BT or BF');
+  if (info.needNop && f.op !== 0) fail('NOP-ONLY', `${info.actName} needs op NOP`);
+  if (f.act === NAMES.act.ANSCLR && !(f.bm === 2 && (f.K & 0x7F) === 14)) fail('ANSCLR-B', 'ANSCLR needs B = BYTE[P14] (parameter 14, low)');
+  if (f.seq === 7 && (MEM_ACTS.has(f.act) || f.act === NAMES.act.SLOT)) fail('DONE-MEM', 'DONE shares a µI with a memory act or SLOT');
+  return { f, info };
+}
+
+// ---- the program ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+export function assemble(source, opts = {}) {
+  if (opts.random !== undefined) return randomProgram(opts.random);
+  const env = { reg: new Map(), flag: new Map(), equ: new Map() };
+  const labels = new Map(), uis = [], plants = new Map(), routines = []; let addr = 0, open = null, lineNo = 0;
+  const lines = source.split('\n');
+  for (const raw of lines) {
+    lineNo++; let line = raw, plantPart = null;
+    const pi = line.indexOf(';@PLANT'); if (pi >= 0) { plantPart = line.slice(pi + 7).trim(); line = line.slice(0, pi); }
+    const ci = line.indexOf('#'); if (ci >= 0) line = line.slice(0, ci);
+    line = line.trim(); if (!line && !plantPart) continue;
+    let m;
+    try {
+      if (line.startsWith('.')) {
+        const a = line.split(/\s+/);
+        if (a[0] === '.reg') { const n = parseNumber(a[2] ?? '', env); if (n === null || n < 0 || n > 15) fail('REGISTER', `bad register number in '${line}'`); env.reg.set(a[1], n); }
+        else if (a[0] === '.flag') { const n = parseNumber(a[2] ?? '', env); if (n === null || n < 0 || n > 7) fail('REGISTER', `bad flag number in '${line}'`); env.flag.set(a[1], n); }
+        else if (a[0] === '.equ') { const n = parseNumber(a.slice(2).join(' '), env); if (n === null) fail('FORMAT', `bad .equ '${line}'`); env.equ.set(a[1], n); }
+        else if (a[0] === '.org') { const n = parseNumber(a[1] ?? '', env); if (n === null || n < addr) fail('ORG', `.org ${a[1]} goes backwards or is unreadable (at ${addr})`); addr = n; }
+        else if (a[0] === '.routine') { if (open) fail('FORMAT', 'nested .routine'); open = { name: a[1], start: addr, calls: new Set() }; routines.push(open); if (labels.has(a[1])) fail('LABEL', `label ${a[1]} defined twice`); labels.set(a[1], addr); }
+        else if (a[0] === '.end') { if (!open) fail('FORMAT', '.end without .routine'); open.end = addr; open = null; }
+        else fail('FORMAT', `unknown directive '${a[0]}'`);
+        continue;
+      }
+      if ((m = /^([A-Za-z_]\w*)\s*:(.*)$/.exec(line))) { if (labels.has(m[1])) fail('LABEL', `label ${m[1]} defined twice`); labels.set(m[1], addr); line = m[2].trim(); }
+      if (!line && !plantPart) continue;
+      const { f, info } = parseUI(line, env);
+      const u = { addr, f, info, line: raw.trim(), lineNo, routine: open ? open.name : null };
+      if (plantPart !== null) {
+        const pm = /^(\w+)\s*:\s*(.*)$/.exec(plantPart); if (!pm) fail('FORMAT', `bad plant suffix '${plantPart}'`);
+        const r = parseUI(pm[2], env); if (!plants.has(pm[1])) plants.set(pm[1], []); plants.get(pm[1]).push({ idx: uis.length, f: r.f, info: r.info, text: pm[2] });
+      }
+      uis.push(u); addr++;
+      if (addr > 512) fail('SIZE', `program over 512 words (at line ${lineNo})`);
+    } catch (e) { e.message = `line ${lineNo} (${raw.trim()}): ${e.message}`; throw e; }
+  }
+  if (open) fail('FORMAT', `.routine ${open.name} has no .end`);
+  if (opts.plant !== undefined && !plants.has(opts.plant)) fail('PLANT-NAME', `no plant named '${opts.plant}' (have: ${[...plants.keys()].join(', ') || 'none'})`);
+  const resolve = (info, f, where) => {
+    if (info.label === null) return;
+    const t = labels.get(info.label); if (t === undefined) fail('LABEL', `undefined label '${info.label}' (${where})`);
+    if (info.dispatch) { if (t & 15) fail('DISPATCH', `JMP.D target ${info.label} (${t}) must be a multiple of 16`); f.K = (f.K & 0x200) | (t & 0x1F0); }
+    else f.K = (f.K & 0x200) | t;
+  };
+  // the clean program
+  const used = uis.length ? uis[uis.length - 1].addr + 1 : 0;
+  const clean = uis.map((u) => { const f = { ...u.f }; try { resolve(u.info, f, `line ${u.lineNo}`); } catch (e) { e.message = `line ${u.lineNo} (${u.line}): ${e.message}`; throw e; } return f; });
+  checkProgram(uis, clean, routines, labels);
+  const finalF = clean.map((f) => ({ ...f }));
+  if (opts.plant !== undefined) {
+    let changed = 0;
+    for (const p of plants.get(opts.plant)) { const f = { ...p.f }; resolve(p.info, f, `plant ${opts.plant}`); const before = encode(clean[p.idx]), after = encode(f); if (before !== after) changed++; finalF[p.idx] = f; }
+    if (!changed) fail('PLANT-NOOP', `plant '${opts.plant}' changes no word`);
+  }
+  // the image: unwritten words are IDLE (NOP, JMP 511), so a stray jump finds the idle loop
+  const words = new Array(512).fill(null).map(() => encode({ seq: 1, K: 511 })), where = new Array(512).fill(null);
+  uis.forEach((u, i) => { words[u.addr] = encode(finalF[i]); where[u.addr] = u; });
+  return { words, hex: words.map(hex9), used, count: uis.length, labels, plantNames: [...plants.keys()], plantWords: new Map([...plants].map(([k, v]) => [k, v.map((p) => uis[p.idx].addr)])), listing: words.map((w, a) => `${a.toString(16).padStart(3, '0')} ${hex9(w)} ${where[a] ? where[a].line : ''}`.trimEnd()) };
+}
+
+// whole-program rules (checked on the clean program only; plants are exempt: a plant may break a protocol on purpose)
+function checkProgram(uis, fs, routines, labels) {
+  const byAddr = new Map(uis.map((u, i) => [u.addr, i]));
+  const where = (u) => `line ${u.lineNo} (${u.line})`;
+  const falls = (f) => !(f.seq === 1 || f.seq === 4 || f.seq === 5 || f.seq === 7);
+  uis.forEach((u, i) => {
+    const f = fs[i];
+    // COV only right after a COVQ, and not by a µI with a memory act
+    const testsCov = ((f.seq === 2 || f.seq === 3) && u.info.branchCond === COND_COV) || (u.info.isMovc && u.info.movcCond === COND_COV);
+    if (testsCov) {
+      const pj = byAddr.get(u.addr - 1);
+      if (pj === undefined || fs[pj].act !== NAMES.act.COVQ || !falls(fs[pj])) fail('COV-ADJ', `${where(u)}: COV tested by a µI that does not directly follow a COVQ`);
+      if (MEM_ACTS.has(f.act)) fail('COV-ADJ', `${where(u)}: the µI that tests COV carries a memory act`);
+    }
+    // nothing that uses REC (WRP, RWRR) and no second RRD right after an RRD, on the fall-through or the branch target
+    if (f.act === NAMES.act.RRD) {
+      const nexts = []; if (falls(f)) nexts.push(byAddr.get(u.addr + 1)); if ([1, 2, 3, 4].includes(f.seq)) nexts.push(byAddr.get(f.K & 0x1FF));
+      for (const j of nexts) if (j !== undefined && [NAMES.act.WRP, NAMES.act.RWRR, NAMES.act.RRD].includes(fs[j].act)) fail('REC-ADJ', `${where(u)}: a REC user or another RRD right after an RRD (${uis[j].line})`);
+    }
+  });
+  // call depth and recursion: the call graph between routines; code outside any routine is '<top>'
+  const rOf = (a) => { for (const r of routines) if (a >= r.start && a < r.end) return r.name; return null; };
+  const edges = new Map();
+  uis.forEach((u, i) => { if (fs[i].seq !== 4) return; const from = u.routine ?? '<top>', t = fs[i].K & 0x1FF, to = rOf(t) ?? `@${t}`; if (!edges.has(from)) edges.set(from, new Set()); edges.get(from).add(to); });
+  const depth = (n, path) => { if (path.includes(n)) fail('RECURSION', `call cycle: ${[...path, n].join(' -> ')}`); let d = 0; for (const t of edges.get(n) ?? []) d = Math.max(d, 1 + depth(t, [...path, n])); return d; };
+  for (const n of edges.keys()) { const d = depth(n, []); if (d > 2) fail('CALL-DEPTH', `call chain from ${n} is ${d} deep (the return stack holds 2)`); }
+}
+
+// ---- --random: 512 pseudo-random words for M1, every value of every field present -------------------------------------------------------------------------------
+function randomProgram(seed) {
+  let s = (Number(seed) >>> 0) || 1; const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const w = new Array(512).fill(0n).map(() => { let x = 0n; for (const [, lo, bits] of FIELDS) x |= BigInt(Math.floor(rnd() * (1 << bits))) << BigInt(lo); return x; });
+  let base = 0;
+  for (const [n, lo, bits] of FIELDS) {
+    if (bits > 5) { for (let b = 0; b < bits; b++) { w[base + 2 * b] |= 1n << BigInt(lo + b); w[base + 2 * b + 1] &= ~(1n << BigInt(lo + b)); } base += 2 * bits; continue; }
+    for (let v = 0; v < (1 << bits); v++) { const i = base + v, mask = ((1n << BigInt(bits)) - 1n) << BigInt(lo); w[i] = (w[i] & ~mask) | (BigInt(v) << BigInt(lo)); }
+    base += 1 << bits;
+  }
+  const r = { words: w, hex: w.map(hex9), used: 512, count: 512, labels: new Map(), plantNames: [], plantWords: new Map(), listing: w.map((x, a) => `${a.toString(16).padStart(3, '0')} ${hex9(x)} random`) };
+  const miss = randomCoverage(w); if (miss.length) fail('COVERAGE', `random program lacks ${miss.join(', ')}`);
+  return r;
+}
+export function randomCoverage(words) {
+  const miss = [];
+  for (const [n, lo, bits] of FIELDS) {
+    const seen = new Set(words.map((x) => Number((x >> BigInt(lo)) & ((1n << BigInt(bits)) - 1n))));
+    if (bits <= 5) { for (let v = 0; v < (1 << bits); v++) if (!seen.has(v)) miss.push(`${n}=${v}`); }
+    else for (let b = 0; b < bits; b++) { if (!words.some((x) => (x >> BigInt(lo + b)) & 1n) || !words.some((x) => !((x >> BigInt(lo + b)) & 1n))) miss.push(`${n} bit ${b}`); }
+  }
+  return miss;
+}
+
+// ---- command line ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const fs = await import('node:fs'), url = await import('node:url'), path = await import('node:path');
+  const ROOT = url.fileURLToPath(new URL('../', import.meta.url)), a = process.argv.slice(2), opt = (n, d) => (a.includes(n) ? a[a.indexOf(n) + 1] : d);
+  const out = path.resolve(ROOT, opt('--out', 'out/fpga/engine2')), random = opt('--random');
+  fs.mkdirSync(out, { recursive: true });
+  try {
+    const src = random === undefined ? fs.readFileSync(path.resolve(ROOT, opt('--src', 'fpga/rtl/scld2/scld2_mc.uc')), 'utf8') : '';
+    const r = assemble(src, random === undefined ? {} : { random });
+    fs.writeFileSync(out + '/ucode.hex', r.hex.join('\n') + '\n'); fs.writeFileSync(out + '/ucode.lst', r.listing.join('\n') + '\n');
+    for (const p of r.plantNames) { const q = assemble(src, { plant: p }); fs.writeFileSync(`${out}/ucode-PLANT_${p}.hex`, q.hex.join('\n') + '\n'); }
+    console.log(`ucasm: ${random === undefined ? r.count + ' words used of 512 (highest address ' + (r.used - 1) + ')' : 'random program, seed ' + random + ', 512 words'}; ${r.plantNames.length} plants; wrote ${out}/ucode.hex`);
+  } catch (e) { console.error('ucasm: ' + e.message); process.exit(1); }
+}
