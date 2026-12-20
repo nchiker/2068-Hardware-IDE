@@ -140,7 +140,8 @@ export function generate(seed, opts = {}) {
     const nwin = rd(4);
     for (let k = 0; k < nwin; k++) {
       const n = r.range(2, 7), w0 = r.chance(0.1) ? g.cols + rd(4) : rd(g.cols), w1 = rd(g.rows), w2 = r.chance(0.25) ? g.cols - w0 + r.range(1, 6) : r.range(1, Math.min(10, g.cols)), w3 = r.range(1, 10);
-      b.winBytes(n, 0, [w0, w1, w2, w3, rd(4), rd(5), rd(256), rd(256), rd(32)]);
+      const wv = [w0, w1, w2, w3, rd(4), rd(5), rd(256), rd(256), rd(32)];
+      if (opts.windows !== false) b.winBytes(n, 0, wv);                // Engine 2 M2 (windows: false): the draws happen, windows 2 to 7 stay closed
     }
     if (r.chance(0.5)) { const n = 1; b.winBytes(n, 0, [rd(g.cols), rd(g.rows), r.range(0, g.cols), r.range(0, g.rows), rd(3), rd(3), rd(256), rd(256), rd(16)]); }
     for (const n of [0, 1]) b.winBytes(n, 6, [rd(256), rd(256), rd(16)]);
@@ -246,9 +247,10 @@ export function classCounts(seq) {
 // The seven full-screen rows of tests/engine-time.mjs: [mode, command, slots] (their busy is ticksOf(slots)).
 export const FULL_ROWS = [['full-screen fill, mode 6', 6, 4, 98304], ['full-screen fill, mode 2', 2, 4, 24576], ['full-screen fill, mode 5', 5, 4, 49152], ['full-screen fill, mode 1', 1, 4, 12288],
   ['full-screen copy, mode 6', 6, 5, 196608], ['full-screen copy, mode 2', 2, 5, 49152], ['full-screen copy, mode 5', 5, 5, 98304]];
-export function fullRows() {
+export function fullRows(only = null) {                  // only: a filter (mode, cmd) for the Engine 2 M2 subset; null takes all seven
   const b = builder(); b.setMode(0);
   for (const [name, mode, cmd, slots] of FULL_ROWS) {
+    if (only && !only(mode, cmd)) continue;
     const g = geom(mode); b.selWin(0); b.setMode(mode);
     const prm = [0, 0, 0, 0, lo(g.w), hi(g.w), lo(g.h), hi(g.h), 0, 0, 0, 0, 0, 0, 0, 0];
     b.params(0, prm); b.command(cmd, { cmd, mode, set: 0, win: 0, drawn: 0, hand: name, slots, x: 0, y: 0, w: g.w, h: g.h, tx: 0, ty: 0, p14: 0, p15: 0, p13: 0, cov: null, view: { l: 0, t: 0 } });
@@ -259,10 +261,10 @@ export function fullRows() {
 
 // Hand cases of the mid-step review (fpga/ENGINE_MID_REVIEW.md): the ROM set's papers at reset (p27 = p30 = 7), a stop while the engine runs (busy must fall with run),
 // a mode write while only paced (busy ends at once). A correct RTL passes them with no difference.
-export function handCases() {
+export function handCases(only = null) {                 // only: a filter (mode, cmd); null takes every case. Engine 2 M2 drops the mode 3 reset-colours case (16 colours)
   const b = builder(), { m } = b;
   const box = (x, y, w, h, cmd = 4) => { const p = new Uint8Array(16); p[0] = lo(x); p[1] = hi(x); p[2] = lo(y); p[3] = hi(y); p[4] = lo(w); p[5] = hi(w); p[6] = lo(h); p[7] = hi(h); b.params(0, Array.from(p)); b.command(cmd, { cmd, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: 'hand' }); };
-  b.setMode(3); b.setSet(1); b.command(1, { cmd: 1, mode: 3, set: 1, win: 0, drawn: 0, hand: 'reset colours' }); b.W(REG.pindex, 27); b.R(REG.pdata); b.W(REG.pindex, 30); b.R(REG.pdata); b.setSet(0);
+  if (!only || only(3, 1)) { b.setMode(3); b.setSet(1); b.command(1, { cmd: 1, mode: 3, set: 1, win: 0, drawn: 0, hand: 'reset colours' }); b.W(REG.pindex, 27); b.R(REG.pdata); b.W(REG.pindex, 30); b.R(REG.pdata); b.setSet(0); }
   b.setMode(2); box(0, 0, 64, 64); b.W(REG.command, 0, 12); b.R(REG.command, 3000); b.R(REG.command, 12);
   box(0, 0, 64, 64); b.W(REG.mode, 2, 2000); b.gapNext(MODE_GAP); b.R(REG.command); box(8, 8, 16, 16);
   return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };

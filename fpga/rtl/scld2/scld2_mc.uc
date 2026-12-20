@@ -1,0 +1,440 @@
+# Ours (Engine 2, fpga/ENGINE2_BRIEF.md 5 and 8 M2), MIT. The microprogram of scld2_mc, assembled by fpga/ucasm.mjs into out/fpga/engine2/ucode.hex.
+# M2 scope: ENTRY, dispatch, the box (window 0 and windows 1 to 7), the clear colours, fills (commands 1 and 4) with their records, whole-path copies (command 5)
+# with their records, 256 colours, no covered cells (the LOOK branch is M3). Commands 2, 7, 8 and the 16-colour paths are M3: their dispatch entries are DONE.
+# Format: one microinstruction a line, `label: OP d, B ; ACT ; SEQ cond, target`. Registers are named per routine (.reg); a routine's names are valid from their .reg to the next.
+# Flags: BACK = FL0 = the funnel's descending direction (tx > x), DOWN = FL1 (ty > y: rows run bottom to top).
+# Units: HA = half-byte address (256 colours: 2 per pixel); `<<c` doubles in 256 colours; words of 4 bytes = 8 HA.
+
+.flag BACK 0
+.flag DOWN 1
+.reg P14 13
+
+.routine r_entry
+entry: MOV P14, BYTE[P14] ; ANSCLR
+       JMP.D disp
+.end
+
+.org 16
+disp:  DONE                       # 0: stop (never reaches the engine)
+       JMP c1                     # 1: clear
+       DONE                       # 2: scroll (M3)
+       DONE                       # 3
+       JMP c4                     # 4: box
+       JMP c5                     # 5: copy
+       DONE                       # 6
+       DONE                       # 7: line (M3)
+       DONE                       # 8: point (M3)
+
+# ---- the box: L TP BW BH (pixels, from the picture's corner), window 0 or window n of the front -------------------------------------------------------------------------------
+.reg L 0
+.reg TP 1
+.reg BW 2
+.reg BH 3
+.reg T 11
+.routine r_box
+box:   BF WIN0, boxn
+       MOV BW, CONST WIDTH
+       MOV BH, CONST HEIGHT
+       MOV L, IMM 0
+       BF SMALL, boxz ; MOV TP, L
+       MOV L, CONST VL8
+       MOV TP, CONST VT8
+       SUB BW, L
+       SUB BH, TP ; RET
+boxz:  NOP ; RET
+boxn:  MOV T, BYTE[W0]
+       MOV L, T<<3
+       MOV BW, CONST COLS
+       SUB BW, T
+       MOV T, BYTE[W2]
+       CMP T, BW
+       MOVC.LE BW, T
+       CMP BW, IMM 0
+       MOVC.N BW, IMM 0
+       MOV BW, BW<<3
+       MOV T, BYTE[W1]
+       MOV TP, T<<3
+       MOV BH, CONST ROWS
+       SUB BH, T
+       MOV T, BYTE[W3]
+       CMP T, BH
+       MOVC.LE BH, T
+       CMP BH, IMM 0
+       MOVC.N BH, IMM 0
+       MOV BH, BH<<3 ; RET
+.end
+
+# ---- the clear colours: INK PAP FLG, and PFL from the flags (BASIC: the permanent colours p29 to p31) -----------------------------------------------------------------------
+.reg INK 8
+.reg PAP 9
+.reg FLG 10
+.routine r_cols
+cols:  BT BASIC, colb
+       MOV INK, BYTE[W6]
+       MOV PAP, BYTE[W7]
+       MOV FLG, BYTE[W8] ; LDPFL ; RET
+colb:  MOV INK, BYTE[P29]
+       MOV PAP, BYTE[P30]
+       MOV FLG, BYTE[P31] ; LDPFL ; RET
+.end
+
+# ---- FREC: the fill's record {flash, bright, shaded paper, shaded ink}; the ink's shade has its own word (the RECORD plant replaces only it) ---------------------------------
+.reg A 12
+.reg B 13
+.routine r_frec
+frec:  MOV A, F.SHADE(INK) ;@PLANT RECORD: MOV A, INK
+       MOV B, F.SHADE(PAP)
+       MOV B, F.SHL8(B)
+       ADD B, A ; LDREC ; RET
+.end
+
+# ---- fill: X Y W H (box-relative pixels: x, y, x + w, y + h) are clipped, then the rows of words -----------------------------------------------------------------------------
+.reg X 4
+.reg Y 5
+.reg W 6
+.reg H 7
+.reg PB 2
+.reg ROWS 8
+.reg CV 9
+.reg RH 10
+.reg DA 14
+.reg S8 15
+.routine r_fill
+fill:  CMP X, IMM 0
+       MOVC.N X, IMM 0
+       CMP Y, IMM 0
+       MOVC.N Y, IMM 0
+       CMP W, BW
+       MOVC.GT W, BW
+       CMP H, BH
+       MOVC.GT H, BH
+       CMP W, X
+       BT LE, fend ; CMP H, Y
+       BT LE, fend ; SUB PB, PB
+       BF DRAWN, fpb ; LDFL BACK            # N is 0 after SUB PB, PB: BACK (FL0, the funnel direction) is 0 for every fill
+       MOV PB, CONST PIC1
+fpb:   MOV ROWS, H
+       SUB ROWS, Y
+       MOV A, X<<c
+       ADD A, L<<c ; LDFM
+       MOV B, W<<c
+       ADD B, L<<c
+       SUB B, IMM 1 ; LDLM ;@PLANT CLIP: ADD B, IMM 1 ; LDLM
+       MOV CV, B>>3
+       SUB CV, A>>3
+       ADD CV, IMM 1
+       MOV RH, TP
+       ADD RH, Y
+       MOV RH, F.ROWHA(RH)
+       ADD RH, A
+       ADD RH, PB
+       MOV S8, IMM 8
+prow:  MOV DA, RH
+       MOV CV, CV ; LDCNT
+pw:    WRF DA ; ADD DA, S8 ; BF LAST, pw
+       ADD RH, CONST LB2
+       SUB ROWS, IMM 1
+       BT NZ, prow
+fend:  NOP ; RET
+.end
+
+# ---- the fill's records (cells of the clipped box, written FREC) --------------------------------------------------------------------------------------------------------
+.reg CW 9
+.reg RR 13
+.reg RS 10
+.reg RA 12
+.reg ONE 15
+.reg CB 14
+.routine r_frecs
+frecs: MOV CW, W
+       SUB CW, X
+       MOV CW, CW>>3
+       BT LE, rend ; MOV RR, H
+       SUB RR, Y
+       MOV RR, RR>>3
+       BT LE, rend ; MOV CB, PB>>3
+       MOV CB, F.SHR2(CB)
+       MOV RS, TP
+       ADD RS, Y
+       MOV RS, F.CROW(RS)
+       MOV T, L
+       ADD T, X
+       ADD RS, T>>3
+       ADD RS, CB
+       MOV ONE, IMM 1
+rrow:  MOV RA, RS
+       MOV CW, CW ; LDCNT
+rc:    RWRF RA ; ADD RA, ONE ; BF LAST, rc
+       ADD RS, CONST COLS
+       SUB RR, IMM 1
+       BT NZ, rrow
+rend:  NOP ; RET
+.end
+
+# ---- command 1: clear (the whole box in shaded paper; the cursor goes to 0, 0 even when the box is empty) ----------------------------------------------------------------
+.reg S 14
+.routine r_clear
+c1:    CALL box
+       CALL cols
+       CALL frec
+       MOV S, F.SHADE(PAP) ; LDFCOL
+       MOV X, IMM 0
+       MOV Y, IMM 0
+       MOV W, BW
+       MOV H, BH
+       CALL fill
+       CALL frecs
+       MOV T, IMM 0
+       WWR T, 4
+       WWR T, 5 ; DONE
+.end
+
+# ---- command 4: box (x y w h from the parameters; ink, or paper when p15 bit 0; records only when x, y, w, h are all multiples of 8) ----------------------------------------
+.routine r_boxfill
+c4:    CALL box
+       CALL cols
+       CALL frec
+       MOV S, INK
+       MOV T, BYTE[P15]
+       AND T, IMM 1
+       MOVC.NZ S, PAP
+       MOV S, F.SHADE(S) ; LDFCOL
+       MOV X, BYTE[P0]
+       ADD X, BYTE[PH1]
+       MOV Y, BYTE[P2]
+       ADD Y, BYTE[PH3]
+       MOV W, BYTE[P4]
+       ADD W, BYTE[PH5]
+       MOV H, BYTE[P6]
+       ADD H, BYTE[PH7]
+       ADD W, X
+       ADD H, Y
+       CALL fill
+       MOV T, BYTE[P0]
+       OR T, BYTE[P2]
+       OR T, BYTE[P4]
+       OR T, BYTE[P6]
+       AND T, IMM 7
+       BT NZ, c4e
+       CALL frecs
+c4e:   DONE
+.end
+
+# ---- command 5: copy, whole path, 256 colours ---------------------------------------------------------------------------------------------------------------------------
+# After the clips the live registers are: PSC (r4) and PDC (r5) the pixel columns of the first source and destination byte (box left added), LX (r7) the length, RSR (r8) and RDR (r9)
+# the pixel rows of the first row of each (the last row when DOWN), LY (r2) the number of rows, SB (r14) and DB (r15) the picture bases in HA.
+.reg X 4
+.reg TX 5
+.reg NX 6
+.reg LX 7
+.reg Y 8
+.reg TY 9
+.reg NY 10
+.reg LY 2
+.reg PSC 4
+.reg PDC 5
+.reg RSR 8
+.reg RDR 9
+.reg CS 0
+.reg CD 1
+.reg E 3
+.reg CV 6
+.reg LUMP 10
+.reg OS 12
+.reg OD 13
+.reg LBS 3
+.reg ROWS 11
+.reg SA 0
+.reg DA 1
+.reg TT 12
+.reg CW 0
+.reg RR 1
+.reg SC 3
+.reg DC 6
+.reg SP 10
+.reg DP 11
+.reg CSTEP 12
+.reg RSTEP 13
+.reg U 12
+.reg SB 14
+.reg DB 15
+.routine r_copy
+c5:    CALL box
+       SUB DB, DB
+       BF DRAWN, d0
+       MOV DB, CONST PIC1
+d0:    MOV SB, DB
+       MOV T, P14
+       AND T, IMM 128
+       BT Z, sbd
+       SUB SB, SB
+       MOV T, P14
+       AND T, IMM 1
+       BT Z, sbd
+       MOV SB, CONST PIC1
+sbd:   MOV X, BYTE[P0]
+       ADD X, BYTE[PH1]
+       MOV TX, BYTE[P8]
+       ADD TX, BYTE[PH9]
+       MOV NX, X
+       MOV T, TX
+       CMP X, TX
+       MOVC.GT NX, TX
+       MOVC.GT T, X
+       LDFL BACK
+       CMP NX, IMM 0
+       MOVC.GT NX, IMM 0
+       MOV U, BW
+       SUB U, T
+       MOV LX, BYTE[P4]
+       ADD LX, BYTE[PH5]
+       CMP LX, U
+       MOVC.GT LX, U
+       ADD LX, NX
+       BT LE, cend ; ADD X, L
+       SUB X, NX
+       ADD TX, L
+       SUB TX, NX
+       MOV Y, BYTE[P2]
+       ADD Y, BYTE[PH3]
+       MOV TY, BYTE[P10]
+       ADD TY, BYTE[PH11]
+       MOV NY, Y
+       MOV T, TY
+       CMP Y, TY
+       MOVC.GT NY, TY
+       MOVC.GT T, Y
+       LDFL DOWN
+       CMP NY, IMM 0
+       MOVC.GT NY, IMM 0
+       MOV U, BH
+       SUB U, T
+       MOV LY, BYTE[P6]
+       ADD LY, BYTE[PH7]
+       CMP LY, U
+       MOVC.GT LY, U
+       ADD LY, NY
+       BT LE, cend ; ADD Y, TP
+       SUB Y, NY
+       ADD TY, TP
+       SUB TY, NY
+       BF DOWN, nd
+       MOV T, LY
+       SUB T, IMM 1
+       ADD Y, T
+       ADD TY, T
+nd:    MOV CS, X<<c                         # CS = the first source byte's HA offset in the row
+       MOV CD, TX<<c ; LDFM
+       MOV E, LX<<c
+       ADD E, CD
+       SUB E, IMM 1 ; LDLM                  # E = the destination's last unit offset (odd)
+       MOV CV, E>>3
+       SUB CV, CD>>3
+       ADD CV, IMM 1                        # words a row
+       MOV LUMP, LX<<c
+       ADD LUMP, CS
+       SUB LUMP, IMM 2
+       MOV LUMP, F.SHR2(LUMP)
+       SUB LUMP, F.SHR2(CS)
+       ADD LUMP, IMM 1                      # the row's source slots, Wd(S, E)
+       BT BACK, dsc
+       MOV T, CD
+       AND T, IMM 6
+       MOV OS, CS
+       SUB OS, T ; LDR
+       MOV OD, CD
+       SUB OD, IMM 8
+join:  MOV LBS, CONST LB2
+       BF DOWN, lb1
+       MOV LBS, IMM 0
+       SUB LBS, CONST LB2
+lb1:   MOV T, F.ROWHA(RSR)
+       ADD OS, T
+       ADD OS, SB
+       MOV T, F.ROWHA(RDR)
+       ADD OD, T
+       ADD OD, DB
+       MOV ROWS, LY
+       # the DIR plant: the row loop runs ascending while the set-up is descending (a bare 'DESC forced 0' still passes: shifts under 8 bytes are overlap-safe ascending)
+       BT BACK, drow ;@PLANT DIR: NOP
+arow:  MOV SA, OS
+       MOV DA, OD
+       MOV CV, CV ; LDCNT
+       MOV LUMP, LUMP ; SLOT
+       RDS SA ; ADD SA, IMM 8
+ac:    RDS SA ; ADD SA, IMM 8
+       ADD DA, IMM 8
+       WRC DA ; BF LAST, ac
+       ADD OS, LBS
+       ADD OD, LBS
+       SUB ROWS, IMM 1
+       BT NZ, arow
+       JMP post
+dsc:   MOV OD, E
+       SUB OD, IMM 1
+       MOV T, OD
+       AND T, IMM 6
+       MOV OS, CS
+       ADD OS, OD
+       SUB OS, CD
+       SUB OS, T
+       ADD OS, IMM 8 ; LDR
+       ADD OD, IMM 8
+       JMP join
+drow:  MOV SA, OS
+       MOV DA, OD
+       MOV CV, CV ; LDCNT
+       MOV LUMP, LUMP ; SLOT
+       RDS SA ; ADD SA, IMM -8
+dc:    RDS SA ; ADD SA, IMM -8
+       ADD DA, IMM -8
+       WRC DA ; BF LAST, dc
+       ADD OS, LBS
+       ADD OD, LBS
+       SUB ROWS, IMM 1
+       BT NZ, drow
+post:  MOV TT, BYTE[P6]
+       AND TT, IMM 7
+       BT NZ, cend
+       MOV TT, BYTE[P4]
+       OR TT, BYTE[P0]
+       OR TT, BYTE[P2]
+       OR TT, BYTE[P8]
+       OR TT, BYTE[P10]
+       AND TT, IMM 7
+       BT NZ, cend ; MOV CW, LX>>3
+       MOV RR, LY>>3
+       MOV SC, F.CROW(RSR)
+       ADD SC, PSC>>3
+       MOV SP, SB>>3
+       MOV SP, F.SHR2(SP)
+       ADD SC, SP
+       MOV DC, F.CROW(RDR)
+       ADD DC, PDC>>3
+       MOV DP, DB>>3
+       MOV DP, F.SHR2(DP)
+       ADD DC, DP
+       MOV CSTEP, IMM 1
+       BF BACK, rc1
+       MOV CSTEP, IMM -1 ;@PLANT RECCOPY: MOV CSTEP, IMM 1
+       ADD SC, CW
+       SUB SC, IMM 1
+       ADD DC, CW
+       SUB DC, IMM 1
+rc1:   MOV RSTEP, CONST COLS
+       BF DOWN, rr1
+       MOV RSTEP, IMM 0
+       SUB RSTEP, CONST COLS
+rr1:
+rrw:   MOV SP, SC
+       MOV DP, DC
+       MOV CW, CW ; LDCNT
+rcl:   RRD SP ; ADD SP, CSTEP
+       DECN
+       RWRR DP ; ADD DP, CSTEP ; BF CZ, rcl
+       ADD SC, RSTEP
+       ADD DC, RSTEP
+       SUB RR, IMM 1
+       BT NZ, rrw
+cend:  DONE
+.end

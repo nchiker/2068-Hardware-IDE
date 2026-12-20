@@ -15,11 +15,18 @@ import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
-const PARTS = ['ref', 'unit', 'plant', 'ucasm'];
+const PARTS = ['ref', 'unit', 'plant', 'ucasm', 'unit2', 'plant2'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
 const KINDS = [1, 2, 4, 5, 7, 8];
 const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP', 'LINE', 'STOCK', 'CACHE'];
 const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v', 'fpga/rtl/scld2/scld2_line.v', 'fpga/rtl/scld2/scld2_point.v'];
+// Engine 2 (fpga/ENGINE2_BRIEF.md 7): unit2 and plant2 are unit and plant with the microcoded core scld2_mc (define ENGINE2) in place of scld2_engine. At M2 the sequences are the subset
+// the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
+const E2 = part === 'unit2' || part === 'plant2';
+const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
+const PLANTS2 = ['REFUSE', 'NOWAIT', 'SET', 'PACE', 'STOP', 'EDGE', 'CLIP', 'RECORD', 'DIR', 'RECCOPY'];
+const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
+const SUB2 = { kinds: [1, 4, 5], modes: [2, 4, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -61,25 +68,32 @@ if (part === 'ref') {
   console.log('seven full-screen rows: tally and busy ticks as tests/engine-time.mjs');
 }
 
-const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: RTL, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines });
+const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: E2 ? RTL2 : RTL, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: E2 ? ['ENGINE2', ...defines] : defines });
 const runExe = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('close', (code) => res({ code, out })); });
 const prep = (dir, seq) => { const r = runRef(seq); writeExpected(r, dir); return r; };
 
-if (part === 'unit' || part === 'plant') {
+if (part === 'unit' || part === 'plant' || E2) {
   if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 }
-if (part === 'unit') {
-  const b = await bench('engine');
+if (E2) {                                                    // the program first: out/fpga/engine2/ucode.hex and one ucode-PLANT_NAME.hex per microcode plant
+  const r = await runExe(process.execPath, ['fpga/ucasm.mjs']);
+  console.log(r.out.trim());
+  if (r.code !== 0) { fail('the microassembler refused the program'); process.exit(1); }
+}
+if (part === 'unit' || part === 'unit2') {
+  const b = await bench(E2 ? 'engine2' : 'engine');
   console.log('bench ' + (b.built ? 'built' : 'up to date'));
-  const seed = 1, dir = ROOT + 'out/fpga/engine/unit' + seed + '/';
-  const seq = generate(seed, { kinds: KINDS });
+  const OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/', GEN = E2 ? SUB2 : { kinds: KINDS };
+  const seed = 1, dir = ROOT + OUT + 'unit' + seed + '/';
+  const seq = generate(seed, GEN);
   const ref = prep(dir, seq);
   const real = seq.cmds.filter((d) => d.cmd !== 0);
   // a second seed (mid-step review I7): the same sequence rules, model B (random stalls), run alongside the first seed's three models
-  const dir2 = ROOT + 'out/fpga/engine/unit2/', seq2 = generate(2, { kinds: KINDS }), ref2 = prep(dir2, seq2);
+  const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(2, GEN), ref2 = prep(dir2, seq2);
   const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
-  const hands = [['full rows', fullRows()], ['hand cases', handCases()]].map(([name, s], i) => { const hd = ROOT + 'out/fpga/engine/hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
+  if (E2) console.log('hand cases of the 16-colour modes (full rows of modes 1, 3, 5, scroll, reset colours): deferred to M3');
+  const hands = [['full rows', fullRows(E2 ? in2 : null)], ['hand cases', handCases(E2 ? in2 : null)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
   const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
   const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
   (await handRuns).forEach((r, i) => { const [name, s, hd] = hands[i], bad = r.out.split('\n').find((l) => l.startsWith('FAIL'));
@@ -108,7 +122,7 @@ if (part === 'unit') {
       const live = [...per.values()].reduce((a, e) => a + e.work, 0);
       const all = [...per.values()].reduce((a, e) => a + e.n, 0); console.log(`boxes with work: ${live} of ${all} commands (${Math.round(100 * live / all)}%)`);
       
-      const cc = classCounts(seq); for (const [k, v] of classCounts(seq2)) cc.set(k, (cc.get(k) ?? 0) + v); const want = ['odd-first', 'odd-last', 'covered-clip', 'covered-copy', 'rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-pixel', 'copy-from', 'scroll-rows>=cells', 'line-stop-x', 'line-stop-y', 'line-area', 'line-over', 'line-keep'];
+      const cc = classCounts(seq); for (const [k, v] of classCounts(seq2)) cc.set(k, (cc.get(k) ?? 0) + v); const want = E2 ? ['rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-from'] : ['odd-first', 'odd-last', 'covered-clip', 'covered-copy', 'rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-pixel', 'copy-from', 'scroll-rows>=cells', 'line-stop-x', 'line-stop-y', 'line-area', 'line-over', 'line-keep'];
       const thin = want.filter((k) => (cc.get(k) ?? 0) < 3);
       console.log('classes on the unit sequences (seeds 1 and 2): ' + want.map((k) => k + '=' + (cc.get(k) ?? 0)).join(' '));
       if (thin.length) fail('classes under 3 on the unit sequence: ' + thin.join(', '));
@@ -121,11 +135,11 @@ if (part === 'unit') {
   console.log('throughput table (clocks a slot; paced rate 2.016):\n' + table.join('\n'));
   writeFileSync(dir + 'table.txt', table.join('\n') + '\n');
 }
-if (part === 'plant') {
-  const out = [], clean = bench('engine');
-  await Promise.all(PLANTS.map(async (name) => {
-    const b = await bench('engine-PLANT_' + name, ['PLANT_' + name]);
-    const seq = planted(name), dir = ROOT + 'out/fpga/engine/plant-' + name + '/';
+if (part === 'plant' || part === 'plant2') {
+  const out = [], clean = bench(E2 ? 'engine2' : 'engine'), OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/';
+  await Promise.all((E2 ? PLANTS2 : PLANTS).map(async (name) => {
+    const b = await bench((E2 ? 'engine2' : 'engine') + '-PLANT_' + name, E2 && MICRO_PLANTS.has(name) ? ['PLANT_' + name, `UCODE_HEX="out/fpga/engine2/ucode-PLANT_${name}.hex"`] : ['PLANT_' + name]);
+    const seq = planted(name), dir = ROOT + OUT + 'plant-' + name + '/';
     prep(dir, seq);
     const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--dump', dir + 'dump.bin']);
     const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
@@ -139,7 +153,7 @@ if (part === 'plant') {
     if (!cleanOk) fail(`planted sequence ${name} fails on the clean RTL`);
   }));
   // the bench side: model B drops one write
-  { const b = await bench('engine'); const dir = ROOT + 'out/fpga/engine/plant-lose/'; prep(dir, generate(1, { kinds: KINDS }));
+  { const b = await bench(E2 ? 'engine2' : 'engine'); const dir = ROOT + OUT + 'plant-lose/'; prep(dir, generate(1, E2 ? SUB2 : { kinds: KINDS }));
     const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', 'B', '--lose-write', '--dump', dir + 'dump-lose.bin']);
     const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
     out.push('planted --lose-write: ' + (f && /^FAIL picture/.test(f) ? `found (${f})` : 'NOT FOUND (' + f + ')'));

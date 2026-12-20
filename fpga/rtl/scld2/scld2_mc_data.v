@@ -23,7 +23,11 @@ module scld2_mc_data (
   wire [63:0] funw = sw >> {rsh, 3'd0};
   wire [31:0] fun = funw[31:0];
   wire lowend = fl0 ? last : firstf, highend = fl0 ? firstf : last;
+`ifdef PLANT_EDGE
+  wire [7:0] pm = (lowend ? fm : 8'hFF) & (highend ? lm : 8'hFF) & ((c256 & highend & (lm == 8'h3F)) ? 8'hCF : 8'hFF);   // bench-only fault: the last lane 2 byte of a 256-colour run is dropped
+`else
   wire [7:0] pm = (lowend ? fm : 8'hFF) & (highend ? lm : 8'hFF);
+`endif
   wire is_px = (act == 5'd7) | (act == 5'd8);
   wire [7:0] pmx = c256 ? (8'b0000_0011 << {lp[2:1], 1'b0}) : (8'b0000_0001 << lp);
   wire [7:0] pe = is_px ? pmx : pm;
