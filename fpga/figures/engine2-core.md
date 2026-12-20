@@ -1,21 +1,21 @@
-# Engine 2 core (`scld2_mc`): the FPGA note, M0, M1 and M2 (2026-12-20; M3 not started)
+# Engine 2 core (`scld2_mc`): the FPGA note, M0, M1, M2 and M3a (2026-12-20; M3b not started)
 
 Marks: **V** measured (Gowin reports, one run, one seed), **C** calculated from V, **I** estimate, **U** unknown. Cell and timing numbers live in `budget-by-module.md` ("M0 packing build", "Engine 2 alone", "Engine 2 fills and copies (M2)"); this note links
 and does not copy them (the bench throughput below is not a Gowin figure and is here, as the brief 11 asks). Brief: `fpga/ENGINE2_BRIEF.md`; decision F-80; stuck page `fpga/stuck/ENGINE2-1.md`.
 
 ## What is in the FPGA (as built so far)
-A sequencer over one adder. `scld2_mc` has the ports of the old `scld2_engine`: a 512 x 36 microprogram in one block RAM (`scld2_mc_rom`), a 9-bit program counter with a 2-deep return stack (`scld2_mc_seq`),
+A sequencer over one adder. `scld2_mc` has the ports of the old `scld2_engine`: a 1,024 x 36 microprogram in 2 block RAMs (`scld2_mc_rom`; M3a, F-87: it was 512 x 36 in one), a 10-bit program counter with a 2-deep return stack (`scld2_mc_seq`; JMP and CALL reach K[9:0], JMPD is the dispatch, BT and BF stay in their own 512-word page, IDLE is word 1,023),
 a 16 x 20 register file in RAM16 with two read ports and one 20-bit adder (`scld2_mc_alu`), a memory interface that takes its address from the register file and keeps the one-outstanding-read rule of
 F-68 (`scld2_mc_mem`), and a data unit (the copy funnel, edge masks, half-byte merge, the point's pixel logic, the record registers; `scld2_mc_data`), plus the unchanged `scld2_pace`. The microassembler
-`fpga/ucasm.mjs` writes the ROM's hex (`unit fpga-ucasm`: 49 hand-worked encodings, 33 refusals, plants, `--random`). **The program (M2) is `fpga/rtl/scld2/scld2_mc.uc`:** ENTRY, the dispatch, the box (window 0 and windows 1 to 7), the clear colours, fills (commands 1 and 4) with their records, and whole-path copies (command 5) with their records, 256 colours, no covered cell. Commands 2, 7, 8, the 16-colour paths and covered cells are M3 (their dispatch entries are DONE). The M1 Gowin build used a random program; the M2 build the real one, and the figures are the same to the cell.
+`fpga/ucasm.mjs` writes the ROM's hex (`unit fpga-ucasm`: 56 hand-worked encodings, 50 refusals, plants, `--random`). **The program (M2, reassembled for M3a: 334 words of 1,024, the 7 more are the dispatch's unused entries) is `fpga/rtl/scld2/scld2_mc.uc`:** ENTRY, the dispatch, the box (window 0 and windows 1 to 7), the clear colours, fills (commands 1 and 4) with their records, and whole-path copies (command 5) with their records, 256 colours, no covered cell. Commands 2, 7, 8, the 16-colour paths and covered cells are M3 (their dispatch entries are DONE). The M1 Gowin build used a random program; the M2 build the real one, and the figures are the same to the cell.
 **Outside parts:** none for the core; in the machine the SDRAM, the record RAM and the covered-map RAM (not part of this core). **Not built or measured:** the SDRAM side, and everything in section 9 of the brief (the record RAM,
 the covered map, the SDRAM controller and crossing, the register pair, commands 3, 6, 9, 10, 11).
 
 ## Block RAM
-1 (the microprogram; checked first by a synthesis of the ROM module alone: exactly one block RAM, 512 x 36). What the machine adds around it is U; the lean machine's sum with this block is 39 to 46 of 46 (I, brief 10).
+2 (the microprogram, 1,024 x 36; checked first by a synthesis of the ROM module alone: exactly 2 block RAMs, so no two-array fallback; M3a, V). It was 1 at M2. What the machine adds around it is U; the lean machine's sum with this block is 39 to 46 of 46 (I, brief 10).
 
 ## Timing (V, the core alone in a mostly empty chip; inside the machine U)
-Fmax 51.444 MHz against 28.224 MHz needed, 0 setup and 0 hold violations. The throughput table and the late cases follow (M2).
+Fmax 47.661 MHz at M3a (51.444 MHz at M2) against 28.224 MHz needed, 0 setup and 0 hold violations. The throughput table and the late cases follow (M2).
 
 
 ## Throughput (V from the bench: hand sequences run with `--cmds`, mode 4, 256 colours, window 0 unless marked), against the brief's 5.3 targets
@@ -32,7 +32,15 @@ R is the command's clocks from the write of the command to the end of its drawin
 | Same two with model C | | R 4,612 (P 4,129: late) and 10,427 (P 8,258: late) |
 | Pixel-path copy, line, point | | M3 |
 
-**The brief's 5.3 target "write to the first request at most 64" was not measured separately** (the figure above is the whole command's fixed cost, which is more than that).
+**"Write to the first request" (brief 5.3, target at most 64), measured at M3a (V, model A, the bench's `first=` field: clocks from the command write to the first memory request, over the unit's 525 commands that made one):**
+
+| Kind and mode | n | min | median | max |
+|---|---|---|---|---|
+| Clear (1), modes 2 / 4 / 6 | 19 / 20 / 25 | 61 / 58 / 58 | 61 / 58 / 58 | 73 / 59 / 73 |
+| Box fill (4), modes 2 / 4 / 6 | 30 / 27 / 29 | 71 / 68 / 68 | 71 / 68 / 68 | 83 / 84 / 83 |
+| Copy (5), modes 2 / 4 / 6 | 10 / 37 / 25 | 104 / 100 / 100 | 109 / 106 / 106 | 118 / 115 / 116 |
+
+**The clear's usual 58 to 61 is inside the target and its worst, 73, is not; the box fill (68 to 84) and the copy (100 to 118) miss it throughout.** Why the maxima are 10 to 15 above the medians was not looked into (U). The M2 program is unchanged in this part, so these are the M2 figures, now measured. M3b may not add a clock before the 256-colour copy's first request (mid review I2).
 
 **The pass rule (model A):** 135 commands of the unit's two sequences (kinds 1, 4, 5 with P at least 256, at least 8 destination words a row, no covered cell): **0 late.** Under model C every one of the hand commands above is late, including big ones; the bench excuses that model's holds as the older bench did, and the pass rule is stated for model A. **The margin at the tight end is small (V):** a 256-colour copy of 4 rows of 8 words has P = 259 and ran in 243 clocks in window 0 and **in 258 in window 1** (1 clock to spare); 3 rows of 10 words in window 1 ran in 242 against P = 242 (no spare). Anything that adds clocks to the copy's set-up would fail these shapes. The mid review can say whether the copy's set-up is to be shortened (words and clocks are both scarce) or the shape of the rule is to move.
 

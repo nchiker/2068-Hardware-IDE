@@ -156,10 +156,12 @@ Reading it (I):
 | F7 (boot loader 2; **3 since F-73**, so every sum in this table is 1 higher: 38 to 45, worst 48), F8 (0-1; F8 also decides whether door tags fit the ninth bit of the ROM blocks), F9 (0-1), F10 (0), F11 (0-1, a second JT49 table if not shared) | +2 to +6 (budgets: +3, +1, +1, 0, -) | I |
 | SCLD 2, LeapNext's set | +10 to +12 (+9 to +15) | I |
 | SCLD 2, the stock link and windows (Classic+\*) | +1 to +2 | I |
+| Engine 2's program ROM (F-87: 1,024 x 36; the row for SCLD 2 above predates the microcoded engine, F-80). **Measured alone: exactly 2 blocks** (M3a, `fpga/figures/budget-by-module.md`) | +2 | V (the module alone), I for the sum |
 | **Total, lean, whole machine** | **37 to 44** (worst 47) of 46 | C (sum) |
+| **Total with the engine's 2 blocks and F-73's 3 for the boot ROM** | **40 to 47** (worst 50) of 46 (`fpga/ENGINE2_MID_REVIEW.md`) | I (C on the rows above) |
 | Reserve if needed | the stock display RAM (8 blocks) could move to SDRAM bank 0. It is 64 bytes a 2068 line for the stock fetch, plus CPU accesses at the CPU's own slots. Programs would see nothing, because contention is a clock-enable pattern, not a real clash (`FPGA_ARCHITECTURE.md` 3.6) | I, not designed |
 
-Block RAM fits, tightly, and it is not what decides the board.
+Block RAM is as tight as cells at the top of the range: with F-73's third boot-ROM block and the engine's 2 (F-87) the lean machine is 40 to 47 (worst 50) of 46 (I), over by 1 to 4 at the top, so it may decide the board. The stock display RAM's 8 blocks are a known reserve, not designed. (This replaces the earlier line "Block RAM fits, tightly, and it is not what decides the board", which held before the microcoded engine's program memory was sized; mid review of Engine 2, 2026-12-20.)
 
 ## 4. SDRAM bandwidth: 512K of video memory beside the CPU and the DMA (F-46 slots)
 

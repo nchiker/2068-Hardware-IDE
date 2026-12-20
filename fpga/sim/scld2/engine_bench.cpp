@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   bool rv_wait = false; uint64_t rv_at = 0; uint32_t rv_data = 0;
   uint32_t next_rq = 0; uint8_t next_cq = 0;
   // the command in flight
-  struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; int cmd = 0; int mode = 0; } cur;
+  struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; int cmd = 0; int mode = 0; long long first = -1; } cur;   // first: clocks from the command write to the first memory request (Engine 2 M3a measurement)
   // Why an access may differ from the reference (brief 6.1, as tightened by the mid-step review, fpga/ENGINE_MID_REVIEW.md B2):
   //  late  - held past c0 + P by real work (R > P), or presented while run is high after c0 + P;
   //  stop  - presented while run is high after a stop (command 0) performed while run was high (JS has no running engine);
@@ -133,6 +133,7 @@ int main(int argc, char** argv) {
     if (active && now == present) presRun = top->dbg_run;
     // ---- the memory port ----
     bool req = top->m_req; bool ack = false;
+    if (cur.on && cur.first < 0 && req && now > cur.c0) cur.first = (long long)(now - cur.c0);
     if (req) {
       if (!pend) {
         pend = true; age = 0; pf_we = top->m_we; pf_addr = top->m_addr; pf_be = top->m_be; pf_wdata = top->m_wdata;
@@ -174,7 +175,7 @@ int main(int argc, char** argv) {
           std::string d = describe(cur.mode, j); const char* kind = d.rfind("picture", 0) == 0 ? "picture" : d.rfind("records", 0) == 0 ? "record" : d.rfind("window", 0) == 0 ? "window" : "memory";
           fail(kind, d, cmdIndex, (int)j); goto done; } }
         if ((int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
-        if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late);
+        if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d first=%lld\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late, cur.first);
         if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; if (late) s.late++;
         if ((double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally; }
       }

@@ -17,7 +17,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
   output [11:0] c_addr, input c_q, input any_cov
 );
   reg run_r; reg [4:0] vl, vt;
-  wire [35:0] q, ui; wire [8:0] pc_next;
+  wire [35:0] q, ui; wire [9:0] pc_next;
   wire [2:0] sq = ui[35:33]; wire [3:0] cnd = ui[32:29]; wire [2:0] op = ui[28:26]; wire [3:0] d = ui[25:22], rb = ui[21:18]; wire [2:0] bm = ui[17:15]; wire [4:0] act = ui[14:10]; wire [9:0] k = ui[9:0];
   wire [19:0] ra, res; wire [15:0] rbv; wire z, n; wire [7:0] fl;
   wire stall, mcmpl, firstf, last, cz, rk_desc, rk_snib; wire [2:0] slc; wire [9:0] slot_r;

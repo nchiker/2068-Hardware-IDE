@@ -11,7 +11,7 @@
 
 .routine r_entry
 entry: MOV P14, BYTE[P14] ; ANSCLR
-       JMP.D disp
+       JMPD disp
 .end
 
 .org 16
@@ -24,6 +24,13 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        DONE                       # 6
        DONE                       # 7: line (M3)
        DONE                       # 8: point (M3)
+       DONE                       # 9 to 15: unused command numbers (F-87: the dispatch reaches every one of the 16 words)
+       DONE
+       DONE
+       DONE
+       DONE
+       DONE
+       DONE
 
 # ---- the box: L TP BW BH (pixels, from the picture's corner), window 0 or window n of the front -------------------------------------------------------------------------------
 .reg L 0
