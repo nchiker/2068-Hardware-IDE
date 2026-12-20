@@ -161,6 +161,8 @@ module ts_machine (
   // F9: memory and idle rows in a mapped chunk are never delayed; the I/O cycle's T1 row is delayed by the port's address whatever is mapped there (JS: port cycles by address alone, bus.js portCycle)
 `ifdef PLANT_MEM_FASTALL
   assign fast_c = map_r;                                                                      // planted fault (bench only): the mapped chunk masks the I/O T1's wait too
+`elsif PLANT_MEM_FASTC
+  assign fast_c = 1'b0;                                                                       // planted fault (bench only): fast_c ignored, a mapped chunk 2/3 is waited for as stock (F9 mid review: the plant was in ts_mapper and hid the mapping itself)
 `else
   assign fast_c = map_r && !io_t1;
 `endif

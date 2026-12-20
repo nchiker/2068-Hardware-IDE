@@ -53,8 +53,9 @@ if (part === 'slots') {
   makeRoms(); buildBoot();
   const RUN = ROOT + 'out/fpga/mem/run/'; mkdirSync(RUN, { recursive: true });
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
-  const PLANTS = [['PLANT_MEM_PROT', 'f9-slot5', 'protect ignored', []], ['PLANT_MEM_FASTC', 'f9-contend', 'fast_c ignored (a mapped chunk is waited for)', []], ['PLANT_MEM_FASTALL', 'f9-contend', 'fast_c masks the I/O cycle\'s T1 too', []],
-    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', []], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123']]];
+  // [define, scenario, what, bench options, the compare kinds that count as found] (F9 mid review: a plant found under another kind may be found for another reason)
+  const PLANTS = [['PLANT_MEM_PROT', 'f9-slot5', 'protect ignored', [], ['din', 'ram']], ['PLANT_MEM_FASTC', 'f9-contend', 'fast_c ignored (a mapped chunk is waited for)', [], ['stop']], ['PLANT_MEM_FASTALL', 'f9-contend', 'fast_c masks the I/O cycle\'s T1 too', [], ['stop']],
+    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', [], ['din']], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123'], ['din']]];
   const FRAMES = { 'f9-banks': 7 };
   const tb = Date.now();
   const mach = await buildBoardMachine({ ram: 'sdram' });
@@ -73,10 +74,10 @@ if (part === 'slots') {
   for (const g of want) for (const sc of GROUPS[g]) expectMatch(sc + ' (' + (FRAMES[sc] ?? 4) + ' frames, the JS F9 fit)', go(mach, sc, sc, []));
   // F8's scenario on the F9 build with the memory part off (bs_mem = 0): the register pair still answers as the F8 fit says
   if (want.includes('misc')) expectMatch('gw-regs 4 frames with bs_mem = 0 (the F8 fit)', go(mach, 'gw-regs-off', 'gw-regs', [], 0));
-  if (want.includes('plants')) for (const [pl, sc, what, more] of PLANTS) {
+  if (want.includes('plants')) for (const [pl, sc, what, more, kinds] of PLANTS) {
     const r = go(pl ? plants[pl] : mach, 'plant-' + (pl || 'bank3byte').toLowerCase(), sc, more);
-    const hit = r && exitCodeOf(r) !== 0;
-    console.log('planted ' + (pl || 'bank-3 byte') + ' (' + what + '; ' + sc + '): ' + (hit ? 'found at row ' + r.row + ', kind ' + r.kind : 'NOT FOUND'));
+    const hit = r && exitCodeOf(r) !== 0 && kinds.includes(r.kind);
+    console.log('planted ' + (pl || 'bank-3 byte') + ' (' + what + '; ' + sc + '): ' + (hit ? 'found at row ' + r.row + ', kind ' + r.kind : 'NOT FOUND' + (r && exitCodeOf(r) !== 0 ? ' (a difference of kind ' + r.kind + ' at row ' + r.row + ', wanted ' + kinds.join(' or ') + ')' : '')));
     if (!hit) fail('planted ' + (pl || 'bank-3 byte') + ' was not found');
   }
 }

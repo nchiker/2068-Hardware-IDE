@@ -24,7 +24,7 @@ function run(OUT, NAME, tcl) {
 if (mode === 'skeleton') {
   // the machine of build.mjs ts (HDMI sound, the same file list) built from the repository's sources into its own folder, synthesis only ("run syn"): the per-module cells and registers of the report
   const OUT = ROOT + 'out/fpga/build/f9trial/skel/'; rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
-  for (const [cmd, args] of [['node', ['fpga/figures/src/scripts/stock_prep.mjs']], ['node', ['fpga/build/roms.mjs']], ['node', ['fpga/build/boot.mjs']], ['node', ['fpga/gen-board.mjs']]]) {
+  for (const [cmd, args] of [['node', ['fpga/figures/src/scripts/stock_prep.mjs']], ['node', ['fpga/build/roms.mjs']], ['node', ['fpga/build/boot.mjs']], ['node', ['fpga/gen-board.mjs']], ['node', ['fpga/gen-keys.mjs']]]) {
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
   }
   const R = ROOT + 'fpga/rtl/', B = ROOT + 'fpga/boards/tangnano20k/';
@@ -34,7 +34,10 @@ if (mode === 'skeleton') {
   const files = [...T80V, ...JSON.parse(jt.stdout), ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), R + 'ts_tmds.v', R + 'ts_hdmi.v', R + 'ts_hdmi_xs.v', R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'];
   for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
   for (const f of ['ts_rom24k.v', 'ts_bootrom.v', 'ts_board_mem.v', 'ts_doubler.v', 'ts_report.v', 'ts_hidkeys.v', 'ts_keys.v', 'ts_readback.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
-  { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define HDMI_AUDIO\n' + readFileSync(p, 'utf8')); }
+  // --stamp HEX (F9 mid review): the report's 32-bit commit constant; Gowin's totals move by up to about 180 cells with it alone, so a delta is measured as the median over a few stamps
+  const si = process.argv.indexOf('--stamp'), stamp = si > 0 ? process.argv[si + 1] : null;
+  if (stamp !== null && !/^[0-9a-fA-F]{1,8}$/.test(stamp)) { console.error('--stamp takes up to 8 hex digits'); process.exit(2); }
+  { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define HDMI_AUDIO\n' + (stamp !== null ? '`define TS_GIT 32\'h' + stamp + '\n' : '') + readFileSync(p, 'utf8')); }
   copyFileSync(ROOT + 'out/fpga/build/ts/pins.cst', OUT + 'pins.cst'); copyFileSync(ROOT + 'out/fpga/build/ts/c.sdc', OUT + 'c.sdc');
   const tcl = DEV + files.filter((f) => /\.(v|vhd)$/.test(f)).map((f) => 'add_file ' + OUT + f.split('/').pop()).join('\n') + '\nadd_file ' + OUT + 'pins.cst\nadd_file ' + OUT + 'c.sdc\nset_option -synthesis_tool gowinsynthesis\nset_option -output_base_name skel\nset_option -verilog_std sysv2017\nset_option -vhdl_std vhd2008\nset_option -top_module ts_top\nset_option -use_sspi_as_gpio 1\nset_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -use_ready_as_gpio 1\nset_option -use_done_as_gpio 1\nset_option -use_cpu_as_gpio 1\nrun syn\n';
   const h = run(OUT, 'skel', tcl);

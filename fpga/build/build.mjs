@@ -41,7 +41,7 @@ const TPFILES = [...(HDMI ? [R + 'ts_hdmi.v', R + 'ts_tone.v'] : []), R + 'tp_co
 const T80V = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'].map((f) => ROOT + 'out/fpga/stock_t80/' + f + '.vhd');
 const lsv = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
 if (TS) {      // the machine's sources are made from the repo first: T80 with patch 0002, JT49 with its patches, the ROM and palette tables (F-45, fpga/gen-board.mjs)
-  for (const [cmd, args] of [['node', ['fpga/figures/src/scripts/stock_prep.mjs']], ['node', ['fpga/build/roms.mjs', ...flags.filter((f, i) => ['--home', '--exrom'].includes(f) || ['--home', '--exrom'].includes(flags[i - 1]))]], ['node', ['fpga/build/boot.mjs']], ['node', ['fpga/gen-board.mjs']]]) {
+  for (const [cmd, args] of [['node', ['fpga/figures/src/scripts/stock_prep.mjs']], ['node', ['fpga/build/roms.mjs', ...flags.filter((f, i) => ['--home', '--exrom'].includes(f) || ['--home', '--exrom'].includes(flags[i - 1]))]], ['node', ['fpga/build/boot.mjs']], ['node', ['fpga/gen-board.mjs']], ['node', ['fpga/gen-keys.mjs']]]) {
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
   }
 }

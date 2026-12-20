@@ -45,11 +45,7 @@ module ts_mapper (
   end
   wire hi0 = slot_r[15:8] == 8'd0;
   wire st = slot_r == 16'h00FF, is_ram = hi0 && slot_r[7:0] < 8'hE0, is_sys = slot_r == 16'hFF00;
-`ifdef PLANT_MEM_FASTC
-  assign r_map = 1'b0;                                                    // planted fault (bench only): mapped chunks look stock to ts_mem (a mapped chunk is not seen at all)
-`else
   assign r_map = on && !st;
-`endif
   assign r_nomem = !is_ram && !is_sys;
 `ifdef PLANT_MEM_PROT
   assign r_prot = 1'b0;                                                   // planted fault (bench only): protect is ignored
