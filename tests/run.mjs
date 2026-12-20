@@ -296,6 +296,16 @@ const TESTS = {
   'fpga-gw-doors-plants': test(GW_HDL, ['doors', 'plants'], 'fpga-gw'),
   // F9 (fpga/F9_BRIEF.md): added memory and the DMA, one unit a part (tests/fpga-mem.mjs <part>); a unit is added when its part is built.
   'fpga-f9-fit': test(['tests/fpga-f9-fit.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-mem'),
+  // F10 part 1 (F9 end review): the real tapes and the F9 words on the F9 fit; each takes minutes warm, so the step end runs them
+  'fpga-f9-memory-tap': stepEnd(test(MEM_HDL, ['memory', 'memory-tap'], 'fpga-mem')),
+  'fpga-f9-dma-tap': stepEnd(test(MEM_HDL, ['memory', 'dma-tap'], 'fpga-mem')),
+  'fpga-f9-words': stepEnd(test(MEM_HDL, ['memory', 'words'], 'fpga-mem')),
+  'fpga-f9-memory-plants': stepEnd(test(MEM_HDL, ['memory', 'plants'], 'fpga-mem')),
+  // F10 (fpga/F10_BRIEF.md): the speed; tests/fpga-spd.mjs <part>
+  'fpga-f10-fit': test(['tests/fpga-f10-fit.mjs', 'tests/fpga-f9-fit.mjs', 'tests/fpga-spd.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-spd'),
+  'fpga-f10-speed': test(['tests/fpga-f10-fit.mjs', 'tests/fpga-f10-speed.mjs', 'tests/fpga-f9-fit.mjs', 'tests/fpga-spd.mjs', 'core', 'roms/commands.bin'], ['speed'], 'fpga-spd'),
+  'fpga-trace-ticks': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['ticks'], 'fpga-spd'),
+  'fpga-trace-ticks-hdl': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['hdl-ticks'], 'fpga-spd'),
   'fpga-mem-slots-lo': test(MEM_HDL, ['slots', 'lo'], 'fpga-mem'),
   'fpga-mem-slots-hi': test(MEM_HDL, ['slots', 'hi'], 'fpga-mem'),
   'fpga-mem-slots-misc': test(MEM_HDL, ['slots', 'misc'], 'fpga-mem'),

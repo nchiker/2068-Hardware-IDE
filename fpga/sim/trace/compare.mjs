@@ -27,7 +27,8 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   const after = J.rows.header.stops === 'after';
   const drv = { din: 'js', stop: 'js', int: 'js', ...(D.rows.header.driven ?? {}) };
   if (J.rows.header.side !== 'js' || D.rows.header.side !== 'hdl') throw new Error('expected a JS trace first and an HDL trace second');
-  const hdr = J.rows.header;
+  const hdr = J.rows.header, TPR = F.rowTicks(hdr), v2 = hdr.version === F.VERSION_TICKS;      // F10: version 2 rows are ticks (one row a tick, flag CE); the row-level rules below are the same per tick
+  if (D.rows.header.version !== hdr.version) throw new Error('the headers disagree on the trace version');
   const jr = J.rows.data, hr = D.rows.data, ji = J.ins.data, hi = D.ins.data;
   const nJ = J.rows.count, nH = D.rows.count, nRJ = J.ins.count, nRH = D.ins.count, n = Math.min(nJ, nH);
   const known = { K1: 0, K1carry: 0, K2: 0, K3: 0, K4: 0, K5: 0, K5carry: 0, restarts: 0, M5: 0 };
@@ -39,9 +40,9 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   // the opcode bytes of a JS step: the bytes of its first fetches (din at row 3 of each fetch), at most 3
   const stepBytes = (i) => {
     if (i < 0 || i >= nRJ) return [];
-    const r0 = recRowJ(i), end = Math.min(i + 1 < nRJ ? recRowJ(i + 1) : nJ, r0 + 80), out = [];
+    const r0 = recRowJ(i), end = Math.min(i + 1 < nRJ ? recRowJ(i + 1) : nJ, r0 + (v2 ? 1200 : 80)), out = [];
     if (F.unpackRecord(ji, H + i * F.REC_BYTES).type === F.T_ACK) return out;
-    for (let k = r0; k < end && out.length < 3; k++) { const o = H + k * F.ROW_BYTES; if (jr[o + 6] === F.C_FETCH && jr[o + 7] === 3) out.push(jr[o + 3]); }
+    for (let k = r0; k < end && out.length < 3; k++) { const o = H + k * F.ROW_BYTES; if (jr[o + 6] === F.C_FETCH && jr[o + 7] === 3 && (!v2 || (k > 0 && (jr[o - 3] & (F.CE >> 8)) !== 0))) out.push(jr[o + 3]); }      // version 2: the first tick of the T-state, the one after the CE tick
     return out;
   };
   const isK2 = (jf, hf, cycle, pos) => (cycle === F.C_IN || cycle === F.C_OUT) && pos === 2 && (jf & F.PIN_MASK) === 0 &&
@@ -67,12 +68,12 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
   };
 
   function report(result, kind, k, known_id, extra = []) {
-    const tick = hdr.startTick + k * F.TICKS_PER_ROW, since = tick - hdr.firstFrameStart, frame = Math.floor(since / hdr.frameTicks);
-    const tInFrame = (since - frame * hdr.frameTicks) / F.TICKS_PER_ROW;
+    const tick = hdr.startTick + k * TPR, since = tick - hdr.firstFrameStart, frame = Math.floor(since / hdr.frameTicks);
+    const tInFrame = (since - frame * hdr.frameTicks) / TPR;
     const ctxFrom = Math.max(0, k - context), ctx = [];
     for (let q = ctxFrom; q < k && q < n; q++) {
       const a = rowAt(jr, q), b = rowAt(hr, q);
-      ctx.push({ row: q, tick: hdr.startTick + q * 8, js: a, hdl: b, known: isK2(a.flags, b.flags, a.cycle, a.pos) ? 'K2' : null });
+      ctx.push({ row: q, tick: hdr.startTick + q * TPR, js: a, hdl: b, known: isK2(a.flags, b.flags, a.cycle, a.pos) ? 'K2' : null });
     }
     const at = { js: k < nJ ? rowAt(jr, k) : null, hdl: k < nH ? rowAt(hr, k) : null };
     const sj = stepInfo(recRowJ, nRJ, ji, k), sh = stepInfo(recRowH, nRH, hi, k), pj = stepInfo(recRowJ, nRJ, ji, k, 1), ph = stepInfo(recRowH, nRH, hi, k, 1);
@@ -115,7 +116,7 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     }
     return '$F4 ' + (f4 === null ? 'not written yet (0)' : hex(f4, 2)) + ', $FF ' + (ff === null ? 'not written yet (0)' : hex(ff, 2));
   }
-  const videoT = (k) => { const since = hdr.startTick + k * 8 - hdr.firstFrameStart, fr = Math.floor(since / hdr.frameTicks); return { frame: fr, t: (since - fr * hdr.frameTicks) / 8 }; };
+  const videoT = (k) => { const since = hdr.startTick + k * TPR - hdr.firstFrameStart, fr = Math.floor(since / hdr.frameTicks); return { frame: fr, t: (since - fr * hdr.frameTicks) / 8 }; };      // video T (a fraction at speed)
   function dinExtra(k) {
     const p = rowAt(jr, k - 1);
     return ['the read: address ' + hex(p.addr) + ' (JS row ' + (k - 1) + ', ' + F.CYCLE_NAMES[p.cycle] + '), paging: ' + pagingAt(k) + ', JS byte ' + hex(jr[H + k * 8 + 3], 2) + ', HDL byte ' + hex(hr[H + k * 8 + 3], 2)];
@@ -207,11 +208,15 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     if (!isStopRow && jr[o + 7] !== 0) lastPos = jr[o + 7];
     // inputs the JS side drove: NMI always; din, STOP and INT unless the HDL drove them (header.driven)
     if ((drv.din === 'js' && jr[o + 3] !== hr[o + 3]) || ((jf ^ hf) & (F.NMI | (drv.stop === 'js' ? F.STOP : 0) | (drv.int === 'js' ? F.INT : 0))) !== 0) return diff('input', k);
-    // din: only where the CPU takes it (F-28): the row after a non-stop JS row with RD, and every acknowledge row
-    if (drv.din === 'hdl' && k > 0 && jr[o + 3] !== hr[o + 3]) {
-      const po = o - 8, pf = jr[po + 4] | (jr[po + 5] << 8);
-      if (((pf & F.RD) !== 0 && (pf & F.STOP) === 0) || jr[o + 6] === F.C_ACK) return diff('din', k, dinExtra(k));
+    // din: only where the CPU takes it (F-28): the row after a non-stop JS row with RD, and every acknowledge row. Version 2: the tick whose edge ends the RD T-state (CE) of a JS row that is not a stop, and the acknowledge's CE ticks
+    if (drv.din === 'hdl' && jr[o + 3] !== hr[o + 3]) {
+      if (v2) { if (((jf & F.RD) !== 0 && (jf & F.STOP) === 0 && (jf & F.CE) !== 0) || (jr[o + 6] === F.C_ACK && (jf & F.CE) !== 0)) return diff('din', k, dinExtra(k)); }
+      else if (k > 0) {
+        const po = o - 8, pf = jr[po + 4] | (jr[po + 5] << 8);
+        if (((pf & F.RD) !== 0 && (pf & F.STOP) === 0) || jr[o + 6] === F.C_ACK) return diff('din', k, dinExtra(k));
+      }
     }
+    if (v2 && ((jf ^ hf) & F.CE) !== 0) return diff('stop', k, stopExtra(k));      // the CPU's clock enable fired on a different tick (a stop or hold of another length, or a T-state of another length)
     if (drv.stop === 'hdl' && ((jf ^ hf) & F.STOP) !== 0) return diff('stop', k, stopExtra(k));
     if (drv.int === 'hdl' && ((jf ^ hf) & F.INT) !== 0) return diff('int', k, intExtra(k));
     if ((!isStopRow || after) && jr[o + 6] !== F.C_ACK) {

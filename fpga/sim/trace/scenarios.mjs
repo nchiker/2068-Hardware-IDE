@@ -35,7 +35,7 @@ export const BITK5_ISR = hex('CB 46 FB ED 4D');
 
 // What the writer needs besides the machine (F4 brief 6.2): fresh = the scenario starts from createMachine (the HDL starts from reset, no INT in frame 0);
 // inputs(frame, m) = the key and stick events to apply right after the step that ended frame number `frame` (0 = before the first step), as [{ kind: 'keys' | 'sticks', data }].
-export const scenarioInfo = (name) => ({ fresh: true, inputs: null, ...(INFO[name] ?? {}) });
+export const scenarioInfo = (name) => ({ fresh: true, inputs: null, ...(INFO[name.split('@')[0]] ?? {}) });      // 'name@N': the scenario with the CPU ceiling at Nx (F10: 2 or 4)
 const INFO = {};
 export const registerScenario = (name, info) => { INFO[name] = info; };
 
@@ -51,13 +51,17 @@ function counted(m) {
 
 // Returns a fresh machine, set up. The ROM bytes are the stock ROMs of tests/lib.mjs.
 export function createScenario(name) {
-  const m = setUp(name);
+  const [base, at] = name.split('@');
+  const m = setUp(base);
+  if (at !== undefined) m.setSpeed(+at);      // F10: the same program, the CPU ceiling (and $08) at Nx from the first instruction
   return m.counts ? m : counted(m);
 }
 function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
   const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
   if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
+  if (name.startsWith('f9-door:')) return gwDoorSetup(name.slice(8), true);      // F9 end review: the typed words on the F9 fit (F10 part 1)
+  if (name.startsWith('f9-tap:')) return f9TapSetup(name.slice(7));
   if (name.startsWith('f9-')) return f9Setup(name, { f9Machine, Z, assemble, poke, setState, counted, gwIoForms });
   if (name.startsWith('gw-')) return gwSetup(name);      // F8 (fpga/F8_BRIEF.md 2.1): the machine is the F8 fit, not the stock machine
   if (name === 'boot') return m;
@@ -545,10 +549,19 @@ export const GW_DOORS = {
   'tape-x': { lines: ['10 {SAVE} "x:a"'], frames: 80 },
   'tape-1': { lines: ['10 {SAVE} "c"'], frames: 80 },
 };
-function gwDoorSetup(id) {
-  const d = GW_DOORS[id]; if (!d) throw new Error('no door scenario ' + id);
+// F10 part 1 (F9 end review): the words of F9 typed on the F9 fit, each run to idle. The banks are the full set (5). Strings: *store sends a$'s bytes to a bank and *fetch fills b$ from it.
+export const F9_DOORS = {
+  put: { lines: ['10 *PUT 0'], frames: 70 },
+  get: { lines: ['10 *PUT 0', '20 {CLS}', '30 *GET 0'], frames: 90 },
+  store: { lines: ['10 {LET} a$="HELLO FROM THE F9 STORE"', '20 *STORE 0,40,a$'], frames: 70 },
+  // a copy that overlaps upwards (the target above the source) must run from the top down: the plant NODOWN runs it from the bottom and smears the first byte
+  dmaovl: { lines: ['10 {FOR} i=40000 {TO} 40019: {POKE} i,i-39990: {NEXT} i', '20 *DMA 255,40000,255,40001,20'], frames: 90 },
+  fetch: { lines: ['10 {LET} a$="HELLO FROM THE F9 STORE"', '20 *STORE 0,40,a$', '30 {LET} b$="....................."', '40 *FETCH 0,40,b$', '50 {PRINT} b$'], frames: 100 },
+};
+function gwDoorSetup(id, f9 = false) {
+  const d = (f9 ? F9_DOORS : GW_DOORS)[id]; if (!d) throw new Error('no door scenario ' + id);
   const banks = d.banks ? f8CommandRom.subarray(0, d.banks * 8192) : undefined;
-  const m = counted(f8Machine('classic-f8', banks ? { banks } : {}));
+  const m = counted(f9 ? f9Machine('classic-f9', {}) : f8Machine('classic-f8', banks ? { banks } : {}));
   const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
   const press = (names, down = GWD_DOWN, up = GWD_UP) => { chord(names); for (let i = 0; i < down; i++) m.runFrame(); chord([]); for (let i = 0; i < up; i++) m.runFrame(); };
   for (let i = 0; i < GWD_BOOT; i++) m.runFrame();
@@ -564,7 +577,43 @@ function gwDoorSetup(id) {
   const run = d.edit ? [['ENTER']] : [['R'], ['ENTER']];                    // ENTER (the typed command), or RUN and ENTER
   const events = new Map(); let f = 2;
   for (const keys of run) { const data = new Array(8).fill(0x1F); for (const n of keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + GWD_DOWN, new Array(8).fill(0x1F)); f += GWD_DOWN + GWD_UP + 2; }
-  registerScenario('gw-door:' + id, { fresh: false, irq: false, inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
+  registerScenario((f9 ? 'f9-door:' : 'gw-door:') + id, { fresh: false, irq: false, inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
+  return m;
+}
+
+// f9-tap:<name> (F10 part 1, the F9 end review): demos/<name>.tap loaded by LOAD "" on the F9 fit (the F8 fit's prog: way), the trace starting a few frames after the tape ends, while the program is still before its first
+// use of a slot or the DMA (memory.tap's first screens; dma.tap's intro): the F9 parts are reset at the start as the start-up door does, so both sides start from zero.
+function f9TapSetup(name, probe = true) {
+  const bytes = new Uint8Array(readFileSync(new URL('../../../demos/' + name + '.tap', import.meta.url)));
+  const m = counted(f9Machine('classic-f9', {}));
+  for (let i = 0; i < PROG_BOOT; i++) m.runFrame();
+  const why = m.tape.insert(bytes); if (why) throw new Error('tape: ' + why);
+  const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
+  for (let i = 0; i < PROG_KEYS_LEAD; i++) m.runFrame();
+  for (const c of [['J'], ['SS', 'P'], ['SS', 'P'], ['ENTER']]) { chord(c); for (let i = 0; i < PROG_DOWN; i++) m.runFrame(); chord([]); for (let i = 0; i < PROG_UP; i++) m.runFrame(); }
+  let started = false, quiet = 0, done = false;
+  for (let n = 0; n < PROG_LOAD_CAP && !done; n++) {
+    m.runFrame();
+    if (m.tape.state === 'playing') { started = true; quiet = 0; } else quiet++;
+    if (started && m.tape.state === 'done' && quiet > 2) done = true;
+    if (!started && quiet > PROG_NEVER) throw new Error('f9-tap:' + name + ': the tape never started');
+  }
+  if (!done) throw new Error('f9-tap:' + name + ': the load did not end');
+  m.tape.eject();
+  // the first use of a slot register ($10-$17, $38-$3F) or of the DMA's go ($F1) by the program: a first pass counts the frames to it; the trace starts F9TAP_LEAD frames before it
+  let extra = +(process.env.F9TAP_EXTRA ?? 6);
+  if (probe && process.env.F9TAP_EXTRA === undefined) {
+    const p = f9TapSetup(name, false), cb = p.bus.cpuBus, o = cb.out; let sel = 0, f = 0, first = null;
+    cb.out = (port, v) => { if ((port & 255) === 0x27) sel = v; if ((port & 255) === 0x2F && first === null && ((sel === 0xF1 && v) || (sel >= 0x10 && sel <= 0x17) || (sel >= 0x38 && sel <= 0x3F))) first = f; return o(port, v); };
+    for (; f < 3000 && first === null; f++) p.runFrame();
+    if (first === null) throw new Error('f9-tap:' + name + ': the program never uses a slot or the DMA in 3,000 frames');
+    extra = Math.max(6, first - 4);
+  }
+  for (let i = 0; i < extra; i++) m.runFrame();
+  for (const dev of m.bus.devices) if (typeof dev.reset === 'function' && (dev.name === 'hardware registers' || dev.name === 'added memory')) dev.reset();
+  for (let n = 0; ((m.bus.ticks - m.bus.frameStart) / 8 < PROG_START_T || m.cpu.state.halted) && m.bus.ticks < m.bus.frameStart + 200 * 8; n++) m.stepInstruction();
+  if (m.cpu.state.halted) throw new Error('f9-tap:' + name + ': the CPU is halted at the start of the trace');
+  registerScenario('f9-tap:' + name, { fresh: false, irq: false, inputs: null });
   return m;
 }
 

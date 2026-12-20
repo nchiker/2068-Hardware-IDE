@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
   Verilated::commandArgs(argc, argv);
   if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem HEXADDR17] [--plant-stop R] [--plant-int F] [--plant-pix F,X,Y] [--frames]\n  --plant-int: the frame's interrupt request is held off for its first T (video T 0 of frame F)\n  --plant-mem: the 17-bit outside-memory address in hex (bit 16 = RAM, else ROM images: EXROM 4000-5FFF); bit 0 of the first byte read from it is flipped\n"); return 2; }
   std::string jsP = argv[1], outP = argv[2], options, hdlPorts = "all";
+  bool tickMode = false;                                // F10 (F-99): trace version 2, one row a tick (the JS file is a version 2 trace)
   bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantInt = -1, plantPix[3] = { -1, 0, 0 };
   auto note = [&](const std::string& s) { options += (options.empty() ? "" : " "); options += s; };
   for (int i = 3; i < argc; i++) {
@@ -138,7 +139,8 @@ int main(int argc, char** argv) {
   const int f4v = hexv(json_get_str(mach, "f4")), ffv = hexv(json_get_str(mach, "ff"));
   const long startTick = json_get_num(jhead, "startTick", 0), firstFS = json_get_num(jhead, "firstFrameStart", 0), frameTicks = json_get_num(jhead, "frameTicks", 58688 * 8);
   const long plantIntRow = plantInt >= 0 ? (plantInt * frameTicks + firstFS - startTick) / 8 : -1;     // the row of video T 0 of frame plantInt
-  const long vt0 = json_get_num(mach, "vt0", 0), nFrames = json_get_num(jhead, "frames", 0);
+  const long vt0 = json_get_num(mach, "vt0", 0), ph0 = json_get_num(mach, "ph0", 0), nFrames = json_get_num(jhead, "frames", 0);
+  tickMode = json_get_num(jhead, "version", 1) == 2;      // a version 2 JS trace (one row a tick) is answered with a version 2 HDL trace
   const int borderv = hexv(json_get_str(mach, "border")), flashv = hexv(json_get_str(mach, "flash"));
   Regs g0{};
   { const u8* p = ji.data() + hi; int st = p[5];
@@ -164,7 +166,7 @@ int main(int argc, char** argv) {
   top->mbd_we = 0;
   top->pl_en = 1; top->pl_f4 = f4v; top->pl_ff = ffv; top->pl_border = borderv & 7;
   top->pl_frames = (flashv - (vt0 == 0 ? 1 : 0)) & 255;      // the machine counts at the last tick of a frame, which is the first tick when it starts at video T 0
-  { long vt = vt0 - 1; if (vt < 0) vt += 58688; top->pl_ph = 7; top->pl_lt = (u32)(vt % 224); top->pl_line = (u32)(vt / 224); }
+  { long vt = vt0; int ph = (int)ph0 - 1; if (ph < 0) { ph = 7; vt -= 1; if (vt < 0) vt += 58688; } top->pl_ph = ph; top->pl_lt = (u32)(vt % 224); top->pl_line = (u32)(vt / 224); }      // the tick before the first row (version 1: ph0 is 0, the phase before it is 7 of the T before)
   top->pl_req = (int)json_get_num(mach, "irq", 0);                      // the interrupt request as the JS machine holds it at row 0 (a snapshot's)
   tick_eval(); top->pl_en = 0;
   { // the AY's registers and select, written through its own port path (a snapshot's; all 0 for a fresh machine)
@@ -194,7 +196,7 @@ int main(int argc, char** argv) {
   bool prevM1High = true; int since = 0;
   bool newrec = false, opcPending = false, wantWait = false; size_t curRec = 0; long records = 0;
   const u8* jin = jr.data() + hr;
-  for (size_t k = 0; k < N; k++) {
+  if (!tickMode) for (size_t k = 0; k < N; k++) {
     const u8* in = jin + k * ROW_BYTES;
     int jdin = in[3], jfl = (in[4] | (in[5] << 8));
     // the overrides for the edge that produces row k (set on the tick that is the edge; held through the ticks before it, where they do nothing)
@@ -263,6 +265,76 @@ int main(int argc, char** argv) {
     }
     // the other seven ticks of the row
     for (int t = 0; t < 7; t++) { tick_eval(); grab(); }
+  } else {
+    // ---- version 2 (F-99): one row a tick. Row t = the machine during tick t (the outputs after the edge that ended tick t - 1); INT and CE are what is presented at the edge that ends the tick; STOP = the CPU is held:
+    // a tick that follows a due clock enable that was withheld, up to and including the tick whose edge gives it (due: phase 7 at 1x; the speed generator's c_last later). din is what is presented at that edge.
+    bool holding = false, tstate = true; int lastCeDin = 0xFF; bool haveFirst = false;
+    {   // the edge that ends tick -1 (it starts the first T-state), as the first row's edge in version 1
+      const u8* in = jin; int jfl = in[4] | (in[5] << 8);
+      top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = replayInt; top->ov_int = (replayInt && (jfl & INT)) ? 1 : 0;
+      top->clk = 0; top->eval(); int low = top->dbg_a & 255; top->ov_di_en = hdlPort[low] ? 0 : 1; top->ov_di = in[3]; top->dbg_wait_n = 1; top->eval();
+      top->clk = 1; top->eval(); grab(); (void)haveFirst;
+    }
+    for (size_t t = 0; t < N; t++) {
+      const u8* in = jin + t * ROW_BYTES;
+      int jdin = in[3], jfl = (in[4] | (in[5] << 8));
+      top->ov_stop_en = 0; top->ov_stop = 0;
+      top->ov_int_en = replayInt; top->ov_int = (replayInt && (jfl & INT)) ? 1 : 0;
+      // the input events of the scenario, after the edge that ended the tick before
+      while (nextInput < nInputs && get32(jinp.data() + hp + nextInput * 16) <= (u32)t) {
+        const u8* e = jinp.data() + hp + nextInput * 16;
+        if (e[4] == 0) { unsigned long long v = 0; for (int r = 0; r < 8; r++) v |= (unsigned long long)(e[5 + r] & 0x1F) << (5 * r); top->keys_n = v; }
+        else if (e[4] == 1) { top->joy0_n = e[5]; top->joy1_n = e[6]; }
+        nextInput++;
+      }
+      top->clk = 0; top->eval();
+      int low = top->dbg_a & 255;
+      top->ov_di_en = hdlPort[low] ? 0 : 1; top->ov_di = jdin;
+      top->dbg_wait_n = wantWait ? 0 : 1;
+      top->eval();
+      int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen, due = (top->dbg_phase == 7);
+      { int spk = top->speaker, mic = top->mic; if (spk != lastSpk || mic != lastMic) { audioLog += std::to_string(t) + " " + std::to_string(spk) + " " + std::to_string(mic) + "\n"; lastSpk = spk; lastMic = mic; } }
+      int flags = top->dbg_pins, addr = top->dbg_a, dout = (flags & WR) ? (int)top->dbg_do : 0;
+      u8* o = outRows.data() + t * ROW_BYTES;
+      put16(o, addr); o[2] = dout; o[3] = pdin; put16(o + 4, flags | (pint ? INT : 0) | (holding ? STOP : 0) | (pcen ? 2048 : 0)); o[6] = 0; o[7] = 0;
+      if (tstate && !holding) {                       // the first tick of a T-state that runs: version 1's row logic
+        bool m1low = flags & M1;
+        if (m1low && prevM1High) {
+          bool haltNow = flags & HALT;
+          newrec = haltNow || st == S_START || st == S_CHAIN;
+          if (newrec) { outRecs.resize(outRecs.size() + REC_BYTES, 0); curRec = outRecs.size() - REC_BYTES; Regs z{}; put_rec(outRecs.data() + curRec, (u32)t, haltNow ? 3 : 0, 128, z); records++; }
+          opcPending = !haltNow;
+          if (haltNow) st = S_START;
+          since = 1;
+          wantWait = newrec && !noregs;
+        } else if (since > 0) {
+          since++;
+          wantWait = false;
+          if (since == 2 && newrec) {
+            if (!(flags & RD)) { outRecs[curRec + 4] = 1; opcPending = false; st = S_START; }
+            else if (!noregs) {
+              top->dbg_hold = 1; top->dbg_cen_in = 1; top->dbg_wait_n = 0; top->clk = 0; top->eval(); top->clk = 1; top->eval();
+              top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_wait_n = 1; top->clk = 0; top->eval();
+              int ei, q, iff1, iff2, im; Regs g = read_regs(ei, q, iff1, iff2, im);
+              bool halted = (flags & HALT) != 0;
+              int stt = (iff1 ? 1 : 0) | (iff2 ? 2 : 0) | (im << 2) | (ei ? 16 : 0) | (q ? 32 : 0) | (halted ? 64 : 0);
+              put_rec(outRecs.data() + curRec, (u32)(outRecs[curRec] | (outRecs[curRec + 1] << 8) | (outRecs[curRec + 2] << 16) | ((u32)outRecs[curRec + 3] << 24)), outRecs[curRec + 4], stt, g);
+            }
+          }
+          if (since == 3 && opcPending) {
+            opcPending = false;
+            int op = lastCeDin; bool pre = (op == 0xDD || op == 0xFD);       // the byte the CPU took at the edge that ended T2
+            if (st == S_START) st = pre ? S_XY : (op == 0xCB || op == 0xED) ? S_SECOND : S_START;
+            else if (st == S_XY || st == S_CHAIN) st = pre ? S_CHAIN : (op == 0xED) ? S_SECOND : S_START;
+            else st = S_START;
+          }
+        }
+        prevM1High = !m1low;
+      }
+      if (pcen) lastCeDin = pdin;
+      top->clk = 1; top->eval(); grab();
+      if (pcen) { holding = false; tstate = true; } else { tstate = false; if (due) holding = true; }
+    }
   }
   double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   // the RAM at the end

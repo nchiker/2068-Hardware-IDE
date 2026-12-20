@@ -1,6 +1,8 @@
 // The JS trace writer (F3_BRIEF.md 4.2): runs the stock machine one instruction at a time and writes every CPU T-state (a row) and
 // every step (a record) in the format of format.mjs. It hooks the bus from outside (bus.cpuBus), never touching core/.
-//   node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix> [--stops after] [--frames]
+//   node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix> [--stops after] [--frames] [--ticks]
+// --ticks (F10, F-99): trace version 2, one row a machine tick at any CPU speed (a T-state of the call is `clockDiv` rows with the call's pins, the last one with CE; waits are STOP rows after the T-state that causes
+// them; the rounding of a change to 1x is drawn as extra ticks of the T-state that follows it; a DMA stall is STOP rows after R3). Needs --stops after. Version 1 (one row a T-state, 1x only) is unchanged.
 // writes <out-prefix>.rows and .ins, and (F4, F4_BRIEF.md 6.2) .ram, .ramend, .inputs and, with --frames, .frames.
 // --stops after (F-25): each wait is drawn after the T-state that causes it (copies of that row's outputs) instead of before the T-state it delays.
 "use strict";
@@ -20,7 +22,7 @@ import { shapeFetch, shapeRead, shapeWrite, shapeIdle, shapeIn, shapeOut, shapeA
 import * as F from './format.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const ROW_CAP = 1 << 17, REC_CAP = 1 << 13;
+const ROW_CAP_V1 = 1 << 17, REC_CAP = 1 << 13;
 
 export const romsHash = () => [homeRom, exRom].map((r) => createHash('sha256').update(r).digest('hex'));
 export function commitId() {
@@ -33,10 +35,11 @@ export function commitId() {
 const hex = (v, n = 2) => v.toString(16).padStart(n, '0');
 export function trace(scenario, frames, prefix, opts = {}) {
   const t0 = Date.now();
-  const after = opts.stops === 'after', wantFrames = opts.frames === true;
+  const after = opts.stops === 'after', wantFrames = opts.frames === true, v2 = opts.ticks === true, TPR = v2 ? 1 : F.TICKS_PER_ROW;
+  if (v2 && !after) throw new Error('trace version 2 draws the waits after (--stops after)');
   if (opts.stops !== undefined && opts.stops !== 'before' && !after) throw new Error('--stops is before or after');
   const m = createScenario(scenario), info = scenarioInfo(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
-  if (bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + ')');
+  if (!v2 && bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + '): version 2 (--ticks) traces other speeds');
   // the stock machine, or the stock machine plus exactly the F8 fit's four devices (fpga/F8_BRIEF.md 2.1)
   const F8_FIT = ['added memory', 'command hardware', 'hardware registers', 'doors'];
   if (!(bus.devices.length === 5 || (bus.devices.length === 9 && F8_FIT.every((nm, i) => bus.devices[5 + i].name === nm)))) throw new Error('the writer traces the stock machine or the stock machine plus the F8 fit only (' + bus.devices.length + ' devices)');
@@ -54,9 +57,9 @@ export function trace(scenario, frames, prefix, opts = {}) {
 
   const startTick = bus.ticks, firstFrameStart = bus.frameStart;
   const machine = () => ({ f4: hex(m.memory.f4), ff: hex(m.video.portFF), border: hex(m.video.border), flash: hex(m.counts.frames & 255), aySel: hex(m.counts.aySel),
-    ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: (startTick - firstFrameStart) / F.TICKS_PER_ROW, fresh: info.fresh, irq: info.irq ? 1 : 0 });
-  const header = (kind) => ({ format: 'ts2068-trace', version: F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: F.TICKS_PER_ROW, frameTicks: F.FRAME_TICKS, firstFrameStart,
-    speed: 1, contention: 'measured', irqHold: info.irqHold ?? DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
+    ayRegs: Array.from(m.sound.regs, (v) => hex(v)).join(''), vt0: Math.floor((startTick - firstFrameStart) / F.TICKS_PER_ROW), ...(v2 ? { ph0: (startTick - firstFrameStart) % F.TICKS_PER_ROW, spd: { ceil: Math.log2(bus.speed), setting: Math.log2(bus.setting), slow: bus.base > 1 && bus.effective() === 1 ? 1 : 0, prev: bus.clockDiv, tape: bus.tapePlaying ? 1 : 0 } } : {}), fresh: info.fresh, irq: info.irq ? 1 : 0 });
+  const header = (kind) => ({ format: 'ts2068-trace', version: v2 ? F.VERSION_TICKS : F.VERSION, kind, side: 'js', scenario, frames, startTick, ticksPerRow: TPR, frameTicks: F.FRAME_TICKS, firstFrameStart,
+    speed: v2 ? bus.speed : 1, contention: 'measured', irqHold: info.irqHold ?? DEFAULT_IRQ_HOLD, roms: romsHash(), commit: commitId(), options: '', ...(after ? { stops: 'after' } : {}), ...(kind === 'rows' ? { machine: machine() } : {}) });
   mkdirSync(dirname(prefix), { recursive: true });
   const fdRows = openSync(prefix + '.rows', 'w'), fdIns = openSync(prefix + '.ins', 'w');
   writeSync(fdRows, F.makeHeader(header('rows'))); writeSync(fdIns, F.makeHeader(header('ins')));
@@ -83,35 +86,38 @@ export function trace(scenario, frames, prefix, opts = {}) {
   };
 
   // ---- the rows ----
-  const rows = Buffer.alloc(ROW_CAP * F.ROW_BYTES), recs = Buffer.alloc(REC_CAP * F.REC_BYTES);
+  const ROW_CAP = v2 ? 1 << 20 : ROW_CAP_V1, rows = Buffer.alloc(ROW_CAP * F.ROW_BYTES), recs = Buffer.alloc(REC_CAP * F.REC_BYTES);
   let nbuf = 0, baseRow = 0, nrec = 0, totalRecs = 0, rowTick = startTick;
   let intFrom = 0, intUntil = 0;
   if (info.irq) { intFrom = bus.frameStart; intUntil = bus.frameStart + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT; }      // a snapshot taken right after a frame's end: that frame's request is up and not yet taken
   let lastAddr = 0, lastDout = 0, lastOut = 0, lastDin = 0xFF;
   let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0, rowsInCall = 0;
   let stalls = 0, stallRows = 0;                           // F9: the stalls drawn, and their stop rows
-  const stops = new Int32Array(16);                        // stop rows before row i of the current call
+  const stops = new Int32Array(16);                        // stop rows before row i of the current call (version 2: stop ticks after T-state i)
+  const tlen = new Int32Array(16);                         // version 2: the ticks of T-state i of the current call
   const scratch = Buffer.alloc(F.REC_BYTES);               // the registers when the step started
 
-  function pushRow(addr, dout, din, flags, stop) {
+  function pushRow(addr, dout, din, flags, stop, tstatePos = 0) {
     if (nbuf === ROW_CAP) throw new Error('trace buffer full (a frame ended too late)');
-    if (stop && after && rowsInCall === 0) throw new Error('writer: a stop row is the first row of a call (stops after)');
+    if (stop && after && rowsInCall === 0 && !opts.plantStopBefore) throw new Error('writer: a stop row is the first row of a call (stops after)');
     if (!stop) rowsInCall++;
     if (!stop && recPending) startRecord(baseRow + nbuf);
-    if (rowTick >= intFrom && rowTick < intUntil) flags |= F.INT;
+    if (rowTick + (v2 ? 1 : 0) >= intFrom && rowTick + (v2 ? 1 : 0) < intUntil) flags |= F.INT;      // version 2: the line as presented at the edge that ends this tick (T80 takes it there)
     const o = nbuf * F.ROW_BYTES;
-    F.putRow(rows, o, addr, dout, din, flags, cycle, stop ? 0 : ++pos);
-    nbuf++; rowTick += F.TICKS_PER_ROW;
+    F.putRow(rows, o, addr, dout, din, flags, cycle, stop ? 0 : (v2 ? tstatePos : ++pos));
+    nbuf++; rowTick += TPR;
     lastAddr = addr; lastDout = dout; lastOut = flags & F.OUT_FLAGS; lastDin = din;
   }
-  function pushStops(n) { for (let i = 0; i < n; i++) pushRow(lastAddr, lastDout, callDin, lastOut | F.STOP, true); }
+  function pushStops(n) { for (let i = 0; i < n; i++) pushRow(lastAddr, lastDout, callDin, lastOut | F.STOP | (v2 && i === n - 1 ? F.CE : 0), true); }      // version 2: the CE the stop withheld fires at the end of its last tick
   function emit(addr, data, pins, m1, rfsh) {
     if (!after) pushStops(stops[callRow]);
     let flags = F.PIN_FLAGS[pins] | (m1 ? F.M1 : 0) | (rfsh ? F.RFSH : 0);
     if (haltCycle) flags |= F.HALT;
     const wr = (flags & F.WR) !== 0;
-    pushRow(addr, wr ? data : 0, callDin, flags, false);
-    if (after) pushStops(stops[callRow]);
+    if (v2 && opts.plantStopBefore) pushStops(stops[callRow]);      // a planted fault (unit fpga-trace-ticks): the wait drawn before the T-state that causes it
+    if (v2) { const n = tlen[callRow], ps = ++pos; for (let i = 0; i < n; i++) pushRow(addr, wr ? data : 0, callDin, flags | (i === n - 1 && stops[callRow] === 0 ? F.CE : 0), false, ps); }
+    else pushRow(addr, wr ? data : 0, callDin, flags, false);
+    if (after && !(v2 && opts.plantStopBefore)) pushStops(stops[callRow]);
     callRow++;
   }
   let haltCycle = false;
@@ -141,7 +147,17 @@ export function trace(scenario, frames, prefix, opts = {}) {
   };
   function planMem(addr) {                           // one wait before row 0
     stops.fill(0, 0, 16);
-    if (delayedMem(addr)) stops[0] = wait(rowTick) / F.TICKS_PER_ROW;
+    if (!v2 && delayedMem(addr)) stops[0] = wait(rowTick) / F.TICKS_PER_ROW;
+  }
+  // version 2: the plan of a call made after it ran (the bus said what the clock did): s0 and d0 the tick and the ticks a T-state before, d1 after.
+  const ceil8 = (t) => Math.ceil(t / TICKS_PER_VT) * TICKS_PER_VT;
+  let lastW = 0;                                       // the tick the device saw the last port access (JS: portWrite's tick)
+  const wlog = [];                                     // version 2: the CPU's writes to display memory and to the video ports: [JS tick, address or port, kind 0 memory 1 port] (D-F10-1's mask, frames.mjs)
+  function plan2Mem(addr, s0, d0, n, fetch) {
+    stops.fill(0, 0, 16); const d1 = bus.clockDiv, r0 = fetch && d1 === TICKS_PER_VT && d0 !== TICKS_PER_VT ? ceil8(s0) - s0 : 0;
+    if (delayedMem(addr)) stops[0] = wait(s0 + r0);
+    for (let i = 0; i < n; i++) tlen[i] = fetch ? d1 : d0;
+    tlen[0] += r0;                                    // a change to 1x rounds the tick up first: drawn as extra ticks of the T1 that follows it
   }
   function planPort(port) {
     stops.fill(0, 0, 16);
@@ -157,47 +173,66 @@ export function trace(scenario, frames, prefix, opts = {}) {
     w = wait(t); stops[3] = w / 8;
   }
 
+  // version 2: a port call planned after it ran. The device saw the access after R1 and the waits (portCycle): at R2 for a low port or a ULA port, at R4 for a high-byte port the video chip delays; a clock change there
+  // (the speed register) applies from that T-state on, and a change to 1x rounds its first tick up to the grid, drawn as extra ticks of that T-state.
+  function plan2Port(port, s0, d0, isOut) {
+    stops.fill(0, 0, 16); const d1 = bus.clockDiv;
+    let t = s0, wp = 1;
+    const noWait = bus.contention === null || undelayed[port & 255] === 1;
+    if (!noWait) {
+      const high = con.chunks[port >>> 13] === 1, ula = con.ulaPort[port & 255] === 1;
+      if (high) { const w = wait(t); stops[0] = w; t += w; }
+      t += d0;
+      if (ula) { const w = wait(t); stops[1] = w; t += w; }
+      else if (high) { let w = wait(t); stops[1] = w; t += w + d0; w = wait(t); stops[2] = w; t += w + d0; w = wait(t); stops[3] = w; t += w; wp = 3; }
+    } else t += d0;
+    for (let i = 0; i < 4; i++) tlen[i] = i < wp ? d0 : d1;
+    if (isOut && d1 === TICKS_PER_VT && d0 !== TICKS_PER_VT) tlen[wp] += ceil8(t) - t;
+    lastW = t;
+  }
   const orig = { fetch: cb.fetch, read: cb.read, write: cb.write, idle: cb.idle, in: cb.in, out: cb.out, ack: cb.ack };
   cb.fetch = (addr, ir) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
+    const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
+    if (v2) plan2Mem(addr, t0, d0, 4, true);
     shapeFetch(addr, ir, v, emit); haltCycle = false; check('fetch', addr.toString(16), t0); return v;
   };
   cb.read = (addr) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0; rowsInCall = 0;
-    const v = orig.read(addr); callDin = v; shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
+    const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0; rowsInCall = 0;
+    const v = orig.read(addr); callDin = v; if (v2) plan2Mem(addr, t0, d0, 3, false); shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
   };
   cb.write = (addr, value) => {
-    const t0 = bus.ticks; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
-    orig.write(addr, value); shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
+    const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
+    orig.write(addr, value); if (v2) { plan2Mem(addr, t0, d0, 3, false); if (addr >= 0x4000 && addr < 0x8000) wlog.push([t0 + stops[0], addr, 0]); } shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
   };
   cb.idle = (addr, n) => {
     const t0 = bus.ticks; cycle = F.C_IDLE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
     stops.fill(0, 0, 16);
-    if (delayedMem(addr)) { let t = rowTick; for (let i = 0; i < n; i++) { const w = wait(t); stops[i] = w / 8; t += w + 8; } }
-    orig.idle(addr, n); shapeIdle(addr, n, emit); check('idle', addr.toString(16) + ',' + n, t0);
+    if (delayedMem(addr)) { let t = rowTick; for (let i = 0; i < n; i++) { const w = wait(t); stops[i] = v2 ? w : w / 8; t += w + (v2 ? bus.clockDiv : 8); } }
+    orig.idle(addr, n); if (v2) for (let i = 0; i < n; i++) tlen[i] = bus.clockDiv; shapeIdle(addr, n, emit); check('idle', addr.toString(16) + ',' + n, t0);
   };
   cb.in = (port) => {
-    const t0 = bus.ticks; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0; rowsInCall = 0;
-    const v = orig.in(port); callDin = v; shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
+    const t0 = bus.ticks, d0 = bus.clockDiv; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0; rowsInCall = 0;
+    const v = orig.in(port); callDin = v; if (v2) plan2Port(port, t0, d0, false); shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
   };
   cb.out = (port, value) => {
-    const t0 = bus.ticks; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
+    const t0 = bus.ticks, d0 = bus.clockDiv; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
     orig.out(port, value);
+    if (v2) { plan2Port(port, t0, d0, true); const low = port & 255; if (low === 0xFF || ((low & 1) === 0 && low !== 0xF4 && low !== 0xF6)) wlog.push([lastW, port, 1]); }
     // F9 (F-83, mask M6): an `out` whose device stalled the bus (the DMA's go): the stall's H T-states are drawn as stop rows before the cycle's last row (after TW), where the HDL holds the CPU.
     // JS has no pins inside a stall: this is a drawing rule, not a change of time. Every record, the end tick and the request keep JS's values (the per-call check below still holds: the rows add up to the stalled bus's ticks).
     if (bus.stallTo !== sMark || bus.stallFrom !== fMark) {
       const len = bus.stallTo - bus.stallFrom;
-      if (len % F.TICKS_PER_ROW !== 0 || len <= 0) throw new Error('the writer: a stall of ' + len + ' ticks is not whole T-states');
-      stops[after ? 2 : 3] += len / F.TICKS_PER_ROW - (opts.stallShort ? 1 : 0);      sMark = bus.stallTo; fMark = bus.stallFrom; stalls++; stallRows += len / F.TICKS_PER_ROW;      // stallShort: a planted fault (unit fpga-dma-stall): one stop row too few
+      if (v2 ? len <= 0 : (len % F.TICKS_PER_ROW !== 0 || len <= 0)) throw new Error('the writer: a stall of ' + len + ' ticks is not whole T-states');
+      stops[after ? 2 : 3] += v2 ? len : len / F.TICKS_PER_ROW - (opts.stallShort ? 1 : 0);      sMark = bus.stallTo; fMark = bus.stallFrom; stalls++; stallRows += v2 ? len : len / F.TICKS_PER_ROW;      // stallShort: a planted fault (unit fpga-dma-stall): one stop row too few
     }
     shapeOut(port, value, emit); check('out', port.toString(16) + ',' + value.toString(16), t0);
   };
   cb.ack = () => {
     const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; rowsInCall = 0; callDin = 0xFF;
     const pc = st.pc;
-    if (after && intUntil > t0 + F.TICKS_PER_ROW) intUntil = t0 + F.TICKS_PER_ROW;      // F-29: the request ends at the acknowledge's first row (inclusive)
-    const v = orig.ack(); shapeAck(pc, emit); check('ack', '', t0); return v;
+    const ackLen = v2 ? bus.clockDiv : F.TICKS_PER_ROW; if (after && intUntil > t0 + ackLen) intUntil = t0 + ackLen;      // F-29: the request ends at the acknowledge's first row (inclusive; version 2: its first T-state)
+    const v = orig.ack(); if (v2) for (let i = 0; i < 7; i++) tlen[i] = bus.clockDiv; shapeAck(pc, emit); check('ack', '', t0); return v;
   };
 
   // the interrupt request: each time the CPU takes it, the row of that tick must carry INT
@@ -205,8 +240,8 @@ export function trace(scenario, frames, prefix, opts = {}) {
   cpu.irq = () => {
     const t = bus.ticks, taken = origIrq();
     if (taken) {
-      const k = (t - startTick) / F.TICKS_PER_ROW - baseRow;
-      if (k < 0 || k >= nbuf || !(F.getFlags(rows, k * F.ROW_BYTES) & F.INT)) throw new Error('writer out of step with the interrupt: the CPU took the request at tick ' + t + ' (row ' + (k + baseRow) + ') and that row has no INT');
+      const k = (t - startTick) / TPR - baseRow - (v2 ? 1 : 0);      // version 2: the line as T80 saw it at the edge ending the tick before the acknowledge
+      if (v2 && k < 0) { /* the row before the frame's start was written already */ } else if (k < 0 || k >= nbuf || !(F.getFlags(rows, k * F.ROW_BYTES) & F.INT)) throw new Error('writer out of step with the interrupt: the CPU took the request at tick ' + t + ' (row ' + (k + baseRow) + ') and that row has no INT');
     }
     return taken;
   };
@@ -227,12 +262,12 @@ export function trace(scenario, frames, prefix, opts = {}) {
     if (recPending) throw new Error('writer: a step made no bus call');
     if (bus.frameStart !== curFS) {
       const end = bus.frameStart; curFS = end; framesDone++;
-      const e = (end - startTick) / F.TICKS_PER_ROW - baseRow;       // buffer index of the row that starts at tick end
+      const e = (end - startTick) / TPR - baseRow;       // buffer index of the row that starts at tick end
       intFrom = intUntil = 0;
       if (m.video.irqEnabled()) {
         intFrom = end; intUntil = end + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT + (bus.stallTo > end ? bus.stallTo - Math.max(end, bus.stallFrom) : 0);      // as machine.js: the part of a stall after the frame's end lengthens the request
-        for (let k = e; k < nbuf; k++) {
-          const tk = startTick + (baseRow + k) * F.TICKS_PER_ROW;
+        for (let k = Math.max(0, e - (v2 ? 1 : 0)); k < nbuf; k++) {
+          const tk = startTick + (baseRow + k) * TPR + (v2 ? 1 : 0);
           if (tk >= intFrom && tk < intUntil) { const o = k * F.ROW_BYTES + 5; rows[o] |= F.INT >> 8; }
         }
       }
@@ -242,10 +277,11 @@ export function trace(scenario, frames, prefix, opts = {}) {
     }
   }
   const total = baseRow + nbuf;
-  if (total * F.TICKS_PER_ROW !== bus.ticks - startTick) throw new Error('writer: ' + total + ' rows x 8 is not the ' + (bus.ticks - startTick) + ' ticks run');
+  if (total * TPR !== bus.ticks - startTick) throw new Error('writer: ' + total + ' rows x ' + TPR + ' is not the ' + (bus.ticks - startTick) + ' ticks run');
   flushRows(nbuf); flushRecs();
   closeSync(fdRows); closeSync(fdIns); closeSync(fdInputs); if (wantFrames) closeSync(fdFrames);
   writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
+  if (v2) { const lg = Buffer.alloc(wlog.length * 12); wlog.forEach(([t, ad, kind], i) => { lg.writeUInt32LE(t, i * 12); lg.writeUInt32LE(ad, i * 12 + 4); lg.writeUInt32LE(kind, i * 12 + 8); }); writeFileSync(prefix + '.wlog', lg); }
   { const lg = Buffer.alloc(dmaLog.length * 8); dmaLog.forEach(([t, ad], i) => { lg.writeUInt32LE(t, i * 8); lg.writeUInt32LE(ad, i * 8 + 4); }); writeFileSync(prefix + '.dmalog', lg); }      // u32 tick, u32 address a byte (ticks as the rows' startTick)
   return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows };
 }
@@ -253,10 +289,10 @@ export function trace(scenario, frames, prefix, opts = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), flag = (n) => { const i = args.indexOf(n); if (i < 0) return null; args.splice(i, 1); return true; };
   const opt = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
-  const stops = opt('--stops') ?? 'before', wantFrames = flag('--frames') === true;
+  const stops = opt('--stops') ?? 'before', wantFrames = flag('--frames') === true, ticks = flag('--ticks') === true;
   const [scenario, frames, prefix] = args;
   if (!scenario || !(+frames > 0) || !prefix) { console.error('usage: node fpga/sim/trace/js-trace.mjs <scenario> <frames> <out-prefix> [--stops before|after] [--frames]'); process.exit(2); }
-  const r = trace(scenario, +frames, prefix, { stops, frames: wantFrames });
+  const r = trace(scenario, +frames, prefix, { stops, frames: wantFrames, ticks });
   console.log('js-trace ' + scenario + ': ' + r.rows + ' rows, ' + r.records + ' records, ' + r.seconds.toFixed(1) + ' s, ' + Math.round(r.rows / r.seconds) + ' rows a second');
 }
 
@@ -280,7 +316,7 @@ function withLock(lock, fn) {
   try { return fn(); } finally { closeSync(fd); rmSync(lock, { force: true }); }
 }
 export function traceCached(scenario, frames, opts = {}) {
-  const key = scenario + '-' + frames + '-' + (opts.stops ?? 'before') + (opts.frames ? '-frames' : '');
+  const key = scenario + '-' + frames + '-' + (opts.stops ?? 'before') + (opts.frames ? '-frames' : '') + (opts.ticks ? '-ticks' : '');
   const prefix = CACHE + key, stamp = prefix + '.stamp', want = writerHash();
   const stale = () => { try { return readFileSync(stamp, 'utf8') !== want; } catch { return true; } };
   let r = null;

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['fit', 'slots', 'move'];
+const PARTS = ['fit', 'slots', 'move', 'memory'];
 const part = process.argv[2], GROUP = process.argv[3] ?? 'all';      // slots: a group of scenarios (a unit each, so that --jobs runs them side by side): lo, hi, misc, banks, plants
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-mem.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -127,6 +127,48 @@ if (part === 'move') {
     const found = exitCodeOf(x.r) !== 0 ? kinds.includes(x.r.kind) : (x.pics && x.pics.result !== 'match' && kinds.includes('pic'));
     console.log('planted ' + pl + ' (' + what + '; ' + sc + '): ' + (found ? 'found' + (exitCodeOf(x.r) !== 0 ? ' at row ' + x.r.row + ', kind ' + x.r.kind : ', kind pic (frame ' + x.pics.frame + ', x ' + x.pics.x + ', y ' + x.pics.y + ')') : 'NOT FOUND'));
     if (!found) fail('planted ' + pl + ' was not found');
+  }
+}
+
+if (part === 'memory') {
+  // F10 part 1 (the F9 end review's asks): demos/memory.tap (200 frames), demos/dma.tap (100 frames) and the typed words *put, *get, *store, *fetch, each run to idle, on the board bench at 1x, trace-compared with the JS F9 fit:
+  // every row, every record, the RAM at the end, and the pictures (the D-F9-3 mask for the DMA). The tapes start a few frames after LOAD "" ends (fpga/sim/trace/scenarios.mjs f9-tap:), with the F9 parts reset at the start.
+  // Groups: memory-tap, dma-tap, words, plants. Each plant: one fault found at its kind (the bank-3 byte for the memory tape, LANE for the DMA tape, NODOWN for a word that copies down).
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs'), { compareFrames } = await import('../fpga/sim/trace/frames.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/mem/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const CASES = { 'memory-tap': [['f9-tap:memory', 200, true]], 'dma-tap': [['f9-tap:dma', 100, true]], words: ['put', 'get', 'store', 'fetch', 'dmaovl'].map((w) => ['f9-door:' + w, { put: 70, get: 90, store: 70, fetch: 100, dmaovl: 90 }[w], false]), plants: [] };
+  const want = GROUP === 'all' ? Object.keys(CASES) : [GROUP];
+  if (want.some((g) => !CASES[g])) { console.error('usage: node tests/fpga-mem.mjs memory <' + Object.keys(CASES).join('|') + '>'); process.exit(2); }
+  const PLANTS = [['', 'f9-tap:memory', 200, true, 'a ROM byte flipped in the SDRAM (the first read of $02E2 in the tape run; the board\'s plant flips only ROM and added-bank bytes, and the first 200 frames of the tape read no added bank)', ['--plant-mem', '2e2'], ['din', 'ram']],
+    ['PLANT_DMA_LANE', 'f9-tap:dma', 100, true, 'the DMA target lane one off', [], ['ram', 'din', 'pic']], ['PLANT_DMA_NODOWN', 'f9-door:dmaovl', 90, false, 'a copy that must run downwards runs upwards', [], ['ram', 'din', 'pic']]];
+  const mach = await buildBoardMachine({ ram: 'sdram' });
+  const plantBench = {}; for (const [pl] of PLANTS) if (pl && (GROUP === 'all' || GROUP === 'plants')) plantBench[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const go = (bench, tag, scen, frames, pic, extra = []) => {
+    const js = traceCached(scen, frames, { stops: 'after', ...(pic ? { frames: true } : {}) }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, ...(pic ? ['--frames'] : []), ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+    const fl = /MVFLAGS late (\d+) bad (\d+)/.exec(b.stdout);
+    let r; try { r = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
+    let pics = null; if (pic && r.result === 'match') pics = compareFrames(js.prefix, hdl, { dmaMask: true });
+    return { r, pics, flags: fl ? [+fl[1], +fl[2]] : null };
+  };
+  for (const g of want) for (const [scen, frames, pic] of CASES[g]) {
+    const x = go(mach, scen.replace(/[:]/g, '-'), scen, frames, pic); if (!x) continue;
+    const ok = exitCodeOf(x.r) === 0 && x.flags && x.flags[0] === 0 && x.flags[1] === 0 && (!x.pics || x.pics.result === 'match');
+    console.log(scen + ' (' + frames + ' frames, the JS F9 fit): ' + (exitCodeOf(x.r) === 0 ? 'MATCH rows, records, end RAM' : x.r.text.split('\n').slice(0, 14).join('\n')) + '; MVFLAGS ' + (x.flags ? 'late ' + x.flags[0] + ' bad ' + x.flags[1] : 'missing') + (x.pics ? '; pictures: ' + x.pics.text.split('\n').slice(0, 2).join(' | ') : ''));
+    if (!ok) fail(scen + ' did not pass');
+  }
+  if (GROUP === 'all' || GROUP === 'plants') for (const [pl, scen, frames, pic, what, extra, kinds] of PLANTS) {
+    const x = go(pl ? plantBench[pl] : mach, 'plant-' + (pl || 'bankbyte').toLowerCase(), scen, frames, pic, extra); if (!x) continue;
+    const found = exitCodeOf(x.r) !== 0 ? kinds.includes(x.r.kind) : (x.pics && x.pics.result !== 'match' && kinds.includes('pic'));
+    console.log('planted ' + (pl || 'bank byte') + ' (' + what + '; ' + scen + '): ' + (found ? 'found' + (exitCodeOf(x.r) !== 0 ? ' at row ' + x.r.row + ', kind ' + x.r.kind : ', kind pic') : 'NOT FOUND'));
+    if (!found) fail('planted ' + (pl || 'bank byte') + ' was not found');
   }
 }
 

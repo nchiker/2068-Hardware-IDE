@@ -28,18 +28,36 @@ function maskedPixel(byAddr, header, f, x, y, d) {
   for (const a of [bitmap, attr]) for (const tw of byAddr.get(a) ?? []) if (g >= tw + WINDOW_SHIFT && g < tw + d + WINDOW_SHIFT) return true;
   return false;
 }
-export function compareFrames(jsPrefix, hdlPrefix, { dmaMask = false, d = DMA_D } = {}) {
+// D-F10-1 (F10 part 2, F-100): at 2x and 4x a CPU write lands at the edge ending tick X = W + 2L - 2 and the HDL reads each 4-pixel group two T-states ahead, so a write may show up to one group earlier than the JS machine's
+// pixel-per-2-ticks drawing; the groups that may differ are exactly the group holding W and the group before it (`groupsBefore` 1; the planted widening uses 2). A memory write masks only the pixels that show that byte (the
+// bitmap or the attribute of either screen file); a write to $FF or an even port masks every pixel of the two groups. W = the JS tick of the write (js-trace.mjs --ticks writes it to <prefix>.wlog: u32 tick, u32 address, u32 kind).
+function loadWLog(prefix, header) {
+  const b = readFileSync(prefix + '.wlog'), byKey = new Map();
+  for (let i = 0; i + 12 <= b.length; i += 12) { const key = Math.floor((b.readUInt32LE(i) - header.firstFrameStart) / 8); if (!byKey.has(key)) byKey.set(key, []); byKey.get(key).push([b.readUInt32LE(i + 4), b.readUInt32LE(i + 8)]); }
+  return byKey;
+}
+export function speedMasked(byKey, header, f, x, y, groupsBefore) {
+  const line = y + 16, col = x + 64, kg = f * (header.frameTicks / 8) + line * 224 + (col >> 2);
+  const sx = (x - 64) >> 1, sy = y - 24, shown = x >= 64 && x < 576 && sy >= 0 && sy < 192;
+  const bitmap = shown ? 0x4000 | ((sy & 0xC0) << 5) | ((sy & 7) << 8) | ((sy & 0x38) << 2) | (sx >> 3) : -1, attr = shown ? 0x5800 + (sy >> 3) * 32 + (sx >> 3) : -1;
+  for (let j = 0; j <= groupsBefore; j++) for (const [a, kind] of byKey.get(kg + j) ?? []) {      // a write at group kg + j masks the group kg when it is the group of W (j 0) or the one before it (j 1)
+    if (kind === 1) return true;
+    if (shown && (a === bitmap || a === attr || a === (bitmap | 0x2000) || a === (attr | 0x2000))) return true;
+  }
+  return false;
+}
+export function compareFrames(jsPrefix, hdlPrefix, { dmaMask = false, d = DMA_D, speedMask = false, groupsBefore = 1 } = {}) {
   const jb = readHeaderAndBody(jsPrefix + '.frames'), hb = readHeaderAndBody(hdlPrefix + '.frames');
   for (const key of ['scenario', 'frames']) if (jb.header[key] !== hb.header[key]) throw new Error('the headers disagree on ' + key);
   if (JSON.stringify(jb.header.roms) !== JSON.stringify(hb.header.roms)) throw new Error('the headers disagree on roms');
   if (jb.body.length % FB !== 0 || hb.body.length % FB !== 0) throw new Error('a .frames file is not a whole number of frames');
-  let dmaLog = null, masked = 0;
+  let dmaLog = null, wlog = null, masked = 0;
   const nj = jb.body.length / FB, nh = hb.body.length / FB, n = Math.min(nj, nh);
   for (let f = 0; f < n; f++) {
     const a = jb.body.subarray(f * FB, (f + 1) * FB), b = hb.body.subarray(f * FB, (f + 1) * FB);
     if (Buffer.compare(a, b) === 0) continue;
     let first = -1, count = 0;
-    for (let i = 0; i < FB; i++) if (a[i] !== b[i]) { if (dmaMask) { dmaLog ??= loadDmaLog(jsPrefix); if (maskedPixel(dmaLog, jb.header, f, i % W, (i / W) | 0, d)) { masked++; continue; } } if (first < 0) first = i; count++; }
+    for (let i = 0; i < FB; i++) if (a[i] !== b[i]) { if (speedMask) { wlog ??= loadWLog(jsPrefix, jb.header); if (speedMasked(wlog, jb.header, f, i % W, (i / W) | 0, groupsBefore)) { masked++; continue; } } if (dmaMask) { dmaLog ??= loadDmaLog(jsPrefix); if (maskedPixel(dmaLog, jb.header, f, i % W, (i / W) | 0, d)) { masked++; continue; } } if (first < 0) first = i; count++; }
     if (first < 0) continue;
     return report(jsPrefix, jb.header, f, first, count, a, b);
   }

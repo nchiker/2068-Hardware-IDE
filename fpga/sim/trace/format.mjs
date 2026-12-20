@@ -9,15 +9,17 @@ export const HEADER_BYTES = 1024;
 export const ROW_BYTES = 8;
 export const REC_BYTES = 36;
 export const VERSION = 1;
+export const VERSION_TICKS = 2;      // F10 (fpga/F10_BRIEF.md 2.6, F-99): one row a machine tick (header tpr 1), the row layout of version 1 and the new flag CE; version 1 stays for every 1x scenario
 export const RAM_BYTES = 49152, INPUT_BYTES = 16, FRAME_BYTES = 640 * 240;   // .ram, .ramend; a .inputs record; one frame of .frames (F4_BRIEF.md 6.2)
 export const TICKS_PER_ROW = 8;
 export const FRAME_TICKS = 469504;
 
 // flags (u16) of a row: outputs in bits 0-6, inputs in bits 8-10
 export const RD = 1, WR = 2, MREQ = 4, IORQ = 8, M1 = 16, RFSH = 32, HALT = 64;
-export const INT = 256, STOP = 512, NMI = 1024;
+export const INT = 256, STOP = 512, NMI = 1024, CE = 2048;       // CE (version 2 only): the CPU's clock enable fires at the end of this tick
 export const PIN_MASK = RD | WR | MREQ | IORQ;
-export const OUT_FLAGS = 0x7F, IN_FLAGS = INT | STOP | NMI;
+export const OUT_FLAGS = 0x7F, IN_FLAGS = INT | STOP | NMI;      // CE is an output of the machine (version 2): compared as the clock's own
+export const rowTicks = (header) => header.ticksPerRow ?? TICKS_PER_ROW;
 
 // cycle of a row (JS rows)
 export const C_FETCH = 1, C_READ = 2, C_WRITE = 3, C_IDLE = 4, C_IN = 5, C_OUT = 6, C_ACK = 7;
@@ -48,7 +50,8 @@ export function parseHeader(buf, name = 'trace file') {
   let h;
   try { h = JSON.parse(buf.subarray(0, HEADER_BYTES).toString('utf8')); } catch (e) { throw new Error(name + ': header is not JSON'); }
   if (h.format !== 'ts2068-trace') throw new Error(name + ': not a ts2068 trace');
-  if (h.version !== VERSION) throw new Error(name + ': trace version ' + h.version + ', this tool reads ' + VERSION);
+  if (h.version !== VERSION && h.version !== VERSION_TICKS) throw new Error(name + ': trace version ' + h.version + ', this tool reads ' + VERSION + ' and ' + VERSION_TICKS);
+  if ((h.version === VERSION_TICKS) !== (h.ticksPerRow === 1)) throw new Error(name + ': version ' + h.version + ' with ticksPerRow ' + h.ticksPerRow);
   return h;
 }
 // Reads P.rows or P.ins whole: { header, data (a Buffer), count }.

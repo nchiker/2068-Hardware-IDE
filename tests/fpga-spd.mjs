@@ -1,0 +1,103 @@
+// F10 (fpga/F10_BRIEF.md): CPU speed. One file, one part a unit: node tests/fpga-spd.mjs <fit | speed | ticks | cyc1 | regs1 | core-2x | core-4x | slow | dma> (a part is added when it is built).
+// Exit 77 when a needed tool is missing.
+//   fit (Node, part 2): the F10 fit (tests/fpga-f10-fit.mjs) is the F9 fit with the speed option; $08/$09 at each ceiling 1, 2, 4 read and write as tests/speed-regs.mjs expects.
+//   speed (Node, part 2): the frames of the timed lines at each board speed (the figures of fpga/F10_BRIEF.md checks 4 and 6); the loop's frames fall as the speed rises, the BEEP line's length does not move (the slow door).
+"use strict";
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PARTS = ['fit', 'speed', 'ticks', 'hdl-ticks', 'cyc1', 'regs1', 'core-2x', 'core-4x', 'slow', 'dma'];
+const part = process.argv[2], GROUP = process.argv[3] ?? 'all';
+if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-spd.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
+let failed = 0;
+const fail = (m) => { failed++; console.log('FAIL: ' + m); };
+const t0 = Date.now();
+
+if (part === 'fit') {
+  const { machine, BOARD_SPEEDS } = await import('./fpga-f10-fit.mjs');
+  const { machine: f9 } = await import('./fpga-f9-fit.mjs');
+  const { SELECT_PORT, DATA_PORT } = await import('../core/hwregs.js');
+  const CODE = { 1: 0, 2: 1, 4: 2 };
+  // composition: the same devices in the same order as the F9 fit, the speed the only difference
+  const names = (m) => m.bus.devices.map((d) => d.name).join(', ');
+  for (const ceil of BOARD_SPEEDS) {
+    const m = machine('classic-f10', { speed: ceil }), set = (r, v) => { m.bus.cpuBus.out(SELECT_PORT, r); m.bus.cpuBus.out(DATA_PORT, v); }, get = (r) => { m.bus.cpuBus.out(SELECT_PORT, r); return m.bus.cpuBus.in(DATA_PORT); };
+    if (names(m) !== names(f9())) fail('ceiling ' + ceil + ': the devices differ from the F9 fit');
+    if (get(0x09) !== CODE[ceil] || get(0x08) !== CODE[ceil] || m.bus.clockDiv !== 8 / ceil) fail('ceiling ' + ceil + ': $09 ' + get(0x09) + ' $08 ' + get(0x08) + ' clockDiv ' + m.bus.clockDiv);
+    for (const code of [0, 1, 2, 3, 200]) { set(0x08, code); const want = Math.min(code > 3 ? 3 : code, CODE[ceil]); if (get(0x08) !== want || m.bus.clockDiv !== 8 / 2 ** want || get(0x09) !== CODE[ceil]) fail('ceiling ' + ceil + ': a write of ' + code + ' reads ' + get(0x08) + ' (wanted ' + want + ')'); }
+    set(0x08, 0); m.cpu.state.pc = 0; m.reset(); if (get(0x08) !== CODE[ceil]) fail('ceiling ' + ceil + ': Reset leaves $08 at ' + get(0x08));
+    m.bus.setTapePlaying(true); set(0x08, 2); if (get(0x08) !== 0 || m.bus.clockDiv !== 8) fail('ceiling ' + ceil + ': a tape playing does not force 1x'); m.bus.setTapePlaying(false);
+    set(0x09, 1); if (get(0x09) !== CODE[ceil]) fail('ceiling ' + ceil + ': a write to $09 changed it');
+    console.log('ceiling ' + ceil + 'x: $09 ' + CODE[ceil] + ', $08 starts there, writes 0-3 and 200 clamp to the ceiling, Reset and the tape as the register part says');
+  }
+  { let bad = 0; try { machine('classic-f10', { speed: 8 }); bad = 1; } catch { /* refused: 8x is not built (F-94) */ } if (bad) fail('the fit accepts 8x'); }
+  // Classic with no register part runs at the ceiling (JS: a machine without the register ports)
+  { const m = machine('classic-speed', { speed: 4 }); if (m.bus.clockDiv !== 2) fail('classic-speed at 4x has clockDiv ' + m.bus.clockDiv); else console.log('classic-speed: no register part, the CPU at the ceiling (clockDiv 2 at 4x)'); }
+}
+
+if (part === 'speed') {
+  const { speedFigures } = await import('./fpga-f10-speed.mjs');
+  const check = (fig) => {
+    const msgs = [], loop = fig.loop, beep = fig.beep, ms = Object.keys(loop).map(Number);
+    for (let i = 1; i < ms.length; i++) if (!(loop[ms[i]] < loop[ms[i - 1]])) msgs.push('the loop\'s frames do not fall from ' + ms[i - 1] + 'x (' + loop[ms[i - 1]] + ') to ' + ms[i] + 'x (' + loop[ms[i]] + ')');
+    const bs = Object.values(beep); if (Math.max(...bs) - Math.min(...bs) > 128) msgs.push('the BEEP line\'s length moves with the speed: ' + JSON.stringify(beep) + ' ticks (the slow door runs its timing loops at 1x)');
+    return msgs;
+  };
+  const fig = speedFigures(4);
+  console.log('JS F10 fit, ceiling 4x, Classic+* typed lines (the figures the board must print, brief checks 4 and 6):');
+  console.log('  loop (PAUSE 1, 300 empty FOR turns, FRAMES): ' + Object.entries(fig.loop).map(([m, f]) => m + 'x ' + f + ' frames').join(', '));
+  console.log('  BEEP .2,0 (ticks from its first to its last speaker change; BEEP stops FRAMES): ' + Object.entries(fig.beep).map(([m, f]) => m + 'x ' + f).join(', '));
+  const msgs = check(fig); for (const m of msgs) fail(m);
+  for (const [plant, what] of [['nodoor', 'the slow door off (BEEP shrinks with the speed)'], ['flat', 'the speed word ignored (the loop does not fall)']]) {
+    const m2 = check(speedFigures(4, { plant }));
+    if (m2.length) console.log('planted ' + plant + ' (' + what + '): found: ' + m2[0].slice(0, 100)); else fail('planted ' + plant + ' not found');
+  }
+}
+
+if (part === 'ticks') {
+  // F-99: trace version 2 (one row a tick) against version 1 at 1x: the JS tick writer's rows grouped by 8 equal the T-state rows of the proven writer (boot 3 frames, int-mix 2 frames); then the HDL's (added with the HDL tick writer).
+  const { trace } = await import('../fpga/sim/trace/js-trace.mjs'), { groupCheck } = await import('../fpga/sim/trace/ticks.mjs');
+  const OUT = ROOT + 'out/f10/ticks/'; (await import('node:fs')).mkdirSync(OUT, { recursive: true });
+  for (const [sc, frames] of [['boot', 3], ['int-mix', 2], ['contend', 2]]) {
+    trace(sc, frames, OUT + sc + '-v1', { stops: 'after' }); trace(sc, frames, OUT + sc + '-v2', { stops: 'after', ticks: true });
+    const r = groupCheck(OUT + sc + '-v1', OUT + sc + '-v2');
+    console.log('JS ' + sc + ' ' + frames + ' frames: ' + (r.ok ? r.text : 'DIFFERENT (' + r.kind + '): ' + r.text)); if (!r.ok) fail('JS ' + sc + ': ' + r.text);
+  }
+  // D-F10-1's mask (frames.mjs): exactly the group holding W and the group before it, for the pixels that show the written byte. A synthetic write in line 100, group 42 (the third group of the byte shown at x = 96..111,
+  // column groups 40-43), checked group by group; the mask widened by one group is the planted fault (a write shown two groups early must not hide)
+  { const { speedMasked } = await import('../fpga/sim/trace/frames.mjs'), hdr = { frameTicks: 469504 };
+    const y = 84, sy = y - 24, sx0 = 16, bitmap = 0x4000 | ((sy & 0xC0) << 5) | ((sy & 7) << 8) | ((sy & 0x38) << 2) | (sx0 >> 3);
+    const kW = (y + 16) * 224 + 42, wl = new Map([[kW, [[bitmap, 0]]]]), px = (c) => c * 4 - 64, m = (c, gb = 1, map = wl) => speedMasked(map, hdr, 0, px(c), y, gb);
+    for (const [c, w] of [[40, false], [41, true], [42, true], [43, false]]) if (m(c) !== w) fail('the mask for group ' + c + ' (write in group 42) is ' + m(c) + ', wanted ' + w);
+    if (m(40, 2)) console.log('planted: the mask widened by one group hides group 40, two before the write: the unit above fails for it (group 40 must stay unmasked): found'); else fail('the widened mask does not mask group 40');
+    if (speedMasked(new Map([[kW, [[bitmap + 1, 0]]]]), hdr, 0, px(41), y, 1)) fail('a write to another byte masks this one');
+    if (!m(41, 1, new Map([[kW, [[0xFE, 1]]]]))) fail('a port write masks the groups at W');
+    console.log('D-F10-1 mask: groups 41 and 42 masked, 40 and 43 not; another byte masks nothing; a port write masks every pixel of the two groups'); }
+  // F-103 hook H7: the writer takes clockDiv 1 (8x, not built: part 9) with its per-call tick checks passing
+  { const r = trace('boot@8', 1, OUT + 'boot8-v2', { stops: 'after', ticks: true }); if (r.rows < 58688 * 8) fail('boot@8: ' + r.rows + ' ticks'); else console.log('JS boot@8 (clockDiv 1, the 8x hook H7): ' + r.rows + ' ticks, ' + r.records + ' records, per-call checks pass'); }
+  trace('contend', 2, OUT + 'plant-v2', { stops: 'after', ticks: true, plantStopBefore: true });
+  const r = groupCheck(OUT + 'contend-v1', OUT + 'plant-v2');
+  if (!r.ok && r.kind === 'stop') console.log('planted: the JS tick writer drawing a contention wait before its T-state: found at row ' + r.row + ', kind ' + r.kind); else fail('planted wait-before not found as kind stop (' + r.kind + ')');
+}
+
+if (part === 'hdl-ticks') {
+  // F-99: the machine bench's version 2 rows (one a tick, CE, STOP, INT as presented at the edge that ends the tick) at 1x: grouped by 8 they equal the bench's version 1 rows, and the JS version 2 trace equals them (compare.mjs, version 2)
+  const fs = await import('node:fs'), { spawnSync } = await import('node:child_process');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { groupCheck } = await import('../fpga/sim/trace/ticks.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const RUN = ROOT + 'out/f10/hdl-ticks/'; fs.mkdirSync(RUN, { recursive: true });
+  const bench = await buildBoardMachine({ ram: 'sdram' });
+  const run = (js, hdl) => spawnSync(bench.exe, [js, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  for (const [sc, frames] of [['boot', 3], ['int-mix', 2], ['contend', 2]]) {
+    const j1 = traceCached(sc, frames, { stops: 'after' }), j2 = traceCached(sc, frames, { stops: 'after', ticks: true });
+    const h1 = RUN + sc + '-h1', h2 = RUN + sc + '-h2';
+    for (const [j, h] of [[j1, h1], [j2, h2]]) { const b = run(j.prefix, h); if (b.status !== 0) { fail(sc + ': the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-400)); } }
+    const g = groupCheck(h1, h2, { hdl: true }); console.log('HDL ' + sc + ': ' + (g.ok ? g.text : 'DIFFERENT (' + g.kind + '): ' + g.text)); if (!g.ok) fail('HDL ' + sc + ': ' + g.text);
+    const r = compare(j2.prefix, h2); console.log('HDL v2 against JS v2, ' + sc + ': ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail('HDL v2 ' + sc + ' does not match the JS v2:\n' + r.text.split('\n').slice(0, 25).join('\n'));
+  }
+  if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
+  console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
+}
+if (!['fit', 'speed', 'ticks', 'hdl-ticks'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
+console.log((failed ? 'FAILED (' + failed + ')' : 'PASS') + ' ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+process.exit(failed ? 1 : 0);
