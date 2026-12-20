@@ -5,7 +5,7 @@ Ours. Brief `fpga/ENGINE_BRIEF.md`; source `fpga/rtl/scld2/` (`scld2_front`, `sc
 ## What is in the FPGA
 - **Front** (`scld2_front`): the register pair `$50`/`$51` and the two parameter sets (2 x 32 bytes, RAM16), the window records (8 x 16 bytes, RAM16), the waits of JS `waitFree`, `$52` status and commands, `$56`/`$57` answers, the start and go pulses, the window sweep after a mode write. **Engine** (`scld2_engine`): the load sequence, the box and colours, the cursor bytes, the answers, the command sequencer, the port mux. **Rectangle mover** (`scld2_rect`): fills (words, odd halves, covered words), copies (the whole path through a two-word funnel with pieces, the 16-colour pixel path, record copies), scroll. **Line machine** (`scld2_line`) and **point unit** (`scld2_point`, one-entry write-back record cache). **Pacing** (`scld2_pace`): the debt of 252 S - 125 k and the busy bit.
 - **Outside parts:** none in this build. In the machine: the SDRAM (the engine's picture words, one request at a time, writes posted), the record RAM (18 bits x 8,192, ports `r_*`), the covered map (4,096 x 1, port `c_*`). Not built and not measured here: records 6 to 9 block RAM, the covered map's RAM and recompute, the SDRAM controller's burst and arbiter, the step into the SDRAM clock (F12).
-- **Block RAM and SDRAM used here: none** (the measured build has the two front RAMs as RAM16, no block RAM, no DSP, no `*` anywhere in the source). The machine adds the records and covered map RAMs and the port.
+- **Block RAM and SDRAM used here: none** (the measured build has the two front RAMs as RAM16, no block RAM, no DSP, no multiplier: the only `*` in the source is the constant lane index `8*l` of a loop in `scld2_rect`, which elaborates to wiring). The machine adds the records and covered map RAMs and the port.
 
 ## Timing (V, one run, one seed; Gowin 1.9.11.03, `GW2AR-LV18QN88C8/I7`, top `w_engine`, 35.431 ns)
 - Fmax of `clk` **44.235 MHz** (27 logic levels on the worst path); worst setup slack **12.824 ns**, worst hold slack **0.317 ns**; 0 setup and 0 hold violations. The worst setup path starts in `u_engine/u_rect/cur_0` and ends in the rectangle mover's state register (`st_2`), 22.572 ns of data delay.
@@ -36,6 +36,9 @@ Built and tested against `core/scld2.js` in Verilator (V): the front, pacing, re
 
 ## Three forms
 Browser: built (`core/scld2.js`, `tests/scld2-*.mjs`). Pi 400: the lab runs on one (card release 1); the engine there is not tried on a Pi 400. FPGA: measured alone, not on a board, and **over the budget** (see the budget table section). Demo and speed test: the engine's lab demos (`demos/video.bas`) and `tests/scld2-*-speed.mjs` stand; this step's speed test is the table above; the FPGA demo comes with stage A.
+
+## What the figure measures (end review)
+The figure is the cost of this RTL, not of the function: `scld2_rect` computes every clip, cell address and column sum with its own adder, in parallel, each used about one clock a command. Gowin synthesis-only knock-out runs and the trims that follow from them are in `fpga/ENGINE_END_REVIEW.md` (I4): trimming the present RTL leaves the core over 2,200 (I), so the reading stands; the re-architecture is `fpga/NEXTNANO_METHODS.md`.
 
 ## The fit study's range for the core
 The study's section 8 gives the core 1,100 to 1,900; its own row E items give 860 to 1,410 and the brief 800 to 1,300. The measured figure is far outside all three. The study's row stays the estimate it was.
