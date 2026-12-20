@@ -12,6 +12,8 @@ Cells are Gowin logic cells: LUT4 + ALU + 6 x RAM16, as in `fpga/figures/nextnan
 - Without the serial report (a release build; NextNano carries none): about **13,300 (10,900 to 17,100)** (I).
 - The ceiling is about **13,000 to 14,400** (C, section 6). The ranges cross it on both sides.
 
+**Measured since (2026-12-20):** the engine core came in at 4,505 cells PnR-scaled (V/C), over the 2,200 line below, and item (1) of `fpga/ENGINE_BRIEF.md` section 9 gives about 16,800 for a release machine, over both 13,000 and 14,400: `fpga/figures/budget-by-module.md` (section "Engine core alone") and `fpga/figures/engine-core.md`. The row E estimates below stay as the estimates they were.
+
 **LeapNext's set fits at the middle estimate** (I). That is the lean build, F7 to F11, the SCLD 2 parts LeapNext uses and storage `c:`: about **13,000 with the report (11,000 to 16,300), 11,700 without** (I). The margin is 0 to 1,400 cells with the report and 1,300 to 2,700 without. Classic+\* would keep modes 1-6.
 
 **The engine decides it.** Its estimate (1,100 to 2,400 cells) is the widest part, and nothing measured is like it. The display, the sprites and the SDRAM controller are now costed from NextNano's measured modules of the same function (section 2).

@@ -54,6 +54,8 @@ Today our picture output carries no sound, so the monitor's speakers stay silent
 - **One part decides it:** the drawing engine (1,100 to 2,400 cells, nothing measured is like it). Writing its core and building it alone in Gowin is a small job with no board, and it settles most of the question.
 - Nothing about this blocks tonight's work. F7 to F11 fit the 20K.
 
+**Update, the engine core is measured (2026-12-20, builder; `fpga/figures/engine-core.md`, section "Engine core alone" of `fpga/figures/budget-by-module.md`).** The drawing engine's core, built alone in Gowin (V), is over the 2,200-cell line the audit set: the middle for the whole release machine recomputed from it is over both ceilings (13,000 and 14,400), by thousands of cells. Only the engine core is measured; the rest of the machine is still the study's estimate. By the audit's own rule the next step is the larger board before Classic+\*'s stock-link stage (choice A), or a much smaller engine first (the engine's mover alone is 63% of the core; a microcoded or shared design has not been measured). F7 to F11 and LeapNext's set are not affected.
+
 | Choice | Cost | What you get | What you give up |
 |---|---|---|---|
 | A. Buy a Sipeed Tang Console 60K with its SDRAM module now | about US$69 for the board, US$89 or more in bundles with the SDRAM module (launch prices; check Sipeed's store) | almost 3 times the logic (59,904 against 20,736), 118 memory blocks against 46, HDMI and microSD, the same Gowin tools; room for everything and the network | money that may not be needed; a few days of porting; its SDRAM module may be 16 bits wide, half the 20K's memory speed |

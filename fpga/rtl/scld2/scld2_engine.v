@@ -45,31 +45,6 @@ module scld2_engine (
   // the loaded parameters
   reg [7:0] p12, p13, p14, p15, p26, p28, p29, p30, p31, w0, w1, w2, w3, w5, w6, w7, w8;
   reg signed [15:0] x, y, w, h, tx, ty;
-  always @(posedge clk) if (st == E_LOAD) begin
-    case (ld)
-      5'd0: p14 <= p_q;
-      5'd1: x[7:0] <= p_q;   5'd2: x[15:8] <= p_q;
-      5'd3: y[7:0] <= p_q;   5'd4: y[15:8] <= p_q;
-      5'd5: w[7:0] <= p_q;   5'd6: w[15:8] <= p_q;
-      5'd7: h[7:0] <= p_q;   5'd8: h[15:8] <= p_q;
-      5'd9: tx[7:0] <= p_q;  5'd10: tx[15:8] <= p_q;
-      5'd11: ty[7:0] <= p_q; 5'd12: ty[15:8] <= p_q;
-      5'd13: p12 <= p_q;
-      5'd14: p13 <= p_q;
-      5'd15: p15 <= p_q;
-      5'd16: p26 <= p_q;
-      5'd17: p28 <= p_q;
-      5'd18: p29 <= p_q;
-      5'd19: p30 <= p_q;
-      5'd20: p31 <= p_q;
-      default: ;
-    endcase
-    case (ld)
-      5'd0: w0 <= w_q; 5'd1: w1 <= w_q; 5'd2: w2 <= w_q; 5'd3: w3 <= w_q;
-      5'd4: w5 <= w_q; 5'd5: w6 <= w_q; 5'd6: w7 <= w_q; 5'd7: w8 <= w_q;
-      default: ;
-    endcase
-  end
   // the box (registered at E_BOX)
   reg [9:0] left, top, bw, bh; reg clipped;
   reg [7:0] ink, paper; reg [5:0] flags;
@@ -156,6 +131,29 @@ module scld2_engine (
       case (st)
         E_IDLE: if (go) begin st <= E_LOAD; ld <= 5'd0; vlq <= view_left; vtq <= view_top; end
         E_LOAD: begin
+          case (ld)
+            5'd0: p14 <= p_q;
+            5'd1: x[7:0] <= p_q;   5'd2: x[15:8] <= p_q;
+            5'd3: y[7:0] <= p_q;   5'd4: y[15:8] <= p_q;
+            5'd5: w[7:0] <= p_q;   5'd6: w[15:8] <= p_q;
+            5'd7: h[7:0] <= p_q;   5'd8: h[15:8] <= p_q;
+            5'd9: tx[7:0] <= p_q;  5'd10: tx[15:8] <= p_q;
+            5'd11: ty[7:0] <= p_q; 5'd12: ty[15:8] <= p_q;
+            5'd13: p12 <= p_q;
+            5'd14: p13 <= p_q;
+            5'd15: p15 <= p_q;
+            5'd16: p26 <= p_q;
+            5'd17: p28 <= p_q;
+            5'd18: p29 <= p_q;
+            5'd19: p30 <= p_q;
+            5'd20: p31 <= p_q;
+            default: ;
+          endcase
+          case (ld)
+            5'd0: w0 <= w_q; 5'd1: w1 <= w_q; 5'd2: w2 <= w_q; 5'd3: w3 <= w_q;
+            5'd4: w5 <= w_q; 5'd5: w6 <= w_q; 5'd6: w7 <= w_q; 5'd7: w8 <= w_q;
+            default: ;
+          endcase
           ld <= ld + 5'd1;
           if (ld == 5'd20) st <= E_BOX;
         end
