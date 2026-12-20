@@ -10,6 +10,7 @@
 // What a frame presses (keysFrom, which the part 4 RTL must equal): the table entries of the frame's usages (the shift and ctrl columns chosen by the modifier byte), plus SYMBOL SHIFT if
 // either Ctrl is held, plus CAPS SHIFT if either Shift is held and no usage of the frame has the character bit, plus both shifts (EXTEND) if Alt is held alone (no usages): the simulator's rules.
 // Usage: node fpga/gen-keys.mjs [OUTFILE]   writes the table as 512 lines of 4 hex digits (default out/fpga/keys.hex).
+//        node fpga/gen-keys.mjs --list      prints the table for people as markdown rows (fpga/PICO_BRIDGE.md holds the same rows; tests/pico-bridge.mjs checks they are equal).
 "use strict";
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -95,4 +96,19 @@ export function keysFrom(table, modifiers, usages) {
 
 export const tableHex = (t) => Array.from(t, (v) => v.toString(16).padStart(4, '0')).join('\n') + '\n';
 export function writeTable(file = ROOT + 'out/fpga/keys.hex') { mkdirSync(dirname(file), { recursive: true }); const t = makeTable(); writeFileSync(file, tableHex(t)); return t; }
-if (process.argv[1] === fileURLToPath(import.meta.url)) { const t = writeTable(process.argv[2]); console.log('key table: ' + t.filter((v) => v).length + ' of ' + t.length + ' entries used'); }
+// The table for people: one row per usage the table knows, the 2068 key(s) each modifier state presses ("A+B" = a chord of two keys; "-" = none). The modifiers' own CAPS SHIFT / SYMBOL SHIFT
+// are added by the machine as keysFrom says and are not in the cells. Names are the matrix's (MATRIX_KEY).
+const NAME = Object.fromEntries(Object.entries(MATRIX_KEY).map(([n, k]) => [k.row + ',' + k.bit, n]));
+const cell = (e) => (e & 0x40 ? NAME[((e >> 3) & 7) + ',' + (e & 7)] + (e & 0x4000 ? '+' + NAME[((e >> 11) & 7) + ',' + ((e >> 8) & 7)] : '') + (e & 0x80 ? ' (char)' : '') : '-');
+export function listTable(table = makeTable()) {
+  const rows = ['| usage | PC key | plain | Shift | Ctrl | Ctrl+Shift |', '|---|---|---|---|---|---|'];
+  for (const u of Object.keys(USAGES).map(Number).sort((a, b) => a - b)) {
+    const c = [0, 128, 256, 384].map((o) => cell(table[o + u]));
+    rows.push('| 0x' + u.toString(16).toUpperCase().padStart(2, '0') + ' | ' + USAGES[u][0] + ' | ' + c.join(' | ') + ' |');
+  }
+  return rows.join('\n') + '\n';
+}
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === '--list') process.stdout.write(listTable());
+  else { const t = writeTable(process.argv[2]); console.log('key table: ' + t.filter((v) => v).length + ' of ' + t.length + ' entries used'); }
+}
