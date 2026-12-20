@@ -18,7 +18,7 @@ module ts_doors (
   wire H0 = !f4[0], H16 = !f4[0] && !f4[1];                                  // planted fault (bench only): homeIn ignores a command bank shown in chunk 1
 `else
   wire H0 = !f4[0], H16 = !f4[0] && !f4[1] && !cmd_on;                       // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, and in chunk 1 no command bank (no cartridge, no memory slot in F8)
-`endif                       // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, and in chunk 1 no command bank (no cartridge, no memory slot in F8)
+`endif
   // 35 address comparators: the table's addresses and the patch targets (a shared high-byte predecode is Gowin's business)
   wire h_0d31 = a == 16'h0D31, h_1a73 = a == 16'h1A73, h_1a76 = a == 16'h1A76, h_0008 = a == 16'h0008, h_2aad = a == 16'h2AAD, h_2ab0 = a == 16'h2AB0, h_146c = a == 16'h146C, h_1472 = a == 16'h1472;
   wire h_146e = a == 16'h146E, h_1a45 = a == 16'h1A45, h_25c8 = a == 16'h25C8, h_25d4 = a == 16'h25D4, h_3d00 = a == 16'h3D00, h_3d03 = a == 16'h3D03, h_3d06 = a == 16'h3D06, h_13cd = a == 16'h13CD;
@@ -130,9 +130,11 @@ module ts_doors (
       end
 `ifdef PLANT_GW_IM2
       if (1'b0) hide <= 1'b1;                                               // planted fault (bench only): the IM 2 hide is never set
+      else if (gw_on && fetch_go) hide <= 1'b0;
 `else
       if (gw_on && intack && cmd_on) hide <= 1'b1;
-`endif else if (gw_on && fetch_go) hide <= 1'b0;
+      else if (gw_on && fetch_go) hide <= 1'b0;                             // (no code after a directive on its line: Gowin's preprocessor is not proven to keep it)
+`endif
     end
   end
 endmodule
