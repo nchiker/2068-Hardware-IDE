@@ -85,12 +85,13 @@ module ts_top(input clk27, input clk_ms,
   // F9: the parts this build has, in one place: the boot ROM's fit byte ($C5) and the gateway's $04 both come from these two
   wire dma_go, dma_hv, dma_pause; wire [11:0] dma_h;
   `ifndef TS_DMA_ON
-  `define TS_DMA_ON 1'b0                                  // F9: the DMA is not in the board build until part 5 (the trial script and the part 5 build define it 1)
+  `define TS_DMA_ON 1'b1                                  // F9 part 5: the DMA is in the board build (a build for a stock or lean fit defines it 1'b0)
 `endif
   wire d_rd, d_wr, d_ok, slot_want, dp_use, dp_we; wire [1:0] d_bank; wire [20:0] d_addr; wire [31:0] d_wword, d_q; wire [3:0] d_wmask; wire [13:0] dp_addr; wire [7:0] dp_din, dp_q;       // F9 part 4b: the DMA movers' SDRAM jobs and port A of the display RAM
   localparam MEM_ON = 1'b1, DMA_ON = `TS_DMA_ON;
   localparam [7:0] FIT0_V = 8'h40 | {3'b0, DMA_ON, 3'b0, MEM_ON};
   wire rc_xsel; wire [7:0] rc_xq;                                                                      // ts_romctl's outside ports (BOOT) and the gateway's pair (RUN) share the machine's one outside-port interface (F8 2.2)
+  wire [15:0] dma_n_r; wire [23:0] dma_left_r; wire [7:0] dma_err_r;                               // F9 (2.4): the report's DMA line
   wire gw_sel, gw_ov_on, gw_ov_open, gw_pat_on, gw_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] gw_sel_o; wire [7:0] gw_q, ov_page, di_take, f4_o, g_bank, mem_q; wire mem_hit, st0, st1, mem_forget; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door;
   assign xio_sel = rc_xsel | gw_sel; assign xio_q = gw_sel ? gw_q : rc_xq;
   ts_machine u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
@@ -111,7 +112,7 @@ module ts_top(input clk27, input clk_ms,
   ts_gateway u_gw(.clk(clk_mach), .rst(mrst), .gw_on(gw_on), .banks(rc_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(ff_o[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(MEM_ON), .dma_on(DMA_ON), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(1'b1), .sel_o(gw_sel_o), .forget(mem_forget),
-    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause),
+    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(dma_n_r), .r_dma_left(dma_left_r), .r_dma_err(dma_err_r), .dma_busy(), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(), .mv_bad());
 
   // ---- the memory and the tape on its second user
@@ -161,7 +162,7 @@ module ts_top(input clk27, input clk_ms,
   ts_readback #(.GIT(`TS_GIT), .LEAN(`TS_LEAN)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
     .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
     .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(`TS_LEAN ? 16'd0 : late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(`TS_LEAN ? 16'd0 : hid_cnt), .err_cnt(`TS_LEAN ? 8'd0 : err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
-    .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LEAN ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .mrst_m(mrst), .rc_name(rc_name), .rc_src(rc_src), .rc_banks(rc_banks), .gw_on(gw_on), .gw_bank(g_bank), .gw_door(g_door), .gw_ent(g_ent), .rc_st(rc_st), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err), .p71_cnt(`TS_LEAN ? 16'd0 : hid1_cnt), .e71_cnt(`TS_LEAN ? 8'd0 : err1_cnt), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
+    .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LEAN ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .mrst_m(mrst), .rc_name(rc_name), .rc_src(rc_src), .rc_banks(rc_banks), .gw_on(gw_on), .gw_bank(g_bank), .gw_door(g_door), .gw_ent(g_ent), .dma_n(dma_n_r), .dma_left(dma_left_r), .dma_err(dma_err_r), .rc_st(rc_st), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err), .p71_cnt(`TS_LEAN ? 16'd0 : hid1_cnt), .e71_cnt(`TS_LEAN ? 8'd0 : err1_cnt), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
     .tx(uart_tx), .idle());
 
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident

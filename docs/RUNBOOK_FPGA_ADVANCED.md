@@ -176,3 +176,4 @@ Plain words: what finished; the measured cells, block RAM and slack after each s
 7. F9 (added memory and DMA): start next session? Brief reviewed (fpga/F9_BRIEF.md). Defaults: do not raise the 11,700 ceiling, accept DMA screen bytes 24 ticks late, clear added memory at power-up: no.
 8. F7 defaults: our own 5x7 menu font, DEFAULT.TXT = CLASSIC, a $C0-$CF note in HARDWARE_CONTROL.md.
 **Left over:** Engine 2 cleanup (delete old engine modules, rename units); split the `words` and `tape` door units; F10 and F11 briefs.
+- 2026-12-20 F9 part 4b done, part 5 STOPPED (`fpga/stuck/F9-3.md`): movers tested (fpga-mem move: a, b, big, ovl, fill, disp, sweep, plants; MVFLAGS late 0 bad 0; pictures mask 16 ticks after a JS write, D = 25 not detectable, D = 32 plant found), report line DMA, `TS_DMA_ON` 1; Gowin 11,114 cells (one build), 0 hold, **worst setup slack 0.183 ns** (eng due to col_l CE, clk_sd) under the 0.3 rule; boot, programs, classicx pass.
