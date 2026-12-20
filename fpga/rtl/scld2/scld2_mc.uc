@@ -11,6 +11,7 @@
 .flag RECF 3
 .flag VERT 4
 .flag STOCK 5
+.flag AODD 4
 .flag STOPPED 7
 .reg P14 13
 
@@ -127,6 +128,7 @@ fill:  CMP X, IMM 0
        MOV PB, CONST PIC1
 fpb:   MOV ROWS, H
        SUB ROWS, Y
+       MOV S8, IMM 8
        MOV A, X<<c
        ADD A, L<<c ; LDFM
        MOV B, W<<c
@@ -139,8 +141,7 @@ fpb:   MOV ROWS, H
        ADD RH, Y
        MOV RH, F.ROWHA(RH)
        ADD RH, A
-       ADD RH, PB
-       MOV S8, IMM 8
+       BT LOOK, flk ; ADD RH, PB             # covered cells in the window: the loop that asks the map for every cell (its own rows)
 prow:  MOV DA, RH
        MOV CV, CV ; LDCNT
 pw:    WRF DA ; ADD DA, S8 ; BF LAST, pw
@@ -148,6 +149,62 @@ pw:    WRF DA ; ADD DA, S8 ; BF LAST, pw
        SUB ROWS, IMM 1
        BT NZ, prow
 fend:  NOP ; RET
+# LOOK: one query a cell (a word in 16 colours, two words in 256), a covered cell skipped by DECN (its words counted, so LAST stays right); a skipped first word restores FM to all ones,
+# since FIRSTF stays set until a word is written. RY is the picture row, CA the cell, FONE a 1.
+.reg RY 3
+.reg FONE 12
+.reg CA 13
+flk:   MOV FONE, IMM 1
+       MOV RY, TP
+       ADD RY, Y
+       MOV T, RH
+       AND T, IMM 8
+       MOV CA, IMM 0
+       SUB CA, T
+       LDFL AODD                           # the first word is the second of its cell (256 colours): the same for every row
+frw:   MOV CV, CV ; LDCNT
+       MOV DA, RH ; LDFM
+       MOV CA, F.CROW(RY)
+       ADD CA, L>>3
+       BF C256, a16 ; ADD CA, X>>3
+       BT AODD, aa
+ab:    COVQ CA ; ADD CA, FONE
+       BT COV, sa
+       WRF DA ; ADD DA, S8 ; BF LAST, bb
+       ADD RH, CONST LB2
+       SUB ROWS, IMM 1
+       BT NZ, frw ; ADD RY, FONE
+       RET
+bb:    WRF DA ; ADD DA, S8 ; BF LAST, ab
+       ADD RH, CONST LB2
+       SUB ROWS, IMM 1
+       BT NZ, frw ; ADD RY, FONE
+       RET
+aa:    COVQ CA ; ADD CA, FONE
+       BT COV, sb2
+       WRF DA ; ADD DA, S8 ; BF LAST, ab
+       JMP rdn
+sa:    MOV T, IMM 0 ; LDFM
+       DECN ; ADD DA, S8 ; BF LAST, sb
+       JMP rdn
+sb:    DECN ; ADD DA, S8 ; BF LAST, ab
+       JMP rdn
+sb2:   MOV T, IMM 0 ; LDFM
+       DECN ; ADD DA, S8 ; BF LAST, ab
+       JMP rdn
+a16:   COVQ CA ; ADD CA, FONE
+       BT COV, s16
+       WRF DA ; ADD DA, S8 ; BF LAST, a16
+       ADD RH, CONST LB2
+       SUB ROWS, IMM 1
+       BT NZ, frw ; ADD RY, FONE
+       RET
+s16:   MOV T, IMM 0 ; LDFM
+       DECN ; ADD DA, S8 ; BF LAST, a16
+rdn:   ADD RH, CONST LB2
+       SUB ROWS, IMM 1
+       BT NZ, frw ; ADD RY, FONE
+       RET
 .end
 
 # ---- the fill's records (cells of the clipped box, written FREC) --------------------------------------------------------------------------------------------------------
@@ -174,13 +231,20 @@ frecs: MOV CW, W                          # the clipped widths are tested before
        ADD RS, T>>3
        ADD RS, CB
        MOV ONE, IMM 1
-rrow:  MOV RA, RS
+rrow:  BT LOOK, rlk ; MOV RA, RS
        MOV CW, CW ; LDCNT
 rc:    RWRF RA ; ADD RA, ONE ; BF LAST, rc
-       ADD RS, CONST COLS
+rnx:   ADD RS, CONST COLS
        SUB RR, IMM 1
        BT NZ, rrow
 rend:  NOP ; RET
+rlk:   MOV CW, CW ; LDCNT
+rl2:   COVQ RA
+       BT COV, rsk
+       RWRF RA ; ADD RA, ONE ; BF LAST, rl2
+       JMP rnx
+rsk:   DECN ; ADD RA, ONE ; BF LAST, rl2
+       JMP rnx
 .end
 
 # ---- command 1: clear (the whole box in shaded paper; the cursor goes to 0, 0 even when the box is empty) ----------------------------------------------------------------
@@ -340,7 +404,7 @@ nd:    BT C256, nd1 ; MOV CS, X<<c               # the 16-colour whole/pixel tes
        OR T, LX
        AND T, IMM 1
        BT NZ, pix
-nd1:   MOV CD, TX<<c ; LDFM
+nd1:   BT LOOK, lkj ; MOV CD, TX<<c ; LDFM
        MOV E, LX<<c
        ADD E, CD
        SUB E, IMM 1 ; LDLM                  # E = the destination's last unit offset (odd)
@@ -444,12 +508,12 @@ rc1:   MOV RSTEP, CONST COLS
        SUB RSTEP, CONST COLS
 rr1:
 rrw:   MOV SP, SC
-       MOV DP, DC
+       BT LOOK, rlj ; MOV DP, DC
        MOV CW, CW ; LDCNT
 rcl:   RRD SP ; ADD SP, CSTEP
        DECN
        RWRR DP ; ADD DP, CSTEP ; BF CZ, rcl
-       ADD SC, RSTEP
+rrn:   ADD SC, RSTEP
        ADD DC, RSTEP
        SUB RR, IMM 1
        BT NZ, rrw
@@ -457,6 +521,10 @@ cend2: BT SCR, sct
 cend:  DONE
 cendx: BT SCR, sct
        DONE
+lkj:   JMP lk5                              # the page's stubs: BT reaches only its own 512-word page
+pxj:   JMP pxl
+rlj:   MOV CW, CW ; LDCNT
+       JMP rll
 # ---- the pixel path (16 colours, an odd start, end or length; no covered cell): source pixel, then destination read and merged write, 3 slots a pixel
 .reg ST 3
 .reg RST 6
@@ -464,7 +532,8 @@ cendx: BT SCR, sct
 .reg RS1 11
 .reg RD1 12
 .reg OFS 2
-pix:   MOV ST, IMM 1
+pix:   BT LOOK, pxj
+       MOV ST, IMM 1
        MOV OFS, IMM 0
        BF BACK, px0
        MOV ST, IMM -1
@@ -542,6 +611,7 @@ sct:   CALL box
 c2d:   DONE
 .end
 
+.org 512
 # ---- lines and points. Registers: PX PY the point (box pixels, signed), PBW PBH the box (BH is the line's area), SX SY the steps, LNG SHT SUM the line's long side, short side and error,
 # HB the picture's half-byte address of the box corner, CB the covered-map and record address of the corner cell (with 4,096 for picture 1), TA UA temporaries, CC the cached cell.
 .reg PX 0
@@ -716,4 +786,270 @@ lend:  BF STOCK, lfl
 lfl:   BF DIRTY, ldn
        RWRR CC
 ldn:   DONE
+.end
+
+# ---- covered cells: copies with LOOK (window 0 and a covered cell somewhere) ------------------------------------------------------------------------------------------------
+# A copy row is cut into segments at every cell edge of the source and of the destination (EDGE, EDGED); a segment whose two cells are free is kept, adjacent kept segments merge into one
+# piece, and each piece is one funnel run (`emit`). The scan runs in the move direction (ascending, or descending when BACK), so the pieces go in JS's order. State: SX and DX the
+# source and destination column of the next segment (its upper end when descending), REM the columns left, PP the open piece's first column (its end when descending), OPEN (FL6) a piece
+# is open. RSR and RDR step in place a row at a time (DOWN) and are restored at the end; post needs them as they were.
+.reg SX 0
+.reg DX 1
+.reg REM 2
+.reg PP 3
+.reg LN 6
+.reg RC 10
+.reg TQ 11
+.reg TU 12
+.flag OPEN 6
+.routine r_look
+lk5:   MOV RC, LY
+lkr:   SUB TQ, TQ
+       LDFL OPEN
+       BT BACK, scd
+       MOV SX, PSC
+       MOV DX, PDC
+       MOV REM, LX
+sag:   MOV LN, F.EDGE(SX)
+       MOV TQ, F.EDGE(DX)
+       CMP LN, TQ
+       MOVC.GT LN, TQ
+       CMP LN, REM
+       MOVC.GT LN, REM
+       MOV TU, F.CROW(RSR)
+       ADD TU, SX>>3
+       COVQ TU
+       BT COV, sax
+       MOV TU, F.CROW(RDR)
+       ADD TU, DX>>3
+       COVQ TU
+       BT COV, sax
+       BT OPEN, sad
+       MOV PP, SX
+       MOV TQ, IMM -1
+       LDFL OPEN
+sad:   ADD SX, LN
+       ADD DX, LN
+       SUB REM, LN
+scn:   CMP REM, IMM 0
+       BT NZ, sag
+       BF OPEN, lkn
+       MOV TQ, PP
+       MOV TU, SX
+       SUB TU, PP
+       CALL emit
+       JMP lkn
+sax:   BF OPEN, sad
+       MOV TQ, PP
+       MOV TU, SX
+       SUB TU, PP
+       ADD SX, LN
+       ADD DX, LN
+       SUB REM, LN
+       CALL emit
+       SUB TQ, TQ
+       LDFL OPEN
+       JMP scn
+scd:   MOV SX, PSC
+       ADD SX, LX
+       MOV DX, PDC
+       ADD DX, LX
+       MOV REM, LX
+sdg:   MOV LN, F.EDGED(SX)
+       MOV TQ, F.EDGED(DX)
+       CMP LN, TQ
+       MOVC.GT LN, TQ
+       CMP LN, REM
+       MOVC.GT LN, REM
+       MOV TU, SX
+       SUB TU, IMM 1
+       MOV TU, TU>>3
+       ADD TU, F.CROW(RSR)
+       COVQ TU
+       BT COV, sdx
+       MOV TU, DX
+       SUB TU, IMM 1
+       MOV TU, TU>>3
+       ADD TU, F.CROW(RDR)
+       COVQ TU
+       BT COV, sdx
+       BT OPEN, sdd
+       MOV PP, SX
+       MOV TQ, IMM -1
+       LDFL OPEN
+sdd:   SUB SX, LN
+       SUB DX, LN
+       SUB REM, LN
+sdn:   CMP REM, IMM 0
+       BT NZ, sdg
+       BF OPEN, lkn
+       MOV TQ, SX
+       MOV TU, PP
+       SUB TU, SX
+       CALL emit
+       JMP lkn
+sdx:   BF OPEN, sdd
+       MOV TQ, SX
+       MOV TU, PP
+       SUB TU, SX
+       SUB SX, LN
+       SUB DX, LN
+       SUB REM, LN
+       CALL emit
+       SUB TQ, TQ
+       LDFL OPEN
+       JMP sdn
+lkn:   BT DOWN, lkd
+       ADD RSR, IMM 1
+       ADD RDR, IMM 1
+       JMP lkc
+lkd:   SUB RSR, IMM 1
+       SUB RDR, IMM 1
+lkc:   SUB RC, IMM 1
+       BT NZ, lkr
+       BT DOWN, lke
+       SUB RSR, LY
+       SUB RDR, LY
+       JMP lkx
+lke:   ADD RSR, LY
+       ADD RDR, LY
+lkx:   BT SCR, lks
+       JMP post
+lks:   SUB T, T
+       JMP spost
+.end
+
+# one piece: the source columns TQ.. for TU columns (absolute), the destination TQ + PDC - PSC; the row is RSR / RDR. The funnel set-up of `nd` for one row, in the registers PP, LN, TQ, TU.
+.routine r_emit
+emit:  MOV PP, TQ<<c                          # the source's first unit
+       MOV LN, TQ
+       ADD LN, PDC
+       SUB LN, PSC
+       MOV LN, LN<<c ; LDFM                   # the destination's first unit
+       MOV TQ, TU<<c
+       MOV TU, TQ
+       ADD TU, PP
+       SUB TU, IMM 2
+       MOV TU, F.SHR2(TU)
+       SUB TU, F.SHR2(PP)
+       ADD TU, IMM 1 ; SLOT                   # the piece's source slots
+       ADD TQ, LN
+       SUB TQ, IMM 1 ; LDLM
+       MOV TU, TQ>>3
+       SUB TU, LN>>3
+       ADD TU, IMM 1 ; LDCNT
+       BT BACK, edsc
+       MOV TU, LN
+       AND TU, IMM 6
+       SUB PP, TU ; LDR
+       SUB LN, IMM 8
+       MOV TU, F.ROWHA(RSR)
+       ADD PP, TU
+       ADD PP, SB
+       MOV TU, F.ROWHA(RDR)
+       ADD LN, TU
+       ADD LN, DB
+       RDS PP ; ADD PP, IMM 8
+eac:   RDS PP ; ADD PP, IMM 8
+       ADD LN, IMM 8
+       WRC LN ; BF LAST, eac
+       RET
+edsc:  MOV TU, TQ
+       SUB TU, IMM 1
+       MOV TQ, TU
+       AND TQ, IMM 6
+       ADD PP, TU
+       SUB PP, LN
+       SUB PP, TQ
+       ADD PP, IMM 8 ; LDR
+       MOV LN, TU
+       ADD LN, IMM 8
+       MOV TU, F.ROWHA(RSR)
+       ADD PP, TU
+       ADD PP, SB
+       MOV TU, F.ROWHA(RDR)
+       ADD LN, TU
+       ADD LN, DB
+       RDS PP ; ADD PP, IMM -8
+edc:   RDS PP ; ADD PP, IMM -8
+       ADD LN, IMM -8
+       WRC LN ; BF LAST, edc
+       RET
+.end
+
+# the pixel path with covered cells: each pixel asks for its source cell and its destination cell, a pixel with either covered is skipped (DECN keeps the row's count)
+.reg SA 0
+.reg DA 1
+.reg ST 6
+.reg XS 2
+.reg CA 3
+.reg OFS 11
+.reg RN 10
+.routine r_pixl
+pxl:   MOV ST, IMM 1
+       MOV OFS, IMM 0
+       BF BACK, pl0
+       MOV ST, IMM -1
+       MOV OFS, LX
+       SUB OFS, IMM 1
+pl0:   MOV RN, LY
+pl1:   MOV SA, LX ; LDCNT
+       MOV SA, F.ROWHA(RSR)
+       ADD SA, SB
+       ADD SA, PSC
+       ADD SA, OFS
+       MOV DA, F.ROWHA(RDR)
+       ADD DA, DB
+       ADD DA, PDC
+       ADD DA, OFS
+       MOV XS, PSC
+       ADD XS, OFS
+plp:   MOV CA, XS>>3
+       ADD CA, F.CROW(RSR)
+       COVQ CA
+       BT COV, pls
+       MOV CA, XS
+       ADD CA, PDC
+       SUB CA, PSC
+       MOV CA, CA>>3
+       ADD CA, F.CROW(RDR)
+       COVQ CA
+       BT COV, pls
+       RDS1 SA ; ADD SA, ST
+       WRX DA ; ADD DA, ST
+       ADD XS, ST ; BF CZ, plp
+       JMP pln
+pls:   DECN ; ADD SA, ST
+       ADD DA, ST
+       ADD XS, ST ; BF CZ, plp
+pln:   BT DOWN, pld
+       ADD RSR, IMM 1
+       ADD RDR, IMM 1
+       JMP plc
+pld:   SUB RSR, IMM 1
+       SUB RDR, IMM 1
+plc:   SUB RN, IMM 1
+       BT NZ, pl1
+       BT DOWN, ple
+       SUB RSR, LY
+       SUB RDR, LY
+       JMP post
+ple:   ADD RSR, LY
+       ADD RDR, LY
+       JMP post
+.end
+
+# the copy's records with covered cells: both cells asked, either covered skips the cell
+.routine r_recl
+rll:   COVQ SP
+       BT COV, rks
+       COVQ DP
+       BT COV, rks
+       RRD SP ; ADD SP, CSTEP
+       DECN
+       RWRR DP ; ADD DP, CSTEP ; BF CZ, rll
+       JMP rrn
+rks:   DECN ; ADD SP, CSTEP
+       ADD DP, CSTEP ; BF CZ, rll
+       JMP rrn
 .end
