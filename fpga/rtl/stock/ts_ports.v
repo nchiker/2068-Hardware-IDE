@@ -12,7 +12,8 @@ module ts_ports (
   input  [15:0] a, input [7:0] dout, input iorq_n, input rd_n, input wr_n, input m1_n,
   output reg [7:0] f4, output reg [7:0] ff, output reg [2:0] border, output reg mic, output reg spk,
   input  [7:0] ay_rd, output ay_wr_sel, output ay_wr_dat,
-  output [7:0] rd_data
+  output [7:0] rd_data,
+  output wr_strobe_o                      // F7 (F-60): the write strobe, for the outside ports of ts_romctl; the low address byte is a[7:0]
 `ifdef TRACE_BENCH
   , input pl_en, input [7:0] pl_f4, input [7:0] pl_ff, input [2:0] pl_border, input pl_mic, input pl_spk
 `endif
@@ -20,6 +21,7 @@ module ts_ports (
   localparam [7:0] PORT_F4 = 8'hF4, PORT_FF = 8'hFF, PORT_F5 = 8'hF5, PORT_F6 = 8'hF6;
   wire wr_strobe = tick && ph == 3'd6 && row_new && !iorq_n && !wr_n && m1_n && prev_io;
   wire [7:0] low = a[7:0];
+  assign wr_strobe_o = wr_strobe;
   assign ay_wr_sel = wr_strobe && low == PORT_F5;
   assign ay_wr_dat = wr_strobe && low == PORT_F6;
   always @(posedge clk) begin

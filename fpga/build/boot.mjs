@@ -37,6 +37,7 @@ export function buildBoot() {
   for (let i = 0; i + 1 < raw.length; i++) if ((raw[i] === 0xDD || raw[i] === 0xFD) && [0x03, 0x0B, 0x13, 0x1B].includes(raw[i + 1])) throw new Error('DD/FD followed by ' + raw[i + 1].toString(16) + ' at ' + i.toString(16));
   writeFileSync(BOOT_OUT + 'boot.bin', bin);
   writeFileSync(BOOT_OUT + 'boot.hex', Array.from(bin).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
+  for (let k = 0; k < 3; k++) writeFileSync(BOOT_OUT + 'boot' + k + '.hex', Array.from(bin.subarray(k * 2048, k * 2048 + 2048)).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');     // the three 2K block RAMs of ts_bootrom
   return { bin, used: raw.length, sha256: createHash('sha256').update(bin).digest('hex') };
 }
 

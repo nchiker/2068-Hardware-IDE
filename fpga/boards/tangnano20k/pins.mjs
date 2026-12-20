@@ -28,6 +28,11 @@ export const PINS = [
   { port: 'i2s_bclk', pins: '56', set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' },
   ...[17, 18, 19, 20].map((p, i) => ({ port: 'O_led[' + (i + 2) + ']', pins: String(p), set: LED, mark: 'V' })),
   { port: 'btn_s1', pins: '88', set: LV + ' PULL_MODE=NONE', mark: 'C' },
+  // F7: the microSD slot in SPI mode (F7_BRIEF.md 2.3, part 0's reading: NextNano's source/nextNano.cst, the Sipeed schematic was not reached): CS = DAT3, MOSI = CMD, SCK = CLK, MISO = DAT0. Outputs from registers, MISO pulled up (no card reads $FF).
+  { port: 'sd_cs_n', pins: '81', set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' },
+  { port: 'sd_mosi', pins: '82', set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' },
+  { port: 'sd_sck', pins: '83', set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' },
+  { port: 'sd_miso', pins: '84', set: LV + ' PULL_MODE=UP', mark: 'C' },
 ];
 
 // Pins F5 keeps free (F5_BRIEF.md F-51): 11 and 13 (MS5351 CLK1, CLK2; 13 is also NextNano's BL616 SPI clock), 75, 76, 86 (NextNano's BL616 SPI), 41 and 42 (reserved for PS/2, F-41).

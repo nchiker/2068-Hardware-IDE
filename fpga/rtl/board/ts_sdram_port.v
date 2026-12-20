@@ -20,21 +20,23 @@
 module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output reg [7:0] ram_q,
+  input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output reg t_done, output reg [7:0] t_q,
   output reg ready_m, output reg [31:0] cnt_rd, output reg [31:0] cnt_wr, output reg [31:0] cnt_ref, output reg [15:0] gap_max, output reg [15:0] late_cnt, input gap_clr,
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
   output cs_n, output ras_n, output cas_n, output we_n, output [10:0] a, output [1:0] ba, output [3:0] dqm, output [31:0] dq_o, output [31:0] dq_oen, input [31:0] dq_i);
   // ---------------------------------------------------------------- machine side
   reg rq_rd, rq_wr, slot_m, free_m, gapclr_m, treq_tog = 1'b0, infl = 1'b0;
-  reg [14:0] addr_m; reg [7:0] wd_m;
+  reg [20:0] addr_m; reg [1:0] bank_m; reg [7:0] wd_m;                // the job's fields as ready-made machine-domain registers (F-62): bank, then row [20:10], column [9:2], lane [1:0]
   reg [20:0] ta_m; reg [7:0] tw_m; reg tw_we;
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
   reg [7:0] rd_q; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
   always @(posedge clk_mach) begin
-    rq_rd <= ext_rd && ext_addr[16]; rq_wr <= ext_wr && ext_addr[16];
-    addr_m <= ext_addr[14:0]; wd_m <= ext_wdata;
+    rq_rd <= ext_rd && rd_sd; rq_wr <= (ext_wr && ext_addr[16]) || w2_wr;
+    addr_m <= w2_wr ? w2_addr : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
+    bank_m <= w2_wr ? 2'd2 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;        // a write from ext_wr is always bank 0; a ROM read from bank 2 is bank 2
     slot_m <= (ph == 3'd1); free_m <= mrst; gapclr_m <= gap_clr;
     if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
     if (rq_rd) cnt_rd <= cnt_rd + 32'd1;
@@ -52,7 +54,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   // ---------------------------------------------------------------- SDRAM side
   wire rst = !rst_sd_n;
   reg rd_d = 1'b0, wr_d = 1'b0, slot_d = 1'b0;
-  reg c_pend = 1'b0, c_wr; reg [14:0] c_addr; reg [7:0] c_wd;
+  reg c_pend = 1'b0, c_wr; reg [20:0] c_addr; reg [1:0] c_bank; reg [7:0] c_wd;
   reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
   reg [2:0] own = 3'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write
   wire idle, ref_due, rvalid; wire [31:0] rdata;
@@ -63,8 +65,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   wire do_ref = slot_go && ref_due;
   wire do_t = slot_go && !ref_due;
   wire [1:0] kind = cpu_go ? {1'b0, c_wr} : do_ref ? 2'd2 : {1'b0, tw_we};
-  wire [1:0] bank = (do_t) ? 2'd1 : 2'd0;
-  wire [10:0] row = do_t ? ta_m[20:10] : {6'b0, c_addr[14:10]};
+  wire [1:0] bank = (do_t) ? 2'd1 : c_bank;
+  wire [10:0] row = do_t ? ta_m[20:10] : c_addr[20:10];
   wire [7:0] col = do_t ? ta_m[9:2] : c_addr[9:2];
   wire [1:0] lane = do_t ? ta_m[1:0] : c_addr[1:0];
   wire [7:0] wbyte = do_t ? tw_m : c_wd;
@@ -75,8 +77,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
     s_pend <= free_m || (slot_m && !slot_d);
     if (rst) begin c_pend <= 1'b0; end
     else begin
-      if (rq_rd && !rd_d) begin c_pend <= 1'b1; c_wr <= 1'b0; c_addr <= addr_m; rd_ok <= 1'b0; end
-      if (rq_wr && !wr_d) begin c_pend <= 1'b1; c_wr <= 1'b1; c_addr <= addr_m; c_wd <= wd_m; end
+      if (rq_rd && !rd_d) begin c_pend <= 1'b1; c_wr <= 1'b0; c_addr <= addr_m; c_bank <= bank_m; rd_ok <= 1'b0; end
+      if (rq_wr && !wr_d) begin c_pend <= 1'b1; c_wr <= 1'b1; c_addr <= addr_m; c_bank <= bank_m; c_wd <= wd_m; end
       if (go) begin
         own <= cpu_go ? (c_wr ? 3'd1 : 3'd0) : do_ref ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
         if (cpu_go) c_pend <= 1'b0;

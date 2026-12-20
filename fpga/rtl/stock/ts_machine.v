@@ -14,7 +14,9 @@ module ts_machine (
   output speaker, output mic,              // $FE bits 4 and 3 as last written
   output [9:0] ay_mix,                     // JT49's summed output
   // F5 part 6: the screen dump (through the display RAM's port B in phases 4 and 5, ts_mem), the address of the last M1 fetch (the report's PC), and the phase, $FF and the border for the report
-  input  dump_req, input [13:0] dump_addr, output [7:0] dump_q, output dump_ack, output reg [15:0] m1_addr, output [2:0] ph_o, output [7:0] ff_o, output [2:0] border_o
+  input  dump_req, input [13:0] dump_addr, output [7:0] dump_q, output dump_ack, output reg [15:0] m1_addr, output [2:0] ph_o, output [7:0] ff_o, output [2:0] border_o,
+  // F7 (F-60) the outside ports: io_wr (one tick, a port write), io_addr (the low address byte) and io_wdata; while xio_sel is 1 an IORQ read takes xio_q instead of the stock port byte. Tie xio_sel 0: the machine is exactly F4's.
+  output io_wr, output [7:0] io_addr, output [7:0] io_wdata, input xio_sel, input [7:0] xio_q
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -75,7 +77,7 @@ module ts_machine (
 `endif
   );
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear), .ay_rd(ay_rd), .ay_wr_sel(ay_wr_sel), .ay_wr_dat(ay_wr_dat),
-    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte)
+    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte), .wr_strobe_o(io_wr)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)
 `endif
@@ -101,7 +103,9 @@ module ts_machine (
   always @(posedge clk) if (!m1_n && !mreq_n) m1_addr <= a;       // the report's PC: the address of the last opcode fetch
   initial m1_addr = 16'd0;
   assign ph_o = ph; assign ff_o = ff; assign border_o = border;
-  wire [7:0] di_hdl = mem_rd ? mem_byte : io_rd ? port_byte : 8'hFF;
+  assign io_addr = a[7:0]; assign io_wdata = cpu_do;
+  wire [7:0] port_eff = xio_sel ? xio_q : port_byte;
+  wire [7:0] di_hdl = mem_rd ? mem_byte : io_rd ? port_eff : 8'hFF;
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;
   wire int_n = ov_int_en ? !ov_int : irq_int_n;

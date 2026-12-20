@@ -1,5 +1,7 @@
 // F7 (fpga/F7_BRIEF.md): ROM sets. One file, one part a unit: node tests/fpga-rom.mjs <spi | boot | map | load | card | leap> (a part is added when it is built). Exit 77 when a needed tool is missing.
 //
+// map (Verilator, F7 part 3): the boot-mode map, the latch, the hand-over and the write guard of ts_romctl, ts_bootrom, ts_board_mem and ts_sdram_port; see the comment at the part.
+//
 // spi (Verilator, a few seconds): ts_spi (fpga/rtl/board/ts_spi.v) against a plain bit-level slave and against the SD card model (fpga/sim/spi/sd_card_model.h, written from the brief's section 3 and 4.1):
 // edges at both speeds for 256 random bytes (SCK period 4 and 72 clocks, 8 rising edges, MOSI changes at falling edges, BUSY 32 and 576 clocks, CS follows bit 0, reset aborts), the start-up of 4.1 with NCR 0 and 8
 // (SDHC v2, CMD17 sectors 0, 1, 4000, CMD18 10-13 and CMD12), SDSC v1, no card, never ready, an error token. Planted: MISO one bit late, FAST before ACMD41 ends, CMD0 with CRC 94: each must fail where expected.
@@ -11,7 +13,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'boot'];
+const PARTS = ['spi', 'boot', 'map', 'map2', 'map3'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -171,6 +173,89 @@ if (part === 'boot') {
     const r = go({ card: card2({ serveNextOnce: target }), maxT: 60e6 }); const bad = r.handover ? same(r.bank2, 0, LV2[0]) >= 0 || same(r.bank2, 0x4000, LV2[1]) >= 0 : true; if (!bad) fail('10b: a wrong sector was served and the compare passed'); console.log('10b planted (a sector served as the next one): the bank-2 compare ' + (bad ? 'fails (found)' : 'DID NOT FAIL')); }
   { const { out } = snaps([30], { card: card2(), menuAsked: true, maxFrames: 31, maxT: 60e6 }); const m = Uint8Array.from(out[30].mem); m[0x5800 + 6 * 32 + 3] ^= 0x01; const d = diffScreen(m, c2screen(4)); if (!d.length) fail('10c: a changed attribute byte passed the menu check'); console.log('10c planted (one attribute byte changed): the menu check ' + (d.length ? 'fails (found)' : 'DID NOT FAIL')); }
   console.log('boot ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'map' || part === 'map2' || part === 'map3') {
+  // map = tests 1 and 2, map2 = test 3 at SDRAM edge 0 and its planted byte, map3 = test 3 at edge 2 and test 4 (split so that each unit stays under 30 s). (Verilator, fpga/sim/boot/map-build.mjs and map_bench.cpp, F7_BRIEF.md part 3): 1. BOOT_RUN with the bench-only boot image maptest.asm: the markers across the three block RAMs and the 8K mirror, the boot ports, a pattern through
+  // $CD/$CF into bank 2, map 3, banks 1, the name, the hand-over; then the page-0 program from bank 2 tries every write it can: bank 2, the map, banks, name, the SPI pins and the first fetch must be as said. 2. Planted
+  // faults (PLANT_NOGUARD, PLANT_ROMWR, PLANT_LATCH) must each fail test 1's checks. 3. BOOT_SKIP with Leap V2 preloaded in bank 2, map 3: 5 frames of boot trace-compared with the JS machine configured as the lab's leap-v2 ROM,
+  // at SDRAM edges 0 and 2; a flipped ROM byte on the SDRAM path is found at its row. 4. map 2 only (EXROM from bank 2, HOME from block RAM) equals the stock JS trace.
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  if (spawnSync('sjasmplus', ['--version']).status !== 0) { console.log('NOT RUN: sjasmplus not found'); process.exit(77); }
+  const { buildMapTest } = await import('../fpga/sim/boot/maptest.mjs'), { buildMapBench, PLANTS } = await import('../fpga/sim/boot/map-build.mjs');
+  const { buildBoot } = await import('../fpga/build/boot.mjs'), { makeRoms } = await import('../fpga/build/roms.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs'), F = await import('../fpga/sim/trace/format.mjs');
+  const { writeFileSync: wf, mkdirSync: mk, rmSync } = await import('node:fs');
+  makeRoms(); buildBoot();                                           // out/fpga/roms/*.hex and out/fpga/boot/boot0-2.hex for the benches that have the board's memory
+  const mt = buildMapTest();
+  const RUN = ROOT + 'out/fpga/rom/run/'; mk(RUN, { recursive: true });
+  const tb = Date.now();
+  const bench = part === 'map' ? await buildMapBench('') : null; const plants = {}; if (part === 'map') for (const pl of PLANTS) plants[pl] = await buildMapBench(pl);
+  if (part === 'map') console.log('map benches ' + [bench, ...Object.values(plants)].map((b) => (b.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const t1 = Date.now();
+  const runMap = (b, tag) => {
+    const out = RUN + tag + '.b2', r = spawnSync(b.exe, [out], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }), o = {};
+    for (const l of r.stdout.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) o[m[1]] = m[2]; }
+    return { status: r.status, o, b2: r.status === 0 ? readFileSync(out) : Buffer.alloc(0), text: r.stdout + r.stderr };
+  };
+  const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join('');
+  const bin = mt.bin, want = {                                       // what test 1 expects
+    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00000000ff', run_ports: 'ff'.repeat(8),
+    len: mt.pattern.reduce((a, p) => a + p.bytes.length, 0), sum: mt.pattern.reduce((a, p) => (a + p.bytes.reduce((x, y) => x + y, 0)) & 0xFFFF, 0), first: mt.pattern[0].bytes[0] };
+  const expectB2 = Buffer.alloc(0x10100); for (const p of mt.pattern) expectB2.set(p.bytes, p.at);
+  const check = (r) => {                                             // the failing checks of test 1, as messages
+    const q = [], o = r.o;
+    if (r.status !== 0) { q.push('the bench exited ' + r.status + ': ' + r.text.split('\n').slice(-5).join(' | ')); return q; }
+    if (o.markers !== want.markers) q.push('the marker reads ($0FFF $1000 $17FF $1800 $2000 $3FFF) are ' + o.markers + ', wanted ' + want.markers);
+    if (o.boot_ports !== want.boot_ports) q.push('the boot ports read in boot mode ($C1 $C3 $C5 $C7 $C9 $CB) are ' + o.boot_ports + ', wanted ' + want.boot_ports);
+    if (+o.hand < 0) q.push('no hand-over'); else if (+o.first_fetch < 0) q.push('no fetch after the hand-over');
+    else {
+      if (+o.fetch_pc !== 0 || +o.fetch_f4 !== 0 || +o.fetch_ff !== 0 || +o.fetch_border !== 0) q.push('the first fetch: PC ' + o.fetch_pc + ', $F4 ' + o.fetch_f4 + ', $FF ' + o.fetch_ff + ', border ' + o.fetch_border + ' (all must be 0)');
+      if (+o.fetch_di !== want.first) q.push('the first fetch after the hand-over read $' + (+o.fetch_di).toString(16) + ', not the first byte of bank 2 ($' + want.first.toString(16) + ')');
+      if (+o.regs_bad !== 0) q.push('registers not 0 at the first fetch: ' + o.regs_bad_names);
+    }
+    if (+o.st !== 1 || +o.src !== 1 || +o.banks !== 1 || +o.home_sd !== 1 || +o.ex_sd !== 1 || o.name !== 'MAPTEST ' || +o.menu_asked !== 0)
+      q.push('ROM line: st ' + o.st + ' src ' + o.src + ' banks ' + o.banks + ' map ' + o.home_sd + o.ex_sd + ' name "' + o.name + '" menu_asked ' + o.menu_asked + ' (wanted 1 1 1 11 "MAPTEST " 0)');
+    if (+o.img_len !== want.len || +o.img_sum !== want.sum || +o.img_t !== 3 || +o.img_err !== 0) q.push('image counter: type ' + o.img_t + ' length ' + o.img_len + ' sum ' + o.img_sum + ' err ' + o.img_err + ' (wanted 3, ' + want.len + ', ' + want.sum + ', 0)');
+    if (+o.halted !== 1) q.push('the page-0 program did not reach its HALT');
+    if (o.run_ports !== want.run_ports) q.push('the ports $C1-$CF read in RUN are ' + o.run_ports + ', wanted all $ff');
+    if (+o.sd_before !== 0 || +o.sd_after !== 0) q.push('the SPI pins moved (' + o.sd_before + ' before, ' + o.sd_after + ' after the hand-over)');
+    for (let i = 0; i < expectB2.length; i++) if (r.b2[i] !== expectB2[i]) { q.push('bank 2 differs from the pattern at 0x' + i.toString(16) + ' (page ' + (i >> 13) + '): ' + r.b2[i] + ', wanted ' + expectB2[i]); break; }
+    return q;
+  };
+  if (part === 'map') { const r = runMap(bench, 'base'), q = check(r);
+    for (const m of q) fail('1: ' + m);
+    if (!q.length) console.log('1: BOOT_RUN with maptest: markers ' + r.o.markers + ' (three blocks, block 2 repeated, 8K mirror), boot ports ' + r.o.boot_ports + ', hand-over then first fetch from bank 2 (PC 0, $F4 $FF border 0, BC DE HL IX IY and alternates 0), ROM line st 1 src SD banks 1 name "' + r.o.name + '", image counter ' + r.o.img_len + ' bytes sum ' + r.o.img_sum +
+      ', every write of the page-0 program refused (bank 2 equals the pattern, map and name unchanged, SPI pins still), ports $C1-$CF read $ff in RUN'); }
+  // 2. planted faults
+  if (part === 'map') for (const pl of PLANTS) { const r = runMap(plants[pl], pl.toLowerCase()), q = check(r), hit = q.length > 0;
+    console.log('2: planted ' + pl + ': ' + (hit ? 'found (' + q[0].slice(0, 110) + (q.length > 1 ? ' + ' + (q.length - 1) + ' more' : '') + ')' : 'NOT FOUND'));
+    if (!hit) fail('2: planted fault ' + pl + ' passed test 1');
+    else if (pl === 'PLANT_ROMWR' && !q.some((m) => /bank 2 differs from the pattern at 0x[0-9a-f]{1,3} /.test(m) || /bank 2 differs from the pattern at 0x1[0-9a-f]{3} /.test(m))) fail('2: PLANT_ROMWR was not found at page 0'); }
+  if (part === 'map2' || part === 'map3') {
+  // 3 and 4: the trace compare with the machine bench, bank 2 preloaded
+    const ex = readFileSync(ROOT + 'roms/ts2068-1.rom'), l0 = readFileSync(ROOT + 'roms/leap-0.rom'), l1 = readFileSync(ROOT + 'roms/leap-1.rom');
+    const imgLeap = RUN + 'leap.b2', imgEx = RUN + 'ex.b2';
+    { const a = Buffer.alloc(0x6000); l0.copy(a, 0); l1.copy(a, 0x4000); wf(imgLeap, a); const b = Buffer.alloc(0x6000); ex.copy(b, 0x4000); wf(imgEx, b); }
+    const mach = await buildBoardMachine({ ram: 'sdram' });
+    const go = (tag, scenario, frames, extra) => {
+      const js = traceCached(scenario, frames, { stops: 'after' }), hdl = RUN + tag;
+      const b = spawnSync(mach.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+      if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return { js, hdl, result: null }; }
+      let result = null; try { result = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); }
+      return { js, hdl, result };
+    };
+    const expectMatch = (tag, r) => { if (!r.result) return false; if (exitCodeOf(r.result) !== 0) { fail(tag + ': the compare did not match:\n' + r.result.text.split('\n').slice(0, 30).join('\n')); return false; } console.log(tag + ': ' + (r.result.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.result.text.split('\n')[0]).slice(0, 180)); return true; };
+    for (const e of (part === 'map2' ? [0] : [2])) expectMatch('3: Leap V2 from bank 2 (map 3), boot 5 frames equal the JS machine with the leap-v2 ROMs, SDRAM edge ' + e, go('m-leap-e' + e, 'boot-leap', 5, ['--mach-edge', e, '--map', 3, '--bank2', imgLeap]));
+    if (part === 'map2') { const r = go('m-leap-plant', 'boot-leap', 5, ['--mach-edge', 0, '--map', 3, '--bank2', imgLeap, '--plant-mem', '0']);       // the first HOME read (address 0) comes from the SDRAM: bit 0 of its byte flipped
+      const d = readFileSync(r.js.prefix + '.rows'); let at = -1; for (let k = 0; k < (d.length - F.HEADER_BYTES) / 8 && at < 0; k++) { const w = F.unpackRow(d, F.HEADER_BYTES + k * 8); if ((w.flags & F.RD) && (w.flags & F.MREQ) && w.addr === 0) at = k; }
+      if (!r.result || exitCodeOf(r.result) !== 1 || r.result.kind !== 'din') fail('3: planted ROM byte on the SDRAM path: expected exit 1, kind din; got ' + (r.result ? r.result.result + ' ' + r.result.kind + ' row ' + r.result.row : 'no result'));
+      else console.log('3: planted ROM byte on the SDRAM path (HOME 0, bit 0): found at row ' + r.result.row + ', kind ' + r.result.kind + ' (the first read of address 0 is row ' + at + ')'); }
+    if (part === 'map3') expectMatch('4: map 2 only (EXROM from bank 2 = ts2068-1.rom, HOME from block RAM), boot 5 frames equal the stock JS trace', go('m-mixed', 'boot', 5, ['--mach-edge', 0, '--map', 2, '--bank2', imgEx]));
+  }
+  console.log(part + ' ' + Math.round((Date.now() - t1) / 1000) + ' s');
 }
 
 console.log(failed ? 'FAILED: ' + failed : 'PASS');

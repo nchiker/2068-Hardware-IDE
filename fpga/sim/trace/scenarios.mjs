@@ -1,13 +1,14 @@
 // The three scenarios (F3_BRIEF.md 6): how the JS machine is set up before it is traced. Stock machine only: speed 1, contention
 // 'measured', irqHold 32, no extra devices.
 "use strict";
+import { readFileSync } from 'node:fs';
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
 import { loadProgram } from '../../../tests/programs/files.mjs';
 import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -53,6 +54,10 @@ function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
   const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
   if (name === 'boot') return m;
+  if (name === 'boot-leap') {            // F7: the lab's leap-v2 ROM choice (roms/leap-0.rom, leap-1.rom: what the app loads for 'leap-v2'), boot from reset
+    const rom = (n) => new Uint8Array(readFileSync(new URL('../../../roms/' + n, import.meta.url)));
+    return createMachine({ homeRom: rom('leap-0.rom'), exRom: rom('leap-1.rom') });
+  }
   if (name === 'int-mix') {
     poke(m, 0x6000, INT_MIX_LOOP);
     poke(m, 0x90FF, [0x00]); poke(m, 0x9100, [0x92]);                // the IM 2 vector for the bus value FF

@@ -17,6 +17,12 @@
 `define TS_LEAN 0
 `define TS_SECOND 1
 `endif
+// F7: the boot loader. The default build starts in boot mode (BOOT0 1); the --ram bram build (NO_LOADER) is the bring-up fallback: no loader, Classic from the start.
+`ifdef NO_LOADER
+`define TS_BOOT0 0
+`else
+`define TS_BOOT0 1
+`endif
 `ifdef STATIC_PHASE
 `define PLLA_DA_EN "false"
 `define PLLA_PSDA `TS_SD_PSDA_STR
@@ -31,7 +37,8 @@ module ts_top(input clk27, input clk_ms,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n,
   output uart_tx, input key_rx_dev, input key_rx_pico, inout [7:0] kb_row, input [4:0] kb_col,
-  output pa_en, output i2s_din, output i2s_lrck, output i2s_bclk, input btn_s1, output [5:2] O_led);
+  output pa_en, output i2s_din, output i2s_lrck, output i2s_bclk, input btn_s1, output [5:2] O_led,
+  output sd_cs_n, output sd_mosi, output sd_sck, input sd_miso);          // F7: the microSD slot in SPI mode (CS 81, MOSI 82, SCK 83, MISO 84)
   localparam [3:0] SD_PHASE = `TS_SD_PHASE;
   wire clk_sd, clk_sd_p, clk_mach, lock_a, clk_ser, clk_pix, lock_b;
   rPLL #(.FCLKIN("28.224"), .DEVICE("GW2AR-18C"), .IDIV_SEL(0), .FBDIV_SEL(3), .ODIV_SEL(8), .DYN_SDIV_SEL(4), .CLKFB_SEL("internal"), .PSDA_SEL(`PLLA_PSDA), .DUTYDA_SEL(`PLLA_DUTY),
@@ -57,8 +64,8 @@ module ts_top(input clk27, input clk_ms,
     .run(run27), .chk_valid(chk_valid), .chk_ok(chk_ok), .led_bad(led_bad), .s1_rst(s1_rst), .hz_m(hz_m), .hz_i(hz_i), .hz_p(hz_p), .gate(gate), .rd(rd27), .start(start27),
     .lost_a(lost_a), .lost_b(lost_b), .now_a(now_a), .now_b(now_b), .resets(resets), .secs(secs), .chk_pulse(chk_pulse), .mrst_s(mrst_s));
   // ---- into clk_mach: run and the S1 reset through two registers; the machine's hold
-  reg [1:0] run_m = 2'b00, s1_m = 2'b00; wire ready_m, dev_rst;
-  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; s1_m <= {s1_m[0], s1_rst}; mrst <= !(run_m[1] && ready_m) || s1_m[1] || dev_rst; end
+  reg [1:0] run_m = 2'b00, s1_m = 2'b00; wire ready_m, dev_rst, rst_pulse;
+  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; s1_m <= {s1_m[0], s1_rst}; mrst <= !(run_m[1] && ready_m) || s1_m[1] || dev_rst || rst_pulse; end
   wire rst_sd_n = run_m[1];
 
   // ---- the keys
@@ -71,9 +78,17 @@ module ts_top(input clk27, input clk_ms,
   wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata; wire [2:0] ph; wire [15:0] m1_addr; wire dump_req, dump_ack; wire [13:0] dump_addr; wire [7:0] dump_q, ff_o; wire [2:0] border_o;
   wire frame_tick; wire [15:0] peak; wire [15:0] smp_o;      // from ts_audio (the sound section)
   wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic, ear; wire [9:0] ay_mix;
+  wire io_wr, xio_sel; wire [7:0] io_addr, io_wdata, xio_q;
   ts_machine u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
-    .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o));
+    .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o),
+    .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q));
+  // ---- F7: the ROM controller (the boot ports, the map, the latch, the bank-2 writer, the SD card's SPI master); its registers are not reset by mrst
+  wire [1:0] rc_st, rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
+  ts_romctl #(.BOOT0(`TS_BOOT0)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q), .menu_ev(1'b0),
+    .st(rc_st), .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(menu_asked), .rst_pulse(rst_pulse),
+    .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
+    .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
 
   // ---- the memory and the tape on its second user
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen;
@@ -87,6 +102,7 @@ module ts_top(input clk27, input clk_ms,
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
 `endif
   ts_board_mem mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
+    .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(IO_sdram_dq));
@@ -126,5 +142,5 @@ module ts_top(input clk27, input clk_ms,
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
   reg [5:0] fcnt = 6'd0; always @(posedge clk_mach) if (frame_start) fcnt <= fcnt + 6'd1;
   assign O_led = ~{ready_m, fcnt[5], led_bad, run27};
-  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21]};
+  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21], rc_st, rc_src, menu_asked, rc_banks, rc_name, img_err, img_t, img_len, img_sum};
 endmodule

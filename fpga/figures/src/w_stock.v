@@ -8,7 +8,7 @@ module w_stock (input clk, input si, output so);
   wire frame_start, speaker, mic; wire [9:0] ay_mix;
   ts_machine u (.clk(clk), .tick(sr[1]), .rst(sr[0]), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(sr[NI-1:NI-8]),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start),
-    .keys_n(sr[41:2]), .ear(sr[42]), .joy0_n(sr[50:43]), .joy1_n(sr[58:51]), .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o());
+    .keys_n(sr[41:2]), .ear(sr[42]), .joy0_n(sr[50:43]), .joy1_n(sr[58:51]), .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0));
   wire [NO-1:0] o = {ext_addr, ext_rd, ext_wr, ext_wdata, pix_valid, pix_line, pix_col, pix_c, frame_start, speaker, mic, ay_mix};
   reg [NO-1:0] oc; always @(posedge clk) oc <= o;
   reg r; always @(posedge clk) r <= ^oc; assign so = r;

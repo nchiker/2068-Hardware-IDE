@@ -30,6 +30,11 @@ export function boardMachineSource(video = false) {
   if (!s.includes('--mach-edge') && !s.includes('video_option')) throw new Error('machine_bench.cpp: the unknown-option line was not found');
   const start = video ? '  video_start();\n' : '  top->clk_sd = 0; top->clk = 0; for (int i = 0; i < machEdge; i++) { top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }\n';
   s = s.replace('  top = new Vmachine;\n', () => '  top = new Vmachine;\n' + start);
+  // F7: --map N (bit 0 HOME from bank 2, bit 1 EXROM from bank 2) and --bank2 FILE (its bytes into bank 2 at offset 0, through the backdoor, before the run)
+  s = s.replace('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', () => '    else if (a == "--map" && i + 1 < argc) { bsMap = atoi(argv[++i]); note(a + " " + std::to_string(bsMap)); }\n    else if (a == "--bank2" && i + 1 < argc) { bank2File = argv[++i]; note(a); }\n' + '    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  s = s.replace('int main(int argc, char** argv) {', () => 'static int bsMap = 0; static std::string bank2File;\nint main(int argc, char** argv) {');
+  s = s.replace('  top->mbd_we = 0;\n  top->pl_en = 1; top->pl_f4', () => '  top->mbd_we = 0;\n  top->bs_home_sd = bsMap & 1; top->bs_ex_sd = (bsMap >> 1) & 1;\n  if (!bank2File.empty()) { std::vector<u8> b2 = slurp(bank2File); for (size_t a = 0; a < b2.size(); a++) { top->b2_we = 1; top->b2_addr = (u32)a; top->b2_din = b2[a]; tick_eval(); } top->b2_we = 0; }\n  top->pl_en = 1; top->pl_f4');
+  if (!s.includes('bank2File.empty()')) throw new Error('machine_bench.cpp: the end of the RAM preload was not found');
   if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
   if (video) { s = s.replace('  delete top;\n  return 0;', () => '  { int vr = video_finish(outP); if (vr) return vr; }\n  delete top;\n  return 0;'); if (!s.includes('video_finish')) throw new Error('machine_bench.cpp: the end of main was not found'); }
   if (process.env.BOARD_DEBUG) s = s.replace('  top->mbd_we = 0;\n  ', () => '  top->mbd_we = 0; { int bad = 0, nz = 0; for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); if (top->mbd_q != jram[hm + 16384 + a]) bad++; if (jram[hm + 16384 + a]) nz++; } fprintf(stderr, "preload readback: %d bad, %d nonzero\\n", bad, nz); }\n  ');
@@ -44,7 +49,7 @@ export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = f
   const cpp = dir + 'bench.cpp', src = boardMachineSource(video);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : [])];
   return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: ['TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH'], extra }, { log });
 }

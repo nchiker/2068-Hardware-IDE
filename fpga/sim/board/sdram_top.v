@@ -3,6 +3,7 @@
 module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
   input clk_sd, input clk_mach, input clk_pix,
   input rst_sd_n, input mrst, input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q,
+  input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output t_done, output [7:0] t_q,
   output ready_m, output [31:0] cnt_rd, output [31:0] cnt_wr, output [31:0] cnt_ref, output [15:0] gap_max, output [15:0] late_cnt, input gap_clr,
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
@@ -11,7 +12,7 @@ module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
   output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output inited);
   wire [31:0] dq_o, dq_oen, mdq; wire [2:0] mcl, mbl;
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
-  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q),
+  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus));

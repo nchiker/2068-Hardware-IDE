@@ -1,0 +1,76 @@
+// Ours (F7 part 3), MIT. The ROM controller of F7_BRIEF.md 2.1, 2.2 and 2.4 (F-59, F-60, F-62): the states BOOT / RUN / HOLD, the one-way latch, the ROM map, the banks and name registers, the boot ports
+// ($C1-$CF, decoded on the low byte only while BOOT), the SPI master, the bank-2 writer with its image counter, and the 1 ms reset pulse. clk_mach only.
+// Its registers are never reset by the machine's reset (mrst): they change only by power-on (the initial values), the menu event, the hand-over and the boot ports (2.1). mrst resets ts_spi.
+// Part 3 builds BOOT and RUN; HOLD, the serial frames and their bank-2 writer come in part 4 (the state and the `src` code 2 exist now).
+// Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter (read FIT0),
+// $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
+// Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
+// FPGA: about 150 registers (name 64, address 24, image counter 21 + 16 + 8, banks 8, state, map, reset counter 15) and a small decoder; guess 210 to 350 cells with the SPI master (measured: budget-by-module.md).
+module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224)(
+  input clk, input mrst,
+  input io_wr, input [7:0] io_addr, input [7:0] io_wdata, output xio_sel, output [7:0] xio_q,
+  input menu_ev,                                           // S1 held 2 s, or developer frame 8B (part 4): open the latch, menu_asked 1, a 1 ms reset
+  output [1:0] st, output boot_open, output home_sd, output ex_sd, output [7:0] banks, output [63:0] name, output [1:0] src, output menu_asked,
+  output rst_pulse,
+  output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
+  output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
+  output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso
+);
+  localparam [1:0] S_BOOT = 2'd0, S_RUN = 2'd1, S_HOLD = 2'd2;
+  localparam [1:0] SRC_BRAM = 2'd0, SRC_SD = 2'd1, SRC_SERIAL = 2'd2;
+  reg [1:0] stq; reg hs, es, ma; reg [7:0] bk; reg [63:0] nm; reg [1:0] sr;
+  reg [23:0] wa; reg [1:0] it; reg [20:0] il; reg [15:0] is; reg [7:0] ie; reg [14:0] pc;
+  initial begin
+    stq = BOOT0 ? S_BOOT : S_RUN; hs = 1'b0; es = 1'b0; bk = 8'd0; sr = SRC_BRAM; ma = 1'b0;
+    nm = BOOT0 ? 64'h2020202020202020 : 64'h434C415353494320;       // 8 spaces, or "CLASSIC "
+    wa = 24'd0; it = 2'd0; il = 21'd0; is = 16'd0; ie = 8'd0; pc = 15'd0;
+  end
+  assign st = stq; assign boot_open = (stq == S_BOOT); assign home_sd = hs; assign ex_sd = es; assign banks = bk; assign name = nm; assign src = sr; assign menu_asked = ma;
+  assign img_t = it; assign img_len = il; assign img_sum = is; assign img_err = ie;
+  assign rst_pulse = (pc != 15'd0);
+
+  // ---- the boot ports (lock 1: only while BOOT)
+`ifdef PLANT_NOGUARD
+  wire en = 1'b1;
+`else
+  wire en = (stq == S_BOOT);
+`endif
+  wire bp = en && io_addr[7:4] == 4'hC && io_addr[0];
+  wire w = io_wr && bp;
+  wire w_c1 = w && io_addr[3:1] == 3'd0, w_c3 = w && io_addr[3:1] == 3'd1, w_c5 = w && io_addr[3:1] == 3'd2, w_c7 = w && io_addr[3:1] == 3'd3,
+       w_c9 = w && io_addr[3:1] == 3'd4, w_cb = w && io_addr[3:1] == 3'd5, w_cd = w && io_addr[3:1] == 3'd6, w_cf = w && io_addr[3:1] == 3'd7;
+  assign xio_sel = bp && io_addr[3:1] <= 3'd4;               // $C1 $C3 $C5 $C7 $C9 are claimed; $CB-$CF read $FF as the stock machine's odd ports do
+  wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast;
+  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 5'b0, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {7'b0, ma} : FIT1;
+  ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
+    .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
+
+  // ---- the bank-2 writer: the CPU write path of the SDRAM port, one strobe a $CF write
+  assign w2_wr = w_cf; assign w2_addr = wa[20:0]; assign w2_data = io_wdata;
+
+  wire hand = w_c5 && io_wdata == 8'hA5, clr = w_c5 && io_wdata == 8'hC0;
+  always @(posedge clk) begin
+    if (pc != 15'd0) pc <= pc - 15'd1;
+    if (w_c7) begin hs <= io_wdata[0]; es <= io_wdata[1]; end
+    if (w_c9) bk <= io_wdata;
+    if (w_cb) nm <= {nm[55:0], io_wdata};
+    if (w_cd) wa <= {wa[15:0], io_wdata};
+    if (w_cf) begin
+      wa <= wa + 24'd1;
+      it <= (wa[20:14] == 7'd0) ? 2'd1 : (wa[20:13] == 8'd2) ? 2'd2 : 2'd3;           // HOME $0000-$3FFF, EXROM $4000-$5FFF, else banks (pages 3-7 are reserved, counted as banks)
+      if (il != 21'h1FFFFF) il <= il + 21'd1;
+      is <= is + {8'd0, io_wdata};
+    end
+    if (clr) begin it <= 2'd0; il <= 21'd0; is <= 16'd0; ie <= 8'd0; end
+    if (hand) begin
+`ifndef PLANT_LATCH
+      stq <= S_RUN;
+`endif
+      ma <= 1'b0; sr <= (hs || es || bk != 8'd0) ? SRC_SD : SRC_BRAM; pc <= PULSE;
+    end
+    if (menu_ev) begin                                       // from any state: the power-on values, menu_asked 1, a 1 ms reset
+      stq <= S_BOOT; hs <= 1'b0; es <= 1'b0; bk <= 8'd0; nm <= 64'h2020202020202020; sr <= SRC_BRAM; ma <= 1'b1;
+      wa <= 24'd0; it <= 2'd0; il <= 21'd0; is <= 16'd0; ie <= 8'd0; pc <= PULSE;
+    end
+  end
+endmodule

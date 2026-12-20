@@ -157,6 +157,8 @@ if (part === 'gen') {
   p = pinProblems(PINS, cst);
   if (p.length) fail('pins: ' + p.join('; '));
   else console.log('pins: ' + PINS.length + ' ports, ' + PINS.reduce((n, e) => n + pinsOf(e).length, 0) + ' pins, none twice, none of ' + NOT_USED.join(' ') + '; ts.cst equals the table; SD_PHASE ' + SD_PHASE);
+  { const want = { sd_cs_n: '81', sd_mosi: '82', sd_sck: '83', sd_miso: '84' }, q = Object.entries(want).filter(([port, pin]) => PINS.find((e) => e.port === port)?.pins !== pin);
+    if (q.length) fail('the microSD pins (F7 2.3, CS 81, MOSI 82, SCK 83, MISO 84): wrong or missing: ' + q.map((x) => x[0]).join(' ')); else console.log('microSD pins: CS 81, MOSI 82, SCK 83, MISO 84 (C, NextNano .cst), MISO pulled up'); }
   const dup = PINS.map((e) => ({ ...e })); dup[3].pins = dup[0].pins;
   if (!pinProblems(dup, cst).length) fail('planted duplicate pin not found');
   const kept = PINS.map((e) => ({ ...e })); kept.find((e) => e.port === 'btn_s1').pins = '13';
@@ -220,6 +222,21 @@ if (part === 'sdram') {
       if (!first(1).startsWith('REFRESH') || !first(2).startsWith('REFRESH') || !first(3).startsWith('MODE') || !first(3).includes('a=0x30')) fail('power-up sequence is not precharge all, 2 refreshes, mode register CL 3 BL 1: ' + [0, 1, 2, 3].map(first).join(', '));
       console.log('power-up: ' + [0, 1, 2, 3].map(first).join(', ') + '; no command (only NOP) before 22,500 clocks');
     }
+  }
+  // F7 (F-62): bank-2 reads (a ROM region from bank 2 through rd_sd and rd_b2) and bank-2 writes (w2_wr) in the same traffic, at two machine edges; the byte of every read in rd_q at the same clock, LATE 0, the refresh gap under 1,757
+  for (const e of [0, 2]) {
+    const r = bench([T, 30 + e, e, '--second', SECOND, '--bank2']), tag = 'bank 2, edge ' + e + ': ';
+    if (r.status !== 0 || n(r, 'errors') !== 0) fail(tag + 'bench exit ' + r.status + ', ' + r.o.errors + ' wrong bytes');
+    if (n(r, 'late') !== 0) fail(tag + 'LATE ' + r.o.late);
+    if (n(r, 'viol') !== 0) fail(tag + 'the model reported violations ' + r.o.viol);
+    if (n(r, 'read_load_clock_min') !== n(r, 'read_load_clock_max') || n(r, 'read_load_clock_max') > 23) fail(tag + 'the read byte arrives at clock ' + r.o.read_load_clock_min + ' to ' + r.o.read_load_clock_max);
+    if (n(r, 'model_max_gap') >= 1757 || n(r, 'port_gap_max') >= 1757) fail(tag + 'refresh gap ' + r.o.model_max_gap + ' / ' + r.o.port_gap_max + ' reaches 1757');
+    if (n(r, 'slot_lost_run_max') > 1) fail(tag + 'the longest run of lost slots is ' + r.o.slot_lost_run_max + ' (limit 1)');
+    if (n(r, 'reads_b2') < 1500 || n(r, 'writes_b2') < 1500) fail(tag + 'too little bank-2 traffic: ' + r.o.reads_b2 + ' reads, ' + r.o.writes_b2 + ' writes');
+    if (n(r, 'cnt_rd') !== n(r, 'reads') + n(r, 'reads_b2') || n(r, 'cnt_wr') !== n(r, 'writes') + n(r, 'writes_b2')) fail(tag + 'the port counted ' + r.o.cnt_rd + ' reads and ' + r.o.cnt_wr + ' writes');
+    if (n(r, 'second_done') !== SECOND || n(r, 'second_errors') !== 0) fail(tag + 'second user: ' + r.o.second_done + ' done, ' + r.o.second_errors + ' wrong');
+    console.log(tag + r.o.reads + ' RAM reads, ' + r.o.writes + ' RAM writes, ' + r.o.reads_b2 + ' bank-2 reads, ' + r.o.writes_b2 + ' bank-2 writes, 0 wrong bytes; rd_q at SDRAM clock ' + r.o.read_load_clock_max + ' (every read); LATE ' + r.o.late + '; refresh gap model ' + r.o.model_max_gap + ' port ' + r.o.port_gap_max +
+      ' (limit 1757); longest run of lost slots ' + r.o.slot_lost_run_max + '; second user right');
   }
   // 3. byte lanes: 500 words, each byte written alone and all four read back
   { const r = bench([100000, 77, 2, '--lanes', 500]);

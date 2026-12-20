@@ -9,6 +9,7 @@
 // --mrst-at T --mrst-len L: the machine is held in reset (mrst high, no CPU requests) for L T-states starting at T-state T; the refresh must go on.
 // --lanes N: instead of random traffic, N random words each get their four bytes written one at a time (random order, random values) with all four bytes read back after every write
 // (the other three lanes must be unchanged: DQM); TSTATES is then only a limit.
+// --bank2 (F7): the ROM reads of the traffic become reads of bank 2 (rd_sd, rd_b2: a CPU read of {6'b0, ext_addr[14:0]}) and a fifth cycle type writes bank 2 through w2_wr; the bench keeps a reference of the first 32K of bank 2.
 // --cluster P: P percent of the accesses fall in one 256-byte window (64 words, all four byte lanes of each), to find lane errors.
 // Prints key=value lines. Exit 1 if any byte was wrong or the second user read wrong, or if the model reported a violation.
 #include "Vtop.h"
@@ -29,13 +30,14 @@ static uint32_t rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (u
 int main(int argc, char** argv) {
   if (argc < 4) { printf("usage: sdram_bench TSTATES SEED MACH_EDGE [options]\n"); return 2; }
   long tstates = atol(argv[1]); rs = 0x9E3779B97F4A7C15ull ^ (uint64_t)atol(argv[2]) * 0x2545F4914F6CDD1Dull; unsigned mach_edge = atoi(argv[3]);
-  long second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50;
+  long second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50; bool bank2 = false;
   for (int i = 4; i < argc; i++) {
     if (!strcmp(argv[i], "--second") && i + 1 < argc) second_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--plant") && i + 1 < argc) plant = strtol(argv[++i], 0, 0);
     else if (!strcmp(argv[i], "--mrst-at") && i + 1 < argc) mrst_at = atol(argv[++i]);
     else if (!strcmp(argv[i], "--mrst-len") && i + 1 < argc) mrst_len = atol(argv[++i]);
     else if (!strcmp(argv[i], "--lanes") && i + 1 < argc) lanes_n = atol(argv[++i]);
+    else if (!strcmp(argv[i], "--bank2")) bank2 = true;
     else if (!strcmp(argv[i], "--cluster") && i + 1 < argc) cluster = atoi(argv[++i]);
   }
   for (int i = 0; i < 20; i++) rnd();
@@ -45,9 +47,10 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 4; k++) { script.push_back({2, (uint16_t)(base + order[k]), (uint8_t)(rnd() & 0xFF)}); for (int l = 0; l < 4; l++) script.push_back({1, (uint16_t)(base + l), 0}); }
   }
   Vtop* m = new Vtop; TwoClock<Vtop> c(m, mach_edge, 0);
-  m->rst_sd_n = 0; m->mrst = 1; m->ph = 7; m->ext_addr = 0; m->ext_rd = 0; m->ext_wr = 0; m->ext_wdata = 0; m->t_req = 0; m->t_we = 0; m->t_addr = 0; m->t_wdata = 0; m->gap_clr = 0;
+  m->rst_sd_n = 0; m->mrst = 1; m->ph = 7; m->ext_addr = 0; m->ext_rd = 0; m->ext_wr = 0; m->ext_wdata = 0; m->t_req = 0; m->t_we = 0; m->t_addr = 0; m->t_wdata = 0; m->gap_clr = 0; m->rd_sd = 0; m->rd_b2 = 0; m->w2_wr = 0; m->w2_addr = 0; m->w2_data = 0;
   m->eval();
-  std::vector<uint8_t> ref(32768, 0); std::unordered_map<uint32_t, uint8_t> ref2;
+  std::vector<uint8_t> ref(32768, 0), refb2(32768, 0); long reads_b2 = 0, writes_b2 = 0; bool want_w2 = false;
+  std::vector<uint8_t> ref_dummy; std::unordered_map<uint32_t, uint8_t> ref2;
   // power-up log: the first commands after the reset is released
   struct Cmd { long clk; const char* name; int a; }; std::vector<Cmd> cmds; long before_wait = 0; const long RELEASE_AT = 20; long release_clock = -1;
   long errors = 0, first_err_addr = -1, first_err_got = 0, first_err_want = 0, reads = 0, writes = 0, rom_reads = 0;
@@ -96,7 +99,7 @@ int main(int argc, char** argv) {
     // ----- a machine edge: tick n begins; the CPU model's outputs change now
     machine_edges++;
     ph = (ph + 1) & 7;
-    m->ph = ph; m->ext_rd = 0; m->ext_wr = 0;
+    m->ph = ph; m->ext_rd = 0; m->ext_wr = 0; m->w2_wr = 0;
     if (m->t_req) m->t_req = 0;
     if (ph == 0) { tick_t0_edge = c.sd_clocks; }
     // the machine is ready when the SDRAM controller says so
@@ -117,17 +120,18 @@ int main(int argc, char** argv) {
       if (!in_mrst) {
         if (pause > 0) pause--;
         else if (cyc_len == 0) {
-          int r = rnd() % 100; cyc_type = r < 45 ? 0 : r < 65 ? 1 : r < 85 ? 2 : 3; cyc_len = (cyc_type == 0 || cyc_type == 3) ? 4 : 3; cyc_row = 0;
+          int r = rnd() % 100; cyc_type = bank2 ? (r < 45 ? 0 : r < 65 ? 1 : r < 80 ? 2 : r < 90 ? 3 : 4) : (r < 45 ? 0 : r < 65 ? 1 : r < 85 ? 2 : 3); cyc_len = (cyc_type == 0 || cyc_type == 3) ? 4 : 3; cyc_row = 0;
           if (use_script) { if (sp < script.size()) { cyc_type = script[sp].type; cyc_len = 3; } else cyc_len = 0; }
         }
         if (cyc_len > 0) {
-          want_rd = want_wr = false;
+          want_rd = want_wr = want_w2 = false;
           if (cyc_row == 1) {
             uint32_t r = rnd();
             if (use_script) { req_addr = script[sp].addr; req_data = script[sp].data; req_is_ram = true; if (cyc_type == 2) want_wr = true; else want_rd = true; sp++; } else {
             bool cl = (int)(r % 100) < cluster; uint16_t off = cl ? (uint16_t)(0x8000 + (cl_base - 0x8000) + (rnd() & 0xFF)) : (uint16_t)(0x8000 + (rnd() & 0x7FFF));
             req_addr = off; req_data = rnd() & 0xFF;
-            if (cyc_type == 3) { want_rd = true; req_is_ram = false; req_addr = rnd() & 0x3FFF; }
+            if (cyc_type == 4) { want_w2 = true; req_is_ram = false; req_addr = rnd() & 0x7FFF; }
+            else if (cyc_type == 3) { want_rd = true; req_is_ram = false; req_addr = bank2 ? (rnd() & 0x7FFF) : (rnd() & 0x3FFF); }
             else { req_is_ram = true; if (cyc_type == 2) want_wr = true; else want_rd = true; }
             }
           }
@@ -145,16 +149,17 @@ int main(int argc, char** argv) {
     }
     // the requests of the cycle model, at their phases
     if (ph == 0 && want_rd && !in_mrst) {
-      m->ext_addr = (req_is_ram ? 0x10000 : 0) | (req_addr & 0x7FFF) | (req_is_ram ? 0 : 0); m->ext_rd = 1;
-      if (req_is_ram) { reads++; expect_chk = ref[req_addr & 0x7FFF]; chk = true; } else { rom_reads++; chk = false; }
+      m->ext_addr = (req_is_ram ? 0x10000 : 0) | (req_addr & 0x7FFF); m->ext_rd = 1; m->rd_sd = req_is_ram || bank2; m->rd_b2 = !req_is_ram && bank2;
+      if (req_is_ram) { reads++; expect_chk = ref[req_addr & 0x7FFF]; chk = true; } else if (bank2) { reads_b2++; expect_chk = refb2[req_addr & 0x7FFF]; chk = true; } else { rom_reads++; chk = false; }
       want_rd = false;
     }
+    if (ph == 6 && want_w2 && !in_mrst) { m->w2_wr = 1; m->w2_addr = req_addr; m->w2_data = req_data; refb2[req_addr & 0x7FFF] = req_data; writes_b2++; want_w2 = false; wr_t_last = tcount; }
     if (ph == 6 && want_wr && !in_mrst) {
       m->ext_addr = 0x10000 | (req_addr & 0x7FFF); m->ext_wdata = req_data; m->ext_wr = 1; ref[req_addr & 0x7FFF] = req_data; writes++; want_wr = false; wr_t_last = tcount;
     }
   }
   // the whole cluster window and a sample of the rest, read back one byte at a time by the CPU model is covered by the traffic above; here the end state
-  printf("tstates=%ld\nmach_edge=%u\nreads=%ld\nwrites=%ld\nrom_reads=%ld\nerrors=%ld\n", tcount - start_t, mach_edge, reads, writes, rom_reads, errors);
+  printf("tstates=%ld\nmach_edge=%u\nreads=%ld\nwrites=%ld\nrom_reads=%ld\nerrors=%ld\nreads_b2=%ld\nwrites_b2=%ld\n", tcount - start_t, mach_edge, reads, writes, rom_reads, errors, reads_b2, writes_b2);
   if (plant_off >= 0) printf("plant_offset=0x%lx\n", plant_off);
   if (first_err_addr >= 0) printf("first_error_offset=0x%lx\nfirst_error_got=0x%lx\nfirst_error_want=0x%lx\n", first_err_addr, first_err_got, first_err_want);
   printf("read_load_clock_min=%ld\nread_load_clock_max=%ld\n", lat_min == (1 << 30) ? -1 : lat_min, lat_max);

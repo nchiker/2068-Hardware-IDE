@@ -29,7 +29,11 @@ module ts_mem (
   assign ext_addr = is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
   wire outside = is_home || is_ex || is_ram;
   assign ext_rd = tick && ph == 3'd0 && row_new && mem_cycle && !rd_n && outside;
+`ifdef PLANT_ROMWR
+  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || is_home);      // planted fault (bench only): a ROM write reaches the port
+`else
   assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_ram;
+`endif
   assign ext_wdata = dout;
   wire [7:0] disp_q;
   wire dump_take = dump_req && ph == 3'd4;
