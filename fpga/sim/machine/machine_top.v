@@ -19,9 +19,9 @@ module machine_top (
   input  pl_ayw_en, input pl_ayw_sel, input [7:0] pl_ayw_val,
   input  bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
 );
-  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
+  wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   ts_machine u_m (.clk(clk), .tick(tick), .rst(rst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o(),
+    .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o(), .mem_on(1'b0), .mem_sel(8'd0), .mem_clr(1'b0), .mem_q(), .mem_hit(), .st0(), .st1(),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
@@ -29,6 +29,6 @@ module machine_top (
     .ov_stop_en(ov_stop_en), .ov_stop(ov_stop), .ov_int_en(ov_int_en), .ov_int(ov_int), .ov_di_en(ov_di_en), .ov_di(ov_di),
     .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_ph(pl_ph), .pl_lt(pl_lt), .pl_line(pl_line), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk), .pl_frames(pl_frames), .pl_req(pl_req), .pl_ayw_en(pl_ayw_en), .pl_ayw_sel(pl_ayw_sel), .pl_ayw_val(pl_ayw_val),
     .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
-  ext_mem_model u_x (.clk(clk), .tick(tick), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
+  ext_mem_model u_x (.clk(clk), .tick(tick), .ext_addr(ext_addr[16:0]), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .lat(lat), .plant_en(plant_en), .plant_addr(plant_addr), .bd_we(mbd_we), .bd_addr(mbd_addr), .bd_din(mbd_din), .bd_q(mbd_q));
 endmodule

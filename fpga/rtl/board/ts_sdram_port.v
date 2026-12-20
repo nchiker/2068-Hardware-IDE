@@ -21,7 +21,7 @@
 // FPGA: the controller's registers and a few dozen more for the port. Guess 350 to 600 cells with the controller.
 module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
-  input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output reg [7:0] ram_q,
+  input [2:0] ph, input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output reg [7:0] ram_q,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output reg t_done, output reg [7:0] t_q,
@@ -37,9 +37,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
   always @(posedge clk_mach) begin
-    rq_rd <= ext_rd && rd_sd; rq_wr <= (ext_wr && ext_addr[16]) || w2_wr;
-    addr_m <= w2_wr ? w2_addr : ext_ov ? ov_addr : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
-    bank_m <= w2_wr ? 2'd2 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;        // a write from ext_wr is always bank 0; a ROM read from bank 2 is bank 2
+    rq_rd <= ext_rd && rd_sd; rq_wr <= (ext_wr && (ext_addr[16] || ext_m3)) || w2_wr;
+    addr_m <= w2_wr ? w2_addr : ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
+    bank_m <= w2_wr ? 2'd2 : ext_m3 ? 2'd3 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;   // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
     slot_m <= (ph == 3'd1); free_m <= mrst; gapclr_m <= gap_clr;
     if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
     if (rq_rd) cnt_rd <= cnt_rd + 32'd1;

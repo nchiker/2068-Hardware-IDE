@@ -8,7 +8,7 @@
 // FPGA: 12 block RAMs of ROM, a 2:1 multiplexer, the port. Guess 30 to 60 cells without the port.
 module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
-  input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata,
+  input [2:0] ph, input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata,
   input boot_open, input home_sd, input ex_sd,                                                       // F7 (F-59, F-62): the boot ROM, and the ROM map (HOME and EXROM from bank 2)
   input ext_ov, input [20:0] ov_addr,                                                                // F8 (F-75, 4.3): this read is the command bank over slot 1: a bank-2 read at ov_addr = {page 8 + cmd, a[12:0]}
   input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,                                              // a bank-2 write from the boot ports or the serial image
@@ -17,35 +17,36 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
   output cs_n, output ras_n, output cas_n, output we_n, output [10:0] a, output [1:0] ba, output [3:0] dqm, output [31:0] dq_o, output [31:0] dq_oen, input [31:0] dq_i
 `ifdef BOARD_BENCH
-  , input plant_en, input [16:0] plant_addr
+  , input plant_en, input [22:0] plant_addr
 `endif
 );
   wire [7:0] rom_q, ram_q, boot_q; reg sel_ram = 1'b0, sel_boot = 1'b0;
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
-  wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14];
+  wire m3 = ext_addr[22:21] == 2'b11;                                                                 // F9 (F-82): added or system RAM, SDRAM bank 3, byte ext_addr[20:0]; the old codes below mean nothing then
+  wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !m3;
 `ifdef RAM_BRAM
   wire rd_b2 = 1'b0;                                                            // the --ram bram build has no bank 2 (F7 mid review: no loader, Classic only)
 `else
-  wire rd_b2 = (!ext_addr[16] && !boot_open && (is_exrom ? ex_sd : home_sd)) || ext_ov;
+  wire rd_b2 = (!ext_addr[16] && !m3 && !boot_open && (is_exrom ? ex_sd : home_sd)) || ext_ov;
 `endif
-  wire rd_sd = ext_addr[16] || rd_b2;
+  wire rd_sd = ext_addr[16] || m3 || rd_b2;
 `ifdef PLANT_ROMWR
   // planted fault (bench only): a write to a HOME address goes to bank 2 when home_sd is 1 (lock 3 of 2.4 off; ts_mem emits ext_wr for HOME under the same define)
-  wire pw = ext_wr && !ext_addr[16] && !ext_addr[14] && home_sd;
+  wire pw = ext_wr && !ext_addr[16] && !ext_addr[14] && !m3 && home_sd;
   wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? {6'd0, ext_addr[14:0]} : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
 `elsif PLANT_GW_GUARD
   // planted fault (bench only): a slot-1 write (ts_mem emits ext_wr for it, ext_addr bit 15 set) goes to the command bank's page in bank 2
-  wire pw = ext_wr && !ext_addr[16] && ext_addr[15];
+  wire pw = ext_wr && !ext_addr[16] && !m3 && ext_addr[15];
   wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? ov_addr : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
 `else
   wire w2_wr_i = w2_wr; wire [20:0] w2_addr_i = w2_addr; wire [7:0] w2_data_i = w2_data;
 `endif
-  ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16]), .addr(ext_addr[14:0]), .q(rom_q));
+  ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16] && !m3), .addr(ext_addr[14:0]), .q(rom_q));
   ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[12:0]), .q(boot_q));
   always @(posedge clk_mach) if (ext_rd) begin sel_ram <= rd_sd; sel_boot <= boot_open && is_home; end
 `ifdef BOARD_BENCH
   reg planted = 1'b0, pflip = 1'b0;
-  always @(posedge clk_mach) if (ext_rd) begin pflip <= plant_en && !planted && ext_addr == plant_addr && !ext_addr[16]; if (plant_en && ext_addr == plant_addr) planted <= 1'b1; end
+  always @(posedge clk_mach) if (ext_rd) begin pflip <= plant_en && !planted && ext_addr == plant_addr && (!ext_addr[16] || m3); if (plant_en && ext_addr == plant_addr) planted <= 1'b1; end
   wire [7:0] flip = {7'd0, pflip};      // F7: the flip is applied to whatever the read took (block RAM ROM, boot ROM, or a ROM region from bank 2)
 `else
   wire [7:0] flip = 8'd0;
@@ -55,15 +56,15 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   // 32K bytes in block RAM (16 of the GW2A-18's 2K x 9): written at the tick of ext_wr, read at the edge that ends the tick of ext_rd
   reg [7:0] bram [0:32767]; reg [7:0] bq;
   always @(posedge clk_mach) begin
-    if (ext_wr && ext_addr[16]) bram[ext_addr[14:0]] <= ext_wdata;
-    if (ext_rd && ext_addr[16]) bq <= bram[ext_addr[14:0]];
+    if (ext_wr && ext_addr[16] && !m3) bram[ext_addr[14:0]] <= ext_wdata;
+    if (ext_rd && ext_addr[16] && !m3) bq <= bram[ext_addr[14:0]];
   end
   assign ram_q = bq;
   assign t_done = 1'b0; assign t_q = 8'd0; assign ready_m = 1'b1; assign cnt_rd = 32'd0; assign cnt_wr = 32'd0; assign cnt_ref = 32'd0; assign gap_max = 16'd0; assign late_cnt = 16'd0;
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;
   assign cs_n = 1'b1; assign ras_n = 1'b1; assign cas_n = 1'b1; assign we_n = 1'b1; assign a = 11'd0; assign ba = 2'd0; assign dqm = 4'd0; assign dq_o = 32'd0; assign dq_oen = {32{1'b1}};
 `else
-  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
+  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));

@@ -4,11 +4,11 @@
 module w_stock (input clk, input si, output so);
   localparam NI = 2 + 40 + 1 + 16 + 8, NO = 17 + 1 + 1 + 8 + 1 + 9 + 10 + 4 + 1 + 1 + 1 + 10;
   reg [NI-1:0] sr; always @(posedge clk) sr <= {sr[NI-2:0], si};
-  wire [16:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata; wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c;
+  wire [16:0] ext_addr; wire [22:0] ea; assign ext_addr = ea[16:0]; wire ext_rd, ext_wr; wire [7:0] ext_wdata; wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c;
   wire frame_start, speaker, mic; wire [9:0] ay_mix;
-  ts_machine u (.clk(clk), .tick(sr[1]), .rst(sr[0]), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(sr[NI-1:NI-8]),
+  ts_machine u (.clk(clk), .tick(sr[1]), .rst(sr[0]), .ext_addr(ea), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(sr[NI-1:NI-8]),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start),
-    .keys_n(sr[41:2]), .ear(sr[42]), .joy0_n(sr[50:43]), .joy1_n(sr[58:51]), .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o());
+    .keys_n(sr[41:2]), .ear(sr[42]), .joy0_n(sr[50:43]), .joy1_n(sr[58:51]), .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o(), .mem_on(1'b0), .mem_sel(8'd0), .mem_clr(1'b0), .mem_q(), .mem_hit(), .st0(), .st1());
   wire [NO-1:0] o = {ext_addr, ext_rd, ext_wr, ext_wdata, pix_valid, pix_line, pix_col, pix_c, frame_start, speaker, mic, ay_mix};
   reg [NO-1:0] oc; always @(posedge clk) oc <= o;
   reg r; always @(posedge clk) r <= ^oc; assign so = r;

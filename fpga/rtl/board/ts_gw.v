@@ -10,6 +10,7 @@
 module ts_gw (
   input  clk, input rst, input gw_on, input [7:0] banks,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
+  input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit,                   // F9: $04's bits 0 and 4; the memory part's register read
   output gw_sel, output [7:0] gw_q,
   input  enter_ev, input [3:0] enter_which, input enter_b3, input leave_err, input forget, input stale_ev, input hide_eff,
   output ov_on, output ov_open, output [7:0] cmd_eff,
@@ -35,8 +36,8 @@ module ts_gw (
 `else
       8'h03: rq = scratch ^ 8'hFF;
 `endif
-      8'h04: rq = 8'h40;                         // parts: bit 6, the * commands (F9 adds bits 0 and 4)
-      8'h10, 8'h11, 8'h12, 8'h13, 8'h14, 8'h15, 8'h16, 8'h17: rq = 8'hFF;      // memory slots "stock": no memory part yet
+      8'h04: rq = {1'b0, 1'b1, 1'b0, dma_on, 3'b000, mem_on};      // parts: bit 6 the * commands, bit 4 the DMA, bit 0 the memory part
+      8'h10, 8'h11, 8'h12, 8'h13, 8'h14, 8'h15, 8'h16, 8'h17: rq = mem_hit ? mem_q : 8'hFF;      // memory slots (mem_hit is 0 without the memory part: they read "stock")
       8'h30: rq = {4'd0, door};
       8'h32: rq = cmd_on ? cmd : 8'hFF;
       8'h33: rq = index;
@@ -47,7 +48,7 @@ module ts_gw (
 `endif
       8'h35: rq = banks;
       8'h36: rq = 8'h03;                         // command hardware version
-      default: rq = 8'h00;                       // $05-$0F (speed registers: F10), $31, $37, everything unowned
+      default: rq = mem_hit ? mem_q : 8'h00;     // the memory part's $18-$1F and $38-$3F; $05-$0F (speed registers: F10), $31, $37, everything unowned
     endcase
   end
   assign gw_q = is27 ? sel : rq;

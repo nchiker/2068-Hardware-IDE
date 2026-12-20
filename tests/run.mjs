@@ -47,6 +47,7 @@ const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/s
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
+const MEM_HDL = [...GW_HDL, 'tests/fpga-f9-fit.mjs', 'tests/memory-banks.tap', 'demos/memory.tap', 'demos/dma.tap'];   // F9
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
 // Imports that bring files with them, read through paths the follower cannot see.
@@ -293,6 +294,13 @@ const TESTS = {
   'fpga-gw-doors-tape': test(GW_HDL, ['doors', 'tape'], 'fpga-gw'),
   'fpga-gw-doors-direct': test(GW_HDL, ['doors', 'direct'], 'fpga-gw'),
   'fpga-gw-doors-plants': test(GW_HDL, ['doors', 'plants'], 'fpga-gw'),
+  // F9 (fpga/F9_BRIEF.md): added memory and the DMA, one unit a part (tests/fpga-mem.mjs <part>); a unit is added when its part is built.
+  'fpga-f9-fit': test(['tests/fpga-f9-fit.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-mem'),
+  'fpga-mem-slots-lo': test(MEM_HDL, ['slots', 'lo'], 'fpga-mem'),
+  'fpga-mem-slots-hi': test(MEM_HDL, ['slots', 'hi'], 'fpga-mem'),
+  'fpga-mem-slots-misc': test(MEM_HDL, ['slots', 'misc'], 'fpga-mem'),
+  'fpga-mem-slots-banks': test(MEM_HDL, ['slots', 'banks'], 'fpga-mem'),
+  'fpga-mem-slots-plants': test(MEM_HDL, ['slots', 'plants'], 'fpga-mem'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),

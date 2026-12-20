@@ -4,7 +4,7 @@
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
 module ts_machine (
   input  clk, input tick, input rst,
-  output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
+  output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c,
   output frame_start,                      // high in the tick at video T 0, phase 0
@@ -20,7 +20,10 @@ module ts_machine (
   // F8 (F-74 to F-76, F8_BRIEF.md 4.1): the gateway's hooks. Inputs: gw_on (the pair and the doors exist), ov_on/ov_open (the command bank over slot 1, effective for this row), pat_on/pat_at/pat_tgt (the three bytes "JP target" over
   // pat_at); outputs: the events the doors use (one tick each, at phase 0 or 6 of a non-stop row), the byte the CPU takes, ext_ov, io_t1 and the I/O read strobes. Tie every input 0 and ignore the outputs: the machine is exactly F7's.
   input gw_on, input ov_on, input ov_open, input pat_on, input [15:0] pat_at, input [15:0] pat_tgt,
-  output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o
+  output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o,
+  // F9 (F-82, F9_BRIEF.md 2.2): the memory part. mem_on: it exists (the F8 benches tie 0: every slot stays stock, the machine is F8's); mem_sel: the pair's register number; mem_clr: the start-up door (the machine's reset clears it too).
+  // Outputs: the register read (mem_hit: sel is a mapper register), st0/st1 (slots 0 and 1 are stock: the doors' homeIn).
+  input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -46,6 +49,8 @@ module ts_machine (
   wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire [2:0] border; wire [13:0] vid_addr;
   wire exrom = ff[7];
 
+  // F9: the memory part. The row's chunk is looked up at a[15:13] on every row but an IORQ row (there at the pair's register: the register read).
+  wire map_r, map_nomem, map_prot; wire [7:0] map_b8;
   // the machine does not move while the bench holds it for a register read
 `ifdef TRACE_BENCH
   wire tick_m = tick && !dbg_hold;
@@ -58,9 +63,9 @@ module ts_machine (
     , .pl_en(pl_en), .pl_ph(pl_ph), .pl_lt(pl_lt), .pl_line(pl_line)
 `endif
   );
-  wire elig; wire nodelay, nodelay1;
+  wire elig; wire nodelay, nodelay1; wire fast_c;
   ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
-    .nodelay(nodelay), .nodelay1(nodelay1), .elig(elig),
+    .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .elig(elig),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)
@@ -89,7 +94,7 @@ module ts_machine (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .row_new(row_new), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .mem_byte(mem_byte), .ext_ov(ext_ov),
+    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_ov(ext_ov),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
@@ -153,6 +158,15 @@ module ts_machine (
     end else if (tick_m && ph == 3'd7 && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
   end
   assign io_t1 = elig && cnt == 2'd1;
+  // F9: memory and idle rows in a mapped chunk are never delayed; the I/O cycle's T1 row is delayed by the port's address whatever is mapped there (JS: port cycles by address alone, bus.js portCycle)
+`ifdef PLANT_MEM_FASTALL
+  assign fast_c = map_r;                                                                      // planted fault (bench only): the mapped chunk masks the I/O T1's wait too
+`else
+  assign fast_c = map_r && !io_t1;
+`endif
+  wire mp_w = mem_on && gw_on && io_wr && io_addr == 8'h2F;
+  ts_mapper u_map (.clk(clk), .clr(rst || mem_clr), .on(mem_on), .sel(mem_sel), .w(mp_w), .wd(cpu_do), .ra(a[15:13]), .row_io(!iorq_n), .q(mem_q), .hit(mem_hit),
+    .r_map(map_r), .r_nomem(map_nomem), .r_prot(map_prot), .r_b8(map_b8), .st0(st0), .st1(st1));
   wire pair = a[7:0] == 8'h27 || a[7:0] == 8'h2F;
 `ifdef PLANT_GW_NODELAY
   assign nodelay = 1'b0;                                                                      // planted fault (bench only): the pair is delayed like a ULA port

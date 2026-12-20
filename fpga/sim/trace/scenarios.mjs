@@ -9,6 +9,8 @@ import { loadProgram } from '../../../tests/programs/files.mjs';
 import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
+import { machine as f9Machine } from '../../../tests/fpga-f9-fit.mjs';
+import { f9Setup } from './scenarios-f9.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
@@ -56,6 +58,7 @@ function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
   const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
   if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
+  if (name.startsWith('f9-')) return f9Setup(name, { f9Machine, Z, assemble, poke, setState, counted, gwIoForms });
   if (name.startsWith('gw-')) return gwSetup(name);      // F8 (fpga/F8_BRIEF.md 2.1): the machine is the F8 fit, not the stock machine
   if (name === 'boot') return m;
   if (name === 'boot-leap') {            // F7: the lab's leap-v2 ROM choice (roms/leap-0.rom, leap-1.rom: what the app loads for 'leap-v2'), boot from reset
@@ -99,7 +102,7 @@ function setUp(name) {
 
 // ---- a tiny assembler for the scenario programs written below (only the instructions they use) ----
 const lo = (n) => n & 255, hi = (n) => (n >> 8) & 255;
-const Z = {
+export const Z = {
   di: [0xF3], ei: [0xFB], halt: [0x76], nop: [0x00], xorA: [0xAF], ldir: [0xED, 0xB0],
   ldA: (n) => [0x3E, n], ldHL: (nn) => [0x21, lo(nn), hi(nn)], ldDE: (nn) => [0x11, lo(nn), hi(nn)], ldBC: (nn) => [0x01, lo(nn), hi(nn)], ldSP: (nn) => [0x31, lo(nn), hi(nn)],
   ldBn: (n) => [0x06, n], ldCn: (n) => [0x0E, n],
@@ -460,12 +463,8 @@ export function gwRegsItems() {
 // gw-io (F8 part 2, F8_BRIEF.md 2.2): every I/O instruction form on the pair ($27 and $2F, with high bytes both in $40-$7F, where the address bus's A14 is set and the stock chip would wait, and outside it), on
 // $FE (a ULA port: it keeps its wait either way) and the forms that are not I/O (CB D3, ED D3), with 0-3 padding instructions before each so that the arrival phase moves; and a routine at $4020 whose D3 is at
 // $4026 (its operand read at $4027 is a contended memory read: it keeps its wait). Results to $A000 up.
-function gwIoProgram(m) {
-  const items = ['loop:']; let n = 0;
-  const res = () => Z.ldNNA(0xA000 + (n++));
-  const pad = (j) => Array.from({ length: j }, () => Z.ldA(0));
-  const sel = (r) => [Z.ldA(r), Z.outNA(0x27)];
-  items.push(...sel(0x35));                                           // reads at $2F give 5 (no side effect); writes at $2F with sel $02 reach scratch
+// gwIoForms(res): the list of I/O forms (each a list of instructions; the caller adds the padding). F9 reuses it with chunks 2 and 3 mapped (F9_BRIEF.md 2.2: port cycles by address alone).
+export function gwIoForms(res) {
   const forms = [];
   for (const port of [0x2F, 0x27, 0xFE]) {
     for (const hiB of [0x41, 0x7F, 0x40, 0x80, 0x00]) {
@@ -486,6 +485,15 @@ function gwIoProgram(m) {
   forms.push([Z.ldA(0x44), [0xDD, 0xD3, 0x2F]], [Z.ldA(0x44), [0xFD, 0xDB, 0x2F], res()], [Z.ldA(0x44), [0xDD, 0xD3, 0x27]],  // prefixed D3 / DB (DD, FD ignored)
     [[0xCB, 0xD3]], [[0xED, 0xD3]], [[0xCB, 0xDB]], [[0xED, 0xDB]],                                                        // not I/O
     [Z.ldA(0x55), { call: 'low' }], [Z.ldA(0x00), { call: 'low' }]);                                                     // D3 at $4026
+  return forms;
+}
+function gwIoProgram(m) {
+  const items = ['loop:']; let n = 0;
+  const res = () => Z.ldNNA(0xA000 + (n++));
+  const pad = (j) => Array.from({ length: j }, () => Z.ldA(0));
+  const sel = (r) => [Z.ldA(r), Z.outNA(0x27)];
+  items.push(...sel(0x35));                                           // reads at $2F give 5 (no side effect); writes at $2F with sel $02 reach scratch
+  const forms = gwIoForms(res);
   let j = 0;
   for (const f of forms) { items.push(pad(j++ & 3), ...f.map((x) => (Array.isArray(x) || x.call ? x : x))); }
   items.push(...sel(0x00), { jp: 'loop' });

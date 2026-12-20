@@ -8,16 +8,16 @@ module ts_doors (
   input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
   input  [15:0] a, input [7:0] f4, input exrom,
   input  fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
-  input  cmd_on, input in_door, input s0_nz, input s0_is1,
+  input  cmd_on, input in_door, input s0_nz, input s0_is1, input st0, input st1,
   output enter_ev, output [3:0] enter_which, output enter_b3, output leave_err, output forget, output stale_ev, output hide_eff,
   output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
   output reg [15:0] ent
 );
   wire go = gw_on && fetch_go;
 `ifdef PLANT_GW_HOMEIN
-  wire H0 = !f4[0], H16 = !f4[0] && !f4[1];                                  // planted fault (bench only): homeIn ignores a command bank shown in chunk 1
+  wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && st0 && st1;             // planted fault (bench only): homeIn ignores a command bank shown in chunk 1
 `else
-  wire H0 = !f4[0], H16 = !f4[0] && !f4[1] && !cmd_on;                       // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, and in chunk 1 no command bank (no cartridge, no memory slot in F8)
+  wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && !cmd_on && st0 && st1;  // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, no memory slot there (F9: st0/st1, the slot is stock), and in chunk 1 no command bank (no cartridge)
 `endif
   // 35 address comparators: the table's addresses and the patch targets (a shared high-byte predecode is Gowin's business)
   wire h_0d31 = a == 16'h0D31, h_1a73 = a == 16'h1A73, h_1a76 = a == 16'h1A76, h_0008 = a == 16'h0008, h_2aad = a == 16'h2AAD, h_2ab0 = a == 16'h2AB0, h_146c = a == 16'h146C, h_1472 = a == 16'h1472;
@@ -26,7 +26,7 @@ module ts_doors (
   wire h_001b = a == 16'h001B, h_007b = a == 16'h007B;
   wire t_2000 = a == 16'h2000, t_2009 = a == 16'h2009, t_200c = a == 16'h200C, t_200f = a == 16'h200F, t_2012 = a == 16'h2012, t_2015 = a == 16'h2015, t_2018 = a == 16'h2018, t_201b = a == 16'h201B, t_202d = a == 16'h202D;
   wire R3 = |banks[7:2];                                                    // banks > 3 (romBanks > TAPE_BANK)
-  wire exrom_ok = f4 == 8'h01 && exrom && !cmd_on && !ex_sd;                // exromHas: $F4 exactly 1, the EXROM signal, no command bank, and the stock EXROM (block RAM; ex_sd is D-F8-2)
+  wire exrom_ok = f4 == 8'h01 && exrom && !cmd_on && !ex_sd && st0;                // exromHas: $F4 exactly 1, the EXROM signal, no command bank, and the stock EXROM (block RAM; ex_sd is D-F8-2)
 
   reg noted = 1'b0, fnNote = 1'b0, openNote = 1'b0, word = 1'b0, atSign = 1'b0, char_next = 1'b0, taking = 1'b0, patch_on = 1'b0, hide = 1'b0;
   reg [2:0] armed = 3'd0, flet = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;

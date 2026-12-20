@@ -14,6 +14,7 @@ module ts_contend (
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  [15:14] a_hi, input mreq_n, input iorq_n, input rfsh_n, input m1_n, input intack_n,
   input  nodelay, input nodelay1,   // F8 (F-74): the gateway's pair $27/$2F is undelayed: nodelay masks point 2 (the IORQ row), nodelay1 point 1 on the I/O cycle's T1 (the snoop in ts_machine). Tie 0: stock
+  input  fast_c,               // F9 (F-82): the row's chunk shows added memory and the row is not an I/O cycle's T1: memory and idle rows there are never delayed (JS map.fast). Tie 0: stock
   output elig,                 // F8: point 1's conditions without the address (a T1-like row: this is the row the I/O-T1 snoop counts)
   output reg row_new,          // this row was produced by a clock edge (not a stop row)
   output reg prev_io,          // the previous non-stop row had IORQ
@@ -30,7 +31,7 @@ module ts_contend (
   wire [2:0] nstop = (in_area && pidx < 3'd6) ? 3'd6 - pidx : 3'd0;       // [6,5,4,3,2,1,0,0][(lt+1)&7]
   wire elig_c = mreq_n && iorq_n && rfsh_n && !prev_io && !prev_mem && intack_n;
   assign elig = row_new && elig_c;
-  wire point1 = a_hi == 2'b01 && elig_c && !nodelay1;
+  wire point1 = a_hi == 2'b01 && elig_c && !nodelay1 && !fast_c;
   wire point2 = !iorq_n && m1_n && !prev_io && !nodelay;
   wire point = row_new && (point1 || point2) && nstop != 3'd0;
   wire hold_stop = !row_new && held_left != 3'd0;      // inside a stop: hold until the count is used up
