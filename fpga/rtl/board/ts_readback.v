@@ -5,7 +5,7 @@
 // the crystal side takes through two registers.
 // Domains: clk27 (the crystal): ts_report, the SLIP sampler, the crystal values from ts_board_rst; clk_mach: everything else here. Crossings: x_req, x_ack, dump_t, gate (into ts_stats), each through two registers; x_data and the
 // still values behind them as described in ts_xfer_m.
-module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
+module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LEAN=0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
   input clk27, input clk_mach,
   // crystal side (ts_board_rst)
   input gate, input go, input chk_ok, input [29:0] hzm, input [29:0] hzi, input [29:0] hzp, input lka, input lkb, input [13:0] lost_a, input [13:0] lost_b, input run, input [15:0] resets, input [19:0] secs,
@@ -23,17 +23,24 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TE
   reg [31:0] frames = 32'd0; always @(posedge clk_mach) if (frame_start) frames <= frames + 32'd1;
   wire [23:0] rd_s, wr_s, ref_s; wire [15:0] aud_s, gap_s, peak_s, as_s, acr_s;
   wire [23:0] hds_m, hda_m; wire [7:0] hdu_m, hdo_m;
-  ts_xsamp #(24) u_xs(.clk(clk_mach), .d(hd_smp[23:0]), .q(hds_m)); ts_xsamp #(24) u_xa(.clk(clk_mach), .d(hd_acr[23:0]), .q(hda_m));
-  ts_xsamp #(8) u_xu(.clk(clk_mach), .d(hd_ur), .q(hdu_m)); ts_xsamp #(8) u_xo(.clk(clk_mach), .d(hd_ov), .q(hdo_m));
-  ts_stats u_st(.clk(clk_mach), .gate(gate), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .frame_tick(frame_tick), .gap_max(gap_max), .peak(peak), .hd_smp(hds_m), .hd_acr(hda_m), .as_s(as_s), .acr_s(acr_s),
-    .rd_s(rd_s), .wr_s(wr_s), .ref_s(ref_s), .aud_s(aud_s), .gap_s(gap_s), .peak_s(peak_s), .gap_clr(gap_clr), .peak_clr(peak_clr));
+  // LEAN (the lean build, `node fpga/build/build.mjs ts --lean`): the per-second counters (ts_stats) and the HDMI figure samplers are not built and their report fields read 0; FRAMES, CRC, PC, KEYS and the dump header stay.
+  // The default build (LEAN=0) is the full report.
+  generate if (LEAN == 0) begin : g_full
+    ts_xsamp #(24) u_xs(.clk(clk_mach), .d(hd_smp[23:0]), .q(hds_m)); ts_xsamp #(24) u_xa(.clk(clk_mach), .d(hd_acr[23:0]), .q(hda_m));
+    ts_xsamp #(8) u_xu(.clk(clk_mach), .d(hd_ur), .q(hdu_m)); ts_xsamp #(8) u_xo(.clk(clk_mach), .d(hd_ov), .q(hdo_m));
+    ts_stats u_st(.clk(clk_mach), .gate(gate), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .frame_tick(frame_tick), .gap_max(gap_max), .peak(peak), .hd_smp(hds_m), .hd_acr(hda_m), .as_s(as_s), .acr_s(acr_s),
+      .rd_s(rd_s), .wr_s(wr_s), .ref_s(ref_s), .aud_s(aud_s), .gap_s(gap_s), .peak_s(peak_s), .gap_clr(gap_clr), .peak_clr(peak_clr));
+  end else begin : g_lean
+    assign hds_m = 24'd0; assign hda_m = 24'd0; assign hdu_m = 8'd0; assign hdo_m = 8'd0; assign as_s = 16'd0; assign acr_s = 16'd0;
+    assign rd_s = 24'd0; assign wr_s = 24'd0; assign ref_s = 24'd0; assign aud_s = 16'd0; assign gap_s = 16'd0; assign peak_s = 16'd0; assign gap_clr = 1'b0; assign peak_clr = 1'b0;
+  end endgenerate
   wire [22*40-1:0] mvals = {
     {32'd0, hdo_m},                            // 21 HDOV
     {32'd0, hdu_m},                            // 20 HDUR
     {24'd0, acr_s},                            // 19 HDACR
     {24'd0, as_s},                             // 18 HDAS
     {29'd0, ff, border},                       // 17 DHDR
-    {39'd0, tape_play},                        // 16 PLAY
+    {39'd0, tape_play & (LEAN == 0)},                        // 16 PLAY
     {32'd0, tape_err},                         // 15 TERR
     {24'd0, tape_sum},                         // 14 SUM
     {16'd0, tape_len},                         // 13 LEN

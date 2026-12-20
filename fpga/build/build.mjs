@@ -4,6 +4,7 @@
 //   node fpga/build/build.mjs tp 2 --hdmi    F6: modes 2, 3 and 5 with a tone through the HDMI audio path (ts_hdmi, ts_tone); out/fpga/build/tp_m2_hdmi/ (HDMI_AUDIO define)
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs ts             F6 part 6: the machine with sound over the HDMI cable by default (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts/
+//   node fpga/build/build.mjs ts --lean      Task 0: the machine without the tape player, the second key decoder and the per-second report counters (define LEAN); out/fpga/build/ts_lean/ (figures: fpga/figures/budget-by-module.md)
 //   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
@@ -31,7 +32,8 @@ const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
-const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const LEAN = TS && flags.includes('--lean');
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -50,7 +52,7 @@ const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tp
 const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = TS ? (HDMI ? ['HDMI_AUDIO'] : []) : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
+const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
