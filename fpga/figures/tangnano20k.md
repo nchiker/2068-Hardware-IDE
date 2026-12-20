@@ -133,7 +133,7 @@ Units run once under the heavy lock (V): `fpga-board-boot` 316 s: 300 frames of 
 
 
 ## F6 part 4: the machine with HDMI sound (2026-12-19, builder; Gowin 1.9.11.03, one run each from a clean tree, commit 8427c29)
-`node fpga/build/build.mjs ts --hdmi` (`out/fpga/build/ts_hdmi/`, define `HDMI_AUDIO`: `ts_hdmi_xs` from `ts_audio`'s `frame_tick` and `smp_o`, `ts_doubler #(.HDMI(1))`, the HD report line). The DVI `ts` was rebuilt from the same tree for comparison. **0 setup, 0 hold violations in both (V), nothing relaxed.**
+`node fpga/build/build.mjs ts --hdmi` (since part 6 just `ts`: `out/fpga/build/ts/`; `ts --dvi` gives `ts_dvi/`; part 4 was `out/fpga/build/ts_hdmi/`, define `HDMI_AUDIO`: `ts_hdmi_xs` from `ts_audio`'s `frame_tick` and `smp_o`, `ts_doubler #(.HDMI(1))`, the HD report line). The DVI `ts` was rebuilt from the same tree for comparison. **0 setup, 0 hold violations in both (V), nothing relaxed.**
 | | DVI `ts` (rebuilt) | HDMI `ts_hdmi` | Difference |
 |---|---|---|---|
 | Logic cells | 7,324 (6,139 LUT, 1,089 ALU, 16 RAM16) | **8,661** (7,061 LUT, 1,270 ALU, 55 RAM16) | **+1,337** |
