@@ -25,7 +25,7 @@
 static Vts_keys* m; static long tape_every = 1; static long nclk = 0;
 static uint64_t pressed = 0; static bool swapCols = false;
 static double Vr[8], Vc[5];
-static long rst_run = 0, rst_max = 0; static long n_clr = 0, n_play = 0, n_stop = 0, n_dump = 0; static std::string tape;
+static long rst_run = 0, rst_max = 0; static long n_clr = 0, n_play = 0, n_stop = 0, n_dump = 0; static std::string tape, img, sels; static long n_menu = 0, n_bad = 0; static int img_every = 1;
 
 static void membrane_step() {
   const double C = 100e-12, dt = 35.43e-9 / 4, gk = 1.0 / 500, gp = 1.0 / 50000, cd = C / dt;
@@ -51,13 +51,14 @@ static int colbits() { int b = 0; for (int c = 0; c < 5; c++) if (Vc[c] > 1.65) 
 
 static int pin0 = 1, pin1 = 1; static long quiet = 0;
 static void clock_once() {
-  m->rx_dev = pin0; m->rx_pico = pin1; m->kb_col = colbits(); m->tape_ready = (nclk % tape_every) == 0; m->clk = 0; m->eval();
+  m->rx_dev = pin0; m->rx_pico = pin1; m->kb_col = colbits(); m->tape_ready = (nclk % tape_every) == 0; m->img_ready = (nclk % img_every) == 0; m->clk = 0; m->eval();
   if (m->tape_valid && m->tape_ready) { char b[4]; snprintf(b, sizeof b, "%02x", m->tape_byte); tape += b; }      // taken at the coming edge: valid and ready as they are before it
+  if (m->img_valid && m->img_ready) { char b[8]; snprintf(b, sizeof b, "%d:%02x%s,", (int)m->img_dst, m->img_byte, m->img_first ? "f" : ""); img += b; }
   m->clk = 1; m->eval(); nclk++;
   if (pressed) quiet = 0; else if (quiet < 4000) quiet++;
   if (quiet < 3000) membrane_step();      // with no key down the lines sit at 3.3 V and nothing moves (the columns recover in about 140 clocks after a release)
   if (m->dev_rst) { rst_run++; if (rst_run > rst_max) rst_max = rst_run; } else rst_run = 0;
-  n_clr += m->dev_clr; n_play += m->dev_play; n_stop += m->dev_stop; n_dump += m->dev_dump;
+  n_clr += m->dev_clr; n_play += m->dev_play; n_stop += m->dev_stop; n_dump += m->dev_dump; n_menu += m->dev_menu; n_bad += m->img_bad; if (m->dev_sel) sels += char('0' + m->sel_t);
 }
 static void idle(long n) { for (long i = 0; i < n; i++) clock_once(); }
 
@@ -88,8 +89,8 @@ int main(int argc, char** argv) {
     else if (cmd == "M") { std::string h; is >> h; pressed = strtoull(h.c_str(), 0, 16); }
     else if (cmd == "Q") {
       uint64_t k = 0; for (int i = 0; i < 40; i++) if (!((m->keys_n >> i) & 1)) k |= 1ull << i;
-      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str());
-      rst_max = 0; n_clr = n_play = n_stop = n_dump = 0; tape.clear();
+      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s menu=%ld bad=%ld sel=%s img=%s p71=%u e71=%u\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str(), n_menu, n_bad, sels.c_str(), img.c_str(), (unsigned)m->hid1_cnt, (unsigned)m->err1_cnt);
+      rst_max = 0; n_clr = n_play = n_stop = n_dump = 0; n_menu = n_bad = 0; tape.clear(); img.clear(); sels.clear();
     }
   }
   printf("clocks=%ld\n", nclk);

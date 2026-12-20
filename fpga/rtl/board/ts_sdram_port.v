@@ -1,8 +1,10 @@
 // Ours (F5 part 1), MIT.
 // The port between the machine (clk_mach, 28.224 MHz) and the SDRAM controller (clk_sd, 112.896 MHz, exactly 4 x clk_mach from the same rPLL) of F5_BRIEF.md F-46.
 // F4's outside-memory contract for RAM (ts_mem.v): ext_rd is high for the one tick at phase 0 of the RD row, ext_addr holds to phase 7, the byte must be in ram_q from phase 6 to phase 7;
-// ext_wr is high for one tick at phase 6 of the write row (posted). ext_addr[16] = 0 is ROM: never taken here (ts_board_mem sends only RAM; a ROM read that arrives is ignored).
-// RAM offset o = ext_addr[14:0] is bank 0, row o[14:10], column o[9:2], byte lane o[1:0] (F-45). The second user (the tape, F-50) has bank 1: t_addr[20:0] is row [20:10], column [9:2], lane [1:0].
+// ext_wr is high for one tick at phase 6 of the write row (posted). F7 (F-62): the port takes a read when rd_sd is high with ext_rd: RAM $8000-$FFFF (ext_addr[16] = 1, bank 0) or, with rd_b2, a ROM region from
+// bank 2 (a CPU read of the byte {6'b0, ext_addr[14:0]} of bank 2); a ROM read with rd_sd low is ignored. A write comes from ext_wr (RAM, always bank 0) or from w2_wr (bank 2, byte address w2_addr[20:0], data w2_data: the boot
+// ports' $CF writes and the serial image bytes of ts_romctl). The job's fields are machine-domain registers set at the request edge (addr_m[20:0] with bank_m), copied to the SDRAM side with the request.
+// RAM offset o = ext_addr[14:0] is bank 0, row o[14:10], column o[9:2], byte lane o[1:0] (F-45); a byte address of bank 2 is row [20:10], column [9:2], lane [1:0] in the same way. The second user (the tape, F-50) has bank 1: t_addr[20:0] is row [20:10], column [9:2], lane [1:0].
 // Every signal between the two clocks starts and ends in a register (F-37 (5), F-46): the machine side registers ext_rd, ext_wr, the address and the data at the machine edge that ends the tick
 // they are valid in; the SDRAM side takes a request on the first SDRAM clock that sees the register change; the byte of a CPU read comes back in rd_q (SDRAM domain, changes only when a CPU read
 // completes) and ram_q (machine domain) loads it at the edge that starts phase 6 and holds it. No synchroniser: the clocks are related and Gowin times each such path at one SDRAM clock.

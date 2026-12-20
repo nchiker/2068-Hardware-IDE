@@ -35,13 +35,16 @@ export const REPORT_LINES = [
   'AUD @AUD(5) PEAK @PEAK(5)',
   'LEN @LEN(6) SUM @SUM(4) ERR @TERR(2) P@PLAY(1)',
   'HD AS @HDAS(5) ACR @HDACR(4) UR @HDUR(2) OV @HDOV(2)',      // F6 part 4: the HDMI sound counts of ts_hdmi (zeros in the DVI build)
+  'ROM @NAMEA(4)@NAMEB(4) @SRCA(3)@SRCB(3) BANKS @BANKS(2) S@ST(1)',      // F7 (2.7): the ROM set the machine runs
+  'IMG @IMGT(1) @ILEN(7) SUM @ISUM(4) ERR @IERR(2)',            // the image counter
+  'P71 HID @P71(4) ERR @E71(2)',                                // pin 71 alone
 ];
 export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent inside the block, before its empty line, only while the clock check says BAD (exactly 32 characters)
-export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h', HDUR: 'h', HDOV: 'h' };      // every other field is decimal
+export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h', HDUR: 'h', HDOV: 'h', NAMEA: 's', NAMEB: 's', SRCA: 's', SRCB: 's', IMGT: 's', BANKS: 'h', ISUM: 'h' };      // every other field is decimal; s = ASCII bytes of the value (F7 2.7)
 export const LINE_WIDTH = 32;
 // The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-34 in the machine's (30 is the dump header, not a field; since F6 part 4 the id has 6 bits, the dump byte is 63) (read by the toggle handshake). The frequencies are
 // 8 digits of Hz: MACH is the two upper digits (MHz), MACHF the six lower (the same for IN and PIX). F_KIND: 0 decimal, 1 hex, 2 word (CHK: OK or BAD).
-export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY', 'DHDR', 'HDAS', 'HDACR', 'HDUR', 'HDOV'];
+export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY', 'DHDR', 'HDAS', 'HDACR', 'HDUR', 'HDOV', 'NAMEA', 'NAMEB', 'SRCA', 'SRCB', 'BANKS', 'ST', 'IMGT', 'ILEN', 'ISUM', 'IERR', 'P71', 'E71'];
 export const FIELD_SRC = { MACH: ['HZM', 6], MACHF: ['HZM', 0], IN: ['HZI', 6], INF: ['HZI', 0], PIX: ['HZP', 6], PIXF: ['HZP', 0] };
 export const DUMP_ID = 63;
 
@@ -70,7 +73,7 @@ export function reportTemplate() {
 }
 
 // report_fields.hex: one 16-bit word a field (index = code - 0x80), 4 hex digits: {src[5], kind (2 bits), src[4:0], lowest digit (4), characters (4)} (bit 15 is the top bit of the 6-bit source since F6 part 4).
-export const fieldsHex = (t) => t.fields.map((f) => { const kind = f.kind === 'h' ? 1 : f.kind === 'w' ? 2 : 0; return (((f.src >> 5) << 15) | (kind << 13) | ((f.src & 31) << 8) | (f.lsd << 4) | f.chars).toString(16).padStart(4, '0'); }).join('\n') + '\n';
+export const fieldsHex = (t) => t.fields.map((f) => { const kind = f.kind === 'h' ? 1 : f.kind === 'w' ? 2 : f.kind === 's' ? 3 : 0; return (((f.src >> 5) << 15) | (kind << 13) | ((f.src & 31) << 8) | (f.lsd << 4) | f.chars).toString(16).padStart(4, '0'); }).join('\n') + '\n';
 export function writeAll(out = ROOT + 'out/fpga/') {
   mkdirSync(out, { recursive: true });
   writeFileSync(out + 'palette.hex', paletteHex());

@@ -56,9 +56,15 @@ if (part === 'top') {
   const { buildBench } = await import('../fpga/sim/t80/lib.mjs'), { jt49Files } = await import('../fpga/sim/jt49.mjs'); const { verilog } = await buildBench({ log: () => {} });          // the T80 as Verilog (GHDL), the JT49 with its patches: the same sources the F4 benches use
   const { readdirSync } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
   const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
-  const r = spawnSync(process.env.VERILATOR || 'verilator', args, { cwd: ROOT, encoding: 'utf8' });
+  // the default build, then the --ram bram build (NO_LOADER, RAM_BRAM: no bank 2, no loader; F7 mid review)
+  for (const defs of [[], ['-DNO_LOADER', '-DRAM_BRAM']]) {
+  const r = spawnSync(process.env.VERILATOR || 'verilator', [...defs, ...args], { cwd: ROOT, encoding: 'utf8' });
   const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l));
-  if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
+  if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top' + (defs.length ? ' (NO_LOADER, RAM_BRAM)' : '') + ' with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
+  }
+  // F7 (2.6): the S1 long press is 2.000 s on the board: ts_top passes no LONG, so ts_board_rst's default stands, and that default is 54,000,000 crystal clocks
+  { const rst = readFileSync(ROOT + 'fpga/rtl/board/ts_board_rst.v', 'utf8'), m = /parameter GATE[^)]*LONG=(\d+)\)/.exec(rst), topv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8');
+    if (!m || Number(m[1]) !== 54000000) fail('ts_board_rst LONG is ' + (m && m[1]) + ', want 54000000'); else if (/ts_board_rst\s*#/.test(topv)) fail('ts_top overrides the parameters of ts_board_rst'); else console.log('S1 long press: ts_top uses ts_board_rst\'s LONG = 54,000,000 crystal clocks (2.000 s at 27 MHz)'); }
   // the constraints against the ports
   const top = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'), head = top.slice(top.indexOf('module ts_top'), top.indexOf(');', top.indexOf('module ts_top')));
   const ports = [...head.matchAll(/(?:input|output|inout)\s*(?:\[[^\]]*\])?\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]);
@@ -556,6 +562,37 @@ if (part === 'keys') {
       if (ok) console.log('developer frames on both pins: reset 1 ms (28,224 clocks), clear, play, stop, dump one pulse each and nothing else; tape frames of 1, 17 and 255 bytes delivered in order (port ready one clock in 7); a bad sum delivers nothing and counts TAPE ERR ' + lastq.terr);
     }
   }
+  // 3b. F7 frames (brief 2.6, 4.2): 87 t (select), 88 and 89 (bytes with their destination), 8B (menu), both pins; bad sums count in IERR (img_bad), not TAPE ERR; a bad t counts ERR; P71 counts pin 71 alone
+  { const sum = (a) => a.reduce((x, y) => x + y, 0) & 255; const h2 = (n) => n.toString(16).padStart(2, '0');
+    const d88 = [1, 2, 3, 0xFF, 0x80], f88 = [0x57, 0xAB, 0x88, d88.length, ...d88, sum(d88)];
+    const d89 = [0x03, 0x05, ...Array.from('CLASSIC ', (c) => c.charCodeAt(0))], f89 = [0x57, 0xAB, 0x89, 10, ...d89, sum(d89)];
+    const lines = [];
+    for (const pin of [0, 1]) lines.push('B ' + pin + ' 245 57 ab 8b', 'I 3000', 'Q');                              // 0, 1: menu
+    for (const t of [1, 2, 3]) lines.push('B 0 245 57 ab 87 ' + h2(t), 'I 3000', 'Q');                               // 2-4
+    lines.push('B 1 245 57 ab 87 02', 'I 3000', 'Q');                                                               // 5: pin 71
+    lines.push('B 0 245 57 ab 87 00', 'I 3000', 'Q', 'B 0 245 57 ab 87 04', 'I 3000', 'Q');                          // 6, 7: bad t, ERR
+    lines.push('B 0 245 ' + hex(f88), 'I 20000', 'Q', 'B 1 245 ' + hex(f88), 'I 20000', 'Q');                         // 8, 9: bytes dst 1
+    lines.push('B 0 245 ' + hex(f89), 'I 20000', 'Q');                                                              // 10: dst 2
+    lines.push('B 0 245 ' + hex([...f88.slice(0, -1), f88[f88.length - 1] ^ 1]), 'I 20000', 'Q');                    // 11: bad sum
+    lines.push('B 0 245 ' + hex([0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'I 20000', 'Q');             // 12: 89 with n = 9
+    lines.push('B 0 245 ' + hex(f88), 'I 20000', 'Q');                                                              // 13: a good one after
+    const r = bench('f7', lines, ['--tape-ready', 7]);
+    if (r.status !== 0 || r.qs.length !== 14) fail('F7 frames: bench exit ' + r.status + ', ' + r.qs.length + ' readings');
+    else {
+      let ok = true; const chk = (c, m) => { if (!c) { ok = false; fail('F7 frames: ' + m); } };
+      const q = r.qs; chk(q[0].menu === '1' && q[1].menu === '1', 'menu frames: ' + q[0].menu + ' ' + q[1].menu);
+      [1, 2, 3].forEach((t, i) => chk(q[2 + i].sel === String(t), 'select ' + t + ' read ' + q[2 + i].sel));
+      chk(q[5].sel === '2', 'select on pin 71'); chk(Number(q[5].hid) === Number(q[4].hid), 'select is no keyboard frame');
+      chk(q[6].sel === '' && Number(q[6].err) === Number(q[5].err) + 1 && q[7].sel === '' && Number(q[7].err) === Number(q[5].err) + 2, 'bad t: ERR ' + q[5].err + ' ' + q[6].err + ' ' + q[7].err);
+      const want88 = d88.map((x, i) => '1:' + h2(x) + (i === 0 ? 'f' : '')).join(',') + ',';
+      chk(q[8].img === want88 && q[9].img === want88 && q[8].tape === '', 'frame 88 bytes: "' + q[8].img + '" and "' + q[9].img + '", want "' + want88 + '"');
+      chk(q[10].img === d89.map((x, i) => '2:' + h2(x) + (i === 0 ? 'f' : '')).join(',') + ',', 'frame 89 bytes: "' + q[10].img + '"');
+      chk(q[11].img === '' && q[11].bad === '1' && q[11].terr === q[10].terr, 'bad sum of an 88: nothing delivered, bad ' + q[11].bad + ', terr ' + q[11].terr);
+      chk(q[12].img === '' && q[12].bad === '1', 'an 89 with n 9: bad ' + q[12].bad + ' img "' + q[12].img + '"');
+      chk(q[13].img === want88, 'a good 88 after the faults'); chk(Number(q[13].p71) === Number(q[9].p71) && Number(q[13].err) === Number(q[7].err), 'counts after');
+      if (ok) console.log('F7 frames on both pins: 8B menu, 87 select (t 1-3 on either pin; t 0 and 4 count ERR), 88 and 89 deliver their bytes with destination 1 and 2 and the first byte marked, a bad sum or an 89 with n not 10 counts as img_bad and nothing is delivered (TAPE ERR unchanged)');
+    }
+  }
   // gap rule, framing error and unknown types: each drops its frame, counts ERR and the next frame works
   { const A = kbFrame(0x02, [4]), want = hex10(maskOf(keysFrom(table, 0x02, [4])));
     const lines = ['B 0 245 ' + hex(A.slice(0, 7)), 'I 60000', 'B 0 245 ' + hex(A), 'I 200', 'Q',       // a gap of more than 2 ms inside a frame: dropped (the tail restarts nothing), err 1; then a whole frame
@@ -662,8 +699,8 @@ if (part === 'report') {
   const tb = Date.now(); const gen = await import('../fpga/gen-board.mjs'); const tpl = gen.writeAll(); const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
   const files = ['fpga/sim/board/report_top.v', ...['board_rst', 'readback', 'report', 'xfer_m', 'stats', 'framecrc'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/ts_meas.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/stock/ts_dpram16k.v'];
   const mk = (name, args) => buildBoardBench({ name, top: 'report_top', prefix: 'Vreport_top', files, cpp: 'fpga/sim/board/report_bench.cpp', defines: ['TRACE_BENCH'], args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', ...args], extra: [ROOT + 'out/fpga/report.hex', ROOT + 'out/fpga/report_fields.hex'] });
-  const [b, bd, bp] = [await mk('report', []), await mk('report-dump', ['-GDIV=4']), await mk('report-planted', ['-GCHI=28300'])];
-  console.log('report benches ' + ([b, bd, bp].some((x) => x.built) ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const [b, bd, bp, bl] = [await mk('report', []), await mk('report-dump', ['-GDIV=4']), await mk('report-planted', ['-GCHI=28300']), await mk('report-long', ['-GLONG=3000'])];
+  console.log('report benches ' + ([b, bd, bp, bl].some((x) => x.built) ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const t1 = Date.now(); let nrun = 0;
   const bench = (exe, lines, args = []) => { const n = ++nrun, f = RUN + 'report-' + n + '.script', o = RUN + 'report-' + n + '.out'; writeFileSync(f, lines.join('\n') + '\n');
     const r = spawnSync(exe, [f, '--out', o, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }); const qs = [];
@@ -692,6 +729,13 @@ if (part === 'report') {
     if (q[0].s1pulses !== 0 || q[1].s1pulses !== 0 || q[2].s1pulses !== 1 || q[3].s1pulses !== 2 || q[2].s1max < 26 || q[2].s1max > 29) fail('S1 idle ' + idle + ': pulses ' + q.map((x) => x.s1pulses).join('/') + ' longest ' + q[2].s1max + ', want 0/0/1/2 and 27 +-1 (a blip of 100 clocks is no press, a press of 5000 gives its reset at the release)');
     else console.log('S1 with idle level ' + idle + ': a 100-clock blip: no reset; a long press: one reset of ' + q[2].s1max + ' crystal clocks (1 ms scaled) at the release; the next press: one more');
   }
+  // F7 (2.6): a press of LONG or more clocks (2 s on the board, 3,000 scaled) gives the menu level (1 ms) at the release and no reset; DEB to under LONG the reset and no menu; under DEB nothing
+  for (const idle of [0, 1]) {
+    const nl = 1 - idle, seq = [['S1 ' + nl, 'W 2900', 'S1 ' + idle, 'W 300', 'Q'], ['S1 ' + nl, 'W 3100', 'S1 ' + idle, 'W 300', 'Q'], ['S1 ' + nl, 'W 6000', 'S1 ' + idle, 'W 300', 'Q'], ['S1 ' + nl, 'W 300', 'S1 ' + idle, 'W 300', 'Q']];
+    const q = bench(bl.exe, ['S1 ' + idle, 'W 60000', ...seq.flat()]).qs;
+    const rs = q.map((x, i) => x.s1pulses - (i ? q[i - 1].s1pulses : 0)), ms = q.map((x, i) => x.menu - (i ? q[i - 1].menu : 0));
+    if (rs.join() !== '1,0,0,0' || ms.join() !== '0,1,1,0') fail('S1 long press, idle ' + idle + ': resets ' + rs.join('/') + ' menus ' + ms.join('/') + ', want 1/0/0/0 and 0/1/1/0 (presses of 2,900, 3,100, 6,000 and 300 clocks, LONG 3,000, DEB 540: the 300 is under DEB, so a blip)'); else console.log('S1 long press with idle level ' + idle + ': 2,900 clocks (under LONG) one reset and no menu; 3,100 and 6,000 (LONG or more) one menu level and no reset; a 300-clock blip nothing');
+  }
   { const q = bench(b.exe, ['W 60000', 'MRST 1', 'W 3000', 'MRST 0', 'W 3000', 'MRST 1', 'W 3000', 'MRST 0', 'W 3000', 'Q']).qs[0]; if (q.resets !== 2) fail('RESETS ' + q.resets + ', want 2 (two machine resets after run)'); else console.log('RESETS counts the two machine resets after run (power-on is not counted)'); }
   // planted: the upper limit at 28.300 MHz: 28.27 MHz passes there, where the check above says it must fail
   { const q = chk(bp.exe, 28270000); if (q.run === 1) console.log('planted: with the upper limit at 28,300 counts 28.270 MHz runs (run ' + q.run + '), which the 28.270 MHz case above refuses on the real limit: found'); else fail('planted: the loosened limit did not let 28.270 MHz through, so the 28.270 MHz case cannot find a loosened limit'); }
@@ -704,13 +748,13 @@ if (part === 'report') {
   const pos = {}; { let ln = 0, col = 0; for (const by of tpl.bytes) { if (by === 10) { ln++; col = 0; continue; } if (by & 0x80) { const nm = tpl.fields[by - 0x80].name; (pos[nm] ??= { ln, col, n: 0 }).n++; if (pos[nm].n === 1) { pos[nm].ln = ln; pos[nm].col = col; } } col++; } }
   const cut = (lines, nm) => lines[pos[nm].ln].slice(pos[nm].col, pos[nm].col + pos[nm].n);
   const dec = (v, n) => String(v).padStart(n, '0').slice(-n), hexs = (v, n) => v.toString(16).toUpperCase().padStart(n, '0').slice(-n);
-  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 66000', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5', 'SET hd_ur 7', 'SET hd_ov 130', 'RATE hd_smp 1', 'RATE hd_acr 2',
+  const script2 = ['SET m1_addr 0x1234', 'SET late_cnt 7', 'SET gap_max 712', 'SET hid_cnt 12', 'SET err_cnt 3', 'SET peak 12345', 'SET tape_len 66000', 'SET tape_sum 0xBEEF', 'SET tape_err 2', 'SET tape_play 1', 'SET ff 0xC5', 'SET border 5', 'SET rc_name 0x4D595F524F4D3031', 'SET rc_src 2', 'SET rc_banks 42', 'SET rc_st 1', 'SET img_t 3', 'SET img_len 1234567', 'SET img_sum 0xABCD', 'SET img_err 9', 'SET p71_cnt 321', 'SET e71_cnt 4', 'SET hd_ur 7', 'SET hd_ov 130', 'RATE hd_smp 1', 'RATE hd_acr 2',
     'SET keys_n 0xFFFFFFF5F0', 'SET slip 5', 'RATE cnt_rd 3', 'RATE cnt_wr 1', 'RATE cnt_ref 2', 'FT 640', 'FS 100000', 'W 4500000', 'Q'];
   { const r = bench(b.exe, script2); const q = r.qs[0], blocks = parseBlocks(r.txt);
     if (r.status !== 0 || !q || blocks.length < 2) fail('report: ' + blocks.length + ' blocks received (want 2 or more), bench exit ' + r.status);
     else {
       const blk = blocks[blocks.length - 1], lines = blk.split('\n').slice(0, -1);
-      const bad = []; if (lines.length !== 13) bad.push(lines.length + ' lines'); lines.forEach((l, i) => { if (l.length !== 32) bad.push('line ' + i + ' has ' + l.length + ' characters'); });
+      const bad = []; if (lines.length !== 16) bad.push(lines.length + ' lines'); lines.forEach((l, i) => { if (l.length !== 32) bad.push('line ' + i + ' has ' + l.length + ' characters'); });
       if (!blocks.every((x) => x.split('\n').slice(0, -1).every((l) => l.length === 32))) bad.push('a block has a line that is not 32 characters');
       const lit = tpl.lines.map((l, i) => lines[i] && l.replace(/#+/g, (m) => lines[i].slice(l.indexOf(m), l.indexOf(m) + m.length)).padEnd(32)); void lit;
       // literal text: everything outside the fields equals the template's
@@ -719,20 +763,21 @@ if (part === 'report') {
       const eq = (nm, want) => { if (got(nm) !== want) bad.push(nm + ' ' + got(nm) + ', want ' + want); };
       eq('GIT', '0123ABCD'); eq('CHK', 'OK '); eq('LKA', '1'); eq('LKB', '1'); eq('LOSTA', '0000'); eq('LOSTB', '0000'); eq('RUN', '1'); eq('RESETS', '0000'); eq('SLIP', '0005'); eq('CRC', '00000000'); eq('PC', '1234'); eq('GAP', '0712'); eq('LATE', '0007');
       eq('KEYS', '0000000A0F'); eq('HID', '0012'); eq('KERR', '03'); eq('PEAK', '12345'); eq('LEN', '066000'); eq('SUM', 'BEEF'); eq('TERR', '02'); eq('PLAY', '1');
+      eq('NAMEA', 'MY_R'); eq('NAMEB', 'OM01'); eq('SRCA', 'SER'); eq('SRCB', 'IAL'); eq('BANKS', '2A'); eq('ST', '1'); eq('IMGT', 'B'); eq('ILEN', '1234567'); eq('ISUM', 'ABCD'); eq('IERR', '09'); eq('P71', '0321'); eq('E71', '04');
       const hzm = Number(got('MACH') + got('MACHF')), hzi = Number(got('IN') + got('INF')), hzp = Number(got('PIX') + got('PIXF'));
       for (const [nm, v] of [['MACH', hzm], ['IN', hzi], ['PIX', hzp]]) if (Math.abs(v - 28224) > 2) bad.push(nm + ' frequency digits ' + v + ', want 28224 +-2 (a 1 ms gate)');
       const mc = 28000 * 28.224 / 27;      // machine clocks in one gate period (GATE + LOW crystal clocks: the second of the per-second figures; 1.000037 s on the board)
       near('RD', 3 * mc, 12); near('WR', mc, 6); near('REF', 2 * mc, 12); if (![Math.floor(mc / 640), Math.ceil(mc / 640)].includes(Number(got('AUD')))) bad.push('AUD ' + got('AUD') + ', want ' + Math.floor(mc / 640) + ' or ' + Math.ceil(mc / 640) + ' (a frame every 640 machine clocks in one gate period)');
       { const as = Number(got('HDAS')), ac = Number(got('HDACR')); if (![Math.floor(mc / 640), Math.ceil(mc / 640)].includes(as)) bad.push('HDAS ' + got('HDAS') + ', want ' + Math.floor(mc / 640) + ' or ' + Math.ceil(mc / 640) + ' (the total goes up 1 every 640 machine clocks)'); if (!(Math.abs(ac - 2 * mc / 640) <= 2)) bad.push('HDACR ' + got('HDACR') + ', want ' + Math.round(2 * mc / 640) + ' +-2 (up 2 every 640 clocks)'); eq('HDUR', '07'); eq('HDOV', '82'); }
-      near('FRAMES', Math.round(q.bytes ? 28 : 28), 40); if (Number(got('FRAMES')) < 1) bad.push('FRAMES ' + got('FRAMES') + ' not counting'); near('SECS', q.secs, 40); if (Number(got('SECS')) < 1) bad.push('SECS ' + got('SECS'));
-      if (bad.length) fail('report: ' + bad.join('; ')); else console.log('report: ' + blocks.length + ' blocks of 13 lines of 32 characters at DIV 234, every literal as the template, every field as set (GIT, PC, GAP, LATE, KEYS, HID, ERR, PEAK, LEN, SUM, TERR, P exact; RD ' + got('RD') + ', WR ' + got('WR') + ', REF ' + got('REF') + ', AUD ' + got('AUD') + ', FRAMES ' + got('FRAMES') + ', SECS ' + got('SECS') + ' as counted)');
-      console.log(blk.split('\n').slice(0, 13).join('\n'));
+      near('FRAMES', Math.round(q.bytes ? 28 : 28), 40); if (Number(got('FRAMES')) < 1) bad.push('FRAMES ' + got('FRAMES') + ' not counting'); near('SECS', q.secs, 90); if (Number(got('SECS')) < 1) bad.push('SECS ' + got('SECS'));
+      if (bad.length) fail('report: ' + bad.join('; ')); else console.log('report: ' + blocks.length + ' blocks of 16 lines of 32 characters at DIV 234, every literal as the template, every field as set (GIT, PC, GAP, LATE, KEYS, HID, ERR, PEAK, LEN, SUM, TERR, P exact; RD ' + got('RD') + ', WR ' + got('WR') + ', REF ' + got('REF') + ', AUD ' + got('AUD') + ', FRAMES ' + got('FRAMES') + ', SECS ' + got('SECS') + ' as counted)');
+      console.log(blk.split('\n').slice(0, 16).join('\n'));
     } }
   // 4. CLOCK BAD: the SET line before the block's empty line, and the report goes on every second
   { const r = bench(b.exe, ['HZ mach 28180000', 'W 3000000', 'Q']), blocks = parseBlocks(r.txt);
     if (blocks.length < 2) fail('CLOCK BAD: ' + blocks.length + ' blocks received'); else { const ls = blocks[1].split('\n').slice(0, -1);
-      if (ls.length !== 14 || !ls[1].startsWith('CLOCK BAD') || ls[13] !== gen.SET_LINE || ls.some((l) => l.length !== 32)) fail('CLOCK BAD block: ' + JSON.stringify(ls.slice(0, 3)) + ' ... ' + ls.length + ' lines, last ' + JSON.stringify(ls[ls.length - 1]));
-      else console.log('CLOCK BAD: ' + blocks.length + ' blocks, each with CLOCK BAD and the 32-character line "' + ls[13] + '" before the empty line; the machine stays held (run ' + r.qs[0].run + ')'); } }
+      if (ls.length !== 17 || !ls[1].startsWith('CLOCK BAD') || ls[16] !== gen.SET_LINE || ls.some((l) => l.length !== 32)) fail('CLOCK BAD block: ' + JSON.stringify(ls.slice(0, 3)) + ' ... ' + ls.length + ' lines, last ' + JSON.stringify(ls[ls.length - 1]));
+      else console.log('CLOCK BAD: ' + blocks.length + ' blocks, each with CLOCK BAD and the 32-character line "' + ls[16] + '" before the empty line; the machine stays held (run ' + r.qs[0].run + ')'); } }
   // 5. the screen dump: a display RAM filled through the backdoor with a xorshift sequence, DIV 4, 13,824 bytes
   { const xs = (x) => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return x >>> 0; }; const ram = []; { let x = 12345; for (let a = 0; a < 16384; a++) { ram.push(x & 255); x = xs(x); } }
     const r = bench(bd.exe, ['BDFILL 12345', 'SET ff 0xC5', 'SET border 5', 'W 100000', 'EVDUMP', 'W 1800000', 'Q'], ['--div', '4']);

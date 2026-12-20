@@ -14,9 +14,9 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
   input [29:0] hzm, input [29:0] hzi, input [29:0] hzp, input lka, input lkb, input [13:0] lost_a, input [13:0] lost_b, input run, input [15:0] resets, input [19:0] secs, input [7:0] slip,
   output reg x_req, output reg [5:0] x_sel, output reg [13:0] x_arg, input x_ack, input [39:0] x_data,
   input dump_ev, input dump_ok, output tx, output idle);
-  reg [7:0] tmpl [0:511]; initial $readmemh(TEMPLATE, tmpl);
+  reg [7:0] tmpl [0:1023]; initial $readmemh(TEMPLATE, tmpl);
   reg [15:0] ftab [0:63]; initial $readmemh(FIELDS, ftab);
-  reg [8:0] pos = 9'd0; reg [7:0] tq = 8'd0; always @(posedge clk) tq <= tmpl[pos];
+  reg [9:0] pos = 10'd0; reg [7:0] tq = 8'd0; always @(posedge clk) tq <= tmpl[pos];
   localparam [255:0] SETS = "SET: clk set 0 0 28224k;clk save";
   localparam [4:0] IDLE=0, FETCH=1, FETCH2=2, DEC=3, DEC2=4, GETV=5, GETV2=6, WAITV=7, DD0=8, DD1=9, EMIT=10, SEND=11, SENDW=12, NEXT=13, SETL=14, ENDB=15,
                    DHDR=16, DH2=17, DH3=18, DHC=19, DB0=20, DBYTE=21, DB2=22, DB3=23, DBC=24, DBN=25, DEND=26;
@@ -39,6 +39,7 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
   always @(*) begin
     if (kind == 2'd0) ch = (di < 5'd10) ? 8'h30 + {4'd0, bcd[4*di +: 4]} : 8'h30;
     else if (kind == 2'd1) ch = (idx < 4'd10) ? hx(val[4*idx +: 4]) : 8'h30;
+    else if (kind == 2'd3) ch = val[8*idx +: 8];                                  // F7 kind s: character k is byte (chars - 1 - k) of the value, ASCII as it is
     else ch = val[0] ? ((k == 4'd0) ? "O" : (k == 4'd1) ? "K" : " ") : ((k == 4'd0) ? "B" : (k == 4'd1) ? "A" : "D");
   end
   wire [39:0] adj; genvar g; generate for (g = 0; g < 10; g = g + 1) begin : ad assign adj[4*g +: 4] = (dd[32 + 4*g +: 4] > 4'd4) ? dd[32 + 4*g +: 4] + 4'd3 : dd[32 + 4*g +: 4]; end endgenerate
@@ -58,7 +59,7 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
     if (e2 != ep) want_dump <= 1'b1;
     send <= 1'b0;
     case (st)
-      IDLE: if (go || want_rep) begin want_rep <= 1'b0; pos <= 9'd0; prevb <= 8'd0; k <= 4'd0; set_done <= 1'b0; st <= FETCH; end
+      IDLE: if (go || want_rep) begin want_rep <= 1'b0; pos <= 10'd0; prevb <= 8'd0; k <= 4'd0; set_done <= 1'b0; st <= FETCH; end
             else if (want_dump && dump_ok) begin want_dump <= 1'b0; hidx <= 5'd0; st <= DHDR; end
             else if (want_dump) want_dump <= 1'b0;
       FETCH: st <= FETCH2;
@@ -79,7 +80,7 @@ module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMP
       EMIT: begin out_b <= ch; ret <= NEXT; st <= SEND; end
       SEND: if (!busy && !send) begin send <= 1'b1; wt <= 4'd2; st <= SENDW; end
       SENDW: if (wt == 4'd0) st <= ret; else wt <= wt - 4'd1;
-      NEXT: begin prevb <= tq; pos <= pos + 9'd1; st <= FETCH; end
+      NEXT: begin prevb <= tq; pos <= pos + 10'd1; st <= FETCH; end
       SETL: begin out_b <= (sidx == 6'd32) ? 8'h0A : SETS[255 - 8*sidx -: 8]; sidx <= sidx + 6'd1; ret <= (sidx == 6'd32) ? DEC : SETL; st <= SEND; end
       ENDB: begin set_done <= 1'b0; st <= IDLE; end
       // the dump

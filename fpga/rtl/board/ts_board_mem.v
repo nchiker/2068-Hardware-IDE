@@ -22,7 +22,11 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   wire [7:0] rom_q, ram_q, boot_q; reg sel_ram = 1'b0, sel_boot = 1'b0;
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
   wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14];
+`ifdef RAM_BRAM
+  wire rd_b2 = 1'b0;                                                            // the --ram bram build has no bank 2 (F7 mid review: no loader, Classic only)
+`else
   wire rd_b2 = !ext_addr[16] && !boot_open && (is_exrom ? ex_sd : home_sd);
+`endif
   wire rd_sd = ext_addr[16] || rd_b2;
 `ifdef PLANT_ROMWR
   // planted fault (bench only): a write to a HOME address goes to bank 2 when home_sd is 1 (lock 3 of 2.4 off; ts_mem emits ext_wr for HOME under the same define)

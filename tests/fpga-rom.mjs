@@ -2,6 +2,8 @@
 //
 // map (Verilator, F7 part 3): the boot-mode map, the latch, the hand-over and the write guard of ts_romctl, ts_bootrom, ts_board_mem and ts_sdram_port; see the comment at the part.
 //
+// load (Verilator, F7 part 4): ts_keys feeding ts_romctl's serial route (frames 87, 88, 89, 8B) against the files; see the comment at the part.
+//
 // boot (Node): tests 1-10 of the brief's part 2, and 11 from the mid review (fpga/F7_MID_REVIEW.md): BANKS.BIN limits (card C6), the 2 s start-up and mount limit, an MBR starting EB.
 //
 // spi (Verilator, a few seconds): ts_spi (fpga/rtl/board/ts_spi.v) against a plain bit-level slave and against the SD card model (fpga/sim/spi/sd_card_model.h, written from the brief's section 3 and 4.1):
@@ -15,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'boot', 'map', 'map2', 'map3'];
+const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -288,6 +290,123 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
     }
   }
   console.log(part + ' ' + Math.round((Date.now() - t1) / 1000) + ' s');
+}
+
+
+if (part === 'load') {
+  // load (Verilator, fpga/sim/boot/load_top.v): tests 1-6 of the brief's part 4, with ts_keys at DIV 16 (GAP and the inter-frame gap scaled) and test 6 at the board's DIV 245. Bank 2 is an array in the bench (the SDRAM path of its writes
+  // is the unit fpga-board-sdram's); the reference is the files. Test 7 (mid review): the --ram bram build (LOADER 0) refuses every serial frame and ignores 8B.
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { writeTable } = await import('../fpga/gen-keys.mjs'); writeTable();
+  const { buildLoadBench, SCALED, BOARD } = await import('../fpga/sim/boot/load-build.mjs');
+  const L = await import('../tools/fpga-load.mjs');
+  const tb = Date.now();
+  const bs = await buildLoadBench(), bp = await buildLoadBench({ plant: 'PLANT_NOHOLD' }), bb = await buildLoadBench({ name: 'load-board', div: BOARD.div, gap: BOARD.gap }), bl0 = await buildLoadBench({ name: 'load-l0', loader: 0 });
+  console.log('load benches ' + [bs, bp, bb, bl0].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const rd = (f) => readFileSync(ROOT + 'roms/' + f), hex = (a) => Buffer.from(a).toString('hex').replace(/(..)/g, '$1 ').trim();
+  const sum16 = (b) => { let x = 0; for (const v of b) x = (x + v) & 0xFFFF; return x; };
+  const LV2 = [rd('leap-0.rom'), rd('leap-1.rom')], LN = [rd('leapnext-0.rom'), rd('leapnext-1.rom'), rd('leapnext-banks.bin')], CMD = rd('commands.bin');
+  let nrun = 0;
+  const bench = (b, lines) => { const n = ++nrun, f = RUN + 'load-' + n + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(b.exe, [f], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }); const qs = [], rs = [];
+    for (const l of r.stdout.split('\n')) { if (l.startsWith('st=')) { const o = {}; for (const w of l.split(' ')) { const [k, v] = w.split('='); o[k] = k === 'name' ? v : Number(v); } qs.push(o); } else if (l.startsWith('R ')) rs.push(Buffer.from(l.slice(2), 'hex')); }
+    return { status: r.status, qs, rs, out: r.stdout }; };
+  // a frame (bytes) on a pin, then the tool's gap: the frame's delivery time plus 4 ms (scaled with DIV), 'I' clocks after the 2 bit times of idle that B adds
+  const mk = (div) => { const gapClk = Math.round(0.004 * 28224000 * div / 245); return (pin, f, per = div) => ['B ' + pin + ' ' + per + ' ' + hex(f), 'I ' + gapClk]; };
+  const send = mk(SCALED.div);
+  const image = (t, data, pin = 0, skip = -1) => L.imageFrames(t, data, 255, true).flatMap((f, i) => (i === skip ? [] : send(pin, f)));
+  const start = (o, pin = 0) => send(pin, L.startFrame(o));
+  const eq = (name, got, want) => { if (!got || Buffer.compare(Buffer.from(got), Buffer.from(want)) !== 0) { let i = 0; while (got && i < want.length && got[i] === want[i]) i++; fail(name + ': bank 2 differs from the file, first at byte ' + i + ' (0x' + i.toString(16) + ')'); return false; } return true; };
+  let ok;
+  // 1. Leap V2 on pin 70
+  { const lines = [...image(1, LV2[0]), 'Q', ...image(2, LV2[1]), 'Q', ...start({ home: true, exrom: true, banks: 0, name: 'LEAPV2' }), 'I 40000', 'Q', 'R 0 16384', 'R 16384 8192'];
+    const r = bench(bs, lines); ok = r.status === 0 && r.qs.length === 3;
+    if (!ok) fail('1: bench exit ' + r.status + ', ' + r.qs.length + ' readings'); else {
+      const [a, b2, c] = r.qs;
+      if (a.imgt !== 1 || a.len !== 16384 || a.sum !== sum16(LV2[0]) || a.st !== 2) { ok = false; fail('1: HOME: type ' + a.imgt + ' LEN ' + a.len + ' SUM ' + a.sum + ' state ' + a.st + ', want 1, 16384, ' + sum16(LV2[0]) + ', HOLD'); }
+      if (b2.imgt !== 2 || b2.len !== 8192 || b2.sum !== sum16(LV2[1])) { ok = false; fail('1: EXROM: type ' + b2.imgt + ' LEN ' + b2.len + ' SUM ' + b2.sum + ', want 2, 8192, ' + sum16(LV2[1])); }
+      if (c.st !== 1 || c.src !== 2 || c.name !== 'LEAPV2__' || c.banks !== 0 || c.hs !== 1 || c.es !== 1 || c.open !== 0 || c.menu !== 0 || c.pulses !== 1 || Math.abs(c.pmax - 28224) > 2) { ok = false; fail('1: start: ' + JSON.stringify(c)); }
+      if (!eq('1: HOME', r.rs[0], LV2[0]) || !eq('1: EXROM', r.rs[1], LV2[1])) ok = false;
+      if (c.wgap < 8 || c.writes !== 24576) { ok = false; fail('1: bank-2 writes ' + c.writes + ' (want 24576), the closest two ' + c.wgap + ' clocks apart (want 8 or more)'); }
+      if (ok) console.log('1: Leap V2 on pin 70: bank 2 pages 0-2 equal the files (24,576 writes, never closer than ' + c.wgap + ' clocks); IMG H LEN 16384 SUM ' + a.sum.toString(16).toUpperCase() + ', IMG E LEN 8192 SUM ' + b2.sum.toString(16).toUpperCase() + '; start frame: RUN, src SERIAL, name LEAPV2, banks 0, one reset of ' + c.pmax + ' clocks');
+    } }
+  // 2. LeapNext's three files, then commands.bin alone
+  { const lines = [...image(1, LN[0]), ...image(2, LN[1]), ...image(3, LN[2]), 'Q', ...start({ home: true, exrom: true, banks: 7, name: 'LEAPNEXT' }), 'I 40000', 'Q', 'R 0 16384', 'R 16384 8192', 'R 65536 ' + LN[2].length,
+      ...image(3, CMD), 'Q', ...start({ home: false, exrom: false, banks: 5, name: 'CLASSICX' }), 'I 40000', 'Q', 'R 65536 ' + CMD.length];
+    const r = bench(bs, lines); ok = r.status === 0 && r.qs.length === 4 && r.rs.length === 4;
+    if (!ok) fail('2: bench exit ' + r.status + ', ' + r.qs.length + ' readings'); else {
+      const [a, c, d, e] = r.qs;
+      if (a.imgt !== 3 || a.len !== LN[2].length || a.sum !== sum16(LN[2])) { ok = false; fail('2: BANKS: type ' + a.imgt + ' LEN ' + a.len + ' SUM ' + a.sum + ', want 3, ' + LN[2].length + ', ' + sum16(LN[2])); }
+      if (c.banks !== 7 || c.name !== 'LEAPNEXT' || c.st !== 1 || c.hs !== 1 || c.es !== 1) { ok = false; fail('2: start LeapNext: ' + JSON.stringify(c)); }
+      if (d.len !== CMD.length || d.sum !== sum16(CMD)) { ok = false; fail('2: commands.bin: LEN ' + d.len + ' SUM ' + d.sum); }
+      if (e.banks !== 5 || e.hs !== 0 || e.es !== 0 || e.name !== 'CLASSICX' || e.st !== 1 || e.src !== 2) { ok = false; fail('2: start commands.bin: ' + JSON.stringify(e)); }
+      if (!eq('2: HOME', r.rs[0], LN[0]) || !eq('2: EXROM', r.rs[1], LN[1]) || !eq('2: BANKS', r.rs[2], LN[2]) || !eq('2: commands.bin', r.rs[3], CMD)) ok = false;
+      if (ok) console.log('2: LeapNext\'s three files equal in bank 2 at 0x0000, 0x4000, 0x10000 (LEN ' + a.len + ' of BANKS), start with banks 7; commands.bin as BANKS alone (' + CMD.length + ' bytes, pages 8-12): equal, start map 0, banks 5');
+    } }
+  // 3. faults: a bad sum, a byte past the end, frames outside HOLD, b = 249, m = 4; and 5. the planted fault in the same lines
+  const fl3 = () => {
+    const f1 = L.imageFrames(1, LV2[0]); const bad = [...f1[1]]; bad[bad.length - 1] ^= 1;
+    const big = Buffer.concat([LV2[0], Buffer.from([0x55])]);                             // 16,385 bytes to HOME
+    const f88 = L.frame88([1, 2, 3]);
+    return ['Q', ...send(0, f1[0]), ...send(0, bad), 'Q', ...send(0, f1[1]), 'Q',
+      ...image(1, big), 'Q',
+      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(4, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
+      ...start({ home: true, exrom: false, banks: 0, name: 'GOOD' }), 'I 40000', 'Q', ...send(0, f88), 'Q', ...send(0, L.frame89(0, 0, 'LATE')), 'Q', 'R 0 4'];
+  };
+  { const r = bench(bs, fl3()); ok = r.status === 0 && r.qs.length === 10;
+    if (!ok) fail('3: bench exit ' + r.status + ', ' + r.qs.length + ' readings'); else {
+      const q = r.qs; const c = (cond, m) => { if (!cond) { ok = false; fail('3: ' + m); } };
+      c(q[0].ierr === 0, 'initial IERR'); c(q[1].ierr === 1 && q[1].len === 0 && q[1].terr === 0 && q[1].st === 2, 'a bad sum: IERR ' + q[1].ierr + ' LEN ' + q[1].len + ' TERR ' + q[1].terr);
+      c(q[2].ierr === 1 && q[2].len === 255 && q[2].sum === sum16(LV2[0].subarray(0, 255)), 'the resend: LEN ' + q[2].len + ' SUM ' + q[2].sum + ' IERR ' + q[2].ierr);
+      c(q[3].len === 16384 && q[3].ierr === 1 && q[3].sum === sum16(LV2[0]), '16,385 bytes to HOME: LEN ' + q[3].len + ' IERR ' + q[3].ierr + ' (want 16384 and 1; an 87 clears the counter, IERR too)');
+      c(q[4].ierr === 2 && q[4].st === 2 && q[4].banks === 0, 'an 89 with b = 249: IERR ' + q[4].ierr + ' state ' + q[4].st + ' banks ' + q[4].banks);
+      c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 4: IERR ' + q[5].ierr + ' state ' + q[5].st);
+      c(q[6].ierr === 4 && q[6].st === 2, 'an 89 with n = 9: IERR ' + q[6].ierr + ' state ' + q[6].st);
+      c(q[7].st === 1 && q[7].name === 'GOOD____' && q[7].ierr === 4, 'a good start after the refusals: ' + JSON.stringify(q[7]));
+      c(q[8].ierr === 5 && q[9].ierr === 6 && q[9].st === 1 && q[9].name === 'GOOD____' && q[9].len === q[7].len && q[9].writes === q[7].writes, 'frames 88 and 89 outside HOLD: IERR ' + q[8].ierr + ' and ' + q[9].ierr + ' (want 5, 6), state ' + q[9].st + ' name ' + q[9].name + ', writes ' + q[7].writes + ' -> ' + q[9].writes);
+      if (ok) console.log('3: a bad sum counts IERR and not TAPE ERR (LEN unchanged, the resend makes it right); 16,385 bytes to HOME: LEN 16384, IERR + 1; an 89 with b 249, with m 4 and with n 9, then frames 88 and 89 outside HOLD: each refused, IERR + 1, state unchanged');
+    } }
+  // 4. 8B from RUN and from HOLD; the same on pin 71; P71 and E71
+  { const lines = [...send(0, L.frame87(1)), 'Q', ...send(0, L.frame8B()), 'I 40000', 'Q',                                        // from HOLD
+      ...send(0, L.frame87(1)), ...start({ home: true, exrom: false, banks: 3, name: 'AB' }), 'I 40000', 'Q', ...send(0, L.frame8B()), 'I 40000', 'Q',      // from RUN
+      ...send(1, L.frame87(2)), 'Q', ...send(1, L.frame8B()), 'I 40000', 'Q',                                                    // pin 71 from HOLD
+      ...send(1, L.frame87(1)), ...start({ home: true, exrom: true, banks: 1, name: 'CD' }, 1), 'I 40000', 'Q', ...send(1, L.frame8B()), 'I 40000', 'Q',     // pin 71 from RUN
+      'MENU', 'I 40000', 'Q',
+      'B 1 ' + SCALED.div + ' 57 ab 01 00 00 04 00 00 00 00 00', 'I 3000', 'B 1 ' + SCALED.div + ' 57 ab 7e', 'I 3000', 'B 0 ' + SCALED.div + ' 57 ab 01 00 00 05 00 00 00 00 00', 'I 3000', 'B 0 ' + SCALED.div + ' 57 ab 7e', 'I 3000', 'Q'];
+    const r = bench(bs, lines); ok = r.status === 0 && r.qs.length === 10;
+    if (!ok) fail('4: bench exit ' + r.status + ', ' + r.qs.length + ' readings'); else {
+      const q = r.qs; const c = (cond, m) => { if (!cond) { ok = false; fail('4: ' + m); } };
+      const menu = (x, label) => c(x.st === 0 && x.menu === 1 && x.hs === 0 && x.es === 0 && x.banks === 0 && x.name === '________' && x.open === 1 && x.pulses === 1 && Math.abs(x.pmax - 28224) <= 2, label + ': ' + JSON.stringify(x));
+      c(q[0].st === 2 && q[0].imgt === 1, 'HOLD entered'); menu(q[1], '8B from HOLD'); c(q[2].st === 1, 'RUN reached'); menu(q[3], '8B from RUN'); c(q[4].st === 2, 'pin 71 HOLD'); menu(q[5], '8B on pin 71 from HOLD'); c(q[6].st === 1, 'pin 71 start'); menu(q[7], '8B on pin 71 from RUN'); menu(q[8], 'the S1 menu event');
+      const l = q[9]; c(l.p71 === 1 && l.hid === 2 && l.e71 === 1 && l.err === 2, 'P71 ' + l.p71 + ' HID ' + l.hid + ' E71 ' + l.e71 + ' ERR ' + l.err + ' (want 1, 2, 1, 2: pin 71 counts in both, pin 70 in the shared ones only)');
+      if (ok) console.log('4: 8B from RUN and from HOLD (either pin) and the S1 menu event: BOOT, map and banks cleared, name blank, menu_asked 1, latch open, one 1 ms reset; pin 71\'s keyboard frames and dropped frames count in P71 and E71 (and in the shared HID and ERR)');
+    } }
+  // 5. planted: one 88 frame of BANKS dropped (no resend); PLANT_NOHOLD
+  { const lines = [...image(3, LN[2], 0, 9), 'Q', 'R 65536 ' + LN[2].length];                       // frame 9 of the list is the 9th 88 frame (index 0 is the 87)
+    const r = bench(bs, lines); const got = r.rs[0]; let i = 0; while (got && i < LN[2].length && got[i] === LN[2][i]) i++;
+    const want = 8 * 255; const named = got && i === want; console.log('5: planted: one 88 frame of BANKS dropped: LEN ' + (r.qs[0]?.len) + ', the bank-2 compare names byte ' + i + ' (0x' + i.toString(16) + ') ' + (named ? '(the first byte of the dropped frame: found)' : '(NOT as expected, want ' + want + ')')); if (!named || r.qs[0].len === LN[2].length) fail('5: the dropped frame was not found by the compare'); }
+  { const r = bench(bp, fl3()); const q = r.qs; const hit = r.status !== 0 || q.length !== 10 || q[4].ierr !== 2 || q[5].ierr !== 3 || q[9].ierr !== 6 || q[9].st !== 1 || q[9].writes !== q[7].writes;
+    console.log('5: planted: PLANT_NOHOLD (88 and 89 taken outside HOLD): test 3\'s refusal check ' + (hit ? 'fails (found)' : 'still passes (NOT FOUND)')); if (!hit) fail('5: PLANT_NOHOLD was not found by test 3'); }
+  // 6. at the board's DIV 245
+  { const sb = mk(BOARD.div); const d1 = Array.from({ length: 255 }, (_, i) => (i * 7 + 3) & 255), d2 = Array.from({ length: 255 }, (_, i) => (i * 13 + 5) & 255), bad = L.frame88(d2); bad[bad.length - 1] ^= 1;
+    const lines = [...sb(0, L.frame87(1)), ...sb(0, L.frame88(d1)), ...sb(0, L.frame88(d2)), 'Q', ...sb(0, bad), 'Q', ...sb(0, L.frame87(5)), 'Q', ...sb(1, L.frame87(5)), 'Q', 'R 0 510'];
+    const r = bench(bb, lines); ok = r.status === 0 && r.qs.length === 4;
+    if (!ok) fail('6: bench exit ' + r.status + ', ' + r.qs.length + ' readings'); else {
+      const q = r.qs; const c = (cond, m) => { if (!cond) { ok = false; fail('6: ' + m); } };
+      c(q[0].len === 510 && q[0].sum === sum16(Buffer.from([...d1, ...d2])) && q[0].ierr === 0, 'two 88 frames: LEN ' + q[0].len + ' SUM ' + q[0].sum);
+      c(q[1].ierr === 1 && q[1].len === 765 - 255 + 0 + (q[1].len - 510) && q[1].terr === 0, 'bad sum: IERR ' + q[1].ierr + ' TERR ' + q[1].terr); c(q[1].len === 510, 'bad sum: LEN ' + q[1].len);
+      c(q[2].err === q[1].err + 1 && q[2].e71 === 0, '87 with t 5 on pin 70: ERR ' + q[1].err + ' -> ' + q[2].err + ' E71 ' + q[2].e71); c(q[3].err === q[2].err + 1 && q[3].e71 === 1, '87 with t 5 on pin 71: ERR ' + q[3].err + ' E71 ' + q[3].e71);
+      c(r.rs[0] && Buffer.compare(r.rs[0], Buffer.from([...d1, ...d2])) === 0, 'bank 2 bytes');
+      if (ok) console.log('6: at DIV 245: one 87 and two 88 frames of 255 bytes with the tool\'s gap: LEN 510 and SUM right; a bad-sum 88 counts IERR and not TAPE ERR; an 87 with t = 5 counts ERR (and E71 on pin 71)');
+    } }
+  // 7. the --ram bram build: LOADER 0
+  { const lines = ['Q', ...send(0, L.frame87(1)), 'Q', ...send(0, L.frame88([1, 2, 3])), 'Q', ...send(0, L.frame89(0, 0, 'X')), 'Q', ...send(0, L.frame8B()), 'I 40000', 'Q', 'MENU', 'I 40000', 'Q', 'R 0 4'];
+    const r = bench(bl0, lines); ok = r.status === 0 && r.qs.length === 6;
+    if (!ok) fail('7: bench exit ' + r.status); else { const q = r.qs, c = (cond, m) => { if (!cond) { ok = false; fail('7: ' + m); } };
+      c(q[1].st === 0 && q[1].ierr === 1 && q[2].ierr === 2 && q[3].ierr === 3 && q[3].st === 0 && q.every((x) => x.writes === 0), 'LOADER 0: each of 87, 88, 89 refused and counted, state BOOT, no write: ' + q.map((x) => x.st + '/' + x.ierr + '/' + x.writes).join(' '));
+      c(q[4].menu === 0 && q[4].pulses === 0 && q[5].menu === 0 && q[5].pulses === 0 && q[5].ierr === 3, '8B and the S1 menu ignored: menu_asked ' + q[4].menu + ' pulses ' + q[4].pulses + '/' + q[5].pulses);
+      if (ok) console.log('7: LOADER 0 (the --ram bram build): 87, 88 and 89 refused and counted in IERR (3), no HOLD, no write; 8B and the S1 menu event do nothing'); } }
+  console.log('load ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
 console.log(failed ? 'FAILED: ' + failed : 'PASS');

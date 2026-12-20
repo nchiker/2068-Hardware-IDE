@@ -20,8 +20,10 @@
 // F7: the boot loader. The default build starts in boot mode (BOOT0 1); the --ram bram build (NO_LOADER) is the bring-up fallback: no loader, Classic from the start.
 `ifdef NO_LOADER
 `define TS_BOOT0 0
+`define TS_LOADER 0
 `else
 `define TS_BOOT0 1
+`define TS_LOADER 1
 `endif
 `ifdef STATIC_PHASE
 `define PLLA_DA_EN "false"
@@ -58,20 +60,21 @@ module ts_top(input clk27, input clk_ms,
   CLKDIV #(.DIV_MODE("5")) u_div(.CLKOUT(clk_pix), .HCLKIN(clk_ser), .RESETN(lock_b), .CALIB(1'b0));
 
   // ---- the crystal's side: clock check, run, S1, counters of the report
-  wire run27, chk_valid, chk_ok, led_bad, s1_rst, gate, rd27, start27, now_a, now_b, chk_pulse, mrst_s; wire [29:0] hz_m, hz_i, hz_p; wire [13:0] lost_a, lost_b; wire [15:0] resets; wire [19:0] secs;
+  wire run27, chk_valid, chk_ok, led_bad, s1_rst, s1_menu, gate, rd27, start27, now_a, now_b, chk_pulse, mrst_s; wire [29:0] hz_m, hz_i, hz_p; wire [13:0] lost_a, lost_b; wire [15:0] resets; wire [19:0] secs;
   reg mrst = 1'b1;
   ts_board_rst u_rst(.clk27(clk27), .lock_a(lock_a), .lock_b(lock_b), .clk_ms(clk_ms), .clk_mach(clk_mach), .clk_pix(clk_pix), .s1(btn_s1), .mrst_m(mrst),
-    .run(run27), .chk_valid(chk_valid), .chk_ok(chk_ok), .led_bad(led_bad), .s1_rst(s1_rst), .hz_m(hz_m), .hz_i(hz_i), .hz_p(hz_p), .gate(gate), .rd(rd27), .start(start27),
+    .run(run27), .chk_valid(chk_valid), .chk_ok(chk_ok), .led_bad(led_bad), .s1_rst(s1_rst), .s1_menu(s1_menu), .hz_m(hz_m), .hz_i(hz_i), .hz_p(hz_p), .gate(gate), .rd(rd27), .start(start27),
     .lost_a(lost_a), .lost_b(lost_b), .now_a(now_a), .now_b(now_b), .resets(resets), .secs(secs), .chk_pulse(chk_pulse), .mrst_s(mrst_s));
   // ---- into clk_mach: run and the S1 reset through two registers; the machine's hold
-  reg [1:0] run_m = 2'b00, s1_m = 2'b00; wire ready_m, dev_rst, rst_pulse;
-  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; s1_m <= {s1_m[0], s1_rst}; mrst <= !(run_m[1] && ready_m) || s1_m[1] || dev_rst || rst_pulse; end
+  reg [1:0] run_m = 2'b00, s1_m = 2'b00, menu_m = 2'b00; wire ready_m, dev_rst, rst_pulse; wire [1:0] rc_st;
+  always @(posedge clk_mach) begin run_m <= {run_m[0], run27}; s1_m <= {s1_m[0], s1_rst}; menu_m <= {menu_m[0], s1_menu}; mrst <= !(run_m[1] && ready_m) || s1_m[1] || dev_rst || rst_pulse || rc_st == 2'd2; end
   wire rst_sd_n = run_m[1];
 
   // ---- the keys
-  wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
+  wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready, dev_menu, dev_sel, img_valid, img_first, img_ready, img_bad; wire [1:0] sel_t, img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
   ts_keys #(.SECOND(`TS_SECOND)) u_keys(.clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
-    .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt));
+    .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
+    .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
 
   // ---- the machine
@@ -84,8 +87,8 @@ module ts_top(input clk27, input clk_ms,
     .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q));
   // ---- F7: the ROM controller (the boot ports, the map, the latch, the bank-2 writer, the SD card's SPI master); its registers are not reset by mrst
-  wire [1:0] rc_st, rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
-  ts_romctl #(.BOOT0(`TS_BOOT0)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q), .menu_ev(1'b0),
+  wire [1:0] rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
+  ts_romctl #(.BOOT0(`TS_BOOT0), .LOADER(`TS_LOADER)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q), .menu_ev(menu_m[1] | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .ibad(img_bad),
     .st(rc_st), .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
@@ -136,11 +139,11 @@ module ts_top(input clk27, input clk_ms,
   ts_readback #(.GIT(`TS_GIT), .LEAN(`TS_LEAN)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
     .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
     .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(`TS_LEAN ? 16'd0 : late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(`TS_LEAN ? 16'd0 : hid_cnt), .err_cnt(`TS_LEAN ? 8'd0 : err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
-    .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LEAN ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
+    .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LEAN ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .mrst_m(mrst), .rc_name(rc_name), .rc_src(rc_src), .rc_banks(rc_banks), .rc_st(rc_st), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err), .p71_cnt(`TS_LEAN ? 16'd0 : hid1_cnt), .e71_cnt(`TS_LEAN ? 8'd0 : err1_cnt), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
     .tx(uart_tx), .idle());
 
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
   reg [5:0] fcnt = 6'd0; always @(posedge clk_mach) if (frame_start) fcnt <= fcnt + 6'd1;
   assign O_led = ~{ready_m, fcnt[5], led_bad, run27};
-  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21], rc_st, rc_src, menu_asked, rc_banks, rc_name, img_err, img_t, img_len, img_sum};
+  wire unused = &{1'b0, dbg_rd_load, dbg_slot, dbg_slot_lost, rd27, start27, dev_dump, pos_hc[0], smp_o[0], lb_we, lb_re, mk_pulse, lb_wa[0], lb_ra[0], tape_len[21], menu_asked};
 endmodule

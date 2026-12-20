@@ -32,7 +32,7 @@ static int evd = 0; static std::vector<uint8_t> rxall; static FILE* outf = nullp
 static int div_ = 234;
 // uart decoder
 static int rx_state = 0, rx_cnt = 0, rx_bit = 0, rx_prev = 1; static uint8_t rx_sh = 0;
-static long s1pulses = 0, s1len = 0, s1max = 0, first_run = -1; static int s1prev = 0;
+static long menupulses = 0; static int menuprev = 0; static long s1pulses = 0, s1len = 0, s1max = 0, first_run = -1; static int s1prev = 0;
 static int bd_pending = 0; static std::vector<std::pair<int,int>> bdq; static size_t bdi = 0;
 
 static void setclk(Clk& c) { c.next = now + 0.5e9 / c.hz; }
@@ -48,6 +48,7 @@ static void rise27() {
     }
   }
   rx_prev = tx;
+  { int mm = m->s1_menu; if (mm && !menuprev) menupulses++; menuprev = mm; }
   int s = m->s1_rst; if (s && !s1prev) { s1pulses++; s1len = 0; } if (s) { s1len++; if (s1len > s1max) s1max = s1len; } s1prev = s;
   if (first_run < 0 && m->run) first_run = n27;
 }
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
   for (int i = 2; i < argc; i++) { if (!strcmp(argv[i], "--div")) div_ = atoi(argv[++i]); else if (!strcmp(argv[i], "--out")) outf = fopen(argv[++i], "wb"); }
   m = new Vreport_top; m->lock_a = 1; m->lock_b = 1; m->s1 = 0; m->mrst_in = 0; m->slip = 0; m->pix_valid = 0; m->pix_line = 0; m->pix_col = 0; m->pix_c = 0; m->frame_start = 0; m->m1_addr = 0;
   m->cnt_rd = m->cnt_wr = m->cnt_ref = 0; m->hd_smp = m->hd_acr = 0; m->hd_ur = m->hd_ov = 0; m->gap_max = 0; m->late_cnt = 0; m->keys_n = 0xFFFFFFFFFFULL; m->hid_cnt = 0; m->err_cnt = 0; m->frame_tick = 0; m->peak = 0;
-  m->tape_len = 0; m->tape_sum = 0; m->tape_err = 0; m->tape_play = 0; m->ff = 0; m->border = 0; m->ev_dump = 0; m->bd_we = 0; m->bd_addr = 0; m->bd_din = 0;
+  m->tape_len = 0; m->tape_sum = 0; m->tape_err = 0; m->tape_play = 0; m->ff = 0; m->border = 0; m->ev_dump = 0; m->rc_name = 0x2020202020202020ULL; m->rc_src = 0; m->rc_banks = 0; m->rc_st = 0; m->img_t = 0; m->img_len = 0; m->img_sum = 0; m->img_err = 0; m->p71_cnt = 0; m->e71_cnt = 0; m->bd_we = 0; m->bd_addr = 0; m->bd_din = 0;
   m->clk27 = m->clk_mach = m->clk_ms = m->clk_pix = 0; m->eval();
   setclk(c27); setclk(cm); setclk(cs); setclk(cp);
   std::ifstream f(argv[1]); std::string line;
@@ -88,7 +89,7 @@ int main(int argc, char** argv) {
       std::string n, v; is >> n >> v; uint64_t x = strtoull(v.c_str(), nullptr, 0);
       if (n == "slip") m->slip = x; else if (n == "hd_ur") m->hd_ur = x; else if (n == "hd_ov") m->hd_ov = x; else if (n == "m1_addr") m->m1_addr = x; else if (n == "late_cnt") m->late_cnt = x; else if (n == "gap_max") m->gap_max = x; else if (n == "hid_cnt") m->hid_cnt = x;
       else if (n == "err_cnt") m->err_cnt = x; else if (n == "peak") m->peak = x; else if (n == "tape_len") m->tape_len = x; else if (n == "tape_sum") m->tape_sum = x; else if (n == "tape_err") m->tape_err = x;
-      else if (n == "tape_play") m->tape_play = x; else if (n == "ff") m->ff = x; else if (n == "border") m->border = x; else if (n == "keys_n") m->keys_n = x; else { printf("unknown SET %s\n", n.c_str()); return 2; }
+      else if (n == "tape_play") m->tape_play = x; else if (n == "ff") m->ff = x; else if (n == "border") m->border = x; else if (n == "keys_n") m->keys_n = x; else if (n == "rc_name") m->rc_name = x; else if (n == "rc_src") m->rc_src = x; else if (n == "rc_banks") m->rc_banks = x; else if (n == "rc_st") m->rc_st = x; else if (n == "img_t") m->img_t = x; else if (n == "img_len") m->img_len = x; else if (n == "img_sum") m->img_sum = x; else if (n == "img_err") m->img_err = x; else if (n == "p71_cnt") m->p71_cnt = x; else if (n == "e71_cnt") m->e71_cnt = x; else { printf("unknown SET %s\n", n.c_str()); return 2; }
     }
     else if (cmd == "RATE") { std::string n; uint32_t v; is >> n >> v; if (n == "cnt_rd") rate_rd = v; else if (n == "cnt_wr") rate_wr = v; else if (n == "hd_smp") rate_hs = v; else if (n == "hd_acr") rate_ha = v; else rate_ref = v; }
     else if (cmd == "FT") { is >> ft; } else if (cmd == "FS") { is >> fs; }
@@ -96,8 +97,8 @@ int main(int argc, char** argv) {
     else if (cmd == "BD") { int a, v; is >> a >> v; bdq.push_back({a, v}); }
     else if (cmd == "BDFILL") { uint32_t x; is >> x; for (int a = 0; a < 16384; a++) { bdq.push_back({a, (int)(x & 255)}); x ^= x << 13; x ^= x >> 17; x ^= x << 5; } }
     else if (cmd == "W") { long n; is >> n; runclk(n); }
-    else if (cmd == "Q") printf("Q run=%d chk_valid=%d chk_ok=%d led_bad=%d hz_m=%u hz_i=%u hz_p=%u lost_a=%u lost_b=%u resets=%u secs=%u idle=%d s1pulses=%ld s1max=%ld first_run=%ld bytes=%zu\n",
-      (int)m->run, (int)m->chk_valid, (int)m->chk_ok, (int)m->led_bad, (unsigned)m->hz_m, (unsigned)m->hz_i, (unsigned)m->hz_p, (unsigned)m->lost_a, (unsigned)m->lost_b, (unsigned)m->resets, (unsigned)m->secs, (int)m->idle, s1pulses, s1max, first_run, rxall.size());
+    else if (cmd == "Q") printf("Q run=%d chk_valid=%d chk_ok=%d led_bad=%d hz_m=%u hz_i=%u hz_p=%u lost_a=%u lost_b=%u resets=%u secs=%u idle=%d s1pulses=%ld s1max=%ld menu=%ld first_run=%ld bytes=%zu\n",
+      (int)m->run, (int)m->chk_valid, (int)m->chk_ok, (int)m->led_bad, (unsigned)m->hz_m, (unsigned)m->hz_i, (unsigned)m->hz_p, (unsigned)m->lost_a, (unsigned)m->lost_b, (unsigned)m->resets, (unsigned)m->secs, (int)m->idle, s1pulses, s1max, menupulses, first_run, rxall.size());
   }
   if (outf) fclose(outf);
   delete m; return 0;

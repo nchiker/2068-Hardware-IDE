@@ -1,15 +1,21 @@
 // Ours (F7 part 3), MIT. The ROM controller of F7_BRIEF.md 2.1, 2.2 and 2.4 (F-59, F-60, F-62): the states BOOT / RUN / HOLD, the one-way latch, the ROM map, the banks and name registers, the boot ports
 // ($C1-$CF, decoded on the low byte only while BOOT), the SPI master, the bank-2 writer with its image counter, and the 1 ms reset pulse. clk_mach only.
 // Its registers are never reset by the machine's reset (mrst): they change only by power-on (the initial values), the menu event, the hand-over and the boot ports (2.1). mrst resets ts_spi.
-// Part 3 builds BOOT and RUN; HOLD, the serial frames and their bank-2 writer come in part 4 (the state and the `src` code 2 exist now).
+// Part 4 adds HOLD and the serial route (2.6): frame 87 (sel_ev, sel_t) enters HOLD, clears the image counter and sets the bank-2 address; the bytes of frames 88 and 89 (img_valid, img_byte, img_dst, img_first, img_ready) are
+// written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 248); every refusal
+// of a well-formed frame counts once in img_err (also ibad, a bad sum, from the frame parser). menu_ev (S1 long press, frame 8B) opens the latch from any state. LOADER = 0 (the --ram bram build): no menu, no HOLD, every serial frame
+// refused and counted. The machine is held in reset by the top while st is HOLD.
 // Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter (read FIT0),
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
 // FPGA: about 150 registers (name 64, address 24, image counter 21 + 16 + 8, banks 8, state, map, reset counter 15) and a small decoder; guess 210 to 350 cells with the SPI master (measured: budget-by-module.md).
-module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224)(
+module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1)(
   input clk, input mrst,
   input io_wr, input [7:0] io_addr, input [7:0] io_wdata, output xio_sel, output [7:0] xio_q,
-  input menu_ev,                                           // S1 held 2 s, or developer frame 8B (part 4): open the latch, menu_asked 1, a 1 ms reset
+  input menu_ev,                                           // S1 held 2 s, or developer frame 8B: open the latch, menu_asked 1, a 1 ms reset
+  input sel_ev, input [1:0] sel_t,                         // frame 87: image select (t 1 HOME, 2 EXROM, 3 BANKS), enters HOLD
+  input img_valid, input [7:0] img_byte, input [1:0] img_dst, input img_first, output img_ready,      // the bytes of frames 88 (dst 1) and 89 (dst 2)
+  input ibad,                                              // a bad sum of an 88 or 89 frame (or an 89 whose n is not 10): counted in img_err
   output [1:0] st, output boot_open, output home_sd, output ex_sd, output [7:0] banks, output [63:0] name, output [1:0] src, output menu_asked,
   output rst_pulse,
   output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
@@ -46,7 +52,20 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
   // ---- the bank-2 writer: the CPU write path of the SDRAM port, one strobe a $CF write
-  assign w2_wr = w_cf; assign w2_addr = wa[20:0]; assign w2_data = io_wdata;
+  // the serial route's byte (frame 88): taken when img_ready; written at wa when HOLD and not past the image's end
+  reg inc, refused, first_b; reg [3:0] ix;
+  reg [2:0] hg = 3'd0; reg rf = 1'b0, ok89 = 1'b0; reg [3:0] si = 4'd0; reg [1:0] tm = 2'd0; reg [7:0] bq = 8'd0;
+  wire chok = img_byte >= 8'h20 && img_byte <= 8'h5F;
+  assign img_ready = (hg == 3'd0);
+  wire take = img_valid && img_ready;
+`ifdef PLANT_NOHOLD
+  wire in_hold = LOADER != 0;                               // planted fault (bench only): frames 88 and 89 are taken in every state (lock 2 of 2.4 off)
+`else
+  wire in_hold = LOADER != 0 && stq == S_HOLD;
+`endif
+  wire past = (it == 2'd1 && wa[14]) || (it == 2'd2 && wa[14] && wa[13]) || (it == 2'd3 && wa[21]);
+  wire ser_wr = take && img_dst == 2'd1 && in_hold && !past;
+  assign w2_wr = w_cf || ser_wr; assign w2_addr = wa[20:0]; assign w2_data = ser_wr ? img_byte : io_wdata;
 
   wire hand = w_c5 && io_wdata == 8'hA5, clr = w_c5 && io_wdata == 8'hC0;
   always @(posedge clk) begin
@@ -68,7 +87,36 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
 `endif
       ma <= 1'b0; sr <= (hs || es || bk != 8'd0) ? SRC_SD : SRC_BRAM; pc <= PULSE;
     end
-    if (menu_ev) begin                                       // from any state: the power-on values, menu_asked 1, a 1 ms reset
+    // ---- the serial route
+    if (hg != 3'd0) hg <= hg - 3'd1;
+    begin
+      inc = ibad; refused = 1'b0; first_b = img_first; ix = img_first ? 4'd0 : si;
+      if (sel_ev) begin
+        if (LOADER != 0) begin stq <= S_HOLD; it <= sel_t; wa <= (sel_t == 2'd1) ? 24'h000000 : (sel_t == 2'd2) ? 24'h004000 : 24'h010000; il <= 21'd0; is <= 16'd0; ie <= 8'd0; inc = 1'b0; end
+        else inc = 1'b1;
+      end
+      if (take) begin
+        if (img_dst == 2'd1) begin
+          if (ser_wr) begin
+            wa <= wa + 24'd1; hg <= 3'd7;
+            if (il != 21'h1FFFFF) il <= il + 21'd1;
+            is <= is + {8'd0, img_byte};
+          end else refused = 1'b1;
+          if (refused && (first_b || !rf)) inc = 1'b1;
+          rf <= first_b ? refused : (rf || refused);
+        end else begin                                         // frame 89: m, b, the 8 name bytes
+          si <= ix + 4'd1;
+          case (ix)
+            4'd0: begin ok89 <= in_hold && img_byte[7:2] == 6'd0; tm <= img_byte[1:0]; if (!(in_hold && img_byte[7:2] == 6'd0)) inc = 1'b1; end
+            4'd1: if (ok89) begin if (img_byte <= 8'd248) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
+            4'd9: if (ok89 && chok) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; ma <= 1'b0; pc <= PULSE; end
+            default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) begin if (chok) nm <= {nm[55:0], img_byte}; else begin ok89 <= 1'b0; inc = 1'b1; end end
+          endcase
+        end
+      end
+      if (inc && ie != 8'hFF) ie <= ie + 8'd1;
+    end
+    if (menu_ev && LOADER != 0) begin                          // from any state: the power-on values, menu_asked 1, a 1 ms reset
       stq <= S_BOOT; hs <= 1'b0; es <= 1'b0; bk <= 8'd0; nm <= 64'h2020202020202020; sr <= SRC_BRAM; ma <= 1'b1;
       wa <= 24'd0; it <= 2'd0; il <= 21'd0; is <= 16'd0; ie <= 8'd0; pc <= PULSE;
     end

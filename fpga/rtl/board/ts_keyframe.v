@@ -3,21 +3,22 @@
 // [16 + 8k +: 8]), held until the next keyboard frame; 81 machine reset, 83 clear the tape, 84 play, 85 stop, 86 screen dump: one clock pulse each (ev_*); 82 n d1..dn s (n 1 to 255, s = the sum of d1..dn mod 256):
 // the bytes are held in a block RAM until the sum is checked; a good sum delivers them in order at the tape port (tape_valid with tape_byte, one byte taken when tape_ready is high), a bad sum drops them and
 // pulses tape_err. Any other byte between frames is ignored. A gap of more than GAP clocks (2 ms: 56,448) between two bytes of a frame, a framing error, an unknown type or n = 0 drops the frame: err pulses and
-// the parser waits for 57 again. Each pin has its own parser and buffer, so a frame is never mixed across pins. FPGA: a state machine, a 256 x 8 block RAM, a gap counter. Guess 90 cells, 1 block RAM.
+// the parser waits for 57 again. F7 (2.6, 4.2) adds 87 t (image select: ev_sel with sel_t, t 1-3, else a frame-level fault), 88 n d1..dn s and 89 n d1..dn s (the same buffered, summed form as 82: delivered on the byte port with dst 1 or 2; a bad sum or an 89 whose n is not 10
+// pulses ibad, not tape_err) and 8B (ev_menu). dfirst marks the first byte of a delivery. Each pin has its own parser and buffer, so a frame is never mixed across pins. FPGA: a state machine, a 256 x 8 block RAM, a gap counter. Guess 90 cells, 1 block RAM.
 module ts_keyframe #(parameter GAP = 56448)(
   input clk, input in_valid, input [7:0] in_data, input in_ferr,
   output reg kb_pulse, output reg [63:0] kb_frame,
-  output reg ev_rst, output reg ev_clr, output reg ev_play, output reg ev_stop, output reg ev_dump,
-  output reg tape_valid, output [7:0] tape_byte, input tape_ready,
+  output reg ev_rst, output reg ev_clr, output reg ev_play, output reg ev_stop, output reg ev_dump, output reg ev_menu, output reg ev_sel, output reg [1:0] sel_t,
+  output reg tape_valid, output [7:0] tape_byte, input tape_ready, output reg [1:0] dst, output dfirst, output reg ibad,
   output reg err, output reg tape_err);
-  localparam [2:0] S57 = 3'd0, SAB = 3'd1, STY = 3'd2, SKB = 3'd3, SN = 3'd4, SD = 3'd5, SSUM = 3'd6, SDEL = 3'd7;
-  reg [2:0] st = S57; reg [3:0] k = 4'd0; reg [7:0] n = 8'd0, i = 8'd0, sum = 8'd0; reg [16:0] gap = 17'd0; reg [8:0] di = 9'd0; reg dph = 1'b0;
+  localparam [3:0] S57 = 4'd0, SAB = 4'd1, STY = 4'd2, SKB = 4'd3, SN = 4'd4, SD = 4'd5, SSUM = 4'd6, SDEL = 4'd7, S87 = 4'd8;
+  reg [3:0] st = S57; reg [1:0] ty = 2'd0; reg [3:0] k = 4'd0; reg [7:0] n = 8'd0, i = 8'd0, sum = 8'd0; reg [16:0] gap = 17'd0; reg [8:0] di = 9'd0; reg dph = 1'b0;
   (* syn_ramstyle = "block_ram" *) reg [7:0] tb [0:255]; reg [7:0] rdq = 8'd0;
-  assign tape_byte = rdq;
-  initial begin kb_pulse = 1'b0; kb_frame = 64'd0; ev_rst = 1'b0; ev_clr = 1'b0; ev_play = 1'b0; ev_stop = 1'b0; ev_dump = 1'b0; tape_valid = 1'b0; err = 1'b0; tape_err = 1'b0; end
+  assign tape_byte = rdq; assign dfirst = (di[7:0] == 8'd0);
+  initial begin kb_pulse = 1'b0; kb_frame = 64'd0; ev_rst = 1'b0; ev_clr = 1'b0; ev_play = 1'b0; ev_stop = 1'b0; ev_dump = 1'b0; ev_menu = 1'b0; ev_sel = 1'b0; sel_t = 2'd0; dst = 2'd0; ibad = 1'b0; tape_valid = 1'b0; err = 1'b0; tape_err = 1'b0; end
   always @(posedge clk) begin
     rdq <= tb[di[7:0]];
-    kb_pulse <= 1'b0; ev_rst <= 1'b0; ev_clr <= 1'b0; ev_play <= 1'b0; ev_stop <= 1'b0; ev_dump <= 1'b0; err <= 1'b0; tape_err <= 1'b0;
+    kb_pulse <= 1'b0; ev_rst <= 1'b0; ev_clr <= 1'b0; ev_play <= 1'b0; ev_stop <= 1'b0; ev_dump <= 1'b0; ev_menu <= 1'b0; ev_sel <= 1'b0; ibad <= 1'b0; err <= 1'b0; tape_err <= 1'b0;
     if (in_valid || in_ferr || st == S57 || st == SDEL) gap <= 17'd0; else if (gap != GAP) gap <= gap + 17'd1;
     if (st != S57 && st != SDEL && gap == GAP) begin st <= S57; err <= 1'b1; end
     else if (in_ferr) begin err <= 1'b1; st <= S57; end
@@ -42,18 +43,23 @@ module ts_keyframe #(parameter GAP = 56448)(
           8'h84: begin ev_play <= 1'b1; st <= S57; end
           8'h85: begin ev_stop <= 1'b1; st <= S57; end
           8'h86: begin ev_dump <= 1'b1; st <= S57; end
-          8'h82: st <= SN;
+          8'h82: begin ty <= 2'd0; st <= SN; end
+          8'h88: begin ty <= 2'd1; st <= SN; end
+          8'h89: begin ty <= 2'd2; st <= SN; end
+          8'h87: st <= S87;
+          8'h8B: begin ev_menu <= 1'b1; st <= S57; end
           default: begin err <= 1'b1; st <= S57; end
         endcase
         SKB: begin
           kb_frame[8 * k +: 8] <= in_data; k <= k + 4'd1;
           if (k == 4'd7) begin kb_pulse <= 1'b1; st <= S57; end
         end
+        S87: begin if (in_data >= 8'd1 && in_data <= 8'd3) begin ev_sel <= 1'b1; sel_t <= in_data[1:0]; end else err <= 1'b1; st <= S57; end
         SN: if (in_data == 8'd0) begin err <= 1'b1; st <= S57; end else begin n <= in_data; i <= 8'd0; sum <= 8'd0; st <= SD; end
         SD: begin tb[i] <= in_data; i <= i + 8'd1; sum <= sum + in_data; if (i + 8'd1 == n) st <= SSUM; end
         SSUM: begin
-          if (in_data == sum) begin st <= SDEL; di <= 9'd0; dph <= 1'b0; end
-          else begin tape_err <= 1'b1; st <= S57; end
+          if (in_data == sum && !(ty == 2'd2 && n != 8'd10)) begin st <= SDEL; di <= 9'd0; dph <= 1'b0; dst <= ty; end
+          else begin if (ty == 2'd0) tape_err <= 1'b1; else ibad <= 1'b1; st <= S57; end
         end
         default: st <= S57;
       endcase
