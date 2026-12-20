@@ -151,7 +151,7 @@ Reading it (I):
 |---|---|---|
 | Default build now | 26 of 46 (ROM 12, display RAM 8, key tables 3, line buffer 1, T80 1, report 1) | V |
 | Lean build | 24 (one key table and the pin-71 frame buffer go) | V |
-| F7 (boot loader 2), F8 (0-1; F8 also decides whether door tags fit the ninth bit of the ROM blocks), F9 (0-1), F10 (0), F11 (0-1, a second JT49 table if not shared) | +2 to +6 (budgets: +3, +1, +1, 0, -) | I |
+| F7 (boot loader 2; **3 since F-73**, so every sum in this table is 1 higher: 38 to 45, worst 48), F8 (0-1; F8 also decides whether door tags fit the ninth bit of the ROM blocks), F9 (0-1), F10 (0), F11 (0-1, a second JT49 table if not shared) | +2 to +6 (budgets: +3, +1, +1, 0, -) | I |
 | SCLD 2, LeapNext's set | +10 to +12 (+9 to +15) | I |
 | SCLD 2, the stock link and windows (Classic+\*) | +1 to +2 | I |
 | **Total, lean, whole machine** | **37 to 44** (worst 47) of 46 | C (sum) |

@@ -12,7 +12,7 @@ Sizing rule (`fpga/PLAN.md`): a claim about fit, a ceiling or buying a board res
 |---|---|---|---|
 | Stock + HDMI sound (F6, the default build) | 8,653 to 8,732 / 4,742 / 26 of 46 / 1.338 ns (976c8e2) and 1.826 ns (rebuilt) | none | measured, above |
 | Lean build (`ts --lean`) | 6,911 / 3,421 / 24 / 1.505 ns (function not run) | none | measured, above |
-| F7 ROM sets | not yet | 500 to 800 cells, 2 BRAM (the runbook said 350 to 600) | `fpga/F7_BRIEF.md`, `docs/RUNBOOK_FPGA_ADVANCED.md` |
+| F7 ROM sets | not yet | 500 to 800 cells (the runbook said 350 to 600), 3 BRAM (2 in the brief; 3 by F-73 after the boot program measured 5,275 bytes, V, against 4,096) | `fpga/F7_BRIEF.md`, `docs/RUNBOOK_FPGA_ADVANCED.md` |
 | F8 register pair, command hardware, doors | not yet | 500 to 800 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
 | F9 added memory and DMA | not yet | 700 to 1,100 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
 | Engine core (SCLD 2 drawing engine, alone in Gowin, no board) | not yet (the cheap measurement that decides the fit question; brief `fpga/ENGINE_BRIEF.md`, F-67 to F-72, not built) | none made; the fit study's share for this scope is about 800 to 1,300 (I, its row E items), row E as a whole 1,100 to 2,400 (I) | `fpga/SCLD2_FIT.md` sections 2 and 11 |

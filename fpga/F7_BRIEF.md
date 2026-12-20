@@ -4,7 +4,8 @@ Written 2026-12-20 by the Opus designer A1 from `docs/RUNBOOK_FPGA_ADVANCED.md` 
 are the goal; this brief makes every choice they leave open at bit level (section 2, recorded as F-59 to F-65 in `DECISIONS.md`). Where this brief and older
 text differ, this brief wins and says so. A choice that is not here is a design question (`fpga/stuck/F7-<n>.md`), never decided by the builder. No HDL was
 written with this brief; nothing in it is measured unless marked V. **Reviewed 2026-12-20 by a fresh Opus (`fpga/F7_BRIEF_REVIEW.md`, 5 blockers, 12
-important, 18 minor); every finding is applied in this text.**
+important, 18 minor); every finding is applied in this text.** **Amended 2026-12-20 by F-73 (stuck page `fpga/stuck/F7-1.md`): the first boot program
+measured 5,275 bytes (V) against the 4,096 written here, so the boot ROM is 6,144 bytes in 3 block RAMs; every limit, test, budget and figure below says so.**
 
 Marks: **V** measured (bench, tool report or board; one run, one seed unless said), **D** documented (a specification, datasheet or manual), **C** consensus or
 arithmetic (other projects, emulators, sums done here), **I** our choice or an inference, **U** unknown. Sources: **SDS** = SD Physical Layer Simplified
@@ -36,7 +37,7 @@ from a copy, or changes its mark to C if no copy is reachable); **FAT** = Micros
   RTL; neither imports anything under `fpga/rtl`. The JS machine (`core/`, used from outside) is the reference for every trace.
 
 ## 1. What F7 builds, and what it does not
-F-55 and F-56: the machine's own T80 starts in **boot mode** and runs our boot program from 2 block RAMs. With no card it hands over to Classic (block RAM) at
+F-55 and F-56: the machine's own T80 starts in **boot mode** and runs our boot program from 3 block RAMs (F-73). With no card it hands over to Classic (block RAM) at
 once, as the published bitstream does now. With a card holding `ROMS/`, it shows a menu on the stock screen, copies the chosen set into **SDRAM bank 2**, sets
 the ROM map, closes boot mode with a one-way latch and resets the machine into the set. A set's HOME and EXROM are then read from bank 2 through F-46's CPU
 read path. Without a card, developer frames on the serial pins write images into bank 2 while the machine is held in reset (`tools/fpga-load.mjs`). The report
@@ -69,8 +70,11 @@ a FAT reader in logic, card detect, LeapNext running (it needs SCLD 2), the S1 l
 - **The machine reset:** `mrst` in `ts_top` becomes `!(run && ready) || s1 || dev_rst || rst_pulse || hold` (F5's 1 ms reset, unchanged in form). It resets CPU,
   SCLD, AY, ports and `ts_spi` (CS released); the SDRAM keeps its contents and refresh (F-43). FRAMES restarts at every machine reset (2.7), so "frame 199" is
   counted from the hand-over. RESETS counts every rise of `mrst`, whatever the cause (hand-over, menu, serial start included).
-- **Boot ROM:** 4,096 bytes (2 block RAMs of the GW2A's 2K x 8), `ts_bootrom`, filled at build time by `$readmemh` from `out/fpga/boot/boot.hex`. While BOOT,
-  every HOME read (`ext_addr[16] = 0`, `ext_addr[14] = 0`: `$0000-$3FFF` with `$F4` clear) reads boot ROM byte `ext_addr[11:0]` (mirrored every 4K), read like
+- **Boot ROM (F-73):** 6,144 bytes (3 block RAMs of the GW2A's 2K x 8), `ts_bootrom`, filled at build time by `$readmemh` from `out/fpga/boot/boot.hex`. While
+  BOOT, every HOME read (`ext_addr[16] = 0`, `ext_addr[14] = 0`: `$0000-$3FFF` with `$F4` clear) reads the boot ROM at offset `ext_addr[12:0]`, mirrored every 8K:
+  block `ext_addr[12:11]` (0, 1, 2), and block 2 again when `ext_addr[12:11]` = 3 (offsets `$1800-$1FFF` read the bytes of `$1000-$17FF`), so every address
+  gives a defined byte. Gowin must report 3 block RAMs for it (part 3); if it infers 4, the module is written once as three 2K x 8 arrays chosen by
+  `ext_addr[12:11]`; still 4: stuck page. Read like
   `ts_rom24k` (address taken at the edge that ends the ext_rd tick, byte held). EXROM and DOCK reads, the display RAM and RAM `$8000-$FFFF` are as stock in
   every state. The interrupt (IM 1 at `$0038`) and every vector are in the boot ROM while BOOT.
 - **The state at hand-over equals F5's power-on state, except what T80's reset does not touch.** The boot program writes only display RAM (`$4000-$7FFF`:
@@ -147,11 +151,11 @@ has no expansion bus; if a later board exposes the 2068 bus, `$C1`, `$C3`, `$C9`
 
 ### 2.5 The boot program, card rules and menu (F-63; exact formats in section 4)
 `fpga/boot/boot.asm` (ours, MIT, sjasmplus, plain documented Z80: no undocumented instructions, no IX/IY-prefixed `INC`/`DEC` of BC or DE (T80's DD/FD bug,
-F-19 (a)), IM 1 only). At most 4,096 bytes including its font: 64 characters (ASCII `$20-$5F`) x 8 bytes = 512 bytes, made by `fpga/build/boot.mjs` from the same
+F-19 (a)), IM 1 only). At most 6,144 bytes including its font (F-73): 64 characters (ASCII `$20-$5F`) x 8 bytes = 512 bytes, made by `fpga/build/boot.mjs` from the same
 glyph table as `ts_font.v` (`fpga/gen.mjs`, ours: add `export` to the table if needed; the units that cover `gen.mjs` run once). Glyph row k (0-6) is pixel line
 k + 1 of the cell, glyph bits 4..0 at pixel bits 6..2; line 0 blank. Lower-case letters are printed as upper case; other characters outside `$20-$5F` as `?`.
-FAT16: included only if its code is under 300 bytes **and** the image stays at or under 4,096 bytes (measured from the sjasmplus listing); otherwise FAT32 only,
-written in the part 2 report and the FPGA note (a measured threshold, not a design choice). **If the image is over 4,096 bytes even without FAT16:** stop
+FAT16: included only if its code is under 300 bytes **and** the image stays at or under 6,144 bytes (measured from the sjasmplus listing); otherwise FAT32 only,
+written in the part 2 report and the FPGA note (a measured threshold, not a design choice). **If the image is over 6,144 bytes even without FAT16:** stop
 the part and write a stuck page with the listing's size per module; Opus decides (the builder cuts no string, feature or check). Flow, card rules and menu:
 section 4.5-4.7.
 
@@ -317,9 +321,11 @@ move the highlight over the shown rows (no wrap); ENTER starts the highlighted e
 ### 4.7 Speed arithmetic the builder writes before measuring (the speed test compares with it)
 From the sjasmplus listing: T-states per data byte of the sector loop, per sector (command, R1 and token polling at the model's delays, 2 CRC bytes), per FAT
 sector read and per cluster step; the predicted T-states from the key press to the hand-over for LEAPV2 (24,576 bytes) and LNXTEST (81,920 bytes). Written in the
-FPGA note before the JS bench measures it. Roughly (I): 45-55 T a byte (the Z80 has no `OUT (n),n`, so `$FF` is sent from a register: `OUT (n),A` after
-`LD A,$FF`, or `OUT (C),r`), about 25,000 T a sector, so about 1.3 M T (0.37 s) for Leap V2 and 4.3 M T (1.2 s) for
-LeapNext's files, plus the 98 ms clear. Serial (board): per frame (n + 5) x 10 / 115,200 s plus the 4 ms gap (2.6), n = 255, plus at most two report periods
+FPGA note before the JS bench measures the final image. **Amended by F-73:** the first image (5,275 bytes, no FAT16) was measured before this arithmetic was
+written (V, JS bench, one run): key to hand-over 5,165,401 T for LNXTEST (81,920 bytes, about 63 T a byte with sector and FAT overhead, 1.46 s) and about
+1,814,000 T for LEAPV2 (24,576 bytes, 0.51 s); the first rough guess here (45-55 T a byte, 1.3 M and 4.3 M T, I) was about 25% low. So the arithmetic is no
+longer blind: the builder derives it from the final listing's instruction T-states alone (not fitted to the measured figure), writes beside it that the
+first measurement was seen before it, and test 9 compares the final image's measurement with it within 10%. Serial (board): per frame (n + 5) x 10 / 115,200 s plus the 4 ms gap (2.6), n = 255, plus at most two report periods
 per image: about 26.6 ms a frame, so about 8.6 s for LeapNext (322 frames) and 2.6 s for Leap V2 (97 frames), plus the report waits (C).
 
 ## 5. Files (ours, MIT, one module a file)
@@ -329,7 +335,7 @@ per image: about 26.6 ms a frame, so about 8.6 s for LeapNext (322 frames) and 2
 | `fpga/rtl/board/ts_spi.v` | `ts_spi` (2.3) | 1 |
 | `fpga/sim/spi/` | `spi_bench.cpp`, `sd_card_model.h` (C++, bit level, reads a card image file), build script | 1 |
 | `fpga/boot/boot.asm` (+ includes in `fpga/boot/`) | the boot program (2.5, 4) | 2 |
-| `fpga/build/boot.mjs` | font from `gen.mjs` -> `out/fpga/boot/font.inc`; sjasmplus -> `out/fpga/boot/boot.bin`, size <= 4,096 checked, padded with `$FF` to 4,096, -> `boot.hex`; SHA-256 printed; the listing kept in `out/fpga/boot/boot.lst`; fails if the listing has DD or FD followed by 03, 0B, 13 or 1B (the T80 bug of F-19 (a)). `fpga/build/build.mjs ts` runs it before synthesis, as it runs `roms.mjs` | 2 (the `build.mjs` call: 3) |
+| `fpga/build/boot.mjs` | font from `gen.mjs` -> `out/fpga/boot/font.inc`; sjasmplus -> `out/fpga/boot/boot.bin`, size <= 6,144 checked (the build fails above it; no override), padded with `$FF` to 6,144, -> `boot.hex`; SHA-256 printed; the listing kept in `out/fpga/boot/boot.lst`; fails if the listing has DD or FD followed by 03, 0B, 13 or 1B (the T80 bug of F-19 (a)). `fpga/build/build.mjs ts` runs it before synthesis, as it runs `roms.mjs` | 2 (the `build.mjs` call: 3) |
 | `fpga/sim/boot/` | `boot-bench.mjs` (the JS boot bench: `core/z80.js` from outside, the port model of 2.2 at byte level, a JS SD card model at byte level, keys, frame interrupt every 58,688 T), `cards.mjs` (card images by system tools into `out/fpga/cards/`, cached by a hash of their inputs), `menu-text.mjs` (reads a screen back as text through the boot font) | 2 |
 | `fpga/rtl/board/ts_bootrom.v` | `ts_bootrom` (2.1) | 3 |
 | `fpga/rtl/board/ts_romctl.v` | `ts_romctl`: states, latch, map, boot-port decode and `xio`, `ts_spi` inside, bank-2 writer, image counter, serial frames, 1 ms reset pulse, parameters `BOOT0`, `FIT0`, `FIT1` | 3 (serial part 4) |
@@ -380,7 +386,7 @@ Guess 50 to 80 cells.
 ### Part 2. The boot program and its JS bench
 `boot.asm`, `boot.mjs`, the JS boot bench. The bench's port model follows 2.2 at byte level (a `$C1` write exchanges a byte with the JS SD model at once; BUSY
 for 72 T-states after a slow write, 4 after a fast one; the bench **fails the run** if the program writes `$C1` or `$C3` while BUSY, writes `$8000-$FFFF`,
-writes ports `$F4` or `$FF`, or executes outside `$0000-$0FFF`); it records every boot-port write and, at the `$C5` = `$A5` write, the CPU's registers; keys
+writes ports `$F4` or `$FF`, or executes outside `$0000-$17FF`); it records every boot-port write and, at the `$C5` = `$A5` write, the CPU's registers; keys
 from a scripted list of (frame, keys held), frames counted from the menu's first display; the frame interrupt every 58,688 T; the JS SD model's NCR is
 settable 0-8 (C2's runs use 8, the others 1). Card images (`cards.mjs`, system tools only; each image's recipe written in the test). **Every FAT32 volume is
 `mkfs.fat -F 32 -s 1` on 34,000 KB** (about 66,900 clusters, above 65,525; a default cluster size could leave fewer and the reader would rightly say "not FAT32"):
@@ -415,7 +421,7 @@ settable 0-8 (C2's runs use 8, the others 1). Card images (`cards.mjs`, system t
 9. **Speed:** T-states from the key (or the countdown's end) to the hand-over for tests 2 and 3, against 4.7's prediction: within 10%, both printed.
 10. **Planted:** (a) the port model drops the 100th `$CF` write in test 3: the bank-2 compare must name that address; (b) the SD model serves sector n + 1 once in
     test 2: the compare must fail; (c) the menu check run on a screen with one attribute byte changed must fail. The unit passes only because each fails.
-**FPGA note:** none new (software); boot image size and the FAT16 decision recorded. **Guess:** 2.5 to 3.5 K of the 4 K.
+**FPGA note:** none new (software); boot image size and the FAT16 decision recorded. **Measured** (V, 882d2ab, before FAT16): 5,275 bytes (code 3,886, tables and strings 866, font 512) of the 6,144; the guess was 2.5 to 3.5 K (I), low by half.
 
 ### Part 3. The boot-mode map, the latch, the hand-over, the write guard
 `ts_bootrom`, `ts_romctl` (BOOT/RUN parts and ports; serial in part 4), `ts_board_mem` and `ts_sdram_port` (2.4), the outside-port interface in `ts_machine`
@@ -424,7 +430,8 @@ and `ts_ports`, `ts_top` wiring (SD pins, romctl, `mrst`), and part 0's item 4 (
 F5/F6 units run as before), **`BOOT_RUN`** (`BOOT0` = 1 with a boot image and the C++ SD model on the SPI pins), map and bank-2 preloads for `BOOT_SKIP` runs (the
 model's array by backdoor, in F-45's lane order).
 **Unit `fpga-rom-map`** (Verilator board bench; under 30 s, split if not):
-1. `BOOT_RUN` with `maptest.asm` as the boot image: it reads `$0000`, `$1000`, `$3FFF` (its own bytes, mirrored), reads `$C1`, `$C3`, `$C5`, `$C7`, `$C9` (expected
+1. `BOOT_RUN` with `maptest.asm` as the boot image: it puts marker bytes at image offsets `$0FFF`, `$1000` and `$17FF` and reads `$0FFF`, `$1000`, `$17FF`, `$1800` (= `$1000`), `$2000` (= `$0000`) and
+   `$3FFF` (= `$17FF`) (its own bytes: the three blocks, block 2 repeated, the 8K mirror), reads `$C1`, `$C3`, `$C5`, `$C7`, `$C9` (expected
    values of 2.2 with FIT 0), writes a known pattern through `$CD`/`$CF` into pages 0-2 (a small test program at page 0) and page 8, sets map 3, banks 1, name
    `MAPTEST `, and hands over. Checks: the reset came (PC 0, `$F4`/`$FF`/border 0), the first fetch is from bank 2 page 0, ROM line fields (st 1, src SD, banks 1,
    name `MAPTEST `), the image counter's length and sum equal the pattern's, and BC, DE, HL, IX, IY and the alternates are 0 at the first row after the reset (maptest zeroes them as 4.5 step 6 says).
@@ -442,10 +449,10 @@ model's array by backdoor, in F-45's lane order).
 `fpga-board-video`, `fpga-board-top` (lint of `ts_top`, default and `LEAN`), `fpga-board-gen` (the four SD pins; its planted duplicate pin still found),
 `fpga-stock-*` (the outside-port interface: all unchanged); whatever else `tests/run.mjs --all` picks.
 **Gowin trial (one run, no board load):** `node fpga/build/build.mjs ts` with part 3 wired: 0 setup and 0 hold violations, worst slack per clock, cells, registers,
-block RAM (expect 28), iobcheck 117 of 117 (BA[1] becomes a register now that bank 2 is used); the boot ROM must take 2 block RAMs; the own cells of
+block RAM (expect 29), iobcheck 117 of 117 (BA[1] becomes a register now that bank 2 is used); the boot ROM must take 3 block RAMs (2.1); the own cells of
 `ts_romctl`, `ts_spi`, `ts_bootrom` and the changed modules from Gowin's per-module report (section 8). A failing path gets one fix (pipelining in the machine domain); a second
 failure is a strike. Figures into the F7 row of `budget-by-module.md` (F-66); `f7-rom-sets.md`, `FPGA_OVERVIEW.md`, `HANDOFF_FPGA.md` link to it.
-**Mid-step Opus review after part 3** (section 11). Guess: romctl (BOOT/RUN) 150-250, port and memory changes 40-80, the interface 10-20 cells; +2 block RAMs.
+**Mid-step Opus review after part 3** (section 11). Guess: romctl (BOOT/RUN) 150-250, port and memory changes 40-80, the interface 10-20 cells; +3 block RAMs (F-73).
 
 ### Part 4. Serial image frames, menu return, the report lines, `fpga-load.mjs`
 `ts_keyframe`, `ts_keys`, `ts_romctl`'s serial part, `ts_board_rst` (S1 long), the report (2.7), `fpga-load.mjs`, `fpga-keys.mjs --menu`, `fpga-read.mjs`.
@@ -470,7 +477,7 @@ both idle levels; and `ts_top`'s `LONG` read as 54,000,000), `pico-bridge` if `f
 
 ### Part 5. The Gowin build, the step-end units, the board checks
 1. **Build:** `node fpga/build/build.mjs ts` (HDMI, the default), one Gowin run, clean tree: 0 setup and 0 hold violations with nothing relaxed; worst slack per
-   clock (a value under 0.3 ns on any clock is a stop: one Opus-chosen change, then the step stops, runbook section 5); cells, registers, block RAM (28 expected),
+   clock (a value under 0.3 ns on any clock is a stop: one Opus-chosen change, then the step stops, runbook section 5); cells, registers, block RAM (29 expected),
    iobcheck 117 of 117, how Gowin placed the four SD registers; the budget check of section 8. `ts --dvi` and `ts --lean` are not rebuilt (the lean form compiles in
    `fpga-board-top`). Figures into the F7 row of `budget-by-module.md` (F-66, replacing part 3's trial figures there); the other docs link to it.
 2. **Step-end units, once, by name, under the heavy lock** (both `BOOT_RUN` units follow 2.1's hand-over rule: the eight registers checked 0, then the JS
@@ -523,9 +530,10 @@ units excepted); split before shortening.
 | port, memory and interface changes | 50-100 | 0 | I |
 | frames and pin-71 counters (two parsers) | 60-100 | 0 | I |
 | report lines (12 more sources in `u_x`, NM 22 -> 34, about 15 cells a slot, V-based; kind `s`; the template RAM 1,024 bytes, still one block) | 120-220 | 0 | I/C |
-| boot ROM | 0-10 | 2 | C (4,096 bytes / 2K a block) |
-| **F7 total** | **about 500 to 800** | **+2 (28 of 46)** | I |
-**Step budget (runbook F-54): stop above +900 cells or +3 block RAMs** over the baseline row (the measured total minus the baseline's cells and block RAM; Gowin's run-to-run
+| boot ROM (F-73) | 0-10 (the 2-bit block select) | 3 | C (6,144 bytes / 2K a block) |
+| **F7 total** | **about 500 to 800** | **+3 (29 of 46)** | I |
+**Step budget (runbook F-54): stop above +900 cells or +3 block RAMs** over the baseline row (**since F-73 F7 plans exactly +3 block RAMs, its whole block-RAM budget: the report's template RAM must stay one block and
+nothing else in F7 may add one; a 30th block is over the budget and stops at the part boundary**) (the measured total minus the baseline's cells and block RAM; Gowin's run-to-run
 noise is about 100 cells, so a total within 100 of the line is written as such, not argued from estimates; stop at the part boundary; a fresh Opus decides
 once: a cut, a saving, or accept with the reason). The estimates above are I and are **not** used for any decision (the owner doubts the cell figures; the
 `SCLD2_FIT.md` audit is in progress): the builder reports the measured total and each F7 module's own cells from Gowin's per-module report
@@ -550,9 +558,9 @@ hurt. The SPI runs at 7 MHz from registers: no timing concern (C).
 DIR`, then the `ROMS` folder to the card's root) and insert it; power up: the menu with a 3 s countdown; hold S1 for 2 s: the menu again.
 
 ## 10. FPGA note, demo, speed test, three forms, for the friend
-- **FPGA note `fpga/figures/f7-rom-sets.md`:** what is in the FPGA (boot ROM 2 block RAMs, `ts_spi`, `ts_romctl`, the map multiplexer, the port's bank-2 fields), outside
+- **FPGA note `fpga/figures/f7-rom-sets.md`:** what is in the FPGA (boot ROM 3 block RAMs, `ts_spi`, `ts_romctl`, the map multiplexer, the port's bank-2 fields), outside
   parts (the board's microSD slot; any SD or SDHC card formatted FAT32; SDXC cards come exFAT and must be reformatted FAT32, U whether every card works in SPI mode
-  at 7 MHz), block RAM (2) and SDRAM use (bank 2: 24K of ROM + up to 1,984K of banks; pages 3-7 reserved), cells, registers and worst slack per clock (a link to the F7 row of `budget-by-module.md`, F-66; the module split may be given there),
+  at 7 MHz), block RAM (3) and SDRAM use (bank 2: 24K of ROM + up to 1,984K of banks; pages 3-7 reserved), cells, registers and worst slack per clock (a link to the F7 row of `budget-by-module.md`, F-66; the module split may be given there),
   the SD pin marks from part 0, the boot image size and the FAT16 decision, the speed figures, what was not designed or measured (real cards on the board, the
   S1 long press on the board, VIDEO and SCREEN pages, writing), and **which LeapNext needs F7 meets: none of its machine parts; its three images load byte for
   byte (bench: SD and serial; board: serial)** (F-58).
@@ -583,10 +591,10 @@ hand-over, `fpga-rom-leap`); the Gowin report (violations, slack, nothing relaxe
   FAST made a third speed (14.112 MHz or 3.528 MHz) by Opus, not the builder.
 - **Membrane and card together:** D2 and D3 (80, 85) are shared with DAT2 and DAT1; a pressed key pulls one low while the card is in SPI mode, which ignores them
   (C). NN drives them high instead; if a card misbehaves with the membrane wired, that is the first suspect.
-- **The boot image may not fit 4 K with FAT16:** then FAT16 is left out (2.5); cards of 2 GB or less formatted FAT16 must be reformatted FAT32 (most such cards
+- **The boot image may not fit 6 K with FAT16 (F-73 leaves 869 bytes, V, for FAT16's about 300, I):** then FAT16 is left out (2.5); cards of 2 GB or less formatted FAT16 must be reformatted FAT32 (most such cards
   are FAT16, C).
 - **clk_sd timing** with the port's new fields: one fix (machine-domain pipelining), then a strike; never a relaxed constraint or a lower clock.
-- **Block RAM:** 28 of 46 after F7 against tonight's ceiling of 30; F8 may add 1.
+- **Block RAM:** 29 of 46 after F7 (F-73) against tonight's ceiling of 30; F8 may add 1 (30: at the ceiling, not past it), so F9 must add none tonight.
 - **Countdown at power-on:** a card with `ROMS` delays the start by 3 s; with no card nothing changes (the published behaviour).
 - **No picture during a serial load:** in HOLD the machine is held in reset, so the doubler holds its raster at (0, 0) and the monitor shows nothing (and may
   say "no signal") for the seconds of `fpga-load.mjs`; the picture returns at the start frame. Expected; written in the note and `fpga/README.md`.
