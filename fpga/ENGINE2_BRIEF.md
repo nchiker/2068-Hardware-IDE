@@ -2,6 +2,8 @@
 
 Written 2026-12-20 by an Opus designer (owner approved Opus for the runbook roles), after the engine core measured 4,348 own cells (`fpga/figures/budget-by-module.md`, section "Engine core alone") and the Fable review `fpga/NEXTNANO_METHODS.md` (commit 089f73b) proposed a microcoded core. **Reviewed the same day by a fresh Opus (`fpga/ENGINE2_BRIEF_REVIEW.md`: 3 blockers, 7 important, 7 minor, all applied here and in F-79, F-80; its appendix A has sample microprograms for the fill, the copy and the line).** **This brief is the spec; its decisions are F-79 (the sizing rule's parts list, amending F-66) and F-80 (this core) in `fpga/DECISIONS.md`.** A choice that is not here is a design question (`fpga/stuck/E2-<n>.md`), never decided by the builder. No HDL was written with this brief. Nothing in it is measured unless marked V.
 
+**Amended 2026-12-20 by F-86 (fresh Opus decider, stuck page `fpga/stuck/ENGINE2-1.md`).** M1 stopped on its limits (skeleton 1,060 against 1,000; `scld2_mc_alu` over its limit). The skeleton is **accepted as built, no ALU cut**, and M2 runs. The 1,200 line is kept as the **reported** line (met, or missed by N) and is no longer the stop; the stops of M2 and M3 are now the "no hardware added" checks against the measured M1 figure and F-67's 1,500 (sections 8 and 10). The mid review also projects the program words of the whole engine (section 13). Changed text is marked "(F-86)".
+
 Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic on V or documented figures; **I** our choice or an estimate; **U** unknown. By F-66, nothing marked I is a claim that anything fits. The reference is `core/scld2.js` (**JS**). It is never changed and never the side under test.
 
 ## 0. Rules for this step
@@ -58,9 +60,11 @@ Cells are Gowin synthesis own cells from the per-module report: LUT + ALU + 6 x 
 | `scld2_mc_data` (data unit) | slot rule (4-bit sum) | SW0 32, SW1 32, R 2, FM 8, LM 8, SNIB 4, FCOL 8, PFL 6, FREC 18, REC 18, CV 1, DIRTY 1, rpend 1 | none | none | 300 to 380 | 330 to 400 | **460** |
 | `scld2_pace` (unchanged) | debt (30) | 31 | none | none | 107 (V) | 107 (V) | not in the skeleton total |
 | **Skeleton total** (the six modules above) | | about 222 flops | 1 block RAM, 10 RAM16 | | 620 to 845 | 760 to 990 | **1,000** |
-| **E2_core** (skeleton + pace), the M2 and M3 pass line | | | | | 730 to 950 | 870 to 1,100 | **1,200; ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz** |
+| **E2_core** (skeleton + pace), the M2 and M3 line | | | | | 730 to 950 | 870 to 1,100 | **1,200 reported; stop over 1,270 at M2, over 1,400 scaled at M3 (F-86); ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz** |
 
 **Why the skeleton limit is 1,000 (brief review B1).** M2 and M3 add no hardware, so E2_core at M2 is the skeleton plus `scld2_pace` (107, V) give or take Gowin's run-to-run noise (about 100). The pass line 1,200 therefore admits a skeleton up to about 1,000 (1,200 − 107 − about 100). A tighter stop at M1 would end the step on a core that passes M2. A skeleton above the designer's 845 is still **recorded in the budget table as an estimate miss** (F-79's purpose), even when it is under 1,000.
+
+**M1's result and F-86.** M1 measured the skeleton at 1,060 and E2_core at 1,169 (V for this RTL with a random program; figures in `budget-by-module.md`, "Engine 2 alone"). Both stops fired; the decider accepted the skeleton without a cut (F-86, reasons there and on the stuck page). From here **the M1 figure is the reference for "no hardware added"**: M2's and M3's E2_core are compared with it, not with the 1,000 derived above.
 
 The module limits add up to more than 1,000 on purpose: each sits about 15% over the reviewer's top, so it catches a gross miss in one module, not Gowin's attribution across module borders (a module's own row can move by hundreds: `ENGINE_END_REVIEW.md` I2). The total is what binds.
 
@@ -479,16 +483,20 @@ Commit and push each part when its tests pass. Each Gowin figure goes into `fpga
 ### M2. Fills and copies (the pass line)
 - **Program:** ENTRY, dispatch, box and colours, fill with records, copy (whole path, records), all for 256 colours without covered cells, plus the M2 plants.
 - **Tests:** `fpga-engine2` (the M2 subset of section 7) and `fpga-engine2-plant` (10 plants + `--lose-write`) pass. Then one Gowin build of the real program.
-- **Pass line (all four):** E2_core ≤ 1,200 own cells; ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz.
-- **A miss stops the step:** a stuck page and the owner's question 4b as Fable framed it: the larger board, or a Next-style machine on this board. Do not trim to squeeze under.
-- **Mid-step Opus review after M2,** before M3 starts (section 13). It also projects M3's program words from the measured M2 program (section 5.1).
+- **Hardware fixes (F-86).** The skeleton has never run. A fix the bench shows is needed (a wrong decode, a missing enable, a width) is allowed and is not "adding hardware". Each fix is listed in the report with its module. A new register, unit, act, condition or field is still a design question (stuck page).
+- **Reported line (F-86):** E2_core against 1,200 (the Fable proposal's figure): "met" or "missed by N". Not a stop.
+- **Stops (F-86; any one):** E2_core (synthesis own cells) **over 1,270** (M1's 1,169 plus Gowin's noise of about 100: the hardware grew beyond the skeleton; stuck page naming the modules that grew and the fixes); ALU over 200; block RAM not 1; Fmax under 40 MHz. If E2_core PnR-scaled is over 1,500 (F-67's line), the stuck page also carries the owner's question 4b as Fable framed it (the larger board, or a Next-style machine on this board). Do not trim to squeeze under any line.
+- **Report also:** E2_core minus M1's, per module; the program words used; item (1) of section 10 recomputed with M2's figure.
+- **Mid-step Opus review after M2,** before M3 starts (section 13). It also projects M3's program words from the measured M2 program (section 5.1), and those of the whole engine (F-86, section 13).
+- **Then stop for the review.** M3 does not start until the mid review's findings are fixed.
 
 ### M3. The rest, then the final measurement
 - **Program:** scroll, the 16-colour modes (half bytes, the pixel path), covered cells (fill runs, copy pieces, records under LOOK), lines and points with the cache, the cursor and answers.
 - **Tests:** `fpga-engine2` runs today's full `unit` content, and all 18 plants pass. **No hardware is added in M3.** A need for any is a stuck page.
 - **Then:** one Gowin build. Delete the four old modules and the `ENGINE2` ifdefs, and rename the units (section 7).
+- **Reported line (F-86):** E2_core against 1,200, "met" or "missed by N", as at M2.
 - **Stops:**
-  - E2_core over 1,200;
+  - E2_core PnR-scaled over 1,400 (F-86: F-67's 1,500 less Gowin's noise; over 1,500 adds the owner's question 4b);
   - E2_core more than 100 over M2's (M3 is program words; Gowin's noise is about 100);
   - Fmax under 40;
   - block RAM not 1;
@@ -515,7 +523,7 @@ Commit and push each part when its tests pass. Each Gowin figure goes into `fpga
 - Over about 2,200: the larger board before Classic+\*'s stock-link stage.
 - Between: the five items of `ENGINE_BRIEF.md` section 9.
 
-Because M2 stops at 1,200, a finished M3 reads "under 1,500" on the thresholds. **So the deciding figure is item (1),** computed in every case.
+Because M3 stops at 1,400 PnR-scaled (F-86; it was 1,200), a finished M3 reads "under 1,500" on the thresholds. **So the deciding figure is item (1),** computed in every case. A cell more or less in E2_core is a cell more or less in item (1); the whole machine, not the engine, is what sits at the ceiling (item (1) with M1's figure: `fpga/figures/engine2-core.md`; mostly I).
 
 **Item (1): the whole-machine release middle, recomputed (C on V and I).** Start from the fit study's release middle, 13,319 (I, `fpga/SCLD2_FIT.md` 6.2). Then:
 1. Take out row E's middle, 1,450 (I).
@@ -565,6 +573,7 @@ State where each build stands against each. Also state:
 - **Reviews** (a fresh Opus each; nobody reruns passed tests):
   - **Brief review** before the builder starts (done: `fpga/ENGINE2_BRIEF_REVIEW.md`, applied in this file; nothing left for the builder to fix).
   - **Mid, after M2:** the format against 4.1; the stall and OUTST rules against F-68 (no combinational `m_ack`→`m_req`, one read outstanding); the funnel start addresses for both directions; F(mask) against JS 152-153 and 266-279; the M2 subset filter and the default-output hash; each microcode plant really fails without its expectation; the assembler's golden vectors written from the table, not from the assembler.
+    **Also (F-86):** each hardware fix made in M2 is a fix and not a feature; and the program words of **the whole engine**, not only M3: M3's routines plus commands 3, 6, 9, 10, 11 and the questions (LeapNext needs 10, 11 and the questions: `SCLD2_FIT.md` 1.1). If the whole engine projects over 512 words, the review decides **before M3 is written** whether the ROM becomes 1,024 words (2 block RAMs; a 10-bit target, so a format change), so the format changes once. That second block puts the lean machine's block-RAM sum at 40 to 47 of 46 at the top (I): the review states it beside the cells.
   - **End, after M3:** the rest the same way; the Gowin reports (hierarchy kept, every module under `scld2_mc` in E2_core, 1 block RAM in the ROM module, no DSP, no bench logic in the measured modules, wrapper subtracted); item (1) against section 10; the docs carry no copied numbers; the old modules really deleted.
 - **Time (I):** builder about 18 to 23 hours.
 
@@ -577,6 +586,7 @@ State where each build stands against each. Also state:
 
   Over 26 hours of work: stop at the next part boundary, everything pushed, and report.
 - **Tonight (2026-12-20, brief review): M0 and M1 only.** They do not depend on the program-size question (section 5.1) and give the two figures that decide the most. M2 starts in the next session, after the coordinator has read M1's figure. A stop at M1 is a result, not a failure of the night.
+  **F-86 (M1 read and decided):** M2 may start tonight if the runbook's time allows (5 to 6 hours, I); its Verilator work is not heavy, its one Gowin build runs under the heavy lock behind F8's. M2 ends at its build; the mid review and M3 are later.
 - **Stops:**
   - the limits of section 8 at each boundary;
   - a test failing twice;
