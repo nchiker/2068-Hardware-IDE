@@ -1,0 +1,248 @@
+// Ours (engine core measurement, fpga/ENGINE_BRIEF.md section 6), MIT. The sequence generator: a seeded list of CPU accesses to the SCLD 2 registers the front has
+// ($41 $47 $4A $50-$59), with the gap before each access, and hand cases. An item is { op: 'W' | 'R', reg, val, gap, tag? }: gap is the clocks from the clock the
+// previous access was PERFORMED to the clock this one is presented (never under 12; 160 after a mode write: the front's window sweep is never seen).
+// Every class of work the brief's part 0 lists is produced here and counted from the PARAMETERS written (classify), never from the reference's internals.
+"use strict";
+
+export const MODES = [null,
+  { id: 1, w: 256, h: 192, c256: false, lb: 128, cols: 32, rows: 24 }, { id: 2, w: 256, h: 192, c256: true, lb: 256, cols: 32, rows: 24 },
+  { id: 3, w: 512, h: 192, c256: false, lb: 256, cols: 64, rows: 24 }, { id: 4, w: 512, h: 192, c256: true, lb: 512, cols: 64, rows: 24 },
+  { id: 5, w: 512, h: 384, c256: false, lb: 256, cols: 64, rows: 48 }, { id: 6, w: 512, h: 384, c256: true, lb: 512, cols: 64, rows: 48 }];
+export const geom = (mode) => MODES[mode || 1];
+export const REG = { mode: 0x41, drawn: 0x47, regset: 0x4A, pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, rindex: 0x54, rdata: 0x55, aindex: 0x56, adata: 0x57, left: 0x58, top: 0x59 };
+export const CMD = { stop: 0, clear: 1, scroll: 2, box: 4, copy: 5, line: 7, point: 8 };
+export const MIN_GAP = 12, MODE_GAP = 160;
+
+export function prng(seed) {                                  // mulberry32
+  let s = seed >>> 0;
+  const next = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return { next, int: (n) => Math.floor(next() * n), range: (a, b) => a + Math.floor(next() * (b - a + 1)), pick: (arr) => arr[Math.floor(next() * arr.length)], chance: (p) => next() < p };
+}
+const lo = (v) => v & 255, hi = (v) => (v >> 8) & 255;
+const s16 = (v) => ((v & 0xFFFF) << 16) >> 16;
+
+// A sequence builder with a model of what the registers hold (just enough to write what a command needs and to classify it).
+export function builder() {
+  const items = [], cmds = [];
+  const m = { mode: 0, regset: 0, drawn: 0, win: [0, 0], windows: Array.from({ length: 8 }, () => new Uint8Array(16)), params: [new Uint8Array(32), new Uint8Array(32)], pidx: [0, 0], ridx: 0 };
+  let nextGap = MIN_GAP;
+  const emit = (op, reg, val, gap, tag) => { items.push({ op, reg, val, gap: gap ?? nextGap, ...(tag ? { tag } : {}) }); nextGap = MIN_GAP; return items.length - 1; };
+  const W = (reg, val, gap, tag) => emit('W', reg, val & 255, gap, tag);
+  const R = (reg, gap, tag) => emit('R', reg, 0, gap, tag);
+  const resetWindows = (mode) => { const g = geom(mode); m.windows.forEach((w, n) => { w.fill(0); w[2] = n < 2 ? g.cols : 0; w[3] = n < 2 ? g.rows : 0; w[7] = 7; }); };
+  resetWindows(0);
+  const api = {
+    items, cmds, m, W, R,
+    gapNext(g) { nextGap = Math.max(nextGap, g); },
+    setMode(v) { W(REG.mode, v); m.mode = v >= 1 && v <= 6 ? v : 0; m.drawn = 0; resetWindows(m.mode); nextGap = MODE_GAP; },
+    setSet(s) { W(REG.regset, s); m.regset = s & 1; },
+    setDrawn(d) { W(REG.drawn, d); m.drawn = d & 1; },
+    selWin(n) { W(REG.window, n); m.win[m.regset] = n & 7; },
+    // parameters from index `at`, one $50 write and consecutive $51 writes
+    params(at, vals) { W(REG.pindex, at); vals.forEach((v, i) => { W(REG.pdata, v); m.params[m.regset][(at + i) & 31] = v & 255; }); },
+    // window record bytes of window n from index `at` ($53 changes the current set's window)
+    winBytes(n, at, vals) { api.selWin(n); W(REG.rindex, at); vals.forEach((v, i) => { W(REG.rdata, v); m.windows[n][(at + i) & 15] = v & 255; }); },
+    command(c, desc) { const i = W(REG.command, c); cmds.push({ item: i, cmd: c, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, ...desc }); return i; },
+  };
+  return api;
+}
+
+// ---- the classes (counted from the parameters) ----
+// cmd descriptor fields: x y w h tx ty (copy/box), p13 (rows), p14, p15, line ends in x0 y0 x1 y1, area, set, win, drawn, mode, covered (cells under open windows).
+export function windowBox(b, mode, win, set, view, covered) {                          // the box of the JS windowBox(), from the model
+  const g = geom(mode), w = b.windows[win];
+  if (win === 0) return mode === 1 || mode === 2 ? { left: view.l * 8, top: view.t * 8, width: g.w - view.l * 8, height: g.h - view.t * 8, clipped: true } : { left: 0, top: 0, width: g.w, height: g.h, clipped: true };
+  return { left: w[0] * 8, top: w[1] * 8, width: Math.max(0, Math.min(w[2], g.cols - w[0])) * 8, height: Math.max(0, Math.min(w[3], g.rows - w[1])) * 8, clipped: false };
+}
+export function coveredMap(windows, mode) {
+  const g = geom(mode), cov = new Uint8Array(g.cols * g.rows);
+  for (let n = 2; n < 8; n++) { const w = windows[n]; for (let r = w[1]; r < Math.min(g.rows, w[1] + w[3]); r++) for (let c = w[0]; c < Math.min(g.cols, w[0] + w[2]); c++) cov[r * g.cols + c] = 1; }
+  return cov;
+}
+// which way a stock-rule line ends, by a walk of its own (x: left the area sideways, y: above or below, end: ran to its end)
+function lineStops(d, box) {
+  const lines = d.area, height = lines && lines < box.height ? lines : box.height;
+  let x = d.x0, y = d.y0; const dx = d.x1 - x, dy = d.y1 - y, across = Math.abs(dx), down = Math.abs(dy), sx = Math.sign(dx), sy = Math.sign(dy), flat = across >= down;
+  const long = flat ? across : down, short = flat ? down : across; let sum = long >> 1;
+  for (let i = 0; i < long; i++) {
+    sum += short; let nx = x, ny = y;
+    if (sum >= long) { sum -= long; nx += sx; ny += sy; } else if (flat) nx += sx; else ny += sy;
+    if (nx < 0 || nx >= box.width) return 'x';
+    if (ny < 0 || ny >= height) return 'y';
+    x = nx; y = ny;
+  }
+  return 'end';
+}
+export function classify(d, b, view) {
+  const g = geom(d.mode), tags = [], box = windowBox(b, d.mode, d.win, d.set, view), cov = d.cov;
+  tags.push(`cmd${d.cmd}-m${d.mode}`);
+  const basic = d.win === 0 && d.mode >= 3 && d.set === 1;
+  const fills = d.cmd === 1 || d.cmd === 4 || d.cmd === 2;
+  let X = d.x, Y = d.y, Wd = d.w, Ht = d.h;
+  if (d.cmd === 1) { X = 0; Y = 0; Wd = box.width; Ht = box.height; }
+  if (d.cmd === 4 || d.cmd === 1) {
+    const from = Math.max(0, X), to = Math.min(box.width, X + Wd), y0 = Math.max(0, Y), y1 = Math.min(box.height, Y + Ht);
+    if (!g.c256 && to > from && y1 > y0) { if ((box.left + from) & 1) tags.push('odd-first'); if ((box.left + to) & 1) tags.push('odd-last'); }
+    if (to > from && y1 > y0 && box.clipped && cov) {                               // a covered cell inside the box
+      let hit = false; for (let py = y0; py < y1 && !hit; py += 8) for (let px = from; px < to && !hit; px += 8) if (cov[((box.top + py) >> 3) * g.cols + ((box.left + px) >> 3)]) hit = true;
+      if (hit) tags.push('covered-clip');
+    }
+    if (!((X | Y | Wd | Ht) & 7) && Wd > 0 && Ht > 0) tags.push('rec-fill');
+  }
+  if (d.cmd === 5) {
+    const x0 = Math.max(0, -d.x, -d.tx), x1 = Math.min(d.w, box.width - d.x, box.width - d.tx), y0 = Math.max(0, -d.y, -d.ty), y1 = Math.min(d.h, box.height - d.y, box.height - d.ty);
+    const live = x1 > x0 && y1 > y0, per = g.c256 ? 1 : 2, whole = per === 1 || !(((d.x + x0) | (d.tx + x0) | (x1 - x0)) & 1);
+    const fromOther = (d.p14 & 0x80) !== 0 && (d.p14 & 1) !== d.drawn;
+    if (live && !fromOther) {
+      if (whole) {
+        if (d.ty === d.y && d.tx < d.x) tags.push('copy-fwd-same'); if (d.ty === d.y && d.tx > d.x) tags.push('copy-back-same');
+        if (d.ty < d.y) tags.push('copy-up'); if (d.ty > d.y) tags.push('copy-down');
+        if (box.clipped && cov && cov.some((v) => v)) tags.push('covered-copy');
+        if (((d.x + x0) & 1 || (d.tx + x0) & 1) && g.c256) tags.push('copy-odd');
+      } else tags.push('copy-pixel');
+    }
+    if (live && fromOther) tags.push('copy-from');
+    if (!((d.x | d.y | d.w | d.h | d.tx | d.ty) & 7) && d.w >= 8 && d.h >= 8) tags.push('rec-copy');
+  }
+  if (d.cmd === 2) { if (d.p13 >= box.height >> 3) tags.push('scroll-rows>=cells'); }
+  if (d.cmd === 7) {
+    const flags = basic ? d.p28 : d.wflags;
+    if (d.p14 & 1) { const st = lineStops(d, box); tags.push('line-stop-' + st); }
+    if (d.area) tags.push('line-area');
+    if (flags & 2) tags.push('line-over'); if (flags & 1) tags.push('line-inverse'); if (basic && (d.p28 & 0x30)) tags.push('line-keep');
+  }
+  return tags;
+}
+
+// ---- the random sequence ----
+export function generate(seed, opts = {}) {
+  const r = prng(seed), b = builder(), { W, R, m } = b;
+  const perMode = opts.perMode ?? 150, modes = opts.modes ?? [1, 2, 3, 4, 5, 6], kinds = opts.kinds ?? null;       // kinds: a set of command numbers to use (null: all)
+  const view = { l: 0, t: 0 };
+  const allowed = (c) => !kinds || kinds.includes(c);
+  const rd = (n) => r.int(n);
+  // mode 0: refusals
+  b.setMode(0);
+  for (const c of [1, 2, 4, 5, 7, 8, 0, 4]) { b.params(0, [0, 0, 0, 0, 8, 0, 8, 0]); b.command(c, { refused: true, cmd: c }); R(REG.command, rd(3) ? 12 : 60); }
+  R(REG.mode); R(REG.drawn); R(REG.pindex); R(REG.window); R(REG.aindex);
+  const coords = (g, lim) => ({ x: r.range(-40, g.w + 40), y: r.range(-40, g.h + 40), w: r.range(-40, g.w + 40), h: r.range(-40, g.h + 40) });
+  for (const mode of modes) {
+    const g = geom(mode);
+    // settle the engine first (a $53 write waits for it: a mode write never waits in the reference, but waits while run in the RTL)
+    b.selWin(m.win[m.regset]); b.setMode(mode);
+    view.l = view.t = 0;
+    if (mode <= 2 && r.chance(0.7)) { view.l = rd(32); view.t = rd(24); if (r.chance(0.2)) { view.l = 0; } W(REG.left, view.l); W(REG.top, view.t); }
+    // windows 2-7 opened at random cells (0 to 3 of them); some cut (w[0] + w[2] > cols) and some with w[0] >= cols (width 0)
+    const nwin = rd(4);
+    for (let k = 0; k < nwin; k++) {
+      const n = r.range(2, 7), w0 = r.chance(0.1) ? g.cols + rd(4) : rd(g.cols), w1 = rd(g.rows), w2 = r.chance(0.25) ? g.cols - w0 + r.range(1, 6) : r.range(1, Math.min(10, g.cols)), w3 = r.range(1, 10);
+      b.winBytes(n, 0, [w0, w1, w2, w3, rd(4), rd(5), rd(256), rd(256), rd(32)]);
+    }
+    if (r.chance(0.5)) { const n = 1; b.winBytes(n, 0, [rd(g.cols), rd(g.rows), r.range(0, g.cols), r.range(0, g.rows), rd(3), rd(3), rd(256), rd(256), rd(16)]); }
+    for (const n of [0, 1]) b.winBytes(n, 6, [rd(256), rd(256), rd(16)]);
+    b.selWin(0);
+    if (r.chance(0.5)) b.setSet(0);
+    for (let i = 0; i < perMode; i++) step(mode, g);
+  }
+  // one step: maybe change the set, window, colours and the drawn picture, then write the parameters and the command
+  function step(mode, g) {
+    if (r.chance(0.1)) b.setSet(m.regset ^ 1);
+    if (r.chance(0.3)) b.selWin(r.chance(0.5) ? 0 : r.int(8));
+    if (r.chance(0.1)) b.setDrawn(m.drawn ^ 1);
+    if (r.chance(0.15)) { const n = r.int(8); b.winBytes(n, 6, [rd(256), rd(256), r.chance(0.5) ? rd(16) : rd(32)]); }
+    if (r.chance(0.4)) { const keep = r.chance(0.6) ? (rd(4) << 4) : 0; const set = m.regset; m.regset = 1; b.W(REG.regset, 1); b.params(26, [rd(256), rd(256), rd(16) | keep, rd(256), rd(256), rd(16)]); m.regset = set; b.W(REG.regset, set); }
+    let c = r.pick([4, 4, 4, 1, 2, 2, 5, 5, 5, 5, 7, 7, 8, 8]);
+    if (!allowed(c)) c = kinds[rd(kinds.length)];
+    const win = m.win[m.regset], cov = coveredMap(m.windows, mode), set = m.regset;
+    const common = { cov, set, win, drawn: m.drawn, windowsAt: m.windows.map((w) => Uint8Array.from(w)) };
+    const p = new Uint8Array(16), put16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); };
+    const align = () => r.chance(0.3);
+    const rnd = (a, bnd) => { const v = r.range(a, bnd); return align() ? (v & ~7) : v; };
+    const wbox = windowBox(m, mode, win, set, view);
+    const span = { w: Math.max(wbox.width, 8), h: Math.max(wbox.height, 8) };
+    const d = { ...common, cmd: c, mode };
+    if (c === 1) { /* clear: no box parameters */ }
+    else if (c === 4 || c === 5 || c === 2) {
+      const odd = !g.c256 && r.chance(0.7), ckind = rd(5);
+      let x = rnd(-40, span.w + 40), y = rnd(-40, span.h + 40), w = rnd(-40, span.w + 40), h = rnd(-40, span.h + 40);
+      if (c === 4 && odd) { x |= 1; w = Math.min(Math.max(w, 2), span.w - x - 3); w = (w & ~1) | (r.chance(0.25) ? 1 : 0); }
+      if (c === 5 && ckind === 3) { x &= ~7; y &= ~7; w &= ~7; h &= ~7; }
+      if (r.chance(0.2) && !(c === 4 && odd)) { w = span.w - x + r.range(-3, 40); }
+      put16(0, x); put16(2, y); put16(4, w); put16(6, h);
+      Object.assign(d, { x, y, w, h });
+      if (c === 4) { p[15] = rd(2); d.p15 = p[15]; }
+      if (c === 5) {
+        let tx, ty;
+        const kind = ckind;
+        if (kind === 0) { tx = x + r.range(-9, 9); ty = y; }                          // overlap on the same rows
+        else if (kind === 1) { tx = x + r.range(-9, 9); ty = y + (r.chance(0.5) ? 1 : -1) * r.range(1, 8); }
+        else if (kind === 2) { tx = rnd(-40, span.w + 40); ty = rnd(-40, span.h + 40); }
+        else if (kind === 3) { tx = x + (rd(2) ? 8 : -8) * r.range(0, 3); ty = y + (rd(2) ? 8 : -8) * r.range(0, 3); }
+        else { tx = (x & ~7) + 8 * r.range(-2, 2); ty = y; if (!g.c256 && r.chance(0.5)) tx |= 1; }
+        if (!g.c256 && r.chance(0.35)) { tx = (tx & ~1) | (x & 1); }                 // same parity: the whole-byte path in 16 colours
+        put16(8, tx); put16(10, ty);
+        Object.assign(d, { tx, ty });
+        p[14] = r.chance(0.2) ? (0x80 | rd(2)) : (r.chance(0.3) ? rd(2) : 0);                // copy-from the other picture, or noise in bit 0 without bit 7
+        d.p14 = p[14];
+      }
+      if (c === 2) { p[13] = r.chance(0.2) ? r.range(0, 60) : r.range(0, 12); d.p13 = p[13]; }
+    } else if (c === 7) {
+      const big = r.chance(0.05);
+      const x0 = big ? r.range(-30000, 30000) : r.range(-600, 1100), y0 = big ? r.range(-30000, 30000) : r.range(-600, 1100), x1 = big ? r.range(-30000, 30000) : r.range(-600, 1100), y1 = big ? r.range(-30000, 30000) : r.range(-600, 1100);
+      const near = !big && r.chance(0.5);
+      const X0 = near ? r.range(-20, span.w + 20) : x0, Y0 = near ? r.range(-20, span.h + 20) : y0, X1 = near ? r.range(-20, span.w + 20) : x1, Y1 = near ? r.range(-20, span.h + 20) : y1;
+      put16(0, X0); put16(2, Y0); put16(8, X1); put16(10, Y1);
+      const area = r.chance(0.4) ? r.range(0, 450) : 0; p[12] = lo(area); p[13] = hi(area);
+      p[14] = r.chance(0.5) ? 1 : 0;
+      Object.assign(d, { x0: X0, y0: Y0, x1: X1, y1: Y1, area, p14: p[14] });
+    } else if (c === 8) {
+      const x = r.range(-8, span.w + 8), y = r.range(-8, span.h + 8); put16(0, x); put16(2, y); Object.assign(d, { x, y });
+    }
+    // parameters p0-p15 in one run ($50 then sixteen $51 writes), or just the first eight
+    b.params(0, Array.from(p));
+    d.p28 = m.params[1][28]; d.wflags = m.windows[win][8] & 0x0F;
+    // reads that never wait, sometimes
+    if (r.chance(0.1)) { R(REG.pindex); R(REG.pdata); }
+    const ci = b.command(c, d);
+    // what follows: status, answers of a stock-rule line, window cursor bytes, or the next write at once (a held access)
+    const k = rd(8);
+    if (k === 0) R(REG.status ?? REG.command, rd(2) ? 12 : r.range(12, 400));
+    if (c === 7 && (d.p14 & 1)) { b.W(REG.aindex, 0, 400); for (let i = 0; i < 6; i++) R(REG.adata); R(REG.aindex); }
+    else if (k === 1) { b.W(REG.aindex, rd(8)); R(REG.adata); R(REG.aindex); }
+    if (k === 2) { b.W(REG.rindex, 4); R(REG.rdata); R(REG.rdata); }
+    if (k === 3) { R(REG.window); R(REG.regset); R(REG.drawn); R(REG.mode); R(REG.left); R(REG.top); }
+    if (k === 4) { b.W(REG.regset, m.regset, 12); }                                                         // a set write right after the command (not a wait)
+    if (k === 5) { b.params(0, [0, 0, 0, 0, 0, 0, 0, 0]); }                                                 // a waiting access follows at 12 clocks
+    d.tags = null;
+    b.cmds[b.cmds.length - 1] = d; d.item = ci; d.cmdNo = c;
+    d.view = { ...view };
+  }
+  return { items: b.items, cmds: b.cmds, windowsModel: m, view, seed };
+}
+
+// Class counts of a generated sequence (from the parameters). The generator keeps windows in a model, so classify gets the model at the time: it was stored as d.cov.
+export function classCounts(seq) {
+  const counts = new Map();
+  for (const d of seq.cmds) {
+    if (d.refused) { counts.set('refused', (counts.get('refused') ?? 0) + 1); continue; }
+    const fake = { windows: d.windowsAt ?? seq.windowsModel.windows };
+    const tags = classify(d, fake, d.view);
+    for (const t of tags) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return counts;
+}
+
+// ---- the hand cases ----
+// The seven full-screen rows of tests/engine-time.mjs: [mode, command, slots] (their busy is ticksOf(slots)).
+export const FULL_ROWS = [['full-screen fill, mode 6', 6, 4, 98304], ['full-screen fill, mode 2', 2, 4, 24576], ['full-screen fill, mode 5', 5, 4, 49152], ['full-screen fill, mode 1', 1, 4, 12288],
+  ['full-screen copy, mode 6', 6, 5, 196608], ['full-screen copy, mode 2', 2, 5, 49152], ['full-screen copy, mode 5', 5, 5, 98304]];
+export function fullRows() {
+  const b = builder(); b.setMode(0);
+  for (const [name, mode, cmd, slots] of FULL_ROWS) {
+    const g = geom(mode); b.selWin(0); b.setMode(mode);
+    const prm = [0, 0, 0, 0, lo(g.w), hi(g.w), lo(g.h), hi(g.h), 0, 0, 0, 0, 0, 0, 0, 0];
+    b.params(0, prm); b.command(cmd, { cmd, mode, set: 0, win: 0, drawn: 0, hand: name, slots, x: 0, y: 0, w: g.w, h: g.h, tx: 0, ty: 0, p14: 0, p15: 0, p13: 0, cov: null, view: { l: 0, t: 0 } });
+    b.R(REG.command, 60);
+  }
+  return { items: b.items, cmds: b.cmds, windowsModel: b.m, view: { l: 0, t: 0 }, hand: true };
+}
