@@ -93,7 +93,106 @@ if (part === 'regs') {
   }
 }
 
-if (['speed', 'store', 'io', 'doors', 'classicx'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
+if (part === 'store') {
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const mach = await buildBoardMachine({ ram: 'sdram' }), planted = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_CLEAR254' });
+  const FR = 3;
+  const go = (bench, tag, scenario) => {
+    const js = traceCached(scenario, FR, { stops: 'after' }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--store-dump', hdl + '.store'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+    let result = null; try { result = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); }
+    return { result, dump: readFileSync(hdl + '.store') };
+  };
+  // the JS side: the same scenario run for the same frames; the store read back through the pair (index 0, then 256 reads of $34)
+  const jsStore = (scenario) => {
+    const m = createScenario(scenario); for (let i = 0; i < FR; i++) m.runFrame();
+    const bus = m.bus.cpuBus, out = [];
+    bus.out(0x27, 0x33); bus.out(0x2F, 0); bus.out(0x27, 0x34); for (let i = 0; i < 256; i++) out.push(bus.in(0x2F));
+    return out;
+  };
+  const w = go(mach, 'store-w', 'gw-store-w');
+  if (w) {
+    if (exitCodeOf(w.result) !== 0) fail('store-w: the compare did not match:\n' + w.result.text.split('\n').slice(0, 20).join('\n'));
+    const hdlStore = [...w.dump.subarray(0, 256)], js = jsStore('gw-store-w');
+    if (JSON.stringify(hdlStore) !== JSON.stringify(js)) fail('store-w: the HDL store differs from the JS store (first at byte ' + hdlStore.findIndex((v, i) => v !== js[i]) + ')');
+    else if (hdlStore.every((v) => v === 0)) fail('store-w: the pattern is all zero: the write is not seen'); else console.log('store: 256 bytes written through $34 are in the HDL store (byte 0 in s0, 1-255 in the block RAM) as in the JS store; scratch ' + w.dump[258] + ', sel $' + w.dump[256].toString(16));
+  }
+  const n = go(mach, 'store-n', 'gw-store');
+  if (n) {
+    if (exitCodeOf(n.result) !== 0) fail('store-n: the compare did not match:\n' + n.result.text.split('\n').slice(0, 20).join('\n'));
+    const hdlStore = [...n.dump.subarray(0, 256)], js = jsStore('gw-store');
+    if (hdlStore.some((v) => v !== 0) || js.some((v) => v !== 0)) fail('store-n: after the start-up door the store is not all 0 (HDL: ' + hdlStore.filter((v) => v).length + ' bytes not 0, JS: ' + js.filter((v) => v).length + ')');
+    else if (n.dump[256] !== 0 || n.dump[257] !== 0 || n.dump[258] !== 0) fail('store-n: sel/index/scratch not cleared: ' + [...n.dump.subarray(256, 259)]);
+    else if (n.dump[259]) fail('store-n: a pair access while the store was being cleared (the no-access assertion)');
+    else console.log('store: the fetch at $0D31 with HOME in chunk 0 clears all 256 bytes, sel, index and scratch (HDL and JS), and no pair access fell in the 256 clocks of the clear');
+  }
+  const p = go(planted, 'store-p', 'gw-store');
+  if (p) { const left = [...p.dump.subarray(0, 256)].map((v, i) => [i, v]).filter(([, v]) => v); if (left.length === 1 && left[0][0] === 255) console.log('planted PLANT_GW_CLEAR254 (the clear stops at 254): found, byte 255 is $' + left[0][1].toString(16) + ' after the door'); else fail('planted PLANT_GW_CLEAR254 not found: bytes left ' + JSON.stringify(left.slice(0, 5))); }
+}
+
+if (part === 'io') {
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const mach = await buildBoardMachine({ ram: 'sdram' }), planted = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_NOSNOOP' });
+  const go = (bench, tag) => {
+    const js = traceCached('gw-io', 4, { stops: 'after' }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+    try { return compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
+  };
+  const r = go(mach, 'io');
+  if (r) { if (exitCodeOf(r) !== 0) fail('io: gw-io 4 frames did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); else console.log('io: gw-io 4 frames (OUT (n),A, IN A,(n), OUT (C),r, IN r,(C), IN (C), OUT (C),0, INI, IND, OUTI, OUTD, INIR, OTIR, OTDR on $2F, $27 and $FE with B or A in $40-$7F and outside it; DD D3, FD DB; CB D3, ED D3; OUT at $4026) equal to the JS F8 fit: ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 160)); }
+  const p = go(planted, 'io-p');
+  if (p) { if (exitCodeOf(p) !== 0 && p.kind === 'stop') console.log('planted PLANT_GW_NOSNOOP (the snoop off): found at row ' + p.row + ', kind ' + p.kind); else fail('planted PLANT_GW_NOSNOOP not found as kind stop (' + p.result + ' ' + p.kind + ')'); }
+}
+
+if (part === 'doors') {
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { GW_DOORS, createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const PLANTS = [['PLANT_GW_RET_LATE', 'fill', 'the $3D00 door decided one row late'], ['PLANT_GW_HOMEIN', 'fill-f4', 'homeIn ignoring cmd_on / F4'], ['PLANT_GW_PATCH3', 'fill', 'the patch\'s third byte wrong'], ['PLANT_GW_IM2', 'fill', 'im2_hide never set'],
+    ['PLANT_GW_ARM', 'tape', 'the arming letter compare off by one case'], ['PLANT_GW_ATSIGN', 'fill', 'atSign taken from the fetch\'s own byte']];
+  const only = process.env.GW_DOORS ? process.env.GW_DOORS.split(',') : Object.keys(GW_DOORS);
+  const mach = await buildBoardMachine({ ram: 'sdram' });
+  const plants = {}; for (const [pl] of PLANTS) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const go = (bench, tag, id) => {
+    const d = GW_DOORS[id], js = traceCached('gw-door:' + id, d.frames, { stops: 'after' }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', d.banks ?? 5, '--bank2', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+    try { return compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
+  };
+  for (const id of only) {
+    const r = go(mach, 'door-' + id, id);
+    if (r) { if (exitCodeOf(r) !== 0) fail('doors: ' + id + ' did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); else console.log('doors: gw-door:' + id + ' (' + GW_DOORS[id].frames + ' frames) equal to the JS F8 fit: ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 120)); }
+  }
+  if (!process.env.GW_DOORS) for (const [pl, id, what] of PLANTS) {
+    const r = go(plants[pl], 'door-' + pl.toLowerCase(), id);
+    if (r) { if (exitCodeOf(r) !== 0 && r.kind === 'din') console.log('planted ' + pl + ' (' + what + '): found at row ' + r.row + ', kind ' + r.kind); else fail('planted ' + pl + ' not found as kind din (' + r.result + ' ' + r.kind + ')'); }
+  }
+}
+
+if (['speed', 'classicx'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
 console.log(part + ' ' + Math.round((Date.now() - t0) / 1000) + ' s');
 console.log(failed ? 'FAILED: ' + failed : 'PASS');
 process.exit(failed ? 1 : 0);

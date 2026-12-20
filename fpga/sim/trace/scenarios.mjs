@@ -7,9 +7,10 @@ import { homeRom, exRom } from '../../../tests/lib.mjs';
 import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
 import { loadProgram } from '../../../tests/programs/files.mjs';
 import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
-import { machine as f8Machine } from '../../../tests/fpga-f8-fit.mjs';
+import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
+import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -103,7 +104,7 @@ const Z = {
   ldA: (n) => [0x3E, n], ldHL: (nn) => [0x21, lo(nn), hi(nn)], ldDE: (nn) => [0x11, lo(nn), hi(nn)], ldBC: (nn) => [0x01, lo(nn), hi(nn)], ldSP: (nn) => [0x31, lo(nn), hi(nn)],
   ldBn: (n) => [0x06, n], ldCn: (n) => [0x0E, n],
   outNA: (n) => [0xD3, n], inAN: (n) => [0xDB, n], ldNNA: (nn) => [0x32, lo(nn), hi(nn)], ldANN: (nn) => [0x3A, lo(nn), hi(nn)],
-  jp: (nn) => [0xC3, lo(nn), hi(nn)], jrSelf: [0x18, 0xFE],
+  jp: (nn) => [0xC3, lo(nn), hi(nn)], call: (nn) => [0xCD, lo(nn), hi(nn)], jrSelf: [0x18, 0xFE],
   ldAC: [0x79], ldAH: [0x7C], ldAL: [0x7D], ldHA: [0x67], ldLA: [0x6F], ldAmHL: [0x7E], ldmHLA: [0x77], incHL: [0x23], incH: [0x24], incC: [0x0C], incA: [0x3C],
   andN: (n) => [0xE6, n], orN: (n) => [0xF6, n], xorN: (n) => [0xEE, n], cpN: (n) => [0xFE, n], addAN: (n) => [0xC6, n], subN: (n) => [0xD6, n], ldHn: (n) => [0x26, n], ldLn: (n) => [0x2E, n],
   ldIA: [0xED, 0x47], im2: [0xED, 0x5E], im1: [0xED, 0x56], reti: [0xED, 0x4D], addHLDE: [0x19],
@@ -387,10 +388,25 @@ function progSetup(id) {
 // gw-regs (F8 part 1): the register pair and the command hardware's registers, with the accesses in the contended window (lines 40-231) because the pass repeats for 4 frames and each section has 0-3 padding
 // instructions before it (the arrival phase moves). Results go to $A000 up, one byte a read.
 function gwSetup(name) {
+  if (name.startsWith('gw-door:')) return gwDoorSetup(name.slice(8));
   const ln = existsSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url)) ? new Uint8Array(readFileSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url))) : null;
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
+  if (name === 'gw-io') return gwIoProgram(m);
+  if (name === 'gw-store' || name === 'gw-store-w') return gwStoreProgram(m, name === 'gw-store');
   throw new Error('unknown scenario ' + name);
+}
+// gw-store (F8 part 2): 256 writes through $34 from index 0 (byte 0 is the register s0, 1-255 the block RAM), scratch and sel set; then (gw-store) the start-up door's fetch at $0D31 with HOME in chunk 0
+// (the stock start-up's memory test is told, by A and DE, to look at $F000 only, which leaves the program where it is), after which the machine runs the ROM's start-up; gw-store-w just waits. The bench dumps the
+// store at the end of the run (--store-dump): every byte 0 after the door, the pattern before.
+function gwStoreProgram(m, jump) {
+  const items = [Z.ldA(0x33), Z.outNA(0x27), Z.xorA, Z.outNA(0x2F), Z.ldA(0x34), Z.outNA(0x27), Z.ldBn(0), Z.ldHL(0x0001),
+    'wl:', [0x7D], [0xC6, 0x07], [0x6F], Z.outNA(0x2F), { djnz: 'wl' },
+    Z.ldA(2), Z.outNA(0x27), Z.ldA(0x5A), Z.outNA(0x2F), Z.ldA(0x34), Z.outNA(0x27),
+    ...(jump ? [Z.ldA(0xEF), Z.ldDE(0xF000), Z.jp(0x0D31)] : ['idle:', { jp: 'idle' }])];
+  const { bytes } = assemble(0x8000, items);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
 }
 function gwRegsProgram(m) {
   const { bytes } = assemble(0x8000, gwRegsItems());
@@ -432,4 +448,93 @@ export function gwRegsItems() {
   for (const r of [0x04, 0x05, 0x08, 0x09, 0x35, 0x36, 0x37, 0x30, 0x31]) items.push(...sel(r), ...rd());
   items.push(...sel(0), { jp: 'loop' });
   return items;
+}
+
+// gw-io (F8 part 2, F8_BRIEF.md 2.2): every I/O instruction form on the pair ($27 and $2F, with high bytes both in $40-$7F, where the address bus's A14 is set and the stock chip would wait, and outside it), on
+// $FE (a ULA port: it keeps its wait either way) and the forms that are not I/O (CB D3, ED D3), with 0-3 padding instructions before each so that the arrival phase moves; and a routine at $4020 whose D3 is at
+// $4026 (its operand read at $4027 is a contended memory read: it keeps its wait). Results to $A000 up.
+function gwIoProgram(m) {
+  const items = ['loop:']; let n = 0;
+  const res = () => Z.ldNNA(0xA000 + (n++));
+  const pad = (j) => Array.from({ length: j }, () => Z.ldA(0));
+  const sel = (r) => [Z.ldA(r), Z.outNA(0x27)];
+  items.push(...sel(0x35));                                           // reads at $2F give 5 (no side effect); writes at $2F with sel $02 reach scratch
+  const forms = [];
+  for (const port of [0x2F, 0x27, 0xFE]) {
+    for (const hiB of [0x41, 0x7F, 0x40, 0x80, 0x00]) {
+      forms.push([Z.ldA(hiB), [0xD3, port]], [Z.ldA(hiB), [0xDB, port], res()],                                    // OUT (n),A ; IN A,(n)
+        [Z.ldBC((hiB << 8) | port), Z.ldA(0x33), [0xED, 0x79]], [Z.ldBC((hiB << 8) | port), [0xED, 0x78], res()],     // OUT (C),A ; IN A,(C)
+        [Z.ldBC((hiB << 8) | port), [0xED, 0x59]], [Z.ldBC((hiB << 8) | port), [0xED, 0x58], [0x7B], res()],         // OUT (C),E ; IN E,(C)
+        [Z.ldBC((hiB << 8) | port), [0xED, 0x70]], [Z.ldBC((hiB << 8) | port), [0xED, 0x71]],                        // IN (C) ; OUT (C),0
+        [Z.ldHL(0x9000), Z.ldBC(((hiB || 1) << 8) | port), [0xED, 0xA2]], [Z.ldHL(0x9010), Z.ldBC((hiB << 8) | port), [0xED, 0xAA]],   // INI ; IND
+        [Z.ldHL(0x9020), Z.ldBC((hiB << 8) | port), [0xED, 0xA3]], [Z.ldHL(0x9030), Z.ldBC((hiB << 8) | port), [0xED, 0xAB]]);      // OUTI ; OUTD
+    }
+    for (const hiB of [0x41, 0x7F]) forms.push([Z.ldHL(0x9100), Z.ldBC(((hiB === 0x41 ? 0x42 : 0x7F) << 8) | port), [0xED, 0xB2]]);   // INIR (a run of B = $42 / $7F steps, the first in the range)
+  }
+  // OTIR and OTDR on the pair with B small ($41 would run 65 steps: kept to the first: B = $42 down to 0 is 66 steps of which two are in the range; fine)
+  forms.push([Z.ldHL(0x9200), Z.ldBC(0x422F), [0xED, 0xB3]], [Z.ldHL(0x92FF), Z.ldBC(0x4227), [0xED, 0xBB]], [Z.ldHL(0x9100), Z.ldBC(0x4A2F), [0xED, 0xBA]]);
+  forms.push([Z.ldA(0x44), [0xDD, 0xD3, 0x2F]], [Z.ldA(0x44), [0xFD, 0xDB, 0x2F], res()], [Z.ldA(0x44), [0xDD, 0xD3, 0x27]],  // prefixed D3 / DB (DD, FD ignored)
+    [[0xCB, 0xD3]], [[0xED, 0xD3]], [[0xCB, 0xDB]], [[0xED, 0xDB]],                                                        // not I/O
+    [Z.ldA(0x55), { call: 'low' }], [Z.ldA(0x00), { call: 'low' }]);                                                     // D3 at $4026
+  let j = 0;
+  for (const f of forms) { items.push(pad(j++ & 3), ...f.map((x) => (Array.isArray(x) || x.call ? x : x))); }
+  items.push(...sel(0x00), { jp: 'loop' });
+  // the routine at $4020: six NOPs, then OUT ($2F),A at $4026 (its operand at $4027), RET
+  const low = [0, 0, 0, 0, 0, 0, 0xD3, 0x2F, 0xC9];
+  const { bytes } = assemble(0x8000, items.map((x) => (x && x.call ? Z.call(0x4020) : x)));
+  if (bytes.length > 0x0F00) throw new Error('gw-io: the program is ' + bytes.length + ' bytes, over the 3,840 before $9000');
+  poke(m, 0x8000, bytes); poke(m, 0x4020, low);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// gw-door:<id> (F8 part 3): the doors on the real ROM. The JS machine (the F8 fit, with `banks` command banks) boots, the program's lines are typed in offline (JS only: the lines are in RAM when the
+// trace starts, the editor idle, the F8 parts reset as the start-up door does), and the trace starts there with the keys that run it (RUN, ENTER; more keys in `then`) given as input events. The HDL
+// side starts from the same RAM and registers (a warm start, like prog:). `pre` runs a JS function on the machine before the typing (a port write to set up F4/FF).
+const GWD_BOOT = 220, GWD_DOWN = 6, GWD_UP = 6;
+export const GW_DOORS = {
+  // TRAP through NOT_A_WORD (noted, door 1) and the return door ($3D00, door 2): a '*' word, twice, then a plain statement
+  fill: { lines: ['10 *FILL 40', '20 *FILL 41', '30 {PRINT} 7'], frames: 70 },
+  // without the conditions: chunk 1 not HOME (F4 = $02, H16 false); only 3 command banks (R3 false, but door 1 does not need R3)
+  'fill-f4': { lines: ['10 {OUT} 244,2', '20 *FILL 40', '30 {OUT} 244,0', '40 {PRINT} 7'], frames: 70 },
+  'fill-b3': { lines: ['10 *FILL 40', '20 {PRINT} 7'], frames: 70, banks: 3 },
+  // an error inside a bank (ERROR_READ with a door open: leave_err), a plain BASIC error outside
+  'fill-err': { lines: ['10 *FILL 999'], frames: 70 },
+  // the word doors: CAT and ERASE in the editor (accepted by the door at their word), with and without an argument; with 3 banks (R3 false) they are the stock errors
+  cat: { edit: '{CAT} "a"', frames: 60 },
+  erase: { edit: '{ERASE} "a"', frames: 60 },
+  'cat-0': { edit: '{CAT}', frames: 60 },
+  'cat-b3': { edit: '{CAT} "a"', frames: 60, banks: 3 },
+  // OPEN (door 7: OPEN_NOTE, then OPEN_DOOR), CLOSE (door 4), with names of 1 and 2 letters
+  open1: { lines: ['10 {OPEN #}4,"x"'], frames: 60 },
+  open2: { lines: ['10 {OPEN #}4,"ab"'], frames: 60 },
+  close: { edit: '{CLOSE #}2', frames: 60 },
+  // the tape doors: the name copy arms on c: t: m: w: n: (door 5 at SAVE_MESSAGE), x: and a one-letter name do not arm
+  'tape-c': { lines: ['10 {SAVE} "c:a"'], frames: 80 },
+  'tape-t': { lines: ['10 {LOAD} "t:a"'], frames: 80 },
+  'tape-m': { lines: ['10 {SAVE} "m:a"'], frames: 80 },
+  'tape-x': { lines: ['10 {SAVE} "x:a"'], frames: 80 },
+  'tape-1': { lines: ['10 {SAVE} "c"'], frames: 80 },
+};
+function gwDoorSetup(id) {
+  const d = GW_DOORS[id]; if (!d) throw new Error('no door scenario ' + id);
+  const banks = d.banks ? f8CommandRom.subarray(0, d.banks * 8192) : undefined;
+  const m = counted(f8Machine('classic-f8', banks ? { banks } : {}));
+  const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
+  const press = (names, down = GWD_DOWN, up = GWD_UP) => { chord(names); for (let i = 0; i < down; i++) m.runFrame(); chord([]); for (let i = 0; i < up; i++) m.runFrame(); };
+  for (let i = 0; i < GWD_BOOT; i++) m.runFrame();
+  press(['ENTER'], 6, 20);                                            // past the copyright screen
+  if (d.pre) d.pre(m);
+  for (const line of d.lines ?? []) { for (const keys of keysFor(line)) press(keys); press(['ENTER'], 6, 8); }
+  if (d.edit) for (const keys of keysFor(d.edit)) press(keys);          // typed, not entered: the trace presses ENTER
+  for (let i = 0; i < 20; i++) m.runFrame();
+  for (const dev of m.bus.devices) if (typeof dev.reset === 'function' && (dev.name === 'hardware registers' || dev.name === 'added memory')) dev.reset();     // the start-up door's effect, so that both sides start from zero
+  // the trace starts at the first instruction boundary after T 48 of a frame, the CPU not halted (as prog:)
+  for (let n = 0; ((m.bus.ticks - m.bus.frameStart) / 8 < PROG_START_T || m.cpu.state.halted) && m.bus.ticks < m.bus.frameStart + 200 * 8; n++) m.stepInstruction();
+  if (m.cpu.state.halted) throw new Error('gw-door:' + id + ': the CPU is halted at the start of the trace');
+  const run = d.edit ? [['ENTER']] : [['R'], ['ENTER']];                    // ENTER (the typed command), or RUN and ENTER
+  const events = new Map(); let f = 2;
+  for (const keys of run) { const data = new Array(8).fill(0x1F); for (const n of keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + GWD_DOWN, new Array(8).fill(0x1F)); f += GWD_DOWN + GWD_UP + 2; }
+  registerScenario('gw-door:' + id, { fresh: false, irq: false, inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
+  return m;
 }

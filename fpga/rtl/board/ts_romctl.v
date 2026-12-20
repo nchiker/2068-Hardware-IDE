@@ -57,7 +57,6 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   // the serial route's byte (frame 88): taken when img_ready; written at wa when HOLD and not past the image's end
   reg inc, refused, first_b; reg [3:0] ix;
   reg [2:0] hg = 3'd0; reg rf = 1'b0, ok89 = 1'b0; reg [3:0] si = 4'd0; reg [1:0] tm = 2'd0; reg [7:0] bq = 8'd0;
-  wire chok = img_byte >= 8'h20 && img_byte <= 8'h5F;
   assign img_ready = (hg == 3'd0);
   wire take = img_valid && img_ready;
 `ifdef PLANT_NOHOLD
@@ -111,8 +110,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
           case (ix)
             4'd0: begin ok89 <= in_hold && img_byte[7:2] == 6'd0; tm <= img_byte[1:0]; if (!(in_hold && img_byte[7:2] == 6'd0)) inc = 1'b1; end
             4'd1: if (ok89) begin if (img_byte <= 8'd248) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
-            4'd9: if (ok89 && chok) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; ma <= 1'b0; pc <= PULSE; end
-            default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) begin if (chok) nm <= {nm[55:0], img_byte}; else begin ok89 <= 1'b0; inc = 1'b1; end end
+            4'd9: if (ok89) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; ma <= 1'b0; pc <= PULSE; end
+            default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) nm <= {nm[55:0], img_byte};      // F8 M1: a name byte is stored as sent (the frame's sum guards it)
           endcase
         end
       end

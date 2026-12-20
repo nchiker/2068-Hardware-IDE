@@ -149,7 +149,11 @@ module ts_machine (
 `else
   assign nodelay = gw_on && pair;
 `endif
+`ifdef PLANT_GW_NOSNOOP
+  assign nodelay1 = 1'b0;                                                                     // planted fault (bench only): the I/O-T1 snoop is off (the pair's first I/O T state is delayed like a ULA port's)
+`else
   assign nodelay1 = gw_on && io_t1 && pair;
+`endif
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;
   wire int_n = ov_int_en ? !ov_int : irq_int_n;

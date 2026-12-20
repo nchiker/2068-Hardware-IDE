@@ -65,7 +65,13 @@ module ts_gw (
   ts_gw_store u_store (.clk(clk), .we(st_we), .wa(clearing ? clr : index), .wd(clearing ? 8'd0 : io_wdata), .ra(index), .q(bram_q));
 
   always @(posedge clk) begin
-    if (clearing) begin clr <= clr + 8'd1; if (clr == 8'hFF) clearing <= 1'b0; end
+    if (clearing) begin clr <= clr + 8'd1; 
+`ifdef PLANT_GW_CLEAR254
+      if (clr == 8'hFE) clearing <= 1'b0;                               // planted fault (bench only): the clear stops at 254
+`else
+      if (clr == 8'hFF) clearing <= 1'b0;
+`endif
+    end
     if (gw_on && io_rd_start) q34 <= (index == 8'd0) ? s0 : bram_q;
     if (rst || forget) begin
       sel <= 8'd0; scratch <= 8'd0; saved <= 8'd0; index <= 8'd0; s0 <= 8'd0; in_door <= 1'b0; door <= 4'd0; cmd_on <= 1'b0; clr <= 8'd1; clearing <= 1'b1;

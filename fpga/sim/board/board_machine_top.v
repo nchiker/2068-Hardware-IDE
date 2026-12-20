@@ -28,6 +28,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
 `ifdef BOOT_RUN
   // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F2), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
   , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso, output [1:0] rc_st, output [1:0] rc_src, output rc_home_sd, output rc_ex_sd, output [7:0] rc_banks, output [63:0] rc_name, output rc_menu_asked,
@@ -139,4 +140,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
     endcase
   end
 `endif
+  assign st_q = st_addr == 8'd0 ? u_gw.u_gw.s0 : u_gw.u_gw.u_store.m[st_addr]; assign st_sel = u_gw.u_gw.sel; assign st_index = u_gw.u_gw.index; assign st_scratch = u_gw.u_gw.scratch;
+  reg st_hit_r = 1'b0; assign st_hit = st_hit_r;                                                       // a pair access (the port selected) while the store is being cleared: the brief's no-access assertion
+  always @(posedge clk) if (u_gw.u_gw.clearing && u_gw.gw_sel) st_hit_r <= 1'b1;
 endmodule
