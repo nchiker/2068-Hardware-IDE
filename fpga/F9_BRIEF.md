@@ -3,7 +3,8 @@
 Written 2026-12-20 by the Opus designer A2 from `docs/RUNBOOK_FPGA_ADVANCED.md` (F-54 to F-58, step F9) after `fpga/F8_BRIEF.md`. **This brief is the spec.**
 Every choice the runbook leaves open is made here at bit level (section 2, recorded as F-81 to F-85 in `DECISIONS.md`). A choice that is not here is a
 design question (`fpga/stuck/F9-<n>.md`), never decided by the builder. No HDL was written with this brief; nothing in it is measured unless marked V.
-**Not yet reviewed:** a fresh Opus reviews this brief before the builder starts. Marks and sources as `F8_BRIEF.md` (V, D, C, I, U; JS = `core/`).
+**Reviewed** (`fpga/F8F9_BRIEF_REVIEW.md` section 3, fresh Opus, 2026-12-20): its findings are fixed in this text (F9-B1 the trace writer and the hold's
+rows, F9-I1 to I6). Marks and sources as `F8_BRIEF.md` (V, D, C, I, U; JS = `core/`).
 
 ## The gate: F9 may not be startable tonight (read first)
 Tonight's ceiling is **11,700 cells and 30 block RAMs** (runbook). F7 measured **9,534 cells and 29 block RAMs** (V, the F7 row of
@@ -12,13 +13,17 @@ against F9's runbook budget of 1,300 cells and 1 block RAM. Therefore (F-85):
 - **F9 uses no block RAM, by design** (every store below is registers or LUT RAM); a design that needs one is a stop.
 - **F9's cell limit tonight is `11,700 − (F8's measured total)`, capped at 1,300.** The builder reads F8's measured row before part 0 and writes the figure
   in the Log. Then:
-  - room ≥ **1,060** (the sum of section 8's module limits): F9 runs whole (after a full 1,100-cell F8 the room is 1,066: just enough; after an F8 at
-    its own module limits, 760, it is about 1,406);
-  - room ≥ **250** but < 1,060: **part 1 (the memory part) only**; the DMA waits for a saving or the owner's ceiling (owner question 1);
-  - room < 250: **F9 is not startable tonight**; write it in the Log and stop. Savings that would open it, each I and none taken without a fresh Opus:
+  - The room is a place-and-route total; the module limits are Gowin synthesis own cells, which do not add up to the total, and the same RTL built twice
+    differs by about 100 cells (V, `budget-by-module.md`). So each threshold is a module-limit sum plus that 100 (the review's F9-I5):
+  - room ≥ **1,160** (section 8's module limits, 1,060, + 100): F9 runs whole (after a full 1,100-cell F8 the room is 1,066: the memory part only; after an
+    F8 at its own module limits, 810, the room is 1,356, which the cap makes 1,300: whole);
+  - room ≥ **350** (the memory part's 250 + 100) but < 1,160: **part 1 (the memory part) only**; the DMA waits for a saving or the owner's ceiling (owner
+    question 1);
+  - room < 350: **F9 is not startable tonight**; write it in the Log and stop. Savings that would open it, each I and none taken without a fresh Opus:
     the P71 line (about 40), the F8 GW line (about 90), a single HDMI audio sample path (about 100), narrower report counters (about 50), the serial
     ECC/sum logic shared between frame parsers (about 250).
-- The estimates in section 8 are I and decide nothing; measured figures decide (F-66).
+- The estimates in section 8 are I and decide nothing; measured figures decide (F-66). Whatever the gate said, the F9 build's total over 11,700 cells is the
+  runbook's ceiling stop.
 
 ## 0. Rules for this step
 As `F8_BRIEF.md` section 0, with F9's names: stuck pages `fpga/stuck/F9-<n>.md`; the F9 row of the Steps table (F-66); `fpga/rtl/scld2/` and the
@@ -51,7 +56,8 @@ devices = [mapper, commands, ports, doors]
 ### 2.2 The memory part (F-82)
 In `ts_mapper` (clk_mach). From `core/mapper.js` (V):
 - **Slot table:** `slot[0..7]` 16 bits each (reset `$00FF`) and `hi[0..7]` 8 bits (reset 0), both in **LUT RAM** (8 x 16 and 8 x 8, one write port, read
-  address `a[15:13]` on memory rows and `sel[2:0]` on the pair's register reads: the two never coincide, an I/O row has no memory access). Two flags in
+  address chosen by the row: `sel[2:0]` on IORQ rows (the pair's register reads and writes), `a[15:13]` on every other row (memory rows and the T1 rows
+  `fast_c` is decided on); an IORQ row has no memory access, so the two never collide). Two flags in
   registers `st0`, `st1` (slot 0 / slot 1 is `$00FF`) for the doors' `homeIn`; `prot[7:0]` register (`$19`).
 - **Writes:** `$38+n`: `hi[n] <= v`. `$10+n`: `slot[n] <= (v == $FF) ? $00FF : {hi[n], v}`, `hi[n] <= 0`. `$19`: `prot <= v`. Others ignored.
 - **Reads:** `$10+n`: `slot[n][7:0]`; `$38+n`: `slot[n][15:8]`; `$18`: `224` (`$E0`); `$19`: `prot`; `$1A`: `$01`; `$1B`: `$E1` (a command ROM is fitted,
@@ -65,9 +71,10 @@ In `ts_mapper` (clk_mach). From `core/mapper.js` (V):
   otherwise with zero high bits (section 4). `ts_board_mem` sends bank-3 reads and writes through F-46's CPU slots exactly as bank-0 RAM (the same request rows; bank
   field 3).
 - **Contention:** JS delays memory and idle cycles by chunk unless a bank is mapped there (`bus.js` `delayed[c]`, `map.fast`), and port cycles by address
-  alone (`portCycle`, V). `ts_contend` gets `fast_c` (the row's chunk is mapped) and masks `point1` when `fast_c`. **Known difference (D-F9-1, I):** an I/O T1
-  row looks like a memory T1 on T80s's pins, so a `(C)`-form port instruction whose B is in `$40-$7F` while chunk 2 or 3 is mapped loses the point-1 wait the JS
-  machine gives (the mirror of F8's D-F8-1; the command banks use no `(C)` I/O, V). Planted case and `known.mjs` entry as F8's.
+  alone (`portCycle`, V). `ts_contend` gets `fast_c` (the row's chunk is mapped) and masks `point1` when `fast_c && !io_t1`: on the I/O cycle's T1, named by
+  F8's snoop (`F8_BRIEF.md` 2.2), point 1 goes by the port's address as in JS whatever is mapped. **No known difference** (the first draft's D-F9-1 is
+  withdrawn with F8's D-F8-1). Part 1's scenario: every I/O form with its high byte in `$40-$7F` while chunk 2 or 3 is mapped (waits kept, as JS), and
+  memory T1 rows in a mapped chunk 2/3 (no wait).
 - **Doors** (`core/doors.js` `homeIn`, V): `home0` gains `st0`, `home1` gains `st1`; `exromInChunk0` gains `st0`.
 - **Reset:** machine reset and the start-up door: slots `$00FF`, `hi` 0, `prot` 0, the command bank hidden (JS `mapper.reset`, V). **RAM is kept** (JS:
   "kept through Reset and NEW"); at power-up bank 3 is whatever the SDRAM holds: JS clears it at power-on, so the bench preloads zeros and the FPGA note says
@@ -79,7 +86,8 @@ In `ts_mapper` (clk_mach). From `core/mapper.js` (V):
 ### 2.3 The DMA engine (F-83)
 In `ts_dma` (clk_mach), from `core/dma.js` (V) line by line, with **one shared 25-bit adder and a small sequencer** (the NextNano way, `NEXTNANO_METHODS.md`).
 - **Registers:** `$F0` reads `$01`; `$F1` reads `{6'b0, ERROR, MORE}`, write `$01` go, `$00` stop (`MORE <= 0`, `left <= 0`, status 0, `err <= 0`), other
-  values ignored; `$F2` index (write `v & 15`, read index); `$F3` reads `desc[index]` then `index <= index + 1 & 15`, writes `desc[index] <= v` **only when
+  values ignored; `$F2` index (write `v & 15`, read index); `$F3` reads `desc[index]` then `index <= index + 1 & 15` (the byte captured at `io_rd_start`,
+  R2 phase 0, the index stepped at `io_rd_take`, as F8's `$34`: T80 takes the byte at the edge that ends R3), writes `desc[index] <= v` **only when
   index < 12** and then `MORE <= 0`, `left <= 0`; index steps on every `$F3` write. `$F4-$FF` read 0. `desc` bytes 0-11 are registers (96 flip-flops);
   byte 12 is `err`, 13-15 `left[23:0]`. Reset (machine and start-up door): all 0.
 - **Go, a new transfer** (`MORE` clear): the checks of `refused()` in this order: error 1 if byte 11 != 0, or the target place is not 0 or 1, or `target ≥
@@ -98,17 +106,34 @@ In `ts_dma` (clk_mach), from `core/dma.js` (V) line by line, with **one shared 2
   clock edge that ends R3 for H T-states (stop rows as contention makes; no new point decided during them). The CPU therefore runs T1 T2 TW, H held T-states,
   T3, where the JS machine runs T1, the stall, T2 TW T3: the instruction ends at the same tick and the interrupt is sampled after the hold on both (C).
   No hold when the go moves nothing (error, or `left == 0`).
+- **The trace of a go (the review's F9-B1):** `js-trace.mjs` refuses a stalled bus today (it throws when `bus.stallTo` is set, and its per-call tick check
+  would fail on the stalled `out`). Part 2 extends it: an `out` call whose device stalled the bus is drawn as the port cycle's rows with the stall's H rows as
+  stop rows **before the cycle's last row** (after TW), which is where the HDL holds. This is a drawing rule, not a change of time: JS has no pins inside a
+  stall; every record, the instruction's end tick, the interrupt request and the DMA bytes' times stay JS's. It is mask **M6** in `known.mjs` ("a DMA
+  stall's stop rows are drawn after TW: JS models no pins during a stall"), checked at the mid review. A go's stall that crosses the frame end keeps the
+  writer's INT rows as `machine.js` extends the request.
 - **The interrupt request** (JS `machine.js`: the request lasts 32 T plus the part of a stall after the frame end, V): `ts_irq`'s fixed clear at video T 32
   becomes a 6-bit count of T-states since the request rose that **does not count the T-states of the JS stall window `[t0, t0 + 8H)`** (a `pause` input from
   `ts_dma`, 1 at phase 6 of each T-state in that window, which starts at R2 exactly as the JS stall does, not where the CPU is actually held); the request
   clears when the count reaches 32, or at the acknowledge. With no pause the count clears at T 32 exactly as now (`fpga-stock-*` and a unit prove it).
+  **Only the go of the instruction during which the request rose pauses it** (the review's F9-I1): `endFrame` fixes `requestUntil = end + 32 T + waited`
+  once, where `waited` is the part after the frame end of the stall of the instruction that crossed it; a go in a later instruction inside the 32 T
+  (interrupts off, then `EI`) does not extend the request in JS. So `pause` is gated by `straddle`: set when the request rises, cleared at the next
+  instruction's first opcode fetch (a fetch take not after `$ED`/`$CB`/`$DD`/`$FD`, F8's snoop flags extended by `dd`), and `pause` counts only for a go seen
+  while `straddle` is 1.
 - **Moving bytes:**
   - **SDRAM places** (place 0 `$8000-$FFFF` = bank 0 offset `addr − $8000`; place 1 = bank 3 offset `addr`): **word jobs**. A new job kind in `ts_sdram`:
     **3 = word write** (32-bit `wdata`, 4-bit byte mask on DQM; kind 0 read already returns 32 bits). The DMA uses **only the CPU's two slots** (the phase-0
     read slot and the phase-6 write slot) and only while the CPU makes no memory access: from R2 to the end of the hold and T3 (I/O rows and stop rows); the
-    phase-2 slot stays the refresh's and the tape's (F-46 unchanged; "CPU reads never wait at 1x" holds because the CPU makes none then). One read and one
+    phase-2 slot stays the refresh's and the tape's (F-46 unchanged; "CPU reads never wait at 1x" holds because the CPU makes none then). **Refresh
+    (the review's F9-I2):** a phase-0 read job runs SDRAM clocks 6-18 and F-46's slot can go only at clock 10 with the engine idle, so a DMA read in every
+    T-state would lose the refresh slot for up to 2,048 T-states (about 65,500 SDRAM clocks against F-46's 1,757). The port gives the machine side a
+    registered flag `slot_want` (a refresh due or a second-user job pending) and the DMA leaves out its phase-0 read in a T-state where it is set; one read
+    in about 20 T-states is lost (REFI 640), well inside the 2x headroom below. One read and one
     write a T-state = 4 bytes a T-state, twice the JS rate (2 bytes a T-state), so any piece ends before T3 for n ≥ 1 (C: for n = 1 the read at R2 phase 0
     has its word at phase 6, the write at R3 phase 6 ends at R4 phase 1). The bench asserts the last DMA job ends before the first CPU job after the `OUT`.
+  - **Pacing for display targets (the review's F9-I3):** an SDRAM source delivers bytes about twice as fast as they land at `t0 + 24 + 4k`; source reads
+    for a display-RAM target are issued only while the display FIFO has room for the word's bytes (at most 16 pending).
   - **A two-word funnel** (64 flip-flops) aligns source words to target words; the first and last target words use the byte mask. Down copies run from the
     top word down. A fill writes `{4{value}}` with masks.
   - **Display RAM** (place 0 `$4000-$7FFF`): reads and writes through `ts_dpram16k` port A, free from R2 to T3 (the CPU makes no memory access; the picture
@@ -122,7 +147,7 @@ In `ts_dma` (clk_mach), from `core/dma.js` (V) line by line, with **one shared 2
 - **Video place:** error 1 (`bufferOf(2)` is null without SCLD 2, V).
 
 ### 2.4 Report line (F-83)
-`DMA n hhhhhh E e` after the GW line: `n` the go count (16-bit hex, wraps), `hhhhhh` `left`, `e` `err`. (Cut first if cells run short: the board checks then read
+`DMA n hhhhhh E e` after the GW line: `n` the go count (16-bit hex, wraps), `hhhhhh` `left`, `e` `err` (sources through `ts_xfer_m`, counted in the report row). (Cut first if cells run short: the board checks then read
 `$F1`/`$F3` by typed `IN`.)
 
 ### 2.5 The parts list (F-85, by F-79)
@@ -155,11 +180,11 @@ Section 8: a parts list per module, each half's skeleton built alone first, the 
 | `fpga/rtl/board/ts_mapper.v` | the memory part (2.2) | 1 |
 | `fpga/rtl/board/ts_dma.v` | the DMA (2.3), its sequencer, funnel, display FIFO | 3-4 |
 | `fpga/rtl/board/ts_sdram.v`, `ts_sdram_port.v` | kind 3 word write; the DMA's slot requests | 3 |
-| `fpga/rtl/stock/ts_mem.v`, `ts_contend.v`, `ts_irq.v`, `ts_machine.v` | `is_map`, `fast_c`, `hold`, `pause`, 23-bit `ext_addr`; tied off = F8 | 1, 4 |
+| `fpga/rtl/stock/ts_mem.v`, `ts_contend.v`, `ts_irq.v`, `ts_machine.v`, `ts_ports.v` | `is_map`, `fast_c` (not on `io_t1`), `hold`, `pause`, `straddle`, 23-bit `ext_addr`, `io_rd_start` for `$F3`; tied off = F8 | 1, 4 |
 | `fpga/rtl/board/ts_board_mem.v`, `ts_doors.v`, `ts_gw.v`, `ts_romctl` (FIT0) | bank 3; `st0`/`st1`; `$04 = $51`; part routing | 1 |
 | `fpga/rtl/board/ts_report.v` | the DMA line | 5 |
 | `tests/fpga-f9-fit.mjs`, `tests/fpga-mem.mjs <part>` | the fit; the units | 1-5 |
-| `fpga/sim/trace/*` | the F9 fit in the writer; scenarios; D-F9-1 and D-F9-3 in `known.mjs` (D-F9-3 as a picture mask, below) | 1-4 |
+| `fpga/sim/trace/*` | the F9 fit in the writer; the writer's stall rows (2.3, part 2); scenarios; mask M6 and D-F9-3 in `known.mjs` (D-F9-3 as a picture mask, below) | 1-4 |
 | `fpga/figures/f9-memory-dma.md` | the FPGA note | 6 |
 
 ## 6. Parts, in order (commit and push each when its tests pass)
@@ -172,28 +197,32 @@ alone: `$41` and the F9 fit without the DMA, written in the Log). **Gowin synthe
 (`fpga-mem-slots`): the JS machine's memory test program (`tests/memory-banks.tap`: every bank marked through slot 5 and read back) on the board bench with
 bank 3 in the model, trace-compared with the JS F9 fit to its end; registers `$10-$1F`/`$38-$3F` (high byte used once; `$FF` stock whatever the high byte;
 `$E0-$E5`, `$01xx`, `$FF01` read `$FF` and drop writes; protect); a bank in each slot 0-7 over HOME, EXROM (`$F4`), DOCK and display RAM; slot 1 under a
-command bank; the doors with slot 0/1 mapped (`homeIn` false); contention with chunk 2/3 mapped (no waits) and stock (waits); D-F9-1's planted case.
-**Planted, one per kind:** a bank-3 byte flipped in the model (kind `din`); `prot` ignored (kind `ram`); `fast_c` ignored (kind `stop`); the high byte not
-cleared after a low write (kind `din`, the read of `$38+n`).
+command bank; the doors with slot 0/1 mapped (`homeIn` false); contention with chunk 2/3 mapped (no waits) and stock (waits); every I/O form with its high
+byte in a mapped chunk 2/3 (waits kept, 2.2).
+**Planted, one per kind:** a bank-3 byte flipped in the model (kind `din`); `prot` ignored (kind `ram`); `fast_c` ignored (kind `stop`); `fast_c` masking the
+I/O T1 too (kind `stop`); the high byte not cleared after a low write (kind `din`, the read of `$38+n`).
 **Mid-step Opus review here** (section 11).
 
 ### Part 2. The DMA's registers and checks (no moving yet)
 **The DMA skeleton first** (section 8: the front complete, the movers' and kind 3's registers driven, the move order stubbed) and its Gowin synthesis trial (F-79 stop rule); then `ts_dma` registers, `go_seen`, the sequencer's checks, `left`/`MORE`/`ERROR`, stop, abandon; the trace check of `WR` and the data at R2 phase 0. **Tests**
 (`fpga-dma-regs`): every error case of 2.3 in order (one scenario each, including byte 11, place 2 and place 4 as target, `target = size`, length 0,
-`target + length = size` (passes) and `size + 1` (error 2)), each compared with the JS F9 fit's register reads. **Planted:** the check order swapped
+`target + length = size` (passes) and `size + 1` (error 2)), each compared with the JS F9 fit's register reads; `$F3` reads at index 0, 11, 12, 15. The
+trace writer's stall rows (2.3) with their unit (a stalled `out` drawn as M6 says; the per-call tick check passes). **Planted:** the check order swapped
 (error 2 reported where 1 is due, kind `din`).
 
 ### Part 3. SDRAM word jobs
 Kind 3 in `ts_sdram` and the port; the DMA's slot use; the chip model accepts DQM masks (it does: F5's byte writes use DQM, V). **Tests**
-(`fpga-board-sdram`, extended): word writes with each of the 16 masks, read back by word and by byte; refresh gaps and LATE 0 with the DMA's jobs added; no
-CPU job delayed (the bench's existing "CPU reads never wait" counter stays 0).
+(`fpga-board-sdram`, extended): word writes with each of the 16 masks, read back by word and by byte; refresh gaps and LATE 0 with the DMA's jobs added, with `gap_max` asserted under F-46's 1,757 during a 4,096-byte SDRAM-to-SDRAM go and
+during one with the tape playing; no CPU job delayed (the bench's existing "CPU reads never wait" counter stays 0). Planted: `slot_want` ignored (the gap
+assertion fails).
 
 ### Part 4. Moving bytes, the hold, the interrupt
 The movers, the funnel, the display FIFO with D = 24, `hold`, `pause`. **Tests** (`fpga-dma-move`), each trace-compared with the JS F9 fit (rows, records, RAM
 at the end, and pictures with the D-F9-3 mask: a pixel may differ only in a 4-pixel group painted within 24 ticks after the JS time of a DMA byte written to
 that group's address; any other picture difference fails): copies 0->0, 0->1, 1->0, 1->1 at every source/target alignment (16 cases, n = 1, 2, 3, 5, 64,
 4,096, 6,000 (two goes)); overlapping up and down in place 0 and 1; fills; a copy into the display file during the visible frame; a go whose hold crosses
-the frame end (the request kept as JS keeps it); a go with interrupts enabled ending just before and just after the request's end; `*put`/`*get`/`*store`/
+the frame end (the request kept as JS keeps it); a go with interrupts enabled ending just before and just after the request's end; a go in a later instruction inside the 32 T with interrupts off, then
+`EI` (the request not extended, as JS); a 4,096-byte copy from place 1 into the display file (the FIFO paced); `*put`/`*get`/`*store`/
 `*fetch` typed and `demos/dma.tap` 100 frames (its video-memory lines give error 1 on both sides). **Planted, one per kind:** the hold one T-state short
 (kind `stop`); `pause` not given (the request one T longer: kind `int`); D = 23 (kind `pic` outside the mask); a down copy run upwards (kind `ram`); the funnel
 off by one lane (kind `ram`).
@@ -247,7 +276,7 @@ stop. **Timing:** clk_mach for everything but kind 3 (clk_sd; keep F7's slack wi
 | 2 | `fpga-load.mjs --banks roms/commands.bin --name CLASSICX` | `GW 1`; `OUT 39,0: PRINT IN 47` 76; `OUT 39,4: PRINT IN 47` 81 (`$51`); `OUT 39,24: PRINT IN 47` 224 |
 | 3 | `fpga-tape.mjs demos/memory.tap`; `fpga-screen.mjs --compare-js classic-f9` once idle | equal |
 | 4 | `fpga-tape.mjs demos/dma.tap` | runs; its screens equal the JS F9 fit's once idle (its video-memory parts say "not fitted" on both) |
-| 5 | Speed: `*dma` and `*store` figures (4's arithmetic) typed as `tests/dma-speed.mjs`/`store-speed.mjs` type them | frames equal the JS F9 fit's exactly |
+| 5 | Speed: `*dma` and `*store` figures (4's arithmetic) typed as `tests/dma-speed.mjs`/`store-speed.mjs` type them, the timed lines started after `PAUSE 1` (as F8's 4.5: a fixed start phase) | frames equal the JS F9 fit's for the same lines exactly |
 | 6 | Menu, `0` | Classic, CRC DF0E1EB8 |
 | 7 | 5 minutes, once a minute | LOST, SLIP, LATE 0; lines unchanged |
 **Leave loaded** the F9 build with Classic running.
@@ -255,8 +284,8 @@ stop. **Timing:** clk_mach for everything but kind 3 (clk_sd; keep F7's slack wi
 ## 10. FPGA note, demo, speed test, three forms
 - **Note `fpga/figures/f9-memory-dma.md`:** in the FPGA (`ts_mapper`, `ts_dma`, the word-write job), outside parts (the board's SDRAM bank 3: 1,800K used of
   2 MB), block RAM 0, SDRAM slots (the DMA uses the CPU's slots only while the CPU is held; refresh and tape untouched), cells and slack (link to the F9 row,
-  F-66), the known differences D-F9-1 (`(C)`-form I/O over a mapped chunk 2/3), D-F9-2 (added memory not cleared at power-up), D-F9-3 (display bytes 24 ticks
-  later than the simulator's), what was not designed or measured (the video window and video-memory DMA, SCLD 2; speeds above 1x, F10), and **which LeapNext
+  F-66), the known differences D-F9-2 (added memory not cleared at power-up) and D-F9-3 (display bytes 24 ticks later than the simulator's), the M6 drawing
+  rule of a go's stall rows (why it is not a difference), what was not designed or measured (the video window and video-memory DMA, SCLD 2; speeds above 1x, F10), and **which LeapNext
   needs F9 meets: 512K of added memory (`$18` = 224 ≥ 64, as on the JS machine); it still needs SCLD 2 to boot.**
 - **Demo:** `demos/memory.tap` and `demos/dma.tap` (they exist and explain themselves; `dma.tap`'s video-memory pages say "not fitted" on a machine without
   SCLD 2, as in the browser with that fit).
@@ -266,7 +295,7 @@ stop. **Timing:** clk_mach for everything but kind 3 (clk_sd; keep F7's slack wi
 
 ## 11. Reviews (a fresh Opus each)
 **Brief review, before part 0.** **Mid-step, after part 1:** the slot decode against `mapper.js` (every bank-number class), the overlay order (command bank,
-slots, `$F4`), `fast_c` against `bus.js` and D-F9-1, bank 3 through F-46, the gate's figures, the skeleton trial. **End, after part 6:** the DMA against
+slots, `$F4`), `fast_c` against `bus.js` and the I/O-T1 exception, the M6 stall rows in the writer, bank 3 through F-46, the gate's figures, the skeleton trial. **End, after part 6:** the DMA against
 `dma.js` line by line (checks, order, down copies, fill, MORE/abandon), the hold and `pause` argument and their planted runs, the slot use and LATE 0, D-F9-3's
 mask (that it is no wider than 24 ticks), the Gowin report and budget, the board results, the docs.
 
@@ -276,6 +305,9 @@ mask (that it is no wider than 24 ticks), the Gowin report and budget, the board
 - **D-F9-3** is a visible (if tiny) difference from the simulator: owner question 2. The exact alternative (byte k at `t0 + 4k` for display-only sources,
   and holding SDRAM-sourced copies into the display file one extra T-state with the simulator changed to match) would change `core/`: a PLAN section 8 question.
 - **LUT RAM inference** (2.2): a fallback with a cost.
+- **The M6 drawing rule** (2.3) is the one place the writer chooses where JS's rows go; the mid review checks that it moves only stop rows inside a go's I/O
+  cycle and that records, totals and INT rows are JS's. If a reviewer rejects it, the alternative is a compare mask over the rows from R2 to the hold's end
+  (same effect, in `compare.mjs`): a design question, not the builder's.
 
 ## 13. Out of scope
 `core/`; SCLD 2, the video window and video-memory DMA; speed (F10); sound and keys (F11); more banks; publishing; `docs/FPGA_ARCHITECTURE.md`; `fpga/rtl/scld2/`.
