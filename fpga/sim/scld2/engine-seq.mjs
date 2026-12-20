@@ -104,7 +104,11 @@ export function classify(d, b, view) {
     if (live && fromOther) tags.push('copy-from');
     if (!((d.x | d.y | d.w | d.h | d.tx | d.ty) & 7) && d.w >= 8 && d.h >= 8) tags.push('rec-copy');
   }
-  if (d.cmd === 2) { if (d.p13 >= box.height >> 3) tags.push('scroll-rows>=cells'); }
+  if (d.cmd === 2) {
+    if (d.p13 >= box.height >> 3) tags.push('scroll-rows>=cells');
+    // a covered cell inside the scrolled box (Engine 2 end review I6: without this tag a covered scroll counted as "other" in the unit's late split)
+    if (box.clipped && cov) { let hit = false; for (let py = 0; py < box.height && !hit; py += 8) for (let px = 0; px < box.width && !hit; px += 8) if (cov[((box.top + py) >> 3) * g.cols + ((box.left + px) >> 3)]) hit = true; if (hit) tags.push('covered-scroll'); }
+  }
   if (d.cmd === 7) {
     const flags = basic ? d.p28 : d.wflags;
     if (d.p14 & 1) { const st = lineStops(d, box); tags.push('line-stop-' + st); }
@@ -276,8 +280,8 @@ export function handCases(only = null) {                 // only: a filter (mode
   return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
 }
 
-// Engine 2 M3b (mid review I2, brief M3b rules): the two tight 256-colour copy shapes, in window 1 (no covered cell, so the model A pass rule applies to them): 4 rows of 8 words and 3 rows of 10 words, each
-// once word-aligned and once with the destination shifted by 2 bytes. P of the first is 259 and of the second 242 (V); a clock added to the copy's set-up fails them.
+// Engine 2 M3b (mid review I2, brief M3b rules): the two tight 256-colour copy shapes, in window 1 (no covered cell, so the model A pass rule applies to them): 4 rows of 8 words and 3 rows of 10 words,
+// both word-aligned (destination 64 and 72 pixels right; no shifted variant: end review M1). P of the first is 259 and of the second 242 (V); a clock added to the copy's set-up fails them.
 export function tightShapes() {
   const b = builder(), { m } = b;
   b.setMode(0); b.setMode(2); b.winBytes(1, 0, [2, 2, 26, 12, 0, 0, 3, 7, 0]); b.selWin(1);

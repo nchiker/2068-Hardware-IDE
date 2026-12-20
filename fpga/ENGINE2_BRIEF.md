@@ -6,6 +6,8 @@ Written 2026-12-20 by an Opus designer (owner approved Opus for the runbook role
 
 **Amended 2026-12-20 by F-87 (the mid review after M2, `fpga/ENGINE2_MID_REVIEW.md`).** The M2 program is 327 words for about a third of the work. The present engine projects to about 700 to 1,000 words and the whole engine to about 870 to 1,320 (I). So **the program ROM becomes 1,024 words in 2 block RAMs**, with a format that reaches 2,048 without another change (4.1, 4.2). M3 splits into **M3a** (the format change, measured) and **M3b** (the program) (section 8). Changed text is marked "(F-87)".
 
+**Amended 2026-12-20 by F-88 (the end review after M3, `fpga/ENGINE2_END_REVIEW.md`).** The "write to the first request" target of 5.3 becomes a reported figure; the LOOK pre-scan stays; D9 and D10 join section 12. The complete engine (commands 3, 6, 10, 11 and the questions) is estimated there with its hardware (I). Changed text is marked "(F-88)".
+
 Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic on V or documented figures; **I** our choice or an estimate; **U** unknown. By F-66, nothing marked I is a claim that anything fits. The reference is `core/scld2.js` (**JS**). It is never changed and never the side under test.
 
 ## 0. Rules for this step
@@ -362,7 +364,7 @@ Model A, clocks. The paced rate is 2.016 clocks a slot (C).
 | Pixel-path copy (16 colours) | 5 a pixel | 6.05 | 5 |
 | Row overhead, no covered cell: fill / copy | ≤ 8 / ≤ 12 | | |
 | Record write (fill) / record copy | 1 / ≤ 12 a cell | 0 | 1 / 3 |
-| Write to the first memory request (fills, copies) | ≤ 64 | | ≤ 40 target |
+| Write to the first memory request (fills, copies) | ≤ 64 (**F-88: reported, not a target**; the pass rule and the tight shapes are the speed checks) | | ≤ 40 target |
 | Line, drawn pixel (cache hit, 256 colours, no OVER, no covered cell) / skipped step | ≤ 24 / ≤ 12 | 2.02 to 6.05 / 0 | 6.47 a slot |
 | Point command | ≤ 64 | 3 to 7 | 18 to 43 |
 
@@ -617,6 +619,8 @@ State where each build stands against each. Also state:
 - **D6:** `slot_v` registered, as today.
 - **D7 (new): lines and points will be slower than the present core.** The estimate is about 19 to 24 clocks a drawn pixel against 6.5 to 13 (I), and 6 to 12 a skipped step against 1. Both are late against the paced 2 to 6 clocks, and the bench excuses late commands (holds, busy and the busy bit only; everything drawn is compared). **The worst case grows twelve times:** a ±30,000 line without stock's rule has about 60,000 skipped steps, about 720,000 clocks, **about 25 ms of busy** (C on I), more than a frame, where JS charges only the drawn points and the present core takes about 2 ms (D1). Programs that wait on `$52` see it. Question 4a decides whether the simulator follows; the FPGA note gives the count of such lines and their R. If the owner says no, incremental HA and cell stepping is the known remedy for drawn pixels (about 80 to 100 cells, I, not designed), and skipped steps need a clip of the line's step range (not designed).
 - **D8 (new): the command overhead before the first request** (load, box, clip, up to about 64 clocks) is longer than today's 40. More small commands will be late (counted by reason, as today).
+- **D9 (F-88): with LOOK on and no covered cell in the box,** the pre-scan (3 clocks a cell) may make a command just over P = 256 late: 3 of 868 applicable on extra seeds, 2 to 60 clocks (V by the builder; 0 on the unit's seeds). Reported, not failed.
+- **D10 (F-88): the 16-colour pixel path with a covered cell in its rectangles** costs about 16 to 17 clocks a drawn pixel and 7 to 14 a skipped one (C), against a paced 6.05 and JS's 0 for a skipped pixel: up to about 2.8 times the simulator's busy time on such copies. Remedy (not built): cut the pixel path at cell edges, about 40 to 60 words (I). D7, D9 and D10 go to the owner's question 4a together.
 
 ## 13. Reviews, time, stops
 - **Reviews** (a fresh Opus each; nobody reruns passed tests):
