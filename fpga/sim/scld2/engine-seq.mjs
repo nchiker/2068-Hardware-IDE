@@ -117,6 +117,8 @@ export function classify(d, b, view) {
 // ---- the random sequence ----
 export function generate(seed, opts = {}) {
   const r = prng(seed), b = builder(), { W, R, m } = b;
+  // r2: the mid-step review's additions (stops, mode writes while the engine is busy) draw from their own stream, so r's sequence is the same as before them
+  const r2 = prng(seed ^ 0x2F0E);
   const perMode = opts.perMode ?? 150, modes = opts.modes ?? [1, 2, 3, 4, 5, 6], kinds = opts.kinds ?? null;       // kinds: a set of command numbers to use (null: all)
   const view = { l: 0, t: 0 };
   const allowed = (c) => !kinds || kinds.includes(c);
@@ -128,8 +130,10 @@ export function generate(seed, opts = {}) {
   const coords = (g, lim) => ({ x: r.range(-40, g.w + 40), y: r.range(-40, g.h + 40), w: r.range(-40, g.w + 40), h: r.range(-40, g.h + 40) });
   for (const mode of modes) {
     const g = geom(mode);
-    // settle the engine first (a $53 write waits for it: a mode write never waits in the reference, but waits while run in the RTL)
-    b.selWin(m.win[m.regset]); b.setMode(mode);
+    // half the time settle the engine first (a $53 write waits for it); else the mode write may come while the engine is busy: in the reference it never waits and
+    // ends busy; in the RTL it waits while run is high (the bench's "mode during run") and clears the debt
+    if (r2.chance(0.5)) b.selWin(m.win[m.regset]);
+    b.setMode(mode);
     view.l = view.t = 0;
     if (mode <= 2 && r.chance(0.7)) { view.l = rd(32); view.t = rd(24); if (r.chance(0.2)) { view.l = 0; } W(REG.left, view.l); W(REG.top, view.t); }
     // windows 2-7 opened at random cells (0 to 3 of them); some cut (w[0] + w[2] > cols) and some with w[0] >= cols (width 0)
@@ -204,6 +208,10 @@ export function generate(seed, opts = {}) {
     // reads that never wait, sometimes
     if (r.chance(0.1)) { R(REG.pindex); R(REG.pdata); }
     const ci = b.command(c, d);
+    // a stop: 12 clocks after (the engine still loads: "stop during run"), the status read when the work has surely finished; or at any time, perhaps while only paced
+    const z = r2.int(16), later = () => Math.round(100 * 2 ** (r2.next() * 9));          // 100 to 51,200 clocks, spread evenly on a log scale (between R and P for some)
+    if (z === 0) { W(REG.command, 0, 12); R(REG.command, later()); }
+    else if (z === 1) { W(REG.command, 0, later()); R(REG.command, 12); }
     // what follows: status, answers of a stock-rule line, window cursor bytes, or the next write at once (a held access)
     const k = rd(8);
     if (k === 0) R(REG.status ?? REG.command, rd(2) ? 12 : r.range(12, 400));
@@ -247,6 +255,17 @@ export function fullRows() {
   return { items: b.items, cmds: b.cmds, windowsModel: b.m, view: { l: 0, t: 0 }, hand: true };
 }
 
+// Hand cases of the mid-step review (fpga/ENGINE_MID_REVIEW.md): the ROM set's papers at reset (p27 = p30 = 7), a stop while the engine runs (busy must fall with run),
+// a mode write while only paced (busy ends at once). A correct RTL passes them with no difference.
+export function handCases() {
+  const b = builder(), { m } = b;
+  const box = (x, y, w, h, cmd = 4) => { const p = new Uint8Array(16); p[0] = lo(x); p[1] = hi(x); p[2] = lo(y); p[3] = hi(y); p[4] = lo(w); p[5] = hi(w); p[6] = lo(h); p[7] = hi(h); b.params(0, Array.from(p)); b.command(cmd, { cmd, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: 'hand' }); };
+  b.setMode(3); b.setSet(1); b.command(1, { cmd: 1, mode: 3, set: 1, win: 0, drawn: 0, hand: 'reset colours' }); b.W(REG.pindex, 27); b.R(REG.pdata); b.W(REG.pindex, 30); b.R(REG.pdata); b.setSet(0);
+  b.setMode(2); box(0, 0, 64, 64); b.W(REG.command, 0, 12); b.R(REG.command, 3000); b.R(REG.command, 12);
+  box(0, 0, 64, 64); b.W(REG.mode, 2, 2000); b.gapNext(MODE_GAP); b.R(REG.command); box(8, 8, 16, 16);
+  return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
+}
+
 // ---- the pass rule (brief 4.6): kinds 1, 2, 4, 5 with P >= 256, at least 8 destination words a row on average and no covered cell in the box must have R <= P ----
 export function passRuleApplies(d, P) {
   if (![1, 2, 4, 5].includes(d.cmd) || P < 256 || d.refused) return false;
@@ -271,13 +290,13 @@ export function passRuleApplies(d, P) {
 export function planted(name) {
   const b = builder(), { m } = b;
   const box = (x, y, w, h, o = {}) => { const p = new Uint8Array(16); const w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, o.tx ?? 0); w16(10, o.ty ?? 0); p[13] = o.rows ?? 0; p[14] = o.p14 ?? 0; p[15] = o.p15 ?? 0; b.params(0, Array.from(p)); b.command(o.cmd ?? 4, { cmd: o.cmd ?? 4, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: name }); };
-  const done = (expect) => ({ items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: name, expect, seed: 7 });
+  const done = (expect) => (expect.item ??= 0, { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: name, expect, seed: 7 });
   switch (name) {
     case 'EDGE': b.setMode(2); box(0, 0, 11, 4); return done({ kind: 'picture', cmd: 0 });
     case 'NIBBLE': b.setMode(1); box(1, 0, 2, 2); return done({ kind: 'picture', cmd: 0 });
     case 'CLIP': b.setMode(2); box(3, 0, 10, 4); return done({ kind: 'picture', cmd: 0 });
     case 'COVER': b.setMode(2); b.winBytes(2, 0, [1, 0, 2, 2, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 64, 16); return done({ kind: 'picture', cmd: 0 });
-    case 'RECORD': b.setMode(2); b.winBytes(0, 6, [2, 7, 4]); box(0, 0, 16, 16); return done({ kind: 'record', cmd: 0 });
+    case 'RECORD': b.setMode(2); b.winBytes(0, 6, [2, 7, 4]); box(0, 0, 16, 16); return done({ kind: 'record', cmd: 0, item: 2 * 192 + 1 });
     case 'PACE': b.setMode(2); box(0, 0, 64, 64); return done({ kind: 'P', cmd: 0 });
     case 'TALLY': b.setMode(1); box(1, 0, 4, 3); return done({ kind: 'tally', cmd: 0 });
     case 'REFUSE': b.setMode(0); box(0, 0, 8, 8); b.R(REG.command); return done({ kind: 'read', cmd: 0 });
@@ -290,8 +309,9 @@ export function planted(name) {
     }
     case 'DIR': b.setMode(2); box(0, 0, 40, 2, { cmd: 5, tx: 4, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
     case 'MERGE': b.setMode(2); b.winBytes(2, 0, [7, 5, 1, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 64, 8, { cmd: 5, tx: 3, ty: 0 }); return done({ kind: 'tally', cmd: 0 });
-    case 'CURSOR': b.setMode(2); b.winBytes(0, 4, [0, 9]); box(0, 0, 0, 0, { cmd: 2, rows: 2 }); return done({ kind: 'window', cmd: 0 });
-    case 'RECCOPY': b.setMode(2); for (let i = 0; i < 3; i++) { b.winBytes(0, 6, [i + 1, 7, 0]); box(8 * i, 0, 8, 8); } box(0, 0, 16, 8, { cmd: 5, tx: 8, ty: 0 }); return done({ kind: 'record', cmd: 3 });
+    case 'CURSOR': b.setMode(2); b.winBytes(0, 4, [0, 9]); box(0, 0, 0, 0, { cmd: 2, rows: 2 }); return done({ kind: 'window', cmd: 0, item: 2 * 192 + 1 + 2 * 24 + 2 });
+    case 'STOP': b.setMode(2); box(0, 0, 64, 64); b.W(REG.command, 0, 12); b.R(REG.command, 3000); return done({ kind: 'read', cmd: 0 });
+    case 'RECCOPY': b.setMode(2); for (let i = 0; i < 3; i++) { b.winBytes(0, 6, [i + 1, 7, 0]); box(8 * i, 0, 8, 8); } box(0, 0, 16, 8, { cmd: 5, tx: 8, ty: 0 }); return done({ kind: 'record', cmd: 3, item: 2 * 192 + 1 });
     default: throw new Error('no planted sequence ' + name);
   }
 }

@@ -93,7 +93,9 @@ module scld2_front (
 
   // ---- the parameter array ----
   wire pwr = ack & we & is51;
-  always @(posedge clk) if (rsweep & sweeping) pm[sweep[5:0]] <= 8'd0; else if (pwr) pm[{cur, pidx}] <= cpu_wdata;
+  // at reset: every parameter 0 except the ROM set's papers, p27 and p30 = 7 (JS reset(): params.fill(0), then defaultColours())
+  wire [7:0] pm_reset = (sweep[5:0] == 6'd59 || sweep[5:0] == 6'd62) ? 8'd7 : 8'd0;
+  always @(posedge clk) if (rsweep & sweeping) pm[sweep[5:0]] <= pm_reset; else if (pwr) pm[{cur, pidx}] <= cpu_wdata;
 `ifdef PLANT_SET
   assign p_q = pm[{cur, p_idx}];
 `else

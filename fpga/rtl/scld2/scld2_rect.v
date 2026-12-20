@@ -16,7 +16,7 @@ module scld2_rect (
   output reg done,
   output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata,
   input m_ack, input m_rvalid, input [31:0] m_rdata,
-  output [12:0] r_addr, output r_we, output [17:0] r_d, input [17:0] r_q,
+  output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q,
   output [11:0] c_addr, input c_q, input any_cov,
   output [9:0] slot_v
 );
@@ -204,6 +204,7 @@ module scld2_rect (
   assign m_be = f_wr ? fbe : m_wr ? mmask : x_wr ? (4'b0001 << dlane) : 4'hF;
   assign m_wdata = f_wr ? fdat : m_wr ? mdat : ({4{nbyte}});
   assign r_addr = (st == Q_RD) ? {spic, qscell} : (st == Q_WR) ? {pic, qdcell} : {pic, ccell};
+  assign r_re = (st == Q_RD);                                       // the only record read here: a copy's source cell
   assign r_we = (st == S_RWR) | (st == Q_WR);
   assign r_d = (st == Q_WR) ? r_q : frec;
   assign slot_v = ((f_wr & m_ack) ? {6'd0, fslots} : 10'd0) + ((m_wr & m_ack) ? {8'd0, slots2(mmask)} : 10'd0) + ((m_rd & m_ack) ? {8'd0, slots2(smask)} : 10'd0)

@@ -102,7 +102,15 @@ int main(int argc, char** argv) {
   uint32_t next_rq = 0; uint8_t next_cq = 0;
   // the command in flight
   struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; int cmd = 0; int mode = 0; } cur;
-  bool excuse = false; bool runWasHigh = false, dropReq = false;
+  // Why an access may differ from the reference (brief 6.1, as tightened by the mid-step review, fpga/ENGINE_MID_REVIEW.md B2):
+  //  late  - held past c0 + P by real work (R > P), or presented while run is high after c0 + P;
+  //  stop  - presented while run is high after a stop (command 0) performed while run was high (JS has no running engine);
+  //  mode  - a $41 write presented while run is high (it waits for real work in the RTL only);
+  //  drift - an earlier excused hold moved the RTL's clocks against the reference's since the last command write, and the reference may still be busy.
+  // An excused hold adds (RTL hold - reference hold) to drift; drift is 0 again at the next command write, mode write, or a stop with run low. When drift is 0 an
+  // excused RTL hold may be longer than the reference's, never shorter, and a $52 read may show busy where the reference does not, never the reverse.
+  // A hold on a register that never waits is always a failure.
+  bool dropReq = false; long long drift = 0; bool jsIdle = false, stopRun = false, presRun = false;
   std::map<std::string, int> lateBy;
   // statistics: by command number and mode: clocks (R) and slots
   struct St { long n = 0, late = 0; double clocks = 0, slots = 0; double maxratio = 0; }; std::map<int, St> st;
@@ -122,6 +130,7 @@ int main(int argc, char** argv) {
     if (rv_wait && now == rv_at) { top->m_rvalid = 1; top->m_rdata = rv_data; rv_wait = false; }
     top->r_q = next_rq; top->c_q = next_cq; top->any_cov = any_cov;
     top->eval();
+    if (active && now == present) presRun = top->dbg_run;
     // ---- the memory port ----
     bool req = top->m_req; bool ack = false;
     if (req) {
@@ -141,6 +150,7 @@ int main(int argc, char** argv) {
       }
     } else if (pend) { fail("protocol", "m_req dropped before m_ack", cmdIndex, 0); break; }
     if (top->r_we && !top->dbg_run) { fail("protocol", "a record write while run is low", cmdIndex, 0); break; }
+    if (top->r_re && !top->dbg_run) { fail("protocol", "a record read while run is low", cmdIndex, 0); break; }
     if (top->r_we && (top->r_addr & 4095) >= 3072) { fail("protocol", "a record write to cell >= 3072", cmdIndex, 0); break; }
     // ---- the CPU access ----
     bool performed = false; int rv = 0;
@@ -178,29 +188,40 @@ int main(int argc, char** argv) {
     if (performed) {
       const Access& a = acc[ai]; uint64_t hold = now - present;
       if (getenv("ENGINE_TRACE") && ai < 40) printf("T now=%llu i=%zu %c reg=%x val=%d rv=%d hold=%llu busy=%d run=%d mode=%d refused=%d\n", (unsigned long long)now, ai, a.op, a.reg, a.val, rv, (unsigned long long)hold, (int)top->dbg_busy, (int)top->dbg_run, (int)top->dbg_mode, (int)top->rootp->engine_top__DOT__u_front__DOT__refused);
-      // lateness: the last command ran past its P (run still high at c0 + P) or a stop came while run was high
-      if (cur.on && cur.cls == 'c' && !cur.rdone && now >= cur.c0 + (uint64_t)std::max(cur.P, 1) && top->dbg_run) excuse = true;
-      if (cur.on && cur.rdone && cur.late) excuse = true;
+      const bool canWait = (a.op == 'W' && (a.reg == 0x50 || a.reg == 0x51 || a.reg == 0x53 || a.reg == 0x55 || a.reg == 0x47 || a.reg == 0x41 || (a.reg == 0x52 && a.val != 0)))
+        || (a.op == 'R' && (a.reg == 0x55 || a.reg == 0x57));
+      if (hold > 0 && !canWait) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks: it never waits", cmdIndex, 0); break; }
+      const bool lateX = cur.on && cur.cls == 'c' && now >= cur.c0 + (uint64_t)std::max(cur.P, 1) && (top->dbg_run || (cur.rdone && cur.late && present < cur.c0 + cur.R));
+      const bool stopX = stopRun && presRun, modeX = a.op == 'W' && a.reg == 0x41 && presRun, driftX = drift != 0 && !jsIdle;
+      const bool excuse = lateX || stopX || modeX || driftX;
+      const char* why = driftX ? "drift" : modeX ? "mode during run" : stopX ? "stop during run" : "late";
       if (hold != (uint64_t)a.hold) {
-        if (excuse) lateBy["hold reg " + std::to_string(a.reg)]++;
-        else { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, the reference " + std::to_string(a.hold), cmdIndex, 0); break; }
+        if (!excuse) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, the reference " + std::to_string(a.hold), cmdIndex, 0); break; }
+        if (!driftX && (long long)hold < a.hold) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, shorter than the reference's " + std::to_string(a.hold) + " (" + why + ")", cmdIndex, 0); break; }
+        lateBy[std::string("hold (") + why + ")"]++; drift += (long long)hold - a.hold;
       }
       if (a.op == 'R') {
         int exp = a.val, got = rv;
-        if (a.reg == 0x52 && excuse) { exp &= 0x7F; got &= 0x7F; }
+        if (a.reg == 0x52 && excuse) {
+          if (!driftX && (exp & 0x80) && !(got & 0x80)) { fail("read", "reg 82 read " + std::to_string(rv) + ": not busy where the reference is (" + why + ")", cmdIndex, 0); break; }
+          if ((exp ^ got) & 0x80) lateBy[std::string("busy bit (") + why + ")"]++;
+          exp &= 0x7F; got &= 0x7F;
+        }
         if (exp != got) { fail("read", "reg " + std::to_string(a.reg) + " read " + std::to_string(rv) + ", the reference " + std::to_string(a.val), cmdIndex, 0); break; }
       }
+      if (a.op == 'W' && a.reg == 0x41 && top->dbg_run) { fail("protocol", "a mode write performed while run is high", cmdIndex, 0); break; }
+      if (a.op == 'W' && (a.reg == 0x41 || (a.reg == 0x52 && a.val == 0)) && cur.on && !cur.pdone) { cur.pdone = true; lateBy["P not compared (stop or mode write)"]++; }
+      if (a.op == 'W' && a.reg == 0x41) { drift = 0; jsIdle = true; stopRun = false; }
       if (a.op == 'W' && a.reg == 0x41) { mode = (a.val >= 1 && a.val <= 6) ? a.val : 0; drawn = 0; records_clear(); recoverPending = true; recoverAt = now + 135; }
       if (a.op == 'W' && a.reg == 0x55) { recoverPending = true; recoverAt = now + 1; }
       if (a.op == 'W' && a.reg == 0x52) {
-        if (a.val == 0) { if (top->dbg_run) excuse = true; cur.on = false; }
+        if (a.val == 0) { jsIdle = true; if (top->dbg_run) { stopRun = true; lateBy["stop during run"]++; } else { drift = 0; stopRun = false; } }
         else {
-          cmdIndex++; excuse = false;
+          cmdIndex++; drift = 0; jsIdle = false; stopRun = false;
           cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
           if (a.cls == 'r') cur.pdone = true;
         }
       }
-      if (a.op == 'W' && a.reg == 0x41 && cur.on && !cur.rdone) cur.on = false;
       prevPerf = now; active = false; ai++; dropReq = true;
     }
     // ---- the memory port: apply a taken request, schedule a read's data ----
@@ -216,7 +237,7 @@ int main(int argc, char** argv) {
       }
     }
     // records and covered map (registered reads)
-    next_rq = rec[top->r_addr & 8191]; if (top->r_we) rec[top->r_addr & 8191] = top->r_d;
+    next_rq = top->r_re ? rec[top->r_addr & 8191] : 0x2A5A5u; if (top->r_we) rec[top->r_addr & 8191] = top->r_d;
     next_cq = cov[top->c_addr & 4095];
     if (recoverPending && now >= recoverAt) { recompute_cover(mode); recoverPending = false; }
     // the clock edge

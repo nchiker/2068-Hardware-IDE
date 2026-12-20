@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { generate, classCounts, fullRows, FULL_ROWS, REG, passRuleApplies, planted } from '../fpga/sim/scld2/engine-seq.mjs';
+import { generate, classCounts, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases } from '../fpga/sim/scld2/engine-seq.mjs';
 import { runRef, ticksOf, writeExpected, explain } from '../fpga/sim/scld2/engine-ref.mjs';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
@@ -18,7 +18,7 @@ const part = process.argv[2];
 const PARTS = ['ref', 'unit', 'plant'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
 const KINDS = [1, 2, 4, 5];
-const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY'];
+const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP'];
 const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v'];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -75,7 +75,12 @@ if (part === 'unit') {
   const seq = generate(seed, { kinds: KINDS });
   const ref = prep(dir, seq);
   const real = seq.cmds.filter((d) => d.cmd !== 0);
+  // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
+  const hands = [['full rows', fullRows()], ['hand cases', handCases()]].map(([name, s], i) => { const hd = ROOT + 'out/fpga/engine/hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
+  const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
   const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
+  (await handRuns).forEach((r, i) => { const [name, s, hd] = hands[i], bad = r.out.split('\n').find((l) => l.startsWith('FAIL'));
+    if (bad || r.code !== 0) { fail(`${name}: ${bad ?? 'the bench exited ' + r.code}`); if (bad) console.log(explain(s, bad, hd + 'dump.bin')); } else console.log(`${name}: ${s.cmds.length} commands, no difference`); });
   const table = [];
   ['A', 'B', 'C'].forEach((model, i) => {
     const r = runs[i], lines = r.out.split('\n');
@@ -95,17 +100,21 @@ if (part === 'unit') {
   writeFileSync(dir + 'table.txt', table.join('\n') + '\n');
 }
 if (part === 'plant') {
-  const out = [];
+  const out = [], clean = bench('engine');
   await Promise.all(PLANTS.map(async (name) => {
     const b = await bench('engine-PLANT_' + name, ['PLANT_' + name]);
     const seq = planted(name), dir = ROOT + 'out/fpga/engine/plant-' + name + '/';
     prep(dir, seq);
     const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--dump', dir + 'dump.bin']);
     const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
-    const want = seq.expect, m = f && f.match(/^FAIL (\w+) cmd=(-?\d+)/);
-    const ok = m && m[1] === want.kind && +m[2] === want.cmd;
-    out.push(`planted ${name}: ` + (ok ? `found (${f})` : `NOT FOUND (wanted ${want.kind} at command ${want.cmd}, got ${f ?? 'no failure'})`));
+    const want = seq.expect, m = f && f.match(/^FAIL (\w+) cmd=(-?\d+) access=\d+ item=(\d+)/);
+    const ok = m && m[1] === want.kind && +m[2] === want.cmd && +m[3] === want.item;
+    // the same sequence on the clean RTL: no difference (so the failure is the planted fault's, not the sequence's)
+    const c = await runExe((await clean).exe, [dir + 'seq.txt', dir + 'mem.bin', '--dump', dir + 'dump-clean.bin']);
+    const cleanOk = c.code === 0 && c.out.split('\n').includes('RESULT fails=0');
+    out.push(`planted ${name}: ` + (ok ? `found (${f})` : `NOT FOUND (wanted ${want.kind} at command ${want.cmd} item ${want.item}, got ${f ?? 'no failure'})`) + (cleanOk ? '' : '; the clean RTL fails it too'));
     if (!ok) fail(`planted fault ${name} was not found where expected`);
+    if (!cleanOk) fail(`planted sequence ${name} fails on the clean RTL`);
   }));
   // the bench side: model B drops one write
   { const b = await bench('engine'); const dir = ROOT + 'out/fpga/engine/plant-lose/'; prep(dir, generate(1, { kinds: KINDS }));

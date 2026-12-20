@@ -111,8 +111,7 @@ module scld2_engine (
     .left(left), .top(top), .bw(bw), .bh(bh), .clipped(clipped), .c256(c256), .cols64(cols64), .lw(lw), .pic(drawn), .spic(spic),
     .fcol(fcol), .frec(frec), .done(rect_done),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .r_addr(r_addr), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(rect_slots));
-  assign r_re = 1'b1;
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(rect_slots));
   // cursor bytes and answers
 `ifdef PLANT_CURSOR
   wire cur2 = 1'b0;
