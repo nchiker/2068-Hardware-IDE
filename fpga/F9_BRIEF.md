@@ -217,15 +217,15 @@ during one with the tape playing; no CPU job delayed (the bench's existing "CPU 
 assertion fails).
 
 ### Part 4. Moving bytes, the hold, the interrupt
-The movers, the funnel, the display FIFO with D = 24, `hold`, `pause`. **Tests** (`fpga-dma-move`), each trace-compared with the JS F9 fit (rows, records, RAM
+The movers (built byte-serial, F-91: no funnel, no FIFO), the display FIFO with D = 24, `hold`, `pause`. **Tests** (`fpga-dma-move`), each trace-compared with the JS F9 fit (rows, records, RAM
 at the end, and pictures with the D-F9-3 mask: a pixel may differ only in a 4-pixel group painted within 24 ticks after the JS time of a DMA byte written to
 that group's address; any other picture difference fails): copies 0->0, 0->1, 1->0, 1->1 at every source/target alignment (16 cases, n = 1, 2, 3, 5, 64,
 4,096, 6,000 (two goes)); overlapping up and down in place 0 and 1; fills; a copy into the display file during the visible frame; a go whose hold crosses
 the frame end (the request kept as JS keeps it); a go with interrupts enabled ending just before and just after the request's end; a go in a later instruction inside the 32 T with interrupts off, then
 `EI` (the request not extended, as JS); a 4,096-byte copy from place 1 into the display file (the FIFO paced); `*put`/`*get`/`*store`/
 `*fetch` typed and `demos/dma.tap` 100 frames (its video-memory lines give error 1 on both sides). **Planted, one per kind:** the hold one T-state short
-(kind `stop`); `pause` not given (the request one T longer: kind `int`); D = 23 (kind `pic` outside the mask); a down copy run upwards (kind `ram`); the funnel
-off by one lane (kind `ram`).
+(kind `stop`); `pause` not given (the request one T longer: kind `int`); D = 32 (kind `pic`; D = 23 and D = 25 are under the picture's 8-tick groups, F-91, 4b); a down copy run upwards (kind `ram`); the target byte lane
+off by one (kind `ram`; the funnel of the first plan became byte-serial).
 
 ### Part 5. The report line, the Gowin build, the step-end units
 `node fpga/build/build.mjs ts`; the F9 row (cells per module, registers, block RAM 30 unchanged, slack). **Step-end units, once by name:**

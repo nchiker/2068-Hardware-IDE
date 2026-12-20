@@ -113,4 +113,5 @@ never saved with half a go. (There is no snapshot facility yet.)
   RAM with one slot a tick a go does not fit. On SDRAM it must move words or bursts, not single bytes
   (`STEP_M_PLAN.md` section 8: the Tang Nano 20K estimate).
 - **Size:** 400 to 800 LUTs (estimate).
+- **F9 (built on the Tang Nano 20K, 2026-12-20; simulator-equal, board-checked with Classic + `*` commands):** the movers are byte-serial and use the CPU's two SDRAM slots only while it is held; see `fpga/figures/f9-memory-dma.md` for what was built, the known differences (display bytes land 16 ticks after the simulator's) and what is not designed. Not tried on a Pi 400.
 - **Unknown:** the memory controller and everything about timing on a real board.
