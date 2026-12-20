@@ -1,0 +1,23 @@
+// Ours (F8 part 1), MIT. The gateway as the tops see it: ts_gw (the pair, the registers, the store, the bank switch) and ts_doors (the door table) joined, so ts_top and the benches wire the same thing once.
+// No logic of its own. gw_on, banks and ex_sd come from ts_romctl (RUN with banks loaded; the loaded banks; the EXROM from bank 2); the machine's events and pins from ts_machine; its hooks go back (ov_*, pat_*).
+module ts_gateway (
+  input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
+  // from ts_machine
+  input  [15:0] a, input [7:0] f4, input ff7, input fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
+  input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
+  // to ts_machine and the memory
+  output gw_sel, output [7:0] gw_q, output ov_on, output ov_open, output [7:0] ov_page, output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
+  // the report's fields: the value of $32, the door, the entries
+  output [7:0] r_bank, output [3:0] r_door, output [15:0] r_ent
+);
+  wire enter_ev, enter_b3, leave_err, forget, stale_ev, hide_eff, cmd_on, in_door, s0_nz, s0_is1; wire [3:0] enter_which; wire [7:0] cmd_eff, cmd_o, sel_o;
+  ts_gw u_gw (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .gw_sel(gw_sel), .gw_q(gw_q),
+    .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
+    .ov_on(ov_on), .ov_open(ov_open), .cmd_eff(cmd_eff), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .cmd_o(cmd_o), .door_o(r_door), .sel_o(sel_o));
+  ts_doors u_doors (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .ex_sd(ex_sd), .a(a), .f4(f4), .exrom(ff7),
+    .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1),
+    .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
+    .pat_on(pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .ent(r_ent));
+  assign ov_page = cmd_eff + 8'd8;                         // the bank-2 page of command bank n (F-62); cmd_eff < 248 when the bank exists, else ov_open and the page is not used
+  assign r_bank = cmd_on ? cmd_o : 8'hFF;
+endmodule

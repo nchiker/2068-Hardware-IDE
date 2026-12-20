@@ -10,7 +10,9 @@ module ts_mem (
   input  [2:0] ph, input row_new,
   input  [15:0] a, input [7:0] dout, input mreq_n, input rd_n, input wr_n,
   input  [7:0] f4, input exrom,
+  input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   output [7:0] mem_byte,
+  output ext_ov,                                          // F8: this outside read is the overlay's (the board makes it a bank-2 read of page 8 + cmd)
   output [16:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
   input  [13:0] vid_addr, output [7:0] vid_q,
   input  dump_req, input [13:0] dump_addr, output reg [7:0] dump_q, output reg dump_ack            // F5 part 6: the screen dump through port B (phase 4 address, phase 5 byte)
@@ -20,17 +22,21 @@ module ts_mem (
 );
   wire [2:0] c = a[15:13];
   wire paged = f4[c];
-  wire is_home = !paged && !c[2] && !c[1];            // chunks 0 and 1
+  wire is_ov   = (c == 3'd1) && ov_on;                // F8: the command bank over slot 1 wins over $F4, the DOCK and the EXROM (JS mapMemory puts it last)
+  wire is_home = !paged && !c[2] && !c[1] && !is_ov;  // chunks 0 and 1
   wire is_disp = !paged && (c == 3'd2 || c == 3'd3);  // chunks 2 and 3
   wire is_ram  = !paged && c[2];                      // chunks 4 to 7
-  wire is_ex   = paged && exrom;
-  wire is_dock = paged && !exrom;
+  wire is_ex   = paged && exrom && !is_ov;
+  wire is_dock = paged && !exrom && !is_ov;
   wire mem_cycle = !mreq_n;
-  assign ext_addr = is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
-  wire outside = is_home || is_ex || is_ram;
+  assign ext_addr = is_ov ? {4'b0100, a[12:0]} : is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
+  assign ext_ov = is_ov && !ov_open;
+  wire outside = is_home || is_ex || is_ram || ext_ov;
   assign ext_rd = tick && ph == 3'd0 && row_new && mem_cycle && !rd_n && outside;
 `ifdef PLANT_ROMWR
   assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || is_home);      // planted fault (bench only): a ROM write reaches the port
+`elsif PLANT_GW_GUARD
+  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || is_ov);      // planted fault (bench only): a slot-1 write reaches bank 2 (the board takes it for a bank-2 write)
 `else
   assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_ram;
 `endif
@@ -55,5 +61,5 @@ module ts_mem (
     end
   end
   initial begin dump_q = 8'd0; dump_ack = 1'b0; end
-  assign mem_byte = is_disp ? disp_q : is_dock ? 8'hFF : ext_rdata;
+  assign mem_byte = is_disp ? disp_q : (is_dock || (is_ov && ov_open)) ? 8'hFF : ext_rdata;
 endmodule

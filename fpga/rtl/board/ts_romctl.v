@@ -18,6 +18,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   input ibad,                                              // a bad sum of an 88 or 89 frame (or an 89 whose n is not 10): counted in img_err
   output [1:0] st, output boot_open, output home_sd, output ex_sd, output [7:0] banks, output [63:0] name, output [1:0] src, output menu_asked,
   output rst_pulse,
+  output gw_on,                                            // F8 (F-74): RUN with command banks loaded: the gateway exists (a function of registers, constant between hand-overs)
   output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
   output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso
@@ -34,6 +35,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   assign st = stq; assign boot_open = (stq == S_BOOT); assign home_sd = hs; assign ex_sd = es; assign banks = bk; assign name = nm; assign src = sr; assign menu_asked = ma;
   assign img_t = it; assign img_len = il; assign img_sum = is; assign img_err = ie;
   assign rst_pulse = (pc != 15'd0);
+  assign gw_on = (stq == S_RUN) && (bk != 8'd0);
 
   // ---- the boot ports (lock 1: only while BOOT)
 `ifdef PLANT_NOGUARD

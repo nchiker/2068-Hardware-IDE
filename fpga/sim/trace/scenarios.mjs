@@ -1,14 +1,15 @@
 // The three scenarios (F3_BRIEF.md 6): how the JS machine is set up before it is traced. Stock machine only: speed 1, contention
 // 'measured', irqHold 32, no extra devices.
 "use strict";
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createMachine } from '../../../core/machine.js';
 import { homeRom, exRom } from '../../../tests/lib.mjs';
 import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
 import { loadProgram } from '../../../tests/programs/files.mjs';
 import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
+import { machine as f8Machine } from '../../../tests/fpga-f8-fit.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -53,6 +54,8 @@ export function createScenario(name) {
 function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
   const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
+  if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
+  if (name.startsWith('gw-')) return gwSetup(name);      // F8 (fpga/F8_BRIEF.md 2.1): the machine is the F8 fit, not the stock machine
   if (name === 'boot') return m;
   if (name === 'boot-leap') {            // F7: the lab's leap-v2 ROM choice (roms/leap-0.rom, leap-1.rom: what the app loads for 'leap-v2'), boot from reset
     const rom = (n) => new Uint8Array(readFileSync(new URL('../../../roms/' + n, import.meta.url)));
@@ -378,4 +381,55 @@ function progSetup(id) {
   if (m.cpu.state.halted) throw new Error('prog:' + id + ': the CPU is halted at the start of the trace');
   registerScenario('prog:' + id, { fresh: false, irq: false, inputs: null });
   return m;
+}
+
+// ---- F8 scenarios (the machine is tests/fpga-f8-fit.mjs's: the stock ROMs plus the command banks, the register pair and the door part; every program runs from RAM at $8000 with the interrupts off) ----
+// gw-regs (F8 part 1): the register pair and the command hardware's registers, with the accesses in the contended window (lines 40-231) because the pass repeats for 4 frames and each section has 0-3 padding
+// instructions before it (the arrival phase moves). Results go to $A000 up, one byte a read.
+function gwSetup(name) {
+  const ln = existsSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url)) ? new Uint8Array(readFileSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url))) : null;
+  const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
+  if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
+  throw new Error('unknown scenario ' + name);
+}
+function gwRegsProgram(m) {
+  const { bytes } = assemble(0x8000, gwRegsItems());
+  if (bytes.length > 0x1F00) throw new Error('gw-regs: the program is ' + bytes.length + ' bytes, over the 7,936 before the results');
+  poke(m, 0x8000, bytes);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+export function gwRegsItems() {
+  const items = ['loop:'];
+  let n = 0;
+  const res = () => Z.ldNNA(0xA000 + (n++));
+  const pad = (j) => Array.from({ length: j }, () => Z.ldA(0));
+  const sel = (r) => [Z.ldA(r), Z.outNA(0x27)];
+  const rd = () => [Z.inAN(0x2F), res()];                                   // IN A,($2F); LD (res),A
+  const wr = (v) => [Z.ldA(v), Z.outNA(0x2F)];
+  for (const j of [0, 3]) {
+    items.push(pad(j), Z.inAN(0x27), res());                                // $27 reads the chosen register
+    for (let r = 0; r < 0x40; r++) { items.push(pad(j), ...sel(r), ...rd()); }
+    items.push(...sel(0xFE), ...rd(), ...sel(0x00));
+  }
+  // the scratch and its inverse (the value $5A has A in $40-$7F: the I/O-T1 snoop's case)
+  for (const v of [0x00, 0xA5, 0xFF, 0x5A, 0x3C]) { items.push(...sel(2), ...wr(v), ...rd(), ...sel(3), ...rd()); }
+  // $32: command bank 0-4, 5 (not there), $FE (not there), $FF (stock), slot 1 read at several places each time, the register read back, a write to $2000 (dropped)
+  for (const b of [0, 1, 2, 3, 4, 5, 0xFE, 0xFF]) {
+    items.push(...sel(0x32), ...wr(b), ...rd());
+    for (const at of [0x2000, 0x2001, 0x2123, 0x27FF, 0x3000, 0x3D00, 0x3FFE, 0x3FFF]) items.push(Z.ldANN(at), res());
+    items.push(Z.ldA(0x55), Z.ldNNA(0x2000), Z.ldANN(0x2000), res(), Z.ldANN(0x2001), res());
+  }
+  // $31 leave (outside a command it only turns the switch off), then $32 reads $FF
+  items.push(...sel(0x32), ...wr(2), ...sel(0x31), ...wr(0), ...sel(0x32), ...rd(), Z.ldANN(0x2000), res());
+  // $33/$34: index 0, 300 writes of a pattern, index 0, 300 reads into $B000 up (the index wraps at 256; reads at index 0, 1, 254, 255 are among them), then the index itself
+  items.push(...sel(0x33), ...wr(0), ...sel(0x34), Z.ldBn(0), Z.ldHL(0xC000), 'wloop:', [0x7D], [0xC6, 0x07], [0x6F], Z.outNA(0x2F), { djnz: 'wloop' }, Z.ldBn(44), 'wloop2:', [0x7D], [0xC6, 0x07], [0x6F], Z.outNA(0x2F), { djnz: 'wloop2' });
+  items.push(...sel(0x33), ...rd(), ...wr(0), ...sel(0x34), Z.ldHL(0xB000), Z.ldBn(0), 'rloop:', Z.inAN(0x2F), Z.ldmHLA, Z.incHL, { djnz: 'rloop' }, Z.ldBn(44), 'rloop2:', Z.inAN(0x2F), Z.ldmHLA, Z.incHL, { djnz: 'rloop2' });
+  items.push(...sel(0x33), ...rd());
+  // a $2F read with sel = $34 while $F4 = $02 (chunk 1 paged to the EXROM or DOCK), also with command bank 1 shown (the bank wins over $F4)
+  items.push(...sel(0x33), ...wr(5), ...sel(0x34), Z.ldA(2), Z.outNA(0xF4), ...rd(), Z.ldANN(0x2000), res(), ...sel(0x32), ...wr(1), Z.ldANN(0x2000), res(), ...sel(0x34), ...rd(), Z.xorA, Z.outNA(0xF4), ...sel(0x32), ...wr(0xFF));
+  // $35, $36, the parts, the speed registers
+  for (const r of [0x04, 0x05, 0x08, 0x09, 0x35, 0x36, 0x37, 0x30, 0x31]) items.push(...sel(r), ...rd());
+  items.push(...sel(0), { jp: 'loop' });
+  return items;
 }

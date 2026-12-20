@@ -37,7 +37,9 @@ export function trace(scenario, frames, prefix, opts = {}) {
   if (opts.stops !== undefined && opts.stops !== 'before' && !after) throw new Error('--stops is before or after');
   const m = createScenario(scenario), info = scenarioInfo(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
   if (bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + ')');
-  if (bus.devices.length !== 5) throw new Error('the writer traces the stock machine only (' + bus.devices.length + ' devices)');
+  // the stock machine, or the stock machine plus exactly the F8 fit's four devices (fpga/F8_BRIEF.md 2.1)
+  const F8_FIT = ['added memory', 'command hardware', 'hardware registers', 'doors'];
+  if (!(bus.devices.length === 5 || (bus.devices.length === 9 && F8_FIT.every((nm, i) => bus.devices[5 + i].name === nm)))) throw new Error('the writer traces the stock machine or the stock machine plus the F8 fit only (' + bus.devices.length + ' devices)');
   const con = bus.contention, map = bus.map;
   if (con === null || con.name !== 'measured') throw new Error('the writer traces contention "measured" only');
   const undelayed = new Uint8Array(256);
@@ -247,7 +249,7 @@ const hashTree = (h, dir) => { for (const f of readdirSync(dir).sort()) { const 
 export function writerHash() {
   const h = createHash('sha256');
   hashTree(h, ROOT + 'core');
-  for (const f of ['fpga/sim/trace/js-trace.mjs', 'fpga/sim/trace/scenarios.mjs', 'fpga/sim/trace/format.mjs', 'fpga/sim/trace/shapes.mjs', 'tests/lib.mjs', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom']) { h.update(f); h.update(readFileSync(ROOT + f)); }
+  for (const f of ['fpga/sim/trace/js-trace.mjs', 'fpga/sim/trace/scenarios.mjs', 'fpga/sim/trace/format.mjs', 'fpga/sim/trace/shapes.mjs', 'tests/lib.mjs', 'tests/fpga-f8-fit.mjs', 'roms/commands.bin', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom']) { h.update(f); h.update(readFileSync(ROOT + f)); }
   return h.digest('hex');
 }
 export const CACHE = ROOT + 'out/fpga/machine/js-cache/';

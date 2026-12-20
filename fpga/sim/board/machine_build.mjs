@@ -31,9 +31,9 @@ export function boardMachineSource(video = false, bootRun = false) {
   const start = video ? '  video_start();\n' : '  top->clk_sd = 0; top->clk = 0; for (int i = 0; i < machEdge; i++) { top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }\n';
   s = s.replace('  top = new Vmachine;\n', () => '  top = new Vmachine;\n' + start);
   // F7: --map N (bit 0 HOME from bank 2, bit 1 EXROM from bank 2) and --bank2 FILE (its bytes into bank 2 at offset 0, through the backdoor, before the run)
-  s = s.replace('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', () => '    else if (a == "--map" && i + 1 < argc) { bsMap = atoi(argv[++i]); note(a + " " + std::to_string(bsMap)); }\n    else if (a == "--bank2" && i + 1 < argc) { bank2File = argv[++i]; note(a); }\n' + '    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
-  s = s.replace('int main(int argc, char** argv) {', () => 'static int bsMap = 0; static std::string bank2File;\nint main(int argc, char** argv) {');
-  s = s.replace('  top->mbd_we = 0;\n  top->pl_en = 1; top->pl_f4', () => '  top->mbd_we = 0;\n  top->bs_home_sd = bsMap & 1; top->bs_ex_sd = (bsMap >> 1) & 1;\n  if (!bank2File.empty()) { std::vector<u8> b2 = slurp(bank2File); for (size_t a = 0; a < b2.size(); a++) { top->b2_we = 1; top->b2_addr = (u32)a; top->b2_din = b2[a]; tick_eval(); } top->b2_we = 0; }\n  top->pl_en = 1; top->pl_f4');
+  s = s.replace('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', () => '    else if (a == "--map" && i + 1 < argc) { bsMap = atoi(argv[++i]); note(a + " " + std::to_string(bsMap)); }\n    else if (a == "--bank2" && i + 1 < argc) { bank2File = argv[++i]; note(a); }\n    else if (a == "--banks" && i + 1 < argc) { bsBanks = atoi(argv[++i]); note(a + " " + std::to_string(bsBanks)); }\n    else if (a == "--bank2-at" && i + 1 < argc) { bank2At = (u32)strtoul(argv[++i], nullptr, 0); note(a + " " + std::to_string(bank2At)); }\n' + '    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  s = s.replace('int main(int argc, char** argv) {', () => 'static int bsMap = 0, bsBanks = 0; static u32 bank2At = 0; static std::string bank2File;\nint main(int argc, char** argv) {');
+  s = s.replace('  top->mbd_we = 0;\n  top->pl_en = 1; top->pl_f4', () => '  top->mbd_we = 0;\n  top->bs_home_sd = bsMap & 1; top->bs_ex_sd = (bsMap >> 1) & 1; top->bs_banks = bsBanks;\n  if (!bank2File.empty()) { std::vector<u8> b2 = slurp(bank2File); for (size_t a = 0; a < b2.size(); a++) { top->b2_we = 1; top->b2_addr = (u32)a + bank2At; top->b2_din = b2[a]; tick_eval(); } top->b2_we = 0; }\n  top->pl_en = 1; top->pl_f4');
   if (!s.includes('bank2File.empty()')) throw new Error('machine_bench.cpp: the end of the RAM preload was not found');
   if (bootRun) s = bootRunPatch(s);
   if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
@@ -42,17 +42,17 @@ export function boardMachineSource(video = false, bootRun = false) {
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, log = () => {} } = {}) {
+export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', log = () => {} } = {}) {   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
   if (hdmi) video = true;                      // the HDMI bench is the video bench with ts_doubler's HDMI = 1 and a bench sample source (F6 part 2)
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram), dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : ''), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
   const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : []), ...(bootRun ? [ROOT + 'fpga/sim/spi/sd_card_model.h', ROOT + 'out/fpga/boot/boot0.hex'] : [])];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
 }
 
 // F7 part 5: the BOOT_RUN form of the machine bench (unit fpga-board-boot, fpga-rom-leap). Before the trace starts the bench free-runs the real boot program from the reset (ts_romctl with the boot ROM; the C++ SD card model

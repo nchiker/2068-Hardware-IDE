@@ -16,7 +16,11 @@ module ts_machine (
   // F5 part 6: the screen dump (through the display RAM's port B in phases 4 and 5, ts_mem), the address of the last M1 fetch (the report's PC), and the phase, $FF and the border for the report
   input  dump_req, input [13:0] dump_addr, output [7:0] dump_q, output dump_ack, output reg [15:0] m1_addr, output [2:0] ph_o, output [7:0] ff_o, output [2:0] border_o,
   // F7 (F-60) the outside ports: io_wr (one tick, a port write), io_addr (the low address byte) and io_wdata; while xio_sel is 1 an IORQ read takes xio_q instead of the stock port byte. Tie xio_sel 0: the machine is exactly F4's.
-  output io_wr, output [7:0] io_addr, output [7:0] io_wdata, input xio_sel, input [7:0] xio_q
+  output io_wr, output [7:0] io_addr, output [7:0] io_wdata, input xio_sel, input [7:0] xio_q,
+  // F8 (F-74 to F-76, F8_BRIEF.md 4.1): the gateway's hooks. Inputs: gw_on (the pair and the doors exist), ov_on/ov_open (the command bank over slot 1, effective for this row), pat_on/pat_at/pat_tgt (the three bytes "JP target" over
+  // pat_at); outputs: the events the doors use (one tick each, at phase 0 or 6 of a non-stop row), the byte the CPU takes, ext_ov, io_t1 and the I/O read strobes. Tie every input 0 and ignore the outputs: the machine is exactly F7's.
+  input gw_on, input ov_on, input ov_open, input pat_on, input [15:0] pat_at, input [15:0] pat_tgt,
+  output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -54,7 +58,9 @@ module ts_machine (
     , .pl_en(pl_en), .pl_ph(pl_ph), .pl_lt(pl_lt), .pl_line(pl_line)
 `endif
   );
+  wire elig; wire nodelay, nodelay1;
   ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
+    .nodelay(nodelay), .nodelay1(nodelay1), .elig(elig),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)
@@ -77,13 +83,13 @@ module ts_machine (
 `endif
   );
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear), .ay_rd(ay_rd), .ay_wr_sel(ay_wr_sel), .ay_wr_dat(ay_wr_dat),
-    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte), .wr_strobe_o(io_wr)
+    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte), .wr_strobe_o(io_wr), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .row_new(row_new), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .mem_byte(mem_byte),
+    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .mem_byte(mem_byte), .ext_ov(ext_ov),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
@@ -105,7 +111,45 @@ module ts_machine (
   assign ph_o = ph; assign ff_o = ff; assign border_o = border;
   assign io_addr = a[7:0]; assign io_wdata = cpu_do;
   wire [7:0] port_eff = xio_sel ? xio_q : port_byte;
-  wire [7:0] di_hdl = mem_rd ? mem_byte : io_rd ? port_eff : 8'hFF;
+  // F8: the patch (a memory read in pat_at .. pat_at + 2 gets $C3, the target's low byte, its high byte, whatever is paged there; none of the places crosses a 256-byte page)
+  wire [7:0] pd = a[7:0] - pat_at[7:0];
+  wire pat_hit = pat_on && mem_rd && a[15:8] == pat_at[15:8] && pd[7:2] == 6'd0 && pd[1:0] != 2'd3;
+  wire [7:0] mem_pat = pat_hit ? (pd[1] ? pat_tgt[15:8] : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;
+  wire [7:0] di_hdl = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
+  assign di_take = di_hdl; assign a_o = a; assign f4_o = f4;
+  // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
+  assign fetch_go  = tick_m && ph == 3'd0 && row_new && mem_rd && !m1_n;
+  assign read_go   = tick_m && ph == 3'd0 && row_new && mem_rd && m1_n;
+  assign read_take = tick_m && ph == 3'd6 && row_new && mem_rd && m1_n;
+  wire fetch_take  = tick_m && ph == 3'd6 && row_new && mem_rd && !m1_n;
+  reg ia_q = 1'b0;                                                                              // the first row with the interrupt acknowledge's IntAck_n low
+  always @(posedge clk) if (rst) ia_q <= 1'b0; else if (tick_m && ph == 3'd0 && row_new) ia_q <= !intack_n;
+  assign intack = tick_m && ph == 3'd0 && row_new && !intack_n && !ia_q;
+  // F8 (2.2): the I/O-T1 snoop. T80 shows MREQ only in a read's T2 row, so the row after an operand read looks like a memory T1; the opcode stream names the I/O cycle's T1: need = how many eligible rows after
+  // the opcode's take the I/O T1 is (D3/DB 2nd, ED 4x 1st, INI family 2nd, OUTI family 3rd); cnt counts them down at the end of each eligible row.
+  reg ed = 1'b0, cb = 1'b0; reg [1:0] cnt = 2'd0; reg [1:0] need;
+  always @* begin
+    need = 2'd0;
+    if (!ed && !cb && (di_hdl == 8'hD3 || di_hdl == 8'hDB)) need = 2'd2;
+    else if (ed && (di_hdl & 8'hC6) == 8'h40) need = 2'd1;
+    else if (ed && (di_hdl & 8'hE7) == 8'hA2) need = 2'd2;
+    else if (ed && (di_hdl & 8'hE7) == 8'hA3) need = 2'd3;
+  end
+  always @(posedge clk) begin
+    if (rst || intack) begin ed <= 1'b0; cb <= 1'b0; cnt <= 2'd0; end
+    else if (fetch_take) begin
+      if (!halt_n) begin ed <= 1'b0; cb <= 1'b0; cnt <= 2'd0; end
+      else begin cnt <= need; ed <= (di_hdl == 8'hED) && !ed && !cb; cb <= (di_hdl == 8'hCB) && !ed && !cb; end
+    end else if (tick_m && ph == 3'd7 && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
+  end
+  assign io_t1 = elig && cnt == 2'd1;
+  wire pair = a[7:0] == 8'h27 || a[7:0] == 8'h2F;
+`ifdef PLANT_GW_NODELAY
+  assign nodelay = 1'b0;                                                                      // planted fault (bench only): the pair is delayed like a ULA port
+`else
+  assign nodelay = gw_on && pair;
+`endif
+  assign nodelay1 = gw_on && io_t1 && pair;
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;
   wire int_n = ov_int_en ? !ov_int : irq_int_n;

@@ -46,6 +46,7 @@ const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_to
 const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms'];   // F5
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
+const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
 // Imports that bring files with them, read through paths the follower cannot see.
@@ -280,6 +281,9 @@ const TESTS = {
   'fpga-board-load': test([...ROM_HDL, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
+  // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.
+  'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-gw'),
+  'fpga-gw-regs': test(GW_HDL, ['regs'], 'fpga-gw'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
@@ -318,6 +322,9 @@ const TESTS = {
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
+  // F8 (fpga/F8_BRIEF.md 2.1): the stock ROMs with the F8 fit (the reference of the gateway on the board): JS only, the existing harness and expected outputs.
+  'rom-compare-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/rom-compare-f8.log'], 'rom-compare'), cache: true }),
+  'programs-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/programs-f8.log'], 'programs'), cache: true }),
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
   'video-rom': test(TYPED),
   'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs'],
