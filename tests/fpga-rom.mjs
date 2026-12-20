@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load'];
+const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -407,6 +407,93 @@ if (part === 'load') {
       c(q[4].menu === 0 && q[4].pulses === 0 && q[5].menu === 0 && q[5].pulses === 0 && q[5].ierr === 3, '8B and the S1 menu ignored: menu_asked ' + q[4].menu + ' pulses ' + q[4].pulses + '/' + q[5].pulses);
       if (ok) console.log('7: LOADER 0 (the --ram bram build): 87, 88 and 89 refused and counted in IERR (3), no HOLD, no write; 8B and the S1 menu event do nothing'); } }
   console.log('load ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'leap') {
+  // leap (step end, F7 part 5): BOOT_RUN with the real boot.bin and the C++ SD card model on a card with only LEAPV2 and DEFAULT.TXT `leapv2` (card CL); the bench holds key 1 from reset to the hand-over. After the hand-over: bank 2 equals the
+  // files (HOME at 0, EXROM at 0x4000), the machine's state at the first fetch follows 2.1 (BC, DE, HL, IX, IY and the alternates 0, $F4, $FF, border, PC 0), and 300 frames of the trace equal the JS machine with the lab's leap-v2 ROMs.
+  // Prints the T-states from reset to the hand-over: the HDL figure of the speed test, with contention, beside part 2's.
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { missingTools, makeCard, CARD_DIR } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs'), { makeRoms } = await import('../fpga/build/roms.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  makeRoms(); buildBoot(); makeCard('CL');
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const tb = Date.now(); const mach = await buildBoardMachine({ ram: 'sdram', bootRun: true });
+  console.log('boot-run bench ' + (mach.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const js = traceCached('boot-leap', 300, { stops: 'after' }), hdl = RUN + 'leap300', b2f = RUN + 'leap300.b2';
+  const b = spawnSync(mach.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--boot-card', CARD_DIR + 'CL.img', '--boot-key', '15', '--b2-out', b2f], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (b.status !== 0) { fail('the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); }
+  else {
+    const l = b.stdout.split('\n').find((x) => x.startsWith('BOOTRUN ')) ?? '', o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
+    const bad = []; if (!l) bad.push('no BOOTRUN line'); else {
+      for (const k of ['fetch_pc', 'f4', 'ff', 'border', 'regs_bad']) if (o[k] !== '0') bad.push(k + ' ' + o[k] + (k === 'regs_bad' ? ' (' + o.names + ')' : ' (want 0)'));
+      if (o.state !== '1' || o.home_sd !== '1' || o.ex_sd !== '1' || o.banks !== '0' || o.src !== '1') bad.push('map: state ' + o.state + ' home_sd ' + o.home_sd + ' ex_sd ' + o.ex_sd + ' banks ' + o.banks + ' src ' + o.src + ' (want RUN, 1, 1, 0, SD)');
+    }
+    let eqB = false; try { const g = readFileSync(b2f), h = readFileSync(ROOT + 'roms/leap-0.rom'), e = readFileSync(ROOT + 'roms/leap-1.rom'); eqB = Buffer.compare(g.subarray(0, 0x4000), h) === 0 && Buffer.compare(g.subarray(0x4000, 0x6000), e) === 0; } catch {}
+    if (!eqB) bad.push('bank 2 pages 0-2 differ from leap-0.rom and leap-1.rom');
+    if (bad.length) fail('leap boot run: ' + bad.join('; ')); else console.log('leap boot run (card CL, key 1 held from reset): hand-over after ' + Number(o.hand_T).toLocaleString('en') + ' T-states from reset (first fetch ' + Number(o.first_T).toLocaleString('en') + ' T; ' + o.blocks + ' SD blocks read); bank 2 equals leap-0.rom and leap-1.rom; at the first fetch PC 0, $F4 0, $FF 0, border 0, BC DE HL IX IY and the alternates 0; RUN, home_sd 1, ex_sd 1, banks 0, src SD');
+    let r = null; try { r = compare(js.prefix, hdl); } catch (e) { fail('the compare could not run: ' + e.message); }
+    if (r) { if (exitCodeOf(r) !== 0) fail('300 frames from the hand-over do not match the JS leap-v2 machine:\n' + r.text.split('\n').slice(0, 30).join('\n')); else console.log('300 frames from the hand-over equal the JS machine with the leap-v2 ROMs: ' + (r.text.split('\n').find((x) => x.startsWith('MATCH')) ?? r.text.split('\n')[0]).slice(0, 190)); }
+  }
+  console.log('leap ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'card') {
+  // card (Node, F7 part 6): tools/fpga-card.mjs on roms/ gives exactly the files and sizes of the brief; a FAT32 image made from its folder with mcopy -s is booted by the JS boot bench: the menu lists CLASSICX (refused: NEEDS COMMANDS), LEAPNEXT
+  // (refused: NEEDS COMMANDS 512K SCLD2 DMA, cut after the last whole word) and LEAPV2; LEAPV2 loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
+  const { missingTools, makeCardFromDir } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs'); try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); }
+  const { runBoot, FRAME } = await import('../fpga/sim/boot/boot-bench.mjs'), { screenText, rowText } = await import('../fpga/sim/boot/menu-text.mjs');
+  const { rmSync, readdirSync, statSync } = await import('node:fs');
+  const tmp = ROOT + 'out/fpga/card-tool/'; rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
+  const tool = (args) => spawnSync(process.execPath, [ROOT + 'tools/fpga-card.mjs', ...args], { cwd: ROOT, encoding: 'utf8' });
+  const rd = (f) => readFileSync(ROOT + 'roms/' + f);
+  // 1. the tool's files and sizes
+  const dir = tmp + 'out'; const r1 = tool([dir, '--leapnext', ROOT + 'roms']);
+  if (r1.status !== 0) fail('1: the tool exited ' + r1.status + ': ' + r1.stdout);
+  else {
+    const want = { 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
+      'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K SCLD2 DMA AY2 KEYS2 SPEED STORAGE\n' };
+    const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
+    const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
+    if (extra.length || missing.length) fail('1: files: extra ' + extra.join(',') + ' missing ' + missing.join(','));
+    for (const [f, v] of Object.entries(want)) if (have.includes(f) && Buffer.compare(readFileSync(dir + '/' + f), Buffer.from(v)) !== 0) fail('1: ' + f + ' differs from what it should be');
+    if (!failed) console.log('1: tools/fpga-card.mjs: ' + have.length + ' files with the contents and sizes of the brief (HOME 16,384, EXROM 8,192, commands.bin 40,960 = 5 banks, LeapNext BANKS 57,344 = 7 banks); the tool printed the copy hint: ' + /Copy the whole ROMS folder/.test(r1.stdout));
+    // the tool refuses a non-empty directory and a path under /dev
+    const again = tool([dir]); if (again.status !== 1) fail('1: a non-empty directory was not refused (exit ' + again.status + ')');
+    const dev = tool(['/dev/null/x']); if (dev.status !== 1) fail('1: a path under /dev was not refused (exit ' + dev.status + ')');
+  }
+  // 2. the image, booted
+  const img = makeCardFromDir('CARDTOOL', dir);
+  const snap = (frame) => { const out = {}; const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[2, 3, ['1']]], maxFrames: 30, maxT: 40e6, noStop: true, until: (R, T, mem, fn) => { if (R.menuFrame0 === null) return false; if (fn - R.menuFrame0 >= frame && !out.mem) out.mem = Uint8Array.from(mem); return false; } }); return { r, mem: out.mem }; };
+  { const { mem } = snap(20);
+    if (!mem) fail('2: the menu never came up');
+    else {
+      const t = screenText(mem);
+      const rows = { 3: '1 CLASSIC + * COMMANDS', 4: '2 LEAPNEXT', 5: '3 LEAP V2 (MIT)' };       // sorted by the folders' names: CLASSICX, LEAPNEXT, LEAPV2
+      for (const [r, w] of Object.entries(rows)) if (t[r] !== w) fail('2: menu row ' + r + ' is "' + t[r] + '", want "' + w + '"');
+      console.log('2: the card from the tool, booted by the JS boot bench: menu rows "' + t[3] + '", "' + t[4] + '", "' + t[5] + '"'); } }
+  // refusals, with the highlight moved by the key: key 1 = CLASSICX, key 3 = LEAPNEXT
+  for (const [key, want15] of [['1', 'NEEDS COMMANDS'], ['2', 'NEEDS COMMANDS 512K SCLD2 DMA']]) {
+    const out = {}; const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, [key]]], maxFrames: 60, maxT: 60e6, until: (R, T, mem, fn) => { if (R.menuFrame0 !== null && fn - R.menuFrame0 >= 50 && !out.mem) out.mem = Uint8Array.from(mem); return false; } });
+    if (r.handover) fail('2: key ' + key + ' started a refused set');
+    else if (!out.mem) fail('2: key ' + key + ': no screen');
+    else { const t = screenText(out.mem); if (t[14] !== 'CANNOT START:' || t[15] !== want15) fail('2: key ' + key + ': rows 14 and 15 are "' + t[14] + '" and "' + t[15] + '", want "CANNOT START:" and "' + want15 + '"'); else console.log('2: key ' + key + ' (refused): "' + t[14] + '" "' + t[15] + '"'); }
+  }
+  { const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, ['3']]], maxT: 60e6 });
+    if (!r.ok || !r.handover) fail('2: LEAPV2 did not start: ' + (r.fail ?? []).join('; '));
+    else {
+      const l0 = rd('leap-0.rom'), l1 = rd('leap-1.rom'); let bad = -1; for (let i = 0; i < l0.length && bad < 0; i++) if (r.bank2[i] !== l0[i]) bad = i; for (let i = 0; i < l1.length && bad < 0; i++) if (r.bank2[0x4000 + i] !== l1[i]) bad = 0x4000 + i;
+      if (bad >= 0) fail('2: bank 2 differs from the files at 0x' + bad.toString(16)); else if (r.map !== 3 || r.name !== 'LEAPV2  ') fail('2: map ' + r.map + ' name "' + r.name + '"'); else console.log('2: LEAPV2 (key 3) loads from the tool\'s card: bank 2 equals leap-0.rom and leap-1.rom, map 3, name LEAPV2');
+    } }
+  // 3. planted: a 16,383-byte HOME.ROM
+  { const ln = tmp + 'ln'; mkdirSync(ln, { recursive: true }); writeFileSync(ln + '/leapnext-0.rom', rd('leapnext-0.rom').subarray(0, 16383)); writeFileSync(ln + '/leapnext-1.rom', rd('leapnext-1.rom')); writeFileSync(ln + '/leapnext-banks.bin', rd('leapnext-banks.bin'));
+    const r = tool([tmp + 'bad', '--leapnext', ln]); if (r.status !== 1 || !/16383/.test(r.stdout)) fail('3: planted HOME of 16,383 bytes: the tool exited ' + r.status + ' ' + r.stdout.trim()); else console.log('3: planted: a HOME.ROM of 16,383 bytes makes the tool exit 1 ("' + r.stdout.trim() + '"); nothing was written: ' + !existsSync(tmp + 'bad')); }
 }
 
 console.log(failed ? 'FAILED: ' + failed : 'PASS');

@@ -404,6 +404,7 @@ shows only that the hardware's watching does no harm there.
   **Not measured on a Pi 400.**
 
 ## How it could be built in an FPGA (not designed or measured)
+- **Where the command banks live (F7, built in the HDL and simulated; not on a real card):** in the FPGA machine the command ROM's banks are bank 2 of the SDRAM, page 8 + n for bank n (from byte `0x10000`, 8 KB each), written there by the F7 loader from `BANKS.BIN` on a FAT32 card (set `CLASSICX`) or over the serial pin by `tools/fpga-load.mjs --banks`; the machine's bank number selects the page. Showing them in the words is F8. The note: `fpga/figures/f7-rom-sets.md`.
 - **In the FPGA:** a comparison on the address during opcode fetches (M1 **and** MREQ: an interrupt acknowledge or
   a refresh must not match) for `$0008 $0D31 $1A73 $1A76 $2000 $3D00`; door 2 must switch within that fetch; a few bits of state; one byte to remember the chosen register; 256 bytes of on-chip RAM; logic that drives
   three bytes onto the data bus at `$0008-$000A` while the ROM is held off; the bank registers.

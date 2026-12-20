@@ -98,3 +98,12 @@ export function makeCard(name) {
   return file;
 }
 export const fragmentRuns = (name = 'C2') => (readFileSync(CARD_DIR + name + '.chain.txt', 'utf8').match(/</g) || []).length;
+
+// F7 part 6 (unit fpga-card): a FAT32 volume (34,000 KB, no partition table) with the folder DIR/ROMS copied in whole by `mcopy -s` (a system tool), image out/fpga/cards/NAME.img
+export function makeCardFromDir(name, dir) {
+  mkdirSync(CARD_DIR, { recursive: true });
+  const file = CARD_DIR + name + '.img';
+  volume(file, { offsetSectors: 0, fat: 32, kb: KB34 });
+  run('mcopy', ['-s', '-i', file, dir + '/ROMS', '::']);
+  return file;
+}

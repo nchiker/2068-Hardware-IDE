@@ -278,6 +278,8 @@ const TESTS = {
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
   'fpga-board-load': test([...ROM_HDL, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
+  'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
+  'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),

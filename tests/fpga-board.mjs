@@ -259,7 +259,7 @@ if (part === 'mem' || part === 'memmix' || part === 'boot' || part === 'programs
   makeRoms();                                                         // out/fpga/roms/*.hex for the ROM's $readmemh
   const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
   const tb = Date.now();
-  const benches = { sdram: await buildBoardMachine({ ram: 'sdram' }), ...(part === 'memmix' ? { bram: await buildBoardMachine({ ram: 'bram' }) } : {}) };
+  const benches = { sdram: await buildBoardMachine({ ram: 'sdram', bootRun: part === 'boot' }), ...(part === 'memmix' ? { bram: await buildBoardMachine({ ram: 'bram' }) } : {}) };
   console.log('machine benches ' + Object.values(benches).map((b) => (b.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const t1 = Date.now(); const replay = ['--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd'];
   const go = (tag, scenario, frames, extra = [], ram = 'sdram', pic = false) => {
@@ -284,8 +284,14 @@ if (part === 'mem' || part === 'memmix' || part === 'boot' || part === 'programs
   const clean = (r) => { for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(r.hdl + '.' + e, { force: true }); };
   if (part === 'boot') {
     // step end: 300 frames of boot (the copyright screen is frame 299), the board's memory (the ROM in block RAM, the RAM in the SDRAM and the chip model), rows, RAM at the end and every picture equal
+    // F7 part 5: BOOT_RUN (the real boot.bin, ts_romctl, no card): the bench first free-runs the boot program to the hand-over (the unit's 2.1 rule: BC, DE, HL, IX, IY and the alternates 0, $F4, $FF, border and PC 0 at the first fetch), then the trace compare
+    // from that fetch on (the bench's own reset, the JS machine's first-record registers) for 300 frames
+    await import('../fpga/build/boot.mjs').then((m) => m.buildBoot());
     const r = go('b-boot300', 'boot', 300, ['--mach-edge', 0], 'sdram', true);
-    if (expectMatch('boot 300 frames, SDRAM edge 0', r)) { pics('boot 300 frames', r); if (!failed) clean(r); }
+    { const l = (r.bench.stdout.split('\n').find((x) => x.startsWith('BOOTRUN ')) ?? ''), o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
+      const bad = []; if (!l) bad.push('no BOOTRUN line'); else { for (const k of ['fetch_pc', 'f4', 'ff', 'border', 'regs_bad']) if (o[k] !== '0') bad.push(k + ' ' + o[k] + (k === 'regs_bad' ? ' (' + o.names + ')' : ' (want 0)')); if (o.state !== '1' || o.home_sd !== '0' || o.ex_sd !== '0' || o.banks !== '0' || o.src !== '0') bad.push('map: state ' + o.state + ' home_sd ' + o.home_sd + ' ex_sd ' + o.ex_sd + ' banks ' + o.banks + ' src ' + o.src + ' (want Classic: 1 0 0 0 0)'); }
+      if (bad.length) fail('boot run, no card: ' + bad.join('; ')); else console.log('boot run, no card: hand-over at machine clock ' + o.hand + ' (' + Number(o.hand_T).toLocaleString('en') + ' T-states from reset), first fetch ' + Number(o.first_T).toLocaleString('en') + ' T; at the fetch PC 0, $F4 0, $FF 0, border 0, BC DE HL IX IY and the alternates 0; map 0, banks 0, src BRAM, no SD block read (' + o.blocks + ')'); }
+    if (expectMatch('boot 300 frames after the hand-over, SDRAM edge 0', r)) { pics('boot 300 frames', r); if (!failed) clean(r); }
   } else if (part === 'programs') {
     const { PROGRAMS } = await import('./programs/manifest.mjs'), { pathOf } = await import('./programs/files.mjs'), e = PROGRAMS.find((p) => p.id === 'androids');
     if (!e || !existsSync(pathOf(e))) { console.log('NOT RUN: program files missing (androids): node tests/programs/fetch.mjs'); process.exit(77); }

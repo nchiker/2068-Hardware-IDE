@@ -18,6 +18,7 @@ of 8-bit registers. The idea follows the Spectrum Next's (`IDEAS_SPECNEXT.md`); 
 | `$2F` | that register | that register |
 
 - Only the **low** address byte is decoded. The high byte is ignored, now and later.
+- The FPGA machine also has boot-mode I/O ports `$C1-$CF` (odd), for its ROM loader (F7): they answer in boot mode only and nothing answers them after the hand-over, so no 2068 program can reach them; the register numbers `$C0-$CF` are not affected.
 - Why these: all of A0-A2 are 1, so they are odd (the keyboard and border answer even ports in our model) and
   miss DivIDE and the manual's printer decode `1XXXX0XX`. They are not the stock ports or the TS-Pico's
   `$0E $0F`. **Not shown to be free:** the reviewer reports that Interface 1's loose decode also matches, and

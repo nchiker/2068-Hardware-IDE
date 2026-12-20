@@ -59,11 +59,13 @@ async function main() {
     for (let attempt = 1; attempt <= (noresend ? 1 : 2) && !ok; attempt++) {
       const t0 = Date.now();
       for (const f of imageFrames(x.t, x.data)) { send(f); await sleep(Math.ceil(frameMs(f)) + gap); }
-      for (let i = 0; i < 100 && reports.filter((r) => r.at > t0 + 0).length < 3; i++) await sleep(100);       // the report is sent about once a second; the third after the last byte holds the final LEN
-      const r = reports.filter((q) => q.at > t0).pop();
+      const sentS = (Date.now() - t0) / 1000;
+      const tSent = Date.now();
+      for (let i = 0; i < 100 && reports.filter((q) => q.at > tSent).length < 2; i++) await sleep(100);       // the report is sent about once a second; the second one that ends after the last byte holds the final LEN
+      const r = reports.filter((q) => q.at > tSent).pop();
       if (!r) { console.log(x.f + ': no report (is the board running, the report on pin 69, and this build a F7 one?)'); break; }
       ok = r.len === wantLen && r.sum === wantSum;
-      console.log(x.f + ' attempt ' + attempt + ': IMG ' + r.t + ' LEN ' + r.len + ' SUM ' + r.sum.toString(16).toUpperCase().padStart(4, '0') + ' ERR ' + r.err + ' (file: LEN ' + wantLen + ' SUM ' + wantSum.toString(16).toUpperCase().padStart(4, '0') + ')' + (ok ? ' equal' : ' DIFFERENT'));
+      console.log(x.f + ' attempt ' + attempt + ': IMG ' + r.t + ' LEN ' + r.len + ' SUM ' + r.sum.toString(16).toUpperCase().padStart(4, '0') + ' ERR ' + r.err + ' sent in ' + sentS.toFixed(2) + ' s (' + (x.data.length / sentS / 1000).toFixed(2) + ' KB/s); file: LEN ' + wantLen + ' SUM ' + wantSum.toString(16).toUpperCase().padStart(4, '0') + ')' + (ok ? ' equal' : ' DIFFERENT'));
     }
     if (!ok) failed = true;
   }

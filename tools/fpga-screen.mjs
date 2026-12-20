@@ -3,6 +3,9 @@
 //   node tools/fpga-screen.mjs [--port /dev/ttyUSB1] [--png FILE] [--hex FILE] [--wait S]     (the serial port both ways: pin 70 receives the key stream, pin 69 sends the report)
 //   node tools/fpga-screen.mjs --js-crc [N]   prints the CRC-32 the report's CRC line shows for the JS machine's frame N - 1 (default N = 200), taken from the simulator's own frames (fpga/sim/trace, cached)
 //   node tools/fpga-screen.mjs --from FILE    reads a saved dump (--hex) instead of the board
+//   F7 (brief part 5, board checks 3 and 4): --font boot reads the text through the boot program's font (the menu); --compare-file FILE compares display file 0 and the border with a file of 6,912 bytes + 1 (the bench's out/fpga/boot/menu-nocard.bin);
+//   --compare-js leap-v2|stock runs the simulator's machine (the lab's ROM choice) frame by frame and compares the dump's display files, $FF and border with it for every frame count from the report's FRAMES before the dump (less 2) to the one after it
+//   (plus 2; only the display file the mode shows, or both with --both-files); the first count that is equal is printed (a static screen is equal for many; Leap V2 may draw a software cursor, so no single count is assumed). Exit 1 if none is.
 // Modes drawn: $FF bits 0-2 = 0 (display file 0), 1 (display file 1), 2 (hi-colour), 6 (hi-res 512 x 192, ink and paper by $FF bits 3-5); others show file 0 as mode 0.
 "use strict";
 import { readFileSync, writeFileSync, mkdirSync, createReadStream, openSync, writeSync, closeSync } from 'node:fs';
@@ -23,7 +26,7 @@ if (args.includes('--js-crc')) {
   process.exit(0);
 }
 
-let dump = null;
+let dump = null; let framesBefore = -1, framesAfter = -1;
 if (opt('--from')) dump = readFileSync(opt('--from'), 'latin1');
 else {
   const port = opt('--port', '/dev/ttyUSB1'), wait = Number(opt('--wait', 30));
@@ -32,7 +35,12 @@ else {
   dump = await new Promise((done) => {
     let buf = ''; const st = createReadStream(port, { encoding: 'latin1' }); const timer = setTimeout(() => { st.destroy(); done(null); }, wait * 1000);
     st.on('error', (e) => { console.log(port + ': ' + e.message); clearTimeout(timer); done(null); });
-    st.on('data', (d) => { buf += d; const a = buf.indexOf('DUMP FF '), e = a < 0 ? -1 : buf.indexOf('END\n', a); if (e >= 0) { clearTimeout(timer); st.destroy(); done(buf.slice(a, e + 4)); } });
+    st.on('data', (d) => { buf += d; const a = buf.indexOf('DUMP FF '), e = a < 0 ? -1 : buf.indexOf('END\n', a);
+      if (e >= 0) {
+        const fb = [...buf.slice(0, a).matchAll(/FRAMES (\d{8})/g)].pop(); framesBefore = fb ? Number(fb[1]) : -1;
+        if (!opt('--compare-js')) { clearTimeout(timer); st.destroy(); done(buf.slice(a, e + 4)); return; }
+        const fa = /FRAMES (\d{8})/.exec(buf.slice(e + 4)); if (fa) { framesAfter = Number(fa[1]); clearTimeout(timer); st.destroy(); done(buf.slice(a, e + 4)); }       // the next report after the dump
+      } });
     // the request goes out after the first bytes have come: opening the port takes a moment, and a dump that starts before the read is running loses its header (board check 2026-12-19)
     let sent = false; st.on('data', () => { if (sent) return; sent = true; const fd = openSync(port, 'w'); writeSync(fd, Buffer.from([0x57, 0xAB, 0x86])); closeSync(fd); });
   });
@@ -65,7 +73,10 @@ for (let y = 0; y < 192; y++) {
 }
 // the text: standard modes only; a cell is a character of the ROM's set (32-127), inverse shown as #, blank as a space, anything else ?
 const text = [];
-if (!hires) {
+if (!hires && opt('--font') === 'boot') {
+  const { screenText } = await import('../fpga/sim/boot/menu-text.mjs');
+  const full = Buffer.alloc(0x8000); mem[0].copy(full, 0x4000); for (const l of screenText(full)) text.push(l);
+} else if (!hires) {
   const bits = (r, c) => { const b = []; for (let k = 0; k < 8; k++) b.push(mem[mode === 1 ? 1 : 0][bmAddr(r * 8 + k, c)]); return b; };
   for (let r = 0; r < 24; r++) { let s = ''; for (let c = 0; c < 32; c++) {
     const b = bits(r, c); let ch = '?';
@@ -84,3 +95,28 @@ const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(pw, 0); ihdr.writeUInt32BE(ph,
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 const pngFile = opt('--png', ROOT + 'out/fpga/screen.png'); mkdirSync(pngFile.replace(/\/[^/]*$/, ''), { recursive: true }); writeFileSync(pngFile, png);
 console.log('PNG ' + pngFile + ' (' + pw + ' x ' + ph + ')');
+if (opt('--compare-file')) {
+  const want = readFileSync(opt('--compare-file')); let bad = want.length !== 6913 ? 'the file has ' + want.length + ' bytes, want 6913' : '';
+  for (let i = 0; i < 6912 && !bad; i++) if (mem[0][i] !== want[i]) bad = 'display byte ' + i + ' (0x' + (0x4000 + i).toString(16) + ') is ' + mem[0][i] + ', the file has ' + want[i];
+  if (!bad && border !== want[6912]) bad = 'border ' + border + ', the file has ' + want[6912];
+  console.log(bad ? 'COMPARE FILE: DIFFERENT: ' + bad : 'COMPARE FILE: equal (6,912 display bytes and the border)'); if (bad) process.exitCode = 1;
+}
+if (opt('--compare-js')) {
+  const name = opt('--compare-js'), scen = { 'leap-v2': 'boot-leap', stock: 'boot' }[name];
+  if (!scen) { console.log('--compare-js: leap-v2 or stock'); process.exit(2); }
+  const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
+  const lo = Math.max(1, (framesBefore < 0 ? 1 : framesBefore) - 2), hi = (framesAfter < 0 ? framesBefore + 130 : framesAfter) + 2;
+  const m = createScenario(scen); let found = -1, best = null;
+  // only the display file(s) the mode shows: the other file is whatever an earlier program left in RAM (the board keeps its RAM through a reload; the simulator's machine is fresh), --both-files compares both
+  const use0 = args.includes('--both-files') || mode !== 1, use1 = args.includes('--both-files') || mode === 1 || mode === 2 || mode === 6;
+  for (let f = 1; f <= hi; f++) {
+    m.runFrame(); if (f < lo) continue;
+    const a = Buffer.from(m.memory.ram.subarray(0x4000, 0x5B00)), b = Buffer.from(m.memory.ram.subarray(0x6000, 0x7B00));
+    let diff = 0; for (let i = 0; i < 6912; i++) { if (use0 && a[i] !== mem[0][i]) diff++; if (use1 && b[i] !== mem[1][i]) diff++; }
+    if (m.video.portFF !== ff) diff += 1000000; if (m.video.border !== border) diff += 1000000;
+    if (best === null || diff < best.diff) best = { f, diff };
+    if (diff === 0) { found = f; break; }
+  }
+  if (found >= 0) console.log('COMPARE JS ' + name + ': display files, $FF and border equal the simulator\'s at frame count ' + found + ' (the report said FRAMES ' + framesBefore + ' before the dump and ' + framesAfter + ' after it)');
+  else { console.log('COMPARE JS ' + name + ': DIFFERENT; the closest frame count ' + (best && best.f) + ' differs in ' + (best && best.diff) + ' bytes (FRAMES ' + framesBefore + ' to ' + framesAfter + ')'); process.exitCode = 1; }
+}

@@ -19,7 +19,7 @@ static void ev() {
 }
 `;
 
-export function boardMachineSource(video = false) {
+export function boardMachineSource(video = false, bootRun = false) {
   let s = readFileSync(ROOT + 'fpga/sim/machine/machine_bench.cpp', 'utf8');
   s = s.replace(/top->eval\(\)/g, 'ev()');
   const helper = video ? '#include "' + ROOT + 'fpga/sim/board/video_bench.cpp"\n' : HELPER;
@@ -35,21 +35,61 @@ export function boardMachineSource(video = false) {
   s = s.replace('int main(int argc, char** argv) {', () => 'static int bsMap = 0; static std::string bank2File;\nint main(int argc, char** argv) {');
   s = s.replace('  top->mbd_we = 0;\n  top->pl_en = 1; top->pl_f4', () => '  top->mbd_we = 0;\n  top->bs_home_sd = bsMap & 1; top->bs_ex_sd = (bsMap >> 1) & 1;\n  if (!bank2File.empty()) { std::vector<u8> b2 = slurp(bank2File); for (size_t a = 0; a < b2.size(); a++) { top->b2_we = 1; top->b2_addr = (u32)a; top->b2_din = b2[a]; tick_eval(); } top->b2_we = 0; }\n  top->pl_en = 1; top->pl_f4');
   if (!s.includes('bank2File.empty()')) throw new Error('machine_bench.cpp: the end of the RAM preload was not found');
+  if (bootRun) s = bootRunPatch(s);
   if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
   if (video) { s = s.replace('  delete top;\n  return 0;', () => '  { int vr = video_finish(outP); if (vr) return vr; }\n  delete top;\n  return 0;'); if (!s.includes('video_finish')) throw new Error('machine_bench.cpp: the end of main was not found'); }
   if (process.env.BOARD_DEBUG) s = s.replace('  top->mbd_we = 0;\n  ', () => '  top->mbd_we = 0; { int bad = 0, nz = 0; for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); if (top->mbd_q != jram[hm + 16384 + a]) bad++; if (jram[hm + 16384 + a]) nz++; } fprintf(stderr, "preload readback: %d bad, %d nonzero\\n", bad, nz); }\n  ');
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, log = () => {} } = {}) {
+export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, log = () => {} } = {}) {
   if (hdmi) video = true;                      // the HDMI bench is the video bench with ts_doubler's HDMI = 1 and a bench sample source (F6 part 2)
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + (hdmi ? 'hdmi' : video ? 'video' : ram), dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
-  const cpp = dir + 'bench.cpp', src = boardMachineSource(video);
+  const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
-  const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : [])];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: ['TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH'], extra }, { log });
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : []), ...(bootRun ? [ROOT + 'fpga/sim/spi/sd_card_model.h', ROOT + 'out/fpga/boot/boot0.hex'] : [])];
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+}
+
+// F7 part 5: the BOOT_RUN form of the machine bench (unit fpga-board-boot, fpga-rom-leap). Before the trace starts the bench free-runs the real boot program from the reset (ts_romctl with the boot ROM; the C++ SD card model
+// of fpga/sim/spi on the SPI pins, or no card; --boot-key N holds key bit N low until the hand-over), until the first opcode fetch after the hand-over's reset. Brief 2.1's hand-over rule: at that fetch BC, DE, HL, IX, IY and
+// the alternates are 0, F4, FF and the border 0, PC 0; the figures go out as one BOOTRUN line (T-states are machine clocks / 8). The trace run then goes on as in every bench (the bench's own reset, the RAM backdoor, the first-record registers).
+// ts_romctl's registers are not reset by mrst, so the map, the banks and the latch stay as the boot program left them.
+function bootRunPatch(s) {
+  const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (boot run): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
+  rep('static Vmachine* top;', 'static Vmachine* top;\n#include "' + ROOT + 'fpga/sim/spi/sd_card_model.h"\nstatic bool bootRun = true; static std::string bootCard, b2Out; static int bootKey = -1; static long bootMax = 400000000;');
+  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--boot-card" && i + 1 < argc) { bootCard = argv[++i]; note(a); }\n    else if (a == "--boot-key" && i + 1 < argc) { bootKey = atoi(argv[++i]); note(a); }\n    else if (a == "--boot-max" && i + 1 < argc) { bootMax = atol(argv[++i]); }\n    else if (a == "--b2-out" && i + 1 < argc) { b2Out = argv[++i]; }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  const marker = '  idle_inputs(); top->dbg_hold = 1; top->clk = 0; top->rst = 1; ev();';
+  rep(marker, `  { // the boot program, free-running
+    SdCard card; if (!bootCard.empty()) card.image = slurp(bootCard); else card.nocard = true;
+    idle_inputs(); top->rst = 1; top->clk = 0; ev(); for (int i = 0; i < 8; i++) { top->clk = 0; ev(); top->clk = 1; ev(); } top->rst = 0;
+    top->sd_miso = 1; top->menu_ev = 0; long hand = -1, ffetch = -1, n = 0; u32 regs_bad = 0; std::string bad_names; bool in_first = false;
+    int ff_f4 = -1, ff_ff = -1, ff_border = -1, ff_pc = -1; long writes_hi = 0, st_hand = -1; (void)writes_hi;
+    for (; n < bootMax; n++) {
+      top->keys_n = (hand < 0 && bootKey >= 0) ? (0xFFFFFFFFFFULL & ~(1ULL << bootKey)) : 0xFFFFFFFFFFULL;
+      top->clk = 0; ev(); top->clk = 1; ev();
+      top->sd_miso = card.step((uint64_t)n, top->sd_sck, top->sd_mosi, top->sd_cs_n);
+      if (hand < 0 && top->rc_pulse) { hand = n; st_hand = top->rc_st; }
+      bool m1 = (top->dbg_pins >> 4) & 1, mreq = (top->dbg_pins >> 2) & 1, rd = top->dbg_pins & 1;
+      if (in_first && !(m1 && mreq && rd)) { in_first = false; if (ffetch >= 0) break; }
+      if (hand >= 0 && !top->rc_pulse && m1 && mreq && rd && top->dbg_a == 0 && top->dbg_cen && ffetch < 0) {
+        in_first = true; ffetch = n; ff_pc = top->dbg_a; ff_f4 = top->dbg_f4; ff_ff = top->dbg_ff; ff_border = top->border_q;
+        const u32* w = &top->dbg_reg[0];
+        struct { const char* nm; int lo; } R[] = { {"BC", 80}, {"DE", 96}, {"HL", 112}, {"IX", 128}, {"BC'", 144}, {"DE'", 160}, {"HL'", 176}, {"IY", 192} };
+        for (auto& r : R) if (getbits(w, r.lo, 16) != 0) { regs_bad++; bad_names += std::string(r.nm) + " "; }
+      }
+    }
+    printf("BOOTRUN hand=%ld first_fetch=%ld hand_T=%ld first_T=%ld st_hand=%d fetch_pc=%d f4=%d ff=%d border=%d regs_bad=%u names=%s state=%d src=%d banks=%d home_sd=%d ex_sd=%d blocks=%d\\n", hand, ffetch, hand < 0 ? -1 : hand / 8, ffetch < 0 ? -1 : ffetch / 8, st_hand, ff_pc, ff_f4, ff_ff, ff_border, regs_bad, bad_names.empty() ? "-" : bad_names.c_str(),
+      (int)top->rc_st, (int)top->rc_src, (int)top->rc_banks, (int)top->rc_home_sd, (int)top->rc_ex_sd, card.block_reads);
+    fflush(stdout);
+    if (!b2Out.empty()) { FILE* f = fopen(b2Out.c_str(), "wb"); if (f) { for (int a = 0; a < 0x10000; a++) { top->b2_addr = a; top->eval(); fputc(top->b2_q, f); } fclose(f); } }
+    if (ffetch < 0) { fprintf(stderr, "boot run: no hand-over within %ld clocks\\n", bootMax); return 3; }
+    top->keys_n = 0xFFFFFFFFFFULL;
+  }
+` + marker);
+  return s;
 }
