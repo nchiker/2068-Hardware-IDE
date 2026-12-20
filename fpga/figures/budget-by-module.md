@@ -15,7 +15,7 @@ Sizing rule (`fpga/PLAN.md`): a claim about fit, a ceiling or buying a board res
 | F7 ROM sets | not yet | 500 to 800 cells, 2 BRAM (the runbook said 350 to 600) | `fpga/F7_BRIEF.md`, `docs/RUNBOOK_FPGA_ADVANCED.md` |
 | F8 register pair, command hardware, doors | not yet | 500 to 800 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
 | F9 added memory and DMA | not yet | 700 to 1,100 | `docs/RUNBOOK_FPGA_ADVANCED.md` |
-| Engine core (SCLD 2 drawing engine, alone in Gowin, no board) | not yet (the cheap measurement that decides the fit question) | none made; the fit study's blocks are guesses | `fpga/SCLD2_FIT.md` section 11 |
+| Engine core (SCLD 2 drawing engine, alone in Gowin, no board) | not yet (the cheap measurement that decides the fit question; brief `fpga/ENGINE_BRIEF.md`, F-67 to F-72, not built) | none made; the fit study's share for this scope is about 800 to 1,300 (I, its row E items), row E as a whole 1,100 to 2,400 (I) | `fpga/SCLD2_FIT.md` sections 2 and 11 |
 | SCLD 2 stages (LeapNext's set; the whole SCLD 2) | not yet | 3,200 to 5,900; 4,100 to 7,600 | `fpga/SCLD2_FIT.md` (paper study, audited) |
 | **Ceiling** | NextNano, a larger machine, on this chip: 14,363 cells, 5,778 registers, 36 of 46 BRAM, 85% of slices (**C**, NextNano's level, from its published build) | | `fpga/figures/nextnano.md` |
 
