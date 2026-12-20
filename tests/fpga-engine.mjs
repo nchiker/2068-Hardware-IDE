@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { generate, classCounts, classify, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases } from '../fpga/sim/scld2/engine-seq.mjs';
+import { generate, classCounts, classify, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases, tightShapes } from '../fpga/sim/scld2/engine-seq.mjs';
 import { runRef, ticksOf, writeExpected, explain } from '../fpga/sim/scld2/engine-ref.mjs';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
@@ -24,9 +24,9 @@ const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpg
 // the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
 const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
-const PLANTS2 = ['REFUSE', 'NOWAIT', 'SET', 'PACE', 'STOP', 'EDGE', 'CLIP', 'RECORD', 'DIR', 'RECCOPY'];
-const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
-const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : { kinds: [1, 2, 4, 5, 7, 8], modes: [1, 2, 3, 4, 5, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
+const PLANTS2 = PLANTS;                                  // M3b: all 18, the same sequences as plant
+const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
+const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : {}, in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -92,11 +92,21 @@ if (part === 'unit' || part === 'unit2') {
   const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(2, GEN), ref2 = prep(dir2, seq2);
   const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
-  const hands = [['full rows', fullRows(E2 ? in2 : null)], ['hand cases', handCases(E2 ? in2 : null)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
+  const hands = [['full rows', fullRows(in2)], ['hand cases', handCases(in2)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
   const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
   const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
   (await handRuns).forEach((r, i) => { const [name, s, hd] = hands[i], bad = r.out.split('\n').find((l) => l.startsWith('FAIL'));
     if (bad || r.code !== 0) { fail(`${name}: ${bad ?? 'the bench exited ' + r.code}`); if (bad) console.log(explain(s, bad, hd + 'dump.bin')); } else console.log(`${name}: ${s.cmds.length} commands, no difference`); });
+  if (E2) {                                                // the tight 256-colour copy shapes (mid review I2): the model A pass rule applies and no clock may be added
+    const ts = tightShapes(), td = ROOT + OUT + 'tight/'; prep(td, ts);
+    const r = await runExe(b.exe, [td + 'seq.txt', td + 'mem.bin', '--model', 'A', '--cmds', '--dump', td + 'dump.bin']), lines = r.out.split('\n');
+    if (r.code !== 0 || !lines.includes('RESULT fails=0')) fail('tight shapes: ' + (lines.find((l) => l.startsWith('FAIL')) ?? 'the bench exited ' + r.code));
+    const real2 = ts.cmds.filter((d) => d.cmd !== 0); let n = 0, bad = 0, worst = '';
+    for (const l of lines) { const mm = l.match(/^CMD (\d+) cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+) late=(\d)/); if (!mm) continue; const d = real2[+mm[1]]; if (!d) continue; n++;
+      if (+mm[7]) { bad++; fail(`tight shape ${mm[1]} is late: P ${mm[4]} R ${mm[5]}`); }       // R above P (the second shape has P 242: under the pass rule's 256, but its margin is what is tested)
+      worst += ` [P ${mm[4]} R ${mm[5]}]`; }
+    console.log(`tight copy shapes (window 1, 256 colours): ${n} commands, ${bad} late;${worst}`);
+  }
   const table = [];
   ['A', 'B', 'C'].forEach((model, i) => {
     const r = runs[i], lines = r.out.split('\n');
@@ -125,7 +135,7 @@ if (part === 'unit' || part === 'unit2') {
       const live = [...per.values()].reduce((a, e) => a + e.work, 0);
       const all = [...per.values()].reduce((a, e) => a + e.n, 0); console.log(`boxes with work: ${live} of ${all} commands (${Math.round(100 * live / all)}%)`);
       
-      const cc = classCounts(seq); for (const [k, v] of classCounts(seq2)) cc.set(k, (cc.get(k) ?? 0) + v); const want = E2 ? ['rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-from'] : ['odd-first', 'odd-last', 'covered-clip', 'covered-copy', 'rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-pixel', 'copy-from', 'scroll-rows>=cells', 'line-stop-x', 'line-stop-y', 'line-area', 'line-over', 'line-keep'];
+      const cc = classCounts(seq); for (const [k, v] of classCounts(seq2)) cc.set(k, (cc.get(k) ?? 0) + v); const want = ['odd-first', 'odd-last', 'covered-clip', 'covered-copy', 'rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-pixel', 'copy-from', 'scroll-rows>=cells', 'line-stop-x', 'line-stop-y', 'line-area', 'line-over', 'line-keep'];
       const thin = want.filter((k) => (cc.get(k) ?? 0) < 3);
       console.log('classes on the unit sequences (seeds 1 and 2): ' + want.map((k) => k + '=' + (cc.get(k) ?? 0)).join(' '));
       if (thin.length) fail('classes under 3 on the unit sequence: ' + thin.join(', '));

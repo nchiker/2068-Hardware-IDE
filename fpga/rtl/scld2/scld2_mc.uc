@@ -141,7 +141,8 @@ fpb:   MOV ROWS, H
        ADD RH, Y
        MOV RH, F.ROWHA(RH)
        ADD RH, A
-       BT LOOK, flk ; ADD RH, PB             # covered cells in the window: the loop that asks the map for every cell (its own rows)
+       # covered cells in the window (LOOK): the loop that asks the map for every cell, with its own rows
+       BT LOOK, flk ; ADD RH, PB ;@PLANT COVER: ADD RH, PB
 prow:  MOV DA, RH
        MOV CV, CV ; LDCNT
 pw:    WRF DA ; ADD DA, S8 ; BF LAST, pw
@@ -607,7 +608,7 @@ sct:   CALL box
        CMP T, BYTE[P13]
        BT N, c2d
        SUB T, BYTE[P13]
-       WWR T, 5
+       WWR T, 5 ;@PLANT CURSOR: NOP
 c2d:   DONE
 .end
 
@@ -692,7 +693,7 @@ c8:    CALL box
        ADD PY, BYTE[PH3]
        CALL ptb
        BF DIRTY, c8e
-       RWRR CC
+       RWRR CC ;@PLANT CACHE: NOP
 c8e:   DONE
 .end
 
@@ -748,6 +749,8 @@ c7a:   CALL pcols
 nsw:   MOV SUM, LNG
        ADD SUM, LNG
        MOV SUM, F.SHR2(SUM)
+       # the LINE plant: the error starts at the long side, not at half of it (the old RTL's PLANT_LINE; the brief's 'plus 1' would differ only in the row where the picture first differs)
+       NOP ;@PLANT LINE: MOV SUM, LNG
        MOV TA, LNG ; LDCNT
        BT CZ, lend
 lstep: ADD SUM, SHT
@@ -777,14 +780,14 @@ lcom:  MOV PX, TA
        CALL ptb
        BF CZ, lstep
        JMP lend
-lstopy: MOV PX, TA
-       MOV PY, UA
+lstopy: MOV PX, TA ;@PLANT STOCK: NOP
+       MOV PY, UA ;@PLANT STOCK: NOP
 lstopx: MOV TA, IMM -1
        LDFL STOPPED
 lend:  BF STOCK, lfl
        ANSW PX, PY
 lfl:   BF DIRTY, ldn
-       RWRR CC
+       RWRR CC ;@PLANT CACHE: NOP
 ldn:   DONE
 .end
 
@@ -876,7 +879,7 @@ sdg:   MOV LN, F.EDGED(SX)
        BT OPEN, sdd
        MOV PP, SX
        MOV TQ, IMM -1
-       LDFL OPEN
+       LDFL OPEN ;@PLANT MERGE: JMP pmg
 sdd:   SUB SX, LN
        SUB DX, LN
        SUB REM, LN
@@ -899,6 +902,15 @@ sdx:   BF OPEN, sdd
        SUB TQ, TQ
        LDFL OPEN
        JMP sdn
+# a block that only the MERGE plant uses (the clean program never jumps here): every kept segment of a descending scan is moved on its own, the pieces not merged
+pmg:   NOP ;@PLANT MERGE: MOV TQ, SX
+       NOP ;@PLANT MERGE: SUB TQ, LN
+       NOP ;@PLANT MERGE: MOV TU, LN
+       NOP ;@PLANT MERGE: SUB SX, LN
+       NOP ;@PLANT MERGE: SUB DX, LN
+       NOP ;@PLANT MERGE: SUB REM, LN
+       NOP ;@PLANT MERGE: CALL emit
+       NOP ;@PLANT MERGE: JMP sdn
 lkn:   BT DOWN, lkd
        ADD RSR, IMM 1
        ADD RDR, IMM 1

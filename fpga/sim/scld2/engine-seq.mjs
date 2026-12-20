@@ -276,6 +276,22 @@ export function handCases(only = null) {                 // only: a filter (mode
   return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
 }
 
+// Engine 2 M3b (mid review I2, brief M3b rules): the two tight 256-colour copy shapes, in window 1 (no covered cell, so the model A pass rule applies to them): 4 rows of 8 words and 3 rows of 10 words, each
+// once word-aligned and once with the destination shifted by 2 bytes. P of the first is 259 and of the second 242 (V); a clock added to the copy's set-up fails them.
+export function tightShapes() {
+  const b = builder(), { m } = b;
+  b.setMode(0); b.setMode(2); b.winBytes(1, 0, [2, 2, 26, 12, 0, 0, 3, 7, 0]); b.selWin(1);
+  const copy = (w, h, tx) => {
+    const p = new Uint8Array(16), w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); };
+    w16(0, 0); w16(2, 0); w16(4, w); w16(6, h); w16(8, tx); w16(10, 0);
+    b.params(0, Array.from(p));
+    b.command(5, { cmd: 5, mode: 2, set: 0, win: 1, drawn: 0, hand: 'tight', x: 0, y: 0, w, h, tx, ty: 0, p14: 0, cov: null, windowsAt: m.windows.map((x) => Uint8Array.from(x)), view: { l: 0, t: 0 } });
+    b.R(REG.command, 3000);
+  };
+  copy(32, 4, 64); copy(40, 3, 72);
+  return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
+}
+
 // ---- the pass rule (brief 4.6): kinds 1, 2, 4, 5 with P >= 256, at least 8 destination words a row on average and no covered cell in the box must have R <= P ----
 export function passRuleApplies(d, P) {
   if (![1, 2, 4, 5].includes(d.cmd) || P < 256 || d.refused) return false;

@@ -49,16 +49,26 @@ module scld2_mc_data (
   wire [7:0] v = (act == 5'd5) ? fcol : (act == 5'd7) ? pv : {4'd0, snib};
   wire [3:0] vh = c256 ? v[7:4] : v[3:0];
   reg [31:0] mg; integer l;
+`ifdef PLANT_NIBBLE
+  wire [3:0] hiw = lo, low = hi;        // bench-only fault: the two halves of a lane are swapped in the merge
+`else
+  wire [3:0] hiw = hi, low = lo;
+`endif
   always @* for (l = 0; l < 4; l = l + 1) begin
-    mg[8*l+4 +: 4] = hi[l] ? vh : sw1[8*l+4 +: 4];
-    mg[8*l +: 4] = lo[l] ? v[3:0] : sw1[8*l +: 4];
+    mg[8*l+4 +: 4] = hiw[l] ? vh : sw1[8*l+4 +: 4];
+    mg[8*l +: 4] = low[l] ? v[3:0] : sw1[8*l +: 4];
   end
   assign m_wdata = (act == 5'd6) ? fun : mg;
   // ---- F(mask) and the reading before a write
   wire [3:0] half = hi ^ lo, full = hi & lo;
   wire [2:0] hc = {2'd0, half[0]} + {2'd0, half[1]} + {2'd0, half[2]} + {2'd0, half[3]};
   wire [3:0] fm_slots = {hc, 1'b0} + {3'd0, full[0] | full[1]} + {3'd0, full[2] | full[3]};
-  assign wslots = (act == 5'd7) ? (c256 ? 4'd1 : 4'd2) : (act == 5'd8) ? 4'd2 : fm_slots;
+`ifdef PLANT_TALLY
+  wire [3:0] fm_slots_p = {1'b0, hc} + {3'd0, full[0] | full[1]} + {3'd0, full[2] | full[3]};   // bench-only fault: a half lane counts 1, not 2
+`else
+  wire [3:0] fm_slots_p = fm_slots;
+`endif
+  assign wslots = (act == 5'd7) ? (c256 ? 4'd1 : 4'd2) : (act == 5'd8) ? 4'd2 : fm_slots_p;
   assign rf_needed = (act == 5'd5) ? (|half) : (act == 5'd7) ? (~c256 | pfl[1]) : (act == 5'd8);
   // ---- the records
   assign r_re = (act == 5'd9);
