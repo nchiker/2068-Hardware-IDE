@@ -351,7 +351,10 @@ module scld2_rect (
       X_RSW: if (m_rvalid) begin sdat <= m_rdata; st <= X_RD; end
       X_RD: if (m_ack) st <= X_RDW;
       X_RDW: if (m_rvalid) begin ddat <= m_rdata; st <= X_WR; end
-      X_WR: if (m_ack) st <= X_NEXT;
+      X_WR: if (m_ack) begin
+        if (pix_last) st <= C_ROWEND;
+        else begin px <= next_px; st <= lookup ? X_L1 : X_RS; end
+      end
       X_NEXT: begin
         if (pix_last) st <= C_ROWEND;
         else begin px <= next_px; st <= lookup ? X_L1 : X_RS; end

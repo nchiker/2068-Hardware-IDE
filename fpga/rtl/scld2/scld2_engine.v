@@ -13,7 +13,7 @@ module scld2_engine (
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q,
   output [11:0] c_addr, input c_q, input any_cov
 );
-  localparam [3:0] E_IDLE = 0, E_LOAD = 1, E_BOX = 2, E_PREP = 3, E_RECT = 4, E_END = 5, E_END2 = 6, E_DONE = 7;
+  localparam [3:0] E_IDLE = 0, E_LOAD = 1, E_BOX = 2, E_PREP = 3, E_RECT = 4, E_END = 5, E_END2 = 6, E_DONE = 7, E_FL = 8;
   reg [3:0] st; reg run_r;
   reg [4:0] ld;
   // the mode's shape
@@ -79,7 +79,8 @@ module scld2_engine (
   wire signed [9:0] bwc = ($signed({2'b0, w2}) < colsm) ? $signed({2'b0, w2}) : colsm;
   wire signed [9:0] bhc = ($signed({2'b0, w3}) < rowsm) ? $signed({2'b0, w3}) : rowsm;
   wire stock = (mode <= 3'd2);
-  wire [9:0] vl8 = {2'd0, view_left[4:0], 3'd0}, vt8 = {2'd0, view_top[4:0], 3'd0};
+  reg [7:0] vlq, vtq;
+  wire [9:0] vl8 = {2'd0, vlq[4:0], 3'd0}, vt8 = {2'd0, vtq[4:0], 3'd0};
   wire [9:0] bw_n = (win == 3'd0) ? (stock ? (width - vl8) : width) : (bwc[9] ? 10'd0 : {bwc[6:0], 3'd0});
   wire [9:0] bh_n = (win == 3'd0) ? (stock ? (height - vt8) : height) : (bhc[9] ? 10'd0 : {bhc[6:0], 3'd0});
   wire [9:0] left_n = (win == 3'd0) ? (stock ? vl8 : 10'd0) : {w0[6:0], 3'd0};
@@ -107,11 +108,30 @@ module scld2_engine (
   wire [6:0] mrows = ({2'b0, p13} < {2'b0, bh[9:3]}) ? p13[6:0] : bh[9:3];
   wire [9:0] by = {mrows, 3'd0};
   wire [9:0] rect_slots;
+  wire use_pt = (cmd == 4'd7) | (cmd == 4'd8);
+  wire rm_req, rm_we; wire [16:0] rm_addr; wire [3:0] rm_be; wire [31:0] rm_wdata; wire [12:0] rr_addr; wire rr_re, rr_we; wire [17:0] rr_d; wire [11:0] rc_addr;
   scld2_rect u_rect (.clk(clk), .rst(rst), .go(rect_go), .op_copy(opc), .x(x), .y(y), .w(w), .h(h), .tx(tx), .ty(ty),
     .left(left), .top(top), .bw(bw), .bh(bh), .clipped(clipped), .c256(c256), .cols64(cols64), .lw(lw), .pic(drawn), .spic(spic),
     .fcol(fcol), .frec(frec), .done(rect_done),
-    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(rect_slots));
+    .m_req(rm_req), .m_we(rm_we), .m_addr(rm_addr), .m_be(rm_be), .m_wdata(rm_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .r_addr(rr_addr), .r_re(rr_re), .r_we(rr_we), .r_d(rr_d), .r_q(r_q), .c_addr(rc_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(rect_slots));
+  // lines and points
+  reg line_go, e_pt_go, pt_fl, pt_clr;
+  wire line_done, line_ans_we, line_pt_go, pt_done; wire signed [15:0] line_px, line_py; wire [39:0] line_ans;
+  wire [15:0] lines = {p13, p12};
+  wire [9:0] ah = (lines != 16'd0 && lines < {6'd0, bh}) ? lines[9:0] : bh;
+  wire [9:0] bh_pt = (cmd == 4'd7) ? ah : bh;
+  wire pm_req, pm_we; wire [16:0] pm_addr; wire [3:0] pm_be; wire [31:0] pm_wdata; wire [12:0] pr_addr; wire pr_re, pr_we; wire [17:0] pr_d; wire [11:0] pc_addr; wire [9:0] pt_slots;
+  scld2_line u_line (.clk(clk), .rst(rst), .go(line_go), .stock(p14[0]), .x0(x), .y0(y), .x1(tx), .y1(ty), .bw(bw), .ah(ah),
+    .pt_go(line_pt_go), .pt_x(line_px), .pt_y(line_py), .pt_done(pt_done), .done(line_done), .ans_we(line_ans_we), .ans(line_ans));
+  scld2_point u_point (.clk(clk), .rst(rst), .go((cmd == 4'd7) ? line_pt_go : e_pt_go), .flush(pt_fl), .clr(pt_clr),
+    .px((cmd == 4'd7) ? line_px : x), .py((cmd == 4'd7) ? line_py : y),
+    .left(left), .top(top), .bw(bw), .bh(bh_pt), .clipped(clipped), .c256(c256), .cols64(cols64), .lw(lw), .pic(drawn), .ink(ink), .flags(flags), .done(pt_done),
+    .m_req(pm_req), .m_we(pm_we), .m_addr(pm_addr), .m_be(pm_be), .m_wdata(pm_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .r_addr(pr_addr), .r_re(pr_re), .r_we(pr_we), .r_d(pr_d), .r_q(r_q), .c_addr(pc_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(pt_slots));
+  assign m_req = rm_req | pm_req; assign m_we = use_pt ? pm_we : rm_we; assign m_addr = use_pt ? pm_addr : rm_addr; assign m_be = use_pt ? pm_be : rm_be; assign m_wdata = use_pt ? pm_wdata : rm_wdata;
+  assign r_addr = use_pt ? pr_addr : rr_addr; assign r_re = rr_re | pr_re; assign r_we = rr_we | pr_we; assign r_d = use_pt ? pr_d : rr_d;
+  assign c_addr = use_pt ? pc_addr : rc_addr;
   // cursor bytes and answers
 `ifdef PLANT_CURSOR
   wire cur2 = 1'b0;
@@ -120,25 +140,27 @@ module scld2_engine (
 `endif
   assign w_we = (st == E_END && cmd == 4'd1) | (st == E_END2 && (cmd == 4'd1 || cur2));
   assign w_wd = (cmd == 4'd2) ? (w5 - p13) : 8'd0;
-  assign ans_clr = 1'b0; assign ans_we = 1'b0; assign ans = 40'd0;
+  assign ans_clr = (st == E_LOAD) && (ld == 5'd0) && (cmd == 4'd7) && p_q[0];
+  assign ans_we = line_ans_we; assign ans = line_ans;
   // pacing
   reg [9:0] slot_r;
   scld2_pace u_pace (.clk(clk), .rst(rst), .start(start), .clr(clr_pace), .run(run_r), .v(slot_r), .busy(busy));
   assign run = run_r;
   assign slot_v = slot_r;
   always @(posedge clk) begin
-    slot_r <= rect_slots;
-    rect_go <= 1'b0;
+    slot_r <= rect_slots + pt_slots;
+    rect_go <= 1'b0; line_go <= 1'b0; e_pt_go <= 1'b0; pt_fl <= 1'b0; pt_clr <= 1'b0;
     if (rst) begin st <= E_IDLE; run_r <= 1'b0; ld <= 5'd0; end
     else begin
       if (start) run_r <= 1'b1;
       case (st)
-        E_IDLE: if (go) begin st <= E_LOAD; ld <= 5'd0; end
+        E_IDLE: if (go) begin st <= E_LOAD; ld <= 5'd0; vlq <= view_left; vtq <= view_top; end
         E_LOAD: begin
           ld <= ld + 5'd1;
           if (ld == 5'd20) st <= E_BOX;
         end
         E_BOX: begin
+          pt_clr <= 1'b1;
           left <= left_n; top <= top_n; bw <= bw_n; bh <= bh_n; clipped <= (win == 3'd0);
           ink <= ink_n; paper <= paper_n; flags <= flags_n;
           st <= E_PREP;
@@ -148,13 +170,19 @@ module scld2_engine (
           if (cmd == 4'd1) begin x <= 16'sd0; y <= 16'sd0; w <= {6'd0, bw}; h <= {6'd0, bh}; end
           if (cmd == 4'd2) begin x <= 16'sd0; y <= {6'd0, by}; w <= {6'd0, bw}; h <= {6'd0, bh - by}; tx <= 16'sd0; ty <= 16'sd0; opc <= 1'b1; end
           if (cmd == 4'd5) opc <= 1'b1;
-          rect_go <= 1'b1; st <= E_RECT;
+          if (cmd == 4'd7) line_go <= 1'b1;
+          if (cmd == 4'd8) e_pt_go <= 1'b1;
+          if (!use_pt) rect_go <= 1'b1;
+          st <= E_RECT;
         end
-        E_RECT: if (rect_done) begin
+        E_RECT: if (use_pt) begin
+          if ((cmd == 4'd7) ? line_done : pt_done) begin pt_fl <= 1'b1; st <= E_FL; end
+        end else if (rect_done) begin
           if (cmd == 4'd2 && !phase) begin
             phase <= 1'b1; opc <= 1'b0; x <= 16'sd0; y <= {6'd0, bh - by}; w <= {6'd0, bw}; h <= {6'd0, by}; rect_go <= 1'b1;
           end else st <= E_END;
         end
+        E_FL: if (pt_done) st <= E_END;
         E_END: st <= E_END2;
         E_END2: st <= E_DONE;
         E_DONE: begin run_r <= 1'b0; st <= E_IDLE; end

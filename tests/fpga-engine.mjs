@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { generate, classCounts, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases } from '../fpga/sim/scld2/engine-seq.mjs';
+import { generate, classCounts, classify, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases } from '../fpga/sim/scld2/engine-seq.mjs';
 import { runRef, ticksOf, writeExpected, explain } from '../fpga/sim/scld2/engine-ref.mjs';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
@@ -17,9 +17,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
 const PARTS = ['ref', 'unit', 'plant'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
-const KINDS = [1, 2, 4, 5];
-const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP'];
-const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v'];
+const KINDS = [1, 2, 4, 5, 7, 8];
+const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP', 'LINE', 'STOCK', 'CACHE'];
+const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v', 'fpga/rtl/scld2/scld2_line.v', 'fpga/rtl/scld2/scld2_point.v'];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -75,6 +75,9 @@ if (part === 'unit') {
   const seq = generate(seed, { kinds: KINDS });
   const ref = prep(dir, seq);
   const real = seq.cmds.filter((d) => d.cmd !== 0);
+  // a second seed (mid-step review I7): the same sequence rules, model B (random stalls), run alongside the first seed's three models
+  const dir2 = ROOT + 'out/fpga/engine/unit2/', seq2 = generate(2, { kinds: KINDS }), ref2 = prep(dir2, seq2);
+  const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
   const hands = [['full rows', fullRows()], ['hand cases', handCases()]].map(([name, s], i) => { const hd = ROOT + 'out/fpga/engine/hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
   const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
@@ -93,9 +96,28 @@ if (part === 'unit') {
       for (const l of lines) { const m = l.match(/^CMD (\d+) cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+) late=(\d)/); if (!m) continue; const d = real[+m[1]]; if (!d) continue;
         if (passRuleApplies(d, +m[4])) { applies++; if (+m[7]) { bad2++; if (bad2 <= 5) fail(`model A pass rule: command ${m[1]} (kind ${m[2]}, mode ${m[3]}) P ${m[4]} R ${m[5]}`); } } }
       console.log(`model A pass rule: ${applies} commands to which it applies, ${bad2} late`);
+      // I8: per kind, how many commands had P compared exactly (run fell before busy) and the split of the late ones
+      const per = new Map();
+      for (const l of lines) { const m = l.match(/^CMD (\d+) cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+) late=(\d)/); if (!m) continue; const d = real[+m[1]]; if (!d) continue;
+        const e = per.get(+m[2]) ?? { n: 0, work: 0, exact: 0, empty: 0, covered: 0, pixel: 0, narrow: 0, other: 0 }; e.n++; if (+m[6] > 0) e.work++;
+        if (!+m[7]) e.exact++;
+        else if (!+m[6]) e.empty++;
+        else { const tags = classify(d, { windows: d.windowsAt ?? seq.windowsModel.windows }, d.view); if (tags.some((t) => t.startsWith('covered'))) e.covered++; else if (tags.includes('copy-pixel')) e.pixel++; else if (+m[4] < 256) e.narrow++; else e.other++; }
+        per.set(+m[2], e); }
+      console.log('P compared exactly (on time) and the late ones, by kind: ' + [...per].sort((a, b) => a[0] - b[0]).map(([k, e]) => `kind ${k}: ${e.n} commands (${e.work} with work), ${e.exact} exact, late ${e.n - e.exact} (empty ${e.empty}, covered ${e.covered}, pixel path ${e.pixel}, small P ${e.narrow}, other ${e.other})`).join('; '));
+      const live = [...per.values()].reduce((a, e) => a + e.work, 0);
+      const all = [...per.values()].reduce((a, e) => a + e.n, 0); console.log(`boxes with work: ${live} of ${all} commands (${Math.round(100 * live / all)}%)`);
+      
+      const cc = classCounts(seq); for (const [k, v] of classCounts(seq2)) cc.set(k, (cc.get(k) ?? 0) + v); const want = ['odd-first', 'odd-last', 'covered-clip', 'covered-copy', 'rec-fill', 'rec-copy', 'copy-fwd-same', 'copy-back-same', 'copy-up', 'copy-down', 'copy-pixel', 'copy-from', 'scroll-rows>=cells', 'line-stop-x', 'line-stop-y', 'line-area', 'line-over', 'line-keep'];
+      const thin = want.filter((k) => (cc.get(k) ?? 0) < 3);
+      console.log('classes on the unit sequences (seeds 1 and 2): ' + want.map((k) => k + '=' + (cc.get(k) ?? 0)).join(' '));
+      if (thin.length) fail('classes under 3 on the unit sequence: ' + thin.join(', '));
     }
     for (const l of lines) if (l.startsWith('STAT')) table.push(model + ' ' + l);
   });
+  { const r = await run2, bad = r.out.split('\n').find((l) => l.startsWith('FAIL'));
+    if (bad || r.code !== 0 || !r.out.includes('RESULT fails=0')) { fail('seed 2, model B: ' + (bad ?? 'the bench exited ' + r.code)); if (bad) console.log(explain(seq2, bad, dir2 + 'dump.bin')); }
+    else console.log(`seed 2, model B: ${ref2.commands.length} commands, no difference`); }
   console.log('throughput table (clocks a slot; paced rate 2.016):\n' + table.join('\n'));
   writeFileSync(dir + 'table.txt', table.join('\n') + '\n');
 }

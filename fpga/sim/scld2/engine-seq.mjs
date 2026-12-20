@@ -151,7 +151,7 @@ export function generate(seed, opts = {}) {
   // one step: maybe change the set, window, colours and the drawn picture, then write the parameters and the command
   function step(mode, g) {
     if (r.chance(0.1)) b.setSet(m.regset ^ 1);
-    if (r.chance(0.3)) b.selWin(r.chance(0.5) ? 0 : r.int(8));
+    if (r.chance(0.3)) b.selWin(r.chance(0.8) ? 0 : r.int(8));
     if (r.chance(0.1)) b.setDrawn(m.drawn ^ 1);
     if (r.chance(0.15)) { const n = r.int(8); b.winBytes(n, 6, [rd(256), rd(256), r.chance(0.5) ? rd(16) : rd(32)]); }
     if (r.chance(0.4)) { const keep = r.chance(0.6) ? (rd(4) << 4) : 0; const set = m.regset; m.regset = 1; b.W(REG.regset, 1); b.params(26, [rd(256), rd(256), rd(16) | keep, rd(256), rd(256), rd(16)]); m.regset = set; b.W(REG.regset, set); }
@@ -172,6 +172,8 @@ export function generate(seed, opts = {}) {
       if (c === 4 && odd) { x |= 1; w = Math.min(Math.max(w, 2), span.w - x - 3); w = (w & ~1) | (r.chance(0.25) ? 1 : 0); }
       if (c === 5 && ckind === 3) { x &= ~7; y &= ~7; w &= ~7; h &= ~7; }
       if (r.chance(0.2) && !(c === 4 && odd)) { w = span.w - x + r.range(-3, 40); }
+      // most boxes have work to do (mid-step review I7): inside the box with a size that fits, about 60% of them
+      if (r2.chance(0.85) && !(c === 4 && odd) && !(c === 5 && ckind === 3)) { x = rnd(0, span.w - 8); y = rnd(0, span.h - 8); w = r2.range(1, Math.min(span.w - x, 120)); h = r2.range(1, Math.min(span.h - y, 60)); if (c === 4 && g.c256 === false && r2.chance(0.5)) w |= 1; }
       put16(0, x); put16(2, y); put16(4, w); put16(6, h);
       Object.assign(d, { x, y, w, h });
       if (c === 4) { p[15] = rd(2); d.p15 = p[15]; }
@@ -193,14 +195,14 @@ export function generate(seed, opts = {}) {
     } else if (c === 7) {
       const big = r.chance(0.05);
       const x0 = big ? r.range(-30000, 30000) : r.range(-600, 1100), y0 = big ? r.range(-30000, 30000) : r.range(-600, 1100), x1 = big ? r.range(-30000, 30000) : r.range(-600, 1100), y1 = big ? r.range(-30000, 30000) : r.range(-600, 1100);
-      const near = !big && r.chance(0.5);
+      const near = !big && r.chance(0.9);
       const X0 = near ? r.range(-20, span.w + 20) : x0, Y0 = near ? r.range(-20, span.h + 20) : y0, X1 = near ? r.range(-20, span.w + 20) : x1, Y1 = near ? r.range(-20, span.h + 20) : y1;
       put16(0, X0); put16(2, Y0); put16(8, X1); put16(10, Y1);
       const area = r.chance(0.4) ? r.range(0, 450) : 0; p[12] = lo(area); p[13] = hi(area);
       p[14] = r.chance(0.5) ? 1 : 0;
       Object.assign(d, { x0: X0, y0: Y0, x1: X1, y1: Y1, area, p14: p[14] });
     } else if (c === 8) {
-      const x = r.range(-8, span.w + 8), y = r.range(-8, span.h + 8); put16(0, x); put16(2, y); Object.assign(d, { x, y });
+      const x = r2.chance(0.85) ? r2.range(0, span.w - 1) : r.range(-8, span.w + 8), y = r2.chance(0.85) ? r2.range(0, span.h - 1) : r.range(-8, span.h + 8); put16(0, x); put16(2, y); Object.assign(d, { x, y });
     }
     // parameters p0-p15 in one run ($50 then sixteen $51 writes), or just the first eight
     b.params(0, Array.from(p));
@@ -312,6 +314,16 @@ export function planted(name) {
     case 'CURSOR': b.setMode(2); b.winBytes(0, 4, [0, 9]); box(0, 0, 0, 0, { cmd: 2, rows: 2 }); return done({ kind: 'window', cmd: 0, item: 2 * 192 + 1 + 2 * 24 + 2 });
     case 'STOP': b.setMode(2); box(0, 0, 64, 64); b.W(REG.command, 0, 12); b.R(REG.command, 3000); return done({ kind: 'read', cmd: 0 });
     case 'RECCOPY': b.setMode(2); for (let i = 0; i < 3; i++) { b.winBytes(0, 6, [i + 1, 7, 0]); box(8 * i, 0, 8, 8); } box(0, 0, 16, 8, { cmd: 5, tx: 8, ty: 0 }); return done({ kind: 'record', cmd: 3, item: 2 * 192 + 1 });
+    case 'LINE': case 'STOCK': case 'CACHE': {
+      b.setMode(2); b.winBytes(0, 6, [2]);
+      const ends = name === 'STOCK' ? [10, 0, 0x2C, 1] : [20, 0, 7, 0];
+      const q = name === 'CACHE' ? [3, 0, 3, 0] : [0, 0, 0, 0];
+      b.params(0, [...q, 0, 0, 0, 0, ...(name === 'CACHE' ? [0, 0, 0, 0] : [ends[0], 0, ends[2], ends[3]]), 0, 0, name === 'STOCK' ? 1 : 0, 0]);
+      b.command(name === 'CACHE' ? 8 : 7, { cmd: name === 'CACHE' ? 8 : 7, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: name, x0: q[0], y0: q[2], x1: ends[0], y1: ends[2] === 7 ? 7 : 300, p14: name === 'STOCK' ? 1 : 0, area: 0 });
+      if (name === 'CACHE') b.R(REG.command, 400);
+      if (name === 'STOCK') { b.W(REG.aindex, 0, 400); for (let i = 0; i < 6; i++) b.R(REG.adata); }
+      return done({ kind: name === 'STOCK' ? 'read' : name === 'CACHE' ? 'record' : 'picture', cmd: 0, ...(name === 'CACHE' ? { item: 2 * 192 + 1 } : {}) });
+    }
     default: throw new Error('no planted sequence ' + name);
   }
 }
