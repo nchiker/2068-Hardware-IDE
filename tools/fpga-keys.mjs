@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { openSync, writeSync, closeSync } from 'node:fs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
+const lineText = opt('--line', null);       // F8: a line as the tests type it (tests/rom-compare/keymap.mjs keysFor; keywords as {PRINT} {OUT} ...), then ENTER, every chord as one USB frame
 const port = opt('--port', '/dev/ttyUSB1'), hold = Number(opt('--hold', 120)), gap = Number(opt('--gap', 120));
 const s = spawnSync('stty', ['-F', port, '115200', 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']);
 if (s.status !== 0) { console.log(port + ': stty failed: ' + String(s.stderr).trim()); process.exit(1); }
@@ -23,5 +24,15 @@ for (const tok of args.filter((x) => DEV[x] === undefined)) {
   send([0x57, 0xAB, 0x01, mods, 0, u, 0, 0, 0, 0, 0]); await sleep(hold);
   send([0x57, 0xAB, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]); await sleep(gap);
   console.log('typed ' + tok);
+}
+if (lineText !== null) {
+  const { keysFor, ENTER } = await import('../tests/rom-compare/keymap.mjs');
+  for (const names of [...keysFor(lineText), ENTER]) {
+    let mods = 0; const us = [];
+    for (const n of names) { if (n === 'SS') mods |= 0x01; else if (n === 'CS') mods |= 0x02; else us.push(usageOf(n)); }
+    send([0x57, 0xAB, 0x01, mods, 0, ...us, ...new Array(6 - us.length).fill(0), 0].slice(0, 11)); await sleep(hold);
+    send([0x57, 0xAB, 0x01, 0, 0, 0, 0, 0, 0, 0, 0]); await sleep(gap);
+  }
+  console.log('typed line ' + JSON.stringify(lineText) + ' and ENTER');
 }
 closeSync(fd);

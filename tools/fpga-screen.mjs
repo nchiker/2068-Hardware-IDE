@@ -102,15 +102,30 @@ if (opt('--compare-file')) {
   console.log(bad ? 'COMPARE FILE: DIFFERENT: ' + bad : 'COMPARE FILE: equal (6,912 display bytes and the border)'); if (bad) process.exitCode = 1;
 }
 if (opt('--compare-js')) {
-  const name = opt('--compare-js'), scen = { 'leap-v2': 'boot-leap', stock: 'boot' }[name];
-  if (!scen) { console.log('--compare-js: leap-v2 or stock'); process.exit(2); }
+  const name = opt('--compare-js'), scen = { 'leap-v2': 'boot-leap', stock: 'boot', 'classic-f8': 'boot' }[name];
+  if (!scen) { console.log('--compare-js: leap-v2, stock or classic-f8 (the JS F8 fit, F8)'); process.exit(2); }
   const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
   const lo = Math.max(1, (framesBefore < 0 ? 1 : framesBefore) - 2), hi = (framesAfter < 0 ? framesBefore + 130 : framesAfter) + 2;
-  const m = createScenario(scen); let found = -1, best = null;
+  // F8: classic-f8 is the JS F8 fit (tests/fpga-f8-fit.mjs) and --keys "LINE" types LINE and ENTER on it at frame 250 (keywords as {PRINT}, as the tests type; the same line sent to the board by fpga-keys.mjs --line); the frames the typing takes are counted
+  let m, nframes = 0;
+  if (name === 'classic-f8') {
+    const { machine } = await import('../tests/fpga-f8-fit.mjs'), lib = await import('../tests/commands-lib.mjs'), { ENTER } = await import('../tests/rom-compare/keymap.mjs');
+    m = machine('classic-f8'); const orig = m.runFrame.bind(m); m.runFrame = () => { nframes++; return orig(); };
+    var f8lib = { lib, ENTER };
+  } else { m = createScenario(scen); const lib = await import('../tests/commands-lib.mjs'), { ENTER } = await import('../tests/rom-compare/keymap.mjs'); const orig = m.runFrame.bind(m); m.runFrame = () => { nframes++; return orig(); }; var f8lib = { lib, ENTER }; }
+  var f8keys = opt('--keys', null);
+  let found = -1, best = null;
   // only the display file(s) the mode shows: the other file is whatever an earlier program left in RAM (the board keeps its RAM through a reload; the simulator's machine is fresh), --both-files compares both
   const use0 = args.includes('--both-files') || mode !== 1, use1 = args.includes('--both-files') || mode === 1 || mode === 2 || mode === 6;
   for (let f = 1; f <= hi; f++) {
-    m.runFrame(); if (f < lo) continue;
+    if (f === 200 && opt('--tape', null)) {       // F8: the tape the board was given (the same file), loaded with LOAD "" on the JS machine
+      const err = m.tape.insert(new Uint8Array(readFileSync(opt('--tape')))); if (err) throw new Error(err);
+      const press = (...ks) => { for (const [r, b] of ks) m.keyboard.matrix[r] &= ~(1 << b); f8lib.lib.run(m, 6); f8lib.lib.release(m); f8lib.lib.run(m, 6); };
+      press([6, 3]); press([7, 1], [5, 0]); press([7, 1], [5, 0]); press([6, 0]);
+    }
+    if (f === 250 && f8keys) { f8lib.lib.type(m, f8keys); f8lib.lib.chord(m, f8lib.ENTER); }
+    while (nframes < f) m.runFrame();
+    if (f < lo) continue;
     const a = Buffer.from(m.memory.ram.subarray(0x4000, 0x5B00)), b = Buffer.from(m.memory.ram.subarray(0x6000, 0x7B00));
     let diff = 0; for (let i = 0; i < 6912; i++) { if (use0 && a[i] !== mem[0][i]) diff++; if (use1 && b[i] !== mem[1][i]) diff++; }
     if (m.video.portFF !== ff) diff += 1000000; if (m.video.border !== border) diff += 1000000;

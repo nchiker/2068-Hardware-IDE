@@ -412,6 +412,7 @@ shows only that the hardware's watching does no harm there.
 - **Timing:** the compare and the ROM override must be done within the fetch. Depends on the Z80 core and its clock.
 - **Unknown:** whether the chosen Z80 core signals instruction fetches in the way needed; sizes; everything about a
   real FPGA.
+- **Built for the Tang Nano 20K (F8, 2026-12-20):** the gateway's two ports, the 256-byte store in one block RAM, the command banks shown over `$2000-$3FFF` from the SDRAM, and the door comparators that do the patch within the same opcode fetch are in the HDL, compared row for row with this machine, and run on the board with Classic + `*` commands (`*FILL`, `*PUT` refused as here, the demo `gateway.tap`). Only the command part is fitted there; the words of the memory, storage, network and other parts answer "J Invalid I/O device". Details, outside parts and what was not built: `fpga/figures/f8-gateway.md` (figures only in `fpga/figures/budget-by-module.md`).
 
 ## Known limits
 - `NEW`, reset and `USR 0` turn new parts off by way of `$0D31` **[T for `NEW`]**; RAM keeps its contents. This is a
