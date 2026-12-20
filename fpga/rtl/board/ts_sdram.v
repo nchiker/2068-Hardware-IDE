@@ -59,7 +59,8 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
           default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; rcnt <= 12'd0; due <= 1'b0; end
         endcase
       end else begin
-        if (go && jc == 4'd0) begin k_l <= kind; b_l <= bank; row_l <= row; col_l <= col; lane_l <= lane; wb_l <= wbyte; ww_l <= wword; wm_l <= wmask; jc <= 4'd1; end
+        if (jc == 4'd0) begin row_l <= row; col_l <= col; lane_l <= lane; wb_l <= wbyte; ww_l <= wword; wm_l <= wmask; end      // F-92: the job data follows the inputs on every idle clock (its own load: the CE fanout of the go was 72), the go at jc = 0 uses what the last idle clock took
+        if (go && jc == 4'd0) begin k_l <= kind; b_l <= bank; jc <= 4'd1; end
         else if (jc != 4'd0) jc <= (jc == JOB - 4'd1) ? 4'd0 : jc + 4'd1;
         if (jc == 4'd1) begin
           ras_n <= 1'b0; cas_n <= (k_l == 2'd2) ? 1'b0 : 1'b1;                         // ACTIVE, or AUTO REFRESH
