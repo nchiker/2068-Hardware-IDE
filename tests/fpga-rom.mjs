@@ -465,8 +465,9 @@ if (part === 'card') {
     for (const [f, v] of Object.entries(want)) if (have.includes(f) && Buffer.compare(readFileSync(dir + '/' + f), Buffer.from(v)) !== 0) fail('1: ' + f + ' differs from what it should be');
     if (!failed) console.log('1: tools/fpga-card.mjs: ' + have.length + ' files with the contents and sizes of the brief (HOME 16,384, EXROM 8,192, commands.bin 40,960 = 5 banks, LeapNext BANKS 57,344 = 7 banks); the tool printed the copy hint: ' + /Copy the whole ROMS folder/.test(r1.stdout));
     // the tool refuses a non-empty directory and a path under /dev
-    const again = tool([dir]); if (again.status !== 1) fail('1: a non-empty directory was not refused (exit ' + again.status + ')');
-    const dev = tool(['/dev/null/x']); if (dev.status !== 1) fail('1: a path under /dev was not refused (exit ' + dev.status + ')');
+    // each refusal must be the tool's own check, named in its message (end review: a failing mkdir under /dev/null also exits 1, so the exit code alone could not fail)
+    const again = tool([dir]); if (again.status !== 1 || !/not an empty directory/.test(again.stdout)) fail('1: a non-empty directory was not refused by the tool\'s check (exit ' + again.status + ': ' + again.stdout.trim() + ')');
+    const dev = tool(['/dev/null/x']); if (dev.status !== 1 || !/refusing a path under \/dev/.test(dev.stdout)) fail('1: a path under /dev was not refused by the tool\'s check (exit ' + dev.status + ': ' + dev.stdout.trim() + ')');
   }
   // 2. the image, booted
   const img = makeCardFromDir('CARDTOOL', dir);
@@ -493,7 +494,7 @@ if (part === 'card') {
     } }
   // 3. planted: a 16,383-byte HOME.ROM
   { const ln = tmp + 'ln'; mkdirSync(ln, { recursive: true }); writeFileSync(ln + '/leapnext-0.rom', rd('leapnext-0.rom').subarray(0, 16383)); writeFileSync(ln + '/leapnext-1.rom', rd('leapnext-1.rom')); writeFileSync(ln + '/leapnext-banks.bin', rd('leapnext-banks.bin'));
-    const r = tool([tmp + 'bad', '--leapnext', ln]); if (r.status !== 1 || !/16383/.test(r.stdout)) fail('3: planted HOME of 16,383 bytes: the tool exited ' + r.status + ' ' + r.stdout.trim()); else console.log('3: planted: a HOME.ROM of 16,383 bytes makes the tool exit 1 ("' + r.stdout.trim() + '"); nothing was written: ' + !existsSync(tmp + 'bad')); }
+    const r = tool([tmp + 'bad', '--leapnext', ln]); if (r.status !== 1 || !/16383/.test(r.stdout) || existsSync(tmp + 'bad')) fail('3: planted HOME of 16,383 bytes: the tool exited ' + r.status + ' ' + r.stdout.trim()); else console.log('3: planted: a HOME.ROM of 16,383 bytes makes the tool exit 1 ("' + r.stdout.trim() + '"); nothing was written: ' + !existsSync(tmp + 'bad')); }
 }
 
 console.log(failed ? 'FAILED: ' + failed : 'PASS');
