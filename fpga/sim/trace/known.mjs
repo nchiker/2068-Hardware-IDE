@@ -8,6 +8,7 @@ export const MASKS = [
   'M3 acknowledge rows: address and pins are not compared (the next record must still fall on the same row)',
   'M4 stop rows: outputs are not compared',
   'M5 Q: HDL set and JS clear is not compared when F is 0 on both sides (an equivalence, F-21: after an instruction that wrote F = 0 the real Q is 0, as after one that wrote nothing, so no later SCF or CCF can differ; T80\'s Q is a yes/no; F2\'s vector bench has the same exception)',
+  'M6 a DMA stall\'s stop rows are drawn after TW: JS models no pins during a stall (F9, F-83: the writer draws the H stop rows where the HDL holds the CPU; no time changes, every record and tick stays JS\'s; checked by tests/fpga-dma-stall.mjs)',
 ];
 
 // K1: the steps after which WZ (MEMPTR) is not compared until it is equal again. A leading DD or FD (the prefixed forms) is stripped first.

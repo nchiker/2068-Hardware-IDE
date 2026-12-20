@@ -82,6 +82,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   if (info.irq) { intFrom = bus.frameStart; intUntil = bus.frameStart + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT; }      // a snapshot taken right after a frame's end: that frame's request is up and not yet taken
   let lastAddr = 0, lastDout = 0, lastOut = 0, lastDin = 0xFF;
   let cycle = 0, pos = 0, callDin = 0xFF, callRow = 0, recPending = false, haltedBefore = 0, rowsInCall = 0;
+  let stalls = 0, stallRows = 0;                           // F9: the stalls drawn, and their stop rows
   const stops = new Int32Array(16);                        // stop rows before row i of the current call
   const scratch = Buffer.alloc(F.REC_BYTES);               // the registers when the step started
 
@@ -126,7 +127,9 @@ export function trace(scenario, frames, prefix, opts = {}) {
   // ---- the waits: where bus.js puts them (see core/bus.js) ----
   const delayedMem = (addr) => (con.chunks[addr >>> 13] === 1 && map.fast[addr >>> 13] === 0);
   const wait = (t) => waitTicks(con.table, t, bus.frameStart);
+  let sMark = bus.stallTo, fMark = bus.stallFrom;            // the last stall the writer has seen (F9 part 2: only an `out` may stall the bus, by the DMA's go)
   const check = (name, args, t0) => {
+    if (name !== 'out' && (bus.stallTo !== sMark || bus.stallFrom !== fMark)) throw new Error('the writer does not trace a stall in ' + name + ' (stallTo ' + bus.stallTo + ')');
     if (rowTick !== bus.ticks) throw new Error('writer out of step with core/bus.js: ' + name + '(' + args + ') started at tick ' + t0 + ', rows end at tick ' + rowTick + ', the bus is at ' + bus.ticks);
   };
   function planMem(addr) {                           // one wait before row 0
@@ -173,7 +176,15 @@ export function trace(scenario, frames, prefix, opts = {}) {
   };
   cb.out = (port, value) => {
     const t0 = bus.ticks; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
-    orig.out(port, value); shapeOut(port, value, emit); check('out', port.toString(16) + ',' + value.toString(16), t0);
+    orig.out(port, value);
+    // F9 (F-83, mask M6): an `out` whose device stalled the bus (the DMA's go): the stall's H T-states are drawn as stop rows before the cycle's last row (after TW), where the HDL holds the CPU.
+    // JS has no pins inside a stall: this is a drawing rule, not a change of time. Every record, the end tick and the request keep JS's values (the per-call check below still holds: the rows add up to the stalled bus's ticks).
+    if (bus.stallTo !== sMark || bus.stallFrom !== fMark) {
+      const len = bus.stallTo - bus.stallFrom;
+      if (len % F.TICKS_PER_ROW !== 0 || len <= 0) throw new Error('the writer: a stall of ' + len + ' ticks is not whole T-states');
+      stops[after ? 2 : 3] += len / F.TICKS_PER_ROW - (opts.stallShort ? 1 : 0);      sMark = bus.stallTo; fMark = bus.stallFrom; stalls++; stallRows += len / F.TICKS_PER_ROW;      // stallShort: a planted fault (unit fpga-dma-stall): one stop row too few
+    }
+    shapeOut(port, value, emit); check('out', port.toString(16) + ',' + value.toString(16), t0);
   };
   cb.ack = () => {
     const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; rowsInCall = 0; callDin = 0xFF;
@@ -208,12 +219,11 @@ export function trace(scenario, frames, prefix, opts = {}) {
     m.stepInstruction();
     if (recPending) throw new Error('writer: a step made no bus call');
     if (bus.frameStart !== curFS) {
-      if (bus.stallTo !== 0) throw new Error('the writer does not trace a machine with a stalled bus (stallTo ' + bus.stallTo + ')');
       const end = bus.frameStart; curFS = end; framesDone++;
       const e = (end - startTick) / F.TICKS_PER_ROW - baseRow;       // buffer index of the row that starts at tick end
       intFrom = intUntil = 0;
       if (m.video.irqEnabled()) {
-        intFrom = end; intUntil = end + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT;
+        intFrom = end; intUntil = end + (info.irqHold ?? DEFAULT_IRQ_HOLD) * TICKS_PER_VT + (bus.stallTo > end ? bus.stallTo - Math.max(end, bus.stallFrom) : 0);      // as machine.js: the part of a stall after the frame's end lengthens the request
         for (let k = e; k < nbuf; k++) {
           const tk = startTick + (baseRow + k) * F.TICKS_PER_ROW;
           if (tk >= intFrom && tk < intUntil) { const o = k * F.ROW_BYTES + 5; rows[o] |= F.INT >> 8; }
@@ -229,7 +239,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   flushRows(nbuf); flushRecs();
   closeSync(fdRows); closeSync(fdIns); closeSync(fdInputs); if (wantFrames) closeSync(fdFrames);
   writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
-  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m };
+  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

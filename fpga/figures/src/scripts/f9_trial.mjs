@@ -37,7 +37,7 @@ if (mode === 'skeleton') {
   // --stamp HEX (F9 mid review): the report's 32-bit commit constant; Gowin's totals move by up to about 180 cells with it alone, so a delta is measured as the median over a few stamps
   const si = process.argv.indexOf('--stamp'), stamp = si > 0 ? process.argv[si + 1] : null;
   if (stamp !== null && !/^[0-9a-fA-F]{1,8}$/.test(stamp)) { console.error('--stamp takes up to 8 hex digits'); process.exit(2); }
-  { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define HDMI_AUDIO\n' + (stamp !== null ? '`define TS_GIT 32\'h' + stamp + '\n' : '') + readFileSync(p, 'utf8')); }
+  { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define HDMI_AUDIO\n`define TS_DMA_ON 1\'b1\n' + (stamp !== null ? '`define TS_GIT 32\'h' + stamp + '\n' : '') + readFileSync(p, 'utf8')); }
   copyFileSync(ROOT + 'out/fpga/build/ts/pins.cst', OUT + 'pins.cst'); copyFileSync(ROOT + 'out/fpga/build/ts/c.sdc', OUT + 'c.sdc');
   const tcl = DEV + files.filter((f) => /\.(v|vhd)$/.test(f)).map((f) => 'add_file ' + OUT + f.split('/').pop()).join('\n') + '\nadd_file ' + OUT + 'pins.cst\nadd_file ' + OUT + 'c.sdc\nset_option -synthesis_tool gowinsynthesis\nset_option -output_base_name skel\nset_option -verilog_std sysv2017\nset_option -vhdl_std vhd2008\nset_option -top_module ts_top\nset_option -use_sspi_as_gpio 1\nset_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -use_ready_as_gpio 1\nset_option -use_done_as_gpio 1\nset_option -use_cpu_as_gpio 1\nrun syn\n';
   const h = run(OUT, 'skel', tcl);

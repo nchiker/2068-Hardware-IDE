@@ -5,16 +5,21 @@ module ts_gateway (
   // from ts_machine
   input  [15:0] a, input [7:0] f4, input ff7, input fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
-  input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input st0, input st1,       // F9: the memory part (the machine's ts_mapper: register read, flags) and whether the DMA is built ($04)
+  input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input st0, input st1, input dma_go,       // F9: the memory part (the machine's ts_mapper: register read, flags) and whether the DMA is built ($04)
   // to ts_machine and the memory
   output forget, output [7:0] sel_o, output gw_sel, output [7:0] gw_q, output ov_on, output ov_open, output [7:0] ov_page, output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
   // the report's fields: the value of $32, the door, the entries
-  output [7:0] r_bank, output [3:0] r_door, output [15:0] r_ent
+  output [7:0] r_bank, output [3:0] r_door, output [15:0] r_ent,
+  output [15:0] r_dma_n, output [23:0] r_dma_left, output [7:0] r_dma_err, output dma_busy
 );
   wire enter_ev, enter_b3, leave_err, stale_ev, hide_eff, cmd_on, in_door, s0_nz, s0_is1; wire [3:0] enter_which; wire [7:0] cmd_eff, cmd_o;
-  ts_gw u_gw (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .gw_sel(gw_sel), .gw_q(gw_q),
+  wire [7:0] dma_q; wire dma_hit;
+  ts_gw u_gw (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .dma_q(dma_q), .dma_hit(dma_hit), .gw_sel(gw_sel), .gw_q(gw_q),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
     .ov_on(ov_on), .ov_open(ov_open), .cmd_eff(cmd_eff), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .cmd_o(cmd_o), .door_o(r_door), .sel_o(sel_o));
+  // F9 part 2: the DMA's front
+  ts_dma u_dma (.clk(clk), .clr(rst || forget), .on(dma_on && gw_on), .sel(sel_o), .w(io_wr && io_addr == 8'h2F), .wd(io_wdata), .go(dma_go), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .is2F(io_addr == 8'h2F),
+    .q(dma_q), .hit(dma_hit), .n_go(r_dma_n), .left_o(r_dma_left), .err_o(r_dma_err), .busy(dma_busy));
   ts_doors u_doors (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .ex_sd(ex_sd), .a(a), .f4(f4), .exrom(ff7),
     .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .st0(st0), .st1(st1),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),

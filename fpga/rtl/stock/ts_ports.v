@@ -14,7 +14,7 @@ module ts_ports (
   input  [7:0] ay_rd, output ay_wr_sel, output ay_wr_dat,
   output [7:0] rd_data,
   output wr_strobe_o,                     // F7 (F-60): the write strobe, for the outside ports of ts_romctl; the low address byte is a[7:0]
-  output io_rd_start, output io_rd_take  // F8 (F-75): the read twins of wr_strobe: phase 0 of the first IORQ+RD row (R2), and phase 6 of the second (R3) where T80 takes the byte (after it the byte is taken at the edge that ends the row)
+  output io_rd_start, output io_rd_take, output io_wr_start  // F8 (F-75): the read twins of wr_strobe: phase 0 of the first IORQ+RD row (R2), and phase 6 of the second (R3) where T80 takes the byte (after it the byte is taken at the edge that ends the row)
 `ifdef TRACE_BENCH
   , input pl_en, input [7:0] pl_f4, input [7:0] pl_ff, input [2:0] pl_border, input pl_mic, input pl_spk
 `endif
@@ -23,6 +23,7 @@ module ts_ports (
   wire wr_strobe = tick && ph == 3'd6 && row_new && !iorq_n && !wr_n && m1_n && prev_io;
   wire [7:0] low = a[7:0];
   assign wr_strobe_o = wr_strobe;
+  assign io_wr_start = tick && ph == 3'd0 && row_new && !iorq_n && !wr_n && m1_n && !prev_io;     // F9 (F-83): the write twin of io_rd_start: phase 0 of the first IORQ+WR row (R2), where the DMA's go is seen (the JS device tick)
   assign io_rd_start = tick && ph == 3'd0 && row_new && !iorq_n && !rd_n && m1_n && !prev_io;
   assign io_rd_take  = tick && ph == 3'd6 && row_new && !iorq_n && !rd_n && m1_n && prev_io;
   assign ay_wr_sel = wr_strobe && low == PORT_F5;

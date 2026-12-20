@@ -14,7 +14,9 @@ module ts_doors (
   output reg [15:0] ent
 );
   wire go = gw_on && fetch_go;
-`ifdef PLANT_GW_HOMEIN
+`ifdef PLANT_F9_H16ST0
+  wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && !cmd_on && st1;             // planted fault (bench only, F9 I3): H16 ignores that slot 0 is mapped
+`elsif PLANT_GW_HOMEIN
   wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && st0 && st1;             // planted fault (bench only): homeIn ignores a command bank shown in chunk 1
 `else
   wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && !cmd_on && st0 && st1;  // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, no memory slot there (F9: st0/st1, the slot is stock), and in chunk 1 no command bank (no cartridge)
@@ -26,7 +28,11 @@ module ts_doors (
   wire h_001b = a == 16'h001B, h_007b = a == 16'h007B;
   wire t_2000 = a == 16'h2000, t_2009 = a == 16'h2009, t_200c = a == 16'h200C, t_200f = a == 16'h200F, t_2012 = a == 16'h2012, t_2015 = a == 16'h2015, t_2018 = a == 16'h2018, t_201b = a == 16'h201B, t_202d = a == 16'h202D;
   wire R3 = |banks[7:2];                                                    // banks > 3 (romBanks > TAPE_BANK)
+`ifdef PLANT_F9_EXROMST0
+  wire exrom_ok = f4 == 8'h01 && exrom && !cmd_on && !ex_sd;                     // planted fault (bench only, F9 I3): exromHas ignores that slot 0 is mapped
+`else
   wire exrom_ok = f4 == 8'h01 && exrom && !cmd_on && !ex_sd && st0;                // exromHas: $F4 exactly 1, the EXROM signal, no command bank, and the stock EXROM (block RAM; ex_sd is D-F8-2)
+`endif
 
   reg noted = 1'b0, fnNote = 1'b0, openNote = 1'b0, word = 1'b0, atSign = 1'b0, char_next = 1'b0, taking = 1'b0, patch_on = 1'b0, hide = 1'b0;
   reg [2:0] armed = 3'd0, flet = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;

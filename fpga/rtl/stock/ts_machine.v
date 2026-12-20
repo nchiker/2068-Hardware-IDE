@@ -23,7 +23,9 @@ module ts_machine (
   output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o,
   // F9 (F-82, F9_BRIEF.md 2.2): the memory part. mem_on: it exists (the F8 benches tie 0: every slot stays stock, the machine is F8's); mem_sel: the pair's register number; mem_clr: the start-up door (the machine's reset clears it too).
   // Outputs: the register read (mem_hit: sel is a mapper register), st0/st1 (slots 0 and 1 are stock: the doors' homeIn).
-  input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1
+  input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1,
+  // F9 part 2 (F-83): dma_on: the DMA exists; dma_go: one tick at phase 0 of R2 of the OUT that writes $01 to $F1 (decoded here from the pins; the JS device tick). Tie dma_on 0: no go is seen.
+  input  dma_on, output dma_go
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -45,7 +47,7 @@ module ts_machine (
   wire [15:0] a; wire [7:0] cpu_do;
   wire mreq_n, iorq_n, rd_n, wr_n, m1_n, rfsh_n, halt_n, intack_n;
   wire [2:0] ph; wire [7:0] lt; wire [8:0] line;
-  wire row_new, prev_io, cen_sched;
+  wire row_new, prev_io, cen_sched, io_wr_start;
   wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire [2:0] border; wire [13:0] vid_addr;
   wire exrom = ff[7];
 
@@ -88,7 +90,7 @@ module ts_machine (
 `endif
   );
   ts_ports u_ports (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .row_new(row_new), .prev_io(prev_io), .keys_n(keys_n), .ear(ear), .ay_rd(ay_rd), .ay_wr_sel(ay_wr_sel), .ay_wr_dat(ay_wr_dat),
-    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte), .wr_strobe_o(io_wr), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take)
+    .a(a), .dout(cpu_do), .iorq_n(iorq_n), .rd_n(rd_n), .wr_n(wr_n), .m1_n(m1_n),   .f4(f4), .ff(ff), .border(border), .mic(mic), .spk(speaker), .rd_data(port_byte), .wr_strobe_o(io_wr), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .io_wr_start(io_wr_start)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk)
 `endif
@@ -166,6 +168,7 @@ module ts_machine (
 `else
   assign fast_c = map_r && !io_t1;
 `endif
+  assign dma_go = dma_on && gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'hF1 && cpu_do == 8'h01;
   wire mp_w = mem_on && gw_on && io_wr && io_addr == 8'h2F;
   ts_mapper u_map (.clk(clk), .clr(rst || mem_clr), .on(mem_on), .sel(mem_sel), .w(mp_w), .wd(cpu_do), .ra(a[15:13]), .row_io(!iorq_n), .q(mem_q), .hit(mem_hit),
     .r_map(map_r), .r_nomem(map_nomem), .r_prot(map_prot), .r_b8(map_b8), .st0(st0), .st1(st1));

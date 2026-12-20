@@ -230,7 +230,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   };
   const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join('');
   const bin = mt.bin, want = {                                       // what test 1 expects
-    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00400000ff', run_ports: 'ff'.repeat(8),
+    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00410000ff', run_ports: 'ff'.repeat(8),
     len: mt.pattern.reduce((a, p) => a + p.bytes.length, 0), sum: mt.pattern.reduce((a, p) => (a + p.bytes.reduce((x, y) => x + y, 0)) & 0xFFFF, 0), first: mt.pattern[0].bytes[0] };
   const expectB2 = Buffer.alloc(0x10100); for (const p of mt.pattern) expectB2.set(p.bytes, p.at);
   const check = (r) => {                                             // the failing checks of test 1, as messages

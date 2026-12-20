@@ -55,26 +55,28 @@ if (part === 'slots') {
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
   // [define, scenario, what, bench options, the compare kinds that count as found] (F9 mid review: a plant found under another kind may be found for another reason)
   const PLANTS = [['PLANT_MEM_PROT', 'f9-slot5', 'protect ignored', [], ['din', 'ram']], ['PLANT_MEM_FASTC', 'f9-contend', 'fast_c ignored (a mapped chunk is waited for)', [], ['stop']], ['PLANT_MEM_FASTALL', 'f9-contend', 'fast_c masks the I/O cycle\'s T1 too', [], ['stop']],
-    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', [], ['din']], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123'], ['din']]];
+    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', [], ['din']], ['PLANT_F9_H16ST0', 'f9-door16', 'H16 ignores slot 0 (the $3D00 door fires with chunk 0 mapped)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_F9_EXROMST0', 'f9-tape0', 'exromHas ignores slot 0 (the tape door fires)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_DMA_ORDER', 'f9-dma-regs', 'error 2 reported where error 1 is due (the checks\' order swapped)', [], ['din']], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123'], ['din']]];
   const FRAMES = { 'f9-banks': 7 };
   const tb = Date.now();
   const mach = await buildBoardMachine({ ram: 'sdram' });
-  const plants = {}; if (GROUP === 'all' || GROUP === 'plants') for (const [pl] of PLANTS) if (pl) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const plantGroup = (pl) => (pl.startsWith('PLANT_DMA') ? 'dma' : 'plants'), inGroup = (pl) => GROUP === 'all' || plantGroup(pl) === GROUP;
+  const plants = {}; for (const [pl] of PLANTS) if (pl && inGroup(pl)) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
   console.log('benches ' + [mach, ...Object.values(plants)].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const go = (bench, tag, scenario, extra, mem = 1) => {
     const js = traceCached(scenario, FRAMES[scenario] ?? 4, { stops: 'after' }), hdl = RUN + tag;
-    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', mem, ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', mem, '--dma', mem, ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
     try { return compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
   };
   const expectMatch = (tag, r) => { if (!r) return false; if (exitCodeOf(r) !== 0) { fail(tag + ': the compare did not match:\n' + r.text.split('\n').slice(0, 30).join('\n')); return false; } console.log(tag + ': ' + (r.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.text.split('\n')[0]).slice(0, 200)); return true; };
-  const GROUPS = { lo: ['f9-slot0', 'f9-slot1', 'f9-slot2', 'f9-slot3'], hi: ['f9-slot4', 'f9-slot5', 'f9-slot6', 'f9-slot7'], misc: ['f9-regs', 'f9-cmd', 'f9-contend'], banks: ['f9-banks'], plants: [] };
+  const GROUPS = { lo: ['f9-slot0', 'f9-slot1', 'f9-slot2', 'f9-slot3'], hi: ['f9-slot4', 'f9-slot5', 'f9-slot6', 'f9-slot7'], misc: ['f9-regs', 'f9-cmd', 'f9-contend', 'f9-door16', 'f9-tape0'], banks: ['f9-banks'], dma: ['f9-dma-regs'], plants: [] };
   const want = GROUP === 'all' ? Object.keys(GROUPS) : [GROUP];
   if (want.some((g) => !GROUPS[g])) { console.error('usage: node tests/fpga-mem.mjs slots <' + Object.keys(GROUPS).join('|') + '>'); process.exit(2); }
   for (const g of want) for (const sc of GROUPS[g]) expectMatch(sc + ' (' + (FRAMES[sc] ?? 4) + ' frames, the JS F9 fit)', go(mach, sc, sc, []));
   // F8's scenario on the F9 build with the memory part off (bs_mem = 0): the register pair still answers as the F8 fit says
   if (want.includes('misc')) expectMatch('gw-regs 4 frames with bs_mem = 0 (the F8 fit)', go(mach, 'gw-regs-off', 'gw-regs', [], 0));
-  if (want.includes('plants')) for (const [pl, sc, what, more, kinds] of PLANTS) {
+  for (const [pl, sc, what, more, kinds] of PLANTS) {
+    if (!inGroup(pl || 'x')) continue;
     const r = go(pl ? plants[pl] : mach, 'plant-' + (pl || 'bank3byte').toLowerCase(), sc, more);
     const hit = r && exitCodeOf(r) !== 0 && kinds.includes(r.kind);
     console.log('planted ' + (pl || 'bank-3 byte') + ' (' + what + '; ' + sc + '): ' + (hit ? 'found at row ' + r.row + ', kind ' + r.kind : 'NOT FOUND' + (r && exitCodeOf(r) !== 0 ? ' (a difference of kind ' + r.kind + ' at row ' + r.row + ', wanted ' + kinds.join(' or ') + ')' : '')));

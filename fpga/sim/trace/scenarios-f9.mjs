@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { tapCode } from '../../../tests/lib.mjs';
 
-export const F9_SCENARIOS = ['f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
+export const F9_SCENARIOS = ['f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
 
 export function f9Setup(name, H) {
   const { f9Machine, Z, assemble, poke, setState, counted } = H;
@@ -17,6 +17,9 @@ export function f9Setup(name, H) {
   if (name === 'f9-banks') return banksProgram(m, H);
   const slotM = /^f9-slot([0-7])$/.exec(name);
   const at = slotM && +slotM[1] === 4 ? 0xE000 : 0x8000;
+  if (name === 'f9-dma-go') return dmaGoProgram(m, H);
+  if (name === 'f9-dma-regs') return dmaRegsProgram(m, H);
+  if (name === 'f9-door16' || name === 'f9-tape0') return doorProgram(m, name, H);
   let items = slotM ? slotItems(+slotM[1], H) : name === 'f9-regs' ? regsItems(H) : name === 'f9-cmd' ? cmdItems(H) : name === 'f9-contend' ? contendItems(H) : null;
   if (!items) throw new Error('unknown F9 scenario ' + name);
   if (items.labels) { const l = assemble(at, items.items).labels; items = regsItems(H, { back0: l.back0, back1: l.back1 }); }       // the jumps back, now that the labels are known
@@ -104,7 +107,7 @@ function regsItems(H, back = { back0: 0x8000, back1: 0x8000 }) {
   items.push(...put(6, 0x1D00, [0xC3, lo(back.back1), hi(back.back1)]));
   items.push(...setReg(SLOT + 1, 6), Z.jp(0x3D00), 'back1:');
   items.push(...setReg(SLOT + 1, 0xFF), ...getReg(0x32, res), ...getReg(0x30, res));
-  // slot 1 mapped with the command bank NOT shown and $F4 = 2 (DOCK/EXROM chunk 1 under the slot): the door at $25C8 (CAT word door) cannot fire either: read it
+  // the scratch ($02) written with another value and read back (the CAT/ERASE word doors under a mapped slot 1 are not run here: f9-door16 and f9-tape0 cover the H16 and exromHas terms)
   items.push(...setReg(0x02, 0x6C), ...getReg(0x02, res));
   return { items: [...items, { jp: 'loop' }], labels: ['back0', 'back1'] };
 }
@@ -148,5 +151,91 @@ function banksProgram(m, H) {
   const { org, bytes } = tapCode(new URL('../../../tests/memory-banks.tap', import.meta.url));
   H.poke(m, org, bytes); H.poke(m, 0xFE00, [0x18, 0xFE]); H.poke(m, 0xFDF0, [0x00, 0xFE]);
   H.setState(m, { pc: org, sp: 0xFDF0, im: 1 });
+  return m;
+}
+
+// f9-door16 / f9-tape0 (F9 mid review I3): slot 0 mapped (bank 5) and slot 1 stock. door16: a fetch at $3D00 is no door (JS homeIn(0b11) is false with chunk 0 mapped): the font's bytes run there.
+// tape0: the tape door's conditions (store byte 0 = 1, $FF bit 7, $F4 = 1) are all true but exromHas is false with chunk 0 mapped: JP $0068 runs bank 5. 2 frames.
+function doorProgram(m, name, H) {
+  const { Z, assemble, poke, setState } = H, { setReg } = kit(H);
+  const items = name === 'f9-door16'
+    ? [...setReg(SLOT + 0, 5), Z.jp(0x3D00)]
+    : [...setReg(0x33, 0), ...setReg(0x34, 1), ...setReg(SLOT + 0, 5), Z.ldA(0x80), Z.outNA(0xFF), Z.ldA(1), Z.outNA(0xF4), Z.jp(0x0068)];
+  poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// f9-dma-regs (F9 part 2): the DMA's registers and the checks of core/dma.js refused(), every case ends before anything moves (an error, or length 0): no hold, so the rows equal the JS F9 fit's.
+// Each case writes the 12 descriptor bytes, goes, then reads $F1, the index, and bytes 12 to 15 (error, left). The first part reads the registers as reset leaves them.
+// [source place, source, target place, target, length, byte 11]; the checks in order: error 1 (byte 11, places, target or source at or past the size), then error 2 (place 0 below $4000, a range past the size).
+const DMA_CASES = [
+  [0, 0x4000, 0, 0x8000, 0, 0],            // length 0: fine, nothing to move
+  [0, 0x4000, 1, 0x0000, 0, 0],            // the same into place 1
+  [4, 0x55, 0, 0x6000, 0, 0],              // a fill of length 0
+  [0, 0x4000, 0, 0x8000, 0, 1],            // byte 11 not 0: error 1
+  [0, 0x4000, 2, 0x0000, 0, 0],            // target place 2 (video): error 1
+  [0, 0x4000, 3, 0x0000, 0, 0],            // place 3
+  [0, 0x4000, 4, 0x0000, 0, 0],            // place 4 as a target
+  [2, 0x4000, 0, 0x8000, 0, 0],            // source place 2
+  [3, 0x4000, 0, 0x8000, 0, 0],            // source place 3
+  [5, 0x4000, 0, 0x8000, 0, 0],            // source place 5
+  [0, 0x4000, 0, 0x10000, 0, 0],           // target = size(0)
+  [0, 0x4000, 1, 0x1C0000, 0, 0],          // target = size(1)
+  [0, 0x4000, 1, 0x1BFFFF, 0, 0],          // the last byte of place 1: fine (length 0)
+  [0, 0x10000, 0, 0x8000, 0, 0],           // source = size(0)
+  [1, 0x1C0000, 0, 0x8000, 0, 0],          // source = size(1)
+  [4, 0x1C0000, 0, 0x8000, 0, 0],          // a fill has no source range
+  [0, 0x4000, 0, 0x3FFF, 5, 0],            // error 2: target below $4000
+  [0, 0x3FFF, 0, 0x8000, 5, 0],            // error 2: source below $4000
+  [0, 0x4000, 0, 0xFFF0, 0x11, 0],         // error 2: target + length = size + 1
+  [0, 0x4000, 1, 0x1BFFF0, 0x11, 0],       // error 2 in place 1
+  [0, 0xFFF0, 0, 0x8000, 0x11, 0],         // error 2: source + length past the size
+  [1, 0x1BFFF0, 1, 0x4000, 0x11, 0],       // the same in place 1
+  [4, 0x77, 0, 0xFFF0, 0x11, 0],           // a fill past the size
+  [0, 0x4000, 2, 0x0000, 0x20000, 1],      // errors 1 and 2 at once: 1
+  [0, 0x3000, 0, 0x2000, 5, 1],            // byte 11 and ranges: 1
+  [0, 0x3000, 0, 0x2000, 5, 0],            // ranges only: 2
+  [0, 0x4000, 1, 0x1C0000, 0x20, 0],       // target past the size and a length: 1
+];
+function dmaRegsProgram(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, rd, setReg, getReg } = kit(H);
+  let n = 0; const res = () => Z.ldNNA(0xC000 + (n++));
+  const items = ['loop:'];
+  for (const r of [0xF0, 0xF1, 0xF2, 0xF4, 0xFF]) items.push(...getReg(r, res));
+  // $F3 at the reset state: the 16 descriptor bytes (12 to 15 read the error and left, 0)
+  items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (let i = 0; i < 16; i++) items.push(...rd(), res());
+  const le3 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+  for (const [sp, src, tp, tgt, len, kept] of DMA_CASES) {
+    const d = [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), kept];
+    items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (const b of d) items.push(...wr(b));
+    items.push(...setReg(0xF1, 1), ...getReg(0xF1, res), ...getReg(0xF2, res), ...setReg(0xF2, 11), ...sel(0xF3)); for (let i = 0; i < 5; i++) items.push(...rd(), res());
+  }
+  // stop clears the error; the index wraps at 16; a write at index 12 to 15 is dropped (the index steps)
+  items.push(...setReg(0xF2, 0), ...sel(0xF3), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(0), ...wr(1));    // byte 11 = 1
+  items.push(...setReg(0xF1, 1), ...getReg(0xF1, res), ...setReg(0xF2, 12), ...sel(0xF3), ...rd(), res());
+  items.push(...setReg(0xF1, 0), ...getReg(0xF1, res), ...setReg(0xF2, 12), ...sel(0xF3), ...rd(), res());
+  items.push(...setReg(0xF2, 0x1F), ...getReg(0xF2, res), ...setReg(0xF2, 12), ...sel(0xF3), ...wr(0x55), ...wr(0x66), ...wr(0x77), ...wr(0x88), ...getReg(0xF2, res), ...setReg(0xF2, 12), ...sel(0xF3));
+  for (let i = 0; i < 4; i++) items.push(...rd(), res());
+  items.push({ jp: 'loop' });
+  const bytes = assemble(0x8000, items).bytes; if (bytes.length > 0x3000) throw new Error('f9-dma-regs: ' + bytes.length + ' bytes');
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// f9-dma-go (F9 part 2: the writer's stall rows, unit fpga-dma-stall; part 4 compares it with the HDL): copies of place 0 ($C000 to $E000) of 1, 2, 3, 5, 64, 4,096 and 6,000 bytes (two goes), a fill, and the status after each.
+export const DMA_GO_LENGTHS = [1, 2, 3, 5, 64, 4096, 6000];
+export const DMA_GO_GOES = [1, 1, 1, 1, 1, 1, 2];            // goes a length takes (a piece is 4,096 bytes)
+function dmaGoProgram(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg, getReg } = kit(H);
+  let n = 0; const res = () => Z.ldNNA(0xB000 + (n++));
+  const le3 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+  const items = [];
+  DMA_GO_LENGTHS.forEach((len, k) => {
+    items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (const b of [0, ...le3(0xC000), 0, ...le3(0xE000), ...le3(len), 0]) items.push(...wr(b));
+    for (let g = 0; g < DMA_GO_GOES[k]; g++) items.push(...setReg(0xF1, 1), ...getReg(0xF1, res));
+  });
+  items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (const b of [4, 0x5A, 0, 0, 0, ...le3(0xE000), ...le3(300), 0]) items.push(...wr(b));      // a fill of 300 bytes with $5A
+  items.push(...setReg(0xF1, 1), ...getReg(0xF1, res), 'idle:', { jp: 'idle' });
+  poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }

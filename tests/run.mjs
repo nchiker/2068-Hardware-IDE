@@ -301,6 +301,8 @@ const TESTS = {
   'fpga-mem-slots-misc': test(MEM_HDL, ['slots', 'misc'], 'fpga-mem'),
   'fpga-mem-slots-banks': test(MEM_HDL, ['slots', 'banks'], 'fpga-mem'),
   'fpga-mem-slots-plants': test(MEM_HDL, ['slots', 'plants'], 'fpga-mem'),
+  'fpga-dma-stall': test(['tests/fpga-dma-stall.mjs', 'tests/fpga-f9-fit.mjs', 'fpga/sim/trace', 'core', 'roms/commands.bin']),
+  'fpga-dma-regs': test(MEM_HDL, ['slots', 'dma'], 'fpga-mem'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),

@@ -15,7 +15,7 @@ const rom = (n) => new Uint8Array(readFileSync(new URL('../roms/' + n, import.me
 export const commandRom = rom('commands.bin');
 export const BANKS = 224;
 // Part 1 of F9 builds the memory part alone ($04 = $41); the DMA joins the fit when the DMA is built (part 2 on: $04 = $51). F9_BRIEF.md part 1.
-export const WITH_DMA = false;
+export const WITH_DMA = true;
 
 // The four devices of the F9 fit, in fitNewParts' order with the absent parts left out. `scld` is the machine's stock video chip (the DMA writes the display RAM through it): the machine is made first
 // (createMachine's `video` hook gives it, as core/config.js does).

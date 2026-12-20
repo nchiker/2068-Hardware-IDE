@@ -1,0 +1,117 @@
+// Ours (F9 part 2), MIT. The DMA's front (F9_BRIEF.md 2.3; F-83): the registers $F0-$F3 (reached through the pair $27/$2F), the descriptor, the checks of core/dma.js refused() in its order, left / MORE / ERROR,
+// stop, the go count. clk_mach only. ONE shared 25-bit adder and a small sequencer do every sum (target + length, source + length, left - n): the movers of part 4 use the same adder.
+// Part 2 has no movers: a go with something to move only takes n off `left` (as JS does at once) and sets MORE; nothing is copied and nobody is held. Part 4 puts the moving behind `mv_start`.
+// The go itself is decoded in ts_machine at phase 0 of the first I/O row (R2) of the OUT that writes $01 to $F1 (`go`, one tick: the JS device tick); the register write at R3 (`w`) handles every other write.
+// The checks run in the sequencer (about 8 clocks) and are done before the CPU can read a register (R2 and R3 are 16 clocks).
+// Registers: $F0 reads 1; $F1 reads {6'b0, ERROR, MORE}; $F2 the index; $F3 the descriptor byte at the index, captured at the start of the read (io_rd_start) because T80 takes the byte at the edge that ends R3;
+// the index steps at io_rd_take. Bytes 0-11 are flip-flops (96), byte 12 reads the error code, bytes 13-15 `left`; $F4-$FF read 0. Writes to bytes 12-15 do nothing (index steps). A write to bytes 0-11 drops a transfer in progress.
+// FPGA: about 150 flops, one 25-bit adder, a 4-bit index incrementer, a 16-bit go counter; no RAM. (Not designed beyond this file and its Gowin trial: fpga/figures/f9-memory-dma.md.)
+module ts_dma (
+  input  clk, input clr, input on,
+  input  [7:0] sel, input w, input [7:0] wd, input go, input io_rd_start, input io_rd_take, input is2F,
+  output [7:0] q, output hit,
+  // the report and part 4
+  output reg [15:0] n_go, output [23:0] left_o, output [7:0] err_o,
+  output busy
+);
+  reg [7:0] d [0:11];                                     // descriptor bytes 0-11 (flip-flops; the index selects by a multiplexer)
+  reg [1:0] err; reg [23:0] left; reg more; reg [3:0] index; reg [7:0] rd_q;
+  integer i;
+  initial begin for (i = 0; i < 12; i = i + 1) d[i] = 8'd0; err = 2'd0; left = 24'd0; more = 1'b0; index = 4'd0; rd_q = 8'd0; n_go = 16'd0; end
+  assign left_o = left; assign err_o = {6'd0, err};
+
+  // ---- the registers: the read side
+  wire in_f = sel[7:4] == 4'hF;
+  assign hit = on && in_f && sel[3:2] == 2'b00;           // $F0-$F3; $F4-$FF read 0 (the gateway's default)
+  reg [7:0] cur;                                          // the descriptor byte at the index
+  always @* begin
+    case (index)
+      4'd12: cur = {6'd0, err};
+      4'd13: cur = left[7:0];
+      4'd14: cur = left[15:8];
+      4'd15: cur = left[23:16];
+      default: cur = d[index[3:0] < 4'd12 ? index : 4'd0];
+    endcase
+  end
+  reg [7:0] rq;
+  always @* case (sel[1:0]) 2'd0: rq = 8'h01; 2'd1: rq = {6'd0, err != 2'd0, more}; 2'd2: rq = {4'd0, index}; default: rq = rd_q; endcase
+  assign q = hit ? rq : 8'h00;
+
+  // ---- the descriptor fields
+  wire [7:0] sp = d[0], tp = d[4], kept = d[11];
+  wire [23:0] source = {d[3], d[2], d[1]}, target = {d[7], d[6], d[5]}, length = {d[10], d[9], d[8]};
+  wire fill = sp == 8'd4;
+  // place 0: 64K; place 1: 224 banks of 8K = $1C0000. Anything else has no size (an unknown place).
+  wire t_ok = tp == 8'd0 || tp == 8'd1, s_ok = sp == 8'd0 || sp == 8'd1;
+  wire t_big = tp == 8'd0 ? (target[23:16] != 8'd0) : (target >= 24'h1C0000);                // target >= size(target place)
+  wire s_big = sp == 8'd0 ? (source[23:16] != 8'd0) : (source >= 24'h1C0000);
+  wire e1_pre = kept != 8'd0 || !t_ok || t_big || (!fill && (!s_ok || s_big));                // error 1
+  // ---- the shared adder: sum = a + b (sub = 0) or a - b (sub = 1), 25 bits
+  reg [24:0] ra, rb; reg sub;
+  wire [24:0] sum = sub ? ra - rb : ra + rb;
+  wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : 25'h1C0000;
+  // ---- the sequencer
+  localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
+  reg [3:0] st; reg e2, e1;
+  assign busy = st != S_IDLE;
+  wire [23:0] n_move = (left[23:12] != 12'd0) ? 24'd4096 : left;                              // min(left, 4096)
+  always @(posedge clk) begin
+    if (io_rd_start && on && is2F && sel == 8'hF3) rd_q <= cur;
+    if (clr) begin
+      for (i = 0; i < 12; i = i + 1) d[i] <= 8'd0;
+      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0;
+    end else begin
+      if (on && io_rd_take && is2F && sel == 8'hF3) index <= index + 4'd1;
+      // ---- writes (R3 of an OUT through the pair)
+      if (w && on) begin
+        if (sel == 8'hF1 && wd == 8'd0) begin more <= 1'b0; left <= 24'd0; err <= 2'd0; st <= S_IDLE; end       // stop: abandon, status 0, error byte 0
+        if (sel == 8'hF2) index <= wd[3:0];
+        if (sel == 8'hF3) begin
+          if (index < 4'd12) begin d[index] <= wd; more <= 1'b0; left <= 24'd0; end
+          index <= index + 4'd1;
+        end
+      end
+      // ---- the sequencer
+      case (st)
+        S_IDLE: if (go && on) begin
+          n_go <= n_go + 16'd1;
+          if (!more) begin st <= S_E1; end                                                    // a new transfer: the checks, in order
+          else if (left != 24'd0) begin st <= S_L; end                                        // a transfer goes on
+        end
+        S_E1: begin
+          e1 <= e1_pre; e2 <= 1'b0;
+`ifdef PLANT_DMA_ORDER
+          begin
+`else
+          if (e1_pre) st <= S_FIN;
+          else begin
+`endif
+          ra <= {1'b0, target}; rb <= {1'b0, length}; sub <= 1'b0; st <= S_T; end
+        end
+        S_T: begin                                                                              // sum = target + length
+          e2 <= e2 || (tp == 8'd0 && target < 24'h4000) || sum > t_size;
+          ra <= {1'b0, source}; rb <= {1'b0, length}; st <= S_S;
+        end
+        S_S: begin                                                                              // sum = source + length (a fill has no source range)
+          if (!fill) e2 <= e2 || (sp == 8'd0 && source < 24'h4000) || sum > s_size;
+          st <= S_FIN;
+        end
+        S_FIN: begin
+`ifdef PLANT_DMA_ORDER
+          err <= e2 ? 2'd2 : e1 ? 2'd1 : 2'd0;                                                // planted fault (bench only): error 2 reported where error 1 is due
+          left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
+`else
+          err <= e1 ? 2'd1 : e2 ? 2'd2 : 2'd0;
+          left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
+`endif
+          if (!(e1 || e2) && length != 24'd0) st <= S_L; else st <= S_IDLE;                   // length 0: nothing to move, no hold
+        end
+        S_L: begin ra <= {1'b0, left}; rb <= {1'b0, n_move}; sub <= 1'b1; st <= S_L2; end      // left - n
+        S_L2: begin
+          more <= left > n_move; left <= sum[23:0]; err <= 2'd0; st <= S_IDLE;                  // part 4 starts the movers here
+        end
+        default: st <= S_IDLE;
+      endcase
+    end
+  end
+endmodule
