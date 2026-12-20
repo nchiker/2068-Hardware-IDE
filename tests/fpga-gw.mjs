@@ -65,6 +65,7 @@ if (part === 'regs') {
   const PLANTS = [['PLANT_GW_SCRATCH', 'din', 'a $03 read returns scratch', []], ['PLANT_GW_Q34', 'din', 'a $34 read takes the live mux instead of q34', []], ['PLANT_GW_NODELAY', 'stop', 'nodelay disconnected', []],
     ['', 'din', 'a command-bank byte flipped in the bank-2 model (the first slot-1 read of $2123)', ['--plant-mem', '8123']], ['PLANT_GW_GUARD', 'din', 'a slot-1 write that reaches bank 2', []]];
   const tb = Date.now();
+  console.log('doors: not in F8 (written here so that nobody looks): cartridge and memory-slot conditions of the door table (no cartridge in the HDL, slots are F9); a custom EXROM never opens the tape doors (D-F8-2, ex_sd); \'IM 2 with I = $3B\' is gw-im2; the typed checks start from a JS-booted machine (a warm start, as prog:) and not from power-on, so no boot-to-copyright trace is repeated here (that is fpga-trace-boot and the F7 units)');
   const mach = await buildBoardMachine({ ram: 'sdram' });
   const plants = {}; for (const [pl] of PLANTS) if (pl) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
   console.log('benches ' + [mach, ...Object.values(plants)].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
@@ -167,29 +168,35 @@ if (part === 'doors') {
   const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
   const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
   const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
-  const { GW_DOORS, createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
+  const { GW_DOORS } = await import('../fpga/sim/trace/scenarios.mjs');
+  const SCEN = (id) => (['im2', 'im2-off', 'ret', 'ret3', 'home'].includes(id) ? { name: 'gw-' + id, frames: 2 } : { name: 'gw-door:' + id, frames: GW_DOORS[id].frames });
   makeRoms(); buildBoot();
   const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
-  const PLANTS = [['PLANT_GW_RET_LATE', 'fill', 'the $3D00 door decided one row late'], ['PLANT_GW_HOMEIN', 'fill-f4', 'homeIn ignoring cmd_on / F4'], ['PLANT_GW_PATCH3', 'fill', 'the patch\'s third byte wrong'], ['PLANT_GW_IM2', 'fill', 'im2_hide never set'],
-    ['PLANT_GW_ARM', 'tape', 'the arming letter compare off by one case'], ['PLANT_GW_ATSIGN', 'fill', 'atSign taken from the fetch\'s own byte']];
-  const only = process.env.GW_DOORS ? process.env.GW_DOORS.split(',') : Object.keys(GW_DOORS);
+  const PLANTS = [['PLANT_GW_RET_LATE', 'ret', 'the $3D00 door decided one row late'], ['PLANT_GW_HOMEIN', 'home', 'homeIn ignoring cmd_on'], ['PLANT_GW_PATCH3', 'fill', 'the patch\'s third byte wrong'],
+    ['PLANT_GW_IM2', 'im2', 'im2_hide never set'], ['PLANT_GW_ARM', 'tape-C', 'the arming letter compare off by one case (upper case does not arm)'], ['PLANT_GW_ATSIGN', 'fn', 'atSign taken from the fetch\'s own byte']];
+  const only = process.env.GW_DOORS ? process.env.GW_DOORS.split(',') : [...Object.keys(GW_DOORS), 'im2', 'im2-off', 'ret', 'ret3', 'home'];
   const mach = await buildBoardMachine({ ram: 'sdram' });
-  const plants = {}; for (const [pl] of PLANTS) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
-  const go = (bench, tag, id) => {
-    const d = GW_DOORS[id], js = traceCached('gw-door:' + id, d.frames, { stops: 'after' }), hdl = RUN + tag;
-    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', d.banks ?? 5, '--bank2', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
-    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+  const plants = {}; for (const [pl] of PLANTS) if (!process.env.GW_PLANTS || process.env.GW_PLANTS.split(',').includes(pl)) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const { spawn } = await import('node:child_process');
+  const run1 = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let o = ''; c.stdout.on('data', (x) => { o += x; if (o.length > 4000) o = o.slice(-2000); }); c.stderr.on('data', (x) => { o += x; if (o.length > 4000) o = o.slice(-2000); }); c.on('close', (st) => res({ status: st, out: o })); });
+  const go = async (bench, tag, id) => {
+    const sc = SCEN(id), d = GW_DOORS[id] ?? {}, js = traceCached(sc.name, sc.frames, { stops: 'after' }), hdl = RUN + tag;
+    const b = await run1(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', d.banks ?? 5, '--bank2', b2]);
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.out.slice(-300)); return null; }
     try { return compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
   };
-  for (const id of only) {
-    const r = go(mach, 'door-' + id, id);
-    if (r) { if (exitCodeOf(r) !== 0) fail('doors: ' + id + ' did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); else console.log('doors: gw-door:' + id + ' (' + GW_DOORS[id].frames + ' frames) equal to the JS F8 fit: ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 120)); }
-  }
-  if (!process.env.GW_DOORS) for (const [pl, id, what] of PLANTS) {
-    const r = go(plants[pl], 'door-' + pl.toLowerCase(), id);
-    if (r) { if (exitCodeOf(r) !== 0 && r.kind === 'din') console.log('planted ' + pl + ' (' + what + '): found at row ' + r.row + ', kind ' + r.kind); else fail('planted ' + pl + ' not found as kind din (' + r.result + ' ' + r.kind + ')'); }
-  }
+  const JOBS = +(process.env.GW_JOBS ?? 3);
+  const pool = async (items, fn) => { const out = new Array(items.length); let next = 0; await Promise.all(Array.from({ length: JOBS }, async () => { for (;;) { const i = next++; if (i >= items.length) return; out[i] = await fn(items[i]); } })); return out; };
+  const wantPlants = process.env.GW_PLANTS ? process.env.GW_PLANTS.split(',') : process.env.GW_DOORS ? [] : PLANTS.map((x) => x[0]);
+  const traces = [...only.map((id) => ['base', id]), ...PLANTS.filter((x) => wantPlants.includes(x[0])).map(([pl, id]) => [pl, id])];
+  for (const [k, id] of traces) { const sc = SCEN(id); traceCached(sc.name, sc.frames, { stops: 'after' }); }      // the JS traces first, one at a time (they share files)
+  const res = await pool(traces, ([k, id]) => go(k === 'base' ? mach : plants[k], k === 'base' ? 'door-' + id : 'door-' + k.toLowerCase(), id));
+  traces.forEach(([k, id], i) => {
+    const r = res[i]; if (!r) return;
+    if (k === 'base') { if (exitCodeOf(r) !== 0) fail('doors: ' + SCEN(id).name + ' did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); else console.log('doors: ' + SCEN(id).name + ' (' + SCEN(id).frames + ' frames) equal to the JS F8 fit: ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 120)); }
+    else { const what = PLANTS.find((x) => x[0] === k)[2]; if (exitCodeOf(r) !== 0 && r.kind === 'din') console.log('planted ' + k + ' (' + what + ', ' + SCEN(id).name + '): found at row ' + r.row + ', kind ' + r.kind); else fail('planted ' + k + ' not found as kind din (' + r.result + ' ' + r.kind + ')'); }
+  });
 }
 
 if (['speed', 'classicx'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }

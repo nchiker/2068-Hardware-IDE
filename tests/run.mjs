@@ -286,6 +286,7 @@ const TESTS = {
   'fpga-gw-regs': test(GW_HDL, ['regs'], 'fpga-gw'),
   'fpga-gw-store': test(GW_HDL, ['store'], 'fpga-gw'),
   'fpga-gw-io': test(GW_HDL, ['io'], 'fpga-gw'),
+  'fpga-gw-doors': test(GW_HDL, ['doors'], 'fpga-gw'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),

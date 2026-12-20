@@ -10,7 +10,7 @@ import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -392,6 +392,8 @@ function gwSetup(name) {
   const ln = existsSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url)) ? new Uint8Array(readFileSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url))) : null;
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
+  if (name === 'gw-ret' || name === 'gw-ret3' || name === 'gw-home') return gwRetProgram(m, name);
+  if (name === 'gw-im2' || name === 'gw-im2-off') return gwIm2Program(m, name === 'gw-im2');
   if (name === 'gw-io') return gwIoProgram(m);
   if (name === 'gw-store' || name === 'gw-store-w') return gwStoreProgram(m, name === 'gw-store');
   throw new Error('unknown scenario ' + name);
@@ -497,6 +499,8 @@ export const GW_DOORS = {
   fill: { lines: ['10 *FILL 40', '20 *FILL 41', '30 {PRINT} 7'], frames: 70 },
   // without the conditions: chunk 1 not HOME (F4 = $02, H16 false); only 3 command banks (R3 false, but door 1 does not need R3)
   'fill-f4': { lines: ['10 {OUT} 244,2', '20 *FILL 40', '30 {OUT} 244,0', '40 {PRINT} 7'], frames: 70 },
+  // a command bank already shown ($32 = 1: cmd_on, H16 false): the word is not taken and the stock ROM gives its error; then the bank is switched off again ($32 = $FF)
+  'fill-shown': { lines: ['10 {OUT} 39,50', '20 {OUT} 47,1', '30 *FILL 40', '40 {OUT} 39,50', '50 {OUT} 47,255', '60 {PRINT} 7'], frames: 70 },
   'fill-b3': { lines: ['10 *FILL 40', '20 {PRINT} 7'], frames: 70, banks: 3 },
   // an error inside a bank (ERROR_READ with a door open: leave_err), a plain BASIC error outside
   'fill-err': { lines: ['10 *FILL 999'], frames: 70 },
@@ -505,6 +509,8 @@ export const GW_DOORS = {
   erase: { edit: '{ERASE} "a"', frames: 60 },
   'cat-0': { edit: '{CAT}', frames: 60 },
   'cat-b3': { edit: '{CAT} "a"', frames: 60, banks: 3 },
+  // the @ function door (door 8: FN_NOTE with atSign from the first data read after the fetch at $001B/$007B)
+  fn: { edit: '{PRINT} @frames', frames: 60 },
   // OPEN (door 7: OPEN_NOTE, then OPEN_DOOR), CLOSE (door 4), with names of 1 and 2 letters
   open1: { lines: ['10 {OPEN #}4,"x"'], frames: 60 },
   open2: { lines: ['10 {OPEN #}4,"ab"'], frames: 60 },
@@ -513,6 +519,7 @@ export const GW_DOORS = {
   'tape-c': { lines: ['10 {SAVE} "c:a"'], frames: 80 },
   'tape-t': { lines: ['10 {LOAD} "t:a"'], frames: 80 },
   'tape-m': { lines: ['10 {SAVE} "m:a"'], frames: 80 },
+  'tape-C': { lines: ['10 {SAVE} "C:A"'], frames: 80 },
   'tape-x': { lines: ['10 {SAVE} "x:a"'], frames: 80 },
   'tape-1': { lines: ['10 {SAVE} "c"'], frames: 80 },
 };
@@ -536,5 +543,21 @@ function gwDoorSetup(id) {
   const events = new Map(); let f = 2;
   for (const keys of run) { const data = new Array(8).fill(0x1F); for (const n of keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + GWD_DOWN, new Array(8).fill(0x1F)); f += GWD_DOWN + GWD_UP + 2; }
   registerScenario('gw-door:' + id, { fresh: false, irq: false, inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
+  return m;
+}
+
+// gw-im2 (F8 part 3): IM 2 with I = $3B while command bank 1 is shown over slot 1 ($32 = 1): the two vector reads at $3BFF and $3C00 come from HOME, not from the bank (the IM 2 vector rule, doors.js),
+// then the handler (whatever the HOME bytes there point at) runs; gw-im2-off the same with no bank shown. 2 frames: the first request comes at the start of frame 1.
+function gwIm2Program(m, shown) {
+  const { bytes } = assemble(0x8000, [...(shown ? [Z.ldA(0x32), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F)] : []), Z.ldA(0x3B), Z.ldIA, Z.im2, Z.ei, [0x76], 'x:', { jp: 'x' }]);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// gw-ret / gw-ret3 / gw-home (F8 part 3): a jump straight to the return door ($3D00) or a channel door ($3D03) with HOME in chunk 1: the fetch itself reads command bank 0 (the same-fetch rule), whatever the
+// bytes there then do; gw-home the same with command bank 1 already shown ($32 = 1): no door (H16 is false), the fetch reads bank 1's byte. 2 frames.
+function gwRetProgram(m, name) {
+  const { bytes } = assemble(0x8000, [...(name === 'gw-home' ? [Z.ldA(0x32), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F)] : []), Z.jp(name === 'gw-ret3' ? 0x3D03 : 0x3D00)]);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }

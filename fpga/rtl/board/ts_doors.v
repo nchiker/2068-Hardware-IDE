@@ -14,7 +14,11 @@ module ts_doors (
   output reg [15:0] ent
 );
   wire go = gw_on && fetch_go;
+`ifdef PLANT_GW_HOMEIN
+  wire H0 = !f4[0], H16 = !f4[0] && !f4[1];                                  // planted fault (bench only): homeIn ignores a command bank shown in chunk 1
+`else
   wire H0 = !f4[0], H16 = !f4[0] && !f4[1] && !cmd_on;                       // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, and in chunk 1 no command bank (no cartridge, no memory slot in F8)
+`endif                       // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, and in chunk 1 no command bank (no cartridge, no memory slot in F8)
   // 35 address comparators: the table's addresses and the patch targets (a shared high-byte predecode is Gowin's business)
   wire h_0d31 = a == 16'h0D31, h_1a73 = a == 16'h1A73, h_1a76 = a == 16'h1A76, h_0008 = a == 16'h0008, h_2aad = a == 16'h2AAD, h_2ab0 = a == 16'h2AB0, h_146c = a == 16'h146C, h_1472 = a == 16'h1472;
   wire h_146e = a == 16'h146E, h_1a45 = a == 16'h1A45, h_25c8 = a == 16'h25C8, h_25d4 = a == 16'h25D4, h_3d00 = a == 16'h3D00, h_3d03 = a == 16'h3D03, h_3d06 = a == 16'h3D06, h_13cd = a == 16'h13CD;
@@ -35,7 +39,13 @@ module ts_doors (
   wire e_wtr  = trap && !(noted && H16) && !(fnNote && H16) && word && H16 && R3;
   wire e_open = go && h_146e && openNote && H16 && R3;
   wire e_cat  = go && h_25c8 && word && H16 && R3, e_era = go && h_25d4 && word && H16 && R3;
-  wire e_ret  = go && h_3d00 && H16, e_chan = go && (h_3d03 || h_3d06) && H16, e_close = go && h_13cd && H16;
+`ifdef PLANT_GW_RET_LATE
+  reg [11:0] ret_q = 12'd0; always @(posedge clk) ret_q <= {ret_q[10:0], go && h_3d00 && H16};   // planted fault (bench only): the $3D00 door is decided a row late (12 clocks: after the byte of the fetch is taken)
+  wire e_ret  = ret_q[11];
+`else
+  wire e_ret  = go && h_3d00 && H16;
+`endif
+  wire e_chan = go && (h_3d03 || h_3d06) && H16, e_close = go && h_13cd && H16;
   wire tape_ok = R3 && (armed != 3'd0 || s0_nz) && exrom_ok;
   wire e_tw = go && h_0068 && tape_ok, e_tr = go && h_00fc && tape_ok;
   wire e_sm = go && h_086b && armed != 3'd0 && armed != 3'd2 && R3 && exrom_ok;      // armed c, m, w or n
@@ -71,7 +81,11 @@ module ts_doors (
   assign pat_on = patch_on && gw_on; assign pat_at = p_at; assign pat_tgt = p_tgt;
 
   // the letter of a name's first byte
+`ifdef PLANT_GW_ARM
+  wire [7:0] lc = di_take;                                                  // planted fault (bench only): only a lower-case letter arms
+`else
   wire [7:0] lc = di_take | 8'h20;                                          // upper case to lower
+`endif
   wire [2:0] letter = lc == 8'h63 ? 3'd1 : lc == 8'h74 ? 3'd2 : lc == 8'h6D ? 3'd3 : lc == 8'h77 ? 3'd4 : lc == 8'h6E ? 3'd5 : 3'd0;
   wire word_rd = (a[15:1] == 15'h0CA3) || (a[15:1] == 15'h0CA4);            // $1946-$1949, the keyword-table offsets of CAT, FORMAT, MOVE, ERASE
 
@@ -87,7 +101,11 @@ module ts_doors (
         if (h_2aad) fnNote <= H16 && atSign; else if (h_2ab0) fnNote <= 1'b0;
         if (h_146c) openNote <= H16; else if (h_1472 || h_146e) openNote <= 1'b0;
         if (h_1a45) word <= 1'b0;
+`ifdef PLANT_GW_ATSIGN
+        char_next <= 1'b0; if ((h_001b || h_007b) && H0) atSign <= di_take == 8'h40;     // planted fault (bench only): atSign taken from the fetch's own byte (LD A,(HL) is $7E)
+`else
         char_next <= (h_001b || h_007b) && H0;
+`endif
         // the tape door's arming
         if (h_01ab && exrom_ok) begin armed <= 3'd0; count <= 2'd0; taking <= 1'b0; end
         if (h_0236 && count[1] == 1'b0 && exrom_ok) taking <= 1'b1;
@@ -110,7 +128,11 @@ module ts_doors (
         noted <= 1'b0; fnNote <= 1'b0; if (!e_fn && !e_ret) word <= 1'b0;
         patch_on <= !(e_ret || e_chan); pc <= enter_pc; ent <= ent + 16'd1;
       end
-      if (gw_on && intack && cmd_on) hide <= 1'b1; else if (gw_on && fetch_go) hide <= 1'b0;
+`ifdef PLANT_GW_IM2
+      if (1'b0) hide <= 1'b1;                                               // planted fault (bench only): the IM 2 hide is never set
+`else
+      if (gw_on && intack && cmd_on) hide <= 1'b1;
+`endif else if (gw_on && fetch_go) hide <= 1'b0;
     end
   end
 endmodule

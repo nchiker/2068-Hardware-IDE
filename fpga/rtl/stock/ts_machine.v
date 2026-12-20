@@ -114,7 +114,11 @@ module ts_machine (
   // F8: the patch (a memory read in pat_at .. pat_at + 2 gets $C3, the target's low byte, its high byte, whatever is paged there; none of the places crosses a 256-byte page)
   wire [7:0] pd = a[7:0] - pat_at[7:0];
   wire pat_hit = pat_on && mem_rd && a[15:8] == pat_at[15:8] && pd[7:2] == 6'd0 && pd[1:0] != 2'd3;
+`ifdef PLANT_GW_PATCH3
+  wire [7:0] mem_pat = pat_hit ? (pd[1] ? (pat_tgt[15:8] ^ 8'h01) : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;       // planted fault (bench only): the patch's third byte is wrong
+`else
   wire [7:0] mem_pat = pat_hit ? (pd[1] ? pat_tgt[15:8] : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;
+`endif
   wire [7:0] di_hdl = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
   assign di_take = di_hdl; assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
