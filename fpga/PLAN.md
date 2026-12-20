@@ -202,6 +202,7 @@ The ray and FILL ideas (`docs/STUDY_RAY_AND_FILL.md`) wait for L3's figures.
 - A claim about fit, a ceiling, or buying a board rests on measured (**V**) figures. Estimates (**I**, **E**) may only choose what to measure next; any document that quotes one repeats its mark.
 - `fpga/figures/budget-by-module.md` is the only budget table. Each step's builder adds its measured Gowin cells, registers, block RAM and slack there, in the same commit as the step.
 - Other documents link to that table and do not copy its numbers.
+- Every brief for new hardware gives a parts list: for each module its adders and widths, registers, RAMs and states, with a cell limit per module and a skeleton total. The skeleton (the fixed hardware, nothing pruned) is built alone in Gowin first. A module over its limit stops the step at that boundary (F-79; first used in `ENGINE2_BRIEF.md`).
 
 ## 8. When the hardware finds a better design (owner, 2026-12-17)
 The simulator is not the master copy of the invented hardware. If building a block shows a better way to do it
