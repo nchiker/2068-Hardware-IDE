@@ -85,3 +85,6 @@ Recommendations from the Opus advice (read-only, 2026-12-20) accepted: publish a
 
 ## Owner answer, 2026-12-20 (later): if it will not fit
 A second Fable review is approved, with design changes if needed, and any improvements found along the way are to be implemented. Trigger: a measured (V) figure that shows no fit (F-66). Still the owner's call: buying a larger board, and moving the DMA screen-byte delay off 24 ticks (D-F9-3).
+
+## Owner answer, 2026-12-20 (afternoon): the ceiling
+Raise the ceiling so F10 can start. New ceiling for builds: **12,500 logic cells** (was 11,700), block RAM 30 of 46 unchanged unless a brief says otherwise, slices at most 80%. F-66 still applies: fit claims need measured (V) figures, three-stamp medians. The engine (Engine 2 M4) is still to be measured; if it later shows no fit, the owner-approved second Fable review applies.
