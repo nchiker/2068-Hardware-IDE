@@ -131,7 +131,12 @@ module ts_machine (
   assign intack = tick_m && ph == 3'd0 && row_new && !intack_n && !ia_q;
   // F8 (2.2): the I/O-T1 snoop. T80 shows MREQ only in a read's T2 row, so the row after an operand read looks like a memory T1; the opcode stream names the I/O cycle's T1: need = how many eligible rows after
   // the opcode's take the I/O T1 is (D3/DB 2nd, ED 4x 1st, INI family 2nd, OUTI family 3rd); cnt counts them down at the end of each eligible row.
-  reg ed = 1'b0, cb = 1'b0; reg [1:0] cnt = 2'd0; reg [1:0] need;
+`ifdef PLANT_GW_NOXY
+`define XYTERM 1'b1
+`else
+`define XYTERM !xy
+`endif
+  reg ed = 1'b0, cb = 1'b0, xy = 1'b0; reg [1:0] cnt = 2'd0; reg [1:0] need;
   always @* begin
     need = 2'd0;
     if (!ed && !cb && (di_hdl == 8'hD3 || di_hdl == 8'hDB)) need = 2'd2;
@@ -140,10 +145,11 @@ module ts_machine (
     else if (ed && (di_hdl & 8'hE7) == 8'hA3) need = 2'd3;
   end
   always @(posedge clk) begin
-    if (rst || intack) begin ed <= 1'b0; cb <= 1'b0; cnt <= 2'd0; end
+    if (rst || intack) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
     else if (fetch_take) begin
-      if (!halt_n) begin ed <= 1'b0; cb <= 1'b0; cnt <= 2'd0; end
-      else begin cnt <= need; ed <= (di_hdl == 8'hED) && !ed && !cb; cb <= (di_hdl == 8'hCB) && !ed && !cb; end
+      if (!halt_n) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
+      else begin cnt <= need; ed <= (di_hdl == 8'hED) && !ed && !cb; cb <= (di_hdl == 8'hCB) && !ed && !cb && `XYTERM;       // I1: the CB of DD CB d op / FD CB d op is followed by two reads without M1, so cb must not stay set
+        xy <= (di_hdl == 8'hDD || di_hdl == 8'hFD) && !ed && !cb; end
     end else if (tick_m && ph == 3'd7 && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
   end
   assign io_t1 = elig && cnt == 2'd1;

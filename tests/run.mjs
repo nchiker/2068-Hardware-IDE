@@ -283,10 +283,16 @@ const TESTS = {
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.
   'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-gw'),
+  'fpga-f8-speed': test(['tests/fpga-f8-fit.mjs', 'tests/commands-lib.mjs', 'demos/gateway.bas', 'demos/basic-tape.mjs', 'core', 'roms/commands.bin', ...VIDEO_ROM], ['speed'], 'fpga-gw'),
   'fpga-gw-regs': test(GW_HDL, ['regs'], 'fpga-gw'),
   'fpga-gw-store': test(GW_HDL, ['store'], 'fpga-gw'),
   'fpga-gw-io': test(GW_HDL, ['io'], 'fpga-gw'),
-  'fpga-gw-doors': test(GW_HDL, ['doors'], 'fpga-gw'),
+  'fpga-f8-classicx': stepEnd(test([...GW_HDL, 'tests/programs'], ['classicx'], 'fpga-gw')),
+  'fpga-gw-doors-fill': test(GW_HDL, ['doors', 'fill'], 'fpga-gw'),
+  'fpga-gw-doors-words': test(GW_HDL, ['doors', 'words'], 'fpga-gw'),
+  'fpga-gw-doors-tape': test(GW_HDL, ['doors', 'tape'], 'fpga-gw'),
+  'fpga-gw-doors-direct': test(GW_HDL, ['doors', 'direct'], 'fpga-gw'),
+  'fpga-gw-doors-plants': test(GW_HDL, ['doors', 'plants'], 'fpga-gw'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
@@ -325,12 +331,12 @@ const TESTS = {
   'hardware-probes': stepEnd(test([...MACHINE, 'probes', 'tapes/paging.tap', 'measurements'])),
   'rom-compare': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/commands-fit.mjs'], ROMS), cache: true }),
   'programs': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/commands-fit.mjs'], ROMS), cache: true }),
-  // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
-  // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
-  // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // F8 (fpga/F8_BRIEF.md 2.1): the stock ROMs with the F8 fit (the reference of the gateway on the board): JS only, the existing harness and expected outputs.
   'rom-compare-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/rom-compare-f8.log'], 'rom-compare'), cache: true }),
   'programs-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/programs-f8.log'], 'programs'), cache: true }),
+  // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
+  // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
+  // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of
   // its programs differ for reasons outside the video ROM (docs/MACHINE_PLAN.md, section 8).
   'video-rom': test(TYPED),
   'rom-compare-video': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/video-rom-fit.mjs'],

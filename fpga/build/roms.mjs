@@ -6,16 +6,26 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { EXROM_TAPE, EXROM_ARM } from '../../core/command-hw.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const HOME_BYTES = 16384, EXROM_BYTES = 8192;
 export const hexLines = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('\n') + '\n';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+// F8 (F8_BRIEF.md 2.4, mid review I4): the doors' exrom_ok assumes the block-RAM EXROM is stock's at the seven places the JS machine checks at run time (28 bytes: core/command-hw.js EXROM_TAPE and
+// EXROM_ARM). The build checks that, so the HDL need not: a different EXROM image is refused (returns the problems; makeRoms throws).
+export function exromProblems(x) {
+  const bad = [];
+  for (const table of [EXROM_TAPE, EXROM_ARM]) for (const [at, want] of Object.entries(table)) for (let i = 0; i < want.length; i++) if (x[Number(at) + i] !== want[i]) { bad.push('$' + (Number(at) + i).toString(16).padStart(4, '0') + ' is $' + (x[Number(at) + i] ?? 0).toString(16) + ', stock has $' + want[i].toString(16)); break; }
+  return bad;
+}
+
 export function makeRoms({ home = ROOT + 'roms/ts2068-0.rom', exrom = ROOT + 'roms/ts2068-1.rom', out = ROOT + 'out/fpga/roms/' } = {}) {
   const h = readFileSync(home), x = readFileSync(exrom);
   if (h.length !== HOME_BYTES) throw new Error(home + ': ' + h.length + ' bytes, HOME must be ' + HOME_BYTES);
   if (x.length !== EXROM_BYTES) throw new Error(exrom + ': ' + x.length + ' bytes, EXROM must be ' + EXROM_BYTES);
+  const bad = exromProblems(x); if (bad.length) throw new Error(exrom + ': not the stock EXROM at the door places the machine checks (F8: exrom_ok assumes it): ' + bad.join('; '));
   mkdirSync(out, { recursive: true });
   writeFileSync(out + 'home.hex', hexLines(h)); writeFileSync(out + 'exrom.hex', hexLines(x));
   return { home: { file: home, bytes: h.length, sha256: sha256(h) }, exrom: { file: exrom, bytes: x.length, sha256: sha256(x) }, out };

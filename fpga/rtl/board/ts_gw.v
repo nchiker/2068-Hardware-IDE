@@ -77,7 +77,11 @@ module ts_gw (
       sel <= 8'd0; scratch <= 8'd0; saved <= 8'd0; index <= 8'd0; s0 <= 8'd0; in_door <= 1'b0; door <= 4'd0; cmd_on <= 1'b0; clr <= 8'd1; clearing <= 1'b1;
     end else begin
       if (stale_ev && (s0 == 8'd1 || s0 == 8'd3)) s0 <= 8'd4;
+`ifdef PLANT_GW_LEAVE
+      if (leave_err) begin cmd_on <= 1'b0; in_door <= 1'b0; door <= 4'd0; end         // planted fault (bench only): the error's leave does not give sel back
+`else
       if (leave_err) begin cmd_on <= 1'b0; sel <= saved; in_door <= 1'b0; door <= 4'd0; end
+`endif
       if (enter_ev) begin door <= enter_which; saved <= sel; in_door <= 1'b1; cmd <= {6'd0, enter_b3, enter_b3}; cmd_on <= 1'b1; end
       if (wsel) sel <= io_wdata;
       if (w) case (sel)

@@ -4,12 +4,13 @@
 // regs (Verilator, F8 part 1): the register pair and the command hardware's registers on the board bench in BOOT_SKIP form (bs_banks = 5, commands.bin in bank 2 from page 8), the scenario gw-regs trace-compared with the JS F8 fit; the same
 //   scenario with no banks must equal the stock machine's trace (nothing answers); planted faults, one per kind, each found at its row.
 "use strict";
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PARTS = ['fit', 'speed', 'regs', 'store', 'io', 'doors', 'classicx'];
+const GROUP = process.argv[3];      // doors: a group of scenarios (a unit each, so that --jobs runs them side by side)
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-gw.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -49,6 +50,25 @@ if (part === 'fit') {
   out(0x27, 0x27); if (inn(0x27) !== 0x27) bad.push('$27 read');
   if (bad.length) fail('the register map differs from 2.2: ' + bad.slice(0, 8).join(', ')); else console.log('the register map of the F8 fit reads as 2.2 says (256 registers, scratch, banks 5, version 3, $04 = $40, $10-$17 = $FF)');
   if (inn(0x2F) === undefined) fail('read');
+  // I4: the build refuses an EXROM that differs from stock's at the door places
+  { const { exromProblems } = await import('../fpga/build/roms.mjs'), { EXROM_TAPE, EXROM_ARM } = await import('../core/command-hw.js');
+    const ex = new Uint8Array(rd('ts2068-1.rom'));
+    if (exromProblems(ex).length) fail('the stock EXROM is refused: ' + exromProblems(ex)[0]);
+    let n = 0; for (const t of [EXROM_TAPE, EXROM_ARM]) for (const at of Object.keys(t)) { const d = ex.slice(); d[Number(at) + 1] ^= 0x40; if (exromProblems(d).length >= 1) n++; else fail('a damaged EXROM byte at $' + Number(at).toString(16) + ' is not refused'); }
+    console.log('the build\'s EXROM check: stock accepted; a damaged byte at each of the ' + n + ' places refused'); }
+  // I5: the door addresses typed in ts_doors.v equal core/command-hw.js's (a set-equality: every comparator constant is a door, patch or watch address of the JS table, and every one of those is compared)
+  { const { readFileSync: rf } = await import('node:fs'); const ch = await import('../core/command-hw.js');
+    const want = new Set(['TRAP', 'RETURN_DOOR', 'CHANNEL_OUT', 'CHANNEL_IN', 'CLOSE_DOOR', 'W_TAPE', 'R_TAPE', 'SLVM', 'NAME_COPY', 'NAME_DONE', 'SAVE_MESSAGE', 'SAVE_PAUSE', 'CAT_WORD', 'ERASE_WORD', 'OPEN_NOTE', 'OPEN_DOOR', 'OPEN_SKIP', 'ERROR_READ', 'NOT_A_WORD', 'WAS_A_WORD', 'FN_NOTE', 'FN_SKIP'].map((k) => { if (ch[k] === undefined) throw new Error('command-hw.js has no ' + k); return ch[k]; }));
+    want.add(0x0D31); want.add(0x1A45);                                          // start-up (doors.js STARTUP) and STATEMENT_START
+    const text = rf(ROOT + 'fpga/rtl/board/ts_doors.v', 'utf8'), got = new Set([...text.matchAll(/\bh_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)].map((m) => parseInt(m[2], 16)));
+    for (const m of text.matchAll(/\bh_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)) if (m[1].toUpperCase() !== m[2]) fail('ts_doors.v: ' + m[0] + ' (name and constant differ)');
+    for (const t of [...text.matchAll(/\bt_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)]) got.add(-1);
+    const missing = [...want].filter((x) => !got.has(x)), extra = [...got].filter((x) => x >= 0 && !want.has(x) && x !== 0x001B && x !== 0x007B);
+    if (missing.length || extra.length) fail('door addresses: in command-hw.js but not compared: ' + missing.map((x) => '$' + x.toString(16)) + '; compared but not in command-hw.js: ' + extra.map((x) => '$' + x.toString(16)));
+    else console.log('door addresses: the ' + want.size + ' addresses of core/command-hw.js are the ones ts_doors.v compares (plus the two data-watch fetches $001B and $007B)');
+    // planted: one address mistyped in a copy of the RTL
+    const bad = text.replace("h_13cd = a == 16'h13CD", "h_13cd = a == 16'h13CE"), got2 = new Set([...bad.matchAll(/\bh_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)].map((m) => parseInt(m[2], 16)));
+    if ([...want].filter((x) => !got2.has(x)).length === 1) console.log('planted: $13CD typed as $13CE is found by the set-equality (kind unit)'); else fail('planted door address mistype not found'); }
 }
 
 if (part === 'regs') {
@@ -65,7 +85,6 @@ if (part === 'regs') {
   const PLANTS = [['PLANT_GW_SCRATCH', 'din', 'a $03 read returns scratch', []], ['PLANT_GW_Q34', 'din', 'a $34 read takes the live mux instead of q34', []], ['PLANT_GW_NODELAY', 'stop', 'nodelay disconnected', []],
     ['', 'din', 'a command-bank byte flipped in the bank-2 model (the first slot-1 read of $2123)', ['--plant-mem', '8123']], ['PLANT_GW_GUARD', 'din', 'a slot-1 write that reaches bank 2', []]];
   const tb = Date.now();
-  console.log('doors: not in F8 (written here so that nobody looks): cartridge and memory-slot conditions of the door table (no cartridge in the HDL, slots are F9); a custom EXROM never opens the tape doors (D-F8-2, ex_sd); \'IM 2 with I = $3B\' is gw-im2; the typed checks start from a JS-booted machine (a warm start, as prog:) and not from power-on, so no boot-to-copyright trace is repeated here (that is fpga-trace-boot and the F7 units)');
   const mach = await buildBoardMachine({ ram: 'sdram' });
   const plants = {}; for (const [pl] of PLANTS) if (pl) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
   console.log('benches ' + [mach, ...Object.values(plants)].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
@@ -136,6 +155,13 @@ if (part === 'store') {
     else if (n.dump[259]) fail('store-n: a pair access while the store was being cleared (the no-access assertion)');
     else console.log('store: the fetch at $0D31 with HOME in chunk 0 clears all 256 bytes, sel, index and scratch (HDL and JS), and no pair access fell in the 256 clocks of the clear');
   }
+  const f = go(mach, 'store-f4', 'gw-store-f4');
+  if (f) {
+    if (exitCodeOf(f.result) !== 0) fail('store-f4: the compare did not match:\n' + f.result.text.split('\n').slice(0, 20).join('\n'));
+    const hdlStore = [...f.dump.subarray(0, 256)], js = jsStore('gw-store-f4');
+    if (JSON.stringify(hdlStore) !== JSON.stringify(js) || hdlStore.every((v) => v === 0)) fail('store-f4: with $F4 = 1 the fetch at $0D31 must not clear (H0 false): HDL ' + hdlStore.filter((v) => v).length + ' bytes not 0, JS ' + js.filter((v) => v).length);
+    else console.log('store: with $F4 = 1 the fetch at $0D31 is not a start-up (H0 false): the store keeps its 256 bytes on both sides');
+  }
   const p = go(planted, 'store-p', 'gw-store');
   if (p) { const left = [...p.dump.subarray(0, 256)].map((v, i) => [i, v]).filter(([, v]) => v); if (left.length === 1 && left[0][0] === 255) console.log('planted PLANT_GW_CLEAR254 (the clear stops at 254): found, byte 255 is $' + left[0][1].toString(16) + ' after the door'); else fail('planted PLANT_GW_CLEAR254 not found: bytes left ' + JSON.stringify(left.slice(0, 5))); }
 }
@@ -149,7 +175,7 @@ if (part === 'io') {
   makeRoms(); buildBoot();
   const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
-  const mach = await buildBoardMachine({ ram: 'sdram' }), planted = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_NOSNOOP' });
+  const mach = await buildBoardMachine({ ram: 'sdram' }), planted = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_NOSNOOP' }), plantXy = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_NOXY' });
   const go = (bench, tag) => {
     const js = traceCached('gw-io', 4, { stops: 'after' }), hdl = RUN + tag;
     const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
@@ -158,6 +184,8 @@ if (part === 'io') {
   };
   const r = go(mach, 'io');
   if (r) { if (exitCodeOf(r) !== 0) fail('io: gw-io 4 frames did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); else console.log('io: gw-io 4 frames (OUT (n),A, IN A,(n), OUT (C),r, IN r,(C), IN (C), OUT (C),0, INI, IND, OUTI, OUTD, INIR, OTIR, OTDR on $2F, $27 and $FE with B or A in $40-$7F and outside it; DD D3, FD DB; CB D3, ED D3; OUT at $4026) equal to the JS F8 fit: ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 160)); }
+  const px = go(plantXy, 'io-px');
+  if (px) { if (exitCodeOf(px) !== 0) console.log('planted PLANT_GW_NOXY (cb stays set after DD CB d op): found at row ' + px.row + ', kind ' + px.kind); else fail('planted PLANT_GW_NOXY not found'); }
   const p = go(planted, 'io-p');
   if (p) { if (exitCodeOf(p) !== 0 && p.kind === 'stop') console.log('planted PLANT_GW_NOSNOOP (the snoop off): found at row ' + p.row + ', kind ' + p.kind); else fail('planted PLANT_GW_NOSNOOP not found as kind stop (' + p.result + ' ' + p.kind + ')'); }
 }
@@ -169,15 +197,20 @@ if (part === 'doors') {
   const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
   const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
   const { GW_DOORS } = await import('../fpga/sim/trace/scenarios.mjs');
-  const SCEN = (id) => (['im2', 'im2-off', 'ret', 'ret3', 'home'].includes(id) ? { name: 'gw-' + id, frames: 2 } : { name: 'gw-door:' + id, frames: GW_DOORS[id].frames });
+  const DIRECT = ['im2', 'im2-off', 'ret', 'ret3', 'ret6', 'ret-f4', 'home', 'leave', 'leave31', 'tape', 'tape-b', 'tape-f4', 'tape-ff'];
+  const SCEN = (id) => (DIRECT.includes(id) ? { name: 'gw-' + id, frames: 2 } : { name: 'gw-door:' + id, frames: GW_DOORS[id].frames });
   makeRoms(); buildBoot();
   const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
   const PLANTS = [['PLANT_GW_RET_LATE', 'ret', 'the $3D00 door decided one row late'], ['PLANT_GW_HOMEIN', 'home', 'homeIn ignoring cmd_on'], ['PLANT_GW_PATCH3', 'fill', 'the patch\'s third byte wrong'],
-    ['PLANT_GW_IM2', 'im2', 'im2_hide never set'], ['PLANT_GW_ARM', 'tape-C', 'the arming letter compare off by one case (upper case does not arm)'], ['PLANT_GW_ATSIGN', 'fn', 'atSign taken from the fetch\'s own byte']];
-  const only = process.env.GW_DOORS ? process.env.GW_DOORS.split(',') : [...Object.keys(GW_DOORS), 'im2', 'im2-off', 'ret', 'ret3', 'home'];
+    ['PLANT_GW_LEAVE', 'leave', 'leave_err does not restore sel'], ['PLANT_GW_IM2', 'im2', 'im2_hide never set'], ['PLANT_GW_ARM', 'tape-C', 'the arming letter compare off by one case (upper case does not arm)'], ['PLANT_GW_ATSIGN', 'fn', 'atSign taken from the fetch\'s own byte']];
+  console.log('doors: not in F8 (decided at the mid review): cartridge and memory-slot terms of the door table (no cartridge in the HDL; slots are F9); a set with its own EXROM never opens the tape doors (D-F8-2); the interrupt between two name-copy steps (no storage part: a c: SAVE ends in J; becomes a test with a storage part). The typed doors start from a JS-booted machine (a warm start, as prog:); the cold boot with banks 5 and *FILL 40 typed is part 4(b)');
+  const GROUPS = { fill: ['fill', 'fill-f4', 'fill-b3', 'fill-err', 'fill-shown', 'put'], words: ['cat', 'erase', 'cat2', 'era2', 'cat-0', 'cat-b3', 'close', 'fn', 'open0', 'open1', 'open2'],
+    tape: ['tape-c', 'tape-t', 'tape-m', 'tape-w', 'tape-n', 'tape-C', 'tape-x', 'tape-1'], direct: DIRECT, plants: [] };
+  if (GROUP && !GROUPS[GROUP]) { console.error('doors group: ' + Object.keys(GROUPS).join(' | ')); process.exit(2); }
+  const only = process.env.GW_DOORS ? process.env.GW_DOORS.split(',') : GROUP ? GROUPS[GROUP] : [...Object.keys(GW_DOORS), ...DIRECT];
   const mach = await buildBoardMachine({ ram: 'sdram' });
-  const plants = {}; for (const [pl] of PLANTS) if (!process.env.GW_PLANTS || process.env.GW_PLANTS.split(',').includes(pl)) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const plants = {}; for (const [pl] of PLANTS) if (process.env.GW_PLANTS ? process.env.GW_PLANTS.split(',').includes(pl) : (!process.env.GW_DOORS && (!GROUP || GROUP === 'plants'))) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
   const { spawn } = await import('node:child_process');
   const run1 = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let o = ''; c.stdout.on('data', (x) => { o += x; if (o.length > 4000) o = o.slice(-2000); }); c.stderr.on('data', (x) => { o += x; if (o.length > 4000) o = o.slice(-2000); }); c.on('close', (st) => res({ status: st, out: o })); });
   const go = async (bench, tag, id) => {
@@ -188,7 +221,7 @@ if (part === 'doors') {
   };
   const JOBS = +(process.env.GW_JOBS ?? 3);
   const pool = async (items, fn) => { const out = new Array(items.length); let next = 0; await Promise.all(Array.from({ length: JOBS }, async () => { for (;;) { const i = next++; if (i >= items.length) return; out[i] = await fn(items[i]); } })); return out; };
-  const wantPlants = process.env.GW_PLANTS ? process.env.GW_PLANTS.split(',') : process.env.GW_DOORS ? [] : PLANTS.map((x) => x[0]);
+  const wantPlants = process.env.GW_PLANTS ? process.env.GW_PLANTS.split(',') : (process.env.GW_DOORS || (GROUP && GROUP !== 'plants')) ? [] : PLANTS.map((x) => x[0]);
   const traces = [...only.map((id) => ['base', id]), ...PLANTS.filter((x) => wantPlants.includes(x[0])).map(([pl, id]) => [pl, id])];
   for (const [k, id] of traces) { const sc = SCEN(id); traceCached(sc.name, sc.frames, { stops: 'after' }); }      // the JS traces first, one at a time (they share files)
   const res = await pool(traces, ([k, id]) => go(k === 'base' ? mach : plants[k], k === 'base' ? 'door-' + id : 'door-' + k.toLowerCase(), id));
@@ -199,7 +232,56 @@ if (part === 'doors') {
   });
 }
 
-if (['speed', 'classicx'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
+if (part === 'classicx') {
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { PROGRAMS } = await import('./programs/manifest.mjs'), { pathOf } = await import('./programs/files.mjs');
+  makeRoms(); buildBoot();
+  const e = PROGRAMS.find((p) => p.id === 'androids');
+  if (!e || !existsSync(pathOf(e))) { console.log('NOT RUN: program files missing (androids): node tests/programs/fetch.mjs'); process.exit(77); }
+  const RUN = ROOT + 'out/fpga/gw/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const mach = await buildBoardMachine({ ram: 'sdram' });
+  // androids 150 frames from its snapshot (with the pictures), int-mix 20 frames, the boot of 300+ frames from power-on with `*FILL 40` typed: banks 5, the HDL against the JS F8 fit (int-mix: against the stock JS machine: nothing of F8 answers)
+  const cases = [['androids', 'gw-prog:androids', 150, true, 'androids 150 frames from its snapshot, banks 5, rows and pictures'], ['im20', 'int-mix', 20, false, 'int-mix 20 frames, banks 5 (equal to the stock JS trace: nothing answers)'],
+    ['bootfill', 'gw-boot-fill', 380, true, 'power-on, boot with banks 5, ENTER and `*FILL 40` typed, the statement run: 380 frames, rows and pictures']];
+  for (const [tag, scen, frames, pic, what] of cases) {
+    const js = traceCached(scen, frames, pic ? { stops: 'after', frames: true } : { stops: 'after' }), hdl = RUN + 'cx-' + tag;
+    const b = spawnSync(mach.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, ...(pic ? ['--frames'] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); continue; }
+    let r; try { r = compare(js.prefix, hdl); } catch (x) { fail(tag + ': the compare could not run: ' + x.message); continue; }
+    if (tag === 'bootfill' && exitCodeOf(r) === 3 && /KNOWN STOP K1/.test(r.text) && r.frame >= 250) {
+      // the first key press of the typed line reaches the ROM's BIT 7,(HL) after a RET: JS and T80 differ in WZ there (K1, F3's known stop, documented: no program sees it), so the compare ends there, equal up to that row
+      console.log('classicx: ' + what + ': the whole power-on boot with banks 5 is equal up to row ' + r.row + ' (frame ' + r.frame + '), where the typed keys reach a K1 known stop (BIT 7,(HL) after a RET: T80 WZ); the typed *FILL 40 is compared by the warm starts of fpga-gw-doors-fill');
+      for (const x of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(hdl + '.' + x, { force: true });
+      continue;
+    }
+    if (exitCodeOf(r) !== 0) { fail(tag + ': ' + what + ' did not match:\n' + r.text.split('\n').slice(0, 40).join('\n')); continue; }
+    let pics = '';
+    if (pic) { const f = spawnSync('node', [ROOT + 'fpga/sim/trace/frames.mjs', js.prefix, hdl], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }); if (f.status !== 0) { fail(tag + ': the pictures differ (files kept ' + hdl + '*):\n' + (f.stdout + f.stderr).split('\n').slice(0, 20).join('\n')); continue; } pics = '; pictures ' + f.stdout.trim().split('\n')[0]; }
+    console.log('classicx: ' + what + ': ' + r.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 150) + pics);
+    for (const x of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(hdl + '.' + x, { force: true });
+  }
+}
+
+if (part === 'speed') {
+  // F8 4.5: the JS F8 fit running demos/gateway.tap (its last page: PAUSE 1, then 500 `*FILL 40` statements timed by FRAMES, in a FOR loop of separate lines). PAUSE 1 makes the program resume right after a
+  // frame interrupt, so the board and the simulator run the same T-states at the same video phase. The figure the board must print exactly (brief check 9); also T-states per statement for the note.
+  const { machine } = await import('./fpga-f8-fit.mjs'), { run, text, release } = await import('./commands-lib.mjs'), { programTape } = await import('../demos/basic-tape.mjs');
+  const tap = programTape({ file: 'gateway', name: 'gateway', code: false }), m = machine('classic-f8'); run(m, 200);
+  const err = m.tape.insert(tap); if (err) throw new Error(err);
+  const press = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); run(m, 6); release(m); run(m, 6); };
+  press([6, 3]); press([7, 1], [5, 0]); press([7, 1], [5, 0]); press([6, 0]);       // LOAD "" ENTER
+  let shown = null;
+  for (let i = 0; i < 60 && shown === null; i++) { run(m, 100); const mm = /(\d+) fills took (\d+) frames/.exec(text(m)); if (mm) shown = Number(mm[2]); }
+  if (shown === null) fail('the demo printed no frame count: ' + text(m)); else {
+    const T = 69888; console.log('speed: the demo\'s 500 *FILL 40 statements take ' + shown + ' frames on the JS F8 fit (' + (shown * T / 500).toFixed(0) + ' T-states a statement with its loop lines, ' + (shown * 20 / 500).toFixed(1) + ' ms each): the figure the board must print exactly (check 9)');
+    if (shown < 10 || shown > 5000) fail('implausible figure ' + shown); }
+}
+if (false) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
 console.log(part + ' ' + Math.round((Date.now() - t0) / 1000) + ' s');
 console.log(failed ? 'FAILED: ' + failed : 'PASS');
 process.exit(failed ? 1 : 0);

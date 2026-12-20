@@ -10,7 +10,7 @@ import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -357,10 +357,10 @@ function aySetup(m) {
 // last frame's end (the interrupt request of that frame is up and untaken: info.irq). The counting wraps are installed from the machine's creation, so the state at row 0 is complete.
 // 300 frames of boot, then the tape in the deck and the keys J, SYMBOL SHIFT + P twice, ENTER (LOAD ""), frames until the tape has played and been quiet, the tape ejected (EAR then reads its idle level).
 const PROG_BOOT = 300, PROG_KEYS_LEAD = 15, PROG_DOWN = 6, PROG_UP = 6, PROG_EXTRA = 50, PROG_START_T = 48, PROG_LOAD_CAP = 60000, PROG_NEVER = 600, PROG_QUIET_BETWEEN = 300, PROG_QUIET_AFTER_END = 100;
-function progSetup(id) {
+function progSetup(id, f8 = false) {
   const entry = PROGRAMS.find((p) => p.id === id); if (!entry) throw new Error('no program ' + id + ' in tests/programs/manifest.mjs');
   const bytes = loadProgram(entry);
-  const m = counted(createMachine({ homeRom, exRom }));
+  const m = counted(f8 ? f8Machine('classic-f8') : createMachine({ homeRom, exRom }));
   for (let i = 0; i < PROG_BOOT; i++) m.runFrame();
   const why = m.tape.insert(bytes); if (why) throw new Error('tape: ' + why);
   const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
@@ -380,7 +380,7 @@ function progSetup(id) {
   // sampling happens at the end of the instruction before, which the register load replaces), and the bench's load does not set T80's halt state. info.irq stays 0.
   for (let n = 0; ((m.bus.ticks - m.bus.frameStart) / 8 < PROG_START_T || m.cpu.state.halted) && m.bus.ticks < m.bus.frameStart + 200 * 8; n++) m.stepInstruction();
   if (m.cpu.state.halted) throw new Error('prog:' + id + ': the CPU is halted at the start of the trace');
-  registerScenario('prog:' + id, { fresh: false, irq: false, inputs: null });
+  registerScenario((f8 ? 'gw-prog:' : 'prog:') + id, { fresh: false, irq: false, inputs: null });
   return m;
 }
 
@@ -388,24 +388,29 @@ function progSetup(id) {
 // gw-regs (F8 part 1): the register pair and the command hardware's registers, with the accesses in the contended window (lines 40-231) because the pass repeats for 4 frames and each section has 0-3 padding
 // instructions before it (the arrival phase moves). Results go to $A000 up, one byte a read.
 function gwSetup(name) {
+  if (name.startsWith('gw-prog:')) return progSetup(name.slice(8), true);
   if (name.startsWith('gw-door:')) return gwDoorSetup(name.slice(8));
   const ln = existsSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url)) ? new Uint8Array(readFileSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url))) : null;
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
-  if (name === 'gw-ret' || name === 'gw-ret3' || name === 'gw-home') return gwRetProgram(m, name);
+  if (name === 'gw-leave' || name === 'gw-leave31') return gwLeaveProgram(m, name === 'gw-leave');
+  if (['gw-ret', 'gw-ret3', 'gw-ret6', 'gw-ret-f4', 'gw-home'].includes(name)) return gwRetProgram(m, name);
+  if (name.startsWith('gw-tape')) return gwTapeProgram(m, name);
+  if (name === 'gw-store-f4') return gwStoreProgram(m, true, true);
   if (name === 'gw-im2' || name === 'gw-im2-off') return gwIm2Program(m, name === 'gw-im2');
   if (name === 'gw-io') return gwIoProgram(m);
+  if (name === 'gw-boot-fill') return gwBootFill(m);
   if (name === 'gw-store' || name === 'gw-store-w') return gwStoreProgram(m, name === 'gw-store');
   throw new Error('unknown scenario ' + name);
 }
 // gw-store (F8 part 2): 256 writes through $34 from index 0 (byte 0 is the register s0, 1-255 the block RAM), scratch and sel set; then (gw-store) the start-up door's fetch at $0D31 with HOME in chunk 0
 // (the stock start-up's memory test is told, by A and DE, to look at $F000 only, which leaves the program where it is), after which the machine runs the ROM's start-up; gw-store-w just waits. The bench dumps the
 // store at the end of the run (--store-dump): every byte 0 after the door, the pattern before.
-function gwStoreProgram(m, jump) {
+function gwStoreProgram(m, jump, f4 = false) {
   const items = [Z.ldA(0x33), Z.outNA(0x27), Z.xorA, Z.outNA(0x2F), Z.ldA(0x34), Z.outNA(0x27), Z.ldBn(0), Z.ldHL(0x0001),
     'wl:', [0x7D], [0xC6, 0x07], [0x6F], Z.outNA(0x2F), { djnz: 'wl' },
     Z.ldA(2), Z.outNA(0x27), Z.ldA(0x5A), Z.outNA(0x2F), Z.ldA(0x34), Z.outNA(0x27),
-    ...(jump ? [Z.ldA(0xEF), Z.ldDE(0xF000), Z.jp(0x0D31)] : ['idle:', { jp: 'idle' }])];
+    ...(jump ? [...(f4 ? [Z.ldA(1), Z.outNA(0xF4)] : []), Z.ldA(0xEF), Z.ldDE(0xF000), Z.jp(0x0D31)] : ['idle:', { jp: 'idle' }])];
   const { bytes } = assemble(0x8000, items);
   poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
@@ -475,6 +480,9 @@ function gwIoProgram(m) {
   }
   // OTIR and OTDR on the pair with B small ($41 would run 65 steps: kept to the first: B = $42 down to 0 is 66 steps of which two are in the range; fine)
   forms.push([Z.ldHL(0x9200), Z.ldBC(0x422F), [0xED, 0xB3]], [Z.ldHL(0x92FF), Z.ldBC(0x4227), [0xED, 0xBB]], [Z.ldHL(0x9100), Z.ldBC(0x4A2F), [0xED, 0xBA]]);
+  // I1 (F8 mid review): the instruction after DD CB d op / FD CB d op is an ordinary one (T80 reads d and op without M1)
+  for (let rep = 0; rep < 8; rep++) forms.push([Z.ldA(0x5A), [0xDD, 0xCB, 0x05, 0xC6], [0xD3, 0x2F]], [Z.ldA(0x41), [0xFD, 0xCB, 0x01, 0x46], [0xDB, 0x2F], res()], [Z.ldBC(0x7F2F), Z.ldA(0x33), [0xDD, 0xCB, 0x05, 0xC6], [0xED, 0x79]],
+    [Z.ldA(0x5A), [0xDD, 0xCB, 0x05, 0xC6], [0xCB, 0xD3]], [Z.ldBC(0x412F), [0xFD, 0xCB, 0x01, 0x46], [0xED, 0x78], res()]);
   forms.push([Z.ldA(0x44), [0xDD, 0xD3, 0x2F]], [Z.ldA(0x44), [0xFD, 0xDB, 0x2F], res()], [Z.ldA(0x44), [0xDD, 0xD3, 0x27]],  // prefixed D3 / DB (DD, FD ignored)
     [[0xCB, 0xD3]], [[0xED, 0xD3]], [[0xCB, 0xDB]], [[0xED, 0xDB]],                                                        // not I/O
     [Z.ldA(0x55), { call: 'low' }], [Z.ldA(0x00), { call: 'low' }]);                                                     // D3 at $4026
@@ -508,6 +516,12 @@ export const GW_DOORS = {
   cat: { edit: '{CAT} "a"', frames: 60 },
   erase: { edit: '{ERASE} "a"', frames: 60 },
   'cat-0': { edit: '{CAT}', frames: 60 },
+  cat2: { edit: '{CAT} "a",1', frames: 60 },
+  era2: { edit: '{ERASE} "a",1', frames: 60 },
+  put: { lines: ['10 *PUT 1'], frames: 60 },
+  open0: { lines: ['10 {OPEN #}4,""'], frames: 60 },
+  'tape-w': { lines: ['10 {SAVE} "w:a"'], frames: 80 },
+  'tape-n': { lines: ['10 {SAVE} "n:a"'], frames: 80 },
   'cat-b3': { edit: '{CAT} "a"', frames: 60, banks: 3 },
   // the @ function door (door 8: FN_NOTE with atSign from the first data read after the fetch at $001B/$007B)
   fn: { edit: '{PRINT} @frames', frames: 60 },
@@ -557,7 +571,45 @@ function gwIm2Program(m, shown) {
 // gw-ret / gw-ret3 / gw-home (F8 part 3): a jump straight to the return door ($3D00) or a channel door ($3D03) with HOME in chunk 1: the fetch itself reads command bank 0 (the same-fetch rule), whatever the
 // bytes there then do; gw-home the same with command bank 1 already shown ($32 = 1): no door (H16 is false), the fetch reads bank 1's byte. 2 frames.
 function gwRetProgram(m, name) {
-  const { bytes } = assemble(0x8000, [...(name === 'gw-home' ? [Z.ldA(0x32), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F)] : []), Z.jp(name === 'gw-ret3' ? 0x3D03 : 0x3D00)]);
+  const { bytes } = assemble(0x8000, [...(name === 'gw-home' ? [Z.ldA(0x32), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F)] : name === 'gw-ret-f4' ? [Z.ldA(1), Z.outNA(0xF4)] : []), Z.jp(name === 'gw-ret3' ? 0x3D03 : name === 'gw-ret6' ? 0x3D06 : 0x3D00)]);
   poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// gw-leave / gw-leave31 (F8 mid review I2): the two ways out of a door that is still open (inside). sel = $55, SP set so that bank 0's tobank (the return door, $3D00 -> $2F00) shows bank 1 and returns to RAM
+// at $8100 with the door still open (saved = $55, sel now $32). gw-leave: sel = $77, ERR_SP at a word holding $8200, RST 8 with report byte $0B: TRAP opens nothing, the fetch at $0055 (ERROR_READ) leaves the
+// door (leave_err: bank off, sel back to $55), the stock handler returns through ERR_SP to $8200, where $27 (want $55) and $30 (the door number: 0) are read to $A000. gw-leave31: the same up to $8100, then
+// OUT ($27),$31; OUT ($2F),0 (the leave command with inside: sel back to $55); the same two reads.
+function gwLeaveProgram(m, viaError) {
+  const main = assemble(0x8000, [Z.di, Z.ldA(0x55), Z.outNA(0x27), Z.ldSP(0x9000), Z.jp(0x3D00)]).bytes;
+  const cont = viaError
+    ? assemble(0x8100, [Z.ldA(0x77), Z.outNA(0x27), Z.ldHL(0x9100), [0x22, 0x3D, 0x5C], Z.ldSP(0x9500), [0xCF, 0x0B]]).bytes
+    : assemble(0x8100, [Z.ldA(0x31), Z.outNA(0x27), Z.xorA, Z.outNA(0x2F), Z.jp(0x8200)]).bytes;
+  const after = assemble(0x8200, [Z.inAN(0x27), Z.ldNNA(0xA000), Z.ldA(0x30), Z.outNA(0x27), Z.inAN(0x2F), Z.ldNNA(0xA001), Z.ldA(0x32), Z.outNA(0x27), Z.inAN(0x2F), Z.ldNNA(0xA002), 'z:', { jp: 'z' }]).bytes;
+  poke(m, 0x8000, main); poke(m, 0x8100, cont); poke(m, 0x8200, after); poke(m, 0x9000, [0x01, 0x00, 0x00, 0x81]); poke(m, 0x9100, [0x00, 0x82]);
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// gw-tape* (F8 mid review I3): the tape door at W_TAPE ($0068) with its conditions: store byte 0 (s0) = 1, the EXROM selected ($FF bit 7) and chunk 0 on the EXROM ($F4 = 1), then JP $0068: door 5 opens (gw-tape);
+// -b: command bank 1 shown first (exrom_ok false by cmd_on); -f4: $F4 = 3 (not exactly 1); -ff: $FF bit 7 clear (no EXROM signal). 2 frames.
+function gwTapeProgram(m, name) {
+  const v = name.slice(8);
+  const { bytes } = assemble(0x8000, [Z.ldA(0x33), Z.outNA(0x27), Z.xorA, Z.outNA(0x2F), Z.ldA(0x34), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F),
+    ...(v === 'b' ? [Z.ldA(0x32), Z.outNA(0x27), Z.ldA(1), Z.outNA(0x2F)] : []),
+    Z.ldA(v === 'ff' ? 0x00 : 0x80), Z.outNA(0xFF), Z.ldA(v === 'f4' ? 3 : 1), Z.outNA(0xF4), Z.jp(0x0068)]);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// gw-boot-fill (F8 part 4(b), the mid review's I5): the F8 fit from power-on with the command banks (the bench's bs_banks = 5): the start-up door clears the store, nothing answers until a command runs; at frame 205
+// ENTER (past the copyright screen), then `*FILL 40` typed (6 frames down, 6 up a key) and ENTER, then the statement runs. The keys are the trace's input events.
+function gwBootFill(m) {
+  const events = new Map(); let f = 205;
+  const press = (names) => { const data = new Array(8).fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + 6, new Array(8).fill(0x1F)); f += 12; };
+  press(['ENTER']); f += 20;
+  for (const keys of keysFor('*FILL 40')) press(keys);
+  press(['ENTER']);
+  registerScenario('gw-boot-fill', { inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
   return m;
 }
