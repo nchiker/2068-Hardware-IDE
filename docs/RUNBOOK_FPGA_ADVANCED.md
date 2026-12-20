@@ -149,3 +149,4 @@ Plain words: what finished; the measured cells, block RAM and slack after each s
 
 ## Log
 (append: time, what happened, commits)
+- 2026-12-19 (clock of this session; runbook timeline not followed to the minute): orchestrator read the runbook and handoff. `git status` clean, level with origin/main. `openFPGALoader --detect`: GW2A(R)-18(C) found. `fpga-read.mjs --machine`: CLOCK OK (MACH 28.223910), SLIP 0, LOST 0, HD AS 44101 ACR 0900 UR 00 OV 00, build 976C8E20 (CRC read at idle, not frame 199). Owner approved Opus for the runbook roles in this session (A1, A2, S, brief and step reviews). Starting task 0, A1, S and P together.
