@@ -84,12 +84,12 @@ if (part === 'unit' || part === 'unit2') {
   const b = await bench(E2 ? 'engine2' : 'engine');
   console.log('bench ' + (b.built ? 'built' : 'up to date'));
   const OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/', GEN = E2 ? SUB2 : { kinds: KINDS };
-  const seed = 1, dir = ROOT + OUT + 'unit' + seed + '/';
+  const seed = +(process.env.E2SEED ?? 1), dir = ROOT + OUT + 'unit' + seed + '/';
   const seq = generate(seed, GEN);
   const ref = prep(dir, seq);
   const real = seq.cmds.filter((d) => d.cmd !== 0);
   // a second seed (mid-step review I7): the same sequence rules, model B (random stalls), run alongside the first seed's three models
-  const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(2, GEN), ref2 = prep(dir2, seq2);
+  const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(+(process.env.E2SEED2 ?? 2), GEN), ref2 = prep(dir2, seq2);
   const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
   const hands = [['full rows', fullRows(in2)], ['hand cases', handCases(in2)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });

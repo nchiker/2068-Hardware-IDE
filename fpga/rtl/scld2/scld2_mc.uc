@@ -13,6 +13,7 @@
 .flag STOCK 5
 .flag AODD 4
 .flag STOPPED 7
+.flag HIT 3
 .reg P14 13
 
 .routine r_entry
@@ -155,7 +156,9 @@ fend:  NOP ; RET
 .reg RY 3
 .reg FONE 12
 .reg CA 13
-flk:   MOV FONE, IMM 1
+flk:   CALL fvr                              # the box's cells are asked once first: with none covered, the fast loop below runs (HIT, FL3)
+       BF HIT, prow
+       MOV FONE, IMM 1
        MOV RY, TP
        ADD RY, Y
        MOV T, RH
@@ -240,6 +243,7 @@ rnx:   ADD RS, CONST COLS
        BT NZ, rrow
 rend:  NOP ; RET
 rlk:   MOV CW, CW ; LDCNT
+       BF HIT, rc
 rl2:   COVQ RA
        BT COV, rsk
        RWRF RA ; ADD RA, ONE ; BF LAST, rl2
@@ -406,7 +410,7 @@ nd:    BT C256, nd1 ; MOV CS, X<<c               # the 16-colour whole/pixel tes
        AND T, IMM 1
        BT NZ, pix
 nd1:   BT LOOK, lkj ; MOV CD, TX<<c ; LDFM
-       MOV E, LX<<c
+nd2:   MOV E, LX<<c
        ADD E, CD
        SUB E, IMM 1 ; LDLM                  # E = the destination's last unit offset (odd)
        MOV CV, E>>3
@@ -522,9 +526,16 @@ cend2: BT SCR, sct
 cend:  DONE
 cendx: BT SCR, sct
        DONE
-lkj:   JMP lk5                              # the page's stubs: BT reaches only its own 512-word page
-pxj:   JMP pxl
+lkj:   CALL cov2
+       BT HIT, lkh
+       JMP nd2
+lkh:   JMP lk5                              # the page's stubs: BT reaches only its own 512-word page
+pxj:   CALL cov2
+       BT HIT, pxh
+       JMP pix1
+pxh:   JMP pxl
 rlj:   MOV CW, CW ; LDCNT
+       BF HIT, rcl
        JMP rll
 # ---- the pixel path (16 colours, an odd start, end or length; no covered cell): source pixel, then destination read and merged write, 3 slots a pixel
 .reg ST 3
@@ -534,7 +545,7 @@ rlj:   MOV CW, CW ; LDCNT
 .reg RD1 12
 .reg OFS 2
 pix:   BT LOOK, pxj
-       MOV ST, IMM 1
+pix1:  MOV ST, IMM 1
        MOV OFS, IMM 0
        BF BACK, px0
        MOV ST, IMM -1
@@ -1064,4 +1075,113 @@ rll:   COVQ SP
 rks:   DECN ; ADD SP, CSTEP
        ADD DP, CSTEP ; BF CZ, rll
        JMP rrn
+.end
+
+# ---- LOOK with no covered cell in the copy's rectangles (kinds 2 and 5): the per-cell loops are slower than the stock pace, so the two rectangles (source and destination, absolute pixels, DOWN-adjusted) are asked once, a cell
+# a query, and a copy that touches no covered cell keeps the fast loops. HIT (FL3) is set when any cell is covered. cvr: the rectangle at column CPC and row CPR, LX wide and LY high. -----------------------------------
+.reg CX 4
+.reg CTX 5
+.reg CLX 7
+.reg CY 8
+.reg CTY 9
+.reg CLY 13
+.reg CPC 2
+.reg CPR 6
+.reg CCL 3
+.reg CNC 11
+.reg CNR 12
+.reg ONEC 2
+.routine r_cov2
+cov2:  MOV CPC, CX
+       MOV CPR, CY
+       BF DOWN, c2a
+       SUB CPR, CLY
+       ADD CPR, IMM 1
+c2a:   CALL cvr
+       BT HIT, c2x
+       MOV CPC, CTX
+       MOV CPR, CTY
+       BF DOWN, c2b
+       SUB CPR, CLY
+       ADD CPR, IMM 1
+c2b:   CALL cvr
+c2x:   RET
+.end
+.routine r_cvr
+cvr:   MOV CCL, F.CROW(CPR)
+       MOV CNR, CPR
+       ADD CNR, CLY
+       SUB CNR, IMM 1
+       MOV CNR, CNR>>3
+       SUB CNR, CPR>>3
+       ADD CNR, IMM 1
+       MOV CNC, CPC
+       ADD CNC, CLX
+       SUB CNC, IMM 1
+       MOV CNC, CNC>>3
+       SUB CNC, CPC>>3
+       ADD CNC, IMM 1
+       ADD CCL, CPC>>3
+       MOV ONEC, IMM 1
+cv1:   MOV CNC, CNC ; LDCNT
+cv2:   COVQ CCL ; ADD CCL, ONEC
+       BT COV, cvh
+       DECN ; BF LAST, cv2
+       ADD CCL, CONST COLS
+       SUB CCL, CNC
+       SUB CNR, ONEC
+       BT NZ, cv1
+       LDFL HIT
+       RET
+cvh:   MOV CNR, IMM -1
+       LDFL HIT
+       RET
+.end
+
+# ---- LOOK with no covered cell in the fill's box: the fill's registers are X 4, Y 5, W 6 (right edge), H 7 (lower edge), L 0, TP 1; r3, r11, r12, r13 are free here -------------------------------------------------
+.reg FX 4
+.reg FY 5
+.reg FW 6
+.reg FH 7
+.reg FL 0
+.reg FTP 1
+.reg VC 3
+.reg VN 11
+.reg VR 12
+.reg VO 13
+.routine r_fvr
+fvr:   MOV VO, FTP
+       ADD VO, FY
+       MOV VC, F.CROW(VO)
+       MOV VO, VO>>3
+       MOV VR, FTP
+       ADD VR, FH
+       SUB VR, IMM 1
+       MOV VR, VR>>3
+       SUB VR, VO
+       ADD VR, IMM 1
+       MOV VN, FW
+       ADD VN, FL
+       SUB VN, IMM 1
+       MOV VN, VN>>3
+       MOV VO, FX
+       ADD VO, FL
+       MOV VO, VO>>3
+       SUB VN, VO
+       ADD VN, IMM 1
+       ADD VC, VO
+       MOV VO, IMM 1
+fv1:   MOV VN, VN ; LDCNT
+fv2:   COVQ VC ; ADD VC, VO
+       BT COV, fvh
+       DECN ; BF LAST, fv2
+       ADD VC, CONST COLS
+       SUB VC, VN
+       SUB VR, VO
+       BT NZ, fv1
+       LDFL HIT
+       RET
+fvh:   MOV VR, IMM -1
+       LDFL HIT
+       RET
 .end
