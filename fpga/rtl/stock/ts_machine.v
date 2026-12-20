@@ -25,7 +25,7 @@ module ts_machine (
   // Outputs: the register read (mem_hit: sel is a mapper register), st0/st1 (slots 0 and 1 are stock: the doors' homeIn).
   input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1,
   // F9 part 2 (F-83): dma_on: the DMA exists; dma_go: one tick at phase 0 of R2 of the OUT that writes $01 to $F1 (decoded here from the pins; the JS device tick). Tie dma_on 0: no go is seen.
-  input  dma_on, output dma_go
+  input  dma_on, output dma_go, input dma_hv, input [11:0] dma_h, input dma_pause,            // F9 part 4: the hold (ts_contend) and the request's pause (ts_irq). Tie 0: no hold, no pause
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -47,7 +47,7 @@ module ts_machine (
   wire [15:0] a; wire [7:0] cpu_do;
   wire mreq_n, iorq_n, rd_n, wr_n, m1_n, rfsh_n, halt_n, intack_n;
   wire [2:0] ph; wire [7:0] lt; wire [8:0] line;
-  wire row_new, prev_io, cen_sched, io_wr_start;
+  wire row_new, prev_io, cen_sched, io_wr_start, fetch_clr;
   wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire [2:0] border; wire [13:0] vid_addr;
   wire exrom = ff[7];
 
@@ -67,7 +67,7 @@ module ts_machine (
   );
   wire elig; wire nodelay, nodelay1; wire fast_c;
   ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
-    .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .elig(elig),
+    .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .dma_go(dma_go), .dma_hv(dma_hv), .dma_h(dma_h), .elig(elig),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop)
@@ -84,7 +84,7 @@ module ts_machine (
 `endif
   ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
-  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .int_n(irq_int_n)
+  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .pause(dma_pause), .straddle_clr(fetch_clr), .int_n(irq_int_n)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_req(pl_req)
 `endif
@@ -168,6 +168,12 @@ module ts_machine (
 `else
   assign fast_c = map_r && !io_t1;
 `endif
+  // F9 (F-83): the first opcode fetch of an instruction clears the irq's straddle flag. pfx: 0 = the next fetch starts an instruction, 1 = after ED or CB (the operation byte), 2 = after DD or FD (a prefix chain or the opcode)
+  reg [1:0] pfx = 2'd0;
+  wire [7:0] fb = di_hdl;
+  wire is_edcb = fb == 8'hED || fb == 8'hCB, is_xy = fb == 8'hDD || fb == 8'hFD;
+  assign fetch_clr = fetch_take && pfx == 2'd0;
+  always @(posedge clk) if (rst) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);
   assign dma_go = dma_on && gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'hF1 && cpu_do == 8'h01;
   wire mp_w = mem_on && gw_on && io_wr && io_addr == 8'h2F;
   ts_mapper u_map (.clk(clk), .clr(rst || mem_clr), .on(mem_on), .sel(mem_sel), .w(mp_w), .wd(cpu_do), .ra(a[15:13]), .row_io(!iorq_n), .q(mem_q), .hit(mem_hit),

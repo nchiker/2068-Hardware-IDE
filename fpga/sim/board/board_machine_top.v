@@ -85,14 +85,14 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
 `endif
   wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   wire [2:0] ph = dbg_phase;
-  wire dma_go; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
+  wire dma_go, dma_hv, dma_pause; wire [11:0] dma_h; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
   wire gw_ov_on, gw_ov_open, gw_pat_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] ov_page, di_take, f4_o, ff_o; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door; wire [7:0] g_bank;
   wire ready_m;   // the machine waits for the SDRAM's power-up (the board holds it in reset until ready_m; here its tick is gated)
   ts_machine u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
-    .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go),
+    .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
@@ -102,8 +102,8 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
     .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
   ts_gateway u_gw(.clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .sel_o(g_sel), .forget(g_forget),
-    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy());
+    .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m), .sel_o(g_sel), .forget(g_forget),
+    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause));
   // a power-on reset of the SDRAM side for the bench (the board's comes from the run register)
   reg [3:0] pu = 4'd0; always @(posedge clk_sd) if (pu != 4'hF) pu <= pu + 4'd1;
   wire rst_sd_n = (pu == 4'hF);

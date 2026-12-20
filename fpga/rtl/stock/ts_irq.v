@@ -10,22 +10,26 @@ module ts_irq (
   input  clk, input tick, input rst,
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  ff6, input intack_n,
+  input  pause, input straddle_clr,                // F9 (F-83): pause: a DMA go's stall window (the JS stall's T-states do not count toward the request's 32); straddle_clr: the first opcode fetch of an instruction. Tie 0: stock (the count clears at T 32)
   output int_n
 `ifdef TRACE_BENCH
   , input pl_en, input pl_req                   // bench only: a snapshot starts with the request as the JS machine holds it
 `endif
 );
-  reg req;
+  reg req, straddle; reg [4:0] cnt;                 // F9: the T-states counted since the request rose (the 32nd clears it); straddle: set when it rises, cleared by the next instruction's first fetch
   wire set_point   = (ph == 3'd6) && (lt == 8'd223) && (line == 9'd261);
-  wire clear_point = (ph == 3'd6) && (lt == 8'd31) && (line == 9'd0);
+  wire ev = (ph == 3'd6);                                   // one count event a T-state
+  wire skip = pause && straddle;                           // a T-state of the JS stall of the instruction in which the request rose
   always @(posedge clk) begin
-    if (rst) req <= 1'b0;
+    if (rst) begin req <= 1'b0; cnt <= 5'd0; straddle <= 1'b0; end
 `ifdef TRACE_BENCH
-    else if (pl_en) req <= pl_req;
+    else if (pl_en) begin req <= pl_req; cnt <= 5'd0; straddle <= pl_req; end
 `endif
     else if (tick) begin
-      if (set_point) req <= !ff6;
-      else if (clear_point || !intack_n) req <= 1'b0;
+      if (straddle_clr) straddle <= 1'b0;
+      if (set_point) begin req <= !ff6; cnt <= 5'd0; straddle <= !ff6; end
+      else if (!intack_n) req <= 1'b0;
+      else if (req && ev && !skip) begin cnt <= cnt + 5'd1; if (cnt == 5'd31) req <= 1'b0; end
     end
   end
   assign int_n = !req;

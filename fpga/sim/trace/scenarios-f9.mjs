@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { tapCode } from '../../../tests/lib.mjs';
 
-export const F9_SCENARIOS = ['f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
+export const F9_SCENARIOS = ['f9-dma-int', 'f9-dma-int2', 'f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
 
 export function f9Setup(name, H) {
   const { f9Machine, Z, assemble, poke, setState, counted } = H;
@@ -17,6 +17,7 @@ export function f9Setup(name, H) {
   if (name === 'f9-banks') return banksProgram(m, H);
   const slotM = /^f9-slot([0-7])$/.exec(name);
   const at = slotM && +slotM[1] === 4 ? 0xE000 : 0x8000;
+  if (name === 'f9-dma-int' || name === 'f9-dma-int2') return dmaIntProgram(m, H, name);
   if (name === 'f9-dma-go') return dmaGoProgram(m, H);
   if (name === 'f9-dma-regs') return dmaRegsProgram(m, H);
   if (name === 'f9-door16' || name === 'f9-tape0') return doorProgram(m, name, H);
@@ -236,6 +237,19 @@ function dmaGoProgram(m, H) {
   });
   items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (const b of [4, 0x5A, 0, 0, 0, ...le3(0xE000), ...le3(300), 0]) items.push(...wr(b));      // a fill of 300 bytes with $5A
   items.push(...setReg(0xF1, 1), ...getReg(0xF1, res), 'idle:', { jp: 'idle' });
+  poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// f9-dma-int / f9-dma-int2 (F9 part 4): goes of 4,096 bytes (place 0 $C000 to $E000) over many frames. int: interrupts enabled (IM 1), the request must last as machine.js keeps it when a go's stall crosses the frame end, and be taken after the go.
+// int2: DI, a go, EI in the next instruction, a few NOPs, so that the request rose during the go's instruction is taken or lost as JS has it (a go in a later instruction does not extend it).
+function dmaIntProgram(m, H, name) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H);
+  const le3 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+  const items = [...setReg(0xF2, 0), ...sel(0xF3)]; for (const b of [0, ...le3(0xC000), 0, ...le3(0xE000), ...le3(name === 'f9-dma-int' ? 4096 : 700), 0]) items.push(...wr(b));
+  items.push('loop:');
+  if (name === 'f9-dma-int') items.push(Z.ei, ...setReg(0xF1, 1), { jp: 'loop' });
+  else items.push(Z.di, ...setReg(0xF1, 1), Z.ei, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, ...setReg(0xF1, 1), Z.di, { jp: 'loop' });
   poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }

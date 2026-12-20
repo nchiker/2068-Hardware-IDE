@@ -55,11 +55,11 @@ if (part === 'slots') {
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
   // [define, scenario, what, bench options, the compare kinds that count as found] (F9 mid review: a plant found under another kind may be found for another reason)
   const PLANTS = [['PLANT_MEM_PROT', 'f9-slot5', 'protect ignored', [], ['din', 'ram']], ['PLANT_MEM_FASTC', 'f9-contend', 'fast_c ignored (a mapped chunk is waited for)', [], ['stop']], ['PLANT_MEM_FASTALL', 'f9-contend', 'fast_c masks the I/O cycle\'s T1 too', [], ['stop']],
-    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', [], ['din']], ['PLANT_F9_H16ST0', 'f9-door16', 'H16 ignores slot 0 (the $3D00 door fires with chunk 0 mapped)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_F9_EXROMST0', 'f9-tape0', 'exromHas ignores slot 0 (the tape door fires)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_DMA_ORDER', 'f9-dma-regs', 'error 2 reported where error 1 is due (the checks\' order swapped)', [], ['din']], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123'], ['din']]];
+    ['PLANT_MEM_HIKEEP', 'f9-slot3', 'the waiting high byte not cleared by a low write', [], ['din']], ['PLANT_F9_H16ST0', 'f9-door16', 'H16 ignores slot 0 (the $3D00 door fires with chunk 0 mapped)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_F9_EXROMST0', 'f9-tape0', 'exromHas ignores slot 0 (the tape door fires)', [], ['din', 'stop', 'ram', 'int']], ['PLANT_HOLD_SHORT', 'f9-dma-go', 'the hold one T-state short', ['--replay', 'none'], ['stop']], ['PLANT_HOLD_NOPAUSE', 'f9-dma-int', 'the request not paused during the stall', ['--replay', 'none'], ['int']], ['PLANT_DMA_ORDER', 'f9-dma-regs', 'error 2 reported where error 1 is due (the checks\' order swapped)', [], ['din']], ['', 'f9-slot3', 'a bank-3 byte flipped in the model (the first read of bank 3 at $0123)', ['--plant-mem', '606123'], ['din']]];
   const FRAMES = { 'f9-banks': 7 };
   const tb = Date.now();
   const mach = await buildBoardMachine({ ram: 'sdram' });
-  const plantGroup = (pl) => (pl.startsWith('PLANT_DMA') ? 'dma' : 'plants'), inGroup = (pl) => GROUP === 'all' || plantGroup(pl) === GROUP;
+  const plantGroup = (pl) => (pl.startsWith('PLANT_DMA') ? 'dma' : pl.startsWith('PLANT_HOLD') ? 'hold' : 'plants'), inGroup = (pl) => GROUP === 'all' || plantGroup(pl) === GROUP;
   const plants = {}; for (const [pl] of PLANTS) if (pl && inGroup(pl)) plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
   console.log('benches ' + [mach, ...Object.values(plants)].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const go = (bench, tag, scenario, extra, mem = 1) => {
@@ -69,10 +69,12 @@ if (part === 'slots') {
     try { return compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
   };
   const expectMatch = (tag, r) => { if (!r) return false; if (exitCodeOf(r) !== 0) { fail(tag + ': the compare did not match:\n' + r.text.split('\n').slice(0, 30).join('\n')); return false; } console.log(tag + ': ' + (r.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.text.split('\n')[0]).slice(0, 200)); return true; };
-  const GROUPS = { lo: ['f9-slot0', 'f9-slot1', 'f9-slot2', 'f9-slot3'], hi: ['f9-slot4', 'f9-slot5', 'f9-slot6', 'f9-slot7'], misc: ['f9-regs', 'f9-cmd', 'f9-contend', 'f9-door16', 'f9-tape0'], banks: ['f9-banks'], dma: ['f9-dma-regs'], plants: [] };
+  const GROUPS = { lo: ['f9-slot0', 'f9-slot1', 'f9-slot2', 'f9-slot3'], hi: ['f9-slot4', 'f9-slot5', 'f9-slot6', 'f9-slot7'], misc: ['f9-regs', 'f9-cmd', 'f9-contend', 'f9-door16', 'f9-tape0'], banks: ['f9-banks'], dma: ['f9-dma-regs'], hold: ['f9-dma-go', 'f9-dma-int', 'f9-dma-int2'], plants: [] };
   const want = GROUP === 'all' ? Object.keys(GROUPS) : [GROUP];
   if (want.some((g) => !GROUPS[g])) { console.error('usage: node tests/fpga-mem.mjs slots <' + Object.keys(GROUPS).join('|') + '>'); process.exit(2); }
-  for (const g of want) for (const sc of GROUPS[g]) expectMatch(sc + ' (' + (FRAMES[sc] ?? 4) + ' frames, the JS F9 fit)', go(mach, sc, sc, []));
+  // the hold group (part 4a, before the movers): every row and record equal (the hold, the request's pause, the straddle), only the end RAM differs (nothing is copied yet): kind ram at the end
+  const holdOnly = (tag, r) => { if (!r) return; if (exitCodeOf(r) === 0) console.log(tag + ': MATCH (the end RAM too)'); else if (r.kind === 'ram') console.log(tag + ': rows and records equal; only the end RAM differs (the movers are not built)'); else fail(tag + ': ' + r.kind + ' difference at row ' + r.row + ':\n' + r.text.split('\n').slice(0, 24).join('\n')); };
+  for (const g of want) for (const sc of GROUPS[g]) (g === 'hold' ? holdOnly : expectMatch)(sc + ' (' + (FRAMES[sc] ?? 4) + ' frames, the JS F9 fit' + (g === 'hold' ? ', the HDL request' : '') + ')', go(mach, sc, sc, g === 'hold' ? ['--replay', 'none'] : []));
   // F8's scenario on the F9 build with the memory part off (bs_mem = 0): the register pair still answers as the F8 fit says
   if (want.includes('misc')) expectMatch('gw-regs 4 frames with bs_mem = 0 (the F8 fit)', go(mach, 'gw-regs-off', 'gw-regs', [], 0));
   for (const [pl, sc, what, more, kinds] of PLANTS) {
@@ -80,6 +82,7 @@ if (part === 'slots') {
     const r = go(pl ? plants[pl] : mach, 'plant-' + (pl || 'bank3byte').toLowerCase(), sc, more);
     const hit = r && exitCodeOf(r) !== 0 && kinds.includes(r.kind);
     console.log('planted ' + (pl || 'bank-3 byte') + ' (' + what + '; ' + sc + '): ' + (hit ? 'found at row ' + r.row + ', kind ' + r.kind : 'NOT FOUND' + (r && exitCodeOf(r) !== 0 ? ' (a difference of kind ' + r.kind + ' at row ' + r.row + ', wanted ' + kinds.join(' or ') + ')' : '')));
+    if (!hit && r) console.log(r.text.split('\n').slice(0, 2).join(' | ').slice(0, 300));
     if (!hit) fail('planted ' + (pl || 'bank-3 byte') + ' was not found');
   }
 }

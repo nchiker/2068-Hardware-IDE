@@ -1263,3 +1263,4 @@ In the agreed order: the keyboard
 drawing; design the one register port pair all new hardware will share (see `IDEAS_SPECNEXT.md`); phase 7,
 paged memory expansion and save states.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.
+- F9 part 4a (2026-12-20): the hold (`ts_contend`), the request's pause and straddle (`ts_irq`, `fetch_clr` in `ts_machine`), H from the front (`ts_dma`); `fpga-dma-hold` equals the JS F9 fit row for row and record for record with the HDL's own request (f9-dma-go, f9-dma-int, f9-dma-int2); planted: hold one short (stop), no pause (int). The movers (4b) are not built: plan in `fpga/F9_MOVERS_PLAN.md`.

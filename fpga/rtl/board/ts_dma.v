@@ -8,11 +8,13 @@
 // FPGA: about 150 flops, one 25-bit adder, a 4-bit index incrementer, a 16-bit go counter; no RAM. (Not designed beyond this file and its Gowin trial: fpga/figures/f9-memory-dma.md.)
 module ts_dma (
   input  clk, input clr, input on,
+  input  [2:0] ph, input tick,
   input  [7:0] sel, input w, input [7:0] wd, input go, input io_rd_start, input io_rd_take, input is2F,
   output [7:0] q, output hit,
   // the report and part 4
   output reg [15:0] n_go, output [23:0] left_o, output [7:0] err_o,
-  output busy
+  output busy,
+  output reg hv, output reg [11:0] h, output pause                      // the hold: hv = this go moves something, h = H = ceil(n / 2) T-states; pause = the JS stall window (one level, read at phase 6 of each T-state)
 );
   reg [7:0] d [0:11];                                     // descriptor bytes 0-11 (flip-flops; the index selects by a multiplexer)
   reg [1:0] err; reg [23:0] left; reg more; reg [3:0] index; reg [7:0] rd_q;
@@ -52,19 +54,27 @@ module ts_dma (
   wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : 25'h1C0000;
   // ---- the sequencer
   localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
-  reg [3:0] st; reg e2, e1;
+  reg [3:0] st; reg e2, e1; reg pw; reg [11:0] pc;
+`ifdef PLANT_HOLD_NOPAUSE
+  assign pause = 1'b0;                                    // planted fault (bench only): the request is not paused (it ends one T-state per held T-state too early)
+`else
+  assign pause = pw;
+`endif
+  // H of a piece of x bytes: n = min(x, 4096), H = ceil(n / 2) (core/dma.js: the stall is ceil((start + 4n) / 8) * 8 - start ticks, start a multiple of 8)
+  function [11:0] hof(input [23:0] x); hof = (x[23:12] != 12'd0) ? 12'd2048 : ({1'b0, x[11:1]} + {11'd0, x[0]}); endfunction
   assign busy = st != S_IDLE;
   wire [23:0] n_move = (left[23:12] != 12'd0) ? 24'd4096 : left;                              // min(left, 4096)
   always @(posedge clk) begin
     if (io_rd_start && on && is2F && sel == 8'hF3) rd_q <= cur;
     if (clr) begin
       for (i = 0; i < 12; i = i + 1) d[i] <= 8'd0;
-      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0;
+      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0; hv <= 1'b0; h <= 12'd0; pw <= 1'b0; pc <= 12'd0;
     end else begin
+      if (tick && ph == 3'd6 && pw) begin pc <= pc + 12'd1; if (pc + 12'd1 == h) pw <= 1'b0; end
       if (on && io_rd_take && is2F && sel == 8'hF3) index <= index + 4'd1;
       // ---- writes (R3 of an OUT through the pair)
       if (w && on) begin
-        if (sel == 8'hF1 && wd == 8'd0) begin more <= 1'b0; left <= 24'd0; err <= 2'd0; st <= S_IDLE; end       // stop: abandon, status 0, error byte 0
+        if (sel == 8'hF1 && wd == 8'd0) begin more <= 1'b0; left <= 24'd0; err <= 2'd0; st <= S_IDLE; hv <= 1'b0; pw <= 1'b0; end       // stop: abandon, status 0, error byte 0
         if (sel == 8'hF2) index <= wd[3:0];
         if (sel == 8'hF3) begin
           if (index < 4'd12) begin d[index] <= wd; more <= 1'b0; left <= 24'd0; end
@@ -74,9 +84,9 @@ module ts_dma (
       // ---- the sequencer
       case (st)
         S_IDLE: if (go && on) begin
-          n_go <= n_go + 16'd1;
+          n_go <= n_go + 16'd1; hv <= 1'b0; pw <= 1'b0;
           if (!more) begin st <= S_E1; end                                                    // a new transfer: the checks, in order
-          else if (left != 24'd0) begin st <= S_L; end                                        // a transfer goes on
+          else if (left != 24'd0) begin st <= S_L; hv <= 1'b1; h <= hof(left); pw <= 1'b1; pc <= 12'd0; end                                        // a transfer goes on
         end
         S_E1: begin
           e1 <= e1_pre; e2 <= 1'b0;
@@ -104,7 +114,7 @@ module ts_dma (
           err <= e1 ? 2'd1 : e2 ? 2'd2 : 2'd0;
           left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
 `endif
-          if (!(e1 || e2) && length != 24'd0) st <= S_L; else st <= S_IDLE;                   // length 0: nothing to move, no hold
+          if (!(e1 || e2) && length != 24'd0) begin st <= S_L; hv <= 1'b1; h <= hof(length); pw <= 1'b1; pc <= 12'd0; end else st <= S_IDLE;                   // length 0: nothing to move, no hold
         end
         S_L: begin ra <= {1'b0, left}; rb <= {1'b0, n_move}; sub <= 1'b1; st <= S_L2; end      // left - n
         S_L2: begin
