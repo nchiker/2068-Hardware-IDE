@@ -1245,3 +1245,4 @@ In the agreed order: the keyboard
 drawing; design the one register port pair all new hardware will share (see `IDEAS_SPECNEXT.md`); phase 7,
 paged memory expansion and save states.
 Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pushed to GitHub.
+- **F7 parts 0-1: SD pins and the SPI master (2026-12-19, builder).** Part 0: the SD pins CS 81, MOSI 82, SCK 83, MISO 84 read from NextNano's `.cst` (C); Sipeed's schematic not reached (U), in `fpga/figures/f7-rom-sets.md`. Part 1: `ts_spi` (mode 0, 32 and 576 clocks a byte), `fpga/sim/spi/sd_card_model.h` (bit-level SPI card) and bench; unit `fpga-spi` (36 checks, 3 planted faults found).

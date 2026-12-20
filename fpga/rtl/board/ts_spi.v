@@ -1,0 +1,40 @@
+// Ours (F7 part 1), MIT. SPI-mode SD master, F7_BRIEF.md 2.3 (F-61). Mode 0 (SCK idles low, MOSI changes on falling edges, MISO taken on rising edges), MSB first, 8 bits a transfer, all in clk_mach.
+// Half period 2 clocks when fast (SCK 7.056 MHz), 36 clocks when slow (392 kHz): a transfer is 32 or 576 clocks, BUSY high from the write's clock to the end.
+// Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
+module ts_spi (
+  input clk, input rst,
+  input data_wr, input ctl_wr, input [7:0] wdata,
+  output reg [7:0] rdata, output reg busy, output reg cs, output reg fast,
+  output reg spi_sck, output reg spi_mosi, output spi_cs_n, input spi_miso
+);
+  reg miso_r;                                  // one input register, no enable, no reset (2.3)
+  always @(posedge clk) miso_r <= spi_miso;
+  assign spi_cs_n = ~cs;
+  reg [7:0] sh, rx;
+  reg [5:0] cnt;                               // clocks left in the half period
+  reg [3:0] hp;                                // half period 0-15 (even: SCK low, odd: SCK high)
+  wire [5:0] half = fast ? 6'd1 : 6'd35;       // HALF - 1
+  wire last = (cnt == 6'd0);
+  wire [7:0] rx_n = {rx[6:0], miso_r};
+  initial begin busy = 0; cs = 0; fast = 0; spi_sck = 0; spi_mosi = 1; rdata = 8'hFF; rx = 0; sh = 0; cnt = 0; hp = 0; end
+  always @(posedge clk) begin
+    if (rst) begin
+      busy <= 0; cs <= 0; fast <= 0; spi_sck <= 0; spi_mosi <= 1;
+    end else if (!busy) begin
+      if (ctl_wr) begin cs <= wdata[0]; fast <= wdata[1]; end
+      if (data_wr) begin
+        sh <= wdata; spi_mosi <= wdata[7]; busy <= 1; cnt <= half; hp <= 0;
+      end
+    end else if (!last) begin
+      cnt <= cnt - 6'd1;
+    end else begin                             // the last clock of a half period
+      cnt <= half; hp <= hp + 4'd1;
+      if (!hp[0]) spi_sck <= 1;                // a low half ends: rising edge
+      else begin                               // a high half ends: sample, falling edge, next bit
+        rx <= rx_n; spi_sck <= 0;
+        sh <= {sh[6:0], 1'b1}; spi_mosi <= sh[6];
+        if (hp == 4'd15) begin busy <= 0; spi_mosi <= 1; rdata <= rx_n; end
+      end
+    end
+  end
+endmodule
