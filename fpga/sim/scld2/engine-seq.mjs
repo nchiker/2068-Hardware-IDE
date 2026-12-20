@@ -267,6 +267,12 @@ export function handCases(only = null) {                 // only: a filter (mode
   if (!only || only(3, 1)) { b.setMode(3); b.setSet(1); b.command(1, { cmd: 1, mode: 3, set: 1, win: 0, drawn: 0, hand: 'reset colours' }); b.W(REG.pindex, 27); b.R(REG.pdata); b.W(REG.pindex, 30); b.R(REG.pdata); b.setSet(0); }
   b.setMode(2); box(0, 0, 64, 64); b.W(REG.command, 0, 12); b.R(REG.command, 3000); b.R(REG.command, 12);
   box(0, 0, 64, 64); b.W(REG.mode, 2, 2000); b.gapNext(MODE_GAP); b.R(REG.command); box(8, 8, 16, 16);
+  // Engine 2 mid review (fpga/ENGINE2_MID_REVIEW.md B1, I4): aligned boxes whose clip is empty with a negative width or height after clipping (no record may be written), and a copy shifted
+  // 6 bytes right within one row over a striped source (an ascending funnel is not overlap-safe there, so a copy that ignores its direction fails it)
+  box(264, 0, 8, 8); box(0, -16, 8, 8); box(16, 16, -8, 8);
+  const cmd = (c, prm) => { const p = new Uint8Array(16); for (const [at, v] of prm) p[at] = v; b.params(0, Array.from(p)); b.command(c, { cmd: c, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: 'hand' }); };
+  for (const [x, w] of [[1, 2], [5, 1], [9, 3], [15, 2], [22, 4], [30, 1], [35, 3]]) cmd(4, [[0, x], [4, w], [6, 2], [15, 1]]);
+  cmd(5, [[4, 40], [6, 2], [8, 6]]);
   return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
 }
 

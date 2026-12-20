@@ -4,6 +4,8 @@ Written 2026-12-20 by an Opus designer (owner approved Opus for the runbook role
 
 **Amended 2026-12-20 by F-86 (fresh Opus decider, stuck page `fpga/stuck/ENGINE2-1.md`).** M1 stopped on its limits (skeleton 1,060 against 1,000; `scld2_mc_alu` over its limit). The skeleton is **accepted as built, no ALU cut**, and M2 runs. The 1,200 line is kept as the **reported** line (met, or missed by N) and is no longer the stop; the stops of M2 and M3 are now the "no hardware added" checks against the measured M1 figure and F-67's 1,500 (sections 8 and 10). The mid review also projects the program words of the whole engine (section 13). Changed text is marked "(F-86)".
 
+**Amended 2026-12-20 by F-87 (the mid review after M2, `fpga/ENGINE2_MID_REVIEW.md`).** The M2 program is 327 words for about a third of the work. The present engine projects to about 700 to 1,000 words and the whole engine to about 870 to 1,320 (I). So **the program ROM becomes 1,024 words in 2 block RAMs**, with a format that reaches 2,048 without another change (4.1, 4.2). M3 splits into **M3a** (the format change, measured) and **M3b** (the program) (section 8). Changed text is marked "(F-87)".
+
 Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic on V or documented figures; **I** our choice or an estimate; **U** unknown. By F-66, nothing marked I is a claim that anything fits. The reference is `core/scld2.js` (**JS**). It is never changed and never the side under test.
 
 ## 0. Rules for this step
@@ -25,7 +27,7 @@ Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic 
 
 The new core is `scld2_mc` ("mc": microcoded). It has exactly the ports of today's `scld2_engine`, so the front, the bench top, the C++ bench and the wrapper see no change. It does what the present core does: commands 1, 2, 4, 5, 7, 8 as section 3 of `fpga/ENGINE_BRIEF.md` defines them, with the same tallies, records, cursor bytes, answers and pacing.
 
-**Not built:** commands 3, 6, 9, 10, 11 and the questions. They become program words in a later step. Any hardware they need is a design question then. Also not built: the watch, the colour operations, windows' covered-map recompute (part K), the record RAM and its clear (part C), the SDRAM controller and its crossing (F12), the display, sprites, palette, the register pair and CPU wait, anything on the board. Also not built: a slimmer front. Fable's 250 to 350 for a front read through the register file is a later item, not this step.
+**Not built:** commands 3, 6, 9, 10, 11 and the questions. They become program words in a later step. Any hardware they need is a design question then. (F-87: JS has no command 9; the list is 3, 6, 10, 11 and the questions `$80` to `$82`, since `$83`/`$84` are sprite logic. The hardware they lack is listed in `ENGINE2_MID_REVIEW.md` I3.) Also not built: the watch, the colour operations, windows' covered-map recompute (part K), the record RAM and its clear (part C), the SDRAM controller and its crossing (F12), the display, sprites, palette, the register pair and CPU wait, anything on the board. Also not built: a slimmer front. Fable's 250 to 350 for a front read through the register file is a later item, not this step.
 
 ## 2. The decisions in short
 **F-79 (sizing rule, part 2, amends F-66).** Every brief for new hardware gives a parts list per module: its adders with widths, its registers, its RAMs and its states. Each module gets a cell limit, and the step gets a skeleton total. The builder builds the skeleton alone in Gowin before writing the rest. A module over its limit, or the skeleton over its total, stops the builder at that boundary. Estimates are made per part of the parts list, never per function. This brief is the first written that way (section 3).
@@ -54,7 +56,7 @@ Cells are Gowin synthesis own cells from the per-module report: LUT + ALU + 6 x 
 |---|---|---|---|---|---|---|---|
 | `scld2_mc` (top: wiring, `run`, the go/latch of `view_left/top`, `ans_clr`, `w_idx` mux, `ans` assembly, the act and op decode) | none | run 1, VL 5, VT 5 | none | none | 10 to 25 | 20 to 50 (with the decode, about 30) | **60** |
 | `scld2_mc_seq` (sequencer) | PC + 1 (9) | PC 9, return stack 2 x 9, pointer 1, valid 1 | none | none (the microinstruction is the state) | 70 to 100 | 70 to 100 | **130** |
-| `scld2_mc_rom` (program store) | none | the block RAM's output | **1 block RAM**, 512 x 36 | none | 0 | 0 | **10, exactly 1 block RAM** |
+| `scld2_mc_rom` (program store) | none | the block RAM's output | **1 block RAM**, 512 x 36 (**F-87: 2 block RAMs, 1,024 x 36, from M3a**) | none | 0 | 0 | **10, exactly 1 block RAM (F-87: exactly 2 from M3a)** |
 | `scld2_mc_alu` (register file, B operand, FUNC, CONST, BYTE, adder, result mux, flags) | one add/subtract (20) | Z 1, N 1, FL 8 | register file 16 x 20 with 2 read ports: 10 RAM16 (60 cells) | none | 180 to 250 | 280 to 360 (RF 60, adder 20, result mux 40, B mux 60, FUNC 90, CONST 20, BYTE 10, flags 15) | **420** |
 | `scld2_mc_mem` (memory interface, loop counter, slots) | CNT down-count (16) | CNT 16, FIRSTF 1, OUTST 1, phase 2, SLC 3, slot_r 10 | none | auto-read: 3 (idle, read, write) | 60 to 90 | 60 to 90 | **110** |
 | `scld2_mc_data` (data unit) | slot rule (4-bit sum) | SW0 32, SW1 32, R 2, FM 8, LM 8, SNIB 4, FCOL 8, PFL 6, FREC 18, REC 18, CV 1, DIRTY 1, rpend 1 | none | none | 300 to 380 | 330 to 400 | **460** |
@@ -74,7 +76,7 @@ The module limits add up to more than 1,000 on purpose: each sits about 15% over
 ### 4.1 The microinstruction (36 bits, one word a clock)
 | Bits | Field | Meaning |
 |---|---|---|
-| 35:33 | `seq` | 0 NEXT; 1 JMP (K[8:0]; if K[9] is 1, the target is {K[8:4], cmd[3:0]}: the dispatch table); 2 BT (branch to K[8:0] if the condition {K[9], cond} is true); 3 BF (if false); 4 CALL K[8:0] (push PC + 1); 5 RET (pop); 6 reserved (refused); 7 DONE (`run` falls at the end of this clock, PC to IDLE) |
+| 35:33 | `seq` | 0 NEXT; 1 JMP (K[8:0]; if K[9] is 1, the target is {K[8:4], cmd[3:0]}: the dispatch table); 2 BT (branch to K[8:0] if the condition {K[9], cond} is true); 3 BF (if false); 4 CALL K[8:0] (push PC + 1); 5 RET (pop); 6 reserved (refused); 7 DONE (`run` falls at the end of this clock, PC to IDLE). **(F-87, from M3a:** 1 JMP and 4 CALL go to {cond[0], K[9:0]}; 6 is **JMPD**, the dispatch, to {K[9:4], cmd[3:0]}, and K[9] is no longer JMP's dispatch flag; 2 BT and 3 BF keep the condition {K[9], cond} and go to {PC[top:9], K[8:0]}, inside the branch's own 512-word page. cond[0] of JMP, CALL and JMPD must be 0 while the ROM has 1,024 words. MOVC is refused with JMP, CALL and JMPD, because their cond field is address)** |
 | 32:29 | `cond` | the condition's low 4 bits (4.2); also the condition of MOVC |
 | 28:26 | `op` | 0 NOP; 1 MOV d ← B; 2 ADD d ← d + B; 3 SUB d ← d − B; 4 CMP (flags of d − B, no write); 5 AND; 6 OR; 7 MOVC d ← B if cond (cond 0 to 15; flags unchanged) |
 | 25:22 | `d` | destination register and A operand. For memory, record and covered-map acts it is also the register that holds the address |
@@ -112,6 +114,7 @@ The ROM is read synchronously: the address is the next PC, and the word is in th
 - Word 1 is the dispatch `JMP` with K[9] set.
 - Words 16 to 31 are the dispatch table (one JMP per command number; unused entries are DONE).
 - IDLE is word 511: `NOP ; JMP 511`. It has no act.
+- **(F-87, from M3a)** The PC and the return stack are 10 bits. IDLE is word 1,023. Word 1 is `JMPD` with the table's base (16). Every unused table entry up to 31 is DONE.
 
 **Return stack:** 2 deep. The assembler refuses a static call chain deeper than 2, and any recursion.
 
@@ -337,6 +340,7 @@ These are a sketch for the builder: structure and budgets are binding, and the m
 - Write for words from the start: row bases at box column 0 (a run's start is `MOV SA, SRH ; ADD SA, LO<<c256`); one emission routine for both copy directions, the caller swapping the piece's ends around its CALL; B operands that do the work (`SUB T, FUNC SHR2(SA)`, `ADD CELL, X>>3`); the cell probe as a CALL.
 - The assembler prints the words used. The M2 program is measured at M2, and **the mid review projects M3's words** before M3 starts.
 - Over 512 stays a stuck page. The known ways out (a 1,024-word ROM in 2 block RAMs, which needs 10-bit targets and so a format change; or a small hardware piece scanner) are design questions, never the builder's. M1's cell figure stands either way.
+- **(F-87) Decided by the mid review:** the measured M2 program is 327 words, about 1.6 times its sketches, and the present engine projects to about 700 to 1,000 words (I). **The ROM is 1,024 words (2 block RAMs) from M3a.** M3's limit is 1,024 (a stop); its words are also reported against 768, the reserve for the later commands (170 to 320 words, I). With words no longer the binding resource, M3 prefers clocks: separate loops per case, where the tight copy has no clock to spare (`ENGINE2_MID_REVIEW.md` I2).
 
 ### 5.2 Register use
 The 16 registers suffice for each routine (I, from the sketches below). A routine short of registers reloads parameters from the front (2 µIs each) or recomputes. It never adds registers: that is a design question.
@@ -386,7 +390,8 @@ Model A, clocks. The paced rate is 2.016 clocks a slot (C).
   - a call chain deeper than 2, or recursion;
   - a reserved code;
   - an unknown plant name;
-  - a plant that changes no word.
+  - a plant that changes no word;
+  - **(F-87, from M3a)** a BT or BF whose target is outside the branch's 512-word page (PAGE); MOVC with JMP, CALL or JMPD; cond[0] = 1 on JMP, CALL or JMPD while the ROM is 1,024 words; DONE together with RRD, RWRF, RWRR, DECN or COVQ (these acts are not gated by completion and would repeat while DONE stalls on OUTST); more than 1,024 words. The hex is 1,024 lines; `--random` writes 1,024 words.
 - **Unit `fpga-ucasm`** (Node, seconds; new part `ucasm` in `tests/fpga-engine.mjs`):
   1. **Golden encodings written by hand from the table of 4.1** (never produced by the assembler): at least one per seq code, op, bm and act; a branch on a condition of 16 or more; the dispatch JMP.
   2. Each refusal above, on a bad snippet, with its named error.
@@ -490,6 +495,50 @@ Commit and push each part when its tests pass. Each Gowin figure goes into `fpga
 - **Mid-step Opus review after M2,** before M3 starts (section 13). It also projects M3's program words from the measured M2 program (section 5.1), and those of the whole engine (F-86, section 13).
 - **Then stop for the review.** M3 does not start until the mid review's findings are fixed.
 
+### M3 as amended by F-87 (this replaces the list below where they differ)
+**Before M3a:** the mid review's fixes are in (`ENGINE2_MID_REVIEW.md`: B1 `frecs` clips before shifting, I1 the read slot under OVER only for WRP, I4 the striped DIR hand case). Nothing is left open from M2.
+
+**M3a. The format change, then measure (no M3 program word before it passes):**
+1. `scld2_mc_rom` becomes 1,024 x 36.
+   - First a synthesis-only Gowin run of the module alone, under the heavy lock. It must report exactly 2 block RAMs.
+   - If it does not, write the ROM as two 512 x 36 arrays chosen by a registered address bit 9.
+   - Still not 2: a stuck page.
+2. `scld2_mc_seq`: a 10-bit PC and return stack, the targets of 4.1 (F-87), JMPD on seq 6, IDLE 1,023. `scld2_mc` passes what the sequencer needs. Nothing else changes.
+3. `fpga/ucasm.mjs`: 1,024 lines, plus the F-87 refusals of section 6.
+4. `fpga-ucasm`: the changed golden vectors worked out by hand again from 4.1 (JMP, CALL, JMPD, a BT in page 1), each new refusal, and a page-crossing BT.
+5. The program: word 1 becomes `JMPD`, and table entries 25 to 31 become DONE.
+6. `fpga-engine2` and `fpga-engine2-plant` pass.
+7. One Gowin build, recorded in a row "Engine 2 M3a (format)": E2_core per module against M2's, block RAM, Fmax.
+   - Expected about +10 cells in `scld2_mc_seq` (I). The I1 fix moves a few LUTs either way.
+   - **This figure is the "no hardware added" reference for M3b.**
+8. **Stops:** E2_core over 1,270 synthesis (F-86's M2 stop carried); block RAM not exactly 2; Fmax under 40 MHz; any DSP.
+9. Commit and push.
+
+**M3b. The program (scope as below; F-87 limits):**
+- **Scope:**
+  - scroll with its cursor;
+  - the 16-colour paths: fills with half lanes, the whole/pixel test, the pixel path;
+  - covered cells: fill runs, fill records, copy pieces with merge, the pixel path's two probes, copy records;
+  - lines with the area, stock's rule and the answers;
+  - points with the cache and its write-back.
+
+  Also the 8 M3 plants: NIBBLE and TALLY as data-unit `ifdef`s (bench only); COVER, MERGE, CURSOR, LINE, STOCK and CACHE in the program.
+- **Rules:**
+  - **Clip before every shift** (`>>3`, SHR2, CROW on a difference: mid review B1).
+  - **The 256-colour copy without LOOK gains no clock before its first request** (mid review I2). Its margin is 1 clock and 0 clocks on the two shapes below. New tests (16 colours or pixel path, LOOK) go behind a branch that copy does not take, or the set-up is shortened first.
+  - Add those two shapes as hand cases, with the model A pass rule applied to them: a 256-colour copy in window 1 of 4 rows x 8 words, and one of 3 rows x 10 words.
+  - Prefer clocks to words: separate row loops per case.
+  - Print "write to the first request" per class (brief 5.3).
+- **Stops:**
+  - the program over 1,024 words;
+  - E2_core PnR-scaled over 1,400, or more than 100 over M3a's figure;
+  - block RAM not exactly 2;
+  - Fmax under 40;
+  - any DSP.
+
+  **Reported, not stops:** E2_core against 1,200 ("met" or "missed by N"), and the words against 768. Over 768, the whole engine projects past 1,024, and the later step plans a third block or software help. The format already reaches 2,048.
+- **Then** the rest of M3 below: one Gowin build, the deletion of the old modules and of the `ENGINE2` ifdefs, the units renamed, the docs of section 11, and the end review.
+
 ### M3. The rest, then the final measurement
 - **Program:** scroll, the 16-colour modes (half bytes, the pixel path), covered cells (fill runs, copy pieces, records under LOOK), lines and points with the cache, the cursor and answers.
 - **Tests:** `fpga-engine2` runs today's full `unit` content, and all 18 plants pass. **No hardware is added in M3.** A need for any is a stuck page.
@@ -540,7 +589,7 @@ The result is about **12,783 + E2_core + (0 to 430)**. The developer build (seri
 - (c) **13,000**, our packing estimate (I), always.
 
 State where each build stands against each. Also state:
-- **block RAM:** the whole lean machine's sum from `fpga/SCLD2_FIT.md` section 3 (38 to 45 of 46 with F-73, I) plus this ROM's block: 39 to 46 of 46 (I);
+- **block RAM:** the whole lean machine's sum from `fpga/SCLD2_FIT.md` section 3 (38 to 45 of 46 with F-73, I) plus this ROM's block: 39 to 46 of 46 (I) (**F-87:** with the ROM's 2 blocks, 40 to 47 of 46, worst 50 (I): over by 1 at the top, against the stock display RAM's 8 blocks as a known reserve, not designed);
 - slices per cell against the lean build's 0.68 (C);
 - 28.224 MHz met with 0.3 ns spare;
 - the front against row D.
@@ -574,7 +623,8 @@ State where each build stands against each. Also state:
   - **Brief review** before the builder starts (done: `fpga/ENGINE2_BRIEF_REVIEW.md`, applied in this file; nothing left for the builder to fix).
   - **Mid, after M2:** the format against 4.1; the stall and OUTST rules against F-68 (no combinational `m_ack`→`m_req`, one read outstanding); the funnel start addresses for both directions; F(mask) against JS 152-153 and 266-279; the M2 subset filter and the default-output hash; each microcode plant really fails without its expectation; the assembler's golden vectors written from the table, not from the assembler.
     **Also (F-86):** each hardware fix made in M2 is a fix and not a feature; and the program words of **the whole engine**, not only M3: M3's routines plus commands 3, 6, 9, 10, 11 and the questions (LeapNext needs 10, 11 and the questions: `SCLD2_FIT.md` 1.1). If the whole engine projects over 512 words, the review decides **before M3 is written** whether the ROM becomes 1,024 words (2 block RAMs; a 10-bit target, so a format change), so the format changes once. That second block puts the lean machine's block-RAM sum at 40 to 47 of 46 at the top (I): the review states it beside the cells.
-  - **End, after M3:** the rest the same way; the Gowin reports (hierarchy kept, every module under `scld2_mc` in E2_core, 1 block RAM in the ROM module, no DSP, no bench logic in the measured modules, wrapper subtracted); item (1) against section 10; the docs carry no copied numbers; the old modules really deleted.
+  - **Mid (done 2026-12-20: `fpga/ENGINE2_MID_REVIEW.md`, F-87).** Two blockers: one fixed, one decided as M3a. Two importants fixed, one turned into an M3 rule, one listed for the later commands' step.
+  - **End, after M3:** the rest the same way, and also: M3a's format against F-87, and the 2 block RAMs in the ROM module; the Gowin reports (hierarchy kept, every module under `scld2_mc` in E2_core, 1 block RAM in the ROM module, no DSP, no bench logic in the measured modules, wrapper subtracted); item (1) against section 10; the docs carry no copied numbers; the old modules really deleted.
 - **Time (I):** builder about 18 to 23 hours.
 
   | Part | Hours |
@@ -583,6 +633,7 @@ State where each build stands against each. Also state:
   | M1 (the ROM-alone synthesis check, assembler and its test 2, six modules 2.5, scripts 0.5, build 0.5) | 5 to 6 |
   | M2 (microcode 3, unit and plants 1.5, build) | 5 to 6 |
   | M3 (scroll, 16 colours, covered cells, pieces, pixel path, lines, points, plants, deletion, build, docs) | 6 to 9 |
+  | M3a (F-87: ROM and sequencer, assembler and its test, one ROM-alone synthesis, one build) | 1.5 to 2.5 |
 
   Over 26 hours of work: stop at the next part boundary, everything pushed, and report.
 - **Tonight (2026-12-20, brief review): M0 and M1 only.** They do not depend on the program-size question (section 5.1) and give the two figures that decide the most. M2 starts in the next session, after the coordinator has read M1's figure. A stop at M1 is a result, not a failure of the night.

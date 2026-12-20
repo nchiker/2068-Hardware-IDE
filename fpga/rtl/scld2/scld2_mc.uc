@@ -146,13 +146,13 @@ fend:  NOP ; RET
 .reg ONE 15
 .reg CB 14
 .routine r_frecs
-frecs: MOV CW, W
+frecs: MOV CW, W                          # the clipped widths are tested before the shift (brief 4.3: logical shifts only on values not under 0; mid review B1)
        SUB CW, X
-       MOV CW, CW>>3
        BT LE, rend ; MOV RR, H
        SUB RR, Y
+       BT LE, rend ; MOV CW, CW>>3
        MOV RR, RR>>3
-       BT LE, rend ; MOV CB, PB>>3
+       MOV CB, PB>>3
        MOV CB, F.SHR2(CB)
        MOV RS, TP
        ADD RS, Y
@@ -355,7 +355,7 @@ lb1:   MOV T, F.ROWHA(RSR)
        ADD OD, T
        ADD OD, DB
        MOV ROWS, LY
-       # the DIR plant: the row loop runs ascending while the set-up is descending (a bare 'DESC forced 0' still passes: shifts under 8 bytes are overlap-safe ascending)
+       # the DIR plant: the row loop runs ascending while the set-up is descending (a bare 'DESC forced 0' still passes the DIR sequence: a shift of up to 4 bytes is overlap-safe ascending; 5 or more is not, mid review hand case)
        BT BACK, drow ;@PLANT DIR: NOP
 arow:  MOV SA, OS
        MOV DA, OD

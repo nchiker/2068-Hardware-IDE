@@ -25,8 +25,9 @@ module scld2_mc_mem (
   assign firstf = ff; assign last = (cnt == 16'd1); assign cz = (cnt == 16'd0);
   wire rd_ack = ack & ~m_we;                        // a read request is taken (a read act, or the read before a write)
   wire dec = (mcmpl & isw) | (act == 5'd10) | (act == 5'd22);
-  // the slots of the completing access: a read's by its act (a read before a write: 1 only for OVER), a write's from the data unit; SLOT loads a lump
-  wire [9:0] sl = ack ? (m_we ? {6'd0, wslots} : {9'd0, (act == 5'd2) | (act == 5'd4) | (isw & over)}) : (act == 5'd20) ? res[9:0] : 10'd0;
+  // the slots of the completing access: a read's by its act (a read before a write: 1 only for a point's OVER, WRP; the reads before WRF and WRX are 0, brief 4.4), a write's from the
+  // data unit; SLOT loads a lump. (Mid review I1: this was `isw & over`, which gave a 16-colour fill's half-lane read and a pixel copy's read 1 slot whenever PFL held OVER.)
+  wire [9:0] sl = ack ? (m_we ? {6'd0, wslots} : {9'd0, (act == 5'd2) | (act == 5'd4) | ((act == 5'd7) & over)}) : (act == 5'd20) ? res[9:0] : 10'd0;
   always @(posedge clk) begin
     if (rst) begin outst <= 1'b0; phase <= 2'd0; end
     else begin
