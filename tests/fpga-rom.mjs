@@ -124,7 +124,10 @@ if (part === 'boot') {
   { const { r, out } = snaps([50, 110], { card: card2(), keys: [[10, 14, ['2']], [60, 64, ['0']]], maxT: 60e6 });
     if (out[50] && screenText(out[50].mem)[15] !== 'NEEDS COMMANDS') fail('4: key 2 did not show NEEDS COMMANDS'); if (handedOver(r, '4 then 0')) { if (r.name !== 'CLASSIC ' || r.map !== 0) fail('4: key 0 after a refused set did not start Classic'); } }
   for (const [k, hl] of [['1', 1], ['3', 3]]) { const { r, out } = snaps([50], { card: card2(), keys: [[10, 14, [k]]], maxFrames: 60, maxT: 60e6 }); if (r.handover) fail('4: refused set ' + k + ' started'); diffScreen(out[50].mem, c2screen(hl)).forEach((x) => fail('4 key ' + k + ': ' + x)); }
-  console.log('4: refused sets stay on the menu with their reason');
+  // 4b (F8 carry): a machine that has the command part ($C5 reads $40, as the F8 build does) starts CLASSICX; one that lacks it refuses it (above). Found on the board: the needs word lookup returned a table pointer, so every word read unmet.
+  { const r = go({ card: card2(), keys: [[10, 16, ['2']]], fit1: 0x40, maxT: 60e6 });
+    if (handedOver(r, '4b') && (r.banks !== 5 || r.map !== 0)) fail('4b: CLASSICX with fit1 = $40: map ' + r.map + ' banks ' + r.banks); }
+  console.log('4: refused sets stay on the menu with their reason; with the command part fitted CLASSICX starts (4b)');
 
   // 5. navigation
   { const moves = [['CS', '6', 5], ['CS', '6', 5], ['CS', '6', 5], ...Array(6).fill(['CS', '7', 4]), ...Array(4).fill(['CS', '6', 5])]; const ks = [], snapF = []; let f = 12;

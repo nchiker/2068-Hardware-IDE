@@ -1275,8 +1275,7 @@ FINDW:  ld de,WORDS
         ex de,hl
         ld e,(hl)
         inc hl
-        ld d,(hl)
-        ex de,hl                ; keep the word pointer in HL? it is restored by the caller
+        ld d,(hl)               ; DE = the word's bit mask (F8 fix: an `ex de,hl` here returned the table pointer instead, so every needs word read as unmet); the caller restores HL
         ret
 .no:    pop hl
 .sk:    ld a,(de)
