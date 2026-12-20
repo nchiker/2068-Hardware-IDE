@@ -282,7 +282,7 @@ const TESTS = {
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.
-  'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'], ['fit'], 'fpga-gw'),
+  'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin', 'fpga/rtl/board/ts_doors.v'], ['fit'], 'fpga-gw'),   // ts_doors.v: the door-address set-equality reads it by a built path (F8 end review E2)
   'fpga-f8-speed': test(['tests/fpga-f8-fit.mjs', 'tests/commands-lib.mjs', 'demos/gateway.bas', 'demos/basic-tape.mjs', 'core', 'roms/commands.bin', ...VIDEO_ROM], ['speed'], 'fpga-gw'),
   'fpga-gw-regs': test(GW_HDL, ['regs'], 'fpga-gw'),
   'fpga-gw-store': test(GW_HDL, ['store'], 'fpga-gw'),

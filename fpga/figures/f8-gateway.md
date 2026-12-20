@@ -41,7 +41,16 @@ the ROM set was loaded with banks (`gw_on` = F7's RUN and banks != 0); with Clas
 - The first draft's D-F8-1 is gone: the I/O-T1 snoop replaces it (the snoop looks at what the Z80 fetched; nothing is guessed from the address).
 - A name byte below `$20` in a typed name is printed raw by the ROM; the door does not change it.
 - The HDL runs with the stock T80 core: its MEMPTR (WZ) after a `RET` differs from the JS Z80's (F3's K1, documented in `t80-differences.md`); no program sees it. A trace compare ends there
-  at a `BIT n,(HL)` with a known stop, which is why the cold-boot-and-type check (`fpga-f8-classicx`) is equal only up to the first such key press and the typed doors are compared by the warm starts instead.
+  at a `BIT n,(HL)` with a known stop, which is why the cold-boot-and-type check (`fpga-f8-classicx`) is equal only up to the first such key press (rows only: that run's pictures are not compared once it stops; the boot's picture is checked on the board by the CRC) and the typed doors are compared by the warm starts instead.
+
+## On the board (part 6, 2026-12-20; the brief's checks 1-11; results in `docs/STATUS.md`)
+The F8 build (stamp `A37FED4F`, RAM only) on the Tang Nano 20K: Classic unchanged (CRC DF0E1EB8, `GW 0`); Classic + `*` loaded over serial (`ROM CLASSICX SERIAL BANKS 05`, `GW 1`);
+`OUT 39,0: PRINT IN 47` gives 76, `*FILL 40`, `*PUT 1` and the demo's screens equal the JS F8 fit's after the same keys or tape (`fpga-screen.mjs --compare-js classic-f8`);
+the demo's 500 `*FILL 40` take 561 frames, the JS F8 fit's figure; Leap V2 as in F7. **What the board proves about bank 2 (V):** check 5 reads every command bank back
+through `$32` and prints a 16-bit additive sum per bank; the sums equal the file's (42606, 62287, 42413, 20311, 58554, and 57344 = 8,192 x `$FF` past the last bank) and the
+JS F8 fit's screen. A sum does not catch two swapped bytes; byte for byte is proven in the benches (`fpga-gw-regs`, the doors units). The end review loaded LeapNext's three files
+on this build too (LEN and SUM equal at the writer, not started; it cannot boot) and checks 4 and 6 again (76 equal to the JS F8 fit; `DOOR 1 ENT 0003`).
+No GW line field is compared with the JS machine (it has no door counter); `ENT` is shown to prove a door fired.
 
 ## Part 0's 9-bit figure (input to F10, nothing in F8 uses it)
 A trial of 24 KB of ROM with a 9th bit per byte (for door tags) costs 14 BSRAM + 9 LUT against 12 BSRAM + 8 LUT at 8 bits (V, synthesis only, one run).
