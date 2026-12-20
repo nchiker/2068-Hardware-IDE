@@ -48,12 +48,12 @@ if (part === 'boot') {
   const { screenText, rowText, rowAttr } = await import('../fpga/sim/boot/menu-text.mjs');
   let img;
   try { img = buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
-  console.log('boot image ' + img.used + ' bytes of 4,096, sha256 ' + img.sha256);
+  console.log('boot image ' + img.used + ' bytes of 6,144, sha256 ' + img.sha256);
   const BOOT = ROOT + 'out/fpga/boot/boot.bin', bootSize = img.bin.length;
   const rd = (f) => readFileSync(ROOT + 'roms/' + f);
   const sum16 = (...bufs) => bufs.reduce((a, b) => (a + b.reduce((x, y) => x + y, 0)) & 0xFFFF, 0);
   const LV2 = [rd('leap-0.rom'), rd('leap-1.rom')], LN = [rd('leapnext-0.rom'), rd('leapnext-1.rom'), rd('leapnext-banks.bin')];
-  const C = {}; for (const n of ['C1', 'C2', 'C3', 'C4', 'C9', 'CL']) C[n] = makeCard(n);
+  const C = {}; for (const n of ['C1', 'C2', 'C3', 'C4', 'C5', 'C9', 'CL']) C[n] = makeCard(n);
   console.log('card images ready; C2 BANKS.BIN of LNXTEST in ' + fragmentRuns() + ' runs');
   if (fragmentRuns() < 2) fail('C2: LNXTEST BANKS.BIN is not fragmented');
   const go = (o) => runBoot({ boot: BOOT, bootSize, ...o });
@@ -146,7 +146,9 @@ if (part === 'boot') {
   { const { out } = snaps([30], { card: { image: C['C3'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem);
     if (t[23] !== 'CARD FAT32, 9 OF 12 SETS') fail('7 C3: row 23 "' + t[23] + '"'); for (let i = 1; i <= 9; i++) if (t[2 + i] !== i + ' S0' + i) fail('7 C3: row ' + (2 + i) + ' "' + t[2 + i] + '"'); }
   { const r = go({ card: { image: C['C4'], v1: true }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C4 SDSC')) { checkSet(r, [LV2[0], LV2[1], null], '7 C4'); if (!r.card.v1) fail('7: not the SDSC model'); } }
-  console.log('7: C3 lists 9 of 12 sets; C4 on the SDSC v1 model loads LEAPV2');
+  { const { r, out } = snaps([30], { card: { image: C['C5'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); if (rowText(out[30].mem, 23) !== 'CARD FAT16, 1 SETS') fail('7 C5: row 23 "' + rowText(out[30].mem, 23) + '"'); void r; }
+  { const r = go({ card: { image: C['C5'] }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C5 FAT16')) checkSet(r, [LV2[0], LV2[1], null], '7 C5'); }
+  console.log('7: C3 lists 9 of 12 sets; C4 on the SDSC v1 model and C5 (FAT16) load LEAPV2');
 
   // 8. a read error while loading
   { const bootSec = () => { const b = readFileSync(C['C2']); const o = 2048 * 512; const rsv = b.readUInt16LE(o + 14), nf = b[o + 16], fsz = b.readUInt32LE(o + 36), spc = b[o + 13]; const first = Number(/<(\d+)-/.exec(readFileSync(CARD_DIR + 'C2.chain.txt', 'utf8'))[1]); return 2048 + rsv + nf * fsz + (first - 2) * spc; };
@@ -155,7 +157,13 @@ if (part === 'boot') {
     const last = screenText(r.mem); if (last[21] !== '' || last[0] !== 'TS2068 FPGA  CHOOSE A ROM SET') fail('8: the menu did not come back after a key'); console.log('8: a read error on the first BANKS sector (' + es + ') shows the message and the menu comes back'); }
 
   // 9. speed, and 10. planted faults
-  console.log('9: T-states from the key to the hand-over: LNXTEST (81,920 bytes) ' + globalThis.T3 + ', LEAPV2 (24,576 bytes) after the countdown ' + globalThis.T2);
+  { // the arithmetic of fpga/figures/f7-rom-sets.md (written from the listing's instruction timings; the first image's measurement was seen before it): about 28,700 T a 512-byte sector (spc 1: one FAT step each),
+    // 344,064 T for the final clear of display RAM, about 120,000 T for the folder scans
+    const SEC = 28700, CLEAR = 344064, SCAN = 120000, near = (m, w) => Math.abs(m - w) / w <= 0.10;
+    const p3 = 160 * SEC + CLEAR + SCAN, p2 = 48 * SEC + CLEAR + SCAN;
+    if (!near(globalThis.T3, p3)) fail('9: LNXTEST key to hand-over ' + globalThis.T3 + ' T, arithmetic ' + p3);
+    if (!near(globalThis.T2, p2)) fail('9: LEAPV2 load ' + globalThis.T2 + ' T, arithmetic ' + p2);
+    console.log('9: key to hand-over: LNXTEST (81,920 bytes) ' + globalThis.T3 + ' T-states (arithmetic ' + p3 + '), LEAPV2 (24,576 bytes) after the countdown ' + globalThis.T2 + ' (arithmetic ' + p2 + '), each within 10%'); }
   { const r = go({ card: card2(), keys: [[10, 16, ['5']]], plantDropCF: 100, maxT: 60e6 }); let found = false;
     if (r.handover) { const d = same(r.bank2, 0, LN[0]); found = d >= 0 && d === r.droppedAt; if (!found) { const c = same(r.bank2, 0, LN[0]); fail('10a: the dropped write was not named: first difference ' + c + ', dropped ' + r.droppedAt); } } else fail('10a: no hand-over');
     console.log('10a planted (the 100th $CF write dropped): the bank-2 compare names address 0x' + (r.droppedAt ?? 0).toString(16) + (found ? ' (found)' : '')); }

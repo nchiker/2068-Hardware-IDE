@@ -60,6 +60,10 @@ NEEDST  equ VARS+264        ; 129
 LBUF    equ VARS+400        ; 40
 LABELS  equ VARS+448        ; 9 x 32
 hvname  equ VARS+740        ; 8
+f16     equ VARS+755
+rootn   equ VARS+756
+isroot  equ VARS+757
+lim     equ VARS+758
 ipos    equ VARS+748
 cidx    equ VARS+749
 ldg     equ VARS+750
@@ -461,6 +465,12 @@ MOUNT:  ld hl,sec
         cp $0B
         jr z,.t
         cp $0C
+        jr z,.t
+        cp 4
+        jr z,.t
+        cp 6
+        jr z,.t
+        cp $0E
         jp nz,E4
 .t:     ld hl,SBUF+$1C6
         ld de,part_lba
@@ -471,11 +481,26 @@ MOUNT:  ld hl,sec
         call RS
 .vbr:   call CHKVBR
         jp c,E4
+        xor a
+        ld (f16),a
         ld hl,(SBUF+$16)
         ld a,h
         or l
-        jp nz,E4
-        ld hl,(SBUF+$11)
+        jr z,.f32
+        ld a,1                  ; FAT16: the fat size and total sectors move to the FAT32 places
+        ld (f16),a
+        ld (SBUF+$24),hl
+        ld hl,0
+        ld (SBUF+$26),hl
+        ld hl,(SBUF+$13)
+        ld a,h
+        or l
+        jr z,.go
+        ld (SBUF+$20),hl
+        ld hl,0
+        ld (SBUF+$22),hl
+        jr .go
+.f32:   ld hl,(SBUF+$11)
         ld a,h
         or l
         jp nz,E4
@@ -483,7 +508,7 @@ MOUNT:  ld hl,sec
         ld a,h
         or l
         jp nz,E4
-        ; data_start = reserved + fat size (+ fat size)
+.go:    ; data_start = reserved + fat size (+ fat size)
         ld hl,(SBUF+$0E)
         ld (data_start),hl
         ld hl,0
@@ -497,7 +522,26 @@ MOUNT:  ld hl,sec
         ld hl,data_start
         ld de,SBUF+$24
         call ADD32
-.one:   ; ncl = total - data_start
+.one:   ld a,(f16)             ; FAT16: the root directory comes first, its sectors before the data
+        or a
+        jr z,.fz
+        ld hl,data_start
+        ld de,root_cl
+        call LD32
+        ld hl,(SBUF+$11)
+        ld b,4
+.rs4:   srl h
+        rr l
+        djnz .rs4
+        ld a,l
+        ld (rootn),a
+        ld de,(data_start)
+        add hl,de
+        ld (data_start),hl
+        jr nc,.fz
+        ld hl,data_start+2
+        inc (hl)
+.fz:    ; ncl = total - data_start
         ld hl,SBUF+$20
         ld de,ncl
         call LD32
@@ -517,7 +561,25 @@ MOUNT:  ld hl,sec
         dec hl
         rr (hl)
         djnz .sr
-.nsh:   ; FAT32 needs 65525 clusters or more
+.nsh:   ld a,(f16)             ; FAT16 has 4085 to 65524 clusters
+        or a
+        jr z,.c32
+        ld hl,(ncl+2)
+        ld a,h
+        or l
+        jp nz,E4
+        ld hl,(ncl)
+        ld de,4085
+        or a
+        sbc hl,de
+        jp c,E4
+        ld hl,(ncl)
+        ld de,65525
+        or a
+        sbc hl,de
+        jp nc,E4
+        jr .big
+.c32:   ; FAT32 needs 65525 clusters or more
         ld hl,(ncl+2)
         ld a,h
         or l
@@ -527,10 +589,13 @@ MOUNT:  ld hl,sec
         or a
         sbc hl,de
         jp c,E4
-.big:   ld hl,SBUF+$2C
+.big:   ld a,(f16)
+        or a
+        jr nz,.fs0
+        ld hl,SBUF+$2C
         ld de,root_cl
         call LD32
-        ; fat_start = part_lba + reserved ; data_start += part_lba
+.fs0:   ; fat_start = part_lba + reserved ; data_start += part_lba
         ld hl,(SBUF+$0E)
         ld (fat_start),hl
         ld hl,0
@@ -539,6 +604,12 @@ MOUNT:  ld hl,sec
         ld de,part_lba
         call ADD32
         ld hl,data_start
+        ld de,part_lba
+        call ADD32
+        ld a,(f16)
+        or a
+        ret z
+        ld hl,root_cl           ; FAT16: the root directory's first sector
         ld de,part_lba
         jp ADD32
 
@@ -574,7 +645,16 @@ CL2SEC: ld hl,(cl)
 ; next cluster of (cl) from the FAT; sets eoc at the end of a chain
 NEXTCL: ld hl,(cl)
         ld de,(cl+2)
-        ld a,l
+        ld a,(f16)
+        or a
+        jr z,.s32
+        ld a,h                  ; FAT16: the sector is cl >> 8
+        ld (tmp),a
+        xor a
+        ld (tmp+1),a
+        ld (tmp+2),a
+        jr .s3
+.s32:   ld a,l
         add a,a
         ld a,h
         rla
@@ -586,7 +666,7 @@ NEXTCL: ld hl,(cl)
         rla
         ld (tmp+2),a
         xor a
-        ld (tmp+3),a
+.s3:    ld (tmp+3),a
         ld hl,tmp
         ld de,fat_start
         call ADD32              ; tmp = the FAT sector
@@ -605,16 +685,39 @@ NEXTCL: ld hl,(cl)
         ld (rmode),a
         call RDSEC
 .have:  ld a,(cl)
-        and $7F
+        ld c,$7F
+        ld b,2
+        ld de,FBUF
+        ld hl,f16
+        bit 0,(hl)
+        jr z,.e32
+        ld c,$FF                ; FAT16: 2-byte entries, 256 to a sector
+        ld b,1
+.e32:   and c
         ld l,a
         ld h,0
         add hl,hl
+        dec b
+        jr z,.e1
         add hl,hl
-        ld de,FBUF
-        add hl,de
+.e1:    add hl,de
         ld de,tmp
-        call LD32
-        ld a,(tmp+3)
+        ld bc,4
+        ldir
+        ld a,(f16)
+        or a
+        jr z,.m32
+        ld hl,0                 ; FAT16: the value is the first two bytes; 0FFF8 or more becomes 0FFFFFF8 or more
+        ld (tmp+2),hl
+        ld a,(tmp+1)
+        cp $FF
+        jr nz,.val
+        ld a,(tmp)
+        cp $F8
+        jr c,.val
+        ld hl,$0FFF
+        ld (tmp+2),hl
+.m32:   ld a,(tmp+3)
         and $0F
         ld (tmp+3),a
         cp $0F                  ; end of chain: 0FFFFFF8 or more
@@ -658,6 +761,9 @@ CMP4:   ld b,4
 RDOPEN: xor a
         ld (sic),a
         ld (eoc),a
+        ld (isroot),a
+        ld a,(spc)
+        ld (lim),a
         jp CL2SEC
 
 ; read the sector (sec) to HL (see rmode); step to the next
@@ -665,7 +771,7 @@ RDNEXT: call RDSEC
         ld a,(sic)
         inc a
         ld (sic),a
-        ld hl,spc
+        ld hl,lim
         cp (hl)
         jr z,.cls
         ld hl,sec
@@ -682,7 +788,13 @@ RDNEXT: call RDSEC
         ret
 .cls:   xor a
         ld (sic),a
-        call NEXTCL
+        ld a,(isroot)
+        or a
+        jr z,.cn
+        inc a                   ; the FAT16 root directory ends after its sectors
+        ld (eoc),a
+        ret
+.cn:    call NEXTCL
         ld a,(eoc)
         or a
         ret nz
@@ -692,7 +804,7 @@ RDNEXT: call RDSEC
 DIROPEN:ld de,cl
         call LD32
         call RDOPEN
-        ld hl,SBUF+512
+DIRT:   ld hl,SBUF+512
         ld (dptr),hl
         xor a
         ld (rmode),a
@@ -775,8 +887,22 @@ ENTCP:  push hl
 
 ; ---------------------------------------------------------------- the sets
 FINDSETS:
+        ld a,(f16)
+        or a
         ld hl,root_cl
-        call DIROPEN
+        jr z,.o32
+        ld de,sec               ; FAT16: the root directory is a run of sectors
+        call LD32
+        xor a
+        ld (sic),a
+        ld (eoc),a
+        inc a
+        ld (isroot),a
+        ld a,(rootn)
+        ld (lim),a
+        call DIRT
+        jr .r
+.o32:   call DIROPEN
 .r:     call DIRN
         jp c,E5
         ld de,PAT_ROMS
@@ -1695,8 +1821,14 @@ STATUS: ld a,(stat)
         jr nz,.st
         ld a,23
         call ROWADDR
-        ld hl,S_FAT32
+        ld hl,S_FAT
         call PRS
+        ld hl,S_32
+        ld a,(f16)
+        or a
+        jr z,.f2
+        ld hl,S_16
+.f2:    call PRS
         ld a,(nsets)
         cp 10
         jr c,.few
@@ -2125,7 +2257,9 @@ S_EXROM:  dz "  EXROM "
 S_CARD:   dz "CARD"
 S_BUILT:  dz "BUILT IN"
 S_NEEDS:  dz "NEEDS "
-S_FAT32:  dz "CARD FAT32, "
+S_FAT:    dz "CARD FAT"
+S_32:     dz "32, "
+S_16:     dz "16, "
 S_9OF:    dz "9 OF "
 S_SETS:   dz " SETS"
 S_STARTING: dz "STARTING "

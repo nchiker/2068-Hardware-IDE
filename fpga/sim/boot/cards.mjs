@@ -2,7 +2,7 @@
 // Images go to out/fpga/cards/NAME.img, cached by a hash of the recipe and of the files it copies. Every FAT32 volume is `mkfs.fat -F 32 -s 1` on 34,000 KB (about 66,900 clusters, above 65,525).
 //   C1  FAT32, no partition table, no ROMS            C9  blank (zeros)
 //   C2  MBR (partition 1, type 0c, from sector 2048) + FAT32; ROMS with BADHOME CLASSICX EMPTY LEAPV2 LNXTEST (BANKS.BIN fragmented), DEFAULT.TXT = leapv2
-//   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (not built: FAT16 is not fitted)
+//   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (FAT16 is fitted: F-73)
 //   CL  FAT32, LEAPV2 only and DEFAULT.TXT leapv2 (the step-end unit fpga-rom-leap)
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, openSync, closeSync, ftruncateSync } from 'node:fs';
@@ -24,7 +24,7 @@ function volume(file, { offsetSectors = 0, fat = 32, kb = KB34 }) {
   const total = offsetSectors * SECTOR + kb * 1024;
   { const fd = openSync(file, 'w'); ftruncateSync(fd, total); closeSync(fd); }
   if (offsetSectors) { run('sfdisk', ['--quiet', file], { input: 'label: dos\nstart=' + offsetSectors + ', type=c\n' }); }
-  const a = ['-F', String(fat), '-s', '1', '-n', 'BOOTTEST'];
+  const a = ['-F', String(fat), ...(fat === 32 ? ['-s', '1'] : []), '-n', 'BOOTTEST'];
   if (offsetSectors) a.push('--offset', String(offsetSectors));
   a.push(file, String(kb));
   run('mkfs.fat', a);
@@ -41,11 +41,12 @@ const RECIPES = {
   C9: { blank: true },
   C3: { fat32: true, folders12: true },
   C4: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
+  C5: { fat16: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
 };
 function inputsKey(name) {
-  const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v3');
+  const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v4');
   for (const f of ['leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
   h.update(readFileSync(fileURLToPath(import.meta.url)));
   return h.digest('hex');
@@ -58,7 +59,7 @@ export function makeCard(name) {
   rmSync(keyf, { force: true });
   const r = RECIPES[name], tmp = CARD_DIR + 'tmp.txt';
   if (r.blank) { const fd = openSync(file, 'w'); ftruncateSync(fd, 1 << 20); closeSync(fd); writeFileSync(keyf, key); return file; }
-  const img = volume(file, { offsetSectors: r.mbr ? 2048 : 0, fat: 32 });
+  const img = volume(file, { offsetSectors: r.mbr ? 2048 : 0, fat: r.fat16 ? 16 : 32, kb: r.fat16 ? 65536 : KB34 });
   if (r.files) {
     const dirs = new Set();
     for (const [dst] of r.files) { const parts = dst.split('/'); parts.pop(); let p = ''; for (const d of parts) { p += (p ? '/' : '') + d; if (!dirs.has(p)) { md(img, p); dirs.add(p); } } }

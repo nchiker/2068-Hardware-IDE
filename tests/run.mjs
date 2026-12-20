@@ -273,6 +273,7 @@ const TESTS = {
   // F5 (fpga/F5_BRIEF.md): the stock machine on the Tang Nano 20K, one unit a part (tests/fpga-board.mjs <part>); a unit is added when its part is built.
   // F7 (fpga/F7_BRIEF.md): ROM sets, one unit a part (tests/fpga-rom.mjs <part>).
   'fpga-spi': test(['fpga/rtl/board/ts_spi.v', 'fpga/sim/spi', 'fpga/tools.lock'], ['spi'], 'fpga-rom'),
+  'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),

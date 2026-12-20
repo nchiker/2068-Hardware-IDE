@@ -1,13 +1,13 @@
 // Ours (F7 part 2), MIT. The JS boot bench of F7_BRIEF.md part 2: the JS Z80 (core/z80.js, used from outside) runs out/fpga/boot/boot.bin against the port model of 2.2 at byte level and a JS SD card at byte level.
 // It shares no code with the C++ card model (fpga/sim/spi/sd_card_model.h) or the RTL, and imports nothing under fpga/rtl.
 // runBoot(opts) -> { ok, fail, T, handover: { T, regs }, bank2, counter, ports: [...], mem, frames, menuFrame0, keyT, ... }
-// Rules the run fails on: a write to $C1 or $C3 while BUSY, a write to $8000-$FFFF or below $4000, a write to $F4 or $FF, an unknown port, an opcode fetched outside $0000-$0FFF.
+// Rules the run fails on: a write to $C1 or $C3 while BUSY, a write to $8000-$FFFF or below $4000, a write to $F4 or $FF, an unknown port, an opcode fetched outside $0000-$17FF.
 "use strict";
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { createZ80 } from '../../../core/z80.js';
 
 const FRAME_T = 58688;
-const ROM_SIZE = 4096;
+const ROM_SIZE = 6144;
 
 // ---------------------------------------------------------------- the SD card at byte level (SPI mode)
 export function makeCard(o = {}) {
@@ -62,7 +62,7 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 
 // ---------------------------------------------------------------- the run
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
-//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 4096, a larger value only to try an oversize image)
+//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 6144)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
   const mem = new Uint8Array(65536); const card = o.card ? makeCard(o.card) : makeCard({ noCard: true });
@@ -75,8 +75,8 @@ export function runBoot(o) {
     for (const [a, b, ks] of (o.keys ?? [])) if (f >= a && (b === null || f < b)) for (const k of ks) down.add(k);
   };
   const bus = {
-    fetch(a) { T += 4; if (a >= romSize) fail('opcode fetched at ' + a.toString(16)); return rom[a & (romSize - 1)] ?? 0xFF; },
-    read(a) { T += 3; if (a < 0x4000) return rom[a & (romSize - 1)] ?? 0xFF; return mem[a]; },
+    fetch(a) { T += 4; if (a >= romSize) fail('opcode fetched at ' + a.toString(16)); return rom[a] ?? 0xFF; },
+    read(a) { T += 3; if (a < 0x4000) { let b = a & 0x1FFF; if (b >= 0x1800) b -= 0x800; return rom[b]; } return mem[a]; },
     write(a, b) {
       T += 3;
       if (a < 0x4000 || a >= 0x8000) { fail('write to ' + a.toString(16)); return; }
