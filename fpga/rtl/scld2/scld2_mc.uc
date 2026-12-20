@@ -7,6 +7,8 @@
 
 .flag BACK 0
 .flag DOWN 1
+.flag SCR 2
+.flag RECF 3
 .reg P14 13
 
 .routine r_entry
@@ -17,7 +19,7 @@ entry: MOV P14, BYTE[P14] ; ANSCLR
 .org 16
 disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c1                     # 1: clear
-       DONE                       # 2: scroll (M3)
+       JMP c2                     # 2: scroll
        DONE                       # 3
        JMP c4                     # 4: box
        JMP c5                     # 5: copy
@@ -227,9 +229,8 @@ c4:    CALL box
 c4e:   DONE
 .end
 
-# ---- command 5: copy, whole path, 256 colours ---------------------------------------------------------------------------------------------------------------------------
-# After the clips the live registers are: PSC (r4) and PDC (r5) the pixel columns of the first source and destination byte (box left added), LX (r7) the length, RSR (r8) and RDR (r9)
-# the pixel rows of the first row of each (the last row when DOWN), LY (r2) the number of rows, SB (r14) and DB (r15) the picture bases in HA.
+# ---- command 5 and 2 (scroll's copy): after the clips the live registers are: PSC (r4) and PDC (r5) the pixel columns of the first source and destination byte (box left added),
+# LX (r7) the length, RSR (r8) and RDR (r9) the pixel rows of the first row of each (the last row when DOWN), LY (r13) the number of rows, SB (r14) and DB (r15) the picture bases in HA.
 .reg X 4
 .reg TX 5
 .reg NX 6
@@ -237,7 +238,7 @@ c4e:   DONE
 .reg Y 8
 .reg TY 9
 .reg NY 10
-.reg LY 2
+.reg LY 13
 .reg PSC 4
 .reg PDC 5
 .reg RSR 8
@@ -248,7 +249,7 @@ c4e:   DONE
 .reg CV 6
 .reg LUMP 10
 .reg OS 12
-.reg OD 13
+.reg OD 2
 .reg LBS 3
 .reg ROWS 11
 .reg SA 0
@@ -268,7 +269,7 @@ c4e:   DONE
 .routine r_copy
 c5:    CALL box
        SUB DB, DB
-       BF DRAWN, d0
+       BF DRAWN, d0 ; LDFL SCR                  # N is 0 after SUB DB, DB: SCR (FL2) is 0 for a copy; packed, so the set-up gains no clock (mid review I2)
        MOV DB, CONST PIC1
 d0:    MOV SB, DB
        MOV T, P14
@@ -283,7 +284,15 @@ sbd:   MOV X, BYTE[P0]
        ADD X, BYTE[PH1]
        MOV TX, BYTE[P8]
        ADD TX, BYTE[PH9]
-       MOV NX, X
+       MOV LX, BYTE[P4]
+       ADD LX, BYTE[PH5]
+       MOV Y, BYTE[P2]
+       ADD Y, BYTE[PH3]
+       MOV TY, BYTE[P10]
+       ADD TY, BYTE[PH11]
+       MOV LY, BYTE[P6]
+       ADD LY, BYTE[PH7]
+cpx:   MOV NX, X
        MOV T, TX
        CMP X, TX
        MOVC.GT NX, TX
@@ -293,19 +302,13 @@ sbd:   MOV X, BYTE[P0]
        MOVC.GT NX, IMM 0
        MOV U, BW
        SUB U, T
-       MOV LX, BYTE[P4]
-       ADD LX, BYTE[PH5]
        CMP LX, U
        MOVC.GT LX, U
        ADD LX, NX
-       BT LE, cend ; ADD X, L
+       BT LE, cendx ; ADD X, L
        SUB X, NX
        ADD TX, L
        SUB TX, NX
-       MOV Y, BYTE[P2]
-       ADD Y, BYTE[PH3]
-       MOV TY, BYTE[P10]
-       ADD TY, BYTE[PH11]
        MOV NY, Y
        MOV T, TY
        CMP Y, TY
@@ -316,12 +319,10 @@ sbd:   MOV X, BYTE[P0]
        MOVC.GT NY, IMM 0
        MOV U, BH
        SUB U, T
-       MOV LY, BYTE[P6]
-       ADD LY, BYTE[PH7]
        CMP LY, U
        MOVC.GT LY, U
        ADD LY, NY
-       BT LE, cend ; ADD Y, TP
+       BT LE, cendx ; ADD Y, TP
        SUB Y, NY
        ADD TY, TP
        SUB TY, NY
@@ -330,8 +331,13 @@ sbd:   MOV X, BYTE[P0]
        SUB T, IMM 1
        ADD Y, T
        ADD TY, T
-nd:    MOV CS, X<<c                         # CS = the first source byte's HA offset in the row
-       MOV CD, TX<<c ; LDFM
+nd:    BT C256, nd1 ; MOV CS, X<<c               # the 16-colour whole/pixel test sits behind this branch: 256 colours do not run it (I2)
+       MOV T, X
+       OR T, TX
+       OR T, LX
+       AND T, IMM 1
+       BT NZ, pix
+nd1:   MOV CD, TX<<c ; LDFM
        MOV E, LX<<c
        ADD E, CD
        SUB E, IMM 1 ; LDLM                  # E = the destination's last unit offset (odd)
@@ -376,7 +382,8 @@ ac:    RDS SA ; ADD SA, IMM 8
        ADD OD, LBS
        SUB ROWS, IMM 1
        BT NZ, arow
-       JMP post
+       BF SCR, post                         # a scroll's copy always runs here (rows ascending, columns ascending)
+       SUB T, T ; JMP spost
 dsc:   MOV OD, E
        SUB OD, IMM 1
        MOV T, OD
@@ -409,7 +416,7 @@ post:  MOV TT, BYTE[P6]
        OR TT, BYTE[P8]
        OR TT, BYTE[P10]
        AND TT, IMM 7
-       BT NZ, cend ; MOV CW, LX>>3
+spost: BT NZ, cend ; MOV CW, LX>>3
        MOV RR, LY>>3
        MOV SC, F.CROW(RSR)
        ADD SC, PSC>>3
@@ -443,5 +450,91 @@ rcl:   RRD SP ; ADD SP, CSTEP
        ADD DC, RSTEP
        SUB RR, IMM 1
        BT NZ, rrw
+cend2: BT SCR, sct
 cend:  DONE
+cendx: BT SCR, sct
+       DONE
+# ---- the pixel path (16 colours, an odd start, end or length; no covered cell): source pixel, then destination read and merged write, 3 slots a pixel
+.reg ST 3
+.reg RST 6
+.reg RN 10
+.reg RS1 11
+.reg RD1 12
+.reg OFS 2
+pix:   MOV ST, IMM 1
+       MOV OFS, IMM 0
+       BF BACK, px0
+       MOV ST, IMM -1
+       MOV OFS, LX
+       SUB OFS, IMM 1
+px0:   MOV RST, IMM 1
+       BF DOWN, px1
+       MOV RST, IMM -1
+px1:   MOV RS1, RSR
+       MOV RD1, RDR
+       MOV RN, LY
+pxr:   MOV SA, LX ; LDCNT
+       MOV SA, F.ROWHA(RS1)
+       ADD SA, SB
+       ADD SA, PSC
+       ADD SA, OFS
+       MOV DA, F.ROWHA(RD1)
+       ADD DA, DB
+       ADD DA, PDC
+       ADD DA, OFS
+xp:    RDS1 SA ; ADD SA, ST
+       WRX DA ; ADD DA, ST ; BF LAST, xp
+       ADD RS1, RST
+       ADD RD1, RST
+       SUB RN, IMM 1
+       BT NZ, pxr
+       JMP post
+.end
+
+# ---- command 2: scroll (the copy of rows by.. up, then the bottom cleared; the cursor row falls by p13 when it is at or past it) ----------------------------------------------
+.reg LH 13
+.routine r_scroll
+c2:    CALL box
+       SUB DB, DB
+       BF DRAWN, e0
+       MOV DB, CONST PIC1
+e0:    MOV SB, DB
+       MOV T, BH>>3
+       MOV LY, BYTE[P13]
+       CMP LY, T
+       MOVC.GT LY, T
+       MOV Y, LY<<3
+       MOV LY, BH
+       SUB LY, Y
+       MOV X, IMM 0
+       MOV TX, IMM 0
+       MOV TY, IMM 0
+       MOV LX, BW
+       MOV T, IMM -1
+       LDFL SCR
+       JMP cpx
+# the fill's registers again (X 4, Y 5, W 6, H 7)
+.reg Y 5
+sct:   CALL box
+       CALL cols
+       CALL frec
+       MOV S, F.SHADE(PAP) ; LDFCOL
+       MOV T, BH>>3
+       MOV Y, BYTE[P13]
+       CMP Y, T
+       MOVC.GT Y, T
+       MOV W, Y<<3
+       MOV Y, BH
+       SUB Y, W
+       MOV H, BH
+       MOV W, BW
+       MOV X, IMM 0
+       CALL fill
+       CALL frecs
+       MOV T, BYTE[W5]
+       CMP T, BYTE[P13]
+       BT N, c2d
+       SUB T, BYTE[P13]
+       WWR T, 5
+c2d:   DONE
 .end

@@ -26,7 +26,7 @@ const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const PLANTS2 = ['REFUSE', 'NOWAIT', 'SET', 'PACE', 'STOP', 'EDGE', 'CLIP', 'RECORD', 'DIR', 'RECCOPY'];
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
-const SUB2 = { kinds: [1, 4, 5], modes: [2, 4, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
+const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : { kinds: [1, 2, 4, 5], modes: [1, 2, 3, 4, 5, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -92,7 +92,6 @@ if (part === 'unit' || part === 'unit2') {
   const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(2, GEN), ref2 = prep(dir2, seq2);
   const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
-  if (E2) console.log('hand cases of the 16-colour modes (full rows of modes 1, 3, 5, scroll, reset colours): deferred to M3');
   const hands = [['full rows', fullRows(E2 ? in2 : null)], ['hand cases', handCases(E2 ? in2 : null)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
   const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
   const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
