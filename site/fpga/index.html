@@ -159,8 +159,9 @@ ul.tight li { margin: 4px 0; }
 <section><div class="wrap">
   <h1 style="font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 10px">The TS2068 in an FPGA</h1>
   <p class="sub"><b>Developer preview.</b> The stock Timex Sinclair 2068, built in hardware for the Tang Nano 20K board, and checked in simulation against the browser lab. Use at your own risk.</p>
-  <div class="dl"><a class="btn" href="ts2068-fpga-e66fb49.fs" download>Download ts2068-fpga-e66fb49.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
-  <p class="fine hash">SHA-256: <code>7b3f8ca997b8329704cf4ee4d2fa42de0f4258351e96d66180fece7a0554d930</code> (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a> on a clean tree; the report on the serial port shows <code>e66fb490</code> as its stamp.</p>
+  <div class="dl"><a class="btn" href="ts2068-fpga-hdmi-976c8e2.fs" download>Download ts2068-fpga-hdmi-976c8e2.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
+  <p class="fine hash">This build adds <b>sound over the HDMI cable</b> (the monitor’s speakers). Picture as before.<br>SHA-256: <code>dd08352fa2c19d274cd13c4f60b16829a83a79d38a4a472f1c2ba251f3c3cf87</code> (<a href="ts2068-fpga-hdmi-976c8e2.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2"><code>976c8e2</code></a> on a clean tree.</p>
+  <p class="fine hash"><b>Previous version</b> (DVI picture only, no HDMI sound): <a href="ts2068-fpga-e66fb49.fs" download>ts2068-fpga-e66fb49.fs</a>, SHA-256 <code>7b3f8ca997b8329704cf4ee4d2fa42de0f4258351e96d66180fece7a0554d930</code> (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum file</a>), commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a>.</p>
   <div class="callout">This is a download for the Tang Nano 20K, not for the Raspberry Pi. The browser lab and the Raspberry Pi 400 card are separate downloads on the <a href="../">front page</a>.</div>
 </div></section>
 
@@ -170,12 +171,11 @@ ul.tight li { margin: 4px 0; }
       <li>Boots the stock ROM.</li>
       <li>A report on the serial port: clock check, frame checksum, counters.</li>
       <li>Typing, and loading a tape (.tap), from a PC tool over the serial pin.</li>
-      <li>A DVI picture on a monitor.</li>
+      <li>A DVI/HDMI picture on a monitor.</li>
     </ul><p>One board, one monitor.</p></div>
-    <div><span class="state part">Built, not heard</span><h4>Sound</h4><p>Sound through the board’s own amplifier is built and checked in simulation. It has not been heard on a speaker yet.</p></div>
+    <div><span class="state part">Works, one monitor</span><h4>HDMI sound</h4><p>Heard on the developer’s monitor with speakers: the start screen, tape loading tones and Hangman sound right. Tried on one monitor only. The AY chip and the speaker bit were tried only through tape tones and Hangman.</p></div>
     <div><span class="state no">Not done</span><h4>What does not work</h4><ul class="tight">
-      <li>No keyboard an ordinary user can plug in: the Pico USB bridge firmware is not written, so only the PC tools type.</li>
-      <li>No sound over HDMI.</li>
+      <li>No keyboard an ordinary person can plug in yet: the Pico USB bridge firmware, by a friend, is not written. Only the PC tools type.</li>
       <li>The membrane keyboard is wired by the developer only.</li>
     </ul></div>
   </div>
@@ -184,7 +184,7 @@ ul.tight li { margin: 4px 0; }
 <section><div class="wrap steps">
   <h2>Use it</h2>
   <h3>Set the clock chip once</h3>
-  <p>The board’s clock chip (MS5351) must give exactly <b>28.224 MHz</b> on pin 10. The design checks this at power-on and says <code>CLOCK OK</code> in its report. Do it once; it is saved in the chip.</p>
+  <p>Same one-time setup as the previous version. The board’s clock chip (MS5351) must give exactly <b>28.224 MHz</b> on pin 10. The design checks this at power-on and says <code>CLOCK OK</code> in its report. Do it once; it is saved in the chip.</p>
   <ol>
     <li>Plug the board in. It shows two serial ports; use the <b>second</b> one (the BL616’s console), for example <code>picocom -b 115200 /dev/ttyUSB1</code>.</li>
     <li>Press <b>Ctrl+X</b>, then <b>Ctrl+C</b> (slowly), then <b>Enter</b>.</li>
@@ -194,7 +194,7 @@ ul.tight li { margin: 4px 0; }
   <p class="fine">Measured on one board: the chip reported 28,224,000 Hz and the setting survived a replug and a power cycle. <code>clk forget</code> undoes it. The same second port (<code>/dev/ttyUSB1</code> on the developer’s computer, 115200 baud) carries the board’s report and the PC tools’ typing; close the terminal before using them. Source: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/figures/clock-tests.md">clock-tests.md</a>.</p>
 
   <h3>Load it into RAM</h3>
-<pre><code>openFPGALoader -b tangnano20k ts2068-fpga-e66fb49.fs</code></pre>
+<pre><code>openFPGALoader -b tangnano20k ts2068-fpga-hdmi-976c8e2.fs</code></pre>
   <p>It is lost at power-off. <b>Nothing is written to the board’s flash.</b> To go back, power-cycle the board.</p>
   <p class="fine">The PC tools (<code>tools/fpga-read.mjs</code>, <code>fpga-keys.mjs</code>, <code>fpga-tape.mjs</code>, <code>fpga-screen.mjs</code>) are in the <a href="https://github.com/nchiker/2068-Hardware-IDE">repository</a>; the board check is in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/FPGA_BOARD_CHECK.md">FPGA_BOARD_CHECK.md</a>.</p>
 </div></section>
@@ -202,7 +202,7 @@ ul.tight li { margin: 4px 0; }
 <section><div class="wrap">
   <h2>Licences</h2>
   <ul>
-    <li>The bitstream is built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6">this repository at commit e66fb49</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/e66fb49fd720301112b0032e4b2e73e2794971a6/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/e66fb49fd720301112b0032e4b2e73e2794971a6/CREDITS.md">CREDITS.md</a>.</li>
+    <li>The bitstream is built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2">this repository at commit 976c8e2</a> (the previous version: e66fb49), which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/976c8e2/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/976c8e2/CREDITS.md">CREDITS.md</a>.</li>
     <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>. Redistribution in synthesised form must reproduce it; it is reproduced here.</li>
     <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our one patch in <code>fpga/vendor/jt49/patches/</code>.</li>
     <li><b>The ROMs</b> inside the bitstream are the TS2068 ROMs, published the same way as in the web lab (<a href="../lab/roms/README.md">roms/README.md</a>). They are Timex’s, with Sinclair and Amstrad code in them; Amstrad “have kindly given their permission for the redistribution of their copyrighted material but retain that copyright”.</li>
