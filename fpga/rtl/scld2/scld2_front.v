@@ -1,0 +1,148 @@
+// Ours (engine core measurement, fpga/ENGINE_BRIEF.md F-71 and 4.1), MIT. The minimum SCLD 2 register front: $41 mode, $47 drawn, $4A register set, $50/$51 parameter index and data, $52 status and
+// command, $53 window select, $54/$55 window record index and data, $56/$57 answer index and byte, $58/$59 the stock view's left and top. JS semantics (core/scld2.js 1082-1198), the waits of waitFree, a CPU
+// port with a hold: an access is performed in the clock cpu_req is high and cpu_ack is high; cpu_wait is high while it is held. At the command write (clock c0) the front gives `start`; next clock `go`
+// with the set (eng_set) and window (eng_win) the command uses latched. Parameters (2 sets x 32 bytes) and window records (8 x 16 bytes) are arrays with a synchronous write and asynchronous reads.
+module scld2_front (
+  input clk, input rst,
+  input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
+  output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
+  input bank_in,
+  // engine side
+  output start, output reg go, output reg [3:0] cmd, output [2:0] mode_o, output drawn_o, output reg romset, output reg [2:0] eng_win,
+  output [7:0] view_left, output [7:0] view_top,
+  input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, output [7:0] w_q, input w_we, input [7:0] w_wd,
+  input ans_clr, input ans_we, input [39:0] ans,
+  input busy, input run,
+  output clr_pace
+);
+  reg [2:0] mode; reg drawn, regset;
+  reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
+  reg [3:0] rindex; reg [7:0] aindex; reg aset; reg refused; reg [7:0] vl, vt;
+  reg sweeping, rsweep; reg [6:0] sweep;
+  reg [7:0] pm [0:63] /*verilator public_flat_rd*/;
+  reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
+  reg [7:0] ansb [0:4] /*verilator public_flat_rd*/;
+  reg aset_pub /*verilator public_flat_rd*/;
+  reg eng_set;                                            // the set the command uses (latched at the command write)
+  wire cur = regset | bank_in;
+  wire [4:0] pidx = cur ? pidx1 : pidx0;
+  wire [2:0] win = cur ? win1 : win0;
+  assign mode_o = mode; assign drawn_o = drawn; assign view_left = vl; assign view_top = vt;
+
+  // ---- the access in flight ----
+  wire we = cpu_we, rd = ~cpu_we;
+  wire is41 = cpu_reg == 6'h01, is47 = cpu_reg == 6'h07, is4a = cpu_reg == 6'h0A, is50 = cpu_reg == 6'h10, is51 = cpu_reg == 6'h11, is52 = cpu_reg == 6'h12, is53 = cpu_reg == 6'h13,
+       is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19;
+  wire wait_busy = (we & (is50 | is51 | is53 | is55 | is47 | (is52 & (cpu_wdata != 8'd0)))) | (rd & (is55 | is57));
+  wire wait_sweep = sweeping & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
+  wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
+`ifdef PLANT_NOWAIT
+  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run));
+`else
+  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run));
+`endif
+  assign cpu_wait = hold;
+  assign cpu_ack = cpu_req & ~hold;
+  wire ack = cpu_ack;
+
+  // ---- reads ----
+  wire [5:0] ai = {1'b0, aindex[4:0]};
+  wire [7:0] ansbyte = (aset && aindex < 8'd5) ? ansb[aindex[2:0]] : 8'd0;
+  wire [7:0] pdata = pm[{cur, pidx}];
+  wire [7:0] rdata = wm[{win, rindex}];
+  always @* begin
+    case (cpu_reg)
+      6'h01: cpu_rdata = {5'd0, mode};
+      6'h07: cpu_rdata = {7'd0, drawn};
+      6'h0A: cpu_rdata = {7'd0, regset};
+      6'h10: cpu_rdata = {3'd0, pidx};
+      6'h11: cpu_rdata = pdata;
+      6'h12: cpu_rdata = {busy, 6'd0, refused};
+      6'h13: cpu_rdata = {5'd0, win};
+      6'h14: cpu_rdata = {4'd0, rindex};
+      6'h15: cpu_rdata = rdata;
+      6'h16: cpu_rdata = aindex;
+      6'h17: cpu_rdata = ansbyte;
+      6'h18: cpu_rdata = vl;
+      6'h19: cpu_rdata = vt;
+      default: cpu_rdata = 8'd0;
+    endcase
+  end
+
+  // ---- the command write ----
+  wire cmd_valid = (cpu_wdata == 8'd1) | (cpu_wdata == 8'd2) | (cpu_wdata == 8'd4) | (cpu_wdata == 8'd5) | (cpu_wdata == 8'd7) | (cpu_wdata == 8'd8);
+  wire cmd_write = ack & we & is52;
+  assign start = cmd_write & (mode != 3'd0) & cmd_valid;
+  wire mode_write = ack & we & is41;
+  assign clr_pace = (cmd_write & (cpu_wdata == 8'd0)) | mode_write;
+
+  // ---- the window sweep after a mode write (the new mode's shape: windows 0 and 1 full, the others closed, ink 0, paper 7) ----
+  wire [2:0] newmode = (cpu_wdata >= 8'd1 && cpu_wdata <= 8'd6) ? cpu_wdata[2:0] : 3'd0;
+  reg [6:0] sw_cols, sw_rows;                              // the shape the sweep writes: cols, rows
+  wire [2:0] sn = sweep[6:4];
+  wire [3:0] sk = sweep[3:0];
+  wire [7:0] sweep_val = (sk == 4'd2) ? ((sn < 3'd2) ? {1'b0, sw_cols} : 8'd0) : (sk == 4'd3) ? ((sn < 3'd2) ? {1'b0, sw_rows} : 8'd0) : (sk == 4'd7) ? 8'd7 : 8'd0;
+
+  // ---- the window array: one write a clock (sweep, then the engine's cursor writes, then the CPU) ----
+  wire cpu_wwr = ack & we & is55;
+  wire [6:0] wa = sweeping ? sweep : w_we ? {eng_win, w_idx} : {win, rindex};
+  wire [7:0] wd = sweeping ? sweep_val : w_we ? w_wd : cpu_wdata;
+  wire wen = sweeping | w_we | cpu_wwr;
+  always @(posedge clk) if (wen) wm[wa] <= wd;
+  assign w_q = wm[{eng_win, w_idx}];
+
+  // ---- the parameter array ----
+  wire pwr = ack & we & is51;
+  always @(posedge clk) if (rsweep & sweeping) pm[sweep[5:0]] <= 8'd0; else if (pwr) pm[{cur, pidx}] <= cpu_wdata;
+`ifdef PLANT_SET
+  assign p_q = pm[{cur, p_idx}];
+`else
+  assign p_q = pm[{eng_set, p_idx}];
+`endif
+
+  always @(posedge clk) begin
+    go <= 1'b0;
+    if (rst) begin
+      mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; aset <= 1'b0; refused <= 1'b0;
+      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_set <= 1'b0; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0; aset_pub <= 1'b0;
+    end else begin
+      if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
+      if (ans_clr) aindex <= 8'd0;
+      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; aset <= 1'b1; aset_pub <= 1'b1; end
+      if (ack) begin
+        if (we) begin
+          if (is41) begin
+            mode <= newmode; drawn <= 1'b0; vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; sweep <= 7'd0;
+            sw_cols <= (newmode >= 3'd3) ? 7'd64 : 7'd32; sw_rows <= (newmode >= 3'd5) ? 7'd48 : 7'd24;
+          end
+          if (is47) drawn <= cpu_wdata[0];
+          if (is4a) regset <= cpu_wdata[0];
+          if (is50) begin if (cur) pidx1 <= cpu_wdata[4:0]; else pidx0 <= cpu_wdata[4:0]; end
+          if (is51) begin if (cur) pidx1 <= pidx1 + 5'd1; else pidx0 <= pidx0 + 5'd1; end
+          if (is53) begin if (cur) win1 <= cpu_wdata[2:0]; else win0 <= cpu_wdata[2:0]; end
+          if (is54) rindex <= cpu_wdata[3:0];
+          if (is55) rindex <= rindex + 4'd1;
+          if (is56) aindex <= cpu_wdata;
+          if (is58) vl <= cpu_wdata;
+          if (is59) vt <= cpu_wdata;
+          if (is52) begin
+            refused <= 1'b0;
+            if (cpu_wdata != 8'd0) begin
+`ifdef PLANT_REFUSE
+              if (mode == 3'd0) ;
+              else if (!cmd_valid) refused <= 1'b1;
+`else
+              if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
+`endif
+              else begin cmd <= cpu_wdata[3:0]; eng_set <= cur; romset <= cur; eng_win <= win; go <= 1'b1; end
+            end
+          end
+        end else begin
+          if (is51) begin if (cur) pidx1 <= pidx1 + 5'd1; else pidx0 <= pidx0 + 5'd1; end
+          if (is55) rindex <= rindex + 4'd1;
+          if (is57) aindex <= aindex + 8'd1;
+        end
+      end
+    end
+  end
+endmodule

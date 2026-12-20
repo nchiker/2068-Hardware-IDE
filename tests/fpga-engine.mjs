@@ -5,11 +5,21 @@
 // full-screen rows of tests/engine-time.mjs give their busy values.
 "use strict";
 import { createHash } from 'node:crypto';
-import { generate, classCounts, fullRows, FULL_ROWS, REG } from '../fpga/sim/scld2/engine-seq.mjs';
-import { runRef, ticksOf } from '../fpga/sim/scld2/engine-ref.mjs';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { generate, classCounts, fullRows, FULL_ROWS, REG, passRuleApplies, planted } from '../fpga/sim/scld2/engine-seq.mjs';
+import { runRef, ticksOf, writeExpected, explain } from '../fpga/sim/scld2/engine-ref.mjs';
+import { have } from '../fpga/tools.mjs';
+import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
-const PARTS = ['ref'];
+const PARTS = ['ref', 'unit', 'plant'];
+// the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
+const KINDS = [1, 4];
+const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET'];
+const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v'];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -50,5 +60,60 @@ if (part === 'ref') {
   });
   console.log('seven full-screen rows: tally and busy ticks as tests/engine-time.mjs');
 }
-console.log(failed ? `FAILED: ${failed}` : `ref ${Math.round((Date.now() - t0) / 1000)} s ok`);
+
+const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: RTL, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines });
+const runExe = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('close', (code) => res({ code, out })); });
+const prep = (dir, seq) => { const r = runRef(seq); writeExpected(r, dir); return r; };
+
+if (part === 'unit' || part === 'plant') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+}
+if (part === 'unit') {
+  const b = await bench('engine');
+  console.log('bench ' + (b.built ? 'built' : 'up to date'));
+  const seed = 1, dir = ROOT + 'out/fpga/engine/unit' + seed + '/';
+  const seq = generate(seed, { kinds: KINDS });
+  const ref = prep(dir, seq);
+  const real = seq.cmds.filter((d) => d.cmd !== 0);
+  const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
+  const table = [];
+  ['A', 'B', 'C'].forEach((model, i) => {
+    const r = runs[i], lines = r.out.split('\n');
+    const bad = lines.filter((l) => l.startsWith('FAIL'));
+    if (bad.length || r.code !== 0 || !lines.includes('RESULT fails=0')) { fail(`model ${model}: ${bad[0] ?? 'the bench exited ' + r.code}`); if (bad[0]) console.log(explain(seq, bad[0], dir + 'dump-' + model + '.bin')); return; }
+    console.log(`model ${model}: ${ref.commands.length} commands, no difference; ${lines.find((l) => l.startsWith('LATE'))}`);
+    if (model === 'A') {
+      // the pass rule (brief 4.6): kinds 1, 2, 4, 5 with P >= 256, at least 8 destination words a row on average, no covered cell in the box: R <= P
+      let applies = 0, bad2 = 0;
+      for (const l of lines) { const m = l.match(/^CMD (\d+) cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+) late=(\d)/); if (!m) continue; const d = real[+m[1]]; if (!d) continue;
+        if (passRuleApplies(d, +m[4])) { applies++; if (+m[7]) { bad2++; if (bad2 <= 5) fail(`model A pass rule: command ${m[1]} (kind ${m[2]}, mode ${m[3]}) P ${m[4]} R ${m[5]}`); } } }
+      console.log(`model A pass rule: ${applies} commands to which it applies, ${bad2} late`);
+    }
+    for (const l of lines) if (l.startsWith('STAT')) table.push(model + ' ' + l);
+  });
+  console.log('throughput table (clocks a slot; paced rate 2.016):\n' + table.join('\n'));
+  writeFileSync(dir + 'table.txt', table.join('\n') + '\n');
+}
+if (part === 'plant') {
+  const out = [];
+  await Promise.all(PLANTS.map(async (name) => {
+    const b = await bench('engine-PLANT_' + name, ['PLANT_' + name]);
+    const seq = planted(name), dir = ROOT + 'out/fpga/engine/plant-' + name + '/';
+    prep(dir, seq);
+    const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--dump', dir + 'dump.bin']);
+    const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
+    const want = seq.expect, m = f && f.match(/^FAIL (\w+) cmd=(-?\d+)/);
+    const ok = m && m[1] === want.kind && +m[2] === want.cmd;
+    out.push(`planted ${name}: ` + (ok ? `found (${f})` : `NOT FOUND (wanted ${want.kind} at command ${want.cmd}, got ${f ?? 'no failure'})`));
+    if (!ok) fail(`planted fault ${name} was not found where expected`);
+  }));
+  // the bench side: model B drops one write
+  { const b = await bench('engine'); const dir = ROOT + 'out/fpga/engine/unit1/'; if (!existsSync(dir + 'seq.txt')) prep(dir, generate(1, { kinds: KINDS }));
+    const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', 'B', '--lose-write', '--dump', dir + 'dump-lose.bin']);
+    const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
+    out.push('planted --lose-write: ' + (f && /^FAIL picture/.test(f) ? `found (${f})` : 'NOT FOUND (' + f + ')'));
+    if (!(f && /^FAIL picture/.test(f))) fail('--lose-write was not found'); }
+  console.log(out.sort().join('\n'));
+}
+console.log(failed ? `FAILED: ${failed}` : `${part} ${Math.round((Date.now() - t0) / 1000)} s ok`);
 process.exit(failed ? 1 : 0);

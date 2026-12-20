@@ -4,7 +4,7 @@
 // memory, record rows, the record space beyond the mode's cells, the 128 window bytes). Nothing here is shared with the RTL: the hash order is the only convention (see stateHashes).
 //   node fpga/sim/scld2/engine-ref.mjs SEED [DIR] [kinds]   writes DIR/seq.txt, DIR/mem.bin (default out/fpga/engine/ref)
 "use strict";
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createScld2 } from '../../../core/scld2.js';
 import { geom, REG, prng } from './engine-seq.mjs';
@@ -80,7 +80,7 @@ export function runRef(seq, { memSeed = seq.seed ?? 1, stopAfter = Infinity } = 
     lines.push(`A ${it.op} ${it.reg} ${val} ${it.gap} ${hold} ${cls} ${P} ${n}`);
     if (cls === 'c' || cls === 'r') lines.push('K ' + stateHashes(c, ram).join(' '));
   }
-  return { lines, mem0, accesses, commands, totals: { waits, ticks: prev } };
+  return { lines, mem0, accesses, commands, totals: { waits, ticks: prev }, device: c, ram };
 }
 
 export function writeExpected(res, dir) {
@@ -96,4 +96,29 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const seq = generate(seed, { kinds });
   const res = runRef(seq); writeExpected(res, dir);
   console.log(`seed ${seed}: ${seq.items.length} accesses, ${res.commands.length} commands, ${res.totals.waits} held, ${res.totals.ticks} clocks -> ${dir}`);
+}
+
+// Explains the bench's first difference: replays the reference to the failing command and prints the item (picture row and first differing byte with 8 bytes each side, record cell fields, window byte).
+export function explain(seq, failLine, dumpFile) {
+  const m = failLine.match(/^FAIL (\w+) cmd=(-?\d+) access=(\d+) item=(\d+)/);
+  if (!m) return failLine;
+  const [, kind, cmdNo, access, item] = m; let cmds = -1, stopAfter = 0;
+  for (let i = 0; i < seq.items.length; i++) { const it = seq.items[i]; if (it.op === 'W' && it.reg === REG.command && it.val !== 0) { cmds++; if (cmds === +cmdNo) { stopAfter = i + 1; break; } } }
+  const res = runRef(seq, { stopAfter }), c = res.device, g = geom(c.mode);
+  const d = readFileSync(dumpFile), at = (list) => list.map((v) => v.toString(16).padStart(2, '0')).join(' ');
+  const head = `command ${cmdNo} (access ${stopAfter - 1}, mode ${c.mode}): `;
+  if (kind === 'picture') {
+    let n = +item, p = 0; if (n >= g.h) { n -= g.h; p = 1; }
+    const base = p * PICTURE_BYTES + n * g.lb;
+    for (let i = 0; i < g.lb; i++) if (d[base + i] !== res.ram[base + i]) return head + `picture ${p} row ${n} byte ${i}: expected ${at(Array.from(res.ram.subarray(Math.max(0, base + i - 8), base + i + 8)))} got ${at(Array.from(d.subarray(Math.max(0, base + i - 8), base + i + 8)))} (bytes ${i - 8}..${i + 7})`;
+    return head + `picture ${p} row ${n}: no byte differs in the dump`;
+  }
+  if (kind === 'record') {
+    let n = +item - (2 * g.h + 1), p = 0; if (n >= g.rows) { n -= g.rows; p = 1; }
+    for (let cc = 0; cc < g.cols; cc++) { const cell = n * g.cols + cc, r = c.record(cell, p), o = 2 * PICTURE_BYTES + 524288 - 2 * PICTURE_BYTES + (p * 3072 + cell) * 3;
+      const got = [d[524288 + (p * 3072 + cell) * 3], d[524288 + (p * 3072 + cell) * 3 + 1], d[524288 + (p * 3072 + cell) * 3 + 2]];
+      if (got[0] !== r.ink || got[1] !== r.paper || got[2] !== r.flags) return head + `record picture ${p} cell (${cc}, ${n}): expected ink ${r.ink} paper ${r.paper} flags ${r.flags}, got ${got.join(' ')}`; }
+  }
+  if (kind === 'window') { const n = +item - (2 * g.h + 1 + 2 * g.rows + 2), w = c.windowRecord(n); for (let i = 0; i < 16; i++) { const got = d[524288 + 2 * 3072 * 3 + n * 16 + i]; if (got !== w[i]) return head + `window ${n} byte ${i}: expected ${w[i]} got ${got}`; } }
+  return head + failLine;
 }

@@ -274,8 +274,13 @@ const TESTS = {
   // F7 (fpga/F7_BRIEF.md): ROM sets, one unit a part (tests/fpga-rom.mjs <part>).
   'fpga-spi': test(['fpga/rtl/board/ts_spi.v', 'fpga/sim/spi', 'fpga/tools.lock'], ['spi'], 'fpga-rom'),
   'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
+  'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
+  'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
+  'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
+  'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
+  'fpga-engine-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-engine'),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),

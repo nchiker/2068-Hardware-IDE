@@ -1,0 +1,237 @@
+// Ours (engine core measurement, fpga/ENGINE_BRIEF.md sections 5 and 6), MIT. The Verilator bench: a CPU model that replays a sequence file (made by engine-ref.mjs from core/scld2.js) with the replay rule of
+// 6.1, memory models A (zero wait), B (random stalls) and C (a job holds the port 4 clocks), the record RAM (8,192 x 18), the covered map and its recompute (from the front's own window array), and the checks.
+//   Vbench SEQ.TXT MEM.BIN [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats]
+// The first difference is printed (FAIL kind ... cmd=K access=I item=J) and the whole state is dumped; the exit code is 1. A clean run prints `RESULT fails=0 late=...` and, with --stats, the throughput rows.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <map>
+#include "Vengine_top.h"
+#include "Vengine_top___024root.h"
+#include "verilated.h"
+
+struct Access { char op; int reg; int val; int gap; int hold; char cls; int P; int tally; int kline = -1; };
+static std::vector<Access> acc;
+static std::vector<std::vector<uint32_t>> khash;     // hash lists of the K lines
+static uint8_t mem[524288];
+static uint32_t rec[8192];                            // 18-bit records, {picture, cell}
+static uint8_t cov[4096]; static bool any_cov = false;
+
+static const int PICTURE_BYTES = 196608;
+struct Geom { int w, h, lb, cols, rows; };
+static Geom geom(int mode) { static const Geom g[7] = {{256, 192, 128, 32, 24}, {256, 192, 128, 32, 24}, {256, 192, 256, 32, 24}, {512, 192, 256, 64, 24}, {512, 192, 512, 64, 24}, {512, 384, 256, 64, 48}, {512, 384, 512, 64, 48}}; return g[mode]; }
+static uint32_t fnv(const uint8_t* a, size_t n, uint32_t h = 0x811C9DC5u) { for (size_t i = 0; i < n; i++) h = (h ^ a[i]) * 0x01000193u; return h; }
+static uint32_t fnv1(uint32_t h, uint8_t b) { return (h ^ b) * 0x01000193u; }
+
+static Vengine_top* top; static VerilatedContext* ctx;
+static uint64_t now = 0;
+static uint8_t wbyte(int i) { return top->rootp->engine_top__DOT__u_front__DOT__wm[i]; }
+
+static void records_clear() { for (int p = 0; p < 2; p++) for (int c = 0; c < 4096; c++) rec[p * 4096 + c] = 7 << 8; }
+static void recompute_cover(int mode) {
+  Geom g = geom(mode); memset(cov, 0, sizeof cov); any_cov = false;
+  for (int n = 2; n < 8; n++) {
+    int w0 = wbyte(n * 16), w1 = wbyte(n * 16 + 1), w2 = wbyte(n * 16 + 2), w3 = wbyte(n * 16 + 3);
+    for (int r = w1; r < std::min(g.rows, w1 + w3); r++) for (int c = w0; c < std::min(g.cols, w0 + w2); c++) { cov[r * g.cols + c] = 1; any_cov = true; }
+  }
+}
+static void state_hashes(int mode, std::vector<uint32_t>& h) {
+  Geom g = geom(mode); h.clear();
+  for (int p = 0; p < 2; p++) for (int y = 0; y < g.h; y++) h.push_back(fnv(mem + p * PICTURE_BYTES + y * g.lb, g.lb));
+  uint32_t rest = 0x811C9DC5u;
+  for (int p = 0; p < 2; p++) rest = fnv(mem + p * PICTURE_BYTES + g.h * g.lb, PICTURE_BYTES - g.h * g.lb, rest);
+  h.push_back(fnv(mem + 2 * PICTURE_BYTES, 524288 - 2 * PICTURE_BYTES, rest));
+  auto recs = [&](int p, int from, int to) { uint32_t x = 0x811C9DC5u; for (int c = from; c < to; c++) { uint32_t r = rec[p * 4096 + c]; x = fnv1(x, r & 255); x = fnv1(x, (r >> 8) & 255); x = fnv1(x, (((r >> 16) & 1) << 2) | (((r >> 17) & 1) << 3)); } return x; };
+  for (int p = 0; p < 2; p++) for (int r = 0; r < g.rows; r++) h.push_back(recs(p, r * g.cols, (r + 1) * g.cols));
+  for (int p = 0; p < 2; p++) h.push_back(recs(p, g.cols * g.rows, 3072));
+  for (int n = 0; n < 8; n++) { uint32_t x = 0x811C9DC5u; for (int i = 0; i < 16; i++) x = fnv1(x, wbyte(n * 16 + i)); h.push_back(x); }
+}
+static std::string describe(int mode, size_t j) {
+  Geom g = geom(mode); char b[160]; size_t k = j;
+  for (int p = 0; p < 2; p++) { if (k < (size_t)g.h) { snprintf(b, sizeof b, "picture %d row %zu", p, k); return b; } k -= g.h; }
+  if (k == 0) return "video memory outside the pictures"; k--;
+  for (int p = 0; p < 2; p++) { if (k < (size_t)g.rows) { snprintf(b, sizeof b, "records %d row %zu", p, k); return b; } k -= g.rows; }
+  for (int p = 0; p < 2; p++) { if (k == 0) { snprintf(b, sizeof b, "records %d beyond the mode's cells", p); return b; } k--; }
+  snprintf(b, sizeof b, "window %zu bytes", k); return b;
+}
+static void dump(const char* file) {
+  FILE* f = fopen(file, "wb"); if (!f) return;
+  fwrite(mem, 1, sizeof mem, f);
+  for (int p = 0; p < 2; p++) for (int c = 0; c < 3072; c++) { uint32_t r = rec[p * 4096 + c]; uint8_t t[3] = {(uint8_t)r, (uint8_t)(r >> 8), (uint8_t)((((r >> 16) & 1) << 2) | (((r >> 17) & 1) << 3))}; fwrite(t, 1, 3, f); }
+  for (int i = 0; i < 128; i++) fputc(wbyte(i), f);
+  fclose(f);
+}
+
+static uint64_t rng_s = 1;
+static uint32_t rnd() { rng_s ^= rng_s << 13; rng_s ^= rng_s >> 7; rng_s ^= rng_s << 17; return (uint32_t)(rng_s >> 11); }
+
+int main(int argc, char** argv) {
+  if (argc < 3) { fprintf(stderr, "usage: Vbench SEQ MEM [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats]\n"); return 2; }
+  char model = 'A'; const char* dumpFile = "dump.bin"; bool stats = false, loseWrite = false, cmdsOut = false; bool lost = false;
+  for (int i = 3; i < argc; i++) {
+    if (!strcmp(argv[i], "--model") && i + 1 < argc) model = argv[++i][0];
+    else if (!strcmp(argv[i], "--seed") && i + 1 < argc) rng_s = strtoull(argv[++i], 0, 10) * 2654435761ull + 88172645463325252ull;
+    else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dumpFile = argv[++i];
+    else if (!strcmp(argv[i], "--stats")) stats = true;
+    else if (!strcmp(argv[i], "--cmds")) cmdsOut = true;
+    else if (!strcmp(argv[i], "--lose-write")) loseWrite = true;
+  }
+  // the sequence
+  { FILE* f = fopen(argv[1], "r"); if (!f) { fprintf(stderr, "no %s\n", argv[1]); return 2; }
+    static char line[1 << 22];
+    while (fgets(line, sizeof line, f)) {
+      if (line[0] == 'A') { Access a; char op, cls; if (sscanf(line, "A %c %d %d %d %d %c %d %d", &op, &a.reg, &a.val, &a.gap, &a.hold, &cls, &a.P, &a.tally) != 8) { fprintf(stderr, "bad line\n"); return 2; } a.op = op; a.cls = cls; acc.push_back(a); }
+      else if (line[0] == 'K') { std::vector<uint32_t> v; char* p = line + 1; while (*p) { char* e; unsigned long x = strtoul(p, &e, 10); if (e == p) break; v.push_back((uint32_t)x); p = e; } khash.push_back(v); acc.back().kline = (int)khash.size() - 1; }
+    }
+    fclose(f); }
+  { FILE* f = fopen(argv[2], "rb"); if (!f || fread(mem, 1, sizeof mem, f) != sizeof mem) { fprintf(stderr, "no %s\n", argv[2]); return 2; } fclose(f); }
+  ctx = new VerilatedContext; top = new Vengine_top{ctx};
+  records_clear();
+  top->clk = 0; top->rst = 1; top->cpu_req = 0; top->cpu_we = 0; top->cpu_reg = 0; top->cpu_wdata = 0; top->bank_in = 0; top->m_ack = 0; top->m_rvalid = 0; top->m_rdata = 0; top->r_q = 0; top->c_q = 0; top->any_cov = 0;
+  top->eval();
+
+  const uint64_t START = 400, HANG = 20000000;
+  size_t ai = 0; bool active = false; uint64_t present = 0, prevPerf = START;
+  int fails = 0, cmdIndex = -1; int mode = 0, drawn = 0;
+  // memory port model
+  bool pend = false; int age = 0, delay = 0; uint32_t pf_addr = 0, pf_be = 0, pf_wdata = 0; bool pf_we = false;
+  bool rv_wait = false; uint64_t rv_at = 0; uint32_t rv_data = 0;
+  uint32_t next_rq = 0; uint8_t next_cq = 0;
+  // the command in flight
+  struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; int cmd = 0; int mode = 0; } cur;
+  bool excuse = false; bool runWasHigh = false, dropReq = false;
+  std::map<std::string, int> lateBy;
+  // statistics: by command number and mode: clocks (R) and slots
+  struct St { long n = 0, late = 0; double clocks = 0, slots = 0; double maxratio = 0; }; std::map<int, St> st;
+  uint64_t lastRecover = 0; int recoverMode = 0; bool recoverPending = false; uint64_t recoverAt = 0;
+  std::vector<uint32_t> hv;
+  auto fail = [&](const char* kind, const std::string& what, int cmdNo, int item) {
+    printf("FAIL %s cmd=%d access=%d item=%d %s\n", kind, cmdNo, (int)ai, item, what.c_str()); fails++; dump(dumpFile); };
+  uint64_t runStart = 0; int cmdsSeen = 0;
+  for (now = 0;; now++) {
+    top->rst = now < 8;
+    // ---- the CPU presents the next access ----
+    if (!active && ai < acc.size() && now >= START + 8 && now >= prevPerf + (uint64_t)acc[ai].gap) {
+      present = now; active = true; const Access& a = acc[ai];
+      top->cpu_req = 1; top->cpu_we = a.op == 'W'; top->cpu_reg = a.reg - 0x40; top->cpu_wdata = a.op == 'W' ? a.val : 0;
+    }
+    top->m_rvalid = 0; top->m_rdata = 0; top->m_ack = 0;
+    if (rv_wait && now == rv_at) { top->m_rvalid = 1; top->m_rdata = rv_data; rv_wait = false; }
+    top->r_q = next_rq; top->c_q = next_cq; top->any_cov = any_cov;
+    top->eval();
+    // ---- the memory port ----
+    bool req = top->m_req; bool ack = false;
+    if (req) {
+      if (!pend) {
+        pend = true; age = 0; pf_we = top->m_we; pf_addr = top->m_addr; pf_be = top->m_be; pf_wdata = top->m_wdata;
+        delay = model == 'A' ? 0 : model == 'C' ? 3 : (int)(rnd() % 4);
+        if (rv_wait) { fail("protocol", "a request between a read's ack and its rvalid", cmdIndex, 0); break; }
+        if (!top->dbg_run) { fail("protocol", "a memory request while run is low", cmdIndex, 0); break; }
+      } else {
+        age++;
+        if (pf_we != (bool)top->m_we || pf_addr != top->m_addr || (pf_we && (pf_be != top->m_be || pf_wdata != top->m_wdata))) { fail("protocol", "request fields changed before m_ack", cmdIndex, 0); break; }
+      }
+      ack = age >= delay;
+      if (ack) {
+        top->m_ack = 1; top->eval();
+        if (!top->m_req || pf_we != (bool)top->m_we || pf_addr != top->m_addr) { fail("protocol", "m_ack changed m_req or its fields (a combinational path)", cmdIndex, 0); break; }
+      }
+    } else if (pend) { fail("protocol", "m_req dropped before m_ack", cmdIndex, 0); break; }
+    if (top->r_we && !top->dbg_run) { fail("protocol", "a record write while run is low", cmdIndex, 0); break; }
+    if (top->r_we && (top->r_addr & 4095) >= 3072) { fail("protocol", "a record write to cell >= 3072", cmdIndex, 0); break; }
+    // ---- the CPU access ----
+    bool performed = false; int rv = 0;
+    if (active && top->cpu_ack) { performed = true; rv = top->cpu_rdata; }
+    // sample the state at this clock (before the edge)
+    // ---- the command bookkeeping at this clock ----
+    if (cur.on) {
+      if (!cur.pdone && now > cur.c0 && !top->dbg_busy) {
+        cur.Prtl = now - cur.c0; cur.pdone = true;
+        if (cur.cls == 'c' && cur.rdone && !cur.late && cur.Prtl != (uint64_t)std::max(cur.P, 1)) { fail("P", "busy ended at " + std::to_string(cur.Prtl) + " clocks, expected " + std::to_string(std::max(cur.P, 1)), cmdIndex, 0); goto done; }
+      }
+      if (!cur.rdone && cur.cls == 'c' && now == cur.c0 + 1 && !top->dbg_run) { fail("run", "run is not high the clock after the command write", cmdIndex, 0); break; }
+      if (!cur.rdone && cur.cls == 'c' && now > cur.c0 + 1 && !top->dbg_run) {
+        cur.rdone = true; cur.R = now - cur.c0;
+        // run falls: CHECK k, the tally, P
+        bool late = cur.R > (uint64_t)std::max(cur.P, 1);
+        if (late) { cur.late = true; lateBy["cmd" + std::to_string(cur.cmd)]++; }
+        state_hashes(cur.mode, hv);
+        const Access& ca = acc[cur.i];
+        if (ca.kline >= 0) { const auto& e = khash[ca.kline]; for (size_t j = 0; j < e.size() && j < hv.size(); j++) if (e[j] != hv[j]) {
+          std::string d = describe(cur.mode, j); const char* kind = d.rfind("picture", 0) == 0 ? "picture" : d.rfind("records", 0) == 0 ? "record" : d.rfind("window", 0) == 0 ? "window" : "memory";
+          fail(kind, d, cmdIndex, (int)j); goto done; } }
+        if ((int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
+        if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late);
+        St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; if (late) s.late++;
+        if (cur.tally > 0 && (double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally;
+      }
+      if (!cur.rdone && cur.cls == 'c' && now - cur.c0 > HANG) { fail("hang", "run has not fallen", cmdIndex, 0); break; }
+      if (cur.cls == 'r' && now == cur.c0 + 1) {
+        cur.rdone = true; state_hashes(cur.mode, hv); const Access& ca = acc[cur.i];
+        if (ca.kline >= 0) { const auto& e = khash[ca.kline]; for (size_t j = 0; j < e.size() && j < hv.size(); j++) if (e[j] != hv[j]) { std::string d = describe(cur.mode, j); fail("picture", d, cmdIndex, (int)j); goto done; } }
+        if (top->dbg_busy || top->dbg_run) { fail("P", "busy or run after a refused command", cmdIndex, 0); goto done; }
+      }
+    }
+    if (performed) {
+      const Access& a = acc[ai]; uint64_t hold = now - present;
+      if (getenv("ENGINE_TRACE") && ai < 40) printf("T now=%llu i=%zu %c reg=%x val=%d rv=%d hold=%llu busy=%d run=%d mode=%d refused=%d\n", (unsigned long long)now, ai, a.op, a.reg, a.val, rv, (unsigned long long)hold, (int)top->dbg_busy, (int)top->dbg_run, (int)top->dbg_mode, (int)top->rootp->engine_top__DOT__u_front__DOT__refused);
+      // lateness: the last command ran past its P (run still high at c0 + P) or a stop came while run was high
+      if (cur.on && cur.cls == 'c' && !cur.rdone && now >= cur.c0 + (uint64_t)std::max(cur.P, 1) && top->dbg_run) excuse = true;
+      if (cur.on && cur.rdone && cur.late) excuse = true;
+      if (hold != (uint64_t)a.hold) {
+        if (excuse) lateBy["hold reg " + std::to_string(a.reg)]++;
+        else { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, the reference " + std::to_string(a.hold), cmdIndex, 0); break; }
+      }
+      if (a.op == 'R') {
+        int exp = a.val, got = rv;
+        if (a.reg == 0x52 && excuse) { exp &= 0x7F; got &= 0x7F; }
+        if (exp != got) { fail("read", "reg " + std::to_string(a.reg) + " read " + std::to_string(rv) + ", the reference " + std::to_string(a.val), cmdIndex, 0); break; }
+      }
+      if (a.op == 'W' && a.reg == 0x41) { mode = (a.val >= 1 && a.val <= 6) ? a.val : 0; drawn = 0; records_clear(); recoverPending = true; recoverAt = now + 135; }
+      if (a.op == 'W' && a.reg == 0x55) { recoverPending = true; recoverAt = now + 1; }
+      if (a.op == 'W' && a.reg == 0x52) {
+        if (a.val == 0) { if (top->dbg_run) excuse = true; cur.on = false; }
+        else {
+          cmdIndex++; excuse = false;
+          cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
+          if (a.cls == 'r') cur.pdone = true;
+        }
+      }
+      if (a.op == 'W' && a.reg == 0x41 && cur.on && !cur.rdone) cur.on = false;
+      prevPerf = now; active = false; ai++; dropReq = true;
+    }
+    // ---- the memory port: apply a taken request, schedule a read's data ----
+    if (ack) {
+      pend = false;
+      if (pf_we) {
+        bool drop = false; if (loseWrite && !lost && pf_addr > 20000 && (rnd() % 50) == 0) { drop = true; lost = true; }
+        if (!drop) for (int l = 0; l < 4; l++) if ((pf_be >> l) & 1) mem[pf_addr * 4 + l] = (pf_wdata >> (8 * l)) & 255;
+      } else {
+        uint32_t d = mem[pf_addr * 4] | (mem[pf_addr * 4 + 1] << 8) | (mem[pf_addr * 4 + 2] << 16) | ((uint32_t)mem[pf_addr * 4 + 3] << 24);
+        int rd = model == 'A' ? 1 : model == 'C' ? 1 : 1 + (int)(rnd() % 4);
+        rv_wait = true; rv_at = now + rd; rv_data = d;
+      }
+    }
+    // records and covered map (registered reads)
+    next_rq = rec[top->r_addr & 8191]; if (top->r_we) rec[top->r_addr & 8191] = top->r_d;
+    next_cq = cov[top->c_addr & 4095];
+    if (recoverPending && now >= recoverAt) { recompute_cover(mode); recoverPending = false; }
+    // the clock edge
+    top->clk = 1; top->eval(); top->clk = 0; if (dropReq) { top->cpu_req = 0; dropReq = false; } top->eval();
+    if (ai >= acc.size() && !active && (!cur.on || (cur.rdone && cur.pdone) || cur.cls == 's') && now > prevPerf + 50) break;
+    if (fails) break;
+  }
+done:
+  if (!fails && stats) {
+    for (auto& kv : st) printf("STAT cmd=%d mode=%d n=%ld late=%ld clocks_per_slot=%.3f max=%.3f\n", kv.first / 10, kv.first % 10, kv.second.n, kv.second.late, kv.second.clocks / std::max(1.0, kv.second.slots), kv.second.maxratio);
+  }
+  std::string lates; for (auto& kv : lateBy) lates += " [" + kv.first + "=" + std::to_string(kv.second) + "]";
+  printf("CLOCKS %llu\n", (unsigned long long)now);
+  printf("LATE%s\n", lates.c_str());
+  printf("RESULT fails=%d\n", fails);
+  delete top; delete ctx;
+  return fails ? 1 : 0;
+}

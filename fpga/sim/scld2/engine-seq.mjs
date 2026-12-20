@@ -246,3 +246,48 @@ export function fullRows() {
   }
   return { items: b.items, cmds: b.cmds, windowsModel: b.m, view: { l: 0, t: 0 }, hand: true };
 }
+
+// ---- the pass rule (brief 4.6): kinds 1, 2, 4, 5 with P >= 256, at least 8 destination words a row on average and no covered cell in the box must have R <= P ----
+export function passRuleApplies(d, P) {
+  if (![1, 2, 4, 5].includes(d.cmd) || P < 256 || d.refused) return false;
+  const g = geom(d.mode), view = d.view ?? { l: 0, t: 0 }, box = windowBox({ windows: d.windowsAt }, d.mode, d.win, d.set, view), cov = d.cov;
+  const pxw = g.c256 ? 4 : 8;
+  const hit = (from, to, y0, y1) => { if (!box.clipped || !cov) return false; for (let py = y0; py < y1; py += 8) for (let px = from; px < to; px += 8) if (cov[((box.top + py) >> 3) * g.cols + ((box.left + px) >> 3)]) return true; return false; };
+  const fillOf = (X, Y, Wd, Ht) => {
+    const from = Math.max(0, X), to = Math.min(box.width, X + Wd), y0 = Math.max(0, Y), y1 = Math.min(box.height, Y + Ht);
+    return { live: to > from && y1 > y0, words: (to - from) / pxw, hit: hit(Math.max(from - 8, 0), to + 8, Math.max(y0 - 8, 0), y1 + 8) };
+  };
+  let f;
+  if (d.cmd === 1) f = fillOf(0, 0, box.width, box.height);
+  else if (d.cmd === 4) f = fillOf(d.x, d.y, d.w, d.h);
+  else if (d.cmd === 5) {
+    const x0 = Math.max(0, -d.x, -d.tx), x1 = Math.min(d.w, box.width - d.x, box.width - d.tx), y0 = Math.max(0, -d.y, -d.ty), y1 = Math.min(d.h, box.height - d.y, box.height - d.ty);
+    f = { live: x1 > x0 && y1 > y0, words: (x1 - x0) / pxw, hit: hit(0, box.width, 0, box.height) };
+  } else { const by = Math.min(d.p13, box.height >> 3) * 8; f = { live: box.height > by, words: box.width / pxw, hit: hit(0, box.width, 0, box.height) }; }
+  return f.live && f.words >= 8 && !f.hit;
+}
+
+// ---- planted faults (brief part 1-3): each is a short hand sequence that a correct RTL passes and the RTL built with one PLANT_* define must fail at the named command and item ----
+export function planted(name) {
+  const b = builder(), { m } = b;
+  const box = (x, y, w, h, o = {}) => { const p = new Uint8Array(16); const w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, o.tx ?? 0); w16(10, o.ty ?? 0); p[13] = o.rows ?? 0; p[14] = o.p14 ?? 0; p[15] = o.p15 ?? 0; b.params(0, Array.from(p)); b.command(o.cmd ?? 4, { cmd: o.cmd ?? 4, mode: m.mode, set: m.regset, win: m.win[m.regset], drawn: m.drawn, hand: name }); };
+  const done = (expect) => ({ items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: name, expect, seed: 7 });
+  switch (name) {
+    case 'EDGE': b.setMode(2); box(0, 0, 11, 4); return done({ kind: 'picture', cmd: 0 });
+    case 'NIBBLE': b.setMode(1); box(1, 0, 2, 2); return done({ kind: 'picture', cmd: 0 });
+    case 'CLIP': b.setMode(2); box(3, 0, 10, 4); return done({ kind: 'picture', cmd: 0 });
+    case 'COVER': b.setMode(2); b.winBytes(2, 0, [1, 0, 2, 2, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 64, 16); return done({ kind: 'picture', cmd: 0 });
+    case 'RECORD': b.setMode(2); b.winBytes(0, 6, [2, 7, 4]); box(0, 0, 16, 16); return done({ kind: 'record', cmd: 0 });
+    case 'PACE': b.setMode(2); box(0, 0, 64, 64); return done({ kind: 'P', cmd: 0 });
+    case 'TALLY': b.setMode(1); box(1, 0, 4, 3); return done({ kind: 'tally', cmd: 0 });
+    case 'REFUSE': b.setMode(0); box(0, 0, 8, 8); b.R(REG.command); return done({ kind: 'read', cmd: 0 });
+    case 'NOWAIT': b.setMode(2); box(0, 0, 64, 64); b.W(REG.pdata, 5); b.W(REG.pdata, 5); return done({ kind: 'hold', cmd: 0 });
+    case 'SET': {
+      b.setMode(2); b.setSet(0); b.params(0, [0, 0, 0, 0, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      b.setSet(1); b.params(0, [0, 0, 0, 0, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 1]); b.setSet(0);
+      b.command(4, { cmd: 4, mode: 2, set: 0, win: 0, drawn: 0, hand: name }); b.W(REG.regset, 1, 12); b.R(REG.command);
+      return done({ kind: 'picture', cmd: 0 });
+    }
+    default: throw new Error('no planted sequence ' + name);
+  }
+}
