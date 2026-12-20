@@ -94,3 +94,6 @@ Raise the ceiling so F10 can start. New ceiling for builds: **12,500 logic cells
 
 ## Owner answer, 2026-12-20 (afternoon): order of work, to learn the fit early
 Yes: put the LeapNext commands (Engine 2 M4: commands 10, $81, $80, 11) and the first connected SCLD 2 stage ahead of F11, and perhaps ahead of F10's 8x part. **F11 is held until the connected SCLD 2 build is measured** (F-66: the first measurement that can say fit or no-fit: cells, block RAM and timing together). F10's 2x/4x (running) continues; the 8x part 9 is after F10's end review and does not start before the M4 brief is written. If the connected build shows no fit, the owner-approved second Fable review applies.
+
+## Owner answer, 2026-12-20 (afternoon): 8x order
+"Build in whatever order makes the most sense." Decision (orchestrator, following the F10 cached-8x plan's verdict): the fixed 2-tick 8x is F10 part 9; the cache (`fpga/F10_CACHED8X_PLAN.md`) is built later only if the JS model step C0 shows at least 15% fewer 8x frames and the connected SCLD 2 build shows room. The cache's block-RAM variant is not taken.
