@@ -1,6 +1,6 @@
 # Engine 2 brief: the microcoded SCLD 2 drawing engine core, with a parts list (for the Sonnet builder)
 
-Written 2026-12-20 by an Opus designer (owner approved Opus for the runbook roles), after the engine core measured 4,348 own cells (`fpga/figures/budget-by-module.md`, section "Engine core alone") and the Fable review `fpga/NEXTNANO_METHODS.md` (commit 089f73b) proposed a microcoded core. **This brief is the spec; its decisions are F-79 (the sizing rule's parts list, amending F-66) and F-80 (this core) in `fpga/DECISIONS.md`.** A choice that is not here is a design question (`fpga/stuck/E2-<n>.md`), never decided by the builder. No HDL was written with this brief. Nothing in it is measured unless marked V.
+Written 2026-12-20 by an Opus designer (owner approved Opus for the runbook roles), after the engine core measured 4,348 own cells (`fpga/figures/budget-by-module.md`, section "Engine core alone") and the Fable review `fpga/NEXTNANO_METHODS.md` (commit 089f73b) proposed a microcoded core. **Reviewed the same day by a fresh Opus (`fpga/ENGINE2_BRIEF_REVIEW.md`: 3 blockers, 7 important, 7 minor, all applied here and in F-79, F-80; its appendix A has sample microprograms for the fill, the copy and the line).** **This brief is the spec; its decisions are F-79 (the sizing rule's parts list, amending F-66) and F-80 (this core) in `fpga/DECISIONS.md`.** A choice that is not here is a design question (`fpga/stuck/E2-<n>.md`), never decided by the builder. No HDL was written with this brief. Nothing in it is measured unless marked V.
 
 Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic on V or documented figures; **I** our choice or an estimate; **U** unknown. By F-66, nothing marked I is a claim that anything fits. The reference is `core/scld2.js` (**JS**). It is never changed and never the side under test.
 
@@ -16,7 +16,7 @@ Marks: **V** measured (bench, tool report; one run, one seed); **C** arithmetic 
 
 ## 1. What this step builds, and what it does not
 **Builds:**
-1. **M0:** one Gowin build that measures our own ceiling.
+1. **M0:** one Gowin build that measures how full this chip gets with our machine in it (section 8: what it does and does not bound).
 2. **M1:** the new core's fixed hardware (the skeleton), built alone in Gowin with a placeholder program.
 3. **M2:** fills and copies in microcode, checked by the existing bench, then measured against the pass line.
 4. **M3:** the rest of the present engine's commands in microcode, matched to `core/scld2.js` row by row, then the final Gowin measurement.
@@ -46,21 +46,23 @@ Every command is program words. What a program sees stays the same: registers, w
 - The bench and its method (F-72): JS expected files, the replay rule, models A, B and C, planted faults, the shift-register wrapper.
 
 ## 3. Parts list and limits (F-79)
-Cells are Gowin synthesis own cells from the per-module report: LUT + ALU + 6 x RAM16. **E2_core** is the own cells of `scld2_mc` and of every module under it, `scld2_pace` included. The **skeleton total** is E2_core minus `scld2_pace`. `scld2_pace` is carried unchanged and already measured: 107 cells, 43 ALU (V). The estimates are mine, built from these parts (I). They are not a fit claim.
+Cells are Gowin synthesis own cells from the per-module report: LUT + ALU + 6 x RAM16. **E2_core** is the own cells of `scld2_mc` and of every module under it, `scld2_pace` included. The **skeleton total** is E2_core minus `scld2_pace`. `scld2_pace` is carried unchanged and already measured: 107 cells, 43 ALU (V). The estimates are the designer's and the reviewer's, each built from these parts (I). They are not a fit claim.
 
-| Module (file in `fpga/rtl/scld2/`) | Adders (width) | Registers (flops) | RAMs | States | Estimate (I) | **Limit** |
-|---|---|---|---|---|---|---|
-| `scld2_mc` (top: wiring, `run`, the go/latch of `view_left/top`, `ans_clr`, `w_idx` mux, `ans` assembly) | none | run 1, VL 5, VT 5 | none | none | 10 to 25 | **40** |
-| `scld2_mc_seq` (sequencer) | PC + 1 (9) | PC 9, return stack 2 x 9, pointer 1, valid 1 | none | none (the microinstruction is the state) | 70 to 100 | **130** |
-| `scld2_mc_rom` (program store) | none | the block RAM's output | **1 block RAM**, 512 x 36 | none | 0 | **10, exactly 1 block RAM** |
-| `scld2_mc_alu` (register file, B operand, adder, flags) | one add/subtract (20) | Z 1, N 1, FL 8 | register file 16 x 20 with 2 read ports: 10 RAM16 (60 cells) | none | 180 to 250 | **280** |
-| `scld2_mc_mem` (memory interface, loop counter, slots) | CNT down-count (16) | CNT 16, FIRSTF 1, OUTST 1, phase 2, SLC 3, slot_r 10 | none | auto-read: 3 (idle, read, write) | 60 to 90 | **100** |
-| `scld2_mc_data` (data unit) | slot rule (4-bit sum) | SW0 32, SW1 32, R 2, FM 8, LM 8, SNIB 4, FCOL 8, PFL 6, FREC 18, REC 18, CV 1, DIRTY 1, rpend 1 | none | none | 300 to 380 | **380** |
-| `scld2_pace` (unchanged) | debt (30) | 31 | none | none | 107 (V) | not in the skeleton total |
-| **Skeleton total** (the six modules above) | | about 230 flops | 1 block RAM, 10 RAM16 | | 620 to 845 | **800** |
-| **E2_core** (skeleton + pace), the M2 and M3 pass line | | | | | 730 to 950 | **1,200; ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz** |
+| Module (file in `fpga/rtl/scld2/`) | Adders (width) | Registers (flops) | RAMs | States | Estimate, designer (I) | Estimate, reviewer (I) | **Limit** |
+|---|---|---|---|---|---|---|---|
+| `scld2_mc` (top: wiring, `run`, the go/latch of `view_left/top`, `ans_clr`, `w_idx` mux, `ans` assembly, the act and op decode) | none | run 1, VL 5, VT 5 | none | none | 10 to 25 | 20 to 50 (with the decode, about 30) | **60** |
+| `scld2_mc_seq` (sequencer) | PC + 1 (9) | PC 9, return stack 2 x 9, pointer 1, valid 1 | none | none (the microinstruction is the state) | 70 to 100 | 70 to 100 | **130** |
+| `scld2_mc_rom` (program store) | none | the block RAM's output | **1 block RAM**, 512 x 36 | none | 0 | 0 | **10, exactly 1 block RAM** |
+| `scld2_mc_alu` (register file, B operand, FUNC, CONST, BYTE, adder, result mux, flags) | one add/subtract (20) | Z 1, N 1, FL 8 | register file 16 x 20 with 2 read ports: 10 RAM16 (60 cells) | none | 180 to 250 | 280 to 360 (RF 60, adder 20, result mux 40, B mux 60, FUNC 90, CONST 20, BYTE 10, flags 15) | **420** |
+| `scld2_mc_mem` (memory interface, loop counter, slots) | CNT down-count (16) | CNT 16, FIRSTF 1, OUTST 1, phase 2, SLC 3, slot_r 10 | none | auto-read: 3 (idle, read, write) | 60 to 90 | 60 to 90 | **110** |
+| `scld2_mc_data` (data unit) | slot rule (4-bit sum) | SW0 32, SW1 32, R 2, FM 8, LM 8, SNIB 4, FCOL 8, PFL 6, FREC 18, REC 18, CV 1, DIRTY 1, rpend 1 | none | none | 300 to 380 | 330 to 400 | **460** |
+| `scld2_pace` (unchanged) | debt (30) | 31 | none | none | 107 (V) | 107 (V) | not in the skeleton total |
+| **Skeleton total** (the six modules above) | | about 222 flops | 1 block RAM, 10 RAM16 | | 620 to 845 | 760 to 990 | **1,000** |
+| **E2_core** (skeleton + pace), the M2 and M3 pass line | | | | | 730 to 950 | 870 to 1,100 | **1,200; ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz** |
 
-The module limits add up to more than 800 on purpose. Each module has some margin, and the total is what binds.
+**Why the skeleton limit is 1,000 (brief review B1).** M2 and M3 add no hardware, so E2_core at M2 is the skeleton plus `scld2_pace` (107, V) give or take Gowin's run-to-run noise (about 100). The pass line 1,200 therefore admits a skeleton up to about 1,000 (1,200 − 107 − about 100). A tighter stop at M1 would end the step on a core that passes M2. A skeleton above the designer's 845 is still **recorded in the budget table as an estimate miss** (F-79's purpose), even when it is under 1,000.
+
+The module limits add up to more than 1,000 on purpose: each sits about 15% over the reviewer's top, so it catches a gross miss in one module, not Gowin's attribution across module borders (a module's own row can move by hundreds: `ENGINE_END_REVIEW.md` I2). The total is what binds.
 
 **ALU cells expected:** about 20 (adder) + 9 (PC) + 16 (CNT) + about 6 (slot rule) + 43 (pace) = about 95 (I), against the limit of 200. The present core has 1,295 (V).
 
@@ -98,6 +100,8 @@ The module limits add up to more than 800 on purpose. Each module has some margi
 | otherwise | by `seq` |
 
 The ROM is read synchronously: the address is the next PC, and the word is in the output register in the next clock. So the next PC is combinational from the µI register, the registered flags and the live inputs. A one-clock `valid` flop after reset makes the first word a NOP.
+
+**`run`** rises at `start` (clock c0), as today, and falls at the end of the DONE µI. **DONE stalls while OUTST is set** (no read is outstanding when `run` falls), and DONE never shares a µI with a memory act (1 to 8) or SLOT (their slots would be reported after `run` falls). At `go`, CV and DIRTY are cleared.
 
 **Layout:**
 - Word 0 is ENTRY: `MOV P14, BYTE[p14] ; ANSCLR`. It runs in clock c0 + 2, so `ans_clr` comes within F-71's 3 clocks.
@@ -154,7 +158,7 @@ Conditions use the registered flags and counters as they stand at the start of t
   - 6: VL8 = `view_left[4:0]` · 8
   - 7: VT8 = `view_top[4:0]` · 8
 
-  VL and VT are latched at go, as today: `$58`/`$59` writes do not wait.
+  VL and VT are latched at go, as today: `$58`/`$59` writes do not wait. CONST 6 and 7 are not gated by the mode: window 0's left and top are VL8 and VT8 only in modes 1 and 2 (SMALL), and 0 in modes 3 to 6 whatever `$58`/`$59` hold, so the program uses them only under SMALL (JS 644-645).
 - **FUNC (bm 7, K[2:0]):**
   - 0 ROWHA: v << (lsh + 1), lsh = 7, 8 or 9 by the mode's line bytes (a row to half-byte units).
   - 1 CROW: (v >> 3) << cs, cs = 5 for 32 columns, 6 for 64 (a picture row to its cell-row index).
@@ -162,7 +166,8 @@ Conditions use the registered flags and counters as they stand at the start of t
   - 3 SHL8: v << 8.
   - 4 SHADE: shade(v[7:0], PFL[2]) = (bright and v < 8 ? v | 8 : v), masked to 0xFF or 0x0F by the mode.
   - 5 EDGE: 8 − (v & 7), the distance to the next cell edge.
-  - 6 and 7 are reserved. The builder may define them if the program needs them, within the `alu` limit, and lists them in the note.
+  - 6 EDGED: ((v − 1) & 7) + 1, the distance down to the previous cell edge (the descending piece scan of copies under LOOK; brief review I1).
+  - 7 is reserved. The builder may define it if the program needs it, within the `alu` limit, and lists it in the note.
 
   Logical shifts are taken only on values not under 0: clip before shifting.
 - **FL[7:0]:** loaded only by LDFL (4.4).
@@ -200,13 +205,15 @@ The **address** of every memory, record and covered-map act is RF[d] (port A). M
 | 25 | ANSCLR | `ans_clr` = (cmd = 7) and `p_q`[0]. The µI's B must be BYTE parameter 14, low |
 | 26 to 31 | reserved | refused |
 
-`res` is this µI's ALU result. Loads 13 to 20 happen in the clock the µI completes.
+`res` is this µI's ALU result. Loads 13 to 20 happen in the clock the µI completes. One act a µI: a load is never in the same µI as a memory act.
+
+**A branch µI cannot carry a K operand** (4.1), so a step in a µI with BT or BF comes from a register (bm 0, 4, 5, 6): for example `WRF DA ; ADD DA, STEP8 ; BF LAST, w`, or a register holding 1 for `RWRF RA ; ADD RA, ONE ; BF LAST, r`. Where registers are short, the step goes in a separate non-memory µI placed where the next memory µI would stall anyway (section 5.2).
 
 **`r_re`, `r_we`, `m_req` only while `run`** (the bench checks this): IDLE has no act, and DONE is the last µI of a command.
 
 ### 4.5 The memory interface (F-68 reused, `scld2_mc_mem`)
 - **Stall rule:** a µI with a memory act (1 to 8) stalls while OUTST is set. It then presents its request (`m_req`, `m_we`, `m_addr` = RF[d][19:3], `m_be`, `m_wdata`, all held, since RF[d] cannot change before completion). It stalls until `m_ack`. For WRF, WRP and WRX with a read first, the first `m_ack` ends the read phase, the µI waits for `m_rvalid`, and the second `m_ack` (the write's) completes it. **Only the completing clock** writes the RF and loads the registers of 4.4, and only then does `seq` take effect.
-- **OUTST** is set at a read's `m_ack` and cleared at its `m_rvalid`. So there is at most one read outstanding, and the next request is presented the clock after `m_rvalid`.
+- **OUTST** is set at a read's `m_ack` and cleared at its `m_rvalid`. So there is at most one read outstanding, and the next request is presented the clock after `m_rvalid`. A read µI completes at its `m_ack`; non-memory µIs run while the read is outstanding (only memory acts and DONE wait on OUTST). Do not add a stall there: the copy loop's speed depends on it.
 - **No combinational path from `m_ack` or `m_rvalid` to `m_req`:** `m_req` depends on the µI register, OUTST and the phase register. `m_ack` does reach the next PC (the stall), which F-68 allows. Model A's `m_ack` with `m_req` then has no loop.
 - **Read data:** SW1/SW0 as in the act table, loaded at `m_rvalid`. The fill's merge and the PXU use SW1. Fills, points and the pixel path run with FL0 = 0.
 - **Funnel:** `({SW1, SW0} >> 8·R)[31:0]`.
@@ -242,9 +249,9 @@ The **address** of every memory, record and covered-map act is RF[d] (port A). M
 - `r_q` is captured into REC in the clock after RRD (rpend).
 - `c_addr` = RF[d][11:0] during COVQ only. The covered map is the drawn picture's: bit 12 is ignored.
 - **Adjacency rules (the assembler checks them):**
-  - COV is tested only by the µI right after a COVQ.
+  - COV is tested only by the µI right after a COVQ, and that µI carries no memory act (if it stalled, `c_q` would no longer belong to the COVQ).
   - Neither a REC user (WRP, RWRR) nor another RRD comes right after an RRD.
-- **REC is shared:** it is the point's one-entry cache (CV and DIRTY; CV is cleared at go), and a copy's record in flight. FREC is a fill's record {FLASH, BRIGHT, paper, ink}.
+- **REC is shared:** it is the point's one-entry cache (CV and DIRTY; both are cleared at go), and a copy's record in flight. FREC is a fill's record {FLASH, BRIGHT, paper, ink}.
 
 ### 4.7 The pixel unit (PXU, in `scld2_mc_data`)
 The lane is RF[d][2:0] of the WRP or WRX µI.
@@ -322,16 +329,20 @@ These are a sketch for the builder: structure and budgets are binding, and the m
   - ANSW for command 7 with stock's rule.
   - The cache write-back, then DONE.
 
-**Program size: about 360 of 512 words (I).** The assembler fails above 512, and that is a stuck page: a second block RAM is a design question.
+**Program size: about 360 of 512 words by the designer's count, 450 to 520 by the reviewer's hand sketches (I, `ENGINE2_BRIEF_REVIEW.md` I2 and appendix A).** The covered-cell copy pieces are the largest routine (110 to 140 words: two scans of about 32 and one emission of about 37). The 512-word limit is a real risk at M3. So:
+- Write for words from the start: row bases at box column 0 (a run's start is `MOV SA, SRH ; ADD SA, LO<<c256`); one emission routine for both copy directions, the caller swapping the piece's ends around its CALL; B operands that do the work (`SUB T, FUNC SHR2(SA)`, `ADD CELL, X>>3`); the cell probe as a CALL.
+- The assembler prints the words used. The M2 program is measured at M2, and **the mid review projects M3's words** before M3 starts.
+- Over 512 stays a stuck page. The known ways out (a 1,024-word ROM in 2 block RAMs, which needs 10-bit targets and so a format change; or a small hardware piece scanner) are design questions, never the builder's. M1's cell figure stands either way.
 
 ### 5.2 Register use
 The 16 registers suffice for each routine (I, from the sketches below). A routine short of registers reloads parameters from the front (2 µIs each) or recomputes. It never adds registers: that is a design question.
 
 | Routine | Live in its inner loop (a sketch, not binding) |
 |---|---|
-| Fill rows | FX0/AHA, FY0, FX1, FY1, LEFT, TOP, BW, BH, ROWHA, ROWS, CNTV, DA, STEP8, Z0, T, spare |
-| Copy whole path | SROW, DROW, SOFF, DOFF, LBS (±LB2), WORDS, ROWS, SA, DA, STEP, SLOTV, plus 5 for pieces (A, PS, XS, XD, T) |
-| Line | X, Y, SUM, LONG, SHORT, SX, SY, BW, AH, HBASE, CBASE, HA, CELL, CCELL, T |
+| Fill rows | FX0/AHA, FY0, FX1, FY1, LEFT, TOP, BW, BH, ROWHA, ROWS, CNTV, DA, STEP8, PB, T, spare (a zero is `IMM 0`; the records' ONE reuses a dead row register) |
+| Copy whole path, no covered cell | S0, D0, SA, DA, LBS (±LB2), STEP (±8), WORDS, LUMP, ROWS, T (10; the rest free) |
+| Copy, covered-cell pieces (worked by the review, I) | XS = left + x, XD = left + tx, KS, KE (scan start and end), SRH, DRH (row bases at box column 0, stepping by LBS), SY, DY (picture rows for CROW, stepping ±1), ROWS, A (scan column), PS (pending piece start; HAVE is an FL bit), LBS, and the temporaries T, U, SA, DA: 16. Cell probes are recomputed each time (`MOV U, FUNC CROW(SY) ; MOV SA, XS ; ADD SA, A ; ADD U, SA>>3 ; COVQ U`), so no cell-base register is held. The emission uses only T, U, SA, DA. Its funnel loop is three µIs and needs no STEP register at the same speed: `L: RDS SA ; ADD SA, IMM ±8` / `ADD DA, IMM ±8` / `WRC DA ; BF LAST, L` (the middle word runs in the clock the write would stall on OUTST; DA starts one step back). KS can be recomputed from the parameters (6 to 8 µIs) if one more register is needed |
+| Line | X, Y, SUM, LONG, SHORT, SX, SY, BW, AH, HBASE, CBASE, HA, CELL, CCELL, T (the x stop's previous point is X − SX, and Y − SY after a wrap, recorded in an FL bit) |
 
 ### 5.3 Speed targets
 Model A, clocks. The paced rate is 2.016 clocks a slot (C).
@@ -349,6 +360,8 @@ Model A, clocks. The paced rate is 2.016 clocks a slot (C).
 
 **Pass rule (bench, model A, unchanged):** every command of kinds 1, 2, 4, 5 with P ≥ 256, at least 8 destination words a row on average, and no covered cell has R ≤ P. The unit already fails otherwise. Lines and points are reported, not failed, as today. They will be slower than the present core's (D7).
 
+**The tightest case (brief review I6):** a 256-colour copy of 4 rows of 8 words has P about 259 (C). R ≈ set-up + 4 × (24 + about 10) + about 15 at the end: with the set-up at the 64-clock target R ≈ 215; at 80 it is about 230. So the copy's path from the command to its first request must stay within the 64-clock target: compute the records' bounds and anything else row 0 does not need after the rows. Fills have more room (R about 0.8 P at worst).
+
 ## 6. The microassembler and its test
 - **`fpga/ucasm.mjs`** (ours, MIT, plain ES module).
   - It exports `assemble(source, { plant, random })`.
@@ -361,7 +374,8 @@ Model A, clocks. The paced rate is 2.016 clocks a slot (C).
   - MOVC rules;
   - op not NOP with LDFL, WWR, ANSW;
   - ANSCLR without BYTE parameter 14;
-  - COV not right after COVQ;
+  - COV not right after COVQ, or tested by a µI with a memory act;
+  - DONE in a µI with a memory act or SLOT;
   - REC used or RRD right after RRD;
   - an undefined label;
   - more than 512 words;
@@ -421,33 +435,41 @@ Model A, clocks. The paced rate is 2.016 clocks a slot (C).
 
 So 10 run at M2 and 18 at M3, plus `--lose-write`, which is bench-side and kept.
 
+**Two rules so a correct core finds each plant at its expected item (brief review B3):**
+- **RECORD:** the program computes the record's shaded ink (for LDREC) in its own word, separate from the shade used for FCOL, and the plant replaces only that word. Otherwise command 4's fill colour changes too (the hand sequence fills in the shaded ink), the bench reports the picture first, and the plant is "not found".
+- **SET:** command 4's p15 is read no earlier than clock c0 + 14 (after the box). The hand sequence's `$4A` write is performed 12 clocks after the command write, so an earlier read would hide the front's plant.
+
 **Microcode bugs get planted faults too:** 10 of the 18 are in the program. The assembler test proves each changes only its words, and the bench proves each is found.
 
 ## 8. Parts, in order
 Commit and push each part when its tests pass. Each Gowin figure goes into `fpga/figures/budget-by-module.md` in the same commit (F-66).
 
-### M0. Our ceiling (one Gowin build; a second only if the first fails)
-- **The script:** `fpga/figures/src/scripts/m0_build.mjs` (new).
-  - It copies the sources, `pins.cst` and `c.sdc` of the last default machine build (`out/fpga/build/ts/`, the F7 machine, 9,534 cells, V) into `out/fpga/build/m0/`. It takes the commit from that build's `TS_GIT` stamp and records it.
+### M0. Our packing build (one Gowin build; a second only if the first fails)
+- **The script:** `fpga/figures/src/scripts/m0_build.mjs` (new). The whole script, the copy included, runs inside the locked command (`flock ... node .../m0_build.mjs`): F8's builder rebuilds `out/fpga/build/ts/` under the same lock.
+  - It copies the sources, `pins.cst` and `c.sdc` of the last default machine build (`out/fpga/build/ts/`, the F7 machine, 9,534 cells, V) into `out/fpga/build/m0/`. It takes the commit from that build's `TS_GIT` stamp and records it as found, its dirty flag included (today `107b8b5F`: the trailing F means part 5 was built from uncommitted changes on top of 107b8b5). If the stamp is an F8 build, the M0 row says the base is the F8 machine.
   - It adds `scld2_front.v`, the present `scld2_engine.v`, `scld2_rect.v`, `scld2_line.v`, `scld2_point.v`, `scld2_pace.v` and `w_engine.v`.
   - It patches **only the copy** of `ts_top.v` with two anchored edits, and stops if either anchor is not found exactly once:
     1. Before the last `endmodule`: `wire m0_so; w_engine u_m0 (.clk(clk_mach), .si(fcnt[0]), .so(m0_so));`
     2. `assign O_led = ~{ready_m, fcnt[5], led_bad, run27};` becomes `... fcnt[5] ^ m0_so ...`.
   - It writes `run.tcl` as `build.mjs` does (the same options, name `m0`) and runs `gw_sh`.
   - If `out/fpga/build/ts/` is missing, it stops: the orchestrator rebuilds it. **Never run `build.mjs` here**, since the board's file lives in that folder.
-- **Read (V):** PnR logic cells (LUT / ALU / RAM16), registers, block RAM, slices and %, every clock's worst setup and hold slack, violations, and whether place and route finished.
-- **"Fits at N"** means it placed and routed, with 0 violations and worst setup slack ≥ 0.3 ns on every clock. N is the PnR cells. Our ceiling is then at least N (V).
-- **If it fails,** one second build: `m0b` with `fpga/figures/src/w_m0b.v` (new: `scld2_front` + `scld2_rect` only, inputs from one shift register, outputs XOR-reduced, the F1 method). That is about 13,000 cells (C on V). The two builds bracket the ceiling. No third build without Opus's word.
-- **The figure means** how many of our cells this chip places and routes at our clocks when about 5,200 of them are unconnected dead weight. **It does not mean** a connected machine of that size will route or meet timing: dead weight may place more easily (U). It is a lower bound on trouble, not a promise.
-- **Budget table:** row "M0 ceiling" and a short section (both builds if two). No other file copies the numbers.
+- **Read (V):** PnR logic cells (LUT / ALU / RAM16), registers, block RAM, slices and %, every clock's worst setup and hold slack, violations, and whether place and route finished. **Violations are listed in two groups:** paths wholly inside `u_m0` (the dead weight's own logic: the old engine has 27 logic levels and 44 MHz alone, V) and all others.
+- **"Fits at N"** means it placed and routed, with 0 violations outside `u_m0` and worst setup slack ≥ 0.3 ns on every clock outside `u_m0`. N is the PnR cells. If the only violations are inside `u_m0`, the result is "placed and routed at N, timing U" and still counts as a fit for packing (no M0b on that account).
+- **If it fails** (not placed, not routed, or violations outside `u_m0`), one second build: `m0b` with `fpga/figures/src/w_m0b.v` (new: `scld2_front` + `scld2_rect` only, inputs from one shift register, outputs XOR-reduced, the F1 method). That is about 13,000 cells (C on V). No third build without Opus's word.
+- **What the figure means (brief review B2).** The 5,200 added cells are an island with one input and one output, which the placer can park anywhere: easier than logic wired into the machine (I). So:
+  - **a fit at N** means N cells of this mix placed and routed at our clocks (V). A connected machine of N cells may stop lower (U). **N is never quoted as a lower bound on our ceiling, and no fit claim rests on it alone.**
+  - **a failure at N** means the ceiling for connected logic is below N (C on V; I that connected logic is no easier). This is the firm direction.
+  - A connected version needs F8's bus decode and F12's memory port (integration work), so it is not offered here.
+- **Budget table:** row "M0 packing build" and a short section (both builds if two), each with the meaning above in one line. No other file copies the numbers.
 
 ### M1. The skeleton (stop at the limits)
 - **Files:** `fpga/ucasm.mjs` and the unit `fpga-ucasm`; the six new modules of section 3, complete hardware with nothing stubbed; `engine_top.v` and `w_engine.v` with `ENGINE2`; `scripts/engine_build.mjs` with `--engine2 [--random SEED]`. That flag adds the new files and the define, copies the hex into the build folder with its path made absolute (as `build.mjs` does for its ROM tables), and writes `out/fpga/build/engine2/`.
-- **The ROM:** written as `ts_bootrom` writes its blocks: `reg [35:0] mem [0:511]; initial $readmemh(UCODE, mem); always @(posedge clk) q <= mem[addr];`. Gowin maps that form to block RAM (C from `ts_bootrom` and `ts_report`, V).
-- **Checks:** a Verilator lint of the new RTL with no warning of width, unused or undriven nets; then one Gowin build with `--random 1`.
-- **Read:** per-module own cells, ALU, registers, RAM16, block RAM; Fmax; the total register count against the parts list's flops (±15%). Outside that band something was trimmed or added: report which module.
+- **The ROM:** written as `ts_bootrom` writes its blocks: `reg [35:0] mem [0:511]; initial $readmemh(UCODE, mem); always @(posedge clk) q <= mem[addr];`. Gowin maps that form to block RAM (C from `ts_bootrom` and `ts_report`, V). 512 x 36 is exactly 18 Kbit, one block only in its 36-bit form, and Gowin has rounded an inferred array up before (`ts_rom24k.v`, V). **So M1 starts with a synthesis-only Gowin run of `scld2_mc_rom` alone** (minutes, heavy lock): not exactly 1 block RAM is a stuck page at once, before the other modules are written.
+- **Checks:** a Verilator lint of the new RTL with no warning of width, unused or undriven nets (a named `lint_off` with its reason is allowed where a field is legitimately unused by some decode; each one is listed in the note); then one Gowin build with `--random 1`.
+- **Read:** per-module own cells, ALU, registers, RAM16, block RAM; Fmax; the total register count against the parts list's flops (about 222, ±15%). Outside that band something was trimmed or added: report which module. If Gowin puts the µI register in fabric (+36 flops in the ROM module) rather than in the block RAM's output register, report it; it is not a mismatch.
+- **The skeleton against the estimates:** above the designer's 845 is written in the budget table as an estimate miss, with the module that caused it, even when under the limit.
 - **Stops (each one ends the step with a stuck page):**
-  - the skeleton total over 800;
+  - the skeleton total over 1,000;
   - any module over its limit;
   - ALU over 200 (E2_core);
   - block RAM not exactly 1, or the ROM mapped to logic;
@@ -459,7 +481,7 @@ Commit and push each part when its tests pass. Each Gowin figure goes into `fpga
 - **Tests:** `fpga-engine2` (the M2 subset of section 7) and `fpga-engine2-plant` (10 plants + `--lose-write`) pass. Then one Gowin build of the real program.
 - **Pass line (all four):** E2_core ≤ 1,200 own cells; ALU ≤ 200; 1 block RAM; Fmax ≥ 40 MHz.
 - **A miss stops the step:** a stuck page and the owner's question 4b as Fable framed it: the larger board, or a Next-style machine on this board. Do not trim to squeeze under.
-- **Mid-step Opus review after M2,** before M3 starts (section 13).
+- **Mid-step Opus review after M2,** before M3 starts (section 13). It also projects M3's program words from the measured M2 program (section 5.1).
 
 ### M3. The rest, then the final measurement
 - **Program:** scroll, the 16-colour modes (half bytes, the pixel path), covered cells (fill runs, copy pieces, records under LOOK), lines and points with the cache, the cursor and answers.
@@ -484,7 +506,7 @@ Commit and push each part when its tests pass. Each Gowin figure goes into `fpga
   - the register pair decode and the CPU wait;
   - commands 3, 6, 9, 10, 11 and the questions: program words later (I), plus any hardware a design question adds then.
 - **Fmax and slack** are the core alone in a 32 % or so empty chip. Inside the machine they are U.
-- **M0's figure** is packing with dead weight (section 8).
+- **M0's figure** is packing with dead weight (section 8): a failure bounds the ceiling from above; a fit bounds nothing.
 - **None of these** is the whole machine. The whole machine stays an estimate except where a row of the budget table is V.
 
 ## 10. Reading the result (the audit's thresholds, plus the recomputation)
@@ -502,14 +524,15 @@ Because M2 stops at 1,200, a finished M3 reads "under 1,500" on the thresholds. 
 4. Replace row D's middle, 250 (I), with the measured front, 683 PnR-scaled (V/C): +433.
 5. Replace the study's F7 middle, 400 (I, from its 200 to 600), with F7's measured +881 (V): +481.
 
-The result is about **12,783 + E2_core + (0 to 430)**. The developer build (serial report kept) is 1,300 more (I).
+The result is about **12,783 + E2_core + (0 to 430)**. The developer build (serial report kept) is 1,300 more (I). Step 5 is high by an unknown share (U): part of F7's measured +881 is the report's growth (`ts_xfer_m`, `ts_report`, V, not separable), which a release build without the report does not carry.
 
-**Compare both builds against:**
-- (a) **M0's ceiling** (V: "fits at N" makes N a lower bound; a failed M0 brackets it with M0b);
-- (b) **14,400**, NextNano's level (C);
-- (c) **13,000**, our packing estimate (I), only if M0 gave no figure.
+**Compare both builds against (brief review B2):**
+- (a) **M0** by its rule (section 8): if M0 (or M0b) failed at N, a build at or above N does not fit (C on V); if M0 fitted at N, say "N cells of dead-weight mix placed and routed; a connected machine may stop lower (U)", and draw no fit conclusion from it;
+- (b) **14,400**, NextNano's level (C), always;
+- (c) **13,000**, our packing estimate (I), always.
 
-State which ceilings each build passes. Also state:
+State where each build stands against each. Also state:
+- **block RAM:** the whole lean machine's sum from `fpga/SCLD2_FIT.md` section 3 (38 to 45 of 46 with F-73, I) plus this ROM's block: 39 to 46 of 46 (I);
 - slices per cell against the lean build's 0.68 (C);
 - 28.224 MHz met with 0.3 ns spare;
 - the front against row D.
@@ -518,7 +541,7 @@ State which ceilings each build passes. Also state:
 
 ## 11. Where the results go (F-66: numbers only in the budget table)
 1. **`fpga/figures/budget-by-module.md`:**
-   - Steps rows "M0 ceiling", "Engine 2 skeleton (M1)", "Engine 2 fills and copies (M2)", "Engine 2 core (M3)": V figures and their commit.
+   - Steps rows "M0 packing build", "Engine 2 skeleton (M1)", "Engine 2 fills and copies (M2)", "Engine 2 core (M3)": V figures and their commit.
    - A section "Engine 2 alone" with the per-module table, each module beside its section 3 estimate and limit, and the wrapper, the front and the subtraction shown, as the existing "Engine core alone" section does. That section stays, as history.
 2. **`fpga/figures/engine2-core.md`** (the FPGA note):
    - what is in the FPGA, and the outside parts (none here; in the machine, the SDRAM, the record and covered RAMs);
@@ -535,24 +558,25 @@ State which ceilings each build passes. Also state:
 - **D1 to D4** as today (`ENGINE_BRIEF.md` 10): clipped line steps, covered words, overhead on tiny commands, lines on real memory.
 - **D5:** replaced by the new throughput table.
 - **D6:** `slot_v` registered, as today.
-- **D7 (new): lines and points will be slower than the present core.** The estimate is about 19 to 24 clocks a drawn pixel against 6.5 to 13 (I). Both are late against the paced 2 to 6 clocks, and the bench excuses late commands. Question 4a decides whether the simulator follows. If the owner says no, incremental HA and cell stepping is the known remedy (about 80 to 100 cells, I, not designed).
+- **D7 (new): lines and points will be slower than the present core.** The estimate is about 19 to 24 clocks a drawn pixel against 6.5 to 13 (I), and 6 to 12 a skipped step against 1. Both are late against the paced 2 to 6 clocks, and the bench excuses late commands (holds, busy and the busy bit only; everything drawn is compared). **The worst case grows twelve times:** a ±30,000 line without stock's rule has about 60,000 skipped steps, about 720,000 clocks, **about 25 ms of busy** (C on I), more than a frame, where JS charges only the drawn points and the present core takes about 2 ms (D1). Programs that wait on `$52` see it. Question 4a decides whether the simulator follows; the FPGA note gives the count of such lines and their R. If the owner says no, incremental HA and cell stepping is the known remedy for drawn pixels (about 80 to 100 cells, I, not designed), and skipped steps need a clip of the line's step range (not designed).
 - **D8 (new): the command overhead before the first request** (load, box, clip, up to about 64 clocks) is longer than today's 40. More small commands will be late (counted by reason, as today).
 
 ## 13. Reviews, time, stops
 - **Reviews** (a fresh Opus each; nobody reruns passed tests):
-  - **Brief review** before the builder starts (the runbook's rule). Its findings are the builder's first fixes.
+  - **Brief review** before the builder starts (done: `fpga/ENGINE2_BRIEF_REVIEW.md`, applied in this file; nothing left for the builder to fix).
   - **Mid, after M2:** the format against 4.1; the stall and OUTST rules against F-68 (no combinational `m_ack`→`m_req`, one read outstanding); the funnel start addresses for both directions; F(mask) against JS 152-153 and 266-279; the M2 subset filter and the default-output hash; each microcode plant really fails without its expectation; the assembler's golden vectors written from the table, not from the assembler.
   - **End, after M3:** the rest the same way; the Gowin reports (hierarchy kept, every module under `scld2_mc` in E2_core, 1 block RAM in the ROM module, no DSP, no bench logic in the measured modules, wrapper subtracted); item (1) against section 10; the docs carry no copied numbers; the old modules really deleted.
-- **Time (I):** builder about 17 to 21 hours.
+- **Time (I):** builder about 18 to 23 hours.
 
   | Part | Hours |
   |---|---|
-  | M0 (the script, one build of the whole machine, maybe M0b) | 1.5 to 2 |
-  | M1 (assembler and its test 2, six modules 2.5, scripts 0.5, build 0.5) | 5 to 6 |
+  | M0 (the script, one build of the whole machine, maybe M0b; the locked run can wait behind F8's builds while the assembler is written) | 1.5 to 2 |
+  | M1 (the ROM-alone synthesis check, assembler and its test 2, six modules 2.5, scripts 0.5, build 0.5) | 5 to 6 |
   | M2 (microcode 3, unit and plants 1.5, build) | 5 to 6 |
-  | M3 (scroll, 16 colours, covered cells, pieces, pixel path, lines, points, plants, deletion, build, docs) | 5 to 7 |
+  | M3 (scroll, 16 colours, covered cells, pieces, pixel path, lines, points, plants, deletion, build, docs) | 6 to 9 |
 
-  Over 24 hours of work: stop at the next part boundary, everything pushed, and report.
+  Over 26 hours of work: stop at the next part boundary, everything pushed, and report.
+- **Tonight (2026-12-20, brief review): M0 and M1 only.** They do not depend on the program-size question (section 5.1) and give the two figures that decide the most. M2 starts in the next session, after the coordinator has read M1's figure. A stop at M1 is a result, not a failure of the night.
 - **Stops:**
   - the limits of section 8 at each boundary;
   - a test failing twice;
