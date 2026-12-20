@@ -26,7 +26,7 @@ const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const PLANTS2 = ['REFUSE', 'NOWAIT', 'SET', 'PACE', 'STOP', 'EDGE', 'CLIP', 'RECORD', 'DIR', 'RECCOPY'];
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
-const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : { kinds: [1, 2, 4, 5], modes: [1, 2, 3, 4, 5, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
+const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : { kinds: [1, 2, 4, 5, 7, 8], modes: [1, 2, 3, 4, 5, 6], windows: false }, in2 = (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd);
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };

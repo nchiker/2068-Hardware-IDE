@@ -9,6 +9,9 @@
 .flag DOWN 1
 .flag SCR 2
 .flag RECF 3
+.flag VERT 4
+.flag STOCK 5
+.flag STOPPED 7
 .reg P14 13
 
 .routine r_entry
@@ -24,8 +27,8 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c4                     # 4: box
        JMP c5                     # 5: copy
        DONE                       # 6
-       DONE                       # 7: line (M3)
-       DONE                       # 8: point (M3)
+       JMP c7                     # 7: line
+       JMP c8                     # 8: point
        DONE                       # 9 to 15: unused command numbers (F-87: the dispatch reaches every one of the 16 words)
        DONE
        DONE
@@ -537,4 +540,180 @@ sct:   CALL box
        SUB T, BYTE[P13]
        WWR T, 5
 c2d:   DONE
+.end
+
+# ---- lines and points. Registers: PX PY the point (box pixels, signed), PBW PBH the box (BH is the line's area), SX SY the steps, LNG SHT SUM the line's long side, short side and error,
+# HB the picture's half-byte address of the box corner, CB the covered-map and record address of the corner cell (with 4,096 for picture 1), TA UA temporaries, CC the cached cell.
+.reg PX 0
+.reg PY 1
+.reg PBW 2
+.reg PBH 3
+.reg SX 4
+.reg SY 5
+.reg LNG 6
+.reg SHT 7
+.reg SUM 8
+.reg HB 9
+.reg CB 10
+.reg TA 11
+.reg UA 12
+.reg CC 13
+# the draw colours: ink raw in FCOL, the flags (6 bits when BASIC, else the window's four) in PFL
+.routine r_pcols
+pcols: BT BASIC, pcb
+       MOV TA, BYTE[W6] ; LDFCOL
+       MOV TA, BYTE[W8]
+       AND TA, IMM 15 ; LDPFL ; RET
+pcb:   MOV TA, BYTE[P26] ; LDFCOL
+       MOV TA, BYTE[P28] ; LDPFL ; RET
+.end
+
+# the corner of the box: HB = picture base + row of the top + left (units), CB = cell of the corner (+ 4,096 for picture 1)
+.routine r_pbases
+pbases: MOV HB, F.ROWHA(TP)
+       ADD HB, L<<c
+       BF DRAWN, pb0
+       ADD HB, CONST PIC1
+pb0:   MOV CB, F.CROW(TP)
+       ADD CB, L>>3
+       BF DRAWN, pb1
+       MOV TA, IMM 16
+       MOV TA, F.SHL8(TA)
+       ADD CB, TA
+pb1:   RET
+.end
+
+# one point at PX, PY (JS drawPoint): out of the box or in a covered cell, nothing (DECN keeps a line's count); else the record of its cell through the one-entry cache, then WRP
+.routine r_ptb
+ptb:   CMP PX, IMM 0
+       BT N, pskip
+       CMP PY, IMM 0
+       BT N, pskip ; CMP PX, PBW
+       BT NN, pskip ; CMP PY, PBH
+       BT NN, pskip
+       MOV UA, F.ROWHA(PY)
+       MOV TA, F.CROW(PY)
+       ADD UA, PX<<c
+       ADD UA, HB
+       ADD TA, PX>>3
+       ADD TA, CB
+       BF LOOK, pc0
+       COVQ TA
+       BT COV, pskip
+pc0:   BF CV, miss
+       CMP TA, CC
+       BT Z, wr
+miss:  BF DIRTY, ld
+       RWRR CC
+ld:    RRD TA
+       MOV CC, TA
+wr:    WRP UA ; RET
+pskip: DECN ; RET
+.end
+
+# command 8: one point
+.routine r_point
+c8:    CALL box
+       CALL pcols
+       CALL pbases
+       MOV PX, BYTE[P0]
+       ADD PX, BYTE[PH1]
+       MOV PY, BYTE[P2]
+       ADD PY, BYTE[PH3]
+       CALL ptb
+       BF DIRTY, c8e
+       RWRR CC
+c8e:   DONE
+.end
+
+# command 7: a line (JS line). The long side counts down in CNT, one for each step (WRP's completion or DECN of a skipped step)
+.routine r_line
+c7:    CALL box
+       MOV TA, BYTE[P12]                 # the area: lines = p12 | p13 << 8, taken when it is above 0 and under the box height (a negative high byte is 32,768 or more: not under it)
+       ADD TA, BYTE[PH13]
+       CMP TA, IMM 0
+       BT LE, c7a ; CMP TA, PBH
+       MOVC.N PBH, TA
+c7a:   CALL pcols
+       CALL pbases
+       MOV TA, P14
+       AND TA, IMM 1
+       MOV UA, IMM 0
+       SUB UA, TA
+       LDFL STOCK
+       SUB UA, UA
+       LDFL STOPPED
+       MOV PX, BYTE[P0]
+       ADD PX, BYTE[PH1]
+       MOV PY, BYTE[P2]
+       ADD PY, BYTE[PH3]
+       MOV TA, BYTE[P8]
+       ADD TA, BYTE[PH9]
+       SUB TA, PX
+       MOV UA, BYTE[P10]
+       ADD UA, BYTE[PH11]
+       SUB UA, PY
+       MOV SX, IMM 0
+       CMP TA, IMM 0
+       MOVC.GT SX, IMM 1
+       MOVC.N SX, IMM -1
+       MOV SY, IMM 0
+       CMP UA, IMM 0
+       MOVC.GT SY, IMM 1
+       MOVC.N SY, IMM -1
+       MOV LNG, IMM 0
+       SUB LNG, TA
+       CMP TA, IMM 0
+       MOVC.GT LNG, TA
+       MOV SHT, IMM 0
+       SUB SHT, UA
+       CMP UA, IMM 0
+       MOVC.GT SHT, UA
+       CMP LNG, SHT
+       LDFL VERT
+       BF VERT, nsw
+       MOV TA, LNG
+       MOV LNG, SHT
+       MOV SHT, TA
+nsw:   MOV SUM, LNG
+       ADD SUM, LNG
+       MOV SUM, F.SHR2(SUM)
+       MOV TA, LNG ; LDCNT
+       BT CZ, lend
+lstep: ADD SUM, SHT
+       MOV TA, PX
+       MOV UA, PY
+       CMP SUM, LNG
+       BT N, nowrap
+       SUB SUM, LNG
+       ADD TA, SX
+       ADD UA, SY
+       JMP lchk
+nowrap: BT VERT, nwy
+       ADD TA, SX
+       JMP lchk
+nwy:   ADD UA, SY
+lchk:  BF STOCK, lcom
+       CMP TA, IMM 0
+       BT N, lstopx
+       CMP TA, PBW
+       BT NN, lstopx
+       CMP UA, IMM 0
+       BT N, lstopy
+       CMP UA, PBH
+       BT NN, lstopy
+lcom:  MOV PX, TA
+       MOV PY, UA
+       CALL ptb
+       BF CZ, lstep
+       JMP lend
+lstopy: MOV PX, TA
+       MOV PY, UA
+lstopx: MOV TA, IMM -1
+       LDFL STOPPED
+lend:  BF STOCK, lfl
+       ANSW PX, PY
+lfl:   BF DIRTY, ldn
+       RWRR CC
+ldn:   DONE
 .end
