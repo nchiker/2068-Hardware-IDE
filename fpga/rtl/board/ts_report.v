@@ -7,7 +7,7 @@
 // A decimal field is converted from binary by a double dabble engine (32 clocks) when its first character is wanted; hex characters are cut from the value. A value too large for its width shows its low digits.
 // The dump (dump_ev toggles once per request, from clk_mach; skipped while the machine is held in reset, dump_ok low): "DUMP FF xx BORDER x", then 432 lines of 64 hex digits (the display file at $4000, 6,912 bytes,
 // then the one at $6000, as 32-byte lines), "END", an empty line. One byte per handshake with sel 63 (the display RAM's address); the CPU is never held (ts_mem, F-27).
-// Bytes go out through ts_uart_tx (DIV crystal clocks a bit, 234 = 115,200 baud from 27 MHz, 0.17% fast; V on the board in the clock tests' reports). One report takes about 400 characters (35 ms).
+// Bytes go out through ts_uart_tx (DIV crystal clocks a bit, 234 = 115,200 baud from 27 MHz, 0.17% fast; V on the board in the clock tests' reports). One report takes about 430 characters (37 ms).
 // FPGA: a template and field table in a block RAM and a few LUTs, a 72-bit shifter, about 24 registers of state, a few hundred cells and 1 block RAM (guess).
 module ts_report #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
   input clk, input go, input chk_ok,

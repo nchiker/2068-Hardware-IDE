@@ -16,11 +16,11 @@ Both run on the same board (Tang Nano 20K, GW2AR-18) and both do the same basic 
 | | NextNano (V) | Ours, F6 (V for the trial) |
 |---|---|---|
 | Whole HDMI block | 822 LUT + 86 ALU, 518 regs, 0 BRAM | ts_hdmi plus the crossing about 1,485 cells with its three TMDS encoders (trial) |
-| Part that is HDMI sound and packets | data encoder 541 + 26, 450 regs | **in the machine (V, F6 part 4): +1,337 cells and +725 regs over the DVI build, 0 BRAM** (8,661 against 7,324 cells; includes the HD report line); in the test-pattern builds +660 to +700 cells, +464 regs |
+| Part that is HDMI sound and packets | data encoder 541 + 26, 450 regs | **in the machine (V, F6 part 4): +1,337 cells and +725 regs over the DVI build, 0 BRAM** (8,661 against 7,324 cells; includes the HD report line); where it goes: ts_hdmi alone 1,072 cells (the FIFO read 4 at a time is 4 copies, 192; 5 ECC blocks), report fields +144 cells +273 regs, doubler +22, TMDS +26, noise about +50; slack 1.338 ns, spare about 5,700; the test-pattern builds' +660 to +700 is not a cost figure (the tone's constant bits shrink the module to 567 cells) |
 | Audio | 48 kHz (CTS 28,125, N 6,144) | 44.1 kHz exact (N 6,272, CTS 31,360) |
 | Licence | non-commercial (Spirkov): not usable by us | ours, MIT |
 | Fmax of the pixel clock | 112.99 MHz in the design | 63.4 MHz in the machine with HDMI (needs 28.225); 70 to 83 MHz in the test builds |
-| On a screen with sound | not tried by us (we built it only for figures) | modes 2 and 5 tone patterns heard on one monitor (V, owner); the machine itself not yet heard |
+| On a screen with sound | not tried by us (we built it only for figures) | modes 2 and 5 tone patterns heard on one monitor (V, owner); the machine itself heard (V, owner, 2026-12-19: tape loading tones and Hangman over HDMI, picture and sound correct; low tone left, high tone right in the tone patterns) |
 
 ## Our planned extras against NextNano's blocks (V on the NextNano side)
 | Our idea | NextNano block | Cost there (LUT + ALU, regs) | Ours |

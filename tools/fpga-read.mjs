@@ -13,6 +13,8 @@ const args = process.argv.slice(2); let wait = 120, raw = false, text = false, a
 for (let i = 0; i < args.length; i++) { if (args[i] === '--wait') wait = Number(args[++i]); else if (args[i] === '--raw') raw = true; else if (args[i] === '--text') text = true; else if (args[i] === '--machine') { text = true; machine = true; } else if (args[i] === '--all') all = true; else ports.push(args[i]); }
 if (!ports.length) for (const f of readdirSync('/dev').filter((n) => /^ttyUSB\d+$/.test(n)).sort()) ports.push('/dev/' + f);
 if (!ports.length) { console.log('no /dev/ttyUSB* found (is the board plugged in?)'); process.exit(1); }
+const nbytes = {};      // bytes that arrived per port, for the timeout message
+for (const p of ports) { nbytes[p] = 0; const u = spawnSync('fuser', [p]); if (u.status === 0) console.log(p + ': another program has it open (pid ' + String(u.stdout).trim() + '): its bytes may be taken from this read; stop it first'); }
 const listen = (port) => new Promise((done) => {
   const s = spawnSync('stty', ['-F', port, '115200', 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']);
   if (s.status !== 0) { console.log(port + ': stty failed: ' + String(s.stderr).trim()); done(null); return; }
@@ -20,7 +22,7 @@ const listen = (port) => new Promise((done) => {
   const timer = setTimeout(() => { st.destroy(); done(null); }, wait * 1000);
   st.on('error', (e) => { console.log(port + ': ' + e.message); clearTimeout(timer); done(null); });
   st.on('data', (d) => {
-    buf += d; if (raw) process.stdout.write(d);
+    nbytes[port] += d.length; buf += d; if (raw) process.stdout.write(d);
     if (text) {                                    // the clock tests' report: from the first row to the empty line; a block cut at its start (the port opened mid-report) has no first row and is skipped
       for (;;) {
         const a = buf.indexOf(machine ? 'TS2068 FPGA ' : 'TS2068 HARDWARE LAB'), b = a < 0 ? -1 : buf.indexOf('\n\n', a);
@@ -39,7 +41,7 @@ const listen = (port) => new Promise((done) => {
 });
 if (text && all) { await new Promise((res) => { let n = ports.length; for (const p of ports) listen(p).then(() => { if (--n === 0) res(); }); setTimeout(res, wait * 1000 + 2000); }); process.stdout.write('', () => process.kill(process.pid, 'SIGKILL')); await new Promise(() => {}); }
 const got = await new Promise((res) => { let n = ports.length; for (const p of ports) listen(p).then((x) => { if (x) res(x); else if (--n === 0) res(null); }); setTimeout(() => res(null), wait * 1000 + 2000); });
-if (!got) { console.log('no report in ' + wait + ' s on ' + ports.join(', ')); process.exit(1); }       // exit by hand: a blocked read on a serial port would keep node alive
+if (!got) { console.log('no report in ' + wait + ' s; tried ' + ports.map((p) => p + ' (' + nbytes[p] + ' bytes arrived)').join(', ')); process.exit(1); }       // exit by hand: a blocked read on a serial port would keep node alive
 if (got.plain) { console.log('port ' + got.port); console.log(got.text); process.stdout.write('', () => process.kill(process.pid, 'SIGKILL')); await new Promise(() => {}); }
 const lines = got.text.split('\n'); const hex = lines[0].slice(4);
 console.log('port ' + got.port + (hex.length === 84 && lines.length === 29 ? '' : ' (INCOMPLETE: ' + hex.length + ' hex digits, ' + (lines.length - 1) + ' rows)'));

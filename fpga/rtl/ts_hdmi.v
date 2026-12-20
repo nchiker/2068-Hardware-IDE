@@ -6,7 +6,7 @@
 // register's value before that clock's edge, so a strobe at that same clock counts for the next packet (brief 4.2), and finds the FIFO full when the count before that edge is 4. ECC (BCH,
 // G = 1 + x^6 + x^7 + x^8) is the right-shift form with 0x83 over the latched data; the packet then leaves through shift registers, two bits a clock.
 // rst clears the FIFO, acr_ln, the frame counter fr and the totals. n_smp counts samples put into packets, n_acr ACR packets, n_ur slot-0 islands with an empty FIFO, n_ov strobes dropped on a full FIFO.
-// FPGA: counters and compares, a 4 x 32 FIFO in registers, 300 bits of packet registers, 5 ECC generators, TERC4 tables, a selector; all in clk. Guess 600 to 900 cells, 0 block RAM.
+// FPGA: counters and compares, a 4 x 32 FIFO in registers (read 4 entries at a time: built as 4 copies), 300 bits of packet registers, 5 ECC generators, TERC4 tables, a selector; all in clk. 0 block RAM. The guess was 600 to 900 cells; measured in the machine (Gowin) about 1,072 cells for this module without its encoders, 1,337 more for the whole sound path (F-52).
 module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 6272, CTS = 31360)(
   input clk, input rst, input [11:0] hc, input [11:0] vc, input de, input hs, input vs, input [23:0] rgb,
   input smp_stb, input [15:0] smp_l, input [15:0] smp_r,

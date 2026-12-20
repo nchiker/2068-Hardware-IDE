@@ -37,7 +37,7 @@ export const REPORT_LINES = [
   'HD AS @HDAS(5) ACR @HDACR(4) UR @HDUR(2) OV @HDOV(2)',      // F6 part 4: the HDMI sound counts of ts_hdmi (zeros in the DVI build)
 ];
 export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent inside the block, before its empty line, only while the clock check says BAD (exactly 32 characters)
-export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h' };      // every other field is decimal
+export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h', HDUR: 'h', HDOV: 'h' };      // every other field is decimal
 export const LINE_WIDTH = 32;
 // The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-34 in the machine's (30 is the dump header, not a field; since F6 part 4 the id has 6 bits, the dump byte is 63) (read by the toggle handshake). The frequencies are
 // 8 digits of Hz: MACH is the two upper digits (MHz), MACHF the six lower (the same for IN and PIX). F_KIND: 0 decimal, 1 hex, 2 word (CHK: OK or BAD).
