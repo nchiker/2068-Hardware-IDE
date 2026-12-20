@@ -65,3 +65,17 @@ Today our picture output carries no sound, so the monitor's speakers stay silent
 **Recommendation: C.** Keep the 20K. Build the engine core alone early, then SCLD 2's first stage. Under about 1,500 cells for the engine core, stay on the 20K. Over about 2,200, buy the Console 60K before Classic+\*'s stock-link stage. Buying it now as insurance is fine if you like, but these numbers do not require it.
 
 **How to answer:** "A", "B" or "C".
+
+## Question 4 (2026-12-20, from the Fable review `fpga/NEXTNANO_METHODS.md`): the engine's timing, and when to decide the board
+
+**What the review found.** You were right again: NextNano is the bigger machine in fewer cells. It has no drawing engine (its processor and a small DMA do the drawing), and our engine was written in a wasteful shape: the simulator's sums copied into hardware side by side. The review recommends keeping the commands exactly as programs see them and rebuilding the engine as a small sequencer that runs the commands from a program in the chip's memory. Its size is an estimate (650 to 1,100 cells against the 4,348 measured), so two small builds check it before the rest is written. A third build measures how much of our own design this chip really holds. About a day of builder time, no board.
+
+**4a. May the simulator's engine timing follow the hardware?** The engine's speed in the simulator is invented. Keeping to it exactly costs cells, and the hardware already misses it for points, lines and clipped work. If the simulator charges what the hardware does cheaply, programs see "busy" last a few microseconds longer or shorter than today; what is drawn does not change, and the board and the simulator agree better.
+- **Yes (recommended):** the simulator follows, as `fpga/PLAN.md` section 8 already allows.
+- **No:** the hardware keeps today's invented times; more cells, and lines may need their own adder.
+
+**4b. Hold Question 3 (the larger board) until those builds are in?** By the audit's old rule the 4,348 figure says "buy the Console 60K". The review says that figure measures how the engine was written, not what it needs.
+- **Yes (recommended):** decide after the ceiling build and the new engine's first build. If the new engine misses its line (1,200 cells), the choice is then the larger board, or this board with a Next-style machine (no engine; the ROMs draw, which changes what programs see).
+- **No, buy now:** fine as insurance (about US$69 to US$89); the engine is rebuilt either way, since 4,348 cells with slow logic is poor on any chip.
+
+**How to answer:** for example "4a yes, 4b yes".
