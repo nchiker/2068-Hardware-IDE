@@ -2,6 +2,8 @@
 //
 // map (Verilator, F7 part 3): the boot-mode map, the latch, the hand-over and the write guard of ts_romctl, ts_bootrom, ts_board_mem and ts_sdram_port; see the comment at the part.
 //
+// boot (Node): tests 1-10 of the brief's part 2, and 11 from the mid review (fpga/F7_MID_REVIEW.md): BANKS.BIN limits (card C6), the 2 s start-up and mount limit, an MBR starting EB.
+//
 // spi (Verilator, a few seconds): ts_spi (fpga/rtl/board/ts_spi.v) against a plain bit-level slave and against the SD card model (fpga/sim/spi/sd_card_model.h, written from the brief's section 3 and 4.1):
 // edges at both speeds for 256 random bytes (SCK period 4 and 72 clocks, 8 rising edges, MOSI changes at falling edges, BUSY 32 and 576 clocks, CS follows bit 0, reset aborts), the start-up of 4.1 with NCR 0 and 8
 // (SDHC v2, CMD17 sectors 0, 1, 4000, CMD18 10-13 and CMD12), SDSC v1, no card, never ready, an error token. Planted: MISO one bit late, FAST before ACMD41 ends, CMD0 with CRC 94: each must fail where expected.
@@ -55,7 +57,7 @@ if (part === 'boot') {
   const rd = (f) => readFileSync(ROOT + 'roms/' + f);
   const sum16 = (...bufs) => bufs.reduce((a, b) => (a + b.reduce((x, y) => x + y, 0)) & 0xFFFF, 0);
   const LV2 = [rd('leap-0.rom'), rd('leap-1.rom')], LN = [rd('leapnext-0.rom'), rd('leapnext-1.rom'), rd('leapnext-banks.bin')];
-  const C = {}; for (const n of ['C1', 'C2', 'C3', 'C4', 'C5', 'C9', 'CL']) C[n] = makeCard(n);
+  const C = {}; for (const n of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C9', 'CL']) C[n] = makeCard(n);
   console.log('card images ready; C2 BANKS.BIN of LNXTEST in ' + fragmentRuns() + ' runs');
   if (fragmentRuns() < 2) fail('C2: LNXTEST BANKS.BIN is not fragmented');
   const go = (o) => runBoot({ boot: BOOT, bootSize, ...o });
@@ -172,6 +174,27 @@ if (part === 'boot') {
   { const clean = go({ card: card2(), maxT: 60e6 }); const target = clean.card.reads[clean.card.reads.length - 5];
     const r = go({ card: card2({ serveNextOnce: target }), maxT: 60e6 }); const bad = r.handover ? same(r.bank2, 0, LV2[0]) >= 0 || same(r.bank2, 0x4000, LV2[1]) >= 0 : true; if (!bad) fail('10b: a wrong sector was served and the compare passed'); console.log('10b planted (a sector served as the next one): the bank-2 compare ' + (bad ? 'fails (found)' : 'DID NOT FAIL')); }
   { const { out } = snaps([30], { card: card2(), menuAsked: true, maxFrames: 31, maxT: 60e6 }); const m = Uint8Array.from(out[30].mem); m[0x5800 + 6 * 32 + 3] ^= 0x01; const d = diffScreen(m, c2screen(4)); if (!d.length) fail('10c: a changed attribute byte passed the menu check'); console.log('10c planted (one attribute byte changed): the menu check ' + (d.length ? 'fails (found)' : 'DID NOT FAIL')); }
+  // 11. the mid review's checks (fpga/F7_MID_REVIEW.md): the BANKS.BIN limits, the 2 s start-up and mount limit of 4.1, an MBR whose code starts with EB (4.4)
+  { const { banksBytes } = await import('../fpga/sim/boot/cards.mjs');
+    const { r, out } = snaps([5, 30, 60], { card: { image: C['C6'] }, menuAsked: true, keys: [[10, 14, ['1']], [40, 44, ['3']], [70, 74, ['2']]], maxT: 400e6 });
+    const rows = (w) => out[w] ? screenText(out[w].mem) : [];
+    if (rows(5)[3] !== '1 BIG' || rows(5)[4] !== '2 MAX' || rows(5)[5] !== '3 ODD' || rows(5)[23] !== 'CARD FAT32, 3 SETS') fail('11 C6: the menu lists ' + JSON.stringify(rows(5).slice(3, 6)) + ', status "' + rows(5)[23] + '"');
+    if (rows(30)[14] !== 'CANNOT START:' || rows(30)[15] !== 'MORE THAN 248 BANKS') fail('11 C6: key 1 (249 banks) shows "' + rows(30)[14] + '" / "' + rows(30)[15] + '"');
+    if (rows(60)[14] !== 'CANNOT START:' || rows(60)[15] !== 'BANKS.BIN IS NOT WHOLE 8K BANKS') fail('11 C6: key 3 (8,193 bytes) shows "' + rows(60)[14] + '" / "' + rows(60)[15] + '"');
+    if (handedOver(r, '11 C6 MAX')) {
+      if (r.map !== 0 || r.banks !== 248 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
+      checkSet(r, [null, null, banksBytes(248 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
+    }
+    console.log('11: 249 banks refused (MORE THAN 248 BANKS), 8,193 bytes refused, 248 banks load to the last byte of bank 2 with HOME untouched'); }
+  { // 4.1: start-up and mount stop after 120 frames from ACMD41: the card is slow in both (busy 58 frames, each read about 4 frames); just under, the menu comes
+    const slow = (busy) => go({ card: card2({ tokenDelay: 1700, busyCount: busy }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
+    const over = slow(58), under = slow(50);
+    if (!over.ok) fail('11 slow card: ' + over.fail.join('; ')); else if (screenText(over.mem)[23] !== 'CARD DID NOT START' || screenText(over.mem)[3] !== '') fail('11 slow card over 2 s: row 23 "' + screenText(over.mem)[23] + '", row 3 "' + screenText(over.mem)[3] + '"');
+    if (!under.ok) fail('11 slow card: ' + under.fail.join('; ')); else if (screenText(under.mem)[23] !== 'CARD FAT32, 5 SETS') fail('11 slow card under 2 s: row 23 "' + screenText(under.mem)[23] + '"');
+    console.log('11: a card slower than 2 s to start and mount gives CARD DID NOT START (' + over.card.reads.length + ' reads); just under the limit the menu comes (' + under.card.reads.length + ' reads)'); }
+  { // 4.4: sector 0 is a volume only if its BPB passes; an MBR whose code starts with EB 63 90 (GRUB's) is still read as an MBR. The patch is the bench card's, the image is not written
+    const r = go({ card: card2({ patch: [[0, 0, [0xEB, 0x63, 0x90]]] }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
+    if (!r.ok || screenText(r.mem)[23] !== 'CARD FAT32, 5 SETS') fail('11 MBR starting EB: row 23 "' + screenText(r.mem)[23] + '" ' + r.fail.join('; ')); else console.log('11: an MBR whose code starts with EB is read as an MBR'); }
   console.log('boot ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
@@ -179,7 +202,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   // map = tests 1 and 2, map2 = test 3 at SDRAM edge 0 and its planted byte, map3 = test 3 at edge 2 and test 4 (split so that each unit stays under 30 s). (Verilator, fpga/sim/boot/map-build.mjs and map_bench.cpp, F7_BRIEF.md part 3): 1. BOOT_RUN with the bench-only boot image maptest.asm: the markers across the three block RAMs and the 8K mirror, the boot ports, a pattern through
   // $CD/$CF into bank 2, map 3, banks 1, the name, the hand-over; then the page-0 program from bank 2 tries every write it can: bank 2, the map, banks, name, the SPI pins and the first fetch must be as said. 2. Planted
   // faults (PLANT_NOGUARD, PLANT_ROMWR, PLANT_LATCH) must each fail test 1's checks. 3. BOOT_SKIP with Leap V2 preloaded in bank 2, map 3: 5 frames of boot trace-compared with the JS machine configured as the lab's leap-v2 ROM,
-  // at SDRAM edges 0 and 2; a flipped ROM byte on the SDRAM path is found at its row. 4. map 2 only (EXROM from bank 2, HOME from block RAM) equals the stock JS trace.
+  // at SDRAM edges 0 and 2; a flipped ROM byte on the SDRAM path is found at its row. 4. map 2 only (EXROM from bank 2, HOME from block RAM): the paging scenario (3 frames) equals the stock JS trace, and fails with zeros in bank 2.
   const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   if (spawnSync('sjasmplus', ['--version']).status !== 0) { console.log('NOT RUN: sjasmplus not found'); process.exit(77); }
@@ -251,9 +274,18 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
     for (const e of (part === 'map2' ? [0] : [2])) expectMatch('3: Leap V2 from bank 2 (map 3), boot 5 frames equal the JS machine with the leap-v2 ROMs, SDRAM edge ' + e, go('m-leap-e' + e, 'boot-leap', 5, ['--mach-edge', e, '--map', 3, '--bank2', imgLeap]));
     if (part === 'map2') { const r = go('m-leap-plant', 'boot-leap', 5, ['--mach-edge', 0, '--map', 3, '--bank2', imgLeap, '--plant-mem', '0']);       // the first HOME read (address 0) comes from the SDRAM: bit 0 of its byte flipped
       const d = readFileSync(r.js.prefix + '.rows'); let at = -1; for (let k = 0; k < (d.length - F.HEADER_BYTES) / 8 && at < 0; k++) { const w = F.unpackRow(d, F.HEADER_BYTES + k * 8); if ((w.flags & F.RD) && (w.flags & F.MREQ) && w.addr === 0) at = k; }
-      if (!r.result || exitCodeOf(r.result) !== 1 || r.result.kind !== 'din') fail('3: planted ROM byte on the SDRAM path: expected exit 1, kind din; got ' + (r.result ? r.result.result + ' ' + r.result.kind + ' row ' + r.result.row : 'no result'));
-      else console.log('3: planted ROM byte on the SDRAM path (HOME 0, bit 0): found at row ' + r.result.row + ', kind ' + r.result.kind + ' (the first read of address 0 is row ' + at + ')'); }
-    if (part === 'map3') expectMatch('4: map 2 only (EXROM from bank 2 = ts2068-1.rom, HOME from block RAM), boot 5 frames equal the stock JS trace', go('m-mixed', 'boot', 5, ['--mach-edge', 0, '--map', 2, '--bank2', imgEx]));
+      // din is compared on the row after the read row (compare.mjs, F-28), as fpga-board-mem's planted byte
+      if (at < 0) fail('3: no read of address 0 in boot-leap');
+      else if (!r.result || exitCodeOf(r.result) !== 1 || r.result.kind !== 'din' || r.result.row !== at + 1) fail('3: planted ROM byte on the SDRAM path: expected exit 1, kind din at row ' + (at + 1) + '; got ' + (r.result ? r.result.result + ' ' + r.result.kind + ' row ' + r.result.row : 'no result'));
+      else console.log('3: planted ROM byte on the SDRAM path (HOME 0, bit 0): found at row ' + r.result.row + ', kind ' + r.result.kind + ' (the read of address 0 is row ' + at + ', its byte is taken on the next)'); }
+    // 4: the stock boot never reads the EXROM in 5 frames (mid review: a bank 2 of zeros matched too), so the mixed map runs the paging scenario, which does; the same run with the EXROM pages of
+    // bank 2 left zero must differ (kind din), so the match proves the EXROM bytes came from bank 2
+    if (part === 'map3') {
+      expectMatch('4: map 2 only (EXROM from bank 2 = ts2068-1.rom, HOME from block RAM), paging 3 frames equal the stock JS trace', go('m-mixed', 'paging', 3, ['--mach-edge', 0, '--map', 2, '--bank2', imgEx]));
+      const z = RUN + 'zero.b2'; wf(z, Buffer.alloc(0x6000)); const r = go('m-mixed-zero', 'paging', 3, ['--mach-edge', 0, '--map', 2, '--bank2', z]);
+      if (!r.result || exitCodeOf(r.result) !== 1 || r.result.kind !== 'din') fail('4: with the EXROM pages of bank 2 zero the paging trace still matched (or failed otherwise): ' + (r.result ? r.result.result + ' ' + r.result.kind + ' row ' + r.result.row : 'no result'));
+      else console.log('4: with the EXROM pages of bank 2 zero the compare fails at row ' + r.result.row + ', kind din (the EXROM bytes come from bank 2)');
+    }
   }
   console.log(part + ' ' + Math.round((Date.now() - t1) / 1000) + ' s');
 }

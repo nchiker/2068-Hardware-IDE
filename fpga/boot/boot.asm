@@ -1,7 +1,7 @@
-; Ours (F7 part 2), MIT. The boot program of F7_BRIEF.md 2.5 and 4: runs on the machine's own T80 from the 4K boot ROM while the boot latch is open.
+; Ours (F7 part 2), MIT. The boot program of F7_BRIEF.md 2.5 and 4: runs on the machine's own T80 from the 6K boot ROM (3 block RAMs, F-73) while the boot latch is open.
 ; Plain documented Z80, IM 1, no IX/IY-prefixed INC/DEC of BC or DE. sjasmplus. Built by fpga/build/boot.mjs (which writes font.inc from fpga/gen.mjs).
-; Ports (odd, boot mode only, 2.2): C1 SPI data, C3 SPI control {CS, FAST} / status, C5 command (A5 hand-over, C0 clear counter) / FIT1, C7 ROM map / menu_asked,
-; C9 banks / FIT2, CB name, CD bank-2 address, CF bank-2 data.
+; Ports (odd, boot mode only, 2.2): C1 SPI data, C3 SPI control {CS, FAST} / status, C5 command (A5 hand-over, C0 clear counter) / FIT0 (parts fitted 1), C7 ROM map / menu_asked,
+; C9 banks / FIT1 (parts fitted 2), CB name, CD bank-2 address, CF bank-2 data.
 ; RAM: display RAM only ($4000-$7FFF). SBUF/FBUF sector buffers, then variables.
 
 SBUF    equ $5B00
@@ -53,6 +53,7 @@ fit2    equ VARS+125
 cutf    equ VARS+126
 hvmap   equ VARS+127
 hvbanks equ VARS+128
+mnt     equ VARS+129        ; 1 while starting the card and mounting: RDSEC stops after 120 frames (4.1)
 cmdbuf  equ VARS+130        ; 6
 SETS    equ VARS+140        ; 9 x 12 (name 8, cluster 4)
 REFS    equ VARS+248        ; 9
@@ -100,12 +101,16 @@ START:  di
         in a,($C7)
         and 1
         ld (masked),a
+        ld a,1
+        ld (mnt),a
         ei
         call SDINIT
         call MOUNT
         call FINDSETS
         call BUILD
-AFTER:  ld a,(masked)
+AFTER:  xor a
+        ld (mnt),a
+        ld a,(masked)
         or a
         jp nz,MENU
         ld a,(stat)
@@ -121,6 +126,9 @@ FAIL:   ld sp,$8000
         jp nz,LOADERR
         ld a,b
         ld (stat),a
+        xor a                   ; a start or mount that failed shows the Classic row only (4.5 step 3), whatever sets were found before
+        ld (ncnt),a
+        ld (hl_i),a
         jr AFTER
 E1:     ld a,1
         jr FAIL
@@ -220,8 +228,9 @@ SDINIT: xor a
         jp nz,E2
         ld a,1
         jr .sv2
-.nv2:   and 4
-        jp z,E2
+.nv2:   and $84                 ; v1: a real R1 (bit 7 clear) with bit 2 (illegal command) set; anything else did not start
+        cp 4
+        jp nz,E2
         xor a
 .sv2:   ld (v2),a
         ld hl,0
@@ -289,7 +298,15 @@ WAITF:  ld hl,frames
 
 ; read sector (sec) to HL (rmode 0) or to port CF (rmode 1); CF set on error
 RDSEC:  push hl
-        ld a,(ccs)
+        ld a,(mnt)              ; the start-up and the mount stop after 120 frames in all (4.1; frames counts from ACMD41)
+        or a
+        jr z,.go
+        ld hl,(frames)
+        ld de,120
+        or a
+        sbc hl,de
+        jp nc,E2
+.go:    ld a,(ccs)
         or a
         jr z,.byte
         ld a,(sec+3)
@@ -453,10 +470,12 @@ MOUNT:  ld hl,sec
         call RS
         ld a,(SBUF)
         cp $EB
-        jr z,.vbr
+        jr z,.v0
         cp $E9
-        jr z,.vbr
-        ld hl,(SBUF+510)
+        jr nz,.mbr
+.v0:    call CHKVBR             ; sector 0 is a volume only if its BPB passes (4.4); else it must be an MBR (some MBR code starts with EB)
+        jr nc,.vok
+.mbr:   ld hl,(SBUF+510)
         ld de,$AA55
         or a
         sbc hl,de
@@ -479,9 +498,9 @@ MOUNT:  ld hl,sec
         ld de,sec
         call LD32
         call RS
-.vbr:   call CHKVBR
+        call CHKVBR
         jp c,E4
-        xor a
+.vok:   xor a
         ld (f16),a
         ld hl,(SBUF+$16)
         ld a,h
@@ -675,15 +694,15 @@ NEXTCL: ld hl,(cl)
         call CMP4
         jr z,.have
         ld hl,tmp
-        ld de,fat_sec
-        call LD32
-        ld hl,tmp
         ld de,sec
         call LD32
         ld hl,FBUF
         xor a
         ld (rmode),a
-        call RDSEC
+        call RDSEC              ; a read error leaves here (E3): the cache below still names the sector FBUF holds
+        ld hl,tmp
+        ld de,fat_sec
+        call LD32
 .have:  ld a,(cl)
         ld c,$7F
         ld b,2
@@ -1194,6 +1213,9 @@ ANALYZE:call SETPTR
         jr nz,.rs
         ld a,(cur+22)
         cp $20
+        jr nc,.rs
+        call GETBANKS           ; 249 to 255 banks: refused (the load would pass the end of bank 2 and wrap onto HOME)
+        cp 249
         jr nc,.rs
 .ne3:   ld a,1
         call BNEEDS

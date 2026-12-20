@@ -4,6 +4,7 @@
 //   C2  MBR (partition 1, type 0c, from sector 2048) + FAT32; ROMS with BADHOME CLASSICX EMPTY LEAPV2 LNXTEST (BANKS.BIN fragmented), DEFAULT.TXT = leapv2
 //   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (FAT16 is fitted: F-73)
 //   CL  FAT32, LEAPV2 only and DEFAULT.TXT leapv2 (the step-end unit fpga-rom-leap)
+//   C6  FAT32, the BANKS.BIN size limits (mid review): BIG (249 banks: refused), MAX (248 banks: loads to the last byte of bank 2), ODD (8,193 bytes: not whole banks)
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, openSync, closeSync, ftruncateSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -44,7 +45,10 @@ const RECIPES = {
   C5: { fat16: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
+  C6: { fat32: true, banksLimits: true },
 };
+// the bytes of a BANKS.BIN of n bytes for C6: every 8K bank different, so a bank written at the wrong place is seen
+export const banksBytes = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 7 + (i >> 13) * 31 + (i >> 9)) & 255; return b; };
 function inputsKey(name) {
   const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v4');
   for (const f of ['leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
@@ -66,6 +70,10 @@ export function makeCard(name) {
     for (const [dst, src] of r.files) { if (src.startsWith('/')) cp(img, src, dst); else putText(img, tmp, dst, src); }
   }
   if (r.folders12) { md(img, 'ROMS'); for (let i = 1; i <= 12; i++) { const n = 'S' + String(i).padStart(2, '0'); md(img, 'ROMS/' + n); const b = Buffer.alloc(8192, i); writeFileSync(tmp, b); cp(img, tmp, 'ROMS/' + n + '/BANKS.BIN'); } }
+  if (r.banksLimits) {
+    md(img, 'ROMS');
+    for (const [dir, n] of [['BIG', 249 * 8192], ['MAX', 248 * 8192], ['ODD', 8193]]) { md(img, 'ROMS/' + dir); writeFileSync(tmp, banksBytes(n)); cp(img, tmp, 'ROMS/' + dir + '/BANKS.BIN'); }
+  }
   if (r.mbr) {
     md(img, 'ROMS');
     md(img, 'ROMS/BADHOME'); writeFileSync(tmp, readFileSync(rom('leap-0.rom')).subarray(0, 16383)); cp(img, tmp, 'ROMS/BADHOME/HOME.ROM');

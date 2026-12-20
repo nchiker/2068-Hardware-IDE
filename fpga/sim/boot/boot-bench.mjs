@@ -14,7 +14,8 @@ export function makeCard(o = {}) {
   const fd = o.image ? openSync(o.image, 'r') : null; const size = o.image ? statSync(o.image).size : 0;
   const c = { ncr: o.ncr ?? 1, tokenDelay: o.tokenDelay ?? 1, busyCount: o.busyCount ?? 3, v1: !!o.v1, neverReady: !!o.neverReady, noCard: !!o.noCard,
     errSector: o.errSector ?? -1, serveNextOnce: o.serveNextOnce ?? -1, sel: false, spi: false, ready: false, acmd: false, lowClocks: 0, cmd: [], out: [], stream: false, nextSector: 0, busyLeft: -1, log: [], reads: [], firstFast: false };
-  const sector = (n) => { const b = Buffer.alloc(512); if (fd !== null && n * 512 < size) readSync(fd, b, 0, 512, n * 512); return b; };
+  // o.patch: [[sector, offset, [bytes]]...] served in place of the image's bytes (the bench's side only; the image file is never written)
+  const sector = (n) => { const b = Buffer.alloc(512); if (fd !== null && n * 512 < size) readSync(fd, b, 0, 512, n * 512); for (const [ps, po, pb] of (o.patch ?? [])) if (ps === n) b.set(pb, po); return b; };
   const crc16 = (b) => { let crc = 0; for (const x of b) { crc ^= x << 8; for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF; } return crc; };
   const crc7 = (a) => { let crc = 0; for (const x of a) for (let i = 7; i >= 0; i--) { const bit = (x >> i) & 1, top = (crc >> 6) & 1; crc = (crc << 1) & 0x7F; if (bit ^ top) crc ^= 9; } return crc; };
   const r1 = () => (c.ready ? 0 : 1);
