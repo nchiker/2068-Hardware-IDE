@@ -4,6 +4,7 @@ module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
   input clk_sd, input clk_mach, input clk_pix,
   input rst_sd_n, input mrst, input [2:0] ph, input [16:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q,
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,
+  input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, output [31:0] d_q, output d_ok, output slot_want,
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output t_done, output [7:0] t_q,
   output ready_m, output [31:0] cnt_rd, output [31:0] cnt_wr, output [31:0] cnt_ref, output [15:0] gap_max, output [15:0] late_cnt, input gap_clr,
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
@@ -13,7 +14,7 @@ module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
   wire [31:0] dq_o, dq_oen, mdq; wire [2:0] mcl, mbl;
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(1'b0), .ov_addr(21'd0), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
-    .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
+    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus));
   // the model's phase inputs: the chip is read at phase window "all good" (m_wlo 0 to m_whi 15), tRCD and tRP at F-34's figures (3), no aged rows (the default: m_atrcd = m_trcd)

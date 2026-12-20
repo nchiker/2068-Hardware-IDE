@@ -10,6 +10,8 @@
 // --lanes N: instead of random traffic, N random words each get their four bytes written one at a time (random order, random values) with all four bytes read back after every write
 // (the other three lanes must be unchanged: DQM); TSTATES is then only a limit.
 // --bank2 (F7): the ROM reads of the traffic become reads of bank 2 (rd_sd, rd_b2: a CPU read of {6'b0, ext_addr[14:0]}) and a fifth cycle type writes bank 2 through w2_wr; the bench keeps a reference of the first 32K of bank 2.
+// --dma N (F9 part 3): N bursts of the DMA's word jobs (16 to 600 T-states each, the CPU model quiet: the DMA uses only the CPU's two slots, a word read at phase 0 and a word write at phase 6 of every T-state, the read left out in a T-state where slot_want is high),
+//   banks 0 (the CPU's own RAM, so the reference array is shared) and 3, random words in a 1,024-word window, every one of the 16 byte masks; every word read is compared with the reference; the CPU traffic between the bursts must see LATE 0.
 // --cluster P: P percent of the accesses fall in one 256-byte window (64 words, all four byte lanes of each), to find lane errors.
 // Prints key=value lines. Exit 1 if any byte was wrong or the second user read wrong, or if the model reported a violation.
 #include "Vtop.h"
@@ -30,7 +32,7 @@ static uint32_t rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (u
 int main(int argc, char** argv) {
   if (argc < 4) { printf("usage: sdram_bench TSTATES SEED MACH_EDGE [options]\n"); return 2; }
   long tstates = atol(argv[1]); rs = 0x9E3779B97F4A7C15ull ^ (uint64_t)atol(argv[2]) * 0x2545F4914F6CDD1Dull; unsigned mach_edge = atoi(argv[3]);
-  long second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50; bool bank2 = false;
+  long dma_n = 0, second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50; bool bank2 = false, dma_noskip = false;
   for (int i = 4; i < argc; i++) {
     if (!strcmp(argv[i], "--second") && i + 1 < argc) second_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--plant") && i + 1 < argc) plant = strtol(argv[++i], 0, 0);
@@ -38,6 +40,8 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--mrst-len") && i + 1 < argc) mrst_len = atol(argv[++i]);
     else if (!strcmp(argv[i], "--lanes") && i + 1 < argc) lanes_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--bank2")) bank2 = true;
+    else if (!strcmp(argv[i], "--dma") && i + 1 < argc) dma_n = atol(argv[++i]);
+    else if (!strcmp(argv[i], "--dma-noskip")) dma_noskip = true;          // planted fault: the DMA ignores slot_want
     else if (!strcmp(argv[i], "--cluster") && i + 1 < argc) cluster = atoi(argv[++i]);
   }
   for (int i = 0; i < 20; i++) rnd();
@@ -47,7 +51,7 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 4; k++) { script.push_back({2, (uint16_t)(base + order[k]), (uint8_t)(rnd() & 0xFF)}); for (int l = 0; l < 4; l++) script.push_back({1, (uint16_t)(base + l), 0}); }
   }
   Vtop* m = new Vtop; TwoClock<Vtop> c(m, mach_edge, 0);
-  m->rst_sd_n = 0; m->mrst = 1; m->ph = 7; m->ext_addr = 0; m->ext_rd = 0; m->ext_wr = 0; m->ext_wdata = 0; m->t_req = 0; m->t_we = 0; m->t_addr = 0; m->t_wdata = 0; m->gap_clr = 0; m->rd_sd = 0; m->rd_b2 = 0; m->w2_wr = 0; m->w2_addr = 0; m->w2_data = 0;
+  m->rst_sd_n = 0; m->mrst = 1; m->ph = 7; m->ext_addr = 0; m->ext_rd = 0; m->ext_wr = 0; m->ext_wdata = 0; m->t_req = 0; m->t_we = 0; m->t_addr = 0; m->t_wdata = 0; m->gap_clr = 0; m->rd_sd = 0; m->rd_b2 = 0; m->d_rd = 0; m->d_wr = 0; m->d_bank = 0; m->d_addr = 0; m->d_wword = 0; m->d_wmask = 0; m->w2_wr = 0; m->w2_addr = 0; m->w2_data = 0;
   m->eval();
   std::vector<uint8_t> ref(32768, 0), refb2(32768, 0); long reads_b2 = 0, writes_b2 = 0; bool want_w2 = false;
   std::vector<uint8_t> ref_dummy; std::unordered_map<uint32_t, uint8_t> ref2;
@@ -57,6 +61,9 @@ int main(int argc, char** argv) {
   long lat_min = 1 << 30, lat_max = 0; long lat_hist[64] = {0};
   long slots = 0, slots_lost = 0, lost_run = 0, lost_run_max = 0;  long second_done = 0, second_err = 0, second_ops = 0; bool second_busy = false; bool second_is_read = false; uint32_t second_addr = 0; uint8_t second_want = 0; bool tdone_prev = false;
   long secs_issued = 0;
+  // the DMA model (--dma)
+  long dma_bursts = 0, dma_left = 0, dma_reads = 0, dma_writes = 0, dma_skipped = 0, dma_errors = 0, dma_masks_seen = 0; std::unordered_map<uint32_t, uint32_t> ref3w; bool dma_chk = false; uint32_t dma_want = 0; unsigned dma_mask_hist = 0; int dma_next_bank = 0; uint32_t dma_waddr = 0;
+  const uint32_t DMA_BASE = 0x1000;
   unsigned ph = 7; long tcount = 0; long tick_t0_edge = 0;   // the sd clock index of the machine edge that started tick 0 of the current T-state
   // cycle state
   int cyc_len = 0, cyc_row = 0; int cyc_type = 0; /* 0 fetch(RAM read) 1 memread 2 memwrite 3 ROM fetch */ long pause = 0; bool want_rd = false, want_wr = false;
@@ -99,7 +106,7 @@ int main(int argc, char** argv) {
     // ----- a machine edge: tick n begins; the CPU model's outputs change now
     machine_edges++;
     ph = (ph + 1) & 7;
-    m->ph = ph; m->ext_rd = 0; m->ext_wr = 0; m->w2_wr = 0;
+    m->ph = ph; m->ext_rd = 0; m->ext_wr = 0; m->w2_wr = 0; m->d_rd = 0; m->d_wr = 0;
     if (m->t_req) m->t_req = 0;
     if (ph == 0) { tick_t0_edge = c.sd_clocks; }
     // the machine is ready when the SDRAM controller says so
@@ -110,6 +117,10 @@ int main(int argc, char** argv) {
       if (m->ram_q != expect_chk) { errors++; if (first_err_addr < 0) { first_err_addr = req_addr & 0x7FFF; first_err_got = m->ram_q; first_err_want = expect_chk; } if (errors < 4) printf("data error: offset %04x got %02x want %02x (T-state %ld, phase %u)\n", req_addr & 0x7FFF, m->ram_q, expect_chk, tcount, ph); }
       if (ph == 7) chk = false;
     }
+    if ((ph == 6 || ph == 7) && dma_chk) {
+      if (!m->d_ok || m->d_q != dma_want) { dma_errors++; if (dma_errors < 4) printf("dma read error: word %05x ok %d got %08x want %08x\n", dma_waddr, (int)m->d_ok, m->d_q, dma_want); }
+      if (ph == 7) dma_chk = false;
+    }
     if (ph == 0) {
       tcount++;
       if (((tcount - start_t >= tstates) || (use_script && sp >= script.size() && cyc_len == 0 && !chk)) && !second_busy) break;
@@ -117,7 +128,8 @@ int main(int argc, char** argv) {
       if (mrst_at >= 0 && tcount - start_t == mrst_at) { in_mrst = true; m->mrst = 1; }
       if (in_mrst && tcount - start_t == mrst_at + mrst_len) { in_mrst = false; m->mrst = 0; }
       // the next cycle
-      if (!in_mrst) {
+      if (dma_left == 0 && dma_bursts < dma_n && cyc_len == 0 && !chk && !want_rd && !want_wr && (rnd() % 32) == 0) { dma_left = 16 + rnd() % 585; dma_bursts++; }
+      if (!in_mrst && dma_left == 0) {
         if (pause > 0) pause--;
         else if (cyc_len == 0) {
           int r = rnd() % 100; cyc_type = bank2 ? (r < 45 ? 0 : r < 65 ? 1 : r < 80 ? 2 : r < 90 ? 3 : 4) : (r < 45 ? 0 : r < 65 ? 1 : r < 85 ? 2 : 3); cyc_len = (cyc_type == 0 || cyc_type == 3) ? 4 : 3; cyc_row = 0;
@@ -147,6 +159,21 @@ int main(int argc, char** argv) {
         tdone_prev = m->t_done;
       }
     }
+    if (dma_left > 0 && !in_mrst) {
+      if (ph == 0) {
+        if (m->slot_want && !dma_noskip) dma_skipped++;
+        else { int bk = (rnd() & 1) ? 3 : 0; uint32_t w = DMA_BASE + (rnd() % 1024); dma_waddr = w; dma_next_bank = bk; m->d_bank = bk; m->d_addr = w << 2; m->d_rd = 1; dma_reads++;
+          if (bk == 0) { uint32_t o = w << 2; dma_want = ref[o] | (ref[o+1] << 8) | (ref[o+2] << 16) | ((uint32_t)ref[o+3] << 24); } else { auto it = ref3w.find(w); dma_want = it == ref3w.end() ? 0 : it->second; }
+          dma_chk = true; }
+      }
+      if (ph == 6) {
+        int bk = (rnd() & 1) ? 3 : 0; uint32_t w = DMA_BASE + (rnd() % 1024); uint32_t val = rnd() ^ (rnd() << 16); unsigned mk = rnd() & 15;
+        m->d_bank = bk; m->d_addr = w << 2; m->d_wword = val; m->d_wmask = mk; m->d_wr = 1; dma_writes++; dma_mask_hist |= 1u << mk;
+        if (bk == 0) { uint32_t o = w << 2; for (int l = 0; l < 4; l++) if (mk & (1 << l)) ref[o + l] = (val >> (8 * l)) & 255; }
+        else { uint32_t old = ref3w.count(w) ? ref3w[w] : 0; for (int l = 0; l < 4; l++) if (mk & (1 << l)) old = (old & ~(0xFFu << (8 * l))) | (val & (0xFFu << (8 * l))); ref3w[w] = old; }
+        dma_left--;
+      }
+    }
     // the requests of the cycle model, at their phases
     if (ph == 0 && want_rd && !in_mrst) {
       m->ext_addr = (req_is_ram ? 0x10000 : 0) | (req_addr & 0x7FFF); m->ext_rd = 1; m->rd_sd = req_is_ram || bank2; m->rd_b2 = !req_is_ram && bank2;
@@ -165,10 +192,11 @@ int main(int argc, char** argv) {
   printf("read_load_clock_min=%ld\nread_load_clock_max=%ld\n", lat_min == (1 << 30) ? -1 : lat_min, lat_max);
   printf("late=%u\nviol=%u\nviol_mask=0x%x\nmodel_nref=%u\nmodel_max_gap=%u\nport_gap_max=%u\nport_cnt_ref=%u\ncnt_rd=%u\ncnt_wr=%u\ninited=%d\n", m->late_cnt, m->viol, m->viol_mask, m->nref, m->max_gap, m->gap_max, m->cnt_ref, m->cnt_rd, m->cnt_wr, m->inited);
   printf("slots=%ld\nslots_lost=%ld\nslot_lost_run_max=%ld\n", slots, slots_lost, lost_run_max);
+  printf("dma_bursts=%ld\ndma_reads=%ld\ndma_writes=%ld\ndma_reads_skipped=%ld\ndma_errors=%ld\ndma_masks_seen=%u\n", dma_bursts, dma_reads, dma_writes, dma_skipped, dma_errors, __builtin_popcount(dma_mask_hist));
   printf("second_ops=%ld\nsecond_done=%ld\nsecond_errors=%ld\n", second_ops, second_done, second_err);
   printf("sd_clocks=%ld\npowerup_commands_before_22500=%ld\ncmd_count=%zu\n", total_sd, before_wait, cmds.size());
   for (size_t i = 0; i < cmds.size() && i < 4; i++) printf("cmd%zu=%s@%ld a=0x%x\n", i, cmds[i].name, cmds[i].clk, cmds[i].a);
   printf("lat_hist="); for (int i = 0; i < 64; i++) if (lat_hist[i]) printf("%d:%ld ", i, lat_hist[i]); printf("\n");
-  bool bad = errors || second_err || m->viol;
+  bool bad = errors || second_err || m->viol || dma_errors;
   delete m; return bad ? 1 : 0;
 }

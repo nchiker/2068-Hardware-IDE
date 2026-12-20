@@ -112,7 +112,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   wire dbg_rd_load, dbg_slot, dbg_slot_lost, t_done; wire [7:0] t_q; wire [31:0] cnt_rd, cnt_wr, cnt_ref;
   ts_board_mem #(.BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
-    .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
+    .d_rd(1'b0), .d_wr(1'b0), .d_bank(2'd0), .d_addr(21'd0), .d_wword(32'd0), .d_wmask(4'd0), .d_q(), .d_ok(), .slot_want(), .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus), .plant_en(plant_en), .plant_addr(plant_addr));
   wire [2:0] mcl, mbl;

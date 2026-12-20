@@ -194,6 +194,22 @@ if (part === 'sdram') {
   const bench = (args) => { const r = spawnSync(b.exe, args.map(String), { cwd: ROOT, encoding: 'utf8' }); const o = {}; for (const l of r.stdout.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) o[m[1]] = m[2]; } return { status: r.status, out: r.stdout, o }; };
   const n = (r, k) => Number(r.o[k]);
   const T = 200000, SECOND = 4096;
+  // 3 (F9 part 3): the DMA's word jobs. Bursts of a word read at phase 0 and a word write at phase 6 of every T-state (banks 0 and 3, all 16 masks) with the second user running; every word read equals the reference,
+  // LATE 0 for the CPU traffic between the bursts, refresh gap under F-46's 1,757. Planted: the DMA ignores slot_want (the refresh slot is lost for good): the gap must reach 1,757.
+  for (let e = 0; e < 4; e++) {
+    const r = bench([60000, 40 + e, e, '--dma', 40, '--second', 2000]), tag = 'dma edge ' + e + ': ';
+    if (r.status !== 0) fail(tag + 'bench exit ' + r.status + ':\n' + r.out.split('\n').slice(0, 12).join('\n'));
+    if (n(r, 'errors') !== 0 || n(r, 'dma_errors') !== 0) fail(tag + n(r, 'errors') + ' wrong CPU bytes, ' + n(r, 'dma_errors') + ' wrong DMA words');
+    if (n(r, 'late') !== 0) fail(tag + 'LATE ' + r.o.late);
+    if (n(r, 'viol') !== 0) fail(tag + 'the model reported violations ' + r.o.viol);
+    if (n(r, 'model_max_gap') >= 1757 || n(r, 'port_gap_max') >= 1757) fail(tag + 'refresh gap ' + r.o.model_max_gap + ' / ' + r.o.port_gap_max + ' reaches 1757');
+    if (n(r, 'dma_masks_seen') !== 16 || n(r, 'dma_writes') < 5000 || n(r, 'dma_reads') < 3000) fail(tag + 'too little DMA traffic: ' + r.o.dma_writes + ' writes, ' + r.o.dma_reads + ' reads, ' + r.o.dma_masks_seen + ' of 16 masks');
+    if (n(r, 'second_done') !== 2000 || n(r, 'second_errors') !== 0) fail(tag + 'second user: ' + r.o.second_done + ' done, ' + r.o.second_errors + ' wrong');
+    console.log(tag + r.o.dma_bursts + ' bursts, ' + r.o.dma_reads + ' word reads (' + r.o.dma_reads_skipped + ' left out for slot_want), ' + r.o.dma_writes + ' word writes, 16 masks, 0 wrong; CPU LATE ' + r.o.late + '; refresh gap model ' + r.o.model_max_gap + ' port ' + r.o.port_gap_max + ' (limit 1757)');
+  }
+  { const r = bench([60000, 44, 0, '--dma', 40, '--second', 2000, '--dma-noskip']);
+    const found = r.status !== 0 || n(r, 'model_max_gap') >= 1757 || n(r, 'port_gap_max') >= 1757 || n(r, 'late') !== 0;
+    console.log('planted (the DMA ignores slot_want): ' + (found ? 'found (exit ' + r.status + ', refresh gap model ' + r.o.model_max_gap + ' port ' + r.o.port_gap_max + ', LATE ' + r.o.late + ')' : 'NOT FOUND')); if (!found) fail('the ignored slot_want was not found'); }
   // 1 and 2: the CPU model for 200,000 T-states with the machine edge on each of the 4 SDRAM edges, the second user at the same time, a machine reset in the middle
   const loads = [];
   for (let e = 0; e < 4; e++) {

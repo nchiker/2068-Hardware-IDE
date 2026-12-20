@@ -24,6 +24,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   input [2:0] ph, input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output reg [7:0] ram_q,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
+  // F9 part 3 (F-83): the DMA's word jobs, in the CPU's two slots: d_rd for one tick at phase 0 (a word read), d_wr for one tick at phase 6 (a word write of d_wword under d_wmask); d_bank 0 (RAM) or 3 (added memory), d_addr the byte address (the lane bits are ignored: a word).
+  // d_q holds the word of the last read from phase 5 on; d_ok says it arrived (cleared by d_rd). slot_want: a refresh or the second user is waiting for the slot: the DMA leaves out its read this T-state. Tie the d_* inputs 0: F8's port.
+  input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, output reg [31:0] d_q, output reg d_ok, output reg slot_want,
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output reg t_done, output reg [7:0] t_q,
   output reg ready_m, output reg [31:0] cnt_rd, output reg [31:0] cnt_wr, output reg [31:0] cnt_ref, output reg [15:0] gap_max, output reg [15:0] late_cnt, input gap_clr,
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
@@ -33,6 +36,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   reg [20:0] addr_m; reg [1:0] bank_m; reg [7:0] wd_m;                // the job's fields as ready-made machine-domain registers (F-62): bank, then row [20:10], column [9:2], lane [1:0]
   reg [20:0] ta_m; reg [7:0] tw_m; reg tw_we;
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
+  reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0; reg dwant_sd;
   reg [7:0] rd_q; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
@@ -40,6 +44,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
     rq_rd <= ext_rd && rd_sd; rq_wr <= (ext_wr && (ext_addr[16] || ext_m3)) || w2_wr;
     addr_m <= w2_wr ? w2_addr : ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
     bank_m <= w2_wr ? 2'd2 : ext_m3 ? 2'd3 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;   // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
+    drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd;
+    if (ph == 3'd5) begin d_q <= drd_q; d_ok <= drd_ok; end
     slot_m <= (ph == 3'd1); free_m <= mrst; gapclr_m <= gap_clr;
     if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
     if (rq_rd) cnt_rd <= cnt_rd + 32'd1;
@@ -58,42 +64,49 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   wire rst = !rst_sd_n;
   reg rd_d = 1'b0, wr_d = 1'b0, slot_d = 1'b0;
   reg c_pend = 1'b0, c_wr; reg [20:0] c_addr; reg [1:0] c_bank; reg [7:0] c_wd;
+  reg d_pend = 1'b0, d_isw, drd_d = 1'b0, dwr_d = 1'b0; reg [20:0] d_a; reg [1:0] d_b; reg [31:0] d_ww; reg [3:0] d_wm;
   reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
   reg [2:0] own = 3'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write
   wire idle, ref_due, rvalid; wire [31:0] rdata;
   wire t_pending = (treq_tog != t_seen);
   wire cpu_go = c_pend && idle;
-  wire slot_go = !c_pend && s_pend && idle && (ref_due || t_pending);
-  wire go = cpu_go || slot_go;
+  wire dma_go = !c_pend && d_pend && idle;
+  wire slot_go = !c_pend && !d_pend && s_pend && idle && (ref_due || t_pending);
+  wire go = cpu_go || dma_go || slot_go;
   wire do_ref = slot_go && ref_due;
   wire do_t = slot_go && !ref_due;
-  wire [1:0] kind = cpu_go ? {1'b0, c_wr} : do_ref ? 2'd2 : {1'b0, tw_we};
-  wire [1:0] bank = (do_t) ? 2'd1 : c_bank;
-  wire [10:0] row = do_t ? ta_m[20:10] : c_addr[20:10];
-  wire [7:0] col = do_t ? ta_m[9:2] : c_addr[9:2];
+  wire [1:0] kind = cpu_go ? {1'b0, c_wr} : dma_go ? (d_isw ? 2'd3 : 2'd0) : do_ref ? 2'd2 : {1'b0, tw_we};
+  wire [1:0] bank = (do_t) ? 2'd1 : dma_go ? d_b : c_bank;
+  wire [10:0] row = do_t ? ta_m[20:10] : dma_go ? d_a[20:10] : c_addr[20:10];
+  wire [7:0] col = do_t ? ta_m[9:2] : dma_go ? d_a[9:2] : c_addr[9:2];
   wire [1:0] lane = do_t ? ta_m[1:0] : c_addr[1:0];
   wire [7:0] wbyte = do_t ? tw_m : c_wd;
   assign dbg_slot = s_pend; assign dbg_slot_lost = s_pend && !idle;             // bench figures: a slot, and a slot that found the engine busy
   assign dbg_rd_load = rvalid && own == 3'd0;
   always @(posedge clk_sd) begin
     rd_d <= rq_rd; wr_d <= rq_wr; slot_d <= slot_m;
+    drd_d <= drq_rd; dwr_d <= drq_wr; dwant_sd <= ref_due || t_pending;
     s_pend <= free_m || (slot_m && !slot_d);
-    if (rst) begin c_pend <= 1'b0; end
+    if (rst) begin c_pend <= 1'b0; d_pend <= 1'b0; end
     else begin
+      if (drq_rd && !drd_d) begin d_pend <= 1'b1; d_isw <= 1'b0; d_a <= da_m; d_b <= db_m; drd_ok <= 1'b0; end
+      if (drq_wr && !dwr_d) begin d_pend <= 1'b1; d_isw <= 1'b1; d_a <= da_m; d_b <= db_m; d_ww <= dww_m; d_wm <= dwm_m; end
+      if (dma_go) d_pend <= 1'b0;
       if (rq_rd && !rd_d) begin c_pend <= 1'b1; c_wr <= 1'b0; c_addr <= addr_m; c_bank <= bank_m; rd_ok <= 1'b0; end
       if (rq_wr && !wr_d) begin c_pend <= 1'b1; c_wr <= 1'b1; c_addr <= addr_m; c_bank <= bank_m; c_wd <= wd_m; end
       if (go) begin
-        own <= cpu_go ? (c_wr ? 3'd1 : 3'd0) : do_ref ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
+        own <= cpu_go ? (c_wr ? 3'd1 : 3'd0) : dma_go ? (d_isw ? 3'd6 : 3'd5) : do_ref ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
         if (cpu_go) c_pend <= 1'b0;
         if (do_t) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end
       end
       if (rvalid) begin
         if (own == 3'd0) begin rd_q <= rdata[8 * c_addr[1:0] +: 8]; rd_ok <= 1'b1; end
+        if (own == 3'd5) begin drd_q <= rdata; drd_ok <= 1'b1; end
         if (own == 3'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
       end
     end
   end
-  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte),
+  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
 endmodule

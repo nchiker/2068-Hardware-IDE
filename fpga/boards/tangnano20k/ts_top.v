@@ -121,7 +121,7 @@ module ts_top(input clk27, input clk_ms,
   assign t_req = 1'b0; assign t_we = 1'b0; assign t_addr = 21'd0; assign t_wdata = 8'd0; assign ear = 1'b0; assign tape_len = 22'd0; assign tape_sum = 16'd0; assign tape_playing = 1'b0; assign tape_ready = 1'b1;
 `else
   ts_tape u_tape(.clk(clk_mach), .mrst(mrst), .ev_clr(dev_clr), .ev_play(dev_play), .ev_stop(dev_stop), .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready),
-    .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
+    .d_rd(1'b0), .d_wr(1'b0), .d_bank(2'd0), .d_addr(21'd0), .d_wword(32'd0), .d_wmask(4'd0), .d_q(), .d_ok(), .slot_want(), .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
 `endif
   ts_board_mem mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
