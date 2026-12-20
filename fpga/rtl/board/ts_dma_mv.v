@@ -18,8 +18,8 @@ module ts_dma_mv (
   input [31:0] d_q, input d_ok, input slot_want,
   output dp_use, output dp_we, output [13:0] dp_addr, output [7:0] dp_din, input [7:0] dp_q
 );
-`ifdef PLANT_DMA_D25
-  localparam [14:0] D_LOAD = 15'd24;                      // planted fault (bench only): the display bytes land one clock late (D = 25)
+`ifdef PLANT_DMA_D32
+  localparam [14:0] D_LOAD = 15'd31;                      // planted fault (bench only): the display bytes land one T-state (8 clocks) late (D = 32); one clock late (D = 25) is below the picture's 8-tick groups (F-91 measured, part 4b)
 `else
   localparam [14:0] D_LOAD = 15'd23;                      // due after the go's tick: 23 at clock 1, 0 at clock 24 = D
 `endif
@@ -81,7 +81,11 @@ module ts_dma_mv (
       S_IDLE: if (start) begin
         nb <= n; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nrd <= 2'd0; st <= S_PRE;
         dpre <= newt && down_c;
+`ifdef PLANT_DMA_NODOWN
+        if (newt) begin down <= 1'b0; sa <= source; ta <= target; end            // planted fault (bench only): an overlapping copy upwards always runs from the bottom
+`else
         if (newt) begin down <= down_c; sa <= down_c ? ssum : source; ta <= down_c ? tsum : target; end
+`endif
       end
       S_PRE: begin
         if (dpre) begin sa <= sa - 21'd1; ta <= ta - 21'd1; end
@@ -101,7 +105,11 @@ module ts_dma_mv (
           nb <= nb - 13'd1; ta <= ta + dlt; dv <= 1'b0;
           if (sd_src) begin sa <= sa + dlt; if (swrap) cwv <= 1'b0; end
           if (!tdisp) begin
+`ifdef PLANT_DMA_LANE
+            case (tl + 2'd1) 2'd0: l0 <= sb; 2'd1: l1 <= sb; 2'd2: l2 <= sb; default: l3 <= sb; endcase
+`else
             case (tl) 2'd0: l0 <= sb; 2'd1: l1 <= sb; 2'd2: l2 <= sb; default: l3 <= sb; endcase
+`endif
             om <= (owf ? 4'd0 : om) | (4'd1 << tl); wad <= ta[20:2];
             if (down ? tl == 2'd0 : tl == 2'd3) owf <= 1'b1; else if (last_b) owf <= 1'b1;
           end

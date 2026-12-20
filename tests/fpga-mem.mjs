@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['fit', 'slots'];
+const PARTS = ['fit', 'slots', 'move'];
 const part = process.argv[2], GROUP = process.argv[3] ?? 'all';      // slots: a group of scenarios (a unit each, so that --jobs runs them side by side): lo, hi, misc, banks, plants
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-mem.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -84,6 +84,49 @@ if (part === 'slots') {
     console.log('planted ' + (pl || 'bank-3 byte') + ' (' + what + '; ' + sc + '): ' + (hit ? 'found at row ' + r.row + ', kind ' + r.kind : 'NOT FOUND' + (r && exitCodeOf(r) !== 0 ? ' (a difference of kind ' + r.kind + ' at row ' + r.row + ', wanted ' + kinds.join(' or ') + ')' : '')));
     if (!hit && r) console.log(r.text.split('\n').slice(0, 2).join(' | ').slice(0, 300));
     if (!hit) fail('planted ' + (pl || 'bank-3 byte') + ' was not found');
+  }
+}
+
+if (part === 'move') {
+  // F9 part 4b: the DMA's movers (ts_dma_mv) on the board bench, each scenario trace-compared with the JS F9 fit: every row, every record, the RAM at the end (the copies of place 1 are read back into place 0 by the
+  // program, so the end RAM shows them), the movers' flags (MVFLAGS late 0 bad 0), and for f9-mv-disp the pictures with the D-F9-3 mask (frames.mjs: a group painted in the 24 ticks after the JS time of a DMA byte may differ).
+  // Groups: a (0->0, 1->0, every alignment, n 1 2 3 5 64), b (0->1, 1->1 and their read back), big (4,096 and 6,000, two goes), ovl (overlap up and down in place 0, place 1, the display file), fill, disp (pictures), plants.
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs'), { compareFrames } = await import('../fpga/sim/trace/frames.mjs');
+  const { MV_FRAMES } = await import('../fpga/sim/trace/scenarios-f9.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/mem/run/'; mkdirSync(RUN, { recursive: true });
+  const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
+  const GROUPS = { a: ['f9-mv-a'], b: ['f9-mv-b'], big: ['f9-mv-big'], ovl: ['f9-mv-ovl'], fill: ['f9-mv-fill'], disp: ['f9-mv-disp'], sweep: ['f9-mv-sweep'], plants: [] };
+  const want = GROUP === 'all' ? Object.keys(GROUPS) : [GROUP];
+  if (want.some((g) => !GROUPS[g])) { console.error('usage: node tests/fpga-mem.mjs move <' + Object.keys(GROUPS).join('|') + '>'); process.exit(2); }
+  // [define, scenario, what, the kinds that count as found]
+  const PLANTS = [['PLANT_DMA_NODOWN', 'f9-mv-ovl', 'an overlapping copy upwards in memory always runs from the bottom (a down copy run upwards)', ['ram']], ['PLANT_DMA_LANE', 'f9-mv-a', 'the target byte lane one off', ['ram']], ['PLANT_DMA_D32', 'f9-mv-sweep', 'display bytes land one T-state late (D = 32; one clock late, D = 25 or 23, is under the picture\'s 8-tick groups: not detectable, F-91)', ['pic']]];
+  const mach = await buildBoardMachine({ ram: 'sdram' });
+  const plants = {}; for (const [pl] of PLANTS) if (GROUP === 'all' || GROUP === 'plants') plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
+  const go = (bench, tag, scenario, pic) => {
+    const frames = MV_FRAMES[scenario] ?? 4, js = traceCached(scenario, frames, { stops: 'after', ...(pic ? { frames: true } : {}) }), hdl = RUN + tag;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, ...(pic ? ['--frames'] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
+    const fl = /MVFLAGS late (\d+) bad (\d+)/.exec(b.stdout);
+    let r; try { r = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
+    let pics = null; if (pic && r.result === 'match') pics = compareFrames(js.prefix, hdl, { dmaMask: true });
+    return { r, flags: fl ? [+fl[1], +fl[2]] : null, pics, frames };
+  };
+  for (const g of want) for (const sc of GROUPS[g]) {
+    const x = go(mach, sc, sc, sc === 'f9-mv-disp' || sc === 'f9-mv-sweep'); if (!x) continue;
+    const ok = exitCodeOf(x.r) === 0 && x.flags && x.flags[0] === 0 && x.flags[1] === 0 && (!x.pics || x.pics.result === 'match');
+    console.log(sc + ' (' + x.frames + ' frames, the JS F9 fit): ' + (exitCodeOf(x.r) === 0 ? 'MATCH rows, records, end RAM' : x.r.text.split('\n').slice(0, 12).join('\n')) + '; MVFLAGS ' + (x.flags ? 'late ' + x.flags[0] + ' bad ' + x.flags[1] : 'missing') + (x.pics ? '; ' + x.pics.text.split('\n').slice(0, 3).join(' | ') : ''));
+    if (!ok) fail(sc + ' did not pass');
+  }
+  if (GROUP === 'all' || GROUP === 'plants') for (const [pl, sc, what, kinds] of PLANTS) {
+    const x = go(plants[pl], 'plant-' + pl.toLowerCase(), sc, kinds.includes('pic')); if (!x) continue;
+    const found = exitCodeOf(x.r) !== 0 ? kinds.includes(x.r.kind) : (x.pics && x.pics.result !== 'match' && kinds.includes('pic'));
+    console.log('planted ' + pl + ' (' + what + '; ' + sc + '): ' + (found ? 'found' + (exitCodeOf(x.r) !== 0 ? ' at row ' + x.r.row + ', kind ' + x.r.kind : ', kind pic (frame ' + x.pics.frame + ', x ' + x.pics.x + ', y ' + x.pics.y + ')') : 'NOT FOUND'));
+    if (!found) fail('planted ' + pl + ' was not found');
   }
 }
 

@@ -4,28 +4,47 @@
 // frame equal; 1 the first different pixel (frame, x, y, line, lt, phase, both colours, how many pixels of that frame differ, $FF and the border at
 // that pixel's tick, the last five writes to display memory and to $FF or an even port before it); 2 unreadable input or headers that disagree.
 "use strict";
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { deflateSync, crc32 } from 'node:zlib';
 import * as F from './format.mjs';
 
 const W = 640, H = 240, FB = F.FRAME_BYTES, hex = (v, n = 4) => v.toString(16).padStart(n, '0');
 
-export function compareFrames(jsPrefix, hdlPrefix) {
+// D-F9-3 (F9 part 4b, F-84): the HDL machine writes a DMA display byte 24 ticks after the JS machine does, so a group of 4 pixels painted in the 16 ticks from the JS time (24 from the go) of a DMA byte written to the address it shows
+// (its bitmap byte or its attribute byte, screen mode 0 at $4000) may differ; any other pixel may not. `dmaMask` = the JS trace's .dmalog (u32 tick, u32 address pairs); WINDOW_SHIFT is the picture's own offset
+// between a write and the first group that shows it (calibrated once against the unchanged tick of a CPU write, see tests/fpga-mem.mjs move).
+export const DMA_D = 16, WINDOW_SHIFT = 0;      // 16 and not 24: the HDL lands a byte 24 ticks after the go's t0 and the JS writes it at t0 + 8 (measured by tests/fpga-mem.mjs move sweep: the diffs are the groups 0 and 8 ticks after a JS write)
+function loadDmaLog(prefix) {
+  const b = readFileSync(prefix + '.dmalog'), byAddr = new Map();
+  for (let i = 0; i + 8 <= b.length; i += 8) { const t = b.readUInt32LE(i), a = b.readUInt32LE(i + 4); if (!byAddr.has(a)) byAddr.set(a, []); byAddr.get(a).push(t); }
+  return byAddr;
+}
+function maskedPixel(byAddr, header, f, x, y, d) {
+  const sx = (x - 64) >> 1, sy = y - 24;
+  if (x < 64 || x >= 576 || sy < 0 || sy >= 192) return false;                       // the border shows no memory
+  const bitmap = 0x4000 | ((sy & 0xC0) << 5) | ((sy & 7) << 8) | ((sy & 0x38) << 2) | (sx >> 3), attr = 0x5800 + (sy >> 3) * 32 + (sx >> 3);
+  const line = y + 16, col = x + 64, g = header.firstFrameStart + f * header.frameTicks + line * 1792 + (col >> 2) * 8;
+  for (const a of [bitmap, attr]) for (const tw of byAddr.get(a) ?? []) if (g >= tw + WINDOW_SHIFT && g < tw + d + WINDOW_SHIFT) return true;
+  return false;
+}
+export function compareFrames(jsPrefix, hdlPrefix, { dmaMask = false, d = DMA_D } = {}) {
   const jb = readHeaderAndBody(jsPrefix + '.frames'), hb = readHeaderAndBody(hdlPrefix + '.frames');
   for (const key of ['scenario', 'frames']) if (jb.header[key] !== hb.header[key]) throw new Error('the headers disagree on ' + key);
   if (JSON.stringify(jb.header.roms) !== JSON.stringify(hb.header.roms)) throw new Error('the headers disagree on roms');
   if (jb.body.length % FB !== 0 || hb.body.length % FB !== 0) throw new Error('a .frames file is not a whole number of frames');
+  let dmaLog = null, masked = 0;
   const nj = jb.body.length / FB, nh = hb.body.length / FB, n = Math.min(nj, nh);
   for (let f = 0; f < n; f++) {
     const a = jb.body.subarray(f * FB, (f + 1) * FB), b = hb.body.subarray(f * FB, (f + 1) * FB);
     if (Buffer.compare(a, b) === 0) continue;
     let first = -1, count = 0;
-    for (let i = 0; i < FB; i++) if (a[i] !== b[i]) { if (first < 0) first = i; count++; }
+    for (let i = 0; i < FB; i++) if (a[i] !== b[i]) { if (dmaMask) { dmaLog ??= loadDmaLog(jsPrefix); if (maskedPixel(dmaLog, jb.header, f, i % W, (i / W) | 0, d)) { masked++; continue; } } if (first < 0) first = i; count++; }
+    if (first < 0) continue;
     return report(jsPrefix, jb.header, f, first, count, a, b);
   }
   if (nj !== nh) return { result: 'difference', kind: 'length', frames: { js: nj, hdl: nh }, text: 'FRAMES DIFFER in length: JS ' + nj + ', HDL ' + nh };
-  return { result: 'match', frames: n, text: 'FRAMES MATCH  ' + jb.header.scenario + ': ' + n + ' frames of ' + W + ' x ' + H + ' pixels' };
+  return { result: 'match', frames: n, masked, text: 'FRAMES MATCH  ' + jb.header.scenario + ': ' + n + ' frames of ' + W + ' x ' + H + ' pixels' + (dmaMask ? ' (' + masked + ' pixels differ inside the D-F9-3 mask of ' + d + ' ticks)' : '') };
 }
 
 function readHeaderAndBody(path) {

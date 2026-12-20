@@ -41,6 +41,13 @@ export function trace(scenario, frames, prefix, opts = {}) {
   const F8_FIT = ['added memory', 'command hardware', 'hardware registers', 'doors'];
   if (!(bus.devices.length === 5 || (bus.devices.length === 9 && F8_FIT.every((nm, i) => bus.devices[5 + i].name === nm)))) throw new Error('the writer traces the stock machine or the stock machine plus the F8 fit only (' + bus.devices.length + ' devices)');
   const con = bus.contention, map = bus.map;
+  // F9 part 4b: the log of the DMA's display bytes (the JS ticks the picture mask of frames.mjs needs): every scld.beforeWrite made inside the DMA's own write (a go)
+  const dmaLog = [];
+  if (m.added?.dma) {
+    const sc = m.video, bw = sc.beforeWrite, dw = m.added.dma.write; let inDma = false;
+    sc.beforeWrite = (addr, tick, value) => { if (inDma) dmaLog.push([tick, addr]); return bw.call(sc, addr, tick, value); };
+    m.added.dma.write = (r, v, t) => { inDma = true; try { return dw(r, v, t); } finally { inDma = false; } };
+  }
   if (con === null || con.name !== 'measured') throw new Error('the writer traces contention "measured" only');
   const undelayed = new Uint8Array(256);
   for (const d of bus.devices) for (const claim of d.ports ?? []) if (claim.undelayed) for (let low = 0; low < 256; low++) if ((low & claim.mask) === claim.value) undelayed[low] = 1;
@@ -239,6 +246,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   flushRows(nbuf); flushRecs();
   closeSync(fdRows); closeSync(fdIns); closeSync(fdInputs); if (wantFrames) closeSync(fdFrames);
   writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
+  { const lg = Buffer.alloc(dmaLog.length * 8); dmaLog.forEach(([t, ad], i) => { lg.writeUInt32LE(t, i * 8); lg.writeUInt32LE(ad, i * 8 + 4); }); writeFileSync(prefix + '.dmalog', lg); }      // u32 tick, u32 address a byte (ticks as the rows' startTick)
   return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows };
 }
 

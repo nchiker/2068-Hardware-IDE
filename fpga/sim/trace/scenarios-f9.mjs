@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { tapCode } from '../../../tests/lib.mjs';
 
-export const F9_SCENARIOS = ['f9-dma-int', 'f9-dma-int2', 'f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
+export const F9_SCENARIOS = ['f9-mv-sweep', 'f9-mv-a', 'f9-mv-b', 'f9-mv-big', 'f9-mv-ovl', 'f9-mv-fill', 'f9-mv-disp', 'f9-dma-int', 'f9-dma-int2', 'f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
 
 export function f9Setup(name, H) {
   const { f9Machine, Z, assemble, poke, setState, counted } = H;
@@ -17,6 +17,7 @@ export function f9Setup(name, H) {
   if (name === 'f9-banks') return banksProgram(m, H);
   const slotM = /^f9-slot([0-7])$/.exec(name);
   const at = slotM && +slotM[1] === 4 ? 0xE000 : 0x8000;
+  if (name.startsWith('f9-mv-')) return mvSetup(name, m, H);
   if (name === 'f9-dma-int' || name === 'f9-dma-int2') return dmaIntProgram(m, H, name);
   if (name === 'f9-dma-go') return dmaGoProgram(m, H);
   if (name === 'f9-dma-regs') return dmaRegsProgram(m, H);
@@ -237,6 +238,7 @@ function dmaGoProgram(m, H) {
   });
   items.push(...setReg(0xF2, 0), ...sel(0xF3)); for (const b of [4, 0x5A, 0, 0, 0, ...le3(0xE000), ...le3(300), 0]) items.push(...wr(b));      // a fill of 300 bytes with $5A
   items.push(...setReg(0xF1, 1), ...getReg(0xF1, res), 'idle:', { jp: 'idle' });
+  poke(m, 0xC000, Uint8Array.from({ length: 6000 }, (_, i) => (i * 37 + 11 + (i >> 8) * 5) & 255));      // part 4b: a pattern to copy (the RAM was zero: the end RAM proved nothing)
   poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }
@@ -251,5 +253,118 @@ function dmaIntProgram(m, H, name) {
   if (name === 'f9-dma-int') items.push(Z.ei, ...setReg(0xF1, 1), { jp: 'loop' });
   else items.push(Z.di, ...setReg(0xF1, 1), Z.ei, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, Z.nop, ...setReg(0xF1, 1), Z.di, { jp: 'loop' });
   poke(m, 0x8000, assemble(0x8000, items).bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// ---- F9 part 4b: the movers' scenarios (table-driven: the program writes each descriptor with OTIR from a table and goes) ----
+
+export const MV_FRAMES = { 'f9-mv-a': 4, 'f9-mv-b': 4, 'f9-mv-big': 4, 'f9-mv-ovl': 4, 'f9-mv-fill': 4, 'f9-mv-disp': 8, 'f9-mv-sweep': 30 };
+const le3b = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+const dsc = (sp, src, tp, tgt, len) => [sp, ...le3b(src), tp, ...le3b(tgt), ...le3b(len), 0];
+const pat = (n, k = 0) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11 + (i >> 8) * 5 + k) & 255);
+// entries1: one go each; entries2: two goes each. The program, then 'idle'.
+function mvProgram(m, H, entries1, entries2, pokes, at = 0x8000, tab = 0x8800) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H);
+  const t1 = tab, t2 = tab + entries1.length * 12;
+  const items = [...(entries1.length ? [Z.ldHL(t1), [0x1E, entries1.length], 'l1:', ...setReg(0xF2, 0), ...sel(0xF3), Z.ldBn(12), Z.ldCn(0x2F), [0xED, 0xB3], ...sel(0xF1), ...wr(1), [0x1D], { jr: 'nz', to: 'l1' }] : []),
+    ...(entries2.length ? [Z.ldHL(t2), [0x1E, entries2.length], 'l2:', ...setReg(0xF2, 0), ...sel(0xF3), Z.ldBn(12), Z.ldCn(0x2F), [0xED, 0xB3], ...sel(0xF1), ...wr(1), Z.outNA(0x2F), [0x1D], { jr: 'nz', to: 'l2' }] : []), 'idle:', { jp: 'idle' }];
+  const { bytes } = assemble(at, items); if (bytes.length > 0x700) throw new Error('mv program ' + bytes.length);
+  poke(m, at, bytes);
+  poke(m, t1, entries1.flat()); poke(m, t2, entries2.flat());
+  for (const [a, b] of pokes) poke(m, a, b);
+  setState(m, { pc: at, sp: 0xFF00, im: 1 });
+  return m;
+}
+const P1S = 0x30000;
+function mvSmall(m, H, place1) {
+  const PAT = 0xA000, LENS = [1, 2, 3, 5, 64], e1 = [dsc(0, PAT, 1, P1S, 0x200)];
+  const ents = (srcP, srcBase, tgtP, tgtBase) => { let idx = 0; for (const n of LENS) for (let sa = 0; sa < 4; sa++) for (let ta = 0; ta < 4; ta++, idx++) e1.push(dsc(srcP, srcBase + sa + 8 * (idx % 8), tgtP, tgtBase + idx * 72 + ta, n)); };
+  const e2 = [];
+  if (!place1) { ents(0, PAT, 0, 0xB000); ents(1, P1S, 0, 0xC700); }
+  else { ents(0, PAT, 1, 0x40000); ents(1, P1S, 1, 0x50000); e2.push(dsc(1, 0x40000, 0, 0xB000, 5760), dsc(1, 0x50000, 0, 0xC800, 5760)); }
+  return mvProgram(m, H, e1, e2, [[PAT, pat(0x200)]]);
+}
+function mvBig(m, H) {
+  const S = 0x8800, e1 = [dsc(0, S + 1, 1, 0x40002, 4096), dsc(1, 0x40002, 1, 0x50003, 4096), dsc(1, 0x50003, 0, 0xB802, 4096), dsc(1, 0x40002, 0, 0xC900, 4096), dsc(0, S, 0, 0xE800, 4096)];
+  const e2 = [dsc(0, S + 3, 0, 0xA001, 6000), dsc(0, S, 1, 0x60000, 6000), dsc(1, 0x60000, 0, 0xD000, 6000)];
+  return mvProgram(m, H, e1, e2, [[S, pat(6016)]], 0x8000, 0x8200);
+}
+function mvOvl(m, H) {
+  const PAT = 0xA000, D = [1, 2, 3, 4, 5, 7, 16, 33], e1 = [];
+  let j = 0;
+  for (const base of [0, 1, 2]) for (const d of D) for (const dir of [0, 1]) {
+    const up = dir === 0, n = 256;
+    if (base === 0) { const slot = 0xB000 + j * 0x180; e1.push(dsc(0, PAT, 0, slot, 288), up ? dsc(0, slot + d, 0, slot, n) : dsc(0, slot, 0, slot + d, n)); }
+    else if (base === 1) { const slot = 0x80000 + j * 0x180; e1.push(dsc(0, PAT, 1, slot, 288), up ? dsc(1, slot + d, 1, slot, n) : dsc(1, slot, 1, slot + d, n), dsc(1, slot, 0, 0xE000 + (j - 16) * 0x140, 320)); }
+    else { const slot = 0x4000 + (j - 32) * 0x180; e1.push(dsc(0, PAT, 0, slot, 288), up ? dsc(0, slot + d, 0, slot, n) : dsc(0, slot, 0, slot + d, n)); }
+    j++;
+  }
+  return mvProgram(m, H, e1, [], [[PAT, pat(0x400)]], 0x8000, 0x8400);
+}
+function mvFill(m, H) {
+  const LENS = [1, 2, 3, 5, 64, 300], e1 = [], e2 = [];
+  let idx = 0;
+  for (const n of LENS) for (let ta = 0; ta < 4; ta++, idx++) {
+    const v = (idx * 29 + 7) & 255;
+    e1.push(dsc(4, v, 0, 0xB000 + idx * 0x140 + ta, n), dsc(4, v ^ 0x55, 0, 0x4000 + idx * 0x140 + ta, n), dsc(4, v ^ 0xAA, 1, 0x80000 + idx * 0x140 + ta, n));
+  }
+  e2.push(dsc(1, 0x80000, 0, 0xD000, 7680));
+  return mvProgram(m, H, e1, e2, [], 0x8000, 0x8200);
+}
+function mvDisp(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H);
+  const SCR = 0xC000, img = Uint8Array.from({ length: 6912 }, (_, i) => i < 6144 ? ((i * 13) ^ (i >> 5) ^ (i >> 8)) & 255 : ((i >> 2) * 7 + 3) & 255);
+  const delay = (T) => { const c = Math.max(1, Math.round(T / 26)); return [Z.ldBC(c), 'd' + (delay.k = (delay.k ?? 0) + 1) + ':', [0x0B], [0x78], [0xB1], { jr: 'nz', to: 'd' + delay.k }]; };
+  const cp = (d) => [...setReg(0xF2, 0), ...sel(0xF3), ...d.flatMap((b) => wr(b)), ...sel(0xF1), ...wr(1), Z.outNA(0x2F)];
+  const items = [...delay(12000),
+    ...cp(dsc(0, SCR, 0, 0x4000, 6912)), ...delay(20000),
+    ...cp(dsc(0, 0x4000, 0, 0xD000, 6912)), ...delay(9000),
+    ...cp(dsc(0, SCR + 0x300, 1, 0x20000, 6000)), ...cp(dsc(1, 0x20000, 0, 0x4000, 4096)), ...delay(30000),
+    ...cp(dsc(0, 0x4020, 0, 0x4000, 6112)), ...cp(dsc(0, 0x4000, 0, 0x4020, 4096)), ...delay(11000),
+    ...cp(dsc(4, 0x47, 0, 0x5800, 768)), ...cp(dsc(0, SCR, 0, 0x4005, 3000)),
+    'idle:', { jp: 'idle' }];
+  const { bytes } = assemble(0x8000, items); if (bytes.length > 0x800) throw new Error('mv disp ' + bytes.length);
+  poke(m, 0x8000, bytes); poke(m, SCR, img); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+export function mvSetup(name, m, H) {
+  if (name === 'f9-mv-a') return mvSmall(m, H, false);
+  if (name === 'f9-mv-b') return mvSmall(m, H, true);
+  if (name === 'f9-mv-big') return mvBig(m, H);
+  if (name === 'f9-mv-ovl') return mvOvl(m, H);
+  if (name === 'f9-mv-fill') return mvFill(m, H);
+  if (name === 'f9-mv-disp') return mvDisp(m, H);
+  if (name === 'f9-mv-sweep') return mvSweep(m, H);
+  return null;
+}
+
+// f9-mv-sweep (D-F9-3): ONE display byte ($4000, the first bitmap byte of the picture, white on black) is filled with $FF and $00 by a one-byte go once a frame; the go's period is a frame plus one T-state, so each frame the
+// go lands 8 ticks later against the raster: over SWEEP.frames frames the write walks across the tick the picture reads that byte (a group of 4 pixels at x = 64..67). The HDL's writes are 24 ticks later than the JS's;
+// the pictures differ only in the groups painted up to 16 ticks after a JS write (24 after the go's t0; JS writes at t0 + 8): the sweep shows that window and a one T-state later landing (D = 32) falls outside it.
+const SWEEP_STEP = +(process.env.SWEEP_STEP ?? 1);
+export const SWEEP = { frames: 28, lead: +(process.env.SWEEP_LEAD ?? 8615), period: 58688 + SWEEP_STEP, goT: 411 };
+// T-states of a delay loop (BC counts down: 26 a turn, 21 the last, 10 the load) and nops/inc/ld fills so that a delay of exactly t T-states
+function exactDelay(t, label) {
+  for (let n = Math.floor((t - 5) / 26); n >= 1; n--) {
+    let r = t - (26 * n + 5);
+    for (let c7 = 0; c7 <= 3 && r - 7 * c7 >= 0; c7++) for (let c6 = 0; c6 <= 4 && r - 7 * c7 - 6 * c6 >= 0; c6++) if ((r - 7 * c7 - 6 * c6) % 4 === 0) {
+      const c4 = (r - 7 * c7 - 6 * c6) / 4;
+      return [[0x01, n & 255, n >> 8], label + ':', [0x0B], [0x78], [0xB1], { jr: 'nz', to: label }, ...Array(c4).fill([0x00]), ...Array(c6).fill([0x23]), ...Array(c7).fill([0x3E, 0])];
+    }
+  }
+  throw new Error('delay ' + t);
+}
+function mvSweep(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H), TAB = 0x8800;
+  // per frame: the go (set up with an OTIR from TAB, then the value toggled), then a delay to the period
+  const goCode = [Z.ldHL(TAB), ...setReg(0xF2, 0), ...sel(0xF3), Z.ldBn(12), Z.ldCn(0x2F), [0xED, 0xB3], ...sel(0xF1), ...wr(1),
+    [0x3A, 0x01, 0x88], [0xEE, 0xFF], [0x32, 0x01, 0x88]];
+  const goBytes = assemble(0x8000, goCode).bytes.length, sw = SWEEP;
+  const items = [[0xF3], ...exactDelay(sw.lead, 'dl0'), [0x1E, sw.frames], 'loop:', ...goCode, ...exactDelay(sw.period - sw.goT, 'dl1'), [0x1D], { jr: 'nz', to: 'loop' }, 'idle:', { jp: 'idle' }];
+  void goBytes;
+  const { bytes } = assemble(0x8000, items); if (bytes.length > 0x700) throw new Error('mv sweep ' + bytes.length);
+  poke(m, 0x8000, bytes); poke(m, TAB, [4, 0xFF, 0, 0, 0, 0, 0x40, 0, 1, 0, 0, 0]);
+  poke(m, 0x5800, new Uint8Array(768).fill(0x07));
+  setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }
