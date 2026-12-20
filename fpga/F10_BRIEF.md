@@ -4,8 +4,8 @@ Written 2026-12-20 by a fresh Opus designer from `docs/RUNBOOK_FPGA_ADVANCED.md`
 `fpga/DECISIONS.md` (F-36, F-46, F-66, F-79, F-81 to F-93), `fpga/F9_END_REVIEW.md`, `docs/OWNER_QUESTIONS.md` (the ceiling answer) and `core/` (`bus.js`,
 `clock.js`, `hwregs.js`, `contention.js`, `slow-door.js`, `memory.js`, `machine.js`, `dma.js`, read 2026-12-20). **This brief is the spec.** Every choice the
 runbook leaves open is made here at bit level (section 2, recorded as **F-94 to F-102** in `DECISIONS.md`). A choice that is not here is a design question
-(`fpga/stuck/F10-<n>.md`), never decided by the builder. No HDL was written with this brief; nothing in it is measured unless marked V. It has **not been
-reviewed yet**: a fresh Opus brief review comes before part 0 (its findings are part 0).
+(`fpga/stuck/F10-<n>.md`), never decided by the builder. No HDL was written with this brief; nothing in it is measured unless marked V. **Brief review
+2026-12-20 (fresh Opus): `fpga/F10_BRIEF_REVIEW.md`.** Its wording fixes are in this text (marked "(review)"); its open items are part 0.
 
 Marks as `F8_BRIEF.md`: **V** measured or read from the source named, **D** documented, **C** consensus or arithmetic, **I** our choice or an inference,
 **U** unknown. **JS** = the JS machine in `core/` (the reference; every JS fact below was read from the file named, V).
@@ -50,7 +50,9 @@ Marks as `F8_BRIEF.md`: **V** measured or read from the source named, **D** docu
   meets (speed; it still needs SCLD 2). A part that works with only one ROM is not done.
 
 ## 1. What F10 builds, and what it does not
-**Built:** the CPU at **1x, 2x and 4x** of stock with **exactly the JS machine's timing** (no extra wait anywhere: the trace compare stays exact); the
+**Built:** the CPU at **1x, 2x and 4x** of stock with **exactly the JS machine's timing** (no extra wait anywhere: the trace compare stays exact; a design
+target, C: at 4x it rests on two one-SDRAM-clock paths that no Gowin run has timed yet and on margins of 1 to 3 SDRAM clocks or about 1 tick, section 12;
+U until part 4's benches and trial pass, review); the
 **ceiling** (the FPGA's form of the lab's speed panel: per set from the card, or a developer frame) and registers **`$08`** (speed set by software, at most
 the ceiling; reads the speed in effect, 0 while a tape plays) and **`$09`** (the ceiling, read only) with the gateway; the **slow door** (stock routines timed
 by T-states run at 1x: BEEP and the key click, DELETE's repeat delay, the key-wait pause, the tape routines, EXROM's "press any key" pause); **1x while
@@ -70,11 +72,17 @@ not in the HDL); a cartridge; changes to `core/` (the simulator-side proposals o
   12-clock refresh job; and a short DMA go (F9) cannot finish its SDRAM jobs before the CPU's next fetch at 8x without the CPU waiting. Each is a CPU wait the
   JS machine does not have. **Settled by `PLAN.md` section 8 without a simulator change:** section 8 lets the simulator follow a *better* design; one wait a
   read (F-36) is this board's limit, not a better design, so the simulator does not follow it. Instead the board's top speed is 4x: programs already handle a
-  ceiling below 8x (the ceiling is the user's choice in the lab, and `CLAUDE.md` makes top speeds optional per form), so **no program can tell this machine
-  from the lab set to 4x**. No D-item. Owner question 1 (section 14): 8x on this board would need either the simulator's 8x slowed (one wait a read and a
-  longer DMA stall) or a later SDRAM fast-path design; F-36 already names the SRAM board as the way to 8x with no waits.
-- **Fallback, decided now:** if 4x's one new timing path (2.4) still fails the slack rule after the one change Opus allows, the top speed becomes 2x
-  (`TOP=1` build parameter removes the 4x read path; `$09` at most 1) and 4x joins owner question 1. Not a strike against the builder.
+  ceiling below 8x (the ceiling is the user's choice in the lab, which labels 8x "experimental", `core/config.js` `speedLabel`), so **no program can tell this
+  machine from the lab set to 4x**. No D-item. **But (review):** `CLAUDE.md` makes the top speeds optional *on the Pi 400*, because they may need an FPGA;
+  it does not make them optional per form. With 8x not built here, no physical form runs the owner's first what-if priority at its top speed, and F-36's
+  SRAM board (the reason 8x stays FPGA-feasible, C, not designed) is not bought. So this is an owner question the owner must hear now, not only at the
+  step's end: owner question 1 (section 14). It does not hold up the builder: 1x, 2x and 4x are needed by every answer. 8x on this board would need either
+  the simulator's 8x slowed (one wait a read and a longer DMA stall) or a later SDRAM fast-path design; F-36 already names the SRAM board as the way to 8x
+  with no waits.
+- **Fallback, decided now:** if one of 4x's two new timing paths (2.4: `rd_q` into T80, and the fast go) still fails the slack rule after the one change
+  Opus allows, the top speed becomes 2x (`TOP=1` build parameter removes the 4x read path **and the fast go**: at 2x the F9 go at clock 6 gives the byte in
+  `rd_q` at 16 and `ram_q` at the machine edge at 20, before T80 takes at 32, so 2x needs neither (review, C); `$09` at most 1) and 4x joins owner question
+  1. Not a strike against the builder.
 
 ### 2.2 The CPU T-state generator `ts_speed` and the CPU events (F-95)
 **Today** every CPU event is a video phase: the CPU's T-state is 8 ticks, its clock enable is phase 7, reads start at phase 0 of the RD row, writes and takes
@@ -89,6 +97,9 @@ slots.
   at 2x the 3rd tick, at 4x the 1st). `c_last` is `ctr == 0`.
 - **When the speed is decided:** in the **first tick of every T-state**, from what holds then (combinational), because JS changes the clock before the
   T-state that uses it:
+  - **Start-up door (review):** JS's start-up door runs inside `fetch` before the retag (`tell` → `startup()` → `hwregs.reset()` → `setSetting(speed)`),
+    so the fetch at `$0D31` itself already runs at the ceiling. The door's `setting <= ceil` must reach `eff` combinationally in the first tick of that
+    fetch's T1, as the tag does; a registered update would run that T1 at the old setting (a mismatch after a program's `$08` write and `NEW`/`USR 0`).
   - **Slow door (JS `fetch` → `retag`, before contention and before the 4 T):** in the first tick of an opcode fetch's T1 (T80 patch output `Cyc1 = fetch`,
     2.4; not an interrupt acknowledge, which JS's `ack()` does not tag), `slow <= gate ? tag(a) : 0`, and this T1 already uses the new eff. Prefix bytes are
     fetches too (JS calls `fetch` for each M1; T80 makes an M1 for each), and a HALT's repeated fetches at PC retag as JS's halted `bus.fetch(s.pc)` does
@@ -119,14 +130,17 @@ slots.
   withheld clock enable, a 6-bit tick counter `wl` holds the CPU for w ticks (no `c_*` strobe, `run` 0, the trace's STOP ticks); then the next T-state starts.
   At 1x p_e = 0 and w = 8·nstop: the same rows as today. Port waits (point 2, the ULA wait in R2) use R2's e the same way (JS waits at R2's start).
 - **The frame interrupt (JS `machine.js`: `requestUntil = end + 32·8 + waited`; taken iff an instruction starts at a tick < `requestUntil`):** the rise stays
-  (set at the edge ending phase 6 of the frame's last T-state, F-29). The clear becomes a **tick count**: `cnt` (9 bits) counts ticks from the rise, not
-  counting ticks with `pause && straddle` (F9's rule, now per tick), and the request clears at the edge ending tick `end + 254 + waited` (cnt reaching 256),
-  or at the acknowledge. T80 samples INT at the clock enable ending an instruction's last T-state (tick b − 1 for an instruction starting at b), so it sees
+  (set at the edge ending phase 6 of the frame's last T-state, F-29). The clear becomes a **tick count**: `cnt` (9 bits) counts the ticks after the rise:
+  **tick `end − 1` always**, then from tick `end` on every tick that is not `pause && straddle` (F9's rule, now per tick), and the request clears at the edge
+  ending tick `end + 254 + waited` (cnt reaching 256), or at the acknowledge. (Review: JS's `waited = stallTo − max(end, stallFrom)` counts only stall ticks
+  at or after `end`. Skipping a paused tick `end − 1` would clear one tick late whenever a DMA hold covers the frame's last tick, and that shows even at 1x:
+  `requestUntil` = S + 256 is a multiple of 8, so an instruction starting exactly there would take the interrupt in the HDL and not in JS. F9's phase-6
+  count never looked at tick `end − 1`, which is why F9 was exact.) T80 samples INT at the clock enable ending an instruction's last T-state (tick b − 1 for an instruction starting at b), so it sees
   the request iff b < `requestUntil` (C). At 1x this clears at the same edge as F9's 32 phase-6 events (T 31 phase 6 = end + 254, C).
 - **The DMA hold (JS `dma.js` line 102: the stall ends at `ceil8(start + 4n)`; the `OUT` then runs its last 3 T-states):** with t0 = R2's first tick (the
   go, as F9), the CPU runs R2 and R3, then is held **h = ceil8(t0 + 4n) − t0 ticks**, then R4: the `OUT` ends at `ceil8(t0 + 4n) + 3L`, as JS's
-  `stallTo + 3·clockDiv`. Built in `ts_contend` as a 3-state hold: count 4n ticks from t0 (15-bit, replaces F9's 12-bit `dh`), then to the next phase-0 tick
-  (S), then hold to S + 2L − 1 (R3's own 2L ticks overlap the start: the CE withheld at R3's `c_last` is given at tick S + 2L − 1; at 1x this is F9's H
+  `stallTo + 3·clockDiv`. Built in `ts_contend` as a 3-state hold: count 4n ticks from t0 (15-bit, replaces F9's 12-bit `dh`), then to the first phase-0
+  tick at or after t0 + 4n (S = ceil8(t0 + 4n)), then hold to S + 2L − 1 (R3's own 2L ticks overlap the start: the CE withheld at R3's `c_last` is given at tick S + 2L − 1; at 1x this is F9's H
   T-states exactly, C). `pause` (to `ts_irq`) is 1 on the ticks of `[t0, S)` (JS's `[stallFrom, stallTo)`), replacing F9's phase-6 `pw/pc` count.
 
 ### 2.4 SDRAM reads at speed: T1 start, the fast go, the byte into T80 (F-97)
@@ -139,16 +153,26 @@ slots.
 - **The read starts in T1:** at eff > 1x, `ext_rd` (and `fetch_go`, `read_go`) fire in the **first tick of T1** of a cycle with `Cyc1` = fetch or read (any
   region: block-RAM reads also start there; their output registers hold the byte while the address holds). The doors' fetch compare, the same-fetch remap
   (`$3D00`, F-76) and the slow-door tag are evaluated in that tick (address and `Cyc1` are valid there; JS calls the watchers before the fetch, V).
-  `read_take` stays at the take tick of T2 (`c_take`). No SDRAM region is contended (`$8000-$FFFF`, mapped chunks, chunks 0-1), so no stop falls between
-  T1 and T2 of an SDRAM read (C).
+  **The tag follows the chunk's ROM, not the door's patch (review, V `command-hw.js` `mapMemory`, `memory.js`):** the command part replaces `map.read[0]`
+  with its patched copy but leaves `map.slow[0]` (the EXROM's tags), so the tape door's `JP $2009`/`JP $200C` at `$0068`/`$00FC` (inside the tagged
+  `$0068-$01AA`) runs at 1x in JS (a 1x entry), and `$2009` in the command bank runs fast. The HDL's tag uses the address and the EXROM-shown flag only,
+  never the patch mux. Also: in boot mode the boot ROM is shown in place of HOME; the HOME-shown flag for the tags is 0 there (moot while the boot program
+  runs at 1x, 2.8).
+  `read_take` stays at the take tick of T2 (`c_take`). Almost no SDRAM read meets a stop between T1 and T2 (`$8000-$FFFF`, mapped chunks and chunks 0-1 are
+  not delayed). The exception (review, V `bus.js` `delayed`, `memory.js`): the EXROM paged by `$F4` into chunk 2 or 3 is delayed by address. Then `rd_q`
+  holds the byte through the stop (no other CPU read can come between), so the take is still right; part 4 (g) adds one such read.
 - **The fast go:** the SDRAM side takes a CPU read in the clock after the machine registers it (`go` at SDRAM clock 5 of the request tick, combinational from
   `rq_rd && !rd_d && idle` and the job fields straight from `addr_m`/`bank_m`, both machine-domain registers launched at clock 4): a one-period path between
   registers, as F-46 requires. The byte is in `rd_q` at clock 15 (C, `ts_sdram.v`: `rdata` at go + 9, `rd_q` the clock after). At 1x the go stays at clock
-  6 (F9 exactly).
+  6 (F9 exactly). **The fast go is 4x only** (review): at 2x the clock-6 go is early enough (2.1's fallback). **It is a second timing risk** (review): it
+  puts a cross-domain term (`rq_rd`, launched at clock 4) into `go`, and `go` drives `jc`, `k_l`, `b_l` and the command pins. That is the `due` → `go` path
+  F-92 found thin (fanout 72 before its fix). The part 3 trial reports it by name.
 - **The byte into T80:** at **2x** `ram_q` loads from `rd_q` on the first machine edge after `rd_ok` (clock 16; T80 takes at clock 32 of T1's start: 16
   clocks spare, C). At **4x** T80's data input takes the read byte **from `rd_q` directly** (T80 takes at clock 16; `rd_q` set at 15 and held until the next
-  CPU read completes): a one-SDRAM-period path from an SDRAM-domain register through the lane select, the memory mux, the patch mux and the snoop into
-  T80's input registers. **This is F10's one risky path** (named in section 12; the fallback is F-94's 2x).
+  CPU read completes): a one-SDRAM-period path from an SDRAM-domain register through the memory mux, the patch mux and the snoop into T80's input
+  registers. (`rd_q` is already the chosen byte: the lane select is in the SDRAM domain, `ts_sdram_port.v` `rd_q <= rdata[8 * c_addr[1:0] +: 8]`, V,
+  review.) **This and the fast go are F10's two risky paths** (named in section 12; the fallback is F-94's 2x). F-36's "16 clocks free at 4x" assumed a
+  request registered at SDRAM clock 1 from T80's address. F-46's port registers it at clock 4, which leaves 1 clock (review, C).
 - **Writes at speed:** posted as now, at the write row's `c_take` (T2). At 4x the job (12 clocks) ends before the next T1's read reaches the engine (C:
   write registered at clock 12 of T1's start, done at 26; the next T1 at 24, its fast go at 29).
 - **Refresh at speed (no job may delay a CPU read):** at eff > 1x the port's slot (`s_pend`) is raised only (a) in the first tick of an M1's first refresh
@@ -174,7 +198,8 @@ and with D = 24 the CPU could read a display byte before it lands (C: last byte 
 - **Display bytes at eff > 1x land at t0 + D_s + 4k with D_s = 8** (the first SDRAM word arrives by t0 + 5, C), so every display byte lands before the
   `OUT` ends at every speed; F-92 (6) puts JS's write at t0 + 8 + 4k in these terms, so at speed the HDL lands **with JS** (the D-F9-3 mask is kept for
   speed scenarios anyway; a byte early or late outside it fails). **At 1x D stays 24** (D-F9-3 unchanged): moving it is the owner's call (owner question 2;
-  recommendation: the same 8 at 1x, removing D-F9-3).
+  recommendation: the same 8 at 1x, removing D-F9-3). (Review: D_s = 8 at speed is not the change the owner kept for themselves. It lands exactly with the
+  simulator, inside the accepted 24, and 24 at speed would be a fault, a stale read-back, not a choice. The owner is still told, with question 2.)
 
 ### 2.6 The trace at speed and the reference (F-99)
 - **Trace version 2, "tick rows":** one row per machine tick, the v1 row layout, a new flag **CE = bit 11** (the CPU's clock enable fires at the end of this
@@ -185,7 +210,9 @@ and with D = 24 the CPU could read a display byte before it lands (C: last byte 
   contention waits are STOP ticks after the T-state that causes them (F-25); a 1x-entry rounding is drawn as extra ticks of the T-state that follows it (the
   fetch's T1, or the `OUT`'s R2), not STOP; a DMA stall is STOP ticks after R3 (M6 as F9, in ticks). The per-call tick check holds.
 - **HDL writer (`trace_bench.cpp`):** in v2 mode a row every tick. Snapshot starts at speed preload the video counters from the snapshot's tick (any phase)
-  and `slow`, `setting`, the ceiling (bench-only preload inputs); `--replay` and the staged swap stay 1x-only.
+  and `slow`, `setting`, the ceiling, **the speed of the T-state before the start** (JS's `clockDiv` at the snapshot: it decides whether the first
+  T-state is a 1x entry) and, if the start falls inside a request window, the interrupt's tick count (or snapshots start outside it) (bench-only preload
+  inputs; review); `--replay` and the staged swap stay 1x-only.
 - **Cross-check unit (`fpga-trace-ticks`):** at 1x, the v2 rows of both writers grouped by 8 equal the v1 rows (so the tick writer is checked against the
   proven one).
 - **Long runs** (step-end at 4x) compare records and frames only (`--no-rows`); short scenarios compare rows too.
@@ -209,12 +236,16 @@ and with D = 24 the CPU could read a display byte before it lands (C: last byte 
 - **The ceiling `ceil[1:0]`** lives in `ts_romctl` (never reset by `mrst`, as its other registers): **0 (1x) at power-on and at every menu entry** (so the
   published no-card behaviour and Classic's CRC are unchanged), set by the boot program before the hand-over with **`OUT ($C5),$B0+s`** (s = 0-3, 3 gives
   2), or at any time by the **developer frame `57 AB 8C s`** (live, as the lab's panel: ceiling and setting both become s, JS `bus.setSpeed`). Code `8C` is
-  free (`ts_keyframe.v` uses 81-89 and 8B, V). The boot port `$C9` read bit 1 ("speed above 1x", F-60) becomes 1 in this build.
+  free (`ts_keyframe.v` uses 81-89 and 8B, V). The boot port `$C9` read bit 1 ("speed above 1x", F-60) becomes 1 in this build. **`$C5` sets `ceil`
+  only (review):** `setting` stays as it is (1x from the menu entry) until the hand-over's `mrst` sets it to the ceiling. So the boot program runs at 1x
+  to the end: its SPI timing and its `$CF` bank-2 writes (CPU-class SDRAM write jobs, `w2_wr`) were never designed for speed. The boot bench checks it:
+  with `SPEED.TXT` 4 the T-states up to the hand-over equal those with no `SPEED.TXT`.
 - **`SPEED.TXT`** (optional, in a set's folder): its first character `1`, `2`, `4` or `8` sets that set's ceiling (8 gives 4x here); missing or anything else:
   1x. The boot program reads it with the set's other files (the boot ROM image stays within F-73's 6,144 bytes: about 525 left, V `f7-rom-sets.md`;
   if it does not fit, the frame alone and a stuck page). `NEEDS.TXT`'s `SPEED` word is met by this build.
 - **`$08`/`$09`** answer in `ts_gw` with the gateway (`gw_on`), as JS's register part: `$08` reads base's code (0 while the tape plays; not the slow door's
-  state, JS `speedCode(bus.base)`), `$09` the ceiling; a `$08` write is the R2 decode of 2.2; `$08`/`$09` writes to `$09` are ignored. Without the gateway
+  state, JS `speedCode(bus.base)`), `$09` the ceiling; a `$08` write is the R2 decode of 2.2; a write to `$09` is ignored (JS: no owner for `$09`). The `core/hwregs.js`
+  header comment ("a write takes effect at the next instruction") is wrong in the same way as the doc: recorded for a later `core/` step, not edited here. Without the gateway
   (Classic, Leap V2) the machine runs at the ceiling with the slow door and nothing answers (JS: no register part).
 - **Report line `SPD C c S s E e T t N nnnn`** after the DMA line: ceiling, setting, speed in effect at the sample, tape forcing, and a 16-bit count of
   1x-entries by the slow door (so the board shows the door acting without anyone listening). Cut first if cells run short (the board then reads `$08`/`$09`
@@ -268,7 +299,8 @@ Section 8. Skeleton built alone first (part 3).
 
 ## 6. Parts, in order (commit and push each when its tests pass)
 ### Part 0. Brief-review fixes, decisions, gate
-F-94 to F-102 are in `DECISIONS.md` (this brief's commit). Apply the brief review's findings. Write the gate's figures in the Log (12,500 − 11,270 = 1,230).
+F-94 to F-102 are in `DECISIONS.md` (this brief's commit). Apply the brief review's findings (`fpga/F10_BRIEF_REVIEW.md`: its fixes are in this text; its
+open items O1 and O2 are the designer's, before part 3). Write the gate's figures in the Log (12,500 − 11,270 = 1,230).
 Read `T80.vhd`/`T80_MCode.vhd` for `NoRead`/`Write`/`IORQ` in T1 and write what you find (C) in the Log.
 
 ### Part 1. The F9 bench units the F9 end review asked for (no RTL change)
@@ -281,24 +313,31 @@ review's M1 (FIT0 from one define) and M3 (D-F9-3 named in `known.mjs` or F-92 (
 ### Part 2. The reference and the trace at speed (no RTL change)
 The F10 fit; `fpga-f10-speed` (prints section 9's JS figures); trace v2 in both writers, the compare, D-F10-1 in `frames.mjs`; `fpga-trace-ticks` (2.6's
 cross-check on boot 3 frames and `int-mix` 2 frames). **Tests:** `fpga-f10-fit` (composition; `$08`/`$09` at each ceiling 1, 2, 4 as `tests/speed-regs.mjs`
-expects, on the fit), `fpga-trace-ticks`. **Planted:** the JS tick writer drawing a contention wait before its T-state (the cross-check fails, kind `stop`).
+expects, on the fit), `fpga-trace-ticks`. `fpga-f10-speed` must be able to fail (review): it asserts that each timed loop's frames fall as the speed
+rises, and that the `BEEP` line's frames are the same at every speed (the slow door). **Planted:** the JS tick writer drawing a contention wait before its
+T-state (the cross-check fails, kind `stop`); the D-F10-1 mask widened by one group (a write shown two groups early must fail the frames compare; run on a
+JS-only pair with one frame's write moved, review).
 
 ### Part 3. The skeleton (fixed hardware, ceiling 1x), the Gowin trial
 `ts_speed` complete with the comparators; the strobes replacing every CPU-side `ph` (the table of 2.2); `ts_contend`'s tick stops, `e` latch and tick hold;
 `ts_irq`'s tick count; patch 0003 applied and `Cyc1` registered into a flag the port reads (so synthesis keeps it); the ceiling register, `$C5` commands,
 frame `8C`, `$C9` bit 1, `$08`/`$09` in `ts_gw`; the port's fast-path registers and the DMA pre-check latches driven. **Gowin synthesis trial** in its own
 folder (`out/fpga/build/f10trial/`, never `out/fpga/build/ts/`), three stamps, per-module rows into the F10 row (F-66). **Stop rule (F-79):** skeleton over
-400 or a module over its limit (section 8): stuck page, fresh Opus.
+400 or a module over its limit (section 8): stuck page, fresh Opus. The trial's timing report names the worst path into T80's `DI_Reg` from `rd_q` and
+the worst path into `go` from `rq_rd` (review: both are 4x's risks, 2.4).
 **Tests:** every impacted unit once with the ceiling at 1x (they are impacted by the RTL change: `fpga-stock-*`, board, F8, F9 units): **they must pass
 unchanged** (the 1x equivalence). New `fpga-spd-cyc1`: on the boot trace (1x), every T1 row's `Cyc1` equals the kind the next row's pins show. `fpga-spd-regs1`:
 with the gateway at ceiling 1, `$08`/`$09` read 0, writes 0-3 and 200 change nothing (JS F10 fit at 1). **Planted:** `ctr` loaded with L instead of L − 1
-(kind `stop`, first row of `fpga-stock-boot`'s trace); `Cyc1` read and write codes swapped (`fpga-spd-cyc1` fails).
+(kind `stop`, first row of `fpga-stock-boot`'s trace); `Cyc1` read and write codes swapped (`fpga-spd-cyc1` fails); the ceiling clamp left out of
+`$08` writes (at ceiling 1 a write of 2 runs at 4x: `fpga-spd-regs1` fails, review). `fpga-spd-cyc1` also runs on `int-mix` (IM 2's vector reads, the
+acknowledge's `00`), not only on boot (review).
 
 ### Part 4. 2x and 4x running (T1 start, fast go, the byte into T80, refresh at speed)
 **Tests** (`fpga-spd-core-2x`, `-4x`, v2 rows against the F10 fit or stock at that speed): (a) a RAM loop at `$8000` reading and writing (2 frames);
 (b) a loop in the picture area reading and writing the display RAM and the system variables, started at each of the 8 video phases; (c) interrupts: `EI`/
 `HALT`, IM 2, the request ending inside an instruction at several boundaries; (d) stock boot from a snapshot, 20 frames; (e) Leap V2 from bank 2, 20 frames
-(the SD ROM path); (f) Classic+\* `*FILL 40` typed (doors at T1, the command bank at speed); (g) code in a mapped bank (bank 3); (h) the refresh worst
+(the SD ROM path); (f) Classic+\* `*FILL 40` typed (doors at T1, the command bank at speed); (g) code in a mapped bank (bank 3), and a read of the EXROM
+paged into chunk 2 inside the contended window (an SDRAM read with a stop between T1 and T2, review); (h) the refresh worst
 case: a contended `INC (IX+d)` loop in the picture area, `gap_max` asserted under 1,757 and `late_cnt` 0 in every scenario. **Planted, one per kind:** w =
 8·d (p not subtracted; kind `stop`); the 4x read started at T2 (kind `din`: the stale byte); refresh on the 1x slot at speed (kind `din` or a LATE count);
 `ts_irq` counting phase-6 events at speed (kind `int`).
@@ -308,20 +347,26 @@ case: a contended `INC (IX+d)` loop in the picture area, `gap_max` asserted unde
 **Tests** (`fpga-spd-slow`, 2x and 4x): `BEEP .01,0` (PARP, every tagged byte executed), DELETE held (the `$0354` loop), the key-wait pause (`$09ED`), EXROM's
 `$08B0` pause, `SAVE` with the bench capturing MIC (its edges at 1x times, equal to JS's), `LOAD` from the bench's tape model with the tape flag driven on both
 sides at one instruction boundary, an interrupt inside a tagged loop (its acknowledge at 1x, as JS), `$08` writes 0-3 and 200 at each ceiling inside and
-outside the contended window (the 1x entry at R2), `$08` read while the tape plays (0). The unit that compares the RTL's tag ranges with `core/slow-door.js`.
+outside the contended window (the 1x entry at R2), `$08` read while the tape plays (0); with the gateway at ceiling 4x, `$08` = 0, then `NEW` (the fetch at
+`$0D31` runs at 4x, 2.2's start-up door, review); Classic+\*'s tape door at 4x (`SAVE` through `W_TAPE` with the storage bank: the patched `JP $2009`
+runs at 1x as a 1x entry, `$2009` runs fast, review). The unit that compares the RTL's tag ranges with `core/slow-door.js`.
 **Planted:** `$0435` untagged (kind `stop`); no 1x-entry alignment (kind `stop`); `$08` acting at R3 (kind `stop`); `$08` reading eff instead of base (kind
-`din`); the tape not forcing 1x (kind `stop`).
+`din`); the tape not forcing 1x (kind `stop`); the start-up door's setting registered, acting one T-state late (kind `stop`, review); the tag cleared
+where the door's patch shows (kind `stop`, review).
 
 ### Part 6. The DMA at speed
 **Tests** (`fpga-spd-dma`, 2x and 4x, t0 at each of the 8 video phases): n = 1, 2, 3, 5 with unaligned source and target (SDRAM to SDRAM, display to and from
 SDRAM, place 1), 64, 4,096, 6,000 (two goes), an overlapping down copy, a fill, a go whose hold crosses the frame end, the request's pause, and **the next
 instruction reading the last display byte back** (it must see the new byte); `MVFLAGS late 0 bad 0`, `late_cnt` 0, `gap_max` < 1,757, the last DMA job ends
 before the CPU's next SDRAM job. The 1x DMA units (F9) are impacted and run once unchanged. **Planted:** h by the 1x formula at speed (kind `stop`); `pause`
-from phase-6 events (kind `int`); D = 24 at speed (kind `din`: the read-back); refresh not deferred for a short piece (a late count).
+from phase-6 events (kind `int`); D = 24 at speed (kind `din`: the read-back); refresh not deferred for a short piece (a late count); a paused tick
+`end − 1` not counted by `ts_irq` (kind `int`, in the hold-across-the-frame-end scenario with the go's t0 placed so that the instruction after the
+`OUT` starts exactly at `requestUntil`, 2.3; also run once at 1x, review).
 
 ### Part 7. The ceiling from the card, the report line, the Gowin build, the step-end units
-`SPEED.TXT` in the boot program (boot bench with images made by `mkfs.fat`/`mcopy`: `SPEED.TXT` of 1, 2, 4, 8, `x`, missing); the `SPD` line; `fpga-keys
---speed`; `fpga-screen --speed`. `node fpga/build/build.mjs ts` with three stamps (F-92's method), the F10 row (cells per module, registers, block RAM,
+`SPEED.TXT` in the boot program (boot bench with images made by `mkfs.fat`/`mcopy`: `SPEED.TXT` of 1, 2, 4, 8, `x`, missing; the boot program's
+T-states to the hand-over the same in each, 2.8); the `SPD` line; `fpga-keys --speed`; `fpga-screen --speed` (both take the multiple 1, 2, 4 or 8; the tool
+sends code s, review). **Planted (review):** `8` stored unclamped as code 3 (`$09` reads 3: the boot bench fails). `node fpga/build/build.mjs ts` with three stamps (F-92's method), the F10 row (cells per module, registers, block RAM,
 slack per clock, slices). **Step-end units, once by name:** `fpga-board-boot`, `fpga-board-programs`, `fpga-f8-classicx`, the part 1 units tagged step-end,
 and new `fpga-f10-classic4x` (Classic boot 300 frames from hand-over at 4x against JS stock at 4x, records and frames) and `fpga-f10-programs4x` (`androids`
 150 frames at 4x).
@@ -358,7 +403,7 @@ move by about ±25 between stamps, a whole build by about ±90 (V, F9 mid review
 | DMA at speed (`ts_dma` pre-check after descriptor writes, `ts_dma_mv` any-tick jobs, start at t0 + 1, D_s, refresh deferral) | the shared adder reused | pre_err 2, pre_ok 1, flags 2: **+5** (sums move from go time to write time, same registers) | none | +2 | +40 to +90 | **`ts_dma` own row + 110** |
 | `ts_romctl` + `ts_gw` + `ts_keyframe` (ceiling, `$C5` B0-B3, frame 8C, `$C9` bit 1, `$08`/`$09` mux) | none | ceil 2: **2** | none | unchanged | +15 to +40 | **F9's own + 50** |
 | `ts_report` + `ts_xfer_m` (`SPD` line: 5 fields, N count) | N + 1 (16) | N 16: **16** | template stays one block | unchanged | +40 to +70 | **F9's own + 80** |
-| **Skeleton total** (part 3: everything above but the DMA's any-tick movers and the `SPD` line; every register driven, nothing pruned: Gowin's register count within about 15% of the list's flops plus F9's 5,974) | | about **45** | **0 block RAM** | | 200 to 350 | **400** |
+| **Skeleton total** (part 3: everything above but the DMA's any-tick movers and the `SPD` line; every register driven, nothing pruned: Gowin's register count within about 15% of the list's flops plus F9's 5,974) | | about **45** | **0 block RAM** | | 200 to about 430 (review: the skeleton rows sum to 200-413, plus the pre-check latches; the brief said 200 to 350) | **400** (review O1: below the top of its own estimate; the designer confirms or raises it before part 3) |
 | **F10 total** | | about **61** | **0 block RAM** (30 of 46) | | 280 to 570 | module limits' sum 720; **step budget 600** (whole-machine delta, median of three full builds, against 11,270); **ceiling 12,500** |
 
 **The rule (F-79):** the skeleton is built alone first (part 3); the skeleton over 400, or any module over its limit at any Gowin run, stops the step at that
@@ -373,13 +418,13 @@ wrote down, or seed hunting.
 |---|---|---|
 | 1 | Load the F10 build; wait for the card's 3 s countdown; `fpga-read.mjs --machine` | `CLOCK OK`; `ROM CLASSIC ...`; `SPD C0 S0 E0 T0 N 0000`; CRC DF0E1EB8 at frame 199 from hand-over (F-58) |
 | 2 | `fpga-keys.mjs --speed 2`, then `P R I N T 2 + 2 ENTER` typed | `SPD C1 S1`; `4`; `fpga-screen.mjs --compare-js stock --speed 2 --keys` equal |
-| 3 | `--speed 1` (4x), the same | `SPD C2 S2`; equal to JS stock at 4x |
-| 4 | Classic at 4x: `BEEP 1,0` typed after `PAUSE 1`, its frames printed by a timing line | `N` grows; the frames equal the same line at 1x and the JS figure (the slow door: BEEP takes its 1x time) |
-| 5 | `fpga-load.mjs --banks roms/commands.bin --name CLASSICX`, then `--speed 2` (4x) | `GW 1`; `OUT 39,9: PRINT IN 47` = 2; `OUT 39,8: PRINT IN 47` = 2; after `OUT 39,8: OUT 47,0`, `PRINT IN 47` = 0; `*speed 4` then `PRINT IN 47` (sel 8) = 2 |
-| 6 | Speed test: `demos/speed.tap`'s timed page, or the lines of `fpga-f10-speed` (`PAUSE 1`, then a fixed loop timed by `@frames`) at `*speed 1`, `2`, `4` | each figure equals the JS F10 fit's (printed in the Log before this check). If one differs by one frame, the fit's start-offset option is run for offsets 1 to L − 1: a match there is recorded as the start phase (C), not a fault; no match is a fault |
+| 3 | `--speed 4` (4x), the same | `SPD C2 S2`; equal to JS stock at 4x |
+| 4 | Classic at 4x: `BEEP 1,0` typed after `PAUSE 1`, its frames printed by a timing line (Classic has no `@frames`: the line reads FRAMES by `PEEK`) | `N` grows; the frames equal the JS F10 fit's figure at 4x (printed in the Log first) and are within 1 frame of the same line at 1x (the slow door: BEEP takes its 1x time; the interpreter around it runs at 4x, so exact equality with 1x is not the rule, review) |
+| 5 | `fpga-load.mjs --banks roms/commands.bin --name CLASSICX`, then `--speed 4` (4x) | `GW 1`; `OUT 39,9: PRINT IN 47` = 2; `OUT 39,8: PRINT IN 47` = 2; after `OUT 39,8: OUT 47,0`, `PRINT IN 47` = 0; `*speed 4` then `PRINT IN 47` (sel 8) = 2 |
+| 6 | Speed test: `demos/speed.tap`'s timed page, or the lines of `fpga-f10-speed` (`PAUSE 1`, then a fixed loop timed by `@frames`) at `*speed 1`, `2`, `4` | each figure equals the JS F10 fit's (printed in the Log before this check). If one differs by one frame, the fit's start-offset option is run for offsets 1 to L − 1: a match there is recorded as the start phase (C), not a fault; no match is a fault; two figures of one speed in the session that need different offsets are a fault too (review) |
 | 7 | DMA at 4x: the F9 end review's line (`*dma 255,16384,0,0,6912: PAUSE 1: LET f=@frames: FOR i=1 TO 40: *dma 0,0,255,16384,6912: NEXT i: PRINT @frames-f`) after first putting known bytes in bank 0 | the figure equals the JS F10 fit's at 4x; screens equal; `LATE 0000` |
 | 8 | A short tape at ceiling 4x: `fpga-tape.mjs` with a demo whose needs are met (`demos/memory.tap`), `LOAD ""` | it loads and runs; `SPD ... T1` while playing; the idle screen equals the JS F10 fit's |
-| 9 | Menu (`--menu`), key 2 (Leap V2 from the card), then `--speed 2` | Leap V2's start screen equal to JS `leap-v2` at 4x once idle |
+| 9 | Menu (`--menu`), key 2 (Leap V2 from the card), then `--speed 4` | Leap V2's start screen equal to JS `leap-v2` at 4x once idle |
 | 10 | LeapNext's three images over serial (sums), not started; then menu, key 0 | `IMG` LEN/SUM equal; Classic, `SPD C0`, CRC DF0E1EB8 |
 | 11 | 5 minutes at 4x with CLASSICX, read once a minute | LOST, SLIP, LATE 0; lines unchanged |
 **Leave loaded** the F10 build with Classic at 1x (check 10's state). Nobody listens or watches: a picture or sound judgement at speed is an owner task.
@@ -389,7 +434,7 @@ wrote down, or seed hunting.
   the T80 patch, the SDRAM fast path, the DMA's speed mode, the ceiling register and `SPEED.TXT`), outside parts (none new; the MS5351 at 28.224 MHz as
   F-37), block RAM 0, SDRAM slots at speed, cells and slack (a link to the F10 row, F-66), the `ph` table of 2.2, the known differences D-F10-1 to D-F10-3,
   proposal P-F10-1, **8x on this board (F-94 and F-36: why not, what it would need)**, what was not designed or measured (8x; the video ROM's tags with SCLD
-  2; sound at speed judged by ear), and **which LeapNext needs F10 meets: speed (1x-4x, `$08`/`$09`); it still needs SCLD 2 to boot.**
+  2; sound at speed judged by ear; `SPEED.TXT` on a real card: bench images only, since the owner's card is never written, review), and **which LeapNext needs F10 meets: speed (1x-4x, `$08`/`$09`); it still needs SCLD 2 to boot.**
 - **Demo:** `demos/speed.tap` (exists, the lab's "Speed" demo; it reads `@MAX` and explains the ceiling and the slow door on screen) at ceiling 4x; its end
   screen equals the JS F10 fit's.
 - **Speed test:** board check 6 (and 7 for the DMA).
@@ -407,8 +452,12 @@ trial's timing report; refresh at speed and its worst case; the v2 writers and `
 Gowin report and budget (medians); the board results (check 6's figures, the logs); the docs and marks.
 
 ## 12. Open risks, and who decides
-- **The 4x byte path (`rd_q` straight into T80, one SDRAM period):** the one new cross-domain combinational path. If slack fails: one Opus change (for
-  example moving the lane select into the SDRAM domain so `rd_q` holds the byte already chosen), then F-94's fallback (2x top).
+- **The 4x byte path (`rd_q` straight into T80, one SDRAM period) and the fast go (`rq_rd` into `go`, one SDRAM period, on F-92's thin path):** the two
+  new cross-domain timing risks (review: the brief named one). If slack fails: one Opus change, then F-94's fallback (2x top, which drops both). (The
+  brief's example, moving the lane select into the SDRAM domain, is already so: `rd_q` is the chosen byte. One candidate the review names (I, not
+  designed): F-36's own path, the request taken from T80's address register at SDRAM clock 1 of T1, which brings the byte in about c9 to c12, into `ram_q`
+  at the machine edge c12, so T80 takes from a machine-domain register as at 1x and 2x. It moves the risk to the address side: the doors' remap and
+  the address mux in one SDRAM period.)
 - **`Cyc1` validity in T1** rests on reading T80 (C); `fpga-spd-cyc1` checks every cycle of the boot trace. A mismatch is a stuck page (no guessing a fix).
 - **The DMA at 4x has about 1 tick of margin** for 2-byte gos across two words (2.5, C/I); part 6 asserts it for every phase of t0. If a case fails, a
   stuck page (the alternatives change JS's stall or let the CPU wait: Opus, possibly an owner question).
@@ -421,8 +470,10 @@ Gowin report and budget (medians); the board results (check 6's figures, the log
 `core/`; 8x; SCLD 2 and the video ROM's tags; a cartridge; the second AY and keys (F11); publishing; `docs/FPGA_ARCHITECTURE.md`; `fpga/rtl/scld2/`; any
 simulator-side change (P-F10-1 is for a later step).
 
-## 14. Owner questions and defaults (none blocks F10)
-1. **8x on the Tang Nano 20K** (F-94). Default: **not built; the board's top speed is 4x** (no program can tell it from the lab set to 4x). Alternatives:
+## 14. Owner questions and defaults (none blocks the builder's start; question 1 is to be put to the owner now, review)
+1. **8x on the Tang Nano 20K** (F-94). Speed is your first what-if priority, and `CLAUDE.md` expects the top speeds to need an FPGA. With this default no
+   machine you own runs 8x except the browser on a fast computer (review). Default: **not built; the board's top speed is 4x** (no program can tell it
+   from the lab set to 4x). Alternatives:
    (a) 8x with one wait per read and a longer DMA stall, with the simulator's 8x slowed to match (8x would run at about 6-7x on every form); (b) a later
    SDRAM fast-path design for 8x on this board (F-36's ideal path still needs 1 wait); (c) 8x on a later board (F-36: the SRAM board). **Recommendation:
    keep the default; decide 8x with the board question after Engine 2's measured figure.**
