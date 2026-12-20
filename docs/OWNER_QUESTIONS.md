@@ -37,3 +37,20 @@ Today our picture output carries no sound, so the monitor's speakers stay silent
 - **If no:** no extra cost; the board's own sound output needs designing (small) before sound can be heard.
 
 **How to answer:** for example "yes to the list, 1b yes, HDMI sound later", or name what you want changed.
+
+## Question 3 (2026-12-20, from the SCLD 2 fit study, `fpga/SCLD2_FIT.md`): a larger board for the whole machine?
+
+**What we found (estimates, not measured; the study marks every figure):**
+- **The whole machine does not fit the Tang Nano 20K.** That is the three ROMs, with Classic+\* in modes 1-6 and its demos, LeapNext with its sprites, pictures and files, and the SD card storage. At the middle estimate it needs about 16,200 logic cells; the board holds about 13,000 to 14,400. This is after the lean build (6,911 cells, measured) and every saving we know.
+- **LeapNext alone could just squeeze in** (about 13,900), with no margin. Classic+\* would then lose modes 1-6 on the FPGA: `*mode 1`-`6` would answer "J Invalid I/O device", and its demos ask, christmas, dma, keys, motion, showcase and video would not run there.
+- Nothing about this blocks tonight's work. ROM sets, the gateway, added memory, speed and the second AY (F7 to F11) all fit the 20K.
+
+| Choice | Cost | What you get | What you give up |
+|---|---|---|---|
+| **A. Buy a Sipeed Tang Console 60K with its SDRAM module** (recommended) | about US$69 for the board, US$89 or more in bundles with the SDRAM module (launch prices; check the current price on Sipeed's store) | almost 3 times the logic (59,904 against 20,736) and 118 memory blocks against 46; HDMI and microSD on the board; the same Gowin tools we use now; room for the whole machine, the network and later ideas | a few days of porting: new clock primitives, and the memory controller fitted to the SDRAM module, which may be 16 bits wide against the 20K's 32 |
+| B. Stay on the Tang Nano 20K | nothing | LeapNext on the FPGA (just; if its last parts come in over the estimates, not even that) | Classic+\* modes 1-6 and their demos on the FPGA (the "one machine, three forms" rule breaks for them); probably LeapNext's file storage; no room for the network |
+| C. Decide later | nothing now | the first SCLD 2 step (LeapNext's boot screen) is built on the 20K and measured first, so the decision rests on a real figure | a later port, with more to port |
+
+**Recommendation: A, bought before the SCLD 2 step (F12), not urgently.** Keep the 20K for F7 to F11 and for SCLD 2's first stage, which measures the real size; then port. Before buying, one check (we can do it from Sipeed's pages): the SDRAM module's width and pin-out for the Console.
+
+**How to answer:** "A", "B" or "C". If B: also say whether Classic+\* may lose modes 1-6 on the FPGA.
