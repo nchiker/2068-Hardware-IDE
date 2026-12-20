@@ -1,0 +1,91 @@
+// Ours (F7 part 2), MIT. Card images for the boot program's bench, made only by system tools (mkfs.fat, sfdisk, mmd, mcopy, mdel, mdir, mshowfat; F7_BRIEF.md 0 and 6 part 2). Never a FAT writer of our own.
+// Images go to out/fpga/cards/NAME.img, cached by a hash of the recipe and of the files it copies. Every FAT32 volume is `mkfs.fat -F 32 -s 1` on 34,000 KB (about 66,900 clusters, above 65,525).
+//   C1  FAT32, no partition table, no ROMS            C9  blank (zeros)
+//   C2  MBR (partition 1, type 0c, from sector 2048) + FAT32; ROMS with BADHOME CLASSICX EMPTY LEAPV2 LNXTEST (BANKS.BIN fragmented), DEFAULT.TXT = leapv2
+//   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (not built: FAT16 is not fitted)
+//   CL  FAT32, LEAPV2 only and DEFAULT.TXT leapv2 (the step-end unit fpga-rom-leap)
+"use strict";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, openSync, closeSync, ftruncateSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+export const CARD_DIR = ROOT + 'out/fpga/cards/';
+const PATHS = ['/usr/sbin', '/sbin', '/usr/bin', '/bin', '/usr/local/bin'];
+export function findTool(name) { for (const d of PATHS) if (existsSync(d + '/' + name)) return d + '/' + name; return null; }
+export const TOOLS = ['mkfs.fat', 'sfdisk', 'mmd', 'mcopy', 'mdel', 'mdir', 'mshowfat'];
+export const missingTools = () => TOOLS.filter((t) => !findTool(t));
+const run = (tool, args, opts = {}) => execFileSync(findTool(tool), args, { encoding: 'utf8', env: { ...process.env, MTOOLS_SKIP_CHECK: '1' }, stdio: [opts.input ? 'pipe' : 'ignore', 'pipe', 'pipe'], ...opts });
+const rom = (n) => ROOT + 'roms/' + n;
+const SECTOR = 512, KB34 = 34000;
+
+function volume(file, { offsetSectors = 0, fat = 32, kb = KB34 }) {
+  const total = offsetSectors * SECTOR + kb * 1024;
+  { const fd = openSync(file, 'w'); ftruncateSync(fd, total); closeSync(fd); }
+  if (offsetSectors) { run('sfdisk', ['--quiet', file], { input: 'label: dos\nstart=' + offsetSectors + ', type=c\n' }); }
+  const a = ['-F', String(fat), '-s', '1', '-n', 'BOOTTEST'];
+  if (offsetSectors) a.push('--offset', String(offsetSectors));
+  a.push(file, String(kb));
+  run('mkfs.fat', a);
+  return offsetSectors ? file + '@@' + offsetSectors * SECTOR : file;
+}
+const md = (img, dir) => run('mmd', ['-i', img, '::' + dir]);
+const cp = (img, src, dst) => run('mcopy', ['-i', img, src, '::' + dst]);
+const putText = (img, tmp, dst, text) => { writeFileSync(tmp, text); cp(img, tmp, dst); };
+const freeBytes = (img) => { const o = run('mdir', ['-i', img, '::/']); const m = /([\d ,.]+) bytes free/.exec(o); return Number(m[1].replace(/\D/g, '')); };
+
+// each recipe: (img path, spec string -> list of [source file, dest]) built by name
+const RECIPES = {
+  C1: { fat32: true, files: [] },
+  C9: { blank: true },
+  C3: { fat32: true, folders12: true },
+  C4: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
+  CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
+  C2: { fat32: true, mbr: true },
+};
+function inputsKey(name) {
+  const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v3');
+  for (const f of ['leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
+  h.update(readFileSync(fileURLToPath(import.meta.url)));
+  return h.digest('hex');
+}
+export function makeCard(name) {
+  mkdirSync(CARD_DIR, { recursive: true });
+  const file = CARD_DIR + name + '.img', keyf = CARD_DIR + name + '.key';
+  const key = inputsKey(name);
+  if (existsSync(file) && existsSync(keyf) && readFileSync(keyf, 'utf8') === key) return file;
+  rmSync(keyf, { force: true });
+  const r = RECIPES[name], tmp = CARD_DIR + 'tmp.txt';
+  if (r.blank) { const fd = openSync(file, 'w'); ftruncateSync(fd, 1 << 20); closeSync(fd); writeFileSync(keyf, key); return file; }
+  const img = volume(file, { offsetSectors: r.mbr ? 2048 : 0, fat: 32 });
+  if (r.files) {
+    const dirs = new Set();
+    for (const [dst] of r.files) { const parts = dst.split('/'); parts.pop(); let p = ''; for (const d of parts) { p += (p ? '/' : '') + d; if (!dirs.has(p)) { md(img, p); dirs.add(p); } } }
+    for (const [dst, src] of r.files) { if (src.startsWith('/')) cp(img, src, dst); else putText(img, tmp, dst, src); }
+  }
+  if (r.folders12) { md(img, 'ROMS'); for (let i = 1; i <= 12; i++) { const n = 'S' + String(i).padStart(2, '0'); md(img, 'ROMS/' + n); const b = Buffer.alloc(8192, i); writeFileSync(tmp, b); cp(img, tmp, 'ROMS/' + n + '/BANKS.BIN'); } }
+  if (r.mbr) {
+    md(img, 'ROMS');
+    md(img, 'ROMS/BADHOME'); writeFileSync(tmp, readFileSync(rom('leap-0.rom')).subarray(0, 16383)); cp(img, tmp, 'ROMS/BADHOME/HOME.ROM');
+    md(img, 'ROMS/CLASSICX'); cp(img, rom('commands.bin'), 'ROMS/CLASSICX/BANKS.BIN'); putText(img, tmp, 'ROMS/CLASSICX/NEEDS.TXT', 'COMMANDS');
+    md(img, 'ROMS/EMPTY'); putText(img, tmp, 'ROMS/EMPTY/NAME.TXT', 'EMPTY SET');
+    md(img, 'ROMS/LEAPV2'); cp(img, rom('leap-0.rom'), 'ROMS/LEAPV2/HOME.ROM'); cp(img, rom('leap-1.rom'), 'ROMS/LEAPV2/EXROM.ROM'); putText(img, tmp, 'ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)');
+    putText(img, tmp, 'ROMS/DEFAULT.TXT', 'leapv2');
+    md(img, 'ROMS/LNXTEST'); cp(img, rom('leapnext-0.rom'), 'ROMS/LNXTEST/HOME.ROM'); cp(img, rom('leapnext-1.rom'), 'ROMS/LNXTEST/EXROM.ROM');
+    // BANKS.BIN last and fragmented: a 20-cluster hole, then a filler that leaves 100 free clusters, then the hole is freed
+    writeFileSync(tmp, Buffer.alloc(10240, 0x55)); cp(img, tmp, 'HOLE.BIN');
+    const free = freeBytes(img), fill = free - 100 * SECTOR;
+    if (fill < 0 || fill % SECTOR) throw new Error('the card recipe: free bytes ' + free + ' do not allow a filler');
+    writeFileSync(tmp, Buffer.alloc(fill, 0xAA)); cp(img, tmp, 'FILL.BIN');
+    run('mdel', ['-i', img, '::HOLE.BIN']);
+    cp(img, rom('leapnext-banks.bin'), 'ROMS/LNXTEST/BANKS.BIN');
+    const chain = run('mshowfat', ['-i', img, '::ROMS/LNXTEST/BANKS.BIN']);
+    if ((chain.match(/</g) || []).length < 2) throw new Error('not fragmented: ' + chain.slice(0, 200));
+    writeFileSync(CARD_DIR + 'C2.chain.txt', chain);
+  }
+  rmSync(tmp, { force: true });
+  writeFileSync(keyf, key);
+  return file;
+}
+export const fragmentRuns = (name = 'C2') => (readFileSync(CARD_DIR + name + '.chain.txt', 'utf8').match(/</g) || []).length;

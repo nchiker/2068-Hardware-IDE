@@ -1,0 +1,47 @@
+// Ours (F7 part 2), MIT. Builds the boot program (F7_BRIEF.md 5): font.inc from fpga/gen.mjs's glyph table, sjasmplus -> out/fpga/boot/boot.bin (<= 4,096 bytes, padded with $FF), boot.hex ($readmemh),
+// boot.lst (the listing, kept), SHA-256 printed. Fails when the listing has DD or FD followed by 03, 0B, 13 or 1B (T80's DD/FD bug of F-19 (a)).
+//   node fpga/build/boot.mjs        or  import { buildBoot } from './boot.mjs'
+"use strict";
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { GLYPHS } from '../gen.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+export const BOOT_OUT = ROOT + 'out/fpga/boot/';
+export const BOOT_SIZE = 4096;
+
+// 64 glyphs x 8 bytes: glyph row k (0-6) is pixel line k + 1 of the cell, glyph bits 4..0 at pixel bits 6..2; line 0 and line 7 blank.
+export function fontBytes() {
+  const out = [];
+  for (let code = 32; code < 96; code++) {
+    const rows = GLYPHS[String.fromCharCode(code)].split(' ');
+    out.push(0);
+    for (let k = 0; k < 7; k++) out.push(parseInt(rows[k], 2) << 2);
+  }
+  return Uint8Array.from(out);
+}
+
+export function buildBoot() {
+  mkdirSync(BOOT_OUT, { recursive: true });
+  const f = fontBytes();
+  let inc = 'FONT:\n';
+  for (let i = 0; i < f.length; i += 8) inc += '        db ' + Array.from(f.subarray(i, i + 8)).map((b) => '$' + b.toString(16).padStart(2, '0')).join(',') + '\n';
+  writeFileSync(BOOT_OUT + 'font.inc', inc);
+  execFileSync('sjasmplus', ['--nologo', '--msg=war', '--raw=' + BOOT_OUT + 'boot.raw', '--lst=' + BOOT_OUT + 'boot.lst', '--sym=' + BOOT_OUT + 'boot.sym', '-I' + BOOT_OUT, ROOT + 'fpga/boot/boot.asm'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const raw = readFileSync(BOOT_OUT + 'boot.raw');
+  const over = raw.length > BOOT_SIZE;
+  if (over && !process.env.BOOT_ALLOW_OVER) throw new Error('the boot image is ' + raw.length + ' bytes, over ' + BOOT_SIZE);    // BOOT_ALLOW_OVER=1: bench experiments only, pads to 8,192
+  const bin = Buffer.alloc(over ? 8192 : BOOT_SIZE, 0xFF); raw.copy(bin);
+  // the T80 bug: DD or FD followed by an INC/DEC of BC or DE (03, 0B, 13, 1B) as an instruction (checked on the bytes: no data of ours has these pairs)
+  for (let i = 0; i + 1 < raw.length; i++) if ((raw[i] === 0xDD || raw[i] === 0xFD) && [0x03, 0x0B, 0x13, 0x1B].includes(raw[i + 1])) throw new Error('DD/FD followed by ' + raw[i + 1].toString(16) + ' at ' + i.toString(16));
+  writeFileSync(BOOT_OUT + 'boot.bin', bin);
+  writeFileSync(BOOT_OUT + 'boot.hex', Array.from(bin).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
+  return { bin, used: raw.length, sha256: createHash('sha256').update(bin).digest('hex') };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const r = buildBoot();
+  console.log('boot image: ' + r.used + ' of ' + BOOT_SIZE + ' bytes, sha256 ' + r.sha256);
+}

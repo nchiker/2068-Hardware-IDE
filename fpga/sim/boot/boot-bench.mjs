@@ -1,0 +1,140 @@
+// Ours (F7 part 2), MIT. The JS boot bench of F7_BRIEF.md part 2: the JS Z80 (core/z80.js, used from outside) runs out/fpga/boot/boot.bin against the port model of 2.2 at byte level and a JS SD card at byte level.
+// It shares no code with the C++ card model (fpga/sim/spi/sd_card_model.h) or the RTL, and imports nothing under fpga/rtl.
+// runBoot(opts) -> { ok, fail, T, handover: { T, regs }, bank2, counter, ports: [...], mem, frames, menuFrame0, keyT, ... }
+// Rules the run fails on: a write to $C1 or $C3 while BUSY, a write to $8000-$FFFF or below $4000, a write to $F4 or $FF, an unknown port, an opcode fetched outside $0000-$0FFF.
+"use strict";
+import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
+import { createZ80 } from '../../../core/z80.js';
+
+const FRAME_T = 58688;
+const ROM_SIZE = 4096;
+
+// ---------------------------------------------------------------- the SD card at byte level (SPI mode)
+export function makeCard(o = {}) {
+  const fd = o.image ? openSync(o.image, 'r') : null; const size = o.image ? statSync(o.image).size : 0;
+  const c = { ncr: o.ncr ?? 1, tokenDelay: o.tokenDelay ?? 1, busyCount: o.busyCount ?? 3, v1: !!o.v1, neverReady: !!o.neverReady, noCard: !!o.noCard,
+    errSector: o.errSector ?? -1, serveNextOnce: o.serveNextOnce ?? -1, sel: false, spi: false, ready: false, acmd: false, lowClocks: 0, cmd: [], out: [], stream: false, nextSector: 0, busyLeft: -1, log: [], reads: [], firstFast: false };
+  const sector = (n) => { const b = Buffer.alloc(512); if (fd !== null && n * 512 < size) readSync(fd, b, 0, 512, n * 512); return b; };
+  const crc16 = (b) => { let crc = 0; for (const x of b) { crc ^= x << 8; for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF; } return crc; };
+  const crc7 = (a) => { let crc = 0; for (const x of a) for (let i = 7; i >= 0; i--) { const bit = (x >> i) & 1, top = (crc >> 6) & 1; crc = (crc << 1) & 0x7F; if (bit ^ top) crc ^= 9; } return crc; };
+  const r1 = () => (c.ready ? 0 : 1);
+  const respond = (...b) => { for (let i = 0; i < c.ncr; i++) c.out.push(0xFF); c.out.push(...b); };
+  const pushBlock = (s) => {
+    for (let i = 0; i < c.tokenDelay; i++) c.out.push(0xFF);
+    if (s === c.errSector) { c.out.push(0x08); c.stream = false; return; }
+    let n = s; if (c.serveNextOnce === s) { n = s + 1; c.serveNextOnce = -1; c.planted = true; }
+    const d = sector(n); c.reads.push(s); c.out.push(0xFE, ...d); const k = crc16(d); c.out.push(k >> 8, k & 255);
+  };
+  const exec = () => {
+    const [b0, a3, a2, a1, a0, cr] = c.cmd; c.cmd = []; const idx = b0 & 63, arg = ((a3 << 24) | (a2 << 16) | (a1 << 8) | a0) >>> 0;
+    const crcOk = cr === ((crc7([b0, a3, a2, a1, a0]) << 1) | 1); c.log.push({ idx: c.acmd ? 100 + idx : idx, arg });
+    const wasA = c.acmd; c.acmd = false;
+    if (!c.spi) { if (idx === 0 && c.lowClocks >= 74 / 8 && crcOk) { c.spi = true; c.ready = false; respond(1); } return; }
+    if ((idx === 0 || idx === 8) && !crcOk) { respond(0x08 | r1()); return; }
+    if (wasA && idx === 41) { if (c.neverReady) { respond(1); return; } if (c.busyLeft < 0) c.busyLeft = c.busyCount; if (c.busyLeft > 0) { c.busyLeft--; respond(1); } else { c.ready = true; respond(0); } return; }
+    switch (idx) {
+      case 0: c.ready = false; c.busyLeft = -1; c.stream = false; respond(1); break;
+      case 8: if (c.v1) respond(5); else respond(1, 0, 0, (arg >> 8) & 15, arg & 255); break;
+      case 55: c.acmd = true; respond(r1()); break;
+      case 58: respond(r1(), c.ready ? (c.v1 ? 0x80 : 0xC0) : 0, 0xFF, 0x80, 0); break;
+      case 16: respond(r1()); break;
+      case 17: case 18: { if (!c.ready) { respond(4 | r1()); break; } const s = c.v1 ? arg >>> 9 : arg; respond(0); pushBlock(s); c.stream = idx === 18 && s !== c.errSector; c.nextSector = s + 1; break; }
+      case 12: c.out = [0xFF, 0]; c.stream = false; break;
+      default: respond(4 | r1());
+    }
+  };
+  c.select = (v) => { if (v && !c.sel) { c.cmd = []; c.out = []; c.stream = false; } if (!v && c.sel) { c.cmd = []; c.out = []; c.stream = false; } c.sel = v; };
+  c.exchange = (b) => {
+    if (c.noCard) return 0xFF;
+    if (!c.sel) { if (b === 0xFF) c.lowClocks++; return 0xFF; }
+    let ret = 0xFF;
+    if (c.out.length) ret = c.out.shift(); else if (c.stream) { pushBlock(c.nextSector++); ret = c.out.shift(); }
+    if (c.cmd.length === 0) { if ((b & 0xC0) === 0x40) c.cmd.push(b); } else c.cmd.push(b);
+    if (c.cmd.length === 6) exec();
+    return ret;
+  };
+  return c;
+}
+
+// ---------------------------------------------------------------- keys
+const ROWS = [['CS', 'Z', 'X', 'C', 'V'], ['A', 'S', 'D', 'F', 'G'], ['Q', 'W', 'E', 'R', 'T'], ['1', '2', '3', '4', '5'], ['0', '9', '8', '7', '6'], ['P', 'O', 'I', 'U', 'Y'], ['ENTER', 'L', 'K', 'J', 'H'], ['SPACE', 'SYM', 'M', 'N', 'B']];
+const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (!((high >> r) & 1)) for (let k = 0; k < 5; k++) if (down.has(ROWS[r][k])) v &= ~(1 << k); return v; };
+
+// ---------------------------------------------------------------- the run
+// opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
+//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 4096, a larger value only to try an oversize image)
+export function runBoot(o) {
+  const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
+  const mem = new Uint8Array(65536); const card = o.card ? makeCard(o.card) : makeCard({ noCard: true });
+  const R = { ok: true, fail: [], ports: [], cf: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
+  let T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
+  const down = new Set();
+  const fail = (m) => { if (R.ok) R.fail.push(m + ' (T ' + T + ')'); R.ok = false; };
+  const keyAt = () => {
+    down.clear(); const f = R.menuFrame0 === null ? -1 : frameN - R.menuFrame0;
+    for (const [a, b, ks] of (o.keys ?? [])) if (f >= a && (b === null || f < b)) for (const k of ks) down.add(k);
+  };
+  const bus = {
+    fetch(a) { T += 4; if (a >= romSize) fail('opcode fetched at ' + a.toString(16)); return rom[a & (romSize - 1)] ?? 0xFF; },
+    read(a) { T += 3; if (a < 0x4000) return rom[a & (romSize - 1)] ?? 0xFF; return mem[a]; },
+    write(a, b) {
+      T += 3;
+      if (a < 0x4000 || a >= 0x8000) { fail('write to ' + a.toString(16)); return; }
+      mem[a] = b;
+      if (a === 0x5800 && b === 0x4F && R.menuFrame0 === null) { R.menuFrame0 = frameN; R.menuT0 = T; }
+    },
+    idle(a, n) { T += n; },
+    ack() { T += 7; return 0xFF; },
+    in(p) {
+      T += 4; const lo = p & 255;
+      switch (lo) {
+        case 0xC1: return rx;
+        case 0xC3: return (T < busyUntil ? 0x80 : 0) | (fast ? 2 : 0) | (csSel ? 1 : 0);
+        case 0xC5: return o.fit1 ?? 0;
+        case 0xC7: return o.menuAsked ? 1 : 0;
+        case 0xC9: return o.fit2 ?? 0;
+        case 0xFE: keyAt(); return keyBits(down, p >> 8);
+        default: if (lo & 1) return 0xFF; fail('IN from unexpected port ' + p.toString(16)); return 0xFF;
+      }
+    },
+    out(p, b) {
+      T += 4; const lo = p & 255; R.ports.push([lo, b, T]);
+      switch (lo) {
+        case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
+        case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
+        case 0xC5:
+          if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
+          else if (b === 0xA5) {
+            const s = cpu.state;
+            R.handover = { T, regs: { bc: (s.b << 8) | s.c, de: (s.d << 8) | s.e, hl: (s.h << 8) | s.l, ix: s.ix, iy: s.iy, bc_: s.bc_, de_: s.de_, hl_: s.hl_, af_: s.af_, a: s.a }, frames: frameN, mapped: R.map, bannks: R.banks };
+            done = true;
+          }
+          break;
+        case 0xC7: R.map = b & 3; break;
+        case 0xC9: R.banks = b; break;
+        case 0xCB: name.push(b); if (name.length > 8) name.shift(); R.name = String.fromCharCode(...name); break;
+        case 0xCD: wa = ((wa << 8) | b) & 0xFFFFFF; break;
+        case 0xCF: {
+          R.cf++; if (o.plantDropCF === R.cf) { R.droppedAt = wa & 0x1FFFFF; wa++; break; }
+          R.bank2[wa & 0x1FFFFF] = b; R.counter.len++; R.counter.sum = (R.counter.sum + b) & 0xFFFF; wa++; break;
+        }
+        case 0xFE: break;
+        case 0xF4: case 0xFF: fail('write to port ' + lo.toString(16)); break;
+        default: fail('OUT to unexpected port ' + p.toString(16));
+      }
+    },
+  };
+  const cpu = createZ80(bus);
+  R.cpu = cpu; const maxT = o.maxT ?? 400e6;
+  let stopFrame = o.maxFrames ?? Infinity;
+  while (!done && R.ok && T < maxT) {
+    if (T >= nextInt) { if (cpu.irq()) { frameN++; nextInt += FRAME_T; } else nextInt = T + 8; }
+    cpu.step();
+    if (R.menuFrame0 !== null && frameN - R.menuFrame0 >= stopFrame) break;
+    if (o.until && o.until(R, T, mem, frameN)) break;
+  }
+  R.T = T; R.frames = frameN; R.name8 = R.name; R.wa = wa;
+  return R;
+}
+
+export const FRAME = FRAME_T;
