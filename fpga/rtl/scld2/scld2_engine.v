@@ -102,17 +102,25 @@ module scld2_engine (
   wire [7:0] fcol = (cmd == 4'd4 && !p15[0]) ? shade(ink, bright) : sh_paper;
   wire [17:0] frec = {flags[3], flags[2], sh_paper, sh_ink};
   // the rectangle mover
-  reg rect_go; wire rect_done;
+  reg rect_go, opc, phase; wire rect_done;
+  wire spic = (cmd == 4'd5 && p14[7]) ? p14[0] : drawn;
+  wire [6:0] mrows = ({2'b0, p13} < {2'b0, bh[9:3]}) ? p13[6:0] : bh[9:3];
+  wire [9:0] by = {mrows, 3'd0};
   wire [9:0] rect_slots;
-  scld2_rect u_rect (.clk(clk), .rst(rst), .go(rect_go), .op_copy(1'b0), .x(x), .y(y), .w(w), .h(h), .tx(tx), .ty(ty),
-    .left(left), .top(top), .bw(bw), .bh(bh), .clipped(clipped), .c256(c256), .cols64(cols64), .lw(lw), .pic(drawn), .spic(drawn),
+  scld2_rect u_rect (.clk(clk), .rst(rst), .go(rect_go), .op_copy(opc), .x(x), .y(y), .w(w), .h(h), .tx(tx), .ty(ty),
+    .left(left), .top(top), .bw(bw), .bh(bh), .clipped(clipped), .c256(c256), .cols64(cols64), .lw(lw), .pic(drawn), .spic(spic),
     .fcol(fcol), .frec(frec), .done(rect_done),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .r_addr(r_addr), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .slot_v(rect_slots));
   assign r_re = 1'b1;
   // cursor bytes and answers
-  assign w_we = (st == E_END && cmd == 4'd1) | (st == E_END2 && cmd == 4'd1);
-  assign w_wd = 8'd0;
+`ifdef PLANT_CURSOR
+  wire cur2 = 1'b0;
+`else
+  wire cur2 = (cmd == 4'd2) && (w5 >= p13);
+`endif
+  assign w_we = (st == E_END && cmd == 4'd1) | (st == E_END2 && (cmd == 4'd1 || cur2));
+  assign w_wd = (cmd == 4'd2) ? (w5 - p13) : 8'd0;
   assign ans_clr = 1'b0; assign ans_we = 1'b0; assign ans = 40'd0;
   // pacing
   reg [9:0] slot_r;
@@ -137,10 +145,17 @@ module scld2_engine (
           st <= E_PREP;
         end
         E_PREP: begin
+          phase <= 1'b0; opc <= 1'b0;
           if (cmd == 4'd1) begin x <= 16'sd0; y <= 16'sd0; w <= {6'd0, bw}; h <= {6'd0, bh}; end
+          if (cmd == 4'd2) begin x <= 16'sd0; y <= {6'd0, by}; w <= {6'd0, bw}; h <= {6'd0, bh - by}; tx <= 16'sd0; ty <= 16'sd0; opc <= 1'b1; end
+          if (cmd == 4'd5) opc <= 1'b1;
           rect_go <= 1'b1; st <= E_RECT;
         end
-        E_RECT: if (rect_done) st <= E_END;
+        E_RECT: if (rect_done) begin
+          if (cmd == 4'd2 && !phase) begin
+            phase <= 1'b1; opc <= 1'b0; x <= 16'sd0; y <= {6'd0, bh - by}; w <= {6'd0, bw}; h <= {6'd0, by}; rect_go <= 1'b1;
+          end else st <= E_END;
+        end
         E_END: st <= E_END2;
         E_END2: st <= E_DONE;
         E_DONE: begin run_r <= 1'b0; st <= E_IDLE; end

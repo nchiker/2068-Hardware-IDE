@@ -288,6 +288,10 @@ export function planted(name) {
       b.command(4, { cmd: 4, mode: 2, set: 0, win: 0, drawn: 0, hand: name }); b.W(REG.regset, 1, 12); b.R(REG.command);
       return done({ kind: 'picture', cmd: 0 });
     }
+    case 'DIR': b.setMode(2); box(0, 0, 40, 2, { cmd: 5, tx: 4, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
+    case 'MERGE': b.setMode(2); b.winBytes(2, 0, [7, 5, 1, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 64, 8, { cmd: 5, tx: 3, ty: 0 }); return done({ kind: 'tally', cmd: 0 });
+    case 'CURSOR': b.setMode(2); b.winBytes(0, 4, [0, 9]); box(0, 0, 0, 0, { cmd: 2, rows: 2 }); return done({ kind: 'window', cmd: 0 });
+    case 'RECCOPY': b.setMode(2); for (let i = 0; i < 3; i++) { b.winBytes(0, 6, [i + 1, 7, 0]); box(8 * i, 0, 8, 8); } box(0, 0, 16, 8, { cmd: 5, tx: 8, ty: 0 }); return done({ kind: 'record', cmd: 3 });
     default: throw new Error('no planted sequence ' + name);
   }
 }

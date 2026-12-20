@@ -165,8 +165,8 @@ int main(int argc, char** argv) {
           fail(kind, d, cmdIndex, (int)j); goto done; } }
         if ((int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
         if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late);
-        St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; if (late) s.late++;
-        if (cur.tally > 0 && (double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally;
+        if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; if (late) s.late++;
+        if ((double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally; }
       }
       if (!cur.rdone && cur.cls == 'c' && now - cur.c0 > HANG) { fail("hang", "run has not fallen", cmdIndex, 0); break; }
       if (cur.cls == 'r' && now == cur.c0 + 1) {
@@ -207,7 +207,7 @@ int main(int argc, char** argv) {
     if (ack) {
       pend = false;
       if (pf_we) {
-        bool drop = false; if (loseWrite && !lost && pf_addr > 20000 && (rnd() % 50) == 0) { drop = true; lost = true; }
+        bool drop = false; if (loseWrite && !lost && pf_addr > 20000 && (rnd() % 50) == 0) { bool differs = false; for (int l = 0; l < 4; l++) if (((pf_be >> l) & 1) && mem[pf_addr * 4 + l] != ((pf_wdata >> (8 * l)) & 255)) differs = true; if (differs) { drop = true; lost = true; } }
         if (!drop) for (int l = 0; l < 4; l++) if ((pf_be >> l) & 1) mem[pf_addr * 4 + l] = (pf_wdata >> (8 * l)) & 255;
       } else {
         uint32_t d = mem[pf_addr * 4] | (mem[pf_addr * 4 + 1] << 8) | (mem[pf_addr * 4 + 2] << 16) | ((uint32_t)mem[pf_addr * 4 + 3] << 24);

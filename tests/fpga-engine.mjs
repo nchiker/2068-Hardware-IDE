@@ -17,8 +17,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
 const PARTS = ['ref', 'unit', 'plant'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
-const KINDS = [1, 4];
-const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET'];
+const KINDS = [1, 2, 4, 5];
+const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY'];
 const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v'];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -108,7 +108,7 @@ if (part === 'plant') {
     if (!ok) fail(`planted fault ${name} was not found where expected`);
   }));
   // the bench side: model B drops one write
-  { const b = await bench('engine'); const dir = ROOT + 'out/fpga/engine/unit1/'; if (!existsSync(dir + 'seq.txt')) prep(dir, generate(1, { kinds: KINDS }));
+  { const b = await bench('engine'); const dir = ROOT + 'out/fpga/engine/plant-lose/'; prep(dir, generate(1, { kinds: KINDS }));
     const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', 'B', '--lose-write', '--dump', dir + 'dump-lose.bin']);
     const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
     out.push('planted --lose-write: ' + (f && /^FAIL picture/.test(f) ? `found (${f})` : 'NOT FOUND (' + f + ')'));
