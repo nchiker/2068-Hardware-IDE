@@ -312,6 +312,7 @@ const TESTS = {
   'fpga-dma-move-sweep': test([...MEM_HDL, 'fpga/sim/trace/frames.mjs'], ['move', 'sweep'], 'fpga-mem'),
   'fpga-dma-move-disp': test([...MEM_HDL, 'fpga/sim/trace/frames.mjs'], ['move', 'disp'], 'fpga-mem'),
   'fpga-dma-move-plants': test([...MEM_HDL, 'fpga/sim/trace/frames.mjs'], ['move', 'plants'], 'fpga-mem'),
+  'fpga-dma-move-cross': test([...MEM_HDL, 'fpga/sim/trace/frames.mjs'], ['move', 'cross'], 'fpga-mem'),   // F9 end review: copies across $8000 (display RAM and SDRAM in one piece)
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
   'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
@@ -353,6 +354,9 @@ const TESTS = {
   // F8 (fpga/F8_BRIEF.md 2.1): the stock ROMs with the F8 fit (the reference of the gateway on the board): JS only, the existing harness and expected outputs.
   'rom-compare-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/rom-compare-f8.log'], 'rom-compare'), cache: true }),
   'programs-f8': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/fpga-f8-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f8-fit.mjs', '--log', 'out/programs-f8.log'], 'programs'), cache: true }),
+  // F9 (F9_BRIEF.md 7, F-58; added by the F9 end review): the stock comparisons on the F9 fit (memory part and DMA beside the gateway)
+  'rom-compare-f9': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/fpga-f9-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f9-fit.mjs', '--log', 'out/rom-compare-f9.log'], 'rom-compare'), cache: true }),
+  'programs-f9': workers({ ...test([...TYPED, MAKE_TAPE, 'tests/rom-compare', 'tests/programs', 'tests/fpga-f9-fit.mjs'], ['--home', 'roms/ts2068-0.rom', '--ex', 'roms/ts2068-1.rom', '--fit', 'tests/fpga-f9-fit.mjs', '--log', 'out/programs-f9.log'], 'programs'), cache: true }),
   // Build step 2 of docs/MACHINE_PLAN.md: the video ROM kept on must give the stock results. Needs
   // node rom-video/build.mjs first (out/rom-video/). The comparison gives the stubs' time back (VIDEO_ROM_FREE): with
   // their real time, text is a few per cent slower and timed cases differ. The program set is not run here: two of

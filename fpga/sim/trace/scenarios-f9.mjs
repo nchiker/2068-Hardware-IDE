@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { tapCode } from '../../../tests/lib.mjs';
 
-export const F9_SCENARIOS = ['f9-mv-sweep', 'f9-mv-a', 'f9-mv-b', 'f9-mv-big', 'f9-mv-ovl', 'f9-mv-fill', 'f9-mv-disp', 'f9-dma-int', 'f9-dma-int2', 'f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
+export const F9_SCENARIOS = ['f9-mv-sweep', 'f9-mv-cross', 'f9-mv-a', 'f9-mv-b', 'f9-mv-big', 'f9-mv-ovl', 'f9-mv-fill', 'f9-mv-disp', 'f9-dma-int', 'f9-dma-int2', 'f9-dma-go', 'f9-dma-regs', 'f9-door16', 'f9-tape0', 'f9-regs', 'f9-cmd', 'f9-contend', 'f9-banks', ...Array.from({ length: 8 }, (_, c) => 'f9-slot' + c)];
 
 export function f9Setup(name, H) {
   const { f9Machine, Z, assemble, poke, setState, counted } = H;
@@ -258,7 +258,7 @@ function dmaIntProgram(m, H, name) {
 
 // ---- F9 part 4b: the movers' scenarios (table-driven: the program writes each descriptor with OTIR from a table and goes) ----
 
-export const MV_FRAMES = { 'f9-mv-a': 4, 'f9-mv-b': 4, 'f9-mv-big': 4, 'f9-mv-ovl': 4, 'f9-mv-fill': 4, 'f9-mv-disp': 8, 'f9-mv-sweep': 30 };
+export const MV_FRAMES = { 'f9-mv-a': 4, 'f9-mv-b': 4, 'f9-mv-big': 4, 'f9-mv-ovl': 4, 'f9-mv-fill': 4, 'f9-mv-disp': 8, 'f9-mv-sweep': 30, 'f9-mv-cross': 4 };
 const le3b = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
 const dsc = (sp, src, tp, tgt, len) => [sp, ...le3b(src), tp, ...le3b(tgt), ...le3b(len), 0];
 const pat = (n, k = 0) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11 + (i >> 8) * 5 + k) & 255);
@@ -311,6 +311,26 @@ function mvFill(m, H) {
   e2.push(dsc(1, 0x80000, 0, 0xD000, 7680));
   return mvProgram(m, H, e1, e2, [], 0x8000, 0x8200);
 }
+// f9-mv-cross (F9 end review): goes in place 0 whose source or target crosses $8000 inside one piece, where the movers change between the display RAM (port A) and the SDRAM: the first SDRAM word read
+// ahead from $8000 while display bytes move (ts_dma_mv S_INIT), a down copy reading on below $8000, the display pacing after fast SDRAM bytes, a fill, place 1 to and from the edge, two goes down across it.
+// The program sits at $E000 (above every target). Each go is compared by the end RAM ($4000-$FFFF) and the MVFLAGS (late 0, bad 0).
+function mvCross(m, H) {
+  const P = 0xA000, e1 = [
+    dsc(0, P, 0, 0x7E00, 0x400),          // up, the target crosses (display, then SDRAM); lays a pattern over $7E00-$81FF
+    dsc(0, 0x7F03, 0, 0xB001, 0x123),     // up, the source crosses (display, then the SDRAM word read ahead)
+    dsc(0, 0x7FE1, 0, 0x7FF5, 64),        // down, both cross
+    dsc(0, 0x7FC3, 0, 0x7F80, 200),       // up with overlap (target below source), both cross
+    dsc(0, 0x7F00, 0, 0x8000, 0x180),     // down, the source crosses, the target all SDRAM
+    dsc(0, 0x7F02, 1, 0x40001, 0x1FF),    // place 0 to 1, the source crosses
+    dsc(1, 0x40001, 0, 0xC003, 0x1FF),    // and back (the end RAM shows it)
+    dsc(1, 0x40001, 0, 0x7F11, 0x150),    // place 1 to 0, the target crosses
+    dsc(4, 0x5A, 0, 0x7FF9, 20),          // a fill across
+    dsc(0, 0x7F80, 0, 0x7FC3, 256),       // down, the target's SDRAM bytes first, then the display bytes at their times
+    dsc(0, 0x7400, 0, 0xC400, 4096),      // 4,096 bytes, the source crosses at byte $C00
+    dsc(0, P, 0, 0x7800, 4096)];          // 4,096 bytes, the target crosses at byte $800
+  const e2 = [dsc(0, 0x7900, 0, 0x7A03, 6000)];   // two goes down, both cross
+  return mvProgram(m, H, e1, e2, [[P, pat(0x1000, 3)]], 0xE000, 0xE800);
+}
 function mvDisp(m, H) {
   const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H);
   const SCR = 0xC000, img = Uint8Array.from({ length: 6912 }, (_, i) => i < 6144 ? ((i * 13) ^ (i >> 5) ^ (i >> 8)) & 255 : ((i >> 2) * 7 + 3) & 255);
@@ -335,6 +355,7 @@ export function mvSetup(name, m, H) {
   if (name === 'f9-mv-fill') return mvFill(m, H);
   if (name === 'f9-mv-disp') return mvDisp(m, H);
   if (name === 'f9-mv-sweep') return mvSweep(m, H);
+  if (name === 'f9-mv-cross') return mvCross(m, H);
   return null;
 }
 

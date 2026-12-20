@@ -90,7 +90,7 @@ if (part === 'slots') {
 if (part === 'move') {
   // F9 part 4b: the DMA's movers (ts_dma_mv) on the board bench, each scenario trace-compared with the JS F9 fit: every row, every record, the RAM at the end (the copies of place 1 are read back into place 0 by the
   // program, so the end RAM shows them), the movers' flags (MVFLAGS late 0 bad 0), and for f9-mv-disp the pictures with the D-F9-3 mask (frames.mjs: a group painted in the 24 ticks after the JS time of a DMA byte may differ).
-  // Groups: a (0->0, 1->0, every alignment, n 1 2 3 5 64), b (0->1, 1->1 and their read back), big (4,096 and 6,000, two goes), ovl (overlap up and down in place 0, place 1, the display file), fill, disp (pictures), plants.
+  // Groups: a (0->0, 1->0, every alignment, n 1 2 3 5 64), b (0->1, 1->1 and their read back), big (4,096 and 6,000, two goes), ovl (overlap up and down in place 0, place 1, the display file), fill, disp (pictures), cross (sources and targets across $8000, F9 end review), plants.
   const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
@@ -100,7 +100,7 @@ if (part === 'move') {
   makeRoms(); buildBoot();
   const RUN = ROOT + 'out/fpga/mem/run/'; mkdirSync(RUN, { recursive: true });
   const cmd = rd('commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; writeFileSync(b2, pages);
-  const GROUPS = { a: ['f9-mv-a'], b: ['f9-mv-b'], big: ['f9-mv-big'], ovl: ['f9-mv-ovl'], fill: ['f9-mv-fill'], disp: ['f9-mv-disp'], sweep: ['f9-mv-sweep'], plants: [] };
+  const GROUPS = { a: ['f9-mv-a'], b: ['f9-mv-b'], big: ['f9-mv-big'], ovl: ['f9-mv-ovl'], fill: ['f9-mv-fill'], disp: ['f9-mv-disp'], sweep: ['f9-mv-sweep'], cross: ['f9-mv-cross'], plants: [] };
   const want = GROUP === 'all' ? Object.keys(GROUPS) : [GROUP];
   if (want.some((g) => !GROUPS[g])) { console.error('usage: node tests/fpga-mem.mjs move <' + Object.keys(GROUPS).join('|') + '>'); process.exit(2); }
   // [define, scenario, what, the kinds that count as found]

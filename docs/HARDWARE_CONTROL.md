@@ -123,6 +123,7 @@ the reviewer's figure).
 - **The picture always comes from stock display RAM**, whatever slots 2 and 3 show to the CPU.
 - New RAM is cleared at power-on and keeps its contents through Reset.
 - **Changing the slot that holds your code, stack, interrupt handler or system variables will crash.**
+- **FPGA (F9, 2026-12-20):** built on the Tang Nano 20K: the slot table in the FPGA, the banks in bank 3 of the board's SDRAM. One difference: the board's new RAM is **not** cleared at power-on (D-F9-2). The DMA (`$F0-$F3`) is built there too. See `fpga/figures/f9-memory-dma.md`. Not tried on a Pi 400.
 
 | ROM | Slots a program can safely change | Why |
 |---|---|---|
