@@ -79,3 +79,6 @@ Today our picture output carries no sound, so the monitor's speakers stay silent
 - **No, buy now:** fine as insurance (about US$69 to US$89); the engine is rebuilt either way, since 4,348 cells with slow logic is poor on any chip.
 
 **How to answer:** for example "4a yes, 4b yes".
+
+## Owner answers, 2026-12-20 (morning): "Go with Opus's recommendations"
+Recommendations from the Opus advice (read-only, 2026-12-20) accepted: publish a bitstream once the SD card path passes on the board (Classic only inside); try the SD card and look and listen in one sitting (owner does the card write, `tools/fpga-card.mjs`; Claude never writes a card); do not buy a larger board yet; keep LeapNext files in the public repo (bitstreams never carry them, F-57); simulator follows the hardware slowdowns D7/D9/D10 (4a); program ROM to 1,536 words built as 1,024 + 512; write the brief for LeapNext's commands 10, $81, $80, 11 (Engine 2 M4); settle the board question after M4's measured figure; start F9 with all defaults (ceiling stays 11,700, DMA screen bytes 24 ticks late, added memory not cleared at power-up); accept the three F7 defaults. Next: F9 builder, Engine 2 cleanup, M4 brief, M4 build (one Gowin build at a time).
