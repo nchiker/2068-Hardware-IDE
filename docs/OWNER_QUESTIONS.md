@@ -38,19 +38,28 @@ Today our picture output carries no sound, so the monitor's speakers stay silent
 
 **How to answer:** for example "yes to the list, 1b yes, HDMI sound later", or name what you want changed.
 
-## Question 3 (2026-12-20, from the SCLD 2 fit study, `fpga/SCLD2_FIT.md`): a larger board for the whole machine?
+## Question 3 (2026-12-20, reworded the same day after an audit of the SCLD 2 fit study, `fpga/SCLD2_FIT.md`): a larger board now, or measure first?
 
-**What we found (estimates, not measured; the study marks every figure):**
-- **The whole machine does not fit the Tang Nano 20K.** That is the three ROMs, with Classic+\* in modes 1-6 and its demos, LeapNext with its sprites, pictures and files, and the SD card storage. At the middle estimate it needs about 16,200 logic cells; the board holds about 13,000 to 14,400. This is after the lean build (6,911 cells, measured) and every saving we know.
-- **LeapNext alone could just squeeze in** (about 13,900), with no margin. Classic+\* would then lose modes 1-6 on the FPGA: `*mode 1`-`6` would answer "J Invalid I/O device", and its demos ask, christmas, dma, keys, motion, showcase and video would not run there.
-- Nothing about this blocks tonight's work. ROM sets, the gateway, added memory, speed and the second AY (F7 to F11) all fit the 20K.
+**Superseded:** the first version of this question said "the whole machine does not fit; buy a larger board (recommended A)". You challenged that (NextNano, a bigger machine, fits this chip). A second Opus audit found you were right that the numbers were too high. Details are in the study's section 11.
+- It priced invented parts above NextNano's measured parts of the same job.
+- It kept about 1,300 cells of developer report that a finished machine does not need.
+- It costed the SD storage as a design you did not choose.
+- It rounded its sums up.
+- It also forgot the tape player Classic needs, which goes the other way.
+
+**What we know now (estimates, not measured; the study marks every figure):**
+- **The whole machine is at the edge of the Tang Nano 20K, not over it.** That is the three ROMs, Classic+\* in modes 1-6 with its demos, LeapNext with its sprites, pictures and files, SD storage, and tapes. It comes to about 14,600 logic cells with the developer report and about 13,300 without it, against about 13,000 to 14,400 usable. Whether it fits is unknown.
+- **LeapNext's whole set fits** at the middle estimate (about 13,000 with storage and the report, 11,700 without).
+- **SCLD 2 keeps the stock chip.** Mode 0, timing, border and interrupt are the stock SCLD's own circuits, so nothing is counted twice (study section 2.1).
+- **One part decides it:** the drawing engine (1,100 to 2,400 cells, nothing measured is like it). Writing its core and building it alone in Gowin is a small job with no board, and it settles most of the question.
+- Nothing about this blocks tonight's work. F7 to F11 fit the 20K.
 
 | Choice | Cost | What you get | What you give up |
 |---|---|---|---|
-| **A. Buy a Sipeed Tang Console 60K with its SDRAM module** (recommended) | about US$69 for the board, US$89 or more in bundles with the SDRAM module (launch prices; check the current price on Sipeed's store) | almost 3 times the logic (59,904 against 20,736) and 118 memory blocks against 46; HDMI and microSD on the board; the same Gowin tools we use now; room for the whole machine, the network and later ideas | a few days of porting: new clock primitives, and the memory controller fitted to the SDRAM module, which may be 16 bits wide against the 20K's 32 |
-| B. Stay on the Tang Nano 20K | nothing | LeapNext on the FPGA (just; if its last parts come in over the estimates, not even that) | Classic+\* modes 1-6 and their demos on the FPGA (the "one machine, three forms" rule breaks for them); probably LeapNext's file storage; no room for the network |
-| C. Decide later | nothing now | the first SCLD 2 step (LeapNext's boot screen) is built on the 20K and measured first, so the decision rests on a real figure | a later port, with more to port |
+| A. Buy a Sipeed Tang Console 60K with its SDRAM module now | about US$69 for the board, US$89 or more in bundles with the SDRAM module (launch prices; check Sipeed's store) | almost 3 times the logic (59,904 against 20,736), 118 memory blocks against 46, HDMI and microSD, the same Gowin tools; room for everything and the network | money that may not be needed; a few days of porting; its SDRAM module may be 16 bits wide, half the 20K's memory speed |
+| B. Stay on the Tang Nano 20K whatever happens | nothing | LeapNext's set (fits at the middle); the rest if the engine comes in low | if the engine comes in high: Classic+\* modes 1-6 on the FPGA, or the network |
+| **C. Measure first** (recommended) | nothing now | the engine core built alone, then SCLD 2's first stage on the 20K; the board is chosen on real figures | a port later if the figures come in high |
 
-**Recommendation: A, bought before the SCLD 2 step (F12), not urgently.** Keep the 20K for F7 to F11 and for SCLD 2's first stage, which measures the real size; then port. Before buying, one check (we can do it from Sipeed's pages): the SDRAM module's width and pin-out for the Console.
+**Recommendation: C.** Keep the 20K. Build the engine core alone early, then SCLD 2's first stage. Under about 1,500 cells for the engine core, stay on the 20K. Over about 2,200, buy the Console 60K before Classic+\*'s stock-link stage. Buying it now as insurance is fine if you like, but these numbers do not require it.
 
-**How to answer:** "A", "B" or "C". If B: also say whether Classic+\* may lose modes 1-6 on the FPGA.
+**How to answer:** "A", "B" or "C".
