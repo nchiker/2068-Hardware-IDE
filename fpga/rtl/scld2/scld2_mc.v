@@ -4,7 +4,7 @@
 // Microinstruction: seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0 (fpga/ucasm.mjs).
 // FPGA: see the six modules; this one holds run (1), VL (5), VT (5) and the 32-way condition choice.
 /* verilator lint_off UNUSEDSIGNAL */   // view_left[7:5] and view_top[7:5]: the front's registers are 8 bits; the engine uses 5 (the stock view)
-module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
+module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   input start, input go, input [3:0] cmd, input [2:0] mode, input drawn, input romset, input [2:0] win,
   input [7:0] view_left, input [7:0] view_top,
@@ -17,7 +17,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
   output [11:0] c_addr, input c_q, input any_cov
 );
   reg run_r; reg [4:0] vl, vt;
-  wire [35:0] q, ui; wire [9:0] pc_next;
+  wire [35:0] q, ui; wire [10:0] pc_next;
   wire [2:0] sq = ui[35:33]; wire [3:0] cnd = ui[32:29]; wire [2:0] op = ui[28:26]; wire [3:0] d = ui[25:22], rb = ui[21:18]; wire [2:0] bm = ui[17:15]; wire [4:0] act = ui[14:10]; wire [9:0] k = ui[9:0];
   wire [19:0] ra, res; wire [15:0] rbv; wire z, n; wire [7:0] fl;
   wire stall, mcmpl, firstf, last, cz, rk_desc, rk_snib; wire [2:0] slc; wire [9:0] slot_r;
@@ -48,7 +48,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
     if (go_c) begin vl <= view_left[4:0]; vt <= view_top[4:0]; end
   end
   assign run = run_r;
-  scld2_mc_rom #(.UCODE(UCODE)) u_rom (.clk(clk), .addr(pc_next), .q(q));
+  scld2_mc_rom #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_rom (.clk(clk), .addr(pc_next), .q(q));
   scld2_mc_seq u_seq (.clk(clk), .rst(rst), .go(go), .stall(stall), .cond_t(cond_t), .cmd(cmd), .q(q), .addr(pc_next), .ui(ui));
   scld2_mc_alu u_alu (.clk(clk), .op(op), .d(d), .rb(rb), .bm(bm), .k(k), .cmpl(~stall), .movc_ok(movc_ok), .ldfl(act == 5'd21),
     .p_q(p_q), .w_q(w_q), .mode(mode), .vl(vl), .vt(vt), .bright(bright), .ra(ra), .rbv16(rbv), .res(res), .z_q(z), .n_q(n), .fl(fl));

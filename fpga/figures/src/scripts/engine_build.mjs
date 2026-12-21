@@ -1,8 +1,8 @@
 // The engine core's one Gowin build (ours, MIT; fpga/ENGINE_BRIEF.md part 4). Not a test. Copies engine_gowin.tcl to out/fpga/build/engine/ and runs gw_sh there (top w_engine, GowinSynthesis, default options).
 //   flock -w 7200 out/.heavy.lock node fpga/figures/src/scripts/engine_build.mjs
 // Engine 2 (fpga/ENGINE2_BRIEF.md 8 M1): `--engine2 [--random SEED]` builds w_engine with `define ENGINE2 (scld2_mc and its modules, the front, the pace) in out/fpga/build/engine2/, the
-// microprogram from fpga/ucasm.mjs (--random: 512 random words; otherwise fpga/rtl/scld2/scld2_mc.uc) with its path made absolute; `--rom-only` is the synthesis-only run of scld2_mc_rom alone
-// (out/fpga/build/e2rom/), the first check of M1 (exactly 1 block RAM, 512 x 36).
+// microprogram from fpga/ucasm.mjs (--random: 1,536 random words; otherwise fpga/rtl/scld2/scld2_mc.uc) with its path made absolute; `--rom-only` is the synthesis-only run of scld2_mc_rom alone
+// (out/fpga/build/e2rom/), the first check of M1 (exactly 3 block RAM, 1,536 x 36 in two arrays).
 // Prints the place-and-route figures, Fmax, slacks, and every row of the per-module synthesis report. Nothing is loaded into a board.
 "use strict";
 import { mkdirSync, copyFileSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
@@ -17,8 +17,8 @@ rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true 
 if (E2 || ROMONLY) {
   const uc = spawnSync('node', [ROOT + 'fpga/ucasm.mjs', ...(RAND !== undefined || ROMONLY ? ['--random', RAND ?? '1'] : [])], { cwd: ROOT, encoding: 'utf8' });
   console.log((uc.stdout || '') + (uc.stderr || '')); if (uc.status !== 0) process.exit(1);
-  copyFileSync(ROOT + 'out/fpga/engine2/ucode.hex', OUT + 'ucode.hex');
-  const R = ROOT + 'fpga/rtl/scld2/', fix = (f, to) => writeFileSync(OUT + (to ?? f.split('/').pop()), readFileSync(f, 'utf8').replaceAll('"out/fpga/engine2/ucode.hex"', '"' + OUT + 'ucode.hex"'));
+  copyFileSync(ROOT + 'out/fpga/engine2/ucode.hex', OUT + 'ucode.hex'); copyFileSync(ROOT + 'out/fpga/engine2/ucode_b.hex', OUT + 'ucode_b.hex');
+  const R = ROOT + 'fpga/rtl/scld2/', fix = (f, to) => writeFileSync(OUT + (to ?? f.split('/').pop()), readFileSync(f, 'utf8').replaceAll('"out/fpga/engine2/ucode.hex"', '"' + OUT + 'ucode.hex"').replaceAll('"out/fpga/engine2/ucode_b.hex"', '"' + OUT + 'ucode_b.hex"'));
   const files = ROMONLY ? ['scld2_mc_rom.v'] : ['scld2_front.v', 'scld2_pace.v', 'scld2_mc.v', 'scld2_mc_rom.v', 'scld2_mc_seq.v', 'scld2_mc_alu.v', 'scld2_mc_mem.v', 'scld2_mc_data.v'];
   for (const f of files) fix(R + f);
   let tcl = 'set_device GW2AR-LV18QN88C8/I7 -name GW2AR-18C -device_version C\n';

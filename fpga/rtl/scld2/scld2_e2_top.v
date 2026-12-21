@@ -5,7 +5,7 @@
 // (the display's records are cleared outside). `r_hold` is high while the record RAM's clear runs: the front waits commands and $55 as for its own window sweep. The debug group (busy, run, start, slot_v) is
 // for the bench's protocol checks and the tally; the machine leaves it unconnected.
 // FPGA: see scld2_front and scld2_mc; this module is wiring only (its own cells are expected to be about 0).
-module scld2_e2_top #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
+module scld2_e2_top #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   // CPU registers
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata, input bank_in,
@@ -29,7 +29,7 @@ module scld2_e2_top #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
-  scld2_mc #(.UCODE(UCODE)) u_core (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
+  scld2_mc #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_core (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),

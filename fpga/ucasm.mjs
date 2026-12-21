@@ -2,8 +2,9 @@
 //   import { assemble } from './ucasm.mjs';  const r = assemble(source, { plant: 'NAME', random: 1 });
 //   node fpga/ucasm.mjs [--src fpga/rtl/scld2/scld2_mc.uc] [--out out/fpga/engine2] [--random SEED]
 // A word is 36 bits: seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0 (brief 4.1; the tables below are that section's).
-// F-87 (M3a): the ROM is 1,024 words. JMP, CALL and JMPD take {cond[0], K[9:0]} (cond[0] = 0 while the ROM is 1,024 words); BT and BF go to {their own page, K[8:0]}.
-export const ROM_WORDS = 1024, IDLE = ROM_WORDS - 1, PAGE = 512;
+// F-87 (M3a), F-121 (M4-2): the ROM is 1,536 words (array A 0-1,023, array B 1,024-1,535). JMP and CALL take {cond[0], K[9:0]}: cond[0] = 1 reaches 1,024-1,535 (K < 512); JMPD stays inside 0-1,023;
+// BT and BF go to {their own page (0, 1 or 2), K[8:0]}. IDLE stays word 1,023. Two hex files: ucode.hex (words 0-1,023) and ucode_b.hex (words 1,024-1,535).
+export const ROM_WORDS = 1536, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
 //
 // Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
 //   op:   NOP | MOV d, B | ADD d, B | SUB d, B | CMP d, B | AND d, B | OR d, B | MOVC.cond d, B
@@ -175,9 +176,10 @@ export function assemble(source, opts = {}) {
       if (Math.floor(t / PAGE) !== Math.floor(at / PAGE)) fail('PAGE', `${info.label} (${t}) is outside the branch's page (the branch at ${at} is in page ${Math.floor(at / PAGE)}; BT and BF reach K[8:0] of their own page)`);
       f.K = (f.K & 0x200) | (t % PAGE);
     } else {   // JMP, CALL, JMPD: {cond[0], K[9:0]}; cond[0] is 0 while the ROM is 1,024 words
-      if (t >= ROM_WORDS) fail('COND0', `target ${info.label} (${t}) needs cond[0] = 1; the ROM has ${ROM_WORDS} words`);
+      if (t >= ROM_WORDS) fail('COND0', `target ${info.label} (${t}) is past the ROM's last word (${ROM_WORDS - 1}): cond[0] = 1 reaches K < 512 only`);
+      if (info.dispatch && t >= ROM_A) fail('DISPATCH', `JMPD target ${info.label} (${t}) must lie in words 0-${ROM_A - 1} (the dispatch table is in array A)`);
       if (info.dispatch && (t & 15)) fail('DISPATCH', `JMPD target ${info.label} (${t}) must be a multiple of 16`);
-      f.K = t;
+      f.K = t % ROM_A; f.cond = t >= ROM_A ? 1 : 0;
     }
   };
   // the clean program
@@ -203,6 +205,7 @@ function checkProgram(uis, fs, routines, labels) {
   const falls = (f) => !(f.seq === 1 || f.seq === 4 || f.seq === 5 || f.seq === 6 || f.seq === 7);
   uis.forEach((u, i) => {
     const f = fs[i];
+    if (u.addr === ROM_WORDS - 1 && falls(f)) fail('FALLOFF', `${where(u)}: the last word (${ROM_WORDS - 1}) falls through past the ROM`);
     // COV only right after a COVQ, and not by a µI with a memory act
     const testsCov = ((f.seq === 2 || f.seq === 3) && u.info.branchCond === COND_COV) || (u.info.isMovc && u.info.movcCond === COND_COV);
     if (testsCov) {
@@ -212,14 +215,14 @@ function checkProgram(uis, fs, routines, labels) {
     }
     // nothing that uses REC (WRP, RWRR) and no second RRD right after an RRD, on the fall-through or the branch target
     if (f.act === NAMES.act.RRD) {
-      const nexts = []; if (falls(f)) nexts.push(byAddr.get(u.addr + 1)); if ([1, 2, 3, 4].includes(f.seq)) nexts.push(byAddr.get(f.seq === 2 || f.seq === 3 ? Math.floor(u.addr / PAGE) * PAGE + (f.K & 0x1FF) : f.K));
+      const nexts = []; if (falls(f)) nexts.push(byAddr.get(u.addr + 1)); if ([1, 2, 3, 4].includes(f.seq)) nexts.push(byAddr.get(f.seq === 2 || f.seq === 3 ? Math.floor(u.addr / PAGE) * PAGE + (f.K & 0x1FF) : f.K + (f.cond & 1) * ROM_A));
       for (const j of nexts) if (j !== undefined && [NAMES.act.WRP, NAMES.act.RWRR, NAMES.act.RRD].includes(fs[j].act)) fail('REC-ADJ', `${where(u)}: a REC user or another RRD right after an RRD (${uis[j].line})`);
     }
   });
   // call depth and recursion: the call graph between routines; code outside any routine is '<top>'
   const rOf = (a) => { for (const r of routines) if (a >= r.start && a < r.end) return r.name; return null; };
   const edges = new Map();
-  uis.forEach((u, i) => { if (fs[i].seq !== 4) return; const from = u.routine ?? '<top>', t = fs[i].K, to = rOf(t) ?? `@${t}`; if (!edges.has(from)) edges.set(from, new Set()); edges.get(from).add(to); });
+  uis.forEach((u, i) => { if (fs[i].seq !== 4) return; const from = u.routine ?? '<top>', t = fs[i].K + (fs[i].cond & 1) * ROM_A, to = rOf(t) ?? `@${t}`; if (!edges.has(from)) edges.set(from, new Set()); edges.get(from).add(to); });
   const depth = (n, path) => { if (path.includes(n)) fail('RECURSION', `call cycle: ${[...path, n].join(' -> ')}`); let d = 0; for (const t of edges.get(n) ?? []) d = Math.max(d, 1 + depth(t, [...path, n])); return d; };
   for (const n of edges.keys()) { const d = depth(n, []); if (d > 2) fail('CALL-DEPTH', `call chain from ${n} is ${d} deep (the return stack holds 2)`); }
 }
@@ -250,15 +253,18 @@ export function randomCoverage(words) {
 
 // ---- command line ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const fs = await import('node:fs'), url = await import('node:url'), path = await import('node:path');
+  const crypto = await import('node:crypto'), fs = await import('node:fs'), url = await import('node:url'), path = await import('node:path');
   const ROOT = url.fileURLToPath(new URL('../', import.meta.url)), a = process.argv.slice(2), opt = (n, d) => (a.includes(n) ? a[a.indexOf(n) + 1] : d);
   const out = path.resolve(ROOT, opt('--out', 'out/fpga/engine2')), random = opt('--random');
   fs.mkdirSync(out, { recursive: true });
   try {
     const src = random === undefined ? fs.readFileSync(path.resolve(ROOT, opt('--src', 'fpga/rtl/scld2/scld2_mc.uc')), 'utf8') : '';
     const r = assemble(src, random === undefined ? {} : { random });
-    fs.writeFileSync(out + '/ucode.hex', r.hex.join('\n') + '\n'); fs.writeFileSync(out + '/ucode.lst', r.listing.join('\n') + '\n');
-    for (const p of r.plantNames) { const q = assemble(src, { plant: p }); fs.writeFileSync(`${out}/ucode-PLANT_${p}.hex`, q.hex.join('\n') + '\n'); }
+    const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 12), hexA = r.hex.slice(0, ROM_A).join('\n') + '\n', hexB = r.hex.slice(ROM_A).join('\n') + '\n';
+    const oldA = fs.existsSync(out + '/ucode.hex') ? fs.readFileSync(out + '/ucode.hex', 'utf8') : null;
+    fs.writeFileSync(out + '/ucode.hex', hexA); fs.writeFileSync(out + '/ucode_b.hex', hexB);
+    console.log(`ucode.hex sha256 ${oldA === null ? '(none before)' : sha(oldA) + (oldA === hexA ? ' (same)' : ' -> ' + sha(hexA))}; ucode_b.hex ${sha(hexB)}`); fs.writeFileSync(out + '/ucode.lst', r.listing.join('\n') + '\n');
+    for (const p of r.plantNames) { const q = assemble(src, { plant: p }); fs.writeFileSync(`${out}/ucode-PLANT_${p}.hex`, q.hex.slice(0, ROM_A).join('\n') + '\n'); }
     console.log(`ucasm: ${random === undefined ? r.count + ' words used of ' + ROM_WORDS + ' (highest address ' + (r.used - 1) + ')' : 'random program, seed ' + random + ', ' + ROM_WORDS + ' words'}; ${r.plantNames.length} plants; wrote ${out}/ucode.hex`);
   } catch (e) { console.error('ucasm: ' + e.message); process.exit(1); }
 }
