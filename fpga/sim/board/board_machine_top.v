@@ -9,7 +9,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   input  [2:0] lat, input plant_en, input [22:0] plant_addr, input bs_mem, input bs_dma,
   input  mbd_we, input [14:0] mbd_addr, input [7:0] mbd_din, output [7:0] mbd_q,
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
-  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1,
+  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1, output dbg_due,
   input  dbg_wait_n, input dbg_hold, input dbg_cen_in,
   output [211:0] dbg_reg, output [15:0] dbg_bwz, output dbg_bq, output dbg_bsetei,
   input  dbg_dirset, input [211:0] dbg_dir, input [15:0] dbg_dirwz, input dbg_dirq,
@@ -27,7 +27,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   // board figures for the bench
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
-  , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
   , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
 `ifdef BOOT_RUN
@@ -55,7 +55,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
   assign rc_ceil = rc_ceil_w; assign home_sd = rc_home_sd; assign ex_sd = rc_ex_sd; assign rc_pulse = rst_pulse; assign gw_on = rc_gw_on; assign gw_banks = rc_banks;
 `else
-  assign rc_ceil = 2'd0; assign rst_pulse = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0; assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
+  assign rc_ceil = bs_ceil; assign rst_pulse = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0; assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
   assign gw_on = bs_banks != 8'd0; assign gw_banks = bs_banks;                                         // BOOT_SKIP form (F8 part 1): the banks as a bench input
 `endif
 `ifdef BOARD_VIDEO
@@ -97,7 +97,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
     .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(1'b0), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
-    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
+    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_due(dbg_due), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
     .dbg_dirset(dbg_dirset), .dbg_dir(dbg_dir), .dbg_dirwz(dbg_dirwz), .dbg_dirq(dbg_dirq),
     .ov_stop_en(ov_stop_en), .ov_stop(ov_stop), .ov_int_en(ov_int_en), .ov_int(ov_int), .ov_di_en(ov_di_en), .ov_di(ov_di),

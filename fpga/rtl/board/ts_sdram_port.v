@@ -49,7 +49,12 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd;
     if (ph == 3'd5) begin d_q <= drd_q; d_ok <= drd_ok; end
     fast_m <= eff != 2'd0; f4_m <= eff == 2'd2;
-    slot_m <= fast_m ? rslot_ev : (ph == 3'd1); free_m <= mrst || (hold_run && fast_m); gapclr_m <= gap_clr;
+    `ifdef PLANT_SPD_SLOT1X
+    slot_m <= (ph == 3'd1);                                                // planted fault (bench only): refresh on the 1x slot at speed
+`else
+    slot_m <= fast_m ? rslot_ev : (ph == 3'd1);
+`endif
+    free_m <= mrst || (hold_run && fast_m); gapclr_m <= gap_clr;
     if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
     if (rq_rd) cnt_rd <= cnt_rd + 32'd1;
     if (rq_wr) cnt_wr <= cnt_wr + 32'd1;

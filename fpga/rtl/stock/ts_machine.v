@@ -33,7 +33,7 @@ module ts_machine (
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
-  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1,
+  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1, output dbg_due,
   // register readout and load (F3 section 4.4)
   input  dbg_wait_n, input dbg_hold, input dbg_cen_in,
   output [211:0] dbg_reg, output [15:0] dbg_bwz, output dbg_bq, output dbg_bsetei,
@@ -98,7 +98,7 @@ module ts_machine (
 `endif
   ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
-  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .pause(dma_pause), .straddle_clr(fetch_clr), .int_n(irq_int_n)
+  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .ack_take(c_take), .pause(dma_pause), .straddle_clr(fetch_clr), .int_n(irq_int_n)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_req(pl_req)
 `endif
@@ -147,13 +147,20 @@ module ts_machine (
   // The take stays at the take tick of the RD row (c_take). A write is posted at its take tick.
   wire mem_wr = !mreq_n && !wr_n;
   wire rd2 = c_first && row_new && mem_rd && eff == 2'd0;
+`ifdef PLANT_SPD_T2READ
+  wire fast_t1 = c_first && row_new && !t1o && mem_rd && eff != 2'd0;      // planted fault (bench only): the fast read starts at T2's first tick (the byte arrives after the take: the stale byte)
+`else
   wire fast_t1 = c_first && row_new && t1o && cyc1[0] && eff != 2'd0;
+`endif
   assign rd_ev = rd2 || fast_t1;
   assign wr_ev = c_take && row_new && mem_wr;
-  assign fetch_go  = (rd2 && !m1_n) || (fast_t1 && cyc1[1]);
-  assign read_go   = (rd2 && m1_n) || (fast_t1 && !cyc1[1]);
-  assign read_take = c_take && row_new && mem_rd && m1_n;
-  wire fetch_take  = c_take && row_new && mem_rd && !m1_n;
+  // the doors' events are the first tick of T1 at every speed (JS: the watchers are told before anything else of the cycle; F10 brief 2.2 'doors at T1'), and so do not depend on eff: the slow door's tag reads the mapping the door has just set, a loop otherwise
+  wire door_t1 = c_first && row_new && t1o;
+  assign fetch_go  = door_t1 && cyc1 == 2'b11;
+  assign read_go   = door_t1 && cyc1 == 2'b01;
+  // the byte the CPU takes is valid at the T-state's last tick (above 1x it arrives in the second half of the read's T-states: rd_q into T80), so a read's take is c_last, not c_take (phase 7, not 6, at 1x)
+  assign read_take = c_last && row_new && mem_rd && m1_n;
+  wire fetch_take  = c_last && row_new && mem_rd && !m1_n;
   // refresh slots at speed (F-97): the first tick of an M1's first refresh row (T3), and every tick of a contention stop with at least 4 ticks left (the DMA hold and reset take every tick: hold_run, the port)
   reg prev_rf = 1'b0;
   always @(posedge clk) if (rst) prev_rf <= 1'b0; else if (c_last && row_new) prev_rf <= !rfsh_n;
@@ -240,6 +247,6 @@ module ts_machine (
   wire [1:0] cyc1_dbg = cyc1;
 `endif
   assign dbg_a = a; assign dbg_do = cpu_do; assign dbg_pins = {!halt_n, !rfsh_n, !m1_n, !iorq_n, !mreq_n, !wr_n, !rd_n};
-  assign dbg_intack_n = intack_n; assign dbg_di = di; assign dbg_int_n = int_n; assign dbg_cen = cen; assign dbg_t1 = t1o; assign dbg_cyc1 = cyc1_dbg; assign dbg_phase = ph; assign dbg_row_new = row_new; assign dbg_f4 = f4; assign dbg_ff = ff;
+  assign dbg_intack_n = intack_n; assign dbg_di = di; assign dbg_int_n = int_n; assign dbg_cen = cen; assign dbg_due = c_last; assign dbg_t1 = t1o; assign dbg_cyc1 = cyc1_dbg; assign dbg_phase = ph; assign dbg_row_new = row_new; assign dbg_f4 = f4; assign dbg_ff = ff;
 `endif
 endmodule

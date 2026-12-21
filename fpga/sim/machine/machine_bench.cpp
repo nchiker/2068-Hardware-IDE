@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
     for (int t = 0; t < 7; t++) { tick_eval(); grab(); }
   } else {
     // ---- version 2 (F-99): one row a tick. Row t = the machine during tick t (the outputs after the edge that ended tick t - 1); INT and CE are what is presented at the edge that ends the tick; STOP = the CPU is held:
-    // a tick that follows a due clock enable that was withheld, up to and including the tick whose edge gives it (due: phase 7 at 1x; the speed generator's c_last later). din is what is presented at that edge.
+    // a tick that follows a due clock enable that was withheld, up to and including the tick whose edge gives it (due: the speed generator's c_last, which is phase 7 at 1x). din is what is presented at that edge.
     bool holding = false, tstate = true; int lastCeDin = 0xFF; bool haveFirst = false;
     {   // the edge that ends tick -1 (it starts the first T-state), as the first row's edge in version 1
       const u8* in = jin; int jfl = in[4] | (in[5] << 8);
@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
       top->ov_di_en = hdlPort[low] ? 0 : 1; top->ov_di = jdin;
       top->dbg_wait_n = wantWait ? 0 : 1;
       top->eval();
-      int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen, due = (top->dbg_phase == 7);
+      int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen, due = top->dbg_due;
       { int spk = top->speaker, mic = top->mic; if (spk != lastSpk || mic != lastMic) { audioLog += std::to_string(t) + " " + std::to_string(spk) + " " + std::to_string(mic) + "\n"; lastSpk = spk; lastMic = mic; } }
       int flags = top->dbg_pins, addr = top->dbg_a, dout = (flags & WR) ? (int)top->dbg_do : 0;
       u8* o = outRows.data() + t * ROW_BYTES;

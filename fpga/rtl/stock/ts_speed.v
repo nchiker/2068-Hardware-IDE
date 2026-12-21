@@ -61,7 +61,7 @@ module ts_speed #(parameter TOP = 2)(
   assign slow_entry = c_first && fetch1 && gate && slow_n && eff_r != 2'd0;
   always @(posedge clk) begin
 `ifdef TRACE_BENCH
-    if (pl_en) begin ctr <= 4'd7 - {1'b0, pl_ph}; first <= 1'b0; eff_r <= 2'd0; al_r <= 1'b0; end
+    if (pl_en) begin ctr <= (cl == 2'd0) ? 4'd7 - {1'b0, pl_ph} : 4'd0; first <= 1'b0; eff_r <= 2'd0; al_r <= 1'b0; set_r <= cl; slow_q <= 1'b0; tape_s <= 1'b0; end
     else
 `endif
     if (rst) begin set_r <= cl; eff_r <= 2'd0; ctr <= 4'd0; al_r <= 1'b0; first <= 1'b0; tape_s <= 1'b0; slow_q <= 1'b0; end

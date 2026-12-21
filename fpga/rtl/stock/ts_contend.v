@@ -51,7 +51,11 @@ module ts_contend (
   wire point2 = !iorq_n && m1_n && !prev_io && !nodelay;
   wire cl = c_last && !stopping;
   wire point = cl && (point1 || point2) && nstop_e != 3'd0;
+`ifdef PLANT_SPD_WNOP
+  wire [5:0] w = {nstop_e, 3'b000};                                       // planted fault (bench only): w = 8d, the start phase p not subtracted
+`else
   wire [5:0] w = {nstop_e, 3'b000} - {3'b000, p_e};
+`endif
   wire dma_first = cl && ds == 2'd2 && dmv;                            // the clock enable that ends R3: the hold begins
   wire hold_now = point || dma_first;
   wire fin_c = stopping && !dstop && wl == 6'd1;                       // the last tick of a contention stop

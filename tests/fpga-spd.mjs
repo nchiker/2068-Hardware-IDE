@@ -135,6 +135,42 @@ if (part === 'cyc1' || part === 'regs1') {
   if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
   console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
 }
+if (part === 'core-2x' || part === 'core-4x') {
+  // part 4: the machine at 2x or 4x (the bench's --speed N: the ceiling input, the setting starting there) against the JS machine's version 2 trace at that speed
+  const N = part === 'core-2x' ? 2 : 4;
+  const fs = await import('node:fs'), { spawnSync } = await import('node:child_process');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const RUN = ROOT + 'out/f10/' + part + '/'; fs.mkdirSync(RUN, { recursive: true });
+  const cmd = fs.readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; fs.writeFileSync(b2, pages);
+  const leapImg = RUN + 'leap.b2'; { const a = Buffer.alloc(0x6000); fs.readFileSync(ROOT + 'roms/leap-0.rom').copy(a, 0); fs.readFileSync(ROOT + 'roms/leap-1.rom').copy(a, 0x4000); fs.writeFileSync(leapImg, a); }
+  const bench = await buildBoardMachine({ ram: 'sdram' });
+  // groups (each unit stays near 30 s warm): 'a' the stock and F10 programs, 'b' the F9 fit's programs (doors at T1, the command bank, mapped chunks), 'plants' the planted faults
+  const G = process.argv[3] ?? 'a';
+  const SC = (process.env.F10_SC ?? (G === 'a' ? 'boot:2,int-mix:2,contend:2,f10-loop:2,f10-pic:2,f10-refresh:2,f10-exrom:2,f10-bank3:2' : G === 'b' ? 'f9-regs:2,f9-cmd:2,f9-contend:2,f9-door16:2,f9-tape0:2,f9-slot5:2' : G === 'long' ? 'boot:20,boot-leap:20' : '')).split(',').filter(Boolean).map((x) => x.split(':'));
+  for (const [sc, frames] of SC) {
+    const js = traceCached(sc + '@' + N, +frames, { stops: 'after', ticks: true }), hdl = RUN + sc;
+    const rp = sc === 'contend' ? ['--replay', 'int'] : [];      // contend holds the request for 60,000 T (the JS irqHold): the HDL's counts 256 ticks, so its INT rows are replayed there
+    const b = spawnSync(bench.exe, [js.prefix, hdl, ...rp, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', ...(sc === 'boot-leap' ? ['--map', 3, '--bank2', leapImg] : ['--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1]), '--speed', N], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(sc + ': the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-400)); continue; }
+    const rf = /REFRESH gap_max (\d+) late_cnt (\d+) nref (\d+)/.exec(b.stdout);
+    if (!rf) fail(sc + ': the bench printed no REFRESH line'); else { console.log(sc + ' at ' + N + 'x: REFRESH gap_max ' + rf[1] + ' late_cnt ' + rf[2] + ' nref ' + rf[3]); if (+rf[1] >= 1757) fail(sc + ' at ' + N + 'x: gap_max ' + rf[1] + ' is not under 1,757 (F-46)'); if (+rf[2] !== 0) fail(sc + ' at ' + N + 'x: late_cnt ' + rf[2] + ' is not 0'); }
+    const r = compare(js.prefix, hdl); console.log(sc + ' at ' + N + 'x: ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail(sc + ' at ' + N + 'x does not match the JS:\n' + r.text.split('\n').slice(0, 25).join('\n'));
+  }
+  // planted faults, one per kind (brief part 4): each must be found, as a difference from the JS or (the refresh) as a late read or a gap over the line
+  const PLANTS = N === 2 ? [['PLANT_SPD_WNOP', 'contend', 'w = 8d: the start phase p not subtracted (kind stop)'], ['PLANT_SPD_IRQPH', 'f10-loop', 'ts_irq counting phase-6 events, not ticks (kind int)']]
+    : [['PLANT_SPD_T2READ', 'f10-loop', 'the fast read started at T2 (kind din: the stale byte)'], ['PLANT_SPD_SLOT1X', 'f10-refresh', 'refresh on the 1x slot at speed (kind din or a late count)']];
+  for (const [pl, sc, what] of PLANTS) {
+    if (process.env.F10_SC || G !== 'plants') break;
+    const pb = await buildBoardMachine({ ram: 'sdram', plant: pl }), js = traceCached(sc + '@' + N, 2, { stops: 'after', ticks: true }), ph = RUN + pl.toLowerCase();
+    const q = spawnSync(pb.exe, [js.prefix, ph, ...(sc === 'contend' ? ['--replay', 'int'] : []), '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', ...(sc === 'boot-leap' ? ['--map', 3, '--bank2', leapImg] : ['--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1]), '--speed', N], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    let found = q.status !== 0, how = 'the bench refused it (exit ' + q.status + ')';
+    if (!found) { const rf = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(q.stdout); const r = compare(js.prefix, ph); if (exitCodeOf(r) !== 0) { found = true; how = 'kind ' + (r.kind ?? '?') + ' at row ' + r.row; } else if (rf && (+rf[2] > 0 || +rf[1] >= 1757)) { found = true; how = 'late_cnt ' + rf[2] + ', gap_max ' + rf[1]; } }
+    console.log('planted ' + pl + ' (' + what + ') at ' + N + 'x on ' + sc + ': ' + (found ? 'found, ' + how : 'NOT FOUND')); if (!found) fail('planted ' + pl + ' not found');
+  }
+  if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
+  console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
+}
 if (!['fit', 'speed', 'ticks', 'hdl-ticks'].includes(part)) { console.log('part ' + part + ' is not built yet'); process.exit(77); }
 console.log((failed ? 'FAILED (' + failed + ')' : 'PASS') + ' ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
 process.exit(failed ? 1 : 0);

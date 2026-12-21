@@ -9,7 +9,7 @@
 module ts_irq (
   input  clk, input tick, input rst,
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
-  input  ff6, input intack_n,
+  input  ff6, input intack_n, input ack_take,       // ack_take: the tick before the clock enable that ends a T-state (c_take): the acknowledge drops the request there, so the row of the CE tick has it down (JS: the request ends at the acknowledge's first T-state, 1x: tick t0 + 7)
   input  pause, input straddle_clr,                // F9 (F-83): pause: a DMA go's stall window (JS: those ticks do not count toward the request's 256); straddle_clr: the first opcode fetch of an instruction. Tie 0: stock
   output int_n
 `ifdef TRACE_BENCH
@@ -27,8 +27,13 @@ module ts_irq (
     else if (tick) begin
       if (straddle_clr) straddle <= 1'b0;
       if (set_point) begin req <= !ff6; cnt <= 8'd0; straddle <= !ff6; end
-      else if (!intack_n) req <= 1'b0;
-      else if (req && !skip) begin cnt <= cnt + 8'd1; if (cnt == 8'd255) req <= 1'b0; end
+      else if (!intack_n && ack_take) req <= 1'b0;
+      `ifdef PLANT_SPD_IRQPH
+      else if (req && !skip && ph == 3'd6) begin                       // planted fault (bench only): counting phase-6 events, not ticks
+`else
+      else if (req && !skip) begin
+`endif
+         cnt <= cnt + 8'd1; if (cnt == 8'd255) req <= 1'b0; end
     end
   end
   assign int_n = !req;
