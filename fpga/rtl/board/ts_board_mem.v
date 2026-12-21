@@ -9,7 +9,7 @@
 module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,                                      // F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
-  input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata,
+  input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [7:0] ext_fq, output ext_fsel,
   input boot_open, input home_sd, input ex_sd,                                                       // F7 (F-59, F-62): the boot ROM, and the ROM map (HOME and EXROM from bank 2)
   input ext_ov, input [20:0] ov_addr,                                                                // F8 (F-75, 4.3): this read is the command bank over slot 1: a bank-2 read at ov_addr = {page 8 + cmd, a[12:0]}
   input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,                                              // a bank-2 write from the boot ports or the serial image
@@ -22,7 +22,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   , input plant_en, input [22:0] plant_addr
 `endif
 );
-  wire [7:0] rom_q, ram_q, boot_q; reg sel_ram = 1'b0, sel_boot = 1'b0;
+  wire [7:0] rom_q, ram_q, boot_q, fast_q; wire fast4; reg sel_ram = 1'b0, sel_boot = 1'b0;
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
   wire m3 = ext_addr[22:21] == 2'b11;                                                                 // F9 (F-82): added or system RAM, SDRAM bank 3, byte ext_addr[20:0]; the old codes below mean nothing then
   wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !m3;
@@ -54,6 +54,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   wire [7:0] flip = 8'd0;
 `endif
   assign ext_rdata = (sel_ram ? ram_q : sel_boot ? boot_q : rom_q) ^ flip;
+  assign ext_fq = fast_q ^ flip; assign ext_fsel = fast4 && sel_ram;      // F-119: the 4x byte for the last multiplexer of the CPU's data bus (ts_machine fq_on); both 0 with the block RAM RAM
 `ifdef RAM_BRAM
   // 32K bytes in block RAM (16 of the GW2A-18's 2K x 9): written at the tick of ext_wr, read at the edge that ends the tick of ext_rd
   reg [7:0] bram [0:32767]; reg [7:0] bq;
@@ -61,13 +62,13 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
     if (ext_wr && ext_addr[16] && !m3) bram[ext_addr[14:0]] <= ext_wdata;
     if (ext_rd && ext_addr[16] && !m3) bq <= bram[ext_addr[14:0]];
   end
-  assign ram_q = bq;
+  assign ram_q = bq; assign fast_q = 8'd0; assign fast4 = 1'b0;
   assign d_q = 32'd0; assign d_ok = 1'b0; assign slot_want = 1'b0;
   assign t_done = 1'b0; assign t_q = 8'd0; assign ready_m = 1'b1; assign cnt_rd = 32'd0; assign cnt_wr = 32'd0; assign cnt_ref = 32'd0; assign gap_max = 16'd0; assign late_cnt = 16'd0;
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;
   assign cs_n = 1'b1; assign ras_n = 1'b1; assign cas_n = 1'b1; assign we_n = 1'b1; assign a = 11'd0; assign ba = 2'd0; assign dqm = 4'd0; assign dq_o = 32'd0; assign dq_oen = {32{1'b1}};
 `else
-  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
+  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

@@ -159,7 +159,7 @@ if (part === 'core-2x' || part === 'core-4x') {
   }
   // planted faults, one per kind (brief part 4): each must be found, as a difference from the JS or (the refresh) as a late read or a gap over the line
   const PLANTS = N === 2 ? [['PLANT_SPD_WNOP', 'contend', 'w = 8d: the start phase p not subtracted (kind stop)'], ['PLANT_SPD_IRQPH', 'f10-loop', 'ts_irq counting phase-6 events, not ticks (kind int)']]
-    : [['PLANT_SPD_T2READ', 'f10-loop', 'the fast read started at T2 (kind din: the stale byte)'], ['PLANT_SPD_SLOT1X', 'f10-refresh', 'refresh on the 1x slot at speed (kind din or a late count)']];
+    : [['PLANT_SPD_T2READ', 'f10-loop', 'the fast read started at T2 (kind din: the stale byte)'], ['PLANT_SPD_SLOT1X', 'f10-refresh', 'refresh on the 1x slot at speed (kind din or a late count)']];      // PLANT_SPD_FQPAT (ts_machine.v) is not listed: no F9/F8 scenario reads a patched ROM place from the SDRAM (the ROM is in block RAM, ext_fsel 0), fpga/stuck/F10-3.md
   for (const [pl, sc, what] of PLANTS) {
     if (process.env.F10_SC || G !== 'plants') break;
     const pb = await buildBoardMachine({ ram: 'sdram', plant: pl }), js = traceCached(sc + '@' + N, 2, { stops: 'after', ticks: true }), ph = RUN + pl.toLowerCase();

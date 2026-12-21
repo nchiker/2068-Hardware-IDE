@@ -13,7 +13,7 @@ module ts_mem (
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8,   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
-  output [7:0] mem_byte,
+  output [7:0] mem_byte, output ext_pick,                  // F-119: 1 when mem_byte is the outside read's byte (not the display RAM, the DOCK, a missing bank or a missing slot)
   output tag,                                             // F10 (F-95): the address is in a slow-door range of the HOME ROM or the EXROM shown here (core/slow-door.js; by address, whatever the patch mux says)
   output ext_ov,                                          // F8: this outside read is the overlay's (the board makes it a bank-2 read of page 8 + cmd)
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
@@ -71,5 +71,6 @@ module ts_mem (
   end
   initial begin dump_q = 8'd0; dump_ack = 1'b0; end
   assign dp_q = disp_q;
+  assign ext_pick = !is_disp && !(is_dock || (is_ov && ov_open) || (is_map && map_nomem));
   assign mem_byte = is_disp ? disp_q : (is_dock || (is_ov && ov_open) || (is_map && map_nomem)) ? 8'hFF : ext_rdata;
 endmodule

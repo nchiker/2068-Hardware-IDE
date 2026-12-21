@@ -15,7 +15,7 @@ module report_top #(parameter GATE=27000, LOW=1000, CLO=28196, CHI=28252, DEB=54
     .lost_a(lost_a), .lost_b(lost_b), .now_a(now_a), .now_b(now_b), .resets(resets), .secs(secs), .chk_pulse(chk_pulse), .mrst_s(mrst_s));
   reg [2:0] ph = 3'd7; always @(posedge clk_mach) ph <= mrst_in ? 3'd7 : ph + 3'd1;
   wire dump_req, dump_ack; wire [13:0] dump_addr; wire [7:0] dump_q;
-  ts_mem u_mem(.clk(clk_mach), .tick(1'b1), .ph(ph), .rd_ev(1'b0), .wr_ev(1'b0), .tag(), .a(16'd0), .dout(8'd0), .mreq_n(1'b1), .rd_n(1'b1), .wr_n(1'b1), .f4(8'd0), .exrom(1'b0), .ov_on(1'b0), .ov_open(1'b0), .map_on(1'b0), .map_nomem(1'b0), .map_prot(1'b0), .map_b8(8'd0), .mem_byte(), .ext_addr(), .ext_rd(), .ext_wr(), .ext_wdata(),
+  ts_mem u_mem(.clk(clk_mach), .tick(1'b1), .ph(ph), .rd_ev(1'b0), .wr_ev(1'b0), .tag(), .a(16'd0), .dout(8'd0), .mreq_n(1'b1), .rd_n(1'b1), .wr_n(1'b1), .f4(8'd0), .exrom(1'b0), .ov_on(1'b0), .ov_open(1'b0), .map_on(1'b0), .map_nomem(1'b0), .map_prot(1'b0), .map_b8(8'd0), .mem_byte(), .ext_pick(), .ext_addr(), .ext_rd(), .ext_wr(), .ext_wdata(),
     .ext_rdata(8'd0), .vid_addr(14'd0), .vid_q(), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
   ts_readback #(.DIV(DIV), .GIT(GIT)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b),
     .lost_a(lost_a), .lost_b(lost_b), .run(run), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip),

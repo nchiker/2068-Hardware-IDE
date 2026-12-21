@@ -4,7 +4,7 @@
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
 module ts_machine (
   input  clk, input tick, input rst,
-  output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
+  output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [7:0] ext_fq, input ext_fsel,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c,
   output frame_start,                      // high in the tick at video T 0, phase 0
@@ -52,7 +52,7 @@ module ts_machine (
   wire mreq_n, iorq_n, rd_n, wr_n, m1_n, rfsh_n, halt_n, intack_n;
   wire [2:0] ph; wire [7:0] lt; wire [8:0] line;
   wire row_new, prev_io, cen_sched, io_wr_start, fetch_clr, rd_ev, wr_ev;
-  wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire [2:0] border; wire [13:0] vid_addr;
+  wire [7:0] f4, ff, port_byte, mem_byte, vid_q; wire ext_pick; wire [2:0] border; wire [13:0] vid_addr;
   wire exrom = ff[7];
 
   // F9: the memory part. The row's chunk is looked up at a[15:13] on every row but an IORQ row (there at the pair's register: the register read).
@@ -110,7 +110,7 @@ module ts_machine (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
@@ -140,7 +140,14 @@ module ts_machine (
 `else
   wire [7:0] mem_pat = pat_hit ? (pd[1] ? pat_tgt[15:8] : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;
 `endif
-  wire [7:0] di_hdl = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
+  // F-119 (F10-2): the 4x byte (ext_fq, the SDRAM port's rd_q) enters the CPU's data bus at the last multiplexer; every select is machine-domain and settled since T1. Same value as the old chain on every tick.
+  wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
+`ifdef PLANT_SPD_FQPAT
+  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
+`else
+  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && ext_pick;
+`endif
+  wire [7:0] di_hdl = fq_on ? ext_fq : di_slow;
   assign di_take = di_hdl; assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
   // F10 (F-97): at 1x a read starts in the first tick of the RD row (rd2, as F4); above 1x in the first tick of T1 (fast_t1: T80's cycle kind, patch 0003: 11 fetch, 01 read), any region; the doors' events start there too.
