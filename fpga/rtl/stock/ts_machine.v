@@ -20,7 +20,7 @@ module ts_machine #(parameter TOP = 2) (
   // F8 (F-74 to F-76, F8_BRIEF.md 4.1): the gateway's hooks. Inputs: gw_on (the pair and the doors exist), ov_on/ov_open (the command bank over slot 1, effective for this row), pat_on/pat_at/pat_tgt (the three bytes "JP target" over
   // pat_at); outputs: the events the doors use (one tick each, at phase 0 or 6 of a non-stop row), the byte the CPU takes, ext_ov, io_t1 and the I/O read strobes. Tie every input 0 and ignore the outputs: the machine is exactly F7's.
   input gw_on, input ov_on, input ov_open, input pat_on, input [15:0] pat_at, input [15:0] pat_tgt,
-  output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o,
+  output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output dt_late, output [7:0] dt_fq, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o,
   // F9 (F-82, F9_BRIEF.md 2.2): the memory part. mem_on: it exists (the F8 benches tie 0: every slot stays stock, the machine is F8's); mem_sel: the pair's register number; mem_clr: the start-up door (the machine's reset clears it too).
   // Outputs: the register read (mem_hit: sel is a mapper register), st0/st1 (slots 0 and 1 are stock: the doors' homeIn).
   input  mem_on, input [7:0] mem_sel, input mem_clr, output [7:0] mem_q, output mem_hit, output st0, output st1,
@@ -148,22 +148,28 @@ module ts_machine #(parameter TOP = 2) (
 `endif
   // F-119 (F10-2): the 4x byte (ext_fq, the SDRAM port's rd_q) enters the CPU's data bus at the last multiplexer; every select is machine-domain and settled since T1. Same value as the old chain on every tick.
   wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
-  wire [7:0] di_hdl;
+  // 4X-1 (the 4x timing change the owner asked for): each reader of the late byte has an entry of its own, so no shared multiplexer is pulled between T80, the snoop and the doors:
+  // di_hdl (T80's data input) and di_snp (the I/O-T1 snoop and the prefix decode) are two copies of the same multiplexer; the doors get the three parts (di_take the machine-domain byte, dt_fq the late
+  // byte itself, dt_late which one is taken) and choose behind their own registers (ts_doors). Every value is the same as F-119's di_hdl on every tick at every speed.
+  wire [7:0] di_hdl, di_snp;
   generate if (TOP >= 2) begin : g_fq      // F-160: below 4x the late byte has no multiplexer (ext_fq, ext_fsel unused)
 `ifdef PLANT_SPD_FQPAT
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
 `else
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && ext_pick;
 `endif
-  assign di_hdl = fq_on ? ext_fq : di_slow;
-  end else begin : g_nofq
-    assign di_hdl = di_slow;
-  end endgenerate
+  wire [7:0] m_cpu /* synthesis syn_keep=1 */ = fq_on ? ext_fq : di_slow;
+  wire [7:0] m_snp /* synthesis syn_keep=1 */ = fq_on ? ext_fq : di_slow;
+  assign di_hdl = m_cpu; assign di_snp = m_snp; assign dt_fq = ext_fq;
 `ifdef PLANT_SPD_DCAP
-  assign di_take = di_slow;                                              // planted fault (bench only): the doors take the stale SDRAM byte at 4x
+  assign dt_late = 1'b0;                                                 // planted fault (bench only): the doors take the stale SDRAM byte at 4x
 `else
-  assign di_take = di_hdl;
+  assign dt_late = fq_on;
 `endif
+  end else begin : g_nofq
+    assign di_hdl = di_slow; assign di_snp = di_slow; assign dt_fq = 8'd0; assign dt_late = 1'b0;
+  end endgenerate
+  assign di_take = di_slow;
   assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
   // F10 (F-97): at 1x a read starts in the first tick of the RD row (rd2, as F4); above 1x in the first tick of T1 (fast_t1: T80's cycle kind, patch 0003: 11 fetch, 01 read), any region; the doors' events start there too.
@@ -201,17 +207,17 @@ module ts_machine #(parameter TOP = 2) (
   reg ed = 1'b0, cb = 1'b0, xy = 1'b0; reg [1:0] cnt = 2'd0; reg [1:0] need;
   always @* begin
     need = 2'd0;
-    if (!ed && !cb && (di_hdl == 8'hD3 || di_hdl == 8'hDB)) need = 2'd2;
-    else if (ed && (di_hdl & 8'hC6) == 8'h40) need = 2'd1;
-    else if (ed && (di_hdl & 8'hE7) == 8'hA2) need = 2'd2;
-    else if (ed && (di_hdl & 8'hE7) == 8'hA3) need = 2'd3;
+    if (!ed && !cb && (di_snp == 8'hD3 || di_snp == 8'hDB)) need = 2'd2;
+    else if (ed && (di_snp & 8'hC6) == 8'h40) need = 2'd1;
+    else if (ed && (di_snp & 8'hE7) == 8'hA2) need = 2'd2;
+    else if (ed && (di_snp & 8'hE7) == 8'hA3) need = 2'd3;
   end
   always @(posedge clk) begin
     if (rst || intack) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
     else if (fetch_take) begin
       if (!halt_n) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
-      else begin cnt <= need; ed <= (di_hdl == 8'hED) && !ed && !cb; cb <= (di_hdl == 8'hCB) && !ed && !cb && `XYTERM;       // I1: the CB of DD CB d op / FD CB d op is followed by two reads without M1, so cb must not stay set
-        xy <= (di_hdl == 8'hDD || di_hdl == 8'hFD) && !ed && !cb; end
+      else begin cnt <= need; ed <= (di_snp == 8'hED) && !ed && !cb; cb <= (di_snp == 8'hCB) && !ed && !cb && `XYTERM;       // I1: the CB of DD CB d op / FD CB d op is followed by two reads without M1, so cb must not stay set
+        xy <= (di_snp == 8'hDD || di_snp == 8'hFD) && !ed && !cb; end
     end else if (c_last && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
   end
   assign io_t1 = elig && cnt == 2'd1;
@@ -225,7 +231,7 @@ module ts_machine #(parameter TOP = 2) (
 `endif
   // F9 (F-83): the first opcode fetch of an instruction clears the irq's straddle flag. pfx: 0 = the next fetch starts an instruction, 1 = after ED or CB (the operation byte), 2 = after DD or FD (a prefix chain or the opcode)
   reg [1:0] pfx = 2'd0;
-  wire [7:0] fb = di_hdl;
+  wire [7:0] fb = di_snp;
   wire is_edcb = fb == 8'hED || fb == 8'hCB, is_xy = fb == 8'hDD || fb == 8'hFD;
   assign fetch_clr = fetch_take && pfx == 2'd0;
   always @(posedge clk) if (rst) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);

@@ -3,7 +3,7 @@
 module ts_gateway (
   input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
   // from ts_machine
-  input  [15:0] a, input [7:0] f4, input ff7, input fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
+  input  [15:0] a, input [7:0] f4, input ff7, input fetch_go, input read_go, input read_take, input intack, input [7:0] di_take, input dt_late, input [7:0] dt_fq,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input st0, input st1, input dma_go, input [2:0] ph, input tick, input [1:0] spd_base, input [1:0] ceil,       // F9: the memory part (the machine's ts_mapper: register read, flags) and whether the DMA is built ($04)
   // to ts_machine and the memory
@@ -25,7 +25,7 @@ module ts_gateway (
     .q(dma_q), .hit(dma_hit), .n_go(r_dma_n), .left_o(r_dma_left), .err_o(r_dma_err), .busy(dma_busy), .ghv(dma_ghv), .gn(dma_gn),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .fast(eff != 2'd0), .d_busy(d_busy), .d_mode(d_mode), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(mv_late), .mv_bad(mv_bad));
   ts_doors u_doors (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .ex_sd(ex_sd), .a(a), .f4(f4), .exrom(ff7),
-    .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .st0(st0), .st1(st1),
+    .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .dt_late(dt_late), .dt_fq(dt_fq), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .st0(st0), .st1(st1),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
     .pat_on(pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .ent(r_ent));
   assign ov_page = cmd_eff + 8'd8;                         // the bank-2 page of command bank n (F-62); cmd_eff < 248 when the bank exists, else ov_open and the page is not used
