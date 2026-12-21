@@ -73,7 +73,8 @@ module ts_machine #(parameter TOP = 2) (
   // F10 (F-95): the CPU's T-state strobes replace the video phase for every CPU-side event (ts_speed); the video side keeps ph. With the ceiling at 1x: c_first = phase 0, c_take = phase 6, c_last = phase 7 of every non-stop row.
   wire c_first, c_take, c_last, spd_al, tag, t1o, dma_pause; wire [1:0] eff, cyc1, spd_set;
   wire spd_wr = gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'h08;             // a write of $08 through the pair: acts from R2 (JS: portCycle pass(1), then the write)
-  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .t1(t1o), .cyc1(cyc1), .tag(tag), .ph(ph), .ce(cen_sched),
+  wire tag_s;                                         // the slow door's tag (below, after pat_hit)
+  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
     .c_first(c_first), .c_take(c_take), .c_last(c_last), .eff(eff), .base(spd_base), .setting(spd_set), .al(spd_al), .slow_entry(spd_ent), .slow_q(spd_slow)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_ph(pl_ph)
@@ -135,6 +136,11 @@ module ts_machine #(parameter TOP = 2) (
   // F8: the patch (a memory read in pat_at .. pat_at + 2 gets $C3, the target's low byte, its high byte, whatever is paged there; none of the places crosses a 256-byte page)
   wire [7:0] pd = a[7:0] - pat_at[7:0];
   wire pat_hit = pat_on && mem_rd && a[15:8] == pat_at[15:8] && pd[7:2] == 6'd0 && pd[1:0] != 2'd3;
+`ifdef PLANT_SPD_TAGPAT
+  assign tag_s = tag && !pat_hit;                     // planted fault (bench only): the tag cleared where the door's patch shows
+`else
+  assign tag_s = tag;
+`endif
 `ifdef PLANT_GW_PATCH3
   wire [7:0] mem_pat = pat_hit ? (pd[1] ? (pat_tgt[15:8] ^ 8'h01) : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;       // planted fault (bench only): the patch's third byte is wrong
 `else

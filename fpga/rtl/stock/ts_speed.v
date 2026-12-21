@@ -34,8 +34,21 @@ module ts_speed #(parameter TOP = 2)(
   wire [1:0] cl = (ceil > TOPL) ? TOPL : ceil;
   wire fetch1 = first && t1 && cyc1 == 2'b11;
   wire tape_n = fetch1 ? tape : tape_s;
-  wire [1:0] wc = (wv[7:2] != 6'd0 || wv[1:0] == 2'd3) ? 2'd3 : wv[1:0];          // SPEEDS[min(v, 3)]
-  wire [1:0] set_n = startup ? cl : wr08 ? wc : set_r;
+`ifdef PLANT_SPD_08R3
+  reg wr_p = 1'b0; reg [7:0] wv_p = 8'd0;                                          // planted fault (bench only): the $08 write acts from R3 (the first tick of the next T-state), not from R2
+  always @(posedge clk) begin if (wr08) begin wr_p <= 1'b1; wv_p <= wv; end else if (wr_p && tick && first) wr_p <= 1'b0; end
+  wire wr08_i = wr_p && first; wire [7:0] wv_i = wv_p;
+`else
+  wire wr08_i = wr08; wire [7:0] wv_i = wv;
+`endif
+  wire [1:0] wc = (wv_i[7:2] != 6'd0 || wv_i[1:0] == 2'd3) ? 2'd3 : wv_i[1:0];       // SPEEDS[min(v, 3)]
+`ifdef PLANT_SPD_STARTLATE
+  reg startup_q = 1'b0; always @(posedge clk) startup_q <= startup;                // planted fault (bench only): the start-up door's setting registered, acting one tick late
+  wire startup_i = startup_q;
+`else
+  wire startup_i = startup;
+`endif
+  wire [1:0] set_n = startup_i ? cl : wr08_i ? wc : set_r;
 `ifdef PLANT_SPD_NOCLAMP
   wire [1:0] sm = set_n;                                                          // planted fault (bench only): the ceiling clamp left out of the setting
 `else
@@ -46,7 +59,12 @@ module ts_speed #(parameter TOP = 2)(
   wire slow_n = fetch1 ? (gate && tag) : (gate ? slow_q : 1'b0);
   wire [1:0] e = (gate && slow_n) ? 2'd0 : base;
   wire entry = (e == 2'd0) && (eff_r != 2'd0);
-  wire [3:0] lm1 = (e == 2'd0) ? (entry ? 4'd7 + {1'b0, (3'd0 - ph)} : 4'd7) : (e == 2'd1) ? 4'd3 : (e == 2'd2) ? 4'd1 : 4'd0;
+`ifdef PLANT_SPD_NOAL
+  wire [3:0] ent_l = 4'd7;                                                        // planted fault (bench only): no 1x-entry alignment, the T-state is 8 ticks whatever the phase
+`else
+  wire [3:0] ent_l = 4'd7 + {1'b0, (3'd0 - ph)};
+`endif
+  wire [3:0] lm1 = (e == 2'd0) ? (entry ? ent_l : 4'd7) : (e == 2'd1) ? 4'd3 : (e == 2'd2) ? 4'd1 : 4'd0;
 `ifdef PLANT_SPD_CTR
   wire [3:0] ctr_e = first ? lm1 + 4'd1 : ctr;                                    // planted fault (bench only): ctr loaded with L instead of L - 1 (every T-state one tick long)
 `else

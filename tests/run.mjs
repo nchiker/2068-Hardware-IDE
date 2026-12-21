@@ -306,6 +306,10 @@ const TESTS = {
   'fpga-f10-speed': test(['tests/fpga-f10-fit.mjs', 'tests/fpga-f10-speed.mjs', 'tests/fpga-f9-fit.mjs', 'tests/fpga-spd.mjs', 'core', 'roms/commands.bin'], ['speed'], 'fpga-spd'),
   'fpga-trace-ticks': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['ticks'], 'fpga-spd'),
   'fpga-trace-ticks-hdl': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['hdl-ticks'], 'fpga-spd'),
+  'fpga-spd-slow-2x': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'slow'], 'fpga-spd'),      // part 5: the slow door's loops, $08 and the 1x entry at 2x and 4x (typed, 60 to 90 frames: minutes)
+  'fpga-spd-slow-4x': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'slow'], 'fpga-spd'),
+  'fpga-spd-slow-plants-2x': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'slowplants'], 'fpga-spd'),
+  'fpga-spd-slow-plants-4x': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'slowplants'], 'fpga-spd'),
   'fpga-spd-top1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['top1'], 'fpga-spd'),      // F-160: the board's top (TOP 1) at 2x and a 4x request
   'fpga-spd-cyc1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches'], ['cyc1'], 'fpga-spd'),      // part 3
   'fpga-spd-core-2x': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'a'], 'fpga-spd'), 'fpga-spd-core-2x-f9': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'b'], 'fpga-spd'), 'fpga-spd-core-2x-plants': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'plants'], 'fpga-spd'),      // part 4

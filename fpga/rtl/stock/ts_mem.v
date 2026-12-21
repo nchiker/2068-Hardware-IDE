@@ -35,7 +35,12 @@ module ts_mem (
   wire [16:0] ext_old = is_ov ? {4'b0100, a[12:0]} : is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
   // the slow door's ranges (V core/slow-door.js: HOME_RANGES, EX_RANGES): constant compares on the address, with the shown-image flags
   wire [13:0] ah = a[13:0]; wire [12:0] ax = a[12:0];
-  assign tag = (is_home && ((ah >= 14'h03F3 && ah <= 14'h0435) || (ah >= 14'h0354 && ah <= 14'h0358) || (ah >= 14'h09ED && ah <= 14'h09F1)))
+`ifdef PLANT_SPD_TAG435
+  wire [13:0] tag_end = 14'h0434;                             // planted fault (bench only): the tagged RET at $0435 is left out of the range
+`else
+  wire [13:0] tag_end = 14'h0435;
+`endif
+  assign tag = (is_home && ((ah >= 14'h03F3 && ah <= tag_end) || (ah >= 14'h0354 && ah <= 14'h0358) || (ah >= 14'h09ED && ah <= 14'h09F1)))
             || (is_ex && ((ax >= 13'h0068 && ax <= 13'h01AA) || (ax >= 13'h08B0 && ax <= 13'h08B4)));
   assign ext_addr = is_map ? {2'b11, map_b8, a[12:0]} : {6'b000000, ext_old};
   assign ext_ov = is_ov && !ov_open;

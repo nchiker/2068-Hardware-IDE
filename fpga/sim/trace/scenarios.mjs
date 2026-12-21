@@ -559,6 +559,13 @@ export const F9_DOORS = {
   // a copy that overlaps upwards (the target above the source) must run from the top down: the plant NODOWN runs it from the bottom and smears the first byte
   dmaovl: { lines: ['10 {FOR} i=40000 {TO} 40019: {POKE} i,i-39990: {NEXT} i', '20 *DMA 255,40000,255,40001,20'], frames: 90 },
   fetch: { lines: ['10 {LET} a$="HELLO FROM THE F9 STORE"', '20 *STORE 0,40,a$', '30 {LET} b$="....................."', '40 *FETCH 0,40,b$', '50 {PRINT} b$'], frames: 100 },
+  // F10 part 5 (the slow door's loops, run at 2x and 4x against the JS tick trace): BEEP (PARP, tagged bytes), PAUSE (the key-wait loop), a held DELETE (the $0354 loop), SAVE (the MIC edges at 1x times)
+  beep: { lines: ['10 {BEEP} .01,0'], frames: 70 },
+  pause: { lines: ['10 {PAUSE} 3'], frames: 70 },
+  delete: { edit: '{PRINT} "ABCDEFGHIJKLMNOP"', frames: 60, hold: { keys: ['CS', '0'], from: 4, frames: 24 } },
+  newdoor: { lines: ['10 {OUT} 39,8: {OUT} 47,0', '20 {NEW}'], frames: 70 },
+  tapec: { lines: ['10 {SAVE} "c:a"'], frames: 80 },
+  save: { lines: ['10 {SAVE} "x"'], frames: 90, after: [{ keys: ['ENTER'], at: 20 }] },
 };
 function gwDoorSetup(id, f9 = false) {
   const d = (f9 ? F9_DOORS : GW_DOORS)[id]; if (!d) throw new Error('no door scenario ' + id);
@@ -578,7 +585,9 @@ function gwDoorSetup(id, f9 = false) {
   if (m.cpu.state.halted) throw new Error('gw-door:' + id + ': the CPU is halted at the start of the trace');
   const run = d.edit ? [['ENTER']] : [['R'], ['ENTER']];                    // ENTER (the typed command), or RUN and ENTER
   const events = new Map(); let f = 2;
-  for (const keys of run) { const data = new Array(8).fill(0x1F); for (const n of keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + GWD_DOWN, new Array(8).fill(0x1F)); f += GWD_DOWN + GWD_UP + 2; }
+  if (d.hold) { const data = new Array(8).fill(0x1F); for (const n of d.hold.keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } for (let i = 0; i < d.hold.frames; i++) events.set(d.hold.from + i, data); events.set(d.hold.from + d.hold.frames, new Array(8).fill(0x1F)); }
+  for (const a of d.after ?? []) { const data = new Array(8).fill(0x1F); for (const n of a.keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(a.at, data); events.set(a.at + GWD_DOWN, new Array(8).fill(0x1F)); }
+  for (const keys of d.hold ? [] : run) { const data = new Array(8).fill(0x1F); for (const n of keys) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + GWD_DOWN, new Array(8).fill(0x1F)); f += GWD_DOWN + GWD_UP + 2; }
   registerScenario((f9 ? 'f9-door:' : 'gw-door:') + id, { fresh: false, irq: false, inputs: (frame) => (events.has(frame) ? [{ kind: 'keys', data: events.get(frame) }] : []) });
   return m;
 }
