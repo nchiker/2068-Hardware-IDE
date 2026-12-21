@@ -114,3 +114,37 @@ Yes: put the LeapNext commands (Engine 2 M4: commands 10, $81, $80, 11) and the 
 ## Owner answer, 2026-12-21: F10 question 1, "yes, do the fix"
 
 The owner answered in a live message: **"yes, do the fix"**, that is, try the doors fix once (the doors keep the raw memory byte and decode it a moment later, `fpga/F10_FABLE_REVIEW.md` 1.3) to bring exact 4x back on the board. Recorded as F-162 in `fpga/DECISIONS.md`: one try, three builds at top 4x. Pass: the board's top becomes 4x. Fail: the board stays at 2x as now, with no second try, and 4x and 8x go to the later replan with the owner told. It runs in F10 after the builder's part 6, before part 7.
+
+## F10 question 2 (4x fix and the cell line)
+
+**The question (yes or no):** raise F10's cell line from 11,970 to **12,150** so the board ships at **4x**, after Fable's small timing remedy and three passing builds on the merged tree? **No** means the board stays at 2x and the 4x branch waits for a later step.
+
+### Opus advice, 4x and the cell line (2026-12-21, fresh Opus, read only)
+
+Marks: V measured, C calculated from V, E estimate, I inference.
+
+**Recommendation: yes.** Raise the line to 12,150, take Fable's remedy first, merge after F10 closes and before the connected stage's C4, and keep 8x on the table as its own step after the connected stage's fit build (C6).
+
+**1. The line.** F-160 set 11,970 expecting the simpler doors fix (about +632 over F9, E). Fable's working fix costs more: 11,940 at 4x against 11,626 at 2x on the same base, about **+314 cells for 4x** (C from V medians). Parts 7 and 8 added about +127 at 2x (11,626 to 11,753, C), so the merged tree should land near **12,060 to 12,070** (E), about 100 over the line. Build noise is about 90 cells a build, and Fable's three stamps spread 377 (V). So a line at 12,100 could stop the step on noise alone. **12,150** (F10 +880 over F9's 11,270) covers the estimate plus one build's noise and stays 350 under the 12,500 ceiling. A merged median over 12,150 still stops for you.
+
+**2. What 4x and 8x buy, and what they cost on the fit question.**
+- **4x:** exact 4x, no waits, the same as the simulator, with no recorded difference. Cost about 314 cells (C) and about 1.5 to 1.9 points of slices (E, at 0.49 to 0.62 slices a cell). The three stamps were at 75.8 to 77.4% of slices (V), under 80%.
+- **8x (part 9):** about 5.5x stock in typical code, with 2 waits on each read (I). Limit 150 cells, estimate 35 to 110 (E, F-107). It runs on the same read path, so it is only possible if 4x ships.
+- **The connected stage (SCLD 2), restated on F10's end figure instead of part 3's 11,484:** at 2x about **14,850 cells, 83 to 87% of slices** (C/E); with 4x about **15,165, 85 to 89%** (E); with 4x and 8x about **15,315, 85 to 90%** (E). NextNano is 14,363 cells at 85% (V).
+- **Grades:** grade A (at most 12,500 cells, 80% of slices) is already out of reach at 2x. All three cases sit in grade B (fits the chip, over the ceiling), which is the expected grade either way. Grade C becomes likely near 95% of slices (F-156, I). 4x uses about a quarter of the room left at the top of the range (1.9 of about 7.6 points, E). That is real but small; the engine and the stage's own parts decide the board, not 4x.
+- **Bigger board:** 4x makes a Tang Console 60K at most slightly more likely (about 314 of the 15,000 or so cells, E). It can also be undone: `TOP` is one line in `ts_top.v`, the 2x form stays built and tested (`fpga-spd-top1`), and F-162 (4) already says a later build that fails a 4x path drops to 2x with no strike. **Suggested rule for C6:** if the fit build fails only on 4x paths, rebuild at `TOP=1` and grade that build. A 4x path alone does not count as grade C. That way 4x can never be the thing that forces a board purchase.
+
+**3. The thin stamp (+0.074 ns).** It passes the rule (0 violations in every stamp, median +0.787, V). But the binding test is the three new builds on the merged tree, and there is **no second try**: a 4x failure there means 2x. Fable's remedy (about 3 to 6 lookup tables, E; it changes no value the machine uses, it only takes the job counter out of that chain) is cheap insurance, and Fable would build it first for 8x anyway. **Take the remedy first**, in the same rebase, tested by the one impacted run that the merge needs anyway. The remedy adds no extra test runs or builds.
+
+**4. Merge plan and order.**
+1. The F10 builder finishes the end review fixes (I1, I2, I3, M1) in `~/Projects/2068-Hardware-IDE-f10`, runs the impacted tests once, pushes; F10 closes on `main` at 2x, as it passed. Nobody touches that tree meanwhile.
+2. One builder rebases `4x-wt` onto that `main`: `ts_top.v` takes `TOP = 2`, `tests/fpga-board.mjs` takes the 4x line; Fable's section 5 remedy goes in as its own commit.
+3. One impacted run, once (`node tests/run.mjs --all --jobs N`). It must include part 7's 4x units, `fpga-spd-top1` and the boot bench at `TOP=2` (`SPEED.TXT` 4 and 8 give `$09` = 2).
+4. Three builds at `TOP=2` (own stamp, `A1B2C3D4`, `11112222`), one at a time under the heavy lock, never alongside a connected-stage build.
+5. Verdict, read as F-162 reads it: median worst setup at least 0.3 ns, 0 setup and 0 hold violations in every stamp, slices at most 80%, median cells at most 12,150. **Pass:** push, board top 4x, the F10 row at `TOP=2` and a new decision row, docs (4x timing-clean on the 20K, V; not tried on a Pi 400), one board check at 4x. **Fail:** the board stays at 2x, no further try, and 4x and 8x go to the replan.
+6. **Then the connected stage's C4**, using that row as its base. C4 to C6 edit `ts_sdram_port`, the file Fable's fix rewrites, so merging after C4 starts would mean conflicts and building the fit twice.
+7. **8x (part 9)** as its own step **after C6's grade**, with its 150 cells shown in C6's projection. If C6 is grade B, build it; if C6 is grade C, it waits for the Fable review that grade C triggers.
+
+**Time (I):** about one to two builder hours for the rebase and remedy, one impacted run, about 6 minutes for three builds. C4 starts that much later.
+
+**How to answer:** "yes" (line 12,150, remedy first, 4x) or "no" (stay at 2x).
