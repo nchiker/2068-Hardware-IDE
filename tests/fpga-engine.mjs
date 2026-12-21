@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { generate, classCounts, classify, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases, tightShapes } from '../fpga/sim/scld2/engine-seq.mjs';
+import { generate, classCounts, classify, fullRows, FULL_ROWS, REG, passRuleApplies, planted, handCases, tightShapes, m4Cases, m4PlantNames } from '../fpga/sim/scld2/engine-seq.mjs';
 import { runRef, ticksOf, writeExpected, explain } from '../fpga/sim/scld2/engine-ref.mjs';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
@@ -24,9 +24,10 @@ const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpg
 // the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
 const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
-const PLANTS2 = PLANTS;                                  // M3b: all 18, the same sequences as plant
-const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
-const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : {}, in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
+const M4KINDS = [10, 12, 13];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
+const PLANTS2 = [...PLANTS, ...m4PlantNames];             // M3b: the 18; M4-4: the eight of the letter and the questions
+const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
+const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : (E2 ? { m4: M4KINDS } : {}), in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -66,9 +67,26 @@ if (part === 'ref') {
     if (!c || c.tally !== slots || c.P !== ticksOf(slots)) fail(`${name}: tally ${c?.tally} P ${c?.P}, wanted ${slots} and ${ticksOf(slots)}`);
   });
   console.log('seven full-screen rows: tally and busy ticks as tests/engine-time.mjs');
+  // M4 (brief 6): the new kinds' sequences. The default sequences above never contain them (generate's option m4 is off); with it on, every kind occurs, P is ceil(252 * tally / 125) (runRef throws otherwise)
+  // and the tally is the slot count of the reference's own charge: a letter 8 * (4 or 2 words) * (2 with OVER), a cell question 64, a point question 1, each or 0 when nothing is drawn or asked inside the box.
+  {
+    const seq = generate(1, { m4: M4KINDS }), res = runRef(seq), cc = classCounts(seq), g = (m) => (m === 2 || m === 4 || m === 6 ? 4 : 2);
+    for (const k of ['letter', 'letter-over', 'letter-keep', 'letter-inverse', 'cell-q', 'point-q', 'cell-q-out', 'point-q-out']) if ((cc.get(k) ?? 0) < 3) fail(`class ${k} occurs only ${cc.get(k) ?? 0} times in the M4 sequence of seed 1`);
+    let n = 0, drawn = 0;
+    for (const d of seq.cmds) {
+      if (![10, 12, 13].includes(d.cmd)) continue;
+      const c = res.commands.find((x) => x.item === d.item); n++;
+      const want = d.cmd === 10 ? [0, 8 * g(d.mode) * (d.p28 & 2 ? 2 : 1)] : d.cmd === 12 ? [0, 1] : [0, 64];
+      if (!want.includes(c.tally)) fail(`M4 command at access ${d.item} (kind ${d.cmd}, mode ${d.mode}): tally ${c.tally}, expected one of ${want.join(' or ')}`); else if (c.tally) drawn++;
+    }
+    const hand = runRef(m4Cases());
+    console.log(`M4 sequence of seed 1: ${n} letters and questions (${drawn} with work), classes and tallies as the reference charges; hand cases ${hand.commands.length} commands`);
+  }
 }
 
 const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: E2 ? RTL2 : RTL, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: E2 ? ['ENGINE2', ...defines] : defines, args: E2 ? ['-CFLAGS', '-DENGINE2'] : [] });
+// at most `n` of the jobs at once (a Verilator build takes about 1 GB or more: all the plants at once ran a 15 GB machine out of memory, 2026-12-20)
+const pool = async (items, n, fn) => { let next = 0; await Promise.all(Array.from({ length: n }, async () => { while (next < items.length) await fn(items[next++]); })); };
 const runExe = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('close', (code) => res({ code, out })); });
 const prep = (dir, seq) => { const r = runRef(seq); writeExpected(r, dir); return r; };
 
@@ -93,7 +111,7 @@ if (part === 'unit' || part === 'unit2') {
   const dir2 = ROOT + OUT + 'unit2/', seq2 = generate(+(process.env.E2SEED2 ?? 2), GEN), ref2 = prep(dir2, seq2);
   const run2 = runExe(b.exe, [dir2 + 'seq.txt', dir2 + 'mem.bin', '--model', 'B', '--seed', '9', '--dump', dir2 + 'dump.bin']);
   // the hand cases (the seven full-screen rows of tests/engine-time.mjs; the mid-step review's reset colours, stop and mode-write cases), model A: no difference
-  const hands = [['full rows', fullRows(in2)], ['hand cases', handCases(in2)]].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
+  const hands = [['full rows', fullRows(in2)], ['hand cases', handCases(in2)], ...(E2 && !SUB2.kinds ? [['M4 hand cases', m4Cases()]] : [])].map(([name, s], i) => { const hd = ROOT + OUT + 'hand' + i + '/'; prep(hd, s); return [name, s, hd]; });
   const handRuns = Promise.all(hands.map(([, , hd]) => runExe(b.exe, [hd + 'seq.txt', hd + 'mem.bin', '--model', 'A', '--dump', hd + 'dump.bin'])));
   const runs = await Promise.all(['A', 'B', 'C'].map((model) => runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', '5', '--stats', '--cmds', '--dump', dir + 'dump-' + model + '.bin'])));
   (await handRuns).forEach((r, i) => { const [name, s, hd] = hands[i], bad = r.out.split('\n').find((l) => l.startsWith('FAIL'));
@@ -133,6 +151,11 @@ if (part === 'unit' || part === 'unit2') {
       const firsts = new Map();
       for (const l of lines) { const m = l.match(/^CMD \d+ cmd=(\d+) mode=(\d+) .* first=(-?\d+)/); if (!m || +m[3] < 0) continue; const k = `kind ${m[1]} mode ${m[2]}`; (firsts.get(k) ?? firsts.set(k, []).get(k)).push(+m[3]); }
       if (firsts.size) console.log('write to the first request (clocks, model A; n min median max): ' + [...firsts].sort().map(([k, v]) => { v.sort((x, y) => x - y); return `${k}: ${v.length} ${v[0]} ${v[v.length >> 1]} ${v[v.length - 1]}`; }).join('; '));
+      // M4 (F-125): letters are expected to be later than the pace (D11, printed); a fail is R > 2P + 256 (a broken loop). Questions and grabs are reported
+      { const worst = new Map(); let bad3 = 0;
+        for (const l of lines) { const m = l.match(/^CMD \d+ cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+)/); if (!m || +m[1] !== 10 || !+m[5]) continue; const k = `mode ${m[2]}`, P = +m[3], R = +m[4];
+          const e = worst.get(k) ?? { n: 0, p: P, r: 0 }; e.n++; e.r = Math.max(e.r, R); e.p = P; worst.set(k, e); if (R > 2 * P + 256) { bad3++; if (bad3 <= 5) fail(`letter: R ${R} over 2P + 256 (P ${P}, mode ${m[2]})`); } }
+        console.log('D11, letters later than the pace (model A; worst R and its P, clocks): ' + [...worst].sort().map(([k, e]) => `${k}: ${e.n} letters, R ${e.r}, P ${e.p}`).join('; ')); }
       const live = [...per.values()].reduce((a, e) => a + e.work, 0);
       const all = [...per.values()].reduce((a, e) => a + e.n, 0); console.log(`boxes with work: ${live} of ${all} commands (${Math.round(100 * live / all)}%)`);
       
@@ -151,8 +174,8 @@ if (part === 'unit' || part === 'unit2') {
 }
 if (part === 'plant' || part === 'plant2') {
   const out = [], clean = bench(E2 ? 'engine2' : 'engine'), OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/';
-  await Promise.all((E2 ? PLANTS2 : PLANTS).map(async (name) => {
-    const b = await bench((E2 ? 'engine2' : 'engine') + '-PLANT_' + name, E2 && MICRO_PLANTS.has(name) ? ['PLANT_' + name, `UCODE_HEX="out/fpga/engine2/ucode-PLANT_${name}.hex"`] : ['PLANT_' + name]);
+  await pool(E2 ? PLANTS2 : PLANTS, 2, async (name) => {
+    const b = await bench((E2 ? 'engine2' : 'engine') + '-PLANT_' + name, E2 && MICRO_PLANTS.has(name) ? ['PLANT_' + name, `UCODE_HEX="out/fpga/engine2/ucode-PLANT_${name}.hex"`, `UCODE_HEX_B="out/fpga/engine2/ucode-PLANT_${name}_b.hex"`] : ['PLANT_' + name]);
     const seq = planted(name), dir = ROOT + OUT + 'plant-' + name + '/';
     prep(dir, seq);
     const r = await runExe(b.exe, [dir + 'seq.txt', dir + 'mem.bin', '--dump', dir + 'dump.bin']);
@@ -165,7 +188,7 @@ if (part === 'plant' || part === 'plant2') {
     out.push(`planted ${name}: ` + (ok ? `found (${f})` : `NOT FOUND (wanted ${want.kind} at command ${want.cmd} item ${want.item}, got ${f ?? 'no failure'})`) + (cleanOk ? '' : '; the clean RTL fails it too'));
     if (!ok) fail(`planted fault ${name} was not found where expected`);
     if (!cleanOk) fail(`planted sequence ${name} fails on the clean RTL`);
-  }));
+  });
   // ROMPAGE (M4-2, brief 6): the select register one clock late can only be found by a program that crosses arrays: the crossing copy (r_pbases at word 1,024, fpga/sim/scld2/cross_program.mjs). The copy passes seed 1 clean.
   if (E2) {
     const X = ['UCODE_HEX="out/fpga/engine2/cross/ucode.hex"', 'UCODE_HEX_B="out/fpga/engine2/cross/ucode_b.hex"'];
@@ -208,6 +231,9 @@ if (part === 'ucasm') {
     ['RRD R0', '000002400'], ['RWRF R0', '000002800'], ['RWRR R0', '000002C00'], ['COVQ R0', '000003000'], ['LDCNT', '000003400'], ['LDFM', '000003800'], ['LDLM', '000003C00'], ['LDR', '000004000'],
     ['LDFCOL', '000004400'], ['LDREC', '000004800'], ['LDPFL', '000004C00'], ['SLOT', '000005000'], ['LDFL 0', '000005400'], ['DECN', '000005800'], ['WWR R0, 0', '000005C00'], ['ANSW R0, R0', '000006000'],
     ['MOV R0, BYTE[P14] ; ANSCLR', '00401640E'],
+    // M4-4 (F-122, F-129), by hand: act n is n << 10, K as the act uses it (LDPAT the parameter index, ANSB index | source << 4 with ROWB = 2, GWB the flags, STAT the bits); BT with a condition of 27 or more keeps K[9] and the low four bits
+    ['NOP ; LDPAT 16', '000006810'], ['NOP ; LDLC R0, R0', '000006C00'], ['WRL R0', '000007000'], ['NOP ; ANSB ROWB, 3', '000007423'], ['NOP ; GWB R0, 1', '000007801'], ['NOP ; STAT 3', '000007C03'],
+    ['NOP ; ANSB PIXEL, 1, A', '000047461'.replace('000047461', '000407461')], ['BT KEEPB, T5', '560000205'], ['BT ROWDONE, T5', '5C0000205'], ['NOP ; ANSB H.A, 2', '000407412'],
   ];
   // BT and BF keep K[9] as condition bit 4 and K[8:0] as the offset inside their own 512-word page (600 - 512 = 88 = 0x58; 700 - 512 = 188 = 0xBC; 513 - 512 = 1), by hand
   const at = (src) => assemble(HEAD + '.org 513\nP1A: NOP\n.org 600\n' + src + '\n.org 700\nP1: NOP\n.org 1023\nZ1: NOP\n').hex[600];
@@ -230,7 +256,8 @@ if (part === 'ucasm') {
     ['LABEL', 'JMP nowhere'], ['LABEL', 'x: NOP\nx: NOP'], ['SIZE', Array(1537).fill('NOP').join('\n')],
     ['CALL-DEPTH', 'CALL a\n.routine a\nCALL b\nRET\n.end\n.routine b\nCALL c\nRET\n.end\n.routine c\nCALL d\nRET\n.end\n.routine d\nRET\n.end'],
     ['RECURSION', '.routine a\nCALL a\nRET\n.end'], ['RECURSION', '.routine a\nCALL b\nRET\n.end\n.routine b\nCALL a\nRET\n.end'],
-    ['RESERVED', 'ACT 26'], ['RESERVED', 'SEQ 8, T'], ['RESERVED', 'MOV A, FUNC 7(B)'], ['RESERVED', 'BT 27, T'],
+    ['RESERVED', 'ACT 32'], ['RESERVED', 'SEQ 8, T'], ['RESERVED', 'MOV A, FUNC 7(B)'], ['RESERVED', 'BT 31, T'],
+    ['K-ACT', 'MOV A, 5 ; LDPAT 3'], ['K-ACT', 'MOV A, BYTE[P3] ; ANSB ROWB, 1'], ['NOP-ONLY', 'MOV A, B ; LDLC A, B'], ['DONE-ACT', 'ANSB ROWB, 1 ; DONE'], ['DONE-ACT', 'NOP ; LDLC A, B ; DONE'], ['DONE-MEM', 'WRL A ; DONE'], ['DONE-MEM', 'GWB A, 1 ; DONE'],
     ['REGISTER', 'MOV Q, B'], ['DISPATCH', 'JMPD T5'], ['DISPATCH', 'JMPD T600'], ['DISPATCH', 'JMPD T1100'], ['IMM', 'MOV A, 600'], ['ORG', '.org 5\nNOP\n.org 3'],
   ];
   for (const [rule, src] of bad) {

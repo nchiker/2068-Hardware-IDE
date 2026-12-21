@@ -8,6 +8,7 @@
 // high byte, 2 ROWB, 3 REC ink, 4 REC paper, 5 REC flags {0,0,0,0,FLASH,BRIGHT,0,0}, 6 and 7 zero), 30 GWB (shift one byte into GW: K[1] 0 the pixel of RF[d]'s lane in SW1, 1 RF[rb][7:0]; with K[0] the
 // word {byte, GW[31:8]} is also written at the address in RF[d]). The data unit's SW1 is the newest word read (the brief's "SW0" is the older one: a deviation, recorded in the handoff). A letter's two words
 // of a 256-colour row take their half h from CNT (LDPAT clears it, each completed WRL counts it).
+// M4-4 (F-129): ANSB sources 6 (the pixel, oldp) and 7 (that pixel is not the cell's paper) replace the two zeros; KEEPB/KEEPF are the merged BRIGHT/FLASH (latches fb, ff added at LDLC); LDLC is issued twice by a letter.
 // FPGA: 66 flops of the brief's list, 4 flag flops and a toggle; the expander and the OVER choice are 2:1 and 3:1 choices on 32 bits, the compare is 4 8-bit or 8 4-bit equalities of SW1, the final write
 // choice is a 3:1 choice on 32 bits; no RAM, no adder.
 module scld2_mc_word (
@@ -20,8 +21,13 @@ module scld2_mc_word (
   output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd,
   output keepb, output keepf, output keyhit, output rowdone
 );
-  reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, kb, kf, rtog, rv_d;
-  assign keepb = kb; assign keepf = kf;
+  reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, kb, kf, fb, ff, rtog, rv_d;
+  // M4-4 (F-129): KEEPB and KEEPF are the letter's MERGED BRIGHT and FLASH (the program has no way to read the cell's record): KEEP set takes the record's bit, else the parameter's (fb, ff)
+`ifdef PLANT_KEEP
+  assign keepb = fb; assign keepf = ff;                  // bench-only fault: BRIGHT and FLASH always from the parameter, never the record
+`else
+  assign keepb = kb ? rec[16] : fb; assign keepf = kf ? rec[17] : ff;
+`endif
   wire is_ldpat = (act == 5'd26), is_ldlc = (act == 5'd27), is_wrl = (act == 5'd28), is_ansb = (act == 5'd29), is_gwb = (act == 5'd30);
   // ---- the word compare: EQ of each pixel of SW1 against the cell's paper
   wire [7:0] papr = rec[15:8];
@@ -44,12 +50,20 @@ module scld2_mc_word (
     if (c256) begin
       for (j = 0; j < 4; j = j + 1) begin
         ex[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? link : lpap;
+`ifdef PLANT_OVER
+        ov[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? (eq8[j] ? lpap : link) : sw1[8*j +: 8];      // bench-only fault: the 3-way choice swaps ink and paper on a match
+`else
         ov[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? (eq8[j] ? link : lpap) : sw1[8*j +: 8];
+`endif
       end
     end else begin
       for (j = 0; j < 8; j = j + 1) begin
         ex[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? link[3:0] : lpap[3:0];
+`ifdef PLANT_OVER
+        ov[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? (eq4[j] ? lpap[3:0] : link[3:0]) : sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4];
+`else
         ov[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? (eq4[j] ? link[3:0] : lpap[3:0]) : sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4];
+`endif
       end
     end
   end
@@ -69,7 +83,9 @@ module scld2_mc_word (
       3'd3: src = rec[7:0];
       3'd4: src = rec[15:8];
       3'd5: src = {4'd0, rec[17], rec[16], 2'd0};
-      default: src = 8'd0;
+      3'd6: src = oldp;                          // M4-4 (F-129): the pixel of RF[d]'s lane in SW1 (the point question's colour)
+      default: src = {7'd0, c256 ? ~eq8[ra[2:1]] : ~eq4[ra[2:0]]};   // 7: that pixel is not the cell's paper
+
     endcase
   end
   assign ans_bwe = is_ansb; assign ans_bidx = k[3:0]; assign ans_bd = src;
@@ -80,10 +96,18 @@ module scld2_mc_word (
   wire [3:0] nrow256 = {~eq8[0], ~eq8[1], ~eq8[2], ~eq8[3]};
   always @(posedge clk) begin
     rv_d <= m_rvalid;
+`ifdef PLANT_LINV
+    if (is_ldpat) begin pat <= p_q; cnt <= 2'd0; end            // bench-only fault: the inverse flag is ignored
+`else
     if (is_ldpat) begin pat <= p_q ^ {8{linv}}; cnt <= 2'd0; end
+`endif
     else if (is_wrl & mcmpl) cnt <= cnt + 2'd1;
-    if (is_ldlc) begin link <= ra[7:0]; lpap <= rbv16[7:0]; linv <= ra[8]; lover <= ra[9]; kb <= ra[12]; kf <= ra[13]; end
+    if (is_ldlc) begin link <= ra[7:0]; lpap <= rbv16[7:0]; linv <= ra[8]; lover <= ra[9]; fb <= ra[10]; ff <= ra[11]; kb <= ra[12]; kf <= ra[13]; end
+`ifdef PLANT_ROWB
+    if (rv_d) begin rowb <= c256 ? {nrow256, rowb[7:4]} : nrow16; rtog <= ~rtog; end      // bench-only fault: a 256-colour row byte takes the second word's half first
+`else
     if (rv_d) begin rowb <= c256 ? {rowb[3:0], nrow256} : nrow16; rtog <= ~rtog; end
+`endif
     else if (is_ansb) rtog <= 1'b0;
     if (is_gwb & (k[0] ? mcmpl : 1'b1)) gw <= {gsrc, gw[31:8]};
   end

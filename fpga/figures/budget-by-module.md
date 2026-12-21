@@ -312,3 +312,7 @@ Alone (synthesis only): `_word` 278 LUT + 71 ALU = 349, `_data` 381 + 12 = 393, 
 - Seeds: one seed each; the default's rebuild shows about 80 cells of noise in LUTs.
 - The lean build was not loaded on the board (no board work in this task) and not run in a simulator beyond the Verilator lint of `ts_top` (it compiles with `LEAN` off in the tests; the lean form is only synthesised): its function (boots, shows, plays sound) is **U**. The report's line values in it are zeros as described.
 - The SCLD 2 estimate (4,850 to 6,450) is E, from `docs/FPGA_ARCHITECTURE.md`; it has not been built.
+
+## Engine 2 M4-4 note (2026-12-21)
+
+`scld2_mc_word` alone (synthesis only, M4-3, V): 349 cells, which is **over the brief's estimate of 185-320** (the brief's limit 360 and the pair limit 770 of F-128 hold). M4-4 adds the ANSB sources 6 and 7 (a 4:1 and an 8:1 choice of existing compare outputs), two latches (fb, ff) and the merged-KEEP choices to this module; the program's words are 1,130 of 1,536. Not re-measured at M4-4 (no Gowin run in this part); the three-stamp figures come with M4-5.

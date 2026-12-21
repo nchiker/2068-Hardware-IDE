@@ -16,7 +16,7 @@ module engine_top (
 `define UCODE_HEX "out/fpga/engine2/ucode.hex"
 `endif
 `ifndef CMD_VALID
-`define CMD_VALID 16'h01B6                  // the command numbers whose program exists (bit n = command n); widened kind by kind from M4-4
+`define CMD_VALID 16'h35B6                  // the command numbers whose program exists (bit n = command n); widened kind by kind from M4-4 (M4-4: 10, 12, 13)
 `endif
 `ifndef UCODE_HEX_B
 `define UCODE_HEX_B "out/fpga/engine2/ucode_b.hex"

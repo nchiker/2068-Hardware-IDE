@@ -25,20 +25,19 @@ entry: MOV P14, BYTE[P14] ; ANSCLR
 disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c1                     # 1: clear
        JMP c2                     # 2: scroll
-       DONE                       # 3
+       DONE                       # 3: cursor letter (M4-6)
        JMP c4                     # 4: box
        JMP c5                     # 5: copy
-       DONE                       # 6
+       DONE                       # 6: keyed copy (M4-6)
        JMP c7                     # 7: line
        JMP c8                     # 8: point
-       DONE                       # 9 to 15: unused command numbers (F-87: the dispatch reaches every one of the 16 words)
-       DONE
-       DONE
-       DONE
-       DONE
-       DONE
-       DONE
-
+       DONE                       # 9: no command
+       JMP c10                    # 10: letter (M4-4)
+       DONE                       # 11: grab (M4-5)
+       JMP c12                    # 12 = $80: the point question (M4-4)
+       JMP c13                    # 13 = $81: the cell question (M4-4)
+       DONE                       # 14 = $82: the screen question (M4-6)
+       DONE                       # 15: unused (F-87: the dispatch reaches every one of the 16 words)
 # ---- the box: L TP BW BH (pixels, from the picture's corner), window 0 or window n of the front -------------------------------------------------------------------------------
 .reg L 0
 .reg TP 1
@@ -1184,4 +1183,234 @@ fv2:   COVQ VC ; ADD VC, VO
 fvh:   MOV VR, IMM -1
        LDFL HIT
        RET
+.end
+
+# ============================================================================================================================================================================================
+# M4-4 (fpga/ENGINE2_M4_BRIEF.md 3.5, F-122, F-129): command 10 (a letter), question $81 (the cell under a position) and $80 (a point), in array B of the program ROM (word 1,024 on). JS: drawLetter, letter,
+# question. Registers: LL LTP LBW LBH the box (r_box), LX LY the position in box pixels, LF the flags byte (p28 and 63), LE LT LS LP temporaries, HB CB the corner (r_pbases), TA the record cell, UA the
+# half-byte address of the word, UB the row's base, SM the row step less 8, LZ a zero.
+# ============================================================================================================================================================================================
+.org 1024
+.reg LL 0
+.reg LTP 1
+.reg LBW 2
+.reg LBH 3
+.reg LX 4
+.reg LY 5
+.reg LF 6
+.reg LE 7
+.reg LP 8
+.reg HB 9
+.reg CB 10
+.reg TA 11
+.reg UA 12
+.reg UB 13
+.reg LT 14
+.reg LS 15
+.reg SM 6
+.reg LZ 7
+.flag OVN 2
+# one row of the letter: UB is the row's base; with OVER the words are read first; 16 colours one word, 256 colours two (the word unit counts the half)
+.routine r_wrow
+m4wrow:  MOV UA, UB
+       BT OVN, m4wr1
+       RD UA
+m4wr1:   WRL UA ; ADD UA, IMM 8
+       BF C256, m4wr3
+       BT OVN, m4wr2
+       RD UA
+m4wr2:   WRL UA
+m4wr3:   ADD UB, CONST LB2 ; RET
+.end
+# command 10: a letter. Everything from the parameters: column p24, row p25, pattern p16-23, ink p26, paper p27, flags p28 (0 INVERSE, 1 OVER, 2 BRIGHT, 3 FLASH, 4 and 5 keep the cell's BRIGHT and FLASH)
+.routine r_letter
+c10:   CALL box
+       MOV LX, BYTE[P24]
+       MOV LY, BYTE[P25]
+       MOV LX, LX<<3
+       MOV LY, LY<<3
+       CMP LX, LBW
+       BT NN, m4ldn ; CMP LY, LBH
+       BT NN, m4ldn
+       CALL pbases
+       MOV UA, F.ROWHA(LY)
+       MOV TA, F.CROW(LY)
+       ADD UA, LX<<c
+       ADD UA, HB
+       ADD TA, LX>>3
+       ADD TA, CB
+       BF LOOK, m4ld1
+       COVQ TA
+       BT COV, m4ldn ;@PLANT LCOVER: NOP
+m4ld1:   RRD TA
+       MOV LF, BYTE[P28]
+       AND LF, IMM 63
+       MOV LE, F.SHL8(LF)
+       MOV LT, BYTE[P26]
+       ADD LE, LT
+       MOV LP, BYTE[P27]
+       NOP ; LDLC LE, LP
+       MOV LS, LF
+       AND LS, IMM 3
+       BF KEEPB, m4ld2
+       ADD LS, IMM 4
+m4ld2:   BF KEEPF, m4ld3
+       ADD LS, IMM 8
+m4ld3:   MOV LT, LS ; LDPFL
+       MOV LT, BYTE[P26]
+       MOV LT, F.SHADE(LT)
+       MOV LP, BYTE[P27]
+       MOV LS, F.SHADE(LP)
+       MOV UB, F.SHL8(LS)
+       ADD UB, LT ; LDREC
+       MOV LE, F.SHL8(LF)
+       ADD LE, LT
+       NOP ; LDLC LE, LS
+       MOV LT, LF
+       AND LT, IMM 2
+       SUB LT, IMM 1
+       NOP ; LDFL OVN
+       MOV LT, IMM 16
+       MOVC.C256 LT, IMM 32
+       BT OVN, m4ld4
+       ADD LT, LT
+m4ld4:   ADD LT, IMM 0 ; SLOT
+       MOV UB, UA
+       NOP ; LDPAT 16
+       CALL m4wrow
+       NOP ; LDPAT 17
+       CALL m4wrow
+       NOP ; LDPAT 18
+       CALL m4wrow
+       NOP ; LDPAT 19
+       CALL m4wrow
+       NOP ; LDPAT 20
+       CALL m4wrow
+       NOP ; LDPAT 21
+       CALL m4wrow
+       NOP ; LDPAT 22
+       CALL m4wrow
+       NOP ; LDPAT 23
+       CALL m4wrow
+       RWRF TA
+m4ldn:   DONE
+.end
+# the answers when the position is outside the box: eleven zeros ($81), three ($80); both run to DONE
+.routine r_qzero
+m4z81:   MOV LZ, IMM 0
+       NOP ; ANSB LZ, 3
+       NOP ; ANSB LZ, 4
+       NOP ; ANSB LZ, 5
+       NOP ; ANSB LZ, 6
+       NOP ; ANSB LZ, 7
+       NOP ; ANSB LZ, 8
+       NOP ; ANSB LZ, 9
+       NOP ; ANSB LZ, 10
+       JMP m4z80b
+m4z80:   MOV LZ, IMM 0
+m4z80b:  NOP ; ANSB LZ, 0
+       NOP ; ANSB LZ, 1
+       NOP ; ANSB LZ, 2
+       DONE
+.end
+# the position of a question (p0-p3, signed 16 bit) checked against the box: left in LX, LY; $81 takes cells (times 8), $80 pixels; outside is zero. The cell's address in UA, its record's in TA
+.routine r_q81
+c13:   CALL box
+       MOV LZ, IMM 0
+       MOV LX, BYTE[P0]
+       ADD LX, BYTE[PH1]
+       MOV LY, BYTE[P2]
+       ADD LY, BYTE[PH3]
+       CMP LX, IMM 0
+       BT N, m4z81 ; CMP LY, LZ
+       BT N, m4z81 ; MOV LX, LX<<3
+       MOV LY, LY<<3
+       CMP LX, LBW
+       BT NN, m4z81 ; CMP LY, LBH
+       BT NN, m4z81
+       CALL pbases
+       MOV UA, F.ROWHA(LY)
+       MOV TA, F.CROW(LY)
+       ADD UA, LX<<c
+       ADD UA, HB
+       ADD TA, LX>>3
+       ADD TA, CB
+       RRD TA
+       MOV SM, CONST LB2
+       SUB SM, IMM 8
+       RD UA ; ADD UA, IMM 8
+       BF C256, m4qa0
+       RD UA
+m4qa0:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 0
+       BF C256, m4qa1
+       RD UA
+m4qa1:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 1
+       BF C256, m4qa2
+       RD UA
+m4qa2:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 2
+       BF C256, m4qa3
+       RD UA
+m4qa3:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 3
+       BF C256, m4qa4
+       RD UA
+m4qa4:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 4
+       BF C256, m4qa5
+       RD UA
+m4qa5:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 5
+       BF C256, m4qa6
+       RD UA
+m4qa6:   ADD UA, SM
+       RD UA ; ADD UA, IMM 8
+       NOP ; ANSB ROWB, 6
+       BF C256, m4qa7
+       RD UA
+m4qa7:   ADD UA, SM
+       RD UA
+       NOP ; ANSB ROWB, 7
+       NOP ; ANSB INK, 8
+       NOP ; ANSB PAPER, 9
+       NOP ; ANSB FLAGS, 10
+       MOV LT, IMM 64 ; SLOT
+       DONE
+.end
+.routine r_q80
+c12:   CALL box
+       MOV LZ, IMM 0
+       MOV LX, BYTE[P0]
+       ADD LX, BYTE[PH1]
+       MOV LY, BYTE[P2]
+       ADD LY, BYTE[PH3]
+       CMP LX, IMM 0
+       BT N, m4z80 ; CMP LY, LZ
+       BT N, m4z80 ; CMP LX, LBW
+       BT NN, m4z80 ; CMP LY, LBH
+       BT NN, m4z80 ;@PLANT POINTQ: NOP
+       CALL pbases
+       MOV UA, F.ROWHA(LY)
+       MOV TA, F.CROW(LY)
+       ADD UA, LX<<c
+       ADD UA, HB
+       ADD TA, LX>>3
+       ADD TA, CB
+       RRD TA
+       RD UA
+       RD UA
+       NOP ; ANSB PIXEL, 1, UA
+       NOP ; ANSB NEQ, 0, UA
+       MOV LT, IMM 1
+       NOP ; ANSB LT, 2
+       ADD LT, IMM 0 ; SLOT
+       DONE
 .end

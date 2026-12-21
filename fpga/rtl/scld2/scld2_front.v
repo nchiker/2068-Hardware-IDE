@@ -163,7 +163,11 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
         end else begin
           if (is51) begin if (cur) pidx1 <= pidx1 + 5'd1; else pidx0 <= pidx0 + 5'd1; end
           if (is55) rindex <= rindex + 4'd1;
+`ifdef PLANT_ANS16
+          if (is57) aindex <= {aindex[7:3], aindex[2:0] + 3'd1};     // bench-only fault: the answer index wraps at 8, not 16 bytes
+`else
           if (is57) aindex <= aindex + 8'd1;
+`endif
         end
       end
     end
