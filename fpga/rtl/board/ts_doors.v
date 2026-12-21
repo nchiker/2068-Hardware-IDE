@@ -1,14 +1,13 @@
 // Ours (F8 part 1; complete here because a stubbed table would be pruned by synthesis and the skeleton measure would mean nothing), MIT. The door part (F8_BRIEF.md 2.4, F-76): address comparators on instruction
 // fetches, no tags; the notes, the patch registers, the data watches, the name-copy arming, the IM 2 vector rule and the start-up door, from core/command-hw.js and core/doors.js line by line. clk_mach only, all gated by gw_on.
-// Events from ts_machine (one tick each): fetch_go and read_go (phase 0 of the RD row, M1 and not), read_take (phase 6 of a data read), intack (the first acknowledge row).
-// The byte the CPU takes comes in three parts (4X-1): di_take the machine-domain byte, dt_fq the SDRAM port's late 4x byte (rd_q, SDRAM domain) and dt_late (machine domain): the late one is the byte taken.
+// Events from ts_machine (one tick each): fetch_go and read_go (phase 0 of the RD row, M1 and not), read_take (phase 6 of a data read; di_take the byte the CPU takes), intack (the first acknowledge row).
 // Same-fetch rule: enter_ev is combinational from the address in the row of the fetch (it is what shows bank 0 for the fetch at $3D00, $3D03, $3D06 itself, 2.4); the registers take the door at the same tick.
 // Patch: the place and the target are one 4-bit code (11 pairs, in the table below); the machine puts $C3 and the target over pat_at .. pat_at + 2 while patch_on.
 // Letters of a name: c t m w n in either case -> 1 2 3 4 5, else 0.
 module ts_doors (
   input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
   input  [15:0] a, input [7:0] f4, input exrom,
-  input  fetch_go, input read_go, input read_take, input intack, input [7:0] di_take, input dt_late, input [7:0] dt_fq,
+  input  fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
   input  cmd_on, input in_door, input s0_nz, input s0_is1, input st0, input st1,
   output enter_ev, output [3:0] enter_which, output enter_b3, output leave_err, output forget, output stale_ev, output hide_eff,
   output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
@@ -36,13 +35,8 @@ module ts_doors (
 `endif
 
   reg noted = 1'b0, fnNote = 1'b0, openNote = 1'b0, word = 1'b0, char_next = 1'b0, taking = 1'b0, patch_on = 1'b0, hide = 1'b0;
-  reg [2:0] armed_v = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;
-  // F-162 (Fable 1.3): the doors keep the raw byte the CPU took and decode it here, behind the register.
-  // 4X-1 (the crossing NextNano uses, resp_pub_data into RAM_A_DO): the late 4x byte goes from rd_q straight into registers of the doors' own (at_q, fl_q, ar_q: no logic and no shared multiplexer in the
-  // one-SDRAM-clock path, no reset on them); the machine-domain byte (at_s ...) and which of the two was taken (at_l ...) are registered at the same tick, and the choice is made behind the registers.
-  // at_b, fl_b, ar_b are then, on every tick, what F-162's registers held: (dt_late ? dt_fq : di_take) at the capture tick.
-  reg [7:0] at_s = 8'd0, fl_s = 8'd0, ar_s = 8'd0, at_q = 8'd0, fl_q = 8'd0, ar_q = 8'd0; reg at_l = 1'b0, fl_l = 1'b0, ar_l = 1'b0;
-  wire [7:0] at_b = at_l ? at_q : at_s, fl_b = fl_l ? fl_q : fl_s, ar_b = ar_l ? ar_q : ar_s;
+  reg [7:0] at_b = 8'd0, fl_b = 8'd0, ar_b = 8'd0; reg [2:0] armed_v = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;
+  // F-162 (Fable 1.3): the doors keep the raw byte the CPU took and decode it here, behind the register: the late 4x byte (rd_q through fq_on's multiplexer) reaches an 8-bit register only
   wire atSign = at_b == 8'h40;
   // the letter of a name's first byte
 `ifdef PLANT_GW_ARM
@@ -106,9 +100,9 @@ module ts_doors (
 
   always @(posedge clk) begin
     if (rst) begin
-      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_s <= 8'd0; at_l <= 1'b0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; hide <= 1'b0; armed_v <= 3'd0; count <= 2'd0; fl_s <= 8'd0; fl_l <= 1'b0; pc <= 4'd0; ent <= 16'd0;
+      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_b <= 8'd0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; hide <= 1'b0; armed_v <= 3'd0; count <= 2'd0; fl_b <= 8'd0; pc <= 4'd0; ent <= 16'd0;
     end else if (forget) begin                                              // start-up: forget() of the command hardware (ENT is a report counter, not a register)
-      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_s <= 8'd0; at_l <= 1'b0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; armed_v <= 3'd0; count <= 2'd0;
+      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_b <= 8'd0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; armed_v <= 3'd0; count <= 2'd0;
     end else begin
       if (go) begin
         // notes
@@ -117,7 +111,7 @@ module ts_doors (
         if (h_146c) openNote <= H16; else if (h_1472 || h_146e) openNote <= 1'b0;
         if (h_1a45) word <= 1'b0;
 `ifdef PLANT_GW_ATSIGN
-        char_next <= 1'b0; if ((h_001b || h_007b) && H0) begin at_s <= di_take; at_q <= dt_fq; at_l <= dt_late; end    // planted fault (bench only): atSign taken from the fetch's own byte (LD A,(HL) is $7E)
+        char_next <= 1'b0; if ((h_001b || h_007b) && H0) at_b <= di_take;     // planted fault (bench only): atSign taken from the fetch's own byte (LD A,(HL) is $7E)
 `else
         char_next <= (h_001b || h_007b) && H0;
 `endif
@@ -132,11 +126,11 @@ module ts_doors (
       end
       if (gw_on && read_go && H0 && word_rd) word <= 1'b1;
       if (gw_on && read_take) begin
-        if (char_next) begin at_s <= di_take; at_q <= dt_fq; at_l <= dt_late; char_next <= 1'b0; end
+        if (char_next) begin at_b <= di_take; char_next <= 1'b0; end
         if (taking) begin
           taking <= 1'b0;
-          if (count == 2'd0) begin fl_s <= di_take; fl_q <= dt_fq; fl_l <= dt_late; count <= 2'd1; end
-          else begin count <= 2'd2; ar_s <= di_take; ar_q <= dt_fq; ar_l <= dt_late; armed_v <= flet; end
+          if (count == 2'd0) begin fl_b <= di_take; count <= 2'd1; end
+          else begin count <= 2'd2; ar_b <= di_take; armed_v <= flet; end
         end
       end
       if (enter_ev) begin                                                   // enter(which, at, target, bank)
