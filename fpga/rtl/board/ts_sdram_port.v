@@ -92,20 +92,27 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `else
   wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && !dmode_s && s_pend && idle && (ref_due || t_pending);
 `endif
+  // The idle-free selects (F10-4x.md 5, the remedy for the jc_0 -> row_l_1 path): the job latches load only at go, and go needs idle, so for the latches' data the idle term in dma0 and dot0 is redundant. Same value whenever go is high.
+  wire dmaX = !c_pend && d_pend;
+`ifdef PLANT_SPD_REFDEF
+  wire dotX = !c_pend && !d_pend && s_pend && (ref_due || t_pending) && !ref_due;
+`else
+  wire dotX = !c_pend && !d_pend && !dmode_s && s_pend && (ref_due || t_pending) && !ref_due;
+`endif
   wire go0 /* synthesis syn_keep=1 */ = cpu0 || dma0 || slot0;
   wire doref0 /* synthesis syn_keep=1 */ = slot0 && ref_due;
   wire dot0 /* synthesis syn_keep=1 */ = slot0 && !ref_due;
   wire [1:0] kind0 /* synthesis syn_keep=1 */ = cpu0 ? {1'b0, c_wr} : dma0 ? (d_isw ? 2'd3 : 2'd0) : doref0 ? 2'd2 : {1'b0, tw_we};
   wire [1:0] kind1 /* synthesis syn_keep=1 */ = idle ? {1'b0, c_pend && c_wr} : {1'b0, tw_we};
-  wire [1:0] bank0 /* synthesis syn_keep=1 */ = dot0 ? 2'd1 : dma0 ? d_b : c_pend ? c_bank : bank_m;
+  wire [1:0] bank0 /* synthesis syn_keep=1 */ = dotX ? 2'd1 : dmaX ? d_b : c_pend ? c_bank : bank_m;
   wire [1:0] bank1 /* synthesis syn_keep=1 */ = c_pend ? c_bank : bank_m;
-  wire [10:0] row0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[20:10] : dma0 ? d_a[20:10] : c_pend ? c_addr[20:10] : addr_m[20:10];
+  wire [10:0] row0 /* synthesis syn_keep=1 */ = dotX ? ta_m[20:10] : dmaX ? d_a[20:10] : c_pend ? c_addr[20:10] : addr_m[20:10];
   wire [10:0] row1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[20:10] : addr_m[20:10];
-  wire [7:0] col0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[9:2] : dma0 ? d_a[9:2] : c_pend ? c_addr[9:2] : addr_m[9:2];
+  wire [7:0] col0 /* synthesis syn_keep=1 */ = dotX ? ta_m[9:2] : dmaX ? d_a[9:2] : c_pend ? c_addr[9:2] : addr_m[9:2];
   wire [7:0] col1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[9:2] : addr_m[9:2];
-  wire [1:0] lane0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[1:0] : c_pend ? c_addr[1:0] : addr_m[1:0];
+  wire [1:0] lane0 /* synthesis syn_keep=1 */ = dotX ? ta_m[1:0] : c_pend ? c_addr[1:0] : addr_m[1:0];
   wire [1:0] lane1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[1:0] : addr_m[1:0];
-  wire [7:0] wbyte0 /* synthesis syn_keep=1 */ = dot0 ? tw_m : c_wd;
+  wire [7:0] wbyte0 /* synthesis syn_keep=1 */ = dotX ? tw_m : c_wd;
   wire [2:0] own0 /* synthesis syn_keep=1 */ = cpu0 ? (c_wr ? 3'd1 : 3'd0) : dma0 ? (d_isw ? 3'd6 : 3'd5) : doref0 ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
   wire [2:0] own1 /* synthesis syn_keep=1 */ = (c_pend && c_wr) ? 3'd1 : 3'd0;
   wire cpu_go = fgo ? idle : cpu0;
