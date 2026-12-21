@@ -90,7 +90,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
   wire gw_ov_on, gw_ov_open, gw_pat_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] ov_page, di_take, f4_o, ff_o; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door; wire [7:0] g_bank;
   wire ready_m;   // the machine waits for the SDRAM's power-up (the board holds it in reset until ready_m; here its tick is gated)
-  wire [7:0] ext_fq; wire ext_fsel;
+  wire [23:0] ext_fq; wire ext_fsel;
   // F10-2 (F-160 step 8): coverage counters for PLANT_SPD_FQPAT: ticks of a memory read in the doors' patch place (pat_hits) and, of those, ticks where the 4x late byte is the one taken (pat_fq)
   wire [7:0] pat_d = dbg_a[7:0] - pat_at[7:0];
   wire pat_rd = gw_pat_on && !dbg_pins[2] && !dbg_pins[0] && dbg_a[15:8] == pat_at[15:8] && pat_d[7:2] == 6'd0 && pat_d[1:0] != 2'd3;

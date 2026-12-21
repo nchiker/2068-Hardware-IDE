@@ -9,7 +9,7 @@
 module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,                                      // F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
-  input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [7:0] ext_fq, output ext_fsel,
+  input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [23:0] ext_fq, output ext_fsel,
   input boot_open, input home_sd, input ex_sd,                                                       // F7 (F-59, F-62): the boot ROM, and the ROM map (HOME and EXROM from bank 2)
   input ext_ov, input [20:0] ov_addr,                                                                // F8 (F-75, 4.3): this read is the command bank over slot 1: a bank-2 read at ov_addr = {page 8 + cmd, a[12:0]}
   input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,                                              // a bank-2 write from the boot ports or the serial image
@@ -22,7 +22,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   , input plant_en, input [22:0] plant_addr
 `endif
 );
-  wire [7:0] rom_q, ram_q, boot_q, fast_q; wire fast4; reg sel_ram = 1'b0, sel_boot = 1'b0;
+  wire [7:0] rom_q, ram_q, boot_q; wire [23:0] fast_q; wire fast4; reg sel_ram = 1'b0, sel_boot = 1'b0;
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
   wire m3 = ext_addr[22:21] == 2'b11;                                                                 // F9 (F-82): added or system RAM, SDRAM bank 3, byte ext_addr[20:0]; the old codes below mean nothing then
   wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !m3;
@@ -54,7 +54,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   wire [7:0] flip = 8'd0;
 `endif
   assign ext_rdata = (sel_ram ? ram_q : sel_boot ? boot_q : rom_q) ^ flip;
-  assign ext_fq = fast_q ^ flip; assign ext_fsel = fast4 && sel_ram;      // F-119: the 4x byte for the last multiplexer of the CPU's data bus (ts_machine fq_on); both 0 with the block RAM RAM
+  assign ext_fq = fast_q ^ {3{flip}}; assign ext_fsel = fast4 && sel_ram;      // F-119: the 4x byte for the last multiplexer of the CPU's data bus (ts_machine fq_on); both 0 with the block RAM RAM. 4X-2: three copies of the byte, [7:0] T80's, [15:8] the snoop's, [23:16] the doors'
 `ifdef RAM_BRAM
   // 32K bytes in block RAM (16 of the GW2A-18's 2K x 9): written at the tick of ext_wr, read at the edge that ends the tick of ext_rd
   reg [7:0] bram [0:32767]; reg [7:0] bq;
@@ -62,7 +62,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
     if (ext_wr && ext_addr[16] && !m3) bram[ext_addr[14:0]] <= ext_wdata;
     if (ext_rd && ext_addr[16] && !m3) bq <= bram[ext_addr[14:0]];
   end
-  assign ram_q = bq; assign fast_q = 8'd0; assign fast4 = 1'b0;
+  assign ram_q = bq; assign fast_q = 24'd0; assign fast4 = 1'b0;
   assign d_q = 32'd0; assign d_ok = 1'b0; assign slot_want = 1'b0; assign d_busy = 1'b0;
   assign t_done = 1'b0; assign t_q = 8'd0; assign ready_m = 1'b1; assign cnt_rd = 32'd0; assign cnt_wr = 32'd0; assign cnt_ref = 32'd0; assign gap_max = 16'd0; assign late_cnt = 16'd0;
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;

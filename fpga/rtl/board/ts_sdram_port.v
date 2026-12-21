@@ -22,7 +22,7 @@
 module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-160: TOP 1 (the board's 2x top) leaves the 4x fast path (f4_m, fast4, fgo) out of the netlist
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,      // F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
-  input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [7:0] fast_q, output fast4,
+  input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [23:0] fast_q, output fast4,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
   // F9 part 3 (F-83): the DMA's word jobs, in the CPU's two slots: d_rd for one tick at phase 0 (a word read), d_wr for one tick at phase 6 (a word write of d_wword under d_wmask); d_bank 0 (RAM) or 3 (added memory), d_addr the byte address (the lane bits are ignored: a word).
@@ -40,7 +40,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
   reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0, drd_tog = 1'b0; reg dwant_sd;
   reg [7:0] ram_r; reg fast_m = 1'b0, f4_m = 1'b0;                                       // F10: ram_r the registered byte (1x and 2x); fast_m: above 1x, f4_m: 4x (machine-domain registers of eff)
-  reg [7:0] rd_q; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
+  reg [7:0] rd_q /* synthesis syn_preserve=1 */; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
   always @(posedge clk_mach) begin
@@ -75,28 +75,51 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg d_pend = 1'b0, d_isw, drd_d = 1'b0, dwr_d = 1'b0; reg [20:0] d_a; reg [1:0] d_b; reg [31:0] d_ww; reg [3:0] d_wm;
   reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
   reg [2:0] own = 3'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write
-  wire idle, ref_due, rvalid; wire [31:0] rdata;
+  wire idle, ref_due, rvalid; wire [31:0] rdata; wire [7:0] rbyte = rdata[8 * c_addr[1:0] +: 8];
   always @(posedge clk_mach) d_busy <= d_pend;      // F10 (F-98): the machine side's copy (a registered path, as every one between the clocks)
   wire t_pending = (treq_tog != t_seen);
   reg f4_s = 1'b0;                                          // 4x, seen by the SDRAM side
-  wire fgo = (TOP >= 2) && f4_s && rq_rd && !rd_d;                       // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m
-  wire cpu_go = (c_pend || fgo) && idle;
-  wire dma_go = !c_pend && !fgo && d_pend && idle;
+  // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m.
+  // 4X-2: rq_rd (a machine-domain register) has one SDRAM clock to reach the engine's job latches, so it joins at the last level: every signal below is first made as if there were no fast go
+  // (the ...0 wires, SDRAM-domain only, kept) and as if there were one (the ...1 wires), and fgo chooses. Same values as before on every clock.
+  wire fge /* synthesis syn_keep=1 */ = (TOP >= 2) && f4_s && !rd_d;
+  wire fgo = fge && rq_rd;
+  wire cpu0 /* synthesis syn_keep=1 */ = c_pend && idle;
+  wire dma0 /* synthesis syn_keep=1 */ = !c_pend && d_pend && idle;
   reg dmode_s = 1'b0; always @(posedge clk_sd) dmode_s <= d_mode[1];                       // F10 (F-98): a small piece above 1x defers the refresh until it ends (under 40 ticks, far inside F-46's margin)
 `ifdef PLANT_SPD_REFDEF
-  wire slot_go = !c_pend && !fgo && !d_pend && s_pend && idle && (ref_due || t_pending);        // planted fault (bench only): the refresh is not deferred for a short piece
+  wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && idle && (ref_due || t_pending);        // planted fault (bench only): the refresh is not deferred for a short piece
 `else
-  wire slot_go = !c_pend && !fgo && !d_pend && !dmode_s && s_pend && idle && (ref_due || t_pending);
+  wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && !dmode_s && s_pend && idle && (ref_due || t_pending);
 `endif
-  wire go = cpu_go || dma_go || slot_go;
-  wire do_ref = slot_go && ref_due;
-  wire do_t = slot_go && !ref_due;
-  wire [1:0] kind = cpu_go ? {1'b0, c_pend && c_wr} : dma_go ? (d_isw ? 2'd3 : 2'd0) : do_ref ? 2'd2 : {1'b0, tw_we};
-  wire [1:0] bank = (do_t) ? 2'd1 : dma_go ? d_b : c_pend ? c_bank : bank_m;
-  wire [10:0] row = do_t ? ta_m[20:10] : dma_go ? d_a[20:10] : c_pend ? c_addr[20:10] : addr_m[20:10];
-  wire [7:0] col = do_t ? ta_m[9:2] : dma_go ? d_a[9:2] : c_pend ? c_addr[9:2] : addr_m[9:2];
-  wire [1:0] lane = do_t ? ta_m[1:0] : c_pend ? c_addr[1:0] : addr_m[1:0];
-  wire [7:0] wbyte = do_t ? tw_m : c_wd;
+  wire go0 /* synthesis syn_keep=1 */ = cpu0 || dma0 || slot0;
+  wire doref0 /* synthesis syn_keep=1 */ = slot0 && ref_due;
+  wire dot0 /* synthesis syn_keep=1 */ = slot0 && !ref_due;
+  wire [1:0] kind0 /* synthesis syn_keep=1 */ = cpu0 ? {1'b0, c_wr} : dma0 ? (d_isw ? 2'd3 : 2'd0) : doref0 ? 2'd2 : {1'b0, tw_we};
+  wire [1:0] kind1 /* synthesis syn_keep=1 */ = idle ? {1'b0, c_pend && c_wr} : {1'b0, tw_we};
+  wire [1:0] bank0 /* synthesis syn_keep=1 */ = dot0 ? 2'd1 : dma0 ? d_b : c_pend ? c_bank : bank_m;
+  wire [1:0] bank1 /* synthesis syn_keep=1 */ = c_pend ? c_bank : bank_m;
+  wire [10:0] row0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[20:10] : dma0 ? d_a[20:10] : c_pend ? c_addr[20:10] : addr_m[20:10];
+  wire [10:0] row1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[20:10] : addr_m[20:10];
+  wire [7:0] col0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[9:2] : dma0 ? d_a[9:2] : c_pend ? c_addr[9:2] : addr_m[9:2];
+  wire [7:0] col1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[9:2] : addr_m[9:2];
+  wire [1:0] lane0 /* synthesis syn_keep=1 */ = dot0 ? ta_m[1:0] : c_pend ? c_addr[1:0] : addr_m[1:0];
+  wire [1:0] lane1 /* synthesis syn_keep=1 */ = c_pend ? c_addr[1:0] : addr_m[1:0];
+  wire [7:0] wbyte0 /* synthesis syn_keep=1 */ = dot0 ? tw_m : c_wd;
+  wire [2:0] own0 /* synthesis syn_keep=1 */ = cpu0 ? (c_wr ? 3'd1 : 3'd0) : dma0 ? (d_isw ? 3'd6 : 3'd5) : doref0 ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
+  wire [2:0] own1 /* synthesis syn_keep=1 */ = (c_pend && c_wr) ? 3'd1 : 3'd0;
+  wire cpu_go = fgo ? idle : cpu0;
+  wire dma_go = !fgo && dma0;
+  wire slot_go = !fgo && slot0;
+  wire go = fgo ? idle : go0;
+  wire do_ref = !fgo && doref0;
+  wire do_t = !fgo && dot0;
+  wire [1:0] kind = fgo ? kind1 : kind0;
+  wire [1:0] bank = fgo ? bank1 : bank0;
+  wire [10:0] row = fgo ? row1 : row0;
+  wire [7:0] col = fgo ? col1 : col0;
+  wire [1:0] lane = fgo ? lane1 : lane0;
+  wire [7:0] wbyte = fgo ? c_wd : wbyte0;
   assign dbg_slot = s_pend; assign dbg_slot_lost = s_pend && !idle;             // bench figures: a slot, and a slot that found the engine busy
   assign dbg_rd_load = rvalid && own == 3'd0;
   always @(posedge clk_sd) begin
@@ -111,19 +134,28 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (rq_rd && !rd_d) begin c_pend <= 1'b1; c_wr <= 1'b0; c_addr <= addr_m; c_bank <= bank_m; rd_ok <= 1'b0; end
       if (rq_wr && !wr_d) begin c_pend <= 1'b1; c_wr <= 1'b1; c_addr <= addr_m; c_bank <= bank_m; c_wd <= wd_m; end
       if (go) begin
-        own <= cpu_go ? ((c_pend && c_wr) ? 3'd1 : 3'd0) : dma_go ? (d_isw ? 3'd6 : 3'd5) : do_ref ? 3'd2 : (tw_we ? 3'd4 : 3'd3);
-        if (cpu_go) c_pend <= 1'b0;
-        if (do_t) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end
+        own <= fgo ? own1 : own0;
       end
+      if (cpu_go) c_pend <= 1'b0;                              // 4X-2: cpu_go and do_t are only ever high with go
+      if (do_t) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end
       if (rvalid) begin
-        if (own == 3'd0) begin rd_q <= rdata[8 * c_addr[1:0] +: 8]; rd_ok <= 1'b1; end
+        if (own == 3'd0) begin rd_q <= rbyte; rd_ok <= 1'b1; end
         if (own == 3'd5) begin drd_q <= rdata; drd_ok <= 1'b1; drd_tog <= ~drd_tog; end
         if (own == 3'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
       end
     end
   end
   assign ram_q = ram_r;                                    // 1x and 2x (F-119: the 4x byte is no longer multiplexed here: fast_q goes to the last multiplexer of the CPU's data bus, ts_machine di_hdl)
-  assign fast_q = rd_q; assign fast4 = (TOP >= 2) && f4_m;                // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119)
+  // 4X-2: at 4x each reader of the late byte (T80, the snoop, the doors) has its own copy of rd_q, loaded together and always equal, so each can be placed by its reader: the byte travels there in the
+  // SDRAM clock that loads it (from rdata), not in the one clock T80 has to take it. Kept apart by syn_preserve; not built below 4x.
+  generate if (TOP >= 2) begin : g_rq
+    reg [7:0] qs /* synthesis syn_preserve=1 */; reg [7:0] qd /* synthesis syn_preserve=1 */;
+    always @(posedge clk_sd) if (!rst && rvalid && own == 3'd0) begin qs <= rbyte; qd <= rbyte; end
+    assign fast_q = {qd, qs, rd_q};
+  end else begin : g_norq
+    assign fast_q = {3{rd_q}};
+  end endgenerate
+  assign fast4 = (TOP >= 2) && f4_m;                // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119)
   ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));

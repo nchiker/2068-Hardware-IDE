@@ -4,7 +4,7 @@
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
 module ts_machine #(parameter TOP = 2) (
   input  clk, input tick, input rst,
-  output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [7:0] ext_fq, input ext_fsel,
+  output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [23:0] ext_fq, input ext_fsel,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c,
   output frame_start,                      // high in the tick at video T 0, phase 0
@@ -148,22 +148,27 @@ module ts_machine #(parameter TOP = 2) (
 `endif
   // F-119 (F10-2): the 4x byte (ext_fq, the SDRAM port's rd_q) enters the CPU's data bus at the last multiplexer; every select is machine-domain and settled since T1. Same value as the old chain on every tick.
   wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
-  wire [7:0] di_hdl;
+  // 4X-2 (the 4x timing change the owner asked for, fpga/stuck/F10-4x.md): each reader of the late byte has an entry of its own, a copy of rd_q in the SDRAM port (ext_fq[7:0] T80's, [15:8] the
+  // snoop's and the prefix decode's, [23:16] the doors') and its own multiplexer, so no register and no multiplexer is pulled between T80, the snoop and the doors, and each copy can be placed by its reader
+  // (the byte travels to it in the SDRAM clock before). The three copies always hold the same byte, so every value is the same as F-119's di_hdl on every tick at every speed.
+  wire [7:0] di_hdl, di_snp;
   generate if (TOP >= 2) begin : g_fq      // F-160: below 4x the late byte has no multiplexer (ext_fq, ext_fsel unused)
 `ifdef PLANT_SPD_FQPAT
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
 `else
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && ext_pick;
 `endif
-  assign di_hdl = fq_on ? ext_fq : di_slow;
-  end else begin : g_nofq
-    assign di_hdl = di_slow;
-  end endgenerate
+  wire [7:0] m_cpu /* synthesis syn_keep=1 */ = fq_on ? ext_fq[7:0] : di_slow;
+  wire [7:0] m_snp /* synthesis syn_keep=1 */ = fq_on ? ext_fq[15:8] : di_slow;
 `ifdef PLANT_SPD_DCAP
-  assign di_take = di_slow;                                              // planted fault (bench only): the doors take the stale SDRAM byte at 4x
+  wire [7:0] m_drs = di_slow;                                            // planted fault (bench only): the doors take the stale SDRAM byte at 4x
 `else
-  assign di_take = di_hdl;
+  wire [7:0] m_drs /* synthesis syn_keep=1 */ = fq_on ? ext_fq[23:16] : di_slow;
 `endif
+  assign di_hdl = m_cpu; assign di_snp = m_snp; assign di_take = m_drs;
+  end else begin : g_nofq
+    assign di_hdl = di_slow; assign di_snp = di_slow; assign di_take = di_slow;
+  end endgenerate
   assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
   // F10 (F-97): at 1x a read starts in the first tick of the RD row (rd2, as F4); above 1x in the first tick of T1 (fast_t1: T80's cycle kind, patch 0003: 11 fetch, 01 read), any region; the doors' events start there too.
@@ -201,17 +206,17 @@ module ts_machine #(parameter TOP = 2) (
   reg ed = 1'b0, cb = 1'b0, xy = 1'b0; reg [1:0] cnt = 2'd0; reg [1:0] need;
   always @* begin
     need = 2'd0;
-    if (!ed && !cb && (di_hdl == 8'hD3 || di_hdl == 8'hDB)) need = 2'd2;
-    else if (ed && (di_hdl & 8'hC6) == 8'h40) need = 2'd1;
-    else if (ed && (di_hdl & 8'hE7) == 8'hA2) need = 2'd2;
-    else if (ed && (di_hdl & 8'hE7) == 8'hA3) need = 2'd3;
+    if (!ed && !cb && (di_snp == 8'hD3 || di_snp == 8'hDB)) need = 2'd2;
+    else if (ed && (di_snp & 8'hC6) == 8'h40) need = 2'd1;
+    else if (ed && (di_snp & 8'hE7) == 8'hA2) need = 2'd2;
+    else if (ed && (di_snp & 8'hE7) == 8'hA3) need = 2'd3;
   end
   always @(posedge clk) begin
     if (rst || intack) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
     else if (fetch_take) begin
       if (!halt_n) begin ed <= 1'b0; cb <= 1'b0; xy <= 1'b0; cnt <= 2'd0; end
-      else begin cnt <= need; ed <= (di_hdl == 8'hED) && !ed && !cb; cb <= (di_hdl == 8'hCB) && !ed && !cb && `XYTERM;       // I1: the CB of DD CB d op / FD CB d op is followed by two reads without M1, so cb must not stay set
-        xy <= (di_hdl == 8'hDD || di_hdl == 8'hFD) && !ed && !cb; end
+      else begin cnt <= need; ed <= (di_snp == 8'hED) && !ed && !cb; cb <= (di_snp == 8'hCB) && !ed && !cb && `XYTERM;       // I1: the CB of DD CB d op / FD CB d op is followed by two reads without M1, so cb must not stay set
+        xy <= (di_snp == 8'hDD || di_snp == 8'hFD) && !ed && !cb; end
     end else if (c_last && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
   end
   assign io_t1 = elig && cnt == 2'd1;
@@ -225,7 +230,7 @@ module ts_machine #(parameter TOP = 2) (
 `endif
   // F9 (F-83): the first opcode fetch of an instruction clears the irq's straddle flag. pfx: 0 = the next fetch starts an instruction, 1 = after ED or CB (the operation byte), 2 = after DD or FD (a prefix chain or the opcode)
   reg [1:0] pfx = 2'd0;
-  wire [7:0] fb = di_hdl;
+  wire [7:0] fb = di_snp;
   wire is_edcb = fb == 8'hED || fb == 8'hCB, is_xy = fb == 8'hDD || fb == 8'hFD;
   assign fetch_clr = fetch_take && pfx == 2'd0;
   always @(posedge clk) if (rst) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);

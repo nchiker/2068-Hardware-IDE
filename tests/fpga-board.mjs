@@ -63,10 +63,10 @@ if (part === 'top') {
   if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top' + (defs.length ? ' (NO_LOADER, RAM_BRAM)' : '') + ' with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
   }
   // F-160: the board's top speed is one localparam in ts_top, passed to the machine, the memory and the ROM controller
-  { const tv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'); const n = (tv.match(/localparam\s+TOP\s*=\s*1\s*;/g) || []).length;
-    if (n !== 1 || (tv.match(/localparam\s+TOP\b/g) || []).length !== 1) fail('ts_top: want exactly one localparam TOP = 1 (F-160)');
+  { const tv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'); const n = (tv.match(/localparam\s+TOP\s*=\s*2\s*;/g) || []).length;
+    if (n !== 1 || (tv.match(/localparam\s+TOP\b/g) || []).length !== 1) fail('ts_top: want exactly one localparam TOP = 2 (F-160; 4x since 4X-1, fpga/stuck/F10-4x.md)');
     for (const m of ['ts_machine', 'ts_board_mem', 'ts_romctl']) if (!new RegExp(m + '\\s*#\\([^;]*\\.TOP\\(TOP\\)').test(tv)) fail('ts_top: ' + m + ' does not get .TOP(TOP) (F-160)');
-    if (!failed) console.log('ts_top: TOP = 1 (2x) passed to ts_machine, ts_board_mem and ts_romctl'); }
+    if (!failed) console.log('ts_top: TOP = 2 (4x) passed to ts_machine, ts_board_mem and ts_romctl'); }
   // F7 (2.6): the S1 long press is 2.000 s on the board: ts_top passes no LONG, so ts_board_rst's default stands, and that default is 54,000,000 crystal clocks
   { const rst = readFileSync(ROOT + 'fpga/rtl/board/ts_board_rst.v', 'utf8'), m = /parameter GATE[^)]*LONG=(\d+)\)/.exec(rst), topv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8');
     if (!m || Number(m[1]) !== 54000000) fail('ts_board_rst LONG is ' + (m && m[1]) + ', want 54000000'); else if (/ts_board_rst\s*#/.test(topv)) fail('ts_top overrides the parameters of ts_board_rst'); else console.log('S1 long press: ts_top uses ts_board_rst\'s LONG = 54,000,000 crystal clocks (2.000 s at 27 MHz)'); }
