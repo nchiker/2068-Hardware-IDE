@@ -1,9 +1,9 @@
 # Engine 2 M4 brief: LeapNext's commands, the 1,536-word program, the complete engine and the cleanup (for the Sonnet builder)
 
-Designer: fresh Opus, 2026-12-20. Decisions F-120 to F-127 (`fpga/DECISIONS.md`; M4's block is F-120 to F-139, runbook 7).
+Designer: fresh Opus, 2026-12-20. Decisions F-120 to F-127, F-130 to F-132 (the mid review's I5, O2 and fixes) (`fpga/DECISIONS.md`; M4's block is F-120 to F-139, runbook 7).
 **Reviewed 2026-12-20 (`fpga/ENGINE2_M4_BRIEF_REVIEW.md`):** the blockers are fixed in this text (marked "review"); F-121
 and F-123 to F-126 are amended to match. Open item O1 (the limits) is settled (section 5, F-123 amended, 2026-12-20); O2
-(before M4-6) is the designer's.
+(command 3's status timing) is settled by F-131 (3.2), and the mid review's I5 by F-130 (3.4), 2026-12-20.
 Read first: this brief, `fpga/ENGINE2_BRIEF.md` (the core as built; its sections 4 to 7 still hold unless this brief says
 otherwise), `fpga/ENGINE2_END_REVIEW.md` (the later commands' table, I5, M1), `fpga/figures/engine2-core.md`,
 `core/scld2.js` (read only: `drawLetter`/`letter` 664-702, `grab` 586-593, `cursorLetter` 889-901, `copyBox` keyed,
@@ -134,8 +134,11 @@ access registers `$5B`/`$5C`; any change to `core/`; a remedy for D7, D9 or D10.
 - **Status `$52` read:** `{busy, full, 5'b0, refused}` (JS `STATUS`: busy `$80`, full `$40`, refused `$01`). The register numbers the front answers stay F-71's (`$41`, `$47`, `$4A`, `$50-$59`); `$5A`-`$5D` are outside M4.
   Command 3 sets `full` and also `refused` (JS `cursorLetter`: `n < 2`, no columns or rows, and full, which is refused
   too), both through engine outputs `st_full`/`st_refused` (one act, section 3.4). Any command write clears them, as
-  `status = 0` at the top of JS `command()`. **When command 3's bits must be readable is open item O2** (review): JS has them
-  at the write, the engine some tens of clocks later, and the bench reads `$52` 12 clocks after a write.
+  `status = 0` at the top of JS `command()`. **O2 settled (F-131):** JS has them at the write, the engine at its status act. A front flop `stpend`
+  (set by an accepted command-3 write; cleared by the status act with K = 0, by the run's end, by any `$52` write, by reset)
+  holds a `$52` read while set, and the status bits are set only while it is set (a status act after a stop does nothing).
+  The core gives the front `st_act` (act 31) inside `scld2_e2_top`; the top's ports are unchanged. The program issues the
+  status act first, before any write or drawing; the hold is at most 64 clocks (bench line, D14).
 
 ### 3.3 The word unit `scld2_mc_word` (new module, F-122)
 One new module beside `scld2_mc_data`, so its cells are a row of their own. It works on the 32-bit word in `SW0` (the data
@@ -166,20 +169,18 @@ Acts 26-31 and conditions 27-31 are free (`ENGINE2_BRIEF.md` 4.4 and the M3b han
 | Code | Name | Does |
 |---|---|---|
 | act 26 | LDPAT | PAT := byte bus (XOR `0xFF` when `LINV`) |
-| act 27 | LDLC | LINK := RF[d][7:0], LPAP := RF[rb][7:0]; latches `LINV`, `LOVER` from the flags byte in RF[d][15:8] |
+| act 27 | LDLC | LINK := RF[d][7:0], LPAP := RF[rb][7:0]; latches `LINV`, `LOVER` from the flags byte in RF[d][15:8] (once a letter, F-130) |
 | act 28 | WRL | memory write: the expander's word (no OVER) or the OVER choice's word (`LOVER`), byte enables 1111 |
-| act 29 | ANSB | `ans_bwe`: answer byte `ans_bidx` := source. Review's encoding: `ans_bidx = K[3:0]`, source `K[6:4]` (RF[d] low byte, RF[d] high byte, `ROWB`, `REC` ink, paper, flags). `bm` is not reused, and a constant goes into a register first (`CONST`/`IMM`), so K never carries both an index and a value |
+| act 29 | ANSB | `ans_bwe`: answer byte `ans_bidx` := source. Review's encoding: `ans_bidx = K[3:0]`, source `K[6:4]` (RF[d] low byte, RF[d] high byte, `ROWB`, `REC` ink, paper, flags, 6 the pixel of RF[d]'s lane, 7 that pixel is not the cell's paper: F-129, ratified by F-130). `bm` is not reused, and a constant goes into a register first (`CONST`/`IMM`), so K never carries both an index and a value |
 | act 30 | GWB | shift a byte into `GW`; with K[0]: write `GW` as a word at the address in RF[d] |
-| act 31 | reserved (one spare) | |
-| cond 27 | KEEPB | `p[28] & 0x10` latched at the letter's start (take BRIGHT from the cell's record) |
-| cond 28 | KEEPF | `p[28] & 0x20` (take FLASH from the record) |
+| act 31 | STAT | command 3's status: K[0] full, K[1] refused; also `st_act` to the front, which ends its `$52` hold when K = 0 (F-131) |
+| cond 27 | KEEPB | the merged BRIGHT: `scld2_mc_data`'s `pbr` (`pfl[4] ? rec[16] : pfl[2]`) after `LDPFL` of `p[28] & 63` (F-130) |
+| cond 28 | KEEPF | the merged FLASH: `pfl_` (`pfl[5] ? rec[17] : pfl[3]`) (F-130) |
 | cond 29 | KEYHIT | the key compare matched (command 6: skip the pixel) |
 | cond 30 | ROWDONE | `ROWB` has 8 bits (256 colours: the second word of the row) |
 | cond 31 | reserved | |
-`st_full` and `st_refused` (command 3) are one more act with two K bits, or K bits of ANSW: the builder's choice,
-recorded in the handoff; at most one act (it is act 31 if it is an act). Suggestion (review): KEEPB/KEEPF and `LINV`/`LOVER`
-could be FL4/FL5 and FL0/FL1 after `LDFL` of `BYTE[P28]`. That saves two conditions and four flops, but only if `fl[0]`'s
-present uses in `_mem`/`_data` allow it. Builder's check, recorded in the handoff.
+`st_full` and `st_refused` (command 3) are act 31 (STAT) with two K bits (built at M4-3). KEEPB/KEEPF come from the data
+unit's PFL, not from word-unit latches (F-130: the word unit has no KEEP flops).
 **More acts, conditions, units or fields than these are a design question (stop and report), not the builder's choice.**
 
 ### 3.5 The program (`scld2_mc.uc`)
@@ -187,7 +188,8 @@ Routines follow JS line by line, as the present ones do:
 - **Command 10** (`letter`, `drawLetter`): window box clip (`col*8 >= width || row*8 >= height`: nothing, no tally), covered
   cell (only when the box is clipped, JS 668 `box.clipped && covered[cell]`: **nothing, no tally, no record**, because JS
   returns before `countGfx`; corrected by the review), old paper from the record (`RRD` to `REC`). **The order matters (JS
-  `letter` 683-694):** first KEEPB/KEEPF replace flags bits 2/3 with the record's. The resulting BRIGHT then shades **both**
+  `letter` 683-694):** first KEEPB/KEEPF replace flags bits 2/3 with the record's (F-130: `LDPFL` of `p[28] & 63` after the `RRD`, the two
+  branches, `LDPFL` of the merged bits, one LDLC after the shade). The resulting BRIGHT then shades **both**
   ink and paper (`SHADE` FUNC as records use) and goes into the record. INVERSE and OVER always come from `p[28]`. Then 8 rows:
   LDPAT, WRL x (2 in 256 colours, 1 in 16 colours); OVER reads
   each word first. Tally `8 * (c256 ? 4 : 2) * (over ? 2 : 1)` by SLOT with K. Record write `(ink, paper, flags & 0x0C)`
@@ -315,13 +317,14 @@ front pieces in E2_core). With the front (758-803, O1) about 2,150-2,420. Words 
 | ASTALE | front | `$57` past the answer's length gives the stored byte, not 0 (`alen` ignored) | M4-4 |
 | LINV | word unit | the inverse flag ignored | M4-4 |
 | OVER | word unit | the 3-way choice swaps ink and paper on a match | M4-4 |
-| KEEP | microcode | KEEPB takes BRIGHT from the parameter, not the record | M4-4 |
+| KEEP | microcode | KEEPB takes BRIGHT from the parameter, not the record (F-130: the first PFL load drops KEEP_BRIGHT; at M4-4 it was an RTL ifdef) | M4-4 |
 | ROWB | word unit | 256 colours: the row byte takes the second word's half first | M4-4 |
 | ANS16 | front | `aindex` wraps at 8 | M4-4 |
 | POINTQ | microcode | `$80` outside the box answers the pixel, not zeros | M4-4 |
 | GRABOUT | microcode | outside pixels keep the memory byte, not 0 | M4-5 |
 | GRAB16 | word unit | 16 colours: the unpack takes the low half for the left pixel | M4-5 |
 | FULL | front | `full` not cleared by the next command write | M4-6 |
+| STOPST | front | `stpend` not cleared by a `$52` write, so a status act after a stop sets `full` (F-131) | M4-6 |
 | KEY | word unit | the key compare uses 4 bits in 256 colours | M4-6 |
 - Units in `tests/run.mjs` (added lines only while F10 runs): none new before the cleanup; `fpga-engine2` and
   `fpga-engine2-plant` gain the cases (their test lists already include `fpga/rtl/scld2`, `fpga/sim/scld2`, `fpga/ucasm.mjs`).
@@ -347,7 +350,7 @@ this part.
 ### M4-5. Command 11, then the LeapNext set's measurement
 Grab; plants GRABOUT, GRAB16. One Gowin build (three stamps): E2_core and the front with LeapNext's set (V), against the limits.
 ### M4-6. Command 3, command 6, `$82` (if room)
-Only if words ≤ 1,536 and every figure is under its limit after M4-5. Plants FULL, KEY. The **final measurement** (three
+Only if words ≤ 1,536 and every figure is under its limit after M4-5. Plants FULL, KEY, STOPST (F-131). The **final measurement** (three
 stamps, medians): the complete engine's own cells, per-module rows, block RAM, Fmax (section 8). If there is no room: stop
 after M4-5, report the shortfall (words or cells), and the three wait for a decision (F-127).
 ### M4-7. The cleanup (I5), only when `tests/run.mjs` is free
@@ -381,8 +384,8 @@ D1-D10 as `ENGINE2_BRIEF.md` 12 and F-88 (D7, D9, D10 accepted slowdowns). New: 
 (expected, section 6); **D12** an OVER letter writes its off pixels' old value back. Memory ends the same and the port
 access count equals JS's charge (every word is read and written either way). The only exposure (C) is a CPU write to the
 same word between the engine's read and its write (a few clocks). **D13** `$83`/`$84` are refused by the engine alone (JS
-answers them; sprite logic is outside M4). **D14** (only if O2 takes the hold): a `$52` read just after a command 3 waits
-until its status is known.
+answers them; sprite logic is outside M4). **D14** (O2 took the hold, F-131): a `$52` read just after a command 3 waits
+until its status is known, at most 64 clocks; the values read are JS's.
 
 ## 10. Reviews, time, stops
 - Brief review (fresh Opus) before M4-0; mid review after M4-4; end review after M4-6 (or M4-7). The builder fixes findings.
@@ -390,8 +393,8 @@ until its status is known.
   frozen port list; a needed act/condition/unit beyond 3.4; the reassembled `ucode.hex` not equal to the present one (3.1);
   a skeleton build that prunes a new register (F-79). `programs`/`rom-compare` are not touched by M4 (no machine file
   changes): if either changes, stop.
-- **Settle before the part that needs them (review):** O1 (the limits: settled 2026-12-20, section 5) and O2 (command 3's status timing,
-  before M4-6). Neither holds up M4-0 to M4-2.
+- **Settle before the part that needs them (review):** O1 (the limits: settled 2026-12-20, section 5) and O2 (command 3's status timing:
+  settled by F-131, 2026-12-20). Neither holds up M4-0 to M4-2.
 - Time (I): M4-1/2 an evening; M4-3 to M4-5 one to two sessions; M4-6 one session. Engine-alone Gowin runs took 11-19 s at
   M3a/M3b (V, `budget-by-module.md`), plus any wait for the heavy lock behind F10's whole-machine builds.
 
