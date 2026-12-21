@@ -2,7 +2,8 @@
 
 Designer: fresh Opus, 2026-12-20. Decisions F-120 to F-127 (`fpga/DECISIONS.md`; M4's block is F-120 to F-139, runbook 7).
 **Reviewed 2026-12-20 (`fpga/ENGINE2_M4_BRIEF_REVIEW.md`):** the blockers are fixed in this text (marked "review"); F-121
-and F-123 to F-126 are amended to match. Open items O1 (before M4-3) and O2 (before M4-6) are the designer's.
+and F-123 to F-126 are amended to match. Open item O1 (the limits) is settled (section 5, F-123 amended, 2026-12-20); O2
+(before M4-6) is the designer's.
 Read first: this brief, `fpga/ENGINE2_BRIEF.md` (the core as built; its sections 4 to 7 still hold unless this brief says
 otherwise), `fpga/ENGINE2_END_REVIEW.md` (the later commands' table, I5, M1), `fpga/figures/engine2-core.md`,
 `core/scld2.js` (read only: `drawLetter`/`letter` 664-702, `grab` 586-593, `cursorLetter` 889-901, `copyBox` keyed,
@@ -237,12 +238,13 @@ as before.
 | `scld2_mc_word` (new: PAT, LINK, LPAP, expander, word compare, OVER choice, ROWB, GW, key compare; **and the final choice of `m_wdata`/`m_be`**: `_data`'s word, WRL's word or `GW`, review) | none (compares: 4 x 8-bit or 8 x 4-bit eq, 8-bit key eq) | PAT 8, LINK 8, LPAP 8, ROWB 8, GW 32, count 2: **66** | none | none | 0 | 185-320 | **360** |
 | `scld2_pace` (unchanged) | debt (30) | | | | 107 | 0 | not in the skeleton |
 | **Skeleton total** (E2_core minus pace, random program) | | about 70 new | 3 block RAM | | 1,032 | 251-470 | **1,550** |
-| **E2_core complete** (PnR-scaled) | | | | | 1,144 | 251-470 (the skeleton's: no hardware is added after M4-3) | **1,800 stop; report against 1,500 and 2,200 (F-67); ALU ≤ 200; Fmax ≥ 40 MHz** |
-| `scld2_front` (16 answer bytes, `full`, codes) | aindex + 1 (8, as now) | ansb 11 x 8 more, full 1: about 89 (or 2 RAM16) | none | none | 673 | 30-70 | **760** |
+| **E2_core complete** (PnR-scaled) | | | | | 1,144 | 251-470 (the skeleton's: no hardware is added after M4-3) | **stop over M4-3's E2_core (median, PnR-scaled) + 100, never above 1,800 (O1); report against 1,500 and 2,200 (F-67); ALU ≤ 200; Fmax ≥ 40 MHz** |
+| `scld2_front` (16 answer bytes, `full`, codes) | aindex + 1 (8, as now) | ansb 11 x 8 more, full 1: about 89 (or 2 RAM16) | none | none | 673 | 85-130 (O1; was 30-70) | **820** (O1; was 760) |
 
 **The rule (F-79):** the skeleton (part M4-3) is built alone first with a random program, nothing pruned (the register count
-within about 15% of the list's flops plus M3b's). A module over its limit, the skeleton over 1,480, E2_core over 1,800,
-block RAM not exactly 3, or Fmax under 40 MHz, at any Gowin run: stop at that boundary with a stuck page
+within about 15% of the list's flops plus M3b's). A module over its limit, the skeleton over 1,550, E2_core over M4-3's figure + 100 (or 1,800),
+block RAM not exactly 3, or Fmax under 40 MHz, at any Gowin run (cells and Fmax on the medians of three stamps, block RAM in
+every stamp; O1): stop at that boundary with a stuck page
 (`fpga/stuck/M4-<n>.md`); a fresh Opus decides once. The module limits add to more than the totals on purpose: the totals bind.
 **Gowin noise:** about ±25 a module, ±90 a total (`budget-by-module.md`): figures are medians of three stamps where the brief
 says three.
@@ -257,8 +259,26 @@ says three.
   plus the unchanged pace.
 - The designer may tighten these before M4-3 (review O1).
 
+**O1, settled by the designer (Opus, 2026-12-20; F-123 amended):**
+- Skeleton **1,550 kept**. The top estimate is now 1,498 (M3b's 1,032 V, `_rom` 36 V from M4-2, the other rows 215-430 E).
+  F-79's derivation from the step's stop gives about 1,585 (1,800 / 1.0043, less pace 107 V, less noise 100), so 1,550 is
+  the strict side. Tighter would stop on an expected result; a stop at 1,550 is the last cheap look at `_word` before the
+  program is written on it.
+- E2_core complete: **stop over M4-3's E2_core (median, PnR-scaled) + 100, never above 1,800.** No hardware is added after
+  M4-3, so more than noise over M4-3 means hardware was added (as F-86 and F-87 did for M2 and M3). This binds before 1,800
+  (at most about 1,764), so the stop can now fire.
+- `scld2_front` **820** (was 760). The +30-70 missed two items: the 2:1 choice on answer bytes 0-4 (`ans` or `ans_bd`, 40
+  bits, one LUT a bit, C) and the wider read choice (16:1 against 5:1, about 8 LUT4 a bit against 3, about +40, C).
+  Corrected +85-130 (E) on 673 (V, M1): 758-803; 820 keeps the brief's margin of 17. No total covers the front, so its own
+  row is its stop.
+- Every other limit unchanged. Cells and Fmax are read on the medians of the three stamps (M4-3, M4-5, M4-6); block RAM
+  exactly 3 in every stamp.
+- Room: F10's machine (11,550-11,840, V + I) leaves 660-950 under the connected stage's 12,500, less than the engine with its
+  front, so no M4 figure moves that grade; these limits act on B against C (the chip). From the expected top (about 2,415
+  with the front, E) to the limits (about 2,580) is about 170 cells, about 1.1% of slices (0.61-0.67 a cell, V ratios on E).
+
 **Expected outcome (I):** by this table, E2_core complete about 1,390-1,620 PnR-scaled (the end review's 1,450-1,720 put
-front pieces in E2_core). With the front (703-743) about 2,090-2,360. Words 1,180-1,420 of 1,536.
+front pieces in E2_core). With the front (758-803, O1) about 2,150-2,420. Words 1,180-1,420 of 1,536.
 
 ## 6. The bench, the units and the planted faults (F-126)
 - `fpga/sim/scld2/engine-seq.mjs`: new kinds 10, 11, 3, 6 and questions 12-14 in `generate()`, each behind an option so the
@@ -368,7 +388,7 @@ until its status is known.
   frozen port list; a needed act/condition/unit beyond 3.4; the reassembled `ucode.hex` not equal to the present one (3.1);
   a skeleton build that prunes a new register (F-79). `programs`/`rom-compare` are not touched by M4 (no machine file
   changes): if either changes, stop.
-- **Settle before the part that needs them (review):** O1 (the limits, before M4-3) and O2 (command 3's status timing,
+- **Settle before the part that needs them (review):** O1 (the limits: settled 2026-12-20, section 5) and O2 (command 3's status timing,
   before M4-6). Neither holds up M4-0 to M4-2.
 - Time (I): M4-1/2 an evening; M4-3 to M4-5 one to two sessions; M4-6 one session. Engine-alone Gowin runs took 11-19 s at
   M3a/M3b (V, `budget-by-module.md`), plus any wait for the heavy lock behind F10's whole-machine builds.
