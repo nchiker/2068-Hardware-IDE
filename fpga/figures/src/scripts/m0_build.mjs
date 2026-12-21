@@ -1,3 +1,4 @@
+// HISTORY (C0, 2026-12): this M0 build named the old engine's files (scld2_engine.v, scld2_rect.v, scld2_line.v, scld2_point.v), deleted at the connected stage's cleanup. Its build is not rerun; the list below is the record.
 // M0, the packing build (ours, MIT; fpga/ENGINE2_BRIEF.md section 8). Not a test, not part of the machine.
 //   flock -w 7200 /home/charlie.day/Projects/2068-Hardware-IDE/out/.heavy.lock node fpga/figures/src/scripts/m0_build.mjs
 // Copies the sources, pins.cst and c.sdc of the last default machine build (out/fpga/build/ts/) into out/fpga/build/m0/, adds the present

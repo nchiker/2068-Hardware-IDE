@@ -179,7 +179,7 @@ if (part === 'plant') {
 }
 
 // ================= part C2: the join =================
-const RTL2 = ['fpga/sim/scld2c/c2_top.v', 'fpga/rtl/scld2/scld2_conn.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`),
+const RTL2 = ['fpga/sim/scld2c/c2_top.v', 'fpga/rtl/scld2/scld2_conn.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`),
   'fpga/rtl/scld2/scld2_regs.v', 'fpga/rtl/scld2/scld2_pal.v', 'fpga/rtl/scld2/scld2_rec.v', 'fpga/rtl/scld2/scld2_disp.v'];
 const bench2 = (plant) => buildBoardBench({ name: 'scld2c-c2' + (plant ? '-' + plant : ''), top: 'c2_top', prefix: 'Vc2_top', files: RTL2, cpp: 'fpga/sim/scld2c/c2_bench.cpp', defines: plant ? ['PLANT_' + plant] : [] });
 // the program of the brief: mode 4, palette, boxes, 64 letters, $81, $80, a copy, mode 1, mode 0; marks are the snapshot points

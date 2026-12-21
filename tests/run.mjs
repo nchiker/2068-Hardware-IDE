@@ -345,13 +345,11 @@ const TESTS = {
   'fpga-dma-move-cross': test([...MEM_HDL, 'fpga/sim/trace/frames.mjs'], ['move', 'cross'], 'fpga-mem'),   // F9 end review: copies across $8000 (display RAM and SDRAM in one piece)
   // Engine core measurement (fpga/ENGINE_BRIEF.md), one unit a part (tests/fpga-engine.mjs <part>): ref = the reference side in Node.
   'fpga-engine-ref': test([...CORE, 'fpga/sim/scld2'], ['ref'], 'fpga-engine'),
-  'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
   // Engine 2 (fpga/ENGINE2_BRIEF.md 6): the microassembler's golden encodings, refusals, plants and --random, Node only.
   'fpga-ucasm': test(['fpga/ucasm.mjs', 'tests/fpga-engine.mjs'], ['ucasm'], 'fpga-engine'),
-  'fpga-engine-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-engine'),
-  // Engine 2 (fpga/ENGINE2_BRIEF.md) M2: the microcoded core running its program against core/scld2.js (kinds 1, 4, 5, 256 colours); plants include the program's own.
-  'fpga-engine2': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['unit2'], 'fpga-engine'),
-  'fpga-engine2-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['plant2'], 'fpga-engine'),
+  // The engine (the microcoded core, joined as scld2_engine) against core/scld2.js (Verilator, fpga/sim/scld2): unit = the sequences and hand cases, plant = the planted faults. C0 renamed fpga-engine2 and its plant unit to these names.
+  'fpga-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['unit'], 'fpga-engine'),
+  'fpga-engine-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['plant'], 'fpga-engine'),
   // Connected stage C1 (fpga/SCLD2_CONNECT_BRIEF.md 7): the display and the palette registers against core/scld2.js (Verilator, fpga/sim/scld2c), and their planted faults.
   'fpga-scld2c-disp': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['disp'], 'fpga-scld2c'),
   'fpga-scld2c-regs': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['regs'], 'fpga-scld2c'),

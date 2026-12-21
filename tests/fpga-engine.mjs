@@ -15,15 +15,13 @@ import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const part = process.argv[2];
-const PARTS = ['ref', 'unit', 'plant', 'ucasm', 'unit2', 'plant2'];
+const PARTS = ['ref', 'unit', 'plant', 'ucasm'];
 // the command kinds the RTL built so far runs (part 1: 1 and 4; part 2: 1, 2, 4, 5; part 3: every kind)
 const KINDS = [1, 2, 4, 5, 7, 8];
 const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'REFUSE', 'NOWAIT', 'SET', 'DIR', 'MERGE', 'CURSOR', 'RECCOPY', 'STOP', 'LINE', 'STOCK', 'CACHE'];
-const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_pace.v', 'fpga/rtl/scld2/scld2_rect.v', 'fpga/rtl/scld2/scld2_line.v', 'fpga/rtl/scld2/scld2_point.v'];
-// Engine 2 (fpga/ENGINE2_BRIEF.md 7): unit2 and plant2 are unit and plant with the microcoded core scld2_mc (define ENGINE2) in place of scld2_engine. At M2 the sequences are the subset
-// the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
-const E2 = part === 'unit2' || part === 'plant2';
-const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
+// The engine is the microcoded core (C0, 2026-12: the old engine and its ifdefs are gone; unit and plant were unit2 and plant2).
+const E2 = part === 'unit' || part === 'plant';
+const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const M4KINDS = [3, 6, 10, 11, 12, 13, 14];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
 const PLANTS2 = [...PLANTS, ...m4PlantNames];             // M3b: the 18; M4-4: the eight of the letter and the questions
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ', 'KEEP', 'GRABOUT']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
@@ -84,22 +82,22 @@ if (part === 'ref') {
   }
 }
 
-const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: E2 ? RTL2 : RTL, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: E2 ? ['ENGINE2', ...defines] : defines, args: E2 ? ['-CFLAGS', '-DENGINE2'] : [] });
+const bench = (name, defines = []) => buildBoardBench({ name, top: 'engine_top', prefix: 'Vengine_top', files: RTL2, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines, args: [] });
 // at most `n` of the jobs at once (a Verilator build takes about 1 GB or more: all the plants at once ran a 15 GB machine out of memory, 2026-12-20)
 const pool = async (items, n, fn) => { let next = 0; await Promise.all(Array.from({ length: n }, async () => { while (next < items.length) await fn(items[next++]); })); };
 const runExe = (exe, args) => new Promise((res) => { const c = spawn(exe, args, { cwd: ROOT }); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); c.on('close', (code) => res({ code, out })); });
 const prep = (dir, seq) => { const r = runRef(seq); writeExpected(r, dir); return r; };
 
-if (part === 'unit' || part === 'plant' || E2) {
+if (part === 'unit' || part === 'plant') {
   if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 }
 if (E2) {                                                    // the program first: out/fpga/engine2/ucode.hex and one ucode-PLANT_NAME.hex per microcode plant
   const r = await runExe(process.execPath, ['fpga/ucasm.mjs']);
   console.log(r.out.trim());
   if (r.code !== 0) { fail('the microassembler refused the program'); process.exit(1); }
-  if (part === 'plant2') { const c = await runExe(process.execPath, ['fpga/sim/scld2/cross_program.mjs']); console.log(c.out.trim()); if (c.code !== 0) { fail('the crossing copy was not built'); process.exit(1); } }
+  if (part === 'plant') { const c = await runExe(process.execPath, ['fpga/sim/scld2/cross_program.mjs']); console.log(c.out.trim()); if (c.code !== 0) { fail('the crossing copy was not built'); process.exit(1); } }
 }
-if (part === 'unit' || part === 'unit2') {
+if (part === 'unit') {
   const b = await bench(E2 ? 'engine2' : 'engine');
   console.log('bench ' + (b.built ? 'built' : 'up to date'));
   const OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/', GEN = E2 ? SUB2 : { kinds: KINDS };
@@ -173,7 +171,7 @@ if (part === 'unit' || part === 'unit2') {
   console.log('throughput table (clocks a slot; paced rate 2.016):\n' + table.join('\n'));
   writeFileSync(dir + 'table.txt', table.join('\n') + '\n');
 }
-if (part === 'plant' || part === 'plant2') {
+if (part === 'plant') {
   const out = [], clean = bench(E2 ? 'engine2' : 'engine'), OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/';
   await clean;                                             // the clean build first, alone (F-132 I2), then the pool of 2 under one lock: fpga-engine-plant and fpga-engine2-plant together never run more than 2 builds
   const lock = spawn('flock', ['-w', '7200', '/home/charlie.day/Projects/2068-Hardware-IDE/out/.plant.lock', 'sh', '-c', 'echo got; cat']);

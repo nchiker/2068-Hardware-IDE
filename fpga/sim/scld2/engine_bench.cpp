@@ -28,12 +28,8 @@ static uint32_t fnv1(uint32_t h, uint8_t b) { return (h ^ b) * 0x01000193u; }
 
 static Vengine_top* top; static VerilatedContext* ctx;
 static uint64_t now = 0;
-// the front sits one level down in the joined top (ENGINE2, passed to the C++ compile by tests/fpga-engine.mjs)
-#ifdef ENGINE2
+// the front sits one level down in the joined top 
 #define FRONT(x) top->rootp->engine_top__DOT__u_e2__DOT__u_front__DOT__##x
-#else
-#define FRONT(x) top->rootp->engine_top__DOT__u_front__DOT__##x
-#endif
 static uint8_t wbyte(int i) { return FRONT(wm)[i]; }
 
 static void records_clear() { for (int p = 0; p < 2; p++) for (int c = 0; c < 4096; c++) rec[p * 4096 + c] = 7 << 8; }
