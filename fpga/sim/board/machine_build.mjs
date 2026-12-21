@@ -38,7 +38,7 @@ export function boardMachineSource(video = false, bootRun = false) {
   // F8: --store-dump FILE writes the command store (256 bytes: byte 0 = s0, then the block RAM's 1-255) and the pair's registers (sel, index, scratch) at the end of the run, through the bench-only ports of board_machine_top
   s = s.replace('  std::vector<u8> ramend(49152);\n', () => '  if (!storeDump.empty()) { std::vector<u8> sd(260); for (int a = 0; a < 256; a++) { top->st_addr = a; top->eval(); sd[a] = top->st_q; } sd[256] = top->st_sel; sd[257] = top->st_index; sd[258] = top->st_scratch; sd[259] = top->st_hit; FILE* sf = fopen(storeDump.c_str(), "wb"); if (!sf) return 2; fwrite(sd.data(), 1, sd.size(), sf); fclose(sf); }\n  std::vector<u8> ramend(49152);\n');
   // F9 part 4b: the movers' flags at the end of the run (a line the tests read: both 0)
-  s = s.replace('  std::vector<u8> ramend(49152);\n', () => '  printf("MVFLAGS late %d bad %d\\n", (int)top->mvf_late, (int)top->mvf_bad); printf("REFRESH gap_max %d late_cnt %d nref %u\\n", (int)top->gap_max, (int)top->late_cnt, (unsigned)top->nref);\n  std::vector<u8> ramend(49152);\n');
+  s = s.replace('  std::vector<u8> ramend(49152);\n', () => '  printf("MVFLAGS late %d bad %d\\n", (int)top->mvf_late, (int)top->mvf_bad); printf("REFRESH gap_max %d late_cnt %d nref %u\\n", (int)top->gap_max, (int)top->late_cnt, (unsigned)top->nref); printf("PATFQ hits %u fq %u\\n", (unsigned)top->pat_hits, (unsigned)top->pat_fq);\n  std::vector<u8> ramend(49152);\n');
   if (!s.includes('MVFLAGS')) throw new Error('machine_bench.cpp: the RAM end dump was not found');
   if (bootRun) s = bootRunPatch(s);
   if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
