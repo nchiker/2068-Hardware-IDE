@@ -316,3 +316,5 @@ Alone (synthesis only): `_word` 278 LUT + 71 ALU = 349, `_data` 381 + 12 = 393, 
 ## Engine 2 M4-4 note (2026-12-21)
 
 `scld2_mc_word` alone (synthesis only, M4-3, V): 349 cells, which is **over the brief's estimate of 185-320** (the brief's limit 360 and the pair limit 770 of F-128 hold). M4-4 adds the ANSB sources 6 and 7 (a 4:1 and an 8:1 choice of existing compare outputs), two latches (fb, ff) and the merged-KEEP choices to this module; the program's words are 1,130 of 1,536. Not re-measured at M4-4 (no Gowin run in this part); the three-stamp figures come with M4-5.
+
+Stop for the complete engine (corrects the 1,605-1,622 line under M4-3 above, which is void): **1,599 synthesis own cells (median)**, F-128 (3); PnR-scaled only reported and never above 1,800.

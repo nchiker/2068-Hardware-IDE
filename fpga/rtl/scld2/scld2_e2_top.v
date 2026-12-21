@@ -1,11 +1,11 @@
 // Ours (Engine 2 M4, fpga/ENGINE2_M4_BRIEF.md 4, decision F-124), MIT. The joined SCLD 2 engine: the register front (scld2_front), the microcoded core (scld2_mc, which holds the pace) and nothing else.
 // The connected stage instantiates this module. THE PORT LIST IS FROZEN from the commit that adds this file; a change is a stop for both briefs (M4 and the connected stage). At the cleanup (M4-7) the
-// module is renamed scld2_engine (file and module), ports unchanged. Parameters (VALID, the command numbers whose program exists; UCODE paths) are not ports and may grow.
+// module is renamed scld2_engine (file and module), ports unchanged. Parameters (VALID, the command numbers whose program exists; UCODE paths) are not ports and may grow. VALID's default is the set of commands with a program (bit n = command n; M4-4: 1 2 4 5 7 8 10 and the questions 12 13 = 16'h35B6); the connected stage passes nothing, and the bench does not override it either, so both run the same default. It widens with the dispatch: 16'h3DB6 at M4-5 (command 11), 16'h7DFE at M4-6 (3, 6, $82).
 // `cpu_hit` says the register (cpu_reg = address - $40) is one the front answers ($41, $47, $4A, $50-$59); an access to any other is answered outside. `mode_wr` is high for one clock when a mode write is performed
 // (the display's records are cleared outside). `r_hold` is high while the record RAM's clear runs: the front waits commands and $55 as for its own window sweep. The debug group (busy, run, start, slot_v) is
 // for the bench's protocol checks and the tally; the machine leaves it unconnected.
 // FPGA: see scld2_front and scld2_mc; this module is wiring only (its own cells are expected to be about 0).
-module scld2_e2_top #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
+module scld2_e2_top #(parameter [15:0] VALID = 16'h35B6, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   // CPU registers
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata, input bank_in,

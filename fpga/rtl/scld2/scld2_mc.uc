@@ -1244,12 +1244,7 @@ c10:   CALL box
        BT COV, m4ldn ;@PLANT LCOVER: NOP
 m4ld1:   RRD TA
        MOV LF, BYTE[P28]
-       AND LF, IMM 63
-       MOV LE, F.SHL8(LF)
-       MOV LT, BYTE[P26]
-       ADD LE, LT
-       MOV LP, BYTE[P27]
-       NOP ; LDLC LE, LP
+       AND LF, IMM 63 ; LDPFL ;@PLANT KEEP: AND LF, IMM 47 ; LDPFL
        MOV LS, LF
        AND LS, IMM 3
        BF KEEPB, m4ld2

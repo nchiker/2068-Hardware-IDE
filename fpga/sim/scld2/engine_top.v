@@ -15,13 +15,10 @@ module engine_top (
 `ifndef UCODE_HEX
 `define UCODE_HEX "out/fpga/engine2/ucode.hex"
 `endif
-`ifndef CMD_VALID
-`define CMD_VALID 16'h35B6                  // the command numbers whose program exists (bit n = command n); widened kind by kind from M4-4 (M4-4: 10, 12, 13)
-`endif
 `ifndef UCODE_HEX_B
 `define UCODE_HEX_B "out/fpga/engine2/ucode_b.hex"
 `endif
-  scld2_e2_top #(.VALID(`CMD_VALID), .UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
+  scld2_e2_top #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
     .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),

@@ -63,9 +63,9 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   scld2_mc_data u_data (.clk(clk), .go(go), .act(act), .mcmpl(mcmpl), .lp(ra[2:0]), .res(res[15:0]), .c256(c256), .firstf(firstf), .last(last), .fl0(fl[0]),
     .m_rvalid(m_rvalid), .m_rdata(m_rdata), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc), .r_q(r_q),
     .m_be(d_be), .m_wdata(d_wdata), .wslots(wslots), .rf_needed(rf_needed), .over(over), .bright(bright), .cv_q(cv), .dirty_q(dirty), .r_re(r_re), .r_we(r_we), .r_d(r_d),
-    .sw1_o(sw1), .rec_o(rec), .oldp_o(oldp));
+    .sw1_o(sw1), .rec_o(rec), .oldp_o(oldp), .keepb_o(keepb), .keepf_o(keepf));
   scld2_mc_word u_word (.clk(clk), .act(act), .k(k), .mcmpl(mcmpl), .c256(c256), .m_rvalid(m_rvalid), .p_q(p_q), .ra(ra), .rbv16(rbv), .sw1(sw1), .rec(rec), .oldp(oldp), .d_be(d_be), .d_wdata(d_wdata),
-    .m_be(m_be), .m_wdata(m_wdata), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keepb(keepb), .keepf(keepf), .keyhit(keyhit), .rowdone(rowdone));
+    .m_be(m_be), .m_wdata(m_wdata), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit), .rowdone(rowdone));
   scld2_pace u_pace (.clk(clk), .rst(rst), .start(start), .clr(clr_pace), .run(run_r), .v(slot_r), .busy(busy));
 endmodule
 /* verilator lint_on UNUSEDSIGNAL */

@@ -26,7 +26,7 @@ const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const M4KINDS = [10, 12, 13];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
 const PLANTS2 = [...PLANTS, ...m4PlantNames];             // M3b: the 18; M4-4: the eight of the letter and the questions
-const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
+const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ', 'KEEP']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
 const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : (E2 ? { m4: M4KINDS } : {}), in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -153,8 +153,8 @@ if (part === 'unit' || part === 'unit2') {
       if (firsts.size) console.log('write to the first request (clocks, model A; n min median max): ' + [...firsts].sort().map(([k, v]) => { v.sort((x, y) => x - y); return `${k}: ${v.length} ${v[0]} ${v[v.length >> 1]} ${v[v.length - 1]}`; }).join('; '));
       // M4 (F-125): letters are expected to be later than the pace (D11, printed); a fail is R > 2P + 256 (a broken loop). Questions and grabs are reported
       { const worst = new Map(); let bad3 = 0;
-        for (const l of lines) { const m = l.match(/^CMD \d+ cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+)/); if (!m || +m[1] !== 10 || !+m[5]) continue; const k = `mode ${m[2]}`, P = +m[3], R = +m[4];
-          const e = worst.get(k) ?? { n: 0, p: P, r: 0 }; e.n++; e.r = Math.max(e.r, R); e.p = P; worst.set(k, e); if (R > 2 * P + 256) { bad3++; if (bad3 <= 5) fail(`letter: R ${R} over 2P + 256 (P ${P}, mode ${m[2]})`); } }
+        for (const l of lines) { const m = l.match(/^CMD (\d+) cmd=(\d+) mode=(\d+) P=(\d+) R=(\d+) tally=(\d+)/); if (!m || +m[2] !== 10 || !+m[6]) continue; const k = `mode ${m[3]}${real[+m[1]]?.p28 & 2 ? ' OVER' : ''}`, P = +m[4], R = +m[5];
+          const e = worst.get(k) ?? { n: 0, p: P, r: 0 }; e.n++; if (R > e.r) { e.r = R; e.p = P; } worst.set(k, e); if (R > 2 * P + 256) { bad3++; if (bad3 <= 5) fail(`letter: R ${R} over 2P + 256 (P ${P}, mode ${m[3]})`); } }
         console.log('D11, letters later than the pace (model A; worst R and its P, clocks): ' + [...worst].sort().map(([k, e]) => `${k}: ${e.n} letters, R ${e.r}, P ${e.p}`).join('; ')); }
       const live = [...per.values()].reduce((a, e) => a + e.work, 0);
       const all = [...per.values()].reduce((a, e) => a + e.n, 0); console.log(`boxes with work: ${live} of ${all} commands (${Math.round(100 * live / all)}%)`);
@@ -174,6 +174,9 @@ if (part === 'unit' || part === 'unit2') {
 }
 if (part === 'plant' || part === 'plant2') {
   const out = [], clean = bench(E2 ? 'engine2' : 'engine'), OUT = E2 ? 'out/fpga/engine2/' : 'out/fpga/engine/';
+  await clean;                                             // the clean build first, alone (F-132 I2), then the pool of 2 under one lock: fpga-engine-plant and fpga-engine2-plant together never run more than 2 builds
+  const lock = spawn('flock', ['-w', '7200', '/home/charlie.day/Projects/2068-Hardware-IDE/out/.plant.lock', 'sh', '-c', 'echo got; cat']);
+  await new Promise((res) => { lock.stdout.once('data', res); });
   await pool(E2 ? PLANTS2 : PLANTS, 2, async (name) => {
     const b = await bench((E2 ? 'engine2' : 'engine') + '-PLANT_' + name, E2 && MICRO_PLANTS.has(name) ? ['PLANT_' + name, `UCODE_HEX="out/fpga/engine2/ucode-PLANT_${name}.hex"`, `UCODE_HEX_B="out/fpga/engine2/ucode-PLANT_${name}_b.hex"`] : ['PLANT_' + name]);
     const seq = planted(name), dir = ROOT + OUT + 'plant-' + name + '/';
@@ -205,6 +208,7 @@ if (part === 'plant' || part === 'plant2') {
     const f = r.out.split('\n').find((l) => l.startsWith('FAIL '));
     out.push('planted --lose-write: ' + (f && /^FAIL picture/.test(f) ? `found (${f})` : 'NOT FOUND (' + f + ')'));
     if (!(f && /^FAIL picture/.test(f))) fail('--lose-write was not found'); }
+  lock.stdin.end();
   console.log(out.sort().join('\n'));
 }
 

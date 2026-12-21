@@ -15,7 +15,8 @@ module scld2_mc_data (
   input [17:0] r_q,
   output [3:0] m_be, output [31:0] m_wdata, output [3:0] wslots, output rf_needed,
   output over, output bright, output cv_q, output dirty_q,
-  output [31:0] sw1_o, output [17:0] rec_o, output [7:0] oldp_o,        // for scld2_mc_word (M4-3): the newest word read, the cached cell's record, the pixel of RF[d]'s lane in it
+  output [31:0] sw1_o, output [17:0] rec_o, output [7:0] oldp_o, output keepb_o, output keepf_o,   // keepb_o/keepf_o: the merged BRIGHT and FLASH (conditions 27, 28; F-130)
+          // for scld2_mc_word (M4-3): the newest word read, the cached cell's record, the pixel of RF[d]'s lane in it
   output r_re, output r_we, output [17:0] r_d
 );
   reg [31:0] sw0, sw1; reg [1:0] rsh; reg [7:0] fm, lm, fcol; reg [3:0] snib; reg [5:0] pfl; reg [17:0] frec, rec; reg cv, dirty, rpend;
@@ -42,6 +43,7 @@ module scld2_mc_data (
   assign bright = pfl[2];
   assign over = pfl[1];
   wire pbr = pfl[4] ? rec[16] : pfl[2], pfl_ = pfl[5] ? rec[17] : pfl[3];
+  assign keepb_o = pbr; assign keepf_o = pfl_;
   wire [7:0] colour = ((pbr && fcol[7:3] == 5'd0) ? (fcol | 8'd8) : fcol) & (c256 ? 8'hFF : 8'h0F);
   wire [7:0] papm = c256 ? rec[15:8] : {4'd0, rec[11:8]};
   wire on = pfl[1] ? ((oldp != papm) == pfl[0]) : ~pfl[0];
