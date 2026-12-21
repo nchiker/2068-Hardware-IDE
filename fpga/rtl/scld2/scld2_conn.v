@@ -1,0 +1,73 @@
+// Ours (connected stage C2, fpga/SCLD2_CONNECT_BRIEF.md 3.5, decisions F-150 (6) J1-J3, F-153, F-154), MIT. The join: the engine (scld2_e2_top), the registers the front does not answer (scld2_regs) with the palette RAM
+// (scld2_pal), the record RAM (scld2_rec), the display (scld2_disp) and the engine's SDRAM client. The covered map is tied off (no window covers another in this stage). Everything is in the machine clock.
+// CPU side (brief 3.1): c_req holds an access to register c_reg ($40-$7F minus $40) until c_ack; cpu_hit (the front answers $41 $47 $4A $50-$59) picks who answers, everything else is scld2_regs. J3: c_rdata is registered once
+// (valid from the clock after c_ack, the access's performing clock) and c_wait is the front's/regs' wait registered once, so it falls with c_rdata, never earlier.
+// SDRAM side: the engine's request (m_*) goes into a job register at once (J1): m_ack = ~job_full (a flop, J2) and the job is offered on ej_* until the memory side says ej_take in a clock it is offered; a read's word
+// comes back on ej_rv/ej_rd and goes to the engine through one flop (m_rvalid, J2). The display's word requests (d_*) go straight out (the caller takes them with d_ack and answers on d_rvalid/d_rdata); slot_want
+// is high while a display word is pending (F-154: the engine never raises it; refresh and tape are the memory side's).
+// FPGA: the job register is 17 + 32 + 4 + 2 flops (about 55), c_rdata 8, c_wait 1, the read-return flops 33, and the 2:1 choices of ack, wait and data; the bench prints cells at C3 (brief 4: limit 180).
+module scld2_conn #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
+  input clk, input rst,
+  // CPU registers ($2F's pair, as ts_gw gives them)
+  input c_req, input c_we, input [5:0] c_reg, input [7:0] c_wdata, input bank_in,
+  output c_ack, output reg c_wait, output reg [7:0] c_rdata,
+  // the frame's counters (ts_video, through ts_machine)
+  input frame_tick, input [8:0] line_in,
+  // the pixel stream through the display, and the palette's read port (the doubler's side)
+  input s_valid, input [8:0] s_line, input [9:0] s_col, input [3:0] s_c,
+  output o_valid, output [8:0] o_line, output [9:0] o_col, output [7:0] o_idx, output o_stock,
+  input clk_p, input [7:0] pa_a, output [23:0] pa_q,
+  // SDRAM: the engine's job and the display's request
+  output ej_v, output ej_we, output [16:0] ej_addr, output [3:0] ej_be, output [31:0] ej_wd, input ej_take, input ej_rv, input [31:0] ej_rd,
+  output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata, output slot_want,
+  // reports and the bench's debug group
+  output [7:0] late_lines, output [5:0] wbase, output [2:0] mode, output busy, output run, output start, output [9:0] slot_v
+);
+  // ---- the engine
+  wire e_hit, e_ack, e_wait, mode_wr, drawn; wire [7:0] e_rdata;
+  wire [12:0] r_addr; wire r_re, r_we; wire [17:0] r_d, r_q; wire r_hold;
+  wire [11:0] c_addr; wire m_req, m_we, m_ack, m_rvalid; wire [16:0] m_addr; wire [3:0] m_be; wire [31:0] m_wdata, m_rdata;
+  // the register's address decides who answers; the engine's front is told of an access only when it is its own
+  scld2_e2_top #(.VALID(VALID), .UCODE(UCODE), .UCODE_B(UCODE_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(c_req & e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .bank_in(bank_in),
+    .cpu_ack(e_ack), .cpu_wait(e_wait), .cpu_rdata(e_rdata), .cpu_hit(e_hit), .mode(mode), .drawn(drawn), .mode_wr(mode_wr),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_q(1'b0), .any_cov(1'b0),
+    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .busy(busy), .run(run), .start(start), .slot_v(slot_v));
+  // ---- the other registers and the palette
+  wire g_ack, g_wait; wire [7:0] g_rdata; wire pal_we; wire [7:0] pal_wa, pal_ra; wire [23:0] pal_wd, pal_rq;
+  scld2_regs u_regs (.clk(clk), .rst(rst), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_ack(g_ack), .cpu_wait(g_wait), .cpu_rdata(g_rdata),
+    .frame_tick(frame_tick), .line(line_in), .wbase(wbase), .pal_we(pal_we), .pal_wa(pal_wa), .pal_wd(pal_wd), .pal_ra(pal_ra), .pal_rq(pal_rq));
+  scld2_pal u_pal (.clk_m(clk), .we(pal_we), .wa(pal_wa), .wd(pal_wd), .rb_a(pal_ra), .rb_q(pal_rq), .clk_p(clk_p), .ra_a(pa_a), .ra_q(pa_q));
+  // ---- the records
+  wire rec_busy;
+  scld2_rec u_rec (.clk(clk), .rst(rst), .mode_wr(mode_wr), .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .busy_o(rec_busy));
+  // ---- the display
+  scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
+    .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .late_lines(late_lines));
+  assign slot_want = d_req;
+  // ---- J3: the CPU's answer
+  assign c_ack = e_hit ? e_ack : g_ack;
+  wire w_now = e_hit ? e_wait : g_wait;
+  wire [7:0] d_now = e_hit ? e_rdata : g_rdata;
+  always @(posedge clk) begin
+`ifdef PLANT_WAIT
+    c_wait <= 1'b0;                                    // bench-only fault: the wait is not passed on
+`else
+    c_wait <= w_now;
+`endif
+    c_rdata <= d_now;
+  end
+  // ---- J1, J2: the engine's SDRAM client
+  reg jf, jwe; reg [16:0] ja; reg [3:0] jbe; reg [31:0] jwd; reg rvf; reg [31:0] rdf;
+  assign m_ack = ~jf;
+  assign ej_v = jf; assign ej_we = jwe; assign ej_addr = ja; assign ej_be = jbe; assign ej_wd = jwd;
+  assign m_rvalid = rvf; assign m_rdata = rdf;
+  always @(posedge clk) begin
+    rvf <= ej_rv; rdf <= ej_rd;
+    if (rst) jf <= 1'b0;
+    else begin
+      if (jf & ej_take) jf <= 1'b0;
+      if (m_req & ~jf) begin jf <= 1'b1; jwe <= m_we; ja <= m_addr; jbe <= m_be; jwd <= m_wdata; end
+    end
+  end
+endmodule

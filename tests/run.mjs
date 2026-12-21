@@ -337,6 +337,9 @@ const TESTS = {
   // Connected stage C1 (fpga/SCLD2_CONNECT_BRIEF.md 7): the display and the palette registers against core/scld2.js (Verilator, fpga/sim/scld2c), and their planted faults.
   'fpga-scld2c-disp': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['disp'], 'fpga-scld2c'),
   'fpga-scld2c-regs': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['regs'], 'fpga-scld2c'),
+  // C2: scld2_conn with the engine, the records and the display on the bench against core/scld2.js (the brief's script, models A and B), and its planted faults.
+  'fpga-scld2c-join': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['join'], 'fpga-scld2c'),
+  'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
