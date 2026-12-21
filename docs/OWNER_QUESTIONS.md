@@ -110,3 +110,7 @@ Yes: put the LeapNext commands (Engine 2 M4: commands 10, $81, $80, 11) and the 
 - **If you say no (or it fails):** the board stays at 2x. 8x and 4x then need a new plan that reads the byte one clock later, which means 4x with 1 wait, a speed the simulator does not have (a recorded difference); the review rates that worse than this fix.
 
 **How to answer:** "try it" or "stay at 2x".
+
+## Owner answer, 2026-12-21: F10 question 1, "yes, do the fix"
+
+The owner answered in a live message: **"yes, do the fix"**, that is, try the doors fix once (the doors keep the raw memory byte and decode it a moment later, `fpga/F10_FABLE_REVIEW.md` 1.3) to bring exact 4x back on the board. Recorded as F-162 in `fpga/DECISIONS.md`: one try, three builds at top 4x. Pass: the board's top becomes 4x. Fail: the board stays at 2x as now, with no second try, and 4x and 8x go to the later replan with the owner told. It runs in F10 after the builder's part 6, before part 7.
