@@ -144,7 +144,7 @@ node tools/pi-kit.mjs off              restart: debugging off, checked
 ## Speed (step H)
 `*speed`, `$08`/`$09` and the slow door are machine features (a 2068 program sees them the same in the browser, on a Pi 400 and in an FPGA); nothing is Pi-only. On a Pi 400 the top speeds stay optional: whether 8x runs at full speed needs a measurement with `tests/bench.mjs` (the earlier Pi figure above was 0.8x at 8x, **before** the slow door; the door adds one test per fetch above 1x and nothing at 1x). The Speed demo and `tests/speed-door-speed.mjs` print the loop's frames at each speed. **Not tried on a Pi 400.**
 
-**FPGA (F10, 2026-12-21):** the board has the speeds 1x and 2x (the top is 2x: a request for 4x or 8x gives 2x; 4x equals the JS machine in simulation but is not timing-clean on the board: F-162's one try failed, a further fix is looked at separately). The registers `$08`/`$09` and the slow door are the same words as in the browser. Pi 400: the top speeds stay optional; **not tried on a Pi 400**. Details: `fpga/figures/f10-speed.md`.
+**FPGA (F10, 2026-12-21):** the board is built with the speeds 1x, 2x and 4x (the top is 4x, F-164: a request for 8x gives 4x; 4x equals the JS machine in simulation and the three-stamp build passes timing; not yet run on the board; `TOP = 1`, a top of 2x, is the fallback). The registers `$08`/`$09` and the slow door are the same words as in the browser. Pi 400: the top speeds stay optional; **not tried on a Pi 400**. Details: `fpga/figures/f10-speed.md`.
 
 ## The `@` functions (step J)
 A machine feature: the door and the Z80 code in the command ROM are the same in the browser, on a Pi 400 and in an FPGA; nothing is Pi-only, and no
