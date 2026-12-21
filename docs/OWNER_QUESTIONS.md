@@ -97,3 +97,16 @@ Yes: put the LeapNext commands (Engine 2 M4: commands 10, $81, $80, 11) and the 
 
 ## Owner answer, 2026-12-20 (afternoon): 8x order
 "Build in whatever order makes the most sense." Decision (orchestrator, following the F10 cached-8x plan's verdict): the fixed 2-tick 8x is F10 part 9; the cache (`fpga/F10_CACHED8X_PLAN.md`) is built later only if the JS model step C0 shows at least 15% fewer 8x frames and the connected SCLD 2 build shows room. The cache's block-RAM variant is not taken.
+
+## F10 question 1 (2026-12-21 morning): 4x on the board (F-160; case: `fpga/F10_FABLE_REVIEW.md` 1 and 4)
+
+**Where it stands.** 4x runs exactly like the simulator in every bench test, but on the Tang Nano 20K it misses timing by a little: 2 of 3 builds fail by 0.3 and 1.2 ns (measured). The rule allowed one fix; it cured the processor's side and failed on the gateway's doors. So tonight the board's top speed was set to **2x** (a request for 4x gives 2x). The cause is understood: the memory byte travels across the chip twice before the doors use it (83% of the delay is wire, measured).
+
+**The question:** one small change is expected to fix it and changes nothing a program can see: the doors keep the raw byte and decode it a moment later, on the same tick as now. **Try it once (three builds, about 6 minutes, plus about one to two builder hours for the change and two new tests), or stay at 2x on this board?**
+
+- **Recommended: try it.**
+- **What it buys back:** 4x on the board, exact, no waits; and the planned 8x (about 5.5x stock, with 2 waits a read) uses this same path, so 8x stays possible on this board.
+- **What it costs:** about 20 more registers and 0 to 10 logic cells (booked as 30); no effect at 1x or 2x. If it fails, 2x stays and nothing else is lost; there is no third try.
+- **If you say no (or it fails):** the board stays at 2x. 8x and 4x then need a new plan that reads the byte one clock later, which means 4x with 1 wait, a speed the simulator does not have (a recorded difference); the review rates that worse than this fix.
+
+**How to answer:** "try it" or "stay at 2x".
