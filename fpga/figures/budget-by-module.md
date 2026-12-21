@@ -318,3 +318,13 @@ Alone (synthesis only): `_word` 278 LUT + 71 ALU = 349, `_data` 381 + 12 = 393, 
 `scld2_mc_word` alone (synthesis only, M4-3, V): 349 cells, which is **over the brief's estimate of 185-320** (the brief's limit 360 and the pair limit 770 of F-128 hold). M4-4 adds the ANSB sources 6 and 7 (a 4:1 and an 8:1 choice of existing compare outputs), two latches (fb, ff) and the merged-KEEP choices to this module; the program's words are 1,130 of 1,536. Not re-measured at M4-4 (no Gowin run in this part); the three-stamp figures come with M4-5.
 
 Stop for the complete engine (corrects the 1,605-1,622 line under M4-3 above, which is void): **1,599 synthesis own cells (median)**, F-128 (3); PnR-scaled only reported and never above 1,800.
+
+## Engine 2 M4-5 (command 11, the grab; Gowin, 2026-12-21, V; `engine_build.mjs --engine2 --stamp <hex> --tag _sN`, stamps 11111111, A1B2C3D4, 5EED0003, 45 s each; the real program, 1,193 of 1,536 words)
+
+Whole `w_engine` PnR (s1 / s2 / s3, median): logic 2,408 / 2,389 / 2,382 (**2,389**), registers 684, slices 1,508 / 1,473 / 1,465 (**1,473**), **block RAM 3**, Fmax 42.427 / 45.752 / 45.120 MHz (**45.120**, 19 levels, needs 28.224), 0 setup and 0 hold violations.
+
+Synthesis own cells (LUT + ALU + 6 x RAM16), s1 / s2 / s3, **median**: front 813 / 806 / 802 (**806**, limit 820); `scld2_mc` 33, `_seq` 97 / 104 / 110 (**104**), `_rom` 19, `_alu` 453 / 445 / 449 (**449**), `_mem` 91 / 90 / 90 (**90**), `_data` 219 / 209 / 209 (**209**), `_word` 502 / 502 / 489 (**502**), `scld2_pace` 107 / 105 / 106 (**106**); **E2_core 1,521 / 1,506 / 1,505 (median 1,506; stop 1,599: holds)**; `_data` + `_word` joined 721 / 711 / 698 (**711**, pair limit 770: holds).
+
+`scld2_mc_word` alone (synthesis only, once, I4): 291 LUT + 71 ALU = **362** against M4-3's 349 and the limit 360: **over by 2** (noise-sized); `fpga/stuck/M4-5.md`.
+
+I6, letter time R against P (clocks, model A, seed 1 and the hand cases, worst of each; a fail is R > 2P + 256): mode 1 R 125 P 33; mode 2 R 144 P 65, with OVER R 173 P 130; mode 3 R 137 P 33, OVER 141 P 65; mode 4 R 149 P 65, OVER 182 P 130; mode 5 R 123 P 33, OVER 140 P 65; mode 6 R 139 P 65, OVER 168 P 130. Late against the pace (D11 expected). The grab runs 11.5-12 clocks a slot (model A), 15-16 (B and C).
