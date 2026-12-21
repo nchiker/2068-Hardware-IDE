@@ -21,3 +21,6 @@ A fresh session starts here. Then read CLAUDE.md, docs/RUNBOOK_FPGA_ADVANCED.md,
 
 ## Open owner items
 F10 question 1 (answered yes; see F-162), the report-counters decision (default ON), any board purchase.
+
+## Standing owner instruction
+If the merged 4x build fails (F-164, three stamps at TOP=2 in f10stamp/top2m), the owner wants a complete explanation of why NextNano's lessons were not used and a plan to get 4x back in the build: fpga/F10_4X_NEXTNANO.md, by a fresh Opus, before C4 starts. Fable's page fpga/stuck/F10-4x.md (branch 4x-wt) holds its NextNano reading (it waits one tick per SDRAM read; adopting that is a recorded difference from JS).

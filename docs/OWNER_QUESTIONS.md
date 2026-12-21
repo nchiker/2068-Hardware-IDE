@@ -151,3 +151,6 @@ Marks: V measured, C calculated from V, E estimate, I inference.
 
 ### F10 question 2: owner's answer (2026-12-21, live)
 Yes: raise F10's cell line from 11,970 to 12,150 and ship 4x (TOP=2), with Fable's small remedy for the 0.074 ns stamp done first. Fail on the merged tree: the board stays at 2x, no further try.
+
+### Standing owner instruction (2026-12-21, live)
+If the merged 4x build fails (F-164), the owner wants a complete explanation of why the lessons from NextNano were not used, and a plan to get 4x back in the build. Written by a fresh Opus (Fable if its review makes a case), as fpga/F10_4X_NEXTNANO.md, read from the NextNano source (clone into the scratchpad, GPL-3 allowed, credit in CREDITS.md), with the wait-tick scheme costed against the JS-equal rule, before C4 starts.
