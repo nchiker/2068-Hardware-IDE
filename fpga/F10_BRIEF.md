@@ -80,7 +80,7 @@ not in the HDL); a cartridge; changes to `core/` (the simulator-side proposals o
   the simulator's 8x slowed (one wait a read and a longer DMA stall) or a later SDRAM fast-path design; F-36 already names the SRAM board as the way to 8x
   with no waits.
 - **Fallback, decided now:** if one of 4x's two new timing paths (2.4: `rd_q` into T80, and the fast go) still fails the slack rule after the one change
-  Opus allows, the top speed becomes 2x (`TOP=1` build parameter removes the 4x read path **and the fast go**: at 2x the F9 go at clock 6 gives the byte in
+  Opus allows (one change for both paths, once in the step: F-118), the top speed becomes 2x (`TOP=1` build parameter removes the 4x read path **and the fast go**: at 2x the F9 go at clock 6 gives the byte in
   `rd_q` at 16 and `ram_q` at the machine edge at 20, before T80 takes at 32, so 2x needs neither (review, C); `$09` at most 1) and 4x joins owner question
   1. Not a strike against the builder.
 
@@ -300,7 +300,7 @@ Section 8. Skeleton built alone first (part 3).
 ## 6. Parts, in order (commit and push each when its tests pass)
 ### Part 0. Brief-review fixes, decisions, gate
 F-94 to F-102 are in `DECISIONS.md` (this brief's commit). Apply the brief review's findings (`fpga/F10_BRIEF_REVIEW.md`: its fixes are in this text; its
-open items O1 and O2 are the designer's, before part 3). Write the gate's figures in the Log (12,500 − 11,270 = 1,230).
+open items O1 and O2 are settled: F-117, skeleton limit 440; F-118, one Opus change for both 4x paths). Write the gate's figures in the Log (12,500 − 11,270 = 1,230).
 Read `T80.vhd`/`T80_MCode.vhd` for `NoRead`/`Write`/`IORQ` in T1 and write what you find (C) in the Log.
 
 ### Part 1. The F9 bench units the F9 end review asked for (no RTL change)
@@ -323,7 +323,7 @@ JS-only pair with one frame's write moved, review).
 `ts_irq`'s tick count; patch 0003 applied and `Cyc1` registered into a flag the port reads (so synthesis keeps it); the ceiling register, `$C5` commands,
 frame `8C`, `$C9` bit 1, `$08`/`$09` in `ts_gw`; the port's fast-path registers and the DMA pre-check latches driven. **Gowin synthesis trial** in its own
 folder (`out/fpga/build/f10trial/`, never `out/fpga/build/ts/`), three stamps, per-module rows into the F10 row (F-66). **Stop rule (F-79):** skeleton over
-400 or a module over its limit (section 8): stuck page, fresh Opus. The trial's timing report names the worst path into T80's `DI_Reg` from `rd_q` and
+440 (F-117) or a module over its limit (section 8): stuck page, fresh Opus. The trial's timing report names the worst path into T80's `DI_Reg` from `rd_q` and
 the worst path into `go` from `rq_rd` (review: both are 4x's risks, 2.4).
 **Tests:** every impacted unit once with the ceiling at 1x (they are impacted by the RTL change: `fpga-stock-*`, board, F8, F9 units): **they must pass
 unchanged** (the 1x equivalence). New `fpga-spd-cyc1`: on the boot trace (1x), every T1 row's `Cyc1` equals the kind the next row's pins show. `fpga-spd-regs1`:
@@ -403,14 +403,15 @@ move by about ±25 between stamps, a whole build by about ±90 (V, F9 mid review
 | DMA at speed (`ts_dma` pre-check after descriptor writes, `ts_dma_mv` any-tick jobs, start at t0 + 1, D_s, refresh deferral) | the shared adder reused | pre_err 2, pre_ok 1, flags 2: **+5** (sums move from go time to write time, same registers) | none | +2 | +40 to +90 | **`ts_dma` own row + 110** |
 | `ts_romctl` + `ts_gw` + `ts_keyframe` (ceiling, `$C5` B0-B3, frame 8C, `$C9` bit 1, `$08`/`$09` mux) | none | ceil 2: **2** | none | unchanged | +15 to +40 | **F9's own + 50** |
 | `ts_report` + `ts_xfer_m` (`SPD` line: 5 fields, N count) | N + 1 (16) | N 16: **16** | template stays one block | unchanged | +40 to +70 | **F9's own + 80** |
-| **Skeleton total** (part 3: everything above but the DMA's any-tick movers and the `SPD` line; every register driven, nothing pruned: Gowin's register count within about 15% of the list's flops plus F9's 5,974) | | about **45** | **0 block RAM** | | 200 to about 430 (review: the skeleton rows sum to 200-413, plus the pre-check latches; the brief said 200 to 350) | **400** (review O1: below the top of its own estimate; the designer confirms or raises it before part 3) |
+| **Skeleton total** (part 3: everything above but the DMA's any-tick movers and the `SPD` line; every register driven, nothing pruned: Gowin's register count within about 15% of the list's flops plus F9's 5,974) | | about **45** | **0 block RAM** | | 200 to about 430 (review: the skeleton rows sum to 200-413, plus the pre-check latches; the brief said 200 to 350) | **440** (F-117: 600 minus the later items' estimate tops, 160; was 400, below its own estimate, review O1) |
 | **F10 total** | | about **61** | **0 block RAM** (30 of 46) | | 280 to 570 | module limits' sum 720; **step budget 600** (whole-machine delta, median of three full builds, against 11,270); **ceiling 12,500** |
 
-**The rule (F-79):** the skeleton is built alone first (part 3); the skeleton over 400, or any module over its limit at any Gowin run, stops the step at that
+**The rule (F-79):** the skeleton is built alone first (part 3); the skeleton over 440 (F-117), or any module over its limit at any Gowin run, stops the step at that
 boundary with a stuck page (`fpga/stuck/F10-<n>.md`); a fresh Opus decides once (a cut, a saving, or a new limit with the reason). The module limits carry
 attribution margin; the step budget and the ceiling bind. **Block RAM: none** (a module that infers one is a stop). **Slices:** over 80% is the ceiling stop.
 **Timing:** worst setup slack median under 0.3 ns on any clock, or any hold violation: the build stops; one change chosen by a fresh Opus; if it still fails,
-F-94's fallback (2x top) when the failing path is 4x's `rd_q` path, else the step stops. Never a relaxed constraint, a lower clock, a multicycle path nobody
+F-94's fallback (2x top) when the failing path is one of 4x's two paths, else the step stops. **The two 4x paths (`rd_q` into T80, the fast go) share that one
+change, once in the step (F-118):** it must bring both to 0.3 ns in the rebuilt medians; either failing afterwards, at that build or a later one, gives `TOP=1`. Never a relaxed constraint, a lower clock, a multicycle path nobody
 wrote down, or seed hunting.
 
 ## 9. Board checks (part 8; runbook section 6; board lock; RAM loads only; nothing written to flash or a card; the session `tee`d into `out/f10-board/`)
@@ -453,7 +454,7 @@ Gowin report and budget (medians); the board results (check 6's figures, the log
 
 ## 12. Open risks, and who decides
 - **The 4x byte path (`rd_q` straight into T80, one SDRAM period) and the fast go (`rq_rd` into `go`, one SDRAM period, on F-92's thin path):** the two
-  new cross-domain timing risks (review: the brief named one). If slack fails: one Opus change, then F-94's fallback (2x top, which drops both). (The
+  new cross-domain timing risks (review: the brief named one). If slack fails: one Opus change for both, once in the step (F-118), then F-94's fallback (2x top, which drops both). (The
   brief's example, moving the lane select into the SDRAM domain, is already so: `rd_q` is the chosen byte. One candidate the review names (I, not
   designed): F-36's own path, the request taken from T80's address register at SDRAM clock 1 of T1, which brings the byte in about c9 to c12, into `ram_q`
   at the machine edge c12, so T80 takes from a machine-domain register as at 1x and 2x. It moves the risk to the address side: the doors' remap and
