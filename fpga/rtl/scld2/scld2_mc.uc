@@ -28,7 +28,7 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c3                     # 3: cursor letter (M4-6)
        JMP c4                     # 4: box
        JMP c5                     # 5: copy
-       DONE                       # 6: keyed copy (M4-6)
+       JMP c6                     # 6: keyed copy (M4-6)
        JMP c7                     # 7: line
        JMP c8                     # 8: point
        DONE                       # 9: no command
@@ -36,7 +36,7 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c11                    # 11: grab (M4-5)
        JMP c12                    # 12 = $80: the point question (M4-4)
        JMP c13                    # 13 = $81: the cell question (M4-4)
-       DONE                       # 14 = $82: the screen question (M4-6)
+       JMP c14                    # 14 = $82: the screen question (M4-6)
        DONE                       # 15: unused (F-87: the dispatch reaches every one of the 16 words)
 # ---- the box: L TP BW BH (pixels, from the picture's corner), window 0 or window n of the front -------------------------------------------------------------------------------
 .reg L 0
@@ -1596,4 +1596,180 @@ m6k:   CALL box
        SUB LY, IMM 1
        WWR LY, 5
        JMP m6dr
+.end
+
+# ============================================================================================================================================================================================
+# M4-6: command 6, the keyed copy (JS copyBox with keying): the source pixels of colour p12 (and the mode's colour mask) are skipped; a pixel at a time, in 16 and in 256 colours, no cell records (JS 833). The set-up is
+# command 5's (the same clips, DOWN and BACK); a pixel: RDS1 (1 slot), RD of the same word (it waits for the data: no slot), the key compare KEYHIT (the lane of SA), then WRX (2 slots in 16 colours, 1 in 256), a key hit or a
+# covered cell (window 0, LOOK) writes nothing (DECN). LDLC with RF[d] bit 8 clear first, so LDPAT takes the key as it is (a letter before may have left LINV set).
+# ============================================================================================================================================================================================
+.reg L 0
+.reg TP 1
+.reg BW 2
+.reg BH 3
+.reg X 4
+.reg TX 5
+.reg NX 6
+.reg LX 7
+.reg Y 8
+.reg TY 9
+.reg NY 10
+.reg T 11
+.reg U 12
+.reg LY 13
+.reg P14 13
+.reg SB 14
+.reg DB 15
+.routine r_c6
+c6:    CALL box
+       SUB DB, DB
+       BF DRAWN, k6d0 ; LDFL SCR                  # N is 0 after SUB DB, DB: SCR (FL2) is 0 for a copy; packed, so the set-up gains no clock (mid review I2)
+       MOV DB, CONST PIC1
+k6d0:    MOV SB, DB
+       MOV T, P14
+       AND T, IMM 128
+       BT Z, k6sb
+       SUB SB, SB
+       MOV T, P14
+       AND T, IMM 1
+       BT Z, k6sb
+       MOV SB, CONST PIC1
+k6sb:   MOV X, BYTE[P0]
+       ADD X, BYTE[PH1]
+       MOV TX, BYTE[P8]
+       ADD TX, BYTE[PH9]
+       MOV LX, BYTE[P4]
+       ADD LX, BYTE[PH5]
+       MOV Y, BYTE[P2]
+       ADD Y, BYTE[PH3]
+       MOV TY, BYTE[P10]
+       ADD TY, BYTE[PH11]
+       MOV LY, BYTE[P6]
+       ADD LY, BYTE[PH7]
+k6cx:   MOV NX, X
+       MOV T, TX
+       CMP X, TX
+       MOVC.GT NX, TX
+       MOVC.GT T, X
+       LDFL BACK
+       CMP NX, IMM 0
+       MOVC.GT NX, IMM 0
+       MOV U, BW
+       SUB U, T
+       CMP LX, U
+       MOVC.GT LX, U
+       ADD LX, NX
+       BT LE, k6e ; ADD X, L
+       SUB X, NX
+       ADD TX, L
+       SUB TX, NX
+       MOV NY, Y
+       MOV T, TY
+       CMP Y, TY
+       MOVC.GT NY, TY
+       MOVC.GT T, Y
+       LDFL DOWN
+       CMP NY, IMM 0
+       MOVC.GT NY, IMM 0
+       MOV U, BH
+       SUB U, T
+       CMP LY, U
+       MOVC.GT LY, U
+       ADD LY, NY
+       BT LE, k6e ; ADD Y, TP
+       SUB Y, NY
+       ADD TY, TP
+       SUB TY, NY
+       BF DOWN, k6nd
+       MOV T, LY
+       SUB T, IMM 1
+       ADD Y, T
+       ADD TY, T
+# the loop's registers (the set-up's are free by now: the box, NX, NY, T, U)
+.reg SA 0
+.reg DA 1
+.reg XS 2
+.reg CA 3
+.reg ST 6
+.reg RN 10
+.reg OFS 11
+.reg HST 12
+k6nd:  MOV T, IMM 0
+       NOP ; LDLC T, T
+       NOP ; LDPAT 12
+       MOV ST, IMM 1
+       MOV HST, IMM 1
+       MOV OFS, IMM 0
+       BF BACK, k6a
+       MOV ST, IMM -1
+       MOV OFS, LX
+       SUB OFS, IMM 1
+k6a:   MOV HST, ST<<c
+       MOV RN, LY
+k6r:   MOV XS, X
+       ADD XS, OFS
+       MOV SA, LX ; LDCNT
+       MOV SA, F.ROWHA(Y)
+       ADD SA, SB
+       ADD SA, XS<<c
+       MOV CA, XS
+       ADD CA, TX
+       SUB CA, X
+       MOV DA, F.ROWHA(TY)
+       ADD DA, DB
+       ADD DA, CA<<c
+k6p:   BF LOOK, k6q
+       MOV CA, XS>>3
+       ADD CA, F.CROW(Y)
+       COVQ CA
+       BT COV, k6s
+       MOV CA, XS
+       ADD CA, TX
+       SUB CA, X
+       MOV CA, CA>>3
+       ADD CA, F.CROW(TY)
+       COVQ CA
+       BT COV, k6s
+k6q:   RDS1 SA
+       RD SA
+       MOV SA, SA ; BT KEYHIT, k6s
+       WRX DA
+k6n:   ADD SA, HST
+       ADD DA, HST
+       ADD XS, ST ; BF CZ, k6p
+       BT DOWN, k6dn
+       ADD Y, IMM 1
+       ADD TY, IMM 1
+       JMP k6c
+k6dn:  SUB Y, IMM 1
+       SUB TY, IMM 1
+k6c:   SUB RN, IMM 1
+       BT NZ, k6r
+k6e:   DONE
+k6s:   DECN
+       JMP k6n
+.end
+
+# ---- $82: the screen question: 9 bytes, width and height (two bytes each), columns, rows, colours (two bytes), 2; no read, no tally ------------------------------------------------------------------
+.reg T 11
+.routine r_q82
+c14:   MOV T, CONST WIDTH
+       NOP ; ANSB T, 0
+       NOP ; ANSB H.T, 1
+       MOV T, CONST HEIGHT
+       NOP ; ANSB T, 2
+       NOP ; ANSB H.T, 3
+       MOV T, CONST COLS
+       NOP ; ANSB T, 4
+       MOV T, CONST ROWS
+       NOP ; ANSB T, 5
+       MOV T, IMM 16
+       MOVC.C256 T, IMM 0
+       NOP ; ANSB T, 6
+       MOV T, IMM 0
+       MOVC.C256 T, IMM 1
+       NOP ; ANSB T, 7
+       MOV T, IMM 2
+       NOP ; ANSB T, 8
+       DONE
 .end

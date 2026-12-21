@@ -90,7 +90,11 @@ module scld2_mc_word (
   end
   assign ans_bwe = is_ansb; assign ans_bidx = k[3:0]; assign ans_bd = src;
   // ---- the conditions
+`ifdef PLANT_KEY
+  assign keyhit = (oldp[3:0] == pat[3:0]);                      // bench-only fault: the key compare uses 4 bits in 256 colours
+`else
   assign keyhit = (oldp == (c256 ? pat : {4'd0, pat[3:0]}));
+`endif
   assign rowdone = c256 ? ~rtog : 1'b1;
   wire [7:0] nrow16 = {~eq4[0], ~eq4[1], ~eq4[2], ~eq4[3], ~eq4[4], ~eq4[5], ~eq4[6], ~eq4[7]};
   wire [3:0] nrow256 = {~eq8[0], ~eq8[1], ~eq8[2], ~eq8[3]};

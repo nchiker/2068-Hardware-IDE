@@ -24,7 +24,7 @@ const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpg
 // the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
 const E2 = part === 'unit2' || part === 'plant2';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
-const M4KINDS = [3, 10, 11, 12, 13];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
+const M4KINDS = [3, 6, 10, 11, 12, 13, 14];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
 const PLANTS2 = [...PLANTS, ...m4PlantNames];             // M3b: the 18; M4-4: the eight of the letter and the questions
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ', 'KEEP', 'GRABOUT']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
 const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : (E2 ? { m4: M4KINDS } : {}), in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
@@ -71,12 +71,12 @@ if (part === 'ref') {
   // and the tally is the slot count of the reference's own charge: a letter 8 * (4 or 2 words) * (2 with OVER), a cell question 64, a point question 1, each or 0 when nothing is drawn or asked inside the box.
   {
     const seq = generate(1, { m4: M4KINDS }), res = runRef(seq), cc = classCounts(seq), cc2 = classCounts(generate(2, { m4: M4KINDS })), g = (m) => (m === 2 || m === 4 || m === 6 ? 4 : 2);
-    for (const k of ['letter', 'letter-over', 'letter-keep', 'letter-inverse', 'cell-q', 'point-q', 'cell-q-out', 'point-q-out', 'grab', 'grab-edge', 'cursor-refused', 'cursor-full', 'cursor-scroll', 'cursor-wrap', 'cursor-draw']) if ((cc.get(k) ?? 0) + (cc2.get(k) ?? 0) < 4) fail(`class ${k} occurs only ${(cc.get(k) ?? 0) + (cc2.get(k) ?? 0)} times in the M4 sequences of seeds 1 and 2`);
+    for (const k of ['letter', 'letter-over', 'letter-keep', 'letter-inverse', 'cell-q', 'point-q', 'cell-q-out', 'point-q-out', 'grab', 'grab-edge', 'cursor-refused', 'cursor-full', 'cursor-scroll', 'cursor-wrap', 'cursor-draw', 'keyed', 'keyed-256', 'screen-q']) if ((cc.get(k) ?? 0) + (cc2.get(k) ?? 0) < 4) fail(`class ${k} occurs only ${(cc.get(k) ?? 0) + (cc2.get(k) ?? 0)} times in the M4 sequences of seeds 1 and 2`);
     let n = 0, drawn = 0;
     for (const d of seq.cmds) {
-      if (![10, 11, 12, 13].includes(d.cmd)) continue;                              // command 3's tally (a letter and perhaps a scroll) is the bench's to compare
+      if (![10, 11, 12, 13, 14].includes(d.cmd)) continue;                              // command 3's tally (a letter and perhaps a scroll) is the bench's to compare
       const c = res.commands.find((x) => x.item === d.item); n++;
-      const want = d.cmd === 10 ? [0, 8 * g(d.mode) * (d.p28 & 2 ? 2 : 1)] : d.cmd === 12 ? [0, 1] : d.cmd === 11 ? Array.from({ length: 257 }, (_, i) => 128 + i) : [0, 64];
+      const want = d.cmd === 10 ? [0, 8 * g(d.mode) * (d.p28 & 2 ? 2 : 1)] : d.cmd === 12 ? [0, 1] : d.cmd === 14 ? [0] : d.cmd === 11 ? Array.from({ length: 257 }, (_, i) => 128 + i) : [0, 64];
       if (!want.includes(c.tally)) fail(`M4 command at access ${d.item} (kind ${d.cmd}, mode ${d.mode}): tally ${c.tally}, expected one of ${want.join(' or ')}`); else if (c.tally) drawn++;
     }
     const hand = runRef(m4Cases());

@@ -19,7 +19,7 @@ module scld2_mc_data (
           // for scld2_mc_word (M4-3): the newest word read, the cached cell's record, the pixel of RF[d]'s lane in it
   output r_re, output r_we, output [17:0] r_d
 );
-  reg [31:0] sw0, sw1; reg [1:0] rsh; reg [7:0] fm, lm, fcol; reg [3:0] snib; reg [5:0] pfl; reg [17:0] frec, rec; reg cv, dirty, rpend;
+  reg [31:0] sw0, sw1; reg [1:0] rsh; reg [7:0] fm, lm, fcol; reg [7:0] snib; reg [5:0] pfl; reg [17:0] frec, rec; reg cv, dirty, rpend;
   // ---- the funnel and the masks
   wire [63:0] sw = {sw1, sw0};
   wire [63:0] funw = sw >> {rsh, 3'd0};
@@ -50,7 +50,7 @@ module scld2_mc_data (
   wire [7:0] pv = on ? colour : papm;
   wire [17:0] newrec = {pfl_, pbr, rec[15:8], on ? colour : rec[7:0]};
   // ---- the write data: V for the lanes the mask covers, the old word elsewhere
-  wire [7:0] v = (act == 5'd5) ? fcol : (act == 5'd7) ? pv : {4'd0, snib};
+  wire [7:0] v = (act == 5'd5) ? fcol : (act == 5'd7) ? pv : snib;      // WRX: the source pixel RDS1 took (M4-6, F-134: a whole byte in 256 colours, the half-byte in the low nibble in 16)
   wire [3:0] vh = c256 ? v[7:4] : v[3:0];
   reg [31:0] mg; integer l;
 `ifdef PLANT_NIBBLE
@@ -72,7 +72,7 @@ module scld2_mc_data (
 `else
   wire [3:0] fm_slots_p = fm_slots;
 `endif
-  assign wslots = (act == 5'd7) ? (c256 ? 4'd1 : 4'd2) : (act == 5'd8) ? 4'd2 : fm_slots_p;
+  assign wslots = (act == 5'd7) ? (c256 ? 4'd1 : 4'd2) : (act == 5'd8) ? (c256 ? 4'd1 : 4'd2) : fm_slots_p;
   assign rf_needed = (act == 5'd5) ? (|half) : (act == 5'd7) ? (~c256 | pfl[1]) : (act == 5'd8);
   // ---- the records
   assign r_re = (act == 5'd9);
@@ -81,11 +81,12 @@ module scld2_mc_data (
   assign cv_q = cv; assign dirty_q = dirty;
   wire [31:0] snsh = m_rdata >> {slc[2:1], slc[0] ? 3'd0 : 3'd4};
   wire [3:0] sn = snsh[3:0];  // lint: the upper bits of the shifted word are the other lanes
+  wire [31:0] sbw = m_rdata >> {slc[2:1], 3'd0};   // 256 colours: the byte of the lane (the address's low bit is 0)
 
   always @(posedge clk) begin
     if (m_rvalid) begin
       if (rk_desc) begin sw1 <= sw0; sw0 <= m_rdata; end else begin sw0 <= sw1; sw1 <= m_rdata; end
-      if (rk_snib) snib <= sn;
+      if (rk_snib) snib <= c256 ? sbw[7:0] : {4'd0, sn};
     end
     rpend <= (act == 5'd9);
     if (rpend) rec <= r_q;

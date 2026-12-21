@@ -79,6 +79,8 @@ export function classify(d, b, view) {
   tags.push(`cmd${d.cmd}-m${d.mode}`);
   if (d.cmd === 10) { const lf = d.p28; tags.push('letter'); if (lf & 2) tags.push('letter-over'); if (lf & 1) tags.push('letter-inverse'); if (lf & 0x30) tags.push('letter-keep'); if (d.letterCovered) tags.push('letter-covered'); if (d.letterOut) tags.push('letter-out'); return tags; }
   if (d.cmd === 3) { tags.push('cursor-' + d.cur); return tags; }
+  if (d.cmd === 6) { tags.push('keyed'); if (d.keyed256) tags.push('keyed-256'); return tags; }
+  if (d.cmd === 14) { tags.push('screen-q'); return tags; }
   if (d.cmd === 11) { tags.push('grab'); if (d.grabEdge) tags.push('grab-edge'); return tags; }
   if (d.cmd === 12) { tags.push('point-q'); if (d.qOut) tags.push('point-q-out'); return tags; }
   if (d.cmd === 13) { tags.push('cell-q'); if (d.qOut) tags.push('cell-q-out'); return tags; }
@@ -195,6 +197,15 @@ export function generate(seed, opts = {}) {
       if (r3.chance(0.5)) b.winBytes(win2, 8, [r3.chance(0.5) ? 0x10 | r3.int(16) : r3.int(16)]);
       b.params(16, Array.from({ length: 8 }, () => r3.int(256)));
       Object.assign(d, { cur: cursorCase(m.windows[win2], win2, g), win: win2 });
+    } else if (c === 6) {
+      const span = { w: Math.max(wbox.width, 8), h: Math.max(wbox.height, 8) }, pr = new Uint8Array(16), put = (at, v) => { pr[at] = lo(v); pr[at + 1] = hi(v); };
+      const x = r3.range(-6, span.w - 4), y = r3.range(-6, span.h - 4), w = r3.range(1, Math.min(span.w, 48)), h = r3.range(1, Math.min(span.h, 20));
+      const tx = r3.chance(0.5) ? x + r3.range(-9, 9) : r3.range(-6, span.w), ty = r3.chance(0.5) ? y + r3.range(-5, 5) : r3.range(-6, span.h);
+      put(0, x); put(2, y); put(4, w); put(6, h); put(8, tx); put(10, ty); pr[12] = r3.int(256); pr[14] = r3.chance(0.25) ? 0x80 | r3.int(2) : 0;
+      b.params(0, Array.from(pr));
+      Object.assign(d, { x, y, w, h, tx, ty, p14: pr[14], keyed256: geom(mode).c256 });
+    } else if (c === 14) {
+      byte = QCODE[14];
     } else if (c === 12 || c === 13) {
       const q = c === 13 ? 8 : 1, x = inside(wbox.width, q), y = inside(wbox.height, q), pr = new Uint8Array(4);
       pr[0] = lo(x); pr[1] = hi(x); pr[2] = lo(y); pr[3] = hi(y);
@@ -209,13 +220,14 @@ export function generate(seed, opts = {}) {
     } else throw new Error('engine-seq: kind ' + c + ' has no generator yet');
     d.p28 = d.p28 ?? 0;
     const ci = b.command(byte, d);
-    if (c === 3) { b.R(REG.command, r3.pick([0, 12, 12, 30, 90])); if (r3.chance(0.3)) { b.W(REG.rindex, 4); b.R(REG.rdata); b.R(REG.rdata); } }
+    if (c === 14) { b.W(REG.aindex, 0, 20); for (let i = 0; i < 12; i++) R(REG.adata); R(REG.aindex); R(REG.command); }
+    else if (c === 3) { b.R(REG.command, r3.pick([0, 12, 12, 30, 90])); if (r3.chance(0.3)) { b.W(REG.rindex, 4); b.R(REG.rdata); b.R(REG.rdata); } }
     else if (c === 12 || c === 13) { b.W(REG.aindex, 0, 20); for (let i = 0; i < 16; i++) R(REG.adata); R(REG.aindex); R(REG.command); }
     else if (r3.chance(0.3)) R(REG.command, r3.chance(0.5) ? 12 : r3.range(12, 400));
     b.cmds[b.cmds.length - 1] = d; d.item = ci; d.cmdNo = c;
   }
   function step(mode, g) {
-    if (m4 && r3.chance(opts.m4rate ?? 0.3)) { m4step(mode, g); return; }
+    if (m4 && r3.chance(opts.m4rate ?? 0.5)) { m4step(mode, g); return; }
     if (r.chance(0.1)) b.setSet(m.regset ^ 1);
     if (r.chance(0.3)) b.selWin(r.chance(0.8) ? 0 : r.int(8));
     if (r.chance(0.1)) b.setDrawn(m.drawn ^ 1);
@@ -425,14 +437,16 @@ function m4Helpers() {
   const ask = (c, x, y, n = 16) => { b.params(0, [lo(x), hi(x), lo(y), hi(y)]); b.command(QCODE[c], desc({ cmd: c, qx: x, qy: y })); b.W(REG.aindex, 0, 20); for (let i = 0; i < n; i++) b.R(REG.adata); b.R(REG.aindex); };
   const box = (x, y, w, h, p15 = 0, cmd = 4) => { const p = new Uint8Array(16); const w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); p[15] = p15; b.params(0, Array.from(p)); b.command(cmd, desc({ cmd, x, y, w, h, p15 })); };
   const grab = (x, y, n) => { b.params(0, [lo(x), hi(x), lo(y), hi(y), 0, 0, 0, 0, n]); b.command(11, desc({ cmd: 11, gx: x, gy: y })); b.R(REG.command, 200); };
+  const keyed = (x, y, w, h, tx, ty, key, p14 = 0, gap = 100) => { const p = new Uint8Array(16), w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, tx); w16(10, ty); p[12] = key; p[14] = p14; b.params(0, Array.from(p)); b.command(6, desc({ cmd: 6, x, y, w, h, tx, ty, p14, keyed256: geom(m.mode).c256 })); b.R(REG.command, gap); };
+  const screenq = () => { b.command(QCODE[14], desc({ cmd: 14 })); b.W(REG.aindex, 0, 20); for (let i = 0; i < 12; i++) b.R(REG.adata); b.R(REG.aindex); };
   const cursor = (pat, gap = 40) => { const win = m.win[m.regset]; b.params(16, pat); b.command(3, desc({ cmd: 3, win, cur: cursorCase(m.windows[win], win, geom(m.mode)) })); b.R(REG.command, gap); };
   const stockLine = () => { b.params(0, [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0x2C, 1, 0, 0, 1, 0]); b.command(7, desc({ cmd: 7, x0: 0, y0: 0, x1: 10, y1: 300, p14: 1, area: 0 })); b.W(REG.aindex, 0, 400); for (let i = 0; i < 16; i++) b.R(REG.adata); b.R(REG.aindex); };
   const done = (name, extra = {}) => ({ items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: name, seed: 7, ...extra });
   const pats = (seed, n) => { const r = prng(seed); return Array.from({ length: n }, () => Array.from({ length: 8 }, () => r.int(256))); };
-  return { b, m, letter, ask, box, grab, cursor, stockLine, done, pats };
+  return { b, m, letter, ask, box, grab, cursor, keyed, screenq, stockLine, done, pats };
 }
 export function m4Cases() {
-  const { b, m, letter, ask, box, grab, cursor, stockLine, done, pats } = m4Helpers();
+  const { b, m, letter, ask, box, grab, cursor, keyed, screenq, stockLine, done, pats } = m4Helpers();
   b.setMode(0);
   // a line of 64 letters in mode 4 (LeapNext bank4-text.asm 829: row 3, ink 15 paper 4, no flags), then the same line with OVER over a filled box
   b.setMode(4); b.winBytes(0, 6, [2, 7, 0]); b.selWin(0);
@@ -463,15 +477,26 @@ export function m4Cases() {
   b.selWin(3); cursor(pats(49, 1)[0], 0); b.W(REG.command, 0, 5); b.R(REG.command, 12); b.R(REG.command, 80); b.selWin(3); cursor(pats(50, 1)[0], 12); b.W(REG.command, 0, 30); b.R(REG.command, 12);
   b.setMode(3); b.winBytes(2, 0, [3, 3, 6, 4, 0, 3, 5, 9, 0x13]); b.selWin(2); pats(51, 30).forEach((p, i) => cursor(p, i % 4 ? 12 : 0));
   b.setMode(5); b.winBytes(2, 0, [60, 44, 6, 5, 5, 4, 2, 6, 0x1E]); b.selWin(2); pats(52, 8).forEach((p) => cursor(p, 0)); b.selWin(0); b.setMode(5);
+  // command 6: boxes of two colours, then keyed copies of them: with the key a colour of the box, overlapping both ways (up, down, left, right), from the other picture, in 256 and 16 colours, in odd columns,
+  // and across a covered cell of window 0; the screen question in every mode
+  for (const mode of [2, 3, 4, 5]) {
+    b.setMode(mode); b.winBytes(0, 6, [5, 7, 0]); b.selWin(0);
+    box(0, 0, 24, 16, 0); box(4, 4, 9, 7, 1); box(30, 2, 5, 5, 0); b.winBytes(0, 6, [12, 3, 0]); box(40, 0, 10, 10, 0);
+    keyed(0, 0, 24, 16, 60, 3, 5); keyed(0, 0, 24, 16, 3, 2, 7); keyed(0, 0, 24, 16, 0, 0, 5); keyed(1, 1, 23, 14, 0, 5, 12); keyed(0, 0, 50, 16, 5, 0, 7); keyed(0, 0, 50, 16, -4, 0, 7); keyed(3, 3, 17, 9, 4, 4, 99);
+    keyed(0, 0, 30, 12, 20, 1, 5, 0x81); keyed(0, 0, 30, 12, 20, 1, 7, 0x80); keyed(-5, -3, 20, 20, 8, 8, 5); keyed(10, 10, 600, 300, 12, 12, 5); keyed(0, 0, 0, 5, 3, 3, 5); keyed(0, 0, 5, 0, 3, 3, 5);
+    b.winBytes(2, 0, [1, 0, 3, 2, 0, 0, 0, 7, 0]); b.selWin(0); keyed(0, 0, 40, 16, 2, 1, 7); keyed(8, 0, 20, 8, 0, 0, 12); b.setDrawn(1); keyed(0, 0, 24, 16, 5, 5, 5, 0x80); b.setDrawn(0);
+    screenq();
+  }
+  b.setMode(5);
   b.setDrawn(1); letter(1, 1, pats(36, 1)[0], 4, 6, 0x0A); grab(7, 9, 15); ask(13, 1, 1); ask(12, 9, 9); b.setDrawn(0); ask(13, 1, 1);
   return done('m4 hand');
 }
 const M4_PLANTS = {
-  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], FULL: ['read', 1], STOPST: ['hold', 0], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
+  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], KEY: ['picture', 0, 20], FULL: ['read', 1], STOPST: ['hold', 0], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
 };
 export const m4PlantNames = Object.keys(M4_PLANTS);
 export function m4Planted(name) {
-  const { b, letter, ask, box, grab, cursor, done, pats } = m4Helpers();
+  const { b, letter, ask, box, grab, cursor, keyed, done, pats } = m4Helpers();
   const p0 = [0xFF, 0x81, 0xA5, 0x99, 0x99, 0xA5, 0x81, 0xFF];
   b.setMode(0);
   switch (name) {
@@ -485,10 +510,11 @@ export function m4Planted(name) {
     case 'ASTALE': b.setMode(2); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 2, 5, 0); ask(13, 0, 0); ask(12, 400, 5); break;       // a 3-byte answer after an 11-byte one: bytes 3-15 read 0
     case 'FULL': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); cursor(pats(1, 1)[0], 40); box(0, 0, 8, 8); b.R(REG.command, 40); break;                          // a full window, then another command: $52 reads 0 again
     case 'STOPST': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); b.params(16, pats(2, 1)[0]); b.command(3, { cmd: 3, mode: 2, win: 2, cur: 'full' }); b.W(REG.command, 0, 5); b.R(REG.command, 12); break;   // a stop right after a full status: the late act is ignored
+    case 'KEY': b.setMode(2); keyed(0, 0, 40, 8, 50, 20, 0x55); break;                                                           // 256 colours: a source pixel whose low half equals the key's is skipped though the key differs
     case 'GRABOUT': b.setMode(2); grab(-4, -3, 1); break;                                                                          // pixels outside the picture are 0
     case 'GRAB16': b.setMode(3); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 5, 9, 0); letter(1, 0, [0xAA, 0x55, 0xF0, 0x0F, 0x3C, 0xC3, 0x81, 0x7E], 6, 3, 0); grab(0, 0, 2); break;   // 16 colours: the left pixel of a byte is its high half
     default: throw new Error('no planted M4 sequence ' + name);
   }
-  const [kind, cmd] = M4_PLANTS[name];
-  return done(name, { expect: { kind, cmd, item: kind === 'memory' ? 2 * 192 : 0 } });      // memory: the hash of video memory outside the pictures comes after 2 x 192 picture rows (modes 2 and 3)
+  const [kind, cmd, row] = M4_PLANTS[name];
+  return done(name, { expect: { kind, cmd, item: kind === 'memory' ? 2 * 192 : row ?? 0 } });      // row: the picture row the fault shows first (KEY: the destination's first row, 20)      // memory: the hash of video memory outside the pictures comes after 2 x 192 picture rows (modes 2 and 3)
 }
