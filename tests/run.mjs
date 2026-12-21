@@ -334,6 +334,10 @@ const TESTS = {
   // Engine 2 (fpga/ENGINE2_BRIEF.md) M2: the microcoded core running its program against core/scld2.js (kinds 1, 4, 5, 256 colours); plants include the program's own.
   'fpga-engine2': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['unit2'], 'fpga-engine'),
   'fpga-engine2-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['plant2'], 'fpga-engine'),
+  // Connected stage C1 (fpga/SCLD2_CONNECT_BRIEF.md 7): the display and the palette registers against core/scld2.js (Verilator, fpga/sim/scld2c), and their planted faults.
+  'fpga-scld2c-disp': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['disp'], 'fpga-scld2c'),
+  'fpga-scld2c-regs': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['regs'], 'fpga-scld2c'),
+  'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
