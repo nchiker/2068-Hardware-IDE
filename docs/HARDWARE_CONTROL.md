@@ -80,7 +80,7 @@ the reviewer's figure).
 - The speed set in the app (the machine file) is the **ceiling**, read from `$09`.
 - Software may write `$08` to go **slower, and back up to the ceiling**, never above it. A higher value is
   treated as the ceiling. Values: 0 = 1x, 1 = 2x, 2 = 4x, 3 = 8x. At reset `$08` equals the ceiling.
-- `$08` reads the speed in effect: `0` while a tape plays. A value written then takes effect afterwards. A write acts from the next instruction. The part
+- `$08` reads the speed in effect: `0` while a tape plays. A value written then takes effect afterwards. A write acts from the second T-state of the `OUT` to `$2F` (JS: the write's own port cycle; the T-states after it run at the new speed). The part
   that holds `$08` and `$09` is the register part itself (`$00-$0F`), so they exist whenever any new part is fitted (built, step H2); a machine without
   one has the app's speed and the slow door.
 - **Sound timed by the CPU would change with speed:** beeper pitch and tape SAVE. **The slow door (built, step H) keeps stock's
@@ -101,6 +101,7 @@ the reviewer's figure).
   whole at 1x. **Lining up (decided in step H, I):** a change down to 1x waits for the next video T-state edge (`bus.ticks` rounded up to a
   multiple of 8); a change up waits for nothing. An interrupt taken inside a tagged loop has its acknowledge and pushes at the speed of the last
   opcode (1x there). `*speed` (bank F3) writes `$08`.
+- **On the FPGA board (F10, built):** the same registers and the slow door, with the board's top at **2x**: a ceiling of 4x or 8x (the lab's panel, `SPEED.TXT` in a set's folder, or the developer frame) gives 2x there, and `$09` reads 1. 4x is equal to the JS machine in the simulation but is **not timing-clean on the board** (the owner's question is open), so the board does not offer it. `SPEED.TXT` (first character 1, 2, 4 or 8) sets a set's ceiling. The sizes and what was and was not measured are in `fpga/figures/f10-speed.md`. Not tried on a Pi 400.
 - **Interrupts above 1x:** the video chip holds its request for 32 of its own T-states (our default, from
   Fuse), which at 8x is 256 CPU T-states, long enough to enter a short handler twice. **Above 1x the request
   ends when the CPU accepts it.** At 1x it stays as now.
