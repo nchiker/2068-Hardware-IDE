@@ -328,3 +328,13 @@ Synthesis own cells (LUT + ALU + 6 x RAM16), s1 / s2 / s3, **median**: front 813
 `scld2_mc_word` alone (synthesis only, once, I4): 291 LUT + 71 ALU = **362** against M4-3's 349 and the limit 360: **over by 2** (noise-sized); `fpga/stuck/M4-5.md`.
 
 I6, letter time R against P (clocks, model A, seed 1 and the hand cases, worst of each; a fail is R > 2P + 256): mode 1 R 125 P 33; mode 2 R 144 P 65, with OVER R 173 P 130; mode 3 R 137 P 33, OVER 141 P 65; mode 4 R 149 P 65, OVER 182 P 130; mode 5 R 123 P 33, OVER 140 P 65; mode 6 R 139 P 65, OVER 168 P 130. Late against the pace (D11 expected). The grab runs 11.5-12 clocks a slot (model A), 15-16 (B and C).
+
+## Engine 2 M4-6 final measurement (command 3, command 6, $82; Gowin, 2026-12-21, V; stamps 11111111, A1B2C3D4, 5EED0003, the real program 1,399 of 1,536 words; alone runs once)
+
+Whole `w_engine` PnR (s1 / s2 / s3, median): logic 2,432 / 2,501 / 2,493 (**2,493**), registers 690, slices 1,501 / 1,513 / 1,547 (**1,513**), **block RAM 3**, Fmax 44.266 / 44.474 / **37.515** MHz (**44.266**; 19 / 18 / 21 levels), 0 setup and 0 hold violations.
+
+Synthesis own cells (LUT + ALU + 6 x RAM16), s1 / s2 / s3, **median**: front 817 / 825 / 829 (**825, over its 820**), `scld2_mc` 29 / 33 / 28 (**29**), `_seq` 104 / 102 / 103 (**103**), `_rom` 19, `_alu` 448 / 484 / 474 (**474**), `_mem` 91 / 87 / 89 (**89**), `_data` 233 / 241 / 243 (**241**), `_word` 511 / 527 / 523 (**523**), `scld2_pace` 107 / 107 / 108 (**107**); **E2_core 1,542 / 1,600 / 1,587 (median 1,587; stop 1,599: holds)**; `_data` + `_word` joined 744 / 768 / 766 (**766**, pair limit 770: holds).
+
+Alone (synthesis only, once): `_word` 291 LUT + 71 ALU = **362** (limit 370; the same RTL as M4-5 gave 362 then too: the alone figure repeated exactly, V; the diff since 6ed0045 is the bench-only `PLANT_KEY` ifdef), `_data` 400 + 12 = **412** (limit 410: over by 2; 393 at M4-3). The front and `_data` are stops: `fpga/stuck/M4-6.md`.
+
+D14 (command 3's status wait, V, models A, B and C): 44 held `$52` reads, the worst 50 clocks after the command write (the bound is 64).
