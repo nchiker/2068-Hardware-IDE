@@ -9,7 +9,7 @@ F-150 to F-159, and updates `docs/FPGA_OVERVIEW.md` and `docs/HANDOFF_FPGA.md` t
 **I** my estimate or opinion; **U** unknown. By F-66 nothing marked E or I here is a fit claim.
 
 **Read:** `CLAUDE.md`, `docs/RUNBOOK_FPGA_ADVANCED.md` (4, 5, 7), `fpga/ENGINE2_M4_END_REVIEW.md`, `fpga/NEXTNANO_METHODS.md`,
-`fpga/SCLD2_CONNECT_BRIEF.md` and its review, `fpga/SCLD2_FIT.md` (headings and the block RAM and total sections), F-46, F-52,
+`fpga/SCLD2_CONNECT_BRIEF.md` and its review, `fpga/SCLD2_FIT.md` (headings only; its figures are taken as the brief and F-137 quote them), F-46, F-52,
 F-92, F-94, F-118, F-120 to F-149, `fpga/figures/budget-by-module.md`, `fpga/figures/engine2-core.md`, every file of
 `fpga/rtl/scld2/` that the engine uses, `fpga/ucasm.mjs`, `scld2_mc.uc` (counted, not read line by line), `core/scld2.js`
 1081-1198, `fpga/rtl/board/ts_xfer_m.v`, `fpga/rtl/ts_hdmi.v` (header and FIFO), and these existing reports:
