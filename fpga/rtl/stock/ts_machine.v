@@ -159,7 +159,12 @@ module ts_machine #(parameter TOP = 2) (
   end else begin : g_nofq
     assign di_hdl = di_slow;
   end endgenerate
-  assign di_take = di_hdl; assign a_o = a; assign f4_o = f4;
+`ifdef PLANT_SPD_DCAP
+  assign di_take = di_slow;                                              // planted fault (bench only): the doors take the stale SDRAM byte at 4x
+`else
+  assign di_take = di_hdl;
+`endif
+  assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
   // F10 (F-97): at 1x a read starts in the first tick of the RD row (rd2, as F4); above 1x in the first tick of T1 (fast_t1: T80's cycle kind, patch 0003: 11 fetch, 01 read), any region; the doors' events start there too.
   // The take stays at the take tick of the RD row (c_take). A write is posted at its take tick.

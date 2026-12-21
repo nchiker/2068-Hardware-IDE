@@ -25,7 +25,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   input [15:0] hd_late, output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov, output [15:0] hd_n
 `endif
   // board figures for the bench
-  , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max, output reg [31:0] pat_fq, output reg [31:0] pat_hits, output reg [31:0] pat_tag
+  , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max, output reg [31:0] pat_fq, output reg [31:0] pat_hits, output reg [31:0] pat_tag, output reg [31:0] dcap
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
@@ -95,7 +95,10 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire [7:0] pat_d = dbg_a[7:0] - pat_at[7:0];
   wire pat_rd = gw_pat_on && !dbg_pins[2] && !dbg_pins[0] && dbg_a[15:8] == pat_at[15:8] && pat_d[7:2] == 6'd0 && pat_d[1:0] != 2'd3;
   // F-161 item 5: ticks where the slow door's tag and a patched read coincide (PLANT_SPD_TAGPAT's coverage): the tagged address is read through the door's patch
-  initial begin pat_fq = 32'd0; pat_hits = 32'd0; pat_tag = 32'd0; end
+  initial begin pat_fq = 32'd0; pat_hits = 32'd0; pat_tag = 32'd0; dcap = 32'd0; end
+  // F-162: door captures served by the late 4x byte (read_take with the doors' char_next or taking while fq_on): printed as DCAP; 0 fails fpga-spd-dcap
+  wire fqc; generate if (TOP >= 2) begin : g_fqc assign fqc = u_m.g_fq.fq_on; end else begin : g_nofqc assign fqc = 1'b0; end endgenerate
+  always @(posedge clk) if (read_take && fqc && (u_gw.u_doors.char_next || u_gw.u_doors.taking)) dcap <= dcap + 32'd1;
   always @(posedge clk) begin if (pat_rd) pat_hits <= pat_hits + 32'd1; if (pat_rd && ext_fsel) pat_fq <= pat_fq + 32'd1; if (u_m.tag && u_m.pat_hit) pat_tag <= pat_tag + 32'd1; end
   ts_machine #(.TOP(TOP)) u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),

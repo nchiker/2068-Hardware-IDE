@@ -551,6 +551,9 @@ export const GW_DOORS = {
   'tape-C': { lines: ['10 {SAVE} "C:A"'], frames: 80 },
   'tape-x': { lines: ['10 {SAVE} "x:a"'], frames: 80 },
   'tape-1': { lines: ['10 {SAVE} "c"'], frames: 80 },
+  // F-162: the same words with the bytes the doors capture above $8000 (SDRAM, the late 4x byte): the empty program area is moved up (`shiftProg`, $17B0 bytes) before anything is typed, so the edit line and the program text are above $8000; fn-hi's edit line, tape-C-hi's program line (program line)
+  'fn-hi': { shift: 0x17B0, edit: '{PRINT} 7;@frames', frames: 60 },
+  'tape-C-hi': { shift: 0x17B0, lines: ['10 {SAVE} "C:A"'], frames: 90 },
 };
 // F10 part 1 (F9 end review): the words of F9 typed on the F9 fit, each run to idle. The banks are the full set (5). Strings: *store sends a$'s bytes to a bank and *fetch fills b$ from it.
 export const F9_DOORS = {
@@ -568,6 +571,13 @@ export const F9_DOORS = {
   tapec: { lines: ['10 {SAVE} "c:a"'], frames: 80 },
   save: { lines: ['10 {SAVE} "x"'], frames: 90, after: [{ keys: ['ENTER'], at: 20 }] },
 };
+// F-162: the empty program area (PROG to STKEND, nothing typed yet) moved up by delta bytes, the system variables that point into it moved with it: the lines typed next, and the name a SAVE reads from its line, then sit above $8000 (SDRAM)
+function shiftProg(m, delta) {
+  const r = m.memory.ram, w = (a) => r[a] | (r[a + 1] << 8), sw = (a, v) => { r[a] = v & 255; r[a + 1] = (v >> 8) & 255; };
+  const lo = w(23635), hi = w(23653);
+  r.copyWithin(lo + delta, lo, hi);
+  for (const a of [23635, 23627, 23641, 23643, 23645, 23647, 23649, 23651, 23653, 23637, 23639]) if (w(a) !== 0) sw(a, w(a) + delta);
+}
 function gwDoorSetup(id, f9 = false) {
   const d = (f9 ? F9_DOORS : GW_DOORS)[id]; if (!d) throw new Error('no door scenario ' + id);
   const banks = d.banks ? f8CommandRom.subarray(0, d.banks * 8192) : undefined;
@@ -577,6 +587,7 @@ function gwDoorSetup(id, f9 = false) {
   for (let i = 0; i < GWD_BOOT; i++) m.runFrame();
   press(['ENTER'], 6, 20);                                            // past the copyright screen
   if (d.pre) d.pre(m);
+  if (d.shift) shiftProg(m, d.shift);
   for (const line of d.lines ?? []) { for (const keys of keysFor(line)) press(keys); press(['ENTER'], 6, 8); }
   if (d.edit) for (const keys of keysFor(d.edit)) press(keys);          // typed, not entered: the trace presses ENTER
   for (let i = 0; i < 20; i++) m.runFrame();
