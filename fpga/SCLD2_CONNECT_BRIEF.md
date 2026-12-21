@@ -3,7 +3,9 @@
 Designer: fresh Opus, 2026-12-20. Decisions F-140 to F-149 (`fpga/DECISIONS.md`; the connected stage's block is F-140 to
 F-159, runbook 7). Stage name in stuck pages and figures: **C** (`fpga/stuck/C-<n>.md`). **Brief review (fresh Opus,
 2026-12-20, `fpga/SCLD2_CONNECT_BRIEF_REVIEW.md`): its fixes are in this file; the fit rule (section 6, F-148) is now graded;
-three items (O1-O3 there) are the designer's before C4.**
+three items (O1-O3 there) are the designer's before C4.** **Designer (fresh Opus, 2026-12-21, F-150 to F-157): O1-O3 settled
+(3.1, 3.2); the Fable review's P-1, P-2 and P-4 are a new early part CS before C1, P-6's join rules J1-J3 are in C2 and C4 (3.5);
+the limits (4) and the expected figure (5) re-set by F-156; the report counters' rule in 6 (F-152); the start list at the end.**
 Read first: this brief; `fpga/ENGINE2_M4_BRIEF.md` 4 (the frozen port list of `scld2_e2_top` / `scld2_engine`);
 `fpga/SCLD2_FIT.md` (sections 1-6: LeapNext's needs, rows A-K, block RAM, SDRAM bandwidth); `fpga/NEXTNANO_METHODS.md`
 (display Next-style); `fpga/F9_BRIEF.md` 2.3 (the DMA, its hold and its SDRAM word jobs); `fpga/F10_BRIEF.md` 2.4 (SDRAM at
@@ -22,11 +24,16 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
     `out/tests/times.json`, `out/stock-cache/` into its `out/` first; `--jobs 3`. Push at part boundaries with
     `git fetch origin && git rebase origin/main`, then `git push origin HEAD:main`. Additions-only conflicts in
     `tests/run.mjs`, `fpga/DECISIONS.md`, `fpga/figures/budget-by-module.md`: keep both; anything else: abort, report.
+  - **Part CS (designer, 2026-12-21, F-151):** the engine savings run first in the same worktree. They edit the engine's existing
+    files (`fpga/rtl/scld2/scld2_front.v`, `scld2_mc*.v`, `scld2_mc.uc`, `scld2_e2_top.v` inside its frozen ports, `fpga/sim/scld2/*`,
+    `fpga/ucasm.mjs` if `ANSB` needs it, `fpga/figures/engine2-core.md`), never `tests/run.mjs`, nothing F10 edits, no file deleted
+    (M4 is closed and has released the folder). The early parts' start is met (M4 closed, one builder idle; F-157).
   - **Merge parts (C4 onward) and the fit build:** only after **F10 and M4 are both closed and on `main`** and the M4 worktree
     is removed (the fixed merge point). They run in the main checkout. The fit build's figure includes F10. **The stage's
     first whole-machine Gowin build is the fit build** (runbook 7). Module-alone synthesis of the new files (as
     `engine_build.mjs` does for the engine) is allowed in the early parts under the heavy lock: it is not a machine build.
-  - If M4's cleanup (M4-7) did not run, it is part C0 here, with M4-7's exact list. C0 deletes files in `fpga/rtl/scld2/` and
+  - If M4's cleanup (M4-7) did not run, it is part C0 here, with M4-7's exact list. (It did not run. C0 also removes CS's `ONEPORT`
+    parameter with the old engine, and its identity build compares against CS's references, F-151 (4).) C0 deletes files in `fpga/rtl/scld2/` and
     renames units in `tests/run.mjs`, so it is a merge part: it runs in the main checkout after the merge point, before C4
     (review).
   - **Name trap (review):** until the cleanup, `scld2_engine` is the **old** 4,348-cell engine (`scld2_engine.v`) and M4's
@@ -35,7 +42,7 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
 - **Edits:** early parts: new files only (`fpga/rtl/scld2/scld2_disp.v`, `scld2_regs.v`, `scld2_rec.v`, `scld2_conn.v`,
   `fpga/sim/scld2c/*`, `tests/fpga-scld2c.mjs`, `fpga/figures/src/w_scld2c.v`, `fpga/figures/src/scripts/scld2c_build.mjs`,
   `fpga/figures/scld2-connected.md`, `demos/scld2-connect.asm`/`.tap`), plus added lines in the three shared files and the
-  demo's name added to `DEMOS` in `probes/build.mjs` (one added word; review). Merge parts may also edit the files listed in
+  demo's name added to `DEMOS` in `probes/build.mjs` (one added word; review). Part CS: the files of section 0's CS item (F-151). Merge parts may also edit the files listed in
   section 9; C8 also edits the docs it names (`docs/FPGA_OVERVIEW.md`, `docs/HANDOFF_FPGA.md` by the runbook's rule,
   `docs/ACCURACY.md` and `docs/PI_HARDWARE.md` for SC1-SC7, the SCLD 2 doc's "How it could be built in an FPGA" text). Never `core/`, `site/`, `~/Projects/LeapNext`, `~/2068-Leap`; never run anything
   from `~/fpga-src`.
@@ -121,6 +128,12 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
   takes the byte (a stretched I/O T-state, not F9's after-R3 hold), with `ts_irq`'s pause over the same window. F10 rewrites
   `ts_contend`/`ts_irq` in ticks (F-96), so the designer names the edge and the signal once F10 is on `main`. C1-C3 do not
   wait for it: C2's CPU model holds the access until `cpu_ack` and takes `cpu_rdata` then (the front's own contract).
+  **Settled (designer, 2026-12-21, F-153):** `ts_gw` raises `cpu_req` once per I/O cycle in R2's first tick (`t0`) and holds it to
+  `cpu_ack`; the front's `cpu_wait` (`sw_wait`) is a hold term in `ts_contend` at **R2's `c_last`** (the ULA port wait's place) and
+  into `ts_speed`'s `hold`; the enable is given on the first tick of the T-state grid (at 1x a phase-7 tick) with `sw_wait` low (SC1);
+  `ts_irq`'s `pause` = the DMA's pause OR the wait's ticks, under the same `straddle` rule; writes wait the same way. With J3,
+  `scld2_conn` gives `c_rdata` from the clock after `cpu_ack`, and C2's CPU model takes it then. Four facts are read from F10's
+  merged RTL before C4 (F-153 (6)); plant WAITEDGE (C4). F9's after-R3 hold is not used for this wait.
 - **Reset (review):** JS's SCLD 2 `reset()` runs at the machine's reset **and at the start-up door** (`$0D31`, `NEW`: `ports.reset()`
   resets every part, V `core/doors.js`, `core/hwregs.js`, `core/scld2.js` 1068-1080): mode 0 (with the record clear and the
   window sweep), the palette's reset values, `$65` 0, `$48` 0, the entry and part 0, both register sets cleared. So the SCLD 2
@@ -133,6 +146,10 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
   draws in mode 1's shape there, `setMode`: `shapeNow = MODES[mode || 1]`), and above 1x F10 gives non-CPU jobs only the slots
   it leaves (refresh rows, holds). Either the rule becomes "mode != 0 **or** the engine busy forces 1x", or the engine's mode-0
   rate at 2x and 4x is measured on the bench and reported under SC4 with a proof that it cannot starve (a command always ends).
+  **Settled (F-155):** no engine-busy term; the rule stays `mode != 0`. The engine works in mode 0 at 2x and 4x through F10's
+  at-speed slots, and the SCLD 2 wait gives a slot on every tick (F10's rule (c), as the DMA hold does); C4's bench measures each kind
+  at 2x and 4x and stops if a command takes more than 6 times its 1x mode-1 time. A mode write in mid-line can leave the next
+  picture line unfetched: SC9.
 
 ### 3.2 SDRAM: video memory and its users (F-142)
 - **Where:** bank 1, byte `$100000 + v` for video byte `v` (19 bits). Engine word `m_addr[16:0]` = `v[18:2]`.
@@ -153,6 +170,10 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
   DMA's phase-0 job can take the slot's clock 10 and the display loses slots (late lines). The designer says which, and C4's
   bench adds one scenario: a DMA go (stock to added memory, 1,000 bytes) in mode 4 with the engine filling, DMA timing against
   the JS fit and 0 late lines.
+- **Settled (F-154):** `slot_want` = a refresh due OR a tape job OR a display word pending; the engine never raises it. The display
+  never loses, the DMA loses phase-0 reads to the display, the engine loses to all. Modes 0-3 keep F9's exact DMA timing (C); in
+  mode 4 a DMA with an SDRAM source over picture lines is short of reads, so F10's DMA hold also waits for the movers' busy flag
+  (`pause` covers it): **SC8**. C4's three scenarios and plant DMAWANT are in section 7.
 - **Coherence:** the CPU sees video memory as the engine has written it so far; JS's memory is final at the command write.
   Programs that wait for `busy` (all our demos, LeapNext) see the same bytes. Difference **SC3** (reading video memory while
   the engine is busy).
@@ -193,24 +214,30 @@ back: request, `m_ack` when the job is taken, `m_rvalid` with the word); covered
 (registers via `ts_gw`, SDRAM via `ts_board_mem`/`ts_sdram_port`, pixels into `ts_doubler`, counters from `ts_video` through
 `ts_machine`).
 
+**Join rules (F-150 (6), Fable P-6):** J1 the engine's request (`m_*`) goes into a `clk_mach` job register in the client before
+anything crosses to `clk_sd` (never optimised into "the engine holds it anyway"); J2 `m_ack = ~job_full` and `m_rvalid` from a
+flop through at most one LUT; J3 `cpu_rdata` registered once (`c_rdata`, valid from the clock after `cpu_ack`; `c_wait` falls no
+earlier). The display's requests also cross only from `clk_mach` flops (C4).
+
 ## 4. Parts list and limits (F-146, by F-79)
 Cells: Gowin synthesis own cells (LUT + ALU + 6 x RAM16), per-module rows. Estimates I. The engine and front are M4's measured
 figures (V) when M4 ends; until then M4's estimates.
 
 | Module | Adders (width) | Registers (flops) | RAMs | States | Estimate (I) | **Limit** |
 |---|---|---|---|---|---|---|
-| `scld2_engine` (M4: core, pace, front) | as M4 | as M4 | 3 block RAM (program) | as M4 | M4's V (I: 2,180-2,480) | **M4's measured + 50** |
-| `scld2_regs` (`$40`-`$49`, `$65-$67`, palette index/part, reset loader) | entry + 1 (8), frame + 1 (8), loader + 1 (8) | entry 8, part 2, bank 6, frame 8, held line 8, loader 9: **41** | none | loader: 2 | 50-90 | **110** |
-| `scld2_disp` (address, fetch sequencer, line store control, unpack, mode decode) | address + 1 (17), column count (9) | address 17, word count 7, half 1, unpack word 32, pixel 8, late 8: **73** | line store 512 x 32: **1 block RAM** | fetch: 3 | 150-300 | **340** |
-| palette RAM and doubler changes (`ts_doubler`) | none | stock bit pipeline 2 | palette **2 block RAM** (review: 1 only if the `$43` read path allows, 3.3); line buffer stays 1 (2K x 9) | none | 15-40 | **60** |
-| `scld2_rec` (wrapper, clear counter) | count + 1 (12) | count 12, busy 1: **13** | **3 block RAM** | none | 20-40 | **50** |
-| SDRAM: engine and display clients, slot order (`ts_sdram_port`, `ts_board_mem`) | none | engine job 17 + 32 + 4, display job 17, flags 4: **74** | none | none new | 80-160 | **190** |
-| `ts_gw` hook, `$04` bit, `ts_mapper` window, wait (`x_hold`), 1x rule, `ts_top` wiring | bank add (6) | sel latch 1, wait 2: **3** | none | none | 60-130 | **150** |
-| **Skeleton total** (all rows but the engine, every register driven, the fetch order stubbed) | | about **206** (review: the rows sum to 206) | 6 block RAM (5 if the palette is 1) | | 375-760 | **850** |
+| `scld2_engine` (M4: core, pace, front) | as M4 | as M4 | 3 block RAM (program) | as M4 | CS's V (M4's 2,416 V; with CS about 2,110-2,200, E) | **CS's measured + 100, never above 2,516 (F-156)** |
+| `scld2_regs` (`$40`-`$49`, `$65-$67`, palette index/part, reset loader) | entry + 1 (8), frame + 1 (8), loader + 1 (8) | entry 8, part 2, bank 6, frame 8, held line 8, loader 9: **41** | none | loader: 2 | 50-90 (Fable E 120-180) | **210** |
+| `scld2_disp` (address, fetch sequencer, line store control, unpack, mode decode) | address + 1 (17), column count (9) | address 17, word count 7, half 1, unpack word 32, pixel 8, late 8: **73** | line store 512 x 32: **1 block RAM** | fetch: 3 | 150-300 (E 220-360) | **410** |
+| palette RAM and doubler changes (`ts_doubler`) | none | stock bit pipeline 2 | palette **2 block RAM** (review: 1 only if the `$43` read path allows, 3.3); line buffer stays 1 (2K x 9) | none | 15-40 (E 40-80) | **90** (read at C6) |
+| `scld2_rec` (wrapper, clear counter) | count + 1 (12) | count 12, busy 1: **13** | **3 block RAM** | none | 20-40 (E 50-90) | **100** |
+| SDRAM: engine and display clients, slot order (`ts_sdram_port`, `ts_board_mem`) | none | engine job 17 + 32 + 4, display job 17, flags 4: **74** | none | none new | 80-160 (E 160-300) | **the engine's client in `scld2_conn` 180 (C3); the port side 200 (C6)** |
+| `ts_gw` hook, `$04` bit, `ts_mapper` window, wait (`x_hold`), 1x rule, `ts_top` wiring | bank add (6) | sel latch 1, wait 2: **3** | none | none | 60-130 (E 120-250, plus F-153/F-154) | **300** (read at C6) |
+| **Skeleton total** (all rows but the engine, every register driven, the fetch order stubbed) | | about **206** (review: the rows sum to 206) | 6 block RAM (5 if the palette is 1) | | 375-760 (E 710-1,260) | **C3's new files 880; the stage's own parts 1,300 at C6 (F-156)** |
 | **Stage total** (skeleton + engine) | | | **9 block RAM** (8 if the palette is 1) | | 2,555-3,240 | **the decision rule (section 6)** |
 
 **The rule (F-79):** the skeleton's modules are synthesised alone first (part C3, `scld2c_build.mjs`, three stamps, medians),
-nothing pruned (registers within about 15% of the list). A module over its limit or the skeleton over 850: stuck page
+nothing pruned (registers within about 15% of the list). A module over its limit or a total over its limit (C3's new files 880, the stage's own parts 1,300 at C6; re-set by F-156: the
+old 850 sat inside Fable's re-priced range of 710-1,260, E): stuck page
 `fpga/stuck/C-<n>.md`; a fresh Opus decides once. Gowin noise about ±25 a module, ±90 a total.
 
 ## 5. The expected figure (I) and its marks
@@ -227,6 +254,9 @@ For comparison (V): NextNano 14,363 cells, 36 block RAM, 85% slices; M0's island
 `fpga/figures/nextnano.md`): GW2AR-18, 20,736 logic cells, 10,368 slices (CLS), 46 block RAM. **By these estimates the stage
 lands at NextNano's size: very likely over the owner's step ceilings (12,500 cells, 80% slices), and at the top of the range near
 the chip's own limit.** That is what the build exists to find out; the estimate is not a result (F-66).
+**Re-set by F-156 (5) (designer, 2026-12-21, E):** as planned 14,680-15,520 cells (Fable's pricing of the stage's own parts,
+710-1,260); with CS about 14,380-15,300; slices 89-96% as planned (middle about 92%, the marginal ratio 0.49-0.62 for added logic),
+about 90% with CS, about 85-87% with the report counters off; block RAM 39 of 46 (I); B expected, C real, A out of reach.
 
 ## 6. The decision rule for the fit build (F-148)
 The fit build is part C6: the whole machine, three stamps (the commit's own `TS_GIT` and `A1B2C3D4`, `11112222`, as F-92),
@@ -257,18 +287,29 @@ relaxed constraint, a lower clock, a seed hunt or more stamps), then the three s
   three stamps' figures, the per-module rows, what failed and by how much, and the remaining SCLD 2 parts' estimates (section 1's
   NOT list, from SCLD2_FIT rows: picture 1 records +3 block RAM, covered map +1 and part K, sprites 600-1,000 cells, the stock
   link, view offset, modes 5-6). Report to the orchestrator: **this is the trigger for the owner-approved second Fable review**
-  of NextNano's methods. No cuts, no seed hunting, no relaxed constraint, no lower clock, no more stamps, no board session on a
+  of NextNano's methods. No cuts, no seed hunting, no relaxed constraint, no lower clock, no more stamps (but see the report counters below), no board session on a
   no-fit build.
 - **Every outcome** reports the projection: the stage's medians (V) plus the NOT list's estimates (I), F10's part 9 (≤ 150 cells,
   0 block RAM, I) and F11 (450-650, I), against the chip (20,736 cells, 10,368 slices, 46 block RAM, V) and the step ceilings,
   each figure marked. A B whose projection (V + I) passes 100% of slices or 46 block RAM is reported as "the stage fits; the
   whole machine, by estimate, does not": an owner question with the recommendation to run the approved Fable review, not an
   automatic start (its remainder is I, F-66).
+- **Report counters (F-152, the owner's rule for this night):** the graded build is the default (counters ON). After a C and
+  `C-fit.md`, the three stamps are built once more with `node fpga/build/build.mjs ts --lean-report` (define `LEAN_REPORT`: the
+  report's running counters read 0, programs see nothing) and graded by this rule; A or B there: C7 and C8 run on that build; still
+  C: the second Fable review starts, with both builds' figures. With A or B on the first build, one more stamp (`A1B2C3D4`,
+  `--lean-report`) is reported as an ungraded projection row (F-152 (5)).
 - `late_lines` 0 is a correctness check of C2 and C5 (the bench), not part of the fit rule.
 - A, B and C are "the stage fits" or "the stage does not fit", never "everything fits".
 
 ## 7. Parts, in order (commit and push each when its tests pass)
-### C0. (Only if M4-7 did not run.) The engine cleanup, M4-7's list.
+### CS. The engine savings (early, first; F-150, F-151)
+Fable's P-1 (one `wm` read port shared by `run`, `w_idx = k[3:0]`, `w_widx = rb`: also the s3 timing edit), P-2 (the answer store in
+RAM16, `ANSW` as five `ANSB`), S5, S6, then S4 in its own commit; behind the front's `ONEPORT` parameter so the old engine's units
+still pass. Units: the engine units `run.mjs --all` picks, once. The measured build of F-151 (3) (three stamps, engine with front
+≤ 2,260 or ≤ 2,310 without S4, Fmax ≥ 40 MHz in every stamp); the new `ucode.hex`/`ucode_b.hex` hashes become C0's reference.
+### C0. (M4-7 did not run, so C0 runs at the merge point.) The engine cleanup, M4-7's list, plus the removal of CS's `ONEPORT`
+parameter; its identity build compares against CS's hashes and CS's stamp `11111111` sum (F-151 (4)).
 ### C1. Display and palette on the bench (early, new files)
 `scld2_disp`, `scld2_regs` in `fpga/sim/scld2c/` benches (Verilator): a video memory image and palette from JS (`testPicture`
 for modes 1-4, and random pictures) against `paintLine`'s pixels, line by line; the palette's `$42`/`$43` sequence and reset
@@ -277,16 +318,21 @@ values against JS. Plants NIBBLE, PALSTEP, LATE (section 7.1).
 `scld2_rec`, `scld2_conn` with `scld2_engine` and an SDRAM model with the slot order (refresh, tape, display, engine) and the
 CPU's T-state pattern; a scripted program (mode 4, palette, boxes, 64 letters, `$81`, `$80`, a copy, mode 1, mode 0) against JS:
 final video memory, records, answers, and the displayed lines equal; 0 late lines; the engine's time vs the pace printed (SC4).
+J1-J3 built here (F-150 (6)); the CPU model takes `c_rdata` the clock after `cpu_ack`; the SDRAM model's `slot_want` is refresh,
+tape or display (F-154); one command in mode 0; the late-line assert skips the first line after a mode write (SC9).
 Plants RECCLR, SLOTPRI, WAIT. (Review: command 10 and `$80`/`$81` are M4's parts M4-2 to M4-5; until they are on `main` the
 script uses commands 1, 2, 4, 5, 7, 8 only, and the full script runs when they are. C2 is not done before the full script passes.)
 ### C3. The skeleton synthesised alone (early)
 `w_scld2c.v` with every new module, the engine as a black box or included (both rows printed), three stamps: per-module rows
-against section 4. Over a limit: stuck page. **Then the early parts stop** until the merge point.
+against section 4. Limits F-156 (2) (C3 total 880); the report prints the projection against 95% slices (F-156 (4)). Over a limit: stuck page.
+**Then the early parts stop** until the merge point.
 ### C4. Into the machine (merge point passed)
 `ts_gw`, `ts_mapper`, `ts_machine` (`x_hold`, counters out), `ts_speed` (the 1x rule), `ts_sdram_port`/`ts_board_mem` (the two
 clients, the slot order), `ts_doubler` (9 bits, palette), `ts_top`, `fpga/gen-board.mjs` if the board's files list needs the new
 files. The machine bench: stock `programs` and `rom-compare` match unchanged; the trace and frame comparisons of the F9 and F10
-fits pass (SCLD 2 off); plants GWSEL and DOORRST; the DMA scenario of 3.2 (O2). Before C4: O1-O3 settled by the designer.
+fits pass (SCLD 2 off); plants GWSEL, DOORRST, WAITEDGE and DMAWANT; F-154's three DMA scenarios; F-155's mode-0 runs at 2x and 4x (a stop over 6 times
+the 1x mode-1 time); the `LEAN_REPORT` switch (F-152; a Verilator lint of `ts_top` in both forms, no Gowin build). O1-O3 are
+settled (F-153 to F-155); first read F-153 (6)'s four facts from F10's merged RTL.
 ### C5. A connected program on the machine bench
 `demos/scld2-connect.asm` (section 7.2) run on the machine bench at 1x: its CRC line equals JS's; `demos/scld2-colours.tap` runs
 (modes 2 and 1, slot 5) with its picture equal to JS's after each key. **Mid review** (fresh Opus) here, before the fit build.
@@ -295,7 +341,8 @@ Classic+\* (`roms/commands.bin`). The JS reference is the F10 fit (`tests/fpga-f
 (`video: 'scld2'`), as F-81 built the F9 fit: a reference with this stage's parts; the parts this stage leaves out are not used
 by either demo, and SC1-SC7 are the only allowed differences.)
 ### C6. The fit build (section 6)
-Three stamps, medians. A or B: go on to C7 (B also puts the owner question). C: stop and report (the Fable trigger).
+Three stamps, medians, counters ON. A or B: the one ungraded `--lean-report` stamp (F-152 (5)), then C7 (B also puts the owner
+question). C: `C-fit.md`, then the three `--lean-report` stamps graded (F-152 (4)); still C: stop and report (the Fable trigger).
 ### C7. Board checks (RAM load only; board lock)
 0. (F-58, review) Classic+\* loaded (`tools/fpga-load.mjs --banks roms/commands.bin`, or the card's CLASSICX) for checks 2-4;
    F9's Classic+\* board checks (`demos/memory.tap`, `demos/dma.tap`) still pass; LeapNext's three images still load (LEN and
@@ -322,6 +369,8 @@ Pi 400 runs the simulator (not tried on a Pi 400 with this demo); the FPGA as me
 | WAIT | `scld2_conn` | `cpu_wait` not passed on (a parameter written during a command lands in the wrong set) | C2 |
 | GWSEL | `ts_gw` | `$7F` not forwarded (reads `$FF` in place of 0) | C4 |
 | DOORRST | reset wiring | the start-up door does not reset the SCLD 2 side (a palette entry set before `NEW` reads back unchanged after it) | C4 |
+| WAITEDGE | `ts_contend` | the SCLD 2 wait acts after R3 (F9's place): a `$55` read while busy returns a byte before the engine's answer | C4 |
+| DMAWANT | `ts_sdram_port` | the display does not raise `slot_want`: late lines in F-154's mode-4 DMA scenario | C4 |
 ### 7.2 The demo `demos/scld2-connect`
 Typed-or-tape machine code (built with `node probes/build.mjs scld2-connect`): mode 4; a palette of 16 named colours; a
 title of 64 letters (command 10) in black bands; boxes in every colour (command 4); a copy (command 5); the letters "SCLD 2
@@ -333,7 +382,9 @@ bytes of video memory read through slot 5. It explains itself on screen (the dem
 access or 1x entry lines it up, so later events may stay up to 7 ticks apart: results are compared, not timing); **SC2** SCLD 2
 modes run at 1x; **SC3** video memory read while the engine is busy shows partial work; **SC4** the engine is slower than the pace
 when connected (figures per kind and mode); **SC5** the record clear after a mode write takes 3,072 clocks; **SC6** the DMA's
-video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; plus M4's D1-D12.
+video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; **SC8** (F-154) in mode 4 a DMA go with an SDRAM source over picture lines
+holds the CPU until its last job, later than JS (memory equal; the extra T-states printed); **SC9** (F-155) the first picture line
+after a mode write may show the old line; plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge).
 
 ## 9. Shared with F10 and M4, and build order (F-147)
 - **Files the merge parts edit that F10 also edits:** `fpga/rtl/stock/ts_machine.v`, `ts_mem.v` (if the window needs it),
@@ -357,7 +408,8 @@ video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture
 - Brief review (fresh Opus) before C1; mid review after C5; end review after C8.
 - Stops: section 6's outcome C (no fit); a limit in section 4; a test failing twice; stock `programs`/`rom-compare` not
   matching; a change needed to the engine's frozen ports; slack under 0.3 ns at any build after the one Opus change (runbook 5);
-  an edit outside section 0/9's files. Outcome B is not a stop of this stage (C7, C8 run); it holds the next feature step.
+  an edit outside section 0/9's files. Added by the designer (2026-12-21): CS's measured-build limits (F-151 (3)); F-155's
+starvation stop; F-153 (6)'s four facts. Outcome B is not a stop of this stage (C7, C8 run); it holds the next feature step.
 - Time (I): C1-C3 one or two sessions (while one builder is idle); C4-C5 two sessions; C6 about an hour (three builds); C7-C8 one
   session.
 
@@ -376,3 +428,47 @@ video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture
    no 8x) that remove its new timing paths, so it cannot turn a measured fit into a no-fit except by those cells, which the
    report adds as I.
 4. **SCLD 2 modes at 1x only** until F12 (SC2). Default: yes.
+
+## Start list (designer, 2026-12-21)
+Decisions F-150 to F-157. One Sonnet builder runs the parts straight through (`CLAUDE.md`'s build rules: commit and push each part
+when its tests pass; impacted tests once with `node tests/run.mjs --all --jobs 3`; stop only for an owner decision, a test failing
+twice, a stop of this brief, or `programs`/`rom-compare` not matching stock). Never touch `../2068-Hardware-IDE-f10`.
+
+**Now: early parts, in a new worktree (F-157).**
+0. **Setup.** `git -C /home/charlie.day/Projects/2068-Hardware-IDE fetch origin`, then
+   `git -C /home/charlie.day/Projects/2068-Hardware-IDE worktree add ../2068-Hardware-IDE-c -b c-wt origin/main` (local, never pushed).
+   Copy `out/tests/passed.json`, `out/tests/times.json`, `out/stock-cache/` from the main checkout into the worktree's `out/` (no
+   symlink). Locks by absolute path (`/home/charlie.day/Projects/2068-Hardware-IDE/out/.heavy.lock`, `.plant.lock`). Push at each
+   part's end: `git fetch origin && git rebase origin/main` (no tracked changes), `git push origin HEAD:main`; additions-only
+   conflicts in `tests/run.mjs`, `fpga/DECISIONS.md`, `budget-by-module.md`: keep both; anything else: `git rebase --abort`, report.
+1. **CS, the engine savings** (F-150, F-151; read `fpga/ENGINE2_FABLE_REVIEW.md` 1.3, 2.1, 3 and the files it names).
+   a. `scld2_front`: parameter `ONEPORT` (default 0 = the present front, which the old engine still uses through `engine_top.v`).
+      With 1: one read of `wm` at `run ? {eng_win, w_idx} : {win, rindex}` feeding both `w_q` and the `$55` read; a new input
+      `w_widx` for the engine's write address; the answer store `ansb` as a 16 x 8 RAM16 array written one byte a clock, the
+      40-bit `ans` path unused.
+   b. Core: `w_idx = k[3:0]`, `w_widx = rb`; `ANSW` becomes five `ANSB` words and the length strobe (program about +8 words);
+      S5 `rf_needed = (act == 8) & ~c256`; S6 ROWDONE and `rtog` removed (condition 30 reads 0).
+   c. `scld2_e2_top` sets `ONEPORT(1)` and wires `w_widx`; its port list (F-124) does not change.
+   d. Assemble (ucasm prints the `ucode.hex` and `ucode_b.hex` sha256), run the impacted units once, commit.
+   e. S4 (F-128 (6): nibble-shared compares, one lane choice) in its own commit, the same units; if they fail twice, revert that
+      commit, record it, go on without S4.
+   f. The measured build: `engine_build.mjs` under the heavy lock, stamps `11111111`, `A1B2C3D4`, `5EED0003` as M4-6 ran them;
+      limits (F-151 (3)): engine with front ≤ 2,260 (≤ 2,310 without S4), block RAM exactly 3, words ≤ 1,536, 0 setup and
+      0 hold violations, **Fmax ≥ 40 MHz in every stamp**. Over any: `fpga/stuck/CS-<n>.md`, then go on with C1.
+   g. `engine2-core.md` "CS": cells per stamp and medians, Fmax per stamp, the worst path if it moved, words, both hashes (the new
+      C0 reference), the 256-colour keyed copy's port accesses a pixel (D15). One line in `budget-by-module.md`. Push.
+2. **C1** as section 7 (plants NIBBLE, PALSTEP, LATE); the palette in 2 block RAMs unless synthesis gives 1 with a working `$43` read.
+3. **C2** as section 7, the full script (commands 10, `$80`, `$81` are on `main`) plus one command in mode 0; `scld2_conn` with
+   J1-J3 (F-150 (6)); the CPU model takes `c_rdata` the clock after `cpu_ack`; the SDRAM model's `slot_want` is refresh, tape
+   or display (F-154); the late-line assert skips the first line after a mode write (SC9). Plants RECCLR, SLOTPRI, WAIT.
+4. **C3** as section 7 with F-156 (2)'s limits (C3 total 880) and the projection printed against 95% slices. **Then the early parts
+   stop:** report to the orchestrator, leave the worktree until the merge point.
+
+**After the merge point (F10 closed and on `main`), main checkout:**
+5. Check that every early part is on `main`, then `git worktree remove ../2068-Hardware-IDE-c` and `git branch -D c-wt`.
+6. **C0:** M4-7's list (`fpga/ENGINE2_M4_BRIEF.md` 7) plus the removal of `ONEPORT` (keep the 1 path) with the old engine; the
+   identity build (one stamp `11111111`): both hashes equal CS's recorded pair, block RAM exactly 3, 0 setup and 0 hold
+   violations, E2_core + front within 90 of CS's `11111111` sum. If CS did not commit P-2, the reference is
+   `4d2ceb9d70020aa1649471c7c1a792066cb04e859bfa82bf4fef8a2c13686a3e` and 2,359. Outside: a stop.
+7. F-153 (6)'s four facts read from F10's merged RTL; any false: `fpga/stuck/C-O1.md`.
+8. C4 (with F-152's switch, F-153, F-154, F-155), C5 and the mid review, C6 (F-148 with F-152), C7, C8.
