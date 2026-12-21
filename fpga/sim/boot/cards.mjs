@@ -46,6 +46,13 @@ const RECIPES = {
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
   C6: { fat32: true, banksLimits: true },
+  // F10 part 7: the same LEAPV2 set with a SPEED.TXT of 1, 2, 4, 8, x (anything else) and none (card S0), for the ceiling and the boot's T-states
+  S1: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '1']] },
+  S2: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '2']] },
+  S4: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '4']] },
+  S8: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '8']] },
+  Sx: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', 'x']] },
+  S0: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
 };
 // the bytes of a BANKS.BIN of n bytes for C6: every 8K bank different, so a bank written at the wrong place is seen
 export const banksBytes = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 7 + (i >> 13) * 31 + (i >> 9)) & 255; return b; };

@@ -104,7 +104,8 @@ export function runBoot(o) {
         case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
         case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
         case 0xC5:
-          if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
+          if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
+          else if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
           else if (b === 0xA5) {
             const s = cpu.state;
             R.handover = { T, regs: { bc: (s.b << 8) | s.c, de: (s.d << 8) | s.e, hl: (s.h << 8) | s.l, ix: s.ix, iy: s.iy, bc_: s.bc_, de_: s.de_, hl_: s.hl_, af_: s.af_, a: s.a }, frames: frameN, mapped: R.map, bannks: R.banks };

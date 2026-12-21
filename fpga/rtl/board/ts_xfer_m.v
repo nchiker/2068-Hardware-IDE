@@ -1,6 +1,6 @@
 // Ours (F5 part 6), MIT. The machine's side of the report's toggle handshake (F-49, brief 4.4): the crystal's sequencer (ts_report) puts a source number (sel) and an argument (arg) still, then toggles req; here, in clk_mach, req goes
 // through two registers; when it differs from ack, the value of the source is copied into xfer, which then stays still, and ack is toggled to match (the crystal side sees ack through two registers of its own and reads xfer).
-// sel 13 to 46 take (35-46 since F7) a slot of mvals (40 bits each, slot sel - 13; 6-bit sel since F6 part 4); sel 63 is the screen dump: arg is the address in the display RAM (the dump's port, ts_mem), the byte comes back in xfer[7:0] (the request is held until dump_ack:
+// sel 13 to 58 take (35-58 since F7, F9, F10) a slot of mvals (40 bits each, slot sel - 13; 6-bit sel since F6 part 4); sel 63 is the screen dump: arg is the address in the display RAM (the dump's port, ts_mem), the byte comes back in xfer[7:0] (the request is held until dump_ack:
 // phase 4 of a T-state asks, phase 5 answers, so at most 8 clocks). Nothing else crosses: every value is held still from the toggle of req to the toggle of ack, so xfer is never copied while it changes.
 // FPGA: two registers for each toggle, a 40-bit register and an 18:1 multiplexer: about 100 cells (guess).
 module ts_xfer_m #(parameter NM=38)(

@@ -39,14 +39,15 @@ export const REPORT_LINES = [
   'IMG @IMGT(1) @ILEN(7) SUM @ISUM(4) ERR @IERR(2)',            // the image counter
   'P71 HID @P71(4) ERR @E71(2)',                                // pin 71 alone
   'GW @GWON(1) BANK @GWBANK(2) DOOR @GWDOOR(1) ENT @GWENT(4)',
+  'SPD C @SPDC(1) S @SPDS(1) E @SPDE(1) T @SPDT(1) N @SPDN(4)',      // F10 (2.8, F-101): ceiling, setting, speed in effect at the sample, tape forcing, the slow door's 1x-entries (mod 65,536)
   'DMA @DMAN(4) @DMAL(6) E @DMAE(1)',                            // F9 (2.4, F-83): the go count (mod 65,536), `left`, the error code   // F8 (4.4): the gateway: on, the command bank shown ($FF none), the last door opened, the doors opened (mod 65,536)
 ];
 export const SET_LINE = 'SET: clk set 0 0 28224k;clk save';      // sent inside the block, before its empty line, only while the clock check says BAD (exactly 32 characters)
-export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h', HDUR: 'h', HDOV: 'h', NAMEA: 's', NAMEB: 's', SRCA: 's', SRCB: 's', IMGT: 's', BANKS: 'h', ISUM: 'h', GWBANK: 'h', GWENT: 'h', DMAN: 'h', DMAL: 'h' };      // every other field is decimal; s = ASCII bytes of the value (F7 2.7)
+export const KINDS = { GIT: 'h', CHK: 'w', CRC: 'h', PC: 'h', KEYS: 'h', SUM: 'h', HDUR: 'h', HDOV: 'h', NAMEA: 's', NAMEB: 's', SRCA: 's', SRCB: 's', IMGT: 's', BANKS: 'h', ISUM: 'h', GWBANK: 'h', GWENT: 'h', DMAN: 'h', DMAL: 'h', SPDN: 'h' };      // every other field is decimal; s = ASCII bytes of the value (F7 2.7)
 export const LINE_WIDTH = 32;
 // The sources of the field values (ts_report.v, the localparams S_*): ids 0-12 are in the crystal's domain (read directly), 13-34 in the machine's (30 is the dump header, not a field; since F6 part 4 the id has 6 bits, the dump byte is 63) (read by the toggle handshake). The frequencies are
 // 8 digits of Hz: MACH is the two upper digits (MHz), MACHF the six lower (the same for IN and PIX). F_KIND: 0 decimal, 1 hex, 2 word (CHK: OK or BAD).
-export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY', 'DHDR', 'HDAS', 'HDACR', 'HDUR', 'HDOV', 'NAMEA', 'NAMEB', 'SRCA', 'SRCB', 'BANKS', 'ST', 'IMGT', 'ILEN', 'ISUM', 'IERR', 'P71', 'E71', 'GWON', 'GWBANK', 'GWDOOR', 'GWENT', 'DMAN', 'DMAL', 'DMAE'];
+export const SOURCES = ['GIT', 'CHK', 'HZM', 'HZI', 'HZP', 'LKA', 'LKB', 'LOSTA', 'LOSTB', 'RUN', 'RESETS', 'SECS', 'SLIP', 'FRAMES', 'CRC', 'PC', 'RD', 'WR', 'REF', 'GAP', 'LATE', 'KEYS', 'HID', 'KERR', 'AUD', 'PEAK', 'LEN', 'SUM', 'TERR', 'PLAY', 'DHDR', 'HDAS', 'HDACR', 'HDUR', 'HDOV', 'NAMEA', 'NAMEB', 'SRCA', 'SRCB', 'BANKS', 'ST', 'IMGT', 'ILEN', 'ISUM', 'IERR', 'P71', 'E71', 'GWON', 'GWBANK', 'GWDOOR', 'GWENT', 'DMAN', 'DMAL', 'DMAE', 'SPDC', 'SPDS', 'SPDE', 'SPDT', 'SPDN'];
 export const FIELD_SRC = { MACH: ['HZM', 6], MACHF: ['HZM', 0], IN: ['HZI', 6], INF: ['HZI', 0], PIX: ['HZP', 6], PIXF: ['HZP', 0] };
 export const DUMP_ID = 63;
 

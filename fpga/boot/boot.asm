@@ -2158,7 +2158,45 @@ STARTSET:
         ld (hvbanks),a
         call GETBANKS
         ld (hvbanks),a
+        call SPEEDRD
         jp HANDOVER
+
+; F10 (F-101): SPEED.TXT in the set's folder: its first character 1, 2, 4 or 8 sets the ceiling (OUT ($C5),$B0+s, s = 0-3); missing or anything else leaves it. The setting stays at 1x until the hand-over.
+SPEEDRD:ld a,(cidx)
+        call SETPTR
+        ld de,8
+        add hl,de
+        call DIROPEN
+.l:     call DIRN
+        ret c
+        call ISDIR
+        jr nz,.l
+        ld de,PAT_SPEED
+        call NCMP
+        jr nz,.l
+        ld de,tmp
+        call ENTCP
+        ld hl,tmp
+        ld c,1
+        call RDFIRST
+        ret z
+        ld a,(SBUF)
+        ld b,0
+        cp '1'
+        jr z,.go
+        inc b
+        cp '2'
+        jr z,.go
+        inc b
+        cp '4'
+        jr z,.go
+        inc b
+        cp '8'
+        ret nz
+.go:    ld a,$B0
+        add a,b
+        out ($C5),a
+        ret
 
 ; stream the file of the slot HL (cluster, size) to the bank-2 data port, whole sectors
 STREAM: ld de,cl
@@ -2231,6 +2269,7 @@ PATS:   db "HOME    ROM"
         db "NEEDS   TXT"
 PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
+PAT_SPEED:db "SPEED   TXT"
 WORDS:  db "MEMORY",0
         dw $0001
         db "512K",0

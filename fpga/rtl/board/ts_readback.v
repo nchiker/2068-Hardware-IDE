@@ -17,6 +17,7 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LE
   input [31:0] hd_smp, input [31:0] hd_acr, input [7:0] hd_ur, input [7:0] hd_ov,      // F6 part 4: ts_hdmi's totals, from clk_pix (0 in the DVI build)
   // F7 (2.7): the ROM set, the image counter and pin 71's counters
   input mrst_m, input [63:0] rc_name, input [1:0] rc_src, input [7:0] rc_banks, input [1:0] rc_st, input [1:0] img_t, input [20:0] img_len, input [15:0] img_sum, input [7:0] img_err, input [15:0] p71_cnt, input [7:0] e71_cnt, input gw_on, input [7:0] gw_bank, input [3:0] gw_door, input [15:0] gw_ent, input [15:0] dma_n, input [23:0] dma_left, input [7:0] dma_err,      // F8 (4.4): the GW line
+  input [1:0] spd_c, input [1:0] spd_s, input [1:0] spd_e, input spd_t, input [15:0] spd_n,      // F10 (2.8): the SPD line: ceiling, setting, speed in effect, tape forcing, the slow door's 1x-entries
   input [23:0] tape_len, input [15:0] tape_sum, input [7:0] tape_err, input tape_play, input [7:0] ff, input [2:0] border,
   input ev_dump, output dump_req, output [13:0] dump_addr, input [7:0] dump_q, input dump_ack,
   output tx, output idle);
@@ -39,7 +40,12 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LE
   // F7: the ASCII of the ROM line: source 'BRAM', 'SD', 'SERIAL' as two 3-character halves; the image type '-', 'H', 'E', 'B'
   wire [23:0] srca = (rc_src == 2'd0) ? "BRA" : (rc_src == 2'd1) ? "SD " : "SER"; wire [23:0] srcb = (rc_src == 2'd0) ? "M  " : (rc_src == 2'd1) ? "   " : "IAL";
   wire [7:0] imgc = (img_t == 2'd0) ? "-" : (img_t == 2'd1) ? "H" : (img_t == 2'd2) ? "E" : "B";
-  wire [41*40-1:0] mvals = {
+  wire [46*40-1:0] mvals = {
+    {24'd0, spd_n},                            // 45 SPDN
+    {39'd0, spd_t},                            // 44 SPDT
+    {38'd0, spd_e},                            // 43 SPDE
+    {38'd0, spd_s},                            // 42 SPDS
+    {38'd0, spd_c},                            // 41 SPDC
     {32'd0, dma_err},                          // 40 DMAE
     {16'd0, dma_left},                         // 39 DMAL
     {24'd0, dma_n},                            // 38 DMAN
@@ -82,7 +88,7 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LE
     {8'd0, crc},                               // 1 CRC
     {8'd0, frames}};                           // 0 FRAMES
   wire x_ack_m; wire [39:0] xfer; wire [5:0] x_sel; wire [13:0] x_arg; wire x_req;
-  ts_xfer_m #(.NM(41)) u_x(.clk(clk_mach), .req(x_req), .sel(x_sel), .arg(x_arg), .mvals(mvals), .ack(x_ack_m), .xfer(xfer), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack));
+  ts_xfer_m #(.NM(46)) u_x(.clk(clk_mach), .req(x_req), .sel(x_sel), .arg(x_arg), .mvals(mvals), .ack(x_ack_m), .xfer(xfer), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack));
   reg dump_t = 1'b0; always @(posedge clk_mach) if (ev_dump) dump_t <= ~dump_t;
   wire [7:0] slip_s; ts_xsamp #(8) u_slip(.clk(clk27), .d(slip), .q(slip_s));
   ts_report #(.DIV(DIV), .GIT(GIT), .TEMPLATE(TEMPLATE), .FIELDS(FIELDS)) u_rep(.clk(clk27), .go(go), .chk_ok(chk_ok), .hzm(hzm), .hzi(hzi), .hzp(hzp), .lka(lka), .lkb(lkb), .lost_a(lost_a), .lost_b(lost_b),

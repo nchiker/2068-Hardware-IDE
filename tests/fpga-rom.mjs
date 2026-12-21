@@ -200,6 +200,26 @@ if (part === 'boot') {
   { // 4.4: sector 0 is a volume only if its BPB passes; an MBR whose code starts with EB 63 90 (GRUB's) is still read as an MBR. The patch is the bench card's, the image is not written
     const r = go({ card: card2({ patch: [[0, 0, [0xEB, 0x63, 0x90]]] }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
     if (!r.ok || screenText(r.mem)[23] !== 'CARD FAT32, 5 SETS') fail('11 MBR starting EB: row 23 "' + screenText(r.mem)[23] + '" ' + r.fail.join('; ')); else console.log('11: an MBR whose code starts with EB is read as an MBR'); }
+  // 12. F10 part 7 (F-101): SPEED.TXT of 1, 2, 4, 8, x and none in the set's folder (cards S1 S2 S4 S8 Sx S0, made by mkfs.fat and mcopy). The boot program writes OUT ($C5),$B0+s before the hand-over (nothing for x or no file);
+  // the ceiling is clamped to the board's top (TOP 1: 4 and 8 give code 1, F-160); the T-states up to the hand-over are the same for every file that is there (the setting stays 1x until the hand-over: F-101)
+  { const want = { '1': [0, 0], '2': [1, 1], '4': [2, 1], '8': [3, 1], 'x': [null, 0], '0': [null, 0] }, Ts = {};
+    for (const c of Object.keys(want)) {
+      const name = 'S' + c, r = go({ card: { image: makeCard(name) }, keys: [[10, 14, ['1']]], maxT: 60e6 });
+      if (!handedOver(r, '12 ' + name)) continue;
+      checkSet(r, [LV2[0], LV2[1], null], '12 ' + name); Ts[c] = r.handover.T;
+      const cw = r.ports.filter((p) => p[0] === 0xC5 && p[1] >= 0xB0 && p[1] <= 0xB3).map((p) => p[1] - 0xB0), [code, ceil] = want[c];
+      if (code === null ? cw.length !== 0 : (cw.length !== 1 || cw[0] !== code)) fail('12 ' + name + ': the ceiling writes are ' + JSON.stringify(cw) + ', wanted ' + (code === null ? 'none' : code));
+      if ((r.ceil ?? 0) !== ceil) fail('12 ' + name + ': the ceiling is ' + (r.ceil ?? 0) + ' at TOP 1, wanted ' + ceil);
+      const last = r.ports.findIndex((p) => p[0] === 0xC5 && p[1] === 0xA5), firstB = r.ports.findIndex((p) => p[0] === 0xC5 && p[1] >= 0xB0 && p[1] <= 0xB3);
+      if (firstB >= 0 && firstB > last) fail('12 ' + name + ': the ceiling is written after the hand-over');
+    }
+    const present = ['1', '2', '4', '8', 'x'].map((c) => Ts[c]).filter((x) => x !== undefined), spread = Math.max(...present) - Math.min(...present);
+    if (present.length === 5 && spread > 100) fail('12: the T-states to the hand-over differ by ' + spread + ' between SPEED.TXT of 1, 2, 4, 8, x (' + JSON.stringify(Ts) + ')');
+    if (Ts['0'] !== undefined && Ts['1'] !== undefined && Math.abs(Ts['0'] - Ts['1']) / Ts['1'] > 0.01) fail('12: no SPEED.TXT: ' + Ts['0'] + ' T against ' + Ts['1'] + ' with it (over 1%)');
+    // planted: 8 stored unclamped as code 3 (the board's $09 would read 3)
+    { const r = go({ card: { image: makeCard('S8') }, keys: [[10, 14, ['1']]], plantSpd8: true, maxT: 60e6 }); const found = r.handover && r.ceil === 3;
+      if (!found) fail('12 planted (8 stored unclamped): not seen, ceiling ' + r.ceil); else console.log('12 planted (8 stored unclamped as code 3): the ceiling reads ' + r.ceil + ' at TOP 1, wanted 1 (found)'); }
+    console.log('12: SPEED.TXT 1 2 4 8 x none: writes $B0+code 0 1 2 3 none none, ceiling 0 1 1 1 0 0 at TOP 1; T to the hand-over ' + JSON.stringify(Ts) + ' (spread of the five with a file ' + spread + ', limit 100)'); }
   console.log('boot ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 

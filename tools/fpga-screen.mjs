@@ -1,6 +1,7 @@
 // Ours (F5 part 6), MIT. Asks the board for the screen dump (the developer frame 57 AB 86 on the key stream, F-47), reads the dump from the report port (F-49: "DUMP FF xx BORDER x", 432 lines of 64 hex digits, END)
 // and shows the screen: the text on it (each 8 x 8 cell matched against the ROM's character set, 32 x 24) and a PNG (out/fpga/screen.png, scaled x2, from the simulator's palette).
 //   node tools/fpga-screen.mjs [--port /dev/ttyUSB1] [--png FILE] [--hex FILE] [--wait S]     (the serial port both ways: pin 70 receives the key stream, pin 69 sends the report)
+//   --speed s     (F10) first the developer frame 8C with s = 1, 2, 4 or 8 (the board's top is 2x: 4 and 8 give 2x), then the dump is asked for
 //   node tools/fpga-screen.mjs --js-crc [N]   prints the CRC-32 the report's CRC line shows for the JS machine's frame N - 1 (default N = 200), taken from the simulator's own frames (fpga/sim/trace, cached)
 //   node tools/fpga-screen.mjs --from FILE    reads a saved dump (--hex) instead of the board
 //   F7 (brief part 5, board checks 3 and 4): --font boot reads the text through the boot program's font (the menu); --compare-file FILE compares display file 0 and the border with a file of 6,912 bytes + 1 (the bench's out/fpga/boot/menu-nocard.bin);
@@ -26,6 +27,8 @@ if (args.includes('--js-crc')) {
   process.exit(0);
 }
 
+const speedCode = opt('--speed', null) === null ? null : { '1': 0, '2': 1, '4': 2, '8': 3 }[opt('--speed', null)];
+if (speedCode === undefined) { console.log('--speed takes 1, 2, 4 or 8'); process.exit(1); }
 let dump = null; let framesBefore = -1, framesAfter = -1;
 if (opt('--from')) dump = readFileSync(opt('--from'), 'latin1');
 else {
@@ -42,7 +45,7 @@ else {
         const fa = /FRAMES (\d{8})/.exec(buf.slice(e + 4)); if (fa) { framesAfter = Number(fa[1]); clearTimeout(timer); st.destroy(); done(buf.slice(a, e + 4)); }       // the next report after the dump
       } });
     // the request goes out after the first bytes have come: opening the port takes a moment, and a dump that starts before the read is running loses its header (board check 2026-12-19)
-    let sent = false; st.on('data', () => { if (sent) return; sent = true; const fd = openSync(port, 'w'); writeSync(fd, Buffer.from([0x57, 0xAB, 0x86])); closeSync(fd); });
+    let sent = false; st.on('data', () => { if (sent) return; sent = true; const fd = openSync(port, 'w'); if (speedCode !== null) writeSync(fd, Buffer.from([0x57, 0xAB, 0x8C, speedCode])); writeSync(fd, Buffer.from([0x57, 0xAB, 0x86])); closeSync(fd); });
   });
   if (!dump) { console.log('no dump in ' + wait + ' s on ' + port + ' (is the board running the stock machine build, and the key stream on pin 70?)'); process.exit(1); }
 }

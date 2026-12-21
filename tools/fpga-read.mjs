@@ -1,6 +1,6 @@
 // Ours, MIT. Reads the SDRAM tester's serial report from the Tang Nano 20K (ts_uart_tx.v, 115200 baud, 8N1) and prints it.
 // Usage: node tools/fpga-read.mjs [PORT ...] [--wait SECONDS] [--raw] [--text [--all]] [--machine [--all]]
-//   --machine: the stock machine's report (F5, ts_report.v, brief 4.4): from the line "TS2068 FPGA" to the empty line, 18 lines of 32 characters since F9 (16 since F7) (13 before; one more, the SET line, with CLOCK BAD; the ROM, IMG and P71 lines follow HD); prints the first whole block, or with --all every one.
+//   --machine: the stock machine's report (F5, ts_report.v, brief 4.4): from the line "TS2068 FPGA" to the empty line, 20 lines of 32 characters since F10 (18 since F9, 16 since F7) (13 before; one more, the SET line, with CLOCK BAD; the ROM, IMG and P71 lines follow HD); prints the first whole block, or with --all every one.
 //   --text: for the clock tests (modes 5 and 6 of the test pattern, F-37): the report is the screen's ten text rows (32 characters each, then an empty line), sent once a second, starting with
 //   the row "TS2068 HARDWARE LAB". Prints the first whole one (about 30 ms of serial time) and exits; with --all it prints every one that arrives until --wait is up (use --wait 330 for a five-minute watch),
 //   each ended by a line of dashes. Exit 0 if one came, 1 if not.

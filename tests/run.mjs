@@ -328,6 +328,8 @@ const TESTS = {
   'fpga-spd-core-2x-long': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', 'long'], 'fpga-spd'),      // part 4 d, e: stock boot and Leap V2 from bank 2, 20 frames
   'fpga-spd-core-4x-b2': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'b2'], 'fpga-spd'),      // F-160 step 8: f9-cmd at 4x with HOME read from the SDRAM (the patched places reach the late-byte multiplexer)
   'fpga-spd-core-4x-long': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'long'], 'fpga-spd'),
+  'fpga-f10-classic4x': stepEnd(test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'classic'], 'fpga-spd')),      // part 7 (F10_BRIEF part 7): Classic's boot, 300 frames at 4x (TOP=2 bench) against the JS stock machine at 4x
+  'fpga-f10-programs4x': stepEnd(test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/programs'], ['core-4x', 'progs'], 'fpga-spd')),      // part 7: androids, 150 frames at 4x (TOP=2 bench) against the JS machine at 4x
   'fpga-spd-regs1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches'], ['regs1'], 'fpga-spd'),
   'fpga-mem-slots-lo': test(MEM_HDL, ['slots', 'lo'], 'fpga-mem'),
   'fpga-mem-slots-hi': test(MEM_HDL, ['slots', 'hi'], 'fpga-mem'),
