@@ -31,7 +31,7 @@ static uint32_t fnv1(uint32_t h, uint8_t b) { return (h ^ b) * 0x01000193u; }
 static Vc2_top* top; static VerilatedContext* ctx;
 #define ROOT(x) top->rootp->c2_top__DOT__u_conn__DOT__##x
 static uint8_t wbyte(int i) { return ROOT(u_e2__DOT__u_front__DOT__wm)[i]; }
-static uint32_t recw(int c) { return ROOT(u_rec__DOT__ram)[c]; }
+static uint32_t recw(int c) { return c < 1024 ? ROOT(u_rec__DOT__ram0)[c] : c < 2048 ? ROOT(u_rec__DOT__ram1)[c - 1024] : ROOT(u_rec__DOT__ram2)[c - 2048]; }
 static void state_hashes(int mode, std::vector<uint32_t>& h) {
   Geom g = geom(mode); h.clear();
   for (int p = 0; p < 2; p++) for (int y = 0; y < g.h; y++) h.push_back(fnv(mem + p * PICTURE_BYTES + y * g.lb, g.lb));
