@@ -5,15 +5,29 @@
 //   f10-refresh   the refresh worst case: INC (IX+d) over the picture area, nothing else (part 4 h)
 //   f10-exrom     the EXROM paged into chunk 2 ($4000) and read in a loop, the contended window (part 4 g)
 //   f10-bank3     code in added-memory bank 3 mapped in slot 5, copied there and run, with reads of the display RAM (part 4 g)
+//   f10-sweep     f10-pic's loop as eight short blocks, block k led by k NOPs, so the loops start at every video phase the stops and the 4-tick grid allow (mid review: the 8-phase sweep)
+//   f10-drop      code at $6000 (contended) writes $08 = 0 and goes back to the top speed ($08 = 2, clamped to the ceiling), with 0 to 7 NOPs of padding in front of each drop so the next fetch starts at every video phase; the drop's entry fetch is a contention point (mid review I1)
 //   f10-regs1   $08 and $09 read through the pair with the ceiling at 1x: both read 0; writes of 0, 1, 2, 3 and 200 to $08 change nothing ($08 still 0, $09 still 0); the pair's other registers are unharmed ($02 scratch)
 "use strict";
 
-export const F10_SCENARIOS = ['f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
+export const F10_SCENARIOS = ['f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
 
 export function f10Setup(name, H) {
   const { f9Machine, Z, assemble, poke, setState, counted } = H;
   const m = counted(f9Machine('classic-f9', {}));
   const run = (items, at = 0x8000) => { const { bytes } = assemble(at, items); poke(m, at, bytes); setState(m, { pc: at, sp: 0xFF00, im: 1 }); return m; };
+  if (name === 'f10-sweep') {
+    const items = ['loop:'];
+    for (let k = 0; k < 8; k++) items.push(...Array.from({ length: k }, () => Z.nop), Z.ldHL(0x4000), 's' + k + ':', Z.ldAmHL, Z.incA, Z.ldmHLA, Z.incHL, Z.ldAL, Z.cpN(0x10), { jr: 'nz', to: 's' + k });
+    items.push({ jp: 'loop' });
+    return run(items);
+  }
+  if (name === 'f10-drop') {
+    const sel = (r) => [Z.ldA(r), Z.outNA(0x27)], wr = (v) => [Z.ldA(v), Z.outNA(0x2F)], items = [...sel(0x08), ...wr(2), 'loop:'];
+    for (let k = 0; k < 8; k++) items.push(...Array.from({ length: k }, () => Z.nop), ...sel(0x08), ...wr(0), Z.nop, Z.nop, Z.nop, ...wr(2), Z.nop);
+    items.push({ jp: 'loop' });
+    return run(items, 0x6000);
+  }
   if (name === 'f10-loop') return run(['loop:', Z.ldHL(0x9000), 'l2:', Z.ldAmHL, Z.incA, Z.ldmHLA, Z.incHL, Z.ldAH, Z.cpN(0xA0), { jr: 'nz', to: 'l2' }, { jp: 'loop' }]);
   if (name === 'f10-pic') return run(['loop:', Z.ldHL(0x4000), 'l2:', Z.ldAmHL, Z.incA, Z.ldmHLA, Z.incHL, Z.ldAH, Z.cpN(0x5D), { jr: 'nz', to: 'l2' }, Z.ldHL(0x5C00), Z.ldAmHL, Z.incC, Z.ldmHLA, Z.nop, { jp: 'loop' }]);
   if (name === 'f10-refresh') return run(['loop:', [0xDD, 0x21, 0x00, 0x41], ...Array.from({ length: 32 }, (_, i) => [0xDD, 0x34, i]), { jp: 'loop' }]);
@@ -22,7 +36,7 @@ export function f10Setup(name, H) {
     const bank = assemble(0xA000, ['bl:', Z.ldHL(0xA200), [0x34], Z.ldANN(0x4000), Z.ldNNA(0xA201), Z.ldANN(0x5C78), Z.ldNNA(0xA202), Z.ldHL(0x4100), [0x34], { jp: 'bl' }]).bytes;
     poke(m, 0x9000, bank);
     const sel = (r) => [Z.ldA(r), Z.outNA(0x27)], wr = (v) => [Z.ldA(v), Z.outNA(0x2F)];
-    return run([...sel(0x15), ...wr(3), Z.ldHL(0x9000), Z.ldDE(0xA000), Z.ldBC(bank.length), Z.ldir, Z.jp(0xA000)]);
+    return run([...sel(0x15), ...wr(2), Z.ldHL(0x9000), Z.ldDE(0xA000), Z.ldBC(bank.length), Z.ldir, Z.jp(0xA000)]);
   }
   if (name !== 'f10-regs1') throw new Error('unknown F10 scenario ' + name);
   const sel = (r) => [Z.ldA(r), Z.outNA(0x27)], wr = (v) => [Z.ldA(v), Z.outNA(0x2F)], rd = () => [Z.inAN(0x2F)];

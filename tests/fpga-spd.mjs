@@ -147,7 +147,7 @@ if (part === 'core-2x' || part === 'core-4x') {
   const bench = await buildBoardMachine({ ram: 'sdram' });
   // groups (each unit stays near 30 s warm): 'a' the stock and F10 programs, 'b' the F9 fit's programs (doors at T1, the command bank, mapped chunks), 'plants' the planted faults
   const G = process.argv[3] ?? 'a';
-  const SC = (process.env.F10_SC ?? (G === 'a' ? 'boot:2,int-mix:2,contend:2,f10-loop:2,f10-pic:2,f10-refresh:2,f10-exrom:2,f10-bank3:2' : G === 'b' ? 'f9-regs:2,f9-cmd:2,f9-contend:2,f9-door16:2,f9-tape0:2,f9-slot5:2' : G === 'long' ? 'boot:20,boot-leap:20' : '')).split(',').filter(Boolean).map((x) => x.split(':'));
+  const SC = (process.env.F10_SC ?? (G === 'a' ? 'boot:2,int-mix:2,contend:2,f10-loop:2,f10-pic:2,f10-refresh:2,f10-exrom:2,f10-bank3:2,f10-drop:2,f10-sweep:2' : G === 'b' ? 'f9-regs:2,f9-cmd:2,f9-contend:2,f9-door16:2,f9-tape0:2,f9-slot5:2' : G === 'long' ? 'boot:20,boot-leap:20' : '')).split(',').filter(Boolean).map((x) => x.split(':'));
   for (const [sc, frames] of SC) {
     const js = traceCached(sc + '@' + N, +frames, { stops: 'after', ticks: true }), hdl = RUN + sc;
     const rp = sc === 'contend' ? ['--replay', 'int'] : [];      // contend holds the request for 60,000 T (the JS irqHold): the HDL's counts 256 ticks, so its INT rows are replayed there
