@@ -340,3 +340,9 @@ Alone (synthesis only, once): `_word` 291 LUT + 71 ALU = **362** (limit 370; the
 D14 (command 3's status wait, V, models A, B and C): 44 held `$52` reads, the worst 50 clocks after the command write (the bound is 64).
 
 M4-6 stop settled by F-136: accepted, M4 baseline as F-136 (4): E2_core 1,587, front 825, engine with front 2,416, pair 766, `_word` alone 362, `_data` alone 412, 3 block RAM, 1,399 of 1,536 words, Fmax 44.27 MHz (s3 37.5; its worst path is recorded in `engine2-core.md` "M4", V). Rule for later decisions: a small approved change (under 20 cells) counts at 3 times its gate count until measured; a module row keeps its noise (about 25 cells) as margin. M4-7 (the cleanup) moves to the connected stage's C0 with the identity build (F-136 (5)).
+
+### Engine 2 M4 end-review notes (2026-12-21)
+- **ALU (F-123's limit 200, V from the existing reports):** E2_core 149 ALU in synthesis (`u_core` T_Alu, s1 to s3); the whole `w_engine` after place and route 196 ALU (front 10 included). Under 200.
+- **F-137 (1) reading:** 2,493 is the whole `w_engine` after place and route and includes the wrapper (37-41 LUT, 161 registers, V), so it is conservative for the engine by about 40.
+- **"33 planted faults"** is 32 plants plus `--lose-write`; with STATREL (end review I2) it is 33 plants plus `--lose-write` (34).
+- **End-review fix I1:** the program is 1,400 of 1,536 words (one word, `AND LY, IMM 255`); logic unchanged (block RAM contents only), so no Gowin rerun and the figures above stand. The new `out/fpga/engine2/ucode.hex` sha256 is the reference for C0's identity build (F-136 (5)): `4d2ceb9d70020aa1649471c7c1a792066cb04e859bfa82bf4fef8a2c13686a3e`.

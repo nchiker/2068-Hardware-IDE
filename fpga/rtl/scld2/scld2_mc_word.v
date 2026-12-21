@@ -4,8 +4,8 @@
 // paper (EQ), the OVER choice (on ? (EQ ? ink : paper) : old), ROWB (the cell question's row byte: one bit a pixel, set = not paper, gathered on each word read; 256 colours two words, the first in the high half), the
 // byte packer GW for command 11 and the key compare for command 6 (the pixel of RF[d]'s lane against PAT, which LDPAT loads with the key), and THE FINAL CHOICE of m_wdata and m_be: the data unit's, WRL's
 // or GWB's (the brief review's placement). Acts: 26 LDPAT (K[4:0] the parameter index, as for every parameter read), 27 LDLC (RF[d][7:0] -> LINK, RF[rb][7:0] -> LPAP, and the flags byte RF[d][15:8] latches
-// LINV bit 8, LOVER bit 9, KEEPB bit 12, KEEPF bit 13), 28 WRL (a write of the expander's or the OVER choice's word, all four bytes), 29 ANSB (answer byte K[3:0] := source K[6:4]: 0 RF[d] low byte, 1 RF[d]
-// high byte, 2 ROWB, 3 REC ink, 4 REC paper, 5 REC flags {0,0,0,0,FLASH,BRIGHT,0,0}, 6 and 7 zero), 30 GWB (shift one byte into GW: K[1] 0 the pixel of RF[d]'s lane in SW1, 1 RF[rb][7:0]; with K[0] the
+// LINV bit 8, LOVER bit 9 only; KEEPB/KEEPF are the data unit's, F-130), 28 WRL (a write of the expander's or the OVER choice's word, all four bytes), 29 ANSB (answer byte K[3:0] := source K[6:4]: 0 RF[d] low byte, 1 RF[d]
+// high byte, 2 ROWB, 3 REC ink, 4 REC paper, 5 REC flags {0,0,0,0,FLASH,BRIGHT,0,0}, 6 the pixel (oldp), 7 that pixel is not the cell's paper: M4-4), 30 GWB (shift one byte into GW: K[1] 0 the pixel of RF[d]'s lane in SW1, 1 RF[rb][7:0]; with K[0] the
 // word {byte, GW[31:8]} is also written at the address in RF[d]). The data unit's SW1 is the newest word read (the brief's "SW0" is the older one: a deviation, recorded in the handoff). A letter's two words
 // of a 256-colour row take their half h from CNT (LDPAT clears it, each completed WRL counts it).
 // M4-4 (F-129): ANSB sources 6 (the pixel, oldp) and 7 (that pixel is not the cell's paper) replace the two zeros; KEEPB/KEEPF (conditions 27, 28) are the data unit's merged bits, not this module's (F-130); LDLC latches LINK, LPAP, LINV, LOVER only.

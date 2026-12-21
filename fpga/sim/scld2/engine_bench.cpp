@@ -212,7 +212,10 @@ int main(int argc, char** argv) {
       }
       if (a.op == 'R') {
         int exp = a.val, got = rv;
-        if (a.reg == 0x52 && excuse) {
+        // F-131: a held $52 read after a refused or full command 3 (the reference's refused bit set: tally 0, nothing drawn) is released only after the run ends, so busy reads exactly as the reference's (clear).
+        // (The review asked for "no lateX"; a refusal's P is 0, so lateX is always true there and would mask it. Late draws keep the busy excuse.)
+        const bool exactBusy = stRead && !driftX && (exp & 1);
+        if (a.reg == 0x52 && excuse && !exactBusy) {
           if (!driftX && (exp & 0x80) && !(got & 0x80)) { fail("read", "reg 82 read " + std::to_string(rv) + ": not busy where the reference is (" + why + ")", cmdIndex, 0); break; }
           if ((exp ^ got) & 0x80) lateBy[std::string("busy bit (") + why + ")"]++;
           exp &= 0x7F; got &= 0x7F;

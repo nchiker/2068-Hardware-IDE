@@ -80,14 +80,14 @@ Browser: built (`core/scld2.js`, the reference; never changed). Pi 400: the lab 
 
 **Not measured:** the later commands; the program with the later commands in it; timing inside the whole machine; anything on the board; Pi 400 (not tried).
 
-## Engine 2 M4: the complete command set (2026-12-21; M4-1 to M4-6, end review pending)
+## Engine 2 M4: the complete command set (2026-12-21; M4-1 to M4-8; end review done, its list closed in the same commit)
 
 Marks as above (**V** measured, **C** calculated, **I** estimate, **U** unknown). Figures: `budget-by-module.md` ("Engine 2 M4-5", "Engine 2 M4-6 final measurement"); decisions F-120 to F-137 in `fpga/DECISIONS.md`; the brief `fpga/ENGINE2_M4_BRIEF.md`.
 
 ### What is in the FPGA (how it could be built)
 - **The joined top `scld2_e2_top`** (frozen port list, F-124): the register front `scld2_front` (CPU registers $41, $47, $4A, $50-$59; 2 x 32 parameters, 8 x 16 window bytes, the 16-byte answer store, the status bits with command 3's one-flop hold), the microcoded core `scld2_mc` and `scld2_pace`. Nothing else: wiring only.
 - **The core: eight modules.** `scld2_mc` (condition choice, act decode), `_seq` (11-bit program counter, 2-deep return stack), `_rom` (**1,536 x 36 in 3 block RAM**: array A 1,024 words in 2, array B 512 in 1), `_alu` (16 x 20 register file, one adder), `_mem` (the memory port, one outstanding read, the loop counter), `_data` (copy funnel, edge masks, merge, the point unit, record registers, the 8-bit `snib` for keyed copies), `_word` (new in M4: the letter's pattern, link and paper registers, the expander, OVER choice, the word compare, row byte, the 32-bit byte packer for the grab, the key compare, the final write-data choice), `scld2_pace` (unchanged). The new acts 26-31 (LDPAT, LDLC, WRL, ANSB, GWB, STAT) and conditions 27-31 (KEEPB, KEEPF, KEYHIT, ROWDONE, WINLO) are decodes of the existing microinstruction.
-- **The program** (`scld2_mc.uc`): **1,399 of 1,536 words** (137 free, V). Commands 1, 2, 3 (cursor letter), 4, 5, 6 (keyed copy), 7, 8, 10 (letter), 11 (grab) and the questions $80, $81, $82. $83 and $84 (sprites) are refused by the engine alone (D13). A few lines of the program are shared (the letter by commands 10 and 3, command 2's scroll by command 3).
+- **The program** (`scld2_mc.uc`): **1,400 of 1,536 words** (136 free, V; the end review's I1 added one word, `AND LY, IMM 255` in command 3's wrap, so a cursor at row 255 wraps to row 0 as the simulator's byte record does). Commands 1, 2, 3 (cursor letter), 4, 5, 6 (keyed copy), 7, 8, 10 (letter), 11 (grab) and the questions $80, $81, $82. $83 and $84 (sprites) are refused by the engine alone (D13). A few lines of the program are shared (the letter by commands 10 and 3, command 2's scroll by command 3).
 - **Outside parts:** none for the engine. In the machine: the SDRAM (one outstanding read, F-68), the 8,192 x 18 record RAM, the 4,096-bit covered map; these are the connected stage's, not this note's.
 - **Memory and timing needs:** the engine asks the port for one word a request and takes one outstanding read; it works with zero-wait (A), random 0-3 clock (B) and a 4-clock port job (C) memory in the bench, no difference from `core/scld2.js` in any of them. Clock: the machine clock, 28.224 MHz.
 - **Not designed or measured (U):** the engine inside the whole machine (placement, routing and timing at 84-98% slices, F-137); the board; the sprite commands; a Pi 400 run with the engine (the Pi runs the simulator only).
@@ -113,7 +113,7 @@ The speed test is the engine bench's: the LeapNext-shaped line of 64 letters (mo
 
 | Work | P (pace) | R, worst of the bench (model A) | Letters a second at 28.224 MHz: at the pace / at R (C) |
 |---|---|---|---|
-| letter, 16 colours (modes 1, 3, 5) | 33 clocks | 128 (mode 3), 136 (mode 5), 126-142 | 855,000 / about 210,000 |
+| letter, 16 colours (modes 1, 3, 5) | 33 clocks | plain letters R 128 (mode 3) and 136 (mode 5); 142 is mode 1 with OVER (the log's figures) | 855,000 / about 210,000 |
 | letter, 256 colours (modes 2, 4, 6) | 65 | 144-156 | 434,000 / about 190,000 |
 | letter with OVER, 16 colours | 65 | 141-152 | 434,000 / about 190,000 |
 | letter with OVER, 256 colours | 130 | 169-184 | 217,000 / about 160,000 |
@@ -122,12 +122,15 @@ The speed test is the engine bench's: the LeapNext-shaped line of 64 letters (mo
 | keyed copy (6), clocks a slot | | 4.7-13.6 (A) | |
 | $80 (1 slot) / $81 (64 slots) / $82 (no slot) | | about 52 clocks / 1.3 to 1.7 clocks a slot / not a drawn command | |
 
-Every letter is later than the pace (D11: a letter's fixed cost, about 90 clocks, is more than its own P); none fails the bench's rule (R at most 2P + 256), so what the CPU sees is the letter taking its R, not P. At 1x the next `IN` comes about 88 clocks after the `OUT`, so even the 16-colour letter (R 128 to 142) finishes about two accesses later at 1x; at 4x and 8x the engine's R is the limit, not the pace. Command 3 adds D14: a `$52` read right after it waits for its status act, 44 held reads in the bench, the worst 50 clocks (bound 64).
+Every letter is later than the pace (D11: a letter's fixed cost, about 90 clocks, is more than its own P); none fails the bench's rule (R at most 2P + 256), so what the CPU sees is the letter taking its R, not P. At 1x the CPU's next letter takes far longer to write its parameters than R, so R does not show; only at 4x and 8x does the engine's R show, and then R, not the pace, is the limit. Command 3 adds D14: a `$52` read right after it waits for its status act, 44 held reads in the bench, the worst 51 clocks after the end-review cases (bound 64).
 
 ### Three forms (what stands behind each)
 - **Browser simulator:** every command of the set is in `core/scld2.js`, which M4 never changed (it is the reference). Demos `demos/scld2-modes.tap` and `demos/scld2-colours.tap` exercise commands 10 and 4 in it.
 - **Pi 400:** runs the simulator (card release 1 booted 2026-12-10); the engine is not on it, and these demos are not tried on a Pi 400.
-- **FPGA:** the engine is measured alone (Gowin synthesis and place and route, three stamps) and run against the reference in a Verilator bench (about 1,000 commands a model, 3 memory models, 33 planted faults, all found); it is not connected to the machine and not on a board.
+- **FPGA:** the engine is measured alone (Gowin synthesis and place and route, three stamps) and run against the reference in a Verilator bench (about 1,000 commands a model, 3 memory models, 34 planted faults, all found: 33 plants plus `--lose-write`); it is not connected to the machine and not on a board.
+
+### D15: a 256-colour keyed copy reads before every pixel write (end review I4, C)
+In `scld2_mc_data.v` `rf_needed` is 1 for every WRX, so a WRX reads the word before it writes it. In 256 colours its byte enable already covers one whole byte (`pmx`), so that read is not needed there; it was harmless while WRX ran only in 16 colours. Per keyed pixel in 256 colours the engine therefore makes four port accesses (RDS1, the barrier RD, WRX's read, WRX's write) against the simulator's charge of 2 slots (3 in 16 colours). Memory and tallies still match the simulator (bench V); F-135's line "port count equals JS's charge" is wrong for this case. It is the same class as the pixel copy's barrier RD, which predates M4. In the connected machine the engine's real SDRAM use in a 256-colour keyed copy is about twice what the pace assumes (C). **Candidate, not made:** `rf_needed = (act == 8) & ~c256` (0 to 1 LUT, counted at 3 times by F-136 (4)), for the connected stage's C0 or the Fable review; no measurement has been made of it.
 
 ### Not measured, for the record
 The engine's own R inside the machine (memory is never zero-wait there); timing and placement at 84-98% slices; the lean-build variants; the end review's findings (the review is next).

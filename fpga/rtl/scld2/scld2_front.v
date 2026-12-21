@@ -132,7 +132,11 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
       run_d <= run;
       if (st_full & stpend) full <= 1'b1;
       if (st_refused & stpend) refused <= 1'b1;
+`ifdef PLANT_STATREL
+      if (st_act | (run_d & ~run)) stpend <= 1'b0;
+`else
       if ((st_act & ~st_full & ~st_refused) | (run_d & ~run)) stpend <= 1'b0;
+`endif
       if (ack) begin
         if (we) begin
           if (is41) begin

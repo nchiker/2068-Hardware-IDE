@@ -130,7 +130,7 @@ export function classify(d, b, view) {
 export function cursorCase(w, win, g) {
   const cols = Math.min(w[2], g.cols - w[0]), rows = Math.min(w[3], g.rows - w[1]);
   if (win < 2 || cols <= 0 || rows <= 0) return 'refused';
-  const wrap = w[4] >= cols, row = wrap ? w[5] + 1 : w[5];
+  const wrap = w[4] >= cols, row = wrap ? (w[5] + 1) & 255 : w[5];     // the window record is bytes: row 255 plus a wrap is row 0
   if (row >= rows) return (w[8] & 0x10) ? 'scroll' : 'full';
   return wrap ? 'wrap' : 'draw';
 }
@@ -475,6 +475,9 @@ export function m4Cases() {
   b.selWin(3); pats(42, 10).forEach((p, i) => cursor(p, i % 3 ? 12 : 0)); box(8, 8, 8, 8, 0); b.R(REG.command, 12);
   b.selWin(4); cursor(pats(43, 1)[0]); b.selWin(5); cursor(pats(44, 1)[0], 5); cursor(pats(45, 1)[0], 0); b.selWin(6); cursor(pats(46, 1)[0]); b.selWin(1); cursor(pats(47, 1)[0], 0); b.selWin(0); cursor(pats(48, 1)[0], 12);
   b.selWin(3); cursor(pats(49, 1)[0], 0); b.W(REG.command, 0, 5); b.R(REG.command, 12); b.R(REG.command, 80); b.selWin(3); cursor(pats(50, 1)[0], 12); b.W(REG.command, 0, 30); b.R(REG.command, 12);
+  // I1 (end review): a cursor at row 255 with a wrap goes to row 0 and draws there (JS keeps the record in bytes), with and without auto-scroll
+  b.winBytes(7, 0, [2, 1, 5, 3, 5, 255, 3, 6, 0x10]); b.selWin(7); cursor(pats(53, 1)[0], 12); cursor(pats(54, 1)[0], 12);
+  b.winBytes(7, 0, [2, 1, 5, 3, 7, 255, 4, 6, 0]); cursor(pats(55, 1)[0], 12); cursor(pats(56, 1)[0], 40);
   b.setMode(3); b.winBytes(2, 0, [3, 3, 6, 4, 0, 3, 5, 9, 0x13]); b.selWin(2); pats(51, 30).forEach((p, i) => cursor(p, i % 4 ? 12 : 0));
   b.setMode(5); b.winBytes(2, 0, [60, 44, 6, 5, 5, 4, 2, 6, 0x1E]); b.selWin(2); pats(52, 8).forEach((p) => cursor(p, 0)); b.selWin(0); b.setMode(5);
   // command 6: boxes of two colours, then keyed copies of them: with the key a colour of the box, overlapping both ways (up, down, left, right), from the other picture, in 256 and 16 colours, in odd columns,
@@ -492,7 +495,7 @@ export function m4Cases() {
   return done('m4 hand');
 }
 const M4_PLANTS = {
-  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], KEY: ['picture', 0, 20], FULL: ['read', 1], STOPST: ['hold', 0], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
+  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], KEY: ['picture', 0, 20], FULL: ['read', 1], STOPST: ['hold', 0], STATREL: ['read', 0], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
 };
 export const m4PlantNames = Object.keys(M4_PLANTS);
 export function m4Planted(name) {
@@ -510,6 +513,7 @@ export function m4Planted(name) {
     case 'ASTALE': b.setMode(2); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 2, 5, 0); ask(13, 0, 0); ask(12, 400, 5); break;       // a 3-byte answer after an 11-byte one: bytes 3-15 read 0
     case 'FULL': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); cursor(pats(1, 1)[0], 40); box(0, 0, 8, 8); b.R(REG.command, 40); break;                          // a full window, then another command: $52 reads 0 again
     case 'STOPST': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); b.params(16, pats(2, 1)[0]); b.command(3, { cmd: 3, mode: 2, win: 2, cur: 'full' }); b.W(REG.command, 0, 5); b.R(REG.command, 12); break;   // a stop right after a full status: the late act is ignored
+    case 'STATREL': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); cursor(pats(3, 1)[0], 0); b.R(REG.command, 12); break;   // a refused (full) command 3 read at once: busy must read clear ($41), as JS; a stpend released at the status act reads $C1
     case 'KEY': b.setMode(2); keyed(0, 0, 40, 8, 50, 20, 0x55); break;                                                           // 256 colours: a source pixel whose low half equals the key's is skipped though the key differs
     case 'GRABOUT': b.setMode(2); grab(-4, -3, 1); break;                                                                          // pixels outside the picture are 0
     case 'GRAB16': b.setMode(3); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 5, 9, 0); letter(1, 0, [0xAA, 0x55, 0xF0, 0x0F, 0x3C, 0xC3, 0x81, 0x7E], 6, 3, 0); grab(0, 0, 2); break;   // 16 colours: the left pixel of a byte is its high half

@@ -1548,6 +1548,7 @@ c3:    CALL box
        BT N, m6n
        MOV LX, IMM 0
        ADD LY, IMM 1
+       AND LY, IMM 255
 m6n:   MOV LT, LBH>>3
        CMP LY, LT
        BT N, m6ok
