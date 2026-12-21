@@ -10,7 +10,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   input [7:0] view_left, input [7:0] view_top,
   output [4:0] p_idx, input [7:0] p_q, output [3:0] w_idx, input [7:0] w_q, output w_we, output [7:0] w_wd,
   output ans_clr, output ans_we, output [39:0] ans,
-  output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd, output st_full, output st_refused,
+  output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd, output st_full, output st_refused, output st_act,
   input clr_pace,
   output busy, output run, output [9:0] slot_v,
   output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_rvalid, input [31:0] m_rdata,
@@ -29,7 +29,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   wire win0 = (win == 3'd0);
   wire [15:0] c_lo = {(mode == 3'd1) | (mode == 3'd2), romset & win0 & (mode >= 3'd3), win0, dirty, cv, c256, win0 & any_cov, c_q, cz, last, ~(n | z), n | z, ~n, n, ~z, z};
   wire keepb, keepf, keyhit, rowdone;
-  wire [15:0] c_hi = {1'b0, rowdone, keyhit, keepf, keepb, mode >= 3'd3, mode >= 3'd5, drawn, fl};   // 16..26 as before; 27 KEEPB, 28 KEEPF, 29 KEYHIT, 30 ROWDONE (M4-3)
+  wire [15:0] c_hi = {(win[2:1] == 2'd0), rowdone, keyhit, keepf, keepb, mode >= 3'd3, mode >= 3'd5, drawn, fl};   // 16..26 as before; 27 KEEPB, 28 KEEPF, 29 KEYHIT, 30 ROWDONE (M4-3), 31 WINLO (window 0 or 1: command 3's "n < 2", M4-6, F-134)
   wire cond_t = k[9] ? c_hi[cnd] : c_lo[cnd];
   wire movc_ok = c_lo[cnd];
   wire go_c = go;
@@ -40,6 +40,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   assign ans_we = (act == 5'd24);
   assign ans = {rbv[15:0], ra[15:0], 7'd0, fl[7]};
   assign st_full = (act == 5'd31) & k[0];
+  assign st_act = (act == 5'd31);                            // the front sees the status act itself (F-131): K = 0 ends its $52 hold
   assign st_refused = (act == 5'd31) & k[1];                // act 31 STAT: command 3's status bits (K[0] full, K[1] refused)
   assign ans_clr = (act == 5'd25) & (cmd == 4'd7) & p_q[0];
   assign r_addr = ra[12:0];

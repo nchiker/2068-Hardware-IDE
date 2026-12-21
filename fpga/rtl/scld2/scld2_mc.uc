@@ -25,7 +25,7 @@ entry: MOV P14, BYTE[P14] ; ANSCLR
 disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c1                     # 1: clear
        JMP c2                     # 2: scroll
-       DONE                       # 3: cursor letter (M4-6)
+       JMP c3                     # 3: cursor letter (M4-6)
        JMP c4                     # 4: box
        JMP c5                     # 5: copy
        DONE                       # 6: keyed copy (M4-6)
@@ -579,12 +579,12 @@ xp:    RDS1 SA ; ADD SA, ST
 .routine r_scroll
 c2:    CALL box
        SUB DB, DB
-       BF DRAWN, e0
+       BF DRAWN, e0 ; LDFL STOCK           # N is 0 after SUB DB, DB: STOCK (FL5) is 0 for a scroll command; command 3's scroll sets it (m6sc)
        MOV DB, CONST PIC1
 e0:    MOV SB, DB
        MOV T, BH>>3
        MOV LY, BYTE[P13]
-       CMP LY, T
+e1:    CMP LY, T                           # command 3's scroll comes in here (m6sc) with LY = the rows to scroll
        MOVC.GT LY, T
        MOV Y, LY<<3
        MOV LY, BH
@@ -603,8 +603,9 @@ sct:   CALL box
        CALL frec
        MOV S, F.SHADE(PAP) ; LDFCOL
        MOV T, BH>>3
+       BT STOCK, sy3                       # command 3's scroll (the flag STOCK, set by m6sc): rows to scroll = its cursor row - the window's rows + 1
        MOV Y, BYTE[P13]
-       CMP Y, T
+sy4:   CMP Y, T
        MOVC.GT Y, T
        MOV W, Y<<3
        MOV Y, BH
@@ -614,12 +615,18 @@ sct:   CALL box
        MOV X, IMM 0
        CALL fill
        CALL frecs
+       BT STOCK, c3j                       # command 3 goes on to draw its letter
        MOV T, BYTE[W5]
        CMP T, BYTE[P13]
        BT N, c2d
        SUB T, BYTE[P13]
        WWR T, 5 ;@PLANT CURSOR: NOP
 c2d:   DONE
+sy3:   MOV Y, BYTE[W5]
+       SUB Y, T
+       ADD Y, IMM 1
+       JMP sy4
+c3j:   JMP m6k
 .end
 
 .org 512
@@ -1229,7 +1236,16 @@ c10:   CALL box
        MOV LY, BYTE[P25]
        MOV LX, LX<<3
        MOV LY, LY<<3
-       CMP LX, LBW
+       MOV LF, BYTE[P28]
+       MOV LE, BYTE[P26]
+       MOV LP, BYTE[P27]
+       CALL m4cc
+       DONE
+.end
+# the letter itself (command 10 and command 3): LX LY the cell's pixel position, LF the flags byte, LE ink and LP paper (raw), LL LTP LBW LBH the box; returns (a clipped or covered cell draws nothing)
+
+.routine r_lcore
+m4cc:  CMP LX, LBW
        BT NN, m4ldn ; CMP LY, LBH
        BT NN, m4ldn
        CALL pbases
@@ -1243,7 +1259,6 @@ c10:   CALL box
        COVQ TA
        BT COV, m4ldn ;@PLANT LCOVER: NOP
 m4ld1:   RRD TA
-       MOV LF, BYTE[P28]
        AND LF, IMM 63 ; LDPFL ;@PLANT KEEP: AND LF, IMM 47 ; LDPFL
        MOV LS, LF
        AND LS, IMM 3
@@ -1252,9 +1267,7 @@ m4ld1:   RRD TA
 m4ld2:   BF KEEPF, m4ld3
        ADD LS, IMM 8
 m4ld3:   MOV LT, LS ; LDPFL
-       MOV LT, BYTE[P26]
-       MOV LT, F.SHADE(LT)
-       MOV LP, BYTE[P27]
+       MOV LT, F.SHADE(LE)
        MOV LS, F.SHADE(LP)
        MOV UB, F.SHL8(LS)
        ADD UB, LT ; LDREC
@@ -1288,7 +1301,7 @@ m4ld4:   ADD LT, IMM 0 ; SLOT
        NOP ; LDPAT 23
        CALL m4wrow
        RWRF TA
-m4ldn:   DONE
+m4ldn:   RET
 .end
 # the answers when the position is outside the box: eleven zeros ($81), three ($80); both run to DONE
 .routine r_qzero
@@ -1507,4 +1520,80 @@ m5wd:  CALL gp
        BF Z, m5rw
        ADD GN, IMM 128 ; SLOT
        DONE
+.end
+
+# ============================================================================================================================================================================================
+# M4-6: command 3, the cursor letter (JS cursorLetter). A letter at window n's cursor, which then moves on; a cursor past the right edge goes to the next row; past the bottom the window scrolls first if
+# bit 4 of its flags says so, else "window full" and nothing is drawn. The status act is the first decision (F-131): K = 0 drawing, K = 3 full (and refused), K = 2 refused; before any window write, scroll or drawing.
+# The window number is tested by WINLO (condition 31, F-134: windows 0 and 1, JS "n < 2"). Registers as the letter's (LL LTP LBW LBH the box, LX LY the cursor, LT LS temporaries); the scroll is command 2's
+# routine (e1, sct) entered with the rows to scroll in LY and the flag STOCK set, which sct and the cursor write-back test (c3j goes on to m6k).
+# ============================================================================================================================================================================================
+
+.reg DB 15
+.reg SB 14
+.reg T 11
+.reg BH 3
+.reg SLY 13                         # command 2's LY: the rows to scroll, as e1 takes them
+.routine r_c3
+c3:    CALL box
+       BT WINLO, m6r
+       CMP LBW, IMM 0
+       BT LE, m6r
+       CMP LBH, IMM 0
+       BT LE, m6r
+       MOV LX, BYTE[W4]
+       MOV LY, BYTE[W5]
+       MOV LT, LBW>>3
+       CMP LX, LT
+       BT N, m6n
+       MOV LX, IMM 0
+       ADD LY, IMM 1
+m6n:   MOV LT, LBH>>3
+       CMP LY, LT
+       BT N, m6ok
+       MOV LS, BYTE[W8]
+       AND LS, IMM 16
+       BT Z, m6f
+       NOP ; STAT 0
+       WWR LX, 4
+       WWR LY, 5
+       MOV LT, IMM -1
+       NOP ; LDFL STOCK
+       SUB DB, DB
+       BF DRAWN, m6s0
+       MOV DB, CONST PIC1
+m6s0:  MOV SB, DB
+       MOV T, BH>>3
+       MOV SLY, BYTE[W5]
+       SUB SLY, T
+       ADD SLY, IMM 1
+       JMP e1
+m6ok:  NOP ; STAT 0
+       WWR LX, 4
+       WWR LY, 5
+m6dr:  MOV LX, BYTE[W4]
+       MOV LY, BYTE[W5]
+       MOV LX, LX<<3
+       MOV LY, LY<<3
+       MOV LF, BYTE[W8]
+       AND LF, IMM 15
+       MOV LE, BYTE[W6]
+       MOV LP, BYTE[W7]
+       CALL m4cc
+       MOV LX, BYTE[W4]
+       ADD LX, IMM 1
+       WWR LX, 4
+       DONE
+m6f:   NOP ; STAT 3
+       WWR LX, 4
+       WWR LY, 5
+       DONE
+m6r:   NOP ; STAT 2
+       DONE
+# after the scroll (sct's c3j): the cursor row becomes the window's last row, then the letter
+m6k:   CALL box
+       MOV LY, LBH>>3
+       SUB LY, IMM 1
+       WWR LY, 5
+       JMP m6dr
 .end

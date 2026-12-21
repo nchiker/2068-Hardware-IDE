@@ -21,7 +21,7 @@ export const NAMES = {
   op: { NOP: 0, MOV: 1, ADD: 2, SUB: 3, CMP: 4, AND: 5, OR: 6, MOVC: 7 },
   bm: { RF: 0, IMM: 1, BYTE: 2, CONST: 3, SHL_C: 4, SHR3: 5, SHL3: 6, FUNC: 7 },
   act: { NONE: 0, RD: 1, RD1: 2, RDS: 3, RDS1: 4, WRF: 5, WRC: 6, WRP: 7, WRX: 8, RRD: 9, RWRF: 10, RWRR: 11, COVQ: 12, LDCNT: 13, LDFM: 14, LDLM: 15, LDR: 16, LDFCOL: 17, LDREC: 18, LDPFL: 19, SLOT: 20, LDFL: 21, DECN: 22, WWR: 23, ANSW: 24, ANSCLR: 25, LDPAT: 26, LDLC: 27, WRL: 28, ANSB: 29, GWB: 30, STAT: 31 },
-  cond: { Z: 0, NZ: 1, N: 2, NN: 3, LE: 4, GT: 5, LAST: 6, CZ: 7, COV: 8, LOOK: 9, C256: 10, CV: 11, DIRTY: 12, WIN0: 13, BASIC: 14, SMALL: 15, FL0: 16, FL1: 17, FL2: 18, FL3: 19, FL4: 20, FL5: 21, FL6: 22, FL7: 23, DRAWN: 24, TALL: 25, COLS64: 26, KEEPB: 27, KEEPF: 28, KEYHIT: 29, ROWDONE: 30 },
+  cond: { Z: 0, NZ: 1, N: 2, NN: 3, LE: 4, GT: 5, LAST: 6, CZ: 7, COV: 8, LOOK: 9, C256: 10, CV: 11, DIRTY: 12, WIN0: 13, BASIC: 14, SMALL: 15, FL0: 16, FL1: 17, FL2: 18, FL3: 19, FL4: 20, FL5: 21, FL6: 22, FL7: 23, DRAWN: 24, TALL: 25, COLS64: 26, KEEPB: 27, KEEPF: 28, KEYHIT: 29, ROWDONE: 30, WINLO: 31 },
   konst: { WIDTH: 0, HEIGHT: 1, COLS: 2, ROWS: 3, PIC1: 4, LB2: 5, VL8: 6, VT8: 7 },
   func: { ROWHA: 0, CROW: 1, SHR2: 2, SHL8: 3, SHADE: 4, EDGE: 5, EDGED: 6 },
 };
@@ -126,7 +126,7 @@ function parseUI(text, env) {
       if (head === 'SEQ') { const n = parseNumber(a.shift() ?? '', env); if (n === null || n < 0 || n > 7) fail('RESERVED', 'bad SEQ number'); f.seq = n; name = Object.keys(NAMES.seq).find((k) => NAMES.seq[k] === n); }
       else f.seq = NAMES.seq[head];
       if (name === 'BT' || name === 'BF') {
-        if (a.length !== 2) fail('FORMAT', `${name} takes cond, label`); const c = condOf(a[0], env); if (c > 30) fail('RESERVED', `condition ${c} is reserved`);
+        if (a.length !== 2) fail('FORMAT', `${name} takes cond, label`); const c = condOf(a[0], env); if (c > 31) fail('RESERVED', `condition ${c} is reserved`);
         f.cond = c & 15; info.branchCond = c; if (c >= 16) f.K |= 0x200; info.label = a[1];
       } else if (name === 'JMP' || name === 'CALL' || name === 'JMPD') {
         if (a.length !== 1) fail('FORMAT', `${name} takes a label`); info.label = a[0]; if (name === 'JMPD') info.dispatch = true;

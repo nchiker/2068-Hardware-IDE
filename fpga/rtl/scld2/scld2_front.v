@@ -16,7 +16,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, output [7:0] w_q, input w_we, input [7:0] w_wd,
   input ans_clr, input ans_we, input [39:0] ans,
   input ans_bwe, input [3:0] ans_bidx, input [7:0] ans_bd,    // one answer byte a clock (0 in the old engine)
-  input st_full, input st_refused,                             // the status bits an engine act sets (command 3)
+  input st_full, input st_refused, input st_act,                             // the status bits an engine act sets (command 3)
   input busy, input run,
   output clr_pace,
   input r_hold,            // the record RAM's clear is running (the machine): commands and $55 wait as in the window sweep; 0 in the bench
@@ -25,7 +25,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
-  reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full; reg [7:0] vl, vt;
+  reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full, stpend, run_d; reg [7:0] vl, vt;
   reg sweeping, rsweep; reg [6:0] sweep;
   reg [7:0] pm [0:63] /*verilator public_flat_rd*/;
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
@@ -41,11 +41,12 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
        is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19;
   wire wait_busy = (we & (is50 | is51 | is53 | is55 | is47 | (is52 & (cpu_wdata != 8'd0)))) | (rd & (is55 | is57));
   wire wait_sweep = (sweeping | r_hold) & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
+  wire wait_st = rd & is52 & stpend;                      // F-131: a $52 read waits while command 3's status act is still to come
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
 `ifdef PLANT_NOWAIT
-  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run));
+  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st);
 `else
-  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run));
+  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run) | wait_st);
 `endif
   assign cpu_wait = hold;
   assign cpu_ack = cpu_req & ~hold;
@@ -120,15 +121,18 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   always @(posedge clk) begin
     go <= 1'b0;
     if (rst) begin
-      mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0;
+      mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0; stpend <= 1'b0; run_d <= 1'b0;
       vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
       if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; alen <= 5'd5; end
       if (ans_bwe) ansb[ans_bidx] <= ans_bd;
-      if (st_full) full <= 1'b1;
-      if (st_refused) refused <= 1'b1;
+      // F-131: the status act sets its bits only while command 3's status is pending (a status act after a stop does nothing); stpend ends at the act with K = 0, at the run's end, at a $52 write
+      run_d <= run;
+      if (st_full & stpend) full <= 1'b1;
+      if (st_refused & stpend) refused <= 1'b1;
+      if ((st_act & ~st_full & ~st_refused) | (run_d & ~run)) stpend <= 1'b0;
       if (ack) begin
         if (we) begin
           if (is41) begin
@@ -146,7 +150,13 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
           if (is58) vl <= cpu_wdata;
           if (is59) vt <= cpu_wdata;
           if (is52) begin
-            refused <= 1'b0; full <= 1'b0;
+`ifndef PLANT_FULL
+            full <= 1'b0;
+`endif
+            refused <= 1'b0;
+`ifndef PLANT_STOPST
+            stpend <= 1'b0;
+`endif
             if (cpu_wdata != 8'd0) begin
 `ifdef PLANT_REFUSE
               if (mode == 3'd0) ;
@@ -156,6 +166,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
+                if (cmd_n == 4'd3) stpend <= 1'b1;                    // the set wins over this write's own clear
                 if (isq) begin aindex <= 8'd0; alen <= (cpu_wdata[1:0] == 2'd0) ? 5'd3 : (cpu_wdata[1:0] == 2'd1) ? 5'd11 : 5'd9; end
               end
             end

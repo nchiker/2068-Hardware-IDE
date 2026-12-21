@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
   auto fail = [&](const char* kind, const std::string& what, int cmdNo, int item) {
     printf("FAIL %s cmd=%d access=%d item=%d %s\n", kind, cmdNo, (int)ai, item, what.c_str()); fails++; dump(dumpFile); };
   uint64_t runStart = 0; int cmdsSeen = 0;
+  bool st3ok = false; long d14n = 0; uint64_t d14max = 0;      // D14 (F-131): a $52 read may wait only between a command 3 write and its release, at most 64 clocks after the write
   for (now = 0;; now++) {
     top->rst = now < 8;
     // ---- the CPU presents the next access ----
@@ -197,11 +198,13 @@ int main(int argc, char** argv) {
       if (getenv("ENGINE_TRACE") && ai < 40) printf("T now=%llu i=%zu %c reg=%x val=%d rv=%d hold=%llu busy=%d run=%d mode=%d refused=%d\n", (unsigned long long)now, ai, a.op, a.reg, a.val, rv, (unsigned long long)hold, (int)top->dbg_busy, (int)top->dbg_run, (int)top->dbg_mode, (int)FRONT(refused));
       const bool canWait = (a.op == 'W' && (a.reg == 0x50 || a.reg == 0x51 || a.reg == 0x53 || a.reg == 0x55 || a.reg == 0x47 || a.reg == 0x41 || (a.reg == 0x52 && a.val != 0)))
         || (a.op == 'R' && (a.reg == 0x55 || a.reg == 0x57));
-      if (hold > 0 && !canWait) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks: it never waits", cmdIndex, 0); break; }
+      const bool stRead = a.op == 'R' && a.reg == 0x52 && st3ok && hold > 0;
+      if (stRead) { d14n++; const uint64_t since = now - cur.c0; if (since > d14max) d14max = since; if (since > 64) { fail("hold", "a $52 read waited " + std::to_string(since) + " clocks after the command 3 write (the bound is 64)", cmdIndex, 0); break; } }
+      if (hold > 0 && !canWait && !stRead) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks: it never waits", cmdIndex, 0); break; }
       const bool lateX = cur.on && cur.cls == 'c' && now >= cur.c0 + (uint64_t)std::max(cur.P, 1) && (top->dbg_run || (cur.rdone && cur.late && present < cur.c0 + cur.R));
       const bool stopX = stopRun && presRun, modeX = a.op == 'W' && a.reg == 0x41 && presRun, driftX = drift != 0 && !jsIdle;
-      const bool excuse = lateX || stopX || modeX || driftX;
-      const char* why = driftX ? "drift" : modeX ? "mode during run" : stopX ? "stop during run" : "late";
+      const bool excuse = lateX || stopX || modeX || driftX || stRead;
+      const char* why = stRead ? "status wait (D14)" : driftX ? "drift" : modeX ? "mode during run" : stopX ? "stop during run" : "late";
       if (hold != (uint64_t)a.hold) {
         if (!excuse) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, the reference " + std::to_string(a.hold), cmdIndex, 0); break; }
         if (!driftX && (long long)hold < a.hold) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, shorter than the reference's " + std::to_string(a.hold) + " (" + why + ")", cmdIndex, 0); break; }
@@ -218,6 +221,7 @@ int main(int argc, char** argv) {
       }
       if (a.op == 'W' && a.reg == 0x41 && top->dbg_run) { fail("protocol", "a mode write performed while run is high", cmdIndex, 0); break; }
       if (a.op == 'W' && (a.reg == 0x41 || (a.reg == 0x52 && a.val == 0)) && cur.on && !cur.pdone) { cur.pdone = true; lateBy["P not compared (stop or mode write)"]++; }
+      if (a.op == 'W' && (a.reg == 0x41 || a.reg == 0x52)) st3ok = false;
       if (a.op == 'W' && a.reg == 0x41) { drift = 0; jsIdle = true; stopRun = false; }
       if (a.op == 'W' && a.reg == 0x41) { mode = (a.val >= 1 && a.val <= 6) ? a.val : 0; drawn = 0; records_clear(); recoverPending = true; recoverAt = now + 135; }
       if (a.op == 'W' && a.reg == 0x55) { recoverPending = true; recoverAt = now + 1; }
@@ -225,7 +229,7 @@ int main(int argc, char** argv) {
         if (a.val == 0) { jsIdle = true; if (top->dbg_run) { stopRun = true; lateBy["stop during run"]++; } else { drift = 0; stopRun = false; } }
         else {
           cmdIndex++; drift = 0; jsIdle = false; stopRun = false;
-          cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
+          st3ok = a.val == 3; cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
           if (a.cls == 'r') cur.pdone = true;
         }
       }
@@ -257,6 +261,7 @@ done:
     for (auto& kv : st) printf("STAT cmd=%d mode=%d n=%ld late=%ld clocks_per_slot=%.3f max=%.3f\n", kv.first / 10, kv.first % 10, kv.second.n, kv.second.late, kv.second.clocks / std::max(1.0, kv.second.slots), kv.second.maxratio);
   }
   std::string lates; for (auto& kv : lateBy) lates += " [" + kv.first + "=" + std::to_string(kv.second) + "]";
+  if (d14n) printf("D14 %ld held status reads, the worst %llu clocks after the command 3 write\n", d14n, (unsigned long long)d14max);
   printf("CLOCKS %llu\n", (unsigned long long)now);
   printf("LATE%s\n", lates.c_str());
   printf("RESULT fails=%d\n", fails);

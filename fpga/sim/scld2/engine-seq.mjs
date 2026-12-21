@@ -78,6 +78,7 @@ export function classify(d, b, view) {
   const g = geom(d.mode), tags = [], box = windowBox(b, d.mode, d.win, d.set, view), cov = d.cov;
   tags.push(`cmd${d.cmd}-m${d.mode}`);
   if (d.cmd === 10) { const lf = d.p28; tags.push('letter'); if (lf & 2) tags.push('letter-over'); if (lf & 1) tags.push('letter-inverse'); if (lf & 0x30) tags.push('letter-keep'); if (d.letterCovered) tags.push('letter-covered'); if (d.letterOut) tags.push('letter-out'); return tags; }
+  if (d.cmd === 3) { tags.push('cursor-' + d.cur); return tags; }
   if (d.cmd === 11) { tags.push('grab'); if (d.grabEdge) tags.push('grab-edge'); return tags; }
   if (d.cmd === 12) { tags.push('point-q'); if (d.qOut) tags.push('point-q-out'); return tags; }
   if (d.cmd === 13) { tags.push('cell-q'); if (d.qOut) tags.push('cell-q-out'); return tags; }
@@ -123,6 +124,15 @@ export function classify(d, b, view) {
   return tags;
 }
 
+// JS cursorLetter's way through, from the window record (w: its 16 bytes) and the mode's shape: refused, wrap-full, full, scroll, wrap or draw
+export function cursorCase(w, win, g) {
+  const cols = Math.min(w[2], g.cols - w[0]), rows = Math.min(w[3], g.rows - w[1]);
+  if (win < 2 || cols <= 0 || rows <= 0) return 'refused';
+  const wrap = w[4] >= cols, row = wrap ? w[5] + 1 : w[5];
+  if (row >= rows) return (w[8] & 0x10) ? 'scroll' : 'full';
+  return wrap ? 'wrap' : 'draw';
+}
+
 // ---- the random sequence ----
 export function generate(seed, opts = {}) {
   const r = prng(seed), b = builder(), { W, R, m } = b;
@@ -166,6 +176,10 @@ export function generate(seed, opts = {}) {
     if (r3.chance(0.1)) b.setSet(m.regset ^ 1);
     if (r3.chance(0.3)) b.selWin(r3.chance(0.7) ? 0 : r3.int(8));
     if (r3.chance(0.1)) b.setDrawn(m.drawn ^ 1);
+    if (c === 3 && r3.chance(0.95)) {
+      const open = [2, 3, 4, 5, 6, 7].filter((n) => m.windows[n][2] > 0 && m.windows[n][3] > 0 && m.windows[n][0] < g.cols && m.windows[n][1] < g.rows);
+      b.selWin(open.length && r3.chance(0.85) ? r3.pick(open) : r3.chance(0.8) ? r3.range(2, 7) : r3.int(2));
+    }
     const win2 = m.win[m.regset], wbox = windowBox(m, mode, win2, m.regset, view);
     const common = { cov, set: m.regset, win: win2, drawn: m.drawn, windowsAt: m.windows.map((w) => Uint8Array.from(w)) };
     const inside = (lim, step8) => (r3.chance(0.8) ? r3.range(0, Math.max(0, Math.ceil(lim / step8) - 1)) : r3.range(-3, Math.ceil(lim / step8) + 3));
@@ -175,6 +189,12 @@ export function generate(seed, opts = {}) {
       const col = inside(wbox.width, 8), row = inside(wbox.height, 8), pat = Array.from({ length: 8 }, () => r3.int(256)), flags = r3.chance(0.3) ? r3.int(64) : r3.pick([0, 1, 2, 3, 4, 8, 12, 0x10, 0x20, 0x30, 0x1C, 0x2E]);
       b.params(16, [...pat, col & 255, row & 255, r3.int(256), r3.int(256), flags]);
       Object.assign(d, { p28: flags & 0x3F, col: col & 255, row: row & 255 });
+    } else if (c === 3) {
+      const wr = m.windows[win2], wc = Math.max(0, Math.min(wr[2], g.cols - wr[0])), wrw = Math.max(0, Math.min(wr[3], g.rows - wr[1]));
+      if (r3.chance(0.7)) b.winBytes(win2, 4, [r3.chance(0.3) ? wc + r3.int(2) : r3.int(Math.max(1, wc)), r3.chance(0.35) ? wrw + r3.int(3) : r3.int(Math.max(1, wrw))]);
+      if (r3.chance(0.5)) b.winBytes(win2, 8, [r3.chance(0.5) ? 0x10 | r3.int(16) : r3.int(16)]);
+      b.params(16, Array.from({ length: 8 }, () => r3.int(256)));
+      Object.assign(d, { cur: cursorCase(m.windows[win2], win2, g), win: win2 });
     } else if (c === 12 || c === 13) {
       const q = c === 13 ? 8 : 1, x = inside(wbox.width, q), y = inside(wbox.height, q), pr = new Uint8Array(4);
       pr[0] = lo(x); pr[1] = hi(x); pr[2] = lo(y); pr[3] = hi(y);
@@ -189,7 +209,8 @@ export function generate(seed, opts = {}) {
     } else throw new Error('engine-seq: kind ' + c + ' has no generator yet');
     d.p28 = d.p28 ?? 0;
     const ci = b.command(byte, d);
-    if (c === 12 || c === 13) { b.W(REG.aindex, 0, 20); for (let i = 0; i < 16; i++) R(REG.adata); R(REG.aindex); R(REG.command); }
+    if (c === 3) { b.R(REG.command, r3.pick([0, 12, 12, 30, 90])); if (r3.chance(0.3)) { b.W(REG.rindex, 4); b.R(REG.rdata); b.R(REG.rdata); } }
+    else if (c === 12 || c === 13) { b.W(REG.aindex, 0, 20); for (let i = 0; i < 16; i++) R(REG.adata); R(REG.aindex); R(REG.command); }
     else if (r3.chance(0.3)) R(REG.command, r3.chance(0.5) ? 12 : r3.range(12, 400));
     b.cmds[b.cmds.length - 1] = d; d.item = ci; d.cmdNo = c;
   }
@@ -404,13 +425,14 @@ function m4Helpers() {
   const ask = (c, x, y, n = 16) => { b.params(0, [lo(x), hi(x), lo(y), hi(y)]); b.command(QCODE[c], desc({ cmd: c, qx: x, qy: y })); b.W(REG.aindex, 0, 20); for (let i = 0; i < n; i++) b.R(REG.adata); b.R(REG.aindex); };
   const box = (x, y, w, h, p15 = 0, cmd = 4) => { const p = new Uint8Array(16); const w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); p[15] = p15; b.params(0, Array.from(p)); b.command(cmd, desc({ cmd, x, y, w, h, p15 })); };
   const grab = (x, y, n) => { b.params(0, [lo(x), hi(x), lo(y), hi(y), 0, 0, 0, 0, n]); b.command(11, desc({ cmd: 11, gx: x, gy: y })); b.R(REG.command, 200); };
+  const cursor = (pat, gap = 40) => { const win = m.win[m.regset]; b.params(16, pat); b.command(3, desc({ cmd: 3, win, cur: cursorCase(m.windows[win], win, geom(m.mode)) })); b.R(REG.command, gap); };
   const stockLine = () => { b.params(0, [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0x2C, 1, 0, 0, 1, 0]); b.command(7, desc({ cmd: 7, x0: 0, y0: 0, x1: 10, y1: 300, p14: 1, area: 0 })); b.W(REG.aindex, 0, 400); for (let i = 0; i < 16; i++) b.R(REG.adata); b.R(REG.aindex); };
   const done = (name, extra = {}) => ({ items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: name, seed: 7, ...extra });
   const pats = (seed, n) => { const r = prng(seed); return Array.from({ length: n }, () => Array.from({ length: 8 }, () => r.int(256))); };
-  return { b, m, letter, ask, box, grab, stockLine, done, pats };
+  return { b, m, letter, ask, box, grab, cursor, stockLine, done, pats };
 }
 export function m4Cases() {
-  const { b, m, letter, ask, box, grab, stockLine, done, pats } = m4Helpers();
+  const { b, m, letter, ask, box, grab, cursor, stockLine, done, pats } = m4Helpers();
   b.setMode(0);
   // a line of 64 letters in mode 4 (LeapNext bank4-text.asm 829: row 3, ink 15 paper 4, no flags), then the same line with OVER over a filled box
   b.setMode(4); b.winBytes(0, 6, [2, 7, 0]); b.selWin(0);
@@ -432,15 +454,24 @@ export function m4Cases() {
   pats(31, 16).forEach((p, i) => letter(i * 4, i, p, 12, 5, i & 7)); letter(2, 2, pats(32, 1)[0], 3, 1, 0x1C); letter(2, 2, pats(33, 1)[0], 2, 1, 0x30); ask(13, 2, 2); ask(13, 12, 3); ask(12, 20, 5); ask(12, 16, 8);
   b.setMode(5); b.selWin(0); letter(3, 40, pats(34, 1)[0], 1, 2, 0x06); ask(13, 3, 40); letter(63, 47, pats(35, 1)[0], 14, 3, 0x0E); ask(13, 63, 47); ask(13, 63, 48); ask(12, 511, 383);
   grab(10, 10, 5); grab(-4, -6, 6); grab(500, 180, 7); grab(250, 376, 8); grab(0, 0, 9); b.setMode(4); grab(100, 30, 10); grab(-15, 100, 11); grab(504, 170, 12); b.setMode(3); grab(33, 7, 13); grab(-1, -1, 14); b.setMode(5);
+  // command 3: text through a window of 5 x 3 cells that scrolls by itself (flags bit 4), wraps and goes on; a window that does not scroll fills up (full, refused) and stays full until the next command; windows 0 and 1, a window with no columns
+  // or no rows, and one whose cursor is below the rows (a scroll of more than a row); in 256 and 16 colours; the status read at once, after 5 clocks, 40, and after a stop
+  b.setMode(2); b.winBytes(2, 0, [2, 1, 5, 3, 0, 0, 3, 6, 0x10]); b.winBytes(3, 0, [10, 2, 4, 2, 0, 0, 5, 1, 0x04]); b.winBytes(4, 0, [0, 0, 0, 4, 0, 0, 1, 2, 0x10]); b.winBytes(5, 0, [20, 10, 6, 4, 2, 7, 9, 3, 0x1B]); b.winBytes(6, 0, [4, 20, 3, 0, 0, 0, 1, 2, 0]);
+  b.selWin(2); pats(41, 13).forEach((p, i) => cursor(p, [0, 5, 12, 40, 400][i % 5]));
+  b.selWin(3); pats(42, 10).forEach((p, i) => cursor(p, i % 3 ? 12 : 0)); box(8, 8, 8, 8, 0); b.R(REG.command, 12);
+  b.selWin(4); cursor(pats(43, 1)[0]); b.selWin(5); cursor(pats(44, 1)[0], 5); cursor(pats(45, 1)[0], 0); b.selWin(6); cursor(pats(46, 1)[0]); b.selWin(1); cursor(pats(47, 1)[0], 0); b.selWin(0); cursor(pats(48, 1)[0], 12);
+  b.selWin(3); cursor(pats(49, 1)[0], 0); b.W(REG.command, 0, 5); b.R(REG.command, 12); b.R(REG.command, 80); b.selWin(3); cursor(pats(50, 1)[0], 12); b.W(REG.command, 0, 30); b.R(REG.command, 12);
+  b.setMode(3); b.winBytes(2, 0, [3, 3, 6, 4, 0, 3, 5, 9, 0x13]); b.selWin(2); pats(51, 30).forEach((p, i) => cursor(p, i % 4 ? 12 : 0));
+  b.setMode(5); b.winBytes(2, 0, [60, 44, 6, 5, 5, 4, 2, 6, 0x1E]); b.selWin(2); pats(52, 8).forEach((p) => cursor(p, 0)); b.selWin(0); b.setMode(5);
   b.setDrawn(1); letter(1, 1, pats(36, 1)[0], 4, 6, 0x0A); grab(7, 9, 15); ask(13, 1, 1); ask(12, 9, 9); b.setDrawn(0); ask(13, 1, 1);
   return done('m4 hand');
 }
 const M4_PLANTS = {
-  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
+  LINV: ['picture', 0], OVER: ['picture', 1], KEEP: ['picture', 1], FULL: ['read', 1], STOPST: ['hold', 0], GRABOUT: ['memory', 0], GRAB16: ['memory', 2], ROWB: ['read', 1], ANS16: ['read', 0], POINTQ: ['tally', 0], LCOVER: ['picture', 0], ASTALE: ['read', 2],
 };
 export const m4PlantNames = Object.keys(M4_PLANTS);
 export function m4Planted(name) {
-  const { b, letter, ask, box, grab, done, pats } = m4Helpers();
+  const { b, letter, ask, box, grab, cursor, done, pats } = m4Helpers();
   const p0 = [0xFF, 0x81, 0xA5, 0x99, 0x99, 0xA5, 0x81, 0xFF];
   b.setMode(0);
   switch (name) {
@@ -452,6 +483,8 @@ export function m4Planted(name) {
     case 'POINTQ': b.setMode(2); ask(12, 5, 400); break;                                                                              // below the box (192 high): zeros (the plant removes the last bounds test)
     case 'LCOVER': b.setMode(2); b.winBytes(2, 0, [0, 0, 2, 2, 0, 0, 0, 7, 0]); b.selWin(0); letter(0, 0, p0, 2, 5, 0); break;          // a covered cell of window 0: nothing drawn
     case 'ASTALE': b.setMode(2); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 2, 5, 0); ask(13, 0, 0); ask(12, 400, 5); break;       // a 3-byte answer after an 11-byte one: bytes 3-15 read 0
+    case 'FULL': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); cursor(pats(1, 1)[0], 40); box(0, 0, 8, 8); b.R(REG.command, 40); break;                          // a full window, then another command: $52 reads 0 again
+    case 'STOPST': b.setMode(2); b.winBytes(2, 0, [2, 1, 3, 1, 3, 1, 3, 6, 0]); b.selWin(2); b.params(16, pats(2, 1)[0]); b.command(3, { cmd: 3, mode: 2, win: 2, cur: 'full' }); b.W(REG.command, 0, 5); b.R(REG.command, 12); break;   // a stop right after a full status: the late act is ignored
     case 'GRABOUT': b.setMode(2); grab(-4, -3, 1); break;                                                                          // pixels outside the picture are 0
     case 'GRAB16': b.setMode(3); b.winBytes(0, 6, [2, 7, 0]); letter(0, 0, p0, 5, 9, 0); letter(1, 0, [0xAA, 0x55, 0xF0, 0x0F, 0x3C, 0xC3, 0x81, 0x7E], 6, 3, 0); grab(0, 0, 2); break;   // 16 colours: the left pixel of a byte is its high half
     default: throw new Error('no planted M4 sequence ' + name);
