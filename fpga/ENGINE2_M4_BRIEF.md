@@ -236,12 +236,12 @@ as before.
 | `scld2_mc_rom` (and the 36-bit output choice, review C) | none | select bit 1 | **3 block RAM** (1,024 + 512 x 36) | none | 0 | 36-40 | **50, exactly 3 block RAM** |
 | `scld2_mc_alu` (no change expected) | as now | none | as now | none | 449 | 0-20 | **480** |
 | `scld2_mc_mem` (the GWB write, the WRL write) | as now | none | none | as now | 95 | 5-20 | **125** |
-| `scld2_mc_data` (byte bus for LDPAT, PXU to the key compare) | as now | none | none | none | 367 | 10-30 | **410 alone; 770 joined with `_word` (F-128)** |
+| `scld2_mc_data` (byte bus for LDPAT, PXU to the key compare) | as now | none | none | none | 367 | 10-30 | **410 alone; 770 joined with `_word` (F-128)**; M4-6: 412 alone accepted (F-136) |
 | `scld2_mc_word` (new: PAT, LINK, LPAP, expander, word compare, OVER choice, ROWB, GW, key compare; **and the final choice of `m_wdata`/`m_be`**: `_data`'s word, WRL's word or `GW`, review) | none (compares: 4 x 8-bit or 8 x 4-bit eq, 8-bit key eq) | PAT 8, LINK 8, LPAP 8, ROWB 8, GW 32, count 2: **66** | none | none | 0 | 185-320 | **370 alone (F-133; was 360); 770 joined with `_data` (F-128)** |
 | `scld2_pace` (unchanged) | debt (30) | | | | 107 | 0 | not in the skeleton |
 | **Skeleton total** (E2_core minus pace, random program) | | about 70 new | 3 block RAM | | 1,032 | 251-470 | **1,550** |
 | **E2_core complete** (PnR-scaled) | | | | | 1,144 | 251-470 (the skeleton's: no hardware is added after M4-3) | **stop over 1,599 synthesis own cells, median (M4-3's 1,499 V + 100; F-128, was O1's PnR-scaled + 100), never above 1,800 PnR-scaled; report against 1,500 and 2,200 (F-67); ALU ≤ 200; Fmax ≥ 40 MHz** |
-| `scld2_front` (16 answer bytes, `full`, codes) | aindex + 1 (8, as now) | ansb 11 x 8 more, full 1: about 89 (or 2 RAM16) | none | none | 673 | 85-130 (O1; was 30-70) | **820** (O1; was 760) |
+| `scld2_front` (16 answer bytes, `full`, codes) | aindex + 1 (8, as now) | ansb 11 x 8 more, full 1: about 89 (or 2 RAM16) | none | none | 673 | 85-130 (O1; was 30-70) | **820** (O1; was 760); M4-6: 825 accepted (F-136) |
 
 **The rule (F-79):** the skeleton (part M4-3) is built alone first with a random program, nothing pruned (the register count
 within about 15% of the list's flops plus M3b's). A module over its limit (`_data` and `_word`: the pair over 770 in the joined build, or either over 410 / 370 alone; F-128, F-133), the skeleton over 1,550, E2_core over 1,599 synthesis (or 1,800 PnR-scaled; F-128),
@@ -282,6 +282,8 @@ says three.
 **M4-3 stop settled (Opus designer, 2026-12-20; F-128):** accept, no cut, no saving. `_word` read 481 joined (V) over 360, but 349 alone (V); Gowin packs `_data`'s write choice into `_word`'s final choice, so the joined pair (690 V) is 52 smaller than the pair alone (742 V). The joined report binds on the pair (770, the old sum); 360 and 410 bind on the modules alone, rerun once at the final measurement. E2_core complete: stop over 1,599 synthesis (1,499 V + 100), reported PnR-scaled by each build's own ratio. Every other limit unchanged. The builder may start M4-4.
 
 **M4-5 stop settled (Opus designer, 2026-12-20; F-133):** `_word` alone 362 (V) over 360 by 2, the +13 since M4-3 being the ANSB sources 6/7 (F-129, F-130); accept, no cut; the `_word` alone line becomes **370** (362 V + 8), judged once at the final measurement; over 370 stops with no second re-base. No total changes (pair 770, E2_core 1,599). The builder may start M4-6.
+
+**M4-6 stop settled (Opus designer, 2026-12-20; F-135, F-136, F-137):** F-134 ratified (condition 31 `WINLO`; `snib` 8 bits with `WRX` at 1 slot a pixel in 256 colours, as JS charges). The front 825 (V) over 820 and `_data` alone 412 (V) over 410 are accepted, no cut, no saving: both are ratified hardware JS needs, priced low by the designers. E2_core 1,587 and Fmax 44.27 MHz hold on the medians (one stamp 1,600; one stamp 37.5 MHz, carried to the connected stage). **M4's figures from here on (V):** E2_core 1,587, front 825, engine with front 2,416, pair 766, `_word` alone 362, `_data` alone 412, 3 block RAM, 1,399 words. No three-stamp re-measurement at M4's end and no further alone runs. **The cleanup's identity build** (M4-7 or the connected stage's C0): one stamp `11111111`, `ucode.hex` byte-identical, block RAM exactly 3, 0 setup and 0 hold violations, E2_core + front within 90 of 2,359 (V, M4-6 s1); outside that is a stop. The builder goes on to M4-7 (only if `tests/run.mjs` is free) or straight to M4-8.
 
 **Expected outcome (I):** by this table, E2_core complete about 1,390-1,620 PnR-scaled (the end review's 1,450-1,720 put
 front pieces in E2_core). With the front (758-803, O1) about 2,150-2,420. Words 1,180-1,420 of 1,536.
@@ -364,7 +366,7 @@ unchanged); remove the `ENGINE2` ifdefs (`engine_top.v`, `w_engine.v`, the RTL, 
 under `fpga/figures/src/m0/` or is marked history (its build is not rerun); `engine_gowin.tcl` drops the old modules (or
 goes with the old build). Tell the orchestrator the rename commit's hash: the connected stage's worktree rebases onto it.
 If `tests/run.mjs` is not free when M4-6 ends, M4 closes without M4-7 and the cleanup becomes the connected stage's part
-C0 (same list).
+C0 (same list). Either way it ends with the identity build of section 5 (F-136 (5)), a stop if outside it.
 ### M4-8. Docs, FPGA note, speed test, three forms; end review
 `fpga/figures/engine2-core.md` gains "M4" (what is in the FPGA, block RAM, timing alone, throughput R vs P, what is not designed
 or measured). Three forms: the simulator already has every command (unchanged); a Pi 400 runs the simulator (not tried on a Pi
