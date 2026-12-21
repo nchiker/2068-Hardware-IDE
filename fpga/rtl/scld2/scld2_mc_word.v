@@ -64,7 +64,13 @@ module scld2_mc_word (
   wire [31:0] lw = lover ? ov : ex;
   // ---- the write choice
   wire gwr = is_gwb & k[0];
+`ifdef PLANT_GRAB16
+  wire [31:0] sw1s = sw1 >> {ra[2:1], 3'd0};
+  wire [7:0] oldq = c256 ? oldp : {4'd0, ra[0] ? sw1s[7:4] : sw1s[3:0]};      // bench-only fault: the unpack takes the low half for the left pixel
+  wire [7:0] gsrc = k[1] ? rbv16[7:0] : oldq;
+`else
   wire [7:0] gsrc = k[1] ? rbv16[7:0] : oldp;
+`endif
   assign m_wdata = is_wrl ? lw : gwr ? {gsrc, gw[31:8]} : d_wdata;
   assign m_be = (is_wrl | gwr) ? 4'hF : d_be;
   // ---- the answer byte

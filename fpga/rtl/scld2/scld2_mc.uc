@@ -33,7 +33,7 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c8                     # 8: point
        DONE                       # 9: no command
        JMP c10                    # 10: letter (M4-4)
-       DONE                       # 11: grab (M4-5)
+       JMP c11                    # 11: grab (M4-5)
        JMP c12                    # 12 = $80: the point question (M4-4)
        JMP c13                    # 13 = $81: the cell question (M4-4)
        DONE                       # 14 = $82: the screen question (M4-6)
@@ -1407,5 +1407,104 @@ c12:   CALL box
        MOV LT, IMM 1
        NOP ; ANSB LT, 2
        ADD LT, IMM 0 ; SLOT
+       DONE
+.end
+
+# ============================================================================================================================================================================================
+# M4-5: command 11, the grab (JS grab): the 16 x 16 pixels at x = s16(p0, p1), y = s16(p2, p3) of the drawn picture (not the window: the picture's own edges) become the shape p8 in video memory (one byte a pixel,
+# an outside pixel 0), written as 64 whole words by the packer GW: three bytes shifted in, then the fourth with the word's write. A pixel is read twice (the second read waits for the first's data, so the byte the
+# packer takes is the pixel's). The 4th byte's lane comes from the low three bits of WA = the word's address + the pixel's lane (the write ignores them). Tally 128 + the pixels inside the picture (JS counts each getPixel).
+# Registers: LZ zero, ONE, EIGHT, GX0 the row's first x, GY the row's y, GX the pixel's x, GW GH the picture's size, GB the drawn picture's base, PA the pixel's half-byte address, WA, SA the shape's word address, GN the pixels inside, GRN rows left, GWD words left.
+# ============================================================================================================================================================================================
+.reg GZ 0
+.reg GONE 1
+.reg GEIGHT 2
+.reg GX0 3
+.reg GY 4
+.reg GX 5
+.reg GW 6
+.reg GH 7
+.reg GB 8
+.reg GPA 9
+.reg GWA 10
+.reg GSA 11
+.reg GN 12
+.reg GRN 13
+.reg GWD 14
+.reg GT 15
+# one pixel to shift in (the first three of a word); GX advances
+.routine r_gp
+gp:    CMP GX, GZ
+       BT N, gpo ; CMP GX, GW
+       BT NN, gpo ; CMP GY, GZ
+       BT N, gpo ; CMP GY, GH
+       BT NN, gpo
+       MOV GPA, F.ROWHA(GY)
+       ADD GPA, GX<<c
+       ADD GPA, GB
+       ADD GN, GONE
+       RD GPA
+       RD GPA
+       NOP ; GWB GPA, 0
+       ADD GX, GONE ; RET
+gpo:   NOP ; GWB GZ, 2, GZ ;@PLANT GRABOUT: NOP ; GWB GPA, 0
+       ADD GX, GONE ; RET
+.end
+# the fourth pixel of a word and the word's write
+.routine r_gq
+gq:    CMP GX, GZ
+       BT N, gqo ; CMP GX, GW
+       BT NN, gqo ; CMP GY, GZ
+       BT N, gqo ; CMP GY, GH
+       BT NN, gqo
+       MOV GPA, F.ROWHA(GY)
+       ADD GPA, GX<<c
+       ADD GPA, GB
+       ADD GN, GONE
+       MOV GWA, GPA
+       AND GWA, IMM 7
+       ADD GWA, GSA
+       RD GPA
+       RD GPA
+       NOP ; GWB GWA, 1
+       ADD GX, GONE ; RET
+gqo:   NOP ; GWB GSA, 3, GZ
+       ADD GX, GONE ; RET
+.end
+.routine r_grab
+c11:   MOV GZ, IMM 0
+       MOV GONE, IMM 1
+       MOV GEIGHT, IMM 8
+       MOV GX0, BYTE[P0]
+       ADD GX0, BYTE[PH1]
+       MOV GY, BYTE[P2]
+       ADD GY, BYTE[PH3]
+       MOV GW, CONST WIDTH
+       MOV GH, CONST HEIGHT
+       MOV GB, IMM 0
+       BF DRAWN, m5g1
+       MOV GB, CONST PIC1
+m5g1:  MOV GT, IMM 12
+       MOV GT, F.SHL8(GT)
+       MOV GSA, F.SHL8(GT)
+       MOV GT, BYTE[P8]
+       MOV GT, F.SHL8(GT)
+       ADD GT, GT
+       ADD GSA, GT
+       MOV GN, IMM 0
+       MOV GRN, IMM 16
+m5rw:  MOV GX, GX0
+       MOV GWD, IMM 4
+m5wd:  CALL gp
+       CALL gp
+       CALL gp
+       CALL gq
+       ADD GSA, GEIGHT
+       SUB GWD, GONE
+       BF Z, m5wd
+       ADD GY, GONE
+       SUB GRN, GONE
+       BF Z, m5rw
+       ADD GN, IMM 128 ; SLOT
        DONE
 .end
