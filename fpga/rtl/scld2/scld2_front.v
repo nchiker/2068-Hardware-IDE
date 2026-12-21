@@ -30,6 +30,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6, parameter ONEPORT = 0) (
   reg [7:0] pm [0:63] /*verilator public_flat_rd*/;
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
   reg [7:0] ansb [0:15] /*verilator public_flat_rd*/;
+  reg [7:0] ansb1 [0:15] /*verilator public_flat_rd*/;   // ONEPORT 1's answer store (one byte write a clock)
   wire cur = regset | bank_in;
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
@@ -53,10 +54,11 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6, parameter ONEPORT = 0) (
   wire ack = cpu_ack;
 
   // ---- reads ----
+  wire [7:0] ansrd = ONEPORT ? ansb1[aindex[3:0]] : ansb[aindex[3:0]];
 `ifdef PLANT_ASTALE
-  wire [7:0] ansbyte = ansb[aindex[3:0]];                  // bench-only fault: a byte past the answer's length reads what is stored
+  wire [7:0] ansbyte = ansrd;                  // bench-only fault: a byte past the answer's length reads what is stored
 `else
-  wire [7:0] ansbyte = (aindex[7:5] == 3'd0 && aindex[4:0] < alen) ? ansb[aindex[3:0]] : 8'd0;   // 0 at or past the answer's length (JS answers[aindex] ?? 0)
+  wire [7:0] ansbyte = (aindex[7:5] == 3'd0 && aindex[4:0] < alen) ? ansrd : 8'd0;   // 0 at or past the answer's length (JS answers[aindex] ?? 0)
 `endif
   wire [7:0] pdata = pm[{cur, pidx}];
   wire [7:0] wrd;
@@ -121,15 +123,12 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6, parameter ONEPORT = 0) (
   assign p_q = pm[{romset, p_idx}];
 `endif
 
-  // the answer store: ONEPORT 0 writes five bytes at once from ans (flops), ONEPORT 1 one byte a clock (two RAM16)
-  generate if (ONEPORT) begin : g_ansb1
-    always @(posedge clk) if (ans_bwe) ansb[ans_bidx] <= ans_bd;
-  end else begin : g_ansb0
-    always @(posedge clk) begin
-      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; end
-      if (ans_bwe) ansb[ans_bidx] <= ans_bd;
-    end
-  end endgenerate
+  // the answer store: ONEPORT 0 writes five bytes at once from ans (flops), ONEPORT 1 one byte a clock into its own array (two RAM16): the arrays are kept apart so each is written by one plain always block
+  always @(posedge clk) if (ans_bwe) ansb1[ans_bidx] <= ans_bd;
+  always @(posedge clk) if (!ONEPORT) begin
+    if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; end
+    if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+  end
 
   always @(posedge clk) begin
     go <= 1'b0;
