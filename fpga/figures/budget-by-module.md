@@ -347,3 +347,7 @@ M4-6 stop settled by F-136: accepted, M4 baseline as F-136 (4): E2_core 1,587, f
 - **F-137 (1) reading:** 2,493 is the whole `w_engine` after place and route and includes the wrapper (37-41 LUT, 161 registers, V), so it is conservative for the engine by about 40.
 - **"33 planted faults"** is 32 plants plus `--lose-write`; with STATREL (end review I2) it is 33 plants plus `--lose-write` (34).
 - **End-review fix I1:** the program is 1,400 of 1,536 words (one word, `AND LY, IMM 255`); logic unchanged (block RAM contents only), so no Gowin rerun and the figures above stand. The new `out/fpga/engine2/ucode.hex` sha256 is the reference for C0's identity build (F-136 (5)): `4d2ceb9d70020aa1649471c7c1a792066cb04e859bfa82bf4fef8a2c13686a3e`.
+
+
+### Engine 2 CS (connected stage, 2026-12-21; V, three stamps 11111111 / A1B2C3D4 / 5EED0003): the engine savings P-1, P-2, S4, S5, S6
+Engine with front **2,056** (2,056 / 2,098 / 2,042; front 582, E2_core 1,474; stamp 11111111: 1,474 + 582 = 2,056) against M4-6's 2,416 and the limit 2,260: **-360**. Whole `w_engine` PnR logic 2,121 (2,121 / 2,167 / 2,110), registers 561 (was 690), slices 1,296, block RAM 3, Fmax 43.155 / 48.323 / 47.096 MHz (every stamp over 40; worst path 23.1 ns, was 26.6), 0 and 0 violations, 1,405 of 1,536 words. New references: `ucode.hex` 02dcd46d...4e09b, `ucode_b.hex` b742d705...beec (full hashes in `engine2-core.md` "CS"). Engine row for C6 (F-156 (1)): CS's median + 100 = **2,156**.

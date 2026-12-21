@@ -137,3 +137,37 @@ The engine's own R inside the machine (memory is never zero-wait there); timing 
 
 ### Estimate rule from F-136 (4), for later decisions in this block
 An approved change priced under 20 cells is **counted at 3 times its gate count until it is measured**, and a module row gets **at least its noise (about 25 cells) as margin** unless it is meant to fire on noise. M4's misses (M4-3, M4-5, M4-6) were each a few cells over because hardware was costed 2 to 4 times low; M4's measured figures above replace the estimates (the brief's 2,150-2,420 for the engine with front, I, which the measure tops).
+
+
+## CS: the engine savings (connected stage's early part, 2026-12-21; F-150, F-151; V unless marked)
+
+**What was built (four commits):** P-1 the front's `ONEPORT` parameter (0 = the old front the old engine uses; `scld2_e2_top` sets 1): one asynchronous read of `wm` at `run ? {eng_win, w_idx} : {win, rindex}` feeding both `w_q` and the `$55` read, the core's `w_idx = k[3:0]` (no act decode) and the write index its own wire `w_widx = rb`; P-2 the answer store `ansb1` 16 x 8, one byte written a clock (two RAM16), the 40-bit `ans` bus removed from the core (the front's input is tied 0 in `scld2_e2_top`; the port list of F-124 is unchanged), `ANSW` is now the length strobe (`alen` = 5) after five `ANSB` words (new source 8 = the STOPPED flag as byte 0; `ucasm` takes `ANSW` with no operands or with the old two registers, which the hardware ignores, so its golden encodings stand); S5 `rf_needed = (act == 8) & ~c256`; S6 ROWDONE and `rtog` removed (condition 30 reads 0); S4 (F-128 (6)) in its own commit: eight nibble compares serve both modes (a 256-colour pixel's EQ is its two nibbles ANDed) and one lane choice serves the expander and OVER. **A finding worth keeping:** the first P-2 build kept the 128 answer flops because the array's write sat inside a `generate` branch; Gowin extracted the RAM (`Extracting RAM for identifier 'ansb1'`) only once the array was written by one plain `always` block of its own.
+
+**Tests (once per commit):** `fpga-engine-ref`, `fpga-engine`, `fpga-engine-plant` (the old engine, `ONEPORT` 0), `fpga-ucasm`, `fpga-engine2`, `fpga-engine2-plant` (34 plants, all found, OVER and KEY among them), `fpga-tp`, `fpga-clk`, `fpga-sdram`, `fpga-tp-hdmi`: all pass after S4 and after the answer-store fix. The program: **1,405 of 1,536 words** (+5).
+
+**New references for C0's identity build (F-151 (4)):**
+- `ucode.hex` sha256 `02dcd46d39b3a50c650fe08f5c0910657700795f9b25b2f5dba29cf300b4e09b`
+- `ucode_b.hex` sha256 `b742d705d784363d19b733c7e148f6b81967682cf71356614ab9fb2f5f25beec`
+- **stamp `11111111`: E2_core + front = 1,474 + 582 = 2,056** (C0's "within 90" counts from this, not from 2,359).
+
+### Size and timing (Gowin, three stamps 11111111 / A1B2C3D4 / 5EED0003, medians; `engine_build.mjs --engine2`, synthesis and place and route)
+| Row | s1 / s2 / s3 | Median | Limit (F-151 (3)) | Before (M4-6) |
+|---|---|---|---|---|
+| front, synthesis own cells (LUT + ALU + 6 x RAM16) | 582 / 577 / 585 | **582** | | 825 |
+| E2_core (core, seq, rom, alu, mem, data, word, pace) | 1,474 / 1,521 / 1,457 | **1,474** | | 1,587 |
+| **engine with front** | 2,056 / 2,098 / 2,042 | **2,056** | **2,260** | 2,416 |
+| `_word` / `_data` / `_alu` | 450 / 451 / 434; 232 / 244 / 230; 458 / 478 / 453 | 450 / 232 / 458 | | 523 / 241 / 474 |
+| whole `w_engine`, place and route logic | 2,121 / 2,167 / 2,110 | 2,121 | | 2,493 |
+| registers | 561 / 561 / 561 | 561 | | 690 |
+| slices | 1,296 / 1,299 / 1,263 | 1,296 | | 1,513 |
+| block RAM | 3 / 3 / 3 | **3** | exactly 3 | 3 |
+| **Fmax** (needs 28.224 MHz) | **43.155** / 48.323 / 47.096 | 47.096 | **>= 40 in every stamp** | 44.27 (s3 37.5) |
+| setup / hold violations | 0 / 0 in every stamp | 0 | 0 | 0 |
+| words | 1,405 | | 1,536 | 1,399 |
+
+Saved: **360 cells** against M4-6's 2,416 (Fable's E: 217-304 for P-1, P-2 and S4 together; the answer store's 128 flops and the second window read port account for most). All limits hold (no stuck page).
+
+**The worst path moved (V, s1's `.tr`, 23.14 ns, 18 levels, setup slack 12.26 ns):** ROM array B `DO[1]` (a K bit, fanout 57) - one LUT - the front's `run` choice (`n337`) - the window RAM read - the 8:1 choice - the ALU's operand B choice, the adder and the flag `z`. The act-23 decode and the `w_idx` choice are gone (was 4 LUTs and 10.4 ns before the RAM; now 2 LUTs), as Fable's S1 expected. s2 and s3 are 48.3 and 47.1 MHz.
+
+### D15 after CS (V, the bench's port accesses, new in `engine_bench.cpp`: `ports=` and `slots=` in the `STAT` rows of the throughput table)
+Command 6 (keyed copy), model A: mode 2 4,211 accesses for 2,806 slots (1.501), mode 4 1,800 for 1,200 (**1.500**), mode 6 4,139 for 2,758 (1.501); in 16 colours (modes 1, 3, 5) 1.34. So a 256-colour keyed pixel makes **three** port accesses (RDS1, the barrier RD, the WRX write) against the simulator's charge of two: S5 removed WRX's read (four to three) but the count is **not equal to JS's charge**, so **D15 is not closed; it now reads 1.5 accesses a charged slot in 256 colours** (the pixel copy's barrier RD, which predates M4, is the third). The connected engine's SDRAM use in a 256-colour keyed copy is about 1.5 times what the pace assumes (C, was about 2).
