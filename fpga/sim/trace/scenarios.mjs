@@ -11,7 +11,7 @@ import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 import { machine as f9Machine } from '../../../tests/fpga-f9-fit.mjs';
 import { f9Setup } from './scenarios-f9.mjs';
-import { f10Setup } from './scenarios-f10.mjs';
+import { f10Setup, f10TapeBoundary } from './scenarios-f10.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
@@ -39,6 +39,7 @@ export const BITK5_ISR = hex('CB 46 FB ED 4D');
 export const scenarioInfo = (name) => ({ fresh: true, inputs: null, ...(INFO[name.split('@')[0]] ?? {}) });      // 'name@N': the scenario with the CPU ceiling at Nx (F10: 2 or 4)
 const INFO = {};
 export const registerScenario = (name, info) => { INFO[name] = info; };
+registerScenario('f10-tape', { boundary: f10TapeBoundary() });
 
 // The machine counts what the trace header needs and the core keeps private (taken from outside core/): the frames since creation (FLASH phase), the AY register select.
 function counted(m) {
@@ -114,7 +115,7 @@ export const Z = {
   ldBn: (n) => [0x06, n], ldCn: (n) => [0x0E, n],
   outNA: (n) => [0xD3, n], inAN: (n) => [0xDB, n], ldNNA: (nn) => [0x32, lo(nn), hi(nn)], ldANN: (nn) => [0x3A, lo(nn), hi(nn)],
   jp: (nn) => [0xC3, lo(nn), hi(nn)], call: (nn) => [0xCD, lo(nn), hi(nn)], jrSelf: [0x18, 0xFE],
-  ldAC: [0x79], ldAH: [0x7C], ldAL: [0x7D], ldHA: [0x67], ldLA: [0x6F], ldAmHL: [0x7E], ldmHLA: [0x77], incHL: [0x23], incH: [0x24], incC: [0x0C], incA: [0x3C],
+  ldAC: [0x79], ldAH: [0x7C], ldAL: [0x7D], ldHA: [0x67], ldLA: [0x6F], ldAmHL: [0x7E], ldmHLA: [0x77], incHL: [0x23], incL: [0x2C], incH: [0x24], incC: [0x0C], incA: [0x3C],
   andN: (n) => [0xE6, n], orN: (n) => [0xF6, n], xorN: (n) => [0xEE, n], cpN: (n) => [0xFE, n], addAN: (n) => [0xC6, n], subN: (n) => [0xD6, n], ldHn: (n) => [0x26, n], ldLn: (n) => [0x2E, n],
   ldIA: [0xED, 0x47], im2: [0xED, 0x5E], im1: [0xED, 0x56], reti: [0xED, 0x4D], addHLDE: [0x19],
 };

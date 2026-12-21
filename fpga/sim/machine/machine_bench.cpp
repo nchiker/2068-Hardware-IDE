@@ -130,6 +130,7 @@ int main(int argc, char** argv) {
       else if (!w.empty()) hdlPort[strtol(w.c_str(), nullptr, 16) & 255] = true; } }
   std::vector<u8> jr = slurp(jsP + ".rows"), ji = slurp(jsP + ".ins"), jram = slurp(jsP + ".ram"), jinp = slurp(jsP + ".inputs");
   size_t hr = header_len(jr, "rows"), hi = header_len(ji, "ins"), hm = header_len(jram, "ram"), hp = header_len(jinp, "inputs");
+  std::string jr_hdr(jr.begin(), jr.begin() + (hr < jr.size() ? hr : jr.size()));      // the header text: spd.tape at row 0
   const size_t nInputs = (jinp.size() - hp) / 16;      // the key (and later stick) events of the scenario: u32 row, u8 kind, data (F4_BRIEF.md 6.2)
   size_t nextInput = 0; std::string audioLog; int lastSpk = 0, lastMic = 0;
   size_t N = (jr.size() - hr) / ROW_BYTES;
@@ -152,7 +153,7 @@ int main(int argc, char** argv) {
 
   top = new Vmachine;
   auto idle_inputs = [&]() {
-    top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->joy0_n = 0xFF; top->joy1_n = 0xFF; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
+    top->tick = 1; top->rst = 0; top->keys_n = 0xFFFFFFFFFFULL; top->ear = 1; top->tape = (jr_hdr.find("\"tape\":1") != std::string::npos) ? 1 : 0; top->joy0_n = 0xFF; top->joy1_n = 0xFF; top->lat = latency; top->plant_en = 0; top->plant_addr = 0; top->mbd_we = 0; top->mbd_addr = 0; top->mbd_din = 0;
     top->dbg_wait_n = 1; top->dbg_hold = 0; top->dbg_cen_in = 0; top->dbg_dirset = 0; top->dbg_dirwz = 0; top->dbg_dirq = 0;
     top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = 0; top->ov_int = 0; top->ov_di_en = 0; top->ov_di = 0xFF;
     top->pl_border = 0; top->pl_mic = 0; top->pl_spk = 0; top->pl_frames = 0; top->pl_req = 0; top->pl_ayw_en = 0; top->pl_ayw_sel = 0; top->pl_ayw_val = 0;
@@ -218,6 +219,9 @@ int main(int argc, char** argv) {
       const u8* e = jinp.data() + hp + nextInput * 16;
       if (e[4] == 0) { unsigned long long v = 0; for (int r = 0; r < 8; r++) v |= (unsigned long long)(e[5 + r] & 0x1F) << (5 * r); top->keys_n = v; }
       else if (e[4] == 1) { top->joy0_n = e[5]; top->joy1_n = e[6]; }
+      else if (e[4] == 2) { top->tape = e[5] & 1; }                 // F10 (F-161): the tape flag (the player plays), at the row of the first tick after the JS deck's change
+      else if (e[4] == 3) { top->ear = e[5] & 1; }                  // F10 (F-161): the EAR level JS returned on a ULA port read while the deck plays
+      else { fprintf(stderr, "unknown input kind %d\n", e[4]); return 2; }
       nextInput++;
     }
     { int spk = top->speaker, mic = top->mic; if (spk != lastSpk || mic != lastMic) { audioLog += std::to_string(k) + " " + std::to_string(spk) + " " + std::to_string(mic) + "\n"; lastSpk = spk; lastMic = mic; } }
@@ -296,6 +300,9 @@ int main(int argc, char** argv) {
         const u8* e = jinp.data() + hp + nextInput * 16;
         if (e[4] == 0) { unsigned long long v = 0; for (int r = 0; r < 8; r++) v |= (unsigned long long)(e[5 + r] & 0x1F) << (5 * r); top->keys_n = v; }
         else if (e[4] == 1) { top->joy0_n = e[5]; top->joy1_n = e[6]; }
+      else if (e[4] == 2) { top->tape = e[5] & 1; }                 // F10 (F-161): the tape flag (the player plays), at the row of the first tick after the JS deck's change
+      else if (e[4] == 3) { top->ear = e[5] & 1; }                  // F10 (F-161): the EAR level JS returned on a ULA port read while the deck plays
+      else { fprintf(stderr, "unknown input kind %d\n", e[4]); return 2; }
         nextInput++;
       }
       top->clk = 0; top->eval();

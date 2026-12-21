@@ -191,8 +191,16 @@ export function trace(scenario, frames, prefix, opts = {}) {
     lastW = t;
   }
   const orig = { fetch: cb.fetch, read: cb.read, write: cb.write, idle: cb.idle, in: cb.in, out: cb.out, ack: cb.ack };
+  // F10 (F-161): the tape flag changes at an instruction boundary, applied at the next fetch's first tick (the rounding up to the 8-tick grid is then drawn as the T1's extra ticks, as for a retag); input kind 2 at that row,
+  // and the EAR level (kind 3) at each ULA read while the flag is up whose level differs from the last one sent (idle 1 after the stop). Written only while a tape plays: every other trace is byte-identical.
+  let pendingTape = null, lastEar = 1;
+  const applyTape = (t0) => {
+    const row = (t0 - startTick) / TPR, on = pendingTape; pendingTape = null;
+    bus.setTapePlaying(on === 1); putInput(row, 2, [on]);
+    if (on === 0 && lastEar !== 1) { putInput(row, 3, [1]); lastEar = 1; }
+  };
   cb.fetch = (addr, ir) => {
-    const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
+    const t0 = bus.ticks, d0 = bus.clockDiv; if (pendingTape !== null) applyTape(t0); planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
     if (v2) plan2Mem(addr, t0, d0, 4, true);
     shapeFetch(addr, ir, v, emit); haltCycle = false; check('fetch', addr.toString(16), t0); return v;
@@ -213,7 +221,8 @@ export function trace(scenario, frames, prefix, opts = {}) {
   };
   cb.in = (port) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; planPort(port); cycle = F.C_IN; callRow = 0; pos = 0; rowsInCall = 0;
-    const v = orig.in(port); callDin = v; if (v2) plan2Port(port, t0, d0, false); shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
+    const v = orig.in(port); callDin = v; if (bus.tapePlaying && (port & 1) === 0) { const lv = (v >> 6) & 1; if (lv !== lastEar) { putInput((t0 - startTick) / TPR, 3, [lv]); lastEar = lv; } }
+    if (v2) plan2Port(port, t0, d0, false); shapeIn(port, v, emit); check('in', port.toString(16), t0); return v;
   };
   cb.out = (port, value) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; planPort(port); cycle = F.C_OUT; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
@@ -254,9 +263,10 @@ export function trace(scenario, frames, prefix, opts = {}) {
     scratch[5] = F.stateByte(s.iff1, s.iff2, s.im, s.ei, s.q !== 0, s.halted);
   };
 
-  let framesDone = 0, curFS = bus.frameStart;
+  let framesDone = 0, curFS = bus.frameStart, stepNo = 0;
   applyInputs(0);
   while (framesDone < frames) {
+    if (info.boundary) { const ev = info.boundary(m, stepNo++); if (ev === 0 || ev === 1) pendingTape = ev; }
     snapshot(); haltedBefore = st.halted; recPending = true;
     m.stepInstruction();
     if (recPending) throw new Error('writer: a step made no bus call');

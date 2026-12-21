@@ -33,7 +33,11 @@ module ts_speed #(parameter TOP = 2)(
   localparam [1:0] TOPL = TOP;
   wire [1:0] cl = (ceil > TOPL) ? TOPL : ceil;
   wire fetch1 = first && t1 && cyc1 == 2'b11;
+`ifdef PLANT_SPD_TAPE1X
+  wire tape_n = 1'b0;                                                             // planted fault (bench only): the tape does not force 1x
+`else
   wire tape_n = fetch1 ? tape : tape_s;
+`endif
 `ifdef PLANT_SPD_08R3
   reg wr_p = 1'b0; reg [7:0] wv_p = 8'd0;                                          // planted fault (bench only): the $08 write acts from R3 (the first tick of the next T-state), not from R2
   always @(posedge clk) begin if (wr08) begin wr_p <= 1'b1; wv_p <= wv; end else if (wr_p && tick && first) wr_p <= 1'b0; end
