@@ -234,15 +234,15 @@ as before.
 | `scld2_mc_rom` (and the 36-bit output choice, review C) | none | select bit 1 | **3 block RAM** (1,024 + 512 x 36) | none | 0 | 36-40 | **50, exactly 3 block RAM** |
 | `scld2_mc_alu` (no change expected) | as now | none | as now | none | 449 | 0-20 | **480** |
 | `scld2_mc_mem` (the GWB write, the WRL write) | as now | none | none | as now | 95 | 5-20 | **125** |
-| `scld2_mc_data` (byte bus for LDPAT, PXU to the key compare) | as now | none | none | none | 367 | 10-30 | **410** |
-| `scld2_mc_word` (new: PAT, LINK, LPAP, expander, word compare, OVER choice, ROWB, GW, key compare; **and the final choice of `m_wdata`/`m_be`**: `_data`'s word, WRL's word or `GW`, review) | none (compares: 4 x 8-bit or 8 x 4-bit eq, 8-bit key eq) | PAT 8, LINK 8, LPAP 8, ROWB 8, GW 32, count 2: **66** | none | none | 0 | 185-320 | **360** |
+| `scld2_mc_data` (byte bus for LDPAT, PXU to the key compare) | as now | none | none | none | 367 | 10-30 | **410 alone; 770 joined with `_word` (F-128)** |
+| `scld2_mc_word` (new: PAT, LINK, LPAP, expander, word compare, OVER choice, ROWB, GW, key compare; **and the final choice of `m_wdata`/`m_be`**: `_data`'s word, WRL's word or `GW`, review) | none (compares: 4 x 8-bit or 8 x 4-bit eq, 8-bit key eq) | PAT 8, LINK 8, LPAP 8, ROWB 8, GW 32, count 2: **66** | none | none | 0 | 185-320 | **360 alone; 770 joined with `_data` (F-128)** |
 | `scld2_pace` (unchanged) | debt (30) | | | | 107 | 0 | not in the skeleton |
 | **Skeleton total** (E2_core minus pace, random program) | | about 70 new | 3 block RAM | | 1,032 | 251-470 | **1,550** |
-| **E2_core complete** (PnR-scaled) | | | | | 1,144 | 251-470 (the skeleton's: no hardware is added after M4-3) | **stop over M4-3's E2_core (median, PnR-scaled) + 100, never above 1,800 (O1); report against 1,500 and 2,200 (F-67); ALU ≤ 200; Fmax ≥ 40 MHz** |
+| **E2_core complete** (PnR-scaled) | | | | | 1,144 | 251-470 (the skeleton's: no hardware is added after M4-3) | **stop over 1,599 synthesis own cells, median (M4-3's 1,499 V + 100; F-128, was O1's PnR-scaled + 100), never above 1,800 PnR-scaled; report against 1,500 and 2,200 (F-67); ALU ≤ 200; Fmax ≥ 40 MHz** |
 | `scld2_front` (16 answer bytes, `full`, codes) | aindex + 1 (8, as now) | ansb 11 x 8 more, full 1: about 89 (or 2 RAM16) | none | none | 673 | 85-130 (O1; was 30-70) | **820** (O1; was 760) |
 
 **The rule (F-79):** the skeleton (part M4-3) is built alone first with a random program, nothing pruned (the register count
-within about 15% of the list's flops plus M3b's). A module over its limit, the skeleton over 1,550, E2_core over M4-3's figure + 100 (or 1,800),
+within about 15% of the list's flops plus M3b's). A module over its limit (`_data` and `_word`: the pair over 770 in the joined build, or either over 410 / 360 alone; F-128), the skeleton over 1,550, E2_core over 1,599 synthesis (or 1,800 PnR-scaled; F-128),
 block RAM not exactly 3, or Fmax under 40 MHz, at any Gowin run (cells and Fmax on the medians of three stamps, block RAM in
 every stamp; O1): stop at that boundary with a stuck page
 (`fpga/stuck/M4-<n>.md`); a fresh Opus decides once. The module limits add to more than the totals on purpose: the totals bind.
@@ -276,6 +276,8 @@ says three.
 - Room: F10's machine (11,550-11,840, V + I) leaves 660-950 under the connected stage's 12,500, less than the engine with its
   front, so no M4 figure moves that grade; these limits act on B against C (the chip). From the expected top (about 2,415
   with the front, E) to the limits (about 2,580) is about 170 cells, about 1.1% of slices (0.61-0.67 a cell, V ratios on E).
+
+**M4-3 stop settled (Opus designer, 2026-12-20; F-128):** accept, no cut, no saving. `_word` read 481 joined (V) over 360, but 349 alone (V); Gowin packs `_data`'s write choice into `_word`'s final choice, so the joined pair (690 V) is 52 smaller than the pair alone (742 V). The joined report binds on the pair (770, the old sum); 360 and 410 bind on the modules alone, rerun once at the final measurement. E2_core complete: stop over 1,599 synthesis (1,499 V + 100), reported PnR-scaled by each build's own ratio. Every other limit unchanged. The builder may start M4-4.
 
 **Expected outcome (I):** by this table, E2_core complete about 1,390-1,620 PnR-scaled (the end review's 1,450-1,720 put
 front pieces in E2_core). With the front (758-803, O1) about 2,150-2,420. Words 1,180-1,420 of 1,536.
