@@ -105,15 +105,15 @@ if (opt('--compare-file')) {
   console.log(bad ? 'COMPARE FILE: DIFFERENT: ' + bad : 'COMPARE FILE: equal (6,912 display bytes and the border)'); if (bad) process.exitCode = 1;
 }
 if (opt('--compare-js')) {
-  const name = opt('--compare-js'), scen = { 'leap-v2': 'boot-leap', stock: 'boot', 'classic-f8': 'boot', 'classic-f9': 'boot' }[name];
-  if (!scen) { console.log('--compare-js: leap-v2, stock, classic-f8 (the JS F8 fit) or classic-f9 (the JS F9 fit)'); process.exit(2); }
+  const name = opt('--compare-js'), scen = { 'leap-v2': 'boot-leap', stock: 'boot', 'classic-f8': 'boot', 'classic-f9': 'boot', 'classic-f10': 'boot' }[name];
+  if (!scen) { console.log('--compare-js: leap-v2, stock, classic-f8 (the JS F8 fit), classic-f9 (the JS F9 fit) or classic-f10 (the JS F10 fit at the ceiling --speed s, default 1)'); process.exit(2); }
   const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs');
   const lo = Math.max(1, (framesBefore < 0 ? 1 : framesBefore) - 2), hi = (framesAfter < 0 ? framesBefore + 130 : framesAfter) + 2;
   // F8: classic-f8 is the JS F8 fit (tests/fpga-f8-fit.mjs) and --keys "LINE" types LINE and ENTER on it at frame 250 (keywords as {PRINT}, as the tests type; the same line sent to the board by fpga-keys.mjs --line); the frames the typing takes are counted
   let m, nframes = 0;
-  if (name === 'classic-f8' || name === 'classic-f9') {
-    const { machine } = await import(name === 'classic-f9' ? '../tests/fpga-f9-fit.mjs' : '../tests/fpga-f8-fit.mjs'), lib = await import('../tests/commands-lib.mjs'), { ENTER } = await import('../tests/rom-compare/keymap.mjs');
-    m = machine(name); const orig = m.runFrame.bind(m); m.runFrame = () => { nframes++; return orig(); };
+  if (name === 'classic-f8' || name === 'classic-f9' || name === 'classic-f10') {
+    const { machine } = await import(name === 'classic-f10' ? '../tests/fpga-f10-fit.mjs' : name === 'classic-f9' ? '../tests/fpga-f9-fit.mjs' : '../tests/fpga-f8-fit.mjs'), lib = await import('../tests/commands-lib.mjs'), { ENTER } = await import('../tests/rom-compare/keymap.mjs');
+    m = name === 'classic-f10' ? machine(name, { speed: Number(opt('--speed', 1)) }) : machine(name); const orig = m.runFrame.bind(m); m.runFrame = () => { nframes++; return orig(); };
     var f8lib = { lib, ENTER };
   } else { m = createScenario(scen); const lib = await import('../tests/commands-lib.mjs'), { ENTER } = await import('../tests/rom-compare/keymap.mjs'); const orig = m.runFrame.bind(m); m.runFrame = () => { nframes++; return orig(); }; var f8lib = { lib, ENTER }; }
   var f8keys = opt('--keys', null);

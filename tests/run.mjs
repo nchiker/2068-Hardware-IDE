@@ -330,6 +330,7 @@ const TESTS = {
   'fpga-spd-core-4x-long': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'long'], 'fpga-spd'),
   'fpga-f10-classic4x': stepEnd(test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-4x', 'classic'], 'fpga-spd')),      // part 7 (F10_BRIEF part 7): Classic's boot, 300 frames at 4x (TOP=2 bench) against the JS stock machine at 4x
   'fpga-f10-programs4x': stepEnd(test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/programs'], ['core-4x', 'progs'], 'fpga-spd')),      // part 7: androids, 150 frames at 4x (TOP=2 bench) against the JS machine at 4x
+  'fpga-spd-1x-under-2x': stepEnd(test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], ['core-2x', '1xu'], 'fpga-spd')),      // F10 end review I1: board checks 6 and 7's lines with the setting at 1x under a ceiling of 2x equal the JS trace
   'fpga-spd-regs1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches'], ['regs1'], 'fpga-spd'),
   'fpga-mem-slots-lo': test(MEM_HDL, ['slots', 'lo'], 'fpga-mem'),
   'fpga-mem-slots-hi': test(MEM_HDL, ['slots', 'hi'], 'fpga-mem'),

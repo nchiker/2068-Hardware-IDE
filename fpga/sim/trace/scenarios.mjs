@@ -40,6 +40,7 @@ export const scenarioInfo = (name) => ({ fresh: true, inputs: null, ...(INFO[nam
 const INFO = {};
 export const registerScenario = (name, info) => { INFO[name] = info; };
 registerScenario('f10-tape', { boundary: f10TapeBoundary() });
+for (const k of [0, 1, 2, 3]) registerScenario('f10-tape-lo' + k, { boundary: f10TapeBoundary(k * 1500, true) });      // I2 (end review)
 
 // The machine counts what the trace header needs and the core keeps private (taken from outside core/): the frames since creation (FLASH phase), the AY register select.
 function counted(m) {
@@ -569,6 +570,9 @@ export const F9_DOORS = {
   delete: { edit: '{PRINT} "ABCDEFGHIJKLMNOP"', frames: 60, hold: { keys: ['CS', '0'], from: 4, frames: 24 } },
   newdoor: { lines: ['10 {OUT} 39,8: {OUT} 47,0', '20 {NEW}'], frames: 70 },
   tapec: { lines: ['10 {SAVE} "c:a"'], frames: 80 },
+  // F10 end review I1: the two lines of board checks 6 and 7 with the setting at 1x under a ceiling of 2x (the program's first line is *SPEED 1): the board read 102 and 31, JS 101 and 32
+  dma1x: { lines: ['10 *SPEED 1', '20 *DMA 255,16384,0,0,6912', '30 {PAUSE} 1: {LET} f=@frames: {FOR} i=1 {TO} 40: *DMA 0,0,255,16384,6912: {NEXT} i: {PRINT} "DMAF ";@frames-f'], frames: 100 },
+  loop1x: { lines: ['10 *SPEED 1', '20 {PAUSE} 1: {LET} f=@frames: {FOR} i=1 {TO} 300: {NEXT} i: {PRINT} "LOOP ";@frames-f'], frames: 150 },
   save: { lines: ['10 {SAVE} "x"'], frames: 90, after: [{ keys: ['ENTER'], at: 20 }] },
 };
 // F-162: the empty program area (PROG to STKEND, nothing typed yet) moved up by delta bytes, the system variables that point into it moved with it: the lines typed next, and the name a SAVE reads from its line, then sit above $8000 (SDRAM)

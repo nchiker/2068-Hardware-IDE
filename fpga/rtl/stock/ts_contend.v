@@ -44,7 +44,11 @@ module ts_contend (
   wire in_area = (line_s >= 9'd40) && (line_s <= 9'd231) && (lt_s >= 8'd31) && (lt_s <= 8'd158);
   wire [2:0] pidx = lt_s[2:0] + 3'd1;                                       // (lt + 1) & 7
   wire [2:0] nstop_now = (in_area && pidx < 3'd6) ? 3'd6 - pidx : 3'd0;       // [6,5,4,3,2,1,0,0][(lt+1)&7]
+`ifdef PLANT_SPD_ATE
+  wire at_e = tick && !stopping && (c_first ? !al : (al && ph == 3'd0 && !gotp));      // planted fault (bench only): the line before the mid review's I1 fix (an entry T-state that starts on phase 0 latches at the wrong tick)
+`else
   wire at_e = tick && !stopping && (c_first ? (!al || ph == 3'd0) : (al && ph == 3'd0 && !gotp));   // mid review I1: an entry T-state that starts on phase 0 latches at its first tick (gotp is cleared in that same tick)
+`endif
   wire elig_c = mreq_n && iorq_n && rfsh_n && !prev_io && !prev_mem && intack_n;
   assign elig = row_new && elig_c;
   wire point1 = a_hi == 2'b01 && elig_c && !nodelay1 && !fast_c;

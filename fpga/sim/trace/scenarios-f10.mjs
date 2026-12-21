@@ -12,17 +12,18 @@
 //   f10-regs1   $08 and $09 read through the pair with the ceiling at 1x: both read 0; writes of 0, 1, 2, 3 and 200 to $08 change nothing ($08 still 0, $09 still 0); the pair's other registers are unharmed ($02 scratch)
 "use strict";
 
-export const F10_SCENARIOS = ['f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
+export const F10_SCENARIOS = ['f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
 
 // The writer's boundary hook for f10-tape (js-trace.mjs): 1 (start) half a frame in, 0 (stop) 2.5 frames in, once each. State is per run: the first call (step 0) resets it.
 const TAPE_FRAME = 469504, TAPE_ON = TAPE_FRAME >> 1, TAPE_OFF = TAPE_FRAME * 5 >> 1;
-export function f10TapeBoundary() {
-  let t0 = null, state = 0;
+export function f10TapeBoundary(extra = 0, pick = false) {      // extra: the start is that many ticks later (f10-tape-lo: chosen so that the boundary it starts on follows an INC L (an instruction ending in an internal cycle: the next T1 is a contention point), at video phase 0, tick 47 to 143 of the line (the contention window), lines 131 to 135)
+  let t0 = null, state = 0, prevOp = -1;
   return (m, step) => {
-    if (step === 0) { t0 = m.bus.ticks; state = 0; }
-    const dt = m.bus.ticks - t0;
-    if (state === 0 && dt >= TAPE_ON) { state = 1; return 1; }
-    if (state === 1 && dt >= TAPE_OFF) { state = 2; return 0; }
+    if (step === 0) { t0 = m.bus.ticks; state = 0; prevOp = -1; }
+    const dt = m.bus.ticks - t0, rel = m.bus.ticks - m.bus.frameStart, lastOp = prevOp; prevOp = m.memory.ram[m.cpu.state.pc];
+    // pick: the start is the first boundary after the offset that follows an INC L (the next T1 is a contention point), at video phase 0, tick 40 to 150 of the line
+    if (state === 0 && dt >= TAPE_ON + extra && (!pick || (lastOp === 0x2C && rel % 8 === 0 && ((rel % 1792) >> 3) >= 40 && ((rel % 1792) >> 3) <= 150))) { state = 1; return 1; }
+    if (state === 1 && dt >= TAPE_OFF + extra) { state = 2; return 0; }
     return null;
   };
 }
@@ -57,6 +58,12 @@ export function f10Setup(name, H) {
     m.tape.runTo = () => {};      // the deck's once-a-frame call would clear the bus's tape flag (followClock); the writer's boundary hook owns the flag here
     m.keyboard.ear = (port, tick, idle) => (m.bus.tapePlaying ? (tick >> 12) & 1 : idle);      // the level JS returns while the flag is up (a pilot-like square wave: 4096 ticks a half period)
     return run(['sel:', Z.ldHL(0x9000), 'loop:', Z.ldA(0x08), Z.outNA(0x27), Z.inAN(0x2F), Z.ldNNA(0x9100), Z.inAN(0xFE), Z.ldmHLA, Z.incL, Z.inAN(0xFE), Z.ldmHLA, Z.incL, { jp: 'loop' }]);
+  }
+  if (/^f10-tape-lo[0-3]$/.test(name)) {      // F10 end review I2: f10-tape with the loop at $6000 (contended), so the entry fetch of the tape's 1x can start on phase 0 of a contended address; the loop is led by 0 to 3 padding instructions of 7 T-states (28 ticks at 2x: another start phase each)
+    m.tape.runTo = () => {};
+    m.keyboard.ear = (port, tick, idle) => (m.bus.tapePlaying ? (tick >> 12) & 1 : idle);
+    const k = +name.slice(-1);
+    return run([...Array.from({ length: k }, () => Z.ldA(0)), 'sel:', Z.ldHL(0x9000), 'loop:', Z.ldA(0x08), Z.outNA(0x27), Z.inAN(0x2F), Z.ldNNA(0x9100), Z.inAN(0xFE), Z.ldmHLA, Z.incL, Z.inAN(0xFE), Z.ldmHLA, Z.incL, { jp: 'loop' }], 0x6000);
   }
   if (name !== 'f10-regs1') throw new Error('unknown F10 scenario ' + name);
   const sel = (r) => [Z.ldA(r), Z.outNA(0x27)], wr = (v) => [Z.ldA(v), Z.outNA(0x2F)], rd = () => [Z.inAN(0x2F)];
