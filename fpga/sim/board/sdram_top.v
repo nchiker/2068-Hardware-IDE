@@ -13,7 +13,7 @@ module sdram_top #(parameter INIT_WAIT=22500, REFI=640)(
   output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output inited);
   wire [31:0] dq_o, dq_oen, mdq; wire [2:0] mcl, mbl;
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
-  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(1'b0), .ov_addr(21'd0), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
+  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(2'd0), .rslot_ev(1'b0), .hold_run(1'b0), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(1'b0), .ov_addr(21'd0), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus));

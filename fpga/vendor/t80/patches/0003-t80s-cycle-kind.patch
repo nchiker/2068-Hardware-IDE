@@ -1,0 +1,25 @@
+--- a/T80s.vhd	2026-12-20 20:39:07.812030542 -0500
++++ b/T80s.vhd	2026-12-20 20:39:20.297293860 -0500
+@@ -94,6 +94,8 @@
+ 		HALT_n  : out std_logic;
+ 		IntAck_n_o : out std_logic;  -- low only in the 7-T interrupt acknowledge (MCycle 1), not in its pushes or vector reads (fpga/vendor/t80/patches)
+ 		BUSAK_n : out std_logic;
++		Cyc1_o  : out std_logic_vector(1 downto 0);  -- the cycle kind in T1 (F10): 11 opcode fetch, 01 memory read, 10 memory write, 00 anything else (valid while T1_o)
++		T1_o    : out std_logic;  -- TState = 1
+ 		OUT0    : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
+ 		A       : out std_logic_vector(15 downto 0);
+ 		DI      : in std_logic_vector(7 downto 0);
+@@ -115,6 +117,13 @@
+ 
+ 	IntAck_n_o <= '0' when IntCycle_n = '0' and MCycle = "001" else '1';
+ 
++	-- F10 (fpga/vendor/t80/patches): the signals this wrapper itself uses at the clock enable that ends T1 to drive T2's RD, WR and MREQ, shown in T1
++	T1_o <= '1' when TState = "001" else '0';
++	Cyc1_o <= "11" when MCycle = "001" and IntCycle_n = '1' else
++	          "01" when MCycle /= "001" and NoRead = '0' and Write = '0' and IORQ = '0' else
++	          "10" when MCycle /= "001" and Write = '1' and IORQ = '0' else
++	          "00";
++
+ 	u0 : T80
+ 	generic map(
+ 		Mode => Mode,

@@ -7,13 +7,14 @@
 // FPGA: the map is a few gates on f4, exrom and address bits 15-13; the display RAM is 8 block RAMs of 2K x 8; about 100 cells plus 8 block RAMs (guess).
 module ts_mem (
   input  clk, input tick,
-  input  [2:0] ph, input row_new,
+  input  [2:0] ph, input rd_ev, input wr_ev,                  // F10: the CPU's read start (the RD row's first tick at 1x, T1's first tick above 1x) and write (the take tick) strobes, already qualified by the machine's row, cycle and pins
   input  [15:0] a, input [7:0] dout, input mreq_n, input rd_n, input wr_n,
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8,   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
   output [7:0] mem_byte,
+  output tag,                                             // F10 (F-95): the address is in a slow-door range of the HOME ROM or the EXROM shown here (core/slow-door.js; by address, whatever the patch mux says)
   output ext_ov,                                          // F8: this outside read is the overlay's (the board makes it a bank-2 read of page 8 + cmd)
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
   input  [13:0] vid_addr, output [7:0] vid_q,
@@ -31,25 +32,28 @@ module ts_mem (
   wire is_ram  = !paged && c[2] && !is_map;           // chunks 4 to 7
   wire is_ex   = paged && exrom && !is_ov && !is_map;
   wire is_dock = paged && !exrom && !is_ov && !is_map;
-  wire mem_cycle = !mreq_n;
   wire [16:0] ext_old = is_ov ? {4'b0100, a[12:0]} : is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
+  // the slow door's ranges (V core/slow-door.js: HOME_RANGES, EX_RANGES): constant compares on the address, with the shown-image flags
+  wire [13:0] ah = a[13:0]; wire [12:0] ax = a[12:0];
+  assign tag = (is_home && ((ah >= 14'h03F3 && ah <= 14'h0435) || (ah >= 14'h0354 && ah <= 14'h0358) || (ah >= 14'h09ED && ah <= 14'h09F1)))
+            || (is_ex && ((ax >= 13'h0068 && ax <= 13'h01AA) || (ax >= 13'h08B0 && ax <= 13'h08B4)));
   assign ext_addr = is_map ? {2'b11, map_b8, a[12:0]} : {6'b000000, ext_old};
   assign ext_ov = is_ov && !ov_open;
   wire map_rw = is_map && !map_nomem;
   wire outside = is_home || is_ex || is_ram || ext_ov || map_rw;
-  assign ext_rd = tick && ph == 3'd0 && row_new && mem_cycle && !rd_n && outside;
+  assign ext_rd = rd_ev && outside;
 `ifdef PLANT_ROMWR
-  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || is_home);      // planted fault (bench only): a ROM write reaches the port
+  assign ext_wr = wr_ev && (is_ram || is_home);      // planted fault (bench only): a ROM write reaches the port
 `elsif PLANT_GW_GUARD
-  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || is_ov);      // planted fault (bench only): a slot-1 write reaches bank 2 (the board takes it for a bank-2 write)
+  assign ext_wr = wr_ev && (is_ram || is_ov);      // planted fault (bench only): a slot-1 write reaches bank 2 (the board takes it for a bank-2 write)
 `else
-  assign ext_wr = tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && (is_ram || (map_rw && !map_prot));
+  assign ext_wr = wr_ev && (is_ram || (map_rw && !map_prot));
 `endif
   assign ext_wdata = dout;
   wire [7:0] disp_q;
   wire dump_take = dump_req && ph == 3'd4;
   ts_dpram16k u_disp (.clk(clk), .tick(tick),
-    .a_addr(dp_use ? dp_addr : a[13:0]), .a_we(dp_use ? dp_we : (tick && ph == 3'd6 && row_new && mem_cycle && !wr_n && is_disp)), .a_din(dp_use ? dp_din : dout), .a_q(disp_q),
+    .a_addr(dp_use ? dp_addr : a[13:0]), .a_we(dp_use ? dp_we : (wr_ev && is_disp)), .a_din(dp_use ? dp_din : dout), .a_q(disp_q),
     .b_addr(dump_take ? dump_addr : vid_addr), .b_q(vid_q)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)

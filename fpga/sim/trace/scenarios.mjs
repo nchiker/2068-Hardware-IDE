@@ -11,6 +11,7 @@ import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 import { machine as f9Machine } from '../../../tests/fpga-f9-fit.mjs';
 import { f9Setup } from './scenarios-f9.mjs';
+import { f10Setup } from './scenarios-f10.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
@@ -62,6 +63,7 @@ function setUp(name) {
   if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
   if (name.startsWith('f9-door:')) return gwDoorSetup(name.slice(8), true);      // F9 end review: the typed words on the F9 fit (F10 part 1)
   if (name.startsWith('f9-tap:')) return f9TapSetup(name.slice(7));
+  if (name.startsWith('f10-')) return f10Setup(name, { f9Machine, Z, assemble, poke, setState, counted });
   if (name.startsWith('f9-')) return f9Setup(name, { f9Machine, Z, assemble, poke, setState, counted, gwIoForms });
   if (name.startsWith('gw-')) return gwSetup(name);      // F8 (fpga/F8_BRIEF.md 2.1): the machine is the F8 fit, not the stock machine
   if (name === 'boot') return m;

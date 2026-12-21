@@ -9,7 +9,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   input  [2:0] lat, input plant_en, input [22:0] plant_addr, input bs_mem, input bs_dma,
   input  mbd_we, input [14:0] mbd_addr, input [7:0] mbd_din, output [7:0] mbd_q,
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
-  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff,
+  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1,
   input  dbg_wait_n, input dbg_hold, input dbg_cen_in,
   output [211:0] dbg_reg, output [15:0] dbg_bwz, output dbg_bq, output dbg_bsetei,
   input  dbg_dirset, input [211:0] dbg_dir, input [15:0] dbg_dirwz, input dbg_dirq,
@@ -43,19 +43,19 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
 `else
   wire rst_eff = rst;
 `endif
-  wire io_wr, xio_sel; wire [7:0] io_addr, io_wdata, xio_q;
+  wire io_wr, xio_sel; wire [7:0] io_addr, io_wdata, xio_q; wire [1:0] rc_ceil_w, rc_ceil;
   wire boot_open, home_sd, ex_sd, w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data;
   wire rc_xsel, rc_gw_on; wire [7:0] rc_xq, gw_banks; wire gw_on, gw_sel; wire [7:0] gw_q;
   assign xio_sel = rc_xsel | gw_sel; assign xio_q = gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
   // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $40 | memory part $01 | DMA $10); the bench has it too (M2)
-  ts_romctl #(.BOOT0(1), .FIT0(8'h51)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0),
+  ts_romctl #(.BOOT0(1), .FIT0(8'h51)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0),
     .st(rc_st), .boot_open(boot_open), .home_sd(rc_home_sd), .ex_sd(rc_ex_sd), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(rc_menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
-  assign home_sd = rc_home_sd; assign ex_sd = rc_ex_sd; assign rc_pulse = rst_pulse; assign gw_on = rc_gw_on; assign gw_banks = rc_banks;
+  assign rc_ceil = rc_ceil_w; assign home_sd = rc_home_sd; assign ex_sd = rc_ex_sd; assign rc_pulse = rst_pulse; assign gw_on = rc_gw_on; assign gw_banks = rc_banks;
 `else
-  assign rst_pulse = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0; assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
+  assign rc_ceil = 2'd0; assign rst_pulse = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0; assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
   assign gw_on = bs_banks != 8'd0; assign gw_banks = bs_banks;                                         // BOOT_SKIP form (F8 part 1): the banks as a bench input
 `endif
 `ifdef BOARD_VIDEO
@@ -87,16 +87,17 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   wire [2:0] ph = dbg_phase;
   wire d_rd, d_wr, d_ok, slot_want, dp_use, dp_we, mv_late, mv_bad; wire [1:0] d_bank; wire [20:0] d_addr; wire [31:0] d_wword, d_q; wire [3:0] d_wmask; wire [13:0] dp_addr; wire [7:0] dp_din, dp_q;
-  wire dma_go, dma_hv, dma_pause; wire [11:0] dma_h; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
+  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
   wire gw_ov_on, gw_ov_open, gw_pat_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] ov_page, di_take, f4_o, ff_o; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door; wire [7:0] g_bank;
   wire ready_m;   // the machine waits for the SDRAM's power-up (the board holds it in reset until ready_m; here its tick is gated)
   ts_machine u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
-    .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(1'b0), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
-    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
+    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
     .dbg_dirset(dbg_dirset), .dbg_dir(dbg_dir), .dbg_dirwz(dbg_dirwz), .dbg_dirq(dbg_dirq),
     .ov_stop_en(ov_stop_en), .ov_stop(ov_stop), .ov_int_en(ov_int_en), .ov_int(ov_int), .ov_di_en(ov_di_en), .ov_di(ov_di),
@@ -104,8 +105,8 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
     .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
   ts_gateway u_gw(.clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .sel_o(g_sel), .forget(g_forget),
-    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_hv(dma_hv), .dma_h(dma_h), .dma_pause(dma_pause),
+    .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .spd_base(spd_base), .ceil(rc_ceil), .sel_o(g_sel), .forget(g_forget),
+    .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(mv_late), .mv_bad(mv_bad));
   // a power-on reset of the SDRAM side for the bench (the board's comes from the run register)
   reg [3:0] pu = 4'd0; always @(posedge clk_sd) if (pu != 4'hF) pu <= pu + 4'd1;
@@ -113,7 +114,7 @@ module board_machine_top #(parameter BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1=
   wire mrst = rst_eff || (dbg_hold && !dbg_cen_in);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen, mdq, dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire dbg_rd_load, dbg_slot, dbg_slot_lost, t_done; wire [7:0] t_q; wire [31:0] cnt_rd, cnt_wr, cnt_ref;
-  ts_board_mem #(.BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
+  ts_board_mem #(.BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

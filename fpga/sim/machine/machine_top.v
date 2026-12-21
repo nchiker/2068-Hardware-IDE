@@ -9,7 +9,7 @@ module machine_top (
   input  mbd_we, input [14:0] mbd_addr, input [7:0] mbd_din, output [7:0] mbd_q,
   // ts_machine's bench ports
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
-  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff,
+  output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1,
   input  dbg_wait_n, input dbg_hold, input dbg_cen_in,
   output [211:0] dbg_reg, output [15:0] dbg_bwz, output dbg_bq, output dbg_bsetei,
   input  dbg_dirset, input [211:0] dbg_dir, input [15:0] dbg_dirwz, input dbg_dirq,
@@ -21,9 +21,9 @@ module machine_top (
 );
   wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   ts_machine u_m (.clk(clk), .tick(tick), .rst(rst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o(), .dp_use(1'b0), .dp_we(1'b0), .dp_addr(14'd0), .dp_din(8'd0), .dp_q(), .mem_on(1'b0), .mem_sel(8'd0), .mem_clr(1'b0), .mem_q(), .mem_hit(), .st0(), .st1(), .dma_on(1'b0), .dma_go(), .dma_hv(1'b0), .dma_h(12'd0), .dma_pause(1'b0),
+    .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(), .io_wr(), .io_addr(), .io_wdata(), .xio_sel(1'b0), .xio_q(8'd0), .gw_on(1'b0), .ov_on(1'b0), .ov_open(1'b0), .pat_on(1'b0), .pat_at(16'd0), .pat_tgt(16'd0), .fetch_go(), .read_go(), .read_take(), .intack(), .ext_ov(), .di_take(), .io_t1(), .io_rd_start(), .io_rd_take(), .a_o(), .f4_o(), .dp_use(1'b0), .dp_we(1'b0), .dp_addr(14'd0), .dp_din(8'd0), .dp_q(), .mem_on(1'b0), .mem_sel(8'd0), .mem_clr(1'b0), .mem_q(), .mem_hit(), .st0(), .st1(), .dma_on(1'b0), .dma_go(), .dma_ghv(1'b0), .dma_gn(13'd0), .ceil(2'd0), .spd_setw(1'b0), .spd_setv(2'd0), .tape(1'b0), .spd_base(), .spd_eff(), .spd_slow(), .spd_ent(), .rslot_ev(), .hold_run(), .stop_left(),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
-    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
+    .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
     .dbg_dirset(dbg_dirset), .dbg_dir(dbg_dir), .dbg_dirwz(dbg_dirwz), .dbg_dirq(dbg_dirq),
     .ov_stop_en(ov_stop_en), .ov_stop(ov_stop), .ov_int_en(ov_int_en), .ov_int(ov_int), .ov_di_en(ov_di_en), .ov_di(ov_di),

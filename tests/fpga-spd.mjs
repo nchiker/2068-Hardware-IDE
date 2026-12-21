@@ -1,6 +1,8 @@
 // F10 (fpga/F10_BRIEF.md): CPU speed. One file, one part a unit: node tests/fpga-spd.mjs <fit | speed | ticks | cyc1 | regs1 | core-2x | core-4x | slow | dma> (a part is added when it is built).
 // Exit 77 when a needed tool is missing.
 //   fit (Node, part 2): the F10 fit (tests/fpga-f10-fit.mjs) is the F9 fit with the speed option; $08/$09 at each ceiling 1, 2, 4 read and write as tests/speed-regs.mjs expects.
+//   cyc1 (Verilator, part 3): T80's cycle kind in T1 (patch 0003) equals the kind the cycle's pins then show, on boot (3 frames) and int-mix (2 frames: IM 2 vector reads, the acknowledge's 00); the swapped-code plant fails.
+//   regs1 (Verilator, part 3): with the ceiling at 1x $08 and $09 read 0 through the gateway and writes of 0-3, 200, 255 change nothing (f10-regs1 against the JS machine at 1x); the planted unclamped setting fails; the planted ctr (L, not L - 1) fails on boot.
 //   speed (Node, part 2): the frames of the timed lines at each board speed (the figures of fpga/F10_BRIEF.md checks 4 and 6); the loop's frames fall as the speed rises, the BEEP line's length does not move (the slow door).
 "use strict";
 import { fileURLToPath } from 'node:url';
@@ -94,6 +96,41 @@ if (part === 'hdl-ticks') {
     for (const [j, h] of [[j1, h1], [j2, h2]]) { const b = run(j.prefix, h); if (b.status !== 0) { fail(sc + ': the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-400)); } }
     const g = groupCheck(h1, h2, { hdl: true }); console.log('HDL ' + sc + ': ' + (g.ok ? g.text : 'DIFFERENT (' + g.kind + '): ' + g.text)); if (!g.ok) fail('HDL ' + sc + ': ' + g.text);
     const r = compare(j2.prefix, h2); console.log('HDL v2 against JS v2, ' + sc + ': ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail('HDL v2 ' + sc + ' does not match the JS v2:\n' + r.text.split('\n').slice(0, 25).join('\n'));
+  }
+  if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
+  console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
+}
+if (part === 'cyc1' || part === 'regs1') {
+  const fs = await import('node:fs'), { spawnSync } = await import('node:child_process');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const RUN = ROOT + 'out/f10/' + part + '/'; fs.mkdirSync(RUN, { recursive: true });
+  const cmd = fs.readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; fs.writeFileSync(b2, pages);
+  const bench = await buildBoardMachine({ ram: 'sdram' });
+  const go = (b, js, hdl, extra = []) => spawnSync(b.exe, [js.prefix, hdl, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (part === 'cyc1') {
+    const plant = await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_CYC1_SWAP' });
+    for (const [sc, frames] of [['boot', 3], ['int-mix', 2]]) {
+      const js = traceCached(sc, frames, { stops: 'after' });
+      const b = go(bench, js, RUN + sc, ['--cyc1']), line = (b.stdout.split('\n').find((l) => l.startsWith('CYC1')) ?? '');
+      console.log(sc + ' ' + frames + ' frames: ' + (line || 'no CYC1 line (' + b.status + ')'));
+      const n = line.match(/other (\d+) read (\d+) write (\d+) fetch (\d+) mismatches (\d+)/);
+      if (b.status !== 0 || !n || +n[5] !== 0) fail(sc + ': a T1 row shows a cycle kind its pins do not: ' + (line || (b.stdout + b.stderr).slice(-300)));
+      else if (!(+n[2] > 0 && +n[4] > 0 && (sc !== 'int-mix' || +n[3] > 0))) fail(sc + ': a kind was never seen (' + line + ')');
+      const p = go(plant, js, RUN + sc + '-plant', ['--cyc1']);
+      if (p.status === 1 && /mismatches [1-9]/.test(p.stdout)) console.log('planted (read and write codes swapped) on ' + sc + ': found: ' + p.stdout.split('\n').find((l) => l.startsWith('CYC1'))); else fail('planted Cyc1 swap not found on ' + sc + ' (exit ' + p.status + ')');
+    }
+  } else {
+    const js = traceCached('f10-regs1', 4, { stops: 'after' }), hdl = RUN + 'regs1';
+    const b = go(bench, js, hdl); if (b.status !== 0) fail('the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-300));
+    else { const r = compare(js.prefix, hdl); console.log('f10-regs1, the HDL against the JS machine at 1x: ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail('f10-regs1 does not match:\n' + r.text.split('\n').slice(0, 25).join('\n')); }
+    for (const [pl, sc, frames, what] of [['PLANT_SPD_NOCLAMP', 'f10-regs1', 4, 'the ceiling clamp left out of $08 writes (a write of 2 at ceiling 1x runs at 4x)'], ['PLANT_SPD_CTR', 'boot', 3, 'ctr loaded with L instead of L - 1']]) {
+      const pb = await buildBoardMachine({ ram: 'sdram', plant: pl }), pj = traceCached(sc, frames, { stops: 'after' }), ph = RUN + pl.toLowerCase();
+      const q = go(pb, pj, ph); let found = q.status !== 0;
+      if (!found) { const r = compare(pj.prefix, ph); found = exitCodeOf(r) !== 0; if (found) console.log('planted ' + pl + ' (' + what + '): found at row ' + r.row + ', kind ' + r.kind); }
+      else console.log('planted ' + pl + ' (' + what + '): the bench itself refused it (exit ' + q.status + '): ' + (q.stdout + q.stderr).split('\n').filter(Boolean).slice(-2).join(' | ').slice(0, 200));
+      if (!found) fail('planted ' + pl + ' not found');
+    }
   }
   if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
   console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);

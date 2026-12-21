@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
   if (argc < 3) { fprintf(stderr, "usage: machine_bench <js-prefix> <out-prefix> [--replay stop,int] [--hdl-ports LIST] [--ext-latency N] [--no-regs] [--plant-mem HEXADDR17] [--plant-stop R] [--plant-int F] [--plant-pix F,X,Y] [--frames]\n  --plant-int: the frame's interrupt request is held off for its first T (video T 0 of frame F)\n  --plant-mem: the 17-bit outside-memory address in hex (bit 16 = RAM, else ROM images: EXROM 4000-5FFF); bit 0 of the first byte read from it is flipped\n"); return 2; }
   std::string jsP = argv[1], outP = argv[2], options, hdlPorts = "all";
   bool tickMode = false;                                // F10 (F-99): trace version 2, one row a tick (the JS file is a version 2 trace)
+  bool cyc1Mode = false; long c1n[4] = { 0, 0, 0, 0 }, c1bad = 0, c1firstBad = -1; int c1kind = -1, c1shown = 0;   // F10 (part 3): --cyc1 checks T80's cycle kind in every T1 row (patch 0003: 11 fetch, 01 read, 10 write, 00 other) against the pins the cycle then shows
   bool noregs = false, replayStop = false, replayInt = false, wantFrames = false; int latency = 2; long plantMem = -1, plantStop = -1, plantInt = -1, plantPix[3] = { -1, 0, 0 };
   auto note = [&](const std::string& s) { options += (options.empty() ? "" : " "); options += s; };
   for (int i = 3; i < argc; i++) {
@@ -114,6 +115,7 @@ int main(int argc, char** argv) {
     else if (a == "--plant-mem" && i + 1 < argc) { plantMem = strtol(argv[++i], nullptr, 16); note(a + " " + std::to_string(plantMem)); }
     else if (a == "--plant-stop" && i + 1 < argc) { plantStop = atol(argv[++i]); note(a + " " + std::to_string(plantStop)); }
     else if (a == "--frames") { wantFrames = true; note(a); }
+    else if (a == "--cyc1") { cyc1Mode = true; note(a); }
     else if (a == "--plant-pix" && i + 1 < argc) { std::string v = argv[++i]; note(a + " " + v); sscanf(v.c_str(), "%ld,%ld,%ld", &plantPix[0], &plantPix[1], &plantPix[2]); }
     else if (a == "--plant-int" && i + 1 < argc) { plantInt = atol(argv[++i]); note(a + " " + std::to_string(plantInt)); }
     else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
@@ -222,6 +224,15 @@ int main(int argc, char** argv) {
     bool stop = !pcen;
     // sample the row's outputs
     int flags = top->dbg_pins;
+    if (cyc1Mode && !stop) {                          // one row per non-stop T-state: a T1 row opens a cycle; the first row after it that shows a memory read, write or fetch names the kind
+      if (top->dbg_t1) {
+        if (c1kind >= 0) { c1n[c1kind]++; if (c1shown != c1kind) { c1bad++; if (c1firstBad < 0) c1firstBad = (long)k; } }
+        c1kind = top->dbg_cyc1; c1shown = 0;
+      } else if (c1kind >= 0 && c1shown == 0) {
+        if ((flags & MREQ) && (flags & RD)) c1shown = (flags & M1) ? 3 : 1;
+        else if ((flags & MREQ) && (flags & WR)) c1shown = 2;
+      }
+    }
     int addr = top->dbg_a, dout = (flags & WR) ? (int)top->dbg_do : 0;
     u8* o = outRows.data() + k * ROW_BYTES;
     put16(o, addr); o[2] = dout; o[3] = pdin; put16(o + 4, flags | (pint ? INT : 0) | (stop ? STOP : 0)); o[6] = 0; o[7] = 0;
@@ -358,6 +369,8 @@ int main(int argc, char** argv) {
   fwrite(h3.data(), 1, h3.size(), f); fwrite(ramend.data(), 1, ramend.size(), f); fclose(f);
   { FILE* fa = fopen((outP + ".audio").c_str(), "w"); if (fa) { fputs(audioLog.c_str(), fa); fclose(fa); } }      // row, speaker, mic at each change
   printf("machine_bench: %zu rows, %ld records, %.1f s, %.0f rows a second\n", N, records, secs, N / (secs > 0 ? secs : 1e-9));
+  if (cyc1Mode) printf("CYC1 other %ld read %ld write %ld fetch %ld mismatches %ld first %ld\n", c1n[0], c1n[1], c1n[2], c1n[3], c1bad, c1firstBad);
+  if (cyc1Mode && c1bad) { delete top; return 1; }
   delete top;
   return 0;
 }

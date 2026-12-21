@@ -306,6 +306,8 @@ const TESTS = {
   'fpga-f10-speed': test(['tests/fpga-f10-fit.mjs', 'tests/fpga-f10-speed.mjs', 'tests/fpga-f9-fit.mjs', 'tests/fpga-spd.mjs', 'core', 'roms/commands.bin'], ['speed'], 'fpga-spd'),
   'fpga-trace-ticks': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['ticks'], 'fpga-spd'),
   'fpga-trace-ticks-hdl': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs'], ['hdl-ticks'], 'fpga-spd'),
+  'fpga-spd-cyc1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches'], ['cyc1'], 'fpga-spd'),      // part 3
+  'fpga-spd-regs1': test([...MEM_HDL, 'tests/fpga-f10-fit.mjs', 'tests/fpga-spd.mjs', 'fpga/vendor/t80/patches'], ['regs1'], 'fpga-spd'),
   'fpga-mem-slots-lo': test(MEM_HDL, ['slots', 'lo'], 'fpga-mem'),
   'fpga-mem-slots-hi': test(MEM_HDL, ['slots', 'hi'], 'fpga-mem'),
   'fpga-mem-slots-misc': test(MEM_HDL, ['slots', 'misc'], 'fpga-mem'),

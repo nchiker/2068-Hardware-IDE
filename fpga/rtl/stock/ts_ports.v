@@ -1,13 +1,13 @@
 // ts_ports: the port decode and the port registers. Ports are decoded by the low address byte: $F4 (memory paging) and $FF (screen mode, EXROM
 // select) read and write; reads of other odd ports give $FF. Any other even port that $F4 and $F6 (the AY, part 6) do not claim writes the border colour
-// (bits 2-0), MIC (bit 3) and the speaker (bit 4) (TM 1046-1056; "any even port" is TSRun's choice, not measured: ACC). A write lands at the edge that ends phase 6 of
+// (bits 2-0), MIC (bit 3) and the speaker (bit 4) (TM 1046-1056; "any even port" is TSRun's choice, not measured: ACC). A write lands at the edge that ends the take tick (phase 6 at 1x, c_take) of
 // the second non-stop row with IORQ and WR (T80's R3; F-27). Any even port that $F4 and $F6 do not claim reads the keyboard (TSRun's choice, not measured: ACC): $A0 | EAR << 6 | the
 // 5-bit rows whose address line A8 + r is low, ANDed (TM 755-766: rows on A8-A15; bits 7 and 5 are not used and read 1; bit 6 is the tape input, 1 with nothing plugged in, TM 2493).
 // Every port is one low byte: the high byte is not looked at (JS: bus.js decodes by low byte, scld.js, memory.js).
 // FPGA: five small registers, a write strobe, an AND tree over the 40 key inputs and a read multiplexer; about 50 + 40 cells (guess). Outside: the 13 wires of the matrix (F5).
 module ts_ports (
   input  clk, input tick, input rst,
-  input  [2:0] ph, input row_new, input prev_io,
+  input  c_first, input c_take, input row_new, input prev_io,       // F10: the CPU's T-state strobes (ts_speed) replace the video phase: c_first = phase 0, c_take = phase 6 at 1x
   input  [39:0] keys_n, input ear,
   input  [15:0] a, input [7:0] dout, input iorq_n, input rd_n, input wr_n, input m1_n,
   output reg [7:0] f4, output reg [7:0] ff, output reg [2:0] border, output reg mic, output reg spk,
@@ -20,12 +20,12 @@ module ts_ports (
 `endif
 );
   localparam [7:0] PORT_F4 = 8'hF4, PORT_FF = 8'hFF, PORT_F5 = 8'hF5, PORT_F6 = 8'hF6;
-  wire wr_strobe = tick && ph == 3'd6 && row_new && !iorq_n && !wr_n && m1_n && prev_io;
+  wire wr_strobe = c_take && row_new && !iorq_n && !wr_n && m1_n && prev_io;
   wire [7:0] low = a[7:0];
   assign wr_strobe_o = wr_strobe;
-  assign io_wr_start = tick && ph == 3'd0 && row_new && !iorq_n && !wr_n && m1_n && !prev_io;     // F9 (F-83): the write twin of io_rd_start: phase 0 of the first IORQ+WR row (R2), where the DMA's go is seen (the JS device tick)
-  assign io_rd_start = tick && ph == 3'd0 && row_new && !iorq_n && !rd_n && m1_n && !prev_io;
-  assign io_rd_take  = tick && ph == 3'd6 && row_new && !iorq_n && !rd_n && m1_n && prev_io;
+  assign io_wr_start = c_first && row_new && !iorq_n && !wr_n && m1_n && !prev_io;     // F9 (F-83): the write twin of io_rd_start: phase 0 of the first IORQ+WR row (R2), where the DMA's go is seen (the JS device tick)
+  assign io_rd_start = c_first && row_new && !iorq_n && !rd_n && m1_n && !prev_io;
+  assign io_rd_take  = c_take && row_new && !iorq_n && !rd_n && m1_n && prev_io;
   assign ay_wr_sel = wr_strobe && low == PORT_F5;
   assign ay_wr_dat = wr_strobe && low == PORT_F6;
   always @(posedge clk) begin

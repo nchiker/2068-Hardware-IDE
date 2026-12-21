@@ -15,7 +15,7 @@ module ts_dma (
   // the report and part 4
   output reg [15:0] n_go, output [23:0] left_o, output [7:0] err_o,
   output busy,
-  output reg hv, output reg [11:0] h, output pause,                     // the hold: hv = this go moves something, h = H = ceil(n / 2) T-states; pause = the JS stall window (one level, read at phase 6 of each T-state)
+  output ghv, output [12:0] gn,                                          // F10 (F-98): what the go latches, combinational and valid at the go's tick: this go moves something (ghv) and how many bytes in its piece (gn, 1..4096): ts_contend makes the hold and the pause from them
   // part 4b: the movers (ts_dma_mv): the SDRAM word jobs (ts_sdram_port), port A of the display RAM (ts_mem), and the two flags the bench reads (late, bad: both stay 0)
   output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask, input [31:0] d_q, input d_ok, input slot_want,
   output dp_use, output dp_we, output [13:0] dp_addr, output [7:0] dp_din, input [7:0] dp_q, output mv_late, output mv_bad
@@ -58,14 +58,14 @@ module ts_dma (
   wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : 25'h1C0000;
   // ---- the sequencer
   localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
-  reg [3:0] st; reg e2, e1; reg pw; reg [11:0] pc; reg nt;
-`ifdef PLANT_HOLD_NOPAUSE
-  assign pause = 1'b0;                                    // planted fault (bench only): the request is not paused (it ends one T-state per held T-state too early)
-`else
-  assign pause = pw;
-`endif
-  // H of a piece of x bytes: n = min(x, 4096), H = ceil(n / 2) (core/dma.js: the stall is ceil((start + 4n) / 8) * 8 - start ticks, start a multiple of 8)
-  function [11:0] hof(input [23:0] x); hof = (x[23:12] != 12'd0) ? 12'd2048 : ({1'b0, x[11:1]} + {11'd0, x[0]}); endfunction
+  reg [3:0] st; reg e2, e1; reg nt;
+  // F10 (F-98): the checks of refused() (F-83's order) and the sums the movers need run after every write to descriptor bytes 0-11 (and after reset), not at the go: the go then takes the latched result in one clock and the hold can be made at the go's tick.
+  // pre_pend: a check is due; e1, e2: the latched result of the descriptor as it stands (the movers capture the sums in S_T and S_S, as before). The next OUT to $2F is at least 11 T-states away (22 ticks at 4x), the sequence takes about 8 clocks.
+  reg pre_pend; initial begin pre_pend = 1'b1; e1 = 1'b0; e2 = 1'b0; end
+  wire pre_bad = e1 || e2;
+  wire [23:0] gx = more ? left : length;                                                       // the piece's byte count the go latches: min(gx, 4096)
+  assign gn = (gx[23:12] != 12'd0) ? 13'd4096 : {1'b0, gx[11:0]};
+  assign ghv = on && st == S_IDLE && ((!more && !pre_bad && length != 24'd0) || (more && left != 24'd0));
   assign busy = st != S_IDLE;
   wire [23:0] n_move = (left[23:12] != 12'd0) ? 24'd4096 : left;                              // min(left, 4096)
   // ---- the movers start when the piece's n is known (S_L: `left` still holds the count before this piece); a new transfer loads their counters, a piece that goes on keeps them
@@ -79,32 +79,39 @@ module ts_dma (
     if (io_rd_start && on && is2F && sel == 8'hF3) rd_q <= cur;
     if (clr) begin
       for (i = 0; i < 12; i = i + 1) d[i] <= 8'd0;
-      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0; hv <= 1'b0; h <= 12'd0; pw <= 1'b0; pc <= 12'd0; nt <= 1'b0;
+      err <= 2'd0; left <= 24'd0; more <= 1'b0; index <= 4'd0; st <= S_IDLE; e1 <= 1'b0; e2 <= 1'b0; n_go <= 16'd0; rd_q <= 8'd0; nt <= 1'b0; pre_pend <= 1'b1;
     end else begin
-      if (tick && ph == 3'd6 && pw) begin pc <= pc + 12'd1; if (pc + 12'd1 == h) pw <= 1'b0; end
       if (on && io_rd_take && is2F && sel == 8'hF3) index <= index + 4'd1;
       // ---- writes (R3 of an OUT through the pair)
       if (w && on) begin
-        if (sel == 8'hF1 && wd == 8'd0) begin more <= 1'b0; left <= 24'd0; err <= 2'd0; st <= S_IDLE; hv <= 1'b0; pw <= 1'b0; end       // stop: abandon, status 0, error byte 0
+        if (sel == 8'hF1 && wd == 8'd0) begin more <= 1'b0; left <= 24'd0; err <= 2'd0; st <= S_IDLE; end       // stop: abandon, status 0, error byte 0
         if (sel == 8'hF2) index <= wd[3:0];
         if (sel == 8'hF3) begin
-          if (index < 4'd12) begin d[index] <= wd; more <= 1'b0; left <= 24'd0; end
+          if (index < 4'd12) begin d[index] <= wd; more <= 1'b0; left <= 24'd0; pre_pend <= 1'b1; end
           index <= index + 4'd1;
         end
       end
       // ---- the sequencer
       case (st)
         S_IDLE: if (go && on) begin
-          n_go <= n_go + 16'd1; hv <= 1'b0; pw <= 1'b0;
-          if (!more) begin st <= S_E1; end                                                    // a new transfer: the checks, in order
-          else if (left != 24'd0) begin st <= S_L; nt <= 1'b0; hv <= 1'b1; h <= hof(left); pw <= 1'b1; pc <= 12'd0; end                                        // a transfer goes on
-        end
+          n_go <= n_go + 16'd1;
+          if (!more) begin                                                                          // a new transfer: the latched checks (F10; the sequencer ran after the last descriptor write)
+`ifdef PLANT_DMA_ORDER
+            err <= e2 ? 2'd2 : e1 ? 2'd1 : 2'd0;                                                  // planted fault (bench only): error 2 reported where error 1 is due
+`else
+            err <= e1 ? 2'd1 : e2 ? 2'd2 : 2'd0;
+`endif
+            left <= pre_bad ? 24'd0 : length; more <= 1'b0;
+            if (!pre_bad && length != 24'd0) begin st <= S_L; nt <= 1'b1; end                       // length 0: nothing to move, no hold
+          end
+          else if (left != 24'd0) begin st <= S_L; nt <= 1'b0; end                                  // a transfer goes on
+        end else if (pre_pend) begin st <= S_E1; pre_pend <= 1'b0; end                              // F10: the checks, in order
         S_E1: begin
           e1 <= e1_pre; e2 <= 1'b0;
 `ifdef PLANT_DMA_ORDER
           begin
 `else
-          if (e1_pre) st <= S_FIN;
+          if (e1_pre) st <= S_IDLE;
           else begin
 `endif
           ra <= {1'b0, target}; rb <= {1'b0, length}; sub <= 1'b0; st <= S_T; end
@@ -115,17 +122,7 @@ module ts_dma (
         end
         S_S: begin                                                                              // sum = source + length (a fill has no source range)
           if (!fill) e2 <= e2 || (sp == 8'd0 && source < 24'h4000) || sum > s_size;
-          st <= S_FIN;
-        end
-        S_FIN: begin
-`ifdef PLANT_DMA_ORDER
-          err <= e2 ? 2'd2 : e1 ? 2'd1 : 2'd0;                                                // planted fault (bench only): error 2 reported where error 1 is due
-          left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
-`else
-          err <= e1 ? 2'd1 : e2 ? 2'd2 : 2'd0;
-          left <= (e1 || e2) ? 24'd0 : length; more <= 1'b0;
-`endif
-          if (!(e1 || e2) && length != 24'd0) begin st <= S_L; nt <= 1'b1; hv <= 1'b1; h <= hof(length); pw <= 1'b1; pc <= 12'd0; end else st <= S_IDLE;                   // length 0: nothing to move, no hold
+          st <= S_IDLE;
         end
         S_L: begin ra <= {1'b0, left}; rb <= {1'b0, n_move}; sub <= 1'b1; st <= S_L2; end      // left - n
         S_L2: begin
