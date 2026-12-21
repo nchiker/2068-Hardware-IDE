@@ -95,7 +95,7 @@ module ts_top(input clk27, input clk_ms,
   wire gw_sel, gw_ov_on, gw_ov_open, gw_pat_on, gw_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] gw_sel_o; wire [7:0] gw_q, ov_page, di_take, f4_o, g_bank, mem_q; wire mem_hit, st0, st1, mem_forget; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door;
   assign xio_sel = rc_xsel | gw_sel; assign xio_q = gw_sel ? gw_q : rc_xq;
   wire [7:0] ext_fq; wire ext_fsel;
-  localparam TOP = 1;      // F-160: the board's top speed, 2x (the F-118 fallback; 2 = 4x, owner question 1: not timing-clean on the Tang Nano 20K)
+  localparam TOP = 2;      // F-162: the board's top speed, 4x (the doors keep the raw byte, Fable 1.3; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
   ts_machine #(.TOP(TOP)) u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
     .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o),
