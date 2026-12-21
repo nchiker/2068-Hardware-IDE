@@ -13,7 +13,10 @@ module scld2_front (
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, output [7:0] w_q, input w_we, input [7:0] w_wd,
   input ans_clr, input ans_we, input [39:0] ans,
   input busy, input run,
-  output clr_pace
+  output clr_pace,
+  input r_hold,            // the record RAM's clear is running (the machine): commands and $55 wait as in the window sweep; 0 in the bench
+  output mode_wr,          // a mode write is performed (one clock)
+  output cpu_hit           // cpu_reg is a register this front answers
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
@@ -33,7 +36,7 @@ module scld2_front (
   wire is41 = cpu_reg == 6'h01, is47 = cpu_reg == 6'h07, is4a = cpu_reg == 6'h0A, is50 = cpu_reg == 6'h10, is51 = cpu_reg == 6'h11, is52 = cpu_reg == 6'h12, is53 = cpu_reg == 6'h13,
        is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19;
   wire wait_busy = (we & (is50 | is51 | is53 | is55 | is47 | (is52 & (cpu_wdata != 8'd0)))) | (rd & (is55 | is57));
-  wire wait_sweep = sweeping & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
+  wire wait_sweep = (sweeping | r_hold) & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
 `ifdef PLANT_NOWAIT
   wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run));
@@ -73,6 +76,8 @@ module scld2_front (
   assign start = cmd_write & (mode != 3'd0) & cmd_valid;
   wire mode_write = ack & we & is41;
   assign clr_pace = (cmd_write & (cpu_wdata == 8'd0)) | mode_write;
+  assign mode_wr = mode_write;
+  assign cpu_hit = is41 | is47 | is4a | (cpu_reg >= 6'h10 && cpu_reg <= 6'h19);
 
   // ---- the window sweep after a mode write (the new mode's shape: windows 0 and 1 full, the others closed, ink 0, paper 7) ----
   wire [2:0] newmode = (cpu_wdata >= 8'd1 && cpu_wdata <= 8'd6) ? cpu_wdata[2:0] : 3'd0;

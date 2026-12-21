@@ -10,23 +10,25 @@ module engine_top (
   output [11:0] c_addr, input c_q, input any_cov,
   output [19:0] dbg_tally, output dbg_busy, output dbg_run, output dbg_start, output [2:0] dbg_mode, output dbg_drawn
 );
-  wire start, go, romset, busy, run, clr_pace;
-  wire [3:0] cmd; wire [2:0] mode, eng_win; wire drawn; wire [7:0] vl, vt;
-  wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx; wire [7:0] w_q, w_wd; wire w_we;
-  wire ans_clr, ans_we; wire [39:0] ans; wire [9:0] slot_v;
-  scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
-    .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace));
+  wire start, busy, run, mode_wr, cpu_hit; wire [9:0] slot_v; wire [2:0] mode; wire drawn;
 `ifdef ENGINE2
 `ifndef UCODE_HEX
 `define UCODE_HEX "out/fpga/engine2/ucode.hex"
 `endif
-  scld2_mc #(.UCODE(`UCODE_HEX)) u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
-    .busy(busy), .run(run), .slot_v(slot_v),
+  scld2_e2_top #(.UCODE(`UCODE_HEX)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
+    .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .mode_wr(mode_wr),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
+    .busy(busy), .run(run), .start(start), .slot_v(slot_v));
 `else
+  wire go, romset, clr_pace;
+  wire [3:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
+  wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx; wire [7:0] w_q, w_wd; wire w_we;
+  wire ans_clr, ans_we; wire [39:0] ans;
+  scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
+    .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace),
+    .r_hold(1'b0), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
   scld2_engine u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),

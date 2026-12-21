@@ -1,0 +1,37 @@
+// Ours (Engine 2 M4, fpga/ENGINE2_M4_BRIEF.md 4, decision F-124), MIT. The joined SCLD 2 engine: the register front (scld2_front), the microcoded core (scld2_mc, which holds the pace) and nothing else.
+// The connected stage instantiates this module. THE PORT LIST IS FROZEN from the commit that adds this file; a change is a stop for both briefs (M4 and the connected stage). At the cleanup (M4-7) the
+// module is renamed scld2_engine (file and module), ports unchanged. Parameters (UCODE paths) are not ports and may grow.
+// `cpu_hit` says the register (cpu_reg = address - $40) is one the front answers ($41, $47, $4A, $50-$59); an access to any other is answered outside. `mode_wr` is high for one clock when a mode write is performed
+// (the display's records are cleared outside). `r_hold` is high while the record RAM's clear runs: the front waits commands and $55 as for its own window sweep. The debug group (busy, run, start, slot_v) is
+// for the bench's protocol checks and the tally; the machine leaves it unconnected.
+// FPGA: see scld2_front and scld2_mc; this module is wiring only (its own cells are expected to be about 0).
+module scld2_e2_top #(parameter UCODE = "out/fpga/engine2/ucode.hex") (
+  input clk, input rst,
+  // CPU registers
+  input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata, input bank_in,
+  output cpu_ack, output cpu_wait, output [7:0] cpu_rdata, output cpu_hit,
+  // state for the display
+  output [2:0] mode, output drawn, output mode_wr,
+  // records RAM
+  output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q, input r_hold,
+  // covered map
+  output [11:0] c_addr, input c_q, input any_cov,
+  // memory
+  output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_rvalid, input [31:0] m_rdata,
+  // debug
+  output busy, output run, output start, output [9:0] slot_v
+);
+  wire go, romset, clr_pace;
+  wire [3:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
+  wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx; wire [7:0] w_q, w_wd; wire w_we;
+  wire ans_clr, ans_we; wire [39:0] ans;
+  scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
+    .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace),
+    .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
+  scld2_mc #(.UCODE(UCODE)) u_core (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
+    .busy(busy), .run(run), .slot_v(slot_v),
+    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
+endmodule

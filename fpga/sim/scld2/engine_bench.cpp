@@ -28,7 +28,13 @@ static uint32_t fnv1(uint32_t h, uint8_t b) { return (h ^ b) * 0x01000193u; }
 
 static Vengine_top* top; static VerilatedContext* ctx;
 static uint64_t now = 0;
-static uint8_t wbyte(int i) { return top->rootp->engine_top__DOT__u_front__DOT__wm[i]; }
+// the front sits one level down in the joined top (ENGINE2, passed to the C++ compile by tests/fpga-engine.mjs)
+#ifdef ENGINE2
+#define FRONT(x) top->rootp->engine_top__DOT__u_e2__DOT__u_front__DOT__##x
+#else
+#define FRONT(x) top->rootp->engine_top__DOT__u_front__DOT__##x
+#endif
+static uint8_t wbyte(int i) { return FRONT(wm)[i]; }
 
 static void records_clear() { for (int p = 0; p < 2; p++) for (int c = 0; c < 4096; c++) rec[p * 4096 + c] = 7 << 8; }
 static void recompute_cover(int mode) {
@@ -188,7 +194,7 @@ int main(int argc, char** argv) {
     }
     if (performed) {
       const Access& a = acc[ai]; uint64_t hold = now - present;
-      if (getenv("ENGINE_TRACE") && ai < 40) printf("T now=%llu i=%zu %c reg=%x val=%d rv=%d hold=%llu busy=%d run=%d mode=%d refused=%d\n", (unsigned long long)now, ai, a.op, a.reg, a.val, rv, (unsigned long long)hold, (int)top->dbg_busy, (int)top->dbg_run, (int)top->dbg_mode, (int)top->rootp->engine_top__DOT__u_front__DOT__refused);
+      if (getenv("ENGINE_TRACE") && ai < 40) printf("T now=%llu i=%zu %c reg=%x val=%d rv=%d hold=%llu busy=%d run=%d mode=%d refused=%d\n", (unsigned long long)now, ai, a.op, a.reg, a.val, rv, (unsigned long long)hold, (int)top->dbg_busy, (int)top->dbg_run, (int)top->dbg_mode, (int)FRONT(refused));
       const bool canWait = (a.op == 'W' && (a.reg == 0x50 || a.reg == 0x51 || a.reg == 0x53 || a.reg == 0x55 || a.reg == 0x47 || a.reg == 0x41 || (a.reg == 0x52 && a.val != 0)))
         || (a.op == 'R' && (a.reg == 0x55 || a.reg == 0x57));
       if (hold > 0 && !canWait) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks: it never waits", cmdIndex, 0); break; }
