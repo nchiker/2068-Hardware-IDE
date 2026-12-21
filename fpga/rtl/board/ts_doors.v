@@ -34,8 +34,18 @@ module ts_doors (
   wire exrom_ok = f4 == 8'h01 && exrom && !cmd_on && !ex_sd && st0;                // exromHas: $F4 exactly 1, the EXROM signal, no command bank, and the stock EXROM (block RAM; ex_sd is D-F8-2)
 `endif
 
-  reg noted = 1'b0, fnNote = 1'b0, openNote = 1'b0, word = 1'b0, atSign = 1'b0, char_next = 1'b0, taking = 1'b0, patch_on = 1'b0, hide = 1'b0;
-  reg [2:0] armed = 3'd0, flet = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;
+  reg noted = 1'b0, fnNote = 1'b0, openNote = 1'b0, word = 1'b0, char_next = 1'b0, taking = 1'b0, patch_on = 1'b0, hide = 1'b0;
+  reg [7:0] at_b = 8'd0, fl_b = 8'd0, ar_b = 8'd0; reg [2:0] armed_v = 3'd0; reg [1:0] count = 2'd0; reg [3:0] pc = 4'd0;
+  // F-162 (Fable 1.3): the doors keep the raw byte the CPU took and decode it here, behind the register: the late 4x byte (rd_q through fq_on's multiplexer) reaches an 8-bit register only
+  wire atSign = at_b == 8'h40;
+  // the letter of a name's first byte
+`ifdef PLANT_GW_ARM
+  wire [7:0] lc = fl_b;                                                     // planted fault (bench only): only a lower-case letter arms
+`else
+  wire [7:0] lc = fl_b | 8'h20;                                             // upper case to lower
+`endif
+  wire [2:0] flet = lc == 8'h63 ? 3'd1 : lc == 8'h74 ? 3'd2 : lc == 8'h6D ? 3'd3 : lc == 8'h77 ? 3'd4 : lc == 8'h6E ? 3'd5 : 3'd0;
+  wire [2:0] armed = (ar_b == 8'h3A) ? armed_v : 3'd0;
   initial ent = 16'd0;
 
   // ---- the doors (core/command-hw.js fetched(), in its order)
@@ -86,20 +96,13 @@ module ts_doors (
   end
   assign pat_on = patch_on && gw_on; assign pat_at = p_at; assign pat_tgt = p_tgt;
 
-  // the letter of a name's first byte
-`ifdef PLANT_GW_ARM
-  wire [7:0] lc = di_take;                                                  // planted fault (bench only): only a lower-case letter arms
-`else
-  wire [7:0] lc = di_take | 8'h20;                                          // upper case to lower
-`endif
-  wire [2:0] letter = lc == 8'h63 ? 3'd1 : lc == 8'h74 ? 3'd2 : lc == 8'h6D ? 3'd3 : lc == 8'h77 ? 3'd4 : lc == 8'h6E ? 3'd5 : 3'd0;
   wire word_rd = (a[15:1] == 15'h0CA3) || (a[15:1] == 15'h0CA4);            // $1946-$1949, the keyword-table offsets of CAT, FORMAT, MOVE, ERASE
 
   always @(posedge clk) begin
     if (rst) begin
-      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; atSign <= 1'b0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; hide <= 1'b0; armed <= 3'd0; count <= 2'd0; flet <= 3'd0; pc <= 4'd0; ent <= 16'd0;
+      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_b <= 8'd0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; hide <= 1'b0; armed_v <= 3'd0; count <= 2'd0; fl_b <= 8'd0; pc <= 4'd0; ent <= 16'd0;
     end else if (forget) begin                                              // start-up: forget() of the command hardware (ENT is a report counter, not a register)
-      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; atSign <= 1'b0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; armed <= 3'd0; count <= 2'd0;
+      noted <= 1'b0; fnNote <= 1'b0; openNote <= 1'b0; word <= 1'b0; at_b <= 8'd0; char_next <= 1'b0; taking <= 1'b0; patch_on <= 1'b0; armed_v <= 3'd0; count <= 2'd0;
     end else begin
       if (go) begin
         // notes
@@ -108,26 +111,26 @@ module ts_doors (
         if (h_146c) openNote <= H16; else if (h_1472 || h_146e) openNote <= 1'b0;
         if (h_1a45) word <= 1'b0;
 `ifdef PLANT_GW_ATSIGN
-        char_next <= 1'b0; if ((h_001b || h_007b) && H0) atSign <= di_take == 8'h40;     // planted fault (bench only): atSign taken from the fetch's own byte (LD A,(HL) is $7E)
+        char_next <= 1'b0; if ((h_001b || h_007b) && H0) at_b <= di_take;     // planted fault (bench only): atSign taken from the fetch's own byte (LD A,(HL) is $7E)
 `else
         char_next <= (h_001b || h_007b) && H0;
 `endif
         // the tape door's arming
-        if (h_01ab && exrom_ok) begin armed <= 3'd0; count <= 2'd0; taking <= 1'b0; end
+        if (h_01ab && exrom_ok) begin armed_v <= 3'd0; count <= 2'd0; taking <= 1'b0; end
         if (h_0236 && count[1] == 1'b0 && exrom_ok) taking <= 1'b1;
         if (h_0238) taking <= 1'b0;
         // the patch ends at the fetch from its target
         if (patch_on && p_hit) patch_on <= 1'b0;
         if (leave_err) patch_on <= 1'b0;
-        if (e_tw || e_tr) armed <= 3'd0;
+        if (e_tw || e_tr) armed_v <= 3'd0;
       end
       if (gw_on && read_go && H0 && word_rd) word <= 1'b1;
       if (gw_on && read_take) begin
-        if (char_next) begin atSign <= di_take == 8'h40; char_next <= 1'b0; end
+        if (char_next) begin at_b <= di_take; char_next <= 1'b0; end
         if (taking) begin
           taking <= 1'b0;
-          if (count == 2'd0) begin flet <= letter; count <= 2'd1; end
-          else begin count <= 2'd2; armed <= (di_take == 8'h3A) ? flet : 3'd0; end
+          if (count == 2'd0) begin fl_b <= di_take; count <= 2'd1; end
+          else begin count <= 2'd2; ar_b <= di_take; armed_v <= flet; end
         end
       end
       if (enter_ev) begin                                                   // enter(which, at, target, bank)
