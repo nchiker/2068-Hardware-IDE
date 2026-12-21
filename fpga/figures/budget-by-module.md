@@ -338,3 +338,5 @@ Synthesis own cells (LUT + ALU + 6 x RAM16), s1 / s2 / s3, **median**: front 817
 Alone (synthesis only, once): `_word` 291 LUT + 71 ALU = **362** (limit 370; the same RTL as M4-5 gave 362 then too: the alone figure repeated exactly, V; the diff since 6ed0045 is the bench-only `PLANT_KEY` ifdef), `_data` 400 + 12 = **412** (limit 410: over by 2; 393 at M4-3). The front and `_data` are stops: `fpga/stuck/M4-6.md`.
 
 D14 (command 3's status wait, V, models A, B and C): 44 held `$52` reads, the worst 50 clocks after the command write (the bound is 64).
+
+M4-6 stop settled by F-136: accepted, M4 baseline as F-136 (4): E2_core 1,587, front 825, engine with front 2,416, pair 766, `_word` alone 362, `_data` alone 412, 3 block RAM, 1,399 of 1,536 words, Fmax 44.27 MHz (s3 37.5; its worst path is recorded in `engine2-core.md` "M4", V). Rule for later decisions: a small approved change (under 20 cells) counts at 3 times its gate count until measured; a module row keeps its noise (about 25 cells) as margin. M4-7 (the cleanup) moves to the connected stage's C0 with the identity build (F-136 (5)).

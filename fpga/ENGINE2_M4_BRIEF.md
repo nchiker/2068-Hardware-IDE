@@ -285,6 +285,8 @@ says three.
 
 **M4-6 stop settled (Opus designer, 2026-12-20; F-135, F-136, F-137):** F-134 ratified (condition 31 `WINLO`; `snib` 8 bits with `WRX` at 1 slot a pixel in 256 colours, as JS charges). The front 825 (V) over 820 and `_data` alone 412 (V) over 410 are accepted, no cut, no saving: both are ratified hardware JS needs, priced low by the designers. E2_core 1,587 and Fmax 44.27 MHz hold on the medians (one stamp 1,600; one stamp 37.5 MHz, carried to the connected stage). **M4's figures from here on (V):** E2_core 1,587, front 825, engine with front 2,416, pair 766, `_word` alone 362, `_data` alone 412, 3 block RAM, 1,399 words. No three-stamp re-measurement at M4's end and no further alone runs. **The cleanup's identity build** (M4-7 or the connected stage's C0): one stamp `11111111`, `ucode.hex` byte-identical, block RAM exactly 3, 0 setup and 0 hold violations, E2_core + front within 90 of 2,359 (V, M4-6 s1); outside that is a stop. The builder goes on to M4-7 (only if `tests/run.mjs` is free) or straight to M4-8.
 
+**Estimate rule (F-136 (4)):** an approved change priced under 20 cells is counted at 3 times its gate count until it is measured, and a module row gets at least its noise (about 25 cells) as margin unless it is meant to fire on noise. M4's measured figures (V) replace this table's estimates: E2_core 1,587, front 825, engine with front 2,416.
+
 **Expected outcome (I):** by this table, E2_core complete about 1,390-1,620 PnR-scaled (the end review's 1,450-1,720 put
 front pieces in E2_core). With the front (758-803, O1) about 2,150-2,420. Words 1,180-1,420 of 1,536.
 
