@@ -23,45 +23,50 @@ module scld2_mc_word (
 );
   reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, rv_d;
   wire is_ldpat = (act == 5'd26), is_ldlc = (act == 5'd27), is_wrl = (act == 5'd28), is_ansb = (act == 5'd29), is_gwb = (act == 5'd30);
-  // ---- the word compare: EQ of each pixel of SW1 against the cell's paper
+  // ---- the word compare: EQ of each pixel of SW1 against the cell's paper (CS S4, F-128 (6): eight nibble compares serve both modes; a 256-colour pixel's EQ is the AND of its two nibbles, whose high nibble is
+  // compared with the paper's high half, every other nibble with its low half)
   wire [7:0] papr = rec[15:8];
   wire [3:0] eq8; wire [7:0] eq4;
   genvar i;
   generate
-    for (i = 0; i < 4; i = i + 1) begin : g8
-      assign eq8[i] = (sw1[8*i +: 8] == papr);
-    end
     for (i = 0; i < 8; i = i + 1) begin : g4
-      assign eq4[i] = (sw1[8*(i/2) + (i % 2 == 0 ? 4 : 0) +: 4] == papr[3:0]);
+      assign eq4[i] = (sw1[8*(i/2) + (i % 2 == 0 ? 4 : 0) +: 4] == ((c256 & (i % 2 == 0)) ? papr[7:4] : papr[3:0]));
+    end
+    for (i = 0; i < 4; i = i + 1) begin : g8
+      assign eq8[i] = eq4[2*i] & eq4[2*i+1];
     end
   endgenerate
-  // ---- the letter's word
+  // ---- the letter's word: one lane choice for the expander and OVER (CS S4): the old pixel (OVER, pattern bit clear), the ink (pattern set and, with OVER, the pixel equals the cell's paper), else the paper
   wire hh = cnt[0];
-  reg [31:0] ex, ov;
+  reg [31:0] lw;
+  reg pb, pe, usesw, takeink;
   integer j;
   always @* begin
-    ex = 32'd0; ov = 32'd0;
+    lw = 32'd0;
     if (c256) begin
       for (j = 0; j < 4; j = j + 1) begin
-        ex[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? link : lpap;
+        pb = pat[hh ? 3 - j : 7 - j]; pe = eq8[j];
+        usesw = lover & ~pb;
 `ifdef PLANT_OVER
-        ov[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? (eq8[j] ? lpap : link) : sw1[8*j +: 8];      // bench-only fault: the 3-way choice swaps ink and paper on a match
+        takeink = pb & (~lover | ~pe);      // bench-only fault: the choice swaps ink and paper on a match
 `else
-        ov[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? (eq8[j] ? link : lpap) : sw1[8*j +: 8];
+        takeink = pb & (~lover | pe);
 `endif
+        lw[8*j +: 8] = usesw ? sw1[8*j +: 8] : takeink ? link : lpap;
       end
     end else begin
       for (j = 0; j < 8; j = j + 1) begin
-        ex[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? link[3:0] : lpap[3:0];
+        pb = pat[7 - j]; pe = eq4[j];
+        usesw = lover & ~pb;
 `ifdef PLANT_OVER
-        ov[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? (eq4[j] ? lpap[3:0] : link[3:0]) : sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4];
+        takeink = pb & (~lover | ~pe);
 `else
-        ov[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? (eq4[j] ? link[3:0] : lpap[3:0]) : sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4];
+        takeink = pb & (~lover | pe);
 `endif
+        lw[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = usesw ? sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] : takeink ? link[3:0] : lpap[3:0];
       end
     end
   end
-  wire [31:0] lw = lover ? ov : ex;
   // ---- the write choice
   wire gwr = is_gwb & k[0];
 `ifdef PLANT_GRAB16
