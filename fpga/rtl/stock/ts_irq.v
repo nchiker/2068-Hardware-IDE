@@ -18,7 +18,11 @@ module ts_irq (
 );
   reg req, straddle; reg [7:0] cnt;                 // the ticks counted since the request rose (the 256th clears it); straddle: set when it rises, cleared by the next instruction's first fetch
   wire set_point   = (ph == 3'd6) && (lt == 8'd223) && (line == 9'd261);
+`ifdef PLANT_SPD_IRQEND
+  wire skip = pause && straddle;                       // planted fault (bench only): a paused tick end - 1 (cnt 0) is not counted either
+`else
   wire skip = pause && straddle && cnt != 8'd0;     // a tick of the JS stall of the instruction in which the request rose (never tick end - 1: cnt is 0 only there)
+`endif
   always @(posedge clk) begin
     if (rst) begin req <= 1'b0; cnt <= 8'd0; straddle <= 1'b0; end
 `ifdef TRACE_BENCH

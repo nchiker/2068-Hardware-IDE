@@ -12,7 +12,7 @@ module ts_gateway (
   output [7:0] r_bank, output [3:0] r_door, output [15:0] r_ent,
   output [15:0] r_dma_n, output [23:0] r_dma_left, output [7:0] r_dma_err, output dma_busy, output dma_ghv, output [12:0] dma_gn,
   // F9 part 4b: the movers' SDRAM word jobs (to ts_board_mem), port A of the display RAM (to ts_machine), the flags the bench reads
-  output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask, input [31:0] d_q, input d_ok, input slot_want,
+  output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask, input [31:0] d_q, input d_ok, input slot_want, input [1:0] eff, input d_busy, output [1:0] d_mode,      // F10 (F-98): eff the CPU's speed at the go, d_busy and d_mode the movers' part of the SDRAM port's handshake above 1x
   output dp_use, output dp_we, output [13:0] dp_addr, output [7:0] dp_din, input [7:0] dp_q, output mv_late, output mv_bad
 );
   wire enter_ev, enter_b3, leave_err, stale_ev, hide_eff, cmd_on, in_door, s0_nz, s0_is1; wire [3:0] enter_which; wire [7:0] cmd_eff, cmd_o;
@@ -23,7 +23,7 @@ module ts_gateway (
   // F9 part 2: the DMA's front
   ts_dma u_dma (.clk(clk), .clr(rst || forget), .ph(ph), .tick(tick), .on(dma_on && gw_on), .sel(sel_o), .w(io_wr && io_addr == 8'h2F), .wd(io_wdata), .go(dma_go), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .is2F(io_addr == 8'h2F),
     .q(dma_q), .hit(dma_hit), .n_go(r_dma_n), .left_o(r_dma_left), .err_o(r_dma_err), .busy(dma_busy), .ghv(dma_ghv), .gn(dma_gn),
-    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(mv_late), .mv_bad(mv_bad));
+    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .fast(eff != 2'd0), .d_busy(d_busy), .d_mode(d_mode), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(mv_late), .mv_bad(mv_bad));
   ts_doors u_doors (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .ex_sd(ex_sd), .a(a), .f4(f4), .exrom(ff7),
     .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .st0(st0), .st1(st1),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),

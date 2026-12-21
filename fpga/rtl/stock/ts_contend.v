@@ -73,13 +73,21 @@ module ts_contend (
   assign cen = (cl && give) || (tick && end_stop);
   assign hold_run = stopping && dstop; assign wl_o = (stopping && !dstop) ? wl : 6'd0;
   // the DMA's window length hh = 8 * ceil((p0 + 4 gn) / 8) - p0 ticks; p0 = the phase of t0
+`ifdef PLANT_SPD_HH1X
+  wire [15:0] g4 = {1'b0, gn, 2'b00};                                      // planted fault (bench only): the 1x formula of the window at speed (t0's phase left out of the 8-tick grid)
+`else
   wire [15:0] g4 = {1'b0, gn, 2'b00} + {13'd0, ph};
+`endif
   wire [15:0] g8 = {g4[15:3] + {12'd0, |g4[2:0]}, 3'b000};
   wire [14:0] hh = g8[14:0] - {12'd0, ph};
 `ifdef PLANT_HOLD_NOPAUSE
   assign pause = 1'b0;                                                   // planted fault (bench only): the request is not paused (it ends one T-state per held T-state too early)
 `else
+`ifdef PLANT_SPD_PAUSEPH
+  assign pause = ((dma_go && ghv) || hs == 2'd1) && ph == 3'd6;           // planted fault (bench only): the request paused from phase-6 events only
+`else
   assign pause = (dma_go && ghv) || hs == 2'd1;
+`endif
 `endif
   wire [3:0] tl = (4'd15 >> eff);                                     // 2L - 1 ticks of tail: 15, 7, 3
   always @(posedge clk) begin

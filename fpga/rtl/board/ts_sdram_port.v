@@ -27,7 +27,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
   // F9 part 3 (F-83): the DMA's word jobs, in the CPU's two slots: d_rd for one tick at phase 0 (a word read), d_wr for one tick at phase 6 (a word write of d_wword under d_wmask); d_bank 0 (RAM) or 3 (added memory), d_addr the byte address (the lane bits are ignored: a word).
   // d_q holds the word of the last read from phase 5 on; d_ok says it arrived (cleared by d_rd). slot_want: a refresh or the second user is waiting for the slot: the DMA leaves out its read this T-state. Tie the d_* inputs 0: F8's port.
-  input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, output reg [31:0] d_q, output reg d_ok, output reg slot_want,
+  input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, output reg [31:0] d_q, output reg d_ok, output reg slot_want, input [1:0] d_mode, output reg d_busy,   // F10 (F-98) d_mode[0]: the go runs above 1x (d_q and d_ok follow the SDRAM side every tick, jobs go on any tick); d_mode[1]: a small piece, the refresh waits for it; d_busy: a DMA job is pending or in the engine
+
   input t_req, input t_we, input [20:0] t_addr, input [7:0] t_wdata, output reg t_done, output reg [7:0] t_q,
   output reg ready_m, output reg [31:0] cnt_rd, output reg [31:0] cnt_wr, output reg [31:0] cnt_ref, output reg [15:0] gap_max, output reg [15:0] late_cnt, input gap_clr,
   output dbg_rd_load, output dbg_slot, output dbg_slot_lost,
@@ -37,7 +38,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg [20:0] addr_m; reg [1:0] bank_m; reg [7:0] wd_m;                // the job's fields as ready-made machine-domain registers (F-62): bank, then row [20:10], column [9:2], lane [1:0]
   reg [20:0] ta_m; reg [7:0] tw_m; reg tw_we;
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
-  reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0; reg dwant_sd;
+  reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0, drd_tog = 1'b0; reg dwant_sd;
   reg [7:0] ram_r; reg fast_m = 1'b0, f4_m = 1'b0;                                       // F10: ram_r the registered byte (1x and 2x); fast_m: above 1x, f4_m: 4x (machine-domain registers of eff)
   reg [7:0] rd_q; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
@@ -47,8 +48,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     addr_m <= w2_wr ? w2_addr : ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
     bank_m <= w2_wr ? 2'd2 : ext_m3 ? 2'd3 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;   // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd;
-    if (ph == 3'd5) begin d_q <= drd_q; d_ok <= drd_ok; end
-    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff == 2'd2;
+    if (ph == 3'd5 || d_mode[0]) begin d_q <= drd_q; d_ok <= d_mode[0] ? drd_tog : drd_ok; end    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff == 2'd2;
     `ifdef PLANT_SPD_SLOT1X
     slot_m <= (ph == 3'd1);                                                // planted fault (bench only): refresh on the 1x slot at speed
 `else
@@ -76,12 +76,18 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
   reg [2:0] own = 3'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write
   wire idle, ref_due, rvalid; wire [31:0] rdata;
+  always @(posedge clk_mach) d_busy <= d_pend;      // F10 (F-98): the machine side's copy (a registered path, as every one between the clocks)
   wire t_pending = (treq_tog != t_seen);
   reg f4_s = 1'b0;                                          // 4x, seen by the SDRAM side
   wire fgo = (TOP >= 2) && f4_s && rq_rd && !rd_d;                       // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m
   wire cpu_go = (c_pend || fgo) && idle;
   wire dma_go = !c_pend && !fgo && d_pend && idle;
-  wire slot_go = !c_pend && !fgo && !d_pend && s_pend && idle && (ref_due || t_pending);
+  reg dmode_s = 1'b0; always @(posedge clk_sd) dmode_s <= d_mode[1];                       // F10 (F-98): a small piece above 1x defers the refresh until it ends (under 40 ticks, far inside F-46's margin)
+`ifdef PLANT_SPD_REFDEF
+  wire slot_go = !c_pend && !fgo && !d_pend && s_pend && idle && (ref_due || t_pending);        // planted fault (bench only): the refresh is not deferred for a short piece
+`else
+  wire slot_go = !c_pend && !fgo && !d_pend && !dmode_s && s_pend && idle && (ref_due || t_pending);
+`endif
   wire go = cpu_go || dma_go || slot_go;
   wire do_ref = slot_go && ref_due;
   wire do_t = slot_go && !ref_due;
@@ -111,7 +117,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       end
       if (rvalid) begin
         if (own == 3'd0) begin rd_q <= rdata[8 * c_addr[1:0] +: 8]; rd_ok <= 1'b1; end
-        if (own == 3'd5) begin drd_q <= rdata; drd_ok <= 1'b1; end
+        if (own == 3'd5) begin drd_q <= rdata; drd_ok <= 1'b1; drd_tog <= ~drd_tog; end
         if (own == 3'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
       end
     end

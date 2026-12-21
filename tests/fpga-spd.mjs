@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['fit', 'speed', 'ticks', 'hdl-ticks', 'cyc1', 'regs1', 'core-2x', 'core-4x', 'top1', 'slow', 'dma'];
+const PARTS = ['fit', 'speed', 'ticks', 'hdl-ticks', 'cyc1', 'regs1', 'core-2x', 'core-4x', 'top1', 'slow', 'dma', 'core-1x'];
 const part = process.argv[2], GROUP = process.argv[3] ?? 'all';
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-spd.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -153,9 +153,9 @@ if (part === 'top1') {
   if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
   console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
 }
-if (part === 'core-2x' || part === 'core-4x') {
+if (part === 'core-2x' || part === 'core-4x' || part === 'core-1x') {
   // part 4: the machine at 2x or 4x (the bench's --speed N: the ceiling input, the setting starting there) against the JS machine's version 2 trace at that speed
-  const N = part === 'core-2x' ? 2 : 4;
+  const N = part === 'core-1x' ? 1 : part === 'core-2x' ? 2 : 4;
   const fs = await import('node:fs'), { spawnSync } = await import('node:child_process');
   const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
   const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
@@ -166,7 +166,7 @@ if (part === 'core-2x' || part === 'core-4x') {
   const bench = await buildBoardMachine({ ram: 'sdram' });
   // groups (each unit stays near 30 s warm): 'a' the stock and F10 programs, 'b' the F9 fit's programs (doors at T1, the command bank, mapped chunks), 'plants' the planted faults
   const G = process.argv[3] ?? 'a';
-  const SC = (process.env.F10_SC ?? (G === 'a' ? 'boot:2,int-mix:2,contend:2,f10-loop:2,f10-pic:2,f10-refresh:2,f10-exrom:2,f10-bank3:2,f10-drop:2,f10-sweep:2' : G === 'b' ? 'f9-regs:2,f9-cmd:2,f9-contend:2,f9-door16:2,f9-tape0:2,f9-slot5:2' : G === 'slow' ? 'f9-door:newdoor:70,' + (N === 4 ? 'f9-door:tapec:80,' : '') + 'f9-door:beep:70,f9-door:pause:70,f9-door:delete:60,f9-door:save:90,f10-regs1:4' : G === 'b2' ? 'f9-door:put-b2:70' : G === 'long' ? 'boot:20,boot-leap:20' : '')).split(',').filter(Boolean).map((x) => { const k = x.lastIndexOf(':'); return [x.slice(0, k), x.slice(k + 1)]; });
+  const SC = (process.env.F10_SC ?? (G === 'a' ? 'boot:2,int-mix:2,contend:2,f10-loop:2,f10-pic:2,f10-refresh:2,f10-exrom:2,f10-bank3:2,f10-drop:2,f10-sweep:2' : G === 'b' ? 'f9-regs:2,f9-cmd:2,f9-contend:2,f9-door16:2,f9-tape0:2,f9-slot5:2' : G === 'dma' ? 'f9-mv-a:4,f9-mv-b:4,f9-mv-big:4,f9-mv-ovl:4,f9-mv-fill:4,f9-mv-cross:4,f9-dma-go:4,f9-dma-int:12,f9-dma-int2:12,f9-mv-sweep:30,f9-mv-disp:8,f9-mv-rb:3,f9-mv-short:3,f9-mv-ref:2,f9-dma-end:6' : G === 'fill' ? 'gw-door:fill:70,gw-door:fill-shown:70' : G === 'slow' ? 'f10-tape:4,f9-door:newdoor:70,' + (N === 4 ? 'f9-door:tapec:80,' : '') + 'f9-door:beep:70,f9-door:pause:70,f9-door:delete:60,f9-door:save:90,f10-regs1:4' : G === 'b2' ? 'f9-door:put-b2:70' : G === 'long' ? 'boot:20,boot-leap:20' : '')).split(',').filter(Boolean).map((x) => { const k = x.lastIndexOf(':'); return [x.slice(0, k), x.slice(k + 1)]; });
   for (const [sc, frames] of SC) {
     const jsn = sc.replace(/-b2$/, ''), b2s = sc.endsWith('-b2'), js = traceCached(jsn + '@' + N, +frames, { stops: 'after', ticks: true }), hdl = RUN + sc;
     const rp = sc === 'contend' ? ['--replay', 'int'] : [];      // contend holds the request for 60,000 T (the JS irqHold): the HDL's counts 256 ticks, so its INT rows are replayed there
@@ -174,6 +174,8 @@ if (part === 'core-2x' || part === 'core-4x') {
     if (b.status !== 0) { fail(sc + ': the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-400)); continue; }
     const rf = /REFRESH gap_max (\d+) late_cnt (\d+) nref (\d+)/.exec(b.stdout);
     if (b2s) { const pf = /PATFQ hits (\d+) fq (\d+)/.exec(b.stdout); console.log(sc + ' at ' + N + 'x: patched-place reads ' + (pf && pf[1]) + ', of them from the late 4x byte ' + (pf && pf[2])); if (!pf || +pf[1] === 0 || +pf[2] === 0) fail(sc + ': the doors patch was not read from the SDRAM at 4x (coverage counters ' + (pf ? pf[1] + '/' + pf[2] : 'missing') + ')'); }
+    { const pt = /PATTAG (\d+)/.exec(b.stdout); if (pt) console.log(sc + ' at ' + N + 'x: PATTAG ' + pt[1] + ' ticks where a slow-door tag and the door\'s patch coincide'); if (pt && +pt[1] === 0 && (process.env.F10_TAGPAT_REQ ?? '').split(',').includes(sc)) fail(sc + ': PATTAG is 0 (PLANT_SPD_TAGPAT cannot be seen here)'); }
+    if (/^f9-(mv|dma)/.test(sc)) { const mv = /MVFLAGS late (\d+) bad (\d+)/.exec(b.stdout); console.log(sc + ' at ' + N + 'x: MVFLAGS ' + (mv ? 'late ' + mv[1] + ' bad ' + mv[2] : 'missing')); if (!mv || +mv[1] !== 0 || +mv[2] !== 0) fail(sc + ' at ' + N + 'x: MVFLAGS late/bad are not 0'); }
     if (!rf) fail(sc + ': the bench printed no REFRESH line'); else { console.log(sc + ' at ' + N + 'x: REFRESH gap_max ' + rf[1] + ' late_cnt ' + rf[2] + ' nref ' + rf[3]); if (+rf[1] >= 1757) fail(sc + ' at ' + N + 'x: gap_max ' + rf[1] + ' is not under 1,757 (F-46)'); if (+rf[2] !== 0) fail(sc + ' at ' + N + 'x: late_cnt ' + rf[2] + ' is not 0'); }
     const r = compare(js.prefix, hdl); console.log(sc + ' at ' + N + 'x: ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail(sc + ' at ' + N + 'x does not match the JS:\n' + r.text.split('\n').slice(0, 25).join('\n'));
   }
@@ -181,13 +183,16 @@ if (part === 'core-2x' || part === 'core-4x') {
   const PLANTS = N === 2 ? [['PLANT_SPD_WNOP', 'contend', 'w = 8d: the start phase p not subtracted (kind stop)'], ['PLANT_SPD_IRQPH', 'f10-loop', 'ts_irq counting phase-6 events, not ticks (kind int)']]
     : [['PLANT_SPD_T2READ', 'f10-loop', 'the fast read started at T2 (kind din: the stale byte)'], ['PLANT_SPD_SLOT1X', 'f10-refresh', 'refresh on the 1x slot at speed (kind din or a late count)'], ['PLANT_SPD_FQPAT', 'f9-door:put-b2', "the 4x late byte ignores the doors' patch (kind din)", 70]];
   // part 5: the slow door, $08 and the 1x entry ((f9-door:tapec runs at 4x only: at 2x the compare ends at a known stop K1, a BIT n,(HL) after a WZ carry, 25 percent in); the plants of the brief that the benches can reach: the tape's two are left to the tape bench, the $08 read of eff needs a program in the tagged range)
-  const SLOWP = [['PLANT_SPD_TAG435', 'f9-door:beep', 'the tagged RET at $0435 left out of the range (kind stop)', 70], ['PLANT_SPD_NOAL', 'f9-door:beep', 'no 1x-entry alignment (kind stop)', 70], ['PLANT_SPD_08R3', 'f10-drop', '$08 acts from R3 (kind stop)', 2], ['PLANT_SPD_STARTLATE', 'f9-door:newdoor', "the start-up door's setting registered, one tick late (kind stop)", 70]]      // PLANT_SPD_TAGPAT (ts_machine.v) is defined but not listed: no scenario here fetches a patched place inside a tag range (fpga/stuck/F10-4.md);
-  for (const [pl, sc, what, fr = 2] of (G === 'slowplants' ? SLOWP : PLANTS.filter((p) => (G === 'b2') === (p[0] === 'PLANT_SPD_FQPAT')))) {
-    if (process.env.F10_SC || (G !== 'plants' && G !== 'b2' && G !== 'slowplants')) break;
+  const SLOWP = [['PLANT_SPD_TAG435', 'f9-door:beep', 'the tagged RET at $0435 left out of the range (kind stop)', 70], ['PLANT_SPD_NOAL', 'f9-door:beep', 'no 1x-entry alignment (kind stop)', 70], ['PLANT_SPD_08R3', 'f10-drop', '$08 acts from R3 (kind stop)', 2], ['PLANT_SPD_TAPE1X', 'f10-tape', 'the tape does not force 1x (kind stop)', 4], ['PLANT_SPD_STARTLATE', 'f9-door:newdoor', "the start-up door's setting registered, one tick late (kind stop)", 70]]      // PLANT_SPD_TAGPAT (ts_machine.v) is defined, never listed: the one scenario try of F-161 item 5 (gw-tape, the tape door's JP $0068 with door 5 open, 4x) did not find it (fpga/stuck/F10-4.md);
+  // part 6: the DMA at speed
+  // PLANT_SPD_REFDEF (ts_sdram_port.v and ts_dma_mv.v) is defined, never listed: f9-mv-a, f9-mv-short and f9-mv-ref (the same short go moved against the refresh) at 4x show no late count with it (fpga/stuck/F10-4.md)
+  const DMAP = [['PLANT_SPD_HH1X', 'f9-mv-rb', 'h by the 1x formula (kind stop)', 3], ['PLANT_SPD_PAUSEPH', 'f9-dma-int', 'the pause from phase-6 events (kind int)', 12], ...(N === 4 ? [['PLANT_SPD_D24', 'f9-mv-rb', 'D = 24 above 1x (kind din: the read-back; at 2x the CPU is slower than the late byte, 4x only)', 3]] : []), ['PLANT_SPD_IRQEND', 'f9-dma-end', 'a paused tick end - 1 not counted by ts_irq (kind int)', 6]];
+  for (const [pl, sc, what, fr = 2] of (G === 'dmaplants1' ? DMAP.filter((p) => p[0] === 'PLANT_SPD_IRQEND') : G === 'dmaplants' ? DMAP : G === 'slowplants' ? SLOWP : PLANTS.filter((p) => (G === 'b2') === (p[0] === 'PLANT_SPD_FQPAT')))) {
+    if (process.env.F10_SC || (G !== 'plants' && G !== 'b2' && G !== 'slowplants' && G !== 'dmaplants' && G !== 'dmaplants1')) break;
     const pb = await buildBoardMachine({ ram: 'sdram', plant: pl }), js = traceCached(sc.replace(/-b2$/, '') + '@' + N, fr, { stops: 'after', ticks: true }), ph = RUN + pl.toLowerCase(), b2s = sc.endsWith('-b2');
     const q = spawnSync(pb.exe, [js.prefix, ph, ...(sc === 'contend' ? ['--replay', 'int'] : []), '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', ...(sc === 'boot-leap' ? ['--map', 3, '--bank2', leapImg] : b2s ? ['--map', 1, '--banks', 5, '--bank2', b2h, '--mem', 1, '--dma', 1] : ['--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1]), '--speed', N], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
-    let found = q.status !== 0, how = 'the bench refused it (exit ' + q.status + ')';
-    if (!found) { const rf = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(q.stdout); const r = compare(js.prefix, ph); if (exitCodeOf(r) !== 0) { found = true; how = 'kind ' + (r.kind ?? '?') + ' at row ' + r.row; } else if (rf && (+rf[2] > 0 || +rf[1] >= 1757)) { found = true; how = 'late_cnt ' + rf[2] + ', gap_max ' + rf[1]; } }
+    let found = q.status !== 0, how = 'the bench refused it (exit ' + q.status + ')'; if (process.env.F10_PLV) console.log((q.stdout.match(/(REFRESH|MVFLAGS).*/g) ?? []).join(' | '));
+    if (!found) { const rf = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(q.stdout); const r = compare(js.prefix, ph); if (exitCodeOf(r) !== 0) { found = true; how = 'kind ' + (r.kind ?? '?') + ' at row ' + r.row; } else if (rf && (+rf[2] > 0 || +rf[1] >= 1757)) { found = true; how = 'late_cnt ' + rf[2] + ', gap_max ' + rf[1]; } else { const mf = /MVFLAGS late (\d+) bad (\d+)/.exec(q.stdout); if (mf && (+mf[1] > 0 || +mf[2] > 0)) { found = true; how = 'MVFLAGS late ' + mf[1] + ' bad ' + mf[2]; } } }
     console.log('planted ' + pl + ' (' + what + ') at ' + N + 'x on ' + sc + ': ' + (found ? 'found, ' + how : 'NOT FOUND')); if (!found) fail('planted ' + pl + ' not found');
   }
   if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }

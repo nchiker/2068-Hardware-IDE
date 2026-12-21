@@ -17,9 +17,11 @@ export function f9Setup(name, H) {
   if (name === 'f9-banks') return banksProgram(m, H);
   const slotM = /^f9-slot([0-7])$/.exec(name);
   const at = slotM && +slotM[1] === 4 ? 0xE000 : 0x8000;
+  if (name === 'f9-mv-rb') return mvReadBack(m, H);
   if (name.startsWith('f9-mv-')) return mvSetup(name, m, H);
   if (name === 'f9-dma-int' || name === 'f9-dma-int2') return dmaIntProgram(m, H, name);
   if (name === 'f9-dma-go') return dmaGoProgram(m, H);
+  if (name === 'f9-dma-end') return dmaEndProgram(m, H);
   if (name === 'f9-dma-regs') return dmaRegsProgram(m, H);
   if (name === 'f9-door16' || name === 'f9-tape0') return doorProgram(m, name, H);
   let items = slotM ? slotItems(+slotM[1], H) : name === 'f9-regs' ? regsItems(H) : name === 'f9-cmd' ? cmdItems(H) : name === 'f9-contend' ? contendItems(H) : null;
@@ -284,6 +286,22 @@ function mvSmall(m, H, place1) {
   else { ents(0, PAT, 1, 0x40000); ents(1, P1S, 1, 0x50000); e2.push(dsc(1, 0x40000, 0, 0xB000, 5760), dsc(1, 0x50000, 0, 0xC800, 5760)); }
   return mvProgram(m, H, e1, e2, [[PAT, pat(0x200)]]);
 }
+// f9-mv-short (F10 part 6): 250 short gos from the SDRAM to the display file (unaligned, 1 to 15 bytes: the refresh is deferred inside such a piece)
+function mvShort(m, H) {
+  const PAT = 0xA000, LENS = [1, 2, 3, 5, 9, 15], e1 = [];
+  for (let i = 0; i < 250; i++) e1.push(dsc(0, PAT + (i * 5) % 64 + 1, 0, 0x4100 + i * 9 + (i % 3), LENS[i % 6]));
+  return mvProgram(m, H, e1, [], [[PAT, pat(0x200)]], 0x8000, 0x8800);
+}
+// f9-mv-ref (F10 part 6): the same short go (3 bytes, SDRAM to SDRAM, unaligned) 200 times, the loop 481 T-states long: the refresh comes every 160 ticks (80 T-states at 4x, 40 at 2x, 20 at 1x), so the go moves
+// L ticks against it each turn (80, 40 or 20 turns for a whole round): over the rounds the refresh falls before, inside and after the go's jobs.
+function mvRef(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H), TAB = 0x8800;
+  const goCode = [Z.ldHL(TAB), ...setReg(0xF2, 0), ...sel(0xF3), Z.ldBn(12), Z.ldCn(0x2F), [0xED, 0xB3], ...sel(0xF1), ...wr(1)];
+  const items = [[0x1E, 200], 'loop:', ...goCode, ...exactDelay(481 - 378 - 16, 'dl1'), [0x1D], { jr: 'nz', to: 'loop' }, 'idle:', { jp: 'idle' }];
+  const { bytes } = assemble(0x8000, items); if (bytes.length > 0x700) throw new Error('mv ref ' + bytes.length);
+  poke(m, 0x8000, bytes); poke(m, TAB, dsc(0, 0xA001, 0, 0xB001, 3)); poke(m, 0xA000, pat(0x20)); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
 function mvBig(m, H) {
   const S = 0x8800, e1 = [dsc(0, S + 1, 1, 0x40002, 4096), dsc(1, 0x40002, 1, 0x50003, 4096), dsc(1, 0x50003, 0, 0xB802, 4096), dsc(1, 0x40002, 0, 0xC900, 4096), dsc(0, S, 0, 0xE800, 4096)];
   const e2 = [dsc(0, S + 3, 0, 0xA001, 6000), dsc(0, S, 1, 0x60000, 6000), dsc(1, 0x60000, 0, 0xD000, 6000)];
@@ -347,10 +365,40 @@ function mvDisp(m, H) {
   poke(m, 0x8000, bytes); poke(m, SCR, img); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }
+// f9-mv-rb (F10 part 6): the next instruction reading the last display byte back. Gos of 1, 2, 3 and 5 bytes into the display file ($4000 on, unaligned source and target), each led by fillers of 0, 6, 7 and 13 T-states (none touches HL)
+// so that t0 sits at every phase the speed's grid allows; right after the OUT an LD A,(HL) of the last byte and a store to $B000 on: the byte must be the new one (the display byte lands by then).
+function mvReadBack(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H), PAT = 0xA000, FILL = [[], [[0x03]], [[0x3E, 0]], [[0x3E, 0], [0x03]]];
+  const items = []; let idx = 0;
+  for (const n of [1, 2, 3, 5]) for (let v = 0; v < 4; v++, idx++) {
+    const sa = (n + v) % 4, ta = (n * 3 + v + 1) % 4, tg = 0x4100 + idx * 16 + ta;
+    items.push(...setReg(0xF2, 0), ...sel(0xF3), ...dsc(0, PAT + sa + idx * 8, 0, tg, n).flatMap((b) => wr(b)), Z.ldHL(tg + n - 1), ...sel(0xF1), ...FILL[v], ...wr(1), [0x7E], [0x32, idx, 0xB0]);
+  }
+  items.push('idle:', { jp: 'idle' });
+  const { bytes } = assemble(0x8000, items); if (bytes.length > 0x800) throw new Error('mv rb ' + bytes.length);
+  poke(m, 0x8000, bytes); poke(m, PAT, pat(0x200)); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
+// f9-dma-end (F10 part 6): 700-byte gos (DI, go, k NOPs, EI, 2 NOPs) in nine blocks of k = 28 to 36, the whole loop over and over: the frame end falls inside a hold in most frames, the request is paused for the hold
+// and ends 255 or 256 ticks after it; the NOPs before the EI put the boundary that can accept the request at the tick the request ends (the instruction after the OUT starts at requestUntil, F10 brief 2.3).
+function dmaEndProgram(m, H) {
+  const { Z, assemble, poke, setState } = H, { sel, wr, setReg } = kit(H), le3 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
+  const items = [...setReg(0xF2, 0), ...sel(0xF3)]; for (const b of [0, ...le3(0xC000), 0, ...le3(0xE000), ...le3(700), 0]) items.push(...wr(b));
+  items.push('loop:');
+  for (let k = 28; k <= 36; k++) items.push(Z.di, ...setReg(0xF1, 1), ...Array(k).fill(Z.nop), Z.ei, Z.nop, Z.nop);
+  items.push({ jp: 'loop' });
+  const { bytes } = assemble(0x8000, items); if (bytes.length > 0x700) throw new Error('dma end ' + bytes.length);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+
 export function mvSetup(name, m, H) {
   if (name === 'f9-mv-a') return mvSmall(m, H, false);
   if (name === 'f9-mv-b') return mvSmall(m, H, true);
   if (name === 'f9-mv-big') return mvBig(m, H);
+  if (name === 'f9-mv-ref') return mvRef(m, H);
+  if (name === 'f9-mv-short') return mvShort(m, H);
   if (name === 'f9-mv-ovl') return mvOvl(m, H);
   if (name === 'f9-mv-fill') return mvFill(m, H);
   if (name === 'f9-mv-disp') return mvDisp(m, H);

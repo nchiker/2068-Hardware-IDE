@@ -12,6 +12,7 @@ module ts_dma_mv (
   input go_t,                                             // one tick: phase 0 of R2 of a go (the time origin t0)
   input cap_t, input cap_s, input [24:0] sum,             // the front's adder: target + length valid while cap_t, source + length while cap_s
   input start, input newt, input [12:0] n, input abort,   // start: one tick, the piece of n bytes (1..4096); newt: a new transfer (the counters are loaded from the descriptor)
+  input fast, input d_busy, output [1:0] d_mode,         // F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
   output busy, output reg late, output reg bad,           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
   output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask,
@@ -23,9 +24,18 @@ module ts_dma_mv (
 `else
   localparam [14:0] D_LOAD = 15'd23;                      // due after the go's tick: 23 at clock 1, 0 at clock 24 = D
 `endif
+`ifdef PLANT_SPD_D24
+  localparam [14:0] D_FAST = 15'd23;                     // planted fault (bench only): D = 24 above 1x (the display bytes land 16 ticks late)
+`else
+  localparam [14:0] D_FAST = 15'd7; 
+`endif
+ //                      // F10 (F-98): above 1x a display byte lands at t0 + 8 + 4k (JS's time, F-92 (6)); 1x keeps D = 24 (D-F9-3)
   localparam [1:0] S_IDLE = 2'd0, S_PRE = 2'd1, S_INIT = 2'd2, S_RUN = 2'd3;
   reg [1:0] st; reg down, dpre;
   reg [20:0] sa, ta, ssum, tsum; reg [12:0] nb; reg [14:0] due; reg [18:0] ra, wad, wqad;
+  reg sf, smp, rseen0, pre_rd, aok, aok_v; reg [1:0] jw, oc;                     // F10: sf the go ran above 1x; smp: the piece is under 16 bytes (the refresh waits); rseen0: the read in flight has been seen not ready; jw: ticks since the last job was issued
+  assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};
+  wire jfree = sf && jw == 2'd0 && !d_busy;
   reg [31:0] cw, nw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
   wire fill = sp == 8'd4, s0 = sp == 8'd0, s1 = sp == 8'd1, t1 = tp == 8'd1;
   wire [31:0] ow = {l3, l2, l1, l0};
@@ -50,14 +60,31 @@ module ts_dma_mv (
   // ---- SDRAM source words: read ahead while bytes remain beyond the word in hand
   wire [2:0] lanes_left = down ? {1'b0, sl} + 3'd1 : 3'd4 - {1'b0, sl};
   wire more_w = !cwv ? (nb != 13'd0) : (nb[12:3] != 10'd0 || nb[2:0] > lanes_left);
-  wire pace_skip = slot_want && nrd[1] && !tdisp;         // a read is left out for the refresh or the tape, except the first two and while display bytes are paced
-  wire rd_now = tick && ph == 3'd0 && run && !fill && sp[7:1] == 7'd0 && !rinfl && !nwf && more_w && !pace_skip;
-  assign d_rd = rd_now;
-  wire wr_now = tick && ph == 3'd6 && wqf;
+`ifdef PLANT_SPD_REFDEF
+  wire pace_skip = slot_want && nrd[1] && !tdisp;                  // planted fault (bench only): a short piece gives way to the refresh as at 1x
+`else
+  wire pace_skip = slot_want && nrd[1] && !tdisp && !(sf && smp); 
+`endif
+ //        // a read is left out for the refresh or the tape, except the first two and while display bytes are paced
+  // F10 (F-98): above 1x the first word is read in the start tick itself (t0 + 1): its address from the descriptor (a new transfer) or from the counters (a piece that goes on)
+  wire down_i = !newt && down;
+  wire [20:0] sa_i = newt ? source : sa;
+  wire [18:0] ra_i = (s0 && !sa_i[15] && !down_i) ? 19'h2000 : sa_i[20:2];
+  wire first_rd = tick && start && st == S_IDLE && sf && !(newt && down_c) && !fill && sp[7:1] == 7'd0 && n != 13'd0 && !abort;
+  wire arr_s = sf && aok_v && (d_ok != aok);                    // above 1x a word arrives as a toggle of d_ok (the port, F-98); up to two reads are in flight
+  wire [3:0] bA = (nrd == 2'd1) ? (down ? {2'b00, sa[1:0]} + 4'd1 : 4'd4 - {2'b00, sa[1:0]}) : 4'd4;   // above 1x: the bytes the word in flight carries (the first word is partial)
+  wire more2 = nb > {9'd0, bA};                                                                   // a second word is needed past the one in flight
+  wire rd_c = run && !fill && sp[7:1] == 7'd0 && (sf ? (oc == 2'd0 ? more_w : (oc == 2'd1 && !cwv && !nwf && more2)) : (!rinfl && more_w)) && !nwf && !pace_skip;
+  wire wr_ready = (wqf || owf) && !rinfl;                   // above 1x: a word to write (a write goes first: one job at a time, never a read and a write in one tick)
+  wire rd_now = tick && (sf ? (jfree && !wr_ready) : ph == 3'd0) && rd_c;
+  assign d_rd = rd_now || first_rd;
+  wire wr_now = tick && (sf ? (wr_ready && jfree) : (wqf && ph == 3'd6));
+  wire wsrc_ow = sf && !wqf;                              // above 1x a word that is complete goes to the port straight from `ow`, not through `wq`
   assign d_wr = wr_now;
+  wire [18:0] wa_sel = wsrc_ow ? wad : wqad, ra_sel = first_rd ? ra_i : ra;
   assign d_bank = wr_now ? (t1 ? 2'd3 : 2'd0) : (s1 ? 2'd3 : 2'd0);
-  assign d_addr = wr_now ? (t1 ? {wqad, 2'b00} : {6'd0, wqad[12:0], 2'b00}) : (s1 ? {ra, 2'b00} : {6'd0, ra[12:0], 2'b00});
-  assign d_wword = wq; assign d_wmask = wm;
+  assign d_addr = wr_now ? (t1 ? {wa_sel, 2'b00} : {6'd0, wa_sel[12:0], 2'b00}) : (s1 ? {ra_sel, 2'b00} : {6'd0, ra_sel[12:0], 2'b00});
+  assign d_wword = wsrc_ow ? ow : wq; assign d_wmask = wsrc_ow ? om : wm;
   // ---- port A of the display RAM
   wire dwrite = cs && tdisp;
   assign dp_use = dwrite || issue_d;
@@ -68,19 +95,23 @@ module ts_dma_mv (
   wire last_b = nb == 13'd1;
   always @(posedge clk) if (clr) begin
     st <= S_IDLE; down <= 1'b0; dpre <= 1'b0; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; wm <= 4'd0; nb <= 13'd0; due <= 15'd0; late <= 1'b0; bad <= 1'b0; nrd <= 2'd0;
+    sf <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0;
     sa <= 21'd0; ta <= 21'd0; ssum <= 21'd0; tsum <= 21'd0; ra <= 19'd0; wad <= 19'd0; wqad <= 19'd0; cw <= 32'd0; nw <= 32'd0; wq <= 32'd0; l0 <= 8'd0; l1 <= 8'd0; l2 <= 8'd0; l3 <= 8'd0;
   end else if (tick) begin
     // the time origin and the clock count to the next display byte
-    if (go_t) due <= D_LOAD;
+    if (jw != 2'd0) jw <= jw - 2'd1;
+    if (go_t) begin due <= fast ? D_FAST : D_LOAD; sf <= fast; end
     else if (cs) due <= due + 15'd3;
     else if (due != 15'd0) due <= due - 15'd1;
     if (cap_t) tsum <= sum[20:0];
     if (cap_s) ssum <= sum[20:0];
-    if (abort) begin st <= S_IDLE; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nb <= 13'd0; end
+    if (abort) begin st <= S_IDLE; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nb <= 13'd0; oc <= 2'd0; end
     else case (st)
       S_IDLE: if (start) begin
-        nb <= n; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nrd <= 2'd0; st <= S_PRE;
+        nb <= n; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nrd <= 2'd0; smp <= n < 13'd16; st <= (sf && !(newt && down_c)) ? S_INIT : S_PRE;
         dpre <= newt && down_c;
+        aok_v <= 1'b0; oc <= first_rd ? 2'd1 : 2'd0;
+        if (first_rd) begin rinfl <= 1'b1; rseen0 <= 1'b0; ra <= ra_i + (down_i ? 19'h7FFFF : 19'd1); jw <= 2'd1; nrd <= 2'd1; pre_rd <= 1'b1; end
 `ifdef PLANT_DMA_NODOWN
         if (newt) begin down <= 1'b0; sa <= source; ta <= target; end            // planted fault (bench only): an overlapping copy upwards always runs from the bottom
 `else
@@ -92,13 +123,19 @@ module ts_dma_mv (
         st <= S_INIT;
       end
       S_INIT: begin
-        ra <= (s0 && !sa[15] && !down) ? 19'h2000 : sa[20:2];                      // place 0 from the display file: the first SDRAM word is $8000
+        if (!pre_rd) ra <= (s0 && !sa[15] && !down) ? 19'h2000 : sa[20:2];        // place 0 from the display file: the first SDRAM word is $8000 (above 1x the first read was issued in the start tick: ra is already the next word)
+        pre_rd <= 1'b0;
         st <= S_RUN;
       end
       default: begin
         // the word that was read arrives in phase 6 of its T-state
-        if (rinfl && ph == 3'd6) begin nw <= d_q; nwf <= 1'b1; rinfl <= 1'b0; if (!d_ok) bad <= 1'b1; end
-        if (rd_now) begin rinfl <= 1'b1; ra <= ra + dlt[18:0]; if (nrd != 2'd3) nrd <= nrd + 2'd1; end
+        if (sf && !aok_v) begin aok <= d_ok; aok_v <= 1'b1; end
+        if (sf ? arr_s : (rinfl && ph == 3'd6)) begin
+          if (sf && !cwv && !nwf) begin cw <= d_q; cwv <= 1'b1; end else begin nw <= d_q; nwf <= 1'b1; end      // above 1x a word that finds `cw` empty goes straight into it
+          if (sf) begin aok <= d_ok; oc <= oc - 2'd1 + (rd_now ? 2'd1 : 2'd0); rinfl <= (oc > 2'd1) || rd_now; end else begin rinfl <= 1'b0; if (!d_ok) bad <= 1'b1; end
+        end
+        if (rinfl && !d_ok) rseen0 <= 1'b1;
+        if (rd_now) begin rinfl <= 1'b1; rseen0 <= 1'b0; if (sf && !arr_s) oc <= oc + 2'd1; ra <= ra + dlt[18:0]; jw <= 2'd1; if (nrd != 2'd3) nrd <= nrd + 2'd1; end
         if (!cwv && nwf) begin cw <= nw; cwv <= 1'b1; nwf <= 1'b0; end
         if (issue_d) begin dv <= 1'b1; sa <= sa + dlt; end
         if (cs) begin
@@ -114,8 +151,8 @@ module ts_dma_mv (
             if (down ? tl == 2'd0 : tl == 2'd3) owf <= 1'b1; else if (last_b) owf <= 1'b1;
           end
         end
-        if (owf && !wqf) begin wq <= ow; wm <= om; wqad <= wad; wqf <= 1'b1; owf <= 1'b0; om <= 4'd0; end
-        if (wr_now) wqf <= 1'b0;
+        if (owf && !wqf && !(wr_now && wsrc_ow)) begin wq <= ow; wm <= om; wqad <= wad; wqf <= 1'b1; owf <= 1'b0; om <= 4'd0; end
+        if (wr_now) begin if (wsrc_ow) begin owf <= 1'b0; om <= 4'd0; end else wqf <= 1'b0; jw <= 2'd1; end
         if (nb == 13'd0 && !owf && !wqf && !dv) st <= S_IDLE;
         if (run && tdisp && nb != 13'd0 && due == 15'd0 && !cs) late <= 1'b1;
       end
