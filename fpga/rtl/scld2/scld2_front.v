@@ -2,7 +2,10 @@
 // command, $53 window select, $54/$55 window record index and data, $56/$57 answer index and byte, $58/$59 the stock view's left and top. JS semantics (core/scld2.js 1082-1198), the waits of waitFree, a CPU
 // port with a hold: an access is performed in the clock cpu_req is high and cpu_ack is high; cpu_wait is high while it is held. At the command write (clock c0) the front gives `start`; next clock `go`
 // with the set (romset, the set the command uses, latched at the command write) and window (eng_win) the command uses latched. Parameters (2 sets x 32 bytes) and window records (8 x 16 bytes) are arrays with a synchronous write and asynchronous reads.
-module scld2_front (
+// M4-3 (fpga/ENGINE2_M4_BRIEF.md 3.2, F-122): the answer grows to 16 bytes (byte writes ans_bwe/ans_bidx/ans_bd beside the five-byte ans_we), its length alen (an accepted $80/$81/$82 sets it to 3/11/9 and aindex to 0),
+// the status bit full ($52 read: {busy, full, 5'b0, refused}; st_full/st_refused from the engine, cleared by any $52 write) and the command codes 10, 11 and the questions $80-$82 (cmd 12-14). VALID is the set of
+// command numbers whose program exists (bit n = command n): a command outside it stays refused, so the bench widens it kind by kind; the engine top's default is the complete set.
+module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   input clk, input rst,
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
   output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
@@ -12,6 +15,8 @@ module scld2_front (
   output [7:0] view_left, output [7:0] view_top,
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, output [7:0] w_q, input w_we, input [7:0] w_wd,
   input ans_clr, input ans_we, input [39:0] ans,
+  input ans_bwe, input [3:0] ans_bidx, input [7:0] ans_bd,    // one answer byte a clock (0 in the old engine)
+  input st_full, input st_refused,                             // the status bits an engine act sets (command 3)
   input busy, input run,
   output clr_pace,
   input r_hold,            // the record RAM's clear is running (the machine): commands and $55 wait as in the window sweep; 0 in the bench
@@ -20,12 +25,11 @@ module scld2_front (
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
-  reg [3:0] rindex; reg [7:0] aindex; reg aset; reg refused; reg [7:0] vl, vt;
+  reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full; reg [7:0] vl, vt;
   reg sweeping, rsweep; reg [6:0] sweep;
   reg [7:0] pm [0:63] /*verilator public_flat_rd*/;
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
-  reg [7:0] ansb [0:4] /*verilator public_flat_rd*/;
-  reg aset_pub /*verilator public_flat_rd*/;
+  reg [7:0] ansb [0:15] /*verilator public_flat_rd*/;
   wire cur = regset | bank_in;
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
@@ -48,7 +52,11 @@ module scld2_front (
   wire ack = cpu_ack;
 
   // ---- reads ----
-  wire [7:0] ansbyte = (aset && aindex < 8'd5) ? ansb[aindex[2:0]] : 8'd0;
+`ifdef PLANT_ASTALE
+  wire [7:0] ansbyte = ansb[aindex[3:0]];                  // bench-only fault: a byte past the answer's length reads what is stored
+`else
+  wire [7:0] ansbyte = (aindex[7:5] == 3'd0 && aindex[4:0] < alen) ? ansb[aindex[3:0]] : 8'd0;   // 0 at or past the answer's length (JS answers[aindex] ?? 0)
+`endif
   wire [7:0] pdata = pm[{cur, pidx}];
   wire [7:0] rdata = wm[{win, rindex}];
   always @* begin
@@ -58,7 +66,7 @@ module scld2_front (
       6'h0A: cpu_rdata = {7'd0, regset};
       6'h10: cpu_rdata = {3'd0, pidx};
       6'h11: cpu_rdata = pdata;
-      6'h12: cpu_rdata = {busy, 6'd0, refused};
+      6'h12: cpu_rdata = {busy, full, 5'd0, refused};
       6'h13: cpu_rdata = {5'd0, win};
       6'h14: cpu_rdata = {4'd0, rindex};
       6'h15: cpu_rdata = rdata;
@@ -71,7 +79,11 @@ module scld2_front (
   end
 
   // ---- the command write ----
-  wire cmd_valid = (cpu_wdata == 8'd1) | (cpu_wdata == 8'd2) | (cpu_wdata == 8'd4) | (cpu_wdata == 8'd5) | (cpu_wdata == 8'd7) | (cpu_wdata == 8'd8);
+  // the command numbers: 1-11 as written (9 has none), $80-$82 are the questions, cmd 12-14
+  wire isq = (cpu_wdata[7:2] == 6'b100000) & (cpu_wdata[1:0] != 2'd3);
+  wire plain = (cpu_wdata[7:4] == 4'd0) & (cpu_wdata[3:2] != 2'b11);
+  wire [3:0] cmd_n = isq ? 4'd12 + {2'd0, cpu_wdata[1:0]} : cpu_wdata[3:0];
+  wire cmd_valid = (plain | isq) & VALID[cmd_n];
   wire cmd_write = ack & we & is52;
   assign start = cmd_write & (mode != 3'd0) & cmd_valid;
   wire mode_write = ack & we & is41;
@@ -108,12 +120,15 @@ module scld2_front (
   always @(posedge clk) begin
     go <= 1'b0;
     if (rst) begin
-      mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; aset <= 1'b0; refused <= 1'b0;
-      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0; aset_pub <= 1'b0;
+      mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0;
+      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
-      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; aset <= 1'b1; aset_pub <= 1'b1; end
+      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; alen <= 5'd5; end
+      if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+      if (st_full) full <= 1'b1;
+      if (st_refused) refused <= 1'b1;
       if (ack) begin
         if (we) begin
           if (is41) begin
@@ -131,7 +146,7 @@ module scld2_front (
           if (is58) vl <= cpu_wdata;
           if (is59) vt <= cpu_wdata;
           if (is52) begin
-            refused <= 1'b0;
+            refused <= 1'b0; full <= 1'b0;
             if (cpu_wdata != 8'd0) begin
 `ifdef PLANT_REFUSE
               if (mode == 3'd0) ;
@@ -139,7 +154,10 @@ module scld2_front (
 `else
               if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
 `endif
-              else begin cmd <= cpu_wdata[3:0]; romset <= cur; eng_win <= win; go <= 1'b1; end
+              else begin
+                cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
+                if (isq) begin aindex <= 8'd0; alen <= (cpu_wdata[1:0] == 2'd0) ? 5'd3 : (cpu_wdata[1:0] == 2'd1) ? 5'd11 : 5'd9; end
+              end
             end
           end
         end else begin

@@ -23,7 +23,7 @@ const RTL = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpg
 // Engine 2 (fpga/ENGINE2_BRIEF.md 7): unit2 and plant2 are unit and plant with the microcoded core scld2_mc (define ENGINE2) in place of scld2_engine. At M2 the sequences are the subset
 // the program covers: commands 1, 4, 5 in the 256-colour modes 2, 4, 6, windows 2 to 7 never opened (the generator's `windows: false`); at M3 they run everything and replace unit and plant.
 const E2 = part === 'unit2' || part === 'plant2';
-const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
+const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_e2_top.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const PLANTS2 = PLANTS;                                  // M3b: all 18, the same sequences as plant
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
 const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : {}, in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only

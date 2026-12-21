@@ -1,0 +1,90 @@
+// Ours (Engine 2 M4, fpga/ENGINE2_M4_BRIEF.md 3.3 and 3.4, decision F-122), MIT. The word unit of scld2_mc: what LeapNext's letter, cell question, point question and grab need beyond the data unit.
+// PAT (the pattern row, loaded by LDPAT from the parameter byte bus p_q, XOR 0xFF when the letter is INVERSE), LINK and LPAP (the letter's ink and paper, loaded by LDPAT's partner LDLC from RF[d] and RF[rb]),
+// the expander (a letter's word: 256 colours lane i = PAT[7 - (4h + i)], 16 colours half-byte j = PAT[7 - j], the high half the left pixel), the word compare of the newest word read (SW1) against the cached cell's
+// paper (EQ), the OVER choice (on ? (EQ ? ink : paper) : old), ROWB (the cell question's row byte: one bit a pixel, set = not paper, gathered on each word read; 256 colours two words, the first in the high half), the
+// byte packer GW for command 11 and the key compare for command 6 (the pixel of RF[d]'s lane against PAT, which LDPAT loads with the key), and THE FINAL CHOICE of m_wdata and m_be: the data unit's, WRL's
+// or GWB's (the brief review's placement). Acts: 26 LDPAT (K[4:0] the parameter index, as for every parameter read), 27 LDLC (RF[d][7:0] -> LINK, RF[rb][7:0] -> LPAP, and the flags byte RF[d][15:8] latches
+// LINV bit 8, LOVER bit 9, KEEPB bit 12, KEEPF bit 13), 28 WRL (a write of the expander's or the OVER choice's word, all four bytes), 29 ANSB (answer byte K[3:0] := source K[6:4]: 0 RF[d] low byte, 1 RF[d]
+// high byte, 2 ROWB, 3 REC ink, 4 REC paper, 5 REC flags {0,0,0,0,FLASH,BRIGHT,0,0}, 6 and 7 zero), 30 GWB (shift one byte into GW: K[1] 0 the pixel of RF[d]'s lane in SW1, 1 RF[rb][7:0]; with K[0] the
+// word {byte, GW[31:8]} is also written at the address in RF[d]). The data unit's SW1 is the newest word read (the brief's "SW0" is the older one: a deviation, recorded in the handoff). A letter's two words
+// of a 256-colour row take their half h from CNT (LDPAT clears it, each completed WRL counts it).
+// FPGA: 66 flops of the brief's list, 4 flag flops and a toggle; the expander and the OVER choice are 2:1 and 3:1 choices on 32 bits, the compare is 4 8-bit or 8 4-bit equalities of SW1, the final write
+// choice is a 3:1 choice on 32 bits; no RAM, no adder.
+module scld2_mc_word (
+  input clk,
+  input [4:0] act, input [9:0] k, input mcmpl, input c256, input m_rvalid,
+  input [7:0] p_q, input [19:0] ra, input [15:0] rbv16,
+  input [31:0] sw1, input [17:0] rec, input [7:0] oldp,
+  input [3:0] d_be, input [31:0] d_wdata,
+  output [3:0] m_be, output [31:0] m_wdata,
+  output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd,
+  output keepb, output keepf, output keyhit, output rowdone
+);
+  reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, kb, kf, rtog, rv_d;
+  assign keepb = kb; assign keepf = kf;
+  wire is_ldpat = (act == 5'd26), is_ldlc = (act == 5'd27), is_wrl = (act == 5'd28), is_ansb = (act == 5'd29), is_gwb = (act == 5'd30);
+  // ---- the word compare: EQ of each pixel of SW1 against the cell's paper
+  wire [7:0] papr = rec[15:8];
+  wire [3:0] eq8; wire [7:0] eq4;
+  genvar i;
+  generate
+    for (i = 0; i < 4; i = i + 1) begin : g8
+      assign eq8[i] = (sw1[8*i +: 8] == papr);
+    end
+    for (i = 0; i < 8; i = i + 1) begin : g4
+      assign eq4[i] = (sw1[8*(i/2) + (i % 2 == 0 ? 4 : 0) +: 4] == papr[3:0]);
+    end
+  endgenerate
+  // ---- the letter's word
+  wire hh = cnt[0];
+  reg [31:0] ex, ov;
+  integer j;
+  always @* begin
+    ex = 32'd0; ov = 32'd0;
+    if (c256) begin
+      for (j = 0; j < 4; j = j + 1) begin
+        ex[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? link : lpap;
+        ov[8*j +: 8] = pat[hh ? 3 - j : 7 - j] ? (eq8[j] ? link : lpap) : sw1[8*j +: 8];
+      end
+    end else begin
+      for (j = 0; j < 8; j = j + 1) begin
+        ex[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? link[3:0] : lpap[3:0];
+        ov[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4] = pat[7 - j] ? (eq4[j] ? link[3:0] : lpap[3:0]) : sw1[8*(j/2) + (j % 2 == 0 ? 4 : 0) +: 4];
+      end
+    end
+  end
+  wire [31:0] lw = lover ? ov : ex;
+  // ---- the write choice
+  wire gwr = is_gwb & k[0];
+  wire [7:0] gsrc = k[1] ? rbv16[7:0] : oldp;
+  assign m_wdata = is_wrl ? lw : gwr ? {gsrc, gw[31:8]} : d_wdata;
+  assign m_be = (is_wrl | gwr) ? 4'hF : d_be;
+  // ---- the answer byte
+  reg [7:0] src;
+  always @* begin
+    case (k[6:4])
+      3'd0: src = ra[7:0];
+      3'd1: src = ra[15:8];
+      3'd2: src = rowb;
+      3'd3: src = rec[7:0];
+      3'd4: src = rec[15:8];
+      3'd5: src = {4'd0, rec[17], rec[16], 2'd0};
+      default: src = 8'd0;
+    endcase
+  end
+  assign ans_bwe = is_ansb; assign ans_bidx = k[3:0]; assign ans_bd = src;
+  // ---- the conditions
+  assign keyhit = (oldp == (c256 ? pat : {4'd0, pat[3:0]}));
+  assign rowdone = c256 ? ~rtog : 1'b1;
+  wire [7:0] nrow16 = {~eq4[0], ~eq4[1], ~eq4[2], ~eq4[3], ~eq4[4], ~eq4[5], ~eq4[6], ~eq4[7]};
+  wire [3:0] nrow256 = {~eq8[0], ~eq8[1], ~eq8[2], ~eq8[3]};
+  always @(posedge clk) begin
+    rv_d <= m_rvalid;
+    if (is_ldpat) begin pat <= p_q ^ {8{linv}}; cnt <= 2'd0; end
+    else if (is_wrl & mcmpl) cnt <= cnt + 2'd1;
+    if (is_ldlc) begin link <= ra[7:0]; lpap <= rbv16[7:0]; linv <= ra[8]; lover <= ra[9]; kb <= ra[12]; kf <= ra[13]; end
+    if (rv_d) begin rowb <= c256 ? {rowb[3:0], nrow256} : nrow16; rtog <= ~rtog; end
+    else if (is_ansb) rtog <= 1'b0;
+    if (is_gwb & (k[0] ? mcmpl : 1'b1)) gw <= {gsrc, gw[31:8]};
+  end
+endmodule

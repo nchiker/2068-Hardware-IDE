@@ -21,7 +21,7 @@ module w_engine (input clk, input si, output so);
 `else
   scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .ans_bwe(1'b0), .ans_bidx(4'd0), .ans_bd(8'd0), .st_full(1'b0), .st_refused(1'b0), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(1'b0), .mode_wr(), .cpu_hit());
   scld2_engine u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),
@@ -36,5 +36,8 @@ module w_engine (input clk, input si, output so);
 `endif
   wire [NO-1:0] o = {cpu_hit_o, mode_wr_o, cpu_ack, cpu_wait, cpu_rdata, m_req, m_we, m_addr, m_be, m_wdata, r_addr, r_re, r_we, r_d, c_addr, busy, run};
   reg [NO-1:0] oc; always @(posedge clk) oc <= o;
-  reg r; always @(posedge clk) r <= ^oc; assign so = r;
+  `ifndef W_STAMP
+`define W_STAMP 32'h0
+`endif
+  reg r; always @(posedge clk) r <= ^oc ^ (^(sr[31:0] & `W_STAMP)); assign so = r;      // the stamp term folds away when it is 0 (M4-3: the stamps are three netlists for place-and-route)
 endmodule

@@ -15,10 +15,13 @@ module engine_top (
 `ifndef UCODE_HEX
 `define UCODE_HEX "out/fpga/engine2/ucode.hex"
 `endif
+`ifndef CMD_VALID
+`define CMD_VALID 16'h01B6                  // the command numbers whose program exists (bit n = command n); widened kind by kind from M4-4
+`endif
 `ifndef UCODE_HEX_B
 `define UCODE_HEX_B "out/fpga/engine2/ucode_b.hex"
 `endif
-  scld2_e2_top #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
+  scld2_e2_top #(.VALID(`CMD_VALID), .UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
     .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
@@ -30,7 +33,7 @@ module engine_top (
   wire ans_clr, ans_we; wire [39:0] ans;
   scld2_front u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .busy(busy), .run(run), .clr_pace(clr_pace),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .ans_bwe(1'b0), .ans_bidx(4'd0), .ans_bd(8'd0), .st_full(1'b0), .st_refused(1'b0), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(1'b0), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
   scld2_engine u_engine (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .clr_pace(clr_pace),

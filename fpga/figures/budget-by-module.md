@@ -298,6 +298,13 @@ Block RAM in this build (26): ROM 12, display RAM 8, key tables 3 (`fr0`, `fr1`,
 
 `scld2_mc_rom` (array A 1,024 x 36, array B 512 x 36, registered select, 36-bit two-way choice): **36 LUT, 1 register, 3 BSRAM** (the select; the two block RAM outputs are registered inside the blocks). The brief's estimate of about 36 LUTs for the choice is met to the cell. Not measured: the sequencer with its 11-bit PC (M4-3), Fmax with the choice in the loop (M4-3).
 
+## Engine 2 M4-3 (the skeleton with the new hardware; Gowin, 2026-12-21, V; `node fpga/figures/src/scripts/engine_build.mjs --engine2 --random 1 --stamp <hex> --tag _sN`, three stamps `11111111`, `A1B2C3D4`, `5EED0003`, 16 s each; random 1,536-word program; nothing pruned; `--only <module>` synthesis alone)
+
+Whole `w_engine` place and route (s1 / s2 / s3, median): logic 2,353 / 2,375 / 2,405 (**2,375**), registers 686, slices 1,448 / 1,474 / 1,500, **block RAM 3 in every stamp**, no DSP, Fmax 41.564 / 40.077 / 42.258 MHz (**41.564**; 19 / 18 / 14 levels), 0 setup and 0 hold violations.
+Own cells (LUT + ALU + 6 x RAM16), s1 / s2 / s3, **median**: `scld2_mc` 33 / 29 / 33 (**33**, limit 60), `_seq` 109 / 112 / 102 (**109**, 130), `_rom` 18 / 18 / 18 (**18**, 50, 3 BSRAM), `_alu` 442 / 452 / 456 (**452**, 480), `_mem` 87 / 93 / 99 (**93**, 125), `_data` 209 / 209 / 221 (**209**, 410), `_word` 467 / 481 / 488 (**481, over its 360**; alone 349 inside it), `scld2_pace` 106 / 105 / 107 (**106**); `scld2_front` 808 / 800 / 805 (**805**, 820).
+**Skeleton** (the seven) 1,365 / 1,394 / 1,417 (**1,394**, limit 1,550); **E2_core** (skeleton + pace) 1,471 / 1,499 / 1,524 (**1,499** synthesis; PnR-scaled 1,522 by this build's ratio 1.0154, 1,505 by 1.0043, C). Registers of the seven 289 (list: about 290). Stop for the complete engine (O1): M4-3's median + 100 = about 1,605 to 1,622, never above 1,800.
+Alone (synthesis only): `_word` 278 LUT + 71 ALU = 349, `_data` 381 + 12 = 393, `_mem` 84. Stopped on `_word` (joined row 481 over 360): `fpga/stuck/M4-3.md`.
+
 ## Not measured
 
 - Each of the three drops alone (one build each): only the three together were built, as asked. The split is C.

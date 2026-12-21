@@ -2,11 +2,12 @@
 // word = [19:3], lane [2:0]), the stall until the act completes, the one outstanding read (OUTST), the loop counter CNT with LAST and zero, FIRSTF, and the slot count `slot_r` that
 // feeds scld2_pace. m_req depends on the microinstruction, OUTST and the phase only: no combinational path from m_ack or m_rvalid to m_req. m_ack does reach `stall` (allowed by F-68).
 // A write that reads first (a half lane, a 16-colour point, a pixel copy) has three phases: 0 the read request, 1 waiting for m_rvalid, 2 the write request; every other act has one request.
+// M4-3: WRL (28) and GWB with K[0] (30) are writes too (one phase, no read before; their words come from scld2_mc_word, their slots from SLOT, so 0 here); like every write they count CNT down.
 // Acts: 1 RD, 2 RD1, 3 RDS, 4 RDS1 (reads); 5 WRF, 6 WRC, 7 WRP, 8 WRX (writes); 10 RWRF and 22 DECN count down CNT; 13 LDCNT loads it (and FIRSTF); 20 SLOT loads slot_r.
 // FPGA: a 16-bit down counter (16 ALU cells), about 34 flops, a handful of decodes; no RAM.
 module scld2_mc_mem (
   input clk, input rst,
-  input [4:0] act, input done_ui, input [19:0] ra, input [15:0] res, input fl0,
+  input [4:0] act, input k0, input done_ui, input [19:0] ra, input [15:0] res, input fl0,
   input rf_needed, input [3:0] wslots, input over,
   input m_ack, input m_rvalid,
   output m_req, output m_we, output [16:0] m_addr,
@@ -15,7 +16,7 @@ module scld2_mc_mem (
   output reg [9:0] slot_r, output reg rk_desc, output reg rk_snib, output reg [2:0] slc
 );
   reg [15:0] cnt; reg ff, outst; reg [1:0] phase;
-  wire isrd = (act >= 5'd1) & (act <= 5'd4), isw = (act >= 5'd5) & (act <= 5'd8), memact = isrd | isw;
+  wire isrd = (act >= 5'd1) & (act <= 5'd4), wext = (act == 5'd28) | ((act == 5'd30) & k0), isw = ((act >= 5'd5) & (act <= 5'd8)) | wext, memact = isrd | isw;
   assign m_req = memact & ~outst;
   assign m_we = isw & ((phase == 2'd2) | ~rf_needed);
   assign m_addr = ra[19:3];
@@ -27,7 +28,7 @@ module scld2_mc_mem (
   wire dec = (mcmpl & isw) | (act == 5'd10) | (act == 5'd22);
   // the slots of the completing access: a read's by its act (a read before a write: 1 only for a point's OVER, WRP; the reads before WRF and WRX are 0, brief 4.4), a write's from the
   // data unit; SLOT loads a lump. (Mid review I1: this was `isw & over`, which gave a 16-colour fill's half-lane read and a pixel copy's read 1 slot whenever PFL held OVER.)
-  wire [9:0] sl = ack ? (m_we ? {6'd0, wslots} : {9'd0, (act == 5'd2) | (act == 5'd4) | ((act == 5'd7) & over)}) : (act == 5'd20) ? res[9:0] : 10'd0;
+  wire [9:0] sl = ack ? (m_we ? {6'd0, wext ? 4'd0 : wslots} : {9'd0, (act == 5'd2) | (act == 5'd4) | ((act == 5'd7) & over)}) : (act == 5'd20) ? res[9:0] : 10'd0;
   always @(posedge clk) begin
     if (rst) begin outst <= 1'b0; phase <= 2'd0; end
     else begin
