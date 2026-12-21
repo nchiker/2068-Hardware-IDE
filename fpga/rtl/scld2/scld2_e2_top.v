@@ -23,14 +23,14 @@ module scld2_e2_top #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/
 );
   wire go, romset, clr_pace;
   wire [3:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
-  wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx; wire [7:0] w_q, w_wd; wire w_we;
-  wire ans_clr, ans_we; wire [39:0] ans; wire ans_bwe, st_full, st_refused, st_act; wire [3:0] ans_bidx; wire [7:0] ans_bd;
-  scld2_front #(.VALID(VALID)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
+  wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx, w_widx; wire [7:0] w_q, w_wd; wire w_we;
+  wire ans_clr, ans_we; wire ans_bwe, st_full, st_refused, st_act; wire [3:0] ans_bidx; wire [7:0] ans_bd;
+  scld2_front #(.VALID(VALID), .ONEPORT(1)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .busy(busy), .run(run), .clr_pace(clr_pace),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(40'd0), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
   scld2_mc #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_core (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
-    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans(ans), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .clr_pace(clr_pace),
+    .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));

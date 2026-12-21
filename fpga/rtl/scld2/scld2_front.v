@@ -5,7 +5,7 @@
 // M4-3 (fpga/ENGINE2_M4_BRIEF.md 3.2, F-122): the answer grows to 16 bytes (byte writes ans_bwe/ans_bidx/ans_bd beside the five-byte ans_we), its length alen (an accepted $80/$81/$82 sets it to 3/11/9 and aindex to 0),
 // the status bit full ($52 read: {busy, full, 5'b0, refused}; st_full/st_refused from the engine, cleared by any $52 write) and the command codes 10, 11 and the questions $80-$82 (cmd 12-14). VALID is the set of
 // command numbers whose program exists (bit n = command n): a command outside it stays refused, so the bench widens it kind by kind; the engine top's default is the complete set.
-module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
+module scld2_front #(parameter [15:0] VALID = 16'h01B6, parameter ONEPORT = 0) (
   input clk, input rst,
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
   output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
@@ -13,7 +13,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   // engine side
   output start, output reg go, output reg [3:0] cmd, output [2:0] mode_o, output drawn_o, output reg romset, output reg [2:0] eng_win,
   output [7:0] view_left, output [7:0] view_top,
-  input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, output [7:0] w_q, input w_we, input [7:0] w_wd,
+  input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, input [3:0] w_widx, output [7:0] w_q, input w_we, input [7:0] w_wd,   // w_widx: the write index (ONEPORT 1 only; ONEPORT 0 writes at w_idx)
   input ans_clr, input ans_we, input [39:0] ans,
   input ans_bwe, input [3:0] ans_bidx, input [7:0] ans_bd,    // one answer byte a clock (0 in the old engine)
   input st_full, input st_refused, input st_act,                             // the status bits an engine act sets (command 3)
@@ -59,7 +59,8 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   wire [7:0] ansbyte = (aindex[7:5] == 3'd0 && aindex[4:0] < alen) ? ansb[aindex[3:0]] : 8'd0;   // 0 at or past the answer's length (JS answers[aindex] ?? 0)
 `endif
   wire [7:0] pdata = pm[{cur, pidx}];
-  wire [7:0] rdata = wm[{win, rindex}];
+  wire [7:0] wrd;
+  wire [7:0] rdata = ONEPORT ? wrd : wm[{win, rindex}];
   always @* begin
     case (cpu_reg)
       6'h01: cpu_rdata = {5'd0, mode};
@@ -101,11 +102,13 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 
   // ---- the window array: one write a clock (sweep, then the engine's cursor writes, then the CPU) ----
   wire cpu_wwr = ack & we & is55;
-  wire [6:0] wa = sweeping ? sweep : w_we ? {eng_win, w_idx} : {win, rindex};
+  wire [6:0] wa = sweeping ? sweep : w_we ? {eng_win, ONEPORT ? w_widx : w_idx} : {win, rindex};
   wire [7:0] wd = sweeping ? sweep_val : w_we ? w_wd : cpu_wdata;
   wire wen = sweeping | w_we | cpu_wwr;
   always @(posedge clk) if (wen) wm[wa] <= wd;
-  assign w_q = wm[{eng_win, w_idx}];
+  // ONEPORT 1 (F-150 P-1): one asynchronous read of wm, the engine's address while run is high, the CPU's otherwise (a $55 access is never performed with run high: busy = run | debt, V); the byte goes to w_q and the $55 read
+  assign wrd = wm[run ? {eng_win, w_idx} : {win, rindex}];
+  assign w_q = ONEPORT ? wrd : wm[{eng_win, w_idx}];
 
   // ---- the parameter array ----
   wire pwr = ack & we & is51;
@@ -118,6 +121,16 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   assign p_q = pm[{romset, p_idx}];
 `endif
 
+  // the answer store: ONEPORT 0 writes five bytes at once from ans (flops), ONEPORT 1 one byte a clock (two RAM16)
+  generate if (ONEPORT) begin : g_ansb1
+    always @(posedge clk) if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+  end else begin : g_ansb0
+    always @(posedge clk) begin
+      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; end
+      if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+    end
+  end endgenerate
+
   always @(posedge clk) begin
     go <= 1'b0;
     if (rst) begin
@@ -126,8 +139,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
-      if (ans_we) begin ansb[0] <= ans[7:0]; ansb[1] <= ans[15:8]; ansb[2] <= ans[23:16]; ansb[3] <= ans[31:24]; ansb[4] <= ans[39:32]; alen <= 5'd5; end
-      if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+      if (ans_we) alen <= 5'd5;                                // ONEPORT 1: ans_we is only the length strobe (the five bytes come as ans_bwe words, F-150 P-2)
       // F-131: the status act sets its bits only while command 3's status is pending (a status act after a stop does nothing); stpend ends at the act with K = 0, at the run's end, at a $52 write
       run_d <= run;
       if (st_full & stpend) full <= 1'b1;

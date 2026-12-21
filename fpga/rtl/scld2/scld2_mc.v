@@ -8,8 +8,8 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   input clk, input rst,
   input start, input go, input [3:0] cmd, input [2:0] mode, input drawn, input romset, input [2:0] win,
   input [7:0] view_left, input [7:0] view_top,
-  output [4:0] p_idx, input [7:0] p_q, output [3:0] w_idx, input [7:0] w_q, output w_we, output [7:0] w_wd,
-  output ans_clr, output ans_we, output [39:0] ans,
+  output [4:0] p_idx, input [7:0] p_q, output [3:0] w_idx, output [3:0] w_widx, input [7:0] w_q, output w_we, output [7:0] w_wd,
+  output ans_clr, output ans_we,
   output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd, output st_full, output st_refused, output st_act,
   input clr_pace,
   output busy, output run, output [9:0] slot_v,
@@ -28,17 +28,17 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   // conditions: 0..15 (also MOVC's) and 16..26
   wire win0 = (win == 3'd0);
   wire [15:0] c_lo = {(mode == 3'd1) | (mode == 3'd2), romset & win0 & (mode >= 3'd3), win0, dirty, cv, c256, win0 & any_cov, c_q, cz, last, ~(n | z), n | z, ~n, n, ~z, z};
-  wire keepb, keepf, keyhit, rowdone;
-  wire [15:0] c_hi = {(win[2:1] == 2'd0), rowdone, keyhit, keepf, keepb, mode >= 3'd3, mode >= 3'd5, drawn, fl};   // 16..26 as before; 27 KEEPB, 28 KEEPF, 29 KEYHIT, 30 ROWDONE (M4-3), 31 WINLO (window 0 or 1: command 3's "n < 2", M4-6, F-134)
+  wire keepb, keepf, keyhit;
+  wire [15:0] c_hi = {(win[2:1] == 2'd0), 1'b0, keyhit, keepf, keepb, mode >= 3'd3, mode >= 3'd5, drawn, fl};   // 16..26 as before; 27 KEEPB, 28 KEEPF, 29 KEYHIT, 30 reads 0 (ROWDONE, removed by CS S6), 31 WINLO (window 0 or 1: command 3's "n < 2", M4-6, F-134)
   wire cond_t = k[9] ? c_hi[cnd] : c_lo[cnd];
   wire movc_ok = c_lo[cnd];
   wire go_c = go;
   assign p_idx = k[4:0];
-  assign w_idx = (act == 5'd23) ? rb : k[3:0];
+  assign w_idx = k[3:0];                                    // F-150 P-1: the read index is K (no act decode); the write index is its own wire
+  assign w_widx = rb;
   assign w_we = (act == 5'd23);
   assign w_wd = ra[7:0];
   assign ans_we = (act == 5'd24);
-  assign ans = {rbv[15:0], ra[15:0], 7'd0, fl[7]};
   assign st_full = (act == 5'd31) & k[0];
   assign st_act = (act == 5'd31);                            // the front sees the status act itself (F-131): K = 0 ends its $52 hold
   assign st_refused = (act == 5'd31) & k[1];                // act 31 STAT: command 3's status bits (K[0] full, K[1] refused)
@@ -66,7 +66,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
     .m_be(d_be), .m_wdata(d_wdata), .wslots(wslots), .rf_needed(rf_needed), .over(over), .bright(bright), .cv_q(cv), .dirty_q(dirty), .r_re(r_re), .r_we(r_we), .r_d(r_d),
     .sw1_o(sw1), .rec_o(rec), .oldp_o(oldp), .keepb_o(keepb), .keepf_o(keepf));
   scld2_mc_word u_word (.clk(clk), .act(act), .k(k), .mcmpl(mcmpl), .c256(c256), .m_rvalid(m_rvalid), .p_q(p_q), .ra(ra), .rbv16(rbv), .sw1(sw1), .rec(rec), .oldp(oldp), .d_be(d_be), .d_wdata(d_wdata),
-    .m_be(m_be), .m_wdata(m_wdata), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit), .rowdone(rowdone));
+    .m_be(m_be), .m_wdata(m_wdata), .fl7(fl[7]), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit));
   scld2_pace u_pace (.clk(clk), .rst(rst), .start(start), .clr(clr_pace), .run(run_r), .v(slot_r), .busy(busy));
 endmodule
 /* verilator lint_on UNUSEDSIGNAL */

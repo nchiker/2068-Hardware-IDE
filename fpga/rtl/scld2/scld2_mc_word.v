@@ -16,12 +16,12 @@ module scld2_mc_word (
   input [4:0] act, input [9:0] k, input mcmpl, input c256, input m_rvalid,
   input [7:0] p_q, input [19:0] ra, input [15:0] rbv16,
   input [31:0] sw1, input [17:0] rec, input [7:0] oldp,
-  input [3:0] d_be, input [31:0] d_wdata,
+  input [3:0] d_be, input [31:0] d_wdata, input fl7,
   output [3:0] m_be, output [31:0] m_wdata,
   output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd,
-  output keyhit, output rowdone
+  output keyhit
 );
-  reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, rtog, rv_d;
+  reg [7:0] pat, link, lpap, rowb; reg [31:0] gw; reg [1:0] cnt; reg linv, lover, rv_d;
   wire is_ldpat = (act == 5'd26), is_ldlc = (act == 5'd27), is_wrl = (act == 5'd28), is_ansb = (act == 5'd29), is_gwb = (act == 5'd30);
   // ---- the word compare: EQ of each pixel of SW1 against the cell's paper
   wire [7:0] papr = rec[15:8];
@@ -76,15 +76,17 @@ module scld2_mc_word (
   // ---- the answer byte
   reg [7:0] src;
   always @* begin
-    case (k[6:4])
-      3'd0: src = ra[7:0];
-      3'd1: src = ra[15:8];
-      3'd2: src = rowb;
-      3'd3: src = rec[7:0];
-      3'd4: src = rec[15:8];
-      3'd5: src = {4'd0, rec[17], rec[16], 2'd0};
-      3'd6: src = oldp;                          // M4-4 (F-129): the pixel of RF[d]'s lane in SW1 (the point question's colour)
-      default: src = {7'd0, c256 ? ~eq8[ra[2:1]] : ~eq4[ra[2:0]]};   // 7: that pixel is not the cell's paper
+    case (k[7:4])
+      4'd0: src = ra[7:0];
+      4'd1: src = ra[15:8];
+      4'd2: src = rowb;
+      4'd3: src = rec[7:0];
+      4'd4: src = rec[15:8];
+      4'd5: src = {4'd0, rec[17], rec[16], 2'd0};
+      4'd6: src = oldp;                          // M4-4 (F-129): the pixel of RF[d]'s lane in SW1 (the point question's colour)
+      4'd7: src = {7'd0, c256 ? ~eq8[ra[2:1]] : ~eq4[ra[2:0]]};      // 7: that pixel is not the cell's paper
+      4'd8: src = {7'd0, fl7};                   // CS P-2: the stopped flag (the line's answer byte 0)
+      default: src = 8'd0;
 
     endcase
   end
@@ -95,7 +97,6 @@ module scld2_mc_word (
 `else
   assign keyhit = (oldp == (c256 ? pat : {4'd0, pat[3:0]}));
 `endif
-  assign rowdone = c256 ? ~rtog : 1'b1;
   wire [7:0] nrow16 = {~eq4[0], ~eq4[1], ~eq4[2], ~eq4[3], ~eq4[4], ~eq4[5], ~eq4[6], ~eq4[7]};
   wire [3:0] nrow256 = {~eq8[0], ~eq8[1], ~eq8[2], ~eq8[3]};
   always @(posedge clk) begin
@@ -108,11 +109,10 @@ module scld2_mc_word (
     else if (is_wrl & mcmpl) cnt <= cnt + 2'd1;
     if (is_ldlc) begin link <= ra[7:0]; lpap <= rbv16[7:0]; linv <= ra[8]; lover <= ra[9]; end
 `ifdef PLANT_ROWB
-    if (rv_d) begin rowb <= c256 ? {nrow256, rowb[7:4]} : nrow16; rtog <= ~rtog; end      // bench-only fault: a 256-colour row byte takes the second word's half first
+    if (rv_d) begin rowb <= c256 ? {nrow256, rowb[7:4]} : nrow16; end      // bench-only fault: a 256-colour row byte takes the second word's half first
 `else
-    if (rv_d) begin rowb <= c256 ? {rowb[3:0], nrow256} : nrow16; rtog <= ~rtog; end
+    if (rv_d) begin rowb <= c256 ? {rowb[3:0], nrow256} : nrow16; end
 `endif
-    else if (is_ansb) rtog <= 1'b0;
     if (is_gwb & (k[0] ? mcmpl : 1'b1)) gw <= {gsrc, gw[31:8]};
   end
 endmodule

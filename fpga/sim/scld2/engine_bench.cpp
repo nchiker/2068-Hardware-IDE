@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
   bool rv_wait = false; uint64_t rv_at = 0; uint32_t rv_data = 0;
   uint32_t next_rq = 0; uint8_t next_cq = 0;
   // the command in flight
-  struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; int cmd = 0; int mode = 0; long long first = -1; } cur;   // first: clocks from the command write to the first memory request (Engine 2 M3a measurement)
+  struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; long ports = 0; int cmd = 0; int mode = 0; long long first = -1; } cur;   // first: clocks from the command write to the first memory request (Engine 2 M3a measurement)
   // Why an access may differ from the reference (brief 6.1, as tightened by the mid-step review, fpga/ENGINE_MID_REVIEW.md B2):
   //  late  - held past c0 + P by real work (R > P), or presented while run is high after c0 + P;
   //  stop  - presented while run is high after a stop (command 0) performed while run was high (JS has no running engine);
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
   bool dropReq = false; long long drift = 0; bool jsIdle = false, stopRun = false, presRun = false;
   std::map<std::string, int> lateBy;
   // statistics: by command number and mode: clocks (R) and slots
-  struct St { long n = 0, late = 0; double clocks = 0, slots = 0; double maxratio = 0; }; std::map<int, St> st;
+  struct St { long n = 0, late = 0; double clocks = 0, slots = 0, ports = 0; double maxratio = 0; }; std::map<int, St> st;
   uint64_t lastRecover = 0; int recoverMode = 0; bool recoverPending = false; uint64_t recoverAt = 0;
   std::vector<uint32_t> hv;
   auto fail = [&](const char* kind, const std::string& what, int cmdNo, int item) {
@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
           fail(kind, d, cmdIndex, (int)j); goto done; } }
         if ((int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
         if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d first=%lld\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late, cur.first);
-        if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; if (late) s.late++;
+        if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; s.ports += cur.ports; if (late) s.late++;
         if ((double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally; }
       }
       if (!cur.rdone && cur.cls == 'c' && now - cur.c0 > HANG) { fail("hang", "run has not fallen", cmdIndex, 0); break; }
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
     }
     // ---- the memory port: apply a taken request, schedule a read's data ----
     if (ack) {
-      pend = false;
+      pend = false; if (cur.on) cur.ports++;      // CS (D15): the port accesses of the command, against the tally (the reference's slot charge)
       if (pf_we) {
         bool drop = false; if (loseWrite && !lost && pf_addr > 20000 && (rnd() % 50) == 0) { bool differs = false; for (int l = 0; l < 4; l++) if (((pf_be >> l) & 1) && mem[pf_addr * 4 + l] != ((pf_wdata >> (8 * l)) & 255)) differs = true; if (differs) { drop = true; lost = true; } }
         if (!drop) for (int l = 0; l < 4; l++) if ((pf_be >> l) & 1) mem[pf_addr * 4 + l] = (pf_wdata >> (8 * l)) & 255;
@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
   }
 done:
   if (!fails && stats) {
-    for (auto& kv : st) printf("STAT cmd=%d mode=%d n=%ld late=%ld clocks_per_slot=%.3f max=%.3f\n", kv.first / 10, kv.first % 10, kv.second.n, kv.second.late, kv.second.clocks / std::max(1.0, kv.second.slots), kv.second.maxratio);
+    for (auto& kv : st) printf("STAT cmd=%d mode=%d n=%ld late=%ld clocks_per_slot=%.3f max=%.3f ports=%.0f slots=%.0f\n", kv.first / 10, kv.first % 10, kv.second.n, kv.second.late, kv.second.clocks / std::max(1.0, kv.second.slots), kv.second.maxratio, kv.second.ports, kv.second.slots);
   }
   std::string lates; for (auto& kv : lateBy) lates += " [" + kv.first + "=" + std::to_string(kv.second) + "]";
   if (d14n) printf("D14 %ld held status reads, the worst %llu clocks after the command 3 write\n", d14n, (unsigned long long)d14max);

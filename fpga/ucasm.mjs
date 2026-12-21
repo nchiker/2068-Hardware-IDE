@@ -9,7 +9,7 @@ export const ROM_WORDS = 1536, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
 // Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
 //   op:   NOP | MOV d, B | ADD d, B | SUB d, B | CMP d, B | AND d, B | OR d, B | MOVC.cond d, B
 //   B:    REG | [IMM] n | BYTE[P14] | BYTE[PH14] (high: sign-extended byte times 256) | BYTE[W3] | BYTE[WH3] | CONST NAME | REG<<c | REG>>3 | REG<<3 | FUNC NAME(REG) | F.NAME(REG)
-//   act:  RD RD1 RDS RDS1 WRF WRC WRP WRX RRD RWRF RWRR COVQ take a register (the address); LDCNT LDFM LDLM LDR LDFCOL LDREC LDPFL SLOT DECN ANSCLR take none; LDFL flag; WWR reg, idx; ANSW reg, regb; ACT n
+//   act:  RD RD1 RDS RDS1 WRF WRC WRP WRX RRD RWRF RWRR COVQ take a register (the address); LDCNT LDFM LDLM LDR LDFCOL LDREC LDPFL SLOT DECN ANSCLR take none; LDFL flag; WWR reg, idx; ANSW reg, regb (the length strobe since CS: no operands in the program; the two-register form stays for the golden encodings); ACT n
 //   seq:  NEXT | JMP label | JMPD label (the dispatch: label's low 4 bits are 0; the target is {label[9:4], cmd}) | BT cond, label | BF cond, label | CALL label | RET | DONE | SEQ n, label
 //   directives: .reg NAME n   .flag NAME i   .equ NAME v   .routine NAME ... .end   .org n        comments: # to the end of the line
 //   a plant: a suffix `;@PLANT NAME: <replacement microinstruction>` on the line it replaces (one word for one; addresses never move).
@@ -29,7 +29,7 @@ const MEM_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 28]);     // the memory acts; 
 const NO_DONE_ACTS = new Set([9, 10, 11, 22, 12, 26, 27, 29, 30, 31]);   // M4-4: the word unit's one-clock acts (LDPAT LDLC ANSB GWB STAT) would repeat while DONE stalls on OUTST   // RRD RWRF RWRR DECN COVQ: not gated by completion, they would repeat while DONE stalls on OUTST (F-87)
 const ADDR_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 28]);   // acts whose address is RF[d]
 const COND_COV = 8;
-const ANS_SRC = { ROWB: 2, INK: 3, PAPER: 4, FLAGS: 5, PIXEL: 6, NEQ: 7 };   // ANSB sources by name (0 and 1: a register's low and high byte)
+const ANS_SRC = { ROWB: 2, INK: 3, PAPER: 4, FLAGS: 5, PIXEL: 6, NEQ: 7, STOPPED: 8 };   // ANSB sources by name (0 and 1: a register's low and high byte)
 const fail = (rule, msg) => { throw new Error(rule + ': ' + msg); };
 
 // ---- encoding -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -102,12 +102,12 @@ function parseUI(text, env) {
       if (ADDR_ACTS.has(f.act)) { if (a.length !== 1) fail('FORMAT', `${head} takes one register (the address)`); setD(regOf(a[0], env, head), head); }
       else if (head === 'LDFL') { if (a.length !== 1) fail('FORMAT', 'LDFL takes a flag'); const n = env.flag.has(a[0]) ? env.flag.get(a[0]) : (/^FL(\d)$/i.test(a[0]) ? Number(a[0].slice(2)) : parseNumber(a[0], env)); if (n === null || n < 0 || n > 7) fail('FORMAT', `bad flag '${a[0]}'`); setD(n, 'LDFL'); }
       else if (head === 'WWR') { if (a.length !== 2) fail('FORMAT', 'WWR takes reg, window byte index'); setD(regOf(a[0], env, 'WWR'), 'WWR'); const n = parseNumber(a[1], env); if (n === null || n < 0 || n > 15) fail('FORMAT', 'bad window byte index'); f.rb = n; info.wwrRb = true; }
-      else if (head === 'ANSW') { if (a.length !== 2) fail('FORMAT', 'ANSW takes reg, regb'); setD(regOf(a[0], env, 'ANSW'), 'ANSW'); f.rb = regOf(a[1], env, 'ANSW'); info.wwrRb = true; }
       else if (head === 'LDPAT' || head === 'STAT') {                  // M4-4: K is the parameter index (LDPAT) or the status bits (STAT)
         if (a.length !== 1) fail('FORMAT', `${head} takes one number`); const n = parseNumber(a[0], env); if (n === null || n < 0 || n > (head === 'LDPAT' ? 31 : 3)) fail('FORMAT', `bad ${head} operand '${a[0]}'`);
         f.K = n; info.actK = true;
       }
       else if (head === 'LDLC') { if (a.length !== 2) fail('FORMAT', 'LDLC takes reg (ink and flags), regb (paper)'); setD(regOf(a[0], env, 'LDLC'), 'LDLC'); f.rb = regOf(a[1], env, 'LDLC'); info.wwrRb = true; }
+      else if (head === 'ANSW') { if (a.length !== 0 && a.length !== 2) fail('FORMAT', 'ANSW takes no operands or reg, regb'); if (a.length === 2) { setD(regOf(a[0], env, 'ANSW'), 'ANSW'); f.rb = regOf(a[1], env, 'ANSW'); } info.wwrRb = true; }   // CS P-2: the hardware ignores both registers now (ANSW is the length strobe); the operands stay so the assembler's golden encodings stand
       else if (head === 'ANSB') {                                    // ANSB src, idx[, reg]: src a register (its low byte), H.reg (its high byte) or ROWB INK PAPER FLAGS PIXEL NEQ; reg the address register PIXEL and NEQ look at
         if (a.length < 2 || a.length > 3) fail('FORMAT', 'ANSB takes src, index[, reg]'); const idx = parseNumber(a[1], env); if (idx === null || idx < 0 || idx > 15) fail('FORMAT', `bad answer index '${a[1]}'`);
         let src, h; if (a[0].toUpperCase() in ANS_SRC) src = ANS_SRC[a[0].toUpperCase()]; else if ((h = /^H\.(\w+)$/.exec(a[0]))) { src = 1; setD(regOf(h[1], env, 'ANSB'), 'ANSB'); } else { src = 0; setD(regOf(a[0], env, 'ANSB'), 'ANSB'); }

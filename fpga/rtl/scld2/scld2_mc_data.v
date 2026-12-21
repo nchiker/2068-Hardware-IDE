@@ -73,7 +73,7 @@ module scld2_mc_data (
   wire [3:0] fm_slots_p = fm_slots;
 `endif
   assign wslots = (act == 5'd7) ? (c256 ? 4'd1 : 4'd2) : (act == 5'd8) ? (c256 ? 4'd1 : 4'd2) : fm_slots_p;
-  assign rf_needed = (act == 5'd5) ? (|half) : (act == 5'd7) ? (~c256 | pfl[1]) : (act == 5'd8);
+  assign rf_needed = (act == 5'd5) ? (|half) : (act == 5'd7) ? (~c256 | pfl[1]) : ((act == 5'd8) & ~c256);   // CS S5 (end review I4): in 256 colours a keyed pixel's byte enable covers the byte, no read before the write
   // ---- the records
   assign r_re = (act == 5'd9);
   assign r_we = (act == 5'd10) | (act == 5'd11);

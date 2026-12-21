@@ -802,7 +802,12 @@ lstopy: MOV PX, TA ;@PLANT STOCK: NOP
 lstopx: MOV TA, IMM -1
        LDFL STOPPED
 lend:  BF STOCK, lfl
-       ANSW PX, PY
+       NOP ; ANSB STOPPED, 0               # CS P-2: the five answer bytes of the line, one ANSB word each, then the length strobe ANSW
+       NOP ; ANSB PX, 1
+       NOP ; ANSB H.PX, 2
+       NOP ; ANSB PY, 3
+       NOP ; ANSB H.PY, 4
+       ANSW                                # the length strobe
 lfl:   BF DIRTY, ldn
        RWRR CC ;@PLANT CACHE: NOP
 ldn:   DONE
