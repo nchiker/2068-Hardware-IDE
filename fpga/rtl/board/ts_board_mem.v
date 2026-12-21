@@ -6,7 +6,7 @@
 // phase 6) are held from phase 6 to phase 7, where the machine takes the byte (F4 4.3: valid from phase 6 to phase 7).
 // Bench only (define BOARD_BENCH): plant_en/plant_addr flip bit 0 of the first ROM byte read from plant_addr (as ext_mem_model.v does), and the RAM backdoor of the BRAM variant is the bench's.
 // FPGA: 12 block RAMs of ROM, a 2:1 multiplexer, the port. Guess 30 to 60 cells without the port.
-module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
+module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,                                      // F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
   input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [7:0] ext_fq, output ext_fsel,
@@ -68,7 +68,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, BOOT_F0="out/fpga/boo
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;
   assign cs_n = 1'b1; assign ras_n = 1'b1; assign cas_n = 1'b1; assign we_n = 1'b1; assign a = 11'd0; assign ba = 2'd0; assign dqm = 4'd0; assign dq_o = 32'd0; assign dq_oen = {32{1'b1}};
 `else
-  ts_sdram_port #(INIT_WAIT, REFI) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
+  ts_sdram_port #(.INIT_WAIT(INIT_WAIT), .REFI(REFI), .TOP(TOP)) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

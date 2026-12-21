@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['fit', 'speed', 'ticks', 'hdl-ticks', 'cyc1', 'regs1', 'core-2x', 'core-4x', 'slow', 'dma'];
+const PARTS = ['fit', 'speed', 'ticks', 'hdl-ticks', 'cyc1', 'regs1', 'core-2x', 'core-4x', 'top1', 'slow', 'dma'];
 const part = process.argv[2], GROUP = process.argv[3] ?? 'all';
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-spd.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -131,6 +131,24 @@ if (part === 'cyc1' || part === 'regs1') {
       else console.log('planted ' + pl + ' (' + what + '): the bench itself refused it (exit ' + q.status + '): ' + (q.stdout + q.stderr).split('\n').filter(Boolean).slice(-2).join(' | ').slice(0, 200));
       if (!found) fail('planted ' + pl + ' not found');
     }
+  }
+  if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
+  console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);
+}
+if (part === 'top1') {
+  // F-160: the board's top (TOP = 1, 2x): the bench built with -GTOP=1 runs f10-loop, f10-sweep and f9-cmd at --speed 2 equal to their JS 2x traces, and f10-loop with --speed 4 (a 4x request) equal to the JS 2x trace (the ceiling clamp)
+  const fs = await import('node:fs'), { spawnSync } = await import('node:child_process');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const RUN = ROOT + 'out/f10/top1/'; fs.mkdirSync(RUN, { recursive: true });
+  const cmd = fs.readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd.b2'; fs.writeFileSync(b2, pages);
+  const bench = await buildBoardMachine({ ram: 'sdram', top: 1 });
+  for (const [sc, speed] of [['f10-loop', 2], ['f10-sweep', 2], ['f9-cmd', 2], ['f10-loop', 4]]) {
+    const js = traceCached(sc + '@2', 2, { stops: 'after', ticks: true }), hdl = RUN + sc + '-s' + speed;
+    const b = spawnSync(bench.exe, [js.prefix, hdl, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--speed', speed], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) { fail(sc + ' at --speed ' + speed + ': the bench exited ' + b.status); continue; }
+    const rf = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(b.stdout); if (rf && (+rf[2] !== 0 || +rf[1] >= 1757)) fail(sc + ': late_cnt ' + rf[2] + ' gap_max ' + rf[1]);
+    const r = compare(js.prefix, hdl); console.log(sc + ' (TOP 1) --speed ' + speed + ': ' + r.text.split('\n')[0]); if (exitCodeOf(r) !== 0) fail(sc + ' (TOP 1) --speed ' + speed + ' does not match the JS 2x trace:\n' + r.text.split('\n').slice(0, 25).join('\n'));
   }
   if (failed) { console.log('FAILED (' + failed + ') ' + part); process.exit(1); }
   console.log('PASS ' + part + ' in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); process.exit(0);

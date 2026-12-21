@@ -19,7 +19,7 @@
 // Counters for the report (part 6): cnt_rd, cnt_wr (CPU reads and writes of RAM), cnt_ref (refresh jobs), gap_max (longest gap between two refresh commands, in SDRAM clocks, since gap_clr),
 // late_cnt (CPU reads whose byte was not in rd_q when ram_q loaded it). (The longest run of lost slots is a bench figure, from dbg_slot and dbg_slot_lost; there is no output for it.)
 // FPGA: the controller's registers and a few dozen more for the port. Guess 350 to 600 cells with the controller.
-module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
+module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-160: TOP 1 (the board's 2x top) leaves the 4x fast path (f4_m, fast4, fgo) out of the netlist
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,      // F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
   input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [7:0] fast_q, output fast4,
@@ -48,7 +48,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
     bank_m <= w2_wr ? 2'd2 : ext_m3 ? 2'd3 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;   // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd;
     if (ph == 3'd5) begin d_q <= drd_q; d_ok <= drd_ok; end
-    fast_m <= eff != 2'd0; f4_m <= eff == 2'd2;
+    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff == 2'd2;
     `ifdef PLANT_SPD_SLOT1X
     slot_m <= (ph == 3'd1);                                                // planted fault (bench only): refresh on the 1x slot at speed
 `else
@@ -78,7 +78,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
   wire idle, ref_due, rvalid; wire [31:0] rdata;
   wire t_pending = (treq_tog != t_seen);
   reg f4_s = 1'b0;                                          // 4x, seen by the SDRAM side
-  wire fgo = f4_s && rq_rd && !rd_d;                       // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m
+  wire fgo = (TOP >= 2) && f4_s && rq_rd && !rd_d;                       // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m
   wire cpu_go = (c_pend || fgo) && idle;
   wire dma_go = !c_pend && !fgo && d_pend && idle;
   wire slot_go = !c_pend && !fgo && !d_pend && s_pend && idle && (ref_due || t_pending);
@@ -117,7 +117,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640)(
     end
   end
   assign ram_q = ram_r;                                    // 1x and 2x (F-119: the 4x byte is no longer multiplexed here: fast_q goes to the last multiplexer of the CPU's data bus, ts_machine di_hdl)
-  assign fast_q = rd_q; assign fast4 = f4_m;                // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119)
+  assign fast_q = rd_q; assign fast4 = (TOP >= 2) && f4_m;                // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119)
   ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));

@@ -47,17 +47,17 @@ export function boardMachineSource(video = false, bootRun = false) {
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', log = () => {} } = {}) {   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
+export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', top = 2, log = () => {} } = {}) {   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
   if (hdmi) video = true;                      // the HDMI bench is the video bench with ts_doubler's HDMI = 1 and a bench sample source (F6 part 2)
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : ''), dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : '') + (top !== 2 ? '-top' + top : ''), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
   const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
   const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : []), ...(bootRun ? [ROOT + 'fpga/sim/spi/sd_card_model.h', ROOT + 'out/fpga/boot/boot0.hex'] : [])];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(top !== 2 ? ['-GTOP=' + top] : []), ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
 }
 
 // F7 part 5: the BOOT_RUN form of the machine bench (unit fpga-board-boot, fpga-rom-leap). Before the trace starts the bench free-runs the real boot program from the reset (ts_romctl with the boot ROM; the C++ SD card model

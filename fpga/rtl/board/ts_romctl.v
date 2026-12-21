@@ -5,15 +5,15 @@
 // written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 248); every refusal
 // of a well-formed frame counts once in img_err (also ibad, a bad sum, from the frame parser). menu_ev (S1 long press, frame 8B) opens the latch from any state. LOADER = 0 (the --ram bram build): no menu, no HOLD, every serial frame
 // refused and counted. The machine is held in reset by the top while st is HOLD.
-// Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter / $B0-$B3 the speed ceiling (F10; 3 gives 2; the setting stays at 1x until the hand-over's reset, so the boot program runs at 1x) (read FIT0),
+// Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter / $B0-$B3 the speed ceiling (F10; a code above the board's top TOP gives TOP, F-160: 3 gives 2 at TOP 2, the board's TOP is 1; the setting stays at 1x until the hand-over's reset, so the boot program runs at 1x) (read FIT0),
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
 // FPGA: about 150 registers (name 64, address 24, image counter 21 + 16 + 8, banks 8, state, map, reset counter 15) and a small decoder; guess 210 to 350 cells with the SPI master (measured: budget-by-module.md).
-module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1)(
+module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1, TOP = 2)(
   input clk, input mrst,
   input io_wr, input [7:0] io_addr, input [7:0] io_wdata, output xio_sel, output [7:0] xio_q,
   input spd_ev, input [1:0] spd_v,                         // F10 (F-101): developer frame 8C s: the ceiling becomes s (the machine's setting follows in ts_speed)
-  output [1:0] ceil,                                       // F10: the speed ceiling code 0 (1x), 1, 2; 3 (8x) gives 2 (F-94)
+  output [1:0] ceil,                                       // F10: the speed ceiling code 0 (1x), 1, 2; a code above TOP gives TOP (3 (8x) gives 2 at TOP 2, F-94; the board builds with TOP 1: 2 gives 1, F-160)
   input menu_ev,                                           // S1 held 2 s, or developer frame 8B: open the latch, menu_asked 1, a 1 ms reset
   input sel_ev, input [1:0] sel_t,                         // frame 87: image select (t 1 HOME, 2 EXROM, 3 BANKS), enters HOLD
   input img_valid, input [7:0] img_byte, input [1:0] img_dst, input img_first, output img_ready,      // the bytes of frames 88 (dst 1) and 89 (dst 2)
@@ -85,8 +85,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
       if (il != 21'h1FFFFF) il <= il + 21'd1;
       is <= is + {8'd0, io_wdata};
     end
-    if (spd_b) cl_r <= (io_wdata[1:0] == 2'd3) ? 2'd2 : io_wdata[1:0];
-    if (spd_ev) cl_r <= (spd_v == 2'd3) ? 2'd2 : spd_v;
+    if (spd_b) cl_r <= (io_wdata[1:0] > TOP) ? TOP[1:0] : io_wdata[1:0];       // F-160: a code above the board's top gives the top (at TOP 2: 3 gives 2, F-94)
+    if (spd_ev) cl_r <= (spd_v > TOP) ? TOP[1:0] : spd_v;
     if (clr) begin it <= 2'd0; il <= 21'd0; is <= 16'd0; ie <= 8'd0; end
     if (hand) begin
 `ifndef PLANT_LATCH

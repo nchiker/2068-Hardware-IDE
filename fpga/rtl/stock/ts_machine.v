@@ -2,7 +2,7 @@
 // T-state); only rising edges. The CPU's clock enable is phase 7 of a T-state unless the SCLD stops it (ts_contend). Memory and ports as the JS machine has them.
 // Outside memory (ROM images, RAM $8000-$FFFF) is the port of F4_BRIEF.md 4.3 / F-30: a read starts at phase 0 of the RD row and must arrive by phase 6, a
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
-module ts_machine (
+module ts_machine #(parameter TOP = 2) (
   input  clk, input tick, input rst,
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [7:0] ext_fq, input ext_fsel,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
@@ -73,7 +73,7 @@ module ts_machine (
   // F10 (F-95): the CPU's T-state strobes replace the video phase for every CPU-side event (ts_speed); the video side keeps ph. With the ceiling at 1x: c_first = phase 0, c_take = phase 6, c_last = phase 7 of every non-stop row.
   wire c_first, c_take, c_last, spd_al, tag, t1o, dma_pause; wire [1:0] eff, cyc1, spd_set;
   wire spd_wr = gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'h08;             // a write of $08 through the pair: acts from R2 (JS: portCycle pass(1), then the write)
-  ts_speed #(.TOP(2)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .t1(t1o), .cyc1(cyc1), .tag(tag), .ph(ph), .ce(cen_sched),
+  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .t1(t1o), .cyc1(cyc1), .tag(tag), .ph(ph), .ce(cen_sched),
     .c_first(c_first), .c_take(c_take), .c_last(c_last), .eff(eff), .base(spd_base), .setting(spd_set), .al(spd_al), .slow_entry(spd_ent), .slow_q(spd_slow)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_ph(pl_ph)
@@ -142,12 +142,17 @@ module ts_machine (
 `endif
   // F-119 (F10-2): the 4x byte (ext_fq, the SDRAM port's rd_q) enters the CPU's data bus at the last multiplexer; every select is machine-domain and settled since T1. Same value as the old chain on every tick.
   wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
+  wire [7:0] di_hdl;
+  generate if (TOP >= 2) begin : g_fq      // F-160: below 4x the late byte has no multiplexer (ext_fq, ext_fsel unused)
 `ifdef PLANT_SPD_FQPAT
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
 `else
   wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && ext_pick;
 `endif
-  wire [7:0] di_hdl = fq_on ? ext_fq : di_slow;
+  assign di_hdl = fq_on ? ext_fq : di_slow;
+  end else begin : g_nofq
+    assign di_hdl = di_slow;
+  end endgenerate
   assign di_take = di_hdl; assign a_o = a; assign f4_o = f4;
   // F8: the events (the rows ts_mem already uses: phase 0 of the RD row, phase 6 where the CPU takes the byte)
   // F10 (F-97): at 1x a read starts in the first tick of the RD row (rd2, as F4); above 1x in the first tick of T1 (fast_t1: T80's cycle kind, patch 0003: 11 fetch, 01 read), any region; the doors' events start there too.
