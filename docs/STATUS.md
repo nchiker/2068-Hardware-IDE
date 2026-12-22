@@ -1301,3 +1301,6 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - Fit (2026-12-21): fpga/NEXTNANO_GAP_REVIEW.md (per-block table against NextNano) and fpga/SCLD2_REST_PLAN.md (the rest of SCLD 2). Fit is judged on a release build; nothing of this is measured yet.
 - Connected SCLD 2 mid review: all findings fixed with tests, including --release and the 1 MB tape limit (fe27378 to 606fad6); impacted run 106 passed, 0 failed.
 - C6 (3a4b532): built and recorded, NOT passed. Release at 4x: 11,474 cells, 7,595 slices, 36 block RAM; debug 14,759, 9,036, 39. Worst setup slack 0.132 ns release, 0.042 ns debug, clk_sd (rule 0.3). Waits for the one Opus-chosen change; C7 and C8 not run.
+- C6 (badf74e, 3d5f14f): passes at 4x with F-165's change; release 0.608 ns, debug 0.750 ns, 0 violations; 11,512 cells, 7,637 slices, 36 block RAM (release).
+- C7 (efc4142): debug build checked on the board; CRC F665 and video memory equal the simulator, 0 late lines; dma.tap stops at PAPER 16 (no video ROM); monitor, sound, keys and release build not checked. Open: 32 full boxes take 26 frames on the board, 8 in the simulator.
+- C8 (efc4142): figures, FPGA note, speed test and docs written; end review next.
