@@ -31,11 +31,11 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 ## 3. How it works
 
 ### 3.1 The wait (W1)
-1. **`rd_wait`** (machine clock): set at the edge that registers a CPU read of the SDRAM (`rq_rd`'s edge); cleared at the machine edge that sees `soon_tog` change.
-2. **`soon_tog`** (SDRAM clock): toggles **6 SDRAM clocks after the go** of a CPU read job. The byte is in `rd_q` 10 clocks after the go (V), so a clock enable given in the next machine tick always finds it there (C).
+1. **`rd_wait`** (machine clock): set at the edge that registers a CPU read of the SDRAM (`rq_rd`'s edge); cleared **at 4x and 8x** at the machine edge that sees `soon_tog` change, **at 2x** at the edge that loads `ram_r`. The choice is a register latched with the read, and the same register drives `fast4`. *(corrected 2026-12-22, review)*
+2. **`soon_tog`** (SDRAM clock): toggles **6 SDRAM clocks after the go** of a CPU read job. The byte is in `rd_q` 10 clocks after the go (V), so at 4x and 8x a clock enable given in the next machine tick always finds it there (C). At 2x the CPU takes `ram_r`, which loads at that same edge: too late, hence rule 1. *(corrected 2026-12-22, review)*
 3. **The hold** (`ts_contend`, beside `sw_wait`): above 1x, at the `c_last` of a memory read's RD row, the clock enable is withheld while `rd_wait` is 1, and given in the first tick where it is 0. **Whole ticks, not whole T-states.** It counts as a
-   contention stop does (time passes, the frame request is **not** paused).
-4. With the memory free, at 4x: request at clock 4, go at 5, `soon_tog` at 11, `rd_wait` clears at 12, clock enable at 16. **0 waits, today's exact timing** (C). At 8x the same rule gives 2 ticks (C). There is no table of cases.
+   contention stop does (time passes, the frame request is **not** paused). **Everything that takes the CPU's byte** (`fetch_take`, `read_take`: the snoop, the prefix state, the doors) is strobed in the tick that gives the clock enable, not at `c_last`. *(corrected 2026-12-22, review)*
+4. With the memory free, at 4x: request at clock 4, go at 5, `soon_tog` at 11, `rd_wait` clears at 12, clock enable at 16. **0 waits, today's exact timing** (C). At 8x the same rule gives 2 ticks (C). There is no table of cases. At 2x: go at 6, `ram_r` at 20, take at 32, 0 waits. The first 4x read after a 1x T-state misses the fast go and may wait 1 tick (review, item 6: open). *(corrected 2026-12-22, review)*
 5. **`rd_wait` is a register and joins the clock enable at the last level,** because the enable goes to every T80 flop.
 
 ### 3.2 Reads and writes pending
@@ -47,13 +47,15 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 | Order | User | When |
 |---|---|---|
 | 1 | refresh, only when overdue by 512 clocks | any free clock |
-| 2 | the display, **if the last job was the CPU's and a display word is waiting** (`yield`) | next job |
-| 3 | the CPU (write, then read) | any free clock |
-| 4 | DMA | as now |
+| 2 | the display, **if the last job was the CPU's or the DMA's and a display word is waiting** (`yield`) *(corrected 2026-12-22, review)* | next job |
+| 3 | a CPU write, then the DMA, then a CPU read: **a read never passes a pending DMA job**, on the fast go too *(corrected 2026-12-22, review)* | CPU: any free clock; DMA: as now |
+| 4 | (joined with 3) *(corrected 2026-12-22, review)* | |
 | 5 | refresh (normal), only in its present slot, the fetch's first refresh row | slot |
 | 6 | tape, display, engine | any free clock |
 
-- **`yield` is the whole guarantee for the picture:** never two CPU jobs in a row while a display word waits. No "behind" counter and no early closing of slots. The study's trap (a late slot gives the T80 a wrong byte) is gone, because a late job now makes the CPU wait.
+- **`yield` is the whole guarantee for the picture:** never two CPU or DMA jobs in a row while a display word waits *(corrected 2026-12-22, review)*. No "behind" counter and no early closing of slots. The study's trap (a late slot gives the T80 a wrong byte) is gone, because a late job now makes the CPU wait.
+- **A DMA piece under 16 bytes never holds back an overdue refresh or a yielded display job;** otherwise nobody may go and the machine stops. *(corrected 2026-12-22, review)*
+- **`mv_hold` stays on after a switch to mode 0** until the display's last fetch has ended and the movers are idle (a flop in place of `sc_mode != 0`). *(corrected 2026-12-22, review)*
 - Refresh stays in its slot so that mode 0 at 2x and 4x is exactly today's machine while the engine is idle.
 - **At 1x every slot rule stays as it is.** The change-over follows `fast_m`.
 - **F-165 and F-180 stand:** each new condition (`yield`, overdue, "slot or any clock") is an SDRAM-clock register before the job choice; address, kind and owner selects get no wider.
@@ -70,15 +72,16 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 | Empty line | a tag the CPU can never read (bank 1, address bit 20 = 0). No valid bits |
 | What it holds | CPU reads of SDRAM banks 0, 2 and 3. **Never video memory (bank 1)**: the engine and DMA write there. Block RAM reads need no buffer |
 | Read hit | above 1x only: no SDRAM job. The byte loads `ram_r` at the end of T1's first tick, `fast4` stays 0 for that read, `rd_wait` is not set. No new input on the CPU's data bus |
-| Read miss above 1x | the whole word is written into the line on arrival |
+| Read miss above 1x | the whole word is written into the line on arrival, if the buffer was on at the read's T1 and no flush has begun since *(corrected 2026-12-22, review)* |
 | CPU write, any speed | goes to the SDRAM as always; **if the line is present, its byte is updated**. Not present: nothing |
 | Read at 1x | the buffer is not used and not filled |
-| Flush | a 32-tick sweep writes the empty tag: at every `mrst` and at every DMA go. The buffer is off (no hit, fill or update) until the sweep has ended, `hold_run` is 0 and no DMA job is pending |
+| Flush | a 32-tick sweep writes the empty tag: at every `mrst`, power-on included (LUT RAM starts at 0, a valid tag), and at every DMA go. The buffer is off (no hit, fill or update) until the sweep has ended, `hold_run` is 0, **the movers are idle** and no DMA job is pending *(corrected 2026-12-22, review)* |
 | Bank-2 writes (`w2_wr`) | only outside RUN, and `mrst` follows (V, F-56, F-59). A bench assertion guards it |
 
 ### 3.6 8x (W3)
 - `TOP` = 3; ceiling and `SPEED.TXT` accept 8; `f4_m` becomes "4x or 8x". A T-state is one tick, so `c_first`, `c_take` and `c_last` are the same tick: check every user of them (`F10_8X_PLAN.md`).
-- F-104's early write and F-105's DMA tail are **not** needed: a late job makes the CPU wait. The model has the plain write at T2.
+- F-104's early write is **not** needed: a late job makes the CPU wait. The model has the plain write at T2. F-105's DMA tail is not needed **only** because a CPU read never passes a DMA job (3.3) and `mv_hold` applies in every mode at 8x. *(corrected 2026-12-22, review)*
+- Four places fail when a T-state is one tick: contention's latched values, the start of the DMA hold, the SCLD 2 register read, and a deferred write. See `MEMORY_WAIT_DESIGN_REVIEW.md` section 4. *(corrected 2026-12-22, review)*
 
 ## 4. Cost (I)
 
@@ -104,13 +107,13 @@ Release is at 11,942 cells and 39 block RAM (V). The whole planned machine was a
 Timing for each release build: worst setup slack at least 0.3 ns, 0 hold violations.
 
 **The reference stays exact although waits vary: waits are an input.** The bench records the wait ticks of every CPU access; the JS machine is run with those ticks added (wrap `bus.cpuBus.fetch/read/write`, as `tests/fpga-f10-fit.mjs` does), and **every
-other row must be equal**. The waits have their own checks: 0 with free memory at 4x, and never more than 16 ticks (the model's longest is 12). `core/` is not changed.
+other row must be equal**. The waits have their own checks: 0 with free memory at 4x, and never more than 16 ticks (the model's longest is 12). `core/` is not changed. Each wait is also compared with the value worked out from its job's go clock, and a run with random delays of the CPU's jobs is required at 2x and 4x. *(corrected 2026-12-22, review)*
 
 **Stale check:** in the bench every buffer hit is compared with the true memory byte.
 
-**Planted faults:** `soon_tog` 1 clock early and the hold ignored (wrong byte); a write dropped while one is pending; a read overtaking a write; `yield` stuck at 0 (late lines); overdue refresh off; a write not updating a present line; no flush at a DMA; video memory buffered; the tag without its bank bits.
+**Planted faults:** `soon_tog` 1 clock early and the hold ignored (wrong byte); a write dropped while one is pending; a read overtaking a write; `yield` stuck at 0 (late lines); overdue refresh off; a write not updating a present line; no flush at a DMA; video memory buffered; the tag without its bank bits. Added *(corrected 2026-12-22, review)*: 2x cleared on `soon_tog`; take strobes at `c_last`; a short DMA piece blocking an overdue refresh; a read overtaking a DMA write; `mv_hold` off after a switch to mode 0; (W2) a fill after a flush, the buffer on while the movers are busy, no sweep at power-on; (W3) each one-tick item.
 
-**Scenarios that must be there:** `LDIR`, `PUSH`/`CALL` runs (write after write), `EX (SP),HL`, polling `$52` while the engine fills in mode 4, a 1,000-byte DMA in modes 2 and 4 at 4x, speed changes 1x to 4x to 1x during a picture line, interrupts counted over 300 frames.
+**Scenarios that must be there:** `LDIR`, `PUSH`/`CALL` runs (write after write), `EX (SP),HL`, polling `$52` while the engine fills in mode 4, a 1,000-byte DMA in modes 2 and 4 at 4x, speed changes 1x to 4x to 1x during a picture line, interrupts counted over 300 frames. Added *(corrected 2026-12-22, review)*: a 4,096-byte fill and a display RAM to added memory DMA in mode 4 at 4x; a DMA whose last word is the next instruction; mode 4 to 0 and a DMA at once; a DMA under 16 bytes with the refresh overdue.
 
 ## 6. If timing misses
 
