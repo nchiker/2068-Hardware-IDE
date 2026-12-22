@@ -49,14 +49,14 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `f49b69681e3f` (`out/build/build.json`, date 2026-12-15; the ROM images of
-LeapNext `4454f81`: after part P5.5). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `babb687a1892` (`out/build/build.json`, date 2026-12-22; built from LeapNext
+`9bc4bd1` plus changes since committed there as `ce3f3be`, by LeapNext's word; not confirmed by a rebuild). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `f49b69681e3f7f74276efc5a18fa22ff6fff3c0235feed6a01863a4bfcc47b0e` |
-| `leapnext-1.rom` | `324cd55f18210d41a29ddb245ee49a1a40698feddd6b9d09425d0a12bd7565f7` |
-| `leapnext-banks.bin` | `348e91fd5b89cd52c56ec90be29e4122c1b7c4b513df6efe916b785b05696e12` |
+| `leapnext-0.rom` | `babb687a1892d4a6909a82c856da99518de3141f8e565d2714ed121aa1bad294` |
+| `leapnext-1.rom` | `e25af95762b869aac90d76ce3ef561b3b5ccc8e5d41c831b9cf72c017c55ab70` |
+| `leapnext-banks.bin` | `431cdfd8c93c307787bf368952e956a93a859bff34ca425014a8c96b779cddba` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -65,7 +65,7 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (LeapNext `4454f81`, 2026-12-15; not tried on a Pi 400)
+### Known limits for LeapNext in the lab (written for LeapNext `4454f81`, 2026-12-15; not rechecked against the current build; not tried on a Pi 400)
 - `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
 - A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
 - `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is now cleared at start. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
