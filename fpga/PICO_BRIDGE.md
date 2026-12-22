@@ -139,8 +139,23 @@ To rebuild: the tools are in `~/.local/share/pico-tools/` (set `ARDUINO_DIRECTOR
 (Pico) and `out/pico/zero/pico_bridge.ino.uf2` (Zero). To copy one on: hold BOOTSEL (Zero: BOOT) while plugging the board
 in, then copy the file to the `RPI-RP2` drive.
 
+### The friend's carrier board (read from his schematic of 2026-12-21; no board seen or tried yet)
+Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our present builds must not run on it**: pin 56 is our sound clock and the Wi-Fi module's output. It needs its own build, not made yet.
+
+| Tang pin | On the carrier | In our builds today | For the carrier build |
+|---|---|---|---|
+| 42 | Zero GP12 (can be UART0 TX) through 27 ohm | not used | the key stream, instead of pin 71 (firmware: `FRAME_TX_PIN=12`) |
+| 41 | Zero GP13 (can be UART0 RX) | not used | free: a way back to the Zero |
+| 76 | Zero GP10 through 27 ohm | not used | leave as an input |
+| 80 | Zero GP11 through 27 ohm | matrix column; also the SD slot's DAT2 (C) | leave as an input; the Zero must not drive it |
+| 54, 56 | ESP-01S RXD, TXD | I2S data and clock (outputs) | Wi-Fi or inputs; onboard amplifier off (pin 51 low); HDMI sound stays |
+| 16, 27 | clock module DS3231 SCL, SDA (named SPI_SCL, SPI_SDA), 4.7k pull-ups | matrix rows | no matrix scan |
+| 73 | reset button, low when pressed, 220 ohm | matrix column | reset input with the FPGA's pull-up |
+
+Told the friend on 2026-12-22: U1 (K7803M-1000R3) is specified for 6-36 V in and gets 5 V; the reset pull-up goes to a net `+3V3` while the supply is `3V3`; the Tang's 5V pin has no diode to the power jack (switch the carrier off before the Tang's USB is plugged in); SW3 is rated 0.2 A. Never use a jack supply above 5 V: it feeds the Tang directly.
+
 ### Still to ask the friend
-- The schematic, or which Nano 20k pin each Pico pin goes to (GP10-13 especially), and any other Nano pins used (WiFi, RTC).
+- Which of the points above he could still change in the order.
 - Whether his latest firmware uses the native USB host stack (the `uf2` he sent looks like PIO USB), and the current source.
 
 His files are in `Pico/` (not committed: no license on his own code).
