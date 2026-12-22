@@ -129,7 +129,7 @@ Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), 
 | `scld2-colours.tap` | runs through its pictures and back to the stock screen, LATE 0; CRC of video memory's first 48K 12F9, the simulator's (read by a throwaway checksum program) |
 | Frame counter `$65` | 60 over `PAUSE 60`; the board makes 60.1 frames a second (report FRAMES over SECS) |
 
-**Checked later, 2026-12-22, with the owner (R1's build, see R1 above):** the pictures on the monitor, sound over HDMI (one BEEP), a USB keyboard through the Pico. **Not checked:** the speaker (none connected), AY sound, matrix keys, the S1 button, the LEDs.
+**Checked later, 2026-12-22, with the owner (R1's build, see R1 above):** the pictures on the monitor, sound over HDMI (one BEEP), a USB keyboard through the Pico. Later the same day: a three-note AY chord (`SOUND ...: PAUSE 330`, the ROM silences the AY at the `OK` report) heard over HDMI; S1 held two seconds goes back to the ROM menu. **Not checked:** the speaker (none connected), matrix keys, the LEDs.
 
 ## Speed test: `demos/scld2-speed` (mode 4, 1x, one run each, counts in frames of 1/60 s, each +-1)
 | | Board | Simulator | Board's rate |
