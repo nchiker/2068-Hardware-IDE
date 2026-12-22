@@ -7,7 +7,7 @@
 // last pause. ev_play starts at the first byte of the block that was playing (or the first block after the end or a clear); ev_stop and a machine reset (mrst) stop, with EAR 1; ev_clr empties the tape.
 // How it runs: a generator produces the next interval one interval ahead (during the one being timed: the shortest is 667 T-states, 5,336 clocks, against about 100 clocks of SDRAM access) and the timer takes it at the edge, so the
 // intervals add up without drift. The second user is shared: a read of the player first, else the write of a received byte; tape_ready is low while a received byte waits for its write.
-// A TAP whose block runs past LEN, or an empty block (n = 0), ends the tape at that block (the simulator refuses such a file when it is inserted). 2 MB at most (21-bi addresses); bytes beyond are dropped.
+// A TAP whose block runs past LEN, or an empty block (n = 0), ends the tape at that block (the simulator refuses such a file when it is inserted). 1 MB at most; bytes beyond are dropped.
 // PAUSE is a parameter only for the bench (the real value is the default).
 // FPGA: a byte fetcher, a block-length counter, a pulse timer, a 24-bi address and length, a 16-bi sum: about 250 cells, no block RAM (guess, not designed past this module).
 module ts_tape #(parameter PAUSE = 3524472)(
@@ -15,11 +15,11 @@ module ts_tape #(parameter PAUSE = 3524472)(
   input tape_valid, input [7:0] tape_byte, output tape_ready,
   output reg t_req, output reg t_we, output reg [20:0] t_addr, output reg [7:0] t_wdata, input t_done, input [7:0] t_q,
   output ear, output reg [21:0] len, output reg [15:0] sum, output reg playing);
-  localparam [21:0] FULL = 22'h200000;
+  localparam [21:0] FULL = 22'h100000;          // 1 MB: the SCLD 2's video memory starts at 1 MB of the same SDRAM bank (F-141)
   // ---- the second user: one job at a time
   reg jbusy = 1'b0, jwr = 1'b0, dprev = 1'b0; reg rd_go = 1'b0; reg [20:0] rd_addr = 21'd0; reg rd_ack = 1'b0; reg [7:0] rd_data = 8'd0;
   reg wbusy = 1'b0; reg [7:0] wbyte = 8'd0; reg [20:0] waddr = 21'd0; reg wr_issued = 1'b0;
-  assign tape_ready = !wbusy && len != FULL;
+  assign tape_ready = !wbusy;                          // bytes past FULL are taken and dropped, so the frame parser never stalls on a full tape
   // ---- the generator (one interval ahead) and the timer
   localparam [2:0] P_PILOT = 3'd0, P_S1 = 3'd1, P_S2 = 3'd2, P_DATA = 3'd3, P_TAIL = 3'd4, P_PAUSE = 3'd5, P_NEXT = 3'd6;
   localparam [3:0] GS_IDLE = 4'd0, GS_RUN = 4'd1, GS_PF = 4'd2, GS_PFW = 4'd3, GS_EMIT = 4'd4, GS_H0W = 4'd6, GS_H1W = 4'd8, GS_H2W = 4'd10, GS_HF = 4'd11;
@@ -42,7 +42,7 @@ module ts_tape #(parameter PAUSE = 3524472)(
       if (jwr) begin wbusy <= 1'b0; wr_issued <= 1'b0; end else begin rd_data <= t_q; rd_ack <= 1'b1; end
     end
     // a received byte
-    if (tape_valid && tape_ready) begin wbyte <= tape_byte; waddr <= len[20:0]; wbusy <= 1'b1; wr_issued <= 1'b0; len <= len + 22'd1; sum <= sum + {8'd0, tape_byte}; end
+    if (tape_valid && tape_ready && len != FULL) begin wbyte <= tape_byte; waddr <= len[20:0]; wbusy <= 1'b1; wr_issued <= 1'b0; len <= len + 22'd1; sum <= sum + {8'd0, tape_byte}; end
     if (ev_clr) begin len <= 22'd0; sum <= 16'd0; end
     if (stop) begin
       playing <= 1'b0; starting <= 1'b0; gs <= GS_IDLE; ndv <= 1'b0; nbs <= ev_clr ? 22'd0 : blkstart; if (ev_clr) blkstart <= 22'd0;

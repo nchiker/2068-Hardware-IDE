@@ -868,6 +868,13 @@ if (part === 'tape' || part === 'tapeplay') {
     { const big = new Uint8Array(66000); let x = 12345; for (let i = 0; i < big.length; i++) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; big[i] = x & 255; } writeFileSync(RUN + 'big.tap', big);
       const r = bench(bbig.exe, ['SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'big.tap 255 12000', 'WSEND', 'Q'], ['--div', '20']), q = r.q[0];
       if (!q || q.len !== 66000 || q.sum !== sumOf(big) || q.tape_err !== 0 || q.err !== 0) fail('66,000 bytes: ' + JSON.stringify(q) + ', want LEN 66000 SUM ' + sumOf(big)); else console.log('66,000 bytes in frames of 255 through the serial pin (DIV 20): LEN ' + q.len + ' SUM ' + q.sum.toString(16).toUpperCase() + ' equal to the file\'s, TAPE ERR 0, ERR 0 (' + q.hid + ' HID)'); }
+    // 4. 1 MB at most (mid review finding 3: the SCLD 2's video memory starts at 1 MB of the same bank): byte 1,048,577 and on are dropped, what is above 1 MB is unchanged, and the pin still takes frames
+    { const n = 1048576 + 300, over = new Uint8Array(n).map((_, i) => (i * 5 + 1) & 255); writeFileSync(RUN + 'over.tap', over);
+      const r = bench(bbig.exe, ['FILL 1048576 1024 90', 'SEND 57 AB 83', 'W 3000', 'TAP ' + RUN + 'over.tap 255 4000', 'WSEND', 'Q', 'PEEK 1048576 320', 'SEND 57 AB 01 00 00 04 00 00 00 00 00', 'W 3000', 'Q', 'SEND 57 AB 83', 'W 3000', 'Q'], ['--div', '20']), [a, b2, c2] = r.q;
+      if (!a || a.len !== 1048576 || a.sum !== sumOf(over.subarray(0, 1048576))) fail('1 MB limit: LEN ' + a?.len + ' SUM ' + a?.sum + ', want 1048576 ' + sumOf(over.subarray(0, 1048576)));
+      else if (!r.rb || r.rb.length !== 320 || r.rb.some((x) => x !== 90)) fail('1 MB limit: the memory above 1 MB was written');
+      else if (!b2 || b2.hid !== a.hid + 1 || !c2 || c2.len !== 0) fail('1 MB limit: the key stream stopped after the tape filled (HID ' + b2?.hid + ' after ' + a.hid + ', LEN after a clear ' + c2?.len + ')');
+      else console.log('1 MB limit: ' + n + ' bytes sent, LEN 1048576, the bytes past it dropped, memory above 1 MB unchanged, the pin still takes a key frame and a clear'); }
     console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
   } else {
     const bp = await mk('tape-big', ['-GSDRAM=0', '-GDIV=20']), bpl = await mk('tape-planted', ['-GSDRAM=0', '-GDIV=20', '-GPAUSE=3523472']);

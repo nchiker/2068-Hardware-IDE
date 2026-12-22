@@ -84,6 +84,8 @@ int main(int argc, char** argv) {
       }
       printf("\n"); m->bt_en = 0;
     }
+    else if (cmd == "FILL") { long a, n; int v; is >> a >> n >> v; for (long i = 0; i < n; i++) mem[(a + i) & (mem.size() - 1)] = (uint8_t)v; }     // the array memory only (not the SDRAM top)
+    else if (cmd == "PEEK") { long a, n; is >> a >> n; printf("R"); for (long i = 0; i < n; i++) printf(" %02x", (unsigned)mem[(a + i) & (mem.size() - 1)]); printf("\n"); }
     else if (cmd == "Q") printf("Q len=%u sum=%u playing=%d hid=%u err=%u tape_err=%u ready=%d viol=%u clocks=%llu edges=%zu\n", (unsigned)m->len, (unsigned)m->sum, (int)m->playing, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, (int)m->ready_m, (unsigned)m->viol, (unsigned long long)nclk, edges.size());
     else if (cmd == "EDGES" && !edges_path.empty()) { FILE* o = fopen(edges_path.c_str(), "w"); for (auto& e : edges) fprintf(o, "%llu %d\n", (unsigned long long)e.first, e.second); fclose(o); }
   }
