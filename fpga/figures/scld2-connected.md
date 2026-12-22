@@ -33,48 +33,50 @@ All limits met, with margin (the new files at 56% of their limit). Place and rou
 
 ## The finished machine
 
-C6, 2026-12-22, sources 606fad6, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 block RAM). **C6 has not passed: worst setup slack is under the 0.3 ns line.** Nothing of the connected stage has run on a board or a Pi 400.
+C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 block RAM). **C6 passes at 4x (TOP = 2) with F-165's change (badf74e): worst setup slack 0.608 ns release, 0.750 ns debug (rule 0.3), 0 setup and 0 hold violations.** One build of each, from a clean worktree; the release figure is one placement, not a typical value. Nothing of the connected stage has run on a board or a Pi 400.
 
 ### Whole chip (V, place and route)
 
 | Build | Cells | Registers | Slices | Block RAM | Worst setup / hold, ns | Violations |
 |---|---|---|---|---|---|---|
-| Release, TOP = 2 (the committed design) | 11,474 | 5,092 | 7,595 (73%) | 36 | **0.132** / 0.076 | 0 / 0 |
-| Debug, TOP = 2 | 14,759 | 7,043 | 9,036 (87%) | 39 | **0.042** / 0.074 | 0 / 0 |
-| Release, TOP = 1 (F-164's fallback; measured only, not committed) | 11,400 | 5,072 | 7,539 (73%) | 36 | 0.479 / 0.074 | 0 / 0 |
-| Debug, TOP = 1 (measured only) | 14,594 | 7,023 | 8,993 (87%) | 39 | 0.969 / 0.074 | 0 / 0 |
+| **Release, TOP = 2 (badf74e)** | 11,512 | 5,092 | 7,637 (74%) | 36 | **0.608** / 0.211 | 0 / 0 |
+| **Debug, TOP = 2 (badf74e)** | 14,824 | 7,043 | 9,053 (87%) | 39 | **0.750** / 0.211 | 0 / 0 |
+| Before the change (606fad6): release, TOP = 2 | 11,474 | 5,092 | 7,595 (73%) | 36 | 0.132 / 0.076 | 0 / 0 |
+| Before the change: debug, TOP = 2 | 14,759 | 7,043 | 9,036 (87%) | 39 | 0.042 / 0.074 | 0 / 0 |
+| Before the change: release, TOP = 1 (measured only) | 11,400 | 5,072 | 7,539 (73%) | 36 | 0.479 / 0.074 | 0 / 0 |
+| Before the change: debug, TOP = 1 (measured only) | 14,594 | 7,023 | 8,993 (87%) | 39 | 0.969 / 0.074 | 0 / 0 |
 
-- **The three release stamps are one measurement.** The release build has no report, so the stamp is not used and the three bitstreams are byte-identical (606fad60, A1B2C3D4, 11112222).
-- Release, TOP = 2: the one path under 0.3 ns is `mem/port/d_pend` to `mem/port/eng/col_l_1` (clk_sd, 8.858 ns, 5 logic levels, 76% routing), through `slot0`, `row0`, `col0` and the 4x fast-read multiplexer. The next worst is 0.780.
-- Debug, TOP = 2: `mem/port/dmode_s` to `eng/col_l_0` 0.042 and to `eng/row_l_3` 0.202; the next, 0.358, passes.
-- TOP = 1 release: worst is `mem/port/c_pend` to `eng/col_l_6`. TOP = 1 gives up 4x.
-- Fmax, release / debug at TOP = 2, MHz (needed): clk_sd 114.6 / 113.4 (112.9), clk_mach 30.6 / 36.3 (28.2), clk_pix 58.2 / 55.2 (28.2), clk27 166.9 / 84.7 (27).
+- **The change (F-165, `fpga/C6_TIMING_DECISION.md`):** the SDRAM job's address is chosen by `c_pend` and `d_pend` alone. F-164's TOP = 1 fallback was not needed.
+- **Worst path now, both builds:** `mem/port/eng/due_s1` (the refresh timer) to `eng/k_l_0` (the job kind), clk_sd 8.858 ns; in the release build 8 logic levels through `slot0`, `doref0`, `kind0`.
+- **Paths ending at `row_l` or `col_l`:** none is among Gowin's 25 worst in either build, so each has more than 1.71 ns (release) and 2.73 ns (debug) of slack. The exact figure is not in the report.
+- Release stamps: the release build has no report, so the stamp is not used (the first build's three stamps were byte-identical). Release is therefore built once (F-165).
+- Fmax, release / debug, MHz (needed): clk_sd 121.2 / 123.3 (112.9), clk_mach 30.1 / 35.2 (28.2), clk_pix 57.3 / 51.6 (28.2), clk27 179.4 / 86.3 (27).
 - Our own ceilings (reported, not stops): release is under 12,500 cells, 80% of the slices and 40 block RAM.
-- Reports and bitstreams: `out/fpga/c6/` (not in git).
+- Reports and bitstreams: `out/fpga/c6-f165/`; the first C6 builds are in `out/fpga/c6/` (neither is in git).
 
 ### By block
 
-Ours is TOP = 2, from Gowin's synthesis resource report (cells = LUT + ALU + 6 x RAM16), so the sums are under the placed totals above (placement adds ALU cells). Gowin gives no slices per module. NextNano is the matching block in `fpga/NEXTNANO_GAP_REVIEW.md` section 2 (cells / block RAM).
+Ours is TOP = 2 with the change, from Gowin's synthesis resource report (cells = LUT + ALU + 6 x RAM16), so the sums are under the placed totals above (placement adds ALU cells). Gowin gives no slices per module; a row can move by a few tens of cells between syntheses with no change to its source. NextNano is the matching block in `fpga/NEXTNANO_GAP_REVIEW.md` section 2 (cells / block RAM).
 
 | Block | Release | BRAM | Debug | BRAM | NextNano's matching block | Mark (ours) |
 |---|---|---|---|---|---|---|
-| Z80 processor | 2312 | 1 | 2308 | 1 | Z80N 3,470 / 0 | V |
-| Stock video, contention, interrupt timing, line doubler | 423 | 1 | 430 | 1 | ULA, timing, framer 673 / 2 | V |
-| HDMI with sound packets | 1376 | 0 | 1386 | 0 | HDMI 956 / 0 | V |
-| Machine core: map, ports, speed, stock display RAM | 638 | 8 | 680 | 8 | registers, ports, glue, screen RAM 2,553 / 13 | V |
-| ROM/SD loader, gateway, doors, top level | 528 | 1 | 1090 | 1 | SD, DivMMC, Multiface, boot ROM 57 / 4 | V |
+| Z80 processor | 2327 | 1 | 2351 | 1 | Z80N 3,470 / 0 | V |
+| Stock video, contention, interrupt timing, line doubler | 444 | 1 | 426 | 1 | ULA, timing, framer 673 / 2 | V |
+| HDMI with sound packets | 1329 | 0 | 1404 | 0 | HDMI 956 / 0 | V |
+| Machine core: map, ports, speed, stock display RAM | 662 | 8 | 671 | 8 | registers, ports, glue, screen RAM 2,553 / 13 | V |
+| ROM/SD loader, gateway, doors, top level | 559 | 1 | 1024 | 1 | SD, DivMMC, Multiface, boot ROM 57 / 4 | V |
 | Built-in stock ROM and boot ROM (block RAM) | 0 | 15 | 0 | 15 | none 0 / 0 | V |
-| Memory controller | 530 | 0 | 641 | 0 | SDRAM with cache 571 / 0 | V |
-| DMA | 1096 | 0 | 1154 | 0 | DMA 603 / 0 | V |
-| First AY sound chip | 386 | 0 | 405 | 0 | first AY 452 / 0 | V |
-| Sound mixing, filter, speaker output | 298 | 0 | 339 | 0 | mixer, I2S 88 / 0 | V |
-| Keyboard | 486 | 1 | 981 | 3 | USB keyboard, mouse, joystick 471 / 0 | V |
-| Tape player | 631 | 0 | 632 | 0 | none 0 / 0 | V |
-| Reset, menu button, clock check | 219 | 0 | 384 | 0 | in glue | V |
-| Test report and counters | 0 | 0 | 1716 | 1 | none 0 / 0 | V |
-| SCLD 2 engine with its front | 1943 | 3 | 1932 | 3 | none (copper 49) | V |
-| SCLD 2 registers, display, records, join, palette RAM | 503 | 6 | 521 | 6 | Layer 2 146 / 0, palettes 0 / 2 | V |
-| **Sum (synthesis)** | **11369** | **36** | **14599** | **39** | NextNano 14,185 / 36 | V |
+| Memory controller | 556 | 0 | 656 | 0 | SDRAM with cache 571 / 0 | V |
+| DMA | 1069 | 0 | 1184 | 0 | DMA 603 / 0 | V |
+| First AY sound chip | 404 | 0 | 383 | 0 | first AY 452 / 0 | V |
+| Sound mixing, filter, speaker output | 298 | 0 | 337 | 0 | mixer, I2S 88 / 0 | V |
+| Keyboard | 481 | 1 | 978 | 3 | USB keyboard, mouse, joystick 471 / 0 | V |
+| Tape player | 630 | 0 | 670 | 0 | none 0 / 0 | V |
+| Reset, menu button, clock check | 219 | 0 | 394 | 0 | in glue | V |
+| Test report and counters | 0 | 0 | 1713 | 1 | none 0 / 0 | V |
+| SCLD 2 engine with its front | 1932 | 3 | 1969 | 3 | none (copper 49) | V |
+| SCLD 2 registers, display, records, join, palette RAM | 496 | 6 | 503 | 6 | Layer 2 146 / 0, palettes 0 / 2 | V |
+| **Sum (synthesis)** | **11406** | **36** | **14663** | **39** | NextNano 14,185 / 36 | V |
 | Second picture, camera, FLASH | 100-200 | 3 | | | Layer 2 146 / 0, tilemap 220 / 0 | I, not built |
 | Sprites | 600-1,000 | 2 | | | sprites 2,213 / 13 | I, not built |
 | Faster memory, modes 5 and 6 | 300-500 | 0 | | | (whole controller 571 / 0) | I, not built |
@@ -86,4 +88,4 @@ Ours is TOP = 2, from Gowin's synthesis resource report (cells = LUT + ALU + 6 x
 
 The planned rows are `fpga/NEXTNANO_GAP_REVIEW.md`'s estimates; `fpga/SCLD2_REST_PLAN.md` has the limits per part.
 
-Nothing of SCLD 2 or the tape was pruned: engine with front 1,943 (2,014 alone), registers, display, records, join and palette 503 (494 alone, plus the join), tape 631 (659 in F9).
+Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), registers, display, records, join and palette 496 (494 alone, plus the join), tape 630 (659 in F9).
