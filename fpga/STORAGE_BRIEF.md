@@ -1,6 +1,6 @@
 # Storage c: from the board's SD slot, run by our own Z80 program (F-182): build brief (Opus, 2026-12-22)
 
-**Nothing here is built. Not tried on a Pi 400.** This brief is for one Sonnet builder. A fresh Opus should review it and LeapNext should answer section 14 before anything is built.
+**Nothing here is built. Not tried on a Pi 400.** This brief is for one Sonnet builder. LeapNext has checked it and answered section 14 (2026-12-22; two faults it found are corrected here: BUSY in section 4, INFO in 6.3). A fresh Opus should review it before anything is built.
 
 Settled, not reopened (F-181 to F-185): the board's own slot, the machine's own Z80, no storage chip, one helper board for keyboard and Wi-Fi, registers `$C0-$CF` as in `docs/STORAGE.md`. **This work found no reason why the settled way cannot work.**
 
@@ -78,7 +78,7 @@ The storage program restores all registers, writes the EXIT port (`OUT (n),A` ch
 **During a visit these must be switched off** (each is a planted fault): the doors' events **and the doors' own patch** (else hidden code at a door's address is patched), contention on memory and ports, the slow door's tag, the tape's 1x.
 
 ### 3.5 The frame tick
-While the storage program has set `work`, hardware asks for one visit a frame, at the start of line 232 (just below the picture). None while a tape plays (it would lose edges). With `work` = 0 there is **no visit at all**: a program that does not use storage runs tick for tick as today. Stock ROM sets have no pair `$27/$2F` (`gw_on` = 0, V `ts_romctl.v` 42), so they cannot cause a visit.
+While the storage program has set `work`, hardware asks for one visit a frame, at the start of line 232 (just below the picture). None while a tape plays (it would lose edges). **None while the program has interrupts off, unless a command is running:** sound made by counting instructions (LeapNext's `CBEEP`) then has no clicks from queued writes or from freeing clusters. T80 has the flag as an output, `IntE` (V, `fpga/vendor/t80/T80.vhd` 132, 1307); `T80s` does not pass it on, so this needs one small patch beside those we have. Work left over waits for the next look, command or `EI`. **So a long time can pass between two visits: a time-out may only be declared after the card has been asked again in this visit and is still busy.** With `work` = 0 there is **no visit at all**: a program that does not use storage runs tick for tick as today. Stock ROM sets have no pair `$27/$2F` (`gw_on` = 0, V `ts_romctl.v` 42), so they cannot cause a visit.
 
 ## 4. Which registers are hardware, and BUSY
 
@@ -97,7 +97,12 @@ While the storage program has set `work`, hardware asks for one visit a frame, a
 | `$CD` | hardware | **visit** (the status bits for card and read-only follow the volume) |
 
 - A refill of fewer than 256 bytes is loaded at the buffer's end, so the count always starts at 256 - size and "256" always means "used up".
-- **BUSY** = a command runs, or the chosen open handle has no error, count 256, and no EOF. This equals `isBusy()` (V, `core/storage-part.js` 116). The bits come from flops, so a program sees BUSY on the first read after its command, before and after the visit.
+- **BUSY** = a command runs, or the chosen open handle has **`fill` = 1**, no error, count 256, and no EOF. The bits come from flops, so a program sees BUSY on the first read after its command, before and after the visit.
+- **`fill`** = "when this buffer is used up, the storage program will refill or empty it". The storage program sets it when a handle is opened for reading or writing. **It is 0 for DIR**, whose one piece is never refilled: with more names to come and all 256 bytes read, the lab shows neither BUSY nor EOF (V, `core/storage-part.js` 119: nothing is queued). Without `fill`, FILES would hang on a folder with more than 16 files (found by LeapNext). ABORT of a pending refill or write sets the handle's error, which ends BUSY as in the lab (V, 351).
+- **OPEN** drops as soon as CLOSE or DISCARD is accepted, not when it ends (V, 374). LeapNext's BREAK during CLOSE relies on it.
+- **DISCARD works on a failed handle** and leaves it closed. CLOSE of one closes it and reports the error (V, `core/storage-part.js`, `close` and `discard`).
+- **No storage program loaded** (`$04` bit 7 = 0): `$C0` reads 0, `$C1` reads ERROR alone (`$02`), `$C3` reads 1, commands do nothing, and there is never a visit. A program that does not test `$C0` first then gets "no media", not a false success.
+- **`m:` absent** (until S9): OPEN, ERASE, DIR and INFO with `$CD` = 1 give error 1 (V, 100-102). They must never fall back to `c:`.
 - **EOF** = "last piece" flag of the chosen handle, set with the refill.
 - **One buffer a handle in hardware, not two.** The second piece waits in hidden RAM (a card sector holds two pieces). If it is there, the visit loads it at once: AVAIL is 256 again on the instruction after the 256th byte. If not, BUSY shows.
 - **The first access after a reset or NEW** causes a visit (`cold` or `fresh`). It does not start the card: only a command that needs the card does. ABORT and CLOSE at a ROM's cold start stay quick.
@@ -141,13 +146,13 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | FLUSH | 1 step | 10-40 ms | 2.5 s (4 queued + 1 last + 4 FAT + 1 directory writes) |
 | CLOSE after FLUSH | 1 step | 1-5 ms | 0.25 s |
 | ERASE | 1 step | 2-10 ms | 0.5 s |
-| INFO | 1 step | 0 after the queue | 1.5 s (4 queued + 2 FAT writes) |
+| INFO | 1 step | 0 after the queue; once after a mount, up to 60 frames (6.3) | 1.5 s (4 queued + 2 FAT writes) |
 | DIR | 1 step | 1 ms after the first scan | 0.1 s for each directory sector, once |
 | ABORT, DISCARD | 1 step | under 1 ms | under 1 ms (clusters are freed later) |
 | First command after a card change | 1 step | 50-300 ms more | about 1.5 s more |
 
 - **FLUSH at 2.5 s is under LeapNext's 180 frames (3.0 s).** That is why **at most 4 sectors in all** wait in the write queue. If a FLUSH would touch more than two FAT sectors (each written twice), the earlier ones are written while the file is being written, not left for the FLUSH.
-- SDXC cards may take 500 ms: then the worst FLUSH is 5 s and LeapNext gives up with ABORT and DISCARD. The old file stays (question 10).
+- SDXC cards may take 500 ms: then the worst FLUSH is 5 s and LeapNext gives up with ABORT and DISCARD. The file is then the old one or the new one, whole: the new one if the directory sector was already written. The 180 frames stay (LeapNext, question 10); S1's measured times come first.
 - S1's measured times replace the "usual card" column before S4 is built.
 
 ### 5.4 What the machine sees
@@ -156,7 +161,7 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | Frame count | right. An interrupt can come up to one visit late, never twice, never lost |
 | BREAK | seen: the frame interrupt reads the keyboard between visits |
 | Music from the interrupt | plays on, up to 1 ms late in a frame that has a visit. AY tones do not stop |
-| Beeper sound made by counting instructions | clicks if storage work is still pending. LeapNext question 2 |
+| Beeper sound made by counting instructions | clicks only if it leaves interrupts on, or a command is still running (3.5) |
 | Picture | never touched: the display reads its own memory |
 | Pictures timed by the CPU line by line | can jump while work is pending; not otherwise |
 | 180-frame deadlines | move in real time, as in the lab |
@@ -184,7 +189,7 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 ### 6.3 What it does
 | Topic | Rule |
 |---|---|
-| Names | **8.3 only**, as the registers allow. A PC file with a long name whose short form has `~` is not listed, as the lab lists only 8.3 names (V, `storage-part.js` 477). `readme.txt` from a PC shows as `README.TXT` |
+| Names | **8.3 only**, as the registers allow. A PC file with a long name whose short form has `~` is not listed, nor is any name with a character other than A-Z 0-9 _ -, as in the lab (V, `storage-part.js` 54, 477). `readme.txt` from a PC shows as `README.TXT` |
 | Long-name entries | never written. Kept when a file is replaced (the short name does not change), removed on ERASE |
 | Table of names | read once into hidden RAM and sorted: 512 names, 24 bytes each. DIR and OPEN use it. A file beyond 512 can still be opened by name |
 | Create, replace | data goes to **new** clusters. The directory entry changes only at FLUSH or CLOSE. This matches the Pi, where a PUT happens only then |
@@ -192,7 +197,7 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | Rename | no command asks for it. Not built |
 | Erase | entry first, clusters after (6.4) |
 | Folder full | one more cluster, cleared before it is linked |
-| Free space | counted in clusters in RAM. Start: the card's FSInfo sector. If that is not valid, or on FAT16 (which has none), a count in steps; INFO answers after at most 90 frames with what has been counted so far (never too much). Shown at most `$FFFFFE00` |
+| Free space | counted in clusters in RAM. Start: the card's FSInfo sector. If that is not valid, or on FAT16 (which has none), a count in steps, **in the background from the mount on**. **LeapNext uses INFO as its barrier** before CLOSE and OPEN, so INFO must not wait for the count on top of the queue: an INFO that finds queued writes answers when they are done, with what has been counted so far (never too much). Only an INFO that finds the queue empty may wait for the count, **once after a mount and at most 60 frames**. Queue and count together never add up. "Disk full" is decided by the search for a free cluster, not by this number. Shown at most `$FFFFFE00` |
 | Biggest file | 16 MB, then error 4, as in the other forms |
 | Date | fixed: this machine has no clock |
 | Read-only | the card's own protect bits set the status bit; a file marked read-only gives error 5 |
@@ -265,7 +270,7 @@ The two programs never run at the same time. The boot program owns the SPI maste
 | `$D1` | the event: what caused the visit; `cold`, `fresh` | flags: command runs, work, error, MEDIA, READ-ONLY, visit on `$C4`, volume, `m:` exists |
 | `$D3` | the byte the program wrote | handle to work on (0-7; 4-7 for the network) |
 | `$D5` | its count, low byte | the same |
-| `$D7` | its open, write, last, error bits; count bit 8 | the same; one bit clears XOR |
+| `$D7` | its open, write, last, error, `fill` bits; count bit 8 | the same; one bit clears XOR |
 | `$D9` | buffer byte, pointer + 1 | the same |
 | `$DB`, `$DD` | - | buffer pointer |
 | `$DF` | frame count, 8 bits, for time-outs | window page |
@@ -275,7 +280,7 @@ The two programs never run at the same time. The boot program owns the SPI maste
 | Module | Adders | Flops | Other | Cells | Limit |
 |---|---|---|---|---|---|
 | `ts_visit`: trap, states, return address, masks, frame tick | none | about 26 | - | 60-90 | 110 |
-| `ts_store`: registers, buffers' addressing, handle state | count + 1 (9), 256 - count (9), pointer + 1 (11), frames + 1 (8) | about 62 | handle state 8 x 21 bits in 6 RAM16 (36 cells) | 190-260 | 300 |
+| `ts_store`: registers, buffers' addressing, handle state | count + 1 (9), 256 - count (9), pointer + 1 (11), frames + 1 (8) | about 62 | handle state 8 x 22 bits (with `fill`) in 6 RAM16 (36 cells) | 190-260 | 300 |
 | Hooks: patch source, map, contention, speed, interrupt, doors off, SPI modes, `$C7` bit | none | about 8 | - | 80-120 | 150 |
 | **Total** | | **about 96** | **0 new block RAM** | **330-470** | **560** |
 
@@ -322,7 +327,7 @@ They use the same visit. Kept free for them now, nothing more built:
 | ST5 | CLOSE of a failed handle keeps what the last FLUSH kept |
 | ST6 | two undocumented flag bits (3.4) |
 | ST7 | up to one visit of extra time between two instructions while storage works |
-| ST8 | `m:` is not there until S9: `$CD` bit 1 is 0 and FORMAT_VOLUME gives error 10 |
+| ST8 | `m:` is not there until S9: `$CD` bit 1 is 0, FORMAT_VOLUME gives error 10, every other command on it error 1 |
 | ST9 | MEDIA is the last known state |
 
 ## 13. Step plan (one Sonnet builder; two Opus reviews: after S4 and after S8)
@@ -344,7 +349,7 @@ S0 to S9 are the parts of this step. They have nothing to do with the board's bu
 | **S7** | the whole machine: Classic+\* and LeapNext save and load | bench scenes | typed SAVE, LOAD, CAT, ERASE give the lab's screens; LeapNext's file words at 1x and 4x (8x if W3 is in) |
 | **S8** | demo, speed test, note, docs, board session | 13.6 | 13.7 |
 | | **Opus end review** | | |
-| **S9** | `m:`: the same driver on 1 MB of SDRAM as a small FAT volume, FORMAT_VOLUME | `ram.inc`, bank 0 window | the `ram-disk` contract. May wait, see question 6 |
+| **S9** | `m:`: the same driver on 1 MB of SDRAM as a small FAT volume, FORMAT_VOLUME | `ram.inc`, bank 0 window | the `ram-disk` contract. May wait (section 14, 6) |
 
 For S3's board run the storage program is loaded over serial, so `t = 4` (section 7) is built in S2, the card route in S6. Stop rules as before: a test failing twice, `programs` or `rom-compare` no longer matching stock. Impacted tests only, once.
 
@@ -377,13 +382,17 @@ Two models as now (C++ at bit level, JS at byte level), sharing no code. Today b
 ### 13.4 Driver tests (JS bench, fast)
 - **The contract:** those checks of `tests/storage-hw.mjs` that do not depend on invented times, run against the real storage program (the builder lists which apply and why the others do not).
 - **Random:** 2,000 random operations on 4 handles beside `createMemoryDisk`; same bytes, sizes, errors; then `fsck.fat -n`, and `mcopy` reads the files back.
+- **BUSY of a used-up DIR:** a folder with 17 files, DIR, read 256 bytes: BUSY 0, EOF 0, and CLOSE works. The same with exactly 16 files (EOF 1).
+- **INFO as a barrier:** no valid FSInfo, FAT16, four queued sectors and a card that needs 250 ms a write: INFO, and then CLOSE, each end in under 180 frames; the free count is right later.
+- **Long time without a visit:** a write still going on, then 300 frames with interrupts off and no look: no visit in them, no time-out, the bytes right afterwards.
+- **Refused places:** no `STORAGE.BIN`: DELETE reports an error. `m:` absent: the four commands give error 1 and `c:` is untouched.
 - **Power cut after every single write** of: new file, replace, append, erase, folder growth. `fsck.fat -n` may report only lost clusters, different FAT copies and a wrong free count. Each file is whole, old or new.
 - **Torn sector:** reported, not a pass rule. It shows what 6.4 says.
 - Cards made by system tools only: FAT32 and FAT16; clusters of 1, 8 and 64 sectors; fragmented; full; long names; 600 files; FSInfo missing.
 - **Longest step:** the bench counts T-states in each visit and fails over 14,000. A look at a busy card under 3,000 fails too.
 
 ### 13.5 Planted faults (each must fail a test)
-trap on a prefixed fetch; trap in HALT; interrupt not masked; request runs out in a visit; interrupt taken before one instruction ran; `vis` one fetch early and one late; the doors' patch left on; contention left on; R not corrected; `$32` able to show page 252; CPU write reaching page 252; boot port `$C5` open in a visit; BUSY without count 256; directory written before the FAT; old chain freed before the directory; FAT copy 2 forgotten; busy card taken as ready; queue without limit; frame tick while a tape plays; the write check writing outside `WRITE.TST`.
+trap on a prefixed fetch; trap in HALT; interrupt not masked; request runs out in a visit; interrupt taken before one instruction ran; `vis` one fetch early and one late; the doors' patch left on; contention left on; R not corrected; `$32` able to show page 252; CPU write reaching page 252; boot port `$C5` open in a visit; BUSY without count 256; `fill` left at 1 for DIR; INFO that waits for the count behind a full queue; a time-out without asking the card again; a frame visit with interrupts off and no command; `m:` commands going to `c:`; directory written before the FAT; old chain freed before the directory; FAT copy 2 forgotten; busy card taken as ready; queue without limit; frame tick while a tape plays; the write check writing outside `WRITE.TST`.
 
 ### 13.6 Demo and speed test
 - **Demo `demos/card.tap`** (runs by itself, says each step in words): what is in the slot; a picture is drawn and saved to `c:` while a counter and a tune go on, **so one sees that the machine does not stop**; CAT; load; then "SWITCH OFF, SWITCH ON, RUN ME AGAIN: IT IS STILL THERE" and "PUT THE CARD IN A PC: LOOK IN FILES". It runs in the browser too, with other words for the last two steps.
@@ -396,22 +405,26 @@ The debug report gains one line: visits, longest visit in ticks, longest card bu
 2. Card read at 7 and 14 MHz, 1,000 sectors, sums equal to the PC's (done in S3; not repeated if nothing changed).
 3. The demo at 1x and 4x; longest visit under 1.5 ms; LATE 0; interrupts counted against the board's frame count.
 4. `SAVE "c:HELLO"`, CAT, NEW, `LOAD "c:HELLO"` with real keys, the owner watching.
-5. LeapNext: its file words, one fixed version.
+5. LeapNext: its file words on `c:`, one fixed version. Not `m:` (S9).
 6. Card in a PC: files readable, disk check clean.
 7. Card pulled out while reading, and while idle. No card at all.
 8. Two or more kinds of card (SDHC at least; one older card if there is one).
 
-## 14. Questions for LeapNext
-1. `FS_WAIT` and `FS_WAITQ`: a look while BUSY now takes 0.2 to 1.5 ms, and interrupts come between looks. Is any loop hurt by a **slow** look?
-2. Which code makes sound or timing by counting instructions and can run while a queued write is still going on (after `FS_WRITE` has returned)? It would get one gap of up to 1.5 ms a frame. Should it call `FS_BARRIER` first?
-3. Does anything draw by racing the picture line by line while storage may be working?
-4. FREE and FILES: free bytes can be up to `$FFFFFE00`. We read the printing as unsigned 32 bits. Is the number used anywhere else?
-5. Does anything expect a new file in DIR before its CLOSE or FLUSH, or more than 512 files, or DIR in another order than by name?
-6. Is `m:` (RAMDISK) needed at the first board session? What does LeapNext do when `$CD` bit 1 is 0 and FORMAT_VOLUME answers error 10?
-7. Command banks are limited to 244. Does anything use a bank number of 244 or more (other than `$FF`)?
-8. After a failed handle, CLOSE keeps what the last FLUSH kept. Does `FS_CLOSE` rely on anything else?
-9. Is there code that runs with interrupts off for longer than a frame while a file is open for writing?
-10. Is an SDXC card's 5 s worst FLUSH acceptable as a time-out with the old file kept, or should `FS_DEADLINE` be longer for FLUSH?
+## 14. LeapNext's answers (2026-12-22, from its source; nothing run)
+Full text with file and line: `~/Projects/LeapNext/docs/FPGA_STORAGE_ANSWERS.md`. **No LeapNext code has to change**, given the corrections above.
+
+| | Question | Answer |
+|---|---|---|
+| 1 | Is any wait loop hurt by a slow look at BUSY? | No |
+| 2 | What counts instructions while a queued write may go on? | Only `CBEEP`. No `FS_BARRIER` before it; no frame visit while interrupts are off (3.5) |
+| 3 | Does anything race the picture? | No. A user's own timing is not covered |
+| 4 | Where are the free bytes used? | Printed only, unsigned 32 bits |
+| 5 | Does anything depend on DIR's order, on more than 512 files, or on a new file being listed before CLOSE? | No. The order must be the same from page to page |
+| 6 | Is `m:` needed at the first board session? | No. S9 may wait |
+| 7 | Any command bank of 244 or more? | None |
+| 8 | Does CLOSE of a failed handle rely on anything else? | No, but DISCARD must work on it (section 4) |
+| 9 | Interrupts off for more than a frame with a file open for writing? | Only `CBEEP`, up to about 32 s |
+| 10 | Is 5 s for the worst FLUSH acceptable? | The 180 frames stay. LeapNext sends INFO before FLUSH, so the time is split over two waits |
 
 ## 15. Risks
 | Risk | How it shows early |
