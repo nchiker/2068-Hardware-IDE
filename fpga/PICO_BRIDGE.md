@@ -142,6 +142,8 @@ in, then copy the file to the `RPI-RP2` drive.
 ### The friend's carrier board (read from his schematic of 2026-12-21; no board seen or tried yet)
 Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our present builds must not run on it**: pin 56 is our sound clock and the Wi-Fi module's output. It needs its own build, not made yet.
 
+All pins of the board: `PINS.md`.
+
 | Tang pin | On the carrier | In our builds today | For the carrier build |
 |---|---|---|---|
 | 42 | Zero GP12 (can be UART0 TX) through 27 ohm | not used | the key stream, instead of pin 71 (firmware: `FRAME_TX_PIN=12`) |
