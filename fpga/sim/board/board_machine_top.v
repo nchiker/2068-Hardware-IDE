@@ -32,6 +32,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `ifdef SCLD2_SIM
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
   , input [18:0] sc_va, output [7:0] sc_vq, input [7:0] sc_pa, output [23:0] sc_pq, output sc_run_o, output [2:0] sc_mode_o, output [7:0] sc_late_o, output [2:0] sc_hold_o, output [1:0] sc_eff_o
+  , input sc_fill_we, input [7:0] sc_fill_d                                                         // video memory written through the backdoor before the run (--sc-fill: what a power-on leaves is unknown, SC17)
   , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock
 `endif
   , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
@@ -149,6 +150,11 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   assign sc_hold_o = {u_m.u_contend.stopping && u_m.u_contend.dstop, u_m.u_contend.stopping && u_m.u_contend.wstop, u_m.u_contend.dext && u_m.u_contend.hs == 2'd2};
   wire [20:0] vw = {2'b01, 1'b1, 1'b0, sc_va[18:2]};
   assign sc_vq = model.mem[vw] >> (8 * sc_va[1:0]);
+  always @(posedge clk) if (sc_fill_we) begin
+    case (sc_va[1:0])
+      2'd0: model.mem[vw][7:0] <= sc_fill_d; 2'd1: model.mem[vw][15:8] <= sc_fill_d; 2'd2: model.mem[vw][23:16] <= sc_fill_d; default: model.mem[vw][31:24] <= sc_fill_d;
+    endcase
+  end
   assign sc_pq = u_sc.u_pal.pa[sc_pa];
 `else
   assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_addr = 17'd0; assign ej_v = 1'b0; assign ej_we = 1'b0; assign ej_addr = 17'd0; assign ej_be = 4'd0; assign ej_wd = 32'd0;

@@ -69,7 +69,7 @@ const same = (tag, hw, js, opts) => { const d = differences(hw, js, opts); if (!
 if (part.startsWith('demo-')) {
   const name = part.slice(5), frames = S.DEMO_FRAMES[name], b = await benchOf(), all = RUN + part + '.frames';
   const t = traceCached('sc4-demo-' + name, frames, { stops: 'after' }), out = RUN + part;
-  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all, ...(name === 'connect' ? ['--sc-fill'] : [])].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(part + ': the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300));
   const { PALETTE_RGBA } = await import('../core/scld.js');
   // the simulator's picture "as it stands" before frame k: run to there, then hold the CPU in a loop for one frame, so the whole frame is painted with one palette (the colours demo turns its palette all the time)
@@ -100,7 +100,9 @@ if (part.startsWith('demo-')) {
     else { console.log(part + ': the picture of frame ' + w.f + ' (mode ' + w.mode + ') is on the bench, as its frame ' + got[at].no); from = at + 1; }
   }
   const dump = readFileSync(out + '.sc'), pal = new Uint8Array(768); for (let n = 0; n < 256; n++) pal.set(v.colour(n), 3 * n);
-  const d = differences({ video: dump.subarray(0, 524288), pal: dump.subarray(524288) }, { video: v.ram, pal }, { ram: false });
+  // the connected demo runs on video memory filled with other bytes (SC17: nothing clears it at power-on): its 96K picture must still equal JS's, and what lies past it keeps the fill
+  const wantV = v.ram.slice(); if (name === 'connect') for (let a = 98304; a < wantV.length; a++) wantV[a] = (a * 7 + (a >> 9) + 0x5A) & 255;
+  const d = differences({ video: dump.subarray(0, 524288), pal: dump.subarray(524288) }, { video: wantV, pal }, { ram: false });
   if (d.length) fail(part + ': ' + d.join('; ')); else console.log(part + ': video memory and palette at the end equal JS');
   const late = +/^SCLD late (\d+)/m.exec(r.stdout)[1]; if (late) fail(part + ': ' + late + ' late lines'); else console.log(part + ': no late lines');
   if (name === 'connect') {

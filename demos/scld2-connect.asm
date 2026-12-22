@@ -40,6 +40,17 @@ main:   push iy
         ld c,DATA
         otir
 
+        ld bc,WSEL*256          ; the whole picture cleared first: video memory holds anything at power-on (SC17)
+        call setreg
+        ld bc,RINDEX*256+6
+        call setreg
+        ld bc,RDATA*256+0
+        call setreg
+        ld hl,wipe
+        ld a,4
+        call command
+        call idle
+
         ld hl,title             ; row 0 and the lines of words
         ld de,$0000             ; D = row, E = column
         ld c,0                  ; flags
@@ -389,6 +400,7 @@ hex:    push af
 colours:                        ; red, green, blue: black blue red magenta green cyan yellow grey orange pink lime sky brown violet teal white
         db 0,0,0, 0,0,205, 205,0,0, 205,0,205, 0,180,0, 0,205,205, 230,230,0, 150,150,150
         db 255,140,0, 255,105,180, 160,255,60, 100,180,255, 140,80,30, 140,60,220, 0,140,130, 255,255,255
+wipe:    dw 0,0,512,192,0,0,0,0
 boxp:    dw 2,24,28,48,0,0,0,0          ; x (set per box), y, width, height; byte 15 = 0: the window's ink
 edge0:   dw 2,24,28,48,0,0,0,0
 inner0:  dw 4,26,24,44,0,0,0,0

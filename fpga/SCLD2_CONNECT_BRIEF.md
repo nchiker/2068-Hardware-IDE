@@ -384,7 +384,7 @@ modes run at 1x; **SC3** video memory read while the engine is busy shows partia
 when connected (figures per kind and mode); **SC5** the record clear after a mode write takes 3,072 clocks; **SC6** the DMA's
 video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; **SC8** (F-154, restated after the mid review) in modes 1-4 a DMA go over picture lines
 may hold the CPU until its last job, later than JS (memory equal; the extra T-states printed); **SC9** (F-155) the first picture line
-after a mode write may show the old line; plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge).
+after a mode write may show the old line; **SC17** video memory is not cleared at power-on (the lab clears it): a program clears its picture itself; **SC18** `$08` reads 0 in an SCLD 2 mode (the setting is kept); plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge).
 
 ## 9. Shared with F10 and M4, and build order (F-147)
 - **Files the merge parts edit that F10 also edits:** `fpga/rtl/stock/ts_machine.v`, `ts_mem.v` (if the window needs it),

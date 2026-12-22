@@ -66,7 +66,7 @@ export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = f
 function scld2Patch(s) {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (scld2): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
   rep('  prevclk = top->clk;\n', '  if (top->clk && !prevclk) sc_watch();\n  prevclk = top->clk;\n');
-  rep('static void ev() {', `static std::string scDump, scFrame; static FILE* scAll = nullptr; static std::vector<u8> scSaved; static uint32_t scFrameNo = 0; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1;
+  rep('static void ev() {', `static std::string scDump, scFrame; static FILE* scAll = nullptr; static std::vector<u8> scSaved; static uint32_t scFrameNo = 0; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1; static bool scFill = false;
 static void sc_watch() {
   scClk++;
   if (top->sc_run_o) { if (scFrom < 0) { scFrom = scClk; scMode0 = top->sc_mode_o; scEff0 = top->sc_eff_o; } } else if (scFrom >= 0) { scRuns.push_back({scFrom, scClk - scFrom, scMode0, scEff0}); scFrom = -1; }
@@ -82,9 +82,11 @@ static void sc_watch() {
 }
 static void ev() {`);
   rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', `    else if (a == "--sc-dump" && i + 1 < argc) { scDump = argv[++i]; note(a); }
+    else if (a == "--sc-fill") { scFill = true; note(a); }
     else if (a == "--sc-frame" && i + 1 < argc) { scFrame = argv[++i]; note(a); }
     else if (a == "--sc-frames" && i + 1 < argc) { scAll = fopen(argv[++i], "wb"); if (!scAll) return 2; note(a); }
     else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }`);
+  rep('  top->pl_en = 1; top->pl_f4', '  top->sc_fill_we = 0; if (scFill) { for (int a = 0; a < 524288; a++) { top->sc_va = a; top->sc_fill_d = (u8)(a * 7 + (a >> 9) + 0x5A); top->sc_fill_we = 1; tick_eval(); } top->sc_fill_we = 0; }\n  top->pl_en = 1; top->pl_f4');
   rep('  std::vector<u8> ramend(49152);\n', `  for (auto& r : scRuns) printf("SCRUN %ld %ld mode %d eff %d\\n", r.at, r.len, r.mode, r.eff);
   printf("SCHOLD dma %ld wait %ld ext %ld\\n", scDstop, scWstop, scDext);
   printf("SCEFF %d\\n", scEffMax);
