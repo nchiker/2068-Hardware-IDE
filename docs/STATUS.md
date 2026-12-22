@@ -1324,3 +1324,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-22: the friend answered on the carrier board: the order goes on. Rule: carrier switch off whenever the Tang's USB is connected. Wi-Fi may stay on 54 and 56 (HDMI carries our sound). Open: which maker's 3.3 V converter is fitted. `fpga/PICO_BRIDGE.md`.
 - 2026-12-22: `fpga/PINS.md` (new): every pin of the Tang, with our use, NextNano's, the carrier's and the planned carrier build's.
 - 2026-12-22: proposal `fpga/CARRIER_V2_PINS.md`: matrix keyboard and two joysticks on 15 pins (joysticks as two more keyboard rows, as the 2068 does it), for a future carrier or as an add-on for the ordered one. Nothing built; the FPGA part goes with the carrier build after W1.
+- 2026-12-22: `fpga/CARRIER_PINS.md`: the pin plan written for the carrier's designer.

@@ -1,5 +1,7 @@
 # Pins of the FPGA (Tang Nano 20K)
 
+**To send to the carrier's designer: `CARRIER_PINS.md`** (the same facts, by the carrier's connectors, without NextNano).
+
 The pins our build uses, and what the friend's carrier board needs. **The build's own list is `fpga/boards/tangnano20k/pins.mjs`; if this page differs, that file is right.** Numbers are FPGA pin numbers, as on Sipeed's pin diagram. All signals are 3.3 V: **never put 5 V on a pin.**
 
 Checked 2026-12-22 against `pins.mjs`, NextNano's pin file and the carrier's schematic. "Carrier build" is **planned, not made yet**: our present builds must not run on the carrier.
