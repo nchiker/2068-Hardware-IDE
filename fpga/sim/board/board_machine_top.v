@@ -29,6 +29,11 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
+`ifdef SCLD2_SIM
+  // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
+  , input [18:0] sc_va, output [7:0] sc_vq, input [7:0] sc_pa, output [23:0] sc_pq, output sc_run_o, output [2:0] sc_mode_o, output [7:0] sc_late_o, output [2:0] sc_hold_o, output [1:0] sc_eff_o
+  , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock
+`endif
   , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
 `ifdef BOOT_RUN
   // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F2), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
@@ -100,12 +105,20 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire fqc; generate if (TOP >= 2) begin : g_fqc assign fqc = u_m.g_fq.fq_on; end else begin : g_nofqc assign fqc = 1'b0; end endgenerate
   always @(posedge clk) if (read_take && fqc && (u_gw.u_doors.char_next || u_gw.u_doors.taking)) dcap <= dcap + 32'd1;
   always @(posedge clk) begin if (pat_rd) pat_hits <= pat_hits + 32'd1; if (pat_rd && ext_fsel) pat_fq <= pat_fq + 32'd1; if (u_m.tag && u_m.pat_hit) pat_tag <= pat_tag + 32'd1; end
-  ts_machine #(.TOP(TOP)) u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+`ifdef SCLD2_SIM
+  localparam SC = 1;
+`else
+  localparam SC = 0;
+`endif
+  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire [8:0] vline;
+  wire [2:0] sc_mode; wire [16:0] sc_d_addr, ej_addr; wire [31:0] sc_d_rdata, ej_wd, ej_rd; wire [3:0] ej_be;
+  ts_machine #(.TOP(TOP), .SCLD2(SC)) u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(tape), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(),
+    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode == 3'd4), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_due(dbg_due), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
@@ -113,7 +126,28 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
     .ov_stop_en(ov_stop_en), .ov_stop(ov_stop), .ov_int_en(ov_int_en), .ov_int(ov_int), .ov_di_en(ov_di_en), .ov_di(ov_di),
     .pl_en(pl_en), .pl_f4(pl_f4), .pl_ff(pl_ff), .pl_ph(pl_ph), .pl_lt(pl_lt), .pl_line(pl_line), .pl_border(pl_border), .pl_mic(pl_mic), .pl_spk(pl_spk), .pl_frames(pl_frames), .pl_req(pl_req), .pl_ayw_en(pl_ayw_en), .pl_ayw_sel(pl_ayw_sel), .pl_ayw_val(pl_ayw_val),
     .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q));
-  ts_gateway u_gw(.clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
+`ifdef SCLD2_SIM
+`ifdef PLANT_DOORRST
+  wire sc_rst = rst_eff;                                             // planted fault (bench only): the start-up door does not reset the SCLD 2 side
+`else
+  wire sc_rst = rst_eff || g_forget;
+`endif
+  scld2_conn u_sc(.clk(clk), .rst(sc_rst), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
+    .frame_tick(frame_start), .line_in(vline), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock),
+    .clk_p(clk), .pa_a(8'd0), .pa_q(),
+    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
+    .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .slot_want(),
+    .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(), .run(sc_run_o), .start(), .slot_v());
+  // the hold's ticks by kind: {the DMA's stop, the SCLD 2 wait's stop, the DMA hold's extension for the movers (SC8)}
+  assign sc_mode_o = sc_mode; assign sc_eff_o = spd_eff;
+  assign sc_hold_o = {u_m.u_contend.stopping && u_m.u_contend.dstop, u_m.u_contend.stopping && u_m.u_contend.wstop, u_m.u_contend.dext && u_m.u_contend.hs == 2'd2};
+  wire [20:0] vw = {2'b01, 1'b1, 1'b0, sc_va[18:2]};
+  assign sc_vq = model.mem[vw] >> (8 * sc_va[1:0]);
+  assign sc_pq = u_sc.u_pal.pa[sc_pa];
+`else
+  assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_addr = 17'd0; assign ej_v = 1'b0; assign ej_we = 1'b0; assign ej_addr = 17'd0; assign ej_be = 4'd0; assign ej_wd = 32'd0;
+`endif
+  ts_gateway #(.SCLD2(SC)) u_gw(.io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .spd_base(spd_base), .ceil(rc_ceil), .sel_o(g_sel), .forget(g_forget),
     .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),
@@ -128,6 +162,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
+    .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata), .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus), .plant_en(plant_en), .plant_addr(plant_addr));
   wire [2:0] mcl, mbl;
   sd_model model(.clk(clk_sd), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_i(dq_bus), .dq_o(mdq),

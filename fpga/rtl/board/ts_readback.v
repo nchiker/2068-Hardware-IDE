@@ -5,7 +5,7 @@
 // the crystal side takes through two registers.
 // Domains: clk27 (the crystal): ts_report, the SLIP sampler, the crystal values from ts_board_rst; clk_mach: everything else here. Crossings: x_req, x_ack, dump_t, gate (into ts_stats), each through two registers; x_data and the
 // still values behind them as described in ts_xfer_m.
-module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LEAN=0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
+module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LEAN=0, parameter LEAN_REPORT=0, parameter TEMPLATE="out/fpga/report.hex", parameter FIELDS="out/fpga/report_fields.hex")(
   input clk27, input clk_mach,
   // crystal side (ts_board_rst)
   input gate, input go, input chk_ok, input [29:0] hzm, input [29:0] hzi, input [29:0] hzp, input lka, input lkb, input [13:0] lost_a, input [13:0] lost_b, input run, input [15:0] resets, input [19:0] secs,
@@ -27,8 +27,8 @@ module ts_readback #(parameter DIV=234, parameter [31:0] GIT=32'd0, parameter LE
   wire [23:0] rd_s, wr_s, ref_s; wire [15:0] aud_s, gap_s, peak_s, as_s, acr_s;
   wire [23:0] hds_m, hda_m; wire [7:0] hdu_m, hdo_m;
   // LEAN (the lean build, `node fpga/build/build.mjs ts --lean`): the per-second counters (ts_stats) and the HDMI figure samplers are not built and their report fields read 0; FRAMES, CRC, PC, KEYS and the dump header stay.
-  // The default build (LEAN=0) is the full report.
-  generate if (LEAN == 0) begin : g_full
+  // The default build (LEAN=0) is the full report. LEAN_REPORT (F-152; build.mjs ts --lean-report) drops these counters alone: the tape player, the second key pin and every identity line stay.
+  generate if (LEAN == 0 && LEAN_REPORT == 0) begin : g_full
     ts_xsamp #(24) u_xs(.clk(clk_mach), .d(hd_smp[23:0]), .q(hds_m)); ts_xsamp #(24) u_xa(.clk(clk_mach), .d(hd_acr[23:0]), .q(hda_m));
     ts_xsamp #(8) u_xu(.clk(clk_mach), .d(hd_ur), .q(hdu_m)); ts_xsamp #(8) u_xo(.clk(clk_mach), .d(hd_ov), .q(hdo_m));
     ts_stats u_st(.clk(clk_mach), .gate(gate), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .frame_tick(frame_tick), .gap_max(gap_max), .peak(peak), .hd_smp(hds_m), .hd_acr(hda_m), .as_s(as_s), .acr_s(acr_s),

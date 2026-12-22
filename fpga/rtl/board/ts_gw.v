@@ -7,8 +7,11 @@
 // From the doors: enter_ev (combinational, in the row of the fetch that opens a door: the same-fetch rule, 2.4), enter_which, enter_b3 (bank 3, else 0), leave_err (ERROR_READ with a door open), forget (start-up), stale_ev.
 // To the memory decoder: ov_on, ov_open, cmd_eff (page 8 + cmd_eff is the bank-2 page; ts_top adds 8), all effective for the current row.
 // FPGA: about 70 flops, two 8-bit incrementers, the read multiplexer, one block RAM of 256 x 8 (a 2K x 8 block, 1 of the 30 tonight). NOT designed or measured beyond F8's trial (docs: fpga/figures/f8-gateway.md).
-module ts_gw (
+module ts_gw #(parameter SCLD2 = 0) (
   input  clk, input rst, input gw_on, input [7:0] banks,
+  // Connected stage C4 (F-153): with SCLD2 = 1 an access to $2F while sel is in $40-$7F goes to the SCLD 2 side (scld2_conn): sc_req is presented from R2's first tick (the JS device tick) until sc_ack; a read's byte
+  // (sc_rdata, valid the clock after sc_ack) is captured and answered through gw_q; sc_wait (the request still pending) holds the CPU at R2's end (ts_contend).
+  input  io_wr_start, output sc_req, output sc_we, output [5:0] sc_reg, output [7:0] sc_wd, input sc_ack, input [7:0] sc_rdata, output sc_wait,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   input  [1:0] spd_base, input [1:0] ceil,                                                              // F10 (F-101): $08 reads the speed in effect outside the slow door (0 while the tape plays), $09 the ceiling; a write to $08 acts in ts_speed, one to $09 does nothing
   input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input [7:0] dma_q, input dma_hit,    // F9: $04's bits 0 and 4; the memory part's register read
@@ -37,7 +40,7 @@ module ts_gw (
 `else
       8'h03: rq = scratch ^ 8'hFF;
 `endif
-      8'h04: rq = {1'b0, 1'b1, 1'b0, dma_on, 3'b000, mem_on};      // parts: bit 6 the * commands, bit 4 the DMA, bit 0 the memory part
+      8'h04: rq = {1'b0, 1'b1, 1'b0, dma_on, 2'b00, SCLD2 != 0, mem_on};      // parts: bit 6 the * commands, bit 4 the DMA, bit 1 the SCLD 2, bit 0 the memory part
       8'h08: rq = {6'd0, spd_base};
       8'h09: rq = {6'd0, ceil};
       8'h10, 8'h11, 8'h12, 8'h13, 8'h14, 8'h15, 8'h16, 8'h17: rq = mem_hit ? mem_q : 8'hFF;      // memory slots (mem_hit is 0 without the memory part: they read "stock")
@@ -55,7 +58,28 @@ module ts_gw (
       default: rq = mem_hit ? mem_q : 8'h00;     // the memory part's $18-$1F and $38-$3F; $05-$07 and $0A-$0F, $31, $37, everything unowned
     endcase
   end
-  assign gw_q = is27 ? sel : rq;
+  // ---- the SCLD 2 side (registers $40-$7F)
+`ifdef PLANT_GWSEL
+  wire sc_sel = (SCLD2 != 0) && sel[7:6] == 2'b01 && sel != 8'h7F;          // planted fault (bench only): $7F is not forwarded (it reads $FF in place of 0)
+  wire sc_miss = (SCLD2 != 0) && sel == 8'h7F;
+`else
+  wire sc_sel = (SCLD2 != 0) && sel[7:6] == 2'b01;
+  wire sc_miss = 1'b0;
+`endif
+  wire sc_start = sc_sel && gw_on && is2F && (io_rd_start || io_wr_start);
+  reg sc_pend = 1'b0, sc_we_r = 1'b0, sc_got = 1'b0; reg [7:0] sc_wd_r = 8'd0, sc_q = 8'd0;
+  assign sc_req = sc_start || sc_pend; assign sc_we = sc_start ? io_wr_start : sc_we_r; assign sc_reg = sel[5:0]; assign sc_wd = sc_start ? io_wdata : sc_wd_r;
+  assign sc_wait = sc_pend;
+  always @(posedge clk) begin
+    if (rst || forget) begin sc_pend <= 1'b0; sc_got <= 1'b0; end
+    else begin
+      sc_pend <= sc_req && !sc_ack;
+      if (sc_start) begin sc_we_r <= io_wr_start; sc_wd_r <= io_wdata; end
+      sc_got <= sc_req && sc_ack && !sc_we;
+      if (sc_got) sc_q <= sc_rdata;
+    end
+  end
+  assign gw_q = is27 ? sel : sc_sel ? sc_q : sc_miss ? 8'hFF : rq;
 
   // ---- the effective bank for this row (the same-fetch rule: enter_ev is the combinational decision of the fetch being started)
   assign cmd_eff = enter_ev ? {6'd0, enter_b3, enter_b3} : cmd;

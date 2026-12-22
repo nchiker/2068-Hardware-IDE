@@ -2,7 +2,7 @@
 // T-state); only rising edges. The CPU's clock enable is phase 7 of a T-state unless the SCLD stops it (ts_contend). Memory and ports as the JS machine has them.
 // Outside memory (ROM images, RAM $8000-$FFFF) is the port of F4_BRIEF.md 4.3 / F-30: a read starts at phase 0 of the RD row and must arrive by phase 6, a
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
-module ts_machine #(parameter TOP = 2) (
+module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   input  clk, input tick, input rst,
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [23:0] ext_fq, input ext_fsel,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
@@ -29,7 +29,10 @@ module ts_machine #(parameter TOP = 2) (
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA's use of port A of the display RAM (ts_mem). Tie dp_use 0: no DMA. (dma_ghv, dma_gn: F10, the go's piece as ts_dma latches it at the go's tick: the hold (ts_contend) and the request's pause (ts_irq) are made here; tie 0: no hold, no pause)
   // F10 (F-95, F-101, F10_BRIEF.md 2.2): the speed. ceil: the ceiling code 0-2 (ts_romctl; tie 0: the machine is F9's exactly); spd_setw/spd_setv: developer frame 8C (the setting becomes s); tape: the tape player plays (1x).
   // Outputs: base ($08 reads it), eff (the speed in effect), the slow door's flag and its 1x-entry strobe, rslot_ev (a refresh slot at speed), hold_run (a DMA hold runs), stop_left (ticks left in a contention stop).
-  input  [1:0] ceil, input spd_setw, input [1:0] spd_setv, input tape, output [1:0] spd_base, output [1:0] spd_eff, output spd_slow, output spd_ent, output rslot_ev, output hold_run, output [5:0] stop_left
+  input  [1:0] ceil, input spd_setw, input [1:0] spd_setv, input tape, output [1:0] spd_base, output [1:0] spd_eff, output spd_slow, output spd_ent, output rslot_ev, output hold_run, output [5:0] stop_left,
+  // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md, F-153 to F-155): sc_wait holds the CPU at R2's end while an SCLD 2 access is pending; sc_1x forces 1x (mode not 0) through ts_speed's tape input; mv_hold extends the DMA hold
+  // for the movers (mode 4); io_wr_start_o is the write twin of io_rd_start (the SCLD 2 register write is performed in R2); line_o is the video counter's line ($66); vwb is register $48 (the video window's bank). Tie all 0: stock.
+  input sc_wait, input sc_1x, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb
 `ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
@@ -56,7 +59,7 @@ module ts_machine #(parameter TOP = 2) (
   wire exrom = ff[7];
 
   // F9: the memory part. The row's chunk is looked up at a[15:13] on every row but an IORQ row (there at the pair's register: the register read).
-  wire map_r, map_nomem, map_prot; wire [7:0] map_b8;
+  wire map_r, map_nomem, map_prot, map_vid; wire [7:0] map_b8;
   // the machine does not move while the bench holds it for a register read
 `ifdef TRACE_BENCH
   wire tick_m = tick && !dbg_hold;
@@ -74,7 +77,7 @@ module ts_machine #(parameter TOP = 2) (
   wire c_first, c_take, c_last, spd_al, tag, t1o, dma_pause; wire [1:0] eff, cyc1, spd_set;
   wire spd_wr = gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'h08;             // a write of $08 through the pair: acts from R2 (JS: portCycle pass(1), then the write)
   wire tag_s;                                         // the slow door's tag (below, after pat_hit)
-  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
+  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape || sc_1x), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
     .c_first(c_first), .c_take(c_take), .c_last(c_last), .eff(eff), .base(spd_base), .setting(spd_set), .al(spd_al), .slow_entry(spd_ent), .slow_q(spd_slow)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_ph(pl_ph)
@@ -82,7 +85,7 @@ module ts_machine #(parameter TOP = 2) (
   );
   assign spd_eff = eff;
   ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .c_first(c_first), .c_last(c_last), .al(spd_al), .eff(eff), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
-    .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .dma_go(dma_go), .ghv(dma_ghv), .gn(dma_gn), .elig(elig),
+    .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .dma_go(dma_go), .ghv(dma_ghv), .gn(dma_gn), .sw_wait(sc_wait), .mv_hold(mv_hold), .elig(elig),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched), .pause(dma_pause), .hold_run(hold_run), .wl_o(stop_left)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop), .pl_en(pl_en), .pl_lt(pl_lt), .pl_line(pl_line)
@@ -111,7 +114,7 @@ module ts_machine #(parameter TOP = 2) (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
@@ -236,7 +239,8 @@ module ts_machine #(parameter TOP = 2) (
   always @(posedge clk) if (rst) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);
   assign dma_go = dma_on && gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'hF1 && cpu_do == 8'h01;
   wire mp_w = mem_on && gw_on && io_wr && io_addr == 8'h2F;
-  ts_mapper u_map (.clk(clk), .clr(rst || mem_clr), .on(mem_on), .sel(mem_sel), .w(mp_w), .wd(cpu_do), .ra(a[15:13]), .row_io(!iorq_n), .q(mem_q), .hit(mem_hit),
+  assign io_wr_start_o = io_wr_start; assign line_o = line;
+  ts_mapper #(.SCLD2(SCLD2)) u_map (.clk(clk), .clr(rst || mem_clr), .on(mem_on), .vwb(vwb), .r_vid(map_vid), .sel(mem_sel), .w(mp_w), .wd(cpu_do), .ra(a[15:13]), .row_io(!iorq_n), .q(mem_q), .hit(mem_hit),
     .r_map(map_r), .r_nomem(map_nomem), .r_prot(map_prot), .r_b8(map_b8), .st0(st0), .st1(st1));
   wire pair = a[7:0] == 8'h27 || a[7:0] == 8'h2F;
 `ifdef PLANT_GW_NODELAY

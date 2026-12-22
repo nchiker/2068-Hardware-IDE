@@ -19,7 +19,7 @@ static void ev() {
 }
 `;
 
-export function boardMachineSource(video = false, bootRun = false) {
+export function boardMachineSource(video = false, bootRun = false, scld2 = false) {
   let s = readFileSync(ROOT + 'fpga/sim/machine/machine_bench.cpp', 'utf8');
   s = s.replace(/top->eval\(\)/g, 'ev()');
   const helper = video ? '#include "' + ROOT + 'fpga/sim/board/video_bench.cpp"\n' : HELPER;
@@ -41,23 +41,57 @@ export function boardMachineSource(video = false, bootRun = false) {
   s = s.replace('  std::vector<u8> ramend(49152);\n', () => '  printf("MVFLAGS late %d bad %d\\n", (int)top->mvf_late, (int)top->mvf_bad); printf("REFRESH gap_max %d late_cnt %d nref %u\\n", (int)top->gap_max, (int)top->late_cnt, (unsigned)top->nref); printf("PATFQ hits %u fq %u\\n", (unsigned)top->pat_hits, (unsigned)top->pat_fq); printf("PATTAG %u\\n", (unsigned)top->pat_tag); printf("DCAP %u\\n", (unsigned)top->dcap);\n  std::vector<u8> ramend(49152);\n');
   if (!s.includes('MVFLAGS')) throw new Error('machine_bench.cpp: the RAM end dump was not found');
   if (bootRun) s = bootRunPatch(s);
+  if (scld2) s = scld2Patch(s);
   if (!s.includes(start)) throw new Error('machine_bench.cpp: new Vmachine not found');
   if (video) { s = s.replace('  delete top;\n  return 0;', () => '  { int vr = video_finish(outP); if (vr) return vr; }\n  delete top;\n  return 0;'); if (!s.includes('video_finish')) throw new Error('machine_bench.cpp: the end of main was not found'); }
   if (process.env.BOARD_DEBUG) s = s.replace('  top->mbd_we = 0;\n  ', () => '  top->mbd_we = 0; { int bad = 0, nz = 0; for (int a = 0; a < 32768; a++) { top->mbd_addr = a; top->eval(); if (top->mbd_q != jram[hm + 16384 + a]) bad++; if (jram[hm + 16384 + a]) nz++; } fprintf(stderr, "preload readback: %d bad, %d nonzero\\n", bad, nz); }\n  ');
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', top = 2, log = () => {} } = {}) {   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
+export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', top = 2, scld2 = false, log = () => {} } = {}) {   // scld2: connected stage C4, the SCLD 2 joined (define SCLD2_SIM; needs node fpga/ucasm.mjs first)   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
   if (hdmi) video = true;                      // the HDMI bench is the video bench with ts_doubler's HDMI = 1 and a bench sample source (F6 part 2)
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : '') + (top !== 2 ? '-top' + top : ''), dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : '') + (top !== 2 ? '-top' + top : '') + (scld2 ? '-scld2' : ''), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
-  const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun);
+  const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun, scld2);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v', ...(scld2 ? list('fpga/rtl/scld2/') : [])];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : []), ...(bootRun ? [ROOT + 'fpga/sim/spi/sd_card_model.h', ROOT + 'out/fpga/boot/boot0.hex'] : [])];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : [])], args: ['-Wno-WIDTH', ...(top !== 2 ? ['-GTOP=' + top] : []), ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : []), ...(scld2 ? ['SCLD2_SIM'] : [])], args: ['-Wno-WIDTH', ...(top !== 2 ? ['-GTOP=' + top] : []), ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+}
+
+// Connected stage C4: with the SCLD 2 joined, the bench prints at the end of a run every span of the engine running (SCRUN start-tick ticks), the late lines, and with --sc-dump FILE writes video memory (512K) and the palette
+// (256 x 3, red green blue); with --sc-frame FILE the last complete frame of the display's stream (640 x 240 bytes: the stock colour 0-15 or the palette index, then 640 x 240 bytes: 1 = palette).
+function scld2Patch(s) {
+  const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (scld2): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
+  rep('  prevclk = top->clk;\n', '  if (top->clk && !prevclk) sc_watch();\n  prevclk = top->clk;\n');
+  rep('static void ev() {', `static std::string scDump, scFrame; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1;
+static void sc_watch() {
+  scClk++;
+  if (top->sc_run_o) { if (scFrom < 0) { scFrom = scClk; scMode0 = top->sc_mode_o; scEff0 = top->sc_eff_o; } } else if (scFrom >= 0) { scRuns.push_back({scFrom, scClk - scFrom, scMode0, scEff0}); scFrom = -1; }
+  if (top->sc_late_o != scLate) { scLate = top->sc_late_o; printf("SCLATE %ld line %d\\n", scClk, scPrevLine); }
+  if (top->sc_eff_o > scEffMax) scEffMax = top->sc_eff_o;
+  scDstop += (top->sc_hold_o >> 2) & 1; scWstop += (top->sc_hold_o >> 1) & 1; scDext += top->sc_hold_o & 1;
+  if (top->so_valid) {
+    int l = top->so_line, c = top->so_col;
+    if (l == 16 && c == 64 && scPrevLine != 16) scLast = scCur;
+    scPrevLine = l;
+    if (l >= 16 && l < 256 && c >= 64 && c < 704) { size_t o = (size_t)(l - 16) * 640 + (c - 64); scCur[o] = top->so_idx; scCur[640 * 240 + o] = !top->so_stock; }
+  }
+}
+static void ev() {`);
+  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', `    else if (a == "--sc-dump" && i + 1 < argc) { scDump = argv[++i]; note(a); }
+    else if (a == "--sc-frame" && i + 1 < argc) { scFrame = argv[++i]; note(a); }
+    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }`);
+  rep('  std::vector<u8> ramend(49152);\n', `  for (auto& r : scRuns) printf("SCRUN %ld %ld mode %d eff %d\\n", r.at, r.len, r.mode, r.eff);
+  printf("SCHOLD dma %ld wait %ld ext %ld\\n", scDstop, scWstop, scDext);
+  printf("SCEFF %d\\n", scEffMax);
+  printf("SCLD late %d mode %d\\n", (int)top->sc_late_o, (int)top->sc_mode_o);
+  if (!scDump.empty()) { FILE* f = fopen(scDump.c_str(), "wb"); if (!f) return 2; for (int a = 0; a < 524288; a++) { top->sc_va = a; top->eval(); fputc(top->sc_vq, f); } for (int i = 0; i < 256; i++) { top->sc_pa = i; top->eval(); uint32_t v = top->sc_pq; fputc((v >> 16) & 255, f); fputc((v >> 8) & 255, f); fputc(v & 255, f); } fclose(f); }
+  if (!scFrame.empty()) { FILE* f = fopen(scFrame.c_str(), "wb"); if (!f) return 2; fwrite(scLast.data(), 1, scLast.size(), f); fclose(f); }
+  std::vector<u8> ramend(49152);\n`);
+  return s;
 }
 
 // F7 part 5: the BOOT_RUN form of the machine bench (unit fpga-board-boot, fpga-rom-leap). Before the trace starts the bench free-runs the real boot program from the reset (ts_romctl with the boot ROM; the C++ SD card model

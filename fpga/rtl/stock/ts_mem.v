@@ -11,7 +11,8 @@ module ts_mem (
   input  [15:0] a, input [7:0] dout, input mreq_n, input rd_n, input wr_n,
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
-  input  map_on, input map_nomem, input map_prot, input [7:0] map_b8,   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
+  input  map_on, input map_nomem, input map_prot, input [7:0] map_b8, input map_vid,   // map_vid (connected stage): the chunk shows video memory (bank 1): ext_addr[22:21] = 10, byte {map_b8[5:0], a[12:0]} of the 512K
+  // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
   output [7:0] mem_byte, output ext_pick,                  // F-119: 1 when mem_byte is the outside read's byte (not the display RAM, the DOCK, a missing bank or a missing slot)
   output tag,                                             // F10 (F-95): the address is in a slow-door range of the HOME ROM or the EXROM shown here (core/slow-door.js; by address, whatever the patch mux says)
@@ -42,7 +43,7 @@ module ts_mem (
 `endif
   assign tag = (is_home && ((ah >= 14'h03F3 && ah <= tag_end) || (ah >= 14'h0354 && ah <= 14'h0358) || (ah >= 14'h09ED && ah <= 14'h09F1)))
             || (is_ex && ((ax >= 13'h0068 && ax <= 13'h01AA) || (ax >= 13'h08B0 && ax <= 13'h08B4)));
-  assign ext_addr = is_map ? {2'b11, map_b8, a[12:0]} : {6'b000000, ext_old};
+  assign ext_addr = is_map ? (map_vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, map_b8, a[12:0]}) : {6'b000000, ext_old};
   assign ext_ov = is_ov && !ov_open;
   wire map_rw = is_map && !map_nomem;
   wire outside = is_home || is_ex || is_ram || ext_ov || map_rw;

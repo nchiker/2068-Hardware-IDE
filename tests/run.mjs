@@ -43,7 +43,7 @@ const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-b
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tone.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];
-const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms'];   // F5
+const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms', 'fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // F5 (rtl/scld2: connected stage C4, ts_top has the SCLD 2)
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
@@ -363,6 +363,8 @@ const TESTS = {
   'fpga-scld2c-join': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['join'], 'fpga-scld2c'),
   'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
+  // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
+  ...Object.fromEntries(['join', 'plants', 'dma', 'speed'].map((part) => ['fpga-scld2m-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', 'roms'], [part], 'fpga-scld2m')])),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),

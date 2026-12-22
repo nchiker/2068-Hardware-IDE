@@ -9,6 +9,9 @@
 module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,                                      // F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
+  // connected stage C4: the SCLD 2 display's and engine's word jobs on the SDRAM port (ts_sdram_port). Tie the inputs 0 without the SCLD 2.
+  input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output sc_d_rvalid, output [31:0] sc_d_rdata,
+  input ej_v, input ej_we, input [16:0] ej_addr, input [3:0] ej_be, input [31:0] ej_wd, output ej_take, output ej_rv, output [31:0] ej_rd,
   input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [23:0] ext_fq, output ext_fsel,
   input boot_open, input home_sd, input ex_sd,                                                       // F7 (F-59, F-62): the boot ROM, and the ROM map (HOME and EXROM from bank 2)
   input ext_ov, input [20:0] ov_addr,                                                                // F8 (F-75, 4.3): this read is the command bank over slot 1: a bank-2 read at ov_addr = {page 8 + cmd, a[12:0]}
@@ -25,30 +28,32 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   wire [7:0] rom_q, ram_q, boot_q; wire [23:0] fast_q; wire fast4; reg sel_ram = 1'b0, sel_boot = 1'b0;
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
   wire m3 = ext_addr[22:21] == 2'b11;                                                                 // F9 (F-82): added or system RAM, SDRAM bank 3, byte ext_addr[20:0]; the old codes below mean nothing then
-  wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !m3;
+  wire mv = ext_addr[22:21] == 2'b10;                                                                 // connected stage: video memory, SDRAM bank 1, byte {2'b10, ext_addr[18:0]}
+  wire msd = m3 || mv;                                                                                // a data access to the SDRAM by its own address: not a ROM, not RAM $8000
+  wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !msd;
 `ifdef RAM_BRAM
   wire rd_b2 = 1'b0;                                                            // the --ram bram build has no bank 2 (F7 mid review: no loader, Classic only)
 `else
-  wire rd_b2 = (!ext_addr[16] && !m3 && !boot_open && (is_exrom ? ex_sd : home_sd)) || ext_ov;
+  wire rd_b2 = (!ext_addr[16] && !msd && !boot_open && (is_exrom ? ex_sd : home_sd)) || ext_ov;
 `endif
-  wire rd_sd = ext_addr[16] || m3 || rd_b2;
+  wire rd_sd = ext_addr[16] || msd || rd_b2;
 `ifdef PLANT_ROMWR
   // planted fault (bench only): a write to a HOME address goes to bank 2 when home_sd is 1 (lock 3 of 2.4 off; ts_mem emits ext_wr for HOME under the same define)
-  wire pw = ext_wr && !ext_addr[16] && !ext_addr[14] && !m3 && home_sd;
+  wire pw = ext_wr && !ext_addr[16] && !ext_addr[14] && !msd && home_sd;
   wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? {6'd0, ext_addr[14:0]} : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
 `elsif PLANT_GW_GUARD
   // planted fault (bench only): a slot-1 write (ts_mem emits ext_wr for it, ext_addr bit 15 set) goes to the command bank's page in bank 2
-  wire pw = ext_wr && !ext_addr[16] && !m3 && ext_addr[15];
+  wire pw = ext_wr && !ext_addr[16] && !msd && ext_addr[15];
   wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? ov_addr : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
 `else
   wire w2_wr_i = w2_wr; wire [20:0] w2_addr_i = w2_addr; wire [7:0] w2_data_i = w2_data;
 `endif
-  ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16] && !m3), .addr(ext_addr[14:0]), .q(rom_q));
+  ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16] && !msd), .addr(ext_addr[14:0]), .q(rom_q));
   ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[12:0]), .q(boot_q));
   always @(posedge clk_mach) if (ext_rd) begin sel_ram <= rd_sd; sel_boot <= boot_open && is_home; end
 `ifdef BOARD_BENCH
   reg planted = 1'b0, pflip = 1'b0;
-  always @(posedge clk_mach) if (ext_rd) begin pflip <= plant_en && !planted && ext_addr == plant_addr && (!ext_addr[16] || m3); if (plant_en && ext_addr == plant_addr) planted <= 1'b1; end
+  always @(posedge clk_mach) if (ext_rd) begin pflip <= plant_en && !planted && ext_addr == plant_addr && (!ext_addr[16] || msd); if (plant_en && ext_addr == plant_addr) planted <= 1'b1; end
   wire [7:0] flip = {7'd0, pflip};      // F7: the flip is applied to whatever the read took (block RAM ROM, boot ROM, or a ROM region from bank 2)
 `else
   wire [7:0] flip = 8'd0;
@@ -64,11 +69,13 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   end
   assign ram_q = bq; assign fast_q = 24'd0; assign fast4 = 1'b0;
   assign d_q = 32'd0; assign d_ok = 1'b0; assign slot_want = 1'b0; assign d_busy = 1'b0;
+  assign sc_d_ack = 1'b0; assign sc_d_rvalid = 1'b0; assign sc_d_rdata = 32'd0; assign ej_take = 1'b0; assign ej_rv = 1'b0; assign ej_rd = 32'd0;
   assign t_done = 1'b0; assign t_q = 8'd0; assign ready_m = 1'b1; assign cnt_rd = 32'd0; assign cnt_wr = 32'd0; assign cnt_ref = 32'd0; assign gap_max = 16'd0; assign late_cnt = 16'd0;
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;
   assign cs_n = 1'b1; assign ras_n = 1'b1; assign cas_n = 1'b1; assign we_n = 1'b1; assign a = 11'd0; assign ba = 2'd0; assign dqm = 4'd0; assign dq_o = 32'd0; assign dq_oen = {32{1'b1}};
 `else
-  ts_sdram_port #(.INIT_WAIT(INIT_WAIT), .REFI(REFI), .TOP(TOP)) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
+  ts_sdram_port #(.INIT_WAIT(INIT_WAIT), .REFI(REFI), .TOP(TOP)) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_m3(m3), .ext_vid(mv), .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata),
+    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

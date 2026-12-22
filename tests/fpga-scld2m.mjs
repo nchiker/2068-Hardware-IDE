@@ -1,0 +1,114 @@
+// Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7, F-153 to F-155), ours, MIT. The SCLD 2 joined to the machine, on the board bench (fpga/sim/board, built with SCLD2_SIM) running the Z80 programs of
+// fpga/sim/trace/scenarios-scld2.mjs, against core/scld2.js on the F9 fit: the results in RAM, the 512K of video memory and the palette (results, not timing: SC1, SC4). One part a unit:
+//   node tests/fpga-scld2m.mjs join     the C2 script run by the CPU through $27/$2F (modes 4, 1, 0), video memory through slot 5, the gateway's registers, a $55 read held while the engine works
+//   node tests/fpga-scld2m.mjs plants   planted GWSEL, DOORRST (NEW reloads the palette), WAITEDGE, each found; the clean build passes
+//   node tests/fpga-scld2m.mjs dma      F-154: (a) DMA to added memory in mode 4 with the engine filling: memory equal, 0 late lines, the extension printed; (b) mode 2 and (c) mode 0: the DMA's hold as without
+//                                       the engine, no extension; planted DMAWANT: late lines in (a)
+//   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: the engine never runs above 1x), and an SCLD 2 mode at the 4x setting runs at 1x
+// Exit 77 when a needed tool is missing.
+"use strict";
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/scld2m/run/';
+const PARTS = ['join', 'plants', 'dma', 'speed'], part = process.argv[2];
+if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-scld2m.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
+const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
+const t0 = Date.now();
+const uc = spawnSync('node', ['fpga/ucasm.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (uc.status !== 0) { console.log(uc.stdout + uc.stderr); process.exit(1); }
+const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs');
+const S = await import('../fpga/sim/trace/scenarios-scld2.mjs');
+makeRoms(); buildBoot(); mkdirSync(RUN, { recursive: true });
+const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + part + '.b2'; writeFileSync(b2, pages);
+
+const benchOf = (plant = '') => buildBoardMachine({ ram: 'sdram', scld2: true, plant });
+// one run of a program on a bench: the RAM at the end (from $4000), video memory, palette and the printed figures
+function run(bench, name, frames, extra = [], tag = name) {
+  const js = traceCached('sc4-' + name, frames, { stops: 'after' }), out = RUN + tag;
+  const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
+  const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152);
+  const num = (re) => { const m = re.exec(b.stdout); if (!m) throw new Error(tag + ': the bench did not print ' + re); return m.slice(1).map(Number); };
+  const [late] = num(/^SCLD late (\d+)/m), [dma, wait, ext] = num(/^SCHOLD dma (\d+) wait (\d+) ext (\d+)/m), [mvLate, mvBad] = num(/MVFLAGS late (\d+) bad (\d+)/);
+  const runs = [...b.stdout.matchAll(/^SCRUN (\d+) (\d+) mode (\d+) eff (\d+)/gm)].map((m) => ({ at: +m[1], len: +m[2], mode: +m[3], eff: +m[4] }));
+  const [effMax] = num(/^SCEFF (\d+)/m);
+  return { effMax, ram, video: dump.subarray(0, 524288), pal: dump.subarray(524288), late, hold: { dma, wait, ext }, mvLate, mvBad, runs, done: ram[S.DONE - 0x4000] === 0xA5 };
+}
+// the reference: core/ runs the same program to its end (or for the frames given)
+function reference(name, frames = 0) {
+  const m = S.scld2Machine();
+  S.loadProgram(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
+  let f = 0;
+  while (frames ? f < frames : m.memory.ram[S.DONE] !== 0xA5) { m.runFrame(); if (++f > 600) throw new Error('the JS reference of ' + name + ' does not end'); }
+  const v = m.added.video, pal = new Uint8Array(768); for (let n = 0; n < 256; n++) pal.set(v.colour(n), 3 * n);
+  return { ram: m.memory.ram.slice(0x4000, 0x10000), video: v.ram, pal, done: m.memory.ram[S.DONE] === 0xA5 };
+}
+// differences of the results ($F000 to $FEFF), the DMA's destination, video memory and palette; [] = equal
+function differences(hw, js, { ram = true, video = true, pal = true } = {}) {
+  const out = [], first = (a, b, lo, hi) => { let n = 0, at = -1; for (let i = lo; i < hi; i++) if (a[i] !== b[i]) { n++; if (at < 0) at = i; } return n ? { n, at } : null; };
+  const d = (what, x, a, b, base) => { if (x) out.push(what + ': ' + x.n + ' bytes differ, first at $' + (x.at + base).toString(16) + ' (' + a[x.at] + ', JS ' + b[x.at] + ')'); };
+  if (ram) { d('results', first(hw.ram, js.ram, S.RESULTS - 0x4000, 0xFF00 - 0x4000), hw.ram, js.ram, 0x4000); d('DMA destination', first(hw.ram, js.ram, S.DMA_DST - 0x4000, S.DMA_DST + 3 * S.DMA_LEN - 0x4000), hw.ram, js.ram, 0x4000); }
+  if (video) d('video memory', first(hw.video, js.video, 0, 524288), hw.video, js.video, 0);
+  if (pal) d('palette', first(hw.pal, js.pal, 0, 768), hw.pal, js.pal, 0);
+  return out;
+}
+const same = (tag, hw, js, opts) => { const d = differences(hw, js, opts); if (!hw.done) d.unshift('the program did not end on the bench'); if (hw.mvLate || hw.mvBad) d.push('MVFLAGS late ' + hw.mvLate + ' bad ' + hw.mvBad); if (d.length) fail(tag + ': ' + d.join('; ')); else console.log(tag + ': equal to JS (results' + (opts?.video === false ? '' : ', video memory') + (opts?.pal === false ? '' : ', palette') + '), ' + hw.runs.length + ' engine runs, late lines ' + hw.late); return !d.length; };
+
+if (part === 'join') {
+  const b = await benchOf();
+  const hw = run(b, 'join', 30), js = reference('join');
+  same('join', hw, js);
+  if (hw.late) fail('join: ' + hw.late + ' late lines');
+  if (!hw.hold.wait) fail('join: the CPU never waited for the engine (the $55 read after the box)'); else console.log('join: the CPU waited ' + hw.hold.wait / 8 + ' T-states in all for the engine');
+}
+
+if (part === 'plants') {
+  const clean = await benchOf(), js = reference('join'), jsDoor = reference('door', 8);
+  const c = run(clean, 'door', 8, [], 'door-clean'); const dc = differences(c, jsDoor, { ram: false, video: false });
+  if (dc.length) fail('door (clean): ' + dc.join('; ')); else console.log('door: after NEW the palette is the reset one, as JS (entry 5 = ' + Array.from(c.pal.subarray(15, 18)).join(' ') + ')');
+  for (const [pl, name, frames, ref, opts, what] of [['PLANT_GWSEL', 'join', 30, js, {}, '$7F not forwarded'], ['PLANT_DOORRST', 'door', 8, jsDoor, { ram: false, video: false }, 'the start-up door does not reset the SCLD 2'], ['PLANT_WAITEDGE', 'join', 30, js, {}, 'the wait acts after R3']]) {
+    const x = run(await benchOf(pl), name, frames, [], 'plant-' + pl.toLowerCase()), d = differences(x, ref, opts);
+    if (!x.done && name === 'join') d.push('the program did not end');
+    if (d.length) console.log('planted ' + pl + ' (' + what + '): found (' + d[0] + ')'); else fail('planted ' + pl + ' was not found');
+  }
+}
+
+if (part === 'dma') {
+  const b = await benchOf(), got = {};
+  for (const n of ['dma-a', 'dma-b', 'dma-b0', 'dma-c', 'dma-c0']) {
+    const hw = run(b, n, 40); got[n] = hw;
+    // the box fills differ between the runs with and without the engine, so video memory is compared for each against its own JS run
+    same(n, hw, reference(n));
+    console.log(n + ': DMA hold ' + hw.hold.dma / 8 + ' T-states over all goes, extension ' + hw.hold.ext / 8 + ' T-states, late lines ' + hw.late + ', the engine ran ' + Math.round(hw.runs.reduce((s, r) => s + r.len, 0) / 8) + ' T-states');
+    if (hw.late) fail(n + ': ' + hw.late + ' late lines');
+  }
+  for (const [x, y] of [['dma-b', 'dma-b0'], ['dma-c', 'dma-c0']]) {
+    if (got[x].hold.dma !== got[y].hold.dma || got[x].hold.ext || got[y].hold.ext) fail(x + ': the DMA hold with the engine filling (' + got[x].hold.dma + ' ticks, extension ' + got[x].hold.ext + ') differs from that without (' + got[y].hold.dma + ', ' + got[y].hold.ext + ')');
+    else console.log(x + ': the DMA hold equals the one without the engine (' + got[x].hold.dma / 8 + ' T-states): F9 timing, no extension');
+  }
+  const p = run(await benchOf('PLANT_DMAWANT'), 'dma-a', 40, [], 'plant-dmawant');
+  if (p.late) console.log('planted PLANT_DMAWANT (the display does not raise slot_want): found (' + p.late + ' late lines in (a))'); else fail('planted PLANT_DMAWANT was not found (0 late lines)');
+}
+
+if (part === 'speed') {
+  // F-155. A command in mode 0 is refused (core/scld2.js command(), the front's start: mode != 0), so the engine never works while the CPU runs above 1x and nothing can starve: no ratio to measure. Checked here:
+  // mode 0 at 2x and 4x, every command ends refused as in JS, no engine run; and with the setting at 4x an SCLD 2 mode still runs at 1x (SC2), its commands as long as at the 1x setting.
+  const b = await benchOf(), res = {};
+  for (const [n, extra, eff] of [['speed-1', [], 0], ['speed-2', ['--speed', 2], 1], ['speed-4', ['--speed', 4], 2], ['speed-m1', ['--speed', 4], 2]]) {
+    const hw = run(b, n, 60, extra); res[n] = hw;
+    same(n, hw, reference(n));
+    if (hw.effMax !== eff) fail(n + ': the fastest speed code seen is ' + hw.effMax + ', wanted ' + eff);
+    console.log(n + ': CPU speed code up to ' + hw.effMax + '; engine runs (ticks/mode/speed code) ' + (hw.runs.map((r) => r.len + '/' + r.mode + '/' + r.eff).join(' ') || 'none'));
+  }
+  for (const n of ['speed-2', 'speed-4']) if (res[n].runs.length) fail(n + ': the engine ran in mode 0');
+  const base = res['speed-1'].runs, r = res['speed-m1'].runs;
+  if (!base.length || r.length !== base.length || r.some((x) => x.eff !== 0 || x.mode !== 1)) fail('speed-m1: with the setting at 4x the commands of mode 1 must run at 1x, as many as at the 1x setting (' + r.length + ' against ' + base.length + ')');
+  else console.log('speed-m1: ' + r.length + ' commands in mode 1 ran at 1x with the setting at 4x; longest against the 1x setting ' + Math.max(...r.map((x, i) => x.len / base[i].len)).toFixed(2));
+}
+console.log((failed ? failed + ' FAILURES' : 'ok') + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
+process.exit(failed ? 1 : 0);

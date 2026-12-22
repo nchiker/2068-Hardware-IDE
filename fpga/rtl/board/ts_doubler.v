@@ -14,17 +14,20 @@
 // !run || !synced, so strobes before the first frame mark and after a machine reset fill nothing. smp_stb / smp (clk_pix side, from ts_hdmi_xs) are the sample, hd_* the totals (AS, ACR, UR, OV).
 module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI = 0, VIC = 0, N = 6272, CTS = 31360)(
   input clk_mach, input pix_valid, input [8:0] pix_line, input [9:0] pix_col, input [3:0] pix_c,
+  // connected stage C4: pix_sc 1 = the pixel is a palette index pix_idx (scld2_disp), not the stock colour pix_c; pa_a / pa_q are the palette RAM's pixel-side read port (scld2_pal, one clk_pix after pa_a).
+  // Unconnected (0): the doubler as before.
+  input pix_sc, input [7:0] pix_idx, output [7:0] pa_a, input [23:0] pa_q,
   input clk_pix, input run, input mrst, input smp_stb, input [15:0] smp,
   output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output reg [7:0] slip,
   output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc);
   localparam HA = 640, HF = 56, HS = 96, HB = 104, VA = 480, VF = 10, VS = 2, VB = 32, HT = HA + HF + HS + HB, VT = VA + VF + VS + VB;
   // ---- clk_mach: the line buffer's write port and the frame mark
-  reg [3:0] lb [0:2047];
-  reg we_r = 1'b0; reg [10:0] wa_r = 11'd0; reg [3:0] wd_r = 4'd0; reg mark = 1'b0;
+  reg [8:0] lb [0:2047];                                  // {palette, index or stock colour}: one block RAM still (2K x 9)
+  reg we_r = 1'b0; reg [10:0] wa_r = 11'd0; reg [8:0] wd_r = 9'd0; reg mark = 1'b0;
   wire inwin = pix_valid && pix_line >= 9'd16 && pix_line < 9'd256 && pix_col >= 10'd64 && pix_col < 10'd704;
   always @(posedge clk_mach) begin
-    we_r <= inwin; wa_r <= {pix_line[0], pix_col - 10'd64}; wd_r <= pix_c;
+    we_r <= inwin; wa_r <= {pix_line[0], pix_col - 10'd64}; wd_r <= pix_sc ? {1'b1, pix_idx} : {5'd0, pix_c};
     if (we_r) lb[wa_r] <= wd_r;
     if (pix_valid && pix_line == 9'd17 && pix_col == 10'd0) mark <= ~mark;
   end
@@ -54,14 +57,16 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI
   wire vs_now = vc >= VA + VF && vc < VA + VF + VS, vs_prv = vcp >= VA + VF && vcp < VA + VF + VS;
   wire vsp0 = (hc >= HA + HF) ? vs_now : vs_prv;
   assign lb_re = de0; assign lb_ra = {vc[1], hc[9:0]};
-  reg [3:0] rq = 4'd0; reg [1:0] de_d = 2'b00, hs_d = 2'b00, vs_d = 2'b00;
+  reg [8:0] rq = 9'd0; reg [1:0] de_d = 2'b00, hs_d = 2'b00, vs_d = 2'b00;
   always @(posedge clk_pix) begin
     rq <= lb[lb_ra];
     de_d <= {de_d[0], de0}; hs_d <= {hs_d[0], hsp0}; vs_d <= {vs_d[0], vsp0};
   end
   reg [23:0] pal [0:15]; initial $readmemh(PAL_FILE, pal);
-  reg [23:0] rgb = 24'd0;
-  always @(posedge clk_pix) rgb <= pal[rq];
+  assign pa_a = rq[7:0];
+  reg [23:0] rgb_st = 24'd0; reg sc_d = 1'b0;
+  always @(posedge clk_pix) begin rgb_st <= pal[rq[3:0]]; sc_d <= rq[8]; end
+  wire [23:0] rgb = sc_d ? pa_q : rgb_st;
   wire hs_o = ~hs_d[1] , vs_o = ~vs_d[1];
   generate if (HDMI != 0) begin : g_hdmi
     reg [11:0] hc_d1 = 12'd0, hc_d2 = 12'd0, vc_d1 = 12'd0, vc_d2 = 12'd0; reg hrst = 1'b1;

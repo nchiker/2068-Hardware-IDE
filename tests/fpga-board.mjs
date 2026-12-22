@@ -31,7 +31,7 @@ import { makeTable, keysFrom, USAGES, TABLE_SIZE, tableHex, writeTable, CS, SS }
 import { paletteHex, reportTemplate, REPORT_LINES, SET_LINE, LINE_WIDTH, CST_FILE, PHASE_FILE, phaseText } from '../fpga/gen-board.mjs';
 import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText } from '../fpga/boards/tangnano20k/pins.mjs';
 import { spawnSync } from 'node:child_process';
-import { have } from '../fpga/tools.mjs';
+import { have, tool, env } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 import { buildBoardMachine } from '../fpga/sim/board/machine_build.mjs';
 import { traceCached } from '../fpga/sim/trace/js-trace.mjs';
@@ -55,12 +55,13 @@ if (part === 'top') {
   await import('node:child_process'); const gen = spawnSync('node', ['fpga/gen-board.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (gen.status !== 0) fail('gen-board.mjs: ' + gen.stderr);
   const { buildBench } = await import('../fpga/sim/t80/lib.mjs'), { jt49Files } = await import('../fpga/sim/jt49.mjs'); const { verilog } = await buildBench({ log: () => {} });          // the T80 as Verilog (GHDL), the JT49 with its patches: the same sources the F4 benches use
   const { readdirSync } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
-  const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
-  // the default build, then the --ram bram build (NO_LOADER, RAM_BRAM: no bank 2, no loader; F7 mid review)
-  for (const defs of [[], ['-DNO_LOADER', '-DRAM_BRAM']]) {
-  const r = spawnSync(process.env.VERILATOR || 'verilator', [...defs, ...args], { cwd: ROOT, encoding: 'utf8' });
-  const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l));
-  if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top' + (defs.length ? ' (NO_LOADER, RAM_BRAM)' : '') + ' with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
+  const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ...fl('fpga/rtl/scld2/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
+  // the default build, then the --ram bram build (NO_LOADER, RAM_BRAM: no bank 2, no loader; F7 mid review), then the --lean-report build (F-152: the report's running counters off)
+  for (const defs of [[], ['-DNO_LOADER', '-DRAM_BRAM'], ['-DLEAN_REPORT']]) {
+  const r = spawnSync(process.env.VERILATOR || tool('verilator'), [...defs, ...args], { cwd: ROOT, env: env(), encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.error || r.status === null) { fail('lint: Verilator did not run: ' + (r.error?.message ?? 'killed')); continue; }     // until C4 a bare "verilator" not on PATH passed here without linting
+  const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l) && !/BLKSEQ.*ts_romctl\.v/.test(l));     // ts_romctl's frame parser uses blocking locals on purpose
+  if (r.status !== 0 && /%Error/.test(text) && !bad.length) fail('lint: ' + text.split('\n').filter((l) => /%Error/.test(l)).slice(0, 5).join(' | ')); else if (bad.length) fail('lint: ' + bad.slice(0, 8).join(' | ')); else console.log('lint of ts_top' + (defs.length ? ' (' + defs.map((d) => d.slice(2)).join(', ') + ')' : '') + ' with the stand-ins: no error, no missing or empty port, no width mismatch on the board blocks');
   }
   // F-160: the board's top speed is one localparam in ts_top, passed to the machine, the memory and the ROM controller
   { const tv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'); const n = (tv.match(/localparam\s+TOP\s*=\s*2\s*;/g) || []).length;

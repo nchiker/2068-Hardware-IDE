@@ -5,10 +5,12 @@
 // slot[15:8] = 0 and slot[7:0] < $E0: new RAM bank slot[7:0] (SDRAM bank 3, byte {bank, a[12:0]}); slot $FF00: system RAM (bank 3 byte $1C0000 + a[12:0]); slot $00FF: stock; everything else: no memory (reads $FF, writes dropped).
 // Reset (machine reset or the start-up door, `clr`): slots $00FF, waiting bytes 0, protect 0; a LUT RAM has no reset, so 8 clocks of a sequencer write the table, and the slot read shows stock while it runs.
 // With `on` = 0 (no memory part: the F8 benches) nothing is written, every slot is stock and the registers read as the F8 fit says (the pair does that).
+// Connected stage (SCLD2 = 1): slot values $E0-$E5 show video bank vwb + k (register $48; bank 1 of the SDRAM, byte $100000 + (vwb + k) * $2000 + a[12:0]); $E6-$FE stay "no memory".
 // FPGA: 12 flip-flops, 6 LUT RAMs of 16 x 4, an 8-bit compare. NOT measured beyond F9's trial (fpga/figures/f9-memory-dma.md).
-module ts_mapper (
+module ts_mapper #(parameter SCLD2 = 0) (
   input  clk, input clr, input on,
   input  [7:0] sel, input w, input [7:0] wd,                 // the pair's register number; w: one tick, a data write ($2F) with that register
+  input  [5:0] vwb, output r_vid,
   input  [2:0] ra, input row_io,                             // the row: its chunk a[15:13] and whether it is an IORQ row (then the table is read at sel[2:0])
   output [7:0] q, output hit,                                // register read value; sel is a mapper register (on)
   output r_map, output r_nomem, output r_prot, output [7:0] r_b8,   // the row's chunk: not stock; no memory; protected; bank-3 byte bits 20:13
@@ -46,13 +48,15 @@ module ts_mapper (
   wire hi0 = slot_r[15:8] == 8'd0;
   wire st = slot_r == 16'h00FF, is_ram = hi0 && slot_r[7:0] < 8'hE0, is_sys = slot_r == 16'hFF00;
   assign r_map = on && !st;
-  assign r_nomem = !is_ram && !is_sys;
+  wire is_vid = (SCLD2 != 0) && hi0 && slot_r[7:3] == 5'b11100 && slot_r[2:0] <= 3'd5;          // $E0-$E5
+  assign r_vid = is_vid;
+  assign r_nomem = !is_ram && !is_sys && !is_vid;
 `ifdef PLANT_MEM_PROT
   assign r_prot = 1'b0;                                                   // planted fault (bench only): protect is ignored
 `else
   assign r_prot = prot[ra];
 `endif
-  assign r_b8 = is_sys ? 8'hE0 : slot_r[7:0];
+  assign r_b8 = is_sys ? 8'hE0 : is_vid ? {2'd0, vwb + {3'd0, slot_r[2:0]}} : slot_r[7:0];
   assign hit = on && (is_lo || is_hi || (sel[7:3] == 5'b00011));         // $10-$1F, $38-$3F
   reg [7:0] rq;
   always @* begin
