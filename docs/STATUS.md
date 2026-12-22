@@ -1305,3 +1305,5 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - C7 (efc4142): debug build checked on the board; CRC F665 and video memory equal the simulator, 0 late lines; dma.tap stops at PAPER 16 (no video ROM); monitor, sound, keys and release build not checked. Open: 32 full boxes take 26 frames on the board, 8 in the simulator.
 - C8 (efc4142): figures, FPGA note, speed test and docs written; end review next.
 - Connected SCLD 2 stage closed (end review, fpga/SCLD2_CONNECT_END_REVIEW.md): no blocker. Box gap is the one-memory-job-per-T-state rule (fix F-166 goes into R0); IN 39/IN 47 was a test script fault. Release SD loader never simulated (R0). R0 and R1 next.
+- SCLD 2 rest R0 done (4225905, 5d8db96): release card boot simulated; F-166 brings a held full box to the simulator's pace on the bench; no Gowin build of R0 alone.
+- SCLD 2 rest R1 built, not committed (in the main checkout): two pictures, camera, FLASH; release 11,870 cells, 39 block RAM, 0.734 ns; debug 0.020 ns (under 0.3, ts_sdram.v jc_3 to a_5); fpga-scld2c-join and -jplant do not compile (c2_bench.cpp record array names). Waits for the owner.
