@@ -5,6 +5,8 @@
 //   node fpga/build/build.mjs tp 5           clock test, mode 5: the MS5351 on pin 10 into both rPLLs (F-37); `tp 6` is NextNano's clock tree (tpc_top.v)
 //   node fpga/build/build.mjs ts             F6 part 6: the machine with sound over the HDMI cable by default (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts/
 //   node fpga/build/build.mjs ts --lean      Task 0: the machine without the tape player, the second key decoder and the per-second report counters (define LEAN); out/fpga/build/ts_lean/ (figures: fpga/figures/budget-by-module.md)
+//   node fpga/build/build.mjs ts --release   the release build, what the fit is judged on (ts_top.v: RELEASE); out/fpga/build/ts_release/
+//   node fpga/build/build.mjs ts --stamp A1B2C3D4   the same design with another commit stamp (a second or third place-and-route); the folder's name ends in the stamp
 //   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
@@ -34,7 +36,11 @@ const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
 const LEAN = TS && flags.includes('--lean');
 const LEAN_REPORT = TS && flags.includes('--lean-report');       // F-152: the report's running counters are not built; out/fpga/build/ts_leanrep/
-const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const RELEASE = TS && flags.includes('--release');               // the release build (ts_top.v): no report, no pin 70, no developer frames; out/fpga/build/ts_release/
+if (RELEASE && (LEAN || LEAN_REPORT)) { console.error('--release does not combine with --lean or --lean-report'); process.exit(2); }
+const STAMP = TS && flags.includes('--stamp') ? flags[flags.indexOf('--stamp') + 1] : null;       // the report's commit stamp replaced (8 hex digits): another place-and-route of the same design, in its own folder
+if (STAMP !== null && !/^[0-9A-Fa-f]{8}$/.test(STAMP)) { console.error('--stamp wants 8 hex digits'); process.exit(2); }
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -53,7 +59,7 @@ const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tp
 const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : []), ...(LEAN_REPORT ? ['LEAN_REPORT'] : []), ...(TS_RAM_BRAM ? ['NO_LOADER'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
+const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : []), ...(LEAN_REPORT ? ['LEAN_REPORT'] : []), ...(RELEASE ? ['RELEASE'] : []), ...(TS_RAM_BRAM ? ['NO_LOADER'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
@@ -65,7 +71,7 @@ if (TS) {
   // the report's first line shows the commit the build was made from: 7 hex digits of HEAD, then one digit that is 0 for a clean tree and F for a dirty one
   // (changes not committed, so the commit is the parent of what was built; a build from a clean tree ends in 0)
   { const g = spawnSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim(), s = spawnSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
-    if (/^[0-9a-f]{7}$/.test(g)) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define TS_GIT 32\'h' + g + (s ? 'F' : '0') + '\n' + readFileSync(p, 'utf8')); } }
+    if (/^[0-9a-f]{7}$/.test(g)) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define TS_GIT 32\'h' + (STAMP ?? g + (s ? 'F' : '0')) + '\n' + readFileSync(p, 'utf8')); } }
 }
 if (ELVDS) { const p = OUT + 'dvi_out.v'; writeFileSync(p, '`define DVI_ELVDS\n' + readFileSync(p, 'utf8')); }
 if (ELVDS) {

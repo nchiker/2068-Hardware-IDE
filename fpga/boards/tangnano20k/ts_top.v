@@ -18,11 +18,19 @@
 `define TS_SECOND 1
 `endif
 // LEAN_REPORT (F-152; node fpga/build/build.mjs ts --lean-report; LEAN implies it): the report's running counters read 0 (RD, WR, REF, GAP, LATE, AUD, PEAK, HID, KERR, TERR, the second pin's counts and the four HD
-// lines; SCLD 2's late_lines is not reported in either form). Kept: FRAMES, CRC, PC, KEYS, the dump header, the clock check and every identity line. Programs see nothing.
+// lines; SCLD 2's late_lines is added to LATE in the debug build). Kept: FRAMES, CRC, PC, KEYS, the dump header, the clock check and every identity line. Programs see nothing.
 `ifdef LEAN_REPORT
 `define TS_LR 1
 `else
 `define TS_LR `TS_LEAN
+`endif
+// RELEASE (node fpga/build/build.mjs ts --release): what the fit is judged on. Left out: the report chain (ts_readback: stats, CRC, screen dump and every counter only it reads), pin 70 and its receiver, every developer frame on
+// both pins, both 256-byte frame buffers, the image route over the serial pin. Kept: the machine, stock video, DMA, doors, the SD loader, S1, the clock check, AY, HDMI sound, the speaker, the matrix, USB keys on pin 71, the tape
+// player (its inputs held in preserved registers, or it would be pruned), the SCLD 2. Same ports; uart_tx held 1.
+`ifdef RELEASE
+`define TS_REL 1
+`else
+`define TS_REL 0
 `endif
 // F7: the boot loader. The default build starts in boot mode (BOOT0 1); the --ram bram build (NO_LOADER) is the bring-up fallback: no loader, Classic from the start.
 `ifdef NO_LOADER
@@ -80,7 +88,7 @@ module ts_top(input clk27, input clk_ms,
   // ---- the keys
   wire dev_spd; wire [1:0] dev_spdv;            // developer frame 8C (ts_keys), read by ts_machine and ts_romctl below
   wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready, dev_menu, dev_sel, img_valid, img_first, img_ready, img_bad; wire [1:0] sel_t, img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
-  ts_keys #(.SECOND(`TS_SECOND)) u_keys(.clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .dev_spd(dev_spd), .dev_spdv(dev_spdv), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
     .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
@@ -119,7 +127,7 @@ module ts_top(input clk27, input clk_ms,
     .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode != 3'd0), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase));
   // ---- F7: the ROM controller (the boot ports, the map, the latch, the bank-2 writer, the SD card's SPI master); its registers are not reset by mrst
   wire [1:0] rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
-  ts_romctl #(.TOP(TOP), .BOOT0(`TS_BOOT0), .LOADER(`TS_LOADER), .FIT0(FIT0_V), .FIT1(8'h02)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(gw_on), .spd_ev(dev_spd), .spd_v(dev_spdv), .ceil(ceil), .menu_ev(menu_m[1] | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .ibad(img_bad),
+  ts_romctl #(.TOP(TOP), .BOOT0(`TS_BOOT0), .LOADER(`TS_LOADER), .LOADER_SERIAL(`TS_REL ? 0 : 1), .FIT0(FIT0_V), .FIT1(8'h02)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(gw_on), .spd_ev(dev_spd), .spd_v(dev_spdv), .ceil(ceil), .menu_ev(menu_m[1] | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .ibad(img_bad),
     .st(rc_st), .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
@@ -146,7 +154,14 @@ module ts_top(input clk27, input clk_ms,
   // LEAN: no tape player (an SD card plays tapes): its bytes are taken and dropped, EAR stays 0, the memory port's second user is idle
   assign t_req = 1'b0; assign t_we = 1'b0; assign t_addr = 21'd0; assign t_wdata = 8'd0; assign ear = 1'b0; assign tape_len = 22'd0; assign tape_sum = 16'd0; assign tape_playing = 1'b0; assign tape_ready = 1'b1;
 `else
-  ts_tape u_tape(.clk(clk_mach), .mrst(mrst), .ev_clr(dev_clr), .ev_play(dev_play), .ev_stop(dev_stop), .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready),
+`ifdef RELEASE
+  // the release build has no route to the tape yet: its inputs are held in preserved registers, so that the player is built and counted as it will be once the SD card feeds it
+  (* syn_preserve = 1 *) reg th_clr = 1'b0, th_play = 1'b0, th_stop = 1'b0, th_valid = 1'b0; (* syn_preserve = 1 *) reg [7:0] th_byte = 8'd0;
+  always @(posedge clk_mach) begin th_clr <= dev_clr; th_play <= dev_play; th_stop <= dev_stop; th_valid <= tape_valid; th_byte <= tape_byte; end
+`else
+  wire th_clr = dev_clr, th_play = dev_play, th_stop = dev_stop, th_valid = tape_valid; wire [7:0] th_byte = tape_byte;
+`endif
+  ts_tape u_tape(.clk(clk_mach), .mrst(mrst), .ev_clr(th_clr), .ev_play(th_play), .ev_stop(th_stop), .tape_valid(th_valid), .tape_byte(th_byte), .tape_ready(tape_ready),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
 `endif
   ts_board_mem #(.TOP(TOP)) mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
@@ -182,13 +197,17 @@ module ts_top(input clk27, input clk_ms,
   // ---- the sound: the tape's pulses are mixed while it plays (the simulator mixes the EAR level of a playing tape at 0.25)
   ts_audio u_aud(.clk(clk_mach), .run(run_m[1]), .spk(speaker), .mic(mic), .tape_on(tape_playing && ear), .ay_mix(ay_mix), .pa_en(pa_en), .bclk(i2s_bclk), .lrck(i2s_lrck), .din(i2s_din), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .smp_o(smp_o));
 
-  // ---- the report
+  // ---- the report (not in the release build)
+`ifdef RELEASE
+  assign uart_tx = 1'b1; assign dump_req = 1'b0; assign dump_addr = 14'd0; assign gap_clr = 1'b0; assign peak_clr = 1'b0;
+`else
   reg [15:0] spd_n = 16'd0; always @(posedge clk_mach) if (mrst) spd_n <= 16'd0; else if (spd_ent) spd_n <= spd_n + 16'd1;      // F10 (2.8): the slow door's 1x-entries, for the report's SPD line
   ts_readback #(.GIT(`TS_GIT), .LEAN(`TS_LEAN), .LEAN_REPORT(`TS_LR)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
     .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
-    .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(`TS_LR ? 16'd0 : late_cnt), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(`TS_LR ? 16'd0 : hid_cnt), .err_cnt(`TS_LR ? 8'd0 : err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
+    .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(`TS_LR ? 16'd0 : late_cnt | {8'd0, sc_late}), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(`TS_LR ? 16'd0 : hid_cnt), .err_cnt(`TS_LR ? 8'd0 : err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LR ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .mrst_m(mrst), .rc_name(rc_name), .rc_src(rc_src), .rc_banks(rc_banks), .gw_on(gw_on), .gw_bank(g_bank), .gw_door(g_door), .gw_ent(g_ent), .dma_n(dma_n_r), .dma_left(dma_left_r), .dma_err(dma_err_r), .spd_c(ceil), .spd_s(spd_base), .spd_e(spd_eff), .spd_t(tape_playing), .spd_n(spd_n), .rc_st(rc_st), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err), .p71_cnt(`TS_LR ? 16'd0 : hid1_cnt), .e71_cnt(`TS_LR ? 8'd0 : err1_cnt), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
     .tx(uart_tx), .idle());
+`endif
 
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
   reg [5:0] fcnt = 6'd0; always @(posedge clk_mach) if (frame_start) fcnt <= fcnt + 6'd1;

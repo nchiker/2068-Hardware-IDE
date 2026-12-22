@@ -57,7 +57,7 @@ if (part === 'top') {
   const { readdirSync } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
   const args = ['--lint-only', '-Wall', '-Wno-fatal', '--top-module', 'ts_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', verilog.startsWith('/') ? verilog : ROOT + verilog, ...jt49Files().files.map((f) => (f.startsWith('/') ? f : ROOT + f)), ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ...fl('fpga/rtl/scld2/'), ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_meas.v', ROOT + 'fpga/rtl/ts_uart_tx.v', ROOT + 'fpga/boards/tangnano20k/dvi_out.v', ROOT + 'fpga/boards/tangnano20k/ts_top.v'];
   // the default build, then the --ram bram build (NO_LOADER, RAM_BRAM: no bank 2, no loader; F7 mid review), then the --lean-report build (F-152: the report's running counters off)
-  for (const defs of [[], ['-DNO_LOADER', '-DRAM_BRAM'], ['-DLEAN_REPORT']]) {
+  for (const defs of [[], ['-DNO_LOADER', '-DRAM_BRAM'], ['-DLEAN_REPORT'], ['-DRELEASE']]) {
   const r = spawnSync(process.env.VERILATOR || tool('verilator'), [...defs, ...args], { cwd: ROOT, env: env(), encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.error || r.status === null) { fail('lint: Verilator did not run: ' + (r.error?.message ?? 'killed')); continue; }     // until C4 a bare "verilator" not on PATH passed here without linting
   const text = (r.stdout || '') + (r.stderr || ''); const bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN|BLKSEQ/.test(l) && /ts_top\.v|rtl\/board\//.test(l) && !/BLKSEQ.*ts_romctl\.v/.test(l));     // ts_romctl's frame parser uses blocking locals on purpose
@@ -71,6 +71,8 @@ if (part === 'top') {
   // F7 (2.6): the S1 long press is 2.000 s on the board: ts_top passes no LONG, so ts_board_rst's default stands, and that default is 54,000,000 crystal clocks
   { const rst = readFileSync(ROOT + 'fpga/rtl/board/ts_board_rst.v', 'utf8'), m = /parameter GATE[^)]*LONG=(\d+)\)/.exec(rst), topv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8');
     if (!m || Number(m[1]) !== 54000000) fail('ts_board_rst LONG is ' + (m && m[1]) + ', want 54000000'); else if (/ts_board_rst\s*#/.test(topv)) fail('ts_top overrides the parameters of ts_board_rst'); else console.log('S1 long press: ts_top uses ts_board_rst\'s LONG = 54,000,000 crystal clocks (2.000 s at 27 MHz)'); }
+  // mid review finding 8: the SCLD 2's late lines reach the report, in the LATE field of the debug build
+  if (!/\.late_cnt\(`TS_LR \? 16'd0 : late_cnt \| \{8'd0, sc_late\}\)/.test(readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'))) fail('ts_top: the report\'s LATE field does not take sc_late');
   // the constraints against the ports
   const top = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'), head = top.slice(top.indexOf('module ts_top'), top.indexOf(');', top.indexOf('module ts_top')));
   const ports = [...head.matchAll(/(?:input|output|inout)\s*(?:\[[^\]]*\])?\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]);
@@ -540,7 +542,7 @@ if (part === 'keys') {
   if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   const table = writeTable();      // out/fpga/keys.hex, the table the RTL reads
   const tb = Date.now();
-  const b = await buildBoardBench({ name: 'keys', top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', extra: [ROOT + 'out/fpga/keys.hex'] });
+  const b = await buildBoardBench({ name: 'keys', top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', extra: [ROOT + 'out/fpga/keys.hex'] });
   console.log('keys bench ' + (b.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const t1 = Date.now();
   const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
@@ -670,6 +672,25 @@ if (part === 'keys') {
     if (p.status !== 0 || p.qs.length !== sets.length) fail('membrane planted: bench exit ' + p.status);
     else sets.forEach((s, i) => { if (p.qs[i].keys !== hex10(components(s))) wrong++; });
     if (wrong < 10) fail('planted: columns D1 and D2 swapped differ in only ' + wrong + ' of ' + sets.length + ' readings (want many)'); else console.log('planted: columns D1 and D2 swapped: ' + wrong + ' of ' + sets.length + ' readings differ (found, as expected)');
+  }
+  // 6. the release build (RELEASE = 1): pin 71 takes key frames by the same table; pin 70, every developer frame and the tape frames on either pin do nothing; a dropped frame (gap, framing error) leaves the next one working
+  { const br = await buildBoardBench({ name: 'keys-release', top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', args: ['-GRELEASE=1'], extra: [ROOT + 'out/fpga/keys.hex'] });
+    const none = hex10(0n), A = kbFrame(0x02, [4, 5]), wantA = hex10(maskOf(keysFrom(table, 0x02, [4, 5])));
+    const dev = [0x81, 0x83, 0x84, 0x85, 0x86, 0x8B].map((t) => [0x57, 0xAB, t]).concat([[0x57, 0xAB, 0x87, 1], [0x57, 0xAB, 0x88, 2, 1, 2, 3], [0x57, 0xAB, 0x82, 3, 1, 2, 3, 6], [0x57, 0xAB, 0x8C, 2]]);
+    const lines = ['B 1 245 ' + hex(A), 'I 200', 'Q', 'B 0 245 ' + hex(kbFrame(0, [6])), 'I 200', 'Q', 'B 1 245 ' + hex(kbFrame(0, [])), 'I 200', 'Q'];
+    for (const pin of [0, 1]) for (const d of dev) lines.push('B ' + pin + ' 245 ' + hex(d), 'I 30000', 'Q');
+    lines.push('B 1 245 ' + hex(A.slice(0, 7)), 'I 60000', 'B 1 245 ' + hex(A), 'I 200', 'Q', 'B 1 245 ' + hex(kbFrame(0, [])), 'E 1 245 55', 'I 200', 'B 1 245 ' + hex(A), 'I 200', 'Q');
+    const f = RUN + 'keys-release.script'; writeFileSync(f, lines.join('\n') + '\n');
+    const r = spawnSync(br.exe, [f], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }), qs = [];
+    for (const l of r.stdout.split('\n')) { if (!l.startsWith('keys=')) continue; const o = {}; for (const w of l.split(' ')) { const [k, v] = w.split('='); o[k] = v ?? ''; } qs.push(o); }
+    if (r.status !== 0 || qs.length !== 3 + 2 * dev.length + 2) fail('release form: bench exit ' + r.status + ', ' + qs.length + ' readings');
+    else {
+      let ok = true; const chk = (c, m) => { if (!c) { ok = false; fail('release form: ' + m); } };
+      chk(qs[0].keys === wantA, 'a key frame on pin 71 read ' + qs[0].keys + ', want ' + wantA); chk(qs[1].keys === wantA, 'a frame on pin 70 changed the keys: ' + qs[1].keys); chk(qs[2].keys === none, 'release frame: ' + qs[2].keys);
+      for (let i = 3; i < 3 + 2 * dev.length; i++) { const q = qs[i]; chk(['rst', 'clr', 'play', 'stop', 'dump'].every((n) => Number(q[n]) === 0) && (q.menu ?? '0') !== '1' && !q.sel && !q.img && !q.tape && q.keys === none, 'a developer frame did something: ' + JSON.stringify(q)); }
+      chk(qs[qs.length - 2].keys === wantA, 'after a gap inside a frame: ' + qs[qs.length - 2].keys); chk(qs[qs.length - 1].keys === wantA, 'after a framing error: ' + qs[qs.length - 1].keys);
+      if (ok) console.log('release form: key frames on pin 71 by the same table; pin 70 and ' + dev.length + ' kinds of developer and tape frames on both pins do nothing; a gap or a framing error drops the frame and the next works');
+    }
   }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
@@ -843,7 +864,7 @@ if (part === 'tape' || part === 'tapeplay') {
   const { writeTable } = await import('../fpga/gen-keys.mjs'); writeTable(); const { testProgram, toTap } = await import('../tools/make-tape.mjs');
   const { parseTape, createTape, startTape, earLevel } = await import('../core/tsrun/tape.js');
   const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true }); const tb = Date.now();
-  const files = ['fpga/sim/board/tape_top.v', ...['tape', 'keys', 'uart_rx', 'keyframe', 'hidkeys', 'membrane'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
+  const files = ['fpga/sim/board/tape_top.v', ...['tape', 'keys', 'uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
   const mk = (name, args) => buildBoardBench({ name, top: 'tape_top', prefix: 'Vtape_top', files, cpp: 'fpga/sim/board/tape_bench.cpp', args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', ...args], extra: [ROOT + 'out/fpga/keys.hex'] });
   const tap = toTap(testProgram()); writeFileSync(RUN + 'lab.tap', tap); const sumOf = (a) => a.reduce((x, y) => (x + y) & 0xFFFF, 0);
   let nrun = 0; const bench = (exe, lines, args = []) => { const n = ++nrun, f = RUN + 'tape-' + n + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(exe, [f, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });

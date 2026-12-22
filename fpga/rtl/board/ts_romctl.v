@@ -9,7 +9,7 @@
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
 // FPGA: about 150 registers (name 64, address 24, image counter 21 + 16 + 8, banks 8, state, map, reset counter 15) and a small decoder; guess 210 to 350 cells with the SPI master (measured: budget-by-module.md).
-module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1, TOP = 2)(
+module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1, TOP = 2, LOADER_SERIAL = 1)(
   input clk, input mrst,
   input io_wr, input [7:0] io_addr, input [7:0] io_wdata, output xio_sel, output [7:0] xio_q,
   input spd_ev, input [1:0] spd_v,                         // F10 (F-101): developer frame 8C s: the ceiling becomes s (the machine's setting follows in ts_speed)
@@ -62,7 +62,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   reg inc, refused, first_b; reg [3:0] ix;
   reg [2:0] hg = 3'd0; reg rf = 1'b0, ok89 = 1'b0; reg [3:0] si = 4'd0; reg [1:0] tm = 2'd0; reg [7:0] bq = 8'd0;
   assign img_ready = (hg == 3'd0);
-  wire take = img_valid && img_ready;
+  wire take = LOADER_SERIAL != 0 && img_valid && img_ready;          // LOADER_SERIAL 0 (the release build): no image over the serial pin
 `ifdef PLANT_NOHOLD
   wire in_hold = LOADER != 0;                               // planted fault (bench only): frames 88 and 89 are taken in every state (lock 2 of 2.4 off)
 `else
@@ -97,8 +97,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
     // ---- the serial route
     if (hg != 3'd0) hg <= hg - 3'd1;
     begin
-      inc = ibad; refused = 1'b0; first_b = img_first; ix = img_first ? 4'd0 : si;
-      if (sel_ev) begin
+      inc = LOADER_SERIAL != 0 && ibad; refused = 1'b0; first_b = img_first; ix = img_first ? 4'd0 : si;
+      if (LOADER_SERIAL != 0 && sel_ev) begin
         if (LOADER != 0) begin stq <= S_HOLD; it <= sel_t; wa <= (sel_t == 2'd1) ? 24'h000000 : (sel_t == 2'd2) ? 24'h004000 : 24'h010000; il <= 21'd0; is <= 16'd0; ie <= 8'd0; inc = 1'b0; end
         else inc = 1'b1;
       end
