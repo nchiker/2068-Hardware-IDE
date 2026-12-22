@@ -15,6 +15,17 @@ Read `docs/STATUS.md` (where the work stands), then `docs/PROJECT_PLAN.md` (deci
   end; only after a Node, Chrome or sjasmplus upgrade, or when asked. Kept: the owner's typed test with real keys and
   screens looked at (`docs/TEST_SPLIT_PLAN.md`). When it passes, commit and push without asking (owner, 2026-12-06).
 
+## Settled for the FPGA (owner, 2026-12-22): do not reopen
+These are closed. Only a **failed, measured release build** reopens one, and then the way to fix it comes first. Full text: `fpga/DECISIONS.md` F-181 to F-185.
+- **The planned machine fits the Tang Nano 20K, and 4x and 8x are goals in every picture mode.** Not limits to argue about.
+- **1x is exactly the stock machine. Above 1x: same results, and the CPU may wait for memory.** The lab's timing is not the target there.
+- **8x has the 128-byte buffer** (`fpga/MEMORY_WAIT_DESIGN.md`), before sprites.
+- **Storage uses the board's own SD slot, run by the Z80.** No storage chip. **One helper board** in all: a Pico W class board for USB keyboard and Wi-Fi.
+- **Before saying "can't", "won't fit" or "needs another chip":** show how NextNano does it (`~/fpga-src/NextNano`) and what was measured here that rules it out.
+- **Estimates are for planning.** Do not bring one to the owner as a doubt or a question. Only release builds judge size and timing.
+- **A timing miss is normal work:** find the path, fix it, build again. Never answer it by lowering the speed.
+- **Tell LeapNext:** every change to the SCLD 2 or the machine, and anything LeapNext must do differently, goes into `docs/LEAPNEXT_CHANGES.md` in the same commit and in a message to the LeapNext session. Never edit LeapNext from here.
+
 ## Rules
 - Plain ES modules, no build step, no npm. `"use strict"`, functions over classes, named constants for
   ports and addresses.

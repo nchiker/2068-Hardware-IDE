@@ -81,7 +81,7 @@ close 1,500 T, info 1,000 T (`BUSY_VT`; `busy: 0` makes them 0). Not measured on
 The Media control is in the lab's page (E2, below).
 
 ## How it could be built in an FPGA (not designed, nothing measured)
-Decision 6 (owner, 2026-12-04): a helper behind these fixed registers; an outside microcontroller recommended, a soft core the other option.
+**Replaced for the FPGA on 2026-12-22 (F-182): no outside chip; the machine's own Z80 runs the storage program from a hidden ROM page and uses the board's SD slot. The registers stay. Not designed yet.** The older choice was decision 6 (owner, 2026-12-04): a helper behind these fixed registers; an outside microcontroller recommended, a soft core the other option.
 - *In the FPGA:* the register block above (about 12 registers, a status byte, a XOR byte); four handles x two 256-byte buffers (2K,
   one block RAM); a mailbox of command, handle, argument and result between the register block and the helper; a reset line.
   The name is kept in the closed handle's own buffer (the simulator keeps it beside).

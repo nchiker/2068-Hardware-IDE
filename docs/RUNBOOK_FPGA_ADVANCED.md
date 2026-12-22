@@ -101,7 +101,7 @@ The task adds its unit to `tests/run.mjs` only if no builder has an uncommitted 
 
 ## 5. Stop rules
 - **Cells:** a step over its budget (section 2) stops at the part boundary; a fresh Opus decides once: a cut, a saving, or accept with the reason in the Log (counted against SCLD 2's room). Over tonight's ceiling (11,700 cells, 30 block RAMs, 75% of slices): no further feature step starts.
-- **Timing:** worst setup slack under **0.3 ns** on any clock, or any hold violation: the build stops; one change chosen by Opus; if timing still fails, the step stops. No seed hunting.
+- **Replaced on 2026-12-22 by F-184 (a miss is fixed as normal work):** **Timing:** worst setup slack under **0.3 ns** on any clock, or any hold violation: the build stops; one change chosen by Opus; if timing still fails, the step stops. No seed hunting.
 - **Two strikes:** a test failing twice, or a fix that moves the failure, stops that builder (stuck page, then the ladder).
 - **Stock:** `programs` or `rom-compare` no longer match stock, the board's Classic CRC is not DF0E1EB8 at frame 199, or a change to `core/` is needed: **stop everything** and write it in the Log.
 - **Board:** `CLOCK BAD`, a load that fails twice, or no serial answer: no more board work tonight (owner task).

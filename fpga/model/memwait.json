@@ -1,0 +1,100 @@
+{
+ "lab4": {
+  "speed": 4,
+  "cfg": null
+ },
+ "lab8": {
+  "speed": 8,
+  "cfg": null
+ },
+ "2x": {
+  "speed": 2,
+  "cfg": {
+   "burst": 1,
+   "lines": 32
+  }
+ },
+ "4 no buffer": {
+  "speed": 4,
+  "cfg": {
+   "burst": 1
+  }
+ },
+ "4 +128B": {
+  "speed": 4,
+  "cfg": {
+   "burst": 1,
+   "lines": 32
+  }
+ },
+ "4 +128B 192w": {
+  "speed": 4,
+  "cfg": {
+   "burst": 1,
+   "lines": 32,
+   "words": 192
+  }
+ },
+ "4 +128B relaxed 192w": {
+  "speed": 4,
+  "cfg": {
+   "burst": 1,
+   "lines": 32,
+   "words": 192,
+   "reg": true
+  }
+ },
+ "4 +128B 384w burst": {
+  "speed": 4,
+  "cfg": {
+   "burst": 4,
+   "lines": 32,
+   "words": 384
+  }
+ },
+ "8 no buffer": {
+  "speed": 8,
+  "cfg": {
+   "burst": 1
+  }
+ },
+ "8 +128B": {
+  "speed": 8,
+  "cfg": {
+   "burst": 1,
+   "lines": 32
+  }
+ },
+ "8 +256B": {
+  "speed": 8,
+  "cfg": {
+   "burst": 1,
+   "lines": 64
+  }
+ },
+ "8 +128B 192w": {
+  "speed": 8,
+  "cfg": {
+   "burst": 1,
+   "lines": 32,
+   "words": 192
+  }
+ },
+ "8 +128B relaxed 192w": {
+  "speed": 8,
+  "cfg": {
+   "burst": 1,
+   "lines": 32,
+   "words": 192,
+   "reg": true
+  }
+ },
+ "8 +128B 384w burst": {
+  "speed": 8,
+  "cfg": {
+   "burst": 4,
+   "lines": 32,
+   "words": 384
+  }
+ }
+}

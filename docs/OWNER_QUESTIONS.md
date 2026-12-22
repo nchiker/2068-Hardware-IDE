@@ -154,3 +154,8 @@ Yes: raise F10's cell line from 11,970 to 12,150 and ship 4x (TOP=2), with Fable
 
 ### Standing owner instruction (2026-12-21, live)
 If the merged 4x build fails (F-164), the owner wants a complete explanation of why the lessons from NextNano were not used, and a plan to get 4x back in the build. Written by a fresh Opus (Fable if its review makes a case), as fpga/F10_4X_NEXTNANO.md, read from the NextNano source (clone into the scratchpad, GPL-3 allowed, credit in CREDITS.md), with the wait-tick scheme costed against the JS-equal rule, before C4 starts.
+
+## Answered 2026-12-22 (owner)
+- **May the CPU wait for memory above 1x? Yes.** 1x stays exact. With the 128-byte buffer (F-181).
+- **Storage chip? No.** The board's own SD slot (F-182). One helper board for USB keyboard and Wi-Fi (F-183).
+- **These are closed** (F-184), and every change is reported to LeapNext (F-185).
