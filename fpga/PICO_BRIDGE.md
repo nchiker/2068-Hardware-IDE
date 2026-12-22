@@ -152,10 +152,17 @@ Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our pres
 | 16, 27 | clock module DS3231 SCL, SDA (named SPI_SCL, SPI_SDA), 4.7k pull-ups | matrix rows | no matrix scan |
 | 73 | reset button, low when pressed, 220 ohm | matrix column | reset input with the FPGA's pull-up |
 
-Told the friend on 2026-12-22: U1 (K7803M-1000R3) is specified for 6-36 V in and gets 5 V; the reset pull-up goes to a net `+3V3` while the supply is `3V3`; the Tang's 5V pin has no diode to the power jack (switch the carrier off before the Tang's USB is plugged in); SW3 is rated 0.2 A. Never use a jack supply above 5 V: it feeds the Tang directly.
+**The friend's answers, 2026-12-22 (the order could not be stopped):**
+- **U1, 3.3 V converter:** several makers use the number K7803M-1000R3. Mornsun and Bothhand give 6-36 V in, Taisko 4.75-36 V (V, their datasheets; the last is the one from the parts shop's 2025 file). The friend read 4.5 V in JLC's. So it depends on the maker of the fitted part, not known yet. **Measure 3.3 V with the Wi-Fi sending before a Tang is plugged in.** Use a 5 V supply that really gives 5 V.
+- **Reset pull-up:** was not connected (found true). The FPGA's own pull-up does it: no wire needed for our build.
+- **5 V:** the Tang's USB 5 V is joined directly to its 5V pin (the friend's statement), so a diode would not protect the computer from the jack. **Rule: carrier switch off, or the jack unplugged, whenever the Tang's USB is connected.** The switch cuts the jack off completely (V, schematic page 2); the carrier then runs from the Tang's USB.
+- **SW3:** stays; the friend expects no trouble. Feel whether it gets warm.
+- **Wi-Fi:** may stay on 54 and 56: they only feed the Tang's onboard speaker amplifier, and our sound goes over HDMI. If it is moved: 74 and 77, not 75. **75, 76, 86 and 13 also go to the Tang's onboard BL616** (V, MiSTle FPGA-Companion `SPI.md`; NextNano uses them so); the Zero's GP10 is on 76, so such a bitstream must not run while the Zero drives it.
+- Never use a jack supply above 5 V: it feeds the Tang directly.
 
 ### Still to ask the friend
-- Which of the points above he could still change in the order.
+- The maker (or JLC part number) of U1.
+- Whether the Wi-Fi wires stay on 54 and 56 or were moved.
 - Whether his latest firmware uses the native USB host stack (the `uf2` he sent looks like PIO USB), and the current source.
 
 His files are in `Pico/` (not committed: no license on his own code).
