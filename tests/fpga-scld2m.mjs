@@ -160,6 +160,13 @@ if (part === 'short') {
     console.log('short-' + m + ': ' + S.SHORT_GOES * S.SHORT_SIZES.length + ' goes of ' + S.SHORT_SIZES.join('/') + ' bytes, DMA hold ' + hw.hold.dma / 8 + ' T-states, extension ' + hw.hold.ext / 8 + ', mv_bad ' + hw.mvBad);
     if (hw.late) fail('short-' + m + ': ' + hw.late + ' late lines');
   }
+  // mid review finding 2: in mode 4 a DMA from SDRAM into display RAM gives way to the display
+  const l = run(b, 'late-4', 12);
+  same('late-4', l, reference('late-4'));
+  console.log('late-4: 12 goes of 4096 bytes into $6000, DMA hold ' + l.hold.dma / 8 + ' T-states, late lines ' + l.late);
+  if (l.late) fail('late-4: ' + l.late + ' late lines');
+  const q = run(await benchOf('PLANT_M4TDISP'), 'late-4', 12, [], 'plant-m4tdisp');
+  if (q.late) console.log('planted PLANT_M4TDISP (a read for a display target never gives way): found (' + q.late + ' late lines)'); else fail('planted PLANT_M4TDISP was not found (0 late lines)');
   const p = run(await benchOf('PLANT_MVHOLD4'), 'short-2', 8, [], 'plant-mvhold4'), d = differences(p, reference('short-2'));
   if (d.length || p.mvBad) console.log('planted PLANT_MVHOLD4 (the hold waits for the movers in mode 4 alone): found (' + (d[0] ?? 'mv_bad ' + p.mvBad) + ')'); else fail('planted PLANT_MVHOLD4 was not found');
 }

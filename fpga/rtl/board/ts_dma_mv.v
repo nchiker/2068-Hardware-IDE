@@ -12,6 +12,7 @@ module ts_dma_mv (
   input go_t,                                             // one tick: phase 0 of R2 of a go (the time origin t0)
   input cap_t, input cap_s, input [24:0] sum,             // the front's adder: target + length valid while cap_t, source + length while cap_s
   input start, input newt, input [12:0] n, input abort,   // start: one tick, the piece of n bytes (1..4096); newt: a new transfer (the counters are loaded from the descriptor)
+  input m4,                                               // connected stage (SC8, mid review finding 2): SCLD 2 mode 4, the stock picture hidden: reads for a display-RAM target give way too, and a late byte is not an error
   input fast, input d_busy, output [1:0] d_mode,         // F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
   output busy, output reg late, output reg bad,           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
@@ -60,10 +61,15 @@ module ts_dma_mv (
   // ---- SDRAM source words: read ahead while bytes remain beyond the word in hand
   wire [2:0] lanes_left = down ? {1'b0, sl} + 3'd1 : 3'd4 - {1'b0, sl};
   wire more_w = !cwv ? (nb != 13'd0) : (nb[12:3] != 10'd0 || nb[2:0] > lanes_left);
-`ifdef PLANT_SPD_REFDEF
-  wire pace_skip = slot_want && nrd[1] && !tdisp;                  // planted fault (bench only): a short piece gives way to the refresh as at 1x
+`ifdef PLANT_M4TDISP
+  wire gives_way = !tdisp;                                // planted fault (bench only): a read for a display target never gives way, so the mode-4 display loses its slots
 `else
-  wire pace_skip = slot_want && nrd[1] && !tdisp && !(sf && smp); 
+  wire gives_way = !tdisp || m4;
+`endif
+`ifdef PLANT_SPD_REFDEF
+  wire pace_skip = slot_want && nrd[1] && gives_way;               // planted fault (bench only): a short piece gives way to the refresh as at 1x
+`else
+  wire pace_skip = slot_want && nrd[1] && gives_way && !(sf && smp); 
 `endif
  //        // a read is left out for the refresh or the tape, except the first two and while display bytes are paced
   // F10 (F-98): above 1x the first word is read in the start tick itself (t0 + 1): its address from the descriptor (a new transfer) or from the counters (a piece that goes on)
@@ -154,7 +160,7 @@ module ts_dma_mv (
         if (owf && !wqf && !(wr_now && wsrc_ow)) begin wq <= ow; wm <= om; wqad <= wad; wqf <= 1'b1; owf <= 1'b0; om <= 4'd0; end
         if (wr_now) begin if (wsrc_ow) begin owf <= 1'b0; om <= 4'd0; end else wqf <= 1'b0; jw <= 2'd1; end
         if (nb == 13'd0 && !owf && !wqf && !dv) st <= S_IDLE;
-        if (run && tdisp && nb != 13'd0 && due == 15'd0 && !cs) late <= 1'b1;
+        if (run && tdisp && !m4 && nb != 13'd0 && due == 15'd0 && !cs) late <= 1'b1;
       end
     endcase
   end
