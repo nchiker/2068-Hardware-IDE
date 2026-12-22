@@ -25,7 +25,7 @@
 
 Rules: each project changes only its own files. A board session uses one fixed LeapNext version, committed in LeapNext first; write its commit in `roms/README.md`. When something fails on the board, run the same ROM in the simulator first: fails there too, it goes to LeapNext; fails only on the board, it is ours. Avoid long test runs in both sessions at once.
 
-**Where it stands:** SCLD 2 R1 done (5e3b347): release 1.663 ns, 11,942 cells, 39 block RAM; debug 1.497 ns, 15,164 cells, 42 block RAM. The debug build passed its board checks. The owner looked at the flip, colours and mode 4 demos on the monitor on 2026-12-22: all correct, with the USB keyboard and a BEEP over HDMI. Not done: the release build has not run on a board, no real SD card has been read by the board, nothing
+**Where it stands:** SCLD 2 R1 done (5e3b347): release 1.663 ns, 11,942 cells, 39 block RAM; debug 1.497 ns, 15,164 cells, 42 block RAM. The debug build passed its board checks. The owner looked at the flip, colours and mode 4 demos on the monitor on 2026-12-22: all correct, with the USB keyboard and a BEEP over HDMI. Not done: the release build has not run on a board, only one real SD card has been tried (2026-12-22: the menu lists it and Leap V2 starts from it), nothing
 of this tried on a Pi 400.
 
 **Before R2 and R3:** correct their plans (`fpga/DESIGN_REVIEW_BEFORE_R2.md` 2.2 and 2.3; R3 has a burst-capture data fault). They now build on W1's turns, not on the study's section 4 and 6. Judge size on the release build.
