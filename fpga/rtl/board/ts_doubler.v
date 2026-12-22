@@ -66,7 +66,12 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI
   assign pa_a = rq[7:0];
   reg [23:0] rgb_st = 24'd0; reg sc_d = 1'b0;
   always @(posedge clk_pix) begin rgb_st <= pal[rq[3:0]]; sc_d <= rq[8]; end
+`ifdef PLANT_PAL_LATE
+  reg [23:0] pa_l = 24'd0; always @(posedge clk_pix) pa_l <= pa_q;                // planted fault (bench only): the palette's word one clock late
+  wire [23:0] rgb = sc_d ? pa_l : rgb_st;
+`else
   wire [23:0] rgb = sc_d ? pa_q : rgb_st;
+`endif
   wire hs_o = ~hs_d[1] , vs_o = ~vs_d[1];
   generate if (HDMI != 0) begin : g_hdmi
     reg [11:0] hc_d1 = 12'd0, hc_d2 = 12'd0, vc_d1 = 12'd0, vc_d2 = 12'd0; reg hrst = 1'b1;

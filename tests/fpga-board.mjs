@@ -42,7 +42,7 @@ import * as H from '../fpga/hdmi-ref.mjs';
 import { mkdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
+const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'palette', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -78,6 +78,18 @@ if (part === 'top') {
   const missing = ports.filter((p) => !cports.has(p) && !/^(O_sdram|IO_sdram|O_tmds_.*_n$)/.test(p)), extra = [...cports].filter((p) => !ports.includes(p));
   if (missing.length || extra.length) fail('constraints and ports differ: no constraint for ' + missing.join(',') + '; no port for ' + extra.join(','));
   else console.log('constraints: all ' + ports.filter((p) => !/sdram/.test(p)).length + ' non-SDRAM ports of ts_top have a pin and every constrained port exists (the SDRAM is in the package: no pin lines)');
+}
+if (part === 'palette') {
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const gen = spawnSync('node', ['fpga/gen-board.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (gen.status !== 0) fail('gen-board.mjs: ' + gen.stderr);
+  const files = ['fpga/sim/board/dbl_top.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/scld2/scld2_pal.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_hdmi.v'];
+  const mk = (name, args) => buildBoardBench({ name, top: 'dbl_top', prefix: 'Vdbl_top', files, cpp: 'fpga/sim/board/dbl_bench.cpp', args: ['-Wno-fatal', '-Wno-WIDTH', ...args], extra: [ROOT + 'out/fpga/palette.hex'] });
+  const run = async (name, args) => { const b = await mk(name, ['-GPAL_FILE="' + ROOT + 'out/fpga/palette.hex"', ...args]), r = spawnSync(b.exe, [ROOT + 'out/fpga/palette.hex'], { cwd: ROOT, encoding: 'utf8' }); const m = /^DBL checked (\d+) bad (\d+) slip (\d+)/m.exec(r.stdout); return { m, out: r.stdout + r.stderr }; };
+  const c = await run('dbl', []);
+  if (!c.m || +c.m[1] < 2 * 640 * 480 - 640 || +c.m[2] !== 0 || +c.m[3] !== 0) fail('the SCLD 2 pixels at the doubler: ' + c.out.slice(-400));
+  else console.log('doubler with the palette: ' + c.m[1] + ' active RGB words of two raster frames (stock pixels, palette pixels, changes inside a line) equal the colours expected, 0 slips');
+  const p = await run('dbl-pallate', ['-DPLANT_PAL_LATE']);
+  if (!p.m || +p.m[2] === 0) fail('planted PLANT_PAL_LATE was not found: ' + p.out.slice(-300)); else console.log('planted PLANT_PAL_LATE (the palette word one clock late): found (' + p.m[2] + ' words differ)');
 }
 if (part === 'gen') {
   // 1. ROM hex

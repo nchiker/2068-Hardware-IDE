@@ -371,6 +371,7 @@ const TESTS = {
   'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),
   'fpga-board-video': test(BOARD_HDL, ['video'], 'fpga-board'),
   'fpga-board-keys': test(BOARD_HDL, ['keys'], 'fpga-board'),
+  'fpga-board-palette': test(BOARD_HDL, ['palette'], 'fpga-board'),
   'fpga-board-audio': test(BOARD_HDL, ['audio'], 'fpga-board'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
   'fpga-board-top': test(BOARD_HDL, ['top'], 'fpga-board'),
