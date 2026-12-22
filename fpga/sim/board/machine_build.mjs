@@ -62,11 +62,11 @@ export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = f
 }
 
 // Connected stage C4: with the SCLD 2 joined, the bench prints at the end of a run every span of the engine running (SCRUN start-tick ticks), the late lines, and with --sc-dump FILE writes video memory (512K) and the palette
-// (256 x 3, red green blue); with --sc-frame FILE the last complete frame of the display's stream (640 x 240 bytes: the stock colour 0-15 or the palette index, then 640 x 240 bytes: 1 = palette).
+// (256 x 3, red green blue); with --sc-frame FILE the last complete frame of the display's stream (640 x 240 bytes: the stock colour 0-15 or the palette index, then 640 x 240 bytes: 1 = palette); with --sc-frames FILE every complete frame that differs from the one before (each after its 4-byte number).
 function scld2Patch(s) {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (scld2): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
   rep('  prevclk = top->clk;\n', '  if (top->clk && !prevclk) sc_watch();\n  prevclk = top->clk;\n');
-  rep('static void ev() {', `static std::string scDump, scFrame; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1;
+  rep('static void ev() {', `static std::string scDump, scFrame; static FILE* scAll = nullptr; static std::vector<u8> scSaved; static uint32_t scFrameNo = 0; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1;
 static void sc_watch() {
   scClk++;
   if (top->sc_run_o) { if (scFrom < 0) { scFrom = scClk; scMode0 = top->sc_mode_o; scEff0 = top->sc_eff_o; } } else if (scFrom >= 0) { scRuns.push_back({scFrom, scClk - scFrom, scMode0, scEff0}); scFrom = -1; }
@@ -75,7 +75,7 @@ static void sc_watch() {
   scDstop += (top->sc_hold_o >> 2) & 1; scWstop += (top->sc_hold_o >> 1) & 1; scDext += top->sc_hold_o & 1;
   if (top->so_valid) {
     int l = top->so_line, c = top->so_col;
-    if (l == 16 && c == 64 && scPrevLine != 16) scLast = scCur;
+    if (l == 16 && scPrevLine != 16) { scLast = scCur; scFrameNo++; if (scAll && scCur != scSaved) { fwrite(&scFrameNo, 4, 1, scAll); fwrite(scCur.data(), 1, scCur.size(), scAll); scSaved = scCur; } }
     scPrevLine = l;
     if (l >= 16 && l < 256 && c >= 64 && c < 704) { size_t o = (size_t)(l - 16) * 640 + (c - 64); scCur[o] = top->so_idx; scCur[640 * 240 + o] = !top->so_stock; }
   }
@@ -83,12 +83,14 @@ static void sc_watch() {
 static void ev() {`);
   rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', `    else if (a == "--sc-dump" && i + 1 < argc) { scDump = argv[++i]; note(a); }
     else if (a == "--sc-frame" && i + 1 < argc) { scFrame = argv[++i]; note(a); }
+    else if (a == "--sc-frames" && i + 1 < argc) { scAll = fopen(argv[++i], "wb"); if (!scAll) return 2; note(a); }
     else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }`);
   rep('  std::vector<u8> ramend(49152);\n', `  for (auto& r : scRuns) printf("SCRUN %ld %ld mode %d eff %d\\n", r.at, r.len, r.mode, r.eff);
   printf("SCHOLD dma %ld wait %ld ext %ld\\n", scDstop, scWstop, scDext);
   printf("SCEFF %d\\n", scEffMax);
   printf("SCLD late %d mode %d\\n", (int)top->sc_late_o, (int)top->sc_mode_o);
   if (!scDump.empty()) { FILE* f = fopen(scDump.c_str(), "wb"); if (!f) return 2; for (int a = 0; a < 524288; a++) { top->sc_va = a; top->eval(); fputc(top->sc_vq, f); } for (int i = 0; i < 256; i++) { top->sc_pa = i; top->eval(); uint32_t v = top->sc_pq; fputc((v >> 16) & 255, f); fputc((v >> 8) & 255, f); fputc(v & 255, f); } fclose(f); }
+  if (scAll) fclose(scAll);
   if (!scFrame.empty()) { FILE* f = fopen(scFrame.c_str(), "wb"); if (!f) return 2; fwrite(scLast.data(), 1, scLast.size(), f); fclose(f); }
   std::vector<u8> ramend(49152);\n`);
   return s;

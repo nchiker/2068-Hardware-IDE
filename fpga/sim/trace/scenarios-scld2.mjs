@@ -208,9 +208,30 @@ export function loadProgram(m, name, setState) {
   setState(m, { pc: ORG, sp: 0xFF00, im: 1 });
   return m;
 }
+// ---- C5: the demos themselves. Their code blocks are taken from their tapes and put where the tape would (LOAD "" CODE: $8000), with CHARS set and a return address into a stop; the SPACE presses of the
+// program's pauses are the scenario's inputs, the same frames on the bench and in the reference.
+export const DEMO_KEYS = { connect: [45], colours: [100, 160, 220] };           // the frames at which SPACE goes down (held 4 frames)
+export const DEMO_FRAMES = { connect: 200, colours: 240 };
+export function demoCode(name) {
+  const tap = new Uint8Array(readFileSync(ROOT + 'demos/scld2-' + name + '.tap'));
+  const blocks = []; for (let i = 0; i < tap.length;) { const n = tap[i] | (tap[i + 1] << 8); blocks.push(tap.subarray(i + 2, i + 2 + n)); i += 2 + n; }
+  return blocks[3].subarray(1, blocks[3].length - 1);                            // header, BASIC, header, code: without the flag and the checksum
+}
+export const spaceAt = (name, frame) => {
+  for (const at of DEMO_KEYS[name]) { if (frame === at) return [0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1F, 0x1E]; if (frame === at + 4) return new Array(8).fill(0x1F); }
+  return null;
+};
+export function loadDemo(m, name, setState) {
+  const STOP = 0xFE00, SP = 0xFEFE;
+  m.memory.ram.set(demoCode(name), 0x8000);
+  m.memory.ram.set([0x18, 0xFE], STOP); m.memory.ram.set([STOP & 255, STOP >> 8], SP);
+  m.memory.ram.set([0x00, 0x3C], 0x5C36);                                        // CHARS
+  setState(m, { pc: 0x8000, sp: SP, im: 1, iy: 0x5C3A, iff1: 1, iff2: 1 });                   // interrupts on, as USR finds them (the colours demo HALTs)
+  return m;
+}
 export function sc4Setup(name, H) {
-  const { f9Machine, setState, counted } = H;
-  return loadProgram(counted(f9Machine('classic-f9', {})), name.slice(4), setState);
+  const { f9Machine, setState, counted } = H, m = counted(f9Machine('classic-f9', {}));
+  return name.startsWith('sc4-demo-') ? loadDemo(m, name.slice(9), setState) : loadProgram(m, name.slice(4), setState);
 }
 
 // The JS reference: the F9 fit's register parts with the SCLD 2 among them, in fitNewParts' order.
