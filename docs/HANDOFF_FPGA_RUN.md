@@ -1,4 +1,31 @@
-# Handoff: the FPGA runbook run (rough, 2026-12-21)
+# Handoff: the FPGA runbook run (updated 2026-12-22)
+
+## Read first (2026-12-22)
+
+**The owner's direction:** "LeapNext is the ultimate target for this board" and "LeapNext should not be limited to just 1x!" Order FPGA work by what LeapNext uses.
+
+**Where it stands:** SCLD 2 R1 is done and pushed (5e3b347, ab66cf4; F-180): second picture, camera, FLASH. Release 1.663 ns, 11,942 cells, 39 block RAM; debug 1.497 ns, 15,164 cells, 42 block RAM. Board checks passed on the debug build (RAM load only, still loaded). Not done: nobody has looked at the flip demo on a monitor, the release build has not run on a board, nothing tried on a Pi 400. RS is not started.
+
+**Read:** fpga/SCLD2_SPEED_STUDY.md (LeapNext at 4x, and section 8: the order of all remaining work; it overrides the review and SCLD2_REST_PLAN.md where they differ), then fpga/DESIGN_REVIEW_BEFORE_R2.md (the R2 and R3 corrections, the extras, test-time savings).
+
+**Why LeapNext is at 1x:** every SCLD 2 mode is forced to 1x (SC2, F-142). The study says 4x looks possible for about 40-80 cells (estimate, nothing built).
+
+**Proposed order (the owner has not yet said yes):** SP0 (`$08` reads the wanted speed; SPEED.TXT = 4 in LeapNext's card folder), SP1 (4x, CPU held only when the picture falls behind), board session with LeapNext's current build, storage c:, second AY and keys $20-$25, DMA to video, F-173 and the stock ROM to the card, sprites (R2), R3a then R3b, network. Then R4, R5, RE, extras. Classic+* in modes 1-6 needs R4.
+
+**Owner decisions open:**
+1. May the CPU be held for the picture above 1x (a new difference from the lab)? Recommended: yes.
+2. The order above. Recommended: yes.
+3. Which helper chip (Pico or ESP32 class) for storage and network.
+4. If 4x misses timing: 2x everywhere (recommended), or 4x for the stock picture and 1x in SCLD 2 modes.
+5. From the design review: lean debug build from R2; which extras, if any; accept starting from the SD card for good; FILL's rules.
+
+**Before building:** correct the R2 and R3 plans (design review 2.2, 2.3; R3 as planned has a burst-capture data fault). The design review read R1 before its F-180 builds; decide whether a separate R1 mid review is still wanted.
+
+**LeapNext session (peer):** told that DMA to video stays in the plan and waits for the engine. It handles SC17 and SC18 on its side. roms/leapnext-* here are older than ~/Projects/LeapNext/out/build/; refreshing needs the owner's yes, before the LeapNext board session.
+
+No Fable review is needed now. The older notes below still hold where not replaced above.
+
+## Earlier (2026-12-21)
 
 A fresh session starts here. Then read CLAUDE.md, docs/RUNBOOK_FPGA_ADVANCED.md, docs/STATUS.md (end), fpga/DECISIONS.md (end), docs/OWNER_QUESTIONS.md.
 
