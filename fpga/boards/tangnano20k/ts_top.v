@@ -99,7 +99,7 @@ module ts_top(input clk27, input clk_ms,
   wire pix_valid; wire [8:0] pix_line; wire [9:0] pix_col; wire [3:0] pix_c; wire frame_start, speaker, mic, ear; wire [9:0] ay_mix;
   wire io_wr, xio_sel; wire [7:0] io_addr, io_wdata, xio_q;
   // F9: the parts this build has, in one place: the boot ROM's fit byte ($C5) and the gateway's $04 both come from these two
-  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] ceil, spd_base, spd_eff; wire tape_playing; wire spd_slow, spd_ent, rslot_ev, hold_run; wire [5:0] stop_left;
+  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] ceil, spd_base, spd_eff; wire tape_playing; wire spd_slow, spd_ent, rslot_ev, hold_run, sc_hold; wire [5:0] stop_left;
   `ifndef TS_DMA_ON
   `define TS_DMA_ON 1'b1                                  // F9 part 5: the DMA is in the board build (a build for a stock or lean fit defines it 1'b0)
 `endif
@@ -123,7 +123,7 @@ module ts_top(input clk27, input clk_ms,
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(MEM_ON), .mem_sel(gw_sel_o), .mem_clr(mem_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(DMA_ON), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
-    .ceil(ceil), .spd_setw(dev_spd), .spd_setv(dev_spdv), .tape(tape_playing), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(spd_slow), .spd_ent(spd_ent), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(stop_left),
+    .ceil(ceil), .spd_setw(dev_spd), .spd_setv(dev_spdv), .tape(tape_playing), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(spd_slow), .spd_ent(spd_ent), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .stop_left(stop_left),
     .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode != 3'd0), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase));
   // ---- F7: the ROM controller (the boot ports, the map, the latch, the bank-2 writer, the SD card's SPI master); its registers are not reset by mrst
   wire [1:0] rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
@@ -164,7 +164,7 @@ module ts_top(input clk27, input clk_ms,
   ts_tape u_tape(.clk(clk_mach), .mrst(mrst), .ev_clr(th_clr), .ev_play(th_play), .ev_stop(th_stop), .tape_valid(th_valid), .tape_byte(th_byte), .tape_ready(tape_ready),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
 `endif
-  ts_board_mem #(.TOP(TOP)) mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+  ts_board_mem #(.TOP(TOP)) mem(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),

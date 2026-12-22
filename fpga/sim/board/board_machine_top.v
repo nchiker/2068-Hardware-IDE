@@ -93,7 +93,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   wire [2:0] ph = dbg_phase;
   wire d_busy; wire [1:0] d_mode; wire d_rd, d_wr, d_ok, slot_want, dp_use, dp_we, mv_late, mv_bad; wire [1:0] d_bank; wire [20:0] d_addr; wire [31:0] d_wword, d_q; wire [3:0] d_wmask; wire [13:0] dp_addr; wire [7:0] dp_din, dp_q;
-  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
+  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run, sc_hold; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
   wire gw_ov_on, gw_ov_open, gw_pat_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] ov_page, di_take, f4_o, ff_o; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door; wire [7:0] g_bank;
   wire ready_m;   // the machine waits for the SDRAM's power-up (the board holds it in reset until ready_m; here its tick is gated)
   wire [23:0] ext_fq; wire ext_fsel;
@@ -118,7 +118,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
-    .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(tape), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(),
+    .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(tape), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .stop_left(),
     .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0),
 `ifdef PLANT_MVHOLD4
     .mv_hold(mv_busy && sc_mode == 3'd4),                                  // planted fault (bench only): the DMA hold waits for the movers in mode 4 alone (C4's gate)
@@ -170,7 +170,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire mrst = rst_eff || (dbg_hold && !dbg_cen_in);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen, mdq, dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire dbg_rd_load, dbg_slot, dbg_slot_lost, t_done; wire [7:0] t_q; wire [31:0] cnt_rd, cnt_wr, cnt_ref;
-  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

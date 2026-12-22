@@ -27,7 +27,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   input ext_vid,
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output reg sc_d_rvalid, output reg [31:0] sc_d_rdata,
   input ej_v, input ej_we, input [16:0] ej_addr, input [3:0] ej_be, input [31:0] ej_wd, output ej_take, output reg ej_rv, output reg [31:0] ej_rd,
-  input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run,      // F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
+  input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,      // F-166: sc_hold: the CPU is held by the SCLD 2's wait, so every clock is a slot, at 1x too; F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
   input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [23:0] fast_q, output fast4,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
   input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
@@ -78,7 +78,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `else
     slot_m <= fast_m ? rslot_ev : (ph == 3'd1);
 `endif
-    free_m <= mrst || (hold_run && fast_m); gapclr_m <= gap_clr;
+    free_m <= mrst || (hold_run && fast_m) || sc_hold; gapclr_m <= gap_clr;      // F-166: sc_hold, not hold_run, at 1x: the DMA's hold keeps its timing there
     if (t_req) begin treq_tog <= ~treq_tog; ta_m <= t_addr; tw_m <= t_wdata; tw_we <= t_we; end
     if (rq_rd) cnt_rd <= cnt_rd + 32'd1;
     if (rq_wr) cnt_wr <= cnt_wr + 32'd1;

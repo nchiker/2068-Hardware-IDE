@@ -24,6 +24,7 @@ let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const t0 = Date.now();
 const uc = spawnSync('node', ['fpga/ucasm.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (uc.status !== 0) { console.log(uc.stdout + uc.stderr); process.exit(1); }
 const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+const { SLOT_RATE } = await import('../core/scld2.js');
 const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
 const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs');
 const S = await import('../fpga/sim/trace/scenarios-scld2.mjs');
@@ -122,6 +123,10 @@ if (part === 'join') {
   const hw = run(b, 'join', 30), js = reference('join');
   same('join', hw, js);
   if (hw.late) fail('join: ' + hw.late + ' late lines');
+  // F-166: the CPU is held by the SCLD 2's wait over the one full box in mode 4 (98,304 bytes = 49,152 slots), so the engine gets the CPU's memory clocks too and keeps the simulator's pace
+  // (the program's last engine run; an earlier command in mode 4 is longer but is polled on $52, not held, and keeps the old rate: SC4)
+  const pace = 98304 / 2 * 28224000 / SLOT_RATE, last = hw.runs[hw.runs.length - 1], full = last?.mode === 4 ? last.len : Infinity;
+  if (full > 1.05 * pace) fail('join: the held full box took ' + full + ' clocks, ' + (full / pace).toFixed(2) + ' times its pace of ' + Math.round(pace)); else console.log('join: the held full box took ' + full + ' clocks, ' + (full / pace).toFixed(2) + ' times its pace');
   if (!hw.hold.wait) fail('join: the CPU never waited for the engine (the $55 read after the box)'); else console.log('join: the CPU waited ' + hw.hold.wait / 8 + ' T-states in all for the engine');
 }
 

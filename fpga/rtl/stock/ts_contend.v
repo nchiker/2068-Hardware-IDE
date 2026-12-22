@@ -21,14 +21,15 @@ module ts_contend (
   input  fast_c,               // F9 (F-82): the row's chunk shows added memory and the row is not an I/O cycle's T1: memory and idle rows there are never delayed (JS map.fast). Tie 0: stock
   input  dma_go, input ghv, input [12:0] gn,   // F9 (F-83), F10: the DMA's go (one tick at R2's first tick), whether it moves anything and how many bytes (1..4096). Tie 0: stock
   input  sw_wait,              // connected stage (F-153): an SCLD 2 register access is presented and not yet performed; at R2's c_last the clock enable is withheld and given back on the T-state grid. Tie 0: stock
-  input  mv_hold,              // connected stage (F-154, SC8): the DMA's movers are still busy (mode 4 only, the caller gates it): the hold waits a T-state more, the frame request's count pauses. Tie 0: stock
+  input  mv_hold,              // connected stage (F-154, SC8): the DMA's movers are still busy (modes 1-4, the caller gates it): the hold waits a T-state more, the frame request's count pauses. Tie 0: stock
   output elig,                 // F8: point 1's conditions without the address (a T1-like row: this is the row the I/O-T1 snoop counts)
   output row_new,              // this tick belongs to a non-stop row (not a stop tick)
   output reg prev_io,          // the previous non-stop row had IORQ
   output cen,                  // the CPU's clock enable for the edge that ends this tick
   output pause,                // the DMA's window [t0, S) and an SCLD 2 wait: the JS stall (the frame request's count skips these ticks)
   output hold_run,             // a DMA hold or an SCLD 2 wait is running (the port's slots take every tick, F-97, F-155)
-  output [5:0] wl_o            // ticks left in a contention stop (the port's refresh slot rule)
+  output [5:0] wl_o,           // ticks left in a contention stop (the port's refresh slot rule)
+  output sc_hold               // F-166: an SCLD 2 wait is running: the CPU makes no memory access, so the port's non-CPU jobs may take any clock, at 1x too (never set by the DMA's hold)
 `ifdef TRACE_BENCH
   , input stop_ov_en, input stop_ov, input pl_en, input [7:0] pl_lt, input [8:0] pl_line       // bench only: a snapshot starts inside a T-state: its pattern index is latched from the preloaded counters
 `endif
@@ -87,7 +88,7 @@ module ts_contend (
   wire end_stop = fin_c || fin_d || fin_w;
 `endif
   assign cen = (cl && give) || (tick && end_stop);
-  assign hold_run = stopping && (dstop || wstop); assign wl_o = (stopping && !dstop && !wstop) ? wl : 6'd0;
+  assign sc_hold = stopping && wstop; assign hold_run = stopping && (dstop || wstop); assign wl_o = (stopping && !dstop && !wstop) ? wl : 6'd0;
   // the DMA's window length hh = 8 * ceil((p0 + 4 gn) / 8) - p0 ticks; p0 = the phase of t0
 `ifdef PLANT_SPD_HH1X
   wire [15:0] g4 = {1'b0, gn, 2'b00};                                      // planted fault (bench only): the 1x formula of the window at speed (t0's phase left out of the 8-tick grid)

@@ -29,7 +29,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA's use of port A of the display RAM (ts_mem). Tie dp_use 0: no DMA. (dma_ghv, dma_gn: F10, the go's piece as ts_dma latches it at the go's tick: the hold (ts_contend) and the request's pause (ts_irq) are made here; tie 0: no hold, no pause)
   // F10 (F-95, F-101, F10_BRIEF.md 2.2): the speed. ceil: the ceiling code 0-2 (ts_romctl; tie 0: the machine is F9's exactly); spd_setw/spd_setv: developer frame 8C (the setting becomes s); tape: the tape player plays (1x).
   // Outputs: base ($08 reads it), eff (the speed in effect), the slow door's flag and its 1x-entry strobe, rslot_ev (a refresh slot at speed), hold_run (a DMA hold runs), stop_left (ticks left in a contention stop).
-  input  [1:0] ceil, input spd_setw, input [1:0] spd_setv, input tape, output [1:0] spd_base, output [1:0] spd_eff, output spd_slow, output spd_ent, output rslot_ev, output hold_run, output [5:0] stop_left,
+  input  [1:0] ceil, input spd_setw, input [1:0] spd_setv, input tape, output [1:0] spd_base, output [1:0] spd_eff, output spd_slow, output spd_ent, output rslot_ev, output hold_run, output [5:0] stop_left, output sc_hold,   // F-166: the SCLD 2 wait (ts_contend)
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md, F-153 to F-155): sc_wait holds the CPU at R2's end while an SCLD 2 access is pending; sc_1x forces 1x (mode not 0) through ts_speed's tape input; mv_hold extends the DMA hold
   // for the movers (mode 4); io_wr_start_o is the write twin of io_rd_start (the SCLD 2 register write is performed in R2); line_o is the video counter's line ($66); vwb is register $48 (the video window's bank). Tie all 0: stock.
   input sc_wait, input sc_1x, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb
@@ -86,7 +86,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   assign spd_eff = eff;
   ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .c_first(c_first), .c_last(c_last), .al(spd_al), .eff(eff), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
     .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .dma_go(dma_go), .ghv(dma_ghv), .gn(dma_gn), .sw_wait(sc_wait), .mv_hold(mv_hold), .elig(elig),
-    .row_new(row_new), .prev_io(prev_io), .cen(cen_sched), .pause(dma_pause), .hold_run(hold_run), .wl_o(stop_left)
+    .row_new(row_new), .prev_io(prev_io), .cen(cen_sched), .pause(dma_pause), .hold_run(hold_run), .wl_o(stop_left), .sc_hold(sc_hold)
 `ifdef TRACE_BENCH
     , .stop_ov_en(ov_stop_en), .stop_ov(ov_stop), .pl_en(pl_en), .pl_lt(pl_lt), .pl_line(pl_line)
 `endif
