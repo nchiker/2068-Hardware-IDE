@@ -40,10 +40,12 @@ const CMD_ROM = ['roms/commands.bin'];           // the bytes; commands-bin prov
 const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/screen-bank-64x24.bin', 'roms/screen-bank-64x48.bin', 'roms/video-doors.json'];
 const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
+// The roms folder without LeapNext's files and the README: the FPGA units read these, and only the units with LEAPNEXT in their list read LeapNext's (a refresh of LeapNext's ROMs then runs about 15 units, not 109).
+const LAB_ROMS = readdirSync(join(ROOT, 'roms')).filter((n) => !/^leapnext-|^README/.test(n)).sort().map((n) => `roms/${n}`);
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tone.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];
-const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', 'roms', 'fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // F5 (rtl/scld2: connected stage C4, ts_top has the SCLD 2)
+const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS, 'fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // F5 (rtl/scld2: connected stage C4, ts_top has the SCLD 2)
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
@@ -279,14 +281,14 @@ const TESTS = {
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
-  'fpga-board-load': test([...ROM_HDL, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
+  'fpga-board-load': test([...ROM_HDL, ...LEAPNEXT, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
-  'fpga-rom-rel': test(ROM_HDL, ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
+  'fpga-rom-rel': test([...ROM_HDL, ...LEAPNEXT], ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.
   'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin', 'fpga/rtl/board/ts_doors.v'], ['fit'], 'fpga-gw'),   // ts_doors.v: the door-address set-equality reads it by a built path (F8 end review E2)
   'fpga-f8-speed': test(['tests/fpga-f8-fit.mjs', 'tests/commands-lib.mjs', 'demos/gateway.bas', 'demos/basic-tape.mjs', 'core', 'roms/commands.bin', ...VIDEO_ROM], ['speed'], 'fpga-gw'),
-  'fpga-gw-regs': test(GW_HDL, ['regs'], 'fpga-gw'),
+  'fpga-gw-regs': test([...GW_HDL, ...LEAPNEXT], ['regs'], 'fpga-gw'),
   'fpga-gw-store': test(GW_HDL, ['store'], 'fpga-gw'),
   'fpga-gw-io': test(GW_HDL, ['io'], 'fpga-gw'),
   'fpga-f8-classicx': stepEnd(test([...GW_HDL, 'tests/programs'], ['classicx'], 'fpga-gw')),
@@ -365,8 +367,8 @@ const TESTS = {
   'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
-  ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', 'roms'], [part], 'fpga-scld2m')])),
-  ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', 'roms'], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
+  ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
+  ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),

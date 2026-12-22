@@ -32,7 +32,7 @@ of this tried on a Pi 400.
 
 **Not ours to commit:** `Pico/` (a friend's files). `fpga/pico/` and the change in `fpga/PICO_BRIDGE.md` wait for the bench test with a keyboard.
 
-**First, look at `git status`.** If `roms/leapnext-*` and `roms/README.md` still show as changed, the LeapNext refresh (build babb687a1892, owner yes) is not committed: run `node tests/run.mjs --all --jobs 2` in a capped scope, then commit those paths and push.
+**Tests:** the LeapNext ROM refresh (build babb687a1892) is tested and committed. A LeapNext ROM refresh now runs 16 tests, not 109 (`tests/run.mjs`, `LAB_ROMS`). That edit changed the FPGA tests' file lists, so **the first FPGA test run after W1's code runs nearly all of them once**: about six hours of work, so build with Gowin first (`MEMORY_WAIT_DESIGN.md` section 5) and narrow the lists further where the design review (1.6) says.
 
 ## Earlier (2026-12-21)
 

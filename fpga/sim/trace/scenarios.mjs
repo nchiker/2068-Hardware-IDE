@@ -404,7 +404,7 @@ function progSetup(id, f8 = false) {
 function gwSetup(name) {
   if (name.startsWith('gw-prog:')) return progSetup(name.slice(8), true);
   if (name.startsWith('gw-door:')) return gwDoorSetup(name.slice(8));
-  const ln = existsSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url)) ? new Uint8Array(readFileSync(new URL('../../../roms/leapnext-banks.bin', import.meta.url))) : null;
+  const lnUrl = new URL('../../../roms/' + 'leapnext-banks.bin', import.meta.url), ln = existsSync(lnUrl) ? new Uint8Array(readFileSync(lnUrl)) : null;      // joined, so that tests/run.mjs does not count it for every unit that imports this file: only fpga-gw-regs uses it, and names it
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
   if (name === 'gw-leave' || name === 'gw-leave31') return gwLeaveProgram(m, name === 'gw-leave');
