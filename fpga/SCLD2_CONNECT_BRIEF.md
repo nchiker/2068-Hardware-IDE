@@ -382,8 +382,8 @@ bytes of video memory read through slot 5. It explains itself on screen (the dem
 access or 1x entry lines it up, so later events may stay up to 7 ticks apart: results are compared, not timing); **SC2** SCLD 2
 modes run at 1x; **SC3** video memory read while the engine is busy shows partial work; **SC4** the engine is slower than the pace
 when connected (figures per kind and mode); **SC5** the record clear after a mode write takes 3,072 clocks; **SC6** the DMA's
-video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; **SC8** (F-154) in mode 4 a DMA go with an SDRAM source over picture lines
-holds the CPU until its last job, later than JS (memory equal; the extra T-states printed); **SC9** (F-155) the first picture line
+video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; **SC8** (F-154, restated after the mid review) in modes 1-4 a DMA go over picture lines
+may hold the CPU until its last job, later than JS (memory equal; the extra T-states printed); **SC9** (F-155) the first picture line
 after a mode write may show the old line; plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge).
 
 ## 9. Shared with F10 and M4, and build order (F-147)

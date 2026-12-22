@@ -19,7 +19,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const ORG = 0x8000, TABLE = 0xC000, RESULTS = 0xF000, DONE = 0xFFF0, DMA_SRC = 0xA000, DMA_DST = 0xB000, DMA_LEN = 1000, DMA_GOES = 12;
 
 // op codes of the table
-const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, END = 0;
+const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, END = 0;
 const SOURCE = `
         org ${ORG}
         di
@@ -43,6 +43,20 @@ next:   ld a,(hl)
         jr z,oppoke
         dec a
         jr z,oppeek
+        dec a
+        jr z,opdrop
+opgo:   ld c,(hl)               ; start the DMA (\$F1 = 1) and read (addr) with the very next instruction
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,\$F1
+        out (\$27),a
+        ld a,1
+        out (\$2F),a
+        ld a,(bc)
+        ld (de),a
+        inc de
+        jr next
 opdrop: ld a,(hl)
         inc hl
         out (\$27),a
@@ -120,6 +134,7 @@ function list() {
     jump: (a) => { t.push(JUMP, a & 255, a >> 8); },
     poke: (a, v) => { t.push(POKE, a & 255, a >> 8, v & 255); },
     peek: (a) => { t.push(PEEK, a & 255, a >> 8); },
+    goRead: (a) => { t.push(GOREAD, a & 255, a >> 8); },
     // the builder's accesses (engine-seq.mjs): a command waits until the engine is free (unless noWait), a mode write waits for the record clear (SC5); reads of $52 are not kept (they hold the busy bit: SC4)
     items: (items, { noWait = false } = {}) => {
       for (const it of items) {
@@ -172,6 +187,30 @@ function dmaProgram({ mode, engine }) {
   L.wait();
   return L.t;
 }
+// short goes (mid review finding 1): mode M (1-4), goes of 16, 40 and 128 bytes from $A000 to stock RAM at $D000, at places swept over the picture (a delay before each), the last target byte read by the instruction
+// after the go. A CPU that runs on before the movers have finished reads the byte the target held before (another source offset's).
+export const SHORT_SIZES = [16, 40, 128], SHORT_GOES = 24;
+function shortProgram(mode) {
+  const L = list();
+  L.w(VID.mode, mode); L.delay(60);
+  let k = 0;
+  for (const len of SHORT_SIZES) for (let i = 0; i < SHORT_GOES; i++, k++) {
+    const tgt = 0xD000 + (k % 16) * 256, src = DMA_SRC + ((k * 7) % 64);
+    L.w(0xF2, 0); for (const b of [0, ...le3(src), 0, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b);
+    L.delay((k * 37) % 251 + 1);
+    L.goRead(tgt + len - 1);
+  }
+  L.wait();
+  return L.t;
+}
+// mid review finding 2: mode 4, goes of 4,096 bytes from SDRAM ($A000) into display RAM at $6000: the movers' reads give way to the display, so no line is late
+function lateProgram() {
+  const L = list();
+  L.w(VID.mode, 4); L.delay(60);
+  for (let k = 0; k < 12; k++) { L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + k), 0, ...le3(0x6000), ...le3(4096), 0]) L.w(0xF3, b); L.delay((k * 61) % 251 + 1); L.goRead(0x6000 + 4095); L.peek(0x6000 + (k * 341)); }
+  L.wait();
+  return L.t;
+}
 // speed (F-155): the same commands (boxes, a copy, letters, the two asks), one at a time, the CPU polling $52; $08 = setting (2 = 4x, 1 = 2x, 0 = 1x); mode 1 or 0
 function speedProgram({ mode, setting }) {
   const L = list();
@@ -195,6 +234,7 @@ export const SC4_PROGRAMS = {
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
+  'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': lateProgram,
   'speed-1': () => speedProgram({ mode: 1, setting: 0 }), 'speed-2': () => speedProgram({ mode: 0, setting: 1 }), 'speed-4': () => speedProgram({ mode: 0, setting: 2 }), 'speed-m1': () => speedProgram({ mode: 1, setting: 2 }),
 };
 export const pattern = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11 + (i >> 8) * 5) & 255);

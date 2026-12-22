@@ -118,7 +118,13 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(tape), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .stop_left(),
-    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode == 3'd4), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase),
+    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0),
+`ifdef PLANT_MVHOLD4
+    .mv_hold(mv_busy && sc_mode == 3'd4),                                  // planted fault (bench only): the DMA hold waits for the movers in mode 4 alone (C4's gate)
+`else
+    .mv_hold(mv_busy && sc_mode != 3'd0),
+`endif
+    .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_due(dbg_due), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),

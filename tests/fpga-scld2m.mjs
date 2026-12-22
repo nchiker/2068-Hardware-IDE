@@ -4,6 +4,8 @@
 //   node tests/fpga-scld2m.mjs plants   planted GWSEL, DOORRST (NEW reloads the palette), WAITEDGE, each found; the clean build passes
 //   node tests/fpga-scld2m.mjs dma      F-154: (a) DMA to added memory in mode 4 with the engine filling: memory equal, 0 late lines, the extension printed; (b) mode 2 and (c) mode 0: the DMA's hold as without
 //                                       the engine, no extension; planted DMAWANT: late lines in (a)
+//   node tests/fpga-scld2m.mjs short   short goes (16, 40, 128 bytes) in modes 1-4 swept over the picture, the last target byte read straight after each go; mode-4 goes of 4,096 bytes into display RAM with no late line;
+//                                       planted MVHOLD4 (the old hold gate)
 //   node tests/fpga-scld2m.mjs demo-connect   C5: demos/scld2-connect.tap's code, SPACE pressed: its pictures, video memory, palette and the answers screen (CRC line) equal to JS
 //   node tests/fpga-scld2m.mjs demo-colours   C5: the same for demos/scld2-colours.tap (modes 2 and 1, slot 5), a picture after each key
 //   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: the engine never runs above 1x), and an SCLD 2 mode at the 4x setting runs at 1x
@@ -14,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/scld2m/run/';
-const PARTS = ['join', 'plants', 'dma', 'speed', 'demo-connect', 'demo-colours'], part = process.argv[2];
+const PARTS = ['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours'], part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-scld2m.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -147,6 +149,19 @@ if (part === 'dma') {
   }
   const p = run(await benchOf('PLANT_DMAWANT'), 'dma-a', 40, [], 'plant-dmawant');
   if (p.late) console.log('planted PLANT_DMAWANT (the display does not raise slot_want): found (' + p.late + ' late lines in (a))'); else fail('planted PLANT_DMAWANT was not found (0 late lines)');
+}
+
+if (part === 'short') {
+  // mid review finding 1: in every SCLD 2 mode the CPU is held until the movers have finished, so the byte read by the instruction after a short go is the copied one
+  const b = await benchOf();
+  for (const m of [1, 2, 3, 4]) {
+    const hw = run(b, 'short-' + m, 8), js = reference('short-' + m);
+    same('short-' + m, hw, js);
+    console.log('short-' + m + ': ' + S.SHORT_GOES * S.SHORT_SIZES.length + ' goes of ' + S.SHORT_SIZES.join('/') + ' bytes, DMA hold ' + hw.hold.dma / 8 + ' T-states, extension ' + hw.hold.ext / 8 + ', mv_bad ' + hw.mvBad);
+    if (hw.late) fail('short-' + m + ': ' + hw.late + ' late lines');
+  }
+  const p = run(await benchOf('PLANT_MVHOLD4'), 'short-2', 8, [], 'plant-mvhold4'), d = differences(p, reference('short-2'));
+  if (d.length || p.mvBad) console.log('planted PLANT_MVHOLD4 (the hold waits for the movers in mode 4 alone): found (' + (d[0] ?? 'mv_bad ' + p.mvBad) + ')'); else fail('planted PLANT_MVHOLD4 was not found');
 }
 
 if (part === 'speed') {

@@ -364,7 +364,7 @@ const TESTS = {
   'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
-  ...Object.fromEntries(['join', 'plants', 'dma', 'speed', 'demo-connect', 'demo-colours'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', 'roms'], [part], 'fpga-scld2m')])),
+  ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', 'roms'], [part], 'fpga-scld2m')])),
   'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
