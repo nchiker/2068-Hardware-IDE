@@ -18,6 +18,13 @@
 
 **LeapNext:** every SCLD 2 or system change goes into `docs/LEAPNEXT_CHANGES.md` in the same commit and to the LeapNext session (ListAgents, then SendMessage). Its answers of 2026-12-22 are in that file; the storage brief must follow its "Storage" section.
 
+**Two sessions, one board (owner, 2026-12-22).** LeapNext and the FPGA stay in separate sessions. They meet three times:
+1. **After W1:** LeapNext on the board at 4x, the owner watching the monitor.
+2. **Storage design (F-182):** LeapNext checks the brief before anything is built.
+3. **After W3:** LeapNext on the board at 8x.
+
+Rules: each project changes only its own files. A board session uses one fixed LeapNext version, committed in LeapNext first; write its commit in `roms/README.md`. When something fails on the board, run the same ROM in the simulator first: fails there too, it goes to LeapNext; fails only on the board, it is ours. Avoid long test runs in both sessions at once.
+
 **Where it stands:** SCLD 2 R1 done (5e3b347): release 1.663 ns, 11,942 cells, 39 block RAM; debug 1.497 ns, 15,164 cells, 42 block RAM. The debug build passed its board checks. Not done: nobody has looked at the flip demo on a monitor, the release build has not run on a board, no real SD card has been read by the board, nothing
 of this tried on a Pi 400.
 

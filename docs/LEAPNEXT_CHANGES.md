@@ -22,5 +22,8 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 - **`FS_WAITQ` counts 65,536 looks at BUSY,** not frames (abort, reset, closing handles): about 1.7 s at 1x and 0.23 s at 8x (LeapNext's estimate). If a command can show BUSY for that long, tell LeapNext.
 - `w:` and `n:` use the same `$27`/`$2F` pair with registers `$D0-$D8`.
 
+## Working together (owner, 2026-12-22)
+Separate sessions, three meeting points (after W1 at 4x, the storage design, after W3 at 8x) and the rules for them: `docs/HANDOFF_FPGA_RUN.md`, "Two sessions, one board".
+
 ## Messages sent
 - 2026-12-22: entries 1 to 7 and the storage question sent to the LeapNext session. Answered the same day (above).
