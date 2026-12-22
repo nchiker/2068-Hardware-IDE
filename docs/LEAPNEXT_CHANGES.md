@@ -26,5 +26,6 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 Separate sessions, three meeting points (after W1 at 4x, the storage design, after W3 at 8x) and the rules for them: `docs/HANDOFF_FPGA_RUN.md`, "Two sessions, one board".
 
 ## Messages sent
+- 2026-12-22, evening: the storage brief was reviewed by Opus and corrected. New for LeapNext: after a card was taken out, **every** open handle fails with error 6, also one open for reading; a PC folder inside `FILES` is not listed and its name gives error 3. ABORT during CLOSE leaves the handle open with error 9, as in the lab.
 - 2026-12-22, 17:14: storage brief (section 14, ten questions) and the W1 news (built, bench only) sent to the LeapNext session. **Answered 17:16**: two faults in the brief found (BUSY of a used-up DIR; INFO used as a barrier), both corrected in the brief. Its ROM for the next board session: commit `10af6cc`, build `eb94b43ee5e3`.
 - 2026-12-22: entries 1 to 7 and the storage question sent to the LeapNext session. Answered the same day (above).

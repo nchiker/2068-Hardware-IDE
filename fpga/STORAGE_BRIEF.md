@@ -1,6 +1,6 @@
 # Storage c: from the board's SD slot, run by our own Z80 program (F-182): build brief (Opus, 2026-12-22)
 
-**Nothing here is built. Not tried on a Pi 400.** This brief is for one Sonnet builder. LeapNext has checked it and answered section 14 (2026-12-22; two faults it found are corrected here: BUSY in section 4, INFO in 6.3). A fresh Opus should review it before anything is built.
+**Nothing here is built. Not tried on a Pi 400.** This brief is for one Sonnet builder. LeapNext has checked it and answered section 14 (2026-12-22; two faults it found are corrected here: BUSY in section 4, INFO in 6.3). A fresh Opus has reviewed it (`fpga/STORAGE_BRIEF_REVIEW.md`, 2026-12-22: build after corrections, 21 findings); **its corrections are in this text**, marked (R1) to (R21).
 
 Settled, not reopened (F-181 to F-185): the board's own slot, the machine's own Z80, no storage chip, one helper board for keyboard and Wi-Fi, registers `$C0-$CF` as in `docs/STORAGE.md`. **This work found no reason why the settled way cannot work.**
 
@@ -41,7 +41,7 @@ Marks: **V** read in a source or measured; **C** worked out from V; **I** estima
 
 ### 3.1 The trap
 - A trap is asked for by an event in section 4, or by the frame tick (3.5). It is a register, `trap`.
-- It acts at the next **true opcode fetch that starts an instruction**: `Cyc1` = 11 in T1 (not an interrupt acknowledge: V, T80 patch 0003), `pfx == 0` (no prefix pending: that register exists, V `ts_machine.v` 245) and HALT not active.
+- It acts at the next **true opcode fetch that starts an instruction**: `Cyc1` = 11 in T1 (not an interrupt acknowledge: V, T80 patch 0003), `pfx == 0` (no prefix pending: that register exists, V `ts_machine.v` 245) and HALT not active. **S2 first clears `pfx` at the interrupt acknowledge and in HALT**, as `ed`, `cb` and `xy` are cleared today: in HALT it follows the byte after the HALT and can be wrong afterwards, so a visit could split the interrupt routine's first instruction (R8). `fetch_clr` uses `pfx`, so the DMA stall unit is run again.
 - In that instruction the Z80 is given `C3`, low, high of the storage program's entry address in place of the memory bytes. The doors already do this with `pat_hit` (V, `ts_machine.v` 145). Ours is chosen by a small state register, not by an address compare. **This is the existing door mechanism with one more source.**
 - The address of the replaced fetch is kept in hardware (`ret`, 16 flops). The swap to the hidden map (`vis`) happens after the third byte. **Nothing is written to the program's memory or stack.**
 
@@ -51,12 +51,12 @@ The storage program restores all registers, writes the EXIT port (`OUT (n),A` ch
 ### 3.3 What happens in each case
 | Case | What happens |
 |---|---|
-| Interrupts on | The interrupt line to the Z80 is masked from the replaced fetch until **one instruction of the program has started** after the return. A request that rises or stands in a visit does not run out: `ts_irq` stops counting its 256 ticks, as it does for the DMA (V, `ts_irq.v` 24, 38). It is taken after that instruction. **No frame is lost while a visit is shorter than a frame** (C) |
+| Interrupts on | The interrupt line to the Z80 is masked from the replaced fetch until **one instruction of the program has started** after the return. A request that rises or stands in a visit does not run out: **from the first tick of the replaced fetch to the last tick of the visit `ts_irq` counts nothing (except the tick with `cnt` = 0, as today), whatever `straddle` is, and `fetch_clr` is masked.** Not simply "as for the DMA": that pause ends at the storage program's own second instruction (R4). The request is taken after that one instruction. **No frame is lost while a visit is shorter than a frame** (C) |
 | Interrupt accepted just before the trap acts | The Z80 first acknowledges it and pushes to the program's own stack in the program's own map. The replaced fetch is then the first one of the interrupt routine (`$0038`, or the IM 2 address). The return goes there (C) |
-| Interrupts off | The storage program never runs DI, EI or IM, so both flags and the mode are untouched. A request then ends as on the stock machine |
+| Interrupts off | The storage program never runs DI, EI or IM, so both flags and the mode are untouched. **The request's time stands still in the visit here too**, then runs on: a program that looks at BUSY inside a short `DI ... EI` loses no frame (R4) |
 | After `EI` | The "one instruction" rule keeps EI's delay |
 | Middle of OTIR or INIR | Each repeat is a new fetch of `ED` at the same address. The visit falls between two bytes; the return repeats it. BC, HL and the flags are restored |
-| HALT | A replaced opcode is ignored in HALT, so the trap waits until the interrupt wakes the Z80, and then acts at the routine's first fetch. After `DI: HALT` nothing more happens until a reset: queued writes stay undone |
+| HALT | A replaced opcode is ignored in HALT, so the trap waits until the interrupt wakes the Z80, and then acts at the routine's first fetch. After `DI: HALT` nothing more happens until a reset: queued writes stay undone, and a CLOSE not waited for is never finished (ST11) |
 | NMI | Not connected on this board (V, `.NMI_n(1'b1)`, `ts_machine.v` 279). If it ever is: mask it with `vis` |
 | Reset (the board's reset button, developer frame) during a visit | The Z80 resets, `vis` and `trap` go to 0, all handles read closed, the card is deselected (V, `ts_spi.v` 21), `cold` is set. The next visit rebuilds its tables and starts the card again |
 | NEW (start-up door) | The same for the registers, but only `fresh` is set: the tables in hidden RAM are whole at every step's end, so the card is only checked |
@@ -75,10 +75,14 @@ The storage program restores all registers, writes the EXIT port (`OUT (n),A` ch
 
 **Not restored:** the Z80's hidden WZ register, and the Q state. They show only in two undocumented flag bits of `BIT n,(HL)`, or of `SCF`/`CCF` right after the visit. Known difference ST6.
 
-**During a visit these must be switched off** (each is a planted fault): the doors' events **and the doors' own patch** (else hidden code at a door's address is patched), contention on memory and ports, the slow door's tag, the tape's 1x.
+**These must be switched off** (each is a planted fault). **From T1 of the replaced fetch until the return's last byte, not only while `vis` is 1** (R7): the doors' events (`fetch_go`, `read_go`, `read_take`), **the doors' own patch**, the slow door's tag; `hide` keeps its value. Otherwise a replaced fetch at `$0008` or `$0D31` works the door though the instruction has not run. From `vis` on: contention on memory and ports, the tape's 1x.
 
 ### 3.5 The frame tick
-While the storage program has set `work`, hardware asks for one visit a frame, at the start of line 232 (just below the picture). None while a tape plays (it would lose edges). **None while the program has interrupts off, unless a command is running:** sound made by counting instructions (LeapNext's `CBEEP`) then has no clicks from queued writes or from freeing clusters. T80 has the flag as an output, `IntE` (V, `fpga/vendor/t80/T80.vhd` 132, 1307); `T80s` does not pass it on, so this needs one small patch beside those we have. Work left over waits for the next look, command or `EI`. **So a long time can pass between two visits: a time-out may only be declared after the card has been asked again in this visit and is still busy.** With `work` = 0 there is **no visit at all**: a program that does not use storage runs tick for tick as today. Stock ROM sets have no pair `$27/$2F` (`gw_on` = 0, V `ts_romctl.v` 42), so they cannot cause a visit.
+While the storage program has set `work`, hardware asks for one visit a frame, at the start of line 232 (just below the picture). None while a tape plays (it would lose edges). **None while the program has interrupts off, unless a command is running:** sound made by counting instructions (LeapNext's `CBEEP`) then has no clicks from queued writes or from freeing clusters. T80 has the flag as an output, `IntE` (V, `fpga/vendor/t80/T80.vhd` 132, 1307); `T80s` does not pass it on, so this needs one small patch beside those we have. Work left over waits for the next look, command or `EI`.
+
+**The tick is a bit that stays set until its visit (R9).** It acts at the first instruction start where `IntE` = 1 or a command runs, so a program that lives in HALT gets it when its interrupt routine has turned interrupts on again. A second tick changes nothing. No tick is asked for while a tape plays, unless a command runs.
+
+**Time-outs count frames in which a visit asked the card** and found it busy, not frames that went by: long gaps between visits then do not matter (R20). With `work` = 0 there is **no visit at all**: a program that does not use storage runs tick for tick as today. Stock ROM sets have no pair `$27/$2F` (`gw_on` = 0, V `ts_romctl.v` 42), so they cannot cause a visit.
 
 ## 4. Which registers are hardware, and BUSY
 
@@ -103,9 +107,16 @@ While the storage program has set `work`, hardware asks for one visit a frame, a
 - **DISCARD works on a failed handle** and leaves it closed. CLOSE of one closes it and reports the error (V, `core/storage-part.js`, `close` and `discard`).
 - **No storage program loaded** (`$04` bit 7 = 0): `$C0` reads 0, `$C1` reads ERROR alone (`$02`), `$C3` reads 1, commands do nothing, and there is never a visit. A program that does not test `$C0` first then gets "no media", not a false success.
 - **`m:` absent** (until S9): OPEN, ERASE, DIR and INFO with `$CD` = 1 give error 1 (V, 100-102). They must never fall back to `c:`.
-- **EOF** = "last piece" flag of the chosen handle, set with the refill.
+- **The rule behind BUSY (R6):** count 256, `fill` = 1, no EOF and no error of its own must always mean that a job for this handle is queued. The bench checks it after **every** visit.
+- **ABORT, exactly as the lab (V, 347-357) (R6):** every handle with **any** queued refill or write gets error 9 of its own, also a read-ahead the program has not reached; a handle whose CLOSE or DISCARD was running is **open again** with error 9 (OPEN reads 1); an OPEN that was running leaves the handle closed; with nothing queued and no command, ABORT changes nothing, not even ERROR.
+- "No error" in BUSY means the handle's **own** error, not the common flag.
+- **EOF** = "last piece" flag of the chosen handle, set with the refill. **An empty file:** OPEN_READ sets EOF with count 256, else BUSY would stay for ever (R13).
+- **XOR** counts only bytes a handle gave or took: not a name's bytes, not refused ones. It is 0 after OPEN, DIR and CLOSE (R13).
+- `$C4` reads back all 8 bits as written. The count of a **closed** handle stops at its top, so a name of more than 256 bytes is refused and does not wrap; any accepted command sets it to 0, ABORT does not (R13).
+- **Reset:** the handle state, `$C8-$CB` and `$CC` are in RAM that has no reset. A sweep after a reset clears them, as `ts_mapper`'s `clr_on` does (R13).
 - **One buffer a handle in hardware, not two.** The second piece waits in hidden RAM (a card sector holds two pieces). If it is there, the visit loads it at once: AVAIL is 256 again on the instruction after the 256th byte. If not, BUSY shows.
 - **The first access after a reset or NEW** causes a visit (`cold` or `fresh`). It does not start the card: only a command that needs the card does. ABORT and CLOSE at a ROM's cold start stay quick.
+- In every visit the storage program also looks for a handle with count 256 and `fill` = 1, so no event can be missed when two fall together (R9).
 - MEDIA reads 1 from the start-up until a command finds no card. It is then the last known state: the slot has no "card in" signal that we use.
 
 ## 5. How long the machine stops
@@ -122,7 +133,7 @@ While the storage program has set `work`, hardware asks for one visit a frame, a
 | Look through one directory sector | 5,000 | 0.35 ms |
 | Look through one FAT sector | 5,100-7,700 | 0.36-0.55 ms |
 
-A visit does the event's own work and then **at most one step**, and together they obey the rule: a 256-byte copy and a sector move never share a visit. Sorting is cut into pieces of 256 bytes.
+A visit does the event's own work and then **at most one step**, and together they obey the rule: a 256-byte copy and a sector move never share a visit. Sorting works on a table of 2-byte entry numbers, not on the 24-byte entries (0.2 s instead of 2.3 s for 512 names at 4x, C), in pieces that obey the rule (R14).
 
 ### 5.2 The card's own times
 | | Longest | Mark |
@@ -140,7 +151,8 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | Command | Longest single stop | BUSY, usual card (I) | BUSY if every card access takes the longest allowed (C) |
 |---|---|---|---|
 | OPEN_READ | 1 step | 2-10 ms | about 0.5 s + 0.1 s for each directory sector not yet read |
-| OPEN_WRITE, OPEN_APPEND | 1 step | 1-10 ms | the same |
+| OPEN_WRITE | 1 step | 1-10 ms | the same |
+| OPEN_APPEND | 1 step | 1-10 ms; about 60 ms for 16 MB in 4K clusters | the same, and 0.1 s for each FAT sector of the file: 3.2 s for 16 MB in 4K clusters (R11) |
 | 256 bytes read | 1 step | 0 or 1-2 ms | 0.1 s (0.2 s with a FAT sector) |
 | 256 bytes written | 1 step | 0 while the queue has room | 0.25 s for one place, 0.75 s with a FAT sector |
 | FLUSH | 1 step | 10-40 ms | 2.5 s (4 queued + 1 last + 4 FAT + 1 directory writes) |
@@ -151,7 +163,7 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | ABORT, DISCARD | 1 step | under 1 ms | under 1 ms (clusters are freed later) |
 | First command after a card change | 1 step | 50-300 ms more | about 1.5 s more |
 
-- **FLUSH at 2.5 s is under LeapNext's 180 frames (3.0 s).** That is why **at most 4 sectors in all** wait in the write queue. If a FLUSH would touch more than two FAT sectors (each written twice), the earlier ones are written while the file is being written, not left for the FLUSH.
+- **FLUSH at 2.5 s, about 2.8 s with the reads before it, is under LeapNext's 180 frames (3.0 s), with little room** (R16). LeapNext sends INFO first, which takes the queue's share. That is why **at most 4 sectors in all** wait in the write queue. If a FLUSH would touch more than two FAT sectors (each written twice), the earlier ones are written while the file is being written, not left for the FLUSH.
 - SDXC cards may take 500 ms: then the worst FLUSH is 5 s and LeapNext gives up with ABORT and DISCARD. The file is then the old one or the new one, whole: the new one if the directory sector was already written. The 180 frames stay (LeapNext, question 10); S1's measured times come first.
 - S1's measured times replace the "usual card" column before S4 is built.
 
@@ -189,6 +201,9 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 ### 6.3 What it does
 | Topic | Rule |
 |---|---|
+| Folders and labels | an entry with the folder or volume-label attribute is **never listed, opened, replaced or erased**; OPEN and ERASE of such a name give error 3. If `FILES` itself is a file, `c:` gives error 1 (R5) |
+| **Guard on every write** | all writes go through **one routine that is told the kind** (data, FAT, directory, FSInfo) and checks the sector against that kind's range. A cluster number under 2 or over the last one is error 6. The top 4 bits of a FAT32 entry are kept (R5) |
+| Free cluster | the search starts at FSInfo's hint. Its place is kept until the card restarts; ABORT and DISCARD do not reset it. The background count notes the first free cluster it meets (R11) |
 | Names | **8.3 only**, as the registers allow. A PC file with a long name whose short form has `~` is not listed, nor is any name with a character other than A-Z 0-9 _ -, as in the lab (V, `storage-part.js` 54, 477). `readme.txt` from a PC shows as `README.TXT` |
 | Long-name entries | never written. Kept when a file is replaced (the short name does not change), removed on ERASE |
 | Table of names | read once into hidden RAM and sorted: 512 names, 24 bytes each. DIR and OPEN use it. A file beyond 512 can still be opened by name |
@@ -203,23 +218,30 @@ These are waits with BUSY = 1, not stops. The storage program gives up after 40 
 | Read-only | the card's own protect bits set the status bit; a file marked read-only gives error 5 |
 
 ### 6.4 Order of writes, and a power cut
-Order at FLUSH or CLOSE: **1** data, **2** the new chain in FAT copy 1, then copy 2, **3** one directory sector (first cluster and size), **4** the old chain freed later, **5** FSInfo (CLOSE only).
+Order at FLUSH or CLOSE: **1** data, **2** the new chain in FAT copy 1, then copy 2, **3** one directory sector (first cluster and size), **4** FSInfo (CLOSE only), **5** the old chain freed later. The count in FSInfo is then too low, never too high (R10).
+
+**Before a FAT sector is changed for the first time after a mount, both copies are read (R3).** Equal: go on. **Different or unreadable: we never write that sector.** New clusters are taken elsewhere; a chain to be freed there stays as lost clusters; a file that must grow through it gives error 6. A PC's disk check can then still repair it from the good copy. With only one FAT, or with FAT32 mirroring off, the card is read-only.
+
+**Every FAT and directory sector is read back and compared after it is written** (0.85 ms each): in SPI mode the card may not check what it receives (R18).
 
 | Cut during | What is left |
 |---|---|
 | 1 or 2 | the old file, whole. Some clusters marked used by nobody |
-| 3 | either file, whole, **if the card keeps its old sector or takes the new one**. The search found no promise of that from card makers. If the sector is torn, up to 16 names in it can be lost. **This is the one real exposure**: one sector, once for each CLOSE or FLUSH |
-| 4 or 5 | the new file, whole. Some lost clusters, or a wrong free count |
+| 3 | either file, whole, **if the card keeps its old sector or takes the new one**. The search found no promise of that from card makers. If the sector is torn, up to 16 names in it can be lost. One sector, once for each CLOSE or FLUSH |
+| 4 or 5 | the new file, whole. Some lost clusters, or a free count that is too low |
+| **A FAT sector (2 or 5)** | it holds the chains of 128 files' clusters or more, **`ROMS` too**. If copy 1 is torn, copy 2 is good, and the rule above keeps it so |
 | Append | the old bytes in the file's last sector (up to 511) are written again, so a torn write can hurt them |
 
 - "Lost clusters" cost space only. A PC's disk check returns them.
-- A FAT sector also holds other files' chains; a torn FAT copy 1 is repaired from copy 2 by a PC's disk check, not by us (C).
+- A FAT sector also holds other files' chains; a torn FAT copy 1 is repaired from copy 2 by a PC's disk check, not by us (C). **The two exposures are the directory sector and each FAT sector written.** `FILES` is made by `fpga-card.mjs`, so that the root directory, where `ROMS` is listed, is not written by the machine as a rule.
 - **The reset button is not a power cut:** the card keeps its power. A sector not fully sent should be dropped by the card (I; part S1 tests it).
-- The demo and the note say: **wait until the file command has ended before switching off.**
+- **LED 4** (today the frame beat, V `ts_top.v` 217) shows "a command runs or work is left" when the storage program is loaded. The demo and the note say: **wait until the light is off before switching off or taking the card out.** "The command has ended" is not enough: the old chain is freed after it (R10).
 
 ### 6.5 Card taken out or changed
-- Each command that needs the card first asks its status. A card that lost power does not answer as ready (I, tested in S1). Then: start the card again, compare its serial number (CID) and the volume number, read the table again.
-- **A handle that was open for writing fails (error 6) in every case.** One that was open for reading goes on only if it is the same card.
+- Each command that needs the card first asks its status. A card that lost power does not answer as ready (I, tested in S1). Then: start the card again and read everything again.
+- **After ANY restart of the card (time-out, bad answer, card out, reset, `cold`), also when it is the same card, everything known about it is dropped before the first write (R1):** waiting frees, queued writes, every cached sector, the place of the free search, the free count, the name table. The same card may have been changed on a PC meanwhile, and a free that went on would mark the PC's new files as free space. Chains not yet freed stay as lost clusters.
+- **A data block is sent only after the answer `$00` to the write command.** Any other answer means restart (R1).
+- **Every open handle fails (error 6), also one open for reading:** its chain may have changed.
 - During a step: a time-out gives error 6 to that handle.
 - Taken out while writing: as a power cut.
 
@@ -244,7 +266,7 @@ Order at FLUSH or CLOSE: **1** data, **2** the new chain in FAT copy 1, then cop
 | Engine, tape | bank 1 only (V, `ts_sdram_port.v`) |
 | `$32` | reading page 252 up would need bank 244 up: refused |
 
-**Loading.** The boot program copies `ROMS/STORAGE.BIN` from the card before the chosen set, checks its size, sum and first 8 bytes (mark and version), and sets `$C7` bit 4 (**bits 2 and 3 are RS's**). Missing or wrong: `$04` bit 7 and `$C0` read 0 and everything else works. The boot program has 438 bytes free (C: 5,706 of 6,144 used, V); this needs 120-180 (I), so **it does not wait for RS's bigger boot ROM**. Debug builds can also load it over serial: frame 87 with t = 4 (t = 0 is RS's). The parser takes t = 1 to 3 today (V, `ts_keyframe.v` 58) and its `sel_t` is 2 bits: both grow.
+**Loading.** The boot program copies `ROMS/STORAGE.BIN` from the card before the chosen set, checks its size, sum and first 8 bytes (mark and version), and sets `$C7` bit 4 (**bits 2 and 3 are RS's**). Missing or wrong: `$04` bit 7 and `$C0` read 0 and everything else works. The boot program has 438 bytes free (C: 5,706 of 6,144 used, V); this needs 120-180 (I), so **it does not wait for RS's bigger boot ROM**. Debug builds can also load it over serial: frame 87 with t = 4 (t = 0 is RS's). **What switches it on after a serial load (R19):** the PC tool checks length and sum in the report, then sets bit 2 of the start frame's map byte (today it must be 0). The release build has no serial loader, so S3's board run is a debug build. The parser takes t = 1 to 3 today (V, `ts_keyframe.v` 58) and its `sel_t` is 2 bits: both grow.
 
 ## 8. RS and storage: what is shared, which goes first
 
@@ -263,11 +285,11 @@ The two programs never run at the same time. The boot program owns the SPI maste
 
 ## 9. What is new in the FPGA
 
-**Ports of the storage program** (odd, answered only in a visit; in no other state): `$C1` and `$C3` the SPI master as today, plus control bit 2 = 14 MHz and bit 3 = auto-read (reading a byte starts the next). **The other boot ports stay boot only.**
+**Ports of the storage program** (odd, answered only in a visit; in no other state): `$C1` and `$C3` the SPI master as today, plus control bit 2 = 14 MHz and bit 3 = auto-read (reading a byte starts the next). **The other boot ports stay boot only.** Every bit of `$D1`, `$D3` and `$D7` and the header of `STORAGE.BIN` (mark, version, length, sum) are fixed in one include file in S0 (R19).
 
 | Port | Read | Write |
 |---|---|---|
-| `$D1` | the event: what caused the visit; `cold`, `fresh` | flags: command runs, work, error, MEDIA, READ-ONLY, visit on `$C4`, volume, `m:` exists |
+| `$D1` | what caused the visit, **one bit for each cause**; `cold`, `fresh`. A visit clears only the bits it read (R9) | flags: command runs, work, error, MEDIA, READ-ONLY, visit on `$C4`, volume, `m:` exists |
 | `$D3` | the byte the program wrote | handle to work on (0-7; 4-7 for the network) |
 | `$D5` | its count, low byte | the same |
 | `$D7` | its open, write, last, error, `fill` bits; count bit 8 | the same; one bit clears XOR |
@@ -292,12 +314,12 @@ The planned table has 200-400 cells and 1 block RAM for this row (V, `fpga/figur
 
 **With W1 to W3:** hidden reads wait like any others above 1x. The 128-byte buffer uses SDRAM addresses as tags, so the two maps cannot mix. At 8x a sector's INIR has 21 ticks a byte and SPI needs 16 (C).
 
-**SPI:** 7.056 MHz has read one real card (V). SD default speed allows 25 MHz (V), and NextNano runs this slot at 14 MHz (C), so 14.112 MHz should do (I). **U until S3 tries it on the board.** 7.056 MHz stays as a build option; a sector then takes 1.2-1.5 ms and is cut into two steps.
+**SPI:** 7.056 MHz has read one real card (V). SD default speed allows 25 MHz (V), and NextNano runs this slot at 14 MHz (C), so 14.112 MHz should do (I). **U until it is tried on the board. It is needed only at 8x (R17):** at 4x INIR and OTIR take 42 ticks a byte and 7.056 MHz SPI needs 32, so with auto-read a sector fits in one step. S3 passes at 7.056 MHz; 14 MHz is for W3, and a failure there does not stop S3 to S8.
 
 ## 10. The storage program
 - **Two layers.** The *event part* runs at once, short: takes the command, moves 256 bytes, sets the registers. The *worker* does the long jobs. It has its own stack; `YIELD` saves SP and ends the visit, the next visit goes on after it.
 - **One queue, in order**, as the simulator (LeapNext's INFO depends on it). Freeing clusters is not in the queue: it runs when the queue is empty, or first when the card is full.
-- **Everything in RAM is consistent at each YIELD.** ABORT, NEW and DISCARD can then simply drop the worker. If a sector is half sent, the event part first ends that transfer.
+- **Everything in RAM is consistent at each YIELD.** ABORT, NEW and DISCARD drop **command jobs only**; frees and the count go on (a card restart drops them, 6.5) (R6). If a sector is half sent, the event part first ends that transfer. **The card layer has a state "a block is still coming"** that outlives a dropped worker: after a read command the card may answer up to 100 ms later, and the next user of the card takes that block first (R6).
 - Errors, "failure belongs to its handle", the common ERROR flag and what each command refuses: exactly `core/storage-part.js`.
 - No `DD/FD` before `03 0B 13 1B` (T80 fault: the check in `fpga/build/boot.mjs` is reused).
 
@@ -329,6 +351,10 @@ They use the same visit. Kept free for them now, nothing more built:
 | ST7 | up to one visit of extra time between two instructions while storage works |
 | ST8 | `m:` is not there until S9: `$CD` bit 1 is 0, FORMAT_VOLUME gives error 10, every other command on it error 1 |
 | ST9 | MEDIA is the last known state |
+| ST10 | a used-up DIR with more names never shows BUSY; the lab shows it while **another** handle's write is queued (R15). The comparison tests allow it |
+| ST11 | CLOSE and then `DI: HALT` without waiting: the lab ends the CLOSE, this machine never does, so the file is not saved (R15) |
+| ST12 | after a card was taken out or had to be started again, every open handle fails with error 6, also one open for reading, even if the same card is back (R1) |
+| ST13 | a folder made on a PC inside `FILES` is not listed, and its name gives error 3 (R5) |
 
 ## 13. Step plan (one Sonnet builder; two Opus reviews: after S4 and after S8)
 
@@ -339,9 +365,9 @@ S0 to S9 are the parts of this step. They have nothing to do with the board's bu
 | Part | Builds | Files | Passes when |
 |---|---|---|---|
 | **S0** | shared card routines as include files; builder for the storage program; JS bench: the real program on `core/z80.js` with a model of section 9's ports | `fpga/boot/shared/*.inc`, `fpga/store/store.asm`, `fpga/build/store.mjs`, `fpga/sim/store/bench.mjs` | boot image has the same SHA-256 as before |
-| **S1** | **card write check on the board** (13.1): sector write, status, time-outs; a test boot image, **no new RTL**; both card models get writes | `fpga/store/card.inc`, `fpga/store/card-check.asm` | right on both models with every fault of 13.3, then the board run; write times written in the note |
+| **S1** | **card write check on the board** (13.1): sector write, status, time-outs; a test boot image, **no new RTL**; both card models get writes | `fpga/store/card.inc`, `fpga/store/card-check.asm`, `tools/fpga-write-test.mjs` (makes the file `WRITE.TST` on the PC's own disk; **the owner copies it to the card**) | right on both models with every fault of 13.3, then the board run; write times written in the note |
 | **S2** | `ts_visit`, `ts_store`, hooks, SPI modes, with a **stub** program that spoils every register and returns | `fpga/rtl/board/ts_visit.v`, `ts_store.v`, changes in section 9's places | the transparency unit (13.2); section 9's limits; **release build meets timing** |
-| **S3** | the card layer in steps, in a visit, at 14 MHz | `card.inc` | longest step under the limit in the bench; board: S1's checks again at 14 MHz, reads and writes |
+| **S3** | the card layer in steps, in a visit, at 7.056 MHz; 14 MHz tried | `card.inc` | longest step under the limit in the bench; board: S1's checks again in visits, reads and writes. 14 MHz is reported, not a pass rule |
 | **S4** | mount, name table, OPEN_READ, DIR, INFO | `fpga/store/fat.inc`, `files.inc` | read tests on cards made by system tools |
 | | **Opus mid review** | | |
 | **S5** | OPEN_WRITE, OPEN_APPEND, CLOSE, FLUSH, ERASE, DISCARD, ABORT | `fat-write.inc` | 13.4; `fsck.fat -n` clean after every test that ends normally |
@@ -356,9 +382,13 @@ For S3's board run the storage program is loaded over serial, so `t = 4` (sectio
 ### 13.1 The early card write check (S1)
 **Why first:** every BUSY time in 5.3 and the queue's size rest on write times nobody has measured here. It needs only today's `ts_spi` at 7.056 MHz and a debug build with another boot image, so it can run before any new hardware exists.
 
-**Two locks against writing to the wrong card:**
+**Four locks against writing to the wrong card or place (R2):**
 1. The owner has said that this card may be overwritten. The card with the owner's ROM sets that is in the board now is **not** used unless the owner says so.
 2. The program writes **only inside a file `WRITE.TST`** (16 MB, one unbroken run of clusters, made on a PC). It checks the name, the size and the unbroken chain first. Without that file it writes nothing and says so. So it needs no FAT writing code.
+3. **Every sector of `WRITE.TST` is filled on the PC with a fixed mark and its own number in the file.** Before the first write to a sector the program reads it and compares both. Not equal: stop, write nothing more. What it writes keeps the mark and the number.
+4. **After any restart of the card, or any answer that is not as expected, all locks are checked again from the start,** and the CID must be the one of the first check. The pull-out test is the last test and writes nothing after it.
+
+The random sector number is limited to the file's size in one routine, and every write goes through it.
 
 | Measured | How |
 |---|---|
@@ -372,8 +402,8 @@ For S3's board run the storage program is loaded over serial, so `t = 4` (sectio
 The results go on the monitor and into the debug report, with the card's maker and size (CID, CSD). At least one card; two kinds are better. **What it changes:** the "usual card" column, the queue length, the give-up times. A single write over 250 ms on an SDHC card, or a mixed sector after a reset, goes to the Opus reviewer before S5.
 
 ### 13.2 Unit `fpga-store-door` (S2): the program must not notice
-The RTL machine runs trace scenes with visits forced at **random fetches**. The JS machine runs the same scene with the same ticks added at the same places (waits as an input, W1's method). **Every other row must be equal**: registers, flags, R, memory, interrupt count. At 1x, 2x, 4x (8x after W3).
-Scenes: OTIR and INIR; EI then RET; DI; HALT; IM 1 and IM 2; prefix chains; a visit over the frame's end; a DMA beside a visit; `$08` written just before; a command bank shown; `$F4` = 1; stack in ROM, in contended RAM and at `$0000`; reset in a visit; 300 frames with visits, interrupts counted.
+The RTL machine runs trace scenes with visits forced at **random fetches**. The JS machine runs the same scene with the same ticks added at the same places (waits as an input, W1's method). **The harness keeps its own request time and moves an interrupt request that is already up by the visit's ticks (R4):** the JS machine only lengthens one that rises inside a stall, so it would fail a right RTL. `core/` is not changed; `js-trace.mjs` is changed only after W1 is committed. **Every other row must be equal**: registers, flags, R, memory, interrupt count. At 1x, 2x, 4x (8x after W3).
+Scenes: **forced visits on every door address and in the slow-door ranges (R7); visits inside short `DI ... EI` pieces (R4); `HALT` before an `ED` or `CB` instruction with a routine that begins with `PUSH IX` (R8)**; OTIR and INIR; EI then RET; DI; HALT; IM 1 and IM 2; prefix chains; a visit over the frame's end; a DMA beside a visit; `$08` written just before; a command bank shown; `$F4` = 1; stack in ROM, in contended RAM and at `$0000`; reset in a visit; 300 frames with visits, interrupts counted.
 With `work` = 0 and no storage access: all present traces unchanged, tick for tick.
 
 ### 13.3 The simulated card
@@ -386,13 +416,18 @@ Two models as now (C++ at bit level, JS at byte level), sharing no code. Today b
 - **INFO as a barrier:** no valid FSInfo, FAT16, four queued sectors and a card that needs 250 ms a write: INFO, and then CLOSE, each end in under 180 frames; the free count is right later.
 - **Long time without a visit:** a write still going on, then 300 frames with interrupts off and no look: no visit in them, no time-out, the bytes right afterwards.
 - **Refused places:** no `STORAGE.BIN`: DELETE reports an error. `m:` absent: the four commands give error 1 and `c:` is untouched.
-- **Power cut after every single write** of: new file, replace, append, erase, folder growth. `fsck.fat -n` may report only lost clusters, different FAT copies and a wrong free count. Each file is whole, old or new.
+- **Power cut after every single write** of: new file, replace, append, erase, folder growth. `fsck.fat -n` may report only lost clusters, different FAT copies and a wrong free count. Each file is whole, old or new. Also allowed, for these cases only (R12): a chain longer than its file after a cut in an append or after a FLUSH; a part of a long name after a cut in ERASE.
+- **The same card back, changed on a PC (R1):** with a free waiting and with a read handle open. Nothing of the PC's is touched; the handles fail.
+- **Torn FAT copy 1, start again, SAVE (R3):** copy 2 of that sector is unchanged.
+- **Folders and bad chains (R5):** ERASE, OPEN_WRITE and OPEN_READ of a folder; a chain with 0, 1, a too-high number, a loop.
+- **A big card, 60% full from the start, no valid FSInfo (R11):** the first SAVE may time out, the second must work.
+- **ABORT in every state (R6)**, against the lab; an empty file; a name of 300 bytes (R13).
 - **Torn sector:** reported, not a pass rule. It shows what 6.4 says.
 - Cards made by system tools only: FAT32 and FAT16; clusters of 1, 8 and 64 sectors; fragmented; full; long names; 600 files; FSInfo missing.
 - **Longest step:** the bench counts T-states in each visit and fails over 14,000. A look at a busy card under 3,000 fails too.
 
 ### 13.5 Planted faults (each must fail a test)
-trap on a prefixed fetch; trap in HALT; interrupt not masked; request runs out in a visit; interrupt taken before one instruction ran; `vis` one fetch early and one late; the doors' patch left on; contention left on; R not corrected; `$32` able to show page 252; CPU write reaching page 252; boot port `$C5` open in a visit; BUSY without count 256; `fill` left at 1 for DIR; INFO that waits for the count behind a full queue; a time-out without asking the card again; a frame visit with interrupts off and no command; `m:` commands going to `c:`; directory written before the FAT; old chain freed before the directory; FAT copy 2 forgotten; busy card taken as ready; queue without limit; frame tick while a tape plays; the write check writing outside `WRITE.TST`.
+trap on a prefixed fetch; trap in HALT; interrupt not masked; request runs out in a visit; interrupt taken before one instruction ran; `vis` one fetch early and one late; the doors' patch left on; contention left on; R not corrected; `$32` able to show page 252; CPU write reaching page 252; boot port `$C5` open in a visit; BUSY without count 256; `fill` left at 1 for DIR; INFO that waits for the count behind a full queue; a time-out without asking the card again; a frame visit with interrupts off and no command; `m:` commands going to `c:`; `straddle` used in a visit; masks from `vis` only; `pfx` not cleared in HALT; tick and 256th byte together; a free that goes on after a restart; the FAT comparison left out; data sent after a bad answer; error 9 left off a read-ahead; OPEN 0 after an aborted CLOSE; name bytes in XOR; an empty file without EOF; a write outside its kind's range; a folder erased; the search started again at cluster 2; the write check with its data start wrong by one cluster, and with another card put in; directory written before the FAT; old chain freed before the directory; FAT copy 2 forgotten; busy card taken as ready; queue without limit; frame tick while a tape plays; the write check writing outside `WRITE.TST`.
 
 ### 13.6 Demo and speed test
 - **Demo `demos/card.tap`** (runs by itself, says each step in words): what is in the slot; a picture is drawn and saved to `c:` while a counter and a tune go on, **so one sees that the machine does not stop**; CAT; load; then "SWITCH OFF, SWITCH ON, RUN ME AGAIN: IT IS STILL THERE" and "PUT THE CARD IN A PC: LOOK IN FILES". It runs in the browser too, with other words for the last two steps.
@@ -441,8 +476,7 @@ If S2 shows that the entry cannot be made invisible, the next choice is the smal
 ## 16. For the owner
 Nothing to buy for the design and nothing dropped. Stock programs at 1x do not change. No Fable review is asked for. Needed when S1 is ready, and again in S3 and S8: **one microSD card that may be overwritten and lost.** Not the card with the ROM sets, unless the owner says so.
 
-## 17. Decisions to record (by the orchestrator, after the review)
-F-186 the visit (sections 3, 9). F-187 steps of at most 14,000 T, one a frame when nobody looks, 4 queued sectors (5). F-188 our own driver, folder `FILES`, order of writes (6). F-189 memory places, 244 command banks, `STORAGE.BIN` (7). F-190 storage before RS, shared card routines, the write check first (8, 13.1). Use the next free numbers if these are taken.
-
+## 17. Decisions, recorded 2026-12-22 as F-186 to F-190 in `fpga/DECISIONS.md`
+F-186 the visit (sections 3, 9). F-187 steps of at most 14,000 T, one a frame when nobody looks, 4 queued sectors (5). F-188 our own driver, folder `FILES`, order of writes (6). F-189 memory places, 244 command banks, `STORAGE.BIN` (7). F-190 storage before RS, shared card routines, the write check first (8, 13.1).
 ## 18. Not checked
 Nothing was simulated or built. The T-states in 5.1 are counted from instructions, not from a program. The real-card result was read in the figures file, not repeated. LeapNext's and `commands.bin`'s use of storage was read in their drivers (`bank6-storage.asm`, `bank-f3.asm`, part of `ln_words.inc`), not in every caller. FatFs's and UnoDOS's licence files were not opened. The SD specification was read for its times, start-up and data response only; the rest of its SPI chapter (CMD13, behaviour after power loss) must be read in S1. How NextZXOS waits for a card is not in NextNano's source.
