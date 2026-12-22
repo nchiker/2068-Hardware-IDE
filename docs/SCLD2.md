@@ -64,6 +64,8 @@ The BASIC commands that use added memory and this video part are in `COMMANDS.md
 2068 an add-on would need a board on the expansion connector, and its own video output; whether the stock picture
 and a second one can share a display is **not** worked out. On a Pi it is simply the simulator.
 
+**Built (Tang Nano 20K, 2026-12-22):** the SCLD 2's modes 1-4, palette, drawing engine and video memory, with the machine. Video memory is 512K of the board's SDRAM (not dual-port RAM), shared with the processor, the DMA, the refresh and the tape; the palette, line store, records and engine program are block RAM; the picture goes out over HDMI. Figures, differences and what is not built: `fpga/figures/scld2-connected.md`.
+
 ## Goal: a ROM that uses them (owner, 2026-11-29)
 "Ideally ... modify the stock ROM to use the extra memory and access the video modes." **Not started.** What earlier
 designs did, and the choices, are in `ROM_EXPANSION.md`.

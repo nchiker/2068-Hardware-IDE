@@ -1,6 +1,6 @@
 # SCLD 2 connected stage: figures (C1-C3 early parts, then C6 at the end)
 
-Ours (MIT). Parts C1, C2 and C3 of `fpga/SCLD2_CONNECT_BRIEF.md`, built in the worktree `../2068-Hardware-IDE-c` before the merge point. Marks: V measured here, E estimate, I from memory. Nothing here has run on a board or a Pi 400.
+Ours (MIT). Parts C1, C2 and C3 of `fpga/SCLD2_CONNECT_BRIEF.md`, built in the worktree `../2068-Hardware-IDE-c` before the merge point. Marks: V measured here, E estimate, I from memory. The early parts' figures below are from benches and synthesis only; the board results are under "Board checks (C7)". Not tried on a Pi 400.
 
 ## What was built and what its bench shows (V, Verilator, `tests/fpga-scld2c.mjs`)
 - **C1** `scld2_disp`, `scld2_regs`, `scld2_pal` (`fpga/sim/scld2c/c1_top.v`, `c1_bench.cpp`): 15 pictures (the `testPicture` chart, a random 512 KB image and the reset palette in modes 1-4, memory models A and B; modes 0, 5, 6 all stock) equal `core/scld2.js`'s `paintLine` in every pixel of the 512 x 192 window and equal the stock pixels outside it; 0 late lines. `$40 $42 $43 $44 $48 $49 $65 $66 $67`: 1,233 reads (the reset palette entry by entry, a random mix of 900 accesses) equal JS; the loader holds the first `$42` for 256 clocks. Plants NIBBLE, PALSTEP, LATE found; the clean build passes the same sequences.
@@ -33,7 +33,7 @@ All limits met, with margin (the new files at 56% of their limit). Place and rou
 
 ## The finished machine
 
-C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 block RAM). **C6 passes at 4x (TOP = 2) with F-165's change (badf74e): worst setup slack 0.608 ns release, 0.750 ns debug (rule 0.3), 0 setup and 0 hold violations.** One build of each, from a clean worktree; the release figure is one placement, not a typical value. Nothing of the connected stage has run on a board or a Pi 400.
+C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 block RAM). **C6 passes at 4x (TOP = 2) with F-165's change (badf74e): worst setup slack 0.608 ns release, 0.750 ns debug (rule 0.3), 0 setup and 0 hold violations.** One build of each, from a clean worktree; the release figure is one placement, not a typical value. The debug build has since run on the board (C7, below); the release build has not run on a board. Not tried on a Pi 400.
 
 ### Whole chip (V, place and route)
 
@@ -89,3 +89,44 @@ Ours is TOP = 2 with the change, from Gowin's synthesis resource report (cells =
 The planned rows are `fpga/NEXTNANO_GAP_REVIEW.md`'s estimates; `fpga/SCLD2_REST_PLAN.md` has the limits per part.
 
 Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), registers, display, records, join and palette 496 (494 alone, plus the join), tape 630 (659 in F9).
+
+## What is in the FPGA, and what is outside (C8)
+- **In the FPGA:** the SCLD 2's registers (`$40-$7F` through the pair `$27/$2F`), palette (2 block RAM), display readout (1 line block RAM), cell records (3 block RAM), the drawing engine (3 block RAM of program), the join to the memory (`scld2_conn`), the SDRAM port's display and engine clients, and the doubler's palette path. Block counts are Gowin's (V); cells are in "By block" above.
+- **Outside parts:** none beyond the board's own SDRAM. Video memory is 512K of SDRAM bank 1 (`$E0-$E5` show the first 48K through slot 5); the tape buffer is in the same bank below 1 MB.
+- **Memory sharing:** the CPU, then the DMA, then one non-CPU slot shared by the refresh, the tape, the display and the engine, in that order (`ts_sdram_port.v`). The engine takes only clocks nothing else wants, so it is slower than the simulator's pace (SC4, below). The display had 0 late lines in every board run (V).
+- **Clocks and timing:** clk_mach 28.224 MHz, SDRAM 112.896 MHz, pixel clock 28.224 MHz; worst setup slack 0.608 ns release, 0.750 ns debug, one placement each.
+- **Speed:** SCLD 2 modes run at 1x (SC2); 4x (`TOP` = 2) is the stock picture's.
+- **Not designed or measured:** the second picture and camera, sprites, the stock-screen link and video ROM (`$45`), DMA to video memory, modes 5 and 6, extra windows and covered map, the SDRAM bursts, the release build on a board, a USB keyboard through the Pico bridge, any FPGA other than the Tang Nano 20K, a Pi 400 with these demos.
+
+## Board checks (C7, 2026-12-22, debug build of badf74e, stamp BADF74E0, RAM load only, logs in `out/scld2-c7/`, not in git)
+| Check | Result (V) |
+|---|---|
+| Stock boot | CLOCK OK, ROM CLASSIC, CRC DF0E1EB8, LOST 0, LATE 0; units `fpga-board-boot` and `fpga-board-programs` pass |
+| Classic+\* (`roms/commands.bin` over serial) | `GW 1`, `ROM CLASSICX` |
+| `demos/memory.tap` | screen equal to the JS F9 fit's (frame 17021) |
+| `demos/dma.tap` | stops at `K Invalid color, 590:2`; the screen equals the JS SCLD 2 reference without the video ROM, byte for byte. On F9 it stopped at "Invalid I/O device": `*MODE 2` now works, and `PAPER 16` needs the video ROM, not in this stage |
+| LeapNext's three images | loaded, LEN and SUM equal, not started |
+| `scld2-connect.tap` | CRC of the 96K picture F665, the simulator's; answers screen equal to JS byte for byte; LATE 0 |
+| `scld2-colours.tap` | runs through its pictures and back to the stock screen, LATE 0; CRC of video memory's first 48K 12F9, the simulator's (read by a throwaway checksum program) |
+| Frame counter `$65` | 60 over `PAUSE 60`; the board makes 60.1 frames a second (report FRAMES over SECS) |
+
+**Not checked (needs the owner):** the pictures on the monitor (mode 4, the colour chart, the turning palette), sound over HDMI and from the speaker, matrix keys, a USB keyboard through the Pico, the S1 button, the LEDs.
+
+## Speed test: `demos/scld2-speed` (mode 4, 1x, one run each, counts in frames of 1/60 s, each +-1)
+| | Board | Simulator | Board's rate |
+|---|---|---|---|
+| 2,048 letters (command 10) | 19 frames | 18 frames | about 6,500 letters a second |
+| 32 full boxes of 98,304 bytes (command 4) | 26 frames | 8 frames | about 74 boxes a second |
+
+The letters are limited by the Z80 feeding them; the boxes by the engine's memory clocks (SC4; the engine bench puts mode 4 fills at 2.32 times the simulator's pace). The simulator figure is `core/scld2.js` on the test fit `scld2Machine`.
+
+## Known differences from the simulator
+SC1-SC9, SC17 and SC18 as listed in `SCLD2_CONNECT_BRIEF.md` section 8. In short: a wait ends on a T-state (SC1); SCLD 2 modes run at 1x (SC2); memory read while the engine works shows partial work (SC3); the engine is slower than the pace (SC4); a mode write's record clear takes 3,072 clocks (SC5); no DMA to video memory (SC6); `$47` = 1 records land on picture 0's (SC7); in modes 1-4 a DMA may hold the processor longer (SC8); the first line after a mode write may show the old line (SC9); video memory is not cleared at power-on (SC17); `$08` reads 0 in an SCLD 2 mode (SC18). Also: no video ROM, so words that need the stock-screen link (`PAPER 16` and up in a video mode) stop with an error.
+
+**Open note:** typed BASIC reading the pair (`PRINT IN 39;" ";IN 47` after `OUT 39,64`) gives 64 and 2 on the board, as documented; the composed test reference `scld2Machine` gave the two the other way round. Not investigated; the unit tests read the registers from machine code.
+
+## Owner's check of the release build (by hand, not done)
+Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b tangnano20k`, never flash), then the steps in `SCLD2_CONNECT_MID_REVIEW.md` "Checking the release build on the board", with **line 10 replaced** by `10 OUT 39,64: LET v=IN 47: PRINT v: PAUSE 100` (the review's `PRINT IN 47` did not print 2 in the simulator). The program with that line ran in the simulator and on the debug build (prints 2, mode 1 picture, a key returns).
+
+## Three forms
+Simulator: all of the SCLD 2 (unchanged by this stage). Pi 400: runs the simulator; not tried on a Pi 400 with these demos. FPGA: this stage, on the Tang Nano 20K as above.

@@ -166,6 +166,9 @@ It already is a computer's own pins behind two ports: **emulation on a Pi**. On 
 would need a board on the expansion connector that decodes `$27`/`$2F`: a small FPGA or microcontroller with 3.3 V
 pins and level shifting to the 5 V bus. Not designed; the ports are still provisional.
 
+## The SCLD 2 on the FPGA board
+The Tang Nano 20K build has modes 1-4, the palette, the drawing engine and 512K of video memory (`fpga/figures/scld2-connected.md`). The simulator, and so a Pi 400 running it, has all of the SCLD 2; the demos `scld2-connect` and `scld2-speed` have not been tried on a Pi 400. Where the board differs from the simulator: SC1 a wait ends on a T-state; SC2 SCLD 2 modes run at 1x; SC3 video memory read while the engine works shows partial work; SC4 the engine is slower than the simulator's pace (32 full boxes: 26 frames on the board, 8 in the simulator); SC5 a mode write's record clear takes 3,072 clocks; SC6 the DMA does not reach video memory; SC7 with `$47` = 1 the records land on picture 0's; SC8 in modes 1-4 a DMA may hold the processor longer; SC9 the first line after a mode write may show the old line; SC17 video memory is not cleared at power-on; SC18 `$08` reads 0 in an SCLD 2 mode. Not built in this stage: the video ROM and stock-screen link (`PAPER 16` and up stop with an error), sprites, the second picture, modes 5 and 6.
+
 ## Trying it
 Here, with pretend pins: `node tools/serve.mjs --open`, or through the bridge,
 `python3 tools/pi-bridge.py --machine demos/pi.ts2068.json --open`.
