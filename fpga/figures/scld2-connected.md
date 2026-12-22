@@ -1,4 +1,4 @@
-# SCLD 2 connected stage: the early parts' figures (C1-C3)
+# SCLD 2 connected stage: figures (C1-C3 early parts, then C6 at the end)
 
 Ours (MIT). Parts C1, C2 and C3 of `fpga/SCLD2_CONNECT_BRIEF.md`, built in the worktree `../2068-Hardware-IDE-c` before the merge point. Marks: V measured here, E estimate, I from memory. Nothing here has run on a board or a Pi 400.
 
@@ -30,3 +30,60 @@ All limits met, with margin (the new files at 56% of their limit). Place and rou
 
 ## Not done in these parts (they belong to C4 onward)
 `ts_gw`, `ts_mapper`, the wait in `ts_contend`/`ts_irq`, `ts_speed`'s 1x rule, the doubler's 2K x 9 line buffer and palette lookup in clk_pix, the crossing to clk_sd of the display's and the engine's requests (the bench has one clock), the covered map (tied off: no window covers another in these benches), the second picture's records, tape in the SDRAM slot order, a DMA over the display.
+
+## The finished machine
+
+C6, 2026-12-22, sources 606fad6, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 block RAM). **C6 has not passed: worst setup slack is under the 0.3 ns line.** Nothing of the connected stage has run on a board or a Pi 400.
+
+### Whole chip (V, place and route)
+
+| Build | Cells | Registers | Slices | Block RAM | Worst setup / hold, ns | Violations |
+|---|---|---|---|---|---|---|
+| Release, TOP = 2 (the committed design) | 11,474 | 5,092 | 7,595 (73%) | 36 | **0.132** / 0.076 | 0 / 0 |
+| Debug, TOP = 2 | 14,759 | 7,043 | 9,036 (87%) | 39 | **0.042** / 0.074 | 0 / 0 |
+| Release, TOP = 1 (F-164's fallback; measured only, not committed) | 11,400 | 5,072 | 7,539 (73%) | 36 | 0.479 / 0.074 | 0 / 0 |
+| Debug, TOP = 1 (measured only) | 14,594 | 7,023 | 8,993 (87%) | 39 | 0.969 / 0.074 | 0 / 0 |
+
+- **The three release stamps are one measurement.** The release build has no report, so the stamp is not used and the three bitstreams are byte-identical (606fad60, A1B2C3D4, 11112222).
+- Release, TOP = 2: the one path under 0.3 ns is `mem/port/d_pend` to `mem/port/eng/col_l_1` (clk_sd, 8.858 ns, 5 logic levels, 76% routing), through `slot0`, `row0`, `col0` and the 4x fast-read multiplexer. The next worst is 0.780.
+- Debug, TOP = 2: `mem/port/dmode_s` to `eng/col_l_0` 0.042 and to `eng/row_l_3` 0.202; the next, 0.358, passes.
+- TOP = 1 release: worst is `mem/port/c_pend` to `eng/col_l_6`. TOP = 1 gives up 4x.
+- Fmax, release / debug at TOP = 2, MHz (needed): clk_sd 114.6 / 113.4 (112.9), clk_mach 30.6 / 36.3 (28.2), clk_pix 58.2 / 55.2 (28.2), clk27 166.9 / 84.7 (27).
+- Our own ceilings (reported, not stops): release is under 12,500 cells, 80% of the slices and 40 block RAM.
+- Reports and bitstreams: `out/fpga/c6/` (not in git).
+
+### By block
+
+Ours is TOP = 2, from Gowin's synthesis resource report (cells = LUT + ALU + 6 x RAM16), so the sums are under the placed totals above (placement adds ALU cells). Gowin gives no slices per module. NextNano is the matching block in `fpga/NEXTNANO_GAP_REVIEW.md` section 2 (cells / block RAM).
+
+| Block | Release | BRAM | Debug | BRAM | NextNano's matching block | Mark (ours) |
+|---|---|---|---|---|---|---|
+| Z80 processor | 2312 | 1 | 2308 | 1 | Z80N 3,470 / 0 | V |
+| Stock video, contention, interrupt timing, line doubler | 423 | 1 | 430 | 1 | ULA, timing, framer 673 / 2 | V |
+| HDMI with sound packets | 1376 | 0 | 1386 | 0 | HDMI 956 / 0 | V |
+| Machine core: map, ports, speed, stock display RAM | 638 | 8 | 680 | 8 | registers, ports, glue, screen RAM 2,553 / 13 | V |
+| ROM/SD loader, gateway, doors, top level | 528 | 1 | 1090 | 1 | SD, DivMMC, Multiface, boot ROM 57 / 4 | V |
+| Built-in stock ROM and boot ROM (block RAM) | 0 | 15 | 0 | 15 | none 0 / 0 | V |
+| Memory controller | 530 | 0 | 641 | 0 | SDRAM with cache 571 / 0 | V |
+| DMA | 1096 | 0 | 1154 | 0 | DMA 603 / 0 | V |
+| First AY sound chip | 386 | 0 | 405 | 0 | first AY 452 / 0 | V |
+| Sound mixing, filter, speaker output | 298 | 0 | 339 | 0 | mixer, I2S 88 / 0 | V |
+| Keyboard | 486 | 1 | 981 | 3 | USB keyboard, mouse, joystick 471 / 0 | V |
+| Tape player | 631 | 0 | 632 | 0 | none 0 / 0 | V |
+| Reset, menu button, clock check | 219 | 0 | 384 | 0 | in glue | V |
+| Test report and counters | 0 | 0 | 1716 | 1 | none 0 / 0 | V |
+| SCLD 2 engine with its front | 1943 | 3 | 1932 | 3 | none (copper 49) | V |
+| SCLD 2 registers, display, records, join, palette RAM | 503 | 6 | 521 | 6 | Layer 2 146 / 0, palettes 0 / 2 | V |
+| **Sum (synthesis)** | **11369** | **36** | **14599** | **39** | NextNano 14,185 / 36 | V |
+| Second picture, camera, FLASH | 100-200 | 3 | | | Layer 2 146 / 0, tilemap 220 / 0 | I, not built |
+| Sprites | 600-1,000 | 2 | | | sprites 2,213 / 13 | I, not built |
+| Faster memory, modes 5 and 6 | 300-500 | 0 | | | (whole controller 571 / 0) | I, not built |
+| Stock-screen link, screen doors | 360-850 | 0-1 | | | none alike | I, not built |
+| Extra windows, covered map | 150-400 | 1 | | | none alike | I, not built |
+| Second AY and new keys | 450-550 | 0-1 | | | two more AYs, Soundrive 1,231 / 0 | I, not built |
+| Storage door `c:` | 200-400 | 1 | | | SD and DivMMC (in the loader row) | I, not built |
+| NextNano only: LoRes, copper, CTC and IM2 | | | | | 481 / 2 | - |
+
+The planned rows are `fpga/NEXTNANO_GAP_REVIEW.md`'s estimates; `fpga/SCLD2_REST_PLAN.md` has the limits per part.
+
+Nothing of SCLD 2 or the tape was pruned: engine with front 1,943 (2,014 alone), registers, display, records, join and palette 503 (494 alone, plus the join), tape 631 (659 in F9).
