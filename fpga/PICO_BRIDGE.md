@@ -98,4 +98,56 @@ The published HDMI bitstream (976c8e2) carries the stock ROM (F-53). With nothin
 ## His own ROM
 He needs no ROM from us. To run his own image in our machine: today `node fpga/build/build.mjs ts --home his-0.rom --exrom his-1.rom` (Gowin Education, non-commercial; a ROM that differs from ours gives a different frame CRC, as expected). With a bitstream of F7 or later, with no build: as a set on his SD card (`ROMS/HIS/HOME.ROM`, `EXROM.ROM`) or by `node tools/fpga-load.mjs --home his-0.rom --exrom his-1.rom --name HIS` (built and tried on our board over the serial pin; a real card has not been tried). His ROM is his: never committed or published by us. If he builds his own FPGA 2068, our receiver files (`fpga/rtl/board/ts_uart_rx.v`, `ts_keyframe.v`, `ts_keys.v`, MIT) and the generated table can go into his design.
 
-Not tried on a Pi 400. The Pico firmware is not written by us; no Pico has been tried by this project (U).
+## Our firmware (Raspberry Pi Pico or RP2040-Zero)
+`fpga/pico/pico_bridge/pico_bridge.ino` sends the frames above. The keyboard plugs into the board's own USB port through an
+adapter (native USB host); 5 V comes in on VBUS, pin 40 (Pico) or the 5V pin (Zero). Debug text is on GP4, 115200.
+LED on the Pico (one green LED): slow blink = waiting for a keyboard, on = keyboard ready, off while a key is down. LED on
+the Zero: green waiting, blue keyboard ready, white key down. Frame pin: GP0, or `FRAME_TX_PIN=12` for the friend's carrier board (that board's wiring is not
+confirmed, U). Built with arduino-cli and the arduino-pico core 6.5.0, Adafruit TinyUSB 3.8.3:
+
+    arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host fpga/pico/pico_bridge                 (Pico)
+    arduino-cli compile -b rp2040:rp2040:waveshare_rp2040_zero:usbstack=tinyusb_host fpga/pico/pico_bridge   (Zero)
+
+### Bench test with the Raspberry Pi Pico (the owner's two breadboards, 2026-12-22)
+Both boards with their USB port at the top, chips facing up. Count pins from the end named; rows are read from the photo
+the owner's photo and can be one off.
+
+| Wire | Pico | Tang Nano 20K (Sipeed's pin diagram, right side) |
+|---|---|---|
+| 5 V | pin 40 VBUS: right side, 1st from the USB end (row 4) | 5V: 1st from the USB end (row 3) |
+| GND | pin 38 GND: right side, 3rd from the USB end (row 6) | GND: 2nd from the USB end (row 4) |
+| keys | pin 1 GP0: left side, 1st from the USB end (row 4) | pin 71: 3rd from the HDMI end (row 20) |
+
+Sipeed's picture of the V3920 underside prints other numbers beside some pins (74 where the diagram has 71): count, do not go by the print.
+1. Pico alone, no wires: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2`
+   drive. The LED then blinks slowly. Unplug.
+2. Both boards unplugged: the three wires. Keyboard into the Pico through a micro-USB OTG adapter.
+3. Tang to the computer; load a debug build (RAM only), then type. Checks as in step 5 below.
+
+### Bench test with the RP2040-Zero
+The owner's Zero already has this firmware (copied 2026-12-21).
+1. Unplug the Zero from the computer.
+2. Keyboard into the Zero's USB-C port through a USB-C to USB-A adapter. Use a plain wired keyboard first.
+3. Three wires: Zero **5V** to Tang **5V**, **GND** to **GND**, **GP0** to **pin 71**. The Tang stays on the computer's USB,
+   which powers both. Never plug the Zero into the computer while these wires are connected.
+4. LED: green = running, no keyboard; blue = keyboard recognised; white = a key is down.
+5. Type a few letters: they should show on the monitor. Claude can read the report (`node tools/fpga-read.mjs --machine`,
+   under the board lock): `P71 HID` counts frames from the Zero, `ERR` the dropped ones.
+
+To rebuild: the tools are in `~/.local/share/pico-tools/` (set `ARDUINO_DIRECTORIES_DATA` to `data`,
+`ARDUINO_DIRECTORIES_USER` to `user`; `bin/arduino-cli`). Last builds: `out/pico/rpipico/pico_bridge.ino.uf2`
+(Pico) and `out/pico/zero/pico_bridge.ino.uf2` (Zero). To copy one on: hold BOOTSEL (Zero: BOOT) while plugging the board
+in, then copy the file to the `RPI-RP2` drive.
+
+### Still to ask the friend
+- The schematic, or which Nano 20k pin each Pico pin goes to (GP10-13 especially), and any other Nano pins used (WiFi, RTC).
+- Whether his latest firmware uses the native USB host stack (the `uf2` he sent looks like PIO USB), and the current source.
+
+His files are in `Pico/` (not committed: no license on his own code).
+
+**Works on the board (2026-12-22):** Raspberry Pi Pico, one USB keyboard, wired as in the table above, R1 debug build
+(5e3b347): 49 frames on pin 71, 0 dropped; the owner typed and ran a BASIC loop and its text was read back from the
+screen. Not tried: the Zero with a keyboard, other keyboards or wireless dongles, the release build. Mice and game pads are
+not handled.
+
+Not tried on a Pi 400.

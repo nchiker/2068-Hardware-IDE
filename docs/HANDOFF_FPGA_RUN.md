@@ -30,7 +30,7 @@ of this tried on a Pi 400.
 
 **Before R2 and R3:** correct their plans (`fpga/DESIGN_REVIEW_BEFORE_R2.md` 2.2 and 2.3; R3 has a burst-capture data fault). They now build on W1's turns, not on the study's section 4 and 6. Judge size on the release build.
 
-**Not ours to commit:** `Pico/` (a friend's files). `fpga/pico/` and the change in `fpga/PICO_BRIDGE.md` wait for the bench test with a keyboard.
+**Not ours to commit:** `Pico/` (a friend's files). The keyboard bridge (`fpga/pico/`) passed its bench test on 2026-12-22 and is committed; the Pico is wired to the board (never plug it into the computer while it is).
 
 **Tests:** the LeapNext ROM refresh (build babb687a1892) is tested and committed. A LeapNext ROM refresh now runs 16 tests, not 109 (`tests/run.mjs`, `LAB_ROMS`). That edit changed the FPGA tests' file lists, so **the first FPGA test run after W1's code runs nearly all of them once**: about six hours of work, so build with Gowin first (`MEMORY_WAIT_DESIGN.md` section 5) and narrow the lists further where the design review (1.6) says.
 
