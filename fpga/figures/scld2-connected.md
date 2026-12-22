@@ -106,7 +106,8 @@ Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), 
 - **Speed:** a camera step or a flip takes effect at the next line 39 (12 picture changes in the same frames as the simulator, V). No separate speed program; `scld2-speed` has not been run again.
 - **Differences:** SC7 ends. SC10: `$5C` waits while the engine really runs; the simulator does it at once.
 - **Board (V, 2026-12-22, debug build, stamp 5E3B3470, RAM load only, log `out/scld2-r1-board/session.log`):** stock boot CLOCK OK, CRC DF0E1EB8; Classic+\* over serial; `demos/memory.tap`, `dma.tap` and `scld2-connect.tap` show the same screens as in C7, which equal the simulator's (the dumps differ only in the second display file, which mode 0 does not show); `scld2-colours.tap` through its pictures; `scld2-flip.tap` through its five SPACE steps to `SCLD 2 DEMO DONE`. LOST 0, LATE 0, SLIP 0 in every report. The video memory CRC of C7's colours check was not repeated.
-- **Not measured:** the R1 pictures themselves (second picture, camera, FLASH on a monitor: needs the owner); the release build on a board; a Pi 400 with this demo (not tried).
+- **On a monitor (2026-12-22, the same debug build, 1x, RAM load, the owner watching):** `scld2-flip`, `scld2-colours` and `scld2-connect` looked as described in every step, no fault seen (camera, still caption band, second picture, no flicker, FLASH, 256 colours, turning palette, 16-colour bars, mode 4); CRC F665 on the answers screen. SPACE came from the USB keyboard through the Pico (pin 71: 28 frames, ERR 00). `BEEP 1,0` heard over HDMI, correct. LATE 0, LOST 0, SLIP 0 in every report.
+- **Not measured:** the release build on a board; a Pi 400 with this demo (not tried).
 
 ## What is in the FPGA, and what is outside (C8)
 - **In the FPGA:** the SCLD 2's registers (`$40-$7F` through the pair `$27/$2F`), palette (2 block RAM), display readout (1 line block RAM), cell records (3 block RAM), the drawing engine (3 block RAM of program), the join to the memory (`scld2_conn`), the SDRAM port's display and engine clients, and the doubler's palette path. Block counts are Gowin's (V); cells are in "By block" above.
@@ -128,7 +129,7 @@ Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), 
 | `scld2-colours.tap` | runs through its pictures and back to the stock screen, LATE 0; CRC of video memory's first 48K 12F9, the simulator's (read by a throwaway checksum program) |
 | Frame counter `$65` | 60 over `PAUSE 60`; the board makes 60.1 frames a second (report FRAMES over SECS) |
 
-**Not checked (needs the owner):** the pictures on the monitor (mode 4, the colour chart, the turning palette), sound over HDMI and from the speaker, matrix keys, a USB keyboard through the Pico, the S1 button, the LEDs.
+**Checked later, 2026-12-22, with the owner (R1's build, see R1 above):** the pictures on the monitor, sound over HDMI (one BEEP), a USB keyboard through the Pico. **Not checked:** the speaker (none connected), AY sound, matrix keys, the S1 button, the LEDs.
 
 ## Speed test: `demos/scld2-speed` (mode 4, 1x, one run each, counts in frames of 1/60 s, each +-1)
 | | Board | Simulator | Board's rate |
