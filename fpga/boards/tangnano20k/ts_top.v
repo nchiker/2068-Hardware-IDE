@@ -114,7 +114,7 @@ module ts_top(input clk27, input clk_ms,
   localparam TOP = 2;      // 4X-2 (fpga/stuck/F10-4x.md): the board's top speed, 4x (each reader of the late byte has its own copy of rd_q and its own multiplexer; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md): the SCLD 2 (scld2_conn) behind the gateway's registers $40-$7F, video memory in bank 1 of the SDRAM, its display in the pixel stream and its palette in the doubler.
   localparam SCLD2 = 1;
-  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, o_valid, o_stock, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire [8:0] vline, o_line; wire [9:0] o_col;
+  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, o_valid, o_stock, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire sc_latch, sc_flash; wire [8:0] vline, o_line; wire [9:0] o_col;
   wire [2:0] sc_mode; wire [23:0] pa_q; wire [16:0] sc_d_addr, ej_addr; wire [31:0] sc_d_rdata, ej_wd, ej_rd; wire [3:0] ej_be;
   ts_machine #(.TOP(TOP), .SCLD2(SCLD2)) u_m(.clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
@@ -124,7 +124,7 @@ module ts_top(input clk27, input clk_ms,
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(MEM_ON), .mem_sel(gw_sel_o), .mem_clr(mem_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(DMA_ON), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ceil(ceil), .spd_setw(dev_spd), .spd_setv(dev_spdv), .tape(tape_playing), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(spd_slow), .spd_ent(spd_ent), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .stop_left(stop_left),
-    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode != 3'd0), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase));
+    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0), .mv_hold(mv_busy && sc_mode != 3'd0), .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase), .latch_o(sc_latch), .flash_o(sc_flash));
   // ---- F7: the ROM controller (the boot ports, the map, the latch, the bank-2 writer, the SD card's SPI master); its registers are not reset by mrst
   wire [1:0] rc_src; wire boot_open, home_sd, ex_sd, menu_asked; wire [7:0] rc_banks, img_err; wire [63:0] rc_name; wire w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data; wire [1:0] img_t; wire [20:0] img_len; wire [15:0] img_sum;
   ts_romctl #(.TOP(TOP), .BOOT0(`TS_BOOT0), .LOADER(`TS_LOADER), .LOADER_SERIAL(`TS_REL ? 0 : 1), .FIT0(FIT0_V), .FIT1(8'h02)) u_rc(.clk(clk_mach), .mrst(mrst), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(gw_on), .spd_ev(dev_spd), .spd_v(dev_spdv), .ceil(ceil), .menu_ev(menu_m[1] | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .ibad(img_bad),
@@ -135,7 +135,7 @@ module ts_top(input clk27, input clk_ms,
   // ---- F8: the gateway (the pair, the registers, the store, the bank switch, the doors)
   // the SCLD 2 side is reset by the machine's reset or the start-up door ($0D31, NEW: JS reset() resets every part)
   scld2_conn u_sc(.clk(clk_mach), .rst(mrst || mem_forget), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
-    .frame_tick(frame_start), .line_in(vline), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
+    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
     .clk_p(clk_pix), .pa_a(pa_a), .pa_q(pa_q),
     .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .slot_want(),

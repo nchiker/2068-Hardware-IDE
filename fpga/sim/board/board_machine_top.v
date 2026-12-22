@@ -111,7 +111,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   localparam SC = 0;
 `endif
-  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire [8:0] vline;
+  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
   wire [2:0] sc_mode; wire [16:0] sc_d_addr, ej_addr; wire [31:0] sc_d_rdata, ej_wd, ej_rd; wire [3:0] ej_be;
   ts_machine #(.TOP(TOP), .SCLD2(SC)) u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
@@ -125,7 +125,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
     .mv_hold(mv_busy && sc_mode != 3'd0),
 `endif
-    .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase),
+    .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase), .latch_o(sc_latch), .flash_o(sc_flash),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_due(dbg_due), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
@@ -140,7 +140,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire sc_rst = rst_eff || g_forget;
 `endif
   scld2_conn u_sc(.clk(clk), .rst(sc_rst), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
-    .frame_tick(frame_start), .line_in(vline), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock),
+    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock),
     .clk_p(clk), .pa_a(8'd0), .pa_q(),
     .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .slot_want(),

@@ -11,7 +11,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
   input bank_in,
   // engine side
-  output start, output reg go, output reg [3:0] cmd, output [2:0] mode_o, output drawn_o, output reg romset, output reg [2:0] eng_win,
+  output start, output reg go, output reg [3:0] cmd, output [2:0] mode_o, output drawn_o, output set_o, output reg romset, output reg [2:0] eng_win,
   output [7:0] view_left, output [7:0] view_top,
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, input [3:0] w_widx, output [7:0] w_q, input w_we, input [7:0] w_wd,   // w_widx: the write index
   input ans_clr, input ans_we,
@@ -31,6 +31,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
   reg [7:0] ansb [0:15] /*verilator public_flat_rd*/;   // the answer store (one byte write a clock)
   wire cur = regset | bank_in;
+  assign set_o = cur;                                       // R1: the register set in use ($5D, scld2_motion)
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
   assign mode_o = mode; assign drawn_o = drawn; assign view_left = vl; assign view_top = vt;

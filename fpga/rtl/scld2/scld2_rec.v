@@ -1,26 +1,52 @@
-// Ours (connected stage C2, fpga/SCLD2_CONNECT_BRIEF.md 3.4, decision F-145), MIT. The record RAM of the connected SCLD 2: 3,072 x 18 (cell = row * columns + column, picture 0 only; r_addr bit 12, the
-// picture, is ignored), the engine's r_* port (r_q is valid the clock after r_re, as the engine reads it) and the clear. After the reset and on every mode write (mode_wr, one clock, from the front) a counter writes
-// every cell with the cleared record (ink 0, paper 7, flags 0: 18'h00700) one a clock, 3,072 clocks (109 microseconds at 28 MHz); r_hold is high meanwhile and the front holds commands and $55 (JS clears at
-// once: difference SC5). The clear and the engine never write in the same clock (the engine is held while r_hold is high, and a mode write waits for a running command).
-// FPGA: 3 block RAM (1K x 18 each; one 3,072-word array), a 12-bit counter, a busy flag and the 2:1 address and data choice on the write port: about 13 flops (brief 4). Not designed: the second
-// picture's records (drawn = 1 programs use the engine's own bit-12 half in the machine, ignored here by the brief).
+// Ours (connected stage C2, SCLD 2 rest plan R1, decisions F-145, F-174), MIT. The record RAM of the connected SCLD 2: two sets of 3,072 x 18 (cell = row * columns + column; bit 12 of an address is the
+// picture), ink [7:0], paper [15:8], BRIGHT [16], FLASH [17]. Port A is the engine's r_* port (or, while the engine is stopped, scld2_motion's: $5C) and the clear; port B is the display's, one read a
+// clock of the shown picture's cell. r_q and b_q are valid the clock after their address. After the reset and on every mode write (mode_wr) a counter writes every cell of both sets with the cleared record
+// (ink 0, paper 7, flags 0: 18'h00700) one a clock, 3,072 clocks (109 microseconds at 28 MHz); r_hold is high meanwhile and the front holds commands and $55, scld2_motion $5C (JS clears at once: difference SC5).
+// FPGA: 6 block RAM (1K x 18 each, true dual port), a 12-bit counter, a busy flag and the 2:1 address and data choice on port A.
 module scld2_rec (
   input clk, input rst, input mode_wr,
   input [12:0] r_addr, input r_re, input r_we, input [17:0] r_d, output [17:0] r_q,
+  input [12:0] b_addr, output [17:0] b_q,
   output r_hold, output reg busy_o
 );
-  // three 1,024 x 18 arrays (bank = address bits 11:10), each written by its own plain always block so Gowin makes one block RAM of each (a single 3,072-word array came out as 5)
-  reg [17:0] ram0 [0:1023]; reg [17:0] ram1 [0:1023]; reg [17:0] ram2 [0:1023];
-  reg [17:0] q0, q1, q2; reg [1:0] bk_q;
   reg [11:0] cnt; reg busy;
-  wire we = busy | r_we;
   wire [11:0] a = busy ? cnt : r_addr[11:0];
   wire [17:0] d = busy ? 18'h00700 : r_d;
-  always @(posedge clk) begin if (we && a[11:10] == 2'd0) ram0[a[9:0]] <= d; if (r_re) q0 <= ram0[a[9:0]]; end
-  always @(posedge clk) begin if (we && a[11:10] == 2'd1) ram1[a[9:0]] <= d; if (r_re) q1 <= ram1[a[9:0]]; end
-  always @(posedge clk) begin if (we && a[11:10] == 2'd2) ram2[a[9:0]] <= d; if (r_re) q2 <= ram2[a[9:0]]; end
-  always @(posedge clk) if (r_re) bk_q <= a[11:10];
-  assign r_q = (bk_q == 2'd0) ? q0 : (bk_q == 2'd1) ? q1 : q2;
+`ifdef PLANT_REC0
+  wire pa = 1'b0, pb = 1'b0;                              // planted fault (bench only): the picture bit is ignored, both pictures use set 0
+`else
+  wire pa = r_addr[12], pb = b_addr[12];
+`endif
+  wire we0 = busy | (r_we & ~pa), we1 = busy | (r_we & pa);
+  // one 1,024 x 18 array a bank (address bits 11:10) and picture, each written by its own plain always block so Gowin makes one block RAM of each (a single 3,072-word array came out as 5); port A reads on every clock that does not write it (a read enable or read-before-write makes Gowin ask for a write mode its true dual port does not have), so r_q is taken the clock after r_re
+  reg [17:0] ram00 [0:1023]; reg [17:0] ram01 [0:1023]; reg [17:0] ram02 [0:1023];
+  reg [17:0] ram10 [0:1023]; reg [17:0] ram11 [0:1023]; reg [17:0] ram12 [0:1023];
+  reg [17:0] qa00, qa01, qa02, qa10, qa11, qa12, qb00, qb01, qb02, qb10, qb11, qb12;
+  always @(posedge clk) if (we0 && a[11:10] == 2'd0) ram00[a[9:0]] <= d;
+  always @(posedge clk) if (!(we0 && a[11:10] == 2'd0)) qa00 <= ram00[a[9:0]];
+  always @(posedge clk) if (we0 && a[11:10] == 2'd1) ram01[a[9:0]] <= d;
+  always @(posedge clk) if (!(we0 && a[11:10] == 2'd1)) qa01 <= ram01[a[9:0]];
+  always @(posedge clk) if (we0 && a[11:10] == 2'd2) ram02[a[9:0]] <= d;
+  always @(posedge clk) if (!(we0 && a[11:10] == 2'd2)) qa02 <= ram02[a[9:0]];
+  always @(posedge clk) if (we1 && a[11:10] == 2'd0) ram10[a[9:0]] <= d;
+  always @(posedge clk) if (!(we1 && a[11:10] == 2'd0)) qa10 <= ram10[a[9:0]];
+  always @(posedge clk) if (we1 && a[11:10] == 2'd1) ram11[a[9:0]] <= d;
+  always @(posedge clk) if (!(we1 && a[11:10] == 2'd1)) qa11 <= ram11[a[9:0]];
+  always @(posedge clk) if (we1 && a[11:10] == 2'd2) ram12[a[9:0]] <= d;
+  always @(posedge clk) if (!(we1 && a[11:10] == 2'd2)) qa12 <= ram12[a[9:0]];
+  always @(posedge clk) qb00 <= ram00[b_addr[9:0]];
+  always @(posedge clk) qb01 <= ram01[b_addr[9:0]];
+  always @(posedge clk) qb02 <= ram02[b_addr[9:0]];
+  always @(posedge clk) qb10 <= ram10[b_addr[9:0]];
+  always @(posedge clk) qb11 <= ram11[b_addr[9:0]];
+  always @(posedge clk) qb12 <= ram12[b_addr[9:0]];
+  reg [1:0] bk_q, bk_b; reg pa_q, pb_q;
+  always @(posedge clk) if (r_re) begin bk_q <= a[11:10]; pa_q <= pa; end
+  always @(posedge clk) begin bk_b <= b_addr[11:10]; pb_q <= pb; end
+  wire [17:0] q0 = (bk_q == 2'd0) ? qa00 : (bk_q == 2'd1) ? qa01 : qa02, q1 = (bk_q == 2'd0) ? qa10 : (bk_q == 2'd1) ? qa11 : qa12;
+  wire [17:0] p0 = (bk_b == 2'd0) ? qb00 : (bk_b == 2'd1) ? qb01 : qb02, p1 = (bk_b == 2'd0) ? qb10 : (bk_b == 2'd1) ? qb11 : qb12;
+  assign r_q = pa_q ? q1 : q0;
+  assign b_q = pb_q ? p1 : p0;
   assign r_hold = busy;
   always @(posedge clk) begin
     busy_o <= busy;

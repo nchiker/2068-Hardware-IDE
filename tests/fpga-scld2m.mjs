@@ -8,6 +8,7 @@
 //                                       planted MVHOLD4 (the old hold gate)
 //   node tests/fpga-scld2m.mjs demo-connect   C5: demos/scld2-connect.tap's code, SPACE pressed: its pictures, video memory, palette and the answers screen (CRC line) equal to JS
 //   node tests/fpga-scld2m.mjs demo-colours   C5: the same for demos/scld2-colours.tap (modes 2 and 1, slot 5), a picture after each key
+//   node tests/fpga-scld2m.mjs demo-flip      R1: demos/scld2-flip.tap the same way, on video memory filled with other bytes (both pictures: the demo clears what it shows)
 //   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: the engine never runs above 1x), and an SCLD 2 mode at the 4x setting runs at 1x
 // Exit 77 when a needed tool is missing.
 "use strict";
@@ -16,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/scld2m/run/';
-const PARTS = ['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours'], part = process.argv[2];
+const PARTS = ['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'], part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-scld2m.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -31,6 +32,8 @@ const S = await import('../fpga/sim/trace/scenarios-scld2.mjs');
 makeRoms(); buildBoot(); mkdirSync(RUN, { recursive: true });
 const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + part + '.b2'; writeFileSync(b2, pages);
 
+// R1: video memory filled with the bench's pattern (--sc-fill), for a demo whose pictures must not count on clean memory
+const fillVideo = (m) => { const r = m.added.video.ram; for (let a = 0; a < r.length; a++) r[a] = (a * 7 + (a >> 9) + 0x5A) & 255; return m; };
 const benchOf = (plant = '') => buildBoardMachine({ ram: 'sdram', scld2: true, plant });
 // one run of a program on a bench: the RAM at the end (from $4000), video memory, palette and the printed figures
 function run(bench, name, frames, extra = [], tag = name) {
@@ -70,12 +73,12 @@ const same = (tag, hw, js, opts) => { const d = differences(hw, js, opts); if (!
 if (part.startsWith('demo-')) {
   const name = part.slice(5), frames = S.DEMO_FRAMES[name], b = await benchOf(), all = RUN + part + '.frames';
   const t = traceCached('sc4-demo-' + name, frames, { stops: 'after' }), out = RUN + part;
-  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all, ...(name === 'connect' ? ['--sc-fill'] : [])].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all, ...(name === 'colours' ? [] : ['--sc-fill'])].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(part + ': the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300));
   const { PALETTE_RGBA } = await import('../core/scld.js');
   // the simulator's picture "as it stands" before frame k: run to there, then hold the CPU in a loop for one frame, so the whole frame is painted with one palette (the colours demo turns its palette all the time)
   const N = 640 * 240, reference2 = (k) => {
-    const m = S.scld2Machine(); S.loadDemo(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
+    const m = name === 'flip' ? fillVideo(S.scld2Machine()) : S.scld2Machine(); S.loadDemo(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
     for (let f = 0; f < k; f++) { const d = S.spaceAt(name, f); if (d) for (let row = 0; row < 8; row++) m.keyboard.matrix[row] = d[row]; m.runFrame(); }
     return m;
   };

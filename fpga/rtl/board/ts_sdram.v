@@ -24,52 +24,53 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   always @(posedge clk) dq_r <= dq_i;
   // the job
   reg [3:0] jc = 4'd0; reg [1:0] k_l, b_l, lane_l; reg [10:0] row_l; reg [7:0] col_l, wb_l; reg [31:0] ww_l; reg [3:0] wm_l;
-  assign idle = ready && jc == 4'd0;
+  // R1 (F-180): what the job counter and the start-up state decode to, held in registers loaded with them, so no decode stands in front of the pins or the go. On every clock:
+  // idle_r = ready && jc == 0, at1 = ready && jc == 1, at4 = ready && jc == 4, at_m = !ready && ps == P_MRS.
+  reg idle_r /* synthesis syn_preserve=1 */ = 1'b0; reg at1 /* synthesis syn_preserve=1 */ = 1'b0; reg at4 /* synthesis syn_preserve=1 */ = 1'b0; reg at_m /* synthesis syn_preserve=1 */ = 1'b0;
+  assign idle = idle_r;
   // power-up
   localparam [2:0] P_WAIT = 3'd0, P_REF1 = 3'd1, P_REF2 = 3'd2, P_MRS = 3'd3, P_DONE = 3'd4;
   reg [2:0] ps = P_WAIT; reg [15:0] pw = INIT_WAIT; reg [3:0] wc = 4'd0;
   // refresh bookkeeping
   reg [11:0] rcnt = 12'd0; reg due = 1'b0; assign ref_due = due;
-  wire ref_now = (jc == 4'd1) && (k_l == 2'd2);
-  wire wr_now = !rst && (jc == 4'd4) && (k_l[0] && !k_l[1] || k_l == 2'd3);
+  wire wr_now = !rst && at4 && k_l[0];               // kinds 1 and 3
   // Address, bank and write data go to the pins from registers loaded on every clock, with no clock enable (F-15, engine). Their value matters only on the clock of a command or of a write.
   reg [10:0] a_c; reg [1:0] ba_c;
   always @* begin
-    a_c = 11'h400; ba_c = b_l;                         // A10 = 1: precharge all / auto-precharge by default
-    if (!ready) begin if (ps == P_MRS) begin a_c = MODE; ba_c = 2'b00; end end
-    else begin
-      if (jc == 4'd1) a_c = row_l;
-      else if (jc == 4'd4) a_c = {3'b100, col_l};      // A10 = 1: READ or WRITE with auto-precharge
-    end
+    ba_c = at_m ? 2'b00 : b_l;
+    a_c[10] = !at_m && (!at1 || row_l[10]);            // A10 = 1: precharge all / auto-precharge by default
+    a_c[9:8] = row_l[9:8] & {2{at1}};
+    a_c[7:0] = (row_l[7:0] & {8{at1}}) | (col_l & {8{at4}}) | (MODE[7:0] & {8{at_m}});      // at most one of the three is high
   end
   always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= (k_l == 2'd3) ? ww_l : {4{wb_l}}; dq_oen <= {32{~wr_now}}; dqm <= wr_now ? ((k_l == 2'd3) ? ~wm_l : ~(4'b0001 << lane_l)) : 4'b0000; end
   always @(posedge clk) begin
-    cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0;
+    cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0; at1 <= 1'b0; at4 <= 1'b0;
     if (rcnt != 12'hFFF) rcnt <= rcnt + 12'd1;
     if (rcnt >= REFI - 1) due <= 1'b1;
     if (rst) begin
-      ps <= P_WAIT; pw <= INIT_WAIT; wc <= 4'd0; ready <= 1'b0; jc <= 4'd0; rcnt <= 12'd0; due <= 1'b0; ref_cnt <= 32'd0; gap_max <= 16'd0;
+      ps <= P_WAIT; pw <= INIT_WAIT; wc <= 4'd0; ready <= 1'b0; jc <= 4'd0; idle_r <= 1'b0; at_m <= 1'b0; rcnt <= 12'd0; due <= 1'b0; ref_cnt <= 32'd0; gap_max <= 16'd0;
     end else begin
       if (!ready) begin
         case (ps)
           P_WAIT: if (pw == 16'd0) begin ras_n <= 1'b0; we_n <= 1'b0; wc <= NOM_RP - 4'd1; ps <= P_REF1; end else pw <= pw - 16'd1;        // precharge all (A10 = 1)
           P_REF1: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_REF2; end
-          P_REF2: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_MRS; end
-          P_MRS:  if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; we_n <= 1'b0; wc <= NOM_MRD - 4'd1; ps <= P_DONE; end
-          default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; rcnt <= 12'd0; due <= 1'b0; end
+          P_REF2: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_MRS; at_m <= 1'b1; end
+          P_MRS:  if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; we_n <= 1'b0; wc <= NOM_MRD - 4'd1; ps <= P_DONE; at_m <= 1'b0; end
+          default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; idle_r <= 1'b1; rcnt <= 12'd0; due <= 1'b0; end
         endcase
       end else begin
         if (jc == 4'd0) begin row_l <= row; col_l <= col; lane_l <= lane; wb_l <= wbyte; ww_l <= wword; wm_l <= wmask; end      // F-92: the job data follows the inputs on every idle clock (its own load: the CE fanout of the go was 72), the go at jc = 0 uses what the last idle clock took
-        if (go && jc == 4'd0) begin k_l <= kind; b_l <= bank; jc <= 4'd1; end
+        if (go && idle_r) begin k_l <= kind; b_l <= bank; jc <= 4'd1; end
         else if (jc != 4'd0) jc <= (jc == JOB - 4'd1) ? 4'd0 : jc + 4'd1;
-        if (jc == 4'd1) begin
+        idle_r <= (idle_r && !go) || jc == JOB - 4'd1; at1 <= idle_r && go; at4 <= jc == 4'd3;
+        if (at1) begin
           ras_n <= 1'b0; cas_n <= (k_l == 2'd2) ? 1'b0 : 1'b1;                         // ACTIVE, or AUTO REFRESH
           if (k_l == 2'd2) begin
             rcnt <= 12'd0; due <= 1'b0; ref_cnt <= ref_cnt + 32'd1;
             if (!gap_clr && rcnt > gap_max[11:0]) gap_max <= {4'b0, rcnt};
           end
         end
-        if (jc == 4'd4 && k_l != 2'd2) begin cas_n <= 1'b0; we_n <= (k_l == 2'd1 || k_l == 2'd3) ? 1'b0 : 1'b1; end   // READ or WRITE with auto-precharge
+        if (at4 && k_l != 2'd2) begin cas_n <= 1'b0; we_n <= (k_l == 2'd1 || k_l == 2'd3) ? 1'b0 : 1'b1; end   // READ or WRITE with auto-precharge
         if (jc == 4'd9 && k_l == 2'd0) begin rdata <= dq_r; rvalid <= 1'b1; end
       end
       if (gap_clr) gap_max <= 16'd0;

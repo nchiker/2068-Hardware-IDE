@@ -15,7 +15,7 @@ module w_engine (input clk, input si, output so);
   wire ans_clr, ans_we; wire [39:0] ans;
   wire mode_wr, cpu_hit, e2start; wire [2:0] e2mode; wire e2drawn;
   scld2_engine u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit),
-    .mode(e2mode), .drawn(e2drawn), .mode_wr(mode_wr), .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
+    .mode(e2mode), .drawn(e2drawn), .set_o(), .mode_wr(mode_wr), .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata), .busy(busy), .run(run), .start(e2start), .slot_v());
   wire cpu_hit_o = cpu_hit, mode_wr_o = mode_wr;
   wire [NO-1:0] o = {cpu_hit_o, mode_wr_o, cpu_ack, cpu_wait, cpu_rdata, m_req, m_we, m_addr, m_be, m_wdata, r_addr, r_re, r_we, r_d, c_addr, busy, run};

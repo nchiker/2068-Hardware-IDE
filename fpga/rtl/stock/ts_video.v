@@ -14,13 +14,15 @@ module ts_video (
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  [7:0] ff, input [2:0] border,
   output [13:0] vid_addr, input [7:0] vid_q,
-  output reg pix_valid, output reg [8:0] pix_line, output reg [9:0] pix_col, output reg [3:0] pix_c
+  output reg pix_valid, output reg [8:0] pix_line, output reg [9:0] pix_col, output reg [3:0] pix_c,
+  output flash                                       // the FLASH phase (SCLD 2 pictures, R1)
 `ifdef TRACE_BENCH
   , input pl_en, input [7:0] pl_frames
 `endif
 );
   localparam [13:0] FILE1 = 14'h2000, ATTR = 14'h1800;
   reg [7:0] frames;                                  // the frame count, +1 at the end of each frame (FLASH is bit 4); the first tick after reset is the last of a frame
+  assign flash = frames[4];
   wire last_tick = (ph == 3'd7) && (lt == 8'd223) && (line == 9'd261);
   always @(posedge clk) begin
     if (rst) frames <= 8'hFF;

@@ -19,7 +19,8 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const ORG = 0x8000, TABLE = 0xC000, RESULTS = 0xF000, DONE = 0xFFF0, DMA_SRC = 0xA000, DMA_DST = 0xB000, DMA_LEN = 1000, DMA_GOES = 12;
 
 // op codes of the table
-const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, END = 0;
+const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, END = 0;
+export const MARK = 0xEFF0;                    // R1: a program's step number, for the reference (which pictures to take)
 const SOURCE = `
         org ${ORG}
         di
@@ -30,21 +31,28 @@ next:   ld a,(hl)
         or a
         jp z,done
         dec a
-        jr z,opw
+        jp z,opw
         dec a
-        jr z,opr
+        jp z,opr
         dec a
-        jr z,opwait
+        jp z,opwait
         dec a
-        jr z,opdelay
+        jp z,opdelay
         dec a
-        jr z,opjump
+        jp z,opjump
         dec a
-        jr z,oppoke
+        jp z,oppoke
         dec a
-        jr z,oppeek
+        jp z,oppeek
         dec a
-        jr z,opdrop
+        jp z,opdrop
+        dec a
+        jp z,opgo
+        dec a
+        jp z,opframes
+        dec a
+        jp z,opline
+        jp opfill
 opgo:   ld c,(hl)               ; start the DMA (\$F1 = 1) and read (addr) with the very next instruction
         inc hl
         ld b,(hl)
@@ -56,36 +64,77 @@ opgo:   ld c,(hl)               ; start the DMA (\$F1 = 1) and read (addr) with 
         ld a,(bc)
         ld (de),a
         inc de
-        jr next
+        jp next
+opframes: ld b,(hl)             ; wait until the frame counter (register \$65) has moved on b frames
+        inc hl
+        ld a,\$65
+        out (\$27),a
+fr1:    in a,(\$2F)
+        ld c,a
+fr2:    in a,(\$2F)
+        cp c
+        jr z,fr2
+        djnz fr1
+        jp next
+opline: ld c,(hl)               ; wait for video line c (register \$66, the low byte)
+        inc hl
+        ld a,\$66
+        out (\$27),a
+ln1:    in a,(\$2F)
+        cp c
+        jr nz,ln1
+        jp next
+opfill: ld a,(hl)               ; register, count (2 bytes), first value, step: count writes of first, first + step, ...
+        inc hl
+        out (\$27),a
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+fi1:    out (\$2F),a
+        add a,e
+        ld d,a
+        dec bc
+        ld a,b
+        or c
+        ld a,d
+        jr nz,fi1
+        pop de
+        jp next
 opdrop: ld a,(hl)
         inc hl
         out (\$27),a
         in a,(\$2F)
-        jr next
+        jp next
 opw:    ld a,(hl)
         inc hl
         out (\$27),a
         ld a,(hl)
         inc hl
         out (\$2F),a
-        jr next
+        jp next
 opr:    ld a,(hl)
         inc hl
         out (\$27),a
         in a,(\$2F)
         ld (de),a
         inc de
-        jr next
+        jp next
 opwait: ld a,\$52
         out (\$27),a
 busy:   in a,(\$2F)
         and \$80
         jr nz,busy
-        jr next
+        jp next
 opdelay: ld b,(hl)
         inc hl
 dl:     djnz dl
-        jr next
+        jp next
 opjump: ld a,(hl)
         inc hl
         ld h,(hl)
@@ -98,7 +147,7 @@ oppoke: ld c,(hl)
         ld a,(hl)
         inc hl
         ld (bc),a
-        jr next
+        jp next
 oppeek: ld c,(hl)
         inc hl
         ld b,(hl)
@@ -106,7 +155,7 @@ oppeek: ld c,(hl)
         ld a,(bc)
         ld (de),a
         inc de
-        jr next
+        jp next
 done:   ld a,\$A5
         ld (${DONE}),a
 stop:   jr stop
@@ -135,6 +184,9 @@ function list() {
     poke: (a, v) => { t.push(POKE, a & 255, a >> 8, v & 255); },
     peek: (a) => { t.push(PEEK, a & 255, a >> 8); },
     goRead: (a) => { t.push(GOREAD, a & 255, a >> 8); },
+    frames: (n) => { t.push(FRAMES, n & 255); },
+    line: (n) => { t.push(LINE, n & 255); },
+    fill: (r, count, first, step) => { t.push(FILL, r, count & 255, count >> 8, first & 255, step & 255); },
     // the builder's accesses (engine-seq.mjs): a command waits until the engine is free (unless noWait), a mode write waits for the record clear (SC5); reads of $52 are not kept (they hold the busy bit: SC4)
     items: (items, { noWait = false } = {}) => {
       for (const it of items) {
@@ -230,7 +282,97 @@ function speedProgram({ mode, setting }) {
   return L.t;
 }
 
+// ---- R1 (SCLD 2 rest plan section 8): the second picture, the camera, FLASH. Video memory is filled with other bytes by the bench (--sc-fill) and by the reference, so both pictures hold something at once.
+// A step: the state is written, 2 frames pass, MARK gets the step's number and one more frame passes before the next step writes: the frame in which MARK is written is stable, and it is the reference's picture.
+const s16 = (v) => [v & 255, (v >> 8) & 255];
+function r1Steps(L) {
+  let k = 0;
+  return { step: (hold = 0) => { L.frames(2); L.poke(MARK, ++k); L.frames(hold || 1); if (hold) { L.poke(MARK, 0); L.frames(1); } } };
+}
+const view = (L, x, y) => { const [xl, xh] = s16(x), [yl, yh] = s16(y); L.w(0x68, xl); L.w(0x69, xh); L.w(0x6A, yl); L.w(0x6B, yh); };
+export const CAMERA_VALUES = [0, 1, 7, -1, 175, 176, 177, 367, 368, 32767, -32768];
+// camera: x and y through the edge values in modes 1-4, one value pair a step (x and y from the list, shifted against each other)
+function cameraProgram(mode) {
+  const L = list(), s = r1Steps(L), v = CAMERA_VALUES;
+  L.w(VID.mode, mode); L.delay(60);
+  v.forEach((y, i) => { view(L, v[(i + 3) % v.length], y); s.step(); });
+  for (const r of [0x68, 0x69, 0x6A, 0x6B]) L.r(r);
+  return L.t;
+}
+// latch: $46 written at lines 38, 39 and 40, with "with flip" off and on, and offsets with "with flip" on and no new $46; the reference compares the frames in which the picture changes
+function latchProgram() {
+  const L = list();
+  L.w(VID.mode, 1); L.delay(60); L.frames(3); L.poke(MARK, 1);
+  let p = 0;
+  for (const flip of [0, 4]) {
+    L.w(0x64, flip);
+    for (const line of [38, 39, 40, 100, 37]) { L.frames(1); L.line(line); L.w(0x46, p ^= 1); L.r(0x46); L.frames(3); }
+  }
+  // "with flip": the offsets wait for a frame that also shows a new picture
+  L.w(0x64, 4); view(L, 16, 24); L.frames(3); L.w(0x46, p ^= 1); L.frames(3); view(L, 40, 3); L.frames(3); L.w(0x64, 0); L.frames(3);
+  L.w(0x64, 3); L.r(0x64); L.frames(2); L.r(0x64);               // "go" clears itself at the latch
+  L.poke(MARK, 2); L.frames(2);
+  return L.t;
+}
+// flash: records with FLASH on some cells, both phases, 16 and 256 colours, with an offset, on both pictures
+function flashProgram() {
+  const L = list(), s = r1Steps(L);
+  for (const mode of [1, 2, 4, 3]) {
+    L.w(VID.mode, mode); L.delay(60);
+    const cells = mode >= 3 ? 1536 : 768;
+    for (const p of [0, 1]) { L.w(0x47, p); L.w(0x5B, 0); L.fill(0x5C, 3 * cells, p * 5 + 1, mode === 1 || mode === 3 ? 27 : 89); }
+    L.w(0x46, 0); view(L, 0, 0); s.step(34);
+    L.w(0x46, 1); view(L, 11, 13); s.step(34);
+  }
+  return L.t;
+}
+// records: $5B and $5C round the drawn picture's records on both pictures, the wrap at the mode's cells, a mode write clearing both; the other registers of R1 read back
+function recordsProgram() {
+  const L = list();
+  const rd = (n) => { for (let i = 0; i < n; i++) L.r(0x5C); };
+  for (const mode of [2, 4]) {
+    const cells = mode >= 3 ? 1536 : 768;
+    L.w(VID.mode, mode); L.delay(60);
+    for (const p of [0, 1]) { L.w(0x47, p); L.w(0x5B, 0); L.fill(0x5C, 90, p * 100 + 3, 7); }
+    for (const p of [0, 1]) { L.w(0x47, p); L.w(0x5B, 0); rd(48); }
+    // the wrap: past the last cell the next access is cell 0 again
+    L.w(0x47, 1); L.w(0x5B, 0); L.fill(0x5C, 3 * cells, 9, 11); L.fill(0x5C, 6, 200, 1); L.w(0x5B, 0); rd(12);
+    L.w(VID.mode, mode); L.delay(60);
+    for (const p of [0, 1]) { L.w(0x47, p); rd(9); }
+  }
+  L.w(VID.mode, 0); L.delay(60); L.w(0x5B, 0); L.fill(0x5C, 2304, 1, 3); L.fill(0x5C, 3, 77, 0); L.w(0x5B, 0); rd(6);
+  for (const set of [0, 1]) { L.w(VID.regset, set); L.r(0x5D); L.w(0x5D, 2 + set); L.r(0x5D); }
+  L.w(VID.regset, 0); L.r(0x5D); L.w(VID.regset, 1); L.r(0x5D); L.w(VID.regset, 0);
+  view(L, -300, 500); for (const r of [0x68, 0x69, 0x6A, 0x6B, 0x46, 0x47, 0x5B]) L.r(r);
+  L.w(VID.mode, 1); L.delay(60); for (const r of [0x68, 0x69, 0x6A, 0x6B, 0x46, 0x47, 0x5D, 0x64]) L.r(r);
+  return L.t;
+}
+// draw1: the engine draws on picture 1 (letters, boxes, a copy), a keyed copy and a copy from the other picture both ways, the records of picture 1 read back, then both pictures shown
+function draw1Program() {
+  const L = list(), b = builder();
+  const lo = (v) => v & 255, hi = (v) => (v >> 8) & 255;
+  const params = (x, y, w, h, tx = 0, ty = 0, p12 = 0, p14 = 0, p15 = 0) => { const p = new Array(16).fill(0), w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, tx); w16(10, ty); p[12] = p12; p[14] = p14; p[15] = p15; return p; };
+  const cmd = (n, p) => { b.params(0, p); b.command(n, {}); };
+  for (const mode of [2, 3]) {
+    b.setMode(mode); b.selWin(0); b.setDrawn(1);
+    for (let i = 0; i < 24; i++) { b.params(16, [...Array.from({ length: 8 }, (_, j) => (i * 29 + j * 71 + 3) & 255), i, 2 + (i & 3), 5, 2, i & 2]); b.command(10, {}); }
+    cmd(4, params(0, 40, 90, 30, 0, 0, 0, 0, 1)); cmd(5, params(0, 16, 120, 24, 40, 100));
+    b.setDrawn(0); cmd(4, params(8, 8, 64, 48, 0, 0, 0, 0, 1));
+    cmd(6, params(0, 16, 100, 40, 90, 120, 5, 0x81)); cmd(5, params(0, 40, 80, 32, 128, 60, 0, 0x81));
+    b.setDrawn(1); cmd(5, params(8, 8, 64, 48, 150, 130, 0, 0x80));
+    if (mode === 2) { L.items(b.items.splice(0)); L.wait(); L.w(0x47, 1); L.w(0x5B, 0); for (let i = 0; i < 240; i++) L.r(0x5C); }
+  }
+  L.items(b.items.splice(0)); L.wait();
+  L.w(0x47, 1); L.w(0x5B, 0); for (let i = 0; i < 240; i++) L.r(0x5C);
+  const s = r1Steps(L);
+  L.w(0x46, 1); s.step();
+  L.w(0x46, 0); s.step();
+  return L.t;
+}
+
 export const SC4_PROGRAMS = {
+  'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
+  'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
@@ -250,8 +392,8 @@ export function loadProgram(m, name, setState) {
 }
 // ---- C5: the demos themselves. Their code blocks are taken from their tapes and put where the tape would (LOAD "" CODE: $8000), with CHARS set and a return address into a stop; the SPACE presses of the
 // program's pauses are the scenario's inputs, the same frames on the bench and in the reference.
-export const DEMO_KEYS = { connect: [45], colours: [100, 160, 220] };           // the frames at which SPACE goes down (held 4 frames)
-export const DEMO_FRAMES = { connect: 200, colours: 240 };
+export const DEMO_KEYS = { connect: [45], colours: [100, 160, 220], flip: [70, 200, 290, 380, 450] };           // the frames at which SPACE goes down (held 4 frames)
+export const DEMO_FRAMES = { connect: 200, colours: 240, flip: 500 };
 export function demoCode(name) {
   const tap = new Uint8Array(readFileSync(ROOT + 'demos/scld2-' + name + '.tap'));
   const blocks = []; for (let i = 0; i < tap.length;) { const n = tap[i] | (tap[i + 1] << 8); blocks.push(tap.subarray(i + 2, i + 2 + n)); i += 2 + n; }

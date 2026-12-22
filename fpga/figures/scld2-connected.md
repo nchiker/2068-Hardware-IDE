@@ -41,6 +41,8 @@ C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 bloc
 |---|---|---|---|---|---|---|
 | **Release, TOP = 2 (badf74e)** | 11,512 | 5,092 | 7,637 (74%) | 36 | **0.608** / 0.211 | 0 / 0 |
 | **Debug, TOP = 2 (badf74e)** | 14,824 | 7,043 | 9,053 (87%) | 39 | **0.750** / 0.211 | 0 / 0 |
+| **R1: release** (second picture, camera, FLASH; one build) | 11,870 | 5,305 | 7,854 (76%) | 39 | **0.734** / 0.318 | 0 / 0 |
+| **R1: debug**: under the 0.3 ns rule, see "R1" | 14,978 | 7,256 | 8,964 (87%) | 42 | **0.020** / 0.213 | 0 / 0 |
 | Before the change (606fad6): release, TOP = 2 | 11,474 | 5,092 | 7,595 (73%) | 36 | 0.132 / 0.076 | 0 / 0 |
 | Before the change: debug, TOP = 2 | 14,759 | 7,043 | 9,036 (87%) | 39 | 0.042 / 0.074 | 0 / 0 |
 | Before the change: release, TOP = 1 (measured only) | 11,400 | 5,072 | 7,539 (73%) | 36 | 0.479 / 0.074 | 0 / 0 |
@@ -74,10 +76,9 @@ Ours is TOP = 2 with the change, from Gowin's synthesis resource report (cells =
 | Tape player | 630 | 0 | 670 | 0 | none 0 / 0 | V |
 | Reset, menu button, clock check | 219 | 0 | 394 | 0 | in glue | V |
 | Test report and counters | 0 | 0 | 1713 | 1 | none 0 / 0 | V |
-| SCLD 2 engine with its front | 1932 | 3 | 1969 | 3 | none (copper 49) | V |
-| SCLD 2 registers, display, records, join, palette RAM | 496 | 6 | 503 | 6 | Layer 2 146 / 0, palettes 0 / 2 | V |
-| **Sum (synthesis)** | **11406** | **36** | **14663** | **39** | NextNano 14,185 / 36 | V |
-| Second picture, camera, FLASH | 100-200 | 3 | | | Layer 2 146 / 0, tilemap 220 / 0 | I, not built |
+| SCLD 2 engine with its front (R1 synthesis) | 1988 | 3 | 1992 | 3 | none (copper 49) | V |
+| SCLD 2 registers, display, records (two pictures), camera, join, palette RAM (R1) | 903 | 9 | 920 | 9 | Layer 2 146 / 0, tilemap 220 / 0, palettes 0 / 2 | V |
+| **Sum** (the other rows are C6's, the two SCLD 2 rows R1's) | **11869** | **39** | **15103** | **42** | NextNano 14,185 / 36 | V, mixed syntheses |
 | Sprites | 600-1,000 | 2 | | | sprites 2,213 / 13 | I, not built |
 | Faster memory, modes 5 and 6 | 300-500 | 0 | | | (whole controller 571 / 0) | I, not built |
 | Stock-screen link, screen doors | 360-850 | 0-1 | | | none alike | I, not built |
@@ -89,6 +90,19 @@ Ours is TOP = 2 with the change, from Gowin's synthesis resource report (cells =
 The planned rows are `fpga/NEXTNANO_GAP_REVIEW.md`'s estimates; `fpga/SCLD2_REST_PLAN.md` has the limits per part.
 
 Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), registers, display, records, join and palette 496 (494 alone, plus the join), tape 630 (659 in F9).
+
+## R1: the second picture, the camera, FLASH (2026-12-22)
+
+- **What it does:** two pictures (`$47` draws in one, `$46` shows one, latched at line 39), the camera (`$68-$6B`, latched the same way, with `$64` bit 2 "with flip"), the records of each cell through `$5B`/`$5C`, FLASH in 256 colours. Demo: `demos/scld2-flip.tap`.
+- **In the FPGA:** `scld2_motion.v` (the registers, the line-39 latch, one 16-bit subtractor that wraps the camera's y), a second set of cell records (3 block RAM), and in the display an offset added to x and y and a FLASH swap. **Outside:** nothing new; the second picture is the next 192K of the video memory already in the SDRAM.
+- **Cost:** release 11,512 to 11,870 cells (+358; the plan's estimate and line were 200), 36 to 39 block RAM (+3, as planned).
+- **Timing:** release worst setup slack 0.734 ns. **The debug build has 0.020 ns, under our 0.3 ns rule** (no violation). The path is the SDRAM engine's job counter `jc` to its address register `a` (`ts_sdram.v`, not changed by R0 or R1; one 4.5 ns route at 87% of the slices). Not resolved; the debug build has not been put on the board.
+- **Record RAM:** Gowin's true dual port has no read-before-write, and a separate read enable on the written port made Gowin ask for that mode, so port A reads on every clock that does not write.
+- **Bench (V):** `tests/fpga-scld2r1.mjs` (latch, camera, flash, records, draw1) equals `core/scld2.js` in results, video memory, palette and pictures on video memory filled with other bytes, and each planted fault is found; `tests/fpga-scld2m.mjs demo-flip` does the same for the demo.
+- **Open:** `fpga-scld2c-join` and `-jplant` fail to compile: `fpga/sim/scld2c/c2_bench.cpp` line 34 still reads the record arrays by their old names (`ram0`-`ram2`, now `ram00`-`ram02`).
+- **Speed:** a camera step or a flip takes effect at the next line 39 (12 picture changes in the same frames as the simulator, V). No separate speed program; `scld2-speed` has not been run again.
+- **Differences:** SC7 ends. SC10: `$5C` waits while the engine really runs; the simulator does it at once.
+- **Not measured:** any of R1 on a board or a monitor; a Pi 400 with this demo (not tried).
 
 ## What is in the FPGA, and what is outside (C8)
 - **In the FPGA:** the SCLD 2's registers (`$40-$7F` through the pair `$27/$2F`), palette (2 block RAM), display readout (1 line block RAM), cell records (3 block RAM), the drawing engine (3 block RAM of program), the join to the memory (`scld2_conn`), the SDRAM port's display and engine clients, and the doubler's palette path. Block counts are Gowin's (V); cells are in "By block" above.
