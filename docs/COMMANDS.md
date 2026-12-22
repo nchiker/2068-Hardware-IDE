@@ -144,6 +144,8 @@ tried on a Pi 400.
   Outside parts: none. Memory: bank 3's 300 bytes of code. Timing: the note is set a few instructions before it is used.
 
 ## Motion: two pictures, the camera, sprites (step F, built 2026-12-04) **[T `tests/scld2-pictures.mjs` 23, `tests/scld2-offset.mjs` 21, `tests/scld2-sprites.mjs` 50, `tests/motion-words.mjs` 79, `tests/motion.mjs` 11, `tests/manual-motion.mjs` 52 lines]**
+**On the FPGA (Tang Nano 20K, SCLD 2 rest R1):** the two pictures, the camera and FLASH are built (not sprites, and not the `*` words above, which need their banks). In the FPGA: six block RAMs of cell records, a latch at line 39 and a few small adders. Outside: the second 192K of the SDRAM's video memory. Compared with the simulator on the bench; on the board the demo `demos/scld2-flip.tap` runs with no late lines, its pictures not yet seen on a monitor. Figures: `fpga/figures/scld2-connected.md`. Not tried on a Pi 400.
+
 All but `*sprites` in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 1-6, else **J Invalid I/O device** (a number out of range is **B**). Syntax and examples: `manual/index.html`, "Motion".
 | Word | Does |
 |---|---|
