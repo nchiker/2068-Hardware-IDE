@@ -281,6 +281,7 @@ const TESTS = {
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
   'fpga-board-load': test([...ROM_HDL, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
+  'fpga-rom-rel': test(ROM_HDL, ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.
   'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin', 'fpga/rtl/board/ts_doors.v'], ['fit'], 'fpga-gw'),   // ts_doors.v: the door-address set-equality reads it by a built path (F8 end review E2)

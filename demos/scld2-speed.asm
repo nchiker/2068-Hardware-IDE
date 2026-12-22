@@ -1,4 +1,4 @@
-; scld2-speed: the speed test of the connected SCLD 2 (mode 4, 512 x 192 dots in 16 colours, 1x): 2,048 letters (command 10) and 32 boxes over the whole picture (command 4), each timed in frames by the chip's own
+; scld2-speed: the speed test of the connected SCLD 2 (mode 4, 512 x 192 dots in 256 colours, 1x): 2,048 letters (command 10) and 32 boxes over the whole picture (command 4), each timed in frames by the chip's own
 ; frame counter (register $65), then the two counts on the stock screen. Run it in the simulator and on the hardware and compare the frames: fewer is faster.  Written for TS2068 Hardware Lab (MIT).
 ; Build: node probes/build.mjs scld2-speed.   Needs the register pair switched on (Classic+* banks) and the SCLD 2.
 

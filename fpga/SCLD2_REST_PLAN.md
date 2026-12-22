@@ -72,7 +72,7 @@ Marks: **V** measured or read in the source; **C** computed from V; **E** estima
 - Impacted tests once: `node tests/run.mjs --all --jobs 2`. Never inside `out/.plant.lock`. No `--everything`.
 - Heavy runs: `systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=2G ...`. Gowin under `flock -w 7200 /home/charlie.day/Projects/2068-Hardware-IDE/out/.heavy.lock`. The board under `out/.board.lock`, RAM loads only (`openFPGALoader -b tangnano20k`), never flash. Never write an SD card.
 - 45 minutes with no commit, output change or running test means something is stuck: look at it.
-- **One Gowin build per part** (release, one stamp) for the table. Three stamps and medians at R2, R3 and RE only.
+- **One Gowin build per part** (release, one stamp) for the table. A release build ignores the stamp (F-165), so it is built once and must pass by itself, at R2, R3 and RE too.
 - Commit own paths only, never `git commit -a`. Then `git fetch origin; git rebase origin/main; git push origin HEAD:main`. End messages with `Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>`.
 - `core/` and `site/` are not changed by this plan. Every difference is a numbered note (section 13).
 - Do not edit `docs/STATUS.md`: give the line to the orchestrator. Add decisions to `fpga/DECISIONS.md` as F-170 onward (section 14).
@@ -101,15 +101,15 @@ Baseline: `fpga/NEXTNANO_GAP_REVIEW.md`. **C6's measured release build replaces 
 
 | After | Limit, cells | Limit, block RAM | Running cells | Running block RAM |
 |---|---|---|---|---|
-| First stage, release | | | 12,300 (C/E) | 36 (C) |
-| R1 | +200 | +3 | 12,500 | 39 |
-| RS | +100 | +1 -12 | 12,600 | 28 |
-| R2 | +850 | +5 | 13,450 | 33 |
-| R3, with DMA to video | +360 | +1 | 13,810 | 34 |
-| R4 | +600 | +1 | 14,410 | 35 |
-| R5 | +250 | 0 | 14,660 | 35 |
+| First stage, release (C6, measured) | | | **11,512 (V)** | **36 (V)** |
+| R1 | +200 | +3 | 11,712 | 39 |
+| RS | +100 | +1 -12 | 11,812 | 28 |
+| R2 | +850 | +5 | 12,662 | 33 |
+| R3, with DMA to video | +360 | +1 | 13,022 | 34 |
+| R4 | +600 | +1 | 13,622 | 35 |
+| R5 | +250 | 0 | 13,872 | 35 |
 
-All running figures are E: they are limits added up, not results. NextNano placed 14,363 cells (V) and our trial 14,544 (V), so the end is slightly past anything placed so far. R2 uses 3 blocks more than the review suggested, to save cells, because RS frees 12. The second AY with new keys (500) and the storage door (300, 1 block) come later and are not in this total.
+All running figures are E: they are limits added up, not results. NextNano placed 14,363 cells (V) and our trial 14,544 (V); the end, about 13,870, is a little under both, and is still not a claim that it fits (end review, 2026-12-22). R2 uses 3 blocks more than the review suggested, to save cells, because RS frees 12. The second AY with new keys (500) and the storage door (300, 1 block) come later and are not in this total.
 
 **One table, updated by every build:** `fpga/figures/scld2-connected.md`, section "The finished machine". One row a block: ours in cells and block RAM, NextNano's nearest block, V or E. Start from the review's table.
 
@@ -128,6 +128,8 @@ A line has 224 T-states. CPU reads are at least 3 T-states apart, so at most 75 
 
 - Mode 4 with sprites needs 128 + 64 + 11 = 203, over 149. **R2 adds a second slot at clock 18** (F-173). It goes at 18, ends at 30 and is used only when the engine is idle then. Exactly the T-states that lost clock 10 have it, so there is one slot in every T-state: 224.
 - Mode 6 with sprites needs 384 words, over 224. **R3 adds bursts of up to 4 words** (F-176) at the clock-10 slot only: 15 clocks, over at 25, before a write at 30. That is 64 display bursts + 32 sprite bursts + 11 refresh = 107 of 149. The engine keeps 42 slots at clock 10 and 75 at clock 18: 117 words a line worst case (C).
+
+R3's burst length and column count must not enter `row0` or `col0` (F-165 (7)). The worst path after C6 is the refresh timer into the job kind (0.608 ns in release): R2's second slot and R3's burst kind both land near it, so look at that path first. For SC4, R3 measures a held box and a polled box separately (F-166).
 
 Slot order from R2 on: **refresh, tape, sprites, display, engine.** Sprites come first because a sprite row must still be composed after it arrives. All of this is at 1x only; above 1x nothing changes. CPU and DMA positions do not move, so stock timing cannot change; `fpga-stock-*` and `fpga-board-memmix` prove it.
 
@@ -344,7 +346,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 - `load`: mode 4, 16 sprites on each line of a band, CPU loop reading SDRAM every 3 T-states, engine copying. Late lines 0. Print the engine's slots a line.
 - Plants: `PLANT_SLOT18` (no second slot: late lines), `PLANT_ORDER` (highest on top), `PLANT_17`, `PLANT_NOCLEAR` (buffer not cleared), `PLANT_TOUCHHID` (hidden pixel touches the picture), `PLANT_GOSTICK` (go does not clear).
 
-**Commits:** (1) second slot and sprite user; (2) records, `$60-$64`, copy; (3) scanner, fetch, composer alone; (4) mixer joined; (5) touches and `$83`; (6) `$84`; (7) three stamps, table, demo, note. Then the mid review.
+**Commits:** (1) second slot and sprite user; (2) records, `$60-$64`, copy; (3) scanner, fetch, composer alone; (4) mixer joined; (5) touches and `$83`; (6) `$84`; (7) one release build, table, demo, note. Then the mid review.
 
 **Demo:** `demos/scld2-sprites.asm`: 64 sprites in four bands move over a picture. A caption names each step: placed, mirrored, in front and behind, touching (the pair turns colour), more than 16 on a line. It also prints the speed test: frames for 64 records written and shown.
 
@@ -378,7 +380,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 - `dmavid`: place 2 as source and target, errors at the end, engine busy.
 - Plants: `PLANT_BURSTCOL`, `PLANT_ODDEVEN`, `PLANT_BURST18` (burst at clock 18 meets a write), `PLANT_AREA176`, `PLANT_DMAFREE`.
 
-**Commits:** (1) burst in the controller and port; (2) display and sprites on bursts; (3) doubler with two lines; (4) modes 5 and 6; (5) three stamps, table, demo, note; (6) DMA place 2.
+**Commits:** (1) burst in the controller and port; (2) display and sprites on bursts; (3) doubler with two lines; (4) modes 5 and 6; (5) one release build, table, demo, note; (6) DMA place 2.
 
 **Demo:** `demos/scld2-modes.tap` (exists; shows modes 3-6, SPACE for the next). Its picture in each mode must equal the lab's. If it does not explain itself on screen, add a caption line to each step.
 
@@ -456,13 +458,13 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 
 ### 12.3 RE: the finished machine, and where the stock ROM ends up
 
-1. Three stamps of the **release** build with `--rom card`. Record medians in the table. These are the figures for "does it fit".
+1. One **release** build with `--rom card` (F-165). Record it in the table; its block RAM count is the one step 3 uses. These are the figures for "does it fit".
 2. One stamp of the debug build. If it does not place, say so; it does not stop anything. Use `--lean-report` for board tests then.
 3. **Decide the ROM's home, once, from step 1's block RAM count:**
 
-| Blocks used with `--rom card` (median) | Do |
+| Blocks used with `--rom card` | Do |
 |---|---|
-| 33 or fewer | Build three stamps with `--rom bram`. If they place with slack of 0.3 ns or more and no hold violation, make `bram` the default: the machine starts without a card again. If not, keep `card` |
+| 33 or fewer | Build once with `--rom bram`. If they place with slack of 0.3 ns or more and no hold violation, make `bram` the default: the machine starts without a card again. If not, keep `card` |
 | 34 or more | Keep `card` |
 
    33 + 12 = 45, which leaves one block for the planned storage door. **The estimate is 35, two too many**, so expect the ROM to stay on the card. Two blocks can be won back in R2 without losing a feature: shadow and live records in one block (a 512-clock copy), and touches in RAM16 (about 60 cells more, E). Do that only if cells are clearly spare: under 14,000 placed. Otherwise leave it and tell the owner.
@@ -517,7 +519,7 @@ The builder takes the default and does not wait.
 ## 16. Not known
 
 - Every cell figure marked E. The engine's estimates were too low three times (F-136); expect R4 to be the next.
-- Whether 14,660 cells place and meet timing. Nothing that large has been placed.
+- Whether about 13,870 cells place and meet timing. Nothing that large has been placed.
 - The clk_sd slack after the second slot and the bursts.
 - Real engine speed with display and sprites running (SC4), until `load` and `load56` print it.
 - Start time from a real card, and how real cards behave with these files.

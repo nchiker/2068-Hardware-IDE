@@ -1,4 +1,4 @@
-// F7 (fpga/F7_BRIEF.md): ROM sets. One file, one part a unit: node tests/fpga-rom.mjs <spi | boot | map | load | card | leap> (a part is added when it is built). Exit 77 when a needed tool is missing.
+// F7 (fpga/F7_BRIEF.md): ROM sets. One file, one part a unit: node tests/fpga-rom.mjs <spi | boot | map | load | card | leap | rel> (a part is added when it is built). Exit 77 when a needed tool is missing.
 //
 // map (Verilator, F7 part 3): the boot-mode map, the latch, the hand-over and the write guard of ts_romctl, ts_bootrom, ts_board_mem and ts_sdram_port; see the comment at the part.
 //
@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card'];
+const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -466,6 +466,37 @@ if (part === 'leap') {
     if (r) { if (exitCodeOf(r) !== 0) fail('300 frames from the hand-over do not match the JS leap-v2 machine:\n' + r.text.split('\n').slice(0, 30).join('\n')); else console.log('300 frames from the hand-over equal the JS machine with the leap-v2 ROMs: ' + (r.text.split('\n').find((x) => x.startsWith('MATCH')) ?? r.text.split('\n')[0]).slice(0, 190)); }
   }
   console.log('leap ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'rel') {
+  // rel (SCLD 2 rest plan R0): the SD loader in the release build's form (ts_romctl with LOADER_SERIAL = 0, so no image over the serial pin): the real boot.bin on a card with CLASSICX (card C2), key 2 held from reset
+  // (menu row 2 = CLASSICX, needs COMMANDS). After the hand-over: RUN from the SD card, 5 banks, bank 2 pages 8 up equal to roms/commands.bin, HOME and EXROM from block RAM; then 5 frames of the trace equal the JS stock machine.
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { missingTools, makeCard, CARD_DIR } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs'), { makeRoms } = await import('../fpga/build/roms.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  makeRoms(); buildBoot(); makeCard('C2');
+  const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
+  const mach = await buildBoardMachine({ ram: 'sdram', bootRun: true, loaderSerial: false });
+  const js = traceCached('boot', 5, { stops: 'after' }), hdl = RUN + 'rel5', b2f = RUN + 'rel5.b2';
+  const b = spawnSync(mach.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--boot-card', CARD_DIR + 'C2.img', '--boot-key', '16', '--b2-out', b2f], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (b.status !== 0) fail('the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
+  else {
+    const l = b.stdout.split('\n').find((x) => x.startsWith('BOOTRUN ')) ?? '', o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
+    const bad = []; if (!l) bad.push('no BOOTRUN line'); else {
+      for (const k of ['fetch_pc', 'f4', 'ff', 'border', 'regs_bad']) if (o[k] !== '0') bad.push(k + ' ' + o[k]);
+      if (o.state !== '1' || o.home_sd !== '0' || o.ex_sd !== '0' || o.banks !== '5' || o.src !== '1') bad.push('map: state ' + o.state + ' home_sd ' + o.home_sd + ' ex_sd ' + o.ex_sd + ' banks ' + o.banks + ' src ' + o.src + ' (want RUN, 0, 0, 5, SD)');
+    }
+    const g = readFileSync(b2f), cmd = readFileSync(ROOT + 'roms/commands.bin');
+    if (Buffer.compare(g.subarray(0x10000, 0x10000 + cmd.length), cmd) !== 0) bad.push('bank 2 at $10000 differs from roms/commands.bin');
+    if (bad.length) fail('release card boot: ' + bad.join('; ')); else console.log('release card boot (LOADER_SERIAL 0, card C2, key 2): hand-over, ' + o.blocks + ' SD blocks read, bank 2 holds commands.bin, RUN, 5 banks, src SD');
+    let r = null; try { r = compare(js.prefix, hdl); } catch (e) { fail('the compare could not run: ' + e.message); }
+    if (r) { if (exitCodeOf(r) !== 0) fail('5 frames from the hand-over do not match the JS machine:\n' + r.text.split('\n').slice(0, 30).join('\n')); else console.log('5 frames from the hand-over equal the JS stock machine'); }
+  }
+  console.log('rel ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
 if (part === 'card') {

@@ -48,17 +48,17 @@ export function boardMachineSource(video = false, bootRun = false, scld2 = false
   return s;
 }
 
-export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', top = 2, scld2 = false, log = () => {} } = {}) {   // scld2: connected stage C4, the SCLD 2 joined (define SCLD2_SIM; needs node fpga/ucasm.mjs first)   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
+export async function buildBoardMachine({ ram = 'sdram', video = false, hdmi = false, bootRun = false, plant = '', top = 2, scld2 = false, loaderSerial = true, log = () => {} } = {}) {   // scld2: connected stage C4, the SCLD 2 joined (define SCLD2_SIM; needs node fpga/ucasm.mjs first)   // plant: one Verilog define of F8's planted faults (PLANT_GW_*), bench only
   if (hdmi) video = true;                      // the HDMI bench is the video bench with ts_doubler's HDMI = 1 and a bench sample source (F6 part 2)
   const { verilog } = await buildBench({ log });
-  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : '') + (top !== 2 ? '-top' + top : '') + (scld2 ? '-scld2' : ''), dir = BOARD_OUT + name + '/';
+  const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase() : '') + (top !== 2 ? '-top' + top : '') + (scld2 ? '-scld2' : '') + (loaderSerial ? '' : '-rel'), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
   const cpp = dir + 'bench.cpp', src = boardMachineSource(video, bootRun, scld2);
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
   const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', ...(bootRun ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v', ...(scld2 ? list('fpga/rtl/scld2/') : [])];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/machine/machine_bench.cpp', ...(video ? [ROOT + 'fpga/sim/board/video_bench.cpp'] : []), ...(bootRun ? [ROOT + 'fpga/sim/spi/sd_card_model.h', ROOT + 'out/fpga/boot/boot0.hex'] : [])];
-  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : []), ...(scld2 ? ['SCLD2_SIM'] : [])], args: ['-Wno-WIDTH', ...(top !== 2 ? ['-GTOP=' + top] : []), ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
+  return buildBoardBench({ name, top: 'board_machine_top', prefix: 'Vmachine', files, cpp, defines: [...(plant ? [plant] : []), ...(bootRun ? ['BOOT_RUN'] : []), 'TRACE_BENCH', 'BOARD_BENCH', ...(ram === 'bram' || video ? ['RAM_BRAM'] : []), ...(video ? ['BOARD_VIDEO'] : []), ...(hdmi ? ['BOARD_HDMI'] : []), ...(scld2 ? ['SCLD2_SIM'] : [])], args: ['-Wno-WIDTH', ...(loaderSerial ? [] : ['-GLOADER_SERIAL=0']), ...(top !== 2 ? ['-GTOP=' + top] : []), ...(bootRun ? [0, 1, 2].map((k) => '-GBOOT_F' + k + '="out/fpga/boot/boot' + k + '.hex"') : [])], extra }, { log });
 }
 
 // Connected stage C4: with the SCLD 2 joined, the bench prints at the end of a run every span of the engine running (SCRUN start-tick ticks), the late lines, and with --sc-dump FILE writes video memory (512K) and the palette
@@ -129,7 +129,7 @@ function bootRunPatch(s) {
     printf("BOOTRUN hand=%ld first_fetch=%ld hand_T=%ld first_T=%ld st_hand=%d fetch_pc=%d f4=%d ff=%d border=%d regs_bad=%u names=%s state=%d src=%d banks=%d home_sd=%d ex_sd=%d blocks=%d\\n", hand, ffetch, hand < 0 ? -1 : hand / 8, ffetch < 0 ? -1 : ffetch / 8, st_hand, ff_pc, ff_f4, ff_ff, ff_border, regs_bad, bad_names.empty() ? "-" : bad_names.c_str(),
       (int)top->rc_st, (int)top->rc_src, (int)top->rc_banks, (int)top->rc_home_sd, (int)top->rc_ex_sd, card.block_reads);
     fflush(stdout);
-    if (!b2Out.empty()) { FILE* f = fopen(b2Out.c_str(), "wb"); if (f) { for (int a = 0; a < 0x10000; a++) { top->b2_addr = a; top->eval(); fputc(top->b2_q, f); } fclose(f); } }
+    if (!b2Out.empty()) { FILE* f = fopen(b2Out.c_str(), "wb"); if (f) { for (int a = 0; a < 0x1A000; a++) { top->b2_addr = a; top->eval(); fputc(top->b2_q, f); } fclose(f); } }
     if (ffetch < 0) { fprintf(stderr, "boot run: no hand-over within %ld clocks\\n", bootMax); return 3; }
     top->keys_n = 0xFFFFFFFFFFULL;
   }

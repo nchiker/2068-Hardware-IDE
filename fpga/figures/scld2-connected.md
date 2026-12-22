@@ -118,15 +118,15 @@ Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), 
 | 2,048 letters (command 10) | 19 frames | 18 frames | about 6,500 letters a second |
 | 32 full boxes of 98,304 bytes (command 4) | 26 frames | 8 frames | about 74 boxes a second |
 
-The letters are limited by the Z80 feeding them; the boxes by the engine's memory clocks (SC4; the engine bench puts mode 4 fills at 2.32 times the simulator's pace). The simulator figure is `core/scld2.js` on the test fit `scld2Machine`.
+The letters are limited by the Z80 feeding them; the boxes by the engine's memory clocks (SC4). One non-CPU memory job is started in a T-state (`ts_sdram_port.v`), and in this program the CPU is held by the SCLD 2's wait nearly all the time, so its memory positions stood empty: on the connected bench one held full box took 330,310 clocks, 3.33 times the simulator's pace. **F-166** (rest plan R0) gives the engine those clocks during the wait: 98,892 clocks on the bench in the end review's trial, against the pace of 99,090, and 32 boxes in 8 frames. The figures in the table above are from the board before F-166; a program that polls `$52` is not held and keeps the old rate. The simulator figure is `core/scld2.js` on the test fit `scld2Machine`.
 
 ## Known differences from the simulator
 SC1-SC9, SC17 and SC18 as listed in `SCLD2_CONNECT_BRIEF.md` section 8. In short: a wait ends on a T-state (SC1); SCLD 2 modes run at 1x (SC2); memory read while the engine works shows partial work (SC3); the engine is slower than the pace (SC4); a mode write's record clear takes 3,072 clocks (SC5); no DMA to video memory (SC6); `$47` = 1 records land on picture 0's (SC7); in modes 1-4 a DMA may hold the processor longer (SC8); the first line after a mode write may show the old line (SC9); video memory is not cleared at power-on (SC17); `$08` reads 0 in an SCLD 2 mode (SC18). Also: no video ROM, so words that need the stock-screen link (`PAPER 16` and up in a video mode) stop with an error.
 
-**Open note:** typed BASIC reading the pair (`PRINT IN 39;" ";IN 47` after `OUT 39,64`) gives 64 and 2 on the board, as documented; the composed test reference `scld2Machine` gave the two the other way round. Not investigated; the unit tests read the registers from machine code.
+**Typed test (end review, finding 2):** the pair reads 64 and 2 in the simulator too, once the machine has booted first; the builder's scratch scripts typed at power-on, before BASIC was ready, and lost the first keys. Not a fault of the machine. A typed test in the simulator boots first (`tests/lib.mjs` `bootedMachine`, or 200 frames or more).
 
 ## Owner's check of the release build (by hand, not done)
-Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b tangnano20k`, never flash), then the steps in `SCLD2_CONNECT_MID_REVIEW.md` "Checking the release build on the board", with **line 10 replaced** by `10 OUT 39,64: LET v=IN 47: PRINT v: PAUSE 100` (the review's `PRINT IN 47` did not print 2 in the simulator). The program with that line ran in the simulator and on the debug build (prints 2, mode 1 picture, a key returns).
+Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b tangnano20k`, never flash), then the steps in `SCLD2_CONNECT_MID_REVIEW.md` "Checking the release build on the board". The program with line 10 as `10 OUT 39,64: LET v=IN 47: PRINT v: PAUSE 100` ran in the simulator and on the debug build (prints 2, mode 1 picture, a key returns); either form of line 10 works.
 
 ## Three forms
 Simulator: all of the SCLD 2 (unchanged by this stage). Pi 400: runs the simulator; not tried on a Pi 400 with these demos. FPGA: this stage, on the Tang Nano 20K as above.
