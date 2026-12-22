@@ -1304,3 +1304,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - C6 (badf74e, 3d5f14f): passes at 4x with F-165's change; release 0.608 ns, debug 0.750 ns, 0 violations; 11,512 cells, 7,637 slices, 36 block RAM (release).
 - C7 (efc4142): debug build checked on the board; CRC F665 and video memory equal the simulator, 0 late lines; dma.tap stops at PAPER 16 (no video ROM); monitor, sound, keys and release build not checked. Open: 32 full boxes take 26 frames on the board, 8 in the simulator.
 - C8 (efc4142): figures, FPGA note, speed test and docs written; end review next.
+- Connected SCLD 2 stage closed (end review, fpga/SCLD2_CONNECT_END_REVIEW.md): no blocker. Box gap is the one-memory-job-per-T-state rule (fix F-166 goes into R0); IN 39/IN 47 was a test script fault. Release SD loader never simulated (R0). R0 and R1 next.
