@@ -8,12 +8,19 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 | # | Date | Change | State | What LeapNext must do | Told / answer |
 |---|---|---|---|---|---|
 | 1 | 2026-12-22 | **SCLD 2 modes run at 2x and 4x, later 8x** (SC2 ends). 1x is unchanged | planned (F-181, steps W1-W3) | nothing to make it work. See 2 | see the log below |
-| 2 | 2026-12-22 | **Above 1x the CPU may wait for memory** (SC19): same results, but time is no longer exactly the lab's. Expected 3.9-4.0x at 4x and 6.6-7.2x at 8x on LeapNext's own benchmarks (simulated, not built) | planned | **do not time anything by counting instructions above 1x.** Use the frame interrupt, or `$08` = 0 for the moment as `CBEEP` does. Report any place that does | |
+| 2 | 2026-12-22 | **Above 1x the CPU may wait for memory** (SC19): same results, but time is no longer exactly the lab's. Expected 3.9-4.0x at 4x and 6.6-7.2x at 8x on LeapNext's own benchmarks (simulated, not built) | planned | **do not time anything by counting instructions above 1x.** Use the frame interrupt, or `$08` = 0 for the moment as `CBEEP` does. Report any place that does | **no change needed** (2026-12-22, source read only): waits count frames, `CBEEP` sets `$08` to 0. One wait counts looks, see the storage notes below |
 | 3 | 2026-12-22 | **`$08` reads the wanted speed in SCLD 2 modes too** (0 only while a tape plays), as in the lab. SC18 ends | planned (W1) | the SC18 fix may stay. `SPEED()` then agrees with `SPEED n` | |
-| 4 | 2026-12-22 | **`$09` can read 3 (8x)** once W3 is built and the card's `SPEED.TXT` says 8 | planned (W3) | check that `MAXSPEED()` and the start-up handle 3. LeapNext's folder on the card needs a `SPEED.TXT` | |
+| 4 | 2026-12-22 | **`$09` can read 3 (8x)** once W3 is built and the card's `SPEED.TXT` says 8 | planned (W3) | check that `MAXSPEED()` and the start-up handle 3. LeapNext's folder on the card needs a `SPEED.TXT` | **3 is handled** (source read only). Cold start and `NEW` set `$08` to the ceiling, so LeapNext would start at 8x |
 | 5 | 2026-12-22 | **Video memory reads by the CPU are never buffered,** so they gain less at 8x than ordinary memory | planned (W2) | prefer the engine or DMA for moving pictures | |
-| 6 | 2026-12-22 | **Storage `c:` is served by our own Z80 program from the board's SD slot,** no storage chip. Registers `$C0-$CF` keep their meaning | planned, not designed (F-182) | **answer needed:** does LeapNext do other work while a storage command runs, or does it always wait for it? With this design the machine may stop until the command ends | |
+| 6 | 2026-12-22 | **Storage `c:` is served by our own Z80 program from the board's SD slot,** no storage chip. Registers `$C0-$CF` keep their meaning | planned, not designed (F-182) | **answer needed:** does LeapNext do other work while a storage command runs, or does it always wait for it? With this design the machine may stop until the command ends | **answered**, see the storage notes below |
 | 7 | 2026-12-22 | SC17 stands: video memory is not cleared at power-on | on the board | done by LeapNext (shapes cleared at cold start) | |
 
+## Storage: what the design must respect (LeapNext, 2026-12-22, from its source, nothing run)
+- Explicit commands wait for completion. No interrupt handler touches storage.
+- **Writes are queued:** `FS_WRITE` returns after its last `OTIR` and the program goes on; `FS_BARRIER` or INFO collects the result later. Stopping the CPU until the write ends gives the same results.
+- **While the program is stopped, frames are not counted, BREAK is not seen and the 180-frame deadlines do not move.** The storage brief must say how long a stop can last and what happens to the frame count.
+- **`FS_WAITQ` counts 65,536 looks at BUSY,** not frames (abort, reset, closing handles): about 1.7 s at 1x and 0.23 s at 8x (LeapNext's estimate). If a command can show BUSY for that long, tell LeapNext.
+- `w:` and `n:` use the same `$27`/`$2F` pair with registers `$D0-$D8`.
+
 ## Messages sent
-- 2026-12-22: entries 1 to 7 and the storage question sent to the LeapNext session. No answer yet.
+- 2026-12-22: entries 1 to 7 and the storage question sent to the LeapNext session. Answered the same day (above).

@@ -16,7 +16,7 @@
 
 **Ask the owner only about:** buying hardware, dropping a feature, a change to what stock programs do at 1x, or a Fable review. Anything else goes to Opus.
 
-**LeapNext:** every SCLD 2 or system change goes into `docs/LEAPNEXT_CHANGES.md` in the same commit and to the LeapNext session (ListAgents, then SendMessage). Watch for its answer to item 6 (storage); the storage brief needs it.
+**LeapNext:** every SCLD 2 or system change goes into `docs/LEAPNEXT_CHANGES.md` in the same commit and to the LeapNext session (ListAgents, then SendMessage). Its answers of 2026-12-22 are in that file; the storage brief must follow its "Storage" section.
 
 **Where it stands:** SCLD 2 R1 done (5e3b347): release 1.663 ns, 11,942 cells, 39 block RAM; debug 1.497 ns, 15,164 cells, 42 block RAM. The debug build passed its board checks. Not done: nobody has looked at the flip demo on a monitor, the release build has not run on a board, no real SD card has been read by the board, nothing
 of this tried on a Pi 400.
