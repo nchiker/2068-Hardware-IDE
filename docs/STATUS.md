@@ -1327,3 +1327,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-22: `fpga/CARRIER_PINS.md`: the pin plan written for the carrier's designer.
 - 2026-12-22: owner: the boot menu counts down 6 seconds, not 3 (F-191); to be built after W1 is committed. The carrier's designer: boards expected in the second week of January; he checks the 3.3 V converter; Wi-Fi pins and who drives the Wi-Fi module to be agreed after the holidays (`fpga/PICO_BRIDGE.md`).
 - 2026-12-22: owner: plan the flip-pending bit, `FILL` and the scaled column for the lab after W1 (F-192). LeapNext asked for its rules and for other software that hardware could replace. Nothing designed or built.
+- 2026-12-22: `docs/LEAPNEXT_OFFLOADS.md` (new): LeapNext's software that hardware could do, from a read-only survey. Best after `FILL`: boxes and lines that recolour the cells they touch. Four more need only the DMA that exists. Not decided.
