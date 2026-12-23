@@ -162,9 +162,14 @@ All pins of the board: `PINS.md`.
 - **Wi-Fi:** may stay on 54 and 56: they only feed the Tang's onboard speaker amplifier, and our sound goes over HDMI. If it is moved: 74 and 77, not 75. **75, 76, 86 and 13 also go to the Tang's onboard BL616** (V, MiSTle FPGA-Companion `SPI.md`; NextNano uses them so); the Zero's GP10 is on 76, so such a bitstream must not run while the Zero drives it.
 - Never use a jack supply above 5 V: it feeds the Tang directly.
 
+**His second answer, 2026-12-22 (after the pin page):**
+- **U1:** he checks the fitted part and knows replacements at a parts shop that he trusts. What a replacement needs: the same three pins, 3.3 V, 1 A, and a **lowest input of 4.5 V or less at 3.3 V out**.
+- **Wi-Fi pins:** he has no preference; to be agreed after the holidays. Ours: stay on 54 and 56 (or 74 and 77).
+- **Wi-Fi logic:** he means to write a small core that drives the ESP. A serial port is all it needs (`fpga/rtl/ts_uart_tx.v`, `fpga/rtl/board/ts_uart_rx.v` are ours). How 2068 programs reach the network is fixed by `docs/NETWORK.md`; its FPGA side is not designed, and F-183 plans a Pico W for it. **To agree with him before either side builds it; until then his core is a test of the module.**
+- **When:** his boards come about the second week of January 2027. The carrier build must be ready by then.
+
 ### Still to ask the friend
-- The maker (or JLC part number) of U1.
-- Whether the Wi-Fi wires stay on 54 and 56 or were moved.
+- Which part U1 is in the end, and its measured 3.3 V.
 - Whether his latest firmware uses the native USB host stack (the `uf2` he sent looks like PIO USB), and the current source.
 
 His files are in `Pico/` (not committed: no license on his own code).
