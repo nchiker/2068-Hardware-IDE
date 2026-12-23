@@ -8,7 +8,9 @@
 
 **Next: the board at 4x with LeapNext** (owner at the monitor; the release build takes LeapNext from the SD card only, the debug build also over the PC's serial line), **then W2, then W3** (the 128-byte buffer; 8x). Then F-185's order. No owner answer is needed to start W2. The one-tick margin of a DMA's last display byte after the hold (`fpga/W1_CODE_REVIEW.md`, fix 2) must be checked again for 8x.
 
-**Beside it:** the carrier board's own build (`fpga/PICO_BRIDGE.md`, carrier section), ready before the second week of January. The drawing commands (`docs/SCLD2_DRAWING_BRIEF.md`, F-193 to F-202, all agreed by the owner) are being built in the lab, parts L1 to L5, in a worktree of their own.
+**Board session builds:** debug `out/fpga/build/ts/impl/pnr/ts.fs` (0.146 ns: a strange result there is repeated on the release build before anyone looks for a fault), release as above. W2 was started on 2026-12-23 in the main folder, before the board session: if the session finds a fault in W1, that comes first.
+
+**Done beside it:** the carrier board's own build and firmware (`fpga/PICO_BRIDGE.md`, carrier section), not tried. The drawing commands (`docs/SCLD2_DRAWING_BRIEF.md`, F-193 to F-202, all agreed by the owner) are being built in the lab, parts L1 to L5, in a worktree of their own.
 
 **Who does what**
 | Role | Model | Does |
