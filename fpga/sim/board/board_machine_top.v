@@ -28,7 +28,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max, output reg [31:0] pat_fq, output reg [31:0] pat_hits, output reg [31:0] pat_tag, output reg [31:0] dcap
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
-  , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early                  // W1: the waits checked against their jobs' go clocks, and the take strobes
+  , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
 `ifdef SCLD2_SIM
@@ -200,7 +200,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   wire bt_req = 1'b0;
 `endif
-  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .dma_go(dma_go), .mv_busy(mv_busy), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(bt_req), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
@@ -279,13 +279,28 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
         wk_pend <= 1'b0; wkr <= wkr + 32'd1; if (wk_wait) wkh <= wkh + 32'd1;
         if (g_rd <= rd_at || wk_over < 1 || (wk_wait && !wk_other && wk_over > 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: read posted at %0d, go %0d, taken %0d, held %0d, 4x %0d", rd_at, g_rd, sdn, wk_wait, wk_f4); end
       end
-      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff == 2'd2; rd_at <= sdn; end
+      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0 && !mem.port.hit) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff == 2'd2; rd_at <= sdn; end
       // writes
       if (mem.port.post && mem.port.wdef) begin post_at <= sdn; wk_def <= 1'b1; wkw <= wkw + 32'd1; if (sdn - g_wr < 5 || sdn - g_wr > 8) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the write before it went at %0d", sdn, g_wr); end end
       if (wk_def && u_m.u_contend.tick && u_m.u_contend.cen) begin
         wk_def <= 1'b0;
         if (!u_m.u_contend.stopping || (u_m.u_contend.mstop && sdn - post_at != 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the CPU goes on at %0d", post_at, sdn); end
       end
+    end
+  end
+`endif
+  // W2 (MEMORY_WAIT_DESIGN.md 5): the stale check: every byte the read buffer gives is compared with the true memory byte. That is the chip model's byte, or the last write the port took if it is to this byte (it may
+  // not have reached the chip yet); a DMA's go, a reset and a boot port's write end that note (the DMA writes the chip itself, after any CPU write posted before its go).
+  reg [31:0] bfh = 32'd0, bfs = 32'd0; assign wk_hit = bfh; assign wk_stale = bfs;
+`ifndef RAM_BRAM
+  reg lw_v = 1'b0; reg [22:0] lw_a; reg [7:0] lw_d;
+  wire [20:0] bfw = {mem.port.lb, mem.port.la[20:2]};
+  wire [7:0] bft = (lw_v && lw_a == {mem.port.lb, mem.port.la}) ? lw_d : model.mem[bfw] >> (8 * mem.port.la[1:0]);
+  always @(posedge clk) begin
+    if (mrst || dma_go || mem.port.w2_wr) lw_v <= 1'b0; else if (mem.port.post) begin lw_v <= 1'b1; lw_a <= {mem.port.lb, mem.port.la}; lw_d <= ext_wdata; end
+    if (mem.port.hit) begin
+      bfh <= bfh + 32'd1;
+      if (mem.port.hit_q !== bft) begin bfs <= bfs + 32'd1; if (bfs < 32'd8) $display("STALE: bank %0d address %05h gives %02h, memory has %02h, sd clock %0d", mem.port.lb, mem.port.la, mem.port.hit_q, bft, sdn); end
     end
   end
 `endif

@@ -38,6 +38,10 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   assign ref_due_nx = ready && (due || (rcnt >= REFI - 1));       // ready: not the start-up's count, which is cleared on the edge that sets ready
   initial begin ref_over = 1'b0; at6 = 1'b0; end
   wire wr_now = !rst && at4 && k_l[0];               // kinds 1 and 3
+  // W2: the write data is chosen into wd_r first (from clock 1 of the job on: the job's registers stand), so dq_o, in the I/O cell, loads straight from a register. k_l -> a LUT -> dq_o was the release build's
+  // worst path (0.241 ns). The pins see the same data at the clock of a write.
+  reg [31:0] wd_r;
+  always @(posedge clk) wd_r <= (k_l == 2'd3) ? ww_l : {4{wb_l}};
   // Address, bank and write data go to the pins from registers loaded on every clock, with no clock enable (F-15, engine). Their value matters only on the clock of a command or of a write.
   reg [10:0] a_c; reg [1:0] ba_c;
   always @* begin
@@ -46,7 +50,7 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
     a_c[9:8] = row_l[9:8] & {2{at1}};
     a_c[7:0] = (row_l[7:0] & {8{at1}}) | (col_l & {8{at4}}) | (MODE[7:0] & {8{at_m}});      // at most one of the three is high
   end
-  always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= (k_l == 2'd3) ? ww_l : {4{wb_l}}; dq_oen <= {32{~wr_now}}; dqm <= wr_now ? ((k_l == 2'd3) ? ~wm_l : ~(4'b0001 << lane_l)) : 4'b0000; end
+  always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= wd_r; dq_oen <= {32{~wr_now}}; dqm <= wr_now ? ((k_l == 2'd3) ? ~wm_l : ~(4'b0001 << lane_l)) : 4'b0000; end
   always @(posedge clk) begin
     cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0; at1 <= 1'b0; at4 <= 1'b0; at6 <= 1'b0;
     if (rcnt != 12'hFFF) rcnt <= rcnt + 12'd1;

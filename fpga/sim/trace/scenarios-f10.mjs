@@ -12,7 +12,7 @@
 //   f10-regs1   $08 and $09 read through the pair with the ceiling at 1x: both read 0; writes of 0, 1, 2, 3 and 200 to $08 change nothing ($08 still 0, $09 still 0); the pair's other registers are unharmed ($02 scratch)
 "use strict";
 
-export const F10_SCENARIOS = ['f10-wdma', 'f10-wdma4', 'f10-wdmad', 'f10-wcheck', 'f10-wint', 'f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
+export const F10_SCENARIOS = ['f10-wdma', 'f10-wdma4', 'f10-wdmad', 'f10-wbuf', 'f10-wbuf4', 'f10-wcheck', 'f10-wint', 'f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
 
 // The writer's boundary hook for f10-tape (js-trace.mjs): 1 (start) half a frame in, 0 (stop) 2.5 frames in, once each. State is per run: the first call (step 0) resets it.
 const TAPE_FRAME = 469504, TAPE_ON = TAPE_FRAME >> 1, TAPE_OFF = TAPE_FRAME * 5 >> 1;
@@ -111,6 +111,38 @@ export function f10Setup(name, H) {
     c.push(0x2A, 0x02, 0x93, 0x23, 0x22, 0x02, 0x93, 0xC3, (at + head) & 255, (at + head) >> 8);
     poke(m, at, c);
     for (const [k, op] of [[0, 0x04], [1, 0x0C]]) poke(m, 0x9000 + 16 * k, [...c.slice(start - at, start - at + 12), op, 0, 0, 0]);
+    setState(m, { pc: at, sp: 0xC000, im: 1 });
+    return m;
+  }
+  // W2 (fpga/W2_CODE_REVIEW.md 1): f10-wbuf: a byte of the target is read twice (above 1x the second read comes from the 128-byte read buffer), a DMA copies 16 bytes over it from one of two sources in turn, and it is
+  // read again: the program counts the rounds in which it is not the source's byte. The target's line is one no other read between the first read and the last uses (32 lines of 4 bytes, index address bits 6:2), so
+  // a buffer that the DMA's go does not empty still holds the old byte. f10-wbuf4: the same with the SCLD 2 in mode 4, for the bench with the SCLD 2 joined.
+  if (name === 'f10-wbuf' || name === 'f10-wbuf4') {
+    const c = [], at = 0x8000, sel = (r, v) => c.push(0x3E, r, 0xD3, 0x27, 0x3E, v, 0xD3, 0x2F), ERR = [0xC4, 0x00, 0x81];
+    poke(m, 0x9300, [0, 0, 0, 0]); poke(m, 0x8100, [0xE5, 0x21, 0x00, 0x93, 0x34, 0xE1, 0xC9]);
+    c.push(0x31, 0x00, 0xC0);
+    if (name === 'f10-wbuf4') sel(0x41, 4);
+    const head = c.length;
+    c.push(0x3A, 0x02, 0x93, 0xE6, 0x01, 0x87, 0x87, 0x87, 0x87, 0x57, 0x3A, 0x02, 0x93, 0xE6, 0x01, 0xC6, 0x11, 0x5F);      // d = (iter and 1) * 16 ; e = the byte the DMA brings: $11 or $12
+    sel(0xF2, 0); sel(0xF3, 0); c.push(0x3E, 0xF3, 0xD3, 0x27, 0x7A, 0xD3, 0x2F); sel(0xF3, 0x90); sel(0xF3, 0);             // source place 0, address $9000 + d
+    const tgtAt = c.length;
+    sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 16); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0);          // target place 0, address (patched), 16 bytes
+    c.push(0x3E, 0xF1, 0xD3, 0x27);
+    const from = c.length;
+    const reads = [];
+    reads.push(c.length); c.push(0x3A, 0, 0); reads.push(c.length); c.push(0x3A, 0, 0);
+    c.push(0x3E, 0x01, 0xD3, 0x2F);                                                                                         // go
+    reads.push(c.length); c.push(0x3A, 0, 0); c.push(0xBB, ...ERR);                                                          // cp e
+    const to = c.length;
+    c.push(0x2A, 0x02, 0x93, 0x23, 0x22, 0x02, 0x93, 0xC3, (at + head) & 255, (at + head) >> 8);
+    const used = new Set([(0x9302 >> 2) & 31]);
+    for (let a = from; a <= to; a++) used.add(((at + a) >> 2) & 31);
+    let line = 31; while (used.has(line)) line--;
+    const tgt = 0x9800 + 4 * line;
+    for (const p of reads) { c[p + 1] = tgt & 255; c[p + 2] = tgt >> 8; }
+    c[tgtAt + 8 + 5] = tgt & 255; c[tgtAt + 16 + 5] = tgt >> 8;
+    poke(m, at, c);
+    for (const k of [0, 1]) poke(m, 0x9000 + 16 * k, Array.from({ length: 16 }, (_, i) => 0x11 + k + 16 * i & 255));
     setState(m, { pc: at, sp: 0xC000, im: 1 });
     return m;
   }

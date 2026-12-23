@@ -27,7 +27,10 @@ mkdirSync(RUN, { recursive: true });
 const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + part + '.b2'; writeFileSync(b2, pages);
 const leapImg = RUN + 'leap-' + part + '.b2'; { const a = Buffer.alloc(0x6000); readFileSync(ROOT + 'roms/leap-0.rom').copy(a, 0); readFileSync(ROOT + 'roms/leap-1.rom').copy(a, 0x4000); writeFileSync(leapImg, a); }
 
-const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); return { n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
+const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); const h = /^BUF hits (\d+) stale (\d+)/m.exec(out); if (!h) throw new Error('the bench printed no BUF line'); return { hits: +h[1], stale: +h[2], n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
+// W2 (MEMORY_WAIT_DESIGN.md 5): in every run, every byte the read buffer gives is the memory's (a planted fault's bench is judged by the caller)
+function staleCheck(tag, bench, fig) { if (fig.stale && !/plant_/.test(bench.exe)) fail(tag + ': ' + fig.stale + ' of ' + fig.hits + ' bytes from the read buffer are not the memory\'s'); }
+const hitText = (fig) => 'buffer hits ' + fig.hits + (fig.hits + fig.reads ? ' (' + (100 * fig.hits / (fig.hits + fig.reads)).toFixed(1) + '% of the reads above 1x)' : '') + ', stale ' + fig.stale;
 const readWaits = (f) => new Map(readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').map(Number)));
 // one scenario on a bench at speed n: the JS machine with the bench's waits added. ERRS: the check program's own count, at the end
 function fed(bench, sc, frames, n, tag, extra = []) {
@@ -39,7 +42,7 @@ function fed(bench, sc, frames, n, tag, extra = []) {
   for (let round = 0; round < 3; round++) {
     const b = go(js);
     if (b.status !== 0) return { ok: false, text: 'the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-300), fig: null };
-    fig = figures(b.stdout);
+    fig = figures(b.stdout); staleCheck(tag, bench, fig);
     let ref = js;
     if (fig.n) { ref = out + '-js'; used = trace(name, frames, ref, { stops: 'after', ticks: true, waits: readWaits(out + '.waits') }).waitsUsed; }
     r = compare(ref, out);
@@ -54,14 +57,16 @@ function dmaNext(bench, n, tag, sc = 'f10-wdma4') {
   const b = spawnSync(bench.exe, [js, out, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--sc-dump', out + '.sc', '--speed', String(n), '--no-regs'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (b.status !== 0) return { err: 1, iter: 0, fig: { n: 0, bad: 0 }, text: 'the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-300) };
   const fig = figures(b.stdout), err = word(out, 0x9300), iter = word(out, 0x9302);
-  return { err, iter, fig, text: err + ' wrong values in ' + iter + ' rounds, waits ' + fig.n + ' (longest ' + fig.max + '), ' + fig.bad + ' wrong against the go clocks' };
+  staleCheck(tag, bench, fig);
+  return { err, iter, fig, text: err + ' wrong values in ' + iter + ' rounds, waits ' + fig.n + ' (longest ' + fig.max + '), ' + fig.bad + ' wrong against the go clocks, ' + hitText(fig) };
 }
 const word = (out, a) => { const f = readFileSync(out + '.ramend'), ram = f.subarray(f.length - 49152); return ram[a - 0x4000] | (ram[a + 1 - 0x4000] << 8); };
-const show = (tag, x) => { if (!x.fig) { console.log(tag + ': ' + x.text); return; } console.log(tag + ': ' + x.text.split('\n')[0] + ' | waits ' + x.fig.n + ' (longest ' + x.fig.max + ' ticks, ' + x.fig.total + ' in all), gap_max ' + x.fig.gap + ', late_cnt ' + x.fig.late + ', checked against the go clocks: ' + x.fig.reads + ' reads (' + x.fig.held + ' held), ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong'); };
-const must = (tag, x, { free = false, errs = null } = {}) => {
+const show = (tag, x) => { if (!x.fig) { console.log(tag + ': ' + x.text); return; } console.log(tag + ': ' + x.text.split('\n')[0] + ' | waits ' + x.fig.n + ' (longest ' + x.fig.max + ' ticks, ' + x.fig.total + ' in all), gap_max ' + x.fig.gap + ', late_cnt ' + x.fig.late + ', checked against the go clocks: ' + x.fig.reads + ' reads (' + x.fig.held + ' held), ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong, ' + hitText(x.fig)); };
+const must = (tag, x, { free = false, errs = null, hits = 0 } = {}) => {
   show(tag, x);
   if (!x.ok) { fail(tag + ': not equal to JS with the waits fed:\n' + x.text.split('\n').slice(0, 20).join('\n')); return; }
   if (x.fig.n && x.used !== x.fig.n) fail(tag + ': the JS machine used ' + x.used + ' of the bench\'s ' + x.fig.n + ' waits');
+  if (x.fig.hits < hits) fail(tag + ': ' + x.fig.hits + ' bytes from the read buffer, at least ' + hits + ' wanted (the program reads what it has just read)');
   if (x.fig.yld) fail(tag + ': ' + x.fig.yld + ' CPU or DMA jobs went after one while a display word waited');
   if (x.fig.early) fail(tag + ': ' + x.fig.early + ' DMA holds ended with the movers busy');
   if (x.fig.bad) fail(tag + ': ' + x.fig.bad + ' waits or take strobes differ from the value worked out from the go clock');
@@ -72,7 +77,12 @@ const must = (tag, x, { free = false, errs = null } = {}) => {
 
 if (part === 'core-2x' || part === 'core-4x') {
   const n = part === 'core-2x' ? 2 : 4, b = await buildBoardMachine({ ram: 'sdram' });
-  must('f10-wcheck at ' + n + 'x', fed(b, 'f10-wcheck', 3, n, part + '-wcheck'), { free: true, errs: 0 });
+  must('f10-wcheck at ' + n + 'x', fed(b, 'f10-wcheck', 3, n, part + '-wcheck'), { free: true, errs: 0, hits: 30000 });
+  // W2 review 1: a byte read twice, a DMA over it, read again; and the same with the DMA not emptying the read buffer, which must be found (the only check of the machine's own dma_go wiring)
+  must('f10-wbuf at ' + n + 'x', fed(b, 'f10-wbuf', 3, n, part + '-wbuf'), { errs: 0, hits: 100 });
+  { const x = fed(await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_BUF_NOFLUSH' }), 'f10-wbuf', 3, n, part + '-plant_buf_noflush');
+    const e = x.fig ? word(x.out, 0x9300) : 0, st = x.fig ? x.fig.stale : 0;
+    if (e && st) console.log('planted PLANT_BUF_NOFLUSH on f10-wbuf at ' + n + 'x: found (' + e + ' wrong values counted by the program, ' + st + ' stale bytes)'); else fail('planted PLANT_BUF_NOFLUSH was not found on f10-wbuf at ' + n + 'x: ' + e + ' wrong values, ' + st + ' stale'); }
   must('f10-wdma at ' + n + 'x', fed(b, 'f10-wdma', 3, n, part + '-wdma'), { errs: 0 });
   // W1: the same with the copy's end in the display RAM: the hold above 1x does not wait for a piece's last display byte, so the fetch right after it must still find it
   must('f10-wdmad at ' + n + 'x', fed(b, 'f10-wdmad', 3, n, part + '-wdmad'), { errs: 0 });
@@ -108,7 +118,7 @@ if (part === 'jam-2x' || part === 'jam-4x') {
     const js = traceCached('f10-wcheck@2', 4, { stops: 'after', ticks: true }).prefix, out = RUN + 'flip';
     const r = spawnSync(b.exe, [js, out, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--speed', '4', '--ceil-flip', '997'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (r.status !== 0) fail('ceiling flip: the bench exited ' + r.status + ': ' + (r.stdout + r.stderr).slice(-300));
-    else { const f = figures(r.stdout), e = word(out, 0x9300), it = word(out, 0x9302); console.log('2x <-> 4x every 997 ticks with reads pending: ' + e + ' wrong values in ' + it + ' rounds, waits ' + f.n + ' (longest ' + f.max + ')'); if (e || !it || !f.n) fail('ceiling flip: wrong values ' + e + ', rounds ' + it + ', waits ' + f.n); }
+    else { const f = figures(r.stdout); staleCheck('flip', b, f); const e = word(out, 0x9300), it = word(out, 0x9302); console.log('2x <-> 4x every 997 ticks with reads pending: ' + e + ' wrong values in ' + it + ' rounds, waits ' + f.n + ' (longest ' + f.max + ')'); if (e || !it || !f.n) fail('ceiling flip: wrong values ' + e + ', rounds ' + it + ', waits ' + f.n); }
   }
 }
 if (part === 'plants') {
@@ -130,7 +140,8 @@ if (part === 'scld-2x' || part === 'scld-4x' || part === 'plants' || part === 'f
     if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-300));
     const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152);
     const num = (re) => { const m = re.exec(b.stdout); if (!m) throw new Error(tag + ': the bench did not print ' + re); return m.slice(1).map(Number); };
-    return { ram, video: dump.subarray(0, 524288), pal: dump.subarray(524288), late: num(/^SCLD late (\d+)/m)[0], mv: num(/MVFLAGS late (\d+) bad (\d+)/), eff: num(/^SCEFF (\d+)/m)[0], fig: figures(b.stdout), done: ram[S.DONE - 0x4000] === 0xA5 };
+    const fg = figures(b.stdout); staleCheck(tag, bench, fg);
+    return { ram, video: dump.subarray(0, 524288), pal: dump.subarray(524288), late: num(/^SCLD late (\d+)/m)[0], mv: num(/MVFLAGS late (\d+) bad (\d+)/), eff: num(/^SCEFF (\d+)/m)[0], fig: fg, done: ram[S.DONE - 0x4000] === 0xA5 };
   };
   const refs = {};
   const reference = (name) => refs[name] ??= (() => {
@@ -148,7 +159,7 @@ if (part === 'scld-2x' || part === 'scld-4x' || part === 'plants' || part === 'f
     if (hw.mv[0] || hw.mv[1]) out.push('MVFLAGS late ' + hw.mv[0] + ' bad ' + hw.mv[1]);
     return out;
   };
-  const line = (x) => 'speed code up to ' + x.eff + ', waits ' + x.fig.n + ' (longest ' + x.fig.max + ', ' + x.fig.total + ' ticks), late lines ' + x.late + ', late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap + ', checked ' + x.fig.reads + ' reads, ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong, yield broken ' + x.fig.yld + ', DMA holds ended early ' + x.fig.early;
+  const line = (x) => 'speed code up to ' + x.eff + ', waits ' + x.fig.n + ' (longest ' + x.fig.max + ', ' + x.fig.total + ' ticks), late lines ' + x.late + ', late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap + ', checked ' + x.fig.reads + ' reads, ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong, yield broken ' + x.fig.yld + ', DMA holds ended early ' + x.fig.early + ', ' + hitText(x.fig);
   // code review 1: one free program: equal to JS, and the JS side shows that the case is the one meant (no read gives the value set before the box, every write stays)
   const freeRun = (bench, mode, setting, tag) => {
     const name = 'w1-free-' + mode + '-' + setting, x = run(bench, name, [1, 2, 4][setting], tag), js = reference(name), d = differences(x, js);
@@ -180,10 +191,16 @@ if (part === 'scld-2x' || part === 'scld-4x' || part === 'plants' || part === 'f
       try { const x = run(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: pl }), name, 4, pl.toLowerCase()); found = !!seen(x); how = line(x); } catch (e) { found = true; how = e.message.slice(0, 200); }
       if (found) console.log('planted ' + pl + ' (' + what + ') on ' + name + ': found (' + how + ')'); else fail('planted ' + pl + ' (' + what + ') was not found on ' + name + ': ' + how);
     }
+    for (const plant of ['', 'PLANT_BUF_NOFLUSH']) {      // W2 review 1, in the SCLD 2 machine (mode 4)
+      const x = dmaNext(await buildBoardMachine({ ram: 'sdram', scld2: true, plant }), 4, (plant || 'clean').toLowerCase() + (plant ? '-wbuf4' : '-wbuf4-plants'), 'f10-wbuf4');
+      if (!plant) { console.log('f10-wbuf4: ' + x.text); if (x.err || !x.iter || x.fig.stale || x.fig.hits < 100) fail('f10-wbuf4: ' + x.text); }
+      else if (x.err && x.fig.stale) console.log('planted PLANT_BUF_NOFLUSH on f10-wbuf4: found (' + x.text + ')'); else fail('planted PLANT_BUF_NOFLUSH was not found on f10-wbuf4: ' + x.text);
+    }
     { const x = dmaNext(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: 'PLANT_WAIT_DMAOVER,BENCH_DJAM' }), 4, 'plant_wait_dmaover');
       if (x.err || x.fig.bad) console.log('planted PLANT_WAIT_DMAOVER (a read overtakes a DMA write): found (' + x.text + ')'); else fail('planted PLANT_WAIT_DMAOVER was not found: ' + x.text); }
   } else {
     const n = part === 'scld-2x' ? 2 : 4, b = await buildBoardMachine({ ram: 'sdram', scld2: true });
+    let bufHits = 0;
     for (const name of ['join', 'dma-a', 'dma-b', 'dma-c', 'short-1', 'short-2', 'short-3', 'short-4', 'late-4', 'w1-busy-2', 'w1-busy-4', 'w1-fill-4', 'w1-tiny-4', 'w1-mode0', 'r1-records', 'r1-draw1']) {
       const x = run(b, name, n, part + '-' + name), d = differences(x, reference(name));
       console.log(name + ' at ' + n + 'x: ' + (d.length ? 'DIFFERENT' : 'equal to JS') + ', ' + line(x));
@@ -194,7 +211,10 @@ if (part === 'scld-2x' || part === 'scld-4x' || part === 'plants' || part === 'f
       if (x.fig.bad) fail(name + ' at ' + n + 'x: ' + x.fig.bad + ' waits or take strobes differ from the go clocks');
       if (x.fig.max > 16) fail(name + ' at ' + n + 'x: a wait of ' + x.fig.max + ' ticks');
       if (x.eff !== (n === 2 ? 1 : 2)) fail(name + ' at ' + n + 'x: the CPU ran at speed code ' + x.eff);
+      bufHits += x.fig.hits;
     }
+    console.log('the SCLD 2 runs at ' + n + 'x: ' + bufHits + ' bytes from the read buffer in all');
+    if (bufHits < 10000) fail('the SCLD 2 runs at ' + n + 'x: only ' + bufHits + ' bytes from the read buffer');
   }
 }
 if (part === 'long') {

@@ -75,13 +75,32 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 | Read miss above 1x | the whole word is written into the line on arrival, if the buffer was on at the read's T1 and no flush has begun since *(corrected 2026-12-22, review)* |
 | CPU write, any speed | goes to the SDRAM as always; **if the line is present, its byte is updated**. Not present: nothing |
 | Read at 1x | the buffer is not used and not filled |
-| Flush | a 32-tick sweep writes the empty tag: at every `mrst`, power-on included (LUT RAM starts at 0, a valid tag), and at every DMA go. The buffer is off (no hit, fill or update) until the sweep has ended, `hold_run` is 0, **the movers are idle** and no DMA job is pending *(corrected 2026-12-22, review)* |
+| Flush | a 32-tick sweep writes the empty tag: at every `mrst`, power-on included (LUT RAM starts at 0, a valid tag), and at every DMA go. The buffer is off (no hit, no fill) until the sweep has ended, `hold_run` is 0, **the movers are idle** and no DMA job is pending *(corrected 2026-12-22, review)*. **A present line is updated by a write all the same** (it must be: with the update tied to "on", old bytes are found) *(corrected 2026-12-23, W2 code review)* |
 | Bank-2 writes (`w2_wr`) | only outside RUN, and `mrst` follows (V, F-56, F-59). A bench assertion guards it |
+
+**As built (W2, 2026-12-23; bench only, not on the board, not tried on a Pi 400).** `ts_rdbuf` at the end of `fpga/rtl/board/ts_sdram_port.v`, as the table says, with these points:
+- "Movers idle and no DMA job pending": no hit and no fill while `hold_run`, the movers' busy flag, the port's `d_busy` or a new job is high, seen one tick late (a register; a DMA's go has started the sweep by then).
+- A write updates a present line whether the buffer is on or off (one tick after the port takes it); this is never less safe. A write posted before a fill lands cancels the fill. A fill never goes before the sweep.
+- A boot port's write to bank 2 (`w2_wr`) also empties the buffer, so the bank-2 row does not depend on the reset that follows it.
+- The fill's word crosses from the SDRAM side by a toggle and is written two machine edges after it arrives. **Check for W3:** that is before the next read can look at 2x and 4x; at 8x (one tick a T-state) it must be worked out again, as must a write's update one tick after its post.
+- 24 RAM16, 156 LUT, 39 flip-flops, no block RAM (release build). Release build: 0 violations, worst slack 0.504 ns. The first build gave 0.241 ns on an old path (the SDRAM job's kind, through a multiplexer, to the data pins' registers); the write data now goes through a register of its own (`ts_sdram.v`, `wd_r`), same data at the pins.
+- **Measured (bench, `fpga/sim/board/buf_speed.mjs`):** ten of LeapNext's benchmarks at 4x, their memory accesses replayed on the port: 3.98-4.00x, hit rate 73.2-79.9%, 0 late lines, longest wait 8 ticks, refresh gap 1,166. The model gives 3.97-4.00x on the same programs with the same hit rates to 0.3 points. The T80, the engine and the DMA are not in that measurement.
+- **Checks:** `tests/fpga-buf.mjs` (directed and random traffic at the port at all four clock edges, seven planted faults); in every `fpga-wait` run, each byte the buffer gives compared with memory; `f10-wbuf` and `f10-wbuf4` (a byte read, overwritten by a DMA, read again) with the no-flush fault.
+- Debug build: 0 violations, worst setup slack 0.924 ns (was 0.146 ns at W1; the short-piece flag now joins in the last logic level).
 
 ### 3.6 8x (W3)
 - `TOP` = 3; ceiling and `SPEED.TXT` accept 8; `f4_m` becomes "4x or 8x". A T-state is one tick, so `c_first`, `c_take` and `c_last` are the same tick: check every user of them (`F10_8X_PLAN.md`).
 - F-104's early write is **not** needed: a late job makes the CPU wait. The model has the plain write at T2. F-105's DMA tail is not needed **only** because a CPU read never passes a DMA job (3.3) and `mv_hold` applies in every mode at 8x. Above 1x in mode 0 it waits for what the movers have not yet issued to the port, not for a piece's last display-RAM byte, which lands at its own time one tick later (`mv_left`, W1; at 8x that margin must be checked again). *(corrected 2026-12-22, review; 2026-12-23, W1)*
 - Four places fail when a T-state is one tick: contention's latched values, the start of the DMA hold, the SCLD 2 register read, and a deferred write. See `MEMORY_WAIT_DESIGN_REVIEW.md` section 4. *(corrected 2026-12-22, review)*
+
+**From the W2 code review (`W2_CODE_REVIEW.md`, 2026-12-23), for W3's builder.** The reviewer ran W2's port at 8x with only item 1 changed: 0 wrong bytes (port bench only; items 3 to 6 are worked out, not all seen).
+1. `ts_sdram_port.v`: every `eff == 2` test (`rf_f4`, `f4_m`) must be "2 or 3". Left as it is, 8x gives right bytes but by the slow 2x rule.
+2. **The buffer has no spare tick left:** a fill is written in T3, a write's update too, and the next T1 reads both. Nothing in `ts_rdbuf` has to change, but **no register may be added to the fill or the update**.
+3. **A deferred write** must hold the CPU in the same tick ("the write before has not gone"), not through the registered `wr_wait`.
+4. **A CPU write can pass a DMA's last word** (worked out, not seen): only reads wait for a pending DMA job. With code outside the SDRAM no fetch comes between. At 8x the time from the hold's end to a write is about as long as the longest delay of that word. Hold the write, or the hold's end, while `d_busy`.
+5. **The longest wait was 17 ticks** in the review's runs with display, tape and refresh; the checks allow 16. Work the limit out again.
+6. **The DMA hold starts one T-state late** at 8x (known). The buffer is safe, since the sweep starts at the DMA's go; keep it so if the go moves.
+7. **Benches to change:** `buf_bench.cpp` (speeds 0 to 2, the write's take tick), `buf_speed.mjs`, and `board_machine_top.v` (`wk_f4` is `eff == 2`).
 
 ## 4. Cost (I)
 

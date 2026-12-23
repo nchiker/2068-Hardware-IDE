@@ -29,6 +29,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   output reg rd_wait, output wr_wait,
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output reg sc_d_rvalid, output reg [31:0] sc_d_rdata,
   input ej_v, input ej_we, input [16:0] ej_addr, input [3:0] ej_be, input [31:0] ej_wd, output ej_take, output ej_idle, output reg ej_rv, output reg [31:0] ej_rd,
+  // W2 (MEMORY_WAIT_DESIGN.md 3.5): go_dma (a DMA's go: the read buffer is emptied) and mv_busy (the DMA's movers are busy: the buffer is off). Tie 0: no DMA
+  input go_dma, input mv_busy,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,      // F-166: sc_hold: the CPU is held by the SCLD 2's wait, so every clock is a slot, at 1x too; F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
   input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [23:0] fast_q, output fast4,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
@@ -64,6 +66,15 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `else
   wire post = (sdw || wdef) && !wbusy;                  // a write is posted when the one before it has gone; until then it is deferred (the CPU is held, its address and data stand)
 `endif
+  // W2: the address of the CPU's access, as the job registers take it (without the boot ports' writes, which empty the buffer instead)
+  wire [20:0] la = ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : ext_vid ? {2'b10, ext_addr[18:0]} : {6'd0, ext_addr[14:0]};
+  wire [1:0] lb = ext_m3 ? 2'd3 : ext_vid ? 2'd1 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;      // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
+  wire hit; wire [7:0] hit_q;                           // a CPU read above 1x whose byte is in the read buffer: no SDRAM job, the byte goes to ram_r at this edge
+  reg [31:0] fill_w; reg fill_tog = 1'b0;               // SDRAM side: the word of the last CPU read, for the buffer's line
+  // busy: of its terms only mv_busy can be shown to work (tests/fpga-buf.mjs, PLANT_BUF_BUSYON): hold_run, d_busy, d_rd and d_wr are spare guards, as mv_busy covers the DMA and a read never passes a pending
+  // DMA job; taken out alone no bench finds a wrong byte (fpga/W2_CODE_REVIEW.md 3). Cheap and safe: kept. infl <= 0 at a hit (below) is spare too: nothing is in flight at a hit.
+  ts_rdbuf rbuf(.clk(clk_mach), .mrst(mrst), .dma_go(go_dma), .w2_wr(w2_wr), .busy(hold_run || mv_busy || d_busy || d_rd || d_wr), .rd(ext_rd && rd_sd), .fast(eff != 2'd0), .post(post),
+    .bank(lb), .addr(la), .wd(ext_wdata), .fill_tog(fill_tog), .fill_w(fill_w), .hit(hit), .q(hit_q));
   wire ram_load = rf_fast ? (infl && rd_ok) : (ph == 3'd5);
 `ifdef PLANT_WAIT_SOON2X
   wire rd_there = (soon_tog != soon_m);                 // planted fault (bench only): 2x ends the wait at soon_tog too, before ram_r holds the byte
@@ -91,13 +102,13 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     erv_s <= ervt; ej_rv <= (ervt != erv_s); if (ervt != erv_s) begin ej_rd <= scq; erd_out <= 1'b0; end
   end
   always @(posedge clk_mach) begin
-    rq_rd <= ext_rd && rd_sd; rq_wr <= post || w2_wr;
+    rq_rd <= ext_rd && rd_sd && !hit; rq_wr <= post || w2_wr;
 // (The DMA terms of rq_fg are a guard for a case the CPU's hold already rules out, a CPU read and a mover job in one tick. The planted fault takes them out together with !d_want and dfirst below, and is found by
 // those two: it does not show that this term alone would be caught.)
 `ifdef PLANT_WAIT_DMAOVER
-    rq_fg <= ext_rd && rd_sd;                                     // planted fault (bench only): a read overtakes a DMA write
+    rq_fg <= ext_rd && rd_sd && !hit;                             // planted fault (bench only): a read overtakes a DMA write
 `else
-    rq_fg <= ext_rd && rd_sd && !d_rd && !d_wr;
+    rq_fg <= ext_rd && rd_sd && !hit && !d_rd && !d_wr;
 `endif
     wgo_m <= wgo_tog; soon_m <= soon_tog;
     if (!rst_sd_n) begin wbusy <= 1'b0; wdef <= 1'b0; end
@@ -105,10 +116,10 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (post) wbusy <= 1'b1; else if (wgo_tog != wgo_m) wbusy <= 1'b0;
       if (mrst) wdef <= 1'b0; else if (sdw && wbusy) wdef <= 1'b1; else if (!wbusy) wdef <= 1'b0;
     end
-    if (mrst || !rst_sd_n) rd_wait <= 1'b0; else if (ext_rd) rd_wait <= rd_sd && eff != 2'd0; else if (rd_there) rd_wait <= 1'b0;
-    if (ext_rd && rd_sd) begin rf_fast <= eff != 2'd0; rf_f4 <= (TOP >= 2) && eff == 2'd2; end
-    addr_m <= w2_wr ? w2_addr : ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : ext_vid ? {2'b10, ext_addr[18:0]} : {6'd0, ext_addr[14:0]}; wd_m <= w2_wr ? w2_data : ext_wdata;
-    bank_m <= w2_wr ? 2'd2 : ext_m3 ? 2'd3 : ext_vid ? 2'd1 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;   // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
+    if (mrst || !rst_sd_n) rd_wait <= 1'b0; else if (ext_rd) rd_wait <= rd_sd && eff != 2'd0 && !hit; else if (rd_there) rd_wait <= 1'b0;
+    if (ext_rd && rd_sd) begin rf_fast <= eff != 2'd0; rf_f4 <= (TOP >= 2) && eff == 2'd2 && !hit; end      // a buffer hit: the CPU takes ram_r at 4x too
+    addr_m <= w2_wr ? w2_addr : la; wd_m <= w2_wr ? w2_data : ext_wdata;
+    bank_m <= w2_wr ? 2'd2 : lb;
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd || sc_want;
     if (ph == 3'd5 || d_mode[0]) begin d_q <= drd_q; d_ok <= d_mode[0] ? drd_tog : drd_ok; end    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff == 2'd2;
     `ifdef PLANT_SPD_SLOT1X
@@ -126,6 +137,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (infl && !rd_ok) late_cnt <= late_cnt + 16'd1;
       infl <= 1'b0;
     end
+    if (hit) begin ram_r <= hit_q; infl <= 1'b0; end      // W2: after the load above: the byte of a buffer hit (no job: nothing is in flight)
     ready_m <= sd_ready; cnt_ref <= ref_sd; gap_max <= gap_sd;
     done_d <= done_tog; t_done <= done_tog; if (done_tog != done_d) t_q <= tq_sd;
   end
@@ -186,13 +198,15 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire cpu0 /* synthesis syn_keep=1 */ = c_pend && idle;
   wire dma0 /* synthesis syn_keep=1 */ = !c_pend && d_pend && idle;
   reg dmode_s = 1'b0; always @(posedge clk_sd) dmode_s <= d_mode[1];                       // F10 (F-98): a small piece above 1x defers the refresh until it ends (under 40 ticks, far inside F-46's margin)
+  // W2: dmode_s was on the debug build's worst path (to the engine's job counter): it joins in the last level, after the rest of the slot's condition (slot1). The same function.
+  wire slot1 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && idle && (rsel || u_any);
 `ifdef PLANT_SPD_REFDEF
-  wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && idle && (rsel || u_any);        // planted fault (bench only): the refresh is not deferred for a short piece
+  wire slot0 /* synthesis syn_keep=1 */ = slot1;                              // planted fault (bench only): the refresh is not deferred for a short piece
 `else
 `ifdef PLANT_WAIT_SHORTBLK
-  wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && !dmode_s && s_pend && idle && (rsel || u_any);              // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
+  wire slot0 /* synthesis syn_keep=1 */ = slot1 && !dmode_s;                  // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
 `else
-  wire slot0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && (!dmode_s || blk) && s_pend && idle && (rsel || u_any);      // blk: a short DMA piece does not hold back a job the piece itself waits behind
+  wire slot0 /* synthesis syn_keep=1 */ = slot1 && (!dmode_s || blk);         // blk: a short DMA piece does not hold back a job the piece itself waits behind
 `endif
 `endif
   // C6 (F-165): the job's address is chosen by c_pend and d_pend alone. The latches are used only after a go, and at a go without fgo the job is the CPU's if c_pend, else the DMA's if d_pend,
@@ -306,7 +320,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (do_t && u_sel == 2'd2) dtk <= sdt;
       if (do_t && u_sel == 2'd3) etk <= set_t;
       if (rvalid) begin
-        if (own == 4'd0) begin rd_q <= rbyte; rd_ok <= 1'b1; end
+        if (own == 4'd0) begin rd_q <= rbyte; rd_ok <= 1'b1; fill_w <= rdata; fill_tog <= ~fill_tog; end
         if (own == 4'd5) begin drd_q <= rdata; drd_ok <= 1'b1; drd_tog <= ~drd_tog; end
         if (own == 4'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
         if (own == 4'd7) begin scq <= rdata; drvt <= ~drvt; end
@@ -329,4 +343,108 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(wword), .wmask(wmask),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_due_nx(ref_due_nx), .ref_over(ref_over), .at6(at6), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
+endmodule
+
+// ts_rdbuf (W2, fpga/MEMORY_WAIT_DESIGN.md 3.5; F-181): 32 lines of 4 bytes (one SDRAM word), direct-mapped, in LUT RAM, in front of the CPU's reads of SDRAM banks 0, 2 and 3. Never bank 1 (video memory: the
+// engine and the DMA write there). Index: byte address bits 6:2; tag: the bank and address bits 20:7, so bank switching needs nothing. Machine clock only.
+//   read   (rd: the one tick of a CPU read of the SDRAM) above 1x: hit and q in the same tick. A miss above 1x notes the line; its word is written when it arrives (fill_tog, fill_w from the SDRAM side),
+//          if the buffer was on at the read and nothing has emptied it and no write has been posted since. At 1x: no hit, no fill.
+//   write  (post: the tick the port takes a CPU write, at any speed): a present line's byte is updated, one tick later.
+//   flush  a 32-tick sweep writes the empty tag (bank 1 with address bit 20 = 0: the CPU never reads it) at every machine reset, power-on included (LUT RAM starts at 0, which is a valid tag), at every DMA go
+//          and at a boot port's write to bank 2 (w2_wr). Off until the sweep has ended and, one tick before the read, no DMA hold ran, the movers were idle and no DMA job was pending (busy).
+// FPGA: 24 RAM16 (8 for the tags, 16 for the bytes), a 16-bit compare, a 6-bit sweep counter, about 50 flip-flops; no block RAM.
+module ts_rdbuf (
+  input clk, input mrst, input dma_go, input w2_wr, input busy,
+  input rd, input fast, input post, input [1:0] bank, input [20:0] addr, input [7:0] wd,
+  input fill_tog, input [31:0] fill_w,
+  output hit, output [7:0] q
+);
+  localparam [15:0] EMPTY = {2'b01, 14'd0};
+  reg [15:0] tag [0:31] /* synthesis syn_ramstyle="distributed_ram" */;
+  reg [7:0] d0 [0:31] /* synthesis syn_ramstyle="distributed_ram" */;
+  reg [7:0] d1 [0:31] /* synthesis syn_ramstyle="distributed_ram" */;
+  reg [7:0] d2 [0:31] /* synthesis syn_ramstyle="distributed_ram" */;
+  reg [7:0] d3 [0:31] /* synthesis syn_ramstyle="distributed_ram" */;
+  integer i;
+  initial for (i = 0; i < 32; i = i + 1) begin tag[i] = 16'd0; d0[i] = 8'd0; d1[i] = 8'd0; d2[i] = 8'd0; d3[i] = 8'd0; end      // as the chip's LUT RAM starts
+  wire [4:0] idx = addr[6:2];
+  wire [15:0] want = {bank, addr[20:7]};
+  wire [15:0] have = tag[idx];
+`ifdef PLANT_BUF_NOBANK
+  wire same = have[13:0] == want[13:0];                          // planted fault (bench only): the tag without its bank bits
+`else
+  wire same = have == want;
+`endif
+`ifdef PLANT_BUF_VIDEO
+  wire may = 1'b1;                                               // planted fault (bench only): video memory buffered
+`else
+  wire may = bank != 2'd1;
+`endif
+`ifdef PLANT_BUF_NOSWEEP
+  reg [5:0] sw = 6'd32;                                          // planted fault (bench only): no sweep at power-on or at a reset
+  wire flush = dma_go || w2_wr;
+`else
+  reg [5:0] sw = 6'd0;
+`ifdef PLANT_BUF_NOFLUSH
+  wire flush = mrst || w2_wr;                                    // planted fault (bench only): no flush at a DMA
+`else
+  wire flush = mrst || dma_go || w2_wr;
+`endif
+`endif
+  wire sweeping = !sw[5];
+  reg on = 1'b0;
+`ifdef PLANT_BUF_BUSYON
+  always @(posedge clk) on <= 1'b1;                              // planted fault (bench only): the buffer on while the movers are busy
+`else
+  always @(posedge clk) on <= !busy;
+`endif
+  wire open = on && !sweeping && fast && may;
+  assign hit = rd && open && same;
+  assign q = addr[1] ? (addr[0] ? d3[idx] : d2[idx]) : (addr[0] ? d1[idx] : d0[idx]);
+  // the line being filled
+  // Spare guards (W2_CODE_REVIEW.md 3; kept, each cheap and safe). Three keep a fill that meets a flush out, and any one is enough, so none can be shown alone: fp cleared by the flush, !flush && !sweeping in
+  // fill, and the sweep going before a fill at the tag write. PLANT_BUF_LATEFILL takes out all three, and the bench finds it. "A post cancels a fill" never happens in any run (the fill lands before the CPU's
+  // next access), so no planted fault shows it.
+  reg fp = 1'b0; reg [4:0] fidx; reg [15:0] ftag; reg fm1 = 1'b0, fm2 = 1'b0;
+`ifdef PLANT_BUF_LATEFILL
+  wire fill = fp && (fm1 != fm2) && !post;                       // planted fault (bench only): a fill after a flush: three guards out (no cancel at the flush, fill not held off by flush or sweep, the fill goes before the sweep)
+`else
+  wire fill = fp && (fm1 != fm2) && !post && !flush && !sweeping;
+`endif
+  // a write's update, one tick after its post
+  reg upd = 1'b0; reg [4:0] uidx; reg [1:0] ul; reg [7:0] ub;
+  always @(posedge clk) begin
+    if (flush) sw <= 6'd0; else if (sweeping) sw <= sw + 6'd1;
+    fm1 <= fill_tog; fm2 <= fm1;
+    if (rd) begin fp <= open && !same; fidx <= idx; ftag <= want; end
+    else if (fm1 != fm2) fp <= 1'b0;
+`ifdef PLANT_BUF_LATEFILL
+    if (post) fp <= 1'b0;
+`else
+    if (post || flush) fp <= 1'b0;
+`endif
+`ifdef PLANT_BUF_NOUPD
+    upd <= 1'b0;                                                 // planted fault (bench only): a write does not update a present line
+`else
+    upd <= post && same;
+`endif
+    uidx <= idx; ul <= addr[1:0]; ub <= wd;
+  end
+  wire tw = sweeping || fill;
+`ifdef PLANT_BUF_LATEFILL
+  wire ts = !fill;
+`else
+  wire ts = sweeping;                                            // the sweep goes before a fill
+`endif
+  wire [4:0] ta = ts ? sw[4:0] : fidx;
+  always @(posedge clk) if (tw) tag[ta] <= ts ? EMPTY : ftag;
+  wire [4:0] da = upd ? uidx : fidx;
+  wire [31:0] din = upd ? {4{ub}} : fill_w;
+  wire [3:0] dwe = upd ? (4'd1 << ul) : {4{fill}};
+  always @(posedge clk) begin
+    if (dwe[0]) d0[da] <= din[7:0];
+    if (dwe[1]) d1[da] <= din[15:8];
+    if (dwe[2]) d2[da] <= din[23:16];
+    if (dwe[3]) d3[da] <= din[31:24];
+  end
 endmodule
