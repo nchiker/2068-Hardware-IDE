@@ -1,7 +1,7 @@
 # SCLD 2 drawing commands: one design for LeapNext and our hardware
 
 Design brief, 2026-12-22 (Opus designer). **LeapNext has checked it the same day** (`docs/FPGA_DRAWING_BRIEF_CHECK.md` there): accepted with three changes, all in
-this text now and marked **(LN)**. **Nothing is built until the owner has answered section 15.** Marks: **V** read in code or a document, **C** worked out (some by a small script, not by the lab), **I**
+this text now and marked **(LN)**. **The owner agreed to every choice of section 15 as recommended (2026-12-23); decisions F-193 to F-202.** Not built yet. Marks: **V** read in code or a document, **C** worked out (some by a small script, not by the lab), **I**
 estimate, **U** unknown. Times "at 1x" use 1 slot = 0.252 T (C). Not tried in the lab, on a Pi 400 or in an FPGA.
 
 ## 1. The design on one page
@@ -429,6 +429,8 @@ From item 11: its texts end in 0, so it counts first; code 127 prints as a space
 11. String: first code 32, last 126, bold as a flag, 13 bytes at once from RAM. Does your print state fit that block? Is the pound sign (96) or (c) (127) treated apart?
 
 ## 15. For the owner
+**Answered 2026-12-23: yes to all six as recommended.**
+
 | Choice | What you would see | Recommended |
 |---|---|---|
 | A. A long FILL | nothing changes for up to about half a second in the worst picture tried, then it is painted from the top down. An ordinary fill looks instant | yes; showing the growth would need a second way of working and would leave half-coloured cells at BREAK |
@@ -464,7 +466,7 @@ Reviews: one Opus review after L2, one after L5.
 6. The real speed of FILL on the board (11.5), and whether a worse picture than the snake of columns exists.
 7. $5E while the CPU runs at 8x and an interrupt comes between letters: the wait must be the same as $51's.
 
-## 18. Proposed decision rows (for DECISIONS.md after the checks; not entered)
+## 18. Proposed decision rows (entered in DECISIONS.md, 2026-12-23; the text there wins)
 | Row | Text |
 |---|---|
 | F-193 | The colour rule is parameter 15 bit 1, for commands 4, 7, 8, 12, 14; lines, points and circles take their paper from window byte 7 or parameter 27. |

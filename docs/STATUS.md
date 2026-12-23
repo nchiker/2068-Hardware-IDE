@@ -1333,3 +1333,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-23: the boot menu counts down 6 seconds (F-191, `b53ff71`): each digit 6 to 1, Classic at the end and the key stop are tested; not yet on the board.
 - 2026-12-23: LeapNext ROMs refreshed to build `0be93adf9d31` (`4f66176`); on the board compare with `9023037d0653`.
 - 2026-12-23: a short reset keeps the SDRAM (HOME RAM, video and added memory, `1283318`; tested at the memory port, not with the whole machine). Release build with all of this: 0 violations, worst slack 2.2 ns, 12,031 cells, 39 block RAM.
+- 2026-12-23: owner: yes to all six choices of the drawing commands (`docs/SCLD2_DRAWING_BRIEF.md` section 15; F-193 to F-202). The lab build L1 to L5 starts now; the FPGA parts keep their place, last.
