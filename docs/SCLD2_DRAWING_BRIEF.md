@@ -43,7 +43,7 @@ bits 1-7 (so an OVER or outline box is drawn as a plain full box), ignores write
   demos/scld2-flip.asm (0), demos/scld2-connect.asm (16-byte tables ending in 0),
   rom-ext bank-f0 (0), bank-f2 and bigmove.inc (0 or 1). Parameter 15 is 0 after a reset. Part L1 greps again before it changes anything.
 - **$52 readers found** (V): our demos use AND $80, LeapNext tests bit 7 by RLCA. No reader of the whole byte was found.
-- **$40:** tests/added.mjs checks for 2 and changes to 3 in part L4. No program was found that compares it (V, grep).
+- **$40:** tests/added.mjs checks for 2 and changes to 3 in part L4. One program compares it: LeapNext's `rom-ext/commands/bank-f1.asm` (`cp 2`, `jp c`): it takes 2 or more, so 3 is fine (V).
 
 ## 3. The colour rule
 ### 3.1 The rule
@@ -281,8 +281,8 @@ With parameters 16-28 as 13 bytes in RAM (20-23 any value), HL = the text, B = i
 Dots, in this order, with x = 0, y = r, d = 1 - r: radius 0: the centre only. Else (0, r), (0, -r), (r, 0), (-r, 0). Then repeat: x := x + 1; if d < 0 then
 d := d + 2x + 1, else y := y - 1 and d := d + 2(x - y) + 1; stop if x > y; draw the four points (+-x, +-y) and, if x is not y, the four (+-y, +-x).
 Each is one dot by command 8's rule: colours, INVERSE, OVER, clip and cover. **No dot comes twice** for radius 1 to 2047 (C, by script), so OVER is right.
-No answers, and the last position is not changed. Charge: as command 8 for each dot inside, plus the redrawn cells. Radius 20 (112 dots): about 1,500 slots,
-400 T at 1x, against 214,443 T (C, V). A very large radius costs the FPGA time off the screen that the lab does not charge; LeapNext's clamp to 2047 keeps that small.
+No answers, and the last position is not changed. Charge: as command 8 for each dot inside, plus the redrawn cells. Radius 20 (112 dots): 112 slots without the colour rule,
+up to about 1,400 with it over cells of other colours (V in the lab); at most about 400 T at 1x, against 214,443 T (C, V). A very large radius costs the FPGA time off the screen that the lab does not charge; LeapNext's clamp to 2047 keeps that small.
 Call: as 5.6 with 6 bytes and no wait: **about 44 bytes** (C).
 
 ## 8. Flip pending ($52 bit 5)

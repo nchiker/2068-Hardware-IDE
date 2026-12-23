@@ -249,22 +249,26 @@ page3:  ld a,6
         call onefill
         ld b,40
         call pause
+        jr c,.snake             ; SPACE in a pause goes on
         ld a,10
         ld hl,fill2
         ld de,time2
         call onefill
         ld b,40
         call pause
+        jr c,.snake
         ld a,13
         ld hl,fill3
         ld de,time3
         call onefill
         call waitkey
 
-        ld a,6                  ; a long snake, filled again and again until SPACE
+.snake: ld a,6                  ; a long snake, filled again and again until SPACE
         ld hl,t3
         ld de,s3b
         call newpage
+        ld hl,stopprompt        ; here SPACE stops first
+        call string
         ld c,7
         ld b,0
         ld d,0
@@ -320,6 +324,8 @@ page3:  ld a,6
         jr z,.say
         ld hl,finishedmsg
 .say:   call string
+        ld hl,nextprompt
+        call string
         jp waitkey
 ; The snake filled in ink A, the time taken from here.
 snakefill:
@@ -417,6 +423,8 @@ page4:  ld a,2
         inc e
         jr .letter
 .tennext:
+        call key
+        ret c
         ld a,(row)
         inc a
         cp 19
@@ -434,9 +442,11 @@ page4:  ld a,2
         call printtime
         ld b,60
         call pause
+        ret c
         call wipe
         ld b,20
         call pause
+        ret c
         call stamp
         ld a,3
 .str:   ld (row),a
@@ -446,6 +456,8 @@ page4:  ld a,2
         ld (strcol),a
         ld hl,words
         call stringhere
+        call key
+        ret c
         ld a,(row)
         inc a
         cp 19
@@ -650,7 +662,12 @@ measure:
         ld hl,(count)
         inc hl
         ld (count),hl
-        ld a,FRAMENO
+        ld a,l
+        and 7                   ; SPACE: looked for every eighth time, so it hardly costs
+        jr nz,.nokey
+        call key
+        jr c,.go
+.nokey: ld a,FRAMENO
         call getreg
         ld hl,f0
         sub (hl)
@@ -658,6 +675,9 @@ measure:
         jr c,.loop
         call waitdone
         ld de,(count)
+        ret
+.go:    call waitdone
+        pop hl                  ; out of page 6: past the call of measure
         ret
 ; number24 := DE * A.
 times:  ld b,a
@@ -1256,7 +1276,7 @@ speedseed: dw 66,106
 speedring: dw 168,128,20
 
 t1:     db "1. TWO WAYS TO COLOUR",0
-s1:     db "Same lines and box, both sides.",0
+s1:     db "Right: touched squares recolour",0
 t2:     db "2. TURN OVER",0
 s2:     db "A box flips over, and back.",0
 t3:     db "3. FILL",0
@@ -1265,10 +1285,12 @@ s3b:    db "It fills again and again. SPACE stops one half way.",0
 t4:     db "4. A ROW IN ONE GO",0
 s4:     db "Same text twice. Compare times.",0
 t5:     db "5. CIRCLES",0
-s5:     db "Left clashes. Right vanishes.",0
+s5:     db "Right: drawn twice, it is gone.",0
 t6:     db "6. SPEED",0
 s6:     db "How many in a second.",0
 prompt: db "SPACE: next",0
+stopprompt: db 1,47,7,0,0,"SPACE: stop",0
+nextprompt: db 1,47,7,0,0,"SPACE: next",0
 drawnmsg: db "DRAWN IN",0
 mstail: db " MS   ",0
 words:  db "The quick brown fox jumps over. ",0

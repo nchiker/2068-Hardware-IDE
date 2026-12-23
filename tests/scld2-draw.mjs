@@ -1,5 +1,5 @@
-// The drawing commands of docs/SCLD2_DRAWING_BRIEF.md (parts L1, L2): the colour rule (parameter 15 bit 1) for commands 4, 7 and 8, command 4's OVER, FLIP and
-// outline, $52 bit 5 "flip pending", and command 12, FILL. The chip is compared with plain models written here from the brief (they share no code with the chip),
+// The drawing commands of docs/SCLD2_DRAWING_BRIEF.md (parts L1 to L4; the demo has tests/scld2-draw-demo.mjs): the colour rule (parameter 15 bit 1) for commands 4, 7 and 8, command 4's OVER, FLIP and
+// outline, $52 bit 5 "flip pending", commands 12 (FILL), 13 (the string) and 14 (CIRCLE). The chip is compared with plain models written here from the brief (they share no code with the chip),
 // the old values of parameter 15 with the chip as it was (read from git), and planted faults (a copy of core/scld2.js with one change) must each be found.
 //   node tests/scld2-draw.mjs
 "use strict";
@@ -775,7 +775,24 @@ function twoFills(create) {
 }
 { const wrong = twoFills(createScld2); check('FILL after an earlier FILL (fill the screen, clear, frame 20 x 20, fill inside) paints the inside only, modes 2, 4, 6', wrong === '', wrong); }
 
-// One chip, a random sequence: both pictures ($47), boxes (every parameter 15, sizes up to past 32,767), points, lines, FILL (some stopped), windows partly off the
+// A letter as command 10 draws it, plainly.
+function modelLetter(m, box, col, row, shape, ink, paper, flags) {
+  if (col * 8 >= box.width || row * 8 >= box.height) return;
+  const x0 = box.left + col * 8, y0 = box.top + row * 8, cell = cellOf(m, x0, y0);
+  if (box.clipped && m.covered.has(cell)) return;
+  const own = m.rec[cell];
+  if (flags & 16) flags = (flags & ~4) | (own.flags & 4);
+  if (flags & 32) flags = (flags & ~8) | (own.flags & 8);
+  const colours = { ink: shade(m, ink, flags & 4), paper: shade(m, paper, flags & 4), flags: flags & 12 };
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const at = (y0 + y) * m.width + x0 + x, on = ((shape[y] ^ (flags & 1 ? 0xFF : 0)) & (0x80 >> x)) !== 0;
+    if (!(flags & 2)) m.dots[at] = on ? colours.ink : colours.paper;
+    else if (on) m.dots[at] = m.dots[at] === own.paper ? colours.ink : colours.paper;
+  }
+  m.rec[cell] = colours;
+}
+
+// One chip, a random sequence: both pictures ($47), strings, circles, boxes (every parameter 15, sizes up to past 32,767), points, lines, FILL (some stopped), windows partly off the
 // picture, the stock view moved (modes 1, 2), both register sets, video memory full of junk to start with. After every step both pictures and records against the model.
 function sequence(create, seeds = 48) {
   for (let n = 0; n < seeds; n++) {
@@ -809,7 +826,7 @@ function sequence(create, seeds = 48) {
       const draws = basic ? { ink: rom[26], paper: rom[27], flags: rom[28] } : { ink: w[6], paper: w[7], flags: w[8] & 15 };
       const box = at === 0 ? (mode < 3 ? { left: view[0] * 8, top: view[1] * 8, width: width - view[0] * 8, height: height - view[1] * 8, clipped: true } : { left: 0, top: 0, width, height, clipped: true })
         : { left: w[0] * 8, top: w[1] * 8, width: Math.max(0, Math.min(w[2], cols - w[0])) * 8, height: Math.max(0, Math.min(w[3], rows - w[1])) * 8, clipped: false };
-      const what = pick(['box', 'box', 'box', 'point', 'line', 'fill', 'fill']), near = (size) => random(size + 30) - 15;
+      const what = pick(['box', 'box', 'box', 'point', 'line', 'fill', 'fill', 'string', 'circle', 'circle']), near = (size) => random(size + 30) - 15;
       let said = what;
       if (what === 'box') {
         const x = near(box.width), y = near(box.height), p15 = random(32);
@@ -852,6 +869,30 @@ function sequence(create, seeds = 48) {
           while (compare(k, m, drawn) && done < cells.length) cells[done++]();
           if (late && done < cells.length) while (done < cells.length) cells[done++]();
         } else for (const paint of cells) paint();
+      } else if (what === 'string') {
+        const font = random(8), bold = random(2), column = random(Math.max(1, box.width >> 3)), row = random(Math.max(1, box.height >> 3));
+        const inks = [pick(colours), pick(colours), random(64)];
+        k.params(16, [font, 0, 255, bold, 0, 0, 0, 0, column, row, ...inks]);
+        k.run(COMMAND.string);
+        let count = 0;
+        const length = 1 + random(6);
+        for (let i = 0; i < length; i++) {
+          const code = random(256);
+          k.w(VID.stringData, code);
+          if (column + count >= box.width >> 3 || row >= box.height >> 3) break;
+          const shape = Array.from(k.c.ram.subarray(62 * 8192 + font * 2048 + code * 8, 62 * 8192 + font * 2048 + code * 8 + 8), (v) => (bold ? v | (v >> 1) : v));
+          modelLetter(m, box, column + count, row, shape, ...inks);
+          count++;
+        }
+        said = `string at ${column},${row}, ${length} codes, flags ${inks[2]}, bold ${bold}`;
+        k.w(VID.aindex, 0);
+        if (k.r(VID.adata) !== count) return `seed ${n}, step ${step}, ${said}: count not ${count}`;
+      } else if (what === 'circle') {
+        const x = near(box.width), y = near(box.height), r = pick([0, 1, 5, random(40), random(200)]), p15 = random(32), rule = (p15 & 2) !== 0;
+        const area = pick([0, 8, box.height >> 1]);          // the line's area height: CIRCLE has none
+        k.words(0, [x, y, r]); k.words(12, [area]); k.params(15, [p15]); k.run(COMMAND.circle);
+        for (const [px, py] of circlePoints(r)) modelPoint(m, box, x + px, y + py, draws.ink, draws.paper, draws.flags, rule, box.height);
+        said = `circle ${x},${y} r ${r} 15=${p15} area ${area}`;
       } else {
         const x = near(box.width), y = near(box.height), p15 = random(32), rule = (p15 & 2) !== 0;
         k.words(0, [x, y]); k.params(15, [p15]);
@@ -876,7 +917,7 @@ function sequence(create, seeds = 48) {
   }
   return '';
 }
-{ const wrong = sequence(createScld2); check('random sequences on one chip of boxes, points, lines and FILL (some stopped), both pictures, moved stock view, windows partly off, sizes past 32,767, junk in video memory', wrong === '', wrong); }
+{ const wrong = sequence(createScld2); check('random sequences on one chip of boxes, points, lines, strings, circles and FILL (some stopped), both pictures, moved stock view, windows partly off, sizes past 32,767, junk in video memory', wrong === '', wrong); }
 
 // Writes of $4B-$4F wait while a FILL runs: a letter, a pixel and a clear told then keep their colours. A letter begun before the FILL is given up and drawn
 // afterwards from stock memory, whole.
@@ -1071,6 +1112,8 @@ function stringCloses(create) {
   if (stringAnswers(k).join() !== '1,0') return 'answers after one letter: ' + stringAnswers(k);
   k.w(VID.aindex, 1); k.run(COMMAND.string);
   if (k.r(VID.adata) !== 0 || stringAnswers(k).join() !== '0,0') return 'command 13 does not set the count, reason and answer index to 0';
+  k.w(VID.stringData, 65); k.params(19, [2]); k.run(COMMAND.string);
+  if (!(k.r(VID.command) & STATUS.refused) || stringAnswers(k).join() !== '0,0') return 'a refused command 13 leaves the answers of the string before';
   const old = chipOf(create, { version: 2 });
   old.w(VID.mode, 2); old.c.ram.fill(0xFF, FONTS_AT);
   old.params(16, [0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 1, 6, 0]);
@@ -1080,6 +1123,42 @@ function stringCloses(create) {
   return '';
 }
 { const wrong = stringCloses(createScld2); check('string: any other command, a mode write and a reset close it (later codes cost nothing); command 13 starts the answers afresh; version 2 refuses it', wrong === '', wrong); }
+
+// A string with the watch on: what stock writes between command 13 and the code is drawn first, the letter over it.
+function stringWatched(create) {
+  for (const mode of [1, 2]) for (const flags of [0, 2]) {
+    const k = chipOf(create);
+    k.w(VID.mode, mode); k.w(VID.link, 1); k.window(0, [0, 7, 0], 6);
+    for (let i = 0; i < 8; i++) k.c.ram[FONTS_AT + 65 * 8 + i] = 0x3C;
+    k.params(16, [0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 2, 5, flags]);
+    k.run(COMMAND.string);
+    for (let y = 0; y < 8; y++) { const addr = 0x4000 + y * 256; k.stub.ram[addr] = 0xF0; k.stub.follower.write(addr, 0xF0); }
+    k.stub.ram[0x5800] = 0x31; k.stub.follower.write(0x5800, 0x31);       // ink 1 on paper 6
+    k.w(VID.stringData, 65);
+    k.stub.follower.frame();
+    const width = 256;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const at = y * width + x, got = mode === 2 ? k.c.ram[at] : (k.c.ram[at >> 1] >> (at & 1 ? 0 : 4)) & 15;
+      const was = x < 4 ? 1 : 6, on = x >= 2 && x < 6, want = flags ? (on ? (was === 6 ? 2 : 5) : was) : on ? 2 : 5;
+      // OVER turns a dot by the recorded paper (6): paper becomes the ink (2), anything else the string's paper (5).
+      if (got !== want) return `mode ${mode}, flags ${flags}: dot ${x},${y} is ${got}, not ${want}`;
+    }
+  }
+  return '';
+}
+{ const wrong = stringWatched(createScld2); check('string with the watch on: a stock write between command 13 and the code is drawn first, the letter over it and it stays', wrong === '', wrong); }
+
+// A write of $5E waits for a FILL (brief 6.1), and after the wait no stop can follow.
+function stringWaits(create) {
+  const k = chipOf(create);
+  k.w(VID.mode, 2); k.window(0, [2, 5, 0], 6);
+  FILL_SEED(k, 0, 0, DRAW15.rule | DRAW15.ruleB); k.run(COMMAND.fill);
+  k.w(VID.stringData, 65);
+  if (k.bus.ticks < 1000 || k.r(VID.command) & STATUS.busy) return `a code written during a FILL did not wait (at ${k.bus.ticks} ticks)`;
+  k.w(VID.command, COMMAND.stop);
+  return answerOf(k) === 1 ? '' : 'a stop after the wait changed the answer';
+}
+{ const wrong = stringWaits(createScld2); check('a write of $5E waits for a FILL to end', wrong === '', wrong); }
 
 // The cursor option (6.3) against command 3, letter by letter: wrap, scroll, a full window.
 function stringCursor(create) {
@@ -1127,6 +1206,9 @@ function stringCursor(create) {
 { const wrong = stringCursor(createScld2); check("string with the window's cursor: place, colours, wrap, scroll and a full window as command 3 letter by letter; refused where command 3 is", wrong === '', wrong); }
 
 const plantsL3 = [
+  ['the string draws on picture 0', sequence, ['countGfx(SHAPE_SLOTS);', 'countGfx(SHAPE_SLOTS); recInk = recSets[0].ink; recPaper = recSets[0].paper; recFlags = recSets[0].flags; pic = pictures[0];']],
+  ['the string does not draw the marked cells first', stringWatched, ['flush();                                                 // the picture up to date before it is drawn on', '']],
+  ['a code does not wait for a FILL', stringWaits, ['waitFree(tick);                                        // as $51: while the chip is busy', 'if (!filling()) waitFree(tick);']],
   ['bold after INVERSE', strings, ['shape[i] = p[STRING.flags] & STRING_FLAGS.bold ? ram[at + i] | (ram[at + i] >> 1) : ram[at + i];', 'shape[i] = p[STRING.flags] & STRING_FLAGS.bold ? (p[FLAGS_AT] & 1 ? 0xFF ^ ((0xFF ^ ram[at + i]) | ((0xFF ^ ram[at + i]) >> 1)) : ram[at + i] | (ram[at + i] >> 1)) : ram[at + i];']],
   ['the count includes the refused code', strings, ['{ closeString(STRING_END.code); return; }', '{ text[0]++; closeString(STRING_END.code); return; }']],
 ];
@@ -1238,6 +1320,7 @@ function circlesOver(create) {
 { const wrong = circlesOver(createScld2); check('CIRCLE with OVER turns every dot of the ring once, and twice gives back the picture; no answers; version 2 refuses it', wrong === '', wrong); }
 
 for (const [name, test, ...changes] of [
+  ['CIRCLE obeys the line area', sequence, ['const dot = (x, y) => drawPoint(box, cx + x, cy + y, ink, flags, clash);', 'const dot = (x, y) => { const area = s16(p[12], p[13]); if (!(area > 0 && cy + y >= area)) drawPoint(box, cx + x, cy + y, ink, flags, clash); };']],
   ['a pole drawn twice', circlesOver, ['dot(0, radius); dot(0, -radius); dot(radius, 0); dot(-radius, 0);', 'dot(0, radius); dot(0, -radius); dot(radius, 0); dot(-radius, 0); dot(0, radius);']],
 ]) {
   const wrong = test(await planted(name.replace(/\W+/g, '-'), ...changes));

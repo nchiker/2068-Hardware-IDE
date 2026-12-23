@@ -1042,9 +1042,10 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // Command 13 draws nothing: the count and reason are 0 and the string is open. With the cursor option the window must be
   // one that command 3 takes (2-7, open), else it is refused.
   function openString(p, n) {
+    const counted = Uint8Array.of(0, STRING_END.open);       // count and reason 0, also when it is refused
+    answers = counted; aindex = 0;
     if (p[STRING.flags] & STRING_FLAGS.cursor && !cursorWindow(n)) { status |= STATUS.refused; return; }
-    text = Uint8Array.of(0, STRING_END.open);
-    answers = text; aindex = 0;
+    text = counted;
   }
   function closeString(why) { text[1] = why; text = null; }
   // One code written to $5E. It is read from the parameters in use now: they may change between letters.

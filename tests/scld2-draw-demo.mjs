@@ -18,8 +18,9 @@ function start(slots = SLOTS) {
   for (let i = 0; i < 200; i++) m.runFrame();
   const { org, bytes } = tapCode(new URL('../demos/scld2-draw.tap', import.meta.url));
   m.memory.ram.set(bytes, org);
-  m.memory.ram.set([0x18, 0xFE], 0xFE00); m.memory.ram.set([0x00, 0xFE], 0xFDF0);
-  Object.assign(m.cpu.state, { pc: org, sp: 0xFDF0, halted: 0, iff1: 1, iff2: 1 });
+  // The stack below $8000, as the tape's CLEAR leaves it: the display delays the CPU there, so the speed page's figures are the page's.
+  m.memory.ram.set([0x18, 0xFE], 0xFE00); m.memory.ram.set([0x00, 0xFE], 0x7FF0);
+  Object.assign(m.cpu.state, { pc: org, sp: 0x7FF0, halted: 0, iff1: 1, iff2: 1 });
   return m;
 }
 const run = (m, n) => { for (let i = 0; i < n; i++) m.runFrame(); };
@@ -57,7 +58,7 @@ shot(m, '1-colour');
   // Cells of the lines' own colours (yellow ink on black paper): none on the left, many on the right.
   const clashed = (from) => { let n = 0; for (let row = 5; row < 20; row++) for (let col = from; col < from + 15; col++) { const r = v.record(row * 32 + col); if (r.ink === 14 && r.paper === 0) n++; } return n; };
   const yellow = (from) => { let n = 0; for (let y = 40; y < 160; y++) for (let x = from; x < from + 120; x++) if (dot(m, x, y) === 14) n++; return n; };
-  check('page 1: mode 2, a title, a sentence, SPACE: next; the same yellow lines on both sides, and only on the right do the cells take new colours', v.mode === 2 && rowText(m, 0).includes('TWO WAYS TO COLOUR') && rowText(m, 1).includes('both sides') && rowText(m, 3).includes('OLD COLOURS STAY') && rowText(m, 3).includes('NEW COLOURS') && rowText(m, 23).includes('SPACE: next') && clashed(0) === 0 && clashed(17) > 40 && yellow(0) > 200 && yellow(136) > 200, `${clashed(0)} ${clashed(17)} ${yellow(0)} ${yellow(136)} ${rowText(m, 3)}`);
+  check('page 1: mode 2, a title, a sentence, SPACE: next; the same yellow lines on both sides, and only on the right do the cells take new colours', v.mode === 2 && rowText(m, 0).includes('TWO WAYS TO COLOUR') && rowText(m, 1).includes('touched squares') && rowText(m, 3).includes('OLD COLOURS STAY') && rowText(m, 3).includes('NEW COLOURS') && rowText(m, 23).includes('SPACE: next') && clashed(0) === 0 && clashed(17) > 40 && yellow(0) > 200 && yellow(136) > 200, `${clashed(0)} ${clashed(17)} ${yellow(0)} ${yellow(136)} ${rowText(m, 3)}`);
   check('page 1: the time', times(rowText(m, 21)).length === 1, rowText(m, 21));
 }
 press(m);
@@ -79,10 +80,11 @@ run(m, 100);
 {
   const seen = new Set();
   for (let i = 0; i < 90; i++) { run(m, 1); seen.add(dot(m, 2, 30)); }
-  check('page 3, the snake: it fills again and again, blue and green; the title stays', seen.has(1) && seen.has(4) && dot(m, 4, 14) === 0 && rowText(m, 0).includes('FILL') && rowText(m, 1).includes('SPACE stops one'), `${[...seen]}`);
+  check('page 3, the snake: it fills again and again, blue and green; the title stays', seen.has(1) && seen.has(4) && dot(m, 4, 14) === 0 && rowText(m, 0).includes('FILL') && rowText(m, 1).includes('SPACE stops one') && rowText(m, 47) === ' SPACE: stop', `${[...seen]}`);
   // SPACE: one more fill, red, stopped by the program half way: two colours on the screen.
   m.keyboard.matrix[7] = 0x1E; run(m, 6); m.keyboard.matrix[7] = 0x1F; run(m, 60);
   shot(m, '3-stopped');
+  check('page 3: after the stop the last line says SPACE: next', rowText(m, 47) === ' SPACE: next', rowText(m, 47));
   const said = rowText(m, 45), top = dot(m, 2, 30), bottom = dot(m, 2, 350);
   let boundary = 0;
   while (boundary < 330 && dot(m, 2, 24 + boundary) === 2) boundary++;
@@ -124,5 +126,28 @@ check('the end: the stock picture, slot 5 given back, DONE', v.mode === 0 && scr
   run(fast, 300);
   shot(fast, '6-speed-4x');
   check('at 4x the speed page says 4x', rowText(fast, 2).includes('CPU speed 4X'), rowText(fast, 2));
+}
+{
+  // SPACE while a page is busy or pausing goes on. To a page: press until its title shows.
+  const to = (k, title) => { for (let i = 0; i < 12 && !rowText(k, 0).includes(title); i++) { press(k); run(k, 30); } return rowText(k, 0).includes(title); };
+  const k = start(), kv = k.added.video;
+  run(k, 8);
+  const here = to(k, '3. FILL');
+  run(k, 5);                                               // in the pause after the first fill
+  press(k); run(k, 30);
+  check('page 3: SPACE in the pause between the shapes goes on to the snake', here && rowText(k, 1).includes('SPACE stops one'), rowText(k, 1));
+  press(k); run(k, 90);                                    // stop
+  press(k); run(k, 25);                                    // page 4, in its first pause
+  const four = kv.mode === 2 && rowText(k, 0).includes('A ROW IN ONE GO');
+  press(k); run(k, 30);
+  check('page 4: one SPACE in a pause goes on to the circles', four && rowText(k, 0).includes('CIRCLES'), rowText(k, 0));
+  for (const after of [30, 130]) {
+    const six = start();
+    run(six, 8);
+    const there = to(six, 'SPEED');
+    run(six, after - 30);
+    press(six); run(six, 20);
+    check(`page 6: SPACE ${after} frames in, while it measures, ends the demo`, there && six.added.video.mode === 0 && screenText(six).join(' ').includes('DRAWING DEMO DONE'), screenText(six).join(' '));
+  }
 }
 done();

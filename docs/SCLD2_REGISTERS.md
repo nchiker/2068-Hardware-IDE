@@ -117,7 +117,7 @@
 - **`$5D`, the coordinates' high bits** (new, owner's step D decision 5): bit 0 = x bit 8, bit 1 = y bit 8; other bits
   read 0. **One copy in each register set,** like the parameters; `$4A` and the screen bank pick (V). A mode write and
   reset clear both. The chip does not use it: it is storage for the ROM (from D3), stock `COORDS` keeping the low bytes.
-  `$5E-$5F` are free.
+  `$5E-$5F` were free then; `$5E` is the string's now (lab version 3), `$5F` is free.
 - **Cell records** go by the mode: columns x rows, row by row, at most 3,072. `$5C` goes round after 2,304, 4,608 or
   9,216 bytes (V). A mode write also sends `$5B` back to the first.
 - **Fills and copies move whole bytes** (in 16 colours, odd edges a pixel at a time, and a copy that is not on whole
@@ -240,14 +240,15 @@ The brief is the full rule; this is what a program sees.
 **`$52` bit 5, flip pending.** 1 from a write of `$46` (also if that picture is the one shown) until the chip changes the picture at line 39, or a mode
 write or a reset. Reading does not clear it; command 0 does not touch it. All modes.
 
-**Parameter 15** (commands 4, 7, 8; 0 and 1 behave as version 2):
+**Parameter 15** (commands 4, 7, 8; bit 1 also 12 and 14; bits 0 and 5 also 12; 0 and 1 behave as version 2):
 | Bits | Meaning |
 |---|---|
-| 0 | command 4, operation 0 only: paper, not ink |
-| 1 | **the colour rule**, commands 4 (operations 0, 1), 7, 8 |
+| 0 | command 4, operation 0 only, and command 12: paper, not ink |
+| 1 | **the colour rule**, commands 4 (operations 0, 1), 7, 8, 12, 14 |
 | 2-3 | command 4: 0 set, 1 OVER, 2 FLIP, 3 refused (`$52` bit 0, nothing drawn) |
 | 4 | command 4: outline only |
-| 5-7 | ignored by these commands; write 0 |
+| 5 | command 12: rule B (by colour number), not rule A; the others ignore it |
+| 6-7 | ignored; write 0 |
 
 - **Colour rule:** a cell that gets a dot takes the command's ink, paper, BRIGHT and FLASH (the window record's bytes 6-8, or BASIC's parameters in the
   ROM's set, modes 3-6, window 0: boxes 29-31, lines and points 26-28; **lines and points now have a paper:** window byte 7 or parameter 27). If the
@@ -290,7 +291,7 @@ memory (`$E0`) or records (`$5C`) meanwhile gets an undefined result** (the lab 
 - **In the lab** the fill is worked out at once (tens of milliseconds of the computer's time for the worst picture, in Node on a PC) and its time
   charged; a stop puts back the cells not yet reached, so the screen may show the finished fill early, never a wrong end.
 - **How it could be built in an FPGA (not designed, not measured):** a spread unit of 8 dots with the edges in and out, 384 waiting bits in the
-  chip's small RAM with a step to the next one, the seed colour in the row comparator, and a "stop asked" flag (brief 11: about 145-235 cells for all the
+  chip's small RAM with a step to the next one, the seed colour in the row comparator, and a "stop asked" flag (brief 11.2: plan with 260-420 cells for all the
   drawing commands, an estimate; notes in 11.7). No new block RAM and no outside part: the maps (up to 48K) are in the picture RAM that is already
   there. The engine's program (190-250 words for FILL, an estimate) and its real speed are unknown; FILL is mostly small steps, so it is the likeliest
   to be slower than the lab's charge.
@@ -311,9 +312,18 @@ memory (`$E0`) or records (`$5C`) meanwhile gets an undefined result** (the lab 
    a column past the window's edge or a row outside it closes it too (reason 1). Else the letter is drawn as command 10 draws it, at column
    24 + count. The shape is the 8 bytes at video address `$7C000` + 2048 x font + 8 x code; bold first, then INVERSE.
 3. Once closed, further writes are ignored at no cost, so `OTIR` may run to its end. Any other command (also 0), a mode write or a reset closes it.
-4. Answers: `$56` = 0, read `$57` twice: letters done, then 0 open, 1 right edge, 2 code, 3 window full. The read waits for the last letter.
+4. Answers: `$56` = 0, read `$57` twice: **the count** of letters done, then **the reason**. The read waits for the last letter. **Read `$52` bit 0 first:**
+   1 means command 13 was refused (count and reason are then 0). The count is one byte: with the cursor option 256 letters read as 0.
 
-Parameters are read at every letter and none is changed, so ink may change in mid-string (from an interrupt, if it puts `$27` back). There are no
+   | Reason | Meaning |
+   |---|---|
+   | 0 | open, or closed by another command or question, a mode write or a reset |
+   | 1 | right edge of the window, or a row outside it |
+   | 2 | a code outside first..last |
+   | 3 | the window is full (`$52` bit 6 = 1); with `$52` bit 6 = 0: in mid-string the window is no longer open, or 0 or 1 is selected |
+
+Parameters are read at every letter and none is changed, so ink may change in mid-string (from an interrupt). Such an interrupt
+must give **no command and no question** (each closes the string), and must put back `$27`, and `$50` and `$4A` too if it uses them. There are no
 control codes. A letter in a cell covered by an open window is counted but not drawn.
 
 - **With the window's cursor** (19 bit 1): window 2-7, open, else command 13 is refused (`$52` bit 0). Place, colours, wrap and scroll are command 3's;
@@ -327,7 +337,8 @@ control codes. A letter in a cell covered by an open window is counted but not d
 **CIRCLE, command 14** (part L4). Parameters 0-1 and 2-3 the centre x, y (signed, in the selected window), 4-5 the radius (signed; negative
 draws nothing, 0 the centre only), parameter 15 bit 1 the colour rule. Each dot is drawn exactly as command 8 draws one (colours, INVERSE, OVER, clip,
 cover; no area height), by the midpoint method, the four poles first. No dot comes twice for radius 1-2047, so OVER is right. No answers, and no
-"last position" changes. Time: command 8's for each dot inside the window, plus redrawn cells (radius 20, 112 dots: about 1,500 slots). Dots outside
+"last position" changes. Time: command 8's for each dot inside the window, plus redrawn cells. Radius 20, 112 dots, 256 colours: 112 slots
+without the colour rule, or with it where the cells have the colours already; about 1,000 to 1,400 with it over cells of other colours. Dots outside
 are not charged by the lab but cost an engine time: keep the radius to 2047 or less.
 **How it could be built in an FPGA (not designed, not measured):** command 8's dot routine called four or eight times a step on the engine's one adder;
 engine program only (60-90 words, an estimate), no new hardware and no outside part.
@@ -353,17 +364,17 @@ time; its engine speed is invented, and the wait is not designed in an FPGA. A c
 ### Parameters
 | Bytes | Name |
 |---|---|
-| 0-1, 2-3 | x, y |
-| 4-5, 6-7 | width, height |
+| 0-1, 2-3 | x, y. Commands 12 (the seed) and 14 (the centre) too |
+| 4-5, 6-7 | width, height. Command 14: 4-5 the radius |
 | 8-9, 10-11 | to-x, to-y |
 | 12 | see-through colour for copy. **Command 7 (step D3): with 13, the area's height in lines (0 = the window's)** |
 | 13 | rows to scroll |
 | 14 | copy from: bit 0 picture number, bit 7 "use it" (0 = from the drawn picture). **Command 7 (step D3): bit 0 = stock's rule (see "Built differently, step D3")** |
 | 15 | **the drawing commands' option byte (lab version 3, see below); 0 and 1 as before.** Bit 0: command 4 fills in the paper |
-| 16-23 | the 8 pattern bytes of a letter |
+| 16-23 | the 8 pattern bytes of a letter. **Command 13:** 16 font, 17 first code, 18 last code, 19 bold and cursor bits |
 | 24, 25 | command 10: column, row |
 | 26, 27 | command 10: ink, paper |
-| 28 | command 10: flags, as window record byte 8, but bit 4 = keep BRIGHT, bit 5 = keep FLASH (D2 fix: the cell's own flag is used, and bits 2 and 3 are ignored for that flag). Bits 6-7 unused. Lines and points read bits 0-3 only |
+| 28 | command 10: flags, as window record byte 8, but bit 4 = keep BRIGHT, bit 5 = keep FLASH (D2 fix: the cell's own flag is used, and bits 2 and 3 are ignored for that flag). Bits 6-7 unused. Lines, points and circles read bits 0-3 only, except in BASIC's case (modes 3-6, window 0, the ROM's set), where they obey bits 4 and 5 too |
 | 29-31 | spare in a program's set. In the ROM's set: permanent ink, permanent paper (step C1), permanent flags (31: bit 2 `BRIGHT`, bit 3 `FLASH`; "Built differently, step D1") |
 
 **Positions are inside the selected window,** from its top left, and drawing is clipped to it. Pixels for drawing,
@@ -450,7 +461,7 @@ Where the old 256 x 192 screen appears, and how big. It is not one of the eight 
 | `$5B`, `$5C` | | cell records, read and written (step C3) | |
 | `$5D` | R/W | coordinates' high bits: bit 0 x bit 8, bit 1 y bit 8 (step D1) | 0 |
 | `$5E` | W | a code of the open string (command 13, lab version 3); ignored when no string is open | - |
-| `$5E-$5F` | | free | |
+| `$5F` | | free | |
 
 - With watch on, a stock bitmap write redraws its 8 pixels and an attribute write its cell, in the drawn picture,
   clipped to the screen, using the fixed stock colours' palette entries 0-15, `BRIGHT` and `FLASH` as stock.
