@@ -159,6 +159,7 @@ ul.tight li { margin: 4px 0; }
 <section><div class="wrap">
   <h1 style="font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 10px">The TS2068 in an FPGA</h1>
   <p class="sub"><b>Developer preview.</b> The stock Timex Sinclair 2068, built in hardware for the Tang Nano 20K board, and checked in simulation against the browser lab. Use at your own risk.</p>
+  <div class="callout"><b>This download is an older preview: the stock machine only</b> (December 19, 2026). Work since then, including extras and speeds up to 8×, is in the source but not in this file: see <a href="../#fpga">what runs now</a>.</div>
   <div class="dl"><a class="btn" href="ts2068-fpga-hdmi-976c8e2.fs" download>Download ts2068-fpga-hdmi-976c8e2.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
   <p class="fine hash">This build adds <b>sound over the HDMI cable</b> (the monitor’s speakers). Picture as before.<br>SHA-256: <code>dd08352fa2c19d274cd13c4f60b16829a83a79d38a4a472f1c2ba251f3c3cf87</code> (<a href="ts2068-fpga-hdmi-976c8e2.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2"><code>976c8e2</code></a> on a clean tree.</p>
   <p class="fine hash"><b>Previous version</b> (DVI picture only, no HDMI sound): <a href="ts2068-fpga-e66fb49.fs" download>ts2068-fpga-e66fb49.fs</a>, SHA-256 <code>7b3f8ca997b8329704cf4ee4d2fa42de0f4258351e96d66180fece7a0554d930</code> (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum file</a>), commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a>.</p>
@@ -175,7 +176,7 @@ ul.tight li { margin: 4px 0; }
     </ul><p>One board, one monitor.</p></div>
     <div><span class="state part">Works, one monitor</span><h4>HDMI sound</h4><p>Heard on the developer’s monitor with speakers: the start screen, tape loading tones and Hangman sound right. Tried on one monitor only. The AY chip and the speaker bit were tried only through tape tones and Hangman.</p></div>
     <div><span class="state no">Not done</span><h4>What does not work</h4><ul class="tight">
-      <li>No keyboard an ordinary person can plug in yet: the Pico USB bridge firmware, by a friend, is not written. Only the PC tools type.</li>
+      <li>In this download only the PC tools have been used to type. A USB keyboard through a Raspberry Pi Pico (firmware in the repository, <code>fpga/pico/</code>) has been tried with a newer build, not with this file.</li>
       <li>The membrane keyboard is wired by the developer only.</li>
     </ul></div>
   </div>
