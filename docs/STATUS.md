@@ -1326,3 +1326,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-22: proposal `fpga/CARRIER_V2_PINS.md`: matrix keyboard and two joysticks on 15 pins (joysticks as two more keyboard rows, as the 2068 does it), for a future carrier or as an add-on for the ordered one. Nothing built; the FPGA part goes with the carrier build after W1.
 - 2026-12-22: `fpga/CARRIER_PINS.md`: the pin plan written for the carrier's designer.
 - 2026-12-22: owner: the boot menu counts down 6 seconds, not 3 (F-191); to be built after W1 is committed. The carrier's designer: boards expected in the second week of January; he checks the 3.3 V converter; Wi-Fi pins and who drives the Wi-Fi module to be agreed after the holidays (`fpga/PICO_BRIDGE.md`).
+- 2026-12-22: owner: plan the flip-pending bit, `FILL` and the scaled column for the lab after W1 (F-192). LeapNext asked for its rules and for other software that hardware could replace. Nothing designed or built.

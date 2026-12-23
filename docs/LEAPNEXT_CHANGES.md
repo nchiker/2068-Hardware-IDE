@@ -14,6 +14,7 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 | 5 | 2026-12-22 | **Video memory reads by the CPU are never buffered,** so they gain less at 8x than ordinary memory | planned (W2) | prefer the engine or DMA for moving pictures | |
 | 6 | 2026-12-22 | **Storage `c:` is served by our own Z80 program from the board's SD slot,** no storage chip. Registers `$C0-$CF` keep their meaning | planned; **designed on paper 2026-12-22** (`fpga/STORAGE_BRIEF.md`), nothing built. The machine does **not** stop until a command ends: it stops for steps of at most 1.5 ms, and BUSY stays set meanwhile | **nothing to change in its code** (answers 2026-12-22, `fpga/STORAGE_BRIEF.md` section 14). `c:` is absent without `STORAGE.BIN` on the card: `$C0` reads 0, `$C1` ERROR, `$C3` 1. `m:` comes later (S9) | **answered**, see the storage notes below |
 | 7 | 2026-12-22 | SC17 stands: video memory is not cleared at power-on | on the board | done by LeapNext (shapes cleared at cold start) | |
+| 9 | 2026-12-22 | **Three new helps for programs (owner: plan them): a "flip pending" bit, a `FILL` command, a scaled column** (textured walls, big sprites, zooms). First in the lab, after W1 is committed; in the FPGA last, after the finished SCLD 2 (F-192) | planned; no register or rule fixed yet | nothing now. Later its software `FILL` could go (four scratch banks, the 384-byte table, about 1.5K of bank 5). LeapNext says which rules it needs and which other software could be replaced | asked 2026-12-22 |
 
 ## Storage: what the design must respect (LeapNext, 2026-12-22, from its source, nothing run)
 - Explicit commands wait for completion. No interrupt handler touches storage.
@@ -26,6 +27,7 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 Separate sessions, three meeting points (after W1 at 4x, the storage design, after W3 at 8x) and the rules for them: `docs/HANDOFF_FPGA_RUN.md`, "Two sessions, one board".
 
 ## Messages sent
+- 2026-12-22, 21:50: entry 9 sent, with questions on `FILL`'s rules and on LeapNext's other software drawing and copying.
 - 2026-12-22, evening: the storage brief was reviewed by Opus and corrected. New for LeapNext: after a card was taken out, **every** open handle fails with error 6, also one open for reading; a PC folder inside `FILES` is not listed and its name gives error 3. ABORT during CLOSE leaves the handle open with error 9, as in the lab.
 - 2026-12-22, 17:14: storage brief (section 14, ten questions) and the W1 news (built, bench only) sent to the LeapNext session. **Answered 17:16**: two faults in the brief found (BUSY of a used-up DIR; INFO used as a barrier), both corrected in the brief. Its ROM for the next board session: commit `10af6cc`, build `eb94b43ee5e3`.
 - 2026-12-22: entries 1 to 7 and the storage question sent to the LeapNext session. Answered the same day (above).
