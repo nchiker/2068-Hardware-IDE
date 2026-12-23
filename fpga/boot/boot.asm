@@ -52,6 +52,7 @@ cdon    equ VARS+118
 cdn     equ VARS+119
 unmet   equ VARS+120
 nwords  equ VARS+121
+lstep   equ VARS+50         ; rows from one set to the next in the list: 2 with six rows or fewer, else 1
 msgrow  equ VARS+122        ; the one line under "PRESS A NUMBER": a problem, the countdown or LOADING
 lpos    equ VARS+123
 fit1    equ VARS+124
@@ -1287,16 +1288,16 @@ FINDW:  ld de,WORDS
         jr .e
 .unk:   ld de,$8000
         ret
-; Builds "IT NEEDS " and the words this machine lacks in LBUF (30 characters at most); unmet = 1 if any is lacking
+; Builds "THIS MACHINE LACKS " and the words this machine lacks in LBUF (30 characters at most); unmet = 1 if any is lacking
 BNEEDS: xor a
         ld (unmet),a
         ld (nwords),a
         ld (cutf),a
         ld hl,S_NEEDS
         ld de,LBUF
-        ld bc,10
+        ld bc,20
         ldir
-        ld a,9
+        ld a,19
         ld (lpos),a
         in a,($C5)
         ld (fit1),a
@@ -1690,6 +1691,16 @@ ENTLBL: ld hl,S_CLASSIC
         dec a
         jp LBLPTR
 
+; A = entry 0-9 -> A = its row in the list. E used
+ENTROW: ld e,a
+        ld a,(lstep)
+        dec a
+        ld a,e
+        jr z,.one
+        add a,a
+.one:   add a,ROW_LIST
+        ret
+
 ; ---------------------------------------------------------------- the menu
 ; 32 x 24: title, the sets 0-9, "PRESS A NUMBER" and one more line (msgrow): a problem, the countdown or LOADING
 DRAWALL:ld hl,$4000
@@ -1706,9 +1717,15 @@ DRAWALL:ld hl,$4000
         ld a,ROW_TITLE
         ld b,C_BLUE
         call SETATTR
+        ld a,(ncnt)             ; six rows or fewer: a blank line between the sets
+        cp 6
+        ld a,1
+        jr nc,.st1
+        inc a
+.st1:   ld (lstep),a
         ld c,0
 .sl:    ld a,c
-        add a,ROW_LIST
+        call ENTROW
         push bc
         call ROWADDR
         pop bc
@@ -1740,7 +1757,7 @@ DRAWALL:ld hl,$4000
         jr z,.sa
         ld b,C_RED
 .sa:    ld a,c
-        add a,ROW_LIST
+        call ENTROW
         push bc
         call SETATTR
         pop bc
@@ -1748,12 +1765,17 @@ DRAWALL:ld hl,$4000
         ld a,(ncnt)
         cp c
         jr nc,.sl
-        add a,ROW_LIST+2
+        call ENTROW             ; "PRESS A NUMBER": one blank row under a close list, two under a spaced one, so it stands apart
+        ld hl,lstep
+        add a,(hl)
+        inc a
         push af
         ld hl,S_PRESS
         call PUTS
         pop af
-        add a,2
+        ld hl,lstep             ; the same gap again before the one line under it
+        add a,(hl)
+        inc a
         ld (msgrow),a
         ld a,(stat)             ; a problem, if there is one: the card's, or why the highlighted set cannot start
         or a
@@ -1789,9 +1811,15 @@ DRAWALL:ld hl,$4000
         ld hl,S_NOROMS
         cp 1
         jr z,SAYRED
-        ld hl,S_SIZE
-        cp 5
-        jr c,SAYRED
+        ld hl,S_HOMESZ
+        cp 2
+        jr z,SAYRED
+        ld hl,S_EXSZ
+        cp 3
+        jr z,SAYRED
+        ld hl,S_BANKSSZ
+        cp 4
+        jr z,SAYRED
         ld hl,S_BIG
 SAYRED: ld a,(msgrow)
         call PUTS
@@ -2232,7 +2260,7 @@ WORDS:  db "MEMORY",0
         db 0
 S_TITLE:  dz "TS2068"
 S_PRESS:  dz "PRESS A NUMBER"
-S_NEEDS:  dz "IT NEEDS "
+S_NEEDS:  dz "THIS MACHINE LACKS "
 S_IN:     dz " STARTS IN "
 S_LOADING:dz "LOADING "
 S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
@@ -2240,8 +2268,10 @@ S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the 
 S_NOCARD: dz "NO CARD"
 S_UNREAD: dz "THE CARD CANNOT BE READ"
 S_NOSETS: dz "NO ROM SETS ON THE CARD"
-S_NOROMS: dz "THIS SET HAS NO ROMS"
-S_SIZE:   dz "A ROM FILE IS THE WRONG SIZE"
-S_BIG:    dz "TOO BIG FOR THIS MACHINE"
+S_NOROMS: dz "NO ROM FILES IN ITS FOLDER"
+S_HOMESZ: dz "HOME.ROM IS THE WRONG SIZE"
+S_EXSZ:   dz "EXROM.ROM IS THE WRONG SIZE"
+S_BANKSSZ:dz "BANKS.BIN IS THE WRONG SIZE"
+S_BIG:    dz "BANKS.BIN IS TOO BIG"
         include "font.inc"
 BOOT_END:

@@ -75,12 +75,12 @@ if (part === 'boot') {
 
   // expected screens. The menu (2026-12-23): title on row 1, the sets from row 3, "PRESS A NUMBER" two rows under the last one and two rows under that one line for a problem, the countdown or LOADING; left margin 2
   const BLANK = Array(24).fill(''), IN = (x) => x === '' ? '' : '  ' + x;
-  const msgRow = (sets) => sets + 7;
+  const stepOf = (sets) => (sets <= 5 ? 2 : 1), rowOf = (i, sets) => 3 + i * stepOf(sets), pressRow = (sets) => rowOf(sets, sets) + stepOf(sets) + 1, msgRow = (sets) => pressRow(sets) + stepOf(sets) + 1;       // six rows or fewer: a blank line between the sets
   const screenOf = (names, hl, refused, msg = '', msgAttr = 0x38) => { const t = BLANK.slice(), a = Array(24).fill(0x38), n = names.length;
-    t[1] = IN('TS2068'); a[1] = 0x39; ['CLASSIC', ...names].forEach((x, i) => { t[3 + i] = IN((i) + '  ' + x); }); for (const i of refused) a[3 + i] = 0x3A; a[3 + hl] = 0x28;
-    t[n + 5] = IN('PRESS A NUMBER'); t[msgRow(n)] = IN(msg); a[msgRow(n)] = msg === '' ? 0x38 : msgAttr; return { t, a }; };
+    t[1] = IN('TS2068'); a[1] = 0x39; ['CLASSIC', ...names].forEach((x, i) => { t[rowOf(i, n)] = IN((i) + '  ' + x); }); for (const i of refused) a[rowOf(i, n)] = 0x3A; a[rowOf(hl, n)] = 0x28;
+    t[pressRow(n)] = IN('PRESS A NUMBER'); t[msgRow(n)] = IN(msg); a[msgRow(n)] = msg === '' ? 0x38 : msgAttr; return { t, a }; };
   const C2NAMES = ['BADHOME', 'CLASSICX', 'EMPTY SET', 'LEAP V2 (MIT)', 'LNXTEST'];
-  const WHY = { 1: 'A ROM FILE IS THE WRONG SIZE', 2: 'IT NEEDS COMMANDS', 3: 'THIS SET HAS NO ROMS' };
+  const WHY = { 1: 'HOME.ROM IS THE WRONG SIZE', 2: 'THIS MACHINE LACKS COMMANDS', 3: 'NO ROM FILES IN ITS FOLDER' };
   const c2screen = (hl) => screenOf(C2NAMES, hl, [1, 2, 3], WHY[hl] ?? '', 0x3A);
   const diffScreen = (mem, want) => { const got = screenText(mem); const bad = []; for (let r = 0; r < 24; r++) { if (got[r] !== want.t[r]) bad.push('row ' + r + ' text "' + got[r] + '" wanted "' + want.t[r] + '"'); else if (rowAttr(mem, r) !== want.a[r]) bad.push('row ' + r + ' attribute ' + rowAttr(mem, r).toString(16) + ' wanted ' + want.a[r].toString(16)); } return bad; };
   // snapshot the screen when the frame (from the menu's first display) reaches a value
@@ -129,7 +129,7 @@ if (part === 'boot') {
   { const { r, out } = snaps([50], { card: card2(), keys: [[10, 14, ['2']]], maxFrames: 60, maxT: 60e6 });
     if (r.handover) fail('4: a refused set started'); const d = diffScreen(out[50].mem, c2screen(2)); d.forEach((x) => fail('4 key 2: ' + x)); }
   { const { r, out } = snaps([50, 110], { card: card2(), keys: [[10, 14, ['2']], [60, 64, ['0']]], maxT: 60e6 });
-    if (out[50] && screenText(out[50].mem)[msgRow(5)] !== '  IT NEEDS COMMANDS') fail('4: key 2 did not show IT NEEDS COMMANDS'); if (handedOver(r, '4 then 0')) { if (r.name !== 'CLASSIC ' || r.map !== 0) fail('4: key 0 after a refused set did not start Classic'); } }
+    if (out[50] && screenText(out[50].mem)[msgRow(5)] !== '  THIS MACHINE LACKS COMMANDS') fail('4: key 2 did not show THIS MACHINE LACKS COMMANDS'); if (handedOver(r, '4 then 0')) { if (r.name !== 'CLASSIC ' || r.map !== 0) fail('4: key 0 after a refused set did not start Classic'); } }
   for (const [k, hl] of [['1', 1], ['3', 3]]) { const { r, out } = snaps([50], { card: card2(), keys: [[10, 14, [k]]], maxFrames: 60, maxT: 60e6 }); if (r.handover) fail('4: refused set ' + k + ' started'); diffScreen(out[50].mem, c2screen(hl)).forEach((x) => fail('4 key ' + k + ': ' + x)); }
   // 4b (F8 carry): a machine that has the command part ($C5 reads $40, as the F8 build does) starts CLASSICX; one that lacks it refuses it (above). Found on the board: the needs word lookup returned a table pointer, so every word read unmet.
   { const r = go({ card: card2(), keys: [[10, 16, ['2']]], fit1: 0x40, maxT: 60e6 });
@@ -141,11 +141,11 @@ if (part === 'boot') {
     moves.forEach(([a, b], i) => { ks.push([f, f + 5, [a, b]]); snapF.push(f + 9); f += 12; });
     ks.push([f, f + 5, ['ENTER']]);
     const { r, out } = snaps(snapF, { card: card2(), keys: ks, maxT: 90e6 });
-    const wantHl = [5, 5, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 4]; const got = snapF.map((w) => out[w] && Array.from({ length: 6 }, (_, i) => rowAttr(out[w].mem, 3 + i)).findIndex((a) => a === 0x28));
+    const wantHl = [5, 5, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 4]; const got = snapF.map((w) => out[w] && Array.from({ length: 6 }, (_, i) => rowAttr(out[w].mem, 3 + 2 * i)).findIndex((a) => a === 0x28));
     wantHl.forEach((w, i) => { if (got[i] !== w) fail('5: after move ' + (i + 1) + ' the highlight is on ' + got[i] + ', wanted ' + w); });
     if (out[snapF[0]]) diffScreen(out[snapF[0]].mem, c2screen(5)).forEach((x) => fail('5 after the first move: ' + x));
     if (handedOver(r, '5')) { if (r.name !== 'LEAPV2  ') fail('5: ENTER started "' + r.name + '"'); checkSet(r, [LV2[0], LV2[1], null], '5'); } }
-  { const { r, out } = snaps([30], { card: card2(), keys: [[10, 20, ['CS']], [11, 16, ['6']]], maxFrames: 40, maxT: 60e6 }); if (!out[30] || rowAttr(out[30].mem, 8) !== 0x28) fail('5: CAPS SHIFT held a frame before 6 did not move the highlight down'); void r; }
+  { const { r, out } = snaps([30], { card: card2(), keys: [[10, 20, ['CS']], [11, 16, ['6']]], maxFrames: 40, maxT: 60e6 }); if (!out[30] || rowAttr(out[30].mem, 13) !== 0x28) fail('5: CAPS SHIFT held a frame before 6 did not move the highlight down'); void r; }
   console.log('5: highlight moves, no wrap, ENTER starts the highlighted set');
 
   // 6. menu_asked: no countdown, whole screen; and no card
@@ -162,7 +162,7 @@ if (part === 'boot') {
   { const { out } = snaps([30], { card: { image: C['C3'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem);
     for (let i = 1; i <= 9; i++) if (t[3 + i] !== '  ' + i + '  S0' + i) fail('7 C3: row ' + (3 + i) + ' "' + t[3 + i] + '"'); if (t[14] !== '  PRESS A NUMBER' || t[msgRow(9)] !== '') fail('7 C3: rows 14 and 16 "' + t[14] + '", "' + t[msgRow(9)] + '"'); }
   { const r = go({ card: { image: C['C4'], v1: true }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C4 SDSC')) { checkSet(r, [LV2[0], LV2[1], null], '7 C4'); if (!r.card.v1) fail('7: not the SDSC model'); } }
-  { const { r, out } = snaps([30], { card: { image: C['C5'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem); if (t[4] !== '  1  LEAP V2 (MIT)' && t[4] !== '  1  LEAPV2') fail('7 C5: row 4 "' + t[4] + '"'); if (t[5] !== '') fail('7 C5: more than one set'); void r; }
+  { const { r, out } = snaps([30], { card: { image: C['C5'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem); if (t[5] !== '  1  LEAP V2 (MIT)') fail('7 C5: row 5 "' + t[5] + '"'); if (t[8] !== '  PRESS A NUMBER') fail('7 C5: row 8 "' + t[8] + '"'); void r; }
   { const r = go({ card: { image: C['C5'] }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C5 FAT16')) checkSet(r, [LV2[0], LV2[1], null], '7 C5'); }
   console.log('7: C3 lists sets 1-9 of its 12; C4 on the SDSC v1 model and C5 (FAT16) load LEAPV2');
 
@@ -196,23 +196,23 @@ if (part === 'boot') {
   { const { banksBytes } = await import('../fpga/sim/boot/cards.mjs');
     const { r, out } = snaps([5, 30, 60], { card: { image: C['C6'] }, menuAsked: true, keys: [[10, 14, ['1']], [40, 44, ['3']], [70, 74, ['2']]], maxT: 400e6 });
     const rows = (w) => out[w] ? screenText(out[w].mem) : [];
-    if (rows(5)[4] !== '  1  BIG' || rows(5)[5] !== '  2  MAX' || rows(5)[6] !== '  3  ODD' || rows(5)[msgRow(3)] !== '') fail('11 C6: the menu lists ' + JSON.stringify(rows(5).slice(4, 7)) + ', message "' + rows(5)[msgRow(3)] + '"');
-    if (rows(30)[msgRow(3)] !== '  TOO BIG FOR THIS MACHINE') fail('11 C6: key 1 (249 banks) shows "' + rows(30)[msgRow(3)] + '"');
-    if (rows(60)[msgRow(3)] !== '  A ROM FILE IS THE WRONG SIZE') fail('11 C6: key 3 (8,193 bytes) shows "' + rows(60)[msgRow(3)] + '"');
+    if (rows(5)[5] !== '  1  BIG' || rows(5)[7] !== '  2  MAX' || rows(5)[9] !== '  3  ODD' || rows(5)[msgRow(3)] !== '') fail('11 C6: the menu lists ' + JSON.stringify(rows(5).slice(5, 10)) + ', message "' + rows(5)[msgRow(3)] + '"');
+    if (rows(30)[msgRow(3)] !== '  BANKS.BIN IS TOO BIG') fail('11 C6: key 1 (249 banks) shows "' + rows(30)[msgRow(3)] + '"');
+    if (rows(60)[msgRow(3)] !== '  BANKS.BIN IS THE WRONG SIZE') fail('11 C6: key 3 (8,193 bytes) shows "' + rows(60)[msgRow(3)] + '"');
     if (handedOver(r, '11 C6 MAX')) {
       if (r.map !== 0 || r.banks !== 248 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
       checkSet(r, [null, null, banksBytes(248 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
     }
-    console.log('11: 249 banks refused (TOO BIG FOR THIS MACHINE), 8,193 bytes refused, 248 banks load to the last byte of bank 2 with HOME untouched'); }
+    console.log('11: 249 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 248 banks load to the last byte of bank 2 with HOME untouched'); }
   { // 4.1: start-up and mount stop after 120 frames from ACMD41: the card is slow in both (busy 58 frames, each read about 4 frames); just under, the menu comes
     const slow = (busy) => go({ card: card2({ tokenDelay: 1700, busyCount: busy }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
     const over = slow(58), under = slow(50);
     if (!over.ok) fail('11 slow card: ' + over.fail.join('; ')); else if (screenText(over.mem)[msgRow(0)] !== '  THE CARD CANNOT BE READ' || screenText(over.mem)[4] !== '') fail('11 slow card over 2 s: message "' + screenText(over.mem)[msgRow(0)] + '", row 4 "' + screenText(over.mem)[4] + '"');
-    if (!under.ok) fail('11 slow card: ' + under.fail.join('; ')); else if (screenText(under.mem)[8] !== '  5  LNXTEST') fail('11 slow card under 2 s: row 8 "' + screenText(under.mem)[8] + '"');
+    if (!under.ok) fail('11 slow card: ' + under.fail.join('; ')); else if (screenText(under.mem)[13] !== '  5  LNXTEST') fail('11 slow card under 2 s: row 13 "' + screenText(under.mem)[13] + '"');
     console.log('11: a card slower than 2 s to start and mount gives THE CARD CANNOT BE READ (' + over.card.reads.length + ' reads); just under the limit the menu comes (' + under.card.reads.length + ' reads)'); }
   { // 4.4: sector 0 is a volume only if its BPB passes; an MBR whose code starts with EB 63 90 (GRUB's) is still read as an MBR. The patch is the bench card's, the image is not written
     const r = go({ card: card2({ patch: [[0, 0, [0xEB, 0x63, 0x90]]] }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
-    if (!r.ok || screenText(r.mem)[8] !== '  5  LNXTEST') fail('11 MBR starting EB: row 8 "' + screenText(r.mem)[8] + '" ' + r.fail.join('; ')); else console.log('11: an MBR whose code starts with EB is read as an MBR'); }
+    if (!r.ok || screenText(r.mem)[13] !== '  5  LNXTEST') fail('11 MBR starting EB: row 13 "' + screenText(r.mem)[13] + '" ' + r.fail.join('; ')); else console.log('11: an MBR whose code starts with EB is read as an MBR'); }
   // 12. F10 part 7 (F-101): SPEED.TXT of 1, 2, 4, 8, x and none in the set's folder (cards S1 S2 S4 S8 Sx S0, made by mkfs.fat and mcopy). The boot program writes OUT ($C5),$B0+s before the hand-over (nothing for x or no file);
   // the ceiling is clamped to the board's top (TOP 1: 4 and 8 give code 1, F-160); the T-states up to the hand-over are the same for every file that is there (the setting stays 1x until the hand-over: F-101)
   { const want = { '1': [0, 0], '2': [1, 1], '4': [2, 1], '8': [3, 1], 'x': [null, 0], '0': [null, 0] }, Ts = {};
@@ -516,7 +516,7 @@ if (part === 'rel') {
 }
 
 if (part === 'card') {
-  // card (Node, F7 part 6): tools/fpga-card.mjs on roms/ gives exactly the files and sizes of the brief; a FAT32 image made from its folder with mcopy -s is booted by the JS boot bench: the menu lists CLASSICX (refused: IT NEEDS COMMANDS), LEAPNEXT
+  // card (Node, F7 part 6): tools/fpga-card.mjs on roms/ gives exactly the files and sizes of the brief; a FAT32 image made from its folder with mcopy -s is booted by the JS boot bench: the menu lists CLASSICX (refused: THIS MACHINE LACKS COMMANDS), LEAPNEXT
   // (refused: NEEDS COMMANDS 512K SCLD2 DMA, cut after the last whole word) and LEAPV2; LEAPV2 loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
   const { missingTools, makeCardFromDir } = await import('../fpga/sim/boot/cards.mjs');
   const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
@@ -549,15 +549,15 @@ if (part === 'card') {
     if (!mem) fail('2: the menu never came up');
     else {
       const t = screenText(mem);
-      const rows = { 4: '  1  CLASSIC + * COMMANDS', 5: '  2  LEAPNEXT', 6: '  3  LEAP V2 (MIT)' };       // sorted by the folders' names: CLASSICX, LEAPNEXT, LEAPV2
+      const rows = { 5: '  1  CLASSIC + * COMMANDS', 7: '  2  LEAPNEXT', 9: '  3  LEAP V2 (MIT)' };       // sorted by the folders' names: CLASSICX, LEAPNEXT, LEAPV2
       for (const [r, w] of Object.entries(rows)) if (t[r] !== w) fail('2: menu row ' + r + ' is "' + t[r] + '", want "' + w + '"');
-      console.log('2: the card from the tool, booted by the JS boot bench: menu rows "' + t[4] + '", "' + t[5] + '", "' + t[6] + '"'); } }
+      console.log('2: the card from the tool, booted by the JS boot bench: menu rows "' + t[5] + '", "' + t[7] + '", "' + t[9] + '"'); } }
   // refusals, with the highlight moved by the key: key 1 = CLASSICX, key 3 = LEAPNEXT
-  for (const [key, why] of [['1', 'IT NEEDS COMMANDS'], ['2', 'IT NEEDS COMMANDS 512K SCLD2']]) {
+  for (const [key, why] of [['1', 'THIS MACHINE LACKS COMMANDS'], ['2', 'THIS MACHINE LACKS COMMANDS']]) {
     const out = {}; const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, [key]]], maxFrames: 60, maxT: 60e6, until: (R, T, mem, fn) => { if (R.menuFrame0 !== null && fn - R.menuFrame0 >= 50 && !out.mem) out.mem = Uint8Array.from(mem); return false; } });
     if (r.handover) fail('2: key ' + key + ' started a refused set');
     else if (!out.mem) fail('2: key ' + key + ': no screen');
-    else { const t = screenText(out.mem); if (t[10] !== '  ' + why) fail('2: key ' + key + ': the message line is "' + t[10] + '", want "' + why + '"'); else console.log('2: key ' + key + ' (refused): "' + t[10].trim() + '"'); }
+    else { const t = screenText(out.mem); if (t[15] !== '  ' + why) fail('2: key ' + key + ': the message line is "' + t[15] + '", want "' + why + '"'); else console.log('2: key ' + key + ' (refused): "' + t[15].trim() + '"'); }
   }
   { const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, ['3']]], maxT: 60e6 });
     if (!r.ok || !r.handover) fail('2: LEAPV2 did not start: ' + (r.fail ?? []).join('; '));
