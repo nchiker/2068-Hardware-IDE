@@ -199,19 +199,26 @@ export function trace(scenario, frames, prefix, opts = {}) {
     bus.setTapePlaying(on === 1); putInput(row, 2, [on]);
     if (on === 0 && lastEar !== 1) { putInput(row, 3, [1]); lastEar = 1; }
   };
+  // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): waits are an input. opts.waits: a Map from a row (the tick after a T2) to the ticks the board's CPU waited there for its memory; they are drawn as stop ticks after T-state 2 of the fetch,
+  // read or write and added to the bus's time, so that everything after (contention, the interrupt, the frames) is as the machine with those ticks has it. waitsUsed counts the entries that found their access.
+  let waitsUsed = 0;
+  const memWait = () => {
+    const w = opts.waits?.get(rowTick - startTick + stops[0] + tlen[0] + tlen[1]);
+    if (w) { stops[1] = w; bus.ticks += w; waitsUsed++; }
+  };
   cb.fetch = (addr, ir) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; if (pendingTape !== null) applyTape(t0); planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
-    if (v2) plan2Mem(addr, t0, d0, 4, true);
+    if (v2) { plan2Mem(addr, t0, d0, 4, true); memWait(); }
     shapeFetch(addr, ir, v, emit); haltCycle = false; check('fetch', addr.toString(16), t0); return v;
   };
   cb.read = (addr) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_READ; callRow = 0; pos = 0; rowsInCall = 0;
-    const v = orig.read(addr); callDin = v; if (v2) plan2Mem(addr, t0, d0, 3, false); shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
+    const v = orig.read(addr); callDin = v; if (v2) { plan2Mem(addr, t0, d0, 3, false); memWait(); } shapeRead(addr, v, emit); check('read', addr.toString(16), t0); return v;
   };
   cb.write = (addr, value) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; planMem(addr); cycle = F.C_WRITE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
-    orig.write(addr, value); if (v2) { plan2Mem(addr, t0, d0, 3, false); if (addr >= 0x4000 && addr < 0x8000) wlog.push([t0 + stops[0], addr, 0]); } shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
+    orig.write(addr, value); if (v2) { plan2Mem(addr, t0, d0, 3, false); memWait(); if (addr >= 0x4000 && addr < 0x8000) wlog.push([t0 + stops[0], addr, 0]); } shapeWrite(addr, value, emit); check('write', addr.toString(16), t0);
   };
   cb.idle = (addr, n) => {
     const t0 = bus.ticks; cycle = F.C_IDLE; callRow = 0; pos = 0; rowsInCall = 0; callDin = lastDin;
@@ -293,7 +300,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
   if (v2) { const lg = Buffer.alloc(wlog.length * 12); wlog.forEach(([t, ad, kind], i) => { lg.writeUInt32LE(t, i * 12); lg.writeUInt32LE(ad, i * 12 + 4); lg.writeUInt32LE(kind, i * 12 + 8); }); writeFileSync(prefix + '.wlog', lg); }
   { const lg = Buffer.alloc(dmaLog.length * 8); dmaLog.forEach(([t, ad], i) => { lg.writeUInt32LE(t, i * 8); lg.writeUInt32LE(ad, i * 8 + 4); }); writeFileSync(prefix + '.dmalog', lg); }      // u32 tick, u32 address a byte (ticks as the rows' startTick)
-  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows };
+  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows, waitsUsed };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

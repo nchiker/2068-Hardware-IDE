@@ -2,7 +2,7 @@
 // SDRAM through ts_sdram_port and fpga/sim/sd_model.v, or, with RAM_BRAM, in block RAM), on two clocks (clk = clk_mach, clk_sd = 4 x clk, edges together). Ports as fpga/sim/machine/machine_top.v plus clk_sd.
 // The RAM backdoor (mbd_*) reads and writes the model's array in the lane order of F-45 (RAM offset o: word o[14:2], byte lane o[1:0]; backdoor by hierarchical reference), or the block RAM.
 // mrst: the bench holds the machine still for long stretches (dbg_hold while it preloads, with dbg_cen_in low), where the real machine has none: those stretches are slots for the refresh, as a machine reset is.
-module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1)(
+module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3)(
   input  clk, input clk_sd, input tick, input rst,
   input  [39:0] keys_n, input ear, input tape, input [7:0] joy0_n, input [7:0] joy1_n, output [9:0] ay_mix,
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c, output frame_start, output speaker, output mic,
@@ -28,6 +28,8 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max, output reg [31:0] pat_fq, output reg [31:0] pat_hits, output reg [31:0] pat_tag, output reg [31:0] dcap
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early                  // W1: the waits checked against their jobs' go clocks, and the take strobes
+  , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
 `ifdef SCLD2_SIM
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
@@ -93,7 +95,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire [22:0] ext_addr; wire ext_rd, ext_wr; wire [7:0] ext_wdata, ext_rdata;
   wire [2:0] ph = dbg_phase;
   wire d_busy; wire [1:0] d_mode; wire d_rd, d_wr, d_ok, slot_want, dp_use, dp_we, mv_late, mv_bad; wire [1:0] d_bank; wire [20:0] d_addr; wire [31:0] d_wword, d_q; wire [3:0] d_wmask; wire [13:0] dp_addr; wire [7:0] dp_din, dp_q;
-  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run, sc_hold; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
+  wire dma_go, dma_ghv; wire [12:0] dma_gn; wire [1:0] spd_base, spd_eff; wire rslot_ev, hold_run, sc_hold; wire mw_rd, mw_wr; wire [7:0] g_sel, mem_q; wire g_forget, mem_hit, st0, st1;
   wire gw_ov_on, gw_ov_open, gw_pat_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] ov_page, di_take, f4_o, ff_o; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door; wire [7:0] g_bank;
   wire ready_m;   // the machine waits for the SDRAM's power-up (the board holds it in reset until ready_m; here its tick is gated)
   wire [23:0] ext_fq; wire ext_fsel;
@@ -111,19 +113,33 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   localparam SC = 0;
 `endif
-  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_rv; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
+  wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, mv_left, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_idle, ej_rv; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
   wire [2:0] sc_mode; wire [16:0] sc_d_addr, ej_addr; wire [31:0] sc_d_rdata, ej_wd, ej_rd; wire [3:0] ej_be;
-  ts_machine #(.TOP(TOP), .SCLD2(SC)) u_m (.clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+  // review 4 (W1): the DMA hold waits for the movers while the SCLD 2 is in a mode other than 0, and after a switch to mode 0 until the display's last fetch has ended and the movers are idle.
+  // Code review 2: and at every speed above 1x, where a CPU read could be posted before a late mover's last write. That guard looks only at what is not yet issued to the port (mv_left): an issued word goes
+  // before any CPU read there (dfirst, rq_fg), so the movers' last busy tick does not lengthen the hold.
+`ifdef PLANT_WAIT_MVGUARD
+  wire mv_fast = 1'b0;                                                    // planted fault (bench only): no guard above 1x
+`else
+  wire mv_fast = spd_eff != 2'd0;
+`endif
+  reg mvh = 1'b0; always @(posedge clk) if (sc_mode != 3'd0 || sc_d_act) mvh <= 1'b1; else if (!mv_busy) mvh <= 1'b0;
+  reg mvf = 1'b0; always @(posedge clk) if (mv_fast) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
+  ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.mw_rd(mw_rd), .mw_wr(mw_wr), .clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),
     .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .a_o(a_o), .f4_o(f4_o),
     .mem_on(bs_mem), .mem_sel(g_sel), .mem_clr(g_forget), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_on(bs_dma), .dma_go(dma_go), .dma_ghv(dma_ghv), .dma_gn(dma_gn), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ceil(rc_ceil), .spd_setw(1'b0), .spd_setv(2'd0), .tape(tape), .spd_base(spd_base), .spd_eff(spd_eff), .spd_slow(), .spd_ent(), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .stop_left(),
-    .sc_wait(sc_wait), .sc_1x(sc_mode != 3'd0),
+    .sc_wait(sc_wait), .sc_on(sc_mode != 3'd0),
 `ifdef PLANT_MVHOLD4
     .mv_hold(mv_busy && sc_mode == 3'd4),                                  // planted fault (bench only): the DMA hold waits for the movers in mode 4 alone (C4's gate)
 `else
-    .mv_hold(mv_busy && sc_mode != 3'd0),
+`ifdef PLANT_WAIT_MVHOLD0
+    .mv_hold(mv_busy && sc_mode != 3'd0),                                  // planted fault (bench only): off after a switch to mode 0
+`else
+    .mv_hold((mv_busy && mvh) || (mv_left && mvf)),
+`endif
 `endif
     .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase), .latch_o(sc_latch), .flash_o(sc_flash),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
@@ -142,8 +158,8 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   scld2_conn u_sc(.clk(clk), .rst(sc_rst), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
     .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock),
     .clk_p(clk), .pa_a(8'd0), .pa_q(),
-    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
-    .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .slot_want(),
+    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_idle(ej_idle), .ej_rv(ej_rv), .ej_rd(ej_rd),
+    .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .d_act(sc_d_act), .slot_want(),
     .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(), .run(sc_run_o), .start(), .slot_v());
   // the hold's ticks by kind: {the DMA's stop, the SCLD 2 wait's stop, the DMA hold's extension for the movers (SC8)}
   assign sc_mode_o = sc_mode; assign sc_eff_o = spd_eff;
@@ -157,9 +173,9 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   end
   assign sc_pq = u_sc.u_pal.pa[sc_pa];
 `else
-  assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_addr = 17'd0; assign ej_v = 1'b0; assign ej_we = 1'b0; assign ej_addr = 17'd0; assign ej_be = 4'd0; assign ej_wd = 32'd0;
+  assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_v = 1'b0; assign ej_we = 1'b0; assign ej_addr = 17'd0; assign ej_be = 4'd0; assign ej_wd = 32'd0;
 `endif
-  ts_gateway #(.SCLD2(SC)) u_gw(.io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_m4(sc_mode == 3'd4), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
+  ts_gateway #(.SCLD2(SC)) u_gw(.mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_m4(sc_mode == 3'd4), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .spd_base(spd_base), .ceil(rc_ceil), .sel_o(g_sel), .forget(g_forget),
     .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),
@@ -170,11 +186,25 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   wire mrst = rst_eff || (dbg_hold && !dbg_cen_in);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen, mdq, dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire dbg_rd_load, dbg_slot, dbg_slot_lost, t_done; wire [7:0] t_q; wire [31:0] cnt_rd, cnt_wr, cnt_ref;
-  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+`ifdef BENCH_TAPE
+  // bench only (not a fault): a user on the tape's port, one read every 100 to 163 ticks
+  reg bt_req = 1'b0; reg [7:0] bt_c = 8'd200; reg [15:0] bt_l = 16'hACE1; integer bt_s = 0; reg bt_d = 1'b0;      // bt_s: the jobs the port served (t_done toggles), printed every 500: the test demands a minimum
+  always @(posedge clk) begin
+    bt_d <= t_done;
+    if (ready_m && t_done != bt_d) begin bt_s <= bt_s + 1; if (bt_s % 500 == 499) $display("TAPE served %0d", bt_s + 1); end
+    bt_req <= 1'b0;
+    if (bt_c == 8'd0) begin
+      bt_req <= ready_m; bt_l <= {bt_l[14:0], bt_l[15] ^ bt_l[13] ^ bt_l[12] ^ bt_l[10]}; bt_c <= 8'd100 + {2'd0, bt_l[5:0]};
+    end else bt_c <= bt_c - 8'd1;
+  end
+`else
+  wire bt_req = 1'b0;
+`endif
+  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
-    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
+    .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(bt_req), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),
-    .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata), .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
+    .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata), .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_idle(ej_idle), .ej_rv(ej_rv), .ej_rd(ej_rd),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus), .plant_en(plant_en), .plant_addr(plant_addr));
   wire [2:0] mcl, mbl;
   sd_model model(.clk(clk_sd), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_i(dq_bus), .dq_o(mdq),
@@ -206,6 +236,59 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   end
 `endif
   assign mvf_late = mv_late; assign mvf_bad = mv_bad;
+  assign mw_o = u_m.u_contend.stopping && u_m.u_contend.mstop;
+  // W1 (MEMORY_WAIT_DESIGN_REVIEW.md 5): each wait is compared with the value worked out from its job's go clock. A read posted above 1x, go at SDRAM clock g: rd_wait clears at the first machine edge after g+6 (4x: soon_tog) or
+  // g+10 (2x: ram_r loads), and the take is at the machine edge after that at the earliest: take - g - 4 or 8 is at least 1 for every take, and at most 4 for a held one. A deferred write, the write before it gone at gp: it is posted
+  // at the second machine edge after gp (post - gp in 5..8) and the CPU goes on at the edge after the post's. No take strobe may fall in a tick in which the CPU is held for the memory. (A hold that a contention or SCLD 2 stop shares
+  // is left out of the upper bound.)
+  reg [31:0] wkr = 32'd0, wkh = 32'd0, wkw = 32'd0, wkb = 32'd0;
+`ifdef RAM_BRAM
+  assign wk_yield = 32'd0; assign wk_early = 32'd0;
+`endif
+  assign wk_reads = wkr; assign wk_held = wkh; assign wk_writes = wkw; assign wk_bad = wkb;
+`ifndef RAM_BRAM
+  integer sdn = 0, g_rd = 0, g_wr = 0, gp = 0, rd_at = 0, post_at = 0;
+  // W1 (fpga/stuck/W1-1.md): a DMA hold must not end with the movers busy when, at any tick from the go on, the mode was not 0, the display fetched or a display job waited in the port. From those signals, not from mvh.
+  reg wk_fetch = 1'b0; reg [31:0] wke = 32'd0; assign wk_early = wke;
+  wire wk_fc = sc_mode != 3'd0 || sc_d_act || mem.port.sdt != mem.port.dtk;
+  always @(posedge clk) begin
+    if (dma_go) wk_fetch <= wk_fc; else if (wk_fc) wk_fetch <= 1'b1;
+    if (u_m.u_contend.tick && u_m.u_contend.stopping && u_m.u_contend.fin_d && mv_busy && (wk_fetch || wk_fc)) begin wke <= wke + 32'd1; if (wke < 32'd8) $display("WCHK: a DMA hold ends with the movers busy, sd clock %0d", sdn); end
+  end
+  reg wk_pend = 1'b0, wk_wait = 1'b0, wk_other = 1'b0, wk_f4 = 1'b0, wk_def = 1'b0;
+  // the picture's guarantee (3.3, review 5): above 1x never two CPU or DMA jobs in a row while a display word waits. yld is a register, so the word has waited 3 clocks before the go.
+  reg wk_lc = 1'b0; reg [2:0] wk_dw = 3'd0; reg [31:0] wky = 32'd0; assign wk_yield = wky;
+  always @(posedge clk_sd) begin
+    wk_dw <= {wk_dw[1:0], mem.port.d_wait};
+    if (mem.port.go) begin
+      wk_lc <= mem.port.cpu_go || mem.port.dma_go;
+      if ((mem.port.cpu_go || mem.port.dma_go) && wk_lc && wk_dw == 3'b111 && mem.port.d_wait && mem.port.fast_s) begin wky <= wky + 32'd1; if (wky < 32'd8) $display("WCHK: a CPU or DMA job after one with a display word waiting, sd clock %0d", sdn); end
+    end
+    sdn <= sdn + 1;
+    if (mem.port.cpu_go) begin if (mem.port.fgo || !mem.port.c_wr) g_rd <= sdn; else g_wr <= sdn; end
+  end
+  wire wk_tk = u_m.row_end && u_m.mem_rd && u_m.u_contend.tick;
+  wire signed [31:0] wk_over = sdn - g_rd - (wk_f4 ? 32'sd10 : 32'sd14);      // clear edge - (g + 6 or 10) is 1..4, the take 4 after it: take - g - 10 or 14 in 1..4
+  always @(posedge clk) begin
+    if (rst_eff) begin wk_pend <= 1'b0; wk_wait <= 1'b0; wk_def <= 1'b0; end
+    else begin
+      if (u_m.u_contend.tick && u_m.u_contend.mw && (read_take || u_m.fetch_take)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: a take strobe while the CPU is held, sd clock %0d", sdn); end
+      if (wk_pend && u_m.u_contend.tick && u_m.u_contend.cl && u_m.u_contend.mw && u_m.mem_rd) wk_wait <= 1'b1;       // held: the T-state's c_last found the read not there
+      if (wk_pend && u_m.u_contend.stopping && !u_m.u_contend.mstop) wk_other <= 1'b1;
+      if (wk_pend && wk_tk) begin
+        wk_pend <= 1'b0; wkr <= wkr + 32'd1; if (wk_wait) wkh <= wkh + 32'd1;
+        if (g_rd <= rd_at || wk_over < 1 || (wk_wait && !wk_other && wk_over > 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: read posted at %0d, go %0d, taken %0d, held %0d, 4x %0d", rd_at, g_rd, sdn, wk_wait, wk_f4); end
+      end
+      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff == 2'd2; rd_at <= sdn; end
+      // writes
+      if (mem.port.post && mem.port.wdef) begin post_at <= sdn; wk_def <= 1'b1; wkw <= wkw + 32'd1; if (sdn - g_wr < 5 || sdn - g_wr > 8) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the write before it went at %0d", sdn, g_wr); end end
+      if (wk_def && u_m.u_contend.tick && u_m.u_contend.cen) begin
+        wk_def <= 1'b0;
+        if (!u_m.u_contend.stopping || (u_m.u_contend.mstop && sdn - post_at != 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the CPU goes on at %0d", post_at, sdn); end
+      end
+    end
+  end
+`endif
   assign st_q = st_addr == 8'd0 ? u_gw.u_gw.s0 : u_gw.u_gw.u_store.m[st_addr]; assign st_sel = u_gw.u_gw.sel; assign st_index = u_gw.u_gw.index; assign st_scratch = u_gw.u_gw.scratch;
   reg st_hit_r = 1'b0; assign st_hit = st_hit_r;                                                       // a pair access (the port selected) while the store is being cleared: the brief's no-access assertion
   always @(posedge clk) if (u_gw.u_gw.clearing && u_gw.gw_sel) st_hit_r <= 1'b1;

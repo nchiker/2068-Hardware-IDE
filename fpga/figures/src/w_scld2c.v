@@ -10,7 +10,7 @@ module w_scld2c (input clk, input si, output so);
   wire [5:0] wbase; wire [2:0] mode; wire [9:0] slot_v;
   scld2_conn u_conn (.clk(clk), .rst(rst), .c_req(c_req), .c_we(c_we), .c_reg(c_reg), .c_wdata(c_wdata), .bank_in(bank_in), .c_ack(c_ack), .c_wait(c_wait), .c_rdata(c_rdata),
     .frame_tick(frame_tick), .line_in(line_in), .latch_tick(1'b0), .flash(1'b0), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
-    .clk_p(clk), .pa_a(pa_a), .pa_q(pa_q), .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_rv(ej_rv), .ej_rd(ej_rd),
+    .clk_p(clk), .pa_a(pa_a), .pa_q(pa_q), .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_idle(1'b1), .ej_rv(ej_rv), .ej_rd(ej_rd),
     .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .slot_want(slot_want),
     .late_lines(late_lines), .wbase(wbase), .mode(mode), .busy(busy), .run(run), .start(start), .slot_v(slot_v));
   wire [NO-1:0] o = {c_ack, c_wait, c_rdata, o_valid, o_line, o_col, o_idx, o_stock, pa_q, ej_v, ej_we, ej_addr, ej_be, ej_wd, d_req, d_addr, slot_want, late_lines, wbase, mode, busy, run, start};

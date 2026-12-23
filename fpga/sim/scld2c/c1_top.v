@@ -14,7 +14,7 @@ module c1_top (
   scld2_regs u_regs (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .frame_tick(frame_tick), .line(line_in), .wbase(wbase), .pal_we(pal_we), .pal_wa(pal_wa), .pal_wd(pal_wd), .pal_ra(pal_ra), .pal_rq(pal_rq));
   wire o_valid, o_stock; wire [8:0] o_line; wire [9:0] o_col; wire [7:0] o_idx;
-  scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .shown(1'b0), .xoff(9'd0), .yoff(9'd0), .flash(1'b0), .rec_a(), .rec_q(18'd0), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
+  scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .shown(1'b0), .xoff(9'd0), .yoff(9'd0), .flash(1'b0), .rec_a(), .rec_q(18'd0), .d_act(), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
     .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .late_lines(late_lines));
   scld2_pal u_pal (.clk_m(clk), .we(pal_we), .wa(pal_wa), .wd(pal_wd), .rb_a(pal_ra), .rb_q(pal_rq), .clk_p(clk), .ra_a(o_idx), .ra_q(pal_aq));
   // the stock table (core/scld.js PALETTE: bit 0 blue, 1 red, 2 green, +8 bright)

@@ -15,7 +15,7 @@ module ts_dma_mv (
   input m4,                                               // connected stage (SC8, mid review finding 2): SCLD 2 mode 4, the stock picture hidden: reads for a display-RAM target give way too, and a late byte is not an error
   input fast, input d_busy, output [1:0] d_mode,         // F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
-  output busy, output reg late, output reg bad,           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
+  output busy, output left, output reg late, output reg bad,         // left (W1): busy with something a CPU read still has to wait for above 1x (see the assignment)           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
   output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask,
   input [31:0] d_q, input d_ok, input slot_want,
   output dp_use, output dp_we, output [13:0] dp_addr, output [7:0] dp_din, input [7:0] dp_q
@@ -48,6 +48,9 @@ module ts_dma_mv (
   // ---- this byte: where from, where to
   wire s_is_d = s0 && !sa[15];                            // the next source byte is display RAM
   wire tdisp = tp == 8'd0 && !ta[15];                     // the next target byte is display RAM
+  // W1: the DMA hold's guard above 1x: a word not yet issued to the port, or bytes not yet moved. Not counted: busy's last tick with everything issued (the port sends it before any CPU read), and the
+  // piece's last byte when it goes to the display RAM: it lands at its own fixed time (late says if not), one tick after the hold, before a CPU read can take it (fpga-wait: f10-wgo).
+  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && !tdisp));
   wire [1:0] sl = sa[1:0], tl = ta[1:0];
   wire [7:0] cb = sl == 2'd0 ? cw[7:0] : sl == 2'd1 ? cw[15:8] : sl == 2'd2 ? cw[23:16] : cw[31:24];
   wire s_ok = fill || dv || (!s_is_d && cwv);
@@ -107,7 +110,11 @@ module ts_dma_mv (
     // the time origin and the clock count to the next display byte
     if (jw != 2'd0) jw <= jw - 2'd1;
     if (go_t) begin due <= fast ? D_FAST : D_LOAD; sf <= fast; end
+`ifdef PLANT_WAIT_LASTLATE
+    else if (cs) due <= due + (nb == 13'd2 && tdisp ? 15'd19 : 15'd3);       // planted fault (bench only): a piece's last display byte lands 16 ticks late, which the hold above 1x does not wait for
+`else
     else if (cs) due <= due + 15'd3;
+`endif
     else if (due != 15'd0) due <= due - 15'd1;
     if (cap_t) tsum <= sum[20:0];
     if (cap_s) ssum <= sum[20:0];

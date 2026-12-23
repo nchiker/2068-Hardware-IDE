@@ -17,6 +17,7 @@ module ts_dma (
   output busy,
   input m4,                                                               // connected stage (SC8): SCLD 2 mode 4 (ts_dma_mv)
   output mv_busy_o,                                                       // connected stage (F-154 (3)): the movers are still copying (the DMA hold waits for them in mode 4)
+  output mv_left_o,                                                       // W1: the movers have something not yet issued to the port (the DMA hold's guard above 1x)
   output ghv, output [12:0] gn,                                          // F10 (F-98): what the go latches, combinational and valid at the go's tick: this go moves something (ghv) and how many bytes in its piece (gn, 1..4096): ts_contend makes the hold and the pause from them
   // part 4b: the movers (ts_dma_mv): the SDRAM word jobs (ts_sdram_port), port A of the display RAM (ts_mem), and the two flags the bench reads (late, bad: both stay 0)
   output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask, input [31:0] d_q, input d_ok, input slot_want, input fast, input d_busy, output [1:0] d_mode,
@@ -75,7 +76,7 @@ module ts_dma (
   wire mv_busy;
   assign mv_busy_o = mv_busy;
   ts_dma_mv u_mv (.m4(m4), .clk(clk), .clr(clr), .tick(tick), .ph(ph), .go_t(go && on), .cap_t(st == S_T), .cap_s(st == S_S), .sum(sum), .start(st == S_L), .newt(nt), .n(n_move[12:0]), .abort(mv_abort),
-    .sp(sp), .tp(tp), .source(source[20:0]), .target(target[20:0]), .fv(d[1]), .busy(mv_busy), .late(mv_late), .bad(mv_bad),
+    .sp(sp), .tp(tp), .source(source[20:0]), .target(target[20:0]), .fv(d[1]), .busy(mv_busy), .left(mv_left_o), .late(mv_late), .bad(mv_bad),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .fast(fast), .d_busy(d_busy), .d_mode(d_mode),
     .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q));
   always @(posedge clk) begin

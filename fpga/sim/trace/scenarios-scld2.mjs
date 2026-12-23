@@ -19,7 +19,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const ORG = 0x8000, TABLE = 0xC000, RESULTS = 0xF000, DONE = 0xFFF0, DMA_SRC = 0xA000, DMA_DST = 0xB000, DMA_LEN = 1000, DMA_GOES = 12;
 
 // op codes of the table
-const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, END = 0;
+const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, TIGHT = 13, SPIN = 14, SPINW = 15, END = 0;
 export const MARK = 0xEFF0;                    // R1: a program's step number, for the reference (which pictures to take)
 const SOURCE = `
         org ${ORG}
@@ -52,7 +52,88 @@ next:   ld a,(hl)
         jp z,opframes
         dec a
         jp z,opline
-        jp opfill
+        dec a
+        jp z,opfill
+        dec a
+        jp z,optight
+        dec a
+        jp z,opspin
+opspinw: call spinhd            ; W1 code review 1: a command, and a CPU write to its last byte as soon as \$52 says free; long after, that byte is kept
+sw1:    push af
+        call spingo
+        ld a,\$3C
+        ld (bc),a
+        push bc
+        ld b,0
+sw2:    djnz sw2
+        pop bc
+        ld a,(bc)
+        ld (de),a
+        inc de
+        pop af
+        call spinwt
+        jr nz,sw1
+        jp next
+opspin: call spinhd             ; W1 code review 1: a command, and its last byte read as soon as \$52 says free
+sr1:    push af
+        call spingo
+        ld a,(bc)
+        ld (de),a
+        inc de
+        pop af
+        call spinwt
+        jr nz,sr1
+        jp next
+spinhd: pop ix                  ; the entry: the byte's address, the count; -> bc, a
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        jp (ix)
+spingo: ld a,\$5A              ; the byte set to another value, the command 4 started (its parameters are in place), \$52 polled
+        ld (bc),a
+        ld a,\$52
+        out (\$27),a
+        ld a,4
+        out (\$2F),a
+sg1:    in a,(\$2F)
+        rla
+        jr c,sg1
+        ret
+spinwt: push af                 ; a delay that is shorter each time, then the count down
+sq1:    dec a
+        jr nz,sq1
+        pop af
+        dec a
+        ret
+optight: push hl                ; W1: at line (hl) mode 0, at once the DMA's go (the descriptor is written) and the last target byte read; the entry is the line, then the byte's address
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        pop hl
+        ld a,\$66
+        out (\$27),a
+tl1:    in a,(\$2F)
+        cp (hl)
+        jr nz,tl1
+        ld a,\$41
+        out (\$27),a
+        xor a
+        out (\$2F),a
+        ld a,\$F1
+        out (\$27),a
+        ld a,1
+        out (\$2F),a
+        ld a,(bc)
+        ld (de),a
+        inc de
+        inc hl
+        inc hl
+        inc hl
+        jp next
 opgo:   ld c,(hl)               ; start the DMA (\$F1 = 1) and read (addr) with the very next instruction
         inc hl
         ld b,(hl)
@@ -186,6 +267,9 @@ function list() {
     goRead: (a) => { t.push(GOREAD, a & 255, a >> 8); },
     frames: (n) => { t.push(FRAMES, n & 255); },
     line: (n) => { t.push(LINE, n & 255); },
+    tight: (line, a) => { t.push(TIGHT, line & 255, a & 255, a >> 8); },
+    spin: (a, n) => { t.push(SPIN, a & 255, a >> 8, n); },
+    spinw: (a, n) => { t.push(SPINW, a & 255, a >> 8, n); },
     fill: (r, count, first, step) => { t.push(FILL, r, count & 255, count >> 8, first & 255, step & 255); },
     // the builder's accesses (engine-seq.mjs): a command waits until the engine is free (unless noWait), a mode write waits for the record clear (SC5); reads of $52 are not kept (they hold the busy bit: SC4)
     items: (items, { noWait = false } = {}) => {
@@ -370,7 +454,92 @@ function draw1Program() {
   return L.t;
 }
 
+// W1: mode M, full boxes running (not waited for), the CPU going on at speed beside them (its program and table are in the SDRAM), DMAs of DMA_LEN bytes both ways while the engine works, $52 polled; the speed set to
+// 1x and back in the middle of the picture
+function busyProgram(mode) {
+  const L = list();
+  L.w(VID.mode, mode); L.delay(60);
+  const go = (sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); L.w(0xF1, 1); };
+  for (let k = 0; k < 8; k++) {
+    L.wait(); box(L, 0, 0, mode >= 3 ? 512 : 256, 192, k & 1);
+    go(0, DMA_SRC + k, 1, 1100 * k, DMA_LEN);
+    for (let i = 0; i < 40; i++) { L.poke(0xD000 + i, i * 7 + k); L.peek(0xD000 + i); }
+    L.line(100); L.w(0x08, 0); L.delay(3); L.w(0x08, 2);
+    go(1, 1100 * k * 4, 0, DMA_DST + DMA_LEN * (k % 3), DMA_LEN);
+  }
+  L.wait();
+  return L.t;
+}
+const dmaGo = (L, sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); L.w(0xF1, 1); };
+// W1 (review 5): mode 4, a 4,096-byte fill and a display RAM to added memory DMA (only writes to the SDRAM) with boxes running; read back to stock RAM
+function fillProgram() {
+  const L = list();
+  L.w(VID.mode, 4); L.delay(60);
+  for (let k = 0; k < 6; k++) {
+    L.wait(); box(L, 0, 0, 512, 192, k & 1);
+    dmaGo(L, 4, 0x30 + k, 1, 0x2000 + 4096 * k, 4096);
+    dmaGo(L, 0, 0x4000, 1, 0x10000 + 4096 * k, 4096);
+    dmaGo(L, 4, 0xA0 + k, 1, 0x2000 + 4096 * k + 100, 4096);
+    dmaGo(L, 1, 0x2000 + 4096 * k + 90, 0, DMA_DST + 100 * k, 100);
+  }
+  L.wait();
+  return L.t;
+}
+// W1 (review 2): mode 4, many goes of 8 and 12 bytes (short pieces) with full boxes running
+function tinyProgram() {
+  const L = list();
+  L.w(VID.mode, 4); L.delay(60);
+  for (let k = 0; k < 60; k++) {      // (the table stays below the targets at $D000)
+    if (k % 12 === 0) { L.wait(); box(L, 0, 0, 512, 192, k & 1); }
+    L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + (k % 64)), 0, ...le3(0xD000 + (k % 16) * 256), ...le3(k & 1 ? 12 : 8), 0]) L.w(0xF3, b);      // goRead is the go
+    L.delay((k * 37) % 61 + 1);
+    L.goRead(0xD000 + (k % 16) * 256 + (k & 1 ? 11 : 7));
+  }
+  L.wait();
+  return L.t;
+}
+// W1 (review 4): from mode 4 to mode 0 and at once a DMA, its last target byte read straight after the go
+function mode0Program() {
+  const L = list();
+  for (let k = 0; k < 16; k++) {
+    const tgt = 0xD000 + (k % 8) * 256, len = k & 1 ? 256 : 24;
+    L.w(VID.mode, 4); L.delay(60); L.frames(1);
+    L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + k), 0, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b);      // the descriptor first: the go follows the switch at once
+    L.line(40 + k * 9);
+    L.w(VID.mode, 0);
+    L.goRead(tgt + len - 1);                                                                                      // (goRead is the go itself)
+  }
+  // fpga/stuck/W1-1.md: the go inside the display's left-over fetch, goes of 16, 24 and 64 bytes, lines 40 to 175; the target's old last byte is set to differ from the new one
+  const pat = pattern(DMA_LEN + 64);
+  for (let k = 0; k < 16; k++) {
+    const len = [16, 24, 64][k % 3], tgt = 0xD000 + (k % 8) * 256, last = tgt + len - 1;
+    L.w(VID.mode, 4); L.delay(60); L.frames(1);
+    L.poke(last, pat[k + len - 1] ^ 0xFF);
+    L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + k), 0, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b);
+    L.tight(40 + k * 9, last);
+  }
+  L.wait();
+  return L.t;
+}
+// W1 code review 1: mode M, speed setting S ($08): boxes of 4, 8, 16 and 64 dots, one line, $52 polled. The box's last byte (video memory through slot 5) is set to another value first and then read at once,
+// or written at once ($3C, which the engine's older write must not take away). Modes 1 and 3 hold two dots a byte.
+export const FREE_WIDTHS = [4, 8, 16, 64], FREE_READS = 150, FREE_WRITES = 60;
+function freeProgram(mode, setting) {
+  const L = list();
+  L.w(0x08, setting); L.w(VID.mode, mode); L.delay(60); L.w(VID.windowBase, 0); L.w(0x15, 0xE0);                     // slot 5 shows video memory from 0: where the box's line lies
+  for (const w of FREE_WIDTHS) {
+    const last = 0xA000 + (mode & 1 ? w >> 1 : w) - 1;
+    L.wait(); L.w(VID.pindex, 0); for (const v of boxParams(0, 0, w, 1, 1)) L.w(VID.pdata, v);
+    L.spin(last, FREE_READS); L.spinw(last, FREE_WRITES);
+  }
+  L.wait();
+  return L.t;
+}
+export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [1, 0], [2, 1], [3, 2]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
+  ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
+  'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program,
+  'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   join: joinProgram, door: doorProgram,

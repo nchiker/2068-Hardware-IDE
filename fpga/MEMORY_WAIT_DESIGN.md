@@ -36,7 +36,7 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 3. **The hold** (`ts_contend`, beside `sw_wait`): above 1x, at the `c_last` of a memory read's RD row, the clock enable is withheld while `rd_wait` is 1, and given in the first tick where it is 0. **Whole ticks, not whole T-states.** It counts as a
    contention stop does (time passes, the frame request is **not** paused). **Everything that takes the CPU's byte** (`fetch_take`, `read_take`: the snoop, the prefix state, the doors) is strobed in the tick that gives the clock enable, not at `c_last`. *(corrected 2026-12-22, review)*
 4. With the memory free, at 4x: request at clock 4, go at 5, `soon_tog` at 11, `rd_wait` clears at 12, clock enable at 16. **0 waits, today's exact timing** (C). At 8x the same rule gives 2 ticks (C). There is no table of cases. At 2x: go at 6, `ram_r` at 20, take at 32, 0 waits. The first 4x read after a 1x T-state misses the fast go and may wait 1 tick (review, item 6: open). *(corrected 2026-12-22, review)*
-5. **`rd_wait` is a register and joins the clock enable at the last level,** because the enable goes to every T80 flop.
+5. **`rd_wait` is a register and joins the clock enable late, beside the contention rule and one level before the end,** because the enable goes to every T80 flop. *(corrected 2026-12-22, code review: the build of W1 moved it from the last level for timing; the result is the same)*
 
 ### 3.2 Reads and writes pending
 - Today one `c_pend` serves both, and a read arriving while a write is pending can be lost (V, `ts_sdram_port.v`: `if (cpu_go) c_pend <= 0` comes last). The slot rule made that impossible; the new rule does not. **Give the write its own pending bit and
@@ -55,7 +55,7 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 
 - **`yield` is the whole guarantee for the picture:** never two CPU or DMA jobs in a row while a display word waits *(corrected 2026-12-22, review)*. No "behind" counter and no early closing of slots. The study's trap (a late slot gives the T80 a wrong byte) is gone, because a late job now makes the CPU wait.
 - **A DMA piece under 16 bytes never holds back an overdue refresh or a yielded display job;** otherwise nobody may go and the machine stops. *(corrected 2026-12-22, review)*
-- **`mv_hold` stays on after a switch to mode 0** until the display's last fetch has ended and the movers are idle (a flop in place of `sc_mode != 0`). *(corrected 2026-12-22, review)*
+- **`mv_hold` stays on after a switch to mode 0** until the display's last fetch has ended and the movers are idle (a flop in place of `sc_mode != 0`, set by the mode or by `fbusy | want` of the fetch; `sc_d_req` falls one job too early). *(corrected 2026-12-22, review)*
 - Refresh stays in its slot so that mode 0 at 2x and 4x is exactly today's machine while the engine is idle.
 - **At 1x every slot rule stays as it is.** The change-over follows `fast_m`.
 - **F-165 and F-180 stand:** each new condition (`yield`, overdue, "slot or any clock") is an SDRAM-clock register before the job choice; address, kind and owner selects get no wider.
@@ -80,7 +80,7 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 
 ### 3.6 8x (W3)
 - `TOP` = 3; ceiling and `SPEED.TXT` accept 8; `f4_m` becomes "4x or 8x". A T-state is one tick, so `c_first`, `c_take` and `c_last` are the same tick: check every user of them (`F10_8X_PLAN.md`).
-- F-104's early write is **not** needed: a late job makes the CPU wait. The model has the plain write at T2. F-105's DMA tail is not needed **only** because a CPU read never passes a DMA job (3.3) and `mv_hold` applies in every mode at 8x. *(corrected 2026-12-22, review)*
+- F-104's early write is **not** needed: a late job makes the CPU wait. The model has the plain write at T2. F-105's DMA tail is not needed **only** because a CPU read never passes a DMA job (3.3) and `mv_hold` applies in every mode at 8x. Above 1x in mode 0 it waits for what the movers have not yet issued to the port, not for a piece's last display-RAM byte, which lands at its own time one tick later (`mv_left`, W1; at 8x that margin must be checked again). *(corrected 2026-12-22, review; 2026-12-23, W1)*
 - Four places fail when a T-state is one tick: contention's latched values, the start of the DMA hold, the SCLD 2 register read, and a deferred write. See `MEMORY_WAIT_DESIGN_REVIEW.md` section 4. *(corrected 2026-12-22, review)*
 
 ## 4. Cost (I)

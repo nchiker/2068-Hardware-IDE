@@ -7,13 +7,14 @@
 // ctr at 0: the next T-state begins in the tick after the clock enable `ce` is given. With the ceiling at 1x every T-state starts at phase 0: c_first, c_take, c_last are exactly phases 0, 6, 7 (the 1x equivalence).
 // The 8x code (e = 3, L = 1) is decoded under TOP = 3 only (F-108): c_take = c_first = c_last.
 // FPGA: 12 flops (setting 2, eff 2, slow 1, ctr 4, al 1, tape 1, first 1), a 2-bit minimum, a 4-bit decrement, five address-range compares. Not measured: fpga/figures/budget-by-module.md.
-module ts_speed #(parameter TOP = 2)(
+module ts_speed #(parameter TOP = 2, SC_TOP = 3)(     // SC_TOP (W1, 3.4): the top speed code while an SCLD 2 mode 1-6 is on (3: no cap). For finding faults, not a fallback to ship
   input  clk, input tick, input rst,
   input  startup,                       // the start-up door: setting <= ceiling (JS hwregs.reset), seen in the same T1
   input  [1:0] ceil,
   input  wr08, input [7:0] wv,          // a $08 write: one tick, R2's first tick; wv = the byte
   input  setw, input [1:0] setv,        // developer frame 8C: ceiling and setting both become s (the ceiling is in ts_romctl; this is the setting)
   input  tape,                          // the tape player plays
+  input  sc_on,                         // an SCLD 2 mode other than 0: the speed in effect is at most SC_TOP ($08 still reads the wanted speed). Tie 0: stock
   input  t1, input [1:0] cyc1,          // T1 (TState = 1) and the cycle kind in it (T80 patch 0003): 11 fetch, 01 read, 10 write, 00 other
   input  tag,                           // the fetch address is in a slow-door range (ts_mem's HOME / EXROM flags and constant compares)
   input  [2:0] ph,                      // the video phase of this tick
@@ -61,7 +62,9 @@ module ts_speed #(parameter TOP = 2)(
   assign base = tape_n ? 2'd0 : sm;
   wire gate = base != 2'd0;
   wire slow_n = fetch1 ? (gate && tag) : (gate ? slow_q : 1'b0);
-  wire [1:0] e = (gate && slow_n) ? 2'd0 : base;
+  localparam [1:0] SCL = SC_TOP;
+  wire [1:0] capped = (sc_on && base > SCL) ? SCL : base;
+  wire [1:0] e = (gate && slow_n) ? 2'd0 : capped;
   wire entry = (e == 2'd0) && (eff_r != 2'd0);
 `ifdef PLANT_SPD_NOAL
   wire [3:0] ent_l = 4'd7;                                                        // planted fault (bench only): no 1x-entry alignment, the T-state is 8 ticks whatever the phase

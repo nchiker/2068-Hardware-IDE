@@ -12,7 +12,7 @@
 //   f10-regs1   $08 and $09 read through the pair with the ceiling at 1x: both read 0; writes of 0, 1, 2, 3 and 200 to $08 change nothing ($08 still 0, $09 still 0); the pair's other registers are unharmed ($02 scratch)
 "use strict";
 
-export const F10_SCENARIOS = ['f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
+export const F10_SCENARIOS = ['f10-wdma', 'f10-wdma4', 'f10-wdmad', 'f10-wcheck', 'f10-wint', 'f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
 
 // The writer's boundary hook for f10-tape (js-trace.mjs): 1 (start) half a frame in, 0 (stop) 2.5 frames in, once each. State is per run: the first call (step 0) resets it.
 const TAPE_FRAME = 469504, TAPE_ON = TAPE_FRAME >> 1, TAPE_OFF = TAPE_FRAME * 5 >> 1;
@@ -64,6 +64,55 @@ export function f10Setup(name, H) {
     m.keyboard.ear = (port, tick, idle) => (m.bus.tapePlaying ? (tick >> 12) & 1 : idle);
     const k = +name.slice(-1);
     return run([...Array.from({ length: k }, () => Z.ldA(0)), 'sel:', Z.ldHL(0x9000), 'loop:', Z.ldA(0x08), Z.outNA(0x27), Z.inAN(0x2F), Z.ldNNA(0x9100), Z.inAN(0xFE), Z.ldmHLA, Z.incL, Z.inAN(0xFE), Z.ldmHLA, Z.incL, { jp: 'loop' }], 0x6000);
+  }
+  // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): f10-wcheck: back-to-back writes, EX (SP),HL, CALL/RET runs, LDIR, a write read back at once and a byte written and executed at once, all from RAM above $8000 (the SDRAM), each
+  // checked by the program itself: WCHECK_ERRS counts wrong values, WCHECK_ITER the rounds. f10-wint: the same with the interrupts on (the ROM's IM 1 routine).
+  if (name === 'f10-wcheck' || name === 'f10-wint') {
+    poke(m, 0x9300, [0, 0, 0, 0]);
+    poke(m, 0x8100, [0xE5, 0x21, 0x00, 0x93, 0x34, 0xE1, 0xC9]);                                       // err: push hl : ld hl,$9300 : inc (hl) : pop hl : ret
+    poke(m, 0x8110, [0xC5, 0xCD, 0x20, 0x81, 0xC1, 0xC9]); poke(m, 0x8120, [0xC9]);
+    const ERR = [0xC4, 0x00, 0x81], at = 0x8000, c = [];
+    c.push(0x31, 0x00, 0xC0, 0x2A, 0x02, 0x93, 0xE5, 0xE5, 0xE3, 0xD1, 0xC1);                           // sp : hl = iter : push hl twice : ex (sp),hl : pop de : pop bc
+    c.push(0xB7, 0xED, 0x52, ...ERR, 0x60, 0x69, 0xB7, 0xED, 0x52, ...ERR);                             // hl = de ? bc = de ?
+    c.push(0x21, 0x00, 0x94, 0x3A, 0x02, 0x93, 0x06, 0x20, 0x77, 0x3C, 0x23, 0x10, 0xFB);               // 32 bytes at $9400
+    c.push(0x21, 0x00, 0x94, 0x11, 0x00, 0xA4, 0x01, 0x20, 0x00, 0xED, 0xB0);                           // ldir to $A400
+    c.push(0x21, 0x00, 0xA4, 0x3A, 0x02, 0x93, 0x06, 0x20, 0xBE, ...ERR, 0x3C, 0x23, 0x10, 0xF8);       // verify
+    c.push(0xCD, 0x10, 0x81);                                                                           // calls
+    { c.push(0x21, 0, 0, 0xAF, 0x36, 0x3C); const smc = at + c.length, fix = c.length - 5; c[fix] = smc & 255; c[fix + 1] = smc >> 8; c.push(0x00, 0x36, 0x00, 0xFE, 0x01, ...ERR); }      // ld (hl),INC A : the next fetch
+    c.push(0x3A, 0x02, 0x93, 0x32, 0x04, 0x93, 0x47, 0x3A, 0x04, 0x93, 0xB8, ...ERR);                   // ld (nn),a : ld a,(nn)
+    c.push(0x2A, 0x02, 0x93, 0x23, 0x22, 0x02, 0x93, 0xC3, at & 255, at >> 8);
+    poke(m, at, c);
+    setState(m, { pc: at, sp: 0xC000, im: 1, ...(name === 'f10-wint' ? { iy: 0x5C3A, iff1: 1, iff2: 1 } : {}) });
+    return m;
+  }
+  // W1 (review 5): a DMA whose last word is the next instruction: 16 bytes copied over the 12 bytes before the go's OUT ends (the same bytes) and the 4 after it (INC B or INC C, chosen by the round), which the CPU
+  // fetches as soon as the hold ends; the program counts the rounds in which the old instruction ran.
+  // f10-wdma4: the same with the SCLD 2 put in mode 4 first (the DMA hold then waits for the movers to be idle): for the bench with the SCLD 2 joined, where the program's own count is the check
+  // f10-wdmad: f10-wdma with the program in the display RAM, so the copy's last bytes, the next instructions, are display bytes: they land at their fixed time, not through the SDRAM port
+  if (name === 'f10-wdma' || name === 'f10-wdma4' || name === 'f10-wdmad') {
+    const at = name === 'f10-wdmad' ? 0x6000 : 0x8000, c = [], sel = (r, v) => c.push(0x3E, r, 0xD3, 0x27, 0x3E, v, 0xD3, 0x2F), ERR = [0xC4, 0x00, 0x81];
+    poke(m, 0x9300, [0, 0, 0, 0]); poke(m, 0x8100, [0xE5, 0x21, 0x00, 0x93, 0x34, 0xE1, 0xC9]);
+    c.push(0x31, 0x00, 0xC0);
+    // the target: tgt is the first 4-byte boundary after the go's OUT; the 16 bytes copied are tgt - 12 to tgt + 3
+    if (name === 'f10-wdma4') sel(0x41, 4);
+    const head = c.length;
+    c.push(0x01, 0x00, 0x00, 0x3A, 0x02, 0x93, 0xE6, 0x01, 0x87, 0x87, 0x87, 0x87, 0x57);                   // ld bc,0 : ld a,(iter) : and 1 : a * 16 : ld d,a
+    sel(0xF2, 0); sel(0xF3, 0); c.push(0x3E, 0xF3, 0xD3, 0x27, 0x7A, 0xD3, 0x2F); sel(0xF3, 0x90); sel(0xF3, 0);      // source place 0, address $9000 + d
+    const tgtAt = c.length;                                                                                  // the target address is patched below
+    sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, name === 'f10-wdmad' ? 13 : 16); sel(0xF3, 0); sel(0xF3, 0); sel(0xF3, 0);      // target place 0, address (patched), 16 bytes (wdmad: 13, so the copy's last byte is the instruction fetched first)
+    c.push(0x3E, 0xF1, 0xD3, 0x27);
+    while ((at + c.length + 4) % 4) c.push(0x00);
+    c.push(0x3E, 0x01, 0xD3, 0x2F);
+    const tgt = at + c.length, start = tgt - 12;
+    c[tgtAt + 8 + 5] = start & 255; c[tgtAt + 16 + 5] = start >> 8;
+    c.push(0x00, 0x00, 0x00, 0x00);
+    // round even: INC B ran (b 1, c 0); round odd: INC C
+    c.push(0x3A, 0x02, 0x93, 0xE6, 0x01, 0x28, 0x03, 0x41, 0x0E, 0x00, 0x78, 0xFE, 0x01, ...ERR, 0x79, 0xB7, ...ERR);
+    c.push(0x2A, 0x02, 0x93, 0x23, 0x22, 0x02, 0x93, 0xC3, (at + head) & 255, (at + head) >> 8);
+    poke(m, at, c);
+    for (const [k, op] of [[0, 0x04], [1, 0x0C]]) poke(m, 0x9000 + 16 * k, [...c.slice(start - at, start - at + 12), op, 0, 0, 0]);
+    setState(m, { pc: at, sp: 0xC000, im: 1 });
+    return m;
   }
   if (name !== 'f10-regs1') throw new Error('unknown F10 scenario ' + name);
   const sel = (r) => [Z.ldA(r), Z.outNA(0x27)], wr = (v) => [Z.ldA(v), Z.outNA(0x2F)], rd = () => [Z.inAN(0x2F)];

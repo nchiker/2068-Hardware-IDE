@@ -2,7 +2,7 @@
 // T-state); only rising edges. The CPU's clock enable is phase 7 of a T-state unless the SCLD stops it (ts_contend). Memory and ports as the JS machine has them.
 // Outside memory (ROM images, RAM $8000-$FFFF) is the port of F4_BRIEF.md 4.3 / F-30: a read starts at phase 0 of the RD row and must arrive by phase 6, a
 // write is posted at phase 6. Under TRACE_BENCH (simulation only) the bench port group of section 7.2 is added; in a build it is absent.
-module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
+module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   input  clk, input tick, input rst,
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata, input [23:0] ext_fq, input ext_fsel,
   // picture: one pixel every 2 ticks, all 896 columns x 262 lines (blanking is F5's); pix_c: bit 3 BRIGHT, 2 G, 1 R, 0 B. Column = 4 x T in the line + phase / 2.
@@ -30,9 +30,11 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   // F10 (F-95, F-101, F10_BRIEF.md 2.2): the speed. ceil: the ceiling code 0-2 (ts_romctl; tie 0: the machine is F9's exactly); spd_setw/spd_setv: developer frame 8C (the setting becomes s); tape: the tape player plays (1x).
   // Outputs: base ($08 reads it), eff (the speed in effect), the slow door's flag and its 1x-entry strobe, rslot_ev (a refresh slot at speed), hold_run (a DMA hold runs), stop_left (ticks left in a contention stop).
   input  [1:0] ceil, input spd_setw, input [1:0] spd_setv, input tape, output [1:0] spd_base, output [1:0] spd_eff, output spd_slow, output spd_ent, output rslot_ev, output hold_run, output [5:0] stop_left, output sc_hold,   // F-166: the SCLD 2 wait (ts_contend)
-  // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md, F-153 to F-155): sc_wait holds the CPU at R2's end while an SCLD 2 access is pending; sc_1x forces 1x (mode not 0) through ts_speed's tape input; mv_hold extends the DMA hold
+  // W1 (fpga/MEMORY_WAIT_DESIGN.md, F-181): the SDRAM port's rd_wait and wr_wait (ts_contend). Tie 0: the memory is never waited for
+  input mw_rd, input mw_wr,
+  // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md, F-153 to F-155): sc_wait holds the CPU at R2's end while an SCLD 2 access is pending; sc_on says the mode is not 0 (ts_speed, SC_TOP); mv_hold extends the DMA hold
   // for the movers (mode 4); io_wr_start_o is the write twin of io_rd_start (the SCLD 2 register write is performed in R2); line_o is the video counter's line ($66); vwb is register $48 (the video window's bank). Tie all 0: stock.
-  input sc_wait, input sc_1x, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb,
+  input sc_wait, input sc_on, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb,
   output latch_o, output flash_o   // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
 `ifdef TRACE_BENCH
   , // T80 observation
@@ -78,14 +80,15 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   wire c_first, c_take, c_last, spd_al, tag, t1o, dma_pause; wire [1:0] eff, cyc1, spd_set;
   wire spd_wr = gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'h08;             // a write of $08 through the pair: acts from R2 (JS: portCycle pass(1), then the write)
   wire tag_s;                                         // the slow door's tag (below, after pat_hit)
-  ts_speed #(.TOP(TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape || sc_1x), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
+  ts_speed #(.TOP(TOP), .SC_TOP(SC_TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .sc_on(sc_on), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
     .c_first(c_first), .c_take(c_take), .c_last(c_last), .eff(eff), .base(spd_base), .setting(spd_set), .al(spd_al), .slow_entry(spd_ent), .slow_q(spd_slow)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_ph(pl_ph)
 `endif
   );
   assign spd_eff = eff;
-  ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .c_first(c_first), .c_last(c_last), .al(spd_al), .eff(eff), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
+  wire row_end;
+  ts_contend u_contend (.clk(clk), .tick(tick_m), .rst(rst), .mw_rd(mw_rd), .mw_wr(mw_wr), .rd_n(rd_n), .row_end(row_end), .ph(ph), .lt(lt), .line(line), .c_first(c_first), .c_last(c_last), .al(spd_al), .eff(eff), .a_hi(a[15:14]), .mreq_n(mreq_n), .iorq_n(iorq_n), .rfsh_n(rfsh_n), .m1_n(m1_n), .intack_n(intack_n),
     .nodelay(nodelay), .nodelay1(nodelay1), .fast_c(fast_c), .dma_go(dma_go), .ghv(dma_ghv), .gn(dma_gn), .sw_wait(sc_wait), .mv_hold(mv_hold), .elig(elig),
     .row_new(row_new), .prev_io(prev_io), .cen(cen_sched), .pause(dma_pause), .hold_run(hold_run), .wl_o(stop_left), .sc_hold(sc_hold)
 `ifdef TRACE_BENCH
@@ -191,8 +194,14 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0) (
   assign fetch_go  = door_t1 && cyc1 == 2'b11;
   assign read_go   = door_t1 && cyc1 == 2'b01;
   // the byte the CPU takes is valid at the T-state's last tick (above 1x it arrives in the second half of the read's T-states: rd_q into T80), so a read's take is c_last, not c_take (phase 7, not 6, at 1x)
-  assign read_take = c_last && row_new && mem_rd && m1_n;
+  // W1: the take is the T-state's end: with a memory wait, the last tick of the wait (the pins stand through it), not c_last
+`ifdef PLANT_WAIT_TAKECL
+  assign read_take = c_last && row_new && mem_rd && m1_n;              // planted fault (bench only): the take strobes left at c_last
   wire fetch_take  = c_last && row_new && mem_rd && !m1_n;
+`else
+  assign read_take = row_end && mem_rd && m1_n;
+  wire fetch_take  = row_end && mem_rd && !m1_n;
+`endif
   // refresh slots at speed (F-97): the first tick of an M1's first refresh row (T3), and every tick of a contention stop with at least 4 ticks left (the DMA hold and reset take every tick: hold_run, the port)
   reg prev_rf = 1'b0;
   always @(posedge clk) if (rst) prev_rf <= 1'b0; else if (c_last && row_new) prev_rf <= !rfsh_n;

@@ -9,7 +9,7 @@ module scld2_mc_mem (
   input clk, input rst,
   input [4:0] act, input k0, input done_ui, input [19:0] ra, input [15:0] res, input fl0,
   input rf_needed, input [3:0] wslots, input over,
-  input m_ack, input m_rvalid,
+  input m_ack, input m_rvalid, input m_idle,     // m_idle: no posted write still waits on the way to the memory (W1 review 1)
   output m_req, output m_we, output [16:0] m_addr,
   output stall, output mcmpl,
   output firstf, output last, output cz,
@@ -22,7 +22,12 @@ module scld2_mc_mem (
   assign m_addr = ra[19:3];
   wire ack = m_req & m_ack;
   assign mcmpl = ack & (isrd | m_we);
-  assign stall = (memact & ~mcmpl) | (done_ui & outst);
+  // W1 review 1: the engine is busy until its last write is where a CPU access comes after it: $52 must not say free before
+`ifdef PLANT_EJIDLE
+  assign stall = (memact & ~mcmpl) | (done_ui & outst);                       // planted fault (bench only): m_idle left out
+`else
+  assign stall = (memact & ~mcmpl) | (done_ui & (outst | ~m_idle));
+`endif
   assign firstf = ff; assign last = (cnt == 16'd1); assign cz = (cnt == 16'd0);
   wire rd_ack = ack & ~m_we;                        // a read request is taken (a read act, or the read before a write)
   wire dec = (mcmpl & isw) | (act == 5'd10) | (act == 5'd22);

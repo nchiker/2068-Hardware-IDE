@@ -22,6 +22,7 @@ module scld2_disp (
   output [12:0] rec_a, input [17:0] rec_q,
   output reg o_valid, output reg [8:0] o_line, output reg [9:0] o_col, output reg [7:0] o_idx, output reg o_stock,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata,
+  output d_act,                                                 // W1: a line's fetch is wanted or running, to its last word's arrival (the DMA hold waits for the movers then, ts_top mvh)
   output reg [7:0] late_lines
 );
   localparam [8:0] FIRST = 9'd40, LAST = 9'd231;               // the picture's lines in the stock raster (ts_video: lines 40-231)
@@ -52,6 +53,7 @@ module scld2_disp (
   reg fbusy, fhalf, want, wrdy, want_half; reg [2:0] want_mode; reg [7:0] want_y; reg [7:0] flw, req_cnt, rcv_cnt; reg [16:0] addr;
   assign d_req = fbusy & (req_cnt != flw);
   assign d_addr = addr;
+  assign d_act = fbusy | want;
   wire [8:0] y9 = s_line - FIRST;                               // picture line of the displayed line
 `ifdef PLANT_LATE
   wire trig = s_valid && s_col == 10'd0 && s_line >= FIRST && s_line <= LAST;             // bench-only fault: the fetch starts when the line is shown, one line late

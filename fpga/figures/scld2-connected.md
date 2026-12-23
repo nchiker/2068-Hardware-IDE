@@ -115,7 +115,7 @@ Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), 
 - **Outside parts:** none beyond the board's own SDRAM. Video memory is 512K of SDRAM bank 1 (`$E0-$E5` show the first 48K through slot 5); the tape buffer is in the same bank below 1 MB.
 - **Memory sharing:** the CPU, then the DMA, then one non-CPU slot shared by the refresh, the tape, the display and the engine, in that order (`ts_sdram_port.v`). The engine takes only clocks nothing else wants, so it is slower than the simulator's pace (SC4, below). The display had 0 late lines in every board run (V).
 - **Clocks and timing:** clk_mach 28.224 MHz, SDRAM 112.896 MHz, pixel clock 28.224 MHz; worst setup slack 0.608 ns release, 0.750 ns debug, one placement each.
-- **Speed:** SCLD 2 modes run at 1x (SC2); 4x (`TOP` = 2) is the stock picture's.
+- **Speed:** SCLD 2 modes run at 1x (SC2); 4x (`TOP` = 2) is the stock picture's. *(This is the build measured here. SC2 and SC18 ended in the source with W1, 2026-12-22: SCLD 2 modes run at 2x and 4x, `$08` reads the wanted speed, and SC19 is added: above 1x the CPU may wait for memory, same results, time not exactly the simulator's. Simulated; not on the board.)*
 - **Not designed or measured:** the second picture and camera, sprites, the stock-screen link and video ROM (`$45`), DMA to video memory, modes 5 and 6, extra windows and covered map, the SDRAM bursts, the release build on a board, a USB keyboard through the Pico bridge, any FPGA other than the Tang Nano 20K, a Pi 400 with these demos.
 
 ## Board checks (C7, 2026-12-22, debug build of badf74e, stamp BADF74E0, RAM load only, logs in `out/scld2-c7/`, not in git)

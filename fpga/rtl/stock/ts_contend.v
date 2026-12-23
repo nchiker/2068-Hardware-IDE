@@ -16,6 +16,8 @@ module ts_contend (
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  c_first, input c_last, input al,                    // F10: the CPU's T-state strobes (ts_speed) and whether this T-state is a 1x entry
   input  [1:0] eff,                                          // the speed of the T-state running (the DMA hold's tail is 2L - 1 ticks)
+  input  mw_rd, input mw_wr,  // W1 (MEMORY_WAIT_DESIGN.md 3.1, 3.2): the SDRAM port's rd_wait (a CPU read's byte is not there yet; used above 1x, at the RD row's c_last) and wr_wait (a write is deferred). Whole ticks. Tie 0: stock
+  input  rd_n,
   input  [15:14] a_hi, input mreq_n, input iorq_n, input rfsh_n, input m1_n, input intack_n,
   input  nodelay, input nodelay1,   // F8 (F-74): the gateway's pair $27/$2F is undelayed: nodelay masks point 2 (the IORQ row), nodelay1 point 1 on the I/O cycle's T1 (the snoop in ts_machine). Tie 0: stock
   input  fast_c,               // F9 (F-82): the row's chunk shows added memory and the row is not an I/O cycle's T1: memory and idle rows there are never delayed (JS map.fast). Tie 0: stock
@@ -24,6 +26,7 @@ module ts_contend (
   input  mv_hold,              // connected stage (F-154, SC8): the DMA's movers are still busy (modes 1-4, the caller gates it): the hold waits a T-state more, the frame request's count pauses. Tie 0: stock
   output elig,                 // F8: point 1's conditions without the address (a T1-like row: this is the row the I/O-T1 snoop counts)
   output row_new,              // this tick belongs to a non-stop row (not a stop tick)
+  output row_end,              // W1: this tick's edge ends the T-state: its c_last, or the last tick of a memory wait. What the CPU takes from memory is taken here (at 1x: c_last of a non-stop row)
   output reg prev_io,          // the previous non-stop row had IORQ
   output cen,                  // the CPU's clock enable for the edge that ends this tick
   output pause,                // the DMA's window [t0, S) and an SCLD 2 wait: the JS stall (the frame request's count skips these ticks)
@@ -36,6 +39,7 @@ module ts_contend (
 );
   reg stopping, dstop; reg [5:0] wl;            // a stop is running; dstop: it is the DMA's hold (ends at the tail's last tick); wl: ticks left, the clock enable is given when it is 1
   reg [2:0] nstop_e, p_e; reg gotp;
+  reg mstop;                                     // W1: the stop is a memory wait (rd_wait or wr_wait): it counts as a contention stop does (time passes, the frame request is not paused)
   reg wstop, dext; reg [2:0] gc;                // wstop: the stop is the SCLD 2 wait; dext: the DMA hold was extended for the movers; gc: ticks into the T-state grid of the wait (0 in the first stop tick)
   reg [1:0] ds; reg dmv; reg [1:0] hs; reg [14:0] dh; reg [3:0] cc; reg [2:0] p0;   // F9: ds 1 = R2 running, 2 = R3 running; dmv the go moves something; hs 1 window, 2 tail
   reg prev_mem;                // the previous non-stop row had MREQ without RFSH
@@ -72,23 +76,35 @@ module ts_contend (
   wire sw_first = cl && sw_wait;
 `endif
   wire hold_now = point || dma_first || sw_first;
+  // W1: rd_wait and wr_wait are registers; they join beside the contention rule, one level before the end of the clock enable (see clg, fin_e below: the enable goes to every T80 flop)
+`ifdef PLANT_WAIT_NOHOLD
+  wire mw = 1'b0;                                                       // planted fault (bench only): the memory wait is ignored
+`else
+  wire mw = (mw_rd && !mreq_n && !rd_n) || mw_wr;                    // rd_wait is only ever set by a read posted above 1x (ts_sdram_port)
+`endif
   wire [2:0] lm = 3'd7 >> eff;                                          // L - 1 ticks of a T-state at the speed running
   wire grid_end = (eff == 2'd0) ? (ph == 3'd7) : (gc == lm);            // a tick that would be the T-state's last (1x: phase 7)
   wire fin_w = stopping && wstop && !sw_wait && grid_end;              // the last tick of an SCLD 2 wait
-  wire fin_c = stopping && !dstop && !wstop && wl == 6'd1;             // the last tick of a contention stop
+  wire fin_c = stopping && !dstop && !wstop && !mstop && wl == 6'd1;             // the last tick of a contention stop
   wire fin_d = stopping && dstop && hs == 2'd2 && cc == 4'd0 && !mv_hold;          // the last tick of the DMA hold
+  wire fin_m = stopping && mstop;                                      // the last tick of a memory wait, if mw is over
+  reg held = 1'b0;                                                     // the T-state's c_last found mw: what the CPU takes is taken at the end of the wait
 `ifdef TRACE_BENCH
   wire give = stop_ov_en ? !stop_ov : !hold_now;
 `else
   wire give = !hold_now;
 `endif
 `ifdef TRACE_BENCH
-  wire end_stop = stop_ov_en ? (stopping && !stop_ov && ph == 3'd7) : (fin_c || fin_d || fin_w);       // bench only: with the override on, the stop ends at the first phase-7 tick that the override gives (replay of the JS stops; a planted dropped stop row)
+  wire end_stop = stop_ov_en ? (stopping && !stop_ov && ph == 3'd7) : (fin_c || fin_d || fin_w || fin_m);       // bench only: with the override on, the stop ends at the first phase-7 tick that the override gives (replay of the JS stops; a planted dropped stop row)
 `else
-  wire end_stop = fin_c || fin_d || fin_w;
+  wire end_stop = fin_c || fin_d || fin_w || fin_m;
 `endif
-  assign cen = (cl && give) || (tick && end_stop);
-  assign sc_hold = stopping && wstop; assign hold_run = stopping && (dstop || wstop); assign wl_o = (stopping && !dstop && !wstop) ? wl : 6'd0;
+  // W1: the wait joins beside the contention rule, not after it: clg and fin_e come from registers and the CPU's pins, so the last level of the enable is as it was without the wait (the enable goes to every T80 flop)
+  wire clg /* synthesis syn_keep=1 */ = cl && !mw;
+  wire fin_e /* synthesis syn_keep=1 */ = tick && end_stop && !mw;
+  assign cen = (clg && give) || fin_e;
+  assign row_end = clg || (held && fin_e);
+  assign sc_hold = stopping && wstop; assign hold_run = stopping && (dstop || wstop); assign wl_o = (stopping && !dstop && !wstop && !mstop) ? wl : 6'd0;
   // the DMA's window length hh = 8 * ceil((p0 + 4 gn) / 8) - p0 ticks; p0 = the phase of t0
 `ifdef PLANT_SPD_HH1X
   wire [15:0] g4 = {1'b0, gn, 2'b00};                                      // planted fault (bench only): the 1x formula of the window at speed (t0's phase left out of the 8-tick grid)
@@ -129,7 +145,8 @@ module ts_contend (
         end
       end
     end
-    if (rst) begin stopping <= 1'b0; dstop <= 1'b0; wstop <= 1'b0; gc <= 3'd0; wl <= 6'd0; prev_io <= 1'b0; prev_mem <= 1'b0; nstop_e <= 3'd0; p_e <= 3'd0; gotp <= 1'b0; end
+    if (rst) held <= 1'b0; else if (tick) begin if (cl && mw) held <= 1'b1; else if (cen) held <= 1'b0; end
+    if (rst) begin stopping <= 1'b0; dstop <= 1'b0; wstop <= 1'b0; mstop <= 1'b0; gc <= 3'd0; wl <= 6'd0; prev_io <= 1'b0; prev_mem <= 1'b0; nstop_e <= 3'd0; p_e <= 3'd0; gotp <= 1'b0; end
 `ifdef TRACE_BENCH
     else if (pl_en) begin nstop_e <= nstop_now; p_e <= 3'd0; gotp <= 1'b1; end
 `endif
@@ -137,12 +154,13 @@ module ts_contend (
       if (c_first) gotp <= 1'b0;
       if (at_e) begin nstop_e <= nstop_now; p_e <= ph; gotp <= 1'b1; end
       if (cl) begin
-        if (!give) begin stopping <= 1'b1; dstop <= dma_first; wstop <= sw_first && !point && !dma_first; gc <= 3'd0; wl <= w; end
+        if (!give || mw) begin stopping <= 1'b1; dstop <= dma_first; wstop <= sw_first && !point && !dma_first; mstop <= mw && give; gc <= 3'd0; wl <= w; end
         prev_io <= !iorq_n; prev_mem <= !mreq_n && rfsh_n;
       end else if (stopping) begin
         gc <= grid_end ? 3'd0 : gc + 3'd1;
-        if (end_stop) begin stopping <= 1'b0; dstop <= 1'b0; wstop <= 1'b0; end
-        else if (!dstop && !wstop) wl <= wl - 6'd1;
+        if (end_stop && !mw) begin stopping <= 1'b0; dstop <= 1'b0; wstop <= 1'b0; mstop <= 1'b0; end
+        else if (end_stop) begin dstop <= 1'b0; wstop <= 1'b0; mstop <= 1'b1; end        // the other stop is over and the memory is not: what is left is a memory wait
+        else if (!dstop && !wstop && !mstop) wl <= wl - 6'd1;
       end
     end
   end

@@ -141,7 +141,7 @@ palette and record RAM in it, giving cells, block RAM, slices and slack together
   start-up door strobe, and `$42`/`$43` accesses wait while the loader runs (`x_hold`; at a door the CPU is running). Planted
   fault **DOORRST** (C4): the door does not reload the palette (a palette entry set before `NEW` reads back unchanged after it).
 - `$66` is read at the access's JS device tick (R2's phase 0, as F-83's `t0`), not at T80's take.
-- **The speed rule:** `mode != 0` forces 1x through the same input that tape uses in F10 (`ts_speed`). Difference **SC2**
+- **The speed rule:** `mode != 0` forces 1x through the same input that tape uses in F10 (`ts_speed`). Difference **SC2** *(Ended by W1, F-181, 2026-12-22: SC2 and SC18 no longer apply.)*
   (JS runs SCLD 2 at every speed). **Review (open item O3, the designer's before C4):** the engine also works in mode 0 (JS
   draws in mode 1's shape there, `setMode`: `shapeNow = MODES[mode || 1]`), and above 1x F10 gives non-CPU jobs only the slots
   it leaves (refresh rows, holds). Either the rule becomes "mode != 0 **or** the engine busy forces 1x", or the engine's mode-0
@@ -379,12 +379,12 @@ bytes of video memory read through slot 5. It explains itself on screen (the dem
 
 ## 8. Known differences (reported, `core/` unchanged)
 **SC1** the wait ends on a T-state (≤ 1 T-state after JS; JS's clock then stays off the 8-tick grid until its next contended
-access or 1x entry lines it up, so later events may stay up to 7 ticks apart: results are compared, not timing); **SC2** SCLD 2
+access or 1x entry lines it up, so later events may stay up to 7 ticks apart: results are compared, not timing); **SC2** SCLD 2 *(Ended by W1, F-181, 2026-12-22: SC2 and SC18 no longer apply.)*
 modes run at 1x; **SC3** video memory read while the engine is busy shows partial work; **SC4** the engine is slower than the pace
 when connected (figures per kind and mode); **SC5** the record clear after a mode write takes 3,072 clocks; **SC6** the DMA's
 video-memory place is not fitted; **SC7** with `$47` = 1 records land on picture 0's; **SC8** (F-154, restated after the mid review) in modes 1-4 a DMA go over picture lines
 may hold the CPU until its last job, later than JS (memory equal; the extra T-states printed); **SC9** (F-155) the first picture line
-after a mode write may show the old line; **SC17** video memory is not cleared at power-on (the lab clears it): a program clears its picture itself; **SC18** `$08` reads 0 in an SCLD 2 mode (the setting is kept); plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge).
+after a mode write may show the old line; **SC17** video memory is not cleared at power-on (the lab clears it): a program clears its picture itself; **SC18** `$08` reads 0 in an SCLD 2 mode (the setting is kept); plus M4's D1-D12 (D15 closed by CS's S5 if the bench's port count equals JS's charge). *(Ended by W1, F-181, 2026-12-22: SC2 and SC18 no longer apply.)*
 
 ## 9. Shared with F10 and M4, and build order (F-147)
 - **Files the merge parts edit that F10 also edits:** `fpga/rtl/stock/ts_machine.v`, `ts_mem.v` (if the window needs it),
@@ -427,7 +427,7 @@ starvation stop; F-153 (6)'s four facts. Outcome B is not a stop of this stage (
    The fit figure is the question you asked; part 9 is ≤ 150 cells and 0 block RAM (I) and has its own fallbacks (W = 3, then
    no 8x) that remove its new timing paths, so it cannot turn a measured fit into a no-fit except by those cells, which the
    report adds as I.
-4. **SCLD 2 modes at 1x only** until F12 (SC2). Default: yes.
+4. **SCLD 2 modes at 1x only** until F12 (SC2). Default: yes. *(Ended by W1, F-181, 2026-12-22: SC2 and SC18 no longer apply.)*
 
 ## Start list (designer, 2026-12-21)
 Decisions F-150 to F-157. One Sonnet builder runs the parts straight through (`CLAUDE.md`'s build rules: commit and push each part

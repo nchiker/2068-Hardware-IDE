@@ -44,8 +44,9 @@ const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-b
 const LAB_ROMS = readdirSync(join(ROOT, 'roms')).filter((n) => !/^leapnext-|^README/.test(n)).sort().map((n) => `roms/${n}`);
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
+const SCLD_RTL = ['fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // the SCLD 2 as ts_top builds it (connected stage C4): in the board units that build ts_top or need its files
 const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tone.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];
-const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS, 'fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // F5 (rtl/scld2: connected stage C4, ts_top has the SCLD 2)
+const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS];   // F5
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
@@ -369,16 +370,18 @@ const TESTS = {
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
   ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
   ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
-  'fpga-board-gen': test(BOARD_HDL, ['gen'], 'fpga-board'),
+  'fpga-board-gen': test([...BOARD_HDL, ...SCLD_RTL], ['gen'], 'fpga-board'),
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
   'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),
   'fpga-board-video': test(BOARD_HDL, ['video'], 'fpga-board'),
   'fpga-board-keys': test(BOARD_HDL, ['keys'], 'fpga-board'),
-  'fpga-board-palette': test(BOARD_HDL, ['palette'], 'fpga-board'),
+  'fpga-board-palette': test([...BOARD_HDL, ...SCLD_RTL], ['palette'], 'fpga-board'),
   'fpga-board-audio': test(BOARD_HDL, ['audio'], 'fpga-board'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
-  'fpga-board-top': test(BOARD_HDL, ['top'], 'fpga-board'),
+  'fpga-board-top': test([...BOARD_HDL, ...SCLD_RTL], ['top'], 'fpga-board'),
+  // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): the CPU wait, the order of memory users above 1x, the SCLD 2 modes at 2x and 4x
+  ...Object.fromEntries(['core-2x', 'core-4x', 'jam-2x', 'jam-4x', 'plants', 'scld-2x', 'scld-4x', 'free', 'long'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part === 'long' ? stepEnd(t) : t]; })),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
   'fpga-board-programs': stepEnd(test([...BOARD_HDL, 'tests/programs'], ['programs'], 'fpga-board')),
   'fpga-board-tape': test(BOARD_HDL, ['tape'], 'fpga-board'),

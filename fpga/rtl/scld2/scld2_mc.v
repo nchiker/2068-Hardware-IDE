@@ -13,7 +13,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd, output st_full, output st_refused, output st_act,
   input clr_pace,
   output busy, output run, output [9:0] slot_v,
-  output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_rvalid, input [31:0] m_rdata,
+  output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_idle, input m_rvalid, input [31:0] m_rdata,
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q,
   output [11:0] c_addr, input c_q, input any_cov
 );
@@ -59,7 +59,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   scld2_mc_alu u_alu (.clk(clk), .op(op), .d(d), .rb(rb), .bm(bm), .k(k), .cmpl(~stall), .movc_ok(movc_ok), .ldfl(act == 5'd21),
     .p_q(p_q), .w_q(w_q), .mode(mode), .vl(vl), .vt(vt), .bright(bright), .ra(ra), .rbv16(rbv), .res(res), .z_q(z), .n_q(n), .fl(fl));
   scld2_mc_mem u_mem (.clk(clk), .rst(rst), .act(act), .k0(k[0]), .done_ui(sq == 3'd7), .ra(ra), .res(res[15:0]), .fl0(fl[0]), .rf_needed(rf_needed), .wslots(wslots), .over(over),
-    .m_ack(m_ack), .m_rvalid(m_rvalid), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .stall(stall), .mcmpl(mcmpl), .firstf(firstf), .last(last), .cz(cz),
+    .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .stall(stall), .mcmpl(mcmpl), .firstf(firstf), .last(last), .cz(cz),
     .slot_r(slot_r), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc));
   scld2_mc_data u_data (.clk(clk), .go(go), .act(act), .mcmpl(mcmpl), .lp(ra[2:0]), .res(res[15:0]), .c256(c256), .firstf(firstf), .last(last), .fl0(fl[0]),
     .m_rvalid(m_rvalid), .m_rdata(m_rdata), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc), .r_q(r_q),

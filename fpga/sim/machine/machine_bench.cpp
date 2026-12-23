@@ -49,6 +49,8 @@ static Regs read_regs(int& ei, int& q, int& iff1, int& iff2, int& im) {
   return g;
 }
 
+// (a macro: top and hdlPort are main's)
+#define OV_CHECK() do { if (top->ov_di_en && hdlPort[top->dbg_a & 255] && (top->dbg_pins & IORQ) && (top->dbg_pins & RD)) ovBad++; } while (0)
 enum { RD = 1, WR = 2, MREQ = 4, IORQ = 8, M1 = 16, RFSH = 32, HALT = 64, INT = 256, STOP = 512, NMI = 1024 };
 static const int ROW_BYTES = 8, REC_BYTES = 36;
 static std::vector<u8> slurp(const std::string& path) {
@@ -128,6 +130,8 @@ int main(int argc, char** argv) {
       else if (w == "odd") { for (int b = 1; b < 256; b += 2) if (b != 0xFF) hdlPort[b] = true; }
       else if (w == "even") { for (int b = 0; b < 256; b += 2) if (b != 0xF4 && b != 0xF6) hdlPort[b] = true; }
       else if (!w.empty()) hdlPort[strtol(w.c_str(), nullptr, 16) & 255] = true; } }
+  // the JS row's byte must never reach a port the HDL supplies: an IN from one with the override set is counted, and the run fails (W1: a version 1 row is 8 ticks, and above 1x the address moves inside it)
+  long ovBad = 0;
   std::vector<u8> jr = slurp(jsP + ".rows"), ji = slurp(jsP + ".ins"), jram = slurp(jsP + ".ram"), jinp = slurp(jsP + ".inputs");
   size_t hr = header_len(jr, "rows"), hi = header_len(ji, "ins"), hm = header_len(jram, "ram"), hp = header_len(jinp, "inputs");
   std::string jr_hdr(jr.begin(), jr.begin() + (hr < jr.size() ? hr : jr.size()));      // the header text: spd.tape at row 0
@@ -213,7 +217,7 @@ int main(int argc, char** argv) {
     top->eval();
     // what is presented at this edge
     int pdin = top->dbg_di, pint = top->dbg_int_n ? 0 : 1, pcen = top->dbg_cen;
-    top->clk = 1; top->eval(); grab();
+    OV_CHECK(); top->clk = 1; top->eval(); grab();
     // the scenario's input events from the first tick of their row (after the edge that produces it: a read at the previous row's edge still sees the old keys)
     while (nextInput < nInputs && get32(jinp.data() + hp + nextInput * 16) <= (u32)k) {
       const u8* e = jinp.data() + hp + nextInput * 16;
@@ -279,7 +283,7 @@ int main(int argc, char** argv) {
       prevM1High = !m1low;
     }
     // the other seven ticks of the row
-    for (int t = 0; t < 7; t++) { tick_eval(); grab(); }
+    for (int t = 0; t < 7; t++) { top->clk = 0; top->eval(); top->ov_di_en = hdlPort[top->dbg_a & 255] ? 0 : 1; top->clk = 1; top->eval(); grab(); }
   } else {
     // ---- version 2 (F-99): one row a tick. Row t = the machine during tick t (the outputs after the edge that ended tick t - 1); INT and CE are what is presented at the edge that ends the tick; STOP = the CPU is held:
     // a tick that follows a due clock enable that was withheld, up to and including the tick whose edge gives it (due: the speed generator's c_last, which is phase 7 at 1x). din is what is presented at that edge.
@@ -288,7 +292,7 @@ int main(int argc, char** argv) {
       const u8* in = jin; int jfl = in[4] | (in[5] << 8);
       top->ov_stop_en = 0; top->ov_stop = 0; top->ov_int_en = replayInt; top->ov_int = (replayInt && (jfl & INT)) ? 1 : 0;
       top->clk = 0; top->eval(); int low = top->dbg_a & 255; top->ov_di_en = hdlPort[low] ? 0 : 1; top->ov_di = in[3]; top->dbg_wait_n = 1; top->eval();
-      top->clk = 1; top->eval(); grab(); (void)haveFirst;
+      OV_CHECK(); top->clk = 1; top->eval(); grab(); (void)haveFirst;
     }
     for (size_t t = 0; t < N; t++) {
       const u8* in = jin + t * ROW_BYTES;
@@ -350,7 +354,7 @@ int main(int argc, char** argv) {
         prevM1High = !m1low;
       }
       if (pcen) lastCeDin = pdin;
-      top->clk = 1; top->eval(); grab();
+      OV_CHECK(); top->clk = 1; top->eval(); grab();
       if (pcen) { holding = false; tstate = true; } else { tstate = false; if (due) holding = true; }
     }
   }
@@ -379,5 +383,6 @@ int main(int argc, char** argv) {
   if (cyc1Mode) printf("CYC1 other %ld read %ld write %ld fetch %ld mismatches %ld first %ld\n", c1n[0], c1n[1], c1n[2], c1n[3], c1bad, c1firstBad);
   if (cyc1Mode && c1bad) { delete top; return 1; }
   delete top;
+  if (ovBad) { fprintf(stderr, "OVERRIDE: %ld ticks with the JS byte on an IN from a port --hdl-ports names\n", ovBad); return 1; }
   return 0;
 }

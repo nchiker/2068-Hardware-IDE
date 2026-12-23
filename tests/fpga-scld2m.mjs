@@ -9,7 +9,7 @@
 //   node tests/fpga-scld2m.mjs demo-connect   C5: demos/scld2-connect.tap's code, SPACE pressed: its pictures, video memory, palette and the answers screen (CRC line) equal to JS
 //   node tests/fpga-scld2m.mjs demo-colours   C5: the same for demos/scld2-colours.tap (modes 2 and 1, slot 5), a picture after each key
 //   node tests/fpga-scld2m.mjs demo-flip      R1: demos/scld2-flip.tap the same way, on video memory filled with other bytes (both pictures: the demo clears what it shows)
-//   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: the engine never runs above 1x), and an SCLD 2 mode at the 4x setting runs at 1x
+//   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: in mode 0 the engine never runs), and an SCLD 2 mode at the 4x setting runs at 4x (W1, F-181)
 // Exit 77 when a needed tool is missing.
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -38,7 +38,7 @@ const benchOf = (plant = '') => buildBoardMachine({ ram: 'sdram', scld2: true, p
 // one run of a program on a bench: the RAM at the end (from $4000), video memory, palette and the printed figures
 function run(bench, name, frames, extra = [], tag = name) {
   const js = traceCached('sc4-' + name, frames, { stops: 'after' }), out = RUN + tag;
-  const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--no-regs', ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
   const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152);
   const num = (re) => { const m = re.exec(b.stdout); if (!m) throw new Error(tag + ': the bench did not print ' + re); return m.slice(1).map(Number); };
@@ -182,8 +182,8 @@ if (part === 'short') {
 }
 
 if (part === 'speed') {
-  // F-155. A command in mode 0 is refused (core/scld2.js command(), the front's start: mode != 0), so the engine never works while the CPU runs above 1x and nothing can starve: no ratio to measure. Checked here:
-  // mode 0 at 2x and 4x, every command ends refused as in JS, no engine run; and with the setting at 4x an SCLD 2 mode still runs at 1x (SC2), its commands as long as at the 1x setting.
+  // F-155. A command in mode 0 is refused (core/scld2.js command(), the front's start: mode != 0), so in mode 0 the engine never works and nothing can starve there: no ratio to measure. Checked here:
+  // mode 0 at 2x and 4x, every command ends refused as in JS, no engine run; and with the setting at 4x an SCLD 2 mode runs at 4x (W1 ends SC2), with as many commands as at the 1x setting.
   const b = await benchOf(), res = {};
   for (const [n, extra, eff] of [['speed-1', [], 0], ['speed-2', ['--speed', 2], 1], ['speed-4', ['--speed', 4], 2], ['speed-m1', ['--speed', 4], 2]]) {
     const hw = run(b, n, 60, extra); res[n] = hw;
@@ -193,8 +193,8 @@ if (part === 'speed') {
   }
   for (const n of ['speed-2', 'speed-4']) if (res[n].runs.length) fail(n + ': the engine ran in mode 0');
   const base = res['speed-1'].runs, r = res['speed-m1'].runs;
-  if (!base.length || r.length !== base.length || r.some((x) => x.eff !== 0 || x.mode !== 1)) fail('speed-m1: with the setting at 4x the commands of mode 1 must run at 1x, as many as at the 1x setting (' + r.length + ' against ' + base.length + ')');
-  else console.log('speed-m1: ' + r.length + ' commands in mode 1 ran at 1x with the setting at 4x; longest against the 1x setting ' + Math.max(...r.map((x, i) => x.len / base[i].len)).toFixed(2));
+  if (!base.length || r.length !== base.length || r.some((x) => x.eff !== 2 || x.mode !== 1)) fail('speed-m1: with the setting at 4x the commands of mode 1 must run at 4x, as many as at the 1x setting (' + r.length + ' against ' + base.length + ')');
+  else console.log('speed-m1: ' + r.length + ' commands in mode 1 ran at 4x with the setting at 4x; longest against the 1x setting ' + Math.max(...r.map((x, i) => x.len / base[i].len)).toFixed(2));
 }
 console.log((failed ? failed + ' FAILURES' : 'ok') + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
 process.exit(failed ? 1 : 0);

@@ -210,7 +210,8 @@ export function compare(jsPrefix, hdlPrefix, { context = 20 } = {}) {
     if ((drv.din === 'js' && jr[o + 3] !== hr[o + 3]) || ((jf ^ hf) & (F.NMI | (drv.stop === 'js' ? F.STOP : 0) | (drv.int === 'js' ? F.INT : 0))) !== 0) return diff('input', k);
     // din: only where the CPU takes it (F-28): the row after a non-stop JS row with RD, and every acknowledge row. Version 2: the tick whose edge ends the RD T-state (CE) of a JS row that is not a stop, and the acknowledge's CE ticks
     if (drv.din === 'hdl' && jr[o + 3] !== hr[o + 3]) {
-      if (v2) { if (((jf & F.RD) !== 0 && (jf & F.STOP) === 0 && (jf & F.CE) !== 0) || (jr[o + 6] === F.C_ACK && (jf & F.CE) !== 0)) return diff('din', k, dinExtra(k)); }
+      if (v2) { if (((jf & F.RD) !== 0 && ((jf & F.STOP) === 0 || (jf & F.MREQ) !== 0) && (jf & F.CE) !== 0) ||      // W1: a read that waited for the memory is taken at the end of its wait (a stop tick with MREQ and RD)
+           (jr[o + 6] === F.C_ACK && (jf & F.CE) !== 0)) return diff('din', k, dinExtra(k)); }
       else if (k > 0) {
         const po = o - 8, pf = jr[po + 4] | (jr[po + 5] << 8);
         if (((pf & F.RD) !== 0 && (pf & F.STOP) === 0) || jr[o + 6] === F.C_ACK) return diff('din', k, dinExtra(k));

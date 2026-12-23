@@ -19,8 +19,9 @@ module scld2_conn #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fp
   output o_valid, output [8:0] o_line, output [9:0] o_col, output [7:0] o_idx, output o_stock,
   input clk_p, input [7:0] pa_a, output [23:0] pa_q,
   // SDRAM: the engine's job and the display's request
-  output ej_v, output ej_we, output [16:0] ej_addr, output [3:0] ej_be, output [31:0] ej_wd, input ej_take, input ej_rv, input [31:0] ej_rd,
+  output ej_v, output ej_we, output [16:0] ej_addr, output [3:0] ej_be, output [31:0] ej_wd, input ej_take, input ej_idle, input ej_rv, input [31:0] ej_rd,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata, output slot_want,
+  output d_act,                                                // W1: the display's fetch is wanted or running (scld2_disp)
   // reports and the bench's debug group
   output [7:0] late_lines, output [5:0] wbase, output [2:0] mode, output busy, output run, output start, output [9:0] slot_v
 );
@@ -33,7 +34,7 @@ module scld2_conn #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fp
   scld2_engine #(.VALID(VALID), .UCODE(UCODE), .UCODE_B(UCODE_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(c_req & e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .bank_in(bank_in),
     .cpu_ack(e_ack), .cpu_wait(e_wait), .cpu_rdata(e_rdata), .cpu_hit(e_hit), .mode(mode), .drawn(drawn), .set_o(set), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_q(1'b0), .any_cov(1'b0),
-    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
+    .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_ack & ej_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(busy), .run(run), .start(start), .slot_v(slot_v));
   // ---- the other registers and the palette
   wire g_ack, g_wait; wire [7:0] g_rdata; wire pal_we; wire [7:0] pal_wa, pal_ra; wire [23:0] pal_wd, pal_rq;
@@ -53,7 +54,7 @@ module scld2_conn #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fp
   // ---- the display
   scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .shown(shown), .xoff(xlive), .yoff(ylive), .flash(flash), .rec_a(rec_a), .rec_q(rec_q),
     .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
-    .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .late_lines(late_lines));
+    .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .d_act(d_act), .late_lines(late_lines));
   assign slot_want = d_req;
   // ---- J3: the CPU's answer
   assign c_ack = e_hit ? e_ack : m_hit ? m_ack_c : g_ack;

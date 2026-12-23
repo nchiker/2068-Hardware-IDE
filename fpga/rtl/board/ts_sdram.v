@@ -14,7 +14,7 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   input clk, input rst,
   input go, input [1:0] kind, input [1:0] bank, input [10:0] row, input [7:0] col, input [1:0] lane, input [7:0] wbyte, input [31:0] wword, input [3:0] wmask,
   output idle, output reg ready, output reg rvalid, output reg [31:0] rdata,
-  output ref_due, output reg [31:0] ref_cnt, output reg [15:0] gap_max, input gap_clr,
+  output ref_due, output ref_due_nx, output reg ref_over, output reg at6, output reg [31:0] ref_cnt, output reg [15:0] gap_max, input gap_clr,
   output reg cs_n, output reg ras_n, output reg cas_n, output reg we_n, output reg [10:0] a, output reg [1:0] ba, output reg [3:0] dqm,
   (* keep *) output reg [31:0] dq_o /* synthesis syn_preserve=1 */, (* keep *) output reg [31:0] dq_oen /* synthesis syn_preserve=1 */, input [31:0] dq_i);
   localparam [3:0] NOM_RP = 4'd3, NOM_RFC = 4'd9, NOM_MRD = 4'd3, JOB = 4'd12;
@@ -33,6 +33,10 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   reg [2:0] ps = P_WAIT; reg [15:0] pw = INIT_WAIT; reg [3:0] wc = 4'd0;
   // refresh bookkeeping
   reg [11:0] rcnt = 12'd0; reg due = 1'b0; assign ref_due = due;
+  // W1 (MEMORY_WAIT_DESIGN.md 3.3): ref_due_nx is what ref_due holds after this edge (short of a refresh running), ref_over says the refresh is overdue by OVER clocks; at6 = ready && jc == 6
+  localparam [11:0] OVER = 12'd512;
+  assign ref_due_nx = ready && (due || (rcnt >= REFI - 1));       // ready: not the start-up's count, which is cleared on the edge that sets ready
+  initial begin ref_over = 1'b0; at6 = 1'b0; end
   wire wr_now = !rst && at4 && k_l[0];               // kinds 1 and 3
   // Address, bank and write data go to the pins from registers loaded on every clock, with no clock enable (F-15, engine). Their value matters only on the clock of a command or of a write.
   reg [10:0] a_c; reg [1:0] ba_c;
@@ -44,11 +48,12 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   end
   always @(posedge clk) begin a <= a_c; ba <= ba_c; dq_o <= (k_l == 2'd3) ? ww_l : {4{wb_l}}; dq_oen <= {32{~wr_now}}; dqm <= wr_now ? ((k_l == 2'd3) ? ~wm_l : ~(4'b0001 << lane_l)) : 4'b0000; end
   always @(posedge clk) begin
-    cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0; at1 <= 1'b0; at4 <= 1'b0;
+    cs_n <= 1'b0; ras_n <= 1'b1; cas_n <= 1'b1; we_n <= 1'b1; rvalid <= 1'b0; at1 <= 1'b0; at4 <= 1'b0; at6 <= 1'b0;
     if (rcnt != 12'hFFF) rcnt <= rcnt + 12'd1;
     if (rcnt >= REFI - 1) due <= 1'b1;
+    if (ready && rcnt >= REFI - 1 + OVER) ref_over <= 1'b1;
     if (rst) begin
-      ps <= P_WAIT; pw <= INIT_WAIT; wc <= 4'd0; ready <= 1'b0; jc <= 4'd0; idle_r <= 1'b0; at_m <= 1'b0; rcnt <= 12'd0; due <= 1'b0; ref_cnt <= 32'd0; gap_max <= 16'd0;
+      ps <= P_WAIT; pw <= INIT_WAIT; wc <= 4'd0; ready <= 1'b0; jc <= 4'd0; idle_r <= 1'b0; at_m <= 1'b0; rcnt <= 12'd0; due <= 1'b0; ref_over <= 1'b0; ref_cnt <= 32'd0; gap_max <= 16'd0;
     end else begin
       if (!ready) begin
         case (ps)
@@ -56,17 +61,17 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
           P_REF1: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_REF2; end
           P_REF2: if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; wc <= NOM_RFC - 4'd1; ps <= P_MRS; at_m <= 1'b1; end
           P_MRS:  if (wc != 4'd0) wc <= wc - 4'd1; else begin ras_n <= 1'b0; cas_n <= 1'b0; we_n <= 1'b0; wc <= NOM_MRD - 4'd1; ps <= P_DONE; at_m <= 1'b0; end
-          default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; idle_r <= 1'b1; rcnt <= 12'd0; due <= 1'b0; end
+          default: if (wc != 4'd0) wc <= wc - 4'd1; else begin ready <= 1'b1; idle_r <= 1'b1; rcnt <= 12'd0; due <= 1'b0; ref_over <= 1'b0; end
         endcase
       end else begin
         if (jc == 4'd0) begin row_l <= row; col_l <= col; lane_l <= lane; wb_l <= wbyte; ww_l <= wword; wm_l <= wmask; end      // F-92: the job data follows the inputs on every idle clock (its own load: the CE fanout of the go was 72), the go at jc = 0 uses what the last idle clock took
         if (go && idle_r) begin k_l <= kind; b_l <= bank; jc <= 4'd1; end
         else if (jc != 4'd0) jc <= (jc == JOB - 4'd1) ? 4'd0 : jc + 4'd1;
-        idle_r <= (idle_r && !go) || jc == JOB - 4'd1; at1 <= idle_r && go; at4 <= jc == 4'd3;
+        idle_r <= (idle_r && !go) || jc == JOB - 4'd1; at1 <= idle_r && go; at4 <= jc == 4'd3; at6 <= jc == 4'd5;
         if (at1) begin
           ras_n <= 1'b0; cas_n <= (k_l == 2'd2) ? 1'b0 : 1'b1;                         // ACTIVE, or AUTO REFRESH
           if (k_l == 2'd2) begin
-            rcnt <= 12'd0; due <= 1'b0; ref_cnt <= ref_cnt + 32'd1;
+            rcnt <= 12'd0; due <= 1'b0; ref_over <= 1'b0; ref_cnt <= ref_cnt + 32'd1;
             if (!gap_clr && rcnt > gap_max[11:0]) gap_max <= {4'b0, rcnt};
           end
         end
