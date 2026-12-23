@@ -285,7 +285,7 @@ The whole start-up and the mount up to the menu stop after **120 frames (2 s)** 
 2. Card start-up (4.1). Then the mount: VBR, `ROMS`, the set folders and their files, `DEFAULT.TXT`.
 3. **No card, card did not start, read error before the menu, not FAT32, no `ROMS`, or no set folder in `ROMS`:** if `menu_asked` is 0, **Classic at once**
    (step 6 with map 0, banks 0, name `CLASSIC `); if it is 1, the menu with the Classic row only and the status line (4.6), waiting for a key.
-4. **The menu** (4.6). With `menu_asked` 0, the countdown runs: 180 frames, then the default set starts (the `DEFAULT.TXT` set if it is shown and not refused,
+4. **The menu** (4.6). With `menu_asked` 0, the countdown runs: 360 frames (6 s; 180 until F-191), then the default set starts (the `DEFAULT.TXT` set if it is shown and not refused,
    else Classic). Any key stops the countdown. With `menu_asked` 1 there is no countdown.
 5. **Starting a set:** row 21 `LOADING <folder>`; `OUT ($C5),$C0`; for each file present, in the order HOME, EXROM, BANKS: three `$CD` writes of its bank-2 start
    (`0x000000`, `0x004000`, `0x010000`), then its bytes through `$CF`, sector by sector along its chain, exactly `size` bytes. A read error: row 21 `CARD READ ERROR -
@@ -555,7 +555,7 @@ hurt. The SPI runs at 7 MHz from registers: no timing concern (C).
 | 8 | Speed test: the tool's printed seconds for checks 3 and 7 | beside 4.7's arithmetic, both written in the note (a difference over 30% is written and explained, not a stop) |
 | 9 | Read once a minute for 5 minutes | LOST A0000 B0000, SLIP 0000, LATE 0000, the ROM line unchanged |
 **Leave loaded** the F7 build with Classic running (check 5's state). Owner's morning tasks (not tonight): copy the sets to a card (`node tools/fpga-card.mjs
-DIR`, then the `ROMS` folder to the card's root) and insert it; power up: the menu with a 3 s countdown; hold S1 for 2 s: the menu again.
+DIR`, then the `ROMS` folder to the card's root) and insert it; power up: the menu with a 6 s countdown (3 s until F-191); hold S1 for 2 s: the menu again.
 
 ## 10. FPGA note, demo, speed test, three forms, for the friend
 - **FPGA note `fpga/figures/f7-rom-sets.md`:** what is in the FPGA (boot ROM 3 block RAMs, `ts_spi`, `ts_romctl`, the map multiplexer, the port's bank-2 fields), outside
@@ -609,7 +609,7 @@ DVI Gowin builds; the S1 long press on the board; `docs/FPGA_ARCHITECTURE.md`.
 ## 14. Defaults chosen here that the owner may change (none blocks F7)
 1. **The menu's font** is ours (the 5x7 upper-case glyphs of the test pattern, `ts_font`), not the 2068's: the 2068 font is inside the Timex ROM. Alternative: the boot
    program reads Classic's font from the block-RAM ROM (looks like a 2068; a bitstream built with another HOME may lack it). Default: ours.
-2. **`DEFAULT.TXT` written by `fpga-card.mjs` is `CLASSIC`**: power-up with a card shows the menu 3 s, then Classic. The owner can put a set's folder name in it.
+2. **`DEFAULT.TXT` written by `fpga-card.mjs` is `CLASSIC`**: power-up with a card shows the menu 6 s (3 s until F-191), then Classic. The owner can put a set's folder name in it.
 3. **The I/O ports `$C1-$CF`** get one sentence under "The two ports" in `HARDWARE_CONTROL.md` ("the FPGA's loader, boot mode only"; programs see nothing there;
    the register table is not touched, its `$C0-$CF` are register numbers). Default: add it.
 4. Publishing a bitstream with the loader stays the runbook's owner question 1.

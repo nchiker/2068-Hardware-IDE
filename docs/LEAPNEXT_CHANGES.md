@@ -16,6 +16,7 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 | 7 | 2026-12-22 | SC17 stands: video memory is not cleared at power-on | on the board | done by LeapNext (shapes cleared at cold start) | |
 | 8 | 2026-12-22 | **Board builds before this one can give an old byte** when video memory is read or written straight after `$52` says free: at every speed, 1x too (the engine's last write was still on its way). The lab does not do this. Fixed in the source: `$52` stays busy until the write has gone | **built (W1), bench only:** not yet on the board | nothing to change. A wrong dot or byte seen on an older board build after a short command may be this | |
 | 9 | 2026-12-22 | **Three new helps for programs (owner: plan them): a "flip pending" bit, a `FILL` command, a scaled column** (textured walls, big sprites, zooms). First in the lab, after W1 is committed; in the FPGA last, after the finished SCLD 2 (F-192) | planned; no register or rule fixed yet | nothing now. Later its software `FILL` could go (four scratch banks, the 384-byte table, about 1.5K of bank 5). LeapNext says which rules it needs and which other software could be replaced | asked 2026-12-22 |
+| 10 | 2026-12-23 | **The card menu's countdown is 6 s (360 frames), from 3 s** (F-191). Only the boot menu: nothing a program sees | **built, bench only:** not yet on the board | nothing | not sent yet |
 
 ## Storage: what the design must respect (LeapNext, 2026-12-22, from its source, nothing run)
 - Explicit commands wait for completion. No interrupt handler touches storage.

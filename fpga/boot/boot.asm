@@ -1948,16 +1948,17 @@ MENU:   ld sp,$8000
         ld a,(cdon)
         or a
         jr z,.keys
-        ld hl,(frames)
-        ld de,180
+        ld hl,(frames)          ; 360 frames, 6 s (F-191)
+        ld de,360
         or a
         sbc hl,de
         jp nc,STARTDEF
-        ld a,(frames)
-        ld b,3
-.d:     cp 60
+        ld hl,(frames)          ; digit 6..1: one less for each whole 60 frames gone (16-bit: the count passes 255)
+        ld de,60
+        ld b,6
+.d:     or a
+        sbc hl,de
         jr c,.n
-        sub 60
         dec b
         jr .d
 .n:     ld a,b

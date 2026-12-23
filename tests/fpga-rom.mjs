@@ -104,14 +104,27 @@ if (part === 'boot') {
 
   // 2. C2 power-on, no key: the countdown, then LEAPV2
   const sum2 = sum16(...LV2);
-  { const { r, out } = snaps([10, 70, 130], { card: card2(), maxT: 60e6 });
+  // 360 frames (6 s, F-191): each digit is seen near the start and near the end of its own second (frames 60k+4 and 60k+56)
+  const COUNT = 360, digitAt = [6, 5, 4, 3, 2, 1].flatMap((n, k) => [[60 * k + 4, n], [60 * k + 56, n]]);
+  { const { r, out } = snaps(digitAt.map(([f]) => f), { card: card2(), maxT: 60e6 });
     if (handedOver(r, '2')) {
-      for (const [f, n] of [[10, 3], [70, 2], [130, 1]]) { const t = rowText(out[f].mem, 20); if (t !== 'STARTING LEAPV2 IN ' + n) fail('2: row 20 at frame ' + f + ' is "' + t + '"'); }
-      const hf = r.handover.frames - r.menuFrame0; if (hf < 180) fail('2: hand-over at menu frame ' + hf + ', before the countdown ended'); const loadT = r.handover.T - r.menuT0 - 180 * FRAME; if (loadT < 0 || loadT > 4e6) fail('2: the load took ' + loadT + ' T-states');
+      for (const [f, n] of digitAt) { const t = out[f] ? rowText(out[f].mem, 20) : '(no screen)'; if (t !== 'STARTING LEAPV2 IN ' + n) fail('2: row 20 at frame ' + f + ' is "' + t + '", wanted digit ' + n); }
+      const hf = r.handover.frames - r.menuFrame0; if (hf < COUNT) fail('2: hand-over at menu frame ' + hf + ', before the countdown ended'); const loadT = r.handover.T - r.menuT0 - COUNT * FRAME; if (loadT < 0 || loadT > 4e6) fail('2: the load took ' + loadT + ' T-states');
       checkSet(r, [LV2[0], LV2[1], null], '2'); if (r.map !== 3 || r.banks !== 0 || r.name !== 'LEAPV2  ') fail('2: map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"'); zeroRegs(r, '2');
       console.log('2: LEAPV2 after the countdown (menu frame ' + hf + '), bank 2 = the files, counter ' + r.counter.len + ' bytes sum 0x' + r.counter.sum.toString(16));
-      globalThis.T2 = r.handover.T - r.menuT0 - 180 * FRAME;
+      globalThis.T2 = r.handover.T - r.menuT0 - COUNT * FRAME;
     } }
+  // 2b. no DEFAULT.TXT (card C4): the same countdown names Classic, and Classic starts at its end, not before
+  { const { r, out } = snaps([4, 356], { card: { image: C['C4'] }, maxT: 60e6 });
+    if (handedOver(r, '2b')) {
+      for (const [f, n] of [[4, 6], [356, 1]]) { const t = out[f] ? rowText(out[f].mem, 20) : '(no screen)'; if (t !== 'STARTING CLASSIC IN ' + n) fail('2b: row 20 at frame ' + f + ' is "' + t + '"'); }
+      const hf = r.handover.frames - r.menuFrame0; if (hf < COUNT || hf > COUNT + 30) fail('2b: hand-over at menu frame ' + hf + ', wanted just after ' + COUNT);
+      if (r.name !== 'CLASSIC ' || r.map !== 0) fail('2b: started "' + r.name + '" map ' + r.map); zeroRegs(r, '2b');
+      console.log('2b: digits 6 to 1, then Classic at menu frame ' + hf); } }
+  // 2c. any key stops it: CAPS SHIFT alone at frame 100 (it starts nothing), the menu is still there after the countdown would have ended
+  { const { r, out } = snaps([420], { card: card2(), keys: [[100, 106, ['CS']]], maxFrames: 421, maxT: 120e6 });
+    if (r.handover) fail('2c: hand-over though a key stopped the countdown'); else if (!out[420] || rowText(out[420].mem, 20) !== '') fail('2c: row 20 after a key is "' + (out[420] ? rowText(out[420].mem, 20) : '(no screen)') + '"');
+    else console.log('2c: a key at frame 100 stops the countdown: the menu still waits at frame 420'); }
 
   // 3. key 5 at frame 10: LNXTEST
   { const r = go({ card: card2(), keys: [[10, 16, ['5']]], maxT: 60e6 });
