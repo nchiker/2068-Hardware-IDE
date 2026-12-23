@@ -93,6 +93,7 @@ export const LEAP_SYMBOLS = {
   ':': 'Z', '?': 'C', '/': 'V', '<': 'R', '>': 'T', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
   '_': '0', ')': '9', '(': '8', "'": '7', '&': '6', '"': 'P', ';': 'O', '=': 'L', '+': 'K', '-': 'J',
   '.': 'M', ',': 'N', '*': 'B',
+  '^': 'H',   // LeapNext's ROM from its commit 61a38ac; the bundled ROM and Leap V2 do nothing with SYMBOL SHIFT + H
 };
 
 /**
