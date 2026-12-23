@@ -1,6 +1,7 @@
 # LeapNext's software work that hardware could do
 
 2026-12-22. Read from LeapNext's source and notes (a Sonnet survey; the main rows checked by the orchestrator). Nothing run, designed or built. LeapNext's own answers follow after its step 9b (`docs/FPGA_SCLD_HELPS_ANSWERS.md` there). Not tried on a Pi 400.
+**Owner, 2026-12-22: the two sessions work this out together,** for what LeapNext needs and what suits the hardware. Steps: LeapNext gives its needs in order; the FPGA session writes one brief for the commands; LeapNext checks it before anything is built (as with storage); the lab first, the FPGA later. New commands and new statements stay the owner's decision.
 Marks: V measured by LeapNext in the simulator, C worked out, I guess. T = one CPU step at 1x; a frame is 58,688 T. File names are under `~/Projects/LeapNext/src/`.
 
 ## A. New SCLD 2 commands, best first
