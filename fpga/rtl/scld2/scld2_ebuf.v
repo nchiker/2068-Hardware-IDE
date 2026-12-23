@@ -22,6 +22,7 @@ module scld2_ebuf (
   reg c = 1'b0, wo = 1'b0; reg [14:0] wt0 = 15'd0, wt1 = 15'd0; reg [15:0] be0 = 16'd0, be1 = 16'd0; reg [1:0] wq = 2'd0, wb = 2'd0; reg wiss_v = 1'b0, wiss_h = 1'b0;
   reg [1:0] tv = 2'd0, here = 2'd0; reg [14:0] rt0 = 15'd0, rt1 = 15'd0; reg [3:0] ok0 = 4'd0, ok1 = 4'd0; reg lk = 1'b0;
   reg rp = 1'b0; reg [16:0] rz = 17'd0;
+  reg [1:0] np = 2'd0; reg [16:0] lr = 17'd0;                  // np: no early read made from this read line yet; lr: the last word read
   reg [1:0] fs = 2'd0; reg [14:0] fl = 15'd0; reg fk = 1'b0, fdem = 1'b0;
   reg tk_m = 1'b0, er_m = 1'b0, er_s = 1'b0;                  // the port's toggles, sampled
   reg [2:0] qc = 3'd0;                                        // ticks since the last accepted request, up to 4
@@ -74,6 +75,9 @@ module scld2_ebuf (
   wire hit0 = pres0 && herec[0] && ok0[zw], hit1 = pres1 && herec[1] && ok1[zw];
   wire hit = look && (hit0 || hit1), miss = look && !(hit0 || hit1);
   wire hk = hit1;
+  // rule 10: a hit beside the last word read, in the same line, wants the next line in that direction
+  wire beside = lr[16:2] == zl && ({1'b0, zw} == {1'b0, lr[1:0]} + 3'd1 || {1'b0, zw} + 3'd1 == {1'b0, lr[1:0]});
+  wire down = zw < lr[1:0];
   wire [31:0] rq;                                             // the read RAM's word at {hk, zw}
 `ifdef EB_NOFWD
   wire [3:0] fwd = 4'd0;                                      // planted fault (bench only): J's bytes not laid over a hit
@@ -87,8 +91,10 @@ module scld2_ebuf (
   wire infl = (pres0 && !herec[0]) || (pres1 && !herec[1]);   // the wanted line is on its way
   wire khalf = pres0 ? 1'b0 : pres1 ? 1'b1 : ~lk;             // the half that has the tag, else the one not read last
   reg [1:0] fs_n; reg [14:0] fl_n; reg fk_n, fdem_n;
+  wire early = hit && beside && np[hk] && can;                // once a line, into the other half
   always @* begin
     fs_n = (fs == 2'd2 && arr) ? 2'd0 : fs; fl_n = fl; fk_n = fk; fdem_n = fdem;
+    if (early) begin fs_n = 2'd1; fl_n = down ? zl - 15'd1 : zl + 15'd1; fk_n = ~hk; fdem_n = 1'b0; end
     if (miss) begin
       if (can && !infl) begin fs_n = 2'd1; fl_n = zl; fk_n = khalf; fdem_n = 1'b1; end
       else if (fs == 2'd1 && !fdem && fl != zl) begin fl_n = zl; fk_n = khalf; fdem_n = 1'b1; end      // a waiting early read gives way
@@ -111,7 +117,7 @@ module scld2_ebuf (
     if (send_w && !rst) begin ej_we <= 1'b1; ej_h <= ih; ej_line <= ih ? wt1 : wt0; ej_t <= ~ej_t; end
     else if (send_r && !rst) begin ej_we <= 1'b0; ej_h <= fk; ej_line <= fl; ej_t <= ~ej_t; end
     if (rst) begin
-      jv <= 1'b0; c <= 1'b0; wo <= 1'b0; wq <= 2'd0; wb <= 2'd0; wiss_v <= 1'b0; tv <= 2'd0; here <= 2'd0; rp <= 1'b0; fs <= 2'd0; fdem <= 1'b0; qc <= 3'd0; m_rvalid <= 1'b0;
+      jv <= 1'b0; c <= 1'b0; wo <= 1'b0; wq <= 2'd0; wb <= 2'd0; wiss_v <= 1'b0; tv <= 2'd0; here <= 2'd0; np <= 2'd0; rp <= 1'b0; fs <= 2'd0; fdem <= 1'b0; qc <= 3'd0; m_rvalid <= 1'b0;
     end else begin
       // J
       if (wacc) begin
@@ -135,13 +141,14 @@ module scld2_ebuf (
       if (send_w) begin wq[ih] <= 1'b0; wiss_v <= 1'b1; wiss_h <= ih; end
       // the read
       m_rvalid <= hit;
-      if (hit) begin lk <= hk; rp <= 1'b0; end
+      if (hit) begin lk <= hk; lr <= za; rp <= 1'b0; end
       else if (miss) begin rp <= 1'b1; if (!rp) rz <= m_addr; end
       // the fetch and the read lines
       here <= herec;
       fs <= drop ? 2'd0 : fs_n; fl <= fl_n; fk <= fk_n; fdem <= fdem_n;
+      if (early) np[hk] <= 1'b0;
       if (send_r) begin
-        fs <= 2'd2;
+        fs <= 2'd2; np[fk] <= 1'b1;
         if (fk) begin rt1 <= fl; tv[1] <= 1'b1; here[1] <= 1'b0; ok1 <= 4'hF; end
         else    begin rt0 <= fl; tv[0] <= 1'b1; here[0] <= 1'b0; ok0 <= 4'hF; end
       end
