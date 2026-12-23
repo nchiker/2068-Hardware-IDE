@@ -26,6 +26,8 @@ const SCREEN = `(() => { const m = lab.machine, ram = m.memory.ram;
 const screen = async () => (await browser.evaluate(SCREEN)).replace(/\n+/g, ' | ');
 const screenHas = (text, ms) => browser.waitFor(`${SCREEN}.includes(${JSON.stringify(text)})`, ms);
 const answerYes = async () => { await sleep(60); if (await browser.evaluate(`!document.getElementById('ask').hidden`)) await browser.click('#ask-yes'); };
+// A demo's button: the app fetches the tape before it asks, so the question can come late. Waited for: the question, or the demo's start (the click clears the message line, the start writes it).
+const answerDemo = async () => { await browser.waitFor(`!document.getElementById('ask').hidden || document.getElementById('message').textContent !== ''`, 10000); await answerYes(); };
 
 // ?turbo: the page runs the machine as fast as it can. Nothing here is timed; real speed is tests/page-speed.mjs.
 await browser.send('Page.navigate', { url: `${browser.url}?turbo` });
@@ -35,7 +37,7 @@ await browser.waitFor('globalThis.lab && lab.stats.frames > 10');
 async function demo(id, { ends, endsWhen, slots, limit = 240000, frames = 0 }) {
   await browser.click('#tab-demos');
   await browser.click(`#demo-${id}`);
-  await answerYes();
+  await answerDemo();
   check(`${id}: one click fits what it needs${slots ? ' (' + slots + ')' : ''}`, await browser.waitFor(slots ?? 'true', 15000));
   if (ends) await browser.waitFor(`!${SCREEN}.includes(${JSON.stringify(ends)})`, 20000);       // the last run's end text goes when the demo starts again
   const started = await browser.evaluate('lab.stats.frames');
@@ -62,7 +64,7 @@ if (only('dma')) {
   const slots = `lab.slots.video === 'scld2' && lab.slots.rom === 'stock-commands'`;
   await browser.click('#tab-demos');
   await browser.click('#demo-dma');
-  await answerYes();
+  await answerDemo();
   check('dma: the view rolls (a line of the roll routine runs)', await browser.waitFor(`${slots} && lab.machine.added.video.mode === 2 && ${ppc} >= 40 && ${ppc} <= 60`, 240000));
   await sleep(1200);
   await browser.shot('dma-rolling');                              // the roll as the browser shows it

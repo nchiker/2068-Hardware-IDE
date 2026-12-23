@@ -557,6 +557,10 @@ export const GW_DOORS = {
   'tape-1': { lines: ['10 {SAVE} "c"'], frames: 80 },
   // F-162: the same words with the bytes the doors capture above $8000 (SDRAM, the late 4x byte): the empty program area is moved up (`shiftProg`, $17B0 bytes) before anything is typed, so the edit line and the program text are above $8000; fn-hi's edit line, tape-C-hi's program line (program line)
   'fn-hi': { shift: 0x17B0, edit: '{PRINT} 7;@frames', frames: 60 },
+  // W2 (the read buffer): the doors take the late 4x byte only at a miss. Here the name is a string variable and the PEEK empties the line its first letter is in (the same buffer line, another address), so
+  // the name copy reads 'C' with a miss while the SDRAM port still holds another byte: PLANT_SPD_DCAP then does not arm the c: door. DIM's size and the PEEK's address place the letter; a change of the
+  // program's length moves them (the plant is then NOT FOUND and they are set again from the addresses).
+  'tape-C-var-hi': { shift: 0x17B0, lines: ['10 {DIM} z$(205)', '20 {LET} a$="C:A"', '25 {RANDOMIZE} {PEEK} 33184', '30 {SAVE} a$'], frames: 30 },
   'tape-C-hi': { shift: 0x17B0, lines: ['10 {SAVE} "C:A"'], frames: 90 },
 };
 // F10 part 1 (F9 end review): the words of F9 typed on the F9 fit, each run to idle. The banks are the full set (5). Strings: *store sends a$'s bytes to a bank and *fetch fills b$ from it.
