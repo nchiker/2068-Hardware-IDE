@@ -1,5 +1,7 @@
 # The FPGA machine: a whole-machine architecture study
 
+**This is the early study. For what is built and running now, see `docs/FPGA_OVERVIEW.md`, "Where it stands".**
+
 Written 2026-12-04 by an agent, at the owner's request. **A study, not a design.** No HDL was written, nothing was
 synthesised, no datasheet was read in full, no board was used. **Nothing here is designed or measured** unless a line
 says so. Not tried on a Pi 400. The main session has not rechecked it.
