@@ -949,4 +949,190 @@ for (const [name, test, ...changes] of plantsL2) {
   check(`... without the waiting bits the zigzag takes ${seconds.toFixed(2)} s of the machine's time (over 5 s; with them about 0.25 s)`, seconds > 5);
 }
 
+// ---- L3: the string (brief 6) ------------------------------------------------------------------------------------------
+const FONTS_AT = 62 * 8192;
+const stringAnswers = (k) => { k.w(VID.aindex, 0); return [k.r(VID.adata), k.r(VID.adata)]; };
+// The slots one $5E write keeps the engine busy.
+function codeSlots(k, code) {
+  k.bus.ticks = Math.max(k.bus.ticks, k.c.freeAt(k.bus.ticks));
+  const from = k.bus.ticks;
+  k.w(VID.stringData, code);
+  return (k.c.freeAt(from) - from) * SLOT_RATE / MASTER_HZ;
+}
+const sameMemory = (a, b) => { for (let i = 0; i < 48 * 8192; i++) if (a.c.ram[i] !== b.c.ram[i]) return `video byte ${i} is ${a.c.ram[i]}, not ${b.c.ram[i]}`; return ''; };
+function sameRecords(a, b, cells) {
+  for (let n = 0; n < cells; n++) { const x = a.c.record(n), y = b.c.record(n); if (x.ink !== y.ink || x.paper !== y.paper || x.flags !== y.flags) return `record ${n} is ${JSON.stringify(x)}, not ${JSON.stringify(y)}`; }
+  return '';
+}
+// The string on one chip against command 10, one letter a time with the shape worked out here, on another.
+function strings(create, runs = 30) {
+  for (let mode = 1; mode <= 6; mode++) for (let run = 0; run < (mode < 5 ? runs : runs / 3 | 0); run++) {
+    seed = mode * 1000 + run + 5;
+    const m = modelOf(mode), a = chipOf(create), b = chipOf(create), { cols, rows } = m;
+    const at = random(4), regset = random(2);
+    const window = [2 + random(cols - 8), random(rows - 6), 1 + random(12), 1 + random(5), 0, 0, 2, 5, 0];
+    const cover = [random(cols - 10), random(rows - 8), 1 + random(9), 1 + random(7), 0, 0, 1, 6, 0];
+    scramble(m, PALE.slice(0, 3 + random(5)));
+    const font = random(8), codes = new Uint8Array(16384);
+    for (let i = 0; i < codes.length; i++) codes[i] = random(256);
+    for (const k of [a, b]) {
+      k.w(VID.mode, mode);
+      k.c.ram.set(codes, FONTS_AT);
+      load(k, m);
+      if (at === 3) k.window(3, window);
+      k.window(at === 2 ? 3 : 2, cover);
+      k.w(VID.regset, regset);
+      k.w(VID.window, at);
+    }
+    const [wc, wr] = at === 0 ? [cols, rows] : at === 1 ? [cols, 0] : at === 2 ? [0, 0] : [window[2], window[3]];
+    const [boxCols, boxRows] = at === 1 || at === 2 ? [a.c.windowRecord(at)[2], a.c.windowRecord(at)[3]] : [Math.min(wc, cols - (at === 3 ? window[0] : 0)), Math.min(wr, rows - (at === 3 ? window[1] : 0))];
+    const flags = random(64), bold = random(2), first = pick([0, 32]), last = pick([255, 126]);
+    const column = random(3) ? random(Math.max(1, boxCols)) : boxCols - 2 + random(4), row = random(4) ? random(Math.max(1, boxRows)) : boxRows - 1 + random(3);
+    const inks = [pick(PALE), pick(PALE), flags];
+    const p = [font | (random(2) << 6), first, last, bold, 0, 0, 0, 0, column & 255, row & 255, ...inks];
+    a.params(16, p); a.run(COMMAND.string);
+    b.params(26, inks);
+    const said = `mode ${mode}, run ${run}, window ${at}, set ${regset}, at ${column},${row}, flags ${flags}, bold ${bold}`;
+    let count = 0, why = 0;
+    const length = random(14);
+    for (let i = 0; i < length; i++) {
+      const code = random(5) ? first + random(last - first + 1) : pick([31, 32, 126, 127, 0, 255]);
+      if (random(5) === 0) { inks[0] = pick(PALE); a.params(26, [inks[0]]); b.params(26, [inks[0]]); }
+      let expected = 0;
+      if (!why) {
+        if (code < first || code > last) why = 2;
+        else if ((column & 255) + count >= boxCols || (row & 255) >= boxRows) why = 1;
+        else {
+          const shape = Array.from(codes.subarray(font * 2048 + code * 8, font * 2048 + code * 8 + 8), (v) => (bold ? v | (v >> 1) : v));
+          b.params(16, shape); b.params(24, [(column & 255) + count, row & 255]);
+          expected = b.slots(COMMAND.letter) + 4;
+          count++;
+        }
+      }
+      const slots = codeSlots(a, code);
+      // A code that closes the string costs nothing.
+      if (Math.abs(slots - expected) >= 1) return `${said}: code ${code} took ${slots.toFixed(1)} slots, not ${expected.toFixed(1)}`;
+      const wrong = sameMemory(a, b) || sameRecords(a, b, m.rec.length);
+      if (wrong) return `${said}: letter ${i} (code ${code}): ${wrong}`;
+      const [n, w] = stringAnswers(a);
+      if (n !== count || w !== why) return `${said}: letter ${i} (code ${code}): answers ${n},${w}, not ${count},${why}`;
+    }
+  }
+  return '';
+}
+{ const wrong = strings(createScld2); check('string: as command 10 letter by letter (fonts 0-7, bold before INVERSE, OVER, BRIGHT and FLASH kept, codes at the ends of the range, right edge, rows outside, covered cells, ink changed mid-string, windows, register sets, modes 1-6), count and reason after every code, charge command 10 plus 4 slots, nothing once closed', wrong === '', wrong); }
+
+function stringCharges(create) {
+  for (const [mode, flags, want] of [[2, 0, 36], [1, 0, 20], [2, 2, 68], [1, 2, 36], [6, 0, 36], [5, 2, 36]]) {
+    const k = chipOf(create);
+    k.w(VID.mode, mode);
+    k.params(16, [0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 1, 6, flags]);
+    k.run(COMMAND.string);
+    const slots = codeSlots(k, 65);
+    if (!slotsOk(slots, want)) return `mode ${mode}, flags ${flags}: ${slots} slots, not ${want}`;
+  }
+  // 8x: the CPU writes faster than the chip draws; each code waits for the letter before it, the answers for the last.
+  const k = chipOf(create);
+  k.w(VID.mode, 2);
+  k.params(16, [0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 1, 6, 0]);
+  k.run(COMMAND.string);
+  const letterTicks = Math.ceil(36 * MASTER_HZ / SLOT_RATE);
+  k.bus.ticks = 0;
+  let from = 0;
+  for (let i = 0; i < 20; i++) { const before = k.bus.ticks; k.w(VID.stringData, 65); if (i > 1 && k.bus.ticks - from < letterTicks - 1) return `letter ${i} did not wait: ${k.bus.ticks - from}`; from = k.bus.ticks; k.bus.ticks += 3; }
+  const before = k.bus.ticks, [n] = stringAnswers(k);
+  if (n !== 20 || k.bus.ticks <= before) return `the answer read did not wait for the last letter (${n} letters)`;
+  return '';
+}
+{ const wrong = stringCharges(createScld2); check('string: 36 slots a letter in 256 colours, 20 in 16, 68 and 36 with OVER; codes written faster wait for the letter before, and a read of the answers for the last', wrong === '', wrong); }
+
+// What closes a string, and version 2.
+function stringCloses(create) {
+  const open = () => {
+    const k = chipOf(create);
+    k.w(VID.mode, 2);
+    k.c.ram.fill(0xFF, FONTS_AT);
+    k.params(16, [0, 32, 126, 0, 0, 0, 0, 0, 0, 0, 1, 6, 0]);
+    k.run(COMMAND.string);
+    k.w(VID.stringData, 65);
+    return k;
+  };
+  const picture = (k) => k.c.ram.slice(0, 256 * 8).join();
+  const closers = { 'command 0': (k) => k.run(0), 'another command': (k) => { k.words(0, [0, 100, 1, 1]); k.run(COMMAND.point); }, 'a refused command': (k) => k.run(200), 'a mode write': (k) => k.w(VID.mode, 2), reset: (k) => { k.c.reset(); k.w(VID.mode, 2); } };
+  for (const [name, close] of Object.entries(closers)) {
+    const k = open();
+    k.bus.ticks = 1e6;
+    close(k);
+    k.bus.ticks = 2e6;
+    const before = picture(k);
+    if (codeSlots(k, 65) !== 0 || picture(k) !== before) return `a code after ${name} was drawn or charged`;
+  }
+  const k = open();
+  if (stringAnswers(k).join() !== '1,0') return 'answers after one letter: ' + stringAnswers(k);
+  k.w(VID.aindex, 1); k.run(COMMAND.string);
+  if (k.r(VID.adata) !== 0 || stringAnswers(k).join() !== '0,0') return 'command 13 does not set the count, reason and answer index to 0';
+  const old = chipOf(create, { version: 2 });
+  old.w(VID.mode, 2); old.c.ram.fill(0xFF, FONTS_AT);
+  old.params(16, [0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 1, 6, 0]);
+  old.run(COMMAND.string);
+  if (!(old.r(VID.command) & STATUS.refused)) return 'version 2 did not refuse command 13';
+  if (codeSlots(old, 65) !== 0 || old.c.ram[0] !== 0) return 'version 2 drew a code';
+  return '';
+}
+{ const wrong = stringCloses(createScld2); check('string: any other command, a mode write and a reset close it (later codes cost nothing); command 13 starts the answers afresh; version 2 refuses it', wrong === '', wrong); }
+
+// The cursor option (6.3) against command 3, letter by letter: wrap, scroll, a full window.
+function stringCursor(create) {
+  for (let mode = 1; mode <= 6; mode++) for (let run = 0; run < 6; run++) {
+    seed = mode * 77 + run;
+    const m = modelOf(mode), a = chipOf(create), b = chipOf(create), scroll = run % 2 ? 0x10 : 0;
+    const window = [1 + random(5), 1 + random(5), 2 + random(6), 2 + random(3), 0, 0, pick(PALE), pick(PALE), pick([0, 1, 2, 4, 8]) | scroll];
+    scramble(m, PALE.slice(0, 4));
+    const codes = new Uint8Array(2048);
+    for (let i = 0; i < codes.length; i++) codes[i] = random(256);
+    const n = 2 + random(6);
+    for (const k of [a, b]) { k.w(VID.mode, mode); k.c.ram.set(codes, FONTS_AT); load(k, m); k.window(n, window); }
+    a.params(16, [0, 0, 255, 3, 0, 0, 0, 0, 200, 200, 9, 9, 9]);
+    a.run(COMMAND.string);
+    const length = window[2] * window[3] + random(8);
+    let count = 0, why = 0;
+    for (let i = 0; i < length; i++) {
+      const code = random(256);
+      if (!why) {
+        b.params(16, Array.from(codes.subarray(code * 8, code * 8 + 8), (v) => v | (v >> 1)));
+        b.bus.ticks = Math.max(b.bus.ticks, b.c.freeAt(b.bus.ticks));
+        b.run(COMMAND.cursorLetter);
+        if (b.r(VID.command) & STATUS.full) why = 3; else count++;
+      }
+      a.bus.ticks = Math.max(a.bus.ticks, a.c.freeAt(a.bus.ticks));
+      a.w(VID.stringData, code);
+      const said = `mode ${mode}, run ${run}, letter ${i}`;
+      const wrong = sameMemory(a, b) || sameRecords(a, b, m.rec.length) || (a.c.windowRecord(n).join() !== b.c.windowRecord(n).join() ? `window ${a.c.windowRecord(n)}, not ${b.c.windowRecord(n)}` : '');
+      if (wrong) return `${said}: ${wrong}`;
+      const [got, reason] = stringAnswers(a);
+      if (got !== count || reason !== why) return `${said}: answers ${got},${reason}, not ${count},${why}`;
+      if (why && (a.r(VID.command) & (STATUS.full | STATUS.refused)) !== (STATUS.full | STATUS.refused)) return `${said}: $52 does not say the window is full`;
+    }
+  }
+  for (const n of [0, 1, 5]) {
+    const k = chipOf(create);
+    k.w(VID.mode, 2); k.w(VID.window, n);
+    k.params(16, [0, 0, 255, 2]);
+    k.run(COMMAND.string);
+    if (!(k.r(VID.command) & STATUS.refused)) return `command 13 with the cursor in window ${n} (not open) was not refused`;
+    if (codeSlots(k, 65) !== 0) return 'a code after a refused command 13 was charged';
+  }
+  return '';
+}
+{ const wrong = stringCursor(createScld2); check("string with the window's cursor: place, colours, wrap, scroll and a full window as command 3 letter by letter; refused where command 3 is", wrong === '', wrong); }
+
+const plantsL3 = [
+  ['bold after INVERSE', strings, ['shape[i] = p[STRING.flags] & STRING_FLAGS.bold ? ram[at + i] | (ram[at + i] >> 1) : ram[at + i];', 'shape[i] = p[STRING.flags] & STRING_FLAGS.bold ? (p[FLAGS_AT] & 1 ? 0xFF ^ ((0xFF ^ ram[at + i]) | ((0xFF ^ ram[at + i]) >> 1)) : ram[at + i] | (ram[at + i] >> 1)) : ram[at + i];']],
+  ['the count includes the refused code', strings, ['{ closeString(STRING_END.code); return; }', '{ text[0]++; closeString(STRING_END.code); return; }']],
+];
+for (const [name, test, ...changes] of plantsL3) {
+  const wrong = test(await planted(name.replace(/\W+/g, '-'), ...changes));
+  check(`planted fault found: ${name}`, wrong !== '', wrong.slice(0, 160));
+}
+
 done();

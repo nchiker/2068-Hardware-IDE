@@ -138,7 +138,7 @@ function runOne(run, allow) {
       params(15, [random(2)]); command(pick([COMMAND.box, COMMAND.copy, COMMAND.copy])); },
     () => { params(16, [...Array.from({ length: 8 }, () => random(256)), random(34), random(26), colour(), colour(), random(16)]); command(COMMAND.letter); },
     () => { params(16, Array.from({ length: 8 }, () => random(256))); for (let i = random(6); i >= 0; i--) command(COMMAND.cursorLetter); },
-    () => { params(13, [random(4) === 0 ? random(256) : random(4)]); command(pick([COMMAND.scroll, COMMAND.scroll, COMMAND.clear, COMMAND.stop, 15, 9, 13])); },     // numbers both chips refuse (12 is FILL now)
+    () => { params(13, [random(4) === 0 ? random(256) : random(4)]); command(pick([COMMAND.scroll, COMMAND.scroll, COMMAND.clear, COMMAND.stop, 15, 9, 16])); },     // numbers both chips refuse (12-14 are FILL, the string and CIRCLE now)
     () => { params(0, [...signed(random(270) - 5), ...signed(random(200) - 5)]); const q = pick([QUESTION.point, QUESTION.cell, QUESTION.screen]); command(q); if (mode) lastQuestion = q; set(VID.aindex, 0);
       for (let i = 0; i < 11; i++) { if (lastQuestion === QUESTION.screen && i === 8) for (const c of both) c.get(VID.adata); else get(VID.adata); }   // screen's byte 8, pictures: 1 then, 2 now (step F)
       used.answers++; },

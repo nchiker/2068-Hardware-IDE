@@ -228,11 +228,11 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 | 24-47 | picture 1 |
 | 48-55 | 256 sprite shapes, 256 bytes each (16 lines of 16, a byte a pixel) |
 | 56-61 | **FILL's two maps (lab version 3): a FILL overwrites 56 and half of 57 (modes 1-2), 56-58 (modes 3-4) or 56-61 (modes 5-6)** |
-| 62-63 | kept: fonts and replacement shapes (no command writes them) |
+| 62-63 | eight fonts of 2K (command 13) and replacement shapes (no command writes them) |
 
 `$48` does not follow `$47`. At reset `$E0-$E5` are the start of picture 0, as in version 1.
 
-## Drawing commands: lab version 3 (parts L1 and L2 of `SCLD2_DRAWING_BRIEF.md`)
+## Drawing commands: lab version 3 (parts L1 to L3 of `SCLD2_DRAWING_BRIEF.md`)
 **Built in the lab's chip only (`core/scld2.js`), checked by `tests/scld2-draw.mjs`; not in the FPGA, not tried on a Pi 400.** The lab's chip has a start
 option, version 2 or 3 (3 by default). Version 2 turns all of this off and is what the FPGA comparisons use. `$40` still reads 2 until part L4.
 The brief is the full rule; this is what a program sees.
@@ -271,7 +271,7 @@ write or a reset. Reading does not clear it; command 0 does not touch it. All mo
 4. The answer: `$56` = 0, read `$57`: 1 finished, 2 stopped.
 
 **While it runs, touch only `$52`, and stop first.** These wait for the end, and after a wait no stop can follow: another command, a write of a
-parameter (`$50`, `$51`), `$53`, a read or write of `$55`, a read of `$57`, a write of `$46` or `$47`, a write of `$4B`-`$4F`, and a DMA to
+parameter (`$50`, `$51`), `$53`, a read or write of `$55`, a read of `$57`, a write of `$5E`, a write of `$46` or `$47`, a write of `$4B`-`$4F`, and a DMA to
 video memory. A mode write or reset ends it, perhaps part painted. Plain stock screen writes are drawn after it. A letter told by the screen bank
 keeps its colours (its `$4B` waits); one begun before the FILL is drawn from stock memory afterwards. **A program that reads or writes picture
 memory (`$E0`) or records (`$5C`) meanwhile gets an undefined result** (the lab shows the finished fill from the start; a board shows part of it).
@@ -294,6 +294,35 @@ memory (`$E0`) or records (`$5C`) meanwhile gets an undefined result** (the lab 
   drawing commands, an estimate; notes in 11.7). No new block RAM and no outside part: the maps (up to 48K) are in the picture RAM that is already
   there. The engine's program (190-250 words for FILL, an estimate) and its real speed are unknown; FILL is mostly small steps, so it is the likeliest
   to be slower than the lab's charge.
+
+**A string, command 13 and `$5E`** (part L3): one command, then a code a write, for a row of text in a chip font.
+1. Set the parameters, then write 13 to `$52` (it draws nothing; the count and reason become 0, the string is open, the answer index 0).
+
+   | Parameter | Meaning |
+   |---|---|
+   | 16 | font 0-7 (low three bits) |
+   | 17, 18 | first and last code allowed (LeapNext: 32, 126) |
+   | 19 bit 0 | bold: each shape row OR itself shifted right one dot |
+   | 19 bit 1 | use the selected window's cursor (below) |
+   | 24, 25 | column and row of the first letter, in the selected window |
+   | 26, 27, 28 | ink, paper, flags, exactly as command 10 (INVERSE, OVER, BRIGHT 8, FLASH 8) |
+
+2. Select `$5E` and write the codes (`OTIR` will do). Each write waits while the chip is busy. A code outside first..last closes the string (reason 2);
+   a column past the window's edge or a row outside it closes it too (reason 1). Else the letter is drawn as command 10 draws it, at column
+   24 + count. The shape is the 8 bytes at video address `$7C000` + 2048 x font + 8 x code; bold first, then INVERSE.
+3. Once closed, further writes are ignored at no cost, so `OTIR` may run to its end. Any other command (also 0), a mode write or a reset closes it.
+4. Answers: `$56` = 0, read `$57` twice: letters done, then 0 open, 1 right edge, 2 code, 3 window full. The read waits for the last letter.
+
+Parameters are read at every letter and none is changed, so ink may change in mid-string (from an interrupt, if it puts `$27` back). There are no
+control codes. A letter in a cell covered by an open window is counted but not drawn.
+
+- **With the window's cursor** (19 bit 1): window 2-7, open, else command 13 is refused (`$52` bit 0). Place, colours, wrap and scroll are command 3's;
+  24-28 are not used. A full window without scroll: `$52` bits 6 and 0, reason 3, closed.
+- **Time (slots) a letter:** command 10's plus 4 for the shape: 36 in 256 colours, 20 in 16; 68 and 36 with OVER.
+- **Fonts:** banks 62-63, eight of 2K, 256 codes each. No command and no FILL writes them; mode writes, reset and NEW do not clear them; after power-up
+  they hold rubbish, so load a font once (`MEMCOPY` into banks 62-63, or through `$E0` with `$48` = 58).
+- **How it could be built in an FPGA (not designed, not measured):** a one-code latch, a count, an open flag and a reason at `$5E`, and eight bytes
+  from the font into the letter expander that command 10 already has (brief 11.1, 11.2). No outside part; the fonts are in the picture RAM.
 
 ## Tell and ask
 | Reg | R/W | Meaning |
@@ -347,6 +376,7 @@ cells for text. Colours and `INVERSE`/`OVER` come from the window.
 | 9 | redraw the whole stock view from stock memory (ignores the window) |
 | 10 | **letter, complete:** parameters 16-28 (index 16, then one `OTIR` of 13 bytes). Drawn at that column and row of the window, in that ink, paper and flags. The window's cursor and colours are neither used nor changed; nothing wraps or scrolls; outside the window nothing is drawn |
 | 12 | **FILL** (lab version 3): see "Drawing commands" |
+| 13 | **string** (lab version 3): then codes written to `$5E`; see "Drawing commands" |
 
 Command 3 is for text whose place the chip keeps (program windows, step B2). The ROM keeps the print position for
 ordinary BASIC text in its own stock variables, and uses command 10. With `OVER`, where the letter's bit is set
@@ -410,6 +440,7 @@ Where the old 256 x 192 screen appears, and how big. It is not one of the eight 
 | `$5A` | R/W | bit 0: double across; bit 1: double down | 0 |
 | `$5B`, `$5C` | | cell records, read and written (step C3) | |
 | `$5D` | R/W | coordinates' high bits: bit 0 x bit 8, bit 1 y bit 8 (step D1) | 0 |
+| `$5E` | W | a code of the open string (command 13, lab version 3); ignored when no string is open | - |
 | `$5E-$5F` | | free | |
 
 - With watch on, a stock bitmap write redraws its 8 pixels and an attribute write its cell, in the drawn picture,

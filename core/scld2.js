@@ -76,10 +76,18 @@ export const VID = {
   version: 0x40, mode: 0x41, entry: 0x42, colour: 0x43, banks: 0x44, link: 0x45, windowBase: 0x48, ramBanks: 0x49,
   regset: 0x4A, coming: 0x4B, pixel: 0x4C, tempFromPerm: 0x4D, tempFromByte: 0x4E, colourOp: 0x4F,
   pindex: 0x50, pdata: 0x51, command: 0x52, window: 0x53, rindex: 0x54, rdata: 0x55, aindex: 0x56, adata: 0x57,
-  viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D,
+  viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D, stringData: 0x5E,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11, fill: 12 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11, fill: 12, string: 13 };
+// A string (command 13, then a code a write to $5E; lab version 3; docs/SCLD2_DRAWING_BRIEF.md 6). Parameters: 16 font, 17
+// and 18 the first and last code allowed, 19 the flags below; 24-28 as command 10. The answers: letters done, then why it
+// closed. The fonts are eight of 2K (256 shapes of 8 bytes) in video memory banks 62-63, from video address $7C000.
+export const STRING_FLAGS = { bold: 1, cursor: 2 };
+export const STRING_END = { open: 0, rightEdge: 1, code: 2, windowFull: 3 };
+export const FONT_BANK = 62, FONT_BYTES = 2048;
+const STRING = { font: 16, first: 17, last: 18, flags: 19, column: 24, row: 25 };
+const SHAPE_SLOTS = 4;                                        // a letter's 8 shape bytes, read as words
 // FILL (command 12, lab version 3; docs/SCLD2_DRAWING_BRIEF.md 5): its two bit maps, W ("may be filled, not reached") and
 // then P, lie from video memory bank 56 (banks 56-61 are FILL's; 62-63 are fonts and no FILL touches them). A map row is
 // width / 8 bytes, the leftmost dot the top bit of the first byte; it is read and written in 32-bit words. Answers: 1
@@ -182,6 +190,8 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // Step C3: the cell records read and written in turn ($5B: a write goes back to the first; $5C: ink, paper, flags of
   // cell 0, then cell 1 ...), so a picture's colours can be saved and loaded. FPGA: a second port on the record RAM.
   let recordAt = 0;
+  // The string open ($5E writes draw its letters), or null: the answers it keeps (letters done, why it closed).
+  let text = null;
   // FILL: worked out at once and its time charged, as every command. Until the time is over, `fill` keeps what each painted
   // cell held, with the times its painting starts and ends, so that command 0 can put back the cells not begun. Null: no
   // FILL is running. The processor cannot wait out a part of it: whatever waits for the engine ends the FILL (waitFree).
@@ -195,7 +205,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   let pixel = null, permFill = false;
   const saved = [new Uint8Array(2), new Uint8Array(2)];      // $4F saves of the temporary colours
   const savedClear = new Uint8Array(3);                      // $4F save of the clearing colours (29-31)
-  const told = new Uint8Array(32);                          // a letter's parameters, as command 10 takes them
+  const told = new Uint8Array(32), stringShape = new Uint8Array(8);   // a letter's parameters, as command 10 takes them
   // Cell records of the picture's cells, row by row (cols x rows of the mode): ink, paper, flags (bit 2 BRIGHT, bit 3
   // FLASH).
   // One set for each picture (step F; FPGA: a second 9,216 byte record RAM). recInk, recPaper, recFlags and cur are
@@ -1011,6 +1021,46 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     quiet = wasQuiet;
     return painted;
   }
+  // ---- a string (command 13, $5E; lab version 3) --------------------------------------------------------------------
+  // Command 13 draws nothing: the count and reason are 0 and the string is open. With the cursor option the window must be
+  // one that command 3 takes (2-7, open), else it is refused.
+  function openString(p, n) {
+    if (p[STRING.flags] & STRING_FLAGS.cursor && !cursorWindow(n)) { status |= STATUS.refused; return; }
+    text = Uint8Array.of(0, STRING_END.open);
+    answers = text; aindex = 0;
+  }
+  function closeString(why) { text[1] = why; text = null; }
+  // One code written to $5E. It is read from the parameters in use now: they may change between letters.
+  function stringCode(code, tick) {
+    const p = current().params, n = current().window;
+    if (code < p[STRING.first] || code > p[STRING.last]) { closeString(STRING_END.code); return; }
+    const cursor = (p[STRING.flags] & STRING_FLAGS.cursor) !== 0, column = p[STRING.column] + text[0], row = p[STRING.row];
+    if (!cursor) {
+      const box = windowBox(n);
+      if (column * 8 >= box.width || row * 8 >= box.height) { closeString(STRING_END.rightEdge); return; }
+    } else if (!cursorWindow(n)) { closeString(STRING_END.windowFull); status |= STATUS.refused; return; }
+    flush();                                                 // the picture up to date before it is drawn on
+    settleWatch();
+    if (slots !== null) slots.engineBegin();
+    tally = 0;
+    // The shape from the font, bold first (INVERSE is the letter's own, after it).
+    const at = FONT_BANK * BANK_SIZE + (p[STRING.font] & 7) * FONT_BYTES + code * 8, shape = stringShape;
+    for (let i = 0; i < 8; i++) shape[i] = p[STRING.flags] & STRING_FLAGS.bold ? ram[at + i] | (ram[at + i] >> 1) : ram[at + i];
+    countGfx(SHAPE_SLOTS);
+    if (cursor) {
+      status &= ~STATUS.full;
+      told.set(p);
+      told.set(shape, 16);
+      if (!cursorLetter(told, n)) { closeString(STRING_END.windowFull); endCommand(tick); return; }
+    } else {
+      told.set(p);
+      told.set(shape, 16);
+      told[STRING.column] = column; told[STRING.row] = row;
+      letter(told, n);
+    }
+    text[0]++;
+    endCommand(tick);
+  }
   // Command 0 while a FILL is painting (or before): the cell in work is finished, no other is begun; the rest is put back.
   function stopFill(tick) {
     let until = tick;
@@ -1112,21 +1162,24 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     copyBox(n, 0, by, width, height - by, 0, 0);
     fillBox(n, 0, height - by, width, by, shade(inks.paper, inks.flags & 4), inks);
   }
+  // True for a window the cursor commands take: 2-7, open.
+  const cursorWindow = (n) => n >= 2 && Math.min(windows[n][2], shapeNow.cols - windows[n][0]) > 0 && Math.min(windows[n][3], shapeNow.rows - windows[n][1]) > 0;
   // Command 3: a letter at window n's cursor, which then moves on. A cursor past the right edge goes to the next row;
   // past the bottom, the window scrolls first if it scrolls by itself (bit 4), else "window full" and nothing is
   // drawn. So a new line at the bottom waits for the next letter, as on the QL.
   function cursorLetter(p, n) {
     const w = windows[n], cols = Math.min(w[2], shapeNow.cols - w[0]), rows = Math.min(w[3], shapeNow.rows - w[1]);
-    if (n < 2 || cols <= 0 || rows <= 0) { status |= STATUS.refused; return; }
+    if (n < 2 || cols <= 0 || rows <= 0) { status |= STATUS.refused; return false; }
     if (w[4] >= cols) { w[4] = 0; w[5]++; }
     if (w[5] >= rows) {
-      if (!(w[8] & 0x10)) { status |= STATUS.full | STATUS.refused; return; }
+      if (!(w[8] & 0x10)) { status |= STATUS.full | STATUS.refused; return false; }
       scrollUp(n, w[5] - rows + 1);
       w[5] = rows - 1;
     }
     const bright = w[8] & 4;
     drawLetter(n, w[4], w[5], p.subarray(16, 24), shade(w[6], bright), shade(w[7], bright), w[8]);
     w[4]++;
+    return true;
   }
   // A command is done: the engine is busy for the slots it took (after any watch redraw it waited behind).
   function endCommand(tick) {
@@ -1136,6 +1189,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   }
   function command(n, tick) {
     status = 0;
+    text = null;                                             // any command closes a string
     if (n === COMMAND.stop) { busyUntil = filling() ? stopFill(tick) : 0; fill = null; return; }
     if (!mode) { status = STATUS.refused; return; }
     flush();                                                 // the picture must be up to date before it is drawn on
@@ -1162,6 +1216,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     else if (n === COMMAND.copy) copy(p, w);
     else if (n === COMMAND.copyKeyed) copy(p, w, true);
     else if (n === COMMAND.grab) grab(p);
+    else if (n === COMMAND.string && drawing) openString(p, w);
     else if (n === COMMAND.fill && drawing) {
       const painted = fillPicture(p, w), t0 = Math.max(tick, busyUntil);
       for (const c of painted) { c.start = t0 + ticksOf(c.before); c.done = t0 + ticksOf(c.after); }
@@ -1268,6 +1323,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       viewLeft = viewTop = 0;
       viewScale = shapeNow.view;
       fill = null;                                           // a FILL ends; the picture may be part painted
+      text = null;
       drawOn(0, false); showNow(0);                          // both pictures' records cleared; the pixels are cleared by *mode (CLS on each)
       clearSet(recSets[1]);
       clearSprites();                                        // sprites hidden, records cleared (shapes stay: they are picture memory)
@@ -1385,6 +1441,13 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       else if (r === VID.pixel) { pixel = watching() && stockSized() && value ? { mask: value, cell: -1, on: false } : null; coming = null; }
       else if (r === VID.windowBase) { if (value <= HIGHEST_WINDOW_BASE) setWindowBase(value); }
       else if (r === VID.coordHigh) current().high = value & 3;
+      else if (r === VID.stringData) {
+        if (!drawing) return;
+        waitFree(tick);                                        // as $51: while the chip is busy
+        if (text === null) return;
+        scld.runTo(tick);
+        stringCode(value, scld.bus ? scld.bus.ticks : tick);
+      }
       else if (r === VID.tempFromPerm) {
         // A permanent colour whose low three bits no longer match stock's byte was changed by stock (a POKE): take the byte's.
         if ((rom[COLOURS_AT.permInk] & 7) !== (value & 7)) rom[COLOURS_AT.permInk] = value & 7;
