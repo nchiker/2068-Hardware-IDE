@@ -1,11 +1,12 @@
 // Ours (connected stage C2, fpga/SCLD2_CONNECT_BRIEF.md 7), MIT. The bench top of part C2: scld2_conn as the machine will join it, with the doubler's output side as a few lines (as c1_top.v: a stock pixel is the fixed
 // 16-colour table, any other the palette entry of its index) and the tally of the engine's slots (dbg_tally, accumulated as engine_top.v does). Every port goes to the C++ bench (c2_bench.cpp).
 module c2_top (
-  input clk, input rst,
+  input clk, input rst, input clk_sd,
   input c_req, input c_we, input [5:0] c_reg, input [7:0] c_wdata, output c_ack, output c_wait, output [7:0] c_rdata,
   input frame_tick, input [8:0] line_in,
   input s_valid, input [8:0] s_line, input [9:0] s_col, input [3:0] s_c,
-  output ej_v, output ej_we, output [16:0] ej_addr, output [3:0] ej_be, output [31:0] ej_wd, input ej_take, input ej_rv, input [31:0] ej_rd,
+  output ej_t, output ej_we, output ej_h, output [14:0] ej_line, input ej_tk, input er_t,                   // the engine's jobs: the bench plays ts_sdram_port
+  input [2:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata, output slot_want,
   output [7:0] late_lines, output [5:0] wbase, output [2:0] dbg_mode, output dbg_busy, output dbg_run, output dbg_start, output [19:0] dbg_tally,
   output reg r_valid, output reg [8:0] r_line, output reg [9:0] r_col, output reg [23:0] r_rgb
@@ -15,7 +16,7 @@ module c2_top (
   scld2_conn u_conn (.clk(clk), .rst(rst), .c_req(c_req), .c_we(c_we), .c_reg(c_reg), .c_wdata(c_wdata), .bank_in(1'b0), .d_act(), .c_ack(c_ack), .c_wait(c_wait), .c_rdata(c_rdata),
     .frame_tick(frame_tick), .line_in(line_in), .latch_tick(1'b0), .flash(1'b0), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
     .clk_p(clk), .pa_a(o_idx), .pa_q(pa_q),
-    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_idle(1'b1), .ej_rv(ej_rv), .ej_rd(ej_rd),
+    .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .slot_want(slot_want),
     .late_lines(late_lines), .wbase(wbase), .mode(mode), .busy(busy), .run(run), .start(start), .slot_v(slot_v));
   reg [19:0] tally;

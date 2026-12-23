@@ -84,12 +84,12 @@ int main(int argc, char** argv) {
   { FILE* f = fopen(argv[2], "rb"); if (!f || fread(mem, 1, sizeof mem, f) != sizeof mem) { fprintf(stderr, "no %s\n", argv[2]); return 2; } fclose(f); }
   ctx = new VerilatedContext; top = new Vc2_top{ctx};
   auto tick = [&]() { top->clk = 1; top->eval(); top->clk = 0; top->eval(); };
-  top->clk = 0; top->rst = 1; top->c_req = 0; top->c_we = 0; top->c_reg = 0; top->c_wdata = 0; top->s_valid = 0; top->frame_tick = 0; top->line_in = 0; top->ej_take = 0; top->ej_rv = 0; top->ej_rd = 0; top->d_ack = 0; top->d_rvalid = 0; top->d_rdata = 0;
+  top->clk = 0; top->rst = 1; top->c_req = 0; top->c_we = 0; top->c_reg = 0; top->c_wdata = 0; top->s_valid = 0; top->frame_tick = 0; top->line_in = 0; top->clk_sd = 0; top->ej_tk = 0; top->er_t = 0; top->sd_wa = 0; top->sd_rwe = 0; top->sd_ra = 0; top->sd_rd = 0; top->d_ack = 0; top->d_rvalid = 0; top->d_rdata = 0;
   top->eval();
   const uint64_t START = 400, HANG = 400000000ULL;
   size_t ai = 0; bool active = false; uint64_t present = 0, prevPerf = START, pollAt = 0;
   int fails = 0, cmdIndex = -1, mode = 0;
-  struct Q { uint64_t at; uint32_t data; }; std::deque<Q> dq, eq; uint64_t dLast = 0, eLast = 0; long slotN = 0;
+  struct Q { uint64_t at; uint32_t data; }; std::deque<Q> dq; struct R { uint64_t at; int h; uint32_t w[4]; }; std::deque<R> eq; uint64_t dLast = 0, eLast = 0; long slotN = 0;
   bool readPending = false; uint64_t readAt = 0; int readVal = 0, readReg = 0; size_t readItem = 0;
   struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool rdone = false, cmp = false; uint64_t R = 0; int cmd = 0; int mode = 0; } cur;
   uint64_t sclk = 0; long frameNo = 0; int curLine = 0, curCol = 0;
@@ -124,24 +124,28 @@ int main(int argc, char** argv) {
       top->c_req = 1; top->c_we = a.op == 'W'; top->c_reg = a.reg - 0x40; top->c_wdata = a.op == 'W' ? a.val : 0;
     }
     // ---- the memory's answers due now
-    top->d_rvalid = 0; top->d_rdata = 0; top->ej_rv = 0; top->ej_rd = 0; top->d_ack = 0; top->ej_take = 0;
+    top->d_rvalid = 0; top->d_rdata = 0; top->d_ack = 0;
     if (!dq.empty() && dq.front().at <= now) { top->d_rvalid = 1; top->d_rdata = dq.front().data; dq.pop_front(); }
-    if (!eq.empty() && eq.front().at <= now) { top->ej_rv = 1; top->ej_rd = eq.front().data; eq.pop_front(); }
+    if (!eq.empty() && eq.front().at <= now) {      // a line read: four words into the engine's read line, then er_t
+      for (int k = 0; k < 4; k++) { top->sd_rwe = 1; top->sd_ra = eq.front().h * 4 + k; top->sd_rd = eq.front().w[k]; top->eval(); top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval(); }
+      top->sd_rwe = 0; top->er_t = !top->er_t; eq.pop_front(); }
     top->eval();
     // ---- the memory slot
     if ((now % 8) == 3 && now >= 8) {
       slotN++;
       bool lose = (slotN % 20) == 19 || (model == 'B' && (rnd() % 4) == 0);
       if (!lose) {
-        bool useE = slotpri ? top->ej_v : (!top->d_req && top->ej_v);
+        bool job = top->ej_t != top->ej_tk;
+        bool useE = slotpri ? job : (!top->d_req && job);
         if (!useE && top->d_req) {
           top->d_ack = 1; top->eval(); uint32_t a = top->d_addr; uint32_t w = (a < 131072) ? (mem[a * 4] | (mem[a * 4 + 1] << 8) | (mem[a * 4 + 2] << 16) | ((uint32_t)mem[a * 4 + 3] << 24)) : 0;
           uint64_t lat = model == 'B' ? 12 + rnd() % 13 : 15; uint64_t at = now + lat; if (at <= dLast) at = dLast + 1; dLast = at; dq.push_back({at, w});
         } else if (useE) {
-          top->ej_take = 1; top->eval(); uint32_t a = top->ej_addr;
-          if (top->ej_we) { for (int l = 0; l < 4; l++) if ((top->ej_be >> l) & 1) mem[a * 4 + l] = (top->ej_wd >> (8 * l)) & 255; }
-          else { uint32_t w = (a < 131072) ? (mem[a * 4] | (mem[a * 4 + 1] << 8) | (mem[a * 4 + 2] << 16) | ((uint32_t)mem[a * 4 + 3] << 24)) : 0;
-            uint64_t lat = model == 'B' ? 12 + rnd() % 13 : 15; uint64_t at = now + lat; if (at <= eLast) at = eLast + 1; eLast = at; eq.push_back({at, w}); }
+          uint32_t a = top->ej_line * 4u; int h = top->ej_h;
+          if (top->ej_we) { for (int k = 0; k < 4; k++) { top->sd_wa = h * 4 + k; top->eval(); for (int l = 0; l < 4; l++) if ((top->sd_wm >> l) & 1) mem[(a + k) * 4 + l] = (top->sd_wq >> (8 * l)) & 255; } }
+          else { R r; r.h = h; for (int k = 0; k < 4; k++) { uint32_t x = a + k; r.w[k] = (x < 131072) ? (mem[x * 4] | (mem[x * 4 + 1] << 8) | (mem[x * 4 + 2] << 16) | ((uint32_t)mem[x * 4 + 3] << 24)) : 0; }
+            uint64_t lat = model == 'B' ? 12 + rnd() % 13 : 15; r.at = now + lat; if (r.at <= eLast) r.at = eLast + 1; eLast = r.at; eq.push_back(r); }
+          top->ej_tk = top->ej_t;
         }
       }
     }
@@ -186,11 +190,11 @@ int main(int argc, char** argv) {
       }
       if (cur.cls == 'r' && !cur.rdone && now == cur.c0 + 1) { cur.rdone = true; cur.cmp = true; if (top->dbg_busy || top->dbg_run) { fail("P", "busy or run after a refused command", cmdIndex, 0); break; } }
       if (cur.cls == 's' && !cur.rdone) { cur.rdone = true; }
-      if (cur.cmp && !top->ej_v && !(!eq.empty())) { cur.cmp = false; if (!compareState(cur.i, cur.mode, "after the command")) break; }
+      if (cur.cmp && top->ej_t == top->ej_tk && eq.empty()) { cur.cmp = false; if (!compareState(cur.i, cur.mode, "after the command")) break; }
       if (cur.cls == 'c' && !cur.rdone && now - cur.c0 > 200000000ULL) { fail("hang", "run has not fallen", cmdIndex, 0); break; }
     }
     // ---- a snapshot item: the engine idle, then the frame two frames on
-    if (!active && !cur.cmp && !snapActive && !readPending && ai < acc.size() && acc[ai].op == 'S' && now >= START + 8 && !top->dbg_run && !top->dbg_busy && !top->ej_v && eq.empty() && now >= pollAt) {
+    if (!active && !cur.cmp && !snapActive && !readPending && ai < acc.size() && acc[ai].op == 'S' && now >= START + 8 && !top->dbg_run && !top->dbg_busy && top->ej_t == top->ej_tk && eq.empty() && now >= pollAt) {
       if (!compareState(ai, mode, "at the snapshot")) break;
       snapActive = true; snapNo = acc[ai].reg; snapTarget = frameNo + 2;
     }
