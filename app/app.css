@@ -95,6 +95,7 @@ a { color: var(--accent); }
 #fitted b { display: block; }
 .demo { display: grid; gap: 0; text-align: left; white-space: normal; padding: 0 10px; height: auto; width: 100%; line-height: 15px; }
 .demo span { color: var(--quiet); font-size: 12px; line-height: 12px; }
+@media (max-height: 650px) { .demo { line-height: 14px; } }          /* so that 17 demos fit 600 high without scrolling */
 #demo-list { display: flex; flex-direction: column; gap: 1px; }
 table { border-collapse: collapse; width: 100%; font-size: 12px; }
 td { padding: 2px 4px; border-bottom: 1px solid var(--line); }

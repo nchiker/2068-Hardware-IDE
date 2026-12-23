@@ -591,7 +591,7 @@ export function scld2Machine() {
   let added = null;
   const video = (scld) => {
     let ports = null;
-    const v = createScld2(scld);
+    const v = createScld2(scld, { version: 2 });              // the FPGA has version 2 until the drawing parts (brief 16)
     const mapper = createMapper({ banks: 224, video: v, systemBanks: 1, commandRom: banks });
     const doors = createDoors({ mapper, startup: () => ports.reset() });
     const commands = createCommandHardware({ mapper, doors });

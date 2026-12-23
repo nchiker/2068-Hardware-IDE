@@ -65,6 +65,7 @@ export const DEMOS = [
   { id: 'network', name: 'Network', file: 'network', onC: 'network', network: true, about: 'Fits * commands. BASIC: web, 2nd 2068.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'colours', name: 'New colours', file: 'scld2-colours', about: 'Fits SCLD 2. 256 colours.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next screen.' },
   { id: 'modes', name: 'Bigger screens', file: 'scld2-modes', about: 'Fits SCLD 2. Modes 3 to 6.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next mode.' },
+  { id: 'draw', name: 'Drawing', file: 'scld2-draw', about: 'Fits SCLD 2. Fill, circles.', needs: () => ({ video: 'scld2' }), after: 'Press SPACE for the next page.' },
   { id: 'video-basic', name: 'Video from BASIC', file: 'video', onC: 'video', about: 'Fits * commands, SCLD 2. A town at dusk.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
   { id: 'files', name: 'Files on c:', file: 'files', onC: 'files', about: 'Fits * commands. Save notes. Run twice.', needs: (s) => ({ rom: 'stock-commands', ...withMemory(s) }), after: '' },
   { id: 'motion', name: 'Motion', file: 'motion', onC: 'motion', about: 'Fits * commands, SCLD 2. Balls, a game.', needs: (s) => ({ rom: 'stock-commands', video: 'scld2', ...withMemory(s) }), after: '' },
