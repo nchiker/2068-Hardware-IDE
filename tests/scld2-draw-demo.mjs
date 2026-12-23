@@ -54,9 +54,10 @@ const m = start(), v = m.added.video;
 run(m, 120);
 shot(m, '1-colour');
 {
-  const left = [], right = [];
-  for (let y = 32; y < 160; y++) for (let x = 0; x < 120; x++) { if (v.record((y >> 3) * 32 + (x >> 3)).paper === 14) left.push(1); if (v.record((y >> 3) * 32 + ((x + 136) >> 3)).paper === 14) right.push(1); }
-  check('page 1: mode 2, a title, a sentence, SPACE: next; only the right side takes the yellow paper of the rule', v.mode === 2 && rowText(m, 0).includes('TWO WAYS TO COLOUR') && rowText(m, 1).includes('Right') && rowText(m, 23).includes('SPACE: next') && left.length === 0 && right.length > 500 && dot(m, 60, 40 + 0) !== undefined, `${left.length} ${right.length} ${rowText(m, 0)}`);
+  // Cells of the lines' own colours (yellow ink on black paper): none on the left, many on the right.
+  const clashed = (from) => { let n = 0; for (let row = 5; row < 20; row++) for (let col = from; col < from + 15; col++) { const r = v.record(row * 32 + col); if (r.ink === 14 && r.paper === 0) n++; } return n; };
+  const yellow = (from) => { let n = 0; for (let y = 40; y < 160; y++) for (let x = from; x < from + 120; x++) if (dot(m, x, y) === 14) n++; return n; };
+  check('page 1: mode 2, a title, a sentence, SPACE: next; the same yellow lines on both sides, and only on the right do the cells take new colours', v.mode === 2 && rowText(m, 0).includes('TWO WAYS TO COLOUR') && rowText(m, 1).includes('both sides') && rowText(m, 3).includes('OLD COLOURS STAY') && rowText(m, 3).includes('NEW COLOURS') && rowText(m, 23).includes('SPACE: next') && clashed(0) === 0 && clashed(17) > 40 && yellow(0) > 200 && yellow(136) > 200, `${clashed(0)} ${clashed(17)} ${yellow(0)} ${yellow(136)} ${rowText(m, 3)}`);
   check('page 1: the time', times(rowText(m, 21)).length === 1, rowText(m, 21));
 }
 press(m);
@@ -78,12 +79,14 @@ run(m, 100);
 {
   const seen = new Set();
   for (let i = 0; i < 90; i++) { run(m, 1); seen.add(dot(m, 2, 30)); }
-  check('page 3, the snake: it fills again and again, blue and green; the title stays', seen.has(1) && seen.has(4) && dot(m, 4, 14) === 0 && rowText(m, 0).includes('FILL') && rowText(m, 1).includes('SPACE stops it'), `${[...seen]}`);
-  // SPACE stops the running FILL: several tries, so the message of a stop part way is seen.
-  m.keyboard.matrix[7] = 0x1E; run(m, 6); m.keyboard.matrix[7] = 0x1F; run(m, 4);
+  check('page 3, the snake: it fills again and again, blue and green; the title stays', seen.has(1) && seen.has(4) && dot(m, 4, 14) === 0 && rowText(m, 0).includes('FILL') && rowText(m, 1).includes('SPACE stops one'), `${[...seen]}`);
+  // SPACE: one more fill, red, stopped by the program half way: two colours on the screen.
+  m.keyboard.matrix[7] = 0x1E; run(m, 6); m.keyboard.matrix[7] = 0x1F; run(m, 60);
   shot(m, '3-stopped');
-  const said = rowText(m, 45);
-  check('page 3: SPACE stops it, and "stopped" or "finished" is printed', /STOPPED part way|FINISHED/.test(said), said);
+  const said = rowText(m, 45), top = dot(m, 2, 30), bottom = dot(m, 2, 350);
+  let boundary = 0;
+  while (boundary < 330 && dot(m, 2, 24 + boundary) === 2) boundary++;
+  check('page 3: after SPACE a red fill is stopped part way, and says so: red above, the old colour below, the change near the middle', said.includes('Stopped by the program half way') && top === 2 && (bottom === 1 || bottom === 4) && boundary > 60 && boundary < 270, `${said} / top ${top}, bottom ${bottom}, red for ${boundary} lines`);
   run(m, 60);
   check('page 3: after the stop nothing is filled any more', (() => { const a = Array.from(v.ram.subarray(0, 512 * 384)).join(); run(m, 60); return a === Array.from(v.ram.subarray(0, 512 * 384)).join(); })());
 }
@@ -92,7 +95,7 @@ run(m, 500);
 shot(m, '4-row');
 {
   const ten = times(rowText(m, 19))[0], str = times(rowText(m, 21))[0];
-  check('page 4: a screen of text by command 10 and again by the string; both times shown, the string the shorter', v.mode === 2 && rowText(m, 3) === 'The quick brown fox jumps over.' && rowText(m, 18) === 'The quick brown fox jumps over.' && ten > 0 && str > 0 && str < ten, `${rowText(m, 19)} / ${rowText(m, 21)} / ${rowText(m, 3)}`);
+  check('page 4: a screen of text by command 10 and again by the string; both times shown, the string the shorter', v.mode === 2 && rowText(m, 3) === 'The quick brown fox jumps over.' && rowText(m, 18) === 'The quick brown fox jumps over.' && ten > 0 && str > 0 && str < ten && rowText(m, 19).includes('LETTER BY LETTER') && rowText(m, 21).includes('WHOLE ROW AT ONCE'), `${rowText(m, 19)} / ${rowText(m, 21)} / ${rowText(m, 3)}`);
 }
 press(m);
 run(m, 60);
@@ -108,7 +111,7 @@ run(m, 320);
 shot(m, '6-speed');
 {
   const rates = [4, 6, 8, 10].map((row) => Number(rowText(m, row).split(/\s+/).at(-1)));
-  check('page 6: the CPU speed, and boxes, fills, letters and circles a second; "charged by the lab\'s rule"', rowText(m, 2).startsWith(' CPU speed 1X') && rates.every((r) => r > 20) && rates[2] > 1000 && rowText(m, 22).includes("Charged by the lab's rule"), `${[2, 4, 6, 8, 10, 22].map((r) => rowText(m, r)).join(' / ')}`);
+  check('page 6: the CPU speed, and boxes, fills, letters and circles a second; that these are the simulator\'s times', rowText(m, 2).startsWith(' CPU speed 1X') && rates.every((r) => r > 20) && rates[2] > 1000 && rowText(m, 22).includes('Simulator speed. FPGA may vary.'), `${[2, 4, 6, 8, 10, 22].map((r) => rowText(m, r)).join(' / ')}`);
 }
 press(m);
 run(m, 30);

@@ -35,7 +35,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 
 **Pi 400 check list, SCLD 2 drawing commands (none tried yet).** Start the demo "Drawing" from the Demos tab.
 1. All six pages appear, SPACE goes on, and the end says `SCLD 2 DRAWING DEMO DONE`.
-2. Page 3: the three shapes fill at once by eye; the snake changes between blue and green without the picture or sound stalling; SPACE stops it and a line says so.
+2. Page 3: the three shapes fill at once by eye; the snake changes between blue and green without the picture or sound stalling; after SPACE a red fill is stopped half way (red above, the old colour below) and a line says so.
 3. Pages 2 and 5: the box flips and the rings come and go steadily.
 4. Page 6: the four numbers, and whether the emulator keeps real speed while they are measured (note them beside the PC's: at 1x in Node on the PC: boxes 4,079, fills 555, letters 47,552, circles 3,374 a second of the machine's time; a slower computer shows the same numbers, only later).
 5. The worst FILL the tests know (a snake of columns, 512 x 384) is worked out in one go: 45 to 110 ms of host time in Node on the PC; on the Pi it may be a short stop of the picture or sound. Page 3's snake is near that shape.

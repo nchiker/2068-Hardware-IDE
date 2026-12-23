@@ -102,8 +102,8 @@ page1:  ld a,2
         inc a
         cp 20
         jr c,.rows
-        ld c,0                  ; the lines and the box: black, with yellow paper for the rule
-        ld b,14
+        ld c,14                 ; the lines and the box: bright yellow, on black paper for the rule
+        ld b,0
         ld d,0
         call colours
         call stamp
@@ -272,25 +272,43 @@ page3:  ld a,6
         call snake
         ld a,1
         ld (fillink),a
-        ld a,1
         ld (was),a
+        xor a
+        ld (wanted),a
 .again: ld a,(fillink)
-        ld c,a
-        ld b,0
-        ld d,0
-        call colours
-        ld a,RULEB
-        ld hl,snakeseed
-        call startfill
+        call snakefill
 .busy:  call key
-        jr c,.stop
-        call isbusy
+        jr nc,.nokey
+        ld a,1
+        ld (wanted),a
+.nokey: call isbusy
         jr nz,.busy
+        call since
+        ld (filltime),hl        ; how long this fill took: the next one like it takes the same
         ld a,(fillink)
         xor 5                   ; blue, green
         ld (fillink),a
-        jr .again
-.stop:  xor a
+        ld a,(wanted)
+        or a
+        jr z,.again
+
+        ; SPACE: one more fill, in red, stopped by the program half way through its painting. The painting is the
+        ; last part of a FILL: 2,700 cells of 64 slots, 12 ms or 193 lines. So it stops 100 lines before the end.
+        ld hl,(filltime)
+        ld de,100
+        or a
+        sbc hl,de
+        jr nc,.late
+        ld hl,0
+.late:  ld (stopat),hl
+        ld a,2
+        call snakefill
+.wait:  call since
+        ld de,(stopat)
+        or a
+        sbc hl,de
+        jr c,.wait
+        xor a
         call command
         call waitdone
         ld bc,AINDEX*256
@@ -303,6 +321,16 @@ page3:  ld a,6
         ld hl,finishedmsg
 .say:   call string
         jp waitkey
+; The snake filled in ink A, the time taken from here.
+snakefill:
+        ld c,a
+        ld b,0
+        ld d,0
+        call colours
+        call stamp
+        ld a,RULEB
+        ld hl,snakeseed
+        jp startfill
 
 ; Fill with ink A from the seed table HL (x, y), rule B; print the time where DE says.
 onefill:
@@ -400,7 +428,7 @@ page4:  ld a,2
         call string
         ld a,19
         ld (strrow),a
-        ld a,18
+        ld a,20
         ld (strcol),a
         pop hl
         call printtime
@@ -429,7 +457,7 @@ page4:  ld a,2
         call string
         ld a,21
         ld (strrow),a
-        ld a,18
+        ld a,20
         ld (strcol),a
         pop hl
         call printtime
@@ -1088,7 +1116,8 @@ stamp:  call waitdone
 ; HL = lines since stamp (262 a frame).
 elapsed:
         call waitdone
-        call now
+; The same without waiting for the chip.
+since:  call now
         ld de,(l0)
         or a
         sbc hl,de               ; line - line at the start
@@ -1165,6 +1194,9 @@ mode:   db 0
 row:    db 0
 p15:    db 0
 fillink: db 1
+wanted: db 0
+filltime: dw 0
+stopat: dw 0
 digits: db 0
 count:  dw 0
 f0:     db 0
@@ -1224,12 +1256,12 @@ speedseed: dw 66,106
 speedring: dw 168,128,20
 
 t1:     db "1. TWO WAYS TO COLOUR",0
-s1:     db "Right: cells take new colours.",0
+s1:     db "Same lines and box, both sides.",0
 t2:     db "2. TURN OVER",0
 s2:     db "A box flips over, and back.",0
 t3:     db "3. FILL",0
 s3:     db "Three shapes fill: a room, a spiral, a comb.",0
-s3b:    db "It fills again and again. SPACE stops it.",0
+s3b:    db "It fills again and again. SPACE stops one half way.",0
 t4:     db "4. A ROW IN ONE GO",0
 s4:     db "Same text twice. Compare times.",0
 t5:     db "5. CIRCLES",0
@@ -1241,18 +1273,18 @@ drawnmsg: db "DRAWN IN",0
 mstail: db " MS   ",0
 words:  db "The quick brown fox jumps over. ",0
 abc:    db "ABCDEFGHIJKLMNO",0
-h1left: db 3,3,15,0,1,"NO RULE",0
-h1right: db 20,3,15,0,1,"THE RULE",0
-stoppedmsg: db 1,45,14,0,1,"STOPPED part way. Every cell is whole.",0
-finishedmsg: db 1,45,14,0,1,"FINISHED: it ended before the stop.",0
-tenmsg: db 1,19,13,0,0,"BY COMMAND 10:",0
-strmsg: db 1,21,13,0,0,"BY THE STRING:",0
+h1left: db 0,3,15,0,1,"OLD COLOURS STAY",0
+h1right: db 18,3,15,0,1,"NEW COLOURS",0
+stoppedmsg: db 1,45,14,0,1,"Stopped by the program half way: red above, old below.",0
+finishedmsg: db 1,45,14,0,1,"It finished before the stop.",0
+tenmsg: db 1,19,13,0,0,"LETTER BY LETTER:",0
+strmsg: db 1,21,13,0,0,"WHOLE ROW AT ONCE:",0
 speedmsg: db 1,2,14,0,0,"CPU speed",0
 labels: db 1,4,13,0,0,"Boxes 32x32",0
 labels2: db 1,6,13,0,0,"Fills 64x64",0
 labels3: db 1,8,13,0,0,"Letters",0
 labels4: db 1,10,13,0,0,"Circles r20",0
-rule:   db 1,22,7,0,0,"Charged by the lab's rule.",0
+rule:   db 1,22,7,0,0,"Simulator speed. FPGA may vary.",0
 
 donemsg: db "SCLD 2 DRAWING DEMO DONE",0
 nomsg:   db "NEEDS THE SCLD 2, VERSION 3",0
