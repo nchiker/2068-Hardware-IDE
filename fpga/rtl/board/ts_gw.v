@@ -3,7 +3,7 @@
 // Ports by the low address byte (JS hwregs.js, command-hw.js). Writes come on io_wr (one tick, phase 6 of R3). A read answers through gw_sel / gw_q (combinational on io_addr; the $34 byte is the one captured at the start
 // of the I/O read, q34, because T80 takes the byte at the edge that ends R3 and the index steps at phase 6: the review's B1).
 // The store: byte 0 is the register s0 (the doors read and change it), bytes 1-255 are one block RAM (ts_gw_store). Cleared at machine reset and at the start-up door: s0 and the registers at once, the block RAM by a
-// counter writing 0 to addresses 1-255 (255 clocks, 32 T-states; stock's code after $0D31 makes no $2F access in that time: the bench asserts it).
+// counter writing 0 to addresses 1-255 (255 clocks: 32 T-states at 1x, 255 at 8x, where a $34 write in that time is lost; stock's code after $0D31 makes no $2F access in that time: the bench asserts it at 1x).
 // From the doors: enter_ev (combinational, in the row of the fetch that opens a door: the same-fetch rule, 2.4), enter_which, enter_b3 (bank 3, else 0), leave_err (ERROR_READ with a door open), forget (start-up), stale_ev.
 // To the memory decoder: ov_on, ov_open, cmd_eff (page 8 + cmd_eff is the bank-2 page; ts_top adds 8), all effective for the current row.
 // FPGA: about 70 flops, two 8-bit incrementers, the read multiplexer, one block RAM of 256 x 8 (a 2K x 8 block, 1 of the 30 tonight). NOT designed or measured beyond F8's trial (docs: fpga/figures/f8-gateway.md).

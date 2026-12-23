@@ -63,7 +63,7 @@ module ts_dma (
   localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
   reg [3:0] st; reg e2, e1; reg nt;
   // F10 (F-98): the checks of refused() (F-83's order) and the sums the movers need run after every write to descriptor bytes 0-11 (and after reset), not at the go: the go then takes the latched result in one clock and the hold can be made at the go's tick.
-  // pre_pend: a check is due; e1, e2: the latched result of the descriptor as it stands (the movers capture the sums in S_T and S_S, as before). The next OUT to $2F is at least 11 T-states away (22 ticks at 4x), the sequence takes about 8 clocks.
+  // pre_pend: a check is due; e1, e2: the latched result of the descriptor as it stands (the movers capture the sums in S_T and S_S, as before). The next OUT to $2F is at least 11 T-states away (22 ticks at 4x, 11 at 8x), the sequence takes about 8 clocks.
   reg pre_pend; initial begin pre_pend = 1'b1; e1 = 1'b0; e2 = 1'b0; end
   wire pre_bad = e1 || e2;
   wire [23:0] gx = more ? left : length;                                                       // the piece's byte count the go latches: min(gx, 4096)

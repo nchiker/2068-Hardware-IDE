@@ -13,7 +13,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   input clk, input mrst,
   input io_wr, input [7:0] io_addr, input [7:0] io_wdata, output xio_sel, output [7:0] xio_q,
   input spd_ev, input [1:0] spd_v,                         // F10 (F-101): developer frame 8C s: the ceiling becomes s (the machine's setting follows in ts_speed)
-  output [1:0] ceil,                                       // F10: the speed ceiling code 0 (1x), 1, 2; a code above TOP gives TOP (3 (8x) gives 2 at TOP 2, F-94; the board builds with TOP 1: 2 gives 1, F-160)
+  output [1:0] ceil,                                       // F10: the speed ceiling code 0 (1x), 1, 2, 3 (8x); a code above TOP gives TOP (the board builds with TOP 3 since W3)
   input menu_ev,                                           // S1 held 2 s, or developer frame 8B: open the latch, menu_asked 1, a 1 ms reset
   input sel_ev, input [1:0] sel_t,                         // frame 87: image select (t 1 HOME, 2 EXROM, 3 BANKS), enters HOLD
   input img_valid, input [7:0] img_byte, input [1:0] img_dst, input img_first, output img_ready,      // the bytes of frames 88 (dst 1) and 89 (dst 2)

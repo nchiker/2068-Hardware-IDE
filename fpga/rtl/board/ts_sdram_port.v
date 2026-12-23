@@ -278,7 +278,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     wafter <= 1'b0;                                                // planted fault (bench only): a write passes a DMA's last word
 `else
     wafter <= f8_s && wblk && (want_n || arr_w);
-`endif fast_s <= fast_m;
+`endif
+    fast_s <= fast_m;
     drd_d <= drq_rd; dwr_d <= drq_wr;
 `ifdef PLANT_DMAWANT
     dwant_sd <= ref_due || t_pending;                             // planted fault (bench only): the display does not raise slot_want
