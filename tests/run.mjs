@@ -117,6 +117,7 @@ const TESTS = {
   'scld2-sprites': test(MACHINE),
   // The drawing commands (docs/SCLD2_DRAWING_BRIEF.md, parts L1 and L2), against plain models and the chip before them (read from git, commit 3f02eb0): needs the history.
   'scld2-draw': test(MACHINE),
+  'scld2-draw-demo': test([...MACHINE, 'demos/scld2-draw.tap']),
   // The RAM slot counter (docs/FPGA_ARCHITECTURE.md 2.8): known counts by hand, and counting changes nothing (about 3 min).
   'slot-count': stepEnd(test(TYPED)),
   // The engine's time in RAM slots and the watch redraw's charge (docs/FPGA_ARCHITECTURE.md 8.1, 8.2): hand-worked times, and the counter agrees.
