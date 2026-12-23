@@ -388,6 +388,8 @@ const TESTS = {
   ...Object.fromEntries(['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x', 'doors-8x'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part.startsWith('long') ? stepEnd(t) : t]; })),
   // W2: the read buffer at the port (directed cases, random traffic, planted faults); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-buf-' + part, test(['tests/fpga-buf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/buf_top.v', 'fpga/sim/board/buf_bench.cpp', 'fpga/sim/board/buf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-buf')])),
+  // EB: the engine's lines of 4 words (scld2_ebuf, the port, the controller); its own bench, no machine
+  ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-ebuf-' + part, test(['tests/fpga-ebuf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/ebuf_top.v', 'fpga/sim/board/ebuf_bench.cpp', 'fpga/sim/board/ebuf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-ebuf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
   'fpga-board-programs': stepEnd(test([...BOARD_HDL, 'tests/programs'], ['programs'], 'fpga-board')),
   'fpga-board-tape': test(BOARD_HDL, ['tape'], 'fpga-board'),
