@@ -121,6 +121,15 @@ function typist() {
   const copies = screenText(t.m).filter((l) => l.includes('REM hello')).length;
   check('Tab is EDIT: the current line comes down to be edited', copies === 2, t.all());
 }
+// Shift+6 types ^ (SYMBOL SHIFT + H) with both profiles; LeapNext's ROM takes it, Leap V2's does nothing with it.
+{
+  const chords = [PROFILES.leap, PROFILES.classic].map((profile) => {
+    const matrix = new Uint8Array(8).fill(0x1F), k = createPcKeyboard(matrix, { profile });
+    k.keyDown(event('Shift', 'ShiftLeft')); k.keyDown(event('^', 'Digit6', { shiftKey: true }));
+    return pressed(matrix);
+  });
+  check('Shift+6 gives SYMBOL SHIFT + H, without CAPS SHIFT, in the leap profile and the classic one', chords.join() === 'H+SS,H+SS', chords.join(' '));
+}
 // ---- 3. the Leap V2 ROM: words in full, and keys that follow the ROM ---------------------------------
 {
   const roms = (n) => new Uint8Array(readFileSync(new URL(`../roms/leap-${n}.rom`, import.meta.url)));
@@ -140,6 +149,9 @@ function typist() {
   const screen = () => leapText(m, roms(0)).filter(Boolean).join(' | ');
   run(300);
   check('Leap starts, showing its title', screen().includes('2068 LEAP V2'), screen());
+  const untouched = screen();
+  k.keyDown(event('Shift', 'ShiftLeft')); tap('^', 'Digit6', { shiftKey: true }); k.keyUp(event('Shift', 'ShiftLeft')); run(30);
+  check('Leap V2: SYMBOL SHIFT + H does nothing', screen() === untouched, screen());
   word('print "full"'); tap('Enter'); run(30);
   check('Leap: a command typed letter by letter becomes a line', screen().includes('PRINT "full"') && screen().includes('LINE 2/1'), screen());
   tap('ArrowUp'); run(20);
