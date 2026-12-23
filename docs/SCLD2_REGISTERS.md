@@ -227,7 +227,8 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 | 0-23 | picture 0 |
 | 24-47 | picture 1 |
 | 48-55 | 256 sprite shapes, 256 bytes each (16 lines of 16, a byte a pixel) |
-| 56-63 | kept: fonts and replacement shapes |
+| 56-61 | **FILL's two maps (lab version 3): overwritten by every FILL** |
+| 62-63 | kept: fonts and replacement shapes (no command writes them) |
 
 `$48` does not follow `$47`. At reset `$E0-$E5` are the start of picture 0, as in version 1.
 
@@ -260,13 +261,43 @@ write or a reset. Reading does not clear it; command 0 does not touch it. All mo
 - **Time (slots):** boxes with rule, OVER, FLIP or outline: 32 a cell wholly inside in operation 0, else 64 (16 and 32 in 16 colours), once a side for an
   outline. Lines and points: a redrawn cell 64 or 32, then the dot as before.
 
+**FILL, command 12** (part L2). The selected window gives the colours only (ink, paper, BRIGHT, FLASH, as command 4); the place is the whole drawn
+picture (`$47`), no window, no area, the view offset ignored. Cells covered by open windows 2-7 are walls.
+| Parameters | Meaning |
+|---|---|
+| 0-1, 2-3 | the seed x, y (signed, from the top left). Off the picture or in a covered cell: nothing, answer "finished" |
+| 15 bit 0 | paint in paper, not ink |
+| 15 bit 1 | the colour rule |
+| 15 bit 5 | 0 rule A, 1 rule B |
+
+- **Rule A:** a dot is "set" when it is not its cell's recorded paper, as picture and records were when the command began; the fill goes over dots
+  that are set as the seed is, or not set as it is. **Rule B:** over dots of the seed's colour number. Neighbours: left, right, up, down.
+- **Painting:** at the end, cell rows from the top, cells left to right. With the colour rule a painted cell takes the command's colours as above; without
+  it only the filled dots change, and the record becomes the command's only if all 64 dots are filled. OVER and INVERSE do nothing.
+- **Busy** (`$52` bit 7) until the last write; reading `$52` never waits. Command 0 stops it: the cell in work is finished, none other begun, so every cell is
+  wholly old or wholly new with its record; a stop while the fill is still spreading changes nothing. **Answer** (`$56`, `$57`) byte 0: 1 finished,
+  2 stopped. Another command, a parameter or `$46`/`$47` write, or a DMA waits for the end (so no stop can follow); a mode write or reset ends it, perhaps
+  part painted. Watched stock writes are drawn after it. A program that writes picture memory or records by hand meanwhile gets an undefined picture.
+- **Work space: video banks 56-61 are overwritten** (from video address `$70000`: map W, then map P, each width x height / 8 bytes; a map row is
+  width / 8 bytes, the leftmost dot the top bit of the first byte). Banks 62-63 are not touched.
+- **Time:** every 32-bit word of a map read or written: 2 slots; looking at a row: its picture words and the row of both maps; per cell row painted, its
+  eight map rows; a painted cell 64 slots (32 in 16 colours). The worst picture tried (a snake of columns, 512 x 384): 467 ms of the lab's time; a
+  blank 512 x 384 screen 33 ms. A worse picture may exist.
+- **In the lab** the fill is worked out at once (about 35 ms of the computer's time for the worst picture, in Node on a PC) and its time charged; a stop puts
+  back the cells not yet reached, so the screen may show the finished fill early, never a wrong end.
+- **How it could be built in an FPGA (not designed, not measured):** in the FPGA, a spread unit of 8 dots with the edges in and out, 384 waiting bits in the
+  chip's small RAM with a step to the next one, the seed colour in the row comparator, and a "stop asked" flag (brief 11: about 145-235 cells for all the
+  drawing commands, an estimate). No new block RAM and no outside part: the two maps (up to 48K) are in the picture RAM that is already there. The engine's
+  program (190-250 words for FILL, an estimate) and its real speed are unknown; FILL is mostly small steps, so it is the likeliest to be slower than the
+  lab's charge.
+
 ## Tell and ask
 | Reg | R/W | Meaning |
 |---|---|---|
 | `$50` | R/W | parameter index, 0-31 |
 | `$51` | R/W | parameter data |
 | `$52` | W | command or question number |
-| `$52` | R | status: bit 7 busy; bit 6 window full; **bit 5 flip pending (lab version 3, see below)**; bit 0 last command refused |
+| `$52` | R | status: bit 7 busy; bit 6 window full; **bit 5 flip pending (lab version 3, see "Drawing commands")**; bit 0 last command refused |
 | `$53` | R/W | selected window, 0-7. All commands and most questions use it |
 | `$56` | R/W | answer index |
 | `$57` | R | answer data |
@@ -311,6 +342,7 @@ cells for text. Colours and `INVERSE`/`OVER` come from the window.
 | 8 | one point at x, y |
 | 9 | redraw the whole stock view from stock memory (ignores the window) |
 | 10 | **letter, complete:** parameters 16-28 (index 16, then one `OTIR` of 13 bytes). Drawn at that column and row of the window, in that ink, paper and flags. The window's cursor and colours are neither used nor changed; nothing wraps or scrolls; outside the window nothing is drawn |
+| 12 | **FILL** (lab version 3): see "Drawing commands" |
 
 Command 3 is for text whose place the chip keeps (program windows, step B2). The ROM keeps the print position for
 ordinary BASIC text in its own stock variables, and uses command 10. With `OVER`, where the letter's bit is set

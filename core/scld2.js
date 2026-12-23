@@ -42,6 +42,10 @@
 // 1 and 2 only. Command 7 is a line with stock DRAWLN's own pixels, command 8 one point. In the ROM's register set,
 // window 0, commands 1, 2 and 4 clear in the permanent colours (parameters 29, 30, 31). $5D keeps the coordinates' high bits for the ROM.
 // BASIC cannot reach these modes yet (step D2).
+// DRAWING COMMANDS (docs/SCLD2_DRAWING_BRIEF.md; lab version 3, the FPGA still has version 2): parameter 15 gives commands
+// 4, 7 and 8 the colour rule ("clash") and command 4 OVER, FLIP and outline; $52 bit 5 is "flip pending"; command 12 is
+// FILL, whose two work maps are in video banks 56-61. In an FPGA (not designed or measured; brief 11): mostly engine
+// program, a spread unit, 384 waiting bits and a few flags; no new block RAM, nothing outside. Not tried on a Pi 400.
 // In an FPGA (D1; NOT designed or measured): the pictures in a RAM chip outside the FPGA (192K a picture; a 16-bit
 // 10 ns chip is the review's suggestion), shared by the display (two output lines per 2068 line in modes 5 and 6),
 // the engine and the processor; a 6-bit bank base register added to the window's bank number; block RAM for the cell
@@ -75,7 +79,13 @@ export const VID = {
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11, fill: 12 };
+// FILL (command 12, lab version 3; docs/SCLD2_DRAWING_BRIEF.md 5): its two bit maps, W ("may be filled, not reached") and
+// then P, lie from video memory bank 56 (banks 56-61 are FILL's; 62-63 are fonts and no FILL touches them). A map row is
+// width / 8 bytes, the leftmost dot the top bit of the first byte; it is read and written in 32-bit words. Answers: 1
+// finished, 2 stopped.
+export const FILL_BANK = 56;
+export const FILL_ANSWER = { finished: 1, stopped: 2 };
 // Questions (step C2, for machine code; BASIC's POINT, ATTR and SCREEN$ read stock memory in modes 1 and 2): the
 // answer is read from $57, from index 0. point x, y: set (not the cell's paper), colour, inside the window; cell
 // column, row: 8 bytes (a bit a pixel, set = not paper), ink, paper, flags; screen: width, height (two bytes each),
@@ -172,6 +182,13 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // Step C3: the cell records read and written in turn ($5B: a write goes back to the first; $5C: ink, paper, flags of
   // cell 0, then cell 1 ...), so a picture's colours can be saved and loaded. FPGA: a second port on the record RAM.
   let recordAt = 0;
+  // FILL: worked out at once and its time charged, as every command. Until the time is over, `fill` keeps what each painted
+  // cell held, with the times its painting starts and ends, so that command 0 can put back the cells not begun. Null: no
+  // FILL is running. The processor cannot wait out a part of it: whatever waits for the engine ends the FILL (waitFree).
+  let fill = null;
+  const filling = () => fill !== null && (scld.bus ? scld.bus.ticks : 0) < fill.end;
+  const FILL_MAPS = FILL_BANK * BANK_SIZE, maps = new DataView(ram.buffer, ram.byteOffset, ram.byteLength);
+  const waiting = new Uint8Array(MODES[6].height), lookedAt = new Uint8Array(MODES[6].height);   // a bit a row each
   // A letter coming ($4B): null, or { over, cell, rows } until its colour byte is written.
   let coming = null;
   // A pixel coming ($4C): null, or { mask, cell, on } until its colour byte is written.
@@ -356,7 +373,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   }
   // Draw the marked cells (not the held ones).
   function flush() {
-    if (!marked.length) return;
+    if (!marked.length || filling()) return;                 // the watch's cells are drawn after a FILL
     for (const cell of marked) if (marks[cell] === 1) { marks[cell] = 0; if (watching()) viewCell(cell); }
     marked.length = 0;
     settleWatch();
@@ -374,7 +391,10 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   function release() {
     coming = null; pixel = null; permFill = false;
     for (const cell of held) {
-      if (marks[cell] === 2 && watching()) { viewCell(cell); seen.repainted++; }
+      if (marks[cell] === 2 && watching()) {
+        if (filling()) { marks[cell] = 1; marked.push(cell); continue; }
+        viewCell(cell); seen.repainted++;
+      }
       marks[cell] = 0;
     }
     held.length = 0;
@@ -446,6 +466,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   const follower = {
     write(addr, value) {
       if (link & LINK.hold) return;                          // machine code's hold: not drawn at all
+      if (filling()) { mark(addr < ATTRS ? cellOf(addr) : addr - ATTRS); return; }   // nothing is told into a picture a FILL works on
       // Part of a letter coming: its pixel rows are held like any write; its colour byte draws it (nothing to hold).
       if (coming && bankIn && takeLetter(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
       if (pixel && bankIn && takePixel(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
@@ -871,6 +892,136 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       }
     }
   }
+  // ---- FILL (command 12, lab version 3) ----------------------------------------------------------------------------
+  // Look, spread, paint (brief 5.3), the same steps and the same order of memory words an engine takes, each 32-bit word of
+  // a map read or written 2 slots. LOOK at a row when first needed: write W (the dots it may be filled over), clear P.
+  // Set P at the seed and its row's waiting bit. SPREAD the waiting rows, down, up, down, until none waits: a word's
+  // reached dots (W and P), and the dot carried from the word before, grow sideways through W; they leave W and stay in P;
+  // the words above and below get P where their W is set under them. PAINT at the end, cell rows from the top. No list,
+  // so none can be full; each spread clears bits of W, so it ends. Returns the painted cells (empty: nothing to do), with
+  // what each held and the slots used before and after it.
+  function fillPicture(p, n) {
+    const { width, height, colours, cols } = shapeNow;
+    const sx = s16(p[0], p[1]), sy = s16(p[2], p[3]), painted = [];
+    answers = Uint8Array.of(FILL_ANSWER.finished); aindex = 0;
+    if (sx < 0 || sy < 0 || sx >= width || sy >= height || covered[cellAt(sx, sy)]) return painted;
+    const inks = clearInks(n), flags = inks.flags & 0x0C, ink = shade(inks.ink, flags & 4), paper = shade(inks.paper, flags & 4);
+    const colour = p[15] & DRAW15.paper ? paper : ink, rule = (p[15] & DRAW15.rule) !== 0, byColour = (p[15] & DRAW15.ruleB) !== 0;
+    const words = width >> 5, stride = words * 4, wMap = FILL_MAPS, pMap = FILL_MAPS + stride * height;
+    const wasQuiet = quiet;
+    quiet = true;                                           // the slots are counted here, by words
+    const seed = getPixel(sx, sy), seedSet = seed !== recPaper[cellAt(sx, sy)];
+    waiting.fill(0); lookedAt.fill(0);
+    let top = sy, bottom = sy, lowest = sy, highest = sy;    // the rows a sweep goes over; the rows with reached dots
+    function look(y) {
+      if (lookedAt[y]) return;
+      lookedAt[y] = 1;
+      countGfx((width * (colours === 256 ? 8 : 4)) / 16 + words * 4);      // the picture's row read; W and P written
+      for (let i = 0; i < words; i++) {
+        let open = 0;
+        for (let x = i * 32; x < i * 32 + 32; x++) {
+          const cell = cellAt(x, y);
+          const may = !covered[cell] && (byColour ? getPixel(x, y) === seed : (getPixel(x, y) !== recPaper[cell]) === seedSet);
+          open = (open << 1) | (may ? 1 : 0);
+        }
+        maps.setInt32(wMap + y * stride + i * 4, open);
+        maps.setInt32(pMap + y * stride + i * 4, 0);
+      }
+    }
+    // One word of a waiting row. carried: a dot coming from the word beside. Returns the dots grown.
+    function spreadWord(y, i, carried, again) {
+      const at = y * stride + i * 4, reached = maps.getInt32(pMap + at);
+      countGfx(2);
+      if (!reached && !carried) return 0;
+      const open = maps.getInt32(wMap + at);
+      countGfx(2);
+      let grown = (open & reached) | (carried & open);
+      if (!grown) return 0;
+      for (let before; before !== grown;) { before = grown; grown = (grown | (grown << 1) | (grown >>> 1)) & open; }
+      maps.setInt32(wMap + at, open & ~grown);
+      maps.setInt32(pMap + at, reached | grown);
+      countGfx(4);
+      for (let v = y - 1; v <= y + 1; v += 2) {
+        if (v < 0 || v >= height) continue;
+        look(v);
+        const beside = v * stride + i * 4, w = maps.getInt32(wMap + beside), had = maps.getInt32(pMap + beside), fresh = w & grown & ~had;
+        countGfx(4);
+        if (!fresh) continue;
+        maps.setInt32(pMap + beside, had | fresh);
+        countGfx(2);
+        waiting[v] = 1;
+        if (v < top) top = v;
+        if (v > bottom) bottom = v;
+      }
+      if (grown & 0x80000000 && i > 0) {                     // at the left edge: is the dot left of it open?
+        countGfx(2);
+        if (maps.getInt32(wMap + at - 4) & 1) {
+          const left = maps.getInt32(pMap + at - 4);
+          if (!(left & 1)) { maps.setInt32(pMap + at - 4, left | 1); countGfx(4); }
+          again.again = true;
+        }
+      }
+      return grown;
+    }
+    function spreadRow(y) {
+      waiting[y] = 0;
+      if (y < lowest) lowest = y;
+      if (y > highest) highest = y;
+      const again = { again: false };
+      let carried = 0;
+      for (let i = 0; i < words; i++) carried = spreadWord(y, i, carried, again) & 1 ? 0x80000000 | 0 : 0;
+      if (!again.again) return;
+      carried = 0;                                          // once from right to left
+      for (let i = words - 1; i >= 0; i--) carried = spreadWord(y, i, carried, again) & 0x80000000 ? 1 : 0;
+    }
+    look(sy);
+    const seedAt = pMap + sy * stride + (sx >> 5) * 4;
+    maps.setInt32(seedAt, maps.getInt32(seedAt) | (0x80000000 >>> (sx & 31)));
+    waiting[sy] = 1;
+    for (let down = true, any = true; any; down = !down) {
+      for (let y = down ? top : bottom; down ? y <= bottom : y >= top; y += down ? 1 : -1) if (waiting[y]) spreadRow(y);
+      any = false; top = height; bottom = -1;
+      for (let y = 0; y < height; y++) if (waiting[y]) { any = true; if (y < top) top = y; bottom = y; }
+    }
+    // Paint: cell rows from the top, cells left to right. M, the dots of P in the cell.
+    for (let cy = lowest >> 3; cy <= highest >> 3; cy++) {
+      countGfx(8 * words * 4);                              // the maps' eight rows read
+      for (let cx = 0; cx < cols; cx++) {
+        const mask = [];
+        let any = 0, all = 255;
+        for (let dy = 0; dy < 8; dy++) {
+          const byte = ram[pMap + (cy * 8 + dy) * stride + cx];
+          mask.push(byte); any |= byte; all &= byte;
+        }
+        if (!any) continue;
+        const cell = cy * cols + cx, x0 = cx * 8, y0 = cy * 8, held = new Uint8Array(64);
+        for (let i = 0; i < 64; i++) held[i] = getPixel(x0 + (i & 7), y0 + (i >> 3));
+        const before = tally;
+        countGfx(cellSlots());
+        painted.push({ cell, held, ink: recInk[cell], paper: recPaper[cell], flags: recFlags[cell], before, after: tally });
+        if (rule) recolour(cell, ink, paper, flags);
+        for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) if (mask[dy] & (0x80 >> dx)) setPixel(x0 + dx, y0 + dy, colour);
+        if (rule || all === 255) setRecord(cell, ink, paper, flags);     // without the rule only a wholly painted cell
+      }
+    }
+    quiet = wasQuiet;
+    return painted;
+  }
+  // Command 0 while a FILL is painting (or before): the cell in work is finished, no other is begun; the rest is put back.
+  function stopFill(tick) {
+    let until = tick;
+    for (const c of fill.painted) {
+      if (c.start < tick) { if (c.done > until) until = c.done; continue; }
+      const x0 = (c.cell % shapeNow.cols) * 8, y0 = Math.floor(c.cell / shapeNow.cols) * 8, wasQuiet = quiet;
+      quiet = true;
+      for (let i = 0; i < 64; i++) setPixel(x0 + (i & 7), y0 + (i >> 3), c.held[i]);
+      quiet = wasQuiet;
+      setRecord(c.cell, c.ink, c.paper, c.flags);
+    }
+    answers = Uint8Array.of(FILL_ANSWER.stopped); aindex = 0;
+    fill = null;
+    return until;
+  }
   // Copy a box of window n to another place in it; whole cells take their records. Overlaps come out right. What
   // would come from outside the window, or land outside it, is left out.
   // from: { pic, rec } the source picture and its cell records (the drawn picture's own when null); keying: a colour the
@@ -981,7 +1132,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   }
   function command(n, tick) {
     status = 0;
-    if (n === COMMAND.stop) { busyUntil = 0; return; }
+    if (n === COMMAND.stop) { busyUntil = filling() ? stopFill(tick) : 0; fill = null; return; }
     if (!mode) { status = STATUS.refused; return; }
     flush();                                                 // the picture must be up to date before it is drawn on
     settleWatch();
@@ -1007,6 +1158,11 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     else if (n === COMMAND.copy) copy(p, w);
     else if (n === COMMAND.copyKeyed) copy(p, w, true);
     else if (n === COMMAND.grab) grab(p);
+    else if (n === COMMAND.fill && drawing) {
+      const painted = fillPicture(p, w), t0 = Math.max(tick, busyUntil);
+      for (const c of painted) { c.start = t0 + ticksOf(c.before); c.done = t0 + ticksOf(c.after); }
+      fill = { painted, end: t0 + ticksOf(tally) };
+    }
     else if (n === QUESTION.touches) {
       answers = Uint8Array.of(...touchedSprite, ...touchedBack); aindex = 0;
       touchedSprite.fill(0); touchedBack.fill(0);                // cleared when asked
@@ -1052,7 +1208,9 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // A register the engine uses: the processor waits until the engine is free.
   function waitFree(tick) {
     settleWatch();
+    if (tick >= busyUntil) fill = null;
     if (tick >= busyUntil || !scld.bus) return;
+    fill = null;                                            // the processor waits it out: no stop can come
     seen.waits++; seen.waitTicks += busyUntil - tick;
     scld.bus.stall(busyUntil);
   }
@@ -1105,6 +1263,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       scld.secondLines = mode && shapeNow.height === 2 * SCREEN_H ? second : null;
       viewLeft = viewTop = 0;
       viewScale = shapeNow.view;
+      fill = null;                                           // a FILL ends; the picture may be part painted
       drawOn(0, false); showNow(0);                          // both pictures' records cleared; the pixels are cleared by *mode (CLS on each)
       clearSet(recSets[1]);
       clearSprites();                                        // sprites hidden, records cleared (shapes stay: they are picture memory)
@@ -1129,6 +1288,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     // then stalls once, to the end of its own copy).
     freeAt(tick) {
       scld.runTo(tick);
+      fill = null;                                           // the DMA holds the processor until the engine is free: no stop can come
       flush();
       settleWatch();
       if (tick >= busyUntil) return tick;
