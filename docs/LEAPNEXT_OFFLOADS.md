@@ -15,6 +15,19 @@ Marks: V measured by LeapNext in the simulator, C worked out, I guess. T = one C
 
 **A1, A2 and A3 share one rule: what happens to a cell's colours when a drawing enters it.** Design them together, from LeapNext's answer.
 
+### A5 is worth more than the editor (added after the owner's question)
+One command: a string of letter codes, drawn from a font in video memory (banks 56-63 are kept for fonts), in one ink, paper and set of flags. What else would use it:
+
+| Use | Today | Why it helps |
+|---|---|---|
+| `PRINT` in modes 3-6, and in modes 1-2 with `INK` or `PAPER` above 7 | V: 889 T a letter (modes 3-6), 1,076 T (modes 1-2); the ordinary path is 450 T (`docs/parts/P3.3.md`) | the CPU would send 1 byte a letter, not 13; the gain is not worked out |
+| `LIST`, `INPUT` echo, the status bar | the same drawing, letter by letter | the same |
+| **Windows** | the lab's chip has windows 2-7, each with its own place, colours, cursor, wrap and scroll (command 3, one letter at a time). LeapNext has **no** window statement; it is an option, P12.7, "only if room is left" | a string command that uses the window's cursor lets the chip do wrap and scroll, so the statement needs little ROM code (I) |
+| Other fonts | the letter's 8 bytes come from the ROM or a table | a font number: a game's own letters at no extra cost |
+
+- Limits: a colour change starts a new string (the editor's coloured keywords); in modes 0-2 LeapNext also keeps its own copy of the cell colours. Windows save nothing underneath: a pop-up menu needs a box copy first.
+- On the board, windows 2-7 are step R5, not built.
+
 ## B. Hardware the lab has today; only LeapNext would change
 
 | # | Software today | Cost today | With the DMA |
