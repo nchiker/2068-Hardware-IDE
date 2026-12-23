@@ -350,7 +350,7 @@ function flipBit(create) {
 // Version 2 has none of the commands of the brief.
 {
   const k = chipOf(createScld2, { version: 2 }); k.w(VID.mode, 2); k.run(12);
-  check('version 2: command 12 is refused; $40 reads 2 in both versions', (k.r(VID.command) & STATUS.refused) !== 0 && k.r(VID.version) === 2 && chipOf(createScld2).r(VID.version) === 2);
+  check('version 2: command 12 is refused; $40 reads 2 in version 2 and 3 in version 3', (k.r(VID.command) & STATUS.refused) !== 0 && k.r(VID.version) === 2 && chipOf(createScld2).r(VID.version) === 3);
 }
 
 // ---- L1: planted faults -----------------------------------------------------------------------------------------------
@@ -1131,6 +1131,115 @@ const plantsL3 = [
   ['the count includes the refused code', strings, ['{ closeString(STRING_END.code); return; }', '{ text[0]++; closeString(STRING_END.code); return; }']],
 ];
 for (const [name, test, ...changes] of plantsL3) {
+  const wrong = test(await planted(name.replace(/\W+/g, '-'), ...changes));
+  check(`planted fault found: ${name}`, wrong !== '', wrong.slice(0, 160));
+}
+
+// ---- L4: CIRCLE (brief 7) ----------------------------------------------------------------------------------------------
+// The dots of brief 7, in its order.
+function circlePoints(r) {
+  if (r < 0) return [];
+  if (r === 0) return [[0, 0]];
+  const out = [[0, r], [0, -r], [r, 0], [-r, 0]];
+  let x = 0, y = r, d = 1 - r;
+  for (;;) {
+    x += 1;
+    if (d < 0) d = d + 2 * x + 1;
+    else { y -= 1; d = d + 2 * (x - y) + 1; }
+    if (x > y) return out;
+    out.push([x, y], [-x, y], [x, -y], [-x, -y]);
+    if (x !== y) out.push([y, x], [-y, x], [y, -x], [-y, -x]);
+  }
+}
+{
+  let wrong = '';
+  for (let r = 1; r <= 2047 && !wrong; r++) {
+    const points = circlePoints(r), seen = new Set(points.map(([x, y]) => x * 5000 + y));
+    if (seen.size !== points.length) wrong = `radius ${r}: a dot comes twice`;
+    for (const [x, y] of points) if (Math.abs(Math.hypot(x, y) - r) >= 0.71 || !seen.has(-x * 5000 + y) || !seen.has(x * 5000 - y) || !seen.has(y * 5000 + x)) { wrong = `radius ${r}: dot ${x},${y} is off the ring or has no mirror`; break; }
+  }
+  check('CIRCLE\'s rule (the test\'s own): for radius 1 to 2047 no dot twice, every dot within 0.71 of the radius, all eight mirrors there', wrong === '', wrong);
+}
+// One chip against the plain model, dot by dot by command 8's rule, and against command 8 on a second chip for the time.
+function circles(create) {
+  for (let mode = 1; mode <= 6; mode++) {
+    const radii = [...Array.from({ length: 51 }, (_, r) => r), 383, -1, -5, 200, 2047];
+    for (let n = 0; n < radii.length * (mode < 5 ? 1 : 1); n++) {
+      if (mode > 4 && n % 4) continue;
+      seed = mode * 911 + n;
+      const r = radii[n], m = modelOf(mode), a = chipOf(create), b = chipOf(create), { cols, rows, width, height } = m;
+      const at = [0, 0, 2, 3][random(4)], regset = random(2), rule = random(2) === 1;
+      const window = [random(cols - 8), random(rows - 6), 4 + random(30), 3 + random(16), 0, 0, pick(PALE), pick(PALE), random(16)];
+      const cover = [random(cols - 10), random(rows - 8), 1 + random(9), 1 + random(7), 0, 0, 1, 6, 0];
+      scramble(m, PALE.slice(0, 3 + random(5)));
+      const rom = [pick(PALE), pick(PALE), random(64)], p15 = (rule ? DRAW15.rule : 0) | (random(2) << 5);
+      for (const k of [a, b]) {
+        k.w(VID.mode, mode); load(k, m);
+        if (at !== 0) k.window(at, window); else k.window(0, window.slice(6), 6);
+        k.window(at === 2 ? 3 : 2, cover);
+        k.w(VID.regset, regset); k.w(VID.window, at);
+        k.params(26, rom);
+      }
+      const covered = new Set();
+      for (let w = 2; w < 4; w++) { const v = w === at ? window : w === (at === 2 ? 3 : 2) ? cover : null; if (v) for (let y = v[1]; y < Math.min(rows, v[1] + v[3]); y++) for (let x = v[0]; x < Math.min(cols, v[0] + v[2]); x++) covered.add(y * cols + x); }
+      m.covered = covered;
+      const box = at === 0 ? { left: 0, top: 0, width, height, clipped: true } : { left: window[0] * 8, top: window[1] * 8, width: Math.min(window[2], cols - window[0]) * 8, height: Math.min(window[3], rows - window[1]) * 8, clipped: false };
+      const basic = regset === 1 && at === 0 && mode >= 3;
+      const draws = basic ? { ink: rom[0], paper: rom[1], flags: rom[2] } : { ink: window[6], paper: window[7], flags: window[8] & 15 };
+      // Centres: inside, and half off each side.
+      const [cx, cy] = [[random(box.width), random(box.height)], [0, random(box.height)], [box.width - 1, random(box.height)], [random(box.width), 0], [random(box.width), box.height - 1], [-20 - random(30), random(box.height)]][n % 6];
+      a.words(0, [cx, cy, r]); a.params(15, [p15]);
+      const slots = a.slots(COMMAND.circle);
+      let points = 0, expected = 0;
+      for (const [x, y] of circlePoints(r)) {
+        modelPoint(m, box, cx + x, cy + y, draws.ink, draws.paper, draws.flags, rule, box.height);
+        if (cx + x >= 0 && cy + y >= 0 && cx + x < box.width && cy + y < box.height) { b.words(0, [cx + x, cy + y]); b.params(15, [p15]); expected += b.slots(COMMAND.point); points++; }
+      }
+      const said = `mode ${mode}, radius ${r} at ${cx},${cy}, window ${at}, set ${regset}, 15=${p15}, flags ${draws.flags}`;
+      const wrong = compare(a, m);
+      if (wrong) return `${said}: ${wrong}`;
+      if (a.r(VID.command) & STATUS.refused) return said + ': refused';
+      // Each command's time is rounded up to a tick (half a slot).
+      if (slots - expected > 1 || expected - slots > 1 + points * SLOT_RATE / MASTER_HZ) return `${said}: ${slots.toFixed(1)} slots, ${points} points by command 8 take ${expected.toFixed(1)}`;
+    }
+  }
+  return '';
+}
+{ const wrong = circles(createScld2); check('CIRCLE: radius 0-50, 200, 383, 2047 and negative; inside and half off each side; windows, covered cells, the colour rule, INVERSE, OVER, BRIGHT, both register sets, modes 1-6: every dot and record as command 8 by the plain model, the same time', wrong === '', wrong); }
+
+function circlesOver(create) {
+  for (let mode = 1; mode <= 6; mode++) for (const r of [1, 2, 3, 5, 7, 11, 20, 35, 70]) {
+    const m = modelOf(mode), k = chipOf(create);
+    seed = mode * 31 + r;
+    k.w(VID.mode, mode); scramble(m, PALE);
+    // Two colours a cell, so OVER and back is the same dot.
+    for (let i = 0; i < m.dots.length; i++) { const rec = m.rec[cellOf(m, i % m.width, i / m.width | 0)]; rec.ink = 1; rec.paper = 6; rec.flags = 0; m.dots[i] = random(2) ? 1 : 6; }
+    load(k, m);
+    k.window(0, [1, 6, 2], 6);
+    k.words(0, [m.width >> 1, m.height >> 1, r]); k.params(15, [0]);
+    k.run(COMMAND.circle);
+    const first = dotsOf(k, m);
+    let changed = 0;
+    for (let i = 0; i < first.length; i++) if (first[i] !== m.dots[i]) changed++;
+    if (changed !== circlePoints(r).length) return `mode ${mode}, radius ${r}: OVER turned ${changed} dots of ${circlePoints(r).length}`;
+    k.run(COMMAND.circle);
+    const wrong = compare(k, m);
+    if (wrong) return `mode ${mode}, radius ${r}: OVER twice: ${wrong}`;
+  }
+  const old = chipOf(create, { version: 2 });
+  old.w(VID.mode, 2); old.words(0, [100, 100, 10]); old.run(COMMAND.circle);
+  if (!(old.r(VID.command) & STATUS.refused)) return 'version 2 did not refuse command 14';
+  const k = chipOf(create);
+  k.w(VID.mode, 2); k.words(0, [100, 100, 10]); k.words(8, [3, 4]); k.run(COMMAND.circle);
+  k.w(VID.aindex, 0);
+  if (k.r(VID.adata) !== 0) return 'CIRCLE gave an answer';
+  return '';
+}
+{ const wrong = circlesOver(createScld2); check('CIRCLE with OVER turns every dot of the ring once, and twice gives back the picture; no answers; version 2 refuses it', wrong === '', wrong); }
+
+for (const [name, test, ...changes] of [
+  ['a pole drawn twice', circlesOver, ['dot(0, radius); dot(0, -radius); dot(radius, 0); dot(-radius, 0);', 'dot(0, radius); dot(0, -radius); dot(radius, 0); dot(-radius, 0); dot(0, radius);']],
+]) {
   const wrong = test(await planted(name.replace(/\W+/g, '-'), ...changes));
   check(`planted fault found: ${name}`, wrong !== '', wrong.slice(0, 160));
 }

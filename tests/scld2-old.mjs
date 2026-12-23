@@ -9,6 +9,7 @@
 //   4. question $82's last byte, the pictures, is 2 now (step F; not compared).
 //   3. a mode write now also ends a letter or pixel coming and colour fill, and sends $5B back to the first record:
 //      after each mode write the old chip is told the same ($4C 0, $4F 0, $5B).
+// Not compared: $40, which reads 3 now (the drawing commands).
 // Not sent, because the old chip had none (step F: also command 6, $46, $47, $65): modes 3-6, $48, $49, $5D, commands 7 and 8, $4F operations 7 and 8.
 // Window records keep their left column within 0-32 and top row within 0-24: beyond that, command 3 now refuses a
 // window that lies wholly off the screen, where the old chip moved its cursor and drew nothing.
@@ -43,7 +44,7 @@ const random = (n) => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return 
 const pick = (list) => list[random(list.length)];
 const lineAddress = (y) => 0x4000 | ((y & 0xC0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2);
 const used = { letters: 0, pixels: 0, filled: 0, copies: 0, redraws: 0, repainted: 0, brightened: 0, commands: 0, answers: 0 };
-const REGISTERS_READ = [VID.version, VID.mode, VID.banks, VID.link, VID.regset, VID.pindex, VID.command, VID.window, VID.rindex, VID.aindex, VID.viewLeft, VID.viewTop, VID.viewScale];
+const REGISTERS_READ = [VID.mode, VID.banks, VID.link, VID.regset, VID.pindex, VID.command, VID.window, VID.rindex, VID.aindex, VID.viewLeft, VID.viewTop, VID.viewScale];
 
 function runOne(run, allow) {
   seed = run * 7919 + 17;

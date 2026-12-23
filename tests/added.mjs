@@ -37,7 +37,7 @@ const same = (a, b) => a.join() === b.join();
 // ---- fitted or not -------------------------------------------------------------------------------------------
 {
   const p = rig();
-  check('parts: memory and video; 16 banks for 128K; 6 video banks', p.get(4) === 0b11 && p.get(MEM.banks) === 16 && p.get(MEM.version) === 1 && p.get(VID.version) === 2 && p.get(VID.banks) === 6);
+  check('parts: memory and video; 16 banks for 128K; 6 video banks', p.get(4) === 0b11 && p.get(MEM.banks) === 16 && p.get(MEM.version) === 1 && p.get(VID.version) === 3 && p.get(VID.banks) === 6);
   check('at reset every slot is stock and the picture is stock', [0, 1, 2, 3, 4, 5, 6, 7].every((n) => p.get(MEM.slot + n) === 0xFF) && p.get(VID.mode) === 0);
   const video = rig({ ...stock, video: 'scld2' }), memory = rig({ ...stock, memory: 'plus-1792k' });
   check('SCLD 2 alone still has the slots, with no new RAM', video.get(4) === 0b11 && video.get(MEM.banks) === 0);

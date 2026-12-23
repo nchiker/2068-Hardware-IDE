@@ -123,7 +123,7 @@ check('read back (PEEK, SCREEN$, ATTR, POINT) gives the same answers in modes 0,
 {
   const m = fitted();
   const vram = m.added.video.ram;
-  check('version 2; watch and the stock view are 0 at reset', get(m, VID.version) === 2 && [VID.link, VID.viewLeft, VID.viewTop, VID.viewScale].every((r) => get(m, r) === 0));
+  check('version 3; watch and the stock view are 0 at reset', get(m, VID.version) === 3 && [VID.link, VID.viewLeft, VID.viewTop, VID.viewScale].every((r) => get(m, r) === 0));
   set(m, VID.mode, 2);
   enter(m, '{PRINT} "NOT COPIED"', 60);
   check('a mode written to the register does not watch: version 1 software sees no change', !vram.some(Boolean));

@@ -184,7 +184,7 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 ## Identity, mode, palette
 | Reg | R/W | Meaning | Reset |
 |---|---|---|---|
-| `$40` | R | version, `2` | |
+| `$40` | R | version: `3` in the lab (the drawing commands below), `2` on the FPGA and in the lab's version 2 | |
 | `$41` | R/W | mode 0-6 (table below). Others read back as 0. A write stops the engine, resets all windows and the stock view's place, and sets the view offset to 0. It does **not** clear a picture | 0 |
 | `$42` | R/W | palette entry | 0 |
 | `$43` | R/W | red, green, blue of that entry in turn, then the next entry | stock 0-15; n from 16 as RRRGGGBB |
@@ -232,9 +232,9 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 
 `$48` does not follow `$47`. At reset `$E0-$E5` are the start of picture 0, as in version 1.
 
-## Drawing commands: lab version 3 (parts L1 to L3 of `SCLD2_DRAWING_BRIEF.md`)
+## Drawing commands: lab version 3 (parts L1 to L4 of `SCLD2_DRAWING_BRIEF.md`)
 **Built in the lab's chip only (`core/scld2.js`), checked by `tests/scld2-draw.mjs`; not in the FPGA, not tried on a Pi 400.** The lab's chip has a start
-option, version 2 or 3 (3 by default). Version 2 turns all of this off and is what the FPGA comparisons use. `$40` still reads 2 until part L4.
+option, version 2 or 3 (3 by default). Version 2 turns all of this off and is what the FPGA comparisons use. **`$40` reads 3 in version 3** (the drawing commands are in), 2 in version 2.
 The brief is the full rule; this is what a program sees.
 
 **`$52` bit 5, flip pending.** 1 from a write of `$46` (also if that picture is the one shown) until the chip changes the picture at line 39, or a mode
@@ -324,6 +324,14 @@ control codes. A letter in a cell covered by an open window is counted but not d
 - **How it could be built in an FPGA (not designed, not measured):** a one-code latch, a count, an open flag and a reason at `$5E`, and eight bytes
   from the font into the letter expander that command 10 already has (brief 11.1, 11.2). No outside part; the fonts are in the picture RAM.
 
+**CIRCLE, command 14** (part L4). Parameters 0-1 and 2-3 the centre x, y (signed, in the selected window), 4-5 the radius (signed; negative
+draws nothing, 0 the centre only), parameter 15 bit 1 the colour rule. Each dot is drawn exactly as command 8 draws one (colours, INVERSE, OVER, clip,
+cover; no area height), by the midpoint method, the four poles first. No dot comes twice for radius 1-2047, so OVER is right. No answers, and no
+"last position" changes. Time: command 8's for each dot inside the window, plus redrawn cells (radius 20, 112 dots: about 1,500 slots). Dots outside
+are not charged by the lab but cost an engine time: keep the radius to 2047 or less.
+**How it could be built in an FPGA (not designed, not measured):** command 8's dot routine called four or eight times a step on the engine's one adder;
+engine program only (60-90 words, an estimate), no new hardware and no outside part.
+
 ## Tell and ask
 | Reg | R/W | Meaning |
 |---|---|---|
@@ -377,6 +385,7 @@ cells for text. Colours and `INVERSE`/`OVER` come from the window.
 | 10 | **letter, complete:** parameters 16-28 (index 16, then one `OTIR` of 13 bytes). Drawn at that column and row of the window, in that ink, paper and flags. The window's cursor and colours are neither used nor changed; nothing wraps or scrolls; outside the window nothing is drawn |
 | 12 | **FILL** (lab version 3): see "Drawing commands" |
 | 13 | **string** (lab version 3): then codes written to `$5E`; see "Drawing commands" |
+| 14 | **CIRCLE** (lab version 3): see "Drawing commands" |
 
 Command 3 is for text whose place the chip keeps (program windows, step B2). The ROM keeps the print position for
 ordinary BASIC text in its own stock variables, and uses command 10. With `OVER`, where the letter's bit is set

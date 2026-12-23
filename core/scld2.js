@@ -79,7 +79,7 @@ export const VID = {
   viewLeft: 0x58, viewTop: 0x59, viewScale: 0x5A, recordIndex: 0x5B, recordData: 0x5C, coordHigh: 0x5D, stringData: 0x5E,
 };
 export const LINK = { watch: 1, rom: 4, hold: 8 };
-export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11, fill: 12, string: 13 };
+export const COMMAND = { stop: 0, clear: 1, scroll: 2, cursorLetter: 3, box: 4, copy: 5, copyKeyed: 6, line: 7, point: 8, letter: 10, grab: 11, fill: 12, string: 13, circle: 14 };
 // A string (command 13, then a code a write to $5E; lab version 3; docs/SCLD2_DRAWING_BRIEF.md 6). Parameters: 16 font, 17
 // and 18 the first and last code allowed, 19 the flags below; 24-28 as command 10. The answers: letters done, then why it
 // closed. The fonts are eight of 2K (256 shapes of 8 bytes) in video memory banks 62-63, from video address $7C000.
@@ -114,7 +114,7 @@ export const STATUS = { busy: 0x80, full: 0x40, flipPending: 0x20, refused: 0x01
 export const DRAW15 = { paper: 0x01, rule: 0x02, operation: 0x0C, over: 0x04, flip: 0x08, outline: 0x10, ruleB: 0x20 };
 const BOX_SET = 0, BOX_OVER = 1, BOX_FLIP = 2, BOX_REFUSED = 3;
 // The version of the lab's chip: 3 has the drawing commands of the brief, 2 is the chip the FPGA has (all of the brief off;
-// the FPGA comparisons use it until part G4). $40 reads VIDEO_VERSION in both until part L4.
+// the FPGA comparisons use it until part G4). $40 reads 3 in version 3, VIDEO_VERSION (2) in version 2.
 export const LAB_VERSION = 3;
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
 // (clears) on, off; save, restore the clearing colours (parameters 29-31, one slot). The ROM's register set parameters
@@ -868,6 +868,23 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     const { ink, flags } = drawInks(n);
     drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), ink, flags, clashOf(p, n));
   }
+  // Command 14 (lab version 3, brief 7): a circle, centre parameters 0-3, radius 4-5 (negative: nothing), one dot at a
+  // time by command 8's rule. The midpoint method; for radius 1-2047 no dot comes twice, so OVER turns each once.
+  function circle(p, n) {
+    const radius = s16(p[4], p[5]);
+    if (radius < 0) return;
+    const box = windowBox(n), cx = s16(p[0], p[1]), cy = s16(p[2], p[3]), { ink, flags } = drawInks(n), clash = clashOf(p, n);
+    const dot = (x, y) => drawPoint(box, cx + x, cy + y, ink, flags, clash);
+    if (radius === 0) { dot(0, 0); return; }
+    dot(0, radius); dot(0, -radius); dot(radius, 0); dot(-radius, 0);
+    for (let x = 1, y = radius, d = 1 - radius; ; x++) {
+      if (d < 0) d += 2 * x + 1;
+      else { y--; d += 2 * (x - y) + 1; }
+      if (x > y) break;
+      dot(x, y); dot(-x, y); dot(x, -y); dot(-x, -y);
+      if (x !== y) { dot(y, x); dot(-y, x); dot(y, -x); dot(-y, -x); }
+    }
+  }
   // Fills and copies move whole bytes where they can (FEASIBILITY_REVIEW.md finding 7); device.perPixel, for the
   // tests, makes them go a pixel at a time, which must give the same picture. FPGA: memory words, the same way.
   // Fill picture line py, pixels from a up to b.
@@ -1217,6 +1234,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     else if (n === COMMAND.copyKeyed) copy(p, w, true);
     else if (n === COMMAND.grab) grab(p);
     else if (n === COMMAND.string && drawing) openString(p, w);
+    else if (n === COMMAND.circle && drawing) circle(p, w);
     else if (n === COMMAND.fill && drawing) {
       const painted = fillPicture(p, w), t0 = Math.max(tick, busyUntil);
       for (const c of painted) { c.start = t0 + ticksOf(c.before); c.done = t0 + ticksOf(c.after); }
@@ -1377,7 +1395,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       device.setMode(0);
     },
     read(r, tick = 0) {
-      if (r === VID.version) return VIDEO_VERSION;
+      if (r === VID.version) return drawing ? LAB_VERSION : VIDEO_VERSION;
       if (r === VID.mode) return mode;
       if (r === VID.entry) return entry;
       if (r === VID.colour) { const value = palette[entry * 3 + part]; step(); return value; }
