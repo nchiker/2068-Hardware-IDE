@@ -320,7 +320,9 @@ const hashTree = (h, dir) => { for (const f of readdirSync(dir).sort()) { const 
 export function writerHash() {
   const h = createHash('sha256');
   hashTree(h, ROOT + 'core');
-  for (const f of ['fpga/sim/trace/js-trace.mjs', 'fpga/sim/trace/scenarios.mjs', 'fpga/sim/trace/format.mjs', 'fpga/sim/trace/shapes.mjs', 'tests/lib.mjs', 'tests/fpga-f8-fit.mjs', 'tests/fpga-f9-fit.mjs', 'fpga/sim/trace/scenarios-f9.mjs', 'fpga/sim/trace/scenarios-f10.mjs', 'fpga/sim/trace/scenarios-scld2.mjs', 'fpga/sim/scld2/engine-seq.mjs', 'fpga/sim/scld2/c2-script.mjs', 'demos/scld2-connect.tap', 'demos/scld2-colours.tap', 'demos/scld2-flip.tap', 'roms/commands.bin', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom']) { h.update(f); h.update(readFileSync(ROOT + f)); }
+  for (const f of ['fpga/sim/trace/js-trace.mjs', 'fpga/sim/trace/scenarios.mjs', 'fpga/sim/trace/format.mjs', 'fpga/sim/trace/shapes.mjs', 'tests/lib.mjs', 'tests/fpga-f8-fit.mjs', 'tests/fpga-f9-fit.mjs', 'fpga/sim/trace/scenarios-f9.mjs', 'fpga/sim/trace/scenarios-f10.mjs', 'fpga/sim/trace/scenarios-scld2.mjs', 'fpga/sim/scld2/engine-seq.mjs', 'fpga/sim/scld2/c2-script.mjs', 'demos/scld2-connect.tap', 'demos/scld2-colours.tap', 'demos/scld2-flip.tap', 'roms/commands.bin', 'roms/ts2068-0.rom', 'roms/ts2068-1.rom', 'roms/leap-0.rom', 'roms/leap-1.rom']) { h.update(f); h.update(readFileSync(ROOT + f)); }
+  const banks = 'roms/leapnext-banks.bin';      // gw-regs-ln's command banks (scenarios.mjs); not in git when absent
+  h.update(banks); if (existsSync(ROOT + banks)) h.update(readFileSync(ROOT + banks));
   return h.digest('hex');
 }
 export const CACHE = ROOT + 'out/fpga/machine/js-cache/';
