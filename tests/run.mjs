@@ -371,6 +371,7 @@ const TESTS = {
   ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
   ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
   'fpga-board-gen': test([...BOARD_HDL, ...SCLD_RTL], ['gen'], 'fpga-board'),
+  'fpga-board-carrier': test([...BOARD_HDL, ...SCLD_RTL, 'fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v'], ['carrier'], 'fpga-board'),      // the friend's carrier board: carrier_top lint and its key stream and reset button
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
   'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),

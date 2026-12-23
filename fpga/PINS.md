@@ -4,7 +4,7 @@
 
 The pins our build uses, and what the friend's carrier board needs. **The build's own list is `fpga/boards/tangnano20k/pins.mjs`; if this page differs, that file is right.** Numbers are FPGA pin numbers, as on Sipeed's pin diagram. All signals are 3.3 V: **never put 5 V on a pin.**
 
-Checked 2026-12-22 against `pins.mjs`, NextNano's pin file and the carrier's schematic. "Carrier build" is **planned, not made yet**: our present builds must not run on the carrier.
+Checked 2026-12-22 against `pins.mjs`, NextNano's pin file and the carrier's schematic. "Carrier build" is `node fpga/build/build.mjs ts --carrier` (`PICO_BRIDGE.md`, carrier section; not tried: no carrier board seen): our other builds must not run on the carrier.
 
 ## 1. On the board itself (not on the pin headers' free pins)
 | Pin | Direction | Use |

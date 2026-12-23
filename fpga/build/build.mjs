@@ -6,6 +6,7 @@
 //   node fpga/build/build.mjs ts             F6 part 6: the machine with sound over the HDMI cable by default (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts/
 //   node fpga/build/build.mjs ts --lean      Task 0: the machine without the tape player, the second key decoder and the per-second report counters (define LEAN); out/fpga/build/ts_lean/ (figures: fpga/figures/budget-by-module.md)
 //   node fpga/build/build.mjs ts --release   the release build, what the fit is judged on (ts_top.v: RELEASE); out/fpga/build/ts_release/
+//   node fpga/build/build.mjs ts --carrier   the release build for the friend's carrier board (carrier_top.v around ts_top.v, carrier.cst); out/fpga/build/ts_carrier/
 //   node fpga/build/build.mjs ts --stamp A1B2C3D4   the same design with another commit stamp (a second or third place-and-route); the folder's name ends in the stamp
 //   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
 //   node fpga/build/build.mjs sd             SDRAM tester
@@ -36,11 +37,12 @@ const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
 const LEAN = TS && flags.includes('--lean');
 const LEAN_REPORT = TS && flags.includes('--lean-report');       // F-152: the report's running counters are not built; out/fpga/build/ts_leanrep/
-const RELEASE = TS && flags.includes('--release');               // the release build (ts_top.v): no report, no pin 70, no developer frames; out/fpga/build/ts_release/
+const CARRIER = TS && flags.includes('--carrier');               // the carrier board's build: the release form behind carrier_top.v
+const RELEASE = TS && (flags.includes('--release') || CARRIER);  // the release build (ts_top.v): no report, no pin 70, no developer frames; out/fpga/build/ts_release/
 if (RELEASE && (LEAN || LEAN_REPORT)) { console.error('--release does not combine with --lean or --lean-report'); process.exit(2); }
 const STAMP = TS && flags.includes('--stamp') ? flags[flags.indexOf('--stamp') + 1] : null;       // the report's commit stamp replaced (8 hex digits): another place-and-route of the same design, in its own folder
 if (STAMP !== null && !/^[0-9A-Fa-f]{8}$/.test(STAMP)) { console.error('--stamp wants 8 hex digits'); process.exit(2); }
-const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -52,16 +54,16 @@ if (TS) {      // the machine's sources are made from the repo first: T80 with p
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8' }); if (r.status !== 0) { console.error(cmd + ' ' + args.join(' ') + ' failed:\n' + r.stdout + r.stderr); process.exit(1); }
   }
 }
-const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), ...lsv('fpga/rtl/scld2/'), R + 'ts_tmds.v', ...(HDMI ? [R + 'ts_hdmi.v', R + 'ts_hdmi_xs.v'] : []), R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v'] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
+const files = TS ? [...T80V, ...jt49Files().files, ...lsv('fpga/rtl/stock/'), ...lsv('fpga/rtl/board/'), ...lsv('fpga/rtl/scld2/'), R + 'ts_tmds.v', ...(HDMI ? [R + 'ts_hdmi.v', R + 'ts_hdmi_xs.v'] : []), R + 'ts_meas.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'dvi_out.v', B + 'ts_phase.vh', B + 'ts_top.v', ...(CARRIER ? [B + 'carrier_top.v'] : [])] : ECHO ? [B + 'echo_top.v'] : design === 'tp'
   ? (CLKTEST ? [...TPFILES, R + 'tp_clk.v', R + 'ts_meas.v', R + 'ts_uart_text.v', R + 'ts_uart_tx.v', R + 'sd_res.vh', B + 'tpc_top.v'] : [...TPFILES, B + 'tp_top.v'])
   : [R + 'sd_core.v', R + 'sd_engine.v', R + 'sd_lines.v', R + 'sd_video.v', R + 'sd_res.vh', R + 'sd_rst.v', R + 'ts_screen.v', R + 'ts_tmds.v', R + 'ts_timing.v', R + 'ts_text.v', R + 'ts_writer.v', R + 'ts_font.v', R + 'ts_uart_tx.v', R + 'ts_modes.vh', B + 'dvi_out.v', B + 'sd_top.v'];
-const TOP = TS ? 'ts_top' : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
-const CST = B + (TS ? 'ts.cst' : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
+const TOP = TS ? (CARRIER ? 'carrier_top' : 'ts_top') : ECHO ? 'echo_top' : design === 'tp' ? (CLKTEST ? 'tpc_top' : 'tp_top') : 'sd_top';
+const CST = B + (TS ? (CARRIER ? 'carrier.cst' : 'ts.cst') : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
 const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : []), ...(LEAN_REPORT ? ['LEAN_REPORT'] : []), ...(RELEASE ? ['RELEASE'] : []), ...(TS_RAM_BRAM ? ['NO_LOADER'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
-for (const x of defs) { const p = OUT + TOP + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
+for (const x of defs) { const p = OUT + (TS ? 'ts_top' : TOP) + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
 if (TS) {
   // paths of the build-time tables are absolute (Gowin runs in the build folder); --ram bram is a define in front of the memory file
@@ -86,7 +88,7 @@ if (ELVDS) {
   writeFileSync(OUT + 'pins.cst', out.join('\n'));
 } else if (TS) {
   // the constraints of the ports the top file has (the skeleton of part 3b has not all of them)
-  const top = readFileSync(B + 'ts_top.v', 'utf8'), head = top.slice(0, top.indexOf(');', top.indexOf('module ts_top'))), keep = [];
+  const top = readFileSync(B + TOP + '.v', 'utf8'), head = top.slice(0, top.indexOf(');', top.indexOf('module ' + TOP))), keep = [];
   const lines = readFileSync(CST, 'utf8').split('\n');
   for (const l of lines) { const m = /^IO_(?:LOC|PORT) "([A-Za-z0-9_]+)(?:\[\d+\])?"/.exec(l); if (!m) { if (!l.startsWith('//') && l.trim()) keep.push(l); continue; } if (new RegExp('\\b' + m[1] + '\\b').test(head)) keep.push(l); }
   writeFileSync(OUT + 'pins.cst', keep.join('\n') + '\n');
@@ -95,7 +97,7 @@ const log = (...a) => console.log(...a);
 
 // the clocks for the timing file, from the mode table
 let sdc;
-if (TS) sdc = readFileSync(B + 'ts.sdc', 'utf8');
+if (TS) sdc = readFileSync(B + 'ts.sdc', 'utf8').replaceAll('get_pins {', CARRIER ? 'get_pins {u_ts/' : 'get_pins {');     // carrier_top holds ts_top as u_ts
 else if (ECHO) {
   sdc = `create_clock -name clk27 -period 37.037 [get_ports {clk27}]\n`;
 } else if (CLKTEST) {

@@ -16,6 +16,7 @@
 // tape (Verilator): a TAP sent as developer frames (57 AB 82 n data sum) through ts_uart_rx and ts_keyframe into ts_tape and the SDRAM port with the chip model, read back through the second user; LEN and SUM; a bad sum counted and the
 // resend; 66,000 bytes through the serial pin (the UART divisor shortened) with LEN and SUM. tapeplay: ts_tape's EAR edges for a header and a data block (31.9 million T-states) against the simulator's player (core/tsrun/tape.js), every edge within
 // 1 T-state, the pauses, stop and play again. Planted: the pause shortened by 1,000 T-states.
+// carrier (Verilator): the friend's carrier board's top (carrier_top.v): lint around ts_top, and a simulation around a stand-in of a key frame on pin 42 and the reset button on pin 73.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
 // PALETTE; every pin of ts.cst is in the table of brief 4.3, none twice, none of the pins kept free; the report template's lines are 32 characters. Planted: a key table with one wrong entry,
@@ -28,8 +29,8 @@ import { PALETTE } from '../core/scld.js';
 import { MATRIX_KEY, NAMED_KEYS, STOCK_SYMBOLS } from '../app/pc-keyboard.js';
 import { makeRoms, HOME_BYTES, EXROM_BYTES } from '../fpga/build/roms.mjs';
 import { makeTable, keysFrom, USAGES, TABLE_SIZE, tableHex, writeTable, CS, SS } from '../fpga/gen-keys.mjs';
-import { paletteHex, reportTemplate, REPORT_LINES, SET_LINE, LINE_WIDTH, CST_FILE, PHASE_FILE, phaseText } from '../fpga/gen-board.mjs';
-import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText } from '../fpga/boards/tangnano20k/pins.mjs';
+import { paletteHex, reportTemplate, REPORT_LINES, SET_LINE, LINE_WIDTH, CST_FILE, PHASE_FILE, CARRIER_CST_FILE, phaseText } from '../fpga/gen-board.mjs';
+import { PINS, NOT_USED, SD_PHASE, pinsOf, cstText, carrierCstText } from '../fpga/boards/tangnano20k/pins.mjs';
 import { spawnSync } from 'node:child_process';
 import { have, tool, env } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
@@ -42,7 +43,7 @@ import * as H from '../fpga/hdmi-ref.mjs';
 import { mkdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['gen', 'sdram', 'mem', 'memmix', 'video', 'palette', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
+const PARTS = ['carrier', 'gen', 'sdram', 'mem', 'memmix', 'video', 'palette', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -93,7 +94,62 @@ if (part === 'palette') {
   const p = await run('dbl-pallate', ['-DPLANT_PAL_LATE']);
   if (!p.m || +p.m[2] === 0) fail('planted PLANT_PAL_LATE was not found: ' + p.out.slice(-300)); else console.log('planted PLANT_PAL_LATE (the palette word one clock late): found (' + p.m[2] + ' words differ)');
 }
+if (part === 'carrier') {
+  // The friend's carrier board (fpga/PICO_BRIDGE.md): carrier_top is linted around the real ts_top, then simulated around a stand-in (fpga/sim/board/carrier_stub.v) for the key stream on pin 42 and the reset button on pin 73. The pins are checked in 'gen'.
+  if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { buildBench } = await import('../fpga/sim/t80/lib.mjs'), { jt49Files } = await import('../fpga/sim/jt49.mjs'); const { verilog } = await buildBench({ log: () => {} });
+  const { readdirSync, mkdirSync: mk } = await import('node:fs'); const fl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => ROOT + d + f);
+  const abs = (f) => (f.startsWith('/') ? f : ROOT + f);
+  const verilate = (args) => spawnSync(process.env.VERILATOR || tool('verilator'), args, { cwd: ROOT, env: env(), encoding: 'utf8', maxBuffer: 1 << 26 });
+  const lint = verilate(['--lint-only', '-Wall', '-Wno-fatal', '-DRELEASE', '-DHDMI_AUDIO', '--top-module', 'carrier_top', '-I' + ROOT + 'fpga/rtl', '-I' + ROOT + 'fpga/boards/tangnano20k', ROOT + 'fpga/sim/board/gowin_stubs.v', abs(verilog), ...jt49Files().files.map(abs),
+    ...fl('fpga/rtl/stock/'), ...fl('fpga/rtl/board/'), ...fl('fpga/rtl/scld2/'), ...['ts_tmds', 'ts_hdmi', 'ts_hdmi_xs', 'ts_meas', 'ts_uart_tx'].map((f) => ROOT + 'fpga/rtl/' + f + '.v'), ...['dvi_out', 'ts_top', 'carrier_top'].map((f) => ROOT + 'fpga/boards/tangnano20k/' + f + '.v')]);
+  const text = (lint.stdout || '') + (lint.stderr || ''), bad = text.split('\n').filter((l) => /%Error|PINMISSING|PINNOCONNECT|WIDTHEXPAND|WIDTHTRUNC|IMPLICIT|UNDRIVEN|MULTIDRIVEN/.test(l) && /carrier_top\.v/.test(l));
+  if (lint.status === null || bad.length || /%Error/.test(text)) fail('lint of carrier_top: ' + (bad.length ? bad : text.split('\n').filter((l) => /%Error/.test(l))).slice(0, 6).join(' | '));
+  else console.log('lint of carrier_top around ts_top (release, HDMI sound): no error, no missing port, no width mismatch in carrier_top');
+  const table = writeTable(), dir = ROOT + 'out/fpga/board/carrier/'; mk(dir, { recursive: true });
+  const lit = (a) => "112'h" + a.map((x) => x.toString(16).padStart(2, '0')).join('');
+  const kb = (us) => [0x57, 0xAB, 0x01, 0, 0, ...us, ...Array(6 - us.length).fill(0)];
+  const b = verilate(['--binary', '--timing', '-j', '4', '-Wno-fatal', '-Wno-lint', '-Wno-style', '-Mdir', dir + 'obj', '--top-module', 'carrier_tb', '-o', 'Vcarrier', '-DFRAME_DOWN=' + lit(kb([4])), '-DFRAME_UP=' + lit(kb([])),
+    ...['sim/board/carrier_tb', 'sim/board/carrier_stub', 'boards/tangnano20k/carrier_top', ...['uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane', 'keys', 'board_rst'].map((f) => 'rtl/board/ts_' + f), 'rtl/ts_meas'].map((f) => ROOT + 'fpga/' + f + '.v')]);
+  if (b.status !== 0) fail('carrier bench build: ' + (b.stderr || '').split('\n').slice(0, 12).join(' | '));
+  else {
+    const r = spawnSync(dir + 'obj/Vcarrier', [], { cwd: ROOT, encoding: 'utf8' });
+    const steps = { start: [] }; let cur = 'start'; for (const l of r.stdout.split('\n')) { const m = /^step (.*)$/.exec(l); if (m) steps[cur = m[1]] = []; else if (/^(run|reset|menu|keys |pa_en )/.test(l)) steps[cur].push(l); }
+    let v = 0n; for (const k of keysFrom(table, 0, [4])) { const [row, bit] = String(k).split(',').map(Number); v |= 1n << BigInt(5 * row + bit); }
+    const want = { start: ['run'], 'held-at-start-released': [], keys: ['keys ' + v.toString(16).padStart(10, '0')], release: ['keys 0000000000'], glitch: [], press: ['reset'], long: ['menu'], s1: ['reset', 'pa_en 0'] };
+    for (const [name, w] of Object.entries(want)) if (JSON.stringify(steps[name]) !== JSON.stringify(w)) fail('carrier sim, step ' + name + ': got ' + JSON.stringify(steps[name]) + ', want ' + JSON.stringify(w));
+    if (!failed) console.log('carrier sim: key A on pin 42 pressed and released (keys ' + v.toString(16) + '); button on pin 73: held at start ignored, glitch ignored, press = one reset, 2 s = the menu and no reset; S1 as before; pa_en low');
+  }
+}
 if (part === 'gen') {
+  // 0. the carrier board's pins: the list written out here by hand (pin and direction), against carrier.cst and carrier_top.v
+  { const want = { clk27: ['4', 'input'], clk_ms: ['10', 'input'], uart_tx: ['69', 'output'], key_rx_dev: ['70', 'input'], key_rx_zero: ['42', 'input'], reset_n: ['73', 'input'], pa_en: ['51', 'output'], wifi_rxd: ['54', 'input'], wifi_txd: ['56', 'input'], spk_lrck: ['55', 'input'],
+      zero_gp10: ['76', 'input'], zero_gp11: ['80', 'input'], clk_scl: ['16', 'input'], clk_sda: ['27', 'input'], sd_dat1: ['85', 'input'], btn_s1: ['88', 'input'], sd_cs_n: ['81', 'output'], sd_mosi: ['82', 'output'], sd_sck: ['83', 'output'], sd_miso: ['84', 'input'],
+      'O_led[2]': ['17', 'output'], 'O_led[3]': ['18', 'output'], 'O_led[4]': ['19', 'output'], 'O_led[5]': ['20', 'output'], O_tmds_clk_p: ['33,34', 'output'], 'O_tmds_data_p[0]': ['35,36', 'output'], 'O_tmds_data_p[1]': ['37,38', 'output'], 'O_tmds_data_p[2]': ['39,40', 'output'] };
+    const problems = (cst, top) => {
+      const q = [], head = top.slice(top.indexOf('module carrier_top'), top.indexOf(');', top.indexOf('module carrier_top')));
+      const dirs = new Map([...head.matchAll(/(input|output|inout)\s*(?:\[[^\]]*\])?\s*([A-Za-z0-9_]+)/g)].map((m) => [m[2], m[1]]));
+      const loc = new Map([...cst.matchAll(/^IO_LOC "([^"]+)" ([\d,]+);/gm)].map((m) => [m[1], m[2]])), set = new Map([...cst.matchAll(/^IO_PORT "([^"]+)" (.*);/gm)].map((m) => [m[1], m[2]]));
+      for (const [port, [pin, dir]] of Object.entries(want)) {
+        const base = port.replace(/\[\d\]$/, '');
+        if (loc.get(port) !== pin) q.push(port + ' is on pin ' + loc.get(port) + ', want ' + pin);
+        if (dirs.get(base) !== dir) q.push(port + ' is ' + dirs.get(base) + ' in carrier_top, want ' + dir);
+        if (dir === 'input' && /DRIVE=/.test(set.get(port) ?? '')) q.push(port + ' is an input with a drive strength');
+      }
+      for (const [port, pins] of loc) if (!(port in want)) q.push(port + ' (pin ' + pins + ') is not in the carrier list');
+      for (const port of dirs.keys()) if (!/sdram|^O_tmds_.*_n$/.test(port) && !Object.keys(want).some((w) => w.replace(/\[\d\]$/, '') === port)) q.push('carrier_top port ' + port + ' has no pin in the carrier list');
+      for (const pin of ['54', '56', '76', '80', '16', '27']) for (const [port, pins] of loc) if (pins.split(',').includes(pin) && dirs.get(port.replace(/\[\d\]$/, '')) !== 'input') q.push('pin ' + pin + ' can be driven (' + port + ')');
+      return q;
+    };
+    const cst = readFileSync(CARRIER_CST_FILE, 'utf8'), top = readFileSync(ROOT + 'fpga/boards/tangnano20k/carrier_top.v', 'utf8');
+    if (cst !== carrierCstText()) fail('carrier.cst differs from pins.mjs: run node fpga/gen-board.mjs');
+    const q = problems(cst, top); if (q.length) fail('carrier pins: ' + q.join('; '));
+    if (!/assign pa_en = 1'b0;/.test(top)) fail('carrier_top does not hold pa_en low');
+    const swapped = cst.replace('IO_LOC "wifi_rxd" 54;', 'IO_LOC "wifi_rxd" 57;').replace('IO_LOC "sd_mosi" 82;', 'IO_LOC "sd_mosi" 54;');
+    if (swapped === cst || !problems(swapped, top).some((x) => x.startsWith('pin 54 can be driven'))) fail('planted: an output of ours on pin 54 not found');
+    const driven = top.replace('input wifi_rxd', 'output wifi_rxd');
+    if (driven === top || !problems(cst, driven).some((x) => x.startsWith('pin 54 can be driven'))) fail('planted: pin 54 made an output in carrier_top not found');
+    if (!failed) console.log('carrier pins: ' + Object.keys(want).length + ' ports on their pins with their direction; 54, 56, 76, 80, 16, 27 are inputs; planted output on pin 54 (in the .cst and in the top) found'); }
   // 1. ROM hex
   const tmp = mkdtempSync(tmpdir() + '/fpga-roms-');
   try {

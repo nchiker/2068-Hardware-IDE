@@ -140,17 +140,37 @@ To rebuild: the tools are in `~/.local/share/pico-tools/` (set `ARDUINO_DIRECTOR
 in, then copy the file to the `RPI-RP2` drive.
 
 ### The friend's carrier board (read from his schematic of 2026-12-21; no board seen or tried yet)
-Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our present builds must not run on it**: pin 56 is our sound clock and the Wi-Fi module's output. It needs its own build, not made yet.
+Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our present builds must not run on it**: they drive pins its other parts drive (pin 56 is our sound clock and the Wi-Fi module's output). It has its own build. **Not tried: no carrier board seen yet.**
+
+**Two safety rules**
+1. The carrier's switch off, or its jack unplugged, whenever the Tang's USB is connected.
+2. Measure 3.3 V on the carrier before a Tang is plugged in.
+
+**The build** (release form: USB keyboard, SD card, HDMI picture and sound, S1; no serial loading or report):
+
+    node fpga/build/build.mjs ts --carrier        -> out/fpga/build/ts_carrier/impl/pnr/ts_carrier.fs
+
+- Top `fpga/boards/tangnano20k/carrier_top.v` (our usual top, unchanged, inside it); pins `carrier.cst`, from `pins.mjs`. Never load `ts.fs` or `ts_release.fs` on the carrier.
+- Keys come in on pin 42 (the Zero's GP12). No keyboard matrix.
+- The reset button (pin 73) does what S1 does: a press resets on release; held 2 seconds or more it opens the ROM menu. Held while the board starts, it is ignored until let go.
+- The Tang's speaker is off (pin 51 low); sound is on HDMI. Wi-Fi (54, 56) and the clock module (16, 27) are inputs only: not designed, to be agreed with the carrier's designer.
+- Gowin, 2026-12-23: 0 setup and 0 hold violations, worst slack 2.0 ns, 11,932 cells, 39 block RAM. Its pin report shows every other pin as an input.
+
+**The Zero's firmware** for the carrier (keys on GP12 instead of GP0), with the tools of the bench test below:
+
+    arduino-cli compile -b rp2040:rp2040:waveshare_rp2040_zero:usbstack=tinyusb_host --build-property compiler.cpp.extra_flags=-DFRAME_TX_PIN=12 --output-dir out/pico/zero-carrier fpga/pico/pico_bridge
+
+Result: `out/pico/zero-carrier/pico_bridge.ino.uf2`. Not flashed yet. Flash it with the Zero out of the carrier.
 
 All pins of the board: `PINS.md`.
 
-| Tang pin | On the carrier | In our builds today | For the carrier build |
+| Tang pin | On the carrier | In our other builds | In the carrier build |
 |---|---|---|---|
 | 42 | Zero GP12 (can be UART0 TX) through 27 ohm | not used | the key stream, instead of pin 71 (firmware: `FRAME_TX_PIN=12`) |
 | 41 | Zero GP13 (can be UART0 RX) | not used | free: a way back to the Zero |
 | 76 | Zero GP10 through 27 ohm | not used | leave as an input |
 | 80 | Zero GP11 through 27 ohm | matrix column; also the SD slot's DAT2 (C) | leave as an input; the Zero must not drive it |
-| 54, 56 | ESP-01S RXD, TXD | I2S data and clock (outputs) | Wi-Fi or inputs; onboard amplifier off (pin 51 low); HDMI sound stays |
+| 54, 56 | ESP-01S RXD, TXD | I2S data and clock (outputs) | inputs; onboard amplifier off (pin 51 low); HDMI sound stays |
 | 16, 27 | clock module DS3231 SCL, SDA (named SPI_SCL, SPI_SDA), 4.7k pull-ups | matrix rows | no matrix scan |
 | 73 | reset button, low when pressed, 220 ohm | matrix column | reset input with the FPGA's pull-up |
 

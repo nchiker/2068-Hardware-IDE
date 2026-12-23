@@ -1,6 +1,6 @@
 # TS2068 on the Tang Nano 20K: pins for the carrier board
 
-2026-12-22. Numbers are FPGA pin numbers. Every signal is 3.3 V: never put 5 V on a pin. This is the plan for the FPGA build I will make for your board; that build does not exist yet, so please do not run my present builds on the carrier.
+2026-12-22. Numbers are FPGA pin numbers. Every signal is 3.3 V: never put 5 V on a pin. This is what my FPGA build for your board does (made, not yet tried on a board); please do not run my other builds on the carrier.
 
 ## 1. Your present board
 
