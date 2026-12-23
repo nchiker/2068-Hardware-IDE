@@ -35,4 +35,55 @@ The 1x pair seen before (789 and 493, a slightly different program): a polled sc
 - **The scroll is the main cause at every speed** (V).
 - **LeapNext waiting in the held way instead of polling: nothing at 2x and 4x** (317 to 320 thousand ticks either way). **At 1x it is 3.6 times faster** (1,212 to 334 thousand): a polling CPU at 1x leaves the engine few memory jobs (SC4). It would cost LeapNext a `$55` read after the command; what a 12 ms hold does to its interrupts and sound was not looked at.
 - **R3's display bursts: little, by these figures.** At 2x and 4x the engine already gets the free clocks, and a held 1x scroll is about as fast as those. Bursts for the display would give back only the share the display takes, estimated at about 15% of the clocks in mode 4 (I): a scroll of about 270 thousand ticks, still 1.4 times the lab's. This changes the earlier guess that R3 is the cure.
-- **What is left is the engine's path to memory** (I): a scroll moves 49,152 words and takes 6.5 ticks for each, while the engine core alone copies a word in 3 clocks (`engine2-core.md`). Each word is its own SDRAM job with its own handshake. Bursts or queued requests for the engine's own reads and writes are what could reach the lab's 6.9 ms. Where the ticks go inside one job was not measured; that is the next measurement before any design.
+- **What is left is the engine's path to memory**: measured below.
+
+## Where the ticks of a scroll go (V, second run, the same day)
+Counters on every SDRAM clock while the engine runs, in a copy of the tree (`fpga/figures/src/scroll-mode4-probe.v`; no RTL changed here). Every clock goes to one state, that of the oldest job not yet done, so the states add up to the engine's busy time exactly; the scrolls take the same ticks as without the counters. Means of the three scrolls.
+
+**The jobs.** 48,312 a scroll, **all of 32 bits** (none of 16): 23,736 reads (129 a pixel row: the 128 words copied and one more; 184 rows) and 24,576 writes (23,552 copied, 1,024 cleared). The lab's 96,256 slots are 16-bit halves. (The "49,152 words, 6.5 ticks each" of the first version of this page was the job count taken for words: it is about 6.5 ticks a job, **13.4 ticks a word copied**.)
+
+**Ticks per job**, and the sum over a scroll:
+
+| State | 1x held: read | write | scroll | 4x polled: read | write | scroll |
+|---|---|---|---|---|---|---|
+| Waiting for the engine core's request | 0.06 | 0.91 | 23,800 | 0.06 | 0.91 | 23,800 |
+| Request on its way: core to the join register to the port | 1.51 | 1.98 | 84,400 | 1.51 | 1.98 | 84,400 |
+| Port registering it, waiting for a slot | 0.02 | 0.25 | 6,500 | 0 | 0.23 | 5,800 |
+| Controller still busy with the engine's previous command | 1.23 | 0.05 | 30,500 | 1.23 | 0.05 | 30,500 |
+| Waiting for a display job | 1.13 | 1.38 | 60,700 | 0.23 | 1.62 | 45,200 |
+| Waiting for a refresh | 0.11 | 0.04 | 3,600 | 0 | 0.08 | 2,100 |
+| Waiting for the CPU | 0 | 0 | 100 | 0 | 0 | 0 |
+| SDRAM command (go, and for a read up to its data) | 2.75 | 0.25 | 71,400 | 2.75 | 0.25 | 71,400 |
+| The way back to the core | 2.25 | 0 | 53,400 | 2.25 | 0 | 53,400 |
+| **Sum** | **9.06** | **4.86** | **334,400** | **8.03** | **5.12** | **316,700** |
+
+- A write's command runs its 12 SDRAM clocks (3 ticks) while the next read is on its way: what is left of it shows as "previous command".
+- The CPU costs nothing: polling at 4x made 3 to 6 memory jobs in a scroll. A polled `$52` is a port read, and the loop's code comes from the read buffer (I).
+- The display's jobs: 15,400 a scroll at 4x, 20,600 at 1x held, 3 ticks each.
+- Slots at 1x cost nothing when the CPU is held (every clock is a slot, F-166).
+
+**Rows and banks.** All of video memory is SDRAM bank 1, so source and destination are **always in the same bank**. A row is 1 KB (two pixel lines in mode 4); the source of a scroll is 8 lines, 4 rows, below. Every one of the 24,576 writes is in another row than the read before it, and 47,107 of the 48,312 jobs (97.5%) are in another row than the engine job before. Today this costs nothing extra: every job opens and closes its row (closed page).
+
+## What each change would save at 4x (C from the figures above; nothing designed)
+Now 316,700 ticks a scroll; the lab 194,000.
+
+| Change | Ticks a scroll | Saves |
+|---|---|---|
+| (a) only the request's hand-over hidden (84,400) | about 232,000 | about 84,000 |
+| (a) the next job always at the port when a command ends: 48,312 jobs x 3 ticks + display 45,200 + refresh 2,100 | about 192,000 at best | at most 124,000 |
+| (b) 32-bit jobs both ways | 316,700 | **nothing: they are 32-bit already** |
+| (c) bursts of 4 words, everything one after another | about 200,000 | about 117,000 |
+| (c) bursts of 4, core and memory working at the same time | about 128,000 | about 189,000 |
+| (c) bursts of 8, one after another / at the same time | about 166,000 / 119,000 | about 151,000 / 198,000 |
+
+- (a) at best needs a read asked for before the write before it has gone (two reads under way, or a queue), not only an earlier request from the core: with one read under way, each read's request, command and way back stay in series.
+- (c) assumes, none of it designed or measured (I): a burst job of 12 + (N - 1) SDRAM clocks; per burst the same request, registering and way back as a single job today (about 3.8 ticks a read burst, 2.2 a write burst); the core at 3 ticks a word copied from the buffer (`engine2-core.md`, the core alone); display and refresh as today (47,300 ticks).
+- At 1x held the display waits more (60,700 against 45,200); the other rows are the same.
+
+## The 11 to 25 frames: not settled
+Running LeapNext's printing on the machine bench is not cheap: the bench takes its keys from a JS trace, and there is no scenario that starts LeapNext with the SCLD 2 and types a program; that would be a new harness. A cheap check in the lab only (LeapNext's own benchmark harness, a copy outside both trees, the ROMs of build `8d3694378e2e`) with the same 1,000 prints at 4x:
+- the lab as it is: **162 frames**, 183 scrolls (**not the 178 of the board session**, so its program or starting state differs from this one);
+- each scroll made 122,600 ticks longer (the bench's figure): **208 frames**, 46 more;
+- each letter also 200 ticks longer: 208 frames. **Letters add nothing**: BASIC takes longer than the engine.
+
+So the scroll is 46 frames of the 73 (as computed above). The rest stays open; the program the board session ran, and its lab figure, are needed to close it. CPU memory waits are not in this check.
