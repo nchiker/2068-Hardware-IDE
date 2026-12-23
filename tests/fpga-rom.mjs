@@ -354,6 +354,9 @@ if (part === 'load') {
   const start = (o, pin = 0) => send(pin, L.startFrame(o));
   const eq = (name, got, want) => { if (!got || Buffer.compare(Buffer.from(got), Buffer.from(want)) !== 0) { let i = 0; while (got && i < want.length && got[i] === want[i]) i++; fail(name + ': bank 2 differs from the file, first at byte ' + i + ' (0x' + i.toString(16) + ')'); return false; } return true; };
   let ok;
+  // the tool's speed frame (--speed): 8C with s = 0-3; 4 by default with --leapnext-build, nothing otherwise
+  { const got = JSON.stringify([[1, 2, 4, 8].map((s) => L.frame8C(s)), L.speedOf(null, true), L.speedOf(null, false), L.speedOf('2', true)]), want = JSON.stringify([[0, 1, 2, 3].map((s) => [0x57, 0xAB, 0x8C, s]), 4, null, 2]);
+    if (got !== want) fail('tool speed frame: ' + got + ', wanted ' + want); else console.log('tool: --speed sends 8C 0-3 for 1, 2, 4, 8; default 4 with --leapnext-build, nothing otherwise'); }
   // 1. Leap V2 on pin 70
   { const lines = [...image(1, LV2[0]), 'Q', ...image(2, LV2[1]), 'Q', ...start({ home: true, exrom: true, banks: 0, name: 'LEAPV2' }), 'I 40000', 'Q', 'R 0 16384', 'R 16384 8192'];
     const r = bench(bs, lines); ok = r.status === 0 && r.qs.length === 3;
