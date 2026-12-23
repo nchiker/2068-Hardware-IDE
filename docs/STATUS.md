@@ -1347,3 +1347,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-23: the Drawing demo opens with a night skyline that draws itself (mode 6, about 1,000 frames; owner asked for it), `scld2-draw-demo` 28 of 28, pictures looked at; Shift+6 types `^` in LeapNext in the lab. Lab only, not tried on a Pi 400.
 - 2026-12-23: owner: cartridges (`.DCK`) on the FPGA go in the step "ROMs and tapes from the card" (`fpga/SCLD2_REST_PLAN.md`, RS). Not designed.
 - 2026-12-23: LeapNext ROMs refreshed to build `8d3694378e2e` (LeapNext `719b28d`, step 10). `leapnext` 15 of 15, `keyboard` 25 of 25, `ui-behaviour` 64 of 64; the FPGA units that read these files run with W3. Not loaded into the board yet, not tried on a Pi 400.
+- 2026-12-23: LeapNext ROMs refreshed to build `529648463a2b` (LeapNext `7cbe108`, rebuilt here with the same bytes), for the lab and the board session at 8x. Not loaded into the board yet, not tried on a Pi 400.
