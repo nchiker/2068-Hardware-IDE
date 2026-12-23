@@ -354,7 +354,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     assign fast_q = {3{rd_q}};
   end endgenerate
   assign fast4 = (TOP >= 2) && rf_f4;               // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119); chosen per read (W1)
-  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(wword), .wmask(wmask),
+  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(wword), .wmask(wmask), .burst(1'b0), .sd_wq(32'd0), .sd_wm(4'd0), .bword(), .rb_v(), .rb_k(),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_due_nx(ref_due_nx), .ref_over(ref_over), .at6(at6), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
 endmodule
