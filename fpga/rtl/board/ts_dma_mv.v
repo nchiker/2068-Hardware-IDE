@@ -13,7 +13,7 @@ module ts_dma_mv (
   input cap_t, input cap_s, input [24:0] sum,             // the front's adder: target + length valid while cap_t, source + length while cap_s
   input start, input newt, input [12:0] n, input abort,   // start: one tick, the piece of n bytes (1..4096); newt: a new transfer (the counters are loaded from the descriptor)
   input m4,                                               // connected stage (SC8, mid review finding 2): SCLD 2 mode 4, the stock picture hidden: reads for a display-RAM target give way too, and a late byte is not an error
-  input fast, input d_busy, output [1:0] d_mode,         // F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
+  input fast, input fast8, input d_busy, output [1:0] d_mode,         // fast8 (W3): the go ran at 8x.  F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
   output busy, output left, output reg late, output reg bad,         // left (W1): busy with something a CPU read still has to wait for above 1x (see the assignment)           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
   output d_rd, output d_wr, output [1:0] d_bank, output [20:0] d_addr, output [31:0] d_wword, output [3:0] d_wmask,
@@ -34,7 +34,7 @@ module ts_dma_mv (
   localparam [1:0] S_IDLE = 2'd0, S_PRE = 2'd1, S_INIT = 2'd2, S_RUN = 2'd3;
   reg [1:0] st; reg down, dpre;
   reg [20:0] sa, ta, ssum, tsum; reg [12:0] nb; reg [14:0] due; reg [18:0] ra, wad, wqad;
-  reg sf, smp, rseen0, pre_rd, aok, aok_v; reg [1:0] jw, oc;                     // F10: sf the go ran above 1x; smp: the piece is under 16 bytes (the refresh waits); rseen0: the read in flight has been seen not ready; jw: ticks since the last job was issued
+  reg sf8; reg sf, smp, rseen0, pre_rd, aok, aok_v; reg [1:0] jw, oc;                     // F10: sf the go ran above 1x; smp: the piece is under 16 bytes (the refresh waits); rseen0: the read in flight has been seen not ready; jw: ticks since the last job was issued
   assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};
   wire jfree = sf && jw == 2'd0 && !d_busy;
   reg [31:0] cw, nw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
@@ -48,14 +48,19 @@ module ts_dma_mv (
   // ---- this byte: where from, where to
   wire s_is_d = s0 && !sa[15];                            // the next source byte is display RAM
   wire tdisp = tp == 8'd0 && !ta[15];                     // the next target byte is display RAM
-  // W1: the DMA hold's guard above 1x: a word not yet issued to the port, or bytes not yet moved. Not counted: busy's last tick with everything issued (the port sends it before any CPU read), and the
-  // piece's last byte when it goes to the display RAM: it lands at its own fixed time (late says if not), one tick after the hold, before a CPU read can take it (fpga-wait: f10-wgo).
-  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && !tdisp));
   wire [1:0] sl = sa[1:0], tl = ta[1:0];
   wire [7:0] cb = sl == 2'd0 ? cw[7:0] : sl == 2'd1 ? cw[15:8] : sl == 2'd2 ? cw[23:16] : cw[31:24];
   wire s_ok = fill || dv || (!s_is_d && cwv);
   wire t_ok = tdisp ? (due == 15'd0) : !owf;
   wire cs = run && nb != 13'd0 && s_ok && t_ok;           // one byte moves this clock
+  // W1: the DMA hold's guard above 1x: a word not yet issued to the port, or bytes not yet moved. Not counted: busy's last tick with everything issued (the port sends it before any CPU read), and the
+  // piece's last byte when it goes to the display RAM: it lands at its own fixed time (late says if not), one tick after the hold, before a CPU read can take it (fpga-wait: f10-wgo).
+  // W3 (8x): the hold ends two ticks after JS's grid at the nearest, and the CPU reads the display RAM one tick after that, so the last display byte may not be left to land later: it counts until the tick that writes it (cs)
+`ifdef PLANT_8X_LASTBYTE
+  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && !tdisp));      // planted fault (bench only): at 8x the last display byte is not waited for either
+`else
+  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && (!tdisp || (sf8 && !cs))));
+`endif
   wire [7:0] sb = fill ? fv : dv ? dp_q : cb;
   wire sd_src = !fill && !dv;                             // this byte comes from `cw` (SDRAM)
   wire swrap = down ? sl == 2'd0 : sl == 2'd3;
@@ -104,12 +109,12 @@ module ts_dma_mv (
   wire last_b = nb == 13'd1;
   always @(posedge clk) if (clr) begin
     st <= S_IDLE; down <= 1'b0; dpre <= 1'b0; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; wm <= 4'd0; nb <= 13'd0; due <= 15'd0; late <= 1'b0; bad <= 1'b0; nrd <= 2'd0;
-    sf <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0;
+    sf <= 1'b0; sf8 <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0;
     sa <= 21'd0; ta <= 21'd0; ssum <= 21'd0; tsum <= 21'd0; ra <= 19'd0; wad <= 19'd0; wqad <= 19'd0; cw <= 32'd0; nw <= 32'd0; wq <= 32'd0; l0 <= 8'd0; l1 <= 8'd0; l2 <= 8'd0; l3 <= 8'd0;
   end else if (tick) begin
     // the time origin and the clock count to the next display byte
     if (jw != 2'd0) jw <= jw - 2'd1;
-    if (go_t) begin due <= fast ? D_FAST : D_LOAD; sf <= fast; end
+    if (go_t) begin due <= fast ? D_FAST : D_LOAD; sf <= fast; sf8 <= fast8; end
 `ifdef PLANT_WAIT_LASTLATE
     else if (cs) due <= due + (nb == 13'd2 && tdisp ? 15'd19 : 15'd3);       // planted fault (bench only): a piece's last display byte lands 16 ticks late, which the hold above 1x does not wait for
 `else

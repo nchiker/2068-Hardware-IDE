@@ -51,7 +51,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg [20:0] ta_m; reg [7:0] tw_m; reg tw_we;
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
   reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0, drd_tog = 1'b0; reg dwant_sd;
-  reg [7:0] ram_r; reg fast_m = 1'b0, f4_m = 1'b0;                                       // F10: ram_r the registered byte (1x and 2x); fast_m: above 1x, f4_m: 4x (machine-domain registers of eff)
+  reg [7:0] ram_r; reg fast_m = 1'b0, f4_m = 1'b0, f8_m = 1'b0;                                       // F10: ram_r the registered byte (1x and 2x); fast_m: above 1x, f4_m: 4x or 8x, f8_m: 8x (machine-domain registers of eff)
   reg [7:0] rd_q /* synthesis syn_preserve=1 */; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
@@ -59,12 +59,17 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg rf_fast = 1'b0, rf_f4 = 1'b0, soon_m = 1'b0, wbusy = 1'b0, wdef = 1'b0, wgo_m = 1'b0;
   reg soon_tog = 1'b0, wgo_tog = 1'b0;                  // SDRAM side: 6 clocks after the go of a CPU read; at the go of a write
   initial rd_wait = 1'b0;
-  assign wr_wait = wdef;
   wire sdw = ext_wr && (ext_addr[16] || ext_m3 || ext_vid);      // a CPU write to the SDRAM
 `ifdef PLANT_WAIT_WDROP
   wire post = sdw && !wbusy;                            // planted fault (bench only): a write that finds the one before still pending is dropped
 `else
   wire post = (sdw || wdef) && !wbusy;                  // a write is posted when the one before it has gone; until then it is deferred (the CPU is held, its address and data stand)
+`endif
+  // W3 (8x): the write's take tick is also the T-state's last, so the CPU is held in that tick ("the write before has not gone"), not by the registered wdef a tick later, when the address and data are gone
+`ifdef PLANT_8X_WDEF
+  assign wr_wait = wdef;                                // planted fault (bench only): a deferred write holds the CPU one tick late
+`else
+  assign wr_wait = wdef || (TOP >= 3 && eff == 2'd3 && ext_wr && wbusy);
 `endif
   // W2: the address of the CPU's access, as the job registers take it (without the boot ports' writes, which empty the buffer instead)
   wire [20:0] la = ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : ext_vid ? {2'b10, ext_addr[18:0]} : {6'd0, ext_addr[14:0]};
@@ -117,11 +122,11 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (mrst) wdef <= 1'b0; else if (sdw && wbusy) wdef <= 1'b1; else if (!wbusy) wdef <= 1'b0;
     end
     if (mrst || !rst_sd_n) rd_wait <= 1'b0; else if (ext_rd) rd_wait <= rd_sd && eff != 2'd0 && !hit; else if (rd_there) rd_wait <= 1'b0;
-    if (ext_rd && rd_sd) begin rf_fast <= eff != 2'd0; rf_f4 <= (TOP >= 2) && eff == 2'd2 && !hit; end      // a buffer hit: the CPU takes ram_r at 4x too
+    if (ext_rd && rd_sd) begin rf_fast <= eff != 2'd0; rf_f4 <= (TOP >= 2) && eff[1] && !hit; end      // a buffer hit: the CPU takes ram_r at 4x too
     addr_m <= w2_wr ? w2_addr : la; wd_m <= w2_wr ? w2_data : ext_wdata;
     bank_m <= w2_wr ? 2'd2 : lb;
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd || sc_want;
-    if (ph == 3'd5 || d_mode[0]) begin d_q <= drd_q; d_ok <= d_mode[0] ? drd_tog : drd_ok; end    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff == 2'd2;
+    if (ph == 3'd5 || d_mode[0]) begin d_q <= drd_q; d_ok <= d_mode[0] ? drd_tog : drd_ok; end    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff[1]; f8_m <= (TOP >= 3) && eff == 2'd3;
     `ifdef PLANT_SPD_SLOT1X
     slot_m <= (ph == 3'd1);                                                // planted fault (bench only): refresh on the 1x slot at speed
 `else
@@ -182,7 +187,10 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire djam = 1'b0;
 `endif
 
-  reg f4_s = 1'b0;                                          // 4x, seen by the SDRAM side
+  reg f4_s = 1'b0, f8_s = 1'b0;                             // 4x or 8x, and 8x, seen by the SDRAM side
+  // W3 (8x): a CPU write that arrives while a DMA job waits must go after it (a write posted before the DMA's job still goes first): at 8x the hold ends about as near the DMA's last word as that word can be late
+  reg wafter = 1'b0;
+  wire wblk = arr_w ? (d_want || d_new) : wafter;
   // the fast go (4x only): the read is taken in the clock after it is registered, straight from the machine-domain fields addr_m and bank_m.
   // 4X-2: rq_rd (a machine-domain register) has one SDRAM clock to reach the engine's job latches, so it joins at the last level: every signal below is first made as if there were no fast go
   // (the ...0 wires, SDRAM-domain only, kept) and as if there were one (the ...1 wires), and fgo chooses. Same values as before on every clock.
@@ -265,7 +273,12 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg pl_w = 1'b0; reg [20:0] pl_a; reg [1:0] pl_b;
 `endif
   always @(posedge clk_sd) begin
-    rd_d <= rq_rd; wr_d <= rq_wr; slot_d <= slot_m; f4_s <= f4_m; fast_s <= fast_m;
+    rd_d <= rq_rd; wr_d <= rq_wr; slot_d <= slot_m; f4_s <= f4_m; f8_s <= f8_m;
+`ifdef PLANT_8X_WPASS
+    wafter <= 1'b0;                                                // planted fault (bench only): a write passes a DMA's last word
+`else
+    wafter <= f8_s && wblk && (want_n || arr_w);
+`endif fast_s <= fast_m;
     drd_d <= drq_rd; dwr_d <= drq_wr;
 `ifdef PLANT_DMAWANT
     dwant_sd <= ref_due || t_pending;                             // planted fault (bench only): the display does not raise slot_want
@@ -297,7 +310,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       d_want <= dwant_n; d_pend <= dwant_n && !blk && !djam && !(jam && want_n && !rdjob);      // (jam: bench only) a held write stays before the DMA
       if (c_load) begin c_wr <= arr_w; c_addr <= load_r ? r_addr : addr_m; c_bank <= load_r ? r_bank : bank_m; end
       if (arr_w) c_wd <= wd_m;
-      c_want <= want_n; c_pend <= want_n && !blk && !jam && !(rdjob && dfirst);
+      c_want <= want_n; c_pend <= want_n && !blk && !jam && !((rdjob || (wblk && f8_s)) && dfirst);
       if (load_r) r_pend <= 1'b0;
       if (arr_r && c_want) begin r_pend <= 1'b1; r_addr <= addr_m; r_bank <= bank_m; end
       if (arr_r) rd_ok <= 1'b0;

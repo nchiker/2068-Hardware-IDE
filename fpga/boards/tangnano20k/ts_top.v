@@ -112,7 +112,7 @@ module ts_top(input clk27, input clk_ms,
   assign xio_sel = rc_xsel | gw_sel; assign xio_q = gw_sel ? gw_q : rc_xq;
   wire [23:0] ext_fq; wire ext_fsel;
   localparam SC_TOP = 3;   // W1 (MEMORY_WAIT_DESIGN.md 3.4): the top speed code in SCLD 2 modes 1-6; 3: no cap. For finding faults, not a fallback to ship
-  localparam TOP = 2;      // 4X-2 (fpga/stuck/F10-4x.md): the board's top speed, 4x (each reader of the late byte has its own copy of rd_q and its own multiplexer; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
+  localparam TOP = 3;      // W3 (F-181): the board's top speed, 8x (4X-2: at 4x and 8x each reader of the late byte has its own copy of rd_q and its own multiplexer, fpga/stuck/F10-4x.md; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md): the SCLD 2 (scld2_conn) behind the gateway's registers $40-$7F, video memory in bank 1 of the SDRAM, its display in the pixel stream and its palette in the doubler.
   localparam SCLD2 = 1;
   wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, mv_left, o_valid, o_stock, sc_d_req, sc_d_ack, sc_d_rvalid, ej_v, ej_we, ej_take, ej_idle, ej_rv; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire sc_latch, sc_flash; wire [8:0] vline, o_line; wire [9:0] o_col;

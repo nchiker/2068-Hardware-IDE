@@ -102,6 +102,28 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 6. **The DMA hold starts one T-state late** at 8x (known). The buffer is safe, since the sweep starts at the DMA's go; keep it so if the go moves.
 7. **Benches to change:** `buf_bench.cpp` (speeds 0 to 2, the write's take tick), `buf_speed.mjs`, and `board_machine_top.v` (`wk_f4` is `eff == 2`).
 
+**As built (W3, 2026-12-23). Every place that knows a speed code or L (= 8 >> code ticks a T-state), and what it does at 8x (code 3, L = 1):**
+
+| Place | At 8x |
+|---|---|
+| `ts_speed.v` | the general rule already holds: every tick is `c_first`, `c_take` and `c_last` |
+| `ts_top.v` TOP, `board_machine_top.v`, `machine_build.mjs`, `tests/fpga-f10-fit.mjs` | TOP = 3 |
+| `ts_romctl` (ceiling), `ts_gw.v` `$09`, `ts_keyframe.v` 8C, the boot program's `SPEED.TXT` | already take 3 / "8" |
+| `ts_contend.v` contention | `nstop` and the phase are the live values, not the latched ones (**changed**) |
+| `ts_contend.v` DMA hold | starts in the go tick's own T-state (**changed**); window and tail follow L; the hold extension is as before |
+| `ts_dma_mv.v` `left` | also waits for a piece's last display byte until the tick that writes it (**changed**): the hold can be up to 3 ticks longer than the lab's when the copy's target is display RAM |
+| `ts_irq.v`, `ts_ports.v`, `ts_machine.v` strobes, `ts_doors.v` | follow `c_take` / events: no change |
+| `ts_gw.v` SCLD 2 registers | a register answered at once still holds the CPU one tick (**changed**: `fast8`) |
+| `ts_sdram_port.v` | the 4x rules are "4x or 8x" (**changed**); a deferred write holds the CPU in the same tick, and waits behind a DMA job that is waiting (**changed**) |
+| `ts_rdbuf.v`, `ts_board_mem.v` | no change |
+| Tape, slow doors | 1x, as at every speed |
+| `fpga/sim/trace/js-trace.mjs` (the reference's writer) | at 8x the request stays on the row of the acknowledge's one tick (**changed**): the line as T80 takes it |
+| Benches | `buf_bench.cpp`, `buf_speed.mjs` (`SPEED=8`), `machine_build.mjs` (`--speed 8`, `--ceil-flip`), `tests/fpga-wait.mjs` (8x parts; longest wait allowed 19 ticks) |
+
+**Measured (W3, 2026-12-23, bench and release build; nothing on the board).** `SPEED=8 node fpga/sim/board/buf_speed.mjs`, ten of LeapNext's benchmarks: 6.90-7.18x, hit rate 73.3-80.4%, 0 late lines, longest wait 14 ticks in these, refresh gap 1,166 (the model: 6.90-7.18x). Longest wait seen with a jammed port: 17 ticks. Release build: worst setup slack 1.55 ns, 0 setup and hold violations, logic 12,411, block RAM 39.
+
+**A limit of the trace benches at 8x:** where the bench takes a port byte or the interrupt from the JS rows, the rows are in step only as far as the waits are already in them, about one frame further for each of the three rounds. So at 8x (where free memory waits too) such a run is compared for 2 frames; longer runs read the keyboard in the HDL or check the program's own count.
+
 ## 4. Cost (I)
 
 | Part | Cells | Block RAM |

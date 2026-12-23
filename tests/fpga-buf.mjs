@@ -30,8 +30,9 @@ if (part === 'check') {
   }
 } else {
   for (const [pl, what] of [['PLANT_BUF_NOUPD', 'a write does not update a present line'], ['PLANT_BUF_NOFLUSH', 'no flush at a DMA'], ['PLANT_BUF_VIDEO', 'video memory buffered'], ['PLANT_BUF_NOBANK', 'the tag without its bank bits'],
-    ['PLANT_BUF_LATEFILL', 'a fill after a flush'], ['PLANT_BUF_BUSYON', 'the buffer on while the movers are busy'], ['PLANT_BUF_NOSWEEP', 'no sweep at power-on']]) {
+    ['PLANT_BUF_LATEFILL', 'a fill after a flush'], ['PLANT_BUF_BUSYON', 'the buffer on while the movers are busy'], ['PLANT_BUF_NOSWEEP', 'no sweep at power-on'], ['PLANT_8X_WPASS', 'at 8x a write passes a waiting DMA job']]) {
     const x = await run(pl, 1, 20000);
+    if (pl === 'PLANT_8X_WPASS') { if (x.directed[3]) console.log('planted ' + pl + ' (' + what + '): found (' + x.directed[3] + ' wrong bytes in the directed cases, ' + x.all[3] + ' in all)'); else fail('planted ' + pl + ' was not found in the directed cases'); continue; }
     if (x.all[2]) console.log('planted ' + pl + ' (' + what + '): found (' + x.directed[2] + ' stale bytes in the directed cases, ' + x.all[2] + ' in all)'); else fail('planted ' + pl + ' (' + what + ') was not found');
     if (!x.directed[2]) fail('planted ' + pl + ': the directed case for it finds nothing');
   }

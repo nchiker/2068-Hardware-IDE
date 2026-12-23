@@ -535,7 +535,7 @@ function freeProgram(mode, setting) {
   L.wait();
   return L.t;
 }
-export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [1, 0], [2, 1], [3, 2]];      // [mode, $08 setting]
+export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [4, 3], [1, 0], [2, 1], [3, 2], [1, 3]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
   ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
   'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program,

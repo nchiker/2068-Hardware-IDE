@@ -1,7 +1,7 @@
 // Ours (W2), MIT. The bench of the read buffer (buf_top.v): it plays the CPU's memory cycles (the ticks of a T-state at 1x, 2x, 4x, the waits of rd_wait and wr_wait), the DMA, the engine, the display, and keeps
 // its own copy of the memory. Every byte a read gives is compared with that copy.
 //   Vbench check SEED STEPS EDGE   (EDGE 0-3: the SDRAM clock of each group of four on which clk_mach rises, harness.h) the directed cases, then STEPS random ones. Prints CHECK reads R hits H stale S wrong W (wrong: any read, hit or not; stale: from a hit).
-//   Vbench replay FILE LINES  a recorded access stream (tests/fpga-buf.mjs, speed): 4x, the display fetching LINES words a line. Prints REPLAY reads, hits, wait ticks.
+//   Vbench replay FILE [SPEED] a recorded access stream (tests/fpga-buf.mjs, speed): speed code 2 (4x, the default) or 3 (8x), the display fetching the video mode's words a line. Prints REPLAY reads, hits, wait ticks.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -144,6 +144,17 @@ static void directed() {
   Where c = at(2, 0x2004, true), h = at(2, 0x2004); rd(c); rd(h); rd(c); boot(0x2004, 0x7E); idle(48); rd(c); rd(h);
   // a machine reset
   rd(y); idle(8); reset(); idle(40); rd(y);
+  // W3 (8x): a CPU write posted while a DMA job waits behind a read in flight goes after it (the write is the newer one)
+  speed(3); idle(40);
+  for (int i = 0; i < 8; i++) {
+    Where t = at(0, 0x400 + 8 * i + i % 4), o = at(0, 0x1800 + 4 * i);
+    drive(o); m->ext_rd = 1; tick();
+    uint32_t dw = 0x01020304u * (i + 1); for (int j = 0; j < 4; j++) mem[0][(t.a & ~3u) + j] = dw >> (8 * j);
+    m->d_wr = 1; m->d_bank = 0; m->d_addr = t.a & ~3u; m->d_wword = dw; m->d_wmask = 15;
+    if (i & 1) { tick(); }                                            // the write one tick after the DMA's job, or in the same tick
+    drive(t); m->ext_wr = 1; m->ext_wdata = 0xE0 + i; mem[0][t.a] = 0xE0 + i; tick(); idle(3); int n = 0; while (m->d_busy) { tick(); if (++n > 400) exit(1); } idle(40); rd(t);
+  }
+  speed(2);
 }
 static void randomly(long steps) {
   for (long s = 0; s < steps; s++) {
@@ -154,14 +165,14 @@ static void randomly(long steps) {
     else if (k < 915) { int b = rnd(2) ? 0 : 3; dma(b, pick().a & (SIZE[b] - 32), 1 + rnd(6)); }
     else if (k < 935) { int b = rnd(2) ? 0 : 3; uint32_t a = (rnd(3) << (7 + rnd(5))) & (SIZE[b] - 32);      // the CPU reads while the movers write
       m->dma_go = 1; tick(); idle(rnd(48)); m->mv_busy = 1; idle(2);
-      for (int i = 0; i < 8; i++) { if (rnd(2)) rd(at(b, a + rnd(16))); else djob(b, a + 4 * rnd(4), rnd(0xFFFFFFFFu), 1 + rnd(15)); idle(rnd(4)); }
+      for (int i = 0; i < 8; i++) { if (rnd(2)) rd(at(b, a + rnd(16))); else if (eff == 3 && rnd(2)) wr(at(b, a + rnd(16)), rnd(256)); else djob(b, a + 4 * rnd(4), rnd(0xFFFFFFFFu), 1 + rnd(15)); idle(rnd(4)); }
       int n = 0; while (m->d_busy) { tick(); if (++n > 400) exit(1); } m->mv_busy = 0; idle(4); }
-    else if (k < 955) speed(rnd(3));
+    else if (k < 955) speed(rnd(4));
     else if (k < 975) engine(rnd(0x400) * 4, rnd(0xFFFFFFFFu));
-    else if (k < 980) { speed(2); reset(); if (rnd(2)) idle(rnd(60)); }
+    else if (k < 980) { speed(2 + rnd(2)); reset(); if (rnd(2)) idle(rnd(60)); }
     else if (k < 983) { boot(rnd(0x8000), rnd(256)); reset(); }
     else if (k < 995) { Where a = pick(); rd(a); idle(rnd(6)); rd(a); }
-    else if (eff == 0) speed(1 + rnd(2));
+    else if (eff == 0) speed(1 + rnd(3));
   }
 }
 
@@ -203,6 +214,7 @@ int main(int argc, char** argv) {
     randomly(argc > 3 ? atol(argv[3]) : 0);
     printf("CHECK reads %ld hits %ld stale %ld wrong %ld viol %u gap %d\n", reads, hits, stale, wrong, (unsigned)m->viol, (int)m->gap_max);
   } else {
+    eff = argc > 3 ? atoi(argv[3]) : 2; m->eff = eff;
     m->mrst = 0; idle(40); while (ticks & 7) tick();
     replay(argv[2]);
   }

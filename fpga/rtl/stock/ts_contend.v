@@ -62,11 +62,18 @@ module ts_contend (
   wire point1 = a_hi == 2'b01 && elig_c && !nodelay1 && !fast_c;
   wire point2 = !iorq_n && m1_n && !prev_io && !nodelay;
   wire cl = c_last && !stopping;
-  wire point = cl && (point1 || point2) && nstop_e != 3'd0;
-`ifdef PLANT_SPD_WNOP
-  wire [5:0] w = {nstop_e, 3'b000};                                       // planted fault (bench only): w = 8d, the start phase p not subtracted
+  // W3 (8x): a T-state is one tick, so the pattern index is latched (at_e) in the tick that uses it: there the live values are taken, not the T-state before's. al is 0 at 8x (an entry is a 1x T-state).
+  wire one = eff == 2'd3;
+`ifdef PLANT_8X_NSTOP
+  wire [2:0] nstop_u = nstop_e, p_u = p_e;                             // planted fault (bench only): 8x uses the T-state before's pattern index and phase
 `else
-  wire [5:0] w = {nstop_e, 3'b000} - {3'b000, p_e};
+  wire [2:0] nstop_u = one ? nstop_now : nstop_e, p_u = one ? ph : p_e;
+`endif
+  wire point = cl && (point1 || point2) && nstop_u != 3'd0;
+`ifdef PLANT_SPD_WNOP
+  wire [5:0] w = {nstop_u, 3'b000};                                       // planted fault (bench only): w = 8d, the start phase p not subtracted
+`else
+  wire [5:0] w = {nstop_u, 3'b000} - {3'b000, p_u};
 `endif
   wire dma_first = cl && ds == 2'd2 && dmv;                            // the clock enable that ends R3: the hold begins
 `ifdef PLANT_WAITEDGE
@@ -126,7 +133,12 @@ module ts_contend (
   always @(posedge clk) begin
     if (rst) begin ds <= 2'd0; dmv <= 1'b0; hs <= 2'd0; dh <= 15'd0; cc <= 4'd0; dext <= 1'b0; end
     else if (tick) begin
-      if (dma_go) begin ds <= 2'd1; dmv <= ghv; if (ghv) begin hs <= 2'd1; dh <= hh - 15'd2; end end
+`ifdef PLANT_8X_DMAGO
+      if (dma_go) begin ds <= 2'd1; dmv <= ghv; if (ghv) begin hs <= 2'd1; dh <= hh - 15'd2; end end     // planted fault (bench only): at 8x the hold starts a T-state late
+`else
+      // W3 (8x): the go's tick is also R2's end (cl), so R2 is over at once
+      if (dma_go) begin ds <= cl ? 2'd2 : 2'd1; dmv <= ghv; if (ghv) begin hs <= 2'd1; dh <= hh - 15'd2; end end
+`endif
       else begin
         if (cl) begin if (ds == 2'd1) ds <= 2'd2; else if (ds == 2'd2) ds <= 2'd0; end
         if (hs == 2'd1) begin

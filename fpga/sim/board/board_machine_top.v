@@ -2,7 +2,7 @@
 // SDRAM through ts_sdram_port and fpga/sim/sd_model.v, or, with RAM_BRAM, in block RAM), on two clocks (clk = clk_mach, clk_sd = 4 x clk, edges together). Ports as fpga/sim/machine/machine_top.v plus clk_sd.
 // The RAM backdoor (mbd_*) reads and writes the model's array in the lane order of F-45 (RAM offset o: word o[14:2], byte lane o[1:0]; backdoor by hierarchical reference), or the block RAM.
 // mrst: the bench holds the machine still for long stretches (dbg_hold while it preloads, with dbg_cen_in low), where the real machine has none: those stretches are slots for the refresh, as a machine reset is.
-module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3)(
+module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3)(
   input  clk, input clk_sd, input tick, input rst,
   input  [39:0] keys_n, input ear, input tape, input [7:0] joy0_n, input [7:0] joy1_n, output [9:0] ay_mix,
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c, output frame_start, output speaker, output mic,
@@ -279,7 +279,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
         wk_pend <= 1'b0; wkr <= wkr + 32'd1; if (wk_wait) wkh <= wkh + 32'd1;
         if (g_rd <= rd_at || wk_over < 1 || (wk_wait && !wk_other && wk_over > 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: read posted at %0d, go %0d, taken %0d, held %0d, 4x %0d", rd_at, g_rd, sdn, wk_wait, wk_f4); end
       end
-      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0 && !mem.port.hit) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff == 2'd2; rd_at <= sdn; end
+      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0 && !mem.port.hit) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff >= 2'd2; rd_at <= sdn; end
       // writes
       if (mem.port.post && mem.port.wdef) begin post_at <= sdn; wk_def <= 1'b1; wkw <= wkw + 32'd1; if (sdn - g_wr < 5 || sdn - g_wr > 8) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the write before it went at %0d", sdn, g_wr); end end
       if (wk_def && u_m.u_contend.tick && u_m.u_contend.cen) begin
