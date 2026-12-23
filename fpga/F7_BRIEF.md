@@ -297,6 +297,7 @@ Bytes per sector go send `$FF` to `$C1` (from a register: there is no `OUT (n),n
 two port instructions, C); in slow mode the program polls `$C3` bit 7 after every `$C1` write.
 
 ### 4.6 The menu (32 x 24 stock screen; every string exact; rows not listed are blank; attributes: whole screen `$38` (paper 7, ink 0); border 7)
+**Replaced on 2026-12-23 (owner: the screen was very busy).** The table below is the first menu; the menu as built is `TS2068` (row 1), the sets `n  name` from row 3 (name cut at 26 with `..`), `PRESS A NUMBER` two rows under the last, and two rows under that one line: a card problem or why the highlighted set cannot start (red), the countdown `name STARTS IN n`, or `LOADING name` (left margin 2; the highlight is a bar over columns 1-30). The screens are typed in `tests/fpga-rom.mjs`; keys and countdown as below.
 | Row | Text | Attribute |
 |---|---|---|
 | 0 | `TS2068 FPGA  CHOOSE A ROM SET` | `$4F` (paper 1, ink 7, bright) |
