@@ -1356,3 +1356,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-23: the public front page and FPGA download page brought up to date (what runs on the board, what is not built, the download is the older stock-only preview).
 - 2026-12-23: FPGA notes brought up to date (FPGA_OVERVIEW "Where it stands", fpga/README, FPGA_ARCHITECTURE header, the manual line, the site links the overview). manual-motion and manual-words pass.
 - 2026-12-23: the lost key at 8x was not the serial line: 3494 key frames sent, 3494 counted by the board. Possibly the LeapNext editor missed a 120 ms press while redrawing (not proven; told to LeapNext).
+- 2026-12-23: owner: yes to step EB (the engine moves 4 words a job, fpga/ENGINE_MEMORY_BRIEF.md), before storage. Builder started in worktree 2068-Hardware-IDE-eb (branch eb-wt); code only until the owner has finished with the computer.
