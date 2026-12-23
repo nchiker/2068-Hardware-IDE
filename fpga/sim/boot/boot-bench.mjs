@@ -82,7 +82,7 @@ export function runBoot(o) {
       T += 3;
       if (a < 0x4000 || a >= 0x8000) { fail('write to ' + a.toString(16)); return; }
       mem[a] = b;
-      if (a === 0x5800 && b === 0x4F && R.menuFrame0 === null) { R.menuFrame0 = frameN; R.menuT0 = T; }
+      if (a === 0x5821 && b === 0x39 && R.menuFrame0 === null) { R.menuFrame0 = frameN; R.menuT0 = T; }
     },
     idle(a, n) { T += n; },
     ack() { T += 7; return 0xFF; },
