@@ -122,7 +122,7 @@ LeapNext's own benchmarks (build in `out/build`, 2026-12-22), speed against the 
 
 **Measured (W3, 2026-12-23, bench and release build; nothing on the board).** `SPEED=8 node fpga/sim/board/buf_speed.mjs`, ten of LeapNext's benchmarks: 6.90-7.18x, hit rate 73.3-80.4%, 0 late lines, longest wait 14 ticks in these, refresh gap 1,166 (the model: 6.90-7.18x). Longest wait seen with a jammed port: 17 ticks. Release build: worst setup slack 1.55 ns, 0 setup and hold violations, logic 12,411, block RAM 39.
 
-**A limit of the trace benches at 8x:** where the bench takes a port byte or the interrupt from the JS rows, the rows are in step only as far as the waits are already in them, about one frame further for each of the three rounds. So at 8x (where free memory waits too) such a run is compared for 2 frames; longer runs read the keyboard in the HDL or check the program's own count.
+**A limit of the trace benches at 8x:** where the bench takes a port byte or the interrupt from the JS rows, the rows are in step only as far as the waits are already in them, about one frame further for each of the three rounds. So at 8x (where free memory waits too) such a run is compared for 2 frames; longer runs read the keyboard in the HDL or check the program's own count. The interrupt is not replayed from such rows either: replayed INT rows lost almost half of f10-wint's interrupts at 8x (FRAMES 162 of 299, with no wrong value), so the unit uses the machine's own interrupt and checks FRAMES (299 of 300 at 4x and 8x).
 
 ## 4. Cost (I)
 

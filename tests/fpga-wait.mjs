@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/w1/run/';
-const PARTS = ['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x'], part = process.argv[2];
+const PARTS = ['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x', 'doors-8x'], part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-wait.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -27,13 +27,13 @@ mkdirSync(RUN, { recursive: true });
 const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + part + '.b2'; writeFileSync(b2, pages);
 const leapImg = RUN + 'leap-' + part + '.b2'; { const a = Buffer.alloc(0x6000); readFileSync(ROOT + 'roms/leap-0.rom').copy(a, 0); readFileSync(ROOT + 'roms/leap-1.rom').copy(a, 0x4000); writeFileSync(leapImg, a); }
 
-const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); const h = /^BUF hits (\d+) stale (\d+)/m.exec(out); if (!h) throw new Error('the bench printed no BUF line'); return { hits: +h[1], stale: +h[2], n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
+const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); const h = /^BUF hits (\d+) stale (\d+)/m.exec(out); if (!h) throw new Error('the bench printed no BUF line'); return { hits: +h[1], stale: +h[2], n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], dcap: +(/DCAP (\d+)/.exec(out)?.[1] ?? -1), dext: +(/^DEXT max (\d+)/m.exec(out)?.[1] ?? -1), tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
 // W2 (MEMORY_WAIT_DESIGN.md 5): in every run, every byte the read buffer gives is the memory's (a planted fault's bench is judged by the caller)
 function staleCheck(tag, bench, fig) { if (fig.stale && !/plant_/.test(bench.exe)) fail(tag + ': ' + fig.stale + ' of ' + fig.hits + ' bytes from the read buffer are not the memory\'s'); }
 const hitText = (fig) => 'buffer hits ' + fig.hits + (fig.hits + fig.reads ? ' (' + (100 * fig.hits / (fig.hits + fig.reads)).toFixed(1) + '% of the reads above 1x)' : '') + ', stale ' + fig.stale;
 const readWaits = (f) => new Map(readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').map(Number)));
 // one scenario on a bench at speed n: the JS machine with the bench's waits added. ERRS: the check program's own count, at the end
-const REPLAY_INT = ['f10-wint', 'contend'];      // the request held longer than the HDL counts (or raised by the writer): its INT rows are replayed
+const REPLAY_INT = ['contend'];      // the request held longer than the HDL counts: its INT rows are replayed
 function fed(bench, sc, frames, n, tag, extra = []) {
   const name = sc + '@' + n, out = RUN + tag;
   const mapArgs = sc === 'boot-leap' ? ['--map', 3, '--bank2', leapImg] : ['--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1];
@@ -99,8 +99,9 @@ if (part.startsWith('core-')) {
   else {
     const { x, e, it } = dmad(b, part + '-wdmad');
     show('f10-wdmad at 8x (not compared)', x);
-    if (e || !it || !x.fig || x.fig.bad || x.fig.stale || x.fig.late) fail('f10-wdmad at 8x: ' + e + ' wrong values in ' + it + ' rounds');
-    else console.log('f10-wdmad at 8x: 0 wrong values in ' + it + ' rounds');
+    // review 4: a hold too long gives right bytes too, so it has its own limit: at most 3 ticks over the lab's
+    if (e || !it || !x.fig || x.fig.bad || x.fig.stale || x.fig.late || !(x.fig.dext >= 1 && x.fig.dext <= 3)) fail('f10-wdmad at 8x: ' + e + ' wrong values in ' + it + ' rounds, longest hold over the lab\'s ' + x.fig?.dext + ' ticks');
+    else console.log('f10-wdmad at 8x: 0 wrong values in ' + it + ' rounds, the hold at most ' + x.fig.dext + ' ticks over the lab\'s');
     const p = dmad(await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_8X_LASTBYTE' }), part + '-plant_8x_lastbyte');
     if (p.e > 0) console.log('planted PLANT_8X_LASTBYTE on f10-wdmad at 8x: found (' + p.e + ' wrong values)'); else fail('planted PLANT_8X_LASTBYTE was not found on f10-wdmad at 8x: ' + p.e + ' wrong values in ' + p.it + ' rounds');
   }
@@ -205,6 +206,19 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
     { const x = fed(await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_8X_WDEF,BENCH_JAM' }), 'f10-wcheck', 3, 8, 'plant_8x_wdef');
       const e = x.fig ? word(x.out, 0x9300) : 0, bad = x.fig ? x.fig.bad : 0;
       found('PLANT_8X_WDEF', 'a deferred write holding the CPU one tick late', !x.ok || e || bad ? (e ? 'the program counted ' + e + ' wrong values; ' : '') + (bad ? bad + ' wrong against the go clocks; ' : '') + x.text.split('\n')[0].slice(0, 120) : ''); }
+    // the request dropped late at the acknowledge (js-trace.mjs keeps it on the row of a one-tick acknowledge), and W2's two plants that a buffer hit hid: each beside the clean bench on the same scenario.
+    // The doors' scenario reads its own keyboard (--hdl-ports all): the JS rows are not in step with 30 frames of waits.
+    const clean = await buildBoardMachine({ ram: 'sdram' });
+    const counts = (x) => x.fig ? 'DCAP ' + x.fig.dcap + ', waits ' + x.fig.n + ' (longest ' + x.fig.max + '), late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap + ', ' + x.fig.bad + ' wrong against the go clocks, ' + x.fig.hits + ' buffer hits' : x.text.slice(0, 120);
+    for (const [pl, sc, frames, extra, what] of [['PLANT_8X_ACKLATE', 'int-mix', 2, [], 'the acknowledge drops the request a tick late'], ['PLANT_SPD_DCAP', 'gw-door:tape-C-var-hi', 30, ['--hdl-ports', 'all'], 'the doors take the stale SDRAM byte'], ['PLANT_SPD_SLOT1X', 'f10-miss', 2, [], 'refresh on the 1x slot at speed']]) {
+      const c = fed(clean, sc, frames, 8, pl.toLowerCase() + '-clean', extra);
+      console.log('clean ' + sc + ' at 8x: ' + c.text.split('\n')[0].slice(0, 100) + ' | ' + counts(c));
+      if (!c.ok || c.fig.late || c.fig.bad) fail('the clean bench on ' + sc + ' at 8x: ' + c.text.slice(0, 600));
+      const x = fed(await buildBoardMachine({ ram: 'sdram', plant: pl }), sc, frames, 8, pl.toLowerCase(), extra);
+      console.log(pl + ' on ' + sc + ' at 8x: ' + counts(x));
+      // a refresh on the 1x slot cannot give a wrong byte where the CPU waits for its memory: at 8x it shows only as a longer wait (every read of f10-miss on the clean bench waits 2 ticks)
+      found(pl, what, !x.ok ? (pl === 'PLANT_8X_ACKLATE' && !x.text.includes('kind int') ? '' : x.text.split('\n')[0].slice(0, 120)) : x.fig.late ? 'late_cnt ' + x.fig.late : x.fig.bad ? x.fig.bad + ' wrong against the go clocks' : pl === 'PLANT_SPD_SLOT1X' && c.fig.max === 2 && x.fig.max > 2 ? 'longest wait ' + x.fig.max + ' ticks, clean ' + c.fig.max : '');
+    }
     { const bench = await buildBoardMachine({ ram: 'sdram', scld2: true, plant: 'PLANT_8X_SCWAIT' }), d = differences(run(bench, 'join', 8, 'plant_8x_scwait'), reference('join'));
       found('PLANT_8X_SCWAIT', 'an SCLD 2 register answered at once not holding the CPU', d.join('; ').slice(0, 200)); }
   } else if (part === 'plants') {
@@ -246,22 +260,30 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
     if (bufHits < 10000) fail('the SCLD 2 runs at ' + n + 'x: only ' + bufHits + ' bytes from the read buffer');
   }
 }
+// review 3: the parts with no other run at 8x, each 2 frames against JS with the waits fed (the tape 4: it starts and stops). They read their ports in the HDL (--hdl-ports all).
+if (part === 'doors-8x') {
+  const b = await buildBoardMachine({ ram: 'sdram' });
+  for (const [sc, frames] of [['f10-beep', 2], ['f10-tape', 4], ['f10-tape-lo0', 4], ['f9-cmd', 2], ['f9-dma-int', 2], ['f9-dma-end', 2], ['f10-exrom', 2], ['f10-sweep', 2]]) must(sc + ' at 8x', fed(b, sc, frames, 8, 'door-' + sc, ['--hdl-ports', 'all']), {});
+}
 if (part === 'long' || part === 'long-8x') {
   const b = await buildBoardMachine({ ram: 'sdram' });
   const eight = part === 'long-8x';      // a part of its own: each round of the 300 frames at 8x takes about 20 minutes and 5 GB
   // A port the JS rows supply (even ports: the keyboard) and a replayed INT are read at JS's rows, which are only in step with the bench as far as its waits are in the rows: each round of fed() gets about one frame further.
   // Below 8x free memory gives no waits. At 8x every free read waits: the boot reads its own keyboard (--hdl-ports all), and f10-wint is compared for 2 frames and runs its 300 frames on its own count.
   for (const n of eight ? [8] : [2, 4]) must('boot with the Leap ROM at ' + n + 'x', fed(b, 'boot-leap', 20, n, 'leap-' + n, n < 8 ? [] : ['--hdl-ports', 'all']), { free: n < 8 });
-  if (!eight) must('f10-wint, 300 frames at 4x', fed(b, 'f10-wint', 300, 4, 'wint-4'), { free: true, errs: 0 });
+  // the machine's own interrupt: the ROM's frame counter is the number of frames less 1 (review 2: a replayed INT from rows without the waits lost almost half of them)
+  const frames = (tag, out, n) => { const got = word(out, 0x5C78); console.log(tag + ': FRAMES ' + got + ' after ' + n + ' frames'); if (got !== n - 1) fail(tag + ': FRAMES ' + got + ', wanted ' + (n - 1) + ': interrupts lost'); };
+  if (!eight) { const x = fed(b, 'f10-wint', 300, 4, 'wint-4'); must('f10-wint, 300 frames at 4x', x, { free: true, errs: 0 }); if (x.out) frames('f10-wint at 4x', x.out, 300); }
   else {
-    must('f10-wint, 2 frames at 8x', fed(b, 'f10-wint', 2, 8, 'wint-8'), { errs: 0 });
+    const x2 = fed(b, 'f10-wint', 2, 8, 'wint-8', ['--hdl-ports', 'all']); must('f10-wint, 2 frames at 8x', x2, { errs: 0 });
     const js = traceCached('f10-wint@8', 300, { stops: 'after', ticks: true }).prefix, out = RUN + 'wint-8-long';
-    const r = spawnSync(b.exe, [js, out, '--replay', 'int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--speed', '8'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const r = spawnSync(b.exe, [js, out, '--hdl-ports', 'all', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--speed', '8'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (r.status !== 0) fail('f10-wint, 300 frames at 8x: the bench exited ' + r.status + ': ' + (r.stdout + r.stderr).slice(-300));
     else {
       const f = figures(r.stdout), e = word(out, 0x9300), it = word(out, 0x9302); staleCheck('wint-8-long', b, f);
       console.log('f10-wint, 300 frames at 8x (not compared): ' + e + ' wrong values in ' + it + ' rounds, waits ' + f.n + ' (longest ' + f.max + '), ' + f.bad + ' wrong against the go clocks, late_cnt ' + f.late + ', gap_max ' + f.gap + ', ' + hitText(f));
       if (e || it < 1000 || !f.n || f.bad || f.late || f.gap >= 1757 || f.max > WAIT_MAX[8]) fail('f10-wint, 300 frames at 8x');
+      frames('f10-wint at 8x', out, 300);
     }
   }
 }

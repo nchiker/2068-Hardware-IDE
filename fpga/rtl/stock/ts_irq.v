@@ -17,6 +17,12 @@ module ts_irq (
 `endif
 );
   reg req, straddle; reg [7:0] cnt;                 // the ticks counted since the request rose (the 256th clears it); straddle: set when it rises, cleared by the next instruction's first fetch
+`ifdef PLANT_8X_ACKLATE
+  reg ackq = 1'b0; always @(posedge clk) if (tick) ackq <= !intack_n && ack_take;      // planted fault (bench only): the acknowledge drops the request one tick late
+  wire ack_drop = ackq;
+`else
+  wire ack_drop = !intack_n && ack_take;
+`endif
   wire set_point   = (ph == 3'd6) && (lt == 8'd223) && (line == 9'd261);
 `ifdef PLANT_SPD_IRQEND
   wire skip = pause && straddle;                       // planted fault (bench only): a paused tick end - 1 (cnt 0) is not counted either
@@ -31,7 +37,7 @@ module ts_irq (
     else if (tick) begin
       if (straddle_clr) straddle <= 1'b0;
       if (set_point) begin req <= !ff6; cnt <= 8'd0; straddle <= !ff6; end
-      else if (!intack_n && ack_take) req <= 1'b0;
+      else if (ack_drop) req <= 1'b0;
       `ifdef PLANT_SPD_IRQPH
       else if (req && !skip && ph == 3'd6) begin                       // planted fault (bench only): counting phase-6 events, not ticks
 `else

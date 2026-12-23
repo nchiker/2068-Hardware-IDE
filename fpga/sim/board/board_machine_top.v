@@ -30,6 +30,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
+  , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
 `ifdef SCLD2_SIM
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
@@ -237,6 +238,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
   assign mvf_late = mv_late; assign mvf_bad = mv_bad;
   assign mw_o = u_m.u_contend.stopping && u_m.u_contend.mstop;
+  assign dx_o = u_m.u_contend.stopping && u_m.u_contend.dext && u_m.u_contend.hs == 2'd2;
   // W1 (MEMORY_WAIT_DESIGN_REVIEW.md 5): each wait is compared with the value worked out from its job's go clock. A read posted above 1x, go at SDRAM clock g: rd_wait clears at the first machine edge after g+6 (4x: soon_tog) or
   // g+10 (2x: ram_r loads), and the take is at the machine edge after that at the earliest: take - g - 4 or 8 is at least 1 for every take, and at most 4 for a held one. A deferred write, the write before it gone at gp: it is posted
   // at the second machine edge after gp (post - gp in 5..8) and the CPU goes on at the edge after the post's. No take strobe may fall in a tick in which the CPU is held for the memory. (A hold that a contention or SCLD 2 stop shares
