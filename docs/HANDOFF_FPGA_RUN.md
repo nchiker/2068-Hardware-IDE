@@ -1,10 +1,14 @@
-# Handoff: the FPGA runbook run (updated 2026-12-22, evening)
+# Handoff: the FPGA runbook run (updated 2026-12-23, night)
 
 ## Read first (2026-12-22, evening)
 
 **The owner settled the speed and storage questions today.** Read CLAUDE.md "Settled for the FPGA", then `fpga/MEMORY_WAIT_DESIGN.md` (the brief for the next work). Do not bring those questions back.
 
-**Next work: W1, then W2, then W3** (the CPU may wait; the 128-byte buffer; 8x). Then F-185's order. No owner answer is needed to start.
+**W1 is done and committed (3a452e3, 2026-12-23).** With it: the 6 second countdown (F-191), LeapNext build `0be93adf9d31`, a test that a short reset keeps the SDRAM. Release build for the board: `out/fpga/build/ts_release/impl/pnr/ts_release.fs`, 0 violations, worst slack 2.2 ns.
+
+**Next: the board at 4x with LeapNext** (owner at the monitor; the release build takes LeapNext from the SD card only, the debug build also over the PC's serial line), **then W2, then W3** (the 128-byte buffer; 8x). Then F-185's order. No owner answer is needed to start W2. The one-tick margin of a DMA's last display byte after the hold (`fpga/W1_CODE_REVIEW.md`, fix 2) must be checked again for 8x.
+
+**Beside it:** the carrier board's own build (`fpga/PICO_BRIDGE.md`, carrier section), ready before the second week of January. The drawing commands (`docs/SCLD2_DRAWING_BRIEF.md`) start in the lab when the owner has answered its section 15.
 
 **Who does what**
 | Role | Model | Does |
