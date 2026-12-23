@@ -158,7 +158,7 @@ W0 P1 done; W0 P0 wall. The lab builds these same steps, so that the FPGA can be
    stop. Clear those bits in W, set them in P. In the row above and below (looked at first if new) set P where W is set under them, and that row's waiting bit. If growth
    reaches the word's left edge and the next dot left is open, set its P bit and mark "again". If marked, go over the row once from right to left.
 4. Go down over the **waiting** rows, then up, then down, until none waits. A row that does not wait costs no memory slot.
-5. **Paint**, cell rows from the top, cells left to right. M = P in the cell. With the colour rule: step 4 of 3.1, then the dots of M in ink
+5. **Paint**, cell rows from the top, cells left to right. M = P in the cell. **The maps are never cleared beforehand: they hold anything at power-on, and what the last FILL left.** A row that was never looked at (step 1) counts as empty in this step: the looked-at rows are one unbroken range, so its first and last row and a compare are enough; the charge does not change. With the colour rule: step 4 of 3.1, then the dots of M in ink
    (or paper), record = want. This one rule serves both seeds: when the seed was set, the dots of M were ink already, so only colours change. Without
    the rule: only the dots of M in the colour; the record becomes the command's **only if all 64 dots are painted**, as LeapNext's boxes give today.
 
@@ -172,7 +172,7 @@ small box, checkerboard, two combs, serpentine rows, spiral and random, each in 
   every cell is wholly old or wholly new, with the right record. Bit 7 goes to 0 after that cell.
 - **Answer** ($56, $57): byte 0 = **1 finished, 2 stopped**. Read it when bit 7 is 0; an earlier read waits, as all answers do.
 - **Do not start another command or write a parameter while FILL runs:** those writes wait, the Z80 stops, and frames are lost. Poll first.
-- $46 and $47 writes and DMA to video memory also wait for the end. A program that writes picture memory or records by hand during a FILL gets an
+- $46 and $47 writes, **writes of $4B to $4F** (so a letter, pixel or clear told during a FILL keeps its colours; a letter or pixel begun before the FILL is given up and drawn from stock memory), writes of $53, reads and writes of $55, a read of $57, a read of $5C on the board, and DMA to video memory also wait for the end. After any of them no stop can follow: **while a FILL runs, touch only $52, and stop first.** A program that writes picture memory or records by hand during a FILL gets an
   undefined picture. The watch's cells are drawn after the FILL.
 - A mode write, a reset: FILL ends; the picture may be part painted. NEW is software: stop first, then wait for bit 7.
 - **In the lab** the fill is worked out at once and its time charged, as for all commands. It keeps the old contents of painted cells with each cell's
@@ -363,6 +363,13 @@ first; the FPGA parts last, after RE; speed charged again from the engine's real
 | All of this brief | core/scld2.js | the same program; **not tried on a Pi 400** | engine program and 11.2; not designed further, not measured |
 
 A worst FILL is worked out in the lab in one go. On a Pi 400 that may show as a short stop of the emulator (U): part L2 measures its host time and part L5 lists it for the Pi check.
+
+### 11.7 Notes for part G3 (from the review after L2)
+- **Paint needs a place for part of P.** The lab reads a cell row of the maps and then paints. An engine would read 8 words, paint 4 cells, and go on: 256 bits held. 11.2 has no line for them yet. The sum of slots is the same; a stop may fall a few cells differently.
+- **The paint step needs P only** (M = P): W need not be read there. The lab charges it, as the figures of 5.5 do, so the estimate errs on the safe side.
+- **Rows never looked at are empty** (5.3 step 5): a first and a last looked-at row and a compare. Without it a FILL paints what an earlier one left.
+- **The register set and the window are fixed when the command starts:** $4A does not wait, and a FILL is long enough for a program to change it.
+- **$4B to $4F wait while a FILL runs** (SC10 of fpga/SCLD2_REST_PLAN.md says the same).
 
 ## 12. Tests and demo
 Node units in a new tests/scld2-draw.mjs; small pictures checked against a plain model written separately in the test, not against the device's own code.

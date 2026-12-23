@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createScld2, VID, COMMAND, STATUS, DRAW15, SLOT_RATE, LATCH_LINE, TICKS_PER_LINE, MODES } from '../core/scld2.js';
+import { createScld2, VID, COMMAND, STATUS, DRAW15, SLOT_RATE, PICTURE_BYTES, COLOUR_OP, LATCH_LINE, TICKS_PER_LINE, MODES } from '../core/scld2.js';
 import { MASTER_HZ, TICKS_PER_FRAME } from '../core/clock.js';
 import { checker } from './lib.mjs';
 
@@ -71,24 +71,26 @@ function modelOf(mode) {
 }
 const shade = (m, c, bright) => (bright && c < 8 ? c + 8 : c) & m.mask;
 // Load a model's picture and records into a chip (the picture straight into video memory, picture 0).
-function load(k, m) {
-  if (m.colours === 256) k.c.ram.set(m.dots);
-  else for (let i = 0; i < m.dots.length; i += 2) k.c.ram[i / 2] = (m.dots[i] << 4) | m.dots[i + 1];
+function load(k, m, p = 0) {
+  const base = p * PICTURE_BYTES;
+  if (m.colours === 256) k.c.ram.set(m.dots, base);
+  else for (let i = 0; i < m.dots.length; i += 2) k.c.ram[base + i / 2] = (m.dots[i] << 4) | m.dots[i + 1];
   k.w(VID.recordIndex, 0);
   for (const r of m.rec) { k.w(VID.recordData, r.ink); k.w(VID.recordData, r.paper); k.w(VID.recordData, r.flags); }
 }
-function dotsOf(k, m) {
-  if (m.colours === 256) return k.c.ram.slice(0, m.dots.length);
+function dotsOf(k, m, p = 0) {
+  const base = p * PICTURE_BYTES;
+  if (m.colours === 256) return k.c.ram.slice(base, base + m.dots.length);
   const out = new Uint8Array(m.dots.length);
-  for (let i = 0; i < out.length; i += 2) { out[i] = k.c.ram[i / 2] >> 4; out[i + 1] = k.c.ram[i / 2] & 15; }
+  for (let i = 0; i < out.length; i += 2) { out[i] = k.c.ram[base + i / 2] >> 4; out[i + 1] = k.c.ram[base + i / 2] & 15; }
   return out;
 }
-// '' or what differs.
-function compare(k, m) {
-  const got = dotsOf(k, m);
+// '' or what differs, in picture p.
+function compare(k, m, p = 0) {
+  const got = dotsOf(k, m, p);
   for (let i = 0; i < got.length; i++) if (got[i] !== m.dots[i]) return `dot ${i % m.width},${i / m.width | 0} is ${got[i]}, not ${m.dots[i]}`;
   for (let n = 0; n < m.rec.length; n++) {
-    const a = k.c.record(n), b = m.rec[n];
+    const a = k.c.record(n, p), b = m.rec[n];
     if (a.ink !== b.ink || a.paper !== b.paper || a.flags !== b.flags) return `record ${n} is ${a.ink},${a.paper},${a.flags}, not ${b.ink},${b.paper},${b.flags}`;
   }
   return '';
@@ -368,9 +370,10 @@ for (const [name, test, ...changes] of plantsL1) {
 
 // ---- L2: FILL (command 12) --------------------------------------------------------------------------------------------
 const FILL_SEED = (k, x, y, p15) => { k.words(0, [x, y]); k.params(15, [p15]); };
-// Brief 5.2 and 5.3 step 5 as a plain flood fill: neighbours left, right, up, down; covered cells are walls.
-function modelFill(m, sx, sy, p15, inks) {
-  if (sx < 0 || sy < 0 || sx >= m.width || sy >= m.height || m.covered.has(cellOf(m, sx, sy))) return 0;
+// Brief 5.2 and 5.3 step 5 as a plain flood fill: neighbours left, right, up, down; covered cells are walls. The painted cells, in painting order, each a
+// function that paints it in the model.
+function modelFillCells(m, sx, sy, p15, inks) {
+  if (sx < 0 || sy < 0 || sx >= m.width || sy >= m.height || m.covered.has(cellOf(m, sx, sy))) return [];
   const byColour = (p15 & DRAW15.ruleB) !== 0, seedColour = m.dots[sy * m.width + sx];
   const isSet = (i) => m.dots[i] !== m.rec[cellOf(m, i % m.width, i / m.width | 0)].paper;
   const seedSet = isSet(sy * m.width + sx);
@@ -387,28 +390,116 @@ function modelFill(m, sx, sy, p15, inks) {
     }
   }
   const flags = inks.flags & 12, want = { ink: shade(m, inks.ink, flags & 4), paper: shade(m, inks.paper, flags & 4), flags };
-  const colour = p15 & 1 ? want.paper : want.ink, rule = (p15 & 2) !== 0;
-  let cells = 0;
+  const colour = p15 & 1 ? want.paper : want.ink, rule = (p15 & 2) !== 0, out = [];
   for (let cell = 0; cell < m.rec.length; cell++) {
-    const all = cellDots(m, cell), dots = all.filter((i) => reached[i]);
+    const dots = cellDots(m, cell).filter((i) => reached[i]);
     if (!dots.length) continue;
-    cells++;
-    if (rule) take(m, cell, want);
-    for (const i of dots) m.dots[i] = colour;
-    if (rule || dots.length === 64) m.rec[cell] = { ...want };
+    out.push(() => {
+      if (rule) take(m, cell, want);
+      for (const i of dots) m.dots[i] = colour;
+      if (rule || dots.length === 64) m.rec[cell] = { ...want };
+    });
   }
-  return cells;
+  return out;
+}
+function modelFill(m, sx, sy, p15, inks) {
+  const cells = modelFillCells(m, sx, sy, p15, inks);
+  for (const paint of cells) paint();
+  return cells.length;
+}
+// The memory slots of brief 5.3 and 5.5, counted by a second working of the method on a byte a dot (before the model paints): every 32-dot word of W or P
+// read or written 2 slots, a row looked at its picture words and its words of both maps, a painted cell row its eight rows of both maps, a painted cell 64 or 32.
+function modelSlots(m, sx, sy, p15) {
+  if (sx < 0 || sy < 0 || sx >= m.width || sy >= m.height || m.covered.has(cellOf(m, sx, sy))) return 0;
+  const { width, height } = m, words = width / 32, bits = m.colours === 256 ? 8 : 4;
+  const byColour = (p15 & DRAW15.ruleB) !== 0, seedColour = m.dots[sy * width + sx], setAt = (x, y) => m.dots[y * width + x] !== m.rec[cellOf(m, x, y)].paper;
+  const seedSet = setAt(sx, sy);
+  const rows = new Map(), waiting = new Set(), used = new Set();
+  let slots = 0;
+  const look = (y) => {
+    if (rows.has(y)) return rows.get(y);
+    slots += width * bits / 16 + words * 4;
+    const open = new Uint8Array(width);
+    for (let x = 0; x < width; x++) open[x] = !m.covered.has(cellOf(m, x, y)) && (byColour ? m.dots[y * width + x] === seedColour : setAt(x, y) === seedSet) ? 1 : 0;
+    const row = { open, got: new Uint8Array(width) };
+    rows.set(y, row);
+    return row;
+  };
+  const any = (a, from) => { for (let x = from; x < from + 32; x++) if (a[x]) return true; return false; };
+  // carried: 0, or the column (first or last of the word) a dot comes in at, as the column plus 1.
+  const word = (y, i, carried, state) => {
+    const { open, got } = rows.get(y), from = i * 32;
+    slots += 2;
+    if (!any(got, from) && !carried) return [];
+    slots += 2;
+    const grown = new Uint8Array(32), stack = [];
+    for (let x = from; x < from + 32; x++) if (open[x] && (got[x] || carried === x + 1)) stack.push(x);
+    while (stack.length) {
+      const x = stack.pop();
+      if (grown[x - from]) continue;
+      grown[x - from] = 1;
+      for (const n of [x - 1, x + 1]) if (n >= from && n < from + 32 && open[n] && !grown[n - from]) stack.push(n);
+    }
+    const list = [];
+    for (let k = 0; k < 32; k++) if (grown[k]) list.push(from + k);
+    if (!list.length) return list;
+    for (const x of list) { open[x] = 0; got[x] = 1; }
+    slots += 4;
+    for (const v of [y - 1, y + 1]) {
+      if (v < 0 || v >= height) continue;
+      const beside = look(v);
+      slots += 4;
+      const fresh = list.filter((x) => beside.open[x] && !beside.got[x]);
+      if (!fresh.length) continue;
+      for (const x of fresh) beside.got[x] = 1;
+      slots += 2;
+      waiting.add(v);
+    }
+    if (grown[0] && i > 0) {
+      slots += 2;
+      if (open[from - 1]) { if (!got[from - 1]) { got[from - 1] = 1; slots += 4; } state.again = true; }
+    }
+    return list;
+  };
+  const spread = (y) => {
+    waiting.delete(y); used.add(y);
+    const state = { again: false };
+    let carried = 0;
+    for (let i = 0; i < words; i++) carried = word(y, i, carried, state).includes(i * 32 + 31) && i + 1 < words ? (i + 1) * 32 + 1 : 0;
+    if (!state.again) return;
+    carried = 0;
+    for (let i = words - 1; i >= 0; i--) carried = word(y, i, carried, state).includes(i * 32) && i > 0 ? i * 32 : 0;
+  };
+  look(sy).got[sx] = 1;
+  waiting.add(sy);
+  for (let down = true; waiting.size; down = !down) for (let y = down ? 0 : height - 1; y >= 0 && y < height; y += down ? 1 : -1) if (waiting.has(y)) spread(y);
+  const lines = [...used], first = Math.min(...lines) >> 3, last = Math.max(...lines) >> 3;
+  slots += (last - first + 1) * 8 * words * 4;
+  const painted = new Set();
+  for (const [y, { got }] of rows) for (let x = 0; x < width; x++) if (got[x]) painted.add(cellOf(m, x, y));
+  return slots + painted.size * (m.colours === 256 ? 64 : 32);
 }
 const answerOf = (k) => { k.w(VID.aindex, 0); return k.r(VID.adata); };
+// Video memory, the maps among it, holds anything at power-on; and it holds what an earlier FILL left.
+const JUNK = (() => { const bytes = new Uint8Array(64 * 8192); let s = 12345; for (let i = 0; i < bytes.length; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; bytes[i] = s >>> 16; } return bytes; })();
+function soil(k, m, earlier) {
+  k.c.ram.set(JUNK);
+  if (!earlier) return;
+  k.c.ram.fill(0, 0, m.width * m.height * (m.colours === 256 ? 2 : 1) / 2);
+  FILL_SEED(k, 0, 0, DRAW15.ruleB);
+  k.run(COMMAND.fill);
+  k.c.freeAt(k.bus.ticks);
+}
 
 // A random picture with walls: blocks and speckle of two or three colours, records random, windows open in places.
-function fillScene(create, mode, run) {
+function fillScene(create, mode, run, earlier) {
   seed = run * 131 + mode * 7 + 3;
   const m = modelOf(mode), k = chipOf(create);
   k.w(VID.mode, mode);
   const colours = [7, 1, 2].slice(0, 2 + (run & 1)), density = [3, 8, 20][run % 3];
   for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) m.dots[y * m.width + x] = random(density) === 0 ? colours[1] : colours[(run & 2) && ((x >> 4) + (y >> 4)) % 3 === 0 ? colours.length - 1 : 0];
   for (const r of m.rec) { r.ink = pick([1, 2, 4]); r.paper = pick([7, 7, 7, 1]); r.flags = pick([0, 4, 8]); }
+  soil(k, m, earlier);
   load(k, m);
   const regset = (run >> 2) & 1, n = run % 4 === 3 ? 3 : 0;
   k.w(VID.regset, regset);
@@ -433,14 +524,16 @@ function fillScene(create, mode, run) {
   return { m, k, x, y, p15, inks };
 }
 function fills(create) {
-  for (let mode = 1; mode <= 6; mode++) for (let run = 0; run < (mode < 3 ? 24 : mode < 5 ? 16 : 8); run++) {
-    const { m, k, x, y, p15, inks } = fillScene(create, mode, run);
+  for (let mode = 1; mode <= 6; mode++) for (let run = 0; run < (mode < 3 ? 24 : mode < 5 ? 16 : 8); run++) for (const earlier of [false, true]) {
+    const { m, k, x, y, p15, inks } = fillScene(create, mode, run, earlier);
     FILL_SEED(k, x, y, p15);
-    k.run(COMMAND.fill);
+    const slots = k.slots(COMMAND.fill), expected = modelSlots(m, x, y, p15);
     modelFill(m, x, y, p15, inks);
+    const said = `mode ${mode}, run ${run}${earlier ? ' after an earlier FILL' : ''}, seed ${x},${y}, 15=${p15}`;
     const wrong = compare(k, m);
-    if (wrong) return `mode ${mode}, run ${run}, seed ${x},${y}, 15=${p15}: ${wrong}`;
-    if (answerOf(k) !== 1) return `mode ${mode}, run ${run}: the answer is ${answerOf(k)}, not 1 (finished)`;
+    if (wrong) return `${said}: ${wrong}`;
+    if (!slotsOk(slots, expected)) return `${said}: ${slots.toFixed(1)} slots, the model counts ${expected}`;
+    if (answerOf(k) !== 1) return `${said}: the answer is ${answerOf(k)}, not 1 (finished)`;
   }
   return '';
 }
@@ -465,7 +558,7 @@ const PICTURES = {
   checkerboard: () => (x, y) => (x + y) & 1,
   comb: (w, h) => (x, y) => (x & 1) === 0 || y === h - 1,
   'snake of columns': (w, h) => (x, y) => (x & 1) === 0 || y === (x & 2 ? 0 : h - 1),
-  'snake of rows': (w) => (x, y) => (y & 1) === 0 || x === (y & 2 ? w - 1 : 0),
+  'snake of rows': (w) => (x, y) => (y & 1) === 0 || x === (y & 2 ? 0 : w - 1),
   zigzag: (w, h) => (x, y) => {
     const band = y >> 2, r = y & 3, q = x & 3;
     if (r === 3) return band < (h >> 2) - 1 && x === (band & 1 ? 0 : w - 1);
@@ -480,6 +573,7 @@ function pictureCase(create, mode, name) {
   k.w(VID.mode, mode);
   const open = PICTURES[name](m.width, m.height);
   for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) m.dots[y * m.width + x] = open(x, y) ? 0 : 7;
+  soil(k, m, false);
   load(k, m);
   k.window(0, [2, 5, 4], 6);
   const [sx, sy] = (SEEDS[name] ?? (() => [0, 0]))(m.width, m.height);
@@ -492,14 +586,14 @@ function pictures(create, names = Object.keys(PICTURES), modes = [2, 6]) {
   for (const mode of modes) for (const name of names) {
     const { m, k, sx, sy, inks } = pictureCase(create, mode, name);
     FILL_SEED(k, sx, sy, DRAW15.rule | DRAW15.ruleB);
-    const slots = k.slots(COMMAND.fill);
+    const slots = k.slots(COMMAND.fill), expected = modelSlots(m, sx, sy, DRAW15.rule | DRAW15.ruleB);
     modelFill(m, sx, sy, DRAW15.rule | DRAW15.ruleB, inks);
     const wrong = compare(k, m);
     if (wrong) return `${name}, mode ${mode}: ${wrong}`;
+    if (!slotsOk(slots, expected)) return `${name}, mode ${mode}: ${Math.round(slots)} slots, the model counts ${expected}`;
     if (!SLOTS_55[name]) continue;
     const want = SLOTS_55[name][mode === 2 ? 0 : 1];
-    // The designer's figures; the paint's map rows are counted by whole cell rows here, so a few slots either way.
-    if (Math.abs(slots - want) > Math.max(600, want / 200)) return `${name}, mode ${mode}: ${Math.round(slots)} slots, the brief says ${want}`;
+    if (!slotsOk(slots, want)) return `${name}, mode ${mode}: ${Math.round(slots)} slots, the brief says ${want}`;
   }
   return '';
 }
@@ -526,6 +620,7 @@ function stopCase(create) {
   k.w(VID.mode, 4);
   const m = modelOf(4);
   for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) m.dots[y * m.width + x] = x % 40 === 20 && y > 40 ? 1 : 7;   // a few walls
+  soil(k, m, false);
   load(k, m);
   k.window(0, [2, 5, 0], 6);
   FILL_SEED(k, 1, 1, DRAW15.rule);
@@ -605,6 +700,14 @@ function others(create) {
   const during = watched.c.ram[0];
   watched.bus.ticks = 1e9; watched.stub.follower.frame();
   if (during === 1 || watched.c.ram[0] !== 1) return `watched cell during the FILL ${during}, after it ${watched.c.ram[0]}`;
+  // A stop after a watched write and a frame: the FILL's cells are put back, and the watched cell is drawn at the next frame.
+  const cut = chipOf(create);
+  cut.w(VID.mode, 2); cut.w(VID.link, 1); cut.window(0, [2, 5, 0], 6);
+  const blank = cut.c.ram.slice(0, 256 * 192);
+  FILL_SEED(cut, 100, 100, DRAW15.rule | DRAW15.ruleB); cut.run(COMMAND.fill);
+  cut.stub.ram[0x4000] = 0xFF; cut.stub.ram[0x5800] = 0x39; cut.stub.follower.write(0x4000, 0xFF); cut.stub.follower.frame();
+  cut.bus.ticks = 100; cut.w(VID.command, COMMAND.stop); cut.stub.follower.frame();
+  for (let i = 0; i < blank.length; i++) { const x = i % 256, y = i >> 8; if (cut.c.ram[i] !== (x < 8 && y === 0 ? 1 : x < 8 && y < 8 ? 7 : blank[i])) return `stop after a watched write: dot ${x},${y} is ${cut.c.ram[i]}`; }
   return '';
 }
 { const wrong = others(createScld2); check('FILL: polling $52 does not wait; a waiting register, the DMA and a mode write end it; a watched write is drawn after it', wrong === '', wrong); }
@@ -649,8 +752,186 @@ async function pollFrames(create) {
   check(`a program that only polls $52 while the worst FILL runs counts its interrupts: ${frames} frames (467 ms of 60 a second is 28)`, frames >= 27 && frames <= 29);
 }
 
+// The reviewer's case (mode 2): FILL the screen, CLEAR, draw a frame 20 x 20, FILL inside it. Only the inside changes, and the maps of the first FILL are not painted.
+function twoFills(create) {
+  for (const mode of [2, 4, 6]) {
+    const m = modelOf(mode), k = chipOf(create);
+    k.w(VID.mode, mode); soil(k, m, false); k.window(0, [2, 5, 0], 6);
+    load(k, m);
+    FILL_SEED(k, 0, 0, DRAW15.rule | DRAW15.ruleB); k.run(COMMAND.fill);
+    modelFill(m, 0, 0, DRAW15.rule | DRAW15.ruleB, { ink: 2, paper: 5, flags: 0 });
+    k.run(COMMAND.clear);
+    const box = { left: 0, top: 0, width: m.width, height: m.height, clipped: true }, inks = { ink: 2, paper: 5, flags: 0 };
+    modelBox(m, box, 0, 0, m.width, m.height, 1, inks);
+    for (const r of m.rec.keys()) m.rec[r] = { ink: 2, paper: 5, flags: 0 };
+    k.words(0, [100, 80, 20, 20]); k.params(15, [18]); k.run(COMMAND.box);
+    modelBox(m, box, 100, 80, 20, 20, 18, inks);
+    FILL_SEED(k, 110, 90, DRAW15.rule); k.run(COMMAND.fill);
+    modelFill(m, 110, 90, DRAW15.rule, inks);
+    const wrong = compare(k, m);
+    if (wrong) return `mode ${mode}: ${wrong}`;
+  }
+  return '';
+}
+{ const wrong = twoFills(createScld2); check('FILL after an earlier FILL (fill the screen, clear, frame 20 x 20, fill inside) paints the inside only, modes 2, 4, 6', wrong === '', wrong); }
+
+// One chip, a random sequence: both pictures ($47), boxes (every parameter 15, sizes up to past 32,767), points, lines, FILL (some stopped), windows partly off the
+// picture, the stock view moved (modes 1, 2), both register sets, video memory full of junk to start with. After every step both pictures and records against the model.
+function sequence(create, seeds = 48) {
+  for (let n = 0; n < seeds; n++) {
+    seed = n * 7919 + 11;
+    const mode = [1, 2, 3, 4, 1, 2, 5, 6][n % 8], k = chipOf(create), steps = mode < 5 ? 14 : 6;
+    k.w(VID.mode, mode);
+    k.c.ram.set(JUNK);
+    const colours = PALE, pictures = [0, 1].map(() => modelOf(mode)), { cols, rows, width, height } = pictures[0];
+    // The stock view (window 0 in modes 1 and 2): moving it clears the drawn picture's records, so first.
+    const view = mode < 3 && random(3) === 0 ? [random(8), random(6)] : [0, 0];
+    k.w(VID.viewLeft, view[0]); k.w(VID.viewTop, view[1]);
+    for (const p of [0, 1]) { k.w(0x47, p); scramble(pictures[p], colours.slice(0, 2 + random(6))); load(k, pictures[p], p); }
+    const windows = [0, 1, 2, 3].map((w) => [w === 0 ? 0 : random(cols), w === 0 ? 0 : random(rows), w === 0 ? cols : 1 + random(20), w === 0 ? rows : 1 + random(14), 0, 0, pick(colours), pick(colours), random(16)]);
+    windows.forEach((w, at) => k.window(at, w));
+    const covered = new Set();
+    for (const w of windows.slice(2)) for (let r = w[1]; r < Math.min(rows, w[1] + w[3]); r++) for (let c = w[0]; c < Math.min(cols, w[0] + w[2]); c++) covered.add(r * cols + c);
+    for (const m of pictures) m.covered = covered;
+    const kept = k.c.ram.slice(48 * 8192, 56 * 8192), fonts = k.c.ram.slice(62 * 8192);
+    const rom = { 26: 1, 27: 7, 28: 0, 29: 2, 30: 6, 31: 0 };
+    let drawn = 1;
+    for (let step = 0; step < steps; step++) {
+      if (random(5) === 0) drawn ^= 1;
+      k.w(0x47, drawn);
+      const m = pictures[drawn], regset = random(2), at = random(4), w = windows[at];
+      k.w(VID.regset, regset);
+      for (const i of Object.keys(rom)) rom[i] = i === '28' ? random(64) : i === '31' ? pick([0, 4, 8, 12]) : pick(colours);
+      k.params(26, [26, 27, 28, 29, 30, 31].map((i) => rom[i]));
+      k.w(VID.window, at);
+      const basic = regset === 1 && at === 0 && mode >= 3;
+      const clears = basic ? { ink: rom[29], paper: rom[30], flags: rom[31] } : { ink: w[6], paper: w[7], flags: w[8] };
+      const draws = basic ? { ink: rom[26], paper: rom[27], flags: rom[28] } : { ink: w[6], paper: w[7], flags: w[8] & 15 };
+      const box = at === 0 ? (mode < 3 ? { left: view[0] * 8, top: view[1] * 8, width: width - view[0] * 8, height: height - view[1] * 8, clipped: true } : { left: 0, top: 0, width, height, clipped: true })
+        : { left: w[0] * 8, top: w[1] * 8, width: Math.max(0, Math.min(w[2], cols - w[0])) * 8, height: Math.max(0, Math.min(w[3], rows - w[1])) * 8, clipped: false };
+      const what = pick(['box', 'box', 'box', 'point', 'line', 'fill', 'fill']), near = (size) => random(size + 30) - 15;
+      let said = what;
+      if (what === 'box') {
+        const x = near(box.width), y = near(box.height), p15 = random(32);
+        const size = (most) => pick([0, 1, 2, 8, 16, random(90), most + 20, 32767, 40000, 65535, 65533]), w2 = size(width), h2 = size(height);
+        k.words(0, [x, y, w2, h2]); k.params(15, [p15]); k.run(COMMAND.box);
+        said = `box ${x},${y} ${w2}x${h2} 15=${p15}`;
+        const signed = (v) => (v > 32767 ? v - 65536 : v);
+        if (((p15 >> 2) & 3) !== 3) {
+          // The plain box (0, 1 in bits 0-4) gives records only for whole cells: x, y, width, height all multiples of 8.
+          if (!(p15 & 30)) {
+            const flags = clears.flags & 12, want = { ink: shade(m, clears.ink, flags & 4), paper: shade(m, clears.paper, flags & 4), flags };
+            const before = m.rec.map((r) => ({ ...r }));
+            modelBox(m, box, x, y, signed(w2), signed(h2), p15, clears);
+            m.rec = before;
+            if (!((x | y | signed(w2) | signed(h2)) & 7)) {
+              for (let cy = Math.max(0, y >> 3); cy < Math.min(box.height >> 3, (y + signed(h2)) >> 3); cy++) for (let cx = Math.max(0, x >> 3); cx < Math.min(box.width >> 3, (x + signed(w2)) >> 3); cx++) {
+                const cell = cellOf(m, box.left + cx * 8, box.top + cy * 8);
+                if (!(box.clipped && covered.has(cell))) m.rec[cell] = { ...want };
+              }
+            }
+          } else modelBox(m, box, x, y, signed(w2), signed(h2), p15, clears);
+        }
+      } else if (what === 'fill') {
+        const x = random(8) ? random(width) : near(width), y = random(8) ? random(height) : near(height), p15 = pick([0, 1, 2, 3, 32, 34, 33]);
+        k.bus.ticks = Math.max(k.bus.ticks, k.c.freeAt(k.bus.ticks));
+        const from = k.bus.ticks;
+        FILL_SEED(k, x, y, p15); k.run(COMMAND.fill);
+        const cells = modelFillCells(m, x, y, p15, clears);
+        said = `FILL ${x},${y} 15=${p15}`;
+        if (random(2)) {                                    // stopped somewhere
+          let low = from, high = from + 3e7;
+          while (low < high) { const middle = Math.floor((low + high) / 2); if (k.c.read(VID.command, middle) & STATUS.busy) low = middle + 1; else high = middle; }
+          k.bus.ticks = from + pick([0, 1, random(low - from + 1), Math.max(0, low - from - random(2000)), low - from]);
+          const late = k.bus.ticks >= low;
+          k.w(VID.command, COMMAND.stop);
+          said += ` stopped at ${k.bus.ticks - from} of ${low - from}`;
+          if (answerOf(k) !== (late ? 1 : 2)) return `seed ${n}, step ${step}, ${said}: answer ${answerOf(k)}`;
+          // Cells are painted in turn until the picture is the chip's (none, some or all).
+          let done = 0;
+          while (compare(k, m, drawn) && done < cells.length) cells[done++]();
+          if (late && done < cells.length) while (done < cells.length) cells[done++]();
+        } else for (const paint of cells) paint();
+      } else {
+        const x = near(box.width), y = near(box.height), p15 = random(32), rule = (p15 & 2) !== 0;
+        k.words(0, [x, y]); k.params(15, [p15]);
+        if (what === 'point') {
+          k.run(COMMAND.point);
+          modelPoint(m, box, x, y, draws.ink, draws.paper, draws.flags, rule, box.height);
+          said = `point ${x},${y} 15=${p15}`;
+        } else {
+          const tx = near(box.width), ty = near(box.height), area = pick([0, 0, 8, box.height >> 1, 5000]);
+          k.words(8, [tx, ty]); k.words(12, [area]); k.params(14, [0]); k.run(COMMAND.line);
+          for (const [px, py] of linePoints(x, y, tx, ty)) modelPoint(m, box, px, py, draws.ink, draws.paper, draws.flags, rule, area && area < box.height ? area : box.height);
+          said = `line ${x},${y} to ${tx},${ty} area ${area} 15=${p15}`;
+        }
+      }
+      for (const p of [0, 1]) {
+        const wrong = compare(k, pictures[p], p);
+        if (wrong) return `seed ${n}, mode ${mode}, view ${view}, window ${at}, set ${regset}, step ${step} on picture ${drawn}, ${said}: picture ${p} ${wrong}`;
+      }
+    }
+    for (let i = 0; i < kept.length; i++) if (k.c.ram[48 * 8192 + i] !== kept[i]) return `seed ${n}: the shapes changed`;
+    for (let i = 0; i < fonts.length; i++) if (k.c.ram[62 * 8192 + i] !== fonts[i]) return `seed ${n}: banks 62-63 changed`;
+  }
+  return '';
+}
+{ const wrong = sequence(createScld2); check('random sequences on one chip of boxes, points, lines and FILL (some stopped), both pictures, moved stock view, windows partly off, sizes past 32,767, junk in video memory', wrong === '', wrong); }
+
+// Writes of $4B-$4F wait while a FILL runs: a letter, a pixel and a clear told then keep their colours. A letter begun before the FILL is given up and drawn
+// afterwards from stock memory, whole.
+function told(create) {
+  const chip = () => {
+    const k = chipOf(create);
+    k.w(VID.mode, 2); k.w(VID.link, 1);
+    k.c.bankShown(true);
+    k.w(VID.regset, 1); k.params(26, [200, 77, 0, 200, 77, 0]);
+    k.window(0, [2, 5, 0], 6); k.w(VID.window, 0);
+    return k;
+  };
+  const stockWrite = (k, addr, value) => { k.stub.ram[addr] = value; k.stub.follower.write(addr, value); };
+  const rowAddr = (cell, y) => 0x4000 + (((cell >> 5) & 0x18) << 8) + (y << 8) + ((cell >> 5) & 7) * 32 + (cell & 31);
+  const cell = 40, shape = [0xFF, 0x81, 0x81, 0x81, 0x81, 0x81, 0x81, 0xFF];
+  const startFill = (k) => { k.w(VID.regset, 0); FILL_SEED(k, 250, 190, DRAW15.rule | DRAW15.ruleB); k.run(COMMAND.fill); k.w(VID.regset, 1); };
+  const picture = (k) => k.c.ram.slice(0, 256 * 40).join(), at = (k) => Array.from({ length: 64 }, (_, i) => k.c.ram[(1 * 8 + (i >> 3)) * 256 + 8 * 8 + (i & 7)]);
+  const letter = (k) => { for (let y = 0; y < 8; y++) stockWrite(k, rowAddr(cell, y), shape[y]); stockWrite(k, 0x5800 + cell, 0x38); };
+  const cases = {
+    letter: (k) => { k.w(VID.coming, 0); letter(k); },
+    pixel: (k) => { k.w(VID.pixel, 0x10); stockWrite(k, rowAddr(cell, 3), 0x10); stockWrite(k, 0x5800 + cell, 0x38); },
+    clear: (k) => { k.w(VID.colourOp, COLOUR_OP.fillOn); stockWrite(k, 0x5800 + cell, 0x38); },
+  };
+  for (const [name, run] of Object.entries(cases)) {
+    const plain = chip(), busy = chip();
+    startFill(plain); plain.bus.ticks = plain.c.freeAt(0);
+    run(plain);
+    startFill(busy);
+    run(busy);
+    plain.c.bankShown(false); busy.c.bankShown(false);
+    if (picture(busy) !== picture(plain)) return `a ${name} told while a FILL runs is not as told after it`;
+    if (name === 'letter' && at(busy)[0] !== 200) return 'the letter told during a FILL lost its colour';
+  }
+  // Begun before the FILL: the rows during it are only marked; drawn afterwards from stock memory, whole.
+  const k = chip();
+  k.w(VID.coming, 0);
+  for (let y = 0; y < 4; y++) stockWrite(k, rowAddr(cell, y), shape[y]);
+  startFill(k);
+  for (let y = 4; y < 8; y++) stockWrite(k, rowAddr(cell, y), shape[y]);
+  k.bus.ticks = 1e9;
+  stockWrite(k, 0x5800 + cell, 0x38);
+  k.c.bankShown(false);
+  // Stock's colour byte $38: ink 0 on paper 7, every row of the shape.
+  const got = at(k).join(), want = shape.flatMap((row) => Array.from({ length: 8 }, (_, x) => (row & (0x80 >> x) ? 0 : 7))).join();
+  if (got !== want) return `a letter cut by a FILL is not whole: ${got}`;
+  return '';
+}
+{ const wrong = told(createScld2); check('a letter, a pixel and a clear told while a FILL runs wait and keep their colours; a letter cut by a FILL is drawn whole from stock memory', wrong === '', wrong); }
+
 // ---- L2: planted faults ----------------------------------------------------------------------------------------------
 const plantsL2 = [
+  ['rows not looked at painted from the old map', twoFills, ['const byte = lookedAt[cy * 8 + dy] ? ram[pMap + (cy * 8 + dy) * stride + cx] : 0;', 'const byte = ram[pMap + (cy * 8 + dy) * stride + cx];']],
+  ['the same, found by the random sequences', sequence, ['const byte = lookedAt[cy * 8 + dy] ? ram[pMap + (cy * 8 + dy) * stride + cx] : 0;', 'const byte = ram[pMap + (cy * 8 + dy) * stride + cx];']],
+  ['$4B-$4F do not wait for a FILL', told, ['if (r >= VID.coming && r <= VID.colourOp && filling()) waitFree(tick);', '']],
+  ['a letter begun before a FILL goes on after it', told, ['if (filling()) { coming = null; pixel = null; mark(', 'if (filling()) { mark(']],
   ['no pass from right to left', fills, ['if (!again.again) return;', 'return;']],
   ['stops after the second sweep', (create) => pictures(create, ['zigzag', 'spiral'], [2]), ['for (let down = true, any = true; any; down = !down) {', 'for (let down = true, any = true, sweeps = 0; any && sweeps < 2; down = !down, sweeps++) {']],
   ['the waiting bits not used', (create) => pictures(create, ['zigzag'], [6]), ['if (waiting[y]) spreadRow(y);', 'if (waiting[y]) spreadRow(y); else countGfx(words * 2);']],

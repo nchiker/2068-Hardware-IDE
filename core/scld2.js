@@ -466,7 +466,9 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   const follower = {
     write(addr, value) {
       if (link & LINK.hold) return;                          // machine code's hold: not drawn at all
-      if (filling()) { mark(addr < ATTRS ? cellOf(addr) : addr - ATTRS); return; }   // nothing is told into a picture a FILL works on
+      // Nothing is told into a picture a FILL works on: a write is only marked, drawn afterwards. (Writes of $4B-$4F wait
+      // for the end, so a letter, pixel or clear told comes after it; one begun before it is given up.)
+      if (filling()) { coming = null; pixel = null; mark(addr < ATTRS ? cellOf(addr) : addr - ATTRS); return; }
       // Part of a letter coming: its pixel rows are held like any write; its colour byte draws it (nothing to hold).
       if (coming && bankIn && takeLetter(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
       if (pixel && bankIn && takePixel(addr, value)) { if (addr < ATTRS) mark(cellOf(addr)); return; }
@@ -983,14 +985,16 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       any = false; top = height; bottom = -1;
       for (let y = 0; y < height; y++) if (waiting[y]) { any = true; if (y < top) top = y; bottom = y; }
     }
-    // Paint: cell rows from the top, cells left to right. M, the dots of P in the cell.
+    // Paint: cell rows from the top, cells left to right. M, the dots of P in the cell. The maps are never cleared
+    // beforehand (at power-on, or after an earlier FILL, they hold anything): a row never looked at counts as empty. The
+    // looked-at rows are one unbroken range, so an engine needs its first and last row and a compare.
     for (let cy = lowest >> 3; cy <= highest >> 3; cy++) {
       countGfx(8 * words * 4);                              // the maps' eight rows read
       for (let cx = 0; cx < cols; cx++) {
         const mask = [];
         let any = 0, all = 255;
         for (let dy = 0; dy < 8; dy++) {
-          const byte = ram[pMap + (cy * 8 + dy) * stride + cx];
+          const byte = lookedAt[cy * 8 + dy] ? ram[pMap + (cy * 8 + dy) * stride + cx] : 0;
           mask.push(byte); any |= byte; all &= byte;
         }
         if (!any) continue;
@@ -1364,6 +1368,8 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       return r === VID.banks ? VIDEO_BANKS : 0;
     },
     write(r, value, tick = 0) {
+      // While a FILL runs a write of $4B-$4F (what the screen bank tells) waits for its end, as a parameter does.
+      if (r >= VID.coming && r <= VID.colourOp && filling()) waitFree(tick);
       if (r === VID.mode) { device.setMode(value, tick); note(`mode ${mode}`); }
       else if (r === VID.entry) { entry = value; part = 0; }
       else if (r === VID.colour) {
