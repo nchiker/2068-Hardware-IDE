@@ -29,6 +29,7 @@ Owner, 2026-12-22: every change or improvement to the SCLD 2 or to the machine i
 Separate sessions, three meeting points (after W1 at 4x, the storage design, after W3 at 8x) and the rules for them: `docs/HANDOFF_FPGA_RUN.md`, "Two sessions, one board".
 
 ## Messages sent
+- 2026-12-23, night, from LeapNext: its step 10 `PLAY` (design stage) will play music on the **second** sound chip, so that `SOUND` and `BEEP` keep the first. The lab has that chip; the board gets it in step F11 (after storage, F-185), so `PLAY` is silent on the board until then.
 - 2026-12-23, night: W1 committed (rows 1, 2, 3, 8) and row 10 sent. **LeapNext's ROM for the board session: commit `83e6c24`, build `0be93adf9d31`** (step 9b); to compare with: `82021a2`, build `9023037d0653`.
 - 2026-12-22, 21:50: entry 9 sent, with questions on `FILL`'s rules and on LeapNext's other software drawing and copying.
 - 2026-12-22, evening: the storage brief was reviewed by Opus and corrected. New for LeapNext: after a card was taken out, **every** open handle fails with error 6, also one open for reading; a PC folder inside `FILES` is not listed and its name gives error 3. ABORT during CLOSE leaves the handle open with error 9, as in the lab.
