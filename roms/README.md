@@ -50,7 +50,7 @@ holding no Timex code. The stock ROM files are never changed.
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
 copied unchanged from its `out/build/`. LeapNext build id `8d3694378e2e` (`out/build/build.json`, date 2026-12-23; LeapNext commit
-`719b28d`, step 10, by LeapNext's word; not confirmed by a rebuild). The previous one to compare with on the board: LeapNext `83e6c24`,
+`719b28d`, step 10; a rebuild from that commit gave the same bytes). The previous one to compare with on the board: LeapNext `83e6c24`,
 build `0be93adf9d31` (step 9b; a rebuild gave the same bytes). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
