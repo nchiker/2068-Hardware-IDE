@@ -38,7 +38,7 @@ Rules for these features (**Claude's proposal** for carrying that out; not yet a
 2. Page 3: the three shapes fill at once by eye; the snake changes between blue and green without the picture or sound stalling; after SPACE a red fill is stopped half way (red above, the old colour below) and a line says so.
 3. Pages 2 and 5: the box flips and the rings come and go steadily.
 4. Page 6: the four numbers, and whether the emulator keeps real speed while they are measured (note them beside the PC's: at 1x in Node on the PC: boxes 4,079, fills 555, letters 47,552, circles 3,374 a second of the machine's time; a slower computer shows the same numbers, only later).
-5. The worst FILL the tests know (a snake of columns, 512 x 384) is worked out in one go: 45 to 110 ms of host time in Node on the PC; on the Pi it may be a short stop of the picture or sound. Page 3's snake is near that shape.
+5. The worst FILL the tests know (a snake of columns, 512 x 384) is worked out in one go: 30 to 110 ms of host time in Node on the PC, by how busy it is; on the Pi it may be a short stop of the picture or sound. Page 3's snake is near that shape.
 
 **Rule (owner, 2026-11-30): every feature must work on a Pi 400; top speeds are optional there** and may need an
 FPGA or a faster computer. Where "top speed" begins is not set: measure with `app/speed.html` on a real Pi 400.
