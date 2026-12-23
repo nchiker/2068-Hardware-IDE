@@ -18,7 +18,7 @@ module tape_top #(parameter SDRAM=0, DIV=245, PAUSE=3524472, INIT_WAIT=22500)(
     wire rq = bt_en ? bt_req : tt_req, rw = bt_en ? bt_we : tt_we; wire [20:0] ra = bt_en ? bt_addr : tt_addr; wire [7:0] rwd = bt_en ? bt_wdata : tt_wdata;
     wire [31:0] cnt_rd, cnt_wr, cnt_ref, nref, max_gap; wire [15:0] gap_max, late_cnt, viol_mask; wire inited; wire [7:0] ram_q;
     wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire dbg_rd_load, dbg_slot, dbg_slot_lost; wire td; wire [7:0] tq;
-    sdram_top #(INIT_WAIT, 640) sdt(.clk_sd(clk_sd), .clk_mach(clk_mach), .clk_pix(clk_pix), .rst_sd_n(pu == 4'hF), .mrst(mrst), .ph(ph), .ext_addr(17'd0), .ext_rd(1'b0), .ext_wr(1'b0), .ext_wdata(8'd0), .ram_q(ram_q), .rd_sd(1'b0), .rd_b2(1'b0), .w2_wr(1'b0), .w2_addr(21'd0), .w2_data(8'd0),
+    sdram_top #(INIT_WAIT, 640) sdt(.clk_sd(clk_sd), .clk_mach(clk_mach), .clk_pix(clk_pix), .rst_sd_n(pu == 4'hF), .mrst(mrst), .ph(ph), .ext_addr(23'd0), .ext_rd(1'b0), .ext_wr(1'b0), .ext_wdata(8'd0), .ram_q(ram_q), .rd_sd(1'b0), .rd_b2(1'b0), .w2_wr(1'b0), .w2_addr(21'd0), .w2_data(8'd0),
       .t_req(rq), .t_we(rw), .t_addr(ra), .t_wdata(rwd), .t_done(td), .t_q(tq), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
       .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm),
       .fault_en(1'b0), .fault_addr(32'd0), .fault_mask(32'd0), .viol(viol), .viol_mask(viol_mask), .nref(nref), .max_gap(max_gap), .inited(inited));

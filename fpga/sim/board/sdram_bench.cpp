@@ -12,6 +12,8 @@
 // --bank2 (F7): the ROM reads of the traffic become reads of bank 2 (rd_sd, rd_b2: a CPU read of {6'b0, ext_addr[14:0]}) and a fifth cycle type writes bank 2 through w2_wr; the bench keeps a reference of the first 32K of bank 2.
 // --dma N (F9 part 3): N bursts of the DMA's word jobs (16 to 600 T-states each, the CPU model quiet: the DMA uses only the CPU's two slots, a word read at phase 0 and a word write at phase 6 of every T-state, the read left out in a T-state where slot_want is high),
 //   banks 0 (the CPU's own RAM, so the reference array is shared) and 3, random words in a 1,024-word window, every one of the 16 byte masks; every word read is compared with the reference; the CPU traffic between the bursts must see LATE 0.
+// --keep N: (nothing else runs) a pattern of N bytes each in HOME RAM, video memory, four 8K pages' worth of added memory and bank 2 is written, the machine is held in reset for --mrst-len T-states with the memory
+//   untouched by the bench, and every byte is read back through the port: a reset must keep the SDRAM. Offsets 0 to N/2 - 1 of each region are sequential, the rest spread.
 // --cluster P: P percent of the accesses fall in one 256-byte window (64 words, all four byte lanes of each), to find lane errors.
 // Prints key=value lines. Exit 1 if any byte was wrong or the second user read wrong, or if the model reported a violation.
 #include "Vtop.h"
@@ -29,10 +31,61 @@
 static uint64_t rs;
 static uint32_t rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (uint32_t)(rs >> 11); }
 
+// --keep: the SDRAM's contents across a machine reset.
+static int keep_run(Vtop* m, TwoClock<Vtop>& c, long n, long mrst_len) {
+  struct Cell { int region; uint32_t ea; uint8_t val; };                // region: 0 HOME RAM, 1 video, 2 added, 3 bank 2
+  static const char* NAMES[4] = {"home", "video", "added", "bank2"};
+  static const uint32_t ADDED_PAGE[4] = {0x000000, 0x010000, 0x100000, 0x1FE000};   // 8K pages at the bottom, low, middle and top of the 2 MB
+  std::vector<Cell> cells; std::unordered_map<uint32_t, bool> used;
+  for (int r = 0; r < 4; r++) for (long i = 0; i < n; i++) {
+    uint32_t ea, key;
+    do {
+      bool seq = i < n / 2; uint32_t x = rnd();
+      if (r == 0) ea = 0x010000 | (seq ? (uint32_t)i : (x & 0x7FFF));
+      else if (r == 1) ea = 0x400000 | (seq ? (uint32_t)i : (x & 0x7FFFF));
+      else if (r == 2) ea = 0x600000 | (ADDED_PAGE[i & 3] + (seq ? (uint32_t)i : (x & 0x1FFF)));
+      else ea = seq ? (uint32_t)i : (x & 0x7FFF);
+      key = ea | (r == 3 ? 0x800000u : 0);
+    } while (used.count(key));
+    used[key] = true; cells.push_back({r, ea, (uint8_t)(1 + rnd() % 255)});          // never 0: a cleared byte shows
+  }
+  unsigned ph = 7; long t = 0, step = 0, at = 0, wrong = 0, wrong_in[4] = {0, 0, 0, 0}, first = -1; long ref_before = 0, ref_after = 0, chk = -1;
+  bool started = false, run = false; int state = 0;                      // 0 write, 1 settle, 2 reset, 3 settle, 4 read
+  while (c.sd_clocks < 400000000L) {
+    long mach_before = c.mach_clocks; c.step_sd();
+    if (!run && c.sd_clocks == 20) { m->rst_sd_n = 1; run = true; }
+    if (c.mach_clocks == mach_before) continue;
+    ph = (ph + 1) & 7; m->ph = ph; m->ext_rd = 0; m->ext_wr = 0; m->w2_wr = 0;
+    if (!started && m->ready_m) { started = true; m->mrst = 0; }
+    if (!started) continue;
+    if (ph == 0) t++;
+    if (ph == 6 && chk >= 0) {
+      const Cell& k = cells[chk];
+      if (m->ram_q != k.val) { wrong++; wrong_in[k.region]++; if (first < 0) first = chk; if (wrong < 4) printf("keep: %s at %06x gave %02x want %02x\n", NAMES[k.region], k.ea, m->ram_q, k.val); }
+      chk = -1;
+    }
+    bool slot = (t & 3) == 0;                                            // one access every 4 T-states
+    if (state == 0 && ph == 6 && slot) {
+      const Cell& k = cells[at];
+      if (k.region == 3) { m->w2_addr = k.ea; m->w2_data = k.val; m->w2_wr = 1; } else { m->ext_addr = k.ea; m->ext_wdata = k.val; m->ext_wr = 1; }
+      if (++at == (long)cells.size()) { state = 1; step = t + 16; }
+    } else if (state == 1 && ph == 0 && t >= step) { state = 2; step = t + mrst_len; ref_before = m->cnt_ref; m->mrst = 1; }
+    else if (state == 2 && ph == 0 && t >= step) { state = 3; step = t + 16; ref_after = m->cnt_ref; m->mrst = 0; }
+    else if (state == 3 && ph == 0 && t >= step) { state = 4; at = 0; }
+    if (state == 4 && ph == 0 && slot) {
+      if (at == (long)cells.size()) break;
+      const Cell& k = cells[at]; m->ext_addr = k.ea; m->rd_sd = 1; m->rd_b2 = k.region == 3; m->ext_rd = 1; chk = at++;
+    }
+  }
+  printf("keep_cells=%zu\nkeep_read=%ld\nkeep_wrong=%ld\nkeep_wrong_home=%ld\nkeep_wrong_video=%ld\nkeep_wrong_added=%ld\nkeep_wrong_bank2=%ld\n", cells.size(), at, wrong, wrong_in[0], wrong_in[1], wrong_in[2], wrong_in[3]);
+  printf("reset_refreshes=%ld\nviol=%u\nmodel_max_gap=%u\n", ref_after - ref_before, m->viol, m->max_gap);
+  return (wrong || at != (long)cells.size() || m->viol) ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   if (argc < 4) { printf("usage: sdram_bench TSTATES SEED MACH_EDGE [options]\n"); return 2; }
   long tstates = atol(argv[1]); rs = 0x9E3779B97F4A7C15ull ^ (uint64_t)atol(argv[2]) * 0x2545F4914F6CDD1Dull; unsigned mach_edge = atoi(argv[3]);
-  long dma_n = 0, second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50; bool bank2 = false, dma_noskip = false;
+  long keep_n = 0, dma_n = 0, second_n = 0, plant = -1, mrst_at = -1, mrst_len = 0, lanes_n = 0; int cluster = 50; bool bank2 = false, dma_noskip = false;
   for (int i = 4; i < argc; i++) {
     if (!strcmp(argv[i], "--second") && i + 1 < argc) second_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--plant") && i + 1 < argc) plant = strtol(argv[++i], 0, 0);
@@ -40,6 +93,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--mrst-len") && i + 1 < argc) mrst_len = atol(argv[++i]);
     else if (!strcmp(argv[i], "--lanes") && i + 1 < argc) lanes_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--bank2")) bank2 = true;
+    else if (!strcmp(argv[i], "--keep") && i + 1 < argc) keep_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--dma") && i + 1 < argc) dma_n = atol(argv[++i]);
     else if (!strcmp(argv[i], "--dma-noskip")) dma_noskip = true;          // planted fault: the DMA ignores slot_want
     else if (!strcmp(argv[i], "--cluster") && i + 1 < argc) cluster = atoi(argv[++i]);
@@ -53,6 +107,7 @@ int main(int argc, char** argv) {
   Vtop* m = new Vtop; TwoClock<Vtop> c(m, mach_edge, 0);
   m->rst_sd_n = 0; m->mrst = 1; m->ph = 7; m->ext_addr = 0; m->ext_rd = 0; m->ext_wr = 0; m->ext_wdata = 0; m->t_req = 0; m->t_we = 0; m->t_addr = 0; m->t_wdata = 0; m->gap_clr = 0; m->rd_sd = 0; m->rd_b2 = 0; m->d_rd = 0; m->d_wr = 0; m->d_bank = 0; m->d_addr = 0; m->d_wword = 0; m->d_wmask = 0; m->w2_wr = 0; m->w2_addr = 0; m->w2_data = 0;
   m->eval();
+  if (keep_n) return keep_run(m, c, keep_n, mrst_len);
   std::vector<uint8_t> ref(32768, 0), refb2(32768, 0); long reads_b2 = 0, writes_b2 = 0; bool want_w2 = false;
   std::vector<uint8_t> ref_dummy; std::unordered_map<uint32_t, uint8_t> ref2;
   // power-up log: the first commands after the reset is released

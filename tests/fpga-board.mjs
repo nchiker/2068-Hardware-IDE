@@ -208,7 +208,8 @@ if (part === 'gen') {
 if (part === 'sdram') {
   if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   const tb = Date.now();
-  const b = await buildBoardBench({ name: 'sdram', top: 'sdram_top', files: ['fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'], cpp: 'fpga/sim/board/sdram_bench.cpp' });
+  const SDRAM_FILES = ['fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
+  const b = await buildBoardBench({ name: 'sdram', top: 'sdram_top', files: SDRAM_FILES, cpp: 'fpga/sim/board/sdram_bench.cpp' });
   console.log('sdram bench ' + (b.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
   const t1 = Date.now();
   const bench = (args) => { const r = spawnSync(b.exe, args.map(String), { cwd: ROOT, encoding: 'utf8' }); const o = {}; for (const l of r.stdout.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) o[m[1]] = m[2]; } return { status: r.status, out: r.stdout, o }; };
@@ -265,6 +266,19 @@ if (part === 'sdram') {
       console.log('power-up: ' + [0, 1, 2, 3].map(first).join(', ') + '; no command (only NOP) before 22,500 clocks');
     }
   }
+  // A short reset keeps the SDRAM (promised to LeapNext and the storage work): S1's machine reset holds mrst for 1 ms (ts_board_rst HOLD = 27,000 crystal clocks = 3,528 T-states); it does not touch rst_sd_n, so the chip is
+  // not started again and refresh goes on. What the design does clear at that reset is not memory contents: a CPU read or deferred write under way is dropped (above 1x only), the SCLD 2's colour records in block RAM, the
+  // mapper's and other registers. The ROM that then runs clears RAM of its own accord (stock and LeapNext at cold start): that is software, not this test.
+  { const keep = (exe) => { const r = spawnSync(exe, ['1', '9', '1', '--keep', '256', '--mrst-len', '3528'], { cwd: ROOT, encoding: 'utf8' }); const o = {}; for (const l of r.stdout.split('\n')) { const m = /^(\w+)=(.*)$/.exec(l); if (m) o[m[1]] = m[2]; } return { status: r.status, out: r.stdout, o }; };
+    const r = keep(b.exe);
+    if (r.status !== 0 || n(r, 'keep_wrong') !== 0 || n(r, 'keep_read') !== 1024 || n(r, 'viol') !== 0) fail('reset keeps memory: exit ' + r.status + ', ' + r.o.keep_wrong + ' of ' + r.o.keep_read + ' bytes wrong, violations ' + r.o.viol + '\n' + r.out.slice(0, 600));
+    if (!(n(r, 'reset_refreshes') >= 30)) fail('reset keeps memory: only ' + r.o.reset_refreshes + ' refreshes during the 1 ms reset');
+    if (n(r, 'model_max_gap') >= 1757) fail('reset keeps memory: refresh gap ' + r.o.model_max_gap);
+    console.log('reset keeps memory: ' + r.o.keep_read + ' bytes (256 each in HOME RAM, video memory, added memory in 4 pages, bank 2) unchanged after a 1 ms machine reset, ' + r.o.reset_refreshes + ' refreshes during it');
+    const bad = await buildBoardBench({ name: 'sdram-rstwipe', top: 'sdram_top', files: SDRAM_FILES, cpp: 'fpga/sim/board/sdram_bench.cpp', defines: ['PLANT_RSTWIPE'] });
+    const p = keep(bad.exe);
+    if (p.status !== 1 || !(n(p, 'keep_wrong_home') > 0 && n(p, 'keep_wrong_video') > 0 && n(p, 'keep_wrong_added') > 0)) fail('planted wipe at reset: exit ' + p.status + ', wrong HOME ' + p.o.keep_wrong_home + ' video ' + p.o.keep_wrong_video + ' added ' + p.o.keep_wrong_added);
+    else console.log('planted: zeros written during the reset are found (' + p.o.keep_wrong_home + ' HOME, ' + p.o.keep_wrong_video + ' video, ' + p.o.keep_wrong_added + ' added bytes wrong, exit 1, as expected)'); }
   // F7 (F-62): bank-2 reads (a ROM region from bank 2 through rd_sd and rd_b2) and bank-2 writes (w2_wr) in the same traffic, at two machine edges; the byte of every read in rd_q at the same clock, LATE 0, the refresh gap under 1,757
   for (const e of [0, 2]) {
     const r = bench([T, 30 + e, e, '--second', SECOND, '--bank2']), tag = 'bank 2, edge ' + e + ': ';
