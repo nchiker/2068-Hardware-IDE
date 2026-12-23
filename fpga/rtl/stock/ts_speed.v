@@ -5,7 +5,7 @@
 // A change TO 1x rounds the tick up to a multiple of 8 (JS setDiv): a T-state that starts at 1x after a T-state that was not 1x lasts 8 + ((8 - ph) mod 8) ticks (al = 1), ending on a phase-7 tick; a change up waits for nothing.
 // Outputs: c_first (the T-state's first tick), c_take (the tick that replaces phase 6: ctr = 1), c_last (the tick that replaces phase 7: ctr = 0; the CPU's clock enable unless a stop holds it). A stop (ts_contend) keeps
 // ctr at 0: the next T-state begins in the tick after the clock enable `ce` is given. With the ceiling at 1x every T-state starts at phase 0: c_first, c_take, c_last are exactly phases 0, 6, 7 (the 1x equivalence).
-// The 8x code (e = 3, L = 1) is decoded under TOP = 3 only (F-108): c_take = c_first = c_last.
+// The 8x code (e = 3, L = 1) is decoded under TOP = 3 only (F-108): c_take = c_first = c_last (W3: the board's top is 3; every user of the three strobes holds in one tick: fpga/MEMORY_WAIT_DESIGN.md 3.6).
 // FPGA: 12 flops (setting 2, eff 2, slow 1, ctr 4, al 1, tape 1, first 1), a 2-bit minimum, a 4-bit decrement, five address-range compares. Not measured: fpga/figures/budget-by-module.md.
 module ts_speed #(parameter TOP = 2, SC_TOP = 3)(     // SC_TOP (W1, 3.4): the top speed code while an SCLD 2 mode 1-6 is on (3: no cap). For finding faults, not a fallback to ship
   input  clk, input tick, input rst,

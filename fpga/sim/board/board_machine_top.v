@@ -2,7 +2,7 @@
 // SDRAM through ts_sdram_port and fpga/sim/sd_model.v, or, with RAM_BRAM, in block RAM), on two clocks (clk = clk_mach, clk_sd = 4 x clk, edges together). Ports as fpga/sim/machine/machine_top.v plus clk_sd.
 // The RAM backdoor (mbd_*) reads and writes the model's array in the lane order of F-45 (RAM offset o: word o[14:2], byte lane o[1:0]; backdoor by hierarchical reference), or the block RAM.
 // mrst: the bench holds the machine still for long stretches (dbg_hold while it preloads, with dbg_cen_in low), where the real machine has none: those stretches are slots for the refresh, as a machine reset is.
-module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3)(
+module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3)(
   input  clk, input clk_sd, input tick, input rst,
   input  [39:0] keys_n, input ear, input tape, input [7:0] joy0_n, input [7:0] joy1_n, output [9:0] ay_mix,
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c, output frame_start, output speaker, output mic,
@@ -30,6 +30,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
+  , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
 `ifdef SCLD2_SIM
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
@@ -237,6 +238,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
   assign mvf_late = mv_late; assign mvf_bad = mv_bad;
   assign mw_o = u_m.u_contend.stopping && u_m.u_contend.mstop;
+  assign dx_o = u_m.u_contend.stopping && u_m.u_contend.dext && u_m.u_contend.hs == 2'd2;
   // W1 (MEMORY_WAIT_DESIGN_REVIEW.md 5): each wait is compared with the value worked out from its job's go clock. A read posted above 1x, go at SDRAM clock g: rd_wait clears at the first machine edge after g+6 (4x: soon_tog) or
   // g+10 (2x: ram_r loads), and the take is at the machine edge after that at the earliest: take - g - 4 or 8 is at least 1 for every take, and at most 4 for a held one. A deferred write, the write before it gone at gp: it is posted
   // at the second machine edge after gp (post - gp in 5..8) and the CPU goes on at the edge after the post's. No take strobe may fall in a tick in which the CPU is held for the memory. (A hold that a contention or SCLD 2 stop shares
@@ -279,7 +281,7 @@ module board_machine_top #(parameter TOP = 2, BOOT_F0="out/fpga/boot/boot0.hex",
         wk_pend <= 1'b0; wkr <= wkr + 32'd1; if (wk_wait) wkh <= wkh + 32'd1;
         if (g_rd <= rd_at || wk_over < 1 || (wk_wait && !wk_other && wk_over > 4)) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: read posted at %0d, go %0d, taken %0d, held %0d, 4x %0d", rd_at, g_rd, sdn, wk_wait, wk_f4); end
       end
-      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0 && !mem.port.hit) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff == 2'd2; rd_at <= sdn; end
+      if (mem.port.ext_rd && mem.port.rd_sd && mem.port.eff != 2'd0 && !mem.port.hit) begin wk_pend <= 1'b1; wk_wait <= 1'b0; wk_other <= 1'b0; wk_f4 <= mem.port.eff >= 2'd2; rd_at <= sdn; end
       // writes
       if (mem.port.post && mem.port.wdef) begin post_at <= sdn; wk_def <= 1'b1; wkw <= wkw + 32'd1; if (sdn - g_wr < 5 || sdn - g_wr > 8) begin wkb <= wkb + 32'd1; if (wkb < 32'd8) $display("WCHK: deferred write posted at %0d, the write before it went at %0d", sdn, g_wr); end end
       if (wk_def && u_m.u_contend.tick && u_m.u_contend.cen) begin

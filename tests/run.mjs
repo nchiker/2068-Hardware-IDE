@@ -385,7 +385,7 @@ const TESTS = {
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
   'fpga-board-top': test([...BOARD_HDL, ...SCLD_RTL], ['top'], 'fpga-board'),
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): the CPU wait, the order of memory users above 1x, the SCLD 2 modes at 2x and 4x
-  ...Object.fromEntries(['core-2x', 'core-4x', 'jam-2x', 'jam-4x', 'plants', 'scld-2x', 'scld-4x', 'free', 'long'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part === 'long' ? stepEnd(t) : t]; })),
+  ...Object.fromEntries(['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x', 'doors-8x'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part.startsWith('long') ? stepEnd(t) : t]; })),
   // W2: the read buffer at the port (directed cases, random traffic, planted faults); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-buf-' + part, test(['tests/fpga-buf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/buf_top.v', 'fpga/sim/board/buf_bench.cpp', 'fpga/sim/board/buf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-buf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),

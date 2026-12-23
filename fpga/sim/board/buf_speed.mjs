@@ -2,7 +2,7 @@
 // accesses of the 4x run are recorded, and the port's bench (buf_bench.cpp, replay) plays them on ts_sdram_port and the SDRAM model, with the display's words of the video mode, and counts the CPU's waits.
 // speed = the 1x run's ticks / (the 4x run's ticks + the waits). Beside it the model's figure (fpga/model/memwait.mjs, 4x with 32 lines) for the same program.
 // Not in it: the T80 itself, the drawing engine's and the DMA's jobs, so flushes. Reads the LeapNext project (LEAPNEXT, default beside this one), writes only under out/.
-//   node fpga/sim/board/buf_speed.mjs              NAMES=int-for,float-arith for some of them (an environment variable: the model's file reads its own arguments)
+//   SPEED=8 node fpga/sim/board/buf_speed.mjs      NAMES=int-for,float-arith for some of them (an environment variable: the model's file reads its own arguments)
 "use strict";
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { buildBufBench } from './buf_build.mjs';
 import { runOne } from '../../model/memwait.mjs';
 
 const ROOT = join(import.meta.dirname, '../../../'), OUT = ROOT + 'out/w2/speed/', LN = process.env.LEAPNEXT || join(ROOT, '../LeapNext');
+const SPEED = Number(process.env.SPEED || 4);      // 4 or 8 (W3)
 const M = await import(LN + '/tools/machine.mjs'), B = await import(LN + '/tests/t5/bench.mjs');
 const rd = (n) => new Uint8Array(readFileSync(LN + '/out/build/' + n));
 const img = { home: rd('leapnext-0.rom'), ex: rd('leapnext-1.rom'), banks: rd('leapnext-banks.bin') };
@@ -18,7 +19,7 @@ const SY = M.syms(LN + '/out/build/home.sym'), S = (n) => { const v = SY.get(n);
 const prog = (id) => JSON.parse(readFileSync(LN + '/tests/t5/programs/' + id + '.json', 'utf8'));
 
 function record(id) {
-  const m = M.fullMachine({ home: img.home, ex: img.ex, banks: img.banks, speed: 4 });
+  const m = M.fullMachine({ home: img.home, ex: img.ex, banks: img.banks, speed: SPEED });
   const words = []; let on = false, prevEnd = 0;
   const blocks = new Map();                                           // 8K pieces of memory other than the stock RAM and video memory: a place in SDRAM bank 3
   const hook = () => {
@@ -52,11 +53,11 @@ mkdirSync(OUT, { recursive: true });
 const names = (process.env.NAMES || 'int-for,int-goto,float-arith,float-step,str-concat,str-slice,arr-num,arr-str,proc-call,proc-fib').split(',');
 const exe = await buildBufBench('');
 for (const id of names) {
-  const base = runOne(id, 1, null), lab = runOne(id, 4, null), model = runOne(id, 4, { burst: 1, lines: 32 });
-  const b = spawnSync(exe, ['replay', record(id)], { encoding: 'utf8', maxBuffer: 1 << 24 });
+  const base = runOne(id, 1, null), lab = runOne(id, SPEED, null), model = runOne(id, SPEED, { burst: 1, lines: 32 });
+  const b = spawnSync(exe, ['replay', record(id), String(Math.log2(SPEED))], { encoding: 'utf8', maxBuffer: 1 << 24 });
   const x = /^REPLAY ticks (\d+) sdreads (\d+) hits (\d+) readwait (\d+) writewait (\d+) max (\d+) late (\d+) gap (\d+)/m.exec(b.stdout);
   if (b.status !== 0 || !x) throw new Error(id + ': the bench: ' + (b.stdout + b.stderr).slice(-300));
   const [, , sd, hits, rw, ww, max, late, gap] = x.map(Number);
-  console.log(id.padEnd(12) + ' lab 4x ' + (base.run / lab.run).toFixed(2) + ' | model ' + (base.run / model.run).toFixed(2) + ' hit ' + (100 * model.s.hits / model.s.sd).toFixed(1) + '% | RTL port ' + (base.run / (lab.run + rw + ww)).toFixed(2) +
+  console.log(id.padEnd(12) + ' lab ' + SPEED + 'x ' + (base.run / lab.run).toFixed(2) + ' | model ' + (base.run / model.run).toFixed(2) + ' hit ' + (100 * model.s.hits / model.s.sd).toFixed(1) + '% | RTL port ' + (base.run / (lab.run + rw + ww)).toFixed(2) +
     ' hit ' + (100 * hits / sd).toFixed(1) + '% (' + sd + ' reads, waits ' + rw + ' read + ' + ww + ' write ticks, longest ' + max + ', late lines ' + late + ', refresh gap ' + gap + ')');
 }

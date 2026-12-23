@@ -19,7 +19,7 @@ if (part === 'fit') {
   const { machine, BOARD_SPEEDS } = await import('./fpga-f10-fit.mjs');
   const { machine: f9 } = await import('./fpga-f9-fit.mjs');
   const { SELECT_PORT, DATA_PORT } = await import('../core/hwregs.js');
-  const CODE = { 1: 0, 2: 1, 4: 2 };
+  const CODE = { 1: 0, 2: 1, 4: 2, 8: 3 };
   // composition: the same devices in the same order as the F9 fit, the speed the only difference
   const names = (m) => m.bus.devices.map((d) => d.name).join(', ');
   for (const ceil of BOARD_SPEEDS) {
@@ -32,7 +32,7 @@ if (part === 'fit') {
     set(0x09, 1); if (get(0x09) !== CODE[ceil]) fail('ceiling ' + ceil + ': a write to $09 changed it');
     console.log('ceiling ' + ceil + 'x: $09 ' + CODE[ceil] + ', $08 starts there, writes 0-3 and 200 clamp to the ceiling, Reset and the tape as the register part says');
   }
-  { let bad = 0; try { machine('classic-f10', { speed: 8 }); bad = 1; } catch { /* refused: 8x is not built (F-94) */ } if (bad) fail('the fit accepts 8x'); }
+  { let bad = 0; try { machine('classic-f10', { speed: 16 }); bad = 1; } catch { /* refused: no such speed */ } if (bad) fail('the fit accepts 16x'); }
   // Classic with no register part runs at the ceiling (JS: a machine without the register ports)
   { const m = machine('classic-speed', { speed: 4 }); if (m.bus.clockDiv !== 2) fail('classic-speed at 4x has clockDiv ' + m.bus.clockDiv); else console.log('classic-speed: no register part, the CPU at the ceiling (clockDiv 2 at 4x)'); }
 }

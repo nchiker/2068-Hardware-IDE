@@ -247,7 +247,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   cb.ack = () => {
     const t0 = bus.ticks; stops.fill(0, 0, 16); cycle = F.C_ACK; callRow = 0; pos = 0; rowsInCall = 0; callDin = 0xFF;
     const pc = st.pc;
-    const ackLen = v2 ? bus.clockDiv : F.TICKS_PER_ROW; if (after && intUntil > t0 + ackLen) intUntil = t0 + ackLen;      // F-29: the request ends at the acknowledge's first row (inclusive; version 2: its first T-state)
+    const ackLen = v2 ? Math.max(bus.clockDiv, 2) : F.TICKS_PER_ROW; if (after && intUntil > t0 + ackLen) intUntil = t0 + ackLen;      // F-29: the request ends at the acknowledge's first row (inclusive; version 2: its first T-state; at 8x that is one tick, whose row still shows the line as T80 takes it: W3)
     const v = orig.ack(); if (v2) for (let i = 0; i < 7; i++) tlen[i] = bus.clockDiv; shapeAck(pc, emit); check('ack', '', t0); return v;
   };
 

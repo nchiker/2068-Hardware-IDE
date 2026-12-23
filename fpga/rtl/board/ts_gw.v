@@ -3,7 +3,7 @@
 // Ports by the low address byte (JS hwregs.js, command-hw.js). Writes come on io_wr (one tick, phase 6 of R3). A read answers through gw_sel / gw_q (combinational on io_addr; the $34 byte is the one captured at the start
 // of the I/O read, q34, because T80 takes the byte at the edge that ends R3 and the index steps at phase 6: the review's B1).
 // The store: byte 0 is the register s0 (the doors read and change it), bytes 1-255 are one block RAM (ts_gw_store). Cleared at machine reset and at the start-up door: s0 and the registers at once, the block RAM by a
-// counter writing 0 to addresses 1-255 (255 clocks, 32 T-states; stock's code after $0D31 makes no $2F access in that time: the bench asserts it).
+// counter writing 0 to addresses 1-255 (255 clocks: 32 T-states at 1x, 255 at 8x, where a $34 write in that time is lost; stock's code after $0D31 makes no $2F access in that time: the bench asserts it at 1x).
 // From the doors: enter_ev (combinational, in the row of the fetch that opens a door: the same-fetch rule, 2.4), enter_which, enter_b3 (bank 3, else 0), leave_err (ERROR_READ with a door open), forget (start-up), stale_ev.
 // To the memory decoder: ov_on, ov_open, cmd_eff (page 8 + cmd_eff is the bank-2 page; ts_top adds 8), all effective for the current row.
 // FPGA: about 70 flops, two 8-bit incrementers, the read multiplexer, one block RAM of 256 x 8 (a 2K x 8 block, 1 of the 30 tonight). NOT designed or measured beyond F8's trial (docs: fpga/figures/f8-gateway.md).
@@ -12,6 +12,8 @@ module ts_gw #(parameter SCLD2 = 0) (
   // Connected stage C4 (F-153): with SCLD2 = 1 an access to $2F while sel is in $40-$7F goes to the SCLD 2 side (scld2_conn): sc_req is presented from R2's first tick (the JS device tick) until sc_ack; a read's byte
   // (sc_rdata, valid the clock after sc_ack) is captured and answered through gw_q; sc_wait (the request still pending) holds the CPU at R2's end (ts_contend).
   input  io_wr_start, output sc_req, output sc_we, output [5:0] sc_reg, output [7:0] sc_wd, input sc_ack, input [7:0] sc_rdata, output sc_wait,
+  // W3: the CPU runs at 8x, so R2 is one tick: the access is presented in it and the wait cannot be a register
+  input  fast8,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   input  [1:0] spd_base, input [1:0] ceil,                                                              // F10 (F-101): $08 reads the speed in effect outside the slow door (0 while the tape plays), $09 the ceiling; a write to $08 acts in ts_speed, one to $09 does nothing
   input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input [7:0] dma_q, input dma_hit,    // F9: $04's bits 0 and 4; the memory part's register read
@@ -69,7 +71,12 @@ module ts_gw #(parameter SCLD2 = 0) (
   wire sc_start = sc_sel && gw_on && is2F && (io_rd_start || io_wr_start);
   reg sc_pend = 1'b0, sc_we_r = 1'b0, sc_got = 1'b0; reg [7:0] sc_wd_r = 8'd0, sc_q = 8'd0;
   assign sc_req = sc_start || sc_pend; assign sc_we = sc_start ? io_wr_start : sc_we_r; assign sc_reg = sel[5:0]; assign sc_wd = sc_start ? io_wdata : sc_wd_r;
-  assign sc_wait = sc_pend;
+`ifdef PLANT_8X_SCWAIT
+  assign sc_wait = sc_pend;                                              // planted fault (bench only): at 8x the wait is the registered one only: R2 is over before it is seen
+`else
+  // at 8x every access holds R2 (one tick more when it is answered at once): the answer itself is a long path to the CPU's clock enable
+  assign sc_wait = sc_pend || (sc_start && fast8);
+`endif
   always @(posedge clk) begin
     if (rst || forget) begin sc_pend <= 1'b0; sc_got <= 1'b0; end
     else begin
