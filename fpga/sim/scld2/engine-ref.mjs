@@ -46,7 +46,7 @@ export function initialMemory(seed) {
 export function runRef(seq, { memSeed = seq.seed ?? 1, stopAfter = Infinity } = {}) {
   const bus = { frameStart: 0, ticks: 0, stalledTo: 0, stall(until) { bus.ticks = until; } };
   const stub = { ram: new Uint8Array(0x10000), bus, flashing: false, runTo() {}, follower: null };
-  const c = createScld2(stub), ram = c.ram, mem0 = initialMemory(memSeed);
+  const c = createScld2(stub, { version: 2 }), ram = c.ram, mem0 = initialMemory(memSeed);
   ram.set(mem0);
   let tally = 0, start = 0, until = 0, called = false;
   const hooks = {

@@ -33,7 +33,7 @@ const prng = (seed) => { let s = (seed * 2654435761 + 1) >>> 0 || 1; const next 
 function jsDevice() {
   const bus = { frameStart: 0, ticks: 0, stalledTo: 0, stall(until) { bus.ticks = until; } };
   const stub = { ram: new Uint8Array(0x10000), bus, flashing: false, runTo() {}, follower: null };
-  const c = createScld2(stub); return { c, stub };
+  const c = createScld2(stub, { version: 2 }); return { c, stub };   // version 2: what the FPGA has
 }
 const stockRgb = (n) => PALETTE[n];
 const stockAt = (line, col) => (7 * line + 3 * col + (line >> 3)) & 15;      // c1_bench.cpp's stream

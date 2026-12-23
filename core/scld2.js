@@ -88,7 +88,16 @@ export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65, lineLow: 0x66, li
 const TALLEST_AREA = 368;                                 // BASIC's lines in modes 5 and 6: no sprite shows below
 export const LATCH_LINE = 39, TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
 export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82, touches: 0x83, overlap: 0x84 };
-export const STATUS = { busy: 0x80, full: 0x40, refused: 0x01 };
+export const STATUS = { busy: 0x80, full: 0x40, flipPending: 0x20, refused: 0x01 };
+// The drawing commands' option byte, parameter 15 (docs/SCLD2_DRAWING_BRIEF.md 4.1, 5.1; lab version 3 only). paper:
+// command 4 (operation 0) and FILL paint in paper, not ink. rule: the colour rule ("clash"), a cell that gets a dot takes
+// the command's ink, paper, BRIGHT and FLASH. operation: command 4's set, OVER, FLIP (3 refused). outline: command 4's
+// frame. ruleB: FILL by colour number. Values 0 and 1 are what the chip of version 2 takes.
+export const DRAW15 = { paper: 0x01, rule: 0x02, operation: 0x0C, over: 0x04, flip: 0x08, outline: 0x10, ruleB: 0x20 };
+const BOX_SET = 0, BOX_OVER = 1, BOX_FLIP = 2, BOX_REFUSED = 3;
+// The version of the lab's chip: 3 has the drawing commands of the brief, 2 is the chip the FPGA has (all of the brief off;
+// the FPGA comparisons use it until part G4). $40 reads VIDEO_VERSION in both until part L4.
+export const LAB_VERSION = 3;
 // $4F: permanent := temporary; save temporary in slot 1 or 2, restore it; colour bytes drawn in the permanent colours
 // (clears) on, off; save, restore the clearing colours (parameters 29-31, one slot). The ROM's register set parameters
 // that hold the current colours. permFlags: the permanent BRIGHT (bit 2) and FLASH (bit 3), as a record's flags.
@@ -133,7 +142,8 @@ export const defaultColour = (n) => (n < 16 ? PALETTE[n]
   : [Math.round((n >> 5) * 255 / 7), Math.round(((n >> 2) & 7) * 255 / 7), (n & 3) * 85]);
 const s16 = (lo, hi) => (((hi << 8) | lo) << 16) >> 16;
 
-export function createScld2(scld) {
+export function createScld2(scld, { version = LAB_VERSION } = {}) {
+  const drawing = version >= 3;
   const ram = new Uint8Array(VRAM_SIZE);                    // cleared at power-on, kept through Reset
   // Two pictures (step F): picture p is the 196,608 bytes from p x 196,608 (banks 0-23 and 24-47). `pic` is the one
   // drawn on ($47), `shownPic` the one displayed ($46, latched at line 39). FPGA: +24 added to the bank number.
@@ -705,7 +715,9 @@ export function createScld2(scld) {
   // makes it the cell's ink; not set draws the cell's recorded paper. Without OVER, set unless INVERSE. With OVER a
   // pixel counts as set now if it is not the paper: OVER turns it over, OVER with INVERSE leaves it. BRIGHT and FLASH
   // go to the record.
-  function drawPoint(box, x, y, ink, flags) {
+  // clashPaper: null, or with the colour rule the command's paper (not yet shaded): the cell first takes the command's
+  // colours (recolour), then the dot is drawn against the new paper, and the record stays the command's.
+  function drawPoint(box, x, y, ink, flags, clashPaper = null) {
     if (x < 0 || y < 0 || x >= box.width || y >= box.height) return;
     const px = box.left + x, py = box.top + y, cell = cellAt(px, py);
     if (box.clipped && covered[cell]) return;
@@ -715,12 +727,73 @@ export function createScld2(scld) {
       if (flags & KEEP_BRIGHT) flags = (flags & ~4) | (own & 4);
       if (flags & KEEP_FLASH) flags = (flags & ~8) | (own & 8);
     }
-    const colour = shade(ink, flags & 4);
+    const colour = shade(ink, flags & 4), clash = clashPaper !== null;
+    if (clash && recolour(cell, colour, shade(clashPaper, flags & 4), flags & 0x0C)) countGfx(cellSlots());
     const paper = recPaper[cell], inverse = (flags & 1) !== 0;
     const on = flags & 2 ? (getPixel(px, py) !== paper) === inverse : !inverse;
     setPixel(px, py, on ? colour : paper);
-    setRecord(cell, on ? colour : recInk[cell], paper, flags & 0x0C);
+    setRecord(cell, on || clash ? colour : recInk[cell], paper, flags & 0x0C);
     seen.points++;
+  }
+  // ---- the colour rule (lab version 3) -----------------------------------------------------------------------------
+  // The slots of one cell read and written whole: 8 rows of words.
+  const cellSlots = () => (shapeNow.colours === 256 ? 64 : 32);
+  // The paper of commands 7, 8 and 14 under the colour rule: the window's, or BASIC's temporary paper (parameter 27).
+  const paperOf = (n) => (basicInks(n) ? rom[COLOURS_AT.tempPaper] : windows[n][7]);
+  const clashOf = (p, n) => (drawing && p[15] & DRAW15.rule ? paperOf(n) : null);
+  // A cell whose record is not (ink, paper, flags) is redrawn in them: a dot that is not the RECORDED paper becomes ink,
+  // any other paper. Its record follows. True if it was redrawn; the caller charges it.
+  function recolour(cell, ink, paper, flags) {
+    if (recInk[cell] === ink && recPaper[cell] === paper && recFlags[cell] === flags) return false;
+    const old = recPaper[cell], { cols } = shapeNow, x0 = (cell % cols) * 8, y0 = Math.floor(cell / cols) * 8, was = quiet;
+    quiet = true;
+    for (let y = y0; y < y0 + 8; y++) for (let x = x0; x < x0 + 8; x++) setPixel(x, y, getPixel(x, y) === old ? paper : ink);
+    quiet = was;
+    setRecord(cell, ink, paper, flags);
+    return true;
+  }
+  // Command 4 with anything of parameter 15 beyond bit 0: the box, or its outline, cell by cell. The colours are those of
+  // the plain box (clears'). M, the box's dots in a cell: set (operation 0), turned over between ink and paper (1, OVER),
+  // or between the cell's OWN ink and paper (2, FLIP, which changes no record and ignores the colour rule). A cell wholly
+  // inside with operation 0 is written only; any other is read and written. With the colour rule the cell first takes the
+  // colours (no need when every dot is written anyway), and its record is the command's.
+  function boxCells(p, n, x, y, w, h, want) {
+    const box = windowBox(n), { cols } = shapeNow, op = (p[15] & DRAW15.operation) >> 2, rule = (p[15] & DRAW15.rule) !== 0 && op !== BOX_FLIP;
+    const x0 = Math.max(0, x), x1 = Math.min(box.width, x + w), y0 = Math.max(0, y), y1 = Math.min(box.height, y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+    const left = box.left + x0, right = box.left + x1, top = box.top + y0, bottom = box.top + y1;
+    const { ink, paper, flags } = want, colour = p[15] & DRAW15.paper ? paper : ink;
+    for (let cy = top >> 3; cy <= (bottom - 1) >> 3; cy++) for (let cx = left >> 3; cx <= (right - 1) >> 3; cx++) {
+      const cell = cy * cols + cx;
+      if (box.clipped && covered[cell]) continue;
+      const ax = Math.max(left, cx * 8), bx = Math.min(right, cx * 8 + 8), ay = Math.max(top, cy * 8), by = Math.min(bottom, cy * 8 + 8);
+      const whole = op === BOX_SET && bx - ax === 8 && by - ay === 8;
+      countGfx(whole ? cellSlots() / 2 : cellSlots());
+      quiet = true;
+      if (rule && !whole) recolour(cell, ink, paper, flags);
+      const oldInk = recInk[cell], oldPaper = recPaper[cell];
+      for (let py = ay; py < by; py++) for (let px = ax; px < bx; px++) {
+        if (op === BOX_SET) setPixel(px, py, colour);
+        else setPixel(px, py, getPixel(px, py) === oldPaper ? (op === BOX_OVER ? ink : oldInk) : oldPaper);
+      }
+      quiet = false;
+      if (rule) setRecord(cell, ink, paper, flags);
+      else if (op === BOX_OVER) setRecord(cell, ink, oldPaper, flags);
+    }
+  }
+  function drawnBox(p, n) {
+    const inks = clearInks(n), flags = inks.flags & 0x0C;
+    const want = { ink: shade(inks.ink, flags & 4), paper: shade(inks.paper, flags & 4), flags };
+    const x = s16(p[0], p[1]), y = s16(p[2], p[3]), w = s16(p[4], p[5]), h = s16(p[6], p[7]);
+    if (!(p[15] & DRAW15.outline)) { boxCells(p, n, x, y, w, h, want); return; }
+    if (w <= 0 || h <= 0) return;
+    // Up to four boxes one dot thick, each clipped by itself; no dot is in two of them.
+    boxCells(p, n, x, y, w, 1, want);
+    if (h > 1) boxCells(p, n, x, y + h - 1, w, 1, want);
+    if (h > 2) {
+      boxCells(p, n, x, y + 1, 1, h - 2, want);
+      if (w > 1) boxCells(p, n, x + w - 1, y + 1, 1, h - 2, want);
+    }
   }
   // Commands 7 and 8 draw in an area as tall as parameters 12-13 say (0: the window's height): BASIC's graphics area is
   // 176 lines in the 64-column modes (the lower screen is below it), as stock's is. In an FPGA: one comparator, one
@@ -741,6 +814,7 @@ export function createScld2(scld) {
     const sx = Math.sign(dx), sy = Math.sign(dy), flat = across >= down;
     const long = flat ? across : down, short = flat ? down : across;
     let sum = long >> 1, stopped = 0;
+    const clash = clashOf(p, n);
     for (let i = 0; i < long; i++) {
       sum += short;
       let nx = x, ny = y;
@@ -752,14 +826,14 @@ export function createScld2(scld) {
         if (ny < 0 || ny >= box.height) { x = nx; y = ny; stopped = 1; break; }
       }
       x = nx; y = ny;
-      drawPoint(box, x, y, ink, flags);
+      drawPoint(box, x, y, ink, flags, clash);
     }
     if (stock) { answers = Uint8Array.of(stopped, x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255); aindex = 0; }
   }
   // Command 8: one point at x, y.
   function point(p, n) {
     const { ink, flags } = drawInks(n);
-    drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), ink, flags);
+    drawPoint(windowBox(n), s16(p[0], p[1]), s16(p[2], p[3]), ink, flags, clashOf(p, n));
   }
   // Fills and copies move whole bytes where they can (FEASIBILITY_REVIEW.md finding 7); device.perPixel, for the
   // tests, makes them go a pixel at a time, which must give the same picture. FPGA: memory words, the same way.
@@ -920,7 +994,10 @@ export function createScld2(scld) {
       rec[4] = rec[5] = 0;
     } else if (n === COMMAND.scroll) { scrollUp(w, p[13]); if (rec[5] >= p[13]) rec[5] -= p[13]; status &= ~STATUS.full; }
     else if (n === COMMAND.cursorLetter) cursorLetter(p, w);
-    else if (n === COMMAND.box) {
+    else if (n === COMMAND.box && drawing && p[15] & (DRAW15.rule | DRAW15.operation | DRAW15.outline)) {
+      if ((p[15] & DRAW15.operation) >> 2 === BOX_REFUSED) { status = STATUS.refused; if (slots !== null) slots.engineEnd(tick, tick); return; }
+      drawnBox(p, w);
+    } else if (n === COMMAND.box) {
       const inks = clearInks(w);
       fillBox(w, s16(p[0], p[1]), s16(p[2], p[3]), s16(p[4], p[5]), s16(p[6], p[7]), shade(p[15] & 1 ? inks.paper : inks.ink, inks.flags & 4), inks);
     }
@@ -1088,7 +1165,11 @@ export function createScld2(scld) {
       if (r === VID.regset) return regset;
       if (r === VID.pindex) return current().index;
       if (r === VID.pdata) { const s = current(), v = s.params[s.index]; s.index = (s.index + 1) & 31; return v; }
-      if (r === VID.command) { settleWatch(); return status | (tick < busyUntil ? STATUS.busy : 0); }
+      if (r === VID.command) {
+        settleWatch();
+        if (drawing) latchTo(tick);                            // bit 5: a $46 write whose picture is not shown yet
+        return status | (tick < busyUntil ? STATUS.busy : 0) | (drawing && shownDirty ? STATUS.flipPending : 0);
+      }
       if (r === VID.window) return current().window;
       if (r === VID.rindex) return rindex;
       if (r === VID.rdata) { waitFree(tick); const v = windows[current().window][rindex]; rindex = (rindex + 1) & 15; return v; }

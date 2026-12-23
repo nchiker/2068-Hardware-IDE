@@ -231,13 +231,42 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 
 `$48` does not follow `$47`. At reset `$E0-$E5` are the start of picture 0, as in version 1.
 
+## Drawing commands: lab version 3 (parts L1 and L2 of `SCLD2_DRAWING_BRIEF.md`)
+**Built in the lab's chip only (`core/scld2.js`), checked by `tests/scld2-draw.mjs`; not in the FPGA, not tried on a Pi 400.** The lab's chip has a start
+option, version 2 or 3 (3 by default). Version 2 turns all of this off and is what the FPGA comparisons use. `$40` still reads 2 until part L4.
+The brief is the full rule; this is what a program sees.
+
+**`$52` bit 5, flip pending.** 1 from a write of `$46` (also if that picture is the one shown) until the chip changes the picture at line 39, or a mode
+write or a reset. Reading does not clear it; command 0 does not touch it. All modes.
+
+**Parameter 15** (commands 4, 7, 8; 0 and 1 behave as version 2):
+| Bits | Meaning |
+|---|---|
+| 0 | command 4, operation 0 only: paper, not ink |
+| 1 | **the colour rule**, commands 4 (operations 0, 1), 7, 8 |
+| 2-3 | command 4: 0 set, 1 OVER, 2 FLIP, 3 refused (`$52` bit 0, nothing drawn) |
+| 4 | command 4: outline only |
+| 5-7 | ignored by these commands; write 0 |
+
+- **Colour rule:** a cell that gets a dot takes the command's ink, paper, BRIGHT and FLASH (the window record's bytes 6-8, or BASIC's parameters in the
+  ROM's set, modes 3-6, window 0: boxes 29-31, lines and points 26-28; **lines and points now have a paper:** window byte 7 or parameter 27). If the
+  cell's record differs, all 64 dots are redrawn first (a dot that is not the recorded paper becomes the ink, any other the paper). A dot that is clipped
+  off or covered leaves its cell alone. The record is then the command's, also where only paper dots were drawn.
+- **OVER (operation 1)** without the rule: a dot of the recorded paper becomes the command's ink, any other the cell's paper; the record takes the
+  command's ink, BRIGHT, FLASH and keeps the paper. With the rule: the cell first takes the colours, then the dots are turned over between them.
+- **FLIP (operation 2):** a dot of the recorded paper becomes the cell's own recorded ink, any other the paper. The record does not change. Twice gives
+  the picture back if the cell holds only its two colours.
+- **Outline:** up to four boxes one dot thick, each clipped by itself; no dot twice. Width or height 0 or less draws nothing.
+- **Time (slots):** boxes with rule, OVER, FLIP or outline: 32 a cell wholly inside in operation 0, else 64 (16 and 32 in 16 colours), once a side for an
+  outline. Lines and points: a redrawn cell 64 or 32, then the dot as before.
+
 ## Tell and ask
 | Reg | R/W | Meaning |
 |---|---|---|
 | `$50` | R/W | parameter index, 0-31 |
 | `$51` | R/W | parameter data |
 | `$52` | W | command or question number |
-| `$52` | R | status: bit 7 busy; bit 6 window full; bit 0 last command refused |
+| `$52` | R | status: bit 7 busy; bit 6 window full; **bit 5 flip pending (lab version 3, see below)**; bit 0 last command refused |
 | `$53` | R/W | selected window, 0-7. All commands and most questions use it |
 | `$56` | R/W | answer index |
 | `$57` | R | answer data |
@@ -258,7 +287,7 @@ time; its engine speed is invented, and the wait is not designed in an FPGA. A c
 | 12 | see-through colour for copy. **Command 7 (step D3): with 13, the area's height in lines (0 = the window's)** |
 | 13 | rows to scroll |
 | 14 | copy from: bit 0 picture number, bit 7 "use it" (0 = from the drawn picture). **Command 7 (step D3): bit 0 = stock's rule (see "Built differently, step D3")** |
-| 15 | spare |
+| 15 | **the drawing commands' option byte (lab version 3, see below); 0 and 1 as before.** Bit 0: command 4 fills in the paper |
 | 16-23 | the 8 pattern bytes of a letter |
 | 24, 25 | command 10: column, row |
 | 26, 27 | command 10: ink, paper |
@@ -419,8 +448,8 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
 - **`$5D` (built in D1) is the high bits of BASIC's `COORDS`:** bit 0 = bit 8 of x, bit 1 = bit 8 of y, in the ROM's set. The low
   bytes stay in stock's `COORDS`. `CLS` (and `*mode`) clear them. A program that `POKE`s `COORDS` leaves them as they were (limit).
 - **Command 7 grew a "stock's rule" (parameter 14 bit 0) and an area (parameters 12-13).** Without them it is as in D1 (V:
-  `tests/scld2-modes.mjs`). The area: lines and points are clipped to that many lines from the top (BASIC's 176 or 368; 0
-  = the window's), so the lower screen (the bottom 16 lines) is never drawn on. With the rule on, the line stops at the first
+  `tests/scld2-modes.mjs`). The area: lines (command 7) are clipped to that many lines from the top (BASIC's 176 or 368; 0
+  = the window's), so the lower screen (the bottom 16 lines) is never drawn on by them. **Command 8 reads no area** (corrected 2026-12-23: this said points obey it too; the chip never did). With the rule on, the line stops at the first
   point outside (x outside, or line outside the area) as stock `DRAWLN` stops, and the answers (read from `$56`/`$57`, index 0
   after the command) say: byte 0 = 1 if it stopped early; bytes 1-2 x and 3-4 y (16 bits, from the top, signed) of where stock
   leaves `COORDS`: when x is outside, the point before it (nothing past the edge is stored); when the line is outside, that
