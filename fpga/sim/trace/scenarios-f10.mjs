@@ -3,6 +3,7 @@
 //   f10-loop      a RAM loop at $8000: reads and writes $9000-$9FFF (part 4 a)
 //   f10-pic       a loop reading and writing the display RAM and the system variables ($4000-$5CFF) from RAM at $8000 (part 4 b)
 //   f10-refresh   the refresh worst case: INC (IX+d) over the picture area, nothing else (part 4 h)
+//   f10-miss      (W2) sixteen reads 128 bytes apart, all on one line of the read buffer: every data read is an SDRAM read (PLANT_SPD_SLOT1X needs reads for a refresh to meet)
 //   f10-exrom     the EXROM paged into chunk 2 ($4000) and read in a loop, the contended window (part 4 g)
 //   f10-bank3     code in added-memory bank 3 mapped in slot 5, copied there and run, with reads of the display RAM (part 4 g)
 //   f10-sweep     f10-pic's loop as eight short blocks, block k led by k NOPs, so the loops start at every video phase the stops and the 4-tick grid allow (mid review: the 8-phase sweep)
@@ -12,7 +13,7 @@
 //   f10-regs1   $08 and $09 read through the pair with the ceiling at 1x: both read 0; writes of 0, 1, 2, 3 and 200 to $08 change nothing ($08 still 0, $09 still 0); the pair's other registers are unharmed ($02 scratch)
 "use strict";
 
-export const F10_SCENARIOS = ['f10-wdma', 'f10-wdma4', 'f10-wdmad', 'f10-wbuf', 'f10-wbuf4', 'f10-wcheck', 'f10-wint', 'f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
+export const F10_SCENARIOS = ['f10-wdma', 'f10-wdma4', 'f10-wdmad', 'f10-wbuf', 'f10-wbuf4', 'f10-wcheck', 'f10-wint', 'f10-tape-lo0', 'f10-tape-lo1', 'f10-tape-lo2', 'f10-tape-lo3', 'f10-tape', 'f10-sweep', 'f10-drop', 'f10-regs1', 'f10-loop', 'f10-miss', 'f10-pic', 'f10-refresh', 'f10-exrom', 'f10-bank3'];
 
 // The writer's boundary hook for f10-tape (js-trace.mjs): 1 (start) half a frame in, 0 (stop) 2.5 frames in, once each. State is per run: the first call (step 0) resets it.
 const TAPE_FRAME = 469504, TAPE_ON = TAPE_FRAME >> 1, TAPE_OFF = TAPE_FRAME * 5 >> 1;
@@ -47,6 +48,7 @@ export function f10Setup(name, H) {
   if (name === 'f10-loop') return run(['loop:', Z.ldHL(0x9000), 'l2:', Z.ldAmHL, Z.incA, Z.ldmHLA, Z.incHL, Z.ldAH, Z.cpN(0xA0), { jr: 'nz', to: 'l2' }, { jp: 'loop' }]);
   if (name === 'f10-pic') return run(['loop:', Z.ldHL(0x4000), 'l2:', Z.ldAmHL, Z.incA, Z.ldmHLA, Z.incHL, Z.ldAH, Z.cpN(0x5D), { jr: 'nz', to: 'l2' }, Z.ldHL(0x5C00), Z.ldAmHL, Z.incC, Z.ldmHLA, Z.nop, { jp: 'loop' }]);
   if (name === 'f10-refresh') return run(['loop:', [0xDD, 0x21, 0x00, 0x41], ...Array.from({ length: 32 }, (_, i) => [0xDD, 0x34, i]), { jp: 'loop' }]);
+  if (name === 'f10-miss') return run(['loop:', ...Array.from({ length: 16 }, (_, i) => Z.ldANN(0x9000 + 0x80 * i)), { jp: 'loop' }]);
   if (name === 'f10-exrom') return run([Z.ldA(0x80), Z.outNA(0xFF), Z.ldA(0x04), Z.outNA(0xF4), 'loop:', Z.ldHL(0x4000), 'l2:', Z.ldAmHL, Z.incC, Z.ldAmHL, Z.incHL, Z.ldAH, Z.cpN(0x42), { jr: 'nz', to: 'l2' }, Z.ldANN(0x5F00), Z.ldANN(0x4123), { jp: 'loop' }]);
   if (name === 'f10-bank3') {
     const bank = assemble(0xA000, ['bl:', Z.ldHL(0xA200), [0x34], Z.ldANN(0x4000), Z.ldNNA(0xA201), Z.ldANN(0x5C78), Z.ldNNA(0xA202), Z.ldHL(0x4100), [0x34], { jp: 'bl' }]).bytes;

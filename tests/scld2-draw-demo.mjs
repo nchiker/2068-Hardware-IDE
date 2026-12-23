@@ -2,9 +2,10 @@
 // times, SPACE going on, the FILL stopped by SPACE, and the end. Pictures to out/demos/draw-*.png, for looking at.
 //   node tests/scld2-draw-demo.mjs
 "use strict";
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PRESETS, machineFor } from '../core/config.js';
+import { defaultColour } from '../core/scld2.js';
 import { homeRom, exRom, tapCode, screenText, checker } from './lib.mjs';
 import { writePng } from '../spike/png.mjs';
 
@@ -51,7 +52,60 @@ const dot = (m, x, y) => m.added.video.ram[y * (m.added.video.mode === 6 ? 512 :
   const bare = start(PRESETS[0].slots); run(bare, 30);
   check('without the SCLD 2 it says so', screenText(bare).join(' ').includes('NEEDS THE SCLD 2'), screenText(bare).join(' '));
 }
-const m = start(), v = m.added.video;
+// Past the opening scene: SPACE, once it is there.
+const skip = (k) => { run(k, 20); press(k); return k; };
+{
+  // The opening scene: each step's picture when its caption changes, the finished picture, the windows, SPACE in the middle.
+  // The captions and the frame each began, watched every third frame; the frame SPACE: next first moved on is not wanted.
+  const trace = (slots) => {
+    const k = start(slots), steps = [];
+    let frames = 0;
+    while (frames < 3000 && steps.at(-1)?.said !== 'FLIP: windows go out and on') {
+      run(k, 1); frames++;
+      if (k.added.video.mode !== 6 || frames % 3) continue;
+      const said = rowText(k, 1).slice(0, 36).trim();
+      if (/^[A-Z]+[: ]/.test(said) && !said.includes('?') && said !== steps.at(-1)?.said) steps.push({ said, at: frames });
+    }
+    return { k, steps, frames };
+  };
+  const one = trace(SLOTS), eight = trace({ ...SLOTS, speed: 8 });
+  // Each step's finished picture: just before the next caption.
+  const s = start(), sv = s.added.video, shotSky = (name) => { shot(s, name); copyFileSync(OUT + `draw-${name}.png`, OUT + `${name}.png`); };
+  const at = (x, y) => dot(s, x, y), lights = () => { let n = 0; for (let y = 112; y < 288; y++) for (let x = 0; x < 512; x++) if (at(x, y) >= 44 && at(x, y) <= 46) n++; return n; };
+  let ran = 0;
+  one.steps.slice(1).forEach((next, i) => { run(s, next.at - 6 - ran); ran = next.at - 6; shotSky(`sky-${i + 1}`); });
+  run(s, one.frames - ran);
+  const steps = one.steps.map((step) => step.said), frames = one.frames;
+  check('the scene: a caption for each step, in turn', steps.join(' | ') === 'CIRCLE: the moon | FILL: moonlight | POINT: the stars | LINE and FILL: the evening sky | FILL: the water | BOX: the city goes up | BOX: the lights come on | LINE: lights on the water | STRING: a line of words | FLIP: windows go out and on', steps.join(' | '));
+  check('the scene: paced by frames, it takes between 10 and 40 seconds to the finished picture', frames > 600 && frames < 2400, String(frames));
+  check('the scene looks the same at 8x: each step begins in the same frame, to within a few', eight.steps.length === one.steps.length && one.steps.every((step, i) => Math.abs(step.at - eight.steps[i].at) <= 6), `${one.steps.map((x) => x.at)} / ${eight.steps.map((x) => x.at)}`);
+  run(s, 2);
+  check('the finished scene: mode 6, SPACE: next; moon, sky in bands, water, front and back buildings, the black strip', sv.mode === 6 && rowText(s, 1).includes('SPACE: next') && at(400, 90) === 42 && at(4, 4) === 32 && [33, 34, 35, 36, 37, 38, 39].every((c, i) => at(436, 125 + 24 * i) === c) && at(4, 300) === 47 && at(1, 284) === 41 && at(178, 130) === 40 && at(2, 355) === 50, [at(400, 90), at(4, 4), at(436, 125), at(436, 269), at(4, 300), at(1, 284), at(178, 130), at(2, 355)].join());
+  const seen = new Set(), words = new Set();
+  let low = 1e9, high = 0;
+  for (let i = 0; i < 40; i++) { run(s, 8); const n = lights(); seen.add(n); low = Math.min(low, n); high = Math.max(high, n); words.add(rowText(s, 45)); }
+  check('the finished scene stays alive: windows go out and on, and the words along the bottom move', seen.size > 5 && low > 1000 && words.size > 30, `${seen.size} ${low}..${high} ${words.size}`);
+  shotSky('sky-10');
+  press(s); run(s, 30);
+  check('SPACE ends the scene: page 1', sv.mode === 2 && rowText(s, 0).includes('TWO WAYS'), rowText(s, 0));
+  for (const after of [8, 200, 420]) {
+    const k = start();
+    run(k, after); press(k); run(k, 40);
+    check(`SPACE ${after} frames in, while it draws, goes to page 1`, k.added.video.mode === 2 && rowText(k, 0).includes('TWO WAYS'), rowText(k, 0));
+  }
+}
+{
+  // After another demo: a changed palette, a small window 0, watch on, the ROM's register set, another picture, sprites on.
+  // The registers another demo might have left, written by the Z80 itself before the demo starts.
+  const k = start(), kv = k.added.video, org = k.cpu.state.pc;
+  const code = [[0x42, 0], [0x43, 9], [0x43, 99], [0x43, 9], [0x42, 100], [0x43, 1], [0x43, 2], [0x43, 3], [0x45, 1], [0x46, 1], [0x47, 1], [0x4A, 1], [0x64, 1]]
+    .flatMap(([reg, value]) => [0x3E, reg, 0xD3, 0x27, 0x3E, value, 0xD3, 0x2F]);
+  k.memory.ram.set([...code, 0xC3, org & 255, org >> 8], 0x7000);
+  k.cpu.state.pc = 0x7000;
+  run(k, 200);
+  check('after another demo: the palette, pictures and register set are put right', kv.colour(0).join() === '0,0,0' && kv.colour(42).join() === '252,240,188' && kv.colour(255).join() === '255,255,255' && kv.colour(100).join() === defaultColour(100).join() && dot(k, 4, 4) === 32 && rowText(k, 1).includes('SPACE: next'), `${kv.colour(0)} ${kv.colour(42)} ${kv.colour(100)}`);
+}
+const m = skip(start()), v = m.added.video;
 run(m, 120);
 shot(m, '1-colour');
 {
@@ -120,7 +174,7 @@ run(m, 30);
 check('the end: the stock picture, slot 5 given back, DONE', v.mode === 0 && screenText(m).join(' ').includes('DRAWING DEMO DONE') && m.added.memory.slots.every((s) => s === 0xFF), screenText(m).join(' '));
 {
   // At 4x the speed page says 4x.
-  const fast = start({ ...SLOTS, speed: 4 });
+  const fast = skip(start({ ...SLOTS, speed: 4 }));
   run(fast, 120);
   for (let page = 0; page < 10; page++) { press(fast); run(fast, 200); if (fast.added.video.mode === 2 && rowText(fast, 0).includes('SPEED')) break; }
   run(fast, 300);
@@ -130,7 +184,7 @@ check('the end: the stock picture, slot 5 given back, DONE', v.mode === 0 && scr
 {
   // SPACE while a page is busy or pausing goes on. To a page: press until its title shows.
   const to = (k, title) => { for (let i = 0; i < 12 && !rowText(k, 0).includes(title); i++) { press(k); run(k, 30); } return rowText(k, 0).includes(title); };
-  const k = start(), kv = k.added.video;
+  const k = skip(start()), kv = k.added.video;
   run(k, 8);
   const here = to(k, '3. FILL');
   run(k, 5);                                               // in the pause after the first fill
@@ -142,7 +196,7 @@ check('the end: the stock picture, slot 5 given back, DONE', v.mode === 0 && scr
   press(k); run(k, 30);
   check('page 4: one SPACE in a pause goes on to the circles', four && rowText(k, 0).includes('CIRCLES'), rowText(k, 0));
   for (const after of [30, 130]) {
-    const six = start();
+    const six = skip(start());
     run(six, 8);
     const there = to(six, 'SPEED');
     run(six, after - 30);

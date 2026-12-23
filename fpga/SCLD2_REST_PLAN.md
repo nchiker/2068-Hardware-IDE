@@ -194,6 +194,8 @@ Check each. Build what is missing, one commit each.
 
 **Limits: 100 cells net (E); block RAM +1 (boot ROM), -12 (stock ROM).** The tape block itself stays at or under 700 cells (659 V now).
 
+**Added to this part (owner, 2026-12-23): cartridges, `.DCK` files from the card.** Pick one from a list, its pages are copied into SDRAM, the machine resets and the ROM finds it; "remove cartridge" empties the DOCK again. Today the FPGA's DOCK is always empty (`ts_mem.v`, reads $FF). Reference: `core/tsrun/dock.js` and `insertCartridge` in `core/memory.js` (DOCK, EXROM and HOME pages, read-only and writable). Test: the five cartridges in `tests/programs/manifest.mjs`, equal to the lab. **Not designed yet, and not in the limits above:** the place in SDRAM, the page flags, the folder, the menu.
+
 ### 9.1 Where the ROM lives and how the machine starts
 
 **Today (V):** Classic is in 12 block RAMs. Every other ROM set is copied from `ROMS/<set>/` on the card into SDRAM bank 2 by the boot program, and then read from there.

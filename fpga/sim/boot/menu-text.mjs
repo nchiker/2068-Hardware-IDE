@@ -13,5 +13,5 @@ export function cellChar(mem, r, c) {
 export const rowText = (mem, r) => Array.from({ length: 32 }, (_, c) => cellChar(mem, r, c)).join('').replace(/\s+$/, '');
 export const screenText = (mem) => Array.from({ length: 24 }, (_, r) => rowText(mem, r));
 export const attrRow = (mem, r) => Array.from({ length: 32 }, (_, c) => mem[0x5800 + r * 32 + c]);
-// every attribute of a row is the same value? returns it or -1
-export const rowAttr = (mem, r) => { const a = attrRow(mem, r); return a.every((x) => x === a[0]) ? a[0] : -1; };
+// the menu's rows are bars with a margin: cells 1 to 30 one value, the two edge cells plain ($38). Returns the value of the bar, or -1
+export const rowAttr = (mem, r) => { const a = attrRow(mem, r), bar = a.slice(1, 31); return a[0] === 0x38 && a[31] === 0x38 && bar.every((x) => x === bar[0]) ? bar[0] : -1; };

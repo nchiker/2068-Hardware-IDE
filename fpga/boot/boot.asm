@@ -4,6 +4,13 @@
 ; C9 banks / FIT1 (parts fitted 2), CB name, CD bank-2 address, CF bank-2 data.
 ; RAM: display RAM only ($4000-$7FFF). SBUF/FBUF sector buffers, then variables.
 
+MARGIN  equ 2               ; the menu: left margin, rows and colours
+ROW_TITLE equ 1
+ROW_LIST equ 3
+C_PLAIN equ $38
+C_BLUE  equ $39
+C_CHOSEN equ $28
+C_RED   equ $3A
 SBUF    equ $5B00
 FBUF    equ $5D00
 VARS    equ $5F00
@@ -31,7 +38,6 @@ eoc     equ VARS+45
 dptr    equ VARS+46         ; 2
 rmode   equ VARS+48
 tmo     equ VARS+49
-nsets   equ VARS+50
 ncnt    equ VARS+51
 npt     equ VARS+52         ; 2
 roms_cl equ VARS+54         ; 4
@@ -46,7 +52,8 @@ cdon    equ VARS+118
 cdn     equ VARS+119
 unmet   equ VARS+120
 nwords  equ VARS+121
-nmode   equ VARS+122
+lstep   equ VARS+50         ; rows from one set to the next in the list: 2 with six rows or fewer, else 1
+msgrow  equ VARS+122        ; the one line under "PRESS A NUMBER": a problem, the countdown or LOADING
 lpos    equ VARS+123
 fit1    equ VARS+124
 fit2    equ VARS+125
@@ -934,7 +941,6 @@ FINDSETS:
         ld hl,roms_cl
         call DIROPEN
         xor a
-        ld (nsets),a
         ld (ncnt),a
         ld hl,def
         ld de,def+1
@@ -970,11 +976,7 @@ FINDSETS:
         jr .s
 
 ; insert the set folder at HL into the sorted table
-INS:    ld a,(nsets)
-        inc a
-        jr z,.sat
-        ld (nsets),a
-.sat:   ld (npt),hl
+INS:    ld (npt),hl
         ld de,tmp
         call ENTCP
         ld c,0
@@ -1217,8 +1219,7 @@ ANALYZE:call SETPTR
         call GETBANKS           ; 249 to 255 banks: refused (the load would pass the end of bank 2 and wrap onto HOME)
         cp 249
         jr nc,.rs
-.ne3:   ld a,1
-        call BNEEDS
+.ne3:   call BNEEDS
         ld b,6
         ld a,(unmet)
         or a
@@ -1287,17 +1288,16 @@ FINDW:  ld de,WORDS
         jr .e
 .unk:   ld de,$8000
         ret
-; A = 0: every word; A = 1: only the words this machine lacks. Builds the line in LBUF; unmet = 1 if any is lacking; nwords
-BNEEDS: ld (nmode),a
-        xor a
+; Builds "THIS MACHINE LACKS " and the words this machine lacks in LBUF (30 characters at most); unmet = 1 if any is lacking
+BNEEDS: xor a
         ld (unmet),a
         ld (nwords),a
         ld (cutf),a
         ld hl,S_NEEDS
         ld de,LBUF
-        ld bc,7
+        ld bc,20
         ldir
-        ld a,6
+        ld a,19
         ld (lpos),a
         in a,($C5)
         ld (fit1),a
@@ -1348,13 +1348,10 @@ BNEEDS: ld (nmode),a
         ld a,(cutf)
         or a
         jr nz,.adv
-        ld a,(nmode)
-        or a
-        jr z,.app
         ld a,(wun)
         or a
         jr z,.adv
-.app:   ld a,(wq)
+        ld a,(wq)
         add a,c
         ld b,a
         ld a,(nwords)
@@ -1363,7 +1360,7 @@ BNEEDS: ld (nmode),a
         inc b
 .f1:    ld a,(lpos)
         add a,b
-        cp 33
+        cp 31
         jr nc,.cut
         ld a,(nwords)
         or a
@@ -1591,15 +1588,7 @@ PRS:    ld a,(hl)
         call PUTCH
         inc hl
         jr PRS
-PRNAME: ld b,8
-.l:     ld a,(hl)
-        cp ' '
-        ret z
-        call PUTCH
-        inc hl
-        djnz .l
-        ret
-; A = row -> DE = address of its first pixel line, first column
+; A = row -> DE = address of its first pixel line at the left margin
 ROWADDR:ld c,a
         and $18
         or $40
@@ -1609,6 +1598,7 @@ ROWADDR:ld c,a
         rrca
         rrca
         rrca
+        or MARGIN
         ld e,a
         ret
 PUTS:   push hl
@@ -1616,6 +1606,9 @@ PUTS:   push hl
         pop hl
         jr PRS
 CLRROW: call ROWADDR
+        ld a,e
+        and $E0
+        ld e,a
         ex de,hl
         ld b,8
 .l:     push bc
@@ -1631,7 +1624,7 @@ CLRROW: call ROWADDR
         pop bc
         djnz .l
         ret
-; A = row, B = attribute
+; A = row, B = attribute; the two edge cells stay plain, so a highlighted row is a bar with a margin
 SETATTR:ld l,a
         ld h,0
         add hl,hl
@@ -1643,95 +1636,117 @@ SETATTR:ld l,a
         add hl,de
         ld a,b
         ld bc,31
-        jp FILL
-; A = number 0-255 at DE (leading zeros left out); HL and BC used
-PRNUM:  ld c,a
-        ld l,0
-        ld a,100
-        call .dg
-        ld a,10
-        call .dg
-        ld a,c
-        add a,'0'
-        jp PUTCH
-.dg:    ld h,a
-        ld b,'0'-1
-.s:     inc b
-        ld a,c
-        sub h
-        ld c,a
-        jr nc,.s
-        add a,h
-        ld c,a
-        ld a,b
-        cp '0'
-        jr nz,.p
+        call FILL
+        ld (hl),C_PLAIN
         ld a,l
+        and $E0
+        ld l,a
+        ld (hl),C_PLAIN
+        ret
+; HL = zero-ended text, C = most characters: a longer one ends in ".."; trailing spaces are left out. B, C used
+PRCUT:  push hl
+        ld b,0
+.len:   ld a,(hl)
         or a
-        ret z
-.p:     ld l,1
-        ld a,b
-        jp PUTCH
-; HL = list of strings, A = index -> HL = that string
-NTH:    or a
-        ret z
-        ld b,a
-.o:     ld a,(hl)
+        jr z,.fit
         inc hl
+        inc b
+        ld a,c
+        cp b
+        jr nc,.len
+        pop hl
+        ld b,c
+        dec b
+        dec b
+        call .out
+        ld a,'.'
+        call PUTCH
+        ld a,'.'
+        jp PUTCH
+.fit:   pop hl
+.out:   ld a,b
         or a
-        jr nz,.o
-        djnz .o
+        ret z
+.trim:  push hl
+        ld c,b
+        ld b,0
+        add hl,bc
+        dec hl
+        ld a,(hl)
+        pop hl
+        ld b,c
+        cp ' '
+        jr nz,.pr
+        djnz .trim
+        ret
+.pr:    ld a,(hl)
+        call PUTCH
+        inc hl
+        djnz .pr
+        ret
+; A = entry 0-9 -> HL = its name as listed
+ENTLBL: ld hl,S_CLASSIC
+        or a
+        ret z
+        dec a
+        jp LBLPTR
+
+; A = entry 0-9 -> A = its row in the list. E used
+ENTROW: ld e,a
+        ld a,(lstep)
+        dec a
+        ld a,e
+        jr z,.one
+        add a,a
+.one:   add a,ROW_LIST
         ret
 
 ; ---------------------------------------------------------------- the menu
+; 32 x 24: title, the sets 0-9, "PRESS A NUMBER" and one more line (msgrow): a problem, the countdown or LOADING
 DRAWALL:ld hl,$4000
         xor a
         ld bc,$17FF
         call FILL
         ld hl,$5800
-        ld a,$38
+        ld a,C_PLAIN
         ld bc,$02FF
         call FILL
-        ld hl,STATIC
-.st:    ld a,(hl)
-        cp $FF
-        jr z,.sd
-        inc hl
-        push hl
-        call ROWADDR
-        pop hl
-        call PRS
-        inc hl
-        jr .st
-.sd:    ld a,(ncnt)
-        or a
-        jr z,.at
+        ld a,ROW_TITLE
+        ld hl,S_TITLE
+        call PUTS
+        ld a,ROW_TITLE
+        ld b,C_BLUE
+        call SETATTR
+        ld a,(ncnt)             ; six rows or fewer: a blank line between the sets
+        cp 6
+        ld a,1
+        jr nc,.st1
+        inc a
+.st1:   ld (lstep),a
         ld c,0
 .sl:    ld a,c
-        add a,3
+        call ENTROW
         push bc
         call ROWADDR
         pop bc
         ld a,c
-        add a,'1'
+        add a,'0'
         call PUTCH
-        ld a,' '
-        call PUTCH
+        inc e
+        inc e
+        push bc
         ld a,c
-        call LBLPTR
-        call PRS
-        inc c
-        ld a,(ncnt)
+        call ENTLBL
+        ld c,26
+        call PRCUT
+        pop bc
+        ld a,(hl_i)
         cp c
-        jr nz,.sl
-.at:    ld c,0                  ; the attributes of the list
-.al:    ld a,(hl_i)
-        cp c
-        ld b,$28
+        ld b,C_CHOSEN
         jr z,.sa
         ld a,c
         or a
-        ld b,$38
+        ld b,C_PLAIN
         jr z,.sa
         ld e,c
         ld d,0
@@ -1740,130 +1755,77 @@ DRAWALL:ld hl,$4000
         ld a,(hl)
         or a
         jr z,.sa
-        ld b,$3A
+        ld b,C_RED
 .sa:    ld a,c
-        add a,2
+        call ENTROW
         push bc
         call SETATTR
         pop bc
         inc c
         ld a,(ncnt)
         cp c
-        jr nc,.al
-        call DETAILS
-        call STATUS
-        ld a,0
-        ld b,$4F
-        jp SETATTR
-; the three rows that describe the highlighted entry
-DETAILS:ld a,(hl_i)
+        jr nc,.sl
+        call ENTROW             ; "PRESS A NUMBER": one blank row under a close list, two under a spaced one, so it stands apart
+        ld hl,lstep
+        add a,(hl)
+        inc a
+        push af
+        ld hl,S_PRESS
+        call PUTS
+        pop af
+        ld hl,lstep             ; the same gap again before the one line under it
+        add a,(hl)
+        inc a
+        ld (msgrow),a
+        ld a,(stat)             ; a problem, if there is one: the card's, or why the highlighted set cannot start
         or a
-        jr nz,.set
-        ld a,13
-        ld hl,S_STOCK
-        call PUTS
-        ld a,14
-        ld hl,S_NOTHING
-        call PUTS
-        ld a,15
-        ld hl,S_HB
-        jp PUTS
-.set:   dec a
+        jr z,.set
+        ld hl,S_NOCARD
+        cp 1
+        jr z,SAYRED
+        ld hl,S_UNREAD
+        cp 5
+        jr c,SAYRED
+        ld hl,S_NOSETS
+        jr SAYRED
+.set:   ld a,(hl_i)
+        or a
+        ret z
+        ld e,a
+        ld d,0
+        ld hl,REFS-1
+        add hl,de
+        ld a,(hl)
+        or a
+        ret z
+        ld a,e
+        dec a
         ld (cidx),a
         call ANALYZE
-        ld a,13
-        call ROWADDR
-        ld hl,S_FOLDER
-        call PRS
-        ld a,(cidx)
-        call SETPTR
-        call PRNAME
-        ld hl,S_COMMA
-        call PRS
-        call GETBANKS
-        or a
-        jr nz,.nb
-        ld hl,S_NOB
-        call PRS
-        jr .r14
-.nb:    call PRNUM
-        ld hl,S_BANKS
-        call PRS
-.r14:   ld a,(rsn)
-        or a
-        jr z,.ok
-        ld a,14
-        ld hl,S_CANNOT
-        call PUTS
         ld a,(rsn)
+        or a
+        ret z
+        ld hl,LBUF              ; 6: a part this machine lacks (BNEEDS has built the words)
         cp 6
-        jr nz,.rs
-        ld a,1
-        call BNEEDS
-        ld hl,LBUF
-        jr .r15
-.rs:    dec a
-        ld hl,REASONS
-        call NTH
-.r15:   ld a,15
+        jr z,SAYRED
+        ld hl,S_NOROMS
+        cp 1
+        jr z,SAYRED
+        ld hl,S_HOMESZ
+        cp 2
+        jr z,SAYRED
+        ld hl,S_EXSZ
+        cp 3
+        jr z,SAYRED
+        ld hl,S_BANKSSZ
+        cp 4
+        jr z,SAYRED
+        ld hl,S_BIG
+SAYRED: ld a,(msgrow)
         call PUTS
-        ld a,14
-        ld b,$3A
-        call SETATTR
-        ld a,15
-        ld b,$3A
+        ld a,(msgrow)
+        ld b,C_RED
         jp SETATTR
-.ok:    xor a
-        call BNEEDS
-        ld hl,LBUF
-        ld a,(nwords)
-        or a
-        jr nz,.n1
-        ld hl,S_NOTHING
-.n1:    ld a,14
-        call PUTS
-        ld a,15
-        call ROWADDR
-        ld hl,S_HOME
-        call PRS
-        ld a,(pres)
-        and 1
-        call .src
-        ld hl,S_EXROM
-        call PRS
-        ld a,(pres)
-        and 2
-.src:   ld hl,S_CARD
-        jr nz,.p
-        ld hl,S_BUILT
-.p:     jp PRS
-STATUS: ld a,(stat)
-        or a
-        jr nz,.st
-        ld a,23
-        call ROWADDR
-        ld hl,S_FAT
-        call PRS
-        ld hl,S_32
-        ld a,(f16)
-        or a
-        jr z,.f2
-        ld hl,S_16
-.f2:    call PRS
-        ld a,(nsets)
-        cp 10
-        jr c,.few
-        ld hl,S_9OF
-        call PRS
-.few:   ld a,(nsets)
-        call PRNUM
-        ld hl,S_SETS
-        jp PRS
-.st:    dec a
-        ld hl,STATTXT
-        call NTH
-        ld a,23
-        jp PUTS
 
 ; poll the keys: A = digit 0-9, 10 for ENTER, $FF for none; (csh) = CAPS SHIFT down
 GETKEY: ld bc,$FEFE
@@ -1910,21 +1872,19 @@ STOPCD: ld a,(cdon)
         ret z
         xor a
         ld (cdon),a
-        ld a,20
+        ld a,(msgrow)
         jp CLRROW
-DRAWCD: ld a,20
+DRAWCD: ld a,(msgrow)
         call CLRROW
-        ld a,20
+        ld a,(msgrow)
+        ld b,C_BLUE
+        call SETATTR
+        ld a,(msgrow)
         call ROWADDR
-        ld hl,S_STARTING
-        call PRS
         ld a,(defidx)
-        or a
-        ld hl,S_CLASSIC
-        jr z,.n
-        dec a
-        call SETPTR
-.n:     call PRNAME
+        call ENTLBL
+        ld c,17
+        call PRCUT
         ld hl,S_IN
         call PRS
         ld a,(cdn)
@@ -2097,17 +2057,15 @@ STARTSET:
         dec a
         ld (cidx),a
         call ANALYZE
-        ld a,21
-        call CLRROW
-        ld a,21
-        call ROWADDR
+        call MSGCLR
         ld hl,S_LOADING
         call PRS
         ld a,(cidx)
+        call LBLPTR
+        ld c,22
+        call PRCUT
+        ld a,(cidx)
         call SETPTR
-        push hl
-        call PRNAME
-        pop hl
         ld de,hvname
         ld bc,8
         ldir
@@ -2228,17 +2186,23 @@ STREAM: ld de,cl
         ld (rmode),a
         ret
 
+; the message line emptied, plain colours; DE = its first cell
+MSGCLR: ld a,(msgrow)
+        call CLRROW
+        ld a,(msgrow)
+        ld b,C_PLAIN
+        call SETATTR
+        ld a,(msgrow)
+        jp ROWADDR
+
 LOADERR:xor a
         ld (ldg),a
         ld (rmode),a
         ld a,1
         ld (masked),a
-        ld a,21
-        call CLRROW
-        ld a,21
-        call ROWADDR
+        call MSGCLR
         ld hl,S_RDERR
-        call PRS
+        call SAYRED
 .w:     call WAITF
         call GETKEY
         cp $FF
@@ -2294,50 +2258,20 @@ WORDS:  db "MEMORY",0
         db "SPEED",0
         dw $0200
         db 0
-STATIC: db 0
-        dz "TS2068 FPGA  CHOOSE A ROM SET"
-        db 2
-        dz "0 CLASSIC (BUILT IN)"
-        db 18
-        dz "0-9: START THAT SET AT ONCE"
-        db 19
-        dz "UP/DOWN, THEN ENTER: START IT"
-        db 22
-        dz "EACH SET IS A FOLDER IN ROMS"
-        db $FF
-S_STOCK:  dz "STOCK TS2068 ROM IN THE FPGA"
-S_NOTHING:dz "NEEDS NOTHING EXTRA"
-S_HB:     dz "HOME BUILT IN  EXROM BUILT IN"
-S_FOLDER: dz "FOLDER "
-S_COMMA:  dz ", "
-S_NOB:    dz "NO BANKS"
-S_BANKS:  dz " BANKS"
-S_CANNOT: dz "CANNOT START:"
-S_HOME:   dz "HOME "
-S_EXROM:  dz "  EXROM "
-S_CARD:   dz "CARD"
-S_BUILT:  dz "BUILT IN"
-S_NEEDS:  dz "NEEDS "
-S_FAT:    dz "CARD FAT"
-S_32:     dz "32, "
-S_16:     dz "16, "
-S_9OF:    dz "9 OF "
-S_SETS:   dz " SETS"
-S_STARTING: dz "STARTING "
-S_IN:     dz " IN "
+S_TITLE:  dz "TS2068"
+S_PRESS:  dz "PRESS A NUMBER"
+S_NEEDS:  dz "THIS MACHINE LACKS "
+S_IN:     dz " STARTS IN "
 S_LOADING:dz "LOADING "
-S_RDERR:  dz "CARD READ ERROR - PRESS A KEY"
-S_CLASSIC:db "CLASSIC "
-REASONS:  dz "NO ROM FILES IN THIS FOLDER"
-          dz "HOME.ROM IS NOT 16384 BYTES"
-          dz "EXROM.ROM IS NOT 8192 BYTES"
-          dz "BANKS.BIN IS NOT WHOLE 8K BANKS"
-          dz "MORE THAN 248 BANKS"
-STATTXT:  dz "NO CARD"
-          dz "CARD DID NOT START"
-          dz "CARD READ ERROR"
-          dz "CARD IS NOT FAT32"
-          dz "NO ROMS FOLDER ON THE CARD"
-          dz "NO SETS IN ROMS"
+S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
+S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
+S_NOCARD: dz "NO CARD"
+S_UNREAD: dz "THE CARD CANNOT BE READ"
+S_NOSETS: dz "NO ROM SETS ON THE CARD"
+S_NOROMS: dz "NO ROM FILES IN ITS FOLDER"
+S_HOMESZ: dz "HOME.ROM IS THE WRONG SIZE"
+S_EXSZ:   dz "EXROM.ROM IS THE WRONG SIZE"
+S_BANKSSZ:dz "BANKS.BIN IS THE WRONG SIZE"
+S_BIG:    dz "BANKS.BIN IS TOO BIG"
         include "font.inc"
 BOOT_END:

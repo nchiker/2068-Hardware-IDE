@@ -1,5 +1,5 @@
-; scld2-draw: the demo of the SCLD 2's drawing commands (docs/SCLD2_DRAWING_BRIEF.md 12; lab version 3). Six pages,
-; SPACE goes on: the colour rule, FLIP, FILL (and a FILL stopped), a screen of text by command 10 and by the string,
+; scld2-draw: the demo of the SCLD 2's drawing commands (docs/SCLD2_DRAWING_BRIEF.md 12; lab version 3). A night skyline
+; that draws itself, then six pages; SPACE goes on: the colour rule, FLIP, FILL (and a FILL stopped), a screen of text by command 10 and by the string,
 ; circles, and a speed page. Each page says what to look at; times are read from the chip's own frame and line counters
 ; ($65-$67). Modes 2 and 6. Needs the SCLD 2 with $40 = 3 (the lab's; not the FPGA).
 ; Written for TS2068 Hardware Lab (MIT).  Build: node probes/build.mjs scld2-draw
@@ -25,8 +25,17 @@ WINDOW  equ $A000
 FIRSTBANK equ $E0
 FONTBANK equ 62
 
+PENTRY  equ $42
+PCOLOUR equ $43
+LINK    equ $45
+SHOWN   equ $46
+DRAWNON equ $47
+REGSET  equ $4A
+SPRITES equ $64
+
 CLEARCMD  equ 1
 BOXCMD    equ 4
+POINTCMD  equ 8
 LINECMD   equ 7
 LETTERCMD equ 10
 FILLCMD   equ 12
@@ -51,6 +60,16 @@ main:   push iy
         call getreg
         cp 3
         jp c,absent
+        ld bc,REGSET*256        ; what another demo may have left: the programs' registers, no watch,
+        call setreg             ; picture 0 shown and drawn on, no sprites
+        ld bc,LINK*256
+        call setreg
+        ld bc,SHOWN*256
+        call setreg
+        ld bc,DRAWNON*256
+        call setreg
+        ld bc,SPRITES*256
+        call setreg
         ld bc,WSEL*256+0        ; window 0: the whole screen
         call setreg
         call loadfont
@@ -61,6 +80,13 @@ main:   push iy
 .zero:  out (DATA),a
         djnz .zero
 
+        call scene
+        ld a,($5C48)            ; the border as it was
+        rrca
+        rrca
+        rrca
+        and 7
+        out ($FE),a
         call page1
         call page2
         call page3
@@ -81,6 +107,586 @@ absent: ld hl,nomsg
         call print
         pop iy
         ret
+
+; ---- the opening scene: a night skyline that draws itself (mode 6: 512 x 384, a colour for every dot, so nothing clashes).
+; Paced by the frame interrupt. SPACE at any moment goes on to page 1. Data: scld2-draw-sky.inc.
+scene:  ld (scenesp),sp
+        xor a
+        out ($FE),a             ; a black border for the night
+        call palette
+        ld bc,MODE*256+6
+        call setreg
+        ld c,32
+        ld b,32
+        ld d,0
+        call colours
+        ld a,CLEARCMD
+        call command
+        ld a,1                  ; a SPACE still held does not count
+        ld (was),a
+        ld hl,capspace
+        call string
+; the moon
+        ld hl,cap1
+        call string
+        ld b,20
+        call beat
+        ld c,42
+        call inkis
+        ld hl,moon
+        xor a
+        call circle
+        ld b,45
+        call beat
+        ld hl,cap2
+        call string
+        ld b,15
+        call beat
+        ld hl,moonseed
+        call flood
+        ld b,30
+        call beat
+        ld c,43                 ; its craters
+        call inkis
+        ld hl,crater1
+        xor a
+        call circle
+        ld hl,crater1
+        call flood
+        ld b,10
+        call beat
+        ld hl,crater2
+        xor a
+        call circle
+        ld hl,crater2
+        call flood
+        ld b,30
+        call beat
+; stars, one every other frame
+        ld hl,cap3
+        call string
+        ld c,49
+        call inkis
+        ld hl,stars
+        ld b,NSTARS
+.star:  push bc
+        push hl
+        xor a
+        call setparam
+        pop hl
+        ld b,4
+        call send
+        push hl
+        xor a
+        call set15
+        ld a,POINTCMD
+        call command
+        ld b,2
+        call beat
+        pop hl
+        pop bc
+        djnz .star
+        ld b,30
+        call beat
+; the sky: a line for each band, then FILL pours the band's colour down to the next line
+        ld hl,cap4
+        call string
+        ld de,120
+        ld c,33
+.lines: push bc
+        push de
+        call ruleline
+        ld b,6
+        call beat
+        pop de
+        pop bc
+        ld hl,24
+        add hl,de
+        ex de,hl
+        inc c
+        ld a,c
+        cp 40
+        jr c,.lines
+        ld de,288
+        ld c,48                 ; the horizon
+        call ruleline
+        ld b,20
+        call beat
+        ld de,125
+        ld c,33
+.bands: push bc
+        push de
+        call inkis
+        pop de
+        push de
+        ld (seed+2),de
+        ld hl,seed
+        call flood
+        ld b,12
+        call beat
+        pop de
+        pop bc
+        ld hl,24
+        add hl,de
+        ex de,hl
+        inc c
+        ld a,c
+        cp 40
+        jr c,.bands
+        ld b,30
+        call beat
+; the water
+        ld hl,cap5
+        call string
+        ld c,50
+        call inkis
+        ld hl,strip             ; the black strip for the words
+        xor a
+        call box
+        ld b,15
+        call beat
+        ld c,47
+        call inkis
+        ld hl,waterseed
+        call flood
+        ld b,35
+        call beat
+; the buildings rise, one after another
+        ld hl,cap6
+        call string
+        ld hl,buildings
+        ld b,NBUILDINGS
+.build: push bc
+        ld a,(hl)
+        ld (bcol),a
+        inc hl
+        ld a,(hl)
+        ld (bwide),a
+        inc hl
+        ld a,36
+        sub (hl)                ; rows high
+        add a,a
+        add a,a
+        ld e,a
+        ld d,0
+        ex de,hl
+        add hl,hl               ; dots high
+        ld (bhigh),hl
+        ex de,hl
+        inc hl
+        ld c,(hl)
+        inc hl
+        push hl
+        ld b,c
+        ld d,0
+        call colours
+        ld hl,0
+.rise:  ld de,16
+        add hl,de
+        ld de,(bhigh)
+        push hl
+        or a
+        sbc hl,de
+        pop hl
+        jr c,.part
+        ld h,d
+        ld l,e
+.part:  push hl
+        call storey
+        ld b,1
+        call beat
+        pop hl
+        ld de,(bhigh)
+        push hl
+        or a
+        sbc hl,de
+        pop hl
+        jr c,.rise
+        pop hl
+        pop bc
+        djnz .build
+        ld c,48                 ; a few outlines, and aerials with a red lamp
+        call inkis
+        ld hl,outlines
+        ld b,3
+.out:   push bc
+        push hl
+        ld a,OUTLINE
+        call box
+        ld b,6
+        call beat
+        pop hl
+        ld de,8
+        add hl,de
+        pop bc
+        djnz .out
+        ld hl,aerials
+        ld b,2
+.aer:   push bc
+        push hl
+        ld c,40
+        call inkis
+        pop hl
+        push hl
+        call segment
+        ld c,52
+        call inkis
+        pop hl
+        push hl
+        ld de,16                ; its lamp's box, two entries on
+        add hl,de
+        xor a
+        call box
+        pop hl
+        ld de,8
+        add hl,de
+        pop bc
+        djnz .aer
+        ld b,30
+        call beat
+; the lights come on, two a frame
+        ld hl,cap7
+        call string
+        ld hl,windows
+        ld b,NWINDOWS
+.light: push bc
+        push hl
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        push de
+        ld d,0
+        call colours
+        pop de
+        ld a,RULE
+        call window
+        pop hl
+        ld de,4
+        add hl,de
+        pop bc
+        push bc
+        push hl
+        bit 0,b
+        ld b,1
+        call z,beat
+        pop hl
+        pop bc
+        djnz .light
+        ld b,30
+        call beat
+; their light on the water
+        ld hl,cap8
+        call string
+        ld c,54
+        call inkis
+        ld hl,dashes
+        ld b,NDASHES
+.dash:  push bc
+        push hl
+        call segment
+        ld b,2
+        call beat
+        pop hl
+        ld de,8
+        add hl,de
+        pop bc
+        djnz .dash
+        ld c,42                 ; and the moon's
+        call inkis
+        ld hl,shimmer0
+        call ripples
+        ld b,40
+        call beat
+        ld hl,cap9
+        call string
+        xor a
+        ld (tickat),a
+        call tick
+        ld b,60
+        call beat
+        ld hl,cap10
+        call string
+; alive until SPACE: the words run, windows go out and come back, the moonlight moves
+        ld hl,0
+        ld (clock),hl
+.alive: ld b,1
+        call beat
+        ld hl,(clock)
+        inc hl
+        ld (clock),hl
+        ld a,l
+        and 7
+        call z,tick
+        ld a,(clock)
+        and 15
+        cp 4
+        call z,blink
+        ld a,(clock)
+        and 31
+        cp 2
+        call z,sway
+        jr .alive
+
+; B frames; SPACE leaves the scene at once (carry, from wherever it is).
+beat:   call pause
+        ret nc
+        ld sp,(scenesp)
+        ret
+inkis:  ld b,c                  ; window 0: ink and paper C
+        ld d,0
+        jp colours
+; The seed at HL: fill the dots of its colour in the window's ink (rule B), and wait.
+flood:  push hl
+        xor a
+        call setparam
+        pop hl
+        ld b,4
+        call send
+        ld a,RULEB
+        call set15
+        ld a,FILLCMD
+        call command
+        jp waitdone
+; A line: x, y, to-x, to-y at HL.
+segment:
+        push hl
+        xor a
+        call setparam
+        pop hl
+        ld b,4
+        call send
+        ld a,8
+        call setparam
+        ld b,4
+        call send
+        xor a
+        call set15
+        ld a,LINECMD
+        jp command
+; A line across the screen at height DE in colour C.
+ruleline:
+        ld (across+2),de
+        ld (across+6),de
+        call inkis
+        ld hl,across
+        jp segment
+; A building's lower HL dots: x, y, width, height.
+storey: ld (boxwork+6),hl
+        ex de,hl
+        ld hl,288
+        or a
+        sbc hl,de
+        ld (boxwork+2),hl
+        ld a,(bcol)
+        call times8
+        ld (boxwork),hl
+        ld a,(bwide)
+        call times8
+        ld (boxwork+4),hl
+        ld hl,boxwork
+        xor a
+        jp box
+times8: ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ret
+; The window in cell E (column), D (row): a box of 4 x 6 dots with parameter 15 = A.
+window: push af
+        push de
+        ld a,e
+        call times8
+        inc hl
+        inc hl
+        ld (boxwork),hl
+        pop de
+        ld a,d
+        call times8
+        inc hl
+        ld (boxwork+2),hl
+        ld hl,4
+        ld (boxwork+4),hl
+        ld hl,6
+        ld (boxwork+6),hl
+        ld hl,boxwork
+        pop af
+        jp box
+; One window, picked at random: FLIP turns it out, or on again.
+blink:  call random
+        cp NWINDOWS
+        jr nc,blink
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld de,windows
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ld a,FLIP
+        jr window
+random: ld a,(seed8)            ; 5a + 17: every value in turn
+        ld b,a
+        add a,a
+        add a,a
+        add a,b
+        add a,17
+        ld (seed8),a
+        ret
+; NSHIMMER lines from HL in the window's ink.
+ripples:
+        ld b,NSHIMMER
+.next:  push bc
+        push hl
+        call segment
+        pop hl
+        ld de,8
+        add hl,de
+        pop bc
+        djnz .next
+        ret
+; The moon's reflection: one set of dashes out, the other in.
+sway:   ld a,(phase)
+        xor 1
+        ld (phase),a
+        ld c,47
+        call inkis
+        ld hl,shimmer0
+        ld a,(phase)
+        or a
+        jr z,.old
+        jr .rub
+.old:   ld hl,shimmer1
+.rub:   call ripples
+        ld c,42
+        call inkis
+        ld hl,shimmer1
+        ld a,(phase)
+        or a
+        jr nz,.draw
+        ld hl,shimmer0
+.draw:  jp ripples
+; The words along the bottom, one letter further each time: 64 codes to the string.
+tick:   xor a
+        ld (strcol),a
+        ld (strflags),a
+        ld a,45
+        ld (strrow),a
+        ld a,51
+        ld (strink),a
+        ld a,50
+        ld (strpaper),a
+        ld a,1
+        ld (strbold),a
+        ld a,16
+        call setparam
+        ld hl,strblock
+        ld b,13
+        call send
+        ld a,STRCMD
+        call command
+        ld a,STRDATA
+        out (SELECT),a
+        ld a,(tickat)
+        ld e,a
+        ld d,0
+        ld hl,ticker
+        add hl,de
+        ld b,64
+        ld c,DATA
+        otir
+        xor a
+        ld (strbold),a
+        ld a,(tickat)
+        inc a
+        cp TICKLEN
+        jr c,.keep
+        xor a
+.keep:  ld (tickat),a
+        ret
+
+; The whole palette: the 16 stock colours, the rest as after a reset (RRRGGGBB), then the scene's own from 32. Another
+; demo may have left it changed.
+palette:
+        ld bc,PENTRY*256
+        call setreg
+        ld a,PCOLOUR
+        out (SELECT),a
+        ld hl,stockrgb
+        ld bc,48*256+DATA
+        otir
+        ld e,16
+.cube:  ld a,e
+        rlca
+        rlca
+        rlca
+        call level              ; red
+        ld a,e
+        rrca
+        rrca
+        call level              ; green
+        ld a,e
+        and 3
+        ld b,a                  ; blue: x 85
+        add a,a
+        add a,a
+        add a,b
+        ld b,a
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        add a,b
+        out (DATA),a
+        inc e
+        jr nz,.cube
+        ld bc,PENTRY*256+32
+        call setreg
+        ld a,PCOLOUR
+        out (SELECT),a
+        ld hl,skyrgb
+        ld bc,SKYCOLOURS*3*256+DATA
+        otir
+        ret
+level:  and 7
+        ld hl,levels
+        ld c,a
+        ld b,0
+        add hl,bc
+        ld a,(hl)
+        out (DATA),a
+        ret
+
+levels: db 0,36,73,109,146,182,219,255
+stockrgb:                       ; red, green, blue of the 16 stock colours, as the lab draws them
+        db 0,0,0, 0,0,205, 205,0,0, 205,0,205, 0,205,0, 0,205,205, 205,205,0, 205,205,205
+        db 0,0,0, 0,0,255, 255,0,0, 255,0,255, 0,255,0, 0,255,255, 255,255,0, 255,255,255
+moon:   dw 400,72,30
+moonseed: dw 400,72
+crater1: dw 390,64,7
+crater2: dw 411,84,4
+seed:   dw 4,0
+waterseed: dw 4,300
+strip:  dw 0,352,512,32
+across: dw -1,0,511,0          ; from -1: a line's first dot is not drawn, and a gap would let the paint through
+outlines: dw 48,216,64,72, 192,208,72,80, 312,224,64,64
+aerials: dw 191,112,191,88, 415,128,415,104
+lamps:  dw 190,86,3,3, 414,102,3,3
+scenesp: dw 0
+clock:  dw 0
+bcol:   db 0
+bwide:  db 0
+bhigh:  dw 0
+tickat: db 0
+phase:  db 0
+seed8:  db 1
+        include "scld2-draw-sky.inc"
 
 ; ---- page 1: two ways to colour -------------------------------------------------------------------------------------
 page1:  ld a,2

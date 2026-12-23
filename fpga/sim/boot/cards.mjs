@@ -46,6 +46,9 @@ const RECIPES = {
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
   C6: { fat32: true, banksLimits: true },
+  // the menu's widest screen: nine sets with long names (cut with ".."), and a DEFAULT.TXT naming one of them, so the countdown line is at its longest
+  C7: { fat32: true, files: [...Array.from({ length: 9 }, (_, i) => ['ROMS/SET' + (i + 1) + '/BANKS.BIN', rom('commands.bin')]),
+    ...['A very long name of a ROM set', 'Leap V2 (MIT)', 'Another name that runs past it', 'Exactly twenty-six letters', 'Twenty-seven letters here!!', 'Short', 'Words and a space at the end ok', 'Nine', 'The last of the nine sets here'].map((n, i) => ['ROMS/SET' + (i + 1) + '/NAME.TXT', n]), ['ROMS/DEFAULT.TXT', 'set1']] },
   // F10 part 7: the same LEAPV2 set with a SPEED.TXT of 1, 2, 4, 8, x (anything else) and none (card S0), for the ceiling and the boot's T-states
   S1: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '1']] },
   S2: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/LEAPV2/SPEED.TXT', '2']] },

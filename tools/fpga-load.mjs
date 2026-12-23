@@ -1,5 +1,7 @@
 // Ours (F7 part 4), MIT. Loads ROM images into the board's bank 2 over the key stream (pin 70, brief 2.6), with the machine held in reset, and starts them.
-//   node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--gap MS] [--port /dev/ttyUSB1] [--no-resend]
+//   node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port /dev/ttyUSB1] [--no-resend]
+//   --speed S: a ROM sent over USB starts with the speed ceiling at 1x, so SPEED 4 would do nothing; S (1, 2, 4 or 8) is sent after the start frame as the developer frame 57 AB 8C s (s = 0, 1, 2, 3; the board clamps it to its own
+//   top). The default is 4 with --leapnext-build and nothing is sent otherwise.
 //   Frames: 87 t (select HOME 1, EXROM 2, BANKS 3: the machine is held, the image counter cleared), 88 n d1..dn sum (up to 255 bytes, written in order), then 89 10 m b c1..c8 sum (start: m bit 0 HOME and bit 1 EXROM
 //   come from bank 2, b the banks, the name of 8 characters $20-$5F, upper-cased and padded with spaces). After each image the tool reads the report's IMG line (LEN and SUM) and, if they differ from the file, sends that image once more.
 //   --leapnext-build [DIR]: the three files leapnext-0.rom, leapnext-1.rom, leapnext-banks.bin of DIR (default roms/) as HOME, EXROM and BANKS, name LEAPNEXT, banks 7.
@@ -16,6 +18,10 @@ export const sumOf = (a) => { let s = 0; for (const b of a) s = (s + b) & 255; r
 export const sum16 = (a) => { let s = 0; for (const b of a) s = (s + b) & 0xFFFF; return s; };
 export const frame87 = (t) => [0x57, 0xAB, 0x87, t];
 export const frame8B = () => [0x57, 0xAB, 0x8B];
+const SPEEDS = [1, 2, 4, 8];
+export const frame8C = (speed) => { const s = SPEEDS.indexOf(speed); if (s < 0) throw new Error('speed must be 1, 2, 4 or 8: ' + speed); return [0x57, 0xAB, 0x8C, s]; };
+// --speed: the number given, else 4 for --leapnext-build, else null (nothing is sent)
+export const speedOf = (given, leapnext) => (given !== null ? Number(given) : leapnext ? 4 : null);
 export const frame88 = (d) => { if (d.length < 1 || d.length > 255) throw new Error('88 frame of ' + d.length + ' bytes'); return [0x57, 0xAB, 0x88, d.length, ...d, sumOf(d)]; };
 export function nameBytes(name) {
   const n = String(name).toUpperCase().padEnd(8, ' ').slice(0, 8);
@@ -40,9 +46,10 @@ async function main() {
   const ROOT = fileURLToPath(new URL('..', import.meta.url));
   let ln = args.indexOf('--leapnext-build'), lnDir = null; if (ln >= 0) { args.splice(ln, 1); lnDir = ROOT + 'roms/'; if (args[ln] && !args[ln].startsWith('--')) lnDir = args.splice(ln, 1)[0].replace(/\/?$/, '/'); }
   const port = opt('--port', '/dev/ttyUSB1'), gap = Number(opt('--gap', 4)); let home = opt('--home', null), exrom = opt('--exrom', null), banksF = opt('--banks', null), name = opt('--name', null);
-  const nostart = flag('--no-start'), noresend = flag('--no-resend');
+  const nostart = flag('--no-start'), noresend = flag('--no-resend'), speed = speedOf(opt('--speed', null), !!lnDir);
+  if (speed !== null && !SPEEDS.includes(speed)) { console.log('--speed must be 1, 2, 4 or 8'); process.exit(2); }
   if (lnDir) { home ??= lnDir + 'leapnext-0.rom'; exrom ??= lnDir + 'leapnext-1.rom'; banksF ??= lnDir + 'leapnext-banks.bin'; name ??= 'LEAPNEXT'; }
-  if (!home && !exrom && !banksF) { console.log('usage: node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--gap MS] [--port P] [--no-resend]'); process.exit(2); }
+  if (!home && !exrom && !banksF) { console.log('usage: node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port P] [--no-resend]'); process.exit(2); }
   const files = [[T_HOME, home], [T_EXROM, exrom], [T_BANKS, banksF]].filter((x) => x[1]).map(([t, f]) => { if (!existsSync(f)) { console.log('no such file: ' + f); process.exit(1); } return { t, f, data: readFileSync(f) }; });
   for (const x of files) if (x.data.length > MAXLEN[x.t]) { console.log(x.f + ': ' + x.data.length + ' bytes is over the ' + MAXLEN[x.t] + ' of its place'); process.exit(1); }
   const bankCount = banksF ? Math.min(248, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
@@ -72,7 +79,9 @@ async function main() {
   if (failed) await finish(1, 'FAILED: an image in bank 2 does not match its file; the machine is still held');
   if (!nostart) {
     const f = startFrame({ home: !!home, exrom: !!exrom, banks: bankCount, name: name ?? 'CUSTOM' }); send(f); await sleep(Math.ceil(frameMs(f)) + gap);
-    await finish(0, 'started: ' + (name ?? 'CUSTOM') + ' (HOME ' + (home ? 'from bank 2' : 'BRAM') + ', EXROM ' + (exrom ? 'from bank 2' : 'BRAM') + ', banks ' + bankCount + ')');
+    console.log('started: ' + (name ?? 'CUSTOM') + ' (HOME ' + (home ? 'from bank 2' : 'BRAM') + ', EXROM ' + (exrom ? 'from bank 2' : 'BRAM') + ', banks ' + bankCount + ')');
+    if (speed !== null) { await sleep(50); send(frame8C(speed)); await sleep(50); console.log('speed ceiling: ' + speed + 'x asked for (developer frame 8C ' + frame8C(speed)[3] + '; a board with a lower top clamps it)'); }       // after the start's 1 ms reset
+    await finish(0);
   }
   await finish(0, 'OK: loaded, not started (the machine is held; fpga-keys.mjs --menu or a start frame follows)');
 }
