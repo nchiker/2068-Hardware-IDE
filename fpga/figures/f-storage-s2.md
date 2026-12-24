@@ -71,7 +71,9 @@ Card: `node tools/fpga-card-files.mjs DIR` writes `FILES/HELLO.TAP` and `FILES/H
 
 **Tests (JS bench):** `fpga-store-files` (17, 16 and 0 files, names not listed, `INFO` against `mdir` on FAT32 and FAT16 and with no FSInfo count, `m:`, no card, card pulled and put back) and `fpga-store-bench`: passed. Longest visit 38,343 T (instruction T-states, no memory waits; limit 4 ms = 112,896 at 8x).
 **Lab rehearsal** (the real ROMs typed with keys, the lab's storage part replaced by the real storage program on a card image; a scratch script, not a test in the repo): Classic `CAT`, `LOAD "c:HELLO"`, `CAT "m:"` (J), `CAT` with no card (J); LeapNext `load "c:HELLO"` and `files` / `run`. No card write.
-**Not run:** the RTL with the new program (`fpga-store-load`, `fpga-store-door`), `fpga-store-steps` after the last change. **Not on the board. Not tried on a Pi 400.** `ABORT` of a running command is not built.
+`fpga-store-steps` passed after the last change.
+**The seven scenes of `STORAGE_REDESIGN.md` 3.1, run once (2026-12-24, RTL of step A): all seven pass.** `fpga-gw-doors-tape` (4 scenes) 1,573 s, `fpga-spd-slow-4x` (1) 2,747 s, `fpga-spd-dcap` (2) 664 s; one unit at a time beside another session's run. So the absent-part answer was the cause of all seven, not only of the two proven before.
+**Not run:** the RTL with the new program (`fpga-store-load`, `fpga-store-door`). **Not on the board. Not tried on a Pi 400.** `ABORT` of a running command is not built.
 
 **Board steps** (from the worktree; RAM load of step A's build):
 ```
