@@ -174,7 +174,7 @@ footer a { color: var(--muted); }
       <a class="btn" href="lab/">▶ Open the lab</a>
       <a class="btn alt" href="#demos">See the demos ↓</a>
     </div>
-    <p class="fine">Nothing to install. The extra hardware is invented, for fun, and designed so that it could be built in an FPGA; it is not an upgrade for a real 2068. <b>The browser lab is ready to use. A Raspberry Pi 400 card image is released (booted on a Pi 400: about 25 seconds to the 2068), and the FPGA form is in development on one board, with a stock-machine preview to download: all three are described below.</b></p>
+    <p class="fine">Nothing to install. The extra hardware is invented, for fun, and designed so that it could be built in an FPGA; it is not an upgrade for a real 2068. <b>The browser lab is ready to use. A Raspberry Pi 400 card image is released (booted on a Pi 400: about 25 seconds to the 2068), and the FPGA form is in development on one board, with a preview to download: all three are described below.</b></p>
   </div>
   <div class="rot">
     <a class="screen" id="rot-link" href="lab/" title="Open the lab"><img id="rot-img" class="px" src="img/demos/showcase.png" width="725" height="543" alt="The Showcase demo"></a>
@@ -189,7 +189,7 @@ footer a { color: var(--muted); }
   <div class="cols3">
     <div><span class="state ok">Works now</span><h4>In your browser</h4><p>This page’s lab: a Z80 core, the stock TS2068 and the invented extras, with sound, tape, cartridge and keyboard. The core is checked against 1,604,000 instruction test vectors and the stock ROM.</p></div>
     <div><span class="state ok">Booted on a Pi 400</span><h4>On a Raspberry Pi 400</h4><p>An SD card that starts straight into the lab, full screen, on the Pi 400’s own keyboard. 4× runs smoothly; 8× is a best effort there (the lab steps down by itself). The card image (release 1) is on GitHub.</p></div>
-    <div><span class="state part">In development</span><h4>In an FPGA</h4><p>The reason for the project: everything invented has to be something an FPGA could do. On a Tang Nano 20K the stock 2068 and several of the invented extras now run, up to 8× speed (<a href="#fpga">what runs</a>). The <a href="fpga/">download</a> is an older preview of the stock machine only.</p></div>
+    <div><span class="state part">In development</span><h4>In an FPGA</h4><p>The reason for the project: everything invented has to be something an FPGA could do. On a Tang Nano 20K the stock 2068 and several of the invented extras now run, up to 8× speed (<a href="#fpga">what runs</a>). <a href="fpga/">Download the preview</a>.</p></div>
   </div>
 </div></section>
 
@@ -264,7 +264,7 @@ footer a { color: var(--muted); }
     <li><b>One board:</b> the machine is being built for the Tang Nano 20K (the FPGA and its memory on one small board) and a 640 × 480 monitor picture with sound over HDMI. The <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/FPGA_OVERVIEW.md">overview</a> says where the work stands.</li>
     <li><b>Runs on the board (December 2026, built from the source, one board):</b> the stock 2068; up to 1,792K of added memory with DMA; the SCLD 2 picture modes 1 to 4 with its drawing engine and a second picture; the processor at 1×, 2×, 4× and 8×; a menu of ROM sets on an SD card (one card tried); a USB keyboard through a Raspberry Pi Pico. The LeapNext ROM has been run at 8×.</li>
     <li><b>Not built in the FPGA yet:</b> sprites, picture modes 5 and 6, DMA to video memory, the newest drawing commands, the second sound chip, the extra keys, storage and the network.</li>
-    <li><b>The download is older:</b> the <a href="fpga/">developer preview</a> is the stock machine only. No newer build has been published.</li>
+    <li><b>Download:</b> the <a href="fpga/">developer preview</a> of December 23 has what is listed above.</li>
     <li><b>A monitor, not a TV:</b> the machine would drive a monitor directly.</li>
   </ul>
 </div></section>

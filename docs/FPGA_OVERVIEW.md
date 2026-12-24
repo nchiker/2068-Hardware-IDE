@@ -11,7 +11,7 @@ This section is current; the sections below it were written as the work went and
 
 **Not built in the FPGA yet:** storage (`c:`), the second AY and the extra keys, DMA to video memory, sprites, picture modes 5 and 6, `FILL`, `CIRCLE` and the string command (lab only), the network.
 
-**Last release build** (W3): 12,411 logic cells, 39 of 46 block RAMs, no timing violations. It has not been loaded on the board; the board session used the debug build. The public download on the site is the older stock-only preview.
+**Last release build** (W3): 12,411 logic cells, 39 of 46 block RAMs, no timing violations. It has not been loaded on the board; the board session used the debug build. The public download on the site (2026-12-23) is the debug build of this design, built from commit 5f6c272: it keeps typing and tape loading from a PC, which the release build drops.
 
 **Next:** storage, then the order in `fpga/DECISIONS.md` F-185.
 
