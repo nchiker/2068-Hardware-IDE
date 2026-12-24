@@ -54,7 +54,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   // SDRAM-domain registers read by the machine side (each is read by exactly one register here)
   reg drq_rd, drq_wr; reg [20:0] da_m; reg [1:0] db_m; reg [31:0] dww_m; reg [3:0] dwm_m; reg [31:0] drd_q; reg drd_ok = 1'b0, drd_tog = 1'b0; reg dwant_sd;
   reg [7:0] ram_r; reg fast_m = 1'b0, f4_m = 1'b0, f8_m = 1'b0;                                       // F10: ram_r the registered byte (1x and 2x); fast_m: above 1x, f4_m: 4x or 8x, f8_m: 8x (machine-domain registers of eff)
-  reg [7:0] rd_q /* synthesis syn_preserve=1 */; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg [7:0] tq_sd;
+  reg [7:0] rd_q /* synthesis syn_preserve=1 */; reg rd_ok = 1'b0; reg done_tog = 1'b0; reg tw_gone = 1'b0; reg [7:0] tq_sd;
   wire sd_ready; wire [31:0] ref_sd; wire [15:0] gap_sd;
   reg done_d = 1'b0;
   // W1: rf_fast, rf_f4: the speed of the read under way, held for the whole read, so that the byte the CPU takes (fast4: rd_q or ram_r) and the end of the wait always follow the same choice.
@@ -369,7 +369,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `else
       if (at6 && own == 4'd0) soon_tog <= ~soon_tog;            // W1 (3.1): the byte is in rd_q 4 clocks after this
 `endif
-      if (do_t && u_sel == 2'd1) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end   // 4X-2: cpu_go and do_t are only ever high with go
+      if (do_t && u_sel == 2'd1) t_seen <= treq_tog;                  // 4X-2: cpu_go and do_t are only ever high with go
+      tw_gone <= do_t && u_sel == 2'd1 && tw_we;                    // timing: a write of this port's user says it is done a clock after its go (the slot's choice was on the worst path to done_tog)
+      if (tw_gone) done_tog <= ~done_tog;                           // no read of this user's can come back in that clock: the job under way is the write
       if (do_t && u_sel == 2'd2) begin dtk <= sdt; dbn <= u_bn; bo <= 1'b1; end
       if (do_t && u_sel == 2'd3) begin ej_tk <= ej_t; eh <= ej_h; bo <= 1'b0; end
       if (rvalid) begin
