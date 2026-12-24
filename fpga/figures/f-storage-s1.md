@@ -56,3 +56,11 @@ The lines of a write test: `SEQ MIN a TYP<b MAX c` in milliseconds, and `OVER 2 
 ## Tested on the models (`tests/fpga-store-card.mjs`)
 
 JS card: the full run of 3,000 writes; FAT16, a partition table, a card without block addressing, 8 bytes before the answer, 250 ms busy; no card, a card that does not start, no file, a short file, a file in pieces, the data start wrong by one cluster (planted), busy for ever, write refused (CRC and write error), command refused, bad status, power cut after a write, read error, torn sector, card pulled during the tests, another card after the pull-out, the reset button in the middle of a sector's data. No sector outside `WRITE.TST` was written in any of them. The bit-level C++ card: the exchanges of ten of these runs replayed, every byte the same. The C++ card was not driven by the RTL.
+
+## Board run, 2026-12-24 (owner at the monitor; fresh 29,818 MB card, maker C4, FAT32)
+
+- WRITE.TST OK: 16MB UNBROKEN. The bitstream needed a build fix first (--card-check had put the normal boot program in; commit e8f3eb1).
+- Writes, ms (min / usual at most / max; counts over 2, 10, 50, 250 ms): sequential 0.7 / 1.5 / 16.1; 51 1 0 0. Scattered 0.7 / 1.5 / 3.4; 50 0 0 0. Back and forth 0.5 / 0.7 / 12.7; 26 1 0 0. Read delay 0.2 / 0.3 / 0.4. Read back: 0 bad. CMD13 after: 000 as typed by the owner.
+- Fault found: after S1 in the middle of a write the program said STOP: NO CARD 0000: the card still waits for the rest of the block, so CMD0 in SDINIT gets no answer. A reset during a write leaves the card unreachable until it loses power. Fix before S5 (the boot program too: shared SDINIT).
+- After a power cycle: RESET TEST: SECTOR WHOLE 55.
+- Not done: the pull-out test (the card cannot be pulled with the USB cable in), the reset test with SPACE, the check on the PC.
