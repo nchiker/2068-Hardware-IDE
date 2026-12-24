@@ -31,11 +31,37 @@ WORKSTEP:
         ld (PEND),a
         ld a,$A5
         ld (INITED),a
+        xor a
+        ld (FLAGS),a
+        ld (MOUNTED),a
+        ld (VOLREG),a
+        ld (FREEOK),a
+        ld (ECODE),a
         push bc
         ld hl,MAIN
         call DRV_INIT
         pop bc
-.go:    ld a,(PEND)
+.go:    ld a,b                ; C_REG with C_LOOK (and no C_BAD): $CD was written, P_BYTE is its value
+        and C_REG | C_LOOK | C_BAD
+        cp C_REG | C_LOOK
+        jr nz,.nv
+        in a,(P_BYTE)
+        and 1
+        ld (VOLREG),a
+        ld a,(FLAGS)
+        call SETFLAGS
+        ld a,b              ; taken: a C_REG left lying would make a later refused read look like a write
+        and ~(C_REG | C_LOOK) & $FF
+        ld b,a
+.nv:    ld a,b              ; C_REG alone: another handle was chosen while one has an error of its own
+        and C_REG | C_LOOK | C_BAD
+        cp C_REG
+        jr nz,.ns
+        call SHOWERR
+        ld a,b
+        and ~C_REG & $FF
+        ld b,a
+.ns:    ld a,(PEND)
         or b
         ld (PEND),a
         bit 0,b             ; a command: BUSY from this visit on, even when the driver is in the middle of a step

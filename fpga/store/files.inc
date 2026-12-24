@@ -1,5 +1,5 @@
 ; Ours (storage S4), MIT. The driver (fpga/STORAGE_BRIEF.md 4, 6): commands and the handles' buffers. Built so far: OPEN_READ, CLOSE, DISCARD, the refills, the refused $C7, the errors. The other commands answer
-; error 10 (not built yet). A coroutine (co.inc): it yields after every step.
+; error 10 (not built yet). Step B (STORAGE_REDESIGN.md 7): DIR and INFO, and the volume register $CD (m: is absent: error 1). A coroutine (co.inc): it yields after every step.
 FSVARS    equ WORK + $40
 INITED    equ WORK + 8      ; $A5 once the driver has been set up
 PEND      equ WORK + 9      ; causes not yet handled
@@ -8,11 +8,22 @@ MOUNTED   equ WORK + 11
 JOB_SP    equ WORK + 12     ; 2
 FINDPAT   equ WORK + 14     ; 2
 HNUM      equ WORK + 16     ; the handle being worked on
+DSKIP     equ WORK + $18    ; 2: DIR: entries still to pass over
+DN        equ WORK + $1A    ; DIR: entries in the page
+DMORE     equ WORK + $1B    ; DIR: a seventeenth entry exists
+VOLREG    equ WORK + $70    ; $CD bit 0 as the program last wrote it (used up by the next OPEN, DIR, ERASE or INFO)
+VOLUSE    equ WORK + $71    ; what this command took of it
+FREEOK    equ WORK + $72    ; the free count: 0 not looked for, 1 complete, 2 being counted (forgotten when the card is started again)
+FREECL    equ WORK + $73    ; 4: free clusters
+FATI      equ WORK + $77    ; 4: the FAT sector to count next
+LEFT      equ WORK + $7B    ; 4: FAT entries still to count
+INFT0     equ WORK + $7F    ; the frame count when this INFO began
+ECODE     equ WORK + $1C    ; the last command's error (0: none; $C3 then shows the chosen handle's own)
 PAT       equ WORK + $80    ; 11
 ENT       equ WORK + $90    ; 8: cluster and size of the entry found
 NAMEBUF   equ WORK + $A0    ; 17
 HREC      equ WORK + $100   ; 4 records of 32 bytes
-H_MODE    equ 0             ; 0 closed, 1 open for reading
+H_MODE    equ 0             ; 0 closed, 1 open for reading, 2 a directory page (DIR)
 H_SIC     equ 1
 H_CL      equ 2             ; 4
 H_POS     equ 6             ; 4: bytes given to the buffer
@@ -21,6 +32,7 @@ H_CACHED  equ 14            ; the sector of H_POS is in the handle's cache
 H_ERR     equ 15
 SBUF      equ WORK + $400   ; 512
 FBUF      equ WORK + $600   ; 512
+DIRPAGE   equ WORK + $200   ; 256: DIR's page while it is gathered (on a page boundary)
 CACHE     equ WORK + $800   ; 4 x 512
 FAT_PIECE equ 256
 
@@ -42,10 +54,30 @@ FS_ERR: ld sp,(JOB_SP)      ; leave the job: CF set, A = the code
         scf
         ret
 
-SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED
+SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED, the volume bit VOLREG, the visit on a write of $C4 the handles' own errors
         push bc
+        and ~(F_MEDIA | F_VOL | F_C4VIS) & $FF
         ld b,a
-        ld a,(MOUNTED)
+        push hl
+        ld a,(HREC+H_ERR)
+        ld c,a
+        ld a,(HREC+32+H_ERR)
+        or c
+        ld c,a
+        ld a,(HREC+64+H_ERR)
+        or c
+        ld c,a
+        ld a,(HREC+96+H_ERR)
+        or c
+        pop hl
+        jr z,.e
+        set 5,b             ; F_C4VIS
+.e:
+        ld a,(VOLREG)
+        or a
+        jr z,.v
+        set 6,b             ; F_VOL
+.v:     ld a,(MOUNTED)
         or a
         ld a,b
         jr z,.n
@@ -57,12 +89,8 @@ SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED
 
 ; A = the error code (0: none)
 SETERR: ld d,a
-        ld a,BUFREGS/256
-        out (P_PTRH),a
-        ld a,R_ERR
-        out (P_PTRL),a
-        ld a,d
-        out (P_BUF),a
+        ld (ECODE),a
+        call SHOWERR
         ld a,(FLAGS)
         and ~F_ERROR & $FF
         inc d
@@ -117,6 +145,36 @@ MAIN:   ld a,$A5
         jr nz,.first
         jr .idle
 
+; $C3 = the command's error, or with none the chosen handle's own. Keeps BC, DE, HL.
+SHOWERR:
+        push hl
+        ld a,(ECODE)
+        or a
+        jr nz,.w
+        in a,(P_SEL)
+        cp 4
+        ld a,0
+        jr nc,.w
+        in a,(P_SEL)
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        add a,H_ERR
+        ld l,a
+        ld h,HREC/256
+        ld a,(hl)
+.w:     push af
+        ld a,BUFREGS/256
+        out (P_PTRH),a
+        ld a,R_ERR
+        out (P_PTRL),a
+        pop af
+        out (P_BUF),a
+        pop hl
+        ret
+
 ; ---------------------------------------------------------------- a refused $C7 (A = the causes: C_REG with it = it was a write)
 REFUSED:
         ld c,a
@@ -155,22 +213,50 @@ COMMAND:
         ld c,a
         cp 9                ; ABORT with nothing running changes nothing
         jr z,.done
-        cp 1
-        jr z,.open
         cp 4
         jr z,.close
         cp 11
         jr z,.close
-        ld a,10             ; not built yet
+        cp 5                ; FLUSH and FORMAT leave $CD alone
+        jr z,.not
+        cp 10
+        jr z,.not
+        ld a,(VOLREG)       ; 1, 2, 3, 6, 7, 8 use the volume up
+        ld (VOLUSE),a
+        xor a
+        ld (VOLREG),a
+        ld a,(FLAGS)
+        call SETFLAGS
+        ld a,c
+        ld hl,.ran
+        push hl
+        cp 1
+        jp z,OPENR
+        cp 7
+        jp z,DIRC
+        cp 8
+        jp z,INFOC
+        pop hl
+.not:   ld a,10             ; not built yet
         jr .err
 .close: call CLOSEH
-        jr c,.err
-        jr .done
-.open:  call OPENR
-        jr c,.err
-        jr .done
+.ran:   jr nc,.name
 .err:   call SETERR
-.done:  ld a,(FLAGS)
+.name:  in a,(P_SEL)        ; a name written for this command is used up, taken or not (R13)
+        cp 4
+        jr nc,.done
+        ld (HNUM),a
+        call HREC_IX
+        ld a,(ix+H_MODE)
+        or a
+        jr nz,.done
+        ld a,(HNUM)
+        out (P_HANDLE),a
+        xor a
+        out (P_COUNT),a
+        out (P_STATE),a
+.done:  call SHOWERR
+        ld a,(FLAGS)
         and ~F_RUN & $FF
         jp SETFLAGS
 
@@ -293,6 +379,7 @@ NEEDCARD:
         ret nc
 .start: xor a
         ld (MOUNTED),a
+        ld (FREEOK),a
         ld b,4
         ld hl,HREC
         ld de,32
@@ -343,6 +430,11 @@ OPENR:  ld (JOB_SP),sp
         call TAKENAME
         ld a,3
         ret c
+        ld a,(VOLUSE)       ; m: is not there
+        or a
+        ld a,1
+        scf
+        ret nz
         call NEEDCARD
         call ROOTOPEN
         ld de,PAT_FILES
@@ -598,8 +690,8 @@ LOAD:   call HREC_IX
 ; handle HNUM: its buffer is used up and more is to come
 REFILL: call HREC_IX
         ld a,(ix+H_MODE)
-        or a
-        ret z
+        cp 1                ; a directory page is never refilled
+        ret nz
         ld a,(ix+H_ERR)
         or a
         ret nz
@@ -631,3 +723,415 @@ REFILL1:
         call PREFETCH
         or a
         ret
+
+; ---------------------------------------------------------------- DIR (STORAGE_REDESIGN.md 5): the folder in its own order, from entry $C8-$CB, up to 16 into the handle's buffer. No sorted table: every page reads the folder again from its start.
+DIRC:   ld (JOB_SP),sp
+        call CHOSEN
+        ret c
+        ld a,(ix+H_MODE)
+        cp 1                ; closed, or already a listing
+        ld a,10
+        scf
+        ret z
+        ld a,(VOLUSE)
+        or a
+        ld a,1
+        scf
+        ret nz
+        call NEEDCARD
+        ld a,BUFREGS/256
+        out (P_PTRH),a
+        ld a,R_ARG
+        out (P_PTRL),a
+        in a,(P_BUF)
+        ld l,a
+        in a,(P_BUF)
+        ld h,a
+        in a,(P_BUF)
+        ld e,a
+        in a,(P_BUF)
+        or e
+        jr z,.low
+        ld hl,$FFFF         ; more than any folder holds
+.low:   ld (DSKIP),hl
+        xor a
+        ld (DN),a
+        ld (DMORE),a
+        ld hl,DIRPAGE
+        ld de,DIRPAGE+1
+        ld bc,255
+        ld (hl),a
+        ldir
+        call ROOTOPEN
+        ld de,PAT_FILES
+        call FIND
+        jp c,DIRSHOW        ; no folder yet: nothing in it
+        call ISDIR
+        ld a,1              ; FILES is a file
+        scf
+        ret z
+        ld de,ENT
+        call ENTCP
+        ld hl,ENT
+        call DIROPEN
+.l:     call DIRN
+        jp c,DIRSHOW
+        call ISDIR
+        jr nz,.l
+        call LISTNAME
+        jr c,.l
+        ld de,(DSKIP)
+        ld a,d
+        or e
+        jr z,.take
+        dec de
+        ld (DSKIP),de
+        jr .l
+.take:  ld a,(DN)
+        cp 16
+        jr c,.add
+        ld a,1
+        ld (DMORE),a
+        jr DIRSHOW
+.add:   add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld e,a
+        ld d,DIRPAGE/256
+        push hl
+        ld hl,NAMEBUF
+        ld bc,12
+        ldir
+        pop hl
+        ld bc,$1C           ; the size
+        add hl,bc
+        ld bc,4
+        ldir
+        ld hl,DN
+        inc (hl)
+        jr .l
+
+; the page -> the end of the handle's buffer; a page of no entries leaves the count at 256
+DIRSHOW:
+        ld a,(HNUM)
+        out (P_HANDLE),a
+        ld a,(DN)
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld c,a              ; the bytes (16 entries: 0, which OTIR takes as 256)
+        xor a
+        sub c
+        ld e,a              ; the count
+        out (P_PTRL),a
+        ld a,(HNUM)
+        out (P_PTRH),a
+        ld d,S_OPEN
+        ld a,(DN)
+        or a
+        jr nz,.some
+        set 5,d             ; S_CNT8
+        jr .state
+.some:  ld hl,DIRPAGE
+        ld b,c
+        ld c,P_BUF
+        otir
+.state: ld a,(DMORE)
+        or a
+        jr nz,.more
+        set 2,d             ; S_LAST
+.more:  ld a,e
+        out (P_COUNT),a
+        ld a,d
+        or S_XORCLR
+        out (P_STATE),a
+        call HREC_IX
+        ld (ix+H_MODE),2
+        ld (ix+H_ERR),0
+        or a
+        ret
+
+; HL = a directory entry: its name as the 2068 writes it -> NAMEBUF (12 bytes, 0 filled). CF set: not such a name (A-Z 0-9 _ -, 8.3; a PC's "~" alias is not one). HL kept.
+LISTNAME:
+        push hl
+        ld de,NAMEBUF
+        ld b,12
+        xor a
+.z:     ld (de),a
+        inc de
+        djnz .z
+        ld de,NAMEBUF
+        ld b,8
+        call NAMEPART
+        jr c,.no
+        ld a,c
+        or a
+        jr z,.no
+        ld a,'.'
+        ld (de),a
+        inc de
+        ld b,3
+        call NAMEPART
+        jr c,.no
+        ld a,c
+        or a
+        jr nz,.ok
+        dec de              ; no extension: no dot
+        ld (de),a
+.ok:    pop hl
+        or a
+        ret
+.no:    pop hl
+        scf
+        ret
+; B bytes at HL, padded with spaces, to DE; C = the characters taken. CF set: a character that is not allowed, or one after a space.
+NAMEPART:
+        ld c,0
+.l:     ld a,(hl)
+        cp ' '
+        jr z,.sp
+        cp '_'
+        jr z,.ok
+        cp '-'
+        jr z,.ok
+        cp '0'
+        ret c
+        cp '9'+1
+        jr c,.ok
+        cp 'A'
+        ret c
+        cp 'Z'+1
+        ccf
+        ret c
+.ok:    ld (de),a
+        inc de
+        inc c
+        inc hl
+        djnz .l
+        or a
+        ret
+.sp:    ld a,(hl)
+        cp ' '
+        scf
+        ret nz
+        inc hl
+        djnz .sp
+        or a
+        ret
+
+; ---------------------------------------------------------------- INFO: free bytes into $C8-$CB. FAT32: the card's FSInfo sector; without a usable one, and on FAT16, the FAT is counted, at most 60 frames a call, and the next
+; INFO goes on (the answer is then what has been counted: never too much).
+INFOC:  ld (JOB_SP),sp
+        ld a,(VOLUSE)
+        or a
+        ld a,1
+        scf
+        ret nz
+        call NEEDCARD
+        in a,(P_FRAME)
+        ld (INFT0),a
+        ld a,(FREEOK)
+        cp 1
+        jp z,.have
+        cp 2
+        jp z,.count
+        ld a,(f16)
+        or a
+        jp nz,.start
+        ld hl,part_lba      ; the volume's first sector says where FSInfo is
+        ld de,sec
+        call LD32
+        ld hl,SBUF
+        call RDSEC
+        ld hl,(SBUF+$30)
+        ld a,h
+        or l
+        jp z,.start
+        ld a,h
+        and l
+        inc a
+        jp z,.start
+        ld (tmp),hl
+        ld hl,0
+        ld (tmp+2),hl
+        ld hl,part_lba
+        ld de,sec
+        call LD32
+        ld hl,sec
+        ld de,tmp
+        call ADD32
+        ld hl,SBUF
+        call RDSEC
+        ld hl,(SBUF)
+        ld de,$5252
+        or a
+        sbc hl,de
+        jp nz,.start
+        ld hl,(SBUF+2)
+        ld de,$4161
+        or a
+        sbc hl,de
+        jp nz,.start
+        ld hl,(SBUF+$1E4)
+        ld de,$7272
+        or a
+        sbc hl,de
+        jp nz,.start
+        ld hl,(SBUF+$1E6)
+        ld de,$6141
+        or a
+        sbc hl,de
+        jp nz,.start
+        ld hl,ncl           ; more free than the volume has ($FFFFFFFF = unknown): count
+        ld de,tmp
+        call LD32
+        ld hl,tmp
+        ld de,SBUF+$1E8
+        call SUB32
+        jp c,.start
+        ld hl,SBUF+$1E8
+        ld de,FREECL
+        call LD32
+        ld a,1
+        ld (FREEOK),a
+        jp .have
+.start: ld hl,0
+        ld (FREECL),hl
+        ld (FREECL+2),hl
+        ld (FATI),hl
+        ld (FATI+2),hl
+        ld hl,ncl           ; entries 0 and 1 are never 0, so they count as used
+        ld de,LEFT
+        call LD32
+        ld hl,LEFT
+        ld de,.two32
+        call ADD32
+        ld a,2
+        ld (FREEOK),a
+.count: ld hl,fat_start
+        ld de,sec
+        call LD32
+        ld hl,sec
+        ld de,FATI
+        call ADD32
+        ld hl,$FFFF         ; FBUF is about to change
+        ld (fat_sec),hl
+        ld (fat_sec+2),hl
+        ld hl,FBUF
+        call RDSEC
+        ld hl,sec
+        ld de,fat_sec
+        call LD32
+        ld bc,128           ; entries in this sector: FAT32 128, FAT16 256, and no more than are left
+        ld a,(f16)
+        or a
+        jr z,.per
+        ld bc,256
+.per:   ld hl,(LEFT+2)
+        ld a,h
+        or l
+        jr nz,.all
+        ld hl,(LEFT)
+        or a
+        sbc hl,bc
+        jr nc,.all
+        ld bc,(LEFT)
+.all:   ld (tmp),bc         ; tmp = the entries looked at
+        ld hl,0
+        ld (tmp+2),hl
+        ld hl,LEFT
+        ld de,tmp
+        call SUB32          ; spoils BC
+        ld bc,(tmp)
+        ld hl,FBUF
+        ld de,0             ; free ones found
+        ld a,(f16)
+        or a
+        jr nz,.e16
+.e32:   ld a,(hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        inc hl
+        ld ixl,a
+        ld a,(hl)
+        inc hl
+        and $0F
+        or ixl
+        jr nz,.n32
+        inc de
+.n32:   dec bc
+        ld a,b
+        or c
+        jr nz,.e32
+        jr .sum
+.e16:   ld a,(hl)
+        inc hl
+        or (hl)
+        inc hl
+        jr nz,.n16
+        inc de
+.n16:   dec bc
+        ld a,b
+        or c
+        jr nz,.e16
+.sum:   ld (tmp),de
+        ld hl,FREECL
+        ld de,tmp
+        call ADD32
+        ld hl,FATI
+        ld de,.one32
+        call ADD32
+        ld hl,(LEFT)
+        ld a,h
+        or l
+        ld hl,(LEFT+2)
+        or h
+        or l
+        jr nz,.on
+        ld a,1
+        ld (FREEOK),a
+        jr .have
+.on:    in a,(P_FRAME)
+        ld hl,INFT0
+        sub (hl)
+        cp 60
+        jp c,.count
+.have:  ld hl,FREECL        ; bytes = clusters << (shift + 9), held at $FFFFFE00
+        ld de,tmp
+        call LD32
+        ld a,(shift)
+        add a,9
+        ld b,a
+.sh:    ld hl,tmp
+        sla (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        inc hl
+        rl (hl)
+        jr c,.big
+        djnz .sh
+        jr .res
+.big:   ld hl,$FE00
+        ld (tmp),hl
+        ld hl,$FFFF
+        ld (tmp+2),hl
+.res:   ld a,BUFREGS/256
+        out (P_PTRH),a
+        ld a,R_RES
+        out (P_PTRL),a
+        ld hl,tmp
+        ld b,4
+.o:     ld a,(hl)
+        out (P_BUF),a
+        inc hl
+        djnz .o
+        or a
+        ret
+.one32: db 1,0,0,0
+.two32: db 2,0,0,0

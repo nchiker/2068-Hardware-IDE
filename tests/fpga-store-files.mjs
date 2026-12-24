@@ -1,7 +1,7 @@
 // Ours (storage S4), MIT. The storage program reads files (fpga/store/fat.inc, files.inc) on the JS bench, from cards made by the system's own tools (mkfs.fat, mmd, mcopy), through the registers a 2068
 // program uses: OPEN_READ, the byte stream with its refills, BUSY, EOF, XOR, CLOSE, and the errors. No visit over 4 ms (112,896 T at 8x), reported from 1.5 ms (STORAGE_REDESIGN.md 5). Exit 77 when a tool is missing.
 "use strict";
-import { mkdirSync, rmSync, openSync, ftruncateSync, closeSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, openSync, ftruncateSync, closeSync, writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { buildStore } from '../fpga/build/store.mjs';
@@ -9,7 +9,7 @@ import { createStoreBench } from '../fpga/sim/store/bench.mjs';
 import { makeCard } from '../fpga/sim/boot/boot-bench.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIR = ROOT + 'out/fpga/store/cards/files/';
-for (const t of ['mkfs.fat', 'mmd', 'mcopy']) if (spawnSync('which', [t]).status !== 0) { console.log('NOT RUN: ' + t + ' not found'); process.exit(77); }
+for (const t of ['mkfs.fat', 'mmd', 'mcopy', 'mdir']) if (spawnSync('which', [t]).status !== 0) { console.log('NOT RUN: ' + t + ' not found'); process.exit(77); }
 const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); if (r.status !== 0) throw new Error(cmd + ' ' + args.join(' ') + ': ' + r.stderr); };
 let failed = 0, longest = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -94,6 +94,89 @@ for (const [kind, path] of Object.entries(cards)) {
 // the card pulled with a file open, and put back: error 6 for that handle
 { const m = machine({ image: cards.fat16 }); if (m.open('BIG.TAP', 0)) fail('pull: open'); m.read(300); m.card.powerCycle();
   if (m.open('ONE.BIN', 1)) fail('pull: the next open'); m.io.write(4, 0); if (!(m.status() & 2)) fail('pull: the old handle has no error'); m.note(); }
+// ---------------------------------------------------------------- step B: DIR, INFO, 17 files, $CD, no card, card pulled
+const mtool = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); if (r.status !== 0) throw new Error(cmd + ' ' + args.join(' ') + ': ' + r.stderr); return r.stdout; };
+// the folder as the PC's own tool reads it, in folder order: the files whose short name the 2068 can write (mdir prints the short name in columns 1-12)
+const listed = (img) => mtool('mdir', ['-i', img, '::/FILES']).split('\n').map((l) => /^(.{8}) (.{3}) +(\d+) \d{4}-/.exec(l.toUpperCase())).filter(Boolean)
+  .map((x) => ({ name: x[1].trimEnd() + (x[2].trim() ? '.' + x[2].trimEnd() : ''), size: +x[3] })).filter((e) => /^[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?$/.test(e.name));
+const freeOf = (img) => Number(/([\d ]+) bytes free/.exec(mtool('mdir', ['-i', img, '::/']))[1].replace(/ /g, ''));
+const value = (m) => m.size();
+// one page: DIR from 'from' on handle h; -> { error } or { entries, eof, avail }
+function page(m, from, h = 0) {
+  m.io.write(4, h); for (let i = 0; i < 4; i++) m.io.write(8 + i, (from >>> (8 * i)) & 255);
+  const e = m.command(7); if (e) return { error: e };
+  const avail = m.io.read(5) | (m.io.read(6) << 8), eof = !!(m.status() & 4), bytes = [];
+  for (let i = 0; i < avail; i++) bytes.push(m.io.read(7));
+  const entries = [];
+  for (let i = 0; i < avail; i += 16) { const b = Buffer.from(bytes.slice(i, i + 16)); entries.push({ name: b.toString('latin1', 0, 12).replace(/\0+$/, ''), size: b.readUInt32LE(12) }); }
+  return { entries, eof, avail };
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function info(m) { const e = m.command(8); return e ? { error: e } : { free: value(m) }; }
+
+for (const [kind, path] of Object.entries(cards)) {
+  // names the 2068 cannot write (a PC's "~" alias, a space) are not listed; a folder is not listed
+  for (const n of ['a long name.txt', 'b c']) { writeFileSync(DIR + 'tmp', 'x'); mtool('mcopy', ['-o', '-i', path, DIR + 'tmp', '::/FILES/' + n]); }
+  const m = machine({ image: path, busyCount: 3 }), want = listed(path);
+  const p = page(m, 0);
+  if (p.error || !same(p.entries, want) || !p.eof) fail(kind + ' DIR: ' + JSON.stringify(p) + ' wanted ' + JSON.stringify(want));
+  if (want.length !== Object.keys(FILES).length + 1) fail(kind + ' DIR: ' + want.length + ' names in the folder, the test expects ' + (Object.keys(FILES).length + 1));
+  if (!(m.status() & 32)) fail(kind + ': the handle of a DIR is not open');
+  m.io.read(7); if (!(m.status() & 2) || m.io.read(3) !== 8) fail(kind + ': a read past a DIR page: error ' + m.io.read(3));
+  m.io.write(7, 1); if (!(m.status() & 2) || m.io.read(3) !== 10) fail(kind + ': a write to a DIR handle: error ' + m.io.read(3));
+  if (m.command(1) !== 10) fail(kind + ': OPEN on a DIR handle');
+  const past = page(m, 100); if (past.error || past.avail !== 0 || !past.eof) fail(kind + ' DIR from 100: ' + JSON.stringify(past));
+  const huge = page(m, 0x10000); if (huge.error || huge.avail !== 0) fail(kind + ' DIR from 65536: ' + JSON.stringify(huge));
+  if (m.command(4) || (m.status() & 32)) fail(kind + ': CLOSE of a DIR handle');
+  if (m.open('ONE.BIN', 1)) fail(kind + ': open beside'); if (page(m, 0, 1).error !== 10) fail(kind + ': DIR on a handle with a file open');
+  // $CD: m: is absent for the next command only
+  m.io.write(13, 1); if (m.io.read(13) !== 1) fail(kind + ': $CD reads ' + m.io.read(13));
+  const mdir = page(m, 0); if (mdir.error !== 1) fail(kind + ' DIR of m:: ' + JSON.stringify(mdir));
+  if (m.io.read(13) !== 0 || page(m, 0).error) fail(kind + ': $CD is not used up');
+  m.io.write(13, 1); if (info(m).error !== 1) fail(kind + ': INFO of m:'); if (info(m).error) fail(kind + ': INFO after m:');
+  m.io.write(13, 1); m.io.write(4, 2); if (m.open('ONE.BIN', 2) !== 1) fail(kind + ': OPEN on m:'); if (m.open('ONE.BIN', 2)) fail(kind + ': OPEN after m:');
+  m.io.write(13, 1); m.io.write(13, 0); if (info(m).error) fail(kind + ': $CD written 0');
+  // INFO against the PC's tool
+  const f = info(m), pc = freeOf(path); if (f.error || f.free !== pc) fail(kind + ' INFO: ' + JSON.stringify(f) + ', the PC says ' + pc);
+  if (info(m).free !== pc) fail(kind + ' INFO again');
+  m.note();
+}
+// 17 files and exactly 16; an empty folder; no folder
+for (const count of [17, 16, 0]) {
+  const path = image('dir' + count, { folder: false }); mtool('mmd', ['-i', path, '::/FILES']);
+  for (let i = 1; i <= count; i++) { writeFileSync(DIR + 'tmp', data(i * 3, i)); mtool('mcopy', ['-o', '-i', path, DIR + 'tmp', '::/FILES/F' + String(i).padStart(2, '0') + '.TXT']); }
+  const m = machine({ image: path }), want = listed(path), a = page(m, 0);
+  if (a.error || !same(a.entries, want.slice(0, 16)) || a.eof !== (count <= 16)) fail(count + ' files, page 1: ' + JSON.stringify(a));
+  if (m.status() & 1) fail(count + ' files: BUSY after the page was read');
+  if (count === 17) { const b = page(m, 16); if (b.error || !same(b.entries, want.slice(16)) || !b.eof) fail('17 files, page 2: ' + JSON.stringify(b)); }
+  if (m.command(4)) fail(count + ' files: close');
+  m.note();
+}
+{ const m = machine({ image: image('nofiles2', { folder: false }) }), p = page(m, 0); if (p.error || p.avail !== 0 || !p.eof) fail('DIR with no FILES folder: ' + JSON.stringify(p)); if (info(m).error) fail('INFO with no FILES folder'); m.note(); }
+// INFO without a usable FSInfo count: the FAT is counted, at most 60 frames a call, never too much
+for (const [kind, fast] of [['FSInfo unknown', false], ['FSInfo unknown, frames going by', true]]) {
+  const path = image('nofsinfo'), pc = freeOf(path), raw = readFileSync(path);
+  raw.writeUInt32LE(0xFFFFFFFF, 512 + 0x1E8);
+  writeFileSync(path, raw);
+  const m = machine({ image: path });
+  if (fast) { const read = m.io.read; m.io.read = (r) => { if (r === 1) for (let i = 0; i < 4; i++) m.io.tick(); return read(r); }; }
+  let calls = 0, last = 0;
+  while (calls < 500) { const f = info(m); calls++; if (f.error) { fail(kind + ': error ' + f.error); break; } if (f.free > pc || f.free < last) { fail(kind + ': ' + f.free + ' after ' + last + ', the PC says ' + pc); break; } last = f.free; if (f.free === pc) break; }
+  if (last !== pc) fail(kind + ': ' + last + ' after ' + calls + ' calls, the PC says ' + pc);
+  if (fast && calls < 2) fail(kind + ': the count was not cut into calls');
+  console.log(kind + ': ' + calls + ' call(s)');
+  m.note();
+}
+// no card at all; a card pulled with a file open, and put back
+{ const m = machine({ noCard: true }); if (page(m, 0).error !== 1) fail('no card: DIR'); if (info(m).error !== 1) fail('no card: INFO'); if (m.status() & 8) fail('no card: MEDIA after INFO'); m.note(); }
+{ const o = { image: cards.fat32 }, m = machine(o); if (m.open('BIG.TAP', 0)) fail('pulled: open'); if (info(m).error || !(m.status() & 8)) fail('pulled: INFO before');
+  m.card.noCard = true; m.card.powerCycle();
+  if (page(m, 0, 1).error !== 1) fail('pulled: DIR'); if (m.status() & 8) fail('pulled: MEDIA'); if (info(m).error !== 1) fail('pulled: INFO');
+  m.card.noCard = false; m.card.powerCycle();
+  if (page(m, 0, 1).error) fail('put back: DIR'); if (!(m.status() & 8)) fail('put back: MEDIA'); if (info(m).error) fail('put back: INFO');
+  m.io.write(4, 0); if (!(m.status() & 2) || m.io.read(3) !== 6) fail('put back: the old handle: error ' + m.io.read(3));
+  m.io.write(4, 1); if ((m.status() & 2) || m.io.read(3) !== 0) fail('put back: another handle shows the failure');
+  m.note(); }
 if (longest > 112896) fail('longest visit ' + longest + ' T, over 4 ms');
 else if (longest > 42336) console.log('NOTE: longest visit ' + longest + ' T, over 1.5 ms');
 console.log((failed ? 'FAILED' : 'ok') + ': longest visit ' + longest + ' T');

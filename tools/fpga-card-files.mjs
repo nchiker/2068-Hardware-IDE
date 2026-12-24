@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Ours (storage step A), MIT. Writes the test files for the board's `c:` into a directory or a mounted card. LOAD "c:HELLO" reads a different file in each ROM set:
 // FILES/HELLO.TAP (Classic + * commands: a BASIC program that starts itself at line 10, the two blocks stock SAVE "c:HELLO" LINE 10 writes) and FILES/HELLO.BAS (LeapNext: the program as plain text, CR after
-// each line, as its SAVE writes it).
-//   node tools/fpga-card-files.mjs DIR          DIR/FILES/HELLO.TAP and HELLO.BAS
+// each line, as its SAVE writes it). Step B adds F01.TXT to F15.TXT (F01: 100 bytes, F15: 1,500), so that FILES holds 17 files and CAT needs two DIR pages.
+//   node tools/fpga-card-files.mjs DIR          DIR/FILES/HELLO.TAP, HELLO.BAS, F01.TXT ... F15.TXT
 "use strict";
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,3 +25,5 @@ console.log(join(dir, 'FILES', 'HELLO.TAP') + ': ' + bytes.length + ' bytes');
 const bas = 'BORDER 4\rPRINT "HELLO FROM THE SD CARD"\rPRINT "LOADED BY c:"\r';       // LeapNext's program lines have no numbers
 writeFileSync(join(dir, 'FILES', 'HELLO.BAS'), bas);
 console.log(join(dir, 'FILES', 'HELLO.BAS') + ': ' + bas.length + ' bytes');
+for (let i = 1; i <= 15; i++) writeFileSync(join(dir, 'FILES', 'F' + String(i).padStart(2, '0') + '.TXT'), ('FILE ' + i + '\r').repeat(300).slice(0, i * 100));
+console.log(join(dir, 'FILES') + ': F01.TXT to F15.TXT, 17 files in all');

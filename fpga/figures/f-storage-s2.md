@@ -51,7 +51,9 @@ Not run: the planted faults of this unit, and every other unit `run.mjs` counts 
 | debug (the one to load) | 17,294 | 42 | 30.687 MHz | 0 / 0 |
 | release | 14,061 | 39 | 30.312 MHz | 0 / 0 |
 
-Tests, run once: `fpga-store-bench`, `fpga-store-steps`, `fpga-store-files`, `fpga-store-door regs` (2 visits at 1x and 8x) and `fpga-store-load` (new: RTL, storage program and card model; 1,300 bytes equal at 1x and 8x, 31 visits, longest 22,968 ticks, no card write). **Not run:** the seven scenes of `STORAGE_REDESIGN.md` 3.1 (their three units), and no other unit that the changed files would pick. **Not on the board. Not tried on a Pi 400.**
+Tests, run once: `fpga-store-bench`, `fpga-store-steps`, `fpga-store-files`, `fpga-store-door regs` (2 visits at 1x and 8x) and `fpga-store-load` (new: RTL, storage program and card model; 1,300 bytes equal at 1x and 8x, 31 visits, longest 22,968 ticks, no card write). **Not run:** the seven scenes of `STORAGE_REDESIGN.md` 3.1 (their three units), and no other unit that the changed files would pick. **Not tried on a Pi 400.**
+
+**Step A PASSED on the real board (2026-12-24, owner):** LeapNext at up to 8x ceiling, `load "c:HELLO"` printed `LOADED`, the program listed, and `run` printed `HELLO FROM THE SD CARD` and `Loaded by c:`. Nothing was reported for Classic + * commands.
 
 **Board steps** (from the worktree; RAM load):
 ```
@@ -60,3 +62,22 @@ node tools/fpga-load.mjs --banks roms/commands.bin --storage out/fpga/store/STOR
 node tools/fpga-load.mjs --leapnext-build --storage out/fpga/store/STORAGE.BIN --speed 1                 # LeapNext; --speed 8 for 8x
 ```
 Card: `node tools/fpga-card-files.mjs DIR` writes `FILES/HELLO.TAP` and `FILES/HELLO.BAS`. Classic: ENTER, then J, `"c:HELLO"`, ENTER: a green border, `HELLO FROM THE SD CARD`, `LOADED BY c:`, `0 OK, 30:1`. LeapNext: `load "c:HELLO"` ENTER (`LOADED`), ENTER (the listing), `run` ENTER (the two lines).
+
+## Step B (2026-12-24): the rest of reading
+**Built:** `DIR` and `INFO` in the storage program, `$CD` (`m:` is absent: error 1). No RTL change: the board build is step A's. `STORAGE.BIN` 3,996 bytes (was 3,361).
+- `DIR` reads `FILES` in the folder's own order, from its start for every page (no name table), and lists the names the registers can write. No `FILES` folder: an empty list.
+- `INFO`: FAT32 takes the card's FSInfo count; without a usable one, and on FAT16, the FAT is counted, at most 60 frames a call.
+- Also fixed: MEDIA stayed set after a command found no card; a `$CD` write left a cause bit that would have turned a later read past the end into error 10; `$C3` read 0 when a handle with its own error was chosen.
+
+**Tests (JS bench):** `fpga-store-files` (17, 16 and 0 files, names not listed, `INFO` against `mdir` on FAT32 and FAT16 and with no FSInfo count, `m:`, no card, card pulled and put back) and `fpga-store-bench`: passed. Longest visit 38,343 T (instruction T-states, no memory waits; limit 4 ms = 112,896 at 8x).
+**Lab rehearsal** (the real ROMs typed with keys, the lab's storage part replaced by the real storage program on a card image; a scratch script, not a test in the repo): Classic `CAT`, `LOAD "c:HELLO"`, `CAT "m:"` (J), `CAT` with no card (J); LeapNext `load "c:HELLO"` and `files` / `run`. No card write.
+**Not run:** the RTL with the new program (`fpga-store-load`, `fpga-store-door`), `fpga-store-steps` after the last change. **Not on the board. Not tried on a Pi 400.** `ABORT` of a running command is not built.
+
+**Board steps** (from the worktree; RAM load of step A's build):
+```
+node fpga/build/store.mjs
+openFPGALoader -b tangnano20k out/board-session/storeA-debug.fs
+node tools/fpga-load.mjs --leapnext-build --storage out/fpga/store/STORAGE.BIN --speed 8
+node tools/fpga-load.mjs --banks roms/commands.bin --storage out/fpga/store/STORAGE.BIN --speed 8
+```
+Card: `node tools/fpga-card-files.mjs DIR` writes 17 files into `DIR/FILES`. LeapNext: `files` ENTER, `run` ENTER: names and sizes (17 from this tool, plus whatever else is in `FILES`), then `n BYTES FREE`. Classic: ENTER, then `CAT` ENTER: the same list, `n bytes free`, `0 OK, 0:1`.

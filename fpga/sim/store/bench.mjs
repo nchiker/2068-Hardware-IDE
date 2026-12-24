@@ -110,6 +110,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
         v = (busy ? 1 : 0) | (((s.flags & F.error) || (h && (h.state & STATE.err))) ? 2 : 0) | (h && (h.state & STATE.last) ? 4 : 0) | ((s.flags & F.media) ? 8 : 0) | ((s.flags & F.rdonly) ? 16 : 0) | (open ? 32 : 0);
         if (busy) causes = CAUSE.look;
       } else if (r === 3) v = s.buf[0x401];
+      else if (r === 13) v = ((s.flags & F.mram) ? 2 : 0) | ((s.flags & F.vol) ? 1 : 0);
       else if (r === 4) v = s.sel;
       else if (r === 5 || r === 6) { const n = open ? 256 - h.count : 0; v = r === 5 ? n & 255 : n >> 8; }
       else if (r === 7) {
@@ -122,7 +123,9 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     write(r, v) {
       const h = chosen(), open = h && (h.state & STATE.open);
       let causes = 0;
-      if (r === 2) { if (!(s.flags & F.run) || v === 9) { s.buf[0x400] = v; causes = CAUSE.cmd; } }
+      s.byte = v;                                                             // ts_store keeps the last byte written: P_BYTE
+      if (r === 13) causes = CAUSE.look | CAUSE.reg;
+      else if (r === 2) { if (!(s.flags & F.run) || v === 9) { s.buf[0x400] = v; causes = CAUSE.cmd; } }
       else if (r === 4) { s.sel = v; if (s.flags & F.c4vis) causes = CAUSE.reg; }
       else if (r === 7) {
         if (h && !open) { if (h.count < 256) { s.buf[sb(h)] = v; h.count++; } }
