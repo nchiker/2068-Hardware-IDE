@@ -41,7 +41,7 @@ WORKSTEP:
         bit 0,b             ; a command: BUSY from this visit on, even when the driver is in the middle of a step
         jr z,.r
         ld a,(FLAGS)
-        or F_RUN | F_WORK
+        or F_RUN
         ld (FLAGS),a
         out (P_FLAGS),a
 .r:     jp DRV_RESUME

@@ -145,7 +145,7 @@ COMMAND:
         xor a
         call SETERR
         ld a,(FLAGS)
-        or F_RUN | F_WORK
+        or F_RUN
         call SETFLAGS
         ld a,BUFREGS/256
         out (P_PTRH),a
@@ -609,9 +609,6 @@ REFILL: call HREC_IX
         and S_CNT8 | S_LAST | S_ERR
         cp S_CNT8
         ret nz
-        ld a,(FLAGS)
-        or F_WORK
-        call SETFLAGS
         call REFILL1
         ret nc
         ld c,a              ; the handle fails and says so

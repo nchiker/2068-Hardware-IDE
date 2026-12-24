@@ -41,6 +41,9 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock
 `endif
   , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
+`ifdef CARD_SCENE
+  , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso                                     // tests/fpga-store-load.mjs: the SD pins, for the C++ card model
+`endif
 `ifdef BOOT_RUN
   // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F2), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
   , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso, output [1:0] rc_st, output [1:0] rc_src, output rc_home_sd, output rc_ex_sd, output [7:0] rc_banks, output [63:0] rc_name, output rc_menu_asked,
@@ -68,8 +71,16 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
   assign rc_ceil = rc_ceil_w; assign home_sd = rc_home_sd; assign ex_sd = rc_ex_sd; assign rc_pulse = rst_pulse; assign gw_on = rc_gw_on; assign gw_banks = rc_banks;
 `else
-  assign rc_stor = bs_stor; assign spi_wait = 1'b0;
-  assign rc_ceil = bs_ceil; assign rst_pulse = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0; assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
+  assign rc_stor = bs_stor;
+  assign rc_ceil = bs_ceil; assign rst_pulse = 1'b0;
+`ifdef CARD_SCENE
+  // ts_romctl only for its SPI master, which answers $C1/$C3 in a visit of the storage program (BOOT0 = 0: it starts in RUN, so no boot port is open); everything else stays the bench's inputs
+  ts_romctl #(.TOP(TOP), .BOOT0(0)) u_rc(.clk(clk), .mrst(rst_eff), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(), .spd_ev(1'b0), .spd_v(2'd0), .ceil(), .menu_ev(1'b0), .sel_ev(1'b0), .sel_t(3'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .io_rd_start(io_rd_start), .io_wr_start(io_wr_start), .spi_wait(spi_wait), .stor(),
+    .st(), .boot_open(), .home_sd(), .ex_sd(), .banks(), .name(), .src(), .menu_asked(), .rst_pulse(), .w2_wr(), .w2_addr(), .w2_data(), .img_t(), .img_len(), .img_sum(), .img_err(),
+    .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
+`else
+  assign spi_wait = 1'b0; assign rc_xq = 8'd0; assign rc_xsel = 1'b0;
+`endif assign boot_open = 1'b0; assign home_sd = bs_home_sd; assign ex_sd = bs_ex_sd; assign w2_wr = 1'b0; assign w2_addr = 21'd0; assign w2_data = 8'd0;
   assign gw_on = bs_banks != 8'd0; assign gw_banks = bs_banks;                                         // BOOT_SKIP form (F8 part 1): the banks as a bench input
 `endif
 `ifdef BOARD_VIDEO
@@ -133,11 +144,11 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   reg mvh = 1'b0; always @(posedge clk) if (sc_mode != 3'd0 || sc_d_act) mvh <= 1'b1; else if (!mv_busy) mvh <= 1'b0;
   reg mvf = 1'b0; always @(posedge clk) if (mv_fast) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
-  wire v_start, v_take, v_inte, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
+  wire v_start, v_take, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
   ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce), .reg_sel(g_sel),
-    .v_start(v_start), .v_take(v_take), .inte(v_inte), .a(a_o), .line(vline), .tape(tape), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
+    .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
-  ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take), .v_inte(v_inte),
+  ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take),
     .mw_rd(mw_rd), .mw_wr(mw_wr), .clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .gw_on(gw_on), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .ext_ov(ext_ov), .di_take(di_take), .io_t1(io_t1),

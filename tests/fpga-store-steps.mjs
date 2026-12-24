@@ -5,7 +5,7 @@ import { buildStore } from '../fpga/build/store.mjs';
 import { createStoreBench, CAUSE } from '../fpga/sim/store/bench.mjs';
 import { makeCard } from '../fpga/sim/boot/boot-bench.mjs';
 
-const LIMIT = 28224, LOOK_MIN = 3000, FRAME_T = 58688 * 8;      // 1 ms and a frame in T-states at 8x, where visits run
+const LIMIT = 112896, LOOK_MIN = 3000, FRAME_T = 58688 * 8;      // 4 ms (STORAGE_REDESIGN.md 5) and a frame in T-states at 8x, where visits run
 const SBUF = 0x8200, F_RUN = 1, F_ERROR = 4, REGS = 0x400;
 let failed = 0, longest = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };

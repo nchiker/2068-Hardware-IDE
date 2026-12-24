@@ -15,9 +15,9 @@ export const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // folder and another patch: fpga/sim/t80/older.mjs uses them to run the commit before the 2026 fixes.
 export const OUT = process.env.T80_OUT ?? ROOT + 'out/fpga/t80/';
 const VENDOR = process.env.T80_VENDOR ?? ROOT + 'fpga/vendor/t80/';
-// The patches, in the order they apply: 0002 (a build patch: the interrupt-acknowledge output, F-26), 0003 (a build patch: the cycle kind in T1, F-97), 0004 (a build patch: the interrupt enable out, storage S2), then 0001 (bench only). T80_PATCH replaces the list with one file.
+// The patches, in the order they apply: 0002 (a build patch: the interrupt-acknowledge output, F-26), 0003 (a build patch: the cycle kind in T1, F-97), then 0001 (bench only). T80_PATCH replaces the list with one file.
 const PATCHES = process.env.T80_PATCH ? [process.env.T80_PATCH]
-  : ['0002-t80s-intack-out.patch', '0003-t80s-cycle-kind.patch', '0004-t80s-inte-out.patch', '0001-bench-register-load-wz-q.patch'].map((f) => ROOT + 'fpga/vendor/t80/patches/' + f);
+  : ['0002-t80s-intack-out.patch', '0003-t80s-cycle-kind.patch', '0001-bench-register-load-wz-q.patch'].map((f) => ROOT + 'fpga/vendor/t80/patches/' + f);
 const SIM = ROOT + 'fpga/sim/t80/';
 export const VHDL = ['T80_Pack', 'T80_Reg', 'T80_MCode', 'T80_ALU', 'T80', 'T80s'];
 export const BENCH = OUT + 'obj/Vt80_bench';

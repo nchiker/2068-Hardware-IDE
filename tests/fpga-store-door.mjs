@@ -4,8 +4,9 @@
 // hidden WZ register and Q in the records after a visit, until they are equal again, and in the first record after a visit the Z80's own EI bit (the hardware keeps EI's one-instruction delay instead; counted and printed).
 // Each visit is checked too: at most 5,000 ticks, the stub's own visit counter one more than the visit before, and no contention stop in the hidden map. A scene without forced visits reads the registers as a
 // 2068 program does (OUT ($27), port $2F).
-//   node tests/fpga-store-door.mjs            the scenes at 1x, 2x, 4x and 8x
-//   node tests/fpga-store-door.mjs plants     each planted fault is found
+// Cut to two scenes and the registers (STORAGE_REDESIGN.md 6): no proof at random instructions is a gate any more. Run when ts_visit or its hooks change.
+//   node tests/fpga-store-door.mjs            store-mix at 8x, int-mix at 4x, the registers at 1x and 8x
+//   node tests/fpga-store-door.mjs regs       the registers only
 // Not covered here: a reset in a visit, boot port $C5 in a visit (the bench without ts_romctl), 300 frames at once. Exit 77 when a needed tool is missing.
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/store/door/';
 const part = process.argv[2] ?? 'scenes';
-if (!['scenes', 'plants', 'one'].includes(part)) { console.error('usage: node tests/fpga-store-door.mjs [plants | one SCENE FRAMES EVERY SPEED]'); process.exit(2); }
+if (!['scenes', 'regs', 'one'].includes(part)) { console.error('usage: node tests/fpga-store-door.mjs [regs | one SCENE FRAMES EVERY SPEED]'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -106,42 +107,20 @@ function regsScene(bench, speed) {
   const hex = (a) => a.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
   console.log(label + ': ' + hex(got) + ', ' + m?.[1] + ' visits');
   if (hex(got) !== hex(REGS)) fail(label + ': ' + REGS_WHAT + ' read ' + hex(got) + ', not ' + hex(REGS));
-  if (+m?.[1] !== 1) fail(label + ': ' + m?.[1] + ' visits, one wanted (the command)');
+  if (+m?.[1] !== 2) fail(label + ': ' + m?.[1] + ' visits, two wanted (the first access after a reset, and the command)');
 }
 
 if (part === 'one') {
   const bench = await buildBoardMachine({ ram: 'sdram', log: console.log });
   const [scene = 'store-mix', frames = '2', every = '150', speed = '1'] = process.argv.slice(3);
   must(bench, { scene, frames: +frames, every: +every, speed: +speed, seed: 1, hw: scene.startsWith('gw-') ? GW_HW : scene === 'store-mix' ? F9_HW : STOCK_HW }, 1, 'one');
-} else if (part === 'scenes') {
-  const bench = await buildBoardMachine({ ram: 'sdram', log: console.log });
-  for (const speed of [1, 2, 4, 8]) must(bench, { scene: 'store-mix', frames: 12, speed, every: 40, seed: speed }, 30, 'mix-' + speed);
-  for (const speed of [1, 4]) must(bench, { scene: 'int-mix', frames: 10, speed, every: 120 * speed, seed: 7, hw: STOCK_HW }, 20, 'intmix-' + speed);
-  must(bench, { scene: 'boot', frames: 8, every: 4000, seed: 3, hw: STOCK_HW }, 5, 'boot-1');
-  // the slow door's ranges under visits (the ROM's beeper, from the top speed)
-  must(bench, { scene: 'f10-beep', frames: 8, speed: 4, every: 25, seed: 9 }, 20, 'beep-4');
-  for (const scene of ['gw-ret', 'gw-home']) must(bench, { scene, frames: 6, every: 25, seed: 11, hw: GW_HW }, 20, scene);
-  // a visit while the frame request is up
-  must(bench, { scene: 'store-mix', frames: 12, speed: 4, every: 0, req: true }, 4, 'mix-req');
-  must(bench, { scene: 'gw-ret', frames: 6, every: 0, req: true, hw: GW_HW }, 3, 'ret-req');
-  // on every door address the scene reaches ('forced at' lists them)
-  for (const scene of ['gw-ret', 'gw-home', 'gw-tape']) must(bench, { scene, frames: 6, every: 0, at: DOORS, hw: GW_HW }, 1, scene + '-doors');
-  for (const speed of [1, 8]) regsScene(bench, speed);
 } else {
-  // each planted fault with the scene that must find it
-  const MIX = { scene: 'store-mix', frames: 8, speed: 1, every: 20, seed: 5 };
-  const INTS = { scene: 'int-mix', frames: 10, every: 40, seed: 7, hw: STOCK_HW };
-  const RET = { scene: 'gw-ret', frames: 6, every: 25, seed: 11, hw: GW_HW };
-  const PLANTS = [['PLANT_ST_PFX', MIX], ['PLANT_ST_HALT', MIX], ['PLANT_ST_PFXHALT', { ...MIX, at: '9201' }], ['PLANT_ST_NOINTMASK', INTS], ['PLANT_ST_IRQRUN', { scene: 'f10-beep', frames: 8, speed: 4, every: 25, seed: 9 }],
-    ['PLANT_ST_VTAIL', RET], ['PLANT_ST_INTEARLY', INTS], ['PLANT_ST_STRADDLE', { ...RET, every: 0, req: true }], ['PLANT_ST_VISLATE', MIX], ['PLANT_ST_MASKVIS', MIX],
-    ['PLANT_ST_DOORPAT', { ...RET, every: 0, at: DOORS }], ['PLANT_ST_CONT', MIX], ['PLANT_ST_WRLOW', MIX], ['PLANT_ST_R', MIX]];
-  for (const [plant, what] of PLANTS) {
-    const asm = plant === 'PLANT_ST_R', bench = await buildBoardMachine({ ram: 'sdram', plant: asm ? '' : plant });
-    const image = asm ? bank2('STUB-R', [plant]) : b2;
-    const x = run(bench, image, what, plant.toLowerCase());
-    console.log(plant + ': ' + (x.ok ? 'NOT FOUND' : 'found') + ' (' + x.visits + ' visits): ' + x.text.split('\n')[0]);
-    if (x.ok) fail(plant + ' was not found');
+  const bench = await buildBoardMachine({ ram: 'sdram', log: console.log });
+  if (part === 'scenes') {
+    must(bench, { scene: 'store-mix', frames: 12, speed: 8, every: 40, seed: 8 }, 30, 'mix-8');
+    must(bench, { scene: 'int-mix', frames: 10, speed: 4, every: 480, seed: 7, hw: STOCK_HW }, 20, 'intmix-4');
   }
+  for (const speed of [1, 8]) regsScene(bench, speed);
 }
 console.log((failed ? failed + ' failed' : '0 failed') + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
 process.exit(failed ? 1 : 0);

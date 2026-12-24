@@ -5,7 +5,7 @@
 // Storage in the command store's block RAM (ts_gw_store, 2K x 8; bytes 0-255 are the store): buffer pointer p is byte p + $100: handle h's buffer at h*$100, the register page at $400 (+0 last command, +1 error,
 // +8..11 argument, +12..15 result), $500-$6FF kept for the network. Handle state (count 9, open, write, last, error, fill, XOR 8) in 6 RAM16; no reset: a sweep after a reset or NEW clears it and the register page's first 16 bytes.
 // Read data is captured at the start of the I/O read (qr), as the gateway's $34: the CPU takes it at the read's end, when the count steps.
-// FPGA: about 70 flops, two 9-bit incrementers, a 9-bit subtract, an 8-bit counter, RAM16. Figures: fpga/figures/f-storage-s2.md.
+// FPGA: about 70 flops (the figure is from before the frame tick was taken out), two 9-bit incrementers, a 9-bit subtract, an 8-bit counter, RAM16. Figures: fpga/figures/f-storage-s2.md.
 module ts_store (
   input  clk, input rst, input forget, input on, input loaded,
   input  vis,
@@ -14,7 +14,7 @@ module ts_store (
   output sel, output reg [7:0] q,
   // the block RAM, shared with the command store (ts_gw)
   output bsel, output [10:0] b_ra, input [7:0] b_q, output b_we, output [10:0] b_wa, output [7:0] b_wd, input b_busy,
-  input  [8:0] line, input tape, input inte,
+  input  [8:0] line,
   output trap, output exit_w
 );
   wire cpage = io_addr == 8'h2F && reg_sel[7:4] == 4'hC;      // the program's side: the pair. The raw ports $C0-$CF stay the stock machine's
@@ -30,9 +30,9 @@ module ts_store (
   assign exit_w = vw && ve;
 
   // ---- flags, pointers
-  reg [7:0] flags = 8'h08, hsel = 8'd0, kept = 8'd0, frame = 8'd0; reg [2:0] wh = 3'd0; reg [10:0] ptr = 11'd0;
-  wire f_run = flags[0], f_work = flags[1], f_error = flags[2], f_media = flags[3], f_rdonly = flags[4], f_c4vis = flags[5], f_vol = flags[6], f_mram = flags[7];
-  // ---- causes of a visit: bit 0 command, 1 buffer used, 2 frame tick, 3 look, 4 not allowed, 5 register; cold, fresh
+  reg [7:0] flags = 8'h08, hsel = 8'd0, kept = 8'd0, frame = 8'd0; reg [2:0] wh = 3'd0; reg [10:0] ptr = 11'd0;   // frame: for the storage program's time-outs; it brings no visit (STORAGE_REDESIGN.md 5)
+  wire f_run = flags[0], f_error = flags[2], f_media = flags[3], f_rdonly = flags[4], f_c4vis = flags[5], f_vol = flags[6], f_mram = flags[7];
+  // ---- causes of a visit: bit 0 command, 1 buffer used, 2 unused (was the frame tick), 3 look, 4 not allowed, 5 register; cold, fresh
   reg [5:0] cause = 6'd0; reg cold = 1'b1, fresh = 1'b0, touched = 1'b0;
 
   // ---- the sweep after a reset or NEW: 16 bytes of the register page, 8 handles
@@ -69,26 +69,16 @@ module ts_store (
   wire set_look = (lr && r == 4'h1 && q[0]) || (lw && r == 4'hD);
   wire set_reg = (lw && r == 4'hD) || (lw && r == 4'h4 && f_c4vis) || set_bad_w;
 
-  // ---- the frame tick: line 232
+  // ---- the frame count: line 232
   reg was232 = 1'b0;
   wire at232 = line == 9'd232;
   wire tick232 = at232 && !was232;
-`ifdef PLANT_ST_TAPETICK
-  wire tape_off = 1'b0;                                        // planted fault (bench only): a frame tick while a tape plays
-`else
-  wire tape_off = tape && !f_run;
-`endif
-`ifdef PLANT_ST_TICKIE
-  wire tick_ok = !tape_off;                                    // planted fault (bench only): a frame visit with interrupts off and no command
-`else
-  wire tick_ok = (inte || f_run) && !tape_off;
-`endif
-  wire set_tick = tick232 && on && loaded && f_work && !tape_off;
-  assign trap = on && loaded && !sweeping && (cause[0] || cause[1] || (cause[2] && tick_ok) || cause[3] || cause[4] || cause[5] || touched);
+  // a visit comes only from what the running program does (a command, a BUSY read, a used-up buffer, a register): never by itself
+  assign trap = on && loaded && !sweeping && (cause[0] || cause[1] || cause[3] || cause[4] || cause[5] || touched);
 
   // ---- reading
   wire [7:0] status = {2'b00, h_ok && h_open, f_rdonly, f_media, h_ok && h_last, f_error || (h_ok && h_err), busy};
-  wire [7:0] causes = {fresh, cold, cause[5], cause[4], cause[3], cause[2] && tick_ok, cause[1], cause[0]};
+  wire [7:0] causes = {fresh, cold, cause[5], cause[4], cause[3], 1'b0, cause[1], cause[0]};
   reg [7:0] pq, vq;
   always @* begin
     case (r)
@@ -141,7 +131,7 @@ module ts_store (
   // ---- the state
   wire d1r = vr && vd && vk == 3'd0;
   wire [5:0] clr = d1r ? {q[5:0]} : 6'd0;                      // a visit clears only the bits it read
-  wire [5:0] set = {set_reg, set_bad_r || set_bad_w, set_look, set_tick, set_used, accept_cmd};
+  wire [5:0] set = {set_reg, set_bad_r || set_bad_w, set_look, 1'b0, set_used, accept_cmd};
   always @(posedge clk) begin
     was232 <= at232;
     if (tick232) frame <= frame + 8'd1;
@@ -171,7 +161,7 @@ endmodule
 module ts_storage (
   input  clk, input rst, input forget, input on, input loaded, input force_v,
   // from ts_machine
-  input  [7:0] reg_sel, input v_start, input v_take, input inte, input [15:0] a, input [8:0] line, input tape,
+  input  [7:0] reg_sel, input v_start, input v_take, input [15:0] a, input [8:0] line,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   // to ts_machine
   output vis, output vsub, output [7:0] vbyte, output vwin, output vint,
@@ -182,6 +172,6 @@ module ts_storage (
 );
   wire trap, exit_w;
   ts_store u_store (.clk(clk), .rst(rst), .forget(forget), .on(on), .loaded(loaded), .vis(vis), .reg_sel(reg_sel), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .sel(sel), .q(q), .bsel(bsel), .b_ra(b_ra), .b_q(b_q), .b_we(b_we), .b_wa(b_wa), .b_wd(b_wd), .b_busy(b_busy), .line(line), .tape(tape), .inte(inte), .trap(trap), .exit_w(exit_w));
+    .sel(sel), .q(q), .bsel(bsel), .b_ra(b_ra), .b_q(b_q), .b_we(b_we), .b_wa(b_wa), .b_wd(b_wd), .b_busy(b_busy), .line(line), .trap(trap), .exit_w(exit_w));
   ts_visit u_visit (.clk(clk), .rst(rst), .trap(trap || force_v), .start(v_start), .take(v_take), .exit_w(exit_w), .a(a), .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .go(go));
 endmodule

@@ -140,6 +140,8 @@ One Sonnet builder. The branch lacks R3a, R5 and the tape port's timing fix from
 - *It saves:* the hardest part of the writing driver, two unfinished files sharing out free clusters.
 - **Recommended: yes for step C, lifted later if it is missed.** Steps A and B do not wait for the answer.
 
+**Answered (owner, 2026-12-24, F-216):** one for now, and if that works, then several; no artificial limit because of a weakness in our code. So one writer is a count in step C's code, not its shape.
+
 Needed by hand for step A: the card in a PC once, with a folder `FILES` and one file in it.
 
 ## 9. To record when this is accepted

@@ -34,7 +34,7 @@ MAIN:   ld a,(CAUSES)
         jr MAIN
 .cmd:   xor a
         ld (CAUSES),a
-        ld a,F_RUN | F_WORK | F_MEDIA
+        ld a,F_RUN | F_MEDIA
         out (P_FLAGS),a
         ld a,BUFREGS/256
         out (P_PTRH),a

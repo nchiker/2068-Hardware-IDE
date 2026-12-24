@@ -52,3 +52,32 @@ export function storeRegsSetup({ f9Machine, poke, setState, counted }) {
   setState(m, { pc: 0x8000, sp: 0xBF00, iy: 0x5C3A });
   return m;
 }
+
+// The one scene with the whole path (tests/fpga-store-load.mjs): a 2068 program loads FILES/HELLO.TAP through the registers as the ROM words do (name, OPEN_READ, look at BUSY, INIR of what is there, CLOSE),
+// with interrupts on (IM 2, counted at $9F01). The bytes go to $A000 up; $9F00: 1 = done, $E0 = the open failed; $9F02: the error bit or code; $9F03-4: the end address. The JS machine has no storage part, so
+// nothing is compared with it: the test reads the board's RAM.
+export function storeLoadSetup({ f9Machine, poke, setState, counted, assemble, Z }) {
+  const m = counted(f9Machine('classic-f9', {}));
+  const sel = (r) => [0x3E, r, 0xD3, 0x27];                                 // ld a,r : out ($27),a
+  const out = (v) => [0x3E, v, 0xD3, 0x2F];
+  const get = (r) => [...sel(r), 0xDB, 0x2F];
+  const waitBusy = (label) => [sel(0xC1), label + ':', [0xDB, 0x2F, 0xE6, 0x01], { jr: 'nz', to: label }];
+  const { bytes } = assemble(0x8000, [
+    Z.ldSP(0x9F00), [0x3E, 0x90, 0xED, 0x47], Z.im2, Z.ei,
+    sel(0xC4), out(0), sel(0xC7), ...[...'HELLO.TAP'].map((c) => out(c.charCodeAt(0))), out(0),
+    sel(0xC2), out(1), ...waitBusy('w1'),
+    [0xDB, 0x2F, 0xE6, 0x02], { jr: 'z', to: 'opened' }, get(0xC3), [0x32, 0x02, 0x9F, 0x3E, 0xE0, 0x32, 0x00, 0x9F], { jr: '', to: 'end' },
+    'opened:', [0x21, 0x00, 0xA0],                                           // ld hl,$A000
+    'more:', ...waitBusy('w2'),
+    get(0xC6), [0xB7], { jr: 'z', to: 'low' }, [0x06, 0x00], { jr: '', to: 'take' },      // 256 there: B = 0
+    'low:', get(0xC5), [0xB7], { jr: 'z', to: 'done' }, [0x47],
+    'take:', sel(0xC7), [0x0E, 0x2F, 0xED, 0xB2], { jr: '', to: 'more' },     // ld c,$2F : inir
+    'done:', [0x22, 0x03, 0x9F], sel(0xC2), out(4), ...waitBusy('w3'), [0xDB, 0x2F, 0xE6, 0x02, 0x32, 0x02, 0x9F, 0x3E, 0x01, 0x32, 0x00, 0x9F],
+    'end:', { jr: '', to: 'end' },
+  ]);
+  poke(m, 0x8000, Uint8Array.from(bytes));
+  poke(m, 0x90FF, Uint8Array.from([0x00])); poke(m, 0x9100, Uint8Array.from([0x92]));
+  poke(m, 0x9200, Uint8Array.from([0xF5, 0x3A, 0x01, 0x9F, 0x3C, 0x32, 0x01, 0x9F, 0xF1, 0xFB, 0xED, 0x4D]));      // push af : ($9F01)++ : pop af : ei : reti
+  setState(m, { pc: 0x8000, sp: 0x9F00, im: 1, iy: 0x5C3A });
+  return m;
+}

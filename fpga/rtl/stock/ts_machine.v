@@ -37,9 +37,8 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   input sc_wait, input sc_on, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb,
   output latch_o, output flash_o,  // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
   // Storage S2 (fpga/STORAGE_BRIEF.md section 3): the hidden entry (ts_visit). vis: the hidden map; vsub/vbyte: the byte the CPU takes in place of memory's; vwin: the doors, the slow door's tag and the frame request's
-  // count are off; vint: the interrupt line is held off. Outputs: v_start (T1 of a fetch that starts an instruction), v_take (a memory read's byte is taken), v_inte (the CPU's interrupt enable). Tie the inputs 0: stock.
-  input vis, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take, output v_inte
-`ifdef TRACE_BENCH
+  // count are off; vint: the interrupt line is held off. Outputs: v_start (T1 of a fetch that starts an instruction), v_take (a memory read's byte is taken). Tie the inputs 0: stock.
+  input vis, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take`ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
   output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1, output dbg_due,
@@ -330,7 +329,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
 
   T80s u_cpu (.RESET_n(!rst), .CLK(clk), .CEN(cen), .WAIT_n(wait_n), .INT_n(int_n), .NMI_n(1'b1), .BUSRQ_n(1'b1),
-    .M1_n(m1_n), .MREQ_n(mreq_n), .IORQ_n(iorq_n), .RD_n(rd_n), .WR_n(wr_n), .RFSH_n(rfsh_n), .HALT_n(halt_n), .IntAck_n_o(intack_n), .IntE_o(v_inte), .BUSAK_n(), .Cyc1_o(cyc1), .T1_o(t1o),
+    .M1_n(m1_n), .MREQ_n(mreq_n), .IORQ_n(iorq_n), .RD_n(rd_n), .WR_n(wr_n), .RFSH_n(rfsh_n), .HALT_n(halt_n), .IntAck_n_o(intack_n), .BUSAK_n(), .Cyc1_o(cyc1), .T1_o(t1o),
     .OUT0(1'b0), .A(a), .DI(di), .DO(cpu_do)
 `ifdef TRACE_BENCH
     , .REG(dbg_reg), .DIRSet(dbg_dirset), .DIR(dbg_dir), .DIRWZ(dbg_dirwz), .DIRQ(dbg_dirq), .BWZ(dbg_bwz), .BQ(dbg_bq), .BSetEI(dbg_bsetei), .BMC(), .BTS()

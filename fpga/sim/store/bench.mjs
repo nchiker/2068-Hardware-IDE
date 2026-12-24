@@ -5,7 +5,7 @@
 "use strict";
 import { createZ80 } from '../../../core/z80.js';
 
-export const CAUSE = { cmd: 1, used: 2, tick: 4, look: 8, bad: 16, reg: 32, cold: 64, fresh: 128 };
+export const CAUSE = { cmd: 1, used: 2, look: 8, bad: 16, reg: 32, cold: 64, fresh: 128 };
 export const STATE = { open: 1, write: 2, last: 4, err: 8, fill: 16, cnt8: 32, xorClr: 128 };
 export const P = { spiData: 0xC1, spiCtl: 0xC3, cause: 0xD1, byte: 0xD3, count: 0xD5, state: 0xD7, buf: 0xD9, ptrLo: 0xDB, ptrHi: 0xDD, frame: 0xDF, sel: 0xE1 };
 
@@ -94,7 +94,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     return s.T - t0;
   };
   // ---- the 2068 program's side of $C0-$CF, as ts_store.v answers it (r = 0..15). A visit follows where the hardware's trap would.
-  const F = { run: 1, work: 2, error: 4, media: 8, rdonly: 16, c4vis: 32, vol: 64, mram: 128 };
+  const F = { run: 1, error: 4, media: 8, rdonly: 16, c4vis: 32, vol: 64, mram: 128 };
   const regs2068 = { pc: 0x6000, sp: 0x7F00, r: 0 };
   let cold = true;
   const after = (causes) => { if (cold && causes !== null) { causes |= CAUSE.cold; cold = false; } if (causes) s.visit(regs2068, causes); };
@@ -132,7 +132,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
       else if (r === 12) { if (h) h.xor = 0; }
       after(causes);
     },
-    tick() { s.frames++; if (s.flags & F.work) after(CAUSE.tick); },
+    tick() { s.frames++; },                       // a frame passes: the count moves, no visit
   };
   return s;
 }

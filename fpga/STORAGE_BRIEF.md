@@ -1,5 +1,7 @@
 # Storage c: from the board's SD slot, run by our own Z80 program (F-182): build brief (Opus, 2026-12-22)
 
+**Where `STORAGE_REDESIGN.md` (2026-12-24, F-216, F-217) says otherwise, it wins:** sections 3.5, 5.1, 5.3, 6.3, 6.4, 10, 13.2 and 13.5 below are changed by it (no frame visit, no write queue, no background work, one writer for now).
+
 **Nothing here is built. Not tried on a Pi 400.** This brief is for one Sonnet builder. LeapNext has checked it and answered section 14 (2026-12-22; two faults it found are corrected here: BUSY in section 4, INFO in 6.3). A fresh Opus has reviewed it (`fpga/STORAGE_BRIEF_REVIEW.md`, 2026-12-22: build after corrections, 21 findings); **its corrections are in this text**, marked (R1) to (R21).
 
 Settled, not reopened (F-181 to F-185): the board's own slot, the machine's own Z80, no storage chip, one helper board for keyboard and Wi-Fi, registers `$C0-$CF` as in `docs/STORAGE.md`. **This work found no reason why the settled way cannot work.**

@@ -25,10 +25,6 @@
   Nothing else changes (an output only; no logic reads it). Applies alone to the vendored files and before 0001 (the benches
   apply 0002, then 0001; both orders pass `patch --dry-run`).
 
-- `patches/0004-t80s-inte-out.patch`: **a build patch (Gowin and every bench).** Adds one output to `T80s`, `IntE_o`: T80's own `IntE` (IFF1),
-  which the wrapper did not pass on. The storage part asks for its frame visit only while interrupts are on (fpga/STORAGE_BRIEF.md 3.5).
-  An output only. Applies after 0002 and 0003.
-
 ## Using it
 
 `node tests/fpga-t80.mjs` copies these files to `out/fpga/t80/`, applies the patch there, converts the VHDL to one Verilog

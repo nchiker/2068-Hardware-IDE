@@ -14,7 +14,6 @@ SPI_CRCBAD equ $40          ; with it: inverted, a wrong CRC on purpose
 P_CAUSE  equ $D1            ; read: what caused the visit, one bit each; a visit clears only the bits it read
 C_CMD    equ $01            ;   $C2 written
 C_USED   equ $02            ;   the 256th count of a handle's buffer
-C_TICK   equ $04            ;   the frame tick
 C_LOOK   equ $08            ;   $C1 read while BUSY
 C_BAD    equ $10            ;   a $C7 that was not allowed
 C_REG    equ $20            ;   $CD written, or $C4 while some handle has an error of its own
@@ -23,7 +22,6 @@ C_FRESH  equ $80            ;   first access after NEW
                             ; C_BAD with C_REG: the refused $C7 was a write (C_BAD alone: a read). C_REG with C_LOOK: $CD was written.
 P_FLAGS  equ $D1            ; write: the flags the registers show
 F_RUN    equ $01            ;   a command runs
-F_WORK   equ $02            ;   work is left (one visit a frame)
 F_ERROR  equ $04            ;   the common ERROR bit
 F_MEDIA  equ $08
 F_RDONLY equ $10
