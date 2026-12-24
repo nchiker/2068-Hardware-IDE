@@ -73,7 +73,7 @@ if (TS) {
   if (CARDCHECK) {      // the boot ROM's contents are the check image's
     const r = spawnSync('node', ['-e', "import('" + ROOT + "fpga/build/store.mjs').then((m) => m.buildCheck())"], { cwd: ROOT, encoding: 'utf8' });
     if (r.status !== 0) { console.error('the card check image did not build:\n' + r.stderr); process.exit(1); }
-    const p = OUT + 'ts_bootrom.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 3; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_bootrom.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
+    const p = OUT + 'ts_board_mem.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 3; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_board_mem.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
   }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
