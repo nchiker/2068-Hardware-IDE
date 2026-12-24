@@ -171,15 +171,15 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
             stpend <= 1'b0;
 `endif
             if (cpu_wdata != 8'd0) begin
+`ifndef PLANT_OLDANS
+              // R5: the sprite questions $83 and $84 are refused (no sprites yet): their answer reads as zeros, not as what the last question left
+              if (mode != 3'd0 && (cpu_wdata == 8'h83 || cpu_wdata == 8'h84)) begin aindex <= 8'd0; alen <= 5'd0; end
+`endif
 `ifdef PLANT_REFUSE
               if (mode == 3'd0) ;
               else if (!cmd_valid) refused <= 1'b1;
 `else
               if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
-`endif
-`ifndef PLANT_OLDANS
-              // R5: the sprite questions $83 and $84 are refused (no sprites yet): their answer reads as zeros, not as what the last question left
-              if (mode != 3'd0 && (cpu_wdata == 8'h83 || cpu_wdata == 8'h84)) begin aindex <= 8'd0; alen <= 5'd0; end
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
