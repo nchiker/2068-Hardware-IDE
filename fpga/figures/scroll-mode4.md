@@ -102,7 +102,13 @@ V, Verilator bench, the same script; release build by Gowin. Not run on a board,
 
 **Other shapes** (modes 1-4, CPU held, letters apart). Worst ratio to the lab: 2x 1.03, 4x 1.04, 8x 1.03. All within 1.05.
 
-**At 1x "held", 11 of 72 rows are over 1.05 with the committed script** (which therefore exits 1): `box 64x64` in mode 3 (1.09) and copies of 8 words a row by 1 to 4 dots in modes 3 and 4 (1.05 to 1.26). Cause, shown by a second run: the script's interpreter needs about 184 T-states (about 1,470 ticks at 1x) from the command write to the `$55` read that holds the CPU, and until then the engine has only the 1x slot. With a temporary interpreter that reads `$55` 26 T-states after the command (modes 3 and 4, 1x only, not committed), every row is within 1.05: those 11 fall to 0.62 to 1.04. So the limit is met by a command that runs in a hold, and a short command at 1x pays for the time before the hold starts. The committed script and its limit are unchanged.
+**At 1x there are two figures** (`fpga/EB_CODE_REVIEW.md`; `node fpga/figures/src/scroll-mode4.mjs 1`, which exits 0).
+| 1x, shapes other than letters | Worst ratio to the lab | Limit |
+|---|---|---|
+| Held from the command (the `$55` read 29 T-states after it) | 1.04 | 1.05: met |
+| Held about 1,470 ticks after the command (the test interpreter's next entry, about 184 T-states) | 1.26 | none: the known difference SC4 |
+
+In the second case 11 rows are over 1.05: `box 64x64` in mode 3 (1.09) and copies of 8 words a row by 1 to 4 dots in modes 3 and 4 (1.05 to 1.26). Until the CPU is held the engine has only the 1x slot. A later hold, or a `$52` poll, is slower still; short copies with a poll were not measured. Rows under 8 words are not measured.
 
 **Release build:** 0 setup and 0 hold violations; worst slack 0.566 ns (`clk_sd`); logic 12,979 (12,411 before), registers 5,544, block RAM 39 (unchanged).
 
