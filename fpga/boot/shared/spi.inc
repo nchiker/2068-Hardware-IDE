@@ -72,9 +72,8 @@ SDINIT: xor a
 .f:     ld a,$FF
         call SPIX
         djnz .f
-        ld e,$FF            ; the first byte of the flush
-.again: call SDFLUSH
-        ld b,10
+        ld e,$FF            ; the flush's first byte: $FF, then $FE, then 0: no more
+.again: ld b,10
 .c0:    push bc
         ld hl,CMD0
         call SDCE
@@ -82,14 +81,19 @@ SDINIT: xor a
         cp 1
         jr z,.o0
         djnz .c0
-        ld d,a              ; no answer yet: once more, with $FE first (a card that had its write command and still waits for the data token)
+        ld d,a              ; no answer: the card may wait for the rest of a block that a reset cut off
         ld a,e
-        cp $FE
-        ld a,d
+        or a
         jr z,.none
-        ld e,$FE
+        call SDFLUSH
+        ld a,e
+        cp $FF
+        ld e,$FE            ; once more with $FE first (a card that had its write command and still waits for the data token)
+        jr z,.again
+        ld e,0
         jr .again
-.none:  cp $FF
+.none:  ld a,d
+        cp $FF
         jp z,E1
         jp E2
 .o0:    ld hl,CMD8
@@ -183,7 +187,7 @@ SDINIT: xor a
     ENDIF
         ret
 
-; A card left in the middle of a write by a reset waits for the rest of its data block and takes whatever comes as data. Give it E and then $FF until the block must be over, and until it lets go of its
+; A card left in the middle of a write by a reset waits for the rest of its data block and takes whatever comes as data (CMD0 too: so it gets no answer). Give it E and then $FF until the block must be over, and until it lets go of its
 ; data line (8 x $FF in a row; a card that is still writing holds it low: up to 65,536 bytes, about 1.3 s). With CRC on the block it ends like this is refused.
 SDFLUSH:
     IFDEF PLANT_NOFLUSH     ; planted fault (tests): no recovery
@@ -213,6 +217,7 @@ SDFLUSH:
         or c
         jr nz,.b
 .e:     jp SDDES
+        db 0                ; layout: keeps what follows off the DD/FD byte pair the boot build refuses
 
 WAITF:  ld hl,frames
         ld a,(hl)

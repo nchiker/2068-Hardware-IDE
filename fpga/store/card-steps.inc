@@ -123,10 +123,9 @@ CARD_INIT:
         ld b,10
 .f:     call SPIFF
         djnz .f
-        ld a,$FF
+        ld a,$FF            ; the flush's first byte: $FF, then $FE, then 0: no more
         ld (SD_FIRST),a
-.again: call SD_FLUSH
-        ld a,10
+.again: ld a,10
         ld (SD_TRIES),a
 .c0:    call YIELD          ; one try a visit (slow SPI)
         ld hl,CMD0
@@ -136,12 +135,17 @@ CARD_INIT:
         ld hl,SD_TRIES
         dec (hl)
         jr nz,.c0
-        ld a,(SD_FIRST)     ; no answer: once more with $FE first (a card that had its write command and still waits for the data token)
-        cp $FE
+        ld a,(SD_FIRST)     ; no answer: the card may wait for the rest of a block that a reset cut off
+        or a
         scf
         ret z
-        ld a,$FE
-        ld (SD_FIRST),a
+        call SD_FLUSH
+        ld a,(SD_FIRST)
+        cp $FF
+        ld a,$FE            ; once more with $FE first (a card that had its write command and still waits for the data token)
+        jr z,.next
+        xor a
+.next:  ld (SD_FIRST),a
         jr .again
 .o0:    ld hl,CMD8
         call SD_CMD
@@ -433,6 +437,7 @@ CMDSEC: ld (cmdbuf),a
         ld (cmdbuf+5),a
         ret
 
+          db 0              ; keeps the tables' addresses off the byte pair fpga/build/store.mjs refuses (DD/FD)
 CMD0:     db $40,0,0,0,0,$95
 CMD8:     db $48,0,0,1,$AA,$87
 CMD16:    db $50,0,0,2,0,$01

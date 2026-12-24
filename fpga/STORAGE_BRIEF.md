@@ -234,7 +234,7 @@ Order at FLUSH or CLOSE: **1** data, **2** the new chain in FAT copy 1, then cop
 
 - "Lost clusters" cost space only. A PC's disk check returns them.
 - A FAT sector also holds other files' chains; a torn FAT copy 1 is repaired from copy 2 by a PC's disk check, not by us (C). **The two exposures are the directory sector and each FAT sector written.** `FILES` is made by `fpga-card.mjs`, so that the root directory, where `ROMS` is listed, is not written by the machine as a rule.
-- **The reset button is not a power cut:** the card keeps its power. A sector not fully sent should be dropped by the card (I; part S1 tests it).
+- **The reset button is not a power cut:** the card keeps its power, **and it keeps waiting for the rest of a sector not fully sent** (measured on the board in S1, 2026-12-24: it is not dropped). Whatever the next start sends is taken as sector data. So: **CRC is switched on (CMD59) before anything is written**, every block goes with its CRC16 (`ts_spi`), and the first write after a start-up is first sent with a wrong CRC, which the card must refuse; a card that does not is not written to. A start-up whose CMD0 gets no answer ends the block (a byte, then 530 x `$FF`, until 8 x `$FF` come back) and tries again, then once more with `$FE` first; the block is refused for its CRC and the old sector stays. (The S2 review put the flush before the first CMD0; that costs 17 ms at every start and breaks F7's 1,000,000 T to the hand-over, and with CRC on the order does not matter.) The boot program switches CRC off again after its start-up: its reads send none. On the card models only: **not yet tried on a card**.
 - **LED 4** (today the frame beat, V `ts_top.v` 217) shows "a command runs or work is left" when the storage program is loaded. The demo and the note say: **wait until the light is off before switching off or taking the card out.** "The command has ended" is not enough: the old chain is freed after it (R10).
 
 ### 6.5 Card taken out or changed
@@ -285,7 +285,7 @@ The two programs never run at the same time. The boot program owns the SPI maste
 
 ## 9. What is new in the FPGA
 
-**Ports of the storage program** (odd, answered only in a visit; in no other state): `$C1` and `$C3` the SPI master as today, plus control bit 2 = 14 MHz and bit 3 = auto-read (reading a byte starts the next). **The other boot ports stay boot only.** Every bit of `$D1`, `$D3` and `$D7` and the header of `STORAGE.BIN` (mark, version, length, sum) are fixed in one include file in S0 (R19).
+**Ports of the storage program** (odd, answered only in a visit; in no other state): `$C1` and `$C3` the SPI master as today, plus control bit 2 = 14 MHz, bit 3 = auto-read (reading a byte starts the next), bit 4 = clear the CRC16 of the bytes written, bit 5 = a data write sends the CRC (two writes, high byte first), bit 6 = with it, inverted (the proof that a card checks). A read or write of `$C1` during a transfer holds the CPU. **The other boot ports stay boot only.** Every bit of `$D1`, `$D3` and `$D7` and the header of `STORAGE.BIN` (mark, version, length, sum) are fixed in one include file in S0 (R19).
 
 | Port | Read | Write |
 |---|---|---|
@@ -312,7 +312,7 @@ The planned table has 200-400 cells and 1 block RAM for this row (V, `fpga/figur
 
 **Timing.** Every new select in the CPU's data path comes from a register set in T1; the byte is taken in T2 or later. Look first at `fq_on` and `pat_hit` (V, `ts_machine.v` 166, 145), the hard path since F10. A miss is fixed as normal work (F-184).
 
-**With W1 to W3:** hidden reads wait like any others above 1x. The 128-byte buffer uses SDRAM addresses as tags, so the two maps cannot mix. At 8x a sector's INIR has 21 ticks a byte and SPI needs 16 (C).
+**With W1 to W3:** hidden reads wait like any others above 1x. The 128-byte buffer uses SDRAM addresses as tags, so the two maps cannot mix. At 8x a sector's INIR has 21 ticks a byte; SPI needs 16 with bit 2 and 32 without, and the hold makes up the difference.
 
 **SPI:** 7.056 MHz has read one real card (V). SD default speed allows 25 MHz (V), and NextNano runs this slot at 14 MHz (C), so 14.112 MHz should do (I). **U until it is tried on the board. It is needed only at 8x (R17):** at 4x INIR and OTIR take 42 ticks a byte and 7.056 MHz SPI needs 32, so with auto-read a sector fits in one step. S3 passes at 7.056 MHz; 14 MHz is for W3, and a failure there does not stop S3 to S8.
 
