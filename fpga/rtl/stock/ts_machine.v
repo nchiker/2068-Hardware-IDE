@@ -109,11 +109,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
   ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
-`ifdef PLANT_ST_IRQRUN
-  wire vpause_u = 1'b0;                                      // planted fault (bench only): the frame request runs out in a visit
-`else
-  wire vpause_u = vwin;                                      // storage S2: the request's count stands still from the replaced fetch to the end of the visit
-`endif
+  wire vpause_u;                                             // storage S2: the request's count stands still in a visit, to its last tick (assigned after fetch1_t)
   ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .ack_take(c_take), .pause(dma_pause), .straddle_clr(fetch_clr && !vwin), .vpause(vpause_u), .int_n(irq_int_n)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_req(pl_req)
@@ -206,6 +202,21 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   // the doors' events are the first tick of T1 at every speed (JS: the watchers are told before anything else of the cycle; F10 brief 2.2 'doors at T1'), and so do not depend on eff: the slow door's tag reads the mapping the door has just set, a loop otherwise
   wire door_t1 = c_first && row_new && t1o;
   wire fetch1_t = door_t1 && cyc1 == 2'b11;
+  // Storage S2 (STORAGE_BRIEF.md 3.3, S2_REVIEW.md 2.1): vwin ends when the return's last byte is taken, but that read's last T-state is still the visit's, and so is the line-up of a 1x entry in the next T1.
+  reg vtail = 1'b0, vt1 = 1'b0;                             // the visit's last T-state, and the line-up in the next T1
+  wire vt_end = vtail && !vwin && (fetch1_t || vt1) && (eff != 2'd0 || ph == 3'd0);
+  always @(posedge clk)
+    if (rst) begin vtail <= 1'b0; vt1 <= 1'b0; end
+    else if (vwin) begin vtail <= 1'b1; vt1 <= 1'b0; end
+    else if (vt_end) begin vtail <= 1'b0; vt1 <= 1'b0; end
+    else if (vtail && fetch1_t) vt1 <= 1'b1;
+`ifdef PLANT_ST_IRQRUN
+  assign vpause_u = 1'b0;                                    // planted fault (bench only): the frame request runs out in a visit
+`elsif PLANT_ST_VTAIL
+  assign vpause_u = vwin;                                    // planted fault (bench only): the pause ends with vwin, before the visit's last ticks
+`else
+  assign vpause_u = vwin || (vtail && !vt_end);
+`endif
   assign fetch_go  = fetch1_t && !vwin;
   assign read_go   = door_t1 && cyc1 == 2'b01 && !vwin;
   // the byte the CPU takes is valid at the T-state's last tick (above 1x it arrives in the second half of the read's T-states: rd_q into T80), so a read's take is c_last, not c_take (phase 7, not 6, at 1x)

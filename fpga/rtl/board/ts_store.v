@@ -1,7 +1,7 @@
 // Ours (storage S2), MIT. The storage registers $C0-$CF and the storage program's ports (fpga/STORAGE_BRIEF.md sections 4 and 9; the bit names are fpga/store/ports.inc). The registers' data is hardware: the program
 // is visited only for what needs thought. ts_storage joins it to ts_visit; the tops and the benches wire that.
 // gw_on off (stock ROM sets, BOOT): nothing here answers. gw_on and not loaded: $C0 reads 0, $C1 $02, $C3 1, nothing happens and there is never a visit.
-// Outside a visit: $C0-$CF. In a visit (vis): $D1 $D3 $D5 $D7 $D9 $DB $DD $DF $E1 (the SPI master at $C1/$C3 is ts_romctl's). Handles 0-3 are the program's; over 3 is refused.
+// Outside a visit: $C0-$CF, chosen with OUT ($27) and used at $2F. In a visit (vis): $D1 $D3 $D5 $D7 $D9 $DB $DD $DF $E1 (the SPI master at $C1/$C3 is ts_romctl's). Handles 0-3 are the program's; over 3 is refused.
 // Storage in the command store's block RAM (ts_gw_store, 2K x 8; bytes 0-255 are the store): buffer pointer p is byte p + $100: handle h's buffer at h*$100, the register page at $400 (+0 last command, +1 error,
 // +8..11 argument, +12..15 result), $500-$6FF kept for the network. Handle state (count 9, open, write, last, error, fill, XOR 8) in 6 RAM16; no reset: a sweep after a reset or NEW clears it and the register page's first 16 bytes.
 // Read data is captured at the start of the I/O read (qr), as the gateway's $34: the CPU takes it at the read's end, when the count steps.
@@ -9,6 +9,7 @@
 module ts_store (
   input  clk, input rst, input forget, input on, input loaded,
   input  vis,
+  input  [7:0] reg_sel,                                      // the register chosen with OUT ($27) (the gateway's): the program reaches $C0-$CF at port $2F, as every part register (docs/STORAGE.md)
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   output sel, output reg [7:0] q,
   // the block RAM, shared with the command store (ts_gw)
@@ -16,14 +17,14 @@ module ts_store (
   input  [8:0] line, input tape, input inte,
   output trap, output exit_w
 );
-  wire cpage = io_addr[7:4] == 4'hC;
+  wire cpage = io_addr == 8'h2F && reg_sel[7:4] == 4'hC;      // the program's side: the pair. The raw ports $C0-$CF stay the stock machine's
   wire vpage = io_addr[0] && (io_addr[7:4] == 4'hD || io_addr == 8'hE1);
   assign sel = on && (vis ? vpage : cpage);
   wire rd_start = sel && io_rd_start, rd_take = sel && io_rd_take, wr = sel && io_wr;
   wire pr = rd_take && !vis, pw = wr && !vis;                  // the 2068 program's accesses
   wire vr = rd_take && vis, vw = wr && vis;                    // the storage program's
   wire lr = pr && loaded, lw = pw && loaded;
-  wire [3:0] r = io_addr[3:0];
+  wire [3:0] r = reg_sel[3:0];
   wire [2:0] vk = io_addr[3:1];
   wire vd = io_addr[7:4] == 4'hD, ve = io_addr == 8'hE1;
   assign exit_w = vw && ve;
@@ -170,7 +171,7 @@ endmodule
 module ts_storage (
   input  clk, input rst, input forget, input on, input loaded, input force_v,
   // from ts_machine
-  input  v_start, input v_take, input inte, input [15:0] a, input [8:0] line, input tape,
+  input  [7:0] reg_sel, input v_start, input v_take, input inte, input [15:0] a, input [8:0] line, input tape,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   // to ts_machine
   output vis, output vsub, output [7:0] vbyte, output vwin, output vint,
@@ -180,7 +181,7 @@ module ts_storage (
   output go
 );
   wire trap, exit_w;
-  ts_store u_store (.clk(clk), .rst(rst), .forget(forget), .on(on), .loaded(loaded), .vis(vis), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
+  ts_store u_store (.clk(clk), .rst(rst), .forget(forget), .on(on), .loaded(loaded), .vis(vis), .reg_sel(reg_sel), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .sel(sel), .q(q), .bsel(bsel), .b_ra(b_ra), .b_q(b_q), .b_we(b_we), .b_wa(b_wa), .b_wd(b_wd), .b_busy(b_busy), .line(line), .tape(tape), .inte(inte), .trap(trap), .exit_w(exit_w));
   ts_visit u_visit (.clk(clk), .rst(rst), .trap(trap || force_v), .start(v_start), .take(v_take), .exit_w(exit_w), .a(a), .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .go(go));
 endmodule

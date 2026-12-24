@@ -48,6 +48,10 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   // planted fault (bench only): a slot-1 write (ts_mem emits ext_wr for it, ext_addr bit 15 set) goes to the command bank's page in bank 2
   wire pw = ext_wr && !ext_addr[16] && !msd && ext_addr[15];
   wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? ov_addr : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
+`elsif PLANT_ST_WRLOW
+  // planted fault (bench only): the storage map's lower half takes writes (ts_mem emits ext_wr for them under the same define): they reach the program's own pages in bank 2
+  wire pw = ext_wr && !ext_addr[16] && !msd;
+  wire w2_wr_i = w2_wr || pw; wire [20:0] w2_addr_i = pw ? ov_addr : w2_addr; wire [7:0] w2_data_i = pw ? ext_wdata : w2_data;
 `else
   wire w2_wr_i = w2_wr; wire [20:0] w2_addr_i = w2_addr; wire [7:0] w2_data_i = w2_data;
 `endif

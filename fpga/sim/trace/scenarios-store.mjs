@@ -35,3 +35,20 @@ export function storeMixSetup({ f9Machine, poke, setState, counted }) {
   setState(m, { pc: 0x8000, sp: 0xBF00, im: 2, i: 0x90, ix: 0xA300, iy: 0x5C3A });
   return m;
 }
+
+// The registers from a 2068 program, with no forced visits: chosen with OUT ($27), used at $2F. The answers go to $A000 up (tests/fpga-store-door.mjs checks them in the board's RAM; the JS machine has no storage
+// registers, so nothing is compared): $04, $C0, then a command written to $C2 (the one visit it brings), $C8, and the raw ports $C0 $C1 $C2 $C8, which stay the stock machine's.
+export function storeRegsSetup({ f9Machine, poke, setState, counted }) {
+  const m = counted(f9Machine('classic-f9', {}));
+  const read = (reg, at) => [0x3E, reg, 0xD3, 0x27, 0xDB, 0x2F, 0x32, at, 0xA0];      // ld a,reg : out ($27),a : in a,($2F) : ld ($A0at),a
+  const raw = (port, at) => [0xDB, port, 0x32, at, 0xA0];                             // in a,(port) : ld ($A0at),a
+  poke(m, 0x8000, Uint8Array.from([0xF3, 0x31, 0x00, 0xBF,
+    ...read(0x04, 0), ...read(0xC0, 1),
+    0x3E, 0xC2, 0xD3, 0x27, 0x3E, 0x08, 0xD3, 0x2F,                                   // $C2 = 8
+    0x11, 0x00, 0x08, 0x1B, 0x7A, 0xB3, 0x20, 0xFB,                                   // ld de,$0800 : dec de : ld a,d : or e : jr nz
+    ...read(0xC8, 2), ...raw(0xC0, 3), ...raw(0xC1, 4), ...raw(0xC2, 5), ...raw(0xC8, 6),
+    0x3E, 0x5A, 0x32, 0x07, 0xA0,                                                     // the end mark
+    0x18, 0xFE]));
+  setState(m, { pc: 0x8000, sp: 0xBF00, iy: 0x5C3A });
+  return m;
+}

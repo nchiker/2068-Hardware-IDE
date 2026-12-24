@@ -29,7 +29,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input bs_stor, input bs_vforce,
   // storage S2 (tests/fpga-store-door.mjs): a visit's ticks (vx_o), its starts' places (vst_o: a fetch starts an instruction), the frame request as ts_irq holds it (vreq_o), this T-state is a 1x entry (va_o); vf_o: visits begun
-  output vx_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  output vx_o, output vh_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
   , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
@@ -58,7 +58,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   wire boot_open, home_sd, ex_sd, w2_wr; wire [20:0] w2_addr; wire [7:0] w2_data;
   wire rc_xsel, rc_gw_on, rc_stor; wire [7:0] rc_xq, gw_banks; wire gw_on, gw_sel; wire [7:0] gw_q;
   wire st_sel_c; wire [7:0] st_q_c; wire vis, io_rd_take;
-  assign xio_sel = rc_xsel | gw_sel | st_sel_c; assign xio_q = gw_sel ? gw_q : st_sel_c ? st_q_c : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
+  assign xio_sel = rc_xsel | gw_sel | st_sel_c; assign xio_q = st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
   // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $40 | memory part $01 | DMA $10); the bench has it too (M2)
   ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(8'h51)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .stor(rc_stor),
@@ -133,7 +133,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   reg mvf = 1'b0; always @(posedge clk) if (mv_fast) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
   wire v_start, v_take, v_inte, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
-  ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce),
+  ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce), .reg_sel(g_sel),
     .v_start(v_start), .v_take(v_take), .inte(v_inte), .a(a_o), .line(vline), .tape(tape), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
   ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take), .v_inte(v_inte),
@@ -248,7 +248,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   end
 `endif
   assign mvf_late = mv_late; assign mvf_bad = mv_bad;
-  assign vx_o = vwin; assign vst_o = v_start; assign vreq_o = !u_m.irq_int_n; assign va_o = u_m.u_speed.al;
+  assign vx_o = vwin; assign vh_o = vis; assign vst_o = v_start; assign vreq_o = !u_m.irq_int_n; assign va_o = u_m.u_speed.al;
   reg [31:0] vfr = 32'd0; assign vf_o = vfr; always @(posedge clk) if (v_go) vfr <= vfr + 32'd1;
   assign mw_o = u_m.u_contend.stopping && u_m.u_contend.mstop;
   assign dx_o = u_m.u_contend.stopping && u_m.u_contend.dext && u_m.u_contend.hs == 2'd2;

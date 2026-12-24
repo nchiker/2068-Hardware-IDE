@@ -42,7 +42,12 @@ WORKSTEP:
         out (P_BUF),a       ; $C8: the command
         ld a,(VISITS)
         out (P_BUF),a       ; $C9: the visits
-.spoil: ld a,(VISITS)
+.spoil: ld hl,$4000         ; reads in the chunk the stock machine contends: a visit is never delayed there (PLANT_ST_CONT)
+        ld b,16
+.cont:  ld a,(hl)
+        inc hl
+        djnz .cont
+        ld a,(VISITS)
         and $1F
         inc a
         ld b,a

@@ -5,7 +5,7 @@
 // vwin: from the first tick of the replaced fetch (combinational there) to the take of the return's last byte: the doors' events and the slow door's tag are masked and the frame request does not count.
 // vsub / vbyte: the byte the CPU is given (registered; the CPU takes it in T2 or later). vis: the hidden map, from the third byte to the last. vint: the Z80's interrupt line is held off: from the replaced fetch
 // until one instruction of the program has started after the return.
-// FPGA: 3 + 16 + 8 + 2 flops, a few gates. Planted faults for tests/fpga-store-door.mjs (bench only): PLANT_ST_INTEARLY, PLANT_ST_VISEARLY, PLANT_ST_VISLATE, PLANT_ST_MASKVIS.
+// FPGA: 3 + 16 + 8 + 2 flops, a few gates. Planted faults for tests/fpga-store-door.mjs (bench only): PLANT_ST_INTEARLY, PLANT_ST_VISLATE, PLANT_ST_MASKVIS.
 module ts_visit #(parameter [15:0] ENTRY = 16'h0010) (
   input  clk, input rst,
   input  trap, input start, input take, input exit_w, input [15:0] a,
@@ -16,9 +16,7 @@ module ts_visit #(parameter [15:0] ENTRY = 16'h0010) (
   reg [2:0] st = IDLE; reg [15:0] ret = 16'd0; reg imask = 1'b0, late = 1'b0;
   initial begin vsub = 1'b0; vbyte = 8'hC3; end
   assign go = start && trap && st == IDLE;
-`ifdef PLANT_ST_VISEARLY
-  assign vis = st == HI || st >= IN;                                     // planted fault (bench only): the hidden map comes in one byte early
-`elsif PLANT_ST_VISLATE
+`ifdef PLANT_ST_VISLATE
   assign vis = st >= IN && !late;                                        // planted fault (bench only): the hidden map comes in one byte late
 `else
   assign vis = st >= IN;
