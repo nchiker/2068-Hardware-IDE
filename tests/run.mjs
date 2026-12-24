@@ -128,6 +128,7 @@ const TESTS = {
   // The Christmas demo (docs/XMAS_DEMO_PLAN.md): its music, with the same player and its own tunes.
   'christmas-player': test([...TYPED, 'demos/christmas-player.asm', 'demos/music-player.inc', 'demos/christmas-tune.inc']),
   'motion': test([...TYPED, ...tapes('motion')]),
+  'manual-pages': { ...test([...PAGE, 'manual', 'tools/manual-build.mjs', 'tools/pages-prep.mjs', 'tools/serve.mjs', 'site', 'LICENSE', 'CREDITS.md']), group: BROWSER },
   'manual-motion': test([...TYPED, 'manual/index.html']),
   'manual-words': test([...TYPED, 'manual/index.html']),
   'motion-words': test(TYPED),

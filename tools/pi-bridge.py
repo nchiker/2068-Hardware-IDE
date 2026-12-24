@@ -33,7 +33,7 @@ sys.dont_write_bytecode = True          # nothing is to be written beside the pr
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ('/index.html', '/app/', '/core/', '/roms/', '/demos/', '/manual/')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-         '.css': 'text/css; charset=utf-8', '.rom': 'application/octet-stream'}
+         '.css': 'text/css; charset=utf-8', '.rom': 'application/octet-stream', '.png': 'image/png'}
 PINS = range(2, 28)                     # GPIO 2-27
 SILENCE_SECONDS = 2.0                   # hear nothing for this long: let every pin go
 MOST_BYTES = 100_000

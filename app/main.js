@@ -18,6 +18,7 @@ import { bridgeFetch, createBridgeTransport } from './net-bridge.js';
 import { createFilesPanel } from './files-panel.js';
 import { createStepDown, runningSpeed, SLOWER, START_SETTLE_SECONDS } from './step-down.js';
 import { createSystem } from './system.js';
+import { manualFor } from './manual-links.js';
 import {
   initSound, pushSound, resumeSound, resetSound, soundIsRunning, soundWantsFrame,
   setSoundStateCallback, setSoundMuted, setSoundVolume, setSoundPaused,
@@ -93,8 +94,18 @@ const profile = () => PROFILES[!customRoms() && (settings.slots.rom === 'leap-v2
 // LeapNext has no tape at all: it takes no tape and the app types nothing for one.
 const onLeapNext = () => settings.slots.rom === 'leapnext' && !customRoms();
 
+// Both "Manual" links, for the ROM in use.
+function showManual() {
+  const manual = manualFor(settings.slots.rom, customRoms());
+  for (const [id, label] of [['manual-top', manual.top], ['manual-link', manual.link]]) {
+    Object.assign($(id), { textContent: label, title: manual.title });
+    $(id).setAttribute('href', manual.href);
+  }
+}
+
 function buildMachine() {
   endJoyAside();
+  showManual();
   const chosen = bundledRoms[settings.slots.rom];
   // Your own ROM files never get the "*" commands: they are made for the stock ROM's own addresses.
   roms = customRoms() ? { home: files.homeRom?.bytes ?? chosen.home, ex: files.exRom?.bytes ?? chosen.ex } : chosen;
