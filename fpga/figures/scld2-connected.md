@@ -166,3 +166,7 @@ V: Verilator and one Gowin release build. Not run on the board, not tried on a P
 
 In mode 4 the display takes 32 jobs a line instead of 128. `fpga-ebuf` compares every word the port gives the display (four seeds, all four clock edges, 1x to 8x): 0 wrong; `R3A_BUFNO`, `R3A_OWNER`, `R3A_EWE` found.
 The engine's speed at 1x with this is not measured yet (`fpga/figures/src/scroll-mode4.mjs`).
+
+## R5: the covered cells of windows 2-7 (F-210)
+
+V, release build by Gowin on the tree with EB and R5, 2026-12-24, one placement: **13,509 cells** (11,004 LUT, 1,647 ALU, RAM16 143), 5,738 registers, **39 block RAM (unchanged)**, worst setup slack 1.361 ns (`clk_mach` to `clk_sd`), worst hold 0.228 ns, 0 violations. EB's release build before it: 12,979 cells, 5,544 registers. So R5 adds about **530 cells and 194 registers**: the plan's limit was 250 cells (**over by about 280**), and the estimate 210-250. Not on a board, not tried on a Pi 400.

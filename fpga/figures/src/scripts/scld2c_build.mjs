@@ -10,7 +10,7 @@ import { GOWIN } from '../../../tools.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url)), S = ROOT + 'fpga/figures/src/scripts/', R = ROOT + 'fpga/rtl/scld2/';
 const argv = process.argv.slice(2), STAMPS = (argv.includes('--stamps') ? argv[argv.indexOf('--stamps') + 1] : '11111111,A1B2C3D4,5EED0003').split(',');
-const FILES = ['scld2_conn.v', 'scld2_ebuf.v', 'scld2_engine.v', 'scld2_front.v', 'scld2_pace.v', 'scld2_mc.v', 'scld2_mc_rom.v', 'scld2_mc_seq.v', 'scld2_mc_alu.v', 'scld2_mc_mem.v', 'scld2_mc_data.v', 'scld2_mc_word.v', 'scld2_regs.v', 'scld2_pal.v', 'scld2_rec.v', 'scld2_disp.v'];
+const FILES = ['scld2_conn.v', 'scld2_ebuf.v', 'scld2_engine.v', 'scld2_front.v', 'scld2_cover.v', 'scld2_pace.v', 'scld2_mc.v', 'scld2_mc_rom.v', 'scld2_mc_seq.v', 'scld2_mc_alu.v', 'scld2_mc_mem.v', 'scld2_mc_data.v', 'scld2_mc_word.v', 'scld2_regs.v', 'scld2_pal.v', 'scld2_rec.v', 'scld2_motion.v', 'scld2_disp.v'];
 const LIMITS = { u_regs: 210, u_disp: 410, u_rec: 100, u_conn: 180 }, TOTAL = 880;
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 

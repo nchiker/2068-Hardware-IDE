@@ -1,5 +1,5 @@
 // Ours (connected stage C2, fpga/SCLD2_CONNECT_BRIEF.md 3.5, decisions F-150 (6) J1-J3, F-153, F-154), MIT. The join: the engine (scld2_engine), the registers the front does not answer (scld2_regs) with the palette RAM
-// (scld2_pal), the record RAM (scld2_rec), the display (scld2_disp), the second picture and camera (scld2_motion, R1) and the engine's SDRAM client (scld2_ebuf). The covered map is tied off (no window covers another in this stage). Everything is in the machine clock.
+// (scld2_pal), the record RAM (scld2_rec), the display (scld2_disp), the second picture and camera (scld2_motion, R1) and the engine's SDRAM client (scld2_ebuf). The covered cells of windows 2-7 come from scld2_cover (R5). Everything is in the machine clock.
 // CPU side (brief 3.1): c_req holds an access to register c_reg ($40-$7F minus $40) until c_ack; cpu_hit (the front answers $41 $47 $4A $50-$59) picks who answers, then scld2_motion's ($46 $5B-$5D $64 $68-$6B), everything else is scld2_regs. J3: c_rdata is registered once
 // (valid from the clock after c_ack, the access's performing clock) and c_wait is the front's/regs' wait registered once, so it falls with c_rdata, never earlier.
 // SDRAM side: the engine's requests (m_*) go through scld2_ebuf (step EB, fpga/ENGINE_MEMORY_BRIEF.md), which moves lines of 4 words as jobs (ej_t, ej_we, ej_h, ej_line; its words cross on clk_sd). The display's word requests (d_*) go straight out (the caller takes them with d_ack and answers on d_rvalid/d_rdata); slot_want
@@ -29,13 +29,14 @@ module scld2_conn #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/fp
   wire e_hit, e_ack, e_wait, mode_wr, drawn, set; wire [7:0] e_rdata;
   wire m_hit, m_ack_c, m_wait_c; wire [7:0] m_rdata_c;
   wire [12:0] r_addr; wire r_re, r_we; wire [17:0] r_d, r_q; wire r_hold;
-  wire [11:0] c_addr; wire m_req, m_we, m_ack, m_rvalid, m_idle; wire [16:0] m_addr; wire [3:0] m_be; wire [31:0] m_wdata, m_rdata;
+  wire [11:0] c_addr; wire c_q, any_cov, wm_we; wire [6:0] wm_a; wire [7:0] wm_d; wire m_req, m_we, m_ack, m_rvalid, m_idle; wire [16:0] m_addr; wire [3:0] m_be; wire [31:0] m_wdata, m_rdata;
   // the register's address decides who answers; the engine's front is told of an access only when it is its own
   scld2_engine #(.VALID(VALID), .UCODE(UCODE), .UCODE_B(UCODE_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(c_req & e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .bank_in(bank_in),
     .cpu_ack(e_ack), .cpu_wait(e_wait), .cpu_rdata(e_rdata), .cpu_hit(e_hit), .mode(mode), .drawn(drawn), .set_o(set), .mode_wr(mode_wr),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_q(1'b0), .any_cov(1'b0),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(busy), .run(run), .start(start), .slot_v(slot_v));
+  scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
   // ---- the other registers and the palette
   wire g_ack, g_wait; wire [7:0] g_rdata; wire pal_we; wire [7:0] pal_wa, pal_ra; wire [23:0] pal_wd, pal_rq;
   scld2_regs u_regs (.clk(clk), .rst(rst), .cpu_req(c_req & ~e_hit & ~m_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_ack(g_ack), .cpu_wait(g_wait), .cpu_rdata(g_rdata),

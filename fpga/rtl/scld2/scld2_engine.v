@@ -16,6 +16,8 @@ module scld2_engine #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q, input r_hold,
   // covered map
   output [11:0] c_addr, input c_q, input any_cov,
+  // R5: the window-record writes, for scld2_cover
+  output wm_we, output [6:0] wm_a, output [7:0] wm_d,
   // memory
   output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_idle, input m_rvalid, input [31:0] m_rdata,
   // debug
@@ -28,7 +30,8 @@ module scld2_engine #(parameter [15:0] VALID = 16'h7DFE, parameter UCODE = "out/
   scld2_front #(.VALID(VALID)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
     .bank_in(bank_in), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .set_o(set_o), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .busy(busy), .run(run), .clr_pace(clr_pace),
-    .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit));
+    .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit),
+    .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d));
   scld2_mc #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_core (.clk(clk), .rst(rst), .start(start), .go(go), .cmd(cmd), .mode(mode), .drawn(drawn), .romset(romset), .win(eng_win), .view_left(vl), .view_top(vt),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),
