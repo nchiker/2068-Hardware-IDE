@@ -40,9 +40,11 @@ const LEAN_REPORT = TS && flags.includes('--lean-report');       // F-152: the r
 const CARRIER = TS && flags.includes('--carrier');               // the carrier board's build: the release form behind carrier_top.v
 const RELEASE = TS && (flags.includes('--release') || CARRIER);  // the release build (ts_top.v): no report, no pin 70, no developer frames; out/fpga/build/ts_release/
 if (RELEASE && (LEAN || LEAN_REPORT)) { console.error('--release does not combine with --lean or --lean-report'); process.exit(2); }
+const CARDCHECK = TS && flags.includes('--card-check');          // storage S1: the card write check (fpga/store/card-check.asm) in the boot ROM in place of the boot program; out/fpga/build/ts_cardcheck/
+if (CARDCHECK && (RELEASE || LEAN || LEAN_REPORT)) { console.error('--card-check is a debug build of its own'); process.exit(2); }
 const STAMP = TS && flags.includes('--stamp') ? flags[flags.indexOf('--stamp') + 1] : null;       // the report's commit stamp replaced (8 hex digits): another place-and-route of the same design, in its own folder
 if (STAMP !== null && !/^[0-9A-Fa-f]{8}$/.test(STAMP)) { console.error('--stamp wants 8 hex digits'); process.exit(2); }
-const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (CARDCHECK ? '_cardcheck' : LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -68,6 +70,11 @@ for (const x of defs) { const p = OUT + (TS ? 'ts_top' : TOP) + '.v'; writeFileS
 if (TS) {
   // paths of the build-time tables are absolute (Gowin runs in the build folder); --ram bram is a define in front of the memory file
   for (const f of ['ts_rom24k.v', 'ts_bootrom.v', 'ts_board_mem.v', 'ts_doubler.v', 'ts_report.v', 'ts_hidkeys.v', 'ts_keys.v', 'ts_readback.v', 'scld2_conn.v', 'scld2_engine.v', 'scld2_mc.v', 'scld2_mc_rom.v']) { const p = OUT + f; writeFileSync(p, readFileSync(p, 'utf8').replaceAll('"out/fpga/', '"' + ROOT + 'out/fpga/')); }
+  if (CARDCHECK) {      // the boot ROM's contents are the check image's
+    const r = spawnSync('node', ['-e', "import('" + ROOT + "fpga/build/store.mjs').then((m) => m.buildCheck())"], { cwd: ROOT, encoding: 'utf8' });
+    if (r.status !== 0) { console.error('the card check image did not build:\n' + r.stderr); process.exit(1); }
+    const p = OUT + 'ts_bootrom.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 3; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_bootrom.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
+  }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
   // the report's first line shows the commit the build was made from: 7 hex digits of HEAD, then one digit that is 0 for a clean tree and F for a dirty one

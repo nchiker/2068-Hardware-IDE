@@ -15,7 +15,26 @@ export function makeCard(o = {}) {
   const c = { ncr: o.ncr ?? 1, tokenDelay: o.tokenDelay ?? 1, busyCount: o.busyCount ?? 3, v1: !!o.v1, neverReady: !!o.neverReady, noCard: !!o.noCard,
     errSector: o.errSector ?? -1, serveNextOnce: o.serveNextOnce ?? -1, sel: false, spi: false, ready: false, acmd: false, lowClocks: 0, cmd: [], out: [], stream: false, nextSector: 0, busyLeft: -1, log: [], reads: [], firstFast: false };
   // o.patch: [[sector, offset, [bytes]]...] served in place of the image's bytes (the bench's side only; the image file is never written)
-  const sector = (n) => { const b = Buffer.alloc(512); if (fd !== null && n * 512 < size) readSync(fd, b, 0, 512, n * 512); for (const [ps, po, pb] of (o.patch ?? [])) if (ps === n) b.set(pb, po); return b; };
+  // Writes (storage S1): kept in memory (c.written), never in the image file. Busy time: o.writeBusy (T-states, or a function of (write number, sector)),
+  // measured with c.now() when the bench sets it, else in bytes exchanged. Faults: o.writeResp {n: data response byte}, o.tornWrite n, o.deadAfterWrite n.
+  c.written = new Map(); c.writes = []; c.exchanges = 0; c.busyEnd = 0; c.dead = false; c.rx = null;
+  c.busyBytes = 0;
+  const busy = () => (c.now ? c.busyEnd > c.now() : c.busyBytes > 0);
+  const cid = Uint8Array.from(o.cid ?? [0x03, 0x53, 0x44, 0x54, 0x45, 0x53, 0x54, 0x31, 0x80, 0x12, 0x34, 0x56, 0x78, 0x01, 0x6A, 0x01]);
+  const csd = Uint8Array.from(o.csd ?? (o.v1 ? [0x00, 0x26, 0x00, 0x32, 0x5F, 0x59, 0x83, 0xC8, 0x3F, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01] : [0x40, 0x0E, 0x00, 0x32, 0x5B, 0x59, 0x00, 0x00, 0x1D, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01]));
+  const finishWrite = () => {
+    const n = c.writes.length + 1, s = c.rx.sector, data = Buffer.from(c.rx.data.slice(0, 512));
+    const resp = o.writeResp?.[n] ?? 0xE5;
+    c.rx = null; c.writes.push(s);
+    c.out.push(resp);
+    if ((resp & 0x1F) !== 0x05) return;
+    if (o.tornWrite === n) { const old = sector(s); old.copy(data, 256, 256); }
+    c.written.set(s, data);
+    const t = typeof o.writeBusy === 'function' ? o.writeBusy(n, s) : (o.writeBusy ?? 0);
+    if (c.now) c.busyEnd = c.now() + t; else c.busyBytes = t;
+    if (o.deadAfterWrite === n) c.dead = true;
+  };
+  const sector = (n) => { if (c.written?.has(n)) return Buffer.from(c.written.get(n)); const b = Buffer.alloc(512); if (fd !== null && n * 512 < size) readSync(fd, b, 0, 512, n * 512); for (const [ps, po, pb] of (o.patch ?? [])) if (ps === n) b.set(pb, po); return b; };
   const crc16 = (b) => { let crc = 0; for (const x of b) { crc ^= x << 8; for (let i = 0; i < 8; i++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF; } return crc; };
   const crc7 = (a) => { let crc = 0; for (const x of a) for (let i = 7; i >= 0; i--) { const bit = (x >> i) & 1, top = (crc >> 6) & 1; crc = (crc << 1) & 0x7F; if (bit ^ top) crc ^= 9; } return crc; };
   const r1 = () => (c.ready ? 0 : 1);
@@ -39,17 +58,28 @@ export function makeCard(o = {}) {
       case 55: c.acmd = true; respond(r1()); break;
       case 58: respond(r1(), c.ready ? (c.v1 ? 0x80 : 0xC0) : 0, 0xFF, 0x80, 0); break;
       case 16: respond(r1()); break;
+      case 9: case 10: { if (!c.ready) { respond(4 | r1()); break; } const d = idx === 9 ? csd : cid; const k = crc16(d); respond(0); c.out.push(0xFF, 0xFE, ...d, k >> 8, k & 255); break; }
+      case 13: respond(r1(), o.status ?? 0); break;
+      case 24: { if (!c.ready) { respond(4 | r1()); break; } if (o.refuseCmd24) { respond(o.refuseCmd24); break; } respond(0); c.rx = { sector: c.v1 ? arg >>> 9 : arg, data: null }; break; }
       case 17: case 18: { if (!c.ready) { respond(4 | r1()); break; } const s = c.v1 ? arg >>> 9 : arg; respond(0); pushBlock(s); c.stream = idx === 18 && s !== c.errSector; c.nextSector = s + 1; break; }
       case 12: c.out = [0xFF, 0]; c.stream = false; break;
       default: respond(4 | r1());
     }
   };
-  c.select = (v) => { if (v && !c.sel) { c.cmd = []; c.out = []; c.stream = false; } if (!v && c.sel) { c.cmd = []; c.out = []; c.stream = false; } c.sel = v; };
+  c.select = (v) => { if (v !== c.sel) { c.cmd = []; c.out = []; c.stream = false; c.rx = null; } c.sel = v; };      // a transfer cut off by CS is dropped; a write in progress goes on
+  // the card loses power (pulled out, or swapped): it is idle again when it comes back
+  c.powerCycle = () => { c.spi = false; c.ready = false; c.acmd = false; c.lowClocks = 0; c.busyLeft = -1; c.busyEnd = 0; c.busyBytes = 0; c.cmd = []; c.out = []; c.stream = false; c.rx = null; c.dead = false; };
   c.exchange = (b) => {
-    if (c.noCard) return 0xFF;
+    c.exchanges++;
+    if (c.noCard || c.dead) return 0xFF;
     if (!c.sel) { if (b === 0xFF) c.lowClocks++; return 0xFF; }
     let ret = 0xFF;
-    if (c.out.length) ret = c.out.shift(); else if (c.stream) { pushBlock(c.nextSector++); ret = c.out.shift(); }
+    if (c.rx && !c.out.length) {                       // CMD24: the token, 512 bytes, 2 of CRC
+      if (c.rx.data) { c.rx.data.push(b); if (c.rx.data.length === 514) finishWrite(); }
+      else if (b === 0xFE) c.rx.data = [];
+      return 0xFF;
+    }
+    if (c.out.length) ret = c.out.shift(); else if (busy()) { ret = 0x00; if (!c.now) c.busyBytes--; } else if (c.stream) { pushBlock(c.nextSector++); ret = c.out.shift(); }
     if (c.cmd.length === 0) { if ((b & 0xC0) === 0x40) c.cmd.push(b); } else c.cmd.push(b);
     if (c.cmd.length === 6) exec();
     return ret;
