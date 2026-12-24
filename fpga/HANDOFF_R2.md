@@ -5,7 +5,9 @@ Worktree /home/charlie.day/Projects/2068-Hardware-IDE-r3, branch r3-wt. Read CLA
 ## Where it stands
 - r3-wt holds: R3a (display reads in 4-word jobs) with the Opus review's steps (fpga/R3A_REVIEW.md, F-212), main (step EB), r5-wt (windows 2-7, F-210, F-211).
 - Impacted units on the merged tree: 132 passed, 139 unchanged and skipped, 0 failed (includes fpga-scld2r5-machine).
-- Release build of the merged tree: NOT DONE YET. It waits for the heavy lock behind a full test run of the storage builder: node fpga/build/build.mjs ts --release (slack at least 0.3 ns, 0 violations). The merge is not to be pushed before it passes.
+- Release build of the merged tree: passes. 13,535 logic, 39 of 46 block RAM, worst setup slack 1.245 ns, 0 violations (fpga/figures/scld2-connected.md). A first build missed (0.275 ns); fixed in ts_sdram_port.v (write-done toggle one clock later).
+- After that fix only the 10 port units reran, all passed; the owner said to skip the rest (F-214). The merge is ready to push.
+- Storage (store-wt) is not part of this release: its full run of 2026-12-24 showed failures (fpga-spd-slow-4x, fpga-gw-doors-tape, fpga-store-door); its builder has to fix them. Merging it later will meet ts_sdram_port.v and tests/run.mjs changes.
 - Not pushed, not merged to main: the orchestrator does that. LeapNext row 20 has to be sent to the LeapNext session.
 - Not on the board, not tried on a Pi 400. Engine speed at 1x with R3a not measured (fpga/figures/src/scroll-mode4.mjs).
 
@@ -37,3 +39,6 @@ F-213 in fpga/DECISIONS.md, built in tests/run.mjs. The pass records of the ten 
 
 ## Remaining after sprites
 R3b modes 5 and 6 (needs the stock ROM on the card for the debug build) and DMA to video; G1-G4 drawing commands (docs/SCLD2_DRAWING_BRIEF.md); R4; RE. Storage: fpga/STORAGE_BRIEF.md, its own builder (branch store-wt, active on 2026-12-24).
+
+## Speed of testing
+LeapNext was finishing on 2026-12-24, so more of the computer is free (4 cores, 15 GB). --jobs 5 is worth trying; not measured. The owner said to do whatever gets everything done sooner.

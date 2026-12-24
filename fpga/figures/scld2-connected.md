@@ -170,3 +170,7 @@ The engine's speed at 1x with this is not measured yet (`fpga/figures/src/scroll
 ## R5: the covered cells of windows 2-7 (F-210)
 
 V, release build by Gowin on the tree with EB and R5, 2026-12-24, one placement: **13,509 cells** (11,004 LUT, 1,647 ALU, RAM16 143), 5,738 registers, **39 block RAM (unchanged)**, worst setup slack 1.361 ns (`clk_mach` to `clk_sd`), worst hold 0.228 ns, 0 violations. EB's release build before it: 12,979 cells, 5,544 registers. So R5 adds about **530 cells and 194 registers**: the plan's limit was 250 cells (**over by about 280**), and the estimate 210-250. Not on a board, not tried on a Pi 400.
+
+## R3a and R5 merged: release build (2026-12-24)
+
+V, one Gowin release build of the merged tree with the port's timing fix, one placement, not run on the board: logic **13,535** (10,978 LUT, 1,651 ALU, RAM16 151), 5,731 registers, **39 of 46 block RAM**, worst setup slack **1.245 ns**, 0 setup and 0 hold violations. Before the fix: 13,633 logic, slack 0.275 ns (under the 0.3 rule; `rsel` to `done_tog` in `ts_sdram_port`).
