@@ -43,3 +43,20 @@ Section 9's cell limits per module: **not checked** (no per-module figure was ma
 
 Equal in every row: `store-mix`, `int-mix` and `boot` at 1x (315, 214 and 18 visits).
 Not run: the planted faults of this unit, and every other unit `run.mjs` counts as affected by the RTL changes.
+
+## Step A of the redesign (2026-12-24, commit a8623ad): reading a file
+
+| Build (Gowin) | logic cells | block RAM | clk_mach (needs 28.223) | setup / hold violations |
+|---|---|---|---|---|
+| debug (the one to load) | 17,294 | 42 | 30.687 MHz | 0 / 0 |
+| release | 14,061 | 39 | 30.312 MHz | 0 / 0 |
+
+Tests, run once: `fpga-store-bench`, `fpga-store-steps`, `fpga-store-files`, `fpga-store-door regs` (2 visits at 1x and 8x) and `fpga-store-load` (new: RTL, storage program and card model; 1,300 bytes equal at 1x and 8x, 31 visits, longest 22,968 ticks, no card write). **Not run:** the seven scenes of `STORAGE_REDESIGN.md` 3.1 (their three units), and no other unit that the changed files would pick. **Not on the board. Not tried on a Pi 400.**
+
+**Board steps** (from the worktree; RAM load):
+```
+openFPGALoader -b tangnano20k out/board-session/storeA-debug.fs
+node tools/fpga-load.mjs --banks roms/commands.bin --storage out/fpga/store/STORAGE.BIN                  # Classic + * commands, 1x; add --speed 8 for 8x
+node tools/fpga-load.mjs --leapnext-build --storage out/fpga/store/STORAGE.BIN --speed 1                 # LeapNext; --speed 8 for 8x
+```
+Card: `node tools/fpga-card-files.mjs DIR` writes `FILES/HELLO.TAP` and `FILES/HELLO.BAS`. Classic: ENTER, then J, `"c:HELLO"`, ENTER: a green border, `HELLO FROM THE SD CARD`, `LOADED BY c:`, `0 OK, 30:1`. LeapNext: `load "c:HELLO"` ENTER (`LOADED`), ENTER (the listing), `run` ENTER (the two lines).
