@@ -1361,3 +1361,4 @@ Waiting on the owner: whether to send `REPORT_FOR_DAVID.md`. Nothing has been pu
 - 2026-12-23: FPGA page: step-by-step setup of the Tang and Pico with wiring (Linux; commands for the Pico firmware build checked here).
 - 2026-12-24: step EB merged (engine moves 4 words a job): 111 affected units passed, release build 0 violations (worst slack 0.566 ns), Opus end review fixed. Mode 4 scroll engine time about 92,000 to 98,000 ticks (was about 320,000), bench only; not on the board.
 - 2026-12-24: for R2 (board sprites): LeapNext's MOVE s(,) writes sprite register $62 around the 'go' wait (LeapNext docs/parts/P12.8b_code_review.md L2); R2 must handle it as the lab does.
+- 2026-12-24, 07:00: R5 reviewed and fixed (not merged, waits for one test run with R3a). Storage: S0, S1 done; S2 stopped, its transparency test failed twice (branch store-wt, not merged); waiting for the owner.
