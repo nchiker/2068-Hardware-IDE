@@ -219,22 +219,25 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire cpu0 /* synthesis syn_keep=1 */ = c_pend && idle;
   wire dma0 /* synthesis syn_keep=1 */ = !c_pend && d_pend && idle;
   reg dmode_s = 1'b0; always @(posedge clk_sd) dmode_s <= d_mode[1];                       // F10 (F-98): a small piece above 1x defers the refresh until it ends (under 40 ticks, far inside F-46's margin)
-  // W2: dmode_s was on the debug build's worst path (to the engine's job counter): it joins in the last level, after the rest of the slot's condition (slot1). The same function.
-  wire slot1 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && idle && (rsel || u_any);
+  // W2: dmode_s was on the debug build's worst path (to the engine's job counter): it joins in the last level, after the rest of the slot's condition (want1). The same function.
+  wire want1 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && (rsel || u_any);      // a slot job is there, whether or not the engine is idle
 `ifdef PLANT_SPD_REFDEF
-  wire slot0 /* synthesis syn_keep=1 */ = slot1;                              // planted fault (bench only): the refresh is not deferred for a short piece
+  wire want0 /* synthesis syn_keep=1 */ = want1;                              // planted fault (bench only): the refresh is not deferred for a short piece
 `else
 `ifdef PLANT_WAIT_SHORTBLK
-  wire slot0 /* synthesis syn_keep=1 */ = slot1 && !dmode_s;                  // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
+  wire want0 /* synthesis syn_keep=1 */ = want1 && !dmode_s;                  // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
 `else
-  wire slot0 /* synthesis syn_keep=1 */ = slot1 && (!dmode_s || blk);         // blk: a short DMA piece does not hold back a job the piece itself waits behind
+  wire want0 /* synthesis syn_keep=1 */ = want1 && (!dmode_s || blk);         // blk: a short DMA piece does not hold back a job the piece itself waits behind
 `endif
 `endif
   // C6 (F-165): the job's address is chosen by c_pend and d_pend alone. The latches are used only after a go, and at a go without fgo the job is the CPU's if c_pend, else the DMA's if d_pend,
   // else the slot's (a refresh uses no address). The slot's conditions (dmode_s, s_pend, u_any, idle) belong to go and dot0 only: never put them back in these selects.
   // W1: rsel, "the slot's job is a refresh", takes ref_due's place: due and in its slot (the fetch's first refresh row, a hold, a stop), or overdue; a register, as ref_due was. A blocked CPU or DMA job has c_pend, d_pend 0, so the selects know nothing of ovd and yld.
   // R1 (F-180): kind0 and own0 are chosen the same way (k_l and own load only at a go): CPU if c_pend, else DMA if d_pend, else a refresh if ref_due, else the slot's user. u_any = (u_sel != 0), a register, so slot0 has one wire for "someone waits".
+  wire slot0 /* synthesis syn_keep=1 */ = want0 && idle;
   wire go0 /* synthesis syn_keep=1 */ = cpu0 || dma0 || slot0;
+  // R2 timing: the engine takes a job only while it is idle (go && idle_r in ts_sdram), so its go need not ask: idle stays out of the arbitration in front of idle_r (that loop was the worst path, 0.003 ns)
+  wire go_e /* synthesis syn_keep=1 */ = c_pend || d_pend || want0;
   wire dot0 /* synthesis syn_keep=1 */ = slot0 && !rsel;
   wire [1:0] ukind = (u_sel == 3'd1) ? {1'b0, u_we} : (u_sel == 3'd3 && u_we) ? 2'd3 : 2'd0;
   wire [1:0] kind0 /* synthesis syn_keep=1 */ = c_pend ? {1'b0, c_wr} : d_pend ? (d_isw ? 2'd3 : 2'd0) : rsel ? 2'd2 : ukind;
@@ -403,7 +406,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     assign fast_q = {3{rd_q}};
   end endgenerate
   assign fast4 = (TOP >= 2) && rf_f4;               // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119); chosen per read (W1)
-  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm), .burst(burst), .sd_wq(sd_wq), .sd_wm(sd_wm), .bword(bword), .rb_v(rb_v), .rb_k(rb_k),
+  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(fgo || go_e), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm), .burst(burst), .sd_wq(sd_wq), .sd_wm(sd_wm), .bword(bword), .rb_v(rb_v), .rb_k(rb_k),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_due_nx(ref_due_nx), .ref_over(ref_over), .at6(at6), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
 endmodule
