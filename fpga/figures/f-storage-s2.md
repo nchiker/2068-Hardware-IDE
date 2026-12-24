@@ -25,5 +25,21 @@ program's shared mount, chain and directory code. Files: `files.inc`.
 
 **Measured on the JS bench** (instruction T-states, no memory waits): longest visit 13,644 T against the limit of 14,000; program size 3,146 bytes. Not measured: the same with the board's memory waits, and real cards.
 
-## Release build
-Not yet run for this text.
+## Release build (2026-12-24)
+`node fpga/build/build.mjs ts --release`: **0 setup and 0 hold violations**; `clk_mach` 29.541 MHz against 28.223 needed (about 1.6 ns of slack); logic 12,870 (10,881 LUT, 1,191 ALU, 133 RAM16), registers 5,567, block RAM 39.
+Section 9's cell limits per module: **not checked** (no per-module figure was made).
+
+## S2 is not passed: the transparency unit fails
+`tests/fpga-store-door.mjs` failed twice and was not run again (stop rule). The first run's failures were faults of the harness; the second run, after those were fixed, had 9 failed checks (log `out/fpga/store/door-fail2.log`):
+
+| Scene | What differs first | Cause |
+|---|---|---|
+| `store-mix` at 2x, 4x, 8x | only the recorded EI bit, on the instruction after `EI` | not established; perhaps a visit right after `EI`, which the harness does not allow for |
+| `int-mix` at 4x | the length of the trace | not established |
+| `gw-ret` | an interrupt flag in one row | not established |
+| `gw-home` | a keyboard `IN` gives another value | not established |
+| visits at the door addresses (`gw-ret`, `gw-home`) | **a visit never ends** | not established; could be a fault in the hardware |
+| `boot` at 4x with visits at fixed addresses | no visit at all (0, 3 wanted) | not established |
+
+Equal in every row: `store-mix`, `int-mix` and `boot` at 1x (315, 214 and 18 visits).
+Not run: the planted faults of this unit, and every other unit `run.mjs` counts as affected by the RTL changes.
