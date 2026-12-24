@@ -7,6 +7,9 @@ SPI_CS   equ 1
 SPI_FAST equ 2
 SPI_X2   equ 4
 SPI_AUTO equ 8
+SPI_CRCCLR equ $10          ; CRC16 of the bytes written: from 0
+SPI_CRCOUT equ $20          ; while set, a data write sends the CRC (high byte, then low)
+SPI_CRCBAD equ $40          ; with it: inverted, a wrong CRC on purpose
 
 P_CAUSE  equ $D1            ; read: what caused the visit, one bit each; a visit clears only the bits it read
 C_CMD    equ $01            ;   $C2 written

@@ -1,6 +1,7 @@
 // Ours (F7 part 1), MIT. A bit-level SD card in SPI mode, written from F7_BRIEF.md sections 3 and 4.1 (the SD Physical Layer Simplified Specification, SPI mode, as the designer knew it; marks D/C there).
 // It shares nothing with the boot program, the JS boot bench or the RTL. Drive it with step(t, sck, mosi, cs_n) once a machine clock (t = machine clock count); it returns MISO.
 // Behaviour: idle (not in SPI mode) until CMD0 arrives after >= 74 SCK edges with CS high; checks the CRC7 of CMD0 and CMD8 (wrong: R1 with bit 3, no state change); R1 after NCR bytes of $FF;
+// CMD59 (CRC on: every command's CRC7 and every data block's CRC16 are checked, wrong data answers $0B); an unfinished write goes on over CS high;
 // CMD8 (R7 for v2, illegal for v1); CMD55/ACMD41 (busy a settable number of times, or never ready); CMD58 (OCR, CCS by variant); CMD16; CMD17 and CMD18 (+CMD12) with a token delay, CRC16-CCITT after each block.
 // Variants: nocard (MISO stays high), never_ready, error_sector (an error token $08 in place of $FE), v1 (SDSC: byte addresses, CMD8 illegal).
 // It records the shortest SCK period (machine clocks) seen before initialisation ends (bad_slow: above 400 kHz at 28.224 MHz, period < 70.56 clocks) and every command.
@@ -16,7 +17,7 @@ struct SdCard {
   // configuration
   std::vector<uint8_t> image; bool nocard = false, never_ready = false, v1 = false; int ncr = 1, token_delay = 1, acmd41_busy = 3; long error_sector = -1;
   // state
-  bool spi_mode = false, ready = false, acmd = false, stream = false, ccs = true; long hi_clocks = 0; uint32_t stream_sector = 0; int busy_left = -1;
+  bool spi_mode = false, ready = false, acmd = false, stream = false, ccs = true, crc_on = false; long hi_clocks = 0; uint32_t stream_sector = 0; int busy_left = -1;
   int k = 0; uint8_t rxb = 0, ob = 0xFF; int miso = 1; int sck_p = 0, cs_p = 1; uint64_t last_rise = 0; bool have_rise = false;
   std::vector<uint8_t> cmd; std::deque<uint8_t> q;
   // writes (storage S1): kept in memory (written), never in a file. Busy is a number of bytes. write_resp: write number -> data response byte; torn_write: that write
@@ -27,9 +28,11 @@ struct SdCard {
   uint8_t csd2[16] = {0x40, 0x0E, 0x00, 0x32, 0x5B, 0x59, 0x00, 0x00, 0x1D, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01};
   uint8_t csd1[16] = {0x00, 0x26, 0x00, 0x32, 0x5F, 0x59, 0x83, 0xC8, 0x3F, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01};
   void sector_bytes(uint32_t sector, uint8_t* buf) const { auto w = written.find(sector); if (w != written.end()) { for (int i = 0; i < 512; i++) buf[i] = w->second[i]; return; } for (int i = 0; i < 512; i++) { size_t o = (size_t)sector * 512 + i; buf[i] = o < image.size() ? image[o] : 0; } }
-  void power_cycle() { spi_mode = false; ready = false; acmd = false; hi_clocks = 0; busy_left = -1; busy_bytes = 0; cmd.clear(); q.clear(); stream = false; rx_on = false; dead = false; }
+  void power_cycle() { spi_mode = false; ready = false; acmd = false; hi_clocks = 0; busy_left = -1; busy_bytes = 0; cmd.clear(); q.clear(); stream = false; rx_on = false; dead = false; crc_on = false; }
   void finish_write() {
-    writes++; rx_on = false; std::vector<uint8_t> d(rx.begin(), rx.begin() + 512); uint8_t resp = write_resp.count(writes) ? write_resp[writes] : 0xE5; push(resp);
+    writes++; rx_on = false; std::vector<uint8_t> d(rx.begin(), rx.begin() + 512);
+    if (crc_on && crc16(d.data(), 512) != ((rx[512] << 8) | rx[513])) { writes--; push(0xEB); return; }
+    uint8_t resp = write_resp.count(writes) ? write_resp[writes] : 0xE5; push(resp);
     if ((resp & 0x1F) != 0x05) return;
     if (writes == torn_write) { uint8_t old[512]; sector_bytes(rx_sector, old); for (int i = 256; i < 512; i++) d[i] = old[i]; }
     written[rx_sector] = d; busy_bytes = write_busy; if (writes == dead_after_write) dead = true;
@@ -56,7 +59,7 @@ struct SdCard {
     log.push_back({acmd ? 100 + idx : idx, arg, crc_ok});
     bool was_acmd = acmd; acmd = false;
     if (!spi_mode) { if (idx == 0 && hi_clocks >= 74 && crc_ok) { spi_mode = true; ready = false; respond(0x01); } else if (idx == 0 && hi_clocks >= 74) { respond(0x09); } return; }
-    if ((idx == 0 || idx == 8) && !crc_ok) { respond(0x08 | idle_bit()); return; }
+    if ((idx == 0 || idx == 8 || crc_on) && !crc_ok) { respond(0x08 | idle_bit()); return; }
     if (was_acmd && idx == 41) {
       if (never_ready) { respond(0x01); return; }
       if (busy_left < 0) busy_left = acmd41_busy;
@@ -71,6 +74,7 @@ struct SdCard {
       case 16: respond(idle_bit()); break;
       case 9: case 10: if (!ready) { respond(0x04 | idle_bit()); break; } respond(0x00); push_reg(idx == 10 ? cid : (v1 ? csd1 : csd2)); break;
       case 13: respond(idle_bit()); push(status); break;
+      case 59: crc_on = arg & 1; respond(idle_bit()); break;
       case 24: if (!ready) { respond(0x04 | idle_bit()); break; } if (refuse_cmd24) { respond(refuse_cmd24); break; } respond(0x00); rx_on = true; rx_data = false; rx.clear(); rx_sector = v1 ? arg / 512 : arg; break;
       case 17: case 18: {
         if (!ready) { respond(0x04 | idle_bit()); break; }
@@ -84,7 +88,7 @@ struct SdCard {
     if (nocard || dead) return 1;
     if (cs_n) {
       if (sck && !sck_p) hi_clocks++;
-      k = 0; cmd.clear(); while (!q.empty()) q.pop_front(); stream = false; rx_on = false; ob = 0xFF; miso = 1; cs_p = 1; sck_p = sck; have_rise = false; return 1;
+      k = 0; cmd.clear(); while (!q.empty()) q.pop_front(); stream = false; ob = 0xFF; miso = 1; cs_p = 1; sck_p = sck; have_rise = false; return 1;
     }
     if (cs_p) { k = 0; ob_busy = busy_bytes > 0; ob = ob_busy ? 0x00 : 0xFF; miso = ob >> 7; out_was_q = false; }      // a busy card holds its line low as soon as it is selected      // CS has just gone low
     cs_p = 0;

@@ -8,6 +8,7 @@
 ;
 ; Times are passes of a loop: a write busy pass is 89 T, a read delay pass 92 T, at 3.528 MHz. Shown in ms as passes/40 (under 1% out).
 
+        DEFINE SD_CRC       ; shared/spi.inc: a right CRC7 on every command, CRC on after start-up
 MARGIN  equ 2
 C_PLAIN equ $38
 SBUF    equ $5B00
@@ -60,6 +61,7 @@ cnt     equ $6452           ; 2
 st_busy equ $6454           ; 2: CMD13 sent while busy: R1, R2
 st_a    equ $6456           ; CMD13: R1
 st_e    equ $6457           ; and the second byte
+crc_bad equ $6458           ; CTL_CRCBAD while PROVECRC sends its block (cleared with $4000-$7FFF at the start)
 stats   equ $6500           ; the current table: min 2, max 2, n 2, over 4x2, hist 17x2
 STMIN   equ 0
 STMAX   equ 2
@@ -152,6 +154,7 @@ START:  di
         call RESETSEEN
         ld hl,S_ASK
         call LINE
+        push de
 .ask:   call KEY_Y
         jr z,.ask
         xor a
@@ -160,6 +163,10 @@ START:  di
         ld bc,4095
         ld (hl),a
         ldir
+        call PROVECRC
+        pop de
+        ld hl,S_CRCOK
+        call PRS
         ; ---- the three write tests
         ld a,P_SEQ
         ld hl,S_SEQ
@@ -237,6 +244,8 @@ E2:     ld hl,S_E2
 E3:     ld hl,S_E3
         jr FAILM
 E4:     ld hl,S_E4
+        jr FAILM
+E_NOCRC:ld hl,S_NOCRC
         jr FAILM
 FAIL:
 E5:
@@ -580,6 +589,36 @@ PUTSEC: ld (passid),a
         pop de
         ret
 
+; the card must refuse a block with a wrong CRC, or an unfinished write could be completed with junk and stored: sector 1 (the sequential test's first) is sent with its right bytes and a wrong CRC,
+; so nothing is lost on a card that takes it
+PROVECRC:
+        ld a,P_SEQ
+        ld (passid),a
+        ld hl,I_SEQ
+        call SECNUM
+        call LOCK3
+        call MAKEBUF
+        ld a,CTL_CRCBAD
+        ld (crc_bad),a
+        ld hl,WBUF
+        call WRSEC
+        ld b,a
+        xor a
+        ld (crc_bad),a
+        ld a,b
+        cp 2                    ; the data was refused
+        jr nz,.no
+        ld a,(wr_resp)
+        and $1F
+        cp $0B                  ; for its CRC
+        ret z
+.no:    ld hl,S_TAKES
+        ld a,b
+        or a
+        jr z,.f
+        ld hl,S_WFAIL
+.f:     jp FAILM
+
 ; ---------------------------------------------------------------- the three write tests
 ; A = pass, HL = name of the test
 WTEST:  ld (passid),a
@@ -785,6 +824,22 @@ RESETSEEN:
         ld hl,0
         call SECNUM
         call RDBUF
+        ld hl,SBUF              ; the mark and the number (0): a sector without them was cut, whatever its pass byte says
+        ld de,S_MARK
+        ld b,8
+.m:     ld a,(de)
+        cp (hl)
+        jp nz,.mix
+        inc hl
+        inc de
+        djnz .m
+        ld b,4
+        xor a
+.n:     or (hl)
+        inc hl
+        djnz .n
+        or a
+        jp nz,.mix
         ld a,(SBUF+12)
         cp P_RESET
         ret nz
@@ -1095,6 +1150,9 @@ S_MB:     dz "MB"
 S_SDSC:   dz "SDSC"
 S_FOUND:  dz "WRITE.TST OK: 16MB UNBROKEN"
 S_ASK:    dz "PRESS Y TO WRITE TO IT"
+S_CRCOK:  dz " CRC OK"
+S_NOCRC:  dz "STOP: CARD HAS NO CRC"
+S_TAKES:  dz "STOP: CARD TAKES A WRONG CRC"
 S_SEQ:    dz "SEQ "
 S_SCAT:   dz "SCAT "
 S_ALT:    dz "ALT "

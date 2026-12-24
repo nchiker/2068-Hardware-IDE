@@ -4,6 +4,7 @@
 import { createZ80 } from '../../../core/z80.js';
 import { makeCard } from '../boot/boot-bench.mjs';
 import { screenText } from '../boot/menu-text.mjs';
+import { crc16Byte } from './bench.mjs';
 
 const FRAME_T = 58688;
 
@@ -12,7 +13,7 @@ const FRAME_T = 58688;
 export function runCheck(o) {
   const mem = new Uint8Array(65536), card = o.card ?? makeCard(o.cardOptions);
   const R = { T: 0, fail: [], text: () => screenText(mem), card, frames: 0, halted: false, trace: [], step: 0, writesAtPull: null };
-  let T = 0, busyUntil = 0, fast = false, rx = 0xFF, cs = false, nextInt = FRAME_T, key = null, keyUntil = 0;
+  let T = 0, busyUntil = 0, fast = false, rx = 0xFF, cs = false, nextInt = FRAME_T, key = null, keyUntil = 0, ctl = 0, crc = 0;
   if (!o.byteBusy) card.now = () => T;      // byteBusy: busy counted in bytes, as the C++ model counts it (for the replay)
   R.mark = (s) => R.trace.push(s);
   const KEYS = { Y: [0xDF, 0x10], P: [0xDF, 0x01], I: [0xDF, 0x04], SPACE: [0x7F, 0x01] };
@@ -31,8 +32,11 @@ export function runCheck(o) {
     },
     out(p, v) {
       T += 4; const lo = p & 255;
-      if (lo === 0xC1) { if (T < busyUntil) R.fail.push('$C1 written while busy'); rx = card.exchange(v); busyUntil = T + (fast ? 4 : 72); if (o.record) R.trace.push('b' + v + ' ' + rx); }
-      else if (lo === 0xC3) { cs = !!(v & 1); fast = !!(v & 2); card.select(cs); if (o.record) R.trace.push('s' + (cs ? 1 : 0)); }
+      if (lo === 0xC1) {
+        if (T < busyUntil) R.fail.push('$C1 written while busy');
+        if (ctl & 0x20) { v = (crc >> 8) ^ (ctl & 0x40 ? 0xFF : 0); crc = (crc << 8) & 0xFFFF; } else crc = crc16Byte(crc, v);
+        rx = card.exchange(v); busyUntil = T + (fast ? 4 : 72); if (o.record) R.trace.push('b' + v + ' ' + rx); }
+      else if (lo === 0xC3) { ctl = v; if (v & 0x10) crc = 0; cs = !!(v & 1); fast = !!(v & 2); card.select(cs); if (o.record) R.trace.push('s' + (cs ? 1 : 0)); }
       else if (lo !== 0xFE) R.fail.push('OUT ' + p.toString(16));
     },
   };

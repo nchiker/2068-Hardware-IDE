@@ -17,7 +17,9 @@ export function makeCard(o = {}) {
   // o.patch: [[sector, offset, [bytes]]...] served in place of the image's bytes (the bench's side only; the image file is never written)
   // Writes (storage S1): kept in memory (c.written), never in the image file. Busy time: o.writeBusy (T-states, or a function of (write number, sector)),
   // measured with c.now() when the bench sets it, else in bytes exchanged. Faults: o.writeResp {n: data response byte}, o.tornWrite n, o.deadAfterWrite n.
-  c.written = new Map(); c.writes = []; c.exchanges = 0; c.busyEnd = 0; c.dead = false; c.rx = null;
+  // CRC (CMD59): on, every command's CRC7 and every data block's CRC16 are checked (wrong data: answer $0B, nothing stored). o.noCmd59: the card refuses CMD59; o.crcIgnored: it takes CMD59 and checks no
+  // data; o.deafBusy: it takes no command while it is busy. A write whose data is not complete goes on over CS high, as the real card does: it waits for the rest of its bytes.
+  c.written = new Map(); c.writes = []; c.exchanges = 0; c.busyEnd = 0; c.dead = false; c.rx = null; c.crcOn = false;
   c.busyBytes = 0;
   const busy = () => (c.now ? c.busyEnd > c.now() : c.busyBytes > 0);
   const cid = Uint8Array.from(o.cid ?? [0x03, 0x53, 0x44, 0x54, 0x45, 0x53, 0x54, 0x31, 0x80, 0x12, 0x34, 0x56, 0x78, 0x01, 0x6A, 0x01]);
@@ -25,7 +27,10 @@ export function makeCard(o = {}) {
   const finishWrite = () => {
     const n = c.writes.length + 1, s = c.rx.sector, data = Buffer.from(c.rx.data.slice(0, 512));
     const resp = o.writeResp?.[n] ?? 0xE5;
-    c.rx = null; c.writes.push(s);
+    const sent = c.rx.data[512] * 256 + c.rx.data[513], wrong = c.crcOn && !o.crcIgnored && sent !== crc16(data);
+    c.rx = null;
+    if (wrong) { c.badCrc++; c.out.push(0xEB); return; }
+    c.writes.push(s);
     c.out.push(resp);
     if ((resp & 0x1F) !== 0x05) return;
     if (o.tornWrite === n) { const old = sector(s); old.copy(data, 256, 256); }
@@ -50,7 +55,7 @@ export function makeCard(o = {}) {
     const crcOk = cr === ((crc7([b0, a3, a2, a1, a0]) << 1) | 1); c.log.push({ idx: c.acmd ? 100 + idx : idx, arg });
     const wasA = c.acmd; c.acmd = false;
     if (!c.spi) { if (idx === 0 && c.lowClocks >= 74 / 8 && crcOk) { c.spi = true; c.ready = false; respond(1); } return; }
-    if ((idx === 0 || idx === 8) && !crcOk) { respond(0x08 | r1()); return; }
+    if ((idx === 0 || idx === 8 || c.crcOn) && !crcOk) { respond(0x08 | r1()); return; }
     if (wasA && idx === 41) { if (c.neverReady) { respond(1); return; } if (c.busyLeft < 0) c.busyLeft = c.busyCount; if (c.busyLeft > 0) { c.busyLeft--; respond(1); } else { c.ready = true; respond(0); } return; }
     switch (idx) {
       case 0: c.ready = false; c.busyLeft = -1; c.stream = false; respond(1); break;
@@ -60,15 +65,17 @@ export function makeCard(o = {}) {
       case 16: respond(r1()); break;
       case 9: case 10: { if (!c.ready) { respond(4 | r1()); break; } const d = idx === 9 ? csd : cid; const k = crc16(d); respond(0); c.out.push(0xFF, 0xFE, ...d, k >> 8, k & 255); break; }
       case 13: respond(r1(), o.status ?? 0); break;
+      case 59: if (o.noCmd59) { respond(4 | r1()); break; } c.crcOn = !!(arg & 1); respond(r1()); break;
       case 24: { if (!c.ready) { respond(4 | r1()); break; } if (o.refuseCmd24) { respond(o.refuseCmd24); break; } respond(0); c.rx = { sector: c.v1 ? arg >>> 9 : arg, data: null }; break; }
       case 17: case 18: { if (!c.ready) { respond(4 | r1()); break; } const s = c.v1 ? arg >>> 9 : arg; respond(0); pushBlock(s); c.stream = idx === 18 && s !== c.errSector; c.nextSector = s + 1; break; }
       case 12: c.out = [0xFF, 0]; c.stream = false; break;
       default: respond(4 | r1());
     }
   };
-  c.select = (v) => { if (v !== c.sel) { c.cmd = []; c.out = []; c.stream = false; c.rx = null; } c.sel = v; };      // a transfer cut off by CS is dropped; a write in progress goes on
+  c.badCrc = 0;
+  c.select = (v) => { if (v !== c.sel) { c.cmd = []; c.out = []; c.stream = false; } c.sel = v; };      // a transfer cut off by CS is dropped; a write in progress goes on
   // the card loses power (pulled out, or swapped): it is idle again when it comes back
-  c.powerCycle = () => { c.spi = false; c.ready = false; c.acmd = false; c.lowClocks = 0; c.busyLeft = -1; c.busyEnd = 0; c.busyBytes = 0; c.cmd = []; c.out = []; c.stream = false; c.rx = null; c.dead = false; };
+  c.powerCycle = () => { c.spi = false; c.ready = false; c.acmd = false; c.lowClocks = 0; c.busyLeft = -1; c.busyEnd = 0; c.busyBytes = 0; c.cmd = []; c.out = []; c.stream = false; c.rx = null; c.dead = false; c.crcOn = false; };
   c.exchange = (b) => {
     c.exchanges++;
     if (c.noCard || c.dead) return 0xFF;
@@ -80,6 +87,7 @@ export function makeCard(o = {}) {
       return 0xFF;
     }
     if (c.out.length) ret = c.out.shift(); else if (busy()) { ret = 0x00; if (!c.now) c.busyBytes--; } else if (c.stream) { pushBlock(c.nextSector++); ret = c.out.shift(); }
+    if (o.deafBusy && ret === 0x00 && busy()) return ret;
     if (c.cmd.length === 0) { if ((b & 0xC0) === 0x40) c.cmd.push(b); } else c.cmd.push(b);
     if (c.cmd.length === 6) exec();
     return ret;

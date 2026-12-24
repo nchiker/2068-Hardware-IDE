@@ -15,15 +15,42 @@ SDDES:  ld a,(fastb)
         out ($C3),a
         ld a,$FF
         jr SPIX
-; HL -> 6 command bytes; returns A = R1 ($FF if none), CS left low
+; HL -> 6 command bytes; returns A = R1 ($FF if none), CS left low. With SD_CRC the sixth byte is not the table's: it is the CRC7 of the five before (a card with CRC on refuses a command without it).
 SDC:    call SDSEL
         ld a,$FF
         call SPIX
+    IFDEF SD_CRC
+        push bc
+        push de
+        ld d,0              ; the CRC7, in bits 7-1
+        ld b,5
+.s:     ld a,(hl)
+        inc hl
+        ld e,a
+        xor d
+        ld c,8
+.i:     add a,a
+        jr nc,.n
+        xor $12             ; x^7 + x^3 + 1, one bit to the left
+.n:     dec c
+        jr nz,.i
+        ld d,a
+        ld a,e
+        call SPIX
+        djnz .s
+        ld a,d
+        or 1
+        call SPIX
+        inc hl
+        pop de
+        pop bc
+    ELSE
         ld b,6
 .s:     ld a,(hl)
         inc hl
         call SPIX
         djnz .s
+    ENDIF
         ld b,10
 .p:     ld a,$FF
         call SPIX
@@ -45,6 +72,8 @@ SDINIT: xor a
 .f:     ld a,$FF
         call SPIX
         djnz .f
+        ld e,$FF            ; the first byte of the flush
+.again: call SDFLUSH
         ld b,10
 .c0:    push bc
         ld hl,CMD0
@@ -53,7 +82,14 @@ SDINIT: xor a
         cp 1
         jr z,.o0
         djnz .c0
-        cp $FF
+        ld d,a              ; no answer yet: once more, with $FE first (a card that had its write command and still waits for the data token)
+        ld a,e
+        cp $FE
+        ld a,d
+        jr z,.none
+        ld e,$FE
+        jr .again
+.none:  cp $FF
         jp z,E1
         jp E2
 .o0:    ld hl,CMD8
@@ -136,7 +172,47 @@ SDINIT: xor a
 .fast:  ld a,2
         ld (fastb),a
         out ($C3),a
+    IFDEF SD_CRC
+        ld hl,CMD59ON       ; CRC on before anything is written: a block cut off by a reset then ends in a wrong CRC and the old sector stays
+        call SDCE
+        or a
+        jp nz,E_NOCRC
+    ELSE
+        ld hl,CMD59OFF      ; a card may still have CRC on from a program that wrote to it: RDSEC sends none
+        call SDCE
+    ENDIF
         ret
+
+; A card left in the middle of a write by a reset waits for the rest of its data block and takes whatever comes as data. Give it E and then $FF until the block must be over, and until it lets go of its
+; data line (8 x $FF in a row; a card that is still writing holds it low: up to 65,536 bytes, about 1.3 s). With CRC on the block it ends like this is refused.
+SDFLUSH:
+    IFDEF PLANT_NOFLUSH     ; planted fault (tests): no recovery
+        ret
+    ENDIF
+        call SDSEL
+        ld a,e
+        call SPIX
+        ld bc,530
+.a:     ld a,$FF
+        call SPIX
+        dec bc
+        ld a,b
+        or c
+        jr nz,.a
+        ld d,8
+        ld bc,0
+.b:     ld a,$FF
+        call SPIX
+        cp $FF
+        jr z,.f
+        ld d,9
+.f:     dec d
+        jr z,.e
+        dec bc
+        ld a,b
+        or c
+        jr nz,.b
+.e:     jp SDDES
 
 WAITF:  ld hl,frames
         ld a,(hl)

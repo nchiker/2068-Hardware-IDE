@@ -9,6 +9,9 @@ export const CAUSE = { cmd: 1, used: 2, tick: 4, look: 8, bad: 16, reg: 32, cold
 export const STATE = { open: 1, write: 2, last: 4, err: 8, fill: 16, cnt8: 32, xorClr: 128 };
 export const P = { spiData: 0xC1, spiCtl: 0xC3, cause: 0xD1, byte: 0xD3, count: 0xD5, state: 0xD7, buf: 0xD9, ptrLo: 0xDB, ptrHi: 0xDD, frame: 0xDF, sel: 0xE1 };
 
+// The SD data CRC16 (x^16 + x^12 + x^5 + 1), one byte: what ts_spi keeps of the bytes written to $C1
+export function crc16Byte(crc, v) { let c = crc ^ (v << 8); for (let i = 0; i < 8; i++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; return c; }
+
 // card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 8x, where visits run (32 machine clocks, a T-state a
 // clock). A read or write of $C1 while a transfer runs waits for its end, as the hardware holds the CPU (ts_spi hold).
 export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = {}) {
@@ -17,7 +20,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
   const s = {
     hidden, buf: new Uint8Array(0x800), ptr: 0, cause: 0, flags: 0, handle: 0, sel: 0, window: 0, frames: 0,
     handles: Array.from({ length: 8 }, () => ({ count: 0, state: 0, xor: 0 })), byte: 0,
-    T: 0, spiBusyUntil: 0, spiCtl: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
+    T: 0, spiBusyUntil: 0, spiCtl: 0, crc: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
   };
   const windowPages = new Map();
   const win = () => { let w = windowPages.get(s.window); if (!w) { w = new Uint8Array(0x2000); windowPages.set(s.window, w); } return w; };
@@ -50,8 +53,11 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     out(port, v) {
       s.T += 4; const lo = port & 255, h = s.handles[s.handle];
       switch (lo) {
-        case P.spiData: if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil; spiStart(v); break;
-        case P.spiCtl: if (card && (v & 1) !== (s.spiCtl & 1)) card.select(!!(v & 1)); s.spiCtl = v; break;
+        case P.spiData:
+          if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil;
+          if (s.spiCtl & 0x20) { v = (s.crc >> 8) ^ (s.spiCtl & 0x40 ? 0xFF : 0); s.crc = (s.crc << 8) & 0xFFFF; } else s.crc = crc16Byte(s.crc, v);
+          spiStart(v); break;
+        case P.spiCtl: if (card && (v & 1) !== (s.spiCtl & 1)) card.select(!!(v & 1)); if (v & 0x10) s.crc = 0; s.spiCtl = v; break;
         case P.cause: s.flags = v; break;
         case P.byte: s.handle = v & 7; break;
         case P.count: h.count = (h.count & 0x100) | v; break;

@@ -2,6 +2,8 @@
 ; shared/spi.inc and card.inc (S1), which stay as they are for the boot program and the card check: here nothing may HALT or wait longer than one step.
 ; A look at a busy card polls SD_POLLS times (at least 3,000 T: 5.4) before the visit is given back. A sector moves in a visit that did little else: INIR with auto-read, OTIR (21 T a byte).
 ; CF set on any failure (no card, a refused command, a time-out in frames): the card is then deselected. Variables: work RAM from CARDVARS.
+; CRC (STORAGE_BRIEF.md 6.4): every command carries its CRC7; after start-up CRC is switched on (CMD59) and every block is sent with its CRC16 (ts_spi), so a block cut off by a reset is refused and
+; the old sector stays. A card that refuses CMD59, or takes the wrong CRC of the first write's proof, is not written to (SD_RO).
 CARDVARS  equ WORK + $20
 sec       equ CARDVARS      ; 4: the sector
 cmdbuf    equ CARDVARS + 4  ; 6
@@ -11,6 +13,10 @@ SD_FAST   equ CARDVARS + 12 ; the control byte without CS
 SD_T0     equ CARDVARS + 13 ; the frame count at the start of a wait
 SD_BUF    equ CARDVARS + 14 ; 2
 SD_TRIES  equ CARDVARS + 16
+SD_RO     equ CARDVARS + 17 ; 1: no writing to this card
+SD_PROVED equ CARDVARS + 18 ; 1: the card has refused a wrong CRC since its start-up
+SD_FIRST  equ CARDVARS + 19 ; the flush's first byte
+SD_CNT    equ CARDVARS + 20
 
 SD_POLLS  equ 32
 SD_EARLY  equ 24            ; the data token within the first 32 - 24 = 8 polls: the sector moves in the same visit
@@ -46,13 +52,28 @@ SD_DES: ld a,(SD_FAST)
         out (P_SPIC),a
         jr SPIFF
 ; HL -> 6 command bytes; A = R1 ($FF if none), CS left low
-SD_CMD: call SD_SEL
+SD_CMD: call SD_SEL          ; the sixth byte sent is not the table's: it is the CRC7 of the five before
         call SPIFF
-        ld b,6
+        ld d,0              ; the CRC7, in bits 7-1
+        ld b,5
 .s:     ld a,(hl)
         inc hl
+        ld e,a
+        xor d
+        ld c,8
+.i:     add a,a
+        jr nc,.n
+        xor $12             ; x^7 + x^3 + 1, one bit to the left
+.n:     dec c
+        jr nz,.i
+        ld d,a
+        ld a,e
         call SPIX
         djnz .s
+        ld a,d
+        or 1
+        call SPIX
+        inc hl
         ld b,10
 .p:     call SPIFF
         cp $80
@@ -98,9 +119,13 @@ CARD_INIT:
         ld (SD_FAST),a
         ld (ccs),a
         out (P_SPIC),a      ; slow, CS high
+        ld (SD_PROVED),a
         ld b,10
 .f:     call SPIFF
         djnz .f
+        ld a,$FF
+        ld (SD_FIRST),a
+.again: call SD_FLUSH
         ld a,10
         ld (SD_TRIES),a
 .c0:    call YIELD          ; one try a visit (slow SPI)
@@ -111,8 +136,13 @@ CARD_INIT:
         ld hl,SD_TRIES
         dec (hl)
         jr nz,.c0
+        ld a,(SD_FIRST)     ; no answer: once more with $FE first (a card that had its write command and still waits for the data token)
+        cp $FE
         scf
-        ret
+        ret z
+        ld a,$FE
+        ld (SD_FIRST),a
+        jr .again
 .o0:    ld hl,CMD8
         call SD_CMD
         ld e,a
@@ -125,7 +155,7 @@ CARD_INIT:
         ld de,$AA01
         or a
         sbc hl,de
-        jr nz,.bad
+        jp nz,.bad
         ld a,1
         jr .sv2
 .nv2:   and $84             ; v1: a real R1 with "illegal command"
@@ -149,7 +179,8 @@ CARD_INIT:
         call SD_LATE
         jr c,.al
         jr .bad
-.rdy:   ld a,(v2)
+.rdy:   call YIELD          ; CMD58 has a visit of its own
+        ld a,(v2)
         or a
         jr z,.c16
         ld hl,CMD58
@@ -175,10 +206,56 @@ CARD_INIT:
 .fast:  ld a,SD_RUN
         ld (SD_FAST),a
         out (P_SPIC),a
+        call YIELD
+        ld hl,CMD59
+    IFDEF PLANT_NOCRC       ; planted fault (tests): CRC left off
+        ld hl,CMD13
+    ENDIF
+        call SD_CMDE
+        or a
+        ld a,0
+        jr z,.ro
+        inc a
+.ro:    ld (SD_RO),a
         or a
         ret
 .bad:   scf
         ret
+
+; A card left in the middle of a write by a reset waits for the rest of its data block and takes whatever comes as data. Give it SD_FIRST and then $FF until the block must be over, and until it lets go
+; of its data line (8 x $FF in a row; a card still writing holds it low: at most TMO_INIT frames), at the slow speed, 32 bytes a visit.
+SD_FLUSH:
+    IFDEF PLANT_NOFLUSH     ; planted fault (tests): no recovery
+        ret
+    ENDIF
+        call SD_SEL
+        ld a,(SD_FIRST)
+        call SPIX
+        ld a,17             ; 544 bytes
+        ld (SD_CNT),a
+.a:     call YIELD
+        ld b,32
+.a1:    call SPIFF
+        djnz .a1
+        ld hl,SD_CNT
+        dec (hl)
+        jr nz,.a
+        ld (hl),8
+        call SD_STAMP
+.b:     call YIELD
+        ld b,32
+.b1:    call SPIFF
+        ld hl,SD_CNT
+        cp $FF
+        jr z,.f
+        ld (hl),9
+.f:     dec (hl)
+        jr z,.e
+        djnz .b1
+        ld a,TMO_INIT
+        call SD_LATE
+        jr c,.b
+.e:     jp SD_DES
 
 ; sector (sec) into the 512 bytes at HL
 CARD_READ:
@@ -231,6 +308,9 @@ CARD_READ:
 ; the 512 bytes at HL to sector (sec); it returns when the card has written it and says it is well
 CARD_WRITE:
         ld (SD_BUF),hl
+.start: ld a,(SD_RO)
+        or a
+        jp nz,SD_FAIL
         call YIELD
         ld a,$58            ; CMD24
         call CMDSEC
@@ -241,13 +321,27 @@ CARD_WRITE:
         call SPIFF
         ld a,$FE
         call SPIX
+        ld a,(SD_FAST)
+        or SPI_CS | SPI_CRCCLR
+        out (P_SPIC),a
         ld hl,(SD_BUF)
         ld bc,P_SPID
         otir
         otir
         call SPIWAIT
-        call SPIFF          ; CRC
+        ld a,(SD_PROVED)    ; the first write since the start-up goes with a wrong CRC: the card must refuse it
+        or a
+        ld b,SPI_CS | SPI_CRCOUT
+        jr nz,.crc
+        ld b,SPI_CS | SPI_CRCOUT | SPI_CRCBAD
+.crc:   ld a,(SD_FAST)
+        or b
+        out (P_SPIC),a
+        call SPIFF          ; the two CRC bytes (ts_spi sends its own)
         call SPIFF
+        ld a,(SD_FAST)
+        or SPI_CS
+        out (P_SPIC),a
         ld d,8
 .r:     call SPIFF
         cp $FF
@@ -255,6 +349,24 @@ CARD_WRITE:
         dec d
         jr nz,.r
 .resp:  and $1F
+        ld e,a
+        ld a,(SD_PROVED)
+        or a
+        jr nz,.proved
+        ld a,e
+        cp $0B              ; refused for its CRC: the card checks. Now the same data with the right one.
+        jr nz,.taken
+        ld a,1
+        ld (SD_PROVED),a
+        call SD_DES
+        jp .start
+.taken: cp $05              ; it took a wrong CRC (the data was right: nothing is lost): no more writing to this card
+        jp nz,SD_FAIL
+        ld a,1
+        ld (SD_RO),a
+        jp SD_FAIL
+.proved:
+        ld a,e
         cp $05
         jp nz,SD_FAIL
         call SD_STAMP
@@ -329,3 +441,4 @@ ACMD41V1: db $69,0,0,0,0,$01
 ACMD41V2: db $69,$40,0,0,0,$01
 CMD58:    db $7A,0,0,0,0,$01
 CMD13:    db $4D,0,0,0,0,$01
+CMD59:    db $7B,0,0,0,1,$01      ; CRC on

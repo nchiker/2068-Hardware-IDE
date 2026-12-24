@@ -11,10 +11,12 @@ let failed = 0, longest = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
 const images = { plain: buildStore({ source: new URL('../fpga/store/card-test.asm', import.meta.url).pathname, name: 'card-test' }).bin,
   x2: buildStore({ source: new URL('../fpga/store/card-test.asm', import.meta.url).pathname, name: 'card-test-x2', defines: ['CARD_X2'] }).bin };
+for (const plant of ['PLANT_NOFLUSH', 'PLANT_NOCRC']) images[plant] = buildStore({ source: new URL('../fpga/store/card-test.asm', import.meta.url).pathname, name: 'card-test-' + plant.toLowerCase(), defines: [plant] }).bin;
 
-function machine(cardOptions = {}, image = 'plain') {
-  const card = makeCard(cardOptions), bench = createStoreBench({ prog: images[image], card });
-  card.now = () => bench.T;
+// card: the card of an earlier machine (the reset button, or the FPGA loaded again: the card keeps its power and its state); base: its time
+function machine(cardOptions = {}, image = 'plain', card = makeCard(cardOptions), base = 0) {
+  const bench = createStoreBench({ prog: images[image], card });
+  card.now = () => base + bench.T;
   const regs = { a: 0x12, f: 0x34, pc: 0x6000, sp: 0x7F00, r: 5 };
   let cold = CAUSE.cold, clock = 0;
   // a command: visits one after another (a program that looks at BUSY), the frame count moving with the time
@@ -32,7 +34,7 @@ function machine(cardOptions = {}, image = 'plain') {
     out.err = bench.buf[REGS + 1]; out.frames = bench.frames;
     return out;
   };
-  return { card, bench, run };
+  return { card, bench, run, base: () => base + bench.T };
 }
 const pattern = (s) => Uint8Array.from({ length: 512 }, (_, i) => (i * 7 + s + (i >> 8)) & 255);
 
@@ -63,5 +65,35 @@ for (const image of ['plain', 'x2']) for (const kind of [{}, { v1: true }]) {
 { const m = machine({ writeResp: { 1: 0x0B } }); m.run(1); if (m.run(3, 9).err !== 6) fail('refused data: no error'); const r = m.run(3, 9); if (r.err) fail('the write after refused data: ' + r.err); }
 { const m = machine({ errSector: 7 }); m.run(1); if (m.run(2, 7).err !== 6) fail('an error token: no error'); if (m.run(2, 8).err) fail('the read after an error token failed'); }
 { const m = machine({ status: 4 }); m.run(1); if (m.run(3, 9).err !== 6) fail('a bad card status after a write: no error'); }
+// The reset button in the middle of a write: the card keeps waiting for the rest of its block (STORAGE_BRIEF.md 6.4). The next start-up must end the block so that it is refused (CRC), leave the old sector,
+// and then work. cuts: after that many of the block's bytes; 'token': after the command's answer, before the data token; 'busy': while the card writes, a card that takes no command then.
+const RESET = {};
+function resetTest(cut, image = 'plain') {
+  const busy = cut === 'busy', m = machine({ writeBusy: busy ? 30 * FRAME_T : 100, deafBusy: busy }, image), s = 11;
+  if (m.run(1).err) return 'the card did not start';
+  m.bench.hidden.set(pattern(1), SBUF); if (m.run(3, s).err) return 'the first write failed';
+  const card = m.card, ex = card.exchange, hit = () => (busy ? card.busyEnd > card.now() && card.rx === null : cut === 'token' ? card.rx && !card.rx.data && !card.out.length : card.rx?.data?.length === cut);
+  card.exchange = (b) => { const r = ex(b); if (hit()) { card.exchange = ex; throw RESET; } return r; };
+  m.bench.hidden.set(pattern(2), SBUF);
+  try { m.run(3, s); return 'never cut'; } catch (e) { if (e !== RESET) throw e; }
+  card.select(false);                                    // the reset lifts CS
+  const n = machine({}, image, card, m.base());
+  if (n.run(1).err) return 'the card did not start after the reset';
+  const want = pattern(busy ? 2 : 1);
+  if (n.run(2, s).err) return 'the sector could not be read';
+  if (!Buffer.from(n.bench.hidden.subarray(SBUF, SBUF + 512)).equals(Buffer.from(want))) return 'the sector is not ' + (busy ? 'the new one' : 'the old one');
+  n.bench.hidden.set(pattern(3), SBUF); if (n.run(3, s).err) return 'the write after it failed';
+  if (!Buffer.from(card.written.get(s)).equals(Buffer.from(pattern(3)))) return 'the write after it is not on the card';
+  return '';
+}
+const CUTS = [0, 10, 300, 344, 345, 400, 500, 513, 'token', 'busy'];
+for (const cut of CUTS) { const bad = resetTest(cut); if (bad) fail('reset at ' + cut + ': ' + bad); }
+// a card that cannot be told to check, or does not: nothing but the proof's right data is ever written
+{ const m = machine({ noCmd59: true }); if (m.run(1).err) fail('no CMD59: the card did not start'); if (m.run(3, 9).err !== 6 || m.card.written.size) fail('no CMD59: it was written to'); if (m.run(2, 9).err) fail('no CMD59: it cannot be read'); }
+{ const m = machine({ crcIgnored: true }); m.run(1); m.bench.hidden.set(pattern(9), SBUF);
+  if (m.run(3, 9).err !== 6) fail('CRC ignored: no error'); if (m.run(3, 10).err !== 6 || m.card.written.has(10)) fail('CRC ignored: written again'); if (!Buffer.from(m.card.written.get(9) ?? []).equals(Buffer.from(pattern(9)))) fail('CRC ignored: the proof wrote wrong data'); }
+// planted faults: each must be found
+{ const found = CUTS.filter((c) => resetTest(c, 'PLANT_NOFLUSH') !== ''); if (!found.length) fail('planted: no flush was not found'); else console.log('planted no flush: found at ' + found.join(' ')); }
+{ const bad = resetTest(300, 'PLANT_NOCRC'); if (!bad) fail('planted: CRC off was not found'); else console.log('planted CRC off: found (' + bad + ')'); }
 console.log((failed ? 'FAILED' : 'ok') + ': longest visit ' + longest + ' T');
 process.exit(failed ? 1 : 0);

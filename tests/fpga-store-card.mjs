@@ -119,13 +119,30 @@ if (!has(check('torn', FAT16, { card: { tornWrite: 6 } }), 'READBACK BAD: 1')) f
   const sel = c.select; c.select = (v) => (other ? c2.select(v) : sel(v));
   const script = flow(); script[3].do = () => { other = true; };
   const r = runCheck({ bin: short.bin, card: c, script }); if (!has(r, 'OTHER CARD ID')) fail('other card: ' + JSON.stringify(lines(r).slice(-4))); if (c2.writes.length) fail('other card: written'); }
-// 6. the reset button in the middle of a sector's data: the sector is whole at the next start
-{ const c = makeCard({ image: FAT16 });
-  const first = runCheck({ bin: short.bin, card: c, script: [{ when: 'PRESS Y', key: 'Y' }], resetAt: (R) => c.writes.length > 62 && c.rx?.data?.length === 300 && R.text().join('').includes('PRESS RESET') });      // (cheap tests first: the screen is read once a write)
-  if (!first.reset) fail('reset: never pressed');
-  c.exchange; const second = runCheck({ bin: short.bin, card: c, script: flow() });
-  if (!has(second, 'RESET TEST: SECTOR WHOLE') || !has(second, 'DONE. PASS')) fail('reset: ' + JSON.stringify(lines(second)));
-  onlyTheFile('reset', FAT16, c); }
+// 6. the reset button in the middle of a sector's write: the card waits for the rest of its block; the next start ends it with a wrong CRC, the old sector stays and is whole
+const resetAfter = (label, cut, bin = short.bin) => {
+  const c = makeCard({ image: FAT16 });
+  const hit = () => (cut === 'token' ? c.rx && !c.rx.data && !c.out.length : c.rx?.data?.length === cut);
+  const first = runCheck({ bin, card: c, script: [{ when: 'PRESS Y', key: 'Y' }], resetAt: (R) => c.writes.length > 62 && hit() && R.text().join('').includes('PRESS RESET') });      // (cheap tests first: the screen is read once a write)
+  if (!first.reset) fail(label + ': never pressed');
+  const sector = c.rx?.sector, badBefore = c.badCrc;
+  return { c, sector, badBefore, second: () => runCheck({ bin, card: c, script: flow() }) };
+};
+for (const cut of [0, 10, 300, 345, 500, 513, 'token']) {
+  const label = 'reset at ' + cut, x = resetAfter(label, cut), second = x.second();
+  if (!has(second, 'RESET TEST: SECTOR WHOLE') || !has(second, 'DONE. PASS')) fail(label + ': ' + JSON.stringify(lines(second)));
+  if (x.c.badCrc - x.badBefore !== 2) fail(label + ': ' + (x.c.badCrc - x.badBefore) + ' blocks refused for their CRC, 2 wanted (the cut one and the next start\'s proof)');
+  onlyTheFile(label, FAT16, x.c);
+}
+// a sector without its mark is MIXED, whatever its pass byte says
+{ const x = resetAfter('no mark', 300), damaged = Buffer.from(orig(FAT16, x.sector)); damaged.fill(0xFF, 0, 16); x.c.rx = null; x.c.written.set(x.sector, damaged);
+  const second = x.second(); if (!has(second, 'RESET TEST: SECTOR MIXED')) fail('no mark: not called mixed: ' + JSON.stringify(lines(second))); }
+// without the recovery (planted) the cut block takes the next start's bytes
+{ const bin = buildCheck({ defines: ['N_TEST=20', 'PLANT_NOFLUSH'], name: 'card-check-noflush' }).bin, x = resetAfter('planted no flush', 10, bin), second = x.second();
+  if (has(second, 'RESET TEST: SECTOR WHOLE') && has(second, 'DONE. PASS')) fail('planted no flush: not found'); else console.log('planted no flush: found'); }
+// a card without CRC is not written to
+stops('no CMD59', check('no cmd59', FAT16, { card: { noCmd59: true } }), 'STOP: CARD HAS NO CRC', { writes: 0 });
+stops('CRC ignored', check('crc ignored', FAT16, { card: { crcIgnored: true } }), 'STOP: CARD TAKES A WRONG CRC', { writes: 1 });
 
 // 7. both card models: what the program did on the JS card is replayed into the bit-level C++ card; every byte the same
 { const exe = STORE_OUT + 'card_replay';

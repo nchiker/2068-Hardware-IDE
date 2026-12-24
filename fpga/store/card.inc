@@ -31,6 +31,11 @@ CMDSEC: ld (cmdbuf),a
         ld (cmdbuf+5),a
         ret
 
+; The CRC bits of $C3 (ts_spi): the card has CRC on (SDINIT), so every block is sent with its CRC16.
+CTL_CRCCLR equ $10
+CTL_CRCOUT equ $20
+CTL_CRCBAD equ $40          ; with CTL_CRCOUT: the CRC inverted, on purpose (PROVECRC)
+
 ; write the 512 bytes at HL to sector (sec). A = 0: accepted, card busy (CS stays low: WRWAIT follows); 1: the command was refused (A = R1 in wr_r1);
 ; 2: the data was refused (wr_resp). Data is sent only after R1 = 0 (R1).
 WRSEC:  push hl
@@ -46,6 +51,9 @@ WRSEC:  push hl
         call SPIX
         ld a,$FE            ; the data token
         call SPIX
+        ld a,(fastb)
+        or 1+CTL_CRCCLR
+        out ($C3),a
         ld c,2
         ld b,0
 .d:     ld a,(hl)
@@ -54,10 +62,19 @@ WRSEC:  push hl
         djnz .d
         dec c
         jr nz,.d
-        ld a,$FF            ; CRC, not checked in SPI mode unless switched on
+        ld a,(crc_bad)      ; 0, or CTL_CRCBAD
+        ld b,a
+        ld a,(fastb)
+        or 1+CTL_CRCOUT
+        or b
+        out ($C3),a
+        ld a,$FF            ; the two CRC bytes (ts_spi sends its own in their place)
         call SPIX
         ld a,$FF
         call SPIX
+        ld a,(fastb)
+        or 1
+        out ($C3),a
         ld b,8
 .r:     ld a,$FF
         call SPIX

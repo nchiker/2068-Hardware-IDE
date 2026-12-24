@@ -3,7 +3,9 @@
 // Storage S2: bit 2 X2 (with FAST: half period 1 clock, SCK 14.112 MHz; not tried on a card) and bit 3 AUTO (auto_next, a data byte has been read: a transfer of $FF starts, so the next byte is on its way).
 // data_acc: the CPU begins a read or a write of the data port (one clock). hold: keep the CPU waiting while that access finds a transfer running, so no byte is lost or read early at any speed (at 8x OTIR
 // takes 21 clocks a byte, a fast transfer 32).
-// Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST, 2 X2, 3 AUTO; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
+// CRC16 (x^16 + x^12 + x^5 + 1, from 0: the SD data CRC) over the bytes written to the data port: ctl bit 4 clears it; while bit 5 is set a data write sends the CRC's high byte instead of wdata and
+// shifts it, so two writes send both; bit 6 with it sends the bytes inverted (a wrong CRC on purpose: to see that a card checks it). Auto-read bytes are not counted.
+// Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST, 2 X2, 3 AUTO, 4-6 the CRC; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
 module ts_spi (
   input clk, input rst,
   input data_wr, input ctl_wr, input [7:0] wdata, input auto_next, input data_acc, output hold, output reg x2, output reg auto_on,
@@ -25,15 +27,19 @@ module ts_spi (
   reg [3:0] hp;                                // half period 0-15 (even: SCK low, odd: SCK high)
   wire [5:0] half = fast ? (x2 ? 6'd0 : 6'd1) : 6'd35;       // HALF - 1
   wire go_auto = auto_next && auto_on;
-  wire [7:0] send = data_wr ? wdata : 8'hFF;
+  reg [15:0] crc = 16'd0; reg crc_out = 1'b0, crc_bad = 1'b0;
+  wire [7:0] c0 = crc[15:8] ^ wdata, cx = c0 ^ {4'd0, c0[7:4]};
+  wire [15:0] crc_n = {crc[7:0], 8'd0} ^ {cx[3:0], 12'd0} ^ {3'd0, cx, 5'd0} ^ {8'd0, cx};
+  wire [7:0] send = !data_wr ? 8'hFF : crc_out ? crc[15:8] ^ {8{crc_bad}} : wdata;
   wire last = (cnt == 6'd0);
   wire [7:0] rx_n = {rx[6:0], miso_r};
   initial begin busy = 0; cs = 0; fast = 0; x2 = 0; auto_on = 0; spi_sck = 0; spi_mosi = 1; rdata = 8'hFF; rx = 0; sh = 0; cnt = 0; hp = 0; end
   always @(posedge clk) begin
     if (rst) begin
-      busy <= 0; cs <= 0; fast <= 0; x2 <= 0; auto_on <= 0; spi_sck <= 0; spi_mosi <= 1;
+      busy <= 0; cs <= 0; fast <= 0; x2 <= 0; auto_on <= 0; spi_sck <= 0; spi_mosi <= 1; crc_out <= 0; crc_bad <= 0;
     end else if (!busy) begin
-      if (ctl_wr) begin cs <= wdata[0]; fast <= wdata[1]; x2 <= wdata[2]; auto_on <= wdata[3]; end
+      if (ctl_wr) begin cs <= wdata[0]; fast <= wdata[1]; x2 <= wdata[2]; auto_on <= wdata[3]; crc_out <= wdata[5]; crc_bad <= wdata[6]; if (wdata[4]) crc <= 16'd0; end
+      if (data_wr) crc <= crc_out ? {crc[7:0], 8'd0} : crc_n;
       if (data_wr || go_auto) begin
         sh <= send; spi_mosi <= send[7]; busy <= 1; cnt <= half; hp <= 0;
       end
