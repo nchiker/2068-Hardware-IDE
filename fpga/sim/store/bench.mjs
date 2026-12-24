@@ -1,0 +1,90 @@
+// Ours (storage S0), MIT. The JS bench (fpga/STORAGE_BRIEF.md 13 S0): the real storage program on core/z80.js, in the hidden map of section 7, against a model
+// of the ports of section 9 (the bits are fpga/store/ports.inc's). It imports nothing under fpga/rtl. A visit is the hardware's: the replaced fetch is a
+// JP to the entry, the program runs in the hidden map, writes EXIT and jumps to 0, where the hardware puts the replaced address.
+// The registers of section 4 (what a 2068 program sees) are not modelled here yet (S4).
+"use strict";
+import { createZ80 } from '../../../core/z80.js';
+
+export const CAUSE = { cmd: 1, used: 2, tick: 4, look: 8, bad: 16, reg: 32, cold: 64, fresh: 128 };
+export const STATE = { open: 1, write: 2, last: 4, err: 8, fill: 16, cnt8: 32, xorClr: 128 };
+export const P = { spiData: 0xC1, spiCtl: 0xC3, cause: 0xD1, byte: 0xD3, count: 0xD5, state: 0xD7, buf: 0xD9, ptrLo: 0xDB, ptrHi: 0xDD, frame: 0xDF, sel: 0xE1 };
+
+// card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 4x.
+export function createStoreBench({ prog, card = null, spiT = 8, maxT = 1e6 } = {}) {
+  const hidden = new Uint8Array(0x10000);
+  hidden.set(prog, 0);
+  const s = {
+    hidden, buf: new Uint8Array(0x800), ptr: 0, cause: 0, flags: 0, handle: 0, sel: 0, window: 0, frames: 0,
+    handles: Array.from({ length: 8 }, () => ({ count: 0, state: 0, xor: 0 })), byte: 0,
+    T: 0, spiBusyUntil: 0, spiCtl: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
+  };
+  const windowPages = new Map();
+  const win = () => { let w = windowPages.get(s.window); if (!w) { w = new Uint8Array(0x2000); windowPages.set(s.window, w); } return w; };
+  const spiStart = (b) => { s.rx = card ? card.exchange(b) : 0xFF; s.spiBusyUntil = s.T + spiT * ((s.spiCtl & 2) ? 1 : 18) / ((s.spiCtl & 4) ? 2 : 1); };
+  const bus = {
+    fetch(a) { s.T += 4; return hidden[a]; },
+    read(a) { s.T += 3; return a >= 0xE000 ? win()[a - 0xE000] : hidden[a]; },
+    write(a, v) {
+      s.T += 3;
+      if (a < 0x8000) throw new Error('the storage program wrote its own code at ' + a.toString(16));
+      if (a >= 0xE000) win()[a - 0xE000] = v; else hidden[a] = v;
+    },
+    idle(a, n) { s.T += n; },
+    ack() { throw new Error('an interrupt in a visit'); },
+    in(port) {
+      s.T += 4; const lo = port & 255, h = s.handles[s.handle];
+      switch (lo) {
+        case P.spiData: { if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil; const v = s.rx; if (s.spiCtl & 8) spiStart(0xFF); return v; }
+        case P.spiCtl: return (s.T < s.spiBusyUntil ? 0x80 : 0) | (s.spiCtl & 0x0F);
+        case P.cause: { const v = s.cause; s.cause = 0; return v; }
+        case P.byte: return s.byte;
+        case P.count: return h.count & 255;
+        case P.state: return (h.state & 0x1F) | ((h.count >> 8) ? STATE.cnt8 : 0);
+        case P.buf: { const v = s.buf[s.ptr]; s.ptr = (s.ptr + 1) & 0x7FF; return v; }
+        case P.frame: return s.frames & 255;
+        case P.sel: return s.sel;
+        default: throw new Error('IN from port ' + port.toString(16) + ' in a visit');
+      }
+    },
+    out(port, v) {
+      s.T += 4; const lo = port & 255, h = s.handles[s.handle];
+      switch (lo) {
+        case P.spiData: if (s.T < s.spiBusyUntil) throw new Error('SPI data written while busy'); spiStart(v); break;
+        case P.spiCtl: if (card && (v & 1) !== (s.spiCtl & 1)) card.select(!!(v & 1)); s.spiCtl = v; break;
+        case P.cause: s.flags = v; break;
+        case P.byte: s.handle = v & 7; break;
+        case P.count: h.count = (h.count & 0x100) | v; break;
+        case P.state: h.state = v & 0x1F; h.count = (h.count & 0xFF) | ((v & STATE.cnt8) ? 0x100 : 0); if (v & STATE.xorClr) h.xor = 0; break;
+        case P.buf: s.buf[s.ptr] = v; s.ptr = (s.ptr + 1) & 0x7FF; break;
+        case P.ptrLo: s.ptr = (s.ptr & 0x700) | v; break;
+        case P.ptrHi: s.ptr = (s.ptr & 0xFF) | ((v & 7) << 8); break;
+        case P.frame: s.window = v; break;
+        case P.sel: s.exited = true; break;
+        default: throw new Error('OUT to port ' + port.toString(16) + ' in a visit');
+      }
+    },
+  };
+  const cpu = createZ80(bus);
+  s.cpu = cpu;
+
+  // One visit on the program's registers ('regs', fields of cpu.state); regs.pc is the replaced instruction. causes: CAUSE bits added. Returns its T-states.
+  s.visit = (regs, causes = 0) => {
+    const st = cpu.state;
+    Object.assign(st, regs);
+    s.ret = st.pc; s.cause |= causes; s.exited = false; s.visits++;
+    st.r = (st.r & 0x80) | ((st.r + 1) & 0x7F);                  // the replaced fetch (a JP)
+    st.pc = 0x0010;
+    const t0 = s.T;
+    for (;;) {
+      if (s.T - t0 > maxT) throw new Error('the visit did not end in ' + maxT + ' T');
+      if (s.exited && hidden[st.pc] === 0xC3) {                  // the return: JP with the replaced address in place of its operand
+        st.r = (st.r & 0x80) | ((st.r + 1) & 0x7F); s.T += 10; st.pc = s.ret; break;
+      }
+      cpu.step();
+    }
+    s.maxVisitT = Math.max(s.maxVisitT, s.T - t0);
+    Object.assign(regs, st);
+    return s.T - t0;
+  };
+  return s;
+}
