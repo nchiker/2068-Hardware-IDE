@@ -17,6 +17,7 @@ C_BAD    equ $10            ;   a $C7 that was not allowed
 C_REG    equ $20            ;   $CD written, or $C4 while some handle has an error of its own
 C_COLD   equ $40            ;   first access after a reset
 C_FRESH  equ $80            ;   first access after NEW
+                            ; C_BAD with C_REG: the refused $C7 was a write (C_BAD alone: a read). C_REG with C_LOOK: $CD was written.
 P_FLAGS  equ $D1            ; write: the flags the registers show
 F_RUN    equ $01            ;   a command runs
 F_WORK   equ $02            ;   work is left (one visit a frame)
@@ -42,7 +43,7 @@ P_BUF    equ $D9            ; read/write: the byte at the buffer pointer; the po
 P_PTRL   equ $DB            ; write: buffer pointer, low
 P_PTRH   equ $DD            ; write: buffer pointer, high. Buffers: handle h at h*$100 (0-3); register page at $400; network buffers $500-$6FF
 P_FRAME  equ $DF            ; read: frame count, 8 bits
-P_WINDOW equ $DF            ; write: the page shown at $E000-$FFFF
+P_WINDOW equ $DF            ; write: the page shown at $E000-$FFFF (not built until S9: the window is page $FF)
 P_SEL    equ $E1            ; read: the program's chosen handle ($C4)
 P_EXIT   equ $E1            ; write: end of the visit (the next JP 0 returns)
 

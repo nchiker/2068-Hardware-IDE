@@ -389,7 +389,7 @@ if (part === 'load') {
     const f88 = L.frame88([1, 2, 3]);
     return ['Q', ...send(0, f1[0]), ...send(0, bad), 'Q', ...send(0, f1[1]), 'Q',
       ...image(1, big), 'Q',
-      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(4, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
+      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(8, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
       ...start({ home: true, exrom: false, banks: 0, name: 'GOOD' }), 'I 40000', 'Q', ...send(0, f88), 'Q', ...send(0, L.frame89(0, 0, 'LATE')), 'Q', 'R 0 4',
       // F8 M1: an 89 whose name has $61 (a: printable, outside $20-$5F) is stored as sent (fpga-load.mjs refuses such a name, so the frame is built here)
       ...send(0, L.frame87(1)), ...send(0, (() => { const d = [1, 0, 0x41, 0x61, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]; return [0x57, 0xAB, 0x89, d.length, ...d, L.sumOf(d)]; })()), 'I 40000', 'Q'];
@@ -401,12 +401,12 @@ if (part === 'load') {
       c(q[2].ierr === 1 && q[2].len === 255 && q[2].sum === sum16(LV2[0].subarray(0, 255)), 'the resend: LEN ' + q[2].len + ' SUM ' + q[2].sum + ' IERR ' + q[2].ierr);
       c(q[3].len === 16384 && q[3].ierr === 1 && q[3].sum === sum16(LV2[0]), '16,385 bytes to HOME: LEN ' + q[3].len + ' IERR ' + q[3].ierr + ' (want 16384 and 1; an 87 clears the counter, IERR too)');
       c(q[4].ierr === 2 && q[4].st === 2 && q[4].banks === 0, 'an 89 with b = 249: IERR ' + q[4].ierr + ' state ' + q[4].st + ' banks ' + q[4].banks);
-      c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 4: IERR ' + q[5].ierr + ' state ' + q[5].st);
+      c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 8: IERR ' + q[5].ierr + ' state ' + q[5].st);
       c(q[6].ierr === 4 && q[6].st === 2, 'an 89 with n = 9: IERR ' + q[6].ierr + ' state ' + q[6].st);
       c(q[7].st === 1 && q[7].name === 'GOOD____' && q[7].ierr === 4, 'a good start after the refusals: ' + JSON.stringify(q[7]));
       c(q[8].ierr === 5 && q[9].ierr === 6 && q[9].st === 1 && q[9].name === 'GOOD____' && q[9].len === q[7].len && q[9].writes === q[7].writes, 'frames 88 and 89 outside HOLD: IERR ' + q[8].ierr + ' and ' + q[9].ierr + ' (want 5, 6), state ' + q[9].st + ' name ' + q[9].name + ', writes ' + q[7].writes + ' -> ' + q[9].writes);
       c(q[10].st === 1 && q[10].name === 'Aa______' && q[10].ierr === 0, 'an 89 with a $61 name byte (F8 M1): ' + JSON.stringify(q[10]));
-      if (ok) console.log('3: a bad sum counts IERR and not TAPE ERR (LEN unchanged, the resend makes it right); 16,385 bytes to HOME: LEN 16384, IERR + 1; an 89 with b 249, with m 4 and with n 9, then frames 88 and 89 outside HOLD: each refused, IERR + 1, state unchanged');
+      if (ok) console.log('3: a bad sum counts IERR and not TAPE ERR (LEN unchanged, the resend makes it right); 16,385 bytes to HOME: LEN 16384, IERR + 1; an 89 with b 249, with m 8 and with n 9, then frames 88 and 89 outside HOLD: each refused, IERR + 1, state unchanged');
     } }
   // 4. 8B from RUN and from HOLD; the same on pin 71; P71 and E71
   { const lines = [...send(0, L.frame87(1)), 'Q', ...send(0, L.frame8B()), 'I 40000', 'Q',                                        // from HOLD

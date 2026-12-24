@@ -15,7 +15,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   input spd_ev, input [1:0] spd_v,                         // F10 (F-101): developer frame 8C s: the ceiling becomes s (the machine's setting follows in ts_speed)
   output [1:0] ceil,                                       // F10: the speed ceiling code 0 (1x), 1, 2, 3 (8x); a code above TOP gives TOP (the board builds with TOP 3 since W3)
   input menu_ev,                                           // S1 held 2 s, or developer frame 8B: open the latch, menu_asked 1, a 1 ms reset
-  input sel_ev, input [1:0] sel_t,                         // frame 87: image select (t 1 HOME, 2 EXROM, 3 BANKS), enters HOLD
+  input sel_ev, input [2:0] sel_t,                         // frame 87: image select (t 1 HOME, 2 EXROM, 3 BANKS, 4 the storage program; img_t reads 0 for it), enters HOLD
   input img_valid, input [7:0] img_byte, input [1:0] img_dst, input img_first, output img_ready,      // the bytes of frames 88 (dst 1) and 89 (dst 2)
   input ibad,                                              // a bad sum of an 88 or 89 frame (or an 89 whose n is not 10): counted in img_err
   output [1:0] st, output boot_open, output home_sd, output ex_sd, output [7:0] banks, output [63:0] name, output [1:0] src, output menu_asked,
@@ -23,12 +23,14 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   output gw_on,                                            // F8 (F-74): RUN with command banks loaded: the gateway exists (a function of registers, constant between hand-overs)
   output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
-  output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso
+  output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso,
+  // storage S2: in a visit of the storage program (vis) the SPI master answers at $C1/$C3 (the other boot ports stay boot only); io_rd_take starts the next byte with auto-read; stor: the storage program is loaded ($C7 bit 4, or bit 2 of the serial start frame's map byte)
+  input vis, input io_rd_take, output stor
 );
   localparam [1:0] S_BOOT = 2'd0, S_RUN = 2'd1, S_HOLD = 2'd2;
   localparam [1:0] SRC_BRAM = 2'd0, SRC_SD = 2'd1, SRC_SERIAL = 2'd2;
   reg [1:0] cl_r = 2'd0;                                  // F10: the ceiling; never reset by mrst, 0 at power-on and at the menu
-  reg [1:0] stq; reg hs, es, ma; reg [7:0] bk; reg [63:0] nm; reg [1:0] sr;
+  reg [1:0] stq; reg hs, es, ma; reg sl = 1'b0; assign stor = sl; reg [7:0] bk; reg [63:0] nm; reg [1:0] sr;
   reg [23:0] wa; reg [1:0] it; reg [20:0] il; reg [15:0] is; reg [7:0] ie; reg [14:0] pc;
   initial begin
     stq = BOOT0 ? S_BOOT : S_RUN; hs = 1'b0; es = 1'b0; bk = 8'd0; sr = SRC_BRAM; ma = 1'b0;
@@ -49,18 +51,25 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
 `endif
   wire bp = en && io_addr[7:4] == 4'hC && io_addr[0];
   wire w = io_wr && bp;
-  wire w_c1 = w && io_addr[3:1] == 3'd0, w_c3 = w && io_addr[3:1] == 3'd1, w_c5 = w && io_addr[3:1] == 3'd2, w_c7 = w && io_addr[3:1] == 3'd3,
+`ifdef PLANT_ST_C5
+  wire vp = vis && io_addr[7:4] == 4'hC && io_addr[0];                                  // planted fault (bench only): every boot port is open in a visit
+`else
+  wire vp = vis && (io_addr == 8'hC1 || io_addr == 8'hC3);
+`endif
+  wire wv = io_wr && vp;
+  wire w_c1 = (w || wv) && io_addr[3:1] == 3'd0, w_c3 = (w || wv) && io_addr[3:1] == 3'd1, w_c5 = w && io_addr[3:1] == 3'd2, w_c7 = w && io_addr[3:1] == 3'd3,
        w_c9 = w && io_addr[3:1] == 3'd4, w_cb = w && io_addr[3:1] == 3'd5, w_cd = w && io_addr[3:1] == 3'd6, w_cf = w && io_addr[3:1] == 3'd7;
-  assign xio_sel = bp && io_addr[3:1] <= 3'd4;               // $C1 $C3 $C5 $C7 $C9 are claimed; $CB-$CF read $FF as the stock machine's odd ports do
-  wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast;
-  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 5'b0, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {7'b0, ma} : FIT1;
-  ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
+  assign xio_sel = (bp || vp) && io_addr[3:1] <= 3'd4;               // $C1 $C3 $C5 $C7 $C9 are claimed; $CB-$CF read $FF as the stock machine's odd ports do
+  wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast, spi_x2, spi_auto;
+  wire spi_next = io_rd_take && (bp || vp) && io_addr[3:1] == 3'd0;
+  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {7'b0, ma} : FIT1;
+  ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
   // ---- the bank-2 writer: the CPU write path of the SDRAM port, one strobe a $CF write
   // the serial route's byte (frame 88): taken when img_ready; written at wa when HOLD and not past the image's end
   reg inc, refused, first_b; reg [3:0] ix;
-  reg [2:0] hg = 3'd0; reg rf = 1'b0, ok89 = 1'b0; reg [3:0] si = 4'd0; reg [1:0] tm = 2'd0; reg [7:0] bq = 8'd0;
+  reg [2:0] hg = 3'd0; reg rf = 1'b0, ok89 = 1'b0; reg [3:0] si = 4'd0; reg [2:0] tm = 3'd0; reg [7:0] bq = 8'd0;
   assign img_ready = (hg == 3'd0);
   wire take = LOADER_SERIAL != 0 && img_valid && img_ready;          // LOADER_SERIAL 0 (the release build): no image over the serial pin
 `ifdef PLANT_NOHOLD
@@ -68,14 +77,14 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
 `else
   wire in_hold = LOADER != 0 && stq == S_HOLD;
 `endif
-  wire past = (it == 2'd1 && wa[14]) || (it == 2'd2 && wa[14] && wa[13]) || (it == 2'd3 && wa[21]);
+  wire past = (it == 2'd1 && wa[14]) || (it == 2'd2 && wa[14] && wa[13]) || (it == 2'd3 && wa[21]) || (it == 2'd0 && wa[21]);       // it 0 with HOLD: t = 4, the storage program at $1F8000
   wire ser_wr = take && img_dst == 2'd1 && in_hold && !past;
   assign w2_wr = w_cf || ser_wr; assign w2_addr = wa[20:0]; assign w2_data = ser_wr ? img_byte : io_wdata;
 
   wire hand = w_c5 && io_wdata == 8'hA5, clr = w_c5 && io_wdata == 8'hC0, spd_b = w_c5 && io_wdata[7:2] == 6'b101100;       // $B0-$B3
   always @(posedge clk) begin
     if (pc != 15'd0) pc <= pc - 15'd1;
-    if (w_c7) begin hs <= io_wdata[0]; es <= io_wdata[1]; end
+    if (w_c7) begin hs <= io_wdata[0]; es <= io_wdata[1]; sl <= io_wdata[4]; end
     if (w_c9) bk <= io_wdata;
     if (w_cb) nm <= {nm[55:0], io_wdata};
     if (w_cd) wa <= {wa[15:0], io_wdata};
@@ -99,7 +108,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
     begin
       inc = LOADER_SERIAL != 0 && ibad; refused = 1'b0; first_b = img_first; ix = img_first ? 4'd0 : si;
       if (LOADER_SERIAL != 0 && sel_ev) begin
-        if (LOADER != 0) begin stq <= S_HOLD; it <= sel_t; wa <= (sel_t == 2'd1) ? 24'h000000 : (sel_t == 2'd2) ? 24'h004000 : 24'h010000; il <= 21'd0; is <= 16'd0; ie <= 8'd0; inc = 1'b0; end
+        if (LOADER != 0) begin stq <= S_HOLD; it <= sel_t[1:0]; wa <= (sel_t == 3'd1) ? 24'h000000 : (sel_t == 3'd2) ? 24'h004000 : (sel_t == 3'd4) ? 24'h1F8000 : 24'h010000; il <= 21'd0; is <= 16'd0; ie <= 8'd0; inc = 1'b0; end
         else inc = 1'b1;
       end
       if (take) begin
@@ -114,9 +123,9 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
         end else begin                                         // frame 89: m, b, the 8 name bytes
           si <= ix + 4'd1;
           case (ix)
-            4'd0: begin ok89 <= in_hold && img_byte[7:2] == 6'd0; tm <= img_byte[1:0]; if (!(in_hold && img_byte[7:2] == 6'd0)) inc = 1'b1; end
+            4'd0: begin ok89 <= in_hold && img_byte[7:3] == 5'd0; tm <= img_byte[2:0]; if (!(in_hold && img_byte[7:3] == 5'd0)) inc = 1'b1; end
             4'd1: if (ok89) begin if (img_byte <= 8'd248) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
-            4'd9: if (ok89) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; ma <= 1'b0; pc <= PULSE; end
+            4'd9: if (ok89) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; sl <= tm[2]; ma <= 1'b0; pc <= PULSE; end
             default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) nm <= {nm[55:0], img_byte};      // F8 M1: a name byte is stored as sent (the frame's sum guards it)
           endcase
         end
@@ -124,7 +133,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
       if (inc && ie != 8'hFF) ie <= ie + 8'd1;
     end
     if (menu_ev && LOADER != 0) begin                          // from any state: the power-on values, menu_asked 1, a 1 ms reset
-      stq <= S_BOOT; hs <= 1'b0; es <= 1'b0; bk <= 8'd0; nm <= 64'h2020202020202020; sr <= SRC_BRAM; ma <= 1'b1; cl_r <= 2'd0;
+      stq <= S_BOOT; sl <= 1'b0; hs <= 1'b0; es <= 1'b0; bk <= 8'd0; nm <= 64'h2020202020202020; sr <= SRC_BRAM; ma <= 1'b1; cl_r <= 2'd0;
       wa <= 24'd0; it <= 2'd0; il <= 21'd0; is <= 16'd0; ie <= 8'd0; pc <= PULSE;
     end
   end

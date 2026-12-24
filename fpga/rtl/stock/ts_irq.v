@@ -11,6 +11,7 @@ module ts_irq (
   input  [2:0] ph, input [7:0] lt, input [8:0] line,
   input  ff6, input intack_n, input ack_take,       // ack_take: the tick before the clock enable that ends a T-state (c_take): the acknowledge drops the request there, so the row of the CE tick has it down (JS: the request ends at the acknowledge's first T-state, 1x: tick t0 + 7)
   input  pause, input straddle_clr,                // F9 (F-83): pause: a DMA go's stall window (JS: those ticks do not count toward the request's 256); straddle_clr: the first opcode fetch of an instruction. Tie 0: stock
+  input  vpause,                                   // storage S2 (STORAGE_BRIEF 3.3, R4): a visit of the storage program runs: the request's count stands still whatever straddle is. Tie 0: stock
   output int_n
 `ifdef TRACE_BENCH
   , input pl_en, input pl_req                   // bench only: a snapshot starts with the request as the JS machine holds it
@@ -25,9 +26,13 @@ module ts_irq (
 `endif
   wire set_point   = (ph == 3'd6) && (lt == 8'd223) && (line == 9'd261);
 `ifdef PLANT_SPD_IRQEND
-  wire skip = pause && straddle;                       // planted fault (bench only): a paused tick end - 1 (cnt 0) is not counted either
+  wire skip = (pause && straddle) || (vpause && cnt != 8'd0);                       // planted fault (bench only): a paused tick end - 1 (cnt 0) is not counted either
 `else
-  wire skip = pause && straddle && cnt != 8'd0;     // a tick of the JS stall of the instruction in which the request rose (never tick end - 1: cnt is 0 only there)
+`ifdef PLANT_ST_STRADDLE
+  wire skip = (pause || vpause) && straddle && cnt != 8'd0;   // planted fault (bench only): straddle used in a visit
+`else
+  wire skip = ((pause && straddle) || vpause) && cnt != 8'd0;     // a tick of the JS stall of the instruction in which the request rose (never tick end - 1: cnt is 0 only there), or a tick of a visit
+`endif
 `endif
   always @(posedge clk) begin
     if (rst) begin req <= 1'b0; cnt <= 8'd0; straddle <= 1'b0; end

@@ -1,9 +1,11 @@
 // Ours (F7 part 4), MIT. Loads ROM images into the board's bank 2 over the key stream (pin 70, brief 2.6), with the machine held in reset, and starts them.
-//   node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port /dev/ttyUSB1] [--no-resend]
+//   node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--storage F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port /dev/ttyUSB1] [--no-resend]
+//   --storage F: the storage program (out/fpga/store/STORAGE.BIN) to its place in bank 2, and the start frame says it is loaded (map bit 2). The release build takes no serial load. It goes with a ROM set that has command
+//     banks, in the same run (--banks or --leapnext-build): the * commands are in them.
 //   --speed S: a ROM sent over USB starts with the speed ceiling at 1x, so SPEED 4 would do nothing; S (1, 2, 4 or 8) is sent after the start frame as the developer frame 57 AB 8C s (s = 0, 1, 2, 3; the board clamps it to its own
 //   top). The default is 4 with --leapnext-build and nothing is sent otherwise.
-//   Frames: 87 t (select HOME 1, EXROM 2, BANKS 3: the machine is held, the image counter cleared), 88 n d1..dn sum (up to 255 bytes, written in order), then 89 10 m b c1..c8 sum (start: m bit 0 HOME and bit 1 EXROM
-//   come from bank 2, b the banks, the name of 8 characters $20-$5F, upper-cased and padded with spaces). After each image the tool reads the report's IMG line (LEN and SUM) and, if they differ from the file, sends that image once more.
+//   Frames: 87 t (select HOME 1, EXROM 2, BANKS 3, the storage program 4: the machine is held, the image counter cleared), 88 n d1..dn sum (up to 255 bytes, written in order), then 89 10 m b c1..c8 sum (start: m bit 0 HOME and bit 1 EXROM
+//   come from bank 2, bit 2 the storage program is loaded, b the banks, the name of 8 characters $20-$5F, upper-cased and padded with spaces). After each image the tool reads the report's IMG line (LEN and SUM) and, if they differ from the file, sends that image once more.
 //   --leapnext-build [DIR]: the three files leapnext-0.rom, leapnext-1.rom, leapnext-banks.bin of DIR (default roms/) as HOME, EXROM and BANKS, name LEAPNEXT, banks 7.
 //   --gap: milliseconds after a frame's transmission time before the next (default 4: the frame is delivered and written within about 0.3 ms of its last byte; this is a margin).
 //   HOME is at most 16,384 bytes, EXROM 8,192, BANKS 0x10000 to 0x200000 (2,031,616 less 0x10000 = 1,966,080); the logic drops a byte past the end and counts it in IERR.
@@ -13,7 +15,7 @@ import { readFileSync, existsSync, createReadStream, openSync, writeSync, closeS
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1F0000 };
+export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, T_STORE = 4, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1F0000, 4: 0x8000 };
 export const sumOf = (a) => { let s = 0; for (const b of a) s = (s + b) & 255; return s; };
 export const sum16 = (a) => { let s = 0; for (const b of a) s = (s + b) & 0xFFFF; return s; };
 export const frame87 = (t) => [0x57, 0xAB, 0x87, t];
@@ -32,7 +34,7 @@ export function frame89(m, banks, name, force = false) {
   if (!force && (banks < 0 || banks > 248)) throw new Error('banks 0-248');
   const d = [m, banks, ...nameBytes(name)]; return [0x57, 0xAB, 0x89, d.length, ...d, sumOf(d)];
 }
-export const startFrame = ({ home, exrom, banks = 0, name }) => frame89((home ? 1 : 0) | (exrom ? 2 : 0), banks, name);
+export const startFrame = ({ home, exrom, storage = false, banks = 0, name }) => frame89((home ? 1 : 0) | (exrom ? 2 : 0) | (storage ? 4 : 0), banks, name);
 export function imageFrames(t, data, chunk = 255, force = false) {
   if (!force && data.length > MAXLEN[t]) throw new Error('image type ' + t + ' of ' + data.length + ' bytes is over ' + MAXLEN[t]);
   const out = [frame87(t)]; for (let o = 0; o < data.length; o += chunk) out.push(frame88([...data.subarray(o, Math.min(o + chunk, data.length))])); return out;
@@ -45,12 +47,13 @@ async function main() {
   const args = process.argv.slice(2); const opt = (n, d) => { const i = args.indexOf(n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; }; const flag = (n) => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
   const ROOT = fileURLToPath(new URL('..', import.meta.url));
   let ln = args.indexOf('--leapnext-build'), lnDir = null; if (ln >= 0) { args.splice(ln, 1); lnDir = ROOT + 'roms/'; if (args[ln] && !args[ln].startsWith('--')) lnDir = args.splice(ln, 1)[0].replace(/\/?$/, '/'); }
-  const port = opt('--port', '/dev/ttyUSB1'), gap = Number(opt('--gap', 4)); let home = opt('--home', null), exrom = opt('--exrom', null), banksF = opt('--banks', null), name = opt('--name', null);
+  const port = opt('--port', '/dev/ttyUSB1'), gap = Number(opt('--gap', 4)); let home = opt('--home', null), exrom = opt('--exrom', null), banksF = opt('--banks', null), storeF = opt('--storage', null), name = opt('--name', null);
   const nostart = flag('--no-start'), noresend = flag('--no-resend'), speed = speedOf(opt('--speed', null), !!lnDir);
   if (speed !== null && !SPEEDS.includes(speed)) { console.log('--speed must be 1, 2, 4 or 8'); process.exit(2); }
   if (lnDir) { home ??= lnDir + 'leapnext-0.rom'; exrom ??= lnDir + 'leapnext-1.rom'; banksF ??= lnDir + 'leapnext-banks.bin'; name ??= 'LEAPNEXT'; }
-  if (!home && !exrom && !banksF) { console.log('usage: node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port P] [--no-resend]'); process.exit(2); }
-  const files = [[T_HOME, home], [T_EXROM, exrom], [T_BANKS, banksF]].filter((x) => x[1]).map(([t, f]) => { if (!existsSync(f)) { console.log('no such file: ' + f); process.exit(1); } return { t, f, data: readFileSync(f) }; });
+  if (storeF && !banksF) { console.log('--storage goes with a ROM set that has command banks (--banks or --leapnext-build)'); process.exit(2); }
+  if (!home && !exrom && !banksF) { console.log('usage: node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--storage F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port P] [--no-resend]'); process.exit(2); }
+  const files = [[T_HOME, home], [T_EXROM, exrom], [T_BANKS, banksF], [T_STORE, storeF]].filter((x) => x[1]).map(([t, f]) => { if (!existsSync(f)) { console.log('no such file: ' + f); process.exit(1); } return { t, f, data: readFileSync(f) }; });
   for (const x of files) if (x.data.length > MAXLEN[x.t]) { console.log(x.f + ': ' + x.data.length + ' bytes is over the ' + MAXLEN[x.t] + ' of its place'); process.exit(1); }
   const bankCount = banksF ? Math.min(248, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
   const stt = spawnSync('stty', ['-F', port, '115200', 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']);
@@ -78,8 +81,8 @@ async function main() {
   }
   if (failed) await finish(1, 'FAILED: an image in bank 2 does not match its file; the machine is still held');
   if (!nostart) {
-    const f = startFrame({ home: !!home, exrom: !!exrom, banks: bankCount, name: name ?? 'CUSTOM' }); send(f); await sleep(Math.ceil(frameMs(f)) + gap);
-    console.log('started: ' + (name ?? 'CUSTOM') + ' (HOME ' + (home ? 'from bank 2' : 'BRAM') + ', EXROM ' + (exrom ? 'from bank 2' : 'BRAM') + ', banks ' + bankCount + ')');
+    const f = startFrame({ home: !!home, exrom: !!exrom, storage: !!storeF, banks: bankCount, name: name ?? 'CUSTOM' }); send(f); await sleep(Math.ceil(frameMs(f)) + gap);
+    console.log('started: ' + (name ?? 'CUSTOM') + ' (HOME ' + (home ? 'from bank 2' : 'BRAM') + ', EXROM ' + (exrom ? 'from bank 2' : 'BRAM') + ', banks ' + bankCount + (storeF ? ', storage program loaded' : '') + ')');
     if (speed !== null) { await sleep(50); send(frame8C(speed)); await sleep(50); console.log('speed ceiling: ' + speed + 'x asked for (developer frame 8C ' + frame8C(speed)[3] + '; a board with a lower top clamps it)'); }       // after the start's 1 ms reset
     await finish(0);
   }

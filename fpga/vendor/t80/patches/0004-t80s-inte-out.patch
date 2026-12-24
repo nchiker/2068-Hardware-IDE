@@ -1,0 +1,17 @@
+--- a/T80s.vhd
++++ b/T80s.vhd
+@@ -96,6 +96,7 @@
+ 		BUSAK_n : out std_logic;
+ 		Cyc1_o  : out std_logic_vector(1 downto 0);  -- the cycle kind in T1 (F10): 11 opcode fetch, 01 memory read, 10 memory write, 00 anything else (valid while T1_o)
+ 		T1_o    : out std_logic;  -- TState = 1
++		IntE_o  : out std_logic;  -- the interrupt enable (IFF1), for the storage part's frame tick (fpga/STORAGE_BRIEF.md 3.5)
+ 		OUT0    : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
+ 		A       : out std_logic_vector(15 downto 0);
+ 		DI      : in std_logic_vector(7 downto 0);
+@@ -150,6 +151,7 @@
+ 		MC => MCycle,
+ 		TS => TState,
+ 		OUT0 => OUT0,
++		IntE => IntE_o,
+ 		IntCycle_n => IntCycle_n
+ 	);

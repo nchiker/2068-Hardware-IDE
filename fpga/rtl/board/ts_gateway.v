@@ -4,6 +4,8 @@ module ts_gateway #(parameter SCLD2 = 0) (
   // connected stage C4: the SCLD 2 register path (ts_gw) and the movers' busy flag (F-154)
   input  io_wr_start, output sc_req, output sc_we, output [5:0] sc_reg, output [7:0] sc_wd, input sc_ack, input [7:0] sc_rdata, output sc_wait, output mv_busy, output mv_left, input sc_m4,
   input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
+  // storage S2: passed to ts_gw ($04 bit 7 and the store's block RAM)
+  input  stor, input st_rsel, input [10:0] st_ra, input st_we_x, input [10:0] st_wa, input [7:0] st_wd, output [7:0] st_q, output st_busy,
   // from ts_machine
   input  [15:0] a, input [7:0] f4, input ff7, input fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
@@ -19,7 +21,7 @@ module ts_gateway #(parameter SCLD2 = 0) (
 );
   wire enter_ev, enter_b3, leave_err, stale_ev, hide_eff, cmd_on, in_door, s0_nz, s0_is1; wire [3:0] enter_which; wire [7:0] cmd_eff, cmd_o;
   wire [7:0] dma_q; wire dma_hit;
-  ts_gw #(.SCLD2(SCLD2)) u_gw (.io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .fast8(eff == 2'd3), .clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .spd_base(spd_base), .ceil(ceil), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .dma_q(dma_q), .dma_hit(dma_hit), .gw_sel(gw_sel), .gw_q(gw_q),
+  ts_gw #(.SCLD2(SCLD2)) u_gw (.stor(stor), .st_rsel(st_rsel), .st_ra(st_ra), .st_we_x(st_we_x), .st_wa(st_wa), .st_wd(st_wd), .st_q(st_q), .st_busy(st_busy), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .fast8(eff == 2'd3), .clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .spd_base(spd_base), .ceil(ceil), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .dma_q(dma_q), .dma_hit(dma_hit), .gw_sel(gw_sel), .gw_q(gw_q),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
     .ov_on(ov_on), .ov_open(ov_open), .cmd_eff(cmd_eff), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .cmd_o(cmd_o), .door_o(r_door), .sel_o(sel_o));
   // F9 part 2: the DMA's front

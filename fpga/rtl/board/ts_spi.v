@@ -1,9 +1,10 @@
 // Ours (F7 part 1), MIT. SPI-mode SD master, F7_BRIEF.md 2.3 (F-61). Mode 0 (SCK idles low, MOSI changes on falling edges, MISO taken on rising edges), MSB first, 8 bits a transfer, all in clk_mach.
 // Half period 2 clocks when fast (SCK 7.056 MHz), 36 clocks when slow (392 kHz): a transfer is 32 or 576 clocks, BUSY high from the write's clock to the end.
-// Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
+// Storage S2: bit 2 X2 (with FAST: half period 1 clock, SCK 14.112 MHz; not tried on a card) and bit 3 AUTO (auto_next, a data byte has been read: a transfer of $FF starts, so the next byte is on its way).
+// Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST, 2 X2, 3 AUTO; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
 module ts_spi (
   input clk, input rst,
-  input data_wr, input ctl_wr, input [7:0] wdata,
+  input data_wr, input ctl_wr, input [7:0] wdata, input auto_next, output reg x2, output reg auto_on,
   output reg [7:0] rdata, output reg busy, output reg cs, output reg fast,
   output reg spi_sck, output reg spi_mosi, output spi_cs_n, input spi_miso
 );
@@ -13,17 +14,19 @@ module ts_spi (
   reg [7:0] sh, rx;
   reg [5:0] cnt;                               // clocks left in the half period
   reg [3:0] hp;                                // half period 0-15 (even: SCK low, odd: SCK high)
-  wire [5:0] half = fast ? 6'd1 : 6'd35;       // HALF - 1
+  wire [5:0] half = fast ? (x2 ? 6'd0 : 6'd1) : 6'd35;       // HALF - 1
+  wire go_auto = auto_next && auto_on;
+  wire [7:0] send = data_wr ? wdata : 8'hFF;
   wire last = (cnt == 6'd0);
   wire [7:0] rx_n = {rx[6:0], miso_r};
-  initial begin busy = 0; cs = 0; fast = 0; spi_sck = 0; spi_mosi = 1; rdata = 8'hFF; rx = 0; sh = 0; cnt = 0; hp = 0; end
+  initial begin busy = 0; cs = 0; fast = 0; x2 = 0; auto_on = 0; spi_sck = 0; spi_mosi = 1; rdata = 8'hFF; rx = 0; sh = 0; cnt = 0; hp = 0; end
   always @(posedge clk) begin
     if (rst) begin
-      busy <= 0; cs <= 0; fast <= 0; spi_sck <= 0; spi_mosi <= 1;
+      busy <= 0; cs <= 0; fast <= 0; x2 <= 0; auto_on <= 0; spi_sck <= 0; spi_mosi <= 1;
     end else if (!busy) begin
-      if (ctl_wr) begin cs <= wdata[0]; fast <= wdata[1]; end
-      if (data_wr) begin
-        sh <= wdata; spi_mosi <= wdata[7]; busy <= 1; cnt <= half; hp <= 0;
+      if (ctl_wr) begin cs <= wdata[0]; fast <= wdata[1]; x2 <= wdata[2]; auto_on <= wdata[3]; end
+      if (data_wr || go_auto) begin
+        sh <= send; spi_mosi <= send[7]; busy <= 1; cnt <= half; hp <= 0;
       end
     end else if (!last) begin
       cnt <= cnt - 6'd1;

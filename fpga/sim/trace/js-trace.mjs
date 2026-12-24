@@ -206,6 +206,17 @@ export function trace(scenario, frames, prefix, opts = {}) {
     const w = opts.waits?.get(rowTick - startTick + stops[0] + tlen[0] + tlen[1]);
     if (w) { stops[1] = w; bus.ticks += w; waitsUsed++; }
   };
+  // Storage S2 (fpga/STORAGE_BRIEF.md 13.2): a visit of the storage program is an input too. opts.visits: a Map from the row of an instruction's start to the visit's ticks (version 2). They are drawn as stop rows there and
+  // the bus's time moves on by them (as a stall, so that a request that rises inside lasts as much longer). The writer keeps its own request time (R4): a request already up lasts the visit's ticks longer, and after a
+  // visit one instruction runs before it can be taken. visitsUsed counts the entries that found their start.
+  let visitsUsed = 0, held = false, ownUntil = 0, machineUntil = 0;
+  const visit = () => {
+    const n = opts.visits.get(bus.ticks - startTick); if (!n) return;
+    const t0 = bus.ticks; visitsUsed++; held = true;
+    if (intUntil > t0 && intFrom <= t0) { if (ownUntil < intUntil) machineUntil = intUntil; intUntil += n; ownUntil = intUntil; }
+    bus.stallFrom = t0; bus.stallTo = t0 + n; bus.ticks = t0 + n; sMark = bus.stallTo; fMark = bus.stallFrom;
+    pushStops(n);
+  };
   cb.fetch = (addr, ir) => {
     const t0 = bus.ticks, d0 = bus.clockDiv; if (pendingTape !== null) applyTape(t0); planMem(addr); cycle = F.C_FETCH; callRow = 0; pos = 0; rowsInCall = 0;
     const v = orig.fetch(addr, ir); callDin = v; haltCycle = haltedBefore === 1;
@@ -254,8 +265,10 @@ export function trace(scenario, frames, prefix, opts = {}) {
   // the interrupt request: each time the CPU takes it, the row of that tick must carry INT
   const origIrq = cpu.irq;
   cpu.irq = () => {
+    if (held) return false;
     const t = bus.ticks, taken = origIrq();
     if (taken) {
+      ownUntil = 0;
       const k = (t - startTick) / TPR - baseRow - (v2 ? 1 : 0);      // version 2: the line as T80 saw it at the edge ending the tick before the acknowledge
       if (v2 && k < 0) { /* the row before the frame's start was written already */ } else if (k < 0 || k >= nbuf || !(F.getFlags(rows, k * F.ROW_BYTES) & F.INT)) throw new Error('writer out of step with the interrupt: the CPU took the request at tick ' + t + ' (row ' + (k + baseRow) + ') and that row has no INT');
     }
@@ -274,8 +287,11 @@ export function trace(scenario, frames, prefix, opts = {}) {
   applyInputs(0);
   while (framesDone < frames) {
     if (info.boundary) { const ev = info.boundary(m, stepNo++); if (ev === 0 || ev === 1) pendingTape = ev; }
+    if (opts.visits) visit();
     snapshot(); haltedBefore = st.halted; recPending = true;
-    m.stepInstruction();
+    // a request the visit made longer than the machine holds it: the writer offers it itself once the machine's own time is over
+    if (!(opts.visits && !held && ownUntil > bus.ticks && bus.ticks >= machineUntil && cpu.irq())) m.stepInstruction();
+    held = false;
     if (recPending) throw new Error('writer: a step made no bus call');
     if (bus.frameStart !== curFS) {
       const end = bus.frameStart; curFS = end; framesDone++;
@@ -300,7 +316,7 @@ export function trace(scenario, frames, prefix, opts = {}) {
   writeFile('.ramend', 'ramend', Buffer.from(m.memory.ram.subarray(0x4000, 0x10000)));
   if (v2) { const lg = Buffer.alloc(wlog.length * 12); wlog.forEach(([t, ad, kind], i) => { lg.writeUInt32LE(t, i * 12); lg.writeUInt32LE(ad, i * 12 + 4); lg.writeUInt32LE(kind, i * 12 + 8); }); writeFileSync(prefix + '.wlog', lg); }
   { const lg = Buffer.alloc(dmaLog.length * 8); dmaLog.forEach(([t, ad], i) => { lg.writeUInt32LE(t, i * 8); lg.writeUInt32LE(ad, i * 8 + 4); }); writeFileSync(prefix + '.dmalog', lg); }      // u32 tick, u32 address a byte (ticks as the rows' startTick)
-  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows, waitsUsed };
+  return { rows: total, records: totalRecs, seconds: (Date.now() - t0) / 1000, machine: m, stalls, stallRows, waitsUsed, visitsUsed };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

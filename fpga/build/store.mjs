@@ -12,10 +12,11 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const STORE_OUT = ROOT + 'out/fpga/store/';
 export const STORE_MAX = 0x8000, STORE_ENTRY = 0x0010, STORE_VERSION = 1;
 
-export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE' } = {}) {
+export const STUB_ASM = ROOT + 'fpga/store/stub.asm';
+export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE', defines = [] } = {}) {
   mkdirSync(STORE_OUT, { recursive: true });
   const raw = STORE_OUT + name + '.raw';
-  execFileSync('sjasmplus', ['--nologo', '--msg=war', '--raw=' + raw, '--lst=' + STORE_OUT + name + '.lst', '--sym=' + STORE_OUT + name + '.sym', '-I' + ROOT + 'fpga/store', '-I' + ROOT + 'fpga/boot', source], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync('sjasmplus', ['--nologo', '--msg=war', ...defines.map((d) => '-D' + d), '--raw=' + raw, '--lst=' + STORE_OUT + name + '.lst', '--sym=' + STORE_OUT + name + '.sym', '-I' + ROOT + 'fpga/store', '-I' + ROOT + 'fpga/boot', source], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   const bin = Buffer.from(readFileSync(raw));
   if (bin.length > STORE_MAX) throw new Error('the storage program is ' + bin.length + ' bytes, over ' + STORE_MAX);
   for (let i = 0; i + 1 < bin.length; i++) if ((bin[i] === 0xDD || bin[i] === 0xFD) && [0x03, 0x0B, 0x13, 0x1B].includes(bin[i + 1])) throw new Error('DD/FD followed by ' + bin[i + 1].toString(16) + ' at ' + i.toString(16));

@@ -1,0 +1,36 @@
+// Ours (storage S2), MIT. The scene of the transparency unit (tests/fpga-store-door.mjs; fpga/STORAGE_BRIEF.md 13.2): what a visit of the storage program could disturb, in a loop with interrupts (IM 2):
+// short DI .. EI pieces, HALT before an ED and a CB instruction with an interrupt routine that begins with PUSH IX, prefix chains, R read into memory, EI then RET, OTIR and INIR, the stack in contended RAM,
+// in ROM and at $0000, $F4 = 1, and $08 written. It runs on the F9 machine (the pair, the memory part, the DMA). The routine counts its interrupts at $A000.
+"use strict";
+
+export function storeMixSetup({ f9Machine, poke, setState, counted }) {
+  const m = counted(f9Machine('classic-f9', {}));
+  const loop = [
+    0x31, 0x00, 0xBF,                                     // ld sp,$BF00
+    0xF3, 0x21, 0x00, 0xA1, 0x34, 0x23, 0x7E, 0xFB,       // di : ld hl,$A100 : inc (hl) : inc hl : ld a,(hl) : ei
+    0x76, 0xED, 0x5F, 0x32, 0x02, 0xA1,                   // halt : ld a,r : ld ($A102),a
+    0x76, 0xED, 0x44, 0x32, 0x03, 0xA1,                   // halt : neg : ld ($A103),a
+    0x76, 0xCB, 0x5F, 0x32, 0x08, 0xA1,                   // halt : bit 3,a : ld ($A108),a
+    0xDD, 0xDD, 0x21, 0x00, 0xA3,                         // (dd) ld ix,$A300
+    0xDD, 0xFD, 0x21, 0x10, 0xA3,                         // (dd) ld iy,$A310
+    0xDD, 0x34, 0x01, 0xFD, 0xCB, 0x02, 0xC6,             // inc (ix+1) : set 0,(iy+2)
+    0xED, 0x5F, 0x32, 0x04, 0xA1,                         // ld a,r : ld ($A104),a
+    0x01, 0xFE, 0x14, 0x21, 0x00, 0x40, 0xED, 0xB3,       // ld bc,$14FE : ld hl,$4000 : otir
+    0x01, 0xFE, 0x10, 0x21, 0x00, 0xA2, 0xED, 0xB2,       // ld bc,$10FE : ld hl,$A200 : inir
+    0xCD, 0x00, 0x86,                                     // call $8600 (ei : ret)
+    0xED, 0x5F, 0x32, 0x05, 0xA1,                         // ld a,r : ld ($A105),a
+    0x31, 0x00, 0x60, 0xE5, 0xD1,                         // ld sp,$6000 : push hl : pop de (the stack in contended RAM, interrupts on)
+    0xF3, 0x31, 0x00, 0x01, 0xE5, 0xD1, 0xED, 0x53, 0x06, 0xA1,      // di : ld sp,$0100 : push hl : pop de : ld ($A106),de (the stack in ROM)
+    0x31, 0x00, 0x00, 0xF5, 0x31, 0x00, 0xBF,             // ld sp,0 : push af : ld sp,$BF00
+    0x3E, 0x01, 0xD3, 0xF4, 0x3A, 0x00, 0x00, 0x32, 0x09, 0xA1, 0xAF, 0xD3, 0xF4, 0xFB,   // $F4 = 1 : ld a,($0000) : ld ($A109),a : $F4 = 0 : ei
+    0x3E, 0x08, 0xD3, 0x27, 0x3A, 0x00, 0xA1, 0xE6, 0x03, 0xD3, 0x2F,  // $08 = the loop count and 3 (the ceiling clamps it)
+    0xED, 0x5F, 0x32, 0x0A, 0xA1,                         // ld a,r : ld ($A10A),a
+    0xC3, 0x03, 0x80,                                     // jp $8003
+  ];
+  poke(m, 0x8000, Uint8Array.from(loop));
+  poke(m, 0x8600, Uint8Array.from([0xFB, 0xC9]));
+  poke(m, 0x90FF, Uint8Array.from([0x00])); poke(m, 0x9100, Uint8Array.from([0x92]));          // IM 2, the bus value FF: the routine at $9200
+  poke(m, 0x9200, Uint8Array.from([0xDD, 0xE5, 0xF5, 0x3A, 0x00, 0xA0, 0x3C, 0x32, 0x00, 0xA0, 0xF1, 0xDD, 0xE1, 0xFB, 0xED, 0x4D]));      // push ix : push af : ($A000)++ : pop af : pop ix : ei : reti
+  setState(m, { pc: 0x8000, sp: 0xBF00, im: 2, i: 0x90, ix: 0xA300, iy: 0x5C3A });
+  return m;
+}

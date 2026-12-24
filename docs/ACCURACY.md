@@ -167,6 +167,10 @@ guess derived from the manual (`2,1,0,0`) is **dropped**: it does not match the 
 **The DMA** (step M, `DMA.md`): all invented, no TS2068 has one. Its registers, places, errors, 4,096-byte goes and
 time (4 ticks a byte) are our own choices and the simulator's model.
 
+**Storage on the board** (`fpga/STORAGE_BRIEF.md` section 12, ours, no TS2068 has it): differences from the lab's `c:`, the brief's ST1-ST13. Those of the hidden visit (built in step S2, simulation only): ST6, two
+undocumented flag bits (`BIT n,(HL)`, or `SCF`/`CCF` right after a visit: the hidden WZ and Q are not restored); ST7, up to one visit of extra time between two instructions while storage works; ST11, `CLOSE` then
+`DI: HALT` without waiting leaves the file unsaved.
+
 ## What each oracle is trusted for
 | Oracle | Use | Do not use for |
 |---|---|---|
