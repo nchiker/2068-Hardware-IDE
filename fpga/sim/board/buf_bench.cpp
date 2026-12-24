@@ -96,9 +96,9 @@ static void dma(int bank, uint32_t a, int words, bool cpuRuns = false) {
 static void reset() { m->mrst = 1; m->mv_busy = 0; m->hold_run = 0; idle(60); m->mrst = 0; }
 // the engine writes a word of video memory, and the bench goes on when the port has taken it
 static void engine(uint32_t a, uint32_t word) {
-  m->ej_v = 1; m->ej_we = 1; m->ej_addr = a >> 2; m->ej_be = 15; m->ej_wd = word;
-  for (int n = 0; ; n++) { m->eval(); bool t = m->ej_take; tick(); if (t) break; if (n > 400) exit(1); }
-  m->ej_v = 0; int n = 0; while (!m->ej_idle) { tick(); if (++n > 400) exit(1); }
+  m->ej_addr = a >> 2; m->ej_wd = word; m->ej_t = !m->ej_t;
+  int n = 0; do { tick(); if (++n > 400) exit(1); } while (m->ej_tk != m->ej_t);
+  idle(4);      // the port reads the words in the clocks after it takes the job: they stand until then
   for (int i = 0; i < 4; i++) mem[1][0x100000 + (a & ~3u) + i] = word >> (8 * i);
 }
 // a boot port's write to bank 2 (then, as in the machine, a reset)

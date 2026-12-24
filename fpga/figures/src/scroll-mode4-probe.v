@@ -1,5 +1,6 @@
 // Ours, MIT. The counters behind the second half of fpga/figures/scroll-mode4.md. Not part of any build: to measure again, paste it into a COPY of the tree, in fpga/sim/board/board_machine_top.v before
 // "assign sc_pq = u_sc.u_pal.pa[sc_pa];" (inside `ifdef SCLD2_SIM), and run node fpga/figures/src/scroll-mode4.mjs there with the lines of the bench's output that start with PROB printed (the script does not print them).
+// Since step EB the engine's client is scld2_ebuf: the signals this reads (set_t, etk, sewe, u_wm, u_sc.jf) are gone, so it is for the tree before EB only.
 // PROBE: clk_sd clocks by state (0 to 11, the list below), then the jobs. PROBW: of each state the part that belongs to write jobs, then clocks in the join register and clocks of the core's request before it.
   // ---- scratch probe (not in the repository): where the engine's memory time goes, in clk_sd clocks (4 a tick), while the engine runs
   wire pj_go = mem.port.do_t && mem.port.u_sel == 2'd3;

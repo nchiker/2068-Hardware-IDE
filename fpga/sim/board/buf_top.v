@@ -8,7 +8,7 @@ module buf_top (
   input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,
   output [7:0] ram_q, output [7:0] fast_b, output fast4, output rd_wait, output wr_wait, output hit,
   input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, input [1:0] d_mode, output d_busy,
-  input ej_v, input ej_we, input [16:0] ej_addr, input [3:0] ej_be, input [31:0] ej_wd, output ej_take, output ej_idle,
+  input ej_t, input [16:0] ej_addr, input [31:0] ej_wd, output ej_tk,        // the engine: a burst write of one word (ej_addr its word address), as scld2_ebuf offers it
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output sc_d_rvalid,
   output ready_m, output [15:0] gap_max, output [15:0] late_cnt, output [31:0] viol,
   input bd_we, input [20:0] bd_word, input [31:0] bd_din, output [31:0] bd_q);
@@ -16,9 +16,10 @@ module buf_top (
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm;
   wire [23:0] fq; assign fast_b = fq[7:0];
+  wire [2:0] sd_wa; wire [3:0] sd_wm = (sd_wa[1:0] == ej_addr[1:0]) ? 4'hF : 4'h0;
   ts_sdram_port #(22500, 640, 3) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
     .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(),
-    .ej_v(ej_v), .ej_we(ej_we), .ej_addr(ej_addr), .ej_be(ej_be), .ej_wd(ej_wd), .ej_take(ej_take), .ej_idle(ej_idle), .ej_rv(), .ej_rd(),
+    .ej_t(ej_t), .ej_we(1'b1), .ej_h(1'b0), .ej_line(ej_addr[16:2]), .ej_tk(ej_tk), .er_t(), .sd_wa(sd_wa), .sd_wq(ej_wd), .sd_wm(sd_wm), .sd_rwe(), .sd_ra(), .sd_rd(),
     .go_dma(dma_go), .mv_busy(mv_busy), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(1'b0),
     .ext_addr(ext_addr), .ext_m3(ext_addr[22:21] == 2'b11), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fq), .fast4(fast4),
     .ext_ov(ext_ov), .ov_addr(ov_addr), .rd_sd(rd_sd), .rd_b2(rd_b2), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
