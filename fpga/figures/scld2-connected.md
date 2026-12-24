@@ -150,3 +150,7 @@ Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b ta
 
 ## Three forms
 Simulator: all of the SCLD 2 (unchanged by this stage). Pi 400: runs the simulator; not tried on a Pi 400 with these demos. FPGA: this stage, on the Tang Nano 20K as above.
+
+## R5: the covered cells of windows 2-7 (F-210)
+
+V, release build by Gowin on the tree with EB and R5, 2026-12-24, one placement: **13,509 cells** (11,004 LUT, 1,647 ALU, RAM16 143), 5,738 registers, **39 block RAM (unchanged)**, worst setup slack 1.361 ns (`clk_mach` to `clk_sd`), worst hold 0.228 ns, 0 violations. EB's release build before it: 12,979 cells, 5,544 registers. So R5 adds about **530 cells and 194 registers**: the plan's limit was 250 cells (**over by about 280**), and the estimate 210-250. Not on a board, not tried on a Pi 400.
