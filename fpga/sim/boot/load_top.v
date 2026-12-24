@@ -10,7 +10,7 @@ module load_top #(parameter DIV = 16, GAP = 3686, PULSE = 28224, LOADER = 1)(
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(1'b1), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
     .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   wire xio_sel; wire [7:0] xio_q; wire spi_cs_n, spi_sck, spi_mosi;
-  ts_romctl #(.BOOT0(1), .PULSE(PULSE), .LOADER(LOADER)) rc(.clk(clk), .mrst(1'b0), .spd_ev(1'b0), .spd_v(2'd0), .ceil(), .vis(1'b0), .io_rd_take(1'b0), .stor(), .io_wr(1'b0), .io_addr(8'd0), .io_wdata(8'd0), .xio_sel(xio_sel), .xio_q(xio_q), .menu_ev(menu_ev_in | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t),
+  ts_romctl #(.BOOT0(1), .PULSE(PULSE), .LOADER(LOADER)) rc(.clk(clk), .mrst(1'b0), .spd_ev(1'b0), .spd_v(2'd0), .ceil(), .vis(1'b0), .io_rd_take(1'b0), .io_rd_start(1'b0), .io_wr_start(1'b0), .spi_wait(), .stor(), .io_wr(1'b0), .io_addr(8'd0), .io_wdata(8'd0), .xio_sel(xio_sel), .xio_q(xio_q), .menu_ev(menu_ev_in | dev_menu), .sel_ev(dev_sel), .sel_t(sel_t),
     .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .ibad(img_bad), .st(st), .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .banks(banks), .name(nm_o), .src(src),
     .menu_asked(menu_asked), .rst_pulse(rst_pulse), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(spi_cs_n), .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_miso(1'b1));

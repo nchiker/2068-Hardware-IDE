@@ -9,8 +9,9 @@ export const CAUSE = { cmd: 1, used: 2, tick: 4, look: 8, bad: 16, reg: 32, cold
 export const STATE = { open: 1, write: 2, last: 4, err: 8, fill: 16, cnt8: 32, xorClr: 128 };
 export const P = { spiData: 0xC1, spiCtl: 0xC3, cause: 0xD1, byte: 0xD3, count: 0xD5, state: 0xD7, buf: 0xD9, ptrLo: 0xDB, ptrHi: 0xDD, frame: 0xDF, sel: 0xE1 };
 
-// card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 4x.
-export function createStoreBench({ prog, card = null, spiT = 8, maxT = 1e6 } = {}) {
+// card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 8x, where visits run (32 machine clocks, a T-state a
+// clock). A read or write of $C1 while a transfer runs waits for its end, as the hardware holds the CPU (ts_spi hold).
+export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = {}) {
   const hidden = new Uint8Array(0x10000);
   hidden.set(prog, 0);
   const s = {
@@ -49,7 +50,7 @@ export function createStoreBench({ prog, card = null, spiT = 8, maxT = 1e6 } = {
     out(port, v) {
       s.T += 4; const lo = port & 255, h = s.handles[s.handle];
       switch (lo) {
-        case P.spiData: if (s.T < s.spiBusyUntil) throw new Error('SPI data written while busy'); spiStart(v); break;
+        case P.spiData: if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil; spiStart(v); break;
         case P.spiCtl: if (card && (v & 1) !== (s.spiCtl & 1)) card.select(!!(v & 1)); s.spiCtl = v; break;
         case P.cause: s.flags = v; break;
         case P.byte: s.handle = v & 7; break;

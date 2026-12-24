@@ -73,7 +73,7 @@ The storage program restores all registers, writes the EXIT port (`OUT (n),A` ch
 | Chosen register `$27` | never touched: the storage program uses its own ports (section 9), never `$27/$2F` |
 | Speed `$08`, `$09` | the registers do not change. A visit runs at the **board's top speed** whatever they say, so a stop is as short at 1x as at 4x. The return to 1x uses the existing alignment (V, `ts_speed.v` 68) |
 
-**Not restored:** the Z80's hidden WZ register, and the Q state. They show only in two undocumented flag bits of `BIT n,(HL)`, or of `SCF`/`CCF` right after the visit. Known difference ST6.
+**Not restored:** the Z80's hidden WZ register, and the Q state. They show only in two undocumented flag bits of `BIT n,(HL)`, or of `SCF`/`CCF` right after the visit. EI's one-instruction delay is kept by the hardware, not by the Z80's own bit (a visit right after `EI` spends that bit). Known difference ST6.
 
 **These must be switched off** (each is a planted fault). **From T1 of the replaced fetch until the return's last byte, not only while `vis` is 1** (R7): the doors' events (`fetch_go`, `read_go`, `read_take`), **the doors' own patch**, the slow door's tag; `hide` keeps its value. Otherwise a replaced fetch at `$0008` or `$0D31` works the door though the instruction has not run. From `vis` on: contention on memory and ports, the tape's 1x.
 
@@ -122,7 +122,7 @@ While the storage program has set `work`, hardware asks for one visit a frame, a
 ## 5. How long the machine stops
 
 ### 5.1 Rule
-**One visit does one step. A step is at most 14,000 T-states at the visit's speed: 1.0 ms at 4x, about 0.6 ms at 8x (I, with waits), 2.0 ms on a 2x build** (C). The pass line is **1.5 ms** (42,336 machine ticks) on a 4x or 8x build, measured in the bench and on the board.
+**One visit does one step. A step is at most 1 ms at the visit's speed: 28,224 T-states at 8x** (C; the table below is in T-states and was worked out for 4x). A read or write of `$C1` while a transfer runs holds the CPU (`ts_spi`), so no SPI byte is lost or read early at any speed. The pass line is **1.5 ms** (42,336 machine ticks) on a 4x or 8x build, measured in the bench and on the board.
 
 | Step | T-states (C from instruction counts, I for the rest) | At 4x |
 |---|---|---|
@@ -347,7 +347,7 @@ They use the same visit. Kept free for them now, nothing more built:
 | ST3 | DIR lists at most 512 files |
 | ST4 | DIR shows a new or replaced file only after FLUSH or CLOSE (the Pi does too; the browser shows it at OPEN) |
 | ST5 | CLOSE of a failed handle keeps what the last FLUSH kept |
-| ST6 | two undocumented flag bits (3.4) |
+| ST6 | two undocumented flag bits; EI's delay is kept by the hardware, not by the Z80's own bit (3.4) |
 | ST7 | up to one visit of extra time between two instructions while storage works |
 | ST8 | `m:` is not there until S9: `$CD` bit 1 is 0, FORMAT_VOLUME gives error 10, every other command on it error 1 |
 | ST9 | MEDIA is the last known state |
@@ -424,7 +424,7 @@ Two models as now (C++ at bit level, JS at byte level), sharing no code. Today b
 - **ABORT in every state (R6)**, against the lab; an empty file; a name of 300 bytes (R13).
 - **Torn sector:** reported, not a pass rule. It shows what 6.4 says.
 - Cards made by system tools only: FAT32 and FAT16; clusters of 1, 8 and 64 sectors; fragmented; full; long names; 600 files; FSInfo missing.
-- **Longest step:** the bench counts T-states in each visit and fails over 14,000. A look at a busy card under 3,000 fails too.
+- **Longest step:** the bench counts T-states in each visit (SPI at 8x timing, the hold included) and fails over 1 ms (28,224 T). A look at a busy card under 3,000 fails too.
 
 ### 13.5 Planted faults (each must fail a test)
 trap on a prefixed fetch; trap in HALT; interrupt not masked; request runs out in a visit; interrupt taken before one instruction ran; `vis` one fetch early and one late; the doors' patch left on; contention left on; R not corrected; `$32` able to show page 252; CPU write reaching page 252; boot port `$C5` open in a visit; BUSY without count 256; `fill` left at 1 for DIR; INFO that waits for the count behind a full queue; a time-out without asking the card again; a frame visit with interrupts off and no command; `m:` commands going to `c:`; `straddle` used in a visit; masks from `vis` only; `pfx` not cleared in HALT; tick and 256th byte together; a free that goes on after a restart; the FAT comparison left out; data sent after a bad answer; error 9 left off a read-ahead; OPEN 0 after an aborted CLOSE; name bytes in XOR; an empty file without EOF; a write outside its kind's range; a folder erased; the search started again at cluster 2; the write check with its data start wrong by one cluster, and with another card put in; directory written before the FAT; old chain freed before the directory; FAT copy 2 forgotten; busy card taken as ready; queue without limit; frame tick while a tape plays; the write check writing outside `WRITE.TST`.
@@ -467,7 +467,7 @@ Full text with file and line: `~/Projects/LeapNext/docs/FPGA_STORAGE_ANSWERS.md`
 | **The entry is not perfectly invisible** at some speed, or its multiplexer misses timing | S2, before any FAT code: random visits against the JS machine, and a release build |
 | **Real cards write slower or behave worse than assumed.** Reading worked on one card; writing is unknown | S1 on the board, before any new RTL and before the driver |
 | 14 MHz fails on the board | S3; 7 MHz kept |
-| A step is longer than planned | the bench fails over 14,000 T from S3 on |
+| A step is longer than planned | the bench fails over 1 ms from S3 on |
 | Our FAT writing damages a card | power-cut and random tests with `fsck.fat`; a card given for testing first |
 | Program over 32K | not expected (8-11K, I) |
 
@@ -477,6 +477,6 @@ If S2 shows that the entry cannot be made invisible, the next choice is the smal
 Nothing to buy for the design and nothing dropped. Stock programs at 1x do not change. No Fable review is asked for. Needed when S1 is ready, and again in S3 and S8: **one microSD card that may be overwritten and lost.** Not the card with the ROM sets, unless the owner says so.
 
 ## 17. Decisions, recorded 2026-12-22 as F-186 to F-190 in `fpga/DECISIONS.md`
-F-186 the visit (sections 3, 9). F-187 steps of at most 14,000 T, one a frame when nobody looks, 4 queued sectors (5). F-188 our own driver, folder `FILES`, order of writes (6). F-189 memory places, 244 command banks, `STORAGE.BIN` (7). F-190 storage before RS, shared card routines, the write check first (8, 13.1).
+F-186 the visit (sections 3, 9). F-187 steps of at most 1 ms, one a frame when nobody looks, 4 queued sectors (5). F-188 our own driver, folder `FILES`, order of writes (6). F-189 memory places, 244 command banks, `STORAGE.BIN` (7). F-190 storage before RS, shared card routines, the write check first (8, 13.1).
 ## 18. Not checked
 Nothing was simulated or built. The T-states in 5.1 are counted from instructions, not from a program. The real-card result was read in the figures file, not repeated. LeapNext's and `commands.bin`'s use of storage was read in their drivers (`bank6-storage.asm`, `bank-f3.asm`, part of `ln_words.inc`), not in every caller. FatFs's and UnoDOS's licence files were not opened. The SD specification was read for its times, start-up and data response only; the rest of its SPI chapter (CMD13, behaviour after power loss) must be read in S1. How NextZXOS waits for a card is not in NextNano's source.

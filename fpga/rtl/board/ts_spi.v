@@ -1,16 +1,25 @@
 // Ours (F7 part 1), MIT. SPI-mode SD master, F7_BRIEF.md 2.3 (F-61). Mode 0 (SCK idles low, MOSI changes on falling edges, MISO taken on rising edges), MSB first, 8 bits a transfer, all in clk_mach.
 // Half period 2 clocks when fast (SCK 7.056 MHz), 36 clocks when slow (392 kHz): a transfer is 32 or 576 clocks, BUSY high from the write's clock to the end.
 // Storage S2: bit 2 X2 (with FAST: half period 1 clock, SCK 14.112 MHz; not tried on a card) and bit 3 AUTO (auto_next, a data byte has been read: a transfer of $FF starts, so the next byte is on its way).
+// data_acc: the CPU begins a read or a write of the data port (one clock). hold: keep the CPU waiting while that access finds a transfer running, so no byte is lost or read early at any speed (at 8x OTIR
+// takes 21 clocks a byte, a fast transfer 32).
 // Ports: data_wr (send wdata, ignored while busy), ctl_wr (bit 0 CS, bit 1 FAST, 2 X2, 3 AUTO; ignored while busy); rdata the last byte received. rst (the machine's reset) clears CS, FAST, BUSY.
 module ts_spi (
   input clk, input rst,
-  input data_wr, input ctl_wr, input [7:0] wdata, input auto_next, output reg x2, output reg auto_on,
+  input data_wr, input ctl_wr, input [7:0] wdata, input auto_next, input data_acc, output hold, output reg x2, output reg auto_on,
   output reg [7:0] rdata, output reg busy, output reg cs, output reg fast,
   output reg spi_sck, output reg spi_mosi, output spi_cs_n, input spi_miso
 );
   reg miso_r;                                  // one input register, no enable, no reset (2.3)
   always @(posedge clk) miso_r <= spi_miso;
   assign spi_cs_n = ~cs;
+  reg waiting = 1'b0;                          // an access found the transfer running
+`ifdef PLANT_SPI_NOHOLD
+  assign hold = 1'b0;                          // planted fault (bench only): no wait
+`else
+  assign hold = waiting || (data_acc && busy);
+`endif
+  always @(posedge clk) waiting <= !rst && busy && (waiting || data_acc);
   reg [7:0] sh, rx;
   reg [5:0] cnt;                               // clocks left in the half period
   reg [3:0] hp;                                // half period 0-15 (even: SCK low, odd: SCK high)

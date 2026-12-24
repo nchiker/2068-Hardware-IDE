@@ -22,6 +22,6 @@ for (let k = 0; k < 2000 && !failed; k++) {
   for (const r of [...KEYS8, ...KEYS16, 'iff1', 'iff2', 'im']) if (regs[r] !== before[r]) fail('visit ' + k + ': ' + r + ' ' + before[r] + ' -> ' + regs[r]);
   n++;
 }
-if (bench.maxVisitT > 14000) fail('longest visit ' + bench.maxVisitT + ' T');
+if (bench.maxVisitT > 28224) fail('longest visit ' + bench.maxVisitT + ' T');
 console.log((failed ? 'FAILED ' : 'ok ') + n + ' visits, longest ' + bench.maxVisitT + ' T');
 process.exit(failed ? 1 : 0);

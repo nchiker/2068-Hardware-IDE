@@ -25,7 +25,9 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
   output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso,
   // storage S2: in a visit of the storage program (vis) the SPI master answers at $C1/$C3 (the other boot ports stay boot only); io_rd_take starts the next byte with auto-read; stor: the storage program is loaded ($C7 bit 4, or bit 2 of the serial start frame's map byte)
-  input vis, input io_rd_take, output stor
+  input vis, input io_rd_take, output stor,
+  // a read or write of $C1 begins (io_rd_start / io_wr_start): spi_wait holds the CPU while the transfer before it runs
+  input io_rd_start, input io_wr_start, output spi_wait
 );
   localparam [1:0] S_BOOT = 2'd0, S_RUN = 2'd1, S_HOLD = 2'd2;
   localparam [1:0] SRC_BRAM = 2'd0, SRC_SD = 2'd1, SRC_SERIAL = 2'd2;
@@ -62,8 +64,9 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   assign xio_sel = (bp || vp) && io_addr[3:1] <= 3'd4;               // $C1 $C3 $C5 $C7 $C9 are claimed; $CB-$CF read $FF as the stock machine's odd ports do
   wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast, spi_x2, spi_auto;
   wire spi_next = io_rd_take && (bp || vp) && io_addr[3:1] == 3'd0;
+  wire spi_acc = (io_rd_start || io_wr_start) && (bp || vp) && io_addr[3:1] == 3'd0;
   assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {7'b0, ma} : FIT1;
-  ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
+  ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .data_acc(spi_acc), .hold(spi_wait), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
   // ---- the bank-2 writer: the CPU write path of the SDRAM port, one strobe a $CF write

@@ -1,5 +1,5 @@
 // Ours (storage S4), MIT. The storage program reads files (fpga/store/fat.inc, files.inc) on the JS bench, from cards made by the system's own tools (mkfs.fat, mmd, mcopy), through the registers a 2068
-// program uses: OPEN_READ, the byte stream with its refills, BUSY, EOF, XOR, CLOSE, and the errors. No visit over 14,000 T. Exit 77 when a tool is missing.
+// program uses: OPEN_READ, the byte stream with its refills, BUSY, EOF, XOR, CLOSE, and the errors. No visit over 1 ms (28,224 T at 8x). Exit 77 when a tool is missing.
 "use strict";
 import { mkdirSync, rmSync, openSync, ftruncateSync, closeSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -94,6 +94,6 @@ for (const [kind, path] of Object.entries(cards)) {
 // the card pulled with a file open, and put back: error 6 for that handle
 { const m = machine({ image: cards.fat16 }); if (m.open('BIG.TAP', 0)) fail('pull: open'); m.read(300); m.card.powerCycle();
   if (m.open('ONE.BIN', 1)) fail('pull: the next open'); m.io.write(4, 0); if (!(m.status() & 2)) fail('pull: the old handle has no error'); m.note(); }
-if (longest > 14000) fail('longest visit ' + longest + ' T');
+if (longest > 28224) fail('longest visit ' + longest + ' T');
 console.log((failed ? 'FAILED' : 'ok') + ': longest visit ' + longest + ' T');
 process.exit(failed ? 1 : 0);

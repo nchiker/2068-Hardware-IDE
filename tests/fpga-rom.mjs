@@ -41,6 +41,10 @@ if (part === 'spi') {
   // planted: each must fail where expected
   const plants = [['edge', /^FAIL t2 SDHC NCR 1: CMD17 sector 0 equals the file/], ['fast', /^FAIL t2 SDHC NCR 1: SCK never above 400 kHz/], ['crc', /^FAIL t2 SDHC NCR 1: start-up reaches ready/]];
   for (const [p, want] of plants) { const r = run(['--plant', p]); const hit = r.fails.some((l) => want.test(l)); console.log('planted ' + p + ': ' + (hit ? 'found (' + r.fails.length + ' failing checks)' : 'NOT FOUND')); if (!hit) fail('planted fault ' + p + ' was not found: ' + r.fails.join(' | ')); }
+  // planted in the RTL: no wait for a data access while a transfer runs
+  const nh = await buildBoardBench({ name: 'spi-nohold', top: 'ts_spi', prefix: 'Vts_spi', files: ['fpga/rtl/board/ts_spi.v'], cpp: 'fpga/sim/spi/spi_bench.cpp', defines: ['PLANT_SPI_NOHOLD'], extra: [ROOT + 'fpga/sim/spi/sd_card_model.h'] });
+  const r = spawnSync(nh.exe, [img], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }), hit = r.stdout.split('\n').some((l) => /^FAIL t1 hold: from an access/.test(l));
+  console.log('planted nohold: ' + (hit ? 'found' : 'NOT FOUND')); if (!hit) fail('planted fault nohold was not found');
   console.log('spi ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 

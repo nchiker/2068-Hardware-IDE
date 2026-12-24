@@ -1,11 +1,11 @@
 // Ours (storage S3), MIT. The card layer in steps (fpga/store/card-steps.inc) on the JS bench against the byte-level card: start-up, sector read and write, at 7.056 and 14 MHz; no visit over the limit
-// (14,000 T: STORAGE_BRIEF.md 5.1), a look at a busy card at least 3,000 T (5.4), and the failures end in error 6.
+// (1 ms, 28,224 T at 8x: STORAGE_BRIEF.md 5.1), a look at a busy card at least 3,000 T (5.4), and the failures end in error 6.
 "use strict";
 import { buildStore } from '../fpga/build/store.mjs';
 import { createStoreBench, CAUSE } from '../fpga/sim/store/bench.mjs';
 import { makeCard } from '../fpga/sim/boot/boot-bench.mjs';
 
-const LIMIT = 14000, LOOK_MIN = 3000, FRAME_T = 58688 * 4;      // T-states of a frame at 4x
+const LIMIT = 28224, LOOK_MIN = 3000, FRAME_T = 58688 * 8;      // 1 ms and a frame in T-states at 8x, where visits run
 const SBUF = 0x8200, F_RUN = 1, F_ERROR = 4, REGS = 0x400;
 let failed = 0, longest = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -13,7 +13,7 @@ const images = { plain: buildStore({ source: new URL('../fpga/store/card-test.as
   x2: buildStore({ source: new URL('../fpga/store/card-test.asm', import.meta.url).pathname, name: 'card-test-x2', defines: ['CARD_X2'] }).bin };
 
 function machine(cardOptions = {}, image = 'plain') {
-  const card = makeCard(cardOptions), bench = createStoreBench({ prog: images[image], card, spiT: 8 });
+  const card = makeCard(cardOptions), bench = createStoreBench({ prog: images[image], card });
   card.now = () => bench.T;
   const regs = { a: 0x12, f: 0x34, pc: 0x6000, sp: 0x7F00, r: 5 };
   let cold = CAUSE.cold, clock = 0;

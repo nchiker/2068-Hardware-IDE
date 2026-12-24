@@ -37,6 +37,17 @@ static void idle(long n) { for (long i = 0; i < n; i++) tick(); }
 static void wr_data(int b) { tick(1, 0, b); }
 static int ctl_v = 0;
 static void wr_ctl(int cs, int fast) { ctl_v = cs | (fast << 1); tick(0, 1, ctl_v); }
+// the hold: an access of the data port that finds a transfer running keeps the CPU waiting until it is over; at rest there is no wait
+static void test_hold() {
+  auto acc = [](void) { m->data_acc = 1; m->clk = 0; m->eval(); int h = m->hold; tick(); m->data_acc = 0; return h; };
+  wr_ctl(1, 1); idle(2);
+  check(!acc() && !m->hold, "t1 hold: none for an access with no transfer running");
+  wr_data(0x5A); idle(5);
+  int first = acc(); long held = 0, early = 0; while (m->busy) { if (m->hold) held++; else early++; tick(); }
+  tick();
+  check(first && held > 0 && !early && !m->hold, "t1 hold: from an access during a transfer until the transfer is over", "first " + std::to_string(first) + " held " + std::to_string(held) + " not held " + std::to_string(early) + " after " + std::to_string((int)m->hold));
+  wr_ctl(0, 0); idle(5);
+}
 static int status() { return (m->busy << 7) | (m->fast << 1) | m->cs; }
 
 // the plain slave of test 1: sends `resp`, records what it receives
@@ -179,6 +190,7 @@ int main(int argc, char** argv) {
   for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], "--plant")) plant = argv[i + 1];
   m->spi_miso = 1; m->rst = 0; m->data_wr = m->ctl_wr = 0; m->wdata = 0; tick(0, 0, 0, 1); tick();
   test1();
+  test_hold();
   if (!strcmp(plant, "")) { test2(0, "0"); test2(8, "8"); test_v1(); test_odd(); } else test2(1, "1");
   printf("RESULT fails=%d\n", fails); return 0;
 }
