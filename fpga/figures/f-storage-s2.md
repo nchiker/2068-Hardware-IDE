@@ -64,12 +64,12 @@ node tools/fpga-load.mjs --leapnext-build --storage out/fpga/store/STORAGE.BIN -
 Card: `node tools/fpga-card-files.mjs DIR` writes `FILES/HELLO.TAP` and `FILES/HELLO.BAS`. Classic: ENTER, then J, `"c:HELLO"`, ENTER: a green border, `HELLO FROM THE SD CARD`, `LOADED BY c:`, `0 OK, 30:1`. LeapNext: `load "c:HELLO"` ENTER (`LOADED`), ENTER (the listing), `run` ENTER (the two lines).
 
 ## Step B (2026-12-24): the rest of reading
-**Built:** `DIR` and `INFO` in the storage program, `$CD` (`m:` is absent: error 1). No RTL change: the board build is step A's. `STORAGE.BIN` 3,996 bytes (was 3,361).
+**Built:** `DIR` and `INFO` in the storage program, `$CD` (`m:` is absent: error 1). No RTL change: the board build is step A's. `STORAGE.BIN` 4,409 bytes (was 3,361).
 - `DIR` reads `FILES` in the folder's own order, from its start for every page (no name table), and lists the names the registers can write. No `FILES` folder: an empty list.
 - `INFO`: FAT32 takes the card's FSInfo count; without a usable one, and on FAT16, the FAT is counted, at most 60 frames a call.
 - Also fixed: MEDIA stayed set after a command found no card; a `$CD` write left a cause bit that would have turned a later read past the end into error 10; `$C3` read 0 when a handle with its own error was chosen.
 
-**Tests (JS bench):** `fpga-store-files` (17, 16 and 0 files, names not listed, `INFO` against `mdir` on FAT32 and FAT16 and with no FSInfo count, `m:`, no card, card pulled and put back) and `fpga-store-bench`: passed. Longest visit 38,343 T (instruction T-states, no memory waits; limit 4 ms = 112,896 at 8x).
+**Tests (JS bench):** `fpga-store-files` (17, 16 and 0 files, names not listed, `INFO` against `mdir` on FAT32 and FAT16 and with no FSInfo count, `m:`, no card, card pulled and put back) and `fpga-store-bench`: passed. Longest visit 37,863 T in the test, 38,343 T in the rehearsal (instruction T-states, no memory waits; limit 4 ms = 112,896 at 8x).
 **Lab rehearsal** (the real ROMs typed with keys, the lab's storage part replaced by the real storage program on a card image; a scratch script, not a test in the repo): Classic `CAT`, `LOAD "c:HELLO"`, `CAT "m:"` (J), `CAT` with no card (J); LeapNext `load "c:HELLO"` and `files` / `run`. No card write.
 `fpga-store-steps` passed after the last change.
 **The seven scenes of `STORAGE_REDESIGN.md` 3.1, run once (2026-12-24, RTL of step A): all seven pass.** `fpga-gw-doors-tape` (4 scenes) 1,573 s, `fpga-spd-slow-4x` (1) 2,747 s, `fpga-spd-dcap` (2) 664 s; one unit at a time beside another session's run. So the absent-part answer was the cause of all seven, not only of the two proven before.
