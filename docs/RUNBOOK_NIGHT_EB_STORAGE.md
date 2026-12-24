@@ -15,6 +15,10 @@ The storage builder runs beside EB from the start, in worktree `~/Projects/2068-
 ## Also tonight (owner, late 2026-12-23)
 LeapNext is finishing up: the remaining SCLD 2 items should reach the board as soon as possible. **Storage continues** (owner: "no, we need storage, so continue"). SCLD 2 items run beside it after EB, in the order of `fpga/LEAPNEXT_WINDOWS_ANSWER.md` (a fresh Opus is writing it) matched to LeapNext's ranking; one Sonnet builder per step, Opus end reviews; heavy runs one at a time.
 
+## Builders after the order was settled (00:08 local)
+Order: `fpga/LEAPNEXT_WINDOWS_ANSWER.md`. Running: EB (`eb-wt`), storage (`store-wt`), R5 windows and the `$83`/`$84` zeros (`r5-wt`), R3a then R2 sprites (`r3-wt`); the last two branch from `eb-wt`. Merge order: EB, R5, R3a, R2; storage when its review passes. Each gets an Opus end review before merging.
+**For the owner in the morning (followed meanwhile, affects only later steps):** the new order replaces F-185 (and G before RE against F-192, F-202); R4 comes last, so Classic BASIC gets no new picture modes on the board until then; two SCLD 2 builders beside storage.
+
 ## Not tonight
 - **The card in the Tang may be used for S1** (owner, 2026-12-23: "I accept everything on the tang card could be lost, all the files there are ones you put there"). This replaces "not the card with the ROM sets" for that card only. The board run still needs `WRITE.TST` copied onto it on a computer first, by the owner's hand (morning); the pull-out and reset-button tests need the owner too. Nothing writes to it before the card-write code passes its models with every planted fault.
 - No new public download. No board flash writes. No Fable.
