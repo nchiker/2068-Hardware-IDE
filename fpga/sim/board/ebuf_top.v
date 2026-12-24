@@ -15,7 +15,7 @@ module ebuf_top (
   wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;
   scld2_ebuf ebuf(.clk(clk_mach), .rst(mrst), .start(start), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd));
-  ts_sdram_port #(22500, 640, 3) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
+  ts_sdram_port #(22500, 640, 3) port(.sp_t(1'b0), .sp_b(1'b0), .sp_line(15'd0), .sp_rt(), .sp_rwe(), .sp_wa(), .clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
     .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .go_dma(1'b0), .mv_busy(1'b0), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(1'b0), .sc_hold(sc_hold),

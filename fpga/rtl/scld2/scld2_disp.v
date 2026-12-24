@@ -23,7 +23,11 @@ module scld2_disp (
   output reg o_valid, output reg [8:0] o_line, output reg [9:0] o_col, output reg [7:0] o_idx, output reg o_stock,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata,
   output d_act,                                                 // W1: a line's fetch is wanted or running, to its last word's arrival (the DMA hold waits for the movers then, ts_top mvh)
-  output reg [7:0] late_lines
+  output reg [7:0] late_lines,
+  // R2: the sprites' line buffer (scld2_spr): read at {half, screen picture x} beside the line store, clear it after its last column; a drawn entry replaces the pixel after FLASH; bg_set: it covers a picture
+  // pixel (before FLASH) that is not $63 (bg_live; in 16 colours its low 4 bits)
+  output lb_rd, output [9:0] lb_ra, output lb_clr, input [14:0] lb_q, input lb_hide, input [7:0] bg_live,
+  output reg bg_set, output reg [5:0] bg_num
 );
   localparam [8:0] FIRST = 9'd40, LAST = 9'd231;               // the picture's lines in the stock raster (ts_video: lines 40-231)
   localparam [9:0] XFIRST = 10'd128, XLAST = 10'd639;
@@ -102,16 +106,22 @@ module scld2_disp (
   wire [8:0] xsum = xp + ((y9[7:0] < 8'd176) ? xoff : 9'd0);
   wire [8:0] xm = narrow ? {1'b0, xsum[7:0]} : xsum;          // ... and in the picture
   reg [7:0] srow;                                             // the picture line of the line being shown
+  reg [8:0] sx1; reg nar1;                                     // R2: the picture pixel across the screen (before the camera), and whether it is two columns wide
   always @(posedge clk) srow <= src_of(y9[7:0], yoff);
   reg v1, pic1, c1, wide1, half1; reg [8:0] l1, x1; reg [9:0] col1; reg [3:0] sc1;
   always @* ra = {half1, c1 ? x1[8:2] : {1'b0, x1[8:3]}};
+  assign lb_rd = v1 && pic1, lb_ra = {half1, sx1}, lb_clr = !nar1 || col1[0];
   assign rec_a = {shown, wide1 ? {1'b0, srow[7:3], x1[8:3]} : {2'd0, srow[7:3], x1[7:3]}};      // cell = row * 64 or 32 + column
   reg v2, pic2, c2; reg [8:0] l2; reg [9:0] col2; reg [3:0] sc2; reg [1:0] lane2; reg nib2;
   reg v3, pic3, c3, fl3; reg [8:0] l3; reg [9:0] col3; reg [3:0] sc3; reg [7:0] idx3, ink3, paper3;
+  reg spr3; reg [7:0] scol3; reg [5:0] snum3;
   always @(posedge clk) begin
+    sx1 <= xp; nar1 <= narrow;
     v1 <= s_valid; l1 <= s_line; col1 <= s_col; sc1 <= s_c; pic1 <= inpic && is_pic(hm); c1 <= c256; wide1 <= hm >= 3'd3; half1 <= y9[0]; x1 <= xm;
     v2 <= v1; l2 <= l1; col2 <= col1; sc2 <= sc1; pic2 <= pic1; c2 <= c1; lane2 <= c1 ? x1[1:0] : x1[2:1]; nib2 <= x1[0];
     v3 <= v2; l3 <= l2; col3 <= col2; sc3 <= sc2; pic3 <= pic2;
+    spr3 <= pic2 && lb_q[14] && !lb_hide; scol3 <= lb_q[7:0]; snum3 <= lb_q[13:8]; c3 <= c2;
+    bg_set <= v3 && spr3 && (idx3 != (c3 ? bg_live : {4'd0, bg_live[3:0]})); bg_num <= snum3;
     if (c2) idx3 <= rq[8*lane2 +: 8];
 `ifdef PLANT_NIBBLE
     else idx3 <= {4'd0, nib2 ? rq[8*lane2 + 4 +: 4] : rq[8*lane2 +: 4]};      // bench-only fault: the low half-byte is the left pixel
@@ -121,6 +131,7 @@ module scld2_disp (
     ink3 <= rec_q[7:0]; paper3 <= rec_q[15:8]; fl3 <= flash && rec_q[17];
     o_valid <= v3; o_line <= l3; o_col <= col3; o_stock <= ~pic3;
     if (!pic3) o_idx <= {4'd0, sc3};
+    else if (spr3) o_idx <= scol3;                              // R2: a sprite pixel, after FLASH
 `ifdef PLANT_FLASHINV
     else if (fl3) o_idx <= (idx3 != paper3) ? ink3 : paper3;     // planted fault (bench only): ink and paper the wrong way round
 `else

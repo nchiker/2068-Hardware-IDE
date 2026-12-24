@@ -14,6 +14,8 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output sc_d_rvalid, output [31:0] sc_d_rdata,
   input ej_t, input ej_we, input ej_h, input [14:0] ej_line, output ej_tk, output er_t,
   output [2:0] sd_wa, input [31:0] sd_wq, input [3:0] sd_wm, output sd_rwe, output [2:0] sd_ra, output [31:0] sd_rd,
+  // R2: the sprites' row job (ts_sdram_port; scld2_spr). Tie sp_t 0 without the SCLD 2.
+  input sp_t, input sp_b, input [14:0] sp_line, output sp_rt, output sp_rwe, output [2:0] sp_wa,
   input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ext_rdata, output [23:0] ext_fq, output ext_fsel,
   input boot_open, input home_sd, input ex_sd,                                                       // F7 (F-59, F-62): the boot ROM, and the ROM map (HOME and EXROM from bank 2)
   input ext_ov, input [20:0] ov_addr,                                                                // F8 (F-75, 4.3): this read is the command bank over slot 1: a bank-2 read at ov_addr = {page 8 + cmd, a[12:0]}
@@ -73,13 +75,13 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   assign ram_q = bq; assign fast_q = 24'd0; assign fast4 = 1'b0;
   assign rd_wait = 1'b0; assign wr_wait = 1'b0;
   assign d_q = 32'd0; assign d_ok = 1'b0; assign slot_want = 1'b0; assign d_busy = 1'b0;
-  assign sc_d_ack = 1'b0; assign sc_d_rvalid = 1'b0; assign sc_d_rdata = 32'd0; assign ej_tk = ej_t; assign er_t = 1'b0; assign sd_wa = 3'd0; assign sd_rwe = 1'b0; assign sd_ra = 3'd0; assign sd_rd = 32'd0;
+  assign sc_d_ack = 1'b0; assign sc_d_rvalid = 1'b0; assign sc_d_rdata = 32'd0; assign ej_tk = ej_t; assign er_t = 1'b0; assign sd_wa = 3'd0; assign sd_rwe = 1'b0; assign sd_ra = 3'd0; assign sd_rd = 32'd0; assign sp_rt = sp_t; assign sp_rwe = 1'b0; assign sp_wa = 3'd0;
   assign t_done = 1'b0; assign t_q = 8'd0; assign ready_m = 1'b1; assign cnt_rd = 32'd0; assign cnt_wr = 32'd0; assign cnt_ref = 32'd0; assign gap_max = 16'd0; assign late_cnt = 16'd0;
   assign dbg_rd_load = 1'b0; assign dbg_slot = 1'b0; assign dbg_slot_lost = 1'b0;
   assign cs_n = 1'b1; assign ras_n = 1'b1; assign cas_n = 1'b1; assign we_n = 1'b1; assign a = 11'd0; assign ba = 2'd0; assign dqm = 4'd0; assign dq_o = 32'd0; assign dq_oen = {32{1'b1}};
 `else
   ts_sdram_port #(.INIT_WAIT(INIT_WAIT), .REFI(REFI), .TOP(TOP)) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .go_dma(dma_go), .mv_busy(mv_busy), .ext_addr(ext_addr), .ext_m3(m3), .ext_vid(mv), .rd_wait(rd_wait), .wr_wait(wr_wait), .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata),
-    .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
+    .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd), .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fast_q), .fast4(fast4), .rd_sd(rd_sd), .rd_b2(rd_b2), .ext_ov(ext_ov), .ov_addr(ov_addr), .w2_wr(w2_wr_i), .w2_addr(w2_addr_i), .w2_data(w2_data_i),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(gap_clr),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

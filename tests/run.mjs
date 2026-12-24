@@ -394,6 +394,8 @@ const TESTS = {
   'fpga-scld2r5-map': test([...CORE, 'fpga/rtl/scld2/scld2_cover.v', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.mjs', 'fpga/tools.lock'], ['map'], 'fpga-scld2r5'),
   'fpga-scld2r5-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], ['engine'], 'fpga-scld2r5'),
   'fpga-scld2r5-machine': test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], ['machine'], 'fpga-scld2r5'),
+  // SCLD 2 rest R2: sprites (scld2_spr with the display and the camera registers) against core/scld2.js on a bench that plays the video stream and the two memory users
+  ...Object.fromEntries(['frame', 'touch'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-scld2r2')])),
   // EB: the engine's lines of 4 words (scld2_ebuf, the port, the controller); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-ebuf-' + part, test(['tests/fpga-ebuf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/ebuf_top.v', 'fpga/sim/board/ebuf_bench.cpp', 'fpga/sim/board/ebuf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-ebuf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
