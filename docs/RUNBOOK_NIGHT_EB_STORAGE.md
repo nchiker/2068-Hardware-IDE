@@ -1,6 +1,6 @@
 # Night runbook, 2026-12-23: finish step EB, start storage
 
-Proposed to the owner 2026-12-23 before bed. **It runs once the owner says yes.** Rules: `docs/HANDOFF_FPGA_RUN.md`, "Rules that hold".
+**Approved by the owner 2026-12-23 ("yes"), including a fresh Opus for reviews and design questions.** Rules: `docs/HANDOFF_FPGA_RUN.md`, "Rules that hold".
 
 ## Order
 1. **EB finishes** (builder running since 19:16, worktree `~/Projects/2068-Hardware-IDE-eb`, branch `eb-wt`): impacted tests, release build, scroll figures.
