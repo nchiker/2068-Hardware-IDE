@@ -535,6 +535,52 @@ function freeProgram(mode, setting) {
   L.wait();
   return L.t;
 }
+// R5 (tests/fpga-scld2r5.mjs): windows 2-7 open (overlapping, past the picture's edge), every command in window 0 and in them, a window moved and one closed; then the sprite questions $83 and $84,
+// whose answers read as zeros after a longer answer (the lab answers them: no sprite is shown, so zeros too).
+function windowsProgram(mode) {
+  const L = list(), b = builder();
+  const lo = (v) => v & 255, hi = (v) => (v >> 8) & 255;
+  const cols = mode >= 3 ? 64 : 32, rows = mode >= 5 ? 48 : 24, W = cols * 8, H = rows * 8;
+  const params = (x, y, w, h, tx = 0, ty = 0, p12 = 0, p13 = 0, p14 = 0, p15 = 0) => { const p = new Array(16).fill(0), w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); }; w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, tx); w16(10, ty); p[12] = p12; p[13] = p13; p[14] = p14; p[15] = p15; return p; };
+  const cmd = (n, p) => { if (p) b.params(0, p); b.command(n, {}); };
+  const pat = (i) => Array.from({ length: 8 }, (_, j) => (i * 29 + j * 71 + 3) & 255);
+  const letter = (i, col, row) => { b.params(16, [...pat(i), col & 255, row & 255, i & 15, (i + 5) & 15, i & 2]); b.command(10, {}); };
+  const open = (n, l, t, w, h, flags = 0) => b.winBytes(n, 0, [l, t, w, h, 0, 0, n, 9 - n, flags]);
+  // window 0: everything it can draw, over the open windows
+  const back = (k) => {
+    b.selWin(0);
+    cmd(4, params(4 + k, 4, W - 9, H - 7, 0, 0, 0, 0, 0, k & 1));
+    for (let i = 0; i < 24; i++) letter(i + k, (i * 7 + k) % cols, (i * 5 + k) % rows);
+    for (let i = 0; i < 6; i++) cmd(7, params(i * 37 + k, 0, 0, 0, W - i * 41, H - 1, 0, 0, i & 1));
+    for (let i = 0; i < 12; i++) cmd(8, params((i * 43 + k) % W, (i * 17 + 3) % H, 0, 0));
+    cmd(5, params(0, 0, W >> 1, 56, 24, 40));                                   // whole bytes and records, overlapping
+    cmd(5, params(17, 9, 90, 30, 41, 61));                                       // the pixel path
+    cmd(6, params(0, 16, 100, 40, 90, 70, 5));
+    cmd(5, params(8, 8, 120, 64, 8, 24));
+  };
+  b.setMode(mode);
+  open(2, 3, 2, 10, 5, 0x10); open(3, 9, 4, 8, 8); open(4, cols - 4, rows - 3, 10, 10); open(5, 0, rows - 6, 13, 3); open(6, 20, 1, 1, 1); open(7, cols + 3, 2, 4, 4);
+  b.selWin(0); cmd(1); back(0);
+  for (const n of [2, 3, 4, 5, 6]) {
+    b.selWin(n); cmd(1); cmd(4, params(3, 3, 30, 12, 0, 0, 0, 0, 0, 1));
+    letter(n, 0, 0); letter(n + 1, 1, 1);
+    cmd(7, params(0, 0, 0, 0, 90, 50, 0, 0, 1)); cmd(8, params(5, 6, 0, 0));
+    cmd(5, params(0, 0, 48, 24, 9, 9)); cmd(2, params(0, 0, 0, 0, 0, 0, 0, 1));
+  }
+  b.selWin(2); for (let i = 0; i < 70; i++) { if (i % 10 === 0) b.params(16, pat(i)); b.command(3, {}); }  // letters at window 2's cursor: it wraps and scrolls itself
+  b.selWin(0); cmd(2, params(0, 0, 0, 0, 0, 0, 0, 1)); cmd(2, params(0, 0, 0, 0, 0, 0, 0, 3));
+  // a window moved (left and top alone), one closed (width 0), one resized (height alone): window 0 keeps out of the new places only
+  b.winBytes(3, 0, [1, 12]); b.winBytes(2, 2, [0]); b.winBytes(5, 3, [5]);
+  back(1); b.selWin(0); cmd(2, params(0, 0, 0, 0, 0, 0, 0, 2));
+  cmd(11, [...params(40, 30, 0, 0).slice(0, 8), 7]);
+  const ask = (n, x, y) => { cmd(QCODE[n], params(x, y, 0, 0).slice(0, 4)); b.W(REG.aindex, 0); for (let i = 0; i < 9; i++) b.R(REG.adata); };
+  ask(13, 3, 2);
+  for (const q of [0x83, 0x84]) { b.command(QCODE[13], {}); b.command(q, {}); for (let i = 0; i < 16; i++) b.R(REG.adata); b.R(REG.aindex); }
+  L.items(b.items.splice(0)); L.wait();
+  L.w(0x5B, 0); for (let i = 0; i < 1200; i++) L.r(0x5C);                       // the records of the first cells
+  return L.t;
+}
+
 export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [4, 3], [1, 0], [2, 1], [3, 2], [1, 3]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
   ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
@@ -542,6 +588,7 @@ export const SC4_PROGRAMS = {
   'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
+  'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
