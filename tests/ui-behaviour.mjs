@@ -176,6 +176,49 @@ await browser.click('#keys-button');
 check('Keys shows the key (F9) and Esc, under Keys', (await evaluate(`document.getElementById('help-focus').getBoundingClientRect().height`)) > 0 && (await text('help-focus')).includes('F9') && (await text('help-focus')).includes('Esc'));
 await browser.click('#keys-button');
 
+// ---- paste: the browser's own paste event, and the button -------------------------------------------------------------
+await browser.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin: new URL(browser.url).origin });
+const clip = (t) => evaluate(`navigator.clipboard.writeText(${JSON.stringify(t)}).then(() => true)`);
+const ctrlV = async (side = 'ControlLeft') => {
+  await browser.keyDown('Control', side, 2);
+  await browser.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: side === 'ControlLeft' ? ['paste'] : [] });
+  await sleep(150);
+  await browser.keyUp('v', 'KeyV', 2);
+  await browser.keyUp('Control', side);
+};
+const pasted = () => browser.waitFor(`document.getElementById('message').textContent.startsWith('Pasted ')`, 30000);
+await browser.click('#reset'); await sleep(4000);
+await clip('10 eFromClip é\n');
+await ctrlV();
+check('Ctrl+V types the clipboard on the 2068, and counts what it skipped', await pasted() && await SCREEN_HAS('REM FromClip') && (await text('message')).includes('1 skipped'), await text('message'));
+await clip('20 eByButton\n');
+await browser.click('#paste');
+check('the Paste button does the same, and hands the keyboard back', await pasted() && await SCREEN_HAS('REM ByButton') && (await active()) === 'body', await text('message'));
+await clip('30 e' + 'x'.repeat(200));
+await ctrlV(); await sleep(400);
+await key('Escape', 'Escape');
+check('a key stops a paste', (await text('message')).startsWith('Paste stopped after'), await text('message'));
+await ctrlV(); await sleep(300);
+await browser.click('#reset'); await sleep(200);
+check('so does Reset', !(await text('message')).startsWith('Pasting') && !(await evaluate('lab.typing')), await text('message'));
+await sleep(4000);
+await evaluate(`document.getElementById('message').textContent = ''`);
+await ctrlV('ControlRight'); await sleep(300);
+check('right Ctrl+V is still SYMBOL SHIFT+V, not a paste', (await text('message')) === '' && await evaluate('lab.typedSince'), await text('message'));
+await choose('rom', 'leapnext'); await yes();
+await browser.waitFor(`lab.machine.added.video && lab.machine.added.video.mode === 4`, 40000);
+await clip('new\nPRINT 1\nPRINT 2\n');
+await ctrlV();
+check('on LeapNext the paste follows the ROM to its end', await pasted(), await text('message'));
+await browser.click('#tab-machine'); await browser.click('#stock-machine'); await yes(); await sleep(300);
+// The browser aims "paste" at the text selection: one left in the panel must not take it away from the 2068.
+await sleep(4000);
+await evaluate(`(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('fitted')); getSelection().removeAllRanges(); getSelection().addRange(r); document.activeElement.blur(); })()`);
+await clip('40 eSelected\n');
+await ctrlV();
+check('a selection left in the panel does not stop Ctrl+V', await pasted() && await SCREEN_HAS('REM Selected'), await text('message'));
+await evaluate('getSelection().removeAllRanges()');
+
 // ---- the palette by keyboard ---------------------------------------------------------------------------------------------------------
 await browser.click('#tab-look'); await browser.click('#tab-video');
 await browser.click('#test-picture'); await yes(); await sleep(600);

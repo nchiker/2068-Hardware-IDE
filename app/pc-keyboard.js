@@ -275,6 +275,7 @@ export function createPcKeyboard(keyMatrix, { type = () => {}, profile = PROFILE
       } else if (wasNew) sync();
     },
     get holdingCtrl() { return down.ctrl.size > 0; },
+    get rightCtrlOnly() { return down.ctrl.has('ControlRight') && !down.ctrl.has('ControlLeft'); },
     releaseAll() {
       held.clear();
       newDown.clear();

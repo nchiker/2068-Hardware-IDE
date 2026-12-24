@@ -5,6 +5,7 @@ import { applyQueueMarks } from './sound-margin.js';
 import { FRAME_HZ } from '../core/clock.js';
 import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, leapNextNeeds, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
 import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
+import { pasteChords, keyWait, createPaste } from './paste.js';
 import { openStore } from './store.js';
 import { createLab, machineName, DEMOS } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
@@ -41,6 +42,7 @@ frameCanvas.width = canvas.width; frameCanvas.height = canvas.height;
 
 let machine, keyboard, image, bundledRoms, store, sfx = null;
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
+let pasting = null;                       // { job: from createPaste, skipped: note for the status line } while text is typed in
 // The Keys demo needs the arrows: joystick mode is set aside while it runs, and the person's setting is not changed.
 // null, or { quiet: whether the program has set the keyboard's $24 bit 0 yet }; when it clears it, the demo has ended.
 let joyAside = null;
@@ -106,6 +108,7 @@ function buildMachine() {
   keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile(), device: machine.keyboard,
     takesF5: () => Boolean(document.fullscreenElement) || matchMedia('(display-mode: fullscreen)').matches });   // the kiosk is the latter
   typing = [];
+  pasting = null;                           // it was typing into the old machine
   typedSince = false;
   if (lab) refresh();
 }
@@ -169,7 +172,44 @@ function typeScreenLoad() {
 }
 const isScreenTape = (bytes) => bytes.length > 21 && (bytes[0] | (bytes[1] << 8)) === 19 && bytes[2] === 0 && bytes[3] === 4;
 
+// The clipboard's text typed on the 2068 (app/paste.js). Paced in emulated frames; reset, leaving the page and any key stop it.
+function startPaste(text) {
+  if (!text) return say('Nothing to paste: the clipboard has no text.', true);
+  if (paused) return say('Paused: press Pause again, then paste.', true);
+  const rom = customRoms() ? 'own' : settings.slots.rom, leap = profile() === PROFILES.leap;
+  const { chords, skipped } = pasteChords(text, profile(), { without: rom === 'leap-v2' ? '^' : '', trimIndent: onLeapNext() });
+  const left = skipped.length ? ` ${skipped.length} skipped (cannot be typed): ${[...new Set(skipped)].slice(0, 8).join(' ')}` : '';
+  if (!chords.length) return say(`Nothing to paste.${left}`, true);
+  releaseKeys();
+  typing = [];
+  typedSince = true;
+  pasting = { job: createPaste(machine, chords, leap ? keyWait(roms.home) : null), left };
+  say(`Pasting ${chords.length} keys. Any key stops it.${left}${leap ? '' : ' This ROM types keywords with single keys, so a listing does not arrive as written.'}`);
+}
+
+function cancelPaste() {
+  if (!pasting) return false;
+  const { job, left } = pasting;
+  pasting = null;
+  keyboard.releaseAll();
+  say(`Paste stopped after ${job.sent} of ${job.total} keys.${left}`);
+  return true;
+}
+
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS']);
+// The browser's paste shortcut: left to the browser, which then sends "paste". Right Ctrl + V stays SYMBOL SHIFT + V.
+const isPasteKey = (e) => (/^v$/i.test(e.key) || (e.code === 'KeyV' && !/^[a-z]$/i.test(e.key)))
+  && !e.altKey && (MAC ? e.metaKey : e.ctrlKey && !keyboard.rightCtrlOnly);
+
 function applyTyping() {
+  if (pasting) {
+    const { job, left } = pasting;
+    if (!job.step()) return;
+    pasting = null;                           // the last key is let go: the matrix is empty
+    say(`Pasted ${job.total} keys.${left}`);
+    return;
+  }
   if (!typing.length) return;
   const matrix = machine.keyboard.matrix;
   if (typingWait > 0) { typingWait--; return; }
@@ -750,6 +790,7 @@ function eject() {
 // ---- controls -------------------------------------------------------------------------------------------
 
 function releaseKeys() {
+  cancelPaste();
   joyHeld = new Set();
   keyboard.releaseAll();
 }
@@ -771,7 +812,8 @@ function showSettings() {
   $('sound').setAttribute('aria-pressed', String(!settings.muted));
   $('joystick').textContent = joystickOn() ? 'Joystick on' : 'Joystick off';
   $('joystick').setAttribute('aria-pressed', String(joystickOn()));
-  $('help').textContent = (joystickOn() ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help;
+  $('help').textContent = (joystickOn() ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help
+    + (MAC ? '  ·  Cmd+V = paste' : '  ·  Ctrl+V = paste (right Ctrl+V = SYMBOL SHIFT+V)');
   $('help').title = profile() === PROFILES.leap
     ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
     : 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
@@ -831,6 +873,9 @@ function wireControls() {
       if (e.key === 'Escape') { e.preventDefault(); setLabOpen(false); }
       return;
     }
+    if (isPasteKey(e)) { if (e.repeat) e.preventDefault(); return; }   // once, however long it is held
+    // A key pressed during a paste only stops it: the 2068 does not get it.
+    if (pasting && !e.repeat && !MODIFIERS.has(e.key)) { e.preventDefault(); cancelPaste(); return; }
     if (joystickOn() && e.code in JOY) { joyHeld.add(e.code); e.preventDefault(); return; }
     if (!TYPING_ONLY.has(e.key)) typedSince = true;
     keyboard.keyDown(e);
@@ -840,6 +885,13 @@ function wireControls() {
     keyboard.keyUp(e);
   });
   addEventListener('blur', releaseKeys);
+  // Where the keys are the 2068's, a paste is typed on it; a page control (a password box) keeps its own.
+  addEventListener('paste', (e) => {
+    // By the focus, as for keys: the browser aims "paste" at the text selection, which may be left in the panel.
+    if (document.activeElement?.closest(CONTROLS) || (document.body.classList.contains('appliance') && document.body.classList.contains('labopen'))) return;
+    e.preventDefault();
+    startPaste(e.clipboardData?.getData('text/plain') ?? '');
+  });
   // Ctrl is SYMBOL SHIFT, and Ctrl+W closes a tab: make the browser ask before closing while Ctrl is down.
   addEventListener('beforeunload', (e) => { if (keyboard.holdingCtrl) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) navigator.keyboard?.unlock?.(); releaseKeys(); });
@@ -905,6 +957,11 @@ function wireControls() {
     showSettings();
     store.set('settings', settings);
     saveSetup();
+  });
+  button('paste', () => {
+    const refused = () => say('The browser would not give the clipboard: press Ctrl+V instead.', true);
+    if (!navigator.clipboard?.readText) return refused();
+    navigator.clipboard.readText().then(startPaste, refused);
   });
   button('keys-button', () => { const on = $('keys').hidden; $('keys').hidden = !on; toggle('keys-button', on); });
   button('more', () => { const on = !document.body.classList.contains('more'); document.body.classList.toggle('more', on); toggle('more', on); });

@@ -265,7 +265,10 @@ check('and it starts, says the check', await browser.waitFor(`document.getElemen
 check('with the classic keys', (await text('help')).includes('Ctrl = SYMBOL SHIFT'), await text('help'));
 // Typed with real key presses, as a person would. A number typed by hand is not the same as one in a loaded tape,
 // so this is the test that counts. "*" is typed as the character: the app presses SYMBOL SHIFT and B for it.
+const before = await browser.evaluate('lab.stats.frames');
 await browser.click('#reset');
+// The boot message of the last start is still on the screen after Reset: wait for the boot itself first.
+await browser.waitFor(`lab.stats.frames > ${before + 200}`);
 await screenHas('Timex Computer');
 await sleep(500);
 await browser.key('Enter', 'Enter', { text: '\r' });

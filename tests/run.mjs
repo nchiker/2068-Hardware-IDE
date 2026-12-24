@@ -249,6 +249,7 @@ const TESTS = {
   'functions-speed': test(TYPED),
   'slow-door': test(TYPED),
   'keyboard': test([...MACHINE, ...LEAP, 'app', 'keyboard']),
+  'paste': test([...MACHINE, ...LEAP, ...LEAPNEXT, 'app/paste.js', 'app/pc-keyboard.js']),
   // Step Q (docs/STEP_Q_PLAN.md): the new keys' registers and the page's mapping.
   'keys-part': test([...TYPED, 'app']),
   'keys-words': test([...TYPED, 'app/pc-keyboard.js']),
