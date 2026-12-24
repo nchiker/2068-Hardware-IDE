@@ -22,7 +22,7 @@ struct SdCard {
   // writes (storage S1): kept in memory (written), never in a file. Busy is a number of bytes. write_resp: write number -> data response byte; torn_write: that write
   // stores only its second half; dead_after_write: the card answers nothing after it; refuse_cmd24: R1 for CMD24; status: the second byte of CMD13's R2.
   std::map<uint32_t, std::vector<uint8_t>> written; std::map<int, uint8_t> write_resp; long write_busy = 0; int torn_write = -1, dead_after_write = -1; uint8_t refuse_cmd24 = 0, status = 0;
-  int writes = 0; long busy_bytes = 0; bool dead = false, out_was_q = false, rx_on = false, rx_data = false; uint32_t rx_sector = 0; std::vector<uint8_t> rx;
+  int writes = 0; long busy_bytes = 0; bool dead = false, out_was_q = false, ob_busy = false, rx_on = false, rx_data = false; uint32_t rx_sector = 0; std::vector<uint8_t> rx;
   uint8_t cid[16] = {0x03, 0x53, 0x44, 0x54, 0x45, 0x53, 0x54, 0x31, 0x80, 0x12, 0x34, 0x56, 0x78, 0x01, 0x6A, 0x01};
   uint8_t csd2[16] = {0x40, 0x0E, 0x00, 0x32, 0x5B, 0x59, 0x00, 0x00, 0x1D, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01};
   uint8_t csd1[16] = {0x00, 0x26, 0x00, 0x32, 0x5F, 0x59, 0x83, 0xC8, 0x3F, 0xFF, 0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01};
@@ -86,13 +86,14 @@ struct SdCard {
       if (sck && !sck_p) hi_clocks++;
       k = 0; cmd.clear(); while (!q.empty()) q.pop_front(); stream = false; rx_on = false; ob = 0xFF; miso = 1; cs_p = 1; sck_p = sck; have_rise = false; return 1;
     }
-    if (cs_p) { k = 0; ob = 0xFF; miso = 1; out_was_q = false; }      // CS has just gone low
+    if (cs_p) { k = 0; ob_busy = busy_bytes > 0; ob = ob_busy ? 0x00 : 0xFF; miso = ob >> 7; out_was_q = false; }      // a busy card holds its line low as soon as it is selected      // CS has just gone low
     cs_p = 0;
     if (sck && !sck_p) {                             // rising edge: take MOSI
       if (have_rise && !ready && !bad_slow) { uint64_t p = t - last_rise; if (p < min_period_pre_ready) min_period_pre_ready = p; if (p * 400000ull < 28224000ull) bad_slow = true; }
       last_rise = t; have_rise = true;
       rxb = (rxb << 1) | (mosi & 1); k++;
       if (k == 8) {
+        if (ob_busy) { busy_bytes--; ob_busy = false; }      // a busy byte counts when it has been clocked out, not when it is loaded
         if (rx_on && q.empty() && !out_was_q) {      // CMD24: the token, 512 bytes, 2 of CRC
           if (rx_data) { rx.push_back(rxb); if (rx.size() == 514) finish_write(); } else if (rxb == 0xFE) rx_data = true;
         } else {
@@ -102,7 +103,7 @@ struct SdCard {
       }
     }
     if (!sck && sck_p) {                             // falling edge: the card changes MISO
-      if (k == 8) { k = 0; out_was_q = !q.empty(); if (!q.empty()) { ob = q.front(); q.pop_front(); } else if (busy_bytes > 0) { ob = 0x00; busy_bytes--; } else if (stream) { push_block(stream_sector++); ob = q.front(); q.pop_front(); } else ob = 0xFF; }
+      if (k == 8) { k = 0; out_was_q = !q.empty(); if (!q.empty()) { ob = q.front(); q.pop_front(); } else if (busy_bytes > 0) { ob = 0x00; ob_busy = true; } else if (stream) { push_block(stream_sector++); ob = q.front(); q.pop_front(); } else ob = 0xFF; }
       miso = (ob >> (7 - k)) & 1;
     }
     sck_p = sck; return miso;

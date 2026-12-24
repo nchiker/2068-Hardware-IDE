@@ -30,9 +30,11 @@ function image(name, { fat16 = false, mbr = false, file = true, size = BYTES, fr
   if (mbr) run('sfdisk', ['--quiet', path], { input: 'label: dos\nstart=2048, type=c\n' });
   run('mkfs.fat', ['-F', fat16 ? '16' : '32', ...(fat16 ? ['-s', '4'] : ['-s', '1']), ...(off ? ['--offset', String(off)] : []), path, String(kb)]);
   const img = off ? path + '@@' + off * 512 : path;
-  if (fragment) {        // two small files, the first removed: the big file starts in the hole and goes on behind the second
-    writeFileSync(DIR + 'small', Buffer.alloc(8192));
-    run('mcopy', ['-i', img, DIR + 'small', '::A.BIN']); run('mcopy', ['-i', img, DIR + 'small', '::B.BIN']); run('mdel', ['-i', img, '::A.BIN']);
+  if (fragment) {        // (FAT16, 64 MB) a 4 MB file, then a filler that leaves 14 MB, then the first removed: 18 MB free in two pieces, neither 16 MB
+    const free = () => Number(/([\d ,.]+) bytes free/.exec(run('mdir', ['-i', img, '::/']))[1].replace(/\D/g, ''));
+    writeFileSync(DIR + 'small', Buffer.alloc(4 << 20)); run('mcopy', ['-i', img, DIR + 'small', '::A.BIN']);
+    writeFileSync(DIR + 'small', Buffer.alloc(free() - (14 << 20))); run('mcopy', ['-i', img, DIR + 'small', '::B.BIN']);
+    run('mdel', ['-i', img, '::A.BIN']);
   }
   if (file) {
     if (size !== BYTES) { writeFileSync(DIR + 'short', readFileSync(DIR + 'WRITE.TST').subarray(0, size)); run('mcopy', ['-i', img, DIR + 'short', '::WRITE.TST']); }
@@ -68,7 +70,9 @@ function flow({ other = false } = {}) {
 function check(label, path, { bin = short.bin, card = {}, script = flow(), maxT, resetAt } = {}) {
   const c = makeCard({ image: path, ...card });
   c.otherId = () => { c.cidByte = true; };
+  const t0 = Date.now();
   const r = runCheck({ bin, card: c, script, maxT, resetAt });
+  console.log('  [' + label + ': ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s, ' + (r.T / 1e6).toFixed(0) + 'M T]');
   if (r.fail.length) fail(label + ': ' + r.fail[0]);
   onlyTheFile(label, path, c);
   if (r.writesAtPull !== null && c.writes.length !== r.writesAtPull) fail(label + ': written after the pull-out prompt');
@@ -79,8 +83,8 @@ const stops = (label, r, message, { writes = null } = {}) => {
   if (writes !== null && r.card.writes.length !== writes) fail(label + ': ' + r.card.writes.length + ' writes, expected ' + writes);
 };
 
-// 1. the full run of 1,000 each, a usual card with busy times that differ
-{ const r = check('full', FAT32, { bin: full.bin, card: { writeBusy: (n) => 3000 + (n % 7) * 4000 } });
+// 1. the full run of 1,000 each, a usual card with busy times that differ ('quick' leaves it out: for work on the unit)
+if (process.argv[2] !== 'quick') { const r = check('full', FAT32, { bin: full.bin, maxT: 1.5e9, card: { writeBusy: (n) => 3000 + (n % 7) * 4000 } });
   if (!has(r, 'DONE. PASS') || !has(r, 'SAME CARD ID') || !has(r, 'READBACK BAD: 0') || has(r, 'STOP')) fail('full: ' + JSON.stringify(lines(r)));
   console.log('full run: ' + r.card.writes.length + ' writes, ' + r.T + ' T'); console.log(lines(r).join('\n')); }
 // 2. card kinds that must pass
@@ -94,7 +98,7 @@ stops('no card', check('no card', FAT16, { card: { noCard: true } }), 'STOP: NO 
 stops('never ready', check('never ready', FAT16, { card: { neverReady: true } }), 'STOP: CARD DID NOT START', { writes: 0 });
 stops('no file', check('no file', image('wnone', { file: false }), {}), 'STOP: NO WRITE.TST', { writes: 0 });
 stops('short file', check('short file', image('wshort', { size: BYTES - 512 }), {}), 'STOP: WRITE.TST NOT 16MB', { writes: 0 });
-stops('file in pieces', check('pieces', image('wfrag', { fragment: true }), {}), 'STOP: WRITE.TST IN PIECES', { writes: 0 });
+stops('file in pieces', check('pieces', image('wfrag', { fat16: true, fragment: true }), {}), 'STOP: WRITE.TST IN PIECES', { writes: 0 });
 stops('wrong data start', check('wrong data start', FAT16, { bin: buildCheck({ defines: ['N_TEST=20', 'PLANT_BASE'], name: 'card-check-plant' }).bin }), 'STOP: SECTOR HAS NO MARK', { writes: 0 });
 // 4. faults while writing: the program stops and writes nothing more
 stops('busy for ever', check('busy for ever', FAT16, { card: { writeBusy: (n) => (n === 5 ? 1e15 : 100) } }), 'STOP: BUSY OVER 1 S', { writes: 5 });
@@ -102,7 +106,7 @@ stops('write refused, CRC', check('crc', FAT16, { card: { writeResp: { 3: 0xEB }
 stops('write refused, error', check('werr', FAT16, { card: { writeResp: { 3: 0xED } } }), 'STOP: WRITE REFUSED', { writes: 3 });
 stops('command refused', check('cmd24', FAT16, { card: { refuseCmd24: 0x20 } }), 'STOP: WRITE REFUSED', { writes: 0 });
 stops('status bad', check('status', FAT16, { card: { status: 4 } }), 'STOP: BAD STATUS', { writes: 1 });
-stops('power cut after write 4', check('cut', FAT16, { card: { deadAfterWrite: 4 } }), 'STOP: BAD STATUS', { writes: 4 });
+stops('power cut after write 4', check('cut', FAT16, { card: { deadAfterWrite: 4 } }), 'STOP: WRITE REFUSED', { writes: 4 });
 { const c = check('read error', FAT16, { card: {} }); const target = c.card.writes[2]; stops('read error', check('read error', FAT16, { card: { errSector: target } }), 'STOP: CARD READ ERROR', { writes: 2 }); }
 stops('torn sector', check('torn', FAT16, { card: { tornWrite: 6 } }), 'DONE. PASS', {});
 if (!has(check('torn', FAT16, { card: { tornWrite: 6 } }), 'READBACK BAD: 1')) fail('torn sector: not found by the read back');
@@ -117,7 +121,7 @@ if (!has(check('torn', FAT16, { card: { tornWrite: 6 } }), 'READBACK BAD: 1')) f
   const r = runCheck({ bin: short.bin, card: c, script }); if (!has(r, 'OTHER CARD ID')) fail('other card: ' + JSON.stringify(lines(r).slice(-4))); if (c2.writes.length) fail('other card: written'); }
 // 6. the reset button in the middle of a sector's data: the sector is whole at the next start
 { const c = makeCard({ image: FAT16 });
-  const first = runCheck({ bin: short.bin, card: c, script: [{ when: 'PRESS Y', key: 'Y' }], resetAt: (R) => R.text().join('').includes('PRESS RESET') && c.writes.length > 62 && c.rx?.data?.length > 200 });
+  const first = runCheck({ bin: short.bin, card: c, script: [{ when: 'PRESS Y', key: 'Y' }], resetAt: (R) => c.writes.length > 62 && c.rx?.data?.length === 300 && R.text().join('').includes('PRESS RESET') });      // (cheap tests first: the screen is read once a write)
   if (!first.reset) fail('reset: never pressed');
   c.exchange; const second = runCheck({ bin: short.bin, card: c, script: flow() });
   if (!has(second, 'RESET TEST: SECTOR WHOLE') || !has(second, 'DONE. PASS')) fail('reset: ' + JSON.stringify(lines(second)));

@@ -12,11 +12,11 @@ The card in the Tang may be used: the owner said on 2026-12-23 that everything o
    `node tools/fpga-write-test.mjs ~/Downloads` makes `WRITE.TST` (16 MB).
 2. Take the card out of the Tang, put it in the PC, copy `WRITE.TST` to the card's **root**, eject, put it back in the Tang.
 3. Monitor on the board's HDMI, the USB keyboard on. Load the build into RAM (not into flash):
-   `openFPGALoader -b tangnano20k out/fpga/build/ts_cardcheck/impl/pnr/ts.fs`
+   `openFPGALoader -b tangnano20k out/fpga/build/ts_cardcheck/impl/pnr/ts_cardcheck.fs`
    (made by `node fpga/build/build.mjs ts --card-check`).
 4. The screen shows the card, the start-up time and `WRITE.TST OK: 16MB UNBROKEN`, then `PRESS Y TO WRITE TO IT`. Press **Y**.
 5. Three write tests of 1,000 sectors each, then the read back. This takes a few minutes on a slow card. **Photograph the screen** when it stops at `PRESS RESET; OR SPACE TO GO ON`.
-6. Reset test: while that line shows, the program writes one sector over and over. **Press the S1 button briefly** (under 2 s; a long press is the menu). The program starts again and prints `RESET TEST: SECTOR WHOLE 55` (or `AA`), or `MIXED`. Press **Y** again; the three tests run again. At the reset line press **SPACE** this time.
+6. Reset test: while that line shows, the program writes one sector over and over. **Press the S1 button briefly** (under 2 s; a long press is the menu). The program starts again and prints `RESET TEST: SECTOR WHOLE 55` (or `AA`), or `MIXED`. Press **Y** again; the three tests run again. At the reset line press and hold **SPACE** until the next line appears (the program looks at the keys between two writes).
 7. `PULL CARD OUT, THEN PRESS P`: pull it, press **P**. Then `PUT CARD BACK, THEN PRESS I`: put it back, press **I**. Nothing is written after the card was pulled. **Photograph the screen again.**
 8. Optional: card in the PC, `node tools/fpga-write-test.mjs --check /path/to/card/WRITE.TST`. It must say `PASS`. Then delete `WRITE.TST`.
 9. Reload the usual build (or switch the board off and on).

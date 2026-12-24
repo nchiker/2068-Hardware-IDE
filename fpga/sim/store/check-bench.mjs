@@ -38,9 +38,9 @@ export function runCheck(o) {
   };
   const cpu = createZ80(bus);
   R.cpu = cpu;
-  const script = [...(o.script ?? [])], maxT = o.maxT ?? 2e9;
-  let checkAt = 0;
-  while (T < maxT && !R.fail.length) {
+  const script = [...(o.script ?? [])], maxT = o.maxT ?? 3e8;
+  let checkAt = 0, haltAt = Infinity;
+  while (T < maxT && T < haltAt && !R.fail.length) {
     if (T >= nextInt) { if (cpu.irq()) { R.frames++; nextInt += FRAME_T; } else nextInt = T + 32; }
     cpu.step();
     if (o.resetAt && o.resetAt(R)) { R.reset = true; break; }
@@ -48,8 +48,8 @@ export function runCheck(o) {
     checkAt = T + 20000;
     if (key && T > keyUntil) key = null;
     const screen = screenText(mem).join('\n');
-    if (script.length && screen.includes(script[0].when)) { const s = script.shift(); R.step++; s.do?.(card, R); if (s.key) { key = s.key; keyUntil = T + 200000; } }
-    if (/STOP:|DONE\. PASS/.test(screen)) { R.halted = true; break; }
+    if (script.length && screen.includes(script[0].when)) { const s = script.shift(); R.step++; s.do?.(card, R); if (s.key) { key = s.key; keyUntil = T + 2000000; } }
+    if (haltAt === Infinity && /STOP:|DONE\. PASS/.test(screen)) { R.halted = true; haltAt = T + 400000; }      // the line is still being printed
   }
   R.T = T; R.mem = mem; R.cpu = cpu;
   return R;
