@@ -13,7 +13,7 @@
 The storage builder runs beside EB from the start, in worktree `~/Projects/2068-Hardware-IDE-store` (branch `store-wt`), stopping before the Opus mid review. EB test runs use 5 jobs. Heavy commands stay one at a time under `out/.heavy.lock`. After EB merges, `store-wt` is rebased on main before its merge (both may touch the SDRAM port).
 
 ## Not tonight
-- **Nothing writes to any SD card.** S1's board run needs a microSD card that may be overwritten and lost, given by the owner; not the card with the ROM sets.
+- **The card in the Tang may be used for S1** (owner, 2026-12-23: "I accept everything on the tang card could be lost, all the files there are ones you put there"). This replaces "not the card with the ROM sets" for that card only. The board run still needs `WRITE.TST` copied onto it on a computer first, by the owner's hand (morning); the pull-out and reset-button tests need the owner too. Nothing writes to it before the card-write code passes its models with every planted fault.
 - No new public download. No board flash writes. No Fable.
 - Nothing that changes stock behaviour at 1x.
 
