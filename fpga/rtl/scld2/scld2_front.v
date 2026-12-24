@@ -181,6 +181,9 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 `else
               if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
 `endif
+`ifdef PLANT_ELSE
+              if (mode != 3'd0 && (cpu_wdata == 8'h83 || cpu_wdata == 8'h84)) ;   // bench-only fault (R5's first form): the else below belongs to this if, so a refused command starts the engine
+`endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
                 if (cmd_n == 4'd3) stpend <= 1'b1;                    // the set wins over this write's own clear

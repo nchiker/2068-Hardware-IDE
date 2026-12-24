@@ -438,7 +438,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 
 ### 12.2 R5: extra windows and the covered map
 
-**Built 2026-12-23 before R2 to R4, with comparers in place of the map (F-210): `fpga/rtl/scld2/scld2_cover.v`, `tests/fpga-scld2r5.mjs` (`map`, `engine`, `machine`).** The map, its builder and SC15 described below were not built. No `basic` scenario and no `demos/windows`: typed BASIC windows on the board need R4. **FPGA note:** in the chip, 192 flip-flops and twelve 8-bit comparers, no block RAM, nothing outside; the answer is one clock after the engine's cell address. Not tried on a Pi 400 (it is FPGA work; the lab is unchanged).
+**Built 2026-12-23 before R2 to R4, with comparers in place of the map (F-210): `fpga/rtl/scld2/scld2_cover.v`, `tests/fpga-scld2r5.mjs` (`map`, `engine`, `machine`).** The map, its builder and SC15 described below were not built. No `basic` scenario and no `demos/windows`: typed BASIC windows on the board need R4. **FPGA note:** in the chip, 192 flip-flops and twelve 8-bit comparers, no block RAM, nothing outside; the answer is one clock after the engine's cell address. Measured (V, one release build): about 530 cells more than EB's build against the limit of 250, block RAM unchanged (`figures/scld2-connected.md`). Not tried on a Pi 400 (it is FPGA work; the lab is unchanged).
 
 **Limit 250 cells (E), no block RAM.** Expected 120-200.
 
@@ -487,7 +487,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 | SC12 | `$61` waits up to 256 clocks (9 microseconds) while the records are copied at line 39 | R2 |
 | SC13 | a mode change part way down a frame: touches above it count by the old mode | R2 |
 | SC14 | after a mode write or view change the stock view is redrawn from stock memory as it is when each cell is drawn, not at that instant. The end picture is the same | R4 |
-| SC15 | the first command after a window moved waits up to 0.16 ms | R5 |
+| SC15 | ends: R5 was built with comparers, there is no wait after a window moves (F-210) | R5 |
 | SC16 | tapes start and stop by themselves; the lab has its own tape buttons | RS |
 | D-F8-2 | ends: an EXROM is judged by its bytes, as in the lab | RS |
 
