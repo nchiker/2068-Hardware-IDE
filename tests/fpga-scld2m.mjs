@@ -45,7 +45,8 @@ function run(bench, name, frames, extra = [], tag = name) {
   const [late] = num(/^SCLD late (\d+)/m), [dma, wait, ext] = num(/^SCHOLD dma (\d+) wait (\d+) ext (\d+)/m), [mvLate, mvBad] = num(/MVFLAGS late (\d+) bad (\d+)/);
   const runs = [...b.stdout.matchAll(/^SCRUN (\d+) (\d+) mode (\d+) eff (\d+)/gm)].map((m) => ({ at: +m[1], len: +m[2], mode: +m[3], eff: +m[4] }));
   const [effMax] = num(/^SCEFF (\d+)/m);
-  return { effMax, ram, video: dump.subarray(0, 524288), pal: dump.subarray(524288), late, hold: { dma, wait, ext }, mvLate, mvBad, runs, done: ram[S.DONE - 0x4000] === 0xA5 };
+  const load = +([...b.stdout.matchAll(/^LOAD (\d+) a line/gm)].pop()?.[1] ?? 0);      // BENCH_LOAD: the jobs a line the port served
+  return { load, effMax, ram, video: dump.subarray(0, 524288), pal: dump.subarray(524288), late, hold: { dma, wait, ext }, mvLate, mvBad, runs, done: ram[S.DONE - 0x4000] === 0xA5 };
 }
 // the reference: core/ runs the same program to its end (or for the frames given)
 function reference(name, frames = 0) {
@@ -170,13 +171,21 @@ if (part === 'short') {
     console.log('short-' + m + ': ' + S.SHORT_GOES * S.SHORT_SIZES.length + ' goes of ' + S.SHORT_SIZES.join('/') + ' bytes, DMA hold ' + hw.hold.dma / 8 + ' T-states, extension ' + hw.hold.ext / 8 + ', mv_bad ' + hw.mvBad);
     if (hw.late) fail('short-' + m + ': ' + hw.late + ' late lines');
   }
-  // mid review finding 2: in mode 4 a DMA from SDRAM into display RAM gives way to the display
+  // mid review finding 2, as amended (F-212, fpga/R3A_REVIEW.md): a DMA from SDRAM into display RAM in mode 4 keeps the lab's time, and the display still loses no line, also beside a load of 64 jobs a line on the port
   const l = run(b, 'late-4', 12);
   same('late-4', l, reference('late-4'));
   console.log('late-4: 12 goes of 4096 bytes into $6000, DMA hold ' + l.hold.dma / 8 + ' T-states, late lines ' + l.late);
   if (l.late) fail('late-4: ' + l.late + ' late lines');
-  const q = run(await benchOf('PLANT_M4TDISP'), 'late-4', 12, [], 'plant-m4tdisp');
-  if (q.late) console.log('planted PLANT_M4TDISP (a read for a display target never gives way): found (' + q.late + ' late lines)'); else fail('planted PLANT_M4TDISP was not found (0 late lines)');
+  if (l.mvLate) fail('late-4: mv_late ' + l.mvLate);
+  if (l.hold.dma > 197000) fail('late-4: the DMA hold is ' + l.hold.dma + ' ticks, over 197,000 (the lab\'s time is not kept)');
+  // the display's margin: a load on the tape's port, the machine not faulted (BENCH_LOAD): at 64 jobs a line nothing may be late, at 80 lines must be (the check can see a late line)
+  const h = run(await benchOf('BENCH_LOAD,LOAD64'), 'late-4', 12, [], 'late-4-load64');
+  same('late-4 with 64 jobs a line', h, reference('late-4'));
+  console.log('late-4 with a load: ' + h.load + ' jobs a line served, late lines ' + h.late);
+  if (h.late || h.mvLate || h.mvBad) fail('late-4 with 64 jobs a line: late lines ' + h.late + ', mv_late ' + h.mvLate + ', mv_bad ' + h.mvBad);
+  if (h.load < 60) fail('late-4 with a load: only ' + h.load + ' jobs a line served, wanted at least 60');
+  const q = run(await benchOf('BENCH_LOAD,LOAD80'), 'late-4', 12, [], 'late-4-load80');
+  if (q.late) console.log('late-4 with 80 jobs a line: ' + q.late + ' late lines (the check sees them)'); else fail('late-4 with 80 jobs a line: no late line: the load does nothing');
   const p = run(await benchOf('PLANT_MVHOLD4'), 'short-2', 8, [], 'plant-mvhold4'), d = differences(p, reference('short-2'));
   if (d.length || p.mvBad) console.log('planted PLANT_MVHOLD4 (the hold waits for the movers in mode 4 alone): found (' + (d[0] ?? 'mv_bad ' + p.mvBad) + ')'); else fail('planted PLANT_MVHOLD4 was not found');
 }

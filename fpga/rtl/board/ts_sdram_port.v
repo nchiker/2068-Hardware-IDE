@@ -93,7 +93,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   // apart and a buffer is emptied in 4 ticks, so the buffers cannot overflow. The engine's job registers are scld2_ebuf's.
   reg sdt = 1'b0; reg [16:0] sda; reg [1:0] sdn; reg dtk_m = 1'b0;
   reg dtk = 1'b0, dc_t = 1'b0, dc_m = 1'b0;
-  reg [2:0] diss = 3'd0, darr = 3'd0, ddrn = 3'd0; reg [1:0] dwd = 2'd0;          // lines posted, arrived, given back; the word of the line being given back
+  reg [1:0] diss = 2'd0; reg [2:0] darr = 3'd0, ddrn = 3'd0; reg [1:0] dwd = 2'd0;          // lines posted, arrived, given back; the word of the line being given back
   reg [31:0] dcap [0:15] /* synthesis syn_ramstyle="distributed_ram" */;
   wire [31:0] dcq = dcap[{ddrn[1:0], dwd}];
   wire d_w0 = sc_d_addr[1:0] == 2'd0;
@@ -105,13 +105,14 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `endif
   initial begin sc_d_rvalid = 1'b0; sc_d_rdata = 32'd0; ej_tk = 1'b0; er_t = 1'b0; end
   always @(posedge clk_mach) begin
-    if (sc_d_ack && d_w0) begin sda <= sc_d_addr; sdn <= diss[1:0]; diss <= diss + 3'd1; sdt <= ~sdt; end
+    if (sc_d_ack && d_w0) begin sda <= sc_d_addr; sdn <= diss; diss <= diss + 2'd1; sdt <= ~sdt; end
     dtk_m <= dtk;
     dc_m <= dc_t; if (dc_t != dc_m) darr <= darr + 3'd1;
     sc_d_rvalid <= darr != ddrn;
     if (darr != ddrn) begin sc_d_rdata <= dcq; dwd <= dwd + 2'd1; if (dwd == 2'd3) ddrn <= ddrn + 3'd1; end
-    // a machine reset is long (1 ms, F-43): a job under way has ended before it does
-    if (mrst || !rst_sd_n) begin diss <= 3'd0; darr <= 3'd0; ddrn <= 3'd0; dwd <= 2'd0; sc_d_rvalid <= 1'b0; end
+    // a machine reset is long (1 ms, F-43): a job under way has ended before it does. The start-up door resets the SCLD 2 alone, not the port: up to a few words of a fetch come back after it, and scld2_disp
+    // ignores them (fbusy 0, mode 0); a new fetch needs a mode write and a line start, long after
+    if (mrst || !rst_sd_n) begin diss <= 2'd0; darr <= 3'd0; ddrn <= 3'd0; dwd <= 2'd0; sc_d_rvalid <= 1'b0; end
   end
   always @(posedge clk_mach) begin
     rq_rd <= ext_rd && rd_sd && !hit; rq_wr <= post || w2_wr;

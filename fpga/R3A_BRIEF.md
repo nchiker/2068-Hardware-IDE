@@ -36,14 +36,6 @@ Widening the display's counters (B2), two picture lines (B3, B4) and modes 5 and
 
 Not tried on a Pi 400 (FPGA only: the simulator does not change). Not tried on the board.
 
-## Result (2026-12-24): built, not passed; three planted faults need an Opus
-The full run (`--all`): every real comparison with the lab is equal, 0 late lines, stock unchanged (`programs`, `rom-compare`, `fpga-stock-*`). Release build: slack 1.658 ns, 0 violations (figures in `figures/scld2-connected.md`).
-Two units fail because planted faults are no longer found. All three faults were found with EB alone (`8f0b3bd`, the EB builder's own logs):
-
-| Unit | Planted fault | With EB | With R3a | Why (inferred from the sources, not proven) |
-|---|---|---|---|---|
-| `fpga-scld2m-short` | `PLANT_M4TDISP` (a DMA read for a display target never gives way) | 73 late lines | 0 | The display needs 32 slots a line, not 128, so what the DMA leaves is enough in `late-4`. The design review (1.5) foresaw that this rule might not be needed |
-| `fpga-wait-plants` | `PLANT_EJIDLE` (`$52` says free with a write waiting) | found at 1x, 2x, 4x, 8x | 1x only | Less load on the memory: the waiting write is gone before the CPU can look |
-| `fpga-wait-plants` | `PLANT_WAIT_MVHOLD0` (the DMA's hold off after a switch to mode 0) | found | not found | Probably the same: the movers are done sooner |
-
-**To decide (Opus):** for each, a scenario that shows the fault again (more load: a DMA beside it, for example), a change of what the test must find, or for `M4TDISP` removing the rule in `ts_dma_mv.v` (`m4`). The builder changed none of these tests. R2 is not started.
+## Result (2026-12-24)
+The first full run (`--all`) had every real comparison with the lab equal, 0 late lines and stock unchanged, but three planted faults were no longer found. An Opus settled each (`R3A_REVIEW.md`; all its steps are built, F-212): the DMA keeps the lab's time for a display-RAM target (the `m4` rule is gone), the display's margin is checked with a load on the port (64 jobs a line: nothing late; 80: 51 late lines), `PLANT_EJIDLE` is found by a count of commands ending with a write under way (at all four speeds; wrong bytes at 1x), and `PLANT_WAIT_MVHOLD0` by `w1-mode0t` at 1x. `fpga-scld2m-short` and `fpga-wait-plants` pass.
+Release build of the display's part (before these steps): slack 1.658 ns, 0 violations (figures in `figures/scld2-connected.md`). Engine speed at 1x not measured. Not on the board.

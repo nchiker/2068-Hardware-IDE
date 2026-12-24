@@ -19,7 +19,7 @@ const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const ORG = 0x8000, TABLE = 0xC000, RESULTS = 0xF000, DONE = 0xFFF0, DMA_SRC = 0xA000, DMA_DST = 0xB000, DMA_LEN = 1000, DMA_GOES = 12;
 
 // op codes of the table
-const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, TIGHT = 13, SPIN = 14, SPINW = 15, END = 0;
+const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, TIGHT = 13, SPIN = 14, SPINW = 15, TIGHT0 = 16, END = 0;
 export const MARK = 0xEFF0;                    // R1: a program's step number, for the reference (which pictures to take)
 const SOURCE = `
         org ${ORG}
@@ -58,6 +58,8 @@ next:   ld a,(hl)
         jp z,optight
         dec a
         jp z,opspin
+        dec a
+        jp nz,optigh0
 opspinw: call spinhd            ; W1 code review 1: a command, and a CPU write to its last byte as soon as \$52 says free; long after, that byte is kept
 sw1:    push af
         call spingo
@@ -108,6 +110,38 @@ sq1:    dec a
         pop af
         dec a
         ret
+optigh0: push de                ; the line, the delay, the byte's address: mode 0 near the start of the next line, the go 27 T-states later, the byte read at once
+        ld e,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        push hl
+        ld h,(hl)
+        ld l,a
+        ld a,\$66
+        out (\$27),a
+t0a:    in a,(\$2F)
+        cp e
+        jr nz,t0a
+        ld a,\$41
+        out (\$27),a
+        ld c,\$27
+        ld d,\$F1
+        xor a
+t0b:    djnz t0b
+        out (\$2F),a             ; mode 0
+        out (c),d
+        inc a
+        out (\$2F),a             ; the go
+        ld a,(hl)
+        pop hl
+        inc hl
+        pop de
+        ld (de),a
+        inc de
+        jp next
 optight: push hl                ; W1: at line (hl) mode 0, at once the DMA's go (the descriptor is written) and the last target byte read; the entry is the line, then the byte's address
         inc hl
         ld c,(hl)
@@ -268,6 +302,7 @@ function list() {
     frames: (n) => { t.push(FRAMES, n & 255); },
     line: (n) => { t.push(LINE, n & 255); },
     tight: (line, a) => { t.push(TIGHT, line & 255, a & 255, a >> 8); },
+    tight0: (line, n, a) => { t.push(TIGHT0, line & 255, n, a & 255, a >> 8); },
     spin: (a, n) => { t.push(SPIN, a & 255, a >> 8, n); },
     spinw: (a, n) => { t.push(SPINW, a & 255, a >> 8, n); },
     fill: (r, count, first, step) => { t.push(FILL, r, count & 255, count >> 8, first & 255, step & 255); },
@@ -339,10 +374,10 @@ function shortProgram(mode) {
   L.wait();
   return L.t;
 }
-// mid review finding 2: mode 4, goes of 4,096 bytes from SDRAM ($A000) into display RAM at $6000: the movers' reads give way to the display, so no line is late
-function lateProgram() {
+// mid review finding 2 (F-212): mode 4 or 2, goes of 4,096 bytes from SDRAM ($A000) into display RAM at $6000: the movers keep the lab's time, and no line is late
+function lateProgram(mode = 4) {
   const L = list();
-  L.w(VID.mode, 4); L.delay(60);
+  L.w(VID.mode, mode); L.delay(60);
   for (let k = 0; k < 12; k++) { L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + k), 0, ...le3(0x6000), ...le3(4096), 0]) L.w(0xF3, b); L.delay((k * 61) % 251 + 1); L.goRead(0x6000 + 4095); L.peek(0x6000 + (k * 341)); }
   L.wait();
   return L.t;
@@ -521,6 +556,20 @@ function mode0Program() {
   L.wait();
   return L.t;
 }
+// R3a review: as w1-mode0's second half, the switch to mode 0 and the go tied to the start of a line by the program itself, goes of 12, 16 and 24 bytes
+function mode0tProgram() {      // 'w1-mode0t'
+  const L = list(), pat = pattern(DMA_LEN + 64);
+  for (let k = 0; k < 48; k++) {
+    const len = [12, 16, 12, 24][k & 3], tgt = 0xD000 + (k % 8) * 256, last = tgt + len - 1;
+    L.w(VID.mode, 4); L.delay(60); L.frames(1);
+    L.poke(last, pat[(k % 40) + len - 1] ^ 0xFF);
+    L.w(0xF2, 0); for (const b of [0, ...le3(DMA_SRC + (k % 40)), 0, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b);
+    L.delay((k * 7) % 30 + 1);
+    L.tight0(40 + (k * 5) % 130, 13, last);      // 13: at 1x the go falls inside the left-over fetch in more than half of the goes
+  }
+  L.wait();
+  return L.t;
+}
 // W1 code review 1: mode M, speed setting S ($08): boxes of 4, 8, 16 and 64 dots, one line, $52 polled. The box's last byte (video memory through slot 5) is set to another value first and then read at once,
 // or written at once ($3C, which the engine's older write must not take away). Modes 1 and 3 hold two dots a byte.
 export const FREE_WIDTHS = [4, 8, 16, 64], FREE_READS = 150, FREE_WRITES = 60;
@@ -538,14 +587,14 @@ function freeProgram(mode, setting) {
 export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [4, 3], [1, 0], [2, 1], [3, 2], [1, 3]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
   ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
-  'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program,
+  'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program, 'w1-mode0t': mode0tProgram,
   'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
-  'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': lateProgram,
+  'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': () => lateProgram(4), 'late-2': () => lateProgram(2),
   'speed-1': () => speedProgram({ mode: 1, setting: 0 }), 'speed-2': () => speedProgram({ mode: 0, setting: 1 }), 'speed-4': () => speedProgram({ mode: 0, setting: 2 }), 'speed-m1': () => speedProgram({ mode: 1, setting: 2 }),
 };
 export const pattern = (n) => Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11 + (i >> 8) * 5) & 255);
