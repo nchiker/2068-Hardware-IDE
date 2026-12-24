@@ -630,6 +630,37 @@ function windowsProgram(mode) {
   return L.t;
 }
 
+// R2 (tests/fpga-scld2r2.mjs): sprites on the connected machine. The shapes are what the bench fills video memory with. Records written through $60/$61; $83 asked twice, two frames apart, over a standing picture
+const spriteRecords = (L, rec) => { L.w(0x60, 0); for (let n = 0; n < 64; n++) { const [x, y, shape, flags] = rec(n); for (const v of [x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255, shape, flags, 0, 0]) L.w(0x61, v); } };
+const askTouches = (L) => { L.w(VID.command, 0x83); L.frames(2); L.w(VID.command, 0x83); for (let i = 0; i < 16; i++) L.r(VID.adata); L.r(VID.aindex); };
+function spriteProgram(mode) {
+  const L = list(), s = r1Steps(L), wide = mode >= 3 ? 2 : 1;
+  L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0); L.w(0x63, 0);
+  // 17 on a line, pairs that meet, both mirrors, the edges
+  spriteRecords(L, (n) => n < 17 ? [n * 13 * wide, 40, n, 1 + 2 * (n & 3)] : [((n * 37) % 270 - 8) * wide, 56 + ((n * 23) % 136), n, n & 7 ? 1 + 2 * (n & 3) : 0]);
+  L.w(0x64, 3); s.step(); askTouches(L);
+  L.r(0x64); L.r(0x60); L.r(0x61); L.r(0x62); L.r(0x63);
+  spriteRecords(L, (n) => [((n * 29) % 256) * wide, (n * 11) % 180 - 4, 63 - n, 1 + 2 * ((n >> 1) & 3)]);
+  L.w(0x64, 3); s.step(); askTouches(L);
+  L.w(0x68, 5); L.w(0x6A, 3); L.w(0x46, 1); L.w(0x64, 7); L.frames(1); L.w(0x46, 0); s.step(); askTouches(L);
+  L.w(0x64, 0); s.step();
+  return L.t;
+}
+// R2 load: mode 4, four bands of 16 sprites (16 on every line of a band), the CPU reading SDRAM without a pause, engine copies and DMA into display RAM; no line may be late, no sprite line unfinished
+function spriteLoadProgram(setting) {
+  const L = list();
+  L.w(0x08, setting); L.w(VID.mode, 4); L.delay(60); L.w(0x62, 0);
+  spriteRecords(L, (n) => [(n & 15) * 31, 16 + 44 * (n >> 4), n, 1 + 2 * (n & 3)]);
+  L.w(0x64, 3); L.frames(2);
+  for (let k = 0; k < 16; k++) {
+    L.wait(); L.w(VID.pindex, 0); const p = boxParams(k, k, 400, 100, k & 1); p[8] = 64; p[10] = 80; for (const v of p) L.w(VID.pdata, v); L.w(VID.command, 5);
+    dmaGo(L, 0, DMA_SRC + k, 0, 0x6000, 4096);
+    for (let i = 0; i < 24; i++) { L.delay(255); L.peek(0xA000 + i * 64 + k); L.poke(0xB000 + i + k * 24, i + k); }      // the CPU's code, data and table are in the SDRAM: it reads it all the while
+  }
+  L.wait(); askTouches(L);
+  return L.t;
+}
+
 export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [4, 3], [1, 0], [2, 1], [3, 2], [1, 3]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
   ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
@@ -638,6 +669,7 @@ export const SC4_PROGRAMS = {
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
+  'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2),
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),

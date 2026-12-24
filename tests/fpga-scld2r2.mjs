@@ -3,7 +3,9 @@
 //   node tests/fpga-scld2r2.mjs frame     random frames in modes 1-4: 64 records, more than 16 on a line, mirror, upside down, order, see-through, the edges, camera offsets, the second picture, "with flip",
 //                                         a mode write in the middle of a frame; planted ORDER, 17, NOCLEAR, GOSTICK, NOSWEEP
 //   node tests/fpga-scld2r2.mjs touch     $83: both kinds, hidden pixels, two frames before a read, 16 colours' $63; a slow memory (lines not finished are counted); planted TOUCHHID, KEEPTOUCH
-// The port that fetches the shapes is the bench's here; the real one is in the units scld2r2-load and fpga-sdram. Exit 77 when a needed tool is missing.
+//   node tests/fpga-scld2r2.mjs machine   the whole machine in modes 1-4 (the shapes fetched through the SDRAM port): results with $83, video memory and pictures against core/
+//   node tests/fpga-scld2r2.mjs load      mode 4, 16 sprites on every line of four bands, the CPU on SDRAM, engine copies and DMA into display RAM, at 1x and 4x: no late line, no unfinished sprite line
+// The port that fetches the shapes is the bench's in frame and touch; machine and load have the real one. Exit 77 when a needed tool is missing.
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +20,7 @@ import { have } from '../fpga/tools.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), OUT = ROOT + 'out/fpga/scld2r2/';
 const part = process.argv[2];
-if (!['frame', 'touch'].includes(part)) { console.error('usage: node tests/fpga-scld2r2.mjs <frame|touch>'); process.exit(2); }
+if (!['frame', 'touch', 'machine', 'load'].includes(part)) { console.error('usage: node tests/fpga-scld2r2.mjs <frame|touch|machine|load>'); process.exit(2); }
 if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const t0 = Date.now(); mkdirSync(OUT, { recursive: true });
@@ -154,6 +156,19 @@ function touchScene(seed) {
     s.ask(); s.w(SPRITE.control, 0); s.end(); s.ask(); s.end(); s.ask(); s.end();
   }
   return { s, mem };
+}
+
+if (part === 'machine' || part === 'load') {
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { machineCheck } = await import('../fpga/sim/scld2/machine-check.mjs');
+  const m = machineCheck(OUT + 'run/', part), b = await m.benchOf();
+  for (const n of part === 'machine' ? ['r2-m1', 'r2-m2', 'r2-m3', 'r2-m4'] : ['r2-load-1x', 'r2-load-4x']) {
+    const js = m.reference(n), hw = m.run(b, n, js.frames + 10, n), d = m.check(hw, js);
+    if (d.length) fail(n + ': ' + d.join('; ')); else console.log(n + ': equal to JS (results, video memory, palette' + (part === 'machine' ? ', pictures' : '') + '), no late lines, ' + hw.unfinished + ' unfinished sprite lines, ' + js.frames + ' frames');
+  }
+  console.log((failed ? failed + ' FAILURES' : 'ok') + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
+  process.exit(failed ? 1 : 0);
 }
 
 const clean = await bench();
