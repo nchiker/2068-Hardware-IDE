@@ -5,7 +5,7 @@ module ebuf_top (
   input rst_sd_n, input mrst, input [2:0] ph, input [1:0] eff, input rslot_ev, input sc_hold,
   input start, input m_req, input m_we, input [16:0] m_addr, input [3:0] m_be, input [31:0] m_wdata, output m_ack, output m_idle, output m_rvalid, output [31:0] m_rdata,
   input [22:0] ext_addr, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [7:0] fast_b, output fast4, output rd_wait, output wr_wait,
-  input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack,
+  input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output sc_d_rvalid, output [31:0] sc_d_rdata,
   output ready_m, output [15:0] gap_max, output [31:0] viol,
   input bd_we, input [20:0] bd_word, input [31:0] bd_din, output [31:0] bd_q);
   wire [31:0] dq_o, dq_oen, mdq, nref, max_gap; wire [15:0] viol_mask; wire [2:0] mcl, mbl; wire inited;
@@ -16,7 +16,7 @@ module ebuf_top (
   scld2_ebuf ebuf(.clk(clk_mach), .rst(mrst), .start(start), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd));
   ts_sdram_port #(22500, 640, 3) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
-    .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(), .sc_d_rdata(),
+    .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .go_dma(1'b0), .mv_busy(1'b0), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(1'b0), .sc_hold(sc_hold),
     .ext_addr(ext_addr), .ext_m3(ext_addr[22:21] == 2'b11), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fq), .fast4(fast4),

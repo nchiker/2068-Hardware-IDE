@@ -3,10 +3,11 @@
 // the end of the run. Commands: random reads and writes on 8 to 48 words close together, overlapping copies (any byte offset), 16-colour dot copies, runs of reads; speeds 1x, 1x held, 2x, 4x, 8x; the display
 // at 0, 32, 64 or 128 words a line; the CPU's own RAM traffic beside it; video memory changed by the CPU between two commands, the next command reading there first.
 //   Vbench SEED COMMANDS [EDGE]    (EDGE 0-3: the SDRAM clock of each group of four on which clk_mach rises, harness.h)
-// Output: EBUF commands C reads R writes W cpu P wrong X cpuwrong Y memwrong Z viol V late L gap G. Exit 1 on any wrong, violation, late line, or a command that does not end (STUCK).
+// Output: EBUF commands C reads R writes W cpu P wrong X cpuwrong Y memwrong Z viol V late L gap G disp D dispwrong E. Exit 1 on any wrong, violation, late line, or a command that does not end (STUCK).
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <deque>
 #include <vector>
 #include <algorithm>
 #include "Vtop.h"
@@ -35,14 +36,17 @@ static uint32_t wdata(const Op& o) {
   return o.val;
 }
 
-// ---- the display
+// ---- the display (R3a): as scld2_disp, one word a tick, lines of 32, 64 or 128 words; it reads the top 4096 words of video memory, which no command writes, and every word is compared, in order
+static const uint32_t DWORDS = 4096, DBASE = VWORDS - DWORDS;
 static int dispWords = 0, dispLeft = 0, dispAt = 0;
+static std::deque<uint32_t> dexp;
+static long ndisp = 0, dispwrong = 0;
 static int sampled = 0;
 
 static void tick() {
   long line = ticks / 1792;
   if (ticks % 1792 == 0) { if (dispLeft) late++; dispLeft = (dispWords && line % 262 < 192) ? dispWords : 0; }
-  m->sc_d_req = dispLeft > 0; m->sc_d_addr = ((line % 262) * 128 + dispAt) & (VWORDS - 1);
+  m->sc_d_req = dispLeft > 0; m->sc_d_addr = DBASE + (((line % 262) * 128 + dispAt) & (DWORDS - 1));
   m->ph = ticks & 7; m->rslot_ev = eff && (ticks & 7) == 1;
   // the engine's request of this tick
   m->start = startPulse; m->m_req = 0; m->m_we = 0; const Op* o = 0; bool write = false;
@@ -57,7 +61,12 @@ static void tick() {
   bool ack = m->sc_d_ack, acc = m->m_req && m->m_ack; uint32_t wd = m->m_wdata;
   uint64_t mc = clk->mach_clocks;
   do { sampled = m->fast4 ? m->fast_b : m->ram_q; clk->step_sd(); } while (clk->mach_clocks == mc);
-  if (ack) { dispLeft--; dispAt = (dispAt + 1) & 127; }
+  if (ack) { dispLeft--; dispAt = (dispAt + 1) & 127; dexp.push_back(vref[m->sc_d_addr]); }
+  if (m->sc_d_rvalid) {
+    ndisp++;
+    if (dexp.empty()) { if (dispwrong++ < 8) printf("WRONG: command %ld tick %ld a display word nobody asked for\n", cmdNo, ticks); }
+    else { if (m->sc_d_rdata != dexp.front()) { if (dispwrong++ < 8) printf("WRONG: command %ld tick %ld display word %08x, wants %08x\n", cmdNo, ticks, (unsigned)m->sc_d_rdata, dexp.front()); } dexp.pop_front(); }
+  }
   startPulse = false;
   if (o && o->k == NOP) pc++;
   if (acc) {
@@ -213,11 +222,12 @@ int main(int argc, char** argv) {
   m->mrst = 0; idle(64);
   for (cmdNo = 0; cmdNo < commands; cmdNo++) {
     command(cmdNo > 0 && rnd(3) == 0);
-    if (wrong + cpuwrong + memwrong > 20) break;                        // enough to say it
+    if (wrong + cpuwrong + memwrong + dispwrong > 20) break;                        // enough to say it
   }
-  dispWords = 0; idle(64);
+  dispWords = 0; idle(2000);
+  if (!dexp.empty()) { dispwrong++; printf("WRONG: at the end %zu display words have not come back\n", dexp.size()); }
   for (uint32_t w = 0; w < VWORDS; w++) if (chip(VBASE + w) != vref[w]) { memwrong++; if (shown++ < 8) printf("WRONG: at the end word %05x in memory %08x, wants %08x\n", w, chip(VBASE + w), vref[w]); }
-  printf("EBUF commands %ld reads %ld writes %ld cpu %ld wrong %ld cpuwrong %ld memwrong %ld viol %u late %ld gap %d\n", cmdNo, nreads, nwrites, ncpu, wrong, cpuwrong, memwrong, (unsigned)m->viol, late, (int)m->gap_max);
-  bool bad = wrong || cpuwrong || memwrong || m->viol || late || m->gap_max >= 1757;
+  printf("EBUF commands %ld reads %ld writes %ld cpu %ld wrong %ld cpuwrong %ld memwrong %ld viol %u late %ld gap %d disp %ld dispwrong %ld\n", cmdNo, nreads, nwrites, ncpu, wrong, cpuwrong, memwrong, (unsigned)m->viol, late, (int)m->gap_max, ndisp, dispwrong);
+  bool bad = wrong || cpuwrong || memwrong || dispwrong || !ndisp || m->viol || late || m->gap_max >= 1757;
   delete m; return bad ? 1 : 0;
 }

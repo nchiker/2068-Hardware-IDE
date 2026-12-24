@@ -17,9 +17,16 @@ module engine_top (
 `ifndef UCODE_HEX_B
 `define UCODE_HEX_B "out/fpga/engine2/ucode_b.hex"
 `endif
+  // R5 (tests/fpga-scld2r5.mjs): with COVER_RTL the covered cells come from the machine's scld2_cover, not from the bench's map
+  wire wm_we; wire [6:0] wm_a; wire [7:0] wm_d; wire cq, anyc;
+`ifdef COVER_RTL
+  scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .c_q(cq), .any_cov(anyc));
+`else
+  assign cq = c_q, anyc = any_cov;
+`endif
   scld2_engine #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
     .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .set_o(), .mode_wr(mode_wr),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(cq), .any_cov(anyc), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(1'b1), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(busy), .run(run), .start(start), .slot_v(slot_v));
   reg [19:0] tally;

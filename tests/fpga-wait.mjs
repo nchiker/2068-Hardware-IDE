@@ -27,7 +27,7 @@ mkdirSync(RUN, { recursive: true });
 const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + part + '.b2'; writeFileSync(b2, pages);
 const leapImg = RUN + 'leap-' + part + '.b2'; { const a = Buffer.alloc(0x6000); readFileSync(ROOT + 'roms/leap-0.rom').copy(a, 0); readFileSync(ROOT + 'roms/leap-1.rom').copy(a, 0x4000); writeFileSync(leapImg, a); }
 
-const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); const h = /^BUF hits (\d+) stale (\d+)/m.exec(out); if (!h) throw new Error('the bench printed no BUF line'); return { hits: +h[1], stale: +h[2], n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], dcap: +(/DCAP (\d+)/.exec(out)?.[1] ?? -1), dext: +(/^DEXT max (\d+)/m.exec(out)?.[1] ?? -1), tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
+const figures = (out) => { const w = /^WAITS (\d+) max (\d+) total (\d+)/m.exec(out), r = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(out); if (!w || !r) throw new Error('the bench printed no WAITS or REFRESH line: ' + out.slice(-300)); const k = /^WCHK (\d+) reads (\d+) held (\d+) writes (\d+) bad yield (\d+) early (\d+) free (\d+)/m.exec(out); if (!k) throw new Error('the bench printed no WCHK line'); const h = /^BUF hits (\d+) stale (\d+)/m.exec(out); if (!h) throw new Error('the bench printed no BUF line'); return { hits: +h[1], stale: +h[2], n: +w[1], max: +w[2], total: +w[3], gap: +r[1], late: +r[2], reads: +k[1], held: +k[2], writes: +k[3], bad: +k[4], yld: +k[5], early: +k[6], free: +k[7], dcap: +(/DCAP (\d+)/.exec(out)?.[1] ?? -1), dext: +(/^DEXT max (\d+)/m.exec(out)?.[1] ?? -1), tape: Math.max(0, ...[...out.matchAll(/^TAPE served (\d+)/gm)].map((m) => +m[1])) }; };      // tape: jobs served to the tape-like user (BENCH_TAPE), to the last 500
 // W2 (MEMORY_WAIT_DESIGN.md 5): in every run, every byte the read buffer gives is the memory's (a planted fault's bench is judged by the caller)
 function staleCheck(tag, bench, fig) { if (fig.stale && !/plant_/.test(bench.exe)) fail(tag + ': ' + fig.stale + ' of ' + fig.hits + ' bytes from the read buffer are not the memory\'s'); }
 const hitText = (fig) => 'buffer hits ' + fig.hits + (fig.hits + fig.reads ? ' (' + (100 * fig.hits / (fig.hits + fig.reads)).toFixed(1) + '% of the reads above 1x)' : '') + ', stale ' + fig.stale;
@@ -178,7 +178,7 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
     if (hw.mv[0] || hw.mv[1]) out.push('MVFLAGS late ' + hw.mv[0] + ' bad ' + hw.mv[1]);
     return out;
   };
-  const line = (x) => 'speed code up to ' + x.eff + ', waits ' + x.fig.n + ' (longest ' + x.fig.max + ', ' + x.fig.total + ' ticks), late lines ' + x.late + ', late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap + ', checked ' + x.fig.reads + ' reads, ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong, yield broken ' + x.fig.yld + ', DMA holds ended early ' + x.fig.early + ', ' + hitText(x.fig);
+  const line = (x) => 'speed code up to ' + x.eff + ', waits ' + x.fig.n + ' (longest ' + x.fig.max + ', ' + x.fig.total + ' ticks), late lines ' + x.late + ', late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap + ', checked ' + x.fig.reads + ' reads, ' + x.fig.writes + ' deferred writes, ' + x.fig.bad + ' wrong, yield broken ' + x.fig.yld + ', DMA holds ended early ' + x.fig.early + ', commands ended with a write under way ' + x.fig.free + ', ' + hitText(x.fig);
   // code review 1: one free program: equal to JS, and the JS side shows that the case is the one meant (no read gives the value set before the box, every write stays)
   const freeRun = (bench, mode, setting, tag) => {
     const name = 'w1-free-' + mode + '-' + setting, x = run(bench, name, [1, 2, 4, 8][setting], tag), js = reference(name), d = differences(x, js);
@@ -194,7 +194,7 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
       console.log(r.text + ', ' + line(r.x));
       if (r.stale) fail(r.text + ': the JS reference itself shows ' + r.stale + ' old values: the program does not test what it says');
       if (r.d.length) fail(r.text + ': ' + r.d.join('; '));
-      if (r.x.late || r.x.fig.late || r.x.fig.gap >= 1757 || r.x.fig.bad || r.x.fig.yld || r.x.fig.early) fail('mode ' + mode + ' setting ' + setting + ': ' + line(r.x));
+      if (r.x.late || r.x.fig.late || r.x.fig.gap >= 1757 || r.x.fig.bad || r.x.fig.yld || r.x.fig.early || r.x.fig.free) fail('mode ' + mode + ' setting ' + setting + ': ' + line(r.x));
       if (r.x.eff !== setting) fail('mode ' + mode + ': the CPU ran at speed code ' + r.x.eff + ', wanted ' + setting);
     }
   } else if (part === 'plants-8x') {      // W3: the places where a T-state of one tick needed its own rule, each planted; PLANT_8X_WPASS is in fpga-buf, PLANT_8X_LASTBYTE in core-8x
@@ -224,15 +224,23 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
   } else if (part === 'plants') {
     for (const setting of [0, 1, 2, 3]) {      // code review 1: m_idle left out
       const r = freeRun(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: 'PLANT_EJIDLE' }), 4, setting, 'plant_ejidle-' + setting);
-      if (r.reads || r.writes) console.log('planted PLANT_EJIDLE ($52 says free with a write waiting): found (' + r.text + ')'); else fail('planted PLANT_EJIDLE was not found: ' + r.text);
+      // R3a review: the count of commands ending with a write under way sees it at every speed; the wrong bytes show at 1x (above it the faster CPU's read comes late enough since the port got faster)
+      if (r.x.fig.free && (setting || r.reads || r.writes)) console.log('planted PLANT_EJIDLE ($52 says free with a write waiting): found (' + r.x.fig.free + ' commands ended with a write under way; ' + r.text + ')'); else fail('planted PLANT_EJIDLE was not found: ' + r.x.fig.free + ' commands ended with a write under way; ' + r.text);
     }
     { const x = dmaNext(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: 'PLANT_WAIT_MVGUARD,BENCH_DJAM' }), 4, 'plant_wait_mvguard', 'f10-wdma');      // code review 2
       if (x.err) console.log('planted PLANT_WAIT_MVGUARD (mode 0 above 1x does not wait for the movers): found (' + x.text + ')'); else fail('planted PLANT_WAIT_MVGUARD was not found: ' + x.text); }
     for (const [pl, what, name, seen] of [['PLANT_WAIT_NOYIELD', 'yield stuck at 0', 'w1-fill-4', (x) => x.late || x.mv[0] || x.fig.yld], ['PLANT_WAIT_NOOVD', 'the overdue refresh off', 'w1-busy-4', (x) => x.fig.gap >= 1757],
-      ['PLANT_WAIT_SHORTBLK', 'a short DMA piece blocks', 'w1-tiny-4', (x) => !x.done || x.late || x.fig.gap >= 1757], ['PLANT_WAIT_MVHOLD0', 'mv_hold off after a switch to mode 0', 'w1-mode0', (x) => differences(x, reference('w1-mode0')).length && x.fig.early]]) {
+      ['PLANT_WAIT_SHORTBLK', 'a short DMA piece blocks', 'w1-tiny-4', (x) => !x.done || x.late || x.fig.gap >= 1757]]) {
       let found = false, how = '';
       try { const x = run(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: pl }), name, 4, pl.toLowerCase()); found = !!seen(x); how = line(x); } catch (e) { found = true; how = e.message.slice(0, 200); }
       if (found) console.log('planted ' + pl + ' (' + what + ') on ' + name + ': found (' + how + ')'); else fail('planted ' + pl + ' (' + what + ') was not found on ' + name + ': ' + how);
+    }
+    { // R3a review: the DMA's go inside the display's left-over fetch after a switch to mode 0, tied to the line by the program itself, at 1x
+      const name = 'w1-mode0t', js = reference(name), c = run(await buildBoardMachine({ ram: 'sdram', scld2: true }), name, 1, 'mode0t-clean'), d = differences(c, js);
+      console.log('clean ' + name + ' at 1x: ' + (d.length ? 'DIFFERENT' : 'equal to JS') + ', MVFLAGS ' + c.mv.join(' ') + ', ' + line(c));
+      if (d.length || c.fig.early || c.mv[0] || c.mv[1]) fail('the clean bench on ' + name + ': ' + d.join('; ') + ', ' + line(c));
+      const x = run(await buildBoardMachine({ ram: 'sdram', scld2: true, plant: 'PLANT_WAIT_MVHOLD0' }), name, 1, 'plant_wait_mvhold0'), e = differences(x, js);
+      if (e.length && x.fig.early) console.log('planted PLANT_WAIT_MVHOLD0 (mv_hold off after a switch to mode 0) on ' + name + ' at 1x: found (' + e[0] + '; ' + line(x) + ')'); else fail('planted PLANT_WAIT_MVHOLD0 was not found on ' + name + ': ' + line(x));
     }
     for (const plant of ['', 'PLANT_BUF_NOFLUSH']) {      // W2 review 1, in the SCLD 2 machine (mode 4)
       const x = dmaNext(await buildBoardMachine({ ram: 'sdram', scld2: true, plant }), 4, (plant || 'clean').toLowerCase() + (plant ? '-wbuf4' : '-wbuf4-plants'), 'f10-wbuf4');
@@ -244,13 +252,14 @@ if (part.startsWith('scld-') || part.startsWith('plants') || part === 'free') {
   } else {
     const n = SPEED, b = await buildBoardMachine({ ram: 'sdram', scld2: true });
     let bufHits = 0;
-    for (const name of ['join', 'dma-a', 'dma-b', 'dma-c', 'short-1', 'short-2', 'short-3', 'short-4', 'late-4', 'w1-busy-2', 'w1-busy-4', 'w1-fill-4', 'w1-tiny-4', 'w1-mode0', 'r1-records', 'r1-draw1']) {
+    for (const name of ['join', 'dma-a', 'dma-b', 'dma-c', 'short-1', 'short-2', 'short-3', 'short-4', 'late-4', 'late-2', 'w1-busy-2', 'w1-busy-4', 'w1-fill-4', 'w1-tiny-4', 'w1-mode0', 'r1-records', 'r1-draw1']) {
       const x = run(b, name, n, part + '-' + name), d = differences(x, reference(name));
       console.log(name + ' at ' + n + 'x: ' + (d.length ? 'DIFFERENT' : 'equal to JS') + ', ' + line(x));
       if (d.length) fail(name + ' at ' + n + 'x: ' + d.join('; '));
       if (x.late || x.fig.late || x.fig.gap >= 1757) fail(name + ' at ' + n + 'x: late lines ' + x.late + ', late_cnt ' + x.fig.late + ', gap_max ' + x.fig.gap);
       if (x.fig.yld) fail(name + ' at ' + n + 'x: ' + x.fig.yld + ' CPU or DMA jobs went after one while a display word waited');
       if (x.fig.early) fail(name + ' at ' + n + 'x: ' + x.fig.early + ' DMA holds ended with the movers busy');
+      if (x.fig.free) fail(name + ' at ' + n + 'x: ' + x.fig.free + ' commands ended with a write of the engine\'s under way');
       if (x.fig.bad) fail(name + ' at ' + n + 'x: ' + x.fig.bad + ' waits or take strobes differ from the go clocks');
       if (x.fig.max > WAIT_MAX[n]) fail(name + ' at ' + n + 'x: a wait of ' + x.fig.max + ' ticks');
       if (x.eff !== Math.log2(n)) fail(name + ' at ' + n + 'x: the CPU ran at speed code ' + x.eff);

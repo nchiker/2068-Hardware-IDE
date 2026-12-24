@@ -27,7 +27,7 @@ One command: a string of letter codes, drawn from a font in video memory (banks 
 | Other fonts | the letter's 8 bytes come from the ROM or a table | a font number: a game's own letters at no extra cost |
 
 - Limits: a colour change starts a new string (the editor's coloured keywords); in modes 0-2 LeapNext also keeps its own copy of the cell colours. Windows save nothing underneath: a pop-up menu needs a box copy first.
-- On the board, windows 2-7 are step R5, not built.
+- On the board, windows 2-7 keep window 0 out (step R5: built, bench and release build only, not on the board). While one is open, scrolls and copies in window 0 are much slower than in the lab (`LEAPNEXT_CHANGES.md` row 18).
 
 ## B. Hardware the lab has today; only LeapNext would change
 

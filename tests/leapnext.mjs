@@ -60,7 +60,7 @@ function half(first) {
 }
 const text = () => { const l = half(0), r = half(32); return l.map((line, i) => (line.padEnd(32) + r[i]).trimEnd()); };
 const first = text();
-check('LeapNext starts in the chip mode 4 (64 columns) and shows the editor status row', v.mode === 4 && first[23] === '2068 LEAP V2.1.2', JSON.stringify(first[23]));
+check('LeapNext starts in the chip mode 4 (64 columns) and shows the editor status row', v.mode === 4 && first[23] === '2068 LEAP V3.0.0', JSON.stringify(first[23]));
 for (const key of ['P', 'R']) {           // two keys typed: the editor takes them
   const { row, bit } = MATRIX_KEY[key];
   m.keyboard.matrix[row] &= ~(1 << bit); for (let i = 0; i < 8; i++) m.runFrame();

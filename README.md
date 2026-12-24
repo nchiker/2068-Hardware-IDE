@@ -31,8 +31,8 @@ This serves the app on your computer only and opens it in your browser. No packa
   since it started. Cartridges, tapes, ROMs and settings are remembered. **Eject** takes out the cartridge, tape
   and your own ROMs. A running program's memory is not saved.
 - **Keys** shows what the PC keys do. **F9** moves from the 2068 to the buttons and menus (Tab goes on from
-  there); **Esc** comes back to the 2068. At 900 pixels wide or less, Sound, Joystick, Keys and Full screen are
-  under **More**.
+  there); **Esc** comes back to the 2068. At 900 pixels wide or less, Sound, Joystick, Paste, Keys and Full screen
+  are under **More**.
 - **ROM** (Machine tab): *Classic TS2068*, where one key types a keyword, or *Leap V2*, where you type words in
   full. In Leap: Esc is BREAK, Insert adds a line, **Shift+Delete** deletes a line, F1-F4 type `load ""`, `run`,
   `list`, `save "`, and keys Leap has no use for (Tab, Alt, Caps Lock, Page Up / Down) do nothing.
@@ -50,6 +50,16 @@ This serves the app on your computer only and opens it in your browser. No packa
   itself: the page asks before closing while Ctrl is down, and **Full screen** gets more keys where the browser
   allows it.
 - **Joystick** turns the arrow keys and Space into joystick 1; Space then does not type. A game pad works too.
+- **Paste**: **Ctrl+V** (Cmd+V on a Mac) or the **Paste** button types the text on your clipboard into the 2068, key
+  by key, about 20 characters a second with a Leap ROM (less with the classic ROM). Each new line is ENTER. Any key,
+  Reset, or leaving the page stops it; that key is not typed. Characters the machine cannot type are skipped and
+  counted in the message line. **Right Ctrl+V** is still SYMBOL SHIFT+V, and `/` types from its own key as before.
+  - With **Leap V2** and **LeapNext** a key is pressed only when the ROM is waiting for one, so a long line or a
+    slow one loses nothing. A program that reads `INKEY$` without ever waiting holds the paste until you stop it.
+    After a command that leaves output on the screen, the next pasted key dismisses it, as a typed one would.
+  - On **LeapNext** each line's leading spaces are left out: its editor indents a new line itself.
+  - With the **classic** ROM one key types a keyword, so a program listing does not arrive as written. Text inside
+    quotes, after `REM`, or typed at an `INPUT` does.
 
 ## Added memory and SCLD 2 (invented hardware)
 Pick **Memory** and **Video**, or press a demo on the **Demos** tab: up to 1,792K of banked RAM, and 256x192 pictures in 16 or

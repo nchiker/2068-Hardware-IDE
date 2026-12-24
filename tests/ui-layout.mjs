@@ -97,13 +97,13 @@ check('Lab is closed again', await evaluate(`document.getElementById('lab-toggle
 // More: at 900 or less the last group is behind it
 await browser.size(901, 700); await sleep(300);
 g = await evaluate(geometry);
-check('901 wide: Sound, Joystick, Keys and Full screen are in the bar, no More', g.viewShown && !g.moreShown);
+check('901 wide: Sound, Joystick, Paste, Keys and Full screen are in the bar, no More', g.viewShown && !g.moreShown);
 await browser.size(900, 700); await sleep(300);
 g = await evaluate(geometry);
 check('900 wide: they are behind More', !g.viewShown && g.moreShown);
 await browser.click('#more'); await sleep(150);
 const view = await evaluate(`(() => { const b = document.getElementById('view').getBoundingClientRect(); return { shown: getComputedStyle(document.getElementById('view')).display !== 'none', inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, buttons: [...document.querySelectorAll('#view button')].map((x) => x.textContent) }; })()`);
-check('More opens the four buttons inside the window', view.shown && view.inside && view.buttons.length === 4, view.buttons.join());
+check('More opens the five buttons inside the window', view.shown && view.inside && view.buttons.length === 5, view.buttons.join());
 await browser.shot('light-900x700-more');
 await browser.click('#sound'); await sleep(100);
 check('choosing one closes the menu, and it did its job', !(await evaluate(geometry)).viewShown && (await evaluate(`document.getElementById('sound').textContent`)) === 'Sound off');
