@@ -132,7 +132,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   reg mvf = 1'b0; always @(posedge clk) if (mv_fast) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
   wire v_start, v_take, v_inte, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
-  ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on), .loaded(rc_stor), .force_v(bs_vforce),
+  ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce),
     .v_start(v_start), .v_take(v_take), .inte(v_inte), .a(a_o), .line(vline), .tape(tape), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
   ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take), .v_inte(v_inte),

@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/store/door/';
 const part = process.argv[2] ?? 'scenes';
-if (!['scenes', 'plants'].includes(part)) { console.error('usage: node tests/fpga-store-door.mjs [plants]'); process.exit(2); }
+if (!['scenes', 'plants', 'one'].includes(part)) { console.error('usage: node tests/fpga-store-door.mjs [plants | one SCENE FRAMES EVERY SPEED]'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
@@ -63,6 +63,7 @@ function run(bench, b2, { scene, frames, speed = 1, every = 200, seed = 1, at = 
     const b = spawnSync(bench.exe, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
     if (b.status !== 0) return { ok: false, visits: 0, text: 'the bench exited ' + b.status + ': ' + (b.stdout + b.stderr).slice(-400) };
     const m = /^VISITS (\d+) max (\d+) total (\d+)/m.exec(b.stdout); if (!m) return { ok: false, visits: 0, text: 'no VISITS line' };
+    if (part === 'one') console.log('round ' + round + ': ' + (b.stdout.split('\n').find((l) => l.startsWith('VISITS')) ?? ''));
     const visits = readPairs(out + '.visits'), waits = readPairs(out + '.waits');
     const ref = out + '-js';
     let t;
@@ -85,9 +86,13 @@ const must = (bench, what, min, tag) => {
   if (!x.ok) fail(label + ':\n' + x.text); else if (x.visits < min) fail(label + ': only ' + x.visits + ' visits, ' + min + ' wanted');
 };
 
-if (part === 'scenes') {
+if (part === 'one') {
   const bench = await buildBoardMachine({ ram: 'sdram', log: console.log });
-  for (const speed of [1, 2, 4, 8]) must(bench, { scene: 'store-mix', frames: 12, speed, every: 150 * speed, seed: speed }, 30, 'mix-' + speed);
+  const [scene = 'store-mix', frames = '2', every = '150', speed = '1'] = process.argv.slice(3);
+  must(bench, { scene, frames: +frames, every: +every, speed: +speed, seed: 1, hw: scene.startsWith('gw-') ? GW_HW : scene === 'store-mix' ? F9_HW : STOCK_HW }, 1, 'one');
+} else if (part === 'scenes') {
+  const bench = await buildBoardMachine({ ram: 'sdram', log: console.log });
+  for (const speed of [1, 2, 4, 8]) must(bench, { scene: 'store-mix', frames: 12, speed, every: 40, seed: speed }, 30, 'mix-' + speed);
   for (const speed of [1, 4]) must(bench, { scene: 'int-mix', frames: 10, speed, every: 120 * speed, seed: 7, hw: STOCK_HW }, 20, 'intmix-' + speed);
   must(bench, { scene: 'boot', frames: 8, every: 4000, seed: 3, hw: STOCK_HW }, 5, 'boot-1');
   // on every door address of the HOME ROM the scene reaches, and in the slow door's ranges
