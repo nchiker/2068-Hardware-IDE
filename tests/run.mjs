@@ -475,6 +475,12 @@ function lists(name) {
   listsOf.set(name, found);
   return found;
 }
+// F-213 (owner, 2026-12-24): a gateway, speed or DMA-move plant unit reruns only when its test, the benches (fpga/sim), the tools or a file that holds a planted fault of its kind changes, not for any other machine file.
+// All of them once at RE: by name with --force, or --everything. A fault only they would see shows up there.
+const GW_PLANTED = ['fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_doors.v'];
+const SPD_PLANTED = ['fpga/rtl/stock/ts_irq.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_speed.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_dma_mv.v'];
+const DMA_PLANTED = ['fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mapper.v'];
+for (const [name, planted] of [['fpga-gw-doors-plants', GW_PLANTED], ['fpga-dma-move-plants', DMA_PLANTED], ...['slow-plants-2x', 'slow-plants-4x', 'dma-plants-2x', 'dma-plants-4x', 'dma-plants-1x', 'core-2x-plants', 'core-4x-plants'].map((p) => ['fpga-spd-' + p, SPD_PLANTED]), ['fpga-spd-dcap-plants', [...new Set([...SPD_PLANTED, ...GW_PLANTED])]]]) TESTS[name] = { ...TESTS[name], uses: ['fpga/sim', 'fpga/tools.mjs', 'fpga/tools.lock', ...planted] };
 function fingerprint(name) {
   const { args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
   listsOf.delete(name);                           // read again: files may have come or gone while the test ran
