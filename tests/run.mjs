@@ -390,6 +390,10 @@ const TESTS = {
   ...Object.fromEntries(['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x', 'doors-8x'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part.startsWith('long') ? stepEnd(t) : t]; })),
   // W2: the read buffer at the port (directed cases, random traffic, planted faults); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-buf-' + part, test(['tests/fpga-buf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/buf_top.v', 'fpga/sim/board/buf_bench.cpp', 'fpga/sim/board/buf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-buf')])),
+  // SCLD 2 rest R5: the covered cells of windows 2-7 (scld2_cover) alone, in the engine bench and on the connected machine
+  'fpga-scld2r5-map': test([...CORE, 'fpga/rtl/scld2/scld2_cover.v', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.mjs', 'fpga/tools.lock'], ['map'], 'fpga-scld2r5'),
+  'fpga-scld2r5-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], ['engine'], 'fpga-scld2r5'),
+  'fpga-scld2r5-machine': test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], ['machine'], 'fpga-scld2r5'),
   // EB: the engine's lines of 4 words (scld2_ebuf, the port, the controller); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-ebuf-' + part, test(['tests/fpga-ebuf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/ebuf_top.v', 'fpga/sim/board/ebuf_bench.cpp', 'fpga/sim/board/ebuf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-ebuf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
@@ -473,6 +477,12 @@ function lists(name) {
   listsOf.set(name, found);
   return found;
 }
+// F-213 (owner, 2026-12-24): a gateway, speed or DMA-move plant unit reruns only when its test, the benches (fpga/sim), the tools or a file that holds a planted fault of its kind changes, not for any other machine file.
+// All of them once at RE: by name with --force, or --everything. A fault only they would see shows up there.
+const GW_PLANTED = ['fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_doors.v'];
+const SPD_PLANTED = ['fpga/rtl/stock/ts_irq.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_speed.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_dma_mv.v'];
+const DMA_PLANTED = ['fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mapper.v'];
+for (const [name, planted] of [['fpga-gw-doors-plants', GW_PLANTED], ['fpga-dma-move-plants', DMA_PLANTED], ...['slow-plants-2x', 'slow-plants-4x', 'dma-plants-2x', 'dma-plants-4x', 'dma-plants-1x', 'core-2x-plants', 'core-4x-plants'].map((p) => ['fpga-spd-' + p, SPD_PLANTED]), ['fpga-spd-dcap-plants', [...new Set([...SPD_PLANTED, ...GW_PLANTED])]]]) TESTS[name] = { ...TESTS[name], uses: ['fpga/sim', 'fpga/tools.mjs', 'fpga/tools.lock', ...planted] };
 function fingerprint(name) {
   const { args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
   listsOf.delete(name);                           // read again: files may have come or gone while the test ran

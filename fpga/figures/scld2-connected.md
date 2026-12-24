@@ -150,3 +150,27 @@ Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b ta
 
 ## Three forms
 Simulator: all of the SCLD 2 (unchanged by this stage). Pi 400: runs the simulator; not tried on a Pi 400 with these demos. FPGA: this stage, on the Tang Nano 20K as above.
+
+## R3a: the display in 4-word jobs (2026-12-24, `fpga/R3A_BRIEF.md`)
+V: Verilator and one Gowin release build. Not run on the board, not tried on a Pi 400.
+
+| Release build | EB (`8f0b3bd`) | with R3a |
+|---|---|---|
+| Logic (LUT + ALU + 6 x RAM16) | 12,979 | 13,073 (+94) |
+| RAM16 | 143 | 151 (+8, the four capture buffers) |
+| Registers | 5,544 | 5,536 |
+| CLS | 8,411 | 8,417 (82%) |
+| Block RAM | 39 | 39 |
+| Worst setup slack | 0.566 ns | 1.658 ns (another placement; not a gain to count on) |
+| Setup / hold violations | 0 / 0 | 0 / 0 |
+
+In mode 4 the display takes 32 jobs a line instead of 128. `fpga-ebuf` compares every word the port gives the display (four seeds, all four clock edges, 1x to 8x): 0 wrong; `R3A_BUFNO`, `R3A_OWNER`, `R3A_EWE` found.
+The engine's speed at 1x with this is not measured yet (`fpga/figures/src/scroll-mode4.mjs`).
+
+## R5: the covered cells of windows 2-7 (F-210)
+
+V, release build by Gowin on the tree with EB and R5, 2026-12-24, one placement: **13,509 cells** (11,004 LUT, 1,647 ALU, RAM16 143), 5,738 registers, **39 block RAM (unchanged)**, worst setup slack 1.361 ns (`clk_mach` to `clk_sd`), worst hold 0.228 ns, 0 violations. EB's release build before it: 12,979 cells, 5,544 registers. So R5 adds about **530 cells and 194 registers**: the plan's limit was 250 cells (**over by about 280**), and the estimate 210-250. Not on a board, not tried on a Pi 400.
+
+## R3a and R5 merged: release build (2026-12-24)
+
+V, one Gowin release build of the merged tree with the port's timing fix, one placement, not run on the board: logic **13,535** (10,978 LUT, 1,651 ALU, RAM16 151), 5,731 registers, **39 of 46 block RAM**, worst setup slack **1.245 ns**, 0 setup and 0 hold violations. Before the fix: 13,633 logic, slack 0.275 ns (under the 0.3 rule; `rsel` to `done_tog` in `ts_sdram_port`).

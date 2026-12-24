@@ -28,7 +28,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   , output [31:0] viol, output [15:0] viol_mask, output [31:0] nref, output [31:0] max_gap, output [15:0] late_cnt, output [15:0] gap_max, output reg [31:0] pat_fq, output reg [31:0] pat_hits, output reg [31:0] pat_tag, output reg [31:0] dcap
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
-  , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale                  // W1: the waits checked against their jobs' go clocks, and the take strobes
+  , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale, output [31:0] wk_free                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
@@ -174,10 +174,21 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     endcase
   end
   assign sc_pq = u_sc.u_pal.pa[sc_pa];
+`ifndef RAM_BRAM
+  // R3a review: the ends of a command ($52 falling) with a write of the engine's still on its way (scld2_ebuf: the job register, the open and closed lines, a write job not yet taken): must be none
+  reg bz_d = 1'b0; reg [31:0] unl = 32'd0; assign wk_free = unl;
+  always @(posedge clk) begin
+    bz_d <= u_sc.busy;
+    if (!u_sc.busy && bz_d && (u_sc.u_ebuf.jv || u_sc.u_ebuf.wo || u_sc.u_ebuf.wq != 2'd0 || (ej_t != ej_tk && ej_we))) unl <= unl + 32'd1;
+  end
 `else
+  assign wk_free = 32'd0;
+`endif
+`else
+  assign wk_free = 32'd0;
   assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_t = 1'b0; assign ej_we = 1'b0; assign ej_h = 1'b0; assign ej_line = 15'd0; assign sd_wq = 32'd0; assign sd_wm = 4'd0;
 `endif
-  ts_gateway #(.SCLD2(SC)) u_gw(.mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_m4(sc_mode == 3'd4), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
+  ts_gateway #(.SCLD2(SC)) u_gw(.mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .spd_base(spd_base), .ceil(rc_ceil), .sel_o(g_sel), .forget(g_forget),
     .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),
@@ -188,7 +199,21 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   wire mrst = rst_eff || (dbg_hold && !dbg_cen_in);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm; wire [31:0] dq_o, dq_oen, mdq, dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire dbg_rd_load, dbg_slot, dbg_slot_lost, t_done; wire [7:0] t_q; wire [31:0] cnt_rd, cnt_wr, cnt_ref;
-`ifdef BENCH_TAPE
+`ifdef BENCH_LOAD
+  // bench only (not a fault): a steady load on the tape's port, LN ticks' worth of every 1,792 (a line), the next job posted only when the one before was served (fpga/R3A_REVIEW.md)
+`ifdef LOAD80
+  localparam integer LN = 80;
+`else
+  localparam integer LN = 64;
+`endif
+  reg bt_req = 1'b0; reg [15:0] bt_c = 16'd0; reg bt_w = 1'b0, bt_d = 1'b0; integer bt_s = 0, bt_t = 0;
+  always @(posedge clk) begin
+    bt_d <= t_done; bt_req <= 1'b0; if (ready_m) bt_t <= bt_t + 1;
+    if (ready_m && t_done != bt_d) begin bt_w <= 1'b0; bt_s <= bt_s + 1; if (bt_s % 1000 == 999) $display("LOAD %0d a line", (bt_s + 1) * 1792 / bt_t); end
+    if (bt_c + LN >= 1792 && !bt_w && ready_m) begin bt_req <= 1'b1; bt_w <= 1'b1; bt_c <= bt_c + LN - 1792; end
+    else if (bt_c < 1792) bt_c <= bt_c + LN;
+  end
+`elsif BENCH_TAPE
   // bench only (not a fault): a user on the tape's port, one read every 100 to 163 ticks
   reg bt_req = 1'b0; reg [7:0] bt_c = 8'd200; reg [15:0] bt_l = 16'hACE1; integer bt_s = 0; reg bt_d = 1'b0;      // bt_s: the jobs the port served (t_done toggles), printed every 500: the test demands a minimum
   always @(posedge clk) begin

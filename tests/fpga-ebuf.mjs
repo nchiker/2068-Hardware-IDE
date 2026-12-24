@@ -32,7 +32,8 @@ if (part === 'check') {
   try {
     for (const [pl, what] of [['EB_NOHZ', 'a fetch does not wait for J or the open line'], ['EB_PASS', 'a fetch goes before closed lines'], ['EB_NOKILL', 'a write leaves the read line\'s word marked true'], ['EB_NOFWD', 'J\'s bytes not laid over a hit'],
       ['EB_STALE', 'start does not empty the read lines'], ['EB_IDLE', 'free with a closed line not yet taken'], ['EB_NOFLUSH', 'no flush by silence'], ['EB_MASK', 'word 0\'s byte enables for all four'],
-      ['EB_HALF', 'a returned word to the half of the job under way'], ['BURST_AP', 'auto-precharge on word 0'], ['BURST_COL', 'the column stands still']]) {
+      ['EB_HALF', 'a returned word to the half of the job under way'], ['BURST_AP', 'auto-precharge on word 0'], ['BURST_COL', 'the column stands still'],
+      ['R3A_BUFNO', 'every display job into buffer 0'], ['R3A_OWNER', 'the returning words\' owner not delayed'], ['R3A_EWE', 'the display\'s words written into the engine\'s buffer too']]) {
       const x = await run(pl, 1, 600);
       if (x.code !== 0 && x.line) console.log('planted ' + pl + ' (' + what + '): found (' + x.line + ')'); else fail('planted ' + pl + ' (' + what + ') was not found: ' + x.line + x.out.slice(-600));
     }

@@ -12,7 +12,7 @@ module ts_dma_mv (
   input go_t,                                             // one tick: phase 0 of R2 of a go (the time origin t0)
   input cap_t, input cap_s, input [24:0] sum,             // the front's adder: target + length valid while cap_t, source + length while cap_s
   input start, input newt, input [12:0] n, input abort,   // start: one tick, the piece of n bytes (1..4096); newt: a new transfer (the counters are loaded from the descriptor)
-  input m4,                                               // connected stage (SC8, mid review finding 2): SCLD 2 mode 4, the stock picture hidden: reads for a display-RAM target give way too, and a late byte is not an error
+  input sc_on,                                            // connected stage (SC8, as amended by F-212): an SCLD 2 mode is on. Only for the late flag: with the stock picture off (every mode that hides it takes the display's own path), a late byte for a display-RAM target in fast mode is not an error
   input fast, input fast8, input d_busy, output [1:0] d_mode,         // fast8 (W3): the go ran at 8x.  F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
   output busy, output left, output reg late, output reg bad,         // left (W1): busy with something a CPU read still has to wait for above 1x (see the assignment)           // late: a display byte could not land at its time (must stay 0); bad: a read's word was not there (must stay 0)
@@ -69,11 +69,7 @@ module ts_dma_mv (
   // ---- SDRAM source words: read ahead while bytes remain beyond the word in hand
   wire [2:0] lanes_left = down ? {1'b0, sl} + 3'd1 : 3'd4 - {1'b0, sl};
   wire more_w = !cwv ? (nb != 13'd0) : (nb[12:3] != 10'd0 || nb[2:0] > lanes_left);
-`ifdef PLANT_M4TDISP
-  wire gives_way = !tdisp;                                // planted fault (bench only): a read for a display target never gives way, so the mode-4 display loses its slots
-`else
-  wire gives_way = !tdisp || m4;
-`endif
+  wire gives_way = !tdisp;                                // a read for a display-RAM target keeps the lab's time (it does not give way), in every mode (F-212)
 `ifdef PLANT_SPD_REFDEF
   wire pace_skip = slot_want && nrd[1] && gives_way;               // planted fault (bench only): a short piece gives way to the refresh as at 1x
 `else
@@ -172,7 +168,7 @@ module ts_dma_mv (
         if (owf && !wqf && !(wr_now && wsrc_ow)) begin wq <= ow; wm <= om; wqad <= wad; wqf <= 1'b1; owf <= 1'b0; om <= 4'd0; end
         if (wr_now) begin if (wsrc_ow) begin owf <= 1'b0; om <= 4'd0; end else wqf <= 1'b0; jw <= 2'd1; end
         if (nb == 13'd0 && !owf && !wqf && !dv) st <= S_IDLE;
-        if (run && tdisp && !m4 && nb != 13'd0 && due == 15'd0 && !cs) late <= 1'b1;
+        if (run && tdisp && !(sc_on && sf) && nb != 13'd0 && due == 15'd0 && !cs) late <= 1'b1;
       end
     endcase
   end
