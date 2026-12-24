@@ -9,6 +9,9 @@
 4. **EB board checks that need no eyes:** load the debug build into RAM, report (CLOCK OK, CRC), typed line and screen dump, a tape load, the 1,000-PRINT program in MODE 4 at 4x and 8x. The frame counts and the monitor check wait for the owner.
 5. **Storage** (`fpga/STORAGE_BRIEF.md` section 13), one Sonnet builder, as far as it gets: S0 (shared card routines, JS bench), S1 (card write check: **code and models only**), S2 (the hidden entry, stub program, release build), then S3 and S4 in simulation. Opus mid review after S4 if reached. Each part committed and pushed when its tests pass.
 
+## Speed-up (owner: "anyway to speed this up?", 23:47)
+The storage builder runs beside EB from the start, in worktree `~/Projects/2068-Hardware-IDE-store` (branch `store-wt`), stopping before the Opus mid review. EB test runs use 5 jobs. Heavy commands stay one at a time under `out/.heavy.lock`. After EB merges, `store-wt` is rebased on main before its merge (both may touch the SDRAM port).
+
 ## Not tonight
 - **Nothing writes to any SD card.** S1's board run needs a microSD card that may be overwritten and lost, given by the owner; not the card with the ROM sets.
 - No new public download. No board flash writes. No Fable.
