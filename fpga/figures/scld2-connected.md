@@ -150,3 +150,19 @@ Load `out/fpga/c6-f165/ts_release/ts_release.fs` into RAM (`openFPGALoader -b ta
 
 ## Three forms
 Simulator: all of the SCLD 2 (unchanged by this stage). Pi 400: runs the simulator; not tried on a Pi 400 with these demos. FPGA: this stage, on the Tang Nano 20K as above.
+
+## R3a: the display in 4-word jobs (2026-12-24, `fpga/R3A_BRIEF.md`)
+V: Verilator and one Gowin release build. Not run on the board, not tried on a Pi 400.
+
+| Release build | EB (`8f0b3bd`) | with R3a |
+|---|---|---|
+| Logic (LUT + ALU + 6 x RAM16) | 12,979 | 13,073 (+94) |
+| RAM16 | 143 | 151 (+8, the four capture buffers) |
+| Registers | 5,544 | 5,536 |
+| CLS | 8,411 | 8,417 (82%) |
+| Block RAM | 39 | 39 |
+| Worst setup slack | 0.566 ns | 1.658 ns (another placement; not a gain to count on) |
+| Setup / hold violations | 0 / 0 | 0 / 0 |
+
+In mode 4 the display takes 32 jobs a line instead of 128. `fpga-ebuf` compares every word the port gives the display (four seeds, all four clock edges, 1x to 8x): 0 wrong; `R3A_BUFNO`, `R3A_OWNER`, `R3A_EWE` found.
+The engine's speed at 1x with this is not measured yet (`fpga/figures/src/scroll-mode4.mjs`).
