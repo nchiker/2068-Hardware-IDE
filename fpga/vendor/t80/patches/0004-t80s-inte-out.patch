@@ -8,10 +8,11 @@
  		OUT0    : in  std_logic := '0';  -- 0 => OUT(C),0, 1 => OUT(C),255
  		A       : out std_logic_vector(15 downto 0);
  		DI      : in std_logic_vector(7 downto 0);
-@@ -150,6 +151,7 @@
+@@ -147,6 +148,7 @@
+ 		DInst => DI,
+ 		DI => DI_Reg,
+ 		DO => DO,
++		IntE => IntE_o,
  		MC => MCycle,
  		TS => TState,
  		OUT0 => OUT0,
-+		IntE => IntE_o,
- 		IntCycle_n => IntCycle_n
- 	);
