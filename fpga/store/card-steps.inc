@@ -280,6 +280,18 @@ CARD_WRITE:
         or a
         ret
 
+; the card's status (CMD13): CF set unless both bytes are 0. A card that lost its power does not answer as ready.
+CARD_STATUS:
+        ld hl,CMD13
+        call SD_CMD
+        ld e,a
+        call SPIFF
+        or e
+        jp nz,SD_FAIL
+        call SD_DES
+        or a
+        ret
+
 ; A = command byte. cmdbuf = the command for sector (sec): a byte address on a card without block addressing.
 CMDSEC: ld (cmdbuf),a
         ld a,(ccs)

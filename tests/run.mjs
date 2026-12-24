@@ -290,6 +290,7 @@ const TESTS = {
   'fpga-store-bench': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js']),
   // S1: the card write check on the JS card model with every fault of 13.3, and the PC tool.
   'fpga-store-steps': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
   'fpga-store-door-plants': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs'], ['plants'], 'fpga-store-door'),
   'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),

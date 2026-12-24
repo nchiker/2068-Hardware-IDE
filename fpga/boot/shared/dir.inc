@@ -12,7 +12,7 @@ DIRT:   ld hl,SBUF+512
 ; next used entry: HL = entry, CF clear; CF set at the end
 DIRN:   ld hl,(dptr)
         ld a,h
-        cp $5D
+        cp (SBUF+512)/256
         jr nz,.have
         ld a,(eoc)
         or a

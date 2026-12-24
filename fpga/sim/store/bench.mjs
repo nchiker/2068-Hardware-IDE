@@ -1,7 +1,7 @@
 // Ours (storage S0), MIT. The JS bench (fpga/STORAGE_BRIEF.md 13 S0): the real storage program on core/z80.js, in the hidden map of section 7, against a model
 // of the ports of section 9 (the bits are fpga/store/ports.inc's). It imports nothing under fpga/rtl. A visit is the hardware's: the replaced fetch is a
 // JP to the entry, the program runs in the hidden map, writes EXIT and jumps to 0, where the hardware puts the replaced address.
-// The registers of section 4 (what a 2068 program sees) are not modelled here yet (S4).
+// s.io is the 2068 program's side (section 4): read(r) and write(r, v) of $C0-$CF, with the visits the hardware would make after them.
 "use strict";
 import { createZ80 } from '../../../core/z80.js';
 
@@ -85,6 +85,47 @@ export function createStoreBench({ prog, card = null, spiT = 8, maxT = 1e6 } = {
     s.maxVisitT = Math.max(s.maxVisitT, s.T - t0);
     Object.assign(regs, st);
     return s.T - t0;
+  };
+  // ---- the 2068 program's side of $C0-$CF, as ts_store.v answers it (r = 0..15). A visit follows where the hardware's trap would.
+  const F = { run: 1, work: 2, error: 4, media: 8, rdonly: 16, c4vis: 32, vol: 64, mram: 128 };
+  const regs2068 = { pc: 0x6000, sp: 0x7F00, r: 0 };
+  let cold = true;
+  const after = (causes) => { if (cold && causes !== null) { causes |= CAUSE.cold; cold = false; } if (causes) s.visit(regs2068, causes); };
+  const chosen = () => (s.sel < 4 ? s.handles[s.sel] : null);
+  const sb = (h) => s.sel * 256 + (h.count & 255);
+  s.io = {
+    read(r) {
+      const h = chosen(), open = h && (h.state & STATE.open), full = h && h.count >= 256;
+      let v = 0, causes = 0;
+      if (r === 0) v = 1;
+      else if (r === 1) {
+        const busy = (s.flags & F.run) || (open && (h.state & STATE.fill) && !(h.state & (STATE.err | STATE.last)) && full);
+        v = (busy ? 1 : 0) | (((s.flags & F.error) || (h && (h.state & STATE.err))) ? 2 : 0) | (h && (h.state & STATE.last) ? 4 : 0) | ((s.flags & F.media) ? 8 : 0) | ((s.flags & F.rdonly) ? 16 : 0) | (open ? 32 : 0);
+        if (busy) causes = CAUSE.look;
+      } else if (r === 3) v = s.buf[0x401];
+      else if (r === 4) v = s.sel;
+      else if (r === 5 || r === 6) { const n = open ? 256 - h.count : 0; v = r === 5 ? n & 255 : n >> 8; }
+      else if (r === 7) {
+        if (open && !(h.state & (STATE.write | STATE.err)) && !full) { v = s.buf[sb(h)]; h.count++; h.xor ^= v; if (h.count === 256) causes = CAUSE.used; }
+        else causes = CAUSE.bad;
+      } else if (r >= 8 && r <= 11) v = s.buf[0x40C + r - 8];
+      else if (r === 12) v = h ? h.xor : 0;
+      after(causes); return v;
+    },
+    write(r, v) {
+      const h = chosen(), open = h && (h.state & STATE.open);
+      let causes = 0;
+      if (r === 2) { if (!(s.flags & F.run) || v === 9) { s.buf[0x400] = v; causes = CAUSE.cmd; } }
+      else if (r === 4) { s.sel = v; if (s.flags & F.c4vis) causes = CAUSE.reg; }
+      else if (r === 7) {
+        if (h && !open) { if (h.count < 256) { s.buf[sb(h)] = v; h.count++; } }
+        else if (open && (h.state & STATE.write) && !(h.state & STATE.err) && h.count < 256) { s.buf[sb(h)] = v; h.count++; h.xor ^= v; if (h.count === 256) causes = CAUSE.used; }
+        else causes = CAUSE.bad | CAUSE.reg;
+      } else if (r >= 8 && r <= 11) s.buf[0x408 + r - 8] = v;
+      else if (r === 12) { if (h) h.xor = 0; }
+      after(causes);
+    },
+    tick() { s.frames++; if (s.flags & F.work) after(CAUSE.tick); },
   };
   return s;
 }
