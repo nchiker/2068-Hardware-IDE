@@ -180,36 +180,90 @@ ul.tight li { margin: 4px 0; }
       <li>Sprites, picture modes 5 and 6, DMA to video memory, the newest drawing commands.</li>
       <li>The second sound chip, the extra keys, storage (<code>c:</code>) and the network.</li>
       <li>Tapes come from a PC only, not from the SD card.</li>
-      <li>No keyboard you can plug straight into the board: it needs the Pico bridge, or a PC.</li>
+      <li>No keyboard you can plug straight into the board: it needs the <a href="#setup">Pico bridge</a>, or a PC.</li>
     </ul></div>
   </div>
 </div></section>
 
 <section><div class="wrap steps">
-  <h2>Use it</h2>
-  <h3>Set the clock chip once</h3>
-  <p>Same one-time setup as the older versions. The board’s clock chip (MS5351) must give exactly <b>28.224 MHz</b> on pin 10. The design checks this at power-on and says <code>CLOCK OK</code> in its report. Do it once; it is saved in the chip.</p>
+  <h2 id="setup">Set it up</h2>
+  <p>Do the steps in order. Tried on Linux only, on one Tang Nano 20K and one Raspberry Pi Pico.</p>
+
+  <p><b>What you need</b></p>
+  <ul>
+    <li>A <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed Tang Nano 20K</a> with pin headers, and its USB-C cable.</li>
+    <li>A monitor or TV with HDMI input (speakers for sound) and an HDMI cable.</li>
+    <li>For a keyboard: a Raspberry Pi Pico (the original, RP2040, not the Pico W) with pin headers, a micro-USB cable, a micro-USB (OTG) to USB-A adapter, a wired USB keyboard, a breadboard and three jumper wires.</li>
+    <li>A computer, to load the board and the Pico.</li>
+  </ul>
+
+  <h3>Prepare the computer</h3>
+  <p>Install <a href="https://github.com/trabucayre/openFPGALoader">openFPGALoader</a>, <code>picocom</code>, Node.js and git, and get the tools:</p>
+<pre><code>git clone https://github.com/nchiker/2068-Hardware-IDE.git
+cd 2068-Hardware-IDE</code></pre>
+  <p>Let your user open the board (then unplug and plug it again, and log out and in once):</p>
+<pre><code>echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{idProduct}=="6010", MODE="0666"' | sudo tee /etc/udev/rules.d/99-tangnano20k.rules
+sudo udevadm control --reload-rules
+sudo usermod -aG dialout $USER</code></pre>
+
+  <h3>Set the board’s clock chip (once)</h3>
+  <p>The clock chip (MS5351) must give exactly <b>28.224 MHz</b>. The setting is saved in the chip.</p>
   <ol>
-    <li>Plug the board in. It shows two serial ports; use the <b>second</b> one (the BL616’s console), for example <code>picocom -b 115200 /dev/ttyUSB1</code>.</li>
+    <li>Plug the Tang into the computer. Two serial ports appear; use the <b>second</b>: <code>picocom -b 115200 /dev/ttyUSB1</code> (the numbers differ if other serial devices are plugged in).</li>
     <li>Press <b>Ctrl+X</b>, then <b>Ctrl+C</b> (slowly), then <b>Enter</b>.</li>
     <li>Type <code>clk set 0 0 28224k</code>, then <code>clk save</code>.</li>
-    <li>Unplug and plug the USB cable again. Entering the console stops the serial bridge until a replug.</li>
+    <li>Leave picocom (<b>Ctrl+A</b>, then <b>Ctrl+X</b>). Unplug the USB cable and plug it in again.</li>
   </ol>
-  <p class="fine">Measured on one board: the chip reported 28,224,000 Hz and the setting survived a replug and a power cycle. <code>clk forget</code> undoes it. The same second port (<code>/dev/ttyUSB1</code> on the developer’s computer, 115200 baud) carries the board’s report and the PC tools’ typing; close the terminal before using them. Source: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/figures/clock-tests.md">clock-tests.md</a>.</p>
+  <p class="fine"><code>clk forget</code> undoes it. Source: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/figures/clock-tests.md">clock-tests.md</a>.</p>
 
-  <h3>Load it into RAM</h3>
+  <h3>Load the machine</h3>
+  <p>Connect the monitor to the Tang’s HDMI socket, then, in the folder where the download is:</p>
 <pre><code>openFPGALoader -b tangnano20k ts2068-fpga-5f6c272.fs</code></pre>
-  <p>It is lost at power-off. <b>Nothing is written to the board’s flash.</b> To go back, power-cycle the board.</p>
-  <p class="fine">The PC tools are in the <a href="https://github.com/nchiker/2068-Hardware-IDE">repository</a> (they need Node.js); the board check is in <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/FPGA_BOARD_CHECK.md">FPGA_BOARD_CHECK.md</a>.</p>
+  <p>The 2068’s start screen appears. It is loaded into RAM: <b>nothing is written to the board’s flash</b>, and it is gone at power-off, so load it again next time.</p>
+  <p>To check the board, in the tools folder: <code>node tools/fpga-read.mjs --machine</code>. The report should say <code>CLOCK OK</code>.</p>
 
-  <h3>Type, load and speed up</h3>
+  <h3>Put the keyboard firmware on the Pico (once, before wiring)</h3>
+  <p>Install <a href="https://arduino.github.io/arduino-cli/">arduino-cli</a>, then, in the tools folder:</p>
+<pre><code>URL=https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+arduino-cli core update-index --additional-urls $URL
+arduino-cli core install rp2040:rp2040@6.5.0 --additional-urls $URL
+arduino-cli lib install "Adafruit TinyUSB Library@3.8.3"
+arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir pico-out fpga/pico/pico_bridge</code></pre>
+  <p>With the Pico <b>not wired to anything</b>, hold its BOOTSEL button while plugging it into the computer. A drive named <code>RPI-RP2</code> appears. Copy <code>pico-out/pico_bridge.ino.uf2</code> onto it, then unplug the Pico. (Its LED blinks slowly once the firmware runs: it is waiting for a keyboard.)</p>
+
+  <h3>Wire the Pico to the Tang</h3>
+  <p><b>Unplug both boards first.</b> Three wires:</p>
+<pre><code>Raspberry Pi Pico                 Tang Nano 20K
+-----------------                 -------------
+VBUS  (pin 40)  ----------------  5V
+GND   (pin 38)  ----------------  GND
+GP0   (pin 1)   ----------------  pin 71</code></pre>
+  <p>Where they are, with each board’s USB socket at the top and the chips facing you:</p>
   <ul>
-    <li><b>USB keyboard:</b> a Raspberry Pi Pico passes it to the board. Wiring and firmware: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/PICO_BRIDGE.md">PICO_BRIDGE.md</a>.</li>
-    <li><b>From a PC:</b> <code>node tools/fpga-tape.mjs FILE.tap</code> sends a tape; <code>node tools/fpga-keys.mjs</code> types.</li>
-    <li><b>Speed:</b> it starts at 1×. From a PC: <code>node tools/fpga-keys.mjs --speed 8</code>.</li>
-    <li><b>LeapNext at 8×, from a PC:</b> <code>node tools/fpga-load.mjs --leapnext-build --speed 8</code>.</li>
-    <li><b>SD card (FAT32):</b> <code>node tools/fpga-card.mjs DIR</code> lays out Classic with the <code>*</code> commands and Leap V2; copy the <code>ROMS</code> folder to the card. A file <code>SPEED.TXT</code> holding <code>8</code> in a set’s folder allows 8× for that set.</li>
+    <li><b>Pico:</b> pin 1 (GP0) is the top pin on the left; pin 40 (VBUS) is the top pin on the right; pin 38 (GND) is the third from the top on the right.</li>
+    <li><b>Tang:</b> on the right side, 5V is the first pin from the USB end, GND the second, and pin 71 the third from the HDMI end. Check against <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed’s pin diagram</a> and count the pins: some numbers printed on the board do not match.</li>
   </ul>
+  <div class="callout"><b>Two rules.</b> Pin 71 takes 3.3 V at most: never put 5 V on it. And never plug the Pico into a computer while it is wired to the Tang (two 5 V supplies must not meet); remove the three wires first.</div>
+
+  <h3>Start</h3>
+  <ol>
+    <li>Plug the adapter into the Pico’s micro-USB socket, and the keyboard into the adapter.</li>
+    <li>Plug the Tang into the computer. The Tang powers the Pico.</li>
+    <li>Load the machine (step 3). The Pico’s LED stays on when it has found the keyboard and goes off while a key is down.</li>
+  </ol>
+  <p><b>Keys:</b> Shift is CAPS SHIFT (and types capitals and symbols as on a PC), Ctrl is SYMBOL SHIFT, Alt is EXTEND, Esc is BREAK, Backspace deletes, and the arrows work. The stock 2068 types whole keywords: <code>P</code> gives <code>PRINT</code>.</p>
+  <p class="fine">If nothing types: check the LED (slow blinking means no keyboard was found; try a plain wired one), then the wire to pin 71. <code>node tools/fpga-read.mjs --machine</code> shows <code>P71 HID</code> counting up with each key when the wire is right.</p>
+
+  <h3>Type from a PC, load tapes, speed up</h3>
+  <p>These need no Pico. Close picocom first.</p>
+  <ul>
+    <li><b>Tapes:</b> first type <code>LOAD ""</code> on the 2068 (<code>J</code>, then SYMBOL SHIFT + <code>P</code> twice, ENTER), then run <code>node tools/fpga-tape.mjs FILE.tap --play</code>.</li>
+    <li><b>Typing:</b> <code>node tools/fpga-keys.mjs P 2 SS+K 2 ENTER</code> types <code>PRINT 2+2</code>.</li>
+    <li><b>Speed:</b> it starts at 1×. <code>node tools/fpga-keys.mjs --speed 8</code>.</li>
+    <li><b>LeapNext at 8×:</b> <code>node tools/fpga-load.mjs --leapnext-build --speed 8</code>.</li>
+    <li><b>SD card (optional, FAT32):</b> <code>node tools/fpga-card.mjs DIR</code> lays out Classic with the <code>*</code> commands and Leap V2; copy the <code>ROMS</code> folder to the card. A file <code>SPEED.TXT</code> holding <code>8</code> in a set’s folder allows 8× for that set. Holding the board’s S1 button for two seconds opens the menu.</li>
+  </ul>
+  <p class="fine">More detail: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/PICO_BRIDGE.md">PICO_BRIDGE.md</a> (the Pico) and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/FPGA_BOARD_CHECK.md">FPGA_BOARD_CHECK.md</a> (the board).</p>
 </div></section>
 
 <section><div class="wrap">
