@@ -117,7 +117,9 @@ if (part === 'machine') {
     let f = 0;
     while (m.memory.ram[S.DONE] !== 0xA5) { m.runFrame(); if (++f > 3000) throw new Error('the JS reference of ' + name + ' does not end'); }
     const pal = new Uint8Array(768); for (let n = 0; n < 256; n++) pal.set(v.colour(n), 3 * n);
-    return { video: v.ram, pal, ram: m.memory.ram.slice(0x4000, 0x10000), frames: f };
+    // $84 (result bytes 26 to 41 of the program): the lab compares the two sprites' shapes even when neither is shown (here the filled video memory, so it answers 1); the board has no sprites and answers zeros
+    const ram = m.memory.ram.slice(0x4000, 0x10000); ram.fill(0, S.RESULTS - 0x4000 + 26, S.RESULTS - 0x4000 + 42);
+    return { video: v.ram, pal, ram, frames: f };
   };
   const difference = (bench, name, js, tag) => {
     const trace = traceCached('sc4-' + name, js.frames + 10, { stops: 'after' }), out = OUT + tag;

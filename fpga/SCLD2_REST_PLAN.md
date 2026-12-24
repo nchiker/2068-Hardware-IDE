@@ -438,6 +438,8 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 
 ### 12.2 R5: extra windows and the covered map
 
+**Built 2026-12-23 before R2 to R4, with comparers in place of the map (F-210): `fpga/rtl/scld2/scld2_cover.v`, `tests/fpga-scld2r5.mjs` (`map`, `engine`, `machine`).** The map, its builder and SC15 described below were not built. No `basic` scenario and no `demos/windows`: typed BASIC windows on the board need R4. **FPGA note:** in the chip, 192 flip-flops and twelve 8-bit comparers, no block RAM, nothing outside; the answer is one clock after the engine's cell address. Not tried on a Pi 400 (it is FPGA work; the lab is unchanged).
+
 **Limit 250 cells (E), no block RAM.** Expected 120-200.
 
 **What the lab does:** the cells of open windows 2-7 are kept free of window 0 and the stock view (`cover`). The map is worked out again when bytes 0-3 of a window 2-7 are written, and cleared by a mode write. Everything else about windows is in the engine's program already (V: `any_cov`, `c_q`; the engine's bench covers it).
