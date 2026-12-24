@@ -26,7 +26,7 @@ const EDITS = {
     ['Nothing built after stage P5 (arrays, strings, numbers) has been tried on a Pi 400:', 'Most newer features have not been tried on a Pi 400:'],
     [' The owner typed on a P5 build (2026-12-15).', ''],
     ['Reported by the Hardware-IDE project (its notes of 2026-12-23 and 24), not checked by us:', 'As reported on 2026-12-24, and not checked for this manual:'],
-    ['They do not work with the stock ROM of Hardware-IDE.', 'They do not work with the lab\'s * commands ROM.'],
+    ['They do not work with the stock Hardware-IDE ROM.', 'They do not work with the lab\'s * commands ROM.'],
   ],
   'leap-v2': [
     [/\*Edition for release v2\.1\.1-emu\.1\*.*\n/, '*The lab runs release v2.1.2-emu.1, a storage maintenance release.* This edition is for v2.1.1-emu.1, with tape storage notes from the later release. What it marks "Changed in the maintenance release (v2.1.1)" is in the lab\'s ROM.\n'],
