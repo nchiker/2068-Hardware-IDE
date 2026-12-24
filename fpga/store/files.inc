@@ -1,5 +1,5 @@
-; Ours (storage S4), MIT. The driver (fpga/STORAGE_BRIEF.md 4, 6): commands and the handles' buffers. Built so far: OPEN_READ, CLOSE, DISCARD, the refills, the refused $C7, the errors. The other commands answer
-; error 10 (not built yet). Step B (STORAGE_REDESIGN.md 7): DIR and INFO, and the volume register $CD (m: is absent: error 1). A coroutine (co.inc): it yields after every step.
+; Ours (storage S4), MIT. The driver (fpga/STORAGE_BRIEF.md 4, 6): commands and the handles' buffers. OPEN_READ, CLOSE, DISCARD, the refills, the refused $C7, the errors; writing is in write.inc (step C).
+; Step B (STORAGE_REDESIGN.md 7): DIR and INFO, and the volume register $CD (m: is absent: error 1). A coroutine (co.inc): it yields after every step.
 FSVARS    equ WORK + $40
 INITED    equ WORK + 8      ; $A5 once the driver has been set up
 PEND      equ WORK + 9      ; causes not yet handled
@@ -22,8 +22,8 @@ ECODE     equ WORK + $1C    ; the last command's error (0: none; $C3 then shows 
 PAT       equ WORK + $80    ; 11
 ENT       equ WORK + $90    ; 8: cluster and size of the entry found
 NAMEBUF   equ WORK + $A0    ; 17
-HREC      equ WORK + $100   ; 4 records of 32 bytes
-H_MODE    equ 0             ; 0 closed, 1 open for reading, 2 a directory page (DIR)
+HREC      equ WORK + $100   ; 4 records of 64 bytes
+H_MODE    equ 0             ; 0 closed, 1 open for reading, 2 a directory page (DIR), 3 open for writing
 H_SIC     equ 1
 H_CL      equ 2             ; 4
 H_POS     equ 6             ; 4: bytes given to the buffer
@@ -39,11 +39,8 @@ FAT_PIECE equ 256
 ; HL, IX -> the record of handle (HNUM)
 HREC_IX:
         ld a,(HNUM)
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        add a,a
+        rrca
+        rrca                ; 0..3 -> 0, 64, 128, 192
         ld l,a
         ld h,HREC/256
         push hl
@@ -56,18 +53,22 @@ FS_ERR: ld sp,(JOB_SP)      ; leave the job: CF set, A = the code
 
 SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED, the volume bit VOLREG, the visit on a write of $C4 the handles' own errors
         push bc
-        and ~(F_MEDIA | F_VOL | F_C4VIS) & $FF
+        and ~(F_MEDIA | F_RDONLY | F_VOL | F_C4VIS) & $FF
         ld b,a
-        push hl
+        ld a,(WRST)
+        cp 2
+        jr nz,.rw
+        set 4,b             ; F_RDONLY
+.rw:    push hl
         ld a,(HREC+H_ERR)
-        ld c,a
-        ld a,(HREC+32+H_ERR)
-        or c
         ld c,a
         ld a,(HREC+64+H_ERR)
         or c
         ld c,a
-        ld a,(HREC+96+H_ERR)
+        ld a,(HREC+128+H_ERR)
+        or c
+        ld c,a
+        ld a,(HREC+192+H_ERR)
         or c
         pop hl
         jr z,.e
@@ -104,9 +105,10 @@ MAIN:   ld a,$A5
         xor a
         ld (MOUNTED),a
         ld (PEND+0),a
+        ld (WRST),a
         ld hl,HREC
         ld de,HREC+1
-        ld bc,4*32-1
+        ld bc,4*64-1
         ld (hl),a
         ldir
         call SETFLAGS
@@ -156,11 +158,8 @@ SHOWERR:
         ld a,0
         jr nc,.w
         in a,(P_SEL)
-        add a,a
-        add a,a
-        add a,a
-        add a,a
-        add a,a
+        rrca
+        rrca
         add a,H_ERR
         ld l,a
         ld h,HREC/256
@@ -191,35 +190,48 @@ REFUSED:
         jr nz,.set
         ld a,(ix+H_MODE)
         or a
-        ld a,10             ; a read of a closed handle, or a write of one open for reading
+        ld a,10             ; a read of a closed handle, a write of one open for reading, a read of one open for writing
         jr z,.set
-        bit 5,c             ; C_REG
+        bit 0,(ix+H_MODE)
+        jr z,.rd
+        bit 1,(ix+H_MODE)
+        jr z,.rd
+        bit 5,c             ; open for writing
+        jr z,.set
+        ld a,8              ; no room
+        jr .set
+.rd:    bit 5,c             ; C_REG
         jr nz,.set
         ld a,8              ; a read with nothing there
 .set:   jp SETERR
 
 ; ---------------------------------------------------------------- commands
 COMMAND:
-        xor a
-        call SETERR
-        ld a,(FLAGS)
-        or F_RUN
-        call SETFLAGS
         ld a,BUFREGS/256
         out (P_PTRH),a
         ld a,R_CMD
         out (P_PTRL),a
         in a,(P_BUF)
+        cp 9                ; ABORT with nothing running changes nothing, not even the error
+        jp z,.done
         ld c,a
-        cp 9                ; ABORT with nothing running changes nothing
-        jr z,.done
+        push bc
+        xor a
+        call SETERR
+        ld a,(FLAGS)
+        or F_RUN
+        call SETFLAGS
+        pop bc
+        ld a,c
         cp 4
         jr z,.close
         cp 11
         jr z,.close
         cp 5                ; FLUSH and FORMAT leave $CD alone
-        jr z,.not
-        cp 10
+        jr nz,.n5
+        call FLUSHC
+        jr .ran
+.n5:    cp 10
         jr z,.not
         ld a,(VOLREG)       ; 1, 2, 3, 6, 7, 8 use the volume up
         ld (VOLUSE),a
@@ -232,6 +244,12 @@ COMMAND:
         push hl
         cp 1
         jp z,OPENR
+        cp 2
+        jp z,OPENW
+        cp 3
+        jp z,OPENW
+        cp 6
+        jp z,ERASEC
         cp 7
         jp z,DIRC
         cp 8
@@ -273,20 +291,39 @@ CHOSEN: in a,(P_SEL)
         scf
         ret
 
-CLOSEH: call CHOSEN
-        ret c
+CLOSEH: ld a,c
+        push af
+        call CHOSEN
+        jr c,.no
         ld a,(ix+H_MODE)
         or a
         ld a,10
         scf
-        ret z
-        xor a
+        jr z,.no
+        ld a,(ix+H_MODE)
+        cp 3
+        jr nz,.rd
+        pop af
+        cp 4                ; CLOSE keeps the file, DISCARD drops it
+        jp z,CLOSEW
+        jp DISCARDW
+.no:    pop bc
+        ret
+.rd:    pop af
+        ld c,(ix+H_ERR)     ; CLOSE of a failed handle closes it and says so
+        cp 4
+        jr z,.cl
+        ld c,0
+.cl:    xor a
         ld (ix+H_MODE),a
         ld (ix+H_ERR),a
         out (P_COUNT),a
         ld a,S_XORCLR
         out (P_STATE),a
+        ld a,c
         or a
+        ret z
+        scf
         ret
 
 ; the name in the closed handle's buffer -> PAT (11 bytes); the buffer's count goes to 0. CF set: not a name.
@@ -380,13 +417,26 @@ NEEDCARD:
 .start: xor a
         ld (MOUNTED),a
         ld (FREEOK),a
+        ld (WRST),a
+        ld hl,DELTA
+        call CLR4
         ld b,4
         ld hl,HREC
-        ld de,32
+        ld de,64
 .f:     ld a,(hl)
         or a
         jr z,.nx
         push hl
+        cp 3                ; a file being written: its chain is forgotten, nothing of it goes to the card any more
+        jr nz,.r
+        push hl
+        push bc
+        ld bc,H_FIRST
+        add hl,bc
+        call CLR4
+        pop bc
+        pop hl
+.r:
         ld a,4
         sub b
         out (P_HANDLE),a
@@ -436,6 +486,25 @@ OPENR:  ld (JOB_SP),sp
         scf
         ret nz
         call NEEDCARD
+        ld hl,HREC          ; a name that is being written is not read
+        ld b,4
+.u:     ld a,(hl)
+        cp 3
+        jr nz,.un
+        push hl
+        push bc
+        ld de,H_NAME
+        add hl,de
+        ld de,PAT
+        call NCMP
+        pop bc
+        pop hl
+        ld a,10
+        scf
+        ret z
+.un:    ld de,64
+        add hl,de
+        djnz .u
         call ROOTOPEN
         ld de,PAT_FILES
         call FIND
@@ -510,6 +579,7 @@ OPENR:  ld (JOB_SP),sp
         call PREFETCH
         call LOAD
         call HREC_IX
+        call SETNAME
         ld (ix+H_MODE),1    ; open only now: a failure above leaves it closed
         or a
         ret
@@ -690,6 +760,8 @@ LOAD:   call HREC_IX
 ; handle HNUM: its buffer is used up and more is to come
 REFILL: call HREC_IX
         ld a,(ix+H_MODE)
+        cp 3                ; a writer's full buffer is emptied
+        jr z,.wr
         cp 1                ; a directory page is never refilled
         ret nz
         ld a,(ix+H_ERR)
@@ -716,6 +788,10 @@ REFILL: call HREC_IX
         ld (MOUNTED),a
         ld a,c
         jp SETERR
+.wr:    ld a,(ix+H_ERR)
+        or a
+        ret nz
+        jp EMPTY
 REFILL1:
         ld (JOB_SP),sp
         call PREFETCH
@@ -728,11 +804,10 @@ REFILL1:
 DIRC:   ld (JOB_SP),sp
         call CHOSEN
         ret c
-        ld a,(ix+H_MODE)
-        cp 1                ; closed, or already a listing
+        bit 0,(ix+H_MODE)   ; closed, or already a listing
         ld a,10
         scf
-        ret z
+        ret nz
         ld a,(VOLUSE)
         or a
         ld a,1
@@ -994,6 +1069,9 @@ INFOC:  ld (JOB_SP),sp
         ld hl,SBUF+$1E8
         ld de,FREECL
         call LD32
+        ld hl,FREECL        ; what has been taken or freed since FSInfo was written
+        ld de,DELTA
+        call ADD32
         ld a,1
         ld (FREEOK),a
         jp .have

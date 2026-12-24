@@ -76,4 +76,5 @@ WORKSTEP:
         include "card-steps.inc"
         include "fat.inc"
         include "files.inc"
+        include "write.inc"
 STORE_END:

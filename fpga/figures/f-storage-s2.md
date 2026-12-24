@@ -83,3 +83,20 @@ node tools/fpga-load.mjs --leapnext-build --storage out/fpga/store/STORAGE.BIN -
 node tools/fpga-load.mjs --banks roms/commands.bin --storage out/fpga/store/STORAGE.BIN --speed 8
 ```
 Card: `node tools/fpga-card-files.mjs DIR` writes 17 files into `DIR/FILES`. LeapNext: `files` ENTER, `run` ENTER: names and sizes (17 from this tool, plus whatever else is in `FILES`), then `n BYTES FREE`. Classic: ENTER, then `CAT` ENTER: the same list, `n bytes free`, `0 OK, 0:1`.
+
+**Step B PASSED on the real board (2026-12-24, owner):** `LOAD "c:HELLO"` at 1x and at 8x, and `FILES` listed the files. So the lines above that say "not on the board" are as of the commit.
+
+## Step C (2026-12-24): writing
+**Built (`fpga/store/write.inc`):** `OPEN_WRITE`, `OPEN_APPEND`, the full-buffer write, `FLUSH`, `CLOSE`, `DISCARD`, `ERASE`; a `FILES` folder made when missing; a folder that grows. No RTL change: the board build for writing is step A's. `STORAGE.BIN` 8,569 bytes (was 4,409).
+- One writer (`MAX_WRITERS`, F-216); everything about an unfinished file is in its handle's 64-byte record; one routine gives out clusters; one range-checked routine writes.
+- The FAT is written as it is changed (both copies), so memory and card never differ. The folder changes only at `FLUSH` or `CLOSE`.
+- **Differs from the redesign:** FSInfo is written at `FLUSH` as well as `CLOSE`, and once more after old clusters are freed, so a disk check finds nothing.
+- **Read only** (error 5): the two copies of a FAT sector differ, one FAT, FAT32 mirroring off, no CRC. A reset between the two copies of a FAT write leaves the card so until a PC repairs it.
+- **Not built:** `ABORT` of a running command (the command finishes).
+
+**Tests (JS bench, run once after the last change):** `fpga-store-write` (new, about 35 s: FAT32 and FAT16 with `fsck.fat`, a power cut after every single card write (105 and 60), a PC's folder, long names, a read-only file, a folder that grows, no folder, a full card, read-only cards, card pulled, a command during a write), `fpga-store-files`, `fpga-store-bench`: passed. Longest visit in the write test 30,514 T (instruction T-states, no memory waits).
+**Lab rehearsal** (real ROMs, typed keys, the real storage program on a card image; a scratch script): Classic `SAVE`, `CAT`, `NEW`, `LOAD`, `RUN`, `ERASE`; LeapNext `save`, `:files`, `load`, `run`, `:delete`; disk check clean after both.
+**Not run:** the RTL with this program (`fpga-store-load`, `fpga-store-door`; the redesign names none for step C): **a write handle has not been run on the RTL.** `fpga-store-steps`, `fpga-store-card`. **Not on the board. Not tried on a Pi 400.**
+
+## Reset test before writing is trusted (S1's, with the fix made since its board run)
+Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 hold violations, `clk_mach` 30.307 MHz; logic 17,084, block RAM 42. Copy: `out/board-session/storeC-cardcheck.fs`. Steps and pass: `f-storage-s1.md`, step 6. It uses the boot program's card code, not the storage program's own.
