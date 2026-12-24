@@ -1,6 +1,10 @@
 // Ours, MIT. Measurement behind fpga/figures/scroll-mode4.md: in SCLD 2 mode 4 the engine's command 2 (the whole 64 x 24 text screen up one row, as LeapNext's B4_SCROLL), one letter by command 10 and a row of 64,
 // on the machine bench (W2's port) at 1x, 2x and 4x, with the CPU polling $52 or held by the SCLD 2 wait ($55 read, F-166). The lab's charge is core/scld2.js's busy time of the same commands.
-// Changes nothing: the programs are added to the SC4 scenarios at run time. Run: node fpga/figures/src/scroll-mode4.mjs [1|2|4 ...] (needs Verilator; one bench at a time).
+// Then (step EB, fpga/ENGINE_MEMORY_BRIEF.md 7.2) the other shapes in modes 1-4, the CPU held: clear, scroll, box, copies 64 x 64, copies of 8 words a row at every shift, 16-colour copies by one dot, a letter.
+// Limit: the engine's run at most 1.05 x the lab's busy time, at 2x, 4x, 8x and at 1x held, 0 late lines (1x polled and letters are printed only). Exit 1 when a limit is passed.
+// The other shapes at 1x (fpga/EB_CODE_REVIEW.md): "held" means held from the command on (the $55 read 29 T-states after it, by a routine the table pokes and jumps to). The same shapes held by the interpreter's
+// own next entry (about 1,470 ticks later, the CPU running until then) are printed too, without a limit: the known difference SC4.
+// Changes nothing: the programs are added to the SC4 scenarios at run time. Run: node fpga/figures/src/scroll-mode4.mjs [1|2|4|8 ...] (needs Verilator; one bench at a time).
 "use strict";
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -46,7 +50,8 @@ function lab(name) {
 
 const bench = await buildBoardMachine({ ram: 'sdram', scld2: true });
 const speeds = process.argv.slice(2).map(Number), results = [];
-for (const speed of speeds.length ? speeds : [1, 2, 4]) for (const held of [false, true]) {
+const SPEEDS = speeds.length ? speeds : [1, 2, 4, 8], LIMIT = 1.05, over = [];
+for (const speed of SPEEDS) for (const held of [false, true]) {
   const setting = Math.log2(speed), table = program({ setting, held }), name = 'meas-' + speed + (held ? 'h' : 'p') + '-' + createHash('sha256').update(Uint8Array.from(table)).digest('hex').slice(0, 8);
   S.SC4_PROGRAMS[name] = () => table;
   const js = traceCached('sc4-' + name, FRAMES, { stops: 'after' }), out = RUN + name;
@@ -66,3 +71,69 @@ for (const speed of speeds.length ? speeds : [1, 2, 4]) for (const held of [fals
   console.log(JSON.stringify(results[results.length - 1]));
 }
 writeFileSync(RUN + 'scroll-mode4.json', JSON.stringify(results, null, 1));
+for (const r of results) {
+  const what = 'scroll, mode 4, ' + r.speed + 'x ' + (r.held ? 'held' : 'polled');
+  if (r.late) over.push(what + ': ' + r.late + ' late lines');
+  if ((r.speed > 1 || r.held) && r.scroll.hw > LIMIT * r.scroll.lab) over.push(what + ': ' + Math.round(r.scroll.hw) + ' ticks, the lab ' + Math.round(r.scroll.lab));
+}
+
+// ---- the other shapes (brief 7.2). A shape: its name, the command, its parameters from 0 (or from 16 for a letter), limited.
+const w16 = (...v) => v.flatMap((x) => [x & 255, (x >> 8) & 255]);
+const copy = (name, sx, sy, dx, dy, w, h) => ({ name, cmd: 5, p: w16(sx, sy, w, h, dx, dy) });
+function shapes(mode) {
+  const sixteen = mode === 1 || mode === 3, narrow8 = sixteen ? 64 : 32;      // 32 bytes: 8 words a row
+  const list = [{ name: 'clear', cmd: 1 }, { name: 'scroll', cmd: 2 }, { name: 'box 64x64', cmd: 4, p: w16(96, 40, 64, 64) },
+    copy('copy 64x64, 8 lines up', 96, 48, 96, 40, 64, 64), copy('copy 64x64, 1 line down', 96, 40, 96, 41, 64, 64),
+    copy('copy 64x64, 8 dots left', 104, 48, 96, 48, 64, 64), copy('copy 64x64, 3 dots left', 99, 48, 96, 48, 64, 64), copy('copy 64x64, 3 dots right', 96, 48, 99, 48, 64, 64),
+    ...[-4, -3, -2, -1, 1, 2, 3, 4].map((s) => copy('copy 8 words a row, ' + s + ' dots', 100 + s, 56, 100, 48, narrow8, 64))];
+  if (sixteen) list.push(copy('16 colours, 63x64, 1 dot left', 97, 48, 96, 48, 63, 64), copy('16 colours, 63x64, 1 dot left, far', 97, 120, 96, 48, 63, 64));
+  list.push({ name: 'letter', cmd: 10, at: 16, p: [255, 129, 129, 129, 129, 129, 129, 255, 4, 4, 0, 7, 0], free: true });
+  return list;
+}
+// The prompt hold: a routine at PROMPT writes the command, reads $55 at once and goes back into the interpreter (its label next, after di and two ld rr,nn) with HL at the following table entry.
+const JUMP = 5, POKE = 6, PROMPT = 0xE000, NEXT = S.ORG + 7;
+function promptRoutine(setting0) {
+  return [0x3E, VID.command, 0xD3, 0x27, 0x3E, setting0, 0xD3, 0x2F, 0x3E, VID.rdata, 0xD3, 0x27, 0xDB, 0x2F, 0x21, 0, 0, 0xC3, NEXT & 255, NEXT >> 8];
+}
+function shapeProgram(mode, setting, prompt) {
+  const t = [], w = (r, v) => t.push(W, r, v & 255), delay = () => t.push(DELAY, 0), free = () => t.push(DROP, VID.rdata);
+  const params = (at, v) => { w(VID.pindex, at); v.forEach((x) => w(VID.pdata, x)); };
+  w(0x08, setting); w(VID.regset, 1); w(VID.mode, mode); delay(); delay(); w(VID.window, 0); w(VID.rindex, 0);
+  params(29, [0, 7, 0]); params(13, [1]); params(15, [0]); free();
+  const poke = (a, v) => t.push(POKE, a & 255, a >> 8, v);
+  if (prompt) promptRoutine(0).forEach((v, i) => poke(PROMPT + i, v));
+  for (const s of shapes(mode)) {
+    if (s.p) params(s.at ?? 0, s.p);
+    if (prompt) {
+      const back = S.TABLE + t.length + 3 * 4 + 3;                                  // after three pokes and the jump
+      poke(PROMPT + 5, s.cmd); poke(PROMPT + 15, back & 255); poke(PROMPT + 16, back >> 8);
+      t.push(JUMP, PROMPT & 255, PROMPT >> 8);
+    } else { w(VID.command, s.cmd); free(); }
+    delay();
+  }
+  return t;
+}
+const table = [];
+const LATE = '1x, held about 1,470 ticks after the command';
+for (const speed of SPEEDS) for (const mode of [1, 2, 3, 4]) for (const prompt of speed === 1 ? [true, false] : [false]) {
+  const hold = speed > 1 ? speed + 'x held' : prompt ? '1x, held from the command' : LATE, limited = speed > 1 || prompt;
+  const prog = shapeProgram(mode, Math.log2(speed), prompt), list = shapes(mode), name = 'shapes-' + speed + '-' + mode + (prompt ? '-prompt' : '') + '-' + createHash('sha256').update(Uint8Array.from(prog)).digest('hex').slice(0, 8);
+  S.SC4_PROGRAMS[name] = () => prog;
+  const js = traceCached('sc4-' + name, 2 * FRAMES, { stops: 'after' }), out = RUN + name;
+  const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--sc-dump', out + '.sc', '--no-regs', ...(speed > 1 ? ['--speed', String(speed)] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (b.status !== 0) throw new Error(name + ': the bench exited ' + b.status + ' ' + b.stdout.slice(-400) + b.stderr.slice(-400));
+  const ramend = readFileSync(out + '.ramend');
+  if (ramend[ramend.length - 49152 + S.DONE - 0x4000] !== 0xA5) throw new Error(name + ': the program did not end on the bench');
+  const runs = [...b.stdout.matchAll(/^SCRUN (\d+) (\d+) mode (\d+) eff (\d+)/gm)].map((m) => +m[2]).slice(-list.length), late = +/^SCLD late (\d+)/m.exec(b.stdout)[1];
+  const ref = lab(name).map((x) => x.len).slice(-list.length);
+  if (runs.length !== list.length || ref.length !== list.length) throw new Error(name + ': ' + runs.length + ' engine runs on the bench, ' + ref.length + ' in the lab, wanted ' + list.length);
+  if (late) over.push('shapes, mode ' + mode + ', ' + speed + 'x: ' + late + ' late lines');
+  list.forEach((s, i) => {
+    const row = { speed, hold, mode, shape: s.name, hw: runs[i], lab: ref[i], ratio: +(runs[i] / ref[i]).toFixed(2), limited: limited && !s.free };
+    table.push(row); console.log(JSON.stringify(row));
+    if (row.limited && runs[i] > LIMIT * ref[i]) over.push(s.name + ', mode ' + mode + ', ' + hold + ': ' + runs[i] + ' ticks, the lab ' + ref[i]);
+  });
+}
+writeFileSync(RUN + 'shapes.json', JSON.stringify(table, null, 1));
+console.log(over.length ? 'OVER THE LIMIT:\n' + over.join('\n') : 'all limits met');
+process.exit(over.length ? 1 : 0);

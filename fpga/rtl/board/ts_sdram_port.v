@@ -22,13 +22,15 @@
 module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-160: TOP 1 (the board's 2x top) leaves the 4x fast path (f4_m, fast4, fgo) out of the netlist
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 3.2, F-154): two more users of the non-CPU slot, after the refresh and the tape: the SCLD 2 display (word reads) and the engine (word reads and masked writes), in bank 1 at byte
-  // $100000 + {addr, 00} (512K). Display: sc_d_req is high while a word is wanted, taken in the clock sc_d_ack is high, answered on sc_d_rvalid / sc_d_rdata in order. Engine: ej_v, taken with ej_take; a read is answered on
-  // ej_rv / ej_rd (one outstanding); a write is posted. ext_vid: the CPU's access is to video memory (bank 1, byte {2'b10, ext_addr[18:0]}). Tie all 0: the port is as before.
+  // $100000 + {addr, 00} (512K). Display: sc_d_req is high while a word is wanted, taken in the clock sc_d_ack is high, answered on sc_d_rvalid / sc_d_rdata in order. Engine (scld2_ebuf, step EB): a job is there while ej_t != ej_tk
+  // (ej_we, ej_h, ej_line = word address / 4 stand until then); it is a 4-word burst: a write reads its words and byte enables on sd_wa = {half, word} from sd_wq, sd_wm; a read's words go out on sd_rwe, sd_ra,
+  // sd_rd, and er_t toggles when the fourth is in. ext_vid: the CPU's access is to video memory (bank 1, byte {2'b10, ext_addr[18:0]}). Tie all 0: the port is as before.
   input ext_vid,
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 3.1, 3.2; F-181): rd_wait: a CPU read of the SDRAM is under way and its byte is not yet where the CPU reads it; wr_wait: a CPU write waits for the one before it to go. ts_contend holds the CPU on both.
   output reg rd_wait, output wr_wait,
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output reg sc_d_rvalid, output reg [31:0] sc_d_rdata,
-  input ej_v, input ej_we, input [16:0] ej_addr, input [3:0] ej_be, input [31:0] ej_wd, output ej_take, output ej_idle, output reg ej_rv, output reg [31:0] ej_rd,
+  input ej_t, input ej_we, input ej_h, input [14:0] ej_line, output reg ej_tk, output reg er_t,
+  output [2:0] sd_wa, input [31:0] sd_wq, input [3:0] sd_wm, output sd_rwe, output [2:0] sd_ra, output [31:0] sd_rd,
   // W2 (MEMORY_WAIT_DESIGN.md 3.5): go_dma (a DMA's go: the read buffer is emptied) and mv_busy (the DMA's movers are busy: the buffer is off). Tie 0: no DMA
   input go_dma, input mv_busy,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,      // F-166: sc_hold: the CPU is held by the SCLD 2's wait, so every clock is a slot, at 1x too; F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
@@ -86,26 +88,20 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `else
   wire rd_there = rf_f4 ? (soon_tog != soon_m) : ram_load;   // 4x: the CPU takes rd_q itself, 10 clocks after the go; below: it takes ram_r
 `endif
-  // the SCLD 2 users' job registers (machine side) and the toggles that say a job is there (sdt, set) and has been taken (dtk, etk, SDRAM side); scq: a returned word, drvt / ervt: which of the two it is
-  reg sdt = 1'b0, set_t = 1'b0, erd_out = 1'b0; reg [16:0] sda, sea; reg [3:0] seb; reg [31:0] sew; reg sewe; reg dtk_m = 1'b0, etk_m = 1'b0, drv_s = 1'b0, erv_s = 1'b0;
-  reg dtk = 1'b0, etk = 1'b0, drvt = 1'b0, ervt = 1'b0; reg [31:0] scq;
+  // the display's job registers (machine side) and the toggles that say a job is there (sdt) and has been taken (dtk, SDRAM side); scq: a returned word, drvt: it is the display's. The engine's job registers are scld2_ebuf's.
+  reg sdt = 1'b0; reg [16:0] sda; reg dtk_m = 1'b0, drv_s = 1'b0;
+  reg dtk = 1'b0, drvt = 1'b0; reg [31:0] scq;
   assign sc_d_ack = sc_d_req && (sdt == dtk_m);
 `ifdef PLANT_DMAWANT
   wire sc_want = 1'b0;                                              // planted fault (bench only): the display does not raise slot_want
 `else
   wire sc_want = sc_d_req;                                          // F-154: a display word wanted, from its first request to the last one taken (sdt != dtk below covers the taken one until it has its slot)
 `endif
-  assign ej_take = ej_v && (set_t == etk_m) && !erd_out;
-  // W1 review 1: no engine job waits here: the last one has been taken by the SDRAM side, so a CPU job posted after it goes after it
-  assign ej_idle = (set_t == etk_m);
-  initial begin sc_d_rvalid = 1'b0; sc_d_rdata = 32'd0; ej_rv = 1'b0; ej_rd = 32'd0; end
+  initial begin sc_d_rvalid = 1'b0; sc_d_rdata = 32'd0; ej_tk = 1'b0; er_t = 1'b0; end
   always @(posedge clk_mach) begin
     if (sc_d_ack) begin sda <= sc_d_addr; sdt <= ~sdt; end
-    if (ej_take) begin sea <= ej_addr; seb <= ej_be; sew <= ej_wd; sewe <= ej_we; set_t <= ~set_t; erd_out <= !ej_we; end
-    dtk_m <= dtk; etk_m <= etk;
-    drv_s <= drvt; sc_d_rvalid <= (drvt != drv_s); if (drvt != drv_s) sc_d_rdata <= scq;
-    erv_s <= ervt; ej_rv <= (ervt != erv_s); if (ervt != erv_s) begin ej_rd <= scq; erd_out <= 1'b0; end
-  end
+    dtk_m <= dtk;
+    drv_s <= drvt; sc_d_rvalid <= (drvt != drv_s); if (drvt != drv_s) sc_d_rdata <= scq;  end
   always @(posedge clk_mach) begin
     rq_rd <= ext_rd && rd_sd && !hit; rq_wr <= post || w2_wr;
 // (The DMA terms of rq_fg are a guard for a case the CPU's hold already rules out, a CPU read and a mover job in one tick. The planted fault takes them out together with !d_want and dfirst below, and is found by
@@ -160,8 +156,8 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg s_pend = 1'b0; reg t_seen = 1'b0;           // t_seen: the second user's request toggle, as last taken
   reg [3:0] own = 4'd0;                          // the job in the engine: 0 CPU read, 1 CPU write, 2 refresh, 3 second user read, 4 second user write, 5 DMA read, 6 DMA write, 7 display read, 8 engine read, 9 engine write
   // the non-CPU slot's users after the refresh, chosen and held one clock before the slot: 1 the tape, 2 the display, 3 the engine (0 none). Registers, so the job fields see one choice on every clock of the slot.
-  wire d_wait = (sdt != dtk), e_wait = (set_t != etk);
-  reg [1:0] u_sel = 2'd0; reg u_any /* synthesis syn_preserve=1 */ = 1'b0; reg u_we; reg [10:0] u_row; reg [7:0] u_col; reg [1:0] u_lane; reg [7:0] u_wb; reg [31:0] u_ww; reg [3:0] u_wm;
+  wire d_wait = (sdt != dtk), e_wait = (ej_t != ej_tk);
+  reg [1:0] u_sel = 2'd0; reg u_any /* synthesis syn_preserve=1 */ = 1'b0; reg u_we; reg [10:0] u_row; reg [7:0] u_col; reg [1:0] u_lane; reg [7:0] u_wb; reg u_bl = 1'b0;      // u_bl: the slot's user is the engine, whose job is a burst
   wire idle, ref_due, ref_due_nx, ref_over, at6, rvalid; wire [31:0] rdata; wire [7:0] rbyte = rdata[8 * c_addr[1:0] +: 8];
   always @(posedge clk_mach) d_busy <= d_want;      // F10 (F-98): the machine side's copy (a registered path, as every one between the clocks)
   wire t_pending = (treq_tog != t_seen);
@@ -238,9 +234,19 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire [3:0] uown = (u_sel == 2'd1) ? (u_we ? 4'd4 : 4'd3) : (u_sel == 2'd2) ? 4'd7 : u_we ? 4'd9 : 4'd8;
   wire [3:0] own0 /* synthesis syn_keep=1 */ = c_pend ? (c_wr ? 4'd1 : 4'd0) : d_pend ? (d_isw ? 4'd6 : 4'd5) : rsel ? 4'd2 : uown;
   wire [3:0] own1 /* synthesis syn_keep=1 */ = (c_pend && c_wr) ? 4'd1 : 4'd0;
-  // the word and mask of a word write: the DMA's, or the engine's while the DMA has no job (the data matters only on a write at go)
-  wire e_data = !d_pend && u_sel == 2'd3;
-  wire [31:0] wword = e_data ? u_ww : d_ww; wire [3:0] wmask = e_data ? u_wm : d_wm;
+  // the engine's job is a 4-word burst (never in row0, col0, idle or go: F-165, F-180); not with the fast go, which is the CPU's
+  wire burst0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && !rsel && u_bl;
+  wire burst = !fgo && burst0;
+  reg eh = 1'b0, rb_h = 1'b0;                                           // the half of the engine's buffer of the job under way; rb_h: of the words now coming back
+  wire [1:0] bword, rb_k; wire rb_v;
+  assign sd_wa = {eh, bword};
+  assign sd_rwe = rb_v;
+`ifdef EB_HALF
+  assign sd_ra = {eh, rb_k};                                            // planted fault (bench only): the half of the job now under way, not of the words coming back
+`else
+  assign sd_ra = {rb_h, rb_k};
+`endif
+  assign sd_rd = rdata;
   wire cpu_go = fgo ? idle : cpu0;
   wire dma_go = !fgo && dma0;
   wire slot_go = !fgo && slot0;
@@ -287,10 +293,13 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     dwant_sd <= ref_due || t_pending || d_wait;                   // F-154: refresh, tape, display; the engine never
 `endif
     u_sel <= t_first ? 2'd1 : d_wait ? 2'd2 : e_wait ? 2'd3 : 2'd0; u_any <= t_pending || d_wait || e_wait;
-    u_we <= t_first ? tw_we : d_wait ? 1'b0 : sewe;
-    u_row <= t_first ? ta_m[20:10] : d_wait ? {2'b10, sda[16:8]} : {2'b10, sea[16:8]};
-    u_col <= t_first ? ta_m[9:2] : d_wait ? sda[7:0] : sea[7:0];
-    u_lane <= t_first ? ta_m[1:0] : 2'd0; u_wb <= tw_m; u_ww <= sew; u_wm <= seb;
+    u_we <= t_first ? tw_we : d_wait ? 1'b0 : ej_we;
+    u_bl <= !t_first && !d_wait && e_wait;
+    u_row <= t_first ? ta_m[20:10] : d_wait ? {2'b10, sda[16:8]} : {2'b10, ej_line[14:6]};
+    u_col <= t_first ? ta_m[9:2] : d_wait ? sda[7:0] : {ej_line[5:0], 2'b00};
+    u_lane <= t_first ? ta_m[1:0] : 2'd0; u_wb <= tw_m;
+    rb_h <= eh;                                             // every clock, beside rdata: the last word lands after the next job's go
+    if (rb_v && rb_k == 2'd3) er_t <= ~er_t;               // the edge that writes the fourth word into the buffer
     // W1 (3.3): above 1x the tape, the display and the engine take any free clock; the refresh keeps its slot (at 1x everything does), unless overdue
     s_pend <= slot_ev || ovd || (fast_s && (t_pending || d_wait || e_wait));
 `ifdef PLANT_WAIT_NOOVD
@@ -332,16 +341,14 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `endif
       if (do_t && u_sel == 2'd1) begin t_seen <= treq_tog; if (tw_we) done_tog <= ~done_tog; end   // 4X-2: cpu_go and do_t are only ever high with go
       if (do_t && u_sel == 2'd2) dtk <= sdt;
-      if (do_t && u_sel == 2'd3) etk <= set_t;
+      if (do_t && u_sel == 2'd3) begin ej_tk <= ej_t; eh <= ej_h; end
       if (rvalid) begin
         if (own == 4'd0) begin rd_q <= rbyte; rd_ok <= 1'b1; fill_w <= rdata; fill_tog <= ~fill_tog; end
         if (own == 4'd5) begin drd_q <= rdata; drd_ok <= 1'b1; drd_tog <= ~drd_tog; end
         if (own == 4'd3) begin tq_sd <= rdata[8 * ta_m[1:0] +: 8]; done_tog <= ~done_tog; end
-        if (own == 4'd7) begin scq <= rdata; drvt <= ~drvt; end
-        if (own == 4'd8) begin scq <= rdata; ervt <= ~ervt; end
-      end
+        if (own == 4'd7) begin scq <= rdata; drvt <= ~drvt; end      end
     end
-    if (rst) begin dtk <= sdt; etk <= set_t; u_sel <= 2'd0; u_any <= 1'b0; end
+    if (rst) begin dtk <= sdt; ej_tk <= ej_t; u_sel <= 2'd0; u_any <= 1'b0; u_bl <= 1'b0; end
   end
   assign ram_q = ram_r;                                    // 1x and 2x (F-119: the 4x byte is no longer multiplexed here: fast_q goes to the last multiplexer of the CPU's data bus, ts_machine di_hdl)
   // 4X-2: at 4x each reader of the late byte (T80, the snoop, the doors) has its own copy of rd_q, loaded together and always equal, so each can be placed by its reader: the byte travels there in the
@@ -354,7 +361,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     assign fast_q = {3{rd_q}};
   end endgenerate
   assign fast4 = (TOP >= 2) && rf_f4;               // 4x: the SDRAM-domain register itself, taken by T80's data input in one SDRAM period (F-97, F-119); chosen per read (W1)
-  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(wword), .wmask(wmask),
+  ts_sdram #(INIT_WAIT, REFI) eng(.clk(clk_sd), .rst(rst), .go(go), .kind(kind), .bank(bank), .row(row), .col(col), .lane(lane), .wbyte(wbyte), .wword(d_ww), .wmask(d_wm), .burst(burst), .sd_wq(sd_wq), .sd_wm(sd_wm), .bword(bword), .rb_v(rb_v), .rb_k(rb_k),
     .idle(idle), .ready(sd_ready), .rvalid(rvalid), .rdata(rdata), .ref_due(ref_due), .ref_due_nx(ref_due_nx), .ref_over(ref_over), .at6(at6), .ref_cnt(ref_sd), .gap_max(gap_sd), .gap_clr(gapclr_m),
     .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_i));
 endmodule

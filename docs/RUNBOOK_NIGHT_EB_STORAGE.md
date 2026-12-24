@@ -9,8 +9,18 @@
 4. **EB board checks that need no eyes:** load the debug build into RAM, report (CLOCK OK, CRC), typed line and screen dump, a tape load, the 1,000-PRINT program in MODE 4 at 4x and 8x. The frame counts and the monitor check wait for the owner.
 5. **Storage** (`fpga/STORAGE_BRIEF.md` section 13), one Sonnet builder, as far as it gets: S0 (shared card routines, JS bench), S1 (card write check: **code and models only**), S2 (the hidden entry, stub program, release build), then S3 and S4 in simulation. Opus mid review after S4 if reached. Each part committed and pushed when its tests pass.
 
+## Speed-up (owner: "anyway to speed this up?", 23:47)
+The storage builder runs beside EB from the start, in worktree `~/Projects/2068-Hardware-IDE-store` (branch `store-wt`), stopping before the Opus mid review. EB test runs use 5 jobs. Heavy commands stay one at a time under `out/.heavy.lock`. After EB merges, `store-wt` is rebased on main before its merge (both may touch the SDRAM port).
+
+## Also tonight (owner, late 2026-12-23)
+LeapNext is finishing up: the remaining SCLD 2 items should reach the board as soon as possible. **Storage continues** (owner: "no, we need storage, so continue"). SCLD 2 items run beside it after EB, in the order of `fpga/LEAPNEXT_WINDOWS_ANSWER.md` (a fresh Opus is writing it) matched to LeapNext's ranking; one Sonnet builder per step, Opus end reviews; heavy runs one at a time.
+
+## Builders after the order was settled (00:08 local)
+Order: `fpga/LEAPNEXT_WINDOWS_ANSWER.md`. Running: EB (`eb-wt`), storage (`store-wt`), R5 windows and the `$83`/`$84` zeros (`r5-wt`), R3a then R2 sprites (`r3-wt`); the last two branch from `eb-wt`. Merge order: EB, R5, R3a, R2; storage when its review passes. Each gets an Opus end review before merging.
+**For the owner in the morning (followed meanwhile, affects only later steps):** the new order replaces F-185 (and G before RE against F-192, F-202); R4 comes last, so Classic BASIC gets no new picture modes on the board until then; two SCLD 2 builders beside storage.
+
 ## Not tonight
-- **Nothing writes to any SD card.** S1's board run needs a microSD card that may be overwritten and lost, given by the owner; not the card with the ROM sets.
+- **The card in the Tang may be used for S1** (owner, 2026-12-23: "I accept everything on the tang card could be lost, all the files there are ones you put there"). This replaces "not the card with the ROM sets" for that card only. The board run still needs `WRITE.TST` copied onto it on a computer first, by the owner's hand (morning); the pull-out and reset-button tests need the owner too. Nothing writes to it before the card-write code passes its models with every planted fault.
 - No new public download. No board flash writes. No Fable.
 - Nothing that changes stock behaviour at 1x.
 
