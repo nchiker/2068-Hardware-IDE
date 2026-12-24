@@ -5,6 +5,8 @@ Marks: **R** read in a source or a measured record, **C** computed from R, **E**
 
 Read from the branches as committed today: `store-wt` 5a8f2d9 (storage step B), `r2-wt` 20b25a3 (sprites). Neither is merged.
 
+**Owner, 2026-12-24: "I'll go with your recommendations".** Agreed: the order below; a Pico 2 W (check sizes when buying); the carrier Tang keeps our build in flash; the Wi-Fi password may be plain text in a file on the card. Enter them in `DECISIONS.md` with the next merge (F-215 to F-217 are on the sprites and storage branches).
+
 ## 1. Order for everything left
 
 | # | Item | Plan | Why here |
