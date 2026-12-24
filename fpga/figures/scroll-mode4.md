@@ -87,3 +87,23 @@ Running LeapNext's printing on the machine bench is not cheap: the bench takes i
 - each letter also 200 ticks longer: 208 frames. **Letters add nothing**: BASIC takes longer than the engine.
 
 So the scroll is 46 frames of the 73 (as computed above). The rest stays open; the program the board session ran, and its lab figure, are needed to close it. CPU memory waits are not in this check.
+
+## After step EB (2026-12-24): the engine moves 4 words a job
+V, Verilator bench, the same script; release build by Gowin. Not run on a board, not tried on a Pi 400. The tables above are the state before EB.
+
+| Mode 4 scroll, engine's work in ticks (mean of 3) | 1x polled | 1x held | 2x | 4x | 8x | lab |
+|---|---|---|---|---|---|---|
+| Before EB | 1,211,703 | 334,432 | 319,000 | 317,000 | not measured | 194,053 |
+| **After EB** | **401,174** | **97,722** | **92,015 to 92,093** | **86,812 to 86,823** | **86,336 to 86,342** | 194,053 |
+
+- All within the limit (1.05 x the lab: 203,755), 0 late lines. `busy` is never shorter than the lab's charge, so a program sees the lab's pace, not the figures above.
+- 1x polled has no limit. It is slower than the brief's estimate (300,000 to 330,000).
+- 64 letters in a row, engine's work at 4x held: 13,117 ticks (one letter: 205; lab 65). Letters stay slower than the lab, as the brief says.
+
+**Other shapes** (modes 1-4, CPU held, letters apart). Worst ratio to the lab: 2x 1.03, 4x 1.04, 8x 1.03. All within 1.05.
+
+**At 1x "held", 11 of 72 rows are over 1.05 with the committed script** (which therefore exits 1): `box 64x64` in mode 3 (1.09) and copies of 8 words a row by 1 to 4 dots in modes 3 and 4 (1.05 to 1.26). Cause, shown by a second run: the script's interpreter needs about 184 T-states (about 1,470 ticks at 1x) from the command write to the `$55` read that holds the CPU, and until then the engine has only the 1x slot. With a temporary interpreter that reads `$55` 26 T-states after the command (modes 3 and 4, 1x only, not committed), every row is within 1.05: those 11 fall to 0.62 to 1.04. So the limit is met by a command that runs in a hold, and a short command at 1x pays for the time before the hold starts. The committed script and its limit are unchanged.
+
+**Release build:** 0 setup and 0 hold violations; worst slack 0.566 ns (`clk_sd`); logic 12,979 (12,411 before), registers 5,544, block RAM 39 (unchanged).
+
+**The owner's 1,000 PRINTs** (expected about 199 to 205 frames, was 251) need the board: not done.
