@@ -193,3 +193,5 @@ The first build's worst path was the port's arbitration from the controller's `i
 
 `scld2_spr` alone (S8; synthesis only): 447 LUT, 83 ALU, 41 RAM16, 215 registers, 3 block RAM; the line buffer is one true dual port block (yosys does not infer it, Gowin does). The plan's limits were 850 cells and 5 block RAM: **the step is under both** (707 cells and 3 block RAM in the release build, without `$84`). The module alone, counted the same way, is about 776 before place and route, against 630 for the plan's estimates of its parts. The debug build with R2 has not been built.
 
+After the end review's fix (the walker waits for a `$83` copy), with main merged: one release build, logic **14,123** (11,236 LUT, 1,753 ALU, RAM16 189), 6,019 registers, 42 block RAM, worst setup slack **0.633 ns** (`clk_sd`), worst hold 0.201 ns, 0 violations. The table above is the build before it.
+

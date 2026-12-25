@@ -17,7 +17,11 @@ module ebuf_top (
   scld2_ebuf ebuf(.clk(clk_mach), .rst(mrst), .start(start), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd));
   wire sp_rwe; wire [2:0] sp_wa; reg [31:0] spbuf [0:7];
+`ifdef PLANT_SPR_HALF
+  always @(posedge clk_sd) if (sp_rwe) spbuf[{~sp_wa[2], sp_wa[1:0]}] <= sd_rd;     // planted fault (bench only): a sprite row's words in the other half, to show the sprite comparison sees it
+`else
   always @(posedge clk_sd) if (sp_rwe) spbuf[sp_wa] <= sd_rd;
+`endif
   assign sp_q = spbuf[sp_qa];
   ts_sdram_port #(22500, 640, 3) port(.sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
     .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(sc_d_rdata),
