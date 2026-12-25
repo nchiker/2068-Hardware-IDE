@@ -123,6 +123,22 @@ CARD_INIT:
         ld b,10
 .f:     call SPIFF
         djnz .f
+    IFNDEF PLANT_NOBUSYWAIT ; planted fault (tests): CMD0 sent to a card that is still writing
+        ; a card that is still writing (a reset, or a write that timed out) holds its data line low. CMD0 would end that write and can damage the card's data (SD 3.01, 7.2.4): wait for it, at most
+        ; TMO_INIT frames, 32 bytes a visit. A card that is free costs one byte.
+        call SD_SEL
+        call SD_STAMP
+.bz:    ld b,32
+.bz1:   call SPIFF
+        inc a
+        jr z,.free
+        djnz .bz1
+        call YIELD
+        ld a,TMO_INIT
+        call SD_LATE
+        jr c,.bz
+.free:  call SD_DES
+    ENDIF
         ld a,$FF            ; the flush's first byte: $FF, then $FE, then 0: no more
         ld (SD_FIRST),a
 .again: ld a,10

@@ -72,6 +72,21 @@ SDINIT: xor a
 .f:     ld a,$FF
         call SPIX
         djnz .f
+    IFNDEF PLANT_NOBUSYWAIT ; planted fault (tests): CMD0 sent to a card that is still writing
+        ; a card that a reset left writing holds its data line low. CMD0 would end that write and can damage the card's data (SD 3.01, 7.2.4): wait for it, at most 60 frames. A card that is free costs one byte.
+        call SDSEL
+        ld a,(frames)
+        ld d,a
+.bz:    ld a,$FF
+        call SPIX
+        inc a
+        jr z,.free
+        ld a,(frames)
+        sub d
+        cp 60
+        jr c,.bz
+.free:  call SDDES
+    ENDIF
         ld e,$FF            ; the flush's first byte: $FF, then $FE, then 0: no more
 .again: ld b,10
 .c0:    push bc

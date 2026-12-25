@@ -12,7 +12,7 @@ import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 import { machine as f9Fit } from '../../../tests/fpga-f9-fit.mjs';
 import { f9Setup } from './scenarios-f9.mjs';
 import { f10Setup, f10TapeBoundary } from './scenarios-f10.mjs';
-import { storeMixSetup, storeRegsSetup, storeLoadSetup } from './scenarios-store.mjs';
+import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup } from './scenarios-store.mjs';
 import { sc4Setup, spaceAt, DEMO_KEYS } from './scenarios-scld2.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
@@ -114,6 +114,7 @@ function setUp(name) {
   if (name === 'store-mix') return storeMixSetup({ f9Machine, poke, setState, counted });
   if (name === 'store-regs') return storeRegsSetup({ f9Machine, poke, setState, counted });
   if (name === 'store-load') return storeLoadSetup({ f9Machine, poke, setState, counted, assemble, Z });
+  if (name === 'store-save') return storeSaveSetup({ f9Machine, poke, setState, counted, assemble, Z });
   if (name === 'paging') return pagingSetup(m);
   if (name === 'modes') return modesSetup(m);
   if (name === 'raster') return rasterSetup(m);

@@ -53,10 +53,10 @@ export function boardMachineSource(video = false, bootRun = false, scld2 = false
 // tests/fpga-store-load.mjs: the SD card model of fpga/sim/spi on the SPI pins for the whole run (--card FILE), one step a machine clock
 function cardPatch(s) {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (card): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
-  rep('static void ev() {', '#include "' + ROOT + 'fpga/sim/spi/sd_card_model.h"\nstatic SdCard sdc; static uint64_t sdn = 0;\nstatic void ev() {');
+  rep('static void ev() {', '#include "' + ROOT + 'fpga/sim/spi/sd_card_model.h"\nstatic SdCard sdc; static uint64_t sdn = 0; static std::string sdOut;\nstatic void ev() {');
   rep('  prevclk = top->clk;\n', '  if (top->clk && !prevclk) top->sd_miso = sdc.step(sdn++, top->sd_sck, top->sd_mosi, top->sd_cs_n);\n  prevclk = top->clk;\n');
-  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--card" && i + 1 < argc) { FILE* cf = fopen(argv[++i], "rb"); if (!cf) return 2; int c; while ((c = fgetc(cf)) != EOF) sdc.image.push_back((uint8_t)c); fclose(cf); note(a); }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
-  rep('  std::vector<u8> ramend(49152);\n', '  printf("CARD reads %d writes %d\\n", sdc.block_reads, sdc.writes);\n  std::vector<u8> ramend(49152);\n');
+  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--card" && i + 1 < argc) { FILE* cf = fopen(argv[++i], "rb"); if (!cf) return 2; int c; while ((c = fgetc(cf)) != EOF) sdc.image.push_back((uint8_t)c); fclose(cf); note(a); }\n    else if (a == "--card-busy" && i + 1 < argc) { sdc.write_busy = atol(argv[++i]); note(a + " " + std::to_string(sdc.write_busy)); }\n    else if (a == "--card-out" && i + 1 < argc) { sdOut = argv[++i]; note(a); }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  rep('  std::vector<u8> ramend(49152);\n', '  if (!sdOut.empty()) { FILE* of = fopen(sdOut.c_str(), "wb"); if (!of) return 2; for (auto& w : sdc.written) { uint32_t n = w.first; fwrite(&n, 4, 1, of); fwrite(w.second.data(), 1, 512, of); } fclose(of); }\n  printf("CARD reads %d writes %d\\n", sdc.block_reads, sdc.writes);\n  std::vector<u8> ramend(49152);\n');
   return s;
 }
 

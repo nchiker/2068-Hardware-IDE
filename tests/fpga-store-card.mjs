@@ -144,6 +144,16 @@ for (const cut of [0, 10, 300, 345, 500, 513, 'token']) {
 stops('no CMD59', check('no cmd59', FAT16, { card: { noCmd59: true } }), 'STOP: CARD HAS NO CRC', { writes: 0 });
 stops('CRC ignored', check('crc ignored', FAT16, { card: { crcIgnored: true } }), 'STOP: CARD TAKES A WRONG CRC', { writes: 1 });
 
+// 6b. a reset while the card programs a sector: the next start-up waits for the data line before CMD0 (code review 1; SD 3.01, 7.2.4). The card is busy for 17 ms, its longest measured 16.1.
+for (const [label, bin, wanted] of [['start on a busy card', short.bin, 0], ['planted no busy wait', buildCheck({ defines: ['N_TEST=20', 'PLANT_NOBUSYWAIT'], name: 'card-check-nobusywait' }).bin, 1]]) {
+  const c = makeCard({ image: FAT16 }); c.spi = true; c.ready = true;
+  const ex = c.exchange; let armed = false; c.exchange = (b) => { if (!armed) { armed = true; c.busyEnd = c.now() + 60000; } return ex(b); };      // busy from the program's first byte on
+  let n = 0;
+  const r = runCheck({ bin, card: c, script: [], maxT: 3e7, resetAt: (R) => ++n % 20000 === 0 && R.text().join('').includes('PRESS Y') });      // (the screen is read now and then: it is slow)
+  if (!has(r, 'PRESS Y') || r.fail.length) fail(label + ': ' + (r.fail[0] ?? JSON.stringify(lines(r))));
+  if (wanted ? !c.cmd0Busy : c.cmd0Busy) fail(label + ': ' + c.cmd0Busy + ' CMD0 to the busy card');
+}
+
 // 7. both card models: what the program did on the JS card is replayed into the bit-level C++ card; every byte the same
 { const exe = STORE_OUT + 'card_replay';
   execFileSync('g++', ['-O2', '-std=c++17', '-I' + fileURLToPath(new URL('../fpga/sim/spi', import.meta.url)), '-o', exe, fileURLToPath(new URL('../fpga/sim/store/card_replay.cpp', import.meta.url))], { stdio: 'inherit' });

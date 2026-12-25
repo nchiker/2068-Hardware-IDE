@@ -259,6 +259,12 @@ for (const [label, opts, mk] of [['one FAT', {}, { extra: ['-f', '1'] }], ['card
   if (m.open('B.BIN', OPENW) || m.writeBytes(data(100, 2)) || m.command(CLOSE)) fail('pull: the card again');
   m.card.powerCycle(); }
 
+// ---------------------------------------------------------------- a start-up on a card that is still writing (a reset): CMD0 waits for it (code review 1)
+{ const img = base('busystart', {}), m = machine(img);
+  m.card.spi = true; m.card.ready = true; m.card.busyEnd = m.bench.T + 500000;       // about 140 ms: many visits
+  if (m.open('STAY.BIN', OPENR, 1) || !m.read(100).equals(KEEP['STAY.BIN'].subarray(0, 100))) fail('busy start: the file is not read');
+  if (m.card.cmd0Busy) fail('busy start: ' + m.card.cmd0Busy + ' CMD0 to the busy card'); }
+
 // ---------------------------------------------------------------- a power cut after every single write
 for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
   const img = base('cut' + kind, { fat16 }), old = data(3000, 5), lf = data(700, 6);

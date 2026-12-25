@@ -57,6 +57,7 @@ export function makeCard(o = {}) {
     if (!c.spi) { if (idx === 0 && c.lowClocks >= 74 / 8 && crcOk) { c.spi = true; c.ready = false; respond(1); } return; }
     if ((idx === 0 || idx === 8 || c.crcOn) && !crcOk) { respond(0x08 | r1()); return; }
     if (wasA && idx === 41) { if (c.neverReady) { respond(1); return; } if (c.busyLeft < 0) c.busyLeft = c.busyCount; if (c.busyLeft > 0) { c.busyLeft--; respond(1); } else { c.ready = true; respond(0); } return; }
+    if (idx === 0 && busy()) c.cmd0Busy++;
     switch (idx) {
       case 0: c.ready = false; c.busyLeft = -1; c.stream = false; respond(1); break;
       case 8: if (c.v1) respond(5); else respond(1, 0, 0, (arg >> 8) & 15, arg & 255); break;
@@ -72,7 +73,7 @@ export function makeCard(o = {}) {
       default: respond(4 | r1());
     }
   };
-  c.badCrc = 0;
+  c.badCrc = 0; c.cmd0Busy = 0;      // CMD0 while a write is being programmed: what a start-up must never send
   c.select = (v) => { if (v !== c.sel) { c.cmd = []; c.out = []; c.stream = false; } c.sel = v; };      // a transfer cut off by CS is dropped; a write in progress goes on
   // the card loses power (pulled out, or swapped): it is idle again when it comes back
   c.powerCycle = () => { c.spi = false; c.ready = false; c.acmd = false; c.lowClocks = 0; c.busyLeft = -1; c.busyEnd = 0; c.busyBytes = 0; c.cmd = []; c.out = []; c.stream = false; c.rx = null; c.dead = false; c.crcOn = false; };

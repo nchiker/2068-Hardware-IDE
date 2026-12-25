@@ -53,6 +53,32 @@ export function storeRegsSetup({ f9Machine, poke, setState, counted }) {
   return m;
 }
 
+// The first write on the RTL (tests/fpga-store-load.mjs; code review 2): a 2068 program saves 1,300 bytes from $A000 as FILES/SAVE.BIN as the ROM words do: name, OPEN_WRITE, five OTIR of 256 and one of 20 with BUSY
+// waited for before each, CLOSE. $9F00: 1 = done, $E0 = the open failed; $9F02: the error bit after CLOSE, or the open's code.
+export function storeSaveSetup({ f9Machine, poke, setState, counted, assemble, Z }) {
+  const m = counted(f9Machine('classic-f9', {}));
+  const sel = (r) => [0x3E, r, 0xD3, 0x27];                                 // ld a,r : out ($27),a
+  const out = (v) => [0x3E, v, 0xD3, 0x2F];
+  const waitBusy = (label) => [sel(0xC1), label + ':', [0xDB, 0x2F, 0xE6, 0x01], { jr: 'nz', to: label }];
+  const { bytes } = assemble(0x8000, [
+    Z.ldSP(0x9F00), [0x3E, 0x90, 0xED, 0x47], Z.im2, Z.ei,
+    sel(0xC4), out(0), sel(0xC7), ...[...'SAVE.BIN'].map((c) => out(c.charCodeAt(0))), out(0),
+    sel(0xC2), out(2), ...waitBusy('w1'),
+    [0xDB, 0x2F, 0xE6, 0x02], { jr: 'z', to: 'opened' }, sel(0xC3), [0xDB, 0x2F, 0x32, 0x02, 0x9F, 0x3E, 0xE0, 0x32, 0x00, 0x9F], { jr: '', to: 'end' },
+    'opened:', [0x21, 0x00, 0xA0, 0x16, 0x05],                               // ld hl,$A000 : ld d,5
+    'chunk:', ...waitBusy('w2'), sel(0xC7), [0x01, 0x2F, 0x00, 0xED, 0xB3, 0x15], { jr: 'nz', to: 'chunk' },      // ld bc,$002F : otir : dec d
+    ...waitBusy('w3'), sel(0xC7), [0x01, 0x2F, 0x14, 0xED, 0xB3],            // the last 20
+    ...waitBusy('w4'), sel(0xC2), out(4), ...waitBusy('w5'), [0xDB, 0x2F, 0xE6, 0x02, 0x32, 0x02, 0x9F, 0x3E, 0x01, 0x32, 0x00, 0x9F],
+    'end:', { jr: '', to: 'end' },
+  ]);
+  poke(m, 0x8000, Uint8Array.from(bytes));
+  poke(m, 0xA000, Uint8Array.from({ length: 1300 }, (_, i) => (i * 13 + 5 + (i >> 8) * 7) & 255));
+  poke(m, 0x90FF, Uint8Array.from([0x00])); poke(m, 0x9100, Uint8Array.from([0x92]));
+  poke(m, 0x9200, Uint8Array.from([0xF5, 0x3A, 0x01, 0x9F, 0x3C, 0x32, 0x01, 0x9F, 0xF1, 0xFB, 0xED, 0x4D]));      // push af : ($9F01)++ : pop af : ei : reti
+  setState(m, { pc: 0x8000, sp: 0x9F00, im: 1, iy: 0x5C3A });
+  return m;
+}
+
 // The one scene with the whole path (tests/fpga-store-load.mjs): a 2068 program loads FILES/HELLO.TAP through the registers as the ROM words do (name, OPEN_READ, look at BUSY, INIR of what is there, CLOSE),
 // with interrupts on (IM 2, counted at $9F01). The bytes go to $A000 up; $9F00: 1 = done, $E0 = the open failed; $9F02: the error bit or code; $9F03-4: the end address. The JS machine has no storage part, so
 // nothing is compared with it: the test reads the board's RAM.
