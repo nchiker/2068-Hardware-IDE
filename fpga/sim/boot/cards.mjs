@@ -4,6 +4,7 @@
 //   C2  MBR (partition 1, type 0c, from sector 2048) + FAT32; ROMS with BADHOME CLASSICX EMPTY LEAPV2 LNXTEST (BANKS.BIN fragmented), DEFAULT.TXT = leapv2
 //   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (FAT16 is fitted: F-73)
 //   CL  FAT32, LEAPV2 only and DEFAULT.TXT leapv2 (the step-end unit fpga-rom-leap)
+//   T0 T1 T9 T12 TL T5 (RS)  CLASSIC and a folder TAPES: no .TAP, one of 700 bytes, nine, twelve, one of 1 MB and one a byte longer, FAT16 with two
 //   C6  FAT32, the BANKS.BIN size limits (mid review): BIG (245 banks: refused), MAX (244 banks: loads up to the storage program's pages), ODD (8,193 bytes: not whole banks)
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, openSync, closeSync, ftruncateSync } from 'node:fs';
@@ -45,7 +46,19 @@ const RECIPES = {
   C5: { fat16: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
+  // RS: the stock ROM as a set. K1: CLASSIC alone. K2: CLASSIC, CLASSICX (banks only) and LEAPV2. K3: CLASSIC with one byte of the EXROM changed. K4: CLASSIC without EXROM.ROM
+  K1: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')]] },
+  K2: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['ROMS/CLASSICX/BANKS.BIN', rom('commands.bin')], ['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
+  K3: { fat32: true, badEx: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')]] },
+  K5: { fat16: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')]] },
+  K4: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSICX/BANKS.BIN', rom('commands.bin')], ['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')]] },
   C6: { fat32: true, banksLimits: true },
+  T0: { fat32: true, taps: [], files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'no tapes']] },
+  T1: { fat32: true, taps: [['CONNECT', 700]], files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'x']] },
+  T9: { fat32: true, taps: Array.from({ length: 9 }, (_, i) => ['A' + (i + 1), 300 + i]), files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'x']] },
+  T12: { fat32: true, taps: Array.from({ length: 12 }, (_, i) => ['B' + (i + 1), 500 + 511 * i]), files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'x']] },
+  TL: { fat32: true, taps: [['HUGE', 1048577], ['FULL', 1048576]], files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'x']] },
+  T5: { fat16: true, taps: [['CONNECT', 700], ['FLIP', 1024]], files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['TAPES/NOTE.TXT', 'x']] },
   // the menu's widest screen: nine sets with long names (cut with ".."), and a DEFAULT.TXT naming one of them, so the countdown line is at its longest
   C7: { fat32: true, files: [...Array.from({ length: 9 }, (_, i) => ['ROMS/SET' + (i + 1) + '/BANKS.BIN', rom('commands.bin')]),
     ...['A very long name of a ROM set', 'Leap V2 (MIT)', 'Another name that runs past it', 'Exactly twenty-six letters', 'Twenty-seven letters here!!', 'Short', 'Words and a space at the end ok', 'Nine', 'The last of the nine sets here'].map((n, i) => ['ROMS/SET' + (i + 1) + '/NAME.TXT', n]), ['ROMS/DEFAULT.TXT', 'set1']] },
@@ -61,7 +74,7 @@ const RECIPES = {
 export const banksBytes = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 7 + (i >> 13) * 31 + (i >> 9)) & 255; return b; };
 function inputsKey(name) {
   const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v4');
-  for (const f of ['leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
+  for (const f of ['ts2068-0.rom', 'ts2068-1.rom', 'leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
   h.update(readFileSync(fileURLToPath(import.meta.url)));
   return h.digest('hex');
 }
@@ -79,6 +92,8 @@ export function makeCard(name) {
     for (const [dst] of r.files) { const parts = dst.split('/'); parts.pop(); let p = ''; for (const d of parts) { p += (p ? '/' : '') + d; if (!dirs.has(p)) { md(img, p); dirs.add(p); } } }
     for (const [dst, src] of r.files) { if (src.startsWith('/')) cp(img, src, dst); else putText(img, tmp, dst, src); }
   }
+  for (const [n, size] of (r.taps ?? [])) { writeFileSync(tmp, banksBytes(size)); cp(img, tmp, 'TAPES/' + n + '.TAP'); }
+  if (r.badEx) { const x = Buffer.from(readFileSync(rom('ts2068-1.rom'))); x[0x00FC] ^= 1; writeFileSync(tmp, x); cp(img, tmp, 'ROMS/CLASSIC/EXROM.ROM'); }
   if (r.folders12) { md(img, 'ROMS'); for (let i = 1; i <= 12; i++) { const n = 'S' + String(i).padStart(2, '0'); md(img, 'ROMS/' + n); const b = Buffer.alloc(8192, i); writeFileSync(tmp, b); cp(img, tmp, 'ROMS/' + n + '/BANKS.BIN'); } }
   if (r.banksLimits) {
     md(img, 'ROMS');

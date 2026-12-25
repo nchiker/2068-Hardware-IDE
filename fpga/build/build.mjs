@@ -6,6 +6,7 @@
 //   node fpga/build/build.mjs ts             F6 part 6: the machine with sound over the HDMI cable by default (ts_hdmi, ts_hdmi_xs; define HDMI_AUDIO); out/fpga/build/ts/
 //   node fpga/build/build.mjs ts --lean      Task 0: the machine without the tape player, the second key decoder and the per-second report counters (define LEAN); out/fpga/build/ts_lean/ (figures: fpga/figures/budget-by-module.md)
 //   node fpga/build/build.mjs ts --release   the release build, what the fit is judged on (ts_top.v: RELEASE); out/fpga/build/ts_release/
+//   node fpga/build/build.mjs ts --rom card|bram   RS: where the stock ROM lives. card (default): loaded from ROMS/CLASSIC on the SD card into SDRAM; bram: in 12 block RAMs (the build starts without a card). --ram bram implies bram.
 //   node fpga/build/build.mjs ts --carrier   the release build for the friend's carrier board (carrier_top.v around ts_top.v, carrier.cst); out/fpga/build/ts_carrier/
 //   node fpga/build/build.mjs ts --stamp A1B2C3D4   the same design with another commit stamp (a second or third place-and-route); the folder's name ends in the stamp
 //   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
@@ -35,6 +36,9 @@ const CLKTEST = design === 'tp' && mode >= 5;      // modes 5 and 6: tpc_top
 const SDX = design === 'sd' && modeArg === 'x';
 const ECHO = design === 'echo';                   // F5 part 0: pin 70 to pin 69 through one register (does the BL616 pass bytes to pin 70?)
 const TS_RAM_BRAM = TS && flags.includes('--ram') && flags[flags.indexOf('--ram') + 1] === 'bram', TS_STATIC = TS && flags.includes('--static-phase');
+const ROMARG = TS && flags.includes('--rom') ? flags[flags.indexOf('--rom') + 1] : 'card';
+if (TS && !['card', 'bram'].includes(ROMARG)) { console.error('--rom wants card or bram'); process.exit(2); }
+const ROM_BRAM = TS && (ROMARG === 'bram' || TS_RAM_BRAM);
 const LEAN = TS && flags.includes('--lean');
 const LEAN_REPORT = TS && flags.includes('--lean-report');       // F-152: the report's running counters are not built; out/fpga/build/ts_leanrep/
 const CARRIER = TS && flags.includes('--carrier');               // the carrier board's build: the release form behind carrier_top.v
@@ -44,7 +48,7 @@ const CARDCHECK = TS && flags.includes('--card-check');          // storage S1: 
 if (CARDCHECK && (RELEASE || LEAN || LEAN_REPORT)) { console.error('--card-check is a debug build of its own'); process.exit(2); }
 const STAMP = TS && flags.includes('--stamp') ? flags[flags.indexOf('--stamp') + 1] : null;       // the report's commit stamp replaced (8 hex digits): another place-and-route of the same design, in its own folder
 if (STAMP !== null && !/^[0-9A-Fa-f]{8}$/.test(STAMP)) { console.error('--stamp wants 8 hex digits'); process.exit(2); }
-const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (CARDCHECK ? '_cardcheck' : LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
+const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (CARDCHECK ? '_cardcheck' : LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : ROM_BRAM ? '_rombram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
 const B = ROOT + 'fpga/boards/tangnano20k/';
 const R = ROOT + 'fpga/rtl/';
@@ -63,7 +67,7 @@ const TOP = TS ? (CARRIER ? 'carrier_top' : 'ts_top') : ECHO ? 'echo_top' : desi
 const CST = B + (TS ? (CARRIER ? 'carrier.cst' : 'ts.cst') : ECHO ? 'echo.cst' : design === 'tp' ? (CLKTEST ? 'tpc.cst' : 'tp.cst') : SDX ? 'sdx.cst' : 'sd.cst');
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 for (const f of files) copyFileSync(f, OUT + f.split('/').pop());
-const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : []), ...(LEAN_REPORT ? ['LEAN_REPORT'] : []), ...(RELEASE ? ['RELEASE'] : []), ...(TS_RAM_BRAM ? ['NO_LOADER'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
+const defs = TS ? [...(HDMI ? ['HDMI_AUDIO'] : []), ...(LEAN ? ['LEAN'] : []), ...(LEAN_REPORT ? ['LEAN_REPORT'] : []), ...(RELEASE ? ['RELEASE'] : []), ...(TS_RAM_BRAM ? ['NO_LOADER'] : []), ...(ROM_BRAM ? ['ROM_BRAM'] : [])] : design === 'tp' ? ['TP_MODE=' + mode, ...(HDMI ? ['HDMI_AUDIO'] : [])] : SDX ? ['SD_X'] : [];
 // a build setting is a define line put in front of the copy of the top file (the Gowin scripts have no define option)
 for (const x of defs) { const p = OUT + (TS ? 'ts_top' : TOP) + '.v'; writeFileSync(p, '`define ' + x.replace('=', ' ') + '\n' + readFileSync(p, 'utf8')); }
 // a define goes in front of the copy of the file that uses it (the Gowin scripts have no define option)
@@ -73,7 +77,7 @@ if (TS) {
   if (CARDCHECK) {      // the boot ROM's contents are the check image's
     const r = spawnSync('node', ['-e', "import('" + ROOT + "fpga/build/store.mjs').then((m) => m.buildCheck())"], { cwd: ROOT, encoding: 'utf8' });
     if (r.status !== 0) { console.error('the card check image did not build:\n' + r.stderr); process.exit(1); }
-    const p = OUT + 'ts_board_mem.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 3; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_board_mem.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
+    const p = OUT + 'ts_board_mem.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 4; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_board_mem.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
   }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }

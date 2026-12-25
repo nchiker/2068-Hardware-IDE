@@ -43,7 +43,7 @@ import * as H from '../fpga/hdmi-ref.mjs';
 import { mkdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['carrier', 'gen', 'sdram', 'mem', 'memmix', 'video', 'palette', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'top', 'boot', 'programs', 'hdmi'];
+const PARTS = ['carrier', 'gen', 'sdram', 'mem', 'memmix', 'video', 'palette', 'keys', 'audio', 'report', 'tape', 'tapeplay', 'tapeauto', 'top', 'boot', 'programs', 'hdmi'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-board.mjs <' + PARTS.join('|') + '>   (the other parts of the brief are not built yet)'); process.exit(2); }
 let failed = 0;
@@ -929,12 +929,12 @@ if (part === 'report') {
     if (r2.txt.includes('DUMP FF ') || parseBlocks(r2.txt).length < 3) fail('dump in reset: ' + (r2.txt.includes('DUMP FF ') ? 'a dump was sent' : 'only ' + parseBlocks(r2.txt).length + ' blocks')); else console.log('a dump asked for in reset is dropped; the reports go on (' + parseBlocks(r2.txt).length + ' blocks)'); }
   console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
 }
-if (part === 'tape' || part === 'tapeplay') {
+if (part === 'tape' || part === 'tapeplay' || part === 'tapeauto') {
   if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   const { writeTable } = await import('../fpga/gen-keys.mjs'); writeTable(); const { testProgram, toTap } = await import('../tools/make-tape.mjs');
   const { parseTape, createTape, startTape, earLevel } = await import('../core/tsrun/tape.js');
   const RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true }); const tb = Date.now();
-  const files = ['fpga/sim/board/tape_top.v', ...['tape', 'keys', 'uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
+  const files = ['fpga/sim/board/tape_top.v', ...['tape', 'romctl', 'spi', 'keys', 'uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/sdram_top.v'];
   const mk = (name, args) => buildBoardBench({ name, top: 'tape_top', prefix: 'Vtape_top', files, cpp: 'fpga/sim/board/tape_bench.cpp', args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', ...args], extra: [ROOT + 'out/fpga/keys.hex'] });
   const tap = toTap(testProgram()); writeFileSync(RUN + 'lab.tap', tap); const sumOf = (a) => a.reduce((x, y) => (x + y) & 0xFFFF, 0);
   let nrun = 0; const bench = (exe, lines, args = []) => { const n = ++nrun, f = RUN + 'tape-' + n + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(exe, [f, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
@@ -978,6 +978,64 @@ if (part === 'tape' || part === 'tapeplay') {
       else if (!r.rb || r.rb.length !== 320 || r.rb.some((x) => x !== 90)) fail('1 MB limit: the memory above 1 MB was written');
       else if (!b2 || b2.hid !== a.hid + 1 || !c2 || c2.len !== 0) fail('1 MB limit: the key stream stopped after the tape filled (HID ' + b2?.hid + ' after ' + a.hid + ', LEN after a clear ' + c2?.len + ')');
       else console.log('1 MB limit: ' + n + ' bytes sent, LEN 1048576, the bytes past it dropped, memory above 1 MB unchanged, the pin still takes a key frame and a clear'); }
+    console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
+  } else if (part === 'tapeauto') {
+    // RS (F-172): the card's tape. ts_romctl writes it ($CD bit 23, $CF, $C2), ts_tape starts and stops it by itself; the fetch at $00FF and the port reads are the bench's (the rule over the real ROMs: tests/fpga-rom.mjs taperule)
+    const mkA = (name, extra = [], defines = []) => buildBoardBench({ name, top: 'tape_top', prefix: 'Vtape_top', files, cpp: 'fpga/sim/board/tape_bench.cpp', args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', '-GSDRAM=0', '-GDIV=20', ...extra], defines, extra: [ROOT + 'out/fpga/keys.hex'] });
+    const full = await mkA('tapeauto'), short = await mkA('tapeauto-short', ['-GPAUSE=200000']), nol = await mkA('tapeauto-nolisten', ['-GPAUSE=200000'], ['PLANT_NOLISTEN']), anyex = await mkA('tapeauto-anyex', ['-GPAUSE=200000'], ['PLANT_ANYEX']);
+    const bank = await mkA('tapeauto-tapebank', ['-GPAUSE=200000'], ['PLANT_TAPEBANK']), twom = await mkA('tapeauto-tape2m', ['-GPAUSE=200000'], ['PLANT_TAPE2M']);
+    const bsd = await buildBoardBench({ name: 'tape-sdram', top: 'tape_top', prefix: 'Vtape_top', files, cpp: 'fpga/sim/board/tape_bench.cpp', args: ['-I' + ROOT + 'fpga/rtl', '-Wno-WIDTH', '-GSDRAM=1'], extra: [ROOT + 'out/fpga/keys.hex'] });
+    console.log('tapeauto benches built in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+    const t1 = Date.now();
+    const block = (data) => { let x = 0xFF; for (const b of data) x ^= b; const body = [0xFF, ...data, x]; return [body.length & 255, body.length >> 8, ...body]; };
+    const one = Uint8Array.from(block([1, 2, 3])), two = Uint8Array.from(block([4, 5, 6, 7, 8])), both = Uint8Array.from([...one, ...two]);
+    writeFileSync(RUN + 'both.bin', both);
+    const out = (p, v) => 'OUT ' + p + ' ' + v.toString(16);
+    // load the tape as the boot program does: the address $800000, the bytes to $CF (the padding to 16 too), the true length to $CD, $C2 to $C5
+    const load = (bytes) => [out('CD', 0x80), out('CD', 0), out('CD', 0), ...[...bytes, 0, 0, 0].map((b) => out('CF', b)), out('CD', 0), out('CD', bytes.length >> 8), out('CD', bytes.length & 255), out('C5', 0xC2)];
+    const run = (exe, lines, tag) => { const ef = RUN + 'tapeauto-' + tag + '.edges', r = bench(exe, lines, [...(exe === bsd.exe ? ['--sdram'] : ['--div', '20']), '--edges', ef]); let e = []; try { e = readFileSync(ef, 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)).slice(1); } catch { } const c7 = [...r.out.matchAll(/^C7 (\d+)/gm)].map((x) => Number(x[1])); return { ...r, e, c7 }; };
+    const simEdges = (bytes) => { const p = parseTape(bytes); if (p.err) throw new Error(p.err); const tape = createTape(p.entries, p.format, 0); startTape(tape, 0); const e = []; let last = 1, lastTe = 0, t = 0;
+      while (tape.state === 'playing') { earLevel(tape, t, (te, l) => { lastTe = te; if (l !== last) { e.push([te, l]); last = l; } }); t += 500000; } if (last !== 1) e.push([lastTe, 1]); return e; };
+    const same = (rtl, ref) => { if (rtl.length !== ref.length) return rtl.length + ' edges, wanted ' + ref.length; const c0 = rtl[0][0]; for (let i = 0; i < ref.length; i++) if (Math.abs((rtl[i][0] - c0) / 8 - (ref[i][0] - ref[0][0])) > 1 || rtl[i][1] !== ref[i][1]) return 'edge ' + i + ' differs'; return ''; };
+    const n1 = simEdges(one).length, n2 = simEdges(two).length;
+    // 1. the load: bytes in tape space, none to bank 2, LEN the true length, $C7 bit 1
+    { const r = run(full.exe, ['C7', ...load(both), 'Q', 'C7', 'PEEK 0 ' + both.length], 'load'), q = r.q[0];
+      if (!q || q.len !== both.length || q.tw !== both.length + 3 || q.b2 !== 0 || r.c7[0] !== 0 || r.c7[1] !== 2 || !r.rb || r.rb.some((x, i) => x !== both[i])) fail('1 load: ' + JSON.stringify(q) + ' C7 ' + r.c7);
+      else console.log('1: $CD bit 23, $CF, $C2: ' + both.length + ' bytes in tape space, none to bank 2, LEN the true length, $C7 bit 1 set'); }
+    { const r = run(bsd.exe, ['SEND 57 AB 83', 'W 3000', ...load(both), 'Q', 'READ 0 ' + both.length], 'sdram');
+      if (!r.rb || r.rb.length !== both.length || r.rb.some((x, i) => x !== both[i])) fail('1 SDRAM: the tape read back from bank 1 differs: ' + (r.rb ? Array.from(r.rb) : r.out.slice(-200))); else console.log('1: the same through the SDRAM port: read back from bank 1'); }
+    // 2. stock's EXROM, a listening loader: starts on the fetch, both blocks, the edges of tape.js (real pause)
+    { const r = run(full.exe, [...load(both), 'STD 1', 'LISTEN 472 7F', 'W 100000', 'FETCH FC', 'W 2000', 'Q', 'FETCH', 'WPLAY 250000000', 'Q', 'EDGES'], 'std'), [a, b] = r.q, d = same(r.e, simEdges(both));
+      if (!a || a.playing !== 0 || !b || b.playing !== 0 || d) fail('2 stock start: ' + d + ' ' + JSON.stringify([a, b])); else console.log('2: nothing until the fetch at $00FF; then both blocks, ' + r.e.length + ' edges equal to tape.js'); }
+    // 3. nobody listening at the end of the pause: stops, keeps the place; the next fetch plays the second block; a reset rewinds
+    const listenOff = ['W 200000', 'LISTEN 0 0'];                       // listens while the block starts, then stops
+    const script = [...load(both), 'STD 1', 'LISTEN 472 7F', 'FETCH', 'W 2000', 'LISTEN 0 0', 'WPLAY 150000000', 'Q'];
+    { const r = run(short.exe, [...script, 'EDGES'], 'stop');
+      if (!r.q[0] || r.q[0].playing !== 0 || r.e.length !== n1) fail('3 stop: ' + r.e.length + ' edges, wanted the first block\'s ' + n1 + ' ' + JSON.stringify(r.q[0])); else console.log('3: nobody listening: stops at the end of the first block\'s pause');
+      const s = run(short.exe, [...script, 'LISTEN 472 7F', 'W 100000', 'FETCH', 'WPLAY 150000000', 'Q', 'EDGES'], 'resume');
+      if (s.e.length !== n1 + n2) fail('3 resume: ' + s.e.length + ' edges, wanted ' + (n1 + n2)); else console.log('3: the next fetch plays the second block (' + n2 + ' edges)');
+      const w = run(short.exe, [...script, 'MRST 1', 'W 100', 'MRST 0', 'LISTEN 472 7F', 'W 100000', 'FETCH', 'W 2000', 'LISTEN 0 0', 'WPLAY 150000000', 'Q', 'EDGES'], 'rewind');
+      if (w.e.length !== 2 * n1) fail('3 rewind: ' + w.e.length + ' edges, wanted ' + 2 * n1); else console.log('3: after a reset the next fetch plays the first block again'); }
+    // 3b. a LOAD whose fetch comes 0.1 ms before the pause ends, when no window has counted its reads yet: the tape goes on
+    { const c = run(short.exe, [...load(both), 'STD 1', 'LISTEN 472 7F', 'Q', 'FETCH', 'W 2000', 'LISTEN 0 0', 'WPLAY 150000000', 'Q'], 'when'), at = c.q[1].clocks - c.q[0].clocks - 1001;
+      const l = run(short.exe, [...load(both), 'STD 1', 'LISTEN 472 7F', 'FETCH', 'W 2000', 'LISTEN 0 0', 'W ' + (at - 5004), 'Q', 'FETCH', 'LISTEN 472 7F', 'W 3000000', 'Q'], 'late');
+      if (l.q[0]?.playing !== 1 || l.q[1]?.playing !== 1) fail('3b late LOAD: ' + JSON.stringify(l.q)); else console.log('3b: a LOAD in the last 0.1 ms of the pause: the tape goes on'); }
+    // 4. another EXROM: $00FF starts nothing; 8 windows of the row $7F start it; 7 do not; the keyboard scan and another row do not
+    { const w = 32768;
+      const no = run(short.exe, [...load(both), 'STD 0', 'FETCH', 'W 100000', 'Q'], 'other-fetch');
+      const seven = run(short.exe, [...load(both), 'STD 0', 'LISTEN 472 7F', 'W ' + 7 * w, 'LISTEN 0 0', 'W ' + 3 * w, 'Q'], 'other-7');
+      const eight = run(short.exe, [...load(both), 'STD 0', 'LISTEN 472 7F', 'W ' + 10 * w, 'Q'], 'other-8');
+      const row = run(short.exe, [...load(both), 'STD 0', 'LISTEN 472 FE', 'W ' + 20 * w, 'Q'], 'other-row');
+      const scan = run(short.exe, [...load(both), 'STD 0', 'SCAN 4', 'Q'], 'other-scan');
+      if (no.q[0]?.playing !== 0 || seven.q[0]?.playing !== 0 || eight.q[0]?.playing !== 1 || row.q[0]?.playing !== 0 || scan.q[0]?.playing !== 0) fail('4 other EXROM: ' + [no, seven, eight, row, scan].map((r) => r.q[0]?.playing));
+      else console.log('4: another EXROM: the fetch starts nothing; 8 windows of row $7F reads start it, 7 do not, another row and the keyboard scan do not'); }
+    // 5. planted faults
+    { const a = run(nol.exe, [...script, 'EDGES'], 'p-nolisten'); if (a.e.length === n1) fail('planted PLANT_NOLISTEN not found'); else console.log('5: planted PLANT_NOLISTEN: found (' + a.e.length + ' edges, not ' + n1 + ')');
+      const b = run(anyex.exe, [...load(both), 'STD 0', 'FETCH', 'W 100000', 'Q'], 'p-anyex'); if (b.q[0]?.playing !== 1) fail('planted PLANT_ANYEX not found'); else console.log('5: planted PLANT_ANYEX: found ($00FF started a tape with another EXROM)');
+      const c = run(bank.exe, [...load(both), 'Q'], 'p-bank'); if (c.q[0]?.tw !== 0 || !(c.q[0]?.b2 > 0)) fail('planted PLANT_TAPEBANK not found'); else console.log('5: planted PLANT_TAPEBANK: found (' + c.q[0]?.b2 + ' bytes to bank 2)');
+      const at = [out('CD', 0x90), out('CD', 0), out('CD', 0), out('CF', 0x5A), 'PEEK 1048576 1', 'PEEK 0 1'];                    // 1 MB and on: wraps to 0, never above 1 MB
+      const good = run(short.exe, at, 'wrap'), d = run(twom.exe, at, 'p-2m');
+      if (!/R 00\nR 5a/.test(good.out)) fail('5 wrap: ' + good.out.trim()); else if (!/R 5a\nR 00/.test(d.out)) fail('planted PLANT_TAPE2M not found: ' + d.out.trim()); else console.log('5: a tape write at 1 MB wraps to 0; planted PLANT_TAPE2M: found (the byte landed in the video memory)'); }
     console.log('bench time ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s');
   } else {
     const bp = await mk('tape-big', ['-GSDRAM=0', '-GDIV=20']), bpl = await mk('tape-planted', ['-GSDRAM=0', '-GDIV=20', '-GPAUSE=3523472']);

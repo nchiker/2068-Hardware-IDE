@@ -10,14 +10,14 @@
 // edges at both speeds for 256 random bytes (SCK period 4 and 72 clocks, 8 rising edges, MOSI changes at falling edges, BUSY 32 and 576 clocks, CS follows bit 0, reset aborts), the start-up of 4.1 with NCR 0 and 8
 // (SDHC v2, CMD17 sectors 0, 1, 4000, CMD18 10-13 and CMD12), SDSC v1, no card, never ready, an error token. Planted: MISO one bit late, FAST before ACMD41 ends, CMD0 with CRC 94: each must fail where expected.
 "use strict";
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
+const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -48,6 +48,219 @@ if (part === 'spi') {
   console.log('spi ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
+if (part === 'tapes') {
+  // tapes (RS 9.5, Node, JS only): the menu's T page and the load into tape space, on card images; playing is the unit fpga-board-tapeauto
+  const { missingTools, makeCard, banksBytes } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { runBoot } = await import('../fpga/sim/boot/boot-bench.mjs'), { screenText } = await import('../fpga/sim/boot/menu-text.mjs');
+  try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
+  const K = {}; for (const n of ['T0', 'T1', 'T9', 'T12', 'TL', 'T5']) K[n] = makeCard(n);
+  // press the keys one after another (6 frames down, the next when the screen has had time), take the screen 60 frames after the last
+  const go = (card, keys, o = {}) => {
+    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [k]]; f += wait; return e; }); let mem = null;
+    const r = runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K[card] }, keys: ks, maxFrames: f + 62,
+      until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f + 60) mem = Uint8Array.from(m); return false; }, ...o });
+    const t = mem ? screenText(mem) : []; if (!r.ok) fail(card + ': ' + r.fail.join('; ')); return { r, t: t.map((l) => l.trim()).filter(Boolean) };
+  };
+  const has = (t, s) => t.includes(s), show = (t) => JSON.stringify(t);
+  const equal = (r, size) => { const want = banksBytes(size); if (r.tapeLen !== size) return 'length ' + r.tapeLen + ', wanted ' + size; for (let i = 0; i < size; i++) if (r.tape[i] !== want[i]) return 'byte ' + i + ' differs'; return ''; };
+  { const { r, t } = go('T0', [['T']]); if (has(t, 'T FOR TAPES') || has(t, 'TAPES') || r.tapeWrites) fail('1 no .TAP: ' + show(t)); else console.log('1: no .TAP on the card: no tape line, T does nothing'); }
+  { const a = go('T1', []); if (!has(a.t, 'T FOR TAPES') || !a.t.some((l) => /STARTS IN/.test(l))) fail('2 the menu: ' + show(a.t));
+    const b = go('T1', [['T']]); if (!has(b.t, 'TAPES') || !b.t.some((l) => /^1 +CONNECT$/.test(l)) || has(b.t, 'SPACE: MORE')) fail('2 the page: ' + show(b.t));
+    const c = go('T1', [['T'], ['1', 200]]), e = equal(c.r, 700);
+    if (e || !has(c.t, 'TAPE: CONNECT') || c.r.handover || c.t.some((l) => /STARTS IN/.test(l))) fail('2 load: ' + e + ' ' + show(c.t));
+    const d = go('T1', [['T'], ['1', 500], ['0']]);
+    if (!d.r.handover || d.r.name !== 'CLASSIC ' || equal(d.r, 700)) fail('2 T, 1, 0: ' + (d.r.handover ? d.r.name : 'no hand-over ' + show(d.t)));
+    else console.log('2: one tape of 700 bytes: T, 1 loads it (length 700, ' + d.r.tapeWrites + ' bytes written to tape space, none counted as image), then 0 starts Classic; no countdown after the page');
+  }
+  { const b = go('T9', [['T']]); const rows = b.t.filter((l) => /^[1-9] +A/.test(l)).length;
+    const c = go('T9', [['T'], ['9', 200]]), e = equal(c.r, 308);
+    if (rows !== 9 || has(b.t, 'SPACE: MORE') || e || !has(c.t, 'TAPE: A9')) fail('3 nine tapes: ' + rows + ' rows, ' + e + ' ' + show(c.t)); else console.log('3: nine tapes on one page; 9 loads the ninth'); }
+  { const a = go('T12', [['T']]), b = go('T12', [['T'], ['SPACE']]), c = go('T12', [['T'], ['SPACE'], ['SPACE']]);
+    const n = (t) => t.filter((l) => /^[1-9] +B/.test(l)).length;
+    const d = go('T12', [['T'], ['SPACE'], ['4'], ['3', 200]]), e = equal(d.r, 500 + 511 * 11);       // 4 is beyond the three rows: nothing
+    const z = go('T12', [['T'], ['0']]);
+    if (n(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || n(b.t) !== 3 || n(c.t) !== 9 || e || !has(d.t, 'TAPE: B12') || !has(z.t, 'T FOR TAPES') || z.r.tapeWrites) fail('4 twelve tapes: ' + [n(a.t), n(b.t), n(c.t), e, show(d.t), show(z.t)].join(' '));
+    else console.log('4: twelve tapes: 9 rows, SPACE shows 3, SPACE again the first 9; 4 on the short page does nothing, 3 loads the twelfth; 0 goes back'); }
+  { const a = go('TL', [['T'], ['1', 200]], { tapeIn: 5 });
+    if (!has(a.t, 'TAPE TOO LONG') || a.r.tapeLen !== 5 || a.r.tapeWrites) fail('5 too long: length ' + a.r.tapeLen + ', ' + a.r.tapeWrites + ' bytes written ' + show(a.t));
+    const b = go('TL', [['T'], ['2', 3000]]), e = equal(b.r, 1048576);
+    if (e || !has(b.t, 'TAPE: FULL')) fail('5 exactly 1 MB: ' + e + ' ' + show(b.t)); else console.log('5: 1,048,577 bytes: TAPE TOO LONG, nothing written, the tape there was stays; 1,048,576 bytes load'); }
+  { const c = go('T5', [['T'], ['2', 200]]), e = equal(c.r, 1024); if (e || !has(c.t, 'TAPE: FLIP')) fail('6 FAT16: ' + e + ' ' + show(c.t)); else console.log('6: FAT16: the second tape loads'); }
+  { const c = go('T1', [], { menuAsked: true, tapeIn: 700 }); if (!has(c.t, 'TAPE: LOADED EARLIER')) fail('7 a menu visit with a tape in: ' + show(c.t)); else console.log('7: after a menu visit the menu says a tape is in'); }
+  console.log('tapes ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+if (part === 'taperule') {
+  // taperule (RS, F-172, Node, JS only): the start and stop rule of ts_tape (windows of 32,768 machine clocks = 4,096 T at 1x; 16 even reads = listening; 8 windows of 32 reads of row $7F for another EXROM; stock's
+  // fetch at $00FF) over the real ROMs on the JS machine, with LOAD "" typed. The rule here is written from the note, not from the RTL (the RTL: fpga-board-tapeauto).
+  const { createMachine } = await import('../core/machine.js'), { parseTape, createTape, startTape, earLevel, resetTape } = await import('../core/tsrun/tape.js'), { toTap, testProgram } = await import('../tools/make-tape.mjs');
+  const { TICKS_PER_VT } = await import('../core/clock.js'), { leapText, screenText } = await import('./lib.mjs');
+  const rd = (f) => readFileSync(ROOT + 'roms/' + f);
+  const two = toTap([...testProgram('FIRST ONE LOADED', 'first'), ...testProgram('SECOND ONE LOADED', 'second')]);
+  const boot = (homeRom, exRom, stock, frames, tap = two) => {
+    const m = createMachine({ homeRom, exRom }); const S = { m, stock, tape: null, auto: false, w: 0, nrd: 0, nrow: 0, nwin: 0, listening: false, go: false, starts: 0, stops: 0, rows: 0 };
+    const fresh = () => { const p = parseTape(tap); S.tape = createTape(p.entries, p.format, 0); }; fresh();
+    const now = () => Math.floor(m.bus.ticks / TICKS_PER_VT);
+    const close = () => { S.listening = S.nrd >= 16; S.nwin = S.nrow >= 32 ? S.nwin + 1 : 0; if (S.nwin === 8) { S.go = true; S.nwin = 0; } if (S.nwin > S.rows) S.rows = S.nwin; S.nrd = 0; S.nrow = 0; };
+    const advance = () => { const w = Math.floor(now() / 4096); if (w !== S.w) { close(); if (w > S.w + 1) close(); S.w = w; } };
+    const start = () => { if (stock) { S.listening = true; S.nrd = 16; } if (S.tape.state === 'ready') { startTape(S.tape, now()); S.auto = true; S.starts++; } };
+    const drain = () => { const t = S.tape, pc = t.pc; if (t.state !== 'playing') return 1; const l = earLevel(t, now(), () => {});
+      if (t.state === 'playing' && t.pc !== pc && S.auto && !S.listening) { resetTape(t); S.stops++; }                      // the end of a block's pause and nobody listens
+      else if (t.state === 'done') { fresh(); S.stops++; }
+      return l; };
+    m.keyboard.ear = (port) => { advance(); S.nrd++; if ((port >> 8) === 0x7F) S.nrow++; return drain(); };
+    S.run = (n) => { for (let f = 0; f < n; f++) { const end = m.bus.frameStart + 469504; while (m.bus.frameStart < end) { const c = m.cpu.state;
+      if (stock ? (c.pc === 0x00FF && (m.memory.f4 & 1) && (m.video.portFF & 0x80)) : S.go) start(); S.go = false; m.stepInstruction(); advance(); if (S.tape.state === 'playing') drain(); } } };
+    S.press = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); S.run(8); m.keyboard.matrix.fill(0x1F); S.run(8); };
+    S.run(frames); return S;
+  };
+  const J = [6, 3], SYM = [7, 1], P = [5, 0], ENTER = [6, 0];
+  const block = () => S.tape.state + ' at block ' + S.tape.pc;
+  // the BASIC program in memory, as text: PROG ($5C53) to VARS ($5C4B)
+  const prog = () => { const ram = S.m.memory.ram, w = (a) => ram[a] | (ram[a + 1] << 8); let t = ''; for (let a = w(0x5C53); a < w(0x5C4B); a++) t += String.fromCharCode(ram[a]); return t; };
+  let S = boot(rd('ts2068-0.rom'), rd('ts2068-1.rom'), true, 150);
+  { S.press([2, 0]); S.press(ENTER); S.run(100); if (S.starts) fail('1 typing started the tape'); else console.log('1: stock, typing and the key scan: the tape does not start'); }
+  S = boot(rd('ts2068-0.rom'), rd('ts2068-1.rom'), true, 150);      // a new machine: the line of test 1 was refused and is still in the editor
+  const loadStock = () => { S.press(J); S.press(SYM, P); S.press(SYM, P); S.press(ENTER); };
+  { loadStock(); S.run(900);
+    if (S.starts !== 1 || !prog().includes('FIRST ONE') || S.tape.state !== 'ready' || S.tape.pc !== 2 || S.stops !== 1) fail('2 LOAD "": starts ' + S.starts + ' stops ' + S.stops + ', ' + block() + ', program ' + JSON.stringify(prog()));
+    else console.log('2: stock LOAD "": the tape starts by itself at $00FF, the first program loads, and it stops at the next block'); }
+  { S.press(ENTER); S.run(30); loadStock(); S.run(900);
+    if (!prog().includes('SECOND ONE')) fail('3 the second LOAD "": ' + block() + ', program ' + JSON.stringify(prog())); else console.log('3: the next LOAD "" loads the second program; at its end the tape is at its start again (' + block() + ')'); }
+  S = boot(rd('ts2068-0.rom'), rd('ts2068-1.rom'), true, 150);
+  { S.press(J); S.press(SYM, P);      // LOAD "second"
+    for (const k of [[1, 1], [2, 2], [0, 3], [5, 1], [7, 3], [1, 2]]) S.press(k); S.press(SYM, P); S.press(ENTER); S.run(1600);
+    if (!prog().includes('SECOND ONE') || S.starts !== 1) fail('4 LOAD "second": starts ' + S.starts + ', ' + block() + ', program ' + JSON.stringify(prog())); else console.log('4: LOAD "second" reads past the first program while the loader listens, and loads the second'); }
+  // Leap V2: no code of stock's at $00FC, so the key row $7F starts the tape
+  S = boot(rd('leap-0.rom'), rd('leap-1.rom'), false, 200);
+  { for (let i = 0; i < 6; i++) { S.press([2, 0]); S.press([4, 0]); } if (S.starts) fail('5 typing in Leap started the tape'); else console.log('5: Leap, typing: the tape does not start (at most ' + S.rows + ' windows in a row)'); }
+  // a tape Leap itself saved (PRINT "hi", save "abc"): it refuses stock's
+  const leapTap = Uint8Array.from(Buffer.from('13000000616263202020202020200d0001810d00c00f00ff0b007072696e7420226869220da9', 'hex'));
+  S = boot(rd('leap-0.rom'), rd('leap-1.rom'), false, 300, leapTap);
+  { const L = [6, 1], O = [5, 1], A = [1, 0], D = [1, 2], SPACE = [7, 0]; for (const k of [L, O, A, D, SPACE]) S.press(k); S.press(SYM, P); S.press(SYM, P); S.press(ENTER); S.run(900);
+    const shown = leapText(S.m, rd('leap-0.rom')).filter(Boolean).join(' | ');
+    if (S.starts !== 1 || !shown.includes('LOADED')) fail('6 Leap LOAD "": starts ' + S.starts + ', stops ' + S.stops + ', ' + shown); else console.log('6: Leap LOAD "": starts after 8 windows of row $7F, both blocks load: ' + shown); }
+  // 7. with the command hardware: who fetches $00FF with the EXROM in chunk 0. The tape: LOAD "", "t:", *load (its bank stays in). A file: never
+  { const { buildCommands } = await import('../rom-ext/commands-build.mjs'), { machine, type } = await import('./commands-lib.mjs'), rom = buildCommands(rd('ts2068-0.rom')).rom;
+    const passes = (line, prepare = () => {}) => { const m = machine(rom, { memory: 'plus-128k', video: 'scld2' }); prepare(m); type(m, line); m.keyboard.matrix[6] &= ~1; let n = 0; const from = m.bus.frameStart;
+      while (m.bus.frameStart - from < 300 * 469504) { if (m.bus.frameStart - from > 6 * 469504) m.keyboard.matrix.fill(0x1F); if (m.cpu.state.pc === 0x00FF && (m.memory.f4 & 1) && (m.video.portFF & 0x80)) n++; m.stepInstruction(); }
+      return [n, screenText(m).join(' ')]; };
+    const tape = passes('{LOAD} ""')[0], t = passes('{LOAD} "t:x"')[0], star = passes('*load "" screen')[0], stale = passes('{LOAD} ""', (m) => { m.added.commands.scratch[0] = 4; })[0], [file, shown] = passes('{LOAD} "c:hi"', (m) => m.added.storage.host.put('HI.TAP', toTap(testProgram('FROM THE FILE', 'hi'))));
+    if ([tape, t, star, stale].some((n) => n < 1) || file !== 0 || !shown.includes('FROM THE FILE')) fail('7 the tape door: ' + [tape, t, star, stale, file] + ' ' + shown.trim()); else console.log('7: LOAD "", LOAD "t:x", *load "" screen and a LOAD after a broken c: all pass $00FF; LOAD "c:hi" loads its file and never does: a tape in the card player stays still'); }
+  console.log('taperule ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+if (part === 'classic') {
+  // classic (RS, Node, JS only): the card build's boot program (no block RAM ROM): the stock ROM comes from ROMS/CLASSIC, and a set without HOME or EXROM takes it from there.
+  const { missingTools, makeCard } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { runBoot } = await import('../fpga/sim/boot/boot-bench.mjs'), { screenText } = await import('../fpga/sim/boot/menu-text.mjs');
+  let img; try { img = buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
+  console.log('boot image ' + img.used + ' of 8,192 bytes, sha256 ' + img.sha256);
+  const rd = (f) => readFileSync(ROOT + 'roms/' + f), STOCK = [rd('ts2068-0.rom'), rd('ts2068-1.rom')], LV2 = [rd('leap-0.rom'), rd('leap-1.rom')], CMD = rd('commands.bin');
+  const go = (o) => runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 60e6, ...o });
+  const K = {}; for (const n of ['K1', 'K2', 'K3', 'K4', 'K5', 'CL', 'C9']) K[n] = makeCard(n);
+  const same = (a, off, b) => { for (let i = 0; i < b.length; i++) if (a[off + i] !== b[i]) return off + i; return -1; };
+  const check = (r, tag, files, map, banks, name) => {
+    if (!r.ok || !r.handover) { fail(tag + ': no hand-over: ' + r.fail.join('; ')); return false; }
+    [0, 0x4000, 0x10000].forEach((off, i) => { if (!files[i]) return; const d = same(r.bank2, off, files[i]); if (d >= 0) fail(tag + ': bank 2 differs from the file at 0x' + d.toString(16)); });
+    const m = r.map | (r.exstd ? 4 : 0); if (m !== map || r.banks !== banks || r.name !== name) fail(tag + ': map ' + m + ' banks ' + r.banks + ' name "' + r.name + '", wanted ' + map + ', ' + banks + ', "' + name + '"');
+    for (const k of ['bc', 'de', 'hl', 'ix', 'iy', 'bc_', 'de_', 'hl_']) if (r.handover.regs[k] !== 0) fail(tag + ': register ' + k + ' is not 0 at the hand-over');
+    return true;
+  };
+  // the screen at menu frame f, and whether a hand-over happened up to there
+  const at = (f, o) => { let mem = null; const r = go({ ...o, maxT: 90e6, maxFrames: f + 2, until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f) mem = Uint8Array.from(m); return false; } }); return { r, t: mem ? screenText(mem) : [] }; };
+  const line = (t, s) => t.some((l) => l === '  ' + s);
+  const PUT = 'INSERT CARD WITH ROMS/CLASSIC';
+  for (const [tag, c] of [['FAT32', 'K1'], ['FAT16', 'K5']]) {
+    const { t } = at(10, { card: { image: K[c] } });
+    if (!line(t, 'CLASSIC STARTS IN 6')) fail('1 ' + tag + ': no countdown: ' + JSON.stringify(t.filter(Boolean)));
+    const r = go({ card: { image: K[c] }, maxT: 90e6 });
+    if (check(r, '1 ' + tag, STOCK, 7, 0, 'CLASSIC ')) console.log('1 ' + tag + ': Classic from ROMS/CLASSIC after the countdown: bank 2 = the two files, map HOME + EXROM from bank 2, stock EXROM; hand-over at ' + r.handover.T + ' T-states');
+  }
+  { const r = go({ card: { image: K.K2 }, keys: [[10, 16, ['1']]], fit1: 0x40 });
+    if (check(r, '2 banks only', [STOCK[0], STOCK[1], CMD], 7, 5, 'CLASSICX')) console.log('2: CLASSICX (banks only) takes HOME and EXROM from ROMS/CLASSIC, 5 banks'); }
+  { const r = go({ card: { image: K.K2 }, keys: [[10, 16, ['2']]] });
+    if (check(r, '3 Leap', [LV2[0], LV2[1], null], 3, 0, 'LEAPV2  ')) console.log('3: LEAPV2 keeps its own ROMs (its EXROM is not stock: the tape door stays shut)'); }
+  { const r = go({ card: { image: K.K3 } });
+    if (check(r, '4 changed EXROM', [STOCK[0]], 3, 0, 'CLASSIC ')) console.log('4: one byte of the EXROM changed at $00FC: Classic starts, map 3 (not stock)'); }
+  for (const [tag, c] of [['no card', null], ['blank card', { image: K.C9 }]]) {
+    const { r, t } = at(400, { card: c });
+    if (r.handover) fail('5 ' + tag + ': a hand-over with no ROM'); else if (!line(t, PUT)) fail('5 ' + tag + ': no message: ' + JSON.stringify(t.filter(Boolean))); else if (t.some((l) => /STARTS IN/.test(l))) fail('5 ' + tag + ': a countdown');
+    else console.log('5 ' + tag + ': the menu stays and says ' + PUT + ' (400 frames, no hand-over)');
+  }
+  { const { r, t } = at(400, { card: null, keys: [[100, 106, ['0']], [140, 146, ['ENTER']]] });
+    if (r.handover || !line(t, PUT)) fail('5 keys: 0 or ENTER with no card did not stay on the menu'); else console.log('5: 0 and ENTER with no card stay on the menu'); }
+  { const { r, t } = at(400, { card: { image: K.K4 } });
+    if (r.handover || !line(t, PUT)) fail('6 no EXROM.ROM in CLASSIC: ' + JSON.stringify(t.filter(Boolean)));
+    const s = go({ card: { image: K.K4 }, keys: [[10, 16, ['2']]] });
+    if (check(s, '6 LEAPV2 without CLASSIC', [LV2[0], LV2[1], null], 3, 0, 'LEAPV2  ')) console.log('6: ROMS/CLASSIC without EXROM.ROM: message on row 0, a complete set still starts');
+    const b = at(60, { card: { image: K.K4 }, keys: [[10, 16, ['1']]], fit1: 0x40 });
+    if (b.r.handover || !line(b.t, PUT)) fail('6 CLASSICX without CLASSIC: ' + JSON.stringify(b.t.filter(Boolean))); else console.log('6: a banks-only set is refused with the same message'); }
+  { const r = go({ card: { image: K.CL }, maxT: 90e6 });
+    if (check(r, '7 DEFAULT leapv2', [LV2[0], LV2[1], null], 3, 0, 'LEAPV2  ')) console.log('7: DEFAULT.TXT names a complete set: it starts though ROMS/CLASSIC is missing'); }
+  for (const [tag, c] of [['put in late', null], ['swapped late', { image: K.C9 }]]) {
+    const r = go({ card: c, lateCard: { frame: 150, card: { image: K.K1 } }, maxT: 150e6 });
+    if (check(r, '8 card ' + tag, STOCK, 7, 0, 'CLASSIC ')) console.log('8: a card ' + tag + ' is found by the once-a-second retry, counted down and started (menu frame ' + (r.handover.frames - r.menuFrame0) + ')');
+  }
+  console.log('classic ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'stock') {
+  // stock (RS 9.2): the card build (ROM_BRAM 0: no block ROM; HOME and EXROM read from SDRAM bank 2) against the JS machine tick for tick at 1x, and once through the real boot program from a card with ROMS/CLASSIC.
+  // Above 1x the CPU may wait (F-181); the stock ROM from bank 2 at speed is the path LeapNext and Leap already run on (fpga-spd-core-*-long).
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { missingTools, makeCard } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/rom/run/'; mkdirSync(RUN, { recursive: true });
+  const stock = Buffer.concat([readFileSync(ROOT + 'roms/ts2068-0.rom'), readFileSync(ROOT + 'roms/ts2068-1.rom')]), cmd = readFileSync(ROOT + 'roms/commands.bin');
+  const b2 = Buffer.alloc(0x10000 + cmd.length); stock.copy(b2, 0); cmd.copy(b2, 0x10000);
+  const b2File = RUN + 'stock.b2'; writeFileSync(b2File, b2);
+  const tb = Date.now();
+  const mach = await buildBoardMachine({ ram: 'sdram', romCard: true });
+  console.log('card-form bench ' + (mach.built ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const run = (bench, tag, scenario, frames, extra, replay = 'stop,int') => {
+    const js = traceCached(scenario, frames, { stops: 'after' }), hdl = RUN + tag;
+    const r = spawnSync(bench.exe, [js.prefix, hdl, '--replay', replay, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (r.status !== 0) { fail(tag + ': the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300)); return { out: r.stdout, c: null }; }
+    let c = null; try { c = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); }
+    return { out: r.stdout, c, hdl };
+  };
+  const expect = (tag, x) => {
+    if (!x.c) return;
+    if (exitCodeOf(x.c) !== 0) { fail(tag + ': differs from the JS machine:\n' + x.c.text.split('\n').slice(0, 30).join('\n')); return; }
+    const m = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(x.out); if (!m) fail(tag + ': no REFRESH line'); else if (+m[2] !== 0 || +m[1] >= 1757) fail(tag + ': late ' + m[2] + ', refresh gap ' + m[1]);
+    console.log(tag + ': ' + x.c.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 110) + (m ? ', late ' + m[2] + ', refresh gap ' + m[1] : ''));
+    for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(x.hdl + '.' + e, { force: true });
+  };
+  const card = ['--map', '3', '--bank2', b2File];
+  for (const [scenario, frames] of [['boot', 5], ['int-mix', 10], ['contend', 4], ['raster', 4], ['paging', 3], ['ay', 4], ['keys', 10]]) expect(scenario, run(mach, scenario, scenario, frames, card));
+  // bitk1 exists to stop on the recorded T80 difference K1 (LD HL,(07FF), BIT 0,(HL)): the same stop as with the block ROM
+  { const x = run(mach, 'bitk1', 'bitk1', 1, card); if (!x.c || x.c.result !== 'known-stop' || x.c.known !== 'K1') fail('bitk1: expected the known stop K1; got ' + (x.c ? x.c.result + ' ' + x.c.known : 'no result')); else console.log('bitk1: KNOWN STOP K1 at row ' + x.c.row + ', as with the block ROM'); }
+  // the tape door over the EXROM read from bank 2 (ex_std): as over the block ROM
+  expect('gw-tape (the tape door over the EXROM in bank 2)', run(mach, 'gw-tape', 'gw-tape', 2, [...card, '--banks', '5'], 'int'));
+  // planted: one bit of one byte of the EXROM as the CPU reads it from bank 2: the compare names it
+  { const x = run(mach, 'paging-plant', 'paging', 3, [...card, '--plant-mem', '4000']);
+    if (!x.c || exitCodeOf(x.c) !== 1 || x.c.kind !== 'din') fail('planted EXROM byte: expected exit 1, kind din; got ' + (x.c ? x.c.result + ' ' + x.c.kind : 'no result')); else console.log('planted: a flipped EXROM byte read from bank 2 is found at row ' + x.c.row); }
+  // through the real boot program: card K1 (ROMS/CLASSIC only), key 0, then 5 frames from the hand-over equal the JS stock machine
+  { const bm = await buildBoardMachine({ ram: 'sdram', bootRun: true, romCard: true });
+    const b2out = RUN + 'bootclassic.b2';
+    const x = run(bm, 'boot-card', 'boot', 5, ['--boot-card', makeCard('K1'), '--boot-key', '20', '--b2-out', b2out]);
+    const l = x.out.split('\n').find((q) => q.startsWith('BOOTRUN ')) ?? '', o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
+    if (!l) fail('boot from the card: no BOOTRUN line');
+    else if (o.state !== '1' || o.home_sd !== '1' || o.ex_sd !== '1' || o.banks !== '0' || o.src !== '1' || o.regs_bad !== '0' || o.f4 !== '0' || o.ff !== '0') fail('boot from the card: ' + l);
+    else if (Buffer.compare(readFileSync(b2out).subarray(0, 0x6000), stock) !== 0) fail('boot from the card: bank 2 does not hold the two files');
+    else console.log('boot from the card: ' + o.blocks + ' SD blocks read, bank 2 holds HOME and EXROM, RUN with both from bank 2 (hand-over at ' + Number(o.hand_T).toLocaleString('en') + ' T-states)');
+    expect('boot 5 frames from the hand-over', x); }
+  console.log('stock ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
 if (part === 'boot') {
   // boot (Node, JS only; fpga/sim/boot/): the boot program (fpga/boot/boot.asm, built by fpga/build/boot.mjs) on core/z80.js against a JS SD card at byte level and the port model of 2.2, card images made by system tools.
   const { missingTools, makeCard, CARD_DIR, fragmentRuns } = await import('../fpga/sim/boot/cards.mjs');
@@ -58,7 +271,7 @@ if (part === 'boot') {
   const { screenText, rowText, rowAttr } = await import('../fpga/sim/boot/menu-text.mjs');
   let img;
   try { img = buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
-  console.log('boot image ' + img.used + ' bytes of 6,144, sha256 ' + img.sha256);
+  console.log('boot image ' + img.used + ' bytes of 8,192, sha256 ' + img.sha256);
   const BOOT = ROOT + 'out/fpga/boot/boot.bin', bootSize = img.bin.length;
   const rd = (f) => readFileSync(ROOT + 'roms/' + f);
   const sum16 = (...bufs) => bufs.reduce((a, b) => (a + b.reduce((x, y) => x + y, 0)) & 0xFFFF, 0);
@@ -210,7 +423,7 @@ if (part === 'boot') {
     console.log('11: 245 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 244 banks load to the last byte of bank 2 with HOME untouched'); }
   { // 4.1: start-up and mount stop after 120 frames from ACMD41: the card is slow in both (busy 58 frames, each read about 4 frames); just under, the menu comes
     const slow = (busy) => go({ card: card2({ tokenDelay: 1700, busyCount: busy }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
-    const over = slow(58), under = slow(50);
+    const over = slow(58), under = slow(48);      // 48: the TAPES look (RS) is one more read inside the 120 frames; at 50 the card is now cut off one read short
     if (!over.ok) fail('11 slow card: ' + over.fail.join('; ')); else if (screenText(over.mem)[msgRow(0)] !== '  THE CARD CANNOT BE READ' || screenText(over.mem)[4] !== '') fail('11 slow card over 2 s: message "' + screenText(over.mem)[msgRow(0)] + '", row 4 "' + screenText(over.mem)[4] + '"');
     if (!under.ok) fail('11 slow card: ' + under.fail.join('; ')); else if (screenText(under.mem)[13] !== '  5  LNXTEST') fail('11 slow card under 2 s: row 13 "' + screenText(under.mem)[13] + '"');
     console.log('11: a card slower than 2 s to start and mount gives THE CARD CANNOT BE READ (' + over.card.reads.length + ' reads); just under the limit the menu comes (' + under.card.reads.length + ' reads)'); }
@@ -267,7 +480,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   };
   const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join('');
   const bin = mt.bin, want = {                                       // what test 1 expects
-    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00d10000ff', run_ports: 'ff'.repeat(8),
+    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1800], bin[0], bin[0x1FFF]]), boot_ports: 'ff00d10080ff', run_ports: 'ff'.repeat(8),
     len: mt.pattern.reduce((a, p) => a + p.bytes.length, 0), sum: mt.pattern.reduce((a, p) => (a + p.bytes.reduce((x, y) => x + y, 0)) & 0xFFFF, 0), first: mt.pattern[0].bytes[0] };
   const expectB2 = Buffer.alloc(0x10100); for (const p of mt.pattern) expectB2.set(p.bytes, p.at);
   const check = (r) => {                                             // the failing checks of test 1, as messages
@@ -292,7 +505,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   };
   if (part === 'map') { const r = runMap(bench, 'base'), q = check(r);
     for (const m of q) fail('1: ' + m);
-    if (!q.length) console.log('1: BOOT_RUN with maptest: markers ' + r.o.markers + ' (three blocks, block 2 repeated, 8K mirror), boot ports ' + r.o.boot_ports + ', hand-over then first fetch from bank 2 (PC 0, $F4 $FF border 0, BC DE HL IX IY and alternates 0), ROM line st 1 src SD banks 1 name "' + r.o.name + '", image counter ' + r.o.img_len + ' bytes sum ' + r.o.img_sum +
+    if (!q.length) console.log('1: BOOT_RUN with maptest: markers ' + r.o.markers + ' (four blocks, 8K mirror; $C9 bit 7: the bench has the ROM in block RAM), boot ports ' + r.o.boot_ports + ', hand-over then first fetch from bank 2 (PC 0, $F4 $FF border 0, BC DE HL IX IY and alternates 0), ROM line st 1 src SD banks 1 name "' + r.o.name + '", image counter ' + r.o.img_len + ' bytes sum ' + r.o.img_sum +
       ', every write of the page-0 program refused (bank 2 equals the pattern, map and name unchanged, SPI pins still), ports $C1-$CF read $ff in RUN'); }
   // 2. planted faults
   if (part === 'map') for (const pl of PLANTS) { const r = runMap(plants[pl], pl.toLowerCase()), q = check(r), hit = q.length > 0;
@@ -393,7 +606,7 @@ if (part === 'load') {
     const f88 = L.frame88([1, 2, 3]);
     return ['Q', ...send(0, f1[0]), ...send(0, bad), 'Q', ...send(0, f1[1]), 'Q',
       ...image(1, big), 'Q',
-      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(8, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
+      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(16, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
       ...start({ home: true, exrom: false, banks: 0, name: 'GOOD' }), 'I 40000', 'Q', ...send(0, f88), 'Q', ...send(0, L.frame89(0, 0, 'LATE')), 'Q', 'R 0 4',
       // F8 M1: an 89 whose name has $61 (a: printable, outside $20-$5F) is stored as sent (fpga-load.mjs refuses such a name, so the frame is built here)
       ...send(0, L.frame87(1)), ...send(0, (() => { const d = [1, 0, 0x41, 0x61, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]; return [0x57, 0xAB, 0x89, d.length, ...d, L.sumOf(d)]; })()), 'I 40000', 'Q'];
@@ -405,7 +618,7 @@ if (part === 'load') {
       c(q[2].ierr === 1 && q[2].len === 255 && q[2].sum === sum16(LV2[0].subarray(0, 255)), 'the resend: LEN ' + q[2].len + ' SUM ' + q[2].sum + ' IERR ' + q[2].ierr);
       c(q[3].len === 16384 && q[3].ierr === 1 && q[3].sum === sum16(LV2[0]), '16,385 bytes to HOME: LEN ' + q[3].len + ' IERR ' + q[3].ierr + ' (want 16384 and 1; an 87 clears the counter, IERR too)');
       c(q[4].ierr === 2 && q[4].st === 2 && q[4].banks === 0, 'an 89 with b = 249: IERR ' + q[4].ierr + ' state ' + q[4].st + ' banks ' + q[4].banks);
-      c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 8: IERR ' + q[5].ierr + ' state ' + q[5].st);
+      c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 16 (the first reserved bit; 8 is "stock EXROM" since RS): IERR ' + q[5].ierr + ' state ' + q[5].st);
       c(q[6].ierr === 4 && q[6].st === 2, 'an 89 with n = 9: IERR ' + q[6].ierr + ' state ' + q[6].st);
       c(q[7].st === 1 && q[7].name === 'GOOD____' && q[7].ierr === 4, 'a good start after the refusals: ' + JSON.stringify(q[7]));
       c(q[8].ierr === 5 && q[9].ierr === 6 && q[9].st === 1 && q[9].name === 'GOOD____' && q[9].len === q[7].len && q[9].writes === q[7].writes, 'frames 88 and 89 outside HOLD: IERR ' + q[8].ierr + ' and ' + q[9].ierr + ' (want 5, 6), state ' + q[9].st + ' name ' + q[9].name + ', writes ' + q[7].writes + ' -> ' + q[9].writes);
@@ -536,7 +749,7 @@ if (part === 'card') {
   else {
     const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
     const { readBas, basicTape } = await import('../demos/basic-tape.mjs');
-    const want = { 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
+    const want = { 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
       'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K DMA SPEED STORAGE\n' };
     const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
     const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
