@@ -125,3 +125,15 @@ In the second case 11 rows are over 1.05: `box 64x64` in mode 3 (1.09) and copie
 | Copy 256x64, (0,112) to (8,40) | 1x1 | 70,324 | 26,926 | 32,902 | 0.82 | 2 |
 
 At 1x: 1.04, 0.60, 2.63, 0.81. The script exits 1 for the two 20x8 copy rows.
+
+## Step C2 (the same day)
+The same script and bench (V), 4x; 0 late lines. It exits 0.
+
+| Shape | Window | C1 | C2 | lab | C2 to lab (4x / 1x) | limit |
+|---|---|---|---|---|---|---|
+| Scroll one row | 20x8 | 176,545 | 100,230 | 170,828 | 0.59 / 0.59 | 1.05 |
+| Scroll one row | 1x1 | 116,440 | 98,915 | 193,795 | 0.51 / 0.52 | 1.05 |
+| Copy 256x64 | 20x8 | 56,619 | 20,834 | 21,548 | 0.97 / 0.98 | 2 |
+| Copy 256x64 | 1x1 | 26,926 | 22,147 | 32,902 | 0.67 / 0.67 | 2 |
+
+Release build (`node fpga/build/build.mjs ts --release`, V): 0 setup and 0 hold violations; worst setup slack 1.903 ns (`clk_sd`), hold 0.227 ns; logic 16,301, registers 6,643, RAM16 227, block RAM 34. The program uses 2,187 of 2,560 words. The cover block is in none of the 25 worst paths.

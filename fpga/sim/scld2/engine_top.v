@@ -17,11 +17,11 @@ module engine_top (
 `define UCODE_HEX_B "out/fpga/engine2/ucode_b.hex"
 `endif
   // the covered cells come from the machine's scld2_cover
-  wire wm_we; wire [6:0] wm_a; wire [7:0] wm_d; wire [11:0] c_addr; wire c_row, cq, anyc;
-  scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .c_q(cq), .any_cov(anyc));
+  wire wm_we; wire [6:0] wm_a; wire [7:0] wm_d; wire [11:0] c_addr; wire c_row, c_run, c_desc, c_busy, cq, anyc; wire [5:0] c_cnt;
+  scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .q_run(c_run), .q_desc(c_desc), .c_q(cq), .any_cov(anyc), .run_busy(c_busy), .run_cnt(c_cnt));
   scld2_engine #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.q_req(), .q_done(1'b1), .q_we(1'b0), .q_idx(4'd0), .q_d(8'd0), .flip_pending(1'b0), .clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
     .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .set_o(), .mode_wr(mode_wr),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_row(c_row), .c_q(cq), .any_cov(anyc), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(cq), .any_cov(anyc), .c_busy(c_busy), .c_cnt(c_cnt), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(1'b1), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(busy), .run(run), .start(start), .slot_v(slot_v));
   reg [19:0] tally;

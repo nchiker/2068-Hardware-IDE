@@ -1,13 +1,13 @@
 // Ours (Engine 2, fpga/ENGINE2_BRIEF.md 4.1 and 4.3), MIT. The register file and the one adder of scld2_mc: 16 x 20 bits with two asynchronous read ports (port A at d, port B at rb), the B operand
 // (register, immediate, parameter or window byte, a constant of the mode, shifted register, or a function of a register), the 20-bit add/subtract, AND, OR, the result choice, the flags Z and N
 // (set by ops 1..6 from the 20-bit result) and the program's flag bits FL0..FL7 (loaded from N by LDFL). Writes land only in a clock in which the microinstruction completes (`cmpl`).
-// bm: 0 RF[rb], 1 IMM (K sign-extended), 2 BYTE (K[5] window byte else parameter; K[6] = high: sign-extended byte times 256), 3 CONST[K[2:0]], 4 RF[rb] << c256, 5 RF[rb] >> 3, 6 RF[rb] << 3, 7 FUNC(RF[rb], K[3:0]).
+// bm: 0 RF[rb], 1 IMM (K sign-extended), 2 BYTE (K[5] window byte else parameter; K[6] = high: sign-extended byte times 256; K[7] = the cover block's run times 8), 3 CONST[K[2:0]], 4 RF[rb] << c256, 5 RF[rb] >> 3, 6 RF[rb] << 3, 7 FUNC(RF[rb], K[3:0]).
 // FPGA: the register file is 10 RAM16 (5 per read port); one 20-bit adder (20 ALU cells); the rest is multiplexers.
 module scld2_mc_alu (
   input clk,
   input [2:0] op, input [3:0] d, input [3:0] rb, input [2:0] bm, input [9:0] k,
   input cmpl, input movc_ok, input ldfl, input rec_eq, input [7:0] fflags,
-  input [7:0] p_q, input [7:0] w_q,
+  input [7:0] p_q, input [7:0] w_q, input [5:0] run_cnt,
   input [2:0] mode, input [4:0] vl, input [4:0] vt, input bright,
   output [19:0] ra, output [15:0] rbv16, output [19:0] res, output z_q, output n_q, output [7:0] fl
 );
@@ -35,7 +35,7 @@ module scld2_mc_alu (
   end
   // BYTE
   wire [7:0] by = k[5] ? w_q : p_q;
-  wire [19:0] byv = k[6] ? {{4{by[7]}}, by, 8'd0} : {12'd0, by};
+  wire [19:0] byv = k[7] ? {11'd0, run_cnt, 3'd0} : k[6] ? {{4{by[7]}}, by, 8'd0} : {12'd0, by};     // K[7]: BYTE[RUN], the cover block's run in dots (F-211)
   // FUNC
   wire [19:0] v = rbv;
   wire [7:0] sh = (bright && v[7:3] == 5'd0) ? (v[7:0] | 8'd8) : v[7:0];

@@ -23,7 +23,7 @@ const PLANTS = ['EDGE', 'NIBBLE', 'CLIP', 'COVER', 'RECORD', 'PACE', 'TALLY', 'R
 const E2 = part === 'unit' || part === 'plant';
 const RTL2 = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`)];
 const M4KINDS = [3, 6, 10, 11, 12, 13, 14];                             // M4: the new kinds whose programs exist (the generator's option m4; M4-5 adds 11)
-const PLANTS2 = [...PLANTS, ...m4PlantNames, 'COVROW', 'ROWSRC', 'ROWDST'];   // M3b: the 18; M4-4: the eight of the letter and the questions; F-211: the row query
+const PLANTS2 = [...PLANTS, ...m4PlantNames, 'COVROW', 'COVRUN', 'ROWSRC', 'ROWDST'];   // M3b: the 18; M4-4: the eight of the letter and the questions; F-211: the row and run queries
 const MICRO_PLANTS = new Set(['CLIP', 'RECORD', 'DIR', 'RECCOPY', 'COVER', 'MERGE', 'CURSOR', 'LINE', 'STOCK', 'CACHE', 'LCOVER', 'POINTQ', 'KEEP', 'GRABOUT', 'ROWSRC', 'ROWDST']);          // faults in the program: a separate hex (ucode-PLANT_NAME.hex), the rest are ifdefs
 const SUB2 = process.env.E2SUB ? JSON.parse(process.env.E2SUB) : (E2 ? { m4: M4KINDS } : {}), in2 = SUB2.kinds ? (mode, cmd) => SUB2.modes.includes(mode) && SUB2.kinds.includes(cmd) : null;      // M3b: unit2 runs everything; E2SUB narrows it for development only
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
@@ -242,7 +242,7 @@ if (part === 'ucasm') {
     ['MOV A, 5', '004408005'], ['MOV A, -1', '0044083FF'], ['MOV A, BYTE[P14]', '00441000E'], ['MOV A, BYTE[WH3]', '004410063'], ['MOV A, CONST LB2', '004418005'],
     ['MOV A, B<<c', '0044A0000'], ['MOV A, B>>3', '0044A8000'], ['MOV A, B<<3', '0044B0000'], ['MOV A, FUNC SHR2(B)', '0044B8002'],
     ['RD R0', '000000400'], ['RD1 R0', '000000800'], ['RDS R0', '000000C00'], ['RDS1 R0', '000001000'], ['WRF R0', '000001400'], ['WRC R0', '000001800'], ['WRP R0', '000001C00'], ['WRX R0', '000002000'],
-    ['RRD R0', '000002400'], ['RWRF R0', '000002800'], ['RWRR R0', '000002C00'], ['COVQ R0', '000003000'], ['COVQ R0, ROW', '000003001'], ['LDCNT', '000003400'], ['LDFM', '000003800'], ['LDLM', '000003C00'], ['LDR', '000004000'],
+    ['RRD R0', '000002400'], ['RWRF R0', '000002800'], ['RWRR R0', '000002C00'], ['COVQ R0', '000003000'], ['COVQ R0, ROW', '000003001'], ['COVQ R0, RUN', '000003002'], ['COVQ R0, RUND', '000003006'], ['LDCNT', '000003400'], ['LDFM', '000003800'], ['LDLM', '000003C00'], ['LDR', '000004000'],
     ['LDFCOL', '000004400'], ['LDREC', '000004800'], ['LDPFL', '000004C00'], ['SLOT', '000005000'], ['LDFL 0', '000005400'], ['DECN', '000005800'], ['WWR R0, 0', '000005C00'], ['ANSW R0, R0', '000006000'],
     ['MOV R0, BYTE[P14] ; ANSCLR', '00401640E'],
     // M4-4 (F-122, F-129), by hand: act n is n << 10, K as the act uses it (LDPAT the parameter index, ANSB index | source << 4 with ROWB = 2, GWB the flags, STAT the bits); BT with a condition of 27 or more keeps K[9] and the low four bits
@@ -272,7 +272,7 @@ if (part === 'ucasm') {
     ['RECURSION', '.routine a\nCALL a\nRET\n.end'], ['RECURSION', '.routine a\nCALL b\nRET\n.end\n.routine b\nCALL a\nRET\n.end'],
     ['RESERVED', 'ACT 32'], ['RESERVED', 'SEQ 8, T'], ['RESERVED', 'MOV A, FUNC 7(B)'], ['COND', 'BT 32, T'],
     ['K-ACT', 'MOV A, 5 ; LDPAT 3'], ['K-ACT', 'MOV A, BYTE[P3] ; ANSB ROWB, 1'], ['NOP-ONLY', 'MOV A, B ; LDLC A, B'], ['DONE-ACT', 'ANSB ROWB, 1 ; DONE'], ['DONE-ACT', 'NOP ; LDLC A, B ; DONE'], ['DONE-MEM', 'WRL A ; DONE'], ['DONE-MEM', 'GWB A, 1 ; DONE'],
-    ['K-COVQ', 'COVQ A ; ADD A, 5'], ['K-COVQ', 'COVQ A ; BT Z, T'], ['K-ACT', 'COVQ A, ROW ; ADD A, 5'], ['K-BRANCH', 'COVQ A, ROW ; BT Z, T'], ['FORMAT', 'COVQ A, COL'],
+    ['K-COVQ', 'COVQ A ; ADD A, 5'], ['K-COVQ', 'COVQ A ; BT Z, T'], ['K-ACT', 'COVQ A, ROW ; ADD A, 5'], ['K-BRANCH', 'COVQ A, ROW ; BT Z, T'], ['FORMAT', 'COVQ A, COL'], ['RUN-ACT', 'ADD A, BYTE[RUN] ; SLOT'], ['K-BRANCH', 'ADD A, BYTE[RUN] ; JMP T'],
     ['REGISTER', 'MOV Q, B'], ['DISPATCH', 'JMPD T5'], ['DISPATCH', 'JMPD T600'], ['DISPATCH', 'JMPD T1100'], ['IMM', 'MOV A, 600'], ['ORG', '.org 5\nNOP\n.org 3'],
   ];
   for (const [rule, src] of bad) {

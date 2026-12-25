@@ -16,7 +16,7 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "
   // records RAM
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q, input r_hold,
   // covered map
-  output [11:0] c_addr, output c_row, input c_q, input any_cov,
+  output [11:0] c_addr, output c_row, output c_run, output c_desc, input c_q, input any_cov, input c_busy, input [5:0] c_cnt,
   // R5: the window-record writes, for scld2_cover
   output wm_we, output [6:0] wm_a, output [7:0] wm_d,
   // memory
@@ -40,5 +40,5 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_row(c_row), .c_q(c_q), .any_cov(any_cov), .stopq(stopq));
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt), .stopq(stopq));
 endmodule

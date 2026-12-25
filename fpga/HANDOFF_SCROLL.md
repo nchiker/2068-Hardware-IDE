@@ -3,11 +3,13 @@
 Worktree `/home/charlie.day/Projects/2068-Hardware-IDE-scroll`, branch `scroll-wt`. Not pushed, not merged.
 
 ## State
-- **C1 is built and tested; C2 is not built.** A review of C1 comes before C2.
-- Figures: `fpga/figures/scroll-mode4.md`, last section. Scroll meets 1.05 (1.04 and 0.60); the copy across the 20x8 window is 2.63 (limit 2).
-- Passed, once each: `fpga-ucasm`, `fpga-engine-ref`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`.
-- Not run: the other units `--why` names for these files (144 in all, anything built from `fpga/rtl`), any release build (no timing or size figures), the board.
-- LeapNext row 30 is written, not sent.
+- **C1 and C2 are built, tested and in a release build. Neither has been reviewed.** Commits on `scroll-wt`: C1 `fa7bece`, C2 on top. Not pushed, not merged.
+- Figures: `fpga/figures/scroll-mode4.md`. All limits met: scroll 0.51 to 0.59 x the lab, copy 0.67 to 0.98 x. Release build: setup 1.903 ns, 0 violations.
+- Passed with C2: `fpga-ucasm`, `fpga-engine-ref`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`.
+- Not run: the other units `--why` names for these files (anything built from `fpga/rtl`), the board.
+- Not done: LeapNext row 30 is written, not sent; `docs/STATUS.md` is the orchestrator's.
+
+The sections below are the handoff as written before C1 (the baseline and the proposed design).
 
 ## Baseline (V, Verilator machine bench, mode 4, CPU held, mean of 3, ticks)
 | Shape | Window | 1x | 4x | lab | ratio | limit |
@@ -37,16 +39,6 @@ The scroll's lab figure for 20x8 equals the plan's (170,828). The plan's copy (l
 - `fpga/sim/scld2/engine_top.v` has two cover sources: the RTL (`COVER_RTL`) and a model in `engine_bench.cpp` (`recompute_cover`), used by `tests/fpga-engine.mjs`. The model knows nothing of row or run queries. Simplest: always use `scld2_cover` there, delete the model and the define (`tests/fpga-scld2r5.mjs`, `fpga-scld2g.mjs`), add the file to `RTL2` in `fpga-engine.mjs`.
 - New cover ports also go into `scld2_conn.v`, `scld2_engine.v`, `scld2_mc.v`, `cover_bench.cpp`, and a tie-off in `fpga/figures/src/w_engine.v`.
 - `r_look` holds the `MERGE` plants; keep their anchors. `r_copy` holds `DIR`.
-
-## Next steps
-1. (Done) Build C1. Run `node fpga/figures/src/scroll-mode4.mjs window 1 4`; the plan expects the scroll near 1.15 x (20x8) and no change for the copy.
-2. Build C2, measure again. Stop point: scroll within 1.05, copy within 2.
-3. Extend `fpga-scld2r5-map` with the two new answers against the lab's rule; `-engine` cases (copies up, down, left, right, window at each edge, six windows, half-cell offsets, modes 1, 4, 6); one planted fault each (row answer one row off, run one too long).
-4. Impacted units, once each: `fpga-ucasm`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`. Check with `node tests/run.mjs --why FILE...`; it may name more.
-5. Release build (`node fpga/build/build.mjs ts --release`): setup slack at least 0.3 ns, 0 violations.
-6. `docs/LEAPNEXT_CHANGES.md` (row 18 changes or a new row, marked not sent), `fpga/DECISIONS.md`, a note in `fpga/figures/scroll-mode4.md`.
-
-Heavy runs go under `flock /home/charlie.day/Projects/2068-Hardware-IDE/out/.heavy.lock systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=2G` (shared with another builder).
 
 ## Owner's board check (after C1/C2 and a release build; nothing to check now)
 LeapNext, `MODE 4`, a window open, 1,000 `PRINT`s behind it: frames before and after; the window stays clean.

@@ -15,7 +15,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   output busy, output run, output [9:0] slot_v,
   output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_idle, input m_rvalid, input [31:0] m_rdata,
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q,
-  output [11:0] c_addr, output c_row, input c_q, input any_cov,
+  output [11:0] c_addr, output c_row, output c_run, output c_desc, input c_q, input any_cov, input c_busy, input [5:0] c_cnt,
   input stopq                                 // G3: command 0 or a mode write has come while the program runs (condition STOPQ)
 );
   reg run_r; reg [4:0] vl, vt;
@@ -27,7 +27,8 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   // G3: the acts that use a word read just before wait for it (the look's row bits come one clock after the word)
   wire fop = (act == 5'd29) & k[8], gwf = (act == 5'd30) & k[2];
   wire fwait = (outst & (fop | gwf | ((act == 5'd26) & (k[8] | k[7])) | ((act == 5'd21) & d[3] & (k[2:0] != 3'd0)))) | (rvd & gwf);
-  wire stall = mstall | fwait | fstall;
+  wire rstall = c_busy & (bm == 3'd2) & k[7];              // F-211: BYTE[RUN] waits for the cover block's count
+  wire stall = mstall | fwait | fstall | rstall;
   wire mcmpl, firstf, last, cz, rk_desc, rk_snib; wire [2:0] slc; wire [9:0] slot_r;
   wire [3:0] wslots; wire rf_needed, over, bright, cv, dirty;
   wire [3:0] d_be; wire [31:0] d_wdata, sw1; wire [17:0] rec; wire [7:0] oldp;
@@ -54,6 +55,8 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   assign r_addr = ra[12:0];
   assign c_addr = ra[11:0];
   assign c_row = (act == 5'd12) & k[0];                      // F-211: COVQ reg, ROW
+  assign c_run = (act == 5'd12) & k[1];                      // F-211: COVQ reg, RUN (k[2]: RUND)
+  assign c_desc = k[2];
   assign slot_v = slot_r;
   wire done_fire = (sq == 3'd7) & ~stall;
   always @(posedge clk) begin
@@ -66,7 +69,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   scld2_mc_rom #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_rom (.clk(clk), .addr(pc_next), .q(q));
   scld2_mc_seq u_seq (.clk(clk), .rst(rst), .go(go), .stall(stall), .cond_t(cond_t), .cmd(cmd), .q(q), .addr(pc_next), .ui(ui));
   scld2_mc_alu u_alu (.clk(clk), .op(op), .d(d), .rb(rb), .bm(bm), .k(k), .cmpl(~stall), .movc_ok(movc_ok), .ldfl((act == 5'd21) & ~stall), .rec_eq(rec_eq), .fflags(fflags),
-    .p_q(p_q), .w_q(w_q), .mode(mode), .vl(vl), .vt(vt), .bright(bright), .ra(ra), .rbv16(rbv), .res(res), .z_q(z), .n_q(n), .fl(fl));
+    .p_q(p_q), .w_q(w_q), .run_cnt(c_cnt), .mode(mode), .vl(vl), .vt(vt), .bright(bright), .ra(ra), .rbv16(rbv), .res(res), .z_q(z), .n_q(n), .fl(fl));
   scld2_mc_mem u_mem (.clk(clk), .rst(rst), .act(act), .k0(k[0]), .cntoff(d == 4'd15), .n(n), .done_ui(sq == 3'd7), .ra(ra), .res(res[15:0]), .fl0(fl[0]), .rf_needed(rf_needed), .wslots(wslots), .over(over),
     .hold(fwait), .outst_o(outst), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .stall(mstall), .mcmpl(mcmpl), .firstf(firstf), .last(last), .cz(cz),
     .slot_r(slot_r), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc));

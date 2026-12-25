@@ -467,10 +467,11 @@ export function planted(name) {
       if (name === 'STOCK') { b.W(REG.aindex, 0, 400); for (let i = 0; i < 6; i++) b.R(REG.adata); }
       return done({ kind: name === 'STOCK' ? 'read' : name === 'CACHE' ? 'record' : 'picture', cmd: 0, ...(name === 'CACHE' ? { item: 2 * 192 + 1 } : {}) });
     }
-    // F-211: a window-0 copy whose one crossed row is the cover block's answer (COVROW: one row off), the source's (ROWSRC) or the destination's (ROWDST); the first picture row that differs is the item
+    // F-211: a window-0 copy whose one crossed row is the cover block's answer (COVROW: one row off), the source's (ROWSRC) or the destination's (ROWDST); or whose run of free cells is one too long (COVRUN); the first picture row that differs is the item
     case 'COVROW': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 2, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 64, 256, 8, { cmd: 5, tx: 0, ty: 8 }); return done({ kind: 'picture', cmd: 0, item: 8 });
     case 'ROWSRC': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 256, 8, { cmd: 5, tx: 0, ty: 32 }); return done({ kind: 'picture', cmd: 0, item: 32 });
     case 'ROWDST': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 32, 256, 8, { cmd: 5, tx: 0, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
+    case 'COVRUN': b.setMode(2); b.winBytes(2, 0, [4, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 32, 256, 8, { cmd: 5, tx: 0, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
     default: if (m4PlantNames.includes(name)) return m4Planted(name); throw new Error('no planted sequence ' + name);
   }
 }

@@ -811,10 +811,10 @@ ldn:   DONE
 .end
 
 # ---- covered cells: copies with LOOK (window 0 and a covered cell somewhere) ------------------------------------------------------------------------------------------------
-# A copy row is cut into segments at every cell edge of the source and of the destination (EDGE, EDGED); a segment whose two cells are free is kept, adjacent kept segments merge into one
-# piece, and each piece is one funnel run (`emit`). The scan runs in the move direction (ascending, or descending when BACK), so the pieces go in JS's order. State: SX and DX the
-# source and destination column of the next segment (its upper end when descending), REM the columns left, PP the open piece's first column (its end when descending), OPEN (FL6) a piece
-# is open. RSR and RDR step in place a row at a time (DOWN) and are restored at the end; post needs them as they were.
+# A copy row is cut into segments where the source's or the destination's cells change between free and covered (EDGE, EDGED plus the cover block's run, BYTE[RUN]; F-211). A segment
+# whose two sides are free is one funnel run (`emit`); the next segment then has a covered side, so two kept segments never touch and there is nothing to merge. The scan runs in the move
+# direction (ascending, or descending when BACK), so the pieces go in JS's order. State: SX and DX the source and destination column of the next segment (its upper end when descending),
+# REM the columns left. RSR and RDR step in place a row at a time (DOWN) and are restored at the end; post needs them as they were.
 .reg SX 0
 .reg DX 1
 .reg REM 2
@@ -823,7 +823,6 @@ ldn:   DONE
 .reg RC 10
 .reg TQ 11
 .reg TU 12
-.flag OPEN 6
 .routine r_look
 lk5:   MOV RC, LY
 lkr:   MOV TU, F.CROW(RSR)                     # F-211: a row that no window crosses, source and destination, moves in one piece
@@ -836,110 +835,92 @@ lkr:   MOV TU, F.CROW(RSR)                     # F-211: a row that no window cro
        MOV TU, LX
        CALL emit
        JMP lkn
-lkcl:  SUB TQ, TQ                              # a window crosses one of the two rows: cell by cell
-       LDFL OPEN
-       BT BACK, scd
+lkcl:  BT BACK, scd                            # a window crosses one of the two rows: cell by cell
        MOV SX, PSC
        MOV DX, PDC
        MOV REM, LX
-sag:   MOV LN, F.EDGE(SX)
+sag:   MOV TU, F.CROW(RSR)                     # the cells from SX and DX that answer alike are one segment (RUN, F-211)
+       ADD TU, SX>>3
+       COVQ TU, RUN
+       BT COV, sasc
+       MOV LN, F.EDGE(SX)
+       ADD LN, BYTE[RUN]                       # the source's free dots from SX
+       MOV TU, F.CROW(RDR)
+       ADD TU, DX>>3
+       COVQ TU, RUN
+       BT COV, sadc
        MOV TQ, F.EDGE(DX)
+       ADD TQ, BYTE[RUN]
        CMP LN, TQ
        MOVC.GT LN, TQ
        CMP LN, REM
        MOVC.GT LN, REM
-       MOV TU, F.CROW(RSR)
-       ADD TU, SX>>3
-       COVQ TU
-       BT COV, sax
-       MOV TU, F.CROW(RDR)
-       ADD TU, DX>>3
-       COVQ TU
-       BT COV, sax
-       BT OPEN, sad
-       MOV PP, SX
-       MOV TQ, IMM -1
-       LDFL OPEN
-sad:   ADD SX, LN
-       ADD DX, LN
-       SUB REM, LN
-scn:   CMP REM, IMM 0
-       BT NZ, sag
-       BF OPEN, lkn
-       MOV TQ, PP
-       MOV TU, SX
-       SUB TU, PP
-       CALL emit
-       JMP lkn
-sax:   BF OPEN, sad
-       MOV TQ, PP
-       MOV TU, SX
-       SUB TU, PP
+       MOV TQ, SX                              # kept: both cells free to the end of the shorter run, one piece
+       MOV TU, LN
        ADD SX, LN
        ADD DX, LN
        SUB REM, LN
        CALL emit
-       SUB TQ, TQ
-       LDFL OPEN
        JMP scn
+sasc:  MOV LN, F.EDGE(SX)                      # the source is covered: skip its covered dots, whatever the destination
+       ADD LN, BYTE[RUN]
+       JMP sask
+sadc:  MOV LN, F.EDGE(DX)
+       ADD LN, BYTE[RUN]
+sask:  CMP LN, REM
+       MOVC.GT LN, REM
+       ADD SX, LN
+       ADD DX, LN
+       SUB REM, LN
+scn:   CMP REM, IMM 0
+       BT NZ, sag
+       JMP lkn
 scd:   MOV SX, PSC
        ADD SX, LX
        MOV DX, PDC
        ADD DX, LX
        MOV REM, LX
-sdg:   MOV LN, F.EDGED(SX)
-       MOV TQ, F.EDGED(DX)
-       CMP LN, TQ
-       MOVC.GT LN, TQ
-       CMP LN, REM
-       MOVC.GT LN, REM
-       MOV TU, SX
+sdg:   MOV TU, SX
        SUB TU, IMM 1
        MOV TU, TU>>3
        ADD TU, F.CROW(RSR)
-       COVQ TU
-       BT COV, sdx
+       COVQ TU, RUND
+       BT COV, sdsc
+       MOV LN, F.EDGED(SX)
+       ADD LN, BYTE[RUN]
        MOV TU, DX
        SUB TU, IMM 1
        MOV TU, TU>>3
        ADD TU, F.CROW(RDR)
-       COVQ TU
-       BT COV, sdx
-       BT OPEN, sdd
-       MOV PP, SX
-       MOV TQ, IMM -1
-       LDFL OPEN ;@PLANT MERGE: JMP pmg
-sdd:   SUB SX, LN
+       COVQ TU, RUND
+       BT COV, sddc
+# MERGE (planted below): without the destination's run a free stretch is cut at its first cell edge, two pieces where the lab makes one
+       MOV TQ, F.EDGED(DX)
+       ADD TQ, BYTE[RUN] ;@PLANT MERGE: NOP
+       CMP LN, TQ
+       MOVC.GT LN, TQ
+       CMP LN, REM
+       MOVC.GT LN, REM
+       SUB SX, LN
+       SUB DX, LN
+       SUB REM, LN
+       MOV TQ, SX
+       MOV TU, LN
+       CALL emit
+       JMP sdn
+sdsc:  MOV LN, F.EDGED(SX)
+       ADD LN, BYTE[RUN]
+       JMP sdsk
+sddc:  MOV LN, F.EDGED(DX)
+       ADD LN, BYTE[RUN]
+sdsk:  CMP LN, REM
+       MOVC.GT LN, REM
+       SUB SX, LN
        SUB DX, LN
        SUB REM, LN
 sdn:   CMP REM, IMM 0
        BT NZ, sdg
-       BF OPEN, lkn
-       MOV TQ, SX
-       MOV TU, PP
-       SUB TU, SX
-       CALL emit
        JMP lkn
-sdx:   BF OPEN, sdd
-       MOV TQ, SX
-       MOV TU, PP
-       SUB TU, SX
-       SUB SX, LN
-       SUB DX, LN
-       SUB REM, LN
-       CALL emit
-       SUB TQ, TQ
-       LDFL OPEN
-       JMP sdn
-# a block that only the MERGE plant uses (the clean program never jumps here): every kept segment of a descending scan is moved on its own, the pieces not merged
-pmg:   NOP ;@PLANT MERGE: MOV TQ, SX
-       NOP ;@PLANT MERGE: SUB TQ, LN
-       NOP ;@PLANT MERGE: MOV TU, LN
-       NOP ;@PLANT MERGE: SUB SX, LN
-       NOP ;@PLANT MERGE: SUB DX, LN
-       NOP ;@PLANT MERGE: SUB REM, LN
-       NOP ;@PLANT MERGE: CALL emit
-       NOP ;@PLANT MERGE: JMP sdn
 lkn:   BT DOWN, lkd
        ADD RSR, IMM 1
        ADD RDR, IMM 1
