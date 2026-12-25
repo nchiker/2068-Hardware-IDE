@@ -9,8 +9,10 @@ shows in the lab with the same ROM goes to the ROM's project; one that shows onl
    `openFPGALoader -b tangnano20k /home/charlie.day/Projects/2068-Hardware-IDE-g/out/fpga/build/ts_release/impl/pnr/ts_release.fs`
 2. Card (FAT32). Lay it out into an empty folder, then copy `ROMS`, and `FILES` if the card has none, to the card:
    `node tools/fpga-card.mjs DIR --leapnext`
-   `--leapnext` takes `~/Projects/LeapNext/out/build`. Step 2 below needs LeapNext's drawing build, `d5b82110375a`
-   (see `build.json` there). The copy in `roms/` is older and does not use the board's drawing commands.
+   `--leapnext` takes `~/Projects/LeapNext/out/build`. **Use instead LeapNext's font build `925600560c4b`** (drawing, the
+   storage wait fix, `CAT`, `FONT`; its own full run passed): its files are in `out/board-session/leapnext-font/`
+   (untracked; banks sha256 `3fc228cb...`). It is not merged in LeapNext. The copy in `roms/` is older and does not
+   use the board's drawing commands. Claude prepares the card folder with these files.
 3. On the card, make a folder `TAPES` and copy in `demos/chips.tap`, `demos/scld2-sprites.tap`,
    `demos/scld2-flip.tap` and `demos/scld2-picture.tap`.
 4. USB keyboard on the Pico. Esc is BREAK. Hold the board's S1 button for 2 seconds for the menu.
