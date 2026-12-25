@@ -2,9 +2,10 @@
 // is ignored; a gap of more than GAP clocks (2 ms) inside a frame, or a framing error, drops it. No developer frames, no buffer. FPGA: a 3-state machine, a 64-bit register, the gap counter.
 module ts_kbframe #(parameter GAP = 56448)(
   input clk, input in_valid, input [7:0] in_data, input in_ferr,
-  output reg kb_pulse, output reg [63:0] kb_frame);
+  output reg kb_pulse, output reg [63:0] kb_frame, output busy);      // busy: kb_frame is being written
   localparam [1:0] S57 = 2'd0, SAB = 2'd1, STY = 2'd2, SKB = 2'd3;
   reg [1:0] st = S57; reg [2:0] k = 3'd0; reg [16:0] gap = 17'd0;
+  assign busy = st == SKB;
   initial begin kb_pulse = 1'b0; kb_frame = 64'd0; end
   always @(posedge clk) begin
     kb_pulse <= 1'b0;

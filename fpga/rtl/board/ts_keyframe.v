@@ -7,7 +7,7 @@
 // pulses ibad, not tape_err) and 8B (ev_menu). F10 (F-101) adds 8C s (s 0 to 3; any other s drops the frame as a fault: err): ev_spd with spd_v, the developer's speed (ceiling and setting). dfirst marks the first byte of a delivery. Each pin has its own parser and buffer, so a frame is never mixed across pins. FPGA: a state machine, a 256 x 8 block RAM, a gap counter. Guess 90 cells, 1 block RAM.
 module ts_keyframe #(parameter GAP = 56448)(
   input clk, input in_valid, input [7:0] in_data, input in_ferr,
-  output reg kb_pulse, output reg [63:0] kb_frame,
+  output reg kb_pulse, output reg [63:0] kb_frame, output busy,      // busy: kb_frame is being written
   output reg ev_rst, output reg ev_clr, output reg ev_play, output reg ev_stop, output reg ev_dump, output reg ev_menu, output reg ev_sel, output reg [1:0] sel_t, output reg ev_spd, output reg [1:0] spd_v,
   output reg tape_valid, output [7:0] tape_byte, input tape_ready, output reg [1:0] dst, output dfirst, output reg ibad,
   output reg err, output reg tape_err);
@@ -15,6 +15,7 @@ module ts_keyframe #(parameter GAP = 56448)(
   reg [3:0] st = S57; reg [1:0] ty = 2'd0; reg [3:0] k = 4'd0; reg [7:0] n = 8'd0, i = 8'd0, sum = 8'd0; reg [16:0] gap = 17'd0; reg [8:0] di = 9'd0; reg dph = 1'b0;
   (* syn_ramstyle = "block_ram" *) reg [7:0] tb [0:255]; reg [7:0] rdq = 8'd0;
   assign tape_byte = rdq; assign dfirst = (di[7:0] == 8'd0);
+  assign busy = st == SKB;
   initial begin kb_pulse = 1'b0; kb_frame = 64'd0; ev_rst = 1'b0; ev_clr = 1'b0; ev_play = 1'b0; ev_stop = 1'b0; ev_dump = 1'b0; ev_menu = 1'b0; ev_sel = 1'b0; sel_t = 2'd0; ev_spd = 1'b0; spd_v = 2'd0; dst = 2'd0; ibad = 1'b0; tape_valid = 1'b0; err = 1'b0; tape_err = 1'b0; end
   always @(posedge clk) begin
     rdq <= tb[di[7:0]];

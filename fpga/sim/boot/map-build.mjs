@@ -11,7 +11,7 @@ export const PLANTS = ['PLANT_NOGUARD', 'PLANT_ROMWR', 'PLANT_LATCH'];
 export async function buildMapBench(plant = '', { log = () => {} } = {}) {
   if (plant && !PLANTS.includes(plant)) throw new Error('unknown plant ' + plant);
   const { verilog } = await buildBench({ log });
-  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', 'fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v',
+  const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', 'fpga/rtl/board/ts_ay2.v', 'fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v',
     'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
   const extra = [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f), ROOT + 'fpga/sim/boot/maptest.asm'];
   const bf = (k) => '-GBOOT_F' + k + '="out/fpga/rom/maptest' + k + '.hex"';
