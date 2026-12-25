@@ -1,5 +1,5 @@
 // Ours (storage step C), MIT. The storage program writes (fpga/store/write.inc) on the JS bench, on cards made by the system's own tools, through the registers a 2068 program uses:
-// OPEN_WRITE, OPEN_APPEND, FLUSH, CLOSE, DISCARD, ERASE, one writer at a time. After each scene the card as it now is goes to a file: fsck.fat must find nothing, and every file
+// OPEN_WRITE, OPEN_APPEND, FLUSH, CLOSE, DISCARD, ERASE, with one to four files open for writing. After each scene the card as it now is goes to a file: fsck.fat must find nothing, and every file
 // must hold what it should. A power cut after every single card write: each file is the old or the new one, whole, and fsck.fat may report only lost clusters, the free count,
 // FAT copies that differ, or a chain longer than its file. Also a full card, a folder that grows, read-only cards. No visit over 4 ms. Exit 77 when a tool is missing.
 //   node tests/fpga-store-write.mjs
@@ -143,10 +143,8 @@ for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
   // INFO against the PC's tool
   for (let i = 0; i < 200; i++) { if (m.command(INFO)) fail(kind + ' INFO'); }             // FAT16 counts over several calls
   if (m.command(INFO)) fail(kind + ' INFO'); else if (m.size() !== freeOf(snapshot(img, m.log, DIR + 'snap.img'))) fail(kind + ' INFO ' + m.size() + ', the PC says ' + freeOf(DIR + 'snap.img'));
-  // one writer; a name in use; a read handle beside it
+  // a name in use; a read handle beside a writer
   if (m.open('W.BIN', OPENW, 0)) fail(kind + ' writer');
-  const e7 = m.open('V.BIN', OPENW, 1); if (e7 !== 7) fail(kind + ' second writer: error ' + e7 + ', 7 wanted');
-  if (m.open('X.BIN', OPENA, 1) !== 7) fail(kind + ' second writer (append)');
   if (m.open('W.BIN', OPENR, 1) !== 10) fail(kind + ' reading a file being written: not 10');
   if (m.open('W.BIN', OPENW, 1) !== 10) fail(kind + ' writing a file being written: not 10');
   if (m.erase('W.BIN', 1) !== 10) fail(kind + ' erasing a file being written: not 10');
@@ -164,8 +162,71 @@ for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
   for (const [n, code] of [['BAD NAME', 3], ['', 3]]) if (m.open(n, OPENW) !== code) fail(kind + ' open "' + n + '"');
   m.io.write(4, 3); if (m.command(FLUSH) !== 10) fail(kind + ' FLUSH of a closed handle');
   if (m.command(ABORT) !== 10) fail(kind + ' ABORT with nothing running changes the error');
-  step('one writer');
+  step('names in use');
 }
+
+// ---------------------------------------------------------------- several files open for writing (REMAINING_PLAN.md A)
+// pieces[h] bytes at a time go to handle h, in turn, until every file has been sent; returns false after a failure
+function inTurn(m, label, list, piece) {
+  const at = list.map(() => 0);
+  for (let more = true; more;) {
+    more = false;
+    for (let i = 0; i < list.length; i++) {
+      const { h, bytes } = list[i]; if (at[i] >= bytes.length) continue;
+      const n = Math.min(piece(i), bytes.length - at[i]);
+      m.io.write(4, h); const e = m.writeBytes(bytes.subarray(at[i], at[i] + n));
+      if (e) { fail(label + ': handle ' + h + ' error ' + e + ' at ' + at[i]); return false; }
+      at[i] += n; more = true;
+    }
+  }
+  return true;
+}
+const closeH = (m, h, cmd = CLOSE) => { m.io.write(4, h); return m.command(cmd); };
+for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
+  // two in turn, 256 bytes at a time, both new: their entries lie in one folder sector. No FILES folder yet, so the first CLOSE makes it.
+  { const img = image('two' + kind, { fat16, folder: false }), m = machine(img), a = data(20 * 256, 60), b = data(20 * 256, 61);
+    if (m.open('ONE', OPENW, 0) || m.open('TWO', OPENW, 1)) fail(kind + ' two: open');
+    const from = m.log.length;
+    inTurn(m, kind + ' two', [{ h: 0, bytes: a }, { h: 1, bytes: b }], () => 256);
+    if (closeH(m, 0) || closeH(m, 1)) fail(kind + ' two: close');
+    check(kind + ' two in turn', img, m.log, { ONE: a, TWO: b });
+    console.log(kind + ': two files of ' + a.length + ' bytes in turn: ' + (m.log.length - from) + ' sector writes');
+  }
+  // four, random sizes and pieces; one replaces, one appends, one is new, one is discarded while the others go on; then all four handles again
+  { const img = base('four' + kind, { fat16 }), m = machine(img), old = data(900, 62), lf = data(1300, 63), want = { ...KEEP };
+    put(img, 'REPL.BIN', old); put(img, 'APP.BIN', lf);
+    let r = 7; const rnd = (n) => { r = (r * 48271) % 0x7FFFFFFF; return r % n; };
+    for (let round = 0; round < 3; round++) {
+      const list = [0, 1, 2, 3].map((h) => ({ h, bytes: data(1 + rnd(9000), 70 + round * 4 + h) }));
+      const names = ['REPL.BIN', 'APP.BIN', 'NEW' + round, 'GONE' + round], before = want['APP.BIN'] ?? lf;
+      for (const h of [0, 1, 2, 3]) if (m.open(names[h], h === 1 ? OPENA : OPENW, h)) fail(kind + ' four: open ' + names[h]);
+      const half = list.map(({ h, bytes }) => ({ h, bytes: bytes.subarray(0, bytes.length >> 1) })), rest = list.map(({ h, bytes }) => ({ h, bytes: bytes.subarray(bytes.length >> 1) }));
+      inTurn(m, kind + ' four', half, () => 1 + rnd(700));
+      if (closeH(m, 3, DISCARD)) fail(kind + ' four: discard');
+      inTurn(m, kind + ' four', rest.slice(0, 3), () => 1 + rnd(700));
+      for (const h of [2, 0, 1]) if (closeH(m, h)) fail(kind + ' four: close ' + h);
+      want['REPL.BIN'] = list[0].bytes; want['APP.BIN'] = Buffer.concat([before, list[1].bytes]); want[names[2]] = list[2].bytes;
+      check(kind + ' four, round ' + round, img, m.log, want);
+    }
+  }
+  // the card runs full with two open: each says 4 or keeps its file whole, and closing frees what a failed one had taken
+  { const img = base('full2' + kind, { fat16, kb: fat16 ? 10240 : 34000 }), m = machine(img), want = { ...KEEP };
+    put(img, 'BIG.BIN', Buffer.alloc(freeOf(img) - 8 * (fat16 ? 2048 : 512), 7)); want['BIG.BIN'] = readFileSync(DIR + 'tmp');
+    const a = data(512, 64), b = data(40000, 65);
+    if (m.open('A.BIN', OPENW, 0) || m.open('B.BIN', OPENW, 1)) fail(kind + ' full two: open');
+    m.io.write(4, 0); if (m.writeBytes(a)) fail(kind + ' full two: A');
+    m.io.write(4, 1); const e = m.writeBytes(b); if (e !== 4) fail(kind + ' full two: error ' + e + ', 4 wanted');
+    const cb = closeH(m, 1); if (cb !== 4) fail(kind + ' full two: CLOSE of the full one says ' + cb);
+    const ca = closeH(m, 0); if (ca) fail(kind + ' full two: CLOSE of the other says ' + ca); want['A.BIN'] = a;
+    check(kind + ' full card with two open', img, m.log, want);
+  }
+}
+// the card pulled with two files being written: both handles fail, nothing goes to the card put in its place
+{ const img = base('pull2', {}), m = machine(img);
+  if (m.open('A.BIN', OPENW, 0) || m.open('B.BIN', OPENW, 1) || !inTurn(m, 'pull two', [{ h: 0, bytes: data(2000, 1) }, { h: 1, bytes: data(2000, 2) }], () => 256)) fail('pull two: write');
+  const before = m.log.length; m.card.powerCycle();
+  for (const h of [0, 1]) { const e = closeH(m, h); if (e !== 6) fail('pull two: CLOSE ' + h + ' says ' + e); if (m.status() & 32) fail('pull two: handle ' + h + ' stays open'); }
+  if (m.log.length !== before) fail('pull two: ' + (m.log.length - before) + ' sectors written after the card was pulled'); }
 
 // ---------------------------------------------------------------- a command that comes while a full buffer is still being written (the program did not wait)
 { const img = base('race', {}), m = machine(img, { writeBusy: 200000 }), a = data(1024, 50), want = { ...KEEP, 'R.BIN': a };
@@ -350,23 +411,8 @@ for (const [label, opts, mk] of [['one FAT', {}, { extra: ['-f', '1'] }], ['card
   if (m.open('STAY.BIN', OPENR, 1) || !m.read(100).equals(KEEP['STAY.BIN'].subarray(0, 100))) fail('busy start: the file is not read');
   if (m.card.cmd0Busy) fail('busy start: ' + m.card.cmd0Busy + ' CMD0 to the busy card'); }
 
-// ---------------------------------------------------------------- a power cut after every single write
-for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
-  const img = base('cut' + kind, { fat16 }), old = data(3000, 5), lf = data(700, 6);
-  put(img, 'REPL.BIN', old); put(img, 'APP.BIN', lf); put(img, 'Erase Me.Txt', data(900, 8));
-  const m = machine(img), a = data(2100, 30), b = data(6000, 31), c = data(1500, 32), f1 = data(600, 33), f2 = data(900, 34);
-  // [first write of the operation, what may be there before it, and after it]
-  const ops = [], now = { ...KEEP, 'REPL.BIN': old, 'APP.BIN': lf, 'ERASE ME.TXT': data(900, 8) };
-  const names = () => ({ ...now });
-  const op = (label, run, change) => { const from = m.log.length, before = names(); if (run()) fail(kind + ' cut scene: ' + label); change(); ops.push({ label, from, to: m.log.length, before, after: names() }); };
-  op('new', () => m.open('NEW.BIN', OPENW) || m.writeBytes(a) || m.command(CLOSE), () => { now['NEW.BIN'] = a; });
-  op('replace', () => m.open('REPL.BIN', OPENW) || m.writeBytes(b) || m.command(CLOSE), () => { now['REPL.BIN'] = b; });
-  op('append', () => m.open('APP.BIN', OPENA) || m.writeBytes(c) || m.command(CLOSE), () => { now['APP.BIN'] = Buffer.concat([lf, c]); });
-  op('flush', () => m.open('LOG.BIN', OPENW) || m.writeBytes(f1) || m.command(FLUSH), () => { now['LOG.BIN'] = f1; });
-  op('close after flush', () => m.writeBytes(f2) || m.command(CLOSE), () => { now['LOG.BIN'] = Buffer.concat([f1, f2]); });
-  op('erase', () => m.erase('NEW.BIN'), () => { delete now['NEW.BIN']; });
-  op('discard', () => m.open('D.BIN', OPENW) || m.writeBytes(data(3000, 40)) || m.command(DISCARD), () => {});
-  check(kind + ' cut scene, no cut', img, m.log, now);
+// the card as it is after every single write: each file the old or the new one, whole
+function powerCuts(kind, img, m, ops) {
   const work = DIR + 'cut.img'; copyFileSync(img, work);
   const fd = openSync(work, 'r+');
   let cuts = 0;
@@ -387,6 +433,40 @@ for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
   }
   closeSync(fd);
   console.log(kind + ': ' + cuts + ' cut points, ' + m.log.length + ' sector writes');
+}
+
+// ---------------------------------------------------------------- a power cut after every single write
+for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
+  const img = base('cut' + kind, { fat16 }), old = data(3000, 5), lf = data(700, 6);
+  put(img, 'REPL.BIN', old); put(img, 'APP.BIN', lf); put(img, 'Erase Me.Txt', data(900, 8));
+  const m = machine(img), a = data(2100, 30), b = data(6000, 31), c = data(1500, 32), f1 = data(600, 33), f2 = data(900, 34);
+  // [first write of the operation, what may be there before it, and after it]
+  const ops = [], now = { ...KEEP, 'REPL.BIN': old, 'APP.BIN': lf, 'ERASE ME.TXT': data(900, 8) };
+  const names = () => ({ ...now });
+  const op = (label, run, change) => { const from = m.log.length, before = names(); if (run()) fail(kind + ' cut scene: ' + label); change(); ops.push({ label, from, to: m.log.length, before, after: names() }); };
+  op('new', () => m.open('NEW.BIN', OPENW) || m.writeBytes(a) || m.command(CLOSE), () => { now['NEW.BIN'] = a; });
+  op('replace', () => m.open('REPL.BIN', OPENW) || m.writeBytes(b) || m.command(CLOSE), () => { now['REPL.BIN'] = b; });
+  op('append', () => m.open('APP.BIN', OPENA) || m.writeBytes(c) || m.command(CLOSE), () => { now['APP.BIN'] = Buffer.concat([lf, c]); });
+  op('flush', () => m.open('LOG.BIN', OPENW) || m.writeBytes(f1) || m.command(FLUSH), () => { now['LOG.BIN'] = f1; });
+  op('close after flush', () => m.writeBytes(f2) || m.command(CLOSE), () => { now['LOG.BIN'] = Buffer.concat([f1, f2]); });
+  op('erase', () => m.erase('NEW.BIN'), () => { delete now['NEW.BIN']; });
+  op('discard', () => m.open('D.BIN', OPENW) || m.writeBytes(data(3000, 40)) || m.command(DISCARD), () => {});
+  check(kind + ' cut scene, no cut', img, m.log, now);
+  powerCuts(kind, img, m, ops);
+}
+
+// the same with two files open: one new and one replaced, FLUSH and CLOSE between each other's writes
+for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) {
+  const img = base('cut2' + kind, { fat16 }), old = data(1800, 80), a1 = data(700, 81), a2 = data(900, 82), b1 = data(1100, 83), b2 = data(500, 84);
+  put(img, 'REPL.BIN', old);
+  const m = machine(img), ops = [], now = { ...KEEP, 'REPL.BIN': old };
+  const op = (label, run, change) => { const from = m.log.length, before = { ...now }; if (run()) fail(kind + ' two-file cut scene: ' + label); change(); ops.push({ label, from, to: m.log.length, before, after: { ...now } }); };
+  const write = (h, bytes) => { m.io.write(4, h); return m.writeBytes(bytes); };
+  op('both written, flush new', () => m.open('NEW.BIN', OPENW, 0) || m.open('REPL.BIN', OPENW, 1) || write(0, a1) || write(1, b1) || closeH(m, 0, FLUSH), () => { now['NEW.BIN'] = a1; });
+  op('close replaced', () => write(0, a2) || write(1, b2) || closeH(m, 1), () => { now['REPL.BIN'] = Buffer.concat([b1, b2]); });
+  op('close new', () => closeH(m, 0), () => { now['NEW.BIN'] = Buffer.concat([a1, a2]); });
+  check(kind + ' two-file cut scene, no cut', img, m.log, now);
+  powerCuts(kind + ' two files', img, m, ops);
 }
 
 if (longest > 112896) fail('longest visit ' + longest + ' T, over 4 ms');

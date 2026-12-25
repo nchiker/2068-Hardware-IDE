@@ -2,7 +2,7 @@
 ; Order: data, the FAT (both copies), the directory, FSInfo, then the old clusters. Every write goes through WRSECT, which checks the sector against its kind's range.
 ; FAT changes are written at once (memory and card never differ), so a cluster is taken from the moment it is marked and every writer sees it (F-216). A new chain is in no
 ; directory until FLUSH or CLOSE: a cut leaves the old file, whole, and lost clusters at most. Everything about an unfinished file is in its handle's record.
-MAX_WRITERS equ 1           ; F-216: one for now. Error 7 for the next one.
+MAX_WRITERS equ 4           ; F-216, REMAINING_PLAN.md A: every handle may write. The one limit is the four handles. 1 to 4 (below 4 the next writer gets error 7).
 K_DATA    equ 0
 K_FAT     equ 1
 K_DIR     equ 2

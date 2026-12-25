@@ -116,3 +116,21 @@ Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 ho
 | release (`storeR-release.fs`, from e9c6701) | 14,061 | 39 | 30.312 MHz | 0 / 0 |
 
 **Not on the board. Not tried on a Pi 400.** The reset test and the first save are still to do: `f-storage-s1.md` step 6, then on a card that may be lost, `storeR-debug.fs` with `out/board-session/STORAGE-final.BIN`, and `fsck.fat -n` on the PC afterwards.
+
+## Several files open for writing (2026-12-25, `REMAINING_PLAN.md` part A)
+**Built:** `MAX_WRITERS` 1 to 4. Step C's code already kept each unfinished file in its handle's record, so nothing else changed. No RTL change; the board's build is the same as for writing with one file.
+**Tests (JS bench, once):** `fpga-store-write` with new scenes: two files in turn 256 bytes at a time (both entries in one folder sector, no `FILES` folder at the start), four with random sizes over three rounds (replace, append, new, discard), full card with two open, card pulled with two open, a power cut after every write of a two-file scene (35 writes on FAT32, 19 on FAT16). All passed, as did `-bench`, `-steps`, `-files`. Longest visit 40,935 T (instruction T-states, no memory waits).
+**Cost:** two files of 5,120 bytes written in turn take 69 sector writes on FAT32 with one sector a cluster, 43 on FAT16 with four.
+**Lab rehearsal** (real ROMs, typed keys, real storage program on a card image; a scratch script): the program below printed `ONE line 40` and `TWO line 40`, `CAT` showed `ONE.TAP` and `TWO.TAP` at 471 bytes, disk check clean.
+**Not on the board. Not tried on a Pi 400.**
+
+**Board check** (Classic + * commands; `ERASE "c:ONE"` and `ERASE "c:TWO"` first if the files are there):
+```
+10 OPEN #4,"c:ONE": OPEN #5,"c:TWO"
+20 FOR i=1 TO 40: PRINT #4;"ONE line ";i: PRINT #5;"TWO line ";i: NEXT i
+30 CLOSE #4: CLOSE #5
+40 OPEN #4,"c:ONE": OPEN #5,"c:TWO"
+50 FOR i=1 TO 40: INPUT #4;a$: INPUT #5;b$: NEXT i
+60 PRINT a$'b$: CLOSE #4: CLOSE #5
+```
+`RUN`: `ONE line 40`, `TWO line 40`, `0 OK, 60:3`. Then the card in the PC: `fsck.fat -n` clean, `FILES/ONE.TAP` and `FILES/TWO.TAP` of 471 bytes.
