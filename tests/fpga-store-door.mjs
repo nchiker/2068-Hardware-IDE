@@ -96,7 +96,7 @@ const must = (bench, what, min, tag) => {
 };
 
 // The registers from a 2068 program (scenarios-store.mjs store-regs): the answers in the board's RAM at $A000 up
-const REGS = [0xD1, 0x01, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x5A], REGS_WHAT = '$04 $C0 $C8 through the pair, ports $C0 $C1 $C2 $C8, the end mark';
+const REGS = [0xDD, 0x01, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x5A], REGS_WHAT = '$04 $C0 $C8 through the pair, ports $C0 $C1 $C2 $C8, the end mark';
 function regsScene(bench, speed) {
   const tag = RUN + 'regs-' + speed, js = tag + '-js', name = speed === 1 ? 'store-regs' : 'store-regs@' + speed;
   trace(name, 2, js, { stops: 'after', ticks: true });
