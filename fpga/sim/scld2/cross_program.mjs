@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { assemble, ROM_A } from '../../ucasm.mjs';
 
-const CROSS_AT = 1500;     // M4-4: the new letter and question routines start array B at word 1,024, so the moved routine goes to the end of it
+const CROSS_AT = 2530;     // near the end of array B's last block (2,560 words since G3), past every routine
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)), ROUTINE = 'r_pbases';
 const src = readFileSync(ROOT + 'fpga/rtl/scld2/scld2_mc.uc', 'utf8').split('\n');
 const a = src.findIndex((l) => l.startsWith('.routine ' + ROUTINE)), e = src.findIndex((l, i) => i > a && l.trim() === '.end');

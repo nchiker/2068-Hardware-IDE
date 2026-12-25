@@ -33,7 +33,7 @@ const prng = (seed) => { let s = (seed * 2654435761 + 1) >>> 0 || 1; const next 
 function jsDevice() {
   const bus = { frameStart: 0, ticks: 0, stalledTo: 0, stall(until) { bus.ticks = until; } };
   const stub = { ram: new Uint8Array(0x10000), bus, flashing: false, runTo() {}, follower: null };
-  const c = createScld2(stub, { version: 2 }); return { c, stub };   // version 2: what the FPGA has
+  const c = createScld2(stub, { version: 3 }); return { c, stub };   // version 3: what the FPGA has
 }
 const stockRgb = (n) => PALETTE[n];
 const stockAt = (line, col) => (7 * line + 3 * col + (line >> 3)) & 15;      // c1_bench.cpp's stream
@@ -179,7 +179,7 @@ if (part === 'plant') {
 }
 
 // ================= part C2: the join =================
-const RTL2 = ['fpga/sim/scld2c/c2_top.v', 'fpga/rtl/scld2/scld2_conn.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`),
+const RTL2 = ['fpga/sim/scld2c/c2_top.v', 'fpga/rtl/scld2/scld2_conn.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => `fpga/rtl/scld2/scld2_mc${x}.v`),
   'fpga/rtl/scld2/scld2_regs.v', 'fpga/rtl/scld2/scld2_pal.v', 'fpga/rtl/scld2/scld2_rec.v', 'fpga/rtl/scld2/scld2_motion.v', 'fpga/rtl/scld2/scld2_disp.v', 'fpga/rtl/scld2/scld2_spr.v'];
 const bench2 = (plant) => buildBoardBench({ name: 'scld2c-c2' + (plant ? '-' + plant : ''), top: 'c2_top', prefix: 'Vc2_top', files: RTL2, cpp: 'fpga/sim/scld2c/c2_bench.cpp', defines: plant ? ['PLANT_' + plant] : [] });
 // the program of the brief: mode 4, palette, boxes, 64 letters, $81, $80, a copy, mode 1, mode 0; marks are the snapshot points

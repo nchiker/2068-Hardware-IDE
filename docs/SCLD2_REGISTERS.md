@@ -184,7 +184,7 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 ## Identity, mode, palette
 | Reg | R/W | Meaning | Reset |
 |---|---|---|---|
-| `$40` | R | version: `3` in the lab (the drawing commands below), `2` on the FPGA and in the lab's version 2 | |
+| `$40` | R | version: `3` in the lab and on the FPGA with the drawing commands below (the FPGA without command 13), `2` in the lab's version 2 and in FPGA builds before them | |
 | `$41` | R/W | mode 0-6 (table below). Others read back as 0. A write stops the engine, resets all windows and the stock view's place, and sets the view offset to 0. It does **not** clear a picture | 0 |
 | `$42` | R/W | palette entry | 0 |
 | `$43` | R/W | red, green, blue of that entry in turn, then the next entry | stock 0-15; n from 16 as RRRGGGBB |
@@ -233,8 +233,8 @@ Lines follow one another from the top. In 16 colours the left pixel is the high 
 `$48` does not follow `$47`. At reset `$E0-$E5` are the start of picture 0, as in version 1.
 
 ## Drawing commands: lab version 3 (parts L1 to L4 of `SCLD2_DRAWING_BRIEF.md`)
-**Built in the lab's chip only (`core/scld2.js`), checked by `tests/scld2-draw.mjs`; not in the FPGA, not tried on a Pi 400.** The lab's chip has a start
-option, version 2 or 3 (3 by default). Version 2 turns all of this off and is what the FPGA comparisons use. **`$40` reads 3 in version 3** (the drawing commands are in), 2 in version 2.
+**Built in the lab's chip (`core/scld2.js`, checked by `tests/scld2-draw.mjs`) and, except command 13 and `$5E`, in the FPGA source (`fpga/rtl/scld2/`, checked by
+`tests/fpga-scld2g.mjs` on the benches; not yet run on the board). Not tried on a Pi 400.** The lab's chip has a start option, version 2 or 3 (3 by default). Version 2 turns all of this off. **`$40` reads 3 in version 3** (the drawing commands are in), 2 in version 2.
 The brief is the full rule; this is what a program sees.
 
 **`$52` bit 5, flip pending.** 1 from a write of `$46` (also if that picture is the one shown) until the chip changes the picture at line 39, or a mode
@@ -290,11 +290,10 @@ memory (`$E0`) or records (`$5C`) meanwhile gets an undefined result** (the lab 
   blank 512 x 384 screen 33 ms. A worse picture may exist.
 - **In the lab** the fill is worked out at once (tens of milliseconds of the computer's time for the worst picture, in Node on a PC) and its time
   charged; a stop puts back the cells not yet reached, so the screen may show the finished fill early, never a wrong end.
-- **How it could be built in an FPGA (not designed, not measured):** a spread unit of 8 dots with the edges in and out, 384 waiting bits in the
-  chip's small RAM with a step to the next one, the seed colour in the row comparator, and a "stop asked" flag (brief 11.2: plan with 260-420 cells for all the
-  drawing commands, an estimate; notes in 11.7). No new block RAM and no outside part: the maps (up to 48K) are in the picture RAM that is already
-  there. The engine's program (190-250 words for FILL, an estimate) and its real speed are unknown; FILL is mostly small steps, so it is the likeliest
-  to be slower than the lab's charge.
+- **In the FPGA (built; benches only):** engine program, a 32-bit sideways-grow unit, and one waiting bit a row (384 bits of the chip's small RAM). No new
+  block RAM and no outside part: the maps (up to 48K) are in the picture RAM. **It charges no slots and takes its own time, longer than the lab's.**
+  On the engine bench with memory that answers at once (the shortest possible; the board is slower, not measured), modes 2 / 4 / 6: blank 21 / 43 / 87 ms,
+  zigzag 205 / 570 / 1,470 ms, snake of columns 226 / 750 / 1,510 ms. A stop before painting takes effect at the next pixel row, during painting at the next cell.
 
 **A string, command 13 and `$5E`** (part L3): one command, then a code a write, for a row of text in a chip font.
 1. Set the parameters, then write 13 to `$52` (it draws nothing; the count and reason become 0, the string is open, the answer index 0).
@@ -340,8 +339,8 @@ cover; no area height), by the midpoint method, the four poles first. No dot com
 "last position" changes. Time: command 8's for each dot inside the window, plus redrawn cells. Radius 20, 112 dots, 256 colours: 112 slots
 without the colour rule, or with it where the cells have the colours already; about 1,000 to 1,400 with it over cells of other colours. Dots outside
 are not charged by the lab but cost an engine time: keep the radius to 2047 or less.
-**How it could be built in an FPGA (not designed, not measured):** command 8's dot routine called four or eight times a step on the engine's one adder;
-engine program only (60-90 words, an estimate), no new hardware and no outside part.
+**In the FPGA (built; benches only):** engine program that calls command 8's dot routine four or eight times a step; no new hardware and no outside part.
+Its pictures, records and slot counts are the lab's on the engine bench; its speed on the board is not measured.
 
 ## Tell and ask
 | Reg | R/W | Meaning |

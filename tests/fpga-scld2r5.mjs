@@ -1,7 +1,7 @@
 // SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's zero answer to the refused questions $83, $84.
 //   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE
 //   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open) with the covered cells from scld2_cover instead of the bench's map
-//                                         then the refused commands (9, 12-15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $84 and the old bytes for the rest; planted ELSE, OLDANS
+//                                         then the refused commands (9, 13, 15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $84 and the old bytes for the rest; planted ELSE, OLDANS
 //   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE, OLDANS
 // A clean run of each unit passes and each planted fault is found. Exit 77 when a needed tool is missing.
 "use strict";
@@ -35,7 +35,7 @@ const locked = async (fn) => {
 function mapInput() {
   const r = prng(0x5C05), bus = { frameStart: 0, ticks: 0, stalledTo: 0, stall(u) { bus.ticks = u; } };
   const stub = { ram: new Uint8Array(0x10000), bus, flashing: false, runTo() {}, follower: null };
-  const c = createScld2(stub, { version: 2 }), out = [];
+  const c = createScld2(stub, { version: 3 }), out = [];
   let tick = 1000, mode = 0, covered = 0, clear = 0, empty = 0;
   const w = (reg, val) => { tick += 4000000; bus.ticks = tick; c.write(reg, val, tick); };
   const rec = (n, i, v) => { w(VID.window, n); w(VID.rindex, i); w(VID.rdata, v); out.push('W ' + (n * 16 + i) + ' ' + v); };
@@ -86,7 +86,7 @@ if (part === 'map') {
 // ---- engine ----
 if (part === 'engine') {
   const uc = exec(process.execPath, ['fpga/ucasm.mjs']); if (uc.status !== 0) { console.log(uc.stdout + uc.stderr); process.exit(1); }
-  const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
+  const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
   const { exe } = await buildBoardBench({ name: 'engine2-cover', top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: ['COVER_RTL'], args: [] });
   for (const [seed, model] of [[1, 'A'], [2, 'B']]) {
     const dir = OUT + 'unit' + seed + '/', seq = generate(seed, { m4: [3, 6, 10, 11, 12, 13, 14] }), ref = runRef(seq);
@@ -101,7 +101,7 @@ if (part === 'engine') {
 
 // ---- refused commands (part of engine) ----
 // The reference is the lab, which answers $83 and $84 (there they are questions): it is given $85, a code it refuses, in their place, and the reads after them are then set to what the board must say.
-const REFUSED = [9, 12, 13, 14, 15, 0x84, 0x85, 0xFF];                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
+const REFUSED = [9, 13, 15, 0x84, 0x85, 0xFF];                                  // 13, the string, is a command in the lab (version 3) and not built here                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
 function refusedSequence() {
   const b = builder(), R = (reg) => b.R(reg), zero = new Set();                   // zero: items of $83 / $84 command writes
   for (const mode of [1, 2, 3, 4, 5, 6, 0]) {                                     // mode 0 last, so that a fault is met in a picture mode first
@@ -117,7 +117,7 @@ function refusedSequence() {
 }
 function refusedExpected(dir) {
   const { seq, zero } = refusedSequence();
-  const asLab = { ...seq, items: seq.items.map((it, i) => (zero.has(i) ? { ...it, val: 0x85 } : it)) };
+  const asLab = { ...seq, items: seq.items.map((it, i) => (zero.has(i) || (it.op === 'W' && it.reg === REG.command && it.val === 13) ? { ...it, val: 0x85 } : it)) };
   const ref = runRef(asLab);
   let item = 0, zeros = false, count = 0, mode = 0;
   ref.lines = ref.lines.map((l) => {
@@ -137,7 +137,7 @@ function refusedExpected(dir) {
 }
 if (part === 'engine') {
   const dir = OUT + 'refused/', ref = refusedExpected(dir);
-  const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
+  const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
   const bench = (plant = '') => buildBoardBench({ name: 'engine2-cover' + (plant ? '-' + plant : ''), top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: ['COVER_RTL', ...(plant ? [plant] : [])], args: [] });
   const run = async (plant) => exec((await bench(plant)).exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', 'A', '--dump', dir + 'dump' + (plant ?? '') + '.bin']);
   const c = await run('');

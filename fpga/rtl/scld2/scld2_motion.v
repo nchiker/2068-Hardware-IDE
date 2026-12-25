@@ -14,6 +14,7 @@ module scld2_motion (
   input latch_tick,
   output m_own, output [12:0] m_addr, output m_re, output m_we, output reg [17:0] m_d, input [17:0] r_q,
   output reg shown, output reg [8:0] xlive, output reg [8:0] ylive,
+  output flip_pending,                                      // G1: $52 bit 5 (a $46 write since the last latch)
   // R2: the latch, when "with flip" does not hold it: the sprites' $62, $63, $64 bit 0 and the copy of bit 1 (scld2_spr)
   output sp_latch, output sp_on, output sp_go
 );
@@ -75,6 +76,11 @@ module scld2_motion (
   wire gated = ctl[2] & ~dirty;
 `endif
 
+  `ifdef PLANT_FLIPBIT
+  assign flip_pending = 1'b0;                               // planted fault (bench only): $52 bit 5 is not given
+`else
+  assign flip_pending = dirty;
+`endif
   assign sp_latch = latch && !gated && !rst && !mode_wr, sp_on = ctl[0], sp_go = ctl[1];
   always @(posedge clk) begin
     if (rst || mode_wr) begin
