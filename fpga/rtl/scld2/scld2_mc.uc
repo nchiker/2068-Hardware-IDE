@@ -1212,7 +1212,7 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        DONE                       # 9: no program
        JMP c10                    # 10: letter (M4-4)
        JMP c11                    # 11: grab (M4-5)
-       DONE                       # 12: no program
+       JMP c12                    # 12: FILL (G3)
        DONE                       # 13: no program
        DONE                       # 14: no program
        DONE                       # 15: no program
@@ -1812,6 +1812,46 @@ cq82:   MOV T, CONST WIDTH
        DONE
 .end
 
+# ---- FILL's routines in the room of page 2 (G3; the loops that branch are whole in one page) --------------------------------------------------------------------------------------
+# the maps lie at video $70000 (as in core/scld2.js): W, then P; a map row is the width in dots / 4 half-bytes. fwa: WP := the W row of row FV; uses TA
+.reg FY 0
+.reg LMIN 1
+.reg LMAX 2
+.reg TOPR 3
+.reg NMIN 4
+.reg NMAX 5
+.reg BOTR 6
+.reg WP 7
+.reg CELL 8
+.reg HB 9
+.reg CB 10
+.reg TA 11
+.reg FV 12
+.reg POFF 13
+.reg UM 14
+.reg NR 15
+.routine r_fwa
+fwa:   MOV WP, FV<<3
+       MOV WP, WP<<3
+       BF COLS64, fwa1
+       ADD WP, WP
+fwa1:  MOV TA, IMM 14
+       MOV TA, F.SHL8(TA)
+       MOV TA, F.SHL8(TA)                   # $E0000 half-bytes: video $70000
+       ADD WP, TA ; RET
+.end
+# row FV was marked: the range of this sweep grows to it, and it is in the next sweep's range
+.routine r_fmark
+fmark: CMP FV, NMIN
+       MOVC.N NMIN, FV
+       CMP NMAX, FV
+       MOVC.N NMAX, FV
+       CMP FV, TOPR
+       MOVC.N TOPR, FV
+       CMP BOTR, FV
+       MOVC.N BOTR, FV ; RET
+.end
+
 # ==== page 3 (words 1,536 to 2,047): the drawing commands of version 3 ===========================================================================================================
 .org 1536
 # ---- the colour rule for lines, points and CIRCLE (JS recolour), called by ptb on a cache miss: the record of the cell CC is loaded. A cell whose record is not (ink, paper, flags of the
@@ -1913,21 +1953,7 @@ bxo:   MOV TA, BYTE[P15]
        DONE
 bxok:  NOP ; STAT 0
        CALL pbases
-       BT BASIC, bxb
-       MOV TA, BYTE[W8]
-       JMP bxf
-bxb:   MOV TA, BYTE[P31]
-bxf:   AND TA, IMM 12 ; LDPFL               # bright and flash of the clear colours, for the whole command
-       BT BASIC, bxc
-       MOV BXT, BYTE[W6]
-       MOV BXU, BYTE[W7]
-       JMP bxd
-bxc:   MOV BXT, BYTE[P29]
-       MOV BXU, BYTE[P30]
-bxd:   MOV BXT, F.SHADE(BXT)
-       MOV BXU, F.SHADE(BXU)
-       MOV TA, F.SHL8(BXU)
-       ADD TA, BXT ; LDREC                  # FREC = the wanted record
+       CALL bwant
        MOV TA, BYTE[P15]
        AND TA, IMM 16
        BT NZ, outl
@@ -1974,6 +2000,26 @@ outl:  CALL bxy
        ADD Y0, IMM 1
        CALL bc
 outx:  DONE
+.end
+
+# the wanted record of command 4 and FILL (JS clearInks): PFL = bright and flash of the clear colours, FREC = {them, shaded paper, shaded ink}; uses TA, r14, r15
+.routine r_bwant
+bwant: BT BASIC, bwb
+       MOV TA, BYTE[W8]
+       JMP bwf
+bwb:   MOV TA, BYTE[P31]
+bwf:   AND TA, IMM 12 ; LDPFL
+       BT BASIC, bwc
+       MOV UM, BYTE[W6]
+       MOV NR, BYTE[W7]
+       JMP bwd
+bwc:   MOV UM, BYTE[P29]
+       MOV NR, BYTE[P30]
+bwd:   MOV UM, F.SHADE(UM)
+       MOV NR, F.SHADE(NR)
+       MOV TA, F.SHL8(NR)
+       ADD TA, UM ; LDREC
+       NOP ; RET
 .end
 
 # X0 = x, X1 = w, Y0 = y, Y1 = h
@@ -2160,4 +2206,385 @@ brn:   ADD TA, CONST LB2
        RWRF CELL
        RRD CELL
        NOP ; RET
+.end
+
+# ---- FILL, command 12 (JS fillPicture; G3) ----------------------------------------------------------------------------------------------------------------------------------------
+# Look: a row's dots that may be filled into W (a byte a cell, gathered by GWB from the word unit's row bits), zeros into P. A row is looked at before a dot first comes to it; the looked rows are
+# one range, LMIN to LMAX. Spread: a row with a reached dot not yet spread (W and P both set) has its neighbour rows looked at, then word by word the reached dots grow inside W (GROW), left to
+# right, and again the other way while a dot came to a word's far end. Sweeps go down and up over the rows marked, until one marks nothing. Paint: cell rows from the top. No slots are charged.
+.flag FDN 1
+.flag FNZ 2
+.flag FE 3
+.flag FAGAIN 4
+.flag FR2L 5
+.flag FFR 6
+.routine r_fill12
+c12:   MOV FY, IMM 0
+       MOV LMIN, IMM 0
+       CALL pbases                          # the whole drawn picture (L = TP = 0): HB, CB
+       CALL bwant
+       MOV FY, BYTE[P2]
+       ADD FY, BYTE[PH3]
+       MOV NMIN, BYTE[P0]
+       ADD NMIN, BYTE[PH1]
+       CMP NMIN, IMM 0
+       BT N, fdone
+       CMP FY, IMM 0
+       BT N, fdone
+       CMP NMIN, CONST WIDTH
+       BT NN, fdone
+       CMP FY, CONST HEIGHT
+       BT NN, fdone
+       MOV CELL, F.CROW(FY)
+       ADD CELL, NMIN>>3
+       ADD CELL, CB
+       COVQ CELL
+       BT COV, fdone                        # the seed in a covered cell: nothing
+       RRD CELL
+       MOV UM, F.ROWHA(FY)
+       ADD UM, NMIN<<c
+       ADD UM, HB
+       RD UM
+       NOP ; MCLR                           # (waits for the seed's word)
+       NOP ; LDPATP
+       MOV TA, BYTE[P15]
+       AND TA, IMM 32
+       BT NZ, frb
+       CMP UM, UM
+       BT KEYHIT, fak                       # rule A: the seed is its cell's paper (not set): the look's bits are inverted
+       NOP ; FSET 0
+       JMP fst
+fak:   NOP ; FSET 2
+       JMP fst
+frb:   NOP ; LDPATO UM                      # rule B: compare with the seed's colour, keep the dots that are equal
+       NOP ; FSET 3
+fst:   MOV LMIN, FY
+       MOV LMAX, FY
+       MOV TOPR, FY
+       MOV BOTR, FY
+       MOV POFF, IMM 48                     # from W to P: height x width / 4 half-bytes
+       BF COLS64, fp1a
+       ADD POFF, POFF
+fp1a:  BF TALL, fp2a
+       ADD POFF, POFF
+fp2a:  MOV POFF, F.SHL8(POFF)
+       MOV FV, FY
+       CALL fwa
+       CALL flook
+       CALL fwa
+       MOV TA, NMIN>>3
+       MOV TA, F.SHR2(TA)
+       ADD WP, TA<<3
+       MOV TA, WP
+       ADD TA, POFF
+       RD TA
+       RD WP
+       NOP ; GSEED NMIN
+       NOP ; WSEL 2
+       WRL TA                               # the seed's dot in P
+       MOV NMIN, IMM 511
+       MOV NMAX, IMM -1
+       MOV TA, IMM -1
+       NOP ; LDFL FDN
+fsw:   MOV FY, TOPR
+       BT FDN, frow
+       MOV FY, BOTR
+frow:  BT STOPQ, fstop
+       CALL fspread
+       BF FDN, fup
+       ADD FY, IMM 1
+       CMP BOTR, FY
+       BT NN, frow
+       JMP fswe
+fup:   SUB FY, IMM 1
+       CMP FY, TOPR
+       BT NN, frow
+fswe:  CMP NMAX, IMM 0
+       BT N, fpaint                         # the sweep marked no row
+       MOV TOPR, NMIN
+       MOV BOTR, NMAX
+       MOV NMIN, IMM 511
+       MOV NMAX, IMM -1
+       MOV TA, IMM 0
+       BT FDN, ftu
+       MOV TA, IMM -1
+ftu:   NOP ; LDFL FDN
+       JMP fsw
+# paint: NMAX is the cell row's first pixel row, NMIN the cell's first pixel column, WP the P byte of its top row
+fpaint: NOP ; WSEL 0                       # paint writes the word unit's own words,
+       NOP ; FSET 0                         # compared with the record's paper
+       MOV NMAX, LMIN>>3
+       MOV NMAX, NMAX<<3
+       MOV NMIN, IMM 0
+fpc:   BT STOPQ, fstop
+       MOV FV, NMAX
+       CALL fwa
+       ADD WP, POFF
+       MOV TA, NMIN>>3
+       ADD WP, TA
+       ADD WP, TA
+       NOP ; MCLR
+       MOV NR, IMM 8
+       MOV UM, WP
+fm1:   CMP FV, LMIN
+       BT N, fmz
+       CMP LMAX, FV
+       BT N, fmz
+       RD UM
+       NOP ; MACC UM
+       JMP fm2
+fmz:   NOP ; MACCZ
+fm2:   ADD UM, IMM 64
+       BF COLS64, fm3
+       ADD UM, IMM 64
+fm3:   ADD FV, IMM 1
+       SUB NR, IMM 1
+       BT NZ, fm1
+       NOP ; LDFL FE, ANY
+       BF FE, fcn
+       NOP ; LDFL FFR, ALL
+       MOV CELL, F.CROW(NMAX)
+       ADD CELL, NMIN>>3
+       ADD CELL, CB
+       MOV TA, BYTE[P15]
+       AND TA, IMM 2
+       BT Z, fnr
+       RRD CELL
+       NOP
+       NOP
+       NOP ; LDFL SAME, EQ
+       BT SAME, fnr
+       CALL brec
+fnr:   BT BASIC, fib
+       MOV UM, BYTE[W6]
+       MOV NR, BYTE[W7]
+       JMP fic
+fib:   MOV UM, BYTE[P29]
+       MOV NR, BYTE[P30]
+fic:   MOV TA, BYTE[P15]
+       AND TA, IMM 1
+       MOVC.NZ UM, NR
+       MOV UM, F.SHADE(UM)
+       MOV NR, IMM 2
+       MOV NR, F.SHL8(NR)
+       ADD NR, UM
+       NOP ; LDLC NR, UM                    # the colour; a mask bit 0 keeps the dot
+       MOV FV, NMAX
+       MOV NR, IMM 8
+       MOV UM, WP
+       MOV TA, F.ROWHA(NMAX)
+       ADD TA, NMIN<<c
+       ADD TA, HB
+fy1:   CMP FV, LMIN
+       BT N, fyn
+       CMP LMAX, FV
+       BT N, fyn
+       RD UM
+       NOP ; LDPATB UM
+       RD TA
+       WRL TA
+       BF C256, fyn
+       ADD TA, IMM 8
+       RD TA
+       WRL TA
+       SUB TA, IMM 8
+fyn:   ADD TA, CONST LB2
+       ADD UM, IMM 64
+       BF COLS64, fy3
+       ADD UM, IMM 64
+fy3:   ADD FV, IMM 1
+       SUB NR, IMM 1
+       BT NZ, fy1
+       MOV TA, BYTE[P15]
+       AND TA, IMM 2
+       BT NZ, fwr                           # with the rule the record is the command's
+       BF FFR, fcn                          # without it, only a cell painted whole
+fwr:   RWRF CELL
+fcn:   ADD NMIN, IMM 8
+       CMP NMIN, CONST WIDTH
+       BT N, fpc
+       MOV NMIN, IMM 0
+       ADD NMAX, IMM 8
+       CMP LMAX, NMAX
+       BT NN, fpc
+fdone: MOV TA, IMM 1
+       JMP fans
+fstop: MOV TA, IMM 2
+fans:  NOP ; ANSB TA, 0
+       DONE
+.end
+
+# ==== page 4 (words 2,048 to 2,559) =============================================================================================================================================
+.org 2048
+# spread row FY: nothing unless a word of it holds a reached dot not yet spread
+.routine r_fspread
+fspread: MOV FV, FY
+       CALL fwa
+       NOP ; FDIR 0
+fps:   MOV TA, WP
+       ADD TA, POFF
+       RD TA
+       RD WP
+       NOP ; GROW
+       NOP ; LDFL FNZ, NZ
+       BT FNZ, fpf
+       ADD WP, IMM 8
+       MOV TA, IMM 63
+       BF COLS64, fpm
+       MOV TA, IMM 127
+fpm:   AND TA, WP
+       BF Z, fps
+       NOP ; RET
+fpf:   MOV FV, FY                           # the rows above and below are looked at before a dot goes to them
+       SUB FV, IMM 1
+       BT N, fhi
+       CMP FV, LMIN
+       BT NN, fhi
+       CALL fwa
+       CALL flook
+       MOV LMIN, FV
+fhi:   MOV FV, FY
+       ADD FV, IMM 1
+       CMP FV, CONST HEIGHT
+       BT NN, fgo
+       CMP LMAX, FV
+       BT NN, fgo
+       CALL fwa
+       CALL flook
+       MOV LMAX, FV
+fgo:   MOV FV, FY
+       CALL fwa
+       MOV TA, IMM 0
+       NOP ; LDFL FR2L
+       NOP ; LDFL FAGAIN
+       NOP ; FDIR 0
+fwd:   MOV TA, WP
+       ADD TA, POFF
+       RD TA
+       RD WP
+       NOP ; GROW
+       NOP ; WSEL 1
+       WRL WP
+       NOP ; WSEL 2
+       WRL TA
+       NOP ; CARRY
+       NOP ; LDFL FNZ, NZ
+       BF FNZ, fwnext
+       BT FR2L, fer
+       NOP ; LDFL FE, EDGEL
+       JMP fec
+fer:   NOP ; LDFL FE, EDGER
+fec:   BF FE, fup1                          # a dot at the end the pass came from: the word there may gain: one more pass the other way
+       MOV TA, IMM -1
+       NOP ; LDFL FAGAIN
+fup1:  CMP FY, IMM 0
+       BT Z, fdn1
+       MOV UM, WP
+       SUB UM, IMM 64
+       BF COLS64, fu2
+       SUB UM, IMM 64
+fu2:   MOV NR, UM
+       ADD NR, POFF
+       RD NR
+       RD UM
+       NOP ; LDFL FE, FRESH
+       NOP ; WSEL 2
+       WRL NR
+       BF FE, fdn1
+       MOV FV, FY
+       SUB FV, IMM 1
+       CALL fmark
+fdn1:  MOV TA, FY
+       ADD TA, IMM 1
+       CMP TA, CONST HEIGHT
+       BT NN, fwnext
+       MOV UM, WP
+       ADD UM, IMM 64
+       BF COLS64, fd2
+       ADD UM, IMM 64
+fd2:   MOV NR, UM
+       ADD NR, POFF
+       RD NR
+       RD UM
+       NOP ; LDFL FE, FRESH
+       NOP ; WSEL 2
+       WRL NR
+       BF FE, fwnext
+       MOV FV, FY
+       ADD FV, IMM 1
+       CALL fmark
+fwnext: MOV TA, IMM 63
+       BF COLS64, fwm
+       MOV TA, IMM 127
+fwm:   BT FR2L, fback
+       ADD WP, IMM 8
+       AND TA, WP
+       BF Z, fwd
+       SUB WP, IMM 8
+       BF FAGAIN, fsret
+       MOV TA, IMM -1
+       NOP ; LDFL FR2L
+       MOV TA, IMM 0
+       NOP ; LDFL FAGAIN
+       NOP ; FDIR 1
+       JMP fwd
+fback: AND TA, WP
+       BT Z, fbend
+       SUB WP, IMM 8
+       JMP fwd
+fbend: BF FAGAIN, fsret
+       MOV TA, IMM 0
+       NOP ; LDFL FR2L
+       NOP ; LDFL FAGAIN
+       NOP ; FDIR 0
+       JMP fwd
+fsret: NOP ; RET
+.end
+
+# look at row FV (WP = its W row): for each cell, its 8 dots' "may be filled" bits into W, four cells a word, and a word of zeros into P; a covered cell is a wall. r14: the picture, r15: 0
+.routine r_flook
+flook: MOV UM, F.ROWHA(FV)
+       ADD UM, HB
+       MOV CELL, F.CROW(FV)
+       ADD CELL, CB
+       MOV NR, IMM 0
+       NOP ; WSEL 3
+fl1:   COVQ CELL
+       BT COV, flc
+       RRD CELL
+       NOP
+       RD UM ; ADD UM, IMM 8
+       BF C256, fl2
+       RD UM ; ADD UM, IMM 8
+fl2:   MOV TA, CELL
+       AND TA, IMM 3
+       CMP TA, IMM 3
+       BF Z, fl4
+       NOP ; GWB WP, 5
+       JMP flw
+fl4:   NOP ; GWB WP, 4
+       JMP flnx
+flc:   ADD UM, IMM 8
+       BF C256, flc1
+       ADD UM, IMM 8
+flc1:  MOV TA, CELL
+       AND TA, IMM 3
+       CMP TA, IMM 3
+       BF Z, flc2
+       NOP ; GWB WP, 3, NR
+       JMP flw
+flc2:  NOP ; GWB WP, 2, NR
+       JMP flnx
+flw:   MOV TA, WP
+       ADD TA, POFF
+       WRL TA
+       ADD WP, IMM 8
+       MOV TA, IMM 63
+       BF COLS64, flm
+       MOV TA, IMM 127
+flm:   AND TA, WP
+       BT Z, flend
+flnx:  ADD CELL, IMM 1
+       JMP fl1
+flend: NOP ; RET
 .end

@@ -5,7 +5,7 @@
 // (the display's records are cleared outside). `r_hold` is high while the record RAM's clear runs: the front waits commands and $55 as for its own window sweep. The debug group (busy, run, start, slot_v) is
 // for the bench's protocol checks and the tally; the machine leaves it unconnected.
 // FPGA: see scld2_front and scld2_mc; this module is wiring only (its own cells are expected to be about 0).
-module scld2_engine #(parameter [31:0] VALID = 32'h00070DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
+module scld2_engine #(parameter [31:0] VALID = 32'h00071DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   // CPU registers
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata, input bank_in,
@@ -24,14 +24,15 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00070DFE, parameter UCODE = "
   // debug
   output busy, output run, output start, output [9:0] slot_v,
   // R2: question $83, answered by scld2_spr (scld2_front)
-  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d
+  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d,
+  output filling                                        // G3: FILL runs
 );
-  wire go, romset, clr_pace;
+  wire go, romset, clr_pace, stopq;
   wire [4:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
   wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx, w_widx; wire [7:0] w_q, w_wd; wire w_we;
   wire ans_clr, ans_we; wire ans_bwe, st_full, st_refused, st_act; wire [3:0] ans_bidx; wire [7:0] ans_bd;
   scld2_front #(.VALID(VALID)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
-    .bank_in(bank_in), .flip_pending(flip_pending), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .set_o(set_o), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt),
+    .bank_in(bank_in), .flip_pending(flip_pending), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .set_o(set_o), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt), .stopq(stopq), .filling(filling),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit),
     .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
@@ -40,5 +41,5 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00070DFE, parameter UCODE = "
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .clr_pace(clr_pace),
     .busy(busy), .run(run), .slot_v(slot_v),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov));
+    .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .c_addr(c_addr), .c_q(c_q), .any_cov(any_cov), .stopq(stopq));
 endmodule

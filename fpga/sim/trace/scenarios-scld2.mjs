@@ -443,6 +443,36 @@ function flipProgram() {
   L.w(VID.mode, 2); L.delay(60); L.r(VID.command);                // a mode write clears it
   return L.t;
 }
+// G (tests/fpga-scld2g.mjs draw): the drawing commands from the Z80: boxes with every operation, lines and points under the colour rule, FILL by both rules, a FILL stopped at once (nothing painted,
+// answer 2), a $46 write and a parameter write while a FILL runs (both wait), then on the whole picture. Each step's picture is compared.
+function drawProgram(mode) {
+  const L = list(), s = r1Steps(L), b = builder();
+  const lo = (v) => v & 255, hi = (v) => (v >> 8) & 255, two = (v) => [lo(v), hi(v)];
+  const W = mode >= 3 ? 512 : 256, H = mode >= 5 ? 384 : 192;
+  const run = () => { L.items(b.items.splice(0)); L.wait(); };
+  const colours = (ink, paper, flags = 0) => b.winBytes(0, 6, [ink, paper, flags]);
+  const box = (x, y, w, h, p15) => { b.params(0, [...two(x), ...two(y), ...two(w), ...two(h)]); b.params(15, [p15]); b.command(4, {}); };
+  const line = (x, y, x1, y1, p15) => { b.params(0, [...two(x), ...two(y)]); b.params(8, [...two(x1), ...two(y1), 0, 0, 0, p15]); b.command(7, {}); };
+  const point = (x, y, p15) => { b.params(0, [...two(x), ...two(y)]); b.params(15, [p15]); b.command(8, {}); };
+  const fill = (x, y, p15) => { b.params(0, [...two(x), ...two(y)]); b.params(15, [p15]); b.command(12, {}); };
+  const answer = () => { L.w(0x56, 0); L.r(0x57); L.r(0x56); L.drop(VID.command); };
+  b.setMode(mode); b.selWin(0); colours(1, 7); b.command(1, {}); run();
+  b.winBytes(2, 0, [6, 5, 6, 4, 0, 0, 2, 5, 0]); b.selWin(0); run();
+  colours(2, 6, 4); box(20, 12, 90, 50, 16); box(130, 9, 61, 43, 18); box(40, 80, 80, 60, 2); run();
+  colours(5, 1); box(60, 30, 120, 70, 4); box(100, 100, 64, 40, 8); box(33, 90, 50, 30, 6); box(3, 3, 8, 8, 12); run(); s.step(1);
+  for (let i = 0; i < 12; i++) { colours(i & 7, (i + 3) & 7, i & 4); line(10 + 17 * i, 5, W - 20 - 13 * i, H - 9, 2); point(7 * i, H - 4, 2); }   /* no FLASH: its phase follows the frame count, which FILL's longer time on the board shifts */
+  run(); s.step(1);
+  // FILL: rule A with the colour rule, rule B, paint in paper; the answers
+  colours(4, 7); fill(2, 2, 2); run(); answer(); s.step(1);
+  colours(3, 5); fill(75, 30, 32); run(); answer(); s.step(1);
+  colours(0, 2); fill(W - 3, H - 2, 3); run(); answer(); fill(-1, 4, 0); run(); answer(); s.step(1);
+  // stopped at once: nothing painted
+  colours(6, 1); b.command(1, {}); run(); fill(W >> 1, H >> 1, 2); L.items(b.items.splice(0), { noWait: true }); L.w(VID.command, 0); L.wait(); answer(); s.step(1);
+  // a $46 write and a parameter write while a FILL runs
+  colours(2, 5); fill(5, 5, 2); L.items(b.items.splice(0), { noWait: true }); L.w(0x46, 1); L.r(0x46); L.drop(VID.command); L.wait(); answer();
+  colours(1, 4); fill(9, 9, 3); L.items(b.items.splice(0), { noWait: true }); L.w(VID.pindex, 3); L.drop(VID.command); L.wait(); answer(); L.w(0x46, 0); s.step(1);
+  return L.t;
+}
 // flash: records with FLASH on some cells, both phases, 16 and 256 colours, with an offset, on both pictures
 function flashProgram() {
   const L = list(), s = r1Steps(L);
@@ -680,7 +710,7 @@ export const SC4_PROGRAMS = {
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
-  'g-flip': flipProgram,
+  'g-flip': flipProgram, 'g-draw-2': () => drawProgram(2), 'g-draw-4': () => drawProgram(4),
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),

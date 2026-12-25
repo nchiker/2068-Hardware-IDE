@@ -113,6 +113,7 @@ int main(int argc, char** argv) {
   // excused RTL hold may be longer than the reference's, never shorter, and a $52 read may show busy where the reference does not, never the reverse.
   // A hold on a register that never waits is always a failure.
   bool dropReq = false; long long drift = 0; bool jsIdle = false, stopRun = false, presRun = false;
+  bool fillX = false;     // G3: command 12 (FILL) does not take the lab's time (no slots): its P, tally and the holds and busy bit until the next command are not compared
   std::map<std::string, int> lateBy;
   // statistics: by command number and mode: clocks (R) and slots
   struct St { long n = 0, late = 0; double clocks = 0, slots = 0, ports = 0; double maxratio = 0; }; std::map<int, St> st;
@@ -177,7 +178,7 @@ int main(int argc, char** argv) {
         if (ca.kline >= 0) { const auto& e = khash[ca.kline]; for (size_t j = 0; j < e.size() && j < hv.size(); j++) if (e[j] != hv[j]) {
           std::string d = describe(cur.mode, j); const char* kind = d.rfind("picture", 0) == 0 ? "picture" : d.rfind("records", 0) == 0 ? "record" : d.rfind("window", 0) == 0 ? "window" : "memory";
           fail(kind, d, cmdIndex, (int)j); goto done; } }
-        if ((int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
+        if (cur.cmd != 12 && (int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
         if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d first=%lld\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late, cur.first);
         if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; s.ports += cur.ports; if (late) s.late++;
         if ((double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally; }
@@ -198,7 +199,7 @@ int main(int argc, char** argv) {
       if (stRead) { d14n++; const uint64_t since = now - cur.c0; if (since > d14max) d14max = since; if (since > 64) { fail("hold", "a $52 read waited " + std::to_string(since) + " clocks after the command 3 write (the bound is 64)", cmdIndex, 0); break; } }
       if (hold > 0 && !canWait && !stRead) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks: it never waits", cmdIndex, 0); break; }
       const bool lateX = cur.on && cur.cls == 'c' && now >= cur.c0 + (uint64_t)std::max(cur.P, 1) && (top->dbg_run || (cur.rdone && cur.late && present < cur.c0 + cur.R));
-      const bool stopX = stopRun && presRun, modeX = a.op == 'W' && a.reg == 0x41 && presRun, driftX = drift != 0 && !jsIdle;
+      const bool stopX = stopRun && presRun, modeX = a.op == 'W' && a.reg == 0x41 && presRun, driftX = (drift != 0 && !jsIdle) || fillX;
       const bool excuse = lateX || stopX || modeX || driftX || stRead;
       const char* why = stRead ? "status wait (D14)" : driftX ? "drift" : modeX ? "mode during run" : stopX ? "stop during run" : "late";
       if (hold != (uint64_t)a.hold) {
@@ -227,9 +228,9 @@ int main(int argc, char** argv) {
       if (a.op == 'W' && a.reg == 0x52) {
         if (a.val == 0) { jsIdle = true; if (top->dbg_run) { stopRun = true; lateBy["stop during run"]++; } else { drift = 0; stopRun = false; } }
         else {
-          cmdIndex++; drift = 0; jsIdle = false; stopRun = false;
+          cmdIndex++; drift = 0; jsIdle = false; stopRun = false; fillX = a.val == 12;
           st3ok = a.val == 3 || a.val == 4 /* command 4 (G2): its program says first whether operation 3 refuses it */; cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
-          if (a.cls == 'r') cur.pdone = true;
+          if (a.cls == 'r' || a.val == 12) cur.pdone = true;
         }
       }
       prevPerf = now; active = false; ai++; dropReq = true;

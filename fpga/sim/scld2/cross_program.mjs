@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { assemble, ROM_A } from '../../ucasm.mjs';
 
-const CROSS_AT = 2030;     // near the end of array B (2,048 words since G1), past every routine
+const CROSS_AT = 2530;     // near the end of array B's last block (2,560 words since G3), past every routine
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url)), ROUTINE = 'r_pbases';
 const src = readFileSync(ROOT + 'fpga/rtl/scld2/scld2_mc.uc', 'utf8').split('\n');
 const a = src.findIndex((l) => l.startsWith('.routine ' + ROUTINE)), e = src.findIndex((l, i) => i > a && l.trim() === '.end');

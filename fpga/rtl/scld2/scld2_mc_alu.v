@@ -6,7 +6,7 @@
 module scld2_mc_alu (
   input clk,
   input [2:0] op, input [3:0] d, input [3:0] rb, input [2:0] bm, input [9:0] k,
-  input cmpl, input movc_ok, input ldfl, input rec_eq,
+  input cmpl, input movc_ok, input ldfl, input rec_eq, input [7:0] fflags,
   input [7:0] p_q, input [7:0] w_q,
   input [2:0] mode, input [4:0] vl, input [4:0] vt, input bright,
   output [19:0] ra, output [15:0] rbv16, output [19:0] res, output z_q, output n_q, output [7:0] fl
@@ -84,7 +84,7 @@ module scld2_mc_alu (
   reg z, n; reg [7:0] flr;
   always @(posedge clk) begin
     if (cmpl & fwe) begin z <= (r == 20'd0); n <= r[19]; end
-    if (ldfl & (d != 4'd15)) flr[d[2:0]] <= d[3] ? rec_eq : n;      // d[3]: the record compare; d = 15 is CNTOFF (scld2_mc_mem)
+    if (ldfl & (d != 4'd15)) flr[d[2:0]] <= d[3] ? ((k[2:0] == 3'd0) ? rec_eq : fflags[k[2:0]]) : n;      // d[3]: the record compare; d = 15 is CNTOFF (scld2_mc_mem)
   end
   assign z_q = z; assign n_q = n; assign fl = flr;
 endmodule

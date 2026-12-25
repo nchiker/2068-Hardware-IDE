@@ -17,6 +17,8 @@ module scld2_mc_word (
   input [7:0] p_q, input [19:0] ra, input [15:0] rbv16,
   input [31:0] sw1, input [17:0] rec, input [7:0] oldp,
   input [3:0] d_be, input [31:0] d_wdata, input fl7,
+  input hold,                              // G3: the microinstruction waits (fill): nothing is shifted
+  input [1:0] wsel, input [31:0] fword, input cmpsel, input finv,      // G3: FILL (scld2_mc_fill)
   output [3:0] m_be, output [31:0] m_wdata,
   output ans_bwe, output [3:0] ans_bidx, output [7:0] ans_bd,
   output keyhit
@@ -25,7 +27,7 @@ module scld2_mc_word (
   wire is_ldpat = (act == 5'd26), is_ldlc = (act == 5'd27), is_wrl = (act == 5'd28), is_ansb = (act == 5'd29), is_gwb = (act == 5'd30);
   // ---- the word compare: EQ of each pixel of SW1 against the cell's paper (CS S4, F-128 (6): eight nibble compares serve both modes; a 256-colour pixel's EQ is the AND of its two nibbles, whose high nibble is
   // compared with the paper's high half, every other nibble with its low half)
-  wire [7:0] papr = rec[15:8];
+  wire [7:0] papr = cmpsel ? pat : rec[15:8];                  // G3: FILL's rule B compares with the seed's colour, loaded into PAT
   wire [3:0] eq8; wire [7:0] eq4;
   genvar i;
   generate
@@ -67,16 +69,20 @@ module scld2_mc_word (
       end
     end
   end
+  // LDPAT's source (G1-G3): 0 the parameter byte (the letter's), K[6] RF[d] (LDPATR), K[7] the pixel of RF[d]'s lane (LDPATO), K[7:6] = 3 the cached record's paper (LDPATP), K[8] the byte of
+  // RF[d]'s lane in SW1 as it is (LDPATB: FILL's mask)
+  wire [31:0] sbyte = sw1 >> {ra[2:1], 3'd0};
+  wire [7:0] psrc = k[8] ? sbyte[7:0] : (k[7:6] == 2'd3) ? rec[15:8] : k[7] ? oldp : k[6] ? ra[7:0] : p_q;
   // ---- the write choice
   wire gwr = is_gwb & k[0];
 `ifdef PLANT_GRAB16
   wire [31:0] sw1s = sw1 >> {ra[2:1], 3'd0};
   wire [7:0] oldq = c256 ? oldp : {4'd0, ra[0] ? sw1s[7:4] : sw1s[3:0]};      // bench-only fault: the unpack takes the low half for the left pixel
-  wire [7:0] gsrc = k[1] ? rbv16[7:0] : oldq;
+  wire [7:0] gsrc = k[2] ? (rowb ^ {8{finv}}) : k[1] ? rbv16[7:0] : oldq;
 `else
-  wire [7:0] gsrc = k[1] ? rbv16[7:0] : oldp;
+  wire [7:0] gsrc = k[2] ? (rowb ^ {8{finv}}) : k[1] ? rbv16[7:0] : oldp;      // K[2] (G3): FILL's look, a cell's row of bits
 `endif
-  assign m_wdata = is_wrl ? lw : gwr ? {gsrc, gw[31:8]} : d_wdata;
+  assign m_wdata = is_wrl ? ((wsel == 2'd0) ? lw : fword) : gwr ? {gsrc, gw[31:8]} : d_wdata;
   assign m_be = (is_wrl | gwr) ? 4'hF : d_be;
   // ---- the answer byte
   reg [7:0] src;
@@ -95,7 +101,8 @@ module scld2_mc_word (
 
     endcase
   end
-  assign ans_bwe = is_ansb; assign ans_bidx = k[3:0]; assign ans_bd = src;
+  assign ans_bwe = is_ansb & ~k[8];                      // K[8]: FILL's operations
+  assign ans_bidx = k[3:0]; assign ans_bd = src;
   // ---- the conditions
 `ifdef PLANT_KEY
   assign keyhit = (oldp[3:0] == pat[3:0]);                      // bench-only fault: the key compare uses 4 bits in 256 colours
@@ -107,9 +114,9 @@ module scld2_mc_word (
   always @(posedge clk) begin
     rv_d <= m_rvalid;
 `ifdef PLANT_LINV
-    if (is_ldpat) begin pat <= k[6] ? ra[7:0] : p_q; cnt <= 2'd0; end            // bench-only fault: the inverse flag is ignored
+    if (is_ldpat) begin pat <= psrc; cnt <= 2'd0; end            // bench-only fault: the inverse flag is ignored
 `else
-    if (is_ldpat) begin pat <= k[6] ? ra[7:0] : p_q ^ {8{linv}}; cnt <= 2'd0; end          // K[6] (LDPATR): the pattern from RF[d], as it is
+    if (is_ldpat) begin pat <= psrc ^ {8{linv & (k[8:6] == 3'd0)}}; cnt <= 2'd0; end
 `endif
     else if (is_wrl & mcmpl) cnt <= cnt + 2'd1;
     if (is_ldlc) begin link <= k[0] ? rec[7:0] : ra[7:0]; lpap <= k[1] ? rec[15:8] : rbv16[7:0];      // K[1:0] (LDLCR): ink, paper from the cached record
@@ -119,6 +126,6 @@ module scld2_mc_word (
 `else
     if (rv_d) begin rowb <= c256 ? {rowb[3:0], nrow256} : nrow16; end
 `endif
-    if (is_gwb & (k[0] ? mcmpl : 1'b1)) gw <= {gsrc, gw[31:8]};
+    if (is_gwb & (k[0] ? mcmpl : ~hold)) gw <= {gsrc, gw[31:8]};
   end
 endmodule

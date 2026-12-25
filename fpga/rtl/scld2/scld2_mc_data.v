@@ -15,6 +15,7 @@ module scld2_mc_data (
   input [17:0] r_q,
   output [3:0] m_be, output [31:0] m_wdata, output [3:0] wslots, output rf_needed,
   output over, output bright, output cv_q, output dirty_q,
+  output [31:0] sw0_o,                       // G3: the older of the two read words (FILL)
   output rec_eq,                             // the cached record equals FREC (LDFL EQ: the colour rule)
   output [31:0] sw1_o, output [17:0] rec_o, output [7:0] oldp_o, output keepb_o, output keepf_o,   // keepb_o/keepf_o: the merged BRIGHT and FLASH (conditions 27, 28; F-130)
           // for scld2_mc_word (M4-3): the newest word read, the cached cell's record, the pixel of RF[d]'s lane in it
@@ -79,7 +80,7 @@ module scld2_mc_data (
   assign r_re = (act == 5'd9);
   assign r_we = (act == 5'd10) | (act == 5'd11);
   assign r_d = (act == 5'd10) ? frec : rec;
-  assign cv_q = cv; assign dirty_q = dirty;
+  assign cv_q = cv; assign dirty_q = dirty; assign sw0_o = sw0;
 `ifdef PLANT_RECEQ
   assign rec_eq = 1'b1;                       // planted fault (bench only): the colour rule never recolours
 `else

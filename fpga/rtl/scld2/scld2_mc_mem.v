@@ -9,6 +9,7 @@ module scld2_mc_mem (
   input clk, input rst,
   input [4:0] act, input k0, input cntoff, input n, input done_ui, input [19:0] ra, input [15:0] res, input fl0,
   input rf_needed, input [3:0] wslots, input over,
+  input hold, output outst_o,            // G3: a FILL act waits (hold: no request yet)
   input m_ack, input m_rvalid, input m_idle,     // m_idle: no posted write still waits on the way to the memory (W1 review 1)
   output m_req, output m_we, output [16:0] m_addr,
   output stall, output mcmpl,
@@ -18,7 +19,8 @@ module scld2_mc_mem (
   reg [15:0] cnt; reg ff, outst; reg [1:0] phase;
   reg nocnt;           // LDFL CNTOFF (d = 15): while set, writes and record accesses do not count CNT down (a recolour inside a line); N gives the value, LDCNT clears it
   wire isrd = (act >= 5'd1) & (act <= 5'd4), wext = (act == 5'd28) | ((act == 5'd30) & k0), isw = ((act >= 5'd5) & (act <= 5'd8)) | wext, memact = isrd | isw;
-  assign m_req = memact & ~outst;
+  assign m_req = memact & ~outst & ~hold;
+  assign outst_o = outst;
   assign m_we = isw & ((phase == 2'd2) | ~rf_needed);
   assign m_addr = ra[19:3];
   wire ack = m_req & m_ack;
