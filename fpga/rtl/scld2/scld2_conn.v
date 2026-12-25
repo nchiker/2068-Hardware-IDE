@@ -5,7 +5,7 @@
 // SDRAM side: the engine's requests (m_*) go through scld2_ebuf (step EB, fpga/ENGINE_MEMORY_BRIEF.md), which moves lines of 4 words as jobs (ej_t, ej_we, ej_h, ej_line; its words cross on clk_sd). The display's word requests (d_*) go straight out (the caller takes them with d_ack and answers on d_rvalid/d_rdata); slot_want
 // is high while a display word is pending (F-154: the engine never raises it; refresh and tape are the memory side's).
 // FPGA: c_rdata 8, c_wait 1, the 2:1 choices of ack, wait and data, and the buffer (see scld2_ebuf.v).
-module scld2_conn #(parameter [31:0] VALID = 32'h00071DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
+module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   // CPU registers ($2F's pair, as ts_gw gives them)
   input c_req, input c_we, input [5:0] c_reg, input [7:0] c_wdata, input bank_in,

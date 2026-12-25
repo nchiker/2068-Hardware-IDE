@@ -252,7 +252,7 @@ if (part === 'ucasm') {
   const bad = [
     ['K-BRANCH', 'MOV A, 5 ; JMP T'], ['K-BRANCH', 'MOV A, BYTE[P3] ; BT Z, T'], ['K-BRANCH', 'MOV A, 5 ; JMPD T'], ['MOVC-JMP', 'MOVC.N A, B ; JMP T'], ['MOVC-JMP', 'MOVC.N A, B ; CALL T'], ['MOVC-JMP', 'MOVC.N A, B ; JMPD T'],
     ['PAGE', 'BT Z, T600'], ['PAGE', 'BF NZ, T600'], ['PAGE', '!.org 5\nL5: NOP\n.org 600\nBT Z, L5'], ['PAGE', '!.org 511\nL511: NOP\n.org 700\nBF LE, L511'], ['PAGE', '!.org 511\nBT Z, L512\n.org 512\nL512: NOP'], ['COND0', 'JMP 2560'], ['COND0', 'CALL 2600'], ['PAGE', 'BT Z, T1100'], ['PAGE', '!.org 1000\nL1000: NOP\n.org 1100\nBF NZ, L1000'], ['FALLOFF', '!.org 2559\nNOP'],
-    ['DONE-ACT', 'RRD A ; DONE'], ['DONE-ACT', 'RWRF A ; DONE'], ['DONE-ACT', 'RWRR A ; DONE'], ['DONE-ACT', 'DECN ; DONE'], ['DONE-ACT', 'COVQ A ; DONE'], ['MOVC-BRANCH', 'MOVC.N A, B ; BT Z, T'], ['MOVC-COND', 'MOVC.FL3 A, B'],
+    ['DONE-ACT', 'RRD A ; DONE'], ['DONE-ACT', 'RWRF A ; DONE'], ['DONE-ACT', 'RWRR A ; DONE'], ['DONE-ACT', 'DECN ; DONE'], ['DONE-ACT', 'COVQ A ; DONE'], ['MOVC-BRANCH', 'MOVC.N A, B ; BT Z, T'], ['MOVC-COND', 'MOVC.FL3 A, B'], ['COND-HI', 'BT KEYHIT, T ; MOV A, B'],
     ['NOP-ONLY', 'MOV A, B ; LDFL 1'], ['NOP-ONLY', 'MOV R0, B ; WWR R0, 1'], ['NOP-ONLY', 'ADD R0, B ; ANSW R0, R0'], ['ANSCLR-B', 'MOV A, B ; ANSCLR'], ['ANSCLR-B', 'MOV A, BYTE[P13] ; ANSCLR'],
     ['COV-ADJ', 'NOP\nBT COV, T'], ['COV-ADJ', 'COVQ A\nRD A ; BT COV, T'], ['COV-ADJ', 'COVQ A ; JMP T\nBT COV, T'], ['DONE-MEM', 'RD A ; DONE'], ['DONE-MEM', 'SLOT ; DONE'],
     ['REC-ADJ', 'RRD A\nWRP A'], ['REC-ADJ', 'RRD A\nRWRR A'], ['REC-ADJ', 'RRD A\nRRD B'],

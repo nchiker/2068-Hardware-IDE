@@ -1214,7 +1214,7 @@ disp:  DONE                       # 0: stop (never reaches the engine)
        JMP c11                    # 11: grab (M4-5)
        JMP c12                    # 12: FILL (G3)
        DONE                       # 13: no program
-       DONE                       # 14: no program
+       JMP c14                    # 14: CIRCLE (G4)
        DONE                       # 15: no program
        JMP cq80                   # 16: $80: the point question (M4-4)
        JMP cq81                   # 17: $81: the cell question (M4-4)
@@ -2250,8 +2250,7 @@ c12:   MOV FY, IMM 0
        MOV TA, BYTE[P15]
        AND TA, IMM 32
        BT NZ, frb
-       CMP UM, UM
-       BT KEYHIT, fak                       # rule A: the seed is its cell's paper (not set): the look's bits are inverted
+       CMP UM, UM ; BT KEYHIT, fak          # rule A: the seed is its cell's paper (not set): the look's bits are inverted. One word: KEYHIT looks at the dot the register now read names
        NOP ; FSET 0
        JMP fst
 fak:   NOP ; FSET 2
@@ -2587,4 +2586,112 @@ flm:   AND TA, WP
 flnx:  ADD CELL, IMM 1
        JMP fl1
 flend: NOP ; RET
+.end
+
+# ---- command 14 (G4, JS circle): centre parameters 0-3, radius 4-5 (negative: nothing), one dot at a time by command 8's rule, the midpoint method. ptb leaves r4 to r8 alone.
+.routine r_circle
+.reg PX 0
+.reg PY 1
+.reg CX 4
+.reg CY 5
+.reg X 6
+.reg Y 7
+.reg D 8
+.reg TA 11
+.reg CC 13
+c14:   CALL box
+       CALL pcols
+       CALL pbases
+       MOV CX, BYTE[P0]
+       ADD CX, BYTE[PH1]
+       MOV CY, BYTE[P2]
+       ADD CY, BYTE[PH3]
+       MOV Y, BYTE[P4]
+       ADD Y, BYTE[PH5]                   # Y starts as the radius
+       CMP Y, IMM 0
+       BT N, c14e
+       BT Z, c14z
+       MOV PX, CX
+       MOV PY, CY
+       ADD PY, Y
+       CALL ptb
+       MOV PX, CX
+       MOV PY, CY
+       SUB PY, Y
+       CALL ptb
+       MOV PX, CX
+       ADD PX, Y
+       MOV PY, CY
+       CALL ptb
+       MOV PX, CX
+       SUB PX, Y
+       MOV PY, CY
+       CALL ptb
+       MOV X, IMM 0
+       MOV D, IMM 1
+       SUB D, Y
+c14l:  ADD X, IMM 1
+       CMP D, IMM 0
+       BT NN, c14y
+       ADD D, X
+       ADD D, X
+       ADD D, IMM 1
+       JMP c14c
+c14y:  SUB Y, IMM 1
+       ADD D, X
+       ADD D, X
+       SUB D, Y
+       SUB D, Y
+       ADD D, IMM 1
+c14c:  CMP X, Y
+       BT GT, c14e
+       MOV PX, CX
+       ADD PX, X
+       MOV PY, CY
+       ADD PY, Y
+       CALL ptb
+       MOV PX, CX
+       SUB PX, X
+       MOV PY, CY
+       ADD PY, Y
+       CALL ptb
+       MOV PX, CX
+       ADD PX, X
+       MOV PY, CY
+       SUB PY, Y
+       CALL ptb
+       MOV PX, CX
+       SUB PX, X
+       MOV PY, CY
+       SUB PY, Y
+       CALL ptb
+       CMP X, Y
+       BT Z, c14l
+       MOV PX, CX
+       ADD PX, Y
+       MOV PY, CY
+       ADD PY, X
+       CALL ptb
+       MOV PX, CX
+       SUB PX, Y
+       MOV PY, CY
+       ADD PY, X
+       CALL ptb
+       MOV PX, CX
+       ADD PX, Y
+       MOV PY, CY
+       SUB PY, X
+       CALL ptb
+       MOV PX, CX
+       SUB PX, Y
+       MOV PY, CY
+       SUB PY, X
+       CALL ptb
+       JMP c14l
+c14z:  MOV PX, CX
+       MOV PY, CY
+       CALL ptb
+c14e:  BF DIRTY, c14f
+       RWRR CC
+c14f:  DONE
 .end

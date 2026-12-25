@@ -463,6 +463,8 @@ function drawProgram(mode) {
   colours(5, 1); box(60, 30, 120, 70, 4); box(100, 100, 64, 40, 8); box(33, 90, 50, 30, 6); box(3, 3, 8, 8, 12); run(); s.step(1);
   for (let i = 0; i < 12; i++) { colours(i & 7, (i + 3) & 7, i & 4); line(10 + 17 * i, 5, W - 20 - 13 * i, H - 9, 2); point(7 * i, H - 4, 2); }   /* no FLASH: its phase follows the frame count, which FILL's longer time on the board shifts */
   run(); s.step(1);
+  const circle = (x, y, rad, p15) => { b.params(0, [...two(x), ...two(y), ...two(rad)]); b.params(15, [p15]); b.command(14, {}); };
+  colours(3, 1); circle(W >> 1, H >> 1, 70, 2); circle(30, 30, 45, 0); circle(W - 1, 0, 33, 2); circle(50, H - 20, 0, 2); circle(90, 90, -5, 2); circle(W >> 2, H >> 2, 1, 2); run(); L.r(VID.version); s.step(1);
   // FILL: rule A with the colour rule, rule B, paint in paper; the answers
   colours(4, 7); fill(2, 2, 2); run(); answer(); s.step(1);
   colours(3, 5); fill(75, 30, 32); run(); answer(); s.step(1);
@@ -756,7 +758,7 @@ export function sc4Setup(name, H) {
 }
 
 // The JS reference: the F9 fit's register parts with the SCLD 2 among them, in fitNewParts' order.
-export function scld2Machine(version = 2) {                  // 2: what the FPGA has but for the drawing commands (G parts: their tests ask for 3)
+export function scld2Machine(version = 3) {                  // 3: what the FPGA has (but for command 13, the string, which it does not build)
   const rom = (n) => new Uint8Array(readFileSync(ROOT + 'roms/' + n)), banks = rom('commands.bin');
   let added = null;
   const video = (scld, sound, keyboard) => {

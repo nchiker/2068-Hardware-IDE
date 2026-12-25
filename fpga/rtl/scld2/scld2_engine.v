@@ -5,7 +5,7 @@
 // (the display's records are cleared outside). `r_hold` is high while the record RAM's clear runs: the front waits commands and $55 as for its own window sweep. The debug group (busy, run, start, slot_v) is
 // for the bench's protocol checks and the tally; the machine leaves it unconnected.
 // FPGA: see scld2_front and scld2_mc; this module is wiring only (its own cells are expected to be about 0).
-module scld2_engine #(parameter [31:0] VALID = 32'h00071DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
+module scld2_engine #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
   // CPU registers
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata, input bank_in,

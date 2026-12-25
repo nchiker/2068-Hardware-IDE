@@ -15,7 +15,7 @@ import * as S from '../trace/scenarios-scld2.mjs';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 // RUN: the folder of the runs; tag0: the part's name ('latch' compares picture changes by frame, every other the pictures of each step)
-export function machineCheck(RUN, tag0, version = 2) {
+export function machineCheck(RUN, tag0, version = 3) {
   makeRoms(); buildBoot(); mkdirSync(RUN, { recursive: true });
   const cmd = readFileSync(ROOT + 'roms/commands.bin'), pages = Buffer.alloc(0x10000 + cmd.length); cmd.copy(pages, 0x10000); const b2 = RUN + 'cmd-' + tag0 + '.b2'; writeFileSync(b2, pages);
   const N = 640 * 240;

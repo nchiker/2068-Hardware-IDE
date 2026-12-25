@@ -74,6 +74,15 @@ export function fillSequence(seed, { modes = [1, 2, 3, 4, 5, 6], scenes = 3, fil
         if (r.chance(0.5)) { b.params(0, [...two(x), ...two(y), ...two(r.range(4, g.w / 2)), ...two(r.range(4, g.h / 2))]); b.params(15, [r.pick([16, 18, 0, 2])]); b.command(4, {}); }
         else { b.params(0, [...two(x), ...two(y)]); b.params(8, [...two(x + r.range(-200, 200)), ...two(y + r.range(-120, 120)), 0, 0, 0, r.pick([0, 2])]); b.command(7, {}); }
       }
+      for (let k = r.range(1, 5); k > 0; k--) {        // circles (G4): every kind of radius, centres in and around the picture, with and without the colour rule
+        b.selWin(r.chance(0.6) ? 0 : 1);
+        b.winBytes(m.win[m.regset], 6, [colour(), colour(), r.pick([0, 4, 8, 12])]);
+        const cx = r.chance(0.2) ? r.range(-300, g.w + 300) : r.int(g.w), cy = r.chance(0.2) ? r.range(-300, g.h + 300) : r.int(g.h);
+        const rad = r.pick([-1, 0, 1, 2, 3, r.range(4, 40), r.range(4, 40), r.range(40, 200), r.range(200, 700)]);
+        b.params(0, [...two(cx), ...two(cy), ...two(rad)]); b.params(15, [r.pick([0, 2, 2])]);
+        tag('circle-m' + mode);
+        b.command(14, {});
+      }
       for (let f = 0; f < fills; f++) {
         if (r.chance(0.3)) b.setSet(r.int(2));
         b.selWin(r.chance(0.7) ? 0 : 1);

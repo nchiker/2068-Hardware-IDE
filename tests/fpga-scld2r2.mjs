@@ -26,7 +26,7 @@ if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TO
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const t0 = Date.now(); mkdirSync(OUT, { recursive: true });
 const uc = spawnSync(process.execPath, ['fpga/ucasm.mjs'], { cwd: ROOT, encoding: 'utf8' }); if (uc.status !== 0) { console.log(uc.stdout + uc.stderr); process.exit(1); }
-const files = ['fpga/sim/scld2/spr_top.v', ...['conn', 'ebuf', 'engine', 'front', 'cover', 'pace', 'mc', 'mc_seq', 'mc_rom', 'mc_alu', 'mc_mem', 'mc_data', 'mc_word', 'regs', 'pal', 'rec', 'motion', 'disp', 'spr'].map((x) => 'fpga/rtl/scld2/scld2_' + x + '.v')];
+const files = ['fpga/sim/scld2/spr_top.v', ...['conn', 'ebuf', 'engine', 'front', 'cover', 'pace', 'mc', 'mc_seq', 'mc_rom', 'mc_alu', 'mc_mem', 'mc_data', 'mc_word', 'mc_fill', 'regs', 'pal', 'rec', 'motion', 'disp', 'spr'].map((x) => 'fpga/rtl/scld2/scld2_' + x + '.v')];
 const bench = (plant = '') => buildBoardBench({ name: 'scld2r2' + (plant ? '-' + plant : ''), top: 'spr_top', prefix: 'Vtop', files, cpp: 'fpga/sim/scld2/spr_bench.cpp', defines: plant ? [plant] : [] });
 const locked = async (fn) => {
   const lock = spawn('flock', ['-w', '7200', '/home/charlie.day/Projects/2068-Hardware-IDE/out/.plant.lock', 'sh', '-c', 'echo got; cat']);

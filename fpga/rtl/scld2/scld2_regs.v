@@ -1,4 +1,4 @@
-// Ours (connected stage C1, fpga/SCLD2_CONNECT_BRIEF.md 3.1 and 3.3, decisions F-144, F-143), MIT. The SCLD 2 registers the engine's front does not have: $40 (version 2), $42/$43 (the palette entry and its parts),
+// Ours (connected stage C1, fpga/SCLD2_CONNECT_BRIEF.md 3.1 and 3.3, decisions F-144, F-143), MIT. The SCLD 2 registers the engine's front does not have: $40 (version 3), $42/$43 (the palette entry and its parts),
 // $44 (6 video banks), $48 (the video window's bank, 0-58), $49 (64 RAM banks), $65 (frames since reset), $66/$67 (the line of 262; reading $66 holds the high bit for $67). Every other register reads 0 and ignores writes
 // (core/scld2.js read/write; docs/SCLD2_REGISTERS.md "General rules"). The palette RAM is outside (scld2_pal: write port pal_we/pal_wa/pal_wd, read port pal_ra/pal_rq of the entry); a $43 write is a read-modify-write
 // of the entry in pal_rq (valid a clock after the entry changes, so accesses must be 4 or more clocks apart, as an I/O cycle always is).
@@ -27,7 +27,7 @@ module scld2_regs (
   wire [7:0] pbyte = (part == 2'd0) ? pal_rq[23:16] : (part == 2'd1) ? pal_rq[15:8] : pal_rq[7:0];
   always @* begin
     case (cpu_reg)
-      6'h00: cpu_rdata = 8'd2;
+      6'h00: cpu_rdata = 8'd3;
       6'h02: cpu_rdata = entry;
       6'h03: cpu_rdata = pbyte;
       6'h04: cpu_rdata = 8'd6;

@@ -194,6 +194,8 @@ export function assemble(source, opts = {}) {
       if ((m = /^([A-Za-z_]\w*)\s*:(.*)$/.exec(line))) { if (labels.has(m[1])) fail('LABEL', `label ${m[1]} defined twice`); labels.set(m[1], addr); line = m[2].trim(); }
       if (!line && !plantPart) continue;
       const { f, info } = parseUI(line, env);
+      // an operation written after the branch on one line clears K, and with it the branch's condition bit 4 (conditions 16 and up): refused
+      if (info.branchCond >= 16 && !(f.K & 0x200)) fail('COND-HI', 'a branch on condition 16 or higher is written after the operation on its line, not before it');
       const u = { addr, f, info, line: raw.trim(), lineNo, routine: open ? open.name : null };
       if (plantPart !== null) {
         const pm = /^(\w+)\s*:\s*(.*)$/.exec(plantPart); if (!pm) fail('FORMAT', `bad plant suffix '${plantPart}'`);

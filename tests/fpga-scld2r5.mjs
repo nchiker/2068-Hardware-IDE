@@ -35,7 +35,7 @@ const locked = async (fn) => {
 function mapInput() {
   const r = prng(0x5C05), bus = { frameStart: 0, ticks: 0, stalledTo: 0, stall(u) { bus.ticks = u; } };
   const stub = { ram: new Uint8Array(0x10000), bus, flashing: false, runTo() {}, follower: null };
-  const c = createScld2(stub, { version: 2 }), out = [];
+  const c = createScld2(stub, { version: 3 }), out = [];
   let tick = 1000, mode = 0, covered = 0, clear = 0, empty = 0;
   const w = (reg, val) => { tick += 4000000; bus.ticks = tick; c.write(reg, val, tick); };
   const rec = (n, i, v) => { w(VID.window, n); w(VID.rindex, i); w(VID.rdata, v); out.push('W ' + (n * 16 + i) + ' ' + v); };
@@ -101,7 +101,7 @@ if (part === 'engine') {
 
 // ---- refused commands (part of engine) ----
 // The reference is the lab, which answers $83 and $84 (there they are questions): it is given $85, a code it refuses, in their place, and the reads after them are then set to what the board must say.
-const REFUSED = [9, 13, 15, 0x84, 0x85, 0xFF];                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
+const REFUSED = [9, 13, 15, 0x84, 0x85, 0xFF];                                  // 13, the string, is a command in the lab (version 3) and not built here                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
 function refusedSequence() {
   const b = builder(), R = (reg) => b.R(reg), zero = new Set();                   // zero: items of $83 / $84 command writes
   for (const mode of [1, 2, 3, 4, 5, 6, 0]) {                                     // mode 0 last, so that a fault is met in a picture mode first
@@ -117,7 +117,7 @@ function refusedSequence() {
 }
 function refusedExpected(dir) {
   const { seq, zero } = refusedSequence();
-  const asLab = { ...seq, items: seq.items.map((it, i) => (zero.has(i) ? { ...it, val: 0x85 } : it)) };
+  const asLab = { ...seq, items: seq.items.map((it, i) => (zero.has(i) || (it.op === 'W' && it.reg === REG.command && it.val === 13) ? { ...it, val: 0x85 } : it)) };
   const ref = runRef(asLab);
   let item = 0, zeros = false, count = 0, mode = 0;
   ref.lines = ref.lines.map((l) => {
