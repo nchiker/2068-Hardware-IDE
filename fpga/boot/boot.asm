@@ -89,7 +89,23 @@ tlong   equ VARS+797         ; 1: the file picked was over 1 MB
 tskip   equ VARS+798         ; 2
 tcl     equ VARS+800         ; 4: the cluster of TAPES
 tname   equ VARS+804         ; 9: the name of the tape loaded here, zero-ended (empty after a menu visit: the tape itself stays in memory)
-TENT    equ VARS+816         ; 9 x 16: name 8, cluster 4, size 4
+TENT    equ VARS+816         ; 9 x 16: name 8, cluster 4, size 4 (the page of the list, tapes or cartridges)
+hcart   equ VARS+960         ; 1: the card has CARTS/*.DCK
+crcl    equ VARS+962         ; 4: the cluster of CARTS
+lcl     equ VARS+966         ; 4: the cluster of the folder the list page shows
+lext    equ VARS+970         ; 2: the extension it lists
+lkind   equ VARS+974         ; 1: the list page shows cartridges
+cname   equ VARS+975         ; 9: the name of the cartridge loaded here (empty after a menu visit: the pages stay in memory)
+crem    equ VARS+984         ; 4: bytes of the .DCK file not yet read
+cptr    equ VARS+988         ; 2: the next of them in SBUF
+chdr    equ VARS+990         ; 9: a block's head
+cpass   equ VARS+999         ; 0: the check, 1: the load
+cent    equ VARS+1000        ; 8 (cluster, size) of the file picked
+cldg    equ VARS+1008        ; 1: pages are being loaded: a read error takes them all out
+cblk    equ VARS+1009        ; 1: the file has a block
+chome   equ VARS+1010        ; 1: it has HOME pages
+cslot   equ VARS+1011        ; {EXROM, chunk} of the block's first page; $80: a HOME block
+cdf     equ VARS+1012        ; CDATA: to the port, or passed over
 f16     equ VARS+755
 rootn   equ VARS+756
 isroot  equ VARS+757
@@ -138,6 +154,7 @@ SCAN:   ld a,1
         ld (mnt),a
         xor a
         ld (htap),a
+        ld (hcart),a
         call SDINIT
         call MOUNT
         xor a
@@ -186,6 +203,7 @@ FAIL:   ld sp,$8000
         jp nc,AFTER
         xor a
         ld (htap),a
+        ld (hcart),a
         jp AFTER
 E1:     ld a,1
         jr FAIL
@@ -1025,33 +1043,64 @@ ENTROW: ld e,a
         ret
 
 ; ---------------------------------------------------------------- tapes (RS 9.5)
-; TAPES on the card: its cluster, and htap = 1 if it holds a .TAP
-TAPEDIR:call ROOTOPEN
+; TAPES and CARTS on the card: their clusters, htap = 1 if the first holds a .TAP, hcart = 1 if the second holds a .DCK
+TAPEDIR:call ROOTOPEN           ; one walk of the root for both: a card without them boots as fast as before
 .r:     call DIRN
-        ret c
+        jr c,.look
         ld de,PAT_TAPES
         call NCMP
-        jr nz,.r
+        jr nz,.c
         call ISDIR
         jr z,.r
         ld de,tcl
         call ENTCP
+        ld a,1
+        ld (htap),a
+        jr .r
+.c:     ld de,PAT_CARTS
+        call NCMP
+        jr nz,.r
+        call ISDIR
+        jr z,.r
+        ld de,crcl
+        call ENTCP
+        ld a,1
+        ld (hcart),a
+        jr .r
+.look:  ld a,(htap)
+        or a
+        jr z,.t
+        ld hl,PAT_TAP
+        ld (lext),hl
         ld hl,tcl
-        call DIROPEN
+        call HASFILE
+        ld (htap),a
+.t:     ld a,(hcart)
+        or a
+        ret z
+        ld hl,PAT_DCK
+        ld (lext),hl
+        ld hl,crcl
+        call HASFILE
+        ld (hcart),a
+        ret
+; HL = the folder's cluster, lext set: A = 1 if it holds a file with that extension
+HASFILE:call DIROPEN
 .f:     call DIRN
-        ret c
+        jr c,.none
         call ISTAP
         jr nz,.f
         ld a,1
-        ld (htap),a
         ret
-; Z if the entry HL is a file NAME.TAP that is not hidden. HL kept
+.none:  xor a
+        ret
+; Z if the entry HL is a file with the extension (lext) that is not hidden. HL kept
 ISTAP:  call ISDIR
         jr nz,.no
         push hl
         ld de,8
         add hl,de
-        ld de,PAT_TAP
+        ld de,(lext)
         ld b,3
 .l:     ld a,(de)
         cp (hl)
@@ -1092,7 +1141,7 @@ TLIST:  xor a
         add hl,hl
         add hl,de
         ld (tskip),hl
-        ld hl,tcl
+        ld hl,lcl
         call DIROPEN
 .l:     call DIRN
         ret c
@@ -1130,8 +1179,17 @@ CLS:    ld hl,$4000
         ld bc,$02FF
         jp FILL
 TDRAW:  call CLS
-        ld a,ROW_TITLE
+        ld a,(lkind)
+        or a
         ld hl,S_TAPES
+        jr z,.ti
+        in a,($C7)
+        and 4
+        ld a,18
+        ld hl,S_CNONE
+        call nz,PUTS
+        ld hl,S_CARTS
+.ti:    ld a,ROW_TITLE
         call PUTS
         ld a,ROW_TITLE
         ld b,C_BLUE
@@ -1176,43 +1234,66 @@ TDRAW:  call CLS
         ld hl,S_TMORE
         jp PUTS
 
-; the line under the menu: what T does, or what is loaded
+; the line under the menu: a refusal, what is loaded (a tape and a cartridge take each other out, so one line is enough), else what T and C do
 TAPELINE:
-        ld a,(htap)
-        ld b,a
-        in a,($C7)
-        and 2
-        ld c,a
-        or b
-        ret z
         ld a,(tlong)
         or a
         jr z,.n
+        dec a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,MSGS
+        add hl,de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a
         ld a,(msgrow)
         add a,2
-        ld hl,S_TLONG
         push af
         call PUTS
         pop af
         ld b,C_RED
         jp SETATTR
-.n:     ld a,(msgrow)
+.n:     in a,($C7)
+        ld c,a
+        ld a,(msgrow)
         add a,2
-        ld b,a
-        ld a,c
-        or a
-        ld a,b
-        ld hl,S_TFOR
-        jp z,PUTS
+        bit 2,c
+        jr z,.tape
+        call ROWADDR
+        ld hl,S_CARTC
+        call PRS
+        ld hl,cname
+        jr .name
+.tape:  bit 1,c
+        jr z,.hint
         call ROWADDR
         ld hl,S_TAPEC
         call PRS
         ld hl,tname
-        ld a,(hl)
+.name:  ld a,(hl)
         or a
         jp nz,PRS
         ld hl,S_TIN
         jp PRS
+.hint:  ld b,a                  ; the row
+        ld a,(hcart)
+        ld c,a
+        ld a,(htap)
+        or a
+        jr z,.nt
+        ld hl,S_TFOR
+        bit 0,c
+        jr z,.p
+        ld hl,S_BOTH
+        jr .p
+.nt:    bit 0,c
+        ret z
+        ld hl,S_CFOR
+.p:     ld a,b
+        jp PUTS
 
 ; wait until no key is down
 KEYUP:  call WAITF
@@ -1221,9 +1302,24 @@ KEYUP:  call WAITF
         jr nz,KEYUP
         ret
 
-; the page T: pick a tape, SPACE for more, 0 goes back
+; the pages T and C: pick a tape or a cartridge, SPACE for more, 0 goes back; N on page C takes the cartridge out
+CARTMENU:
+        ld a,1
+        jr LMENU
 TAPEMENU:
-        ld sp,$8000
+        xor a
+LMENU:  ld sp,$8000
+        ld (lkind),a
+        ld hl,tcl
+        ld de,PAT_TAP
+        or a
+        jr z,.set0
+        ld hl,crcl
+        ld de,PAT_DCK
+.set0:  ld (lext),de
+        ld de,lcl
+        ld bc,4
+        ldir
         xor a
         ld (tpage),a
         ld (tlong),a
@@ -1234,6 +1330,8 @@ TAPEMENU:
         call GETKEY
         cp 12
         jr z,.next
+        cp 14
+        jr z,.none
         cp 10
         jr nc,.k
         or a
@@ -1242,11 +1340,26 @@ TAPEMENU:
         cp (hl)
         jr z,.pick
         jr nc,.k
-.pick:  call TLOAD
+.pick:  ld b,a
+        ld a,(lkind)
+        or a
+        ld a,b
+        jr z,.tp
+        call CLOAD
+        jr .back
+.tp:    call TLOAD
 .back:  call KEYUP
         ld a,1                  ; no countdown after a visit to this page
         ld (masked),a
         jp MENU
+.none:  ld a,(lkind)
+        or a
+        jr z,.k
+        in a,($C7)
+        and 4
+        jr z,.k
+        call CEJECT
+        jr .back
 .next:  ld a,(tmore)
         or a
         jr z,.first
@@ -1256,6 +1369,314 @@ TAPEMENU:
 .first: xor a
 .set:   ld (tpage),a
         jr .page
+
+; take the cartridge out: no page is there
+CEJECT: ld a,$60
+        out ($C5),a
+        xor a
+        ld (cname),a
+        ret
+
+; ---------------------------------------------------------------- cartridges (F-223)
+; A = row 1-9 of the list: the .DCK file, checked whole first (a bad file leaves the cartridge there was), then its pages into bank 2 from page 236 and their flags. The tape comes out, row 0 is highlighted
+CLOAD:  dec a
+        call TPTR
+        ld hl,8
+        add hl,de
+        push de
+        ld de,cent
+        ld bc,8
+        ldir
+        ld a,16
+        call CLRROW
+        ld a,16
+        ld hl,S_LOADING
+        call PUTS
+        ld a,1
+        ld (ldg),a
+        xor a
+        call CPASS
+        or a
+        jr nz,.bad
+        call CEJECT
+        ld a,1
+        ld (cldg),a
+        call CPASS
+        xor a
+        ld (cldg),a
+        ld (ldg),a
+        ld (rmode),a
+        ld (hl_i),a
+        ld a,$80                ; the tape comes out: length 0
+        out ($CD),a
+        xor a
+        out ($CD),a
+        out ($CD),a
+        ld a,$C2
+        out ($C5),a
+        pop hl
+        ld de,cname
+        ld bc,8
+        ldir
+        xor a
+        ld (de),a
+        ret
+.bad:   ld (tlong),a
+        xor a
+        ld (ldg),a
+        pop hl
+        ret
+
+; A = 0 check, 1 load the file of (cent), as core/tsrun/dock.js reads it: blocks of a bank byte (0 DOCK, 254 EXROM, 255 HOME), eight page types (0 none, 1 RAM, 2 ROM, 3 RAM with data) and 8,192 bytes
+; for each type 2 or 3. A = 0 all is well, 2 not a cartridge file, 3 it has HOME pages
+CPASS:  ld (cpass),a
+        ld hl,cent
+        ld de,cl
+        call LD32
+        ld hl,(cent+4)
+        ld (crem),hl
+        ld hl,(cent+6)
+        ld (crem+2),hl
+        call RDOPEN
+        ld hl,SBUF+512
+        ld (cptr),hl
+        xor a
+        ld (cblk),a
+        ld (chome),a
+.blk:   ld hl,(crem)
+        ld de,(crem+2)
+        ld a,d
+        or e
+        jr nz,.head
+        ld a,h
+        or l
+        jr z,.end
+        ld bc,9
+        sbc hl,bc               ; (CF is clear: or l)
+        jr c,.bad
+.head:  ld hl,chdr
+        ld b,9
+.h:     push hl
+        push bc
+        call CGETB
+        pop bc
+        pop hl
+        ld (hl),a
+        inc hl
+        djnz .h
+        ld a,(chdr)
+        ld b,0
+        or a
+        jr z,.bank
+        ld b,8
+        cp 254
+        jr z,.bank
+        ld b,$80
+        inc a
+        jr nz,.bad
+.bank:  ld a,b
+        ld (cslot),a
+        ld a,1
+        ld (cblk),a
+        ld hl,chdr+1
+        ld b,8
+.ty:    ld a,(hl)
+        cp 4
+        jr nc,.bad
+        inc hl
+        djnz .ty
+        ld c,0                  ; the chunk
+.pg:    ld e,c
+        ld d,0
+        ld hl,chdr+1
+        add hl,de
+        ld a,(hl)
+        or a
+        jr z,.nx
+        ld b,a                  ; the type
+        ld a,(cslot)
+        rla
+        jr nc,.page
+        ld a,1
+        ld (chome),a
+.page:  push bc
+        call CPAGE
+        pop bc
+        jr c,.bad
+.nx:    inc c
+        ld a,c
+        cp 8
+        jr nz,.pg
+        jr .blk
+.end:   ld a,(cblk)
+        or a
+        jr z,.bad
+        ld a,(chome)
+        or a
+        ret z
+        ld a,3
+        ret
+.bad:   ld a,2
+        ret
+; one page: B = its type (1-3), C = its chunk. CF set: the file ends before the page does
+CPAGE:  ld a,b
+        cp 1
+        jr z,.size
+        ld hl,(crem)
+        ld de,(crem+2)
+        ld a,d
+        or e
+        jr nz,.size
+        ld a,h
+        cp $20
+        ret c
+.size:  ld a,(cslot)
+        rla
+        jr c,.skip              ; a HOME page is only passed over
+        ld a,(cpass)
+        or a
+        jr z,.skip
+        ld a,(cslot)
+        add a,c
+        push af                 ; the slot
+        add a,236               ; its page of bank 2: the address is page * 8192
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; HL = the address / 256
+        ld a,h
+        out ($CD),a
+        ld a,l
+        out ($CD),a
+        xor a
+        out ($CD),a
+        push bc
+        ld a,b
+        cp 1
+        jr z,.zero
+        ld a,1
+        call CDATA
+        jr .flag
+.zero:  ld bc,8192
+.z:     xor a
+        out ($CF),a
+        dec bc
+        ld a,b
+        or c
+        jr nz,.z
+.flag:  pop bc
+        pop af
+        ld d,a
+        ld a,b
+        and 1                   ; types 1 and 3 take writes
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        or d
+        or $40
+        out ($C5),a
+        or a
+        ret
+.skip:  ld a,b
+        cp 1
+        jr z,.ok
+        push bc
+        xor a
+        call CDATA
+        pop bc
+.ok:    or a
+        ret
+; 8,192 bytes of the file: A = 1 to the bank-2 data port, 0 passed over
+CDATA:  ld (cdf),a
+        ld hl,8192
+.l:     push hl
+        call CFILL
+        ld hl,SBUF+512          ; BC = what the sector still holds
+        ld de,(cptr)
+        or a
+        sbc hl,de
+        ld b,h
+        ld c,l
+        pop hl
+        push hl
+        sbc hl,bc               ; (CF is clear) less than what is wanted?
+        pop hl
+        jr nc,.n
+        ld b,h
+        ld c,l                  ; BC = min(left in the sector, wanted)
+.n:     or a
+        sbc hl,bc
+        push hl                 ; still wanted after this piece
+        push bc
+        ld hl,(crem)
+        sbc hl,bc               ; (CF is clear: what is wanted never passes 8,192)
+        ld (crem),hl
+        ld hl,(crem+2)
+        ld bc,0
+        sbc hl,bc
+        ld (crem+2),hl
+        pop de                  ; DE = the piece
+        ld hl,(cptr)
+        push hl
+        add hl,de
+        ld (cptr),hl
+        pop hl
+        ld a,(cdf)
+        or a
+        jr z,.next
+        ld a,d                  ; 1 to 512 bytes: whole 256s, then the rest
+        or a
+        jr z,.rest
+.w:     ld bc,$00CF
+        otir
+        dec d
+        jr nz,.w
+.rest:  ld a,e
+        or a
+        jr z,.next
+        ld b,a
+        ld c,$CF
+        otir
+.next:  pop hl
+        ld a,h
+        or l
+        jr nz,.l
+        ret
+; the next sector into SBUF when the one there is used up. A chain that ends before the file does is a read error
+CFILL:  ld hl,(cptr)
+        ld a,h
+        cp (SBUF+512)/256
+        ret nz
+        ld a,(eoc)
+        or a
+        jp nz,E3
+        xor a
+        ld (rmode),a
+        ld hl,SBUF
+        call RDNEXT
+        ld hl,SBUF
+        ld (cptr),hl
+        ret
+; A = the next byte of the file (the caller has checked that there is one)
+CGETB:  call CFILL
+        ld hl,(crem)
+        ld a,h
+        or l
+        dec hl
+        ld (crem),hl
+        jr nz,.n
+        ld hl,(crem+2)
+        dec hl
+        ld (crem+2),hl
+.n:     ld hl,(cptr)
+        ld a,(hl)
+        inc hl
+        ld (cptr),hl
+        ret
 
 ; A = row 1-9: load that file into tape space. A file over 1,048,576 bytes is refused; the tape there was stays
 TLOAD:  dec a
@@ -1291,7 +1712,8 @@ TLOAD:  dec a
         pop de
         pop hl
         ret
-.load:  xor a                   ; no tape while it loads: length 0
+.load:  call CEJECT             ; a tape takes the cartridge out, as in the lab
+        xor a                   ; no tape while it loads: length 0
         call TSEL
         ld a,$C2
         out ($C5),a
@@ -1502,6 +1924,16 @@ GETKEY: ld bc,$FEFE
         ld hl,KT2
         call .f
         ret c
+        ld bc,$FEFE             ; C
+        in a,(c)
+        bit 3,a
+        ld a,13
+        ret z
+        ld bc,$7FFE             ; N
+        in a,(c)
+        bit 3,a
+        ld a,14
+        ret z
         ld bc,$FBFE             ; T
         in a,(c)
         bit 4,a
@@ -1648,7 +2080,15 @@ MENU:   ld sp,$8000
         or a
         jr z,.loop
         ld a,c
-        cp 11
+        cp 13
+        jr nz,.nc
+        in a,($C7)              ; C: with a .DCK on the card, or a cartridge to take out
+        and 4
+        ld hl,hcart
+        or (hl)
+        jp z,.loop
+        jp CARTMENU
+.nc:    cp 11
         jr nz,.nt
         ld a,(htap)
         or a
@@ -1830,6 +2270,9 @@ EXCHK:  ld a,(hvmap)
 
 ; A = index 1-9: load and start the set
 STARTSET:
+        push af
+        call CEJECT             ; a cartridge stays only with the Classic ROM (app/main.js)
+        pop af
         dec a
         ld (cidx),a
         call ANALYZE
@@ -2080,7 +2523,11 @@ MSGCLR: ld a,(msgrow)
         ld a,(msgrow)
         jp ROWADDR
 
-LOADERR:xor a
+LOADERR:ld a,(cldg)
+        or a
+        call nz,CEJECT          ; a cartridge half loaded is none
+        xor a
+        ld (cldg),a
         ld (ldg),a
         ld (rmode),a
         ld a,1
@@ -2088,6 +2535,10 @@ LOADERR:xor a
         call MSGCLR
         ld hl,S_RDERR
         call SAYRED
+.h:     call WAITF              ; the key that asked for the file may still be down
+        call GETKEY
+        cp $FF
+        jr nz,.h
 .w:     call WAITF
         call GETKEY
         cp $FF
@@ -2132,6 +2583,9 @@ PAT_SPEED:db "SPEED   TXT"
 PAT_STORE:db "STORAGE BIN"
 PAT_TAPES:db "TAPES      "
 PAT_TAP:  db "TAP"
+PAT_CARTS:db "CARTS      "
+PAT_DCK:  db "DCK"
+MSGS:     dw S_TLONG, S_CBAD, S_CKIND     ; (tlong) 1-3
 STHEAD:   db "TSST",1,0
 WORDS:  db "MEMORY",0
         dw $0001
@@ -2169,6 +2623,13 @@ S_TFOR:   dz "T FOR TAPES"
 S_TAPEC:  dz "TAPE: "
 S_TIN:    dz "LOADED EARLIER"
 S_TLONG:  dz "TAPE TOO LONG"
+S_CBAD:   dz "NOT A CARTRIDGE FILE"
+S_CKIND:  dz "NOT THIS KIND YET"
+S_CARTS:  dz "CARTRIDGES"
+S_CNONE:  dz "N TAKES IT OUT"
+S_CFOR:   dz "C FOR CARTRIDGES"
+S_BOTH:   dz "T: TAPES  C: CARTRIDGES"
+S_CARTC:  dz "CARTRIDGE: "
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
 S_PUTCARD:dz "INSERT CARD WITH ROMS/CLASSIC"
 S_NOCARD: dz "NO CARD"

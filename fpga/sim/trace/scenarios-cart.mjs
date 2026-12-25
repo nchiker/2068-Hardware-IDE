@@ -4,6 +4,7 @@
 //   cart-real:<id>: a downloaded cartridge of tests/programs/manifest.mjs, from reset.
 "use strict";
 
+import { readFileSync } from 'node:fs';
 import { parseDck } from '../../../core/tsrun/dock.js';
 import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
 import { loadProgram } from '../../../tests/programs/files.mjs';
@@ -34,6 +35,7 @@ export function testCartridge() {
   return Uint8Array.from(out);
 }
 export const cartridgeOf = (name) => {
+  if (name === 'cart-own') return new Uint8Array(readFileSync(new URL('../../../demos/cart-test.dck', import.meta.url)));
   if (name.startsWith('cart-pages')) return testCartridge();
   const id = name.slice('cart-real:'.length).split('@')[0], entry = PROGRAMS.find((p) => p.id === id);
   if (!entry) throw new Error('no such cartridge: ' + id);

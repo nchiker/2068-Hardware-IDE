@@ -143,13 +143,13 @@ static void ev() {`);
 }
 
 // F7 part 5: the BOOT_RUN form of the machine bench (unit fpga-board-boot, fpga-rom-leap). Before the trace starts the bench free-runs the real boot program from the reset (ts_romctl with the boot ROM; the C++ SD card model
-// of fpga/sim/spi on the SPI pins, or no card; --boot-key N holds key bit N low until the hand-over), until the first opcode fetch after the hand-over's reset. Brief 2.1's hand-over rule: at that fetch BC, DE, HL, IX, IY and
+// of fpga/sim/spi on the SPI pins, or no card; --boot-key N holds key bit N low until the hand-over, --boot-step N:from:to for a time, in T-states), until the first opcode fetch after the hand-over's reset. Brief 2.1's hand-over rule: at that fetch BC, DE, HL, IX, IY and
 // the alternates are 0, F4, FF and the border 0, PC 0; the figures go out as one BOOTRUN line (T-states are machine clocks / 8). The trace run then goes on as in every bench (the bench's own reset, the RAM backdoor, the first-record registers).
 // ts_romctl's registers are not reset by mrst, so the map, the banks and the latch stay as the boot program left them.
 function bootRunPatch(s) {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (boot run): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
-  rep('static Vmachine* top;', 'static Vmachine* top;\n#include "' + ROOT + 'fpga/sim/spi/sd_card_model.h"\nstatic bool bootRun = true; static std::string bootCard, b2Out; static int bootKey = -1; static long bootMax = 400000000;');
-  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--boot-card" && i + 1 < argc) { bootCard = argv[++i]; note(a); }\n    else if (a == "--boot-key" && i + 1 < argc) { bootKey = atoi(argv[++i]); note(a); }\n    else if (a == "--boot-max" && i + 1 < argc) { bootMax = atol(argv[++i]); }\n    else if (a == "--b2-out" && i + 1 < argc) { b2Out = argv[++i]; }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  rep('static Vmachine* top;', 'static Vmachine* top;\n#include "' + ROOT + 'fpga/sim/spi/sd_card_model.h"\nstatic bool bootRun = true; static std::string bootCard, b2Out; static int bootKey = -1; static long bootMax = 400000000;\nstruct BootStep { int bit; long from, to; }; static std::vector<BootStep> bootSteps;');
+  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--boot-card" && i + 1 < argc) { bootCard = argv[++i]; note(a); }\n    else if (a == "--boot-key" && i + 1 < argc) { bootKey = atoi(argv[++i]); note(a); }\n    else if (a == "--boot-step" && i + 1 < argc) { BootStep s; if (sscanf(argv[++i], "%d:%ld:%ld", &s.bit, &s.from, &s.to) != 3) return 2; bootSteps.push_back(s); note(a); }\n    else if (a == "--boot-max" && i + 1 < argc) { bootMax = atol(argv[++i]); }\n    else if (a == "--b2-out" && i + 1 < argc) { b2Out = argv[++i]; }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
   const marker = '  idle_inputs(); top->dbg_hold = 1; top->clk = 0; top->rst = 1; ev();';
   rep(marker, `  { // the boot program, free-running
     SdCard card; if (!bootCard.empty()) card.image = slurp(bootCard); else card.nocard = true;
@@ -157,7 +157,9 @@ function bootRunPatch(s) {
     top->sd_miso = 1; top->menu_ev = 0; long hand = -1, ffetch = -1, n = 0; u32 regs_bad = 0; std::string bad_names; bool in_first = false;
     int ff_f4 = -1, ff_ff = -1, ff_border = -1, ff_pc = -1; long writes_hi = 0, st_hand = -1; (void)writes_hi;
     for (; n < bootMax; n++) {
-      top->keys_n = (hand < 0 && bootKey >= 0) ? (0xFFFFFFFFFFULL & ~(1ULL << bootKey)) : 0xFFFFFFFFFFULL;
+      unsigned long long kn = (hand < 0 && bootKey >= 0) ? (0xFFFFFFFFFFULL & ~(1ULL << bootKey)) : 0xFFFFFFFFFFULL;
+      if (hand < 0) for (auto& s : bootSteps) if (n / 8 >= s.from && n / 8 < s.to) kn &= ~(1ULL << s.bit);      // --boot-step bit:from:to (T-states from the reset): a key typed in the menu
+      top->keys_n = kn;
       top->clk = 0; ev(); top->clk = 1; ev();
       top->sd_miso = card.step((uint64_t)n, top->sd_sck, top->sd_mosi, top->sd_cs_n);
       if (hand < 0 && top->rc_pulse) { hand = n; st_hand = top->rc_st; }

@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
+const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'carts', 'cartboot', 'cartfive', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -90,6 +90,73 @@ if (part === 'tapes') {
   { const c = go('T5', [['T'], ['2', 200]]), e = equal(c.r, 1024); if (e || !has(c.t, 'TAPE: FLIP')) fail('6 FAT16: ' + e + ' ' + show(c.t)); else console.log('6: FAT16: the second tape loads'); }
   { const c = go('T1', [], { menuAsked: true, tapeIn: 700 }); if (!has(c.t, 'TAPE: LOADED EARLIER')) fail('7 a menu visit with a tape in: ' + show(c.t)); else console.log('7: after a menu visit the menu says a tape is in'); }
   console.log('tapes ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+if (part === 'carts') {
+  // cartridges (F-223, Node, JS only): the menu's C page, the check of a .DCK file and the load into bank 2, on card images. What bank 2 and the flags must then hold comes from core/tsrun/dock.js (cartPages).
+  const { missingTools, makeCard, cartFile, FIVE, CARD_DIR } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { runBoot } = await import('../fpga/sim/boot/boot-bench.mjs'), { screenText } = await import('../fpga/sim/boot/menu-text.mjs');
+  const { cartPages } = await import('../fpga/sim/trace/scenarios-cart.mjs');
+  try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
+  const K = {}; for (const n of ['G0', 'G1', 'G2']) K[n] = makeCard(n);
+  // the keys one after another (6 frames down, then 'wait' frames), the screen 60 frames after the last
+  const go = (card, keys, o = {}, cardOpts = {}) => {
+    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [k]]; f += wait; return e; }); let mem = null;
+    const r = runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K[card], ...cardOpts }, keys: ks, maxFrames: f + 62,
+      until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f + 60) mem = Uint8Array.from(m); return false; }, ...o });
+    const t = mem ? screenText(mem) : []; if (!r.ok) fail(card + ': ' + r.fail.join('; ')); return { r, t: t.map((l) => l.trim()).filter(Boolean) };
+  };
+  const has = (t, s) => t.includes(s), show = (t) => JSON.stringify(t), counting = (t) => t.some((l) => /STARTS IN/.test(l));
+  // the board holds exactly this cartridge
+  const holds = (r, bytes) => {
+    const p = cartPages(bytes);
+    if (r.cartOn !== p.on || r.cartWr !== p.wr) return 'flags on ' + r.cartOn.toString(16) + ' writable ' + r.cartWr.toString(16) + ', wanted ' + p.on.toString(16) + ' ' + p.wr.toString(16);
+    for (let s = 0; s < 16; s++) if (p.on >> s & 1) { const at = (236 + s) * 0x2000, i = p.data.subarray(s * 0x2000, (s + 1) * 0x2000).findIndex((v, k) => r.bank2[at + k] !== v); if (i >= 0) return 'page ' + s + ' byte ' + i + ' differs'; }
+    return '';
+  };
+  const own = cartFile('own'), pages = cartFile('pages'), PICK = 260;
+  { const a = go('G0', []), b = go('G0', [['C']]); if (a.t.some((l) => /CARTRIDGE/.test(l)) || has(b.t, 'CARTRIDGES') || b.r.cartOn) fail('1 no .DCK: ' + show(b.t)); else console.log('1: no .DCK on the card: no line for it, C does nothing'); }
+  { const a = go('G1', []), b = go('G1', [['C']]);
+    if (!has(a.t, 'T: TAPES  C: CARTRIDGES') || !counting(a.t)) fail('2 the menu: ' + show(a.t));
+    else if (!has(b.t, 'CARTRIDGES') || !['1  TEST', '2  PAGES', '9  EMPTY'].every((w) => b.t.some((l) => l.replace(/ +/g, '  ') === w)) || has(b.t, 'N TAKES IT OUT')) fail('2 the page: ' + show(b.t));
+    else console.log('2: the menu says T: TAPES  C: CARTRIDGES; C lists the nine files'); }
+  { const a = go('G1', [['C'], ['1', PICK]]), e = holds(a.r, own);
+    if (e || !has(a.t, 'CARTRIDGE: TEST') || a.r.handover || counting(a.t)) fail('3 our cartridge: ' + e + ' ' + show(a.t));
+    const b = go('G1', [['C'], ['1', PICK], ['0', 300]]), stock = Buffer.concat([readFileSync(ROOT + 'roms/ts2068-0.rom'), readFileSync(ROOT + 'roms/ts2068-1.rom')]);
+    if (!b.r.handover || b.r.name !== 'CLASSIC ' || holds(b.r, own) || Buffer.compare(Buffer.from(b.r.bank2.subarray(0, 0x6000)), stock) !== 0) fail('3 C, 1, 0: ' + (b.r.handover ? b.r.name + holds(b.r, own) : 'no hand-over ' + show(b.t)));
+    const c = go('G1', [['C'], ['2', PICK]]), e2 = holds(c.r, pages); if (e2 || !has(c.t, 'CARTRIDGE: PAGES')) fail('3 the compare cartridge: ' + e2 + ' ' + show(c.t));
+    if (!failed) console.log('3: our cartridge and the compare\'s load into bank 2 from page 236 with their flags, as core/tsrun/dock.js reads them (RAM, ROM, RAM with data, none, the EXROM bank); no countdown after; 0 starts Classic with the cartridge in'); }
+  { const page = go('G1', [['C'], ['1', PICK], ['C']]); if (!has(page.t, 'N TAKES IT OUT')) fail('4 the page with one in: ' + show(page.t));
+    const a = go('G1', [['C'], ['1', PICK], ['C'], ['N']]); if (a.r.cartOn || a.r.cartWr || !has(a.t, 'T: TAPES  C: CARTRIDGES')) fail('4 N: ' + a.r.cartOn + ' ' + show(a.t));
+    const b = go('G1', [['C'], ['1', PICK], ['T'], ['1', PICK]]); if (b.r.cartOn || b.r.tapeLen !== 700 || !has(b.t, 'TAPE: CONNECT')) fail('4 a tape after it: cart ' + b.r.cartOn + ' tape ' + b.r.tapeLen + ' ' + show(b.t));
+    const c = go('G1', [['T'], ['1', PICK], ['C'], ['1', PICK]]); if (holds(c.r, own) || c.r.tapeLen !== 0 || !has(c.t, 'CARTRIDGE: TEST')) fail('4 it after a tape: tape ' + c.r.tapeLen + ' ' + show(c.t));
+    const d = go('G1', [['C'], ['1', PICK], ['1', 600]]); if (!d.r.handover || d.r.name !== 'LEAPV2  ' || d.r.cartOn) fail('4 another ROM set: ' + (d.r.handover ? d.r.name + ' cart ' + d.r.cartOn : 'no hand-over ' + show(d.t)));
+    else if (!failed) console.log('4: N takes it out; a tape takes it out and it takes the tape out; starting LEAPV2 takes it out'); }
+  { const bad = [['3', 'NOT A CARTRIDGE FILE'], ['4', 'NOT A CARTRIDGE FILE'], ['5', 'NOT A CARTRIDGE FILE'], ['6', 'NOT A CARTRIDGE FILE'], ['7', 'NOT A CARTRIDGE FILE'], ['8', 'NOT THIS KIND YET'], ['9', 'NOT A CARTRIDGE FILE']]; let ok = true;
+    const writes = go('G1', [['C'], ['1', PICK]]).r.cf;
+    for (const [k, msg] of bad) { const a = go('G1', [['C'], ['1', PICK], ['C'], [k, PICK]]), e = holds(a.r, own);
+      if (e || !has(a.t, msg) || a.r.cf !== writes) { ok = false; fail('5 file ' + k + ': ' + e + ' writes ' + a.r.cf + ' of ' + writes + ' ' + show(a.t)); } }
+    if (ok) console.log('5: a page a byte short, half a head, a second head cut, bank 7, page type 4, an empty file: NOT A CARTRIDGE FILE; HOME pages: NOT THIS KIND YET; the cartridge that was in stays, nothing is written'); }
+  // a read error: the sectors of CARTS/PAGES.DCK are found from a good run; the second one fails in the check (the old cartridge stays), then only at its second read, in the load (none is left)
+  { const sector = readFileSync(K.G1).indexOf(pages.subarray(0, 512)) / 512 + 1;              // the file's second sector
+    const n = go('G1', [['C'], ['2', PICK]]).r.card.reads.filter((s) => s === sector).length; if (!Number.isInteger(sector) || n !== 2) fail('6: sector ' + sector + ' is read ' + n + ' times, wanted 2 (check and load)');
+    const a = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector, read: 1, seen: 0 } }), e = holds(a.r, own);
+    if (e || !has(a.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the check: ' + e + ' ' + show(a.t));
+    const b = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector, read: 2, seen: 0 } });
+    if (b.r.cartOn || !has(b.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the load: cart ' + b.r.cartOn.toString(16) + ' ' + show(b.t));
+    else if (!e) console.log('6: a read error in the check keeps the old cartridge; in the load it leaves none'); }
+  { const rows = (t) => t.filter((l) => /^[1-9] +K/.test(l)).length;
+    const a = go('G2', [['C']]), b = go('G2', [['C'], ['SPACE']]), c = go('G2', [['C'], ['SPACE'], ['2', PICK]]), e = holds(c.r, own);
+    if (rows(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || rows(b.t) !== 2 || e || !has(c.t, 'CARTRIDGE: K11')) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads'); }
+  { const p = cartPages(own), c = go('G0', [], { menuAsked: true, cartOn: p.on, cartWr: p.wr }), d = go('G0', [['C'], ['N']], { menuAsked: true, cartOn: p.on, cartWr: p.wr });
+    if (!has(c.t, 'CARTRIDGE: LOADED EARLIER') || d.r.cartOn) fail('8 a menu visit: ' + show(c.t) + ' ' + d.r.cartOn); else console.log('8: after a menu visit the menu says a cartridge is in; N takes it out even from a card with no .DCK'); }
+  if (FIVE.every((id) => existsSync(ROOT + 'out/programs/' + id))) {
+    K.G5 = makeCard('G5'); let ok = true;
+    FIVE.forEach((id, i) => { const a = go('G5', [['C'], [String(i + 1), 400]]), e = holds(a.r, cartFile(id)); if (e || !has(a.t, 'CARTRIDGE: ' + id.slice(5, 13).toUpperCase())) { ok = false; fail('9 ' + id + ': ' + e + ' ' + show(a.t)); } });
+    if (ok) console.log('9: the five downloaded cartridges load as core/tsrun/dock.js reads them');
+  } else console.log('9: out/programs is absent: the five downloaded cartridges NOT RUN');
+  console.log('carts ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 if (part === 'taperule') {
   // taperule (RS, F-172, Node, JS only): the start and stop rule of ts_tape (windows of 32,768 machine clocks = 4,096 T at 1x; 16 even reads = listening; 8 windows of 32 reads of row $7F for another EXROM; stock's
@@ -261,7 +328,7 @@ if (part === 'stock') {
   console.log('stock ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
-if (part === 'cart') {
+if (part === 'cart' || part === 'cartfive') {
   // cartridges (F-223): the card build with a cartridge's pages in bank 2 (from page 236) and its two flag words, against the JS machine with the same cartridge inserted (core/memory.js).
   const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -297,6 +364,7 @@ if (part === 'cart') {
     return true;
   };
   const clean = (x) => { for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(x.hdl + '.' + e, { force: true }); };
+  if (part === 'cart') {
   // the lab first: the program's results are what the cartridge alone says they must be
   const lab = createScenario('cart-pages'); for (let i = 0; i < 3; i++) lab.runFrame();
   const bad = C.cartProblems(lab.memory.ram, ex, home); if (bad.length) fail('cart-pages in the lab: ' + bad.slice(0, 4).join('; ')); else console.log('cart-pages in the lab: 32 blocks and the routine in a DOCK page read, write and keep as the cartridge says');
@@ -315,10 +383,55 @@ if (part === 'cart') {
   }
   { const x = run(planted, 'cart-plant', 'cart-pages', 3, []);
     if (!x.c || exitCodeOf(x.c) !== 1 || x.c.kind !== 'din') fail('planted PLANT_CART_ROMWR: expected exit 1, kind din; got ' + (x.c ? x.c.result + ' ' + x.c.kind : 'no result')); else console.log('planted PLANT_CART_ROMWR (a ROM page takes writes): found at row ' + x.c.row); clean(x); }
-  // a real cartridge from reset until its screen stands (the download is not in git: node tests/programs/fetch.mjs)
-  if (existsSync(ROOT + 'out/programs/cart-flight')) { const t = Date.now(), x = run(mach, 'cart-flight', 'cart-real:cart-flight', 140, []); expect('cart-flight, 140 frames from reset', x); clean(x); console.log('cart-flight ' + Math.round((Date.now() - t) / 1000) + ' s'); }
-  else console.log('cart-flight: out/programs is absent: that case NOT RUN');
+  }
+  // the downloaded cartridges, each from reset until its screen stands (the downloads are not in git: node tests/programs/fetch.mjs). 'cart' runs Flight Simulator; 'cartfive' (step end) the other four.
+  // Toolkit meets the T80 core's recorded difference K1 (BIT n,(HL): two undocumented flag bits) in the stock ROM at frame 134: the tick compare must end there, and the screen at frame 145 must still be the lab's
+  for (const [id, frames, known] of (part === 'cart' ? [['cart-flight', 140]] : [['cart-chess', 165], ['cart-toolkit', 145, 'K1'], ['cart-budgeter', 130], ['cart-mterm', 205]])) {
+    if (!existsSync(ROOT + 'out/programs/' + id)) { console.log(id + ': out/programs is absent: that case NOT RUN'); continue; }
+    const t = Date.now(), x = run(mach, id, 'cart-real:' + id, frames, []);
+    if (!known) expect(id + ', ' + frames + ' frames from reset', x);
+    else if (!x.c || x.c.result !== 'known-stop' || x.c.known !== known) fail(id + ': expected the known stop ' + known + '; got ' + (x.c ? x.c.result + ' ' + x.c.known + '\n' + x.c.text.split('\n').slice(0, 30).join('\n') : 'no result'));
+    else {
+      console.log(id + ': equal up to the known stop ' + known + ' at row ' + x.c.row);
+      const y = run(mach, id + '-screen', 'cart-real:' + id, frames, [], 'int'), lab = createScenario('cart-real:' + id);
+      for (let i = 0; i < frames; i++) lab.runFrame();
+      const want = Buffer.from(lab.memory.ram.subarray(0x4000, 0x5B00)), got = y.ran ? Buffer.from(F.readFileKind(y.hdl + '.ramend', 'ramend').subarray(0, 0x1B00)) : Buffer.alloc(0);
+      if (Buffer.compare(got, want) !== 0) fail(id + ': the screen at frame ' + frames + ' differs from the lab\'s'); else console.log(id + ': the screen at frame ' + frames + ' is the lab\'s');
+      clean(y);
+    }
+    clean(x); console.log(id + ' ' + Math.round((Date.now() - t) / 1000) + ' s');
+  }
   console.log('cart ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
+if (part === 'cartboot') {
+  // cartboot (F-223): the whole way on the board's form. BOOT_RUN with the real boot program and a card that has CLASSIC and CARTS/TEST.DCK; C, 1, 0 typed in the menu; after the hand-over 200 frames equal
+  // the JS machine with that cartridge inserted: our test cartridge runs to its end (every line OK, both counts).
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { missingTools, makeCard } = await import('../fpga/sim/boot/cards.mjs');
+  const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs');
+  const { cartPages, cartridgeOf } = await import('../fpga/sim/trace/scenarios-cart.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/rom/run/'; mkdirSync(RUN, { recursive: true });
+  const bm = await buildBoardMachine({ ram: 'sdram', bootRun: true, romCard: true });
+  const js = traceCached('cart-own', 200, { stops: 'after' }), hdl = RUN + 'cartboot', b2 = RUN + 'cartboot.b2';
+  const key = (bit, at) => ['--boot-step', bit + ':' + at + ':' + (at + 600000)];
+  const r = spawnSync(bm.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--boot-card', makeCard('G3'), ...key(3, 3000000), ...key(15, 8000000), ...key(20, 18000000), '--b2-out', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.status !== 0) fail('cartboot: the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300));
+  else {
+    const l = r.stdout.split('\n').find((q) => q.startsWith('BOOTRUN ')) ?? '', o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
+    if (o.state !== '1' || o.regs_bad !== '0' || o.f4 !== '0' || o.ff !== '0' || +o.hand_T < 18000000) fail('cartboot: the hand-over: ' + l);
+    else console.log('cartboot: C, 1, 0 typed; hand-over at ' + Number(o.hand_T).toLocaleString('en') + ' T-states, ' + o.blocks + ' SD blocks read');
+    const c = compare(js.prefix, hdl);
+    if (exitCodeOf(c) !== 0) fail('cartboot: differs from the JS machine:\n' + c.text.split('\n').slice(0, 30).join('\n'));
+    else console.log('cartboot, 200 frames from the hand-over: ' + c.text.split('\n').find((q) => q.startsWith('MATCH')).slice(0, 110));
+  }
+  for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(hdl + '.' + e, { force: true });
+  console.log('cartboot ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
 if (part === 'boot') {
@@ -809,13 +922,13 @@ if (part === 'card') {
   else {
     const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
     const { readBas, basicTape } = await import('../demos/basic-tape.mjs');
-    const want = { 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
+    const want = { 'CARTS/TEST.DCK': readFileSync(ROOT + 'demos/cart-test.dck'), 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
       'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K DMA SPEED STORAGE\n' };
     const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
     const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
     if (extra.length || missing.length) fail('1: files: extra ' + extra.join(',') + ' missing ' + missing.join(','));
     for (const [f, v] of Object.entries(want)) if (have.includes(f) && Buffer.compare(readFileSync(dir + '/' + f), Buffer.from(v)) !== 0) fail('1: ' + f + ' differs from what it should be');
-    if (!failed) console.log('1: tools/fpga-card.mjs: ' + have.length + ' files with the contents and sizes of the brief (HOME 16,384, EXROM 8,192, commands.bin 40,960 = 5 banks, LeapNext BANKS 57,344 = 7 banks); the tool printed the copy hint: ' + /Copy the whole ROMS folder/.test(r1.stdout));
+    if (!failed) console.log('1: tools/fpga-card.mjs: ' + have.length + ' files with the contents and sizes of the brief (HOME 16,384, EXROM 8,192, commands.bin 40,960 = 5 banks, LeapNext BANKS 57,344 = 7 banks); the tool printed the copy hint: ' + /Copy the whole ROMS folder, CARTS/.test(r1.stdout));
     // the tool refuses a non-empty directory and a path under /dev
     // each refusal must be the tool's own check, named in its message (end review: a failing mkdir under /dev/null also exits 1, so the exit code alone could not fail)
     const again = tool([dir]); if (again.status !== 1 || !/not an empty directory/.test(again.stdout)) fail('1: a non-empty directory was not refused by the tool\'s check (exit ' + again.status + ': ' + again.stdout.trim() + ')');
