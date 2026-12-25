@@ -826,7 +826,17 @@ ldn:   DONE
 .flag OPEN 6
 .routine r_look
 lk5:   MOV RC, LY
-lkr:   SUB TQ, TQ
+lkr:   MOV TU, F.CROW(RSR)                     # F-211: a row that no window crosses, source and destination, moves in one piece
+       COVQ TU, ROW
+       BT COV, lkcl ;@PLANT ROWSRC: NOP
+       MOV TU, F.CROW(RDR)
+       COVQ TU, ROW
+       BT COV, lkcl ;@PLANT ROWDST: NOP
+       MOV TQ, PSC
+       MOV TU, LX
+       CALL emit
+       JMP lkn
+lkcl:  SUB TQ, TQ                              # a window crosses one of the two rows: cell by cell
        LDFL OPEN
        BT BACK, scd
        MOV SX, PSC

@@ -15,7 +15,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   output busy, output run, output [9:0] slot_v,
   output m_req, output m_we, output [16:0] m_addr, output [3:0] m_be, output [31:0] m_wdata, input m_ack, input m_idle, input m_rvalid, input [31:0] m_rdata,
   output [12:0] r_addr, output r_re, output r_we, output [17:0] r_d, input [17:0] r_q,
-  output [11:0] c_addr, input c_q, input any_cov,
+  output [11:0] c_addr, output c_row, input c_q, input any_cov,
   input stopq                                 // G3: command 0 or a mode write has come while the program runs (condition STOPQ)
 );
   reg run_r; reg [4:0] vl, vt;
@@ -53,6 +53,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   assign ans_clr = (act == 5'd25) & (cmd == 5'd7) & p_q[0];
   assign r_addr = ra[12:0];
   assign c_addr = ra[11:0];
+  assign c_row = (act == 5'd12) & k[0];                      // F-211: COVQ reg, ROW
   assign slot_v = slot_r;
   wire done_fire = (sq == 3'd7) & ~stall;
   always @(posedge clk) begin

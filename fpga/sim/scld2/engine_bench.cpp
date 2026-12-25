@@ -1,5 +1,5 @@
 // Ours (engine core measurement, fpga/ENGINE_BRIEF.md sections 5 and 6), MIT. The Verilator bench: a CPU model that replays a sequence file (made by engine-ref.mjs from core/scld2.js) with the replay rule of
-// 6.1, memory models A (zero wait), B (random stalls) and C (a job holds the port 4 clocks), the record RAM (8,192 x 18), the covered map and its recompute (from the front's own window array), and the checks.
+// 6.1, memory models A (zero wait), B (random stalls) and C (a job holds the port 4 clocks), the record RAM (8,192 x 18), and the checks (the covered cells are scld2_cover's, inside engine_top).
 //   Vbench SEQ.TXT MEM.BIN [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats] [--free] [--dumpall] [--hang CLOCKS]
 // --free: nothing is compared with the reference (a sequence that stops a FILL at a clock of the test's own choosing); each read prints `READ reg value`. --dumpall: the state is dumped at the end too.
 // The first difference is printed (FAIL kind ... cmd=K access=I item=J) and the whole state is dumped; the exit code is 1. A clean run prints `RESULT fails=0 late=...` and, with --stats, the throughput rows.
@@ -19,7 +19,6 @@ static std::vector<Access> acc;
 static std::vector<std::vector<uint32_t>> khash;     // hash lists of the K lines
 static uint8_t mem[524288];
 static uint32_t rec[8192];                            // 18-bit records, {picture, cell}
-static uint8_t cov[4096]; static bool any_cov = false;
 
 static const int PICTURE_BYTES = 196608;
 struct Geom { int w, h, lb, cols, rows; };
@@ -34,13 +33,6 @@ static uint64_t now = 0;
 static uint8_t wbyte(int i) { return FRONT(wm)[i]; }
 
 static void records_clear() { for (int p = 0; p < 2; p++) for (int c = 0; c < 4096; c++) rec[p * 4096 + c] = 7 << 8; }
-static void recompute_cover(int mode) {
-  Geom g = geom(mode); memset(cov, 0, sizeof cov); any_cov = false;
-  for (int n = 2; n < 8; n++) {
-    int w0 = wbyte(n * 16), w1 = wbyte(n * 16 + 1), w2 = wbyte(n * 16 + 2), w3 = wbyte(n * 16 + 3);
-    for (int r = w1; r < std::min(g.rows, w1 + w3); r++) for (int c = w0; c < std::min(g.cols, w0 + w2); c++) { cov[r * g.cols + c] = 1; any_cov = true; }
-  }
-}
 static void state_hashes(int mode, std::vector<uint32_t>& h) {
   Geom g = geom(mode); h.clear();
   for (int p = 0; p < 2; p++) for (int y = 0; y < g.h; y++) h.push_back(fnv(mem + p * PICTURE_BYTES + y * g.lb, g.lb));
@@ -96,7 +88,7 @@ int main(int argc, char** argv) {
   { FILE* f = fopen(argv[2], "rb"); if (!f || fread(mem, 1, sizeof mem, f) != sizeof mem) { fprintf(stderr, "no %s\n", argv[2]); return 2; } fclose(f); }
   ctx = new VerilatedContext; top = new Vengine_top{ctx};
   records_clear();
-  top->clk = 0; top->rst = 1; top->cpu_req = 0; top->cpu_we = 0; top->cpu_reg = 0; top->cpu_wdata = 0; top->bank_in = 0; top->m_ack = 0; top->m_rvalid = 0; top->m_rdata = 0; top->r_q = 0; top->c_q = 0; top->any_cov = 0;
+  top->clk = 0; top->rst = 1; top->cpu_req = 0; top->cpu_we = 0; top->cpu_reg = 0; top->cpu_wdata = 0; top->bank_in = 0; top->m_ack = 0; top->m_rvalid = 0; top->m_rdata = 0; top->r_q = 0;
   top->eval();
 
   const uint64_t START = 400, HANG = hang;
@@ -105,7 +97,7 @@ int main(int argc, char** argv) {
   // memory port model
   bool pend = false; int age = 0, delay = 0; uint32_t pf_addr = 0, pf_be = 0, pf_wdata = 0; bool pf_we = false;
   bool rv_wait = false; uint64_t rv_at = 0; uint32_t rv_data = 0;
-  uint32_t next_rq = 0; uint8_t next_cq = 0;
+  uint32_t next_rq = 0;
   // the command in flight
   struct Cur { bool on = false; size_t i = 0; uint64_t c0 = 0; char cls = '-'; int P = 0, tally = 0, no = 0; bool pdone = false, rdone = false, late = false; uint64_t R = 0, Prtl = 0; long ports = 0; int cmd = 0; int mode = 0; long long first = -1; } cur;   // first: clocks from the command write to the first memory request (Engine 2 M3a measurement)
   // Why an access may differ from the reference (brief 6.1, as tightened by the mid-step review, fpga/ENGINE_MID_REVIEW.md B2):
@@ -121,7 +113,6 @@ int main(int argc, char** argv) {
   std::map<std::string, int> lateBy;
   // statistics: by command number and mode: clocks (R) and slots
   struct St { long n = 0, late = 0; double clocks = 0, slots = 0, ports = 0; double maxratio = 0; }; std::map<int, St> st;
-  uint64_t lastRecover = 0; int recoverMode = 0; bool recoverPending = false; uint64_t recoverAt = 0;
   std::vector<uint32_t> hv;
   auto fail = [&](const char* kind, const std::string& what, int cmdNo, int item) {
     printf("FAIL %s cmd=%d access=%d item=%d %s\n", kind, cmdNo, (int)ai, item, what.c_str()); fails++; dump(dumpFile); };
@@ -136,7 +127,7 @@ int main(int argc, char** argv) {
     }
     top->m_rvalid = 0; top->m_rdata = 0; top->m_ack = 0;
     if (rv_wait && now == rv_at) { top->m_rvalid = 1; top->m_rdata = rv_data; rv_wait = false; }
-    top->r_q = next_rq; top->c_q = next_cq; top->any_cov = any_cov;
+    top->r_q = next_rq;
     top->eval();
     if (active && now == present) presRun = top->dbg_run;
     // ---- the memory port ----
@@ -228,8 +219,7 @@ int main(int argc, char** argv) {
       if (a.op == 'W' && (a.reg == 0x41 || (a.reg == 0x52 && a.val == 0)) && cur.on && !cur.pdone) { cur.pdone = true; lateBy["P not compared (stop or mode write)"]++; }
       if (a.op == 'W' && (a.reg == 0x41 || a.reg == 0x52)) st3ok = false;
       if (a.op == 'W' && a.reg == 0x41) { drift = 0; jsIdle = true; stopRun = false; }
-      if (a.op == 'W' && a.reg == 0x41) { mode = (a.val >= 1 && a.val <= 6) ? a.val : 0; drawn = 0; records_clear(); recoverPending = true; recoverAt = now + 135; }
-      if (a.op == 'W' && a.reg == 0x55) { recoverPending = true; recoverAt = now + 1; }
+      if (a.op == 'W' && a.reg == 0x41) { mode = (a.val >= 1 && a.val <= 6) ? a.val : 0; drawn = 0; records_clear(); }
       if (a.op == 'W' && a.reg == 0x52) {
         if (a.val == 0) { jsIdle = true; if (top->dbg_run) { stopRun = true; lateBy["stop during run"]++; } else { drift = 0; stopRun = false; } }
         else {
@@ -252,10 +242,8 @@ int main(int argc, char** argv) {
         rv_wait = true; rv_at = now + rd; rv_data = d;
       }
     }
-    // records and covered map (registered reads)
+    // records (registered reads)
     next_rq = top->r_re ? rec[top->r_addr & 8191] : 0x2A5A5u; if (top->r_we) rec[top->r_addr & 8191] = top->r_d;
-    next_cq = cov[top->c_addr & 4095];
-    if (recoverPending && now >= recoverAt) { recompute_cover(mode); recoverPending = false; }
     // the clock edge
     top->clk = 1; top->eval(); top->clk = 0; if (dropReq) { top->cpu_req = 0; dropReq = false; } top->eval();
     if (ai >= acc.size() && !active && (!cur.on || (cur.rdone && cur.pdone) || cur.cls == 's') && now > prevPerf + 50) break;

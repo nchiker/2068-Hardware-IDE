@@ -3,12 +3,11 @@
 Worktree `/home/charlie.day/Projects/2068-Hardware-IDE-scroll`, branch `scroll-wt`. Not pushed, not merged.
 
 ## State
-- **C1 and C2 are not built.** No RTL, microcode or assembler change.
-- Done: the baseline, and the script that measures it (`fpga/figures/src/scroll-mode4.mjs window 1 4`, new `window` argument; the old runs are unchanged, not rerun).
-- Run: that script once (about 8 minutes, under the heavy lock). It exits 1, as expected before the change (8 rows over the limit, 0 late lines).
-- Not run: every test unit, any release build (so no timing or size figures for this part), the board.
-- Not done: `docs/LEAPNEXT_CHANGES.md` and `fpga/DECISIONS.md` (nothing in the machine has changed yet).
-- No failures.
+- **C1 is built and tested; C2 is not built.** A review of C1 comes before C2.
+- Figures: `fpga/figures/scroll-mode4.md`, last section. Scroll meets 1.05 (1.04 and 0.60); the copy across the 20x8 window is 2.63 (limit 2).
+- Passed, once each: `fpga-ucasm`, `fpga-engine-ref`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`.
+- Not run: the other units `--why` names for these files (144 in all, anything built from `fpga/rtl`), any release build (no timing or size figures), the board.
+- LeapNext row 30 is written, not sent.
 
 ## Baseline (V, Verilator machine bench, mode 4, CPU held, mean of 3, ticks)
 | Shape | Window | 1x | 4x | lab | ratio | limit |
@@ -40,7 +39,7 @@ The scroll's lab figure for 20x8 equals the plan's (170,828). The plan's copy (l
 - `r_look` holds the `MERGE` plants; keep their anchors. `r_copy` holds `DIR`.
 
 ## Next steps
-1. Build C1. Run `node fpga/figures/src/scroll-mode4.mjs window 1 4`; the plan expects the scroll near 1.15 x (20x8) and no change for the copy.
+1. (Done) Build C1. Run `node fpga/figures/src/scroll-mode4.mjs window 1 4`; the plan expects the scroll near 1.15 x (20x8) and no change for the copy.
 2. Build C2, measure again. Stop point: scroll within 1.05, copy within 2.
 3. Extend `fpga-scld2r5-map` with the two new answers against the lab's rule; `-engine` cases (copies up, down, left, right, window at each edge, six windows, half-cell offsets, modes 1, 4, 6); one planted fault each (row answer one row off, run one too long).
 4. Impacted units, once each: `fpga-ucasm`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`. Check with `node tests/run.mjs --why FILE...`; it may name more.

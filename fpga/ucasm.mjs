@@ -9,7 +9,7 @@ export const ROM_WORDS = 2560, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
 // Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
 //   op:   NOP | MOV d, B | ADD d, B | SUB d, B | CMP d, B | AND d, B | OR d, B | MOVC.cond d, B
 //   B:    REG | [IMM] n | BYTE[P14] | BYTE[PH14] (high: sign-extended byte times 256) | BYTE[W3] | BYTE[WH3] | CONST NAME | REG<<c | REG>>3 | REG<<3 | FUNC NAME(REG) | F.NAME(REG)
-//   act:  RD RD1 RDS RDS1 WRF WRC WRP WRX RRD RWRF RWRR COVQ take a register (the address); LDCNT LDFM LDLM LDR LDFCOL LDREC LDPFL SLOT DECN ANSCLR take none; LDFL flag; WWR reg, idx; ANSW reg, regb (the length strobe since CS: no operands in the program; the two-register form stays for the golden encodings); ACT n
+//   act:  RD RD1 RDS RDS1 WRF WRC WRP WRX RRD RWRF RWRR COVQ take a register (the address; COVQ reg, ROW asks for the whole row, F-211); LDCNT LDFM LDLM LDR LDFCOL LDREC LDPFL SLOT DECN ANSCLR take none; LDFL flag; WWR reg, idx; ANSW reg, regb (the length strobe since CS: no operands in the program; the two-register form stays for the golden encodings); ACT n
 //   seq:  NEXT | JMP label | JMPD label (the dispatch: label's low 4 bits are 0; the target is {label[9:4], cmd}) | BT cond, label | BF cond, label | CALL label | RET | DONE | SEQ n, label
 //   directives: .reg NAME n   .flag NAME i   .equ NAME v   .routine NAME ... .end   .org n        comments: # to the end of the line
 //   a plant: a suffix `;@PLANT NAME: <replacement microinstruction>` on the line it replaces (one word for one; addresses never move).
@@ -100,6 +100,7 @@ function parseUI(text, env) {
       let a = splitArgs(rest);
       if (head === 'ACT') { const n = parseNumber(a[0] ?? '', env); if (n === null || n < 0 || n > 31) fail('RESERVED', `bad act number '${a[0]}'`); f.act = n; info.actName = 'ACT'; if (n > 31) fail('RESERVED', `act ${n} is reserved`); continue; }
       f.act = NAMES.act[head]; info.actName = head;
+      if (head === 'COVQ' && a.length === 2) { if (a[1] !== 'ROW') fail('FORMAT', `bad COVQ query '${a[1]}'`); f.K = 1; info.actK = true; a = [a[0]]; }   // F-211: K[0] asks whether any window crosses the cell's row
       if (ADDR_ACTS.has(f.act)) { if (a.length !== 1) fail('FORMAT', `${head} takes one register (the address)`); setD(regOf(a[0], env, head), head); }
       else if (head === 'LDFL' && a.length === 1 && a[0] === 'CNTOFF') { setD(15, 'LDFL'); }        // the line counter's off switch (value: N). d, not K: K is a branch's target
       else if (head === 'LDFL') {                                    // LDFL flag[, EQ]: EQ takes the record compare instead of N (d bit 3)
@@ -153,6 +154,7 @@ function parseUI(text, env) {
     } else fail('FORMAT', `cannot read '${fld}'`);
   }
   // per-µI rules
+  if (f.act === NAMES.act.COVQ && !info.actK && (info.kimm || f.seq === 2 || f.seq === 3)) fail('K-COVQ', 'COVQ reads K: a K operand or a branch on its µI would choose the query');
   if (info.actK && info.kimm) fail('K-ACT', `${info.actName} uses K: a K operand (IMM, BYTE, CONST, FUNC) on the same µI would clash`);
   const branch = [1, 2, 3, 4, 6].includes(f.seq);
   if (branch && info.kimm) fail('K-BRANCH', `a K operand (IMM, BYTE, CONST, FUNC) with ${info.seqName}: K is the branch target`);

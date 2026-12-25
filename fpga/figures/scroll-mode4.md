@@ -113,3 +113,15 @@ In the second case 11 rows are over 1.05: `box 64x64` in mode 3 (1.09) and copie
 **Release build:** 0 setup and 0 hold violations; worst slack 0.566 ns (`clk_sd`); logic 12,979 (12,411 before), registers 5,544, block RAM 39 (unchanged).
 
 **The owner's 1,000 PRINTs** (expected about 199 to 205 frames, was 251) need the board: not done.
+
+## With a window open, step C1 (2026-12-25, branch scroll-wt)
+`node fpga/figures/src/scroll-mode4.mjs window 1 4`. V: Verilator machine bench, mode 4, CPU held, mean of 3, ticks; 1x and 4x differ by under 2%, 4x shown. 0 late lines. No release build yet.
+
+| Shape | Window | Before | C1 | lab | C1 to lab | limit |
+|---|---|---|---|---|---|---|
+| Scroll one row | 20x8 at cell (20,8) | 322,124 | 176,545 | 170,828 | 1.03 | 1.05 |
+| Scroll one row | 1x1 at cell (30,10) | 335,130 | 116,440 | 193,795 | 0.60 | 1.05 |
+| Copy 256x64, (0,112) to (8,40) | 20x8 | 62,572 | 56,619 | 21,548 | 2.63 | 2 |
+| Copy 256x64, (0,112) to (8,40) | 1x1 | 70,324 | 26,926 | 32,902 | 0.82 | 2 |
+
+At 1x: 1.04, 0.60, 2.63, 0.81. The script exits 1 for the two 20x8 copy rows.
