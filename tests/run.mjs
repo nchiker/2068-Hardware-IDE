@@ -306,6 +306,7 @@ const TESTS = {
   'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
   'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),
+  'fpga-menu': test(['tests/fpga-menu.mjs', 'fpga/boards/tangnano20k/ts_top.v', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], [], 'fpga-menu'),     // the boot menu takes every NEEDS.TXT word the release build has
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-rel': test([...ROM_HDL, ...LEAPNEXT], ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
