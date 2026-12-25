@@ -10,6 +10,7 @@ module ts_doors (
   input  fetch_go, input read_go, input read_take, input intack, input [7:0] di_take,
   input  cmd_on, input in_door, input s0_nz, input s0_is1, input st0, input st1,
   output enter_ev, output [3:0] enter_which, output enter_b3, output leave_err, output forget, output stale_ev, output hide_eff,
+  output report,                                      // the fetch at $0EC8, stock's report path, with HOME in chunk 0: the second AY goes quiet, $24 is cleared
   output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
   output reg [15:0] ent
 );
@@ -21,11 +22,12 @@ module ts_doors (
 `else
   wire H0 = !f4[0] && st0, H16 = !f4[0] && !f4[1] && !cmd_on && st0 && st1;  // homeIn(0b01), homeIn(0b11): no $F4 paging in the chunks, no memory slot there (F9: st0/st1, the slot is stock), and in chunk 1 no command bank (no cartridge)
 `endif
-  // 35 address comparators: the table's addresses and the patch targets (a shared high-byte predecode is Gowin's business)
+  // 36 address comparators: the table's addresses and the patch targets (a shared high-byte predecode is Gowin's business)
   wire h_0d31 = a == 16'h0D31, h_1a73 = a == 16'h1A73, h_1a76 = a == 16'h1A76, h_0008 = a == 16'h0008, h_2aad = a == 16'h2AAD, h_2ab0 = a == 16'h2AB0, h_146c = a == 16'h146C, h_1472 = a == 16'h1472;
   wire h_146e = a == 16'h146E, h_1a45 = a == 16'h1A45, h_25c8 = a == 16'h25C8, h_25d4 = a == 16'h25D4, h_3d00 = a == 16'h3D00, h_3d03 = a == 16'h3D03, h_3d06 = a == 16'h3D06, h_13cd = a == 16'h13CD;
   wire h_0068 = a == 16'h0068, h_00fc = a == 16'h00FC, h_01ab = a == 16'h01AB, h_0236 = a == 16'h0236, h_0238 = a == 16'h0238, h_086b = a == 16'h086B, h_0898 = a == 16'h0898, h_0055 = a == 16'h0055;
   wire h_001b = a == 16'h001B, h_007b = a == 16'h007B;
+  wire h_0ec8 = a == 16'h0EC8;
   wire t_2000 = a == 16'h2000, t_2009 = a == 16'h2009, t_200c = a == 16'h200C, t_200f = a == 16'h200F, t_2012 = a == 16'h2012, t_2015 = a == 16'h2015, t_2018 = a == 16'h2018, t_201b = a == 16'h201B, t_202d = a == 16'h202D;
   wire R3 = |banks[7:2];                                                    // banks > 3 (romBanks > TAPE_BANK)
 `ifdef PLANT_F9_EXROMST0
@@ -74,6 +76,11 @@ module ts_doors (
   assign leave_err = go && h_0055 && in_door;
   assign forget = go && h_0d31 && H0;
   assign stale_ev = go && (h_1a45 || h_0055);
+`ifdef PLANT_AY2_NOREPORT
+  assign report = 1'b0;                                                     // planted fault (bench only): a report is not seen
+`else
+  assign report = go && h_0ec8 && H0;
+`endif
   assign hide_eff = hide && !fetch_go;
 
   // ---- the patch: pairs 0 $0008->$2000 statement, 1 $0008->$2018 function, 2 $0008->$2015 words, 3 $25C8->$2018 CAT, 4 $25D4->$201B ERASE, 5 $146E->$202D OPEN, 6 $13CD->$2009 close,

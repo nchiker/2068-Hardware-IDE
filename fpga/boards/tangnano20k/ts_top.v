@@ -88,7 +88,8 @@ module ts_top(input clk27, input clk_ms,
   // ---- the keys
   wire dev_spd; wire [1:0] dev_spdv;            // developer frame 8C (ts_keys), read by ts_machine and ts_romctl below
   wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready, dev_menu, dev_sel, img_valid, img_first, img_ready, img_bad; wire [1:0] sel_t, img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
-  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+  wire [27:0] newkeys; wire keys_quiet; wire [9:0] ay2_mix;      // the new keys and the second AY (the gateway)
+  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.quiet(keys_quiet), .newkeys(newkeys), .clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .dev_spd(dev_spd), .dev_spdv(dev_spdv), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
     .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
@@ -148,7 +149,7 @@ module ts_top(input clk27, input clk_ms,
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .d_act(sc_d_act), .slot_want(),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_unfin(sp_unfin),
     .late_lines(sc_late), .wbase(sc_wbase), .mode(sc_mode), .busy(), .run(), .start(), .slot_v());
-  ts_gateway #(.SCLD2(SCLD2)) u_gw(.mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk_mach), .rst(mrst), .gw_on(gw_on), .banks(rc_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(ff_o[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
+  ts_gateway #(.SCLD2(SCLD2)) u_gw(.newkeys(newkeys), .keys_quiet(keys_quiet), .ay2_mix(ay2_mix), .mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk_mach), .rst(mrst), .gw_on(gw_on), .banks(rc_banks), .ex_sd(ex_sd), .a(a_o), .f4(f4_o), .ff7(ff_o[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(MEM_ON), .dma_on(DMA_ON), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(1'b1), .spd_base(spd_base), .ceil(ceil), .sel_o(gw_sel_o), .forget(mem_forget),
     .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(dma_n_r), .r_dma_left(dma_left_r), .r_dma_err(dma_err_r), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),
@@ -203,7 +204,8 @@ module ts_top(input clk27, input clk_ms,
               .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n));
 
   // ---- the sound: the tape's pulses are mixed while it plays (the simulator mixes the EAR level of a playing tape at 0.25)
-  ts_audio u_aud(.clk(clk_mach), .run(run_m[1]), .spk(speaker), .mic(mic), .tape_on(tape_playing && ear), .ay_mix(ay_mix), .pa_en(pa_en), .bclk(i2s_bclk), .lrck(i2s_lrck), .din(i2s_din), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .smp_o(smp_o));
+  reg [10:0] ay_sum = 11'd0; always @(posedge clk_mach) ay_sum <= {1'b0, ay_mix} + {1'b0, ay2_mix};      // both chips at the same level; loud together is clipped by ts_audio
+  ts_audio u_aud(.clk(clk_mach), .run(run_m[1]), .spk(speaker), .mic(mic), .tape_on(tape_playing && ear), .ay_mix(ay_sum), .pa_en(pa_en), .bclk(i2s_bclk), .lrck(i2s_lrck), .din(i2s_din), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .smp_o(smp_o));
 
   // ---- the report (not in the release build)
 `ifdef RELEASE

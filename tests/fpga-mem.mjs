@@ -24,7 +24,8 @@ if (part === 'fit') {
   const { fitNewParts } = await import('../core/config.js');
   const { createScld } = await import('../core/scld.js');
   const scld = createScld({ ramOf: () => null });
-  const p = f9Parts(scld), ref = fitNewParts({ scld, sound: null, keyboard: null, banks: BANKS, commandRom, storage: null, net: null });
+  const { createSound } = await import('../core/sound.js'), { createKeyboard } = await import('../core/keyboard.js');
+  const p = f9Parts(scld, commandRom, { sound: createSound(), keyboard: createKeyboard() }), ref = fitNewParts({ scld, sound: createSound(), keyboard: createKeyboard(), banks: BANKS, commandRom, storage: null, net: null });
   const names = (ds) => ds.map((d) => d.name);
   const regNames = (ports) => ports.parts.map((d) => d.name);
   const refPorts = ref.devices.find((d) => d.name === 'hardware registers');
@@ -38,10 +39,10 @@ if (part === 'fit') {
   const m = machine(), bus = m.bus;
   const out = (port, v) => bus.cpuBus.out(port, v), inn = (port) => bus.cpuBus.in(port);
   const reg = (r) => { out(0x27, r); return inn(0x2F); };
-  const exp = (r) => (r === 0 ? 0x4C : r === 1 ? 1 : r === 4 ? (WITH_DMA ? 0x51 : 0x41) : r === 0x18 ? 224 : r === 0x1A ? 1 : r === 0x1B ? 0xE1 : r === 0x1D ? 224 : r === 0x35 ? 5 : r === 0x36 ? 3 : r === 0x32 ? 0xFF : r === 0xF0 ? (WITH_DMA ? 1 : 0) : (r >= 0x10 && r <= 0x17) ? 0xFF : 0);
+  const exp = (r) => (r === 0 ? 0x4C : r === 1 ? 1 : r === 4 ? (WITH_DMA ? 0x5D : 0x4D) : r === 0x25 ? 1 : r === 0x8E || r === 0x8F ? 0xFF : r === 0x18 ? 224 : r === 0x1A ? 1 : r === 0x1B ? 0xE1 : r === 0x1D ? 224 : r === 0x35 ? 5 : r === 0x36 ? 3 : r === 0x32 ? 0xFF : r === 0xF0 ? (WITH_DMA ? 1 : 0) : (r >= 0x10 && r <= 0x17) ? 0xFF : 0);
   const bad = [];
   for (let r = 0; r < 256; r++) { if (r === 2 || r === 3) continue; const v = reg(r); if (v !== exp(r)) bad.push('$' + r.toString(16) + '=' + v + ' (wanted ' + exp(r) + ')'); }
-  if (bad.length) fail('the register map differs from 2.1: ' + bad.slice(0, 8).join(', ')); else console.log('the register map of the F9 fit reads as 2.1 says ($04 = $' + (WITH_DMA ? '51' : '41') + ', 224 banks, 1 system bank, version 1, command ROM $E1, $F0 = 1)');
+  if (bad.length) fail('the register map differs from 2.1: ' + bad.slice(0, 8).join(', ')); else console.log('the register map of the F9 fit reads as 2.1 says ($04 = $' + (WITH_DMA ? '5D' : '4D') + ', 224 banks, 1 system bank, version 1, command ROM $E1, $F0 = 1)');
 }
 
 if (part === 'slots') {

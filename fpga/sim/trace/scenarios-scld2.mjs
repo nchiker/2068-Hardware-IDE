@@ -10,6 +10,7 @@ import { createMapper } from '../../../core/mapper.js';
 import { createDoors } from '../../../core/doors.js';
 import { createCommandHardware } from '../../../core/command-hw.js';
 import { createHardwarePorts } from '../../../core/hwregs.js';
+import { soundAndKeys } from '../../../tests/fpga-f8-fit.mjs';
 import { createDmaPart } from '../../../core/dma.js';
 import { createScld2, VID } from '../../../core/scld2.js';
 import { builder, REG, QCODE } from '../scld2/engine-seq.mjs';
@@ -717,14 +718,16 @@ export function sc4Setup(name, H) {
 export function scld2Machine() {
   const rom = (n) => new Uint8Array(readFileSync(ROOT + 'roms/' + n)), banks = rom('commands.bin');
   let added = null;
-  const video = (scld) => {
+  const video = (scld, sound, keyboard) => {
     let ports = null;
+    const sk = soundAndKeys(sound, keyboard);
     const v = createScld2(scld, { version: 2 });              // the FPGA has version 2 until the drawing parts (brief 16)
     const mapper = createMapper({ banks: 224, video: v, systemBanks: 1, commandRom: banks });
-    const doors = createDoors({ mapper, startup: () => ports.reset() });
+    const doors = createDoors({ mapper, startup: () => { ports.reset(); sk.startup(); } });
+    sk.doors(doors);
     const commands = createCommandHardware({ mapper, doors });
     const dma = createDmaPart({ scld, mapper, video: null });
-    ports = createHardwarePorts([mapper, v, commands, dma]);
+    ports = createHardwarePorts([mapper, v, commands, sk.second, dma, sk.keys].filter(Boolean));
     added = { memory: mapper, video: v, commands, doors, ports, dma };
     extra.push(mapper, commands, ports, doors);
     return scld;

@@ -86,10 +86,11 @@ int main(int argc, char** argv) {
     else if (cmd == "BB") { double per; is >> per; auto a = hexes(is); auto b = hexes(is); send(a, b, per); }
     else if (cmd == "E") { int pin; double per; is >> pin >> per; auto v = hexes(is); if (pin == 0) send(v, {}, per, true); else { pin1 = 1; /* only pin 0 is used for framing errors */ } }
     else if (cmd == "I") { long n; is >> n; idle(n); }
+    else if (cmd == "Z") { int v; is >> v; m->quiet = v; }
     else if (cmd == "M") { std::string h; is >> h; pressed = strtoull(h.c_str(), 0, 16); }
     else if (cmd == "Q") {
       uint64_t k = 0; for (int i = 0; i < 40; i++) if (!((m->keys_n >> i) & 1)) k |= 1ull << i;
-      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s menu=%ld bad=%ld sel=%s img=%s p71=%u e71=%u\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str(), n_menu, n_bad, sels.c_str(), img.c_str(), (unsigned)m->hid1_cnt, (unsigned)m->err1_cnt);
+      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s menu=%ld bad=%ld sel=%s img=%s p71=%u e71=%u nk=%07x\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str(), n_menu, n_bad, sels.c_str(), img.c_str(), (unsigned)m->hid1_cnt, (unsigned)m->err1_cnt, (unsigned)m->newkeys);
       rst_max = 0; n_clr = n_play = n_stop = n_dump = 0; n_menu = n_bad = 0; tape.clear(); img.clear(); sels.clear();
     }
   }
