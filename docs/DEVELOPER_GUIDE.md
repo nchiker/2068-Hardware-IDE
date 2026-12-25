@@ -22,10 +22,10 @@ It starts several ROMs from a menu:
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
-2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets without LeapNext, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS.
+2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
-With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. To add LeapNext, run `node tools/fpga-card.mjs DIR --leapnext PATH` (2.2) and copy `DIR/ROMS/LEAPNEXT` into the card's `ROMS` folder. Add a `SPEED.TXT` there for speed. Sections 2.2 and 2.3 build the card and bitstream yourself.
+With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
 
 You need:
 
@@ -65,8 +65,8 @@ node tools/fpga-card.mjs DIR --leapnext PATH
 
 - `DIR` is a new or empty folder on your computer. Copy `ROMS`, `CARTS` and `FILES` from it to the root of the card.
 - `PATH` is a folder holding `leapnext-0.rom`, `leapnext-1.rom` and `leapnext-banks.bin`.
-  - With access to the LeapNext repository, use its font build `925600560c4b` (version 3.0.0).
-  - Without it, use `--leapnext roms`. That copy in this repo is older: no `FONT`, and `FILL` only spreads until it meets set pixels.
+  - For the current LeapNext (font build `925600560c4b`, version 3.0.0), take the `ROMS/LEAPNEXT` folder from the download. Its source is at https://github.com/nchiker/LeapNext (branch `font`).
+  - To build the card with LeapNext here without those three files, use `--leapnext roms`. That copy in this repo is older: no `FONT`, and `FILL` only spreads until it meets set pixels.
   - Leave `--leapnext` off for no LeapNext.
 - **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and `ROMS/LEAPV2`. Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
 - For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names).
@@ -264,7 +264,7 @@ The card has `TEST.DCK` (source `demos/cart-test.asm`). It checks each kind of p
 
 ## 5. LeapNext
 
-A BASIC with no line numbers, a full-screen 64-column editor with coloured keywords, and about 465K free. It needs 512K, which the board has. Your program is kept over Reset; `NEW` clears it. The full manual is in the LeapNext repository.
+A BASIC with no line numbers, a full-screen 64-column editor with coloured keywords, and about 465K free. It needs 512K, which the board has. Your program is kept over Reset; `NEW` clears it. The full manual is [docs/MANUAL.md in the LeapNext repository](https://github.com/nchiker/LeapNext/blob/font/docs/MANUAL.md).
 
 Type a program line by line, then `run`. A line starting with `:` runs at once.
 

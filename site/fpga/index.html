@@ -161,7 +161,7 @@ ul.tight li { margin: 4px 0; }
   <p class="sub"><b>Developer preview.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with the lab’s invented extras, up to 8× speed. An SD card, the board and a Raspberry Pi Pico for a USB keyboard. Use at your own risk.</p>
   <p><b>Three downloads</b></p>
   <div class="dl"><a class="btn" href="ts2068-fpga.fs" download>1. Board: ts2068-fpga.fs</a><a class="btn" href="ts2068-card.zip" download>2. SD card: ts2068-card.zip</a><a class="btn" href="pico_bridge.uf2" download>3. Pico: pico_bridge.uf2</a></div>
-  <p class="fine hash">SHA-256:<br><code>90633e6cf213abf3251974f0824ea7f1e938b8308b428d548eb36690047f482c</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>78d5b92a762f5fc3704afadeb4fdac7d9606318f7ad9aa2ad21d6f1f320620b8</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
+  <p class="fine hash">SHA-256:<br><code>90633e6cf213abf3251974f0824ea7f1e938b8308b428d548eb36690047f482c</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>d9d72b6616108c2077915b7eb5a28b9bdf170a180c17c668f1cb02b65b414033</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
   <p><a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/DEVELOPER_GUIDE.md"><b>Developer guide</b></a>: features and capabilities in detail.</p>
   <p class="fine">Older bitstreams (stock ROM inside the file): <a href="ts2068-fpga-5f6c272.fs" download>5f6c272</a>, <a href="ts2068-fpga-hdmi-976c8e2.fs" download>976c8e2</a>, <a href="ts2068-fpga-e66fb49.fs" download>e66fb49</a>.</p>
   <div class="callout">These are for the Tang Nano 20K, not for the Raspberry Pi 400. The browser lab and the Pi 400 card are on the <a href="../">front page</a>.</div>
@@ -238,7 +238,7 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
     <tr><td>Files on the card</td><td>Classic + * commands, <code>LOAD "c:demo"</code>: saves and reads back, with a speed test. <code>c:</code> is the card’s <code>FILES</code> folder.</td></tr>
     <tr><td>Speed</td><td>Classic + * commands, <code>*speed 8</code> (also 1, 2, 4).</td></tr>
   </table>
-  <p class="fine">A file <code>SPEED.TXT</code> holding <code>8</code> in a ROM set’s folder allows that set up to 8×; the download has one for Classic + * commands. LeapNext is not in the download (its repository is private). With access to it, add it to your own card: <code>node tools/fpga-card.mjs DIR --leapnext PATH</code>.</p>
+  <p class="fine">A file <code>SPEED.TXT</code> holding <code>8</code> in a ROM set’s folder allows that set up to 8×; the download has one for Classic + * commands and one for LeapNext. LeapNext is in the download as its built ROM; its source is at <a href="https://github.com/nchiker/LeapNext">github.com/nchiker/LeapNext</a>.</p>
 </div></section>
 
 <section><div class="wrap">
@@ -250,7 +250,7 @@ git checkout f14eee9</code></pre>
 
   <h3>SD card</h3>
 <pre><code>node tools/fpga-card.mjs DIR</code></pre>
-  <p><code>DIR</code> must be new or empty. Copy its folders to the root of the card. To make the download itself, with the demo tapes (needs <code>zip</code>): <code>node tools/fpga-release.mjs</code> writes <code>site/fpga/ts2068-card.zip</code>.</p>
+  <p><code>DIR</code> must be new or empty. Copy its folders to the root of the card. To make the download itself, with the demo tapes (needs <code>zip</code>): <code>node tools/fpga-release.mjs --leapnext PATH</code> (the built LeapNext ROM files; leave it off for a zip without LeapNext) writes <code>site/fpga/ts2068-card.zip</code>.</p>
 
   <h3>Bitstream</h3>
   <p>Install <b>Gowin EDA 1.9.11.03 Education</b> (free, non-commercial, from Gowin’s site). The build runs it as <code>~/.local/bin/gw_sh</code>, so make that file (change <code>G</code> to where you unpacked it) and <code>chmod +x</code> it:</p>

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 // Ours, MIT. Makes the files the FPGA page offers, in site/fpga/: ts2068-card.zip (what goes on the SD card) and the .sha256 files.
-//   node tools/fpga-release.mjs [BITSTREAM.fs]
-// The card is tools/fpga-card.mjs's (never with LeapNext), plus TAPES/ with four demo tapes, Leap V2's licence in ROMS/LEAPV2/ and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
+//   node tools/fpga-release.mjs [--leapnext PATH] [BITSTREAM.fs]
+// The card is tools/fpga-card.mjs's (with --leapnext, LeapNext's built ROM from PATH and ROMS/LEAPNEXT/SPEED.TXT), plus TAPES/ with four demo tapes, Leap V2's licence in ROMS/LEAPV2/ and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
 // With BITSTREAM.fs, it is also copied to site/fpga/ts2068-fpga.fs and its checksum written. Needs sjasmplus and zip; no npm.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -25,11 +25,12 @@ function checksum(name) {
   console.log(hash + '  ' + name);
 }
 
-function makeZip() {
+function makeZip(leapnext) {
   const work = mkdtempSync(join(tmpdir(), 'fpga-release-'));
   try {
     const card = join(work, 'card');
-    write(card);
+    write(card, { leapnext });
+    if (leapnext !== null) writeFileSync(join(card, 'ROMS', 'LEAPNEXT', 'SPEED.TXT'), SPEED_CEILING);
     mkdirSync(join(card, 'TAPES'));
     for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
     writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
@@ -41,13 +42,15 @@ function makeZip() {
 }
 
 const args = process.argv.slice(2);
-if (args.length > 1) { console.log('usage: node tools/fpga-release.mjs [BITSTREAM.fs]'); process.exit(2); }
+let leapnext = null; const li = args.indexOf('--leapnext');
+if (li >= 0) leapnext = args.splice(li, 2)[1] ?? '';
+if (args.length > 1 || leapnext === '') { console.log('usage: node tools/fpga-release.mjs [--leapnext PATH] [BITSTREAM.fs]'); process.exit(2); }
 try {
   if (args.length === 1) {
     const from = resolve(args[0]), to = join(OUT, FS_NAME);
     if (from !== to) copyFileSync(from, to);
     checksum(FS_NAME);
   }
-  makeZip();
+  makeZip(leapnext);
   checksum(ZIP_NAME);
 } catch (e) { console.error('fpga-release: ' + e.message); process.exit(1); }
