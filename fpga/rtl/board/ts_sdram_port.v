@@ -261,9 +261,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg sh = 1'b0, rb_sh = 1'b0;                                          // the same for the sprites' row buffer
   wire [1:0] bword, rb_k; wire rb_v;
   // whose words are coming back (bo, set at the go of a slot job: 0 the engine, 1 the display, 2 the sprites; rb_o follows it a clock behind, as rb_h does), and for the display the buffer
-  reg [1:0] bo = 2'd0, rb_o = 2'd0; reg [1:0] dbn, rb_bn;
+  reg [1:0] bo = 2'd0, rb_o = 2'd0; reg [1:0] dbn, rb_bn; reg [2:0] bo_go = 3'd0;
 `ifdef R3A_OWNER
-  wire [1:0] rb_own = bo;                                                // planted fault (bench only): the owner of the job now under way, not of the words coming back
+  wire [1:0] rb_own = bo_go[0] ? 2'd1 : bo_go[1] ? 2'd0 : bo_go[2] ? 2'd2 : bo;      // planted fault (bench only): the owner of the job now under way, not of the words coming back
 `else
   wire [1:0] rb_own = rb_o;
 `endif
@@ -384,9 +384,15 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (do_t && u_sel == 3'd1) t_seen <= treq_tog;                  // 4X-2: cpu_go and do_t are only ever high with go
       tw_gone <= do_t && u_sel == 3'd1 && tw_we;                    // timing: a write of this port's user says it is done a clock after its go (the slot's choice was on the worst path to done_tog)
       if (tw_gone) done_tog <= ~done_tog;                           // no read of this user's can come back in that clock: the job under way is the write
-      if (do_t && u_sel == 3'd2) begin dtk <= sdt; dbn <= u_bn; bo <= 2'd1; end
-      if (do_t && u_sel == 3'd3) begin ej_tk <= ej_t; eh <= ej_h; bo <= 2'd0; end
-      if (do_t && u_sel == 3'd4) begin sp_tk <= sp_t; sh <= sp_b; bo <= 2'd2; end
+      if (do_t && u_sel == 3'd2) begin dtk <= sdt; dbn <= u_bn; end
+      if (do_t && u_sel == 3'd3) begin ej_tk <= ej_t; eh <= ej_h; end
+      if (do_t && u_sel == 3'd4) begin sp_tk <= sp_t; sh <= sp_b; end
+      // timing (G): the words' owner is written a clock after the go (the slot's choice to its clock enable was the worst path). rb_o, a clock behind it, changes one clock later than
+      // it did: the last word of the job before, which may land after this go, still finds its owner, and the new job's first word comes several clocks after that
+      bo_go <= {do_t && u_sel == 3'd4, do_t && u_sel == 3'd3, do_t && u_sel == 3'd2};
+      if (bo_go[0]) bo <= 2'd1;
+      if (bo_go[1]) bo <= 2'd0;
+      if (bo_go[2]) bo <= 2'd2;
       if (rvalid) begin
         if (own == 4'd0) begin rd_q <= rbyte; rd_ok <= 1'b1; fill_w <= rdata; fill_tog <= ~fill_tog; end
         if (own == 4'd5) begin drd_q <= rdata; drd_ok <= 1'b1; drd_tog <= ~drd_tog; end
