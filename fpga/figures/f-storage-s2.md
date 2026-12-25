@@ -102,3 +102,17 @@ Card: `node tools/fpga-card-files.mjs DIR` writes 17 files into `DIR/FILES`. Lea
 
 ## Reset test before writing is trusted (S1's, with the fix made since its board run)
 Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 hold violations, `clk_mach` 30.307 MHz; logic 17,084, block RAM 42. Copy: `out/board-session/storeC-cardcheck.fs`. Steps and pass: `f-storage-s1.md`, step 6. It uses the boot program's card code, not the storage program's own.
+
+## End review fixes (2026-12-24, commits 3a3c148 and e9c6701; `STORAGE_CODE_REVIEW.md`)
+**Built:** the wait for a free data line before CMD0 (boot program, card check, storage program); FAT copies that differ repaired (F-218); a full card answers without a search when its free count says 0, else a FAT sector a visit (F-219); OPEN reads 0 during `CLOSE`; a bad chain fails its own handle only. No RTL change. `STORAGE.BIN` 8,955 bytes.
+
+**Tests, on the final code:** `fpga-store-write`, `-steps`, `-files`, `-bench`, `-card`, `-load` and `-door` passed. `-load` now saves 1,300 bytes on the RTL at 1x and 8x (810 visits, longest 28,672 ticks, 12 card writes; `fsck.fat` clean). Full card of 66,920 clusters: 2 visits with a free count of 0, 1,569 with none.
+**Not run:** the other units that `tests/run.mjs` picks for the changed shared bench files (129 in all: the additions are one scene, one card option and one counter).
+
+| Build (Gowin) | logic cells | block RAM | clk_mach (needs 28.223) | setup / hold violations |
+|---|---|---|---|---|
+| card check (`storeR-cardcheck.fs`, from 3a3c148) | 17,299 | 42 | 30.152 MHz | 0 / 0 |
+| debug, the one to load for storage (`storeR-debug.fs`, from 3a3c148) | 17,299 | 42 | 30.152 MHz | 0 / 0 |
+| release (`storeR-release.fs`, from e9c6701) | 14,061 | 39 | 30.312 MHz | 0 / 0 |
+
+**Not on the board. Not tried on a Pi 400.** The reset test and the first save are still to do: `f-storage-s1.md` step 6, then on a card that may be lost, `storeR-debug.fs` with `out/board-session/STORAGE-final.BIN`, and `fsck.fat -n` on the PC afterwards.
