@@ -68,6 +68,9 @@ NEEDST  equ VARS+264        ; 129
 LBUF    equ VARS+400        ; 40
 LABELS  equ VARS+448        ; 9 x 32
 hvname  equ VARS+740        ; 8
+stl     equ VARS+760        ; $10 once ROMS/STORAGE.BIN is in its place (bit 4 of the hand-over's $C7)
+stsz    equ VARS+761        ; 2
+stsum   equ VARS+763        ; 2
 f16     equ VARS+755
 rootn   equ VARS+756
 isroot  equ VARS+757
@@ -449,7 +452,7 @@ ANALYZE:call SETPTR
 .ne2:   ld a,(pres)
         and 4
         jr z,.ne3
-        ld a,(cur+20)           ; BANKS size: a whole number of 8192-byte banks, at least one, at most 248
+        ld a,(cur+20)           ; BANKS size: a whole number of 8192-byte banks, at least one, at most 244
         ld b,4
         or a
         jr nz,.rs
@@ -469,8 +472,8 @@ ANALYZE:call SETPTR
         ld a,(cur+22)
         cp $20
         jr nc,.rs
-        call GETBANKS           ; 249 to 255 banks: refused (the load would pass the end of bank 2 and wrap onto HOME)
-        cp 249
+        call GETBANKS           ; 245 to 255 banks: refused (they would lie over the storage program; above 248 the load would wrap onto HOME)
+        cp 245                  ; 244 at most: pages 252-255 of bank 2 are the storage program's (STORAGE_BRIEF.md 7)
         jr nc,.rs
 .ne3:   call BNEEDS
         ld b,6
@@ -1231,7 +1234,12 @@ STARTSET:
         ldir
         ld a,1
         ld (ldg),a
-        ld a,$C0
+        xor a
+        ld (stl),a
+        call GETBANKS           ; the storage registers exist only with command banks
+        or a
+        call nz,LOADST
+        ld a,$C0                ; after the storage program: the counter counts the set alone
         out ($C5),a
         ld c,0
 .f:     ld a,(pres)
@@ -1272,6 +1280,8 @@ STARTSET:
         jr nz,.f
         ld a,(pres)
         and 3
+        ld hl,stl
+        or (hl)
         ld (hvmap),a
         xor a
         ld (hvbanks),a
@@ -1279,6 +1289,104 @@ STARTSET:
         ld (hvbanks),a
         call SPEEDRD
         jp HANDOVER
+
+; Storage (STORAGE_BRIEF.md 7): ROMS/STORAGE.BIN to bank 2 pages 252-255 ($1F8000). stl = $10 only when all of it is there, it is this version's and its sum is right; else c: is
+; absent and the set starts all the same. A card that cannot be read ends the load as for a ROM file.
+LOADST: ld hl,roms_cl
+        call DIROPEN
+.f:     call DIRN
+        ret c
+        ld de,PAT_STORE
+        call NCMP
+        jr nz,.f
+        call ISDIR
+        ret nz
+        ld de,tmp
+        call ENTCP              ; cluster, size
+        ld hl,(tmp+6)
+        ld a,h
+        or l
+        ret nz
+        ld hl,(tmp+4)           ; 17 to 32,768 bytes
+        ld (stsz),hl
+        ld bc,17
+        or a
+        sbc hl,bc
+        ret c
+        ld bc,$7FF0
+        sbc hl,bc
+        ret nc
+        ld hl,tmp
+        ld de,cl
+        call LD32
+        call RDOPEN
+        call STSEC
+        ld hl,SBUF              ; "TSST", version 1
+        ld de,STHEAD
+        ld b,6
+.h:     ld a,(de)
+        cp (hl)
+        ret nz
+        inc hl
+        inc de
+        djnz .h
+        ld hl,(SBUF+8)          ; its own length
+        ld de,(stsz)
+        sbc hl,de               ; (CF is clear: the last cp was equal)
+        ret nz
+        ld hl,(SBUF+10)
+        ld (stsum),hl
+        ld hl,SBUF              ; DE = minus the 16 header bytes, which the file's sum leaves out
+        ld de,0
+        ld b,16
+.s:     ld a,e
+        sub (hl)
+        ld e,a
+        jr nc,.s1
+        dec d
+.s1:    inc hl
+        djnz .s
+        ld a,$1F
+        out ($CD),a
+        ld a,$80
+        out ($CD),a
+        xor a
+        out ($CD),a
+        ld bc,(stsz)
+.sec:   ld hl,SBUF
+.b:     ld a,(hl)
+        out ($CF),a
+        add a,e
+        ld e,a
+        jr nc,.b1
+        inc d
+.b1:    inc hl
+        dec bc
+        ld a,b
+        or c
+        jr z,.done
+        ld a,h
+        cp (SBUF+512)/256
+        jr nz,.b
+        ld a,(eoc)
+        or a
+        ret nz                  ; the chain ends before the file does
+        push bc
+        push de
+        call STSEC
+        pop de
+        pop bc
+        jr .sec
+.done:  ld hl,(stsum)
+        sbc hl,de               ; (CF is clear: or c)
+        ret nz
+        ld a,$10
+        ld (stl),a
+        ret
+STSEC:  xor a
+        ld (rmode),a
+        ld hl,SBUF
+        jp RDNEXT
 
 ; F10 (F-101): SPEED.TXT in the set's folder: its first character 1, 2, 4 or 8 sets the ceiling (OUT ($C5),$B0+s, s = 0-3); missing or anything else leaves it. The setting stays at 1x until the hand-over.
 SPEEDRD:ld a,(cidx)
@@ -1389,6 +1497,8 @@ PATS:   db "HOME    ROM"
 PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
 PAT_SPEED:db "SPEED   TXT"
+PAT_STORE:db "STORAGE BIN"
+STHEAD:   db "TSST",1,0
 WORDS:  db "MEMORY",0
         dw $0001
         db "512K",0

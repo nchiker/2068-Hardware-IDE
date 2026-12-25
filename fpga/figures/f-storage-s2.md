@@ -116,3 +116,39 @@ Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 ho
 | release (`storeR-release.fs`, from e9c6701) | 14,061 | 39 | 30.312 MHz | 0 / 0 |
 
 **Not on the board. Not tried on a Pi 400.** The reset test and the first save are still to do: `f-storage-s1.md` step 6, then on a card that may be lost, `storeR-debug.fs` with `out/board-session/STORAGE-final.BIN`, and `fsck.fat -n` on the PC afterwards.
+
+## Several files open for writing (2026-12-25, `REMAINING_PLAN.md` part A)
+**Built:** `MAX_WRITERS` 1 to 4. Step C's code already kept each unfinished file in its handle's record, so nothing else changed. No RTL change; the board's build is the same as for writing with one file.
+**Tests (JS bench, once):** `fpga-store-write` with new scenes: two files in turn 256 bytes at a time (both entries in one folder sector, no `FILES` folder at the start), four with random sizes over three rounds (replace, append, new, discard), full card with two open, card pulled with two open, a power cut after every write of a two-file scene (35 writes on FAT32, 19 on FAT16). All passed, as did `-bench`, `-steps`, `-files`. Longest visit 40,935 T (instruction T-states, no memory waits).
+**Cost:** two files of 5,120 bytes written in turn take 69 sector writes on FAT32 with one sector a cluster, 43 on FAT16 with four.
+**Lab rehearsal** (real ROMs, typed keys, real storage program on a card image; a scratch script): the program below printed `ONE line 40` and `TWO line 40`, `CAT` showed `ONE.TAP` and `TWO.TAP` at 471 bytes, disk check clean.
+**Not on the board. Not tried on a Pi 400.**
+
+**Board check** (Classic + * commands; `ERASE "c:ONE"` and `ERASE "c:TWO"` first if the files are there):
+```
+10 OPEN #4,"c:ONE": OPEN #5,"c:TWO"
+20 FOR i=1 TO 40: PRINT #4;"ONE line ";i: PRINT #5;"TWO line ";i: NEXT i
+30 CLOSE #4: CLOSE #5
+40 OPEN #4,"c:ONE": OPEN #5,"c:TWO"
+50 FOR i=1 TO 40: INPUT #4;a$: INPUT #5;b$: NEXT i
+60 PRINT a$'b$: CLOSE #4: CLOSE #5
+```
+`RUN`: `ONE line 40`, `TWO line 40`, `0 OK, 60:3`. Then the card in the PC: `fsck.fat -n` clean, `FILES/ONE.TAP` and `FILES/TWO.TAP` of 471 bytes.
+
+## Step D (2026-12-25): the storage program from the card
+**Built:** the boot program loads `ROMS/STORAGE.BIN` to bank 2 pages 252-255 before a set with command banks, checks mark, version, length and sum, and sets `$C7` bit 4 at the hand-over. Missing or wrong: `c:` is absent and the set starts. A set without command banks loads nothing. Command banks 244 at most (boot program, `ts_gw`, `ts_romctl`, the tools). `FIT0` bit 7 (`STORAGE`). `tools/fpga-card.mjs` writes `STORAGE.BIN`, `FILES/` and `FILES/DEMO.TAP` (`fpga/store/demo.bas`: the demo and speed test). Boot image 5,551 of 6,144 bytes (was 5,330). `STORAGE.BIN` 8,955 bytes.
+**Tests (once):** `fpga-rom card` (now with the storage program from the card: in place at `$1F8000` for Classic + * commands; one byte changed, another version, cut short, not ours, header only, empty, missing: not loaded, the set starts), `fpga-rom boot` (244 loads, 245 refused), `fpga-rom load`, `fpga-store-card`: passed.
+**Lab rehearsal:** `LOAD "c:demo"` typed, on the card the tool makes, with the real storage program: ran to `0 OK, 330:1`, the file compared equal, disk check clean. The lab's card has no timing, so its speeds mean nothing.
+**Not run:** RTL units for the changed RTL (two constants and a bench fit byte) and the boot program on the RTL. **Not on the board. Not tried on a Pi 400.**
+**Not done:** `SCLD2`, `AY2`, `KEYS2` are not in `FIT0`, so the menu refuses LeapNext's card folder as the tool writes it.
+
+| Build (Gowin, from cc5cde1) | logic cells | block RAM | clk_mach (needs 28.223) | setup / hold violations |
+|---|---|---|---|---|
+| release | 15,345 | 42 | 29.175 MHz | 0 / 0 |
+
+The release figure includes what main brought since the last storage build (sprites, the second AY and keys), not only step D.
+
+**Board steps** (release build in the board's flash or RAM; no PC after the card is written):
+1. On the PC: `node tools/fpga-card.mjs DIR` (add `--leapnext` for LeapNext). Copy `DIR/ROMS` to the card's root; copy `DIR/FILES/DEMO.TAP` into the card's `FILES`.
+2. Card in the board, power on, key 1 (Classic + * commands), ENTER past the start screen.
+3. `LOAD "c:demo"` (J, then `"c:demo"`). The demo shows a picture, saves and reloads it, then times 16K each way.

@@ -106,7 +106,7 @@ module ts_top(input clk27, input clk_ms,
 `endif
   wire d_busy; wire [1:0] d_mode; wire d_rd, d_wr, d_ok, slot_want, dp_use, dp_we; wire [1:0] d_bank; wire [20:0] d_addr; wire [31:0] d_wword, d_q; wire [3:0] d_wmask; wire [13:0] dp_addr; wire [7:0] dp_din, dp_q;       // F9 part 4b: the DMA movers' SDRAM jobs and port A of the display RAM
   localparam MEM_ON = 1'b1, DMA_ON = `TS_DMA_ON;
-  localparam [7:0] FIT0_V = 8'h40 | {3'b0, DMA_ON, 3'b0, MEM_ON};
+  localparam [7:0] FIT0_V = 8'hC0 | {3'b0, DMA_ON, 3'b0, MEM_ON};       // bit 7: STORAGE (NEEDS.TXT), with or without ROMS/STORAGE.BIN on the card
   wire rc_xsel, st_stor, st_sel_c; wire [7:0] rc_xq, st_q_c;                                                                      // ts_romctl's outside ports (BOOT) and the gateway's pair (RUN) share the machine's one outside-port interface (F8 2.2)
   wire [15:0] dma_n_r; wire [23:0] dma_left_r; wire [7:0] dma_err_r;                               // F9 (2.4): the report's DMA line
   wire gw_sel, gw_ov_on, gw_ov_open, gw_pat_on, gw_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] gw_sel_o; wire [7:0] gw_q, ov_page, di_take, f4_o, g_bank, mem_q; wire mem_hit, st0, st1, mem_forget; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door;

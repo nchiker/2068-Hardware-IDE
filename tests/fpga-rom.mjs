@@ -201,13 +201,13 @@ if (part === 'boot') {
     const { r, out } = snaps([5, 30, 60], { card: { image: C['C6'] }, menuAsked: true, keys: [[10, 14, ['1']], [40, 44, ['3']], [70, 74, ['2']]], maxT: 400e6 });
     const rows = (w) => out[w] ? screenText(out[w].mem) : [];
     if (rows(5)[5] !== '  1  BIG' || rows(5)[7] !== '  2  MAX' || rows(5)[9] !== '  3  ODD' || rows(5)[msgRow(3)] !== '') fail('11 C6: the menu lists ' + JSON.stringify(rows(5).slice(5, 10)) + ', message "' + rows(5)[msgRow(3)] + '"');
-    if (rows(30)[msgRow(3)] !== '  BANKS.BIN IS TOO BIG') fail('11 C6: key 1 (249 banks) shows "' + rows(30)[msgRow(3)] + '"');
+    if (rows(30)[msgRow(3)] !== '  BANKS.BIN IS TOO BIG') fail('11 C6: key 1 (245 banks) shows "' + rows(30)[msgRow(3)] + '"');
     if (rows(60)[msgRow(3)] !== '  BANKS.BIN IS THE WRONG SIZE') fail('11 C6: key 3 (8,193 bytes) shows "' + rows(60)[msgRow(3)] + '"');
     if (handedOver(r, '11 C6 MAX')) {
-      if (r.map !== 0 || r.banks !== 248 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
-      checkSet(r, [null, null, banksBytes(248 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
+      if (r.map !== 0 || r.banks !== 244 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
+      checkSet(r, [null, null, banksBytes(244 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
     }
-    console.log('11: 249 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 248 banks load to the last byte of bank 2 with HOME untouched'); }
+    console.log('11: 245 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 244 banks load to the last byte of bank 2 with HOME untouched'); }
   { // 4.1: start-up and mount stop after 120 frames from ACMD41: the card is slow in both (busy 58 frames, each read about 4 frames); just under, the menu comes
     const slow = (busy) => go({ card: card2({ tokenDelay: 1700, busyCount: busy }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
     const over = slow(58), under = slow(50);
@@ -267,7 +267,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   };
   const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join('');
   const bin = mt.bin, want = {                                       // what test 1 expects
-    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00510000ff', run_ports: 'ff'.repeat(8),
+    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1000], bin[0], bin[0x17FF]]), boot_ports: 'ff00d10000ff', run_ports: 'ff'.repeat(8),
     len: mt.pattern.reduce((a, p) => a + p.bytes.length, 0), sum: mt.pattern.reduce((a, p) => (a + p.bytes.reduce((x, y) => x + y, 0)) & 0xFFFF, 0), first: mt.pattern[0].bytes[0] };
   const expectB2 = Buffer.alloc(0x10100); for (const p of mt.pattern) expectB2.set(p.bytes, p.at);
   const check = (r) => {                                             // the failing checks of test 1, as messages
@@ -521,7 +521,7 @@ if (part === 'rel') {
 
 if (part === 'card') {
   // card (Node, F7 part 6): tools/fpga-card.mjs on roms/ gives exactly the files and sizes of the brief; a FAT32 image made from its folder with mcopy -s is booted by the JS boot bench: the menu lists CLASSICX (refused: THIS MACHINE LACKS COMMANDS), LEAPNEXT
-  // (refused: NEEDS COMMANDS 512K SCLD2 DMA, cut after the last whole word) and LEAPV2; LEAPV2 loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
+  // (refused the same way; with the board's parts byte it starts) and LEAPV2; LEAPV2 loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
   const { missingTools, makeCardFromDir } = await import('../fpga/sim/boot/cards.mjs');
   const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
   const { buildBoot } = await import('../fpga/build/boot.mjs'); try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); }
@@ -534,8 +534,10 @@ if (part === 'card') {
   const dir = tmp + 'out'; const r1 = tool([dir, '--leapnext', ROOT + 'roms']);
   if (r1.status !== 0) fail('1: the tool exited ' + r1.status + ': ' + r1.stdout);
   else {
-    const want = { 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
-      'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K SCLD2 DMA AY2 KEYS2 SPEED STORAGE\n' };
+    const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
+    const { readBas, basicTape } = await import('../demos/basic-tape.mjs');
+    const want = { 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
+      'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K DMA SPEED STORAGE\n' };
     const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
     const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
     if (extra.length || missing.length) fail('1: files: extra ' + extra.join(',') + ' missing ' + missing.join(','));
@@ -569,6 +571,28 @@ if (part === 'card') {
       const l0 = rd('leap-0.rom'), l1 = rd('leap-1.rom'); let bad = -1; for (let i = 0; i < l0.length && bad < 0; i++) if (r.bank2[i] !== l0[i]) bad = i; for (let i = 0; i < l1.length && bad < 0; i++) if (r.bank2[0x4000 + i] !== l1[i]) bad = 0x4000 + i;
       if (bad >= 0) fail('2: bank 2 differs from the files at 0x' + bad.toString(16)); else if (r.map !== 3 || r.name !== 'LEAPV2  ') fail('2: map ' + r.map + ' name "' + r.name + '"'); else console.log('2: LEAPV2 (key 3) loads from the tool\'s card: bank 2 equals leap-0.rom and leap-1.rom, map 3, name LEAPV2');
     } }
+  // 2b. the storage program from the card (fpga/STORAGE_BRIEF.md 7): a set with command banks gets ROMS/STORAGE.BIN to bank 2 pages 252-255 and bit 4 of $C7; a set without banks, a missing
+  // or a damaged file: not loaded, and the set starts all the same
+  { const { writeFileSync: wf } = await import('node:fs'); const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
+    const start = (image, key) => runBoot({ card: { image, ncr: 8 }, fit1: 0xD1, fit2: 2, keys: [[10, 14, [key]]], maxT: 60e6 });
+    const at = 0x1F8000, inPlace = (r) => store.every((v, i) => r.bank2[at + i] === v);
+    const started = (r, tag, stor, banks) => { if (!r.ok || !r.handover) return fail('2b ' + tag + ': no hand-over: ' + (r.fail ?? []).join('; ')); if (r.stor !== stor) fail('2b ' + tag + ': storage loaded is ' + r.stor + ', ' + stor + ' wanted'); if (r.banks !== banks) fail('2b ' + tag + ': banks ' + r.banks); };
+    { const r = start(img, '1'); started(r, 'Classic', true, 5);
+      if (r.handover) { if (!inPlace(r)) fail('2b: bank 2 at $1F8000 is not STORAGE.BIN');
+        const b = rd('commands.bin'); if (r.counter.len !== b.length || b.some((v, i) => r.bank2[0x10000 + i] !== v)) fail('2b: the banks or their counter are wrong (' + r.counter.len + ' counted)');
+        console.log('2b: Classic + * commands: STORAGE.BIN (' + store.length + ' bytes) in bank 2 at $1F8000, $C7 bit 4 set; hand-over at ' + r.handover.T + ' T-states, ' + (r.handover.T - r.menuT0 - 14 * FRAME) + ' from the key\'s release'); } }
+    { const r = start(img, '3'); started(r, 'Leap V2 (no banks)', false, 0); }
+    { const r = start(img, '2'); started(r, 'LeapNext', true, 7); if (r.handover) console.log('2b: LeapNext (key 2) starts from the menu with the board\'s parts byte $D1: 7 banks, storage loaded'); }
+    const file = dir + '/ROMS/STORAGE.BIN', good = readFileSync(file);
+    const bad = { 'one byte changed': (b) => { b[b.length - 1] ^= 1; return b; }, 'another version': (b) => { b[4] = 2; return b; }, 'cut short': (b) => b.subarray(0, b.length - 1), 'not ours': (b) => { b[0] = 0x58; return b; },
+      'header only': (b) => b.subarray(0, 16), 'empty': () => Buffer.alloc(0), missing: null };
+    let n = 0;
+    for (const [tag, spoil] of Object.entries(bad)) {
+      if (spoil) wf(file, spoil(Buffer.from(good))); else rmSync(file);
+      started(start(makeCardFromDir('CARDBAD', dir), '1'), tag, false, 5); n++; }
+    wf(file, good);
+    console.log('2b: ' + n + ' bad or missing files: not loaded, the set still starts; a set without banks loads nothing');
+  }
   // 3. planted: a 16,383-byte HOME.ROM
   { const ln = tmp + 'ln'; mkdirSync(ln, { recursive: true }); writeFileSync(ln + '/leapnext-0.rom', rd('leapnext-0.rom').subarray(0, 16383)); writeFileSync(ln + '/leapnext-1.rom', rd('leapnext-1.rom')); writeFileSync(ln + '/leapnext-banks.bin', rd('leapnext-banks.bin'));
     const r = tool([tmp + 'bad', '--leapnext', ln]); if (r.status !== 1 || !/16383/.test(r.stdout) || existsSync(tmp + 'bad')) fail('3: planted HOME of 16,383 bytes: the tool exited ' + r.status + ' ' + r.stdout.trim()); else console.log('3: planted: a HOME.ROM of 16,383 bytes makes the tool exit 1 ("' + r.stdout.trim() + '"); nothing was written: ' + !existsSync(tmp + 'bad')); }

@@ -2,7 +2,7 @@
 // ($C1-$CF, decoded on the low byte only while BOOT), the SPI master, the bank-2 writer with its image counter, and the 1 ms reset pulse. clk_mach only.
 // Its registers are never reset by the machine's reset (mrst): they change only by power-on (the initial values), the menu event, the hand-over and the boot ports (2.1). mrst resets ts_spi.
 // Part 4 adds HOLD and the serial route (2.6): frame 87 (sel_ev, sel_t) enters HOLD, clears the image counter and sets the bank-2 address; the bytes of frames 88 and 89 (img_valid, img_byte, img_dst, img_first, img_ready) are
-// written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 248); every refusal
+// written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 244); every refusal
 // of a well-formed frame counts once in img_err (also ibad, a bad sum, from the frame parser). menu_ev (S1 long press, frame 8B) opens the latch from any state. LOADER = 0 (the --ram bram build): no menu, no HOLD, every serial frame
 // refused and counted. The machine is held in reset by the top while st is HOLD.
 // Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter / $B0-$B3 the speed ceiling (F10; a code above the board's top TOP gives TOP, F-160: 3 gives 2 at TOP 2, the board's TOP is 1; the setting stays at 1x until the hand-over's reset, so the boot program runs at 1x) (read FIT0),
@@ -127,7 +127,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
           si <= ix + 4'd1;
           case (ix)
             4'd0: begin ok89 <= in_hold && img_byte[7:3] == 5'd0; tm <= img_byte[2:0]; if (!(in_hold && img_byte[7:3] == 5'd0)) inc = 1'b1; end
-            4'd1: if (ok89) begin if (img_byte <= 8'd248) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
+            4'd1: if (ok89) begin if (img_byte <= 8'd244) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
             4'd9: if (ok89) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; sl <= tm[2]; ma <= 1'b0; pc <= PULSE; end
             default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) nm <= {nm[55:0], img_byte};      // F8 M1: a name byte is stored as sent (the frame's sum guards it)
           endcase

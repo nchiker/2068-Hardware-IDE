@@ -106,7 +106,7 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
   const mem = new Uint8Array(65536); const card = o.card ? makeCard(o.card) : makeCard({ noCard: true });
-  const R = { ok: true, fail: [], ports: [], cf: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
+  const R = { ok: true, fail: [], ports: [], cf: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   let T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
   const fail = (m) => { if (R.ok) R.fail.push(m + ' (T ' + T + ')'); R.ok = false; };
@@ -151,7 +151,7 @@ export function runBoot(o) {
             done = true;
           }
           break;
-        case 0xC7: R.map = b & 3; break;
+        case 0xC7: R.map = b & 3; R.stor = !!(b & 16); break;       // bit 4: the storage program is loaded
         case 0xC9: R.banks = b; break;
         case 0xCB: name.push(b); if (name.length > 8) name.shift(); R.name = String.fromCharCode(...name); break;
         case 0xCD: wa = ((wa << 8) | b) & 0xFFFFFF; break;
