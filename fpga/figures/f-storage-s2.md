@@ -142,6 +142,12 @@ Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 ho
 **Not run:** RTL units for the changed RTL (two constants and a bench fit byte) and the boot program on the RTL. **Not on the board. Not tried on a Pi 400.**
 **Not done:** `SCLD2`, `AY2`, `KEYS2` are not in `FIT0`, so the menu refuses LeapNext's card folder as the tool writes it.
 
+| Build (Gowin, from cc5cde1) | logic cells | block RAM | clk_mach (needs 28.223) | setup / hold violations |
+|---|---|---|---|---|
+| release | 15,345 | 42 | 29.175 MHz | 0 / 0 |
+
+The release figure includes what main brought since the last storage build (sprites, the second AY and keys), not only step D.
+
 **Board steps** (release build in the board's flash or RAM; no PC after the card is written):
 1. On the PC: `node tools/fpga-card.mjs DIR` (add `--leapnext` for LeapNext). Copy `DIR/ROMS` to the card's root; copy `DIR/FILES/DEMO.TAP` into the card's `FILES`.
 2. Card in the board, power on, key 1 (Classic + * commands), ENTER past the start screen.
