@@ -75,7 +75,7 @@ Verilator and Gowin release builds only: not run on the Tang Nano, not tried on 
 - **Memory and timing:** up to 16 bursts a line beside the display's, the CPU's and the engine's; on the bench, no late line and no unfinished sprite line with 16 on every line of four bands in mode 4, at 1x and 4x. A line that
   is not finished in time is dropped and counted. Release build: 707 logic cells and 3 block RAM more, setup slack 0.785 ns.
 - **Not designed yet:** modes 5 and 6 (two picture lines a machine line: a second line buffer, step R3b); question `$84` (overlap).
-- **Demo and speed test:** `demos/scld2-sprites.tap` (SPACE steps through five captioned screens, then frames for 100 rounds of 64 records; in the lab 200, because the lab's poll of `$64` ends later than the board's).
+- **Demo and speed test:** `demos/scld2-sprites.tap` (SPACE steps through five captioned screens, then frames for 100 rounds of 64 records: 100 in the lab).
 
 ## Goal: a ROM that uses them (owner, 2026-11-29)
 "Ideally ... modify the stock ROM to use the extra memory and access the video modes." **Not started.** What earlier

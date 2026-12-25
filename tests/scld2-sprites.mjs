@@ -77,6 +77,12 @@ const spriteBit = (a, n) => (a[n >> 3] >> (n & 7)) & 1, backBit = (a, n) => (a[8
   check('written after line 39 it waits for the next frame', k.at(55, 85) !== k.colour(5));
   k.nextFrame();
   check('... and shows then', k.at(55, 85) === k.colour(5));
+  // A program polling go: no write and nothing painted since, so the read of $64 itself has to find the latch done.
+  k.nextFrame();
+  k.w(SPRITE.control, 3);
+  const line = (n) => k.bus.frameStart + n * TICKS_PER_LINE;
+  const before = k.r(SPRITE.control, line(LATCH_LINE) - 1), after = k.r(SPRITE.control, line(LATCH_LINE));
+  check('$64 read: go stands up to line 39 and is clear from line 39, with no write or painting in between', before === 3 && after === 1, `${before} ${after}`);
 }
 // ---- display: corners, see-through, mirror, flip, priority, the band, negative places ------------------------------------------------------------
 {
