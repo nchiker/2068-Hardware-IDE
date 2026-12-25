@@ -8,14 +8,14 @@
 //   come from bank 2, bit 2 the storage program is loaded, b the banks, the name of 8 characters $20-$5F, upper-cased and padded with spaces). After each image the tool reads the report's IMG line (LEN and SUM) and, if they differ from the file, sends that image once more.
 //   --leapnext-build [DIR]: the three files leapnext-0.rom, leapnext-1.rom, leapnext-banks.bin of DIR (default roms/) as HOME, EXROM and BANKS, name LEAPNEXT, banks 7.
 //   --gap: milliseconds after a frame's transmission time before the next (default 4: the frame is delivered and written within about 0.3 ms of its last byte; this is a margin).
-//   HOME is at most 16,384 bytes, EXROM 8,192, BANKS 0x10000 to 0x200000 (2,031,616 less 0x10000 = 1,966,080); the logic drops a byte past the end and counts it in IERR.
+//   HOME is at most 16,384 bytes, EXROM 8,192, BANKS at most 244 banks (0x1E8000 = 1,998,848 bytes; pages 252-255 are the storage program's); the logic drops a byte past the end and counts it in IERR.
 // Exports the frame encoder (frame87, frame88, frame89, frame8B, imageFrames, startFrame, sumOf) for the benches; the main program runs only when this file is the command.
 "use strict";
 import { readFileSync, existsSync, createReadStream, openSync, writeSync, closeSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, T_STORE = 4, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1F0000, 4: 0x8000 };
+export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, T_STORE = 4, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1E8000, 4: 0x8000 };
 export const sumOf = (a) => { let s = 0; for (const b of a) s = (s + b) & 255; return s; };
 export const sum16 = (a) => { let s = 0; for (const b of a) s = (s + b) & 0xFFFF; return s; };
 export const frame87 = (t) => [0x57, 0xAB, 0x87, t];
