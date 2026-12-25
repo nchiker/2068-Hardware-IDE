@@ -15,7 +15,7 @@ Then read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` 
 | # | Item | State |
 |---|---|---|
 | 1 | **Owner's board check** of last night's merged work | files ready, not done (below) |
-| 2 | **Faster scroll with a window open** (REMAINING_PLAN part C) | in branch `scroll-wt`, see "Faster scroll" |
+| 2 | **Faster scroll with a window open** (REMAINING_PLAN part C) | baseline only, branch `scroll-wt`, see "Faster scroll" |
 | 3 | **Cartridges from the card** | design notes only: branch `cart-wt`, `fpga/HANDOFF_CART.md`. Limit 244 to 228 **approved** |
 | 4 | **Modes 5 and 6, then DMA to video** (`fpga/SCLD2_REST_PLAN.md` 11) | not started; LeapNext waits for it |
 | 5 | **Stock-screen link and screen ROMs** (same, 12.1) | not started; size estimate is the least certain |
@@ -43,7 +43,11 @@ Notes on 7: E1 and E2 need no board; E3 uses the present Pico and two more wires
 - Then add a STATUS line for what passed, and remove worktrees no longer needed.
 
 ## Faster scroll
-(filled in when its builder stopped)
+Stopped after the baseline measurement. **C1 and C2 are not built;** no RTL or microcode changed. Branch
+`scroll-wt` (`06c464d`): the figure script and `fpga/HANDOFF_SCROLL.md` (proposed design, traps, next steps).
+Baseline (bench, mode 4): a scroll with a window open is 1.73 to 1.89 times the lab (limit 1.05), a copy across a
+window 2.14 to 2.90 times (limit 2). The plan is out of date in two places: the program store is now 2,560 words
+with 2,195 used, and function code 7, meant for C2, is taken by `MASKL`/`MASKR`.
 
 ## Worktrees
 - `../2068-Hardware-IDE-scroll` (`scroll-wt`) and `-cart` (`cart-wt`): **not merged**, live.
