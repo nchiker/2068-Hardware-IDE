@@ -103,11 +103,12 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 // ---------------------------------------------------------------- the run
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
 //       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 8192),
+//       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
   const mem = new Uint8Array(65536); let card = o.card ? makeCard(o.card) : makeCard({ noCard: true }), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu
-  const R = { ok: true, fail: [], ports: [], cf: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
+  const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
   const fail = (m) => { if (R.ok) R.fail.push(m + ' (T ' + T + ')'); R.ok = false; };
@@ -132,7 +133,7 @@ export function runBoot(o) {
         case 0xC1: return rx;
         case 0xC3: return (T < busyUntil ? 0x80 : 0) | (fast ? 2 : 0) | (csSel ? 1 : 0);
         case 0xC5: return o.fit1 ?? 0;
-        case 0xC7: return o.menuAsked ? 1 : 0;
+        case 0xC7: return (o.menuAsked ? 1 : 0) | (R.tapeLen ? 2 : 0);
         case 0xC9: return fit2;
         case 0xFE: keyAt(); return keyBits(down, p >> 8);
         default: if (lo & 1) return 0xFF; fail('IN from unexpected port ' + p.toString(16)); return 0xFF;
@@ -145,6 +146,7 @@ export function runBoot(o) {
         case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
         case 0xC5:
           if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
+          else if (b === 0xC2) R.tapeLen = Math.min(wa & 0x3FFFFF, 1 << 20);      // RS: the tape player's length
           else if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
           else if (b === 0xA5) {
             if (f4 || ff) fail('hand-over with $F4 ' + f4 + ', $FF ' + ff + ' left paged');
@@ -158,6 +160,7 @@ export function runBoot(o) {
         case 0xCB: name.push(b); if (name.length > 8) name.shift(); R.name = String.fromCharCode(...name); break;
         case 0xCD: wa = ((wa << 8) | b) & 0xFFFFFF; break;
         case 0xCF: {
+          if (wa & 0x800000) { R.tape[wa & 0xFFFFF] = b; R.tapeWrites++; wa = (wa + 1) & 0xFFFFFF; break; }      // RS: tape space, not counted
           R.cf++; if (o.plantDropCF === R.cf) { R.droppedAt = wa & 0x1FFFFF; wa++; break; }
           R.bank2[wa & 0x1FFFFF] = b; R.counter.len++; R.counter.sum = (R.counter.sum + b) & 0xFFFF; wa++; break;
         }

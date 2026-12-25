@@ -22,7 +22,7 @@ module buf_top (
     .ej_t(ej_t), .ej_we(1'b1), .ej_h(1'b0), .ej_line(ej_addr[16:2]), .ej_tk(ej_tk), .er_t(), .sd_wa(sd_wa), .sd_wq(ej_wd), .sd_wm(sd_wm), .sd_rwe(), .sd_ra(), .sd_rd(),
     .go_dma(dma_go), .mv_busy(mv_busy), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(1'b0),
     .ext_addr(ext_addr), .ext_m3(ext_addr[22:21] == 2'b11), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ram_q(ram_q), .fast_q(fq), .fast4(fast4),
-    .ext_ov(ext_ov), .ov_addr(ov_addr), .rd_sd(rd_sd), .rd_b2(rd_b2), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
+    .ext_ov(ext_ov), .ov_addr(ov_addr), .rd_sd(rd_sd), .rd_b2(rd_b2), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .w2_tape(1'b0),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(), .d_ok(), .slot_want(), .d_mode(d_mode), .d_busy(d_busy),
     .t_req(1'b0), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(), .t_q(), .ready_m(ready_m), .cnt_rd(), .cnt_wr(), .cnt_ref(), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(), .dbg_slot(), .dbg_slot_lost(), .cs_n(cs_n), .ras_n(ras_n), .cas_n(cas_n), .we_n(we_n), .a(a), .ba(ba), .dqm(dqm), .dq_o(dq_o), .dq_oen(dq_oen), .dq_i(dq_bus));

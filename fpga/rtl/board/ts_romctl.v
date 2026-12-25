@@ -8,6 +8,8 @@
 // Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter / $B0-$B3 the speed ceiling (F10; a code above the board's top TOP gives TOP, F-160: 3 gives 2 at TOP 2, the board's TOP is 1; the setting stays at 1x until the hand-over's reset, so the boot program runs at 1x) (read FIT0),
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
+// RS (the tape from the card): a bank-2 address with bit 23 set selects tape space, the lower 1 MB of SDRAM bank 1, so $CF then writes there (w2_tape; not counted in the image counter); $C2 to $C5 gives the tape
+// player its length, the low 22 bits of what was written to $CD; $C7 read bit 1 = a tape is in. Planted faults (bench defines only): PLANT_TAPEBANK (tape bytes go to bank 2), PLANT_TAPE2M (no 1 MB wrap).
 // FPGA: about 150 registers (name 64, address 24, image counter 21 + 16 + 8, banks 8, state, map, reset counter 15) and a small decoder; guess 210 to 350 cells with the SPI master (measured: budget-by-module.md).
 module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 28224, LOADER = 1, TOP = 2, LOADER_SERIAL = 1)(
   input clk, input mrst,
@@ -22,6 +24,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   output rst_pulse,
   output gw_on,                                            // F8 (F-74): RUN with command banks loaded: the gateway exists (a function of registers, constant between hand-overs)
   output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
+  output w2_tape, output tape_ld, output [21:0] tape_ld_len, input tape_in,   // RS: the card's tape
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
   output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso,
   // storage S2: in a visit of the storage program (vis) the SPI master answers at $C1/$C3 (the other boot ports stay boot only); io_rd_take starts the next byte with auto-read; stor: the storage program is loaded ($C7 bit 4, or bit 2 of the serial start frame's map byte)
@@ -66,7 +69,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast, spi_x2, spi_auto;
   wire spi_next = io_rd_take && (bp || vp) && io_addr[3:1] == 3'd0;
   wire spi_acc = (io_rd_start || io_wr_start) && (bp || vp) && io_addr[3:1] == 3'd0;
-  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {7'b0, ma} : FIT1;
+  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {6'b0, tape_in, ma} : FIT1;
   ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .data_acc(spi_acc), .hold(spi_wait), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
@@ -83,7 +86,19 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
 `endif
   wire past = (it == 2'd1 && wa[14]) || (it == 2'd2 && wa[14] && wa[13]) || (it == 2'd3 && wa[21]) || (it == 2'd0 && wa[21]);       // it 0 with HOLD: t = 4, the storage program at $1F8000
   wire ser_wr = take && img_dst == 2'd1 && in_hold && !past;
-  assign w2_wr = w_cf || ser_wr; assign w2_addr = wa[20:0]; assign w2_data = ser_wr ? img_byte : io_wdata;
+  assign w2_wr = w_cf || ser_wr; assign w2_data = ser_wr ? img_byte : io_wdata;
+  wire tsp = wa[23] && !ser_wr;                            // tape space
+`ifdef PLANT_TAPEBANK
+  assign w2_tape = 1'b0;                                   // planted fault (bench only): tape bytes go to bank 2
+`else
+  assign w2_tape = tsp;
+`endif
+`ifdef PLANT_TAPE2M
+  assign w2_addr = wa[20:0];                               // planted fault (bench only): a tape write can pass 1 MB, into the video memory
+`else
+  assign w2_addr = tsp ? {1'b0, wa[19:0]} : wa[20:0];
+`endif
+  assign tape_ld = w_c5 && io_wdata == 8'hC2; assign tape_ld_len = wa[21:0];
 
   wire hand = w_c5 && io_wdata == 8'hA5, clr = w_c5 && io_wdata == 8'hC0, spd_b = w_c5 && io_wdata[7:2] == 6'b101100;       // $B0-$B3
   always @(posedge clk) begin
@@ -92,8 +107,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
     if (w_c9) bk <= io_wdata;
     if (w_cb) nm <= {nm[55:0], io_wdata};
     if (w_cd) wa <= {wa[15:0], io_wdata};
-    if (w_cf) begin
-      wa <= wa + 24'd1;
+    if (w_cf) wa <= wa + 24'd1;
+    if (w_cf && !wa[23]) begin
       it <= (wa[20:14] == 7'd0) ? 2'd1 : (wa[20:13] == 8'd2) ? 2'd2 : 2'd3;           // HOME $0000-$3FFF, EXROM $4000-$5FFF, else banks (pages 3-7 are reserved, counted as banks)
       if (il != 21'h1FFFFF) il <= il + 21'd1;
       is <= is + {8'd0, io_wdata};

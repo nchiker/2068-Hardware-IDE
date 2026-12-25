@@ -81,6 +81,15 @@ clx     equ VARS+782         ; 8: Classic's EXROM
 builtin equ VARS+790         ; $80: the block RAM ROM is there (FIT1 bit 7)
 quiet   equ VARS+791         ; 1: a silent retry of the card (no redraw unless it changes)
 oldst   equ VARS+792         ; stat before the retry
+htap    equ VARS+793         ; 1: the card has TAPES/*.TAP
+tpage   equ VARS+794         ; the tape list's page
+tcnt    equ VARS+795         ; rows on the page
+tmore   equ VARS+796         ; 1: more files follow
+tlong   equ VARS+797         ; 1: the file picked was over 1 MB
+tskip   equ VARS+798         ; 2
+tcl     equ VARS+800         ; 4: the cluster of TAPES
+tname   equ VARS+804         ; 9: the name of the tape loaded here, zero-ended (empty after a menu visit: the tape itself stays in memory)
+TENT    equ VARS+816         ; 9 x 16: name 8, cluster 4, size 4
 f16     equ VARS+755
 rootn   equ VARS+756
 isroot  equ VARS+757
@@ -127,10 +136,13 @@ START:  di
         ei
 SCAN:   ld a,1
         ld (mnt),a
+        xor a
+        ld (htap),a
         call SDINIT
         call MOUNT
         xor a
         ld (stat),a
+        call TAPEDIR
         call FINDSETS
         call CLFILES
         call BUILD
@@ -169,7 +181,12 @@ FAIL:   ld sp,$8000
         ld (hl_i),a
         ld (clok),a
         ld (defidx),a
-        jr AFTER
+        ld a,b                  ; a card that does not start or read has no tapes (one with no ROMS folder keeps them)
+        cp 5
+        jp nc,AFTER
+        xor a
+        ld (htap),a
+        jp AFTER
 E1:     ld a,1
         jr FAIL
 E2:     ld a,2
@@ -199,6 +216,10 @@ FILL:   ld (hl),a
         include "shared/dir.inc"
 ; ---------------------------------------------------------------- the sets
 FINDSETS:
+        call ROOTOPEN
+        jr ROOTR
+; the root directory, ready for DIRN
+ROOTOPEN:
         ld a,(f16)
         or a
         ld hl,root_cl
@@ -212,9 +233,9 @@ FINDSETS:
         ld (isroot),a
         ld a,(rootn)
         ld (lim),a
-        call DIRT
-        jr .r
-.o32:   call DIROPEN
+        jp DIRT
+.o32:   jp DIROPEN
+ROOTR:
 .r:     call DIRN
         jp c,E5
         ld de,PAT_ROMS
@@ -1003,16 +1024,338 @@ ENTROW: ld e,a
 .one:   add a,ROW_LIST
         ret
 
-; ---------------------------------------------------------------- the menu
-; 32 x 24: title, the sets 0-9, "PRESS A NUMBER" and one more line (msgrow): a problem, the countdown or LOADING
-DRAWALL:ld hl,$4000
+; ---------------------------------------------------------------- tapes (RS 9.5)
+; TAPES on the card: its cluster, and htap = 1 if it holds a .TAP
+TAPEDIR:call ROOTOPEN
+.r:     call DIRN
+        ret c
+        ld de,PAT_TAPES
+        call NCMP
+        jr nz,.r
+        call ISDIR
+        jr z,.r
+        ld de,tcl
+        call ENTCP
+        ld hl,tcl
+        call DIROPEN
+.f:     call DIRN
+        ret c
+        call ISTAP
+        jr nz,.f
+        ld a,1
+        ld (htap),a
+        ret
+; Z if the entry HL is a file NAME.TAP that is not hidden. HL kept
+ISTAP:  call ISDIR
+        jr nz,.no
+        push hl
+        ld de,8
+        add hl,de
+        ld de,PAT_TAP
+        ld b,3
+.l:     ld a,(de)
+        cp (hl)
+        jr nz,.x
+        inc de
+        inc hl
+        djnz .l
+        ld a,(hl)               ; the attribute byte
+        and 2
+.x:     pop hl
+        ret
+.no:    or 1
+        ret
+; A = entry 0-8 -> DE = TENT + 16 * A. HL kept
+TPTR:   push hl
+        add a,a
+        add a,a
+        add a,a
+        add a,a
+        ld l,a
+        ld h,0
+        ld de,TENT
+        add hl,de
+        ex de,hl
+        pop hl
+        ret
+; page tpage of the list: files 9 * tpage and on -> TENT, tcnt, tmore
+TLIST:  xor a
+        ld (tcnt),a
+        ld (tmore),a
+        ld a,(tpage)
+        ld l,a
+        ld h,0
+        ld e,a
+        ld d,h
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,de
+        ld (tskip),hl
+        ld hl,tcl
+        call DIROPEN
+.l:     call DIRN
+        ret c
+        call ISTAP
+        jr nz,.l
+        ld de,(tskip)
+        ld a,d
+        or e
+        jr z,.take
+        dec de
+        ld (tskip),de
+        jr .l
+.take:  ld a,(tcnt)
+        cp 9
+        jr nc,.more
+        call TPTR
+        push hl
+        ld bc,8
+        ldir
+        pop hl
+        call ENTCP              ; cluster, size
+        ld hl,tcnt
+        inc (hl)
+        jr .l
+.more:  ld a,1
+        ld (tmore),a
+        ret
+
+CLS:    ld hl,$4000
         xor a
         ld bc,$17FF
         call FILL
         ld hl,$5800
         ld a,C_PLAIN
         ld bc,$02FF
-        call FILL
+        jp FILL
+TDRAW:  call CLS
+        ld a,ROW_TITLE
+        ld hl,S_TAPES
+        call PUTS
+        ld a,ROW_TITLE
+        ld b,C_BLUE
+        call SETATTR
+        ld c,0
+.l:     ld a,(tcnt)
+        cp c
+        jr z,.foot
+        ld a,c
+        add a,ROW_LIST
+        push bc
+        call ROWADDR
+        pop bc
+        ld a,c
+        add a,'1'
+        call PUTCH
+        inc e
+        inc e
+        push bc
+        ld a,c
+        push de
+        call TPTR
+        ex de,hl
+        pop de
+        ld b,8
+.n:     ld a,(hl)
+        call PUTCH
+        inc hl
+        djnz .n
+        pop bc
+        inc c
+        jr .l
+.foot:  ld a,14
+        ld hl,S_TPRESS
+        call PUTS
+        ld a,(tpage)
+        ld b,a
+        ld a,(tmore)
+        or b
+        ret z
+        ld a,16
+        ld hl,S_TMORE
+        jp PUTS
+
+; the line under the menu: what T does, or what is loaded
+TAPELINE:
+        ld a,(htap)
+        ld b,a
+        in a,($C7)
+        and 2
+        ld c,a
+        or b
+        ret z
+        ld a,(tlong)
+        or a
+        jr z,.n
+        ld a,(msgrow)
+        add a,2
+        ld hl,S_TLONG
+        push af
+        call PUTS
+        pop af
+        ld b,C_RED
+        jp SETATTR
+.n:     ld a,(msgrow)
+        add a,2
+        ld b,a
+        ld a,c
+        or a
+        ld a,b
+        ld hl,S_TFOR
+        jp z,PUTS
+        call ROWADDR
+        ld hl,S_TAPEC
+        call PRS
+        ld hl,tname
+        ld a,(hl)
+        or a
+        jp nz,PRS
+        ld hl,S_TIN
+        jp PRS
+
+; wait until no key is down
+KEYUP:  call WAITF
+        call GETKEY
+        cp $FF
+        jr nz,KEYUP
+        ret
+
+; the page T: pick a tape, SPACE for more, 0 goes back
+TAPEMENU:
+        ld sp,$8000
+        xor a
+        ld (tpage),a
+        ld (tlong),a
+.page:  call TLIST
+        call TDRAW
+        call KEYUP
+.k:     call WAITF
+        call GETKEY
+        cp 12
+        jr z,.next
+        cp 10
+        jr nc,.k
+        or a
+        jr z,.back
+        ld hl,tcnt
+        cp (hl)
+        jr z,.pick
+        jr nc,.k
+.pick:  call TLOAD
+.back:  call KEYUP
+        ld a,1                  ; no countdown after a visit to this page
+        ld (masked),a
+        jp MENU
+.next:  ld a,(tmore)
+        or a
+        jr z,.first
+        ld a,(tpage)
+        inc a
+        jr .set
+.first: xor a
+.set:   ld (tpage),a
+        jr .page
+
+; A = row 1-9: load that file into tape space. A file over 1,048,576 bytes is refused; the tape there was stays
+TLOAD:  dec a
+        call TPTR               ; DE = the entry
+        ld hl,8
+        add hl,de               ; cluster, size
+        push hl
+        push de
+        ld de,tmp
+        ld bc,8
+        ldir
+        ld hl,(tmp+4)
+        ld de,(tmp+6)           ; DE:HL = the size
+        ld a,d
+        or a
+        jr nz,.big
+        ld a,e
+        cp $10
+        jr c,.ok
+        jr nz,.big
+        ld a,h
+        or l
+        jr nz,.big
+.ok:    ld a,h
+        or l
+        or e
+        jr nz,.load
+        pop de                  ; an empty file: nothing
+        pop hl
+        ret
+.big:   ld a,1
+        ld (tlong),a
+        pop de
+        pop hl
+        ret
+.load:  xor a                   ; no tape while it loads: length 0
+        call TSEL
+        ld a,$C2
+        out ($C5),a
+        ld a,$80                ; tape space from 0
+        out ($CD),a
+        xor a
+        out ($CD),a
+        out ($CD),a
+        ld hl,(tmp+4)           ; whole sectors: the size + 511
+        ld bc,511
+        add hl,bc
+        ld (tmp+4),hl
+        ld hl,(tmp+6)
+        ld bc,0
+        adc hl,bc
+        ld (tmp+6),hl
+        ld a,16                 ; over SPACE: MORE
+        call CLRROW
+        ld a,16
+        ld hl,S_LOADING
+        call PUTS
+        ld a,1
+        ld (ldg),a
+        ld hl,tmp
+        call STREAM
+        xor a
+        ld (ldg),a
+        pop de                  ; the entry
+        pop hl                  ; its cluster and size
+        push de
+        ld bc,4
+        add hl,bc
+        ld a,(hl)
+        ld c,a
+        inc hl
+        ld a,(hl)
+        ld b,a
+        inc hl
+        ld a,(hl)
+        out ($CD),a             ; the true length, high byte first
+        ld a,b
+        out ($CD),a
+        ld a,c
+        out ($CD),a
+        ld a,$C2
+        out ($C5),a
+        pop hl
+        ld de,tname
+        ld bc,8
+        ldir
+        xor a
+        ld (de),a
+        ret
+; three zero bytes to the address port
+TSEL:   out ($CD),a
+        out ($CD),a
+        out ($CD),a
+        ret
+
+; ---------------------------------------------------------------- the menu
+; 32 x 24: title, the sets 0-9, "PRESS A NUMBER" and one more line (msgrow): a problem, the countdown or LOADING
+DRAWALL:call DRAW0
+        jp TAPELINE
+DRAW0:  call CLS
         ld a,ROW_TITLE
         ld hl,S_TITLE
         call PUTS
@@ -1159,6 +1502,16 @@ GETKEY: ld bc,$FEFE
         ld hl,KT2
         call .f
         ret c
+        ld bc,$FBFE             ; T
+        in a,(c)
+        bit 4,a
+        ld a,11
+        ret z
+        ld bc,$7FFE             ; SPACE
+        in a,(c)
+        bit 0,a
+        ld a,12
+        ret z
         ld bc,$BFFE
         in a,(c)
         cpl
@@ -1295,7 +1648,13 @@ MENU:   ld sp,$8000
         or a
         jr z,.loop
         ld a,c
-        cp 10
+        cp 11
+        jr nz,.nt
+        ld a,(htap)
+        or a
+        jp z,.loop
+        jp TAPEMENU
+.nt:    cp 10
         jr z,.enter
         ld a,(csh)
         or a
@@ -1306,7 +1665,7 @@ MENU:   ld sp,$8000
         ld hl,ncnt
         cp (hl)
         jr z,.ok
-        jr nc,.loop
+        jp nc,.loop
 .ok:    ld e,a
         ld d,0
         ld hl,REFS-1
@@ -1771,6 +2130,8 @@ PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
 PAT_SPEED:db "SPEED   TXT"
 PAT_STORE:db "STORAGE BIN"
+PAT_TAPES:db "TAPES      "
+PAT_TAP:  db "TAP"
 STHEAD:   db "TSST",1,0
 WORDS:  db "MEMORY",0
         dw $0001
@@ -1801,6 +2162,13 @@ S_NEEDS:  dz "THIS MACHINE LACKS "
 S_IN:     dz " STARTS IN "
 S_LOADING:dz "LOADING "
 S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
+S_TAPES:  dz "TAPES"
+S_TPRESS: dz "PRESS 1-9, 0 GOES BACK"
+S_TMORE:  dz "SPACE: MORE"
+S_TFOR:   dz "T FOR TAPES"
+S_TAPEC:  dz "TAPE: "
+S_TIN:    dz "LOADED EARLIER"
+S_TLONG:  dz "TAPE TOO LONG"
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
 S_PUTCARD:dz "INSERT CARD WITH ROMS/CLASSIC"
 S_NOCARD: dz "NO CARD"

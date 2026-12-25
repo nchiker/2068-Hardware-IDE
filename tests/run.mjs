@@ -285,6 +285,8 @@ const TESTS = {
   'fpga-spi': test(['fpga/rtl/board/ts_spi.v', 'fpga/sim/spi', 'fpga/tools.lock'], ['spi'], 'fpga-rom'),
   'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
   'fpga-rom-classic': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['classic'], 'fpga-rom'),     // RS: the stock ROM from the card (JS bench of the boot program)
+  'fpga-rom-tapes': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['tapes'], 'fpga-rom'),     // RS: the menu's tape page and the load from the card (JS bench)
+  'fpga-rom-taperule': test(['core', 'tools/make-tape.mjs', 'roms'], ['taperule'], 'fpga-rom'),     // RS: the tape's start and stop rule over the real ROMs (JS)
   'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
@@ -416,6 +418,7 @@ const TESTS = {
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
   'fpga-board-programs': stepEnd(test([...BOARD_HDL, 'tests/programs'], ['programs'], 'fpga-board')),
   'fpga-board-tape': test(BOARD_HDL, ['tape'], 'fpga-board'),
+  'fpga-board-tapeauto': test(BOARD_HDL, ['tapeauto'], 'fpga-board'),     // RS: the card's tape, its automatic start and stop
   // step end: 73 s alone, over the 30 s rule. It simulates 31.9 million T-states of a header and a data block (two 1 s pauses and the pilots) edge for edge, and the one data block of the planted check and the stop check each run again; there is no shorter form that keeps the pilot and the pause lengths the test is about
   'fpga-board-tapeplay': stepEnd(test(BOARD_HDL, ['tapeplay'], 'fpga-board')),
   // F6 (fpga/F6_BRIEF.md): sound over the HDMI cable, one unit a part (tests/fpga-hdmi.mjs <part>); a unit is added when its part is built.

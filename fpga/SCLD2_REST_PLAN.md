@@ -253,7 +253,7 @@ It is 5,706 of 6,144 bytes today (V). The new work needs about 600-1,000 (E).
 - The tape stays in memory through a reset and a menu visit. Reading `$C7` bit 1 says a tape is in.
 
 **Playing (F-172), in `ts_tape`:**
-- **Start with stock's EXROM** (`ex_std`, or the built-in ROM): the CPU fetches `$00FC` (R_TAPE) with the EXROM in chunk 0, a tape is in, and no tape door opened on that fetch. The compare sits in `ts_top`, not behind `gw_on`, so plain Classic has it.
+- **Start with stock's EXROM** (`ex_std`, or the built-in ROM): the CPU fetches `$00FF` (R_TAPE, `$00FC`, 4 bytes in) with the EXROM in chunk 0 and a tape is in. Every tape load passes it, also through the tape door (`t:`) or with a command bank in (`*load`); a load from a file never does. The compare sits in `ts_tape`, not behind `gw_on`, so plain Classic has it.
 - **Start with any other EXROM:** Leap's and LeapNext's have other code, or none, at `$00FC` (V, read in `roms/`), so that address must not start a tape there. Instead: 8 listening windows in a row (9 ms) in which at least 32 reads were of the row with high address byte `$7F`, the row stock's loader reads. Whether Leap's loader reads that row is U: test it with `LOAD ""` typed in Leap. If it does not, leave this start out and say so in the note.
 - **Stop:** at the end of a block's pause, if nobody is listening. The place is kept at the next block. "Listening" = at least 16 reads of an even port in the last window of 32,768 clocks. A loader's edge loop reads about 69 times a window; the keyboard scan at most 9 a frame (C).
 - **A reset rewinds the tape.** At its end it is at the start again, as now.
@@ -291,10 +291,10 @@ It is 5,706 of 6,144 bytes today (V). The new work needs about 600-1,000 (E).
 - `fpga-boot` (JS bench of the boot program): Classic from the card; a set with banks only takes Classic's ROMs; no card; card without CLASSIC; card put in late; EXROM good and with one byte changed; missing SCREEN1; tape list with 0, 1, 9 and 12 files; tape too long; tape length not a multiple of 512; FAT16 and FAT32.
 - `fpga-rom-map` (HDL): `$C7` bits, tape writes land in bank 1 only, and none of the ports work after the hand-over.
 - `fpga-rom-stock` (new): the proof of 9.2.
-- `fpga-board-tape`: automatic start at `$00FC`, stop with nobody listening, two `LOAD ""` one after the other, a wrong name skipped, a reset rewinds, no start when `*load` opened the door. Edges equal `core/tsrun/tape.js`.
+- `fpga-board-tape`: automatic start at `$00FC`, stop with nobody listening, two `LOAD ""` one after the other, a wrong name skipped, a reset rewinds, a start with `*load` and `t:`, none for `c:`. Edges equal `core/tsrun/tape.js`.
 - Run `fpga-board-load`, `fpga-card`, `fpga-gw-*` where impacted, `programs` and `rom-compare` (JS, must stay as stock).
 - `fpga-board-tape` also covers the other EXROM's start, and a keyboard scan loop that must not start a tape.
-- Plants: `PLANT_EXSTD` (check always true), `PLANT_TAPEBANK` (tape bytes to bank 2), `PLANT_NOLISTEN`, `PLANT_ANYEX` (`$00FC` starts a tape with any EXROM), `PLANT_TAPE2M`.
+- Plants: `PLANT_TAPEBANK` (tape bytes to bank 2), `PLANT_NOLISTEN`, `PLANT_ANYEX` (`$00FF` starts a tape with any EXROM), `PLANT_TAPE2M`.
 
 **Commits:** (1) boot ROM 8K, HDL and builder; (2) Classic from the card, fallback rule, EXROM check, `ex_std`; (3) `--rom` switch, default card, benches preloaded, the timing proof; (4) screen files loaded; (5) tape space, length, menu page; (6) automatic start and stop; (7) `fpga-load`, `fpga-card`, build, table, note.
 
@@ -497,7 +497,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 |---|---|
 | F-170 | Order and limits of R0-RE; limits are reported, not stops (owner) |
 | F-171 | Stock ROM from `ROMS/CLASSIC` on the card (owner); boot ROM 8K in 4 blocks; sets without a ROM file take Classic's; `--rom card/bram`, decided in RE (owner) |
-| F-172 | Tapes from `TAPES/` into SDRAM bank 1, 1 MB at most; start at the `$00FC` fetch (stock's EXROM) or by listening (others), stop when nobody listens |
+| F-172 | Tapes from `TAPES/` into SDRAM bank 1, 1 MB at most; start at the `$00FF` fetch (stock's EXROM) or by listening (others), stop when nobody listens |
 | F-173 | Second non-CPU slot at clock 18, 1x only; order refresh, tape, sprites, display, engine |
 | F-174 | Two record sets, cleared together; display on the second port |
 | F-175 | Sprites: serial scan and compose, 5 block RAMs, one sprite number a pixel |
