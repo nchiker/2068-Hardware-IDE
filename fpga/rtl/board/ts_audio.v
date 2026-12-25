@@ -13,15 +13,15 @@
 // Pipeline after the last clock of a frame: the sums are registered, two multiplies on one multiplier, the add, the DC block; the sample register changes at clock 7 of the next frame, before the first data bit (clock 10).
 // FPGA: an accumulator and a filter, one hard 18 x 18 multiplier, counters, a shift of the sample. Guess 100 to 250 cells, 1 multiplier.
 module ts_audio #(parameter LR = 640, BC = 10)(
-  input clk, input run, input spk, input mic, input tape_on, input [9:0] ay_mix,
+  input clk, input run, input spk, input mic, input tape_on, input [10:0] ay_mix,      // the two AYs added (0 to 1530)
   output reg pa_en, output reg bclk, output reg lrck, output reg din, output reg frame_tick, output reg [15:0] peak, input peak_clr, output [15:0] smp_o);
   localparam [14:0] KU = 22428, KM = 5988;
   reg [9:0] c = 10'd0; reg [3:0] bc = 4'd0; reg [6:0] e = 7'd0;
   reg signed [21:0] f = 22'sd0; wire [2:0] uu = {spk ^ mic, 1'b0, 1'b0} + {2'b00, tape_on};
   wire signed [21:0] target = {3'b000, uu, 16'd0};
   wire [12:0] fl = f[20:8];
-  reg [22:0] su = 23'd0; reg [18:0] sm = 19'd0; reg [22:0] tot_u = 23'd0; reg [18:0] tot_m = 19'd0;
-  reg [3:0] ps = 4'd0; reg [16:0] ma = 17'd0; reg [14:0] mb = 15'd0; reg [31:0] prod = 32'd0; reg [31:0] pu = 32'd0, pm = 32'd0;
+  reg [22:0] su = 23'd0; reg [19:0] sm = 20'd0; reg [22:0] tot_u = 23'd0; reg [19:0] tot_m = 20'd0;
+  reg [3:0] ps = 4'd0; reg [17:0] ma = 18'd0; reg [14:0] mb = 15'd0; reg [31:0] prod = 32'd0; reg [31:0] pu = 32'd0, pm = 32'd0;
   reg [14:0] x = 15'd0; reg [23:0] acc = 24'd0; wire [15:0] dc = acc[23:8]; reg [15:0] smp = 16'd0;
   wire signed [16:0] ysig = $signed({2'b00, x}) - $signed({1'b0, dc});
   wire [15:0] mag = ysig[16] ? 16'd0 - ysig[15:0] : ysig[15:0];
@@ -47,8 +47,8 @@ module ts_audio #(parameter LR = 640, BC = 10)(
     if (c == LR - 1) begin tot_u <= su + {10'd0, fl}; tot_m <= sm + {9'd0, ay_mix}; ps <= 4'd1; end
     else if (ps != 4'd0) ps <= (ps == 4'd8) ? 4'd0 : ps + 4'd1;
     case (ps)
-      4'd1: begin ma <= tot_u[22:6]; mb <= KU; end
-      4'd2: begin prod <= ma * mb; ma <= tot_m[18:2]; mb <= KM; end
+      4'd1: begin ma <= {1'b0, tot_u[22:6]}; mb <= KU; end
+      4'd2: begin prod <= ma * mb; ma <= tot_m[19:2]; mb <= KM; end
       4'd3: begin pu <= prod; prod <= ma * mb; end
       4'd4: pm <= prod;
       4'd5: x <= (sum[31:15] > 17'd32767) ? 15'h7FFF : sum[29:15];

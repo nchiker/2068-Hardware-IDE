@@ -158,7 +158,7 @@ ul.tight li { margin: 4px 0; }
 <main>
 <section><div class="wrap">
   <h1 style="font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 10px">The TS2068 in an FPGA</h1>
-  <p class="sub"><b>Developer preview, December 23, 2026.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with several of the lab’s invented extras, up to 8× speed. Use at your own risk.</p>
+  <p class="sub"><b>Developer preview. Download of December 23, 2026; notes of December 24.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with several of the lab’s invented extras, up to 8× speed. Use at your own risk.</p>
   <div class="dl"><a class="btn" href="ts2068-fpga-5f6c272.fs" download>Download ts2068-fpga-5f6c272.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
   <p class="fine hash">SHA-256: <code>5091f428e444b51e21a450d96c1c230cb13f70cd13e7769f6a89ede689e958c4</code> (<a href="ts2068-fpga-5f6c272.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/5f6c272"><code>5f6c272</code></a> on a clean tree.</p>
   <p class="fine hash"><b>Older versions</b> (stock machine only): <a href="ts2068-fpga-hdmi-976c8e2.fs" download>ts2068-fpga-hdmi-976c8e2.fs</a> (<a href="ts2068-fpga-hdmi-976c8e2.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2"><code>976c8e2</code></a>) and <a href="ts2068-fpga-e66fb49.fs" download>ts2068-fpga-e66fb49.fs</a>, no HDMI sound (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a>).</p>
@@ -167,7 +167,7 @@ ul.tight li { margin: 4px 0; }
 
 <section><div class="wrap">
   <div class="cols3">
-    <div><span class="state ok">Works</span><h4>What has been tried</h4><ul class="tight">
+    <div><span class="state ok">Works</span><h4>What the download does</h4><ul class="tight">
       <li>The stock 2068: boots, types, loads a tape sent from a PC.</li>
       <li>1×, 2×, 4× and 8× processor speed. Above 1× results are the lab’s, but the processor may wait for memory.</li>
       <li>SCLD 2 picture modes 1 to 4 with the drawing engine, up to 1,792K of added memory, DMA.</li>
@@ -176,13 +176,27 @@ ul.tight li { margin: 4px 0; }
       <li>A menu of ROM sets on an SD card (one card tried).</li>
     </ul><p>One board, one monitor. The latest checks of this very file: stock start, typing, a tape load and the report.</p></div>
     <div><span class="state part">Works, one monitor</span><h4>HDMI picture and sound</h4><p>The picture and the sound both go over the HDMI cable to a monitor: a 640 × 480 picture at 60.11 Hz (not a standard timing) and two-channel sound at 44.1 kHz. Heard on the developer’s monitor with speakers: tape loading tones and games, and <code>BEEP</code> and <code>SOUND</code> (the AY chip) at 1× and 8×, the same pitch and length. Tried on one monitor only; another screen may not accept the timing.</p></div>
-    <div><span class="state no">Not done</span><h4>What does not work</h4><ul class="tight">
-      <li>Sprites, picture modes 5 and 6, DMA to video memory, the newest drawing commands.</li>
-      <li>The second sound chip, the extra keys, storage (<code>c:</code>) and the network.</li>
+    <div><span class="state no">Not done</span><h4>Not in this download</h4><ul class="tight">
+      <li>Sprites, screen windows, the second sound chip, the extra keys and storage (<code>c:</code>): see the newer work below.</li>
+      <li>Picture modes 5 and 6, DMA to video memory, <code>FILL</code>, <code>CIRCLE</code>, the network.</li>
       <li>Tapes come from a PC only, not from the SD card.</li>
       <li>No keyboard you can plug straight into the board: it needs the <a href="#setup">Pico bridge</a>, or a PC.</li>
     </ul></div>
   </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Newer than the download</h2>
+  <p>The downloadable file has not changed. This is where the work has got to since.</p>
+  <table>
+    <tr><th>Feature</th><th>State</th></tr>
+    <tr><td>Sprites (not yet the test for one sprite touching another)</td><td>In the source; tried on the board.</td></tr>
+    <tr><td>Screen windows, and faster drawing and picture memory</td><td>In the source; tried on the board.</td></tr>
+    <tr><td>Second sound chip and extra keys</td><td>In the source; tested in simulation only, not yet on the board.</td></tr>
+    <tr><td>Files on the SD card (<code>c:</code>): load, list, save, delete</td><td>In the published source, not in the download. An earlier build was tried on the board; the latest one has not been. A PC is needed to load the storage program.</td></tr>
+    <tr><td><code>FILL</code> and <code>CIRCLE</code> drawing commands</td><td>Being built.</td></tr>
+    <tr><td>Network, through a small helper board</td><td>Planned, last.</td></tr>
+  </table>
 </div></section>
 
 <section><div class="wrap steps">

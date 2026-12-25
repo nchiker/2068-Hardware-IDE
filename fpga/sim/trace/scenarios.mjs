@@ -7,14 +7,25 @@ import { homeRom, exRom } from '../../../tests/lib.mjs';
 import { PROGRAMS } from '../../../tests/programs/manifest.mjs';
 import { loadProgram } from '../../../tests/programs/files.mjs';
 import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
-import { machine as f8Machine, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
+import { machine as f8Fit, commandRom as f8CommandRom } from '../../../tests/fpga-f8-fit.mjs';
 import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
-import { machine as f9Machine } from '../../../tests/fpga-f9-fit.mjs';
+import { machine as f9Fit } from '../../../tests/fpga-f9-fit.mjs';
 import { f9Setup } from './scenarios-f9.mjs';
 import { f10Setup, f10TapeBoundary } from './scenarios-f10.mjs';
+import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup } from './scenarios-store.mjs';
 import { sc4Setup, spaceAt, DEMO_KEYS } from './scenarios-scld2.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
+
+// A board with command banks has the storage registers even with no storage program loaded (STORAGE_BRIEF.md 4): through the pair $C1 reads $02 ("error") and $C3 reads 1, on purpose. The lab's fit has no storage
+// part and answers 0, so the fit of every scene here answers as the board does (STORAGE_REDESIGN.md 3.1).
+const absentStorage = (m) => {
+  const cb = m.bus.cpuBus, out = cb.out, read = cb.in; let sel = 0;
+  cb.out = (port, v) => { if ((port & 255) === 0x27) sel = v; return out(port, v); };
+  cb.in = (port) => { const v = read(port); return (port & 255) !== 0x2F ? v : sel === 0xC1 ? 0x02 : sel === 0xC3 ? 0x01 : v; };
+  return m;
+};
+const f8Machine = (...a) => absentStorage(f8Fit(...a)), f9Machine = (...a) => absentStorage(f9Fit(...a));
 
 const FIELDS = ['a', 'f', 'b', 'c', 'd', 'e', 'h', 'l', 'af_', 'bc_', 'de_', 'hl_', 'ix', 'iy', 'sp', 'pc', 'wz', 'i', 'r', 'iff1', 'iff2', 'im', 'halted', 'ei', 'p', 'q', 'prefix'];
 // every register 0, then the ones given
@@ -100,6 +111,10 @@ function setUp(name) {
     setState(m, { pc: 0x8000, sp: 0xFF00, im: 2, i: 0x90 });
     return m;
   }
+  if (name === 'store-mix') return storeMixSetup({ f9Machine, poke, setState, counted });
+  if (name === 'store-regs') return storeRegsSetup({ f9Machine, poke, setState, counted });
+  if (name === 'store-load') return storeLoadSetup({ f9Machine, poke, setState, counted, assemble, Z });
+  if (name === 'store-save') return storeSaveSetup({ f9Machine, poke, setState, counted, assemble, Z });
   if (name === 'paging') return pagingSetup(m);
   if (name === 'modes') return modesSetup(m);
   if (name === 'raster') return rasterSetup(m);

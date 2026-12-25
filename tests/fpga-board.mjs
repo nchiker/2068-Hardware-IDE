@@ -682,7 +682,7 @@ if (part === 'keys') {
     for (const pin of [0, 1]) lines.push('B ' + pin + ' 245 57 ab 8b', 'I 3000', 'Q');                              // 0, 1: menu
     for (const t of [1, 2, 3]) lines.push('B 0 245 57 ab 87 ' + h2(t), 'I 3000', 'Q');                               // 2-4
     lines.push('B 1 245 57 ab 87 02', 'I 3000', 'Q');                                                               // 5: pin 71
-    lines.push('B 0 245 57 ab 87 00', 'I 3000', 'Q', 'B 0 245 57 ab 87 04', 'I 3000', 'Q');                          // 6, 7: bad t, ERR
+    lines.push('B 0 245 57 ab 87 00', 'I 3000', 'Q', 'B 0 245 57 ab 87 05', 'I 3000', 'Q');                          // 6, 7: bad t, ERR (4 is the storage program's place)
     lines.push('B 0 245 ' + hex(f88), 'I 20000', 'Q', 'B 1 245 ' + hex(f88), 'I 20000', 'Q');                         // 8, 9: bytes dst 1
     lines.push('B 0 245 ' + hex(f89), 'I 20000', 'Q');                                                              // 10: dst 2
     lines.push('B 0 245 ' + hex([...f88.slice(0, -1), f88[f88.length - 1] ^ 1]), 'I 20000', 'Q');                    // 11: bad sum
@@ -702,7 +702,7 @@ if (part === 'keys') {
       chk(q[11].img === '' && q[11].bad === '1' && q[11].terr === q[10].terr, 'bad sum of an 88: nothing delivered, bad ' + q[11].bad + ', terr ' + q[11].terr);
       chk(q[12].img === '' && q[12].bad === '1', 'an 89 with n 9: bad ' + q[12].bad + ' img "' + q[12].img + '"');
       chk(q[13].img === want88, 'a good 88 after the faults'); chk(Number(q[13].p71) === Number(q[9].p71) && Number(q[13].err) === Number(q[7].err), 'counts after');
-      if (ok) console.log('F7 frames on both pins: 8B menu, 87 select (t 1-3 on either pin; t 0 and 4 count ERR), 88 and 89 deliver their bytes with destination 1 and 2 and the first byte marked, a bad sum or an 89 with n not 10 counts as img_bad and nothing is delivered (TAPE ERR unchanged)');
+      if (ok) console.log('F7 frames on both pins: 8B menu, 87 select (t 1-3 on either pin; t 0 and 5 count ERR), 88 and 89 deliver their bytes with destination 1 and 2 and the first byte marked, a bad sum or an 89 with n not 10 counts as img_bad and nothing is delivered (TAPE ERR unchanged)');
     }
   }
   // gap rule, framing error and unknown types: each drops its frame, counts ERR and the next frame works

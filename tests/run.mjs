@@ -288,6 +288,15 @@ const TESTS = {
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
   'fpga-board-load': test([...ROM_HDL, ...LEAPNEXT, 'tools/fpga-load.mjs'], ['load'], 'fpga-rom'),
+  // Storage (fpga/STORAGE_BRIEF.md): S0, the storage program's build and a visit's entry and exit on the JS bench.
+  'fpga-store-bench': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js']),
+  // S1: the card write check on the JS card model with every fault of 13.3, and the PC tool.
+  'fpga-store-steps': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  'fpga-store-write': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
+  'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
+  'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-rel': test([...ROM_HDL, ...LEAPNEXT], ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
@@ -384,6 +393,9 @@ const TESTS = {
   'fpga-board-keys': test(BOARD_HDL, ['keys'], 'fpga-board'),
   'fpga-board-palette': test([...BOARD_HDL, ...SCLD_RTL], ['palette'], 'fpga-board'),
   'fpga-board-audio': test(BOARD_HDL, ['audio'], 'fpga-board'),
+  // The second AY and the new keys (fpga/REMAINING_PLAN.md part B)
+  'fpga-ay2': test(BOARD_HDL, [], 'fpga-ay2'),
+  'fpga-newkeys': test(BOARD_HDL, [], 'fpga-newkeys'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
   'fpga-board-top': test([...BOARD_HDL, ...SCLD_RTL], ['top'], 'fpga-board'),
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): the CPU wait, the order of memory users above 1x, the SCLD 2 modes at 2x and 4x

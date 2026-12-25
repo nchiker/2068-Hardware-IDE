@@ -20,7 +20,11 @@ module ts_gw #(parameter SCLD2 = 0) (
   output gw_sel, output [7:0] gw_q,
   input  enter_ev, input [3:0] enter_which, input enter_b3, input leave_err, input forget, input stale_ev, input hide_eff,
   output ov_on, output ov_open, output [7:0] cmd_eff,
-  output reg cmd_on, output reg in_door, output s0_nz, output s0_is1, output [7:0] cmd_o, output [3:0] door_o, output [7:0] sel_o
+  // the second AY ($80-$8F, ts_ay2 beside this module) and the new keys ($20-$2F, core/keyboard.js)
+  input  report, input [27:0] newkeys, input [7:0] ay2_q, output reg keys_quiet,
+  output reg cmd_on, output reg in_door, output s0_nz, output s0_is1, output [7:0] cmd_o, output [3:0] door_o, output [7:0] sel_o,
+  // storage S2: $04 bit 7 (the storage program is loaded); the store's block RAM is 2K x 8 and ts_store uses the 1,792 bytes above the command store through this port (st_rsel: the read address is ts_store's this clock)
+  input  stor, input st_rsel, input [10:0] st_ra, input st_we_x, input [10:0] st_wa, input [7:0] st_wd, output [7:0] st_q, output st_busy
 );
   reg [7:0] sel, scratch, cmd, index, s0, saved, q34, clr; reg [3:0] door; reg clearing;
   wire [7:0] bram_q;
@@ -42,7 +46,13 @@ module ts_gw #(parameter SCLD2 = 0) (
 `else
       8'h03: rq = scratch ^ 8'hFF;
 `endif
-      8'h04: rq = {1'b0, 1'b1, 1'b0, dma_on, 2'b00, SCLD2 != 0, mem_on};      // parts: bit 6 the * commands, bit 4 the DMA, bit 1 the SCLD 2, bit 0 the memory part
+      8'h04: rq = {stor, 1'b1, 1'b0, dma_on, 2'b11, SCLD2 != 0, mem_on};      // parts: bit 6 the * commands, bit 4 the DMA, bit 3 the new keys, bit 2 the second AY, bit 1 the SCLD 2, bit 0 the memory part
+      8'h20: rq = newkeys[7:0];
+      8'h21: rq = newkeys[15:8];
+      8'h22: rq = newkeys[23:16];
+      8'h23: rq = {4'd0, newkeys[27:24]};
+      8'h24: rq = {7'd0, keys_quiet};
+      8'h25: rq = 8'h01;                         // new keys version ($26-$2F read 0)
       8'h08: rq = {6'd0, spd_base};
       8'h09: rq = {6'd0, ceil};
       8'h10, 8'h11, 8'h12, 8'h13, 8'h14, 8'h15, 8'h16, 8'h17: rq = mem_hit ? mem_q : 8'hFF;      // memory slots (mem_hit is 0 without the memory part: they read "stock")
@@ -86,8 +96,7 @@ module ts_gw #(parameter SCLD2 = 0) (
       if (sc_got) sc_q <= sc_rdata;
     end
   end
-  assign gw_q = is27 ? sel : sc_sel ? sc_q : sc_miss ? 8'hFF : rq;
-
+  assign gw_q = is27 ? sel : sc_sel ? sc_q : sc_miss ? 8'hFF : sel[7:4] == 4'h8 ? ay2_q : rq;      // $90-$9F read 0
   // ---- the effective bank for this row (the same-fetch rule: enter_ev is the combinational decision of the fetch being started)
   assign cmd_eff = enter_ev ? {6'd0, enter_b3, enter_b3} : cmd;
   assign ov_on = gw_on && (cmd_on || enter_ev) && !hide_eff;
@@ -96,9 +105,18 @@ module ts_gw #(parameter SCLD2 = 0) (
   // ---- the store (byte 0 = s0, bytes 1-255 in the block RAM)
   wire w = gw_on && io_wr && is2F, wsel = gw_on && io_wr && is27;
   wire w34 = w && sel == 8'h34;
+  initial keys_quiet = 1'b0;
+  always @(posedge clk)
+    if (rst || forget || report) keys_quiet <= 1'b0;                        // $24 bit 0: cleared by NEW, reset and every report
+`ifdef PLANT_GW_NOQUIETSET
+    else if (w && sel == 8'h24) keys_quiet <= 1'b0;                          // planted fault (bench only): $24 cannot be set
+`else
+    else if (w && sel == 8'h24) keys_quiet <= io_wdata[0];
+`endif
   wire rd34 = gw_on && io_rd_take && is2F && sel == 8'h34;
   wire st_we = clearing || (w34 && index != 8'd0);
-  ts_gw_store u_store (.clk(clk), .we(st_we), .wa(clearing ? clr : index), .wd(clearing ? 8'd0 : io_wdata), .ra(index), .q(bram_q));
+  assign st_q = bram_q; assign st_busy = clearing;
+  ts_gw_store u_store (.clk(clk), .we(st_we || st_we_x), .wa(st_we_x ? st_wa : {3'd0, clearing ? clr : index}), .wd(st_we_x ? st_wd : clearing ? 8'd0 : io_wdata), .ra(st_rsel ? st_ra : {3'd0, index}), .q(bram_q));
 
   always @(posedge clk) begin
     if (clearing) begin clr <= clr + 8'd1; 
@@ -133,9 +151,9 @@ module ts_gw #(parameter SCLD2 = 0) (
   end
 endmodule
 
-// The store's block RAM: 256 x 8, one synchronous read port and one write port (a 2K x 8 block of the GW2A-18; F8_BRIEF.md 2.3).
-module ts_gw_store (input clk, input we, input [7:0] wa, input [7:0] wd, input [7:0] ra, output reg [7:0] q);
-  (* syn_ramstyle = "block_ram" *) reg [7:0] m [0:255];
+// The store's block RAM: 2K x 8, one synchronous read port and one write port (a block of the GW2A-18; F8_BRIEF.md 2.3). Bytes 0-255: the command store; above: the storage part's buffers (ts_store).
+module ts_gw_store (input clk, input we, input [10:0] wa, input [7:0] wd, input [10:0] ra, output reg [7:0] q);
+  (* syn_ramstyle = "block_ram" *) reg [7:0] m [0:2047];
   always @(posedge clk) begin
     if (we) m[wa] <= wd;
     q <= m[ra];
