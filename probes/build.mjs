@@ -12,7 +12,7 @@ const ORG = 32768;
 const CLEAR = 0xFD, LOAD = 0xEF, CODE = 0xAF, RANDOMIZE = 0xF9, USR = 0xC0, STOP = 0xE2;
 
 const name = process.argv[2] ?? 'paging';
-const DEMOS = ['pi-pins', 'storage-hw', 'memory-banks', 'scld2-colours', 'scld2-modes', 'scld2-connect', 'scld2-speed', 'scld2-flip', 'scld2-draw'];
+const DEMOS = ['pi-pins', 'storage-hw', 'memory-banks', 'scld2-colours', 'scld2-modes', 'scld2-connect', 'scld2-speed', 'scld2-flip', 'scld2-draw', 'scld2-sprites'];
 if (!['paging', 'ports', 'ports2', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
 // Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
 // memory-banks is a test of the added memory (the Added memory demo is BASIC now): its source and tape are in tests/.

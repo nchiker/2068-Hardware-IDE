@@ -43,9 +43,27 @@ static std::deque<uint32_t> dexp;
 static long ndisp = 0, dispwrong = 0;
 static int sampled = 0;
 
+// ---- the sprites (R2): a row job of 4 words at a time, halves in turn, from the display's words (no command writes them); the job's words and the half before it are compared when it is answered
+static long nspr = 0, sprwrong = 0, sprAt = 0; static int sprT = 0, sprB = 0, sprGap = 0; static bool sprOut = false; static uint32_t sprLine[2] = {0, 0}; static bool sprHas[2] = {false, false};
+static void sprites() {
+  if (sprOut && m->sp_rt == sprT) {
+    sprOut = false; sprHas[sprB] = true; nspr++;
+    for (int h = 0; h < 2; h++) for (int k = 0; k < 4 && sprHas[h]; k++) {
+      m->sp_qa = h * 4 + k; m->eval(); uint32_t want = vref[sprLine[h] * 4 + k];
+      if (m->sp_q != want && sprwrong++ < 8) printf("WRONG: command %ld tick %ld sprite word %d of half %d %08x, wants %08x\n", cmdNo, ticks, k, h, (unsigned)m->sp_q, want);
+    }
+    sprGap = rnd(24);
+  } else if (sprOut && ticks - sprAt > 20000) { printf("STUCK: a sprite job, command %ld\n", cmdNo); exit(1); }
+  if (!sprOut && dispWords) {
+    if (sprGap) sprGap--;
+    else { sprB = !sprB; sprLine[sprB] = DBASE / 4 + rnd(DWORDS / 4); sprHas[sprB] = false; sprT = !sprT; m->sp_b = sprB; m->sp_line = sprLine[sprB]; m->sp_t = sprT; sprOut = true; sprAt = ticks; }
+  }
+}
+
 static void tick() {
   long line = ticks / 1792;
   if (ticks % 1792 == 0) { if (dispLeft) late++; dispLeft = (dispWords && line % 262 < 192) ? dispWords : 0; }
+  sprites();
   m->sc_d_req = dispLeft > 0; m->sc_d_addr = DBASE + (((line % 262) * 128 + dispAt) & (DWORDS - 1));
   m->ph = ticks & 7; m->rslot_ev = eff && (ticks & 7) == 1;
   // the engine's request of this tick
@@ -222,12 +240,12 @@ int main(int argc, char** argv) {
   m->mrst = 0; idle(64);
   for (cmdNo = 0; cmdNo < commands; cmdNo++) {
     command(cmdNo > 0 && rnd(3) == 0);
-    if (wrong + cpuwrong + memwrong + dispwrong > 20) break;                        // enough to say it
+    if (wrong + cpuwrong + memwrong + dispwrong + sprwrong > 20) break;                        // enough to say it
   }
   dispWords = 0; idle(2000);
   if (!dexp.empty()) { dispwrong++; printf("WRONG: at the end %zu display words have not come back\n", dexp.size()); }
   for (uint32_t w = 0; w < VWORDS; w++) if (chip(VBASE + w) != vref[w]) { memwrong++; if (shown++ < 8) printf("WRONG: at the end word %05x in memory %08x, wants %08x\n", w, chip(VBASE + w), vref[w]); }
-  printf("EBUF commands %ld reads %ld writes %ld cpu %ld wrong %ld cpuwrong %ld memwrong %ld viol %u late %ld gap %d disp %ld dispwrong %ld\n", cmdNo, nreads, nwrites, ncpu, wrong, cpuwrong, memwrong, (unsigned)m->viol, late, (int)m->gap_max, ndisp, dispwrong);
-  bool bad = wrong || cpuwrong || memwrong || dispwrong || !ndisp || m->viol || late || m->gap_max >= 1757;
+  printf("EBUF commands %ld reads %ld writes %ld cpu %ld wrong %ld cpuwrong %ld memwrong %ld viol %u late %ld gap %d disp %ld dispwrong %ld spr %ld sprwrong %ld\n", cmdNo, nreads, nwrites, ncpu, wrong, cpuwrong, memwrong, (unsigned)m->viol, late, (int)m->gap_max, ndisp, dispwrong, nspr, sprwrong);
+  bool bad = wrong || cpuwrong || memwrong || dispwrong || sprwrong || !ndisp || !nspr || m->viol || late || m->gap_max >= 1757;
   delete m; return bad ? 1 : 0;
 }

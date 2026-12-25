@@ -66,6 +66,17 @@ and a second one can share a display is **not** worked out. On a Pi it is simply
 
 **Built (Tang Nano 20K, 2026-12-22):** the SCLD 2's modes 1-4, palette, drawing engine and video memory, with the machine. Video memory is 512K of the board's SDRAM (not dual-port RAM), shared with the processor, the DMA, the refresh and the tape; the palette, line store, records and engine program are block RAM; the picture goes out over HDMI. Figures, differences and what is not built: `fpga/figures/scld2-connected.md`.
 
+### Sprites: how they are built in the FPGA source (step R2, 2026-12-24)
+Verilator and Gowin release builds only: not run on the Tang Nano, not tried on a Pi 400. Figures: `fpga/figures/scld2-connected.md`; decision F-215.
+- **In the FPGA** (`fpga/rtl/scld2/scld2_spr.v`): two copies of the 64 records (written and shown) and a line buffer of 1,024 x 15 in three block RAMs; for each line a scanner reads the 64 records and keeps the first 16 that
+  cross it, a fetcher reads each one's row of 16 shape bytes (one 4-word burst), a composer puts it into the line buffer, lowest number on top; the display reads the buffer a line later and clears it. Touches are
+  noted as dots are composed and shown; `$83` copies them into the answer bytes while the write of `$52` waits.
+- **Outside:** the video memory in the board's SDRAM. No multiplier, no new part.
+- **Memory and timing:** up to 16 bursts a line beside the display's, the CPU's and the engine's; on the bench, no late line and no unfinished sprite line with 16 on every line of four bands in mode 4, at 1x and 4x. A line that
+  is not finished in time is dropped and counted. Release build: 707 logic cells and 3 block RAM more, setup slack 0.785 ns.
+- **Not designed yet:** modes 5 and 6 (two picture lines a machine line: a second line buffer, step R3b); question `$84` (overlap).
+- **Demo and speed test:** `demos/scld2-sprites.tap` (SPACE steps through five captioned screens, then frames for 100 rounds of 64 records; in the lab 200, because the lab's poll of `$64` ends later than the board's).
+
 ## Goal: a ROM that uses them (owner, 2026-11-29)
 "Ideally ... modify the stock ROM to use the extra memory and access the video modes." **Not started.** What earlier
 designs did, and the choices, are in `ROM_EXPANSION.md`.

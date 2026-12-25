@@ -1,5 +1,5 @@
 // Ours (SCLD 2 rest plan R1, F-174), MIT. The second picture and the camera: $46 (shown picture, waits for the engine, takes effect at the start of line 39), $5B/$5C (the drawn picture's records in
-// turn), $5D (high coordinate bits, one a register set), $64 (bit 2 "with flip"; bit 1 "go" clears itself at the latch; the sprites are R2), $68-$6B (the view offset: the low byte waits for the high one).
+// turn), $5D (high coordinate bits, one a register set), $64 (bit 2 "with flip"; bit 1 "go" clears itself at the latch; the sprites are scld2_spr), $68-$6B (the view offset: the low byte waits for the high one).
 // The lab's rules: core/scld2.js applyLatch, drawOn, recordAt. A mode write and the reset clear all of it.
 // latch_tick is one clock at line 39, T 0, phase 0. The pixel stream reaches the fetch trigger about 19 clocks later, so the offsets and the shown picture are settled by then.
 // y is reduced modulo 176 (368 in modes 5 and 6) when $6B is written: a negate, 8 shift-and-subtract steps and an add, all on one 16-bit subtractor, 10 clocks; a latch inside them waits.
@@ -13,7 +13,9 @@ module scld2_motion (
   output cpu_hit, output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
   input latch_tick,
   output m_own, output [12:0] m_addr, output m_re, output m_we, output reg [17:0] m_d, input [17:0] r_q,
-  output reg shown, output reg [8:0] xlive, output reg [8:0] ylive
+  output reg shown, output reg [8:0] xlive, output reg [8:0] ylive,
+  // R2: the latch, when "with flip" does not hold it: the sprites' $62, $63, $64 bit 0 and the copy of bit 1 (scld2_spr)
+  output sp_latch, output sp_on, output sp_go
 );
   wire is46 = cpu_reg == 6'h06, is5b = cpu_reg == 6'h1B, is5c = cpu_reg == 6'h1C, is5d = cpu_reg == 6'h1D, is64 = cpu_reg == 6'h24,
        is68 = cpu_reg == 6'h28, is69 = cpu_reg == 6'h29, is6a = cpu_reg == 6'h2A, is6b = cpu_reg == 6'h2B;
@@ -73,6 +75,7 @@ module scld2_motion (
   wire gated = ctl[2] & ~dirty;
 `endif
 
+  assign sp_latch = latch && !gated && !rst && !mode_wr, sp_on = ctl[0], sp_go = ctl[1];
   always @(posedge clk) begin
     if (rst || mode_wr) begin
       pend <= 1'b0; dirty <= 1'b0; offd <= 1'b0; lpend <= 1'b0; xlo <= 8'd0; ylo <= 8'd0; xask <= 16'd0; yask <= 16'd0; ctl <= 3'd0; high0 <= 2'd0; high1 <= 2'd0;
@@ -84,7 +87,9 @@ module scld2_motion (
         if (dirty) begin shown <= pend; dirty <= 1'b0; end
         if (!gated) begin
           if (offd) begin xlive <= xask[8:0]; ylive <= yred; offd <= 1'b0; end
-          ctl[1] <= 1'b0;
+`ifndef PLANT_GOSTICK
+          ctl[1] <= 1'b0;                                         // planted fault (bench only, without this): the go bit does not clear
+`endif
         end
       end
       if (reducing) begin

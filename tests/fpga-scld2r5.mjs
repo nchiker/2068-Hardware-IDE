@@ -1,7 +1,7 @@
 // SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's zero answer to the refused questions $83, $84.
 //   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE
 //   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open) with the covered cells from scld2_cover instead of the bench's map
-//                                         then the refused commands (9, 12-15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $83/$84 and the old bytes for the rest; planted ELSE, OLDANS
+//                                         then the refused commands (9, 12-15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $84 and the old bytes for the rest; planted ELSE, OLDANS
 //   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE, OLDANS
 // A clean run of each unit passes and each planted fault is found. Exit 77 when a needed tool is missing.
 "use strict";
@@ -101,7 +101,7 @@ if (part === 'engine') {
 
 // ---- refused commands (part of engine) ----
 // The reference is the lab, which answers $83 and $84 (there they are questions): it is given $85, a code it refuses, in their place, and the reads after them are then set to what the board must say.
-const REFUSED = [9, 12, 13, 14, 15, 0x83, 0x84, 0x85, 0xFF];
+const REFUSED = [9, 12, 13, 14, 15, 0x84, 0x85, 0xFF];                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
 function refusedSequence() {
   const b = builder(), R = (reg) => b.R(reg), zero = new Set();                   // zero: items of $83 / $84 command writes
   for (const mode of [1, 2, 3, 4, 5, 6, 0]) {                                     // mode 0 last, so that a fault is met in a picture mode first

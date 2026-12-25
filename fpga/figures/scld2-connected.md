@@ -174,3 +174,24 @@ V, release build by Gowin on the tree with EB and R5, 2026-12-24, one placement:
 ## R3a and R5 merged: release build (2026-12-24)
 
 V, one Gowin release build of the merged tree with the port's timing fix, one placement, not run on the board: logic **13,535** (10,978 LUT, 1,651 ALU, RAM16 151), 5,731 registers, **39 of 46 block RAM**, worst setup slack **1.245 ns**, 0 setup and 0 hold violations. Before the fix: 13,633 logic, slack 0.275 ns (under the 0.3 rule; `rsel` to `done_tog` in `ts_sdram_port`).
+
+## R2: sprites, release build (2026-12-24)
+
+V, two Gowin release builds of the R2 tree, one placement each, not run on the board, not tried on a Pi 400.
+
+| Release build | R3a and R5 merged | R2, first build | R2 with the port's timing fix |
+|---|---|---|---|
+| Logic (LUT + ALU + 6 x RAM16) | 13,535 | 14,449 | **14,242** (+707) |
+| LUT / ALU / RAM16 | 10,978 / 1,651 / 151 | 11,563 / 1,752 / 189 | 11,356 / 1,752 / 189 |
+| Registers | 5,731 | 6,020 | 6,019 (+288) |
+| Block RAM | 39 of 46 | 42 | 42 (+3) |
+| Worst setup slack | 1.245 ns | 0.003 ns (under the 0.3 rule) | **0.785 ns** |
+| Worst hold slack | | | 0.225 ns |
+| Setup / hold violations | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The first build's worst path was the port's arbitration from the controller's `idle_r` back to it; the fix gives the controller a `go` that does not ask `idle` (it takes a job only while idle), in `ts_sdram_port.v`. Fmax after it: `clk_sd` 123.9 MHz (needs 112.9), `clk_mach` 31.6 (28.2), `clk_pix` 58.4 (28.2).
+
+`scld2_spr` alone (S8; synthesis only): 447 LUT, 83 ALU, 41 RAM16, 215 registers, 3 block RAM; the line buffer is one true dual port block (yosys does not infer it, Gowin does). The plan's limits were 850 cells and 5 block RAM: **the step is under both** (707 cells and 3 block RAM in the release build, without `$84`). The module alone, counted the same way, is about 776 before place and route, against 630 for the plan's estimates of its parts. The debug build with R2 has not been built.
+
+After the end review's fix (the walker waits for a `$83` copy), with main merged: one release build, logic **14,123** (11,236 LUT, 1,753 ALU, RAM16 189), 6,019 registers, 42 block RAM, worst setup slack **0.633 ns** (`clk_sd`), worst hold 0.201 ns, 0 violations. The table above is the build before it.
+
