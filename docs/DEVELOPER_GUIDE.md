@@ -19,6 +19,8 @@ It starts several ROMs from a menu:
 
 ## 2. Get running
 
+**Show it off first:** the card download has two demos, AFTERGLOW and LEAPSHOW. Their keys are in 5.7.
+
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
@@ -458,6 +460,13 @@ Sprites (in the lab this prints `3 3 1`; on the board the last number is 0):
 LeapNext's words are in 6.2. Its `y` counts from the top.
 
 ### 5.7 Demos
+
+Two showpieces are in the card download's `FILES` folder. Both ran on the owner's board (2026-12-25).
+
+| Demo | ROM set | Keys | Stop |
+|---|---|---|---|
+| AFTERGLOW, in assembly ([source](../demos/wow/README.md)) | CLASSIC + * COMMANDS | `J`, `"c:wow"`, ENTER | Q or Esc |
+| LEAPSHOW, in LeapNext BASIC ([source](../demos/leapnext-show/README.md)) | LEAPNEXT | `load "leapshow"`, ENTER, ENTER, `run`, ENTER | Esc, then ENTER |
 
 Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of them as `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`; copy others into `TAPES` under names of up to 8 characters. The `.asm` file beside each is a register-level example.
 
