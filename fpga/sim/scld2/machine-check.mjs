@@ -40,9 +40,9 @@ export function machineCheck(RUN, tag0) {
   }
   const benches = new Map();
   const benchOf = async (plant = '') => { if (!benches.has(plant)) benches.set(plant, await buildBoardMachine({ ram: 'sdram', scld2: true, plant })); return benches.get(plant); };
-  function run(bench, name, frames, tag) {
+  function run(bench, name, frames, tag, extra = []) {
     const js = traceCached('sc4-' + name, frames, { stops: 'after' }), out = RUN + tag;
-    const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs'].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs', ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
     const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152), pal = dump.subarray(524288);
     const data = readFileSync(out + '.frames'), pics = [];
@@ -50,7 +50,7 @@ export function machineCheck(RUN, tag0) {
     for (let o = 0; o < data.length; o += 4 + 2 * N) pics.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + 2 * N) });
     const late = +/^SCLD late (\d+)/m.exec(b.stdout)[1];
     const unfinished = +(/^SCSPR unfinished (\d+)/m.exec(b.stdout)?.[1] ?? NaN);
-    return { pics, rgb, video: dump.subarray(0, 524288), pal, ram, late: +late, unfinished, done: ram[S.DONE - 0x4000] === 0xA5 };
+    return { pics, rgb, video: dump.subarray(0, 524288), pal, ram, late: +late, unfinished, effMax: +(/^SCEFF (\d+)/m.exec(b.stdout)?.[1] ?? NaN), done: ram[S.DONE - 0x4000] === 0xA5 };
   }
   // dots in which a bench picture differs from a reference picture (stops at `most`)
   function dots(hw, pic, want, most) {
@@ -67,7 +67,7 @@ export function machineCheck(RUN, tag0) {
     const v = first(hw.video, js.video, 0, 524288); if (v >= 0) out.push('video memory differs at $' + v.toString(16));
     const p = first(hw.pal, js.pal, 0, 768); if (p >= 0) out.push('palette differs at entry ' + (p / 3 | 0));
     if (hw.late) out.push(hw.late + ' late lines');
-    if (hw.unfinished) out.push(hw.unfinished + ' unfinished sprite lines');
+    if (hw.unfinished !== 0) out.push(hw.unfinished + ' unfinished sprite lines');
     if (tag0 === 'latch') {
       // the frames in which the picture changes: the same pictures in the same order, the same number of frames apart
       const c = js.changes; let at = -1; for (let i = 0; i < hw.pics.length && at < 0; i++) if (dots(hw, hw.pics[i], c[0].rgba, 1) === 0) at = i;

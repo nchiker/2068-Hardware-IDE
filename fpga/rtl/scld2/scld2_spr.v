@@ -127,7 +127,12 @@ module scld2_spr (
   reg [4:0] fi = 5'd0, ci = 5'd0; reg [1:0] full = 2'd0;
   reg b_off [0:1], b_neg [0:1], b_mir [0:1]; reg [8:0] b_x [0:1]; reg [5:0] b_n [0:1];
   wire [29:0] fe = lst[fi[3:0]];
-  wire issue = run && !pend && !out_job && fi < cnt && !full[fi[0]] && !trig && !mode_wr;
+`ifdef PLANT_SLOWJOB
+  reg [9:0] slw = 10'd0; wire held_job = slw != 10'd0;  // planted fault (bench only): a row job reaches the port 1,023 clocks late
+`else
+  wire held_job = 1'b0;
+`endif
+  wire issue = run && !pend && !out_job && !held_job && fi < cnt && !full[fi[0]] && !trig && !mode_wr;
 
   // ---- the composer: a pixel in 2 clocks (A: the address, B: decide and write)
   reg cbusy = 1'b0, phb = 1'b0; reg [3:0] c = 4'd0; reg [7:0] pix;
@@ -168,10 +173,20 @@ module scld2_spr (
     // the fetch
     if (issue) begin
       if (fe[29]) begin full[fi[0]] <= 1'b1; fi <= fi + 5'd1; end
-      else begin pend <= 1'b1; sp_t <= ~sp_t; sp_b <= fi[0]; sp_line <= {3'b110, fe[12:5], fe[4:1]}; end
+      else begin
+        pend <= 1'b1; sp_b <= fi[0]; sp_line <= {3'b110, fe[12:5], fe[4:1]};
+`ifdef PLANT_SLOWJOB
+        slw <= 10'd1023;
+`else
+        sp_t <= ~sp_t;
+`endif
+      end
       b_off[fi[0]] <= fe[29]; b_neg[fi[0]] <= fe[28]; b_x[fi[0]] <= fe[27:19]; b_n[fi[0]] <= fe[18:13]; b_mir[fi[0]] <= fe[0];
     end
-    if (pend && !out_job) begin pend <= 1'b0; if (stale) stale <= 1'b0; else begin full[sp_b] <= 1'b1; fi <= fi + 5'd1; end end
+`ifdef PLANT_SLOWJOB
+    if (slw != 10'd0) begin slw <= slw - 10'd1; if (slw == 10'd1) sp_t <= ~sp_t; end
+`endif
+    if (pend && !out_job && !held_job) begin pend <= 1'b0; if (stale) stale <= 1'b0; else begin full[sp_b] <= 1'b1; fi <= fi + 5'd1; end end
     // the composer
     if (run && !cbusy && ci != fi && full[ci[0]]) begin
       c_off <= b_off[ci[0]]; c_mir <= b_mir[ci[0]]; c_n <= b_n[ci[0]]; c_x <= {{2{b_neg[ci[0]]}}, b_x[ci[0]]};
@@ -230,7 +245,11 @@ module scld2_spr (
   reg pub_b [0:63] /* synthesis syn_ramstyle="distributed_ram" */;
   reg walk = 1'b0; reg [5:0] wi = 6'd0; reg q_run = 1'b0; reg [6:0] qk = 7'd0; reg [6:0] qsh;
   wire tclr = sweeping && sw[9:6] == 4'd0;
-  wire wk = walk && !sweeping;
+`ifdef PLANT_WALKCOPY
+  wire wk = walk && !sweeping;                          // planted fault (bench only): the walker runs into a $83 copy at the frame's end
+`else
+  wire wk = walk && !sweeping && !q_run;                // a running $83 copy goes first (it has the RAMs' address for 128 clocks); no new one starts while walk is set
+`endif
   wire [5:0] ta = tclr ? sw[5:0] : wk ? wi : qk[5:0];
   wire qbit = qk[6] ? pub_b[ta] : pub_s[ta];
   assign q_done = q_run && qk == 7'd127;

@@ -2,9 +2,10 @@
 // against core/scld2.js with the same video memory and register writes: every dot of the picture area, every register read back and every $83 answer.
 //   node tests/fpga-scld2r2.mjs frame     random frames in modes 1-4: 64 records, more than 16 on a line, mirror, upside down, order, see-through, the edges, camera offsets, the second picture, "with flip",
 //                                         a mode write in the middle of a frame; planted ORDER, 17, NOCLEAR, GOSTICK, NOSWEEP
-//   node tests/fpga-scld2r2.mjs touch     $83: both kinds, hidden pixels, two frames before a read, 16 colours' $63; a slow memory (lines not finished are counted); planted TOUCHHID, KEEPTOUCH
+//   node tests/fpga-scld2r2.mjs touch     $83: both kinds, hidden pixels, two frames before a read, 16 colours' $63, asked around the frame's end; a slow memory (lines not finished are counted); planted TOUCHHID, KEEPTOUCH, WALKCOPY
 //   node tests/fpga-scld2r2.mjs machine   the whole machine in modes 1-4 (the shapes fetched through the SDRAM port): results with $83, video memory and pictures against core/
-//   node tests/fpga-scld2r2.mjs load      mode 4, 16 sprites on every line of four bands, the CPU on SDRAM, engine copies and DMA into display RAM, at 1x and 4x: no late line, no unfinished sprite line
+//   node tests/fpga-scld2r2.mjs load      mode 4, 16 sprites on every line of four bands, the CPU on SDRAM, engine copies and DMA into display RAM, at 1x, 4x and 8x: no late line, no unfinished sprite line;
+//                                         planted SLOWJOB (a sprite's row job held back): unfinished lines
 // The port that fetches the shapes is the bench's in frame and touch; machine and load have the real one. Exit 77 when a needed tool is missing.
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -54,6 +55,8 @@ function scene(mem) {
     r(reg) { script.push('R ' + reg); tick += 40; reads.push({ reg, v: k.c.read(reg, k.bus.frameStart + tick), frame: frames.length }); },
     // the accesses after this start at machine line 40 + y: the lab has painted y picture lines
     at(y) { paintTo(y); script.push('L ' + (40 + y)); tick = (40 + y) * 224 * 2; },
+    // the accesses after this start n clocks before the frame tick
+    late(n) { script.push('L 261 ' + (1792 - n)); tick = TICKS_PER_FRAME - 400; },
     end(skip = false) {
       paintTo(192); frames.push({ dots, skip }); script.push('E'); dots = new Uint32Array(DOTS); painted = 0;
       k.bus.frameStart += TICKS_PER_FRAME; k.bus.ticks = k.bus.frameStart; k.c.tick(k.bus.frameStart); tick = 100;
@@ -154,6 +157,15 @@ function touchScene(seed) {
       s.end();
     }
     s.ask(); s.w(SPRITE.control, 0); s.end(); s.ask(); s.end(); s.ask(); s.end();
+    // $83 around the walker: three pairs that touch are shown for one frame, then asked for n clocks before the next tick (the copy takes 128)
+    for (let n = 0; n < 64; n++) s.record(n, 0, 0, 0, 0);
+    for (const [a, x, y] of [[2, 40, 30], [20, 100, 80], [40, 160, 130]]) { s.record(a, x, y, 0, 1); s.record(a + 1, x + 6, y + 6, 0, 1); }
+    s.w(SPRITE.background, 0x11); s.ask(); s.end();
+    for (const n of [1, 15, 30, 60, 75, 100, 127, 128, 129, 200]) {
+      s.w(SPRITE.control, 3); s.ask(); s.end();
+      s.w(SPRITE.control, 0); s.late(n); s.ask(); s.end();
+      s.ask(); s.end();
+    }
   }
   return { s, mem };
 }
@@ -163,10 +175,18 @@ if (part === 'machine' || part === 'load') {
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
   const { machineCheck } = await import('../fpga/sim/scld2/machine-check.mjs');
   const m = machineCheck(OUT + 'run/', part), b = await m.benchOf();
-  for (const n of part === 'machine' ? ['r2-m1', 'r2-m2', 'r2-m3', 'r2-m4'] : ['r2-load-1x', 'r2-load-4x']) {
-    const js = m.reference(n), hw = m.run(b, n, js.frames + 10, n), d = m.check(hw, js);
+  const SPEEDS = { 'r2-load-1x': 0, 'r2-load-4x': 2, 'r2-load-8x': 3 };     // the speed code the bench must reach (the card's ceiling is --speed)
+  const ceil = (n) => SPEEDS[n] ? ['--speed', 1 << SPEEDS[n]] : [];
+  for (const n of part === 'machine' ? ['r2-m1', 'r2-m2', 'r2-m3', 'r2-m4'] : Object.keys(SPEEDS)) {
+    const js = m.reference(n), hw = m.run(b, n, js.frames + 10, n, ceil(n)), d = m.check(hw, js);
+    if (part === 'load' && hw.effMax !== SPEEDS[n]) d.push('the machine reached speed code ' + hw.effMax + ', wanted ' + SPEEDS[n]);
     if (d.length) fail(n + ': ' + d.join('; ')); else console.log(n + ': equal to JS (results, video memory, palette' + (part === 'machine' ? ', pictures' : '') + '), no late lines, ' + hw.unfinished + ' unfinished sprite lines, ' + js.frames + ' frames');
   }
+  if (part === 'load' && !failed) await locked(async () => {
+    const n = 'r2-load-4x', js = m.reference(n), d = m.check(m.run(await m.benchOf('PLANT_SLOWJOB'), n, js.frames + 10, 'plant-slowjob', ceil(n)), js);
+    const found = d.find((x) => x.includes('unfinished sprite lines'));
+    if (found) console.log('planted PLANT_SLOWJOB: found (' + found + ')'); else fail('planted PLANT_SLOWJOB was not found: ' + (d.join('; ') || 'no difference'));
+  });
   console.log((failed ? failed + ' FAILURES' : 'ok') + ' in ' + Math.round((Date.now() - t0) / 1000) + ' s');
   process.exit(failed ? 1 : 0);
 }
@@ -183,7 +203,7 @@ if (part === 'touch') {
   if (hw.error || !hw.unfinished || hw.late) fail('slow memory: ' + (hw.error ?? 'unfinished ' + hw.unfinished + ', late ' + hw.late)); else console.log('slow memory: unfinished sprite lines counted (' + hw.unfinished + ')');
 }
 if (!failed && !process.argv.includes('--no-plants')) await locked(async () => {
-  for (const plant of part === 'frame' ? ['PLANT_ORDER', 'PLANT_17', 'PLANT_NOCLEAR', 'PLANT_GOSTICK', 'PLANT_NOSWEEP'] : ['PLANT_TOUCHHID', 'PLANT_KEEPTOUCH']) {
+  for (const plant of part === 'frame' ? ['PLANT_ORDER', 'PLANT_17', 'PLANT_NOCLEAR', 'PLANT_GOSTICK', 'PLANT_NOSWEEP'] : ['PLANT_TOUCHHID', 'PLANT_KEEPTOUCH', 'PLANT_WALKCOPY']) {
     const d = differ(s, run((await bench(plant)).exe, part + '-' + plant.toLowerCase(), s, mem, 60));
     if (d) console.log('planted ' + plant + ': found (' + d + ')'); else fail('planted ' + plant + ' was not found');
   }

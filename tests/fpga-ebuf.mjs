@@ -1,5 +1,5 @@
 // Step EB (fpga/ENGINE_MEMORY_BRIEF.md 7.1; F-203), ours, MIT. The engine's lines of 4 words: scld2_ebuf, the port and the controller on the SDRAM model (fpga/sim/board/ebuf_top.v), with random engine traffic,
-// copies, the display and the CPU; every word read and video memory compared with the bench's own copy. Copies alone do not find the ordering faults: the random traffic is what does.
+// copies, the display, the CPU and (R2) the sprites' row jobs; every word read and video memory compared with the bench's own copy. Copies alone do not find the ordering faults: the random traffic is what does.
 //   node tests/fpga-ebuf.mjs check    every value equal, 0 SDRAM rule breaks, 0 late display lines, every command ends
 //   node tests/fpga-ebuf.mjs plants   each planted fault is found
 // Exit 77 when Verilator is missing.
@@ -33,9 +33,9 @@ if (part === 'check') {
     for (const [pl, what] of [['EB_NOHZ', 'a fetch does not wait for J or the open line'], ['EB_PASS', 'a fetch goes before closed lines'], ['EB_NOKILL', 'a write leaves the read line\'s word marked true'], ['EB_NOFWD', 'J\'s bytes not laid over a hit'],
       ['EB_STALE', 'start does not empty the read lines'], ['EB_IDLE', 'free with a closed line not yet taken'], ['EB_NOFLUSH', 'no flush by silence'], ['EB_MASK', 'word 0\'s byte enables for all four'],
       ['EB_HALF', 'a returned word to the half of the job under way'], ['BURST_AP', 'auto-precharge on word 0'], ['BURST_COL', 'the column stands still'],
-      ['R3A_BUFNO', 'every display job into buffer 0'], ['R3A_OWNER', 'the returning words\' owner not delayed'], ['R3A_EWE', 'the display\'s words written into the engine\'s buffer too']]) {
+      ['R3A_BUFNO', 'every display job into buffer 0'], ['R3A_OWNER', 'the returning words\' owner not delayed; the sprites\' words must show it too'], ['R3A_EWE', 'the display\'s words written into the engine\'s buffer too']]) {
       const x = await run(pl, 1, 600);
-      if (x.code !== 0 && x.line) console.log('planted ' + pl + ' (' + what + '): found (' + x.line + ')'); else fail('planted ' + pl + ' (' + what + ') was not found: ' + x.line + x.out.slice(-600));
+      if (x.code !== 0 && x.line && (pl !== 'R3A_OWNER' || / sprwrong [1-9]/.test(x.line))) console.log('planted ' + pl + ' (' + what + '): found (' + x.line + ')'); else fail('planted ' + pl + ' (' + what + ') was not found: ' + x.line + x.out.slice(-600));
     }
   } finally { lock.stdin.end(); lock.kill(); }
 }
