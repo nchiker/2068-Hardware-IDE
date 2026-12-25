@@ -8,7 +8,7 @@ module ts_top(input clk27, input clk_ms,
   output pa_en, output i2s_din, output i2s_lrck, output i2s_bclk, input btn_s1, output [5:2] O_led,
   output sd_cs_n, output sd_mosi, output sd_sck, input sd_miso);
   wire [39:0] keys_n; wire [7:0] oe; wire run, rst, menu;
-  ts_keys #(.RELEASE(1)) u_keys(.clk(clk_ms), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(oe), .keys_n(keys_n), .tape_ready(1'b1), .img_ready(1'b1),
+  ts_keys #(.RELEASE(1)) u_keys(.quiet(1'b0), .newkeys(), .clk(clk_ms), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(oe), .keys_n(keys_n), .tape_ready(1'b1), .img_ready(1'b1),
     .dev_rst(), .dev_clr(), .dev_play(), .dev_stop(), .dev_dump(), .tape_valid(), .tape_byte(), .dev_menu(), .dev_sel(), .sel_t(), .dev_spd(), .dev_spdv(), .img_valid(), .img_byte(), .img_dst(), .img_first(), .img_bad(),
     .hid_cnt(), .err_cnt(), .tape_err_cnt(), .hid1_cnt(), .err1_cnt());
   ts_board_rst #(.GATE(2000), .LOW(100), .CLO(0), .CHI(1000000), .DEB(200), .HOLD(50), .LONG(2000)) u_rst(.clk27(clk27), .lock_a(1'b1), .lock_b(1'b1), .clk_ms(clk_ms), .clk_mach(clk_ms), .clk_pix(clk_ms), .s1(btn_s1), .mrst_m(1'b0),

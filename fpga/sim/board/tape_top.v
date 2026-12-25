@@ -7,7 +7,7 @@ module tape_top #(parameter SDRAM=0, DIV=245, PAUSE=3524472, INIT_WAIT=22500)(
   output ear, output [21:0] len, output [15:0] sum, output playing, output [15:0] hid_cnt, output [7:0] err_cnt, output [7:0] tape_err_cnt, output ready_m, output [7:0] bt_q, output [31:0] viol);
   wire dev_menu, dev_sel, img_valid, img_first, img_bad; wire [2:0] sel_t; wire [1:0] img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt;
   wire dev_rst, dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready; wire [7:0] tape_byte; wire [39:0] keys_n; wire [7:0] kb_row_oe;
-  ts_keys #(.DIV(DIV)) keys(.clk(clk_mach), .rx_dev(rx_dev), .rx_pico(rx_pico), .kb_col(5'h1F), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+  ts_keys #(.DIV(DIV)) keys(.quiet(1'b0), .newkeys(), .clk(clk_mach), .rx_dev(rx_dev), .rx_pico(rx_pico), .kb_col(5'h1F), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(1'b1), .img_bad(img_bad), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt), .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt));
   wire tt_req, tt_we; wire [20:0] tt_addr; wire [7:0] tt_wdata; wire tt_done; wire [7:0] tt_q;
   ts_tape #(PAUSE) tape(.clk(clk_mach), .mrst(mrst), .ev_clr(dev_clr), .ev_play(dev_play), .ev_stop(dev_stop), .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready),

@@ -17,7 +17,7 @@ module buf_top (
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm;
   wire [23:0] fq; assign fast_b = fq[7:0];
   wire [2:0] sd_wa; wire [3:0] sd_wm = (sd_wa[1:0] == ej_addr[1:0]) ? 4'hF : 4'h0;
-  ts_sdram_port #(22500, 640, 3) port(.clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
+  ts_sdram_port #(22500, 640, 3) port(.sp_t(1'b0), .sp_b(1'b0), .sp_line(15'd0), .sp_rt(), .sp_rwe(), .sp_wa(), .clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ext_vid(ext_addr[22:21] == 2'b10), .rd_wait(rd_wait), .wr_wait(wr_wait),
     .sc_d_req(sc_d_req), .sc_d_addr(sc_d_addr), .sc_d_ack(sc_d_ack), .sc_d_rvalid(sc_d_rvalid), .sc_d_rdata(),
     .ej_t(ej_t), .ej_we(1'b1), .ej_h(1'b0), .ej_line(ej_addr[16:2]), .ej_tk(ej_tk), .er_t(), .sd_wa(sd_wa), .sd_wq(ej_wd), .sd_wm(sd_wm), .sd_rwe(), .sd_ra(), .sd_rd(),
     .go_dma(dma_go), .mv_busy(mv_busy), .ph(ph), .eff(eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(1'b0),

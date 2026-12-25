@@ -23,7 +23,8 @@ if (part === 'fit') {
   const { fitNewParts } = await import('../core/config.js');
   const { createScld } = await import('../core/scld.js');
   const { createSound } = await import('../core/sound.js');
-  const p = f8Parts(), ref = fitNewParts({ scld: createScld({ ramOf: () => null }), sound: null, keyboard: null, storage: null, net: null, commandRom });
+  const { createKeyboard } = await import('../core/keyboard.js');
+  const p = f8Parts(commandRom, { sound: createSound(), keyboard: createKeyboard() }), ref = fitNewParts({ scld: createScld({ ramOf: () => null }), sound: createSound(), keyboard: createKeyboard(), storage: null, net: null, commandRom });
   const names = (ds) => ds.map((d) => d.name);
   // 2.1: the same device names in the same order, with the parts F8 leaves out removed from fitNewParts' list
   const want = names(ref.devices), got = names(p.devices);
@@ -43,12 +44,12 @@ if (part === 'fit') {
   const m = machine(), bus = m.bus;
   const out = (port, v) => bus.cpuBus.out(port, v), inn = (port) => bus.cpuBus.in(port);
   const reg = (r) => { out(0x27, r); return inn(0x2F); };
-  const exp = (r) => (r === 0 ? 0x4C : r === 1 ? 1 : r === 4 ? 0x40 : r === 0x35 ? 5 : r === 0x36 ? 3 : r === 0x32 ? 0xFF : (r >= 0x10 && r <= 0x17) ? 0xFF : 0);
+  const exp = (r) => (r === 0 ? 0x4C : r === 1 ? 1 : r === 4 ? 0x4C : r === 0x25 ? 1 : r === 0x8E || r === 0x8F ? 0xFF : r === 0x35 ? 5 : r === 0x36 ? 3 : r === 0x32 ? 0xFF : (r >= 0x10 && r <= 0x17) ? 0xFF : 0);
   let bad = [];
   for (let r = 0; r < 256; r++) { if (r === 2 || r === 3) continue; const v = reg(r); if (v !== exp(r)) bad.push('$' + r.toString(16) + '=' + v + ' (wanted ' + exp(r) + ')'); }
   out(0x27, 2); out(0x2F, 0x5A); if (reg(2) !== 0x5A || reg(3) !== 0xA5) bad.push('scratch');
   out(0x27, 0x27); if (inn(0x27) !== 0x27) bad.push('$27 read');
-  if (bad.length) fail('the register map differs from 2.2: ' + bad.slice(0, 8).join(', ')); else console.log('the register map of the F8 fit reads as 2.2 says (256 registers, scratch, banks 5, version 3, $04 = $40, $10-$17 = $FF)');
+  if (bad.length) fail('the register map differs from 2.2: ' + bad.slice(0, 8).join(', ')); else console.log('the register map of the F8 fit reads as 2.2 says (256 registers, scratch, banks 5, version 3, $04 = $4C, new keys version 1, the second AY, $10-$17 = $FF)');
   if (inn(0x2F) === undefined) fail('read');
   // I4: the build refuses an EXROM that differs from stock's at the door places
   { const { exromProblems } = await import('../fpga/build/roms.mjs'), { EXROM_TAPE, EXROM_ARM } = await import('../core/command-hw.js');
@@ -59,7 +60,7 @@ if (part === 'fit') {
   // I5: the door addresses typed in ts_doors.v equal core/command-hw.js's (a set-equality: every comparator constant is a door, patch or watch address of the JS table, and every one of those is compared)
   { const { readFileSync: rf } = await import('node:fs'); const ch = await import('../core/command-hw.js');
     const want = new Set(['TRAP', 'RETURN_DOOR', 'CHANNEL_OUT', 'CHANNEL_IN', 'CLOSE_DOOR', 'W_TAPE', 'R_TAPE', 'SLVM', 'NAME_COPY', 'NAME_DONE', 'SAVE_MESSAGE', 'SAVE_PAUSE', 'CAT_WORD', 'ERASE_WORD', 'OPEN_NOTE', 'OPEN_DOOR', 'OPEN_SKIP', 'ERROR_READ', 'NOT_A_WORD', 'WAS_A_WORD', 'FN_NOTE', 'FN_SKIP'].map((k) => { if (ch[k] === undefined) throw new Error('command-hw.js has no ' + k); return ch[k]; }));
-    want.add(0x0D31); want.add(0x1A45);                                          // start-up (doors.js STARTUP) and STATEMENT_START
+    want.add(0x0D31); want.add(0x1A45); want.add((await import('../core/sound.js')).REPORT_PATH);      // the report: the second AY and $24                                          // start-up (doors.js STARTUP) and STATEMENT_START
     const text = rf(ROOT + 'fpga/rtl/board/ts_doors.v', 'utf8'), got = new Set([...text.matchAll(/\bh_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)].map((m) => parseInt(m[2], 16)));
     for (const m of text.matchAll(/\bh_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)) if (m[1].toUpperCase() !== m[2]) fail('ts_doors.v: ' + m[0] + ' (name and constant differ)');
     for (const t of [...text.matchAll(/\bt_([0-9a-f]{4}) = a == 16'h([0-9A-F]{4})/g)]) got.add(-1);

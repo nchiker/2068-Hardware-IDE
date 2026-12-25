@@ -9,13 +9,15 @@
 // All zero = the 2068 does nothing for that key (the keys the simulator types as a sequence, [ ] \ and F1-F4, are not in the table: a later part).
 // What a frame presses (keysFrom, which the part 4 RTL must equal): the table entries of the frame's usages (the shift and ctrl columns chosen by the modifier byte), plus SYMBOL SHIFT if
 // either Ctrl is held, plus CAPS SHIFT if either Shift is held and no usage of the frame has the character bit, plus both shifts (EXTEND) if Alt is held alone (no usages): the simulator's rules.
-// Usage: node fpga/gen-keys.mjs [OUTFILE]   writes the table as 512 lines of 4 hex digits (default out/fpga/keys.hex).
+// The Windows keys (modifier bits 3 and 7) press CAPS SHIFT + 9 (GRAPH), as in the lab. The file's second half (lines 512-1023, address 512 + usage) is the new keys' (core/keyboard.js):
+// { valid (bit 5), new-key number (4:0) }, from the lab's NEW_KEY_CODES.
+// Usage: node fpga/gen-keys.mjs [OUTFILE]   writes the table as 1,024 lines of 4 hex digits (default out/fpga/keys.hex).
 //        node fpga/gen-keys.mjs --list      prints the table for people as markdown rows (fpga/PICO_BRIDGE.md holds the same rows; tests/pico-bridge.mjs checks they are equal).
 "use strict";
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPcKeyboard, MATRIX_KEY } from '../app/pc-keyboard.js';
+import { createPcKeyboard, MATRIX_KEY, NEW_KEY_CODES } from '../app/pc-keyboard.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const TABLE_SIZE = 512;
@@ -37,6 +39,17 @@ export const USAGES = (() => {
   });
   return t;
 })();
+
+// HID usage -> PC key place for the places that can be a new key: the typing keys above and those the key table does not have (F1-F5, the brackets, backslash and the non-US key in its place).
+export const NEW_PLACES = (() => {
+  const t = Object.fromEntries(Object.entries(USAGES).map(([u, v]) => [u, v[0]]));
+  for (let i = 0; i < 5; i++) t[0x3A + i] = 'F' + (i + 1);
+  return Object.assign(t, { 0x2F: 'BracketLeft', 0x30: 'BracketRight', 0x31: 'Backslash', 0x32: 'Backslash' });
+})();
+// the 128 entries of the new-key half: 0x20 | number, or 0
+export const makeNewKeys = () => Uint16Array.from({ length: 128 }, (_, u) => (NEW_PLACES[u] in NEW_KEY_CODES ? 0x20 | NEW_KEY_CODES[NEW_PLACES[u]] : 0));
+// the modifier byte's bits that are new keys (ts_hidkeys has their numbers; tests/fpga-newkeys.mjs checks them against the lab)
+export const NEW_MODIFIERS = { 2: 'AltLeft', 6: 'AltRight', 4: 'ControlRight', 3: 'MetaLeft', 7: 'MetaRight' };
 
 const noop = () => {};
 const bitsOf = (m) => { const keys = []; for (let r = 0; r < 8; r++) for (let b = 0; b < 5; b++) if (!(m[r] & (1 << b))) keys.push({ row: r, bit: b }); return keys; };
@@ -76,9 +89,9 @@ export function makeTable() {
   return t;
 }
 
-// What a keyboard frame presses: modifiers byte (bit 0 LCtrl, 1 LShift, 2 LAlt, 4 RCtrl, 5 RShift, 6 RAlt) and up to six usages; returns the 40 key bits as a Set of 'row,bit'.
+// What a keyboard frame presses: modifiers byte (bit 0 LCtrl, 1 LShift, 2 LAlt, 3 LWindows, 4 RCtrl, 5 RShift, 6 RAlt, 7 RWindows) and up to six usages; returns the 40 key bits as a Set of 'row,bit'.
 export function keysFrom(table, modifiers, usages) {
-  const ctrl = (modifiers & 0x11) ? 1 : 0, shift = (modifiers & 0x22) ? 1 : 0, alt = (modifiers & 0x44) ? 1 : 0;
+  const ctrl = (modifiers & 0x11) ? 1 : 0, shift = (modifiers & 0x22) ? 1 : 0, alt = (modifiers & 0x44) ? 1 : 0, gui = (modifiers & 0x88) ? 1 : 0;
   const down = new Set(); let character = false, any = false;
   const add = (k) => down.add(k.row + ',' + k.bit);
   for (const u of usages) {
@@ -90,12 +103,13 @@ export function keysFrom(table, modifiers, usages) {
   }
   if (ctrl) add(SS);
   if (shift && !character) add(CS);
-  if (alt && !usages.some((u) => u)) { add(CS); add(SS); }
+  if (alt && !gui && !usages.some((u) => u)) { add(CS); add(SS); }
+  if (gui) { add(CS); add(MATRIX_KEY['9']); }      // the Windows key is GRAPH
   return down;
 }
 
 export const tableHex = (t) => Array.from(t, (v) => v.toString(16).padStart(4, '0')).join('\n') + '\n';
-export function writeTable(file = ROOT + 'out/fpga/keys.hex') { mkdirSync(dirname(file), { recursive: true }); const t = makeTable(); writeFileSync(file, tableHex(t)); return t; }
+export function writeTable(file = ROOT + 'out/fpga/keys.hex') { mkdirSync(dirname(file), { recursive: true }); const t = makeTable(), hi = new Uint16Array(TABLE_SIZE); hi.set(makeNewKeys()); writeFileSync(file, tableHex(t) + tableHex(hi)); return t; }
 // The table for people: one row per usage the table knows, the 2068 key(s) each modifier state presses ("A+B" = a chord of two keys; "-" = none). The modifiers' own CAPS SHIFT / SYMBOL SHIFT
 // are added by the machine as keysFrom says and are not in the cells. Names are the matrix's (MATRIX_KEY).
 const NAME = Object.fromEntries(Object.entries(MATRIX_KEY).map(([n, k]) => [k.row + ',' + k.bit, n]));

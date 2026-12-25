@@ -223,13 +223,17 @@ sudo usermod -aG dialout $USER</code></pre>
   <p>To check the board, in the tools folder: <code>node tools/fpga-read.mjs --machine</code>. The report should say <code>CLOCK OK</code>.</p>
 
   <h3>Put the keyboard firmware on the Pico (once, before wiring)</h3>
+  <p>Download <a href="pico_bridge.uf2" download><b>pico_bridge.uf2</b></a> (<a href="pico_bridge.uf2.sha256">checksum</a>). It is for the original Raspberry Pi Pico (RP2040).</p>
+  <p>With the Pico <b>not wired to anything</b>, hold its BOOTSEL button while plugging it into the computer. A drive named <code>RPI-RP2</code> appears. Copy <code>pico_bridge.uf2</code> onto it, then unplug the Pico. (Its LED blinks slowly once the firmware runs: it is waiting for a keyboard.)</p>
+  <details><summary>Or build it yourself</summary>
   <p>Install <a href="https://arduino.github.io/arduino-cli/">arduino-cli</a>, then, in the tools folder:</p>
 <pre><code>URL=https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
 arduino-cli core update-index --additional-urls $URL
 arduino-cli core install rp2040:rp2040@6.5.0 --additional-urls $URL
 arduino-cli lib install "Adafruit TinyUSB Library@3.8.3"
 arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir pico-out fpga/pico/pico_bridge</code></pre>
-  <p>With the Pico <b>not wired to anything</b>, hold its BOOTSEL button while plugging it into the computer. A drive named <code>RPI-RP2</code> appears. Copy <code>pico-out/pico_bridge.ino.uf2</code> onto it, then unplug the Pico. (Its LED blinks slowly once the firmware runs: it is waiting for a keyboard.)</p>
+  <p>The file is <code>pico-out/pico_bridge.ino.uf2</code>.</p>
+  </details>
 
   <h3>Wire the Pico to the Tang</h3>
   <p><b>Unplug both boards first.</b> Three wires:</p>
@@ -269,6 +273,7 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
 <section><div class="wrap">
   <h2>Licences</h2>
   <ul>
+    <li><b>Pico firmware</b> (<code>pico_bridge.uf2</code>): our code is MIT, <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/fe2485f/fpga/pico">source</a>. It is built with <a href="https://github.com/earlephilhower/arduino-pico">arduino-pico</a> 6.5.0 (LGPL-2.1-or-later, with the Raspberry Pi Pico SDK, BSD-3-Clause) and <a href="https://github.com/adafruit/Adafruit_TinyUSB_Arduino">Adafruit TinyUSB</a> 3.8.3 (MIT).</li>
     <li>The bitstream is built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/5f6c272">this repository at commit 5f6c272</a> (the older versions: 976c8e2 and e66fb49), which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/5f6c272/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/5f6c272/CREDITS.md">CREDITS.md</a>.</li>
     <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>. Redistribution in synthesised form must reproduce it; it is reproduced here.</li>
     <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our one patch in <code>fpga/vendor/jt49/patches/</code>.</li>

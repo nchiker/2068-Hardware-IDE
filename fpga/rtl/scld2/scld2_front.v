@@ -22,7 +22,9 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   input r_hold,            // the record RAM's clear is running (the machine): commands and $55 wait as in the window sweep; 0 in the bench
   output mode_wr,          // a mode write is performed (one clock)
   output cpu_hit,          // cpu_reg is a register this front answers
-  output wm_we, output [6:0] wm_a, output [7:0] wm_d      // R5: the window-record write port, for scld2_cover
+  output wm_we, output [6:0] wm_a, output [7:0] wm_d,     // R5: the window-record write port, for scld2_cover
+  // R2: question $83 (touches) is answered outside (scld2_spr): its $52 write is held (q_req) until q_done, while the sixteen answer bytes are written through q_we, q_idx, q_d
+  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
@@ -45,10 +47,13 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   wire wait_sweep = (sweeping | r_hold) & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
   wire wait_st = rd & is52 & stpend;                      // F-131: a $52 read waits while command 3's status act is still to come
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
+  wire q83 = we & is52 & (cpu_wdata == 8'h83) & (mode != 3'd0);      // R2
+  assign q_req = cpu_req & q83 & ~busy & ~wait_sweep;
+  wire wait_q = q83 & ~q_done;
 `ifdef PLANT_NOWAIT
-  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st);
+  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `else
-  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run) | wait_st);
+  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `endif
   assign cpu_wait = hold;
   assign cpu_ack = cpu_req & ~hold;
@@ -126,7 +131,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 `endif
 
   // the answer store: one byte a clock into its own array (two RAM16), written by one plain always block (F-150 P-2)
-  always @(posedge clk) if (ans_bwe) ansb[ans_bidx] <= ans_bd;
+  always @(posedge clk) if (ans_bwe | q_we) ansb[q_we ? q_idx : ans_bidx] <= q_we ? q_d : ans_bd;      // R2: $83 writes while the engine is stopped
 
   always @(posedge clk) begin
     go <= 1'b0;
@@ -172,17 +177,18 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 `endif
             if (cpu_wdata != 8'd0) begin
 `ifndef PLANT_OLDANS
-              // R5: the sprite questions $83 and $84 are refused (no sprites yet): their answer reads as zeros, not as what the last question left
-              if (mode != 3'd0 && (cpu_wdata == 8'h83 || cpu_wdata == 8'h84)) begin aindex <= 8'd0; alen <= 5'd0; end
+              // R5: the sprite question $84 is refused (not built yet): its answer reads as zeros, not as what the last question left
+              if (mode != 3'd0 && cpu_wdata == 8'h84) begin aindex <= 8'd0; alen <= 5'd0; end
 `endif
 `ifdef PLANT_REFUSE
               if (mode == 3'd0) ;
               else if (!cmd_valid) refused <= 1'b1;
 `else
-              if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
+              if (q83) begin aindex <= 8'd0; alen <= 5'd16; end      // R2: the touches are in the answer bytes now
+              else if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
 `endif
 `ifdef PLANT_ELSE
-              if (mode != 3'd0 && (cpu_wdata == 8'h83 || cpu_wdata == 8'h84)) ;   // bench-only fault (R5's first form): the else below belongs to this if, so a refused command starts the engine
+              if (mode != 3'd0 && cpu_wdata == 8'h84) ;   // bench-only fault (R5's first form): the else below belongs to this if, so a refused command starts the engine
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;

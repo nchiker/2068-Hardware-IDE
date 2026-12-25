@@ -106,7 +106,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   wire ay_tick = tick_m, ay_w_sel = ay_wr_sel, ay_w_dat = ay_wr_dat;
   wire [7:0] ay_dout = cpu_do;
 `endif
-  ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .rd_data(ay_rd), .sound(ay_mix));
+  ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .hush(mem_clr), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
   wire vpause_u;                                             // storage S2: the request's count stands still in a visit, to its last tick (assigned after fetch1_t)
   ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .ack_take(c_take), .pause(dma_pause), .straddle_clr(fetch_clr && !vwin), .vpause(vpause_u), .int_n(irq_int_n)
