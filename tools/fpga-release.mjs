@@ -30,7 +30,10 @@ function makeZip(leapnext) {
   try {
     const card = join(work, 'card');
     write(card, { leapnext });
-    if (leapnext !== null) writeFileSync(join(card, 'ROMS', 'LEAPNEXT', 'SPEED.TXT'), SPEED_CEILING);
+    if (leapnext !== null) {
+      writeFileSync(join(card, 'ROMS', 'LEAPNEXT', 'SPEED.TXT'), SPEED_CEILING);
+      copyFileSync(join(ROOT, 'roms', 'LICENSE-LEAPNEXT.txt'), join(card, 'ROMS', 'LEAPNEXT', 'LICENSE.TXT'));
+    }
     mkdirSync(join(card, 'TAPES'));
     for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
     writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
