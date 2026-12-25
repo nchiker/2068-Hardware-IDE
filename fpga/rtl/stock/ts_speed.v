@@ -15,6 +15,7 @@ module ts_speed #(parameter TOP = 2, SC_TOP = 3)(     // SC_TOP (W1, 3.4): the t
   input  setw, input [1:0] setv,        // developer frame 8C: ceiling and setting both become s (the ceiling is in ts_romctl; this is the setting)
   input  tape,                          // the tape player plays
   input  sc_on,                         // an SCLD 2 mode other than 0: the speed in effect is at most SC_TOP ($08 still reads the wanted speed). Tie 0: stock
+  input  visit,                         // storage S2: the hidden map is in: the board's top speed whatever $08, $09, the tape and the slow door say. Tie 0: stock
   input  t1, input [1:0] cyc1,          // T1 (TState = 1) and the cycle kind in it (T80 patch 0003): 11 fetch, 01 read, 10 write, 00 other
   input  tag,                           // the fetch address is in a slow-door range (ts_mem's HOME / EXROM flags and constant compares)
   input  [2:0] ph,                      // the video phase of this tick
@@ -64,7 +65,8 @@ module ts_speed #(parameter TOP = 2, SC_TOP = 3)(     // SC_TOP (W1, 3.4): the t
   wire slow_n = fetch1 ? (gate && tag) : (gate ? slow_q : 1'b0);
   localparam [1:0] SCL = SC_TOP;
   wire [1:0] capped = (sc_on && base > SCL) ? SCL : base;
-  wire [1:0] e = (gate && slow_n) ? 2'd0 : capped;
+  wire [1:0] top_v = (sc_on && TOPL > SCL) ? SCL : TOPL;
+  wire [1:0] e = visit ? top_v : (gate && slow_n) ? 2'd0 : capped;
   wire entry = (e == 2'd0) && (eff_r != 2'd0);
 `ifdef PLANT_SPD_NOAL
   wire [3:0] ent_l = 4'd7;                                                        // planted fault (bench only): no 1x-entry alignment, the T-state is 8 ticks whatever the phase

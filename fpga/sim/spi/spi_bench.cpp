@@ -21,6 +21,16 @@ static void PASS(const char* n) { printf("PASS %s\n", n); }
 static void FAIL(const std::string& n, const std::string& d = "") { printf("FAIL %s: %s\n", n.c_str(), d.c_str()); fails++; }
 static void check(bool ok, const std::string& n, const std::string& d = "") { if (ok) PASS(n.c_str()); else FAIL(n, d); }
 
+static uint32_t lcg = 12345; static uint8_t rnd() { lcg = lcg * 1664525u + 1013904223u; return lcg >> 24; }
+
+// the plain slave of test 1: sends `resp`, records what it receives
+struct Plain { int k = 0, sck_p = 0; uint8_t resp = 0xFF, got = 0, rx = 0; int miso = 1; int n_rise = 0;
+  int step(int sck, int mosi, int cs_n) { if (cs_n) { k = 0; sck_p = sck; return 1; }
+    if (sck && !sck_p) { rx = (rx << 1) | mosi; k++; n_rise++; if (k == 8) { got = rx; } }
+    if (!sck && sck_p) { if (k == 8) k = 0; miso = (resp >> (7 - k)) & 1; }
+    sck_p = sck; return miso; } };
+
+
 static void tick(int data_wr = 0, int ctl_wr = 0, int wdata = 0, int rst = 0) {
   m->data_wr = data_wr; m->ctl_wr = ctl_wr; m->wdata = wdata; m->rst = rst; m->clk = 0; m->eval(); m->clk = 1; m->eval(); T++;
   int sck = m->spi_sck, mosi = m->spi_mosi, cs_n = m->spi_cs_n;
@@ -35,18 +45,40 @@ static void tick(int data_wr = 0, int ctl_wr = 0, int wdata = 0, int rst = 0) {
 }
 static void idle(long n) { for (long i = 0; i < n; i++) tick(); }
 static void wr_data(int b) { tick(1, 0, b); }
+static uint16_t crc16b(const uint8_t* p, int n);
+// the CRC16 of the bytes written (ctl bit 4 clears it, bit 5 sends it, bit 6 inverts it), against the bytes a plain slave receives
+static void test_crc() {
+  Plain pl; slave = [&](uint64_t, int sck, int mosi, int cs_n) { return pl.step(sck, mosi, cs_n); };
+  auto byte = [&](int b) { wr_data(b); while (m->busy) tick(); return (int)pl.got; };
+  auto ctl = [](int v) { tick(0, 1, v); };
+  long bad = 0, badinv = 0;
+  for (int block = 0; block < 4; block++) {
+    static uint8_t d[512]; int n = block == 0 ? 1 : 512; for (int i = 0; i < n; i++) d[i] = block == 3 ? 0xFF : rnd();
+    int inv = block & 1;
+    ctl(3); byte(rnd()); ctl(3 | 0x10); for (int i = 0; i < n; i++) if (byte(d[i]) != d[i]) bad++;
+    ctl(3 | 0x20 | (inv ? 0x40 : 0)); int hi = byte(rnd()), lo = byte(rnd()); ctl(3);
+    uint16_t want = crc16b(d, n) ^ (inv ? 0xFFFF : 0);
+    if (((hi << 8) | lo) != want) (inv ? badinv : bad)++;
+    if (byte(0x5C) != 0x5C) bad++;                        // the data port sends the CPU's byte again
+  }
+  check(!bad, "t1 CRC: cleared by ctl bit 4, sent high byte first while bit 5 is set", std::to_string(bad) + " wrong");
+  check(!badinv, "t1 CRC: inverted with bit 6", std::to_string(badinv) + " wrong");
+  ctl(0); idle(5);
+}
 static int ctl_v = 0;
 static void wr_ctl(int cs, int fast) { ctl_v = cs | (fast << 1); tick(0, 1, ctl_v); }
+// the hold: an access of the data port that finds a transfer running keeps the CPU waiting until it is over; at rest there is no wait
+static void test_hold() {
+  auto acc = [](void) { m->data_acc = 1; m->clk = 0; m->eval(); int h = m->hold; tick(); m->data_acc = 0; return h; };
+  wr_ctl(1, 1); idle(2);
+  check(!acc() && !m->hold, "t1 hold: none for an access with no transfer running");
+  wr_data(0x5A); idle(5);
+  int first = acc(); long held = 0, early = 0; while (m->busy) { if (m->hold) held++; else early++; tick(); }
+  tick();
+  check(first && held > 0 && !early && !m->hold, "t1 hold: from an access during a transfer until the transfer is over", "first " + std::to_string(first) + " held " + std::to_string(held) + " not held " + std::to_string(early) + " after " + std::to_string((int)m->hold));
+  wr_ctl(0, 0); idle(5);
+}
 static int status() { return (m->busy << 7) | (m->fast << 1) | m->cs; }
-
-// the plain slave of test 1: sends `resp`, records what it receives
-struct Plain { int k = 0, sck_p = 0; uint8_t resp = 0xFF, got = 0, rx = 0; int miso = 1; int n_rise = 0;
-  int step(int sck, int mosi, int cs_n) { if (cs_n) { k = 0; sck_p = sck; return 1; }
-    if (sck && !sck_p) { rx = (rx << 1) | mosi; k++; n_rise++; if (k == 8) { got = rx; } }
-    if (!sck && sck_p) { if (k == 8) k = 0; miso = (resp >> (7 - k)) & 1; }
-    sck_p = sck; return miso; } };
-
-static uint32_t lcg = 12345; static uint8_t rnd() { lcg = lcg * 1664525u + 1013904223u; return lcg >> 24; }
 
 static void test1() {
   Plain pl; slave = [&](uint64_t, int sck, int mosi, int cs_n) { return pl.step(sck, mosi, cs_n); };
@@ -179,6 +211,8 @@ int main(int argc, char** argv) {
   for (int i = 2; i + 1 < argc; i++) if (!strcmp(argv[i], "--plant")) plant = argv[i + 1];
   m->spi_miso = 1; m->rst = 0; m->data_wr = m->ctl_wr = 0; m->wdata = 0; tick(0, 0, 0, 1); tick();
   test1();
+  test_hold();
+  test_crc();
   if (!strcmp(plant, "")) { test2(0, "0"); test2(8, "8"); test_v1(); test_odd(); } else test2(1, "1");
   printf("RESULT fails=%d\n", fails); return 0;
 }

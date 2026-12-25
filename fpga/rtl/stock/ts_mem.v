@@ -11,6 +11,7 @@ module ts_mem (
   input  [15:0] a, input [7:0] dout, input mreq_n, input rd_n, input wr_n,
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
+  input  vis,                                             // storage S2: the hidden map: $0000-$7FFF bank 2 pages 252-255 (the overlay's read path; never written), $8000-$FFFF bank 3 pages $FC-$FF. Tie 0: stock
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8, input map_vid,   // map_vid (connected stage): the chunk shows video memory (bank 1): ext_addr[22:21] = 10, byte {map_b8[5:0], a[12:0]} of the 512K
   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
@@ -26,11 +27,11 @@ module ts_mem (
 );
   wire [2:0] c = a[15:13];
   wire paged = f4[c];
-  wire is_ov   = (c == 3'd1) && ov_on;                // F8: the command bank over slot 1 wins over $F4, the DOCK and the EXROM (JS mapMemory puts it last)
-  wire is_map  = map_on && !is_ov;                    // F9: added memory in this chunk wins over $F4, the DOCK, the EXROM, HOME and the display RAM (JS mapMemory: the mapper first, then the command bank)
+  wire is_ov   = vis ? !a[15] : (c == 3'd1) && ov_on;                // F8: the command bank over slot 1 wins over $F4, the DOCK and the EXROM (JS mapMemory puts it last)
+  wire is_map  = vis ? a[15] : map_on && !is_ov;                    // F9: added memory in this chunk wins over $F4, the DOCK, the EXROM, HOME and the display RAM (JS mapMemory: the mapper first, then the command bank)
   wire is_home = !paged && !c[2] && !c[1] && !is_ov && !is_map;  // chunks 0 and 1
-  wire is_disp = !paged && (c == 3'd2 || c == 3'd3) && !is_map;  // chunks 2 and 3
-  wire is_ram  = !paged && c[2] && !is_map;           // chunks 4 to 7
+  wire is_disp = !paged && (c == 3'd2 || c == 3'd3) && !is_map && !is_ov;  // chunks 2 and 3
+  wire is_ram  = !paged && c[2] && !is_map && !is_ov;        // chunks 4 to 7
   wire is_ex   = paged && exrom && !is_ov && !is_map;
   wire is_dock = paged && !exrom && !is_ov && !is_map;
   wire [16:0] ext_old = is_ov ? {4'b0100, a[12:0]} : is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
@@ -43,9 +44,11 @@ module ts_mem (
 `endif
   assign tag = (is_home && ((ah >= 14'h03F3 && ah <= tag_end) || (ah >= 14'h0354 && ah <= 14'h0358) || (ah >= 14'h09ED && ah <= 14'h09F1)))
             || (is_ex && ((ax >= 13'h0068 && ax <= 13'h01AA) || (ax >= 13'h08B0 && ax <= 13'h08B4)));
-  assign ext_addr = is_map ? (map_vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, map_b8, a[12:0]}) : {6'b000000, ext_old};
-  assign ext_ov = is_ov && !ov_open;
-  wire map_rw = is_map && !map_nomem;
+  wire [7:0] b8 = vis ? {6'b111111, a[14:13]} : map_b8;          // in the hidden map the upper half is pages $FC-$FF of bank 3 ($E000: the window, page $FF until S9)
+  wire vid = map_vid && !vis, nomem = map_nomem && !vis, prot = map_prot && !vis, ovo = ov_open && !vis;
+  assign ext_addr = is_map ? (vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, b8, a[12:0]}) : {6'b000000, ext_old};
+  assign ext_ov = is_ov && !ovo;
+  wire map_rw = is_map && !nomem;
   wire outside = is_home || is_ex || is_ram || ext_ov || map_rw;
   assign ext_rd = rd_ev && outside;
 `ifdef PLANT_ROMWR
@@ -53,7 +56,11 @@ module ts_mem (
 `elsif PLANT_GW_GUARD
   assign ext_wr = wr_ev && (is_ram || is_ov);      // planted fault (bench only): a slot-1 write reaches bank 2 (the board takes it for a bank-2 write)
 `else
-  assign ext_wr = wr_ev && (is_ram || (map_rw && !map_prot));
+`ifdef PLANT_ST_WRLOW
+  assign ext_wr = wr_ev && (is_ram || (map_rw && !prot) || (vis && is_ov));     // planted fault (bench only): a write in the hidden map's lower half reaches the port
+`else
+  assign ext_wr = wr_ev && (is_ram || (map_rw && !prot));
+`endif
 `endif
   assign ext_wdata = dout;
   wire [7:0] disp_q;
@@ -77,6 +84,6 @@ module ts_mem (
   end
   initial begin dump_q = 8'd0; dump_ack = 1'b0; end
   assign dp_q = disp_q;
-  assign ext_pick = !is_disp && !(is_dock || (is_ov && ov_open) || (is_map && map_nomem));
-  assign mem_byte = is_disp ? disp_q : (is_dock || (is_ov && ov_open) || (is_map && map_nomem)) ? 8'hFF : ext_rdata;
+  assign ext_pick = !is_disp && !(is_dock || (is_ov && ovo) || (is_map && nomem));
+  assign mem_byte = is_disp ? disp_q : (is_dock || (is_ov && ovo) || (is_map && nomem)) ? 8'hFF : ext_rdata;
 endmodule

@@ -7,13 +7,13 @@ module ts_keys #(parameter DIV = 245, GAP = 56448, HOLD = 1024, RST_CLKS = 28224
   output dev_rst, output dev_clr, output dev_play, output dev_stop, output dev_dump,
   output tape_valid, output [7:0] tape_byte, input tape_ready,
   // F7 (2.6): frames 8B (menu), 87 (image select), and the bytes of 88 and 89 (img_*; the tape port carries destination 0 only), the bad sums of those frames (img_bad), and the counters of pin 71 alone (the P71 line)
-  output dev_menu, output dev_sel, output [1:0] sel_t, output dev_spd, output [1:0] dev_spdv, output img_valid, output [7:0] img_byte, output [1:0] img_dst, output img_first, input img_ready, output img_bad,
+  output dev_menu, output dev_sel, output [2:0] sel_t, output dev_spd, output [1:0] dev_spdv, output img_valid, output [7:0] img_byte, output [1:0] img_dst, output img_first, input img_ready, output img_bad,
   output reg [15:0] hid_cnt, output reg [7:0] err_cnt, output reg [7:0] tape_err_cnt, output reg [15:0] hid1_cnt, output reg [7:0] err1_cnt,
   // the new keys (ts_hidkeys): $24 bit 0 from the gateway, the keys held to it
   input quiet, output [27:0] newkeys);
   wire busy0, busy1; wire [27:0] n0, n1; assign newkeys = n0 | n1;
   wire v0, v1, fe0, fe1; wire [7:0] d0, d1;
-  wire sp0, sp1; wire [1:0] sv0, sv1; wire kp0, kp1, r0, r1, c0, c1, pl0, pl1, st0, st1, du0, du1, tv0, tv1, e0, e1, te0, te1, m0, m1, s0, s1, ib0, ib1, df0, df1; wire [63:0] kf0, kf1; wire [7:0] tb0, tb1; wire [1:0] t0, t1, d0t, d1t;
+  wire sp0, sp1; wire [1:0] sv0, sv1; wire kp0, kp1, r0, r1, c0, c1, pl0, pl1, st0, st1, du0, du1, tv0, tv1, e0, e1, te0, te1, m0, m1, s0, s1, ib0, ib1, df0, df1; wire [63:0] kf0, kf1; wire [7:0] tb0, tb1; wire [2:0] t0, t1; wire [1:0] d0t, d1t;
   wire rdy0 = (d0t == 2'd0) ? tape_ready : img_ready;
   // RELEASE = 1 (the release build): pin 70 is not read and there are no developer or tape frames; pin 71 has its receiver and the keyboard-only reader
   generate if (RELEASE != 0) begin : g_release
@@ -22,7 +22,7 @@ module ts_keys #(parameter DIV = 245, GAP = 56448, HOLD = 1024, RST_CLKS = 28224
   assign busy0 = 1'b0;
   assign v0 = 1'b0; assign d0 = 8'd0; assign fe0 = 1'b0; assign kp0 = 1'b0; assign kf0 = 64'd0;
   assign r0 = 1'b0; assign r1 = 1'b0; assign c0 = 1'b0; assign c1 = 1'b0; assign pl0 = 1'b0; assign pl1 = 1'b0; assign st0 = 1'b0; assign st1 = 1'b0; assign du0 = 1'b0; assign du1 = 1'b0; assign tv0 = 1'b0; assign tv1 = 1'b0; assign tb0 = 8'd0; assign tb1 = 8'd0;
-  assign e0 = 1'b0; assign e1 = 1'b0; assign te0 = 1'b0; assign te1 = 1'b0; assign m0 = 1'b0; assign m1 = 1'b0; assign s0 = 1'b0; assign s1 = 1'b0; assign sp0 = 1'b0; assign sp1 = 1'b0; assign sv0 = 2'd0; assign sv1 = 2'd0; assign t0 = 2'd0; assign t1 = 2'd0; assign d0t = 2'd0; assign d1t = 2'd0; assign df0 = 1'b0; assign df1 = 1'b0; assign ib0 = 1'b0; assign ib1 = 1'b0;
+  assign e0 = 1'b0; assign e1 = 1'b0; assign te0 = 1'b0; assign te1 = 1'b0; assign m0 = 1'b0; assign m1 = 1'b0; assign s0 = 1'b0; assign s1 = 1'b0; assign sp0 = 1'b0; assign sp1 = 1'b0; assign sv0 = 2'd0; assign sv1 = 2'd0; assign t0 = 3'd0; assign t1 = 3'd0; assign d0t = 2'd0; assign d1t = 2'd0; assign df0 = 1'b0; assign df1 = 1'b0; assign ib0 = 1'b0; assign ib1 = 1'b0;
   end else begin : g_debug
   ts_uart_rx #(DIV) rx0(.clk(clk), .rx(rx_dev), .valid(v0), .data(d0), .ferr(fe0));
   ts_keyframe #(GAP) fr0(.clk(clk), .in_valid(v0), .in_data(d0), .in_ferr(fe0), .kb_pulse(kp0), .kb_frame(kf0), .busy(busy0), .ev_rst(r0), .ev_clr(c0), .ev_play(pl0), .ev_stop(st0), .ev_dump(du0), .ev_menu(m0), .ev_sel(s0), .sel_t(t0), .ev_spd(sp0), .spd_v(sv0),

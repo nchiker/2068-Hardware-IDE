@@ -35,8 +35,10 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md, F-153 to F-155): sc_wait holds the CPU at R2's end while an SCLD 2 access is pending; sc_on says the mode is not 0 (ts_speed, SC_TOP); mv_hold extends the DMA hold
   // for the movers (mode 4); io_wr_start_o is the write twin of io_rd_start (the SCLD 2 register write is performed in R2); line_o is the video counter's line ($66); vwb is register $48 (the video window's bank). Tie all 0: stock.
   input sc_wait, input sc_on, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb,
-  output latch_o, output flash_o   // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
-`ifdef TRACE_BENCH
+  output latch_o, output flash_o,  // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
+  // Storage S2 (fpga/STORAGE_BRIEF.md section 3): the hidden entry (ts_visit). vis: the hidden map; vsub/vbyte: the byte the CPU takes in place of memory's; vwin: the doors, the slow door's tag and the frame request's
+  // count are off; vint: the interrupt line is held off. Outputs: v_start (T1 of a fetch that starts an instruction), v_take (a memory read's byte is taken). Tie the inputs 0: stock.
+  input vis, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take`ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
   output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1, output dbg_due,
@@ -80,7 +82,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   wire c_first, c_take, c_last, spd_al, tag, t1o, dma_pause; wire [1:0] eff, cyc1, spd_set;
   wire spd_wr = gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'h08;             // a write of $08 through the pair: acts from R2 (JS: portCycle pass(1), then the write)
   wire tag_s;                                         // the slow door's tag (below, after pat_hit)
-  ts_speed #(.TOP(TOP), .SC_TOP(SC_TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .sc_on(sc_on), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
+  ts_speed #(.TOP(TOP), .SC_TOP(SC_TOP)) u_speed (.clk(clk), .tick(tick_m), .rst(rst), .startup(mem_clr), .ceil(ceil), .wr08(spd_wr), .wv(cpu_do), .setw(spd_setw), .setv(spd_setv), .tape(tape), .sc_on(sc_on), .visit(vis), .t1(t1o), .cyc1(cyc1), .tag(tag_s), .ph(ph), .ce(cen_sched),
     .c_first(c_first), .c_take(c_take), .c_last(c_last), .eff(eff), .base(spd_base), .setting(spd_set), .al(spd_al), .slow_entry(spd_ent), .slow_q(spd_slow)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_ph(pl_ph)
@@ -106,7 +108,8 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
   ts_ay u_ay (.clk(clk), .tick(ay_tick), .rst(rst), .wr_sel(ay_w_sel), .wr_dat(ay_w_dat), .dout(ay_dout), .a(a), .joy0_n(joy0_n), .joy1_n(joy1_n), .hush(mem_clr), .rd_data(ay_rd), .sound(ay_mix));
   wire irq_int_n;
-  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .ack_take(c_take), .pause(dma_pause), .straddle_clr(fetch_clr), .int_n(irq_int_n)
+  wire vpause_u;                                             // storage S2: the request's count stands still in a visit, to its last tick (assigned after fetch1_t)
+  ts_irq u_irq (.clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff6(ff[6]), .intack_n(intack_n), .ack_take(c_take), .pause(dma_pause), .straddle_clr(fetch_clr && !vwin), .vpause(vpause_u), .int_n(irq_int_n)
 `ifdef TRACE_BENCH
     , .pl_en(pl_en), .pl_req(pl_req)
 `endif
@@ -118,7 +121,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .f4(f4), .vis(vis), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
@@ -140,13 +143,19 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   assign ph_o = ph; assign ff_o = ff; assign border_o = border;
   assign io_addr = a[7:0]; assign io_wdata = cpu_do;
   wire [7:0] port_eff = xio_sel ? xio_q : port_byte;
+  // Storage S2: the doors' patch is off in the hidden map (the replaced fetch's bytes are vsub's anyway, which wins)
+`ifdef PLANT_ST_DOORPAT
+  wire pat_off = 1'b0;                                      // planted fault (bench only): the doors' patch is left on in a visit
+`else
+  wire pat_off = vis;
+`endif
   // F8: the patch (a memory read in pat_at .. pat_at + 2 gets $C3, the target's low byte, its high byte, whatever is paged there; none of the places crosses a 256-byte page)
   wire [7:0] pd = a[7:0] - pat_at[7:0];
-  wire pat_hit = pat_on && mem_rd && a[15:8] == pat_at[15:8] && pd[7:2] == 6'd0 && pd[1:0] != 2'd3;
+  wire pat_hit = pat_on && mem_rd && !pat_off && a[15:8] == pat_at[15:8] && pd[7:2] == 6'd0 && pd[1:0] != 2'd3;
 `ifdef PLANT_SPD_TAGPAT
   assign tag_s = tag && !pat_hit;                     // planted fault (bench only): the tag cleared where the door's patch shows
 `else
-  assign tag_s = tag;
+  assign tag_s = tag && !vwin;
 `endif
 `ifdef PLANT_GW_PATCH3
   wire [7:0] mem_pat = pat_hit ? (pd[1] ? (pat_tgt[15:8] ^ 8'h01) : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;       // planted fault (bench only): the patch's third byte is wrong
@@ -154,16 +163,16 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   wire [7:0] mem_pat = pat_hit ? (pd[1] ? pat_tgt[15:8] : pd[0] ? pat_tgt[7:0] : 8'hC3) : mem_byte;
 `endif
   // F-119 (F10-2): the 4x byte (ext_fq, the SDRAM port's rd_q) enters the CPU's data bus at the last multiplexer; every select is machine-domain and settled since T1. Same value as the old chain on every tick.
-  wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? mem_pat : io_rd ? port_eff : 8'hFF;
+  wire [7:0] di_slow /* synthesis syn_keep=1 */ = mem_rd ? (vsub ? vbyte : mem_pat) : io_rd ? port_eff : 8'hFF;
   // 4X-2 (the 4x timing change the owner asked for, fpga/stuck/F10-4x.md): each reader of the late byte has an entry of its own, a copy of rd_q in the SDRAM port (ext_fq[7:0] T80's, [15:8] the
   // snoop's and the prefix decode's, [23:16] the doors') and its own multiplexer, so no register and no multiplexer is pulled between T80, the snoop and the doors, and each copy can be placed by its reader
   // (the byte travels to it in the SDRAM clock before). The three copies always hold the same byte, so every value is the same as F-119's di_hdl on every tick at every speed.
   wire [7:0] di_hdl, di_snp;
   generate if (TOP >= 2) begin : g_fq      // F-160: below 4x the late byte has no multiplexer (ext_fq, ext_fsel unused)
 `ifdef PLANT_SPD_FQPAT
-  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
+  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !vsub && ext_pick;                        // planted fault (bench only): the late byte ignores the doors' patch
 `else
-  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && ext_pick;
+  wire fq_on /* synthesis syn_keep=1 */ = ext_fsel && mem_rd && !pat_hit && !vsub && ext_pick;
 `endif
   wire [7:0] m_cpu /* synthesis syn_keep=1 */ = fq_on ? ext_fq[7:0] : di_slow;
   wire [7:0] m_snp /* synthesis syn_keep=1 */ = fq_on ? ext_fq[15:8] : di_slow;
@@ -191,16 +200,34 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   assign wr_ev = c_take && row_new && mem_wr;
   // the doors' events are the first tick of T1 at every speed (JS: the watchers are told before anything else of the cycle; F10 brief 2.2 'doors at T1'), and so do not depend on eff: the slow door's tag reads the mapping the door has just set, a loop otherwise
   wire door_t1 = c_first && row_new && t1o;
-  assign fetch_go  = door_t1 && cyc1 == 2'b11;
-  assign read_go   = door_t1 && cyc1 == 2'b01;
+  wire fetch1_t = door_t1 && cyc1 == 2'b11;
+  // Storage S2 (STORAGE_BRIEF.md 3.3, S2_REVIEW.md 2.1): vwin ends when the return's last byte is taken, but that read's last T-state is still the visit's, and so is the line-up of a 1x entry in the next T1.
+  reg vtail = 1'b0, vt1 = 1'b0;                             // the visit's last T-state, and the line-up in the next T1
+  wire vt_end = vtail && !vwin && (fetch1_t || vt1) && (eff != 2'd0 || ph == 3'd0);
+  always @(posedge clk)
+    if (rst) begin vtail <= 1'b0; vt1 <= 1'b0; end
+    else if (vwin) begin vtail <= 1'b1; vt1 <= 1'b0; end
+    else if (vt_end) begin vtail <= 1'b0; vt1 <= 1'b0; end
+    else if (vtail && fetch1_t) vt1 <= 1'b1;
+`ifdef PLANT_ST_IRQRUN
+  assign vpause_u = 1'b0;                                    // planted fault (bench only): the frame request runs out in a visit
+`elsif PLANT_ST_VTAIL
+  assign vpause_u = vwin;                                    // planted fault (bench only): the pause ends with vwin, before the visit's last ticks
+`else
+  assign vpause_u = vwin || (vtail && !vt_end);
+`endif
+  assign fetch_go  = fetch1_t && !vwin;
+  assign read_go   = door_t1 && cyc1 == 2'b01 && !vwin;
   // the byte the CPU takes is valid at the T-state's last tick (above 1x it arrives in the second half of the read's T-states: rd_q into T80), so a read's take is c_last, not c_take (phase 7, not 6, at 1x)
   // W1: the take is the T-state's end: with a memory wait, the last tick of the wait (the pins stand through it), not c_last
 `ifdef PLANT_WAIT_TAKECL
-  assign read_take = c_last && row_new && mem_rd && m1_n;              // planted fault (bench only): the take strobes left at c_last
+  assign read_take = c_last && row_new && mem_rd && m1_n && !vwin;              // planted fault (bench only): the take strobes left at c_last
   wire fetch_take  = c_last && row_new && mem_rd && !m1_n;
+  wire read_take_raw = c_last && row_new && mem_rd && m1_n;
 `else
-  assign read_take = row_end && mem_rd && m1_n;
+  assign read_take = row_end && mem_rd && m1_n && !vwin;
   wire fetch_take  = row_end && mem_rd && !m1_n;
+  wire read_take_raw = row_end && mem_rd && m1_n;
 `endif
   // refresh slots at speed (F-97): the first tick of an M1's first refresh row (T3), and every tick of a contention stop with at least 4 ticks left (the DMA hold and reset take every tick: hold_run, the port)
   reg prev_rf = 1'b0;
@@ -233,20 +260,40 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
     end else if (c_last && elig && cnt != 2'd0) cnt <= cnt - 2'd1;
   end
   assign io_t1 = elig && cnt == 2'd1;
+`ifdef PLANT_ST_CONT
+  wire vis_nc = 1'b0;                                        // planted fault (bench only): contention left on in a visit
+`else
+  wire vis_nc = vis;                                         // storage S2: no contention on memory or ports in the hidden map
+`endif
   // F9: memory and idle rows in a mapped chunk are never delayed; the I/O cycle's T1 row is delayed by the port's address whatever is mapped there (JS: port cycles by address alone, bus.js portCycle)
 `ifdef PLANT_MEM_FASTALL
   assign fast_c = map_r;                                                                      // planted fault (bench only): the mapped chunk masks the I/O T1's wait too
 `elsif PLANT_MEM_FASTC
   assign fast_c = 1'b0;                                                                       // planted fault (bench only): fast_c ignored, a mapped chunk 2/3 is waited for as stock (F9 mid review: the plant was in ts_mapper and hid the mapping itself)
 `else
-  assign fast_c = map_r && !io_t1;
+  assign fast_c = (map_r && !io_t1) || vis_nc;
 `endif
   // F9 (F-83): the first opcode fetch of an instruction clears the irq's straddle flag. pfx: 0 = the next fetch starts an instruction, 1 = after ED or CB (the operation byte), 2 = after DD or FD (a prefix chain or the opcode)
   reg [1:0] pfx = 2'd0;
   wire [7:0] fb = di_snp;
   wire is_edcb = fb == 8'hED || fb == 8'hCB, is_xy = fb == 8'hDD || fb == 8'hFD;
   assign fetch_clr = fetch_take && pfx == 2'd0;
-  always @(posedge clk) if (rst) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);
+  // Storage S2 (R8): cleared at the interrupt acknowledge and in HALT, as ed, cb and xy are: in HALT it followed the byte after the HALT, so a visit could have split the interrupt routine's first instruction
+`ifdef PLANT_ST_PFXHALT
+  wire pfx_clr = rst;                                        // planted fault (bench only): pfx not cleared in HALT
+`else
+  wire pfx_clr = rst || intack || (fetch_take && !halt_n);
+`endif
+  always @(posedge clk) if (pfx_clr) pfx <= 2'd0; else if (fetch_take) pfx <= (pfx == 2'd0) ? (is_edcb ? 2'd1 : is_xy ? 2'd2 : 2'd0) : (pfx == 2'd1) ? 2'd0 : (is_xy ? 2'd2 : (fb == 8'hED) ? 2'd1 : 2'd0);
+  // Storage S2: an instruction starts here (no prefix pending, not in HALT); a memory read's byte is taken here (fetch or operand)
+`ifdef PLANT_ST_PFX
+  assign v_start = fetch1_t && halt_n;                       // planted fault (bench only): a visit can begin on a prefixed fetch
+`elsif PLANT_ST_HALT
+  assign v_start = fetch1_t && pfx == 2'd0;                  // planted fault (bench only): a visit can begin in HALT
+`else
+  assign v_start = fetch1_t && pfx == 2'd0 && halt_n;
+`endif
+  assign v_take = (read_take_raw || fetch_take);
   assign dma_go = dma_on && gw_on && io_wr_start && a[7:0] == 8'h2F && mem_sel == 8'hF1 && cpu_do == 8'h01;
   wire mp_w = mem_on && gw_on && io_wr && io_addr == 8'h2F;
   assign io_wr_start_o = io_wr_start; assign line_o = line;
@@ -257,21 +304,26 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `ifdef PLANT_GW_NODELAY
   assign nodelay = 1'b0;                                                                      // planted fault (bench only): the pair is delayed like a ULA port
 `else
-  assign nodelay = gw_on && pair;
+  assign nodelay = (gw_on && pair) || vis_nc;
 `endif
 `ifdef PLANT_GW_NOSNOOP
   assign nodelay1 = 1'b0;                                                                     // planted fault (bench only): the I/O-T1 snoop is off (the pair's first I/O T state is delayed like a ULA port's)
 `else
-  assign nodelay1 = gw_on && io_t1 && pair;
+  assign nodelay1 = (gw_on && io_t1 && pair) || vis_nc;
+`endif
+`ifdef PLANT_ST_NOINTMASK
+  wire vint_u = 1'b0;                                        // planted fault (bench only): the interrupt is not held off in a visit
+`else
+  wire vint_u = vint;
 `endif
 `ifdef TRACE_BENCH
   wire [7:0] di = (ov_di_en && io_rd) ? ov_di : di_hdl;
-  wire int_n = ov_int_en ? !ov_int : irq_int_n;
+  wire int_n = (ov_int_en ? !ov_int : irq_int_n) || vint_u;
   wire cen = dbg_hold ? dbg_cen_in : cen_sched;
   wire wait_n = dbg_wait_n;
 `else
   wire [7:0] di = di_hdl;
-  wire int_n = irq_int_n;
+  wire int_n = irq_int_n || vint_u;
   wire cen = cen_sched;
   wire wait_n = 1'b1;
 `endif
