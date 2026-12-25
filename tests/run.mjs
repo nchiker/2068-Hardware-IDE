@@ -384,6 +384,9 @@ const TESTS = {
   'fpga-board-keys': test(BOARD_HDL, ['keys'], 'fpga-board'),
   'fpga-board-palette': test([...BOARD_HDL, ...SCLD_RTL], ['palette'], 'fpga-board'),
   'fpga-board-audio': test(BOARD_HDL, ['audio'], 'fpga-board'),
+  // The second AY and the new keys (fpga/REMAINING_PLAN.md part B)
+  'fpga-ay2': test(BOARD_HDL, [], 'fpga-ay2'),
+  'fpga-newkeys': test(BOARD_HDL, [], 'fpga-newkeys'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
   'fpga-board-top': test([...BOARD_HDL, ...SCLD_RTL], ['top'], 'fpga-board'),
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): the CPU wait, the order of memory users above 1x, the SCLD 2 modes at 2x and 4x
