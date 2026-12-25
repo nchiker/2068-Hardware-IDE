@@ -11,24 +11,21 @@ Details and figures: the end of `docs/STATUS.md`. The plan and order: `fpga/REMA
 
 ## Merged, not yet on the board
 - Second AY (`$80-$8F`) and new keys (`$20-$25`).
-- Storage `c:` (LOAD, FILES, SAVE, delete; one file open for writing; the storage program is loaded from a PC). The pre-merge build passed on the board; the merged build and the last review fixes have not run on it.
-
-## Running
-- Drawing commands G1-G4 (`FILL`, `CIRCLE`; branch `g-wt`). No string command on the board.
+- Storage `c:` as it is now: four files open for writing, the storage program loaded from the card. An earlier build (one writer, loaded from a PC) passed on the board.
+- Stock ROM and tapes from the SD card.
+- Drawing commands G1-G4 (parameter 15, colour rule, `FILL`, `CIRCLE`; no string command).
 
 ## Left, in the agreed order
-1. Several files open for writing.
-2. Storage without the PC (`STORAGE.BIN` loaded by the boot program).
-3. Faster scroll while a window is open.
-4. Carrier board bring-up (first week of January).
-5. ROMs, tapes and cartridges from the card.
-6. Modes 5 and 6, DMA to video memory.
-7. Stock-screen link and screen doors.
-8. Final builds and all tests once.
-9. Network on a Pico 2 W.
+1. Faster scroll while a window is open.
+2. Carrier board bring-up (first week of January).
+3. Cartridges from the card (waits for an owner answer).
+4. Modes 5 and 6, DMA to video memory.
+5. Stock-screen link, screen doors and screen ROMs.
+6. Final builds and all tests once.
+7. Network on a Pico 2 W.
 
 ## Size
-Last release build of main: 15,037 of 20,736 logic cells, 42 of 46 block RAMs, no timing violations.
+Last release build: 16,329 of 20,736 logic cells, 34 of 46 block RAMs, 0.786 ns slack, no timing violations.
 
 ## Waiting on the owner
-The board session for the second AY and new keys; the carrier board; later a Pico 2 W.
+The board check (`docs/BOARD_CHECK_MORNING.md`); the cartridge and LeapNext ROM copy questions (`docs/HANDOFF_FPGA_RUN.md`); the carrier board; later a Pico 2 W.

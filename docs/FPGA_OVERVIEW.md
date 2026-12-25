@@ -9,13 +9,11 @@ This section is current; the sections below it were written as the work went and
 
 **Tried on the Tang Nano 20K** (built from the source, one board, owner at the monitor): the stock 2068; a menu of ROM sets on an SD card (one card tried); ROMs sent over USB from a PC; Classic+\*; up to 1,792K of added memory and the DMA; SCLD 2 picture modes 1 to 4 with its drawing engine, second picture, windows (at 4x) and sprites; the processor at 1x, 2x, 4x and 8x (above 1x results are the lab's, but the processor may wait for memory); sound over HDMI; a USB keyboard through a Raspberry Pi Pico.
 
-**In the source, not yet tried on the board:** the second AY and the new keys. Storage (`c:`) on the board's SD card: loading, listing, saving and deleting passed on the board with the build from before the merge; the merged build and the last review fixes have not run on it, and the storage program is loaded from a PC.
+**In the source, not yet tried on the board:** the second AY and the new keys; the drawing commands (colour rule, `FILL`, `CIRCLE`); the stock ROM and tapes from the SD card (a card now needs `ROMS/CLASSIC`); storage (`c:`) with four files open for writing and its program loaded from the card, with no PC. An earlier storage build (one file for writing, loaded from a PC) passed loading, listing, saving and deleting on the board. What to check, in order: `docs/BOARD_CHECK_MORNING.md`.
 
-**Not in main yet:** the drawing commands `FILL` and `CIRCLE` are being built on a branch.
+**Not built:** DMA to video memory, picture modes 5 and 6, the stock-screen link and screen ROMs, cartridges, the sprite-pair question `$84`, the network (last, on a Pico 2 W helper). The string drawing command stays lab only.
 
-**Not built:** DMA to video memory, picture modes 5 and 6, the stock-screen link, the sprite-pair question `$84`, the network (last, on a Pico 2 W helper). The string command stays lab only.
-
-**Last release build** of main: 15,362 logic cells, 42 of 46 block RAMs, no timing violations. The public download on the site is older: the debug build from commit 5f6c272 (2026-12-23), without windows, sprites, the second AY, the new keys or storage.
+**Last release build:** 16,329 logic cells, 34 of 46 block RAMs, 0.786 ns slack, no timing violations. The public download on the site is older: the debug build from commit 5f6c272 (2026-12-23), without windows, sprites, the second AY, the new keys, storage, card ROMs and tapes, or the drawing commands.
 
 ## What we are trying to do
 The TS2068 Hardware Lab is a browser simulator of a stock TS2068 plus invented extras (faster CPU, more memory, a

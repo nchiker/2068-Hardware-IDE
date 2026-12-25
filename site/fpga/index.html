@@ -158,7 +158,7 @@ ul.tight li { margin: 4px 0; }
 <main>
 <section><div class="wrap">
   <h1 style="font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 10px">The TS2068 in an FPGA</h1>
-  <p class="sub"><b>Developer preview. Download of December 23, 2026; notes of December 24.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with several of the lab’s invented extras, up to 8× speed. Use at your own risk.</p>
+  <p class="sub"><b>Developer preview. Download of December 23, 2026; notes of December 25.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with several of the lab’s invented extras, up to 8× speed. Use at your own risk.</p>
   <div class="dl"><a class="btn" href="ts2068-fpga-5f6c272.fs" download>Download ts2068-fpga-5f6c272.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
   <p class="fine hash">SHA-256: <code>5091f428e444b51e21a450d96c1c230cb13f70cd13e7769f6a89ede689e958c4</code> (<a href="ts2068-fpga-5f6c272.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/5f6c272"><code>5f6c272</code></a> on a clean tree.</p>
   <p class="fine hash"><b>Older versions</b> (stock machine only): <a href="ts2068-fpga-hdmi-976c8e2.fs" download>ts2068-fpga-hdmi-976c8e2.fs</a> (<a href="ts2068-fpga-hdmi-976c8e2.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2"><code>976c8e2</code></a>) and <a href="ts2068-fpga-e66fb49.fs" download>ts2068-fpga-e66fb49.fs</a>, no HDMI sound (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a>).</p>
@@ -193,8 +193,9 @@ ul.tight li { margin: 4px 0; }
     <tr><td>Sprites (not yet the test for one sprite touching another)</td><td>In the source; tried on the board.</td></tr>
     <tr><td>Screen windows, and faster drawing and picture memory</td><td>In the source; tried on the board.</td></tr>
     <tr><td>Second sound chip and extra keys</td><td>In the source; tested in simulation only, not yet on the board.</td></tr>
-    <tr><td>Files on the SD card (<code>c:</code>): load, list, save, delete</td><td>In the published source, not in the download. An earlier build was tried on the board; the latest one has not been. A PC is needed to load the storage program.</td></tr>
-    <tr><td><code>FILL</code> and <code>CIRCLE</code> drawing commands</td><td>Being built.</td></tr>
+    <tr><td>Files on the SD card (<code>c:</code>): load, list, save, delete, up to four open at once, with no computer needed</td><td>In the source, not in the download. An earlier, simpler build was tried on the board; this one has not been.</td></tr>
+    <tr><td>The 2068’s own ROM and tape files from the SD card</td><td>In the source, not in the download; tested in simulation only, not yet on the board.</td></tr>
+    <tr><td><code>FILL</code> and <code>CIRCLE</code> drawing commands</td><td>In the source, not in the download; tested in simulation only, not yet on the board.</td></tr>
     <tr><td>Network, through a small helper board</td><td>Planned, last.</td></tr>
   </table>
 </div></section>
