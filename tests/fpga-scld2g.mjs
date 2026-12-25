@@ -52,7 +52,7 @@ if (part === 'engine') {
   const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
   const MICRO = ['PLANT_FILLONEWAY', 'PLANT_FILLLONG', 'PLANT_FILLNOBITS'];      // planted in the microprogram: the bench loads ucasm.mjs's planted hex files
   const hexOf = (plant) => (MICRO.includes(plant) ? [`UCODE_HEX="out/fpga/engine2/ucode-${plant}.hex"`, `UCODE_HEX_B="out/fpga/engine2/ucode-${plant}_b.hex"`] : []);
-  const bench = (plant = '') => buildBoardBench({ name: 'engine2-cover' + (plant ? '-' + plant : ''), top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: ['COVER_RTL', ...(plant ? [plant, ...hexOf(plant)] : [])], args: [] });
+  const bench = (plant = '') => buildBoardBench({ name: 'engine2-cover' + (plant ? '-' + plant : ''), top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: [...(plant ? [plant, ...hexOf(plant)] : [])], args: [] });
   mkdirSync(OUT, { recursive: true });
   const run = async (dir, plant, model) => exec((await bench(plant)).exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', model, '--seed', 5, '--dump', dir + 'dump' + plant + '.bin']);
   const line = (r, head) => r.stdout.split('\n').find((l) => l.startsWith(head));

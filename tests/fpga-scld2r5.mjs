@@ -1,6 +1,6 @@
 // SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's zero answer to the refused questions $83, $84.
-//   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE
-//   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open) with the covered cells from scld2_cover instead of the bench's map
+//   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell, every row and runs both ways (the row and run queries, F-211) and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE, COVROW, COVRUN
+//   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open)
 //                                         then the refused commands (9, 13, 15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $84 and the old bytes for the rest; planted ELSE, OLDANS
 //   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE, OLDANS
 // A clean run of each unit passes and each planted fault is found. Exit 77 when a needed tool is missing.
@@ -58,10 +58,18 @@ function mapInput() {
     w(VID.window, 0); w(REG.command, 1);
     const per = bytes / g.cols;
     let any = 0;
-    for (let row = 0; row < g.rows; row++) for (let col = 0; col < g.cols; col++) {
-      const cov = c.ram[row * 8 * bytes + col * per] === 0x11 ? 1 : 0;
-      any |= cov; if (cov) covered++; else clear++;
-      out.push('Q ' + (row * g.cols + col) + ' ' + cov);
+    for (let row = 0; row < g.rows; row++) {
+      let inRow = 0; const cells = [];
+      for (let col = 0; col < g.cols; col++) {
+        const cov = c.ram[row * 8 * bytes + col * per] === 0x11 ? 1 : 0;
+        cells.push(cov); any |= cov; inRow |= cov; if (cov) covered++; else clear++;
+        out.push('Q ' + (row * g.cols + col) + ' ' + cov);
+      }
+      out.push('R ' + (row * g.cols + (row * 7 + set) % g.cols) + ' ' + inRow);   // the row query (F-211), asked at any column of the row
+      for (const [col, desc] of [[(row * 11 + set) % g.cols, 0], [(row * 5 + set * 3) % g.cols, 1], [row & 1 ? 0 : g.cols - 1, row >> 1 & 1]]) {   // the run query: the cells that answer as this one does
+        let n = 0; for (let x = col + (desc ? -1 : 1); x >= 0 && x < g.cols && cells[x] === cells[col]; x += desc ? -1 : 1) n++;
+        out.push('U ' + (row * g.cols + col) + ' ' + desc + ' ' + cells[col] + ' ' + n);
+      }
     }
     if (!any) empty++;
     out.push('A ' + any);
@@ -76,7 +84,7 @@ if (part === 'map') {
   const c = exec((await bench()).exe, [OUT + 'map.txt']);
   if (c.status !== 0 || !c.stdout.includes('RESULT fails=0')) fail('map: ' + (line(c, 'FAIL') ?? 'the bench exited ' + c.status)); else console.log('map: ' + line(c, 'checks') + ', no difference');
   await locked(async () => {
-    for (const plant of ['PLANT_COVOLD', 'PLANT_COVEDGE', 'PLANT_COVMODE']) {
+    for (const plant of ['PLANT_COVOLD', 'PLANT_COVEDGE', 'PLANT_COVMODE', 'PLANT_COVROW', 'PLANT_COVRUN']) {
       const p = exec((await bench(plant)).exe, [OUT + 'map.txt']);
       if (p.status === 1 && line(p, 'FAIL')) console.log('planted ' + plant + ': found (' + line(p, 'FAIL') + ')'); else fail('planted ' + plant + ' was not found');
     }
@@ -87,7 +95,7 @@ if (part === 'map') {
 if (part === 'engine') {
   const uc = exec(process.execPath, ['fpga/ucasm.mjs']); if (uc.status !== 0) { console.log(uc.stdout + uc.stderr); process.exit(1); }
   const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
-  const { exe } = await buildBoardBench({ name: 'engine2-cover', top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: ['COVER_RTL'], args: [] });
+  const { exe } = await buildBoardBench({ name: 'engine2-cover', top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: [], args: [] });
   for (const [seed, model] of [[1, 'A'], [2, 'B']]) {
     const dir = OUT + 'unit' + seed + '/', seq = generate(seed, { m4: [3, 6, 10, 11, 12, 13, 14] }), ref = runRef(seq);
     writeExpected(ref, dir);
@@ -138,7 +146,7 @@ function refusedExpected(dir) {
 if (part === 'engine') {
   const dir = OUT + 'refused/', ref = refusedExpected(dir);
   const files = ['fpga/sim/scld2/engine_top.v', 'fpga/rtl/scld2/scld2_engine.v', 'fpga/rtl/scld2/scld2_front.v', 'fpga/rtl/scld2/scld2_cover.v', 'fpga/rtl/scld2/scld2_pace.v', ...['', '_seq', '_rom', '_alu', '_mem', '_data', '_word', '_fill'].map((x) => 'fpga/rtl/scld2/scld2_mc' + x + '.v')];
-  const bench = (plant = '') => buildBoardBench({ name: 'engine2-cover' + (plant ? '-' + plant : ''), top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: ['COVER_RTL', ...(plant ? [plant] : [])], args: [] });
+  const bench = (plant = '') => buildBoardBench({ name: 'engine2-cover' + (plant ? '-' + plant : ''), top: 'engine_top', prefix: 'Vengine_top', files, cpp: 'fpga/sim/scld2/engine_bench.cpp', defines: [...(plant ? [plant] : [])], args: [] });
   const run = async (plant) => exec((await bench(plant)).exe, [dir + 'seq.txt', dir + 'mem.bin', '--model', 'A', '--dump', dir + 'dump' + (plant ?? '') + '.bin']);
   const c = await run('');
   if (c.status !== 0 || !c.stdout.includes('RESULT fails=0')) fail('refused commands: ' + (line(c, 'FAIL') ?? 'the bench exited ' + c.status)); else console.log('refused commands, modes 1-6 and 0: ' + ref.commands.length + ' commands, no difference');

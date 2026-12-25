@@ -3,13 +3,19 @@
 // the engine's writes, and the sweep of a mode write), and the engine's cell is compared with all six at once. The answer is one clock after the address, as a block RAM map would give it:
 // c_q for the cell c_addr of the last clock (cell = row x columns + column, columns 32 in modes 1-2 and 64 in modes 3-6), any_cov when some cell of the picture is covered. A window is cut at the
 // picture's edge by the cell numbers themselves (column < columns, row < rows), so no cut is needed here. Records change only while the engine is stopped, so there is no wait after a window moves.
-// FPGA: 192 flip-flops, twelve 8-bit subtract-and-compare pairs, two output flip-flops; no block RAM.
+// F-211: q_row (COVQ reg, ROW) makes c_q say whether any cell of c_addr's row is covered. q_run (COVQ reg, RUN | RUND) answers c_q as a plain query and then counts, in run_cnt, the further
+// cells of the row in that direction with the same answer, up to the picture's edge (at most 63 clocks; run_busy meanwhile).
+// FPGA: 192 flip-flops, twelve 8-bit subtract-and-compare pairs, a two-way choice for the row query, two output flip-flops; for the run six more
+// subtract-and-compare pairs and about 20 flip-flops. No block RAM.
 module scld2_cover (
   input clk,
   input [2:0] mode,
   input we, input [6:0] wa, input [7:0] wd,        // the front's window-record write: wa = {window, byte}
   input [11:0] c_addr,
-  output reg c_q, output reg any_cov
+  input q_row,                                     // F-211: the answer is for the row of c_addr, any column of the picture
+  input q_run, input q_desc,                       // F-211 (COVQ reg, RUN | RUND): count the cells from c_addr, rightwards or leftwards, that answer as it does
+  output reg c_q, output reg any_cov,
+  output reg run_busy, output [5:0] run_cnt        // the count less one, final when run_busy is low
 );
   wire wide = mode >= 3'd3, tall = mode >= 3'd5;
 `ifdef PLANT_COVMODE
@@ -21,7 +27,12 @@ module scld2_cover (
   wire [5:0] row = cw ? c_addr[11:6] : c_addr[10:5];
   wire [7:0] cols = wide ? 8'd64 : 8'd32, rows = tall ? 8'd48 : 8'd24;
 
-  wire [5:0] hit, open;
+  wire [5:0] hit, rowhit, open, iny, shit;
+  // the run: stepped from its own registers, one cell a clock, so the engine's address path does not get longer
+  reg sdesc = 1'b0, sref = 1'b0; reg [5:0] scol = 6'd0, scnt = 6'd0, siny = 6'd0;
+  wire [5:0] snext = sdesc ? scol - 6'd1 : scol + 6'd1;
+  wire at_edge = sdesc ? scol == 6'd0 : wide ? &scol : &scol[4:0];
+  initial run_busy = 1'b0;
   genvar n;
   generate for (n = 0; n < 6; n = n + 1) begin : g_win
     reg [7:0] l = 8'd0, t = 8'd0, w = 8'd0, h = 8'd0;
@@ -49,9 +60,32 @@ module scld2_cover (
 `else
     wire in_x = ~dx[8] && dx[7:0] < w;
 `endif
-    assign hit[n] = in_x && ~dy[8] && dy[7:0] < h;
+    wire in_y = ~dy[8] && dy[7:0] < h;
+    assign hit[n] = in_x && in_y;
+    assign iny[n] = in_y;
+    wire [8:0] sx = {3'd0, snext} - {1'b0, l};
+    assign shit[n] = siny[n] && ~sx[8] && sx[7:0] < w;
+    // the row holds a covered cell: the window reaches the picture (it has a width and starts left of its edge) and the row is inside it
+`ifdef PLANT_COVROW
+    wire [8:0] dyr = dy + 9'd1;                                  // bench-only fault: the row answer is one row off
+    assign rowhit[n] = ~dyr[8] && dyr[7:0] < h && w != 8'd0 && l < cols;
+`else
+    assign rowhit[n] = in_y && w != 8'd0 && l < cols;
+`endif
     assign open[n] = w != 8'd0 && h != 8'd0 && l < cols && t < rows;
   end endgenerate
 
-  always @(posedge clk) begin c_q <= |hit; any_cov <= |open; end
+  always @(posedge clk) begin c_q <= q_row ? |rowhit : |hit; any_cov <= |open; end
+
+  always @(posedge clk)
+    if (q_run) begin run_busy <= 1'b1; scol <= col; sdesc <= q_desc; siny <= iny; sref <= |hit; scnt <= 6'd0; end
+    else if (run_busy) begin
+      if (at_edge || (|shit) != sref) run_busy <= 1'b0;
+      else begin scol <= snext; scnt <= scnt + 6'd1; end
+    end
+`ifdef PLANT_COVRUN
+  assign run_cnt = scnt + 6'd1;                    // bench-only fault: the run is one cell too long
+`else
+  assign run_cnt = scnt;
+`endif
 endmodule

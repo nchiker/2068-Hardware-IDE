@@ -369,6 +369,48 @@ export function tightShapes() {
   return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true };
 }
 
+// F-211 (C1): copies and scrolls of window 0 past open windows, where a pixel row that no window crosses moves in one piece. Every copy has a covered cell in its box, so the engine takes the
+// look path; its rows are clear, crossed in the source only, crossed in the destination only, or both. The last two commands (`speed`: the numbers of the pair in the CMD lines) are the same copy with a
+// window in its last column, first 1 cell high and then as high as the copy: the first must take clearly fewer clocks.
+export function lookCases() {
+  const b = builder(), { m } = b;
+  const run = (cmd, x, y, w, h, tx = 0, ty = 0, rows = 0) => {
+    const p = new Uint8Array(16), w16 = (at, v) => { p[at] = lo(v); p[at + 1] = hi(v); };
+    w16(0, x); w16(2, y); w16(4, w); w16(6, h); w16(8, tx); w16(10, ty); p[13] = rows;
+    b.params(0, Array.from(p)); b.selWin(0);
+    b.command(cmd, { cmd, mode: m.mode, set: m.regset, win: 0, drawn: m.drawn, hand: 'look', x, y, w, h, tx, ty, p13: rows, p14: 0, cov: coveredMap(m.windows, m.mode), windowsAt: m.windows.map((z) => Uint8Array.from(z)), view: { l: 0, t: 0 } });
+    b.R(REG.command, 60000);
+  };
+  const open = (list) => { for (let n = 2; n < 8; n++) b.winBytes(n, 0, [...(list[n - 2] ?? [0, 0, 0, 0]), 0, 0, 0, 7, 0]); b.selWin(0); };
+  b.setMode(0);
+  for (const mode of [1, 4, 6]) {
+    b.setMode(mode);
+    const g = geom(mode), W = g.cols * 8, H = g.rows * 8;
+    // pictures that differ from row to row and cell to cell are already there (mem.bin); one window in the middle
+    open([[10, 8, 4, 3]]);
+    run(2, 0, 0, 0, 0, 0, 0, 1);                                   // the scroll: rows crossed in the source only (above the window) and in the destination only (below it)
+    run(5, 0, 40, W, 48, 0, 64);                                   // down, overlapping, the destination across the window
+    run(5, 0, 64, W, 48, 0, 16);                                   // up, the source across the window
+    run(5, 16, 64, 160, 32, 24, 64);                               // right in the window's rows (descending)
+    run(5, 24, 64, 160, 32, 16, 64);                               // left in the window's rows
+    run(5, 3, 60, 171, 40, 14, 69);                                // half cells both ways: the source and destination rows cross different cells
+    // the window at each edge of the picture, then six windows
+    for (const win of [[0, 0, 3, 2], [g.cols - 3, 0, 3, 2], [0, g.rows - 2, 3, 2], [g.cols - 3, g.rows - 2, 9, 9], [5, 0, 2, g.rows], [0, 5, g.cols, 1]]) {
+      open([win]);
+      run(2, 0, 0, 0, 0, 0, 0, 1);
+      run(5, 0, 0, W - 8, H - 8, 8, 8);
+    }
+    open([[2, 1, 3, 2], [20, 1, 2, 4], [9, 6, 1, 1], [14, 9, 6, 2], [1, 15, 2, 3], [25, 20, 4, 4]]);
+    run(2, 0, 0, 0, 0, 0, 0, 1);
+    run(5, 5, 3, W - 16, H - 24, 12, 17);
+  }
+  b.setMode(2);
+  open([[31, 9, 1, 1]]); run(5, 0, 64, 256, 64, 0, 128);           // one pixel row in eight of the copy is crossed
+  const short = b.cmds.length - 1;
+  open([[31, 8, 1, 8]]); run(5, 0, 64, 256, 64, 0, 128);           // every row is crossed
+  return { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, hand: true, speed: [short, b.cmds.length - 1] };
+}
+
 // ---- the pass rule (brief 4.6): kinds 1, 2, 4, 5 with P >= 256, at least 8 destination words a row on average and no covered cell in the box must have R <= P ----
 export function passRuleApplies(d, P) {
   if (![1, 2, 4, 5].includes(d.cmd) || P < 256 || d.refused) return false;
@@ -425,6 +467,11 @@ export function planted(name) {
       if (name === 'STOCK') { b.W(REG.aindex, 0, 400); for (let i = 0; i < 6; i++) b.R(REG.adata); }
       return done({ kind: name === 'STOCK' ? 'read' : name === 'CACHE' ? 'record' : 'picture', cmd: 0, ...(name === 'CACHE' ? { item: 2 * 192 + 1 } : {}) });
     }
+    // F-211: a window-0 copy whose one crossed row is the cover block's answer (COVROW: one row off), the source's (ROWSRC) or the destination's (ROWDST); or whose run of free cells is one too long (COVRUN); the first picture row that differs is the item
+    case 'COVROW': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 2, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 64, 256, 8, { cmd: 5, tx: 0, ty: 8 }); return done({ kind: 'picture', cmd: 0, item: 8 });
+    case 'ROWSRC': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 0, 256, 8, { cmd: 5, tx: 0, ty: 32 }); return done({ kind: 'picture', cmd: 0, item: 32 });
+    case 'ROWDST': b.setMode(2); b.winBytes(2, 0, [2, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 32, 256, 8, { cmd: 5, tx: 0, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
+    case 'COVRUN': b.setMode(2); b.winBytes(2, 0, [4, 0, 2, 1, 0, 0, 0, 7, 0]); b.selWin(0); box(0, 32, 256, 8, { cmd: 5, tx: 0, ty: 0 }); return done({ kind: 'picture', cmd: 0 });
     default: if (m4PlantNames.includes(name)) return m4Planted(name); throw new Error('no planted sequence ' + name);
   }
 }
