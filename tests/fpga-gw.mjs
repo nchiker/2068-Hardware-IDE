@@ -99,6 +99,11 @@ if (part === 'regs') {
   const expectMatch = (tag, r) => { if (!r.result) return false; if (exitCodeOf(r.result) !== 0) { fail(tag + ': the compare did not match:\n' + r.result.text.split('\n').slice(0, 30).join('\n')); return false; } console.log(tag + ': ' + (r.result.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.result.text.split('\n')[0]).slice(0, 200)); return true; };
   const banks = ['--banks', 5, '--bank2', b2];
   expectMatch('regs: gw-regs 4 frames, banks 5 (the JS F8 fit)', go(mach, 'regs-base', 'gw-regs', 4, banks));
+  // $32 = $FF (LeapNext's "HOME over slot 1") after bank $FE (not there): the register reads $FF and slot 1 reads HOME, whatever the bank limit is. The HDL equals these results by the compare above
+  { const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs'); const m = createScenario('gw-regs'); for (let i = 0; i < 4; i++) m.runFrame();
+    const home = rd('ts2068-0.rom'), at = 0xA000 + 132 + 10 + 7 * 11;      // two register passes of 66, 10 scratch reads, then 11 results a bank; $FF is the eighth
+    const got = [...m.memory.ram.subarray(at, at + 9)], want = [0xFF, ...[0x2000, 0x2001, 0x2123, 0x27FF, 0x3000, 0x3D00, 0x3FFE, 0x3FFF].map((a) => home[a])];
+    if (got.join() !== want.join()) fail('regs: $32 = $FF does not show HOME over slot 1: ' + got + ', wanted ' + want); else console.log('regs: $32 = $FF reads $FF and shows HOME over slot 1 (8 places)'); }
   // with bs_banks = 0 nothing of F8 answers: the same program on the stock machine (the same scenario written as stock: gw-regs-stock)
   expectMatch('regs: gw-regs-stock with no banks equals the stock machine', go(mach, 'regs-stock', 'gw-regs-stock', 4, []));
   // LeapNext's command banks (roms/leapnext-banks.bin, 7 banks) if present: $35, $32 and slot-1 reads equal the JS F8 fit given those banks

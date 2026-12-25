@@ -14,6 +14,7 @@ import { f9Setup } from './scenarios-f9.mjs';
 import { f10Setup, f10TapeBoundary } from './scenarios-f10.mjs';
 import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup } from './scenarios-store.mjs';
 import { sc4Setup, spaceAt, DEMO_KEYS } from './scenarios-scld2.mjs';
+import { cartSetup } from './scenarios-cart.mjs';
 
 export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
@@ -78,6 +79,7 @@ function setUp(name) {
   if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
   if (name.startsWith('f9-door:')) return gwDoorSetup(name.slice(8), true);      // F9 end review: the typed words on the F9 fit (F10 part 1)
   if (name.startsWith('f9-tap:')) return f9TapSetup(name.slice(7));
+  if (name.startsWith('cart-')) return cartSetup(name, m, { Z, cat, poke, setState });      // F-223: a cartridge inserted (scenarios-cart.mjs)
   if (name.startsWith('sc4-')) return sc4Setup(name, { f9Machine, setState, counted });
   if (name.startsWith('f10-')) return f10Setup(name, { f9Machine, Z, assemble, poke, setState, counted });
   if (name.startsWith('f9-')) return f9Setup(name, { f9Machine, Z, assemble, poke, setState, counted, gwIoForms });

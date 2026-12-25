@@ -1,6 +1,8 @@
 // ts_mem: the memory map, the outside-memory port, the display RAM's CPU port and the data the CPU reads.
 // 8 chunks of 8K (address bits 15-13). $F4 bit c set: chunk c shows the EXROM (when $FF bit 7 is 1) or the DOCK (empty: reads $FF); clear: chunks 0-1
 // are HOME ROM, chunks 2-3 the display RAM (inside, ts_dpram16k) and chunks 4-7 outside RAM. Writes to ROM, EXROM and the empty DOCK go nowhere.
+// A cartridge (F-223): a paged chunk whose page {exrom, chunk} is "there" comes from outside (cart_sel; the board reads and writes bank 2 page 236 + cart_ix); a page not there is as above (DOCK: $FF, EXROM
+// bank: the stock EXROM). Writes go to a page only when it is writable. Its bytes are not ROM bytes: no slow-door tag. Tie cart_on and cart_wr 0: stock.
 // The EXROM (8K) shows in every chunk it is paged into (offset = address bits 12-0). The outside port is F4_BRIEF.md 4.3: ext_rd for one tick at phase 0 of
 // the RD row, ext_wr for one tick at phase 6 of the MREQ+WR row (F-27), only on non-stop rows.
 // Sources: TM 1099-1103 (the paging), core/memory.js (the EXROM in every chunk, the empty DOCK reads $FF).
@@ -12,6 +14,7 @@ module ts_mem (
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   input  vis,                                             // storage S2: the hidden map: $0000-$7FFF bank 2 pages 252-255 (the overlay's read path; never written), $8000-$FFFF bank 3 pages $FC-$FF. Tie 0: stock
+  input  [15:0] cart_on, input [15:0] cart_wr, output cart_sel, output [3:0] cart_ix,
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8, input map_vid,   // map_vid (connected stage): the chunk shows video memory (bank 1): ext_addr[22:21] = 10, byte {map_b8[5:0], a[12:0]} of the 512K
   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
   input  dp_use, input dp_we, input [13:0] dp_addr, input [7:0] dp_din, output [7:0] dp_q,       // F9 part 4b: the DMA uses port A of the display RAM in a clock where dp_use is 1 (a write when dp_we; the byte read is on dp_q the next clock). Tie dp_use 0: stock
@@ -32,8 +35,11 @@ module ts_mem (
   wire is_home = !paged && !c[2] && !c[1] && !is_ov && !is_map;  // chunks 0 and 1
   wire is_disp = !paged && (c == 3'd2 || c == 3'd3) && !is_map && !is_ov;  // chunks 2 and 3
   wire is_ram  = !paged && c[2] && !is_map && !is_ov;        // chunks 4 to 7
-  wire is_ex   = paged && exrom && !is_ov && !is_map;
-  wire is_dock = paged && !exrom && !is_ov && !is_map;
+  assign cart_ix = {exrom, c};
+  wire is_cart = paged && cart_on[cart_ix] && !is_ov && !is_map;
+  assign cart_sel = is_cart;
+  wire is_ex   = paged && exrom && !is_ov && !is_map && !is_cart;
+  wire is_dock = paged && !exrom && !is_ov && !is_map && !is_cart;
   wire [16:0] ext_old = is_ov ? {4'b0100, a[12:0]} : is_ram ? {1'b1, a} : is_home ? {3'b000, a[13:0]} : {4'b0010, a[12:0]};
   // the slow door's ranges (V core/slow-door.js: HOME_RANGES, EX_RANGES): constant compares on the address, with the shown-image flags
   wire [13:0] ah = a[13:0]; wire [12:0] ax = a[12:0];
@@ -47,7 +53,12 @@ module ts_mem (
   wire [7:0] b8 = vis ? {6'b111111, a[14:13]} : map_b8;          // in the hidden map the upper half is pages $FC-$FF of bank 3 ($E000: the window, page $FF until S9)
   wire vid = map_vid && !vis, nomem = map_nomem && !vis, prot = map_prot && !vis, ovo = ov_open && !vis;
   assign ext_addr = is_map ? (vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, b8, a[12:0]}) : {6'b000000, ext_old};
-  assign ext_ov = is_ov && !ovo;
+  assign ext_ov = (is_ov && !ovo) || is_cart;                 // a bank-2 byte at the board's own page (the command bank's or the cartridge's)
+`ifdef PLANT_CART_ROMWR
+  wire cart_we = is_cart;                                     // planted fault (bench only): a ROM page of the cartridge takes writes
+`else
+  wire cart_we = is_cart && cart_wr[cart_ix];
+`endif
   wire map_rw = is_map && !nomem;
   wire outside = is_home || is_ex || is_ram || ext_ov || map_rw;
   assign ext_rd = rd_ev && outside;
@@ -59,7 +70,7 @@ module ts_mem (
 `ifdef PLANT_ST_WRLOW
   assign ext_wr = wr_ev && (is_ram || (map_rw && !prot) || (vis && is_ov));     // planted fault (bench only): a write in the hidden map's lower half reaches the port
 `else
-  assign ext_wr = wr_ev && (is_ram || (map_rw && !prot));
+  assign ext_wr = wr_ev && (is_ram || (map_rw && !prot) || cart_we);
 `endif
 `endif
   assign ext_wdata = dout;

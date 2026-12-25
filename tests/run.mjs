@@ -288,6 +288,7 @@ const TESTS = {
   'fpga-rom-tapes': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['tapes'], 'fpga-rom'),     // RS: the menu's tape page and the load from the card (JS bench)
   'fpga-rom-taperule': test(['core', 'tools/make-tape.mjs', 'roms'], ['taperule'], 'fpga-rom'),     // RS: the tape's start and stop rule over the real ROMs (JS)
   'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
+  'fpga-rom-cart': test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cart'], 'fpga-rom'),     // F-223: cartridge pages in bank 2 equal the JS machine with the cartridge inserted
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),

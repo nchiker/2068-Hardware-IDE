@@ -64,7 +64,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   reg rf_fast = 1'b0, rf_f4 = 1'b0, soon_m = 1'b0, wbusy = 1'b0, wdef = 1'b0, wgo_m = 1'b0;
   reg soon_tog = 1'b0, wgo_tog = 1'b0;                  // SDRAM side: 6 clocks after the go of a CPU read; at the go of a write
   initial rd_wait = 1'b0;
-  wire sdw = ext_wr && (ext_addr[16] || ext_m3 || ext_vid);      // a CPU write to the SDRAM
+  wire sdw = ext_wr && (ext_addr[16] || ext_m3 || ext_vid || ext_ov);      // a CPU write to the SDRAM (ext_ov: a writable cartridge page, F-223)
 `ifdef PLANT_WAIT_WDROP
   wire post = sdw && !wbusy;                            // planted fault (bench only): a write that finds the one before still pending is dropped
 `else
@@ -78,7 +78,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `endif
   // W2: the address of the CPU's access, as the job registers take it (without the boot ports' writes, which empty the buffer instead)
   wire [20:0] la = ext_ov ? ov_addr : ext_m3 ? ext_addr[20:0] : ext_vid ? {2'b10, ext_addr[18:0]} : {6'd0, ext_addr[14:0]};
-  wire [1:0] lb = ext_m3 ? 2'd3 : ext_vid ? 2'd1 : (ext_rd && rd_b2) ? 2'd2 : 2'd0;      // a write from ext_wr is bank 0, or bank 3 for added memory (F9); a ROM read from bank 2 is bank 2
+  wire [1:0] lb = (ext_ov || (ext_rd && rd_b2)) ? 2'd2 : ext_m3 ? 2'd3 : ext_vid ? 2'd1 : 2'd0;      // a write from ext_wr is bank 0, bank 3 for added memory (F9) or bank 2 for a cartridge page; a ROM read from bank 2 is bank 2
   wire hit; wire [7:0] hit_q;                           // a CPU read above 1x whose byte is in the read buffer: no SDRAM job, the byte goes to ram_r at this edge
   reg [31:0] fill_w; reg fill_tog = 1'b0;               // SDRAM side: the word of the last CPU read, for the buffer's line
   // busy: of its terms only mv_busy can be shown to work (tests/fpga-buf.mjs, PLANT_BUF_BUSYON): hold_run, d_busy, d_rd and d_wr are spare guards, as mv_busy covers the DMA and a read never passes a pending

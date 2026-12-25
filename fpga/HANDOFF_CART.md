@@ -1,9 +1,10 @@
 # Handoff: cartridges from the SD card (2026-12-25, branch cart-wt)
 
 ## State
-- **Nothing is built.** No RTL, boot program, tool, test or doc was changed. This file is the only commit.
-- **Tests run: none.** Builds run: none. Failures: none. Nothing is running. Board and serial ports not touched.
-- Only reading was done, plus one script that parsed the five downloaded cartridges. The design below is **not reviewed, not simulated, not measured**.
+- **Next steps 1 and 2 are done** (2026-12-25), waiting for review: the limit is 228 (F-223), and the RTL compares equal to the lab (`node tests/run.mjs fpga-rom-cart`: a cartridge made in `fpga/sim/trace/scenarios-cart.mjs` tick for tick at 1x, its results at 4x and 8x, a planted fault, and cart-flight for 140 frames).
+- **Built as the design below,** except: `ts_machine` gives `cart_sel` and `cart_ix` = {exrom, chunk}, and `ts_top` puts page 236 + that on `ov_addr`; `ts_mem` gets `cart_on` and `cart_wr` (16 bits each) from `ts_romctl`.
+- **Not tested:** `ts_romctl`'s `$C5` `$40-$5F` / `$60`, `$C7` bit 2 and the boot-mode gating. No boot program writes them yet (step 3); the compare bench gives the flags as inputs.
+- **Not run:** most of the impacted units (`node tests/run.mjs --all` selects about 150, hours). Run it once after the review's fixes. No Gowin build, so timing and size are not measured.
 
 ## Task (as given to the builder)
 Cartridges loaded from the card and picked in the board menu, behaving as the lab does. Screen ROMs are not part of it.

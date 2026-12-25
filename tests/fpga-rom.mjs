@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
+const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -261,6 +261,66 @@ if (part === 'stock') {
   console.log('stock ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
+if (part === 'cart') {
+  // cartridges (F-223): the card build with a cartridge's pages in bank 2 (from page 236) and its two flag words, against the JS machine with the same cartridge inserted (core/memory.js).
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { makeRoms } = await import('../fpga/build/roms.mjs'), { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoardMachine } = await import('../fpga/sim/board/machine_build.mjs');
+  const { traceCached } = await import('../fpga/sim/trace/js-trace.mjs'), { compare, exitCodeOf } = await import('../fpga/sim/trace/compare.mjs'), F = await import('../fpga/sim/trace/format.mjs');
+  const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs'), C = await import('../fpga/sim/trace/scenarios-cart.mjs');
+  makeRoms(); buildBoot();
+  const RUN = ROOT + 'out/fpga/rom/run/'; mkdirSync(RUN, { recursive: true });
+  const home = readFileSync(ROOT + 'roms/ts2068-0.rom'), ex = readFileSync(ROOT + 'roms/ts2068-1.rom');
+  const tb = Date.now();
+  const mach = await buildBoardMachine({ ram: 'sdram', romCard: true }), planted = await buildBoardMachine({ ram: 'sdram', romCard: true, plant: 'PLANT_CART_ROMWR' });
+  console.log('card-form benches ' + [mach, planted].map((x) => (x.built ? 'built' : 'up to date')).join(', ') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');
+  const options = (name) => {                                       // bank 2: HOME, EXROM at pages 0-2, the cartridge at pages 236-251; the flags
+    const p = C.cartPages(C.cartridgeOf(name)), b2 = Buffer.alloc(236 * 0x2000 + p.data.length);
+    home.copy(b2, 0); ex.copy(b2, 0x4000); p.data.copy(b2, 236 * 0x2000);
+    const f = RUN + 'cart.b2'; writeFileSync(f, b2);
+    return ['--map', '3', '--bank2', f, '--cart', String(p.on), String(p.wr)];
+  };
+  const run = (bench, tag, scenario, frames, extra, replay = 'stop,int') => {
+    const js = traceCached(scenario, frames, { stops: 'after' }), hdl = RUN + tag;
+    const r = spawnSync(bench.exe, [js.prefix, hdl, '--replay', replay, '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', ...options(scenario), ...extra], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (r.status !== 0) { fail(tag + ': the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300)); return { c: null, hdl, js }; }
+    if (replay !== 'stop,int') return { out: r.stdout, c: null, hdl, js, ran: true };       // above 1x there is no JS trace to compare with: the caller reads the RAM
+    let c = null; try { c = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); }
+    return { out: r.stdout, c, hdl, js };
+  };
+  const expect = (tag, x) => {
+    if (!x.c) return false;
+    if (exitCodeOf(x.c) !== 0) { fail(tag + ': differs from the JS machine:\n' + x.c.text.split('\n').slice(0, 30).join('\n')); return false; }
+    const m = /REFRESH gap_max (\d+) late_cnt (\d+)/.exec(x.out); if (!m) fail(tag + ': no REFRESH line'); else if (+m[2] !== 0 || +m[1] >= 1757) fail(tag + ': late ' + m[2] + ', refresh gap ' + m[1]);
+    console.log(tag + ': ' + x.c.text.split('\n').find((l) => l.startsWith('MATCH')).slice(0, 110) + (m ? ', late ' + m[2] + ', refresh gap ' + m[1] : ''));
+    return true;
+  };
+  const clean = (x) => { for (const e of ['rows', 'ins', 'frames', 'ram', 'ramend', 'inputs', 'audio']) rmSync(x.hdl + '.' + e, { force: true }); };
+  // the lab first: the program's results are what the cartridge alone says they must be
+  const lab = createScenario('cart-pages'); for (let i = 0; i < 3; i++) lab.runFrame();
+  const bad = C.cartProblems(lab.memory.ram, ex, home); if (bad.length) fail('cart-pages in the lab: ' + bad.slice(0, 4).join('; ')); else console.log('cart-pages in the lab: 32 blocks and the routine in a DOCK page read, write and keep as the cartridge says');
+  const records = (x) => (readFileSync(x.hdl + '.ins').length - F.HEADER_BYTES) / F.REC_BYTES;
+  let records1x = 0;
+  { const x = run(mach, 'cart-pages', 'cart-pages', 3, []); if (expect('cart-pages at 1x, tick for tick', x)) records1x = records(x); clean(x); }
+  // above 1x the CPU may wait (F-181): the results, not the ticks, driven by the 1x trace with the ceiling raised. A cartridge write goes to bank 2 and through the read buffer
+  for (const speed of [4, 8]) {
+    const x = run(mach, 'cart-pages-' + speed, 'cart-pages', 3, ['--speed', String(speed)], 'int');
+    if (!x.ran) continue;
+    const ram = new Uint8Array(0x10000); ram.set(F.readFileKind(x.hdl + '.ramend', 'ramend'), 0x4000); const q = C.cartProblems(ram, ex, home);
+    if (q.length) fail('cart-pages at ' + speed + 'x: ' + q.slice(0, 4).join('; '));
+    else if (records(x) === records1x) fail('cart-pages at ' + speed + 'x: the run is no different from 1x: did the ceiling take effect?');
+    else console.log('cart-pages at ' + speed + 'x: the same results');
+    clean(x);
+  }
+  { const x = run(planted, 'cart-plant', 'cart-pages', 3, []);
+    if (!x.c || exitCodeOf(x.c) !== 1 || x.c.kind !== 'din') fail('planted PLANT_CART_ROMWR: expected exit 1, kind din; got ' + (x.c ? x.c.result + ' ' + x.c.kind : 'no result')); else console.log('planted PLANT_CART_ROMWR (a ROM page takes writes): found at row ' + x.c.row); clean(x); }
+  // a real cartridge from reset until its screen stands (the download is not in git: node tests/programs/fetch.mjs)
+  if (existsSync(ROOT + 'out/programs/cart-flight')) { const t = Date.now(), x = run(mach, 'cart-flight', 'cart-real:cart-flight', 140, []); expect('cart-flight, 140 frames from reset', x); clean(x); console.log('cart-flight ' + Math.round((Date.now() - t) / 1000) + ' s'); }
+  else console.log('cart-flight: out/programs is absent: that case NOT RUN');
+  console.log('cart ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
 if (part === 'boot') {
   // boot (Node, JS only; fpga/sim/boot/): the boot program (fpga/boot/boot.asm, built by fpga/build/boot.mjs) on core/z80.js against a JS SD card at byte level and the port model of 2.2, card images made by system tools.
   const { missingTools, makeCard, CARD_DIR, fragmentRuns } = await import('../fpga/sim/boot/cards.mjs');
@@ -414,13 +474,13 @@ if (part === 'boot') {
     const { r, out } = snaps([5, 30, 60], { card: { image: C['C6'] }, menuAsked: true, keys: [[10, 14, ['1']], [40, 44, ['3']], [70, 74, ['2']]], maxT: 400e6 });
     const rows = (w) => out[w] ? screenText(out[w].mem) : [];
     if (rows(5)[5] !== '  1  BIG' || rows(5)[7] !== '  2  MAX' || rows(5)[9] !== '  3  ODD' || rows(5)[msgRow(3)] !== '') fail('11 C6: the menu lists ' + JSON.stringify(rows(5).slice(5, 10)) + ', message "' + rows(5)[msgRow(3)] + '"');
-    if (rows(30)[msgRow(3)] !== '  BANKS.BIN IS TOO BIG') fail('11 C6: key 1 (245 banks) shows "' + rows(30)[msgRow(3)] + '"');
+    if (rows(30)[msgRow(3)] !== '  BANKS.BIN IS TOO BIG') fail('11 C6: key 1 (229 banks) shows "' + rows(30)[msgRow(3)] + '"');
     if (rows(60)[msgRow(3)] !== '  BANKS.BIN IS THE WRONG SIZE') fail('11 C6: key 3 (8,193 bytes) shows "' + rows(60)[msgRow(3)] + '"');
     if (handedOver(r, '11 C6 MAX')) {
-      if (r.map !== 0 || r.banks !== 244 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
-      checkSet(r, [null, null, banksBytes(244 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
+      if (r.map !== 0 || r.banks !== 228 || r.name !== 'MAX     ') fail('11 C6: MAX started with map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"');
+      checkSet(r, [null, null, banksBytes(228 * 8192)], '11 C6 MAX'); if (r.bank2.subarray(0, 0x6000).some((x) => x !== 0)) fail('11 C6: HOME or EXROM pages were written by a BANKS-only set');
     }
-    console.log('11: 245 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 244 banks load to the last byte of bank 2 with HOME untouched'); }
+    console.log('11: 229 banks refused (BANKS.BIN IS TOO BIG), 8,193 bytes refused, 228 banks load up to the cartridge pages of bank 2 with HOME untouched'); }
   { // 4.1: start-up and mount stop after 120 frames from ACMD41: the card is slow in both (busy 58 frames, each read about 4 frames); just under, the menu comes
     const slow = (busy) => go({ card: card2({ tokenDelay: 1700, busyCount: busy }), menuAsked: true, maxFrames: 5, maxT: 60e6 });
     const over = slow(58), under = slow(48);      // 48: the TAPES look (RS) is one more read inside the 120 frames; at 50 the card is now cut off one read short
@@ -599,14 +659,14 @@ if (part === 'load') {
       if (!eq('2: HOME', r.rs[0], LN[0]) || !eq('2: EXROM', r.rs[1], LN[1]) || !eq('2: BANKS', r.rs[2], LN[2]) || !eq('2: commands.bin', r.rs[3], CMD)) ok = false;
       if (ok) console.log('2: LeapNext\'s three files equal in bank 2 at 0x0000, 0x4000, 0x10000 (LEN ' + a.len + ' of BANKS), start with banks 7; commands.bin as BANKS alone (' + CMD.length + ' bytes, pages 8-12): equal, start map 0, banks 5');
     } }
-  // 3. faults: a bad sum, a byte past the end, frames outside HOLD, b = 249, m = 4; and 5. the planted fault in the same lines
+  // 3. faults: a bad sum, a byte past the end, frames outside HOLD, b = 229, m = 4; and 5. the planted fault in the same lines
   const fl3 = () => {
     const f1 = L.imageFrames(1, LV2[0]); const bad = [...f1[1]]; bad[bad.length - 1] ^= 1;
     const big = Buffer.concat([LV2[0], Buffer.from([0x55])]);                             // 16,385 bytes to HOME
     const f88 = L.frame88([1, 2, 3]);
     return ['Q', ...send(0, f1[0]), ...send(0, bad), 'Q', ...send(0, f1[1]), 'Q',
       ...image(1, big), 'Q',
-      ...send(0, L.frame89(1, 249, 'XX', true)), 'Q', ...send(0, L.frame89(16, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
+      ...send(0, L.frame89(1, 229, 'XX', true)), 'Q', ...send(0, L.frame89(16, 5, 'XX')), 'Q', ...send(0, [0x57, 0xAB, 0x89, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 45]), 'Q',
       ...start({ home: true, exrom: false, banks: 0, name: 'GOOD' }), 'I 40000', 'Q', ...send(0, f88), 'Q', ...send(0, L.frame89(0, 0, 'LATE')), 'Q', 'R 0 4',
       // F8 M1: an 89 whose name has $61 (a: printable, outside $20-$5F) is stored as sent (fpga-load.mjs refuses such a name, so the frame is built here)
       ...send(0, L.frame87(1)), ...send(0, (() => { const d = [1, 0, 0x41, 0x61, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]; return [0x57, 0xAB, 0x89, d.length, ...d, L.sumOf(d)]; })()), 'I 40000', 'Q'];
@@ -617,13 +677,13 @@ if (part === 'load') {
       c(q[0].ierr === 0, 'initial IERR'); c(q[1].ierr === 1 && q[1].len === 0 && q[1].terr === 0 && q[1].st === 2, 'a bad sum: IERR ' + q[1].ierr + ' LEN ' + q[1].len + ' TERR ' + q[1].terr);
       c(q[2].ierr === 1 && q[2].len === 255 && q[2].sum === sum16(LV2[0].subarray(0, 255)), 'the resend: LEN ' + q[2].len + ' SUM ' + q[2].sum + ' IERR ' + q[2].ierr);
       c(q[3].len === 16384 && q[3].ierr === 1 && q[3].sum === sum16(LV2[0]), '16,385 bytes to HOME: LEN ' + q[3].len + ' IERR ' + q[3].ierr + ' (want 16384 and 1; an 87 clears the counter, IERR too)');
-      c(q[4].ierr === 2 && q[4].st === 2 && q[4].banks === 0, 'an 89 with b = 249: IERR ' + q[4].ierr + ' state ' + q[4].st + ' banks ' + q[4].banks);
+      c(q[4].ierr === 2 && q[4].st === 2 && q[4].banks === 0, 'an 89 with b = 229: IERR ' + q[4].ierr + ' state ' + q[4].st + ' banks ' + q[4].banks);
       c(q[5].ierr === 3 && q[5].st === 2, 'an 89 with m = 16 (the first reserved bit; 8 is "stock EXROM" since RS): IERR ' + q[5].ierr + ' state ' + q[5].st);
       c(q[6].ierr === 4 && q[6].st === 2, 'an 89 with n = 9: IERR ' + q[6].ierr + ' state ' + q[6].st);
       c(q[7].st === 1 && q[7].name === 'GOOD____' && q[7].ierr === 4, 'a good start after the refusals: ' + JSON.stringify(q[7]));
       c(q[8].ierr === 5 && q[9].ierr === 6 && q[9].st === 1 && q[9].name === 'GOOD____' && q[9].len === q[7].len && q[9].writes === q[7].writes, 'frames 88 and 89 outside HOLD: IERR ' + q[8].ierr + ' and ' + q[9].ierr + ' (want 5, 6), state ' + q[9].st + ' name ' + q[9].name + ', writes ' + q[7].writes + ' -> ' + q[9].writes);
       c(q[10].st === 1 && q[10].name === 'Aa______' && q[10].ierr === 0, 'an 89 with a $61 name byte (F8 M1): ' + JSON.stringify(q[10]));
-      if (ok) console.log('3: a bad sum counts IERR and not TAPE ERR (LEN unchanged, the resend makes it right); 16,385 bytes to HOME: LEN 16384, IERR + 1; an 89 with b 249, with m 8 and with n 9, then frames 88 and 89 outside HOLD: each refused, IERR + 1, state unchanged');
+      if (ok) console.log('3: a bad sum counts IERR and not TAPE ERR (LEN unchanged, the resend makes it right); 16,385 bytes to HOME: LEN 16384, IERR + 1; an 89 with b 229, with m 8 and with n 9, then frames 88 and 89 outside HOLD: each refused, IERR + 1, state unchanged');
     } }
   // 4. 8B from RUN and from HOLD; the same on pin 71; P71 and E71
   { const lines = [...send(0, L.frame87(1)), 'Q', ...send(0, L.frame8B()), 'I 40000', 'Q',                                        // from HOLD

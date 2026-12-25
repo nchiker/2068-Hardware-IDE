@@ -596,7 +596,7 @@ ANALYZE:call SETPTR
 .ne2:   ld a,(pres)
         and 4
         jr z,.ne3
-        ld a,(cur+20)           ; BANKS size: a whole number of 8192-byte banks, at least one, at most 244
+        ld a,(cur+20)           ; BANKS size: a whole number of 8192-byte banks, at least one, at most 228
         ld b,4
         or a
         jr nz,.rs
@@ -616,8 +616,8 @@ ANALYZE:call SETPTR
         ld a,(cur+22)
         cp $20
         jr nc,.rs
-        call GETBANKS           ; 245 to 255 banks: refused (they would lie over the storage program; above 248 the load would wrap onto HOME)
-        cp 245                  ; 244 at most: pages 252-255 of bank 2 are the storage program's (STORAGE_BRIEF.md 7)
+        call GETBANKS           ; 229 to 255 banks: refused (they would lie over the cartridge's pages or the storage program; above 248 the load would wrap onto HOME)
+        cp 229                  ; 228 at most: pages 236-251 of bank 2 are the cartridge's, 252-255 the storage program's (F-223)
         jr nc,.rs
 .ne3:   call BNEEDS
         ld b,6
