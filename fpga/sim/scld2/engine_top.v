@@ -24,7 +24,7 @@ module engine_top (
 `else
   assign cq = c_q, anyc = any_cov;
 `endif
-  scld2_engine #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.q_req(), .q_done(1'b1), .q_we(1'b0), .q_idx(4'd0), .q_d(8'd0), .clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
+  scld2_engine #(.UCODE(`UCODE_HEX), .UCODE_B(`UCODE_HEX_B)) u_e2 (.q_req(), .q_done(1'b1), .q_we(1'b0), .q_idx(4'd0), .q_d(8'd0), .flip_pending(1'b0), .clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in),
     .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit), .mode(mode), .drawn(drawn), .set_o(), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_q(cq), .any_cov(anyc), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(1'b1), .m_rvalid(m_rvalid), .m_rdata(m_rdata),

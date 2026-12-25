@@ -5,19 +5,20 @@
 // M4-3 (fpga/ENGINE2_M4_BRIEF.md 3.2, F-122): the answer grows to 16 bytes (byte writes ans_bwe/ans_bidx/ans_bd beside the five-byte ans_we), its length alen (an accepted $80/$81/$82 sets it to 3/11/9 and aindex to 0),
 // the status bit full ($52 read: {busy, full, 5'b0, refused}; st_full/st_refused from the engine, cleared by any $52 write) and the command codes 10, 11 and the questions $80-$82 (cmd 12-14). VALID is the set of
 // command numbers whose program exists (bit n = command n): a command outside it stays refused, so the bench widens it kind by kind; the engine top's default is the complete set.
-module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
+module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   input clk, input rst,
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
   output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
   input bank_in,
   // engine side
-  output start, output reg go, output reg [3:0] cmd, output [2:0] mode_o, output drawn_o, output set_o, output reg romset, output reg [2:0] eng_win,
+  output start, output reg go, output reg [4:0] cmd, output [2:0] mode_o, output drawn_o, output set_o, output reg romset, output reg [2:0] eng_win,
   output [7:0] view_left, output [7:0] view_top,
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, input [3:0] w_widx, output [7:0] w_q, input w_we, input [7:0] w_wd,   // w_widx: the write index
   input ans_clr, input ans_we,
   input ans_bwe, input [3:0] ans_bidx, input [7:0] ans_bd,    // one answer byte a clock
   input st_full, input st_refused, input st_act,                             // the status bits an engine act sets (command 3)
   input busy, input run,
+  input flip_pending,      // G1: $52 bit 5
   output clr_pace,
   input r_hold,            // the record RAM's clear is running (the machine): commands and $55 wait as in the window sweep; 0 in the bench
   output mode_wr,          // a mode write is performed (one clock)
@@ -76,7 +77,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
       6'h0A: cpu_rdata = {7'd0, regset};
       6'h10: cpu_rdata = {3'd0, pidx};
       6'h11: cpu_rdata = pdata;
-      6'h12: cpu_rdata = {busy, full, 5'd0, refused};
+      6'h12: cpu_rdata = {busy, full, flip_pending, 4'd0, refused};
       6'h13: cpu_rdata = {5'd0, win};
       6'h14: cpu_rdata = {4'd0, rindex};
       6'h15: cpu_rdata = rdata;
@@ -89,10 +90,10 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
   end
 
   // ---- the command write ----
-  // the command numbers: 1-11 as written (9 has none), $80-$82 are the questions, cmd 12-14
+  // the command numbers: 1-15 as written (9, 13 and 15 have no program; 12 FILL, 14 CIRCLE), $80-$82 are the questions, cmd 16-18
   wire isq = (cpu_wdata[7:2] == 6'b100000) & (cpu_wdata[1:0] != 2'd3);
-  wire plain = (cpu_wdata[7:4] == 4'd0) & (cpu_wdata[3:2] != 2'b11);
-  wire [3:0] cmd_n = isq ? 4'd12 + {2'd0, cpu_wdata[1:0]} : cpu_wdata[3:0];
+  wire plain = (cpu_wdata[7:4] == 4'd0);
+  wire [4:0] cmd_n = isq ? {3'b100, cpu_wdata[1:0]} : {1'b0, cpu_wdata[3:0]};
   wire cmd_valid = (plain | isq) & VALID[cmd_n];
   wire cmd_write = ack & we & is52;
   assign start = cmd_write & (mode != 3'd0) & cmd_valid;
@@ -137,7 +138,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
     go <= 1'b0;
     if (rst) begin
       mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0; stpend <= 1'b0; run_d <= 1'b0;
-      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 4'd0;
+      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 5'd0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
@@ -192,7 +193,7 @@ module scld2_front #(parameter [15:0] VALID = 16'h01B6) (
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
-                if (cmd_n == 4'd3) stpend <= 1'b1;                    // the set wins over this write's own clear
+                if (cmd_n == 5'd3) stpend <= 1'b1;                    // the set wins over this write's own clear
                 if (isq) begin aindex <= 8'd0; alen <= (cpu_wdata[1:0] == 2'd0) ? 5'd3 : (cpu_wdata[1:0] == 2'd1) ? 5'd11 : 5'd9; end
               end
             end

@@ -2,9 +2,9 @@
 //   import { assemble } from './ucasm.mjs';  const r = assemble(source, { plant: 'NAME', random: 1 });
 //   node fpga/ucasm.mjs [--src fpga/rtl/scld2/scld2_mc.uc] [--out out/fpga/engine2] [--random SEED]
 // A word is 36 bits: seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0 (brief 4.1; the tables below are that section's).
-// F-87 (M3a), F-121 (M4-2): the ROM is 1,536 words (array A 0-1,023, array B 1,024-1,535). JMP and CALL take {cond[0], K[9:0]}: cond[0] = 1 reaches 1,024-1,535 (K < 512); JMPD stays inside 0-1,023;
-// BT and BF go to {their own page (0, 1 or 2), K[8:0]}. IDLE stays word 1,023. Two hex files: ucode.hex (words 0-1,023) and ucode_b.hex (words 1,024-1,535).
-export const ROM_WORDS = 1536, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
+// F-87 (M3a), F-121 (M4-2), G1 (drawing commands): the ROM is 2,048 words (array A 0-1,023, array B 1,024-2,047). JMP and CALL take {cond[0], K[9:0]}: cond[0] = 1 reaches 1,024-2,047; JMPD stays inside 0-1,023
+// (its table is at a multiple of 32: the command number is 5 bits); BT and BF go to {their own page (0 to 3), K[8:0]}. IDLE stays word 1,023. Two hex files: ucode.hex (0-1,023) and ucode_b.hex (1,024-2,047).
+export const ROM_WORDS = 2048, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
 //
 // Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
 //   op:   NOP | MOV d, B | ADD d, B | SUB d, B | CMP d, B | AND d, B | OR d, B | MOVC.cond d, B
@@ -193,9 +193,9 @@ export function assemble(source, opts = {}) {
       if (Math.floor(t / PAGE) !== Math.floor(at / PAGE)) fail('PAGE', `${info.label} (${t}) is outside the branch's page (the branch at ${at} is in page ${Math.floor(at / PAGE)}; BT and BF reach K[8:0] of their own page)`);
       f.K = (f.K & 0x200) | (t % PAGE);
     } else {   // JMP, CALL, JMPD: {cond[0], K[9:0]}; cond[0] is 0 while the ROM is 1,024 words
-      if (t >= ROM_WORDS) fail('COND0', `target ${info.label} (${t}) is past the ROM's last word (${ROM_WORDS - 1}): cond[0] = 1 reaches K < 512 only`);
+      if (t >= ROM_WORDS) fail('COND0', `target ${info.label} (${t}) is past the ROM's last word (${ROM_WORDS - 1}): there is no word there`);
       if (info.dispatch && t >= ROM_A) fail('DISPATCH', `JMPD target ${info.label} (${t}) must lie in words 0-${ROM_A - 1} (the dispatch table is in array A)`);
-      if (info.dispatch && (t & 15)) fail('DISPATCH', `JMPD target ${info.label} (${t}) must be a multiple of 16`);
+      if (info.dispatch && (t & 31)) fail('DISPATCH', `JMPD target ${info.label} (${t}) must be a multiple of 32`);
       f.K = t % ROM_A; f.cond = t >= ROM_A ? 1 : 0;
     }
   };
@@ -241,7 +241,7 @@ function checkProgram(uis, fs, routines, labels) {
   const edges = new Map();
   uis.forEach((u, i) => { if (fs[i].seq !== 4) return; const from = u.routine ?? '<top>', t = fs[i].K + (fs[i].cond & 1) * ROM_A, to = rOf(t) ?? `@${t}`; if (!edges.has(from)) edges.set(from, new Set()); edges.get(from).add(to); });
   const depth = (n, path) => { if (path.includes(n)) fail('RECURSION', `call cycle: ${[...path, n].join(' -> ')}`); let d = 0; for (const t of edges.get(n) ?? []) d = Math.max(d, 1 + depth(t, [...path, n])); return d; };
-  for (const n of edges.keys()) { const d = depth(n, []); if (d > 2) fail('CALL-DEPTH', `call chain from ${n} is ${d} deep (the return stack holds 2)`); }
+  for (const n of edges.keys()) { const d = depth(n, []); if (d > 3) fail('CALL-DEPTH', `call chain from ${n} is ${d} deep (the return stack holds 3)`); }
 }
 
 // ---- --random: 1,024 pseudo-random words, every value of every field present -------------------------------------------------------------------------------

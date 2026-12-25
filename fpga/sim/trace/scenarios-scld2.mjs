@@ -433,6 +433,16 @@ function latchProgram() {
   L.poke(MARK, 2); L.frames(2);
   return L.t;
 }
+// G1 (tests/fpga-scld2g.mjs flip): $52 bit 5 is "flip pending": set by a write of $46 (also of the picture shown), not cleared by reading, cleared at line 39 and by a mode write
+function flipProgram() {
+  const L = list();
+  L.w(VID.mode, 1); L.delay(60); L.frames(2); L.r(VID.command);
+  let p = 0;
+  for (const line of [38, 39, 40, 100, 37, 200]) { L.frames(1); L.line(line); L.w(0x46, p ^= 1); L.r(VID.command); L.r(VID.command); L.frames(2); L.r(VID.command); }
+  L.line(100); L.w(0x46, p); L.r(VID.command);                    // the picture shown: still pending
+  L.w(VID.mode, 2); L.delay(60); L.r(VID.command);                // a mode write clears it
+  return L.t;
+}
 // flash: records with FLASH on some cells, both phases, 16 and 256 colours, with an offset, on both pictures
 function flashProgram() {
   const L = list(), s = r1Steps(L);
@@ -670,6 +680,7 @@ export const SC4_PROGRAMS = {
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
+  'g-flip': flipProgram,
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
@@ -714,12 +725,12 @@ export function sc4Setup(name, H) {
 }
 
 // The JS reference: the F9 fit's register parts with the SCLD 2 among them, in fitNewParts' order.
-export function scld2Machine() {
+export function scld2Machine(version = 2) {                  // 2: what the FPGA has but for the drawing commands (G parts: their tests ask for 3)
   const rom = (n) => new Uint8Array(readFileSync(ROOT + 'roms/' + n)), banks = rom('commands.bin');
   let added = null;
   const video = (scld) => {
     let ports = null;
-    const v = createScld2(scld, { version: 2 });              // the FPGA has version 2 until the drawing parts (brief 16)
+    const v = createScld2(scld, { version });
     const mapper = createMapper({ banks: 224, video: v, systemBanks: 1, commandRom: banks });
     const doors = createDoors({ mapper, startup: () => ports.reset() });
     const commands = createCommandHardware({ mapper, doors });

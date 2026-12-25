@@ -6,7 +6,7 @@
 /* verilator lint_off UNUSEDSIGNAL */   // view_left[7:5] and view_top[7:5]: the front's registers are 8 bits; the engine uses 5 (the stock view)
 module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCODE_B = "out/fpga/engine2/ucode_b.hex") (
   input clk, input rst,
-  input start, input go, input [3:0] cmd, input [2:0] mode, input drawn, input romset, input [2:0] win,
+  input start, input go, input [4:0] cmd, input [2:0] mode, input drawn, input romset, input [2:0] win,
   input [7:0] view_left, input [7:0] view_top,
   output [4:0] p_idx, input [7:0] p_q, output [3:0] w_idx, output [3:0] w_widx, input [7:0] w_q, output w_we, output [7:0] w_wd,
   output ans_clr, output ans_we,
@@ -42,7 +42,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   assign st_full = (act == 5'd31) & k[0];
   assign st_act = (act == 5'd31);                            // the front sees the status act itself (F-131): K = 0 ends its $52 hold
   assign st_refused = (act == 5'd31) & k[1];                // act 31 STAT: command 3's status bits (K[0] full, K[1] refused)
-  assign ans_clr = (act == 5'd25) & (cmd == 4'd7) & p_q[0];
+  assign ans_clr = (act == 5'd25) & (cmd == 5'd7) & p_q[0];
   assign r_addr = ra[12:0];
   assign c_addr = ra[11:0];
   assign slot_v = slot_r;

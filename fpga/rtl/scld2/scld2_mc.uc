@@ -22,22 +22,6 @@ entry: MOV P14, BYTE[P14] ; ANSCLR
 .end
 
 .org 16
-disp:  DONE                       # 0: stop (never reaches the engine)
-       JMP c1                     # 1: clear
-       JMP c2                     # 2: scroll
-       JMP c3                     # 3: cursor letter (M4-6)
-       JMP c4                     # 4: box
-       JMP c5                     # 5: copy
-       JMP c6                     # 6: keyed copy (M4-6)
-       JMP c7                     # 7: line
-       JMP c8                     # 8: point
-       DONE                       # 9: no command
-       JMP c10                    # 10: letter (M4-4)
-       JMP c11                    # 11: grab (M4-5)
-       JMP c12                    # 12 = $80: the point question (M4-4)
-       JMP c13                    # 13 = $81: the cell question (M4-4)
-       JMP c14                    # 14 = $82: the screen question (M4-6)
-       DONE                       # 15: unused (F-87: the dispatch reaches every one of the 16 words)
 # ---- the box: L TP BW BH (pixels, from the picture's corner), window 0 or window n of the front -------------------------------------------------------------------------------
 .reg L 0
 .reg TP 1
@@ -1201,6 +1185,41 @@ fvh:   MOV VR, IMM -1
 # M4-4 (fpga/ENGINE2_M4_BRIEF.md 3.5, F-122, F-129): command 10 (a letter), question $81 (the cell under a position) and $80 (a point), in array B of the program ROM (word 1,024 on). JS: drawLetter, letter,
 # question. Registers: LL LTP LBW LBH the box (r_box), LX LY the position in box pixels, LF the flags byte (p28 and 63), LE LT LS LP temporaries, HB CB the corner (r_pbases), TA the record cell, UA the
 # half-byte address of the word, UB the row's base, SM the row step less 8, LZ a zero.
+# ---- the dispatch table: 31 entries at a multiple of 32 (G1: the command number is 5 bits); it lies here because page 0 is full; command 31 does not exist, so word 1,023 stays IDLE
+.org 992
+disp:  DONE                       # 0: stop (never reaches the engine)
+       JMP c1                     # 1: clear
+       JMP c2                     # 2: scroll
+       JMP c3                     # 3: cursor letter (M4-6)
+       JMP c4                     # 4: box
+       JMP c5                     # 5: copy
+       JMP c6                     # 6: keyed copy (M4-6)
+       JMP c7                     # 7: line
+       JMP c8                     # 8: point
+       DONE                       # 9: no program
+       JMP c10                    # 10: letter (M4-4)
+       JMP c11                    # 11: grab (M4-5)
+       DONE                       # 12: no program
+       DONE                       # 13: no program
+       DONE                       # 14: no program
+       DONE                       # 15: no program
+       JMP cq80                   # 16: $80: the point question (M4-4)
+       JMP cq81                   # 17: $81: the cell question (M4-4)
+       JMP cq82                   # 18: $82: the screen question (M4-6)
+       DONE                       # 19: no program
+       DONE                       # 20: no program
+       DONE                       # 21: no program
+       DONE                       # 22: no program
+       DONE                       # 23: no program
+       DONE                       # 24: no program
+       DONE                       # 25: no program
+       DONE                       # 26: no program
+       DONE                       # 27: no program
+       DONE                       # 28: no program
+       DONE                       # 29: no program
+       DONE                       # 30: no program
+
+
 # ============================================================================================================================================================================================
 .org 1024
 .reg LL 0
@@ -1328,7 +1347,7 @@ m4z80b:  NOP ; ANSB LZ, 0
 .end
 # the position of a question (p0-p3, signed 16 bit) checked against the box: left in LX, LY; $81 takes cells (times 8), $80 pixels; outside is zero. The cell's address in UA, its record's in TA
 .routine r_q81
-c13:   CALL box
+cq81:   CALL box
        MOV LZ, IMM 0
        MOV LX, BYTE[P0]
        ADD LX, BYTE[PH1]
@@ -1399,7 +1418,7 @@ m4qa7:   ADD UA, SM
        DONE
 .end
 .routine r_q80
-c12:   CALL box
+cq80:   CALL box
        MOV LZ, IMM 0
        MOV LX, BYTE[P0]
        ADD LX, BYTE[PH1]
@@ -1759,7 +1778,7 @@ k6s:   DECN
 # ---- $82: the screen question: 9 bytes, width and height (two bytes each), columns, rows, colours (two bytes), 2; no read, no tally ------------------------------------------------------------------
 .reg T 11
 .routine r_q82
-c14:   MOV T, CONST WIDTH
+cq82:   MOV T, CONST WIDTH
        NOP ; ANSB T, 0
        NOP ; ANSB H.T, 1
        MOV T, CONST HEIGHT
