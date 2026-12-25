@@ -7,6 +7,8 @@ Read from the branches as committed today: `store-wt` 5a8f2d9 (storage step B), 
 
 **Owner, 2026-12-24: "I'll go with your recommendations".** Agreed: the order below; a Pico 2 W (check sizes when buying); the carrier Tang keeps our build in flash; the Wi-Fi password may be plain text in a file on the card. Enter them in `DECISIONS.md` with the next merge (F-215 to F-217 are on the sprites and storage branches).
 
+**Changed 2026-12-24 (owner: LeapNext is ready for the drawing commands):** item 12, drawing commands G1-G4, is moved up and started now, on top of sprites.
+
 ## 1. Order for everything left
 
 | # | Item | Plan | Why here |
