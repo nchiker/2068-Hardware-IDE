@@ -39,7 +39,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,      // F-166: sc_hold: the CPU is held by the SCLD 2's wait, so every clock is a slot, at 1x too; F10 (F-97): above 1x a read starts in T1 (ext_rd), refresh slots come from rslot_ev, a DMA hold takes every slot; at 4x the SDRAM side takes the CPU read one clock after its request (the fast go) and T80 takes rd_q directly
   input [22:0] ext_addr, input ext_m3, input ext_rd, input ext_wr, input [7:0] ext_wdata, output [7:0] ram_q, output [23:0] fast_q, output fast4,
   input ext_ov, input [20:0] ov_addr,                                                    // F8 (4.3): the command bank over slot 1 (a bank-2 read at ov_addr, page 8 + cmd)
-  input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data,      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
+  input rd_sd, input rd_b2, input w2_wr, input [20:0] w2_addr, input [7:0] w2_data, input w2_tape,      // RS: w2_tape: the write is the card's tape, bank 1      // F7 (F-62): this read goes to the SDRAM (RAM, or a ROM region from bank 2: rd_b2), and a bank-2 write
   // F9 part 3 (F-83): the DMA's word jobs, in the CPU's two slots: d_rd for one tick at phase 0 (a word read), d_wr for one tick at phase 6 (a word write of d_wword under d_wmask); d_bank 0 (RAM) or 3 (added memory), d_addr the byte address (the lane bits are ignored: a word).
   // d_q holds the word of the last read from phase 5 on; d_ok says it arrived (cleared by d_rd). slot_want: a refresh or the second user is waiting for the slot: the DMA leaves out its read this T-state. Tie the d_* inputs 0: F8's port.
   input d_rd, input d_wr, input [1:0] d_bank, input [20:0] d_addr, input [31:0] d_wword, input [3:0] d_wmask, output reg [31:0] d_q, output reg d_ok, output reg slot_want, input [1:0] d_mode, output reg d_busy,   // F10 (F-98) d_mode[0]: the go runs above 1x (d_q and d_ok follow the SDRAM side every tick, jobs go on any tick); d_mode[1]: a small piece, the refresh waits for it; d_busy: a DMA job is pending or in the engine
@@ -135,7 +135,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     if (mrst || !rst_sd_n) rd_wait <= 1'b0; else if (ext_rd) rd_wait <= rd_sd && eff != 2'd0 && !hit; else if (rd_there) rd_wait <= 1'b0;
     if (ext_rd && rd_sd) begin rf_fast <= eff != 2'd0; rf_f4 <= (TOP >= 2) && eff[1] && !hit; end      // a buffer hit: the CPU takes ram_r at 4x too
     addr_m <= w2_wr ? w2_addr : la; wd_m <= w2_wr ? w2_data : ext_wdata;
-    bank_m <= w2_wr ? 2'd2 : lb;
+    bank_m <= w2_wr ? (w2_tape ? 2'd1 : 2'd2) : lb;
     drq_rd <= d_rd; drq_wr <= d_wr; da_m <= d_addr; db_m <= d_bank; dww_m <= d_wword; dwm_m <= d_wmask; slot_want <= dwant_sd || sc_want;
     if (ph == 3'd5 || d_mode[0]) begin d_q <= drd_q; d_ok <= d_mode[0] ? drd_tog : drd_ok; end    fast_m <= eff != 2'd0; f4_m <= (TOP >= 2) && eff[1]; f8_m <= (TOP >= 3) && eff == 2'd3;
     `ifdef PLANT_SPD_SLOT1X

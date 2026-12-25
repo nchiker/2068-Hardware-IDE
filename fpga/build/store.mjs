@@ -27,7 +27,7 @@ export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STO
 }
 
 // S1: the card write check, a test boot image in place of boot.bin (6,144 bytes, padded with $FF; the .hex files are the ones ts_bootrom reads)
-export const CHECK_SIZE = 6144;
+export const CHECK_SIZE = 8192;
 export function buildCheck({ defines = [], name = 'card-check' } = {}) {
   mkdirSync(STORE_OUT, { recursive: true });
   const f = fontBytes();
@@ -44,7 +44,7 @@ export function buildCheck({ defines = [], name = 'card-check' } = {}) {
   const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('\n') + '\n';
   writeFileSync(STORE_OUT + name + '.bin', bin);
   writeFileSync(STORE_OUT + name + '.hex', hex(bin));
-  for (let k = 0; k < 3; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(bin.subarray(k * 2048, k * 2048 + 2048)));       // the three 2K block RAMs of ts_bootrom (build.mjs --card-check)
+  for (let k = 0; k < 4; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(bin.subarray(k * 2048, k * 2048 + 2048)));       // the three 2K block RAMs of ts_bootrom (build.mjs --card-check)
   return { bin, used: code.length, sha256: createHash('sha256').update(bin).digest('hex') };
 }
 

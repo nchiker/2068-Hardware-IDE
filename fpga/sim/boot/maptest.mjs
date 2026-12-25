@@ -1,5 +1,5 @@
-// Ours (F7 part 3), MIT. Builds fpga/sim/boot/maptest.asm (the bench-only boot image of the unit fpga-rom-map) with sjasmplus into out/fpga/rom/maptest.bin (padded with $FF to 6,144) and maptest0-2.hex
-// (the three block RAM files of ts_bootrom), and returns the pattern the image writes into bank 2: [{ at, bytes }] (P0 at 0, SEG1 at $2000, SEG2 at $4000, SEG3 at $10000).
+// Ours (F7 part 3), MIT. Builds fpga/sim/boot/maptest.asm (the bench-only boot image of the unit fpga-rom-map) with sjasmplus into out/fpga/rom/maptest.bin (padded with $FF to 8,192; two marker bytes in block 3) and maptest0-3.hex
+// (the four block RAM files of ts_bootrom), and returns the pattern the image writes into bank 2: [{ at, bytes }] (P0 at 0, SEG1 at $2000, SEG2 at $4000, SEG3 at $10000).
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -11,10 +11,10 @@ export function buildMapTest() {
   mkdirSync(MAP_OUT, { recursive: true });
   execFileSync('sjasmplus', ['--nologo', '--msg=war', '--raw=' + MAP_OUT + 'maptest.raw', '--sym=' + MAP_OUT + 'maptest.sym', ROOT + 'fpga/sim/boot/maptest.asm'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   const raw = readFileSync(MAP_OUT + 'maptest.raw');
-  if (raw.length > 6144) throw new Error('maptest is ' + raw.length + ' bytes');
-  const bin = Buffer.alloc(6144, 0xFF); raw.copy(bin);
+  if (raw.length > 0x1800) throw new Error('maptest is ' + raw.length + ' bytes');
+  const bin = Buffer.alloc(8192, 0xFF); raw.copy(bin); bin[0x1800] = 0x5A; bin[0x1FFF] = 0xA5;      // block 3 is read, and the last byte of the ROM
   writeFileSync(MAP_OUT + 'maptest.bin', bin);
-  for (let k = 0; k < 3; k++) writeFileSync(MAP_OUT + 'maptest' + k + '.hex', Array.from(bin.subarray(k * 2048, k * 2048 + 2048)).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
+  for (let k = 0; k < 4; k++) writeFileSync(MAP_OUT + 'maptest' + k + '.hex', Array.from(bin.subarray(k * 2048, k * 2048 + 2048)).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
   const sym = {}; for (const l of readFileSync(MAP_OUT + 'maptest.sym', 'utf8').split('\n')) { const m = /^([A-Za-z0-9_.]+): EQU 0x([0-9A-Fa-f]+)/.exec(l); if (m) sym[m[1]] = parseInt(m[2], 16); }
   for (const k of ['P0IMG', 'P0LEN', 'SEG1', 'SEG2', 'SEG3']) if (sym[k] === undefined) throw new Error('maptest.sym has no ' + k);
   const seg = (at, from, n) => ({ at, bytes: Uint8Array.from(bin.subarray(from, from + n)) });

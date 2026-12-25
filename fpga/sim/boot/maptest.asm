@@ -9,9 +9,9 @@ START:  di
         ld a,($0FFF) : ld ($6000),a
         ld a,($1000) : ld ($6001),a
         ld a,($17FF) : ld ($6002),a
-        ld a,($1800) : ld ($6003),a      ; = $1000
+        ld a,($1800) : ld ($6003),a      ; block 3
         ld a,($2000) : ld ($6004),a      ; = $0000
-        ld a,($3FFF) : ld ($6005),a      ; = $17FF
+        ld a,($3FFF) : ld ($6005),a      ; = $1FFF (the 8K mirror)
         in a,($C1) : ld ($6010),a
         in a,($C3) : ld ($6011),a
         in a,($C5) : ld ($6012),a
