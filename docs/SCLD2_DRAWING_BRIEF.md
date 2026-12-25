@@ -175,6 +175,7 @@ small box, checkerboard, two combs, serpentine rows, spiral and random, each in 
 - $46 and $47 writes, **writes of $4B to $4F** (so a letter, pixel or clear told during a FILL keeps its colours; a letter or pixel begun before the FILL is given up and drawn from stock memory), writes of $53, reads and writes of $55, a read of $57, a read of $5C on the board, and DMA to video memory also wait for the end. After any of them no stop can follow: **while a FILL runs, touch only $52, and stop first.** A program that writes picture memory or records by hand during a FILL gets an
   undefined picture. The watch's cells are drawn after the FILL.
 - A mode write, a reset: FILL ends; the picture may be part painted. NEW is software: stop first, then wait for bit 7.
+- **A frame interrupt may, during a FILL** (LeapNext's PLAY, checked against `core/` 2026-12-24): read `$27` and select it again afterwards; write `$32` (paging) and restore it; write and read `$80`-`$8D` (second AY). None of these is a SCLD 2 register, so none waits and none ends the FILL's stop. Lab, read in the code; on the board FILL and the second AY are not built.
 - **In the lab** the fill is worked out at once and its time charged, as for all commands. It keeps the old contents of painted cells with each cell's
   finishing time until the FILL is over; a stop puts back the cells not yet reached. So the lab can show the finished fill early, never a wrong end.
   A saved machine does not keep this list; a stop just after loading then leaves the fill finished.
