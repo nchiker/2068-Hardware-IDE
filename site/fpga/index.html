@@ -161,7 +161,7 @@ ul.tight li { margin: 4px 0; }
   <p class="sub"><b>Developer preview.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with the lab’s invented extras, up to 8× speed. An SD card, the board and a Raspberry Pi Pico for a USB keyboard. Use at your own risk.</p>
   <p><b>Three downloads</b></p>
   <div class="dl"><a class="btn" href="ts2068-fpga.fs" download>1. Board: ts2068-fpga.fs</a><a class="btn" href="ts2068-card.zip" download>2. SD card: ts2068-card.zip</a><a class="btn" href="pico_bridge.uf2" download>3. Pico: pico_bridge.uf2</a></div>
-  <p class="fine hash">SHA-256:<br><code>SHA256_FS</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>SHA256_ZIP</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
+  <p class="fine hash">SHA-256:<br><code>90633e6cf213abf3251974f0824ea7f1e938b8308b428d548eb36690047f482c</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>78d5b92a762f5fc3704afadeb4fdac7d9606318f7ad9aa2ad21d6f1f320620b8</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
   <p><a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/DEVELOPER_GUIDE.md"><b>Developer guide</b></a>: features and capabilities in detail.</p>
   <p class="fine">Older bitstreams (stock ROM inside the file): <a href="ts2068-fpga-5f6c272.fs" download>5f6c272</a>, <a href="ts2068-fpga-hdmi-976c8e2.fs" download>976c8e2</a>, <a href="ts2068-fpga-e66fb49.fs" download>e66fb49</a>.</p>
   <div class="callout">These are for the Tang Nano 20K, not for the Raspberry Pi 400. The browser lab and the Pi 400 card are on the <a href="../">front page</a>.</div>
@@ -246,7 +246,7 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
   <p>You need git, Node.js (no npm packages), <a href="https://github.com/z00m128/sjasmplus">sjasmplus</a> (1.23.1) on your <code>PATH</code>, and <code>patch</code>.</p>
 <pre><code>git clone https://github.com/nchiker/2068-Hardware-IDE.git
 cd 2068-Hardware-IDE
-git checkout RELEASE_COMMIT</code></pre>
+git checkout f14eee9</code></pre>
 
   <h3>SD card</h3>
 <pre><code>node tools/fpga-card.mjs DIR</code></pre>
@@ -276,7 +276,7 @@ arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir 
 <section><div class="wrap">
   <h2>Licences</h2>
   <ul>
-    <li><b>Bitstream</b> (<code>ts2068-fpga.fs</code>): built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/RELEASE_COMMIT">this repository at commit RELEASE_COMMIT</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/RELEASE_COMMIT/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/RELEASE_COMMIT/CREDITS.md">CREDITS.md</a>. It holds no Timex ROM.</li>
+    <li><b>Bitstream</b> (<code>ts2068-fpga.fs</code>): built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/f14eee9">this repository at commit f14eee9</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/f14eee9/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/f14eee9/CREDITS.md">CREDITS.md</a>. It holds no Timex ROM.</li>
     <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>.</li>
     <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our patches in <code>fpga/vendor/jt49/patches/</code>.</li>
     <li><b>The card zip</b> holds the stock TS2068 ROM and Leap V2 (MIT, its licence in <code>ROMS/LEAPV2/LICENSE.TXT</code>), as the web lab publishes them (<a href="../lab/roms/README.md">roms/README.md</a>). The stock ROM is Timex’s, with Sinclair and Amstrad code in it, and is not under the MIT licence; Amstrad “have kindly given their permission for the redistribution of their copyrighted material but retain that copyright”.</li>
