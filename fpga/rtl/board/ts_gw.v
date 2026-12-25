@@ -106,7 +106,11 @@ module ts_gw #(parameter SCLD2 = 0) (
   initial keys_quiet = 1'b0;
   always @(posedge clk)
     if (rst || forget || report) keys_quiet <= 1'b0;                        // $24 bit 0: cleared by NEW, reset and every report
+`ifdef PLANT_GW_NOQUIETSET
+    else if (w && sel == 8'h24) keys_quiet <= 1'b0;                          // planted fault (bench only): $24 cannot be set
+`else
     else if (w && sel == 8'h24) keys_quiet <= io_wdata[0];
+`endif
   wire rd34 = gw_on && io_rd_take && is2F && sel == 8'h34;
   wire st_we = clearing || (w34 && index != 8'd0);
   ts_gw_store u_store (.clk(clk), .we(st_we), .wa(clearing ? clr : index), .wd(clearing ? 8'd0 : io_wdata), .ra(index), .q(bram_q));

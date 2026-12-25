@@ -1,5 +1,5 @@
 // The second AY on the board (fpga/REMAINING_PLAN.md part B1), Verilator: the gateway, the first chip and the sound mix (fpga/sim/board/ay2_top.v) against core/sound.js. Every register of chip 2 written and
-// read; chip 1's writes unchanged; a report and NEW with chip 1 sounding and not; a tone on chip 2 alone; both chips loud (clipped, not wrapped); $24 cleared by a report and NEW. One planted fault.
+// read; chip 1's writes unchanged; a report and NEW with chip 1 sounding and not; a tone on chip 2 alone; both chips loud (clipped, not wrapped); $24 set, and cleared by a report and NEW; new keys held in $20-$23. Two planted faults.
 // Exit 77 without the HDL tools. Usage: node tests/fpga-ay2.mjs
 "use strict";
 import { spawnSync } from 'node:child_process';
@@ -70,15 +70,21 @@ function quiet() {
     load(s); p.report(1); p.all('fetch at $0EC8 without HOME, ' + s[0]);
     load(s); p.w1(2, 0x21); p.neu(); p.d1(0x5A); p.all('NEW, ' + s[0]);                          // the select is not changed: $5A goes to register 2
   }
-  for (const [why, addr] of [['a report', hx(REPORT_PATH)], ['NEW', hx(STARTUP)]]) {
-    p.lines.push('W 27 24', 'W 2F 1', 'Q', 'F ' + addr + ' 0', 'W 27 24', 'R 2F'); p.want.push(0); p.names.push('$24 after ' + why);
+  // $24 reads 1 once set (bit 0 alone), and 0 after a report and after NEW
+  for (const [why, addr, v] of [['a report', hx(REPORT_PATH), 1], ['NEW', hx(STARTUP), 0xFF]]) {
+    p.lines.push('W 27 24', 'W 2F ' + hx(v), 'R 2F', 'F ' + addr + ' 0', 'W 27 24', 'R 2F'); p.want.push(1, 0); p.names.push('$24 written ' + v, '$24 after ' + why);
+  }
+  // the new keys held, $20-$23: four different bytes, then all held ($23 bits 4-7 read 0)
+  for (const k of [0x9C35A71, 0xFFFFFFF, 0]) {
+    p.lines.push('K ' + hx(k));
+    for (let i = 0; i < 4; i++) { p.lines.push('W 27 ' + hx(0x20 + i), 'R 2F'); p.want.push((k >>> (8 * i)) & 255); p.names.push('keys ' + hx(k) + ' held: register $' + hx(0x20 + i)); }
   }
   return p;
 }
 for (const [name, p] of [['registers', registers()], ['quiet', quiet()]]) {
   const bad = check(bench.exe, name, p);
   if (bad.length) fail(name + ': ' + bad.length + ' of ' + p.want.length + ' reads differ; first: ' + bad.slice(0, 5).join('; '));
-  else console.log(name + ': ' + p.want.length + ' reads equal to core/sound.js' + (name === 'quiet' ? ' (report and NEW over 31 states of chip 1, sounding and not; $24 cleared)' : ' (every register of both chips; $90-$9F read 0)'));
+  else console.log(name + ': ' + p.want.length + ' reads equal to core/sound.js' + (name === 'quiet' ? ' (report and NEW over 31 states of chip 1, sounding and not; $24 set and cleared; new keys held in $20-$23)' : ' (every register of both chips; $90-$9F read 0)'));
 }
 
 // a tone on chip 2 alone: its period is 2 x TP samples, chip 1 stays silent
@@ -104,5 +110,8 @@ function step(both) {
 // planted: a report not seen
 { const bad = check((await buildBoardBench(spec('ay2-planted', ['PLANT_AY2_NOREPORT']))).exe, 'planted', quiet());
   if (!bad.length) fail('planted (the report is not seen) was not found'); else console.log('planted (the report is not seen): found, ' + bad.length + ' reads differ'); }
+// planted: $24 cannot be set
+{ const bad = check((await buildBoardBench(spec('ay2-planted-24', ['PLANT_GW_NOQUIETSET']))).exe, 'planted-24', quiet());
+  if (!bad.length) fail('planted ($24 cannot be set) was not found'); else console.log('planted ($24 cannot be set): found, ' + bad.length + ' reads differ'); }
 console.log(failed ? 'FAIL' : 'PASS fpga-ay2');
 process.exit(failed ? 1 : 0);

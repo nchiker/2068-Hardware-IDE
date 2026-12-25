@@ -15,7 +15,7 @@ if (!toolsOk()) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or s
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/board/run/'; mkdirSync(RUN, { recursive: true });
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 writeTable();
-const spec = (name, defines = []) => ({ name, top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', extra: [ROOT + 'out/fpga/keys.hex'], args: ['-GRELEASE=1'], defines });
+const spec = (name, defines = [], args = ['-GRELEASE=1']) => ({ name, top: 'ts_keys', prefix: 'Vts_keys', files: ['uart_rx', 'keyframe', 'kbframe', 'hidkeys', 'membrane', 'keys'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'), cpp: 'fpga/sim/board/keys_bench.cpp', extra: [ROOT + 'out/fpga/keys.hex'], args, defines });
 
 // e.key for a place, without and with Shift (US layout)
 const PLACE = { BracketLeft: ['[', '{'], BracketRight: [']', '}'], Backslash: ['\\', '|'] };
@@ -70,7 +70,21 @@ function differ(exe, name) {
   if (r.status !== 0 || qs.length !== want.length) return ['the bench exited ' + r.status + ' with ' + qs.length + ' of ' + want.length + ' readings'];
   return want.flatMap((w, i) => (qs[i].keys === w.keys && qs[i].nk === w.nk ? [] : [w.why + ': keys ' + qs[i].keys + ' new ' + qs[i].nk + ', the lab ' + w.keys + ' new ' + w.nk]));
 }
-const bad = differ((await buildBoardBench(spec('newkeys'))).exe, 'all');
+// a keyboard frame cut off after its first usage, then a change of $24: nothing may go down (the parser's frame is half written); the next whole frame is looked up as usual.
+// Pin 71 in the release form is ts_kbframe, pin 70 in the debug form is ts_keyframe.
+function cutOff(exe, pin) {
+  const f = RUN + 'newkeys-cut' + pin + '.script', l = lab(['ShiftLeft', 'KeyA']);
+  writeFileSync(f, ['Z 0', 'B ' + pin + ' 245 57 ab 01 02 00 04 00', 'I 60000', 'Q', 'Z 1', 'I 100', 'Q', 'Z 0', 'I 100', 'Q', 'B ' + pin + ' 245 ' + frame(['ShiftLeft', 'KeyA']), 'I 200', 'Q'].join('\n') + '\n');
+  const r = spawnSync(exe, [f], { encoding: 'utf8' });
+  const got = r.stdout.split('\n').filter((x) => x.startsWith('keys=')).map((x) => x.split(' ')[0].slice(5));
+  const none = '0000000000', expect = [none, none, none, l.stock(false)];
+  if (r.status !== 0 || got.join() !== expect.join()) fail('cut-off frame on pin ' + (pin ? 71 : 70) + ': keys ' + got.join() + ', want ' + expect.join());
+  else console.log('cut-off frame on pin ' + (pin ? 71 : 70) + ': no key down when $24 changes; the next frame is taken');
+}
+const release = (await buildBoardBench(spec('newkeys'))).exe;
+cutOff(release, 1);
+cutOff((await buildBoardBench(spec('newkeys-debug', [], []))).exe, 0);
+const bad = differ(release, 'all');
 if (bad.length) fail(bad.length + ' readings differ; first: ' + bad.slice(0, 8).join('; '));
 else console.log(places.length + ' places (' + numbers.size + ' new keys), ' + cases.length + ' chords, $24 0, 1 and 0 again while held: stock keys and $20-$23 equal to the lab\'s (' + want.length + ' readings)');
 const planted = differ((await buildBoardBench(spec('newkeys-planted', ['PLANT_KEYS_NOQUIET']))).exe, 'planted');

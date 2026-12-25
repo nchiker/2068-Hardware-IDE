@@ -1,8 +1,8 @@
-// Ours (F5 part 4), MIT. The key table lookup (F5_BRIEF.md F-47 (2)): on each keyboard frame of either source, the modifiers and the six usages are looked up in the table of fpga/gen-keys.mjs (512 x 16 bits in one
-// block RAM, out/fpga/keys.hex, address {ctrl, shift, usage[6:0]}, one usage at a time) and the 40 key bits of that source are rebuilt from the frame alone and swapped in at once (a frame of zeros releases all keys).
+// Ours (F5 part 4), MIT. The key table lookup (F5_BRIEF.md F-47 (2)): on each keyboard frame of either source, the modifiers and the six usages are looked up in the table of fpga/gen-keys.mjs (1,024 x 16 bits in one
+// block RAM, the new keys' half included, out/fpga/keys.hex, address {ctrl, shift, usage[6:0]}, one usage at a time) and the 40 key bits of that source are rebuilt from the frame alone and swapped in at once (a frame of zeros releases all keys).
 // The rules are gen-keys.mjs keysFrom's: the entries' two keys (valid bit 6 and bit 14); SYMBOL SHIFT if either Ctrl; CAPS SHIFT if either Shift and no usage of the frame has the character bit (bit 7); both
 // shifts (EXTEND) if Alt is held and no usage is non-zero. The key code is { valid, row (3 bits), bit (3 bits) }, the bit of keys_n is 5 x row + bit; CS and SS are the indices of CAPS SHIFT and SYMBOL SHIFT
-// (checked against the simulator's MATRIX_KEY by the unit). k0_n and k1_n are the two sources' keys_n (0 = down). A frame takes 8 + 6 x 3 clocks; a frame that arrives while the other is looked up waits.
+// (checked against the simulator's MATRIX_KEY by the unit). k0_n and k1_n are the two sources' keys_n (0 = down). A frame takes 3 clocks a usage and 3 more (21); a frame that arrives while the other is looked up waits.
 // FPGA: a small state machine, the table (1 block RAM), two 40-bit registers. Guess 100 cells, 1 block RAM.
 // The new keys (core/keyboard.js, fpga/REMAINING_PLAN.md part B2): the table's second half (address 512 + usage: { valid (bit 5), new-key number (4:0) }) says which usage is a key the 2068 does not have; Alt, right
 // Ctrl and the Windows keys come from the modifier byte (their numbers below are app/pc-keyboard.js's NEW_KEY_CODES, checked by tests/fpga-newkeys.mjs). n0 and n1 are each source's keys held, one bit a key.

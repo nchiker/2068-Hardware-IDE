@@ -89,7 +89,7 @@ export function makeTable() {
   return t;
 }
 
-// What a keyboard frame presses: modifiers byte (bit 0 LCtrl, 1 LShift, 2 LAlt, 4 RCtrl, 5 RShift, 6 RAlt) and up to six usages; returns the 40 key bits as a Set of 'row,bit'.
+// What a keyboard frame presses: modifiers byte (bit 0 LCtrl, 1 LShift, 2 LAlt, 3 LWindows, 4 RCtrl, 5 RShift, 6 RAlt, 7 RWindows) and up to six usages; returns the 40 key bits as a Set of 'row,bit'.
 export function keysFrom(table, modifiers, usages) {
   const ctrl = (modifiers & 0x11) ? 1 : 0, shift = (modifiers & 0x22) ? 1 : 0, alt = (modifiers & 0x44) ? 1 : 0, gui = (modifiers & 0x88) ? 1 : 0;
   const down = new Set(); let character = false, any = false;
