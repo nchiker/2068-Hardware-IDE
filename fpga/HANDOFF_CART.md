@@ -1,10 +1,13 @@
 # Handoff: cartridges from the SD card (2026-12-25, branch cart-wt)
 
 ## State
-- **Next steps 1 and 2 are done** (2026-12-25), waiting for review: the limit is 228 (F-223), and the RTL compares equal to the lab (`node tests/run.mjs fpga-rom-cart`: a cartridge made in `fpga/sim/trace/scenarios-cart.mjs` tick for tick at 1x, its results at 4x and 8x, a planted fault, and cart-flight for 140 frames).
-- **Built as the design below,** except: `ts_machine` gives `cart_sel` and `cart_ix` = {exrom, chunk}, and `ts_top` puts page 236 + that on `ov_addr`; `ts_mem` gets `cart_on` and `cart_wr` (16 bits each) from `ts_romctl`.
-- **Not tested:** `ts_romctl`'s `$C5` `$40-$5F` / `$60`, `$C7` bit 2 and the boot-mode gating. No boot program writes them yet (step 3); the compare bench gives the flags as inputs.
-- **Not run:** most of the impacted units (`node tests/run.mjs --all` selects about 150, hours). Run it once after the review's fixes. No Gowin build, so timing and size are not measured.
+- **Steps 1 to 4 are built** (2026-12-25; commits 8d983c8, 5aaecf2 and the next). **No review has run yet**, over either commit. Nothing is pushed or merged, nothing has run on the board.
+- **What there is:** the menu's C page (`fpga/boot/boot.asm`), the pages in SDRAM (`ts_mem`, `ts_romctl`, `ts_top`), the test cartridge `demos/cart-test.dck` (put into `CARTS` by `tools/fpga-card.mjs`), the note `fpga/CARTRIDGES.md`, decisions F-223 and F-224.
+- **Tests that passed:** `fpga-rom-carts` (menu and load, JS), `fpga-rom-cart` (HDL against the lab; 1x, 4x, 8x, planted fault, Flight Simulator), `fpga-rom-cartfive` and `fpga-rom-cartboot` (step-end tier: the other four cartridges, and C, 1, 0 typed in the board-form bench), and `fpga-boot`, `rom-classic`, `rom-tapes`, `rom-stock`, `rom-rel`, `rom-map`, `map2`, `map3`, `card`, `store-card`.
+- **Toolkit** is compared tick for tick up to the T80 core's known difference K1 at frame 134, then by its screen at frame 145.
+- **Release build** (5aaecf2): 16,180 logic, 34 block RAM, worst setup slack 1.087 ns, 0 violations.
+- **Not run:** the rest of what `node tests/run.mjs --all` selects (about 150 units, hours). The bench build script and the trace writer changed, so it reaches the machine and board units. Those last run at 8d983c8 and not since: `fpga-board-load`, `board-top`, `board-mem`, `stock-mem`, `gw-regs`, `buf-check`, `spd-core-4x`, `store-door`, `store-load`.
+- **Left:** the review and its fixes, one `--all` run after them, the merge, and the owner's check on the board (copy `CARTS` to the card, C, 1, 0).
 
 ## Task (as given to the builder)
 Cartridges loaded from the card and picked in the board menu, behaving as the lab does. Screen ROMs are not part of it.

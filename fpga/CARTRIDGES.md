@@ -12,9 +12,9 @@ In the FPGA:
 
 Outside the FPGA: nothing new. The board's own SDRAM and SD slot, run by the Z80.
 
-Memory: 128 KB of SDRAM bank 2 (pages 236-251). The command banks give up 16: at most 228 (LeapNext uses none of those). The boot program grows by about 950 bytes; 312 of its 8,192 are free.
+Memory: 128 KB of SDRAM bank 2 (pages 236-251). The command banks give up 16: at most 228 (LeapNext uses none of those). The boot program grows by about 975 bytes; 280 of its 8,192 are free.
 
-Timing: at 1x a cartridge page is read and written in the same ticks as the lab (compared tick for tick in simulation). Above 1x the results are the same and the CPU may wait for the SDRAM (F-181). Release build figures: see `fpga/HANDOFF_CART.md`.
+Timing: at 1x a cartridge page is read and written in the same ticks as the lab (compared tick for tick in simulation). Above 1x the results are the same and the CPU may wait for the SDRAM (F-181). Release build of 2026-12-25 (5aaecf2): 16,180 logic, 6,654 registers, 34 block RAM; worst setup slack 1.087 ns (in the SDRAM port), 0 setup and 0 hold violations.
 
 ## Demo and speed test
 
