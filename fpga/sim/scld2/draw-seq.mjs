@@ -54,6 +54,35 @@ export function drawSequence(seed, { modes = [1, 2, 3, 4, 5, 6], perMode = 90 } 
   return { seq: { items: b.items, cmds: b.cmds, windowsModel: m, view: { l: 0, t: 0 }, seed, version: 3 }, count };
 }
 
+// Pictures for FILL (those of tests/scld2-draw.mjs, brief 5.5) in a 256-colour mode (2, 4 or 6): the picture is laid straight into video memory (open dots colour 0, walls colour 7), then one FILL
+// from the brief's seed with rule B and the colour rule. stop: command 0 written that many clocks after command 12. The answer is read after it (the read waits for the end).
+export const FILL_PICTURES = {
+  blank: () => () => 0,
+  'snake of columns': (w, h) => (x, y) => (x & 1) === 0 || y === (x & 2 ? 0 : h - 1),
+  zigzag: (w, h) => (x, y) => {
+    const band = y >> 2, r = y & 3, q = x & 3;
+    if (r === 3) return band < (h >> 2) - 1 && x === (band & 1 ? 0 : w - 1);
+    return q === 0 || q === 2 || (q === 1 ? r === 2 : r === 0) || x === w - 1;
+  },
+  comb: (w, h) => (x, y) => (x & 1) === 0 || y === h - 1,
+  room: () => (x, y) => !(x % 40 === 20 && y > 40),            // a few walls (the lab test's stop picture)
+};
+const FILL_SEEDS = { blank: (w, h) => [w >> 1, h >> 1], zigzag: (w, h) => [w >> 1, (h >> 3) << 2] };
+export function pictureSequence(mode, name, { stop = 0, fill = true } = {}) {
+  const g = geom(mode), b = builder(), { W, R } = b, open = FILL_PICTURES[name](g.w, g.h), mem = new Uint8Array(524288);
+  for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) mem[y * g.lb + x] = open(x, y) ? 0 : 7;
+  b.selWin(0); b.setMode(mode); b.setSet(0);
+  b.winBytes(0, 6, [2, 5, 4]);
+  const [x, y] = (FILL_SEEDS[name] ?? (() => [0, 0]))(g.w, g.h);
+  b.params(0, [...two(x), ...two(y)]); b.params(15, [34]);
+  if (fill) {
+    b.command(12, {});
+    if (stop) { W(REG.command, 0, stop); }
+    R(REG.adata);
+  }
+  return { seq: { items: b.items, cmds: b.cmds, windowsModel: b.m, view: { l: 0, t: 0 }, seed: 1, version: 3 }, mem };
+}
+
 // FILL (G3): scenes of boxes, lines and letters in every mode, then fills from random seeds with every option, on either picture, with cells covered by open windows; the answer is read (it waits).
 export function fillSequence(seed, { modes = [1, 2, 3, 4, 5, 6], scenes = 3, fills = 4, big = [1, 2, 3, 4] } = {}) {
   const r = prng(seed ^ 0xF111), b = builder(), { W, R, m } = b, count = new Map();

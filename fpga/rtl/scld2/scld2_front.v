@@ -14,7 +14,6 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   output start, output reg go, output reg [4:0] cmd, output [2:0] mode_o, output drawn_o, output set_o, output reg romset, output reg [2:0] eng_win,
   output [7:0] view_left, output [7:0] view_top,
   output reg stopq,        // G3: command 0, or a mode write that waits, has come while a program runs (FILL ends at the next cell)
-  output filling,          // G3: FILL runs ($46 writes wait, outside)
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, input [3:0] w_widx, output [7:0] w_q, input w_we, input [7:0] w_wd,   // w_widx: the write index
   input ans_clr, input ans_we,
   input ans_bwe, input [3:0] ans_bidx, input [7:0] ans_bd,    // one answer byte a clock
@@ -40,7 +39,6 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   assign set_o = cur;                                       // R1: the register set in use ($5D, scld2_motion)
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
-  assign filling = run & (cmd == 5'd12);
   always @(posedge clk) if (rst | go) stopq <= 1'b0; else if (run & cpu_req & cpu_we & ((cpu_reg == 6'h01) | ((cpu_reg == 6'h12) & (cpu_wdata == 8'd0)))) stopq <= 1'b1;
   assign mode_o = mode; assign drawn_o = drawn; assign view_left = vl; assign view_top = vt;
 

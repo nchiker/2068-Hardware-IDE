@@ -24,15 +24,14 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "
   // debug
   output busy, output run, output start, output [9:0] slot_v,
   // R2: question $83, answered by scld2_spr (scld2_front)
-  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d,
-  output filling                                        // G3: FILL runs
+  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d
 );
   wire go, romset, clr_pace, stopq;
   wire [4:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
   wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx, w_widx; wire [7:0] w_q, w_wd; wire w_we;
   wire ans_clr, ans_we; wire ans_bwe, st_full, st_refused, st_act; wire [3:0] ans_bidx; wire [7:0] ans_bd;
   scld2_front #(.VALID(VALID)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),
-    .bank_in(bank_in), .flip_pending(flip_pending), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .set_o(set_o), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt), .stopq(stopq), .filling(filling),
+    .bank_in(bank_in), .flip_pending(flip_pending), .start(start), .go(go), .cmd(cmd), .mode_o(mode), .drawn_o(drawn), .set_o(set_o), .romset(romset), .eng_win(eng_win), .view_left(vl), .view_top(vt), .stopq(stopq),
     .p_idx(p_idx), .p_q(p_q), .w_idx(w_idx), .w_widx(w_widx), .w_q(w_q), .w_we(w_we), .w_wd(w_wd), .ans_clr(ans_clr), .ans_we(ans_we), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .st_full(st_full), .st_refused(st_refused), .st_act(st_act), .busy(busy), .run(run), .clr_pace(clr_pace),
     .r_hold(r_hold), .mode_wr(mode_wr), .cpu_hit(cpu_hit),
     .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),

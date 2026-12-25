@@ -1,6 +1,7 @@
 // Ours (engine core measurement, fpga/ENGINE_BRIEF.md sections 5 and 6), MIT. The Verilator bench: a CPU model that replays a sequence file (made by engine-ref.mjs from core/scld2.js) with the replay rule of
 // 6.1, memory models A (zero wait), B (random stalls) and C (a job holds the port 4 clocks), the record RAM (8,192 x 18), the covered map and its recompute (from the front's own window array), and the checks.
-//   Vbench SEQ.TXT MEM.BIN [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats]
+//   Vbench SEQ.TXT MEM.BIN [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats] [--free] [--dumpall] [--hang CLOCKS]
+// --free: nothing is compared with the reference (a sequence that stops a FILL at a clock of the test's own choosing); each read prints `READ reg value`. --dumpall: the state is dumped at the end too.
 // The first difference is printed (FAIL kind ... cmd=K access=I item=J) and the whole state is dumped; the exit code is 1. A clean run prints `RESULT fails=0 late=...` and, with --stats, the throughput rows.
 #include <cstdio>
 #include <cstdlib>
@@ -72,13 +73,16 @@ static uint32_t rnd() { rng_s ^= rng_s << 13; rng_s ^= rng_s >> 7; rng_s ^= rng_
 
 int main(int argc, char** argv) {
   if (argc < 3) { fprintf(stderr, "usage: Vbench SEQ MEM [--model A|B|C] [--seed N] [--lose-write] [--dump FILE] [--stats]\n"); return 2; }
-  char model = 'A'; const char* dumpFile = "dump.bin"; bool stats = false, loseWrite = false, cmdsOut = false; bool lost = false;
+  char model = 'A'; const char* dumpFile = "dump.bin"; bool stats = false, loseWrite = false, cmdsOut = false; bool lost = false; bool freeRun = false, dumpAll = false; uint64_t hang = 20000000;
   for (int i = 3; i < argc; i++) {
     if (!strcmp(argv[i], "--model") && i + 1 < argc) model = argv[++i][0];
     else if (!strcmp(argv[i], "--seed") && i + 1 < argc) rng_s = strtoull(argv[++i], 0, 10) * 2654435761ull + 88172645463325252ull;
     else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dumpFile = argv[++i];
     else if (!strcmp(argv[i], "--stats")) stats = true;
     else if (!strcmp(argv[i], "--cmds")) cmdsOut = true;
+    else if (!strcmp(argv[i], "--free")) freeRun = true;
+    else if (!strcmp(argv[i], "--dumpall")) dumpAll = true;
+    else if (!strcmp(argv[i], "--hang") && i + 1 < argc) hang = strtoull(argv[++i], 0, 10);
     else if (!strcmp(argv[i], "--lose-write")) loseWrite = true;
   }
   // the sequence
@@ -95,7 +99,7 @@ int main(int argc, char** argv) {
   top->clk = 0; top->rst = 1; top->cpu_req = 0; top->cpu_we = 0; top->cpu_reg = 0; top->cpu_wdata = 0; top->bank_in = 0; top->m_ack = 0; top->m_rvalid = 0; top->m_rdata = 0; top->r_q = 0; top->c_q = 0; top->any_cov = 0;
   top->eval();
 
-  const uint64_t START = 400, HANG = 20000000;
+  const uint64_t START = 400, HANG = hang;
   size_t ai = 0; bool active = false; uint64_t present = 0, prevPerf = START;
   int fails = 0, cmdIndex = -1; int mode = 0, drawn = 0;
   // memory port model
@@ -165,7 +169,7 @@ int main(int argc, char** argv) {
     if (cur.on) {
       if (!cur.pdone && now > cur.c0 && !top->dbg_busy) {
         cur.Prtl = now - cur.c0; cur.pdone = true;
-        if (cur.cls == 'c' && cur.rdone && !cur.late && cur.Prtl != (uint64_t)std::max(cur.P, 1)) { fail("P", "busy ended at " + std::to_string(cur.Prtl) + " clocks, expected " + std::to_string(std::max(cur.P, 1)), cmdIndex, 0); goto done; }
+        if (!freeRun && cur.cls == 'c' && cur.rdone && !cur.late && cur.Prtl != (uint64_t)std::max(cur.P, 1)) { fail("P", "busy ended at " + std::to_string(cur.Prtl) + " clocks, expected " + std::to_string(std::max(cur.P, 1)), cmdIndex, 0); goto done; }
       }
       if (!cur.rdone && cur.cls == 'c' && now == cur.c0 + 1 && !top->dbg_run) { fail("run", "run is not high the clock after the command write", cmdIndex, 0); break; }
       if (!cur.rdone && cur.cls == 'c' && now > cur.c0 + 1 && !top->dbg_run) {
@@ -175,10 +179,10 @@ int main(int argc, char** argv) {
         if (late) { cur.late = true; lateBy["cmd" + std::to_string(cur.cmd)]++; }
         state_hashes(cur.mode, hv);
         const Access& ca = acc[cur.i];
-        if (ca.kline >= 0) { const auto& e = khash[ca.kline]; for (size_t j = 0; j < e.size() && j < hv.size(); j++) if (e[j] != hv[j]) {
+        if (!freeRun && ca.kline >= 0) { const auto& e = khash[ca.kline]; for (size_t j = 0; j < e.size() && j < hv.size(); j++) if (e[j] != hv[j]) {
           std::string d = describe(cur.mode, j); const char* kind = d.rfind("picture", 0) == 0 ? "picture" : d.rfind("records", 0) == 0 ? "record" : d.rfind("window", 0) == 0 ? "window" : "memory";
           fail(kind, d, cmdIndex, (int)j); goto done; } }
-        if (cur.cmd != 12 && (int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
+        if (!freeRun && cur.cmd != 12 && (int)top->dbg_tally != cur.tally) { fail("tally", "tally " + std::to_string(top->dbg_tally) + " expected " + std::to_string(cur.tally), cmdIndex, 0); goto done; }
         if (cmdsOut) printf("CMD %d cmd=%d mode=%d P=%d R=%llu tally=%d late=%d first=%lld\n", cmdIndex, cur.cmd, cur.mode, cur.P, (unsigned long long)cur.R, cur.tally, (int)late, cur.first);
         if (cur.tally > 0) { St& s = st[cur.cmd * 10 + cur.mode]; s.n++; s.clocks += cur.R; s.slots += cur.tally; s.ports += cur.ports; if (late) s.late++;
         if ((double)cur.R / cur.tally > s.maxratio) s.maxratio = (double)cur.R / cur.tally; }
@@ -202,12 +206,13 @@ int main(int argc, char** argv) {
       const bool stopX = stopRun && presRun, modeX = a.op == 'W' && a.reg == 0x41 && presRun, driftX = (drift != 0 && !jsIdle) || fillX;
       const bool excuse = lateX || stopX || modeX || driftX || stRead;
       const char* why = stRead ? "status wait (D14)" : driftX ? "drift" : modeX ? "mode during run" : stopX ? "stop during run" : "late";
-      if (hold != (uint64_t)a.hold) {
+      if (freeRun) { if (a.op == 'R') printf("READ %x %d\n", a.reg, rv); }
+      else if (hold != (uint64_t)a.hold) {
         if (!excuse) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, the reference " + std::to_string(a.hold), cmdIndex, 0); break; }
         if (!driftX && (long long)hold < a.hold) { fail("hold", "reg " + std::to_string(a.reg) + " held " + std::to_string(hold) + " clocks, shorter than the reference's " + std::to_string(a.hold) + " (" + why + ")", cmdIndex, 0); break; }
         lateBy[std::string("hold (") + why + ")"]++; drift += (long long)hold - a.hold;
       }
-      if (a.op == 'R') {
+      if (!freeRun && a.op == 'R') {
         int exp = a.val, got = rv;
         // F-131: a held $52 read after a refused or full command 3 (the reference's refused bit set: tally 0, nothing drawn) is released only after the run ends, so busy reads exactly as the reference's (clear).
         // (The review asked for "no lateX"; a refusal's P is 0, so lateX is always true there and would mask it. Late draws keep the busy excuse.)
@@ -257,6 +262,7 @@ int main(int argc, char** argv) {
     if (fails) break;
   }
 done:
+  if (!fails && dumpAll) dump(dumpFile);
   if (!fails && stats) {
     for (auto& kv : st) printf("STAT cmd=%d mode=%d n=%ld late=%ld clocks_per_slot=%.3f max=%.3f ports=%.0f slots=%.0f\n", kv.first / 10, kv.first % 10, kv.second.n, kv.second.late, kv.second.clocks / std::max(1.0, kv.second.slots), kv.second.maxratio, kv.second.ports, kv.second.slots);
   }

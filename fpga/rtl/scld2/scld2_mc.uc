@@ -1840,16 +1840,25 @@ fwa1:  MOV TA, IMM 14
        MOV TA, F.SHL8(TA)                   # $E0000 half-bytes: video $70000
        ADD WP, TA ; RET
 .end
-# row FV was marked: the range of this sweep grows to it, and it is in the next sweep's range
+# row FV (FY - 1 or FY + 1) was marked: it waits. This sweep grows to it. Only a row BEHIND the sweep (the one before FY in its direction) is left for the next sweep, which covers NMIN to NMAX;
+# a row ahead is spread in this one
 .routine r_fmark
-fmark: CMP FV, NMIN
+fmark: CMP FV, TOPR
+       MOVC.N TOPR, FV
+       CMP BOTR, FV
+       MOVC.N BOTR, FV
+       NOP ; RSET FV
+       BT FL1, fmdn                         # FL1 = FDN
+       CMP FY, FV                           # going up: behind is below
+       BF N, fmret
+       JMP fmnx
+fmdn:  CMP FV, FY                           # going down: behind is above
+       BF N, fmret
+fmnx:  CMP FV, NMIN
        MOVC.N NMIN, FV
        CMP NMAX, FV
        MOVC.N NMAX, FV
-       CMP FV, TOPR
-       MOVC.N TOPR, FV
-       CMP BOTR, FV
-       MOVC.N BOTR, FV ; RET
+fmret: NOP ; RET
 .end
 
 # ==== page 3 (words 1,536 to 2,047): the drawing commands of version 3 ===========================================================================================================
@@ -2270,6 +2279,7 @@ fp2a:  MOV POFF, F.SHL8(POFF)
        MOV FV, FY
        CALL fwa
        CALL flook
+       NOP ; RSET FY                        # the seed's row waits
        CALL fwa
        MOV TA, NMIN>>3
        MOV TA, F.SHR2(TA)
@@ -2289,8 +2299,12 @@ fsw:   MOV FY, TOPR
        BT FDN, frow
        MOV FY, BOTR
 frow:  BT STOPQ, fstop
+       NOP ; RGET FY                        # only a waiting row is spread (F-195): the others cost no memory access
+       NOP ; LDFL FE, ROW
+       BF FE, fskip ;@PLANT FILLNOBITS: NOP
+       NOP ; RCLR FY
        CALL fspread
-       BF FDN, fup
+fskip: BF FDN, fup
        ADD FY, IMM 1
        CMP BOTR, FY
        BT NN, frow
@@ -2415,26 +2429,9 @@ fans:  NOP ; ANSB TA, 0
 
 # ==== page 4 (words 2,048 to 2,559) =============================================================================================================================================
 .org 2048
-# spread row FY: nothing unless a word of it holds a reached dot not yet spread
+# spread row FY, a waiting row: it holds a reached dot not yet spread (its waiting bit is set only then, and only its own spread takes the dot away)
 .routine r_fspread
-fspread: MOV FV, FY
-       CALL fwa
-       NOP ; FDIR 0
-fps:   MOV TA, WP
-       ADD TA, POFF
-       RD TA
-       RD WP
-       NOP ; GROW
-       NOP ; LDFL FNZ, NZ
-       BT FNZ, fpf
-       ADD WP, IMM 8
-       MOV TA, IMM 63
-       BF COLS64, fpm
-       MOV TA, IMM 127
-fpm:   AND TA, WP
-       BF Z, fps
-       NOP ; RET
-fpf:   MOV FV, FY                           # the rows above and below are looked at before a dot goes to them
+fspread: MOV FV, FY                         # the rows above and below are looked at before a dot goes to them
        SUB FV, IMM 1
        BT N, fhi
        CMP FV, LMIN
@@ -2462,12 +2459,13 @@ fwd:   MOV TA, WP
        RD TA
        RD WP
        NOP ; GROW
+       NOP ; LDFL FNZ, NZ
+       BF FNZ, fwc                          # nothing grew: both maps' words stay as they are
        NOP ; WSEL 1
        WRL WP
        NOP ; WSEL 2
        WRL TA
-       NOP ; CARRY
-       NOP ; LDFL FNZ, NZ
+fwc:   NOP ; CARRY
        BF FNZ, fwnext
        BT FR2L, fer
        NOP ; LDFL FE, EDGEL
@@ -2496,7 +2494,7 @@ fu2:   MOV NR, UM
 fdn1:  MOV TA, FY
        ADD TA, IMM 1
        CMP TA, CONST HEIGHT
-       BT NN, fwnext
+       BT NN, fwnext ;@PLANT FILLLONG: NOP
        MOV UM, WP
        ADD UM, IMM 64
        BF COLS64, fd2
@@ -2520,7 +2518,7 @@ fwm:   BT FR2L, fback
        AND TA, WP
        BF Z, fwd
        SUB WP, IMM 8
-       BF FAGAIN, fsret
+       BF FAGAIN, fsret ;@PLANT FILLONEWAY: JMP fsret
        MOV TA, IMM -1
        NOP ; LDFL FR2L
        MOV TA, IMM 0
@@ -2542,7 +2540,8 @@ fsret: NOP ; RET
 
 # look at row FV (WP = its W row): for each cell, its 8 dots' "may be filled" bits into W, four cells a word, and a word of zeros into P; a covered cell is a wall. r14: the picture, r15: 0
 .routine r_flook
-flook: MOV UM, F.ROWHA(FV)
+flook: NOP ; RCLR FV                        # the row's waiting bit holds anything until now
+       MOV UM, F.ROWHA(FV)
        ADD UM, HB
        MOV CELL, F.CROW(FV)
        ADD CELL, CB

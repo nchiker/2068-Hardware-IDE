@@ -73,8 +73,14 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
     .m_rvalid(m_rvalid), .m_rdata(m_rdata), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc), .r_q(r_q),
     .m_be(d_be), .m_wdata(d_wdata), .wslots(wslots), .rf_needed(rf_needed), .over(over), .bright(bright), .cv_q(cv), .dirty_q(dirty), .rec_eq(rec_eq), .r_re(r_re), .r_we(r_we), .r_d(r_d),
     .sw1_o(sw1), .sw0_o(sw0), .rec_o(rec), .oldp_o(oldp), .keepb_o(keepb), .keepf_o(keepf));
+  wire [3:0] wbe;
+`ifdef PLANT_FILLHALF
+  assign m_be = wbe & {4{~(stopq & (cmd == 5'd12) & (wsel == 2'd0))}};   // planted fault (bench only): a stop leaves the cell in work half painted (wsel 0: paint's writes)
+`else
+  assign m_be = wbe;
+`endif
   scld2_mc_word u_word (.clk(clk), .act(act), .k(k), .mcmpl(mcmpl), .c256(c256), .m_rvalid(m_rvalid), .p_q(p_q), .ra(ra), .rbv16(rbv), .sw1(sw1), .rec(rec), .oldp(oldp), .d_be(d_be), .d_wdata(d_wdata),
-    .m_be(m_be), .m_wdata(m_wdata), .fl7(fl[7]), .hold(stall), .wsel(wsel), .fword(fword), .cmpsel(cmpsel), .finv(finv), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit));
+    .m_be(wbe), .m_wdata(m_wdata), .fl7(fl[7]), .hold(stall), .wsel(wsel), .fword(fword), .cmpsel(cmpsel), .finv(finv), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit));
   scld2_mc_fill u_fill (.clk(clk), .go(go), .fop(fop), .k(k), .ra(ra), .wait_(outst), .sw0(sw0), .sw1(sw1), .stall(fstall), .wsel(wsel), .fword(fword), .cmpsel(cmpsel), .finv(finv), .flags(fflags));
   scld2_pace u_pace (.clk(clk), .rst(rst), .start(start), .clr(clr_pace), .run(run_r), .v(slot_r), .busy(busy));
 endmodule

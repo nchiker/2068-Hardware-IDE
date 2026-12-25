@@ -3,7 +3,7 @@
 //   node fpga/ucasm.mjs [--src fpga/rtl/scld2/scld2_mc.uc] [--out out/fpga/engine2] [--random SEED]
 // A word is 36 bits: seq 35:33, cond 32:29, op 28:26, d 25:22, rb 21:18, bm 17:15, act 14:10, K 9:0 (brief 4.1; the tables below are that section's).
 // F-87 (M3a), F-121 (M4-2), G1 (drawing commands): the ROM is 2,560 words (G3, F-202; array A 0-1,023, array B 1,024-2,559). JMP and CALL take {cond[1:0], K[9:0]}; JMPD stays inside 0-1,023
-// (its table is at a multiple of 32: the command number is 5 bits); BT and BF go to {their own page (0 to 3), K[8:0]}. IDLE stays word 1,023. Two hex files: ucode.hex (0-1,023) and ucode_b.hex (1,024-2,047).
+// (its table is at a multiple of 32: the command number is 5 bits); BT and BF go to {their own page (0 to 4), K[8:0]}. IDLE stays word 1,023. Two hex files: ucode.hex (0-1,023) and ucode_b.hex (1,024-2,559).
 export const ROM_WORDS = 2560, ROM_A = 1024, IDLE = ROM_A - 1, PAGE = 512;
 //
 // Source: one microinstruction a line, `label: OP d, B ; ACT [reg[, n]] ; SEQ [cond,] target`. Fields after the first may come in any order; a field is an op, an act or a seq by its first word.
@@ -20,7 +20,7 @@ export const NAMES = {
   seq: { NEXT: 0, JMP: 1, BT: 2, BF: 3, CALL: 4, RET: 5, JMPD: 6, DONE: 7 },
   op: { NOP: 0, MOV: 1, ADD: 2, SUB: 3, CMP: 4, AND: 5, OR: 6, MOVC: 7 },
   bm: { RF: 0, IMM: 1, BYTE: 2, CONST: 3, SHL_C: 4, SHR3: 5, SHL3: 6, FUNC: 7 },
-  act: { NONE: 0, RD: 1, RD1: 2, RDS: 3, RDS1: 4, WRF: 5, WRC: 6, WRP: 7, WRX: 8, RRD: 9, RWRF: 10, RWRR: 11, COVQ: 12, LDCNT: 13, LDFM: 14, LDLM: 15, LDR: 16, LDFCOL: 17, LDREC: 18, LDPFL: 19, SLOT: 20, LDFL: 21, DECN: 22, WWR: 23, ANSW: 24, ANSCLR: 25, LDPAT: 26, LDLC: 27, LDPATR: 26, LDPATO: 26, LDPATP: 26, LDPATB: 26, GROW: 29, CARRY: 29, MCLR: 29, MACCZ: 29, FDIR: 29, FSET: 29, WSEL: 29, GSEED: 29, MACC: 29, LDLCR: 27, LDRECP: 18, WRL: 28, ANSB: 29, GWB: 30, STAT: 31 },
+  act: { NONE: 0, RD: 1, RD1: 2, RDS: 3, RDS1: 4, WRF: 5, WRC: 6, WRP: 7, WRX: 8, RRD: 9, RWRF: 10, RWRR: 11, COVQ: 12, LDCNT: 13, LDFM: 14, LDLM: 15, LDR: 16, LDFCOL: 17, LDREC: 18, LDPFL: 19, SLOT: 20, LDFL: 21, DECN: 22, WWR: 23, ANSW: 24, ANSCLR: 25, LDPAT: 26, LDLC: 27, LDPATR: 26, LDPATO: 26, LDPATP: 26, LDPATB: 26, GROW: 29, CARRY: 29, MCLR: 29, MACCZ: 29, FDIR: 29, FSET: 29, WSEL: 29, GSEED: 29, MACC: 29, RGET: 29, RSET: 29, RCLR: 29, LDLCR: 27, LDRECP: 18, WRL: 28, ANSB: 29, GWB: 30, STAT: 31 },
   cond: { Z: 0, NZ: 1, N: 2, NN: 3, LE: 4, GT: 5, LAST: 6, CZ: 7, COV: 8, LOOK: 9, C256: 10, CV: 11, DIRTY: 12, WIN0: 13, BASIC: 14, SMALL: 15, FL0: 16, FL1: 17, FL2: 18, FL3: 19, FL4: 20, FL5: 21, FL6: 22, FL7: 23, DRAWN: 24, TALL: 25, COLS64: 26, KEEPB: 27, KEEPF: 28, KEYHIT: 29, ROWDONE: 30, STOPQ: 30, WINLO: 31 },
   konst: { WIDTH: 0, HEIGHT: 1, COLS: 2, ROWS: 3, PIC1: 4, LB2: 5, VL8: 6, VT8: 7 },
   func: { ROWHA: 0, CROW: 1, SHR2: 2, SHL8: 3, SHADE: 4, EDGE: 5, EDGED: 6, MASKL: 7, MASKR: 15 },
@@ -29,7 +29,7 @@ const MEM_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 28]);     // the memory acts; 
 const NO_DONE_ACTS = new Set([9, 10, 11, 22, 12, 26, 27, 29, 30, 31]);   // M4-4: the word unit's one-clock acts (LDPAT LDLC ANSB GWB STAT) would repeat while DONE stalls on OUTST   // RRD RWRF RWRR DECN COVQ: not gated by completion, they would repeat while DONE stalls on OUTST (F-87)
 const ADDR_ACTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 28]);   // acts whose address is RF[d]
 const COND_COV = 8;
-const FL_SRC = { EQ: 0, EDGEL: 1, EDGER: 2, NZ: 3, FRESH: 4, ANY: 5, ALL: 6 };      // LDFL's sources other than N (d bit 3, K[2:0])
+const FL_SRC = { EQ: 0, EDGEL: 1, EDGER: 2, NZ: 3, FRESH: 4, ANY: 5, ALL: 6, ROW: 7 };      // LDFL's sources other than N (d bit 3, K[2:0])
 const ANS_SRC = { ROWB: 2, INK: 3, PAPER: 4, FLAGS: 5, PIXEL: 6, NEQ: 7, STOPPED: 8 };   // ANSB sources by name (0 and 1: a register's low and high byte)
 const fail = (rule, msg) => { throw new Error(rule + ': ' + msg); };
 
@@ -107,10 +107,10 @@ function parseUI(text, env) {
         if (a.length !== 1) fail('FORMAT', 'LDFL takes a flag'); const n = env.flag.has(a[0]) ? env.flag.get(a[0]) : (/^FL(\d)$/i.test(a[0]) ? Number(a[0].slice(2)) : parseNumber(a[0], env)); if (n === null || n < 0 || n > 7) fail('FORMAT', `bad flag '${a[0]}'`); if (eq && n === 7) fail('FORMAT', 'LDFL 7, EQ is CNTOFF'); setD(n | eq, 'LDFL'); }
       else if (head === 'WWR') { if (a.length !== 2) fail('FORMAT', 'WWR takes reg, window byte index'); setD(regOf(a[0], env, 'WWR'), 'WWR'); const n = parseNumber(a[1], env); if (n === null || n < 0 || n > 15) fail('FORMAT', 'bad window byte index'); f.rb = n; info.wwrRb = true; }
       // G3 (FILL): operations of scld2_mc_fill (ANSB with K[8]) and LDPAT's other sources
-      else if (['GROW', 'CARRY', 'MCLR', 'MACCZ', 'FDIR', 'FSET', 'WSEL', 'GSEED', 'MACC'].includes(head)) {
-        const takes = { FDIR: 'n', FSET: 'n', WSEL: 'n', GSEED: 'r', MACC: 'r' }[head] ?? '';
+      else if (['GROW', 'CARRY', 'MCLR', 'MACCZ', 'FDIR', 'FSET', 'WSEL', 'GSEED', 'MACC', 'RGET', 'RSET', 'RCLR'].includes(head)) {
+        const takes = { FDIR: 'n', FSET: 'n', WSEL: 'n', GSEED: 'r', MACC: 'r', RGET: 'r', RSET: 'r', RCLR: 'r' }[head] ?? '';
         if (a.length !== takes.length) fail('FORMAT', `${head} takes ${takes === 'n' ? 'one number' : takes === 'r' ? 'one register' : 'no operands'}`);
-        const code = { GROW: 0, FDIR: 1, CARRY: 2, GSEED: 3, MCLR: 4, MACC: 5, MACCZ: 5 | 16, FSET: 6, WSEL: 7 }[head]; let arg = 0;
+        const code = { GROW: 0, FDIR: 1, CARRY: 2, GSEED: 3, MCLR: 4, MACC: 5, MACCZ: 5 | 16, FSET: 6, WSEL: 7, RGET: 8, RSET: 9, RCLR: 10 }[head]; let arg = 0;
         if (takes === 'r') setD(regOf(a[0], env, head), head);
         if (takes === 'n') { const n = parseNumber(a[0], env); if (n === null || n < 0 || n > 3) fail('FORMAT', `bad ${head} operand '${a[0]}'`); arg = n << 4; }
         f.K = 256 | code | arg; info.actK = true; info.needNop = true;
