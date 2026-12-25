@@ -78,5 +78,8 @@ MAIN:   ld a,(CAUSES)
         jr MAIN
 
         include "co.inc"
+    IFDEF PLANT_NOFLUSH
+        db 0                ; layout: without the flush CMDSEC lands on $xxFD, and a call to it makes the DD/FD byte pair the build refuses
+    ENDIF
         include "card-steps.inc"
 STORE_END:

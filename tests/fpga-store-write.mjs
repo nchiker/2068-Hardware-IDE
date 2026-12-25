@@ -62,7 +62,7 @@ function machine(img, cardOptions = {}) {
     return Buffer.from(out);
   };
   const erase = (n, h = 0) => { io.write(4, h); name(n); return command(6); };
-  return { card, bench, io, log, status, wait, command, open, size, writeBytes, read, erase };
+  return { card, bench, io, log, status, wait, command, name, open, size, writeBytes, read, erase };
 }
 const OPENR = 1, OPENW = 2, OPENA = 3, CLOSE = 4, FLUSH = 5, DIRC = 7, INFO = 8, ABORT = 9, DISCARD = 11;
 
@@ -227,20 +227,104 @@ for (const [kind, fat16, kb] of [['fat32', false, 34000], ['fat16', true, 10240]
   // the same with DISCARD, and a file that does fit then
   if (m.open('FULL.BIN', OPENW) || m.writeBytes(data(40000, 3)) !== 4 || m.command(DISCARD)) fail(kind + ' full: discard');
   const fits = data(1000, 4); if (m.open('FITS.BIN', OPENW) || m.writeBytes(fits) || m.command(CLOSE)) fail(kind + ' full: a file that fits'); want['FITS.BIN'] = fits;
-  // the folder cannot grow on a card with nothing left
   check(kind + ' full card', img, m.log, want);
 }
+// the folder cannot grow on a card with nothing left (16 entries to its one cluster)
+{ const img = base('fulldir', {}), want = { ...KEEP };
+  for (let i = 0; i < 12; i++) { put(img, 'S' + i, data(1, i)); want['S' + i] = data(1, i); }
+  put(img, 'BIG.BIN', Buffer.alloc(freeOf(img), 7)); want['BIG.BIN'] = readFileSync(DIR + 'tmp');
+  const m = machine(img); if (m.open('MORE', OPENW)) fail('full folder: open');
+  const e = m.command(CLOSE); if (e !== 4) fail('full folder: CLOSE says ' + e + ', 4 wanted');
+  check('full folder', img, m.log, want); }
+
+// ---------------------------------------------------------------- a full card says so soon, not after seconds (code review 5): 66,920 clusters. A visit is the measure; LeapNext gives up at 180 frames
+for (const [label, known, limit] of [['count not known', false, 2400], ['the card says 0 free', true, 150]]) {
+  const img = base('fulltime', {}), want = { ...KEEP };
+  put(img, 'BIG.BIN', Buffer.alloc(freeOf(img), 7)); want['BIG.BIN'] = readFileSync(DIR + 'tmp');
+  if (!known) { const raw = readFileSync(img); raw.fill(0xFF, 512 + 0x1E8, 512 + 0x1EC); raw.writeUInt32LE(2, 512 + 0x1EC); writeFileSync(img, raw); }      // FSInfo: free count unknown, search from the start
+  const m = machine(img); if (m.open('FULL.BIN', OPENW)) fail(label + ': open');
+  const visits = () => m.bench.visits, before = visits();
+  if (m.writeBytes(data(600, 3)) !== 4) fail(label + ': not error 4');
+  const first = visits() - before; if (first > limit) fail('full card, ' + label + ': ' + first + ' visits, ' + limit + ' allowed');
+  m.command(DISCARD);
+  if (m.open('FULL.BIN', OPENW)) fail(label + ': open again'); const again = visits(); if (m.writeBytes(data(600, 3)) !== 4) fail(label + ': not error 4 again');
+  if (visits() - again > 150) fail('full card, ' + label + ', again: ' + (visits() - again) + ' visits');
+  console.log('full card, ' + label + ': ' + first + ' visits, then ' + (visits() - again));
+}
+
+// ---------------------------------------------------------------- the FAT copies differ (a command stopped between the two writes): copy 1 goes over copy 2 (F-218), unless it holds an entry no FAT can hold
+for (const [label, copy, good] of [['copy 2 behind', 1, true], ['copy 1 impossible', 0, false]]) {
+  const img = base('differ' + copy, {}), raw = readFileSync(img), rsv = raw.readUInt16LE(14), fatsz = raw.readUInt32LE(36);
+  raw.writeUInt32LE(1, (rsv + copy * fatsz) * 512 + 100 * 4); writeFileSync(img, raw);       // the entry of cluster 100: 1 is nothing a FAT holds
+  const m = machine(img);
+  let code = m.open('A', OPENW); if (!code) code = m.writeBytes(data(600, 1)) || m.command(CLOSE);
+  if (good) { if (code) fail(label + ': error ' + code); check(label, img, m.log, { ...KEEP, A: data(600, 1) }); }
+  else {
+    if (code !== 5) fail(label + ': error ' + code + ', 5 wanted');
+    if (!(m.status() & 16)) fail(label + ': READ-ONLY is not set');
+    if (m.log.length) fail(label + ': ' + m.log.length + ' sectors written');
+  }
+}
+
+// ---------------------------------------------------------------- a program that stops looking in the middle of a command and then NEW (code review 3): after every look; a save then works and no file is torn
+for (const [kind, fat16] of [['fat32', false], ['fat16', true]]) for (const what of ['erase', 'close']) {
+  const img = base('new' + kind + what, { fat16 }), big = data(20000, 60), fresh = data(9000, 61), after = data(1500, 62);
+  put(img, 'GONE.BIN', big);
+  let stops = 0, refused = 0;
+  for (let k = 0, running = true; running && k < 400; k++) {
+    const m = machine(img);
+    if (what === 'erase') { m.io.write(4, 0); m.name('GONE.BIN'); m.io.write(2, 6); }
+    else { if (m.open('NEW.BIN', OPENW) || m.writeBytes(fresh)) fail(kind + ' NEW in ' + what + ': write'); m.io.write(2, CLOSE); }
+    for (let i = 0; i < k && running; i++) running = !!(m.status() & 1);
+    const left = snapshot(img, m.log, DIR + 'left.img'), m2 = machine(left);      // NEW: the program's state is gone, the card is as it was left
+    let e = m2.open('AFTER.BIN', OPENW); if (!e) e = m2.writeBytes(after) || m2.command(CLOSE);
+    if (e) { refused++; continue; }
+    const s = snapshot(left, m2.log, DIR + 'snap.img'), f = fsck(s), { got, error } = files(s);
+    if (f.status > 1 || /differ|cross|invalid|Bad |shar|Duplicate/i.test(f.out)) fail(kind + ' NEW after look ' + k + ' in ' + what + ': fsck: ' + f.out.trim().split('\n').slice(1, 8).join(' | '));
+    if (error) { fail(error); continue; }
+    if (!got['AFTER.BIN']?.equals(after) || !got['STAY.BIN']?.equals(KEEP['STAY.BIN'])) fail(kind + ' NEW after look ' + k + ' in ' + what + ': AFTER or STAY is wrong');
+    if (got['GONE.BIN'] ? !got['GONE.BIN'].equals(big) : what !== 'erase') fail(kind + ' NEW after look ' + k + ' in ' + what + ': GONE is torn or missing');
+    if (got['NEW.BIN'] && !got['NEW.BIN'].equals(fresh)) fail(kind + ' NEW after look ' + k + ' in ' + what + ': NEW is torn');
+    stops++;
+  }
+  if (refused) fail(kind + ' NEW in ' + what + ': saving was refused after ' + refused + ' stopping places');
+  console.log(kind + ' ' + what + ' then NEW: ' + stops + ' stopping places');
+}
+
+// ---------------------------------------------------------------- while CLOSE runs (code review 6): OPEN already reads 0, and a name written for another handle stays
+{ const img = base('during', {}), m = machine(img);
+  if (m.open('W.BIN', OPENW, 0) || m.writeBytes(data(700, 70))) fail('during CLOSE: write');
+  m.io.write(2, CLOSE);
+  const st = m.status(); if (!(st & 1) || (st & 32)) fail('during CLOSE: status ' + st + ', BUSY and not OPEN wanted');
+  m.io.write(4, 1); m.name('STAY.BIN'); m.wait('during CLOSE');
+  if (m.command(OPENR)) fail('during CLOSE: the name was lost'); else if (!m.read(100).equals(KEEP['STAY.BIN'].subarray(0, 100))) fail('during CLOSE: the file read is wrong');
+  check('during CLOSE', img, m.log, { ...KEEP, 'W.BIN': data(700, 70) }); }
+
+// ---------------------------------------------------------------- CLOSE with a full buffer still in it (count bit 8): the driver is busy refilling a reader on handle 1 when the writer's 256th byte and CLOSE come
+{ const img = base('pending', {}), m = machine(img), a = data(256, 73);
+  if (m.open('W.BIN', OPENW, 0) || m.open('STAY.BIN', OPENR, 1)) fail('pending: open');
+  m.read(255); m.io.read(7);                                    // the reader's 256th byte: a refill starts
+  m.io.write(4, 0); for (const b of a) m.io.write(7, b);
+  if (m.bench.handles[0].count !== 256) fail('pending: the case tries nothing, ' + m.bench.handles[0].count + ' bytes in the buffer at CLOSE');
+  if (m.command(CLOSE)) fail('pending: CLOSE');
+  check('pending', img, m.log, { ...KEEP, 'W.BIN': a }); }
+
+// ---------------------------------------------------------------- a damaged file that is only read does not end a write (code review 7)
+{ const img = base('badchain', {}); put(img, 'BAD.BIN', data(3000, 71));
+  const first = +/<(\d+)/.exec(tool('mshowfat', ['-i', img, '::/FILES/BAD.BIN']))[1], raw = readFileSync(img), rsv = raw.readUInt16LE(14), fatsz = raw.readUInt32LE(36);
+  for (const copy of [0, 1]) raw.writeUInt32LE(1, (rsv + copy * fatsz) * 512 + first * 4);
+  writeFileSync(img, raw);
+  const m = machine(img), a = data(1000, 72);
+  if (m.open('W.BIN', OPENW, 0) || m.writeBytes(a.subarray(0, 600))) fail('bad chain: the writer');
+  let e = m.open('BAD.BIN', OPENR, 1); if (!e) { m.read(3000); e = m.status() & 2 ? m.io.read(3) : 0; }
+  if (e !== 6) fail('bad chain: error ' + e + ', 6 wanted');
+  m.io.write(4, 0); if (m.writeBytes(a.subarray(600)) || m.command(CLOSE)) fail('bad chain: the writer was ended with it');
+  const s = snapshot(img, m.log, DIR + 'snap.img'), fixed = readFileSync(s);      // (mtools refuses the whole card while the bad entry is in it: it is made a chain's end in the copy)
+  for (const copy of [0, 1]) fixed.writeUInt32LE(0x0FFFFFFF, (rsv + copy * fatsz) * 512 + first * 4);
+  writeFileSync(s, fixed); tool('mcopy', ['-n', '-o', '-i', s, '::/FILES/W.BIN', DIR + 'tmp']);
+  if (!readFileSync(DIR + 'tmp').equals(a)) fail('bad chain: W.BIN is wrong'); }
 
 // ---------------------------------------------------------------- cards that are not written to
-{ const img = base('differ', {}), raw = readFileSync(img);
-  const rsv = raw.readUInt16LE(14), fatsz = raw.readUInt32LE(36);
-  raw[(rsv + fatsz) * 512 + 300] ^= 1; writeFileSync(img, raw);          // copy 2 differs from copy 1
-  const m = machine(img);
-  const e = m.open('A', OPENW); let code = e; if (!e) code = m.writeBytes(data(600, 1)) || m.command(CLOSE);
-  if (code !== 5) fail('FAT copies differ: error ' + code + ', 5 wanted');
-  if (!(m.status() & 16)) fail('FAT copies differ: READ-ONLY is not set');
-  if (m.log.length) fail('FAT copies differ: ' + m.log.length + ' sectors written');
-}
 for (const [label, opts, mk] of [['one FAT', {}, { extra: ['-f', '1'] }], ['card takes a wrong CRC', { crcIgnored: true }, {}], ['card without CRC', { noCmd59: true }, {}]]) {
   const img = base('ro', mk), m = machine(img, opts);
   let code = m.open('A', OPENW); if (!code) code = m.writeBytes(data(600, 1)) || m.command(CLOSE);
@@ -261,7 +345,8 @@ for (const [label, opts, mk] of [['one FAT', {}, { extra: ['-f', '1'] }], ['card
 
 // ---------------------------------------------------------------- a start-up on a card that is still writing (a reset): CMD0 waits for it (code review 1)
 { const img = base('busystart', {}), m = machine(img);
-  m.card.spi = true; m.card.ready = true; m.card.busyEnd = m.bench.T + 500000;       // about 140 ms: many visits
+  m.card.spi = true; m.card.ready = true;
+  const ex = m.card.exchange; let armed = false; m.card.exchange = (b) => { if (!armed) { armed = true; m.card.busyEnd = m.bench.T + 500000; } return ex(b); };      // busy from the first byte on, about 140 ms: many visits
   if (m.open('STAY.BIN', OPENR, 1) || !m.read(100).equals(KEEP['STAY.BIN'].subarray(0, 100))) fail('busy start: the file is not read');
   if (m.card.cmd0Busy) fail('busy start: ' + m.card.cmd0Busy + ' CMD0 to the busy card'); }
 

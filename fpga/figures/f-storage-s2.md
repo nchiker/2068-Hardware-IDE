@@ -1,6 +1,7 @@
 # Storage S2 to S4: how it is built, and what is measured
 
-Ours (storage), 2026-12-24. Design: `fpga/STORAGE_BRIEF.md`. No card is written by anything here, and nothing has run on the board.
+Ours (storage), 2026-12-24. Design: `fpga/STORAGE_BRIEF.md` with `fpga/STORAGE_REDESIGN.md`, which wins. Reading has passed on the board (steps A and B below). Writing has not been run on the board. Not tried on a Pi 400.
+The sections are in the order things were built: a later one replaces what an earlier one says is not built or not measured.
 
 ## In the FPGA
 | Part | File | What it is |
@@ -9,7 +10,7 @@ Ours (storage), 2026-12-24. Design: `fpga/STORAGE_BRIEF.md`. No card is written 
 | The registers | `fpga/rtl/board/ts_store.v` | `$C0-$CF`, the program's ports, 6 cause bits, handle state in distributed RAM, buffers in the command store's block RAM (grown to 2K x 8) |
 | Hooks in the machine | `ts_machine.v`, `ts_mem.v`, `ts_irq.v`, `ts_speed.v` | doors, contention and the interrupt off during a visit; top speed; pages 252-255 and bank 3 mapped |
 | SPI | `ts_spi.v` | 14 MHz and auto-read as two more control bits |
-| T80 | `fpga/vendor/t80/patches/0004-t80s-inte-out.patch` | the interrupt enable is brought out |
+| T80 | (patch 0004, the interrupt enable brought out, went with the redesign) | |
 
 **Outside the FPGA:** nothing new. The card is in the board's own SD slot. Memory: 0 new block RAMs; 32K of bank 2 for the program, 32K of bank 3 for its work area.
 
@@ -17,7 +18,8 @@ Ours (storage), 2026-12-24. Design: `fpga/STORAGE_BRIEF.md`. No card is written 
 - The port `$DF` window write (the window is fixed at page `$FF` until S9).
 - Until S6 lowers the command banks' limit to 244, `$32` with banks 244-247 would show the program's pages.
 - Loading from the card (S6): today only the serial load (`tools/fpga-load.mjs --storage`), which the release build does not take.
-- Writing files (S5), DIR and INFO (rest of S4), ABORT of a running job.
+- ABORT of a running job. (DIR, INFO and writing files are built: steps B and C below.)
+- The planted faults `PLANT_ST_*` in the storage RTL are run by no test since the door test was cut to its scenes.
 
 ## The driver (S3, S4)
 A coroutine (`fpga/store/co.inc`): the code is written straight through and calls `YIELD` between steps; one visit does one step. Card layer: `card-steps.inc`. Volume and folder: `fat.inc`, over the boot

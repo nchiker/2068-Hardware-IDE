@@ -57,6 +57,8 @@ See "The open question" below: LeapNext in two places, our Classic bank in one. 
 
 **Why not on our side in hardware:** a visit each frame while a command runs would work, but it brings back visits at any instruction, needs a new build and the door tests again, and still leaves reset and power-off open. Finding 3's repair closes those for every program. **Both are needed: 4 makes it rare, 3 makes it harmless.** In the lab the extra wait changes nothing. Row 17 of `LEAPNEXT_CHANGES.md` must name the two places, and it is not sent yet.
 
+**Finding 4, Classic `ERASE` (builder, 2026-12-24): nothing changed.** It does wait. After a BREAK, `stcmd` goes to `cfail`, which sends its CLOSE through `stcmdq`; `stcmdq` first waits, without a BREAK test, until BUSY is 0 (`bank-f3.asm`, `.w0`: up to 65,536 looks, and every look moves the work on), so the erase ends before the report. It is the same bound that this review calls "not a fault in practice" for LeapNext's `NEW`.
+
 ## Looked at and found right
 
 - **Order of writes:** data, FAT, folder, FSInfo, old clusters. A new chain is in no folder before `CLOSE` or `FLUSH`. The end mark is written before the link to it.

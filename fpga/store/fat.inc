@@ -21,11 +21,11 @@ lim       equ FSVARS + 46
 
 ; the shared code's sector read: (sec) to HL
 RDSEC:  call CARD_READ
-        jp c,E3
+        jp c,EREAD
         jp YIELD            ; CF stays clear
-E3:     xor a               ; a read failed, or a chain is bad: the card is mounted again at the next command
+EREAD:  xor a               ; a read failed: the card is mounted again at the next command
         ld (MOUNTED),a
-        ld a,6
+E3:     ld a,6              ; a bad chain (the shared code's jumps too): that file's trouble, the mount and the other handles stay
         jp FS_ERR
 E4:     ld a,1              ; not a volume this machine reads
         jp FS_ERR

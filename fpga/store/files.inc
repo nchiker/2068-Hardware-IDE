@@ -19,6 +19,7 @@ FATI      equ WORK + $77    ; 4: the FAT sector to count next
 LEFT      equ WORK + $7B    ; 4: FAT entries still to count
 INFT0     equ WORK + $7F    ; the frame count when this INFO began
 ECODE     equ WORK + $1C    ; the last command's error (0: none; $C3 then shows the chosen handle's own)
+CMDH      equ WORK + $1D    ; the handle chosen when the command came: $C4 may have changed by its end
 PAT       equ WORK + $80    ; 11
 ENT       equ WORK + $90    ; 8: cluster and size of the entry found
 NAMEBUF   equ WORK + $A0    ; 17
@@ -215,6 +216,8 @@ COMMAND:
         cp 9                ; ABORT with nothing running changes nothing, not even the error
         jp z,.done
         ld c,a
+        in a,(P_SEL)
+        ld (CMDH),a
         push bc
         xor a
         call SETERR
@@ -260,7 +263,7 @@ COMMAND:
 .close: call CLOSEH
 .ran:   jr nc,.name
 .err:   call SETERR
-.name:  in a,(P_SEL)        ; a name written for this command is used up, taken or not (R13)
+.name:  ld a,(CMDH)         ; a name written for this command is used up, taken or not (R13)
         cp 4
         jr nc,.done
         ld (HNUM),a
@@ -300,6 +303,9 @@ CLOSEH: ld a,c
         ld a,10
         scf
         jr z,.no
+        in a,(P_STATE)      ; OPEN reads 0 from here on, as in the lab (the count and S_CNT8 stay: SAVEIT takes the last bytes)
+        and $3F & ~S_OPEN
+        out (P_STATE),a
         ld a,(ix+H_MODE)
         cp 3
         jr nz,.rd
@@ -665,7 +671,7 @@ PREFETCH:
         ld h,a
         ld l,0
         call CARD_READ
-        jp c,E3
+        jp c,EREAD
         call HREC_IX
         ld (ix+H_CACHED),1
         jp YIELD
@@ -784,8 +790,6 @@ REFILL: call HREC_IX
         and $1F
         or S_ERR | S_CNT8
         out (P_STATE),a
-        xor a
-        ld (MOUNTED),a
         ld a,c
         jp SETERR
 .wr:    ld a,(ix+H_ERR)

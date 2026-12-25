@@ -50,6 +50,7 @@ CLOSING   equ WVARS + 102   ; OPENW: the command, 2 or 3
 SKIPN     equ WVARS + 104   ; 4
 YCNT      equ WVARS + 108
 CHUNK     equ WVARS + 110   ; 2
+ALN       equ WVARS + 112   ; 2: ALLOC: the entries looked at in this sector
 XBUF      equ WORK + $1000  ; 512: the second FAT copy, and clearing a new folder cluster
 
 ; ---------------------------------------------------------------- small helpers
@@ -303,7 +304,11 @@ WRPREP: ld hl,part_lba
         jr z,.ok
         call RDINFO
         jr c,.ok
-        ld hl,SBUF+$1EC     ; the card's own hint
+        ld hl,SBUF+$1E8     ; the card's own count says full (the PC that filled it wrote it): ALLOC does not search
+        call ZERO4
+        jr nz,.nz
+        call CLR4ALL
+.nz:    ld hl,SBUF+$1EC     ; the card's own hint
         call VALIDCL
         jr c,.ok
         ld hl,SBUF+$1EC
@@ -319,6 +324,14 @@ WRPREP: ld hl,part_lba
         ld (WRST),a
         ld a,(FLAGS)
         jp SETFLAGS
+
+; the free count is complete and 0
+CLR4ALL:
+        ld hl,FREECL
+        call CLR4
+        ld a,1
+        ld (FREEOK),a
+        ret
 
 ; the FSInfo sector to SBUF; CF set (and FSINFO forgotten) when it is not one
 RDINFO: ld hl,FSINFO
@@ -466,7 +479,8 @@ SAMESEC:
         ld a,(CLU+3)
         cp (hl)
         ret
-; before the sector in FBUF is changed: the two copies must be equal (else the card is read only until a PC has repaired it)
+; before the sector in FBUF (copy 1) is changed, the two copies are made sure equal. They differ when a command was stopped between the two writes (copy 1 is always written first, so it is the newer): copy 1 then
+; goes over copy 2, as fsck.fat does, if every entry in it is possible (F-218). Else the card is read only until a PC has repaired it. Keeps nothing but the stack; yields.
 FATPREP:
         ld hl,fat_sec
         ld de,FATVER
@@ -485,18 +499,108 @@ FATPREP:
         ld bc,512
 .c:     ld a,(de)
         cpi
-        jr nz,.bad
+        jr nz,.differ
         inc de
         jp pe,.c
-        ld hl,fat_sec
+        ld a,(SD_PROVED)    ; the card's first write proves its CRC check: let it be copy 2 with its own contents, so a card that takes a wrong CRC is left with equal copies
+        or a
+        ld hl,XBUF
+        call z,FATCOPY2
+.same:  ld hl,fat_sec
         ld de,FATVER
         jp LD32
+.differ:
+        call FATSANE
+        jr c,.bad
+        ld hl,FBUF
+        call FATCOPY2
+        jr .same
 .bad:   ld a,2
         ld (WRST),a
         ld a,(FLAGS)
         call SETFLAGS
         ld a,5
         jp FS_ERR
+; the 512 bytes at HL to copy 2 of the sector in FBUF
+FATCOPY2:
+        push hl
+        ld hl,fat_sec
+        ld de,sec
+        call LD32
+        ld hl,sec
+        ld de,FATSZ
+        call ADD32
+        pop hl
+        ld a,K_FAT
+        jp WRSECT
+; CF set unless every entry of FBUF is one a FAT can hold: free, a cluster of this volume, bad, or a chain's end. Entries 0 and 1 of the FAT are not clusters and are not looked at.
+FATSANE:
+        ld hl,fat_sec
+        ld de,fat_start
+        call CMP4
+        ld hl,FBUF
+        ld b,128
+        ld c,4              ; bytes an entry
+        ld a,(f16)
+        jr z,.first
+        or a
+        jr z,.e
+        ld b,0              ; 256
+        ld c,2
+        jr .e
+.first: or a
+        ld hl,FBUF+8
+        ld b,126
+        jr z,.e
+        ld hl,FBUF+4
+        ld b,254
+        ld c,2
+.e:     ld a,b
+        and 15
+        call z,YIELD
+        push hl
+        push bc
+        call FATGET         ; VAL = the entry
+        ld hl,VAL
+        call ZERO4
+        jr z,.fine
+        ld hl,VAL
+        call VALIDCL
+        jr nc,.fine
+        ld a,(VAL+3)        ; bad ($0FFFFFF7, $FFF7) or a chain's end (to $0FFFFFFF, $FFFF)
+        ld c,a
+        ld a,(VAL+2)
+        ld b,a
+        ld a,(f16)
+        or a
+        jr nz,.w16
+        ld a,c
+        cp $0F
+        jr nz,.no
+        inc b
+        jr nz,.no
+.w16:   ld a,(VAL+1)
+        inc a
+        jr nz,.no
+        ld a,(VAL)
+        cp $F7
+        jr c,.no
+.fine:  pop bc
+        pop hl
+        ld a,c
+        call ADDHL
+        djnz .e
+        or a
+        ret
+.no:    pop bc
+        pop hl
+        scf
+        ret
+ADDHL:  add a,l
+        ld l,a
+        ret nc
+        inc h
+        ret
 ; FBUF to both copies
 FATFLUSH:
         ld hl,fat_sec
@@ -558,8 +662,36 @@ SETEOC: ld hl,$FFFF
 .s:     ld (VAL+2),hl
         ret
 
+; BC = the smaller of BC and the 32-bit number at (HL)
+MINBC:  inc hl
+        inc hl
+        ld a,(hl)
+        inc hl
+        or (hl)
+        ret nz
+        dec hl
+        dec hl
+        ld d,(hl)
+        dec hl
+        ld e,(hl)
+        ex de,hl
+        or a
+        sbc hl,bc
+        ret nc
+        add hl,bc
+        ld b,h
+        ld c,l
+        ret
+
 ; ---------------------------------------------------------------- the one routine that gives out clusters: NEWC = a free one, marked as the end of a chain, linked behind (PREV) if that is not 0. A = 4: none.
-ALLOC:  ld hl,HINT
+ALLOC:  ld a,(FREEOK)       ; a free count known to be 0: full at once (a search of a large card takes seconds)
+        cp 1
+        jr nz,.go
+        ld hl,FREECL
+        call ZERO4
+        ld a,4
+        jp z,FS_ERR
+.go:    ld hl,HINT
         call VALIDCL
         jr nc,.h
         ld hl,two
@@ -571,54 +703,105 @@ ALLOC:  ld hl,HINT
         ld hl,ncl
         ld de,SCANN
         call LD32
+        ; one FAT sector a step, in a tight loop (under 13,000 T)
 .sec:   call YIELD
-        call FATAT
-        ld a,32
-        ld (YCNT),a
-.e:     push hl
-        call FATGET
-        ld hl,VAL
-        call ZERO4
-        pop hl
-        jr z,.found
-        ld de,4
+        call FATAT          ; HL = the entry of CLU
+        push hl
+        ld hl,CLEND         ; TA = the clusters from CLU to the last
+        ld de,TA
+        call LD32
+        ld hl,TA
+        ld de,CLU
+        call SUB32
+        ld a,(CLU)          ; BC = the entries from CLU to the sector's end
+        ld c,a
+        ld b,0
         ld a,(f16)
         or a
-        jr z,.w
-        ld e,2
-.w:     add hl,de
-        push hl
+        jr nz,.n16
+        res 7,c
+        ld a,128
+        sub c
+        ld c,a
+        jr .lim
+.n16:   xor a
+        sub c
+        ld c,a
+        jr nz,.lim
+        inc b
+.lim:   ld hl,TA            ; ... and no more than are left, or than have still to be looked at
+        call MINBC
         ld hl,SCANN
-        call DEC32
-        ld hl,SCANN
-        call ZERO4
+        call MINBC
+        ld (ALN),bc
         pop hl
-        jr z,.full
+        ld b,c              ; (256 is 0, which DJNZ takes as 256)
+        ld a,(f16)
+        or a
+        jr nz,.s16
+.s32:   ld a,(hl)
+        inc hl
+        or (hl)
+        inc hl
+        or (hl)
+        jr nz,.u32
+        inc hl
+        ld a,(hl)
+        and $0F             ; the top 4 bits are not part of the entry
+        dec hl
+        jr z,.f32
+.u32:   inc hl
+        inc hl
+        djnz .s32
+        jr .none
+.s16:   ld a,(hl)
+        inc hl
+        or (hl)
+        jr z,.f16
+        inc hl
+        djnz .s16
+        jr .none
+.f32:   dec hl
+.f16:   dec hl              ; HL = the free entry; CLU + the entries passed over
+        ld a,(ALN)
+        sub b
+        ld (TA),a
+        xor a
+        ld (TA+1),a
+        ld (TA+2),a
+        ld (TA+3),a
         push hl
         ld hl,CLU
-        call INC32
+        ld de,TA
+        call ADD32
+        pop hl
+        jr .found
+.none:  ld bc,(ALN)
+        ld (TA),bc
+        ld hl,0
+        ld (TA+2),hl
+        ld hl,SCANN
+        ld de,TA
+        call SUB32
+        ld hl,SCANN
+        call ZERO4
+        jr z,.full
+        ld hl,CLU
+        ld de,TA
+        call ADD32
         ld hl,CLU
         ld de,CLEND
         call LT32
-        pop hl
-        jr c,.in
+        jp c,.sec
         ld hl,two
         ld de,CLU
         call LD32
-        jr .sec
-.in:    push hl
-        ld de,FBUF+512
-        or a
-        sbc hl,de
-        pop hl
-        jr z,.sec
-        push hl
-        ld hl,YCNT
-        dec (hl)
-        pop hl
-        jr nz,.e
-        jr .sec             ; a breath: the visit must stay short
-.full:  ld a,4
+        jp .sec
+.full:  ld hl,FREECL        ; every entry looked at: the count is known now
+        call CLR4
+        ld a,1
+        ld (FREEOK),a
+        ld a,4
         jp FS_ERR
 .found: push hl
         call FATPREP
@@ -1194,11 +1377,13 @@ COUNT:  in a,(P_STATE)
 .lo:    in a,(P_COUNT)
         ld c,a
         ret
-; the buffer is the program's again
+; the buffer is the program's again (OPEN stays as it is: 0 while CLOSE runs)
 RELEASE:
         xor a
         out (P_COUNT),a
-        ld a,S_OPEN | S_WRITE | S_FILL
+        in a,(P_STATE)
+        and S_OPEN
+        or S_WRITE | S_FILL
         out (P_STATE),a
         ret
 
@@ -1755,7 +1940,7 @@ OPENW:  ld (CLOSING),a      ; the mode, kept
         djnz .c
         call CACHEH
         call CARD_READ
-        jp c,E3
+        jp c,EREAD
 .done:  ld a,BUFREGS/256    ; the result: the size
         out (P_PTRH),a
         ld a,R_RES
