@@ -46,10 +46,12 @@ export function makeCard(o = {}) {
   const respond = (...b) => { for (let i = 0; i < c.ncr; i++) c.out.push(0xFF); c.out.push(...b); };
   const pushBlock = (s) => {
     for (let i = 0; i < c.tokenDelay; i++) c.out.push(0xFF);
-    if (c.errFrom && s === c.errFrom.sector && ++c.errFrom.seen >= c.errFrom.read) { c.out.push(0x08); c.stream = false; return; }
+    const hit = c.errFrom && s === c.errFrom.sector && ++c.errFrom.seen >= c.errFrom.read;
+    if (hit && !c.errFrom.change) { c.out.push(0x08); c.stream = false; return; }
     if (s === c.errSector) { c.out.push(0x08); c.stream = false; return; }
     let n = s; if (c.serveNextOnce === s) { n = s + 1; c.serveNextOnce = -1; c.planted = true; }
-    const d = sector(n); c.reads.push(s); c.out.push(0xFE, ...d); const k = crc16(d); c.out.push(k >> 8, k & 255);
+    const d = sector(n); if (hit) d[c.errFrom.change[0]] = c.errFrom.change[1];      // errFrom.change [offset, byte]: that read gives other data, with a CRC that fits
+    c.reads.push(s); c.out.push(0xFE, ...d); const k = crc16(d); c.out.push(k >> 8, k & 255);
   };
   const exec = () => {
     const [b0, a3, a2, a1, a0, cr] = c.cmd; c.cmd = []; const idx = b0 & 63, arg = ((a3 << 24) | (a2 << 16) | (a1 << 8) | a0) >>> 0;

@@ -16,7 +16,7 @@ import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup } from '.
 import { sc4Setup, spaceAt, DEMO_KEYS } from './scenarios-scld2.mjs';
 import { cartSetup } from './scenarios-cart.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-limit', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
 // A board with command banks has the storage registers even with no storage program loaded (STORAGE_BRIEF.md 4): through the pair $C1 reads $02 ("error") and $C3 reads 1, on purpose. The lab's fit has no storage
 // part and answers 0, so the fit of every scene here answers as the board does (STORAGE_REDESIGN.md 3.1).
@@ -421,6 +421,7 @@ function progSetup(id, f8 = false) {
 function gwSetup(name) {
   if (name.startsWith('gw-prog:')) return progSetup(name.slice(8), true);
   if (name.startsWith('gw-door:')) return gwDoorSetup(name.slice(8));
+  if (name === 'gw-limit') return gwLimitProgram(f8Machine('classic-f8', { banks: gwLimitBanks() }));
   const lnUrl = new URL('../../../roms/' + 'leapnext-banks.bin', import.meta.url), ln = existsSync(lnUrl) ? new Uint8Array(readFileSync(lnUrl)) : null;      // joined, so that tests/run.mjs does not count it for every unit that imports this file: only fpga-gw-regs uses it, and names it
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
@@ -451,6 +452,22 @@ function gwRegsProgram(m) {
   if (bytes.length > 0x1F00) throw new Error('gw-regs: the program is ' + bytes.length + ' bytes, over the 7,936 before the results');
   poke(m, 0x8000, bytes);
   setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+// gw-limit (F-223): the most command banks there can be, 228; $32 = 227 shows the last, 228 to 243 (bank-2 pages 236-251, the cartridge's) show nothing. Each choice: the register, then three reads of slot 1, from $A000 up.
+export const GW_LIMIT = 228, GW_LIMIT_PICKS = [0, 227, 228, 235, 243], GW_LIMIT_AT = [0x2000, 0x2123, 0x3FFF];
+export const gwLimitByte = (bank, o) => (bank * 31 + o * 7 + (o >> 8)) & 255;
+export function gwLimitBanks(n = GW_LIMIT) { const b = new Uint8Array(n * 0x2000); for (let i = 0; i < b.length; i++) b[i] = gwLimitByte(i >> 13, i & 0x1FFF); return b; }
+function gwLimitProgram(m) {
+  const items = ['loop:']; let n = 0;
+  const res = () => Z.ldNNA(0xA000 + (n++));
+  for (const bank of GW_LIMIT_PICKS) {
+    items.push(Z.ldA(0x32), Z.outNA(0x27), Z.ldA(bank), Z.outNA(0x2F), Z.inAN(0x2F), res());
+    for (const at of GW_LIMIT_AT) items.push(Z.ldANN(at), res());
+  }
+  items.push({ jp: 'loop' });
+  const { bytes } = assemble(0x8000, items);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }
 export function gwRegsItems() {

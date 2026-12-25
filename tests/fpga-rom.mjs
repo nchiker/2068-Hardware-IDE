@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'carts', 'cartboot', 'cartfive', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
+const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'carts', 'cartboot', 'cartfive', 'cartctl', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -145,7 +145,11 @@ if (part === 'carts') {
     if (e || !has(a.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the check: ' + e + ' ' + show(a.t));
     const b = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector, read: 2, seen: 0 } });
     if (b.r.cartOn || !has(b.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the load: cart ' + b.r.cartOn.toString(16) + ' ' + show(b.t));
-    else if (!e) console.log('6: a read error in the check keeps the old cartridge; in the load it leaves none'); }
+    else if (!e) console.log('6: a read error in the check keeps the old cartridge; in the load it leaves none');
+    // the card gives another byte the second time, with no error: the first block's bank byte (sector 0 of the file) is 7 in the load
+    const c = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector: sector - 1, read: 2, seen: 0, change: [0, 7] } });
+    if (c.r.cartOn || c.r.cartWr || !has(c.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a byte changed in the load: cart ' + c.r.cartOn.toString(16) + ' ' + show(c.t));
+    else console.log('6: a file that reads differently in the load gives the read-error message and leaves none'); }
   { const rows = (t) => t.filter((l) => /^[1-9] +K/.test(l)).length;
     const a = go('G2', [['C']]), b = go('G2', [['C'], ['SPACE']]), c = go('G2', [['C'], ['SPACE'], ['2', PICK]]), e = holds(c.r, own);
     if (rows(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || rows(b.t) !== 2 || e || !has(c.t, 'CARTRIDGE: K11')) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads'); }
@@ -402,6 +406,18 @@ if (part === 'cart' || part === 'cartfive') {
     clean(x); console.log(id + ' ' + Math.round((Date.now() - t) / 1000) + ' s');
   }
   console.log('cart ' + Math.round((Date.now() - t0) / 1000) + ' s');
+  if (!failed && !(part === 'cart' ? ['cart-flight'] : ['cart-chess', 'cart-toolkit', 'cart-budgeter', 'cart-mterm']).some((id) => existsSync(ROOT + 'out/programs/' + id))) { console.log('NOT RUN: no downloaded cartridge in out/programs (node tests/programs/fetch.mjs)'); process.exit(77); }
+}
+
+if (part === 'cartctl') {
+  // cartctl (F-223, Verilator): the cartridge's flags in ts_romctl itself (fpga/sim/boot/cartctl_bench.cpp): kept through a visit to the menu, taken out by frame 87 and $60, $C5 shut while a program runs
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { buildBoardBench } = await import('../fpga/sim/board/build.mjs');
+  const b = await buildBoardBench({ name: 'cartctl', top: 'cartctl_top', prefix: 'Vcartctl', files: ['fpga/sim/boot/cartctl_top.v', 'fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'], cpp: 'fpga/sim/boot/cartctl_bench.cpp', args: ['-Wno-WIDTH'] });
+  const r = spawnSync(b.exe, [], { cwd: ROOT, encoding: 'utf8' }); process.stdout.write(r.stdout);
+  if (r.status !== 0) fail('cartctl: the bench exited ' + r.status + ' ' + r.stderr.slice(-300));
+  console.log('cartctl ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
 if (part === 'cartboot') {

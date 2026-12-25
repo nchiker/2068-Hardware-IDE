@@ -100,7 +100,11 @@ module ts_gw #(parameter SCLD2 = 0) (
   // ---- the effective bank for this row (the same-fetch rule: enter_ev is the combinational decision of the fetch being started)
   assign cmd_eff = enter_ev ? {6'd0, enter_b3, enter_b3} : cmd;
   assign ov_on = gw_on && (cmd_on || enter_ev) && !hide_eff;
+`ifdef PLANT_GW_LIMIT
+  assign ov_open = cmd_eff >= banks;                        // planted fault (bench only): no limit: a bank from 228 up shows the cartridge's pages
+`else
   assign ov_open = cmd_eff >= banks || cmd_eff >= 8'd228;   // 228: pages 236-251 of bank 2 are the cartridge's, 252-255 the storage program's (F-223)
+`endif
 
   // ---- the store (byte 0 = s0, bytes 1-255 in the block RAM)
   wire w = gw_on && io_wr && is2F, wsel = gw_on && io_wr && is27;

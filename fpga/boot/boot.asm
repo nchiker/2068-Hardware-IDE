@@ -1402,6 +1402,8 @@ CLOAD:  dec a
         ld a,1
         ld (cldg),a
         call CPASS
+        or a
+        jp nz,LOADERR           ; the file read differently the second time: none is left (cldg is 1)
         xor a
         ld (cldg),a
         ld (ldg),a

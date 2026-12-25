@@ -257,7 +257,7 @@ Order at FLUSH or CLOSE: **1** data, **2** the new chain in FAT copy 1, then cop
 | `m:` (part S9) | SDRAM bank 0, `$100000-$1FFFFF`, not used by anything today (C from the port's address rules, `ts_sdram_port.v` 99-100) | 1 MB |
 | Four 256-byte buffers and the register page | the free 1,792 bytes of the command store's block RAM (V: 256 bytes used, `ts_gw.v` 130-131) | 0 new blocks (I) |
 
-**Command banks are limited to 244** (248 now, V `boot.asm` 1197-1218) so that they never reach page 252. LeapNext has 7, Classic+\* 5 (V, file sizes). `ov_open`, the boot program, the serial start and `fpga-card.mjs` change together.
+**Command banks are limited to 244** (248 now, V `boot.asm` 1197-1218) so that they never reach page 252. LeapNext has 7, Classic+\* 5 (V, file sizes). `ov_open`, the boot program, the serial start and `fpga-card.mjs` change together. (Since 2026-12-25 the limit is 228: F-223.)
 
 **No 2068 program can write there:**
 | Way in | Why not |

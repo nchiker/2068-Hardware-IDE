@@ -1,13 +1,14 @@
 # Handoff: cartridges from the SD card (2026-12-25, branch cart-wt)
 
 ## State
-- **Steps 1 to 4 are built** (2026-12-25; commits 8d983c8, 5aaecf2 and the next). **No review has run yet**, over either commit. Nothing is pushed or merged, nothing has run on the board.
+- **Steps 1 to 4 are built** (2026-12-25; commits 8d983c8, 5aaecf2 and the next). The Opus review found the FPGA logic sound; its findings 1, 3, 4, 5 and 7 are fixed in the commit after those (6 left as it is). Nothing is pushed or merged, nothing has run on the board.
 - **What there is:** the menu's C page (`fpga/boot/boot.asm`), the pages in SDRAM (`ts_mem`, `ts_romctl`, `ts_top`), the test cartridge `demos/cart-test.dck` (put into `CARTS` by `tools/fpga-card.mjs`), the note `fpga/CARTRIDGES.md`, decisions F-223 and F-224.
 - **Tests that passed:** `fpga-rom-carts` (menu and load, JS), `fpga-rom-cart` (HDL against the lab; 1x, 4x, 8x, planted fault, Flight Simulator), `fpga-rom-cartfive` and `fpga-rom-cartboot` (step-end tier: the other four cartridges, and C, 1, 0 typed in the board-form bench), and `fpga-boot`, `rom-classic`, `rom-tapes`, `rom-stock`, `rom-rel`, `rom-map`, `map2`, `map3`, `card`, `store-card`.
 - **Toolkit** is compared tick for tick up to the T80 core's known difference K1 at frame 134, then by its screen at frame 145.
-- **Release build** (5aaecf2): 16,180 logic, 34 block RAM, worst setup slack 1.087 ns, 0 violations.
+- **Added with the fixes:** `fpga-rom-cartctl` (the flags in `ts_romctl`), the 228 limit in `fpga-gw-regs` (`gw-limit`, plant `PLANT_GW_LIMIT`), a byte changed in the load in `rom-carts`; `cart` and `cartfive` exit 77 without their downloads.
+- **Release build** (after the fixes): 16,180 logic, 34 block RAM, worst setup slack 1.087 ns, 0 violations.
 - **Not run:** the rest of what `node tests/run.mjs --all` selects (about 150 units, hours). The bench build script and the trace writer changed, so it reaches the machine and board units. Those last run at 8d983c8 and not since: `fpga-board-load`, `board-top`, `board-mem`, `stock-mem`, `gw-regs`, `buf-check`, `spd-core-4x`, `store-door`, `store-load`.
-- **Left:** the review and its fixes, one `--all` run after them, the merge, and the owner's check on the board (copy `CARTS` to the card, C, 1, 0).
+- **Left:** the merge of both branches, one `--all` run after it, and the owner's check on the board (copy `CARTS` to the card, C, 1, 0).
 
 ## Task (as given to the builder)
 Cartridges loaded from the card and picked in the board menu, behaving as the lab does. Screen ROMs are not part of it.

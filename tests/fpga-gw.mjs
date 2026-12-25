@@ -111,6 +111,15 @@ if (part === 'regs') {
     const lnb = rd('leapnext-banks.bin'), lp = Buffer.alloc(0x10000 + lnb.length); lnb.copy(lp, 0x10000); writeFileSync(RUN + 'ln.b2', lp);
     expectMatch('regs: gw-regs-ln 4 frames, LeapNext\'s ' + (lnb.length / 8192) + ' command banks', go(mach, 'regs-ln', 'gw-regs-ln', 4, ['--banks', lnb.length / 8192, '--bank2', RUN + 'ln.b2']));
   } else console.log('regs: LeapNext\'s bank file is absent: that case NOT RUN');
+  // F-223: at most 228 command banks. The board is told 255, with other bytes in bank-2 pages 236-251 (the cartridge's): only the limit keeps banks 228 and up shut, as the JS machine with 228 banks has them
+  { const S = await import('../fpga/sim/trace/scenarios.mjs'), all = S.gwLimitBanks(S.GW_LIMIT + 16), lim = Buffer.alloc(0x10000 + all.length); Buffer.from(all.buffer).copy(lim, 0x10000);
+    writeFileSync(RUN + 'limit.b2', lim); const opts = ['--banks', 255, '--bank2', RUN + 'limit.b2'];
+    const m = S.createScenario('gw-limit'); m.runFrame();
+    const want = S.GW_LIMIT_PICKS.flatMap((b) => [b, ...S.GW_LIMIT_AT.map((a) => (b < S.GW_LIMIT ? S.gwLimitByte(b, a - 0x2000) : 0xFF))]), got = [...m.memory.ram.subarray(0xA000, 0xA000 + want.length)];
+    if (got.join() !== want.join()) fail('regs: gw-limit in the JS machine: ' + got + ', wanted ' + want);
+    expectMatch('regs: gw-limit, 255 banks told: 227 shows, 228, 235 and 243 are shut as at 228 banks', go(mach, 'regs-limit', 'gw-limit', 1, opts));
+    const p = go(await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_LIMIT' }), 'regs-plant_gw_limit', 'gw-limit', 1, opts);
+    if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'din') fail('planted PLANT_GW_LIMIT was not found: ' + (p.result ? p.result.result + ' ' + p.result.kind : 'no result')); else console.log('planted PLANT_GW_LIMIT (no limit): found at row ' + p.result.row); }
   for (const [pl, kind, what, more] of PLANTS) {
     const r = go(pl ? plants[pl] : mach, 'regs-' + (pl || 'bankbyte').toLowerCase(), 'gw-regs', 4, [...banks, ...more]);
     const hit = r.result && exitCodeOf(r.result) !== 0 && (kind === null || r.result.kind === kind);
