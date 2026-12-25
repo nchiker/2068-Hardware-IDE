@@ -31,7 +31,7 @@ export function nameBytes(name) {
   return b;
 }
 export function frame89(m, banks, name, force = false) {
-  if (!force && (banks < 0 || banks > 248)) throw new Error('banks 0-248');
+  if (!force && (banks < 0 || banks > 244)) throw new Error('banks 0-244');
   const d = [m, banks, ...nameBytes(name)]; return [0x57, 0xAB, 0x89, d.length, ...d, sumOf(d)];
 }
 export const startFrame = ({ home, exrom, storage = false, banks = 0, name }) => frame89((home ? 1 : 0) | (exrom ? 2 : 0) | (storage ? 4 : 0), banks, name);
@@ -55,7 +55,7 @@ async function main() {
   if (!home && !exrom && !banksF) { console.log('usage: node tools/fpga-load.mjs [--home F] [--exrom F] [--banks F] [--storage F] [--name S] [--no-start] [--leapnext-build [DIR]] [--speed S] [--gap MS] [--port P] [--no-resend]'); process.exit(2); }
   const files = [[T_HOME, home], [T_EXROM, exrom], [T_BANKS, banksF], [T_STORE, storeF]].filter((x) => x[1]).map(([t, f]) => { if (!existsSync(f)) { console.log('no such file: ' + f); process.exit(1); } return { t, f, data: readFileSync(f) }; });
   for (const x of files) if (x.data.length > MAXLEN[x.t]) { console.log(x.f + ': ' + x.data.length + ' bytes is over the ' + MAXLEN[x.t] + ' of its place'); process.exit(1); }
-  const bankCount = banksF ? Math.min(248, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
+  const bankCount = banksF ? Math.min(244, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
   const stt = spawnSync('stty', ['-F', port, '115200', 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']);
   if (stt.status !== 0) { console.log(port + ': stty failed: ' + String(stt.stderr).trim()); process.exit(1); }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const fd = openSync(port, 'w'); const send = (bytes) => writeSync(fd, Buffer.from(bytes));

@@ -134,3 +134,15 @@ Build `node fpga/build/build.mjs ts --card-check` (2026-12-24): 0 setup and 0 ho
 60 PRINT a$'b$: CLOSE #4: CLOSE #5
 ```
 `RUN`: `ONE line 40`, `TWO line 40`, `0 OK, 60:3`. Then the card in the PC: `fsck.fat -n` clean, `FILES/ONE.TAP` and `FILES/TWO.TAP` of 471 bytes.
+
+## Step D (2026-12-25): the storage program from the card
+**Built:** the boot program loads `ROMS/STORAGE.BIN` to bank 2 pages 252-255 before a set with command banks, checks mark, version, length and sum, and sets `$C7` bit 4 at the hand-over. Missing or wrong: `c:` is absent and the set starts. A set without command banks loads nothing. Command banks 244 at most (boot program, `ts_gw`, `ts_romctl`, the tools). `FIT0` bit 7 (`STORAGE`). `tools/fpga-card.mjs` writes `STORAGE.BIN`, `FILES/` and `FILES/DEMO.TAP` (`fpga/store/demo.bas`: the demo and speed test). Boot image 5,551 of 6,144 bytes (was 5,330). `STORAGE.BIN` 8,955 bytes.
+**Tests (once):** `fpga-rom card` (now with the storage program from the card: in place at `$1F8000` for Classic + * commands; one byte changed, another version, cut short, not ours, header only, empty, missing: not loaded, the set starts), `fpga-rom boot` (244 loads, 245 refused), `fpga-rom load`, `fpga-store-card`: passed.
+**Lab rehearsal:** `LOAD "c:demo"` typed, on the card the tool makes, with the real storage program: ran to `0 OK, 330:1`, the file compared equal, disk check clean. The lab's card has no timing, so its speeds mean nothing.
+**Not run:** RTL units for the changed RTL (two constants and a bench fit byte) and the boot program on the RTL. **Not on the board. Not tried on a Pi 400.**
+**Not done:** `SCLD2`, `AY2`, `KEYS2` are not in `FIT0`, so the menu refuses LeapNext's card folder as the tool writes it.
+
+**Board steps** (release build in the board's flash or RAM; no PC after the card is written):
+1. On the PC: `node tools/fpga-card.mjs DIR` (add `--leapnext` for LeapNext). Copy `DIR/ROMS` to the card's root; copy `DIR/FILES/DEMO.TAP` into the card's `FILES`.
+2. Card in the board, power on, key 1 (Classic + * commands), ENTER past the start screen.
+3. `LOAD "c:demo"` (J, then `"c:demo"`). The demo shows a picture, saves and reloads it, then times 16K each way.
