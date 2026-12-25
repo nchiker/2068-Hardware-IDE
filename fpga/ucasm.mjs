@@ -140,6 +140,7 @@ function parseUI(text, env) {
       }
       else if (a.length) fail('FORMAT', `${head} takes no operands`);
       if (f.act === NAMES.act.LDFL || f.act === NAMES.act.WWR || f.act === NAMES.act.ANSW || f.act === NAMES.act.LDLC || (f.act === NAMES.act.GWB && info.wwrRb)) info.needNop = true;
+      if (info.actK) info.kval = f.K;                                  // the act's own K: an op written after the act must not overwrite it
     } else if (head in NAMES.seq || head === 'SEQ') {
       if (sawSeq) fail('FORMAT', `two sequencer fields in one µI: '${fld}'`); sawSeq = true;
       const a = splitArgs(rest); let name = head;
@@ -155,13 +156,14 @@ function parseUI(text, env) {
     } else fail('FORMAT', `cannot read '${fld}'`);
   }
   // per-µI rules
-  if (f.act === NAMES.act.COVQ && !info.actK && (info.kimm || f.seq === 2 || f.seq === 3)) fail('K-COVQ', 'COVQ reads K: a K operand or a branch on its µI would choose the query');
+  if (f.act === NAMES.act.COVQ && !info.actK && (info.kimm || [1, 2, 3, 4, 6].includes(f.seq))) fail('K-COVQ', 'COVQ reads K: a K operand, a branch, a jump or a call on its µI would choose the query');
   if (f.bm === 2 && (f.K & 0x80) && info.kimm && f.act !== NAMES.act.NONE) fail('RUN-ACT', `BYTE[RUN] stalls until the run is counted: no act on its µI (${info.actName})`);
   if (info.actK && info.kimm) fail('K-ACT', `${info.actName} uses K: a K operand (IMM, BYTE, CONST, FUNC) on the same µI would clash`);
   const branch = [1, 2, 3, 4, 6].includes(f.seq);
   if (branch && info.kimm) fail('K-BRANCH', `a K operand (IMM, BYTE, CONST, FUNC) with ${info.seqName}: K is the branch target`);
   if (branch && (f.act === NAMES.act.LDLC || f.act === NAMES.act.LDREC)) fail('K-BRANCH', `${info.actName}'s K bits choose its source: with ${info.seqName}, K is the branch target`);
   if (info.actK && branch) fail('K-BRANCH', `${info.actName} uses K: with ${info.seqName}, K is the branch target`);
+  if (info.actK && f.K !== info.kval) fail('K-ACT', `${info.actName} uses K: an operation written after it on the µI overwrites it`);
   if (info.isMovc && (f.seq === 2 || f.seq === 3)) fail('MOVC-BRANCH', 'MOVC with BT or BF');
   if (info.isMovc && [1, 4, 6].includes(f.seq)) fail('MOVC-JMP', 'MOVC with JMP, CALL or JMPD (their cond field is address bit 10)');
   if (info.needNop && f.op !== 0) fail('NOP-ONLY', `${info.actName} needs op NOP`);

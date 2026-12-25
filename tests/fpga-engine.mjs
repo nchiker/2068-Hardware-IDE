@@ -30,6 +30,7 @@ if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-engine.mjs <'
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const SEEDS = [1, 2, 3];
+const EVERY_ROW_CLOCKS = 30000;                       // F-211: the look cases' copy of 256 x 64 with a window in its last column on every row
 const t0 = Date.now();
 
 if (part === 'ref') {
@@ -133,6 +134,8 @@ if (part === 'unit') {
       const [few, all] = [clocks.get(real - 2), clocks.get(real - 1)];
       console.log(`look cases: ${res.commands.length} commands, no difference; a copy with 1 row in 8 crossed takes ${few} clocks, with every row crossed ${all}`);
       if (!(few < 0.85 * all)) fail(`look cases: the rows no window crosses are not faster (${few} against ${all} clocks)`);
+      // the crossed rows go in runs (C2): 23,074 clocks as built, 58,274 cell by cell (C1)
+      if (!(all < EVERY_ROW_CLOCKS)) fail(`look cases: the copy with every row crossed takes ${all} clocks, the limit is ${EVERY_ROW_CLOCKS}`);
     }
   }
   const table = [];
@@ -265,14 +268,14 @@ if (part === 'ucasm') {
     ['PAGE', 'BT Z, T600'], ['PAGE', 'BF NZ, T600'], ['PAGE', '!.org 5\nL5: NOP\n.org 600\nBT Z, L5'], ['PAGE', '!.org 511\nL511: NOP\n.org 700\nBF LE, L511'], ['PAGE', '!.org 511\nBT Z, L512\n.org 512\nL512: NOP'], ['COND0', 'JMP 2560'], ['COND0', 'CALL 2600'], ['PAGE', 'BT Z, T1100'], ['PAGE', '!.org 1000\nL1000: NOP\n.org 1100\nBF NZ, L1000'], ['FALLOFF', '!.org 2559\nNOP'],
     ['DONE-ACT', 'RRD A ; DONE'], ['DONE-ACT', 'RWRF A ; DONE'], ['DONE-ACT', 'RWRR A ; DONE'], ['DONE-ACT', 'DECN ; DONE'], ['DONE-ACT', 'COVQ A ; DONE'], ['MOVC-BRANCH', 'MOVC.N A, B ; BT Z, T'], ['MOVC-COND', 'MOVC.FL3 A, B'], ['COND-HI', 'BT KEYHIT, T ; MOV A, B'],
     ['NOP-ONLY', 'MOV A, B ; LDFL 1'], ['NOP-ONLY', 'MOV R0, B ; WWR R0, 1'], ['NOP-ONLY', 'ADD R0, B ; ANSW R0, R0'], ['ANSCLR-B', 'MOV A, B ; ANSCLR'], ['ANSCLR-B', 'MOV A, BYTE[P13] ; ANSCLR'],
-    ['COV-ADJ', 'NOP\nBT COV, T'], ['COV-ADJ', 'COVQ A\nRD A ; BT COV, T'], ['COV-ADJ', 'COVQ A ; JMP T\nBT COV, T'], ['DONE-MEM', 'RD A ; DONE'], ['DONE-MEM', 'SLOT ; DONE'],
+    ['COV-ADJ', 'NOP\nBT COV, T'], ['COV-ADJ', 'COVQ A\nRD A ; BT COV, T'], ['COV-ADJ', 'COVQ A ; RET\nBT COV, T'], ['DONE-MEM', 'RD A ; DONE'], ['DONE-MEM', 'SLOT ; DONE'],
     ['REC-ADJ', 'RRD A\nWRP A'], ['REC-ADJ', 'RRD A\nRWRR A'], ['REC-ADJ', 'RRD A\nRRD B'],
     ['LABEL', 'JMP nowhere'], ['LABEL', 'x: NOP\nx: NOP'], ['SIZE', Array(2561).fill('NOP').join('\n')],
     ['CALL-DEPTH', 'CALL a\n.routine a\nCALL b\nRET\n.end\n.routine b\nCALL c\nRET\n.end\n.routine c\nCALL d\nRET\n.end\n.routine d\nCALL e\nRET\n.end\n.routine e\nRET\n.end'],
     ['RECURSION', '.routine a\nCALL a\nRET\n.end'], ['RECURSION', '.routine a\nCALL b\nRET\n.end\n.routine b\nCALL a\nRET\n.end'],
     ['RESERVED', 'ACT 32'], ['RESERVED', 'SEQ 8, T'], ['RESERVED', 'MOV A, FUNC 7(B)'], ['COND', 'BT 32, T'],
     ['K-ACT', 'MOV A, 5 ; LDPAT 3'], ['K-ACT', 'MOV A, BYTE[P3] ; ANSB ROWB, 1'], ['NOP-ONLY', 'MOV A, B ; LDLC A, B'], ['DONE-ACT', 'ANSB ROWB, 1 ; DONE'], ['DONE-ACT', 'NOP ; LDLC A, B ; DONE'], ['DONE-MEM', 'WRL A ; DONE'], ['DONE-MEM', 'GWB A, 1 ; DONE'],
-    ['K-COVQ', 'COVQ A ; ADD A, 5'], ['K-COVQ', 'COVQ A ; BT Z, T'], ['K-ACT', 'COVQ A, ROW ; ADD A, 5'], ['K-BRANCH', 'COVQ A, ROW ; BT Z, T'], ['FORMAT', 'COVQ A, COL'], ['RUN-ACT', 'ADD A, BYTE[RUN] ; SLOT'], ['K-BRANCH', 'ADD A, BYTE[RUN] ; JMP T'],
+    ['K-COVQ', 'COVQ A ; ADD A, 5'], ['K-COVQ', 'COVQ A ; BT Z, T'], ['K-COVQ', 'COVQ A ; JMP T'], ['K-ACT', 'COVQ A, RUN ; ADD A, B'], ['K-ACT', 'COVQ A, ROW ; ADD A, 5'], ['K-BRANCH', 'COVQ A, ROW ; BT Z, T'], ['FORMAT', 'COVQ A, COL'], ['RUN-ACT', 'ADD A, BYTE[RUN] ; SLOT'], ['K-BRANCH', 'ADD A, BYTE[RUN] ; JMP T'],
     ['REGISTER', 'MOV Q, B'], ['DISPATCH', 'JMPD T5'], ['DISPATCH', 'JMPD T600'], ['DISPATCH', 'JMPD T1100'], ['IMM', 'MOV A, 600'], ['ORG', '.org 5\nNOP\n.org 3'],
   ];
   for (const [rule, src] of bad) {

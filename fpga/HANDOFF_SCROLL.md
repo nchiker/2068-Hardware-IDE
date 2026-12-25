@@ -3,11 +3,11 @@
 Worktree `/home/charlie.day/Projects/2068-Hardware-IDE-scroll`, branch `scroll-wt`. Not pushed, not merged.
 
 ## State
-- **C1 and C2 are built, tested and in a release build. Neither has been reviewed.** Commits on `scroll-wt`: C1 `fa7bece`, C2 on top. Not pushed, not merged.
-- Figures: `fpga/figures/scroll-mode4.md`. All limits met: scroll 0.51 to 0.59 x the lab, copy 0.67 to 0.98 x. Release build: setup 1.903 ns, 0 violations.
+- **C1 and C2 are built, tested, in a release build and reviewed (Opus: no RTL or microcode fault; its three findings are fixed).** Commits on `scroll-wt`: C1 `fa7bece`, C2 `1f97343`, review fixes on top. Not pushed, not merged.
+- Figures: `fpga/figures/scroll-mode4.md`. All limits met: engine time 0.51 to 0.59 x the lab for the scroll, 0.67 to 0.98 x for the copy (a program sees about the lab's time). Release build: setup 1.903 ns, 0 violations.
 - Passed with C2: `fpga-ucasm`, `fpga-engine-ref`, `fpga-engine`, `fpga-engine-plant`, `fpga-scld2r5-map`, `-engine`, `-machine`, `fpga-scld2g-engine`, `fpga-scld2c-join`.
 - Not run: the other units `--why` names for these files (anything built from `fpga/rtl`), the board.
-- Not done: LeapNext row 30 is written, not sent; `docs/STATUS.md` is the orchestrator's.
+- Not done: LeapNext row 32 is written, not sent; `docs/STATUS.md` is the orchestrator's.
 
 The sections below are the handoff as written before C1 (the baseline and the proposed design).
 

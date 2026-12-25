@@ -137,3 +137,5 @@ The same script and bench (V), 4x; 0 late lines. It exits 0.
 | Copy 256x64 | 1x1 | 26,926 | 22,147 | 32,902 | 0.67 / 0.67 | 2 |
 
 Release build (`node fpga/build/build.mjs ts --release`, V): 0 setup and 0 hold violations; worst setup slack 1.903 ns (`clk_sd`), hold 0.227 ns; logic 16,301, registers 6,643, RAM16 227, block RAM 34. The program uses 2,187 of 2,560 words. The cover block is in none of the 25 worst paths.
+
+**These are the engine's times, not what a program sees.** `$52` stays busy until the lab's time has passed (`scld2_pace.v`), so with the engine done within it a program sees about the lab's time (before: 1.7 to 1.9 x for the scroll, 2.1 to 2.9 x for the copy). A 16-colour copy with an odd start, end or length, and a keyed copy, still go pixel by pixel past a window; they were not measured here.

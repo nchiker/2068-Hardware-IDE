@@ -835,7 +835,7 @@ lkr:   MOV TU, F.CROW(RSR)                     # F-211: a row that no window cro
        MOV TU, LX
        CALL emit
        JMP lkn
-lkcl:  BT BACK, scd                            # a window crosses one of the two rows: cell by cell
+lkcl:  BT BACK, scd                            # a window crosses one of the two rows: cut where covered and free cells meet
        MOV SX, PSC
        MOV DX, PDC
        MOV REM, LX
