@@ -72,8 +72,8 @@ if (part === 'top') {
   // F7 (2.6): the S1 long press is 2.000 s on the board: ts_top passes no LONG, so ts_board_rst's default stands, and that default is 54,000,000 crystal clocks
   { const rst = readFileSync(ROOT + 'fpga/rtl/board/ts_board_rst.v', 'utf8'), m = /parameter GATE[^)]*LONG=(\d+)\)/.exec(rst), topv = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8');
     if (!m || Number(m[1]) !== 54000000) fail('ts_board_rst LONG is ' + (m && m[1]) + ', want 54000000'); else if (/ts_board_rst\s*#/.test(topv)) fail('ts_top overrides the parameters of ts_board_rst'); else console.log('S1 long press: ts_top uses ts_board_rst\'s LONG = 54,000,000 crystal clocks (2.000 s at 27 MHz)'); }
-  // mid review finding 8: the SCLD 2's late lines reach the report, in the LATE field of the debug build
-  if (!/\.late_cnt\(`TS_LR \? 16'd0 : late_cnt \| \{8'd0, sc_late\}\)/.test(readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'))) fail('ts_top: the report\'s LATE field does not take sc_late');
+  // mid review finding 8: the SCLD 2's late lines reach the report, in the LATE field of the debug build; R2 (F-215 e): sprite lines not finished count there too
+  if (!/\.late_cnt\(`TS_LR \? 16'd0 : late_cnt \| \{8'd0, sc_late \| sp_unfin\}\)/.test(readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'))) fail('ts_top: the report\'s LATE field does not take sc_late');
   // the constraints against the ports
   const top = readFileSync(ROOT + 'fpga/boards/tangnano20k/ts_top.v', 'utf8'), head = top.slice(top.indexOf('module ts_top'), top.indexOf(');', top.indexOf('module ts_top')));
   const ports = [...head.matchAll(/(?:input|output|inout)\s*(?:\[[^\]]*\])?\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]);
