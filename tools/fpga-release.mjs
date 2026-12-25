@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+"use strict";
+// Ours, MIT. Makes the files the FPGA page offers, in site/fpga/: ts2068-card.zip (what goes on the SD card) and the .sha256 files.
+//   node tools/fpga-release.mjs [BITSTREAM.fs]
+// The card is tools/fpga-card.mjs's (never with LeapNext), plus TAPES/ with four demo tapes, Leap V2's licence in ROMS/LEAPV2/ and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
+// With BITSTREAM.fs, it is also copied to site/fpga/ts2068-fpga.fs and its checksum written. Needs sjasmplus and zip; no npm.
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { write } from './fpga-card.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = join(ROOT, 'site', 'fpga');
+const ZIP_NAME = 'ts2068-card.zip', FS_NAME = 'ts2068-fpga.fs';
+// The board's tape list shows 8.3 names, so the demos go on the card under short ones.
+const TAPES = { 'CHIPS.TAP': 'chips.tap', 'SPRITES.TAP': 'scld2-sprites.tap', 'FLIP.TAP': 'scld2-flip.tap', 'PICTURE.TAP': 'scld2-picture.tap' };
+const SPEED_CEILING = '8\n';
+
+function checksum(name) {
+  const hash = createHash('sha256').update(readFileSync(join(OUT, name))).digest('hex');
+  writeFileSync(join(OUT, name + '.sha256'), hash + '  ' + name + '\n');
+  console.log(hash + '  ' + name);
+}
+
+function makeZip() {
+  const work = mkdtempSync(join(tmpdir(), 'fpga-release-'));
+  try {
+    const card = join(work, 'card');
+    write(card);
+    mkdirSync(join(card, 'TAPES'));
+    for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
+    writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
+    copyFileSync(join(ROOT, 'roms', 'LICENSE-LEAP-V2.txt'), join(card, 'ROMS', 'LEAPV2', 'LICENSE.TXT'));
+    const zip = join(OUT, ZIP_NAME);
+    rmSync(zip, { force: true });                       // zip adds to an existing file
+    execFileSync('zip', ['-q', '-r', '-X', zip, '.'], { cwd: card, stdio: 'inherit' });
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+const args = process.argv.slice(2);
+if (args.length > 1) { console.log('usage: node tools/fpga-release.mjs [BITSTREAM.fs]'); process.exit(2); }
+try {
+  if (args.length === 1) {
+    const from = resolve(args[0]), to = join(OUT, FS_NAME);
+    if (from !== to) copyFileSync(from, to);
+    checksum(FS_NAME);
+  }
+  makeZip();
+  checksum(ZIP_NAME);
+} catch (e) { console.error('fpga-release: ' + e.message); process.exit(1); }

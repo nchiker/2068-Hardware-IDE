@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TS2068 in an FPGA: developer preview</title>
-<meta name="description" content="A developer-preview bitstream of the stock Timex Sinclair 2068 for the Tang Nano 20K FPGA board. Use at your own risk.">
+<meta name="description" content="The Timex Sinclair 2068 in an FPGA: downloads and steps for the Tang Nano 20K, SD card and Raspberry Pi Pico keyboard. Developer preview.">
 <style>
 
 :root {
@@ -158,143 +158,132 @@ ul.tight li { margin: 4px 0; }
 <main>
 <section><div class="wrap">
   <h1 style="font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 10px">The TS2068 in an FPGA</h1>
-  <p class="sub"><b>Developer preview. Download of December 23, 2026; notes of December 25.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with several of the lab’s invented extras, up to 8× speed. Use at your own risk.</p>
-  <div class="dl"><a class="btn" href="ts2068-fpga-5f6c272.fs" download>Download ts2068-fpga-5f6c272.fs</a><span class="fine" style="margin:0">7.3 MB. For the Tang Nano 20K only.</span></div>
-  <p class="fine hash">SHA-256: <code>5091f428e444b51e21a450d96c1c230cb13f70cd13e7769f6a89ede689e958c4</code> (<a href="ts2068-fpga-5f6c272.fs.sha256">checksum file</a>)<br>Built from commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/5f6c272"><code>5f6c272</code></a> on a clean tree.</p>
-  <p class="fine hash"><b>Older versions</b> (stock machine only): <a href="ts2068-fpga-hdmi-976c8e2.fs" download>ts2068-fpga-hdmi-976c8e2.fs</a> (<a href="ts2068-fpga-hdmi-976c8e2.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/976c8e2"><code>976c8e2</code></a>) and <a href="ts2068-fpga-e66fb49.fs" download>ts2068-fpga-e66fb49.fs</a>, no HDMI sound (<a href="ts2068-fpga-e66fb49.fs.sha256">checksum</a>, commit <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/e66fb49fd720301112b0032e4b2e73e2794971a6"><code>e66fb49</code></a>).</p>
-  <div class="callout">This is a download for the Tang Nano 20K, not for the Raspberry Pi. The browser lab and the Raspberry Pi 400 card are separate downloads on the <a href="../">front page</a>.</div>
+  <p class="sub"><b>Developer preview.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with the lab’s invented extras, up to 8× speed. An SD card, the board and a Raspberry Pi Pico for a USB keyboard. Use at your own risk.</p>
+  <p><b>Three downloads</b></p>
+  <div class="dl"><a class="btn" href="ts2068-fpga.fs" download>1. Board: ts2068-fpga.fs</a><a class="btn" href="ts2068-card.zip" download>2. SD card: ts2068-card.zip</a><a class="btn" href="pico_bridge.uf2" download>3. Pico: pico_bridge.uf2</a></div>
+  <p class="fine hash">SHA-256:<br><code>SHA256_FS</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>SHA256_ZIP</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
+  <p><a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/DEVELOPER_GUIDE.md"><b>Developer guide</b></a>: features and capabilities in detail.</p>
+  <p class="fine">Older bitstreams (stock ROM inside the file): <a href="ts2068-fpga-5f6c272.fs" download>5f6c272</a>, <a href="ts2068-fpga-hdmi-976c8e2.fs" download>976c8e2</a>, <a href="ts2068-fpga-e66fb49.fs" download>e66fb49</a>.</p>
+  <div class="callout">These are for the Tang Nano 20K, not for the Raspberry Pi 400. The browser lab and the Pi 400 card are on the <a href="../">front page</a>.</div>
 </div></section>
 
 <section><div class="wrap">
-  <div class="cols3">
-    <div><span class="state ok">Works</span><h4>What the download does</h4><ul class="tight">
-      <li>The stock 2068: boots, types, loads a tape sent from a PC.</li>
-      <li>1×, 2×, 4× and 8× processor speed. Above 1× results are the lab’s, but the processor may wait for memory.</li>
-      <li>SCLD 2 picture modes 1 to 4 with the drawing engine, up to 1,792K of added memory, DMA.</li>
-      <li>The LeapNext ROM, sent from a PC, run at 8×, and a memory test of about 24 minutes with no errors.</li>
-      <li>A USB keyboard through a Raspberry Pi Pico.</li>
-      <li>A menu of ROM sets on an SD card (one card tried).</li>
-    </ul><p>One board, one monitor. The latest checks of this very file: stock start, typing, a tape load and the report.</p></div>
-    <div><span class="state part">Works, one monitor</span><h4>HDMI picture and sound</h4><p>The picture and the sound both go over the HDMI cable to a monitor: a 640 × 480 picture at 60.11 Hz (not a standard timing) and two-channel sound at 44.1 kHz. Heard on the developer’s monitor with speakers: tape loading tones and games, and <code>BEEP</code> and <code>SOUND</code> (the AY chip) at 1× and 8×, the same pitch and length. Tried on one monitor only; another screen may not accept the timing.</p></div>
-    <div><span class="state no">Not done</span><h4>Not in this download</h4><ul class="tight">
-      <li>Sprites, screen windows, the second sound chip, the extra keys and storage (<code>c:</code>): see the newer work below.</li>
-      <li>Picture modes 5 and 6, DMA to video memory, <code>FILL</code>, <code>CIRCLE</code>, the network.</li>
-      <li>Tapes come from a PC only, not from the SD card.</li>
-      <li>No keyboard you can plug straight into the board: it needs the <a href="#setup">Pico bridge</a>, or a PC.</li>
-    </ul></div>
-  </div>
-</div></section>
-
-<section><div class="wrap">
-  <h2>Newer than the download</h2>
-  <p>The downloadable file has not changed. This is where the work has got to since.</p>
-  <table>
-    <tr><th>Feature</th><th>State</th></tr>
-    <tr><td>Sprites (not yet the test for one sprite touching another)</td><td>In the source; tried on the board.</td></tr>
-    <tr><td>Screen windows, and faster drawing and picture memory</td><td>In the source; tried on the board.</td></tr>
-    <tr><td>Second sound chip and extra keys</td><td>In the source; tested in simulation only, not yet on the board.</td></tr>
-    <tr><td>Files on the SD card (<code>c:</code>): load, list, save, delete, up to four open at once, with no computer needed</td><td>In the source, not in the download. An earlier, simpler build was tried on the board; this one has not been.</td></tr>
-    <tr><td>The 2068’s own ROM and tape files from the SD card</td><td>In the source, not in the download; tested in simulation only, not yet on the board.</td></tr>
-    <tr><td><code>FILL</code> and <code>CIRCLE</code> drawing commands</td><td>In the source, not in the download; tested in simulation only, not yet on the board.</td></tr>
-    <tr><td>Network, through a small helper board</td><td>Planned, last.</td></tr>
-  </table>
+  <h2>What it does</h2>
+  <ul class="tight">
+    <li>The stock 2068 at 1×. At 2×, 4× and 8×: the same results, and the processor may wait for memory.</li>
+    <li>SCLD 2 picture modes 1 to 4, with the drawing engine, <code>FILL</code> and <code>CIRCLE</code> commands, sprites, screen windows, a second picture and smooth scrolling.</li>
+    <li>Up to 1,792K of added memory, with DMA.</li>
+    <li>A second sound chip and extra keys.</li>
+    <li>From the SD card: the ROMs, a menu of ROM sets, tapes, cartridges (<code>.DCK</code>) and files (<code>c:</code>).</li>
+    <li>Picture and sound over HDMI: 640 × 480 at 60.11 Hz (not a standard timing), sound at 44.1 kHz.</li>
+    <li>A USB keyboard through a Raspberry Pi Pico.</li>
+  </ul>
 </div></section>
 
 <section><div class="wrap steps">
-  <h2 id="setup">Set it up</h2>
-  <p>Do the steps in order. Tried on Linux only, on one Tang Nano 20K and one Raspberry Pi Pico.</p>
+  <h2 id="setup">Get started</h2>
+  <p><b>You need:</b> a <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed Tang Nano 20K</a> with pin headers and its USB-C cable; a microSD card; a monitor with HDMI input and a cable; a Raspberry Pi Pico (original RP2040, not the Pico W) with pin headers, a micro-USB cable, a micro-USB (OTG) to USB-A adapter, a wired USB keyboard, a breadboard and three jumper wires; and a computer (these steps are for Linux).</p>
 
-  <p><b>What you need</b></p>
-  <ul>
-    <li>A <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed Tang Nano 20K</a> with pin headers, and its USB-C cable.</li>
-    <li>A monitor or TV with HDMI input (speakers for sound) and an HDMI cable.</li>
-    <li>For a keyboard: a Raspberry Pi Pico (the original, RP2040, not the Pico W) with pin headers, a micro-USB cable, a micro-USB (OTG) to USB-A adapter, a wired USB keyboard, a breadboard and three jumper wires.</li>
-    <li>A computer, to load the board and the Pico.</li>
-  </ul>
+  <h3>SD card</h3>
+  <p>Format the card <b>FAT32</b> (SDXC cards come as exFAT). Unzip <code>ts2068-card.zip</code> to the top of the card, so that <code>ROMS</code>, <code>TAPES</code>, <code>CARTS</code> and <code>FILES</code> are at its root:</p>
+<pre><code>unzip ts2068-card.zip -d /path/to/card</code></pre>
+  <p>Eject it and put it in the Tang’s card slot. The board needs it: the stock ROM comes from the card.</p>
 
-  <h3>Prepare the computer</h3>
-  <p>Install <a href="https://github.com/trabucayre/openFPGALoader">openFPGALoader</a>, <code>picocom</code>, Node.js and git, and get the tools:</p>
-<pre><code>git clone https://github.com/nchiker/2068-Hardware-IDE.git
-cd 2068-Hardware-IDE</code></pre>
-  <p>Let your user open the board (then unplug and plug it again, and log out and in once):</p>
+  <h3>Board</h3>
+  <p>Install <a href="https://github.com/trabucayre/openFPGALoader">openFPGALoader</a> and <code>picocom</code>. Let your user open the board (then unplug and plug it again, and log out and in once):</p>
 <pre><code>echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="0403", ATTR{idProduct}=="6010", MODE="0666"' | sudo tee /etc/udev/rules.d/99-tangnano20k.rules
 sudo udevadm control --reload-rules
 sudo usermod -aG dialout $USER</code></pre>
-
-  <h3>Set the board’s clock chip (once)</h3>
-  <p>The clock chip (MS5351) must give exactly <b>28.224 MHz</b>. The setting is saved in the chip.</p>
+  <p><b>Once:</b> set the board’s clock chip (MS5351) to exactly 28.224 MHz. The chip keeps it.</p>
   <ol>
-    <li>Plug the Tang into the computer. Two serial ports appear; use the <b>second</b>: <code>picocom -b 115200 /dev/ttyUSB1</code> (the numbers differ if other serial devices are plugged in).</li>
+    <li>Plug the Tang into the computer. Two serial ports appear; open the <b>second</b>: <code>picocom -b 115200 /dev/ttyUSB1</code> (the number differs if other serial devices are plugged in).</li>
     <li>Press <b>Ctrl+X</b>, then <b>Ctrl+C</b> (slowly), then <b>Enter</b>.</li>
     <li>Type <code>clk set 0 0 28224k</code>, then <code>clk save</code>.</li>
     <li>Leave picocom (<b>Ctrl+A</b>, then <b>Ctrl+X</b>). Unplug the USB cable and plug it in again.</li>
   </ol>
-  <p class="fine"><code>clk forget</code> undoes it. Source: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/figures/clock-tests.md">clock-tests.md</a>.</p>
+  <p>Connect the monitor and load the machine:</p>
+<pre><code>openFPGALoader -b tangnano20k ts2068-fpga.fs</code></pre>
+  <p>This loads the board’s RAM, so load it again after power-off.</p>
 
-  <h3>Load the machine</h3>
-  <p>Connect the monitor to the Tang’s HDMI socket, then, in the folder where the download is:</p>
-<pre><code>openFPGALoader -b tangnano20k ts2068-fpga-5f6c272.fs</code></pre>
-  <p>The 2068’s start screen appears. It is loaded into RAM: <b>nothing is written to the board’s flash</b>, and it is gone at power-off, so load it again next time.</p>
-  <p>To check the board, in the tools folder: <code>node tools/fpga-read.mjs --machine</code>. The report should say <code>CLOCK OK</code>.</p>
-
-  <h3>Put the keyboard firmware on the Pico (once, before wiring)</h3>
-  <p>Download <a href="pico_bridge.uf2" download><b>pico_bridge.uf2</b></a> (<a href="pico_bridge.uf2.sha256">checksum</a>). It is for the original Raspberry Pi Pico (RP2040).</p>
-  <p>With the Pico <b>not wired to anything</b>, hold its BOOTSEL button while plugging it into the computer. A drive named <code>RPI-RP2</code> appears. Copy <code>pico_bridge.uf2</code> onto it, then unplug the Pico. (Its LED blinks slowly once the firmware runs: it is waiting for a keyboard.)</p>
-  <details><summary>Or build it yourself</summary>
-  <p>Install <a href="https://arduino.github.io/arduino-cli/">arduino-cli</a>, then, in the tools folder:</p>
-<pre><code>URL=https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
-arduino-cli core update-index --additional-urls $URL
-arduino-cli core install rp2040:rp2040@6.5.0 --additional-urls $URL
-arduino-cli lib install "Adafruit TinyUSB Library@3.8.3"
-arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir pico-out fpga/pico/pico_bridge</code></pre>
-  <p>The file is <code>pico-out/pico_bridge.ino.uf2</code>.</p>
-  </details>
-
-  <h3>Wire the Pico to the Tang</h3>
-  <p><b>Unplug both boards first.</b> Three wires:</p>
+  <h3>Pico keyboard</h3>
+  <p>With the Pico <b>not wired to anything</b>, hold BOOTSEL while plugging it into the computer, and copy <code>pico_bridge.uf2</code> to the <code>RPI-RP2</code> drive. Unplug it. Then, with both boards unplugged, run three wires:</p>
 <pre><code>Raspberry Pi Pico                 Tang Nano 20K
 -----------------                 -------------
 VBUS  (pin 40)  ----------------  5V
 GND   (pin 38)  ----------------  GND
 GP0   (pin 1)   ----------------  pin 71</code></pre>
-  <p>Where they are, with each board’s USB socket at the top and the chips facing you:</p>
   <ul>
-    <li><b>Pico:</b> pin 1 (GP0) is the top pin on the left; pin 40 (VBUS) is the top pin on the right; pin 38 (GND) is the third from the top on the right.</li>
-    <li><b>Tang:</b> on the right side, 5V is the first pin from the USB end, GND the second, and pin 71 the third from the HDMI end. Check against <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed’s pin diagram</a> and count the pins: some numbers printed on the board do not match.</li>
+    <li><b>Pico</b>, USB socket at the top, chips facing you: pin 1 is the top pin on the left; pin 40 is the top pin on the right; pin 38 is the third from the top on the right.</li>
+    <li><b>Tang</b>, same way up: on the right side, 5V is the first pin from the USB end, GND the second, and pin 71 the third from the HDMI end. Count the pins and check against <a href="https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html">Sipeed’s diagram</a>: some printed numbers do not match.</li>
   </ul>
-  <div class="callout"><b>Two rules.</b> Pin 71 takes 3.3 V at most: never put 5 V on it. And never plug the Pico into a computer while it is wired to the Tang (two 5 V supplies must not meet); remove the three wires first.</div>
+  <div class="callout"><b>Two rules.</b> Pin 71 takes 3.3 V at most: never put 5 V on it. Never plug the Pico into a computer while it is wired to the Tang; remove the three wires first.</div>
+  <p>Put the adapter in the Pico’s USB socket and the keyboard in the adapter. The Tang powers the Pico. The Pico’s LED blinks slowly until it finds the keyboard, then stays on.</p>
 
-  <h3>Start</h3>
-  <ol>
-    <li>Plug the adapter into the Pico’s micro-USB socket, and the keyboard into the adapter.</li>
-    <li>Plug the Tang into the computer. The Tang powers the Pico.</li>
-    <li>Load the machine (step 3). The Pico’s LED stays on when it has found the keyboard and goes off while a key is down.</li>
-  </ol>
-  <p><b>Keys:</b> Shift is CAPS SHIFT (and types capitals and symbols as on a PC), Ctrl is SYMBOL SHIFT, Alt is EXTEND, Esc is BREAK, Backspace deletes, and the arrows work. The stock 2068 types whole keywords: <code>P</code> gives <code>PRINT</code>.</p>
-  <p class="fine">If nothing types: check the LED (slow blinking means no keyboard was found; try a plain wired one), then the wire to pin 71. <code>node tools/fpga-read.mjs --machine</code> shows <code>P71 HID</code> counting up with each key when the wire is right.</p>
+  <h3>Run</h3>
+  <p>With the card in, a menu appears. Do nothing for 6 seconds and the stock 2068 starts. To get the menu again, hold the board’s <b>S1</b> button for 2 seconds.</p>
+  <table class="keys">
+    <tr><th>In the menu</th><th>Does</th></tr>
+    <tr><td><span class="kbd">0</span></td><td>Classic: the stock 2068, with no added hardware. From the card it stays at 1×.</td></tr>
+    <tr><td><span class="kbd">1</span> to <span class="kbd">9</span></td><td>Another ROM set, for example <b>Classic + * commands</b> or <b>Leap V2</b>.</td></tr>
+    <tr><td><span class="kbd">T</span></td><td>Pick a tape, then start a set and type <code>LOAD ""</code>.</td></tr>
+    <tr><td><span class="kbd">C</span></td><td>Pick a cartridge (<span class="kbd">N</span> there takes it out), then press <span class="kbd">0</span>: only Classic keeps the cartridge. <code>TEST.DCK</code> is our test cartridge.</td></tr>
+  </table>
+  <p>Keyboard: Shift is CAPS SHIFT (capitals and symbols as on a PC), Ctrl is SYMBOL SHIFT, Alt is EXTEND, Esc is BREAK, Backspace deletes, arrows work. The stock 2068 types whole keywords: for <code>LOAD ""</code> press <span class="kbd">J</span> <span class="kbd">"</span> <span class="kbd">"</span> <span class="kbd">Enter</span>.</p>
+  <table class="keys">
+    <tr><th>Try</th><th>ROM set and what to type</th></tr>
+    <tr><td><code>SPRITES.TAP</code></td><td>Classic + * commands, <code>LOAD ""</code>: 64 sprites and a speed test. SPACE steps on.</td></tr>
+    <tr><td><code>FLIP.TAP</code></td><td>Classic + * commands, <code>LOAD ""</code>: second picture and smooth scrolling. SPACE steps on.</td></tr>
+    <tr><td><code>CHIPS.TAP</code></td><td>Classic + * commands, <code>LOAD ""</code>: two sound chips, six voices.</td></tr>
+    <tr><td><code>PICTURE.TAP</code></td><td>Classic + * commands, <code>*load "" screen</code>: a 256-colour picture (about 5 minutes).</td></tr>
+    <tr><td>Files on the card</td><td>Classic + * commands, <code>LOAD "c:demo"</code>: saves and reads back, with a speed test. <code>c:</code> is the card’s <code>FILES</code> folder.</td></tr>
+    <tr><td>Speed</td><td>Classic + * commands, <code>*speed 8</code> (also 1, 2, 4).</td></tr>
+  </table>
+  <p class="fine">A file <code>SPEED.TXT</code> holding <code>8</code> in a ROM set’s folder allows that set up to 8×; the download has one for Classic + * commands. LeapNext is not in the download (its repository is private). With access to it, add it to your own card: <code>node tools/fpga-card.mjs DIR --leapnext PATH</code>.</p>
+</div></section>
 
-  <h3>Type from a PC, load tapes, speed up</h3>
-  <p>These need no Pico. Close picocom first.</p>
-  <ul>
-    <li><b>Tapes:</b> first type <code>LOAD ""</code> on the 2068 (<code>J</code>, then SYMBOL SHIFT + <code>P</code> twice, ENTER), then run <code>node tools/fpga-tape.mjs FILE.tap --play</code>.</li>
-    <li><b>Typing:</b> <code>node tools/fpga-keys.mjs P 2 SS+K 2 ENTER</code> types <code>PRINT 2+2</code>.</li>
-    <li><b>Speed:</b> it starts at 1×. <code>node tools/fpga-keys.mjs --speed 8</code>.</li>
-    <li><b>LeapNext at 8×:</b> <code>node tools/fpga-load.mjs --leapnext-build --speed 8</code>.</li>
-    <li><b>SD card (optional, FAT32):</b> <code>node tools/fpga-card.mjs DIR</code> lays out Classic with the <code>*</code> commands and Leap V2; copy the <code>ROMS</code> folder to the card. A file <code>SPEED.TXT</code> holding <code>8</code> in a set’s folder allows 8× for that set. Holding the board’s S1 button for two seconds opens the menu.</li>
-  </ul>
-  <p class="fine">More detail: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/PICO_BRIDGE.md">PICO_BRIDGE.md</a> (the Pico) and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/FPGA_BOARD_CHECK.md">FPGA_BOARD_CHECK.md</a> (the board).</p>
+<section><div class="wrap">
+  <h2 id="build">Build each piece from source</h2>
+  <p>You need git, Node.js (no npm packages), <a href="https://github.com/z00m128/sjasmplus">sjasmplus</a> (1.23.1) on your <code>PATH</code>, and <code>patch</code>.</p>
+<pre><code>git clone https://github.com/nchiker/2068-Hardware-IDE.git
+cd 2068-Hardware-IDE
+git checkout RELEASE_COMMIT</code></pre>
+
+  <h3>SD card</h3>
+<pre><code>node tools/fpga-card.mjs DIR</code></pre>
+  <p><code>DIR</code> must be new or empty. Copy its folders to the root of the card. To make the download itself, with the demo tapes (needs <code>zip</code>): <code>node tools/fpga-release.mjs</code> writes <code>site/fpga/ts2068-card.zip</code>.</p>
+
+  <h3>Bitstream</h3>
+  <p>Install <b>Gowin EDA 1.9.11.03 Education</b> (free, non-commercial, from Gowin’s site). The build runs it as <code>~/.local/bin/gw_sh</code>, so make that file (change <code>G</code> to where you unpacked it) and <code>chmod +x</code> it:</p>
+<pre><code>#!/bin/sh
+G=$HOME/Applications/Gowin_V1.9.11.03/IDE
+export LD_LIBRARY_PATH="$G/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[ -z "$DISPLAY" ] &amp;&amp; [ -z "$WAYLAND_DISPLAY" ] &amp;&amp; export QT_QPA_PLATFORM=minimal
+exec "$G/bin/gw_sh" "$@"</code></pre>
+<pre><code>node fpga/build/build.mjs ts --release
+openFPGALoader -b tangnano20k out/fpga/build/ts_release/impl/pnr/ts_release.fs</code></pre>
+  <p>The script first makes its inputs from the repository (the patched Z80 and sound cores, the boot program, tables), then runs Gowin. Setup notes: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/TOOLS.md">TOOLS.md</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/README.md">fpga/README.md</a>.</p>
+
+  <h3>Pico firmware</h3>
+  <p>Install <a href="https://arduino.github.io/arduino-cli/">arduino-cli</a>, then:</p>
+<pre><code>URL=https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+arduino-cli core update-index --additional-urls $URL
+arduino-cli core install rp2040:rp2040@6.5.0 --additional-urls $URL
+arduino-cli lib install "Adafruit TinyUSB Library@3.8.3"
+arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir pico-out fpga/pico/pico_bridge</code></pre>
+  <p>The file is <code>pico-out/pico_bridge.ino.uf2</code>. More: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/PICO_BRIDGE.md">PICO_BRIDGE.md</a>.</p>
 </div></section>
 
 <section><div class="wrap">
   <h2>Licences</h2>
   <ul>
-    <li><b>Pico firmware</b> (<code>pico_bridge.uf2</code>): our code is MIT, <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/fe2485f/fpga/pico">source</a>. It is built with <a href="https://github.com/earlephilhower/arduino-pico">arduino-pico</a> 6.5.0 (LGPL-2.1-or-later, with the Raspberry Pi Pico SDK, BSD-3-Clause) and <a href="https://github.com/adafruit/Adafruit_TinyUSB_Arduino">Adafruit TinyUSB</a> 3.8.3 (MIT).</li>
-    <li>The bitstream is built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/5f6c272">this repository at commit 5f6c272</a> (the older versions: 976c8e2 and e66fb49), which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/5f6c272/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/5f6c272/CREDITS.md">CREDITS.md</a>.</li>
-    <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>. Redistribution in synthesised form must reproduce it; it is reproduced here.</li>
-    <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our one patch in <code>fpga/vendor/jt49/patches/</code>.</li>
-    <li><b>The ROMs</b> inside the bitstream are the TS2068 ROMs, published the same way as in the web lab (<a href="../lab/roms/README.md">roms/README.md</a>). They are Timex’s, with Sinclair and Amstrad code in them; Amstrad “have kindly given their permission for the redistribution of their copyrighted material but retain that copyright”.</li>
+    <li><b>Bitstream</b> (<code>ts2068-fpga.fs</code>): built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/RELEASE_COMMIT">this repository at commit RELEASE_COMMIT</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/RELEASE_COMMIT/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/RELEASE_COMMIT/CREDITS.md">CREDITS.md</a>. It holds no Timex ROM.</li>
+    <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>.</li>
+    <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our patches in <code>fpga/vendor/jt49/patches/</code>.</li>
+    <li><b>The card zip</b> holds the stock TS2068 ROM and Leap V2 (MIT, its licence in <code>ROMS/LEAPV2/LICENSE.TXT</code>), as the web lab publishes them (<a href="../lab/roms/README.md">roms/README.md</a>). The stock ROM is Timex’s, with Sinclair and Amstrad code in it, and is not under the MIT licence; Amstrad “have kindly given their permission for the redistribution of their copyrighted material but retain that copyright”.</li>
+    <li><b>Older bitstreams</b> hold the stock ROM too; their source is this repository at the commit in the file name, also GPL-3.0.</li>
+    <li><b>Pico firmware</b>: our code is MIT, <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/fe2485f/fpga/pico">source</a>. Built with <a href="https://github.com/earlephilhower/arduino-pico">arduino-pico</a> 6.5.0 (LGPL-2.1-or-later, with the Raspberry Pi Pico SDK, BSD-3-Clause) and <a href="https://github.com/adafruit/Adafruit_TinyUSB_Arduino">Adafruit TinyUSB</a> 3.8.3 (MIT).</li>
   </ul>
-  <p class="fine">Provided as is, without warranty. It is a hobby project. Use at your own risk.</p>
+  <p class="fine">Provided as is, without warranty. It is a hobby project.</p>
 </div></section>
 </main>
 <footer><div class="wrap"><a href="../">TS2068 Hardware Lab</a> · <a href="https://github.com/nchiker/2068-Hardware-IDE">2068-Hardware-IDE</a> on GitHub</div></footer>
