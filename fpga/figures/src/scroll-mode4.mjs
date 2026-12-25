@@ -49,6 +49,50 @@ function lab(name) {
 }
 
 const bench = await buildBoardMachine({ ram: 'sdram', scld2: true });
+
+// ---- a window open (REMAINING_PLAN.md part C, F-211): `node fpga/figures/src/scroll-mode4.mjs window [1|4 ...]`. Window 2 is open in window 0's way; the CPU is held. Three times each: the scroll of window 0,
+// and command 5, a copy of 256 x 64 pixels from (0, 112) to (8, 40), whose destination crosses the 20 x 8 window. Limits (the plan's stop point): the scroll at most 1.05 x the lab, the copy at most 2 x.
+export const WINDOWS = [{ name: '20x8', at: [20, 8, 20, 8] }, { name: '1x1', at: [30, 10, 1, 1] }], TIMES = 3;
+const COPY = [0, 0, 112, 0, 0, 1, 64, 0, 8, 0, 40, 0];
+function windowProgram(at, setting) {
+  const t = [], w = (r, v) => t.push(W, r, v & 255), delay = () => t.push(DELAY, 0), free = () => t.push(DROP, VID.rdata);
+  const params = (from, v) => { w(VID.pindex, from); v.forEach((x) => w(VID.pdata, x)); };
+  w(0x08, setting); w(VID.regset, 1); w(VID.mode, 4); delay(); delay();
+  w(VID.window, 2); w(VID.rindex, 0); at.forEach((x) => w(VID.rdata, x));
+  w(VID.window, 0); w(VID.rindex, 0); params(29, [0, 7, 0]); params(13, [1]); free();
+  for (let k = 0; k < TIMES; k++) { w(VID.command, 2); free(); delay(); delay(); delay(); }
+  params(0, COPY); params(14, [0]);
+  for (let k = 0; k < TIMES; k++) { w(VID.command, 5); free(); delay(); }
+  return t;
+}
+function windowRuns(speeds) {
+  const out = [];
+  for (const speed of speeds) for (const win of WINDOWS) {
+    const table = windowProgram(win.at, Math.log2(speed)), name = 'measw-' + speed + '-' + createHash('sha256').update(Uint8Array.from(table)).digest('hex').slice(0, 8);
+    S.SC4_PROGRAMS[name] = () => table;
+    const js = traceCached('sc4-' + name, FRAMES, { stops: 'after' }), base = RUN + name;
+    const b = spawnSync(bench.exe, [js.prefix, base, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', '5', '--bank2', b2, '--mem', '1', '--dma', '1', '--sc-dump', base + '.sc', '--no-regs', ...(speed > 1 ? ['--speed', String(speed)] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (b.status !== 0) throw new Error(name + ': the bench exited ' + b.status + ' ' + b.stdout.slice(-400) + b.stderr.slice(-400));
+    const runs = [...b.stdout.matchAll(/^SCRUN (\d+) (\d+) mode (\d+) eff (\d+)/gm)].map((m) => +m[2]).slice(-2 * TIMES), late = +/^SCLD late (\d+)/m.exec(b.stdout)[1];
+    const ref = lab(name).map((x) => x.len).slice(-2 * TIMES);
+    if (runs.length !== 2 * TIMES || ref.length !== 2 * TIMES) throw new Error(name + ': ' + runs.length + ' engine runs on the bench, ' + ref.length + ' in the lab');
+    const mean = (r) => Math.round(r.reduce((a, x) => a + x, 0) / r.length);
+    for (const [shape, from, limit] of [['scroll', 0, 1.05], ['copy 256x64', TIMES, 2]]) {
+      const hw = mean(runs.slice(from, from + TIMES)), l = mean(ref.slice(from, from + TIMES));
+      out.push({ speed, window: win.name, shape, hw, lab: l, ratio: +(hw / l).toFixed(2), limit, late });
+      console.log(JSON.stringify(out[out.length - 1]));
+    }
+  }
+  return out;
+}
+if (process.argv[2] === 'window') {
+  const list = process.argv.slice(3).map(Number), rows = windowRuns(list.length ? list : [1, 4]);
+  writeFileSync(RUN + 'scroll-window.json', JSON.stringify(rows, null, 1));
+  const bad = rows.filter((r) => r.late || r.hw > r.limit * r.lab);
+  console.log(bad.length ? 'OVER THE LIMIT: ' + bad.length + ' rows' : 'all limits met');
+  process.exit(bad.length ? 1 : 0);
+}
+
 const speeds = process.argv.slice(2).map(Number), results = [];
 const SPEEDS = speeds.length ? speeds : [1, 2, 4, 8], LIMIT = 1.05, over = [];
 for (const speed of SPEEDS) for (const held of [false, true]) {
