@@ -66,23 +66,20 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext in the lab (written for LeapNext `4454f81`, 2026-12-15; not rechecked against the current build; not tried on a Pi 400)
-- `OUT` to a port with low byte `$27` or `$2F` (`OUT 39,n`, `OUT 47,n`) is refused with error 15 (the earlier `OUT 47` crash is guarded). `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
+### Known limits for LeapNext (checked against LeapNext `fbdf95d`'s manual, 2026-12-25; not tried on a Pi 400)
+The full reference and its limits are in LeapNext's `docs/MANUAL.md`.
+
+In any form of the machine:
+- `OUT` to a port with low byte `$27` or `$2F` is refused with error 15. `OUT` to port `$F4` or `$FF` is not guarded; the effect is not verified. Machine code run by `USR` is not guarded.
 - A stock 48K machine halts at start with no message (the lab fits at least 512K, so this does not arise there).
-- `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` at `$4000-$9FFF` use stock RAM, not the video chip's picture. `$4000-$5AFF` is now cleared at start. `LOAD`/`SAVE ... CODE` refuse `$A000-$DFFF`.
-- A memory manager for the added RAM is present (part P5.1). It changes no BASIC behaviour; `FILL` now claims its scratch banks from it.
-- The editor, status row and `LIST` are 64 columns wide (mode 4). `RUN` and immediate statements switch to 32-column mode 2 for the program.
-- Every error or status message waits for a new key press.
-- The editor colours keywords, strings and `REM` text, and shows the cursor's column (`COL n`) on the status row.
-- Shift+`EDIT` puts back the last deleted line (until a command is run). Shift+`F1` goes to the `PROC` or label named under the cursor.
-- A compile error from `RUN` shows the failing line at once, with `LINE n` on the status row.
-- After a run-time error the cursor is on the failing line: press Shift+Down before typing an immediate statement, or the text goes into that line.
-- On an empty line, F1 to F5 are `RUN`, `LIST`, `SAVE`, `LOAD` and clear line; `EDIT` recalls earlier commands; `[ ] \` can be typed (also SYMBOL SHIFT+Y/U/D). The new key combinations have not been tried with the lab's keyboard, and the lab's F1-F4 help line may not describe them.
+- `PEEK`, `POKE`, `USR` and `SAVE`/`LOAD ... CODE` below 40960 use stock RAM, not the video chip's picture. `LOAD`/`SAVE ... CODE` refuse 40960-57343.
+- Array subscripts past 32,767 cannot be reached (error 11), though `DIM` accepts sizes up to 65,535.
+- In the 256-wide modes `CIRCLE`, `FILL`, `BLOCK` and `FRAME` wrap x and the radius at 256.
+- `FILL` overwrites video memory banks 312-317 (fewer in modes 1-4).
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
-- `MODE n` costs 26K to 51K T-states (about 7 to 14 ms at 3.528 MHz).
-- Hi-colour `MODE 1` is gone, and `PEEK(22528+n)` returns what is in stock RAM there (what was last POKEd), not the screen attribute.
-- `FILL` of the full screen is slow: about 16 s in mode 2 and 242.6 M T-states in mode 5 (about 69 s) at SPEED 1, and it cannot be interrupted while it writes back.
-- Per statement against Leap: `PLOT` +56% (+113% when recolouring), `POINT` +58%, `ATTR` +53% slower. `PUTCHAR` of a block graphic or UDG costs +28 T.
-- No tape of any kind: the lab says so when a tape is loaded.
-- Start takes 81.24 frames, 20% longer than Leap (4 frames of it clear `$4000-$5AFF`).
-- The `FILL` and per-statement timing figures above are LeapNext's own measurements on a computer from earlier parts (not remeasured for this build), "not tried on a Pi 400".
+- No tape of any kind.
+
+On the FPGA board (as this project's `docs/DEVELOPER_GUIDE.md` has it):
+- This ROM needs the SCLD 2 drawing commands. `FILL` is slower than in the lab.
+- Not built: picture modes 5 and 6, `MEMCOPY` to video memory, the network, the RAM disk `m:`. `HIT(n, m)` answers 0.
+- The second sound chip and the new keys (USB keyboard only) are built; nobody is known to have listened to the one or tried the others.
