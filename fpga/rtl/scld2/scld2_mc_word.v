@@ -107,12 +107,13 @@ module scld2_mc_word (
   always @(posedge clk) begin
     rv_d <= m_rvalid;
 `ifdef PLANT_LINV
-    if (is_ldpat) begin pat <= p_q; cnt <= 2'd0; end            // bench-only fault: the inverse flag is ignored
+    if (is_ldpat) begin pat <= k[6] ? ra[7:0] : p_q; cnt <= 2'd0; end            // bench-only fault: the inverse flag is ignored
 `else
-    if (is_ldpat) begin pat <= p_q ^ {8{linv}}; cnt <= 2'd0; end
+    if (is_ldpat) begin pat <= k[6] ? ra[7:0] : p_q ^ {8{linv}}; cnt <= 2'd0; end          // K[6] (LDPATR): the pattern from RF[d], as it is
 `endif
     else if (is_wrl & mcmpl) cnt <= cnt + 2'd1;
-    if (is_ldlc) begin link <= ra[7:0]; lpap <= rbv16[7:0]; linv <= ra[8]; lover <= ra[9]; end
+    if (is_ldlc) begin link <= k[0] ? rec[7:0] : ra[7:0]; lpap <= k[1] ? rec[15:8] : rbv16[7:0];      // K[1:0] (LDLCR): ink, paper from the cached record
+       linv <= ra[8]; lover <= ra[9]; end
 `ifdef PLANT_ROWB
     if (rv_d) begin rowb <= c256 ? {nrow256, rowb[7:4]} : nrow16; end      // bench-only fault: a 256-colour row byte takes the second word's half first
 `else

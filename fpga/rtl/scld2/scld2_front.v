@@ -193,7 +193,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
-                if (cmd_n == 5'd3) stpend <= 1'b1;                    // the set wins over this write's own clear
+                if (cmd_n == 5'd3 || cmd_n == 5'd4) stpend <= 1'b1;   // command 4: its program says at once whether operation 3 refuses it, a $52 read waits for that                    // the set wins over this write's own clear
                 if (isq) begin aindex <= 8'd0; alen <= (cpu_wdata[1:0] == 2'd0) ? 5'd3 : (cpu_wdata[1:0] == 2'd1) ? 5'd11 : 5'd9; end
               end
             end

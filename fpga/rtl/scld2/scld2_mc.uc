@@ -256,6 +256,11 @@ c1:    CALL box
 # ---- command 4: box (x y w h from the parameters; ink, or paper when p15 bit 0; records only when x, y, w, h are all multiples of 8) ----------------------------------------
 .routine r_boxfill
 c4:    CALL box
+       MOV T, BYTE[P15]
+       AND T, IMM 30                        # the colour rule, the operation or the outline: cell by cell (r_boxops)
+       BT Z, c4old
+       JMP bxo
+c4old: NOP ; STAT 0                         # $52 reads wait until here (only operation 3 refuses)
        CALL cols
        CALL frec
        MOV S, INK
@@ -631,8 +636,14 @@ c3j:   JMP m6k
 .reg UA 12
 .reg CC 13
 # the draw colours: ink raw in FCOL, the flags (6 bits when BASIC, else the window's four) in PFL
+# NORULE (FL2): parameter 15 bit 1 clear; a cell that gets a dot keeps its colours (with it set, ptb first gives the cell the command's: r_recol)
+.flag NORULE 2
 .routine r_pcols
-pcols: BT BASIC, pcb
+pcols: MOV TA, BYTE[P15]
+       AND TA, IMM 2
+       CMP TA, IMM 1
+       NOP ; LDFL NORULE
+       BT BASIC, pcb
        MOV TA, BYTE[W6] ; LDFCOL
        MOV TA, BYTE[W8]
        AND TA, IMM 15 ; LDPFL ; RET
@@ -679,6 +690,8 @@ miss:  BF DIRTY, ld
        RWRR CC
 ld:    RRD TA
        MOV CC, TA
+       BT NORULE, wr
+       CALL recol
 wr:    WRP UA ; RET
 pskip: DECN ; RET
 .end
@@ -1797,4 +1810,354 @@ cq82:   MOV T, CONST WIDTH
        MOV T, IMM 2
        NOP ; ANSB T, 8
        DONE
+.end
+
+# ==== page 3 (words 1,536 to 2,047): the drawing commands of version 3 ===========================================================================================================
+.org 1536
+# ---- the colour rule for lines, points and CIRCLE (JS recolour), called by ptb on a cache miss: the record of the cell CC is loaded. A cell whose record is not (ink, paper, flags of the
+# command) is redrawn in them (a dot that is not the recorded paper becomes ink, any other paper), 32 slots in 16 colours and 64 in 256, and takes them as its record. With BRIGHT 8 or
+# FLASH 8 the cell keeps its own flag, so the wanted record is worked out here, a cell at a time. The dot's address UA is computed again at the end. ----------------------------------
+.flag SAME 0
+.reg PX 0
+.reg PY 1
+.reg HB 9
+.reg TA 11
+.reg UA 12
+.reg CC 13
+.reg R14 14
+.reg R15 15
+.routine r_recol
+recol: BT BASIC, rcf
+       MOV TA, BYTE[W8]
+       JMP rcg
+rcf:   MOV TA, BYTE[P28]
+rcg:   AND TA, IMM 3
+       BF KEEPB, rck1
+       ADD TA, IMM 4
+rck1:  BF KEEPF, rck2
+       ADD TA, IMM 8
+rck2:  MOV TA, TA ; LDPFL                   # bright and flash of this cell's wanted record
+       BT BASIC, rcb
+       MOV R14, BYTE[W6]                    # r14 and r15 are free in a line
+       MOV R15, BYTE[W7]
+       JMP rcc
+rcb:   MOV R14, BYTE[P26]
+       MOV R15, BYTE[P27]
+rcc:   MOV R14, F.SHADE(R14)
+       MOV R15, F.SHADE(R15)
+       MOV UA, F.SHL8(R15)
+       ADD UA, R14 ; LDREC                  # FREC = the wanted record
+       CALL pcols                           # PFL: the draw flags again
+       NOP ; LDFL SAME, EQ
+       BT SAME, rcx
+       MOV TA, IMM 255
+       NOP ; LDPATR TA                      # the whole word
+       MOV TA, IMM 2
+       MOV TA, F.SHL8(TA)                   # 512: the word unit compares each pixel with the recorded paper
+       ADD TA, R15
+       NOP ; LDLC TA, R14                   # that pixel: the wanted paper, else the wanted ink
+       MOV UA, PY>>3
+       MOV UA, UA<<3
+       MOV UA, F.ROWHA(UA)
+       MOV TA, PX>>3
+       MOV TA, TA<<3
+       ADD UA, TA<<c
+       ADD UA, HB
+       MOV TA, IMM -1
+       NOP ; LDFL CNTOFF                    # the line's step counter stands still
+       MOV R14, IMM 8
+rcrow: RD UA
+       WRL UA ; ADD UA, IMM 8
+       BF C256, rcn
+       RD UA
+       WRL UA
+rcn:   ADD UA, CONST LB2
+       SUB UA, IMM 8
+       SUB R14, IMM 1
+       BT NZ, rcrow
+       MOV TA, IMM 32
+       MOV TA, TA<<c ; SLOT
+       RWRF CC
+       RRD CC
+       MOV TA, IMM 0
+       NOP ; LDFL CNTOFF
+rcx:   MOV UA, F.ROWHA(PY)
+       ADD UA, PX<<c
+       ADD UA, HB ; RET
+.end
+
+# ---- command 4 with anything of parameter 15 beyond bit 0 (JS drawnBox, boxCells): the box or its outline, a cell at a time; operation 0 set, 1 OVER, 2 FLIP (the cell's own colours, the
+# record unchanged, no colour rule), 3 refused. The colours are the clears'. A cell's dots are written by the expander: its pattern is the column mask, a pattern bit 0 keeps the dot.
+.reg BXT 0
+.reg BXU 1
+.reg BXW 2
+.reg BXH 3
+.reg CX 4
+.reg CY 5
+.reg X0 6
+.reg X1 7
+.reg CELL 8
+.reg HB 9
+.reg CB 10
+.reg TA 11
+.reg Y0 12
+.reg Y1 13
+.reg UM 14
+.reg NR 15
+.routine r_boxops
+bxo:   MOV TA, BYTE[P15]
+       AND TA, IMM 12
+       CMP TA, IMM 12
+       BF Z, bxok
+       NOP ; STAT 2                         # operation 3: refused, nothing drawn
+       DONE
+bxok:  NOP ; STAT 0
+       CALL pbases
+       BT BASIC, bxb
+       MOV TA, BYTE[W8]
+       JMP bxf
+bxb:   MOV TA, BYTE[P31]
+bxf:   AND TA, IMM 12 ; LDPFL               # bright and flash of the clear colours, for the whole command
+       BT BASIC, bxc
+       MOV BXT, BYTE[W6]
+       MOV BXU, BYTE[W7]
+       JMP bxd
+bxc:   MOV BXT, BYTE[P29]
+       MOV BXU, BYTE[P30]
+bxd:   MOV BXT, F.SHADE(BXT)
+       MOV BXU, F.SHADE(BXU)
+       MOV TA, F.SHL8(BXU)
+       ADD TA, BXT ; LDREC                  # FREC = the wanted record
+       MOV TA, BYTE[P15]
+       AND TA, IMM 16
+       BT NZ, outl
+       CALL bxy
+       ADD X1, X0
+       ADD Y1, Y0
+       CALL bc
+       DONE
+# the outline: the top row; the bottom row if the box is 2 or more high; the left and (if 2 or more wide) the right column between them
+outl:  CALL bxy
+       CMP X1, IMM 0
+       BT LE, outx
+       CMP Y1, IMM 0
+       BT LE, outx
+       ADD X1, X0
+       MOV Y1, Y0
+       ADD Y1, IMM 1
+       CALL bc
+       CALL bxy
+       CMP Y1, IMM 1
+       BT LE, outx
+       ADD X1, X0
+       ADD Y1, Y0
+       MOV Y0, Y1
+       SUB Y0, IMM 1
+       CALL bc
+       CALL bxy
+       CMP Y1, IMM 2
+       BT LE, outx
+       ADD Y1, Y0
+       SUB Y1, IMM 1
+       ADD Y0, IMM 1
+       MOV X1, X0
+       ADD X1, IMM 1
+       CALL bc
+       CALL bxy
+       CMP X1, IMM 1
+       BT LE, outx
+       ADD X0, X1
+       MOV X1, X0
+       SUB X0, IMM 1
+       ADD Y1, Y0
+       SUB Y1, IMM 1
+       ADD Y0, IMM 1
+       CALL bc
+outx:  DONE
+.end
+
+# X0 = x, X1 = w, Y0 = y, Y1 = h
+.routine r_bxy
+bxy:   MOV X0, BYTE[P0]
+       ADD X0, BYTE[PH1]
+       MOV Y0, BYTE[P2]
+       ADD Y0, BYTE[PH3]
+       MOV X1, BYTE[P4]
+       ADD X1, BYTE[PH5]
+       MOV Y1, BYTE[P6]
+       ADD Y1, BYTE[PH7] ; RET
+.end
+
+# one box x0 to x1, y0 to y1 (box pixels, the ends not included), clipped, its cells row by row
+.routine r_bc
+bc:    CMP X0, IMM 0
+       MOVC.N X0, IMM 0
+       CMP Y0, IMM 0
+       MOVC.N Y0, IMM 0
+       CMP X1, BXW
+       MOVC.GT X1, BXW
+       CMP Y1, BXH
+       MOVC.GT Y1, BXH
+       CMP X1, X0
+       BT LE, bcr
+       CMP Y1, Y0
+       BT LE, bcr
+       MOV CY, Y0>>3
+       MOV CY, CY<<3
+bcy:   MOV CX, X0>>3
+       MOV CX, CX<<3
+bcx:   MOV CELL, F.CROW(CY)
+       ADD CELL, CX>>3
+       ADD CELL, CB
+       BF LOOK, bc1
+       COVQ CELL
+       BT COV, bcnx
+       # whole: operation 0 and all 64 dots inside; written only, half the slots
+bc1:   MOV TA, BYTE[P15]
+       AND TA, IMM 12
+       BT NZ, part
+       CMP X0, CX
+       BT GT, part
+       MOV TA, CX
+       ADD TA, IMM 8
+       CMP X1, TA
+       BT N, part
+       CMP Y0, CY
+       BT GT, part
+       MOV TA, CY
+       ADD TA, IMM 8
+       CMP Y1, TA
+       BT N, part
+       MOV TA, IMM 16
+       MOV TA, TA<<c ; SLOT
+       MOV TA, BYTE[P15]
+       AND TA, IMM 2
+       BT Z, paint
+       RWRF CELL                            # with the rule the record is the command's
+       JMP paint
+part:  MOV TA, IMM 32
+       MOV TA, TA<<c ; SLOT
+       RRD CELL
+       MOV TA, BYTE[P15]
+       AND TA, IMM 10                       # the rule, and not FLIP
+       CMP TA, IMM 2
+       BF Z, paint
+       NOP ; LDFL SAME, EQ
+       BT SAME, paint
+       CALL brec
+paint: MOV UM, X0
+       SUB UM, CX
+       CMP UM, IMM 0
+       MOVC.N UM, IMM 0
+       MOV UM, F.MASKL(UM)
+       MOV TA, X1
+       SUB TA, CX
+       CMP TA, IMM 8
+       MOVC.GT TA, IMM 8
+       MOV NR, F.MASKR(TA)
+       AND UM, NR
+       NOP ; LDPATR UM                      # the columns of the box
+       MOV TA, BYTE[P15]
+       AND TA, IMM 8
+       BT NZ, pflip
+       BT BASIC, pab
+       MOV UM, BYTE[W6]
+       MOV NR, BYTE[W7]
+       JMP pac
+pab:   MOV UM, BYTE[P29]
+       MOV NR, BYTE[P30]
+pac:   MOV TA, BYTE[P15]
+       AND TA, IMM 4
+       BT NZ, pover
+       MOV TA, BYTE[P15]
+       AND TA, IMM 1
+       MOVC.NZ UM, NR                       # set: paper when parameter 15 bit 0
+       MOV UM, F.SHADE(UM)
+       MOV NR, IMM 2
+       MOV NR, F.SHL8(NR)
+       ADD NR, UM
+       NOP ; LDLC NR, UM                    # LINK = LPAP = the colour
+       JMP prep
+pover: MOV UM, F.SHADE(UM)
+       MOV NR, IMM 2
+       MOV NR, F.SHL8(NR)
+       ADD NR, UM
+       NOP ; LDLCR NR, UM, 2                # a dot that is the recorded paper: the ink, else the recorded paper
+       JMP prep
+pflip: MOV NR, IMM 2
+       MOV NR, F.SHL8(NR)
+       NOP ; LDLCR NR, NR, 3                # the recorded paper turns into the recorded ink, else into the paper
+prep:  MOV TA, Y0
+       CMP TA, CY
+       MOVC.LE TA, CY
+       MOV NR, CY
+       ADD NR, IMM 8
+       CMP NR, Y1
+       MOVC.GT NR, Y1
+       SUB NR, TA                           # NR rows from pixel row TA
+       MOV TA, F.ROWHA(TA)
+       ADD TA, CX<<c
+       ADD TA, HB
+prow2: RD TA
+       WRL TA ; ADD TA, IMM 8
+       BF C256, pr1
+       RD TA
+       WRL TA
+pr1:   ADD TA, CONST LB2
+       SUB TA, IMM 8
+       SUB NR, IMM 1
+       BT NZ, prow2
+       # OVER without the rule: the record's ink is the command's, its paper stays
+       MOV TA, BYTE[P15]
+       AND TA, IMM 14
+       CMP TA, IMM 4
+       BF Z, bcnx
+       BT BASIC, pob
+       MOV TA, BYTE[W6]
+       JMP poc
+pob:   MOV TA, BYTE[P29]
+poc:   MOV TA, F.SHADE(TA)
+       MOV TA, TA ; LDRECP
+       RWRF CELL
+bcnx:  ADD CX, IMM 8
+       CMP CX, X1
+       BT N, bcx
+       ADD CY, IMM 8
+       CMP CY, Y1
+       BT N, bcy
+bcr:   NOP ; RET
+.end
+
+# the colour rule for one box cell (its record is loaded and is not FREC): every dot that is the recorded paper takes the wanted paper, any other the wanted ink; then the record
+.routine r_brec
+brec:  MOV TA, IMM 255
+       NOP ; LDPATR TA
+       BT BASIC, brb
+       MOV UM, BYTE[W6]
+       MOV NR, BYTE[W7]
+       JMP brc
+brb:   MOV UM, BYTE[P29]
+       MOV NR, BYTE[P30]
+brc:   MOV UM, F.SHADE(UM)
+       MOV NR, F.SHADE(NR)
+       MOV TA, IMM 2
+       MOV TA, F.SHL8(TA)
+       ADD TA, NR
+       NOP ; LDLC TA, UM
+       MOV TA, F.ROWHA(CY)
+       ADD TA, CX<<c
+       ADD TA, HB
+       MOV NR, IMM 8
+brrow: RD TA
+       WRL TA ; ADD TA, IMM 8
+       BF C256, brn
+       RD TA
+       WRL TA
+brn:   ADD TA, CONST LB2
+       SUB TA, IMM 8
+       SUB NR, IMM 1
+       BT NZ, brrow                         # (no slots: the cell's own charge covers it, as the lab counts)
+       RWRF CELL
+       RRD CELL
+       NOP ; RET
 .end

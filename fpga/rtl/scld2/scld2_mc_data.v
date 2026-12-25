@@ -9,12 +9,13 @@
 /* verilator lint_off UNUSEDSIGNAL */   // snsh and funw keep the shifted word whole; only the low bits are used
 module scld2_mc_data (
   input clk, input go,
-  input [4:0] act, input mcmpl, input [2:0] lp, input [15:0] res, input c256,
+  input [4:0] act, input k0, input mcmpl, input [2:0] lp, input [15:0] res, input c256,
   input firstf, input last, input fl0,
   input m_rvalid, input [31:0] m_rdata, input rk_desc, input rk_snib, input [2:0] slc,
   input [17:0] r_q,
   output [3:0] m_be, output [31:0] m_wdata, output [3:0] wslots, output rf_needed,
   output over, output bright, output cv_q, output dirty_q,
+  output rec_eq,                             // the cached record equals FREC (LDFL EQ: the colour rule)
   output [31:0] sw1_o, output [17:0] rec_o, output [7:0] oldp_o, output keepb_o, output keepf_o,   // keepb_o/keepf_o: the merged BRIGHT and FLASH (conditions 27, 28; F-130)
           // for scld2_mc_word (M4-3): the newest word read, the cached cell's record, the pixel of RF[d]'s lane in it
   output r_re, output r_we, output [17:0] r_d
@@ -79,6 +80,11 @@ module scld2_mc_data (
   assign r_we = (act == 5'd10) | (act == 5'd11);
   assign r_d = (act == 5'd10) ? frec : rec;
   assign cv_q = cv; assign dirty_q = dirty;
+`ifdef PLANT_RECEQ
+  assign rec_eq = 1'b1;                       // planted fault (bench only): the colour rule never recolours
+`else
+  assign rec_eq = (rec == frec);
+`endif
   wire [31:0] snsh = m_rdata >> {slc[2:1], slc[0] ? 3'd0 : 3'd4};
   wire [3:0] sn = snsh[3:0];  // lint: the upper bits of the shifted word are the other lanes
   wire [31:0] sbw = m_rdata >> {slc[2:1], 3'd0};   // 256 colours: the byte of the lane (the address's low bit is 0)
@@ -101,7 +107,7 @@ module scld2_mc_data (
       5'd15: lm <= 8'hFF >> (3'd7 - res[2:0]);
       5'd16: rsh <= res[2:1];
       5'd17: fcol <= res[7:0];
-      5'd18: frec <= {pfl[3], pfl[2], res[15:0]};
+      5'd18: frec <= {pfl[3], pfl[2], k0 ? rec[15:8] : res[15:8], res[7:0]};      // K[0] (LDRECP): the cached record's paper stays
       5'd19: pfl <= res[5:0];
       default: ;
     endcase

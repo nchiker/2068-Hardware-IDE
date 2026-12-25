@@ -24,6 +24,7 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   wire stall, mcmpl, firstf, last, cz, rk_desc, rk_snib; wire [2:0] slc; wire [9:0] slot_r;
   wire [3:0] wslots; wire rf_needed, over, bright, cv, dirty;
   wire [3:0] d_be; wire [31:0] d_wdata, sw1; wire [17:0] rec; wire [7:0] oldp;
+  wire rec_eq;
   wire c256 = (mode == 3'd2) | (mode == 3'd4) | (mode == 3'd6);
   // conditions: 0..15 (also MOVC's) and 16..26
   wire win0 = (win == 3'd0);
@@ -56,14 +57,14 @@ module scld2_mc #(parameter UCODE = "out/fpga/engine2/ucode.hex", parameter UCOD
   assign run = run_r;
   scld2_mc_rom #(.UCODE(UCODE), .UCODE_B(UCODE_B)) u_rom (.clk(clk), .addr(pc_next), .q(q));
   scld2_mc_seq u_seq (.clk(clk), .rst(rst), .go(go), .stall(stall), .cond_t(cond_t), .cmd(cmd), .q(q), .addr(pc_next), .ui(ui));
-  scld2_mc_alu u_alu (.clk(clk), .op(op), .d(d), .rb(rb), .bm(bm), .k(k), .cmpl(~stall), .movc_ok(movc_ok), .ldfl(act == 5'd21),
+  scld2_mc_alu u_alu (.clk(clk), .op(op), .d(d), .rb(rb), .bm(bm), .k(k), .cmpl(~stall), .movc_ok(movc_ok), .ldfl(act == 5'd21), .rec_eq(rec_eq),
     .p_q(p_q), .w_q(w_q), .mode(mode), .vl(vl), .vt(vt), .bright(bright), .ra(ra), .rbv16(rbv), .res(res), .z_q(z), .n_q(n), .fl(fl));
-  scld2_mc_mem u_mem (.clk(clk), .rst(rst), .act(act), .k0(k[0]), .done_ui(sq == 3'd7), .ra(ra), .res(res[15:0]), .fl0(fl[0]), .rf_needed(rf_needed), .wslots(wslots), .over(over),
+  scld2_mc_mem u_mem (.clk(clk), .rst(rst), .act(act), .k0(k[0]), .cntoff(d == 4'd15), .n(n), .done_ui(sq == 3'd7), .ra(ra), .res(res[15:0]), .fl0(fl[0]), .rf_needed(rf_needed), .wslots(wslots), .over(over),
     .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .stall(stall), .mcmpl(mcmpl), .firstf(firstf), .last(last), .cz(cz),
     .slot_r(slot_r), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc));
-  scld2_mc_data u_data (.clk(clk), .go(go), .act(act), .mcmpl(mcmpl), .lp(ra[2:0]), .res(res[15:0]), .c256(c256), .firstf(firstf), .last(last), .fl0(fl[0]),
+  scld2_mc_data u_data (.clk(clk), .go(go), .act(act), .k0(k[0]), .mcmpl(mcmpl), .lp(ra[2:0]), .res(res[15:0]), .c256(c256), .firstf(firstf), .last(last), .fl0(fl[0]),
     .m_rvalid(m_rvalid), .m_rdata(m_rdata), .rk_desc(rk_desc), .rk_snib(rk_snib), .slc(slc), .r_q(r_q),
-    .m_be(d_be), .m_wdata(d_wdata), .wslots(wslots), .rf_needed(rf_needed), .over(over), .bright(bright), .cv_q(cv), .dirty_q(dirty), .r_re(r_re), .r_we(r_we), .r_d(r_d),
+    .m_be(d_be), .m_wdata(d_wdata), .wslots(wslots), .rf_needed(rf_needed), .over(over), .bright(bright), .cv_q(cv), .dirty_q(dirty), .rec_eq(rec_eq), .r_re(r_re), .r_we(r_we), .r_d(r_d),
     .sw1_o(sw1), .rec_o(rec), .oldp_o(oldp), .keepb_o(keepb), .keepf_o(keepf));
   scld2_mc_word u_word (.clk(clk), .act(act), .k(k), .mcmpl(mcmpl), .c256(c256), .m_rvalid(m_rvalid), .p_q(p_q), .ra(ra), .rbv16(rbv), .sw1(sw1), .rec(rec), .oldp(oldp), .d_be(d_be), .d_wdata(d_wdata),
     .m_be(m_be), .m_wdata(m_wdata), .fl7(fl[7]), .ans_bwe(ans_bwe), .ans_bidx(ans_bidx), .ans_bd(ans_bd), .keyhit(keyhit));

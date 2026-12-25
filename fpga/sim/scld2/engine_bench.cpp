@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
   auto fail = [&](const char* kind, const std::string& what, int cmdNo, int item) {
     printf("FAIL %s cmd=%d access=%d item=%d %s\n", kind, cmdNo, (int)ai, item, what.c_str()); fails++; dump(dumpFile); };
   uint64_t runStart = 0; int cmdsSeen = 0;
-  bool st3ok = false; long d14n = 0; uint64_t d14max = 0;      // D14 (F-131): a $52 read may wait only between a command 3 write and its release, at most 64 clocks after the write
+  bool st3ok = false; long d14n = 0; uint64_t d14max = 0;      // D14 (F-131): a $52 read may wait only between a command 3 or 4 write and its release, at most 64 clocks after the write
   for (now = 0;; now++) {
     top->rst = now < 8;
     // ---- the CPU presents the next access ----
@@ -228,7 +228,7 @@ int main(int argc, char** argv) {
         if (a.val == 0) { jsIdle = true; if (top->dbg_run) { stopRun = true; lateBy["stop during run"]++; } else { drift = 0; stopRun = false; } }
         else {
           cmdIndex++; drift = 0; jsIdle = false; stopRun = false;
-          st3ok = a.val == 3; cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
+          st3ok = a.val == 3 || a.val == 4 /* command 4 (G2): its program says first whether operation 3 refuses it */; cur = Cur(); cur.on = true; cur.i = ai; cur.c0 = now; cur.cls = a.cls; cur.P = a.P; cur.tally = a.tally; cur.no = cmdIndex; cur.cmd = a.val; cur.mode = mode;
           if (a.cls == 'r') cur.pdone = true;
         }
       }
