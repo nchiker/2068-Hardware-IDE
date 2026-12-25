@@ -191,5 +191,5 @@ V, two Gowin release builds of the R2 tree, one placement each, not run on the b
 
 The first build's worst path was the port's arbitration from the controller's `idle_r` back to it; the fix gives the controller a `go` that does not ask `idle` (it takes a job only while idle), in `ts_sdram_port.v`. Fmax after it: `clk_sd` 123.9 MHz (needs 112.9), `clk_mach` 31.6 (28.2), `clk_pix` 58.4 (28.2).
 
-`scld2_spr` alone (S8; synthesis only): 447 LUT, 83 ALU, 41 RAM16, 215 registers, 3 block RAM; the line buffer is one true dual port block (yosys does not infer it, Gowin does). The plan's limits were 850 cells and 5 block RAM: **cells are about at the limit or over** (the whole step adds 707 by this count, without `$84`). The debug build with R2 has not been built.
+`scld2_spr` alone (S8; synthesis only): 447 LUT, 83 ALU, 41 RAM16, 215 registers, 3 block RAM; the line buffer is one true dual port block (yosys does not infer it, Gowin does). The plan's limits were 850 cells and 5 block RAM: **the step is under both** (707 cells and 3 block RAM in the release build, without `$84`). The module alone, counted the same way, is about 776 before place and route, against 630 for the plan's estimates of its parts. The debug build with R2 has not been built.
 
