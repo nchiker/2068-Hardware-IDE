@@ -1,4 +1,4 @@
-# Handoff: the FPGA work (updated 2026-12-24, late)
+# Handoff: the FPGA work (updated 2026-12-25)
 
 ## Read first
 
@@ -12,16 +12,16 @@ The owner settled the speed and storage questions on 2026-12-22: read CLAUDE.md 
 | Faster memory (EB, R3a), windows 2-7 (R5) | merged, checked on the board at 4x (the 1,000 PRINTs timing also at 8x) |
 | Sprites (R2: `$60-$64`, `$83`, modes 1-4; `$84` not built) | merged, reviewed, **passed on the board** |
 | Second AY (`$80-$8F`), new keys (`$20-$25`) | merged, reviewed, **not on the board yet** |
-| Storage `c:` (LOAD, FILES, SAVE, delete) | branch `store-wt`: passed on the board, reviewed, fixed; **being combined with main, not merged** |
+| Storage `c:` (LOAD, FILES, SAVE, delete) | merged 2026-12-25, reviewed; the pre-merge build passed on the board, **the merged build and the last review fixes have not run on it**. The storage program is loaded from a PC |
 | Drawing commands G1-G4 (`FILL`, `CIRCLE`) | branch `g-wt`: G1 and G2 committed, later parts being built. No string command on the board (LeapNext dropped it) |
 | Network (Pico 2 W) | last, not started (plan part E) |
 
-Release build of main after the AY merge: 0 violations, 15,037 logic cells, 42 of 46 block RAMs. Nothing has been tried on a Pi 400.
+Release build of main after the storage merge: 0 violations, 15,362 logic cells, 42 of 46 block RAMs. Nothing has been tried on a Pi 400.
 
 ## Worktrees and what runs
 
-- `../2068-Hardware-IDE-store` (`store-wt`): main is merged into it (`e26357d`); tests of the combined tree were running. When they pass: push to main, add the STATUS line, tell LeapNext (row 17 of `docs/LEAPNEXT_CHANGES.md`). Its board builds are in its `out/board-session/`.
-- `../2068-Hardware-IDE-g` (`g-wt`, started from `r2-wt`): the drawing-commands builder's, with uncommitted work. It needs main (and storage, once merged) before its own merge.
+- `../2068-Hardware-IDE-store` (`store-wt`): merged. Its board builds are in its `out/board-session/`; keep them until the merged build has run on the board.
+- `../2068-Hardware-IDE-g` (`g-wt`, started from `r2-wt`): the drawing-commands builder's, with uncommitted work. It needs main (with storage) before its own merge.
 - `../2068-Hardware-IDE-ay`, `-eb`, `-r2`, `-r3`, `-r5`: merged; can be removed.
 - Check for running builds and test runs (`ps`) before starting a heavy one.
 
@@ -31,7 +31,7 @@ Release build of main after the AY merge: 0 violations, 15,037 logic cells, 42 o
 - The carrier board, when it arrives (first week of January): `fpga/REMAINING_PLAN.md` part D. It needs a new `--carrier` build from that day's main; D1 to D3 are checks with no Tang fitted.
 - Buying a Pico 2 W, when networking starts.
 
-## Next, after storage and drawing
+## Next, after drawing
 
 `fpga/REMAINING_PLAN.md` section 1: several files open for writing, storage without the PC (step D), faster scroll with a window open, carrier bring-up, ROMs/tapes/cartridges from the card (RS), modes 5 and 6 and DMA to video (R3b), stock-screen link (R4), the finished machine (RE), then the network.
 
