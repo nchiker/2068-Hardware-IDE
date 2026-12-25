@@ -99,6 +99,11 @@ if (part === 'regs') {
   const expectMatch = (tag, r) => { if (!r.result) return false; if (exitCodeOf(r.result) !== 0) { fail(tag + ': the compare did not match:\n' + r.result.text.split('\n').slice(0, 30).join('\n')); return false; } console.log(tag + ': ' + (r.result.text.split('\n').find((l) => l.startsWith('MATCH')) ?? r.result.text.split('\n')[0]).slice(0, 200)); return true; };
   const banks = ['--banks', 5, '--bank2', b2];
   expectMatch('regs: gw-regs 4 frames, banks 5 (the JS F8 fit)', go(mach, 'regs-base', 'gw-regs', 4, banks));
+  // $32 = $FF (LeapNext's "HOME over slot 1") after bank $FE (not there): the register reads $FF and slot 1 reads HOME, whatever the bank limit is. The HDL equals these results by the compare above
+  { const { createScenario } = await import('../fpga/sim/trace/scenarios.mjs'); const m = createScenario('gw-regs'); for (let i = 0; i < 4; i++) m.runFrame();
+    const home = rd('ts2068-0.rom'), at = 0xA000 + 132 + 10 + 7 * 11;      // two register passes of 66, 10 scratch reads, then 11 results a bank; $FF is the eighth
+    const got = [...m.memory.ram.subarray(at, at + 9)], want = [0xFF, ...[0x2000, 0x2001, 0x2123, 0x27FF, 0x3000, 0x3D00, 0x3FFE, 0x3FFF].map((a) => home[a])];
+    if (got.join() !== want.join()) fail('regs: $32 = $FF does not show HOME over slot 1: ' + got + ', wanted ' + want); else console.log('regs: $32 = $FF reads $FF and shows HOME over slot 1 (8 places)'); }
   // with bs_banks = 0 nothing of F8 answers: the same program on the stock machine (the same scenario written as stock: gw-regs-stock)
   expectMatch('regs: gw-regs-stock with no banks equals the stock machine', go(mach, 'regs-stock', 'gw-regs-stock', 4, []));
   // LeapNext's command banks (roms/leapnext-banks.bin, 7 banks) if present: $35, $32 and slot-1 reads equal the JS F8 fit given those banks
@@ -106,6 +111,15 @@ if (part === 'regs') {
     const lnb = rd('leapnext-banks.bin'), lp = Buffer.alloc(0x10000 + lnb.length); lnb.copy(lp, 0x10000); writeFileSync(RUN + 'ln.b2', lp);
     expectMatch('regs: gw-regs-ln 4 frames, LeapNext\'s ' + (lnb.length / 8192) + ' command banks', go(mach, 'regs-ln', 'gw-regs-ln', 4, ['--banks', lnb.length / 8192, '--bank2', RUN + 'ln.b2']));
   } else console.log('regs: LeapNext\'s bank file is absent: that case NOT RUN');
+  // F-223: at most 228 command banks. The board is told 255, with other bytes in bank-2 pages 236-251 (the cartridge's): only the limit keeps banks 228 and up shut, as the JS machine with 228 banks has them
+  { const S = await import('../fpga/sim/trace/scenarios.mjs'), all = S.gwLimitBanks(S.GW_LIMIT + 16), lim = Buffer.alloc(0x10000 + all.length); Buffer.from(all.buffer).copy(lim, 0x10000);
+    writeFileSync(RUN + 'limit.b2', lim); const opts = ['--banks', 255, '--bank2', RUN + 'limit.b2'];
+    const m = S.createScenario('gw-limit'); m.runFrame();
+    const want = S.GW_LIMIT_PICKS.flatMap((b) => [b, ...S.GW_LIMIT_AT.map((a) => (b < S.GW_LIMIT ? S.gwLimitByte(b, a - 0x2000) : 0xFF))]), got = [...m.memory.ram.subarray(0xA000, 0xA000 + want.length)];
+    if (got.join() !== want.join()) fail('regs: gw-limit in the JS machine: ' + got + ', wanted ' + want);
+    expectMatch('regs: gw-limit, 255 banks told: 227 shows, 228, 235 and 243 are shut as at 228 banks', go(mach, 'regs-limit', 'gw-limit', 1, opts));
+    const p = go(await buildBoardMachine({ ram: 'sdram', plant: 'PLANT_GW_LIMIT' }), 'regs-plant_gw_limit', 'gw-limit', 1, opts);
+    if (!p.result || exitCodeOf(p.result) !== 1 || p.result.kind !== 'din') fail('planted PLANT_GW_LIMIT was not found: ' + (p.result ? p.result.result + ' ' + p.result.kind : 'no result')); else console.log('planted PLANT_GW_LIMIT (no limit): found at row ' + p.result.row); }
   for (const [pl, kind, what, more] of PLANTS) {
     const r = go(pl ? plants[pl] : mach, 'regs-' + (pl || 'bankbyte').toLowerCase(), 'gw-regs', 4, [...banks, ...more]);
     const hit = r.result && exitCodeOf(r.result) !== 0 && (kind === null || r.result.kind === kind);

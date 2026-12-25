@@ -13,7 +13,7 @@ const ROM_SIZE = 8192;
 export function makeCard(o = {}) {
   const fd = o.image ? openSync(o.image, 'r') : null; const size = o.image ? statSync(o.image).size : 0;
   const c = { ncr: o.ncr ?? 1, tokenDelay: o.tokenDelay ?? 1, busyCount: o.busyCount ?? 3, v1: !!o.v1, neverReady: !!o.neverReady, noCard: !!o.noCard,
-    errSector: o.errSector ?? -1, serveNextOnce: o.serveNextOnce ?? -1, sel: false, spi: false, ready: false, acmd: false, lowClocks: 0, cmd: [], out: [], stream: false, nextSector: 0, busyLeft: -1, log: [], reads: [], firstFast: false };
+    errSector: o.errSector ?? -1, errFrom: o.errFrom ?? null, serveNextOnce: o.serveNextOnce ?? -1, sel: false, spi: false, ready: false, acmd: false, lowClocks: 0, cmd: [], out: [], stream: false, nextSector: 0, busyLeft: -1, log: [], reads: [], firstFast: false };
   // o.patch: [[sector, offset, [bytes]]...] served in place of the image's bytes (the bench's side only; the image file is never written)
   // Writes (storage S1): kept in memory (c.written), never in the image file. Busy time: o.writeBusy (T-states, or a function of (write number, sector)),
   // measured with c.now() when the bench sets it, else in bytes exchanged. Faults: o.writeResp {n: data response byte}, o.tornWrite n, o.deadAfterWrite n.
@@ -46,9 +46,12 @@ export function makeCard(o = {}) {
   const respond = (...b) => { for (let i = 0; i < c.ncr; i++) c.out.push(0xFF); c.out.push(...b); };
   const pushBlock = (s) => {
     for (let i = 0; i < c.tokenDelay; i++) c.out.push(0xFF);
+    const hit = c.errFrom && s === c.errFrom.sector && ++c.errFrom.seen >= c.errFrom.read;
+    if (hit && !c.errFrom.change) { c.out.push(0x08); c.stream = false; return; }
     if (s === c.errSector) { c.out.push(0x08); c.stream = false; return; }
     let n = s; if (c.serveNextOnce === s) { n = s + 1; c.serveNextOnce = -1; c.planted = true; }
-    const d = sector(n); c.reads.push(s); c.out.push(0xFE, ...d); const k = crc16(d); c.out.push(k >> 8, k & 255);
+    const d = sector(n); if (hit) d[c.errFrom.change[0]] = c.errFrom.change[1];      // errFrom.change [offset, byte]: that read gives other data, with a CRC that fits
+    c.reads.push(s); c.out.push(0xFE, ...d); const k = crc16(d); c.out.push(k >> 8, k & 255);
   };
   const exec = () => {
     const [b0, a3, a2, a1, a0, cr] = c.cmd; c.cmd = []; const idx = b0 & 63, arg = ((a3 << 24) | (a2 << 16) | (a1 << 8) | a0) >>> 0;
@@ -104,11 +107,12 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
 //       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 8192),
 //       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
+//       cartOn, cartWr (the flags of a cartridge already in memory: $C7 bit 2; R.cartOn, R.cartWr are what they are at the end, its bytes are in R.bank2 from page 236, F-223),
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
   const mem = new Uint8Array(65536); let card = o.card ? makeCard(o.card) : makeCard({ noCard: true }), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu
-  const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
+  const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
   const fail = (m) => { if (R.ok) R.fail.push(m + ' (T ' + T + ')'); R.ok = false; };
@@ -133,7 +137,7 @@ export function runBoot(o) {
         case 0xC1: return rx;
         case 0xC3: return (T < busyUntil ? 0x80 : 0) | (fast ? 2 : 0) | (csSel ? 1 : 0);
         case 0xC5: return o.fit1 ?? 0;
-        case 0xC7: return (o.menuAsked ? 1 : 0) | (R.tapeLen ? 2 : 0);
+        case 0xC7: return (o.menuAsked ? 1 : 0) | (R.tapeLen ? 2 : 0) | (R.cartOn ? 4 : 0);
         case 0xC9: return fit2;
         case 0xFE: keyAt(); return keyBits(down, p >> 8);
         default: if (lo & 1) return 0xFF; fail('IN from unexpected port ' + p.toString(16)); return 0xFF;
@@ -146,6 +150,8 @@ export function runBoot(o) {
         case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
         case 0xC5:
           if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
+          else if ((b & 0xE0) === 0x40) { const bit = 1 << (b & 15); R.cartOn |= bit; R.cartWr = b & 16 ? R.cartWr | bit : R.cartWr & ~bit; }
+          else if (b === 0x60) { R.cartOn = 0; R.cartWr = 0; }
           else if (b === 0xC2) R.tapeLen = Math.min(wa & 0x3FFFFF, 1 << 20);      // RS: the tape player's length
           else if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
           else if (b === 0xA5) {

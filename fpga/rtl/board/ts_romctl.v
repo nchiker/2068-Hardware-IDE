@@ -2,11 +2,13 @@
 // ($C1-$CF, decoded on the low byte only while BOOT), the SPI master, the bank-2 writer with its image counter, and the 1 ms reset pulse. clk_mach only.
 // Its registers are never reset by the machine's reset (mrst): they change only by power-on (the initial values), the menu event, the hand-over and the boot ports (2.1). mrst resets ts_spi.
 // Part 4 adds HOLD and the serial route (2.6): frame 87 (sel_ev, sel_t) enters HOLD, clears the image counter and sets the bank-2 address; the bytes of frames 88 and 89 (img_valid, img_byte, img_dst, img_first, img_ready) are
-// written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 244); every refusal
+// written to bank 2 (88: in HOLD only, one write every 8 machine clocks, counted, never past the image's end) or taken as the start frame (89: m, b, 8 name bytes; refused unless HOLD, m[7:2] = 0, b <= 228); every refusal
 // of a well-formed frame counts once in img_err (also ibad, a bad sum, from the frame parser). menu_ev (S1 long press, frame 8B) opens the latch from any state. LOADER = 0 (the --ram bram build): no menu, no HOLD, every serial frame
 // refused and counted. The machine is held in reset by the top while st is HOLD.
 // Boot ports (odd, boot mode only): $C1 SPI data (read: last byte), $C3 SPI control {CS, FAST} (read {BUSY, 5'b0, FAST, CS}), $C5 write $A5 hand-over / $C0 clear the image counter / $B0-$B3 the speed ceiling (F10; a code above the board's top TOP gives TOP, F-160: 3 gives 2 at TOP 2, the board's TOP is 1; the setting stays at 1x until the hand-over's reset, so the boot program runs at 1x) (read FIT0),
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
+// Cartridge (F-223): $C5 $40 | writable<<4 | page says that page is there; $C5 $60 takes all out; $C7 read bit 2 = a cartridge is in. Set by the boot program; kept through a reset and a visit to the menu (the pages
+// stay in SDRAM); taken out by the serial route's frame 87.
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
 // RS (the tape from the card): a bank-2 address with bit 23 set selects tape space, the lower 1 MB of SDRAM bank 1, so $CF then writes there (w2_tape; not counted in the image counter); $C2 to $C5 gives the tape
 // player its length, the low 22 bits of what was written to $CD; $C7 read bit 1 = a tape is in. Planted faults (bench defines only): PLANT_TAPEBANK (tape bytes go to bank 2), PLANT_TAPE2M (no 1 MB wrap).
@@ -25,6 +27,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   output gw_on,                                            // F8 (F-74): RUN with command banks loaded: the gateway exists (a function of registers, constant between hand-overs)
   output w2_wr, output [20:0] w2_addr, output [7:0] w2_data,
   output w2_tape, output tape_ld, output [21:0] tape_ld_len, input tape_in,   // RS: the card's tape
+  // the cartridge (F-223): page {exrom, chunk} is "there" (cart_on) and takes writes (cart_wr); its bytes are in bank 2 page 236 + {exrom, chunk}. Both 0 in boot mode (the boot program pages the EXROM to check it)
+  output [15:0] cart_on, output [15:0] cart_wr,
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err,
   output spi_cs_n, output spi_sck, output spi_mosi, input spi_miso,
   // storage S2: in a visit of the storage program (vis) the SPI master answers at $C1/$C3 (the other boot ports stay boot only); io_rd_take starts the next byte with auto-read; stor: the storage program is loaded ($C7 bit 4, or bit 2 of the serial start frame's map byte)
@@ -35,6 +39,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   localparam [1:0] S_BOOT = 2'd0, S_RUN = 2'd1, S_HOLD = 2'd2;
   localparam [1:0] SRC_BRAM = 2'd0, SRC_SD = 2'd1, SRC_SERIAL = 2'd2;
   reg [1:0] cl_r = 2'd0;                                  // F10: the ceiling; never reset by mrst, 0 at power-on and at the menu
+  reg [15:0] con = 16'd0, cwr = 16'd0;                     // the cartridge's pages (F-223)
   reg xs = 1'b0; assign ex_std = xs;                      // RS: the EXROM in bank 2 holds stock's bytes at the tape door's places (the boot program or fpga-load checked them)
   reg [1:0] stq; reg hs, es, ma; reg sl = 1'b0; assign stor = sl; reg [7:0] bk; reg [63:0] nm; reg [1:0] sr;
   reg [23:0] wa; reg [1:0] it; reg [20:0] il; reg [15:0] is; reg [7:0] ie; reg [14:0] pc;
@@ -69,7 +74,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast, spi_x2, spi_auto;
   wire spi_next = io_rd_take && (bp || vp) && io_addr[3:1] == 3'd0;
   wire spi_acc = (io_rd_start || io_wr_start) && (bp || vp) && io_addr[3:1] == 3'd0;
-  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {6'b0, tape_in, ma} : FIT1;
+  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {5'b0, |con, tape_in, ma} : FIT1;
   ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .data_acc(spi_acc), .hold(spi_wait), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
@@ -99,12 +104,15 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   assign w2_addr = tsp ? {1'b0, wa[19:0]} : wa[20:0];
 `endif
   assign tape_ld = w_c5 && io_wdata == 8'hC2; assign tape_ld_len = wa[21:0];
+  assign cart_on = boot_open ? 16'd0 : con; assign cart_wr = boot_open ? 16'd0 : cwr;
 
   wire hand = w_c5 && io_wdata == 8'hA5, clr = w_c5 && io_wdata == 8'hC0, spd_b = w_c5 && io_wdata[7:2] == 6'b101100;       // $B0-$B3
   always @(posedge clk) begin
     if (pc != 15'd0) pc <= pc - 15'd1;
     if (w_c7) begin hs <= io_wdata[0]; es <= io_wdata[1]; xs <= io_wdata[2]; sl <= io_wdata[4]; end
     if (w_c9) bk <= io_wdata;
+    if (w_c5 && io_wdata[7:5] == 3'b010) begin con[io_wdata[3:0]] <= 1'b1; cwr[io_wdata[3:0]] <= io_wdata[4]; end
+    if ((w_c5 && io_wdata == 8'h60) || (LOADER_SERIAL != 0 && sel_ev)) begin con <= 16'd0; cwr <= 16'd0; end
     if (w_cb) nm <= {nm[55:0], io_wdata};
     if (w_cd) wa <= {wa[15:0], io_wdata};
     if (w_cf) wa <= wa + 24'd1;
@@ -143,7 +151,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
           si <= ix + 4'd1;
           case (ix)
             4'd0: begin ok89 <= in_hold && img_byte[7:4] == 4'd0; tm <= img_byte[3:0]; if (!(in_hold && img_byte[7:4] == 4'd0)) inc = 1'b1; end
-            4'd1: if (ok89) begin if (img_byte <= 8'd244) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
+            4'd1: if (ok89) begin if (img_byte <= 8'd228) bq <= img_byte; else begin ok89 <= 1'b0; inc = 1'b1; end end
             4'd9: if (ok89) begin nm <= {nm[55:0], img_byte}; bk <= bq; stq <= S_RUN; sr <= SRC_SERIAL; hs <= tm[0]; es <= tm[1]; sl <= tm[2]; xs <= tm[3]; ma <= 1'b0; pc <= PULSE; end
             default: if (ok89 && ix >= 4'd2 && ix <= 4'd8) nm <= {nm[55:0], img_byte};      // F8 M1: a name byte is stored as sent (the frame's sum guards it)
           endcase

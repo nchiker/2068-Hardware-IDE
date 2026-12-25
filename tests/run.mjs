@@ -286,8 +286,13 @@ const TESTS = {
   'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
   'fpga-rom-classic': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['classic'], 'fpga-rom'),     // RS: the stock ROM from the card (JS bench of the boot program)
   'fpga-rom-tapes': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['tapes'], 'fpga-rom'),     // RS: the menu's tape page and the load from the card (JS bench)
+  'fpga-rom-carts': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'fpga/sim/trace/scenarios-cart.mjs', 'demos/cart-test.dck', 'core', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs', 'roms'], ['carts'], 'fpga-rom'),     // F-223: the menu's cartridge page and the load from the card (JS bench)
   'fpga-rom-taperule': test(['core', 'tools/make-tape.mjs', 'roms'], ['taperule'], 'fpga-rom'),     // RS: the tape's start and stop rule over the real ROMs (JS)
   'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
+  'fpga-rom-cart': test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cart'], 'fpga-rom'),     // F-223: cartridge pages in bank 2 equal the JS machine with the cartridge inserted
+  'fpga-rom-cartfive': stepEnd(test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartfive'], 'fpga-rom')),     // F-223: the other four downloaded cartridges equal the lab (20 min)
+  'fpga-rom-cartctl': test(['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v', 'fpga/sim/boot/cartctl_bench.cpp', 'fpga/sim/boot/cartctl_top.v', 'fpga/sim/board/build.mjs'], ['cartctl'], 'fpga-rom'),     // F-223: the cartridge's flags in ts_romctl
+  'fpga-rom-cartboot': stepEnd(test([...BOARD_HDL, 'fpga/boot', 'fpga/sim/boot', 'demos/cart-test.dck', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartboot'], 'fpga-rom')),     // F-223: C, 1, 0 in the menu, then our test cartridge on the board's form equals the lab (16 min)
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),

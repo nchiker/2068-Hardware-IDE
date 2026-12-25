@@ -185,7 +185,7 @@ The idea stands: stock ROM, screen ROMs and tapes from the card, chosen in the m
 | In section 9 | Now |
 |---|---|
 | Built before storage; its own card code | **After storage D.** Use the shared card routines (`fpga/boot/shared/`), with the cure for a card left in the middle of a write. The menu must also load `ROMS/STORAGE.BIN` |
-| Bank 2 pages 0-7 and up | Pages 252-255 are the storage program (F-189). Command banks stop at 244, and lower with cartridges (below) |
+| Bank 2 pages 0-7 and up | Pages 252-255 are the storage program (F-189). Command banks stop at 228, pages 236-251 are the cartridge's (F-223) |
 | Boot program 5,706 of 6,144 bytes | 5,216 since the simpler menu (R), before storage D adds to it. The 8K boot ROM is still right |
 | Menu with `T` and a list | The owner found the old menu too busy. **One extra line, only if the card has tapes or cartridges;** the lists are pages of their own |
 | 9.2: proof tick for tick at 1x, 2x and 4x | Tick for tick at **1x only.** Above 1x the CPU may wait (F-181): compare results. Fewer scenes; F-213 stands |

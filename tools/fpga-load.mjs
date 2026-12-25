@@ -10,7 +10,7 @@
 //   come from bank 2, bit 2 the storage program is loaded, bit 3 that EXROM is stock's, b the banks, the name of 8 characters $20-$5F, upper-cased and padded with spaces). After each image the tool reads the report's IMG line (LEN and SUM) and, if they differ from the file, sends that image once more.
 //   --leapnext-build [DIR]: the three files leapnext-0.rom, leapnext-1.rom, leapnext-banks.bin of DIR (default roms/) as HOME, EXROM and BANKS, name LEAPNEXT, banks 7.
 //   --gap: milliseconds after a frame's transmission time before the next (default 4: the frame is delivered and written within about 0.3 ms of its last byte; this is a margin).
-//   HOME is at most 16,384 bytes, EXROM 8,192, BANKS at most 244 banks (0x1E8000 = 1,998,848 bytes; pages 252-255 are the storage program's); the logic drops a byte past the end and counts it in IERR.
+//   HOME is at most 16,384 bytes, EXROM 8,192, BANKS at most 228 banks (0x1C8000 = 1,867,776 bytes; pages 236-251 are the cartridge's, 252-255 the storage program's); the logic drops a byte past the end and counts it in IERR.
 // Exports the frame encoder (frame87, frame88, frame89, frame8B, imageFrames, startFrame, sumOf) for the benches; the main program runs only when this file is the command.
 "use strict";
 import { readFileSync, existsSync, createReadStream, openSync, writeSync, closeSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { exromProblems } from '../fpga/build/roms.mjs';
 
-export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, T_STORE = 4, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1E8000, 4: 0x8000 };
+export const T_HOME = 1, T_EXROM = 2, T_BANKS = 3, T_STORE = 4, MAXLEN = { 1: 0x4000, 2: 0x2000, 3: 0x1C8000, 4: 0x8000 };
 export const sumOf = (a) => { let s = 0; for (const b of a) s = (s + b) & 255; return s; };
 export const sum16 = (a) => { let s = 0; for (const b of a) s = (s + b) & 0xFFFF; return s; };
 export const frame87 = (t) => [0x57, 0xAB, 0x87, t];
@@ -34,7 +34,7 @@ export function nameBytes(name) {
   return b;
 }
 export function frame89(m, banks, name, force = false) {
-  if (!force && (banks < 0 || banks > 244)) throw new Error('banks 0-244');
+  if (!force && (banks < 0 || banks > 228)) throw new Error('banks 0-228');
   const d = [m, banks, ...nameBytes(name)]; return [0x57, 0xAB, 0x89, d.length, ...d, sumOf(d)];
 }
 export const startFrame = ({ home, exrom, storage = false, exstd = false, banks = 0, name }) => frame89((home ? 1 : 0) | (exrom ? 2 : 0) | (storage ? 4 : 0) | (exstd ? 8 : 0), banks, name);
@@ -59,7 +59,7 @@ async function main() {
   if (!bramRom) { home ??= ROOT + 'roms/ts2068-0.rom'; exrom ??= ROOT + 'roms/ts2068-1.rom'; }
   const files = [[T_HOME, home], [T_EXROM, exrom], [T_BANKS, banksF], [T_STORE, storeF]].filter((x) => x[1]).map(([t, f]) => { if (!existsSync(f)) { console.log('no such file: ' + f); process.exit(1); } return { t, f, data: readFileSync(f) }; });
   for (const x of files) if (x.data.length > MAXLEN[x.t]) { console.log(x.f + ': ' + x.data.length + ' bytes is over the ' + MAXLEN[x.t] + ' of its place'); process.exit(1); }
-  const bankCount = banksF ? Math.min(244, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
+  const bankCount = banksF ? Math.min(228, Math.ceil(files.find((x) => x.t === T_BANKS).data.length / 8192)) : 0;
   const stt = spawnSync('stty', ['-F', port, '115200', 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']);
   if (stt.status !== 0) { console.log(port + ': stty failed: ' + String(stt.stderr).trim()); process.exit(1); }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const fd = openSync(port, 'w'); const send = (bytes) => writeSync(fd, Buffer.from(bytes));

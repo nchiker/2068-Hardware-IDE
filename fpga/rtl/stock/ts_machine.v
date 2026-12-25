@@ -19,6 +19,8 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   output io_wr, output [7:0] io_addr, output [7:0] io_wdata, input xio_sel, input [7:0] xio_q,
   // F8 (F-74 to F-76, F8_BRIEF.md 4.1): the gateway's hooks. Inputs: gw_on (the pair and the doors exist), ov_on/ov_open (the command bank over slot 1, effective for this row), pat_on/pat_at/pat_tgt (the three bytes "JP target" over
   // pat_at); outputs: the events the doors use (one tick each, at phase 0 or 6 of a non-stop row), the byte the CPU takes, ext_ov, io_t1 and the I/O read strobes. Tie every input 0 and ignore the outputs: the machine is exactly F7's.
+  // the cartridge (F-223, ts_mem): which pages are there and writable (ts_romctl); cart_sel: this address is a cartridge page's, cart_ix = {exrom, chunk}. Tie the inputs 0: stock
+  input [15:0] cart_on, input [15:0] cart_wr, output cart_sel, output [3:0] cart_ix,
   input gw_on, input ov_on, input ov_open, input pat_on, input [15:0] pat_at, input [15:0] pat_tgt,
   output fetch_go, output read_go, output read_take, output intack, output ext_ov, output [7:0] di_take, output io_t1, output io_rd_start, output io_rd_take, output [15:0] a_o, output [7:0] f4_o,
   // F9 (F-82, F9_BRIEF.md 2.2): the memory part. mem_on: it exists (the F8 benches tie 0: every slot stays stock, the machine is F8's); mem_sel: the pair's register number; mem_clr: the start-up door (the machine's reset clears it too).
@@ -121,7 +123,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .vis(vis), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .f4(f4), .vis(vis), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .cart_on(cart_on), .cart_wr(cart_wr), .cart_sel(cart_sel), .cart_ix(cart_ix), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH
