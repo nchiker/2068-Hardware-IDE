@@ -6,7 +6,7 @@ shows in the lab with the same ROM goes to the ROM's project; one that shows onl
 
 ## Get ready (PC)
 1. Bitstream: the release build of the merged work (it takes everything from the card, nothing from the PC):
-   `openFPGALoader -b tangnano20k /home/charlie.day/Projects/2068-Hardware-IDE-g/out/fpga/build/ts_release/impl/pnr/ts_release.fs`
+   `openFPGALoader -b tangnano20k /home/charlie.day/Projects/2068-Hardware-IDE/out/board-session/morning-release.fs`
 2. Card (FAT32). Lay it out into an empty folder, then copy `ROMS`, and `FILES` if the card has none, to the card:
    `node tools/fpga-card.mjs DIR --leapnext`
    `--leapnext` takes `~/Projects/LeapNext/out/build`. **Use instead LeapNext's font build `925600560c4b`** (drawing, the
@@ -20,6 +20,9 @@ shows in the lab with the same ROM goes to the ROM's project; one that shows onl
 **To start a tape:** in the menu press `T`, then the tape's number (SPACE for more). Start the set named in the
 step, type `LOAD ""` and ENTER (on the Classic ROMs: `J`, `"`, `"`, ENTER). The tape plays by itself. If the
 program does not start by itself, type `RUN`.
+
+**The card folder is already laid out** (2026-12-25): `out/board-session/card-today/` (font build, `TAPES` included).
+Claude copies it to the card, so steps 2 and 3 above need no typing from the owner.
 
 ## 1. Second sound chip and new keys
 1. Set CLASSIC + * COMMANDS, tape `chips.tap`. Listen: one chip alone, the other alone, then both (six voices).
