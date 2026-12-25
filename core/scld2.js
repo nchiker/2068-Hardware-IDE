@@ -1427,7 +1427,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       if (r === SPRITE.data) { const v = shadow[spriteAt]; spriteAt = (spriteAt + 1) & 511; return v; }
       if (r === SPRITE.see) return seeAsked;
       if (r === SPRITE.background) return bgAsked;
-      if (r === SPRITE.control) return ctlAsked;
+      if (r === SPRITE.control) { latchTo(tick); return ctlAsked; }   // go is clear from line 39, for a program polling it
       if (r === MOTION.xLow) return xAsked & 255;
       if (r === MOTION.xHigh) return (xAsked >> 8) & 255;
       if (r === MOTION.yLow) return yAsked & 255;
