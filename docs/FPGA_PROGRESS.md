@@ -1,4 +1,4 @@
-# FPGA progress: done, running, left (one page; updated 2026-12-24)
+# FPGA progress: done, running, left (one page; updated 2026-12-25)
 
 Details and figures: the end of `docs/STATUS.md`. The plan and order: `fpga/REMAINING_PLAN.md`. Decisions: `fpga/DECISIONS.md`. Size per block: `fpga/figures/budget-by-module.md`. To carry on the work: `docs/HANDOFF_FPGA_RUN.md`. Nothing here has been tried on a Pi 400.
 
@@ -11,9 +11,9 @@ Details and figures: the end of `docs/STATUS.md`. The plan and order: `fpga/REMA
 
 ## Merged, not yet on the board
 - Second AY (`$80-$8F`) and new keys (`$20-$25`).
+- Storage `c:` (LOAD, FILES, SAVE, delete; one file open for writing; the storage program is loaded from a PC). The pre-merge build passed on the board; the merged build and the last review fixes have not run on it.
 
 ## Running
-- Storage `c:` (branch `store-wt`): LOAD, FILES, SAVE and delete passed on the board; reviewed and fixed; being combined with main, not merged.
 - Drawing commands G1-G4 (`FILL`, `CIRCLE`; branch `g-wt`). No string command on the board.
 
 ## Left, in the agreed order

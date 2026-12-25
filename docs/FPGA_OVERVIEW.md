@@ -3,19 +3,19 @@
 Written 2026-12-18 for someone new to the project; brought up to date 2026-12-19 (late evening: the owner's mode 5 picture result, the F5 brief; night: sound over HDMI decided, F-52, step F6). It is updated at the end of every FPGA step and whenever an agent decides or measures something (`fpga/PLAN.md` section 5). It is a map, not a spec: each section says where the detail is. Marks used: documented (in a datasheet or manual), measured (one board, one run unless said), unknown.
 The Tang Nano 20K board has been used on 2026-12-19 for the video test pattern (B2, one monitor), the SDRAM tester (B3 and B3b) and the clock measurements (F-37). The stock machine (F4, with the F5 board design) has been on the board since the night of 2026-12-19: it boots the stock ROM, the clock check passes (CLOCK OK), the report's frame CRC DF0E1EB8 equals our JS machine's frame 199, a typed `PRINT 2+2` shows 4 on the screen dump, a TAP sent from the PC loads, and all of it was read over the serial port. The monitor was not connected for that run; later the same night the owner looked at the picture (start screen, Hangman: correct) and, with the F6 HDMI-sound build, heard the machine over the HDMI cable on a monitor with speakers (tape loading tones and Hangman: picture and sound correct; low tone left, high tone right in the test patterns). The membrane has not been wired. The FPGA design is another form of the machine and does not run on a Raspberry Pi; the Pi 400 runs the browser lab (card release 1, 2026-12-10: `docs/STATUS.md`).
 
-## Where it stands (2026-12-24)
+## Where it stands (2026-12-25)
 
 This section is current; the sections below it were written as the work went and are history where they disagree. Figures are in `docs/STATUS.md`, what is left in `docs/FPGA_PROGRESS.md`.
 
 **Tried on the Tang Nano 20K** (built from the source, one board, owner at the monitor): the stock 2068; a menu of ROM sets on an SD card (one card tried); ROMs sent over USB from a PC; Classic+\*; up to 1,792K of added memory and the DMA; SCLD 2 picture modes 1 to 4 with its drawing engine, second picture, windows (at 4x) and sprites; the processor at 1x, 2x, 4x and 8x (above 1x results are the lab's, but the processor may wait for memory); sound over HDMI; a USB keyboard through a Raspberry Pi Pico.
 
-**In the source, not yet tried on the board:** the second AY and the new keys.
+**In the source, not yet tried on the board:** the second AY and the new keys. Storage (`c:`) on the board's SD card: loading, listing, saving and deleting passed on the board with the build from before the merge; the merged build and the last review fixes have not run on it, and the storage program is loaded from a PC.
 
-**Not in main yet:** storage (`c:`) on the board's SD card is on a branch (loading, listing, saving and deleting passed on the board); the drawing commands `FILL` and `CIRCLE` are being built on another.
+**Not in main yet:** the drawing commands `FILL` and `CIRCLE` are being built on a branch.
 
 **Not built:** DMA to video memory, picture modes 5 and 6, the stock-screen link, the sprite-pair question `$84`, the network (last, on a Pico 2 W helper). The string command stays lab only.
 
-**Last release build** of main: 15,037 logic cells, 42 of 46 block RAMs, no timing violations. The public download on the site is older: the debug build from commit 5f6c272 (2026-12-23), without windows, sprites, the second AY, the new keys or storage.
+**Last release build** of main: 15,362 logic cells, 42 of 46 block RAMs, no timing violations. The public download on the site is older: the debug build from commit 5f6c272 (2026-12-23), without windows, sprites, the second AY, the new keys or storage.
 
 ## What we are trying to do
 The TS2068 Hardware Lab is a browser simulator of a stock TS2068 plus invented extras (faster CPU, more memory, a
