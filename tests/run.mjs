@@ -284,6 +284,8 @@ const TESTS = {
   // F7 (fpga/F7_BRIEF.md): ROM sets, one unit a part (tests/fpga-rom.mjs <part>).
   'fpga-spi': test(['fpga/rtl/board/ts_spi.v', 'fpga/sim/spi', 'fpga/tools.lock'], ['spi'], 'fpga-rom'),
   'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
+  'fpga-rom-classic': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['classic'], 'fpga-rom'),     // RS: the stock ROM from the card (JS bench of the boot program)
+  'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),

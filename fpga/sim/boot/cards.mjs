@@ -45,6 +45,12 @@ const RECIPES = {
   C5: { fat16: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
   CL: { fat32: true, files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)'], ['ROMS/DEFAULT.TXT', 'leapv2']] },
   C2: { fat32: true, mbr: true },
+  // RS: the stock ROM as a set. K1: CLASSIC alone. K2: CLASSIC, CLASSICX (banks only) and LEAPV2. K3: CLASSIC with one byte of the EXROM changed. K4: CLASSIC without EXROM.ROM
+  K1: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')]] },
+  K2: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')], ['ROMS/CLASSICX/BANKS.BIN', rom('commands.bin')], ['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['ROMS/LEAPV2/NAME.TXT', 'Leap V2 (MIT)']] },
+  K3: { fat32: true, badEx: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')]] },
+  K5: { fat16: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSIC/EXROM.ROM', rom('ts2068-1.rom')]] },
+  K4: { fat32: true, files: [['ROMS/CLASSIC/HOME.ROM', rom('ts2068-0.rom')], ['ROMS/CLASSICX/BANKS.BIN', rom('commands.bin')], ['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')]] },
   C6: { fat32: true, banksLimits: true },
   // the menu's widest screen: nine sets with long names (cut with ".."), and a DEFAULT.TXT naming one of them, so the countdown line is at its longest
   C7: { fat32: true, files: [...Array.from({ length: 9 }, (_, i) => ['ROMS/SET' + (i + 1) + '/BANKS.BIN', rom('commands.bin')]),
@@ -61,7 +67,7 @@ const RECIPES = {
 export const banksBytes = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 7 + (i >> 13) * 31 + (i >> 9)) & 255; return b; };
 function inputsKey(name) {
   const h = createHash('sha256'); h.update(JSON.stringify(RECIPES[name])); h.update('v4');
-  for (const f of ['leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
+  for (const f of ['ts2068-0.rom', 'ts2068-1.rom', 'leap-0.rom', 'leap-1.rom', 'commands.bin', 'leapnext-0.rom', 'leapnext-1.rom', 'leapnext-banks.bin']) h.update(readFileSync(rom(f)));
   h.update(readFileSync(fileURLToPath(import.meta.url)));
   return h.digest('hex');
 }
@@ -79,6 +85,7 @@ export function makeCard(name) {
     for (const [dst] of r.files) { const parts = dst.split('/'); parts.pop(); let p = ''; for (const d of parts) { p += (p ? '/' : '') + d; if (!dirs.has(p)) { md(img, p); dirs.add(p); } } }
     for (const [dst, src] of r.files) { if (src.startsWith('/')) cp(img, src, dst); else putText(img, tmp, dst, src); }
   }
+  if (r.badEx) { const x = Buffer.from(readFileSync(rom('ts2068-1.rom'))); x[0x00FC] ^= 1; writeFileSync(tmp, x); cp(img, tmp, 'ROMS/CLASSIC/EXROM.ROM'); }
   if (r.folders12) { md(img, 'ROMS'); for (let i = 1; i <= 12; i++) { const n = 'S' + String(i).padStart(2, '0'); md(img, 'ROMS/' + n); const b = Buffer.alloc(8192, i); writeFileSync(tmp, b); cp(img, tmp, 'ROMS/' + n + '/BANKS.BIN'); } }
   if (r.banksLimits) {
     md(img, 'ROMS');

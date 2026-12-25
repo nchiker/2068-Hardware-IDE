@@ -2,11 +2,13 @@
 // The board's outside memory for ts_machine (F5_BRIEF.md part 2, F-45): F4's port (ext_addr[16:0], ext_rd, ext_wr, ext_wdata, ext_rdata; F4_BRIEF.md 4.3) to the ROM in block RAM (ext_addr[16] = 0) or the RAM
 // $8000-$FFFF (ext_addr[16] = 1): in the SDRAM through ts_sdram_port (the default), or, with the define RAM_BRAM, in 16 block RAMs (the bring-up fallback: --ram bram, one load splits an SDRAM
 // fault from a machine fault; the port, the SDRAM pins and the second user then do nothing).
+// RS: ROM_BRAM 1 keeps the stock ROM in block RAM (ts_rom24k; the build's --rom bram, and the benches by default). ROM_BRAM 0 (the card build, the default on the board) has no block ROM: in RUN every HOME and EXROM read
+// is a read of bank 2, where the boot program (or the serial route) put it; in boot mode HOME is the boot ROM and the EXROM is read from bank 2 (the boot program's EXROM check).
 // ext_rdata is the ROM byte or ram_q, chosen by the ext_addr[16] registered at the edge that ends the tick of ext_rd (phase 0): both the ROM byte and the SDRAM port's ram_q (loaded at the edge that starts
 // phase 6) are held from phase 6 to phase 7, where the machine takes the byte (F4 4.3: valid from phase 6 to phase 7).
 // Bench only (define BOARD_BENCH): plant_en/plant_addr flip bit 0 of the first ROM byte read from plant_addr (as ext_mem_model.v does), and the RAM backdoor of the BRAM variant is the bench's.
 // FPGA: 12 block RAMs of ROM, a 2:1 multiplexer, the port. Guess 30 to 60 cells without the port.
-module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex")(
+module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", BOOT_F3="out/fpga/boot/boot3.hex", ROM_BRAM=1)(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,                       // F-166: sc_hold: an SCLD 2 wait is running; F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
   input dma_go, input mv_busy,                                                                        // W2: the read buffer: emptied at a DMA's go, off while the movers are busy
@@ -39,7 +41,9 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
 `ifdef RAM_BRAM
   wire rd_b2 = 1'b0;                                                            // the --ram bram build has no bank 2 (F7 mid review: no loader, Classic only)
 `else
-  wire rd_b2 = (!ext_addr[16] && !msd && !boot_open && (is_exrom ? ex_sd : home_sd)) || ext_ov;
+  // the EXROM from bank 2 in boot mode too once ex_sd is set (the boot program pages it in to check it)
+  wire rom_b2 = ROM_BRAM != 0 ? (is_exrom ? ex_sd : home_sd && !boot_open) : (is_exrom || !boot_open);
+  wire rd_b2 = (!ext_addr[16] && !msd && rom_b2) || ext_ov;
 `endif
   wire rd_sd = ext_addr[16] || msd || rd_b2;
 `ifdef PLANT_ROMWR
@@ -57,8 +61,12 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
 `else
   wire w2_wr_i = w2_wr; wire [20:0] w2_addr_i = w2_addr; wire [7:0] w2_data_i = w2_data;
 `endif
-  ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16] && !msd), .addr(ext_addr[14:0]), .q(rom_q));
-  ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[12:0]), .q(boot_q));
+  generate if (ROM_BRAM != 0) begin : g_rom
+    ts_rom24k rom(.clk(clk_mach), .en(ext_rd && !ext_addr[16] && !msd), .addr(ext_addr[14:0]), .q(rom_q));
+  end else begin : g_norom
+    assign rom_q = 8'hFF;
+  end endgenerate
+  ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2), .F3(BOOT_F3)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[12:0]), .q(boot_q));
   always @(posedge clk_mach) if (ext_rd) begin sel_ram <= rd_sd; sel_boot <= boot_open && is_home; end
 `ifdef BOARD_BENCH
   reg planted = 1'b0, pflip = 1'b0;

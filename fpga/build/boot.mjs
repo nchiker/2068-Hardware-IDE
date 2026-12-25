@@ -1,4 +1,4 @@
-// Ours (F7 part 2), MIT. Builds the boot program (F7_BRIEF.md 5): font.inc from fpga/gen.mjs's glyph table, sjasmplus -> out/fpga/boot/boot.bin (<= 6,144 bytes, padded with $FF), boot.hex ($readmemh),
+// Ours (F7 part 2), MIT. Builds the boot program (F7_BRIEF.md 5): font.inc from fpga/gen.mjs's glyph table, sjasmplus -> out/fpga/boot/boot.bin (<= 8,192 bytes, padded with $FF), boot.hex ($readmemh),
 // boot.lst (the listing, kept), SHA-256 printed. Fails when the listing has DD or FD followed by 03, 0B, 13 or 1B (T80's DD/FD bug of F-19 (a)).
 //   node fpga/build/boot.mjs        or  import { buildBoot } from './boot.mjs'
 "use strict";
@@ -10,7 +10,7 @@ import { GLYPHS } from '../gen.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const BOOT_OUT = ROOT + 'out/fpga/boot/';
-export const BOOT_SIZE = 6144;
+export const BOOT_SIZE = 8192;
 
 // 64 glyphs x 8 bytes: glyph row k (0-6) is pixel line k + 1 of the cell, glyph bits 4..0 at pixel bits 6..2; line 0 and line 7 blank.
 export function fontBytes() {
@@ -37,7 +37,7 @@ export function buildBoot() {
   for (let i = 0; i + 1 < raw.length; i++) if ((raw[i] === 0xDD || raw[i] === 0xFD) && [0x03, 0x0B, 0x13, 0x1B].includes(raw[i + 1])) throw new Error('DD/FD followed by ' + raw[i + 1].toString(16) + ' at ' + i.toString(16));
   writeFileSync(BOOT_OUT + 'boot.bin', bin);
   writeFileSync(BOOT_OUT + 'boot.hex', Array.from(bin).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');
-  for (let k = 0; k < 3; k++) writeFileSync(BOOT_OUT + 'boot' + k + '.hex', Array.from(bin.subarray(k * 2048, k * 2048 + 2048)).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');     // the three 2K block RAMs of ts_bootrom
+  for (let k = 0; k < 4; k++) writeFileSync(BOOT_OUT + 'boot' + k + '.hex', Array.from(bin.subarray(k * 2048, k * 2048 + 2048)).map((b) => b.toString(16).padStart(2, '0')).join('\n') + '\n');     // the four 2K block RAMs of ts_bootrom
   return { bin, used: raw.length, sha256: createHash('sha256').update(bin).digest('hex') };
 }
 

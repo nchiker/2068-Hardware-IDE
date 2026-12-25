@@ -1,5 +1,7 @@
 ; Ours (F7 part 2), MIT. The boot program of F7_BRIEF.md 2.5 and 4: runs on the machine's own T80 from the 6K boot ROM (3 block RAMs, F-73) while the boot latch is open.
 ; Plain documented Z80, IM 1, no IX/IY-prefixed INC/DEC of BC or DE. sjasmplus. Built by fpga/build/boot.mjs (which writes font.inc from fpga/gen.mjs).
+; RS: the stock ROM is a set on the card, ROMS/CLASSIC (row 0 of the menu); a set without HOME.ROM or EXROM.ROM takes that file from there. FIT1 bit 7 (read from $C9) says the build has the ROM in block
+; RAM (--rom bram): row 0 is then that built-in Classic, as before. The program is at most 8K (chunk 0): it pages the loaded EXROM into chunk 1 to check stock's bytes at the tape door's places.
 ; Ports (odd, boot mode only, 2.2): C1 SPI data, C3 SPI control {CS, FAST} / status, C5 command (A5 hand-over, C0 clear counter) / FIT0 (parts fitted 1), C7 ROM map / menu_asked,
 ; C9 banks / FIT1 (parts fitted 2), CB name, CD bank-2 address, CF bank-2 data.
 ; RAM: display RAM only ($4000-$7FFF). SBUF/FBUF sector buffers, then variables.
@@ -71,6 +73,14 @@ hvname  equ VARS+740        ; 8
 stl     equ VARS+760        ; $10 once ROMS/STORAGE.BIN is in its place (bit 4 of the hand-over's $C7)
 stsz    equ VARS+761        ; 2
 stsum   equ VARS+763        ; 2
+ccl     equ VARS+768         ; 4: the cluster of ROMS/CLASSIC
+hasc    equ VARS+772         ; 1: that folder is there
+clok    equ VARS+773         ; 1: its HOME.ROM and EXROM.ROM are there, the right sizes
+clh     equ VARS+774         ; 8 (cluster, size): Classic's HOME
+clx     equ VARS+782         ; 8: Classic's EXROM
+builtin equ VARS+790         ; $80: the block RAM ROM is there (FIT1 bit 7)
+quiet   equ VARS+791         ; 1: a silent retry of the card (no redraw unless it changes)
+oldst   equ VARS+792         ; stat before the retry
 f16     equ VARS+755
 rootn   equ VARS+756
 isroot  equ VARS+757
@@ -111,16 +121,34 @@ START:  di
         in a,($C7)
         and 1
         ld (masked),a
-        ld a,1
-        ld (mnt),a
+        in a,($C9)
+        and $80
+        ld (builtin),a
         ei
+SCAN:   ld a,1
+        ld (mnt),a
         call SDINIT
         call MOUNT
+        xor a
+        ld (stat),a
         call FINDSETS
+        call CLFILES
         call BUILD
 AFTER:  xor a
         ld (mnt),a
-        ld a,(masked)
+        ld a,(quiet)
+        or a
+        jr z,.n
+        xor a
+        ld (quiet),a
+        ld a,(clok)             ; a retry that found nothing new: no redraw
+        or a
+        jr nz,.n
+        ld a,(stat)
+        ld hl,oldst
+        cp (hl)
+        jp z,MENU.again
+.n:     ld a,(masked)
         or a
         jp nz,MENU
         ld a,(stat)
@@ -139,6 +167,8 @@ FAIL:   ld sp,$8000
         xor a                   ; a start or mount that failed shows the Classic row only (4.5 step 3), whatever sets were found before
         ld (ncnt),a
         ld (hl_i),a
+        ld (clok),a
+        ld (defidx),a
         jr AFTER
 E1:     ld a,1
         jr FAIL
@@ -198,6 +228,7 @@ FINDSETS:
         call DIROPEN
         xor a
         ld (ncnt),a
+        ld (hasc),a
         ld hl,def
         ld de,def+1
         ld bc,7
@@ -226,10 +257,73 @@ FINDSETS:
         inc hl
         djnz .e
         pop hl
-        call INS
+        ld de,S_CLASSIC         ; ROMS/CLASSIC is row 0, not one of the sets
+        call CMP8K
+        jr nz,.ins
+        push hl
+        ld de,ccl
+        call ENTCP
+        ld a,1
+        ld (hasc),a
+        pop hl
+        jr .s
+.ins:   call INS
         jr .s
 .ne:    pop hl
         jr .s
+; CMP8 that keeps HL: Z if the 8 bytes at HL are those at DE
+CMP8K:  push hl
+        push de
+        call CMP8
+        pop de
+        pop hl
+        ret
+; ROMS/CLASSIC's HOME.ROM and EXROM.ROM: clh, clx and clok = 1 when both are there and the right sizes
+CLFILES:xor a
+        ld (clok),a
+        ld a,(hasc)
+        or a
+        ret z
+        ld hl,ccl
+        call DIROPEN
+        xor a
+        ld (cidx),a             ; bit 0 HOME found, bit 1 EXROM found
+.l:     call DIRN
+        jr c,.done
+        call ISDIR
+        jr nz,.l
+        ld de,PATS
+        call NCMP
+        jr nz,.e
+        ld de,clh
+        call ENTCP
+        ld a,(cidx)
+        or 1
+        ld (cidx),a
+        jr .l
+.e:     ld de,PATS+11
+        call NCMP
+        jr nz,.l
+        ld de,clx
+        call ENTCP
+        ld a,(cidx)
+        or 2
+        ld (cidx),a
+        jr .l
+.done:  ld a,(cidx)
+        cp 3
+        ret nz
+        ld hl,clh+4
+        ld de,SZHOME
+        call CMP4
+        ret nz
+        ld hl,clx+4
+        ld de,SZEX
+        call CMP4
+        ret nz
+        ld a,1
+        ld (clok),a
+        ret
 
 ; insert the set folder at HL into the sorted table
 INS:    ld (npt),hl
@@ -432,8 +526,37 @@ ANALYZE:call SETPTR
 .nn:    ld a,(pres)
         and 7
         ld b,1
-        jr z,.rs
+        jp z,.rs
+        ld a,(builtin)          ; RS: no block RAM ROM: a set without HOME.ROM or EXROM.ROM takes it from ROMS/CLASSIC
+        or a
+        jr nz,.fb2
         ld a,(pres)
+        and 1
+        jr nz,.fb1
+        ld a,(clok)
+        or a
+        ld b,7
+        jp z,.rs
+        ld hl,clh
+        ld de,cur
+        ld bc,8
+        ldir
+        ld hl,pres
+        set 0,(hl)
+.fb1:   ld a,(pres)
+        and 2
+        jr nz,.fb2
+        ld a,(clok)
+        or a
+        ld b,7
+        jp z,.rs
+        ld hl,clx
+        ld de,cur+8
+        ld bc,8
+        ldir
+        ld hl,pres
+        set 1,(hl)
+.fb2:   ld a,(pres)
         rra
         jr nc,.ne1
         ld hl,cur+4
@@ -710,8 +833,15 @@ DOLABEL:ld a,(cidx)
         ret
 BUILD:  ld a,(ncnt)
         or a
+        jr nz,.go
+        ld a,(builtin)
+        or a
+        jp nz,E6
+        ld a,(clok)
+        or a
         jp z,E6
-        xor a
+        jr .def
+.go:    xor a
         ld (cidx),a
 .l:     ld a,(cidx)
         call ANALYZE
@@ -729,7 +859,7 @@ BUILD:  ld a,(ncnt)
         ld hl,ncnt
         cp (hl)
         jr nz,.l
-        xor a
+.def:   xor a
         ld (defidx),a
         ld hl,def
         ld c,16
@@ -795,6 +925,15 @@ BUILD:  ld a,(ncnt)
         jr nz,.f
 .done:  ld a,(defidx)
         ld (hl_i),a
+        ret
+; Z set when row 0 cannot be started (card build, no usable ROMS/CLASSIC)
+NOCLASS:ld a,(builtin)
+        or a
+        jr z,.c
+        or a                    ; NZ
+        ret
+.c:     ld a,(clok)
+        or a
         ret
 CMP8:   ld b,8
 .l:     ld a,(de)
@@ -940,17 +1079,24 @@ DRAWALL:ld hl,$4000
         add a,(hl)
         inc a
         ld (msgrow),a
-        ld a,(stat)             ; a problem, if there is one: the card's, or why the highlighted set cannot start
+        ld a,(hl_i)             ; RS: row 0 needs ROMS/CLASSIC on the card
+        or a
+        jr nz,.st
+        call NOCLASS
+        jr nz,.st
+        ld hl,S_PUTCARD
+        jp SAYRED
+.st:    ld a,(stat)             ; a problem, if there is one: the card's, or why the highlighted set cannot start
         or a
         jr z,.set
         ld hl,S_NOCARD
         cp 1
-        jr z,SAYRED
+        jp z,SAYRED
         ld hl,S_UNREAD
         cp 5
-        jr c,SAYRED
+        jp c,SAYRED
         ld hl,S_NOSETS
-        jr SAYRED
+        jp SAYRED
 .set:   ld a,(hl_i)
         or a
         ret z
@@ -970,19 +1116,22 @@ DRAWALL:ld hl,$4000
         ret z
         ld hl,LBUF              ; 6: a part this machine lacks (BNEEDS has built the words)
         cp 6
-        jr z,SAYRED
+        jp z,SAYRED
+        ld hl,S_PUTCARD
+        cp 7
+        jp z,SAYRED
         ld hl,S_NOROMS
         cp 1
-        jr z,SAYRED
+        jp z,SAYRED
         ld hl,S_HOMESZ
         cp 2
-        jr z,SAYRED
+        jp z,SAYRED
         ld hl,S_EXSZ
         cp 3
-        jr z,SAYRED
+        jp z,SAYRED
         ld hl,S_BANKSSZ
         cp 4
-        jr z,SAYRED
+        jp z,SAYRED
         ld hl,S_BIG
 SAYRED: ld a,(msgrow)
         call PUTS
@@ -1054,6 +1203,24 @@ DRAWCD: ld a,(msgrow)
         add a,'0'
         jp PUTCH
 
+; RS: row 0 highlighted with no ROMS/CLASSIC: every second the card is tried again (SCAN, quiet: the screen is redrawn only when something changes)
+RETRYQ: ld a,(hl_i)
+        or a
+        ret nz
+        call NOCLASS
+        ret nz
+        ld hl,(frames)
+        ld de,60
+        or a
+        sbc hl,de
+        ret c
+        ld a,(stat)
+        ld (oldst),a
+        ld a,1
+        ld (quiet),a
+        ld sp,$8000
+        jp SCAN
+
 MENU:   ld sp,$8000
         call DRAWALL
         ld hl,0
@@ -1065,9 +1232,20 @@ MENU:   ld sp,$8000
         ld a,(masked)
         xor 1
         ld (cdon),a
-        ld a,$FF
+        ld a,(defidx)           ; no countdown to a Classic that is not there
+        or a
+        jr nz,.cd
+        call NOCLASS
+        jr nz,.cd
+        xor a
+        ld (cdon),a
+.cd:    ld a,$FF
         ld (cdn),a
+        jr .loop
+.again: ld hl,0                 ; after a silent retry: the screen stays as it is
+        ld (frames),hl
 .loop:  call WAITF
+        call RETRYQ
         ld a,(cdon)
         or a
         jr z,.keys
@@ -1178,7 +1356,10 @@ STARTDEF:
         or a
         jp nz,STARTSET
 ; ---------------------------------------------------------------- hand over
-CLASSIC:xor a
+CLASSIC:ld a,(builtin)
+        or a
+        jr z,CARDCL
+        xor a
         ld (hvmap),a
         ld (hvbanks),a
         ld hl,S_CLASSIC
@@ -1186,6 +1367,7 @@ CLASSIC:xor a
         ld bc,8
         ldir
 HANDOVER:
+        call EXCHK
         ld a,(hvmap)
         out ($C7),a
         ld a,(hvbanks)
@@ -1215,6 +1397,78 @@ HANDOVER:
         out ($C5),a
         jr $
 
+; RS: start the stock ROM from ROMS/CLASSIC. Without it: the menu again, once the key is up
+CARDCL: ld a,(clok)
+        or a
+        jr nz,.go
+        ld (hl_i),a
+.up:    call WAITF
+        call GETKEY
+        cp $FF
+        jr nz,.up
+        jp MENU
+.go:    call MSGCLR
+        ld hl,S_LOADING
+        call PRS
+        ld hl,S_CLASSIC
+        ld de,hvname
+        ld bc,8
+        ldir
+        ld hl,clh
+        ld de,cur
+        ld bc,8
+        ldir
+        ld hl,clx
+        ld de,cur+8
+        ld bc,8
+        ldir
+        ld a,3
+        ld (pres),a
+        ld a,1
+        ld (ldg),a
+        xor a
+        ld (stl),a
+        ld a,$C0
+        out ($C5),a
+        call LOADSET
+        jp HANDOVER
+
+; the EXROM check (RS 9.3): with the EXROM from bank 2, page it into chunk 1 and compare stock's 28 bytes at 7 places; bit 2 of hvmap says it is stock's
+EXCHK:  ld a,(hvmap)
+        and 2
+        ret z
+        ld a,(hvmap)
+        out ($C7),a
+        ld a,2
+        out ($F4),a
+        ld a,$80
+        out ($FF),a
+        ld ix,EXTAB
+        ld b,7
+.p:     ld l,(ix+0)
+        ld h,(ix+1)
+        ld d,$20
+        ld e,0
+        add hl,de               ; the address in chunk 1
+        inc ix
+        inc ix
+        ld c,4
+.b:     ld a,(ix+0)
+        cp (hl)
+        jr nz,.no
+        inc ix
+        inc hl
+        dec c
+        jr nz,.b
+        djnz .p
+        ld a,(hvmap)
+        or 4
+        ld (hvmap),a
+.no:    xor a
+        out ($FF),a
+        out ($F4),a
+        ret
+
 ; A = index 1-9: load and start the set
 STARTSET:
         dec a
@@ -1241,7 +1495,12 @@ STARTSET:
         call nz,LOADST
         ld a,$C0                ; after the storage program: the counter counts the set alone
         out ($C5),a
-        ld c,0
+        call LOADSET
+        call SPEEDRD
+        jp HANDOVER
+
+; loads the parts in pres (HOME, EXROM, BANKS; cur) to bank 2 and sets hvmap and hvbanks
+LOADSET:ld c,0
 .f:     ld a,(pres)
         ld b,c
         inc b
@@ -1287,8 +1546,7 @@ STARTSET:
         ld (hvbanks),a
         call GETBANKS
         ld (hvbanks),a
-        call SPEEDRD
-        jp HANDOVER
+        ret
 
 ; Storage (STORAGE_BRIEF.md 7): ROMS/STORAGE.BIN to bank 2 pages 252-255 ($1F8000). stl = $10 only when all of it is there, it is this version's and its sum is right; else c: is
 ; absent and the set starts all the same. A card that cannot be read ends the load as for a ROM file.
@@ -1494,6 +1752,21 @@ PATS:   db "HOME    ROM"
         db "BANKS   BIN"
         db "NAME    TXT"
         db "NEEDS   TXT"
+; the EXROM check's places and bytes: core/command-hw.js EXROM_TAPE and EXROM_ARM (address, 4 bytes)
+EXTAB:  dw $0068
+        db $21,$E5,$00,$E5
+        dw $00FC
+        db $14,$08,$15,$F3
+        dw $01AB
+        db $3A,$74,$5C,$01
+        dw $0236
+        db $ED,$B0,$DD,$E5
+        dw $0238
+        db $DD,$E5,$D9,$21
+        dw $086B
+        db $AF,$11,$89,$3C
+        dw $0898
+        db $06,$32,$76,$10
 PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
 PAT_SPEED:db "SPEED   TXT"
@@ -1529,6 +1802,7 @@ S_IN:     dz " STARTS IN "
 S_LOADING:dz "LOADING "
 S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
+S_PUTCARD:dz "INSERT CARD WITH ROMS/CLASSIC"
 S_NOCARD: dz "NO CARD"
 S_UNREAD: dz "THE CARD CANNOT BE READ"
 S_NOSETS: dz "NO ROM SETS ON THE CARD"
