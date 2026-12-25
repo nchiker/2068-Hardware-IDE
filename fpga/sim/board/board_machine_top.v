@@ -64,8 +64,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   wire io_rd_start, io_wr_start, spi_wait;
   assign xio_sel = rc_xsel | gw_sel | st_sel_c; assign xio_q = st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
-  // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $40 | memory part $01 | DMA $10); the bench has it too (M2)
-  ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(8'h51)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .io_rd_start(io_rd_start), .io_wr_start(io_wr_start), .spi_wait(spi_wait), .stor(rc_stor),
+  // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $C0 | memory part $01 | DMA $10); the bench has it too (M2)
+  ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(8'hD1)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .io_rd_start(io_rd_start), .io_wr_start(io_wr_start), .spi_wait(spi_wait), .stor(rc_stor),
     .st(rc_st), .boot_open(boot_open), .home_sd(rc_home_sd), .ex_sd(rc_ex_sd), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(rc_menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));

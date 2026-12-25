@@ -4,7 +4,7 @@
 //   C2  MBR (partition 1, type 0c, from sector 2048) + FAT32; ROMS with BADHOME CLASSICX EMPTY LEAPV2 LNXTEST (BANKS.BIN fragmented), DEFAULT.TXT = leapv2
 //   C3  FAT32, folders S01-S12 with a BANKS.BIN of 8,192 bytes     C4  FAT32, LEAPV2 only     C5  FAT16, 64 MB, LEAPV2 only (FAT16 is fitted: F-73)
 //   CL  FAT32, LEAPV2 only and DEFAULT.TXT leapv2 (the step-end unit fpga-rom-leap)
-//   C6  FAT32, the BANKS.BIN size limits (mid review): BIG (249 banks: refused), MAX (248 banks: loads to the last byte of bank 2), ODD (8,193 bytes: not whole banks)
+//   C6  FAT32, the BANKS.BIN size limits (mid review): BIG (245 banks: refused), MAX (244 banks: loads up to the storage program's pages), ODD (8,193 bytes: not whole banks)
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, openSync, closeSync, ftruncateSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -82,7 +82,7 @@ export function makeCard(name) {
   if (r.folders12) { md(img, 'ROMS'); for (let i = 1; i <= 12; i++) { const n = 'S' + String(i).padStart(2, '0'); md(img, 'ROMS/' + n); const b = Buffer.alloc(8192, i); writeFileSync(tmp, b); cp(img, tmp, 'ROMS/' + n + '/BANKS.BIN'); } }
   if (r.banksLimits) {
     md(img, 'ROMS');
-    for (const [dir, n] of [['BIG', 249 * 8192], ['MAX', 248 * 8192], ['ODD', 8193]]) { md(img, 'ROMS/' + dir); writeFileSync(tmp, banksBytes(n)); cp(img, tmp, 'ROMS/' + dir + '/BANKS.BIN'); }
+    for (const [dir, n] of [['BIG', 245 * 8192], ['MAX', 244 * 8192], ['ODD', 8193]]) { md(img, 'ROMS/' + dir); writeFileSync(tmp, banksBytes(n)); cp(img, tmp, 'ROMS/' + dir + '/BANKS.BIN'); }
   }
   if (r.mbr) {
     md(img, 'ROMS');
@@ -115,5 +115,6 @@ export function makeCardFromDir(name, dir) {
   const file = CARD_DIR + name + '.img';
   volume(file, { offsetSectors: 0, fat: 32, kb: KB34 });
   run('mcopy', ['-s', '-i', file, dir + '/ROMS', '::']);
+  if (existsSync(dir + '/FILES')) run('mcopy', ['-s', '-i', file, dir + '/FILES', '::']);
   return file;
 }
