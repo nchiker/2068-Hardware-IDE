@@ -88,14 +88,12 @@ tmore   equ VARS+796         ; 1: more files follow
 tlong   equ VARS+797         ; 1: the file picked was over 1 MB
 tskip   equ VARS+798         ; 2
 tcl     equ VARS+800         ; 4: the cluster of TAPES
-tname   equ VARS+804         ; 9: the name of the tape loaded here, zero-ended (empty after a menu visit: the tape itself stays in memory)
 TENT    equ VARS+816         ; 9 x 16: name 8, cluster 4, size 4 (the page of the list, tapes or cartridges)
 hcart   equ VARS+960         ; 1: the card has CARTS/*.DCK
 crcl    equ VARS+962         ; 4: the cluster of CARTS
 lcl     equ VARS+966         ; 4: the cluster of the folder the list page shows
 lext    equ VARS+970         ; 2: the extension it lists
 lkind   equ VARS+974         ; 1: the list page shows cartridges
-cname   equ VARS+975         ; 9: the name of the cartridge loaded here (empty after a menu visit: the pages stay in memory)
 crem    equ VARS+984         ; 4: bytes of the .DCK file not yet read
 cptr    equ VARS+988         ; 2: the next of them in SBUF
 chdr    equ VARS+990         ; 9: a block's head
@@ -1258,25 +1256,36 @@ TAPELINE:
         jp SETATTR
 .n:     in a,($C7)
         ld c,a
-        ld a,(msgrow)
-        add a,2
         bit 2,c
-        jr z,.tape
-        call ROWADDR
+        jr z,.nocart
+        ld a,(msgrow)           ; a cartridge: two lines, under the message line (the lowest the menu can need is row 23)
+        add a,2
+        ld hl,S_EJECT
+        call PUTS
+        ld a,(msgrow)
+        inc a
         ld hl,S_CARTC
-        call PRS
-        ld hl,cname
+        ld de,S_CARTIN
         jr .name
-.tape:  bit 1,c
-        jr z,.hint
-        call ROWADDR
+.nocart:ld a,(msgrow)
+        add a,2
         ld hl,S_TAPEC
+        ld de,S_TAPEIN
+        bit 1,c
+        jr z,.hint
+.name:  push de
+        push hl
+        call ROWADDR
+        pop hl
         call PRS
-        ld hl,tname
-.name:  ld a,(hl)
-        or a
-        jp nz,PRS
-        ld hl,S_TIN
+        ld b,8                  ; the name the controller keeps (it survives a visit to the menu), without its spaces
+.nm:    in a,($CB)
+        cp ' '
+        call nz,PUTCH
+        ld a,$62                ; the next byte comes round
+        out ($C5),a
+        djnz .nm
+        pop hl
         jp PRS
 .hint:  ld b,a                  ; the row
         ld a,(hcart)
@@ -1345,8 +1354,17 @@ LMENU:  ld sp,$8000
         or a
         ld a,b
         jr z,.tp
-        call CLOAD
-        jr .back
+        call CLOAD              ; a cartridge runs only under Classic: a file taken starts it at once (a refused one, or no Classic: the menu)
+        ld a,(tlong)
+        or a
+        jr nz,.back
+        call NOCLASS
+        jr z,.back
+        call KEYUP
+        ld a,1                  ; (a read error then goes back to a menu with no countdown)
+        ld (masked),a
+        call DRAWALL
+        jp CLASSIC
 .tp:    call TLOAD
 .back:  call KEYUP
         ld a,1                  ; no countdown after a visit to this page
@@ -1373,8 +1391,18 @@ LMENU:  ld sp,$8000
 ; take the cartridge out: no page is there
 CEJECT: ld a,$60
         out ($C5),a
-        xor a
-        ld (cname),a
+        ret
+
+; HL = a name of 8 bytes, to the name register (NAMEOUT); SETNAME: also kept as the loaded tape's or cartridge's (they exclude each other)
+SETNAME:call NAMEOUT
+        ld a,$61
+        out ($C5),a
+        ret
+NAMEOUT:ld b,8
+.l:     ld a,(hl)
+        out ($CB),a
+        inc hl
+        djnz .l
         ret
 
 ; ---------------------------------------------------------------- cartridges (F-223)
@@ -1417,12 +1445,7 @@ CLOAD:  dec a
         ld a,$C2
         out ($C5),a
         pop hl
-        ld de,cname
-        ld bc,8
-        ldir
-        xor a
-        ld (de),a
-        ret
+        jp SETNAME
 .bad:   ld (tlong),a
         xor a
         ld (ldg),a
@@ -1763,12 +1786,7 @@ TLOAD:  dec a
         ld a,$C2
         out ($C5),a
         pop hl
-        ld de,tname
-        ld bc,8
-        ldir
-        xor a
-        ld (de),a
-        ret
+        jp SETNAME
 ; three zero bytes to the address port
 TSEL:   out ($CD),a
         out ($CD),a
@@ -2174,11 +2192,7 @@ HANDOVER:
         ld a,(hvbanks)
         out ($C9),a
         ld hl,hvname
-        ld b,8
-.n:     ld a,(hl)
-        out ($CB),a
-        inc hl
-        djnz .n
+        call NAMEOUT
         di
         ld hl,$4000
         ld de,$4001
@@ -2622,8 +2636,8 @@ S_TAPES:  dz "TAPES"
 S_TPRESS: dz "PRESS 1-9, 0 GOES BACK"
 S_TMORE:  dz "SPACE: MORE"
 S_TFOR:   dz "T FOR TAPES"
-S_TAPEC:  dz "TAPE: "
-S_TIN:    dz "LOADED EARLIER"
+S_TAPEC:  dz "TAPE "
+S_TAPEIN: dz " IN, 0 THEN LOAD"
 S_TLONG:  dz "TAPE TOO LONG"
 S_CBAD:   dz "NOT A CARTRIDGE FILE"
 S_CKIND:  dz "NOT THIS KIND YET"
@@ -2631,7 +2645,9 @@ S_CARTS:  dz "CARTRIDGES"
 S_CNONE:  dz "N TAKES IT OUT"
 S_CFOR:   dz "C FOR CARTRIDGES"
 S_BOTH:   dz "T: TAPES  C: CARTRIDGES"
-S_CARTC:  dz "CARTRIDGE: "
+S_CARTC:  dz "CART "
+S_CARTIN: dz " IN, 0 STARTS IT"
+S_EJECT:  dz "C THEN N TAKES IT OUT"
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
 S_PUTCARD:dz "INSERT CARD WITH ROMS/CLASSIC"
 S_NOCARD: dz "NO CARD"

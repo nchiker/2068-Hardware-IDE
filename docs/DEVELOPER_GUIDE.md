@@ -111,9 +111,9 @@ The menu appears at power-up and counts down 6 seconds to the default set (CLASS
 | 0-9 | start that ROM |
 | Up, Down (or CAPS SHIFT + 7, 6), then ENTER | choose and start |
 | `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
-| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9, SPACE for more, `N` takes it out, 0 back |
+| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
-The line at the bottom shows the tape or cartridge that is in. After visiting a list page there is no countdown.
+The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
 
 | S1 button | Does |
 |---|---|
@@ -735,7 +735,7 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 ### 7.6 Cartridges
 
-`.DCK` files in `CARTS`. Press `C`, pick one, then start CLASSIC (0); any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). Never run on a board.
+`.DCK` files in `CARTS`. Press `C` and pick one: it is loaded and CLASSIC starts at once (a cartridge runs only under CLASSIC; with no `ROMS/CLASSIC` the menu stays). Opening the menu again keeps it in; 0 starts it again, `C` then `N` takes it out, and any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). A key press leaves it for BASIC; a reset or NEW starts it again until it is taken out. Never run on a board.
 
 ### 7.7 Storage registers (machine code)
 
