@@ -296,7 +296,7 @@ Everything here is the SCLD 2, a second video chip with its own 512K of video me
 
 **Palette.** 256 colours, each 24-bit. Write the colour number to `$42`, then red, green, blue to `$43` (the number steps on). Colours 0-15 start as the stock colours; 16 and up read as RRRGGGBB.
 
-**Video memory.** 64 banks of 8K. Put bank number `$E0-$E5` in a slot register (`$10-$17`) and that slot shows video memory, so the CPU can read and write it. `$48` picks which six banks in a row (first one 0-58) those numbers show. Video banks 0-23 are picture 0, 24-47 picture 1, 48-55 sprite shapes, 56-61 FILL's working data (overwritten by FILL), 62-63 fonts.
+**Video memory.** 64 banks of 8K. Put bank number `$E0-$E5` in a slot register (`$10-$17`) and that slot shows video memory, so the CPU can read and write it. On the board, wait for a drawing command or a clear to finish (`$52` bit 7 is 0) before writing bytes it covers: a write made while it runs can be overwritten (the simulator draws at once, so it does not show this). `$48` picks which six banks in a row (first one 0-58) those numbers show. Video banks 0-23 are picture 0, 24-47 picture 1, 48-55 sprite shapes, 56-61 FILL's working data (overwritten by FILL), 62-63 fonts.
 
 **Cell records.** Each 8 x 8 cell has an ink, a paper and flags (BRIGHT, FLASH). Registers `$5B` and `$5C` set and read them.
 
@@ -477,7 +477,7 @@ Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of th
 |---|---|
 | `scld2-colours.tap` | 256 and 16 colours. SPACE steps on |
 | `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
-| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show) |
+| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show in the published build) |
 | `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
 | `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
 | `scld2-speed.tap` | drawing times |
@@ -727,7 +727,7 @@ The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` 
 | `EXROM.ROM` | 8,192 bytes (left out: the stock one) |
 | `BANKS.BIN` | command banks: whole 8K banks, 1-228 (optional). Only sets with banks get `c:` |
 | `NAME.TXT` | the menu name |
-| `NEEDS.TXT` | words: `MEMORY 512K COMMANDS STORAGE DMA SPEED` are accepted. `SCLD2`, `AY2`, `KEYS2`, `NETWORK`, `PI` are refused, even where the hardware is there |
+| `NEEDS.TXT` | words: `MEMORY 512K COMMANDS STORAGE DMA SPEED AY2 KEYS2 SCLD2` are accepted. `NETWORK`, `PI` are refused (a board with an older build also refuses `AY2`, `KEYS2` and `SCLD2`) |
 | `SPEED.TXT` | `1`, `2`, `4` or `8` |
 
 ### 7.5 Tapes from the card
@@ -792,8 +792,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Picture modes 5 and 6.
-- DMA or `MEMCOPY` to video memory (banks 256-319).
+- Picture modes 5 and 6, and DMA or `MEMCOPY` to video memory (banks 256-319): built in the source and tested in simulation only, not yet in the published download and never tried on a board.
 - The network (`w:`, `n:`).
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.

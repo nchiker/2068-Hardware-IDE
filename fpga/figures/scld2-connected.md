@@ -195,3 +195,12 @@ The first build's worst path was the port's arbitration from the controller's `i
 
 After the end review's fix (the walker waits for a `$83` copy), with main merged: one release build, logic **14,123** (11,236 LUT, 1,753 ALU, RAM16 189), 6,019 registers, 42 block RAM, worst setup slack **0.633 ns** (`clk_sd`), worst hold 0.201 ns, 0 violations. The table above is the build before it.
 
+## R3b: picture modes 5 and 6, DMA to video memory (2026-12-26)
+
+V, release build by Gowin on branch modes56-wt, one placement: **16,544 cells** (13,102 LUT, 2,062 ALU, RAM16 230) of 20,736, 6,700 registers, CLS 9,187 of 10,368 (89%), **37 block RAM** of 46, worst setup slack 1.337 ns, 0 setup and 0 hold violations. Fmax, MHz (needed): clk_sd 140.9 (112.9), clk_mach 29.3 (28.2), clk_pix 50.0 (28.2), clk27 159.3 (27). Main's build before it: 16,531 cells, 6,675 registers, CLS 9,266, 34 block RAM; the differences include placement noise, so only the three block RAMs can be put down to this step with confidence.
+
+The first build of this tree met timing with only 0.007 ns (under the 0.3 ns rule): the slot's choice to the clock enable of `eh` (`ts_sdram_port.v`). `eh` is now written a clock after the engine's go, as `bo` already was.
+
+How it is built in the FPGA: all inside the chip, no new outside part. The display reads two picture lines a screen line from video memory in the SDRAM, the line store holds both (512 words), the doubler shows one on each monitor line, the sprites use two line buffers. DMA to video memory goes through the movers, which wait until the drawing engine is free. Tested in simulation only: not on a board, not tried on a Pi 400.
+
+After the review's fixes and the merge of main (menu, send, net), 2026-12-26: one release build, **16,949 cells**, 6,952 registers, CLS 9,378 (91%), 38 block RAM, worst setup slack **1.065 ns** (`clk_sd`), 0 setup and 0 hold violations. Fmax, MHz (needed): clk_sd 128.3 (112.9), clk_mach 29.2 (28.2), clk_pix 53.6 (28.2), clk27 135.6 (27).

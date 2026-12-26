@@ -55,7 +55,7 @@ So set the SCLD2 bit with modes 5 and 6 and DMA to video, not with R4 as `SCLD2_
 ### 6. A set that asks for STORAGE starts without it and says nothing (read)
 Bit 7 is 1 "with or without" the file. With STORAGE.BIN missing, a set whose NEEDS.TXT says STORAGE starts and `c:` is absent, with no reason given. Fix: one message line before the hand-over, or a refusal for such a set.
 
-**Done 2026-12-25:** 1, 2, 3 and the text half of 4 (no Gowin build). **Still to do with the next release build:** `FIT0_V` bits 2 and 3 (finding 5: `ts_top.v`, `board_machine_top.v`, `fit1` in `tests/fpga-rom.mjs`), a message or refusal for a set that asks STORAGE without the file (finding 6), and in `fpga/boot/boot.asm` a bad chain in STORAGE.BIN counted as "missing" (finding 4). `SCLD2` goes back into LeapNext's NEEDS.TXT (`tools/fpga-card.mjs`) with its bit.
+**Done 2026-12-25:** 1, 2, 3 and the text half of 4 (no Gowin build). **Still to do with the next release build:** `FIT0_V` bits 2 and 3 (finding 5: `ts_top.v`, `board_machine_top.v`, `fit1` in `tests/fpga-rom.mjs`), a message or refusal for a set that asks STORAGE without the file (finding 6), and in `fpga/boot/boot.asm` a bad chain in STORAGE.BIN counted as "missing" (finding 4). `SCLD2` goes back into LeapNext's NEEDS.TXT (`tools/fpga-card.mjs`) with its bit. Finding 5 is done (2026-12-25, `tests/fpga-menu.mjs`), and so is the word in LeapNext's NEEDS.TXT.
 
 ## Tests
 

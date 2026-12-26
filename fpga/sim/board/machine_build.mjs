@@ -105,11 +105,11 @@ function storePatch(s) {
 }
 
 // Connected stage C4: with the SCLD 2 joined, the bench prints at the end of a run every span of the engine running (SCRUN start-tick ticks), the late lines, and with --sc-dump FILE writes video memory (512K) and the palette
-// (256 x 3, red green blue); with --sc-frame FILE the last complete frame of the display's stream (640 x 240 bytes: the stock colour 0-15 or the palette index, then 640 x 240 bytes: 1 = palette); with --sc-frames FILE every complete frame that differs from the one before (each after its 4-byte number).
+// (256 x 3, red green blue); with --sc-frame FILE the last complete frame of the display's stream (640 x 240 bytes: the stock colour 0-15 or the palette index, then 640 x 240 bytes: 1 = palette); with --sc-frames FILE every complete frame that differs from the one before (each after its 4-byte number); with --sc-tall each frame is followed by two more planes of the same size, the lower monitor line of every machine line (modes 5 and 6; elsewhere the same as the upper).
 function scld2Patch(s) {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (scld2): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
   rep('  prevclk = top->clk;\n', '  if (top->clk && !prevclk) sc_watch();\n  prevclk = top->clk;\n');
-  rep('static void ev() {', `static std::string scDump, scFrame; static FILE* scAll = nullptr; static std::vector<u8> scSaved; static uint32_t scFrameNo = 0; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1; static bool scFill = false;
+  rep('static void ev() {', `static std::string scDump, scFrame; static FILE* scAll = nullptr; static std::vector<u8> scSaved; static uint32_t scFrameNo = 0; struct ScRun { long at, len; int mode, eff; }; static std::vector<ScRun> scRuns; static long scDstop = 0, scWstop = 0, scDext = 0; static int scMode0 = 0, scEff0 = 0, scLate = 0, scEffMax = 0; static std::vector<u8> scCur(2 * 640 * 240, 0), scLast(2 * 640 * 240, 0); static long scClk = 0, scFrom = -1; static int scPrevLine = -1; static bool scFill = false, scTall = false;
 static void sc_watch() {
   scClk++;
   if (top->sc_run_o) { if (scFrom < 0) { scFrom = scClk; scMode0 = top->sc_mode_o; scEff0 = top->sc_eff_o; } } else if (scFrom >= 0) { scRuns.push_back({scFrom, scClk - scFrom, scMode0, scEff0}); scFrom = -1; }
@@ -120,12 +120,13 @@ static void sc_watch() {
     int l = top->so_line, c = top->so_col;
     if (l == 16 && scPrevLine != 16) { scLast = scCur; scFrameNo++; if (scAll && scCur != scSaved) { fwrite(&scFrameNo, 4, 1, scAll); fwrite(scCur.data(), 1, scCur.size(), scAll); scSaved = scCur; } }
     scPrevLine = l;
-    if (l >= 16 && l < 256 && c >= 64 && c < 704) { size_t o = (size_t)(l - 16) * 640 + (c - 64); scCur[o] = top->so_idx; scCur[640 * 240 + o] = !top->so_stock; }
+    if (l >= 16 && l < 256 && c >= 64 && c < 704) { size_t o = (size_t)(l - 16) * 640 + (c - 64); if (!scTall) scCur[o] = top->so_idx; if (!scTall) scCur[640 * 240 + o] = !top->so_stock; else { size_t P = 640 * 240; if (!top->so_two || !top->so_sub) { scCur[o] = top->so_idx; scCur[P + o] = !top->so_stock; } if (!top->so_two || top->so_sub) { scCur[2 * P + o] = top->so_idx; scCur[3 * P + o] = !top->so_stock; } } }
   }
 }
 static void ev() {`);
   rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', `    else if (a == "--sc-dump" && i + 1 < argc) { scDump = argv[++i]; note(a); }
     else if (a == "--sc-fill") { scFill = true; note(a); }
+    else if (a == "--sc-tall") { scTall = true; scCur.assign(4 * 640 * 240, 0); scLast = scCur; note(a); }
     else if (a == "--sc-frame" && i + 1 < argc) { scFrame = argv[++i]; note(a); }
     else if (a == "--sc-frames" && i + 1 < argc) { scAll = fopen(argv[++i], "wb"); if (!scAll) return 2; note(a); }
     else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }`);

@@ -1,6 +1,6 @@
 // Ours (connected stage C1, fpga/SCLD2_CONNECT_BRIEF.md 7), MIT. The display and the palette registers of the connected SCLD 2 on the bench (Verilator, fpga/sim/scld2c/c1_top.v) against core/scld2.js.
 //   node tests/fpga-scld2c.mjs disp     the display: a video memory image and a palette, modes 1-4 (the testPicture chart or bars, random pictures, the reset palette; memory models A and B), every pixel of the
-//                                       picture's 512 x 192 window against the simulator's paintLine, every other pixel the stock colour; modes 0, 5 and 6 all stock; 0 late lines
+//                                       picture's 512 x 192 window against the simulator's paintLine, every other pixel the stock colour; mode 0 all stock (modes 5 and 6: fpga-scld2r3); 0 late lines
 //   node tests/fpga-scld2c.mjs regs     $40 $42 $43 $44 $48 $49 $65 $66 $67 and the others (read 0): the reset palette entry by entry, a random mix of writes and reads against the simulator, the loader's wait, the frame count and the line
 //   node tests/fpga-scld2c.mjs plant    planted faults NIBBLE, PALSTEP, LATE (brief 7.1), each found at its expected item; the clean build passes the same sequences
 //   node tests/fpga-scld2c.mjs join    (C2) scld2_conn on the bench (fpga/sim/scld2c/c2_bench.cpp): the scripted program (mode 4, palette, boxes, 64 letters, $81, $80, a copy, mode 1, mode 0) against core/scld2.js with the
@@ -68,7 +68,7 @@ function cases() {
     out.push({ name: 'reset palette mode ' + m, mode: m, mem, ops: [], model: 'A' });
   }
   const mem0 = new Uint8Array(524288); for (let i = 0; i < mem0.length; i++) mem0[i] = r.int(256);
-  for (const m of [0, 5, 6]) out.push({ name: 'stock mode ' + m, mode: m, mem: mem0, ops: [], model: 'A' });
+  for (const m of [0]) out.push({ name: 'stock mode ' + m, mode: m, mem: mem0, ops: [], model: 'A' });
   return out;
 }
 function writeCase(cs, dir) {

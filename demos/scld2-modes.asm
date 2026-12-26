@@ -111,6 +111,10 @@ show:   ld de,this
         call setreg
         ld a,CLEARCMD
         call command
+.clear: ld a,CMD                ; wait for the clear ($52 bit 7, busy): the band is written into video memory by the
+        call getreg             ; processor, and on the hardware a clear still running would wipe its start
+        rla
+        jr c,.clear
 
         call band
         call boxes
