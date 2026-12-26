@@ -287,6 +287,26 @@ async function directed(tally) {
     await s.ask(OP.result, [0]);
     out.push(['two machines that took one number', !s.differs, `${s.link.number()} ${s.end()}`]);
   }
+  {
+    const s = await session(1, tally, () => 1);                               // the switch off, and on again, with things on their way
+    const o = s.others[0];
+    o.h.setOn(true);
+    await s.run(100);
+    await s.ask(OP.link, [0, 9, 0]);                                          // nobody: the send stays on its way
+    await s.ask(OP.push, [0, 65, 13]);
+    await s.ask(OP.send, [0]);
+    await s.ask(OP.link, [1, o.h.number(), 0]);
+    await s.ask(OP.list, [2]);
+    await s.ask(OP.claim, [3, 7]);
+    await s.onOff(false);
+    const all = async () => [await s.ask(OP.sent, [0]), await s.ask(OP.receive, [1, 128]), await s.ask(OP.result, [2]), await s.ask(OP.result, [3])].map((a) => a.status);
+    const off = await all();
+    await s.onOff(true);
+    await s.run(400);
+    const again = await all();
+    const want = Array(4).fill(STATUS.error | 1).join();
+    out.push(['the switch off with a send, a list and a claim on their way: each answers error 1, also once on again', !s.differs && off.join() === want && again.join() === want, `${off} ${again} ${s.end()}`]);
+  }
   return out;
 }
 

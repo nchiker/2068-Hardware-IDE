@@ -118,7 +118,14 @@ NETSTEP:
         ld a,(NGREETED)
         or a
         ret z
-.work:  xor a
+.work:  ld a,(NGREETED)      ; no helper has answered: a report is not worth a second's wait for one
+        or a
+        jr nz,.go
+        ld a,(NCS)
+        and ~64 & $FF
+        ld (NCS),a
+        ret z
+.go:    xor a
         ld (NASKED),a
         ld a,(NHELLO)
         or a
@@ -595,6 +602,11 @@ SETTLE: ld a,(ix+NR_STATE)
         jp z,DROPH
         ld a,(NANSLEN)
         sub 2
+        cp 129               ; more than the buffer
+        ld b,a
+        ld a,E_FAILED
+        jp nc,DROPH
+        ld a,b
         ld hl,NANS+2
         call NPUT
         set RF_ENDED,(ix+NR_FLAGS)
@@ -880,7 +892,8 @@ COMMAND_N:
         jr nz,.drop
         ld a,(NON)
         or a
-        ret z                ; SETTLE says it could not be delivered
+        ld a,E_OFF           ; (flags kept)
+        jp z,NOTDEL          ; it cannot be delivered; the next CLOSE closes
         ld a,(ix+NR_TX)
         cp 2
         ret z
@@ -1069,8 +1082,9 @@ HELLO:  ld a,3
         ld (NSELP),a         ; the hardware's $D4 is 0 after a reset; a write of it brings a visit of its own
         ld (NLINKS),a
         inc a
-        ld (NGREETED),a
         ld (NON),a           ; so that ASK asks
+        dec a
+        ld (NGREETED),a      ; until it answers
         ld a,NET_WIRE
         ld (NREQ),a
         ld a,(NHELLO)
@@ -1080,6 +1094,11 @@ HELLO:  ld a,3
         call ASK
         ld b,0
         bit 7,a
+        jr nz,.x
+        ld a,1
+        ld (NGREETED),a
+        ld a,(NANS+2)        ; its wire must be ours
+        cp NET_WIRE
         jr nz,.x
         ld a,(NANS+4)        ; links
         ld (NLINKS),a

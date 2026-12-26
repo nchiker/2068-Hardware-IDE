@@ -2,11 +2,12 @@
 // (fpga/sim/store/net-hw.mjs) and the pretend helper, run through the lab's own cases (net-part-cases.mjs). Then the link between two machines: the same register
 // script on the lab's part and on the Z80 program must see the same things. No FPGA, no board.                                     node tests/fpga-net.mjs
 "use strict";
-import { NET, NET_STATUS as S, NET_COMMAND as C, NET_ERROR as E, createNetPart, createOffNet } from '../core/net-part.js';
+import { NET, NET_STATUS as S, NET_COMMAND as C, NET_ERROR as E, PENDING, createNetPart, createOffNet } from '../core/net-part.js';
 import { createLinkHost } from '../app/link-host.js';
 import { buildStore } from '../fpga/build/store.mjs';
 import { createStoreBench } from '../fpga/sim/store/bench.mjs';
 import { createPretendHelper } from '../fpga/sim/store/net-helper.mjs';
+import { OP, answer } from '../fpga/sim/store/net-wire.mjs';
 import { netCases, driver, textOf } from './net-part-cases.mjs';
 import { createPretendWeb, createPretendLan, bytesOf } from './net-lib.mjs';
 import { checker } from './lib.mjs';
@@ -64,6 +65,109 @@ netCases({ check, rig, PIECE: 128, LIVE_SWITCH: false });
   r.get(NET.handle);
   r.status();
   check('the reset button resets the helper at the next use', resets === 1, resets);
+}
+
+// ---- a spoiled or stale answer, a helper that is not ours -------------------------------------------------------------
+const TEXT = 'abcdefghij'.repeat(30);
+function once(change) {
+  const r = rig(createPretendWeb({ 'a.example/f': TEXT }));
+  let done_ = false;
+  r.helper.log.change = (q, reply) => { if (done_ || q.op !== OP.read) return reply; done_ = true; return change(q, reply); };
+  r.open('a.example/f');
+  const got = textOf(r.readAll());
+  return [got === TEXT && !r.error(), `${got.slice(0, 12)} ${got.length} ${r.error()}`];
+}
+check('an answer whose check byte is wrong is not taken: asked again', ...once((q, reply) => { const bad = reply.slice(); bad[7] ^= 1; return bad; }));
+check('an answer with another number is passed over', ...once((q, reply) => [...answer((q.seq + 255) & 255, q.op, 0, 0, [90, 90, 90]), ...reply]));
+{
+  const r = rig(createPretendWeb({ 'a.example/f': 'x' }));
+  r.helper.log.change = (q, reply) => (q.op === OP.hello ? answer(q.seq, q.op, 0, 0, [2, 1, 1]) : reply);
+  r.open('a.example/f');
+  check('a helper with another wire version is no helper', !(r.status() & S.on) && r.error() === E.off, r.error());
+}
+{
+  const host = linkHost();
+  const r = rig(host);
+  r.helper.log.change = (q, reply) => (q.op === OP.result ? answer(q.seq, q.op, 0, 1, Array(140).fill(7)) : reply);
+  r.set(NET.command, C.list);
+  r.status();
+  check('a list longer than the buffer: error 5', r.error() === E.failed, r.error());
+}
+
+// ---- what the link says when things go wrong, on the lab's part and the board's ----------------------------------------
+// A link host that does what the test says: a send is pending until finishSend().
+function linkHost({ most = Infinity, fails = 0, full = false } = {}) {
+  let pending = false, pushed = 0;
+  const start = () => { pending = true; };
+  return { ...createPretendWeb(), link: () => ({}), push: () => pushed++ < most, send: start, finish: start,
+    sent: () => (fails ? { error: fails } : pending ? PENDING : true), waiting: () => full, drop: () => { pending = false; }, receive: () => PENDING,
+    number: () => 1, list: () => ({ result: Uint8Array.of(1) }), claim: () => ({ result: true }), owes: () => true, finishSend: () => { pending = false; } };
+}
+const labRig = (host) => {
+  const part = createNetPart(host);
+  let now = 0;
+  return { part, ...driver((x) => part.read(x, now += 100), (x, v) => part.write(x, v, now += 100)) };
+};
+for (const [name, make] of [['lab', labRig], ['board', rig]]) {
+  const type = (r, text) => { for (const c of bytesOf(text)) r.set(NET.data, c); };
+  const opened = (options) => { const host = linkHost(options), r = make(host); r.open('2', C.openLink); return { host, r }; };
+  {
+    const { r } = opened({ full: true });
+    type(r, 'x\r');
+    r.status();
+    check(`${name}: the other end full: WAITING`, !!(r.status() & S.waiting) && !!(r.status() & S.busy), r.status());
+  }
+  {
+    const { r } = opened({ most: 100 });
+    type(r, 'y'.repeat(130));
+    r.status();
+    check(`${name}: a message too big: error 4`, r.error() === E.tooBig, r.error());
+  }
+  {
+    const { host, r } = opened();
+    type(r, 'x\r');
+    r.set(NET.command, C.close);
+    r.status();
+    const during = [r.status() & (S.busy | S.open), r.error()];
+    host.finishSend();
+    r.status();
+    check(`${name}: CLOSE while a line is on its way: the line is dropped, then the close goes through`, during[0] === (S.busy | S.open) && during[1] === 0 && !(r.status() & S.open) && !r.error(), `${during} ${r.status()} ${r.error()}`);
+    if (r.helper) { const ops = r.helper.log.questions.map((q) => q.op); check('board: ... with a DROP before the FINISH', ops.lastIndexOf(OP.drop) > ops.indexOf(OP.send) && ops.lastIndexOf(OP.drop) < ops.indexOf(OP.finish), ops.join()); }
+  }
+  {
+    const { r } = opened({ fails: E.nobody });
+    type(r, 'ab');
+    r.set(NET.command, C.close);
+    r.status();
+    const first = [r.status() & S.open, r.error()];
+    r.set(NET.command, C.close);
+    r.status();
+    check(`${name}: CLOSE that cannot deliver reports it and stays open; the next CLOSE closes`, first[0] !== 0 && first[1] === E.nobody && !(r.status() & S.open), `${first} ${r.status()} ${r.error()}`);
+  }
+}
+for (const known of [false, true]) {
+  const r = rig(linkHost());
+  r.open('2', C.openLink);
+  for (const c of bytesOf('ab')) r.set(NET.data, c);
+  r.helper.log.dead = true;
+  if (known) r.open('2', C.openLink, 1);       // the silence is found out before the CLOSE
+  r.set(NET.handle, 0);
+  r.set(NET.command, C.close);
+  r.status();
+  const first = [r.status() & S.open, r.error()];
+  r.set(NET.command, C.close);
+  r.status();
+  check(`the helper gone (${known ? 'already known' : 'found by the CLOSE'}), a link: CLOSE reports error 1, the next one closes`, first[0] !== 0 && first[1] === E.off && !(r.status() & S.open), `${first} ${r.status()} ${r.error()}`);
+}
+{ // A report on a machine with no helper must not wait for one.
+  const r = rig(linkHost());
+  r.helper.log.dead = true;
+  r.bench.netio.report();
+  check('a report before any helper has answered asks nothing', r.bench.maxVisitT < 100000 && r.bench.net.txUntil === 0, `${r.bench.maxVisitT} ${r.bench.net.txUntil}`);
+  r.status(); r.set(NET.handle, 0); r.set(NET.command, C.list);       // now it is found out that there is none
+  const asked = r.bench.net.txUntil;
+  r.bench.netio.report();
+  check('... nor after a helper failed to answer', r.bench.net.txUntil === asked, `${asked} ${r.bench.net.txUntil}`);
 }
 
 // ---- the link: two machines, each the lab's part or the board's program, the same script --------------------------------

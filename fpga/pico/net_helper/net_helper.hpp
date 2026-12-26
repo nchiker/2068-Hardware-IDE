@@ -72,7 +72,7 @@ class Helper {
   };
   struct Ask { uint8_t result = 1; Bytes data; };      // CAT "n:" and FORMAT "n:"
   enum class Kind { none, web, link, ask };
-  struct Handle { Kind kind = Kind::none; unsigned serial = 0; Web web; Link link; Ask ask; };
+  struct Handle { Kind kind = Kind::none; unsigned serial = 0, offs = 0; Web web; Link link; Ask ask; };
 
   struct Job {                                         // one message being sent to one machine
     int handle = 0;
@@ -111,7 +111,9 @@ class Helper {
   bool on_ = false, chosen_ = false, claiming_ = false;
   uint8_t number_ = 0;
   uint16_t messages_ = 0;
-  unsigned epoch_ = 0, serials_ = 0;
+  unsigned epoch_ = 0, serials_ = 0, offs_ = 0;       // offs_: times switched off
+  // Switched off now, or since this handle's link or question was made: its job or listen is gone and never ends.
+  bool stale(const Handle &at) const { return !on_ || at.offs != offs_; }
   Handle handles_[HANDLES];
   std::vector<Box> boxes_;                             // in the order the senders were first heard
   std::map<unsigned, Job> jobs_;

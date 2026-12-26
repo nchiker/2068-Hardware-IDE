@@ -8,7 +8,7 @@ export function createPretendHelper(host) {
   const decode = createDecoder();
   const handles = Array.from({ length: NET_HANDLES }, () => null);      // { kind: 'web' | 'link' | 'ask', it }
   let last = null;
-  const log = { questions: [], dead: false, lose: () => false };         // dead: nothing is heard; lose(q): this answer is lost
+  const log = { questions: [], dead: false, lose: () => false, change: (q, reply) => reply };   // dead: nothing is heard; lose(q): this answer is lost; change: what goes on the line instead
 
   function free(h) {
     const had = handles[h];
@@ -21,6 +21,10 @@ export function createPretendHelper(host) {
   const bytes = (r) => (r === PENDING ? { status: STATUS.pending } : r === null || (r instanceof Uint8Array && !r.length) ? { status: STATUS.end }
     : r instanceof Uint8Array ? { status: STATUS.ok, data: [...r] } : failure(r));
   const notHere = { status: STATUS.error | NET_ERROR.failed };
+  // Switched off now, or since this handle's link or question was made: what it waits for is gone and never ends.
+  const offs = () => host.status().offs ?? 0;
+  const stale = (at) => host.status().on !== true || at.offs !== offs();
+  const gone = { status: STATUS.error | NET_ERROR.off };
 
   // One message at a time on a link: the machine drops the one on its way first.
   function message(h, how) {
@@ -43,7 +47,7 @@ export function createPretendHelper(host) {
     [OP.link]: (d) => {
       if (!host.link) return { status: STATUS.error | NET_ERROR.notBuilt };
       free(d[0]);
-      handles[d[0]] = { kind: 'link', it: host.link(d[1], d[2] !== 0) };
+      handles[d[0]] = { kind: 'link', it: host.link(d[1], d[2] !== 0), offs: offs() };
       return { status: STATUS.ok };
     },
     [OP.push]: (d) => {
@@ -57,26 +61,33 @@ export function createPretendHelper(host) {
     [OP.sent]: (d) => {
       const at = handles[d[0]];
       if (at?.kind !== 'link') return notHere;
+      if (stale(at)) return gone;
       const r = settledAs(host.sent(at.it));
       return r.status === STATUS.pending ? { ...r, data: [host.waiting(at.it) ? 1 : 0] } : r;
     },
-    [OP.receive]: (d) => (handles[d[0]]?.kind === 'link' ? bytes(host.receive(handles[d[0]].it, d[1])) : notHere),
+    [OP.receive]: (d) => {
+      const at = handles[d[0]];
+      if (at?.kind !== 'link') return notHere;
+      return stale(at) ? gone : bytes(host.receive(at.it, d[1]));
+    },
     [OP.drop]: (d) => { if (handles[d[0]]?.kind === 'link') host.drop(handles[d[0]].it); return { status: STATUS.ok }; },
     [OP.list]: (d) => {
       if (!host.list) return { status: STATUS.error | NET_ERROR.notBuilt };
       free(d[0]);
-      handles[d[0]] = { kind: 'ask', it: host.list() };
+      handles[d[0]] = { kind: 'ask', it: host.list(), offs: offs() };
       return { status: STATUS.ok };
     },
     [OP.claim]: (d) => {
       if (!host.claim) return { status: STATUS.error | NET_ERROR.notBuilt };
       free(d[0]);
-      handles[d[0]] = { kind: 'ask', it: host.claim(d[1]) };
+      handles[d[0]] = { kind: 'ask', it: host.claim(d[1]), offs: offs() };
       return { status: STATUS.ok };
     },
     [OP.result]: (d) => {
-      const r = handles[d[0]]?.kind === 'ask' ? handles[d[0]].it.result : null;
-      if (r === null) return notHere;
+      const at = handles[d[0]];
+      if (at?.kind !== 'ask') return notHere;
+      if (stale(at)) return gone;
+      const r = at.it.result;
       return r instanceof Uint8Array ? { status: STATUS.ok, data: [...r] } : settledAs(r);
     },
     [OP.number]: () => ({ status: STATUS.ok }),
@@ -96,7 +107,7 @@ export function createPretendHelper(host) {
         const r = DO[q.op]?.(q.data) ?? { status: STATUS.error | NET_ERROR.failed };
         last = { key, reply: answer(q.seq, q.op, r.status, (host.status().on && host.number?.()) || 0, r.data ?? []) };
       }
-      return log.lose(q) ? null : last.reply;
+      return log.lose(q) ? null : log.change(q, last.reply);
     },
   };
 }

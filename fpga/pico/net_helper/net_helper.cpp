@@ -117,6 +117,7 @@ Helper::Result Helper::perform(uint8_t op, const Bytes &d) {
       release(h);
       at.kind = Kind::link;
       at.serial = ++serials_;
+      at.offs = offs_;
       at.link.number = second;
       at.link.file = d.size() > 2 && d[2] != 0;
       return fine;
@@ -138,11 +139,15 @@ Helper::Result Helper::perform(uint8_t op, const Bytes &d) {
     }
     case SENT: {
       if (at.kind != Kind::link) return not_here;
+      if (stale(at)) return {ERROR | E_OFF, {}};
       if (at.link.result != PENDING) return {at.link.result, {}};
       const auto job = jobs_.find(at.link.job);
       return {PENDING, {job != jobs_.end() && job->second.full ? uint8_t(1) : uint8_t(0)}};
     }
-    case RECEIVE: return at.kind == Kind::link ? receive(at.link, second) : not_here;
+    case RECEIVE:
+      if (at.kind != Kind::link) return not_here;
+      if (stale(at)) return {ERROR | E_OFF, {}};
+      return receive(at.link, second);
     case DROP:
       if (at.kind == Kind::link) drop_link(h);
       return fine;
@@ -151,10 +156,12 @@ Helper::Result Helper::perform(uint8_t op, const Bytes &d) {
       release(h);
       at.kind = Kind::ask;
       at.serial = ++serials_;
+      at.offs = offs_;
       ensure_number({op == LIST ? THEN_LIST : THEN_CLAIM, h, at.serial, 0, second});
       return fine;
     case RESULT:
       if (at.kind != Kind::ask) return not_here;
+      if (stale(at)) return {ERROR | E_OFF, {}};
       return {at.ask.result, at.ask.data};
     default: return not_here;
   }
@@ -347,6 +354,7 @@ void Helper::set_on(bool on, uint64_t now) {
   if (on == on_) return;
   on_ = on;
   if (!on_) {
+    offs_++;
     leave();
     for (Handle &h : handles_) {                       // what was fetched is dropped too, as in the lab
       if (h.kind != Kind::web) continue;

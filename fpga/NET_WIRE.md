@@ -87,6 +87,16 @@ runs the lab's machine with the Z80 program in the part's place. `web.mjs`: 96 o
 simulation is slow, and the link's retries run in real time). It takes about 9 minutes.
 
 ## 5. Left for E3 to E5
+**Open, to be decided with E3 and E4:**
+- **The helper's memory has no total limit.** Each part is bounded (4 mailboxes of 4K lines and a 64K program, 4 lines to all, 4 messages going out,
+  4K a web stream), but nothing caps the sum or says what happens when an allocation fails. `std::vector`/`deque` without exceptions ends the program.
+- **Switch on and Wi-Fi joined are one flag** (`set_on`). Whether the switch reads on before the network is joined, and what a program sees while it joins, is not decided.
+
+Other known differences and gaps:
+- The first read of `$D1` after a reset shows the value from before the helper was greeted (ON may read 0): the visit comes after the read.
+  The ROM's words write `$D4` first, so they do not see it.
+- A report before the helper has ever answered is ignored (no line can be half written then).
+
 - `ts_net.v`, the second register page, the report pulse; `STORAGE.BIN` built with `-DNET`; pretend answers in the present Pico's firmware.
 - Longest visit: one exchange is under 2 ms of line time (C); with no helper one visit waits a second (bench: 28,180,000 T at 8x). Not measured on hardware.
 - `NET/WIFI.TXT` on the card is read by nothing yet.
