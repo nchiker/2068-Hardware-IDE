@@ -1,7 +1,7 @@
 # LEAPSHOW
 
 A showcase written in LeapNext BASIC for the TS2068 FPGA machine: nine parts, each one `PROC`, each with a caption
-naming the statements it uses. Original code, art and music; two photographs (NASA, and Thomas Conté's of a TS2068). 689 lines, 20K. No machine code.
+naming the statements it uses. Original code, art and music; two photographs (NASA, and Gregory F. Maxwell's of a TS2068). 689 lines, 20K. No machine code.
 **Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download's
 build of 2026-12-25 does not have them; on the board this version has not been tried.
 
@@ -69,11 +69,12 @@ board is not known.
 
 ## The photograph of the TS2068
 
-"Timex Sinclair 2068" by **Thomas Conté**, from Wikimedia Commons:
-https://commons.wikimedia.org/wiki/File:Timex_Sinclair_2068_(909735771).jpg (SHA-256 of the file used
-`43307811bb5cb35b64599eb2bdad4d4fb96d5b442f1f116c020bb95987875d01`, fetched 2026-12-26). Licence:
-**CC BY-SA 2.0**, https://creativecommons.org/licenses/by-sa/2.0/ . `TS2068.TAP` is an adaptation of it (scaled to
-512 x 384, reduced to 224 colours, dithered) and is shared under the same licence. The credit is on screen.
+A Timex Sinclair 2068, photographed by **Gregory F. Maxwell**, from Wikimedia Commons:
+https://commons.wikimedia.org/wiki/File:Timex_sinclair_2068_(2).jpg (SHA-256 of the file used
+`b1b4d23f67977702941a7d9c2acb8586a354afa3bd46b2838b1b9c4572729029`, fetched 2026-12-26). Licence: **GNU Free Documentation
+License 1.2** (copy: `GFDL-1.2.txt` here). `TS2068.TAP` is a modified version of it (cut to 4:3, scaled to 512 x 384,
+reduced to 224 colours, dithered), made 2026-12-26 by this project, and is under the same licence. The credit is on screen.
+This licence covers the picture only; the program and the rest are not under it.
 
     node demos/leapnext-show/photo.mjs /path/to/that.jpg ts2068
 
