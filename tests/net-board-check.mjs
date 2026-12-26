@@ -9,7 +9,7 @@ import { createWebHost } from '../app/web-host.js';
 import { createLinkHost, createNetHost } from '../app/link-host.js';
 import { PENDING } from '../core/net-part.js';
 import { createPretendLan } from './net-lib.mjs';
-import { run, text, chord, enter } from './commands-lib.mjs';
+import { run, text, chord } from './commands-lib.mjs';
 import { createNetHw } from '../fpga/sim/store/net-hw.mjs';
 import { homeRom, exRom, checker } from './lib.mjs';
 
@@ -46,9 +46,9 @@ run(m, 200); chord(m, ['ENTER']); run(m, 20);
 net.setOn(true);
 await sleep(50);
 
-const kb = createPcKeyboard(m.keyboard.matrix);
+let cur = m, kb = createPcKeyboard(m.keyboard.matrix);
 const event = (key, code, shiftKey = false) => ({ key, code, shiftKey, repeat: false, preventDefault() {} });
-const frames = async (n) => { for (let i = 0; i < n; i++) { run(m, 1); await sleep(1); } };
+const frames = async (n) => { for (let i = 0; i < n; i++) { run(cur, 1); await sleep(1); } };
 const tap = async (key, code, shift) => { kb.keyDown(event(key, code, shift)); await frames(5); kb.keyUp(event(key, code, shift)); await frames(5); };
 const SHIFTED = { '"': 'Quote', '#': 'Digit3', ':': 'Semicolon', '$': 'Digit4', '+': 'Equal' };
 const PLAIN = { ' ': 'Space', ',': 'Comma', ';': 'Semicolon', '.': 'Period', '/': 'Slash', '\n': 'Enter' };
@@ -66,7 +66,7 @@ const extended = async (digit) => {                 // Alt once (the cursor turn
   await tap(digit, 'Digit' + digit);
   kb.keyUp(event('Control', 'ControlLeft')); await frames(5);
 };
-const pressEnter = async () => { await tap('Enter', 'Enter'); for (let i = 0; i < 600 && !/\d OK|^[A-Z] /m.test(text(m).split(' | ').at(-1)); i++) await frames(1); await frames(5); return text(m); };
+const pressEnter = async () => { await tap('Enter', 'Enter'); for (let i = 0; i < 600 && !/\d OK|^[A-Z] /m.test(text(cur).split(' | ').at(-1)); i++) await frames(1); await frames(5); return text(cur); };
 const ok = (s) => /0 OK/.test(s.split(' | ').at(-1));
 
 // 1. OPEN #4,"n:2"
@@ -97,9 +97,11 @@ check('CLOSE #4 is 0 OK', ok(s), s);
   part.read = (r) => hw.read(r - 0xD0).v;
   part.write = (r, v) => { hw.write(r - 0xD0, v); };
   run(old, 200); chord(old, ['ENTER']); run(old, 20);
-  for (const line of ['OPEN #4,"n:2"', 'CAT "n:"']) {
-    const shown = enter(old, line);
-    check(`an old STORAGE.BIN: ${line} is report J`, /(^|\| )J /.test(shown.split(' | ').at(-1)), shown);
+  cur = old; kb = createPcKeyboard(old.keyboard.matrix);
+  for (const [name, digit, rest] of [['OPEN #4,"n:2"', '4', '4,"n:2"'], ['CAT "n:"', '9', '"n:"']]) {
+    await extended(digit); await typed(rest);
+    const shown = await pressEnter();
+    check(`an old STORAGE.BIN: ${name} is report J`, /^J /.test(shown.split(' | ').at(-1)), shown);
   }
 }
 
