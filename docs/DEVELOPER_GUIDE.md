@@ -19,6 +19,8 @@ It starts several ROMs from a menu:
 
 ## 2. Get running
 
+**Show it off first:** the card download has two demos, AFTERGLOW and LEAPSHOW. Their keys are in 5.7.
+
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
@@ -109,9 +111,9 @@ The menu appears at power-up and counts down 6 seconds to the default set (CLASS
 | 0-9 | start that ROM |
 | Up, Down (or CAPS SHIFT + 7, 6), then ENTER | choose and start |
 | `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
-| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9, SPACE for more, `N` takes it out, 0 back |
+| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
-The line at the bottom shows the tape or cartridge that is in. After visiting a list page there is no countdown.
+The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
 
 | S1 button | Does |
 |---|---|
@@ -155,14 +157,17 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 
 | Tried on a board | Never tried on a board |
 |---|---|
-| menu, Classic, Leap V2 from the card, USB keyboard, S1 | second sound chip (`PLAY`, `SOUND 2`, `*sound`) |
+| menu, Classic, Leap V2 from the card, USB keyboard, S1 | tapes picked from the card menu |
 | speeds 1x, 2x, 4x, 8x with LeapNext (debug build) | the new keys (`@key`, `*keys`, `KEY()`) |
-| modes 1-4, palette, two pictures, camera, FLASH | cartridges |
-| sprites demo, windows (at 4x, not 8x) | tapes picked from the card menu |
-| FILL, CIRCLE, boxes, FONT from LeapNext | faster scrolling while a window is open |
-| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | the Classic+* `c:` words |
-| LeapNext files: save, list, load, delete | stock ROM loaded from the card in the release build; several files open for writing |
-| | a matrix keyboard, the speaker amplifier |
+| modes 1-4, palette, two pictures, camera, FLASH | faster scrolling while a window is open |
+| sprites demo, windows (at 4x, not 8x); both showpiece demos | the Classic+* `c:` words other than `LOAD` |
+| FILL, CIRCLE, boxes, FONT from LeapNext | several files open for writing |
+| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | a matrix keyboard, the speaker amplifier |
+| the second sound chip (music in both demos) | |
+| cartridges (`TEST.DCK`) | |
+| `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
+| the stock ROM loaded from the card | |
+| LeapNext files: save, list, load, delete | |
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -267,7 +272,7 @@ The stock AY chip plus a second one, so six voices. Sound and beeper come over H
 20 PAUSE 100
 ```
 
-The second chip was never tried on a board. Demo: `chips.tap`.
+Demo: `chips.tap`.
 
 ## 5. Graphics hardware
 
@@ -458,6 +463,13 @@ Sprites (in the lab this prints `3 3 1`; on the board the last number is 0):
 LeapNext's words are in 6.2. Its `y` counts from the top.
 
 ### 5.7 Demos
+
+Two showpieces are in the card download's `FILES` folder. Both ran on the owner's board (2026-12-25).
+
+| Demo | ROM set | Keys | Stop |
+|---|---|---|---|
+| AFTERGLOW, in assembly ([source](../demos/wow/README.md)) | CLASSIC + * COMMANDS | `J`, `"c:wow"`, ENTER | Q or Esc |
+| LEAPSHOW, in LeapNext BASIC ([source](../demos/leapnext-show/README.md)) | LEAPNEXT | `load "leapshow"`, ENTER, ENTER, `run`, ENTER | Esc, then ENTER |
 
 Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of them as `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`; copy others into `TAPES` under names of up to 8 characters. The `.asm` file beside each is a register-level example.
 
@@ -726,7 +738,7 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 ### 7.6 Cartridges
 
-`.DCK` files in `CARTS`. Press `C`, pick one, then start CLASSIC (0); any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). Never run on a board.
+`.DCK` files in `CARTS`. Press `C` and pick one: it is loaded and CLASSIC starts at once (a cartridge runs only under CLASSIC; with no `ROMS/CLASSIC` the menu stays). Opening the menu again keeps it in; 0 starts it again, `C` then `N` takes it out, and any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). A key press leaves it for BASIC; a reset or `NEW` starts it again until it is taken out. Cartridges, games among them, have run on the owner's board (2026-12-25).
 
 ### 7.7 Storage registers (machine code)
 
@@ -755,7 +767,7 @@ node tools/fpga-send.mjs long-name.tap --as LONG.TAP   # names on the card are 8
 node tools/fpga-send.mjs --list TAPES                  # what is on the card
 ```
 
-Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Computed and simulated speed, not measured on a board: about 5.5 s for 100 KB (11.5 s if the link does not carry 460800 baud). Not tried on a board. How it works: `fpga/SEND.md`.
+Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Simulated speed, not measured on a board: about 11.5 s for 100 KB, or about 5.5 s with `--baud 460800` (untried whether the link carries it). Not tried on a board. How it works: `fpga/SEND.md`.
 
 ## 8. Developer tools (debug build only)
 

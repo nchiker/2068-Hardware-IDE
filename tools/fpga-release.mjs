@@ -18,6 +18,8 @@ const ZIP_NAME = 'ts2068-card.zip', FS_NAME = 'ts2068-fpga.fs';
 // The board's tape list shows 8.3 names, so the demos go on the card under short ones.
 const TAPES = { 'CHIPS.TAP': 'chips.tap', 'SPRITES.TAP': 'scld2-sprites.tap', 'FLIP.TAP': 'scld2-flip.tap', 'PICTURE.TAP': 'scld2-picture.tap' };
 const SPEED_CEILING = '8\n';
+// Demos for the card's FILES folder. The second set needs LeapNext.
+const DEMOS = ['wow/WOW.TAP'], LEAPNEXT_DEMOS = ['leapnext-show/LEAPSHOW.BAS', 'leapnext-show/EARTH.TAP', 'leapnext-show/EARTH.PAL'];
 
 function checksum(name) {
   const hash = createHash('sha256').update(readFileSync(join(OUT, name))).digest('hex');
@@ -36,6 +38,7 @@ function makeZip(leapnext) {
     }
     mkdirSync(join(card, 'TAPES'));
     for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
+    for (const demo of leapnext === null ? DEMOS : [...DEMOS, ...LEAPNEXT_DEMOS]) copyFileSync(join(ROOT, 'demos', demo), join(card, 'FILES', demo.split('/')[1]));
     writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
     copyFileSync(join(ROOT, 'roms', 'LICENSE-LEAP-V2.txt'), join(card, 'ROMS', 'LEAPV2', 'LICENSE.TXT'));
     const zip = join(OUT, ZIP_NAME);

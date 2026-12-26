@@ -81,3 +81,8 @@ The font files are not in this repo.
 Timex Sinclair 2068 Technical Manual (Timex Computer Corporation).
 
 Timex, Sinclair and ZX Spectrum are trademarks of their owners; this project is not affiliated with them.
+
+## Photograph
+
+`demos/leapnext-show/EARTH.TAP` and `EARTH.PAL` are made from NASA's photograph AS17-148-22727 (Apollo 17, 7 December
+1972). Credit: NASA. Source and terms: `demos/leapnext-show/README.md`.
