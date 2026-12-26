@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Turns a photograph into the two files part 8 of LEAPSHOW reads from the card:
-//   EARTH.TAP  a LeapNext picture file (LOAD "earth" PICTURE): mode 4, 512x192 in 256 colours, its own palette, dithered
+//   EARTH.TAP  a LeapNext picture file (LOAD "earth" PICTURE): mode 6, 512x384 in 256 colours, its own palette, dithered
 //   EARTH.PAL  the photograph's 224 colours as text, so the program can bring them in one by one
 //   node demos/leapnext-show/photo.mjs PATH-TO-as17-148-22727~orig.jpg      (needs ffmpeg; README.md says where it is from)
 "use strict";
@@ -11,10 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { defaultColour } from '../../core/scld2.js';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const MODE = 4, W = 512, H = 192, FIRST = 16, COLOURS = 224;      // entries 16-239 are the photograph's
-const EARTH_LINES = 188;                                          // how tall the globe is on the 192-line screen
-const DARK = 14;                                                  // darker than this is space: entry 0, no dither
-if (!process.argv[2]) { console.log('usage: node photo.mjs PHOTO.jpg'); process.exit(2); }
+const MODE = 6, W = 512, H = 384, FIRST = 16, COLOURS = 224;      // entries 16-239 are the photograph's
+const EARTH_LINES = 376;                                          // how tall the globe is on the 384-line screen
+const DARKEST = 14;                                                  // darker than this is space: entry 0, no dither
+// node photo.mjs PHOTO.jpg            the Earth (part 8): EARTH.TAP and EARTH.PAL
+// node photo.mjs PHOTO.jpg ts2068     the computer (part 10): TS2068.TAP, the whole picture, nothing left undithered
+const MACHINE = process.argv[3] === 'ts2068', NAME = MACHINE ? 'ts2068' : 'earth';
+const DARK = MACHINE ? 0 : DARKEST;
+if (!process.argv[2]) { console.log('usage: node photo.mjs PHOTO.jpg [ts2068]'); process.exit(2); }
 const source = resolve(process.argv[2]);
 const ffmpeg = (filter, format) => execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-vf', filter, '-f', 'rawvideo', '-pix_fmt', format, '-'], { maxBuffer: 1 << 28 });
 
@@ -26,9 +30,9 @@ for (let y = 0; y < smallH; y++) for (let x = 0; x < SMALL; x++) if (grey[y * SM
 const ends = (a) => [a.findIndex((n) => n > 3), a.length - 1 - [...a].reverse().findIndex((n) => n > 3)];
 const [x0, x1] = ends(cols), [y0, y1] = ends(rows), k = fullW / SMALL;
 const cx = (x0 + x1 + 1) / 2 * k, cy = (y0 + y1 + 1) / 2 * k, size = (y1 - y0 + 1) * k;
-// The screen is 4:3; its 512x192 dots are twice as tall as wide.
-const cropH = Math.min(fullH, Math.round(size * H / EARTH_LINES)), cropW = Math.min(fullW, Math.round(cropH * 4 / 3));
-const left = Math.max(0, Math.round(cx - cropW / 2)), top = Math.max(0, Math.round(cy - cropH / 2));
+// The screen is 4:3 and so is 512x384: the dots are square.
+const cropH = MACHINE ? Math.min(fullH, Math.round(fullW * 3 / 4)) : Math.min(fullH, Math.round(size * H / EARTH_LINES)), cropW = Math.min(fullW, Math.round(cropH * 4 / 3));
+const left = MACHINE ? (fullW - cropW) >> 1 : Math.max(0, Math.round(cx - cropW / 2)), top = MACHINE ? (fullH - cropH) >> 1 : Math.max(0, Math.round(cy - cropH / 2));
 const rgb = ffmpeg('crop=' + cropW + ':' + cropH + ':' + left + ':' + top + ',scale=' + W + ':' + H + ':flags=area,unsharp=3:3:0.5', 'rgb24');
 
 // ---- 224 colours for this picture: median cut, then a few rounds of k-means ----------------------------------------
@@ -90,15 +94,15 @@ const colours = Buffer.alloc(768);
 for (let n = 0; n < 256; n++) colours.set(defaultColour(n), n * 3);
 palette.forEach((p, i) => colours.set(p, (FIRST + i) * 3));
 colours.set([255, 255, 255, 18, 14, 44, 255, 200, 70], 240 * 3);          // the three caption colours the program uses
-const header = Buffer.from([4, ...Buffer.from('earth'.padEnd(10)), 0, 0x20, MODE, 0, 12, 0]);
-const parts = [block(0, header), block(0xFF, Buffer.concat([Buffer.from([MODE]), colours])), block(0xFF, Buffer.alloc(4608))];
-for (let i = 0; i < 12; i++) parts.push(block(0xFF, pixels.subarray(i * 8192, (i + 1) * 8192)));
+const header = Buffer.from([4, ...Buffer.from(NAME.padEnd(10)), 0, 0x20, MODE, 0, 24, 0]);
+const parts = [block(0, header), block(0xFF, Buffer.concat([Buffer.from([MODE]), colours])), block(0xFF, Buffer.alloc(4608)), block(0xFF, Buffer.alloc(4608))];
+for (let i = 0; i < 24; i++) parts.push(block(0xFF, pixels.subarray(i * 8192, (i + 1) * 8192)));
 const tap = Buffer.concat(parts);
-writeFileSync(HERE + 'EARTH.TAP', tap);
+writeFileSync(HERE + NAME.toUpperCase() + '.TAP', tap);
 
 const three = (v) => String(v).padStart(3, '0');
 let text = '';
 for (let i = 0; i < COLOURS; i += 28) text += palette.slice(i, i + 28).map((p) => p.map(three).join('')).join('') + '\r';
-writeFileSync(HERE + 'EARTH.PAL', text);
+if (!MACHINE) writeFileSync(HERE + 'EARTH.PAL', text);
 console.log('source ' + fullW + 'x' + fullH + ', cut ' + cropW + 'x' + cropH + ' at ' + left + ',' + top);
-console.log('EARTH.TAP ' + tap.length + ' bytes, EARTH.PAL ' + text.length + ' bytes');
+console.log(NAME.toUpperCase() + '.TAP ' + tap.length + ' bytes');

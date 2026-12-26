@@ -1,11 +1,13 @@
 # LEAPSHOW
 
 A showcase written in LeapNext BASIC for the TS2068 FPGA machine: nine parts, each one `PROC`, each with a caption
-naming the statements it uses. Original code, art and music; one NASA photograph. 629 lines, 19K. No machine code.
+naming the statements it uses. Original code, art and music; two photographs (NASA, and Thomas Conté's of a TS2068). 689 lines, 20K. No machine code.
+**Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download's
+build of 2026-12-25 does not have them; on the board this version has not been tried.
 
 ## Run it on the board
 
-1. Copy `LEAPSHOW.BAS`, `EARTH.TAP` and `EARTH.PAL` from `demos/leapnext-show/` into the SD card's `FILES` folder.
+1. Copy `LEAPSHOW.BAS`, `EARTH.TAP`, `EARTH.PAL` and `TS2068.TAP` from `demos/leapnext-show/` into the SD card's `FILES` folder.
    Keep the names. Without the two `EARTH` files part 8 only says to copy them.
 2. The card's `ROMS/LEAPNEXT` must hold LeapNext build `925600560c4b` or later (it is in the card download),
    and `ROMS/LEAPNEXT/SPEED.TXT` should hold `8`.
@@ -33,7 +35,8 @@ naming the statements it uses. Original code, art and music; one NASA photograph
 | 5 | Turning wire icosahedron | `PICTURE` `FLIP` `LINE` | 18 s | 15 |
 | 6 | Mountains, lake and moon scrolling, birds | `CAMERA` `SPRITE` | 22 s | 60 |
 | 7 | Three windows and a moving strip; this program's own source read from the card | `WINDOW` `WINDOW PAN` `OPEN` `FLINE$` `FONT` | 24 s | 53 (mode 4) |
-| 8 | A photograph, the Apollo 17 "Blue Marble": 512 x 192 in 256 colours, brought in brightest colours first | `LOAD ... PICTURE` `PICTURE` `PALETTE` `OPEN` `VAL` | about 15 s | 60 while it appears, then still |
+| 8 | A photograph, the Apollo 17 "Blue Marble": 512 x 384 in 256 colours, brought in brightest colours first | `LOAD ... PICTURE` `PICTURE` `PALETTE` `OPEN` `VAL` | about 15 s | 60 while it appears, then still |
+| 10 | A colour photograph of the TS2068 itself, 512 x 384 in 256 colours (shown between parts 8 and 9) | `LOAD ... PICTURE` `PICTURE` | 10 s | still |
 | 9 | LIST ME end card | `CALL` `PALETTE` | 12 s | 50 |
 
 A round is just under 3 minutes. Three tunes in three voices play on the second sound chip (`PLAY`).
@@ -57,12 +60,22 @@ The source photograph is not kept here. To make the two files again (needs ffmpe
 
     node demos/leapnext-show/photo.mjs /path/to/as17-148-22727~orig.jpg
 
-It cuts to 4:3 round the globe, scales to 512 x 192, chooses 224 colours of the machine's 24-bit palette for this
-picture, dithers (Floyd-Steinberg), and writes `EARTH.TAP` in the format of LeapNext's `SAVE ... PICTURE` with mode 4.
+It cuts to 4:3 round the globe, scales to 512 x 384, chooses 224 colours of the machine's 24-bit palette for this
+picture, dithers (Floyd-Steinberg), and writes `EARTH.TAP` in the format of LeapNext's `SAVE ... PICTURE` with mode 6.
 `EARTH.PAL` is the same colours as text. `LOAD "earth" PICTURE` alone also shows it.
 
 The lab loads the picture in 0.2 s at 8x (0.8 s at 1x). The lab does not model the SD card's speed: the time on the
 board is not known.
+
+## The photograph of the TS2068
+
+"Timex Sinclair 2068" by **Thomas Conté**, from Wikimedia Commons:
+https://commons.wikimedia.org/wiki/File:Timex_Sinclair_2068_(909735771).jpg (SHA-256 of the file used
+`43307811bb5cb35b64599eb2bdad4d4fb96d5b442f1f116c020bb95987875d01`, fetched 2026-12-26). Licence:
+**CC BY-SA 2.0**, https://creativecommons.org/licenses/by-sa/2.0/ . `TS2068.TAP` is an adaptation of it (scaled to
+512 x 384, reduced to 224 colours, dithered) and is shared under the same licence. The credit is on screen.
+
+    node demos/leapnext-show/photo.mjs /path/to/that.jpg ts2068
 
 ## Change it
 
