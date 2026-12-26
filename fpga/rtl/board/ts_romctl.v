@@ -9,6 +9,7 @@
 // $C7 ROM map (read menu_asked), $C9 banks (read FIT1), $CB name (8 writes), $CD bank-2 address (3 writes), $CF bank-2 data (one write at the address, which then moves on, counted).
 // Cartridge (F-223): $C5 $40 | writable<<4 | page says that page is there; $C5 $60 takes all out; $C7 read bit 2 = a cartridge is in. Set by the boot program; kept through a reset and a visit to the menu (the pages
 // stay in SDRAM); taken out by the serial route's frame 87.
+// The name of the loaded tape or cartridge (they exclude each other), kept through a visit to the menu: $C5 $61 takes the name register's 8 bytes, $CB read gives its first byte, $C5 $62 turns it by one byte (8 turns: as before).
 // Planted faults for the unit fpga-rom-map (bench defines only): PLANT_NOGUARD (the boot ports are decoded in every state: lock 1 of 2.4 off), PLANT_LATCH (the hand-over leaves the state BOOT).
 // RS (the tape from the card): a bank-2 address with bit 23 set selects tape space, the lower 1 MB of SDRAM bank 1, so $CF then writes there (w2_tape; not counted in the image counter); $C2 to $C5 gives the tape
 // player its length, the low 22 bits of what was written to $CD; $C7 read bit 1 = a tape is in. Planted faults (bench defines only): PLANT_TAPEBANK (tape bytes go to bank 2), PLANT_TAPE2M (no 1 MB wrap).
@@ -42,6 +43,7 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   reg [15:0] con = 16'd0, cwr = 16'd0;                     // the cartridge's pages (F-223)
   reg xs = 1'b0; assign ex_std = xs;                      // RS: the EXROM in bank 2 holds stock's bytes at the tape door's places (the boot program or fpga-load checked them)
   reg [1:0] stq; reg hs, es, ma; reg sl = 1'b0; assign stor = sl; reg [7:0] bk; reg [63:0] nm; reg [1:0] sr;
+  reg [63:0] kn = 64'h2020202020202020;                    // the loaded tape's or cartridge's name; never reset
   reg [23:0] wa; reg [1:0] it; reg [20:0] il; reg [15:0] is; reg [7:0] ie; reg [14:0] pc;
   initial begin
     stq = BOOT0 ? S_BOOT : S_RUN; hs = 1'b0; es = 1'b0; bk = 8'd0; sr = SRC_BRAM; ma = 1'b0;
@@ -70,11 +72,11 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
   wire wv = io_wr && vp;
   wire w_c1 = (w || wv) && io_addr[3:1] == 3'd0, w_c3 = (w || wv) && io_addr[3:1] == 3'd1, w_c5 = w && io_addr[3:1] == 3'd2, w_c7 = w && io_addr[3:1] == 3'd3,
        w_c9 = w && io_addr[3:1] == 3'd4, w_cb = w && io_addr[3:1] == 3'd5, w_cd = w && io_addr[3:1] == 3'd6, w_cf = w && io_addr[3:1] == 3'd7;
-  assign xio_sel = (bp || vp) && io_addr[3:1] <= 3'd4;               // $C1 $C3 $C5 $C7 $C9 are claimed; $CB-$CF read $FF as the stock machine's odd ports do
+  assign xio_sel = (bp || vp) && io_addr[3:1] <= 3'd5;               // $C1 $C3 $C5 $C7 $C9 $CB are claimed; $CD $CF read $FF as the stock machine's odd ports do
   wire [7:0] spi_rd; wire spi_busy, spi_cs, spi_fast, spi_x2, spi_auto;
   wire spi_next = io_rd_take && (bp || vp) && io_addr[3:1] == 3'd0;
   wire spi_acc = (io_rd_start || io_wr_start) && (bp || vp) && io_addr[3:1] == 3'd0;
-  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {5'b0, |con, tape_in, ma} : FIT1;
+  assign xio_q = (io_addr[3:1] == 3'd0) ? spi_rd : (io_addr[3:1] == 3'd1) ? {spi_busy, 3'b0, spi_auto, spi_x2, spi_fast, spi_cs} : (io_addr[3:1] == 3'd2) ? FIT0 : (io_addr[3:1] == 3'd3) ? {5'b0, |con, tape_in, ma} : (io_addr[3:1] == 3'd4) ? FIT1 : kn[63:56];
   ts_spi u_spi(.clk(clk), .rst(mrst), .data_wr(w_c1), .ctl_wr(w_c3), .wdata(io_wdata), .auto_next(spi_next), .data_acc(spi_acc), .hold(spi_wait), .x2(spi_x2), .auto_on(spi_auto), .rdata(spi_rd), .busy(spi_busy), .cs(spi_cs), .fast(spi_fast),
     .spi_sck(spi_sck), .spi_mosi(spi_mosi), .spi_cs_n(spi_cs_n), .spi_miso(spi_miso));
 
@@ -114,6 +116,8 @@ module ts_romctl #(parameter BOOT0 = 1, FIT0 = 8'h00, FIT1 = 8'h00, PULSE = 2822
     if (w_c5 && io_wdata[7:5] == 3'b010) begin con[io_wdata[3:0]] <= 1'b1; cwr[io_wdata[3:0]] <= io_wdata[4]; end
     if ((w_c5 && io_wdata == 8'h60) || (LOADER_SERIAL != 0 && sel_ev)) begin con <= 16'd0; cwr <= 16'd0; end
     if (w_cb) nm <= {nm[55:0], io_wdata};
+    if (w_c5 && io_wdata == 8'h61) kn <= nm;
+    if (w_c5 && io_wdata == 8'h62) kn <= {kn[55:0], kn[63:56]};
     if (w_cd) wa <= {wa[15:0], io_wdata};
     if (w_cf) wa <= wa + 24'd1;
     if (w_cf && !wa[23]) begin

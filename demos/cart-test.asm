@@ -4,6 +4,7 @@
 FRAMES  equ $5C78
 RESV    equ $6855             ; the 256 bytes reserved for machine code (21 + 256 asked for, TM 6.2)
 VALS    equ RESV+$80          ; what the switching routine read
+BASIC   equ $0E2F             ; the Home ROM's BASIC loop (TM: LED18, where initialization goes for a cartridge that does not start by itself)
 CHUNKS  equ $70               ; chunks 4-6 from the DOCK
 OKCOL   equ $20+$40           ; bright black on green
 NOCOL   equ $10+$40+7         ; bright white on red
@@ -140,10 +141,48 @@ START:  di
         ld hl,T_DONE
         ld bc,$1201
         call PRINT
+        ld hl,T_KEY
+        ld bc,$1401
+        call PRINT
         ld a,4
         out ($FE),a
-HERE:   halt
-        jr HERE
+
+        ; any key: to BASIC. A reset would start the cartridge again, so go where the ROM goes for a cartridge that does not start by itself: the BASIC loop, with the home bank everywhere
+        call KEYUP
+.wait:  call KEYS
+        jr z,.wait
+        call KEYUP
+        ld hl,$4000           ; BASIC's screen: empty, black on white, white border
+        ld de,$4001
+        ld bc,$17FF
+        ld (hl),0
+        ldir
+        inc hl
+        inc de
+        ld bc,$02FF
+        ld (hl),$38
+        ldir
+        ld a,7
+        out ($FE),a
+        di
+        ld iy,$5C3A           ; ERR_NR
+        res 5,(iy+1)          ; FLAGS: no key is waiting
+        ld hl,($5C3D)         ; ERR_SP: two under the stack's start
+        inc hl
+        inc hl
+        ld sp,hl
+        jp RESV+LEAVE-SWITCH
+
+; Z: no key is down
+KEYS:   halt
+        xor a
+        in a,($FE)
+        cpl
+        and $1F
+        ret
+KEYUP:  call KEYS
+        jr nz,KEYUP
+        ret
 
 ; DE = how many times 256 bytes from HL are added up in FRAMESN frames
 TIME:   ld (SRC),hl
@@ -277,6 +316,11 @@ SWITCH: ld a,CHUNKS+$80       ; chunk 7 from the DOCK: there is no page
         ld a,CHUNKS
         out ($F4),a
         ret
+; (from RAM: this leaves the cartridge's own chunk)
+LEAVE:  xor a
+        out ($F4),a
+        ei
+        jp BASIC
 SWEND:
 
 MARK:   db $5A
@@ -295,5 +339,6 @@ T_SPEED: db "256 BYTES ADDED IN 1 SECOND",0
 T_CART:  db "FROM CARTRIDGE ROM",0
 T_RAM:   db "FROM THE MACHINE'S RAM",0
 T_DONE:  db "TAKE IT OUT IN THE MENU: C, N",0
+T_KEY:   db "PRESS ANY KEY FOR BASIC",0
         include "cart-font.inc"
 CODE_END:

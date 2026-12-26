@@ -69,26 +69,26 @@ if (part === 'tapes') {
   { const a = go('T1', []); if (!has(a.t, 'T FOR TAPES') || !a.t.some((l) => /STARTS IN/.test(l))) fail('2 the menu: ' + show(a.t));
     const b = go('T1', [['T']]); if (!has(b.t, 'TAPES') || !b.t.some((l) => /^1 +CONNECT$/.test(l)) || has(b.t, 'SPACE: MORE')) fail('2 the page: ' + show(b.t));
     const c = go('T1', [['T'], ['1', 200]]), e = equal(c.r, 700);
-    if (e || !has(c.t, 'TAPE: CONNECT') || c.r.handover || c.t.some((l) => /STARTS IN/.test(l))) fail('2 load: ' + e + ' ' + show(c.t));
+    if (e || !has(c.t, 'TAPE CONNECT IN, 0 THEN LOAD') || c.r.handover || c.t.some((l) => /STARTS IN/.test(l))) fail('2 load: ' + e + ' ' + show(c.t));
     const d = go('T1', [['T'], ['1', 500], ['0']]);
     if (!d.r.handover || d.r.name !== 'CLASSIC ' || equal(d.r, 700)) fail('2 T, 1, 0: ' + (d.r.handover ? d.r.name : 'no hand-over ' + show(d.t)));
     else console.log('2: one tape of 700 bytes: T, 1 loads it (length 700, ' + d.r.tapeWrites + ' bytes written to tape space, none counted as image), then 0 starts Classic; no countdown after the page');
   }
   { const b = go('T9', [['T']]); const rows = b.t.filter((l) => /^[1-9] +A/.test(l)).length;
     const c = go('T9', [['T'], ['9', 200]]), e = equal(c.r, 308);
-    if (rows !== 9 || has(b.t, 'SPACE: MORE') || e || !has(c.t, 'TAPE: A9')) fail('3 nine tapes: ' + rows + ' rows, ' + e + ' ' + show(c.t)); else console.log('3: nine tapes on one page; 9 loads the ninth'); }
+    if (rows !== 9 || has(b.t, 'SPACE: MORE') || e || !has(c.t, 'TAPE A9 IN, 0 THEN LOAD')) fail('3 nine tapes: ' + rows + ' rows, ' + e + ' ' + show(c.t)); else console.log('3: nine tapes on one page; 9 loads the ninth'); }
   { const a = go('T12', [['T']]), b = go('T12', [['T'], ['SPACE']]), c = go('T12', [['T'], ['SPACE'], ['SPACE']]);
     const n = (t) => t.filter((l) => /^[1-9] +B/.test(l)).length;
     const d = go('T12', [['T'], ['SPACE'], ['4'], ['3', 200]]), e = equal(d.r, 500 + 511 * 11);       // 4 is beyond the three rows: nothing
     const z = go('T12', [['T'], ['0']]);
-    if (n(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || n(b.t) !== 3 || n(c.t) !== 9 || e || !has(d.t, 'TAPE: B12') || !has(z.t, 'T FOR TAPES') || z.r.tapeWrites) fail('4 twelve tapes: ' + [n(a.t), n(b.t), n(c.t), e, show(d.t), show(z.t)].join(' '));
+    if (n(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || n(b.t) !== 3 || n(c.t) !== 9 || e || !has(d.t, 'TAPE B12 IN, 0 THEN LOAD') || !has(z.t, 'T FOR TAPES') || z.r.tapeWrites) fail('4 twelve tapes: ' + [n(a.t), n(b.t), n(c.t), e, show(d.t), show(z.t)].join(' '));
     else console.log('4: twelve tapes: 9 rows, SPACE shows 3, SPACE again the first 9; 4 on the short page does nothing, 3 loads the twelfth; 0 goes back'); }
   { const a = go('TL', [['T'], ['1', 200]], { tapeIn: 5 });
     if (!has(a.t, 'TAPE TOO LONG') || a.r.tapeLen !== 5 || a.r.tapeWrites) fail('5 too long: length ' + a.r.tapeLen + ', ' + a.r.tapeWrites + ' bytes written ' + show(a.t));
     const b = go('TL', [['T'], ['2', 3000]]), e = equal(b.r, 1048576);
-    if (e || !has(b.t, 'TAPE: FULL')) fail('5 exactly 1 MB: ' + e + ' ' + show(b.t)); else console.log('5: 1,048,577 bytes: TAPE TOO LONG, nothing written, the tape there was stays; 1,048,576 bytes load'); }
-  { const c = go('T5', [['T'], ['2', 200]]), e = equal(c.r, 1024); if (e || !has(c.t, 'TAPE: FLIP')) fail('6 FAT16: ' + e + ' ' + show(c.t)); else console.log('6: FAT16: the second tape loads'); }
-  { const c = go('T1', [], { menuAsked: true, tapeIn: 700 }); if (!has(c.t, 'TAPE: LOADED EARLIER')) fail('7 a menu visit with a tape in: ' + show(c.t)); else console.log('7: after a menu visit the menu says a tape is in'); }
+    if (e || !has(b.t, 'TAPE FULL IN, 0 THEN LOAD')) fail('5 exactly 1 MB: ' + e + ' ' + show(b.t)); else console.log('5: 1,048,577 bytes: TAPE TOO LONG, nothing written, the tape there was stays; 1,048,576 bytes load'); }
+  { const c = go('T5', [['T'], ['2', 200]]), e = equal(c.r, 1024); if (e || !has(c.t, 'TAPE FLIP IN, 0 THEN LOAD')) fail('6 FAT16: ' + e + ' ' + show(c.t)); else console.log('6: FAT16: the second tape loads'); }
+  { const a = go('T1', [['T'], ['1', 200]]), c = go('T1', [], { menuAsked: true, tapeIn: a.r.tapeLen, kept: a.r.kept }); if (!has(c.t, 'TAPE CONNECT IN, 0 THEN LOAD')) fail('7 a menu visit with a tape in: ' + show(c.t)); else console.log('7: after a menu visit the menu still names the tape'); }
   console.log('tapes ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 if (part === 'carts') {
@@ -99,8 +99,8 @@ if (part === 'carts') {
   const { runBoot } = await import('../fpga/sim/boot/boot-bench.mjs'), { screenText } = await import('../fpga/sim/boot/menu-text.mjs');
   const { cartPages } = await import('../fpga/sim/trace/scenarios-cart.mjs');
   try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); console.log('FAILED: ' + failed); process.exit(1); }
-  const K = {}; for (const n of ['G0', 'G1', 'G2']) K[n] = makeCard(n);
-  // the keys one after another (6 frames down, then 'wait' frames), the screen 60 frames after the last
+  const K = {}; for (const n of ['G0', 'G1', 'G2', 'G4']) K[n] = makeCard(n);
+  // the keys one after another (6 frames down, then 'wait' frames), the screen 60 frames after the last; a cartridge picked hands over, and then there is no screen
   const go = (card, keys, o = {}, cardOpts = {}) => {
     let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [k]]; f += wait; return e; }); let mem = null;
     const r = runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K[card], ...cardOpts }, keys: ks, maxFrames: f + 62,
@@ -116,48 +116,65 @@ if (part === 'carts') {
     return '';
   };
   const own = cartFile('own'), pages = cartFile('pages'), PICK = 260;
-  { const a = go('G0', []), b = go('G0', [['C']]); if (a.t.some((l) => /CARTRIDGE/.test(l)) || has(b.t, 'CARTRIDGES') || b.r.cartOn) fail('1 no .DCK: ' + show(b.t)); else console.log('1: no .DCK on the card: no line for it, C does nothing'); }
+  { const a = go('G0', []), b = go('G0', [['C']]); if (a.t.some((l) => /^CART /.test(l)) || has(b.t, 'CARTRIDGES') || b.r.cartOn) fail('1 no .DCK: ' + show(b.t)); else console.log('1: no .DCK on the card: no line for it, C does nothing'); }
   { const a = go('G1', []), b = go('G1', [['C']]);
     if (!has(a.t, 'T: TAPES  C: CARTRIDGES') || !counting(a.t)) fail('2 the menu: ' + show(a.t));
     else if (!has(b.t, 'CARTRIDGES') || !['1  TEST', '2  PAGES', '9  EMPTY'].every((w) => b.t.some((l) => l.replace(/ +/g, '  ') === w)) || has(b.t, 'N TAKES IT OUT')) fail('2 the page: ' + show(b.t));
     else console.log('2: the menu says T: TAPES  C: CARTRIDGES; C lists the nine files'); }
-  { const a = go('G1', [['C'], ['1', PICK]]), e = holds(a.r, own);
-    if (e || !has(a.t, 'CARTRIDGE: TEST') || a.r.handover || counting(a.t)) fail('3 our cartridge: ' + e + ' ' + show(a.t));
-    const b = go('G1', [['C'], ['1', PICK], ['0', 300]]), stock = Buffer.concat([readFileSync(ROOT + 'roms/ts2068-0.rom'), readFileSync(ROOT + 'roms/ts2068-1.rom')]);
-    if (!b.r.handover || b.r.name !== 'CLASSIC ' || holds(b.r, own) || Buffer.compare(Buffer.from(b.r.bank2.subarray(0, 0x6000)), stock) !== 0) fail('3 C, 1, 0: ' + (b.r.handover ? b.r.name + holds(b.r, own) : 'no hand-over ' + show(b.t)));
-    const c = go('G1', [['C'], ['2', PICK]]), e2 = holds(c.r, pages); if (e2 || !has(c.t, 'CARTRIDGE: PAGES')) fail('3 the compare cartridge: ' + e2 + ' ' + show(c.t));
-    if (!failed) console.log('3: our cartridge and the compare\'s load into bank 2 from page 236 with their flags, as core/tsrun/dock.js reads them (RAM, ROM, RAM with data, none, the EXROM bank); no countdown after; 0 starts Classic with the cartridge in'); }
-  { const page = go('G1', [['C'], ['1', PICK], ['C']]); if (!has(page.t, 'N TAKES IT OUT')) fail('4 the page with one in: ' + show(page.t));
-    const a = go('G1', [['C'], ['1', PICK], ['C'], ['N']]); if (a.r.cartOn || a.r.cartWr || !has(a.t, 'T: TAPES  C: CARTRIDGES')) fail('4 N: ' + a.r.cartOn + ' ' + show(a.t));
-    const b = go('G1', [['C'], ['1', PICK], ['T'], ['1', PICK]]); if (b.r.cartOn || b.r.tapeLen !== 700 || !has(b.t, 'TAPE: CONNECT')) fail('4 a tape after it: cart ' + b.r.cartOn + ' tape ' + b.r.tapeLen + ' ' + show(b.t));
-    const c = go('G1', [['T'], ['1', PICK], ['C'], ['1', PICK]]); if (holds(c.r, own) || c.r.tapeLen !== 0 || !has(c.t, 'CARTRIDGE: TEST')) fail('4 it after a tape: tape ' + c.r.tapeLen + ' ' + show(c.t));
-    const d = go('G1', [['C'], ['1', PICK], ['1', 600]]); if (!d.r.handover || d.r.name !== 'LEAPV2  ' || d.r.cartOn) fail('4 another ROM set: ' + (d.r.handover ? d.r.name + ' cart ' + d.r.cartOn : 'no hand-over ' + show(d.t)));
-    else if (!failed) console.log('4: N takes it out; a tape takes it out and it takes the tape out; starting LEAPV2 takes it out'); }
+  const stock = Buffer.concat([readFileSync(ROOT + 'roms/ts2068-0.rom'), readFileSync(ROOT + 'roms/ts2068-1.rom')]);
+  // Classic was started from the card, with the cartridge in
+  const started = (r, bytes) => (!r.handover ? 'no hand-over' : r.handover && r.name !== 'CLASSIC ' ? 'started ' + r.name : Buffer.compare(Buffer.from(r.bank2.subarray(0, 0x6000)), stock) ? 'not stock in bank 2' : holds(r, bytes));
+  const one = go('G1', [['C'], ['1', PICK]]);
+  // the menu opened again with that cartridge in (the pages stay in memory; this bench has only the flags and the name)
+  const left = { menuAsked: true, cartOn: one.r.cartOn, cartWr: one.r.cartWr, kept: one.r.kept }, stays = (r) => r.cartOn === left.cartOn && r.cartWr === left.cartWr;
+  { const e = started(one.r, own), c = go('G1', [['C'], ['2', PICK]]), e2 = started(c.r, pages);
+    if (e) fail('3 C, 1: ' + e + ' ' + show(one.t));
+    if (e2) fail('3 the compare cartridge: ' + e2 + ' ' + show(c.t));
+    const n = go('G4', [['C'], ['1', PICK]]), e3 = holds(n.r, own); if (e3 || n.r.handover || !has(n.t, 'CART TEST IN, 0 STARTS IT')) fail('3 no ROMS/CLASSIC: ' + e3 + ' ' + show(n.t));
+    if (!e && !e2 && !e3) console.log('3: C, 1 loads our cartridge (bank 2 from page 236 with its flags, as core/tsrun/dock.js reads it) and starts Classic; the compare\'s too (RAM, ROM, RAM with data, none, the EXROM bank); with no ROMS/CLASSIC the menu stays and says it is in'); }
+  { const page = go('G1', [['C']], left); if (!has(page.t, 'N TAKES IT OUT')) fail('4 the page with one in: ' + show(page.t));
+    const a = go('G1', [['C'], ['N']], left); if (a.r.cartOn || a.r.cartWr || !has(a.t, 'T: TAPES  C: CARTRIDGES')) fail('4 N: ' + a.r.cartOn + ' ' + show(a.t));
+    const z = go('G1', [['C'], ['0'], ['0', 300]], left); if (!z.r.handover || z.r.name !== 'CLASSIC ' || !stays(z.r)) fail('4 0 on the page, then 0: ' + (z.r.handover ? z.r.name : 'no hand-over ' + show(z.t)));
+    const b = go('G1', [['T'], ['1', PICK]], left); if (b.r.cartOn || b.r.tapeLen !== 700 || !has(b.t, 'TAPE CONNECT IN, 0 THEN LOAD')) fail('4 a tape after it: cart ' + b.r.cartOn + ' tape ' + b.r.tapeLen + ' ' + show(b.t));
+    const c = go('G1', [['T'], ['1', PICK], ['C'], ['1', PICK]]), e = started(c.r, own); if (e || c.r.tapeLen !== 0) fail('4 it after a tape: tape ' + c.r.tapeLen + ' ' + e + ' ' + show(c.t));
+    const d = go('G1', [['1', 600]], left); if (!d.r.handover || d.r.name !== 'LEAPV2  ' || d.r.cartOn) fail('4 another ROM set: ' + (d.r.handover ? d.r.name + ' cart ' + d.r.cartOn : 'no hand-over ' + show(d.t)));
+    else if (!failed) console.log('4: N takes it out; 0 goes back and keeps it; a tape takes it out and it takes the tape out; starting LEAPV2 takes it out'); }
   { const bad = [['3', 'NOT A CARTRIDGE FILE'], ['4', 'NOT A CARTRIDGE FILE'], ['5', 'NOT A CARTRIDGE FILE'], ['6', 'NOT A CARTRIDGE FILE'], ['7', 'NOT A CARTRIDGE FILE'], ['8', 'NOT THIS KIND YET'], ['9', 'NOT A CARTRIDGE FILE']]; let ok = true;
-    const writes = go('G1', [['C'], ['1', PICK]]).r.cf;
-    for (const [k, msg] of bad) { const a = go('G1', [['C'], ['1', PICK], ['C'], [k, PICK]]), e = holds(a.r, own);
-      if (e || !has(a.t, msg) || a.r.cf !== writes) { ok = false; fail('5 file ' + k + ': ' + e + ' writes ' + a.r.cf + ' of ' + writes + ' ' + show(a.t)); } }
-    if (ok) console.log('5: a page a byte short, half a head, a second head cut, bank 7, page type 4, an empty file: NOT A CARTRIDGE FILE; HOME pages: NOT THIS KIND YET; the cartridge that was in stays, nothing is written'); }
+    for (const [k, msg] of bad) { const a = go('G1', [['C'], [k, PICK]], left);
+      if (!stays(a.r) || a.r.handover || !has(a.t, msg) || a.r.cf) { ok = false; fail('5 file ' + k + ': flags ' + a.r.cartOn.toString(16) + ' writes ' + a.r.cf + ' ' + show(a.t)); } }
+    if (ok) console.log('5: a page a byte short, half a head, a second head cut, bank 7, page type 4, an empty file: NOT A CARTRIDGE FILE; HOME pages: NOT THIS KIND YET; the menu stays, the cartridge that was in stays, nothing is written'); }
   // a read error: the sectors of CARTS/PAGES.DCK are found from a good run; the second one fails in the check (the old cartridge stays), then only at its second read, in the load (none is left)
   { const sector = readFileSync(K.G1).indexOf(pages.subarray(0, 512)) / 512 + 1;              // the file's second sector
     const n = go('G1', [['C'], ['2', PICK]]).r.card.reads.filter((s) => s === sector).length; if (!Number.isInteger(sector) || n !== 2) fail('6: sector ' + sector + ' is read ' + n + ' times, wanted 2 (check and load)');
-    const a = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector, read: 1, seen: 0 } }), e = holds(a.r, own);
-    if (e || !has(a.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the check: ' + e + ' ' + show(a.t));
-    const b = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector, read: 2, seen: 0 } });
-    if (b.r.cartOn || !has(b.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the load: cart ' + b.r.cartOn.toString(16) + ' ' + show(b.t));
+    const a = go('G1', [['C'], ['2', PICK]], left, { errFrom: { sector, read: 1, seen: 0 } }), e = !stays(a.r) || a.r.handover || a.r.cf;
+    if (e || !has(a.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the check: ' + a.r.cartOn.toString(16) + ' ' + show(a.t));
+    const b = go('G1', [['C'], ['2', PICK]], left, { errFrom: { sector, read: 2, seen: 0 } });
+    if (b.r.cartOn || b.r.handover || !has(b.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a read error in the load: cart ' + b.r.cartOn.toString(16) + ' ' + show(b.t));
     else if (!e) console.log('6: a read error in the check keeps the old cartridge; in the load it leaves none');
     // the card gives another byte the second time, with no error: the first block's bank byte (sector 0 of the file) is 7 in the load
-    const c = go('G1', [['C'], ['1', PICK], ['C'], ['2', PICK]], {}, { errFrom: { sector: sector - 1, read: 2, seen: 0, change: [0, 7] } });
+    const c = go('G1', [['C'], ['2', PICK]], left, { errFrom: { sector: sector - 1, read: 2, seen: 0, change: [0, 7] } });
     if (c.r.cartOn || c.r.cartWr || !has(c.t, 'CARD READ ERROR. PRESS A KEY')) fail('6 a byte changed in the load: cart ' + c.r.cartOn.toString(16) + ' ' + show(c.t));
     else console.log('6: a file that reads differently in the load gives the read-error message and leaves none'); }
   { const rows = (t) => t.filter((l) => /^[1-9] +K/.test(l)).length;
-    const a = go('G2', [['C']]), b = go('G2', [['C'], ['SPACE']]), c = go('G2', [['C'], ['SPACE'], ['2', PICK]]), e = holds(c.r, own);
-    if (rows(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || rows(b.t) !== 2 || e || !has(c.t, 'CARTRIDGE: K11')) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads'); }
-  { const p = cartPages(own), c = go('G0', [], { menuAsked: true, cartOn: p.on, cartWr: p.wr }), d = go('G0', [['C'], ['N']], { menuAsked: true, cartOn: p.on, cartWr: p.wr });
-    if (!has(c.t, 'CARTRIDGE: LOADED EARLIER') || d.r.cartOn) fail('8 a menu visit: ' + show(c.t) + ' ' + d.r.cartOn); else console.log('8: after a menu visit the menu says a cartridge is in; N takes it out even from a card with no .DCK'); }
+    const a = go('G2', [['C']]), b = go('G2', [['C'], ['SPACE']]), c = go('G2', [['C'], ['SPACE'], ['2', PICK]]), e = started(c.r, own);
+    if (rows(a.t) !== 9 || !has(a.t, 'SPACE: MORE') || rows(b.t) !== 2 || e) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads and starts'); }
+  { const c = go('G1', [], left), again = go('G1', [['C'], ['1', PICK]], left), e = started(again.r, own), z = go('G1', [['0', 300]], left), d = go('G0', [['C'], ['N']], left);
+    if (!has(c.t, 'CART TEST IN, 0 STARTS IT') || !has(c.t, 'C THEN N TAKES IT OUT') || e || !z.r.handover || z.r.name !== 'CLASSIC ' || !stays(z.r) || d.r.cartOn) fail('8 a menu visit: ' + show(c.t) + ' again ' + e + ' 0: ' + (z.r.handover ? z.r.name : 'no hand-over') + ' N: ' + d.r.cartOn);
+    else console.log('8: after a menu visit the menu names the cartridge and says how to take it out; C, 1 loads it again and starts it; 0 starts Classic with it; N takes it out even from a card with no .DCK'); }
+  { // 10: the test cartridge's way out, on the lab's machine: any key leaves it for BASIC, and BASIC works
+    const { createMachine } = await import('../core/machine.js'), { screenText: labText } = await import('./lib.mjs');
+    const m = createMachine({ homeRom: readFileSync(ROOT + 'roms/ts2068-0.rom'), exRom: readFileSync(ROOT + 'roms/ts2068-1.rom') }), bad = m.insertCartridge(own);
+    const run = (n) => { for (let f = 0; f < n; f++) m.runFrame(); }, press = (...keys) => { for (const [r, b] of keys) m.keyboard.matrix[r] &= ~(1 << b); run(8); m.keyboard.matrix.fill(0x1F); run(8); };
+    const seen = () => labText(m).join('\n'), P = [5, 0], SYM = [7, 1], TWO = [3, 1], K = [6, 2], ENTER = [6, 0];
+    run(600); const inCart = m.cpu.state.pc >= 0x8000;
+    press([7, 0]); run(50); const left = m.cpu.state.pc < 0x8000 && m.memory.f4 === 0;
+    press(P); press(TWO); press(SYM, K); press(TWO); press(ENTER); run(50);
+    const first = seen().split('\n')[0].trim();
+    if (bad || !inCart || !left || first !== '4' || !seen().includes('0 OK, 0:1')) fail('10 a key leaves the test cartridge for BASIC: ' + [bad, inCart, left, JSON.stringify(seen())].join(' '));
+    else console.log('10: in the lab, SPACE leaves the test cartridge for BASIC; PRINT 2+2 gives 4, 0 OK'); }
   if (FIVE.every((id) => existsSync(ROOT + 'out/programs/' + id))) {
     K.G5 = makeCard('G5'); let ok = true;
-    FIVE.forEach((id, i) => { const a = go('G5', [['C'], [String(i + 1), 400]]), e = holds(a.r, cartFile(id)); if (e || !has(a.t, 'CARTRIDGE: ' + id.slice(5, 13).toUpperCase())) { ok = false; fail('9 ' + id + ': ' + e + ' ' + show(a.t)); } });
+    FIVE.forEach((id, i) => { const a = go('G5', [['C'], [String(i + 1), 400]]), e = started(a.r, cartFile(id)); if (e) { ok = false; fail('9 ' + id + ': ' + e + ' ' + show(a.t)); } });
     if (ok) console.log('9: the five downloaded cartridges load as core/tsrun/dock.js reads them');
   } else console.log('9: out/programs is absent: the five downloaded cartridges NOT RUN');
   console.log('carts ' + Math.round((Date.now() - t0) / 1000) + ' s');
@@ -421,7 +438,7 @@ if (part === 'cartctl') {
 }
 
 if (part === 'cartboot') {
-  // cartboot (F-223): the whole way on the board's form. BOOT_RUN with the real boot program and a card that has CLASSIC and CARTS/TEST.DCK; C, 1, 0 typed in the menu; after the hand-over 200 frames equal
+  // cartboot (F-223): the whole way on the board's form. BOOT_RUN with the real boot program and a card that has CLASSIC and CARTS/TEST.DCK; C, 1 typed in the menu; after the hand-over 200 frames equal
   // the JS machine with that cartridge inserted: our test cartridge runs to its end (every line OK, both counts).
   const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -436,12 +453,12 @@ if (part === 'cartboot') {
   const bm = await buildBoardMachine({ ram: 'sdram', bootRun: true, romCard: true });
   const js = traceCached('cart-own', 200, { stops: 'after' }), hdl = RUN + 'cartboot', b2 = RUN + 'cartboot.b2';
   const key = (bit, at) => ['--boot-step', bit + ':' + at + ':' + (at + 600000)];
-  const r = spawnSync(bm.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--boot-card', makeCard('G3'), ...key(3, 3000000), ...key(15, 8000000), ...key(20, 18000000), '--b2-out', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(bm.exe, [js.prefix, hdl, '--replay', 'stop,int', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--boot-card', makeCard('G3'), ...key(3, 3000000), ...key(15, 8000000), '--b2-out', b2], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) fail('cartboot: the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300));
   else {
     const l = r.stdout.split('\n').find((q) => q.startsWith('BOOTRUN ')) ?? '', o = Object.fromEntries(l.slice(8).split(' ').map((w) => w.split('=')));
-    if (o.state !== '1' || o.regs_bad !== '0' || o.f4 !== '0' || o.ff !== '0' || +o.hand_T < 18000000) fail('cartboot: the hand-over: ' + l);
-    else console.log('cartboot: C, 1, 0 typed; hand-over at ' + Number(o.hand_T).toLocaleString('en') + ' T-states, ' + o.blocks + ' SD blocks read');
+    if (o.state !== '1' || o.regs_bad !== '0' || o.f4 !== '0' || o.ff !== '0' || +o.hand_T < 8000000) fail('cartboot: the hand-over: ' + l);
+    else console.log('cartboot: C, 1 typed; hand-over at ' + Number(o.hand_T).toLocaleString('en') + ' T-states, ' + o.blocks + ' SD blocks read');
     const c = compare(js.prefix, hdl);
     if (exitCodeOf(c) !== 0) fail('cartboot: differs from the JS machine:\n' + c.text.split('\n').slice(0, 30).join('\n'));
     else console.log('cartboot, 200 frames from the hand-over: ' + c.text.split('\n').find((q) => q.startsWith('MATCH')).slice(0, 110));
@@ -669,7 +686,7 @@ if (part === 'map' || part === 'map2' || part === 'map3') {
   };
   const hex = (a) => Array.from(a, (x) => x.toString(16).padStart(2, '0')).join('');
   const bin = mt.bin, want = {                                       // what test 1 expects
-    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1800], bin[0], bin[0x1FFF]]), boot_ports: 'ff00d10080ff', run_ports: 'ff'.repeat(8),
+    markers: hex([bin[0xFFF], bin[0x1000], bin[0x17FF], bin[0x1800], bin[0], bin[0x1FFF]]), boot_ports: 'ff00d1008020', run_ports: 'ff'.repeat(8),
     len: mt.pattern.reduce((a, p) => a + p.bytes.length, 0), sum: mt.pattern.reduce((a, p) => (a + p.bytes.reduce((x, y) => x + y, 0)) & 0xFFFF, 0), first: mt.pattern[0].bytes[0] };
   const expectB2 = Buffer.alloc(0x10100); for (const p of mt.pattern) expectB2.set(p.bytes, p.at);
   const check = (r) => {                                             // the failing checks of test 1, as messages
