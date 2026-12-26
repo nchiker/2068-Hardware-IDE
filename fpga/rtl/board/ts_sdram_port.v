@@ -259,6 +259,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire burst = !fgo && burst0;
   reg eh = 1'b0, rb_h = 1'b0;                                           // the half of the engine's buffer of the job under way; rb_h: of the words now coming back
   reg sh = 1'b0, rb_sh = 1'b0;                                          // the same for the sprites' row buffer
+  // timing (R3b): eh, like bo, is written a clock after the engine's go (the slot's choice to its clock enable had 0.007 ns). ej_h still stands in that clock. ts_sdram takes a
+  // write's first word only after clock 2 (bword 0), and a read's words come later still, so no word sees the half a clock late
+  reg eh_go = 1'b0;
   wire [1:0] bword, rb_k; wire rb_v;
   // whose words are coming back (bo, set at the go of a slot job: 0 the engine, 1 the display, 2 the sprites; rb_o follows it a clock behind, as rb_h does), and for the display the buffer
   reg [1:0] bo = 2'd0, rb_o = 2'd0; reg [1:0] dbn, rb_bn; reg [2:0] bo_go = 3'd0;
@@ -339,7 +342,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
     u_row <= t_first ? ta_m[20:10] : p_wait ? {2'b10, sp_line[14:6]} : d_wait ? {2'b10, sda[16:8]} : {2'b10, ej_line[14:6]};
     u_col <= t_first ? ta_m[9:2] : p_wait ? {sp_line[5:0], 2'b00} : d_wait ? sda[7:0] : {ej_line[5:0], 2'b00};
     u_lane <= t_first ? ta_m[1:0] : 2'd0; u_wb <= tw_m;
-    rb_h <= eh;                                             // every clock, beside rdata: the last word lands after the next job's go
+    rb_h <= eh;                                              // every clock, beside rdata: the last word lands after the next job's go
     rb_o <= bo; rb_bn <= dbn; rb_sh <= sh;
     if (rb_v && rb_k == 2'd3) begin if (rb_disp) dc_t <= ~dc_t; else if (rb_spr) sp_rt <= ~sp_rt; else er_t <= ~er_t; end      // the edge that writes the fourth word into the buffer
     // W1 (3.3): above 1x the tape, the display and the engine take any free clock; the refresh keeps its slot (at 1x everything does), unless overdue
@@ -385,7 +388,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       tw_gone <= do_t && u_sel == 3'd1 && tw_we;                    // timing: a write of this port's user says it is done a clock after its go (the slot's choice was on the worst path to done_tog)
       if (tw_gone) done_tog <= ~done_tog;                           // no read of this user's can come back in that clock: the job under way is the write
       if (do_t && u_sel == 3'd2) begin dtk <= sdt; dbn <= u_bn; end
-      if (do_t && u_sel == 3'd3) begin ej_tk <= ej_t; eh <= ej_h; end
+      if (do_t && u_sel == 3'd3) ej_tk <= ej_t;
+      eh_go <= do_t && u_sel == 3'd3;
+      if (eh_go) eh <= ej_h;
       if (do_t && u_sel == 3'd4) begin sp_tk <= sp_t; sh <= sp_b; end
       // timing (G): the words' owner is written a clock after the go (the slot's choice to its clock enable was the worst path). rb_o, a clock behind it, changes one clock later than
       // it did: the last word of the job before, which may land after this go, still finds its owner, and the new job's first word comes several clocks after that
