@@ -1,6 +1,6 @@
 # Files from the PC to the card (design note, 2026-12-25)
 
-Owner: "can we build a way to get files from the PC to the SD card in the tang so we don't have to move it back and forth". Built on branch `send-wt`. Bench only until the board has been tried (tests `fpga-send`, `fpga-send-rtl`).
+Owner: "can we build a way to get files from the PC to the SD card in the tang so we don't have to move it back and forth". Built on branch `send-wt`. Bench only until the board has been tried (tests `fpga-send`, `fpga-send-rtl`, `fpga-send-machine`).
 
 ## Use
 The board on the boot menu (S1 held 2 s), the USB cable as it is. On the PC:
@@ -34,4 +34,6 @@ The file's data goes into free clusters that nothing refers to. After the last b
 8.3 names only (long names already on the card are kept and matched by their short name). At most 4,096 clusters a file (2 MB at 512-byte clusters, 16 MB at 4 KB). Folder depth 4.
 
 ## In the FPGA
-`ts_send`: an 8N1 receiver and transmitter with a divisor register, one block RAM (2,048 x 8), a byte-parallel CRC-32. Release build of this branch (Gowin): 35 of 46 block RAMs (one more than without it), no setup or hold violations. No outside part: the board's USB serial chip (BL616) is already wired to pins 69 and 70.
+`ts_send`: an 8N1 receiver and transmitter with a divisor register, one block RAM (2,048 x 8), a byte-parallel CRC-32. It takes one block RAM. Release build with it, 2026-12-26 (Gowin): 38 of 46 block RAMs, worst setup slack 1.195 ns (machine clock, T80's multiplier to the memory port's byte register; clk_sd reaches 135.98 MHz of 112.89 needed), worst hold slack 0.079 ns, no violations (the rule is at least 0.3 ns setup). The first build with this block had 0.241 ns in the SCLD 2 engine's write-enable path (`scld2_ebuf`); the enables of the line being written are now copied onto the SDRAM clock first. No outside part: the board's USB serial chip (BL616) is already wired to pins 69 and 70.
+
+A port whose byte changes when it is read (the received bytes at $D1, the CRC at $D5) steps at the next I/O cycle, never at `io_rd_take`: T80 samples the byte after it. The first build stepped the CRC at the take, so the menu read every byte of its check one place on, refused the program and sent nothing back. The unit bench had sampled before the take; `fpga-send-machine` runs T80 and the real boot ROM.

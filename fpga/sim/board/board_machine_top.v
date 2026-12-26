@@ -48,6 +48,10 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F2), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
   , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso, output [1:0] rc_st, output [1:0] rc_src, output rc_home_sd, output rc_ex_sd, output [7:0] rc_banks, output [63:0] rc_name, output rc_menu_asked,
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err, input menu_ev, output rc_pulse
+`ifdef SEND_BENCH
+  // the unit fpga-send-machine: ts_send wired to the machine as ts_top wires it
+  , input send_rx, output send_tx
+`endif
 `endif
 );
   // the machine's reset: the bench's, and in BOOT_RUN the 1 ms pulse of ts_romctl (F5's mrst)
@@ -63,7 +67,13 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   wire rc_xsel, rc_gw_on, rc_stor; wire [7:0] rc_xq, gw_banks; wire gw_on, gw_sel; wire [7:0] gw_q;
   wire st_sel_c; wire [7:0] st_q_c; wire vis, io_rd_take;
   wire io_rd_start, io_wr_start, spi_wait;
-  assign xio_sel = rc_xsel | gw_sel | st_sel_c; assign xio_q = st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
+  wire snd_sel; wire [7:0] snd_q;
+`ifdef SEND_BENCH
+  ts_send u_send(.clk(clk), .on(boot_open), .rx(send_rx), .tx(send_tx), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .sel(snd_sel), .q(snd_q), .active());
+`else
+  assign snd_sel = 1'b0; assign snd_q = 8'd0;
+`endif
+  assign xio_sel = rc_xsel | gw_sel | st_sel_c | snd_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
   // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $CC | memory part $01 | SCLD 2 $02 | DMA $10); the bench has it too (M2)
   ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(
