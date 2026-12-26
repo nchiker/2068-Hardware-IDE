@@ -19,7 +19,7 @@ const ZIP_NAME = 'ts2068-card.zip', FS_NAME = 'ts2068-fpga.fs';
 const TAPES = { 'CHIPS.TAP': 'chips.tap', 'SPRITES.TAP': 'scld2-sprites.tap', 'FLIP.TAP': 'scld2-flip.tap', 'PICTURE.TAP': 'scld2-picture.tap' };
 const SPEED_CEILING = '8\n';
 // Demos for the card's FILES folder. The second set needs LeapNext.
-const DEMOS = ['wow/WOW.TAP'], LEAPNEXT_DEMOS = ['leapnext-show/LEAPSHOW.BAS', 'leapnext-show/EARTH.TAP', 'leapnext-show/EARTH.PAL'];
+const DEMOS = ['wow/WOW.TAP'], LEAPNEXT_DEMOS = ['leapnext-show/LEAPSHOW.BAS', 'leapnext-show/EARTH.TAP', 'leapnext-show/EARTH.PAL', 'leapnext-show/TS2068.TAP'];
 
 function checksum(name) {
   const hash = createHash('sha256').update(readFileSync(join(OUT, name))).digest('hex');

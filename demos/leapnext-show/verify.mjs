@@ -17,8 +17,8 @@ const romDir = opt('--rom', HERE + '../../out/board-session/leapnext-font') + '/
 const speed = +opt('--speed', 8);
 const shots = opt('--shots', HERE + 'shots');
 const PART_AT = 31000;                  // the program POKEs its part number here
-const PARTS = ['', 'title', 'strings', 'tunnel', 'sprites', 'solid', 'land', 'windows', 'photo', 'ending'];
-const SHOTS_AT = [[], [2, 6, 20], [1, 5, 14], [2, 9], [3, 9, 18, 22], [2, 9], [2, 6, 15], [3, 9, 20], [1, 3, 9], [2, 8]];   // seconds into a part
+const PARTS = ['', 'title', 'strings', 'tunnel', 'sprites', 'solid', 'land', 'windows', 'photo', 'ending', 'machine'];
+const SHOTS_AT = [[], [2, 6, 20], [1, 5, 14], [2, 9], [3, 9, 18, 22], [2, 9], [2, 6, 15], [3, 9, 20], [1, 3, 9], [2, 8], [3, 9]];   // seconds into a part
 mkdirSync(shots, { recursive: true });
 
 const rd = (n) => new Uint8Array(readFileSync(romDir + n));
@@ -54,7 +54,7 @@ const sum = () => { const p = m.video.frame().rgba; let h = 0; for (let i = 0; i
 
 run(300);
 m.sound.listen(22050);                  // so that the sound chips' output can be looked at
-for (const f of ['LEAPSHOW.BAS', 'EARTH.TAP', 'EARTH.PAL']) if (!(args.includes('--no-photo') && f !== 'LEAPSHOW.BAS')) m.added.storage.host.put(f, new Uint8Array(readFileSync(HERE + f)));
+for (const f of ['LEAPSHOW.BAS', 'EARTH.TAP', 'EARTH.PAL', 'TS2068.TAP']) if (!(args.includes('--no-photo') && f !== 'LEAPSHOW.BAS')) m.added.storage.host.put(f, new Uint8Array(readFileSync(HERE + f)));
 type('load "leapshow"\n'); run(400); png('00-loaded');
 chord(['ENTER']); run(30);              // the key that clears LOADED
 type('run\n');
@@ -71,7 +71,7 @@ const listen = () => {
 };
 const rates = (a) => Array.from(a, (n) => Math.round((n || 0) / 3)).join(' ');
 const skipping = args.includes('--skip'), breaking = args.includes('--break');
-while (seen < 11 && frame - started < 60 * 600) {
+while (seen < 12 && frame - started < 60 * 600) {
   run(1);
   const now = m.memory.ram[PART_AT];
   if (now !== part) {

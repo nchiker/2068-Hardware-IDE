@@ -86,3 +86,7 @@ Timex, Sinclair and ZX Spectrum are trademarks of their owners; this project is 
 
 `demos/leapnext-show/EARTH.TAP` and `EARTH.PAL` are made from NASA's photograph AS17-148-22727 (Apollo 17, 7 December
 1972). Credit: NASA. Source and terms: `demos/leapnext-show/README.md`.
+
+`demos/leapnext-show/TS2068.TAP` is made from "Timex Sinclair 2068" by Thomas Conté (Wikimedia Commons), CC BY-SA 2.0
+(https://creativecommons.org/licenses/by-sa/2.0/): scaled, reduced to 224 colours and dithered, and shared under the
+same licence. Source: `demos/leapnext-show/README.md`.

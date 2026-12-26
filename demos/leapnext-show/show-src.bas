@@ -21,6 +21,7 @@ REPEAT tour
   CALL land()
   CALL windows()
   CALL photo()
+  CALL machine()
   CALL ending()
 END REPEAT tour
 
@@ -169,6 +170,36 @@ PROC neon(word$, left, top, sc, gap; k, i, j, r, layer, ox, oy)
   NEXT k
 ENDP
 
+PROC neonfine(word$, left, top, sc, gap; k, i, j, r, layer, o)
+  REM the same letters for 512 x 384: each stroke widened across its own direction
+  FOR k = 0 TO LEN(word$) - 1
+    CALL glyph(MID$(word$, k + 1, 1))
+    segs = DIV(LEN(gg$), 4)
+    FOR layer = 0 TO 2
+      r = 6 - layer * 2
+      IF layer = 2 THEN r = 1
+      INK 144 + k * 3 + layer
+      FOR i = 0 TO segs - 1
+        j = i * 4 + 1
+        x0 = left + k * gap + (CODE(MID$(gg$, j, 1)) - 48) * sc
+        y0 = top + (CODE(MID$(gg$, j + 1, 1)) - 48) * sc
+        x1 = left + k * gap + (CODE(MID$(gg$, j + 2, 1)) - 48) * sc
+        y1 = top + (CODE(MID$(gg$, j + 3, 1)) - 48) * sc
+        FOR o = -r TO r
+          IF ABS(x1 - x0) > ABS(y1 - y0) THEN
+            LINE x0, y0 + o TO x1, y1 + o
+          ELSE
+            LINE x0 + o, y0 TO x1 + o, y1
+          ENDIF
+        NEXT o
+        o = INT(r * 0.7)
+        BLOCK x0 - o, y0 - o, x0 + o, y0 + o
+        BLOCK x1 - o, y1 - o, x1 + o, y1 + o
+      NEXT i
+    NEXT layer
+  NEXT k
+ENDP
+
 PROC glow(k, level)
   REM letter k at brightness level, 0 to 1
   PALETTE 144 + k * 3, 90 * level, 10, 70 + 80 * level
@@ -179,48 +210,55 @@ ENDP
 REM ---- 1: title --------------------------------------------------
 PROC title(; i, y, w, k, ph, d, c)
   CALL begin(1, 24)
+  MODE 6 : BORDER 0 : PAPER 0 : INK 7 : CLS
   CALL tunemain()
   CALL blend(16, 32, 4, 2, 24, 60, 10, 90)
   CALL blend(48, 32, 60, 10, 90, 255, 110, 60)
   CALL blend(80, 8, 255, 240, 90, 255, 40, 140)
-  CALL gradient(0, 127, 16, 64)
-  INK 7
+  REM the sky, drawn at 512 x 384: 64 bands of 4 lines
+  FOR i = 0 TO 63
+    INK 16 + i : BLOCK 0, i * 4, 511, i * 4 + 3
+  NEXT i
   RANDOMISE 7
-  FOR i = 0 TO 45
+  FOR i = 0 TO 90
     INK 96 + MOD(i, 4)
     PALETTE 96 + MOD(i, 4), 220, 220, 255
-    PLOT RND(256), RND(80)
+    PLOT RND(512), RND(160)
   NEXT i
   REM the sun: chords of a circle, with gaps in the lower half
-  FOR y = -40 TO 17
-    w = INT(SQR(1600 - y * y))
-    IF y < -8 OR MOD(y + 40, 7) > 2 THEN
-      INK 80 + INT((y + 40) / 8)
-      LINE 128 - w, 110 + y TO 128 + w, 110 + y
+  FOR y = -80 TO 35
+    w = INT(SQR(6400 - y * y))
+    IF y < -16 OR MOD(y + 80, 14) > 4 THEN
+      INK 80 + INT((y + 80) / 16)
+      LINE 256 - w, 220 + y TO 256 + w, 220 + y
     ENDIF
   NEXT y
   REM the floor: one colour per band, moved later by PALETTE
-  FOR y = 128 TO 175
-    INK 88 + MOD(INT(500 / (y - 120)), 8)
-    IF y < 136 THEN INK 101
-    LINE 0, y TO 255, y
+  FOR y = 256 TO 351
+    INK 88 + MOD(INT(1000 / (y - 240)), 8)
+    IF y < 272 THEN INK 101
+    LINE 0, y TO 511, y
   NEXT y
   CALL blend(88, 8, 20, 0, 40, 20, 0, 40)
   PALETTE 100, 60, 200, 255 : PALETTE 101, 24, 0, 46
   INK 100
-  LINE 0, 128 TO 255, 128
+  LINE 0, 256 TO 511, 256
   FOR i = -3 TO 3
-    LINE 128 + i * 5, 128 TO 128 + i * 40, 175
+    LINE 256 + i * 10, 256 TO 256 + i * 80, 351
   NEXT i
   FOR i = 4 TO 9
-    LINE 128 + i * 5, 128 TO 255, 128 + INT(47 * 127 / (i * 35))
-    LINE 128 - i * 5, 128 TO 0, 128 + INT(47 * 128 / (i * 35))
+    LINE 256 + i * 10, 256 TO 511, 256 + INT(94 * 127 / (i * 35))
+    LINE 256 - i * 10, 256 TO 0, 256 + INT(94 * 128 / (i * 35))
   NEXT i
-  CALL caption("LEAPNEXT  a BASIC for the 2068", "PALETTE LINE PLOT RND FRAMES")
+  INK 241 : BLOCK 0, 352, 511, 383
+  PAPER 241
+  INK 242 : AT 44, 1 : PRINT "LEAPNEXT  a BASIC for the 2068";
+  INK 240 : AT 46, 1 : PRINT "MODE 6 PALETTE BLOCK LINE PLOT RND";
+  PAPER 0
   FOR k = 0 TO 7
     CALL glow(k, 0.4)
   NEXT k
-  CALL neon("LEAPNEXT", 16, 16, 5, 29)
+  CALL neonfine("LEAPNEXT", 24, 32, 10, 60)
   ph = 0
   REPEAT anim
     ph = ph + 1
@@ -576,8 +614,8 @@ ENDP
 REM ---- 8: a photograph -------------------------------------------
 PROC photo(; h, i, j, a$, ok)
   CALL begin(8, 60)
-  MODE 4
-  INK 240 : AT 11, 24 : PRINT "loading a photograph";
+  MODE 6
+  INK 240 : AT 23, 22 : PRINT "loading a photograph";
   ok = 0
   WHEN ERROR
     REM its 224 colours, 28 to a line, 3 digits each
@@ -597,7 +635,7 @@ PROC photo(; h, i, j, a$, ok)
   END WHEN
   IF ok = 0 THEN
     PICTURE 0, 0 : INK 240
-    AT 11, 16 : PRINT "copy EARTH.TAP and EARTH.PAL to c:";
+    AT 23, 15 : PRINT "copy EARTH.TAP and EARTH.PAL to c:";
   ELSE
     FOR i = 0 TO 223
       PALETTE 16 + i, 0, 0, 0
@@ -608,10 +646,10 @@ PROC photo(; h, i, j, a$, ok)
     AT 1, 55 : PRINT "Apollo 17";
     AT 2, 54 : PRINT "7 Dec 1972";
     INK 240
-    AT 21, 0 : PRINT "LOAD PICTURE";
-    AT 22, 0 : PRINT "PALETTE";
-    AT 21, 53 : PRINT "Photo: NASA";
-    AT 22, 53 : PRINT "AS17-148";
+    AT 45, 0 : PRINT "MODE 6";
+    AT 46, 0 : PRINT "LOAD PICTURE";
+    AT 45, 53 : PRINT "Photo: NASA";
+    AT 46, 53 : PRINT "AS17-148";
     PICTURE 1, 1
     REM brightest colours first: clouds, then land and sea
     FOR i = 0 TO 223
@@ -625,6 +663,30 @@ PROC photo(; h, i, j, a$, ok)
     CALL tick()
     IF skip THEN EXIT look
   END REPEAT look
+ENDP
+
+REM ---- 10: the computer it all copies ----------------------------
+PROC machine()
+  CALL begin(10, 60)
+  MODE 6
+  INK 240 : AT 23, 24 : PRINT "loading a photograph";
+  WHEN ERROR
+    PICTURE 1, 0
+    LOAD "ts2068" PICTURE
+    PAPER 241
+    INK 242 : AT 1, 1 : PRINT " TIMEX SINCLAIR 2068, 1983 ";
+    INK 240 : AT 46, 1 : PRINT " Photo: Thomas Conte, CC BY-SA 2.0 ";
+    PAPER 0
+    PICTURE 1, 1
+  ELSE
+    PICTURE 0, 0 : INK 240 : AT 23, 18 : PRINT "copy TS2068.TAP to c:";
+  END WHEN
+  t0 = FRAMES() : limit = 10 * 60
+  REPEAT admire
+    PAUSE 2
+    CALL tick()
+    IF skip THEN EXIT admire
+  END REPEAT admire
 ENDP
 
 REM ---- 9: how to get at it ---------------------------------------

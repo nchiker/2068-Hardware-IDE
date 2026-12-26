@@ -85,7 +85,7 @@ async function leapshow() {
     await run(20);
   };
   await run(300);
-  for (const f of ['LEAPSHOW.BAS', 'EARTH.TAP', 'EARTH.PAL']) m.added.storage.host.put(f, new Uint8Array(readFileSync(HERE + f)));
+  for (const f of ['LEAPSHOW.BAS', 'EARTH.TAP', 'EARTH.PAL', 'TS2068.TAP']) m.added.storage.host.put(f, new Uint8Array(readFileSync(HERE + f)));
   await type('load "leapshow"\n'); await run(400);
   await chord(['ENTER'], 5); await run(30);
   await type('run\n');
