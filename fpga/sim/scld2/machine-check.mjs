@@ -26,28 +26,36 @@ export function machineCheck(RUN, tag0, version = 3) {
     const m = S.scld2Machine(version), v = m.added.video;
     for (let a = 0; a < v.ram.length; a++) v.ram[a] = (a * 7 + (a >> 9) + 0x5A) & 255;
     S.loadProgram(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
-    const steps = new Map(), changes = []; let prev = null, f = 0;
+    const steps = new Map(), changes = []; let prev = null, f = 0, tall = false;
     while (m.memory.ram[S.DONE] !== 0xA5) {
       m.runFrame(); if (++f > 1500) throw new Error('the JS reference of ' + name + ' does not end');
-      const x = m.video.frame().rgba, rgba = new Uint32Array(x.buffer, x.byteOffset, N).slice(), mark = m.memory.ram[S.MARK];
-      const same = prev && prev.every((p, i) => p === rgba[i]);
+      // a frame of two rows a line (modes 5 and 6) is taken as all the upper rows, then all the lower ones, as the bench writes them; any other frame as its rows, then the same again when a tall one came before
+      const frame = m.video.frame(), x = frame.rgba, all = new Uint32Array(x.buffer, x.byteOffset, x.byteLength >> 2), mark = m.memory.ram[S.MARK];
+      const two = frame.height === 480; if (two) tall = true;
+      let rgba;
+      if (two) { rgba = new Uint32Array(2 * N); for (let y = 0; y < 240; y++) { rgba.set(all.subarray(2 * y * 640, (2 * y + 1) * 640), y * 640); rgba.set(all.subarray((2 * y + 1) * 640, (2 * y + 2) * 640), N + y * 640); } }
+      else rgba = all.slice(0, N);
+      const same = prev && prev.length === rgba.length && prev.every((p, i) => p === rgba[i]);
       if (mark === 1 || changes.length) { if (!same) changes.push({ f, rgba }); }
-      if (mark) { let l = steps.get(mark); if (!l) steps.set(mark, l = []); if (!l.some((w) => w.every((p, i) => p === rgba[i]))) l.push(rgba); }
+      if (mark) { let l = steps.get(mark); if (!l) steps.set(mark, l = []); if (!l.some((w) => w.length === rgba.length && w.every((p, i) => p === rgba[i]))) l.push(rgba); }
       prev = rgba;
     }
     const pal = new Uint8Array(768); for (let n = 0; n < 256; n++) pal.set(v.colour(n), 3 * n);
+    if (tall) tallNames.add(name);
     return { steps, changes, video: v.ram, pal, ram: m.memory.ram.slice(0x4000, 0x10000), frames: f };
   }
   const benches = new Map();
+  const tallNames = new Set();                 // programs whose reference had a frame of two rows a line (reference() is called before run())
   const benchOf = async (plant = '') => { if (!benches.has(plant)) benches.set(plant, await buildBoardMachine({ ram: 'sdram', scld2: true, plant })); return benches.get(plant); };
   function run(bench, name, frames, tag, extra = []) {
+    const tall = tallNames.has(name);
     const js = traceCached('sc4-' + name, frames, { stops: 'after' }), out = RUN + tag;
-    const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs', ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs', ...(tall ? ['--sc-tall'] : []), ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
     const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152), pal = dump.subarray(524288);
-    const data = readFileSync(out + '.frames'), pics = [];
+    const data = readFileSync(out + '.frames'), pics = [], planes = tall ? 4 : 2;
     const rgb = Uint32Array.from({ length: 256 }, (_, n) => (0xFF000000 | (pal[3 * n + 2] << 16) | (pal[3 * n + 1] << 8) | pal[3 * n]) >>> 0);
-    for (let o = 0; o < data.length; o += 4 + 2 * N) pics.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + 2 * N) });
+    for (let o = 0; o < data.length; o += 4 + planes * N) pics.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + planes * N) });
     const late = +/^SCLD late (\d+)/m.exec(b.stdout)[1];
     const unfinished = +(/^SCSPR unfinished (\d+)/m.exec(b.stdout)?.[1] ?? NaN);
     return { pics, rgb, video: dump.subarray(0, 524288), pal, ram, late: +late, unfinished, effMax: +(/^SCEFF (\d+)/m.exec(b.stdout)?.[1] ?? NaN), done: ram[S.DONE - 0x4000] === 0xA5 };
@@ -55,7 +63,11 @@ export function machineCheck(RUN, tag0, version = 3) {
   // dots in which a bench picture differs from a reference picture (stops at `most`)
   function dots(hw, pic, want, most) {
     const px = pic.px; let n = 0;
-    for (let k = 0; k < N && n < most; k++) if ((px[N + k] ? hw.rgb[px[k]] : PALETTE_RGBA[px[k] & 15]) !== want[k]) n++;
+    const at = (p, k) => px[p + N + k] ? hw.rgb[px[p + k]] : PALETTE_RGBA[px[p + k] & 15];
+    for (let k = 0; k < N && n < most; k++) if (at(0, k) !== want[k]) n++;
+    if (px.length > 2 * N) {                                  // the lower monitor lines (the reference's second half, or its one row again)
+      for (let k = 0; k < N && n < most; k++) if (at(2 * N, k) !== want[want.length > N ? N + k : k]) n++;
+    } else if (want.length > N) n = most;
     return n;
   }
   // the differences of a run from the reference; [] = equal

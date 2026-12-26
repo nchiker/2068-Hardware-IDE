@@ -16,6 +16,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   // the pixel stream through the display, and the palette's read port (the doubler's side)
   input s_valid, input [8:0] s_line, input [9:0] s_col, input [3:0] s_c,
   output o_valid, output [8:0] o_line, output [9:0] o_col, output [7:0] o_idx, output o_stock,
+  output o_two, output o_sub,                                   // R3b: the line has two monitor lines of its own; which one this pixel is (scld2_disp)
   input clk_p, input [7:0] pa_a, output [23:0] pa_q,
   // SDRAM: the engine's job (scld2_ebuf, to ts_sdram_port) and the display's request
   output ej_t, output ej_we, output ej_h, output [14:0] ej_line, input ej_tk, input er_t,
@@ -34,7 +35,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   wire [11:0] c_addr; wire c_q, c_row, c_run, c_desc, c_busy, any_cov, wm_we; wire [5:0] c_cnt; wire [6:0] wm_a; wire [7:0] wm_d; wire m_req, m_we, m_ack, m_rvalid, m_idle; wire [16:0] m_addr; wire [3:0] m_be; wire [31:0] m_wdata, m_rdata;
   wire q_req, q_done, q_we; wire [3:0] q_idx; wire [7:0] q_d;
   wire s_hit, s_ack, s_wait; wire [7:0] s_rdata; wire sp_latch, sp_on, sp_go, sp_act;
-  wire lb_rd, lb_clr, lb_hide, bg_set; wire [9:0] lb_ra; wire [14:0] lb_q; wire [7:0] bg_live; wire [5:0] bg_num;
+  wire lb_rd, lb_clr, lb_hide, bg_set; wire [9:0] lb_ra; wire [14:0] lb_q, lb_q2; wire [7:0] bg_live; wire [5:0] bg_num;
   // the register's address decides who answers; the engine's front is told of an access only when it is its own
   wire flip_pend;                                             // from the motion part: a $46 write waits for line 39 ($52 bit 5)
   scld2_engine #(.VALID(VALID), .UCODE(UCODE), .UCODE_B(UCODE_B)) u_e2 (.clk(clk), .rst(rst), .cpu_req(c_req & e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .bank_in(bank_in),
@@ -57,7 +58,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   // ---- the sprites (R2)
   scld2_spr u_spr (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_hit(s_hit), .cpu_ack(s_ack), .cpu_wait(s_wait), .cpu_rdata(s_rdata),
     .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go), .frame_tick(frame_tick), .s_valid(s_valid), .s_line(s_line), .s_col(s_col),
-    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d),
+    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_q2(lb_q2), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .clk_sd(clk_sd), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_rd(sd_rd), .act(sp_act), .unfin(sp_unfin));
   // ---- the records: port A is the engine's, or scld2_motion's while the engine is stopped ($5C); port B is the display's
   wire disp_act; wire rec_busy; wire [12:0] rec_a; wire [17:0] rec_q;
@@ -67,7 +68,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .shown(shown), .xoff(xlive), .yoff(ylive), .flash(flash), .rec_a(rec_a), .rec_q(rec_q),
     .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
     .d_req(d_req), .d_addr(d_addr), .d_ack(d_ack), .d_rvalid(d_rvalid), .d_rdata(d_rdata), .d_act(disp_act), .late_lines(late_lines),
-    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num));
+    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_q2(lb_q2), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .o_two(o_two), .o_sub(o_sub));
   assign d_act = disp_act | sp_act;                                       // R2: the DMA hold's wait for the movers covers the sprites' reads too
   assign slot_want = d_req;
   // ---- J3: the CPU's answer

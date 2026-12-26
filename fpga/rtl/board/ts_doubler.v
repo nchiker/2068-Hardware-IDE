@@ -1,6 +1,7 @@
 // Ours (F5 part 3), MIT. The picture of the stock machine as a DVI raster (F5_BRIEF.md F-44).
-// The machine's pixel stream (pix_*, one pixel every 2 clk_mach, columns 0-895 of lines 0-261) is written, window pixels only (pix_line 16-255, pix_col 64-703), into a two-line buffer: one block RAM,
-// 2048 x 4 bits (half = pix_line[0], x = pix_col - 64), write port clk_mach, read port clk_pix. The raster runs in clk_pix: 896 x 524, active 640 x 480, horizontal 640 / 56 front / 96 sync / 104 back,
+// The machine's pixel stream (pix_*, one pixel every 2 clk_mach, columns 0-895 of lines 0-261) is written, window pixels only (pix_line 16-255, pix_col 64-703), into a two-line buffer of two monitor lines
+// each: two block RAMs, 4096 x 9 bits (half = pix_line[0], sub, x = pix_col - 64), write port clk_mach, read port clk_pix. A line with pix_two has its lower monitor line in sub 1; otherwise both monitor lines
+// read sub 0, so stock and modes 1-4 are as before. The raster runs in clk_pix: 896 x 524, active 640 x 480, horizontal 640 / 56 front / 96 sync / 104 back,
 // vertical 480 / 10 / 2 / 32, both syncs negative. DVI lines 2k and 2k+1 show machine line 16+k, from half k[0] (= vc[1]). Every machine line is shown twice (the doubler).
 // The only control signal that crosses: the frame mark, a level in clk_mach that toggles at machine line 17, column 0, through two registers into clk_pix and an edge detect. The first mark after run
 // goes high loads the raster counters to (MK_HC + 1, 0) (in the cycle of the mark's pulse they should read (MK_HC, 0): the crossing takes 2 or 3 clk_pix clocks from the mark); every later mark is
@@ -9,7 +10,7 @@
 // Colours: the simulator's PALETTE (core/scld.js) from out/fpga/palette.hex (fpga/gen-board.mjs), 16 x 24 bits, read at build time. TMDS words by ts_tmds (blue carries the syncs, F1b's test pattern's order).
 // Latency of the output: counters to ts_tmds inputs 2 clocks, plus 1 for the encoders.
 // Probes (bench only; they cost nothing): lb_we/lb_wa the write applied at the next clk_mach edge, lb_re/lb_ra the read applied at the next clk_pix edge, mk_pulse and pos_hc the counter in the mark's cycle.
-// FPGA: one block RAM, two 12-bit counters with a compare, the palette (16 x 24 bits, logic), three encoders. Guess 300 to 500 cells.
+// FPGA: two block RAMs, two 12-bit counters with a compare, the palette (16 x 24 bits, logic), three encoders. Guess 300 to 500 cells.
 // HDMI = 1 (F6 part 2): the three encoders are replaced by ts_hdmi (HA 640, HT 896, VA 480, VT 524, VIC, N, CTS) fed with the counters delayed 2 clocks to the encoder stage; rst of ts_hdmi is a registered
 // !run || !synced, so strobes before the first frame mark and after a machine reset fill nothing. smp_stb / smp (clk_pix side, from ts_hdmi_xs) are the sample, hd_* the totals (AS, ACR, UR, OV).
 module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI = 0, VIC = 0, N = 6272, CTS = 31360)(
@@ -17,18 +18,21 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI
   // connected stage C4: pix_sc 1 = the pixel is a palette index pix_idx (scld2_disp), not the stock colour pix_c; pa_a / pa_q are the palette RAM's pixel-side read port (scld2_pal, one clk_pix after pa_a).
   // Unconnected (0): the doubler as before.
   input pix_sc, input [7:0] pix_idx, output [7:0] pa_a, input [23:0] pa_q,
+  // R3b: pix_two = this machine line has two different monitor lines (modes 5 and 6), pix_sub = which of them this pixel is (the pixels of a column come on two clocks in a row). Unconnected (0): as before.
+  input pix_two, input pix_sub,
   input clk_pix, input run, input mrst, input smp_stb, input [15:0] smp,
   output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output reg [7:0] slip,
-  output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc);
+  output lb_we, output [11:0] lb_wa, output lb_re, output [11:0] lb_ra, output mk_pulse, output [11:0] pos_hc);
   localparam HA = 640, HF = 56, HS = 96, HB = 104, VA = 480, VF = 10, VS = 2, VB = 32, HT = HA + HF + HS + HB, VT = VA + VF + VS + VB;
   // ---- clk_mach: the line buffer's write port and the frame mark
-  reg [8:0] lb [0:2047];                                  // {palette, index or stock colour}: one block RAM still (2K x 9)
-  reg we_r = 1'b0; reg [10:0] wa_r = 11'd0; reg [8:0] wd_r = 9'd0; reg mark = 1'b0;
+  reg [8:0] lb [0:4095];                                  // {palette, index or stock colour}: two block RAMs (4K x 9)
+  reg we_r = 1'b0; reg [11:0] wa_r = 12'd0; reg [8:0] wd_r = 9'd0; reg mark = 1'b0; reg [1:0] two_f = 2'b00;      // two_f: a half holds two monitor lines
   wire inwin = pix_valid && pix_line >= 9'd16 && pix_line < 9'd256 && pix_col >= 10'd64 && pix_col < 10'd704;
   always @(posedge clk_mach) begin
-    we_r <= inwin; wa_r <= {pix_line[0], pix_col - 10'd64}; wd_r <= pix_sc ? {1'b1, pix_idx} : {5'd0, pix_c};
+    we_r <= inwin; wa_r <= {pix_line[0], pix_two && pix_sub, pix_col - 10'd64}; wd_r <= pix_sc ? {1'b1, pix_idx} : {5'd0, pix_c};
     if (we_r) lb[wa_r] <= wd_r;
+    if (inwin) two_f[pix_line[0]] <= pix_two;
     if (pix_valid && pix_line == 9'd17 && pix_col == 10'd0) mark <= ~mark;
   end
   assign lb_we = we_r; assign lb_wa = wa_r;
@@ -56,7 +60,14 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI
   wire [11:0] vcp = (vc == 12'd0) ? VT - 1 : vc - 12'd1;     // vsync changes at the start of a line's hsync (as ts_timing.v)
   wire vs_now = vc >= VA + VF && vc < VA + VF + VS, vs_prv = vcp >= VA + VF && vcp < VA + VF + VS;
   wire vsp0 = (hc >= HA + HF) ? vs_now : vs_prv;
-  assign lb_re = de0; assign lb_ra = {vc[1], hc[9:0]};
+  // the flags cross: each was set as its half was written, a machine line before the half is read
+  reg [1:0] two_a = 2'b00, two_p = 2'b00;
+  always @(posedge clk_pix) begin two_a <= two_f; two_p <= two_a; end
+`ifdef PLANT_ODDEVEN_DBL
+  assign lb_re = de0; assign lb_ra = {vc[1], 1'b0, hc[9:0]};                     // planted fault (bench only): the lower monitor line reads the upper one
+`else
+  assign lb_re = de0; assign lb_ra = {vc[1], two_p[vc[1]] && vc[0], hc[9:0]};
+`endif
   reg [8:0] rq = 9'd0; reg [1:0] de_d = 2'b00, hs_d = 2'b00, vs_d = 2'b00;
   always @(posedge clk_pix) begin
     rq <= lb[lb_ra];

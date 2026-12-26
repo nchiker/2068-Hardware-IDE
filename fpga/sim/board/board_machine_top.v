@@ -21,7 +21,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `ifdef BOARD_VIDEO
   // the picture (F5 part 3): the doubler on clk_pix
   , input clk_pix, input run_pix, output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output [7:0] slip,
-  output lb_we, output [10:0] lb_wa, output lb_re, output [10:0] lb_ra, output mk_pulse, output [11:0] pos_hc, output [31:0] fcrc, output [15:0] fdone,
+  output lb_we, output [11:0] lb_wa, output lb_re, output [11:0] lb_ra, output mk_pulse, output [11:0] pos_hc, output [31:0] fcrc, output [15:0] fdone,
   input [15:0] hd_late, output [31:0] hd_smp, output [31:0] hd_acr, output [7:0] hd_ur, output [7:0] hd_ov, output [15:0] hd_n
 `endif
   // board figures for the bench
@@ -38,7 +38,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
   , input [18:0] sc_va, output [7:0] sc_vq, input [7:0] sc_pa, output [23:0] sc_pq, output sc_run_o, output [2:0] sc_mode_o, output [7:0] sc_late_o, output [7:0] sc_unfin_o, output [2:0] sc_hold_o, output [1:0] sc_eff_o
   , input sc_fill_we, input [7:0] sc_fill_d                                                         // video memory written through the backdoor before the run (--sc-fill: what a power-on leaves is unknown, SC17)
-  , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock
+  , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock, output so_two, output so_sub
 `endif
   , input [7:0] st_addr, output [7:0] st_q, output [7:0] st_sel, output [7:0] st_index, output [7:0] st_scratch, output st_hit      // F8 bench only: the command store and the pair's registers, read at the end of a run (machine_build.mjs --store-dump)
 `ifdef CARD_SCENE
@@ -75,8 +75,14 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
   assign xio_sel = rc_xsel | gw_sel | st_sel_c | snd_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
-  // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $C0 | memory part $01 | DMA $10); the bench has it too (M2)
-  ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(8'hD1), .FIT1(ROM_BRAM != 0 ? 8'h80 : 8'h00)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .io_rd_start(io_rd_start), .io_wr_start(io_wr_start), .spi_wait(spi_wait), .stor(rc_stor),
+  // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $CC | memory part $01 | SCLD 2 $02 | DMA $10); the bench has it too (M2)
+  ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(
+`ifdef SCLD2_SIM
+    8'hDF
+`else
+    8'hDD
+`endif
+  ), .FIT1(ROM_BRAM != 0 ? 8'h80 : 8'h00)) u_rc(.clk(clk), .mrst(rst_eff || (dbg_hold && !dbg_cen_in)), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(rc_xsel), .xio_q(rc_xq), .gw_on(rc_gw_on), .spd_ev(1'b0), .spd_v(2'd0), .ceil(rc_ceil_w), .menu_ev(menu_ev), .sel_ev(1'b0), .sel_t(2'd0), .img_valid(1'b0), .img_byte(8'd0), .img_dst(2'd0), .img_first(1'b0), .img_ready(), .ibad(1'b0), .vis(vis), .io_rd_take(io_rd_take), .io_rd_start(io_rd_start), .io_wr_start(io_wr_start), .spi_wait(spi_wait), .stor(rc_stor),
     .st(rc_st), .boot_open(boot_open), .home_sd(rc_home_sd), .ex_sd(rc_ex_sd), .ex_std(ex_std), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(rc_menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .w2_tape(w2_tape), .tape_ld(), .tape_ld_len(), .tape_in(1'b0), .cart_on(cart_on), .cart_wr(cart_wr), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
@@ -142,7 +148,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   localparam SC = 0;
 `endif
-  wire sc_req, sc_we, sc_ack, sc_wait, mv_busy, mv_left, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
+  wire sc_req, sc_we, sc_ack, sc_wait, mv_busy, mv_left, mv_vid, sc_busy, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
   wire [2:0] sc_mode; wire [16:0] sc_d_addr; wire [31:0] sc_d_rdata;
   wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
   // review 4 (W1): the DMA hold waits for the movers while the SCLD 2 is in a mode other than 0, and after a switch to mode 0 until the display's last fetch has ended and the movers are idle.
@@ -175,7 +181,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `ifdef PLANT_WAIT_MVHOLD0
     .mv_hold(mv_busy && sc_mode != 3'd0),                                  // planted fault (bench only): off after a switch to mode 0
 `else
-    .mv_hold((mv_busy && mvh) || (mv_left && mvf)),
+    .mv_hold((mv_busy && (mvh || mv_vid)) || (mv_left && mvf)),
 `endif
 `endif
     .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase), .latch_o(sc_latch), .flash_o(sc_flash),
@@ -194,12 +200,12 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
   wire sp_t, sp_b, sp_rt, sp_rwe; wire [14:0] sp_line; wire [2:0] sp_wa; wire [7:0] sp_unfin;      // R2: the sprites' row jobs and the sprite lines not finished
   scld2_conn u_sc(.clk(clk), .rst(sc_rst), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
-    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock),
+    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(so_valid), .o_line(so_line), .o_col(so_col), .o_idx(so_idx), .o_stock(so_stock), .o_two(so_two), .o_sub(so_sub),
     .clk_p(clk), .pa_a(8'd0), .pa_q(),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_unfin(sp_unfin),
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .d_act(sc_d_act), .slot_want(),
-    .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(), .run(sc_run_o), .start(), .slot_v());
+    .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(sc_busy), .run(sc_run_o), .start(), .slot_v());
   // the hold's ticks by kind: {the DMA's stop, the SCLD 2 wait's stop, the DMA hold's extension for the movers (SC8)}
   assign sc_unfin_o = sp_unfin;
   assign sc_mode_o = sc_mode; assign sc_eff_o = spd_eff;
@@ -224,9 +230,9 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
 `else
   assign wk_free = 32'd0;
-  assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_t = 1'b0; assign ej_we = 1'b0; assign ej_h = 1'b0; assign ej_line = 15'd0; assign sd_wq = 32'd0; assign sd_wm = 4'd0; assign sp_t = 1'b0; assign sp_b = 1'b0; assign sp_line = 15'd0; assign sp_unfin = 8'd0;
+  assign sc_busy = 1'b0; assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_t = 1'b0; assign ej_we = 1'b0; assign ej_h = 1'b0; assign ej_line = 15'd0; assign sd_wq = 32'd0; assign sd_wm = 4'd0; assign sp_t = 1'b0; assign sp_b = 1'b0; assign sp_line = 15'd0; assign sp_unfin = 8'd0;
 `endif
-  ts_gateway #(.SCLD2(SC)) u_gw(.newkeys(28'd0), .keys_quiet(), .ay2_mix(), .stor(rc_stor), .st_rsel(st_bsel), .st_ra(st_bra), .st_we_x(st_bwe), .st_wa(st_bwa), .st_wd(st_bwd), .st_q(st_bq), .st_busy(st_bbusy), .mv_left(mv_left), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd && !ex_std), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
+  ts_gateway #(.SCLD2(SC)) u_gw(.newkeys(28'd0), .keys_quiet(), .ay2_mix(), .stor(rc_stor), .st_rsel(st_bsel), .st_ra(st_bra), .st_we_x(st_bwe), .st_wa(st_bwa), .st_wd(st_bwd), .st_q(st_bq), .st_busy(st_bbusy), .mv_left(mv_left), .mv_vid(mv_vid), .sc_busy(sc_busy), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd && !ex_std), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .mem_on(bs_mem), .dma_on(bs_dma), .mem_q(mem_q), .mem_hit(mem_hit), .st0(st0), .st1(st1), .dma_go(dma_go), .ph(ph), .tick(tick && ready_m && !dbg_hold), .spd_base(spd_base), .ceil(rc_ceil), .sel_o(g_sel), .forget(g_forget),
     .gw_sel(gw_sel), .gw_q(gw_q), .ov_on(gw_ov_on), .ov_open(gw_ov_open), .ov_page(ov_page), .pat_on(gw_pat_on), .pat_at(pat_at), .pat_tgt(pat_tgt), .r_bank(g_bank), .r_door(g_door), .r_ent(g_ent), .r_dma_n(), .r_dma_left(), .r_dma_err(), .dma_busy(), .dma_ghv(dma_ghv), .dma_gn(dma_gn),

@@ -2,7 +2,7 @@
 //   node tools/fpga-card.mjs DIR [--leapnext [PATH]]
 //   DIR must not exist or be an empty directory (the tool never opens a device and refuses paths under /dev). It writes ROMS/DEFAULT.TXT (CLASSIC), ROMS/CLASSIC/ (the stock ROM: roms/ts2068-0.rom and -1.rom; a --rom card build cannot start without it), ROMS/STORAGE.BIN (built from fpga/store: c: on the board,
 // needs sjasmplus), ROMS/CLASSICX/ (BANKS.BIN = roms/commands.bin, NAME.TXT, NEEDS.TXT COMMANDS), ROMS/LEAPV2/ (HOME.ROM, EXROM.ROM from roms/leap-0.rom and leap-1.rom, NAME.TXT), CARTS/TEST.DCK (demos/cart-test.dck, our test cartridge: the menu's key C; it shows each kind of cartridge page working and times a loop from the cartridge against RAM), and the folder FILES, where c: keeps its files, with DEMO.TAP in it (fpga/store/demo.bas, the demo and speed test: LOAD "c:demo"). With --leapnext, ROMS/LEAPNEXT/ from leapnext-0.rom, leapnext-1.rom and leapnext-banks.bin of PATH (default ~/Projects/LeapNext/out/build, read only: name the path only when the
-// owner has said so), NAME.TXT LEAPNEXT, NEEDS.TXT COMMANDS 512K DMA SPEED STORAGE (see LEAPNEXT_NEEDS). Every size is checked before anything is written (HOME 16,384, EXROM 8,192, BANKS a whole number of
+// owner has said so), NAME.TXT LEAPNEXT, NEEDS.TXT COMMANDS 512K SCLD2 DMA SPEED STORAGE (see LEAPNEXT_NEEDS). Every size is checked before anything is written (HOME 16,384, EXROM 8,192, BANKS a whole number of
 // 8,192-byte banks, 1 to 228); a wrong one exits 1. Then copy ROMS, CARTS and FILES to the root of the card (FAT32; SDXC cards come exFAT and must be reformatted FAT32). Exports layout() for the unit fpga-card.
 "use strict";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync } from 'node:fs';
@@ -15,9 +15,8 @@ import { readBas, basicTape } from '../demos/basic-tape.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const HOME_SIZE = 0x4000, EXROM_SIZE = 0x2000, BANK = 0x2000, MAX_BANKS = 228;
 export const DEFAULT_LEAPNEXT = homedir() + '/Projects/LeapNext/out/build';
-// LeapNext's NEEDS.TXT. AY2 and KEYS2 are left out: LeapNext says both are optional. SCLD2 is left out until the board's menu has that bit (fpga/STORAGE_D_REVIEW.md, finding 3): it is set with picture modes
-// 5 and 6 and DMA to video memory, and the word then goes back here.
-export const LEAPNEXT_NEEDS = 'COMMANDS 512K DMA SPEED STORAGE\n';
+// LeapNext's NEEDS.TXT. AY2 and KEYS2 are left out: LeapNext says both are optional. SCLD2: picture modes 5 and 6 and DMA to video memory are built (R3b); $84 (HIT) and the screen link (R4) are not.
+export const LEAPNEXT_NEEDS = 'COMMANDS 512K SCLD2 DMA SPEED STORAGE\n';
 const rom = (f) => readFileSync(ROOT + 'roms/' + f);
 
 // the sets, as [folder, {file: bytes or text}]; sizes are checked here (a wrong one throws)

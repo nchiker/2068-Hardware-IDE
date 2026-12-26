@@ -3,6 +3,7 @@
 // Part 2 has no movers: a go with something to move only takes n off `left` (as JS does at once) and sets MORE; nothing is copied and nobody is held. Part 4 puts the moving behind `mv_start`.
 // The go itself is decoded in ts_machine at phase 0 of the first I/O row (R2) of the OUT that writes $01 to $F1 (`go`, one tick: the JS device tick); the register write at R3 (`w`) handles every other write.
 // The checks run in the sequencer (about 8 clocks) and are done before the CPU can read a register (R2 and R3 are 16 clocks).
+// R3b: place 2 is video memory (512K, the SDRAM's bank 1 from byte $100000), there when the SCLD 2 is (vid_on); a go that reads or writes it waits until the drawing engine is free (eng_busy), as core/dma.js's freeAt.
 // Registers: $F0 reads 1; $F1 reads {6'b0, ERROR, MORE}; $F2 the index; $F3 the descriptor byte at the index, captured at the start of the read (io_rd_start) because T80 takes the byte at the edge that ends R3;
 // the index steps at io_rd_take. Bytes 0-11 are flip-flops (96), byte 12 reads the error code, bytes 13-15 `left`; $F4-$FF read 0. Writes to bytes 12-15 do nothing (index steps). A write to bytes 0-11 drops a transfer in progress.
 // Part 4b: the movers are ts_dma_mv (instantiated here), started from S_L.
@@ -15,8 +16,10 @@ module ts_dma (
   // the report and part 4
   output reg [15:0] n_go, output [23:0] left_o, output [7:0] err_o,
   output busy,
+  input vid_on, input eng_busy,                                           // R3b: video memory is a place (the SCLD 2 is fitted); the drawing engine is busy (a go that touches video waits for it)
   input sc_on,                                                            // connected stage (SC8, F-212): an SCLD 2 mode is on (ts_dma_mv's late flag)
   output mv_busy_o,                                                       // connected stage (F-154 (3)): the movers are still copying (the DMA hold waits for them in mode 4)
+  output mv_vid_o,                                                        // R3b: the piece being copied touches video memory (the hold then waits for the movers in every mode)
   output mv_left_o,                                                       // W1: the movers have something not yet issued to the port (the DMA hold's guard above 1x)
   output ghv, output [12:0] gn,                                          // F10 (F-98): what the go latches, combinational and valid at the go's tick: this go moves something (ghv) and how many bytes in its piece (gn, 1..4096): ts_contend makes the hold and the pause from them
   // part 4b: the movers (ts_dma_mv): the SDRAM word jobs (ts_sdram_port), port A of the display RAM (ts_mem), and the two flags the bench reads (late, bad: both stay 0)
@@ -50,15 +53,15 @@ module ts_dma (
   wire [7:0] sp = d[0], tp = d[4], kept = d[11];
   wire [23:0] source = {d[3], d[2], d[1]}, target = {d[7], d[6], d[5]}, length = {d[10], d[9], d[8]};
   wire fill = sp == 8'd4;
-  // place 0: 64K; place 1: 224 banks of 8K = $1C0000. Anything else has no size (an unknown place).
-  wire t_ok = tp == 8'd0 || tp == 8'd1, s_ok = sp == 8'd0 || sp == 8'd1;
-  wire t_big = tp == 8'd0 ? (target[23:16] != 8'd0) : (target >= 24'h1C0000);                // target >= size(target place)
-  wire s_big = sp == 8'd0 ? (source[23:16] != 8'd0) : (source >= 24'h1C0000);
+  // place 0: 64K; place 1: 224 banks of 8K = $1C0000; place 2: video memory, 512K. Anything else has no size (an unknown place).
+  wire t_ok = tp == 8'd0 || tp == 8'd1 || (tp == 8'd2 && vid_on), s_ok = sp == 8'd0 || sp == 8'd1 || (sp == 8'd2 && vid_on);
+  wire t_big = tp == 8'd0 ? (target[23:16] != 8'd0) : tp == 8'd2 ? (target[23:19] != 5'd0) : (target >= 24'h1C0000);                // target >= size(target place)
+  wire s_big = sp == 8'd0 ? (source[23:16] != 8'd0) : sp == 8'd2 ? (source[23:19] != 5'd0) : (source >= 24'h1C0000);
   wire e1_pre = kept != 8'd0 || !t_ok || t_big || (!fill && (!s_ok || s_big));                // error 1
   // ---- the shared adder: sum = a + b (sub = 0) or a - b (sub = 1), 25 bits
   reg [24:0] ra, rb; reg sub;
   wire [24:0] sum = sub ? ra - rb : ra + rb;
-  wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : 25'h1C0000;
+  wire [24:0] t_size = tp == 8'd0 ? 25'h010000 : tp == 8'd2 ? 25'h080000 : 25'h1C0000, s_size = sp == 8'd0 ? 25'h010000 : sp == 8'd2 ? 25'h080000 : 25'h1C0000;
   // ---- the sequencer
   localparam S_IDLE = 4'd0, S_E1 = 4'd1, S_T = 4'd2, S_T2 = 4'd3, S_S = 4'd4, S_S2 = 4'd5, S_FIN = 4'd6, S_L = 4'd7, S_L2 = 4'd8;
   reg [3:0] st; reg e2, e1; reg nt;
@@ -75,7 +78,8 @@ module ts_dma (
   wire mv_abort = w && on && ((sel == 8'hF1 && wd == 8'd0) || (sel == 8'hF3 && index < 4'd12));
   wire mv_busy;
   assign mv_busy_o = mv_busy;
-  ts_dma_mv u_mv (.sc_on(sc_on), .clk(clk), .clr(clr), .tick(tick), .ph(ph), .go_t(go && on), .cap_t(st == S_T), .cap_s(st == S_S), .sum(sum), .start(st == S_L), .newt(nt), .n(n_move[12:0]), .abort(mv_abort),
+  assign mv_vid_o = mv_busy && (sp == 8'd2 || tp == 8'd2);
+  ts_dma_mv u_mv (.eng_busy(eng_busy), .sc_on(sc_on), .clk(clk), .clr(clr), .tick(tick), .ph(ph), .go_t(go && on), .cap_t(st == S_T), .cap_s(st == S_S), .sum(sum), .start(st == S_L), .newt(nt), .n(n_move[12:0]), .abort(mv_abort),
     .sp(sp), .tp(tp), .source(source[20:0]), .target(target[20:0]), .fv(d[1]), .busy(mv_busy), .left(mv_left_o), .late(mv_late), .bad(mv_bad),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .fast(fast), .fast8(fast8), .d_busy(d_busy), .d_mode(d_mode),
     .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q));

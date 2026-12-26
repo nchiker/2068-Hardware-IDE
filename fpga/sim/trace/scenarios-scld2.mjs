@@ -383,6 +383,47 @@ function lateProgram(mode = 4) {
   L.wait();
   return L.t;
 }
+// R3b: the DMA to and from video memory (place 2). Mode 0 or 4/6, $08 = setting. With the engine (modes 4, 6) a box over the whole picture is started before the goes marked e: the go must wait for it. The last target
+// byte of a copy into stock RAM is read by the instruction after the go.
+function dmaVideoProgram({ mode, setting = 0 }) {
+  const L = list(), stock = 0, added = 1, video = 2, fill = 4;
+  L.w(0x08, setting);
+  if (mode) { L.w(VID.mode, mode); L.delay(60); }
+  const set = (sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); };
+  const go = (sp, src, tp, tgt, len) => { set(sp, src, tp, tgt, len); for (let n = 0; n < Math.max(1, Math.ceil(len / 4096)); n++) L.w(0xF1, 1); L.r(0xF1); };
+  const engine = (k) => { if (mode) { L.wait(); box(L, 0, 0, 512, 192, k & 1); } };
+  go(fill, 0x5A, video, 100000, 6000);
+  go(stock, DMA_SRC, video, 3, DMA_LEN);                                    // an odd start
+  // the box draws its rows from the top, so the goes use its last rows, and the descriptor is set before the box is started
+  const low = mode === 4 ? 256 * 188 : 512 * 188;
+  const goe = (k, sp, src, tp, tgt, len) => { set(sp, src, tp, tgt, len); engine(k); L.w(0xF1, 1); L.r(0xF1); };
+  goe(0, video, low, stock, DMA_DST, DMA_LEN);                              // reads what the box draws: waits for it
+  goe(1, stock, DMA_SRC, video, low + 1, DMA_LEN);                          // writes where the box draws: waits for it
+  goe(0, video, low, added, 9000, 3000);
+  go(video, 0, video, 200000, 9000); go(video, 200000, video, 200100, 8000);  // overlapping upwards: from the top down
+  go(video, 200100, video, 200000, 5000);
+  go(added, 9000, video, 524288 - 3000, 3000);                              // to the last byte of video memory
+  go(video, 524288 - 3000, stock, DMA_DST + DMA_LEN, DMA_LEN);
+  go(stock, DMA_SRC + 5, video, 300001, 1);
+  set(video, low, stock, DMA_DST + 2 * DMA_LEN, DMA_LEN); engine(1); L.goRead(DMA_DST + 3 * DMA_LEN - 1);
+  go(video, 524288 - 16, stock, DMA_DST, 17);                               // past the end: error 2
+  go(stock, DMA_SRC, video, 524288, 1);                                     // starts beyond video memory: error 1
+  L.wait();
+  return L.t;
+}
+// R3b review: goes of 1, 8 and 15 bytes to and from video memory while a box is being drawn, above 1x (setting 1, 2, 3 = 2x, 4x, 8x): a short piece that waits must not hold the engine back
+export const DMA_VID_SHORT = [1, 8, 15];
+function dmaShortVideoProgram(setting) {
+  const L = list(), stock = 0, video = 2, low = 512 * 188;
+  L.w(0x08, setting); L.w(VID.mode, 6); L.delay(60);
+  const goe = (k, sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); L.wait(); box(L, 0, 0, 512, 192, k & 1); L.w(0xF1, 1); L.r(0xF1); };
+  DMA_VID_SHORT.forEach((len, i) => {
+    goe(0, video, low + 64 * i, stock, DMA_DST + 32 * i, len);              // reads what the box draws
+    goe(1, stock, DMA_SRC + i, video, low + 64 * i + 33, len);              // writes where the box draws
+  });
+  L.wait();
+  return L.t;
+}
 // speed (F-155): the same commands (boxes, a copy, letters, the two asks), one at a time, the CPU polling $52; $08 = setting (2 = 4x, 1 = 2x, 0 = 1x); mode 1 or 0
 function speedProgram({ mode, setting }) {
   const L = list();
@@ -677,30 +718,30 @@ function windowsProgram(mode) {
 const spriteRecords = (L, rec) => { L.w(0x60, 0); for (let n = 0; n < 64; n++) { const [x, y, shape, flags] = rec(n); for (const v of [x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255, shape, flags, 0, 0]) L.w(0x61, v); } };
 const askTouches = (L) => { L.w(VID.command, 0x83); L.frames(2); L.w(VID.command, 0x83); for (let i = 0; i < 16; i++) L.r(VID.adata); L.r(VID.aindex); };
 function spriteProgram(mode) {
-  const L = list(), s = r1Steps(L), wide = mode >= 3 ? 2 : 1;
+  const L = list(), s = r1Steps(L), wide = mode >= 3 ? 2 : 1, tall = mode >= 5 ? 2 : 1;      // modes 5 and 6: 368 lines of sprites
   L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0); L.w(0x63, 0);
   // 17 on a line, pairs that meet, both mirrors, the edges
-  spriteRecords(L, (n) => n < 17 ? [n * 13 * wide, 40, n, 1 + 2 * (n & 3)] : [((n * 37) % 270 - 8) * wide, 56 + ((n * 23) % 136), n, n & 7 ? 1 + 2 * (n & 3) : 0]);
+  spriteRecords(L, (n) => n < 17 ? [n * 13 * wide, 40 * tall + (tall - 1), n, 1 + 2 * (n & 3)] : [((n * 37) % 270 - 8) * wide, (56 + ((n * 23) % 136)) * tall + (n & (tall - 1)), n, n & 7 ? 1 + 2 * (n & 3) : 0]);
   L.w(0x64, 3); s.step(); askTouches(L);
   L.r(0x64); L.r(0x60); L.r(0x61); L.r(0x62); L.r(0x63);
-  spriteRecords(L, (n) => [((n * 29) % 256) * wide, (n * 11) % 180 - 4, 63 - n, 1 + 2 * ((n >> 1) & 3)]);
+  spriteRecords(L, (n) => [((n * 29) % 256) * wide, ((n * 11) % 180 - 4) * tall + (n & (tall - 1)), 63 - n, 1 + 2 * ((n >> 1) & 3)]);
   L.w(0x64, 3); s.step(); askTouches(L);
   L.w(0x68, 5); L.w(0x6A, 3); L.w(0x46, 1); L.w(0x64, 7); L.frames(1); L.w(0x46, 0); s.step(); askTouches(L);
   L.w(0x64, 0); s.step();
   return L.t;
 }
 // R2 load: mode 4, four bands of 16 sprites (16 on every line of a band), the CPU reading SDRAM without a pause, engine copies and DMA into display RAM; no line may be late, no sprite line unfinished
-function spriteLoadProgram(setting) {
+function spriteLoadProgram(setting, mode = 4) {
   const L = list();
-  L.w(0x08, setting); L.w(VID.mode, 4); L.delay(60); L.w(0x62, 0);
-  spriteRecords(L, (n) => [(n & 15) * 31, 16 + 44 * (n >> 4), n, 1 + 2 * (n & 3)]);
+  L.w(0x08, setting); L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0);
+  spriteRecords(L, (n) => [(n & 15) * 31, 16 + (mode >= 5 ? 88 : 44) * (n >> 4), n, 1 + 2 * (n & 3)]);
   L.w(0x64, 3); L.frames(2);
   for (let k = 0; k < 16; k++) {
     L.wait(); L.w(VID.pindex, 0); const p = boxParams(k, k, 400, 100, k & 1); p[8] = 64; p[10] = 80; for (const v of p) L.w(VID.pdata, v); L.w(VID.command, 5);
     dmaGo(L, 0, DMA_SRC + k, 0, 0x6000, 4096);
     for (let i = 0; i < 24; i++) { L.delay(255); L.peek(0xA000 + i * 64 + k); L.poke(0xB000 + i + k * 24, i + k); }      // the CPU's code, data and table are in the SDRAM: it reads it all the while
   }
-  L.wait(); askTouches(L);
+  L.wait(); r1Steps(L).step(); askTouches(L);      // the picture at the end is compared, at every speed
   return L.t;
 }
 
@@ -713,10 +754,14 @@ export const SC4_PROGRAMS = {
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
+  'r3-draw-5': () => drawProgram(5), 'r3-draw-6': () => drawProgram(6), 'r3-spr-5': () => spriteProgram(5), 'r3-spr-6': () => spriteProgram(6), 'r3-camera-5': () => cameraProgram(5), 'r3-camera-6': () => cameraProgram(6),
+  'r3-load-1x': () => spriteLoadProgram(0, 6), 'r3-load-4x': () => spriteLoadProgram(2, 6), 'r3-load-8x': () => spriteLoadProgram(3, 6),
   'g-flip': flipProgram, 'g-draw-2': () => drawProgram(2), 'g-draw-4': () => drawProgram(4),
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
+  'dmav-4': () => dmaVideoProgram({ mode: 4 }), 'dmav-0': () => dmaVideoProgram({ mode: 0 }), 'dmav-6': () => dmaVideoProgram({ mode: 6 }), 'dmav-8': () => dmaVideoProgram({ mode: 6, setting: 3 }),
+  'dmas-2': () => dmaShortVideoProgram(1), 'dmas-4': () => dmaShortVideoProgram(2), 'dmas-8': () => dmaShortVideoProgram(3),
   'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': () => lateProgram(4), 'late-2': () => lateProgram(2),
   'speed-1': () => speedProgram({ mode: 1, setting: 0 }), 'speed-2': () => speedProgram({ mode: 0, setting: 1 }), 'speed-4': () => speedProgram({ mode: 0, setting: 2 }), 'speed-m1': () => speedProgram({ mode: 1, setting: 2 }),
 };
@@ -733,8 +778,8 @@ export function loadProgram(m, name, setState) {
 }
 // ---- C5: the demos themselves. Their code blocks are taken from their tapes and put where the tape would (LOAD "" CODE: $8000), with CHARS set and a return address into a stop; the SPACE presses of the
 // program's pauses are the scenario's inputs, the same frames on the bench and in the reference.
-export const DEMO_KEYS = { connect: [45], colours: [100, 160, 220], flip: [70, 200, 290, 380, 450] };           // the frames at which SPACE goes down (held 4 frames)
-export const DEMO_FRAMES = { connect: 200, colours: 240, flip: 500 };
+export const DEMO_KEYS = { modes: [120, 238, 355, 474], connect: [45], colours: [100, 160, 220], flip: [70, 200, 290, 380, 450] };           // the frames at which SPACE goes down (held 4 frames)
+export const DEMO_FRAMES = { modes: 560, connect: 200, colours: 240, flip: 500 };
 export function demoCode(name) {
   const tap = new Uint8Array(readFileSync(ROOT + 'demos/scld2-' + name + '.tap'));
   const blocks = []; for (let i = 0; i < tap.length;) { const n = tap[i] | (tap[i + 1] << 8); blocks.push(tap.subarray(i + 2, i + 2 + n)); i += 2 + n; }
@@ -769,7 +814,7 @@ export function scld2Machine(version = 3) {                  // 3: what the FPGA
     const doors = createDoors({ mapper, startup: () => { ports.reset(); sk.startup(); } });
     sk.doors(doors);
     const commands = createCommandHardware({ mapper, doors });
-    const dma = createDmaPart({ scld, mapper, video: null });
+    const dma = createDmaPart({ scld, mapper, video: v });
     ports = createHardwarePorts([mapper, v, commands, sk.second, dma, sk.keys].filter(Boolean));
     added = { memory: mapper, video: v, commands, doors, ports, dma };
     extra.push(mapper, commands, ports, doors);

@@ -2,7 +2,8 @@
 // No logic of its own. gw_on, banks and ex_sd come from ts_romctl (RUN with banks loaded; the loaded banks; the EXROM from bank 2); the machine's events and pins from ts_machine; its hooks go back (ov_*, pat_*).
 module ts_gateway #(parameter SCLD2 = 0) (
   // connected stage C4: the SCLD 2 register path (ts_gw) and the movers' busy flag (F-154)
-  input  io_wr_start, output sc_req, output sc_we, output [5:0] sc_reg, output [7:0] sc_wd, input sc_ack, input [7:0] sc_rdata, output sc_wait, output mv_busy, output mv_left, input sc_on,
+  input  io_wr_start, output sc_req, output sc_we, output [5:0] sc_reg, output [7:0] sc_wd, input sc_ack, input [7:0] sc_rdata, output sc_wait, output mv_busy, output mv_left, output mv_vid, input sc_on, input sc_busy,          // R3b: the drawing engine is busy (a DMA to or from video memory waits for it)
+  
   input  clk, input rst, input gw_on, input [7:0] banks, input ex_sd,
   // storage S2: passed to ts_gw ($04 bit 7 and the store's block RAM)
   input  stor, input st_rsel, input [10:0] st_ra, input st_we_x, input [10:0] st_wa, input [7:0] st_wd, output [7:0] st_q, output st_busy,
@@ -29,8 +30,8 @@ module ts_gateway #(parameter SCLD2 = 0) (
     .ov_on(ov_on), .ov_open(ov_open), .cmd_eff(cmd_eff), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .cmd_o(cmd_o), .door_o(r_door), .sel_o(sel_o), .report(report), .newkeys(newkeys), .ay2_q(ay2_q), .keys_quiet(keys_quiet));
   ts_ay2 u_ay2 (.clk(clk), .rst(rst), .wr(gw_on && io_wr && io_addr == 8'h2F && sel_o[7:4] == 4'h8), .r(sel_o[3:0]), .wd(io_wdata), .report(report), .hush(forget), .q(ay2_q), .sound(ay2_mix));
   // F9 part 2: the DMA's front
-  ts_dma u_dma (.sc_on(sc_on), .clk(clk), .clr(rst || forget), .ph(ph), .tick(tick), .on(dma_on && gw_on), .sel(sel_o), .w(io_wr && io_addr == 8'h2F), .wd(io_wdata), .go(dma_go), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .is2F(io_addr == 8'h2F),
-    .q(dma_q), .hit(dma_hit), .n_go(r_dma_n), .left_o(r_dma_left), .err_o(r_dma_err), .busy(dma_busy), .ghv(dma_ghv), .gn(dma_gn), .mv_busy_o(mv_busy), .mv_left_o(mv_left),
+  ts_dma u_dma (.vid_on(SCLD2 != 0), .eng_busy(sc_busy), .sc_on(sc_on), .clk(clk), .clr(rst || forget), .ph(ph), .tick(tick), .on(dma_on && gw_on), .sel(sel_o), .w(io_wr && io_addr == 8'h2F), .wd(io_wdata), .go(dma_go), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .is2F(io_addr == 8'h2F),
+    .q(dma_q), .hit(dma_hit), .n_go(r_dma_n), .left_o(r_dma_left), .err_o(r_dma_err), .busy(dma_busy), .ghv(dma_ghv), .gn(dma_gn), .mv_busy_o(mv_busy), .mv_left_o(mv_left), .mv_vid_o(mv_vid),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .fast(eff != 2'd0), .fast8(eff == 2'd3), .d_busy(d_busy), .d_mode(d_mode), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q), .mv_late(mv_late), .mv_bad(mv_bad));
   ts_doors u_doors (.clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .ex_sd(ex_sd), .a(a), .f4(f4), .exrom(ff7),
     .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .st0(st0), .st1(st1),

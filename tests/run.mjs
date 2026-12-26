@@ -307,9 +307,13 @@ const TESTS = {
   'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
     'fpga/sim/spi/sd_card_model.h', 'fpga/sim/board/board_machine_top.v', 'fpga/sim/board/build.mjs', 'fpga/sim/boot/send_machine_bench.cpp']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
+  'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
+  'fpga-net-helper': test(['fpga/pico/net_helper', 'fpga/sim/store', 'core/net-part.js', 'app/link-host.js', 'app/web-host.js']),
   'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
   'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),
+  'fpga-menu': test(['tests/fpga-menu.mjs', 'fpga/boards/tangnano20k/ts_top.v', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], [], 'fpga-menu'),     // the boot menu takes every NEEDS.TXT word the release build has
   'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-rel': test([...ROM_HDL, ...LEAPNEXT], ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
@@ -395,7 +399,7 @@ const TESTS = {
   'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
-  ...Object.fromEntries(['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
+  ...Object.fromEntries(['join', 'plants', 'dmavid', 'dma', 'short', 'speed', 'demo-modes', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
   ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
   'fpga-board-gen': test([...BOARD_HDL, ...SCLD_RTL], ['gen'], 'fpga-board'),
   'fpga-board-carrier': test([...BOARD_HDL, ...SCLD_RTL, 'fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v'], ['carrier'], 'fpga-board'),      // the friend's carrier board: carrier_top lint and its key stream and reset button
@@ -423,6 +427,9 @@ const TESTS = {
   // SCLD 2 rest R2: sprites (scld2_spr with the display and the camera registers) against core/scld2.js on a bench that plays the video stream and the two memory users
   ...Object.fromEntries(['frame', 'touch'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-scld2r2')])),
   ...Object.fromEntries(['machine', 'load'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r2')])),
+  // R3b: picture modes 5 and 6 on the board (two picture lines a screen line)
+  ...Object.fromEntries(['frame56', 'dbl'].map((part) => ['fpga-scld2r3-' + part, test([...CORE, 'fpga/rtl/scld2', 'fpga/rtl/board', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-scld2r3')])),
+  ...Object.fromEntries(['engine56', 'sprites56', 'load56'].map((part) => ['fpga-scld2r3-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r3')])),
   // EB: the engine's lines of 4 words (scld2_ebuf, the port, the controller); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-ebuf-' + part, test(['tests/fpga-ebuf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/ebuf_top.v', 'fpga/sim/board/ebuf_bench.cpp', 'fpga/sim/board/ebuf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-ebuf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
