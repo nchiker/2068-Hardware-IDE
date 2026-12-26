@@ -13,7 +13,7 @@ static void ticks(int n) { while (n--) tick(); }
 #define CHECK(c, m) do { if (!(c)) { printf("FAIL %s\n", m); fails++; } else printf("PASS %s\n", m); } while (0)
 static void queue(const std::vector<uint8_t>& b, int div) { for (uint8_t c : b) { for (int i = 0; i < div; i++) line.push_back(0); for (int k = 0; k < 8; k++) for (int i = 0; i < div; i++) line.push_back((c >> k) & 1); for (int i = 0; i < div; i++) line.push_back(1); } }
 static void drain() { while (lp < line.size()) tick(); ticks(8); }
-static int rd(int a) { d->io_addr = a; d->io_rd_start = 1; tick(); d->io_rd_start = 0; ticks(20); int v = d->sel ? d->q : -1; d->io_rd_take = 1; tick(); d->io_rd_take = 0; ticks(10); return v; }
+static int rd(int a) { d->io_addr = a; d->io_rd_start = 1; tick(); d->io_rd_start = 0; ticks(20); d->io_rd_take = 1; tick(); d->io_rd_take = 0; int v = d->sel ? d->q : -1; ticks(10); return v; }   // q is sampled after the take, as T80 does (fpga-send-machine)
 static void wr(int a, int v) { d->io_addr = a; d->io_wdata = v; d->io_wr = 1; tick(); d->io_wr = 0; ticks(10); }
 static uint32_t crcz(const std::vector<uint8_t>& b) { uint32_t c = ~0u; for (uint8_t x : b) { c ^= x; for (int i = 0; i < 8; i++) c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1; } return ~c; }
 static uint32_t crcrd() { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= (uint32_t)rd(0xD5) << (8 * i); return v; }

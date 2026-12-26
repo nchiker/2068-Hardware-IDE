@@ -304,6 +304,8 @@ const TESTS = {
   'fpga-store-write': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-send': test(['fpga/send', 'fpga/build/send.mjs', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),     // files from the PC (fpga/SEND.md): the tool against the boot and send programs
   'fpga-send-rtl': test(['fpga/rtl/board/ts_send.v', 'fpga/sim/boot/send_bench.cpp', 'fpga/sim/board/build.mjs']),
+  'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
+    'fpga/sim/spi/sd_card_model.h', 'fpga/sim/board/board_machine_top.v', 'fpga/sim/board/build.mjs', 'fpga/sim/boot/send_machine_bench.cpp']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
   'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
