@@ -1,62 +1,58 @@
-# Handoff: all remaining FPGA work (written 2026-12-25 for a new session)
+# Handoff: FPGA work after the file transfer (written 2026-12-26)
 
-The owner asked for all remaining work to be handed off. This is the one place to start.
-Then read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` (last lines),
-`docs/HANDOFF_FPGA_RUN.md` (standing rules) and `fpga/REMAINING_PLAN.md` (agreed order).
+The owner asked for this handoff, **to be run once the file transfer fix has passed and the demo files have been sent to the
+card with it.** Then read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `docs/HANDOFF_FPGA_RUN.md`
+(standing rules). The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
-## Approvals and escalation (owner, 2026-12-25)
-- **Opus reviews are approved for anything new** in this handoff. No need to ask.
-- A thing that **fails twice goes to an Opus**. If Opus cannot resolve it, it goes to **Fable**; the session then
-  makes the changes Fable suggests. No need to ask. This covers the older "Fable only if the owner says yes".
-- When reviews are fixed and the affected tests pass, merge and push without waiting.
-- Builders are Sonnet. Any other use of a model above Sonnet: ask.
-
-## Work left, in order
-| # | Item | State |
+## Before starting: check these are done
+| # | Item | State when written |
 |---|---|---|
-| 1 | **Owner's board check** of last night's merged work | files ready, not done (below) |
-| 2 | **Faster scroll with a window open** (REMAINING_PLAN part C) | baseline only, branch `scroll-wt`, see "Faster scroll" |
-| 3 | **Cartridges from the card** | design notes only: branch `cart-wt`, `fpga/HANDOFF_CART.md`. Limit 244 to 228 **approved** |
-| 4 | **Modes 5 and 6, then DMA to video** (`fpga/SCLD2_REST_PLAN.md` 11) | not started; LeapNext waits for it |
-| 5 | **Stock-screen link and screen ROMs** (same, 12.1) | not started; size estimate is the least certain |
-| 6 | **The finished machine** (same, 12.3): final builds, all tests once, docs and public page | not started |
-| 7 | **Network** (REMAINING_PLAN part E), the owner's last | not started; no Pico 2 W yet |
-| - | **Carrier board** (part D) | goes when the board arrives (first week of January), whatever else runs |
+| a | Transfer fix (`send-wt`: `8cd2931`, `c10471e`) passes its Opus review and is merged | review running |
+| b | Its build written to the board (ask the owner). `--list CARTS` works, then `demos/cart-test.dck --as TEST.DCK` | build saved: `out/board-session/sendfix-release.fs` |
+| c | Send `LEAPSHOW.BAS`, `EARTH.TAP`, `EARTH.PAL`, `TS2068.TAP` from `demos/leapnext-show/` to `FILES`; owner watches LeapShow | the new parts are lab only |
+| d | Publish the new download (bitstream and card zip together, `tools/fpga-release.mjs`) and remake both videos (`tools/demo-video.mjs`, `site/fpga/videos/`). The owner has already said to publish once the transfer works | waiting on b |
 
-Notes on 4: the plan is older than storage, sprites and drawing, so check block RAM, cells and engine program room
-first. After it, put `SCLD2` back in `LEAPNEXT_NEEDS` (`tools/fpga-card.mjs`; `fpga/STORAGE_D_REVIEW.md` finding 3).
-Notes on 7: E1 and E2 need no board; E3 uses the present Pico and two more wires; E4 and E5 wait for a Pico 2 W.
+A card's first write with the tool has never been tried on real hardware: the owner was told to copy off anything that is
+only on the card. `out/board-session/modes56-release.fs` is the build in flash before the fix.
 
-**Smaller gaps, none planned in the table:** `$84` (engine-assisted sprite command) not built; `HIT` answers 0;
-`FILL` is 3 to 6 times the lab on zigzag and snake pictures; release-build notes at the end of
-`fpga/STORAGE_D_REVIEW.md`; a card pull-out test. The string command was dropped.
+## The work, in this order
+### 1. RAM disk `m:` (and LeapNext's `RAMDISK`)
+Design on paper: `fpga/RAMDISK_HIT_DESIGN.md` part 1. The owner accepted its 255-file limit. Not built, not measured.
 
-## Board check (owner, "later today" on 2026-12-25)
-- Steps: `docs/BOARD_CHECK_MORNING.md`. Untested with these exact keys.
-- Bitstream: `out/board-session/morning-release.fs` (main at the drawing merge; debug: `morning-debug.fs`).
-- Card contents: `out/board-session/card-today/` (copy to the card the owner puts in this PC; label TEST,
-  usually `/dev/sdb1`, `udisksctl mount -b`; check the device first).
-- LeapNext ROM: its **font** build, copied to `out/board-session/leapnext-font/` (not merged in LeapNext).
-- These are untracked files in the main checkout: do not clean `out/`.
-- Load into RAM only: `~/Applications/oss-cad-suite/bin/openFPGALoader -b tangnano20k FILE.fs`. Serial `/dev/ttyUSB1`.
-  S1 = reset (short), menu (2 s). The SD slot is under the USB cable: power off to take the card out.
-- Then add a STATUS line for what passed, and remove worktrees no longer needed.
+### 2. Sprite overlap, question `$84` (LeapNext `HIT`)
+Same file, part 2. Today `HIT` always answers 0 on the board. Goes in the sprite unit, not the drawing engine.
 
-## Faster scroll
-Stopped after the baseline measurement. **C1 and C2 are not built;** no RTL or microcode changed. Branch
-`scroll-wt` (`06c464d`): the figure script and `fpga/HANDOFF_SCROLL.md` (proposed design, traps, next steps).
-Baseline (bench, mode 4): a scroll with a window open is 1.73 to 1.89 times the lab (limit 1.05), a copy across a
-window 2.14 to 2.90 times (limit 2). The plan is out of date in two places: the program store is now 2,560 words
-with 2,195 used, and function code 7, meant for C2, is taken by `MASKL`/`MASKR`.
+### 3. BASIC's own `PRINT` and `PLOT` in the new picture modes (the stock-screen link, R4)
+`fpga/SCLD2_REST_PLAN.md` 12.1. The size estimate is the least certain of all. `fpga/DESIGN_REVIEW_BEFORE_R2.md` R1-1 must be
+fixed in R4's first commit (clear `got` whenever `ready` is low). Block RAM is 38 of 46 in the transfer-fix build.
 
-## Worktrees
-- `../2068-Hardware-IDE-scroll` (`scroll-wt`) and `-cart` (`cart-wt`): **not merged**, live.
-- `-g`, `-store`, `-rs`, `-ay`, `-eb`, `-r2`, `-r3`, `-r5`: merged; can be removed after the board check.
+### 4. Network
+Steps E1 and E2 are merged, **on the PC only** (`fpga/NET_WIRE.md`; section 5 lists what is left and two open questions:
+the helper's total memory limit, and switch-on versus Wi-Fi joined). E3 uses the present Pico and two more wires (from the
+2026-12-25 handoff). E4 and E5 need a Pico 2 W, which the owner does not have yet.
 
-## Others
-- LeapNext session: tell it every SCLD 2 or machine change (`docs/LEAPNEXT_CHANGES.md`, same commit, and a
-  message). Never edit its repo. Agree heavy runs and board use with it directly. Its ROM on main here is
-  `b2bbe0f` (the owner approved it).
-- Heavy runs: `flock out/.heavy.lock` (main checkout) and `systemd-run --user --scope -q -p MemoryMax=6G
-  -p MemorySwapMax=2G`. Check running builds about every 10 minutes.
+## Smaller items
+- **A CPU write to video memory while a drawing command runs can be lost** (`docs/ACCURACY.md`, SC3; documented). The review
+  put the fix at a few gates: hold a video write while the engine runs, with the port's `wdef`/`wr_wait`
+  (`ts_sdram_port.v`). Its own step: release build, one scenario, one planted fault.
+- **Tell LeapNext.** Its session was closed; `docs/LEAPNEXT_CHANGES.md` rows not marked sent are waiting. None needs a code
+  change there. Never edit LeapNext from here.
+- **Clean up after the transfer is merged:** remove merged worktrees under `.claude/worktrees/` and `../2068-Hardware-IDE-*`
+  (check `git log main..` is empty first), and delete the recurring overnight check if the session that made it is still open.
+
+## Also open (not in the owner's list for this handoff; do not lose them)
+- Built, not tried on the board: video DMA (`MEMCOPY` to banks 256-319), sprites in modes 5 and 6, the extra PC keys, two files
+  open for writing, a card pull-out.
+- `fpga/STORAGE_D_REVIEW.md` findings 4 (code half) and 6.
+- The carrier board (expected the first week of January): needs its own FPGA build.
+
+## Approvals
+The Opus and Fable approvals and the permission to write the board at night were for the 2026-12-25 handoff and that night.
+**Ask the owner again** for Opus reviews of this work, and before writing the board.
+
+## Practical
+- Heavy runs: `flock out/.heavy.lock` and `systemd-run --user --scope -q -p MemoryMax=10G -p MemorySwapMax=2G`. Do not hold the
+  lock over a multi-hour run while builders wait: on 2026-12-26 that stalled one for 6 hours.
+- Board: `~/Applications/oss-cad-suite/bin/openFPGALoader -b tangnano20k FILE.fs` (RAM; add `-f --verify` for flash). Serial
+  `/dev/ttyUSB1`. The menu counts down 6 s from power-on; Shift stops it.
 - Not ours to commit: `Pico/`, `fpga/boards/cdsCarrier.pdf`, `fpga/pics/Boards.jpg`.
