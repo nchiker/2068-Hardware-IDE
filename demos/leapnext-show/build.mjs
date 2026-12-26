@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// node demos/leapnext-show/build.mjs: checks leapshow.bas and writes LEAPSHOW.BAS, the file for the card's FILES folder.
+// node demos/leapnext-show/build.mjs: checks show-src.bas and writes LEAPSHOW.BAS, the file for the card's FILES folder.
 "use strict";
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const HERE = new URL('.', import.meta.url);
-const lines = readFileSync(new URL('leapshow.bas', HERE), 'utf8').split(/\r?\n/).filter((l) => l.trim());
+const lines = readFileSync(new URL('show-src.bas', HERE), 'utf8').split(/\r?\n/).filter((l) => l.trim());
 let bad = 0;
 const fail = (s) => { console.log(s); bad++; };
 lines.forEach((l, i) => {

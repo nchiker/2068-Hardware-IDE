@@ -157,14 +157,17 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 
 | Tried on a board | Never tried on a board |
 |---|---|
-| menu, Classic, Leap V2 from the card, USB keyboard, S1 | second sound chip (`PLAY`, `SOUND 2`, `*sound`) |
+| menu, Classic, Leap V2 from the card, USB keyboard, S1 | tapes picked from the card menu |
 | speeds 1x, 2x, 4x, 8x with LeapNext (debug build) | the new keys (`@key`, `*keys`, `KEY()`) |
-| modes 1-4, palette, two pictures, camera, FLASH | cartridges |
-| sprites demo, windows (at 4x, not 8x) | tapes picked from the card menu |
-| FILL, CIRCLE, boxes, FONT from LeapNext | faster scrolling while a window is open |
-| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | the Classic+* `c:` words |
-| LeapNext files: save, list, load, delete | stock ROM loaded from the card in the release build; several files open for writing |
-| | a matrix keyboard, the speaker amplifier |
+| modes 1-4, palette, two pictures, camera, FLASH | faster scrolling while a window is open |
+| sprites demo, windows (at 4x, not 8x); both showpiece demos | the Classic+* `c:` words other than `LOAD` |
+| FILL, CIRCLE, boxes, FONT from LeapNext | several files open for writing |
+| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | a matrix keyboard, the speaker amplifier |
+| the second sound chip (music in both demos) | |
+| cartridges (`TEST.DCK`) | |
+| `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
+| the stock ROM loaded from the card | |
+| LeapNext files: save, list, load, delete | |
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -269,7 +272,7 @@ The stock AY chip plus a second one, so six voices. Sound and beeper come over H
 20 PAUSE 100
 ```
 
-The second chip was never tried on a board. Demo: `chips.tap`.
+Demo: `chips.tap`.
 
 ## 5. Graphics hardware
 
@@ -735,7 +738,7 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 ### 7.6 Cartridges
 
-`.DCK` files in `CARTS`. Press `C`, pick one, then start CLASSIC (0); any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). Never run on a board.
+`.DCK` files in `CARTS`. Press `C`, pick one, then start CLASSIC (0); any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` passed on the owner's board (2026-12-25). `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab).
 
 ### 7.7 Storage registers (machine code)
 

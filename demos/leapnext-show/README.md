@@ -66,7 +66,7 @@ board is not known.
 
 ## Change it
 
-`leapshow.bas` is the readable source. Edit it, then:
+`show-src.bas` is the readable source. Edit it, then:
 
     node demos/leapnext-show/build.mjs     # checks line lengths and tune lengths, writes LEAPSHOW.BAS
     node demos/leapnext-show/verify.mjs    # loads it with the keys above in the lab, saves pictures to shots/
