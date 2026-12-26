@@ -2033,6 +2033,7 @@ MENU:   ld sp,$8000
         ld (frames),hl
 .loop:  call WAITF
         call RETRYQ
+        call PCQ
         ld a,(cdon)
         or a
         jr z,.keys
@@ -2151,6 +2152,72 @@ MENU:   ld sp,$8000
         ld (armed),a
         call DRAWALL
         jp .loop
+
+; Files from the PC (fpga/SEND.md): tools/fpga-send.mjs sends its program while the menu is up: 'T','S', its length (2), the bytes, the CRC-32 of length and bytes (4; hardware's residue). It goes to $8000 and is
+; called; its return is a menu without a countdown over a fresh look at the card. Ports $D1 (byte), $D3 (status; $FF: no such block), $D5 (CRC), answered only here in boot mode.
+PCQ:    in a,($D3)
+        and $F9
+        dec a
+        ret nz
+        call PCB
+        ret c
+        cp 'T'
+        jr nz,PCQ               ; anything else (an earlier try's rest) is eaten now
+        call PCB
+        ret c
+        cp 'S'
+        ret nz
+        ld a,1
+        out ($D3),a             ; CRC from 0
+        call PCB
+        ret c
+        ld e,a
+        call PCB
+        ret c
+        ld d,a
+        ld hl,$8000
+.d:     call PCB
+        ret c
+        ld (hl),a
+        inc hl
+        dec de
+        ld a,d
+        or e
+        jr nz,.d
+        ld c,4
+.t:     call PCB
+        ret c
+        dec c
+        jr nz,.t
+        ld hl,CRCOK
+        ld c,4
+.c:     in a,($D5)
+        cp (hl)
+        ret nz
+        inc hl
+        dec c
+        jr nz,.c
+        call $8000
+        ld a,1
+        ld (masked),a
+        ld sp,$8000
+        jp SCAN
+; the next byte into A; CF set if none came in 10 frames
+PCB:    ld a,(frames)
+        ld b,a
+.w:     in a,($D3)
+        rra
+        jr c,.got
+        ld a,(frames)
+        sub b
+        cp 10
+        jr c,.w
+        scf
+        ret
+.got:   in a,($D1)
+        or a
+        ret
+CRCOK:  db $1C,$DF,$44,$21
 
 STARTDEF:
         ld a,(defidx)

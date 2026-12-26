@@ -744,9 +744,22 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 Keep reading status while a command runs: the work is done only then.
 
+### 7.8 Files from the PC (no card moving)
+
+With the board on its menu (hold S1 for 2 s) and the USB cable plugged in:
+
+```
+node tools/fpga-send.mjs game.tap rom.dck              # .tap to TAPES, .dck to CARTS, others to FILES
+node tools/fpga-send.mjs HOME.ROM --to ROMS/MYSET      # any folder, made if missing
+node tools/fpga-send.mjs long-name.tap --as LONG.TAP   # names on the card are 8.3
+node tools/fpga-send.mjs --list TAPES                  # what is on the card
+```
+
+Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Computed and simulated speed, not measured on a board: about 5.5 s for 100 KB (11.5 s if the link does not carry 460800 baud). Not tried on a board. How it works: `fpga/SEND.md`.
+
 ## 8. Developer tools (debug build only)
 
-The release build takes no orders over USB. For a closer look, build and load a debug build (it also has more on screen for the developers):
+The release build takes no orders over USB (its menu only takes files, 7.8). For a closer look, build and load a debug build (it also has more on screen for the developers):
 
 ```
 node fpga/build/build.mjs ts
