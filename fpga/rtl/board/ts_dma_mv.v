@@ -1,6 +1,7 @@
 // Ours (F9 part 4b), MIT. The DMA's movers (F9_BRIEF.md 2.3, F-83, F9_MOVERS_PLAN.md changed by the builder, see fpga/figures/f9-memory-dma.md): copies one piece (up to 4,096 bytes) byte by byte at the machine clock.
 // clk_mach only. It replaces the plan's "source word cache, 4:1 byte-lane shifter and display FIFO" by a byte-serial datapath that is cheaper and keeps the same times:
 //   - SOURCE: SDRAM (place 0 $8000-$FFFF = bank 0 offset addr - $8000, place 1 = bank 3): word reads in the CPU's phase-0 slot (d_rd), the word held in `cw`, one byte lane a clock; the next word is read ahead into `nw`.
+//     Video memory (place 2, R3b) is SDRAM too: bank 1, byte $100000 + address. A go that touches it first waits until the drawing engine is free (vw: the movers start, then stand still; the hold waits for them).
 //     Display RAM (place 0 $4000-$7FFF): a byte through port A (dp_use, one clock for the address, the byte in dp_q the next clock). A fill: the byte desc[1].
 //   - TARGET: SDRAM: the bytes go into the lanes of `ow` (any order, up or down), the word moves to `wq` when complete (or at the piece's last byte) and is written in the CPU's phase-6 slot (d_wr, a mask of the lanes written).
 //     Display RAM: the byte is written through port A at exactly t0 + D + 4k (t0 = the go's tick, k = the go index of the byte, D = 24, F-84): `due` counts the clocks to the next display byte (+4 for every byte moved, -1 a clock).
@@ -12,6 +13,7 @@ module ts_dma_mv (
   input go_t,                                             // one tick: phase 0 of R2 of a go (the time origin t0)
   input cap_t, input cap_s, input [24:0] sum,             // the front's adder: target + length valid while cap_t, source + length while cap_s
   input start, input newt, input [12:0] n, input abort,   // start: one tick, the piece of n bytes (1..4096); newt: a new transfer (the counters are loaded from the descriptor)
+  input eng_busy,                                         // R3b: the drawing engine is busy
   input sc_on,                                            // connected stage (SC8, as amended by F-212): an SCLD 2 mode is on. Only for the late flag: with the stock picture off (every mode that hides it takes the display's own path), a late byte for a display-RAM target in fast mode is not an error
   input fast, input fast8, input d_busy, output [1:0] d_mode,         // fast8 (W3): the go ran at 8x.  F10 (F-98): the CPU runs above 1x at the go (jobs on any tick, display bytes at t0 + 8 + 4k); d_busy: the port holds a DMA job; d_mode: to the port (fast, smp piece)
   input [7:0] sp, input [7:0] tp, input [20:0] source, input [20:0] target, input [7:0] fv,
@@ -38,12 +40,19 @@ module ts_dma_mv (
   assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};
   wire jfree = sf && jw == 2'd0 && !d_busy;
   reg [31:0] cw, nw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
-  wire fill = sp == 8'd4, s0 = sp == 8'd0, s1 = sp == 8'd1, t1 = tp == 8'd1;
+  wire fill = sp == 8'd4, s0 = sp == 8'd0, s1 = sp == 8'd1, t1 = tp == 8'd1, s2 = sp == 8'd2, t2 = tp == 8'd2;
+  wire s_sd = s0 || s1 || s2;                             // the source is SDRAM (display RAM aside)
+`ifdef PLANT_DMAFREE
+  wire vid_wait = 1'b0;                                   // planted fault (bench only): a video go does not wait for the engine
+`else
+  wire vid_wait = (s2 || t2) && eng_busy;
+`endif
+  reg vw = 1'b0;                                          // waiting for the engine
   wire [31:0] ow = {l3, l2, l1, l0};
   assign busy = st != S_IDLE;
   wire run = st == S_RUN;
   // ---- the direction and the start (at S_L of the front, clock 5 of a new transfer)
-  wire same = sp == tp && !fill && sp[7:1] == 7'd0;
+  wire same = sp == tp && !fill && s_sd;
   wire down_c = same && target > source && target < ssum;
   // ---- this byte: where from, where to
   wire s_is_d = s0 && !sa[15];                            // the next source byte is display RAM
@@ -57,9 +66,9 @@ module ts_dma_mv (
   // piece's last byte when it goes to the display RAM: it lands at its own fixed time (late says if not), one tick after the hold, before a CPU read can take it (fpga-wait: f10-wgo).
   // W3 (8x): the hold ends two ticks after JS's grid at the nearest, and the CPU reads the display RAM one tick after that, so the last display byte may not be left to land later: it counts until the tick that writes it (cs)
 `ifdef PLANT_8X_LASTBYTE
-  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && !tdisp));      // planted fault (bench only): at 8x the last display byte is not waited for either
+  assign left = busy && (vw || owf || wqf || nb[12:1] != 12'd0 || (nb[0] && !tdisp));      // planted fault (bench only): at 8x the last display byte is not waited for either
 `else
-  assign left = busy && (owf || wqf || nb[12:1] != 12'd0 || (nb[0] && (!tdisp || (sf8 && !cs))));
+  assign left = busy && (vw || owf || wqf || nb[12:1] != 12'd0 || (nb[0] && (!tdisp || (sf8 && !cs))));
 `endif
   wire [7:0] sb = fill ? fv : dv ? dp_q : cb;
   wire sd_src = !fill && !dv;                             // this byte comes from `cw` (SDRAM)
@@ -80,11 +89,11 @@ module ts_dma_mv (
   wire down_i = !newt && down;
   wire [20:0] sa_i = newt ? source : sa;
   wire [18:0] ra_i = (s0 && !sa_i[15] && !down_i) ? 19'h2000 : sa_i[20:2];
-  wire first_rd = tick && start && st == S_IDLE && sf && !(newt && down_c) && !fill && sp[7:1] == 7'd0 && n != 13'd0 && !abort;
+  wire first_rd = tick && start && st == S_IDLE && sf && !(newt && down_c) && !fill && s_sd && n != 13'd0 && !abort && !vid_wait;
   wire arr_s = sf && aok_v && (d_ok != aok);                    // above 1x a word arrives as a toggle of d_ok (the port, F-98); up to two reads are in flight
   wire [3:0] bA = (nrd == 2'd1) ? (down ? {2'b00, sa[1:0]} + 4'd1 : 4'd4 - {2'b00, sa[1:0]}) : 4'd4;   // above 1x: the bytes the word in flight carries (the first word is partial)
   wire more2 = nb > {9'd0, bA};                                                                   // a second word is needed past the one in flight
-  wire rd_c = run && !fill && sp[7:1] == 7'd0 && (sf ? (oc == 2'd0 ? more_w : (oc == 2'd1 && !cwv && !nwf && more2)) : (!rinfl && more_w)) && !nwf && !pace_skip;
+  wire rd_c = run && !vw && !fill && s_sd && (sf ? (oc == 2'd0 ? more_w : (oc == 2'd1 && !cwv && !nwf && more2)) : (!rinfl && more_w)) && !nwf && !pace_skip;
   wire wr_ready = (wqf || owf) && !rinfl;                   // above 1x: a word to write (a write goes first: one job at a time, never a read and a write in one tick)
   wire rd_now = tick && (sf ? (jfree && !wr_ready) : ph == 3'd0) && rd_c;
   assign d_rd = rd_now || first_rd;
@@ -92,8 +101,9 @@ module ts_dma_mv (
   wire wsrc_ow = sf && !wqf;                              // above 1x a word that is complete goes to the port straight from `ow`, not through `wq`
   assign d_wr = wr_now;
   wire [18:0] wa_sel = wsrc_ow ? wad : wqad, ra_sel = first_rd ? ra_i : ra;
-  assign d_bank = wr_now ? (t1 ? 2'd3 : 2'd0) : (s1 ? 2'd3 : 2'd0);
-  assign d_addr = wr_now ? (t1 ? {wa_sel, 2'b00} : {6'd0, wa_sel[12:0], 2'b00}) : (s1 ? {ra_sel, 2'b00} : {6'd0, ra_sel[12:0], 2'b00});
+  assign d_bank = wr_now ? (t1 ? 2'd3 : t2 ? 2'd1 : 2'd0) : (s1 ? 2'd3 : s2 ? 2'd1 : 2'd0);
+  assign d_addr = wr_now ? (t1 ? {wa_sel, 2'b00} : t2 ? {2'b10, wa_sel[16:0], 2'b00} : {6'd0, wa_sel[12:0], 2'b00})
+    : (s1 ? {ra_sel, 2'b00} : s2 ? {2'b10, ra_sel[16:0], 2'b00} : {6'd0, ra_sel[12:0], 2'b00});
   assign d_wword = wsrc_ow ? ow : wq; assign d_wmask = wsrc_ow ? om : wm;
   // ---- port A of the display RAM
   wire dwrite = cs && tdisp;
@@ -105,7 +115,7 @@ module ts_dma_mv (
   wire last_b = nb == 13'd1;
   always @(posedge clk) if (clr) begin
     st <= S_IDLE; down <= 1'b0; dpre <= 1'b0; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; wm <= 4'd0; nb <= 13'd0; due <= 15'd0; late <= 1'b0; bad <= 1'b0; nrd <= 2'd0;
-    sf <= 1'b0; sf8 <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0;
+    sf <= 1'b0; sf8 <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0; vw <= 1'b0;
     sa <= 21'd0; ta <= 21'd0; ssum <= 21'd0; tsum <= 21'd0; ra <= 19'd0; wad <= 19'd0; wqad <= 19'd0; cw <= 32'd0; nw <= 32'd0; wq <= 32'd0; l0 <= 8'd0; l1 <= 8'd0; l2 <= 8'd0; l3 <= 8'd0;
   end else if (tick) begin
     // the time origin and the clock count to the next display byte
@@ -119,11 +129,14 @@ module ts_dma_mv (
     else if (due != 15'd0) due <= due - 15'd1;
     if (cap_t) tsum <= sum[20:0];
     if (cap_s) ssum <= sum[20:0];
-    if (abort) begin st <= S_IDLE; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nb <= 13'd0; oc <= 2'd0; end
+    if (abort) begin st <= S_IDLE; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nb <= 13'd0; oc <= 2'd0; vw <= 1'b0; end
+    // a video go waits for the engine; when it is free the display bytes are due from now, as from a go
+    else if (vw) begin if (!vid_wait) begin vw <= 1'b0; due <= sf ? D_FAST : D_LOAD; end end
     else case (st)
       S_IDLE: if (start) begin
         nb <= n; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; nrd <= 2'd0; smp <= n < 13'd16; st <= (sf && !(newt && down_c)) ? S_INIT : S_PRE;
         dpre <= newt && down_c;
+        vw <= vid_wait;
         aok_v <= 1'b0; oc <= first_rd ? 2'd1 : 2'd0;
         if (first_rd) begin rinfl <= 1'b1; rseen0 <= 1'b0; ra <= ra_i + (down_i ? 19'h7FFFF : 19'd1); jw <= 2'd1; nrd <= 2'd1; pre_rd <= 1'b1; end
 `ifdef PLANT_DMA_NODOWN

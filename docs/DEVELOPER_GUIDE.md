@@ -715,7 +715,7 @@ The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` 
 | `EXROM.ROM` | 8,192 bytes (left out: the stock one) |
 | `BANKS.BIN` | command banks: whole 8K banks, 1-228 (optional). Only sets with banks get `c:` |
 | `NAME.TXT` | the menu name |
-| `NEEDS.TXT` | words: `MEMORY 512K COMMANDS STORAGE DMA SPEED AY2 KEYS2` are accepted. `SCLD2`, `NETWORK`, `PI` are refused, even where the hardware is there (a board with an older build also refuses `AY2` and `KEYS2`) |
+| `NEEDS.TXT` | words: `MEMORY 512K COMMANDS STORAGE DMA SPEED AY2 KEYS2 SCLD2` are accepted. `NETWORK`, `PI` are refused (a board with an older build also refuses `AY2`, `KEYS2` and `SCLD2`) |
 | `SPEED.TXT` | `1`, `2`, `4` or `8` |
 
 ### 7.5 Tapes from the card
@@ -767,8 +767,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Picture modes 5 and 6: built in the source and tested in simulation only, not yet in the published download.
-- DMA or `MEMCOPY` to video memory (banks 256-319).
+- Picture modes 5 and 6, and DMA or `MEMCOPY` to video memory (banks 256-319): built in the source and tested in simulation only, not yet in the published download and never tried on a board.
 - The network (`w:`, `n:`).
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.

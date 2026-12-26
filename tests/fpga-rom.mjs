@@ -939,7 +939,7 @@ if (part === 'card') {
     const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
     const { readBas, basicTape } = await import('../demos/basic-tape.mjs');
     const want = { 'CARTS/TEST.DCK': readFileSync(ROOT + 'demos/cart-test.dck'), 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'CLASSIC + * COMMANDS\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'LEAP V2 (MIT)\n',
-      'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K DMA SPEED STORAGE\n' };
+      'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LEAPNEXT\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K SCLD2 DMA SPEED STORAGE\n' };
     const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
     const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
     if (extra.length || missing.length) fail('1: files: extra ' + extra.join(',') + ' missing ' + missing.join(','));
@@ -976,7 +976,10 @@ if (part === 'card') {
   // 2b. the storage program from the card (fpga/STORAGE_BRIEF.md 7): a set with command banks gets ROMS/STORAGE.BIN to bank 2 pages 252-255 and bit 4 of $C7; a set without banks, a missing
   // or a damaged file: not loaded, and the set starts all the same
   { const { writeFileSync: wf } = await import('node:fs'); const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
-    const start = (image, key) => runBoot({ card: { image, ncr: 8 }, fit1: 0xD1, fit2: 2, keys: [[10, 14, [key]]], maxT: 60e6 });
+    // the board's parts byte, read from ts_top.v (FIT0_V), with the DMA and the SCLD 2 the release build has
+    const top = readFileSync(new URL('../fpga/boards/tangnano20k/ts_top.v', import.meta.url), 'utf8'), m = /FIT0_V = 8'h([0-9A-F]{2}) \| \{3'b0, DMA_ON, 2'b0, SCLD2\[0\], MEM_ON\}/.exec(top);
+    if (!m) fail('2b: FIT0_V of ts_top.v is not the form this test reads'); const fitByte = parseInt(m?.[1] ?? '0', 16) | 0x13;
+    const start = (image, key) => runBoot({ card: { image, ncr: 8 }, fit1: fitByte, fit2: 2, keys: [[10, 14, [key]]], maxT: 60e6 });
     const at = 0x1F8000, inPlace = (r) => store.every((v, i) => r.bank2[at + i] === v);
     const started = (r, tag, stor, banks) => { if (!r.ok || !r.handover) return fail('2b ' + tag + ': no hand-over: ' + (r.fail ?? []).join('; ')); if (r.stor !== stor) fail('2b ' + tag + ': storage loaded is ' + r.stor + ', ' + stor + ' wanted'); if (r.banks !== banks) fail('2b ' + tag + ': banks ' + r.banks); };
     { const r = start(img, '1'); started(r, 'Classic', true, 5);
@@ -984,7 +987,7 @@ if (part === 'card') {
         const b = rd('commands.bin'); if (r.counter.len !== b.length || b.some((v, i) => r.bank2[0x10000 + i] !== v)) fail('2b: the banks or their counter are wrong (' + r.counter.len + ' counted)');
         console.log('2b: Classic + * commands: STORAGE.BIN (' + store.length + ' bytes) in bank 2 at $1F8000, $C7 bit 4 set; hand-over at ' + r.handover.T + ' T-states, ' + (r.handover.T - r.menuT0 - 14 * FRAME) + ' from the key\'s release'); } }
     { const r = start(img, '3'); started(r, 'Leap V2 (no banks)', false, 0); }
-    { const r = start(img, '2'); started(r, 'LeapNext', true, 7); if (r.handover) console.log('2b: LeapNext (key 2) starts from the menu with the board\'s parts byte $D1: 7 banks, storage loaded'); }
+    { const r = start(img, '2'); started(r, 'LeapNext', true, 7); if (r.handover) console.log('2b: LeapNext (key 2) starts from the menu with the board\'s parts byte $' + fitByte.toString(16).toUpperCase() + ': 7 banks, storage loaded'); }
     const file = dir + '/ROMS/STORAGE.BIN', good = readFileSync(file);
     const bad = { 'one byte changed': (b) => { b[b.length - 1] ^= 1; return b; }, 'another version': (b) => { b[4] = 2; return b; }, 'cut short': (b) => b.subarray(0, b.length - 1), 'not ours': (b) => { b[0] = 0x58; return b; },
       'header only': (b) => b.subarray(0, 16), 'empty': () => Buffer.alloc(0), missing: null };

@@ -383,6 +383,34 @@ function lateProgram(mode = 4) {
   L.wait();
   return L.t;
 }
+// R3b: the DMA to and from video memory (place 2). Mode 0 or 4/6, $08 = setting. With the engine (modes 4, 6) a box over the whole picture is started before the goes marked e: the go must wait for it. The last target
+// byte of a copy into stock RAM is read by the instruction after the go.
+function dmaVideoProgram({ mode, setting = 0 }) {
+  const L = list(), stock = 0, added = 1, video = 2, fill = 4;
+  L.w(0x08, setting);
+  if (mode) { L.w(VID.mode, mode); L.delay(60); }
+  const set = (sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); };
+  const go = (sp, src, tp, tgt, len) => { set(sp, src, tp, tgt, len); for (let n = 0; n < Math.max(1, Math.ceil(len / 4096)); n++) L.w(0xF1, 1); L.r(0xF1); };
+  const engine = (k) => { if (mode) { L.wait(); box(L, 0, 0, 512, 192, k & 1); } };
+  go(fill, 0x5A, video, 100000, 6000);
+  go(stock, DMA_SRC, video, 3, DMA_LEN);                                    // an odd start
+  // the box draws its rows from the top, so the goes use its last rows, and the descriptor is set before the box is started
+  const low = mode === 4 ? 256 * 188 : 512 * 188;
+  const goe = (k, sp, src, tp, tgt, len) => { set(sp, src, tp, tgt, len); engine(k); L.w(0xF1, 1); L.r(0xF1); };
+  goe(0, video, low, stock, DMA_DST, DMA_LEN);                              // reads what the box draws: waits for it
+  goe(1, stock, DMA_SRC, video, low + 1, DMA_LEN);                          // writes where the box draws: waits for it
+  goe(0, video, low, added, 9000, 3000);
+  go(video, 0, video, 200000, 9000); go(video, 200000, video, 200100, 8000);  // overlapping upwards: from the top down
+  go(video, 200100, video, 200000, 5000);
+  go(added, 9000, video, 524288 - 3000, 3000);                              // to the last byte of video memory
+  go(video, 524288 - 3000, stock, DMA_DST + DMA_LEN, DMA_LEN);
+  go(stock, DMA_SRC + 5, video, 300001, 1);
+  set(video, low, stock, DMA_DST + 2 * DMA_LEN, DMA_LEN); engine(1); L.goRead(DMA_DST + 3 * DMA_LEN - 1);
+  go(video, 524288 - 16, stock, DMA_DST, 17);                               // past the end: error 2
+  go(stock, DMA_SRC, video, 524288, 1);                                     // starts beyond video memory: error 1
+  L.wait();
+  return L.t;
+}
 // speed (F-155): the same commands (boxes, a copy, letters, the two asks), one at a time, the CPU polling $52; $08 = setting (2 = 4x, 1 = 2x, 0 = 1x); mode 1 or 0
 function speedProgram({ mode, setting }) {
   const L = list();
@@ -719,6 +747,7 @@ export const SC4_PROGRAMS = {
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
+  'dmav-4': () => dmaVideoProgram({ mode: 4 }), 'dmav-0': () => dmaVideoProgram({ mode: 0 }), 'dmav-6': () => dmaVideoProgram({ mode: 6 }), 'dmav-8': () => dmaVideoProgram({ mode: 6, setting: 3 }),
   'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': () => lateProgram(4), 'late-2': () => lateProgram(2),
   'speed-1': () => speedProgram({ mode: 1, setting: 0 }), 'speed-2': () => speedProgram({ mode: 0, setting: 1 }), 'speed-4': () => speedProgram({ mode: 0, setting: 2 }), 'speed-m1': () => speedProgram({ mode: 1, setting: 2 }),
 };
@@ -771,7 +800,7 @@ export function scld2Machine(version = 3) {                  // 3: what the FPGA
     const doors = createDoors({ mapper, startup: () => { ports.reset(); sk.startup(); } });
     sk.doors(doors);
     const commands = createCommandHardware({ mapper, doors });
-    const dma = createDmaPart({ scld, mapper, video: null });
+    const dma = createDmaPart({ scld, mapper, video: v });
     ports = createHardwarePorts([mapper, v, commands, sk.second, dma, sk.keys].filter(Boolean));
     added = { memory: mapper, video: v, commands, doors, ports, dma };
     extra.push(mapper, commands, ports, doors);

@@ -1,7 +1,7 @@
 # DMA, the block copier
 
 **Invented hardware** (a TS2068 has none), built in the simulator as step M (`STEP_M_PLAN.md` is the plan and says why).
-**Not tried on a Pi 400.** Nothing here has been synthesised or run on an FPGA board.
+**Not tried on a Pi 400.** In the FPGA (`fpga/rtl/board/ts_dma.v`, `ts_dma_mv.v`) places 0, 1 and 2 and fill are built; place 2 is built and bench-tested, not yet on the board.
 
 It copies by **place and address**, not by what the processor sees: the 2068's own RAM, added memory or video memory,
 or it fills one of them with a value. Paging and write protection change nothing. **The processor stops while it
