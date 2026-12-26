@@ -6,6 +6,15 @@ SCLD 2 video chip, watch the memory map, run sixteen demos, and time one program
 from an SD card (the card image, release 1, has been booted on a Pi 400 and updated from the lab to releases 2 and 3; is on the project's Releases page: `docs/PI_QUICKSTART.md`).
 The front page, with pictures of the demos, is <https://nchiker.github.io/2068-Hardware-IDE/>; the lab itself is at `/lab/` there.
 
+## On an FPGA board
+
+The machine also runs on a Tang Nano 20K board with an SD card and a Raspberry Pi Pico for a USB keyboard.
+
+- **Downloads and setup steps:** <https://nchiker.github.io/2068-Hardware-IDE/fpga/>
+- **Features in detail, what has been tried on a board and what has not:** [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
+- **Sources:** `fpga/`. LeapNext, its BASIC, is at <https://github.com/nchiker/LeapNext>.
+- **Demos for the board:** [AFTERGLOW](demos/wow/README.md) and [LEAPSHOW](demos/leapnext-show/README.md).
+
 ## Run it
 ```
 node tools/serve.mjs --open
