@@ -302,6 +302,8 @@ const TESTS = {
   // S1: the card write check on the JS card model with every fault of 13.3, and the PC tool.
   'fpga-store-steps': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-store-write': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  'fpga-send': test(['fpga/send', 'fpga/build/send.mjs', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),     // files from the PC (fpga/SEND.md): the tool against the boot and send programs
+  'fpga-send-rtl': test(['fpga/rtl/board/ts_send.v', 'fpga/sim/boot/send_bench.cpp', 'fpga/sim/board/build.mjs']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
   'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
