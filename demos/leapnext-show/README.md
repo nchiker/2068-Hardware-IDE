@@ -1,7 +1,7 @@
 # LEAPSHOW
 
 A showcase written in LeapNext BASIC for the TS2068 FPGA machine: nine parts, each one `PROC`, each with a caption
-naming the statements it uses. Original code, art and music; two photographs (NASA, and Gregory F. Maxwell's of a TS2068). 689 lines, 20K. No machine code.
+naming the statements it uses. Original code, art and music; two photographs (NASA, and one of a TS2068 from timexsinclair.com). 689 lines, 20K. No machine code.
 **Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download's
 build of 2026-12-25 does not have them; on the board this version has not been tried.
 
@@ -69,14 +69,14 @@ board is not known.
 
 ## The photograph of the TS2068
 
-A Timex Sinclair 2068, photographed by **Gregory F. Maxwell**, from Wikimedia Commons:
-https://commons.wikimedia.org/wiki/File:Timex_sinclair_2068_(2).jpg (SHA-256 of the file used
-`b1b4d23f67977702941a7d9c2acb8586a354afa3bd46b2838b1b9c4572729029`, fetched 2026-12-26). Licence: **GNU Free Documentation
-License 1.2** (copy: `GFDL-1.2.txt` here). `TS2068.TAP` is a modified version of it (cut to 4:3, scaled to 512 x 384,
-reduced to 224 colours, dithered), made 2026-12-26 by this project, and is under the same licence. The credit is on screen.
-This licence covers the picture only; the program and the rest are not under it.
+From **timexsinclair.com**, used with the permission of its owner, **David Anderson** (as told by this project's owner,
+2026-12-26): https://www.timexsinclair.com/wp-content/uploads/images/timex/ts2068-1024x512.jpg (SHA-256
+`58073eec27e1a77ca2070df18332a33256701cd216b4073bfd1e3d460e419b16`). The permission is for this project: the picture is **not** under the project's licence and
+is not free to reuse elsewhere. `TS2068.TAP` is made from it: padded to 4:3 with its own background, scaled to 512 x 384,
+reduced to 224 colours, dithered. The credit is on screen.
 
-    node demos/leapnext-show/photo.mjs /path/to/that.jpg ts2068
+    ffmpeg -i ts2068-1024x512.jpg -vf "pad=1024:768:0:128,fillborders=top=128:bottom=128:mode=smear" padded.jpg
+    node demos/leapnext-show/photo.mjs padded.jpg ts2068
 
 ## Change it
 

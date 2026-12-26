@@ -675,7 +675,7 @@ PROC machine()
     LOAD "ts2068" PICTURE
     PAPER 241
     INK 242 : AT 1, 1 : PRINT " TIMEX SINCLAIR 2068, 1983 ";
-    INK 240 : AT 46, 1 : PRINT " Photo: Gregory Maxwell, GFDL 1.2 ";
+    INK 240 : AT 46, 1 : PRINT " Courtesy of timexsinclair.com ";
     PAPER 0
     PICTURE 1, 1
   ELSE
