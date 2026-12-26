@@ -58,7 +58,7 @@ R_RES    equ $0C            ; 4 bytes: read at $C8-$CB
 ; ---- the network (step E; fpga/NET_WIRE.md), used only by a program built with -DNET. Hardware: ts_net, not built. Its handles 0-3 are handles 4-7 of the state memory;
 ; it has a pointer and a handle select of its own, so the storage driver's are never touched.
 P_NSER   equ $E3            ; the serial line to the helper: read the next byte, write a byte
-P_NSST   equ $E5            ; read: bit 0 a byte waits, bit 1 still sending; write: forget what was received
+P_NSST   equ $E5            ; read: bit 0 a byte waits, bit 1 still sending, the rest 0 ($FF: no ts_net); write: forget what was received
 P_NCAUSE equ $E7            ; read: the causes (cleared by the read); write: bit 0 BUSY (reads of $D1-$D8 then bring a visit)
 P_NSEL   equ $E9            ; read: the program's $D4; write: the handle of P_NCOUNT and P_NSTATE
 P_NCOUNT equ $EB            ; read/write: the handle's count (128-255; 256 is N_CNT8): 256 - count bytes may be read, at the buffer's end

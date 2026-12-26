@@ -24,6 +24,7 @@ module carrier_top(input clk27, input clk_ms,
     .O_sdram_addr(O_sdram_addr), .O_sdram_ba(O_sdram_ba), .O_sdram_dqm(O_sdram_dqm), .IO_sdram_dq(IO_sdram_dq),
     .O_tmds_clk_p(O_tmds_clk_p), .O_tmds_clk_n(O_tmds_clk_n), .O_tmds_data_p(O_tmds_data_p), .O_tmds_data_n(O_tmds_data_n),
     .uart_tx(uart_tx), .key_rx_dev(key_rx_dev), .key_rx_pico(key_rx_zero), .kb_row(nc_row), .kb_col(5'h1F),
+    .net_rx(1'b1), .net_tx(),                                   // the helper board's line: not wired on the carrier build (pins 52, 53 are free there)
     .pa_en(nc_pa), .i2s_din(nc_din), .i2s_lrck(nc_lrck), .i2s_bclk(nc_bclk), .btn_s1(s1), .O_led(O_led),
     .sd_cs_n(sd_cs_n), .sd_mosi(sd_mosi), .sd_sck(sd_sck), .sd_miso(sd_miso));
 endmodule

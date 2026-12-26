@@ -1,7 +1,7 @@
-# The network through the helper board: the wire, and what ts_net must do (part E, steps E1 and E2)
+# The network through the helper board: the wire, and what ts_net does (part E, steps E1 to E3)
 
-**Built 2026-12-25, on a PC only.** No FPGA logic (`ts_net.v` is step E3), no firmware, no board, nothing on the air. Not tried on a Pi 400.
-Built: the Z80 part (`fpga/store/net.inc`, only with `-DNET`: `STORAGE.BIN` is unchanged), models of the hardware and the helper
+**E1 and E2 built 2026-12-25, E3 2026-12-26** (section 6). Nothing tried on the board, nothing on the air. Not tried on a Pi 400.
+E1 and E2: the Z80 part (`fpga/store/net.inc`, built with `-DNET`), models of the hardware and the helper
 (`fpga/sim/store/net-hw.mjs`, `net-helper.mjs`, `net-wire.mjs`) and the helper's logic in C++ (`fpga/pico/net_helper/`, no board calls).
 
 ## 1. Who does what
@@ -45,8 +45,8 @@ Serial, about 1 Mbaud, 8N1, 3.3 V. The machine asks, the helper answers; the hel
 
 Every HELLO frees all four handles.
 
-## 3. What ts_net must do (E3; modelled by `net-hw.mjs`)
-The program's side, `$D0-$DF` through `OUT ($27)` and port `$2F`. It uses state memory handles 4-7 and block RAM pointers `$440-$6FF`.
+## 3. What ts_net does (`fpga/rtl/board/ts_net.v`; modelled by `net-hw.mjs`)
+The program's side, `$D0-$DF` through `OUT ($27)` and port `$2F`. It has a state memory of its own for its four handles (not the storage handles' 4-7) and uses block RAM pointers `$440-$6FF` of the storage block.
 
 | Register | Read | Write |
 |---|---|---|
@@ -63,11 +63,12 @@ The program's side, `$D0-$DF` through `OUT ($27)` and port `$2F`. It uses state 
 
 - Any read of `$D1-$D8` while the program has set BUSY brings a visit. A chosen handle over 3: `$D5-$D7` and `$D9` read 0, `$D7` writes are ignored.
 - The first access after a reset or `NEW` is a visit, as for `$Cx` (causes `C_COLD`, `C_FRESH` on `$D1`). Reset and `NEW` clear the state, the chosen handle and the staged count.
-- A report (the error entry `$0055`, watched already) brings a visit.
+- A report brings a visit, once the network has been used: the fetch at `$0055` after the read of `$0054`, whose byte says the code (`0 OK` and `8 STOP` are not failures).
+- A visit's cause is dropped when the visit ends, so a `STORAGE.BIN` built without `NET` cannot loop on it.
 - A visit comes before the next instruction, as storage's do.
 - The storage program's ports are in `fpga/store/ports.inc` (`$E3-$F7`): the serial line, the causes, a handle select, count, state and pointer
   of its own, so the storage driver's are never touched. The frame count (`$DF`) must go on counting during a visit.
-- Estimate (E, not built): the 200-350 cells and 1 block RAM of `REMAINING_PLAN.md` part E are not re-checked against this list.
+- `net.inc` does nothing when bits 7-2 of `$E5` are not 0: a new `STORAGE.BIN` on a bitstream without `ts_net` behaves as before.
 
 ## 4. Where the board differs from the lab
 | Difference | Why |
@@ -97,8 +98,26 @@ Other known differences and gaps:
   The ROM's words write `$D4` first, so they do not see it.
 - A report before the helper has ever answered is ignored (no line can be half written then).
 
-- `ts_net.v`, the second register page, the report pulse; `STORAGE.BIN` built with `-DNET`; pretend answers in the present Pico's firmware.
 - Longest visit: one exchange is under 2 ms of line time (C); with no helper one visit waits a second (bench: 28,180,000 T at 8x). Not measured on hardware.
 - `NET/WIFI.TXT` on the card is read by nothing yet.
 - The firmware must call `public_ipv4` (and an IPv6 rule, not written) on what a name resolves to, and keep the link's rules of `NETWORK.md`
   (private addresses only, port 20680, the rate limits): none of those are in the plain C++.
+
+## 6. E3 (2026-12-26)
+**Built:** `ts_net.v` in `ts_top.v` (and the simulated board machine), pins 52 out and 53 in (`PINS.md`), `STORAGE.BIN` built with `NET`, and in the present
+Pico's firmware the helper's logic with pretend answers (`fpga/pico/net_helper/pretend.cpp`). Checks: `node tests/fpga-net-rtl.mjs` (ts_net on a serial
+bench), `tests/fpga-net-scene.mjs` (the whole board machine with the real boot ROM and T80, with the pretend helper and with nothing wired),
+`tests/net-board-check.mjs` (the owner's lines in the lab). The board check: `PICO_BRIDGE.md`.
+
+**What a machine sees without the right parts**
+| Case | What happens |
+|---|---|
+| New bitstream and `STORAGE.BIN`, no helper wired | `$D0` reads 1; the first use waits about a second, then the network is off (error 1). Nothing freezes |
+| New bitstream, old `STORAGE.BIN` | `$D0` reads 1, status stays off, no command does anything. Nothing freezes |
+| Old bitstream, new `STORAGE.BIN` | as before: no network |
+| No `STORAGE.BIN` | `$D0` reads 0 |
+
+**How it is built in the FPGA:** all of `ts_net` is inside the chip: the register side, a 16-word state memory, a 1 Mbaud sender and receiver with a
+256-byte receive FIFO in one block RAM; buffers are in the storage block RAM. Outside: two wires at 3.3 V and the helper board (today a Pico for the
+pretend answers, later a Pico W class board). Speed: a line holds 100,000 bytes a second (C); what a program gets has not been measured.
+**Unknown:** anything on real pins; the Pico doing keys and the serial line at once (on its two cores); Wi-Fi (E4).

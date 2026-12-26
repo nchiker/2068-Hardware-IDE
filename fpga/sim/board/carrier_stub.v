@@ -5,6 +5,7 @@ module ts_top(input clk27, input clk_ms,
   output [10:0] O_sdram_addr, output [1:0] O_sdram_ba, output [3:0] O_sdram_dqm, inout [31:0] IO_sdram_dq,
   output O_tmds_clk_p, output O_tmds_clk_n, output [2:0] O_tmds_data_p, output [2:0] O_tmds_data_n,
   output uart_tx, input key_rx_dev, input key_rx_pico, inout [7:0] kb_row, input [4:0] kb_col,
+  input net_rx, output net_tx,
   output pa_en, output i2s_din, output i2s_lrck, output i2s_bclk, input btn_s1, output [5:2] O_led,
   output sd_cs_n, output sd_mosi, output sd_sck, input sd_miso);
   wire [39:0] keys_n; wire [7:0] oe; wire run, rst, menu;
@@ -23,5 +24,5 @@ module ts_top(input clk27, input clk_ms,
   always @(posedge clk_ms) begin keys_d <= keys_n; if (keys_n != keys_d) $display("keys %010x", ~keys_n); end
   assign kb_row = 8'bz; assign O_led = 4'b0; assign pa_en = 1'b1; assign i2s_din = 1'b1; assign i2s_lrck = 1'b1; assign i2s_bclk = 1'b1;     // ts_top drives these: carrier_top must not pass them on
   assign {O_sdram_clk, O_sdram_cke, O_sdram_cs_n, O_sdram_cas_n, O_sdram_ras_n, O_sdram_wen_n} = 6'd0; assign O_sdram_addr = 11'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 4'd0;
-  assign {O_tmds_clk_p, O_tmds_clk_n} = 2'd0; assign O_tmds_data_p = 3'd0; assign O_tmds_data_n = 3'd0; assign uart_tx = 1'b1; assign {sd_cs_n, sd_mosi, sd_sck} = 3'b100;
+  assign {O_tmds_clk_p, O_tmds_clk_n} = 2'd0; assign O_tmds_data_p = 3'd0; assign O_tmds_data_n = 3'd0; assign uart_tx = 1'b1; assign net_tx = 1'b1; assign {sd_cs_n, sd_mosi, sd_sck} = 3'b100;
 endmodule

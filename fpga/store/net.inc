@@ -84,6 +84,9 @@ NET_FRAMES equ 30            ; no answer in half a second: asked once more, so a
 
 ; ---------------------------------------------------------------- one visit (B = the storage causes)
 NETSTEP:
+        in a,(P_NSST)        ; bits 7-2 are 0 in ts_net; a board built without it reads $FF here, and nothing of this runs
+        and $FC
+        ret nz
         ld a,(NMAGIC)
         cp $4E
         jr z,.had
@@ -942,8 +945,12 @@ OPENLINK: ld a,(ix+NR_STATE)
         jp nz,ESTATE
         ld a,(NLINKS)        ; 10 comes before "off", as in the lab
         or a
-        jr z,.nolink
-        ld a,(NON)
+        jr nz,.has
+        ld a,(NGREETED)      ; no helper has answered: "off", not "not built"
+        or a
+        jr nz,.nolink
+        jp EOFF
+.has:   ld a,(NON)
         or a
         jp z,EOFF
         call ADDRESS

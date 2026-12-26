@@ -22,8 +22,8 @@ Checked 2026-12-22 against `pins.mjs`, NextNano's pin file and the carrier's sch
 ### Side with the 5V pin
 | # | Pin | Our build today | NextNano | Carrier board | Carrier build |
 |---|---|---|---|---|---|
-| 1 | 52 | free | helper board (matrix version: Reset) | header H4 | free |
-| 2 | 53 | free | helper board (matrix version: NMI) | header H4 | free |
+| 1 | 52 | **out: network line to the Pico (GP9)** | helper board (matrix version: Reset) | header H4 | not used |
+| 2 | 53 | **in: network line from the Pico (GP8)** | helper board (matrix version: NMI) | header H4 | not used |
 | 3 | 71 | **in: USB keyboard from the Pico** | helper board | header H4 | free (the keyboard moves to 42) |
 | 4 | 72 | free | helper board | header H4 | free |
 | 5 | 3V3 | | | not connected | |

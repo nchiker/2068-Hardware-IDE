@@ -308,6 +308,9 @@ const TESTS = {
   // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
   'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
   'fpga-net-helper': test(['fpga/pico/net_helper', 'fpga/sim/store', 'core/net-part.js', 'app/link-host.js', 'app/web-host.js']),
+  'fpga-net-rtl': test(['fpga/rtl/board/ts_net.v', 'fpga/rtl/board/ts_uart_rx.v', 'fpga/sim/board', 'fpga/pico/net_helper']),
+  'fpga-net-scene': stepEnd(test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'fpga/sim/boot', 'fpga/pico/net_helper', 'fpga/boot', 'tools/fpga-card.mjs'])),
+  'net-board-check': test([...TYPED, 'app/web-host.js', 'app/link-host.js', 'app/pc-keyboard.js', 'fpga/PICO_BRIDGE.md']),
   'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
   'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),

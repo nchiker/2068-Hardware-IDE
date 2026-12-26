@@ -13,7 +13,8 @@ export const STORE_OUT = ROOT + 'out/fpga/store/';
 export const STORE_MAX = 0x8000, STORE_ENTRY = 0x0010, STORE_VERSION = 1;
 
 export const STUB_ASM = ROOT + 'fpga/store/stub.asm';
-export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE', defines = [] } = {}) {
+// STORAGE.BIN is built with NET (the network registers, fpga/store/net.inc; step E3).
+export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE', defines = name === 'STORAGE' ? ['NET'] : [] } = {}) {
   mkdirSync(STORE_OUT, { recursive: true });
   const raw = STORE_OUT + name + '.raw';
   execFileSync('sjasmplus', ['--nologo', '--msg=war', ...defines.map((d) => '-D' + d), '--raw=' + raw, '--lst=' + STORE_OUT + name + '.lst', '--sym=' + STORE_OUT + name + '.sym', '-I' + ROOT + 'fpga/store', '-I' + ROOT + 'fpga/boot', source], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });

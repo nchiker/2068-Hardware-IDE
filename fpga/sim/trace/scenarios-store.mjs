@@ -107,3 +107,37 @@ export function storeLoadSetup({ f9Machine, poke, setState, counted, assemble, Z
   setState(m, { pc: 0x8000, sp: 0x9F00, im: 1, iy: 0x5C3A });
   return m;
 }
+
+// Network E3 (tests/fpga-net-scene.mjs): the registers $D0-$D9 from a 2068 program on the whole board, through OUT ($27) and port $2F. A line to machine 2 and its
+// answer ($A000 up: $D0, status, error, error, bytes waiting, this machine's number; the answer at $A010); half a line, then a report through the stock ROM's
+// error path ($A008: the bytes of the next answer; at $A020); a web page ($A009 the error; $A040). $9F00 = 1 at the end, $9F01 counts the interrupts.
+// The JS machine has no network here: nothing is compared.
+export function netSceneSetup({ f9Machine, poke, setState, counted, assemble, Z }) {
+  const m = counted(f9Machine('classic-f9', {}));
+  const sel = (r) => [0x3E, r, 0xD3, 0x27];
+  const set = (r, v) => [...sel(r), 0x3E, v, 0xD3, 0x2F];
+  const get = (r, at) => [...sel(r), 0xDB, 0x2F, 0x32, at & 255, at >> 8];
+  const text = (s) => [...sel(0xD7), ...[...s].flatMap((c) => [0x3E, c.charCodeAt(0), 0xD3, 0x2F])];
+  let n = 0;
+  const wait = () => { const l = 'w' + (n++); return [sel(0xD1), [0x01, 0x00, 0x00], l + ':', [0xDB, 0x2F, 0xE6, 0x01], { jr: 'z', to: l + 'x' }, [0x0B, 0x78, 0xB1], { jr: 'nz', to: l }, l + 'x:']; };
+  const take = (countAt, to) => { const l = 't' + (n++); return [[0x3A, countAt & 255, countAt >> 8, 0xB7], { jr: 'z', to: l }, [0x47], sel(0xD7), [0x0E, 0x2F, 0x21, to & 255, to >> 8, 0xED, 0xB2], l + ':']; };
+  const items = [
+    [0x31, 0x00, 0xBF, 0x3E, 0x90, 0xED, 0x47], Z.im2, Z.ei,
+    get(0xD0, 0xA000), set(0xD4, 0), text('2\0'), set(0xD2, 3), ...wait(), get(0xD1, 0xA001), get(0xD3, 0xA002),
+    text('HELLO\r'), ...wait(), get(0xD3, 0xA003),
+    set(0xD2, 5), ...wait(), get(0xD5, 0xA004), get(0xD8, 0xA005), ...take(0xA004, 0xA010),
+    // the report: ERR_SP points at the address to go on at
+    [0x21], { word: 'after' }, [0xE5, 0xED, 0x73, 0x3D, 0x5C], text('AB'), [0xCF, 0x05],
+    'after:', [0x31, 0x00, 0xBF], Z.ei,
+    ...wait(), text('CD\r'), ...wait(), set(0xD2, 5), ...wait(), get(0xD5, 0xA008), ...take(0xA008, 0xA020),
+    set(0xD4, 1), text('example.com/x\0'), set(0xD2, 1), ...wait(), get(0xD3, 0xA009), [0x3E, 0x10, 0x32, 0x0A, 0xA0], ...take(0xA00A, 0xA040),
+    [0x3E, 0x01, 0x32, 0x00, 0x9F],
+    'end:', { jr: '', to: 'end' },
+  ];
+  const { bytes } = assemble(0x8000, items);
+  poke(m, 0x8000, Uint8Array.from(bytes));
+  poke(m, 0x90FF, Uint8Array.from([0x00])); poke(m, 0x9100, Uint8Array.from([0x92]));
+  poke(m, 0x9200, Uint8Array.from([0xF5, 0x3A, 0x01, 0x9F, 0x3C, 0x32, 0x01, 0x9F, 0xF1, 0xFB, 0xED, 0x4D]));
+  setState(m, { pc: 0x8000, sp: 0xBF00, im: 1, iy: 0x5C3A });
+  return m;
+}
