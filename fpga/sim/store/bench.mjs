@@ -4,6 +4,7 @@
 // s.io is the 2068 program's side (section 4): read(r) and write(r, v) of $C0-$CF, with the visits the hardware would make after them.
 "use strict";
 import { createZ80 } from '../../../core/z80.js';
+import { createNetHw, FRAME_T } from './net-hw.mjs';
 
 export const CAUSE = { cmd: 1, used: 2, look: 8, bad: 16, reg: 32, cold: 64, fresh: 128 };
 export const STATE = { open: 1, write: 2, last: 4, err: 8, fill: 16, cnt8: 32, xorClr: 128 };
@@ -14,7 +15,8 @@ export function crc16Byte(crc, v) { let c = crc ^ (v << 8); for (let i = 0; i < 
 
 // card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 8x, where visits run (32 machine clocks, a T-state a
 // clock). A read or write of $C1 while a transfer runs waits for its end, as the hardware holds the CPU (ts_spi hold).
-export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = {}) {
+// helper: what answers the network's serial line (net-helper.mjs); with it s.net is the network's hardware and s.netio its registers $D0-$DF (net-hw.mjs).
+export function createStoreBench({ prog, card = null, spiT = 32, helper = null, byteT, maxT = helper ? 2e8 : 1e6 } = {}) {
   const hidden = new Uint8Array(0x10000);
   hidden.set(prog, 0);
   const s = {
@@ -22,6 +24,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     handles: Array.from({ length: 8 }, () => ({ count: 0, state: 0, xor: 0 })), byte: 0,
     T: 0, spiBusyUntil: 0, spiCtl: 0, crc: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
   };
+  if (helper) s.net = createNetHw({ buf: s.buf, helper, now: () => s.T, byteT });
   const windowPages = new Map();
   const win = () => { let w = windowPages.get(s.window); if (!w) { w = new Uint8Array(0x2000); windowPages.set(s.window, w); } return w; };
   const spiStart = (b) => { s.rx = card ? card.exchange(b) : 0xFF; s.spiBusyUntil = s.T + spiT * ((s.spiCtl & 2) ? 1 : 18) / ((s.spiCtl & 4) ? 2 : 1); };
@@ -37,6 +40,8 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     ack() { throw new Error('an interrupt in a visit'); },
     in(port) {
       s.T += 4; const lo = port & 255, h = s.handles[s.handle];
+      const n = s.net?.in(lo);
+      if (n !== undefined) return n;
       switch (lo) {
         case P.spiData: { if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil; const v = s.rx; if (s.spiCtl & 8) spiStart(0xFF); return v; }
         case P.spiCtl: return (s.T < s.spiBusyUntil ? 0x80 : 0) | (s.spiCtl & 0x0F);
@@ -45,13 +50,14 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
         case P.count: return h.count & 255;
         case P.state: return (h.state & 0x1F) | ((h.count >> 8) ? STATE.cnt8 : 0);
         case P.buf: { const v = s.buf[s.ptr]; s.ptr = (s.ptr + 1) & 0x7FF; return v; }
-        case P.frame: return s.frames & 255;
+        case P.frame: return (s.frames + (s.net ? Math.floor(s.T / FRAME_T) : 0)) & 255;     // with the network, frames pass during a visit too
         case P.sel: return s.sel;
         default: throw new Error('IN from port ' + port.toString(16) + ' in a visit');
       }
     },
     out(port, v) {
       s.T += 4; const lo = port & 255, h = s.handles[s.handle];
+      if (s.net?.out(lo, v)) return;
       switch (lo) {
         case P.spiData:
           if (s.T < s.spiBusyUntil) s.T = s.spiBusyUntil;
@@ -137,5 +143,23 @@ export function createStoreBench({ prog, card = null, spiT = 32, maxT = 1e6 } = 
     },
     tick() { s.frames++; },                       // a frame passes: the count moves, no visit
   };
+  // ---- the same for $D0-$DF (r = 0..15). The first access after a reset or NEW is a visit, as for $Cx.
+  if (s.net) {
+    const visit = (causes) => {
+      let storage = 0;
+      if (cold) { storage = CAUSE.cold; cold = false; }
+      else if (s.fresh) storage = CAUSE.fresh;
+      s.fresh = false;
+      s.net.cause |= causes;
+      if (causes || storage) s.visit(regs2068, storage);
+    };
+    s.netio = {
+      read(r) { const { v, causes } = s.net.read(r); visit(causes); return v; },
+      write(r, v) { visit(s.net.write(r, v)); },
+      report() { visit(64); },
+      reset() { s.net.reset(); cold = true; },           // the button
+      renew() { s.net.reset(); s.fresh = true; },        // NEW
+    };
+  }
   return s;
 }

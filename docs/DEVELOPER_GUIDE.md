@@ -19,6 +19,8 @@ It starts several ROMs from a menu:
 
 ## 2. Get running
 
+**Show it off first:** the card download has two demos, AFTERGLOW and LEAPSHOW. Their keys are in 5.7.
+
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
@@ -109,9 +111,9 @@ The menu appears at power-up and counts down 6 seconds to the default set (CLASS
 | 0-9 | start that ROM |
 | Up, Down (or CAPS SHIFT + 7, 6), then ENTER | choose and start |
 | `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
-| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9, SPACE for more, `N` takes it out, 0 back |
+| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
-The line at the bottom shows the tape or cartridge that is in. After visiting a list page there is no countdown.
+The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
 
 | S1 button | Does |
 |---|---|
@@ -155,14 +157,17 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 
 | Tried on a board | Never tried on a board |
 |---|---|
-| menu, Classic, Leap V2 from the card, USB keyboard, S1 | second sound chip (`PLAY`, `SOUND 2`, `*sound`) |
+| menu, Classic, Leap V2 from the card, USB keyboard, S1 | tapes picked from the card menu |
 | speeds 1x, 2x, 4x, 8x with LeapNext (debug build) | the new keys (`@key`, `*keys`, `KEY()`) |
-| modes 1-4, palette, two pictures, camera, FLASH | cartridges |
-| sprites demo, windows (at 4x, not 8x) | tapes picked from the card menu |
-| FILL, CIRCLE, boxes, FONT from LeapNext | faster scrolling while a window is open |
-| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | the Classic+* `c:` words |
-| LeapNext files: save, list, load, delete | stock ROM loaded from the card in the release build; several files open for writing |
-| | a matrix keyboard, the speaker amplifier |
+| modes 1-4, palette, two pictures, camera, FLASH | faster scrolling while a window is open |
+| sprites demo, windows (at 4x, not 8x); both showpiece demos | the Classic+* `c:` words other than `LOAD` |
+| FILL, CIRCLE, boxes, FONT from LeapNext | several files open for writing |
+| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | a matrix keyboard, the speaker amplifier |
+| the second sound chip (music in both demos) | |
+| cartridges (`TEST.DCK`) | |
+| `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
+| the stock ROM loaded from the card | |
+| LeapNext files: save, list, load, delete | |
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -267,7 +272,7 @@ The stock AY chip plus a second one, so six voices. Sound and beeper come over H
 20 PAUSE 100
 ```
 
-The second chip was never tried on a board. Demo: `chips.tap`.
+Demo: `chips.tap`.
 
 ## 5. Graphics hardware
 
@@ -291,7 +296,7 @@ Everything here is the SCLD 2, a second video chip with its own 512K of video me
 
 **Palette.** 256 colours, each 24-bit. Write the colour number to `$42`, then red, green, blue to `$43` (the number steps on). Colours 0-15 start as the stock colours; 16 and up read as RRRGGGBB.
 
-**Video memory.** 64 banks of 8K. Put bank number `$E0-$E5` in a slot register (`$10-$17`) and that slot shows video memory, so the CPU can read and write it. `$48` picks which six banks in a row (first one 0-58) those numbers show. Video banks 0-23 are picture 0, 24-47 picture 1, 48-55 sprite shapes, 56-61 FILL's working data (overwritten by FILL), 62-63 fonts.
+**Video memory.** 64 banks of 8K. Put bank number `$E0-$E5` in a slot register (`$10-$17`) and that slot shows video memory, so the CPU can read and write it. On the board, wait for a drawing command or a clear to finish (`$52` bit 7 is 0) before writing bytes it covers: a write made while it runs can be overwritten (the simulator draws at once, so it does not show this). `$48` picks which six banks in a row (first one 0-58) those numbers show. Video banks 0-23 are picture 0, 24-47 picture 1, 48-55 sprite shapes, 56-61 FILL's working data (overwritten by FILL), 62-63 fonts.
 
 **Cell records.** Each 8 x 8 cell has an ink, a paper and flags (BRIGHT, FLASH). Registers `$5B` and `$5C` set and read them.
 
@@ -458,6 +463,13 @@ Sprites (in the lab this prints `3 3 1`; on the board the last number is 0):
 LeapNext's words are in 6.2. Its `y` counts from the top.
 
 ### 5.7 Demos
+
+Two showpieces are in the card download's `FILES` folder. Both ran on the owner's board (2026-12-25).
+
+| Demo | ROM set | Keys | Stop |
+|---|---|---|---|
+| AFTERGLOW, in assembly ([source](../demos/wow/README.md)) | CLASSIC + * COMMANDS | `J`, `"c:wow"`, ENTER | Q or Esc |
+| LEAPSHOW, in LeapNext BASIC ([source](../demos/leapnext-show/README.md)) | LEAPNEXT | `load "leapshow"`, ENTER, ENTER, `run`, ENTER | Esc, then ENTER |
 
 Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of them as `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`; copy others into `TAPES` under names of up to 8 characters. The `.asm` file beside each is a register-level example.
 
@@ -726,7 +738,7 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 ### 7.6 Cartridges
 
-`.DCK` files in `CARTS`. Press `C`, pick one, then start CLASSIC (0); any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). Never run on a board.
+`.DCK` files in `CARTS`. Press `C` and pick one: it is loaded and CLASSIC starts at once (a cartridge runs only under CLASSIC; with no `ROMS/CLASSIC` the menu stays). Opening the menu again keeps it in; 0 starts it again, `C` then `N` takes it out, and any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). A key press leaves it for BASIC; a reset or `NEW` starts it again until it is taken out. Cartridges, games among them, have run on the owner's board (2026-12-25).
 
 ### 7.7 Storage registers (machine code)
 
@@ -744,9 +756,22 @@ Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, 
 
 Keep reading status while a command runs: the work is done only then.
 
+### 7.8 Files from the PC (no card moving)
+
+With the board on its menu (hold S1 for 2 s) and the USB cable plugged in:
+
+```
+node tools/fpga-send.mjs game.tap rom.dck              # .tap to TAPES, .dck to CARTS, others to FILES
+node tools/fpga-send.mjs HOME.ROM --to ROMS/MYSET      # any folder, made if missing
+node tools/fpga-send.mjs long-name.tap --as LONG.TAP   # names on the card are 8.3
+node tools/fpga-send.mjs --list TAPES                  # what is on the card
+```
+
+Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Simulated speed, not measured on a board: about 11.5 s for 100 KB, or about 5.5 s with `--baud 460800` (untried whether the link carries it). Not tried on a board. How it works: `fpga/SEND.md`.
+
 ## 8. Developer tools (debug build only)
 
-The release build takes no orders over USB. For a closer look, build and load a debug build (it also has more on screen for the developers):
+The release build takes no orders over USB (its menu only takes files, 7.8). For a closer look, build and load a debug build (it also has more on screen for the developers):
 
 ```
 node fpga/build/build.mjs ts

@@ -1,6 +1,6 @@
 # Cartridges on the board (F-223)
 
-A `.DCK` file in the card's folder `CARTS`, picked in the board's menu (C), behaves as in the lab. N on that page takes it out. A tape and a cartridge exclude each other; another ROM set takes the cartridge out. HOME pages are not taken (the menu says NOT THIS KIND YET).
+A `.DCK` file in the card's folder `CARTS`, picked in the board's menu (C), behaves as in the lab. A cartridge runs only under Classic, so picking a file loads it and starts Classic at once; a refused file, or a card with no ROMS/CLASSIC, leaves the menu with the message. N on that page takes it out. After a visit to the menu the line under it still names the cartridge (or the tape): `CART TEST IN, 0 STARTS IT` and, under it, `C THEN N TAKES IT OUT` (a tape: `TAPE NAME IN, 0 THEN LOAD`); the name is kept in `ts_romctl` (`OUT ($C5),$61`, read at `$CB`, `$62` turns it). The test cartridge ends with a key press to BASIC (any key); a reset or NEW starts it again until it is taken out. A tape and a cartridge exclude each other; another ROM set takes the cartridge out. HOME pages are not taken (the menu says NOT THIS KIND YET).
 
 ## How it is built
 

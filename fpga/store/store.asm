@@ -70,11 +70,18 @@ WORKSTEP:
         or F_RUN
         ld (FLAGS),a
         out (P_FLAGS),a
-.r:     jp DRV_RESUME
+.r:
+    IFDEF NET
+        call NETSTEP        ; the network's registers (B still has C_COLD and C_FRESH)
+    ENDIF
+        jp DRV_RESUME
 
         include "co.inc"
         include "card-steps.inc"
         include "fat.inc"
         include "files.inc"
         include "write.inc"
+    IFDEF NET
+        include "net.inc"
+    ENDIF
 STORE_END:

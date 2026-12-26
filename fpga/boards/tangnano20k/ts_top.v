@@ -26,7 +26,7 @@
 `endif
 // RELEASE (node fpga/build/build.mjs ts --release): what the fit is judged on. Left out: the report chain (ts_readback: stats, CRC, screen dump and every counter only it reads), pin 70 and its receiver, every developer frame on
 // both pins, both 256-byte frame buffers, the image route over the serial pin. Kept: the machine, stock video, DMA, doors, the SD loader, S1, the clock check, AY, HDMI sound, the speaker, the matrix, USB keys on pin 71, the tape
-// player (its inputs held in preserved registers, or it would be pruned), the SCLD 2. Same ports; uart_tx held 1.
+// player (its inputs held in preserved registers, or it would be pruned), the SCLD 2. Same ports; uart_tx carries only ts_send (boot mode).
 `ifdef RELEASE
 `define TS_REL 1
 `else
@@ -97,7 +97,8 @@ module ts_top(input clk27, input clk_ms,
   wire dev_spd; wire [1:0] dev_spdv;            // developer frame 8C (ts_keys), read by ts_machine and ts_romctl below
   wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready, dev_menu, dev_sel, img_valid, img_first, img_ready, img_bad; wire [2:0] sel_t; wire [1:0] img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
   wire [27:0] newkeys; wire keys_quiet; wire [9:0] ay2_mix;      // the new keys and the second AY (the gateway)
-  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.quiet(keys_quiet), .newkeys(newkeys), .clk(clk_mach), .rx_dev(key_rx_dev), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+  wire snd_sel, snd_tx, snd_on, rep_tx; wire [7:0] snd_q;            // files from the PC (ts_send, fpga/SEND.md): boot mode only
+  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.quiet(keys_quiet), .newkeys(newkeys), .clk(clk_mach), .rx_dev(key_rx_dev | snd_on), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .dev_spd(dev_spd), .dev_spdv(dev_spdv), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
     .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
@@ -121,7 +122,7 @@ module ts_top(input clk27, input clk_ms,
   wire [15:0] dma_n_r; wire [23:0] dma_left_r; wire [7:0] dma_err_r;                               // F9 (2.4): the report's DMA line
   wire gw_sel, gw_ov_on, gw_ov_open, gw_pat_on, gw_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] gw_sel_o; wire [7:0] gw_q, ov_page, di_take, f4_o, g_bank, mem_q; wire mem_hit, st0, st1, mem_forget; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door;
   wire [15:0] cart_on, cart_wr; wire cart_sel; wire [3:0] cart_ix;      // the cartridge (F-223): bank 2 page 236 + {exrom, chunk}
-  assign xio_sel = rc_xsel | gw_sel | st_sel_c; assign xio_q = st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;
+  assign xio_sel = rc_xsel | gw_sel | st_sel_c | snd_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : gw_sel ? gw_q : rc_xq;
   wire [23:0] ext_fq; wire ext_fsel;
   localparam SC_TOP = 3;   // W1 (MEMORY_WAIT_DESIGN.md 3.4): the top speed code in SCLD 2 modes 1-6; 3: no cap. For finding faults, not a fallback to ship
   localparam TOP = 3;      // W3 (F-181): the board's top speed, 8x (4X-2: at 4x and 8x each reader of the late byte has its own copy of rd_q and its own multiplexer, fpga/stuck/F10-4x.md; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
@@ -156,6 +157,7 @@ module ts_top(input clk27, input clk_ms,
     .st(rc_st), .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ex_std(ex_std), .banks(rc_banks), .name(rc_name), .src(rc_src), .menu_asked(menu_asked), .rst_pulse(rst_pulse),
     .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data), .w2_tape(w2_tape), .tape_ld(tape_ld), .tape_ld_len(tape_ld_len), .tape_in(tape_in), .cart_on(cart_on), .cart_wr(cart_wr), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err),
     .spi_cs_n(sd_cs_n), .spi_sck(sd_sck), .spi_mosi(sd_mosi), .spi_miso(sd_miso));
+  ts_send u_send(.clk(clk_mach), .on(boot_open), .rx(key_rx_dev), .tx(snd_tx), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .sel(snd_sel), .q(snd_q), .active(snd_on));
 
   // ---- F8: the gateway (the pair, the registers, the store, the bank switch, the doors)
   // the SCLD 2 side is reset by the machine's reset or the start-up door ($0D31, NEW: JS reset() resets every part)
@@ -228,14 +230,15 @@ module ts_top(input clk27, input clk_ms,
 
   // ---- the report (not in the release build)
 `ifdef RELEASE
-  assign uart_tx = 1'b1; assign dump_req = 1'b0; assign dump_addr = 14'd0; assign gap_clr = 1'b0; assign peak_clr = 1'b0;
+  assign uart_tx = snd_tx; assign rep_tx = 1'b1; assign dump_req = 1'b0; assign dump_addr = 14'd0; assign gap_clr = 1'b0; assign peak_clr = 1'b0;
 `else
   reg [15:0] spd_n = 16'd0; always @(posedge clk_mach) if (mrst) spd_n <= 16'd0; else if (spd_ent) spd_n <= spd_n + 16'd1;      // F10 (2.8): the slow door's 1x-entries, for the report's SPD line
   ts_readback #(.GIT(`TS_GIT), .LEAN(`TS_LEAN), .LEAN_REPORT(`TS_LR)) u_rb(.clk27(clk27), .clk_mach(clk_mach), .gate(gate), .go(chk_pulse), .chk_ok(chk_valid && chk_ok), .hzm(hz_m), .hzi(hz_i), .hzp(hz_p), .lka(now_a), .lkb(now_b), .lost_a(lost_a), .lost_b(lost_b),
     .run(run27), .resets(resets), .secs(secs), .mrst_s(mrst_s), .slip(slip), .frame_start(frame_start), .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .m1_addr(m1_addr),
     .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(`TS_LR ? 16'd0 : late_cnt | {8'd0, sc_late | sp_unfin}), .gap_clr(gap_clr), .keys_n(keys_n), .hid_cnt(`TS_LR ? 16'd0 : hid_cnt), .err_cnt(`TS_LR ? 8'd0 : err_cnt), .frame_tick(frame_tick), .peak(peak), .peak_clr(peak_clr), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tape_len({2'b00, tape_len}), .tape_sum(tape_sum), .tape_err(`TS_LR ? 8'd0 : tape_err_cnt), .tape_play(tape_playing), .mrst_m(mrst), .rc_name(rc_name), .rc_src(rc_src), .rc_banks(rc_banks), .gw_on(gw_on), .gw_bank(g_bank), .gw_door(g_door), .gw_ent(g_ent), .dma_n(dma_n_r), .dma_left(dma_left_r), .dma_err(dma_err_r), .spd_c(ceil), .spd_s(spd_base), .spd_e(spd_eff), .spd_t(tape_playing), .spd_n(spd_n), .rc_st(rc_st), .img_t(img_t), .img_len(img_len), .img_sum(img_sum), .img_err(img_err), .p71_cnt(`TS_LR ? 16'd0 : hid1_cnt), .e71_cnt(`TS_LR ? 8'd0 : err1_cnt), .ff(ff_o), .border(border_o), .ev_dump(dev_dump), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
-    .tx(uart_tx), .idle());
+    .tx(rep_tx), .idle());
+  assign uart_tx = snd_on ? snd_tx : rep_tx;
 `endif
 
   // ---- LEDs (active low): 2 run, 3 clock bad, 4 frame beat, 5 SDRAM ready. The unused figures of the SDRAM port are read by the report; the three debug signals of the port are kept so that nothing the report does not use is trimmed away by accident
