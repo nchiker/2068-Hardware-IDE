@@ -304,6 +304,8 @@ const TESTS = {
   'fpga-store-write': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-send': test(['fpga/send', 'fpga/build/send.mjs', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),     // files from the PC (fpga/SEND.md): the tool against the boot and send programs
   'fpga-send-rtl': test(['fpga/rtl/board/ts_send.v', 'fpga/sim/boot/send_bench.cpp', 'fpga/sim/board/build.mjs']),
+  'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
+    'fpga/sim/spi/sd_card_model.h', 'fpga/sim/board/board_machine_top.v', 'fpga/sim/board/build.mjs', 'fpga/sim/boot/send_machine_bench.cpp']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),

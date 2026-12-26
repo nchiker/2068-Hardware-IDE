@@ -4,7 +4,7 @@
 //   $D3 read: {4'b0, lost (overflow or framing), 0... bit 1 tx busy, bit 0 a byte waits}: bit 2 lost; write: bit 0 clear the CRC, bit 1 empty the FIFO and clear lost
 //   $D5 read: the next byte of the CRC (least significant first, four reads); write: clocks a bit (245 = 115,200 at 28.224 MHz, 61 = 462,689)
 //   $D7 write: into the CRC only
-// The byte is taken off lazily (at the next I/O) because T80 samples it at the end of the read; the FIFO's output is then steady for the whole read. active: the program has written to a port since on rose.
+// The byte is taken off lazily (at the next I/O), and so is the CRC read's step to its next byte, because T80 samples q after io_rd_take, at the end of the read: q must be steady for the whole read. active: the program has written to a port since on rose.
 // FPGA: one block RAM, about 120 flip-flops and the CRC's XOR tree.
 module ts_send #(parameter [7:0] DIV0 = 8'd245)(
   input clk, input on, input rx, output reg tx,
@@ -72,11 +72,15 @@ module ts_send #(parameter [7:0] DIV0 = 8'd245)(
     begin x = c ^ {24'd0, d}; for (i = 0; i < 8; i = i + 1) x = x[0] ? (x >> 1) ^ 32'hEDB88320 : x >> 1; step = x; end
   endfunction
   initial active = 1'b0;
+  // the CRC's next byte comes at the next I/O cycle, as the FIFO's does: the CPU samples q after io_rd_take
+  reg cpend = 1'b0;
+  wire cstep = cpend && (io_rd_start || io_wr);
   always @(posedge clk) begin
-    if (wr && ix == 2'd1 && io_wdata[0]) begin crc <= 32'hFFFFFFFF; ci <= 2'd0; end
+    if (!on || (wr && ix == 2'd1 && io_wdata[0])) begin crc <= 32'hFFFFFFFF; ci <= 2'd0; cpend <= 1'b0; end
     else begin
       if (feed) crc <= step(crc, din);
-      if (io_rd_take && on && mine && ix == 2'd2) ci <= ci + 2'd1;
+      if (cstep) ci <= ci + 2'd1;
+      if (io_rd_take && mine && ix == 2'd2) cpend <= 1'b1; else if (cstep) cpend <= 1'b0;
     end
     if (!on) div <= DIV0; else if (wr && ix == 2'd2) div <= io_wdata;
     if (!on) active <= 1'b0; else if (wr) active <= 1'b1;

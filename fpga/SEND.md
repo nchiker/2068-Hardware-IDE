@@ -1,6 +1,6 @@
 # Files from the PC to the card (design note, 2026-12-25)
 
-Owner: "can we build a way to get files from the PC to the SD card in the tang so we don't have to move it back and forth". Built on branch `send-wt`. Bench only until the board has been tried (tests `fpga-send`, `fpga-send-rtl`).
+Owner: "can we build a way to get files from the PC to the SD card in the tang so we don't have to move it back and forth". Built on branch `send-wt`. Bench only until the board has been tried (tests `fpga-send`, `fpga-send-rtl`, `fpga-send-machine`).
 
 ## Use
 The board on the boot menu (S1 held 2 s), the USB cable as it is. On the PC:
@@ -35,3 +35,5 @@ The file's data goes into free clusters that nothing refers to. After the last b
 
 ## In the FPGA
 `ts_send`: an 8N1 receiver and transmitter with a divisor register, one block RAM (2,048 x 8), a byte-parallel CRC-32. Release build of this branch (Gowin): 35 of 46 block RAMs (one more than without it), no setup or hold violations. No outside part: the board's USB serial chip (BL616) is already wired to pins 69 and 70.
+
+A port whose byte changes when it is read (the received bytes at $D1, the CRC at $D5) steps at the next I/O cycle, never at `io_rd_take`: T80 samples the byte after it. The first build stepped the CRC at the take, so the menu read every byte of its check one place on, refused the program and sent nothing back. The unit bench had sampled before the take; `fpga-send-machine` runs T80 and the real boot ROM.
