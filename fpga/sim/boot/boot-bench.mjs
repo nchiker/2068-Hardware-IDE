@@ -107,12 +107,13 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
 //       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 8192),
 //       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
+//       kept (the name ts_romctl keeps of the loaded tape or cartridge; R.kept at the end),
 //       cartOn, cartWr (the flags of a cartridge already in memory: $C7 bit 2; R.cartOn, R.cartWr are what they are at the end, its bytes are in R.bank2 from page 236, F-223),
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
   const mem = new Uint8Array(65536); let card = o.card ? makeCard(o.card) : makeCard({ noCard: true }), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu
-  const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
+  const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, kept: o.kept ?? ' '.repeat(8), counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
   const fail = (m) => { if (R.ok) R.fail.push(m + ' (T ' + T + ')'); R.ok = false; };
@@ -139,6 +140,7 @@ export function runBoot(o) {
         case 0xC5: return o.fit1 ?? 0;
         case 0xC7: return (o.menuAsked ? 1 : 0) | (R.tapeLen ? 2 : 0) | (R.cartOn ? 4 : 0);
         case 0xC9: return fit2;
+        case 0xCB: return R.kept.charCodeAt(0);
         case 0xFE: keyAt(); return keyBits(down, p >> 8);
         default: if (lo & 1) return 0xFF; fail('IN from unexpected port ' + p.toString(16)); return 0xFF;
       }
@@ -152,6 +154,8 @@ export function runBoot(o) {
           if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
           else if ((b & 0xE0) === 0x40) { const bit = 1 << (b & 15); R.cartOn |= bit; R.cartWr = b & 16 ? R.cartWr | bit : R.cartWr & ~bit; }
           else if (b === 0x60) { R.cartOn = 0; R.cartWr = 0; }
+          else if (b === 0x61) R.kept = String.fromCharCode(...name).padStart(8, ' ');      // the name of the loaded tape or cartridge, kept through a menu visit
+          else if (b === 0x62) R.kept = R.kept.slice(1) + R.kept[0];
           else if (b === 0xC2) R.tapeLen = Math.min(wa & 0x3FFFFF, 1 << 20);      // RS: the tape player's length
           else if (b === 0xC0) { R.counter = { len: 0, sum: 0 }; R.cf = 0; }
           else if (b === 0xA5) {

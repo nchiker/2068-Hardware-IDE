@@ -19,10 +19,12 @@ It starts several ROMs from a menu:
 
 ## 2. Get running
 
+**Show it off first:** the card download has two demos, AFTERGLOW and LEAPSHOW. Their keys are in 5.7.
+
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
-2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext.
+2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
 With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
@@ -65,11 +67,11 @@ node tools/fpga-card.mjs DIR --leapnext PATH
 
 - `DIR` is a new or empty folder on your computer. Copy `ROMS`, `CARTS` and `FILES` from it to the root of the card.
 - `PATH` is a folder holding `leapnext-0.rom`, `leapnext-1.rom` and `leapnext-banks.bin`.
-  - For the current LeapNext (font build `925600560c4b`, version 3.0.0), take the `ROMS/LEAPNEXT` folder from the download. Its source is at https://github.com/nchiker/LeapNext (branch `font`).
-  - To build the card with LeapNext here without those three files, use `--leapnext roms`. That copy in this repo is older: no `FONT`, and `FILL` only spreads until it meets set pixels.
+  - LeapNext (build `925600560c4b`, version 3.0.0) is in the download's `ROMS/LEAPNEXT` folder. Its source is at https://github.com/nchiker/LeapNext.
+  - To build the card with LeapNext yourself, use `--leapnext roms`: this repo holds the same build.
   - Leave `--leapnext` off for no LeapNext.
 - **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and `ROMS/LEAPV2`. Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
-- For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names).
+- For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names). The whole card layout is in 7.4.
 - `ROMS/CLASSIC` must be there. The bitstream carries no stock ROM.
 
 ### 2.3 Get the bitstream and load it
@@ -100,18 +102,35 @@ With the USB sockets at the top, chips facing you: on the Tang's right side, 5V 
 
 3. Keyboard into the adapter, adapter into the Pico. The Tang powers the Pico. LED on: keyboard found. LED off: a key is down.
 
-### 2.5 The menu
+### 2.5 The menu, the button and the lights
 
-It appears at power-up and counts down 6 seconds to CLASSIC. Any key stops the countdown.
+The menu appears at power-up and counts down 6 seconds to the default set (CLASSIC, unless `ROMS/DEFAULT.TXT` names another). Any key or CAPS SHIFT stops the countdown. It lists up to 9 ROM sets.
 
 | Key | Does |
 |---|---|
 | 0-9 | start that ROM |
-| Up, Down, then ENTER | choose and start |
-| `T` | tapes: press 1-9, SPACE for more, 0 to go back |
-| `C` | cartridges: press 1-9, SPACE for more, `N` takes it out, 0 to go back |
-| S1 button, short press | reset |
-| S1 button, held 2 seconds | back to this menu |
+| Up, Down (or CAPS SHIFT + 7, 6), then ENTER | choose and start |
+| `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
+| `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
+
+The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
+
+| S1 button | Does |
+|---|---|
+| short press | reset |
+| held 2 seconds | back to this menu |
+
+Board lights: 2 the machine runs, 3 the clock is wrong (do 2.1), 4 blinks with the frames, 5 the memory is ready.
+
+| Menu message | Meaning |
+|---|---|
+| `INSERT CARD WITH ROMS/CLASSIC`, `NO CARD` | no card, or no stock ROM on it. It tries again every second |
+| `THE CARD CANNOT BE READ`, `CARD READ ERROR` | format it FAT32, or try another card |
+| `NO ROM SETS ON THE CARD` | no usable folder in `ROMS` |
+| `HOME.ROM IS THE WRONG SIZE`, `BANKS.BIN IS TOO BIG` | a bad file in that set |
+| `THIS MACHINE LACKS x` | the set's `NEEDS.TXT` asks for something this menu does not offer |
+| `NOT A CARTRIDGE FILE`, `NOT THIS KIND YET` | a bad `.DCK`, or one with HOME pages |
+| `TAPE TOO LONG` | a tape file over 1 MB |
 
 ## 3. Keyboard
 
@@ -128,42 +147,106 @@ It appears at power-up and counts down 6 seconds to CLASSIC. Any key stops the c
 
 Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the stock ROM, `P` gives `PRINT` and `J` gives `LOAD`.
 
-**New keys.** Programs can read them one by one. Registers `$20-$23` hold 1 bit a key while it is held: 0-3 arrows, 4-8 F1-F5, 9 EDIT, 10 DELETE, 11 CAPS LOCK, 12 Page Up, 13 Page Down, 14 GRAPH, 15-16 left and right Alt, 17 right Ctrl, 18-27 `- = [ ] \ ; " , . /`. `$24` bit 0 set stops them pressing stock keys. In Classic+* use `@key(n)` and `*keys`. In LeapNext use `KEY(n)`. The board types nothing for `[ ] \` or F1-F4 on the stock ROM.
+**New keys.** Programs can read them one by one. Registers `$20-$23` hold 1 bit a key while it is held: 0-3 arrows, 4-8 F1-F5, 9 EDIT, 10 DELETE, 11 CAPS LOCK, 12 Page Up, 13 Page Down, 14 GRAPH, 15-16 left and right Alt, 17 right Ctrl, 18-27 `- = [ ] \ ; " , . /`. `$24` bit 0 set stops them pressing stock keys. In Classic+* use `@key(n)`; in a program, `*keys 1` stops them pressing stock keys and `*keys 0` lets them again. In LeapNext use `KEY(n)`. The board types nothing for `[ ] \` or F1-F4 on the stock ROM.
 
 ## 4. Hardware features
 
-### 4.1 Registers
+### 4.1 What has been tried on a board
 
-All added hardware is behind two ports: `OUT 39,r` picks register r (port `$27`), and `OUT 47,v` / `IN 47` write and read it (port `$2F`). This works with CLASSIC + * COMMANDS and LeapNext. `OUT 39,0: PRINT IN 47` prints 76.
+"Never tried" means it is in the release build and works in the lab, but nobody has run it on a board.
+
+| Tried on a board | Never tried on a board |
+|---|---|
+| menu, Classic, Leap V2 from the card, USB keyboard, S1 | tapes picked from the card menu |
+| speeds 1x, 2x, 4x, 8x with LeapNext (debug build) | the new keys (`@key`, `*keys`, `KEY()`) |
+| modes 1-4, palette, two pictures, camera, FLASH | faster scrolling while a window is open |
+| sprites demo, windows (at 4x, not 8x); both showpiece demos | the Classic+* `c:` words other than `LOAD` |
+| FILL, CIRCLE, boxes, FONT from LeapNext | several files open for writing |
+| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | a matrix keyboard, the speaker amplifier |
+| the second sound chip (music in both demos) | |
+| cartridges (`TEST.DCK`) | |
+| `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
+| the stock ROM loaded from the card | |
+| LeapNext files: save, list, load, delete | |
+
+The stock AY chip (`SOUND`) has no recorded check of its own.
+
+### 4.2 Registers
+
+All added hardware is behind two ports: `OUT 39,r` picks register r (port `$27`), and `OUT 47,v` / `IN 47` write and read it (port `$2F`). This works with CLASSIC + * COMMANDS and LeapNext. With CLASSIC and Leap V2 nothing answers.
 
 | Registers | For |
 |---|---|
-| `$00-$07` | signature (76), version, parts fitted |
+| `$00-$07` | signature, version, parts fitted. `OUT 39,0: PRINT IN 47` prints 76; register 4 (what is switched on) prints 223 with the card's storage program loaded |
 | `$08`, `$09` | CPU speed now, and the highest allowed: 0=1x, 1=2x, 2=4x, 3=8x |
 | `$10-$19`, `$38-$3F` | added memory: slot banks, banks fitted, write protect |
 | `$20-$25` | new keys |
-| `$40-$6B` | SCLD 2 |
+| `$40-$6B` | SCLD 2 (section 5) |
 | `$80-$8F` | second sound chip |
-| `$C0-$CF` | SD card storage |
-| `$F0-$F3` | DMA |
+| `$C0-$CF` | SD card storage (7.7) |
+| `$F0-$F3` | DMA (4.5) |
 
-In interrupt code, read `$27` first and write it back before returning.
+Other registers read 0. In interrupt code, read `$27` first and write it back before returning.
 
-### 4.2 Speed
+### 4.3 Speed
 
 1x is the stock machine. At 2x, 4x and 8x results are the same, but the CPU may wait for memory. Do not time anything by counting instructions above 1x: use frames.
 
-Classic+*: `*speed 8` (also 1, 2, 4; `*speed` alone returns to the ceiling). LeapNext: `SPEED 8`, `MAXSPEED()`. BEEP and SOUND keep their pitch at every speed.
+A set starts at the speed in its `SPEED.TXT` (1x without one). That speed is the ceiling.
 
-### 4.3 Memory
+- Classic+*: `*speed 2` (1, 2, 4 or 8; `*speed` alone goes back to the ceiling), `@speed`, `@max`.
+- LeapNext: `SPEED 8`, `SPEED()`, `MAXSPEED()`.
+- Anything: registers `$08`, `$09`.
 
-1,792K of added memory in 8K banks (0-223), shown in any of the eight 8K slots. Registers `$10-$17` say which bank each slot shows (255 = stock). It is not cleared at power-on. In Classic, slots 4, 5 and 6 are safe to change.
+BEEP and SOUND keep their pitch at every speed.
 
-Classic+*: `*put n` and `*get n` keep and bring back a screen. `*store` and `*fetch` move strings and arrays.
+### 4.4 Memory
 
-### 4.4 DMA
+1,792K of added memory in 8K banks (0-223), shown in any of the eight 8K slots. Registers `$10-$17` say which bank each slot shows (255 = stock). It is not cleared at power-on. In Classic+*, slots 4, 5 and 6 are safe to change. A cartridge uses pages of its own, and leaves command banks for at most 228.
 
-Copies or fills while the CPU stops. One go moves up to 4,096 bytes; loop while `$F1` bit 0 (MORE) is set. `$F2` picks a byte, `$F3` reads or writes it: source place, source address, target place, target address, length. Place 0 is the 2068's RAM, 1 added memory, 4 fill.
+| Classic+* | Does |
+|---|---|
+| `*put n`, `*get n` | keep the screen in bank n (0-223), and bring it back. A bank not filled: report 8 |
+| `*store bank,addr,v` | copy `a$`, `b()`, `a$(i)` or `b(i)` into a bank |
+| `*fetch bank,addr,v` | copy it back |
+| `@banks` | banks fitted (224) |
+
+```
+10 PRINT "HELLO": *put 1
+20 CLS : PRINT "gone": *get 1
+30 DIM a$(32): LET a$="stored": *store 2,0,a$
+40 LET a$="": *fetch 2,0,a$: PRINT a$
+```
+
+A bank switch by hand (prints 123, then what the other bank holds):
+
+```
+OUT 39,21: OUT 47,7: POKE 40960,123: OUT 47,255: PRINT PEEK 40960: OUT 47,7: PRINT PEEK 40960: OUT 47,255
+```
+
+### 4.5 DMA
+
+Copies or fills while the CPU stops. One go moves up to 4,096 bytes.
+
+| Register | For |
+|---|---|
+| `$F0` | version (1) |
+| `$F1` | read: bit 0 MORE (write GO again), bit 1 ERROR. Write 1 = GO, 0 = STOP |
+| `$F2` | which byte of the job (0-15) |
+| `$F3` | that byte; steps on by itself |
+
+| Job byte | Holds |
+|---|---|
+| 0, 1-3 | source place, source address |
+| 4, 5-7 | target place, target address |
+| 8-10 | length |
+| 11 | must be 0 |
+| 12 | error: 1 place not possible, 2 out of range |
+| 13-15 | bytes left |
+
+Places: 0 the 2068's RAM (`$4000-$FFFF`), 1 added memory, 4 fill (source only). Video memory is not a place in this build.
+
+Classic+*: `*dma source bank,address,target bank,address,length`. Bank 255 is the 2068's RAM (addresses 16384-65535), 0-223 added memory, 254 (as source) fills with the byte given as the address.
 
 ```
 *dma 255,16384,0,0,6912
@@ -171,116 +254,279 @@ CLS
 *dma 0,0,255,16384,6912
 ```
 
-The first keeps the screen in bank 0, the last brings it back. Bank 255 is the 2068's RAM, 254 (as source) fills.
-
-### 4.5 SCLD 2 video
-
-Its own 512K of video memory, a 256-colour palette from 24-bit values, and a drawing engine.
-
-| Mode (`$41`) | Pixels | Colours | Text cells |
-|---|---|---|---|
-| 0 | stock picture | | |
-| 1 / 2 | 256 x 192 | 16 / 256 | 32 x 24 |
-| 3 / 4 | 512 x 192 | 16 / 256 | 64 x 24 |
-
-| Registers | For |
-|---|---|
-| `$41` | mode. It does not clear the picture |
-| `$42`, `$43` | palette entry, then red, green, blue |
-| `$46`, `$47` | picture shown, picture drawn on (two pictures) |
-| `$48` | video bank seen at `$E0-$E5` (reach video memory through a slot) |
-| `$50`, `$51`, `$52` | parameter number, parameter data, command (read: bit 7 busy, bit 6 window full, bit 5 flip pending, bit 0 refused) |
-| `$53-$55` | windows 0-7: select, record index, record data |
-| `$56`, `$57` | answers |
-| `$5B`, `$5C` | cell records (ink, paper, BRIGHT, FLASH for each 8x8 cell) |
-| `$60-$64` | sprites |
-| `$65-$67` | frame count, current line |
-| `$68-$6B` | view offset (smooth scroll and camera) |
-
-Commands: 1 clear window, 2 scroll, 3 letter at cursor, 4 box, 5 copy, 6 copy with see-through colour, 7 line, 8 point, 10 letter, 11 grab a sprite shape, 12 FILL, 14 CIRCLE, 0 stop. Questions: `$80` point, `$81` cell, `$82` screen, `$83` sprite touches.
-
-Parameters: x (0-1), y (2-3), width (4-5), height (6-7), to-x (8-9), to-y (10-11). Two bytes each, low first, from the top left.
-
-**Windows.** Up to six (2-7), placed on text cells, each with its own cursor, colours and clipping. Drawing and scrolling in window 0 leave open windows alone.
-
-**Sprites.** 64 sprites of 16 x 16 dots, 256 shapes, mirror and upside down, up to 16 on a line, lower number on top. Question `$83` tells what each has touched.
-
-**Demos** (tapes in `demos/`, run them in CLASSIC + * COMMANDS):
-
-| Tape | Shows |
-|---|---|
-| `scld2-colours.tap` | 256 colours and 16 colours. SPACE steps on |
-| `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
-| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show) |
-| `scld2-flip.tap` | second picture, smooth scroll, no-flicker animation, FLASH |
-| `scld2-sprites.tap` | 64 sprites, mirroring, touching, the 16-a-line limit, a speed test |
-| `scld2-speed.tap` | drawing times |
-| `scld2-picture.tap` | a saved picture: `*load "" screen` |
-
-The `.asm` file beside each demo is the register-level example to copy.
+The first keeps the screen in bank 0, the last brings it back. LeapNext: `MEMCOPY` with bank 255 and 254.
 
 ### 4.6 Sound
 
-The stock AY chip plus a second one, so six voices. Sound and beeper come over HDMI.
+The stock AY chip plus a second one, so six voices. Sound and beeper come over HDMI. There is also an output for a small speaker amplifier (never tried).
+
+| From | Words |
+|---|---|
+| stock BASIC | `BEEP`, `SOUND r,v;r,v` (stock chip) |
+| Classic+* | `*sound chip,reg,value[;reg,value...]` (chip 1 stock, 2 new) |
+| LeapNext | `BEEP`, `CBEEP`, `SOUND [chip,] reg, value`, `PLAY` |
+| machine code | the second chip's register r is register `$80+r` |
 
 ```
 10 *sound 2,0,254;1,0;7,62;8,15
 20 PAUSE 100
 ```
 
-`*sound chip,register,value` (chip 1 stock, chip 2 new). In machine code the second chip's register r is register `$80+r`. Demo: `chips.tap`.
+Demo: `chips.tap`.
 
-### 4.7 SD card storage, `c:`
+## 5. Graphics hardware
 
-`c:` is the folder `FILES` on the card. Names are 8.3. Up to four files open at once, for reading or writing. No computer is needed.
+Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-Classic+* (stock words work on `c:` names; with no dot, `.TAP` is added):
+**Important on the board:** the chip does not copy the stock screen. In modes 1-4, BASIC's `PRINT`, `PLOT`, `DRAW`, `CIRCLE` and `CLS` do not show, and after `*mode 1` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
+
+### 5.1 Modes and pictures
+
+| Mode (register `$41`) | Pixels | Colours | Text cells |
+|---|---|---|---|
+| 0 | stock picture | | |
+| 1 / 2 | 256 x 192 | 16 / 256 | 32 x 24 |
+| 3 / 4 | 512 x 192 | 16 / 256 | 64 x 24 |
+
+- Writing `$41` stops the engine and resets windows, view offset and picture choice. It does not clear the picture (`*mode` and `MODE` do).
+- There are two pictures, 0 and 1. `$46` is the one shown, `$47` the one drawn on. The shown picture changes at the next frame.
+- **View offset** `$68-$69` (x) and `$6A-$6B` (y), high byte written last: smooth scroll and camera, wrapping. The bottom 16 lines do not move.
+- `$65` counts frames; `$66/$67` give the line (of 262).
+- `$40` reads 3, `$44` 6, `$49` 64, `$4A` the register set.
+
+**Palette.** 256 colours, each 24-bit. Write the colour number to `$42`, then red, green, blue to `$43` (the number steps on). Colours 0-15 start as the stock colours; 16 and up read as RRRGGGBB.
+
+**Video memory.** 64 banks of 8K. Put bank number `$E0-$E5` in a slot register (`$10-$17`) and that slot shows video memory, so the CPU can read and write it. `$48` picks which six banks in a row (first one 0-58) those numbers show. Video banks 0-23 are picture 0, 24-47 picture 1, 48-55 sprite shapes, 56-61 FILL's working data (overwritten by FILL), 62-63 fonts.
+
+**Cell records.** Each 8 x 8 cell has an ink, a paper and flags (BRIGHT, FLASH). Registers `$5B` and `$5C` set and read them.
+
+### 5.2 The drawing engine
+
+The chip draws by itself. Set parameters, write a command, wait until bit 7 of `$52` is 0.
+
+| Register | For |
+|---|---|
+| `$50`, `$51` | parameter number, parameter value (steps on) |
+| `$52` | write: command. Read: bit 7 busy, bit 6 window full, bit 5 flip pending, bit 0 refused |
+| `$53` | window 0-7 to draw in |
+| `$54`, `$55` | window record index, data |
+| `$56`, `$57` | answers |
+| `$5D` | high bits of BASIC's coordinates in the wide modes |
+
+| Parameter | Holds (two-byte values: low first) |
+|---|---|
+| 0-1, 2-3 | x, y |
+| 4-5, 6-7 | width, height (CIRCLE: 4-5 radius) |
+| 8-9, 10-11 | to-x, to-y |
+| 12 | see-through colour (command 6) |
+| 13 | rows to scroll |
+| 14 | copy from: bit 0 which picture, bit 7 use it |
+| 15 | options (below) |
+| 16-23 | letter pattern |
+| 24, 25, 26, 27, 28 | column, row, ink, paper, flags |
+
+Positions are inside the chosen window, signed, **from the top left**. Drawing is clipped.
+
+| Command | Does |
+|---|---|
+| 0 | stop |
+| 1 | clear the window |
+| 2 | scroll the window by parameter 13 rows |
+| 3 | letter at the cursor |
+| 4 | box |
+| 5 | copy a rectangle |
+| 6 | copy, skipping the see-through colour (keyed copy) |
+| 7 | line (the same pixels as stock `DRAW`; the first point is not drawn) |
+| 8 | point |
+| 10 | complete letter (pattern, place and colours in the parameters) |
+| 11 | take a sprite shape from the picture (x, y; parameter 8 = shape) |
+| 12 | FILL |
+| 14 | CIRCLE (centre 0-3, radius 4-5; negative draws nothing, 0 the centre; keep it at 2047 or less) |
+
+**Option byte (parameter 15).**
+
+| Bits | Does |
+|---|---|
+| 0 | draw in paper colour (box, FILL) |
+| 1 | follow the 8 x 8 cell colour rule (box, lines, points, CIRCLE) |
+| 2-3 | box: 0 set, 1 OVER (exclusive or), 2 FLIP (swap), 3 refused |
+| 4 | box outline only |
+| 5 | FILL rule B |
+
+**FILL.** Seed at 0-3, options at 15, command 12. Fills in four directions over the whole drawn picture. Rule A stops at set/unset (not paper / paper), rule B at any change of colour number. Open windows 2-7 act as walls. Wait for bit 7 of `$52` to clear; while it runs, touch only `$52`. Write 0 to stop. Then `$57` is 1 finished or 2 stopped. It overwrites video banks 56 and up (`MEMCOPY` numbers them from 256, so 312 and up). Measured on the board in modes 2 / 4: empty screen 21 / 43 ms, zigzag 205 / 570 ms, snake 226 / 750 ms. The board is 3-6 times slower than the lab on the last two.
+
+**Questions** (write to `$52`, read the answers): `$80` a point (set, colour, inside), `$81` a cell (8 bytes, ink, paper, flags), `$82` the screen (width, height, columns, rows, colours, pictures), `$83` sprite touches. `$84` (sprite overlap) is not built.
+
+A circle and a fill from Classic BASIC (there are no `*` words for these two). It prints 1 when the fill has finished:
 
 ```
-SAVE "c:pic" SCREEN$
-CLS
-LOAD "c:pic" SCREEN$
-CAT "c:"
-ERASE "c:pic"
+10 *mode 2
+20 OUT 39,80: OUT 47,0: OUT 39,81: OUT 47,128: OUT 47,0: OUT 47,96: OUT 47,0: OUT 47,50: OUT 47,0
+30 OUT 39,80: OUT 47,26: OUT 39,81: OUT 47,2
+40 OUT 39,82: OUT 47,14
+50 IF IN 47>=128 THEN GO TO 50
+60 OUT 39,80: OUT 47,0: OUT 39,81: OUT 47,128: OUT 47,0: OUT 47,96: OUT 47,0
+70 OUT 39,80: OUT 47,15: OUT 39,81: OUT 47,0
+80 OUT 39,80: OUT 47,26: OUT 39,81: OUT 47,5
+90 OUT 39,82: OUT 47,12
+100 IF IN 47>=128 THEN GO TO 100
+110 OUT 39,87: LET r=IN 47
+120 PAUSE 150: *mode 0: PRINT r
 ```
 
-Also `VERIFY`, `MERGE`, `OPEN #n,"c:name"` with `PRINT #n` and `INPUT #n`, and `MOVE "c:a" TO "c:b"`. A file from stock `SAVE` is a normal `.TAP` file.
+(39,80 = register `$50`; 81 = `$51`; 82 = `$52`; 87 = `$57`.)
 
-Try the card's demo: `LOAD "c:demo"` (then `RUN` if it does not start). It saves, reads back and times 16K.
+### 5.3 Windows
 
-A command moves on only while the program keeps waiting for it. Do not remove the card or power off while saving.
+Up to six (2-7), placed on whole text cells, each with its own cursor, ink, paper, INVERSE, OVER, BRIGHT, FLASH and clipping. Text, drawing and scrolling stay inside. Window 0 is the whole screen in modes 3 and 4 (in 1 and 2, the stock view) and leaves open windows alone. The record at `$54/$55`: left, top, width, height, cursor column and row, ink, paper, flags (0 INVERSE, 1 OVER, 2 BRIGHT, 3 FLASH, 4 scroll by itself).
 
-### 4.8 Tapes from the card
+| Classic+* (window n is stream 4-15, up to 6) | Does |
+|---|---|
+| `*window #n,left,top,width,height` | open |
+| `PRINT #n`, `INPUT #n`, `INKEY$ #n` | use it |
+| `*cls #n[,part]` | clear it |
+| `*scroll #n,rows`, `*pan #n,columns` | move its contents |
 
-Press `T` in the menu, pick a tape, start CLASSIC or CLASSIC + * COMMANDS, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself. LeapNext does not load tapes.
+```
+10 *mode 2
+20 *window #4,2,2,20,6
+30 PRINT #4;"hello"
+40 *scroll #4,1: *pan #4,1: *cls #4: PRINT #4;"again"
+50 PAUSE 0: *mode 0
+```
 
-Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap` (added memory), `speed.tap` (speed), `chips.tap` (two sound chips), `scld2-*.tap` (above). Copy them into `TAPES` under short names.
+LeapNext: `WINDOW` (6.2). Protecting an open window from window 0 was tried on the board.
 
-### 4.9 Cartridges
+### 5.4 Sprites
 
-`.DCK` files in the card's `CARTS` folder. Press `C`, pick one, then start CLASSIC (0). Starting any other ROM takes it out. A tape and a cartridge take each other out. Pages in the DOCK and EXROM banks work; HOME pages do not. What a program writes into cartridge RAM is lost at power-off.
+64 sprites of 16 x 16 dots from 256 shapes, mirrored or upside down, up to 16 on a line, the lower number on top. None show on the bottom 16 lines. Changes take effect at the next frame.
 
-The card has `TEST.DCK` (source `demos/cart-test.asm`). It checks each kind of page and times code run from the cartridge and from RAM.
+| Register | For |
+|---|---|
+| `$60` | sprite number |
+| `$61` | its record: x (2 bytes), y (2), shape, flags (0 visible, 1 mirror, 2 upside down), 2 spare |
+| `$62` | see-through colour |
+| `$63` | background colour (for "touched the picture") |
+| `$64` | bit 0 sprites shown, bit 1 go (show the changes together), bit 2 change with the next picture flip |
 
-## 5. LeapNext
+Touches are found dot by dot as the screen is shown. Question `$83` gives 8 bytes "touched a sprite" and 8 "touched the picture", then clears them.
 
-A BASIC with no line numbers, a full-screen 64-column editor with coloured keywords, and about 465K free. It needs 512K, which the board has. Your program is kept over Reset; `NEW` clears it. The full manual is [docs/MANUAL.md in the LeapNext repository](https://github.com/nchiker/LeapNext/blob/font/docs/MANUAL.md).
+### 5.5 From Classic+*
 
-Type a program line by line, then `run`. A line starting with `:` runs at once.
+| Word | Does |
+|---|---|
+| `*mode m` | 0 stock, 1-4. Clears both pictures |
+| `*palette c,r,g,b` | set colour c |
+| `*box x,y,w,h` | filled box in the permanent `INK`. x, y from the bottom left, as `PLOT`; 176 lines |
+| `*copy x,y,w,h,tx,ty[,p]` | copy a box, from picture p if given |
+| `*draw p`, `*show p` | picture drawn on, picture shown |
+| `*flip` | show the drawn picture, draw on the other |
+| `*camera x,y` | scroll the view to x, y |
+| `*shape p,x,y` | take shape p from 16 x 16 dots at PLOT point x, y (the top left) |
+| `*sprite n,x,y[,p[,f]]` | place sprite n (f: 1 mirror, 2 upside down, 3 both) |
+| `*sprites s()[,f]` | move many from a number array (2 columns: x,y; 4: x,y,dx,dy, bouncing) |
+| `*hide n` | hide sprite n |
+| `*touch a[,b]` | 64 bytes at address a (23756 up), one a sprite; b sets the background colour |
+| `@touch(n)` | 0 none, 1 a sprite, 2 the picture, 3 both |
+| `*hit a,n,m`, `@hit(n,m)` | **always 0 on the board** (the lab answers) |
+| `@frames` | frame count |
+| `*save "c:name" screen`, `*load "c:name" screen` | a picture in modes 1-4, to `c:` or tape |
+| `*fill n` | fills the **stock** screen's colour bytes with n (not the FILL of 5.2) |
+
+There is no word that clears the chip's whole picture (stock `CLS` does not reach it): use `*mode` again, or `*cls` on a window.
+
+In a program, numbers may be any expressions. Errors are stock reports (B out of range, J no such hardware).
+
+```
+10 *mode 2
+20 INK 2: *box 40,40,100,60
+30 *copy 40,40,100,60,150,100
+40 *palette 2,255,128,0
+50 PAUSE 0: *mode 0
+```
+
+Sprites (in the lab this prints `3 3 1`; on the board the last number is 0):
+
+```
+10 *mode 2
+20 INK 6: *box 0,0,32,32
+30 *shape 0,8,23
+40 *sprite 0,100,100,0
+45 *sprite 1,104,100,0
+50 PAUSE 10
+60 LET t=@touch(0): LET u=@touch(1): LET h=@hit(0,1)
+70 *mode 0: PRINT t;" ";u;" ";h
+```
+
+### 5.6 From LeapNext
+
+LeapNext's words are in 6.2. Its `y` counts from the top.
+
+### 5.7 Demos
+
+Two showpieces are in the card download's `FILES` folder. Both ran on the owner's board (2026-12-25).
+
+| Demo | ROM set | Keys | Stop |
+|---|---|---|---|
+| AFTERGLOW, in assembly ([source](../demos/wow/README.md)) | CLASSIC + * COMMANDS | `J`, `"c:wow"`, ENTER | Q or Esc |
+| LEAPSHOW, in LeapNext BASIC ([source](../demos/leapnext-show/README.md)) | LEAPNEXT | `load "leapshow"`, ENTER, ENTER, `run`, ENTER | Esc, then ENTER |
+
+Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of them as `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`; copy others into `TAPES` under names of up to 8 characters. The `.asm` file beside each is a register-level example.
+
+| Tape | Shows |
+|---|---|
+| `scld2-colours.tap` | 256 and 16 colours. SPACE steps on |
+| `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
+| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show) |
+| `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
+| `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
+| `scld2-speed.tap` | drawing times |
+| `scld2-picture.tap` | a saved picture: `*load "" screen` |
+
+## 6. LeapNext
+
+A BASIC with no line numbers, a full-screen 64-column editor with coloured keywords, and about 465K free. It needs 512K, which the board has. Your program is kept over Reset; `NEW` clears it. The full manual is [docs/MANUAL.md in the LeapNext repository](https://github.com/nchiker/LeapNext/blob/main/docs/MANUAL.md).
+
+Type a program line by line, then `run`. A line starting with `:` runs at once. `y` counts from the top.
+
+### 6.1 All the words
 
 | Area | Words |
 |---|---|
 | Flow | `IF`/`ELSEIF`/`ELSE`/`ENDIF`, `FOR`, `REPEAT`, `SELECT ON`, `GOTO label`, `PROC`/`CALL`, `DEF FN` (8 parameters; recursion about 10,000 deep), `WHEN ERROR` |
 | Data | decimal maths, strings, arrays up to 4 dimensions |
-| Screen | `MODE` 1-4, `INK`, `PAPER`, `PALETTE`, `AT`, `TAB`, `WINDOW`, `WINDOW SCROLL`/`PAN`, `FONT` |
-| Drawing | `PLOT`, `LINE`, `CIRCLE`, `FILL`, `BLOCK`, `FRAME`, `INVERT`, `CPLOT`, `POINT` |
+| Screen | `PRINT`, `INPUT`, `MODE` 1-4, `CLS`, `BORDER`, `INK`, `PAPER`, `BRIGHT`, `FLASH`, `INVERSE`, `OVER`, `ATTR`, `PALETTE`, `AT`, `TAB`, `WINDOW`, `WINDOW SCROLL`/`PAN`, `FONT` |
+| Drawing | `PLOT`, `LINE`, `CIRCLE`, `FILL`, `BLOCK`, `FRAME`, `INVERT`, `CPLOT`, `COPY x0,y0,x1,y1 TO x,y`, `POINT`, `PIXEL` |
 | Motion | `PICTURE`, `FLIP`, `CAMERA`, `GRAB`, `SPRITE`, `MOVE` (many at once), `HIDE`/`SHOW`, `TOUCH`, `HIT` |
 | Sound | `BEEP`, `CBEEP`, `SOUND`, `PLAY` (up to 3 voices, in the background, on the second chip) |
 | Input, time | `INKEY$`, `KEY`, `STICK`, `PAUSE`, `SPEED`, `MAXSPEED` |
 | Files | `SAVE`/`LOAD`/`VERIFY` (also `ALL`, `CODE`, `ARRAY`, `PICTURE`), `FILES` or `CAT`, `DELETE`, `COPY`, `OPEN`/`CLOSE`/`FPRINT`/`FLINE$` |
+| Typed commands | `RUN`, `LIST`, `NEW`, `SAVE`, `LOAD`, `VERIFY` |
 | Machine | `PEEK`, `POKE`, `USR`, `IN`, `OUT`, `REG`, `MEMCOPY` |
 
-`y` counts from the top. Colour 0 (black) is see-through in sprites.
+`FRAMES()` is the frame count.
+
+### 6.2 Graphics
+
+| Word | Does |
+|---|---|
+| `MODE n` | 1-4 on the board; clears the screen |
+| `PALETTE c,r,g,b` | set a colour |
+| `PLOT x,y`, `LINE x0,y0 TO x1,y1`, `CIRCLE x,y,r` | point, line, circle |
+| `FILL x,y` | flood fill in the print colour. BREAK stops it |
+| `BLOCK`, `FRAME`, `INVERT x0,y0,x1,y1` | filled box, outline, invert |
+| `CPLOT x,y` | a 4 x 4 dot on a 64 x 48 grid |
+| `COPY x0,y0,x1,y1 TO x,y [,picture]` | copy part of a picture (from the other picture may not work on the board) |
+| `POINT(x,y)`, `PIXEL(x,y)` | set or not; colour number |
+| `FONT address`, `FONT 0` | your own letters (768 bytes), or the built-in ones |
+| `WINDOW n,left,top,w,h`, `WINDOW n`, `WINDOW`, `WINDOW SCROLL r`, `WINDOW PAN c` | windows 1-6 |
+| `PICTURE draw,show`, `FLIP`, `CAMERA x,y` | the two pictures and the view |
+| `GRAB shape,x,y`, `SPRITE n,x,y,shape[,flip]`, `MOVE n,x,y`, `MOVE array(,)[,first]` | sprites |
+| `HIDE n`, `SHOW n`, `TOUCH(n)`, `HIT(n,m)` | `HIT` answers 0 on the board |
+
+In modes 1 and 2, colours 0-7 follow the 8 x 8 cell rule. Colour 0 (black) is see-through in sprites.
+
+### 6.3 Examples
 
 A circle, filled:
 
@@ -322,7 +568,7 @@ WINDOW 0
 PAUSE 0
 ```
 
-Files:
+Files (more in section 7):
 
 ```
 h = OPEN("log.txt", "w")
@@ -333,7 +579,19 @@ PRINT FLINE$(h)
 CLOSE h
 ```
 
-### Known limits
+### 6.4 Sound, keys, time
+
+| Word | Does |
+|---|---|
+| `BEEP seconds, semitones` | a note; the program waits |
+| `CBEEP ms, semitones, border` | a note with a border colour; keys stop while it sounds |
+| `SOUND reg,value`, `SOUND chip,reg,value` | sound chip registers |
+| `PLAY a$[,b$[,c$]]`, `PLAY ""`, `PLAY()` | tune on the second chip, stop, is one playing |
+| `INKEY$()`, `PAUSE n` (0 = wait for a key) | keys, waiting in 1/60 s |
+| `KEY(n)` | 1 while new key n (0-30) is held (never tried on a board) |
+| `STICK(n)` | always 0: the board has no joystick |
+
+### 6.5 Known limits
 
 - Array subscripts past 32,767 give error 11, although `DIM` accepts sizes to 65,535.
 - After BREAK in a `PROC` with a local array named like a loaded array, typed statements may show the local one. Do not use `CLEAR` in such a `PROC`.
@@ -344,18 +602,194 @@ CLOSE h
 - `LOAD ... CODE` works only as a typed command.
 - `HIT(n, m)` answers 0 on the board.
 
-## 6. Not in this build
+## 7. Files
+
+| ROM set | SD card `c:` | Tapes from the menu | Cartridges |
+|---|---|---|---|
+| CLASSIC (0) | no | yes | yes |
+| CLASSIC + * COMMANDS | yes | yes | no (taken out) |
+| LEAP V2 | no | never tried | no (taken out) |
+| LEAPNEXT | yes | no | no (taken out) |
+
+`c:` is the folder `FILES` on the card. No computer is needed. `c:` needs `ROMS/STORAGE.BIN`; without it there is no `c:`.
+
+### 7.1 Names and limits
+
+- Names are 8.3 (up to 8 letters, a dot, up to 3). Case does not matter.
+- Classic+*: a name with no dot gets `.TAP` (`c:hi` is `HI.TAP`). LeapNext's `OPEN`, `DELETE` and `COPY` use the name as written.
+- No sub-folders from programs. `t:` or no prefix is the tape (Classic+*).
+- Files open at once: Classic+* 3 streams plus one file acting as tape; LeapNext 3.
+- A card with only one FAT, or with no checksums, is read only.
+- A command moves on only while the program keeps waiting for it. Folder changes are written at close. An interrupted save or delete can be left half done: do not remove the card or power off then.
+- Listings come in the card's order, not sorted.
+
+### 7.2 Classic+* (stock words with `c:` names)
+
+| Words | Does |
+|---|---|
+| `SAVE`, `LOAD`, `VERIFY`, `MERGE "c:name"` | every stock form: program, `LINE`, `CODE`, `SCREEN$`, `DATA`. No "Start tape" prompt |
+| `CAT` or `CAT "c:"` | names, sizes, free bytes |
+| `ERASE "c:name"` | delete |
+| `OPEN #n,"c:name"` | stream for reading, or a new file for writing |
+| `OPEN #n,"c:+name"` | append |
+| `PRINT #n`, `INPUT #n`, `INKEY$ #n`, `LIST #n`, `CLOSE #n` | use and close it |
+| `MOVE "c:a" TO "c:b"`, `MOVE "c:a" TO #n`, `MOVE #n TO "c:b"` | copy |
+| `OPEN #3,"c:+log"`, then `LPRINT`, `LLIST`, `CLOSE #3` | print to a file |
+| `*save "c:p" screen`, `*load "c:p" screen` | chip picture, modes 1-4 |
+| `*tape` | let go of a file that is acting as the tape |
+
+A file written by `SAVE` is a normal `.TAP`, and a normal `.TAP` loads with `LOAD "c:name"`. A game with several blocks loads them in turn with `LOAD ""`.
+
+Close written files: `NEW` drops what was not yet written.
+
+| Report | Means |
+|---|---|
+| F | no such file, or a bad name |
+| J | no card, no storage, or the stream cannot be used |
+| 4 | card full |
+| R | end of the file during `LOAD` |
+| D | BREAK (what was saved so far is kept, closed) |
+
+```
+10 PRINT "PIC"
+20 SAVE "c:pic" SCREEN$
+30 CLS : LOAD "c:pic" SCREEN$
+40 OPEN #4,"c:log": PRINT #4;"hello": CLOSE #4
+50 OPEN #4,"c:+log": PRINT #4;"again": CLOSE #4
+60 OPEN #4,"c:log": INPUT #4;a$: INPUT #4;b$: CLOSE #4: PRINT a$;" ";b$
+70 MOVE "c:log" TO "c:log2": ERASE "c:log"
+80 CAT "c:"
+```
+
+Arrays and bytes: `SAVE "c:arr" DATA a()`, `SAVE "c:bytes" CODE 16384,100`. The card's demo: `LOAD "c:demo"` (then `RUN` if it does not start); it saves, reads back and times 16K.
+
+### 7.3 LeapNext
+
+| Words | Does |
+|---|---|
+| `SAVE "name"`, `LOAD`, `VERIFY` | the program as text (`.BAS`) |
+| `SAVE "name" ALL` | program and arrays (`.LNS`) |
+| `... CODE`, `... ARRAY`, `... PICTURE` | bytes (`.TAP`), an array (`.ARR`), a picture (`.TAP`) |
+| `FILES` or `CAT` | list, with free bytes |
+| `DELETE name$`, `COPY from$ TO to$` | delete, copy (give the extension) |
+| `h = OPEN(name$, "r" / "w" / "a")` | open, handle 0-2 |
+| `FPRINT h, string`, `FLINE$(h)`, `FEOF(h)`, `CLOSE h` | write a line, read a line (up to 255 characters), at end, close |
+
+`LOAD ... CODE` works only as a typed command. Handles stay open after an error or BREAK.
+
+| Run error | Means |
+|---|---|
+| 21 | no card or storage |
+| 22 | file not found |
+| 23 | bad name or drive |
+| 24 | card full |
+| 25 | read only |
+| 26 | read or write failed |
+| 27 | no free handle, or a bad handle |
+| 28-31 | underrun, aborted, wrong state |
+
+```
+h = OPEN("log.txt", "w")
+FPRINT h, "hello"
+FPRINT h, STR$(42)
+CLOSE h
+h = OPEN("log.txt", "a") : FPRINT h, "more" : CLOSE h
+h = OPEN("log.txt", "r")
+REPEAT rd
+  IF FEOF(h) THEN EXIT rd
+  PRINT FLINE$(h)
+END REPEAT rd
+CLOSE h
+COPY "log.txt" TO "b.txt"
+DELETE "log.txt"
+```
+
+### 7.4 The card
+
+| On the card | Is |
+|---|---|
+| `ROMS/<set>/` | one folder per menu entry (up to 9) |
+| `ROMS/CLASSIC` | the stock ROM (row 0). Must be there |
+| `ROMS/CLASSICX`, `LEAPV2`, `LEAPNEXT` | the other sets |
+| `ROMS/DEFAULT.TXT` | folder name the countdown starts |
+| `ROMS/STORAGE.BIN` | the program behind `c:` |
+| `TAPES/*.TAP` | tapes for the menu |
+| `CARTS/*.DCK` | cartridges |
+| `FILES/` | the `c:` drive (the download has `DEMO.TAP`) |
+
+The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` holds `TEST.DCK`.
+
+**Your own ROM set.** A folder in `ROMS` with:
+
+| File | |
+|---|---|
+| `HOME.ROM` | 16,384 bytes (left out: the stock one) |
+| `EXROM.ROM` | 8,192 bytes (left out: the stock one) |
+| `BANKS.BIN` | command banks: whole 8K banks, 1-228 (optional). Only sets with banks get `c:` |
+| `NAME.TXT` | the menu name |
+| `NEEDS.TXT` | words: `MEMORY 512K COMMANDS STORAGE DMA SPEED` are accepted. `SCLD2`, `AY2`, `KEYS2`, `NETWORK`, `PI` are refused, even where the hardware is there |
+| `SPEED.TXT` | `1`, `2`, `4` or `8` |
+
+### 7.5 Tapes from the card
+
+Press `T` in the menu, pick a tape, start CLASSIC or CLASSIC + * COMMANDS, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
+
+Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, `speed.tap`, `chips.tap` and the `scld2-*.tap` of 5.7.
+
+### 7.6 Cartridges
+
+`.DCK` files in `CARTS`. Press `C` and pick one: it is loaded and CLASSIC starts at once (a cartridge runs only under CLASSIC; with no `ROMS/CLASSIC` the menu stays). Opening the menu again keeps it in; 0 starts it again, `C` then `N` takes it out, and any other ROM takes it out. Pages in the DOCK and EXROM banks work, read-only or writable; HOME pages do not. What is written into cartridge RAM is lost at power-off. `TEST.DCK` (source `demos/cart-test.asm`) checks each kind of page and times code run from the cartridge and from RAM (517 and 517 in the lab). A key press leaves it for BASIC; a reset or `NEW` starts it again until it is taken out. Cartridges, games among them, have run on the owner's board (2026-12-25).
+
+### 7.7 Storage registers (machine code)
+
+| Register | For |
+|---|---|
+| `$C0` | version |
+| `$C1` | status: 0 busy, 1 error, 2 end of file, 3 card there, 4 read-only, 5 open |
+| `$C2` | command: 1 open to read, 2 open to write, 3 append, 4 close, 5 flush, 6 erase, 7 list (16 entries of 16 bytes), 8 info, 9 abort, 11 discard |
+| `$C3` | error: 1 no card, 2 not found, 3 bad name, 4 full, 5 read-only, 6 read/write failed, 7 too many open, 8 underrun, 9 aborted, 10 wrong state |
+| `$C4` | handle 0-3 |
+| `$C5-$C6` | bytes ready |
+| `$C7` | data, and names |
+| `$C8-$CB` | result or argument |
+| `$CC` | XOR of the data |
+
+Keep reading status while a command runs: the work is done only then.
+
+## 8. Developer tools (debug build only)
+
+The release build takes no orders over USB. For a closer look, build and load a debug build (it also has more on screen for the developers):
+
+```
+node fpga/build/build.mjs ts
+openFPGALoader -b tangnano20k out/fpga/build/ts/impl/pnr/ts.fs
+```
+
+The report comes on the second serial port (pin 69). Sending needs the computer wired to pin 70.
+
+| Tool | Does |
+|---|---|
+| `node tools/fpga-read.mjs --machine` | reads the board's report. It should say `CLOCK OK` |
+| `node tools/fpga-keys.mjs P 2 SS+K 2 ENTER` | types keys |
+| `node tools/fpga-screen.mjs` | reads the stock screen back as text and a picture |
+| `node tools/fpga-load.mjs --leapnext-build --speed 4` | sends a ROM set over USB |
+| `node tools/fpga-tape.mjs FILE.tap --play` | sends a tape |
+
+These were not run for this guide.
+
+## 9. Not in this build
 
 - Picture modes 5 and 6.
 - DMA or `MEMCOPY` to video memory (banks 256-319).
 - The network (`w:`, `n:`).
-- The RAM disk `m:` (and LeapNext's `RAMDISK`).
-- The sprite overlap question `$84` (LeapNext `HIT`).
-- The SCLD 2 string command (13).
-- The link from the stock screen to the SCLD 2: Classic+* `*MODE` pictures do not show BASIC's `PRINT` and drawing. Lab demos that rely on it (and on modes 5 and 6) are left out above.
-- HOME cartridge pages, and a matrix or PS/2 keyboard for the new keys.
+- The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
+- The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.
+- The link from the stock screen to the SCLD 2 (section 5).
+- HOME cartridge pages.
+- A joystick.
+- A matrix or PS/2 keyboard for the new keys. The board has pins for a 2068 key matrix (rows 26,27,16,15,28,25,29,30; columns 73,74,80,85,77), never tried.
 
-## 7. Report a problem
+## 10. Report a problem
 
 Send:
 
@@ -368,4 +802,6 @@ Send:
 
 **If nothing types:** a slowly blinking Pico LED means no keyboard was found (try a plain wired one). Otherwise check the wire to pin 71.
 
-**For more detail from the board**, load a debug build (`node fpga/build/build.mjs ts`, then load `out/fpga/build/ts/impl/pnr/ts.fs`). With it, a computer on the USB cable can read a report and type keys: `node tools/fpga-read.mjs --machine`, `node tools/fpga-keys.mjs P 2 SS+K 2 ENTER`. The report should say `CLOCK OK`.
+## 11. How the examples were checked
+
+Run in the JavaScript lab, set up like the board (no video ROM, 1,792K, SCLD 2, 8x): the Classic+* programs for memory, sound, windows, sprites, the circle and fill, the `c:` words; and LeapNext programs for drawing, `PLAY`, sprites, `FLIP`, windows, files and mode 4. `*speed` was checked with typed lines. Not checked by running: the `*dma` screen restore (no errors, the picture not compared), the `INPUT #n` window word, what colours and shapes look like, and anything on a board. None of this was run on a board for this guide.

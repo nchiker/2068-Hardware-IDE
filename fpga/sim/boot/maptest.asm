@@ -17,7 +17,7 @@ START:  di
         in a,($C5) : ld ($6012),a
         in a,($C7) : ld ($6013),a
         in a,($C9) : ld ($6014),a
-        in a,($CB) : ld ($6015),a        ; unclaimed: $FF
+        in a,($CB) : ld ($6015),a        ; the loaded tape's or cartridge's name, none yet: a space
         ; the pattern: P0 at 0, SEG1 at $2000, SEG2 at $4000, SEG3 at $10000
         ld a,0 : ld b,0 : ld c,0 : call SETA
         ld hl,P0IMG : ld bc,P0LEN : call COPY

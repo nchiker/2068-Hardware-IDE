@@ -96,6 +96,7 @@ RECIPES.G1 = { fat32: true, taps: [['CONNECT', 700]], carts: [['TEST', 'own'], [
   files: [...CLASSIC, ['TAPES/NOTE.TXT', 'x'], ['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')]] };
 RECIPES.G2 = { fat16: true, carts: Array.from({ length: 11 }, (_, i) => ['K' + (i + 1), i === 10 ? 'own' : 'type']), files: CLASSIC };
 RECIPES.G3 = { fat32: true, carts: [['TEST', 'own']], files: CLASSIC };
+RECIPES.G4 = { fat32: true, carts: [['TEST', 'own']], files: [['ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')], ['ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom')], ['CARTS/NOTE.TXT', 'x']] };      // no ROMS/CLASSIC: a cartridge cannot start
 RECIPES.G5 = { fat32: true, carts: FIVE.map((id) => [id.slice(5, 13).toUpperCase(), id]), files: CLASSIC };
 
 // the bytes of a BANKS.BIN of n bytes for C6: every 8K bank different, so a bank written at the wrong place is seen

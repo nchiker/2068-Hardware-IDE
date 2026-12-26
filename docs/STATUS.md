@@ -1,5 +1,6 @@
 # Status
 
+- **Menu and test cartridge fixes after the owner's board use (2026-12-25, branch `menu-wt`; benches, lab and release build, not on the board).** Picking a cartridge starts Classic at once; a menu opened again names the tape or cartridge and says how to take a cartridge out (name kept in `ts_romctl`, so it needs the new bitstream); a key press leaves the test cartridge for BASIC. Boot program 7,985 of 8,192 bytes.
 **Owner decisions (2026-12-05, "yes to both"; `FPGA_ARCHITECTURE.md` section 8): A and A.** (1) The drawing engine is charged by the RAM slots each command takes, at one fixed rate of 14 million slots a second (2.016 ticks a slot), the same in every mode and CPU speed. (2) The watch redraw is charged as engine work at the same rate, by marked cell (16, 32, 32, 64, 64, 128 slots in modes 1-6). The time model is V in the simulator; C and I for hardware. Built (the line below).
 
 - **Network on the board, E1 and E2 (2026-12-25, builder, branch `net-wt`; PC only).** The wire and what `ts_net` must do (`fpga/NET_WIRE.md`), `fpga/store/net.inc` (built with `-DNET`; `STORAGE.BIN` unchanged), a pretend helper, and the helper's logic in C++ (`fpga/pico/net_helper/`). `fpga-net` and `fpga-net-helper` pass. No FPGA logic, no firmware, no board. Not tried on a Pi 400.
