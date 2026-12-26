@@ -759,6 +759,7 @@ DIRSCAN:
         ld hl,sec
         ld de,CURSEC
         call LD32
+        call CHECKNEXT
         ld hl,SBUF
         call RDNEXT
         ld hl,sec           ; the sector once more: a read carries no check of its own
@@ -827,6 +828,24 @@ DIRSCAN:
         pop hl
         ret
 
+; before the walk leaves a cluster: its FAT sector is loaded and checked against the second copy (NEXTCL then reads it from FBUF: a single bad read cannot end a folder early)
+CHECKNEXT:
+        ld a,(isroot)
+        or a
+        ret nz
+        ld a,(sic)
+        inc a
+        ld hl,lim
+        cp (hl)
+        ret nz
+        ld hl,cl
+        ld de,CLU
+        call LD32
+        call FATAT
+        ld hl,CURSEC
+        ld de,sec
+        jp LD32
+
 ; HL = 32 bytes, DE = the name, A = attribute, the cluster in VAL, the size in T2
 NEWENT: push af
         push hl
@@ -887,6 +906,7 @@ SETENT: push hl
 ADDENTRY:
         ld (NENT),a
         call DIRSCAN
+        jp nc,E3            ; the name is there after all: something was read wrong
         ld a,(HAVESLOT)
         or a
         jr nz,.have
@@ -894,6 +914,14 @@ ADDENTRY:
         or a
         ld a,E_FULL
         jp nz,FAILR
+        ld hl,DLAST         ; only a cluster that ends its chain is linked on
+        ld de,CLU
+        call LD32
+        call FATGET
+        ld hl,VAL
+        ld de,EOCV
+        call LT32
+        jp c,E3
         call ALLOC1         ; CLU: cleared before it is linked
         ld hl,CLU
         ld de,TVAL2
@@ -1018,7 +1046,8 @@ WALK:   ld (SEEN),a
         ld a,E_PATH
         jp z,FAILR
         call MKDIR
-        jr .c
+        call FSUPD          ; (a send refused after this keeps the card's free count right)
+        jp .c
 ; HL = an entry: DE = its cluster (4 bytes)
 ENTCP8: push hl
         ld bc,$1A
@@ -1349,8 +1378,11 @@ FILESEC:
 OPCOMMIT:
         ld a,(STATE)
         cp 2
-        jp z,DONE
+        jp z,SAVEDR
         call NEEDFILE
+        xor a
+        ld (WARN),a
+        ld (SWITCHED),a
         ld hl,(NBLK)
         ld de,(EXPECT)
         or a
@@ -1531,10 +1563,14 @@ OPCOMMIT:
         jr .old
 .new:   ld a,$20
         call ADDENTRY
-.old:   ld hl,OLDCL
+.old:   ld a,1
+        ld (SWITCHED),a     ; a failure from here on: saved, with a warning
+        ld hl,OLDCL
         call VALIDCL
         call nc,FREECHAIN
         call FSUPD
+FINISH: xor a
+        ld (SWITCHED),a
         ld a,2
         ld (STATE),a
         ld a,8
@@ -1542,7 +1578,13 @@ OPCOMMIT:
         ld hl,S_SAVED
         ld a,4
         call SHOWNAME
-        jp DONE
+; the answer to COMMIT: one byte, 1 = saved but the old copy's space or the free count may be wrong
+SAVEDR: ld a,(WARN)
+        ld (PAY),a
+        ld de,1
+        xor a
+        call REPLY
+        jp MAIN
 CNT2    equ VARS+237        ; 2
 ; the old file's clusters from OLDCL are free
 FREECHAIN:

@@ -2175,6 +2175,11 @@ PCQ:    in a,($D3)
         call PCB
         ret c
         ld d,a
+        or e
+        ret z
+        ld a,d
+        cp $30                  ; 12K at most (fpga/build/send.mjs's limit)
+        ret nc
         ld hl,$8000
 .d:     call PCB
         ret c

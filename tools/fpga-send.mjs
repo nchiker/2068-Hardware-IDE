@@ -2,11 +2,11 @@
 // Ours (send from the PC, fpga/SEND.md), MIT. Puts files on the card in the board's slot over the USB cable, with no card moving. The board stands on its menu (hold S1 for 2 s); this tool does the rest.
 //   node tools/fpga-send.mjs FILE... [--to FOLDER] [--as NAME]       .tap goes to TAPES, .dck to CARTS, anything else to FILES; --to FOLDER overrides (made if missing, e.g. ROMS/MYSET)
 //   node tools/fpga-send.mjs --list [FOLDER]                          what is on the card (the root without FOLDER)
-//   options: --port /dev/ttyUSB1   --baud 115200|460800 (default 460800; 115200 if the link does not carry it)   --stay (leave the board on the send screen)
+//   options: --port /dev/ttyUSB1   --baud 115200|460800 (default 115200; 460800 falls back to it if the link does not carry it)   --stay (leave the board on the send screen)
 // Names are 8.3 (A-Z, 0-9 and a few marks), folders too. Needs node and sjasmplus; no npm.
 "use strict";
 import { spawnSync } from 'node:child_process';
-import { openSync, writeSync, closeSync, readFileSync, createReadStream } from 'node:fs';
+import { openSync, readSync, writeSync, closeSync, readFileSync, constants } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,7 +57,7 @@ export function makeSession(link, { log = () => {} } = {}) {
     if (rest.readUInt32LE(len) !== crc32(body)) return null;
     return { status: h[0], seq: h[1], data: rest.subarray(0, len) };
   }
-  async function req(op, payload = [], { ms = 2000, tries = 8 } = {}) {
+  async function req(op, payload = [], { ms = 2000, tries = 8, quiet = false } = {}) {
     seq = (seq + 1) % 250;
     const f = request(op, seq, payload);
     for (let t = 1; t <= tries; t++) {
@@ -69,7 +69,7 @@ export function makeSession(link, { log = () => {} } = {}) {
         if (r.status === 1) break;                       // the board saw a damaged frame
         if (r.seq === seq) return r;
       }
-      log('try ' + t + ' of ' + tries + ': no good answer, sending again');
+      if (!quiet) log('try ' + t + ' of ' + tries + ': no good answer, sending again');
     }
     return null;
   }
@@ -79,12 +79,12 @@ export function makeSession(link, { log = () => {} } = {}) {
     if (r.status !== 0) throw new Error(ERRORS[r.status] ?? 'error ' + r.status);
     return r.data;
   };
-  const ping = async (tries, ms = 250) => { const r = await req(OP.ping, [], { tries, ms }); return !!r && r.status === 0; };
+  const ping = async (tries, ms = 250) => { const r = await req(OP.ping, [], { tries, ms, quiet: true }); return !!r && r.status === 0; };
   async function setBaud(b) { await link.setBaud(b); baud = b; }
 
   // the board running our program: asked at both speeds, else the program is sent to the menu
-  async function connect(program, { fast = 460800, waitS = 90, say = () => {} } = {}) {
-    for (const b of fast !== 115200 ? [115200, fast] : [115200]) { await setBaud(b); if (await ping(1)) { await switchBaud(fast); return; } }
+  async function connect(program, { fast = 115200, waitS = 90, say = () => {} } = {}) {
+    for (const b of [115200, 460800]) { await setBaud(b); if (await ping(1)) { await switchBaud(fast); return; } }
     await setBaud(115200);
     const f = upload(program);
     for (let t = 0, told = false; ; t++) {
@@ -92,6 +92,7 @@ export function makeSession(link, { log = () => {} } = {}) {
       let r; const end = wireMs(f.length) + 600;
       while ((r = await reply(end)) && !(r.status === 0 && r.seq === 0xFF)) ;
       if (r) break;
+      if (t % 4 === 3 && await ping(1)) break;          // the program is running already (it has come back to 115200)
       if (!told && t >= 2) { told = true; say('waiting for the menu: hold S1 on the board for 2 seconds'); }
       if (t * end / 1000 > waitS) throw new Error('the board does not answer (is it on the menu, with a build that has this? Is the port right?)');
     }
@@ -104,8 +105,9 @@ export function makeSession(link, { log = () => {} } = {}) {
     await setBaud(want);
     if (await ping(3)) return;
     log('the link does not carry ' + want + ' baud: back to 115200');
-    await setBaud(115200); await link.sleep(1500);
-    if (!(await ping(4))) throw new Error('the board does not answer after the change of speed');
+    await setBaud(115200);
+    if (!(await ping(30)))                  // (the board comes back after 4 s of noise)
+      throw new Error('the board does not answer after the change of speed');
   }
 
   async function list(folder) {
@@ -125,37 +127,38 @@ export function makeSession(link, { log = () => {} } = {}) {
       await must(OP.data, [...le(i, 2), ...data.subarray(i * BLOCK, (i + 1) * BLOCK)], { ms: 8000 });
       progress(Math.min(data.length, (i + 1) * BLOCK), data.length);
     }
-    await must(OP.commit, [], { ms: 300000, tries: 2 });
+    const d = await must(OP.commit, [], { ms: 300000, tries: 2 });
+    return { warning: d[0] === 1 };
   }
   const abort = () => req(OP.abort, [], { tries: 2 });
   const bye = () => req(OP.bye, [], { tries: 2 });
   return { connect, list, send, abort, bye, ping, req, get baud() { return baud; } };
 }
 
-// ---- the serial port
+// ---- the serial port. Read without blocking (a blocked read would keep node from ending): O_NONBLOCK, asked every 2 ms
 export function serialLink(port) {
   const stty = (b) => { const s = spawnSync('stty', ['-F', port, String(b), 'raw', '-echo', 'cs8', '-cstopb', '-parenb', '-crtscts', '-hupcl']); if (s.status !== 0) throw new Error(port + ': ' + String(s.stderr).trim()); };
   stty(115200);
-  const fd = openSync(port, 'r+');
-  let have = [], size = 0, wake = null;
-  const st = createReadStream(port);
-  st.on('data', (d) => { have.push(d); size += d.length; wake?.(); });
-  st.on('error', () => {});
+  const fd = openSync(port, constants.O_RDWR | constants.O_NONBLOCK | constants.O_NOCTTY);
+  let have = Buffer.alloc(0);
+  const chunk = Buffer.alloc(4096);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pull = () => { for (;;) { let n; try { n = readSync(fd, chunk, 0, chunk.length, null); } catch (e) { if (e.code === 'EAGAIN') return; throw e; } if (n <= 0) return; have = Buffer.concat([have, chunk.subarray(0, n)]); } };
   return {
     sleep,
-    write: async (bytes) => { for (let o = 0; o < bytes.length;) o += writeSync(fd, bytes, o); },
+    write: async (bytes) => { for (let o = 0; o < bytes.length;) { try { o += writeSync(fd, bytes, o); } catch (e) { if (e.code !== 'EAGAIN') throw e; await sleep(2); } pull(); } },
     read: async (n, ms) => {
       const end = Date.now() + ms;
-      while (size < n) {
-        const left = end - Date.now(); if (left <= 0) return null;
-        await new Promise((r) => { const t = setTimeout(r, left); wake = () => { clearTimeout(t); r(); }; }); wake = null;
+      for (;;) {
+        pull();
+        if (have.length >= n) { const out = have.subarray(0, n); have = have.subarray(n); return out; }
+        if (Date.now() >= end) return null;
+        await sleep(2);
       }
-      const all = Buffer.concat(have); have = [all.subarray(n)]; size -= n; return all.subarray(0, n);
     },
     setBaud: async (b) => stty(b),
-    drop: async () => { have = []; size = 0; },
-    close: () => { try { closeSync(fd); } catch {} st.destroy(); },
+    drop: async () => { pull(); have = Buffer.alloc(0); },
+    close: () => { try { closeSync(fd); } catch {} },
   };
 }
 
@@ -163,7 +166,7 @@ async function main() {
   const args = process.argv.slice(2);
   const opt = (n, d) => { const i = args.indexOf(n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
   const flag = (n) => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
-  const port = opt('--port', '/dev/ttyUSB1'), to = opt('--to', null), as = opt('--as', null), baud = Number(opt('--baud', 460800)), stay = flag('--stay'), listing = flag('--list');
+  const port = opt('--port', '/dev/ttyUSB1'), to = opt('--to', null), as = opt('--as', null), baud = Number(opt('--baud', 115200)), stay = flag('--stay'), listing = flag('--list');
   const usage = 'usage: node tools/fpga-send.mjs FILE... [--to FOLDER] [--as NAME] | --list [FOLDER]   [--port P] [--baud 115200|460800] [--stay]';
   if (!DIVISORS[baud] || (!listing && !args.length) || (as && args.length !== 1)) { console.log(usage); process.exit(2); }
   // everything that can be wrong on this side is found before the board is asked
@@ -184,14 +187,15 @@ async function main() {
         for (const e of await s.list(folderList)) console.log(e.name.padEnd(13) + (e.dir ? '  <folder>' : String(e.size).padStart(10)) + (e.readonly ? '  read-only' : ''));
       } else for (const f of files) {
         const t0 = Date.now(); let last = 0;
-        await s.send(f.data, f.name, f.folder, { progress: (n, all) => { if (Date.now() - last > 500 || n === all) { last = Date.now(); process.stdout.write('\r' + f.name + ' ' + Math.round(n / 1024) + ' of ' + Math.round(all / 1024) + ' KB '); } } });
+        const { warning } = await s.send(f.data, f.name, f.folder, { progress: (n, all) => { if (Date.now() - last > 500 || n === all) { last = Date.now(); process.stdout.write('\r' + f.name + ' ' + Math.round(n / 1024) + ' of ' + Math.round(all / 1024) + ' KB '); } } });
         const sec = (Date.now() - t0) / 1000;
         console.log((f.data.length ? '\r' : '') + f.folder + '/' + f.name.toUpperCase() + ': ' + f.data.length + ' bytes, written and checked, ' + sec.toFixed(1) + ' s (' + (f.data.length / 1024 / sec).toFixed(1) + ' KB/s at ' + s.baud + ' baud)');
+        if (warning) console.log('warning: ' + f.name.toUpperCase() + ' is saved, but the card reported an error afterwards (old space or the free count): run a disk check on a PC');
       }
     } catch (e) { await s.abort(); throw e; }
     finally { if (!stay) await s.bye(); }
   } catch (e) { console.log('\nfpga-send: ' + e.message); code = 1; }
   link?.close();
-  process.stdout.write('', () => (code ? process.exit(code) : process.kill(process.pid, 'SIGKILL')));      // a read of the port would keep node alive (as fpga-load)
+  process.exitCode = code;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

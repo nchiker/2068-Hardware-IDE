@@ -5,14 +5,14 @@
 "use strict";
 import { mkdirSync, rmSync, openSync, ftruncateSync, closeSync, writeFileSync, readFileSync, copyFileSync, writeSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { buildBoot } from '../fpga/build/boot.mjs';
 import { buildSend } from '../fpga/build/send.mjs';
 import { runBoot } from '../fpga/sim/boot/boot-bench.mjs';
 import { makeSession, crc32 } from '../tools/fpga-send.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIR = ROOT + 'out/fpga/send/test/';
-for (const t of ['mkfs.fat', 'mmd', 'mcopy', 'mdir', 'mattrib', 'fsck.fat']) if (spawnSync('which', [t]).status !== 0) { console.log('NOT RUN: ' + t + ' not found'); process.exit(77); }
+for (const t of ['mkfs.fat', 'mmd', 'mcopy', 'mdir', 'mattrib', 'fsck.fat', 'python3', 'dd', 'stty']) if (spawnSync('which', [t]).status !== 0) { console.log('NOT RUN: ' + t + ' not found'); process.exit(77); }
 const tool = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, MTOOLS_SKIP_CHECK: '1' } }); if (r.status !== 0) throw new Error(cmd + ' ' + args.join(' ') + ': ' + r.stderr + r.stdout); return r.stdout; };
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL ' + m); };
 rmSync(DIR, { recursive: true, force: true }); mkdirSync(DIR, { recursive: true });
@@ -88,6 +88,99 @@ async function basic(kind, fat16) {
 
 await basic('fat32', false);
 await basic('fat16', true);
+
+// ---- one bad read of a FAT sector while a full folder is walked: no file in it is lost (each read of the FAT's first sector spoiled in turn)
+{
+  const img = image('badfat', { folders: ['FILES'] }), want = {};
+  for (let i = 0; i < 46; i++) { const p = 'FILES/P' + i + '.BIN'; want[p] = data(300 + i, i); put(img, p, want[p]); }          // 3 clusters, the last full
+  const FAT = 32, nu = data(600, 1);
+  const dry = machine(img); await dry.connect(); const n0 = dry.r.card.reads.length; await sendOne(dry, 'FILES/NEW.BIN', nu);
+  const at = dry.r.card.reads.slice(n0).map((s, i) => (s === FAT ? i : -1)).filter((i) => i >= 0);
+  if (at.length < 3) fail('bad FAT read: only ' + at.length + ' reads of the FAT sector seen');
+  let saved = 0, refusedN = 0;
+  for (const target of at) {
+    const m = machine(img); await m.connect(); const base = m.r.card.reads.length, w = m.r.card.written, has = w.has.bind(w), get0 = w.get.bind(w); let hit = false;
+    w.has = (s) => { if (m.r.card.reads.length - base === target && s === FAT) { hit = true; return true; } return has(s); };
+    w.get = (s) => { if (hit) { hit = false; return Buffer.alloc(512, 0xFF); } return get0(s); };
+    let ok1 = true; try { await sendOne(m, 'FILES/NEW.BIN', nu); saved++; } catch { ok1 = false; refusedN++; }
+    w.has = has; w.get = get0;
+    const s = snapshot(img, m.log, DIR + 'snap.img');
+    const lost = Object.keys(want).filter((p) => !get(s, p)?.equals(want[p]));
+    if (lost.length) fail('bad FAT read ' + target + ': ' + lost.length + ' old files lost');
+    if (ok1 && !get(s, 'FILES/NEW.BIN')?.equals(nu)) fail('bad FAT read ' + target + ': reported saved, the file is not there');
+  }
+  console.log('one bad FAT read, ' + at.length + ' places: ' + saved + ' saved, ' + refusedN + ' refused, no file lost');
+}
+
+// ---- a card with a partition table and 32 KB clusters
+{
+  const kb = 2300 * 1024, raw = image('big', { kb, spc: 64, folders: ['FILES', 'CARTS'] }), want = {};
+  for (let i = 0; i < 4; i++) { want['FILES/P' + i + '.BIN'] = data(40000 + i, i); put(raw, 'FILES/P' + i + '.BIN', want['FILES/P' + i + '.BIN']); }
+  const img = DIR + 'mbr.img', fd = openSync(img, 'w'), mbr = Buffer.alloc(512);
+  mbr[446 + 4] = 0x0C; mbr.writeUInt32LE(2048, 446 + 8); mbr.writeUInt32LE(kb * 2, 446 + 12); mbr[510] = 0x55; mbr[511] = 0xAA; writeSync(fd, mbr, 0, 512, 0); closeSync(fd);
+  const dd = (a) => tool('dd', [...a, 'bs=1M', 'conv=sparse,notrunc', 'status=none']);
+  dd(['if=' + raw, 'of=' + img, 'seek=1']);
+  const m = machine(img); await m.connect();
+  for (const [p, n, seed] of [['FILES/P1.BIN', 100000, 9], ['ROMS/A/B/HOME.ROM', 16384, 5], ['FILES/N2.BIN', 32769, 7], ['FILES/P2.BIN', 0, 3], ['CARTS/X.DCK', 300001, 8]]) { want[p] = data(n, seed); await sendOne(m, p, want[p]); }
+  const whole = snapshot(img, m.log, DIR + 'snap.img'), part = DIR + 'part.img'; rmSync(part, { force: true });
+  dd(['if=' + whole, 'of=' + part, 'skip=1']);
+  const f = fsck(part); if (f.status !== 0 || BAD.test(f.out)) fail('partitioned: fsck: ' + f.out.trim());
+  for (const [p, b] of Object.entries(want)) if (!get(part, p)?.equals(b)) fail('partitioned: ' + p);
+  ok(m, 'partitioned'); console.log('partitioned card, 32 KB clusters: all files right');
+}
+
+// ---- only the PC-to-board way carries 460800: both ends come back to 115200
+{
+  const m = machine(image('oneway', { folders: ['FILES'] }));
+  m.r.serial.corrupt = { tx: (n, b) => (m.r.serial.div === 61 ? 0xA7 : b) };
+  await m.connect();
+  if (m.s.baud !== 115200 || m.r.serial.div !== 245) fail('one-way fast line: PC ' + m.s.baud + ', board divisor ' + m.r.serial.div);
+  await sendOne(m, 'FILES/F.BIN', data(3000, 2)); check('one-way fast line', m, { 'FILES/F.BIN': data(3000, 2) }); ok(m, 'oneway');
+  console.log('460800 only towards the board: both back to 115200');
+}
+
+// ---- the card fails after the new file is in place: saved, with a warning
+{
+  const img = image('warn', { folders: ['FILES'] }); put(img, 'FILES/A.BIN', data(5000, 1));
+  const m = machine(img); await m.connect();
+  const w = m.r.card.written, set = w.set.bind(w); let entry = false;
+  w.set = (s, d) => { if (entry) return set(s, Buffer.alloc(512, 0x5A)); if (Buffer.from(d).includes('A       BIN')) entry = true; return set(s, d); };          // every write after the folder entry's goes wrong
+  const r = await m.s.send(data(7000, 2), 'A.BIN', 'FILES').catch((e) => e);
+  if (!r.warning) fail('late failure: ' + (r.message ?? 'no warning'));
+  w.set = set;
+  const s = snapshot(img, m.log.filter((e) => e[1][0] !== 0x5A || !e[1].equals(Buffer.alloc(512, 0x5A))), DIR + 'snap.img');
+  if (!get(s, 'FILES/A.BIN')?.equals(data(7000, 2))) fail('late failure: the new file is not there');
+  console.log('a failure after the switch: saved, with a warning');
+}
+
+// ---- the tool itself on a serial port (a pty whose other end answers as the board): it ends by itself, with 0 or 1
+{
+  const py = 'import os,pty,select,sys,tty\nm,s=pty.openpty(); tty.setraw(s)\nsys.stderr.write(os.ttyname(s)+"\\n"); sys.stderr.flush()\nwhile True:\n r=select.select([m,0],[],[],60)[0]\n if not r: break\n if m in r: os.write(1,os.read(m,4096))\n if 0 in r:\n  d=os.read(0,4096)\n  if not d: break\n  os.write(m,d)\n';
+  const reply = (status, seq, body = []) => { const b = Buffer.from([status, seq, body.length & 255, body.length >> 8, ...body]), c = Buffer.alloc(4); c.writeUInt32LE(crc32(b)); return Buffer.concat([Buffer.from('tx'), b, c]); };
+  writeFileSync(DIR + 'cli.bin', data(2000, 1));
+  for (const [label, beginStatus, wantCode] of [['a send', 0, 0], ['a refused send', 4, 1]]) {
+    const board = spawn('python3', ['-c', py], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const port = await new Promise((res) => board.stderr.once('data', (d) => res(String(d).trim())));
+    let buf = Buffer.alloc(0), running = false;
+    board.stdout.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        if (buf.length < 4) return;
+        if (buf[0] === 0x54 && buf[1] === 0x53) { const n = buf.readUInt16LE(2) + 8; if (buf.length < n) return; buf = buf.subarray(n); running = true; board.stdin.write(reply(0, 0xFF, [1])); continue; }
+        if (buf[0] === 0x54 && buf[1] === 0x58) { if (buf.length < 6) return; const n = buf.readUInt16LE(4) + 10; if (buf.length < n) return; const op = buf[2], seq = buf[3]; buf = buf.subarray(n); if (running) board.stdin.write(reply(op === 4 ? beginStatus : 0, seq, op === 6 ? [0] : [])); continue; }
+        buf = buf.subarray(1);
+      }
+    });
+    const t0 = Date.now();
+    const cli = spawn(process.execPath, [ROOT + 'tools/fpga-send.mjs', DIR + 'cli.bin', '--port', port], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; cli.stdout.on('data', (d) => (out += d)); cli.stderr.on('data', (d) => (out += d));
+    const timer = setTimeout(() => cli.kill('SIGKILL'), 30000);
+    const [code, sig] = await new Promise((res) => cli.on('close', (c, g) => res([c, g])));
+    clearTimeout(timer); board.kill();
+    if (code !== wantCode || sig) fail('the tool, ' + label + ': exit ' + code + ' ' + (sig ?? '') + ': ' + out.trim());
+    else console.log('the tool, ' + label + ': exit ' + code + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+  }
+}
 
 // ---- damaged and lost bytes, both ways; a link without the fast speed
 {

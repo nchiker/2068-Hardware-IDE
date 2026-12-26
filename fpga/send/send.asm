@@ -114,6 +114,11 @@ T2      equ VARS+215        ; 4
 SEEN    equ VARS+219        ; something of a frame arrived
 NEWDIV  equ VARS+220
 BWAIT   equ VARS+243
+SWITCHED equ VARS+244       ; COMMIT has put the new file in place
+WARN    equ VARS+245
+CURDIV  equ VARS+246        ; the line's divisor now
+JUNK    equ VARS+247        ; something has come in that was no good frame yet
+LASTGOOD equ VARS+248       ; 2: the frame count when the first of it came
 DECB    equ VARS+221        ; 6: a number as text
 
         jp AGENT
@@ -163,6 +168,10 @@ AGENT:  ld (SPS),sp
         ld (FDIRTY),a
         ld (mnt),a
         ld (BWAIT),a
+        ld (SWITCHED),a
+        ld (WARN),a
+        ld a,245
+        ld (CURDIV),a
         ld a,2
         out ($D3),a
         call CLS
@@ -179,7 +188,9 @@ AGENT:  ld (SPS),sp
         ld de,1
         xor a
         call REPLY
-MAIN:   ld sp,STACK
+MAIN:   xor a
+        ld (JUNK),a
+MAIN2:  ld sp,STACK
         call RXFRAME
         jr c,.bad
         ld a,(OP)
@@ -207,7 +218,28 @@ MAIN:   ld sp,STACK
         ld a,E_FRAME
         ld de,0
         call REPLY
-        jr MAIN
+        jr MAIN2
+
+; back to 115,200
+SLOW:   ld a,245
+        ld (CURDIV),a
+        out ($D5),a
+        ld a,2
+        out ($D3),a
+        xor a
+        ld (JUNK),a
+        ret
+; something came in: the time of the first of it (A kept)
+HEARD:  push af
+        ld a,(JUNK)
+        or a
+        jr nz,.x
+        inc a
+        ld (JUNK),a
+        ld hl,(frames)
+        ld (LASTGOOD),hl
+.x:     pop af
+        ret
 
 ; any key held: back to the menu
 ANYKEY: ld bc,$00FE
@@ -276,12 +308,29 @@ RXFRAME:
         or a
         sbc hl,de
         jp nc,.no
-.p:     in a,($D3)
+.p:     ld a,(CURDIV)           ; at the fast speed: 4 s of nothing but noise (the PC is back at 115,200) and the board is too
+        cp 245
+        jr z,.p2
+        ld a,(JUNK)
+        or a
+        jr z,.p2
+        ld hl,(frames)
+        ld de,(LASTGOOD)
+        or a
+        sbc hl,de
+        ld de,240
+        or a
+        sbc hl,de
+        call nc,SLOW
+.p2:    in a,($D3)
+        and 5                   ; a byte, or a framing error
+        jr z,.nob
+        call HEARD
         rra
         jr c,.has
-        call ANYKEY
+.nob:   call ANYKEY
         jp nz,QUIT
-        jr .t
+        jp .t
 .has:   in a,($D1)
         cp 'T'
         jr nz,.t
@@ -413,6 +462,16 @@ DONE:   ld de,0
 ; a failure: A = status. The file in hand is given up.
 FAILR:  ld sp,STACK
         push af
+        ld a,(SWITCHED)     ; the file is in place already: saved, with a warning
+        or a
+        jr z,.fail
+        ld a,1
+        ld (WARN),a
+        call FORGETFAT
+        xor a
+        ld (QUIET),a
+        jp FINISH
+.fail:
         ld hl,$FFFF
         ld (fat_sec),hl
         ld (fat_sec+2),hl
@@ -466,6 +525,7 @@ OPBAUD: ld a,(PAY)
         jp c,FAILR
         ld a,(PAY)
         ld (NEWDIV),a
+        ld (CURDIV),a
         ld de,0
         xor a
         call REPLY
@@ -491,10 +551,7 @@ OPBAUD: ld a,(PAY)
         ld a,(OP)
         cp 1
         jp z,OPPING
-.back:  ld a,245
-        out ($D5),a
-        ld a,2
-        out ($D3),a
+.back:  call SLOW
         jp MAIN
 OPABORT:
         xor a
