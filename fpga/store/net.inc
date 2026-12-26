@@ -1,6 +1,6 @@
 ; Ours (network E1), MIT. The network registers $D0-$D9 done by the storage program, by visits (fpga/REMAINING_PLAN.md part E; the wire and the hardware
 ; this expects are in fpga/NET_WIRE.md). A port of core/net-part.js: what the lab calls the "host" is the helper board, asked over its serial line. Built only with
-; -DNET: ts_net does not exist yet (step E3), so STORAGE.BIN is unchanged. Nothing here waits for the network: every question is answered at once, "pending" if need be.
+; -DNET, which STORAGE.BIN is (step E3; fpga/rtl/board/ts_net.v). Nothing here waits for the network: every question is answered at once, "pending" if need be.
 ; One piece of a handle is 128 bytes (the lab: 256). Work RAM from NVARS; no port, pointer or handle of the storage driver's is touched.
 
 NVARS     equ WORK + $2000

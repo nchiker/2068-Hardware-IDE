@@ -59,13 +59,26 @@ function bench() {
     else if (k < 93) { await visit(0xF1, rnd(2) ? 0x40 + rnd(4) : rnd(256)); await visit(0xF3, 4 + rnd(3)); same('read $EF', await b.vr(0xEF), m.in(0xEF)); }
     else if (k < 95) await visit(0xF7, rnd(2) ? 0 : 120 + rnd(10));
     else if (k < 98) { const port = [0xE9, 0xEB, 0xED, 0xF1, 0xF3, 0xF7][rnd(6)]; same('read port ' + port.toString(16), await b.vr(port), m.in(port)); }
-    else if (k < 99) { await causes('before reset'); await b.say(rnd(2) ? 'rst' : 'forget'); m.reset(); buf.fill(0, 0x440, 0x444); await visit(0xE9, 0); await visit(0xF1, 0); await visit(0xF3, 4); m.last = 0; m.reg = 0; used = false; for (const r of [2, 4]) { m.cause |= m.write(r, 1); await b.w(r, 1); } }
+    else if (k < 99) { await causes('before reset'); await b.say(rnd(2) ? 'rst' : 'forget'); m.reset(); await visit(0xE9, 0); await visit(0xF1, 0); await visit(0xF3, 4); m.last = 0; m.reg = 0; used = false; for (const r of [2, 4]) { m.cause |= m.write(r, 1); await b.w(r, 1); } }
     else await setup();
     if (k < 72) { used = true; await causes('after'); await b.say('leave'); }
     if (ops % 500 === 499) for (let h = 0; h < 4; h++) { await visit(0xE9, h); for (const port of [0xEB, 0xED]) same(`handle ${h} port ${port}`, await b.vr(port), m.in(port)); }
   }
   check('4,000 random accesses: the RTL reads what the model reads, with the same causes', !bad.length && used, bad.join('; '));
   check('... and every cause but the report came up', (causesSeen & 63) === 63, causesSeen);
+}
+
+// ---- an older STORAGE.BIN (no NET): every visit only ends --------------------------------------------------------------
+{
+  const b = bench(), seen = [];
+  const look = async () => { const v = [await b.r(1), await b.r(3)]; await b.say('leave'); return v.join(); };
+  await b.say('idle 100');
+  seen.push(await look());
+  await b.w(4, 0); for (const c of [50, 0]) await b.w(7, c); await b.w(2, 3); await b.say('leave');
+  seen.push(await look());
+  await b.say('forget'); await b.say('idle 100');
+  seen.push(await look());
+  check('nothing serves the registers: status reads ERROR (not busy), code 1 (off), also after a command and NEW', seen.join(' ') === '2,1 2,1 2,1', seen.join(' '));
 }
 
 // ---- the trap --------------------------------------------------------------------------------------------------------

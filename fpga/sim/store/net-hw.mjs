@@ -1,4 +1,4 @@
-// Ours (network E1), MIT. A model of what ts_net is to do (fpga/NET_WIRE.md, step E3: not built): the registers $D0-$DF as a 2068 program sees them, the ports
+// Ours (network E1), MIT. A model of what ts_net is to do (fpga/NET_WIRE.md; the RTL is fpga/rtl/board/ts_net.v): the registers $D0-$DF as a 2068 program sees them, the ports
 // the storage program (built with -DNET) sees, and the serial line to a helper at 1 Mbaud. Used by the JS bench (bench.mjs, option net).
 "use strict";
 
@@ -15,8 +15,11 @@ export function createNetHw({ buf, helper, now, byteT = BYTE_T }) {
     handles: Array.from({ length: 4 }, fresh), sel: 0, psel: 0, ptr: 0, txn: 0, last: 0, reg: 0, cause: 0, busy: false,
     rx: [], txUntil: 0, faults: 0,
   };
+  // Status ERROR and code 1 (off) until the storage program writes them: with a STORAGE.BIN without NET a command reports J.
+  function blank() { buf.set([0x02, 0x01, 0, 0], REG.stat); }
   const rx = (hn, count) => REG.rx + hn * 128 + (count & 127);
-  h.reset = () => { h.handles.forEach((x) => Object.assign(x, fresh())); h.sel = 0; h.txn = 0; h.cause = 0; h.busy = false; h.rx = []; buf.fill(0, 0x440, 0x444); };
+  h.reset = () => { h.handles.forEach((x) => Object.assign(x, fresh())); h.sel = 0; h.txn = 0; h.cause = 0; h.busy = false; h.rx = []; blank(); };
+  blank();
 
   // ---- the storage program's ports
   h.in = (port) => {

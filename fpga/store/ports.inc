@@ -55,7 +55,7 @@ R_ERR    equ $01            ; the error code $C3 shows
 R_ARG    equ $08            ; 4 bytes: written at $C8-$CB
 R_RES    equ $0C            ; 4 bytes: read at $C8-$CB
 
-; ---- the network (step E; fpga/NET_WIRE.md), used only by a program built with -DNET. Hardware: ts_net, not built. Its handles 0-3 are handles 4-7 of the state memory;
+; ---- the network (step E; fpga/NET_WIRE.md), used only by a program built with -DNET. Hardware: ts_net.v, with a state memory of its own for its handles 0-3;
 ; it has a pointer and a handle select of its own, so the storage driver's are never touched.
 P_NSER   equ $E3            ; the serial line to the helper: read the next byte, write a byte
 P_NSST   equ $E5            ; read: bit 0 a byte waits, bit 1 still sending, the rest 0 ($FF: no ts_net); write: forget what was received

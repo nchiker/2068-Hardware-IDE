@@ -2,7 +2,9 @@
 // fpga/sim/store/net-hw.mjs: the registers' data is hardware, the storage program (built with NET, fpga/store/net.inc) is visited only for what needs thought.
 // Program's side: $D0-$DF chosen with OUT ($27), used at $2F (reg_sel, as ts_store's $Cx). Storage program's side, in a visit: $E3-$F7 (fpga/store/ports.inc).
 // The storage is ts_gw_store's block RAM, shared with ts_store: pointer p is byte p + $100 ($440 the register page, $480 the staged bytes, $500 the handles' bytes).
-// The handle state (count 9, state 4, XOR 8) is in RAM16; a sweep after a reset or NEW clears it and the four register bytes.
+// The handle state (count 9, state 4, XOR 8) is in RAM16; a sweep after a reset or NEW clears it and sets the four register bytes: status $02 (error), code 1
+// (off), 0, 0. The storage program writes over them at its first visit; an older STORAGE.BIN without NET never does, and programs then see "off" (report J),
+// not a command that seems to work.
 // The serial line: 1 Mbaud, 8N1 (DIV 28 of 28.224 MHz: 0.8 % fast), received bytes in 256 bytes of block RAM. With nothing wired the input is pulled up: no byte ever comes.
 // A visit is asked for once and dropped when a visit ends, whatever was read: an older STORAGE.BIN without NET then cannot be visited for ever.
 // The report: stock's error path is $0053 POP HL, $0054 LD L,(HL), $0055 LD (IY+0),L. The byte read at $0054 is the report's code less one: $FF "0 OK" and 8 "STOP"
@@ -149,7 +151,7 @@ module ts_net #(parameter DIV = 28) (
   wire wcmd = pw && r == 4'h2;
   assign b_we = sw_step || vwb || wcmd || take_w;
   assign b_wa = sw_step ? {9'b101010000, sw[1:0]} : vwb ? ptr + 11'h100 : wcmd ? 11'h543 : {4'b1011, txn[6:0]};
-  assign b_wd = sw_step ? 8'd0 : io_wdata;
+  assign b_wd = !sw_step ? io_wdata : (sw[1:0] == 2'd0) ? 8'h02 : (sw[1:0] == 2'd1) ? 8'h01 : 8'h00;   // $440 status: ERROR; $441: off
 
   // ---- the handle state's one write port
   wire vwc = vw && io_addr == 8'hEB, vws = vw && io_addr == 8'hED;

@@ -152,9 +152,17 @@ before it). The Pico's pins are on the same side as GP0: pin 1 is at the USB end
 | machine to Pico | GP9 (pin 12) | pin **52**: 1st from the HDMI end |
 | Pico to machine | GP8 (pin 11) | pin **53**: 2nd from the HDMI end |
 
+On the breadboards, rows numbered as in the bench table above: Pico row **14** is GP8 and row **15** is GP9; Tang row **22** is pin 52 and row **21** is pin 53.
+So: Pico row 15 to Tang row 22, Pico row 14 to Tang row 21. (52 and 53 are also the HDMI cable's DDC lines, `PINS.md`.)
+
 GND, 5 V and the key wire stay as they are. 3.3 V only: never 5 V on 52 or 53.
 
-1. Pico with **no wires to the Tang**: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2` drive. Unplug.
+1. **Build the firmware first** (tools as in "To rebuild" above): a `out/pico/rpipico/` file may be an older, keys-only one (the main folder's is of 22 December).
+
+       arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --library fpga/pico/net_helper --output-dir out/pico/rpipico fpga/pico/pico_bridge
+
+   Then, Pico with **no wires to the Tang**: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2` drive. Unplug.
+   To go back to keys only, copy `out/pico/release/pico_bridge.ino.uf2` (main folder) the same way.
 2. The new `STORAGE.BIN` on the SD card, as `ROMS/STORAGE.BIN` (`node fpga/build/store.mjs` makes `out/fpga/store/STORAGE.BIN`; copy it with a card reader, or with
    `node tools/fpga-send.mjs out/fpga/store/STORAGE.BIN --to ROMS`, `SEND.md`). The card's `ROMS/CLASSICX` must be there.
 3. Wire, the new bitstream in the Tang, and in the ROM menu take **CLASSIC + \* COMMANDS**.

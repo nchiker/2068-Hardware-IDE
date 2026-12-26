@@ -62,7 +62,7 @@ The program's side, `$D0-$DF` through `OUT ($27)` and port `$2F`. It has a state
 | `$D9` | XOR | clears it |
 
 - Any read of `$D1-$D8` while the program has set BUSY brings a visit. A chosen handle over 3: `$D5-$D7` and `$D9` read 0, `$D7` writes are ignored.
-- The first access after a reset or `NEW` is a visit, as for `$Cx` (causes `C_COLD`, `C_FRESH` on `$D1`). Reset and `NEW` clear the state, the chosen handle and the staged count.
+- The first access after a reset or `NEW` is a visit, as for `$Cx` (causes `C_COLD`, `C_FRESH` on `$D1`). Reset and `NEW` clear the state, the chosen handle and the staged count, and set `$440` to `$02` (error), `$441` to 1 (off), `$442-$443` to 0, which stands until a storage program with `NET` writes them.
 - A report brings a visit, once the network has been used: the fetch at `$0055` after the read of `$0054`, whose byte says the code (`0 OK` and `8 STOP` are not failures).
 - A visit's cause is dropped when the visit ends, so a `STORAGE.BIN` built without `NET` cannot loop on it.
 - A visit comes before the next instruction, as storage's do.
@@ -94,7 +94,7 @@ simulation is slow, and the link's retries run in real time). It takes about 9 m
 - **Switch on and Wi-Fi joined are one flag** (`set_on`). Whether the switch reads on before the network is joined, and what a program sees while it joins, is not decided.
 
 Other known differences and gaps:
-- The first read of `$D1` after a reset shows the value from before the helper was greeted (ON may read 0): the visit comes after the read.
+- The first read of `$D1` after a reset shows the value from before the helper was greeted (`$02`: ERROR set, ON 0, with `$D3` = 1): the visit comes after the read.
   The ROM's words write `$D4` first, so they do not see it.
 - A report before the helper has ever answered is ignored (no line can be half written then).
 
@@ -113,7 +113,7 @@ bench), `tests/fpga-net-scene.mjs` (the whole board machine with the real boot R
 | Case | What happens |
 |---|---|
 | New bitstream and `STORAGE.BIN`, no helper wired | `$D0` reads 1; the first use waits about a second, then the network is off (error 1). Nothing freezes |
-| New bitstream, old `STORAGE.BIN` | `$D0` reads 1, status stays off, no command does anything. Nothing freezes |
+| New bitstream, old `STORAGE.BIN` | `$D0` reads 1, `$D1` stays `$02` (error) and `$D3` 1 (off): every command reports J. Nothing freezes |
 | Old bitstream, new `STORAGE.BIN` | as before: no network |
 | No `STORAGE.BIN` | `$D0` reads 0 |
 

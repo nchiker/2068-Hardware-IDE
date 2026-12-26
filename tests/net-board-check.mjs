@@ -1,4 +1,4 @@
-// Network E3, the owner's check on the board (docs/NET_BOARD_CHECK.md), rehearsed in the lab first with the same PC keys, key by key: the PC key map
+// Network E3, the owner's check on the board (fpga/PICO_BRIDGE.md, "The network check"), rehearsed in the lab first with the same PC keys, key by key: the PC key map
 // (app/pc-keyboard.js, which the Pico's bridge follows) into the stock ROM with the * commands, and a machine 2 that answers as the Pico's pretend one does
 // (fpga/pico/net_helper/pretend.cpp: "2 got: " and the line). No browser, nothing leaves the computer.      node tests/net-board-check.mjs
 "use strict";
@@ -9,7 +9,8 @@ import { createWebHost } from '../app/web-host.js';
 import { createLinkHost, createNetHost } from '../app/link-host.js';
 import { PENDING } from '../core/net-part.js';
 import { createPretendLan } from './net-lib.mjs';
-import { run, text, chord } from './commands-lib.mjs';
+import { run, text, chord, enter } from './commands-lib.mjs';
+import { createNetHw } from '../fpga/sim/store/net-hw.mjs';
 import { homeRom, exRom, checker } from './lib.mjs';
 
 const { check, done } = checker();
@@ -65,29 +66,42 @@ const extended = async (digit) => {                 // Alt once (the cursor turn
   await tap(digit, 'Digit' + digit);
   kb.keyUp(event('Control', 'ControlLeft')); await frames(5);
 };
-const enter = async () => { await tap('Enter', 'Enter'); for (let i = 0; i < 600 && !/\d OK|^[A-Z] /m.test(text(m).split(' | ').at(-1)); i++) await frames(1); await frames(5); return text(m); };
+const pressEnter = async () => { await tap('Enter', 'Enter'); for (let i = 0; i < 600 && !/\d OK|^[A-Z] /m.test(text(m).split(' | ').at(-1)); i++) await frames(1); await frames(5); return text(m); };
 const ok = (s) => /0 OK/.test(s.split(' | ').at(-1));
 
 // 1. OPEN #4,"n:2"
 await extended('4'); await typed('4,"n:2"');
-let s = await enter();
+let s = await pressEnter();
 check('OPEN #4,"n:2" is 0 OK', ok(s), s);
 // 2. PRINT #4;"HELLO"
 await typed('p#4;"HELLO"');
-s = await enter();
+s = await pressEnter();
 check('PRINT #4;"HELLO" is 0 OK', ok(s), s);
 // 3. INPUT #4;LINE a$: PRINT a$
 await typed('i#4;'); await extended('3'); await typed('a$:pa$');
-s = await enter();
+s = await pressEnter();
 check('INPUT #4;LINE a$: PRINT a$ shows "2 got: HELLO"', s.includes('2 got: HELLO') && ok(s), s);
 // 4. keys still typing
 await typed('p"KEYS STILL TYPE"');
-s = await enter();
+s = await pressEnter();
 check('PRINT "KEYS STILL TYPE"', s.includes('KEYS STILL TYPE') && ok(s), s);
 // 5. CLOSE #4
 await extended('5'); await typed('4');
-s = await enter();
+s = await pressEnter();
 check('CLOSE #4 is 0 OK', ok(s), s);
+
+// A new bitstream with an old STORAGE.BIN: ts_net's registers with nothing serving them (net-hw.mjs, never visited). The ROM's words must report J, not hang.
+{
+  const old = machineFor({ ...PRESETS[0].slots }, { home: homeRom, ex: exRom }, { commandRom: rom, netHost: createNetHost(createWebHost({ fetch: async () => new Response('', { status: 404 }) }), own) });
+  const hw = createNetHw({ buf: new Uint8Array(0x800), helper: { byte: () => null }, now: () => 0 }), part = old.added.net;
+  part.read = (r) => hw.read(r - 0xD0).v;
+  part.write = (r, v) => { hw.write(r - 0xD0, v); };
+  run(old, 200); chord(old, ['ENTER']); run(old, 20);
+  for (const line of ['OPEN #4,"n:2"', 'CAT "n:"']) {
+    const shown = enter(old, line);
+    check(`an old STORAGE.BIN: ${line} is report J`, /(^|\| )J /.test(shown.split(' | ').at(-1)), shown);
+  }
+}
 
 clearInterval(timer);
 two.close(); own.close();
