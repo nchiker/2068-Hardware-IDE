@@ -126,7 +126,7 @@ module ts_top(input clk27, input clk_ms,
   localparam TOP = 3;      // W3 (F-181): the board's top speed, 8x (4X-2: at 4x and 8x each reader of the late byte has its own copy of rd_q and its own multiplexer, fpga/stuck/F10-4x.md; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md): the SCLD 2 (scld2_conn) behind the gateway's registers $40-$7F, video memory in bank 1 of the SDRAM, its display in the pixel stream and its palette in the doubler.
   localparam SCLD2 = 1;
-  wire spi_wait; wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, mv_left, o_valid, o_stock, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire sc_latch, sc_flash; wire [8:0] vline, o_line; wire [9:0] o_col;
+  wire spi_wait; wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, mv_left, o_valid, o_stock, o_two, o_sub, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire sc_latch, sc_flash; wire [8:0] vline, o_line; wire [9:0] o_col;
   wire [2:0] sc_mode; wire [23:0] pa_q; wire [16:0] sc_d_addr; wire [31:0] sc_d_rdata;
   wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
   wire sp_t, sp_b, sp_rt, sp_rwe; wire [14:0] sp_line; wire [2:0] sp_wa; wire [7:0] sp_unfin;      // R2: the sprites' row jobs (scld2_spr and ts_sdram_port) and the count of sprite lines not finished
@@ -160,7 +160,7 @@ module ts_top(input clk27, input clk_ms,
   // ---- F8: the gateway (the pair, the registers, the store, the bank switch, the doors)
   // the SCLD 2 side is reset by the machine's reset or the start-up door ($0D31, NEW: JS reset() resets every part)
   scld2_conn u_sc(.clk(clk_mach), .rst(mrst || mem_forget), .c_req(sc_req), .c_we(sc_we), .c_reg(sc_reg), .c_wdata(sc_wd), .bank_in(1'b0), .c_ack(sc_ack), .c_wait(), .c_rdata(sc_rdata),
-    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock),
+    .frame_tick(frame_start), .line_in(vline), .latch_tick(sc_latch), .flash(sc_flash), .s_valid(pix_valid), .s_line(pix_line), .s_col(pix_col), .s_c(pix_c), .o_valid(o_valid), .o_line(o_line), .o_col(o_col), .o_idx(o_idx), .o_stock(o_stock), .o_two(o_two), .o_sub(o_sub),
     .clk_p(clk_pix), .pa_a(pa_a), .pa_q(pa_q),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .d_act(sc_d_act), .slot_want(),
@@ -206,16 +206,16 @@ module ts_top(input clk27, input clk_ms,
   assign O_sdram_addr = a; assign O_sdram_ba = ba; assign O_sdram_dqm = dqm;
 
   // ---- the picture
-  wire [9:0] tmds_r, tmds_g, tmds_b; wire [7:0] slip; wire lb_we, lb_re, mk_pulse; wire [10:0] lb_wa, lb_ra; wire [11:0] pos_hc; wire [31:0] hd_smp, hd_acr; wire [7:0] hd_ur, hd_ov;     // the HDMI totals (F6 part 4 reports them; the DVI doubler gives 0)
+  wire [9:0] tmds_r, tmds_g, tmds_b; wire [7:0] slip; wire lb_we, lb_re, mk_pulse; wire [11:0] lb_wa, lb_ra; wire [11:0] pos_hc; wire [31:0] hd_smp, hd_acr; wire [7:0] hd_ur, hd_ov;     // the HDMI totals (F6 part 4 reports them; the DVI doubler gives 0)
 `ifdef HDMI_AUDIO
   // F6 part 4: sound over the HDMI cable. ts_audio's sample (held 640 clk_mach clocks, frame_tick as it changes) crosses into clk_pix in ts_hdmi_xs; the doubler's ts_hdmi sends it in data islands (VIC 0, N 6272, CTS 31360).
   wire smp_stb; wire [15:0] smp_q;
   ts_hdmi_xs u_hxs(.clk_mach(clk_mach), .tick(frame_tick), .smp_m(smp_o), .clk_pix(clk_pix), .smp_stb(smp_stb), .smp_q(smp_q));
-  ts_doubler #(.HDMI(1)) dbl(.clk_mach(clk_mach), .pix_valid(o_valid), .pix_line(o_line), .pix_col(o_col), .pix_c(o_idx[3:0]), .pix_sc(!o_stock), .pix_idx(o_idx), .pa_a(pa_a), .pa_q(pa_q), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
+  ts_doubler #(.HDMI(1)) dbl(.clk_mach(clk_mach), .pix_valid(o_valid), .pix_line(o_line), .pix_col(o_col), .pix_c(o_idx[3:0]), .pix_sc(!o_stock), .pix_idx(o_idx), .pix_two(o_two), .pix_sub(o_sub), .pa_a(pa_a), .pa_q(pa_q), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
     .smp_stb(smp_stb), .smp(smp_q), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
 `else
-  ts_doubler dbl(.clk_mach(clk_mach), .pix_valid(o_valid), .pix_line(o_line), .pix_col(o_col), .pix_c(o_idx[3:0]), .pix_sc(!o_stock), .pix_idx(o_idx), .pa_a(pa_a), .pa_q(pa_q), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
+  ts_doubler dbl(.clk_mach(clk_mach), .pix_valid(o_valid), .pix_line(o_line), .pix_col(o_col), .pix_c(o_idx[3:0]), .pix_sc(!o_stock), .pix_idx(o_idx), .pix_two(o_two), .pix_sub(o_sub), .pa_a(pa_a), .pa_q(pa_q), .clk_pix(clk_pix), .run(run27), .mrst(mrst),
     .smp_stb(1'b0), .smp(16'd0), .hd_smp(hd_smp), .hd_acr(hd_acr), .hd_ur(hd_ur), .hd_ov(hd_ov),
     .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .slip(slip), .lb_we(lb_we), .lb_wa(lb_wa), .lb_re(lb_re), .lb_ra(lb_ra), .mk_pulse(mk_pulse), .pos_hc(pos_hc));
 `endif

@@ -9,6 +9,7 @@
 //   node tests/fpga-scld2m.mjs demo-connect   C5: demos/scld2-connect.tap's code, SPACE pressed: its pictures, video memory, palette and the answers screen (CRC line) equal to JS
 //   node tests/fpga-scld2m.mjs demo-colours   C5: the same for demos/scld2-colours.tap (modes 2 and 1, slot 5), a picture after each key
 //   node tests/fpga-scld2m.mjs demo-flip      R1: demos/scld2-flip.tap the same way, on video memory filled with other bytes (both pictures: the demo clears what it shows)
+//   node tests/fpga-scld2m.mjs demo-modes   R3b: demos/scld2-modes.tap (modes 3-6, SPACE for the next): each mode's picture, both monitor lines, equal to JS
 //   node tests/fpga-scld2m.mjs speed    F-155: the same commands in mode 0 at 2x and 4x with the CPU polling $52 (a command there is refused: in mode 0 the engine never runs), and an SCLD 2 mode at the 4x setting runs at 4x (W1, F-181)
 // Exit 77 when a needed tool is missing.
 "use strict";
@@ -17,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), RUN = ROOT + 'out/fpga/scld2m/run/';
-const PARTS = ['join', 'plants', 'dma', 'short', 'speed', 'demo-connect', 'demo-colours', 'demo-flip'], part = process.argv[2];
+const PARTS = ['join', 'plants', 'dma', 'short', 'speed', 'demo-modes', 'demo-connect', 'demo-colours', 'demo-flip'], part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-scld2m.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
 if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -72,9 +73,9 @@ const same = (tag, hw, js, opts) => { const d = differences(hw, js, opts); if (!
 // (one frame before a SPACE) and at the end must be among the bench's complete pictures, in order; video memory and the palette at the end must be equal; for the connected demo the CRC and the
 // answers it prints too. The reference is core/ with the SCLD 2 (the F10 fit at 1x is the F9 fit, tests/fpga-f10-fit.mjs).
 if (part.startsWith('demo-')) {
-  const name = part.slice(5), frames = S.DEMO_FRAMES[name], b = await benchOf(), all = RUN + part + '.frames';
+  const name = part.slice(5), frames = S.DEMO_FRAMES[name], b = await benchOf(), all = RUN + part + '.frames', tall = name === 'modes';      // tall: the bench writes the lower monitor lines too (modes 5 and 6)
   const t = traceCached('sc4-demo-' + name, frames, { stops: 'after' }), out = RUN + part;
-  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all, ...(name === 'colours' ? [] : ['--sc-fill'])].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const r = spawnSync(b.exe, [t.prefix, out, '--replay', 'none', '--hdl-ports', 'all', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-frames', all, ...(tall ? ['--sc-tall'] : []), ...(name === 'colours' || tall ? [] : ['--sc-fill'])].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(part + ': the bench exited ' + r.status + ': ' + r.stdout.slice(-300) + r.stderr.slice(-300));
   const { PALETTE_RGBA } = await import('../core/scld.js');
   // the simulator's picture "as it stands" before frame k: run to there, then hold the CPU in a loop for one frame, so the whole frame is painted with one palette (the colours demo turns its palette all the time)
@@ -87,17 +88,22 @@ if (part.startsWith('demo-')) {
   for (const k of [...S.DEMO_KEYS[name], frames]) {
     const m = reference2(k - 1), v = m.added.video;
     Object.assign(m.cpu.state, { pc: 0xFE00, iff1: 0, iff2: 0, halted: false }); m.runFrame();
-    const x = m.video.frame().rgba, pal = Uint32Array.from({ length: 256 }, (_, n) => { const [R, G, B] = v.colour(n); return (0xFF000000 | (B << 16) | (G << 8) | R) >>> 0; });
-    want.push({ f: k - 1, mode: v.mode, rgba: new Uint32Array(x.buffer, x.byteOffset, N).slice(), pal });
+    const frame = m.video.frame(), all32 = frame.rgba, pal = Uint32Array.from({ length: 256 }, (_, n) => { const [R, G, B] = v.colour(n); return (0xFF000000 | (B << 16) | (G << 8) | R) >>> 0; });
+    const all = new Uint32Array(all32.buffer, all32.byteOffset, all32.byteLength >> 2);
+    let rgba = all.slice(0, N);
+    if (frame.height === 480) { rgba = new Uint32Array(2 * N); for (let y = 0; y < 240; y++) { rgba.set(all.subarray(2 * y * 640, (2 * y + 1) * 640), y * 640); rgba.set(all.subarray((2 * y + 1) * 640, (2 * y + 2) * 640), N + y * 640); } }
+    want.push({ f: k - 1, mode: v.mode, rgba, pal });
   }
   const m = reference2(frames), v = m.added.video;
-  const data = readFileSync(all), got = []; for (let o = 0; o < data.length; o += 4 + 2 * N) got.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + 2 * N) });
+  const data = readFileSync(all), got = [], size = (tall ? 4 : 2) * N; for (let o = 0; o < data.length; o += 4 + size) got.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + size) });
   let from = 0;
   for (const w of want) {
     let at = -1, best = N + 1;
     for (let i = from; i < got.length && at < 0; i++) {
       const px = got[i].px; let n = 0;
       for (let k = 0; k < N && n < best; k++) if ((px[N + k] ? w.pal[px[k]] : PALETTE_RGBA[px[k] & 15]) !== w.rgba[k]) n++;
+      // the lower monitor lines: the reference's second half, or its one row again
+      if (tall) for (let k = 0; k < N && n < best; k++) if ((px[3 * N + k] ? w.pal[px[2 * N + k]] : PALETTE_RGBA[px[2 * N + k] & 15]) !== w.rgba[w.rgba.length > N ? N + k : k]) n++;
       if (n < best) best = n;
       if (!n) at = i;
     }

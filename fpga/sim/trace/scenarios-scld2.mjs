@@ -677,23 +677,23 @@ function windowsProgram(mode) {
 const spriteRecords = (L, rec) => { L.w(0x60, 0); for (let n = 0; n < 64; n++) { const [x, y, shape, flags] = rec(n); for (const v of [x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255, shape, flags, 0, 0]) L.w(0x61, v); } };
 const askTouches = (L) => { L.w(VID.command, 0x83); L.frames(2); L.w(VID.command, 0x83); for (let i = 0; i < 16; i++) L.r(VID.adata); L.r(VID.aindex); };
 function spriteProgram(mode) {
-  const L = list(), s = r1Steps(L), wide = mode >= 3 ? 2 : 1;
+  const L = list(), s = r1Steps(L), wide = mode >= 3 ? 2 : 1, tall = mode >= 5 ? 2 : 1;      // modes 5 and 6: 368 lines of sprites
   L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0); L.w(0x63, 0);
   // 17 on a line, pairs that meet, both mirrors, the edges
-  spriteRecords(L, (n) => n < 17 ? [n * 13 * wide, 40, n, 1 + 2 * (n & 3)] : [((n * 37) % 270 - 8) * wide, 56 + ((n * 23) % 136), n, n & 7 ? 1 + 2 * (n & 3) : 0]);
+  spriteRecords(L, (n) => n < 17 ? [n * 13 * wide, 40 * tall + (tall - 1), n, 1 + 2 * (n & 3)] : [((n * 37) % 270 - 8) * wide, (56 + ((n * 23) % 136)) * tall + (n & (tall - 1)), n, n & 7 ? 1 + 2 * (n & 3) : 0]);
   L.w(0x64, 3); s.step(); askTouches(L);
   L.r(0x64); L.r(0x60); L.r(0x61); L.r(0x62); L.r(0x63);
-  spriteRecords(L, (n) => [((n * 29) % 256) * wide, (n * 11) % 180 - 4, 63 - n, 1 + 2 * ((n >> 1) & 3)]);
+  spriteRecords(L, (n) => [((n * 29) % 256) * wide, ((n * 11) % 180 - 4) * tall + (n & (tall - 1)), 63 - n, 1 + 2 * ((n >> 1) & 3)]);
   L.w(0x64, 3); s.step(); askTouches(L);
   L.w(0x68, 5); L.w(0x6A, 3); L.w(0x46, 1); L.w(0x64, 7); L.frames(1); L.w(0x46, 0); s.step(); askTouches(L);
   L.w(0x64, 0); s.step();
   return L.t;
 }
 // R2 load: mode 4, four bands of 16 sprites (16 on every line of a band), the CPU reading SDRAM without a pause, engine copies and DMA into display RAM; no line may be late, no sprite line unfinished
-function spriteLoadProgram(setting) {
+function spriteLoadProgram(setting, mode = 4) {
   const L = list();
-  L.w(0x08, setting); L.w(VID.mode, 4); L.delay(60); L.w(0x62, 0);
-  spriteRecords(L, (n) => [(n & 15) * 31, 16 + 44 * (n >> 4), n, 1 + 2 * (n & 3)]);
+  L.w(0x08, setting); L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0);
+  spriteRecords(L, (n) => [(n & 15) * 31, 16 + (mode >= 5 ? 88 : 44) * (n >> 4), n, 1 + 2 * (n & 3)]);
   L.w(0x64, 3); L.frames(2);
   for (let k = 0; k < 16; k++) {
     L.wait(); L.w(VID.pindex, 0); const p = boxParams(k, k, 400, 100, k & 1); p[8] = 64; p[10] = 80; for (const v of p) L.w(VID.pdata, v); L.w(VID.command, 5);
@@ -713,6 +713,8 @@ export const SC4_PROGRAMS = {
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
+  'r3-draw-5': () => drawProgram(5), 'r3-draw-6': () => drawProgram(6), 'r3-spr-5': () => spriteProgram(5), 'r3-spr-6': () => spriteProgram(6), 'r3-camera-5': () => cameraProgram(5), 'r3-camera-6': () => cameraProgram(6),
+  'r3-load-1x': () => spriteLoadProgram(0, 6), 'r3-load-4x': () => spriteLoadProgram(2, 6), 'r3-load-8x': () => spriteLoadProgram(3, 6),
   'g-flip': flipProgram, 'g-draw-2': () => drawProgram(2), 'g-draw-4': () => drawProgram(4),
   join: joinProgram, door: doorProgram,
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
@@ -733,8 +735,8 @@ export function loadProgram(m, name, setState) {
 }
 // ---- C5: the demos themselves. Their code blocks are taken from their tapes and put where the tape would (LOAD "" CODE: $8000), with CHARS set and a return address into a stop; the SPACE presses of the
 // program's pauses are the scenario's inputs, the same frames on the bench and in the reference.
-export const DEMO_KEYS = { connect: [45], colours: [100, 160, 220], flip: [70, 200, 290, 380, 450] };           // the frames at which SPACE goes down (held 4 frames)
-export const DEMO_FRAMES = { connect: 200, colours: 240, flip: 500 };
+export const DEMO_KEYS = { modes: [120, 238, 355, 474], connect: [45], colours: [100, 160, 220], flip: [70, 200, 290, 380, 450] };           // the frames at which SPACE goes down (held 4 frames)
+export const DEMO_FRAMES = { modes: 560, connect: 200, colours: 240, flip: 500 };
 export function demoCode(name) {
   const tap = new Uint8Array(readFileSync(ROOT + 'demos/scld2-' + name + '.tap'));
   const blocks = []; for (let i = 0; i < tap.length;) { const n = tap[i] | (tap[i + 1] << 8); blocks.push(tap.subarray(i + 2, i + 2 + n)); i += 2 + n; }

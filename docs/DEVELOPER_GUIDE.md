@@ -465,7 +465,7 @@ Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of th
 |---|---|
 | `scld2-colours.tap` | 256 and 16 colours. SPACE steps on |
 | `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
-| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show) |
+| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show in the published build) |
 | `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
 | `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
 | `scld2-speed.tap` | drawing times |
@@ -767,7 +767,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Picture modes 5 and 6.
+- Picture modes 5 and 6: built in the source and tested in simulation only, not yet in the published download.
 - DMA or `MEMCOPY` to video memory (banks 256-319).
 - The network (`w:`, `n:`).
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).

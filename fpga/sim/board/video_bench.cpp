@@ -20,7 +20,7 @@ static std::vector<long> vsFalls;           // the clock index of each vsync fal
 static std::vector<std::vector<uint8_t>> pics;   // the pictures, 640 x 480 x 3 each: picture k is what the monitor shows between its vsync falls k-1 and k, positioned by the syncs
 static int prevVs = 1, prevHs = 1, hsCount = 33; static long hsFallAt = -100000;   // 33: as if a vsync fall had come before picture 0
 static long badTok = 0, droppedEdges = 0; static int dropLeft = 0;
-static std::vector<std::vector<long>> wtimes(2048);
+static std::vector<std::vector<long>> wtimes(4096);
 struct Rd { long t; int a; };
 static std::vector<Rd> rds;
 static std::vector<uint32_t> crcs; static int lastFd = 0;

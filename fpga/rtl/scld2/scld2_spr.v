@@ -5,12 +5,13 @@
 // A line: in machine line 39 + y (y 0-175, modes 1-4, sprites on) the scanner takes the records in turn and lists the first 16 visible sprites on picture line y; the fetcher asks the SDRAM port for each row
 // (two buffers, one job at a time); the composer writes a pixel every 2 clocks into half y[0] of the line buffer, lowest number first: a place already drawn is not written and flags both sprites. A line not
 // finished when the next one is triggered is dropped and counted (unfin). The display (scld2_disp) reads its half one line later and clears every entry it has read, sprites on or not.
+// R3b, modes 5 and 6 (y 0-183): machine line 39 + y does picture line 2y into the first line buffer, then picture line 2y + 1 (its own list of 16) into the second.
 // Clearing: a reset and a mode write start a 1,024-clock sweep of both record copies, the line buffer and the touches; $61, the latch's copy and $83 wait for it (difference SC12).
 // The latch (sp_latch from scld2_motion, line 39, not held by "with flip"): $62, $63 and $64 bit 0 go live; with $64 bit 1 the shadow records are copied to the live ones, 257 clocks, $61 held.
 // Touches: the composer flags both sprites of a shared place (other in one RAM, itself in another), the display flags the background touch; at each frame tick a walker ORs them into the public copy and clears
 // them. $83 (q_req from the front, its $52 write held until q_done) copies the public copy into the front's answer bytes, 8 + 8, and clears it, one bit a clock.
-// FPGA: 3 block RAM (shadow 256 x 16, live 256 x 16, line buffer 1,024 x 15 true dual port); 16 x 30 list, 8 x 32 row buffers and 5 x 64 x 1 touch bits in LUT RAM; no multiplier. The row buffers are
-// written on clk_sd by the SDRAM port. Modes 5 and 6 (two picture lines a machine line) are not built: R3b adds a second line buffer and runs the scan for both lines.
+// FPGA: 4 block RAM (shadow 256 x 16, live 256 x 16, two line buffers 1,024 x 15 true dual port); 16 x 30 list, 8 x 32 row buffers and 5 x 64 x 1 touch bits in LUT RAM; no multiplier. The row buffers are
+// written on clk_sd by the SDRAM port.
 module scld2_spr (
   input clk, input rst, input [2:0] mode, input mode_wr,
   // the CPU's registers ($60-$63: cpu_reg $20-$23)
@@ -20,7 +21,7 @@ module scld2_spr (
   input sp_latch, input sp_on, input sp_go,
   input frame_tick, input s_valid, input [8:0] s_line, input [9:0] s_col,
   // the display's side of the line buffer: a read at {half, x}; lb_clr: clear that entry in the next clock; lb_q is valid in the next clock. lb_hide: the sweep runs, show nothing
-  input lb_rd, input [9:0] lb_ra, input lb_clr, output reg [14:0] lb_q, output lb_hide, output reg [7:0] bg_live,
+  input lb_rd, input [9:0] lb_ra, input lb_clr, output reg [14:0] lb_q, output reg [14:0] lb_q2, output lb_hide, output reg [7:0] bg_live,
   input bg_set, input [5:0] bg_num,
   // $83
   input q_req, output q_done, output q_we, output [3:0] q_idx, output [7:0] q_d,
@@ -90,14 +91,16 @@ module scld2_spr (
   always @(posedge clk) lvq <= lvm[la];
 
   // ---- the line
-  wire trig = s_valid && s_col == 10'd0 && s_line >= 9'd39 && s_line <= 9'd215;
+  wire trig = s_valid && s_col == 10'd0 && s_line >= 9'd39 && s_line <= 9'd222;
   wire [8:0] ty = s_line - 9'd39;
-  wire pic_mode = mode >= 3'd1 && mode <= 3'd4;
-  reg run = 1'b0; reg [7:0] ly; reg wide;              // run: this line's work is under way
+  wire two_mode = mode == 3'd5 || mode == 3'd6;
+  wire pic_mode = mode >= 3'd1 && mode <= 3'd6;
+  reg run = 1'b0; reg [8:0] ly; reg wide;              // run: this line's work is under way; ly: the picture line
+  reg two = 1'b0, sub = 1'b0, half = 1'b0;             // R3b: two picture lines this machine line; the one being made (also the buffer); the buffers' half
   reg [4:0] cnt = 5'd0;                                // sprites listed (0-16)
   // the scanner: an address, a clock for the RAM, then the word
   reg scan = 1'b0, sv; reg [1:0] sw_k; reg [5:0] sn; reg [7:0] s_shape; reg s_mir, s_up; reg [3:0] s_row; reg start_scan;
-  wire [16:0] dy = {9'd0, ly} - {lvq[15], lvq};
+  wire [16:0] dy = {8'd0, ly} - {lvq[15], lvq};
   wire on_line = dy[16:4] == 13'd0;
   // the list
   reg [29:0] lst [0:15] /* synthesis syn_ramstyle="distributed_ram" */;
@@ -142,7 +145,8 @@ module scld2_spr (
   wire [7:0] bbyte = bw[8*cc[1:0] +: 8];
   wire [10:0] lx = c_x + {7'd0, c};
   wire in_pic = !lx[10] && !lx[9] && (wide || !lx[8]);
-  reg [14:0] lb_qa;
+  reg [14:0] lb_qa0, lb_qa1;
+  wire [14:0] lb_qa = sub ? lb_qa1 : lb_qa0;
   wire drawn = lb_qa[14];
   wire [5:0] other = lb_qa[13:8];
   wire solid = phb && in_pic && pix != see_l;
@@ -200,14 +204,20 @@ module scld2_spr (
         if (c == 4'd15) begin cbusy <= 1'b0; full[ci[0]] <= 1'b0; ci <= ci + 5'd1; end
       end
     end
-    if (run && !wait_copy && !scan && !start_scan && ci == cnt && !cbusy) run <= 1'b0;
+    if (run && !wait_copy && !scan && !start_scan && ci == cnt && !cbusy) begin
+      if (two && !sub) begin                             // the second picture line of this machine line
+        sub <= 1'b1; ly[0] <= 1'b1; cnt <= 5'd0; fi <= 5'd0; ci <= 5'd0; full <= 2'd0; phb <= 1'b0; start_scan <= 1'b1;
+      end else run <= 1'b0;
+    end
     // the next line: what is not finished is dropped
     if (trig) begin
       if (run && unfin != 8'd255) unfin <= unfin + 8'd1;
       scan <= 1'b0; cbusy <= 1'b0; full <= 2'd0; fi <= 5'd0; ci <= 5'd0; cnt <= 5'd0; phb <= 1'b0;
       if (pend && out_job) stale <= 1'b1; else begin pend <= 1'b0; stale <= 1'b0; end
       run <= 1'b0;
-      if (on_l && pic_mode && ty <= 9'd175 && !sweeping) begin run <= 1'b1; ly <= ty[7:0]; wide <= mode >= 3'd3; wait_copy <= 1'b1; end
+      if (on_l && pic_mode && ty <= (two_mode ? 9'd183 : 9'd175) && !sweeping) begin
+        run <= 1'b1; ly <= two_mode ? {ty[7:0], 1'b0} : ty; wide <= mode >= 3'd3; wait_copy <= 1'b1; two <= two_mode; sub <= 1'b0; half <= ty[0];
+      end
     end
     if (wait_copy && !copying && !sp_latch) begin wait_copy <= 1'b0; start_scan <= 1'b1; end
     if (rst || mode_wr) begin
@@ -219,22 +229,27 @@ module scld2_spr (
   assign act = run;
   initial begin sp_t = 1'b0; sp_b = 1'b0; sp_line = 15'd0; unfin = 8'd0; bg_live = 8'd0; end
 
-  // ---- the line buffer: port A composer and sweep, port B display ({half, x})
-  reg [14:0] lbm [0:1023];
-  wire [9:0] a_a = sweeping ? sw : {ly[0], lx[8:0]};
-  wire a_we = sweeping | (cbusy & cw);
+  // ---- the line buffers (one for each picture line of a machine line; modes 1-4 use the first): port A composer and sweep, port B display ({half, x}), which reads and clears both at once
+  reg [14:0] lbm0 [0:1023];
+  reg [14:0] lbm1 [0:1023];
+  wire [9:0] a_a = sweeping ? sw : {half, lx[8:0]};
+  wire a_we0 = sweeping | (cbusy & cw & !sub), a_we1 = sweeping | (cbusy & cw & sub);
   wire [14:0] a_d = sweeping ? 15'd0 : {1'b1, c_n, pix};
-  always @(posedge clk) if (a_we) lbm[a_a] <= a_d;
-  always @(posedge clk) if (!a_we) lb_qa <= lbm[a_a];
+  always @(posedge clk) if (a_we0) lbm0[a_a] <= a_d;
+  always @(posedge clk) if (!a_we0) lb_qa0 <= lbm0[a_a];
+  always @(posedge clk) if (a_we1) lbm1[a_a] <= a_d;
+  always @(posedge clk) if (!a_we1) lb_qa1 <= lbm1[a_a];
   reg [9:0] b_hold; reg b_clr;
   wire [9:0] b_a = lb_rd ? lb_ra : b_hold;
 `ifdef PLANT_NOCLEAR
-  wire b_we = 1'b0;                                     // planted fault (bench only): the buffer is not cleared as it is read
+  wire b_we = 1'b0;                                     // planted fault (bench only): the buffers are not cleared as they are read
 `else
   wire b_we = b_clr && !lb_rd;
 `endif
-  always @(posedge clk) if (b_we) lbm[b_a] <= 15'd0;
-  always @(posedge clk) if (!b_we) lb_q <= lbm[b_a];
+  always @(posedge clk) if (b_we) lbm0[b_a] <= 15'd0;
+  always @(posedge clk) if (!b_we) lb_q <= lbm0[b_a];
+  always @(posedge clk) if (b_we) lbm1[b_a] <= 15'd0;
+  always @(posedge clk) if (!b_we) lb_q2 <= lbm1[b_a];
   always @(posedge clk) begin b_clr <= lb_rd && lb_clr; if (lb_rd) b_hold <= lb_ra; end
 
   // ---- touches: the frame's (cur_o, cur_m: sprites; cur_b: background) and the public copy (pub_s, pub_b)
