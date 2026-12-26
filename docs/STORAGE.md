@@ -106,6 +106,8 @@ The Media control is in the lab's page (E2, below).
 Simulator: `createMemoryDisk` (E1, tests), and in the page `app/disk-host.js` over IndexedDB (E2, built). Pi 400: one folder on a separate small
 FAT partition through the bridge (E2, built and tested against a temporary folder; **not tried on a Pi 400**). FPGA: above (not designed).
 
+**The board (2026-12-26):** `m:` is in SDRAM, run by the storage program (`fpga/RAMDISK_HIT_DESIGN.md` 1.8). Built in source and on the JS bench only; no release build, not on the board.
+
 ## Demo and speed test
 - `demos/storage-hw.asm` (tape `demos/storage-hw.tap`): draws a test picture, saves the 6,912 bytes of the screen to `SCREEN.SCR`, clears
   the screen, reads it back, says whether it is the same. With the Media control off it says "NO CARD" and shows error 001.

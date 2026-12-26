@@ -36,7 +36,8 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   // where a read goes (F-62): the RAM $8000-$FFFF; in RUN a HOME read with home_sd or an EXROM read with ex_sd (a CPU read of bank 2 at {6'b0, ext_addr[14:0]}); in BOOT HOME is the boot ROM, EXROM and RAM as stock
   wire m3 = ext_addr[22:21] == 2'b11;                                                                 // F9 (F-82): added or system RAM, SDRAM bank 3, byte ext_addr[20:0]; the old codes below mean nothing then
   wire mv = ext_addr[22:21] == 2'b10;                                                                 // connected stage: video memory, SDRAM bank 1, byte {2'b10, ext_addr[18:0]}
-  wire msd = m3 || mv;                                                                                // a data access to the SDRAM by its own address: not a ROM, not RAM $8000
+  wire mr = ext_addr[22:21] == 2'b01;                                                                 // m: (the storage program's window): SDRAM bank 0, byte ext_addr[20:0]
+  wire msd = m3 || mv || mr;                                                                          // a data access to the SDRAM by its own address: not a ROM, not RAM $8000
   wire is_exrom = ext_addr[14], is_home = !ext_addr[16] && !ext_addr[14] && !msd;
 `ifdef RAM_BRAM
   wire rd_b2 = 1'b0;                                                            // the --ram bram build has no bank 2 (F7 mid review: no loader, Classic only)
@@ -81,7 +82,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   // 32K bytes in block RAM (16 of the GW2A-18's 2K x 9): written at the tick of ext_wr, read at the edge that ends the tick of ext_rd
   reg [7:0] bram [0:32767]; reg [7:0] bq;
   always @(posedge clk_mach) begin
-    if (ext_wr && ext_addr[16] && !m3) bram[ext_addr[14:0]] <= ext_wdata;
+    if (ext_wr && ext_addr[16] && !m3 && !mr) bram[ext_addr[14:0]] <= ext_wdata;
     if (ext_rd && ext_addr[16] && !m3) bq <= bram[ext_addr[14:0]];
   end
   assign ram_q = bq; assign fast_q = 24'd0; assign fast4 = 1'b0;
