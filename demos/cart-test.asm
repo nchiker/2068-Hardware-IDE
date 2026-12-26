@@ -167,6 +167,7 @@ START:  di
         di
         ld iy,$5C3A           ; ERR_NR
         res 5,(iy+1)          ; FLAGS: no key is waiting
+        res 5,(iy+2)          ; TV_FLAG: the lower screen needs no clearing first, so the loop draws its cursor at once (with the bit set it waits for a key)
         ld hl,($5C3D)         ; ERR_SP: two under the stack's start
         inc hl
         inc hl

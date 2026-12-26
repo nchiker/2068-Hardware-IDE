@@ -168,10 +168,12 @@ if (part === 'carts') {
     const seen = () => labText(m).join('\n'), P = [5, 0], SYM = [7, 1], TWO = [3, 1], K = [6, 2], ENTER = [6, 0];
     run(600); const inCart = m.cpu.state.pc >= 0x8000;
     press([7, 0]); run(50); const left = m.cpu.state.pc < 0x8000 && m.memory.f4 === 0;
+    const rows = labText(m, { inverse: true }), prompt = rows[23].trim();      // the cursor, with no further key
+    if (prompt !== 'K') fail('10 no prompt straight after the key: ' + JSON.stringify(rows));
     press(P); press(TWO); press(SYM, K); press(TWO); press(ENTER); run(50);
     const first = seen().split('\n')[0].trim();
     if (bad || !inCart || !left || first !== '4' || !seen().includes('0 OK, 0:1')) fail('10 a key leaves the test cartridge for BASIC: ' + [bad, inCart, left, JSON.stringify(seen())].join(' '));
-    else console.log('10: in the lab, SPACE leaves the test cartridge for BASIC; PRINT 2+2 gives 4, 0 OK'); }
+    else console.log('10: in the lab, SPACE leaves the test cartridge for BASIC, the cursor is there at once; PRINT 2+2 gives 4, 0 OK'); }
   if (FIVE.every((id) => existsSync(ROOT + 'out/programs/' + id))) {
     K.G5 = makeCard('G5'); let ok = true;
     FIVE.forEach((id, i) => { const a = go('G5', [['C'], [String(i + 1), 400]]), e = started(a.r, cartFile(id)); if (e) { ok = false; fail('9 ' + id + ': ' + e + ' ' + show(a.t)); } });
