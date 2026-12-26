@@ -477,7 +477,7 @@ Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of th
 |---|---|
 | `scld2-colours.tap` | 256 and 16 colours. SPACE steps on |
 | `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
-| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show in the published build) |
+| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 |
 | `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
 | `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
 | `scld2-speed.tap` | drawing times |
@@ -767,7 +767,7 @@ node tools/fpga-send.mjs long-name.tap --as LONG.TAP   # names on the card are 8
 node tools/fpga-send.mjs --list TAPES                  # what is on the card
 ```
 
-Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Simulated speed, not measured on a board: about 11.5 s for 100 KB, or about 5.5 s with `--baud 460800` (untried whether the link carries it). Not tried on a board. How it works: `fpga/SEND.md`.
+Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Measured on a board, 2026-12-26, at 115200: 202 KB in 23 s (8.6 KB/s). `--baud 460800` has not been tried on a board. How it works: `fpga/SEND.md`.
 
 ## 8. Developer tools (debug build only)
 
@@ -792,7 +792,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Picture modes 5 and 6, and DMA or `MEMCOPY` to video memory (banks 256-319): built in the source and tested in simulation only, not yet in the published download and never tried on a board.
+- Built and published, but not yet tried on a board: DMA or `MEMCOPY` to video memory (banks 256-319), and sprites in picture modes 5 and 6.
 - The network (`w:`, `n:`).
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.

@@ -171,12 +171,13 @@ ul.tight li { margin: 4px 0; }
   <h2>What it does</h2>
   <ul class="tight">
     <li>The stock 2068 at 1×. At 2×, 4× and 8×: the same results, and the processor may wait for memory.</li>
-    <li>SCLD 2 picture modes 1 to 4, with the drawing engine, <code>FILL</code> and <code>CIRCLE</code> commands, sprites, screen windows, a second picture and smooth scrolling.</li>
+    <li>SCLD 2 picture modes 1 to 6, up to 512 × 384, with the drawing engine, <code>FILL</code> and <code>CIRCLE</code> commands, sprites, screen windows, a second picture and smooth scrolling.</li>
     <li>Up to 1,792K of added memory, with DMA.</li>
     <li>A second sound chip and extra keys.</li>
     <li>From the SD card: the ROMs, a menu of ROM sets, tapes, cartridges (<code>.DCK</code>) and files (<code>c:</code>).</li>
     <li>Picture and sound over HDMI: 640 × 480 at 60.11 Hz (not a standard timing), sound at 44.1 kHz.</li>
     <li>A USB keyboard through a Raspberry Pi Pico.</li>
+    <li>Files sent from a PC to the SD card over the USB cable, without taking the card out.</li>
   </ul>
 </div></section>
 
@@ -219,6 +220,12 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
   <div class="callout"><b>Two rules.</b> Pin 71 takes 3.3 V at most: never put 5 V on it. Never plug the Pico into a computer while it is wired to the Tang; remove the three wires first.</div>
   <p>Put the adapter in the Pico’s USB socket and the keyboard in the adapter. The Tang powers the Pico. The Pico’s LED blinks slowly until it finds the keyboard, then stays on.</p>
 
+  <h3>Send files without moving the card</h3>
+  <p>With the board on its menu (hold <b>S1</b> for 2 seconds) and its USB cable in the computer, from a copy of the <a href="https://github.com/nchiker/2068-Hardware-IDE">repository</a> (needs Node.js and sjasmplus):</p>
+<pre><code>node tools/fpga-send.mjs game.tap rom.dck     # .tap to TAPES, .dck to CARTS, others to FILES
+node tools/fpga-send.mjs --list CARTS         # what is on the card</code></pre>
+  <p class="fine">Names on the card are 8.3. Each file is read back and checked before it takes the old one’s place. About 8 KB a second. More: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/SEND.md">SEND.md</a>.</p>
+
   <h3>Run</h3>
   <p>With the card in, a menu appears. Do nothing for 6 seconds and the stock 2068 starts. To get the menu again, hold the board’s <b>S1</b> button for 2 seconds.</p>
   <table class="keys">
@@ -237,7 +244,7 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
     <tr><td><code>PICTURE.TAP</code></td><td>Classic + * commands, <code>*load "" screen</code>: a 256-colour picture (about 5 minutes).</td></tr>
     <tr><td>Files on the card</td><td>Classic + * commands, <code>LOAD "c:demo"</code>: saves and reads back, with a speed test. <code>c:</code> is the card’s <code>FILES</code> folder.</td></tr>
     <tr><td>AFTERGLOW demo</td><td>Classic + * commands, <code>LOAD "c:wow"</code>. Sprites, palette effects, filled 3-D and six-voice music. Q or Esc leaves.</td></tr>
-    <tr><td>LEAPSHOW demo</td><td>LeapNext: <code>load "leapshow"</code>, ENTER, ENTER, <code>run</code>. Written in LeapNext BASIC, so you can <code>list</code> and change it. Photograph: NASA. Esc stops.</td></tr>
+    <tr><td>LEAPSHOW demo</td><td>LeapNext: <code>load "leapshow"</code>, ENTER, ENTER, <code>run</code>. Written in LeapNext BASIC, so you can <code>list</code> and change it. Photographs: NASA, and the TS2068 courtesy of <a href="https://www.timexsinclair.com/">timexsinclair.com</a>. Esc stops.</td></tr>
     <tr><td>Speed</td><td>Classic + * commands, <code>*speed 8</code> (also 1, 2, 4).</td></tr>
   </table>
   <p class="fine">A file <code>SPEED.TXT</code> holding <code>8</code> in a ROM set’s folder allows that set up to 8×; the download has one for Classic + * commands and one for LeapNext. LeapNext is in the download as its built ROM; its source is at <a href="https://github.com/nchiker/LeapNext">github.com/nchiker/LeapNext</a>.</p>
