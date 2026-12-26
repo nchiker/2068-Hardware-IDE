@@ -171,13 +171,19 @@ if (part === 'dma') {
 
 if (part === 'dmavid') {
   // R3b: DMA place 2 (video memory). Mode 6's box takes long, so a go that does not wait for the engine copies or is overwritten too early (PLANT_DMAFREE)
-  const names = ['dmav-4', 'dmav-0', 'dmav-6', 'dmav-8'], js = Object.fromEntries(names.map((n) => [n, reference(n)]));
+  // the speed code each run must reach (--speed is the card's ceiling): without it a run with $08 set stays at 1x
+  const SPEEDS = { 'dmav-4': 0, 'dmav-0': 0, 'dmav-6': 0, 'dmav-8': 3, 'dmas-2': 1, 'dmas-4': 2, 'dmas-8': 3 };
+  const ceil = (n) => SPEEDS[n] ? ['--speed', 1 << SPEEDS[n]] : [];
+  const names = Object.keys(SPEEDS), js = Object.fromEntries(names.map((n) => [n, reference(n)]));
   const b = await benchOf();
   for (const n of names) {
-    const hw = run(b, n, 60); same(n, hw, js[n]);
-    console.log(n + ': DMA hold ' + hw.hold.dma / 8 + ' T-states, extension ' + hw.hold.ext / 8 + ', late lines ' + hw.late + ', mv_late ' + hw.mvLate + ', mv_bad ' + hw.mvBad);
+    const hw = run(b, n, 60, ceil(n)); same(n, hw, js[n]);
+    if (hw.effMax !== SPEEDS[n]) fail(n + ': the fastest speed code seen is ' + hw.effMax + ', wanted ' + SPEEDS[n]);
+    console.log(n + ': speed code ' + hw.effMax + ', DMA hold ' + hw.hold.dma / 8 + ' T-states, extension ' + hw.hold.ext / 8 + ', late lines ' + hw.late + ', mv_late ' + hw.mvLate + ', mv_bad ' + hw.mvBad);
     if (hw.late) fail(n + ': ' + hw.late + ' late lines');
   }
+  const w = run(await benchOf('PLANT_DMAVW'), 'dmas-8', 60, ceil('dmas-8'), 'dmas-8-plant'), dw = differences(w, js['dmas-8']);
+  if (dw.length || !w.done) console.log('planted PLANT_DMAVW: found (' + (dw[0] ?? 'the program did not end') + ')'); else fail('planted PLANT_DMAVW: not found');
   const p = await benchOf('PLANT_DMAFREE'), bad = run(p, 'dmav-6', 60, [], 'dmav-6-plant');
   const d = differences(bad, js['dmav-6']);
   if (d.length || !bad.done) console.log('planted PLANT_DMAFREE: found (' + (d[0] ?? 'the program did not end') + ')'); else fail('planted PLANT_DMAFREE: not found');

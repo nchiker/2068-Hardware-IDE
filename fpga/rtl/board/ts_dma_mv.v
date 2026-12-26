@@ -37,7 +37,13 @@ module ts_dma_mv (
   reg [1:0] st; reg down, dpre;
   reg [20:0] sa, ta, ssum, tsum; reg [12:0] nb; reg [14:0] due; reg [18:0] ra, wad, wqad;
   reg sf8; reg sf, smp, rseen0, pre_rd, aok, aok_v; reg [1:0] jw, oc;                     // F10: sf the go ran above 1x; smp: the piece is under 16 bytes (the refresh waits); rseen0: the read in flight has been seen not ready; jw: ticks since the last job was issued
-  assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};
+  reg vw = 1'b0;                                          // waiting for the engine
+  // a short piece that waits for the engine does not hold back the port's slot jobs (the refresh, the engine): the engine could never finish
+`ifdef PLANT_DMAVW
+  assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};            // planted fault (bench only): a waiting short piece holds the engine back
+`else
+  assign d_mode = {sf && smp && st != S_IDLE && !vw, sf && st != S_IDLE};
+`endif
   wire jfree = sf && jw == 2'd0 && !d_busy;
   reg [31:0] cw, nw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
   wire fill = sp == 8'd4, s0 = sp == 8'd0, s1 = sp == 8'd1, t1 = tp == 8'd1, s2 = sp == 8'd2, t2 = tp == 8'd2;
@@ -47,7 +53,6 @@ module ts_dma_mv (
 `else
   wire vid_wait = (s2 || t2) && eng_busy;
 `endif
-  reg vw = 1'b0;                                          // waiting for the engine
   wire [31:0] ow = {l3, l2, l1, l0};
   assign busy = st != S_IDLE;
   wire run = st == S_RUN;

@@ -411,6 +411,19 @@ function dmaVideoProgram({ mode, setting = 0 }) {
   L.wait();
   return L.t;
 }
+// R3b review: goes of 1, 8 and 15 bytes to and from video memory while a box is being drawn, above 1x (setting 1, 2, 3 = 2x, 4x, 8x): a short piece that waits must not hold the engine back
+export const DMA_VID_SHORT = [1, 8, 15];
+function dmaShortVideoProgram(setting) {
+  const L = list(), stock = 0, video = 2, low = 512 * 188;
+  L.w(0x08, setting); L.w(VID.mode, 6); L.delay(60);
+  const goe = (k, sp, src, tp, tgt, len) => { L.w(0xF2, 0); for (const b of [sp, ...le3(src), tp, ...le3(tgt), ...le3(len), 0]) L.w(0xF3, b); L.wait(); box(L, 0, 0, 512, 192, k & 1); L.w(0xF1, 1); L.r(0xF1); };
+  DMA_VID_SHORT.forEach((len, i) => {
+    goe(0, video, low + 64 * i, stock, DMA_DST + 32 * i, len);              // reads what the box draws
+    goe(1, stock, DMA_SRC + i, video, low + 64 * i + 33, len);              // writes where the box draws
+  });
+  L.wait();
+  return L.t;
+}
 // speed (F-155): the same commands (boxes, a copy, letters, the two asks), one at a time, the CPU polling $52; $08 = setting (2 = 4x, 1 = 2x, 0 = 1x); mode 1 or 0
 function speedProgram({ mode, setting }) {
   const L = list();
@@ -728,7 +741,7 @@ function spriteLoadProgram(setting, mode = 4) {
     dmaGo(L, 0, DMA_SRC + k, 0, 0x6000, 4096);
     for (let i = 0; i < 24; i++) { L.delay(255); L.peek(0xA000 + i * 64 + k); L.poke(0xB000 + i + k * 24, i + k); }      // the CPU's code, data and table are in the SDRAM: it reads it all the while
   }
-  L.wait(); askTouches(L);
+  L.wait(); r1Steps(L).step(); askTouches(L);      // the picture at the end is compared, at every speed
   return L.t;
 }
 
@@ -748,6 +761,7 @@ export const SC4_PROGRAMS = {
   'dma-a': () => dmaProgram({ mode: 4, engine: true }), 'dma-b': () => dmaProgram({ mode: 2, engine: true }), 'dma-b0': () => dmaProgram({ mode: 2, engine: false }),
   'dma-c': () => dmaProgram({ mode: 0, engine: true }), 'dma-c0': () => dmaProgram({ mode: 0, engine: false }),
   'dmav-4': () => dmaVideoProgram({ mode: 4 }), 'dmav-0': () => dmaVideoProgram({ mode: 0 }), 'dmav-6': () => dmaVideoProgram({ mode: 6 }), 'dmav-8': () => dmaVideoProgram({ mode: 6, setting: 3 }),
+  'dmas-2': () => dmaShortVideoProgram(1), 'dmas-4': () => dmaShortVideoProgram(2), 'dmas-8': () => dmaShortVideoProgram(3),
   'short-1': () => shortProgram(1), 'short-2': () => shortProgram(2), 'short-3': () => shortProgram(3), 'short-4': () => shortProgram(4), 'late-4': () => lateProgram(4), 'late-2': () => lateProgram(2),
   'speed-1': () => speedProgram({ mode: 1, setting: 0 }), 'speed-2': () => speedProgram({ mode: 0, setting: 1 }), 'speed-4': () => speedProgram({ mode: 0, setting: 2 }), 'speed-m1': () => speedProgram({ mode: 1, setting: 2 }),
 };

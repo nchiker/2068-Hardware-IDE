@@ -281,7 +281,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
 `endif
   always @(posedge clk_sd) if (rb_v && rb_disp) dcap[{rb_bn, rb_k}] <= rdata;
 `ifdef EB_HALF
-  assign sd_ra = {eh, rb_k};                                            // planted fault (bench only): the half of the job now under way, not of the words coming back
+  assign sd_ra = {eh_go ? ej_h : eh, rb_k};                             // planted fault (bench only): the half of the job now under way (undelayed), not of the words coming back
 `else
   assign sd_ra = {rb_h, rb_k};
 `endif
