@@ -202,3 +202,5 @@ V, release build by Gowin on branch modes56-wt, one placement: **16,544 cells** 
 The first build of this tree met timing with only 0.007 ns (under the 0.3 ns rule): the slot's choice to the clock enable of `eh` (`ts_sdram_port.v`). `eh` is now written a clock after the engine's go, as `bo` already was.
 
 How it is built in the FPGA: all inside the chip, no new outside part. The display reads two picture lines a screen line from video memory in the SDRAM, the line store holds both (512 words), the doubler shows one on each monitor line, the sprites use two line buffers. DMA to video memory goes through the movers, which wait until the drawing engine is free. Tested in simulation only: not on a board, not tried on a Pi 400.
+
+After the review's fixes and the merge of main (menu, send, net), 2026-12-26: one release build, **16,949 cells**, 6,952 registers, CLS 9,378 (91%), 38 block RAM, worst setup slack **1.065 ns** (`clk_sd`), 0 setup and 0 hold violations. Fmax, MHz (needed): clk_sd 128.3 (112.9), clk_mach 29.2 (28.2), clk_pix 53.6 (28.2), clk27 135.6 (27).
