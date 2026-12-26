@@ -76,7 +76,7 @@ module ts_send #(parameter [7:0] DIV0 = 8'd245)(
   reg cpend = 1'b0;
   wire cstep = cpend && (io_rd_start || io_wr);
   always @(posedge clk) begin
-    if (!on || (wr && ix == 2'd1 && io_wdata[0])) begin crc <= 32'hFFFFFFFF; ci <= 2'd0; cpend <= 1'b0; end
+    if (wr && ix == 2'd1 && io_wdata[0]) begin crc <= 32'hFFFFFFFF; ci <= 2'd0; cpend <= 1'b0; end
     else begin
       if (feed) crc <= step(crc, din);
       if (cstep) ci <= ci + 2'd1;
