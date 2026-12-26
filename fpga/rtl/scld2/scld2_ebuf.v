@@ -1,6 +1,6 @@
 // Ours (step EB, fpga/ENGINE_MEMORY_BRIEF.md 3; decision F-203), MIT. The engine's SDRAM client: it moves aligned lines of 4 words (16 bytes), a job each, through two small buffers. Core side as the engine has it
 // (m_*), one tick a request; port side: a job (ej_we, ej_h, ej_line) offered by toggling ej_t, taken when ej_tk has the same value; a read's 4 words are written into the read line by the port on clk_sd (sd_rwe,
-// sd_ra, sd_rd) and er_t toggles when the last is in; a write's words and byte enables are read by the port from here (sd_wa = {half, word}), not registered. The clock is the machine clock but for the two RAMs'
+// sd_ra, sd_rd) and er_t toggles when the last is in; a write's words and byte enables are read by the port from here (sd_wa = {half, word}); the enables of the half named are registered on clk_sd first. The clock is the machine clock but for the two RAMs'
 // SDRAM side. Model the rules were tried in: fpga/model/engine/ebuf.mjs.
 // The state (brief 3.3): J, the last write accepted (jv ja jbe jwd); two write lines (tag wt, byte enables be, wb: closed and not yet taken by the SDRAM side; wq: closed, not yet sent), c the current one, wo: it is
 // open; two read lines (tag rt, tv, here: the data has arrived, ok: the word is still true); a waiting read (rp, rz); the fetch (fs 0 none, 1 wanted, 2 under way; its line fl, half fk, fdem: the core waits for it).
@@ -183,7 +183,11 @@ module scld2_ebuf (
     if (move && jbe[3]) w3[wad] <= jwd[31:24];
   end
   assign sd_wq = {w3[sd_wa], w2[sd_wa], w1[sd_wa], w0[sd_wa]};
-  wire [15:0] beh = sd_wa[2] ? be1 : be0;
+  // Timing: the line's 16 enables are copied onto clk_sd first, so the copy can stand beside the port's mask register and the word select (bword) has no half select or long way there and
+  // back in front of it (that path was the release build's worst, 0.241 ns). The half (sd_wa[2]) is set a clock after the job's go and the first word is read a clock later, so the copy
+  // holds that half by then; a line's enables stand from before its job until after it.
+  reg [15:0] beh = 16'd0;
+  always @(posedge clk_sd) beh <= sd_wa[2] ? be1 : be0;
 `ifdef EB_MASK
   assign sd_wm = beh[3:0];                                    // planted fault (bench only): word 0's mask for all four
 `else
