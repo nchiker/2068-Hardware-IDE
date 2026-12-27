@@ -900,6 +900,66 @@ function r4OrderProgram() {
   L.r(VID.command);
   return L.t;
 }
+// lost (SC3, fpga/SC3_BRIEF.md): a CPU write to video memory while the engine draws lands on top of what it draws, as in JS. Video memory is seen through slot 5 ($A000: $15 = $E0, bank $48)
+export const LOST_BUSY = [];                   // the result numbers of the $52 reads right after a video write beside a FILL (the test: bit 7 set)
+// lab: the reference's form. The lab paints a marked cell at the next frame, over a video write made in between; the board (brief: "the sweep is done first, then the write lands on top") draws it before the write.
+// So the lab's program draws the marks itself first ($47 = 0, the picture drawn on already): nothing else differs.
+function r4LostProgram(lab = false) {
+  const L = list(), s = quietSteps(L);
+  let results = 0; const r = L.r, peek = L.peek; L.r = (x) => { results++; r(x); }; L.peek = (a) => { results++; peek(a); };
+  LOST_BUSY.length = 0;
+  let v = 0x11; const next = () => (v = (v + 0x1D) & 255);
+  // the dot (x, y) of picture 0: its bank is put in the window (a register the engine does not use: no wait), -> its address
+  const at = (mode, x, y) => { const a = y * (mode === 4 ? 512 : 256) + x; L.w(VID.windowBase, a >> 13); return 0xA000 + (a & 0x1FFF); };
+  const params = (x, y, w, h, tx = 0, ty = 0, rows = 0) => { const p = boxParams(x, y, w, h); p[8] = tx & 255; p[9] = tx >> 8; p[10] = ty & 255; p[11] = ty >> 8; p[13] = rows; L.w(VID.pindex, 0); for (const b of p) L.w(VID.pdata, b); };
+  // a command and at once, with no $52 read, single writes and an LDIR into the line y; then all read back
+  const hit = (mode, cmd, y) => {
+    const t = at(mode, 0, y);
+    L.w(VID.command, cmd);
+    L.poke(t + 3, next()); L.poke(t + 200, next()); L.ldir(0x8000 + v, t + 32, 24); L.poke(t + 4, next());
+    L.wait(); for (const k of [3, 4, 32, 55, 200]) L.peek(t + k);
+  };
+  const commands = (mode) => {
+    const W = mode === 4 ? 512 : 256;
+    L.w(VID.mode, mode); L.delay(60); L.w(0x15, 0xE0);
+    for (const setting of [0, 2, 3]) {
+      L.w(0x08, setting);
+      // clear (command 1), scroll (2, one row), a copy of the upper half onto the lower one (5: it runs bottom up, so line 0 is a source line not yet read)
+      for (const y of [191, 0]) { L.wait(); hit(mode, 1, y); }
+      for (const y of [191, 0]) { L.wait(); params(0, 0, 0, 0, 0, 0, 1); hit(mode, 2, y); }
+      for (const y of [96, 191, 0]) { L.wait(); params(0, 0, W, 96, 0, 96); hit(mode, 5, y); }
+    }
+  };
+  L.w(0x15, 0xE0);
+  commands(2);
+  // mode 2 with the watch on: a stock write marks a cell and a video write goes into the same cell; then with a whole redraw running
+  L.w(VID.mode, 2); L.delay(60); L.w(0x45, watchOn); s.step();
+  [0, 2, 3].forEach((setting, k) => {
+    L.w(0x08, setting);
+    const col = 3 + 5 * k, row = 5 + k, stock = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
+    let t = at(2, col * 8 + 2, row * 8);
+    L.poke(stock, 0xF0 ^ k); if (lab) L.w(0x47, 0); L.poke(t, next()); s.step(); L.peek(t);
+    t = at(2, col * 8 + 3, row * 8 + 1);
+    L.poke(0x5800 + row * 32 + col, 0x17 + k); if (lab) L.w(0x47, 0); L.poke(t, next()); s.step(); L.peek(t);
+    t = at(2, 8 * (20 + k) + 1, 23 * 8 + 7);
+    L.w(0x45, 0); L.w(0x45, watchOn); L.poke(t, next()); s.step(); L.peek(t);
+  });
+  // a FILL with a video write off its area and its maps (bank 50): the CPU is not held, $52 bit 7 is still 1; without marks, then with marked cells waiting
+  [0, 2, 3].forEach((setting, k) => {
+    for (const marked of [false, true]) {
+      L.w(0x08, 0); L.w(0x45, 0); L.wait(); L.w(VID.command, 1); L.wait();
+      L.w(0x08, setting);
+      if (marked) { L.w(0x45, watchOn); L.frames(3); L.wait(); }
+      L.w(VID.windowBase, 50); params(1, 100, 0, 0); L.w(VID.command, 12);
+      if (marked) stockPokes(L, 6, 60 + k);
+      L.poke(0xA000 + 2 * k + marked, next()); LOST_BUSY.push(results); L.r(VID.command); L.wait(); L.peek(0xA000 + 2 * k + marked);
+    }
+  });
+  L.w(0x45, 0);
+  // mode 4 last: what its last rounds leave stays to the end of the run
+  commands(4);
+  return L.t;
+}
 // basic: typed lines, run by RUN and ENTER (the trace's input events). A step is POKE 61424,n after a PAUSE, cleared before the next line draws; the end is POKE 65520,165
 export const R4_BASIC = [
   '10 *MODE 2: {PRINT} {INK} 2;"O"; {INK} 4;"/": {PAUSE} 9: {POKE} 61424,1: {PAUSE} 5: {POKE} 61424,0',
@@ -932,7 +992,7 @@ export const SC4_PROGRAMS = {
   'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program, 'w1-mode0t': mode0tProgram,
   'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
-  'r4-watch': r4WatchProgram, 'r4-speed': r4SpeedProgram, 'r4-order': r4OrderProgram,
+  'r4-watch': r4WatchProgram, 'r4-speed': r4SpeedProgram, 'r4-order': r4OrderProgram, 'r4-lost': () => r4LostProgram(), 'r4-lost-lab': () => r4LostProgram(true),
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),

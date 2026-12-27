@@ -27,10 +27,12 @@ module scld2_engine #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "
   output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d, output [5:0] q_n, output [5:0] q_m,
   // F-231: the screen watch (scld2_watch), see scld2_front; p_idx_o: the engine's parameter address
   input int_start, input sw_act, input flush_wait, input [7:0] wp_q, output sweep_o, output [4:0] p_idx_o,
-  output [7:0] view_left_o, output [7:0] view_top_o
+  output [7:0] view_left_o, output [7:0] view_top_o,
+  output fill_o                                   // SC3 (F-234): the command is FILL, during which the CPU's video writes are not held
 );
   wire go, romset, clr_pace, stopq;
   wire [4:0] cmd; wire [2:0] eng_win; wire [7:0] vl, vt;
+  assign fill_o = (cmd == 5'd12);
   wire [4:0] p_idx; wire [7:0] p_q; assign p_idx_o = p_idx; assign view_left_o = vl, view_top_o = vt; wire [3:0] w_idx, w_widx; wire [7:0] w_q, w_wd; wire w_we;
   wire ans_clr, ans_we; wire ans_bwe, st_full, st_refused, st_act; wire [3:0] ans_bidx; wire [7:0] ans_bd;
   scld2_front #(.VALID(VALID)) u_front (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata),

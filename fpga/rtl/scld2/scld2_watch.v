@@ -19,6 +19,7 @@ module scld2_watch (
   // the display RAM's port B
   output v_req, output [12:0] v_addr, input v_take, input [7:0] v_q,
   output flush_wait,       // marks pending or a sweep running: commands wait
+  output mark_o,           // SC3: the hook marks a cell this clock
   output sw_act,           // a sweep runs or a whole redraw is due: the CPU's "busy"
   output dma_busy          // for the DMA: as flush_wait, but not the marks its own writes make (dv_open)
 );
@@ -35,6 +36,7 @@ module scld2_watch (
   wire hk_hit = hk_we && hk_a < 14'h1B00 && watching && !held;
   wire [9:0] hk_cell = (hk_a[12:11] == 2'b11) ? hk_a[9:0] : {hk_a[12:11], hk_a[7:5], hk_a[4:0]};
   wire [4:0] hk_row = hk_cell[9:5];
+  assign mark_o = hk_hit;
 
   localparam [2:0] S_IDLE = 3'd0, S_MARK = 3'd1, S_TEST = 3'd2, S_CLR = 3'd3, S_FETCH = 3'd4, S_PARAM = 3'd5, S_START = 3'd6, S_RUN = 3'd7;
   reg [2:0] st = S_IDLE;

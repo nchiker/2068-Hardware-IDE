@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Build probes/<name>.asm into tapes/<name>.tap and .wav: a BASIC loader that runs itself, then the code.
-//   node probes/build.mjs [paging|ports|ports2]  (needs sjasmplus; default paging). ports2: ports.asm for $37 and $6F
+//   node probes/build.mjs [paging|ports|ports2|sc3-check]  (needs sjasmplus; default paging). ports2: ports.asm for $37 and $6F
 "use strict";
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -13,7 +13,7 @@ const CLEAR = 0xFD, LOAD = 0xEF, CODE = 0xAF, RANDOMIZE = 0xF9, USR = 0xC0, STOP
 
 const name = process.argv[2] ?? 'paging';
 const DEMOS = ['pi-pins', 'storage-hw', 'memory-banks', 'scld2-colours', 'scld2-modes', 'scld2-connect', 'scld2-speed', 'scld2-flip', 'scld2-draw', 'scld2-sprites'];
-if (!['paging', 'ports', 'ports2', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
+if (!['paging', 'ports', 'ports2', 'sc3-check', ...DEMOS].includes(name)) throw new Error(`which program: paging, ports, ${DEMOS.join(' or ')}`);
 // Probes live here and make tapes/; device demos live in demos/ and make their tape beside the source.
 // memory-banks is a test of the added memory (the Added memory demo is BASIC now): its source and tape are in tests/.
 const demo = DEMOS.includes(name), SOURCE = name === 'memory-banks' ? HERE + '../tests/' : demo ? HERE + '../demos/' : HERE, TAPES = demo ? SOURCE : HERE + '../tapes/';

@@ -157,6 +157,7 @@ static void ev() {`);
   printf("SCLD late %d mode %d\\n", (int)top->sc_late_o, (int)top->sc_mode_o);
   printf("SCSPR unfinished %d\\n", (int)top->sc_unfin_o);
   printf("SCHIT held %u\\n", (unsigned)top->sc_held_o);
+  printf("VHOLD %u %u %u %u %u\\n", (unsigned)top->vw_n_o, (unsigned)top->vw_max_o, (unsigned)top->vw_1x_o, (unsigned)top->vw_4x_o, (unsigned)top->vw_8x_o);
   if (!scDump.empty()) { FILE* f = fopen(scDump.c_str(), "wb"); if (!f) return 2; for (int a = 0; a < 524288; a++) { top->sc_va = a; top->eval(); fputc(top->sc_vq, f); } for (int i = 0; i < 256; i++) { top->sc_pa = i; top->eval(); uint32_t v = top->sc_pq; fputc((v >> 16) & 255, f); fputc((v >> 8) & 255, f); fputc(v & 255, f); } fclose(f); }
   if (scAll) fclose(scAll);
   if (!scFrame.empty()) { FILE* f = fopen(scFrame.c_str(), "wb"); if (!f) return 2; fwrite(scLast.data(), 1, scLast.size(), f); fclose(f); }

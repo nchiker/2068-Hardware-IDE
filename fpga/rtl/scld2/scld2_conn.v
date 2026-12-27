@@ -27,10 +27,13 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   output sp_t, output sp_b, output [14:0] sp_line, input sp_rt, input sp_rwe, input [2:0] sp_wa,
   // F-231, the screen watch: ts_mem's write hook, the display RAM's port B, the DMA's video piece. busy is the DMA's "engine busy": the engine, a sweep, marked cells.
   input hk_we, input [13:0] hk_a, output v_req, output [12:0] v_addr, input v_take, input [7:0] v_q, input mv_vid,
+  // SC3 (fpga/SC3_BRIEF.md, F-234): vw_want: a CPU write to video memory is kept back (ts_board_mem); vw_hold: such a write is to be kept back (the engine draws, but not FILL, or marked cells wait for a sweep)
+  input vw_want, output reg vw_hold,
   // reports and the bench's debug group
   output [7:0] late_lines, output [7:0] sp_unfin, output [5:0] wbase, output [2:0] mode, output busy, output run, output start, output [9:0] slot_v
 );
   // ---- the screen watch ($45)
+  wire fill_o, mark_o;
   wire e_busy, sw_act, flush_wait, dma_bsy, int_start, sweep_o; wire [4:0] p_idx; wire [7:0] wp_q, link, vl, vt;
   wire w_hit = c_reg == 6'h05;
   wire c_dem = c_req & c_we & (((c_reg == 6'h12) & (c_wdata != 8'd0)) | (c_reg == 6'h07));
@@ -55,10 +58,12 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(e_busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m),
-    .int_start(int_start), .sw_act(sw_act), .flush_wait(flush_wait), .wp_q(wp_q), .sweep_o(sweep_o), .p_idx_o(p_idx), .view_left_o(vl), .view_top_o(vt));
+    .int_start(int_start), .sw_act(sw_act), .flush_wait(flush_wait), .wp_q(wp_q), .sweep_o(sweep_o), .p_idx_o(p_idx), .view_left_o(vl), .view_top_o(vt), .fill_o(fill_o));
   assign busy = e_busy | dma_bsy;
+  // FILL comes first: a sweep cannot start while it runs, so marked cells would otherwise hold the CPU to its end
+  always @(posedge clk) vw_hold <= !rst && !(e_busy && fill_o) && (run || flush_wait || mark_o);
   scld2_watch u_watch (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_wr45(c_req & w_hit & c_we), .cpu_wdata(c_wdata), .link_o(link), .hk_we(hk_we), .hk_a(hk_a), .view_left(vl), .view_top(vt),
-    .frame_tick(frame_tick), .demand(c_dem), .mv_vid(mv_vid), .busy(e_busy), .sweeping(sweep_o), .r_hold(r_hold), .block(w_block | q_req), .meet(c_req & (c_reg == 6'h1C)), .int_start(int_start), .p_idx(p_idx[3:0]), .p_q(wp_q),
+    .frame_tick(frame_tick), .demand(c_dem | vw_want), .mark_o(mark_o), .mv_vid(mv_vid), .busy(e_busy), .sweeping(sweep_o), .r_hold(r_hold), .block(w_block | q_req), .meet(c_req & (c_reg == 6'h1C)), .int_start(int_start), .p_idx(p_idx[3:0]), .p_q(wp_q),
     .v_req(v_req), .v_addr(v_addr), .v_take(v_take), .v_q(v_q), .flush_wait(flush_wait), .sw_act(sw_act), .dma_busy(dma_bsy));
   scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .q_run(c_run), .q_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .run_busy(c_busy), .run_cnt(c_cnt));
   // ---- the other registers and the palette
