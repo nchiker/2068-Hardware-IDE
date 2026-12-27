@@ -4,7 +4,7 @@ Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Where it stands
-- **Flash holds `out/board-session/sc3-release.fs`** (`f58f0e8f…`, written and verified 2026-12-27); restore image `screenwatch-release.fs`. On this release build only the menu's file listing has been tried. **The monitor was not seen.**
+- **Flash holds `out/board-session/sc3-release.fs`** (`f58f0e8f…`, written and verified 2026-12-27); restore image `screenwatch-release.fs`. The owner's checks on this release build passed (below).
 - **Done (passed on a debug build, in flash):** 1. RAM disk `m:`. 2. Sprite overlap `$84`. 3. The screen watch (stock `PRINT` and `PLOT` in modes 1 and 2), part 1 of item 3. SC3, the lost video write (F-234). Details: top of `docs/STATUS.md`.
 - **The public download is not updated:** it is still the `fb20f13` build, without any of these.
 
@@ -14,7 +14,6 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - Power-up from flash: the menu appears.
 
 ## Left
-- Run a ROM set, `m:`, `$84`, the screen watch and SC3 on the release build (it takes no serial keys: use the USB keyboard).
 - RAM disk: a LeapNext program saved on `m:` (by-hand item 6).
 - Item 3, part 2: the video ROM for modes 3-6 (`fpga/SCREEN_LINK_BRIEF.md`; the screen watch does not follow a later change of `$58/$59`).
 - Item 4, network: E1-E3 done; E4 and E5 need a Pico 2 W, which the owner does not have yet. Open questions: `fpga/NET_WIRE.md` section 5. Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
