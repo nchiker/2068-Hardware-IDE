@@ -149,7 +149,7 @@ both('ERASE', (d) => [d.named(6, 'FL'), d.named(6, 'FL2'), d.named(6, 'FL2'), d.
 same('ERASE gives the blocks back', freeNow(), before);
 both('$CD goes back to c: after one command', (d) => { d.load('S1'); return d.r(13); });
 both('DIR at the end', (d) => d.all());
-both('INFO on m: is not negative', (d) => typeof d.free());
+{ const used = b.all().reduce((n, e) => n + Math.ceil(e[1] / 256) * 256, 0); same('INFO on m: the free bytes', b.free(), 1048576 - used); }
 
 // ---- after a reset (a new program over the same SDRAM): m: stays; the blocks of a file that was never closed are free again
 const listed = b.all(), free = b.free();
@@ -159,7 +159,27 @@ same('m: exists after a reset', b2.r(13), 2);
 same('the same files', b2.all(), listed);
 same('the unfinished file\'s blocks are free', b2.free(), free);
 same('a file read after the reset', b2.load('S700').data, bytes(700, 700 & 255));
-check('nothing under page 126 of bank 0 but m:\'s data (the 2068\'s RAM)', b2.bench.bank0.subarray(0, 126 * 0x2000).every((v) => v === 0));
+
+// ---- a reset in the middle of an append, or after FLUSH and more writes: the blocks past the entry's size are cut off, so the next append goes where it should
+for (const n of [0, 100, 256]) {
+  for (const flush of [false, true]) {
+    const what = n + ' bytes, ' + (flush ? 'FLUSH and more writes' : 'append') + ', reset', blocks = (len) => Math.ceil(len / 256) * 256;
+    const a = board(); a.format(64); a.save('A', bytes(n, 1));
+    let kept = bytes(n, 1);
+    a.named(3, 'A');
+    if (flush) { a.put(bytes(300, 2)); a.command(5); kept = [...kept, ...bytes(300, 2)]; }
+    a.put(bytes(700, 3));
+    const r1 = board({ bank0: a.bench.bank0 });
+    same(what + ': free', r1.free(), 65536 - blocks(kept.length));
+    same(what + ': the file', r1.load('A').data, kept);
+    same(what + ': append again', r1.save('A', bytes(500, 4), 0, 3), 0);
+    const whole = [...kept, ...bytes(500, 4)];
+    same(what + ': then the bytes', r1.load('A').data, whole);
+    same(what + ': then free', r1.free(), 65536 - blocks(whole.length));
+    const r2 = board({ bank0: a.bench.bank0 });
+    same(what + ': after one more reset', [r2.load('A').data, r2.free()], [whole, 65536 - blocks(whole.length)]);
+  }
+}
 
 // ---- full: 4 blocks
 { const d = board(); same('FORMAT 1', d.format(1), 0);

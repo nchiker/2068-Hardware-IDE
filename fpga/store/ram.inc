@@ -20,6 +20,7 @@ RHW       equ RVARS + 10    ; 1: the hardware has the window
 RCNT      equ RVARS + 11    ; 1: the entry being looked at
 ROLD      equ RVARS + 12    ; 2: the first block of the file replaced
 RNEW      equ RVARS + 14    ; 2: FORMAT: the size asked for
+RLEFT     equ RVARS + 16    ; 2: RGC: the blocks of the file still to mark
 RSEEN     equ WORK + $1300  ; 512: a bit a block that some file holds
 
 RMARK:    db "RMD1"
@@ -177,7 +178,7 @@ RAMSTART:
         call SETFLAGS
         ; fall into RGC: blocks of a file that was being written when the machine was reset are free again
 
-; the chain map is made to agree with the directory, RFREE counted
+; the chain map is made to agree with the directory, RFREE counted. A file keeps (size+255)/256 blocks: what an append or a write after FLUSH had linked past that (the entry was not written) is cut off
 RGC:    ld hl,RSEEN
         ld de,RSEEN+1
         ld bc,511
@@ -190,8 +191,22 @@ RGC:    ld hl,RSEEN
         ld a,(hl)
         dec a
         jr nz,.nx
-        ld de,16
+        ld de,12
         add hl,de
+        ld a,(hl)           ; the size (under 1,048,577: its top byte is 0)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        inc hl
+        or a
+        jr z,.whole
+        inc bc
+.whole: ld a,b
+        or c
+        jr z,.done          ; an empty file holds no block
+        ld (RLEFT),bc
         ld e,(hl)
         inc hl
         ld d,(hl)
@@ -211,12 +226,20 @@ RGC:    ld hl,RSEEN
         ld a,(hl)
         or c
         ld (hl),a
+        ld hl,(RLEFT)
+        dec hl
+        ld (RLEFT),hl
+        ld a,h
+        or l
+        jr z,.last
         call CHGET
         ex de,hl
         djnz .w
         call YIELD
         ld b,64
         jr .w
+.last:  ld bc,$FFFF         ; the file ends here
+        call CHSET
 .done:  call YIELD
 .nx:    ld a,(RCNT)
         and 31
