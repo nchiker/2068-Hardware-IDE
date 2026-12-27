@@ -8,8 +8,8 @@
 
 | H7 | FPGA pin | Your net | My FPGA build |
 |---|---|---|---|
-| 1 | 52 | F52 (H4) | free |
-| 2 | 53 | F53 (H4) | free |
+| 1 | 52 | F52 (H4) | free (note 4) |
+| 2 | 53 | F53 (H4) | free (note 4) |
 | 3 | 71 | F71 (H4) | free |
 | 4 | 72 | F72 (H4) | free |
 | 5 | 3V3 | not connected |  |
@@ -60,7 +60,8 @@
 - **Note 2: 75, 76 and 86** also go to the USB chip on the Tang (BL616). My build only listens on 76, so the Zero's wire there does no harm.
 - **Note 3: 80 and 85** are also data lines of the Tang's SD card slot. My build never drives them, and the Zero should not drive 80 either.
 - **Wi-Fi can stay on 54 and 56.** If you move it, please use 74 and 77, not 75.
-- **Free on H4 for add-ons:** 25, 26, 28, 29, 30, 31, 48, 49, 52, 53, 71, 72 and 79.
+- **Free on H4 for add-ons:** 25, 26, 28, 29, 30, 31, 48, 49, 52, 53 (note 4), 71, 72 and 79.
+- **Note 4: 52 and 53 are also the HDMI connector's DDC (EDID) lines** on the Tang itself, with 2.2k pull-ups and a level shifter: what is on the HDMI cable sees them and can pull them low. Fine for slow or spare use with care; choose another pin first.
 
 ## 2. For a future board: matrix keyboard and two joysticks
 

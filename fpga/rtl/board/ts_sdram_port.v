@@ -392,7 +392,9 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
       if (do_t && u_sel == 3'd3) ej_tk <= ej_t;
       eh_go <= do_t && u_sel == 3'd3;
       if (eh_go) eh <= ej_h;
-      if (do_t && u_sel == 3'd4) begin sp_tk <= sp_t; sh <= sp_b; end
+      if (do_t && u_sel == 3'd4) sp_tk <= sp_t;
+      // timing: sh, like eh, a clock after the go (the slot's choice to its clock enable had 0.148 ns). sp_b stands until the job's fourth word (sp_rt), and no word comes that soon
+      if (bo_go[2]) sh <= sp_b;
       // timing (G): the words' owner is written a clock after the go (the slot's choice to its clock enable was the worst path). rb_o, a clock behind it, changes one clock later than
       // it did: the last word of the job before, which may land after this go, still finds its owner, and the new job's first word comes several clocks after that
       bo_go <= {do_t && u_sel == 3'd4, do_t && u_sel == 3'd3, do_t && u_sel == 3'd2};

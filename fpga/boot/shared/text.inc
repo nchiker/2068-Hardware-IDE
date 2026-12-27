@@ -5,6 +5,12 @@
 PUTCH:  push hl
         push bc
         push de
+        IFDEF FONT5             ; glyphs $20-$7A: lowercase is drawn as such
+        sub $20
+        jr c,.q
+        cp $5B
+        jr c,.g
+        ELSE
         cp 'a'
         jr c,.u
         cp '{'
@@ -14,9 +20,51 @@ PUTCH:  push hl
         jr c,.q
         cp $40
         jr c,.g
+        ENDIF
 .q:     ld a,'?'-$20
 .g:     ld l,a
         ld h,0
+        IFDEF FONT5             ; 5 bytes a glyph, one a column, pixel line 0 in bit 7 (8 lines; the 8th is for descenders): the rows are put together in the other registers
+        ld c,l
+        ld b,h
+        add hl,hl
+        add hl,hl
+        add hl,bc
+        ld bc,FONT
+        add hl,bc
+        push hl
+        exx
+        pop hl
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld h,(hl)
+        exx
+        ld b,8
+.l:     exx
+        xor a
+        sla b
+        rla
+        sla c
+        rla
+        sla d
+        rla
+        sla e
+        rla
+        sla h
+        rla
+        exx
+        add a,a
+        add a,a
+        ld (de),a
+        inc d
+        djnz .l
+        ELSE
         add hl,hl
         add hl,hl
         add hl,hl
@@ -28,6 +76,7 @@ PUTCH:  push hl
         inc hl
         inc d
         djnz .l
+        ENDIF
         pop de
         inc e
         pop bc

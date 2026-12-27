@@ -89,7 +89,7 @@ One writer or several: whatever `c:` has (F-216).
 `FORMAT "m:";64`, `SAVE "m:x" CODE 16384,6912`, `CLS`, `LOAD "m:x" CODE`, `CAT "m:"`, `NEW`, `CAT "m:"`, the reset button, `CAT "m:"`, `MOVE "m:x" TO "c:x"`. Then LeapNext: `RAMDISK 64`, save and load a program, `FILES "m:"`, `COPY` both ways. At 1x and 8x. The card needs the new `STORAGE.BIN`. Picture unchanged, no late lines in the board report.
 
 ## 1.8 As built (2026-12-26; source and JS bench only: no Gowin build, not on the board)
-`fpga/store/ram.inc`; decision F-226. As 1.3, with these additions:
+`fpga/store/ram.inc`; decision F-228. As 1.3, with these additions:
 - A handle's volume byte is offset 43 of its record (`H_VOL`).
 - At start the chain map is rebuilt from the directory, so blocks of a file that was never closed are free again after a reset or `NEW` (else they would stay taken until FORMAT).
 - The window register is in `ts_store` and is 0 whenever no visit runs; the page guard (pages 0-7 off) is in `ts_mem`.

@@ -54,6 +54,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
         case P.buf: { const v = s.buf[s.ptr]; s.ptr = (s.ptr + 1) & 0x7FF; return v; }
         case P.frame: return (s.frames + (s.net ? Math.floor(s.T / FRAME_T) : 0)) & 255;     // with the network, frames pass during a visit too
         case P.sel: return s.sel;
+        case 0xE5: return 0xFF;                                       // P_NSST with no ts_net: net.inc does nothing
         default: throw new Error('IN from port ' + port.toString(16) + ' in a visit');
       }
     },

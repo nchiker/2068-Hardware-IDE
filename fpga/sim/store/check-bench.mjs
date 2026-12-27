@@ -3,7 +3,7 @@
 "use strict";
 import { createZ80 } from '../../../core/z80.js';
 import { makeCard } from '../boot/boot-bench.mjs';
-import { screenText } from '../boot/menu-text.mjs';
+import { checkScreenText as screenText } from '../boot/menu-text.mjs';
 import { crc16Byte } from './bench.mjs';
 
 const FRAME_T = 58688;

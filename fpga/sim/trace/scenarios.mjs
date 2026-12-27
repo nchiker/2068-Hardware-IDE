@@ -12,7 +12,7 @@ import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
 import { machine as f9Fit } from '../../../tests/fpga-f9-fit.mjs';
 import { f9Setup } from './scenarios-f9.mjs';
 import { f10Setup, f10TapeBoundary } from './scenarios-f10.mjs';
-import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup } from './scenarios-store.mjs';
+import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup, netSceneSetup } from './scenarios-store.mjs';
 import { sc4Setup, spaceAt, DEMO_KEYS } from './scenarios-scld2.mjs';
 import { cartSetup } from './scenarios-cart.mjs';
 
@@ -117,6 +117,7 @@ function setUp(name) {
   if (name === 'store-regs') return storeRegsSetup({ f9Machine, poke, setState, counted });
   if (name === 'store-load') return storeLoadSetup({ f9Machine, poke, setState, counted, assemble, Z });
   if (name === 'store-save') return storeSaveSetup({ f9Machine, poke, setState, counted, assemble, Z });
+  if (name === 'net-scene') return netSceneSetup({ f9Machine, poke, setState, counted, assemble, Z });
   if (name === 'paging') return pagingSetup(m);
   if (name === 'modes') return modesSetup(m);
   if (name === 'raster') return rasterSetup(m);

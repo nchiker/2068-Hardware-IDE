@@ -9,6 +9,7 @@
 //   node fpga/build/build.mjs ts --rom card|bram   RS: where the stock ROM lives. card (default): loaded from ROMS/CLASSIC on the SD card into SDRAM; bram: in 12 block RAMs (the build starts without a card). --ram bram implies bram.
 //   node fpga/build/build.mjs ts --carrier   the release build for the friend's carrier board (carrier_top.v around ts_top.v, carrier.cst); out/fpga/build/ts_carrier/
 //   node fpga/build/build.mjs ts --stamp A1B2C3D4   the same design with another commit stamp (a second or third place-and-route); the folder's name ends in the stamp
+//   node fpga/build/build.mjs ts --release --place 1   the same with Gowin's other placement algorithm (the network E3 release: setup slack 1.35 ns against 0.15 ns without it)
 //   node fpga/build/build.mjs ts --dvi       the DVI machine (no HDMI sound, the HD report line reads HD OFF); out/fpga/build/ts_dvi/
 //   node fpga/build/build.mjs sd             SDRAM tester
 //   node fpga/build/build.mjs echo           F5 part 0: the BL616's byte on pin 70 sent back on pin 69 (fpga/boards/tangnano20k/echo_top.v)
@@ -47,6 +48,8 @@ if (RELEASE && (LEAN || LEAN_REPORT)) { console.error('--release does not combin
 const CARDCHECK = TS && flags.includes('--card-check');          // storage S1: the card write check (fpga/store/card-check.asm) in the boot ROM in place of the boot program; out/fpga/build/ts_cardcheck/
 if (CARDCHECK && (RELEASE || LEAN || LEAN_REPORT)) { console.error('--card-check is a debug build of its own'); process.exit(2); }
 const STAMP = TS && flags.includes('--stamp') ? flags[flags.indexOf('--stamp') + 1] : null;       // the report's commit stamp replaced (8 hex digits): another place-and-route of the same design, in its own folder
+const PLACE = flags.includes('--place') ? flags[flags.indexOf('--place') + 1] : null;       // Gowin's placement algorithm (set_option -place_option); a timing retry, same design and folder
+if (PLACE !== null && !/^[0-4]$/.test(PLACE)) { console.error('--place wants 0 to 4'); process.exit(2); }
 if (STAMP !== null && !/^[0-9A-Fa-f]{8}$/.test(STAMP)) { console.error('--stamp wants 8 hex digits'); process.exit(2); }
 const NAME = TS ? (HDMI ? 'ts' : 'ts_dvi') + (CARDCHECK ? '_cardcheck' : LEAN ? '_lean' : LEAN_REPORT ? '_leanrep' : CARRIER ? '_carrier' : RELEASE ? '_release' : '') + (TS_RAM_BRAM ? '_bram' : ROM_BRAM ? '_rombram' : '') + (TS_STATIC ? '_static' : '') + (STAMP ? '_' + STAMP : '') : ECHO ? 'echo' : design === 'tp' ? 'tp_m' + mode + (ELVDS ? '_elvds' : '') + (HDMI ? '_hdmi' : '') : SDX ? 'sd_x' : 'sd';
 const OUT = ROOT + 'out/fpga/build/' + NAME + '/';
@@ -77,7 +80,7 @@ if (TS) {
   if (CARDCHECK) {      // the boot ROM's contents are the check image's
     const r = spawnSync('node', ['-e', "import('" + ROOT + "fpga/build/store.mjs').then((m) => m.buildCheck())"], { cwd: ROOT, encoding: 'utf8' });
     if (r.status !== 0) { console.error('the card check image did not build:\n' + r.stderr); process.exit(1); }
-    const p = OUT + 'ts_board_mem.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 4; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_board_mem.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
+    const p = OUT + 'ts_board_mem.v'; let t = readFileSync(p, 'utf8'); for (let k = 0; k < 6; k++) t = t.replaceAll('out/fpga/boot/boot' + k + '.hex', 'out/fpga/store/card-check' + k + '.hex'); if (!t.includes('store/card-check0.hex')) { console.error('ts_board_mem.v: the hex names were not found'); process.exit(1); } writeFileSync(p, t);
   }
   if (TS_RAM_BRAM) { const p = OUT + 'ts_board_mem.v'; writeFileSync(p, '`define RAM_BRAM\n' + readFileSync(p, 'utf8')); }
   if (TS_STATIC) { const p = OUT + 'ts_top.v'; writeFileSync(p, '`define STATIC_PHASE\n' + readFileSync(p, 'utf8')); }
@@ -146,7 +149,7 @@ set_option -output_base_name ${NAME}
 set_option -verilog_std sysv2017
 ${TS ? 'set_option -vhdl_std vhd2008\n' : ''}set_option -top_module ${TOP}
 set_option -use_sspi_as_gpio 1
-${design === 'sd' || TS ? 'set_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -gen_sdf 1\n' : ''}set_option -use_ready_as_gpio 1
+${PLACE !== null ? 'set_option -place_option ' + PLACE + '\n' : ''}${design === 'sd' || TS ? 'set_option -ireg_in_iob 1\nset_option -oreg_in_iob 1\nset_option -ioreg_in_iob 1\nset_option -gen_sdf 1\n' : ''}set_option -use_ready_as_gpio 1
 set_option -use_done_as_gpio 1
 set_option -use_cpu_as_gpio 1
 set_option -gen_text_timing_rpt 1

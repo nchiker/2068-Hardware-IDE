@@ -13,7 +13,8 @@ export const STORE_OUT = ROOT + 'out/fpga/store/';
 export const STORE_MAX = 0x8000, STORE_ENTRY = 0x0010, STORE_VERSION = 1;
 
 export const STUB_ASM = ROOT + 'fpga/store/stub.asm';
-export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE', defines = [] } = {}) {
+// STORAGE.BIN is built with NET (the network registers, fpga/store/net.inc; step E3).
+export function buildStore({ source = ROOT + 'fpga/store/store.asm', name = 'STORAGE', defines = name === 'STORAGE' ? ['NET'] : [] } = {}) {
   mkdirSync(STORE_OUT, { recursive: true });
   const raw = STORE_OUT + name + '.raw';
   execFileSync('sjasmplus', ['--nologo', '--msg=war', ...defines.map((d) => '-D' + d), '--raw=' + raw, '--lst=' + STORE_OUT + name + '.lst', '--sym=' + STORE_OUT + name + '.sym', '-I' + ROOT + 'fpga/store', '-I' + ROOT + 'fpga/boot', source], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -44,7 +45,8 @@ export function buildCheck({ defines = [], name = 'card-check' } = {}) {
   const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('\n') + '\n';
   writeFileSync(STORE_OUT + name + '.bin', bin);
   writeFileSync(STORE_OUT + name + '.hex', hex(bin));
-  for (let k = 0; k < 4; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(bin.subarray(k * 2048, k * 2048 + 2048)));       // the three 2K block RAMs of ts_bootrom (build.mjs --card-check)
+  const rom = Buffer.alloc(6 * 2048, 0xFF); bin.copy(rom);
+  for (let k = 0; k < 6; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(rom.subarray(k * 2048, k * 2048 + 2048)));       // the six 2K block RAMs of ts_bootrom (build.mjs --card-check)
   return { bin, used: code.length, sha256: createHash('sha256').update(bin).digest('hex') };
 }
 

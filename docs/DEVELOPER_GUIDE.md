@@ -12,10 +12,10 @@ It starts several ROMs from a menu:
 
 | Menu name | What it is | Added hardware it can use | `c:` files | Speed above 1x |
 |---|---|---|---|---|
-| CLASSIC (0) | the stock ROM | none. Nothing extra answers | no | no |
-| CLASSIC + * COMMANDS | stock ROM plus `*` commands | all of it | yes | yes, with `SPEED.TXT` |
-| LEAP V2 (MIT) | the Leap V2 BASIC ROM | none. Nothing extra answers | no | yes, with `SPEED.TXT` |
-| LEAPNEXT | the LeapNext BASIC ROM | all of it | yes | yes, with `SPEED.TXT` |
+| Classic (0) | the stock ROM | none. Nothing extra answers | no | no |
+| Classic + * commands | stock ROM plus `*` commands | all of it | yes | yes, with `SPEED.TXT` |
+| Leap V2 | the Leap V2 BASIC ROM | none. Nothing extra answers | no | yes, with `SPEED.TXT` |
+| LeapNext (BASIC) | the LeapNext BASIC ROM | all of it | yes | yes, with `SPEED.TXT` |
 
 ## 2. Get running
 
@@ -104,7 +104,7 @@ With the USB sockets at the top, chips facing you: on the Tang's right side, 5V 
 
 ### 2.5 The menu, the button and the lights
 
-The menu appears at power-up and counts down 6 seconds to the default set (CLASSIC, unless `ROMS/DEFAULT.TXT` names another). Any key or CAPS SHIFT stops the countdown. It lists up to 9 ROM sets.
+The menu appears at power-up and counts down to the default set (Classic and 6 seconds, unless Setup or `ROMS/DEFAULT.TXT` says otherwise). Any key or CAPS SHIFT stops the countdown. It lists up to 9 ROM sets.
 
 | Key | Does |
 |---|---|
@@ -113,7 +113,9 @@ The menu appears at power-up and counts down 6 seconds to the default set (CLASS
 | `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
 | `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
-The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
+A line under the list shows the tape or cartridge that is in (for a cartridge: 0 starts it; to take it out, press C then N). After visiting a list page or Setup there is no countdown.
+
+**Setup** (key `S` on the board's menu) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing, full or cannot be written says so. A save turns the card's CRC on (a card without CMD59 is read and started as usual, but not written to), so a block cut off by a reset is refused, and reads every sector twice. Setup also shows the card's and the network's state and the build's date.
 
 | S1 button | Does |
 |---|---|
@@ -477,7 +479,7 @@ Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of th
 |---|---|
 | `scld2-colours.tap` | 256 and 16 colours. SPACE steps on |
 | `scld2-connect.tap` | mode 4: palette, letters, boxes, copies, asking the chip |
-| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 (its mode 5 and 6 pages do not show in the published build) |
+| `scld2-modes.tap` | text, lines and boxes in modes 3 and 4 |
 | `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
 | `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
 | `scld2-speed.tap` | drawing times |
@@ -711,7 +713,7 @@ DELETE "log.txt"
 | `ROMS/<set>/` | one folder per menu entry (up to 9) |
 | `ROMS/CLASSIC` | the stock ROM (row 0). Must be there |
 | `ROMS/CLASSICX`, `LEAPV2`, `LEAPNEXT` | the other sets |
-| `ROMS/DEFAULT.TXT` | folder name the countdown starts |
+| `ROMS/DEFAULT.TXT` | line 1: the folder name the countdown starts, or `NONE`; line 2 (may be left out): seconds to wait, 3, 6, 10 or 30. Setup writes it |
 | `ROMS/STORAGE.BIN` | the program behind `c:` |
 | `TAPES/*.TAP` | tapes for the menu |
 | `CARTS/*.DCK` | cartridges |
@@ -719,7 +721,25 @@ DELETE "log.txt"
 
 The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` holds `TEST.DCK`.
 
-**Your own ROM set.** A folder in `ROMS` with:
+**Your own ROM set (add your own ROM).** Each folder in `ROMS` is one line of the menu.
+
+1. Make a folder inside `ROMS` with a short name (8 characters or fewer), for example `MYSET`.
+2. Put your ROM in it as `HOME.ROM`, exactly 16,384 bytes. Add `EXROM.ROM`, exactly 8,192 bytes, only if yours differs from the stock one.
+3. Add `NAME.TXT`, a plain text file with one line: the name the menu shows.
+4. Show the menu again (hold S1 for 2 seconds) and press the set's number.
+
+Either copy the folder to the card in a PC, or send the files while the menu is up, from a copy of the repository (needs Node.js and sjasmplus):
+
+```
+node tools/fpga-send.mjs HOME.ROM --to ROMS/MYSET
+node tools/fpga-send.mjs NAME.TXT --to ROMS/MYSET
+```
+
+A file with another name is renamed as it goes: `node tools/fpga-send.mjs myrom.bin --to ROMS/MYSET --as HOME.ROM`. To remove the set, delete its folder in a PC. Do not change `ROMS/CLASSIC`: the menu's row 0 needs it.
+
+If the number is red or a message appears, see the menu messages (section 2.5); the usual cause is a file of the wrong size.
+
+All the files a set can have:
 
 | File | |
 |---|---|
@@ -732,7 +752,7 @@ The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` 
 
 ### 7.5 Tapes from the card
 
-Press `T` in the menu, pick a tape, start CLASSIC or CLASSIC + * COMMANDS, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
+Press `T` in the menu, pick a tape, start Classic or Classic + * commands, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
 
 Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, `speed.tap`, `chips.tap` and the `scld2-*.tap` of 5.7.
 
@@ -767,7 +787,7 @@ node tools/fpga-send.mjs long-name.tap --as LONG.TAP   # names on the card are 8
 node tools/fpga-send.mjs --list TAPES                  # what is on the card
 ```
 
-Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Simulated speed, not measured on a board: about 11.5 s for 100 KB, or about 5.5 s with `--baud 460800` (untried whether the link carries it). Not tried on a board. How it works: `fpga/SEND.md`.
+Nothing is pressed on the machine; the menu reads the card again when the tool ends. A file is read back from the card and its CRC compared before it takes its place, so a failed or cut-off send leaves the old file (or none). The tool needs node and sjasmplus; the port is `/dev/ttyUSB1` unless `--port` says otherwise. Measured on a board, 2026-12-26, at 115200: 202 KB in 23 s (8.6 KB/s). `--baud 460800` has not been tried on a board. How it works: `fpga/SEND.md`.
 
 ## 8. Developer tools (debug build only)
 
@@ -792,7 +812,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Picture modes 5 and 6, and DMA or `MEMCOPY` to video memory (banks 256-319): built in the source and tested in simulation only, not yet in the published download and never tried on a board.
+- Built and published, but not yet tried on a board: DMA or `MEMCOPY` to video memory (banks 256-319), and sprites in picture modes 5 and 6.
 - The network (`w:`, `n:`).
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.

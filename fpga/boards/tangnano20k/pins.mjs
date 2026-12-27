@@ -20,6 +20,9 @@ export const PINS = [
   { port: 'uart_tx', pins: '69', set: LV + ' PULL_MODE=UP DRIVE=8', mark: 'V' },
   { port: 'key_rx_dev', pins: '70', set: LV + ' PULL_MODE=UP', mark: 'V (echo bitstream, part 0)' },
   { port: 'key_rx_pico', pins: '71', set: LV + ' PULL_MODE=UP', mark: 'C, U' },
+  // network E3: the serial line to the helper board (fpga/NET_WIRE.md). Pulled up: nothing wired, no byte ever comes
+  { port: 'net_tx', pins: '52', set: LV + ' PULL_MODE=UP DRIVE=8', mark: 'C, U' },
+  { port: 'net_rx', pins: '53', set: LV + ' PULL_MODE=UP', mark: 'C, U' },
   ...ROWS.map((p, i) => ({ port: 'kb_row[' + i + ']', pins: String(p), set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' })),
   ...COLS.map((p, i) => ({ port: 'kb_col[' + i + ']', pins: String(p), set: LV + ' PULL_MODE=UP', mark: 'C' })),
   { port: 'pa_en', pins: '51', set: LV + ' PULL_MODE=NONE DRIVE=8', mark: 'C' },
