@@ -224,17 +224,19 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire cpu0 /* synthesis syn_keep=1 */ = c_pend && idle;
   wire dma0 /* synthesis syn_keep=1 */ = !c_pend && d_pend && idle;
   reg dmode_s = 1'b0; always @(posedge clk_sd) dmode_s <= d_mode[1];                       // F10 (F-98): a small piece above 1x defers the refresh until it ends (under 40 ticks, far inside F-46's margin)
-  // W2: dmode_s was on the debug build's worst path (to the engine's job counter): it joins in the last level, after the rest of the slot's condition (want1). The same function.
-  wire want1 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && s_pend && (rsel || u_any);      // a slot job is there, whether or not the engine is idle
+  // F-233: a slot job is there, whatever the CPU and the DMA do (want1: registers of this clock only; the engine being idle is not in it). want0 adds that neither of them goes first. go_e needs only want1:
+  // with c_pend or d_pend it is high anyway (d_pend through want0 to the engine's job counter was the release build's worst path, 0.081 ns). The same functions.
+  wire want2 = s_pend && (rsel || u_any);
 `ifdef PLANT_SPD_REFDEF
-  wire want0 /* synthesis syn_keep=1 */ = want1;                              // planted fault (bench only): the refresh is not deferred for a short piece
+  wire want1 /* synthesis syn_keep=1 */ = want2;                              // planted fault (bench only): the refresh is not deferred for a short piece
 `else
 `ifdef PLANT_WAIT_SHORTBLK
-  wire want0 /* synthesis syn_keep=1 */ = want1 && !dmode_s;                  // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
+  wire want1 /* synthesis syn_keep=1 */ = want2 && !dmode_s;                  // planted fault (bench only): a short piece holds back an overdue refresh and a yielded display job
 `else
-  wire want0 /* synthesis syn_keep=1 */ = want1 && (!dmode_s || blk);         // blk: a short DMA piece does not hold back a job the piece itself waits behind
+  wire want1 /* synthesis syn_keep=1 */ = want2 && (!dmode_s || blk);         // blk: a short DMA piece does not hold back a job the piece itself waits behind
 `endif
 `endif
+  wire want0 /* synthesis syn_keep=1 */ = !c_pend && !d_pend && want1;
   // C6 (F-165): the job's address is chosen by c_pend and d_pend alone. The latches are used only after a go, and at a go without fgo the job is the CPU's if c_pend, else the DMA's if d_pend,
   // else the slot's (a refresh uses no address). The slot's conditions (dmode_s, s_pend, u_any, idle) belong to go and dot0 only: never put them back in these selects.
   // W1: rsel, "the slot's job is a refresh", takes ref_due's place: due and in its slot (the fetch's first refresh row, a hold, a stop), or overdue; a register, as ref_due was. A blocked CPU or DMA job has c_pend, d_pend 0, so the selects know nothing of ovd and yld.
@@ -242,7 +244,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire slot0 /* synthesis syn_keep=1 */ = want0 && idle;
   wire go0 /* synthesis syn_keep=1 */ = cpu0 || dma0 || slot0;
   // R2 timing: the engine takes a job only while it is idle (go && idle_r in ts_sdram), so its go need not ask: idle stays out of the arbitration in front of idle_r (that loop was the worst path, 0.003 ns)
-  wire go_e /* synthesis syn_keep=1 */ = c_pend || d_pend || want0;
+  wire go_e /* synthesis syn_keep=1 */ = c_pend || d_pend || want1;
   wire dot0 /* synthesis syn_keep=1 */ = slot0 && !rsel;
   wire [1:0] ukind = (u_sel == 3'd1) ? {1'b0, u_we} : (u_sel == 3'd3 && u_we) ? 2'd3 : 2'd0;
   wire [1:0] kind0 /* synthesis syn_keep=1 */ = c_pend ? {1'b0, c_wr} : d_pend ? (d_isw ? 2'd3 : 2'd0) : rsel ? 2'd2 : ukind;
