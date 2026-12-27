@@ -58,7 +58,7 @@ Rules: each project changes only its own files. A board session uses one fixed L
 - Fit and timing are judged on a release build (no debug report or counters). Size ceilings are reported, they do not stop work. Stop if the chip is full, timing fails, a test fails twice or stock behaviour breaks. At least 0.3 ns setup slack and 0 hold violations; a miss is fixed as normal work (F-184), no seed hunting.
 - Memory: every heavy run in a capped scope (`systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=2G ...`), `--jobs 2` or 3, one heavy command at a time, Gowin builds under `out/.heavy.lock` of the main checkout, plant tests under `out/.plant.lock`. Never start `tests/run.mjs` inside `out/.plant.lock`. If the cap kills a command, do not raise it: stop and report.
 - Check builds and test runs about every 10 minutes.
-- Only impacted tests, run once (`node tests/run.mjs --all --jobs N`). Commit own paths only, never `git commit -a` while a builder works. Push after reviews are fixed and affected tests pass: `git fetch origin`, `git rebase origin/main`, `git push origin HEAD:main`.
+- Test by named units only, run once (`node tests/run.mjs NAME... --jobs N`; the lists are in `fpga/DECISIONS.md` F-228); never `--all`, `--everything` or `--force`. Commit own paths only, never `git commit -a` while a builder works. Push after reviews are fixed and affected tests pass: `git fetch origin`, `git rebase origin/main`, `git push origin HEAD:main`.
 - Commits end with: Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
 - The orchestrator adds STATUS lines; builders do not edit `docs/STATUS.md`.
 - In auto mode, Agent and SendMessage calls need a script of literal values only.

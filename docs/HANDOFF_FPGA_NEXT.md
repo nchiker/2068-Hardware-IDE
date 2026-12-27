@@ -16,7 +16,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - "Add your own ROM" is in the developer guide (7.4) and on the FPGA page.
 - Full run: 169 passed, 3 failed (`boot_open` used before its declaration in `ts_top.v`; the card check's screen reader).
   Fixed in `fb20f13`; those three and `fpga-menu` pass. The new release build differs from the reviewed one only in the date on
-  the menu. **The next `--all` will rerun about 133 units** because `ts_top.v` changed (about 4 hours with `--jobs 3`).
+  the menu. No full rerun for that date: test by named units only (`fpga/DECISIONS.md` F-228); never `--all`, `--everything` or `--force`.
 
 ## Not yet seen or done
 - The owner has seen the final menu from the board's flash (2026-12-27).
@@ -29,7 +29,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 ### 1. RAM disk `m:` (and LeapNext's `RAMDISK`)
 Design: `fpga/RAMDISK_HIT_DESIGN.md` part 1; the owner accepted its 255-file limit. **Started:** branch
 `worktree-agent-aef068eb9ebfcbcb0` (`60ff63e`, `fpga/store/ram.inc`); `tests/fpga-store-ram.mjs` 104/104, short storage tests and
-lint pass. Left: the RTL memory scene in `fpga-store-load` with planted faults, the SDRAM port units (F-214),
+lint pass. Left: the RTL memory scene in `fpga-store-load` with planted faults, the units F-228 lists for the RAM disk,
 `fpga-store-load` and `-door`, the runner's selection, a release build, the review, the board check (design 1.7). Expect merge
 conflicts with the network step in `docs/LEAPNEXT_CHANGES.md`, `docs/STATUS.md`, `ts_top.v` and `board_machine_top.v` (keep both).
 
