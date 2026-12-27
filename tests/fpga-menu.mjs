@@ -142,6 +142,49 @@ for (const [word, has] of Object.entries(WORDS)) {
       clean(after, 'setup, ' + label); same(before, after, 'setup, ' + label);
       const text = String(out(after, 'ROMS/DEFAULT.TXT')); if (p.t[16] !== '  Saved' || text !== name + '\r\n10\r\n') fail('setup, ' + label + ': ' + p.t[16] + ' ' + JSON.stringify(text)); else console.log('setup, ' + label + ': a new DEFAULT.TXT, fsck clean');
     } }
+  // left and right end from any choice, also Classic without its files and no card at all
+  { const nc = dir + 'NOCLASS'; rmSync(nc, { recursive: true, force: true }); mkdirSync(nc + '/ROMS/LEAPV2', { recursive: true }); writeFileSync(nc + '/ROMS/LEAPV2/HOME.ROM', rom('leap-0.rom')); writeFileSync(nc + '/ROMS/LEAPV2/EXROM.ROM', rom('leap-1.rom'));
+    const img = makeCardFromDir('CARDNOCLASS', nc);
+    for (const [label, c] of [['no CLASSIC', img], ['no card', null]]) for (const k of [left, right]) {
+      p = press(c ?? base, ['S', k, '0'], c ? {} : { card: { noCard: true } });
+      if (!menu(p.t)) fail('setup, ' + label + ', ' + k + ': the page hangs: ' + said(p.t)); }
+    p = press(img, ['S', right, left, left]); if (p.t[4] !== '  At start < LEAPV2           >') fail('setup, no CLASSIC, right left left (round through Stay): ' + p.t[4]); else console.log('setup: left and right end without CLASSIC and without a card'); }
+  // Saved shows once
+  p = press(base, ['S', right, 'ENTER', 'S', '0'], { gap: 200 });
+  if (!menu(p.t) || has(p.t, '  Saved')) fail('setup: Saved stays after the next redraw: ' + said(p.t));
+  // S1 during each of the five writes of a new file (the machine starts again, the card stays powered): the card has CRC on, refuses the cut block, and no sector is stored half written
+  { const { makeCard } = await import('../fpga/sim/boot/boot-bench.mjs');
+    const keys = [[20, 24, ['S']], [40, 44, ['CS', '6']], [60, 64, ['CS', '8']], [80, 84, ['ENTER']]];
+    for (const nth of [1, 2, 3, 4, 5]) for (const at of [40, 300]) {
+      const c = makeCard({ image: base, ncr: 8 }); let cut = null;
+      runBoot({ rom: 'card', menuAsked: true, cardObj: c, keys, maxFrames: 400, maxT: 200e6, until: () => { if (c.writes.length === nth - 1 && c.rx?.data?.length >= at) { cut = c.rx.sector; return true; } return false; } });
+      if (cut === null) { fail('setup: there is no write ' + nth + ' to cut'); continue; }
+      const stored = [...c.written.entries()].map(([s, x]) => s + x.toString('hex')).join(), crc = c.crcOn;
+      c.select(false);
+      const r = runBoot({ rom: 'card', menuAsked: true, cardObj: c, maxFrames: 40, maxT: 200e6 });
+      const after = [...c.written.entries()].map(([s, x]) => s + x.toString('hex')).join(), img = written(base, c, 'setup-cut.img'); same(base, img, 'setup, write ' + nth + ' cut');
+      const f = spawnSync(fsck, ['-n', img], { encoding: 'utf8' });
+      if (!r.ok || !crc || after !== stored || c.badCrc < 1 || (f.status !== 0 && !/Reclaim|unused|differ/i.test(f.stdout))) fail('setup, write ' + nth + ' cut at byte ' + at + ': CRC on ' + crc + ', stored ' + (after !== stored ? 'CHANGED' : 'nothing more') + ', refused ' + c.badCrc + ' ' + f.stdout + r.fail.join('; '));
+    }
+    console.log('setup: a reset in each of the five writes: the card refuses the cut block'); }
+  // one bad read, of any sector the save reads, is never written back: the files are as before and the file system passes
+  { const ref = press(base, ['S', down, right, 'ENTER']); const sectors = [...ref.r.card.written.keys()]; let n = 0;
+    for (const sector of sectors) { const reads = ref.r.card.reads.filter((x) => x === sector).length;
+      for (let k = 1; k <= reads; k++) for (const off of [12, 26 + 32 * 3, 492]) { n++;
+        const q = press(base, ['S', down, right, 'ENTER'], { card: { errFrom: { sector, read: k, seen: 0, once: true, change: [off, 0x55] } } }); const img = written(base, q.r.card, 'setup-bad.img');
+        same(base, img, 'setup, bad read ' + k + ' of sector ' + sector);
+        for (const [s, x] of q.r.card.written) if (ref.r.card.written.has(s) && !x.equals(ref.r.card.written.get(s))) fail('setup: bad read ' + k + ' of sector ' + sector + ' byte ' + off + ' was written back to sector ' + s); } }
+    console.log('setup: ' + n + ' single bad reads, none written back'); }
+  // a card that refuses CMD59 is not written to (and boots); a folder or file cluster past the volume is not written
+  p = press(base, ['S', down, right, 'ENTER'], { card: { noCmd59: true } });
+  if (p.t[18] !== '  Not saved: card not written' || p.r.card.writes.length) fail('setup, no CMD59: ' + p.t[18] + ', ' + p.r.card.writes.length + ' writes'); else console.log('setup: a card without CMD59 boots; nothing is written to it');
+  { writeFileSync(d + '/ROMS/DEFAULT.TXT', 'leapv2\n'); const bad = makeCardFromDir('CARDSETUPB', d), b = bytes(bad), at = b.indexOf('DEFAULT TXT'); b.writeUInt16LE(2, at + 20); writeFileSync(bad, b);
+    p = press(bad, ['S', down, right, 'ENTER']);
+    if (p.t[18] !== '  Not saved: card not written' || p.r.card.writes.length) fail('setup, a cluster past the volume: ' + p.t[18] + ', ' + p.r.card.writes.length + ' writes'); else console.log('setup: a file cluster past the volume: nothing written'); }
+  // after a save that failed the card's CRC is off again: the menu still reads it (a set starts)
+  { const k = [['S'], ['CS', '6'], ['CS', '8'], ['ENTER'], ['0'], ['1']].map((x, i) => [20 + 60 * i, 24 + 60 * i, x]);
+    const r = runBoot({ rom: 'card', card: { image: base, ncr: 8, refuseCmd24: true }, menuAsked: true, keys: k, maxFrames: 900, maxT: 200e6 });
+    if (!r.ok || !r.handover || r.card.crcOn) fail('setup, a failed save then 1: ' + (r.handover ? 'CRC still on' : 'no hand-over ' + said(screenText(r.mem))) + ' ' + r.fail.join('; ')); else console.log('setup: after a failed save the card has CRC off and LEAPV2 starts'); }
   // failures: nothing is written, and it says so
   writeFileSync(d + '/ROMS/DEFAULT.TXT', 'leapv2\n'); const ro = makeCardFromDir('CARDSETUPR', d); execFileSync('mattrib', ['+r', '-i', ro, '::/ROMS/DEFAULT.TXT']);
   for (const [label, img, o, msg] of [['read only', ro, {}, '  Not saved: card not written'], ['the card refuses the write', base, { card: { refuseCmd24: 4 } }, '  Not saved: card not written'],

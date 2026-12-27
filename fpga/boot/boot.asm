@@ -145,7 +145,16 @@ crc_bad equ VARS+1094
 sel     equ VARS+1095       ; the Setup page's row: 0 or 1
 ochoice equ VARS+1096       ; its choices as it opened
 owait   equ VARS+1097
-saved   equ VARS+1098       ; 1: the menu says "Saved"
+saved   equ VARS+1098       ; 1: the menu says "Saved", once
+full    equ VARS+1099       ; 1: no free cluster was found
+rdst    equ VARS+1100       ; 2: RDTWICE
+rtry    equ VARS+1102
+vtmp    equ VARS+1104       ; 4
+aleft   equ VARS+1108       ; 2
+XBUF    equ $6600           ; 512: the second read of a sector during a save
+SCANMAX equ 512             ; FAT sectors searched for a free cluster from the card's hint (a full card says so sooner)
+        DEFINE SD_CRC_SAVE      ; shared/spi.inc: CRC7 on the commands while svg is set
+        DEFINE RD_TWICE         ; shared/sector.inc: sectors read twice while svg is set
         DEFINE FONT5        ; text.inc: 5 bytes a glyph (columns), made by fpga/build/boot.mjs
 scnt    equ VARS+751        ; 2
 wun     equ VARS+753
@@ -1995,6 +2004,8 @@ SAYRED: ld a,(msgrow)
 SAYOK:  ld a,(saved)
         or a
         ret z
+        xor a                   ; once: the next redraw is without it
+        ld (saved),a
         ld a,MSGROW
         ld hl,S_SAVED
         call PUTS

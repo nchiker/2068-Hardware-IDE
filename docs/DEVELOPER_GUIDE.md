@@ -115,7 +115,7 @@ The menu appears at power-up and counts down to the default set (Classic and 6 s
 
 A line under the list shows the tape or cartridge that is in (for a cartridge: 0 starts it; to take it out, press C then N). After visiting a list page or Setup there is no countdown.
 
-**Setup** (key `S` on the board's menu) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing or cannot be written says so. Setup also shows the card's and the network's state and the build's date.
+**Setup** (key `S` on the board's menu) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing, full or cannot be written says so. A save turns the card's CRC on (a card without CMD59 is read and started as usual, but not written to), so a block cut off by a reset is refused, and reads every sector twice. Setup also shows the card's and the network's state and the build's date.
 
 | S1 button | Does |
 |---|---|

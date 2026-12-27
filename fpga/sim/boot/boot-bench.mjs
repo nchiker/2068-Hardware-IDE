@@ -49,7 +49,7 @@ export function makeCard(o = {}) {
   const respond = (...b) => { for (let i = 0; i < c.ncr; i++) c.out.push(0xFF); c.out.push(...b); };
   const pushBlock = (s) => {
     for (let i = 0; i < c.tokenDelay; i++) c.out.push(0xFF);
-    const hit = c.errFrom && s === c.errFrom.sector && ++c.errFrom.seen >= c.errFrom.read;
+    const hit = c.errFrom && s === c.errFrom.sector && (c.errFrom.once ? ++c.errFrom.seen === c.errFrom.read : ++c.errFrom.seen >= c.errFrom.read);
     if (hit && !c.errFrom.change) { c.out.push(0x08); c.stream = false; return; }
     if (s === c.errSector) { c.out.push(0x08); c.stream = false; return; }
     let n = s; if (c.serveNextOnce === s) { n = s + 1; c.serveNextOnce = -1; c.planted = true; }
@@ -116,7 +116,7 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
-  const mem = new Uint8Array(65536); let card = o.card ? makeCard(o.card) : makeCard({ noCard: true }), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu
+  const mem = new Uint8Array(65536); let card = o.cardObj ?? (o.card ? makeCard(o.card) : makeCard({ noCard: true })), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu; cardObj: a card from an earlier run (a reset)
   const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, kept: o.kept ?? ' '.repeat(8), counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
@@ -190,8 +190,8 @@ export function runBoot(o) {
         return;
       }
       switch (lo) {
-        case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
-        case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
+        case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); if (!SER) { if (spiCtl & 0x20) { b = (spiCrc >> 8) ^ (spiCtl & 0x40 ? 0xFF : 0); spiCrc = (spiCrc << 8) & 0xFFFF; } else spiCrc = crc16b(spiCrc, b); } rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
+        case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); if (!SER) { spiCtl = b; if (b & 0x10) spiCrc = 0; } csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
         case 0xC5:
           if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
           else if ((b & 0xE0) === 0x40) { const bit = 1 << (b & 15); R.cartOn |= bit; R.cartWr = b & 16 ? R.cartWr | bit : R.cartWr & ~bit; }

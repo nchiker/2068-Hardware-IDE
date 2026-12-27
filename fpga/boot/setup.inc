@@ -3,6 +3,8 @@
 ; first word only, so the file works with it; a file with no second line waits 6 s. Saving starts the card again (it may have been taken out or changed), then writes, each block read back:
 ; an existing DEFAULT.TXT of one sector or less: its first sector and its directory entry. No file (or an empty one): first a free cluster, marked as the end of a chain in every FAT, then the
 ; data, then the entry in a free place of ROMS. A power cut can leave a cluster marked and unused, or the old file; no other file's sector is written.
+; The card's CRC is on for a save (CMD59; a card that refuses it is not written to), so a block cut off by a reset is refused by the card. Every sector read during a save is read twice and compared
+; (RDTWICE), so one bad read is never written back.
 
 ; ---------------------------------------------------------------- the page
 ; Two rows, one of them selected: up and down choose it, left and right change it (CAPS SHIFT + 7, 6, 5, 8). ENTER saves and goes back, 0 goes back without.
@@ -62,18 +64,7 @@ SETUP:  ld sp,$8000
         jr nz,.back
         call NEXT
         jr .set
-.back:  ld e,a                  ; the one before: go round until the next is where this began
-        ld (cidx),a
-.bk:    ld a,e
-        push de
-        call NEXT
-        pop de
-        ld hl,cidx
-        cp (hl)
-        jr z,.prev
-        ld e,a
-        jr .bk
-.prev:  ld a,e
+.back:  call PREV
 .set:   ld (choice),a
         jr .redraw
 .wait:  ld a,b                  ; four values: three steps on is one back
@@ -105,7 +96,15 @@ SETUP:  ld sp,$8000
         ld hl,owait
         cp (hl)
         jr z,.leave             ; nothing changed: nothing is written
-.do:    call SAVE               ; HL = what to say
+.do:    ld a,18
+        call CLRROW
+        ld a,18
+        ld hl,S_SAVING
+        call PUTS
+        ld a,18
+        ld b,C_BLUE
+        call SETATTR
+        call SAVE               ; HL = what to say
         ld de,S_SAVED
         push hl
         or a
@@ -154,6 +153,30 @@ NEXT:   inc a
         ret z
         inc a
         jr .try
+; A = a choice -> A = the one before. It ends from any choice, also one that cannot start (Classic without its files)
+PREV:   cp $FF
+        jr nz,.step
+        ld a,(ncnt)
+        inc a
+.step:  dec a
+.try:   cp $FF
+        ret z
+        or a
+        jr nz,.set
+        call NOCLASS
+        ld a,0
+        ret nz
+        dec a
+        ret
+.set:   ld e,a
+        ld d,0
+        ld hl,REFS-1
+        add hl,de
+        ld a,(hl)
+        or a
+        ld a,e
+        ret z
+        jr .step
 ; the next wait after waitw
 NEXTW:  ld a,(waitw)
         ld hl,WAITS
@@ -308,10 +331,17 @@ PRNUM:  ld b,'0'-1
 ; ---------------------------------------------------------------- saving
 ; HL = S_SAVED, or what went wrong. A card that does not answer or read comes back through FAIL (svg), with its code.
 SAVE:   ld (svsp),sp
-        ld a,1
+        xor a
+        ld (full),a
+        inc a
         ld (svg),a
         ld (mnt),a
         call SDINIT
+        ld hl,CMD59ON           ; CRC on: what a reset cuts off is then refused, not stored
+        call SDCE
+        or a
+        ld hl,S_NOSAVE
+        jp nz,SVEND
         call MOUNT
         ld hl,SBUF+$24          ; MOUNT leaves the volume's boot sector: the FAT's size, the number of FATs, FSInfo's place
         ld de,fatsz
@@ -326,7 +356,11 @@ SAVE:   ld (svsp),sp
         call WRITEDEF
         ld hl,S_SAVED
         jr nc,SVEND
+        ld a,(full)
+        or a
         ld hl,S_NOSAVE
+        jr z,SVEND
+        ld hl,S_FULL
         jr SVEND
 ; A = FAIL's code
 SVFAIL: ld sp,(svsp)
@@ -338,7 +372,7 @@ SVEND:  xor a
         ld (svg),a
         ld (mnt),a
         ld (rmode),a
-        jp FATOFF
+        jp FATOFF               ; (the card's CRC stays on until SDINIT: leaving Setup after a save, tried or done, reads the card again)
 
 ; CF set: nothing (or no more) could be written
 WRITEDEF:
@@ -352,6 +386,9 @@ WRITEDEF:
         jr z,.r
         ld de,tmp
         call ENTCP
+        ld hl,tmp
+        call VALIDCL
+        ret c
         ld hl,tmp
         ld de,cl
         call LD32
@@ -443,10 +480,16 @@ WRITEDEF:
         sbc hl,de
         ccf
         ret c                   ; over one sector: not ours to cut
+        ld hl,(tmp)             ; cluster 0: an empty file, it needs one. Any other must be of this volume
+        ld a,h
+        or l
+        ld hl,(tmp+2)
+        or h
+        or l
+        jr z,.alloc
         ld hl,tmp
-        ld de,two
-        call CMP32LT            ; cluster 0: an empty file, it needs one
-        jr c,.alloc
+        call VALIDCL
+        ret c
         ld hl,tmp
         ld de,scl
         call LD32
@@ -588,6 +631,42 @@ CMP32LT:ld b,4
         djnz .l
         ret
 
+; CF set unless the cluster at HL is one of this volume (2 to ncl + 1)
+VALIDCL:ld de,vtmp
+        call LD32
+        ld hl,vtmp
+        ld de,two
+        call SUB32
+        ret c
+        ld hl,vtmp
+        ld de,ncl
+        call CMP32LT
+        ccf
+        ret
+
+; RDSEC during a save (shared/sector.inc): the sector read twice to the same bytes, three tries
+RDTWICE:ld (rdst),hl
+        ld a,3
+        ld (rtry),a
+.t:     ld hl,(rdst)
+        call RDONCE
+        ld hl,XBUF
+        call RDONCE
+        ld hl,(rdst)
+        ld de,XBUF
+        ld bc,512
+.c:     ld a,(de)
+        cpi
+        jr nz,.ne
+        inc de
+        jp pe,.c
+        or a                    ; HL is behind the sector, as RDSEC leaves it
+        ret
+.ne:    ld hl,rtry
+        dec (hl)
+        jr nz,.t
+        jp E3
+
 ; write the sector at HL to (sec), read it back to DE and compare. CF set: it did not take
 WVER:   ld (wbuf),hl
         ld (rbuf),de
@@ -634,18 +713,52 @@ FATOFF: ld a,$FF
         ret
 
 ; a free cluster: scl; marked as a chain's end in every FAT. CF set: none, or the FATs do not agree, or a write did not take
-ALLOC:  ld hl,0
+ALLOC:  ld hl,0                 ; from the card's own hint (FAT32), round the end, at most SCANMAX sectors of the FAT
         ld (fsn),hl
         ld (fsn+2),hl
-.s:     ld hl,fsn
-        ld de,fatsz
-        call CMP32LT
-        ccf
-        ret c                   ; the card is full
-        call FATSEC
+        ld hl,(fatsz+2)
+        ld a,h
+        or l
+        jr nz,.max
+        ld hl,(fatsz)
+        ld de,SCANMAX
+        or a
+        sbc hl,de
+        add hl,de
+        jr c,.n1
+.max:   ld hl,SCANMAX
+.n1:    ld (aleft),hl
+        call FSREAD
+        jr c,.s
+        ld hl,(FBUF+488)        ; no free cluster, the card says
+        ld a,h
+        or l
+        ld hl,(FBUF+490)
+        or h
+        or l
+        jp z,.isfull
+        ld hl,FBUF+492
+        call VALIDCL
+        jr c,.s
+        ld hl,FBUF+492
+        ld de,fsn
+        call LD32
+        ld b,7
+.sr:    ld hl,fsn+3
+        srl (hl)
+        dec hl
+        rr (hl)
+        dec hl
+        rr (hl)
+        dec hl
+        rr (hl)
+        djnz .sr
+.s:     call FATSEC
         xor a
         ld (nfat),a
-        call .read
+        ld (rmode),a
+        ld hl,FBUF
+        call RDONCE             ; (the search only: what is changed is read again, twice, at .mark and .w)
         ld hl,FBUF
         ld bc,0                 ; BC = the entry in this sector
 .e:     call ISFREE
@@ -663,17 +776,29 @@ ALLOC:  ld hl,0
         jr nz,.e
 .nsec:  ld hl,fsn
         inc (hl)
-        jr nz,.s
+        jr nz,.n2
         inc hl
         inc (hl)
-        jr nz,.s
+        jr nz,.n2
         inc hl
         inc (hl)
-        jr .s
-.read:  ld hl,FBUF
-        xor a
-        ld (rmode),a
-        jp RDSEC
+.n2:    ld hl,fsn
+        ld de,fatsz
+        call CMP32LT
+        jr c,.in
+        ld hl,0
+        ld (fsn),hl
+        ld (fsn+2),hl
+.in:    ld hl,(aleft)
+        dec hl
+        ld (aleft),hl
+        ld a,h
+        or l
+        jr nz,.s
+.isfull:ld a,1
+        ld (full),a
+        scf
+        ret
 .cand:  ld (ent),bc             ; the cluster: (sector * entries a sector) + entry; 2 or more, below ncl + 2
         ld (eptr),hl
         ld hl,fsn
@@ -713,10 +838,8 @@ ALLOC:  ld hl,0
         ld hl,tmp
         ld de,ncl
         call CMP32LT
-        jr c,.mark
-        scf                     ; past the volume's end, as are all that follow
-        ret
-.mark:  call .read              ; this FAT's sector (the first one is there already: read again, it costs little)
+        jp nc,.nsec             ; past the volume's end, as are the rest of this sector's
+.mark:  call FATREAD              ; this FAT's sector (the first one is there already: read again, it costs little)
         ld hl,(eptr)
         call ISFREE
         scf
@@ -734,7 +857,7 @@ ALLOC:  ld hl,0
 .put:   call FATSEC
         xor a
         ld (nfat),a
-.w:     call .read
+.w:     call FATREAD
         ld hl,(eptr)
         ld (hl),$FF
         inc hl
@@ -765,12 +888,37 @@ ALLOC:  ld hl,0
 .no:    scf                     ; entry 0 or 1 marked free: not a FAT to write to
         ret
 ; FAT32: FSInfo's count of free clusters becomes "not known", which the next computer to use the card works out
-.info:  ld a,(f16)
+.info:  call FSREAD
+        jr c,.ok
+        ld hl,$FFFF
+        ld (FBUF+488),hl
+        ld (FBUF+490),hl
+        ld hl,scl               ; and where the next search begins
+        ld de,FBUF+492
+        call LD32
+        ld hl,FBUF
+        ld de,SBUF
+        jp WVER
+.ok:    or a
+        ret
+FATREAD:ld hl,FBUF
+        xor a
+        ld (rmode),a
+        jp RDSEC
+; FAT32's FSInfo sector to FBUF, sec = it. CF set: there is none
+FSREAD: ld a,(f16)
         or a
+        scf
         ret nz
         ld hl,(fsinfo)
         ld a,h
         or l
+        scf
+        ret z
+        ld a,h
+        and l
+        inc a
+        scf
         ret z
         ld (sec),hl
         ld hl,0
@@ -778,22 +926,20 @@ ALLOC:  ld hl,0
         ld hl,sec
         ld de,part_lba
         call ADD32
-        call .read
+        call FATREAD
         ld hl,(FBUF)
         ld de,$5252             ; "RRaA"
+        or a
         sbc hl,de
-        jr nz,.ok
+        scf
+        ret nz
         ld hl,(FBUF+484)
         ld de,$7272             ; "rrAa"
+        or a
         sbc hl,de
-        jr nz,.ok
-        ld hl,$FFFF
-        ld (FBUF+488),hl
-        ld (FBUF+490),hl
-        ld hl,FBUF
-        ld de,SBUF
-        jp WVER
-.ok:    or a
+        scf
+        ret nz
+        or a
         ret
 ; sec = the FAT's sector number fsn of the first FAT
 FATSEC: ld hl,fsn
@@ -848,5 +994,7 @@ S_OFF:    dz "Off"
 S_SKEYS:  dz "Arrows choose and change"
 S_SKEYS2: dz "ENTER Save   0 Cancel"
 S_SAVED:  dz "Saved"
+S_SAVING: dz "Saving..."
+S_FULL:   dz "Not saved: the card is full"
 S_NOSAVE: dz "Not saved: card not written"
 S_NONEW:  db "NONE     "
