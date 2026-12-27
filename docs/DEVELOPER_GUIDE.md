@@ -27,6 +27,8 @@ It starts several ROMs from a menu:
 2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
+**The download** is built from commit `fb20f13` (2026-12-27), with the newer menu (2.2, 2.3) and the network part. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
+
 With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
 
 You need:
@@ -115,7 +117,7 @@ The menu appears at power-up and counts down to the default set (Classic and 6 s
 
 A line under the list shows the tape or cartridge that is in (for a cartridge: 0 starts it; to take it out, press C then N). After visiting a list page or Setup there is no countdown.
 
-**Setup** (key `S` on the board's menu) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing, full or cannot be written says so. A save turns the card's CRC on (a card without CMD59 is read and started as usual, but not written to), so a block cut off by a reset is refused, and reads every sector twice. Setup also shows the card's and the network's state and the build's date.
+**Setup** (key `S` on the board's menu; saving has never been tried on a real card) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing, full or cannot be written says so. A save turns the card's CRC on (a card without CMD59 is read and started as usual, but not written to), so a block cut off by a reset is refused, and reads every sector twice. Setup also shows the card's and the network's state and the build's date.
 
 | S1 button | Does |
 |---|---|
@@ -170,6 +172,9 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 | `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
 | the stock ROM loaded from the card | |
 | LeapNext files: save, list, load, delete | |
+| modes 5 and 6 (circles from LeapNext) | DMA to video memory; sprites in modes 5 and 6 |
+| files sent from the PC (7.8) | saving on the Setup page |
+| network, with a pretend helper on the Pico (firmware not in the download) | a real network (needs a Pico 2 W) |
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -246,7 +251,7 @@ Copies or fills while the CPU stops. One go moves up to 4,096 bytes.
 | 12 | error: 1 place not possible, 2 out of range |
 | 13-15 | bytes left |
 
-Places: 0 the 2068's RAM (`$4000-$FFFF`), 1 added memory, 4 fill (source only). Video memory is not a place in this build.
+Places: 0 the 2068's RAM (`$4000-$FFFF`), 1 added memory, 2 video memory (not tried on the board), 4 fill (source only).
 
 Classic+*: `*dma source bank,address,target bank,address,length`. Bank 255 is the 2068's RAM (addresses 16384-65535), 0-223 added memory, 254 (as source) fills with the byte given as the address.
 
@@ -280,7 +285,7 @@ Demo: `chips.tap`.
 
 Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-**Important on the board:** the chip does not copy the stock screen. In modes 1-4, BASIC's `PRINT`, `PLOT`, `DRAW`, `CIRCLE` and `CLS` do not show, and after `*mode 1` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
+**Important on the board:** the chip does not copy the stock screen. In modes 1-6, BASIC's `PRINT`, `PLOT`, `DRAW`, `CIRCLE` and `CLS` do not show, and after `*mode 1` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
 
 ### 5.1 Modes and pictures
 
@@ -289,6 +294,7 @@ Everything here is the SCLD 2, a second video chip with its own 512K of video me
 | 0 | stock picture | | |
 | 1 / 2 | 256 x 192 | 16 / 256 | 32 x 24 |
 | 3 / 4 | 512 x 192 | 16 / 256 | 64 x 24 |
+| 5 / 6 | 512 x 384 | 16 / 256 | 64 x 48 |
 
 - Writing `$41` stops the engine and resets windows, view offset and picture choice. It does not clear the picture (`*mode` and `MODE` do).
 - There are two pictures, 0 and 1. `$46` is the one shown, `$47` the one drawn on. The shown picture changes at the next frame.
@@ -417,7 +423,7 @@ Touches are found dot by dot as the screen is shown. Question `$83` gives 8 byte
 
 | Word | Does |
 |---|---|
-| `*mode m` | 0 stock, 1-4. Clears both pictures |
+| `*mode m` | 0 stock, 1-6. Clears both pictures |
 | `*palette c,r,g,b` | set colour c |
 | `*box x,y,w,h` | filled box in the permanent `INK`. x, y from the bottom left, as `PLOT`; 176 lines |
 | `*copy x,y,w,h,tx,ty[,p]` | copy a box, from picture p if given |
@@ -432,7 +438,7 @@ Touches are found dot by dot as the screen is shown. Question `$83` gives 8 byte
 | `@touch(n)` | 0 none, 1 a sprite, 2 the picture, 3 both |
 | `*hit a,n,m`, `@hit(n,m)` | **always 0 on the board** (the lab answers) |
 | `@frames` | frame count |
-| `*save "c:name" screen`, `*load "c:name" screen` | a picture in modes 1-4, to `c:` or tape |
+| `*save "c:name" screen`, `*load "c:name" screen` | a picture in modes 1-6, to `c:` or tape |
 | `*fill n` | fills the **stock** screen's colour bytes with n (not the FILL of 5.2) |
 
 There is no word that clears the chip's whole picture (stock `CLS` does not reach it): use `*mode` again, or `*cls` on a window.
@@ -497,7 +503,7 @@ Type a program line by line, then `run`. A line starting with `:` runs at once. 
 |---|---|
 | Flow | `IF`/`ELSEIF`/`ELSE`/`ENDIF`, `FOR`, `REPEAT`, `SELECT ON`, `GOTO label`, `PROC`/`CALL`, `DEF FN` (8 parameters; recursion about 10,000 deep), `WHEN ERROR` |
 | Data | decimal maths, strings, arrays up to 4 dimensions |
-| Screen | `PRINT`, `INPUT`, `MODE` 1-4, `CLS`, `BORDER`, `INK`, `PAPER`, `BRIGHT`, `FLASH`, `INVERSE`, `OVER`, `ATTR`, `PALETTE`, `AT`, `TAB`, `WINDOW`, `WINDOW SCROLL`/`PAN`, `FONT` |
+| Screen | `PRINT`, `INPUT`, `MODE` 1-6, `CLS`, `BORDER`, `INK`, `PAPER`, `BRIGHT`, `FLASH`, `INVERSE`, `OVER`, `ATTR`, `PALETTE`, `AT`, `TAB`, `WINDOW`, `WINDOW SCROLL`/`PAN`, `FONT` |
 | Drawing | `PLOT`, `LINE`, `CIRCLE`, `FILL`, `BLOCK`, `FRAME`, `INVERT`, `CPLOT`, `COPY x0,y0,x1,y1 TO x,y`, `POINT`, `PIXEL` |
 | Motion | `PICTURE`, `FLIP`, `CAMERA`, `GRAB`, `SPRITE`, `MOVE` (many at once), `HIDE`/`SHOW`, `TOUCH`, `HIT` |
 | Sound | `BEEP`, `CBEEP`, `SOUND`, `PLAY` (up to 3 voices, in the background, on the second chip) |
@@ -512,7 +518,7 @@ Type a program line by line, then `run`. A line starting with `:` runs at once. 
 
 | Word | Does |
 |---|---|
-| `MODE n` | 1-4 on the board; clears the screen |
+| `MODE n` | 1-6; clears the screen |
 | `PALETTE c,r,g,b` | set a colour |
 | `PLOT x,y`, `LINE x0,y0 TO x1,y1`, `CIRCLE x,y,r` | point, line, circle |
 | `FILL x,y` | flood fill in the print colour. BREAK stops it |
@@ -637,7 +643,7 @@ CLOSE h
 | `PRINT #n`, `INPUT #n`, `INKEY$ #n`, `LIST #n`, `CLOSE #n` | use and close it |
 | `MOVE "c:a" TO "c:b"`, `MOVE "c:a" TO #n`, `MOVE #n TO "c:b"` | copy |
 | `OPEN #3,"c:+log"`, then `LPRINT`, `LLIST`, `CLOSE #3` | print to a file |
-| `*save "c:p" screen`, `*load "c:p" screen` | chip picture, modes 1-4 |
+| `*save "c:p" screen`, `*load "c:p" screen` | chip picture, modes 1-6 |
 | `*tape` | let go of a file that is acting as the tape |
 
 A file written by `SAVE` is a normal `.TAP`, and a normal `.TAP` loads with `LOAD "c:name"`. A game with several blocks loads them in turn with `LOAD ""`.
@@ -813,7 +819,7 @@ These were not run for this guide.
 ## 9. Not in this build
 
 - Built and published, but not yet tried on a board: DMA or `MEMCOPY` to video memory (banks 256-319), and sprites in picture modes 5 and 6.
-- The network (`w:`, `n:`).
+- Real network connections (`w:`, `n:`). The download has the machine's side; it has passed on the board only with a pretend helper in a Pico firmware built from source (2026-12-26; `fpga/PICO_BRIDGE.md`). A real network needs a Pico 2 W and is not built.
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.
 - The link from the stock screen to the SCLD 2 (section 5).

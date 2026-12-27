@@ -8,7 +8,8 @@ Owner (2026-12-07): "we can't have new features continue to add so long to test 
 affected parts run". Also: many tests are only needed once, not on every unrelated change.
 
 **Owner's answers (2026-12-07): yes to all four:** `demos-page` runs flat out; one-time proofs move to the step-end tier;
-`windows-picture` uses `c:`, not real tape; `--all` before a push and `--everything` at the end of each step.
+`windows-picture` uses `c:`, not real tape; `--all` before a push and `--everything` at the end of each step. **Changed since:** no `--everything` at a step's end
+(owner, 2026-12-08); testing is by named units (`fpga/DECISIONS.md` F-228, 2026-12-27).
 
 ## 0. Review: what changed from the first draft, and why
 
@@ -154,7 +155,7 @@ cases run again.
 
 `node tests/run.mjs --everything --jobs 6`: every unit, forced, no stock cache, with the step-end tier and `bench`. It
 prints **"failed, but selection would have skipped it"** for each such unit: any such line is a wrong list; widen it.
-When: at the end of a step, after a Node, Chrome or sjasmplus upgrade, after changing the runner.
+When: only after a Node, Chrome or sjasmplus upgrade, or when asked (owner, 2026-12-08: not at a step's end).
 
 ### 2.7 The uncommitted changes
 
@@ -182,7 +183,7 @@ whenever fitted unless `parts-idle` covers its stock modes. Expected: a part-onl
 | Reference cache | an input of the stock machine outside `rig.mjs`'s imports | the no-dynamic-import check; `--everything` without cache |
 | Per-case bank footprint | command ROM bytes reaching the machine without `showCommand` | the `romViews` check; `--everything` without cache |
 | `demos-page` flat out | a page fault seen only at real speed | `page-speed`, Pi kit measurements, the owner's look |
-| Step-end tier | a regression a proof would catch between steps | `--everything` at the end of each step |
+| Step-end tier | a regression a proof would catch between steps | run that unit by name |
 
 ## 4. Typical changes
 
@@ -237,4 +238,4 @@ Before trusting it: one `--everything` run after part 4, and one after part 8.
    Recommended: yes (about 210 s off every command ROM change).
 4. **The push rule.** CLAUDE.md says "the full suite before a push". Proposed: `--all` (every unit whose files changed
    since it last passed) before a push, and `--everything` at the end of each step. Until the owner agrees, the rule
-   stands as written.
+   stands as written. (Since answered: see the top of this file.)

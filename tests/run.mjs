@@ -1,8 +1,8 @@
 // One command for the tests, so that whoever reviews them only reads the result.
 //   node tests/run.mjs NAME...      these tests (demos or demos-page: every demo of it)
 //   node tests/run.mjs --all        every unit but those marked `only` (by name or --everything): before a push
-//   node tests/run.mjs --everything every unit, forced, with no stock cache: at the end of a step, after a Node, Chrome or
-//                                   sjasmplus upgrade, after changing this file. A failure the selection would have
+//   node tests/run.mjs --everything every unit, forced, with no stock cache: only after a Node, Chrome or sjasmplus
+//                                   upgrade, or when the owner asks (not at a step's end). A failure the selection would have
 //                                   skipped is said so: such a line is a wrong list below, widen it.
 //   node tests/run.mjs --why FILE...  the units a change to these files would run (nothing is run)
 //   node tests/run.mjs --list UNIT    the files a unit depends on (nothing is run)
@@ -46,10 +46,14 @@ const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const SCLD_RTL = ['fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // the SCLD 2 as ts_top builds it (connected stage C4): in the board units that build ts_top or need its files
 const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tone.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];
-const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS];   // F5
+const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k/pins.mjs', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS];   // F5
 const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
+// The whole board folder (ts_top.v, constraints): only the units that lint or generate from it. BOARD_HDL has pins.mjs alone.
+const BOARD_DIR = 'fpga/boards/tangnano20k';
+// The parts of fpga/sim the machine benches read; not sim/boot, sim/store, sim/scld2c or the clock benches.
+const SIM = ['fpga/sim/board', 'fpga/sim/scld2', 'fpga/sim/trace', 'fpga/sim/t80', 'fpga/sim/machine', 'fpga/sim/spi', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v'];
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
-const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
+const GW_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
 const MEM_HDL = [...GW_HDL, 'tests/fpga-f9-fit.mjs', 'tests/memory-banks.tap', 'demos/memory.tap', 'demos/dma.tap'];   // F9
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
 const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
@@ -404,10 +408,10 @@ const TESTS = {
   'fpga-scld2c-jplant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.lock'], ['jplant'], 'fpga-scld2c'),
   'fpga-scld2c-plant': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2c', 'fpga/sim/board', 'fpga/tools.lock'], ['plant'], 'fpga-scld2c'),
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 7): the SCLD 2 joined to the machine on the board bench, against core/scld2.js; F-154's DMA scenarios, F-155's speeds, the plants GWSEL, DOORRST, WAITEDGE, DMAWANT.
-  ...Object.fromEntries(['join', 'plants', 'dmavid', 'dma', 'short', 'speed', 'demo-modes', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
-  ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
-  'fpga-board-gen': test([...BOARD_HDL, ...SCLD_RTL], ['gen'], 'fpga-board'),
-  'fpga-board-carrier': test([...BOARD_HDL, ...SCLD_RTL, 'fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v'], ['carrier'], 'fpga-board'),      // the friend's carrier board: carrier_top lint and its key stream and reset button
+  ...Object.fromEntries(['join', 'plants', 'dmavid', 'dma', 'short', 'speed', 'demo-modes', 'demo-connect', 'demo-colours', 'demo-flip'].map((part) => ['fpga-scld2m-' + part, test([...(part.startsWith('demo-') ? ['demos/scld2-' + part.slice(5) + '.tap'] : []), ...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2m')])),
+  ...Object.fromEntries(['latch', 'camera', 'flash', 'records', 'draw1'].map((part) => ['fpga-scld2r1-' + part, test([...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2r1')])),      // SCLD 2 rest R1
+  'fpga-board-gen': test([...BOARD_HDL, BOARD_DIR, ...SCLD_RTL], ['gen'], 'fpga-board'),
+  'fpga-board-carrier': test([...BOARD_HDL, BOARD_DIR, ...SCLD_RTL, 'fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v'], ['carrier'], 'fpga-board'),      // the friend's carrier board: carrier_top lint and its key stream and reset button
   'fpga-board-sdram': test(BOARD_HDL, ['sdram'], 'fpga-board'),
   'fpga-board-mem': test(BOARD_HDL, ['mem'], 'fpga-board'),
   'fpga-board-memmix': test(BOARD_HDL, ['memmix'], 'fpga-board'),
@@ -419,7 +423,7 @@ const TESTS = {
   'fpga-ay2': test(BOARD_HDL, [], 'fpga-ay2'),
   'fpga-newkeys': test(BOARD_HDL, [], 'fpga-newkeys'),
   'fpga-board-report': test(BOARD_HDL, ['report'], 'fpga-board'),
-  'fpga-board-top': test([...BOARD_HDL, ...SCLD_RTL], ['top'], 'fpga-board'),
+  'fpga-board-top': test([...BOARD_HDL, BOARD_DIR, ...SCLD_RTL], ['top'], 'fpga-board'),
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 5): the CPU wait, the order of memory users above 1x, the SCLD 2 modes at 2x and 4x
   ...Object.fromEntries(['core-2x', 'core-4x', 'core-8x', 'jam-2x', 'jam-4x', 'jam-8x', 'plants', 'scld-2x', 'scld-4x', 'scld-8x', 'free', 'long', 'long-8x', 'plants-8x', 'doors-8x'].map((part) => { const t = test([...MEM_HDL, ...SCLD_RTL, 'tests/fpga-wait.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace'], [part], 'fpga-wait'); return ['fpga-wait-' + part, part.startsWith('long') ? stepEnd(t) : t]; })),
   // W2: the read buffer at the port (directed cases, random traffic, planted faults); its own bench, no machine
@@ -427,14 +431,14 @@ const TESTS = {
   // SCLD 2 rest R5: the covered cells of windows 2-7 (scld2_cover) alone, in the engine bench and on the connected machine
   'fpga-scld2r5-map': test([...CORE, 'fpga/rtl/scld2/scld2_cover.v', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/tools.mjs', 'fpga/tools.lock'], ['map'], 'fpga-scld2r5'),
   'fpga-scld2r5-engine': test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], ['engine'], 'fpga-scld2r5'),
-  ...Object.fromEntries(['engine', 'draw', 'flip'].map((part) => ['fpga-scld2g-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2g')])),      // the drawing commands (G1-G4)
-  'fpga-scld2r5-machine': test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], ['machine'], 'fpga-scld2r5'),
+  ...Object.fromEntries(['engine', 'draw', 'flip'].map((part) => ['fpga-scld2g-' + part, test([...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], [part], 'fpga-scld2g')])),      // the drawing commands (G1-G4)
+  'fpga-scld2r5-machine': test([...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/lib.mjs', ...LAB_ROMS], ['machine'], 'fpga-scld2r5'),
   // SCLD 2 rest R2: sprites (scld2_spr with the display and the camera registers) against core/scld2.js on a bench that plays the video stream and the two memory users
   ...Object.fromEntries(['frame', 'touch'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl/scld2', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-scld2r2')])),
-  ...Object.fromEntries(['machine', 'load'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r2')])),
+  ...Object.fromEntries(['machine', 'load'].map((part) => ['fpga-scld2r2-' + part, test([...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r2')])),
   // R3b: picture modes 5 and 6 on the board (two picture lines a screen line)
   ...Object.fromEntries(['frame56', 'dbl'].map((part) => ['fpga-scld2r3-' + part, test([...CORE, 'fpga/rtl/scld2', 'fpga/rtl/board', 'fpga/sim/scld2', 'fpga/sim/board', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-scld2r3')])),
-  ...Object.fromEntries(['engine56', 'sprites56', 'load56'].map((part) => ['fpga-scld2r3-' + part, test([...CORE, 'fpga/rtl', 'fpga/sim', 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r3')])),
+  ...Object.fromEntries(['engine56', 'sprites56', 'load56'].map((part) => ['fpga-scld2r3-' + part, test([...CORE, 'fpga/rtl', ...SIM, 'fpga/build/roms.mjs', 'fpga/build/boot.mjs', 'fpga/jt49', 'fpga/t80', 'fpga/ucasm.mjs', 'fpga/tools.mjs', 'fpga/tools.lock', 'tests/fpga-f9-fit.mjs', 'tests/fpga-f8-fit.mjs', 'tests/lib.mjs'], [part], 'fpga-scld2r3')])),
   // EB: the engine's lines of 4 words (scld2_ebuf, the port, the controller); its own bench, no machine
   ...Object.fromEntries(['check', 'plants'].map((part) => ['fpga-ebuf-' + part, test(['tests/fpga-ebuf.mjs', 'fpga/rtl/board/ts_sdram.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/scld2/scld2_ebuf.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/ebuf_top.v', 'fpga/sim/board/ebuf_bench.cpp', 'fpga/sim/board/ebuf_build.mjs', 'fpga/sim/board/build.mjs', 'fpga/sim/board/harness.h', 'fpga/sim/t80/lib.mjs', 'fpga/tools.mjs', 'fpga/tools.lock'], [part], 'fpga-ebuf')])),
   'fpga-board-boot': stepEnd(test(BOARD_HDL, ['boot'], 'fpga-board')),
@@ -524,7 +528,14 @@ function lists(name) {
 const GW_PLANTED = ['fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_doors.v'];
 const SPD_PLANTED = ['fpga/rtl/stock/ts_irq.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_speed.v', 'fpga/rtl/stock/ts_mem.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_dma_mv.v'];
 const DMA_PLANTED = ['fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/stock/ts_contend.v', 'fpga/rtl/stock/ts_machine.v', 'fpga/rtl/stock/ts_mapper.v'];
-for (const [name, planted] of [['fpga-gw-doors-plants', GW_PLANTED], ['fpga-dma-move-plants', DMA_PLANTED], ...['slow-plants-2x', 'slow-plants-4x', 'dma-plants-2x', 'dma-plants-4x', 'dma-plants-1x', 'core-2x-plants', 'core-4x-plants'].map((p) => ['fpga-spd-' + p, SPD_PLANTED]), ['fpga-spd-dcap-plants', [...new Set([...SPD_PLANTED, ...GW_PLANTED])]]]) TESTS[name] = { ...TESTS[name], uses: ['fpga/sim', 'fpga/tools.mjs', 'fpga/tools.lock', ...planted] };
+for (const [name, planted] of [['fpga-gw-doors-plants', GW_PLANTED], ['fpga-dma-move-plants', DMA_PLANTED], ...['slow-plants-2x', 'slow-plants-4x', 'dma-plants-2x', 'dma-plants-4x', 'dma-plants-1x', 'core-2x-plants', 'core-4x-plants'].map((p) => ['fpga-spd-' + p, SPD_PLANTED]), ['fpga-spd-dcap-plants', [...new Set([...SPD_PLANTED, ...GW_PLANTED])]]]) TESTS[name] = { ...TESTS[name], uses: [...SIM, 'fpga/tools.mjs', 'fpga/tools.lock', ...planted] };
+// ts_top.v and the menu's screen reader reach every fpga-rom unit through tests/fpga-rom.mjs: they are read only by these parts.
+const MENU_TEXT_UNITS = ['fpga-card', 'fpga-boot', 'fpga-rom-classic', 'fpga-rom-tapes', 'fpga-rom-carts'];
+for (const [name, unit] of Object.entries(TESTS)) {
+  if (unit.file !== 'fpga-rom') continue;
+  const skip = [...(name === 'fpga-card' ? [] : ['fpga/boards/tangnano20k/ts_top.v']), ...(MENU_TEXT_UNITS.includes(name) ? [] : ['fpga/sim/boot/menu-text.mjs'])];
+  TESTS[name] = { ...unit, skip: [...(unit.skip ?? []), ...skip] };
+}
 function fingerprint(name) {
   const { args, env } = TESTS[name], hash = createHash('sha256').update(JSON.stringify([args, env ?? null]));
   listsOf.delete(name);                           // read again: files may have come or gone while the test ran
@@ -614,8 +625,8 @@ function runOne(name) {
   });
 }
 
-// The order: as listed when one at a time. With --jobs, the slowest known first, and tests marked alone last, one by one.
-const together = jobs > 1 ? names.filter((n) => !TESTS[n].alone).sort((a, b) => (times[b] ?? 0) - (times[a] ?? 0)) : names;
+// The order: as listed when one at a time. With --jobs, units of 30 s or less first (a failure shows early), then the slowest known first, and tests marked alone last, one by one.
+const together = jobs > 1 ? names.filter((n) => !TESTS[n].alone).sort((a, b) => ((times[b] ?? 0) <= 30) - ((times[a] ?? 0) <= 30) || (times[b] ?? 0) - (times[a] ?? 0)) : names;
 const aloneLast = jobs > 1 ? names.filter((n) => TESTS[n].alone) : [];
 async function pool(queue, limit) {
   const running = new Map();                                  // name -> promise

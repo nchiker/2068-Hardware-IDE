@@ -59,6 +59,9 @@ notice in its documentation. Our changes are patch files (`fpga/vendor/t80/patch
 
 ### Published bitstream (developer preview, 2026-12-19)
 
+(Now: the current download holds no Timex ROM; the stock ROM is read from the SD card, and the ROM files are in the card zip. The older
+bitstreams, still offered on the page, hold it.)
+
 The owner decided on 2026-12-19 that the board bitstream containing the stock ROMs may be published on the public site, on the same
 footing as the ROM files the web lab already publishes (`roms/`, see `roms/README.md`: Amstrad's permission note above applies to the
 code in them). The bitstream (`site/fpga/`, page `fpga/` on the site) is built from this repository at the commit named on its page and
