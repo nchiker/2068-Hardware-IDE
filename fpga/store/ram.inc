@@ -137,6 +137,12 @@ RAMSTART:
         ld (RHW),a
         or a
         ret z
+    IFDEF WINPROBE          ; bench only (tests/fpga-store-load.mjs): a write through page 2, which the hardware's guard must send to work RAM, not the 2068's $C000
+        ld a,2
+        out (P_WINDOW),a
+        ld a,$3C
+        ld (RWINDOW),a
+    ENDIF
         ld a,RP_DIR
         out (P_WINDOW),a
         ld hl,RWINDOW

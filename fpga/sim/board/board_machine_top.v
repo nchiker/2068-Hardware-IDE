@@ -30,7 +30,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input bs_stor, input bs_vforce, input [15:0] bs_cart_on, input [15:0] bs_cart_wr,      // bs_cart_*: the cartridge's pages (F-223; bank 2 page 236 + {exrom, chunk}); not used in BOOT_RUN
   // storage S2 (tests/fpga-store-door.mjs): a visit's ticks (vx_o), its starts' places (vst_o: a fetch starts an instruction), the frame request as ts_irq holds it (vreq_o), this T-state is a 1x entry (va_o); vf_o: visits begun
-  output vx_o, output vh_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  output vx_o, output vh_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, input [20:0] b0_addr, output [7:0] b0_q, output [2:0] border_q
   , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale, output [31:0] wk_free                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
@@ -291,6 +291,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // the bank-2 backdoor: word {2'b10, b2_addr[20:2]} of the model (bank 2), byte lane b2_addr[1:0]
 `ifndef RAM_BRAM
   wire [20:0] b2w = {2'b10, b2_addr[20:2]};
+  wire [20:0] b0w = {2'b00, b0_addr[20:2]};                             // bank 0, read only (m:'s place, tests/fpga-store-load.mjs)
+  assign b0_q = model.mem[b0w] >> (8 * b0_addr[1:0]);
   assign b2_q = model.mem[b2w] >> (8 * b2_addr[1:0]);
   always @(posedge clk) if (b2_we) begin
     case (b2_addr[1:0])
@@ -298,7 +300,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     endcase
   end
 `else
-  assign b2_q = 8'd0;
+  assign b2_q = 8'd0; assign b0_q = 8'd0;
 `endif
   // the RAM backdoor
 `ifdef RAM_BRAM

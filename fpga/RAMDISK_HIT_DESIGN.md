@@ -95,7 +95,7 @@ One writer or several: whatever `c:` has (F-216).
 - The window register is in `ts_store` and is 0 whenever no visit runs; the page guard (pages 0-7 off) is in `ts_mem`.
 - `STORAGE.BIN` went from 8,955 to 10,602 bytes. Longest visit on the JS bench: 77,406 T (2.7 ms at 28.224 MHz; SDRAM waits not counted).
 - Differences from the lab beyond 1.3's table: a new 256th file gives error 4 at OPEN; on `m:` FLUSH keeps what was written, so a later DISCARD keeps it (as on `c:`; the lab drops a new file whole); a reset or `NEW` drops a file still open for writing (the lab keeps what had reached it).
-- Tests: `tests/fpga-store-ram.mjs` (104 checks against the lab's part; its window is the bench's model, not `ts_mem`). **Not done:** the RTL scene of 1.6 in `fpga-store-load` and its planted faults (`PLANT_RAM_NOGUARD` is in `ts_mem.v`), the port's units, the release build, 1.7.
+- Tests: `tests/fpga-store-ram.mjs` (104 checks against the lab's part; its window is the bench's model, not `ts_mem`). The RTL scene of 1.6 is in `fpga-store-load` (2026-12-27): FORMAT, 1,300 bytes out and back through `ts_mem`, the port and the SDRAM model at 1x and 8x, `$C000-$FFFF` unchanged, the file found in bank 0; both planted faults found (`PLANT_RAM_NOGUARD`, `PLANT_RAM_BANK`). Its program is built with `WINPROBE`, a write through page 2 that the guard must stop (the shipped program never writes pages 1-7, so without it the guard cannot be seen). The port's and the other F-228 units passed (2026-12-27). **Not done:** the board check of 1.7.
 
 ---
 
