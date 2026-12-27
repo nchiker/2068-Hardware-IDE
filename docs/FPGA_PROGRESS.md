@@ -10,7 +10,9 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - Cartridges, storage `c:` from LeapNext, the second AY (in the demos), files sent from a PC to the card.
 - Network steps E1-E3, with a pretend helper on the present Pico.
 - RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen).
-- Screen watch: stock `PRINT`, `PLOT`, `DRAW` and `LIST` into modes 1 and 2 (2026-12-27, debug build at 8x; the picture memory equals the lab's; monitor not seen). The release build with it, `m:` and `$84` is in flash since 2026-12-27; on it only the menu's file listing has been tried.
+- Screen watch: stock `PRINT`, `PLOT`, `DRAW` and `LIST` into modes 1 and 2 (2026-12-27, debug build at 8x; the picture memory equals the lab's; monitor not seen). 
+- A CPU write to video memory while the engine draws is no longer lost (SC3, F-234; 2026-12-27, debug build at 1x and 8x, board probe and a LeapNext scroll).
+- In flash since 2026-12-27: the release build with all of the above. On it only the menu's file listing has been tried.
 
 ## Merged, not yet tried on the board
 - Video DMA; sprites in modes 5 and 6.
@@ -26,10 +28,10 @@ Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend 
 3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link): modes 1 and 2 in flash; left: a look at the monitor, and the video ROM for modes 3-6.
 4. Network E4 and E5 (need a Pico 2 W).
 
-Also: a CPU write to video memory during a drawing command can be lost (`docs/ACCURACY.md`); the carrier board needs its own build.
+Also: a write to video memory during a `FILL` can still be painted over (`docs/ACCURACY.md` SC3, meant so); the carrier board needs its own build. The public download has none of the work after `fb20f13`.
 
 ## Size
-Last release build (screen watch): 0 timing violations, 1.106 ns setup slack, 42 of 46 block RAMs, 95% of slices.
+Last release build (SC3): 0 timing violations, 0.862 ns setup slack (figures: `fpga/DECISIONS.md` F-234).
 
 ## Waiting on the owner
 The carrier board; later a Pico 2 W.
