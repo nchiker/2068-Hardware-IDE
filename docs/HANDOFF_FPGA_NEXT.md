@@ -34,7 +34,7 @@ lint pass. Left: the RTL memory scene in `fpga-store-load` with planted faults, 
 conflicts with the network step in `docs/LEAPNEXT_CHANGES.md`, `docs/STATUS.md`, `ts_top.v` and `board_machine_top.v` (keep both).
 
 ### 2. Sprite overlap, question `$84` (LeapNext `HIT`)
-Same file, part 2. Today `HIT` always answers 0 on the board. Goes in the sprite unit, not the drawing engine.
+**Built** (2026-12-27, F-230, in the sprite unit; `fpga/RAMDISK_HIT_DESIGN.md` 2.7): benches and release build (`out/board-session/hit-release.fs`, with the RAM disk). Left: the board check (2.6). Until it is on the board, `HIT` answers 0 there. The CPU is held while `$84` is answered, at most about 12 ms (computed).
 
 ### 3. BASIC's own `PRINT` and `PLOT` in the new picture modes (the stock-screen link, R4)
 Brief: `fpga/SCREEN_LINK_BRIEF.md` on branch `worktree-agent-a7373444505f51d42` (`29d48b9`): first the screen watch alone (modes

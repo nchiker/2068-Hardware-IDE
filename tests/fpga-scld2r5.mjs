@@ -1,7 +1,7 @@
 // SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's refused commands.
 //   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell, every row and runs both ways (the row and run queries, F-211) and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE, COVROW, COVRUN
 //   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open)
-//                                         then the refused commands (9, 13, 15, $85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 the old bytes; planted REFUSE
+//                                         then the refused commands (9, 13, 15, $85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 the old bytes; planted REFUSE, REFGO
 //   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE
 // A clean run of each unit passes and each planted fault is found. Exit 77 when a needed tool is missing.
 "use strict";
@@ -108,7 +108,8 @@ if (part === 'engine') {
 }
 
 // ---- refused commands (part of engine) ----
-// The reference is the lab, which is given $85, a code it refuses, in place of 13. ($83 and $84 are questions the sprites answer: tests/fpga-scld2r2.mjs.)
+// The reference is the lab. It has command 13 (the string), which is not built here, so it is given $85, a code it refuses, in its place. For each refused code in a picture mode the lab books an empty command and the
+// board refuses at once, so those three fields are rewritten. ($83 and $84 are questions the sprites answer: tests/fpga-scld2r2.mjs.)
 const REFUSED = [9, 13, 15, 0x85, 0xFF];                                  // 13, the string, is a command in the lab (version 3) and not built here
 function refusedSequence() {
   const b = builder(), R = (reg) => b.R(reg);
@@ -149,7 +150,7 @@ if (part === 'engine') {
   const c = await run('');
   if (c.status !== 0 || !c.stdout.includes('RESULT fails=0')) fail('refused commands: ' + (line(c, 'FAIL') ?? 'the bench exited ' + c.status)); else console.log('refused commands, modes 1-6 and 0: ' + ref.commands.length + ' commands, no difference');
   await locked(async () => {
-    for (const plant of ['PLANT_REFUSE']) {
+    for (const plant of ['PLANT_REFUSE', 'PLANT_REFGO']) {
       const p = await run(plant);
       if (p.status === 1 && line(p, 'FAIL')) console.log('planted ' + plant + ': found (' + line(p, 'FAIL') + ')'); else fail('planted ' + plant + ' was not found');
     }

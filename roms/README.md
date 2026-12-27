@@ -50,14 +50,15 @@ holding no Timex code. The stock ROM files are never changed.
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
 copied unchanged from its `out/build/`. LeapNext build id `925600560c4b` (`out/build/build.json`; LeapNext commit
-`fbdf95d`: version 3.0.0 with drawing by the video chip's commands and `FONT`). It needs a machine with the SCLD 2
-drawing commands. All three files differ from the ones before (build `e041676ca8f1`, LeapNext `13c0f51`). Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+`eb63508`: version 3.0.0 with drawing by the video chip's commands and `FONT`, and no network access at `NEW` or start).
+It needs a machine with the SCLD 2 drawing commands. Only `leapnext-banks.bin` differs from the files before (LeapNext
+`fbdf95d`); the build id, which is HOME's, is unchanged. Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
 | `leapnext-0.rom` | `925600560c4b4b763e36178bdf84a6c8ff66b1bf5a476cbf374bd5df7f7331b2` |
 | `leapnext-1.rom` | `212cee30de49d6e4971bec68baf5a4cf7d55882e36261a0ee4369301973cc251` |
-| `leapnext-banks.bin` | `3fc228cbe2555613e8eb1bae9b55d4b5251469279a4dc8c822fee8cea60e461d` |
+| `leapnext-banks.bin` | `0bef19cbe013e90390bc6f0ce9dbdeb86c04f34f5d3cb87b4f6d5e87c9f56662` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
@@ -66,7 +67,7 @@ Choosing it fits the SCLD 2 and at least 512K of added memory (owner ruling 2026
 
 Licence: MIT, like the Leap V2 files (owner, 2026-12-11).
 
-### Known limits for LeapNext (checked against LeapNext `fbdf95d`'s manual, 2026-12-25; not tried on a Pi 400)
+### Known limits for LeapNext (checked against LeapNext `eb63508`'s manual, 2026-12-27; not tried on a Pi 400)
 The full reference and its limits are in LeapNext's `docs/MANUAL.md`.
 
 In any form of the machine:
@@ -79,7 +80,9 @@ In any form of the machine:
 - A key tap seen by only one frame interrupt is lost (LeapNext's debounce is 2 frames).
 - No tape of any kind.
 
-On the FPGA board (as this project's `docs/DEVELOPER_GUIDE.md` has it):
+On the FPGA board (as this project's `docs/DEVELOPER_GUIDE.md` and `docs/STATUS.md` have it, 2026-12-27):
 - This ROM needs the SCLD 2 drawing commands. `FILL` is slower than in the lab.
-- Not built: picture modes 5 and 6, `MEMCOPY` to video memory, the network, the RAM disk `m:`. `HIT(n, m)` answers 0.
-- The second sound chip and the new keys (USB keyboard only) are built; nobody is known to have listened to the one or tried the others.
+- Picture modes 5 and 6 are built (tried with circles only). `MEMCOPY` to and from video memory and sprites in modes 5 and 6 are built, not tried on the board.
+- The network part is in the published download, but has passed on the board only with a pretend helper: no real connection is possible yet.
+- Not in the published download: the RAM disk `m:`. `HIT(n, m)` answers 0.
+- The second sound chip and the new keys (USB keyboard only) are built, not tried from LeapNext on the board.

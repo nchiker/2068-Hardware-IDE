@@ -20,7 +20,7 @@ Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend 
 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
 1. RAM disk `m:` (started on a branch).
-2. Sprite overlap `$84`.
+2. Sprite overlap `$84` (built 2026-12-27, bench and release build; the board check is left).
 3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link).
 4. Network E4 and E5 (need a Pico 2 W).
 

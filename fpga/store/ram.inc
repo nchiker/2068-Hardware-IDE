@@ -20,8 +20,12 @@ RHW       equ RVARS + 10    ; 1: the hardware has the window
 RCNT      equ RVARS + 11    ; 1: the entry being looked at
 ROLD      equ RVARS + 12    ; 2: the first block of the file replaced
 RNEW      equ RVARS + 14    ; 2: FORMAT: the size asked for
+RLEFT     equ RVARS + 16    ; 2: RGC: the blocks of the file still to mark
+RNEED     equ RVARS + 18    ; 2: RGC: the blocks the file's size asks for
+RPREV     equ RVARS + 20    ; 2: RGC: the last block marked
 RSEEN     equ WORK + $1300  ; 512: a bit a block that some file holds
 
+RPBYTE    equ RWINDOW + 8   ; a spare byte of the directory's head (8-31): what RPROBE writes through
 RMARK:    db "RMD1"
 
 ; DE = a block: the window on the chain, HL = its entry. Keeps BC, DE.
@@ -87,23 +91,23 @@ ENTAT:  ld l,a
 RPROBE: xor a
         out (P_WINDOW),a
         ld a,$A5
-        ld (RWINDOW),a
-        ld a,RP_CHAIN
+        ld (RPBYTE),a
+        ld a,RP_DIR
         out (P_WINDOW),a
-        ld a,(RWINDOW)
+        ld a,(RPBYTE)
         ld c,a
         ld a,$5A
-        ld (RWINDOW),a
+        ld (RPBYTE),a
         xor a
         out (P_WINDOW),a
-        ld a,(RWINDOW)
+        ld a,(RPBYTE)
         cp $A5
         ld a,0
         ret nz
-        ld a,RP_CHAIN
+        ld a,RP_DIR
         out (P_WINDOW),a
         ld a,c
-        ld (RWINDOW),a
+        ld (RPBYTE),a
         ld a,1
         ret
 
@@ -177,7 +181,8 @@ RAMSTART:
         call SETFLAGS
         ; fall into RGC: blocks of a file that was being written when the machine was reset are free again
 
-; the chain map is made to agree with the directory, RFREE counted
+; the chain map is made to agree with the directory, RFREE counted. A file keeps (size+255)/256 blocks: what an append or a write after FLUSH had linked past that (the entry was not written) is cut off,
+; and a size that asks for more blocks than the chain has (a reset while the entry was being written) is cut to what is there
 RGC:    ld hl,RSEEN
         ld de,RSEEN+1
         ld bc,511
@@ -190,33 +195,59 @@ RGC:    ld hl,RSEEN
         ld a,(hl)
         dec a
         jr nz,.nx
-        ld de,16
+        ld de,12
         add hl,de
+        ld a,(hl)           ; the size (under 1,048,577: its top byte is 0)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        inc hl
+        or a
+        jr z,.whole
+        inc bc
+.whole: ld a,b
+        or c
+        jr z,.done          ; an empty file holds no block
+        ld (RLEFT),bc
+        ld (RNEED),bc
         ld e,(hl)
         inc hl
         ld d,(hl)
         ld b,64
 .w:     ld a,d
         or e
-        jr z,.done
+        jr z,.short
         dec de
         ld hl,(NBLK)        ; past the end ($FFFF: the last block's mark): the chain is over
         scf
         sbc hl,de
-        jr c,.done
+        jr c,.short
         call SEENBIT
         ld c,a
         and (hl)
-        jr nz,.done
+        jr nz,.short
         ld a,(hl)
         or c
         ld (hl),a
+        ld (RPREV),de
+        ld hl,(RLEFT)
+        dec hl
+        ld (RLEFT),hl
+        ld a,h
+        or l
+        jr z,.last
         call CHGET
         ex de,hl
         djnz .w
         call YIELD
         ld b,64
         jr .w
+.short: call RCUT
+        jr .done
+.last:  ld bc,$FFFF         ; the file ends here
+        call CHSET
 .done:  call YIELD
 .nx:    ld a,(RCNT)
         and 31
@@ -245,6 +276,39 @@ RGC:    ld hl,RSEEN
         sbc hl,de
         jr nz,.s
         ret
+; entry RCNT's chain has RNEED - RLEFT blocks, fewer than its size asks for: the chain ends at the last of them, the size is cut to them (none: no first block either)
+RCUT:   ld hl,(RNEED)
+        ld de,(RLEFT)
+        or a
+        sbc hl,de
+        push hl
+        ld a,h
+        or l
+        jr z,.e
+        ld de,(RPREV)
+        ld bc,$FFFF
+        call CHSET
+.e:     ld a,(RCNT)
+        call ENTAT
+        ld de,12
+        add hl,de
+        pop de              ; blocks * 256
+        ld (hl),0
+        inc hl
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        inc hl
+        ld (hl),0
+        ld a,d
+        or e
+        ret nz
+        inc hl
+        ld (hl),a
+        inc hl
+        ld (hl),a
+        ret
+
 ; DE = a block -> HL = its byte in RSEEN, A = its bit. Keeps BC, DE.
 SEENBIT:
         push bc
@@ -278,7 +342,7 @@ RAMALLOC:
         ld a,4
         jp z,FS_ERR
         ld de,(RHINT)
-        ld bc,512
+        ld bc,128
 .l:     ld hl,(NBLK)
         scf
         sbc hl,de
@@ -294,7 +358,7 @@ RAMALLOC:
         or c
         jr nz,.l
         call YIELD
-        ld bc,512
+        ld bc,128
         jr .l
 .got:   ld bc,$FFFF
         call CHSET
@@ -332,7 +396,7 @@ RFREECH:
         call YIELD
         jr RFREECH
 
-; HL = 11 name bytes. CF clear: HL = its entry. CF set: HL = a free entry, 0 when there is none. Leaves the window on the directory.
+; HL = 11 name bytes. CF clear: HL = its entry. CF set: HL = a free entry, 0 when there is none. Leaves the window on the directory. Yields.
 RFIND:  ld d,h
         ld e,l
         ld a,RP_DIR
@@ -358,8 +422,15 @@ RFIND:  ld d,h
         add hl,de
         pop de
         dec c
+        jr z,.none
+        ld a,c
+        and 63
         jr nz,.l
-        ld hl,(RSLOT)
+        call YIELD
+        ld a,RP_DIR
+        out (P_WINDOW),a
+        jr .l
+.none:  ld hl,(RSLOT)
         scf
         ret
 
@@ -587,6 +658,7 @@ RSAVE:  ld (JOB_SP),sp
         out (P_HANDLE),a
         call COUNT
         call RPUT
+        call YIELD          ; the last bytes and the search for the name are a visit each
         ld a,(HNUM)
         out (P_HANDLE),a
         call RELEASE

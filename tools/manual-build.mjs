@@ -20,12 +20,7 @@ export const FORBIDDEN = {
 // matches is reported: the source has changed, and the list should be looked at.
 const EDITS = {
   leapnext: [
-    [/^# (LeapNext(?: [\d.]+)? user manual) \(full draft, build (`\w+`), ([\d-]+)\)/, '# $1\n\nA draft for build $2 ($3).'],
-    [/This draft covers everything up to and including user windows\.[\s\S]*?against a screen\./, 'It describes the simulator. Nobody has read the whole draft against a screen.'],
     ['for the Hardware-IDE "full machine"', 'for the lab\'s "full machine"'],
-    ['Nothing built after stage P5 (arrays, strings, numbers) has been tried on a Pi 400:', 'Most newer features have not been tried on a Pi 400:'],
-    [' The owner typed on a P5 build (2026-12-15).', ''],
-    ['Reported by the Hardware-IDE project (its notes of 2026-12-23 and 24), not checked by us:', 'As reported on 2026-12-24, and not checked for this manual:'],
     ['They do not work with the stock Hardware-IDE ROM.', 'They do not work with the lab\'s * commands ROM.'],
   ],
   'leap-v2': [

@@ -12,7 +12,7 @@ The owner settled the speed and storage questions on 2026-12-22: read CLAUDE.md 
 |---|---|
 | Stock machine, ROM menu, SCLD 2 modes 1-4, engine, added memory, DMA, 1x to 8x, HDMI sound, USB keyboard through a Pico | merged, on the board |
 | Faster memory (EB, R3a), windows 2-7 (R5) | merged, checked on the board at 4x (the 1,000 PRINTs timing also at 8x) |
-| Sprites (R2: `$60-$64`, `$83`, modes 1-4; `$84` not built) | merged, reviewed, **passed on the board** (the merged build has not run) |
+| Sprites (R2: `$60-$64`, `$83`, modes 1-4; `$84` built 2026-12-27, not on the board) | merged, reviewed, **passed on the board** (the merged build has not run) |
 | Second AY (`$80-$8F`), new keys (`$20-$25`) | merged, reviewed, **not on the board** |
 | Storage `c:`: four files open for writing, storage program loaded from the card (`ROMS/STORAGE.BIN`) | merged, reviewed; an earlier one-writer, PC-loaded build passed on the board, **this one has not run on it** |
 | Stock ROM and tapes from the SD card (RS; `--rom card` is the default, so a card needs `ROMS/CLASSIC`) | merged, reviewed, **not on the board** |

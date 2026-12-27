@@ -53,12 +53,21 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
   wire q83 = we & is52 & (cpu_wdata == 8'h83) & (mode != 3'd0);      // R2
   wire q84 = we & is52 & (cpu_wdata == 8'h84) & (mode != 3'd0);
-  assign q_req = cpu_req & (q83 | q84) & ~busy & ~wait_sweep;
+`ifdef PLANT_HITBUSY
+  wire q_wait = q84 ? 1'b0 : busy;                          // planted fault (bench only): $84 does not wait for the engine
+`else
+  wire q_wait = busy;
+`endif
+  assign q_req = cpu_req & (q83 | q84) & ~q_wait & ~wait_sweep;
   wire wait_q = (q83 | q84) & ~q_done;
 `ifdef PLANT_NOWAIT
   wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `else
+`ifdef PLANT_HITBUSY
+  wire hold = cpu_req & ((wait_busy & busy & ~q84) | wait_sweep | (wait_run & run) | wait_st | wait_q);
+`else
   wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
+`endif
 `endif
   assign cpu_wait = hold;
   assign cpu_ack = cpu_req & ~hold;
@@ -195,7 +204,11 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 `else
               if (q83) begin aindex <= 8'd0; alen <= 5'd16; end      // R2: the touches are in the answer bytes now
               else if (q84) begin aindex <= 8'd0; alen <= 5'd2; end      // the overlap's two bytes, too
+`ifdef PLANT_REFGO
+              else if (mode == 3'd0 || !cmd_valid) begin refused <= 1'b1; go <= mode != 3'd0; end      // planted fault (bench only): a refused code also starts the engine
+`else
               else if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
+`endif
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;

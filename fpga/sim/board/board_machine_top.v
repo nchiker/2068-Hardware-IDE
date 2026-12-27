@@ -37,7 +37,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   , output mvf_late, output mvf_bad                                                                   // F9 part 4b: the movers' flags (late: a display byte missed its time; bad: a read's word was not there): both must stay 0
 `ifdef SCLD2_SIM
   // connected stage C4: the SCLD 2 joined as in ts_top. Bench access to video memory (the model's bank 1) and the palette, the engine's run, the mode, the late lines and the display's pixel stream
-  , input [18:0] sc_va, output [7:0] sc_vq, input [7:0] sc_pa, output [23:0] sc_pq, output sc_run_o, output [2:0] sc_mode_o, output [7:0] sc_late_o, output [7:0] sc_unfin_o, output [2:0] sc_hold_o, output [1:0] sc_eff_o
+  , input [18:0] sc_va, output [7:0] sc_vq, input [7:0] sc_pa, output [23:0] sc_pq, output sc_run_o, output [2:0] sc_mode_o, output [7:0] sc_late_o, output [7:0] sc_unfin_o, output [31:0] sc_held_o, output [2:0] sc_hold_o, output [1:0] sc_eff_o
   , input sc_fill_we, input [7:0] sc_fill_d                                                         // video memory written through the backdoor before the run (--sc-fill: what a power-on leaves is unknown, SC17)
   , output so_valid, output [8:0] so_line, output [9:0] so_col, output [7:0] so_idx, output so_stock, output so_two, output so_sub
 `endif
@@ -215,6 +215,11 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(sc_busy), .run(sc_run_o), .start(), .slot_v());
   // the hold's ticks by kind: {the DMA's stop, the SCLD 2 wait's stop, the DMA hold's extension for the movers (SC8)}
   assign sc_unfin_o = sp_unfin;
+  // the longest time a $84 write (register $52) was held, in machine clocks
+  reg [31:0] hh = 32'd0, hmax = 32'd0;
+  always @(posedge clk)
+    if (sc_req && sc_we && sc_reg == 6'h12 && sc_wd == 8'h84 && !sc_ack) begin hh <= hh + 32'd1; if (hh + 32'd1 > hmax) hmax <= hh + 32'd1; end else hh <= 32'd0;
+  assign sc_held_o = hmax;
   assign sc_mode_o = sc_mode; assign sc_eff_o = spd_eff;
   assign sc_hold_o = {u_m.u_contend.stopping && u_m.u_contend.dstop, u_m.u_contend.stopping && u_m.u_contend.wstop, u_m.u_contend.dext && u_m.u_contend.hs == 2'd2};
   wire [20:0] vw = {2'b01, 1'b1, 1'b0, sc_va[18:2]};

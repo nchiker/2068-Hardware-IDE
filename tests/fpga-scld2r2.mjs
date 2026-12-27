@@ -166,12 +166,16 @@ if (part === 'machine' || part === 'load') {
   const { machineCheck } = await import('../fpga/sim/scld2/machine-check.mjs');
   const m = machineCheck(OUT + 'run/', part), b = await m.benchOf();
   const SPEEDS = { 'r2-load-1x': 0, 'r2-load-4x': 2, 'r2-load-8x': 3 };     // the speed code the bench must reach (the card's ceiling is --speed)
-  const ceil = (n) => SPEEDS[n] ? ['--speed', 1 << SPEEDS[n]] : [];
+  const ceil = (n) => part === 'machine' ? ['--speed', 8] : SPEEDS[n] ? ['--speed', 1 << SPEEDS[n]] : [];     // machine: $84 after GRAB is asked at 8x
   for (const n of part === 'machine' ? ['r2-m1', 'r2-m2', 'r2-m3', 'r2-m4'] : Object.keys(SPEEDS)) {
     const js = m.reference(n), hw = m.run(b, n, js.frames + 10, n, ceil(n)), d = m.check(hw, js);
     if (part === 'load' && hw.effMax !== SPEEDS[n]) d.push('the machine reached speed code ' + hw.effMax + ', wanted ' + SPEEDS[n]);
-    if (d.length) fail(n + ': ' + d.join('; ')); else console.log(n + ': equal to JS (results, video memory, palette' + (part === 'machine' ? ', pictures' : '') + '), no late lines, ' + hw.unfinished + ' unfinished sprite lines, ' + js.frames + ' frames');
+    if (d.length) fail(n + ': ' + d.join('; ')); else console.log(n + ': equal to JS (results, video memory, palette' + (part === 'machine' ? ', pictures' : '') + '), no late lines, ' + hw.unfinished + ' unfinished sprite lines, ' + js.frames + ' frames, the longest $84 held ' + hw.held + ' machine clocks');
   }
+  if (part === 'machine' && !failed) await locked(async () => {
+    const n = 'r2-m2', js = m.reference(n), d = m.check(m.run(await m.benchOf('PLANT_HITBUSY'), n, js.frames + 10, 'plant-hitbusy', ceil(n)), js);
+    if (d.length) console.log('planted PLANT_HITBUSY: found (' + d[0] + ')'); else fail('planted PLANT_HITBUSY was not found');
+  });
   if (part === 'load' && !failed) await locked(async () => {
     const n = 'r2-load-4x', js = m.reference(n), d = m.check(m.run(await m.benchOf('PLANT_SLOWJOB'), n, js.frames + 10, 'plant-slowjob', ceil(n)), js);
     const found = d.find((x) => x.includes('unfinished sprite lines'));

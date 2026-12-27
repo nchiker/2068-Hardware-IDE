@@ -732,7 +732,7 @@ function spriteProgram(mode) {
   return L.t;
 }
 // $84 (F-230): shapes 200 and 201 made empty by GRAB (command 11) from outside the picture, then one dot each written by the CPU through slot 5 (video bank 54), and asked at once; then dx 1; then shape 201 emptied by
-// GRAB again and asked while the engine is still writing it.
+// GRAB and asked straight after command 11, the parameters being the GRAB's own ($F0, $FF: sprites 48 and 63), so the $52 write is the next thing the engine's GRAB meets: it must wait for it.
 function askOverlaps(L) {
   const grab = (shape) => { L.w(VID.pindex, 0); for (const v of [0xF0, 0xFF, 0xF0, 0xFF, 0, 0, 0, 0, shape]) L.w(VID.pdata, v); L.w(VID.command, 11); };
   const ask = () => { L.w(VID.pindex, 0); L.w(VID.pdata, 0); L.w(VID.pdata, 1); L.w(VID.command, 0x84); L.w(VID.aindex, 0); for (let i = 0; i < 3; i++) L.r(VID.adata); L.r(VID.aindex); };
@@ -743,20 +743,26 @@ function askOverlaps(L) {
   L.poke(0xA800 + 3 * 16 + 5, 7); L.poke(0xA900 + 3 * 16 + 10, 7); ask();      // shape 201 is mirrored: its column 10 is shown at column 5
   place(101); ask(); place(100); ask();
   L.w(0x15, 0xFF);
-  grab(201); ask();
+  // at 8x, so that the engine is still writing when the question is asked: a dot in the last row of both shapes, records 48 and 63, then GRAB and the question with no parameter written between
+  L.w(0x15, 0xE0); L.poke(0xA800 + 15 * 16 + 5, 7); L.poke(0xA900 + 15 * 16 + 5, 7); L.w(0x15, 0xFF);
+  for (const [n, shape] of [[48, 200], [63, 201]]) { L.w(0x60, n); for (const v of [100, 0, 80, 0, shape, 1]) L.w(0x61, v); }
+  L.w(0x08, 3); grab(201); L.w(VID.command, 0x84); L.w(VID.aindex, 0); for (let i = 0; i < 2; i++) L.r(VID.adata);
 }
 // R2 load: mode 4, four bands of 16 sprites (16 on every line of a band), the CPU reading SDRAM without a pause, engine copies and DMA into display RAM; no line may be late, no sprite line unfinished
 function spriteLoadProgram(setting, mode = 4) {
   const L = list();
   L.w(0x08, setting); L.w(VID.mode, mode); L.delay(60); L.w(0x62, 0);
   spriteRecords(L, (n) => [(n & 15) * 31, 16 + (mode >= 5 ? 88 : 44) * (n >> 4), n, 1 + 2 * (n & 3)]);
+  // shape 200 emptied (GRAB from outside the picture) for sprite 63, which $84 asks about below
+  L.w(VID.pindex, 0); for (const v of [0xF0, 0xFF, 0xF0, 0xFF, 0, 0, 0, 0, 200]) L.w(VID.pdata, v); L.w(VID.command, 11); L.wait();
+  L.w(0x60, 63); for (const v of [15 * 31, 0, 16 + (mode >= 5 ? 88 : 44) * 3, 0, 200, 7]) L.w(0x61, v);
   L.w(0x64, 3); L.frames(2);
   for (let k = 0; k < 16; k++) {
     L.wait(); L.w(VID.pindex, 0); const p = boxParams(k, k, 400, 100, k & 1); p[8] = 64; p[10] = 80; for (const v of p) L.w(VID.pdata, v); L.w(VID.command, 5);
     dmaGo(L, 0, DMA_SRC + k, 0, 0x6000, 4096);
     for (let i = 0; i < 24; i++) { L.delay(255); L.peek(0xA000 + i * 64 + k); L.poke(0xB000 + i + k * 24, i + k); }      // the CPU's code, data and table are in the SDRAM: it reads it all the while
-    // $84 (F-230): sprite k against itself, so the shape rows come through the real memory port, in modes 5 and 6 too (load56)
-    L.w(VID.pindex, 0); L.w(VID.pdata, k); L.w(VID.pdata, k); L.w(VID.command, 0x84); L.w(VID.aindex, 0); L.r(VID.adata); L.r(VID.adata);
+    // $84 (F-230): the empty sprite against itself, so all 16 rows of both are fetched through the real memory port and compared, in modes 5 and 6 too (load56)
+    L.w(VID.pindex, 0); L.w(VID.pdata, 63); L.w(VID.pdata, 63); L.w(VID.command, 0x84); L.w(VID.aindex, 0); L.r(VID.adata); L.r(VID.adata);
   }
   L.wait(); r1Steps(L).step(); askTouches(L);      // the picture at the end is compared, at every speed
   return L.t;

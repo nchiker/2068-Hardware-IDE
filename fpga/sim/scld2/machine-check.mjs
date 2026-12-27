@@ -58,7 +58,7 @@ export function machineCheck(RUN, tag0, version = 3) {
     for (let o = 0; o < data.length; o += 4 + planes * N) pics.push({ no: data.readUInt32LE(o), px: data.subarray(o + 4, o + 4 + planes * N) });
     const late = +/^SCLD late (\d+)/m.exec(b.stdout)[1];
     const unfinished = +(/^SCSPR unfinished (\d+)/m.exec(b.stdout)?.[1] ?? NaN);
-    return { pics, rgb, video: dump.subarray(0, 524288), pal, ram, late: +late, unfinished, effMax: +(/^SCEFF (\d+)/m.exec(b.stdout)?.[1] ?? NaN), done: ram[S.DONE - 0x4000] === 0xA5 };
+    return { pics, rgb, video: dump.subarray(0, 524288), pal, ram, late: +late, unfinished, effMax: +(/^SCEFF (\d+)/m.exec(b.stdout)?.[1] ?? NaN), held: +(/^SCHIT held (\d+)/m.exec(b.stdout)?.[1] ?? NaN), done: ram[S.DONE - 0x4000] === 0xA5 };
   }
   // dots in which a bench picture differs from a reference picture (stops at `most`)
   function dots(hw, pic, want, most) {
