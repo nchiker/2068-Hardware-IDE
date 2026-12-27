@@ -1,7 +1,14 @@
 ; Ours (storage S0). One sector read. Moved unchanged out of boot.asm (fpga/STORAGE_BRIEF.md 8); the boot image is the same byte for byte.
 ; The includer supplies the variables (equates) and the failure labels (E1-E5, WAITF and so on).
 ; read sector (sec) to HL (rmode 0) or to port CF (rmode 1); CF set on error
-RDSEC:  push hl
+RDSEC:
+    IFDEF RD_TWICE          ; boot.asm's Setup save (setup.inc RDTWICE)
+        ld a,(svg)
+        or a
+        jp nz,RDTWICE
+RDONCE:
+    ENDIF
+        push hl
         ld a,(mnt)              ; the start-up and the mount stop after 120 frames in all (4.1; frames counts from ACMD41)
         or a
         jr z,.go

@@ -45,7 +45,8 @@ export function buildCheck({ defines = [], name = 'card-check' } = {}) {
   const hex = (b) => Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('\n') + '\n';
   writeFileSync(STORE_OUT + name + '.bin', bin);
   writeFileSync(STORE_OUT + name + '.hex', hex(bin));
-  for (let k = 0; k < 4; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(bin.subarray(k * 2048, k * 2048 + 2048)));       // the three 2K block RAMs of ts_bootrom (build.mjs --card-check)
+  const rom = Buffer.alloc(6 * 2048, 0xFF); bin.copy(rom);
+  for (let k = 0; k < 6; k++) writeFileSync(STORE_OUT + name + k + '.hex', hex(rom.subarray(k * 2048, k * 2048 + 2048)));       // the six 2K block RAMs of ts_bootrom (build.mjs --card-check)
   return { bin, used: code.length, sha256: createHash('sha256').update(bin).digest('hex') };
 }
 

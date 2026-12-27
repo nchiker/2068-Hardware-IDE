@@ -8,7 +8,7 @@
 // phase 6) are held from phase 6 to phase 7, where the machine takes the byte (F4 4.3: valid from phase 6 to phase 7).
 // Bench only (define BOARD_BENCH): plant_en/plant_addr flip bit 0 of the first ROM byte read from plant_addr (as ext_mem_model.v does), and the RAM backdoor of the BRAM variant is the bench's.
 // FPGA: 12 block RAMs of ROM, a 2:1 multiplexer, the port. Guess 30 to 60 cells without the port.
-module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", BOOT_F3="out/fpga/boot/boot3.hex", ROM_BRAM=1)(
+module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", BOOT_F3="out/fpga/boot/boot3.hex", BOOT_F4="out/fpga/boot/boot4.hex", BOOT_F5="out/fpga/boot/boot5.hex", ROM_BRAM=1)(
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   input [2:0] ph, input [1:0] eff, input rslot_ev, input hold_run, input sc_hold,                       // F-166: sc_hold: an SCLD 2 wait is running; F10 (F-97): the speed in effect, the refresh slot strobe at speed, a DMA hold runs
   input dma_go, input mv_busy,                                                                        // W2: the read buffer: emptied at a DMA's go, off while the movers are busy
@@ -66,7 +66,7 @@ module ts_board_mem #(parameter INIT_WAIT=22500, REFI=640, TOP=2, BOOT_F0="out/f
   end else begin : g_norom
     assign rom_q = 8'hFF;
   end endgenerate
-  ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2), .F3(BOOT_F3)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[12:0]), .q(boot_q));
+  ts_bootrom #(.F0(BOOT_F0), .F1(BOOT_F1), .F2(BOOT_F2), .F3(BOOT_F3), .F4(BOOT_F4), .F5(BOOT_F5)) bootrom(.clk(clk_mach), .en(ext_rd && is_home), .addr(ext_addr[13:0]), .q(boot_q));
   always @(posedge clk_mach) if (ext_rd) begin sel_ram <= rd_sd; sel_boot <= boot_open && is_home; end
 `ifdef BOARD_BENCH
   reg planted = 1'b0, pflip = 1'b0;

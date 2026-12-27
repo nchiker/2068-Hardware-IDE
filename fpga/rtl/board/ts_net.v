@@ -12,6 +12,7 @@
 module ts_net #(parameter DIV = 28) (
   input  clk, input rst, input forget, input on, input loaded,
   input  vis,
+  input  boot,                                          // the boot latch is open: the boot program has the serial line ($E3, $E5) and nothing else, to greet the helper for the menu
   input  [7:0] reg_sel,
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   output sel, output reg [7:0] q,
@@ -24,10 +25,12 @@ module ts_net #(parameter DIV = 28) (
 );
   wire cpage = io_addr == 8'h2F && reg_sel[7:4] == 4'hD;
   wire vport = io_addr[0] && (io_addr == 8'hE3 || io_addr == 8'hE5 || io_addr == 8'hE7 || io_addr == 8'hE9 || io_addr == 8'hEB || io_addr == 8'hED || io_addr == 8'hEF || io_addr == 8'hF1 || io_addr == 8'hF3 || io_addr == 8'hF7);
-  assign sel = on && (vis ? vport : cpage);
+  wire bport = io_addr == 8'hE3 || io_addr == 8'hE5;
+  assign sel = boot ? bport : on && (vis ? vport : cpage);
+  wire own = vis || boot;                                   // the storage program's side, or the boot program's two ports of it
   wire rd_start = sel && io_rd_start, rd_take = sel && io_rd_take, wr = sel && io_wr;
-  wire pr = rd_take && !vis && loaded, pw = wr && !vis && loaded;
-  wire vr = rd_take && vis, vw = wr && vis;
+  wire pr = rd_take && !own && loaded, pw = wr && !own && loaded;
+  wire vr = rd_take && own, vw = wr && own;
   wire [3:0] r = reg_sel[3:0];
 
   // ---- the state
@@ -141,7 +144,7 @@ module ts_net #(parameter DIV = 28) (
     endcase
   end
   initial q = 8'd0;
-  always @(posedge clk) if (rd_start) begin q <= vis ? vq : loaded ? pq : 8'd0; ok7 <= !vis && loaded && readable && !cnt[8]; end
+  always @(posedge clk) if (rd_start) begin q <= own ? vq : loaded ? pq : 8'd0; ok7 <= !own && loaded && readable && !cnt[8]; end
 
   // ---- the block RAM
   assign bsel = on && (vis ? io_addr == 8'hEF : cpage);

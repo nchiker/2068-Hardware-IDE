@@ -1,10 +1,10 @@
-// Ours (F7 part 2), MIT. Reads a 2068 screen (display RAM bytes) back as text through the boot font (fpga/build/boot.mjs fontBytes: 64 glyphs of 8 bytes, ASCII $20-$5F), and the attribute bytes.
+// Ours (F7 part 2), MIT. Reads a 2068 screen (display RAM bytes) back as text through the boot font (fpga/build/boot.mjs fontBytesFull: glyphs of 8 bytes, ASCII $20-$7A), and the attribute bytes.
 "use strict";
-import { fontBytes } from '../../build/boot.mjs';
+import { fontBytesFull } from '../../build/boot.mjs';
 
-const F = fontBytes();
+const F = fontBytesFull();
 const BY_GLYPH = new Map();
-for (let g = 0; g < 64; g++) BY_GLYPH.set(Array.from(F.subarray(g * 8, g * 8 + 8)).join(','), String.fromCharCode(32 + g));
+for (let g = F.length / 8 - 1; g >= 0; g--) BY_GLYPH.set(Array.from(F.subarray(g * 8, g * 8 + 8)).join(','), String.fromCharCode(32 + g));
 const cellAddr = (r, c, l) => 0x4000 + ((r & 0x18) << 8) + (l << 8) + ((r & 7) << 5) + c;
 export function cellChar(mem, r, c) {
   const key = Array.from({ length: 8 }, (_, l) => mem[cellAddr(r, c, l)]).join(',');

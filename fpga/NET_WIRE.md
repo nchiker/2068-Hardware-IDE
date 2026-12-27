@@ -70,6 +70,10 @@ The program's side, `$D0-$DF` through `OUT ($27)` and port `$2F`. It has a state
   of its own, so the storage driver's are never touched. The frame count (`$DF`) must go on counting during a visit.
 - `net.inc` does nothing when bits 7-2 of `$E5` are not 0: a new `STORAGE.BIN` on a bitstream without `ts_net` behaves as before.
 
+**The boot program's two ports (2026-12-26, the menu's NET ON / OFF).** While the boot latch is open `ts_net` answers `$E3` and `$E5` (as in a visit) and nothing else, whatever the gateway's
+state. `boot.asm` sends HELLO (number 0, wire version 1, "first use") about once a second until answered, never waits for the answer, and shows the switch. No program can see these ports after the hand-over,
+and HELLO empties no mailbox. Outside: nothing new.
+
 ## 4. Where the board differs from the lab
 | Difference | Why |
 |---|---|

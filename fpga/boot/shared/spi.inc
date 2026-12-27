@@ -15,11 +15,22 @@ SDDES:  ld a,(fastb)
         out ($C3),a
         ld a,$FF
         jr SPIX
+    IFDEF SD_CRC            ; a right CRC7 on every command
+    DEFINE SD_CRC7
+    ENDIF
+    IFDEF SD_CRC_SAVE       ; only while (svg) is set: the boot program's save, which turns the card's CRC on
+    DEFINE SD_CRC7
+    ENDIF
 ; HL -> 6 command bytes; returns A = R1 ($FF if none), CS left low. With SD_CRC the sixth byte is not the table's: it is the CRC7 of the five before (a card with CRC on refuses a command without it).
 SDC:    call SDSEL
         ld a,$FF
         call SPIX
-    IFDEF SD_CRC
+    IFDEF SD_CRC_SAVE
+        ld a,(svg)
+        or a
+        jr z,.plain
+    ENDIF
+    IFDEF SD_CRC7
         push bc
         push de
         ld d,0              ; the CRC7, in bits 7-1
@@ -44,6 +55,15 @@ SDC:    call SDSEL
         inc hl
         pop de
         pop bc
+      IFDEF SD_CRC_SAVE
+        jr .sent
+.plain: ld b,6
+.q:     ld a,(hl)
+        inc hl
+        call SPIX
+        djnz .q
+.sent:
+      ENDIF
     ELSE
         ld b,6
 .s:     ld a,(hl)
@@ -233,6 +253,9 @@ SDFLUSH:
         jr nz,.b
 .e:     jp SDDES
         db 0                ; layout: keeps what follows off the DD/FD byte pair the boot build refuses
+    IFDEF SD_CRC_SAVE
+        db 0,0              ; (the same, with the CRC7 above)
+    ENDIF
 
 WAITF:  ld hl,frames
         ld a,(hl)

@@ -6,9 +6,11 @@
 "use strict";
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { createZ80 } from '../../../core/z80.js';
+import { createDecoder, answer, OP, WIRE_VERSION } from '../store/net-wire.mjs';
 
 const FRAME_T = 58688;
-const ROM_SIZE = 8192;
+const ROM_SIZE = 12288;
+const romAt = (a) => (a < 0x2000 ? a : 0x2000 | (a & 0xFFF));      // ts_bootrom: $3000 mirrors $2000
 
 // ---------------------------------------------------------------- the SD card at byte level (SPI mode)
 export function makeCard(o = {}) {
@@ -47,7 +49,7 @@ export function makeCard(o = {}) {
   const respond = (...b) => { for (let i = 0; i < c.ncr; i++) c.out.push(0xFF); c.out.push(...b); };
   const pushBlock = (s) => {
     for (let i = 0; i < c.tokenDelay; i++) c.out.push(0xFF);
-    const hit = c.errFrom && s === c.errFrom.sector && ++c.errFrom.seen >= c.errFrom.read;
+    const hit = c.errFrom && s === c.errFrom.sector && (c.errFrom.once ? ++c.errFrom.seen === c.errFrom.read : ++c.errFrom.seen >= c.errFrom.read);
     if (hit && !c.errFrom.change) { c.out.push(0x08); c.stream = false; return; }
     if (s === c.errSector) { c.out.push(0x08); c.stream = false; return; }
     let n = s; if (c.serveNextOnce === s) { n = s + 1; c.serveNextOnce = -1; c.planted = true; }
@@ -106,17 +108,21 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 
 // ---------------------------------------------------------------- the run
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
-//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 8192),
+//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 12288),
 //       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
 //       kept (the name ts_romctl keeps of the loaded tape or cartridge; R.kept at the end),
 //       cartOn, cartWr (the flags of a cartridge already in memory: $C7 bit 2; R.cartOn, R.cartWr are what they are at the end, its bytes are in R.bank2 from page 236, F-223),
+//       net (ts_net's boot ports $E3 and $E5: undefined, a machine without them; 'silent', nothing wired; { on: 0 | 1, wait: T-states before the answer (0) }, a helper that answers HELLO; R.netAsked counts its questions),
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
-  const mem = new Uint8Array(65536); let card = o.card ? makeCard(o.card) : makeCard({ noCard: true }), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu
+  const mem = new Uint8Array(65536); let card = o.cardObj ?? (o.card ? makeCard(o.card) : makeCard({ noCard: true })), late = o.lateCard ?? null;       // lateCard {frame, card}: a card put into the slot at that frame of the menu; cardObj: a card from an earlier run (a reset)
   const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, kept: o.kept ?? ' '.repeat(8), counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
+  // ---- the helper board on ts_net's two boot ports
+  const NET = o.net ? { fifo: [], at: 0, decode: createDecoder() } : null;
+  R.netAsked = 0; R.netBytes = 0;
   // ---- ts_send: the PC's bytes arrive at their times; the board's bytes leave at the line's speed
   const SER = o.serial ? { rx: [], fifo: [], tx: [], pend: false, lost: false, div: 245, pcDiv: 245, txBusy: 0, crc: 0xFFFFFFFF, ci: 0, lineFree: 0, latency: 3528, got: 0, noFast: !!o.serial.noFast, corrupt: o.serial.corrupt ?? null, dropTx: o.serial.dropTx ?? null, sent: 0, replies: 0, keys: new Set() } : null;
   const byteT = (div) => (10 * div) / 8;                                // T-states at 3.528 MHz: the line's clock is 28.224 MHz
@@ -134,7 +140,7 @@ export function runBoot(o) {
   };
   const bus = {
     fetch(a) { T += 4; if (SER && a >= 0x8000) return mem[a]; if (a >= romSize) fail('opcode fetched at ' + a.toString(16)); return rom[a] ?? 0xFF; },
-    read(a) { T += 3; if (a < 0x4000) { if (a >= 0x2000 && (f4 & 2) && (ff & 0x80)) return R.map & 2 ? R.bank2[0x4000 + (a & 0x1FFF)] : (fail('the EXROM read before $C7 put it in bank 2'), 0xFF); return rom[a & 0x1FFF]; } return mem[a]; },
+    read(a) { T += 3; if (a < 0x4000) { if (a >= 0x2000 && (f4 & 2) && (ff & 0x80)) return R.map & 2 ? R.bank2[0x4000 + (a & 0x1FFF)] : (fail('the EXROM read before $C7 put it in bank 2'), 0xFF); return rom[romAt(a)]; } return mem[a]; },
     write(a, b) {
       T += 3;
       if (a < 0x4000 || (a >= 0x8000 && !SER)) { fail('write to ' + a.toString(16)); return; }
@@ -152,6 +158,8 @@ export function runBoot(o) {
         if (lo === 0xD5) { const v = (~SER.crc >>> (8 * SER.ci)) & 255; SER.ci = (SER.ci + 1) & 3; return v; }
         if (lo === 0xC1) { if (T < busyUntil) T = busyUntil; const v = rx; if (spiCtl & 8) { rx = card.exchange(0xFF); busyUntil = T + (fast ? 4 : 72); } return v; }
       }
+      if (NET && lo === 0xE5) return NET.fifo.length && T >= NET.at ? 1 : 0;
+      if (NET && lo === 0xE3) return T >= NET.at ? NET.fifo.shift() ?? 0 : 0;
       switch (lo) {
         case 0xC1: return rx;
         case 0xC3: return (T < busyUntil ? 0x80 : 0) | (fast ? 2 : 0) | (csSel ? 1 : 0);
@@ -174,9 +182,16 @@ export function runBoot(o) {
         if (lo === 0xC3) { if (T < busyUntil) T = busyUntil; spiCtl = b; if (b & 0x10) spiCrc = 0; }
         if (lo === 0xC1) { if (T < busyUntil) T = busyUntil; if (spiCtl & 0x20) { b = (spiCrc >> 8) ^ (spiCtl & 0x40 ? 0xFF : 0); spiCrc = (spiCrc << 8) & 0xFFFF; } else spiCrc = crc16b(spiCrc, b); }
       }
+      if (NET && lo === 0xE5) { NET.fifo.length = 0; return; }
+      if (NET && lo === 0xE3) {
+        R.netBytes++;
+        const q = NET.decode(b, T / 3528);
+        if (q) { R.netAsked++; if (o.net !== 'silent' && q.op === OP.hello) { NET.fifo.push(...answer(q.seq, q.op, 0, 0, [WIRE_VERSION, o.net.on, 1])); NET.at = T + (o.net.wait ?? 0); } }
+        return;
+      }
       switch (lo) {
-        case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
-        case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
+        case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); if (!SER) { if (spiCtl & 0x20) { b = (spiCrc >> 8) ^ (spiCtl & 0x40 ? 0xFF : 0); spiCrc = (spiCrc << 8) & 0xFFFF; } else spiCrc = crc16b(spiCrc, b); } rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;
+        case 0xC3: if (T < busyUntil) fail('write to $C3 while BUSY'); if (!SER) { spiCtl = b; if (b & 0x10) spiCrc = 0; } csSel = !!(b & 1); fast = !!(b & 2); card.select(csSel); card.fastSeen = card.fastSeen || (fast && !card.ready); break;
         case 0xC5:
           if (b >= 0xB0 && b <= 0xB3) { const c = b & 3; R.ceil = o.plantSpd8 ? c : Math.min(c, o.top ?? 1); R.ceilWrites = (R.ceilWrites ?? 0) + 1; }      // F10: ts_romctl's ceiling, clamped to the board's top (TOP 1 on the board, F-160); the plant stores it unclamped
           else if ((b & 0xE0) === 0x40) { const bit = 1 << (b & 15); R.cartOn |= bit; R.cartWr = b & 16 ? R.cartWr | bit : R.cartWr & ~bit; }

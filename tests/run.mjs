@@ -47,7 +47,7 @@ const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor
 const SCLD_RTL = ['fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // the SCLD 2 as ts_top builds it (connected stage C4): in the board units that build ts_top or need its files
 const HDMI_HDL = ['fpga/rtl/ts_hdmi.v', 'fpga/rtl/ts_hdmi_xs.v', 'fpga/rtl/ts_tone.v', 'fpga/rtl/ts_tmds.v', 'fpga/hdmi-ref.mjs', 'fpga/sim/hdmi', 'tests/fpga-hdmi-unit.mjs'];
 const BOARD_HDL = [...STOCK_HDL, 'fpga/rtl/board', 'fpga/sim/board', 'fpga/sim/sd_model.v', 'fpga/rtl/sd_engine.v', 'fpga/rtl/ts_tmds.v', 'fpga/rtl/ts_uart_tx.v', 'fpga/rtl/ts_meas.v', 'fpga/boards/tangnano20k', 'fpga/gen-keys.mjs', 'fpga/gen-board.mjs', 'fpga/build/roms.mjs', 'app/pc-keyboard.js', ...LAB_ROMS];   // F5
-const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
+const ROM_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'fpga/sim/boot'];   // F7
 const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...ROM_HDL, 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
 const MEM_HDL = [...GW_HDL, 'tests/fpga-f9-fit.mjs', 'tests/memory-banks.tap', 'demos/memory.tap', 'demos/dma.tap'];   // F9
@@ -283,16 +283,16 @@ const TESTS = {
   // F5 (fpga/F5_BRIEF.md): the stock machine on the Tang Nano 20K, one unit a part (tests/fpga-board.mjs <part>); a unit is added when its part is built.
   // F7 (fpga/F7_BRIEF.md): ROM sets, one unit a part (tests/fpga-rom.mjs <part>).
   'fpga-spi': test(['fpga/rtl/board/ts_spi.v', 'fpga/sim/spi', 'fpga/tools.lock'], ['spi'], 'fpga-rom'),
-  'fpga-boot': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
-  'fpga-rom-classic': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['classic'], 'fpga-rom'),     // RS: the stock ROM from the card (JS bench of the boot program)
-  'fpga-rom-tapes': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['tapes'], 'fpga-rom'),     // RS: the menu's tape page and the load from the card (JS bench)
-  'fpga-rom-carts': test(['fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'fpga/sim/trace/scenarios-cart.mjs', 'demos/cart-test.dck', 'core', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs', 'roms'], ['carts'], 'fpga-rom'),     // F-223: the menu's cartridge page and the load from the card (JS bench)
+  'fpga-boot': test(['fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['boot'], 'fpga-rom'),
+  'fpga-rom-classic': test(['fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['classic'], 'fpga-rom'),     // RS: the stock ROM from the card (JS bench of the boot program)
+  'fpga-rom-tapes': test(['fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'core/z80.js', 'roms'], ['tapes'], 'fpga-rom'),     // RS: the menu's tape page and the load from the card (JS bench)
+  'fpga-rom-carts': test(['fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/boot', 'fpga/sim/trace/scenarios-cart.mjs', 'demos/cart-test.dck', 'core', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs', 'roms'], ['carts'], 'fpga-rom'),     // F-223: the menu's cartridge page and the load from the card (JS bench)
   'fpga-rom-taperule': test(['core', 'tools/make-tape.mjs', 'roms'], ['taperule'], 'fpga-rom'),     // RS: the tape's start and stop rule over the real ROMs (JS)
   'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
   'fpga-rom-cart': test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cart'], 'fpga-rom'),     // F-223: cartridge pages in bank 2 equal the JS machine with the cartridge inserted
   'fpga-rom-cartfive': stepEnd(test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartfive'], 'fpga-rom')),     // F-223: the other four downloaded cartridges equal the lab (20 min)
   'fpga-rom-cartctl': test(['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v', 'fpga/sim/boot/cartctl_bench.cpp', 'fpga/sim/boot/cartctl_top.v', 'fpga/sim/board/build.mjs'], ['cartctl'], 'fpga-rom'),     // F-223: the cartridge's flags in ts_romctl
-  'fpga-rom-cartboot': stepEnd(test([...BOARD_HDL, 'fpga/boot', 'fpga/sim/boot', 'demos/cart-test.dck', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartboot'], 'fpga-rom')),     // F-223: C, 1, 0 in the menu, then our test cartridge on the board's form equals the lab (16 min)
+  'fpga-rom-cartboot': stepEnd(test([...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/sim/boot', 'demos/cart-test.dck', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartboot'], 'fpga-rom')),     // F-223: C, 1, 0 in the menu, then our test cartridge on the board's form equals the lab (16 min)
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),
   'fpga-rom-map2': test(ROM_HDL, ['map2'], 'fpga-rom'),
   'fpga-rom-map3': test(ROM_HDL, ['map3'], 'fpga-rom'),
@@ -302,22 +302,22 @@ const TESTS = {
   // S1: the card write check on the JS card model with every fault of 13.3, and the PC tool.
   'fpga-store-steps': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   'fpga-store-write': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
-  'fpga-send': test(['fpga/send', 'fpga/build/send.mjs', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),     // files from the PC (fpga/SEND.md): the tool against the boot and send programs
+  'fpga-send': test(['fpga/send', 'fpga/build/send.mjs', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),     // files from the PC (fpga/SEND.md): the tool against the boot and send programs
   'fpga-send-rtl': test(['fpga/rtl/board/ts_send.v', 'fpga/sim/boot/send_bench.cpp', 'fpga/sim/board/build.mjs']),
-  'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
+  'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
     'fpga/sim/spi/sd_card_model.h', 'fpga/sim/board/board_machine_top.v', 'fpga/sim/board/build.mjs', 'fpga/sim/boot/send_machine_bench.cpp']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
   // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
   'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
   'fpga-net-helper': test(['fpga/pico/net_helper', 'fpga/sim/store', 'core/net-part.js', 'app/link-host.js', 'app/web-host.js']),
   'fpga-net-rtl': test(['fpga/rtl/board/ts_net.v', 'fpga/rtl/board/ts_uart_rx.v', 'fpga/sim/board', 'fpga/pico/net_helper']),
-  'fpga-net-scene': stepEnd(test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'fpga/sim/boot', 'fpga/pico/net_helper', 'fpga/boot', 'tools/fpga-card.mjs'])),
+  'fpga-net-scene': stepEnd(test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'fpga/sim/boot', 'fpga/pico/net_helper', 'fpga/boot', 'fpga/store/card.inc', 'tools/fpga-card.mjs'])),
   'net-board-check': test([...TYPED, 'app/web-host.js', 'app/link-host.js', 'app/pc-keyboard.js', 'fpga/PICO_BRIDGE.md']),
   'fpga-store-load': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/sim/trace', 'fpga/sim/spi', 'tests/fpga-store-load.mjs']),
   'fpga-store-door': test([...BOARD_HDL, 'fpga/store', 'fpga/build/store.mjs', 'fpga/vendor/t80/patches', 'fpga/sim/trace', 'tests/fpga-store-door.mjs']),
-  'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),
-  'fpga-menu': test(['tests/fpga-menu.mjs', 'fpga/boards/tangnano20k/ts_top.v', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], [], 'fpga-menu'),     // the boot menu takes every NEEDS.TXT word the release build has
-  'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
+  'fpga-store-card': test(['fpga/store', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/build/store.mjs', 'fpga/gen.mjs', 'fpga/sim/store', 'fpga/sim/boot', 'fpga/sim/spi', 'tools/fpga-write-test.mjs', 'core/z80.js']),
+  'fpga-menu': test(['tests/fpga-menu.mjs', 'fpga/boards/tangnano20k/ts_top.v', 'fpga/sim/boot', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], [], 'fpga-menu'),     // the boot menu takes every NEEDS.TXT word the release build has
+  'fpga-card': test(['tools/fpga-card.mjs', 'fpga/sim/boot', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'core/z80.js', 'roms'], ['card'], 'fpga-rom'),
   'fpga-rom-rel': test([...ROM_HDL, ...LEAPNEXT], ['rel'], 'fpga-rom'),      // R0: the card boot in the release build's form (LOADER_SERIAL 0)
   'fpga-rom-leap': stepEnd(test(ROM_HDL, ['leap'], 'fpga-rom')),
   // F8 (fpga/F8_BRIEF.md): the gateway, one unit a part (tests/fpga-gw.mjs <part>); a unit is added when its part is built.

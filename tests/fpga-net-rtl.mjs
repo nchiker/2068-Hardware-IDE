@@ -174,5 +174,22 @@ function bench() {
   check('any web address gets the pretend page', opened.status === 0 && String.fromCharCode(...page.data).startsWith('Pretend web page from the Pico.\nYou asked for https://example.com/x'), JSON.stringify([opened, String.fromCharCode(...page.data)]));
 }
 
+// ---- 5. the boot program's two ports (the menu's HELLO): the gateway off and no storage program, as at boot ---------------------------
+{
+  const b = bench();
+  await b.say('helper');
+  await b.say('conf 0 0'); await b.say('boot 1');
+  const others = [await b.vr(0xE7), await b.vr(0xED), await b.r(0)];
+  check('at boot only $E3 and $E5 answer', others.join() === '-1,-1,-1' && (await b.vr(0xE5)) === 0, others.join());
+  for (const v of [0x5A, 0, 1, 2, 0, 1, 1, 0xFB]) { while ((await b.vr(0xE5)) & 2); await b.vw(0xE3, v); }      // boot.asm's HELLOQ
+  const got = [];
+  for (let n = 0; n < 3000 && got.length < 11; n++) { if ((await b.vr(0xE5)) & 1) got.push(await b.vr(0xE3)); else await b.say('idle 280'); }
+  check('boot.asm\'s HELLO is answered in 11 bytes: done, version 1, switch on', got.length === 11 && got.slice(0, 6).join() === '165,0,1,5,0,0' && got[7] === 1 && got[8] === 1 && (got.slice(1).reduce((s, v) => s + v, 0) & 255) === 0, got.join());
+  check('... and it asks for no visit', !(await b.num('trap')));
+  await b.say('boot 0'); await b.say('rst'); await b.say('conf 1 1');
+  const first = [await b.num('trap'), await b.r(0), await b.num('trap')];
+  check('after the hand-over the registers and their first visit are as before', first.join() === '0,1,1', first.join());
+}
+
 for (const p of benches) p.stdin.end();
 done();
