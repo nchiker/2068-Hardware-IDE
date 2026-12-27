@@ -15,7 +15,7 @@
 // (go at 6) is over at 18, a write job (go at 30) at 42 = clock 10 of the next T-state, which is just free for the next slot (go at 10); reads are at least 3 T-states apart.
 // While mrst is high (the machine is held in reset) there are no CPU requests and every SDRAM clock is a slot, so a machine reset (a 1 ms pulse, F-43) does not stop the refresh.
 // Second user: set t_req for one machine clock with t_we, t_addr and t_wdata stable (not again until t_done has toggled); t_done toggles when the access has been taken; for a read t_q holds the byte then.
-// Reset: rst_sd_n (a machine-domain register, F-43) holds the SDRAM side in reset and is used by it directly.
+// Reset: rst_sd_n (a machine-domain register, F-43) holds the SDRAM side in reset, through one register of the SDRAM clock (F-233).
 // Counters for the report (part 6): cnt_rd, cnt_wr (CPU reads and writes of RAM), cnt_ref (refresh jobs), gap_max (longest gap between two refresh commands, in SDRAM clocks, since gap_clr),
 // late_cnt (CPU reads whose byte was not in rd_q when ram_q loaded it). (The longest run of lost slots is a bench figure, from dbg_slot and dbg_slot_lost; there is no output for it.)
 // FPGA: the controller's registers and a few dozen more for the port. Guess 350 to 600 cells with the controller.
@@ -164,7 +164,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   end
   initial begin cnt_rd = 0; cnt_wr = 0; late_cnt = 0; ready_m = 0; t_done = 0; t_q = 0; ram_r = 0; end
   // ---------------------------------------------------------------- SDRAM side
-  wire rst = !rst_sd_n;
+  reg rst /* synthesis syn_preserve=1 */ = 1'b1; always @(posedge clk_sd) rst <= !rst_sd_n;      // F-233: a register of this clock: the machine clock's own one stands far off and had one SDRAM clock to reach everything here
   reg rd_d = 1'b0, wr_d = 1'b0, slot_d = 1'b0;
   // W1 (3.2): c_want: a CPU job (a write, or a read) is in c_*; c_pend: it may go (c_want and no blocker). A read that arrives while a write is there waits in r_* and follows it: a pending write always goes first.
   reg c_pend = 1'b0, c_want = 1'b0, c_wr; reg [20:0] c_addr; reg [1:0] c_bank; reg [7:0] c_wd;

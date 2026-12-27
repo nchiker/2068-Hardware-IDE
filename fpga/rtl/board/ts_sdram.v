@@ -26,6 +26,7 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   initial begin cs_n = 1'b1; ras_n = 1'b1; cas_n = 1'b1; we_n = 1'b1; end          // no command before the first clock (a zero here would read as a mode-register load)
   reg [31:0] dq_r;                                   // the pin's input register: no enable, no reset
   always @(posedge clk) dq_r <= dq_i;
+  always @(posedge clk) rdata <= dq_r;               // F-233: no enable: the word counts only in the clock of rvalid or rb_v, which name it (jc == 9, and the 3 clocks after it in a burst); the enable's 32 loads stand far apart
   // the job
   reg [3:0] jc = 4'd0; reg [1:0] k_l, b_l, lane_l; reg [10:0] row_l; reg [7:0] col_l, wb_l; reg [31:0] ww_l; reg [3:0] wm_l; reg bl_l = 1'b0;
   // R1 (F-180): what the job counter and the start-up state decode to, held in registers loaded with them, so no decode stands in front of the pins or the go. On every clock:
@@ -41,7 +42,7 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
   localparam [11:0] OVER = 12'd512;
   assign ref_due_nx = ready && (due || (rcnt >= REFI - 1));       // ready: not the start-up's count, which is cleared on the edge that sets ready
   initial begin ref_over = 1'b0; at6 = 1'b0; bword = 2'd0; rb_v = 1'b0; rb_k = 2'd0; end
-  wire wr_now = !rst && rw_r && k_l[0];               // kinds 1 and 3
+  wire wr_now = rw_r && k_l[0];                       // kinds 1 and 3. No reset here (F-233): rw_r is 0 from the first clock of a reset on, and with no command at the pins the chip takes and drives nothing
   // W2: the write data is chosen into wd_r first (from clock 1 of the job on: the job's registers stand), so dq_o, in the I/O cell, loads straight from a register. k_l -> a LUT -> dq_o was the release build's
   // worst path (0.241 ns). The pins see the same data at the clock of a write.
   // The byte enables of a write go the same way (wm_r), so dqm loads from a register too. In a burst both come from sd_wq, sd_wm, a clock after bword names the word.
@@ -99,8 +100,8 @@ module ts_sdram #(parameter INIT_WAIT=22500, REFI=640)(
         end
         if (rw_r && k_l != 2'd2) begin cas_n <= 1'b0; we_n <= (k_l == 2'd1 || k_l == 2'd3) ? 1'b0 : 1'b1; end   // READ or WRITE (with auto-precharge, but not words 0 to 2 of a burst)
         // words 1 to 3 of a burst follow by rb_k, not by jc: the last one comes when jc is already 0, or a new job's go
-        if (jc == 4'd9 && k_l == 2'd0) begin rdata <= dq_r; rvalid <= !bl_l; rb_v <= bl_l; rb_k <= 2'd0; end
-        else if (rb_v && rb_k != 2'd3) begin rdata <= dq_r; rb_k <= rb_k + 2'd1; end
+        if (jc == 4'd9 && k_l == 2'd0) begin rvalid <= !bl_l; rb_v <= bl_l; rb_k <= 2'd0; end
+        else if (rb_v && rb_k != 2'd3) rb_k <= rb_k + 2'd1;
         else rb_v <= 1'b0;
       end
       if (gap_clr) gap_max <= 16'd0;
