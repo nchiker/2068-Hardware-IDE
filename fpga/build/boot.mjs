@@ -23,11 +23,27 @@ export function fontBytes() {
   return Uint8Array.from(out);
 }
 
+// The date on the menu: that of the commit HEAD is (so a build can be repeated), not the clock's.
+export function buildDate() {
+  try {
+    const d = execFileSync('git', ['log', '-1', '--format=%cs'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  } catch { /* not a git tree */ }
+  return '----------';
+}
+
+// The boot program's own form of the font: 5 bytes a glyph, one a column (left first), pixel line 1 in bit 7 (shared/text.inc, FONT5).
+export function fontColumns() {
+  const f = fontBytes(), out = [];
+  for (let g = 0; g < 64; g++) for (let x = 6; x >= 2; x--) out.push([1, 2, 3, 4, 5, 6, 7].reduce((n, l) => n | (((f[g * 8 + l] >> x) & 1) << (8 - l)), 0));
+  return Uint8Array.from(out);
+}
+
 export function buildBoot() {
   mkdirSync(BOOT_OUT, { recursive: true });
-  const f = fontBytes();
-  let inc = 'FONT:\n';
-  for (let i = 0; i < f.length; i += 8) inc += '        db ' + Array.from(f.subarray(i, i + 8)).map((b) => '$' + b.toString(16).padStart(2, '0')).join(',') + '\n';
+  const f = fontColumns();
+  let inc = 'S_DATE:   dz "' + buildDate() + '"\nFONT:\n';
+  for (let i = 0; i < f.length; i += 5) inc += '        db ' + Array.from(f.subarray(i, i + 5)).map((b) => '$' + b.toString(16).padStart(2, '0')).join(',') + '\n';
   writeFileSync(BOOT_OUT + 'font.inc', inc);
   execFileSync('sjasmplus', ['--nologo', '--msg=war', '--raw=' + BOOT_OUT + 'boot.raw', '--lst=' + BOOT_OUT + 'boot.lst', '--sym=' + BOOT_OUT + 'boot.sym', '-I' + BOOT_OUT, ROOT + 'fpga/boot/boot.asm'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   const raw = readFileSync(BOOT_OUT + 'boot.raw');

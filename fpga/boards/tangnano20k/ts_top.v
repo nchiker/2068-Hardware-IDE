@@ -143,7 +143,7 @@ module ts_top(input clk27, input clk_ms,
     .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
   // ---- network E3 (fpga/NET_WIRE.md): the registers $D0-$DF and the serial line to the helper board; it shares the storage program, its visits and the store's block RAM
-  ts_net u_net(.clk(clk_mach), .rst(mrst), .forget(mem_forget), .on(gw_on), .loaded(st_stor), .vis(vis), .reg_sel(gw_sel_o),
+  ts_net u_net(.clk(clk_mach), .rst(mrst), .forget(mem_forget), .on(gw_on), .loaded(st_stor), .vis(vis), .boot(boot_open), .reg_sel(gw_sel_o),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .sel(nt_sel), .q(nt_q),
     .fetch_go(fetch_go), .a(a_o), .home0(!f4_o[0] && st0), .read_take(read_take), .di_take(di_take),
     .bsel(nt_bsel), .b_ra(nt_bra), .b_q(st_bq), .b_we(nt_bwe), .b_wa(nt_bwa), .b_wd(nt_bwd), .b_busy(st_bbusy || st_bwe), .trap(nt_trap), .rx(net_rx), .tx(net_tx));

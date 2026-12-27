@@ -6,6 +6,7 @@
 "use strict";
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { createZ80 } from '../../../core/z80.js';
+import { createDecoder, answer, OP, WIRE_VERSION } from '../store/net-wire.mjs';
 
 const FRAME_T = 58688;
 const ROM_SIZE = 8192;
@@ -110,6 +111,7 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 //       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
 //       kept (the name ts_romctl keeps of the loaded tape or cartridge; R.kept at the end),
 //       cartOn, cartWr (the flags of a cartridge already in memory: $C7 bit 2; R.cartOn, R.cartWr are what they are at the end, its bytes are in R.bank2 from page 236, F-223),
+//       net (ts_net's boot ports $E3 and $E5: undefined, a machine without them; 'silent', nothing wired; { on: 0 | 1, wait: T-states before the answer (0) }, a helper that answers HELLO; R.netAsked counts its questions),
 //       rom ('bram', the default: fit2 has bit 7, the block RAM ROM is there; 'card': the card build, no block ROM)
 export function runBoot(o) {
   const rom = readFileSync(o.boot ?? 'out/fpga/boot/boot.bin'); const romSize = o.bootSize ?? ROM_SIZE;
@@ -117,6 +119,9 @@ export function runBoot(o) {
   const R = { ok: true, fail: [], ports: [], cf: 0, tape: new Uint8Array(1 << 20), tapeLen: o.tapeIn ?? 0, tapeWrites: 0, cartOn: o.cartOn ?? 0, cartWr: o.cartWr ?? 0, kept: o.kept ?? ' '.repeat(8), counter: { len: 0, sum: 0 }, bank2: new Uint8Array(1 << 21), wa: 0, map: 0, stor: false, banks: 0, name: '', handover: null, T: 0, frames: 0, menuFrame0: null, menuT0: null, mem, card, maxBusyGap: 0 };
   const fit2 = (o.fit2 ?? 0) | (o.rom === 'card' ? 0 : 0x80); let f4 = 0, ff = 0, T = 0, busyUntil = 0, fast = false, rx = 0xFF, csSel = false, lastC3 = 0, nextInt = FRAME_T, frameN = 0, wa = 0, name = [], done = false, planted = false;
   const down = new Set();
+  // ---- the helper board on ts_net's two boot ports
+  const NET = o.net ? { fifo: [], at: 0, decode: createDecoder() } : null;
+  R.netAsked = 0; R.netBytes = 0;
   // ---- ts_send: the PC's bytes arrive at their times; the board's bytes leave at the line's speed
   const SER = o.serial ? { rx: [], fifo: [], tx: [], pend: false, lost: false, div: 245, pcDiv: 245, txBusy: 0, crc: 0xFFFFFFFF, ci: 0, lineFree: 0, latency: 3528, got: 0, noFast: !!o.serial.noFast, corrupt: o.serial.corrupt ?? null, dropTx: o.serial.dropTx ?? null, sent: 0, replies: 0, keys: new Set() } : null;
   const byteT = (div) => (10 * div) / 8;                                // T-states at 3.528 MHz: the line's clock is 28.224 MHz
@@ -152,6 +157,8 @@ export function runBoot(o) {
         if (lo === 0xD5) { const v = (~SER.crc >>> (8 * SER.ci)) & 255; SER.ci = (SER.ci + 1) & 3; return v; }
         if (lo === 0xC1) { if (T < busyUntil) T = busyUntil; const v = rx; if (spiCtl & 8) { rx = card.exchange(0xFF); busyUntil = T + (fast ? 4 : 72); } return v; }
       }
+      if (NET && lo === 0xE5) return NET.fifo.length && T >= NET.at ? 1 : 0;
+      if (NET && lo === 0xE3) return T >= NET.at ? NET.fifo.shift() ?? 0 : 0;
       switch (lo) {
         case 0xC1: return rx;
         case 0xC3: return (T < busyUntil ? 0x80 : 0) | (fast ? 2 : 0) | (csSel ? 1 : 0);
@@ -173,6 +180,13 @@ export function runBoot(o) {
         if (lo === 0xD7) { crcStep(b); return; }
         if (lo === 0xC3) { if (T < busyUntil) T = busyUntil; spiCtl = b; if (b & 0x10) spiCrc = 0; }
         if (lo === 0xC1) { if (T < busyUntil) T = busyUntil; if (spiCtl & 0x20) { b = (spiCrc >> 8) ^ (spiCtl & 0x40 ? 0xFF : 0); spiCrc = (spiCrc << 8) & 0xFFFF; } else spiCrc = crc16b(spiCrc, b); }
+      }
+      if (NET && lo === 0xE5) { NET.fifo.length = 0; return; }
+      if (NET && lo === 0xE3) {
+        R.netBytes++;
+        const q = NET.decode(b, T / 3528);
+        if (q) { R.netAsked++; if (o.net !== 'silent' && q.op === OP.hello) { NET.fifo.push(...answer(q.seq, q.op, 0, 0, [WIRE_VERSION, o.net.on, 1])); NET.at = T + (o.net.wait ?? 0); } }
+        return;
       }
       switch (lo) {
         case 0xC1: if (T < busyUntil) fail('write to $C1 while BUSY'); rx = card.exchange(b); busyUntil = T + (fast ? 4 : 72); break;

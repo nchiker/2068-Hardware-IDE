@@ -76,6 +76,7 @@ int main(int argc, char **argv) {
     else if (c == "rst") { top->rst = 1; ticks(4); top->rst = 0; ticks(16); }
     else if (c == "forget") { top->forget = 1; ticks(1); top->forget = 0; ticks(16); }
     else if (c == "conf") { top->on = a; top->loaded = b; ticks(8); }
+    else if (c == "boot") { top->boot = a; ticks(8); }
     else if (c == "idle") ticks(a);
     else if (c == "rx") toRtl.push_back(a);
     else if (c == "div") rxDiv = a;

@@ -17,6 +17,50 @@ PUTCH:  push hl
 .q:     ld a,'?'-$20
 .g:     ld l,a
         ld h,0
+        IFDEF FONT5             ; 5 bytes a glyph, one a column, pixel line 1 in bit 7 (lines 1-7; line 0 is blank): the rows are put together in the other registers
+        ld c,l
+        ld b,h
+        add hl,hl
+        add hl,hl
+        add hl,bc
+        ld bc,FONT
+        add hl,bc
+        push hl
+        exx
+        pop hl
+        ld b,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld h,(hl)
+        exx
+        xor a
+        ld (de),a
+        inc d
+        ld b,7
+.l:     exx
+        xor a
+        sla b
+        rla
+        sla c
+        rla
+        sla d
+        rla
+        sla e
+        rla
+        sla h
+        rla
+        exx
+        add a,a
+        add a,a
+        ld (de),a
+        inc d
+        djnz .l
+        ELSE
         add hl,hl
         add hl,hl
         add hl,hl
@@ -28,6 +72,7 @@ PUTCH:  push hl
         inc hl
         inc d
         djnz .l
+        ENDIF
         pop de
         inc e
         pop bc

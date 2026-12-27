@@ -474,7 +474,7 @@ if (part === 'boot') {
   const { missingTools, makeCard, CARD_DIR, fragmentRuns } = await import('../fpga/sim/boot/cards.mjs');
   const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
   if (!have('sjasmplus') && spawnSync('sjasmplus', ['--version']).status !== 0) { console.log('NOT RUN: sjasmplus not found'); process.exit(77); }
-  const { buildBoot } = await import('../fpga/build/boot.mjs');
+  const { buildBoot, buildDate } = await import('../fpga/build/boot.mjs');
   const { runBoot, makeCard: mkSd, FRAME } = await import('../fpga/sim/boot/boot-bench.mjs');
   const { screenText, rowText, rowAttr } = await import('../fpga/sim/boot/menu-text.mjs');
   let img;
@@ -502,7 +502,8 @@ if (part === 'boot') {
   const BLANK = Array(24).fill(''), IN = (x) => x === '' ? '' : '  ' + x;
   const stepOf = (sets) => (sets <= 5 ? 2 : 1), rowOf = (i, sets) => 3 + i * stepOf(sets), pressRow = (sets) => rowOf(sets, sets) + stepOf(sets) + 1, msgRow = (sets) => pressRow(sets) + stepOf(sets) + 1;       // six rows or fewer: a blank line between the sets
   const screenOf = (names, hl, refused, msg = '', msgAttr = 0x38) => { const t = BLANK.slice(), a = Array(24).fill(0x38), n = names.length;
-    t[1] = IN('TS2068'); a[1] = 0x39; ['CLASSIC', ...names].forEach((x, i) => { t[rowOf(i, n)] = IN((i) + '  ' + x); }); for (const i of refused) a[rowOf(i, n)] = 0x3A; a[rowOf(hl, n)] = 0x28;
+    t[0] = ' '.repeat(23) + '######'; t[1] = IN('TS2068') + ' '.repeat(14) + '######'; a[0] = a[1] = -1;      // the colour bars (their attributes: tests/fpga-menu.mjs)
+    t[22] = IN('HOLD S1 2 SECONDS FOR MENU'); t[23] = IN((msg === 'NO CARD' ? msg : 'CARD OK').padEnd(10) + 'NET OFF'.padEnd(9) + buildDate()); ['CLASSIC', ...names].forEach((x, i) => { t[rowOf(i, n)] = IN((i) + '  ' + x); }); for (const i of refused) a[rowOf(i, n)] = 0x3A; a[rowOf(hl, n)] = 0x28;
     t[pressRow(n)] = IN('PRESS A NUMBER'); t[msgRow(n)] = IN(msg); a[msgRow(n)] = msg === '' ? 0x38 : msgAttr; return { t, a }; };
   const C2NAMES = ['BADHOME', 'CLASSICX', 'EMPTY SET', 'LEAP V2 (MIT)', 'LNXTEST'];
   const WHY = { 1: 'HOME.ROM IS THE WRONG SIZE', 2: 'THIS MACHINE LACKS COMMANDS', 3: 'NO ROM FILES IN ITS FOLDER' };
@@ -601,13 +602,15 @@ if (part === 'boot') {
   { const bootSec = () => { const b = readFileSync(C['C2']); const o = 2048 * 512; const rsv = b.readUInt16LE(o + 14), nf = b[o + 16], fsz = b.readUInt32LE(o + 36), spc = b[o + 13]; const first = Number(/<(\d+)-/.exec(readFileSync(CARD_DIR + 'C2.chain.txt', 'utf8'))[1]); return 2048 + rsv + nf * fsz + (first - 2) * spc; };
     const es = bootSec(); const { r, out } = snaps([60], { card: card2({ errSector: es }), keys: [[10, 14, ['5']], [70, 74, ['ENTER']]], maxFrames: 140, maxT: 90e6 });
     if (r.handover) fail('8: hand-over after a read error'); if (out[60] && rowText(out[60].mem, msgRow(5)) !== '  CARD READ ERROR. PRESS A KEY') fail('8: the message line "' + (out[60] ? rowText(out[60].mem, msgRow(5)) : '') + '"');
-    const last = screenText(r.mem); if (last[msgRow(5)] !== '' || last[1] !== '  TS2068') fail('8: the menu did not come back after a key'); console.log('8: a read error on the first BANKS sector (' + es + ') shows the message and the menu comes back'); }
+    const last = screenText(r.mem); if (last[msgRow(5)] !== '' || !last[1].startsWith('  TS2068 ')) fail('8: the menu did not come back after a key'); console.log('8: a read error on the first BANKS sector (' + es + ') shows the message and the menu comes back'); }
 
   // 9. speed, and 10. planted faults
   { // the arithmetic of fpga/figures/f7-rom-sets.md (written from the listing's instruction timings; the first image's measurement was seen before it): about 28,700 T a 512-byte sector (spc 1: one FAT step each),
     // 344,064 T for the final clear of display RAM, about 120,000 T for the folder scans
     const SEC = 28700, CLEAR = 344064, SCAN = 120000, near = (m, w) => Math.abs(m - w) / w <= 0.10;
-    const p3 = 160 * SEC + CLEAR + SCAN, p2 = 48 * SEC + CLEAR + SCAN;
+    // The countdown's frames are counted from the menu's last drawn line, T2 from its first: DRAW is what the menu draws in between since 2026-12-26 (the two lines at the foot, the bars, the 5-byte font that made room for
+    // them), about 19 ms, measured (1,983,249 T before, 2,050,229 after).
+    const DRAW = 67000, p3 = 160 * SEC + CLEAR + SCAN, p2 = 48 * SEC + CLEAR + SCAN + DRAW;
     if (!near(globalThis.T3, p3)) fail('9: LNXTEST key to hand-over ' + globalThis.T3 + ' T, arithmetic ' + p3);
     if (!near(globalThis.T2, p2)) fail('9: LEAPV2 load ' + globalThis.T2 + ' T, arithmetic ' + p2);
     console.log('9: key to hand-over: LNXTEST (81,920 bytes) ' + globalThis.T3 + ' T-states (arithmetic ' + p3 + '), LEAPV2 (24,576 bytes) after the countdown ' + globalThis.T2 + ' (arithmetic ' + p2 + '), each within 10%'); }

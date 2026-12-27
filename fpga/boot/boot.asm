@@ -111,6 +111,10 @@ lim     equ VARS+758
 ipos    equ VARS+748
 cidx    equ VARS+749
 ldg     equ VARS+750
+neton   equ VARS+1024       ; the helper's HELLO: $FF not answered, else its switch (1 on)
+nett    equ VARS+1025       ; frames, for asking again
+nbuf    equ VARS+1026       ; 11: the last bytes from the helper
+        DEFINE FONT5        ; text.inc: 5 bytes a glyph (columns), made by fpga/build/boot.mjs
 scnt    equ VARS+751        ; 2
 wun     equ VARS+753
 wq      equ VARS+754
@@ -147,6 +151,8 @@ START:  di
         in a,($C9)
         and $80
         ld (builtin),a
+        ld a,$FF
+        ld (neton),a
         ei
 SCAN:   ld a,1
         ld (mnt),a
@@ -1237,16 +1243,8 @@ TAPELINE:
         ld a,(tlong)
         or a
         jr z,.n
-        dec a
-        add a,a
-        ld l,a
-        ld h,0
-        ld de,MSGS
-        add hl,de
-        ld a,(hl)
-        inc hl
-        ld h,(hl)
-        ld l,a
+        ld hl,MSGS
+        call PICK
         ld a,(msgrow)
         add a,2
         push af
@@ -1303,6 +1301,18 @@ TAPELINE:
         ld hl,S_CFOR
 .p:     ld a,b
         jp PUTS
+
+; A = 1 and up, HL = a table of words -> HL = word A
+PICK:   add a,a
+        ld e,a
+        ld d,0
+        add hl,de
+        dec hl
+        ld d,(hl)
+        dec hl
+        ld l,(hl)
+        ld h,d
+        ret
 
 ; wait until no key is down
 KEYUP:  call WAITF
@@ -1388,6 +1398,13 @@ LMENU:  ld sp,$8000
 .set:   ld (tpage),a
         jr .page
 
+; LOADING on row 16 of a list page, over SPACE: MORE
+LOAD16: ld a,16
+        call CLRROW
+        ld a,16
+        ld hl,S_LOADING
+        jp PUTS
+
 ; take the cartridge out: no page is there
 CEJECT: ld a,$60
         out ($C5),a
@@ -1415,11 +1432,7 @@ CLOAD:  dec a
         ld de,cent
         ld bc,8
         ldir
-        ld a,16
-        call CLRROW
-        ld a,16
-        ld hl,S_LOADING
-        call PUTS
+        call LOAD16
         ld a,1
         ld (ldg),a
         xor a
@@ -1755,11 +1768,7 @@ TLOAD:  dec a
         ld bc,0
         adc hl,bc
         ld (tmp+6),hl
-        ld a,16                 ; over SPACE: MORE
-        call CLRROW
-        ld a,16
-        ld hl,S_LOADING
-        call PUTS
+        call LOAD16
         ld a,1
         ld (ldg),a
         ld hl,tmp
@@ -1804,6 +1813,8 @@ DRAW0:  call CLS
         ld a,ROW_TITLE
         ld b,C_BLUE
         call SETATTR
+        call STRIPES
+        call STATUS
         ld a,(ncnt)             ; six rows or fewer: a blank line between the sets
         cp 6
         ld a,1
@@ -1899,30 +1910,130 @@ DRAW0:  call CLS
         ld a,(rsn)
         or a
         ret z
-        ld hl,LBUF              ; 6: a part this machine lacks (BNEEDS has built the words)
-        cp 6
-        jp z,SAYRED
-        ld hl,S_PUTCARD
-        cp 7
-        jp z,SAYRED
-        ld hl,S_NOROMS
-        cp 1
-        jp z,SAYRED
-        ld hl,S_HOMESZ
-        cp 2
-        jp z,SAYRED
-        ld hl,S_EXSZ
-        cp 3
-        jp z,SAYRED
-        ld hl,S_BANKSSZ
-        cp 4
-        jp z,SAYRED
-        ld hl,S_BIG
+        ld hl,WHYS
+        call PICK
 SAYRED: ld a,(msgrow)
         call PUTS
         ld a,(msgrow)
         ld b,C_RED
         jp SETATTR
+
+; ---------------------------------------------------------------- the two lines at the foot, the stripes, the helper
+S1_AT    equ $50C2           ; row 22, column 2
+STAT_AT  equ $50E2           ; row 23: the card (column 2), the net (column 12), the build's date (column 21, up to the margin)
+STATUS: ld de,S1_AT
+        ld hl,S_S1
+        call PRS
+        ld a,(stat)             ; 0, 5, 6: the card itself is read
+        ld hl,S_CARDOK
+        or a
+        jr z,.c
+        cp 5
+        jr nc,.c
+        ld hl,S_NOCARD
+        dec a
+        jr z,.c
+        ld hl,S_CARDBAD
+.c:     ld de,STAT_AT
+        call PRS
+        ld de,STAT_AT+19
+        ld hl,S_DATE
+        call PRS
+NETSHOW:ld de,STAT_AT+10
+        ld a,(neton)
+        dec a
+        ld hl,S_NETON
+        jp z,PRS
+        ld hl,S_NETOFF
+        jp PRS
+
+; two rows of slanted colour bars beside the title: each cell's lower right is the next colour (ink), the rest the one before (paper)
+STRIPES:ld hl,$4017             ; row 0, from column 23
+        ld bc,$5817
+        call .row
+        ld hl,$4036             ; row 1, from column 22: the edges go on
+        ld bc,$5836
+.row:   ld de,STRIPEA
+.c:     ld a,(de)
+        or a
+        ret z
+        ld (bc),a
+        inc de
+        inc c
+        push hl
+        xor a
+.l:     scf
+        rla
+        ld (hl),a
+        inc h
+        cp $FF
+        jr nz,.l
+        pop hl
+        inc l
+        jr .c
+
+; The helper board (fpga/NET_WIRE.md), by ts_net's two boot ports: $E3 the serial line, $E5 bit 0 a byte waits, bit 1 sending, the rest 0 ($FF: no such port, nothing is done).
+; Never waited for: while the menu is up HELLO is asked about once a second until answered, and what has come is looked at each frame. A HELLO frees the helper's handles; none is open here.
+NETPOLL:ld a,(neton)
+        inc a
+        jr nz,.rd
+        ld hl,nett
+        ld a,(hl)
+        inc (hl)
+        and 63
+        jr nz,.rd
+        ld hl,HELLOQ
+        ld b,8
+.w:     in a,($E5)
+        ld c,a
+        and $FC
+        ret nz
+        bit 1,c
+        jr nz,.w
+        ld a,(hl)
+        out ($E3),a
+        inc hl
+        djnz .w
+.rd:    ld b,16                 ; the most a frame: a noisy line cannot hold the menu
+.n:     in a,($E5)
+        ld c,a
+        and $FC
+        ret nz
+        rr c
+        ret nc
+        push bc
+        ld hl,nbuf+1
+        ld de,nbuf
+        ld bc,10
+        ldir
+        in a,($E3)
+        ld (de),a
+        call ANSWERQ
+        pop bc
+        djnz .n
+        ret
+; the last 11 bytes a good answer to HELLO (A5, number, 1, length 5 0, status 0, number, version 1, switch, links, check): neton = the switch
+ANSWERQ:ld a,(nbuf)
+        cp $A5
+        ret nz
+        ld hl,(nbuf+2)          ; HELLO, and 5 bytes of data
+        ld de,$0501
+        sbc hl,de               ; (CF is clear: the cp was equal)
+        ret nz
+        ld hl,nbuf+1
+        ld b,10
+        xor a
+.s:     add a,(hl)
+        inc hl
+        djnz .s
+        or a
+        ret nz
+        ld a,(nbuf+7)
+        dec a
+        ret nz
+        ld a,(nbuf+8)
+        ld (neton),a
+        jp NETSHOW
 
 ; poll the keys: A = digit 0-9, 10 for ENTER, $FF for none; (csh) = CAPS SHIFT down
 GETKEY: ld bc,$FEFE
@@ -1991,13 +2102,8 @@ STOPCD: ld a,(cdon)
         ld (cdon),a
         ld a,(msgrow)
         jp CLRROW
-DRAWCD: ld a,(msgrow)
-        call CLRROW
-        ld a,(msgrow)
-        ld b,C_BLUE
-        call SETATTR
-        ld a,(msgrow)
-        call ROWADDR
+DRAWCD: ld b,C_BLUE
+        call MSGCLRB
         ld a,(defidx)
         call ENTLBL
         ld c,17
@@ -2052,6 +2158,7 @@ MENU:   ld sp,$8000
 .loop:  call WAITF
         call RETRYQ
         call PCQ
+        call NETPOLL
         ld a,(cdon)
         or a
         jr z,.keys
@@ -2253,10 +2360,7 @@ CLASSIC:ld a,(builtin)
         xor a
         ld (hvmap),a
         ld (hvbanks),a
-        ld hl,S_CLASSIC
-        ld de,hvname
-        ld bc,8
-        ldir
+        call NAMECL
 HANDOVER:
         call EXCHK
         ld a,(hvmap)
@@ -2297,17 +2401,10 @@ CARDCL: ld a,(clok)
 .go:    call MSGCLR
         ld hl,S_LOADING
         call PRS
-        ld hl,S_CLASSIC
-        ld de,hvname
-        ld bc,8
-        ldir
-        ld hl,clh
+        call NAMECL
+        ld hl,clh               ; and clx, which follows it
         ld de,cur
-        ld bc,8
-        ldir
-        ld hl,clx
-        ld de,cur+8
-        ld bc,8
+        ld bc,16
         ldir
         ld a,3
         ld (pres),a
@@ -2319,6 +2416,13 @@ CARDCL: ld a,(clok)
         out ($C5),a
         call LOADSET
         jp HANDOVER
+
+; the name handed over is Classic's
+NAMECL: ld hl,S_CLASSIC
+        ld de,hvname
+        ld bc,8
+        ldir
+        ret
 
 ; the EXROM check (RS 9.3): with the EXROM from bank 2, page it into chunk 1 and compare stock's 28 bytes at 7 places; bit 2 of hvmap says it is stock's
 EXCHK:  ld a,(hvmap)
@@ -2603,10 +2707,12 @@ STREAM: ld de,cl
         ret
 
 ; the message line emptied, plain colours; DE = its first cell
-MSGCLR: ld a,(msgrow)
-        call CLRROW
+MSGCLR: ld b,C_PLAIN
+MSGCLRB:push bc                 ; B = the colours
         ld a,(msgrow)
-        ld b,C_PLAIN
+        call CLRROW
+        pop bc
+        ld a,(msgrow)
         call SETATTR
         ld a,(msgrow)
         jp ROWADDR
@@ -2674,6 +2780,9 @@ PAT_TAP:  db "TAP"
 PAT_CARTS:db "CARTS      "
 PAT_DCK:  db "DCK"
 MSGS:     dw S_TLONG, S_CBAD, S_CKIND     ; (tlong) 1-3
+WHYS:     dw S_NOROMS, S_HOMESZ, S_EXSZ, S_BANKSSZ, S_BIG, LBUF, S_PUTCARD     ; (rsn) 1-7; 6: LBUF, the words BNEEDS has built
+HELLOQ:   db $5A,0,1,2,0,1,1,$FB            ; HELLO, number 0, wire version 1, "first use" (fpga/NET_WIRE.md)
+STRIPEA:  db $3A,$16,$34,$25,$29,$0F,0      ; white, red, yellow, green, cyan, blue, white
 STHEAD:   db "TSST",1,0
 WORDS:  db "MEMORY",0
         dw $0001
@@ -2699,23 +2808,28 @@ WORDS:  db "MEMORY",0
         dw $0200
         db 0
 S_TITLE:  dz "TS2068"
+S_S1:     dz "HOLD S1 2 SECONDS FOR MENU"
+S_CARDOK: dz "CARD OK"
+S_CARDBAD:dz "CARD BAD"
+S_NETON:  dz "NET ON "
+S_NETOFF: dz "NET OFF"
 S_PRESS:  dz "PRESS A NUMBER"
 S_NEEDS:  dz "THIS MACHINE LACKS "
 S_IN:     dz " STARTS IN "
 S_LOADING:dz "LOADING "
 S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
 S_TPRESS: dz "PRESS 1-9, 0 GOES BACK"
-S_TAPES:  dz "TAPES"
 S_TMORE:  dz "SPACE: MORE"
-S_TFOR:   dz "T FOR TAPES"
+S_TFOR:   db "T FOR "
+S_TAPES:  dz "TAPES"
 S_TAPEC:  dz "TAPE "
 S_TAPEIN: dz " IN, 0 THEN LOAD"
 S_TLONG:  dz "TAPE TOO LONG"
 S_CBAD:   dz "NOT A CARTRIDGE FILE"
 S_CKIND:  dz "NOT THIS KIND YET"
-S_CARTS:  dz "CARTRIDGES"
 S_CNONE:  dz "N TAKES IT OUT"
-S_CFOR:   dz "C FOR CARTRIDGES"
+S_CFOR:   db "C FOR "
+S_CARTS:  dz "CARTRIDGES"
 S_BOTH:   dz "T: TAPES  C: CARTRIDGES"
 S_CARTC:  dz "CART "
 S_CARTIN: dz " IN, 0 STARTS IT"
