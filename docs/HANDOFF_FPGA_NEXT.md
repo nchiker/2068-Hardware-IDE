@@ -56,9 +56,6 @@ E1-E3 done. E4 and E5 need a Pico 2 W, which the owner does not have yet. Open q
 Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
 
 ## Smaller items
-- **A CPU write to video memory while a drawing command runs can be lost** (`docs/ACCURACY.md`, SC3; documented). The review
-  put the fix at a few gates: hold a video write while the engine runs, with the port's `wdef`/`wr_wait`
-  (`ts_sdram_port.v`). Its own step: release build, one scenario, one planted fault.
 - **Tell LeapNext.** Its session was closed; `docs/LEAPNEXT_CHANGES.md` rows not marked sent are waiting. None needs a code
   change there. Never edit LeapNext from here.
 - **Clean up after the merges:** remove merged worktrees under `.claude/worktrees/` and `../2068-Hardware-IDE-*`
