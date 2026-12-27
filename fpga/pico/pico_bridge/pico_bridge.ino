@@ -2,8 +2,10 @@
 // Uses the Adafruit TinyUSB library (MIT) and Adafruit NeoPixel (LGPL-3).
 // Frame and wiring: fpga/PICO_BRIDGE.md. The keyboard plugs into the board's own USB port
 // (native USB host, not PIO USB); power comes in on the 5V pin (Zero) or VBUS, pin 40 (Pico).
-// Build: arduino-cli compile -b rp2040:rp2040:BOARD:usbstack=tinyusb_host fpga/pico/pico_bridge
-//   BOARD: rpipico (Raspberry Pi Pico) or waveshare_rp2040_zero
+// The Pico also answers the network's serial line (network E3, fpga/NET_WIRE.md) with a pretend machine 2 and a pretend web page, on its second core:
+// GP8 (UART1 TX) to the Tang's pin 53, GP9 (UART1 RX) from the Tang's pin 52, 1,000,000 baud. No Wi-Fi.
+// Build: arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --library fpga/pico/net_helper fpga/pico/pico_bridge       (Pico)
+//        arduino-cli compile -b rp2040:rp2040:waveshare_rp2040_zero:usbstack=tinyusb_host fpga/pico/pico_bridge                       (Zero: keys only)
 
 #include "Adafruit_TinyUSB.h"
 #ifdef ARDUINO_RASPBERRY_PI_PICO
@@ -11,17 +13,26 @@
 #else
 #include <Adafruit_NeoPixel.h>
 #endif
+#ifdef PLAIN_LED
+#include <pretend.hpp> // fpga/pico/net_helper, given to arduino-cli with --library
+#endif
 
 #ifndef FRAME_TX_PIN
 #define FRAME_TX_PIN 0 // UART0 TX. 0 for loose wires; 12 for the carrier board's SPI trace
 #endif
 
-static const uint8_t DEBUG_TX_PIN = 4; // UART1: plain text messages, 115200
-static const uint8_t DEBUG_RX_PIN = 5;
+static const uint8_t DEBUG_TX_PIN = 4; // plain text messages, 115200 (a PIO serial port: UART1 is the network's)
 static const uint32_t BAUD = 115200;
 static const uint8_t KEYS = 6;
 static const uint8_t BOOT_REPORT_LEN = 8;
 static const uint8_t ROLLOVER_ERROR = 0x01;
+
+static SerialPIO debugOut(DEBUG_TX_PIN, NOPIN);
+#ifdef PLAIN_LED
+static const uint8_t NET_TX_PIN = 8; // UART1 TX, to the Tang's pin 53
+static const uint8_t NET_RX_PIN = 9; // UART1 RX, from the Tang's pin 52
+static const uint32_t NET_BAUD = 1000000;
+#endif
 
 Adafruit_USBH_Host USBHost;
 
@@ -81,7 +92,7 @@ static void report(uint8_t modifier, const uint8_t *keys) {
   sentModifier = modifier;
   memcpy(sentKeys, keys, KEYS);
   sendFrame(modifier, keys);
-  Serial2.printf("keys %02x: %02x %02x %02x %02x %02x %02x\r\n", modifier,
+  debugOut.printf("keys %02x: %02x %02x %02x %02x %02x %02x\r\n", modifier,
                  keys[0], keys[1], keys[2], keys[3], keys[4], keys[5]);
   showState();
 }
@@ -96,10 +107,8 @@ void setup() {
   showState();
   Serial1.setTX(FRAME_TX_PIN);
   Serial1.begin(BAUD);
-  Serial2.setTX(DEBUG_TX_PIN);
-  Serial2.setRX(DEBUG_RX_PIN);
-  Serial2.begin(BAUD);
-  Serial2.println("pico_bridge");
+  debugOut.begin(BAUD);
+  debugOut.println("pico_bridge");
   sendFrame(0, sentKeys); // the FPGA may hold keys from before a restart
   USBHost.begin(0);
 }
@@ -113,13 +122,33 @@ void loop() {
     needReceive = !tuh_hid_receive_report(keyboardAddress, keyboardInstance);
 }
 
+#ifdef PLAIN_LED
+// ---- the network's serial line: the second core, so that keys never wait for it
+static void toMachine(const nethelper::Bytes &frame) { Serial2.write(frame.data(), frame.size()); }
+static nethelper::Pretend *net;
+
+void setup1() {
+  Serial2.setTX(NET_TX_PIN);
+  Serial2.setRX(NET_RX_PIN);
+  Serial2.setFIFOSize(512); // a question is at most 266 bytes
+  Serial2.begin(NET_BAUD);
+  gpio_pull_up(NET_RX_PIN); // nothing wired: the line is quiet
+  net = new nethelper::Pretend(toMachine);
+}
+
+void loop1() {
+  while (Serial2.available()) net->byte(Serial2.read(), millis());
+  net->tick(millis());
+}
+#endif
+
 void tuh_hid_mount_cb(uint8_t address, uint8_t instance, uint8_t const *, uint16_t) {
   if (keyboardAddress || tuh_hid_interface_protocol(address, instance) != HID_ITF_PROTOCOL_KEYBOARD)
     return; // one keyboard; mice and game pads are not handled yet
   keyboardAddress = address;
   keyboardInstance = instance;
   needReceive = true;
-  Serial2.printf("keyboard at address %u\r\n", address);
+  debugOut.printf("keyboard at address %u\r\n", address);
   showState();
 }
 
@@ -128,7 +157,7 @@ void tuh_hid_umount_cb(uint8_t address, uint8_t instance) {
   releaseAll();
   keyboardAddress = 0;
   needReceive = false;
-  Serial2.println("keyboard removed");
+  debugOut.println("keyboard removed");
   showState();
 }
 

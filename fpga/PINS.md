@@ -19,11 +19,15 @@ Checked 2026-12-22 against `pins.mjs`, NextNano's pin file and the carrier's sch
 | in the chip | | SDRAM: no pins of its own to wire |
 
 ## 2. The two pin headers, from the HDMI end to the USB end
+**Pins 52 and 53 are also the HDMI connector's DDC (EDID) lines** (EDID_DAT and EDID_CLK), with 2.2k pull-ups and a level shifter to the connector (Opus review,
+2026-12-26, from the board's schematic; not measured here). So whatever is on the HDMI cable can see the network line's traffic on them and can pull them low. Our
+build does not read EDID. Not tried with the two wires on.
+
 ### Side with the 5V pin
 | # | Pin | Our build today | NextNano | Carrier board | Carrier build |
 |---|---|---|---|---|---|
-| 1 | 52 | free | helper board (matrix version: Reset) | header H4 | free |
-| 2 | 53 | free | helper board (matrix version: NMI) | header H4 | free |
+| 1 | 52 | **out: network line to the Pico (GP9)** | helper board (matrix version: Reset) | header H4 | not used |
+| 2 | 53 | **in: network line from the Pico (GP8)** | helper board (matrix version: NMI) | header H4 | not used |
 | 3 | 71 | **in: USB keyboard from the Pico** | helper board | header H4 | free (the keyboard moves to 42) |
 | 4 | 72 | free | helper board | header H4 | free |
 | 5 | 3V3 | | | not connected | |

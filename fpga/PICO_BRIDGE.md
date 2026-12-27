@@ -100,12 +100,13 @@ He needs no ROM from us. To run his own image in our machine: today `node fpga/b
 
 ## Our firmware (Raspberry Pi Pico or RP2040-Zero)
 `fpga/pico/pico_bridge/pico_bridge.ino` sends the frames above. The keyboard plugs into the board's own USB port through an
-adapter (native USB host); 5 V comes in on VBUS, pin 40 (Pico) or the 5V pin (Zero). Debug text is on GP4, 115200.
+adapter (native USB host); 5 V comes in on VBUS, pin 40 (Pico) or the 5V pin (Zero). Debug text is on GP4, 115200. On the Pico (not the Zero) it also plays the network's helper board with pretend
+answers, over GP8 and GP9 (see "The network check" below).
 LED on the Pico (one green LED): slow blink = waiting for a keyboard, on = keyboard ready, off while a key is down. LED on
 the Zero: green waiting, blue keyboard ready, white key down. Frame pin: GP0, or `FRAME_TX_PIN=12` for the friend's carrier board (that board's wiring is not
 confirmed, U). Built with arduino-cli and the arduino-pico core 6.5.0, Adafruit TinyUSB 3.8.3:
 
-    arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host fpga/pico/pico_bridge                 (Pico)
+    arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --library fpga/pico/net_helper fpga/pico/pico_bridge   (Pico)
     arduino-cli compile -b rp2040:rp2040:waveshare_rp2040_zero:usbstack=tinyusb_host fpga/pico/pico_bridge   (Zero)
 
 ### Bench test with the Raspberry Pi Pico (the owner's two breadboards, 2026-12-22)
@@ -114,9 +115,9 @@ the owner's photo and can be one off.
 
 | Wire | Pico | Tang Nano 20K (Sipeed's pin diagram, right side) |
 |---|---|---|
-| 5 V | pin 40 VBUS: right side, 1st from the USB end (row 4) | 5V: 1st from the USB end (row 3) |
-| GND | pin 38 GND: right side, 3rd from the USB end (row 6) | GND: 2nd from the USB end (row 4) |
-| keys | pin 1 GP0: left side, 1st from the USB end (row 4) | pin 71: 3rd from the HDMI end (row 20) |
+| 5 V | pin 40 VBUS: right side, 1st from the USB end (row 3) | 5V: 1st from the USB end (row 3) |
+| GND | pin 38 GND: right side, 3rd from the USB end (row 5) | GND: 2nd from the USB end (row 4) |
+| keys | pin 1 GP0: left side, 1st from the USB end (row 3) | pin 71: 3rd from the HDMI end (row 20) |
 
 Sipeed's picture of the V3920 underside prints other numbers beside some pins (74 where the diagram has 71): count, do not go by the print.
 1. Pico alone, no wires: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2`
@@ -138,6 +139,46 @@ To rebuild: the tools are in `~/.local/share/pico-tools/` (set `ARDUINO_DIRECTOR
 `ARDUINO_DIRECTORIES_USER` to `user`; `bin/arduino-cli`). Last builds: `out/pico/rpipico/pico_bridge.ino.uf2`
 (Pico) and `out/pico/zero/pico_bridge.ino.uf2` (Zero). To copy one on: hold BOOTSEL (Zero: BOOT) while plugging the board
 in, then copy the file to the `RPI-RP2` drive.
+
+### The network check (step E3; passed on the board 2026-12-26, all five lines, the monitor connected)
+The present Pico stays the keyboard and also answers as the network's helper board. **Pretend: no Wi-Fi, nothing leaves the board.** It has a "machine 2"
+that answers each line with `2 got: ` and the line, and one pretend web page.
+
+**Two more wires**, both boards unplugged. The Tang's row is the side with the 5V pin, counted from the HDMI end (the key wire is the 3rd there, so these are the two
+before it). The Pico's pins are on the same side as GP0: pin 1 is at the USB end, count 11 and 12 from there.
+
+| Wire | Pico | Tang Nano 20K |
+|---|---|---|
+| machine to Pico | GP9 (pin 12) | pin **52**: 1st from the HDMI end |
+| Pico to machine | GP8 (pin 11) | pin **53**: 2nd from the HDMI end |
+
+On the breadboards, rows numbered as in the bench table above: Pico row **13** is GP8 and row **14** is GP9; Tang row **22** is pin 52 and row **21** is pin 53.
+So: Pico row 14 to Tang row 22, Pico row 13 to Tang row 21. (52 and 53 are also the HDMI cable's DDC lines, `PINS.md`.)
+
+GND, 5 V and the key wire stay as they are. 3.3 V only: never 5 V on 52 or 53.
+
+1. **Build the firmware first** (tools as in "To rebuild" above): a `out/pico/rpipico/` file may be an older, keys-only one (the main folder's is of 22 December).
+
+       arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --library fpga/pico/net_helper --output-dir out/pico/rpipico fpga/pico/pico_bridge
+
+   Then, Pico with **no wires to the Tang**: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2` drive. Unplug.
+   To go back to keys only, copy `out/pico/release/pico_bridge.ino.uf2` (main folder) the same way.
+2. The new `STORAGE.BIN` on the SD card, as `ROMS/STORAGE.BIN` (`node fpga/build/store.mjs` makes `out/fpga/store/STORAGE.BIN`; copy it with a card reader, or with
+   `node tools/fpga-send.mjs out/fpga/store/STORAGE.BIN --to ROMS`, `SEND.md`). The card's `ROMS/CLASSICX` must be there.
+3. Wire, the new bitstream in the Tang, and in the ROM menu take **CLASSIC + \* COMMANDS**.
+4. Type each line and ENTER. Keys on the PC-style keyboard: **Alt** pressed once turns the cursor to E; **Ctrl** is SYMBOL SHIFT; `#`, `"` and `:` type as usual.
+   In K mode the first letter `p` gives PRINT and `i` gives INPUT.
+
+| Press | The line reads | Expected |
+|---|---|---|
+| Alt, Ctrl+4, then `4,"n:2"` | `OPEN #4,"n:2"` | `0 OK` |
+| `p#4;"HELLO"` (capitals with Shift) | `PRINT #4;"HELLO"` | `0 OK` |
+| `i#4;`, Alt, Ctrl+3, `a$:pa$` | `INPUT #4;LINE a$: PRINT a$` | `2 got: HELLO`, `0 OK` |
+| `p"KEYS STILL TYPE"` | `PRINT "KEYS STILL TYPE"` | the words, `0 OK` |
+| Alt, Ctrl+5, then `4` | `CLOSE #4` | `0 OK` |
+
+Rehearsed in the lab with these PC keys, one by one (`node tests/net-board-check.mjs`, 5 of 5; the other side there is the lab's link, answering the same way).
+If something else shows: `J` or "off" at the first line means the Pico was not heard (the two wires, the firmware, the new `STORAGE.BIN`).
 
 ### The friend's carrier board (read from his schematic of 2026-12-21; no board seen or tried yet)
 Five assembled boards were ordered on 2026-12-22; the owner gets one. **Our present builds must not run on it**: they drive pins its other parts drive (pin 56 is our sound clock and the Wi-Fi module's output). It has its own build. **Not tried: no carrier board seen yet.**
