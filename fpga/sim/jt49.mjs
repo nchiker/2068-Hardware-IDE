@@ -34,6 +34,8 @@ export function jt49Files({ patched = true } = {}) {
   }
   writeFileSync(tmp + '.hash', want);
   mkdirSync(ROOT + 'out/fpga', { recursive: true });
+  // renamed into place first: only a folder that is there and out of date is removed, never one another process has just made and is reading
+  try { renameSync(tmp, dir); return done; } catch { if (current()) { rmSync(tmp, { recursive: true, force: true }); return done; } }
   rmSync(dir, { recursive: true, force: true });
   try { renameSync(tmp, dir); } catch { rmSync(tmp, { recursive: true, force: true }); if (!current()) throw new Error('could not make ' + dir); }   // another process was first
   return done;

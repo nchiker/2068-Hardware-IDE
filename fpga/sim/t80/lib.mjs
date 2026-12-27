@@ -1,6 +1,7 @@
 // Builds the T80 bench (F2): copy the vendored VHDL to out/, apply the bench-only patch there, convert it to one Verilog file
 // with Yosys and the GHDL plugin (decision F-1), build it with Verilator together with t80_bench.cpp. Everything lands in out/fpga/t80/;
-// each step is skipped when its inputs have not changed (a hash of the files and of tools.lock).
+// each step is skipped when its inputs have not changed (a hash of the files and of tools.lock). The build runs under flock .build.lock there, in an emptied obj/, and the stamps are written last: two tests that start
+// together in a fresh worktree once built into one obj/ at the same time and left a mixed precompiled header, on which g++ crashed ("internal compiler error"), in the next run too.
 "use strict";
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
@@ -32,31 +33,40 @@ const stamp = (name, hash) => { try { return readFileSync(OUT + name, 'utf8') ==
 
 export const toolsOk = () => ['verilator', 'yosys', 'ghdl'].every(have);
 
-// Returns { verilog, built } or throws with the tool's own words.
+const verilog = OUT + 't80s.v', TOOLS_LOCK = ROOT + 'fpga/tools.lock';
+const vhdlHash = () => hashOf([...VHDL.map((f) => VENDOR + f + '.vhd'), ...PATCHES, TOOLS_LOCK]);
+const benchHash = () => hashOf([verilog, SIM + 't80_bench.cpp', TOOLS_LOCK]);
+const verilogOk = () => stamp('t80s.v.hash', vhdlHash()) && existsSync(verilog);
+const benchOk = () => stamp('bench.hash', benchHash()) && existsSync(BENCH);
+
+// Returns { verilog, built } or throws with the tool's own words. Several callers at once take turns: the second finds the stamps and does nothing.
 export async function buildBench({ log = () => {} } = {}) {
+  mkdirSync(OUT, { recursive: true });
+  if (verilogOk() && benchOk()) return { verilog, built: false };
+  const r = await run('flock', ['-w', '7200', OUT + '.build.lock', process.execPath, fileURLToPath(import.meta.url), '--locked']);
+  if (r.code !== 0) throw new Error('the T80 bench build failed:\n' + r.out.split('\n').slice(-30).join('\n'));
+  const said = r.out.split('\n').filter(Boolean); said.forEach((l) => log(l));
+  return { verilog, built: said.includes('built the bench') };
+}
+async function buildLocked() {
   mkdirSync(OUT + 'vhdl', { recursive: true });
-  const lock = ROOT + 'fpga/tools.lock';
-  const vhdlIn = [...VHDL.map((f) => VENDOR + f + '.vhd'), ...PATCHES, lock];
-  const vh = hashOf(vhdlIn);
-  const verilog = OUT + 't80s.v';
-  if (!stamp('t80s.v.hash', vh) || !existsSync(verilog)) {
+  if (!verilogOk()) {
+    rmSync(OUT + 't80s.v.hash', { force: true });
     for (const f of VHDL) copyFileSync(VENDOR + f + '.vhd', OUT + 'vhdl/' + f + '.vhd');
     let r = { code: 0, out: '' };
     for (const p of PATCHES) { r = await run('patch', ['-p1', '-s', '-i', p], { cwd: OUT + 'vhdl' }); if (r.code !== 0) throw new Error('the patch ' + p + ' does not apply:\n' + r.out); }
     writeFileSync(OUT + 'c.ys', 'ghdl --std=08 -fsynopsys ' + VHDL.map((f) => OUT + 'vhdl/' + f + '.vhd').join(' ') + ' -e T80s\nhierarchy -top T80s\nflatten\nproc\nopt\nmemory_collect\nopt_clean\nwrite_verilog -noattr ' + verilog + '\n');
     r = await run(tool('yosys'), ['-m', 'ghdl', '-q', '-s', OUT + 'c.ys']);
     if (r.code !== 0 || !existsSync(verilog)) throw new Error('GHDL conversion failed:\n' + r.out.split('\n').slice(-20).join('\n'));
-    writeFileSync(OUT + 't80s.v.hash', vh); log('converted the VHDL to Verilog');
+    writeFileSync(OUT + 't80s.v.hash', vhdlHash()); console.log('converted the VHDL to Verilog');
   }
-  const bh = hashOf([verilog, SIM + 't80_bench.cpp', lock]);
-  let built = false;
-  if (!stamp('bench.hash', bh) || !existsSync(BENCH)) {
+  if (!benchOk()) {
+    rmSync(OUT + 'bench.hash', { force: true }); rmSync(OUT + 'obj', { recursive: true, force: true });      // nothing of a build that was cut off is used again
     const r = await run(tool('verilator'), ['--cc', '--exe', '--build', '-j', '4', '-Mdir', OUT + 'obj', '--top-module', 'T80s', '-Wno-fatal', '-Wno-lint', '-Wno-style', '-O3',
       '--prefix', 'VT80s', '-CFLAGS', '-O2', '-o', 'Vt80_bench', verilog, SIM + 't80_bench.cpp']);
     if (r.code !== 0) throw new Error('Verilator build failed:\n' + r.out.split('\n').slice(-25).join('\n'));
-    writeFileSync(OUT + 'bench.hash', bh); built = true; log('built the bench');
+    writeFileSync(OUT + 'bench.hash', benchHash()); console.log('built the bench');
   }
-  return { verilog, built };
 }
 
 export const KINDS = ['flags', 'flags_xy', 'regs', 'memptr', 'q', 'p', 'ei', 'iff_im', 'memory', 'port', 'length', 'bus_addr', 'bus_pins', 'bus_data'];
@@ -124,3 +134,5 @@ export async function runZex(comPath, { jobs = 6, only = null, onTest = () => {}
   results.sort((a, b) => a.index - b.index);
   return results;
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--locked') buildLocked().catch((e) => { console.error(e.message); process.exit(1); });
