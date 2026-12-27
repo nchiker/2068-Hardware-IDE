@@ -1,11 +1,12 @@
 ; sc3-check: the board check of fpga/SC3_BRIEF.md (F-234): a CPU write to video memory while the engine draws. Mode 4, 100 rounds at 1x and 100 at 8x: clear the whole window, write 16
 ; bytes into its last row at once, wait for $52, compare. Then a FILL with a write outside its area and its maps: $52 bit 7 must still be 1. The results go on the stock screen (mode 0).
 ;   "1X WRONG 00000"       bytes lost. 00000 with the fix; more than 0 on a build without it (else this program does not show the fault and must be changed)
-;   "8X WRONG 00000"       the same at 8x (the machine's speed ceiling must allow 8x: set it in the boot menu)
+;   "8X WRONG 00000 TOP 3" the same at 8x. TOP: register $09, the speed ceiling; 3 = 8x (set it in the boot menu). Below 3 this line was not run at 8x
 ;   "FILL BUSY 1 KEPT 1"   BUSY 1: the CPU was not held until the FILL's end; KEPT 1: the byte is there
 ; Build: node probes/build.mjs sc3-check.   Needs the register pair (Classic+* banks) and the SCLD 2. Written for TS2068 Hardware Lab (MIT).
 
 SPEED   equ $08
+CEIL    equ $09
 SLOT5   equ $15
 MODE    equ $41
 WBASE   equ $48
@@ -93,6 +94,12 @@ main:   push iy
         call print
         ld hl,(wrong8)
         call number5
+        ld hl,st
+        call print
+        ld a,CEIL
+        call getreg
+        add a,'0'
+        call putc
         ld hl,sf
         ld de,$4080
         call print
@@ -186,6 +193,7 @@ fbusy:  db 0
 fkept:  db 0
 s1:     db "1X WRONG ",0
 s8:     db "8X WRONG ",0
+st:     db " TOP ",0
 sf:     db "FILL BUSY ",0
 sk:     db " KEPT ",0
 sa:     db "NO SCLD 2",0

@@ -23,10 +23,8 @@ const uc = spawnSync('node', ['fpga/ucasm.mjs'], { cwd: ROOT, encoding: 'utf8' }
 const { machineCheck } = await import('../fpga/sim/scld2/machine-check.mjs');
 const S = await import('../fpga/sim/trace/scenarios-scld2.mjs');
 const { reference, run, check, benchOf } = machineCheck(RUN, part);
-// lost: the reference runs the program's lab form (scenarios-scld2.mjs r4LostProgram)
-const name = 'r4-' + part, js = reference(part === 'lost' ? name + '-lab' : name);
-// lost: the stack is left out ($FE00 up): the table pointer an LDIR leaves there differs by the lab form's extra entries
-const region = part === 'basic' ? [0x4000, 0x5B00] : part === 'lost' ? [0xF000, 0xFE00] : undefined;
+const name = 'r4-' + part, js = reference(name);
+const region = part === 'basic' ? [0x4000, 0x5B00] : undefined;
 const extra = 30;                                  // the bench may take longer than the simulator (the memory waits, a FILL)
 // speed: the card's ceiling (without it $08 stays at 1x); basic: every port is the machine's own (the typed keys)
 const speed = part === 'speed' || part === 'lost' ? ['--speed', 8] : part === 'basic' ? ['--hdl-ports', 'all'] : [];
@@ -40,7 +38,9 @@ if (part === 'lost') {
   const [n, max, n1, n4, n8] = clean.hw.vhold;
   for (const i of S.LOST_BUSY) if (!(js.ram[S.RESULTS - 0x4000 + i] & 0x80)) fail('result ' + i + ': the FILL was not running after the video write (the CPU was held, or the FILL was over)');
   if (S.LOST_BUSY.length !== 6) fail('FILL reads: ' + S.LOST_BUSY.length);
-  if (!(n1 > 0 && n4 > 0 && n8 > 0)) fail('held writes at 1x, 4x, 8x: ' + [n1, n4, n8].join(', '));
+  // at each speed: one for each of the 14 command cases and the 3 marked-cell writes; none beside a FILL
+  if (!(n1 === 17 && n4 === 17 && n8 === 17 && n === 51)) fail('held writes at 1x, 4x, 8x: ' + [n1, n4, n8].join(', ') + ' (all ' + n + '), expected 17 each');
+  if (!(max <= 200000)) fail('longest wait ' + max + ' machine clocks, over 200000');
   if (clean.hw.lateCnt !== 0) fail('late_cnt ' + clean.hw.lateCnt);
   console.log('held writes ' + n + ' (1x ' + n1 + ', 4x ' + n4 + ', 8x ' + n8 + '), longest wait ' + max + ' machine clocks (a frame is 469504)' + (max > 469504 ? ': ABOVE ONE FRAME' : ''));
 }

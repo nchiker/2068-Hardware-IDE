@@ -1362,7 +1362,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       if (link & ~was & LINK.watch) redrawView();
       if ((link ^ was) & LINK.rom) device.onRom?.((link & LINK.rom) !== 0);
     },
-    beforeWrite: (tick) => scld.runTo(tick),
+    beforeWrite(tick) { scld.runTo(tick); flush(); },          // marked cells first, so the write stays on top (F-234)
     // For the DMA: draws what the watch has marked and says when the engine will be free, without stalling (the DMA
     // then stalls once, to the end of its own copy).
     freeAt(tick) {

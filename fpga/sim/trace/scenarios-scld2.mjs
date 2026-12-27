@@ -902,9 +902,7 @@ function r4OrderProgram() {
 }
 // lost (SC3, fpga/SC3_BRIEF.md): a CPU write to video memory while the engine draws lands on top of what it draws, as in JS. Video memory is seen through slot 5 ($A000: $15 = $E0, bank $48)
 export const LOST_BUSY = [];                   // the result numbers of the $52 reads right after a video write beside a FILL (the test: bit 7 set)
-// lab: the reference's form. The lab paints a marked cell at the next frame, over a video write made in between; the board (brief: "the sweep is done first, then the write lands on top") draws it before the write.
-// So the lab's program draws the marks itself first ($47 = 0, the picture drawn on already): nothing else differs.
-function r4LostProgram(lab = false) {
+function r4LostProgram() {
   const L = list(), s = quietSteps(L);
   let results = 0; const r = L.r, peek = L.peek; L.r = (x) => { results++; r(x); }; L.peek = (a) => { results++; peek(a); };
   LOST_BUSY.length = 0;
@@ -916,7 +914,10 @@ function r4LostProgram(lab = false) {
   const hit = (mode, cmd, y) => {
     const t = at(mode, 0, y);
     L.w(VID.command, cmd);
-    L.poke(t + 3, next()); L.poke(t + 200, next()); L.ldir(0x8000 + v, t + 32, 24); L.poke(t + 4, next());
+    // the clear's last line: the LDIR first, so that it is what meets the running command
+    if (cmd === 1 && y === 191) { L.ldir(0x8000 + v, t + 32, 24); L.poke(t + 3, next()); L.poke(t + 200, next()); }
+    else { L.poke(t + 3, next()); L.poke(t + 200, next()); L.ldir(0x8000 + v, t + 32, 24); }
+    L.poke(t + 4, next());
     L.wait(); for (const k of [3, 4, 32, 55, 200]) L.peek(t + k);
   };
   const commands = (mode) => {
@@ -938,9 +939,9 @@ function r4LostProgram(lab = false) {
     L.w(0x08, setting);
     const col = 3 + 5 * k, row = 5 + k, stock = 0x4000 + ((row & 0x18) << 8) + ((row & 7) << 5) + col;
     let t = at(2, col * 8 + 2, row * 8);
-    L.poke(stock, 0xF0 ^ k); if (lab) L.w(0x47, 0); L.poke(t, next()); s.step(); L.peek(t);
+    L.poke(stock, 0xF0 ^ k); L.poke(t, next()); s.step(); L.peek(t);
     t = at(2, col * 8 + 3, row * 8 + 1);
-    L.poke(0x5800 + row * 32 + col, 0x17 + k); if (lab) L.w(0x47, 0); L.poke(t, next()); s.step(); L.peek(t);
+    L.poke(0x5800 + row * 32 + col, 0x17 + k); L.poke(t, next()); s.step(); L.peek(t);
     t = at(2, 8 * (20 + k) + 1, 23 * 8 + 7);
     L.w(0x45, 0); L.w(0x45, watchOn); L.poke(t, next()); s.step(); L.peek(t);
   });
@@ -992,7 +993,7 @@ export const SC4_PROGRAMS = {
   'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program, 'w1-mode0t': mode0tProgram,
   'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
-  'r4-watch': r4WatchProgram, 'r4-speed': r4SpeedProgram, 'r4-order': r4OrderProgram, 'r4-lost': () => r4LostProgram(), 'r4-lost-lab': () => r4LostProgram(true),
+  'r4-watch': r4WatchProgram, 'r4-speed': r4SpeedProgram, 'r4-order': r4OrderProgram, 'r4-lost': r4LostProgram,
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
