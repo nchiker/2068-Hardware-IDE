@@ -20,7 +20,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   input clk_p, input [7:0] pa_a, output [23:0] pa_q,
   // SDRAM: the engine's job (scld2_ebuf, to ts_sdram_port) and the display's request
   output ej_t, output ej_we, output ej_h, output [14:0] ej_line, input ej_tk, input er_t,
-  input clk_sd, input [2:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd,
+  input clk_sd, input [8:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata, output slot_want,
   output d_act,                                                // W1: the display's fetch is wanted or running (scld2_disp)
   // R2: the sprites' SDRAM job (scld2_spr, to ts_sdram_port): 4 words of one sprite row; sp_rt toggles when the fourth is in the sprites' buffer

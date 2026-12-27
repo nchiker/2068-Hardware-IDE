@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 #include <deque>
+// sd_wa: {the word again for byte lanes 3, 2, 1, half, word} (ts_sdram.v's copies)
+#define SDWA(h, k) ((h) * 4 + (k) + (k) * 0xA8)
 #include <algorithm>
 
 struct Access { char op; int reg; int val; int gap; int hold; char cls; int P; int tally; int kline = -1; };
@@ -142,8 +144,8 @@ int main(int argc, char** argv) {
           uint64_t lat = model == 'B' ? 12 + rnd() % 13 : 15; uint64_t at = now + lat; if (at <= dLast) at = dLast + 1; dLast = at; dq.push_back({at, w});
         } else if (useE) {
           uint32_t a = top->ej_line * 4u; int h = top->ej_h;
-          if (top->ej_we) { top->sd_wa = h * 4; top->eval(); top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval();      // the port's clock after it names the half: the enables are registered
-            for (int k = 0; k < 4; k++) { top->sd_wa = h * 4 + k; top->eval(); for (int l = 0; l < 4; l++) if ((top->sd_wm >> l) & 1) mem[(a + k) * 4 + l] = (top->sd_wq >> (8 * l)) & 255; } }
+          if (top->ej_we) { top->sd_wa = SDWA(h, 0); top->eval(); top->clk_sd = 1; top->eval(); top->clk_sd = 0; top->eval();      // the port's clock after it names the half: the enables are registered
+            for (int k = 0; k < 4; k++) { top->sd_wa = SDWA(h, k); top->eval(); for (int l = 0; l < 4; l++) if ((top->sd_wm >> l) & 1) mem[(a + k) * 4 + l] = (top->sd_wq >> (8 * l)) & 255; } }
           else { R r; r.h = h; for (int k = 0; k < 4; k++) { uint32_t x = a + k; r.w[k] = (x < 131072) ? (mem[x * 4] | (mem[x * 4 + 1] << 8) | (mem[x * 4 + 2] << 16) | ((uint32_t)mem[x * 4 + 3] << 24)) : 0; }
             uint64_t lat = model == 'B' ? 12 + rnd() % 13 : 15; r.at = now + lat; if (r.at <= eLast) r.at = eLast + 1; eLast = r.at; eq.push_back(r); }
           top->ej_tk = top->ej_t;

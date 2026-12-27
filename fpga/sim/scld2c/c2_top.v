@@ -6,7 +6,7 @@ module c2_top (
   input frame_tick, input [8:0] line_in,
   input s_valid, input [8:0] s_line, input [9:0] s_col, input [3:0] s_c,
   output ej_t, output ej_we, output ej_h, output [14:0] ej_line, input ej_tk, input er_t,                   // the engine's jobs: the bench plays ts_sdram_port
-  input [2:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd,
+  input [8:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd,
   output d_req, output [16:0] d_addr, input d_ack, input d_rvalid, input [31:0] d_rdata, output slot_want,
   output [7:0] late_lines, output [5:0] wbase, output [2:0] dbg_mode, output dbg_busy, output dbg_run, output dbg_start, output [19:0] dbg_tally,
   output reg r_valid, output reg [8:0] r_line, output reg [9:0] r_col, output reg [23:0] r_rgb

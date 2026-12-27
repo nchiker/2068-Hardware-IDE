@@ -23,14 +23,14 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   input clk_mach, input clk_sd, input rst_sd_n, input mrst,
   // Connected stage C4 (fpga/SCLD2_CONNECT_BRIEF.md 3.2, F-154): two more users of the non-CPU slot, after the refresh and the tape: the SCLD 2 display (word reads) and the engine (word reads and masked writes), in bank 1 at byte
   // $100000 + {addr, 00} (512K). Display: sc_d_req is high while a word is wanted, taken in the clock sc_d_ack is high, answered on sc_d_rvalid / sc_d_rdata in order; the words come in aligned groups of 4, each a burst (R3a). Engine (scld2_ebuf, step EB): a job is there while ej_t != ej_tk
-  // (ej_we, ej_h, ej_line = word address / 4 stand until then); it is a 4-word burst: a write reads its words and byte enables on sd_wa = {half, word} from sd_wq, sd_wm; a read's words go out on sd_rwe, sd_ra,
+  // (ej_we, ej_h, ej_line = word address / 4 stand until then); it is a 4-word burst: a write reads its words and byte enables on sd_wa[2:0] = {half, word} (lanes 1-3 have their own copies of the word above) from sd_wq, sd_wm; a read's words go out on sd_rwe, sd_ra,
   // sd_rd, and er_t toggles when the fourth is in. ext_vid: the CPU's access is to video memory (bank 1, byte {2'b10, ext_addr[18:0]}). Tie all 0: the port is as before.
   input ext_vid,
   // W1 (fpga/MEMORY_WAIT_DESIGN.md 3.1, 3.2; F-181): rd_wait: a CPU read of the SDRAM is under way and its byte is not yet where the CPU reads it; wr_wait: a CPU write waits for the one before it to go. ts_contend holds the CPU on both.
   output reg rd_wait, output wr_wait,
   input sc_d_req, input [16:0] sc_d_addr, output sc_d_ack, output reg sc_d_rvalid, output reg [31:0] sc_d_rdata,
   input ej_t, input ej_we, input ej_h, input [14:0] ej_line, output reg ej_tk, output reg er_t,
-  output [2:0] sd_wa, input [31:0] sd_wq, input [3:0] sd_wm, output sd_rwe, output [2:0] sd_ra, output [31:0] sd_rd,
+  output [8:0] sd_wa, input [31:0] sd_wq, input [3:0] sd_wm, output sd_rwe, output [2:0] sd_ra, output [31:0] sd_rd,
   // R2: the sprites' job (scld2_spr), after the tape and before the display: there while sp_t != the port's copy; 4 words from word address {sp_line, 00} of video memory, written into the sprites' buffer
   // (sp_rwe, at sp_wa = {sp_b of the job, word}, data sd_rd); sp_rt toggles with the fourth. Tie sp_t 0: the port is as before.
   input sp_t, input sp_b, input [14:0] sp_line, output reg sp_rt, output sp_rwe, output [2:0] sp_wa,
@@ -267,7 +267,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   // timing (R3b): eh, like bo, is written a clock after the engine's go (the slot's choice to its clock enable had 0.007 ns). ej_h still stands in that clock. ts_sdram takes a
   // write's first word only after clock 2 (bword 0), and a read's words come later still, so no word sees the half a clock late
   reg eh_go = 1'b0;
-  wire [1:0] bword, rb_k; wire rb_v;
+  wire [7:0] bword; wire [1:0] rb_k; wire rb_v;
   // whose words are coming back (bo, set at the go of a slot job: 0 the engine, 1 the display, 2 the sprites; rb_o follows it a clock behind, as rb_h does), and for the display the buffer
   reg [1:0] bo = 2'd0, rb_o = 2'd0; reg [1:0] dbn, rb_bn; reg [2:0] bo_go = 3'd0;
 `ifdef R3A_OWNER
@@ -278,7 +278,7 @@ module ts_sdram_port #(parameter INIT_WAIT=22500, REFI=640, TOP=2)(      // F-16
   wire rb_disp = rb_own == 2'd1, rb_spr = rb_own == 2'd2;
   assign sp_rwe = rb_v && rb_spr;
   assign sp_wa = {rb_sh, rb_k};
-  assign sd_wa = {eh, bword};
+  assign sd_wa = {bword[7:2], eh, bword[1:0]};                          // bits 2:0 = {half, word} (lane 0); then the word again for lanes 1, 2, 3
 `ifdef R3A_EWE
   assign sd_rwe = rb_v;                                                  // planted fault (bench only): the display's words go into the engine's buffer too
 `else

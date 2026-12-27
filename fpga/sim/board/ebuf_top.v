@@ -13,7 +13,7 @@ module ebuf_top (
   wire [31:0] dq_bus = (dq_o & ~dq_oen) | (mdq & dq_oen);
   wire cs_n, ras_n, cas_n, we_n; wire [10:0] a; wire [1:0] ba; wire [3:0] dqm;
   wire [23:0] fq; assign fast_b = fq[7:0];
-  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;
+  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [8:0] sd_wa; wire [2:0] sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;
   scld2_ebuf ebuf(.clk(clk_mach), .rst(mrst), .start(start), .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd));
   wire sp_rwe; wire [2:0] sp_wa; reg [31:0] spbuf [0:7];

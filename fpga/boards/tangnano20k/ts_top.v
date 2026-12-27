@@ -132,7 +132,7 @@ module ts_top(input clk27, input clk_ms,
   wire spi_wait; wire sc_req, sc_we, sc_ack, sc_wait, io_wr_start, mv_busy, mv_left, mv_vid, sc_busy, o_valid, o_stock, o_two, o_sub, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata, o_idx, sc_late, pa_a; wire sc_latch, sc_flash; wire [8:0] vline, o_line; wire [9:0] o_col;
   wire [2:0] sc_mode; wire [23:0] pa_q; wire [16:0] sc_d_addr; wire [31:0] sc_d_rdata;
   wire scr_we, sw_req, sw_take; wire [13:0] scr_a; wire [12:0] sw_addr; wire [7:0] sw_q;      // F-231: ts_mem's hook and port B to scld2_watch
-  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
+  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [8:0] sd_wa; wire [2:0] sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
   wire sp_t, sp_b, sp_rt, sp_rwe; wire [14:0] sp_line; wire [2:0] sp_wa; wire [7:0] sp_unfin;      // R2: the sprites' row jobs (scld2_spr and ts_sdram_port) and the count of sprite lines not finished
   // review 4 (W1): the DMA hold waits for the movers while the SCLD 2 is in a mode other than 0, and after a switch to mode 0 until the display's last fetch has ended and the movers are idle
   // W1: at every speed above 1x the hold also waits for what the movers have not yet issued to the port (a CPU read could be posted before a late mover's last write; an issued word goes first in the port); 1x is as before

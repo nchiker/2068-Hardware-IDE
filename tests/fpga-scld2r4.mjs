@@ -28,6 +28,8 @@ const extra = 30;                                  // the bench may take longer 
 // speed: the card's ceiling (without it $08 stays at 1x); basic: every port is the machine's own (the typed keys)
 const speed = part === 'speed' ? ['--speed', 8] : part === 'basic' ? ['--hdl-ports', 'all'] : [];
 const one = (bench, tag) => { const hw = run(bench, name, js.frames + extra, tag, speed); return { hw, d: check(hw, js, region) }; };
+if (part === 'watch') for (const i of S.R4_BUSY) if (!(js.ram[S.RESULTS - 0x4000 + i] & 0x80)) fail('result ' + i + ': the FILL was not running beside the pokes');
+if (part === 'watch' && !S.R4_BUSY.length) fail('no $52 read beside a FILL');
 const clean = one(await benchOf(), name);
 if (clean.d.length) fail(name + ': ' + clean.d.join('; ')); else console.log(name + ': equal to JS (RAM, video memory, palette, pictures), no late lines, speed up to ' + clean.hw.effMax);
 if (part === 'speed' && clean.hw.effMax !== 3) fail('the 8x passes did not run at 8x (effective ' + clean.hw.effMax + ')');

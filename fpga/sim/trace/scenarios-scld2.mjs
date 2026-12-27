@@ -810,8 +810,11 @@ const records = (L, n) => { L.w(0x5B, 0); for (let i = 0; i < n; i++) L.r(0x5C);
 const dmaSet = (L, sp, src, tp, tgt, len) => { dmaGo(L, sp, src, tp, tgt, len); L.r(0xF1); };      // the next instruction after the DMA's hold
 const winRecord = (L, n, col, row, cols, rows) => { L.w(VID.window, n); L.w(VID.rindex, 0); for (const v of [col, row, cols, rows]) L.w(VID.rdata, v); L.w(VID.window, 0); };
 const watchOn = 1, watchHold = 9;
+export const R4_BUSY = [];                     // the result numbers of the watch program's $52 reads beside a running FILL (the test: bit 7 set)
 function r4WatchProgram() {
   const L = list(), s = quietSteps(L);
+  let results = 0; const r = L.r, peek = L.peek; L.r = (x) => { results++; r(x); }; L.peek = (a) => { results++; peek(a); };
+  R4_BUSY.length = 0;
   stockPokes(L, 120, 11);
   for (const mode of [1, 2]) {
     const seed = mode * 100;
@@ -826,11 +829,13 @@ function r4WatchProgram() {
     L.w(0x45, 0xF2 | watchOn); L.r(0x45); s.step(); records(L, 96);
     L.w(0x45, watchOn);
     // windows 2 and 3 open: their cells are left, by the pokes and by a whole redraw
-    winRecord(L, 2, 3, 2, 8, 5); winRecord(L, 3, 20, 10, 6, 9); stockPokes(L, 120, seed + 5); s.step();
+    winRecord(L, 2, 3, 2, 8, 5); winRecord(L, 3, 20, 10, 6, 9); winRecord(L, 4, 14, 1, 5, 4); winRecord(L, 7, 1, 15, 12, 6); stockPokes(L, 120, seed + 5); s.step();
     L.w(0x45, 0); L.w(0x45, watchOn); s.step(); records(L, 96);
-    winRecord(L, 2, 0, 0, 0, 0); winRecord(L, 3, 0, 0, 0, 0);
+    for (const n of [2, 3, 4, 7]) winRecord(L, n, 0, 0, 0, 0);
     // FILL running: the pokes beside it are drawn after it
-    L.wait(); L.w(VID.pindex, 0); for (const v of boxParams(1, 100, 0, 0)) L.w(VID.pdata, v); L.w(VID.command, 12); stockPokes(L, 60, seed + 6); L.wait(); s.step();
+    L.wait(); L.w(VID.pindex, 0); for (const v of boxParams(1, 100, 0, 0)) L.w(VID.pdata, v); L.w(VID.command, 12); stockPokes(L, 60, seed + 6); R4_BUSY.push(results); L.r(VID.command); L.wait(); s.step();
+    // a mode write straight after pokes, a whole redraw under way: the sweep is given up and the whole screen drawn again
+    L.w(0x45, 0); L.w(0x45, watchOn); stockPokes(L, 25, seed + 11); L.w(VID.mode, mode); L.delay(60); s.step(); records(L, 96);
     // the second picture: the cells marked before $47 go into picture 0
     stockPokes(L, 30, seed + 7); L.w(0x47, 1); stockPokes(L, 60, seed + 8); s.step(); records(L, 96);
     L.w(0x46, 1); s.step(); L.w(0x46, 0); L.w(0x47, 0); s.step();
