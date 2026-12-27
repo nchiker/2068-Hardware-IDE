@@ -1,4 +1,4 @@
-# Handoff: FPGA work after the file transfer (updated 2026-12-26, evening)
+# Handoff: FPGA work after the file transfer (updated 2026-12-27, early morning)
 
 Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `docs/HANDOFF_FPGA_RUN.md` (standing rules).
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
@@ -6,15 +6,24 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 ## Done on 2026-12-26
 - File transfer from the PC works on the board; the demo files and `TEST.DCK` are on the card.
 - The new download (file transfer, modes 5 and 6) and the LeapShow video are published and were checked live.
-- **Network E3 passed on the board** (the owner's five lines, with the present Pico and a pretend helper). The board's flash
-  holds that build (`out/board-session/net-e3-release.fs`, slack 1.351 ns); the card has its `STORAGE.BIN` and the Pico its
-  firmware. The published download is the build before it (no network).
+- **Network E3 passed on the board** (the owner's five lines, with the present Pico and a pretend helper); merged and pushed.
+  The card has its `STORAGE.BIN` and the Pico its firmware.
 
-## Check first
-| Item | State when written |
-|---|---|
-| The network merge in local `main` (`e21d54a`): affected tests pass, then push | running; 11 passed, none failed |
-| Boot menu (`menu2-wt`, `.claude/worktrees/menu`): S1 line, date, card/network status, stripes, mixed case, set names, Setup page (key `S`) | builder working. The owner asked for it to be loaded into temporary memory to look at; then send the new `NAME.TXT` files to the card. No Opus review yet (ask) |
+## Done overnight, 2026-12-27
+- The new boot menu (S1 line, build date, card and network status, mixed case, set names, the Setup page on key `S`, the
+  reviewed simpler layout) is merged, pushed and **saved in the board's flash** (`out/board-session/menu-v2-release.fs`,
+  setup slack 1.574 ns, verified). Opus code review done, its findings fixed. The new `NAME.TXT` files are on the card.
+- "Add your own ROM" is in the developer guide (7.4) and on the FPGA page.
+- Full run: 169 passed, 3 failed (`boot_open` used before its declaration in `ts_top.v`; the card check's screen reader).
+  Fixed in `fb20f13`; those three and `fpga-menu` pass. The new release build differs from the reviewed one only in the date on
+  the menu. **The next `--all` will rerun about 133 units** because `ts_top.v` changed (about 4 hours with `--jobs 3`).
+
+## Not yet seen or done
+- **The owner has not seen the final menu from flash.** Power-cycle and look first.
+- **Saving on the Setup page has never been tried on a real card** (it writes `ROMS/DEFAULT.TXT`). Known limit: on a large
+  FAT32 card with no settings file yet and no free-space hint, it may say the card is full; it then writes nothing.
+- The published download is still the build before the network step and the new menu; the guide and page describe the new
+  menu steps. Publishing a new download is the owner's call.
 
 ## The work, in this order
 ### 1. RAM disk `m:` (and LeapNext's `RAMDISK`)
@@ -60,5 +69,5 @@ The Opus and Fable approvals and the permission to write the board at night were
 - Heavy runs: `flock out/.heavy.lock` and `systemd-run --user --scope -q -p MemoryMax=10G -p MemorySwapMax=2G`. Do not hold the
   lock over a multi-hour run while builders wait: on 2026-12-26 that stalled one for 6 hours.
 - Board: `~/Applications/oss-cad-suite/bin/openFPGALoader -b tangnano20k FILE.fs` (RAM; add `-f --verify` for flash). Serial
-  `/dev/ttyUSB1`. The menu counts down 6 s from power-on; Shift stops it; S1 held 2 s brings it back.
+  `/dev/ttyUSB1`. The menu counts down from power-on (6 s unless changed on Setup); Shift stops it; S1 held 2 s brings it back.
 - Not ours to commit: `Pico/`, `fpga/boards/cdsCarrier.pdf`, `fpga/pics/Boards.jpg`.
