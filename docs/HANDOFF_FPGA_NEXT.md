@@ -3,8 +3,8 @@
 Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `docs/HANDOFF_FPGA_RUN.md` (standing rules).
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
-## Next: screen watch board check A (blocked, 2026-12-27)
-The `--lean` debug build of `d9233b5` misses timing twice (default and `--place 1`: `run_m_1` to the SDRAM engine, `clk_mach` to `clk_sd`; top of `docs/STATUS.md`). Fix that path (or decide on another debug form), then run the check from `out/board-session/screenwatch-check/` (lines and lab pictures; run `sw/rehearse.mjs` from a folder with `png.mjs` one level up). Only if it passes: flash `screenwatch-release.fs` (`990c23dc…`); restore `hit-release.fs`. Nothing loaded or written in this attempt; monitor not seen.
+## Screen watch: board check A passed, in flash (2026-12-27)
+The timing misses are fixed (F-233); release and debug builds pass with default placement (1.106 and 1.360 ns). Flash holds `out/board-session/screenwatch-release.fs` (`f7a8681a…`); restore image `hit-release.fs`. Details: top of `docs/STATUS.md`. **Monitor not seen.** Left: look at modes 1 and 2 on the monitor with `*mode 1` / `*mode 2` in Classic + \* commands, and run a ROM set on the release build. The check can be repeated with `node out/board-session/screenwatch-check/f233/board.mjs star` after loading `f233/screenwatch-debug.fs` into RAM.
 
 ## Done on 2026-12-26
 - File transfer from the PC works on the board; the demo files and `TEST.DCK` are on the card.
@@ -22,7 +22,7 @@ The `--lean` debug build of `d9233b5` misses timing twice (default and `--place 
   the menu. No full rerun for that date: test by named units only (`fpga/DECISIONS.md` F-228); never `--all`, `--everything` or `--force`.
 
 ## Board run, 2026-12-27 (details: top of `docs/STATUS.md`)
-- **Flash now holds `out/board-session/hit-release.fs`** (RAM disk and `$84`; written and verified after the `$84` check passed; restore image `menu-v2-release.fs`). The card has the new `ROMS/STORAGE.BIN` (13,067 bytes) and `ROMS/LEAPNEXT/BANKS.BIN` (`0bef19cb…`). **Monitor output not seen.** Left: run a ROM set on the release build, and look for flicker with sprites.
+- **Flash held `out/board-session/hit-release.fs` until the screen watch build replaced it (above)** (RAM disk and `$84`; written and verified after the `$84` check passed; restore image `menu-v2-release.fs`). The card has the new `ROMS/STORAGE.BIN` (13,067 bytes) and `ROMS/LEAPNEXT/BANKS.BIN` (`0bef19cb…`). **Monitor output not seen.** Left: run a ROM set on the release build, and look for flicker with sprites.
 - Tell LeapNext: rows 42 and 43 of `docs/LEAPNEXT_CHANGES.md` are now in flash; `tests/board/HIT.BAS` passed on the debug build.
 - When typing into LeapNext over serial: `NEW` first, and ENTER after each message (`LOADED`, `SAVED`, a `:` statement), or the first key is lost. Monitor output was not seen.
 
@@ -45,7 +45,7 @@ conflicts with the network step in `docs/LEAPNEXT_CHANGES.md`, `docs/STATUS.md`,
 **Built** (2026-12-27, F-230, in the sprite unit; `fpga/RAMDISK_HIT_DESIGN.md` 2.7): benches and release build (`out/board-session/hit-release.fs`, with the RAM disk). **Passed on the board and in flash (2026-12-27, top of `docs/STATUS.md`).** Left: flicker on the monitor, a run on the release build. The CPU is held while `$84` is answered, at most about 12 ms (computed).
 
 ### 3. BASIC's own `PRINT` and `PLOT` in the new picture modes (the stock-screen link, R4)
-**Part 1 (the screen watch, modes 1-2) is built and merged** (2026-12-27, F-231, F-232): benches and release build (`out/board-session/screenwatch-release.fs`). Left: the board check; later the video ROM for modes 3-6.
+**Part 1 (the screen watch, modes 1-2) is built and merged** (2026-12-27, F-231 to F-233), **passed board check A and is in flash** (`out/board-session/screenwatch-release.fs`). Left: a look at the monitor; later the video ROM for modes 3-6.
 Brief: `fpga/SCREEN_LINK_BRIEF.md` on branch `worktree-agent-a7373444505f51d42` (`29d48b9`): first the screen watch alone (modes
 1-2 with the stock ROM), later a video ROM for modes 3-6. Its owner questions have defaults there. `DESIGN_REVIEW_BEFORE_R2.md`
 R1-1 must be fixed in the first commit. Classic + \* commands already prints and plots in the new modes in the lab; not tried on

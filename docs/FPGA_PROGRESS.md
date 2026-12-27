@@ -9,10 +9,10 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - 1x, 2x, 4x and 8x (above 1x the processor may wait for memory).
 - Cartridges, storage `c:` from LeapNext, the second AY (in the demos), files sent from a PC to the card.
 - Network steps E1-E3, with a pretend helper on the present Pico.
-- RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen). The release build with both is in flash since 2026-12-27; on it only the menu's file listing has been tried.
+- RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen).
+- Screen watch: stock `PRINT`, `PLOT`, `DRAW` and `LIST` into modes 1 and 2 (2026-12-27, debug build at 8x; the picture memory equals the lab's; monitor not seen). The release build with it, `m:` and `$84` is in flash since 2026-12-27; on it only the menu's file listing has been tried.
 
 ## Merged, not yet tried on the board
-- Screen watch (stock `PRINT`/`PLOT` into modes 1 and 2): release build passes; the board check waits, the debug build of `d9233b5` misses timing.
 - Video DMA; sprites in modes 5 and 6.
 - New keys (`$20-$25`); faster scrolling with a window open; several files open for writing; card pull-out; tapes picked from the card menu.
 - Saving on the new menu's Setup page: never tried on a real card. (The owner has seen the final menu from the board's flash.)
@@ -23,13 +23,13 @@ Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
 1. RAM disk `m:`: in flash; left: LeapNext at 1x and a program saved on `m:`, and a run on the release build.
 2. Sprite overlap `$84`: in flash, passed on the debug build; left: a look at the monitor (flicker) and a run on the release build.
-3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link).
+3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link): modes 1 and 2 in flash; left: a look at the monitor, and the video ROM for modes 3-6.
 4. Network E4 and E5 (need a Pico 2 W).
 
 Also: a CPU write to video memory during a drawing command can be lost (`docs/ACCURACY.md`); the carrier board needs its own build.
 
 ## Size
-Last release build (new menu): 0 timing violations, 1.574 ns setup slack, 41 of 46 block RAMs, 93% of slices.
+Last release build (screen watch): 0 timing violations, 1.106 ns setup slack, 42 of 46 block RAMs, 95% of slices.
 
 ## Waiting on the owner
 The carrier board; later a Pico 2 W.
