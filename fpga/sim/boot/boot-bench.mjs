@@ -9,7 +9,8 @@ import { createZ80 } from '../../../core/z80.js';
 import { createDecoder, answer, OP, WIRE_VERSION } from '../store/net-wire.mjs';
 
 const FRAME_T = 58688;
-const ROM_SIZE = 8192;
+const ROM_SIZE = 12288;
+const romAt = (a) => (a < 0x2000 ? a : 0x2000 | (a & 0xFFF));      // ts_bootrom: $3000 mirrors $2000
 
 // ---------------------------------------------------------------- the SD card at byte level (SPI mode)
 export function makeCard(o = {}) {
@@ -107,7 +108,7 @@ const keyBits = (down, high) => { let v = 0xFF; for (let r = 0; r < 8; r++) if (
 
 // ---------------------------------------------------------------- the run
 // opts: boot (path to boot.bin), card (makeCard options, or null for no card), keys [[fromFrame, toFrame|null, ['5']]...] (frames from the menu's first display; -1 = from reset), menuAsked, fit1, fit2,
-//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 8192),
+//       maxFrames (from the menu's first display; or whole-run T limit maxT), stopAtHandover (default true), plantDropCF (drop the nth $CF write), bootSize (default 12288),
 //       tapeIn (the length of a tape already in memory: $C7 bit 1; R.tape, R.tapeLen and R.tapeWrites are what the program wrote to tape space, RS),
 //       kept (the name ts_romctl keeps of the loaded tape or cartridge; R.kept at the end),
 //       cartOn, cartWr (the flags of a cartridge already in memory: $C7 bit 2; R.cartOn, R.cartWr are what they are at the end, its bytes are in R.bank2 from page 236, F-223),
@@ -139,7 +140,7 @@ export function runBoot(o) {
   };
   const bus = {
     fetch(a) { T += 4; if (SER && a >= 0x8000) return mem[a]; if (a >= romSize) fail('opcode fetched at ' + a.toString(16)); return rom[a] ?? 0xFF; },
-    read(a) { T += 3; if (a < 0x4000) { if (a >= 0x2000 && (f4 & 2) && (ff & 0x80)) return R.map & 2 ? R.bank2[0x4000 + (a & 0x1FFF)] : (fail('the EXROM read before $C7 put it in bank 2'), 0xFF); return rom[a & 0x1FFF]; } return mem[a]; },
+    read(a) { T += 3; if (a < 0x4000) { if (a >= 0x2000 && (f4 & 2) && (ff & 0x80)) return R.map & 2 ? R.bank2[0x4000 + (a & 0x1FFF)] : (fail('the EXROM read before $C7 put it in bank 2'), 0xFF); return rom[romAt(a)]; } return mem[a]; },
     write(a, b) {
       T += 3;
       if (a < 0x4000 || (a >= 0x8000 && !SER)) { fail('write to ' + a.toString(16)); return; }

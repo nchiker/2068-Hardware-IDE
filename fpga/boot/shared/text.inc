@@ -5,6 +5,12 @@
 PUTCH:  push hl
         push bc
         push de
+        IFDEF FONT5             ; glyphs $20-$7A: lowercase is drawn as such
+        sub $20
+        jr c,.q
+        cp $5B
+        jr c,.g
+        ELSE
         cp 'a'
         jr c,.u
         cp '{'
@@ -14,6 +20,7 @@ PUTCH:  push hl
         jr c,.q
         cp $40
         jr c,.g
+        ENDIF
 .q:     ld a,'?'-$20
 .g:     ld l,a
         ld h,0

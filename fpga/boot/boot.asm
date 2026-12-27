@@ -1,7 +1,7 @@
-; Ours (F7 part 2), MIT. The boot program of F7_BRIEF.md 2.5 and 4: runs on the machine's own T80 from the 6K boot ROM (3 block RAMs, F-73) while the boot latch is open.
+; Ours (F7 part 2), MIT. The boot program of F7_BRIEF.md 2.5 and 4: runs on the machine's own T80 from the 12K boot ROM (6 block RAMs) while the boot latch is open.
 ; Plain documented Z80, IM 1, no IX/IY-prefixed INC/DEC of BC or DE. sjasmplus. Built by fpga/build/boot.mjs (which writes font.inc from fpga/gen.mjs).
 ; RS: the stock ROM is a set on the card, ROMS/CLASSIC (row 0 of the menu); a set without HOME.ROM or EXROM.ROM takes that file from there. FIT1 bit 7 (read from $C9) says the build has the ROM in block
-; RAM (--rom bram): row 0 is then that built-in Classic, as before. The program is at most 8K (chunk 0): it pages the loaded EXROM into chunk 1 to check stock's bytes at the tape door's places.
+; RAM (--rom bram): row 0 is then that built-in Classic, as before. The program is at most 12K ($0000-$2FFF of HOME in boot mode). It pages the loaded EXROM into chunk 1 ($2000-$3FFF) to check stock's bytes at the tape door's places: the code and data used then lie below $2000 (ASSERT).
 ; Ports (odd, boot mode only, 2.2): C1 SPI data, C3 SPI control {CS, FAST} / status, C5 command (A5 hand-over, C0 clear counter) / FIT0 (parts fitted 1), C7 ROM map / menu_asked,
 ; C9 banks / FIT1 (parts fitted 2), CB name, CD bank-2 address, CF bank-2 data.
 ; RAM: display RAM only ($4000-$7FFF). SBUF/FBUF sector buffers, then variables.
@@ -114,6 +114,32 @@ ldg     equ VARS+750
 neton   equ VARS+1024       ; the helper's HELLO: $FF not answered, else its switch (1 on)
 nett    equ VARS+1025       ; frames, for asking again
 nbuf    equ VARS+1026       ; 11: the last bytes from the helper
+waitw   equ VARS+1040       ; the seconds before the set starts by itself
+nostart equ VARS+1041       ; 1: none starts by itself
+choice  equ VARS+1042       ; the Setup page's: 0-9, $FF none
+dirty   equ VARS+1043       ; a save was tried
+smsg    equ VARS+1044       ; 2: its message
+svg     equ VARS+1046       ; 1: saving, a card failure goes back to it
+svsp    equ VARS+1047       ; 2
+limit   equ VARS+1049       ; 2: waitw in frames
+fatsz   equ VARS+1052       ; 4
+nfats   equ VARS+1056
+fsinfo  equ VARS+1058       ; 2
+slot    equ VARS+1060       ; 2: the directory entry in SBUF
+dsec    equ VARS+1062       ; 4: its sector
+tsec    equ VARS+1066       ; 4
+isnew   equ VARS+1070
+scl     equ VARS+1072       ; 4: the file's cluster
+tlen    equ VARS+1076       ; 2
+fsn     equ VARS+1078       ; 4: the FAT sector looked at
+nfat    equ VARS+1082
+ent     equ VARS+1084       ; 2
+eptr    equ VARS+1086       ; 2
+wbuf    equ VARS+1088       ; 2
+rbuf    equ VARS+1090       ; 2
+wr_r1   equ VARS+1092       ; shared with store/card.inc
+wr_resp equ VARS+1093
+crc_bad equ VARS+1094
         DEFINE FONT5        ; text.inc: 5 bytes a glyph (columns), made by fpga/build/boot.mjs
 scnt    equ VARS+751        ; 2
 wun     equ VARS+753
@@ -154,11 +180,15 @@ START:  di
         ld a,$FF
         ld (neton),a
         ei
-SCAN:   ld a,1
+SCAN:   ld a,6
+        ld (waitw),a
+        ld a,1
         ld (mnt),a
         xor a
         ld (htap),a
         ld (hcart),a
+        ld (nostart),a
+        ld (svg),a
         call SDINIT
         call MOUNT
         xor a
@@ -190,8 +220,12 @@ AFTER:  xor a
         jp MENU
 
 ; failures funnel here: A = stat code
-FAIL:   ld sp,$8000
-        ld b,a
+FAIL:   ld b,a
+        ld a,(svg)
+        or a
+        ld a,b
+        jp nz,SVFAIL
+        ld sp,$8000
         ld a,(ldg)
         or a
         jp nz,LOADERR
@@ -905,9 +939,9 @@ BUILD:  ld a,(ncnt)
 .def:   xor a
         ld (defidx),a
         ld hl,def
-        ld c,16
+        ld c,32
         call RDFIRST
-        jr z,.done
+        jp z,.done
         push bc
         ld hl,tmp
         ld de,tmp+1
@@ -921,15 +955,20 @@ BUILD:  ld a,(ncnt)
         jr nc,.w
         inc hl
         djnz .sk
-        jr .done
-.w:     ld de,tmp
-        ld c,0
+        jp .done
+.w:     ld c,0
+        push bc
+        push hl
+        call .secs              ; line 2: the wait
+        pop hl
+        pop bc
+        ld de,tmp
 .wl:    ld a,(hl)
         call ISSEP
         jr c,.cmp
         ld a,c
         cp 8
-        jr nc,.done
+        jp nc,.done
         ld a,(hl)
         cp 'a'
         jr c,.up
@@ -965,7 +1004,56 @@ BUILD:  ld a,(ncnt)
 .nf:    inc c
         ld a,(ncnt)
         cp c
+        jr c,.nn
         jr nz,.f
+.nn:    ld hl,tmp
+        ld de,S_NONEW
+        call CMP8
+        jr nz,.done
+        ld a,1
+        ld (nostart),a
+        jr .done
+; HL, B = the text from its first word: the word is passed, then a number of 3, 10 or 30 is taken (anything else: 6 stays)
+.secs:  ld a,(hl)
+        call ISSEP
+        jr c,.gap
+        inc hl
+        djnz .secs
+        ret
+.gap:   ld a,(hl)
+        call ISSEP
+        jr nc,.num
+        inc hl
+        djnz .gap
+        ret
+.num:   ld c,0
+.dg:    ld a,(hl)
+        sub '0'
+        cp 10
+        jr nc,.end
+        ld d,a
+        ld a,c
+        cp 10
+        ret nc                  ; three digits: not one of ours
+        add a,a
+        ld c,a
+        add a,a
+        add a,a
+        add a,c
+        add a,d
+        ld c,a
+        inc hl
+        djnz .dg
+.end:   ld a,c
+        ld hl,WAITS
+        ld b,4
+.m:     cp (hl)
+        jr z,.ok
+        inc hl
+        djnz .m
+        ret
+.ok:    ld (waitw),a
+        ret
 .done:  ld a,(defidx)
         ld (hl_i),a
         ret
@@ -1030,7 +1118,7 @@ PRCUT:  push hl
         djnz .pr
         ret
 ; A = entry 0-9 -> HL = its name as listed
-ENTLBL: ld hl,S_CLASSIC
+ENTLBL: ld hl,S_CLASSLB
         or a
         ret z
         dec a
@@ -2070,6 +2158,11 @@ GETKEY: ld bc,$FEFE
         bit 4,a
         ld a,11
         ret z
+        ld bc,$FDFE             ; S
+        in a,(c)
+        bit 1,a
+        ld a,15
+        ret z
         ld bc,$7FFE             ; SPACE
         in a,(c)
         bit 0,a
@@ -2111,8 +2204,7 @@ DRAWCD: ld b,C_BLUE
         ld hl,S_IN
         call PRS
         ld a,(cdn)
-        add a,'0'
-        jp PUTCH
+        jp PRNUM
 
 ; RS: row 0 highlighted with no ROMS/CLASSIC: every second the card is tried again (SCAN, quiet: the screen is redrawn only when something changes)
 RETRYQ: ld a,(hl_i)
@@ -2150,7 +2242,26 @@ MENU:   ld sp,$8000
         jr nz,.cd
         xor a
         ld (cdon),a
-.cd:    ld a,$FF
+.cd:    ld a,(nostart)
+        or a
+        jr z,.ca
+        xor a
+        ld (cdon),a
+.ca:    ld a,(waitw)            ; limit = 60 * waitw
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        ld d,h
+        ld e,l                  ; 4
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl               ; 64
+        or a
+        sbc hl,de
+        ld (limit),hl
+        ld a,$FF
         ld (cdn),a
         jr .loop
 .again: ld hl,0                 ; after a silent retry: the screen stays as it is
@@ -2162,14 +2273,15 @@ MENU:   ld sp,$8000
         ld a,(cdon)
         or a
         jr z,.keys
-        ld hl,(frames)          ; 360 frames, 6 s (F-191)
-        ld de,360
+        ld hl,(frames)          ; waitw seconds (6 unless Setup says otherwise, F-191)
+        ld de,(limit)
         or a
         sbc hl,de
         jp nc,STARTDEF
-        ld hl,(frames)          ; digit 6..1: one less for each whole 60 frames gone (16-bit: the count passes 255)
+        ld a,(waitw)            ; the number: one less for each whole 60 frames gone (16-bit: the count passes 255)
+        ld b,a
+        ld hl,(frames)
         ld de,60
-        ld b,6
 .d:     or a
         sbc hl,de
         jr c,.n
@@ -2208,6 +2320,8 @@ MENU:   ld sp,$8000
         or a
         jr z,.loop
         ld a,c
+        cp 15
+        jp z,SETUP
         cp 13
         jr nz,.nc
         in a,($C7)              ; C: with a .DCK on the card, or a cartridge to take out
@@ -2771,6 +2885,8 @@ EXTAB:  dw $0068
         db $AF,$11,$89,$3C
         dw $0898
         db $06,$32,$76,$10
+        ASSERT $ <= $2000    ; EXCHK pages chunk 1 ($2000-$3FFF) away from the boot ROM: it and its table EXTAB must lie below
+        include "setup.inc"
 PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
 PAT_SPEED:db "SPEED   TXT"
@@ -2808,41 +2924,42 @@ WORDS:  db "MEMORY",0
         dw $0200
         db 0
 S_TITLE:  dz "TS2068"
-S_S1:     dz "HOLD S1 2 SECONDS FOR MENU"
-S_CARDOK: dz "CARD OK"
-S_CARDBAD:dz "CARD BAD"
-S_NETON:  dz "NET ON "
-S_NETOFF: dz "NET OFF"
-S_PRESS:  dz "PRESS A NUMBER"
-S_NEEDS:  dz "THIS MACHINE LACKS "
-S_IN:     dz " STARTS IN "
-S_LOADING:dz "LOADING "
-S_RDERR:  dz "CARD READ ERROR. PRESS A KEY"
-S_TPRESS: dz "PRESS 1-9, 0 GOES BACK"
-S_TMORE:  dz "SPACE: MORE"
-S_TFOR:   db "T FOR "
-S_TAPES:  dz "TAPES"
-S_TAPEC:  dz "TAPE "
-S_TAPEIN: dz " IN, 0 THEN LOAD"
-S_TLONG:  dz "TAPE TOO LONG"
-S_CBAD:   dz "NOT A CARTRIDGE FILE"
-S_CKIND:  dz "NOT THIS KIND YET"
-S_CNONE:  dz "N TAKES IT OUT"
-S_CFOR:   db "C FOR "
-S_CARTS:  dz "CARTRIDGES"
-S_BOTH:   dz "T: TAPES  C: CARTRIDGES"
-S_CARTC:  dz "CART "
-S_CARTIN: dz " IN, 0 STARTS IT"
-S_EJECT:  dz "C THEN N TAKES IT OUT"
+S_S1:     dz "Hold S1 2 seconds for menu"
+S_CARDOK: dz "Card OK"
+S_CARDBAD:dz "Card bad"
+S_NETON:  dz "Net on "
+S_NETOFF: dz "Net off"
+S_PRESS:  dz "Press a number, S for setup"
+S_NEEDS:  dz "This machine lacks "
+S_IN:     dz " starts in "
+S_LOADING:dz "Loading "
+S_RDERR:  dz "Card read error. Press a key"
+S_TPRESS: dz "Press 1-9, 0 goes back"
+S_TMORE:  dz "SPACE: more"
+S_TFOR:   dz "T for tapes"
+S_TAPES:  dz "Tapes"
+S_TAPEC:  dz "Tape "
+S_TAPEIN: dz " in, 0 then LOAD"
+S_TLONG:  dz "Tape too long"
+S_CBAD:   dz "Not a cartridge file"
+S_CKIND:  dz "Not this kind yet"
+S_CNONE:  dz "N takes it out"
+S_CFOR:   dz "C for cartridges"
+S_CARTS:  dz "Cartridges"
+S_BOTH:   dz "T: tapes  C: cartridges"
+S_CARTC:  dz "Cart "
+S_CARTIN: dz " in, 0 starts it"
+S_EJECT:  dz "C then N takes it out"
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
-S_PUTCARD:dz "INSERT CARD WITH ROMS/CLASSIC"
-S_NOCARD: dz "NO CARD"
-S_UNREAD: dz "THE CARD CANNOT BE READ"
-S_NOSETS: dz "NO ROM SETS ON THE CARD"
-S_NOROMS: dz "NO ROM FILES IN ITS FOLDER"
-S_HOMESZ: dz "HOME.ROM IS THE WRONG SIZE"
-S_EXSZ:   dz "EXROM.ROM IS THE WRONG SIZE"
-S_BANKSSZ:dz "BANKS.BIN IS THE WRONG SIZE"
-S_BIG:    dz "BANKS.BIN IS TOO BIG"
+S_CLASSLB:dz "Classic"            ; row 0 as listed
+S_PUTCARD:dz "Insert card with ROMS/CLASSIC"
+S_NOCARD: dz "No card"
+S_UNREAD: dz "The card cannot be read"
+S_NOSETS: dz "No ROM sets on the card"
+S_NOROMS: dz "No ROM files in its folder"
+S_HOMESZ: dz "HOME.ROM is the wrong size"
+S_EXSZ:   dz "EXROM.ROM is the wrong size"
+S_BANKSSZ:dz "BANKS.BIN is the wrong size"
+S_BIG:    dz "BANKS.BIN is too big"
         include "font.inc"
 BOOT_END:

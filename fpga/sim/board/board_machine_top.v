@@ -2,7 +2,7 @@
 // SDRAM through ts_sdram_port and fpga/sim/sd_model.v, or, with RAM_BRAM, in block RAM), on two clocks (clk = clk_mach, clk_sd = 4 x clk, edges together). Ports as fpga/sim/machine/machine_top.v plus clk_sd.
 // The RAM backdoor (mbd_*) reads and writes the model's array in the lane order of F-45 (RAM offset o: word o[14:2], byte lane o[1:0]; backdoor by hierarchical reference), or the block RAM.
 // mrst: the bench holds the machine still for long stretches (dbg_hold while it preloads, with dbg_cen_in low), where the real machine has none: those stretches are slots for the refresh, as a machine reset is.
-module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3, BOOT_F3="out/fpga/boot/boot3.hex", ROM_BRAM = 1)(      // RS: ROM_BRAM 0 is the card build (no block ROM: HOME and EXROM from bank 2)
+module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex", BOOT_F1="out/fpga/boot/boot1.hex", BOOT_F2="out/fpga/boot/boot2.hex", LOADER_SERIAL = 1, SC_TOP = 3, BOOT_F3="out/fpga/boot/boot3.hex", BOOT_F4="out/fpga/boot/boot4.hex", BOOT_F5="out/fpga/boot/boot5.hex", ROM_BRAM = 1)(      // RS: ROM_BRAM 0 is the card build (no block ROM: HOME and EXROM from bank 2)
   input  clk, input clk_sd, input tick, input rst,
   input  [39:0] keys_n, input ear, input tape, input [7:0] joy0_n, input [7:0] joy1_n, output [9:0] ay_mix,
   output pix_valid, output [8:0] pix_line, output [9:0] pix_col, output [3:0] pix_c, output frame_start, output speaker, output mic,
@@ -46,7 +46,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso                                     // tests/fpga-store-load.mjs: the SD pins, for the C++ card model
 `endif
 `ifdef BOOT_RUN
-  // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F2), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
+  // BOOT_RUN (F7 part 3): ts_romctl with the boot image in the boot ROM (parameters BOOT_F0-F5), BOOT0 = 1; the SD pins go out for the bench, the ROM line's registers are brought out
   , output sd_cs_n, output sd_sck, output sd_mosi, input sd_miso, output [1:0] rc_st, output [1:0] rc_src, output rc_home_sd, output rc_ex_sd, output [7:0] rc_banks, output [63:0] rc_name, output rc_menu_asked,
   output [1:0] img_t, output [20:0] img_len, output [15:0] img_sum, output [7:0] img_err, input menu_ev, output rc_pulse
 `ifdef SEND_BENCH
@@ -277,7 +277,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   wire bt_req = 1'b0;
 `endif
-  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2), .BOOT_F3(BOOT_F3), .ROM_BRAM(ROM_BRAM)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .dma_go(dma_go), .mv_busy(mv_busy), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
+  ts_board_mem #(.TOP(TOP), .BOOT_F0(BOOT_F0), .BOOT_F1(BOOT_F1), .BOOT_F2(BOOT_F2), .BOOT_F3(BOOT_F3), .BOOT_F4(BOOT_F4), .BOOT_F5(BOOT_F5), .ROM_BRAM(ROM_BRAM)) mem(.clk_mach(clk), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .dma_go(dma_go), .mv_busy(mv_busy), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .boot_open(boot_open), .home_sd(home_sd), .ex_sd(ex_sd), .ext_ov(ext_ov), .ov_addr({vis ? {6'b111111, a_o[14:13]} : cart_sel ? 8'd236 + {4'd0, cart_ix} : ov_page, ext_addr[12:0]}), .w2_wr(w2_wr), .w2_addr(w2_addr), .w2_data(w2_data),
     .d_rd(d_rd), .d_wr(d_wr), .d_bank(d_bank), .d_addr(d_addr), .d_wword(d_wword), .d_wmask(d_wmask), .d_q(d_q), .d_ok(d_ok), .slot_want(slot_want), .d_mode(d_mode), .d_busy(d_busy), .t_req(bt_req), .t_we(1'b0), .t_addr(21'd0), .t_wdata(8'd0), .t_done(t_done), .t_q(t_q), .ready_m(ready_m), .cnt_rd(cnt_rd), .cnt_wr(cnt_wr), .cnt_ref(cnt_ref), .gap_max(gap_max), .late_cnt(late_cnt), .gap_clr(1'b0),
     .dbg_rd_load(dbg_rd_load), .dbg_slot(dbg_slot), .dbg_slot_lost(dbg_slot_lost),

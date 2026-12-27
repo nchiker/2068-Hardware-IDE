@@ -1,5 +1,5 @@
 ; Ours (F7 part 3), MIT. A bench-only boot image for the unit fpga-rom-map (F7_BRIEF.md part 3, test 1). Not a product: it stands in for the boot program.
-; In boot mode (the boot ROM): marker reads across the three blocks and the 8K mirror, a read of every claimed boot port, then a known pattern through $CD/$CF into bank 2
+; In boot mode (the boot ROM): marker reads across the blocks and the mirror of $2000 at $3000, a read of every claimed boot port, then a known pattern through $CD/$CF into bank 2
 ; (pages 0-2 and page 8), the ROM map 3, banks 1, the name "MAPTEST ", BC DE HL IX IY and the alternates zeroed, and the hand-over. The machine restarts at 0 reading page 0 of bank 2:
 ; the program P0 (assembled as if at 0 with DISP, stored in the pattern) tries every write it can in RUN and stores what it read.
 ; Results go to display RAM: $6000-$6005 the marker reads, $6010-$6014 the claimed ports, $6100-$6107 the ports $C1-$CF read in RUN.
@@ -10,8 +10,8 @@ START:  di
         ld a,($1000) : ld ($6001),a
         ld a,($17FF) : ld ($6002),a
         ld a,($1800) : ld ($6003),a      ; block 3
-        ld a,($2000) : ld ($6004),a      ; = $0000
-        ld a,($3FFF) : ld ($6005),a      ; = $1FFF (the 8K mirror)
+        ld a,($2000) : ld ($6004),a      ; block 4
+        ld a,($3FFF) : ld ($6005),a      ; = $2FFF (the mirror), block 5
         in a,($C1) : ld ($6010),a
         in a,($C3) : ld ($6011),a
         in a,($C5) : ld ($6012),a

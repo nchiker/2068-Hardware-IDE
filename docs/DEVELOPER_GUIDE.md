@@ -12,10 +12,10 @@ It starts several ROMs from a menu:
 
 | Menu name | What it is | Added hardware it can use | `c:` files | Speed above 1x |
 |---|---|---|---|---|
-| CLASSIC (0) | the stock ROM | none. Nothing extra answers | no | no |
-| CLASSIC + * COMMANDS | stock ROM plus `*` commands | all of it | yes | yes, with `SPEED.TXT` |
-| LEAP V2 (MIT) | the Leap V2 BASIC ROM | none. Nothing extra answers | no | yes, with `SPEED.TXT` |
-| LEAPNEXT | the LeapNext BASIC ROM | all of it | yes | yes, with `SPEED.TXT` |
+| Classic (0) | the stock ROM | none. Nothing extra answers | no | no |
+| Classic + * commands | stock ROM plus `*` commands | all of it | yes | yes, with `SPEED.TXT` |
+| Leap V2 | the Leap V2 BASIC ROM | none. Nothing extra answers | no | yes, with `SPEED.TXT` |
+| LeapNext (BASIC) | the LeapNext BASIC ROM | all of it | yes | yes, with `SPEED.TXT` |
 
 ## 2. Get running
 
@@ -104,7 +104,7 @@ With the USB sockets at the top, chips facing you: on the Tang's right side, 5V 
 
 ### 2.5 The menu, the button and the lights
 
-The menu appears at power-up and counts down 6 seconds to the default set (CLASSIC, unless `ROMS/DEFAULT.TXT` names another). Any key or CAPS SHIFT stops the countdown. It lists up to 9 ROM sets.
+The menu appears at power-up and counts down to the default set (Classic and 6 seconds, unless Setup or `ROMS/DEFAULT.TXT` says otherwise). Any key or CAPS SHIFT stops the countdown. It lists up to 9 ROM sets.
 
 | Key | Does |
 |---|---|
@@ -114,6 +114,8 @@ The menu appears at power-up and counts down 6 seconds to the default set (CLASS
 | `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
 The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
+
+**Setup** (key `S` on the board's menu) has two settings. `1` changes which ROM set starts by itself (any set listed, or nothing: the menu then waits for a key) and `2` how long it waits (3, 6, 10 or 30 seconds). ENTER saves them to the card, `0` goes back without saving. A card that is missing or cannot be written says so.
 
 | S1 button | Does |
 |---|---|
@@ -711,7 +713,7 @@ DELETE "log.txt"
 | `ROMS/<set>/` | one folder per menu entry (up to 9) |
 | `ROMS/CLASSIC` | the stock ROM (row 0). Must be there |
 | `ROMS/CLASSICX`, `LEAPV2`, `LEAPNEXT` | the other sets |
-| `ROMS/DEFAULT.TXT` | folder name the countdown starts |
+| `ROMS/DEFAULT.TXT` | line 1: the folder name the countdown starts, or `NONE`; line 2 (may be left out): seconds to wait, 3, 6, 10 or 30. Setup writes it |
 | `ROMS/STORAGE.BIN` | the program behind `c:` |
 | `TAPES/*.TAP` | tapes for the menu |
 | `CARTS/*.DCK` | cartridges |
@@ -732,7 +734,7 @@ The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` 
 
 ### 7.5 Tapes from the card
 
-Press `T` in the menu, pick a tape, start CLASSIC or CLASSIC + * COMMANDS, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
+Press `T` in the menu, pick a tape, start Classic or Classic + * commands, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
 
 Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, `speed.tap`, `chips.tap` and the `scld2-*.tap` of 5.7.
 
