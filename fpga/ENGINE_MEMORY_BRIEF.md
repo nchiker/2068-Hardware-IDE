@@ -92,7 +92,7 @@ Engine's work in ticks, mode 4, picture on (E, same model). **Bold** = over the 
 | `ej_we`, `ej_h`, `ej_line[14:0]` | ebuf, mach | write or read; which half of the RAM; word address / 4 |
 | `ej_tk` | port, sd | set equal to `ej_t` at the job's go (today's `etk`) |
 | `er_t` | port, sd | toggles when all 4 words of a read are in the RAM |
-| `sd_wa[2:0]`; `sd_wq[31:0]`, `sd_wm[3:0]` | port; ebuf | write line: {half, word}; its data and byte enables, not registered |
+| `sd_wa[2:0]`; `sd_wq[31:0]`, `sd_wm[3:0]` | port; ebuf | write line: {half, word}; its data and byte enables, registered in ebuf on `clk_sd`: they answer a clock later (F-232) |
 | `sd_rwe`, `sd_ra[2:0]`, `sd_rd[31:0]` | port, sd | a returned word goes into the read line {half, word} |
 
 **RAM:** RAM16, no block RAM. Write lines: 4 arrays of 8 bits (one write enable a byte), written on `clk_mach`. Read lines: 32 bits, written on `clk_sd`. Both use 8 of 16 places. The 32 byte enables are flops, because they are cleared together.
@@ -104,7 +104,8 @@ Engine's work in ticks, mode 4, picture on (E, same model). **Bold** = over the 
 | Read: `dq_r` | | | | | | | | | w0 | w1 | w2 | w3 | | |
 | Read: `rdata` | | | | | | | | | | w0 | w1 | w2 | w3 | |
 | Read: in the RAM | | | | | | | | | | | w0 | w1 | w2 | w3, `er_t` |
-| Write: `sd_wa` word | | | 0 | 1 | 2 | 3 | | | | | | | | |
+| Write: `sd_wa` word | | 0 | 1 | 2 | 3 | | | | | | | | | |
+| Write: `sd_wq`, `sd_wm` | | | w0 | w1 | w2 | w3 | | | | | | | | |
 | Write: `wd_r`, `wm_r` | | | | w0 | w1 | w2 | w3 | | | | | | | |
 | Write: `dq_o`, `dqm`, `dq_oen` | | | | | w0 | w1 | w2 | w3 | | | | | | |
 | Next go possible | | | | | | | | | | | | | yes | |

@@ -1,6 +1,6 @@
 // Ours (step EB, fpga/ENGINE_MEMORY_BRIEF.md 3; decision F-203), MIT. The engine's SDRAM client: it moves aligned lines of 4 words (16 bytes), a job each, through two small buffers. Core side as the engine has it
 // (m_*), one tick a request; port side: a job (ej_we, ej_h, ej_line) offered by toggling ej_t, taken when ej_tk has the same value; a read's 4 words are written into the read line by the port on clk_sd (sd_rwe,
-// sd_ra, sd_rd) and er_t toggles when the last is in; a write's words and byte enables are read by the port from here (sd_wa[2:0] = {half, word}; a copy of the word for each other lane above); the enables of the half named are registered on clk_sd first. The clock is the machine clock but for the two RAMs'
+// sd_ra, sd_rd) and er_t toggles when the last is in; a write's words and byte enables are read by the port from here (sd_wa = {half, word}), registered on clk_sd: they answer a clock later. The clock is the machine clock but for the two RAMs'
 // SDRAM side. Model the rules were tried in: fpga/model/engine/ebuf.mjs.
 // The state (brief 3.3): J, the last write accepted (jv ja jbe jwd); two write lines (tag wt, byte enables be, wb: closed and not yet taken by the SDRAM side; wq: closed, not yet sent), c the current one, wo: it is
 // open; two read lines (tag rt, tv, here: the data has arrived, ok: the word is still true); a waiting read (rp, rz); the fetch (fs 0 none, 1 wanted, 2 under way; its line fl, half fk, fdem: the core waits for it).
@@ -16,7 +16,7 @@ module scld2_ebuf (
   input m_req, input m_we, input [16:0] m_addr, input [3:0] m_be, input [31:0] m_wdata,
   output m_ack, output m_idle, output reg m_rvalid, output reg [31:0] m_rdata,
   output reg ej_t, output reg ej_we, output reg ej_h, output reg [14:0] ej_line, input ej_tk, input er_t,
-  input clk_sd, input [8:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd
+  input clk_sd, input [2:0] sd_wa, output [31:0] sd_wq, output [3:0] sd_wm, input sd_rwe, input [2:0] sd_ra, input [31:0] sd_rd
 );
   reg jv = 1'b0; reg [16:0] ja = 17'd0; reg [3:0] jbe = 4'd0; reg [31:0] jwd = 32'd0;
   reg c = 1'b0, wo = 1'b0; reg [14:0] wt0 = 15'd0, wt1 = 15'd0; reg [15:0] be0 = 16'd0, be1 = 16'd0; reg [1:0] wq = 2'd0, wb = 2'd0; reg wiss_v = 1'b0, wiss_h = 1'b0;
@@ -182,19 +182,20 @@ module scld2_ebuf (
     if (move && jbe[2]) w2[wad] <= jwd[23:16];
     if (move && jbe[3]) w3[wad] <= jwd[31:24];
   end
-  // each byte lane is read by its own copy of the word number (timing, ts_sdram.v)
-  wire [1:0] k0 = sd_wa[1:0], k1 = sd_wa[4:3], k2 = sd_wa[6:5], k3 = sd_wa[8:7];
-  assign sd_wq = {w3[{sd_wa[2], k3}], w2[{sd_wa[2], k2}], w1[{sd_wa[2], k1}], w0[{sd_wa[2], k0}]};
-  // Timing: the line's 16 enables are copied onto clk_sd first, so the copy can stand beside the port's mask register and the word select (bword) has no half select or long way there and
-  // back in front of it (that path was the release build's worst, 0.241 ns). The half (sd_wa[2]) is set a clock after the job's go and the first word is read a clock later, so the copy
-  // holds that half by then; a line's enables stand from before its job until after it.
-  reg [15:0] beh = 16'd0;
-  always @(posedge clk_sd) beh <= sd_wa[2] ? be1 : be0;
+  // Timing (F-232): the word and its byte enables leave through registers here, beside the RAM, a clock after sd_wa names them. The port and this buffer stand far apart, and there and back in one clock was the
+  // release build's worst path (0.014 ns). A line's data and enables stand from before its job until after it.
+  reg [31:0] wq_r = 32'd0; reg [3:0] wm_r = 4'd0;
+  wire [15:0] beh = sd_wa[2] ? be1 : be0;
+  always @(posedge clk_sd) begin
+    wq_r <= {w3[sd_wa], w2[sd_wa], w1[sd_wa], w0[sd_wa]};
 `ifdef EB_MASK
-  assign sd_wm = beh[3:0];                                    // planted fault (bench only): word 0's mask for all four
+    wm_r <= beh[3:0];                                         // planted fault (bench only): word 0's mask for all four
 `else
-  assign sd_wm = {beh[{k3, 2'd3}], beh[{k2, 2'd2}], beh[{k1, 2'd1}], beh[{k0, 2'd0}]};
+    wm_r <= beh[{sd_wa[1:0], 2'b00} +: 4];
 `endif
+  end
+  assign sd_wq = wq_r;
+  assign sd_wm = wm_r;
   // ---- the read lines: written by the port on clk_sd
   always @(posedge clk_sd) if (sd_rwe) rr[sd_ra] <= sd_rd;
   assign rq = rr[{hk, zw}];

@@ -153,7 +153,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   wire sc_req, sc_we, sc_ack, sc_wait, mv_busy, mv_left, mv_vid, sc_busy, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
   wire scr_we, sw_req, sw_take; wire [13:0] scr_a; wire [12:0] sw_addr; wire [7:0] sw_q;      // F-231: the screen watch
   wire [2:0] sc_mode; wire [16:0] sc_d_addr; wire [31:0] sc_d_rdata;
-  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [8:0] sd_wa; wire [2:0] sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
+  wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
   // review 4 (W1): the DMA hold waits for the movers while the SCLD 2 is in a mode other than 0, and after a switch to mode 0 until the display's last fetch has ended and the movers are idle.
   // Code review 2: and at every speed above 1x, where a CPU read could be posted before a late mover's last write. That guard looks only at what is not yet issued to the port (mv_left): an issued word goes
   // before any CPU read there (dfirst, rq_fg), so the movers' last busy tick does not lengthen the hold.
