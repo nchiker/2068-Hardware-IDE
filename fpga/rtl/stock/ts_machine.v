@@ -38,6 +38,8 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   // for the movers (mode 4); io_wr_start_o is the write twin of io_rd_start (the SCLD 2 register write is performed in R2); line_o is the video counter's line ($66); vwb is register $48 (the video window's bank). Tie all 0: stock.
   input sc_wait, input sc_on, input mv_hold, output io_wr_start_o, output [8:0] line_o, input [5:0] vwb,
   output latch_o, output flash_o,  // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
+  // F-231, the screen watch (ts_mem): the display RAM's write hook and port B. Tie w_req 0: stock
+  output scr_we, output [13:0] scr_a, input w_req, input [12:0] w_addr, output w_take, output [7:0] w_q,
   // Storage S2 (fpga/STORAGE_BRIEF.md section 3): the hidden entry (ts_visit). vis: the hidden map; vsub/vbyte: the byte the CPU takes in place of memory's; vwin: the doors, the slow door's tag and the frame request's
   // count are off; vint: the interrupt line is held off. Outputs: v_start (T1 of a fetch that starts an instruction), v_take (a memory read's byte is taken). Tie the inputs 0: stock.
   input vis, input [7:0] wpage, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take`ifdef TRACE_BENCH
@@ -125,12 +127,14 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
     .f4(f4), .vis(vis), .wpage(wpage), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .cart_on(cart_on), .cart_wr(cart_wr), .cart_sel(cart_sel), .cart_ix(cart_ix), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
-    .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
+    .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack),
+    .scr_we(scr_we), .scr_a(scr_a), .w_req(w_req), .w_addr(w_addr), .w_take(w_take)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
 `endif
   );
 
+  assign w_q = vid_q;
   ts_video u_video (.flash(flash_o), .clk(clk), .tick(tick_m), .rst(rst), .ph(ph), .lt(lt), .line(line), .ff(ff), .border(border), .vid_addr(vid_addr), .vid_q(vid_q),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c)
 `ifdef TRACE_BENCH

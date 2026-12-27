@@ -24,7 +24,9 @@ module ts_mem (
   output ext_ov,                                          // F8: this outside read is the overlay's (the board makes it a bank-2 read of page 8 + cmd)
   output [22:0] ext_addr, output ext_rd, output ext_wr, output [7:0] ext_wdata, input [7:0] ext_rdata,
   input  [13:0] vid_addr, output [7:0] vid_q,
-  input  dump_req, input [13:0] dump_addr, output reg [7:0] dump_q, output reg dump_ack            // F5 part 6: the screen dump through port B (phase 4 address, phase 5 byte)
+  input  dump_req, input [13:0] dump_addr, output reg [7:0] dump_q, output reg dump_ack,           // F5 part 6: the screen dump through port B (phase 4 address, phase 5 byte)
+  // F-231, the screen watch (scld2_watch): every write of the display RAM, one clock later; and port B in the phases the picture and the dump leave free (2, 3, 5, 6, 7): the byte is on vid_q the clock after w_take. Tie w_req 0
+  output reg scr_we, output reg [13:0] scr_a, input w_req, input [12:0] w_addr, output w_take
 `ifdef TRACE_BENCH
   , input bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q
 `endif
@@ -82,9 +84,15 @@ module ts_mem (
   assign ext_wdata = dout;
   wire [7:0] disp_q;
   wire dump_take = dump_req && ph == 3'd4;
+  assign w_take = w_req && tick && (ph == 3'd2 || ph == 3'd3 || ph[2] && ph != 3'd4);
+  initial begin scr_we = 1'b0; scr_a = 14'd0; end
+  always @(posedge clk) begin
+    scr_we <= tick && (dp_use ? dp_we : (wr_ev && is_disp));
+    scr_a <= dp_use ? dp_addr : a[13:0];
+  end
   ts_dpram16k u_disp (.clk(clk), .tick(tick),
     .a_addr(dp_use ? dp_addr : a[13:0]), .a_we(dp_use ? dp_we : (wr_ev && is_disp)), .a_din(dp_use ? dp_din : dout), .a_q(disp_q),
-    .b_addr(dump_take ? dump_addr : vid_addr), .b_q(vid_q)
+    .b_addr(dump_take ? dump_addr : w_take ? {1'b0, w_addr} : vid_addr), .b_q(vid_q)
 `ifdef TRACE_BENCH
     , .bd_we(bd_we), .bd_addr(bd_addr), .bd_din(bd_din), .bd_q(bd_q)
 `endif

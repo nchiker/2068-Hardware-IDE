@@ -27,12 +27,18 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   output wm_we, output [6:0] wm_a, output [7:0] wm_d,     // R5: the window-record write port, for scld2_cover
   // R2: questions $83 (touches) and $84 (overlap) are answered outside (scld2_spr): the $52 write is held (q_req) until q_done, while the answer bytes (16, or 2) are written through q_we, q_idx, q_d
   output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d,
-  output [5:0] q_n, output [5:0] q_m        // $84's two sprites: parameters 0 and 1 of the register set in use
+  output [5:0] q_n, output [5:0] q_m,       // $84's two sprites: parameters 0 and 1 of the register set in use
+  // F-231, the screen watch (scld2_watch): its start of command 10 (window 0, parameters from wp_q), sweep_o; sw_act makes the CPU's waits and $52 bit 7 cover a sweep, flush_wait holds a command,
+  // $47, $83 and $84 until the marked cells are drawn
+  input int_start, input sw_act, input flush_wait, input [7:0] wp_q, output sweep_o
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
   reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full, stpend, run_d; reg [7:0] vl, vt;
   reg sweeping, rsweep; reg [6:0] sweep;
+  reg intern = 1'b0;                                       // F-231: the running command is the watch's
+  wire ebusy = busy | sw_act;
+  assign sweep_o = sweeping;
   reg [7:0] pm [0:63] /*verilator public_flat_rd*/;
   reg [7:0] wm [0:127] /*verilator public_flat_rd*/;
   reg [7:0] ansb [0:15] /*verilator public_flat_rd*/;   // the answer store (one byte write a clock)
@@ -48,25 +54,26 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire is41 = cpu_reg == 6'h01, is47 = cpu_reg == 6'h07, is4a = cpu_reg == 6'h0A, is50 = cpu_reg == 6'h10, is51 = cpu_reg == 6'h11, is52 = cpu_reg == 6'h12, is53 = cpu_reg == 6'h13,
        is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19;
   wire wait_busy = (we & (is50 | is51 | is53 | is55 | is47 | (is52 & (cpu_wdata != 8'd0)))) | (rd & (is55 | is57));
+  wire wait_flush = flush_wait & we & (is47 | (is52 & (cpu_wdata != 8'd0) & (mode != 3'd0)));
   wire wait_sweep = (sweeping | r_hold) & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
   wire wait_st = rd & is52 & stpend;                      // F-131: a $52 read waits while command 3's status act is still to come
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
   wire q83 = we & is52 & (cpu_wdata == 8'h83) & (mode != 3'd0);      // R2
   wire q84 = we & is52 & (cpu_wdata == 8'h84) & (mode != 3'd0);
 `ifdef PLANT_HITBUSY
-  wire q_wait = q84 ? 1'b0 : busy;                          // planted fault (bench only): $84 does not wait for the engine
+  wire q_wait = q84 ? 1'b0 : ebusy | flush_wait;            // planted fault (bench only): $84 does not wait for the engine
 `else
-  wire q_wait = busy;
+  wire q_wait = ebusy | flush_wait;
 `endif
   assign q_req = cpu_req & (q83 | q84) & ~q_wait & ~wait_sweep;
   wire wait_q = (q83 | q84) & ~q_done;
 `ifdef PLANT_NOWAIT
-  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `else
 `ifdef PLANT_HITBUSY
-  wire hold = cpu_req & ((wait_busy & busy & ~q84) | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & ((wait_busy & ebusy & ~q84) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `else
-  wire hold = cpu_req & ((wait_busy & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & ((wait_busy & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `endif
 `endif
   assign cpu_wait = hold;
@@ -90,7 +97,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
       6'h0A: cpu_rdata = {7'd0, regset};
       6'h10: cpu_rdata = {3'd0, pidx};
       6'h11: cpu_rdata = pdata;
-      6'h12: cpu_rdata = {busy, full, flip_pending, 4'd0, refused};
+      6'h12: cpu_rdata = {ebusy, full, flip_pending, 4'd0, refused};
       6'h13: cpu_rdata = {5'd0, win};
       6'h14: cpu_rdata = {4'd0, rindex};
       6'h15: cpu_rdata = rdata;
@@ -109,7 +116,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire [4:0] cmd_n = isq ? {3'b100, cpu_wdata[1:0]} : {1'b0, cpu_wdata[3:0]};
   wire cmd_valid = (plain | isq) & VALID[cmd_n];
   wire cmd_write = ack & we & is52;
-  assign start = cmd_write & (mode != 3'd0) & cmd_valid;
+  assign start = (cmd_write & (mode != 3'd0) & cmd_valid) | int_start;
   wire mode_write = ack & we & is41;
   assign clr_pace = (cmd_write & (cpu_wdata == 8'd0)) | mode_write;
   assign mode_wr = mode_write;
@@ -147,9 +154,9 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire [7:0] pm_reset = (sweep[5:0] == 6'd59 || sweep[5:0] == 6'd62) ? 8'd7 : 8'd0;
   always @(posedge clk) if (rsweep & sweeping) pm[sweep[5:0]] <= pm_reset; else if (pwr) pm[{cur, pidx}] <= cpu_wdata;
 `ifdef PLANT_SET
-  assign p_q = pm[{cur, p_idx}];
+  assign p_q = intern ? wp_q : pm[{cur, p_idx}];
 `else
-  assign p_q = pm[{romset, p_idx}];
+  assign p_q = intern ? wp_q : pm[{romset, p_idx}];
 `endif
 
   // the answer store: one byte a clock into its own array (two RAM16), written by one plain always block (F-150 P-2)
@@ -159,7 +166,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
     go <= 1'b0;
     if (rst) begin
       mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0; stpend <= 1'b0; run_d <= 1'b0;
-      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 5'd0;
+      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 5'd0; intern <= 1'b0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
@@ -211,7 +218,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 `endif
 `endif
               else begin
-                cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;
+                cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1; intern <= 1'b0;
                 if (cmd_n == 5'd3 || cmd_n == 5'd4) stpend <= 1'b1;   // command 4: its program says at once whether operation 3 refuses it, a $52 read waits for that                    // the set wins over this write's own clear
                 if (cmd_n == 5'd12) begin aindex <= 8'd0; alen <= 5'd1; end      // FILL's one answer byte: 1 finished, 2 stopped
                 if (isq) begin aindex <= 8'd0; alen <= (cpu_wdata[1:0] == 2'd0) ? 5'd3 : (cpu_wdata[1:0] == 2'd1) ? 5'd11 : 5'd9; end
@@ -228,6 +235,8 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 `endif
         end
       end
+      // F-231: the watch's own command 10. Never in the clock of a CPU command write (the CPU's is held while anything is marked)
+      if (int_start) begin cmd <= 5'd10; romset <= 1'b0; eng_win <= 3'd0; go <= 1'b1; intern <= 1'b1; end
     end
   end
 endmodule

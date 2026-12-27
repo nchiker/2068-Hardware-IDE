@@ -25,9 +25,12 @@ export function machineCheck(RUN, tag0, version = 3) {
   function reference(name) {
     const m = S.scld2Machine(version), v = m.added.video;
     for (let a = 0; a < v.ram.length; a++) v.ram[a] = (a * 7 + (a >> 9) + 0x5A) & 255;
-    S.loadProgram(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
+    // r4-basic (F-231): typed lines, not a program of accesses: booted and typed as the trace's machine is, then the same key events
+    const basic = name === 'r4-basic';
+    if (basic) S.r4Basic(m); else S.loadProgram(m, name, (mm, given) => Object.assign(mm.cpu.state, given));
     const steps = new Map(), changes = []; let prev = null, f = 0, tall = false;
     while (m.memory.ram[S.DONE] !== 0xA5) {
+      const keys = basic && S.R4_EVENTS.get(f); if (keys) for (let row = 0; row < 8; row++) m.keyboard.matrix[row] = keys[row] & 0x1F;
       m.runFrame(); if (++f > 1500) throw new Error('the JS reference of ' + name + ' does not end');
       // a frame of two rows a line (modes 5 and 6) is taken as all the upper rows, then all the lower ones, as the bench writes them; any other frame as its rows, then the same again when a tall one came before
       const frame = m.video.frame(), x = frame.rgba, all = new Uint32Array(x.buffer, x.byteOffset, x.byteLength >> 2), mark = m.memory.ram[S.MARK];
@@ -71,11 +74,12 @@ export function machineCheck(RUN, tag0, version = 3) {
     return n;
   }
   // the differences of a run from the reference; [] = equal
-  function check(hw, js) {
+  // region: the RAM compared, as addresses (default the results; r4-basic: the stock screen)
+  function check(hw, js, region = [S.RESULTS, 0xFF00]) {
     const out = [];
     if (!hw.done) out.push('the program did not end on the bench');
     const first = (a, b, lo, hi) => { for (let i = lo; i < hi; i++) if (a[i] !== b[i]) return i; return -1; };
-    const r = first(hw.ram, js.ram, S.RESULTS - 0x4000, 0xFF00 - 0x4000); if (r >= 0) out.push('results differ at $' + (r + 0x4000).toString(16) + ' (' + hw.ram[r] + ', JS ' + js.ram[r] + ')');
+    const r = first(hw.ram, js.ram, region[0] - 0x4000, region[1] - 0x4000); if (r >= 0) out.push('RAM differs at $' + (r + 0x4000).toString(16) + ' (' + hw.ram[r] + ', JS ' + js.ram[r] + ')');
     const v = first(hw.video, js.video, 0, 524288); if (v >= 0) out.push('video memory differs at $' + v.toString(16));
     const p = first(hw.pal, js.pal, 0, 768); if (p >= 0) out.push('palette differs at entry ' + (p / 3 | 0));
     if (hw.late) out.push(hw.late + ' late lines');

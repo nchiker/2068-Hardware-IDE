@@ -13,7 +13,7 @@ import { prng } from './engine-seq.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export { prng };
-const FILES = ['fpga/sim/scld2/spr_top.v', ...['conn', 'ebuf', 'engine', 'front', 'cover', 'pace', 'mc', 'mc_seq', 'mc_rom', 'mc_alu', 'mc_mem', 'mc_data', 'mc_word', 'mc_fill', 'regs', 'pal', 'rec', 'motion', 'disp', 'spr'].map((x) => 'fpga/rtl/scld2/scld2_' + x + '.v')];
+const FILES = ['fpga/sim/scld2/spr_top.v', ...['conn', 'ebuf', 'engine', 'front', 'cover', 'pace', 'mc', 'mc_seq', 'mc_rom', 'mc_alu', 'mc_mem', 'mc_data', 'mc_word', 'mc_fill', 'regs', 'pal', 'rec', 'motion', 'disp', 'spr', 'watch'].map((x) => 'fpga/rtl/scld2/scld2_' + x + '.v')];
 export const sprBench = (plant = '', name = 'scld2r2') => buildBoardBench({ name: name + (plant ? '-' + plant : ''), top: 'spr_top', prefix: 'Vtop', files: FILES, cpp: 'fpga/sim/scld2/spr_bench.cpp', defines: plant ? [plant] : [] });
 
 export function sprScene(OUT) {

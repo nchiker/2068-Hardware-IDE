@@ -25,9 +25,21 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   output d_act,                                                // W1: the display's fetch is wanted or running (scld2_disp)
   // R2: the sprites' SDRAM job (scld2_spr, to ts_sdram_port): 4 words of one sprite row; sp_rt toggles when the fourth is in the sprites' buffer
   output sp_t, output sp_b, output [14:0] sp_line, input sp_rt, input sp_rwe, input [2:0] sp_wa,
+  // F-231, the screen watch: ts_mem's write hook, the display RAM's port B, the DMA's video piece. busy is the DMA's "engine busy": the engine, a sweep, marked cells.
+  input hk_we, input [13:0] hk_a, output v_req, output [12:0] v_addr, input v_take, input [7:0] v_q, input mv_vid,
   // reports and the bench's debug group
   output [7:0] late_lines, output [7:0] sp_unfin, output [5:0] wbase, output [2:0] mode, output busy, output run, output start, output [9:0] slot_v
 );
+  // ---- the screen watch ($45)
+  wire e_busy, sw_act, flush_wait, dma_bsy, int_start, sweep_o; wire [4:0] p_idx; wire [7:0] wp_q, link, vl, vt;
+  wire w_hit = c_reg == 6'h05;
+  wire c_dem = c_req & c_we & (((c_reg == 6'h12) & (c_wdata != 8'd0)) | (c_reg == 6'h07));
+  // a start must not meet a mode write, or a $5C access (R1-1)
+`ifdef PLANT_MEET
+  wire w_block = c_req & (c_reg == 6'h01);                        // bench only: the start does not stay away from $5C (R1-1 then has to hold)
+`else
+  wire w_block = c_req & ((c_reg == 6'h01) | (c_reg == 6'h1C));
+`endif
   // ---- the engine
   wire e_hit, e_ack, e_wait, mode_wr, drawn, set; wire [7:0] e_rdata;
   wire m_hit, m_ack_c, m_wait_c; wire [7:0] m_rdata_c;
@@ -42,18 +54,23 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
     .cpu_ack(e_ack), .cpu_wait(e_wait), .cpu_rdata(e_rdata), .cpu_hit(e_hit), .flip_pending(flip_pend), .mode(mode), .drawn(drawn), .set_o(set), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .busy(busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m));
+    .busy(e_busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m),
+    .int_start(int_start), .sw_act(sw_act), .flush_wait(flush_wait), .wp_q(wp_q), .sweep_o(sweep_o), .p_idx_o(p_idx), .view_left_o(vl), .view_top_o(vt));
+  assign busy = e_busy | dma_bsy;
+  scld2_watch u_watch (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_wr45(c_req & w_hit & c_we), .cpu_wdata(c_wdata), .link_o(link), .hk_we(hk_we), .hk_a(hk_a), .view_left(vl), .view_top(vt),
+    .frame_tick(frame_tick), .demand(c_dem), .mv_vid(mv_vid), .busy(e_busy), .sweeping(sweep_o), .r_hold(r_hold), .block(w_block | q_req), .meet(c_req & (c_reg == 6'h1C)), .int_start(int_start), .p_idx(p_idx[3:0]), .p_q(wp_q),
+    .v_req(v_req), .v_addr(v_addr), .v_take(v_take), .v_q(v_q), .flush_wait(flush_wait), .sw_act(sw_act), .dma_busy(dma_bsy));
   scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .q_run(c_run), .q_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .run_busy(c_busy), .run_cnt(c_cnt));
   // ---- the other registers and the palette
   wire g_ack, g_wait; wire [7:0] g_rdata; wire pal_we; wire [7:0] pal_wa, pal_ra; wire [23:0] pal_wd, pal_rq;
-  scld2_regs u_regs (.clk(clk), .rst(rst), .cpu_req(c_req & ~e_hit & ~m_hit & ~s_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_ack(g_ack), .cpu_wait(g_wait), .cpu_rdata(g_rdata),
+  scld2_regs u_regs (.clk(clk), .rst(rst), .cpu_req(c_req & ~e_hit & ~m_hit & ~s_hit & ~w_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_ack(g_ack), .cpu_wait(g_wait), .cpu_rdata(g_rdata),
     .frame_tick(frame_tick), .line(line_in), .wbase(wbase), .pal_we(pal_we), .pal_wa(pal_wa), .pal_wd(pal_wd), .pal_ra(pal_ra), .pal_rq(pal_rq));
   scld2_pal u_pal (.clk_m(clk), .we(pal_we), .wa(pal_wa), .wd(pal_wd), .rb_a(pal_ra), .rb_q(pal_rq), .clk_p(clk_p), .ra_a(pa_a), .ra_q(pa_q));
   // ---- the second picture and the camera
   wire shown; wire [8:0] xlive, ylive;
   wire m_own, mo_re, mo_we; wire [12:0] mo_addr; wire [17:0] mo_d;
   scld2_motion u_motion (.clk(clk), .rst(rst), .mode_wr(mode_wr), .mode(mode), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata),
-    .cur(set), .drawn(drawn), .busy(busy), .run(run), .r_hold(r_hold), .cpu_hit(m_hit), .cpu_ack(m_ack_c), .cpu_wait(m_wait_c), .cpu_rdata(m_rdata_c), .latch_tick(latch_tick),
+    .cur(set), .drawn(drawn), .busy(e_busy | sw_act), .run(run), .r_hold(r_hold), .cpu_hit(m_hit), .cpu_ack(m_ack_c), .cpu_wait(m_wait_c), .cpu_rdata(m_rdata_c), .latch_tick(latch_tick),
     .m_own(m_own), .m_addr(mo_addr), .m_re(mo_re), .m_we(mo_we), .m_d(mo_d), .r_q(r_q), .shown(shown), .xlive(xlive), .ylive(ylive), .flip_pending(flip_pend), .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go));
   // ---- the sprites (R2)
   scld2_spr u_spr (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_hit(s_hit), .cpu_ack(s_ack), .cpu_wait(s_wait), .cpu_rdata(s_rdata),
@@ -72,9 +89,9 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   assign d_act = disp_act | sp_act;                                       // R2: the DMA hold's wait for the movers covers the sprites' reads too
   assign slot_want = d_req;
   // ---- J3: the CPU's answer
-  assign c_ack = e_hit ? e_ack : m_hit ? m_ack_c : s_hit ? s_ack : g_ack;
-  wire w_now = e_hit ? e_wait : m_hit ? m_wait_c : s_hit ? s_wait : g_wait;
-  wire [7:0] d_now = e_hit ? e_rdata : m_hit ? m_rdata_c : s_hit ? s_rdata : g_rdata;
+  assign c_ack = w_hit ? c_req : e_hit ? e_ack : m_hit ? m_ack_c : s_hit ? s_ack : g_ack;
+  wire w_now = w_hit ? 1'b0 : e_hit ? e_wait : m_hit ? m_wait_c : s_hit ? s_wait : g_wait;
+  wire [7:0] d_now = w_hit ? link : e_hit ? e_rdata : m_hit ? m_rdata_c : s_hit ? s_rdata : g_rdata;
   always @(posedge clk) begin
 `ifdef PLANT_WAIT
     c_wait <= 1'b0;                                    // bench-only fault: the wait is not passed on

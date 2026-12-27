@@ -15,12 +15,14 @@ import { createDmaPart } from '../../../core/dma.js';
 import { createScld2, VID } from '../../../core/scld2.js';
 import { builder, REG, QCODE } from '../scld2/engine-seq.mjs';
 import { c2Script } from '../scld2/c2-script.mjs';
+import { keysFor } from '../../../tests/rom-compare/keymap.mjs';
+import { MATRIX_KEY } from '../../../app/pc-keyboard.js';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const ORG = 0x8000, TABLE = 0xC000, RESULTS = 0xF000, DONE = 0xFFF0, DMA_SRC = 0xA000, DMA_DST = 0xB000, DMA_LEN = 1000, DMA_GOES = 12;
 
 // op codes of the table
-const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, TIGHT = 13, SPIN = 14, SPINW = 15, TIGHT0 = 16, END = 0;
+const W = 1, R = 2, WAIT = 3, DELAY = 4, JUMP = 5, POKE = 6, PEEK = 7, DROP = 8, GOREAD = 9, FRAMES = 10, LINE = 11, FILL = 12, TIGHT = 13, SPIN = 14, SPINW = 15, TIGHT0 = 16, LDIRC = 200, END = 0;
 export const MARK = 0xEFF0;                    // R1: a program's step number, for the reference (which pictures to take)
 const SOURCE = `
         org ${ORG}
@@ -31,6 +33,8 @@ next:   ld a,(hl)
         inc hl
         or a
         jp z,done
+        cp ${LDIRC}
+        jp z,opldir
         dec a
         jp z,opw
         dec a
@@ -256,6 +260,25 @@ opjump: ld a,(hl)
         ld h,(hl)
         ld l,a
         jp (hl)
+opldir: push de                 ; F-231: LDIR, the entry is the source, the target and the length
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        push de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld c,(hl)
+        inc hl
+        ld b,(hl)
+        inc hl
+        ex (sp),hl
+        ldir
+        pop hl
+        pop de
+        jp next
 oppoke: ld c,(hl)
         inc hl
         ld b,(hl)
@@ -299,6 +322,7 @@ function list() {
     jump: (a) => { t.push(JUMP, a & 255, a >> 8); },
     poke: (a, v) => { t.push(POKE, a & 255, a >> 8, v & 255); },
     peek: (a) => { t.push(PEEK, a & 255, a >> 8); },
+    ldir: (src, dst, len) => { t.push(LDIRC, src & 255, src >> 8, dst & 255, dst >> 8, len & 255, len >> 8); },
     goRead: (a) => { t.push(GOREAD, a & 255, a >> 8); },
     frames: (n) => { t.push(FRAMES, n & 255); },
     line: (n) => { t.push(LINE, n & 255); },
@@ -768,12 +792,142 @@ function spriteLoadProgram(setting, mode = 4) {
   return L.t;
 }
 
+// ---- F-231: the screen watch (tests/fpga-scld2r4.mjs; fpga/SCREEN_LINK_REVIEW.md). Stock screen writes by the CPU, LDIR and the DMA with the watch on; the pictures of the marked steps (two quiet frames
+// each), the records read back and video memory against core/scld2.js. FLASH is left out of the pictures' attributes (its phase depends on the frame); the records' FLASH bit is checked by cell reads.
+const rng = (seed) => { let x = seed >>> 0 || 1; return () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x >>> 8; }; };
+// n pokes into the stock screen, about a third of them colour bytes; rows: [first, last] character row
+function stockPokes(L, n, seed, rows = [0, 23]) {
+  const r = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const row = rows[0] + r() % (rows[1] - rows[0] + 1), col = r() % 32;
+    if (r() % 3 === 0) L.poke(0x5800 + row * 32 + col, r() & 0x7F);
+    else L.poke(0x4000 + ((row & 0x18) << 8) + ((r() & 7) << 8) + ((row & 7) << 5) + col, r());
+  }
+}
+// a step held one frame and then cleared: the reference takes only the quiet frame's picture (the watch draws at its own pace while the next step writes)
+const quietSteps = (L) => { const s = r1Steps(L); return { step: () => s.step(1) }; };
+const records = (L, n) => { L.w(0x5B, 0); for (let i = 0; i < n; i++) L.r(0x5C); };
+const dmaSet = (L, sp, src, tp, tgt, len) => { dmaGo(L, sp, src, tp, tgt, len); L.r(0xF1); };      // the next instruction after the DMA's hold
+const winRecord = (L, n, col, row, cols, rows) => { L.w(VID.window, n); L.w(VID.rindex, 0); for (const v of [col, row, cols, rows]) L.w(VID.rdata, v); L.w(VID.window, 0); };
+const watchOn = 1, watchHold = 9;
+function r4WatchProgram() {
+  const L = list(), s = quietSteps(L);
+  stockPokes(L, 120, 11);
+  for (const mode of [1, 2]) {
+    const seed = mode * 100;
+    L.w(VID.mode, mode); L.delay(60);
+    if (mode === 1) L.w(0x45, watchOn);
+    s.step(); records(L, 96);
+    L.r(0x45); stockPokes(L, 140, seed + 1); s.step(); records(L, 96);
+    dmaSet(L, 4, 0x2A, 0, 0x5800 + 200, 100); dmaSet(L, 0, DMA_SRC, 0, 0x4800 + 7, 200); dmaSet(L, 0, DMA_SRC + 3, 0, 0x4000 + 31, 40); s.step();
+    L.w(0x45, watchHold); L.r(0x45); stockPokes(L, 60, seed + 2); s.step();
+    L.w(0x45, watchOn); stockPokes(L, 30, seed + 3); s.step();
+    L.w(0x45, 0); stockPokes(L, 40, seed + 4); s.step();
+    L.w(0x45, 0xF2 | watchOn); L.r(0x45); s.step(); records(L, 96);
+    L.w(0x45, watchOn);
+    // windows 2 and 3 open: their cells are left, by the pokes and by a whole redraw
+    winRecord(L, 2, 3, 2, 8, 5); winRecord(L, 3, 20, 10, 6, 9); stockPokes(L, 120, seed + 5); s.step();
+    L.w(0x45, 0); L.w(0x45, watchOn); s.step(); records(L, 96);
+    winRecord(L, 2, 0, 0, 0, 0); winRecord(L, 3, 0, 0, 0, 0);
+    // FILL running: the pokes beside it are drawn after it
+    L.wait(); L.w(VID.pindex, 0); for (const v of boxParams(1, 100, 0, 0)) L.w(VID.pdata, v); L.w(VID.command, 12); stockPokes(L, 60, seed + 6); L.wait(); s.step();
+    // the second picture: the cells marked before $47 go into picture 0
+    stockPokes(L, 30, seed + 7); L.w(0x47, 1); stockPokes(L, 60, seed + 8); s.step(); records(L, 96);
+    L.w(0x46, 1); s.step(); L.w(0x46, 0); L.w(0x47, 0); s.step();
+    // the view: 32 or more draws nothing, a small one moves and cuts
+    L.w(0x45, 0); L.w(0x58, 40); L.w(0x45, watchOn); stockPokes(L, 30, seed + 9); s.step();
+    L.w(0x45, 0); L.w(0x58, 3); L.w(0x59, 2); L.w(0x45, watchOn); stockPokes(L, 50, seed + 10); s.step();                      // no record reads here: the lab clears them at a view change (part 2)
+    L.w(0x45, 0); L.w(0x58, 0); L.w(0x59, 0); L.w(0x45, watchOn); s.step();  // a view change with the watch on is not followed yet (part 2)
+  }
+  L.w(VID.mode, 0); L.delay(60); stockPokes(L, 30, 7); s.step(); L.r(0x45);
+  return L.t;
+}
+// speed: LDIR and DMA over the whole screen at 1x, 4x and 8x while the sweeps run; no write lost
+function r4SpeedProgram() {
+  const L = list(), s = quietSteps(L);
+  L.w(VID.mode, 2); L.delay(60); L.w(0x45, watchOn); s.step();
+  [0, 2, 3].forEach((setting, k) => {
+    L.w(0x08, setting);
+    for (let pass = 0; pass < 3; pass++) {
+      L.ldir(0x0100 + 0x0700 * k + 0x131 * pass, 0x4000, 0x1800);
+      for (let row = 0; row < 24; row++) { L.poke(0x5800 + row * 32, (row * 5 + k * 9 + pass * 17) & 0x7F); L.ldir(0x5800 + row * 32, 0x5801 + row * 32, 31); }
+      dmaSet(L, 0, DMA_SRC + k * 11 + pass, 0, 0x4000 + 2048 * k + 100 * pass, 700);
+      dmaSet(L, 4, 0x11 * (k + 1) + pass, 0, 0x5900 + 7 * pass, 64);
+    }
+    s.step(); records(L, 96);
+    L.w(0x08, 0);
+  });
+  // cell 0 written again just after the frame's sweep has read it: the second value must be drawn by the next frame's (the mark is cleared before the read)
+  for (let k = 0; k < 3; k++) { L.frames(2); L.poke(0x4000, 0x55 ^ k); L.poke(0x5800, 0x17 + k); L.frames(1); L.poke(0x4000, 0xF0 ^ k); L.poke(0x5800, 0x29 + k); s.step(); }
+  return L.t;
+}
+// order: what must come after the marked cells (a command, $83, $84, $47, a video DMA) and what need not wait ($46, $5C), each right after a stock write
+function r4OrderProgram() {
+  const L = list(), s = quietSteps(L);
+  L.w(VID.mode, 2); L.delay(60); L.w(0x45, watchOn); stockPokes(L, 150, 21); s.step();
+  // $5C while whole redraws run (nothing changes, so every byte is the same before, during and after; R1-1)
+  for (let k = 0; k < 3; k++) { L.w(0x45, 0); L.w(0x45, watchOn); records(L, 420); }
+  s.step();
+  // a box right after a stock write to the cells it covers
+  for (let k = 0; k < 8; k++) {
+    L.wait(); L.w(VID.pindex, 0); for (const v of boxParams(8 * k, 8 * k + 3, 40, 10, k & 1)) L.w(VID.pdata, v);
+    L.poke(0x4000 + 32 * (k + 0) + k + 1, 0xA5 ^ k); L.poke(0x5800 + 32 * (k + 1) + k + 1, 0x20 + k); L.w(VID.command, 4);
+  }
+  L.wait(); s.step(); records(L, 256);
+  stockPokes(L, 12, 22); L.w(VID.command, 0x83); for (let i = 0; i < 16; i++) L.r(0x57);
+  stockPokes(L, 12, 23); L.w(VID.command, 0x84); L.r(0x57); L.r(0x57);
+  // $46 right after a write (no flush), then $47
+  stockPokes(L, 6, 24); L.w(0x46, 0); L.r(0x46);
+  stockPokes(L, 40, 25); L.w(0x47, 1); stockPokes(L, 25, 26); s.step(); L.w(0x46, 1); s.step(); L.w(0x46, 0); L.w(0x47, 0); s.step();
+  // a video DMA right after stock writes: the first lines of picture 0 to RAM, then video memory into the stock screen (its own writes are marked while it runs)
+  for (let k = 0; k < 4; k++) {
+    stockPokes(L, 16, 30 + k, [0, 0]); dmaSet(L, 2, 256 * (2 * k + 1), 0, DMA_DST + 256 * k, 256);
+    for (let i = 0; i < 16; i++) L.peek(DMA_DST + 256 * k + 15 * i + 1);
+  }
+  stockPokes(L, 10, 34); dmaSet(L, 2, 256 * 40, 0, 0x4800, 600); s.step(); records(L, 96);
+  // what *mode does: a mode write, the screen cleared, $47 = 1, cleared again, $47 = 0 ($47 first finishes the sweep into the old picture)
+  L.w(VID.mode, 1); L.delay(60);
+  const cls = () => { L.poke(0x4000, 0); L.ldir(0x4000, 0x4001, 0x17FF); L.poke(0x5800, 0x38); L.ldir(0x5800, 0x5801, 0x2FF); };
+  cls(); L.w(0x47, 1); cls(); stockPokes(L, 40, 41); L.w(0x47, 0); stockPokes(L, 40, 42); s.step(); L.w(0x46, 1); s.step(); L.w(0x46, 0); s.step();
+  // an answer survives a flush
+  L.w(VID.pindex, 0); for (const v of [20, 0, 12, 0]) L.w(VID.pdata, v); L.w(VID.command, 0x80); L.wait();
+  stockPokes(L, 60, 43); L.frames(3); L.w(0x56, 0); for (let i = 0; i < 4; i++) L.r(0x57);
+  L.r(VID.command);
+  return L.t;
+}
+// basic: typed lines, run by RUN and ENTER (the trace's input events). A step is POKE 61424,n after a PAUSE, cleared before the next line draws; the end is POKE 65520,165
+export const R4_BASIC = [
+  '10 *MODE 2: {PRINT} {INK} 2;"O"; {INK} 4;"/": {PAUSE} 9: {POKE} 61424,1: {PAUSE} 5: {POKE} 61424,0',
+  '20 {PLOT} 10,10: {DRAW} 100,50: {PAUSE} 9: {POKE} 61424,2: {PAUSE} 5: {POKE} 61424,0',
+  '30 {LIST}: {PAUSE} 9: {POKE} 61424,3: {PAUSE} 5: {POKE} 61424,0',
+  '40 *MODE 1: {PRINT} {PAPER} 6; {BRIGHT} 1;"ONE": {PLOT} 200,100: {PAUSE} 9: {POKE} 61424,4: {PAUSE} 5: {POKE} 61424,0',
+  '50 *MODE 0: {PRINT} "TWO": {PAUSE} 9: {POKE} 61424,5: {PAUSE} 5: {POKE} 65520,165: {PAUSE} 0',          // no report: the program still runs when the bench ends
+];
+export const R4_EVENTS = (() => {
+  const events = new Map(); let f = 2;
+  for (const names of [['R'], ['ENTER']]) { const data = new Array(8).fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; data[row] &= ~(1 << bit); } events.set(f, data); events.set(f + 6, new Array(8).fill(0x1F)); f += 14; }
+  return events;
+})();
+// the machine booted, past the copyright screen, the lines typed, the added parts reset (the start-up door's effect), at the first instruction boundary after T 48 of a frame: for the trace and the reference alike
+export function r4Basic(m) {
+  const chord = (names) => { m.keyboard.matrix.fill(0x1F); for (const n of names) { const { row, bit } = MATRIX_KEY[n]; m.keyboard.matrix[row] &= ~(1 << bit); } };
+  const press = (names, down = 6, up = 6) => { chord(names); for (let i = 0; i < down; i++) m.runFrame(); chord([]); for (let i = 0; i < up; i++) m.runFrame(); };
+  for (let i = 0; i < 220; i++) m.runFrame();
+  press(['ENTER'], 6, 20);
+  for (const line of R4_BASIC) { for (const keys of keysFor(line)) press(keys); press(['ENTER'], 6, 30); }                                  // the listing after ENTER takes a while
+  for (let i = 0; i < 20; i++) m.runFrame();
+  for (const dev of m.bus.devices) if (typeof dev.reset === 'function' && (dev.name === 'hardware registers' || dev.name === 'added memory')) dev.reset();
+  for (let n = 0; ((m.bus.ticks - m.bus.frameStart) / 8 < 48 || m.cpu.state.halted) && m.bus.ticks < m.bus.frameStart + 200 * 8; n++) m.stepInstruction();
+  if (m.cpu.state.halted) throw new Error('r4-basic: the CPU is halted at the start of the trace');
+  return m;
+}
 export const FREE_PROGRAMS = [[4, 0], [4, 1], [4, 2], [4, 3], [1, 0], [2, 1], [3, 2], [1, 3]];      // [mode, $08 setting]
 export const SC4_PROGRAMS = {
   ...Object.fromEntries(FREE_PROGRAMS.map(([m, s]) => ['w1-free-' + m + '-' + s, () => freeProgram(m, s)])),
   'w1-fill-4': fillProgram, 'w1-tiny-4': tinyProgram, 'w1-mode0': mode0Program, 'w1-mode0t': mode0tProgram,
   'w1-busy-2': () => busyProgram(2), 'w1-busy-4': () => busyProgram(4),
   'r1-camera-1': () => cameraProgram(1), 'r1-camera-2': () => cameraProgram(2), 'r1-camera-3': () => cameraProgram(3), 'r1-camera-4': () => cameraProgram(4),
+  'r4-watch': r4WatchProgram, 'r4-speed': r4SpeedProgram, 'r4-order': r4OrderProgram,
   'r1-latch': latchProgram, 'r1-flash': flashProgram, 'r1-records': recordsProgram, 'r1-draw1': draw1Program,
   'r5-m1': () => windowsProgram(1), 'r5-m2': () => windowsProgram(2), 'r5-m4': () => windowsProgram(4), 'r5-m6': () => windowsProgram(6),
   'r2-m1': () => spriteProgram(1), 'r2-m2': () => spriteProgram(2), 'r2-m3': () => spriteProgram(3), 'r2-m4': () => spriteProgram(4), 'r2-load-1x': () => spriteLoadProgram(0), 'r2-load-4x': () => spriteLoadProgram(2), 'r2-load-8x': () => spriteLoadProgram(3),
@@ -821,7 +975,9 @@ export function loadDemo(m, name, setState) {
   return m;
 }
 export function sc4Setup(name, H) {
-  const { f9Machine, setState, counted } = H, m = counted(f9Machine('classic-f9', {}));
+  const { f9Machine, setState, counted } = H;
+  const m = counted(f9Machine('classic-f9', {}));
+  if (name === 'sc4-r4-basic') return r4Basic(m);             // the trace only gives the start state and the keys: the F9 fit has no SCLD 2 (and cannot trace its waits)
   return name.startsWith('sc4-demo-') ? loadDemo(m, name.slice(9), setState) : loadProgram(m, name.slice(4), setState);
 }
 

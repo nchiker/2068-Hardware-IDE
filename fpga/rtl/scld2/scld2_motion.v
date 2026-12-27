@@ -107,7 +107,12 @@ module scld2_motion (
         end
       end
       // ---- the writes (after the latch: a write in the latch's clock waits for the next frame, as JS latches before it stores)
-      if (m_own) got <= ~got;
+      // R1-1: an access that stops being served (the engine starts) begins again
+`ifdef PLANT_GOT
+      if (m_own) got <= ~got;                                    // planted fault (bench only): `got` stays, the record read before the engine ran is taken
+`else
+      if (!ready) got <= 1'b0; else if (m_own) got <= ~got;
+`endif
       if (cpu_ack && is5c) begin
         if (part == 2'd2) begin part <= 2'd0; recno <= (recno >= last_cell) ? 12'd0 : recno + 12'd1; end else part <= part + 2'd1;
       end

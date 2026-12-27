@@ -151,6 +151,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   localparam SC = 0;
 `endif
   wire sc_req, sc_we, sc_ack, sc_wait, mv_busy, mv_left, mv_vid, sc_busy, sc_d_req, sc_d_ack, sc_d_rvalid; wire sc_d_act; wire [5:0] sc_reg, sc_wbase; wire [7:0] sc_wd, sc_rdata; wire sc_latch, sc_flash; wire [8:0] vline;
+  wire scr_we, sw_req, sw_take; wire [13:0] scr_a; wire [12:0] sw_addr; wire [7:0] sw_q;      // F-231: the screen watch
   wire [2:0] sc_mode; wire [16:0] sc_d_addr; wire [31:0] sc_d_rdata;
   wire ej_t, ej_we, ej_h, ej_tk, er_t, sd_rwe; wire [14:0] ej_line; wire [2:0] sd_wa, sd_ra; wire [31:0] sd_wq, sd_rd; wire [3:0] sd_wm;      // the engine's jobs (scld2_ebuf and ts_sdram_port)
   // review 4 (W1): the DMA hold waits for the movers while the SCLD 2 is in a mode other than 0, and after a switch to mode 0 until the display's last fetch has ended and the movers are idle.
@@ -192,6 +193,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
 `endif
     .io_wr_start_o(io_wr_start), .line_o(vline), .vwb(sc_wbase), .latch_o(sc_latch), .flash_o(sc_flash),
+    .scr_we(scr_we), .scr_a(scr_a), .w_req(sw_req), .w_addr(sw_addr), .w_take(sw_take), .w_q(sw_q),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .speaker(speaker), .mic(mic),
     .dbg_a(dbg_a), .dbg_do(dbg_do), .dbg_pins(dbg_pins), .dbg_intack_n(dbg_intack_n), .dbg_di(dbg_di), .dbg_int_n(dbg_int_n), .dbg_cen(dbg_cen), .dbg_phase(dbg_phase), .dbg_row_new(dbg_row_new), .dbg_t1(dbg_t1), .dbg_due(dbg_due), .dbg_cyc1(dbg_cyc1), .dbg_f4(dbg_f4), .dbg_ff(dbg_ff),
     .dbg_wait_n(dbg_wait_n), .dbg_hold(dbg_hold), .dbg_cen_in(dbg_cen_in), .dbg_reg(dbg_reg), .dbg_bwz(dbg_bwz), .dbg_bq(dbg_bq), .dbg_bsetei(dbg_bsetei),
@@ -212,7 +214,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     .ej_t(ej_t), .ej_we(ej_we), .ej_h(ej_h), .ej_line(ej_line), .ej_tk(ej_tk), .er_t(er_t), .clk_sd(clk_sd), .sd_wa(sd_wa), .sd_wq(sd_wq), .sd_wm(sd_wm), .sd_rwe(sd_rwe), .sd_ra(sd_ra), .sd_rd(sd_rd),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_unfin(sp_unfin),
     .d_req(sc_d_req), .d_addr(sc_d_addr), .d_ack(sc_d_ack), .d_rvalid(sc_d_rvalid), .d_rdata(sc_d_rdata), .d_act(sc_d_act), .slot_want(),
-    .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(sc_busy), .run(sc_run_o), .start(), .slot_v());
+    .late_lines(sc_late_o), .wbase(sc_wbase), .mode(sc_mode), .busy(sc_busy), .run(sc_run_o), .start(), .slot_v(),
+    .hk_we(scr_we), .hk_a(scr_a), .v_req(sw_req), .v_addr(sw_addr), .v_take(sw_take), .v_q(sw_q), .mv_vid(mv_vid));
   // the hold's ticks by kind: {the DMA's stop, the SCLD 2 wait's stop, the DMA hold's extension for the movers (SC8)}
   assign sc_unfin_o = sp_unfin;
   // the longest time a $84 write (register $52) was held, in machine clocks
@@ -242,7 +245,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `endif
 `else
   assign wk_free = 32'd0;
-  assign sc_busy = 1'b0; assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_t = 1'b0; assign ej_we = 1'b0; assign ej_h = 1'b0; assign ej_line = 15'd0; assign sd_wq = 32'd0; assign sd_wm = 4'd0; assign sp_t = 1'b0; assign sp_b = 1'b0; assign sp_line = 15'd0; assign sp_unfin = 8'd0;
+  assign sw_req = 1'b0; assign sw_addr = 13'd0; assign sc_busy = 1'b0; assign sc_ack = 1'b0; assign sc_rdata = 8'd0; assign sc_wbase = 6'd0; assign sc_mode = 3'd0; assign sc_d_req = 1'b0; assign sc_d_act = 1'b0; assign sc_d_addr = 17'd0; assign ej_t = 1'b0; assign ej_we = 1'b0; assign ej_h = 1'b0; assign ej_line = 15'd0; assign sd_wq = 32'd0; assign sd_wm = 4'd0; assign sp_t = 1'b0; assign sp_b = 1'b0; assign sp_line = 15'd0; assign sp_unfin = 8'd0;
 `endif
   ts_gateway #(.SCLD2(SC)) u_gw(.newkeys(28'd0), .keys_quiet(), .ay2_mix(), .stor(rc_stor), .st_rsel(st_bsel || nt_bsel), .st_ra(nt_bsel ? nt_bra : st_bra), .st_we_x(st_bwe || nt_bwe), .st_wa(st_bwe ? st_bwa : nt_bwa), .st_wd(st_bwe ? st_bwd : nt_bwd), .st_q(st_bq), .st_busy(st_bbusy), .mv_left(mv_left), .mv_vid(mv_vid), .sc_busy(sc_busy), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .mv_busy(mv_busy), .sc_on(sc_mode != 3'd0), .clk(clk), .rst(rst_eff), .gw_on(gw_on), .banks(gw_banks), .ex_sd(ex_sd && !ex_std), .a(a_o), .f4(f4_o), .ff7(dbg_ff[7]), .fetch_go(fetch_go), .read_go(read_go), .read_take(read_take), .intack(intack), .di_take(di_take),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
