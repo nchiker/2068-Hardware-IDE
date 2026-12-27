@@ -171,7 +171,7 @@ A short program in Classic+* (`*hit`) and one in LeapNext (`PRINT HIT(0,1)`): tw
 As 2.2, decision F-230. Differences from the text above:
 - The compare takes one column in 2 clocks, one comparator, and one more clock at a row's end.
 - The longest hold seen on the bench (16 sprites a line, modes 2 and 4) was 9,036 machine clocks; the bench's memory is slower than the port.
-- `fpga-scld2r2-hit` covers 2.5 (planted HITMIR, HITLATCH, HITLOST) except "a shape written just before", which is in the machine scenario (`askOverlaps`, scld2r2 machine and r3 sprites56). Its full-picture scene leaves out modes 5 and 6: with the bench's slow memory 16 sprites in both picture lines do not finish.
+- `fpga-scld2r2-hit` covers 2.5 (planted HITMIR, HITLATCH, HITLOST) except "a shape written just before", which is in the machine scenario (`askOverlaps`, scld2r2 machine and r3 sprites56); the load program asks $84 in each round (scld2r2 load, r3 load56). Its full-picture scene leaves out modes 5 and 6: with the bench's slow memory 16 sprites in both picture lines do not finish.
 - `fpga-scld2r5` no longer expects `$84` to be refused; its planted ELSE and OLDANS went with the code, the engine part now plants REFUSE.
 
 ---

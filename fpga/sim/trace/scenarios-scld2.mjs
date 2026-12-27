@@ -755,6 +755,8 @@ function spriteLoadProgram(setting, mode = 4) {
     L.wait(); L.w(VID.pindex, 0); const p = boxParams(k, k, 400, 100, k & 1); p[8] = 64; p[10] = 80; for (const v of p) L.w(VID.pdata, v); L.w(VID.command, 5);
     dmaGo(L, 0, DMA_SRC + k, 0, 0x6000, 4096);
     for (let i = 0; i < 24; i++) { L.delay(255); L.peek(0xA000 + i * 64 + k); L.poke(0xB000 + i + k * 24, i + k); }      // the CPU's code, data and table are in the SDRAM: it reads it all the while
+    // $84 (F-230): sprite k against itself, so the shape rows come through the real memory port, in modes 5 and 6 too (load56)
+    L.w(VID.pindex, 0); L.w(VID.pdata, k); L.w(VID.pdata, k); L.w(VID.command, 0x84); L.w(VID.aindex, 0); L.r(VID.adata); L.r(VID.adata);
   }
   L.wait(); r1Steps(L).step(); askTouches(L);      // the picture at the end is compared, at every speed
   return L.t;
