@@ -226,6 +226,19 @@ GP0   (pin 1)   ----------------  pin 71</code></pre>
 node tools/fpga-send.mjs --list CARTS         # what is on the card</code></pre>
   <p class="fine">Names on the card are 8.3. Each file is read back and checked before it takes the old one’s place. About 8 KB a second. More: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/fpga/SEND.md">SEND.md</a>.</p>
 
+  <h3 id="own-rom">Add your own ROM</h3>
+  <p>Each folder in <code>ROMS</code> on the card is one line of the menu.</p>
+  <ol>
+    <li>Make a folder inside <code>ROMS</code> with a short name (8 characters or fewer), for example <code>MYSET</code>.</li>
+    <li>Put your ROM in it as <code>HOME.ROM</code>, exactly 16,384 bytes. Add <code>EXROM.ROM</code>, exactly 8,192 bytes, only if yours differs from the stock one.</li>
+    <li>Add <code>NAME.TXT</code>, a plain text file with one line: the name the menu shows.</li>
+    <li>Show the menu again (hold <b>S1</b> for 2 seconds) and press the set’s number.</li>
+  </ol>
+  <p>Copy the folder to the card in a PC, or send the files while the menu is up:</p>
+<pre><code>node tools/fpga-send.mjs HOME.ROM --to ROMS/MYSET
+node tools/fpga-send.mjs NAME.TXT --to ROMS/MYSET</code></pre>
+  <p class="fine">A file with another name is renamed as it goes: <code>node tools/fpga-send.mjs myrom.bin --to ROMS/MYSET --as HOME.ROM</code>. Leave <code>ROMS/CLASSIC</code> as it is. Command banks and the extra hardware a set may ask for: <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/DEVELOPER_GUIDE.md">Developer guide</a>, 7.4.</p>
+
   <h3>Run</h3>
   <p>With the card in, a menu appears. Do nothing for 6 seconds and the stock 2068 starts. To get the menu again, hold the board’s <b>S1</b> button for 2 seconds.</p>
   <table class="keys">

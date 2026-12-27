@@ -719,7 +719,25 @@ DELETE "log.txt"
 
 The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` holds `TEST.DCK`.
 
-**Your own ROM set.** A folder in `ROMS` with:
+**Your own ROM set (add your own ROM).** Each folder in `ROMS` is one line of the menu.
+
+1. Make a folder inside `ROMS` with a short name (8 characters or fewer), for example `MYSET`.
+2. Put your ROM in it as `HOME.ROM`, exactly 16,384 bytes. Add `EXROM.ROM`, exactly 8,192 bytes, only if yours differs from the stock one.
+3. Add `NAME.TXT`, a plain text file with one line: the name the menu shows.
+4. Show the menu again (hold S1 for 2 seconds) and press the set's number.
+
+Either copy the folder to the card in a PC, or send the files while the menu is up, from a copy of the repository (needs Node.js and sjasmplus):
+
+```
+node tools/fpga-send.mjs HOME.ROM --to ROMS/MYSET
+node tools/fpga-send.mjs NAME.TXT --to ROMS/MYSET
+```
+
+A file with another name is renamed as it goes: `node tools/fpga-send.mjs myrom.bin --to ROMS/MYSET --as HOME.ROM`. To remove the set, delete its folder in a PC. Do not change `ROMS/CLASSIC`: the menu's row 0 needs it.
+
+If the number is red or a message appears, see the menu messages (section 2.5); the usual cause is a file of the wrong size.
+
+All the files a set can have:
 
 | File | |
 |---|---|
