@@ -24,6 +24,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
     hidden, buf: new Uint8Array(0x800), ptr: 0, cause: 0, flags: 0, handle: 0, sel: 0, window: 0, frames: 0,
     handles: Array.from({ length: 8 }, () => ({ count: 0, state: 0, xor: 0 })), byte: 0,
     T: 0, spiBusyUntil: 0, spiCtl: 0, crc: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
+    pages: new Set(),                                        // every page the program has put in the window's register
   };
   if (helper) s.net = createNetHw({ buf: s.buf, helper, now: () => s.T, byteT });
   const work = new Uint8Array(0x2000);                       // $E000 with the window off: bank 3 page $FF
@@ -74,7 +75,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
         case P.buf: s.buf[s.ptr] = v; s.ptr = (s.ptr + 1) & 0x7FF; break;
         case P.ptrLo: s.ptr = (s.ptr & 0x700) | v; break;
         case P.ptrHi: s.ptr = (s.ptr & 0xFF) | ((v & 7) << 8); break;
-        case P.frame: if (ramWindow) s.window = v; break;
+        case P.frame: s.pages.add(v); if (ramWindow) s.window = v; break;
         case P.sel: s.exited = true; break;
         default: throw new Error('OUT to port ' + port.toString(16) + ' in a visit');
       }

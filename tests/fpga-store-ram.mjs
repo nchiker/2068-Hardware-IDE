@@ -6,7 +6,7 @@ import { mkdirSync, rmSync, openSync, ftruncateSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { buildStore } from '../fpga/build/store.mjs';
-import { createStoreBench } from '../fpga/sim/store/bench.mjs';
+import { createStoreBench, CAUSE } from '../fpga/sim/store/bench.mjs';
 import { makeCard } from '../fpga/sim/boot/boot-bench.mjs';
 import { createStoragePart, createMemoryDisk } from '../core/storage-part.js';
 
@@ -68,8 +68,13 @@ function driver(read, write, note = () => {}) {
   };
   return d;
 }
+// below page 126 of bank 0 is the 2068's RAM and nothing of m:'s: it holds a pattern, looked at again at the end
+const LOW = 126 * 0x2000, pattern = (i) => (i * 31 + (i >> 8) + 1) & 255;
+const banks = new Set(), boards = [];
+const fresh = () => { const m = new Uint8Array(0x200000); for (let i = 0; i < LOW; i++) m[i] = pattern(i); return m; };
 function board(options = {}) {
-  const bench = createStoreBench({ prog, ...options });
+  const bench = createStoreBench({ prog, bank0: fresh(), ...options });
+  banks.add(bench.bank0); boards.push(bench);
   if (options.card) options.card.now = () => bench.T;
   const d = driver((r) => bench.io.read(r), (r, v) => { bench.io.write(r, v); }, () => { longest = Math.max(longest, bench.maxVisitT); });
   d.bench = bench;
@@ -234,6 +239,56 @@ for (const n of [0, 100, 256]) {
   d.w(4, 1); d.w(7, 7);
   same('an m: handle stays over a failed card start', [k, a, d.close(1), d.load('K').data], [0, 1, 0, [7]]);
 }
+// ---- a 100,000-byte file: saved, a reset, appended to, loaded
+{ const a = board(); a.format(256); const x = bytes(100000, 21), y = bytes(1000, 22);
+  same('100,000 bytes saved', a.save('LONG', x), 0);
+  const r = board({ bank0: a.bench.bank0 });
+  same('100,000 bytes: appended after a reset', r.save('LONG', y, 0, 3), 0);
+  same('100,000 bytes: then loaded', r.load('LONG').data, [...x, ...y]);
+  same('100,000 bytes: free', r.free(), 262144 - Math.ceil(101000 / 256) * 256);
+}
+// ---- NEW: the program starts again with its old work RAM still there
+{ const d = board(); d.format(64); d.save('A', bytes(700, 1)); d.save('B', bytes(300, 2));
+  const files = d.all(), room = d.free();
+  d.named(2, 'HALFWAY'); d.put(bytes(3000, 8));
+  for (const h of d.bench.handles) Object.assign(h, { count: 0, state: 0, xor: 0 });     // (the hardware's own reset)
+  d.bench.sel = 0;
+  d.bench.visit({ pc: 0x6000, sp: 0x7F00, r: 0 }, CAUSE.fresh);
+  same('NEW: the free bytes', d.free(), room);
+  same('NEW: m: exists', d.r(13), 2);
+  same('NEW: the same files', d.all(), files);
+  same('NEW: a file read, then one written', [d.load('A').data, d.save('C', [5]), d.load('C').data], [bytes(700, 1), 0, [5]]);
+}
+// ---- an entry a reset left half written: a size over what the chain has is cut to the chain
+{ const DIR = 127 * 0x2000, CHAIN = 126 * 0x2000;
+  const a = board(); a.format(64); a.save('A', bytes(1000, 1)); a.save('B', bytes(600, 2)); a.save('C', bytes(300, 3));
+  const m = a.bench.bank0, entry = (n) => DIR + n * 32, first = (n) => m[entry(n) + 16] + m[entry(n) + 17] * 256 - 1;
+  m[entry(1) + 13] = 5000 & 255; m[entry(1) + 14] = 5000 >> 8;                          // A: its size asks for 20 blocks, its chain has 4
+  m[CHAIN + 2 * first(2)] = 0; m[CHAIN + 2 * first(2) + 1] = 0;                        // B: 3 blocks by its size, the chain stops at the first
+  m[entry(3) + 16] = 0; m[entry(3) + 17] = 0;                                          // C: a size and no first block
+  const r = board({ bank0: m });
+  same('cut: free', r.free(), 65536 - 1024 - 256);
+  same('cut: the sizes', r.all(), [['A', 1024], ['B', 256], ['C', 0]]);
+  same('cut: the bytes', [r.load('A').data.slice(0, 1000), r.load('B').data, r.load('C').data], [bytes(1000, 1), bytes(600, 2).slice(0, 256), []]);
+  same('cut: append, then the bytes', [r.save('B', [9, 8], 0, 3), r.save('D', bytes(500, 4)), r.load('B').data, r.load('D').data], [0, 0, [...bytes(600, 2).slice(0, 256), 9, 8], bytes(500, 4)]);
+}
+// ---- the longest visits: the search for a free block past a long run of used ones, and 255 names that agree in their first 6 letters
+{ const a = board(); a.format(1024); same('4,000 blocks used', a.save('BIG', bytes(1024000, 5)), 0);
+  const d = board({ bank0: a.bench.bank0 });                                            // (after a reset the search starts at block 0)
+  same('a block past them', [d.save('S', [1, 2]), d.load('S').data], [0, [1, 2]]);
+  check('long run of used blocks: no visit over 4 ms', d.bench.maxVisitT <= 112896, d.bench.maxVisitT + ' T');
+  longest = Math.max(longest, d.bench.maxVisitT);
+}
+{ const d = board(); d.format(1024); const name = (i) => 'ABCDEF' + i.toString(16).toUpperCase().padStart(2, '0');
+  let bad = 0; for (let i = 0; i < 255; i++) if (d.save(name(i), [i])) bad++;
+  same('255 like names', bad, 0);
+  same('like names: the last, a missing one, written again, erased', [d.load(name(254)).data, d.named(1, name(255)), d.save(name(254), [7]), d.save(name(254), [8], 0, 3), d.load(name(254)).data, d.named(6, name(254)), d.named(1, name(254))], [[254], 2, 0, 0, [7, 8], 0, 2]);
+  check('255 like names: no visit over 4 ms', d.bench.maxVisitT <= 112896, d.bench.maxVisitT + ' T');
+  longest = Math.max(longest, d.bench.maxVisitT);
+}
+check('nothing written below page 126 of bank 0 (the 2068\'s RAM)', [...banks].every((m) => m.subarray(0, LOW).every((v, i) => v === pattern(i))));
+{ const odd = [...new Set(boards.flatMap((s) => [...s.pages]))].filter((p) => p !== 0 && p < 126);   // (1-7 are stopped by the hardware, which the bench does not show in bank0)
+  same('the window is never asked for a page below 126', odd, []); }
 check('no visit over 4 ms at 8x', longest <= 112896, longest + ' T');
 console.log(failed + ' failed of ' + checks + ' checks; longest visit ' + longest + ' T');
 process.exit(failed ? 1 : 0);
