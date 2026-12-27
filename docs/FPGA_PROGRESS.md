@@ -12,6 +12,7 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen). The release build with both is in flash since 2026-12-27; on it only the menu's file listing has been tried.
 
 ## Merged, not yet tried on the board
+- Screen watch (stock `PRINT`/`PLOT` into modes 1 and 2): release build passes; the board check waits, the debug build of `d9233b5` misses timing.
 - Video DMA; sprites in modes 5 and 6.
 - New keys (`$20-$25`); faster scrolling with a window open; several files open for writing; card pull-out; tapes picked from the card menu.
 - Saving on the new menu's Setup page: never tried on a real card. (The owner has seen the final menu from the board's flash.)

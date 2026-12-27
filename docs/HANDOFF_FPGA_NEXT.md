@@ -3,6 +3,9 @@
 Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `docs/HANDOFF_FPGA_RUN.md` (standing rules).
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
+## Next: screen watch board check A (blocked, 2026-12-27)
+The `--lean` debug build of `d9233b5` misses timing twice (default and `--place 1`: `run_m_1` to the SDRAM engine, `clk_mach` to `clk_sd`; top of `docs/STATUS.md`). Fix that path (or decide on another debug form), then run the check from `out/board-session/screenwatch-check/` (lines and lab pictures; run `sw/rehearse.mjs` from a folder with `png.mjs` one level up). Only if it passes: flash `screenwatch-release.fs` (`990c23dc…`); restore `hit-release.fs`. Nothing loaded or written in this attempt; monitor not seen.
+
 ## Done on 2026-12-26
 - File transfer from the PC works on the board; the demo files and `TEST.DCK` are on the card.
 - The new download (file transfer, modes 5 and 6) and the LeapShow video are published and were checked live.
