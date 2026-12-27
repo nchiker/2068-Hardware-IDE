@@ -20,7 +20,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Board run, 2026-12-27 (details: top of `docs/STATUS.md`)
 - **Flash is unchanged:** it holds `out/board-session/menu-v2-release.fs`, without the RAM disk and `$84`. The card's `ROMS/STORAGE.BIN` (11,301 bytes) and `ROMS/LEAPNEXT` are unchanged.
-- Before writing `out/board-session/hit-release.fs` to flash: `TWOFILES` on the board (it did not run; see STATUS) and the `$84` check (design 2.6). Monitor output was not seen.
+- Before writing `out/board-session/hit-release.fs` to flash: the `$84` check on the board (design 2.6; `TWOFILES` passed, see STATUS). When typing into LeapNext over serial: `NEW` first, and ENTER after each message (`LOADED`, `SAVED`, a `:` statement), or the first key is lost. Monitor output was not seen.
 
 ## Not yet seen or done
 - The owner has seen the final menu from the board's flash (2026-12-27).
