@@ -42,6 +42,7 @@ conflicts with the network step in `docs/LEAPNEXT_CHANGES.md`, `docs/STATUS.md`,
 **Built** (2026-12-27, F-230, in the sprite unit; `fpga/RAMDISK_HIT_DESIGN.md` 2.7): benches and release build (`out/board-session/hit-release.fs`, with the RAM disk). **Passed on the board and in flash (2026-12-27, top of `docs/STATUS.md`).** Left: flicker on the monitor, a run on the release build. The CPU is held while `$84` is answered, at most about 12 ms (computed).
 
 ### 3. BASIC's own `PRINT` and `PLOT` in the new picture modes (the stock-screen link, R4)
+**Part 1 (the screen watch, modes 1-2) is built and merged** (2026-12-27, F-231, F-232): benches and release build (`out/board-session/screenwatch-release.fs`). Left: the board check; later the video ROM for modes 3-6.
 Brief: `fpga/SCREEN_LINK_BRIEF.md` on branch `worktree-agent-a7373444505f51d42` (`29d48b9`): first the screen watch alone (modes
 1-2 with the stock ROM), later a video ROM for modes 3-6. Its owner questions have defaults there. `DESIGN_REVIEW_BEFORE_R2.md`
 R1-1 must be fixed in the first commit. Classic + \* commands already prints and plots in the new modes in the lab; not tried on
