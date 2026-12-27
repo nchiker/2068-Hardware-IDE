@@ -9,9 +9,9 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - **The public download is not updated:** it is still the `fb20f13` build, without any of these.
 
 ## The owner still has to check by eye
+**Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Still to do: program 2 (LeapNext) and the by-hand list.
+
 - Power-up from flash: the menu appears.
-- Modes 1 and 2 on the monitor: `*mode 1` / `*mode 2` in Classic + \* commands, then `PRINT`, `PLOT`, `DRAW`.
-- Sprites: how they look, flicker and tearing (also while `HIT` is used).
 - LeapNext at 8x: `MODE 4`, printing and scrolling look as before.
 
 ## Left
